@@ -88,6 +88,14 @@ function operationID() {
 
 const readTimeoutMilliseconds = 30_000;
 
+// A read sent this long after the user's last input is a poll: the engine does not count it as activity, so a
+// screen left open still signs out after the idle timeout. Loading the page counts as input.
+const inputWindowMilliseconds = 10_000;
+let lastInput = Date.now();
+for (const type of ['pointerdown', 'keydown']) {
+  document.addEventListener(type, () => { lastInput = Date.now(); }, { capture: true, passive: true });
+}
+
 export class ApiClient {
   // onConnection hears whether each request got a response, for the shell's connection state.
   constructor(private csrfToken = '', private readonly onConnection?: (connected: boolean) => void) {}
@@ -105,6 +113,7 @@ export class ApiClient {
     headers.set('Accept', 'application/json');
     if (init.body) headers.set('Content-Type', 'application/json');
     if (csrf && this.csrfToken) headers.set('X-Andaru-CSRF', this.csrfToken);
+    if (!init.method && Date.now() - lastInput > inputWindowMilliseconds) headers.set('X-Andaru-Background', '1');
 
     // A read that never answers would hold its page's polling for good; a write may take as long as it takes.
     // No caller passes a signal or names GET, so a request without a method is a read.

@@ -62,3 +62,26 @@ it('reports a body that stops arriving at the time limit as a lost connection, n
   expect(connection).toHaveBeenLastCalledWith(false);
   vi.restoreAllMocks();
 });
+
+it('marks a read long after the last input as a poll, and never a write', async () => {
+  const fetchMock = fetchRoutes({ '/api/v1/status/links': { items: [] }, 'POST /api/v1/applies/1/rollback': {} });
+  const api = new ApiClient('csrf');
+  const background = (call: number) => new Headers(fetchMock.mock.calls[call]?.[1]?.headers).get('X-Andaru-Background');
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+  try {
+    document.dispatchEvent(new KeyboardEvent('keydown'));
+    now.mockReturnValue(1_009_000);
+    await api.links();
+    expect(background(0)).toBeNull();
+    now.mockReturnValue(1_011_000);
+    await api.links();
+    expect(background(1)).toBe('1');
+    await api.finishApply('1', 'rollback');
+    expect(background(2)).toBeNull();
+    document.dispatchEvent(new MouseEvent('pointerdown'));
+    await api.links();
+    expect(background(3)).toBeNull();
+  } finally {
+    now.mockRestore();
+  }
+});
