@@ -1678,6 +1678,13 @@
               "items": {
                 "$ref": "#/$defs/ipsecStored"
               }
+            },
+            "openvpn": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "$ref": "#/$defs/openvpnStored"
+              }
             }
           },
           "additionalProperties": false
@@ -1907,6 +1914,13 @@
               "maxItems": 100,
               "items": {
                 "$ref": "#/$defs/ipsecView"
+              }
+            },
+            "openvpn": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "$ref": "#/$defs/openvpnView"
               }
             }
           },
@@ -3592,6 +3606,86 @@
                   "collection": {
                     "enum": [
                       "vpn.ipsec"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "create"
+                  },
+                  "collection": {
+                    "enum": [
+                      "vpn.openvpn"
+                    ]
+                  },
+                  "localId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/openvpnWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "replace"
+                  },
+                  "collection": {
+                    "enum": [
+                      "vpn.openvpn"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/openvpnWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "delete"
+                  },
+                  "collection": {
+                    "enum": [
+                      "vpn.openvpn"
                     ]
                   },
                   "id": {
@@ -7012,6 +7106,265 @@
           "properties": {
             "auth": {
               "$ref": "#/$defs/ipsecAuthView"
+            }
+          },
+          "required": [
+            "id"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "openvpnID": {
+      "type": "string",
+      "pattern": "^ovp_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "tlsCryptKeyRef": {
+      "type": "string",
+      "pattern": "^(tck_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|@[A-Za-z][A-Za-z0-9_]{0,31})$"
+    },
+    "openvpnClientOverride": {
+      "type": "object",
+      "properties": {
+        "commonName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "staticIp4": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "remoteSubnets": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        }
+      },
+      "required": [
+        "commonName"
+      ],
+      "additionalProperties": false
+    },
+    "openvpnFields": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/openvpnID"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "role": {
+              "enum": [
+                "server",
+                "client"
+              ]
+            },
+            "ifname": {
+              "type": "string",
+              "pattern": "^ovpn([0-9]|[1-9][0-9])$"
+            },
+            "zone": {
+              "$ref": "#/$defs/zoneRef"
+            },
+            "protocol": {
+              "enum": [
+                "udp",
+                "tcp"
+              ]
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "dco": {
+              "type": "boolean"
+            },
+            "dataCiphers": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 3,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "AES-256-GCM",
+                  "AES-128-GCM",
+                  "CHACHA20-POLY1305"
+                ]
+              }
+            },
+            "allowListenPort": {
+              "type": "boolean"
+            },
+            "allowListenSegments": {
+              "type": "array",
+              "maxItems": 64,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/segmentRef"
+              }
+            },
+            "tunnelNetwork4": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "tunnelNetwork6": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "pushRoutes": {
+              "type": "array",
+              "maxItems": 64,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
+            "pushDns": {
+              "type": "array",
+              "maxItems": 8,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
+            "redirectGateway": {
+              "type": "boolean"
+            },
+            "clientOverrides": {
+              "type": "array",
+              "maxItems": 1024,
+              "items": {
+                "$ref": "#/$defs/openvpnClientOverride"
+              }
+            },
+            "remoteHost": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 253
+            },
+            "uplinkNat": {
+              "type": "boolean"
+            },
+            "pullRoutes": {
+              "type": "boolean"
+            },
+            "username": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          "required": [
+            "enabled",
+            "role",
+            "ifname",
+            "protocol",
+            "port",
+            "caId"
+          ]
+        }
+      ]
+    },
+    "openvpnStored": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/openvpnFields"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "caId": {
+              "$ref": "#/$defs/caID"
+            },
+            "certId": {
+              "$ref": "#/$defs/certificateID"
+            },
+            "tlsCryptKeyId": {
+              "$ref": "#/$defs/tlsCryptKeyID"
+            },
+            "passwordRef": {
+              "$ref": "#/$defs/secretRef"
+            }
+          },
+          "required": [
+            "id"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "openvpnWrite": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/openvpnFields"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "caId": {
+              "$ref": "#/$defs/caRef"
+            },
+            "certId": {
+              "$ref": "#/$defs/certificateRef"
+            },
+            "tlsCryptKeyId": {
+              "$ref": "#/$defs/tlsCryptKeyRef"
+            },
+            "passwordRef": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/secretWrite"
+                },
+                {
+                  "type": "object",
+                  "maxProperties": 0
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "openvpnView": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/openvpnFields"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "caId": {
+              "$ref": "#/$defs/caID"
+            },
+            "certId": {
+              "$ref": "#/$defs/certificateID"
+            },
+            "tlsCryptKeyId": {
+              "$ref": "#/$defs/tlsCryptKeyID"
+            },
+            "passwordRef": {
+              "$ref": "#/$defs/secretView"
             }
           },
           "required": [

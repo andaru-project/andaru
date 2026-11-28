@@ -1,0 +1,288 @@
+package config
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/andaru-project/andaru/internal/pki"
+)
+
+const (
+	ovpA   = "ovp_00000001-0000-4000-8000-000000000001"
+	ovpB   = "ovp_00000002-0000-4000-8000-000000000002"
+	ovpTCK = "tck_00000001-0000-4000-8000-000000000001"
+)
+
+// openvpnFixture holds the instances beside the CA and certificate ipsecPKI adds, and a tls-crypt key.
+func openvpnFixture(t *testing.T, instances ...map[string]any) map[string]any {
+	t.Helper()
+	d := ipsecPKI(t, fixtureMap(t))
+	d["pki"].(map[string]any)["tlsCryptKeys"] = []any{map[string]any{"id": ovpTCK, "name": "tc", "keyRef": map[string]any{"secret": "pki_tc"}}}
+	list := []any{}
+	for _, o := range instances {
+		list = append(list, o)
+	}
+	d["vpn"] = map[string]any{"openvpn": list}
+	return d
+}
+
+func testCA(t *testing.T) pki.Issued {
+	t.Helper()
+	ca, err := pki.NewCA(pki.CARequest{CommonName: "OpenVPN CA", KeyAlgorithm: "ecdsa-p256", ValidDays: 365}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ca
+}
+
+// without drops the fields set to nil.
+func without(m map[string]any) map[string]any {
+	for k, v := range m {
+		if v == nil {
+			delete(m, k)
+		}
+	}
+	return m
+}
+
+func ovpnServer(fields map[string]any) map[string]any {
+	return without(merge(map[string]any{"id": ovpA, "name": "road", "enabled": true, "role": "server", "ifname": "ovpn0", "zone": lanZone,
+		"protocol": "udp", "port": 1194, "caId": ipsCA, "certId": ipsCrt, "tunnelNetwork4": "10.8.0.0/24"}, fields))
+}
+
+func ovpnClient(fields map[string]any) map[string]any {
+	return without(merge(map[string]any{"id": ovpB, "name": "hq", "enabled": true, "role": "client", "ifname": "ovpn1", "zone": lanZone,
+		"protocol": "udp", "port": 1194, "caId": ipsCA, "remoteHost": "vpn.example.com", "username": "branch", "passwordRef": map[string]any{"secret": "OVPN_B"}}, fields))
+}
+
+func TestOpenVPNCanonicalForm(t *testing.T) {
+	got := accepted(t, openvpnFixture(t, ovpnServer(map[string]any{"tunnelNetwork4": "10.8.0.9/24", "tunnelNetwork6": "FD00:8::1/64", "pushDns": []any{"2001:DB8::53"},
+		"clientOverrides": []any{map[string]any{"commonName": "zed", "staticIp4": "10.8.0.20", "remoteSubnets": []any{"10.20.0.1/24"}}, map[string]any{"commonName": "amy"}}}),
+		ovpnClient(map[string]any{"remoteHost": "2001:DB8::1", "tlsCryptKeyId": ovpTCK})))
+	s, c := got.VPN.OpenVPN[0], got.VPN.OpenVPN[1]
+	if !*s.DCO || !*s.AllowListenPort || s.TunnelNetwork4 != "10.8.0.0/24" || s.TunnelNetwork6 != "fd00:8::/64" || s.PushDNS[0] != "2001:db8::53" ||
+		len(s.DataCiphers) != 2 || s.ClientOverrides[0].CommonName != "amy" || s.ClientOverrides[1].RemoteSubnets[0] != "10.20.0.0/24" {
+		t.Fatalf("server: %+v", s)
+	}
+	if c.RemoteHost != "2001:db8::1" || c.AllowListenPort != nil {
+		t.Fatalf("client: %+v", c)
+	}
+	// A disabled instance may leave out its zone, and a client may authenticate with its certificate alone.
+	accepted(t, openvpnFixture(t, ovpnServer(map[string]any{"enabled": false, "zone": nil}), ovpnClient(map[string]any{"username": nil, "passwordRef": nil, "certId": ipsCrt})))
+}
+
+func TestOpenVPNValidation(t *testing.T) {
+	const p = "/vpn/openvpn/0"
+	for name, c := range map[string]struct {
+		instance map[string]any
+		path     string
+	}{
+		"role":                {ovpnServer(map[string]any{"role": "peer"}), p + "/role"},
+		"ifname":              {ovpnServer(map[string]any{"ifname": "tun0"}), p + "/ifname"},
+		"protocol":            {ovpnServer(map[string]any{"protocol": "sctp"}), p + "/protocol"},
+		"port":                {ovpnServer(map[string]any{"port": 0}), p + "/port"},
+		"cipher":              {ovpnServer(map[string]any{"dataCiphers": []any{"BF-CBC"}}), p + "/dataCiphers/0"},
+		"no zone":             {ovpnServer(map[string]any{"zone": nil}), p + "/zone"},
+		"unknown ca":          {ovpnServer(map[string]any{"caId": "ca_00000000-0000-4000-8000-0000000000ff"}), p + "/caId"},
+		"no ca":               {ovpnServer(map[string]any{"caId": nil}), p},
+		"no cert":             {ovpnServer(map[string]any{"certId": nil}), p + "/certId"},
+		"unknown cert":        {ovpnServer(map[string]any{"certId": "crt_00000000-0000-4000-8000-0000000000ff"}), p + "/certId"},
+		"unknown tls-crypt":   {ovpnServer(map[string]any{"tlsCryptKeyId": "tck_00000000-0000-4000-8000-0000000000ff"}), p + "/tlsCryptKeyId"},
+		"no tunnel":           {ovpnServer(map[string]any{"tunnelNetwork4": nil}), p + "/tunnelNetwork4"},
+		"tunnel too small":    {ovpnServer(map[string]any{"tunnelNetwork4": "10.8.0.0/30"}), p + "/tunnelNetwork4"},
+		"tunnel v6 as v4":     {ovpnServer(map[string]any{"tunnelNetwork4": "fd00::/64"}), p + "/tunnelNetwork4"},
+		"tunnel reserved":     {ovpnServer(map[string]any{"tunnelNetwork4": "127.0.0.0/24"}), p + "/tunnelNetwork4"},
+		"tunnel6 length":      {ovpnServer(map[string]any{"tunnelNetwork6": "fd00::/48"}), p + "/tunnelNetwork6"},
+		"push route":          {ovpnServer(map[string]any{"pushRoutes": []any{"10.0.0.0"}}), p + "/pushRoutes/0"},
+		"push route dup":      {ovpnServer(map[string]any{"pushRoutes": []any{"10.0.0.1/8", "10.0.0.2/8"}}), p + "/pushRoutes/1"},
+		"push dns":            {ovpnServer(map[string]any{"pushDns": []any{"dns.example.com"}}), p + "/pushDns/0"},
+		"unknown segment":     {ovpnServer(map[string]any{"allowListenSegments": []any{"seg_00000000-0000-4000-8000-0000000000ff"}}), p + "/allowListenSegments/0"},
+		"cn path":             {ovpnServer(map[string]any{"clientOverrides": []any{map[string]any{"commonName": "../x"}}}), p + "/clientOverrides/0/commonName"},
+		"cn dot":              {ovpnServer(map[string]any{"clientOverrides": []any{map[string]any{"commonName": ".."}}}), p + "/clientOverrides/0/commonName"},
+		"cn dup":              {ovpnServer(map[string]any{"clientOverrides": []any{map[string]any{"commonName": "a"}, map[string]any{"commonName": "a"}}}), p + "/clientOverrides/1/commonName"},
+		"static outside":      {ovpnServer(map[string]any{"clientOverrides": []any{map[string]any{"commonName": "a", "staticIp4": "10.9.0.5"}}}), p + "/clientOverrides/0/staticIp4"},
+		"static server":       {ovpnServer(map[string]any{"clientOverrides": []any{map[string]any{"commonName": "a", "staticIp4": "10.8.0.1"}}}), p + "/clientOverrides/0/staticIp4"},
+		"static broadcast":    {ovpnServer(map[string]any{"clientOverrides": []any{map[string]any{"commonName": "a", "staticIp4": "10.8.0.255"}}}), p + "/clientOverrides/0/staticIp4"},
+		"static dup":          {ovpnServer(map[string]any{"clientOverrides": []any{map[string]any{"commonName": "a", "staticIp4": "10.8.0.5"}, map[string]any{"commonName": "b", "staticIp4": "10.8.0.5"}}}), p + "/clientOverrides/1/staticIp4"},
+		"remote subnet":       {ovpnServer(map[string]any{"clientOverrides": []any{map[string]any{"commonName": "a", "remoteSubnets": []any{"x"}}}}), p + "/clientOverrides/0/remoteSubnets/0"},
+		"server remote host":  {ovpnServer(map[string]any{"remoteHost": "a.example.com"}), p + "/remoteHost"},
+		"server uplink nat":   {ovpnServer(map[string]any{"uplinkNat": true}), p + "/uplinkNat"},
+		"server password":     {ovpnServer(map[string]any{"passwordRef": map[string]any{"secret": "OVPN_B"}}), p + "/passwordRef"},
+		"client tunnel":       {ovpnClient(map[string]any{"tunnelNetwork4": "10.8.0.0/24"}), p + "/tunnelNetwork4"},
+		"client listen":       {ovpnClient(map[string]any{"allowListenPort": true}), p + "/allowListenPort"},
+		"client no remote":    {ovpnClient(map[string]any{"remoteHost": nil}), p + "/remoteHost"},
+		"client remote port":  {ovpnClient(map[string]any{"remoteHost": "vpn.example.com:1194"}), p + "/remoteHost"},
+		"client remote mcast": {ovpnClient(map[string]any{"remoteHost": "224.0.0.1"}), p + "/remoteHost"},
+		"client no password":  {ovpnClient(map[string]any{"passwordRef": nil}), p + "/username"},
+		"client no username":  {ovpnClient(map[string]any{"username": nil}), p + "/username"},
+		"client no auth":      {ovpnClient(map[string]any{"username": nil, "passwordRef": nil}), p + "/certId"},
+		"client username nl":  {ovpnClient(map[string]any{"username": "a\nb"}), p + "/username"},
+		"unknown field":       {ovpnServer(map[string]any{"script-security": 2}), p},
+	} {
+		t.Run(name, func(t *testing.T) { refusedAt(t, openvpnFixture(t, c.instance), c.path) })
+	}
+	// The certificate a server presents must come from the CA its clients verify it against.
+	d := openvpnFixture(t, ovpnServer(nil))
+	cas := d["pki"].(map[string]any)["cas"].([]any)
+	other := merge(cas[0].(map[string]any), map[string]any{"id": "ca_00000002-0000-4000-8000-000000000002", "name": "other"})
+	d["pki"].(map[string]any)["cas"] = append(cas, other)
+	d["vpn"].(map[string]any)["openvpn"].([]any)[0].(map[string]any)["caId"] = "ca_00000002-0000-4000-8000-000000000002"
+	refusedWith(t, d, p+"/certId", "not signed by the instance's CA")
+
+	second := ovpnServer(map[string]any{"id": ovpB, "name": "road2", "ifname": "ovpn1", "port": 1195, "tunnelNetwork4": "10.9.0.0/24"})
+	accepted(t, openvpnFixture(t, ovpnServer(nil), second))
+	refusedWith(t, openvpnFixture(t, ovpnServer(nil), merge(second, map[string]any{"ifname": "ovpn0"})), "/vpn/openvpn/1/ifname", "Another interface")
+	refusedWith(t, openvpnFixture(t, ovpnServer(nil), merge(second, map[string]any{"port": 1194})), "/vpn/openvpn/1/port", "listens on this port")
+	refusedWith(t, openvpnFixture(t, ovpnServer(nil), merge(second, map[string]any{"tunnelNetwork4": "10.8.0.0/16"})), "/vpn/openvpn/1/tunnelNetwork4", "overlaps")
+	// The same port over the other protocol, or on a disabled server, does not collide.
+	accepted(t, openvpnFixture(t, ovpnServer(nil), merge(second, map[string]any{"port": 1194, "protocol": "tcp"})))
+	accepted(t, openvpnFixture(t, ovpnServer(nil), merge(second, map[string]any{"port": 1194, "enabled": false, "tunnelNetwork4": "10.8.0.0/24"})))
+	// A WireGuard interface's UDP port is taken.
+	d = openvpnFixture(t, ovpnServer(map[string]any{"port": 51820}))
+	d["vpn"].(map[string]any)["wireguard"] = []any{wgIface(nil)}
+	refusedWith(t, d, p+"/port", "listens on this port")
+	// Routes may go through an instance.
+	d = openvpnFixture(t, ovpnServer(nil))
+	d["routes"] = []any{routeTo(map[string]any{"target": map[string]any{"kind": "openvpn", "id": ovpA}})}
+	accepted(t, d)
+	d["routes"] = []any{routeTo(map[string]any{"target": map[string]any{"kind": "openvpn", "id": ovpB}})}
+	refusedAt(t, d, "/routes/0/target/id")
+}
+
+func ovpnCreate(local, extra string) string {
+	return `{"op":"create","collection":"vpn.openvpn","localId":"` + local + `","value":{"name":"hq","enabled":true,"role":"client","ifname":"ovpn1","zone":"` + lanZone +
+		`","protocol":"udp","port":1194,"caId":"@ca","remoteHost":"vpn.example.com"` + extra + `}}`
+}
+
+func ovpnReplace(s savedState, id, value string) string {
+	return `{"operations":[{"op":"replace","collection":"vpn.openvpn","id":"` + id + `","expectedVersion":"` + string(s.Versions[objectKey{"vpn.openvpn", id}].Version) + `","value":` + value + `}]}`
+}
+
+func TestOpenVPNSecrets(t *testing.T) {
+	s := seededState(t)
+	ca := `{"op":"create","collection":"pki.cas","localId":"ca","value":` + string(pkiBody(t, "root", testCA(t), nil)) + `}`
+	p := mustRun(t, &s, `{"operations":[`+ca+`,`+ovpnCreate("a", `,"username":"branch","passwordRef":{"secret":"OVPN_A","set":"s3cret pw","expectedVersion":"0"}`)+`]}`)
+	id := p.Created["a"]
+	if !strings.HasPrefix(id, "ovp_") || s.Secrets.Scopes["core"]["OVPN_A"].Kind != "openvpn" || bytes.Contains(p.ConfigBody, []byte("s3cret")) {
+		t.Fatalf("created %q: %+v", id, s.Secrets.Scopes["core"])
+	}
+	caID := s.Config.VPN.OpenVPN[0].CAID
+	view, err := viewObject(&s.Config.VPN.OpenVPN[0], "1", s.Secrets)
+	if err != nil || bytes.Contains(view.Value, []byte("s3cret")) || !bytes.Contains(view.Value, []byte(`"passwordRef":{"secret":"OVPN_A","isSet":true`)) {
+		t.Fatalf("view %s %v", view.Value, err)
+	}
+	if snap, err := publicSnapshot(s); err != nil || !bytes.Contains(snap.Value, []byte(`"openvpn":[`)) || bytes.Contains(snap.Value, []byte("s3cret")) {
+		t.Fatalf("snapshot %s %v", snap.Value, err)
+	}
+	value := func(extra string) string {
+		return `{"name":"hq","enabled":true,"role":"client","ifname":"ovpn1","zone":"` + lanZone + `","protocol":"udp","port":1194,"caId":"` + caID + `","remoteHost":"vpn.example.com"` + extra + `}`
+	}
+	// {} keeps the password.
+	mustRun(t, &s, ovpnReplace(s, id, value(`,"username":"other","passwordRef":{}`)))
+	if o := s.Config.VPN.OpenVPN[0]; o.PasswordRef == nil || o.PasswordRef.Secret != "OVPN_A" || o.Username != "other" {
+		t.Fatalf("kept: %+v", o)
+	}
+	version := string(s.Secrets.Scopes["core"]["OVPN_A"].Version)
+	for name, c := range map[string]string{
+		"empty":     value(`,"username":"b","passwordRef":{"secret":"OVPN_A","set":"","expectedVersion":"` + version + `"}`),
+		"two lines": value(`,"username":"b","passwordRef":{"secret":"OVPN_A","set":"a\nb","expectedVersion":"` + version + `"}`),
+		"other":     value(`,"username":"b","passwordRef":{"secret":"WAN_PASSWORD"}`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			c2 := s
+			c2.Secrets = cloneSecrets(s.Secrets)
+			_, e := run(t, &c2, ovpnReplace(s, id, c))
+			if f := requireFault(t, e, "VALIDATION_FAILED"); len(f.Details) == 0 || f.Details[0].Path != "/operations/0/value/passwordRef" {
+				t.Fatalf("refusal %+v", f.Details)
+			}
+		})
+	}
+	// Bound to another secret, the old password goes.
+	mustRun(t, &s, ovpnReplace(s, id, value(`,"username":"x","passwordRef":{"secret":"OVPN_C","set":"pw","expectedVersion":"0"}`)))
+	if _, ok := s.Secrets.Scopes["core"]["OVPN_A"]; ok {
+		t.Fatal("a replaced password stays in secrets.db")
+	}
+	mustRun(t, &s, `{"operations":[{"op":"delete","collection":"vpn.openvpn","id":"`+id+`","expectedVersion":"`+string(s.Versions[objectKey{"vpn.openvpn", id}].Version)+`"}]}`)
+	if _, ok := s.Secrets.Scopes["core"]["OVPN_C"]; ok || s.Config.VPN.OpenVPN != nil {
+		t.Fatal("a deleted instance leaves its password")
+	}
+	_, e := run(t, &s, `{"operations":[`+ovpnCreate("b", `,"username":"x","passwordRef":{}`)+`]}`)
+	if f := requireFault(t, e, "VALIDATION_FAILED"); f.Details[0].Path != "/operations/0/value/passwordRef" {
+		t.Fatalf("create keeping nothing: %+v", f.Details)
+	}
+}
+
+func TestOpenVPNUnresolvedApply(t *testing.T) {
+	d := &declaration{
+		PKI: pkiSettings{Certificates: []pkiCertificate{{identity: identity{ID: ipsCrt, Name: "gw"}, KeyRef: secretReference{Secret: "K", Unresolved: true}}},
+			TLSCryptKeys: []tlsCryptKey{{identity: identity{ID: ovpTCK, Name: "tc"}, KeyRef: secretReference{Secret: "T", Unresolved: true}}}},
+		VPN: vpnSettings{OpenVPN: []openvpnInstance{{identity: identity{ID: ovpA}, Enabled: true, Role: "client", CertID: ipsCrt, TLSCryptKeyID: ovpTCK,
+			PasswordRef: &secretReference{Secret: "P", Unresolved: true}}}},
+	}
+	got := unresolvedOpenVPN(d)
+	if len(got) != 3 || got[0].Path != "/vpn/openvpn/0/passwordRef" || got[1].Path != "/vpn/openvpn/0/certId" || got[2].Path != "/vpn/openvpn/0/tlsCryptKeyId" {
+		t.Fatalf("%+v", got)
+	}
+	d.VPN.OpenVPN[0].Enabled = false
+	if got := unresolvedOpenVPN(d); len(got) != 0 {
+		t.Fatalf("disabled: %+v", got)
+	}
+}
+
+func TestOpenVPNSameRealization(t *testing.T) {
+	in := func(vpn string) RealizationInput {
+		return RealizationInput{Value: json.RawMessage(`{"links":[],"vpn":{"openvpn":` + vpn + `}}`)}
+	}
+	const on = `{"id":"o1","name":"a","enabled":true,"role":"client","ifname":"ovpn0","protocol":"udp","port":1194,"caId":"c","remoteHost":"h","username":"u","passwordRef":{"secret":"P","isSet":true,"version":"3","updatedAt":"x"}}`
+	const off = `{"id":"o2","name":"b","enabled":false,"role":"server","ifname":"ovpn1","protocol":"udp","port":1195,"caId":"c"}`
+	base := in(`[` + on + `,` + off + `]`)
+	for _, c := range []struct {
+		name  string
+		other RealizationInput
+		same  bool
+	}{
+		{"renamed", in(`[` + strings.Replace(on, `"name":"a"`, `"name":"z","description":"d"`, 1) + `,` + off + `]`), true},
+		{"secret rewritten", in(`[` + strings.Replace(on, `"version":"3","updatedAt":"x"`, `"version":"4","updatedAt":"y"`, 1) + `,` + off + `]`), true},
+		{"disabled removed", in(`[` + on + `]`), true},
+		{"rebound", in(`[` + strings.Replace(on, `"secret":"P"`, `"secret":"R"`, 1) + `,` + off + `]`), false},
+		{"port", in(`[` + strings.Replace(on, `"port":1194`, `"port":1196`, 1) + `,` + off + `]`), false},
+	} {
+		if got := SameRealization(base, c.other); got != c.same {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
+func TestKeptRecoveryDropsOpenVPN(t *testing.T) {
+	d := openvpnFixture(t, ovpnServer(nil))
+	d["routes"] = []any{routeTo(map[string]any{"target": map[string]any{"kind": "openvpn", "id": ovpA}})}
+	raw, err := json.Marshal(map[string]any{"declaration": d, "secrets": map[string]string{"WAN_PASSWORD": "TEST_ONLY_SECRET"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs, err := KeptDeclaration(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = ValidateBackupDocuments(docs); err != nil {
+		t.Fatalf("%v: %s", err, docs.Configuration)
+	}
+	if conf := string(docs.Configuration); strings.Contains(conf, ovpA) || strings.Contains(conf, "openvpn") {
+		t.Fatalf("an instance naming PKI the copy lacks is kept: %s", conf)
+	}
+}
+
+func TestOpenVPNRebasedCollisions(t *testing.T) {
+	s := seededState(t)
+	ca := `{"op":"create","collection":"pki.cas","localId":"ca","value":` + string(pkiBody(t, "root", testCA(t), nil)) + `}`
+	mustRun(t, &s, `{"operations":[`+ca+`,`+ovpnCreate("a", `,"username":"u","passwordRef":{"secret":"OVPN_A","set":"pw","expectedVersion":"0"}`)+`]}`)
+	caID := s.Config.VPN.OpenVPN[0].CAID
+	// The second instance's ID may sort before the first's; the refusal still names the submitted operation.
+	_, e := run(t, &s, `{"operations":[{"op":"create","collection":"vpn.openvpn","value":{"name":"two","enabled":true,"role":"client","ifname":"ovpn1","zone":"`+lanZone+
+		`","protocol":"udp","port":1194,"caId":"`+caID+`","remoteHost":"vpn.example.com","username":"u","passwordRef":{"secret":"OVPN_B","set":"pw","expectedVersion":"0"}}}]}`)
+	if f := requireFault(t, e, "VALIDATION_FAILED"); f.Details[0].Path != "/operations/0/value/ifname" {
+		t.Fatalf("%+v", f.Details)
+	}
+}

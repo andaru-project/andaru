@@ -23,7 +23,7 @@ type routeTarget struct {
 }
 
 // routeTargets says, by target kind, whether a declaration holds a target. A kind without an entry has no
-// targets yet: the remaining VPN kinds join it with their collections.
+// targets.
 var routeTargets = map[string]func(d *declaration, id string) bool{
 	"segment": func(d *declaration, id string) bool {
 		return slices.ContainsFunc(d.Segments, func(s segment) bool { return s.ID == id })
@@ -34,6 +34,9 @@ var routeTargets = map[string]func(d *declaration, id string) bool{
 	// A policy-based connection has no interface, so only its kernel policies decide what it carries.
 	"ipsec": func(d *declaration, id string) bool {
 		return slices.ContainsFunc(d.VPN.IPsec, func(c ipsecConnection) bool { return c.ID == id && c.xfrm() })
+	},
+	"openvpn": func(d *declaration, id string) bool {
+		return slices.ContainsFunc(d.VPN.OpenVPN, func(o openvpnInstance) bool { return o.ID == id })
 	},
 }
 

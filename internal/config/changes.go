@@ -191,7 +191,7 @@ func initialState() savedState {
 var (
 	orderedCollections = []string{"rules", "nat.portForwards", "nat.oneToOne"}
 	singletons         = []string{"management", "nat.outbound", "dns"}
-	collections        = append([]string{"links", "segments", "zones", "roles", "aliases.addresses", "aliases.ports", "dhcp", "dhcp6", "virtualAddresses", "notifications.channels", "addons", "pki.cas", "pki.certificates", "pki.tlsCryptKeys", "acme.accounts", "acme.orders", "routes", "vpn.wireguard", "vpn.ipsec"}, append(slices.Clone(orderedCollections), singletons...)...)
+	collections        = append([]string{"links", "segments", "zones", "roles", "aliases.addresses", "aliases.ports", "dhcp", "dhcp6", "virtualAddresses", "notifications.channels", "addons", "pki.cas", "pki.certificates", "pki.tlsCryptKeys", "acme.accounts", "acme.orders", "routes", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn"}, append(slices.Clone(orderedCollections), singletons...)...)
 )
 
 func validCollection(s string) bool { return slices.Contains(collections, s) }
@@ -208,7 +208,7 @@ func versionOf(s *savedState, key objectKey) objectVersion {
 }
 
 // idPrefixes are the prefixes of the IDs the engine assigns, by collection.
-var idPrefixes = map[string]string{"links": "lnk", "segments": "seg", "zones": "zon", "roles": "rol", "aliases.addresses": "adr", "aliases.ports": "svc", "rules": "rul", "dhcp": "dhp", "dhcp6": "dh6", "virtualAddresses": "vip", "notifications.channels": "ntf", "nat.portForwards": "pfw", "nat.oneToOne": "oto", "pki.cas": "ca", "pki.certificates": "crt", "pki.tlsCryptKeys": "tck", "acme.accounts": "aca", "acme.orders": "aco", "routes": "rte", "vpn.wireguard": "wg", "vpn.wireguard.peers": "wgp", "vpn.ipsec": "ips"}
+var idPrefixes = map[string]string{"links": "lnk", "segments": "seg", "zones": "zon", "roles": "rol", "aliases.addresses": "adr", "aliases.ports": "svc", "rules": "rul", "dhcp": "dhp", "dhcp6": "dh6", "virtualAddresses": "vip", "notifications.channels": "ntf", "nat.portForwards": "pfw", "nat.oneToOne": "oto", "pki.cas": "ca", "pki.certificates": "crt", "pki.tlsCryptKeys": "tck", "acme.accounts": "aca", "acme.orders": "aco", "routes": "rte", "vpn.wireguard": "wg", "vpn.wireguard.peers": "wgp", "vpn.ipsec": "ips", "vpn.openvpn": "ovp"}
 
 // NewID allocates an ID for a new object of collection, as a create does.
 func NewID(collection string) (string, error) { return newID(collection) }
@@ -314,6 +314,9 @@ func objects(d *declaration) map[objectKey]any {
 	}
 	for i := range d.VPN.IPsec {
 		m[objectKey{"vpn.ipsec", d.VPN.IPsec[i].ID}] = &d.VPN.IPsec[i]
+	}
+	for i := range d.VPN.OpenVPN {
+		m[objectKey{"vpn.openvpn", d.VPN.OpenVPN[i].ID}] = &d.VPN.OpenVPN[i]
 	}
 	return m
 }
@@ -625,6 +628,11 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 				return empty, fault("VALIDATION_FAILED", input.path(i, path, true), e.Error())
 			}
 		}
+		if op.Collection == "vpn.openvpn" {
+			if path, e := prepareOpenVPN(value, before[key]); path != "" {
+				return empty, fault("VALIDATION_FAILED", input.path(i, path, true), e.Error())
+			}
+		}
 		for _, f := range secretFields(op.Collection, value) {
 			if pw, ok := f.parent[f.name].(map[string]any); ok {
 				name, _ := pw["secret"].(string)
@@ -656,6 +664,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 						"addons":                 "An add-on secret",
 						"vpn.wireguard":          "A WireGuard key",
 						"vpn.ipsec":              "An IPsec secret",
+						"vpn.openvpn":            "An OpenVPN password",
 					}[op.Collection]
 					if unresolvedLabel == "" && slices.Contains(pkiCollections, op.Collection) {
 						unresolvedLabel = "A private key"
@@ -742,6 +751,9 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		return empty, e
 	}
 	if d.VPN.IPsec, e = rewrite(d.VPN.IPsec, "vpn.ipsec", writes, deleted, createKeys, func(x ipsecConnection) string { return x.ID }); e != nil {
+		return empty, e
+	}
+	if d.VPN.OpenVPN, e = rewrite(d.VPN.OpenVPN, "vpn.openvpn", writes, deleted, createKeys, func(x openvpnInstance) string { return x.ID }); e != nil {
 		return empty, e
 	}
 	// Prune optional add-on secrets dropped from settings so they do not linger in secrets.db or block re-adding.
@@ -893,7 +905,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			return empty, rebaseValidation(validationError{{path, "Expected the secret to hold an http or https URL with a host."}}, &d, origins, input)
 		}
 	}
-	if keyErrs := slices.Concat(checkPKIKeys(&d, current.Secrets, writes, changedSecrets), remapWireGuardPeerPaths(checkWireGuardKeys(&d, current.Secrets, writes, changedSecrets, true), &d, writes), checkIPsecSecrets(&d, current.Secrets, writes)); len(keyErrs) > 0 {
+	if keyErrs := slices.Concat(checkPKIKeys(&d, current.Secrets, writes, changedSecrets), remapWireGuardPeerPaths(checkWireGuardKeys(&d, current.Secrets, writes, changedSecrets, true), &d, writes), checkIPsecSecrets(&d, current.Secrets, writes), checkOpenVPNSecrets(&d, current.Secrets, writes)); len(keyErrs) > 0 {
 		return empty, rebaseValidation(validationError(keyErrs), &d, origins, input)
 	}
 	if e = validateSecrets(current.Secrets, next); e != nil {
@@ -1093,6 +1105,12 @@ func resolveReferences(v map[string]any, col string, labels map[string]string) {
 	case "vpn.wireguard":
 		resolve(v, "zone")
 		resolveAll(v, "allowListenSegments")
+	case "vpn.openvpn":
+		resolve(v, "zone")
+		resolveAll(v, "allowListenSegments")
+		resolve(v, "caId")
+		resolve(v, "certId")
+		resolve(v, "tlsCryptKeyId")
 	case "vpn.ipsec":
 		resolve(v, "zone")
 		resolve(v, "localSegment")
@@ -1191,6 +1209,8 @@ func owner(d *declaration, path string) (objectKey, string) {
 		id = d.VPN.WireGuard[n].ID
 	case col == "vpn.ipsec" && n < len(d.VPN.IPsec):
 		id = d.VPN.IPsec[n].ID
+	case col == "vpn.openvpn" && n < len(d.VPN.OpenVPN):
+		id = d.VPN.OpenVPN[n].ID
 	}
 	if id == "" {
 		return objectKey{}, ""
@@ -1224,6 +1244,8 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 		case *wireguardInterface:
 			return x.Name
 		case *ipsecConnection:
+			return x.Name
+		case *openvpnInstance:
 			return x.Name
 		}
 		return ""
@@ -1274,6 +1296,21 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 					}
 					match := (tail == "/ifname" && w.Ifname == existing.Ifname) ||
 						(tail == "/listenPort" && w.Enabled && existing.Enabled && w.ListenPort == existing.ListenPort)
+					if match && (i < 0 || op < i) {
+						i = op
+						path = input.path(op, tail, true)
+					}
+				}
+			}
+		} else if i < 0 && key.Collection == "vpn.openvpn" && (tail == "/ifname" || tail == "/port") {
+			if existing, ok := index[key].(*openvpnInstance); ok {
+				for candidate, op := range origins {
+					o, ok := index[candidate].(*openvpnInstance)
+					if !ok || candidate.Collection != "vpn.openvpn" {
+						continue
+					}
+					match := (tail == "/ifname" && o.Ifname == existing.Ifname) ||
+						(tail == "/port" && o.Enabled && o.Role == "server" && o.Protocol == existing.Protocol && o.Port == existing.Port)
 					if match && (i < 0 || op < i) {
 						i = op
 						path = input.path(op, tail, true)
@@ -1353,6 +1390,9 @@ func heldUnresolved(old any, path, name string) bool {
 	}
 	if c, ok := old.(*ipsecConnection); ok {
 		return slices.ContainsFunc(c.secrets(), func(s channelSecret) bool { return s.ref.Secret == name && s.ref.Unresolved })
+	}
+	if o, ok := old.(*openvpnInstance); ok {
+		return slices.ContainsFunc(o.secrets(), func(s channelSecret) bool { return s.ref.Secret == name && s.ref.Unresolved })
 	}
 	if w, ok := old.(*wireguardInterface); ok {
 		// By name: a peer's path moves with the peers around it.
