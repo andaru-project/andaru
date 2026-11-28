@@ -143,11 +143,13 @@ func TestOpenVPNValidation(t *testing.T) {
 	d = openvpnFixture(t, ovpnServer(map[string]any{"port": 51820}))
 	d["vpn"].(map[string]any)["wireguard"] = []any{wgIface(nil)}
 	refusedWith(t, d, p+"/port", "listens on this port")
-	// Routes may go through an instance.
-	d = openvpnFixture(t, ovpnServer(nil))
-	d["routes"] = []any{routeTo(map[string]any{"target": map[string]any{"kind": "openvpn", "id": ovpA}})}
+	// Routes go through a client, without a gateway; a server learns its clients' subnets from their overrides.
+	d = openvpnFixture(t, ovpnServer(nil), ovpnClient(nil))
+	d["routes"] = []any{routeTo(map[string]any{"target": map[string]any{"kind": "openvpn", "id": ovpB}, "gateway": nil})}
 	accepted(t, d)
 	d["routes"] = []any{routeTo(map[string]any{"target": map[string]any{"kind": "openvpn", "id": ovpB}})}
+	refusedAt(t, d, "/routes/0/gateway")
+	d["routes"] = []any{routeTo(map[string]any{"target": map[string]any{"kind": "openvpn", "id": ovpA}, "gateway": nil})}
 	refusedAt(t, d, "/routes/0/target/id")
 }
 

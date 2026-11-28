@@ -35,13 +35,14 @@ var routeTargets = map[string]func(d *declaration, id string) bool{
 	"ipsec": func(d *declaration, id string) bool {
 		return slices.ContainsFunc(d.VPN.IPsec, func(c ipsecConnection) bool { return c.ID == id && c.xfrm() })
 	},
+	// A server needs an iroute to know which client a subnet is behind: its clients' remoteSubnets say that.
 	"openvpn": func(d *declaration, id string) bool {
-		return slices.ContainsFunc(d.VPN.OpenVPN, func(o openvpnInstance) bool { return o.ID == id })
+		return slices.ContainsFunc(d.VPN.OpenVPN, func(o openvpnInstance) bool { return o.ID == id && o.Role == "client" })
 	},
 }
 
 // pointToPoint target kinds have no next hop on their link, so a route through one names no gateway.
-func pointToPoint(kind string) bool { return kind == "wireguard" || kind == "ipsec" }
+func pointToPoint(kind string) bool { return kind == "wireguard" || kind == "ipsec" || kind == "openvpn" }
 
 // ipv6DefaultMetric is the Linux kernel's IP6_RT_PRIO_USER default substituted when an IPv6 route omits Metric=.
 const ipv6DefaultMetric uint32 = 1024
