@@ -41,6 +41,8 @@ type RealizerFacts struct {
 	KeaHooks string
 	// Delegated is what the prefix sync last saw the WANs receive; a damaged file reads as nothing seen.
 	Delegated delegation.State
+	// MiniupnpdTool reports /usr/sbin/miniupnpd, the UPnP IGD and NAT-PMP/PCP daemon.
+	MiniupnpdTool bool
 	// PodmanTool reports /usr/bin/podman for add-on containers.
 	PodmanTool bool
 	// StagedImages holds sorted immutable image digests verified in local Podman storage.
@@ -111,6 +113,7 @@ func readRealizerFactsWithState(etcDir, runDir, pppd, pluginGlob, device, root, 
 	}
 	facts.UnboundTool = exists(root + "/usr/sbin/unbound")
 	facts.PodmanTool = exists(root + "/usr/bin/podman")
+	facts.MiniupnpdTool = exists(root + "/usr/sbin/miniupnpd")
 	facts.Delegated, _ = delegation.ReadState(filepath.Join(stateDir, "delegated-prefixes.json"))
 	if staged, err := addon.ReadStagedState(stateDir); err == nil {
 		facts.StagedImages = staged.Digests()

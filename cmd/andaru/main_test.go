@@ -208,6 +208,7 @@ func TestRealizeUsageErrors(t *testing.T) {
 		{"realize", "ipsec-status"}, {"realize", "ipsec-status", "rel.json"}, {"realize", "ipsec-ctl", "initiate"},
 		{"realize", "ipsec-ctl", "reload", "ips_00000001-0000-4000-8000-000000000001"}, {"realize", "ipsec-ctl", "initiate", "--all"},
 		{"realize", "ipsec-ctl", "terminate", "ips_1"},
+		{"realize", "upnp-status"}, {"realize", "upnp-status", "rel.json"}, {"realize", "upnp-ctl"}, {"realize", "upnp-ctl", "restart"},
 	} {
 		var out, diagnostics bytes.Buffer
 		if code := run(context.Background(), args, strings.NewReader(""), &out, &diagnostics); code != 2 || out.Len() != 0 || diagnostics.Len() == 0 {

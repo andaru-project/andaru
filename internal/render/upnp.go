@@ -1,0 +1,190 @@
+package render
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// UPnPConf is miniupnpd's configuration; andaru-upnp.service runs miniupnpd on it while it exists.
+const UPnPConf = "/run/andaru-upnp/miniupnpd.conf"
+
+// upnpMark tags a new connection from the uplink that Andaru's NAT chain did not translate, so the forward chain
+// knows a translation of it was miniupnpd's: every translation of Andaru's own is terminal.
+const upnpMark = "0x40000000"
+
+// upnpHTTPPort is where the UPnP IGD answers SOAP: fixed, so the input rule can name it.
+const upnpHTTPPort = 2869
+
+type upnpService struct {
+	Enabled         bool     `json:"enabled"`
+	ExternalSegment string   `json:"externalSegment"`
+	ListenSegments  []string `json:"listenSegments"`
+	UPnP            bool     `json:"upnp"`
+	NATPMP          bool     `json:"natpmp"`
+	SecureMode      *bool    `json:"secureMode"`
+	ExternalAddress string   `json:"externalAddress"`
+	STUN            *struct {
+		Host string `json:"host"`
+		Port int    `json:"port"`
+	} `json:"stun"`
+	DownloadKbps int `json:"downloadKbps"`
+	UploadKbps   int `json:"uploadKbps"`
+	ACL          []struct {
+		Action      string `json:"action"`
+		Address     string `json:"address"`
+		Ports       string `json:"ports"`
+		Description string `json:"description"`
+	} `json:"acl"`
+}
+
+// upnpInterfaces are an enabled service's uplink and listen interfaces, or ok false when it renders nothing.
+func (r *renderer) upnpInterfaces() (ext string, listen []string, ok bool) {
+	u := r.d.UPnP
+	if u == nil || !u.Enabled || !r.d.filtered() {
+		return "", nil, false
+	}
+	s, found := r.segmentByID(u.ExternalSegment)
+	if !found || !r.usable[s.Link] {
+		return "", nil, false
+	}
+	ext = r.name[s.Link]
+	for _, id := range u.ListenSegments {
+		if s, found := r.segmentByID(id); found && r.usable[s.Link] {
+			listen = append(listen, r.name[s.Link])
+		}
+	}
+	slices.Sort(listen)
+	listen = slices.Compact(listen)
+	return ext, listen, len(listen) > 0
+}
+
+// upnpFilter is what the packet filter adds for the service: input from the listen interfaces, the forward accept
+// of miniupnpd's translations, and the mark ending the NAT prerouting chain.
+func (r *renderer) upnpFilter() (input, forward, prerouting []string) {
+	ext, listen, ok := r.upnpInterfaces()
+	if !ok {
+		return nil, nil, nil
+	}
+	set := "{ " + strings.Join(quoted(listen), ", ") + " }"
+	if r.d.UPnP.UPnP {
+		input = append(input, "iifname "+set+" udp dport 1900 accept", fmt.Sprintf("iifname %s tcp dport %d accept", set, upnpHTTPPort))
+	}
+	if r.d.UPnP.NATPMP {
+		input = append(input, "iifname "+set+" udp dport 5351 accept")
+	}
+	forward = []string{fmt.Sprintf("iifname %q oifname %s meta mark & %s == %s ct status dnat accept comment \"upnp\"", ext, set, upnpMark, upnpMark)}
+	prerouting = []string{fmt.Sprintf("iifname %q meta nfproto ipv4 meta mark set meta mark | %s comment \"upnp\"", ext, upnpMark)}
+	return input, forward, prerouting
+}
+
+// upnp renders miniupnpd.conf for an enabled service.
+func (r *renderer) upnp() {
+	u := r.d.UPnP
+	if u == nil || !u.Enabled {
+		return
+	}
+	ext, listen, ok := r.upnpInterfaces()
+	if !ok {
+		if r.d.filtered() {
+			r.find("warning", "DEPENDENCY_UNAVAILABLE", "/upnp", "UPnP and NAT-PMP are not rendered: the external segment or every listen segment is unavailable.")
+		}
+		return
+	}
+	if !r.in.Facts.MiniupnpdTool {
+		r.find("error", "TOOL_MISSING", "/upnp", "miniupnpd is not installed, so UPnP and NAT-PMP cannot run; install the miniupnpd package.")
+	}
+	yes := map[bool]string{true: "yes", false: "no"}
+	// A stable identity: clients remember the gateway's UUID.
+	sum := sha256.Sum256([]byte("andaru-upnp:" + u.ExternalSegment))
+	sum[6], sum[8] = sum[6]&0x0f|0x40, sum[8]&0x3f|0x80
+	lines := []string{
+		"# Rendered by Andaru from the upnp settings. andaru-upnp.service runs miniupnpd on this file.",
+		"ext_ifname=" + ext,
+	}
+	for _, name := range listen {
+		lines = append(lines, "listening_ip="+name)
+	}
+	lines = append(lines, "enable_upnp="+yes[u.UPnP])
+	if u.UPnP {
+		lines = append(lines, fmt.Sprintf("http_port=%d", upnpHTTPPort))
+	}
+	lines = append(lines,
+		"enable_natpmp="+yes[u.NATPMP],
+		"secure_mode="+yes[u.SecureMode == nil || *u.SecureMode],
+		"ipv6_disable=yes",
+		"system_uptime=yes",
+		fmt.Sprintf("uuid=%x-%x-%x-%x-%x", sum[0:4], sum[4:6], sum[6:8], sum[8:10], sum[10:16]),
+	)
+	if u.DownloadKbps > 0 {
+		lines = append(lines, fmt.Sprintf("bitrate_down=%d", u.DownloadKbps*1000))
+	}
+	if u.UploadKbps > 0 {
+		lines = append(lines, fmt.Sprintf("bitrate_up=%d", u.UploadKbps*1000))
+	}
+	switch {
+	case u.ExternalAddress != "":
+		lines = append(lines, "ext_ip="+u.ExternalAddress)
+	case u.STUN != nil:
+		lines = append(lines, "ext_perform_stun=yes", "ext_stun_host="+u.STUN.Host, fmt.Sprintf("ext_stun_port=%d", u.STUN.Port))
+	}
+	// The table andaru-upnp.service creates; Andaru's generations never touch it.
+	lines = append(lines,
+		"upnp_table_name=miniupnpd",
+		"upnp_nat_table_name=miniupnpd",
+		"upnp_forward_chain=forward",
+		"upnp_nat_chain=prerouting_upnp",
+		"upnp_nat_postrouting_chain=postrouting_upnp",
+	)
+	if taken := r.upnpTaken(); len(taken) > 0 {
+		// Andaru's NAT chain runs first and takes these anyway: miniupnpd refuses them rather than map a dead port.
+		lines = append(lines, "# Ports a static port forward or the firewall itself takes on the uplink.")
+		for _, span := range taken {
+			lines = append(lines, "deny "+span+" 0.0.0.0/0 0-65535")
+		}
+	}
+	for _, rule := range u.ACL {
+		if rule.Description != "" {
+			lines = append(lines, "# "+rule.Description)
+		}
+		ext := "1024-65535"
+		if rule.Action == "deny" {
+			ext = "0-65535"
+		}
+		ports := rule.Ports
+		if !strings.Contains(ports, "-") {
+			ports += "-" + ports
+		}
+		lines = append(lines, rule.Action+" "+ext+" "+rule.Address+" "+ports)
+	}
+	lines = append(lines, "deny 0-65535 0.0.0.0/0 0-65535")
+	r.file(UPnPConf, "0644", strings.Join(lines, "\n")+"\n", []string{"/upnp", "/nat", "/vpn"})
+}
+
+// upnpTaken are the external port spans on the uplink that a static IPv4 port forward on its zone, a WireGuard
+// listener or IPsec's NAT-T takes, in order.
+func (r *renderer) upnpTaken() []string {
+	ext, _ := r.segmentByID(r.d.UPnP.ExternalSegment)
+	var out []string
+	add := func(first, last int) {
+		span := fmt.Sprint(first)
+		if last != first {
+			span += fmt.Sprintf("-%d", last)
+		}
+		out = append(out, span)
+	}
+	for _, pf := range r.d.NAT.PortForwards {
+		if pf.Enabled && pf.Family != "ipv6" && slices.Contains(pf.IngressZones, ext.Zone) {
+			add(spanOf(pf.Ports))
+		}
+	}
+	for _, w := range r.wireguards() {
+		add(w.ListenPort, w.ListenPort)
+	}
+	if conns, _ := r.ipsecs(); slices.ContainsFunc(conns, func(c ipsecConnection) bool { return c.NATTraversal == nil || *c.NATTraversal }) {
+		add(4500, 4500)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}

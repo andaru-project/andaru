@@ -2,7 +2,6 @@ package config
 
 import "testing"
 
-
 // upnpFixture adds a UPnP service to the network fixture: the PPPoE WAN is external, the static LAN listens.
 func upnpFixture(t *testing.T, fields map[string]any) map[string]any {
 	t.Helper()

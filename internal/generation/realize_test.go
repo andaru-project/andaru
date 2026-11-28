@@ -71,6 +71,8 @@ type fakeNetworkd struct {
 	strongswan bool
 	sas        string
 	sasErr     error // fails swanctl --list-sas
+	// upnp says andaru-upnp.service runs.
+	upnp bool
 }
 
 func (f *fakeNetworkd) netFiles() map[string]string {
@@ -205,6 +207,14 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 		f.strongswan = true
 	case command == "systemctl stop strongswan.service":
 		f.strongswan, f.sas = false, ""
+	case command == "systemctl is-active --quiet andaru-upnp.service":
+		if !f.upnp {
+			return nil, errors.New("inactive")
+		}
+	case command == "systemctl start andaru-upnp.service" || command == "systemctl restart andaru-upnp.service":
+		f.upnp = true
+	case command == "systemctl stop andaru-upnp.service":
+		f.upnp = false
 	case command == "swanctl --list-sas --pretty":
 		return []byte(f.sas), f.sasErr
 	case command == "systemctl is-active --quiet systemd-networkd.service":

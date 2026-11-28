@@ -170,6 +170,7 @@ type declaration struct {
 		WireGuard []wireguardInterface `json:"wireguard"`
 		IPsec     []ipsecConnection    `json:"ipsec"`
 	} `json:"vpn"`
+	UPnP *upnpService `json:"upnp"`
 }
 
 // acmeOrder is what the packet filter needs of an ACME order: whether it answers HTTP-01, and on which segments.

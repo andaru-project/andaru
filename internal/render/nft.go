@@ -73,6 +73,9 @@ func (r *renderer) filterChains() {
 		if slices.ContainsFunc(d.VPN.IPsec, func(c ipsecConnection) bool { return c.Enabled }) {
 			r.find("error", "MANAGEMENT_REQUIRED", "/management", "IPsec connections take effect only with a management segment, which switches the packet filter on. Set management.segment.")
 		}
+		if d.UPnP != nil && d.UPnP.Enabled {
+			r.find("error", "MANAGEMENT_REQUIRED", "/management", "UPnP and NAT-PMP take effect only with a management segment, which switches the packet filter on. Set management.segment.")
+		}
 		return
 	}
 	if !r.in.Facts.NftTool {
@@ -207,6 +210,8 @@ func (r *renderer) filterChains() {
 	}
 	input = append(input, r.wireguardListeners()...)
 	input = append(input, r.ipsecListeners()...)
+	upnpInput, upnpForward, upnpMarkLine := r.upnpFilter()
+	input = append(input, upnpInput...)
 	// While an HTTP-01 challenge runs, the engine fills acme_http01_active with its segments' interfaces: port 80 to
 	// the firewall there goes to andaru-outbound's responder. Empty, it redirects nothing.
 	acmeLines, acmeHTTP01 := r.acmeHTTP01()
@@ -252,6 +257,8 @@ func (r *renderer) filterChains() {
 		}
 		input = append(input, inTag)
 	}
+	// Last: only a connection no rule above translated may be miniupnpd's.
+	prerouting = append(prerouting, upnpMarkLine...)
 	// A forward's own rule comes before the rules, so no later rule can shadow it.
 	input = append(input, boundInput...)
 	// The clamp comes first: conntrack counts a SYN-ACK as established, and the accept would skip it.
@@ -264,6 +271,7 @@ func (r *renderer) filterChains() {
 		)
 	}
 	forward = append(forward, boundForward...)
+	forward = append(forward, upnpForward...)
 	// One list, two chains: a rule to the firewall is an input rule, any other a forward rule. A packet meets
 	// only one chain, so each chain keeps the list's order and nothing else of it matters.
 	for _, rule := range d.Rules {
@@ -321,6 +329,9 @@ func (r *renderer) filterChains() {
 	}
 	if len(r.wireguards()) > 0 || len(ipsecConns) > 0 {
 		nftSources = append(nftSources, "/vpn")
+	}
+	if len(upnpForward) > 0 {
+		nftSources = append(nftSources, "/upnp")
 	}
 	r.file(nftPath, "0644", script, nftSources)
 }

@@ -1,0 +1,21 @@
+# Installed as /usr/share/andaru/upnp.nft; andaru-upnp.service loads it before miniupnpd starts.
+# miniupnpd's own table, which Andaru's generations never touch. Its filter rules decide nothing (the chain has no
+# hook): Andaru's forward chain admits miniupnpd's translations by the mark its NAT chain sets.
+table inet miniupnpd {}
+delete table inet miniupnpd
+table inet miniupnpd {
+	chain forward {
+	}
+	chain prerouting {
+		type nat hook prerouting priority dstnat + 1; policy accept;
+		jump prerouting_upnp
+	}
+	chain prerouting_upnp {
+	}
+	chain postrouting {
+		type nat hook postrouting priority srcnat + 1; policy accept;
+		jump postrouting_upnp
+	}
+	chain postrouting_upnp {
+	}
+}
