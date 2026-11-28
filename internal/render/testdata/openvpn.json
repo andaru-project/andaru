@@ -1,0 +1,333 @@
+{
+  "schemaVersion": 4,
+  "links": [
+    {
+      "id": "lnk_00000001-0000-4000-8000-000000000001",
+      "name": "wan0",
+      "kind": "ethernet",
+      "mtu": 1500,
+      "enabled": true,
+      "permanentMac": "52:54:00:aa:bb:01"
+    },
+    {
+      "id": "lnk_00000002-0000-4000-8000-000000000002",
+      "name": "lan0",
+      "kind": "ethernet",
+      "mtu": 1500,
+      "enabled": true,
+      "permanentMac": "52:54:00:aa:bb:02"
+    }
+  ],
+  "segments": [
+    {
+      "id": "seg_00000001-0000-4000-8000-000000000001",
+      "name": "wan",
+      "link": "lnk_00000001-0000-4000-8000-000000000001",
+      "zone": "zon_00000001-0000-4000-8000-000000000001",
+      "addressing": {
+        "ipv4": {
+          "mode": "dhcp"
+        },
+        "ipv6": {
+          "mode": "dhcp6",
+          "requestPrefixLength": 56
+        }
+      }
+    },
+    {
+      "id": "seg_00000002-0000-4000-8000-000000000002",
+      "name": "lan",
+      "link": "lnk_00000002-0000-4000-8000-000000000002",
+      "zone": "zon_00000002-0000-4000-8000-000000000002",
+      "addressing": {
+        "ipv4": {
+          "mode": "static",
+          "addresses": [
+            "192.0.2.1/24"
+          ]
+        },
+        "ipv6": {
+          "mode": "delegated",
+          "from": "seg_00000001-0000-4000-8000-000000000001",
+          "subnetId": "beef",
+          "ra": {
+            "enabled": true,
+            "managed": false,
+            "otherInfo": true
+          }
+        }
+      }
+    }
+  ],
+  "zones": [
+    {
+      "id": "zon_00000001-0000-4000-8000-000000000001",
+      "name": "wan"
+    },
+    {
+      "id": "zon_00000002-0000-4000-8000-000000000002",
+      "name": "lan"
+    },
+    {
+      "id": "zon_00000003-0000-4000-8000-000000000003",
+      "name": "vpn"
+    },
+    {
+      "id": "zon_00000004-0000-4000-8000-000000000004",
+      "name": "branch"
+    }
+  ],
+  "aliases": {
+    "addresses": [],
+    "ports": [
+      {
+        "id": "svc_00000001-0000-4000-8000-000000000001",
+        "name": "ping",
+        "protocol": "icmp",
+        "types": [
+          "echo-request"
+        ]
+      },
+      {
+        "id": "svc_00000002-0000-4000-8000-000000000002",
+        "name": "dns-udp",
+        "protocol": "udp",
+        "ports": [
+          "53"
+        ]
+      },
+      {
+        "id": "svc_00000003-0000-4000-8000-000000000003",
+        "name": "dns-tcp",
+        "protocol": "tcp",
+        "ports": [
+          "53"
+        ]
+      },
+      {
+        "id": "svc_00000004-0000-4000-8000-000000000004",
+        "name": "dns",
+        "protocol": "group",
+        "members": [
+          "svc_00000002-0000-4000-8000-000000000002",
+          "svc_00000003-0000-4000-8000-000000000003"
+        ]
+      }
+    ]
+  },
+  "rules": [
+    {
+      "id": "rul_00000001-0000-4000-8000-000000000001",
+      "name": "vpn to lan",
+      "enabled": true,
+      "action": "accept",
+      "from": {
+        "zones": [
+          "zon_00000003-0000-4000-8000-000000000003"
+        ],
+        "addresses": []
+      },
+      "to": {
+        "zones": [
+          "zon_00000002-0000-4000-8000-000000000002"
+        ],
+        "addresses": []
+      },
+      "ports": [],
+      "log": false
+    },
+    {
+      "id": "rul_00000002-0000-4000-8000-000000000002",
+      "name": "lan to branch",
+      "enabled": true,
+      "action": "accept",
+      "from": {
+        "zones": [
+          "zon_00000002-0000-4000-8000-000000000002"
+        ],
+        "addresses": []
+      },
+      "to": {
+        "zones": [
+          "zon_00000004-0000-4000-8000-000000000004"
+        ],
+        "addresses": []
+      },
+      "ports": [],
+      "log": false
+    },
+    {
+      "id": "rul_00000003-0000-4000-8000-000000000003",
+      "name": "branch ping",
+      "enabled": true,
+      "action": "accept",
+      "from": {
+        "zones": [
+          "zon_00000004-0000-4000-8000-000000000004"
+        ],
+        "addresses": []
+      },
+      "to": {
+        "zones": [
+          "zon_firewall"
+        ],
+        "addresses": []
+      },
+      "ports": [
+        "svc_00000001-0000-4000-8000-000000000001"
+      ],
+      "log": false
+    }
+  ],
+  "nat": {
+    "outbound": {
+      "mode": "automatic"
+    }
+  },
+  "management": {
+    "segment": "seg_00000002-0000-4000-8000-000000000002"
+  },
+  "vpn": {
+    "openvpn": [
+      {
+        "id": "ovp_00000001-0000-4000-8000-000000000001",
+        "name": "road",
+        "enabled": true,
+        "role": "server",
+        "ifname": "ovpn0",
+        "zone": "zon_00000003-0000-4000-8000-000000000003",
+        "protocol": "udp",
+        "port": 1194,
+        "dco": true,
+        "caId": "ca_00000001-0000-4000-8000-000000000001",
+        "certId": "crt_00000001-0000-4000-8000-000000000001",
+        "tlsCryptKeyId": "tck_00000001-0000-4000-8000-000000000001",
+        "dataCiphers": [
+          "AES-256-GCM",
+          "CHACHA20-POLY1305"
+        ],
+        "allowListenPort": true,
+        "tunnelNetwork4": "10.8.0.0/24",
+        "tunnelNetwork6": "fd00:8::/64",
+        "pushRoutes": [
+          "192.0.2.0/24",
+          "2001:db8:beef::/48"
+        ],
+        "pushDns": [
+          "192.0.2.1"
+        ],
+        "redirectGateway": true,
+        "clientOverrides": [
+          {
+            "commonName": "branch-1",
+            "staticIp4": "10.8.0.10",
+            "remoteSubnets": [
+              "10.50.0.0/24"
+            ]
+          },
+          {
+            "commonName": "laptop"
+          }
+        ]
+      },
+      {
+        "id": "ovp_00000002-0000-4000-8000-000000000002",
+        "name": "hq",
+        "enabled": true,
+        "role": "client",
+        "ifname": "ovpn1",
+        "zone": "zon_00000004-0000-4000-8000-000000000004",
+        "protocol": "tcp",
+        "port": 443,
+        "dco": false,
+        "caId": "ca_00000001-0000-4000-8000-000000000001",
+        "dataCiphers": [
+          "AES-256-GCM"
+        ],
+        "remoteHost": "vpn.example.com",
+        "uplinkNat": true,
+        "username": "branch",
+        "passwordRef": {
+          "secret": "OVPN_HQ",
+          "isSet": true,
+          "version": "3"
+        }
+      },
+      {
+        "id": "ovp_00000003-0000-4000-8000-000000000003",
+        "name": "off",
+        "enabled": false,
+        "role": "server",
+        "ifname": "ovpn2",
+        "zone": "zon_00000003-0000-4000-8000-000000000003",
+        "protocol": "udp",
+        "port": 1195,
+        "dco": true,
+        "caId": "ca_00000001-0000-4000-8000-000000000001",
+        "certId": "crt_00000001-0000-4000-8000-000000000001",
+        "dataCiphers": [
+          "AES-256-GCM"
+        ],
+        "allowListenPort": true,
+        "tunnelNetwork4": "10.9.0.0/24"
+      }
+    ]
+  },
+  "routes": [
+    {
+      "id": "rte_00000002-0000-4000-8000-000000000002",
+      "name": "hq6",
+      "destination": "2001:db8:70::/48",
+      "target": {
+        "kind": "openvpn",
+        "id": "ovp_00000002-0000-4000-8000-000000000002"
+      },
+      "metric": 5,
+      "enabled": true
+    },
+    {
+      "id": "rte_00000003-0000-4000-8000-000000000003",
+      "name": "hq4",
+      "destination": "10.70.0.0/16",
+      "target": {
+        "kind": "openvpn",
+        "id": "ovp_00000002-0000-4000-8000-000000000002"
+      },
+      "enabled": true
+    }
+  ],
+  "pki": {
+    "cas": [
+      {
+        "id": "ca_00000001-0000-4000-8000-000000000001",
+        "name": "root",
+        "certPem": "-----BEGIN CERTIFICATE-----\nQ0EK\n-----END CERTIFICATE-----\n"
+      }
+    ],
+    "certificates": [
+      {
+        "id": "crt_00000001-0000-4000-8000-000000000001",
+        "name": "gateway",
+        "caId": "ca_00000001-0000-4000-8000-000000000001",
+        "certPem": "-----BEGIN CERTIFICATE-----\nTEVBRgo=\n-----END CERTIFICATE-----\n",
+        "chainPem": "-----BEGIN CERTIFICATE-----\nQ0EK\n-----END CERTIFICATE-----\n",
+        "keyRef": {
+          "secret": "pki_crt_1",
+          "isSet": true,
+          "version": "3"
+        }
+      }
+    ],
+    "tlsCryptKeys": [
+      {
+        "id": "tck_00000001-0000-4000-8000-000000000001",
+        "name": "tc",
+        "keyRef": {
+          "secret": "pki_tck_1",
+          "isSet": true,
+          "version": "3"
+        }
+      }
+    ]
+  }
+}

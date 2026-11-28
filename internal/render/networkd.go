@@ -238,6 +238,23 @@ func (r *renderer) addressing(id string, ppp bool) (sections []section, sources 
 // routes renders the enabled static routes through one target as [Route] sections, in one order whatever the
 // declaration's. Every networkd-owned target kind renders its routes with it.
 func (r *renderer) routes(kind, id string) []section {
+	through := r.routesThrough(kind, id)
+	out := make([]section, 0, len(through))
+	for _, x := range through {
+		lines := []string{"Destination=" + x.Destination}
+		if x.Gateway != "" {
+			lines = append(lines, "Gateway="+x.Gateway)
+		}
+		if x.Metric != 0 {
+			lines = append(lines, fmt.Sprintf("Metric=%d", x.Metric))
+		}
+		out = append(out, section{"Route", lines})
+	}
+	return out
+}
+
+// routesThrough are the enabled static routes through one target, in a stable order.
+func (r *renderer) routesThrough(kind, id string) []route {
 	var through []route
 	for _, x := range r.d.Routes {
 		if x.Enabled && x.Target.Kind == kind && x.Target.ID == id {
@@ -251,18 +268,7 @@ func (r *renderer) routes(kind, id string) []section {
 		gy, _ := netip.ParseAddr(b.Gateway)
 		return cmp.Or(px.Compare(py), cmp.Compare(a.Metric, b.Metric), gx.Compare(gy), strings.Compare(a.ID, b.ID))
 	})
-	out := make([]section, 0, len(through))
-	for _, x := range through {
-		lines := []string{"Destination=" + x.Destination}
-		if x.Gateway != "" {
-			lines = append(lines, "Gateway="+x.Gateway)
-		}
-		if x.Metric != 0 {
-			lines = append(lines, fmt.Sprintf("Metric=%d", x.Metric))
-		}
-		out = append(out, section{"Route", lines})
-	}
-	return out
+	return through
 }
 
 func (r *renderer) segmentByID(id string) (segment, bool) {
