@@ -681,7 +681,7 @@ func validateManifest(m *Manifest) []FieldError {
 	if strings.TrimSpace(m.Application.Version) == "" {
 		bad("/application/version", "application version is required")
 	} else if !imageTagPattern.MatchString(m.Application.Version) {
-		bad("/application/version", "application version must use only letters, digits, '.', '_' and '-', so runtime.imageTag can name it")
+		bad("/application/version", "application version must be usable in an image tag (letters, digits, '.', '_' and '-', not starting with '.' or '-', at most 128 characters) so runtime.imageTag can name it")
 	}
 
 	perms := map[string]bool{}
@@ -967,7 +967,7 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(string, st
 	// andaru-addon-lint -registry checks that it resolved to that digest when the entry was reviewed.
 	if !imageTagPattern.MatchString(rt.ImageTag) {
 		bad("/runtime/imageTag", "runtime imageTag must be the upstream image tag the digest was taken from")
-	} else if !tagNamesVersion(rt.ImageTag, m.Application.Version) {
+	} else if imageTagPattern.MatchString(m.Application.Version) && !tagNamesVersion(rt.ImageTag, m.Application.Version) {
 		bad("/runtime/imageTag", "runtime imageTag must contain the application version "+m.Application.Version)
 	}
 	if rt.Network != "host" {

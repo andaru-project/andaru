@@ -1,12 +1,15 @@
 name: Add-on catalog
 
-# Runs only when the catalog changes: upstream tags can move after review, and that must not fail
-# unrelated pull requests.
+# Runs only when the catalog or its checks change: upstream tags can move after review, and that must
+# not fail unrelated pull requests.
 on:
   pull_request:
     branches: [main]
     paths:
       - image/files/usr/share/andaru/addons/**
+      - cmd/andaru-addon-lint/**
+      - internal/addon/**
+      - .github/workflows/addon-catalog.yml
 
 permissions:
   contents: read

@@ -50,9 +50,18 @@ const bothPlatforms = `{"platform":{"os":"linux","architecture":"amd64"}},{"plat
 // TestRunRegistry runs the CLI with -registry on a copy of the shipped catalog whose image points at a fake
 // registry, so the exit code a catalog repository's CI relies on is covered.
 func TestRunRegistry(t *testing.T) {
+	shipped := filepath.Join("..", "..", "image", "files", "usr", "share", "andaru", "addons", "tailscale")
+	raw, err := os.ReadFile(filepath.Join(shipped, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := addon.ParseManifest(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
 	index := []byte(`{"schemaVersion":2,"manifests":[` + bothPlatforms + `]}`)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/v2/org/tailscale/manifests/") {
+		if r.URL.Path != "/v2/org/tailscale/manifests/"+m.Runtime.ImageTag {
 			http.NotFound(w, r)
 			return
 		}
@@ -62,7 +71,6 @@ func TestRunRegistry(t *testing.T) {
 	registryScheme = "http"
 	defer func() { registryScheme = "https" }()
 
-	shipped := filepath.Join("..", "..", "image", "files", "usr", "share", "andaru", "addons", "tailscale")
 	catalog := func(digest string) string {
 		dir := t.TempDir()
 		if err := os.CopyFS(filepath.Join(dir, "tailscale"), os.DirFS(shipped)); err != nil {
@@ -134,7 +142,7 @@ func TestCheckImageTag(t *testing.T) {
 	}{
 		{"tag resolves to pinned index", digestOf(index), "v1.2.3", ""},
 		{"tag moved or digest mistyped", digestOf(single), "v1.2.3", "resolves to " + digestOf(index)},
-		{"single-platform digest", digestOf(single), "v1.2.3-single", "single-platform manifest"},
+		{"single-platform digest", digestOf(single), "v1.2.3-single", "lists no platform images"},
 		{"index with one platform and an attestation", digestOf(amd64Only), "v1.2.3-amd64", "no linux/arm64 image"},
 		{"index without mediaType", digestOf(untyped), "v1.2.3-untyped", ""},
 		{"unknown tag", digestOf(index), "v9", "404"},
