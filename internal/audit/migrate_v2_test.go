@@ -12,9 +12,9 @@ import (
 	"github.com/andaru-project/andaru/internal/authz"
 )
 
-// A LayoutVersion 2 audit database migrates to LayoutVersion 3, keeping its events and accepting the Slice 7
-// certificate, ACME and VPN actions.
-func TestAuditV2MigratesToV3AndAcceptsCertificateActions(t *testing.T) {
+// A LayoutVersion 2 audit database migrates to LayoutVersion, keeping its events and accepting the Slice 7
+// certificate, ACME and VPN actions and the UPnP mappings clear.
+func TestAuditV2MigratesAndAcceptsLaterActions(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("audit store requires root")
 	}
@@ -33,7 +33,7 @@ func TestAuditV2MigratesToV3AndAcceptsCertificateActions(t *testing.T) {
 	}
 	v2Events := layoutDDL("events")
 	cut := strings.Index(v2Events, ",'certificate.created'")
-	end := strings.Index(v2Events, "'vpn.openvpn.profile_exported'") + len("'vpn.openvpn.profile_exported'")
+	end := strings.Index(v2Events, "'upnp.mappings_cleared'") + len("'upnp.mappings_cleared'")
 	if cut < 0 || end < cut {
 		t.Fatal("events DDL lacks the v3 actions")
 	}
@@ -72,8 +72,11 @@ func TestAuditV2MigratesToV3AndAcceptsCertificateActions(t *testing.T) {
 	}
 	defer s.Close()
 	var version int
-	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 3 {
-		t.Fatalf("user_version = %d, %v; want 3", version, err)
+	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != LayoutVersion {
+		t.Fatalf("user_version = %d, %v; want %d", version, err, LayoutVersion)
+	}
+	if _, err := s.Append(ctx, Event{Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "local", Action: ActionUPnPMappingsCleared, Result: ResultSuccess, Category: CategoryGeneral}); err != nil {
+		t.Fatalf("Append upnp.mappings_cleared after migration: %v", err)
 	}
 	appended, err := s.Append(ctx, Event{
 		Actor:    authz.Actor{Kind: authz.ActorSystem, ID: "root"},
@@ -86,12 +89,12 @@ func TestAuditV2MigratesToV3AndAcceptsCertificateActions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Append certificate.created after migration: %v", err)
 	}
-	if appended.ID != 8 {
-		t.Fatalf("next event id = %d, want 8", appended.ID)
+	if appended.ID != 9 {
+		t.Fatalf("next event id = %d, want 9", appended.ID)
 	}
 	items, err := s.ListEvents(ctx, 0, 10)
-	if err != nil || len(items) != 2 {
-		t.Fatalf("events after migration = %d, %v; want 2", len(items), err)
+	if err != nil || len(items) != 3 {
+		t.Fatalf("events after migration = %d, %v; want 3", len(items), err)
 	}
 }
 
@@ -111,6 +114,8 @@ func TestCertificateActionTargets(t *testing.T) {
 		{ActionIPsecInitiated, "ips_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", true},
 		{ActionOpenVPNProfileExported, "ovp_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", true},
 		{ActionOpenVPNDisconnected, "ovp_not-a-uuid", false},
+		{ActionUPnPMappingsCleared, "", true},
+		{ActionUPnPMappingsCleared, "seg_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", false},
 	} {
 		if got := validTarget(tc.action, tc.target); got != tc.ok {
 			t.Errorf("validTarget(%s, %q) = %v, want %v", tc.action, tc.target, got, tc.ok)

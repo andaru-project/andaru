@@ -316,6 +316,9 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 			control: func(ctx context.Context, action, id string) error {
 				return runner.Realize(ctx, "ipsec-ctl", 0, action, id)
 			}},
+		upnpAPI: &upnpAPI{audits: audits, stateDir: stateDir,
+			status: func(ctx context.Context, file string) error { return runner.Realize(ctx, "upnp-status", 0, file) },
+			clear:  func(ctx context.Context) error { return runner.Realize(ctx, "upnp-ctl", 0, "clear") }},
 		stateDir: stateDir,
 	})
 	if web == nil {

@@ -663,6 +663,22 @@ sudo andaru ctl config order nat/port-forwards --version "$V" "$ID2" "$ID1"
 - **1:1 and virtual addresses:** a range holding a virtual address, or an address of a held block, is refused, as `external` or as `internal`: the address belongs to a service on the firewall, and 1:1 NAT would take its traffic over.
 - **Reflection** (`reflection: true`, Pure NAT) lets internal clients use the outside address; the server then sees the firewall as the client. Split DNS is the alternative that keeps the client's address.
 
+### UPnP IGD and NAT-PMP/PCP
+
+The `upnp` singleton (`/api/v1/config/upnp`, `If-Match: "upnp.<version>"`) lets clients on the listen segments open their own IPv4 port forwards on one uplink, through miniupnpd. Design: [UPnP IGD and NAT-PMP/PCP](../superpowers/specs/2026-11-28-upnp-natpmp-design.md).
+
+```sh
+printf '%s\n' '{"enabled":true,"externalSegment":"'"$WAN"'","listenSegments":["'"$LAN"'"],"upnp":true,"natpmp":true,"acl":[{"action":"allow","address":"192.168.40.0/24","ports":"1024-65535"}]}' \
+  | sudo andaru ctl config replace --version 0 upnp
+```
+
+- **Segments:** `externalSegment` is an IPv4 uplink (a static gateway, DHCPv4 or PPPoE). Each of `listenSegments` (1 to 16 when enabled) is a segment with a static IPv4 address that is not an uplink of either family. An uplink with a static private address needs `externalAddress` (a public IPv4 address) or `stun` (`host`, `port` default 3478), which exclude each other.
+- **Protocols and limits:** `upnp` (IGD, SOAP on TCP 2869 and SSDP on UDP 1900) and `natpmp` (NAT-PMP and PCP on UDP 5351); at least one when enabled. `secureMode` (default `true`) lets a client map only to its own address. `downloadKbps` and `uploadKbps` are the bitrates reported to clients.
+- **ACL:** `acl` is ordered, first match: `{ "action": "allow"|"deny", "address": <IPv4 network>, "ports": "N" or "N-M", "description"? }` over internal addresses and ports, at most 64. An `allow` maps external ports 1024-65535 only. Anything unmatched is denied, so an enabled service needs an `allow` for a network on a listen segment.
+- **Static forwards win:** Andaru's NAT chain runs before miniupnpd's, and the rendered ACL denies the external ports an enabled IPv4 port forward on the uplink's zone, a WireGuard listener or IPsec NAT-T takes, so a client asking for one gets an error. Such a port is not a conflict.
+- **Rendering:** `/run/andaru-upnp/miniupnpd.conf`, run by `andaru-upnp.service`; miniupnpd keeps its mappings in its own `table inet miniupnpd`, which Andaru's generations never touch. In `table inet andaru` the NAT chain ends by marking (`0x40000000`) a new connection from the uplink it did not translate, and the forward chain admits a translated connection with that mark to a listen interface. Needs a management segment (`MANAGEMENT_REQUIRED`). An apply that leaves `miniupnpd.conf` unchanged keeps miniupnpd and its mappings; a changed one restarts it, and clients map again.
+- **Runtime:** `GET /api/v1/status/upnp` (`status.read`) answers `{ "serviceActive", "mappings": [{ "protocol", "externalPort", "internalAddress", "internalPort", "description", "packets", "bytes" }] }` from `andaru realize upnp-status`. `POST /api/v1/upnp/mappings/clear` (`configuration.apply`) restarts miniupnpd, dropping every mapping, audited as `upnp.mappings_cleared`; 409 `UPNP_NOT_RUNNING` when it is stopped. A single mapping cannot be deleted.
+
 ### IPv6 on the LAN
 
 A LAN segment numbers itself from a prefix the WAN's DHCPv6 client receives, or from static addresses, and advertises itself as a router. Design: [IPv6 for the LAN](../superpowers/specs/2026-11-12-ipv6-lan-design.md).
