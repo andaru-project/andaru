@@ -122,6 +122,13 @@ func TestParseManifestValid(t *testing.T) {
 	}
 }
 
+func TestImageTagMayRepeatDigest(t *testing.T) {
+	raw := strings.Replace(validTailscaleManifest, `"v1.82.0"`, `"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"`, 1)
+	if _, err := ParseManifest([]byte(raw)); err != nil {
+		t.Fatalf("digest as imageTag: %v", err)
+	}
+}
+
 func TestParseManifestRejections(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -168,6 +175,13 @@ func TestParseManifestRejections(t *testing.T) {
 		{
 			name:    "image tag with invalid characters rejected",
 			mutate:  func(s string) string { return strings.Replace(s, `"v1.82.0"`, `"v1.82.0 latest"`, 1) },
+			wantErr: "/runtime/imageTag",
+		},
+		{
+			name: "image tag naming another digest rejected",
+			mutate: func(s string) string {
+				return strings.Replace(s, `"v1.82.0"`, `"sha256:`+strings.Repeat("f", 64)+`"`, 1)
+			},
 			wantErr: "/runtime/imageTag",
 		},
 		{

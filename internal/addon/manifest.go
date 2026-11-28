@@ -961,10 +961,12 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(string, st
 	if !validDigestImage(rt.Image) {
 		bad("/runtime/image", "runtime image must be a registry-qualified reference pinned by immutable @sha256 digest")
 	}
-	// The tag is informational: it names the upstream release the digest was taken from, and
-	// andaru-addon-lint -registry checks that it resolved to that digest when the entry was reviewed.
-	if !imageTagPattern.MatchString(rt.ImageTag) {
-		bad("/runtime/imageTag", "runtime imageTag must be the upstream image tag the digest was taken from")
+	// The tag is display-only (pulls always use the digest): it names the upstream release the digest was
+	// taken from, and andaru-addon-lint -registry checks that it resolved to that digest when the entry was
+	// reviewed. An image without a release tag repeats its digest.
+	_, digest, _ := strings.Cut(rt.Image, "@")
+	if !imageTagPattern.MatchString(rt.ImageTag) && rt.ImageTag != digest {
+		bad("/runtime/imageTag", "runtime imageTag must be the upstream image tag the digest was taken from, or the pinned digest itself")
 	}
 	if rt.Network != "host" {
 		bad("/runtime/network", `only "host" networking is supported in Slice 6`)

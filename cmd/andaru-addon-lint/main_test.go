@@ -120,7 +120,7 @@ func TestCheckImageTag(t *testing.T) {
 		case r.Header.Get("Authorization") != "Bearer t0k":
 			w.Header().Set("WWW-Authenticate", `Bearer realm="`+srv.URL+`/token?account=anon",service="reg",scope="repository:org/app:pull,push"`)
 			w.WriteHeader(http.StatusUnauthorized)
-		case r.URL.Path == "/v2/org/app/manifests/v1.2.3":
+		case r.URL.Path == "/v2/org/app/manifests/v1.2.3", r.URL.Path == "/v2/org/app/manifests/"+digestOf(index):
 			w.Write(index)
 		case r.URL.Path == "/v2/org/app/manifests/v1.2.3-single":
 			w.Write(single)
@@ -145,6 +145,7 @@ func TestCheckImageTag(t *testing.T) {
 		{"single-platform digest", digestOf(single), "v1.2.3-single", "lists no platform images"},
 		{"index with one platform and an attestation", digestOf(amd64Only), "v1.2.3-amd64", "no linux/arm64 image"},
 		{"index without mediaType", digestOf(untyped), "v1.2.3-untyped", ""},
+		{"digest repeated as tag", digestOf(index), digestOf(index), ""},
 		{"unknown tag", digestOf(index), "v9", "404"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
