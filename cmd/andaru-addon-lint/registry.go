@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -37,7 +38,7 @@ const manifestAccept = "application/vnd.oci.image.index.v1+json, " +
 func checkImageTag(c *http.Client, m *addon.Manifest) error {
 	name, digest, _ := strings.Cut(m.Runtime.Image, "@")
 	host, repo, _ := strings.Cut(name, "/")
-	if host == "docker.io" {
+	if host == "docker.io" || host == "index.docker.io" {
 		host = "registry-1.docker.io"
 		if !strings.Contains(repo, "/") {
 			repo = "library/" + repo
@@ -52,12 +53,14 @@ func checkImageTag(c *http.Client, m *addon.Manifest) error {
 		return fmt.Errorf("tag %s resolves to %s, but runtime.image pins %s", m.Runtime.ImageTag, got, digest)
 	}
 	var head struct {
-		MediaType string `json:"mediaType"`
+		MediaType string            `json:"mediaType"`
+		Manifests []json.RawMessage `json:"manifests"`
 	}
 	if err := json.Unmarshal(body, &head); err != nil {
 		return fmt.Errorf("tag %s: manifest is not JSON: %w", m.Runtime.ImageTag, err)
 	}
-	if !indexMediaTypes[head.MediaType] {
+	// mediaType is only a SHOULD in an OCI index; a manifests list is what makes one.
+	if !indexMediaTypes[head.MediaType] && (head.MediaType != "" || head.Manifests == nil) {
 		return fmt.Errorf("pinned digest is a single-platform manifest (%s); pin the multi-arch index digest", head.MediaType)
 	}
 	return nil
@@ -113,8 +116,8 @@ func anonymousToken(c *http.Client, challenge string) (string, error) {
 	if !ok || !strings.EqualFold(scheme, "Bearer") {
 		return "", fmt.Errorf("registry requires %q authentication; only public images can be checked", scheme)
 	}
-	q := url.Values{}
 	var realm string
+	q := url.Values{}
 	// Quoted values may hold commas (scope="repository:x:pull,push"), so match pairs, not split on ",".
 	for _, kv := range challengeParam.FindAllStringSubmatch(params, -1) {
 		switch kv[1] {
@@ -127,7 +130,16 @@ func anonymousToken(c *http.Client, challenge string) (string, error) {
 	if realm == "" {
 		return "", errors.New("bearer challenge has no realm")
 	}
-	resp, err := c.Get(realm + "?" + q.Encode())
+	tokenURL, err := url.Parse(realm)
+	if err != nil {
+		return "", fmt.Errorf("bearer realm: %w", err)
+	}
+	query := tokenURL.Query()
+	for k, v := range q {
+		query[k] = v
+	}
+	tokenURL.RawQuery = query.Encode()
+	resp, err := c.Get(tokenURL.String())
 	if err != nil {
 		return "", err
 	}
@@ -142,11 +154,9 @@ func anonymousToken(c *http.Client, challenge string) (string, error) {
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&tok); err != nil {
 		return "", fmt.Errorf("token response: %w", err)
 	}
-	if tok.Token == "" {
-		tok.Token = tok.AccessToken
-	}
-	if tok.Token == "" {
+	token := cmp.Or(tok.Token, tok.AccessToken)
+	if token == "" {
 		return "", errors.New("token response holds no token")
 	}
-	return tok.Token, nil
+	return token, nil
 }

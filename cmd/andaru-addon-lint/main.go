@@ -8,6 +8,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -23,25 +24,32 @@ func main() {
 
 func run(args []string) int {
 	fs := flag.NewFlagSet("andaru-addon-lint", flag.ContinueOnError)
+	fs.Usage = func() { fmt.Fprintln(os.Stderr, "usage: andaru-addon-lint [-registry] DIR") }
 	registry := fs.Bool("registry", false, "check each runtime.imageTag against its upstream registry")
-	if fs.Parse(args) != nil || fs.NArg() != 1 {
-		fmt.Fprintln(os.Stderr, "usage: andaru-addon-lint [-registry] DIR")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
-	args = fs.Args()
+	if fs.NArg() != 1 {
+		fs.Usage()
+		return 2
+	}
+	dir := fs.Arg(0)
 	// LoadCatalog treats a missing directory as an empty catalog; a lint run must not pass on a typo.
-	if info, err := os.Stat(args[0]); err != nil || !info.IsDir() {
-		fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s is not a directory\n", args[0])
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s is not a directory\n", dir)
 		return 1
 	}
-	cat, err := addon.LoadCatalog(args[0])
+	cat, err := addon.LoadCatalog(dir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "andaru-addon-lint: %v\n", err)
 		return 1
 	}
 	all := cat.All()
 	if len(all) == 0 {
-		fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s holds no add-ons\n", args[0])
+		fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s holds no add-ons\n", dir)
 		return 1
 	}
 	client := &http.Client{Timeout: 30 * time.Second}

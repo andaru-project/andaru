@@ -30,7 +30,7 @@ const listFixture: AddonListResponse = {
       version: '1.0.0',
       application: { name: 'Tailscale', version: '1.80.0' },
       catalogImage: sampleDigest,
-      catalogImageTag: 'v1.0.0',
+      catalogImageTag: 'v1.80.0',
       installed: false,
       hasWebUI: false,
       hasChangelog: false,
@@ -47,7 +47,7 @@ const listFixture: AddonListResponse = {
       version: '1.1.0',
       application: { name: 'SampleDNS', version: '2.1.0' },
       catalogImage: newDigest,
-      catalogImageTag: 'v1.0.0',
+      catalogImageTag: 'v2.1.0',
       installed: true,
       hasWebUI: true,
       hasChangelog: true,
@@ -107,6 +107,7 @@ it('stages image and navigates on Install, and confirms Uninstall with optimisti
   expect(screen.getByText('Sample DNS')).toBeInTheDocument();
   expect(screen.getByText('Update available')).toBeInTheDocument();
   expect(screen.getByText('2 bus permissions to review')).toBeInTheDocument();
+  expect(screen.getByText(`Tag v1.80.0 · ${sampleDigest}`)).toBeInTheDocument();
 
   // Uninstall flow with explicit confirmation modal.
   await userEvent.click(screen.getByRole('button', { name: 'Uninstall' }));

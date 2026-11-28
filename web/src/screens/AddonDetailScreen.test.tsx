@@ -20,7 +20,7 @@ function makeDetail(overrides: Partial<AddonDetailResponse> = {}): AddonDetailRe
     version: '1.0.0',
     application: { name: 'SampleApp', version: '2.0.0' },
     catalogImage: sampleDigest,
-    catalogImageTag: 'v1.0.0',
+    catalogImageTag: 'v2.0.0',
     installed: true,
     hasWebUI: true,
     hasChangelog: false,
@@ -151,6 +151,7 @@ it('renders all declarative property types, aria-describedby markdown, write-onl
   // Declarative properties + sanitized markdown + aria-describedby.
   const hostInput = await screen.findByLabelText('WebUI Hostname');
   expect(hostInput).toHaveValue('sample.lan');
+  expect(screen.getByText(/Catalog image: tag v2.0.0 · /)).toBeInTheDocument();
   expect(hostInput).toHaveAttribute('aria-describedby', 'addon-prop-desc-uiHost');
   expect(container.querySelector('script')).toBeNull();
   expect(screen.getByText(/<script>bad\(\)<\/script>/)).toBeInTheDocument();
