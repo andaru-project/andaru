@@ -1,9 +1,9 @@
 import { Anchor, Code } from '@mantine/core';
 import type { ReactNode } from 'react';
-import { addonText, safeExternalHttpUrl } from './addons';
-import type { AddonText } from './types';
+import { safeExternalHttpUrl } from './addons';
 
 const bulletPrefix = /^[-*]\s+/;
+const headingPrefix = /^#{1,6}\s+/;
 
 function renderInline(line: string, keyPrefix: string): ReactNode[] {
   const out: ReactNode[] = [];
@@ -91,24 +91,29 @@ function renderInline(line: string, keyPrefix: string): ReactNode[] {
 }
 
 interface AddonMarkdownProps {
-  source?: AddonText;
+  source?: string;
   id?: string;
   className?: string;
 }
 
 // Renders manifest prose safely as React nodes without raw HTML evaluation.
-// Only paragraphs, bullet lists, inline code, emphasis, and http(s) links are supported.
+// Only headings, paragraphs, bullet lists, inline code, emphasis, and http(s) links are supported.
 export function AddonMarkdown({ source, id, className }: AddonMarkdownProps) {
-  const raw = addonText(source).trim();
+  const raw = (source ?? '').trim();
   if (!raw) return null;
 
   const lines = raw.replace(/\r\n/g, '\n').split('\n');
-  const blocks: Array<{ kind: 'p'; lines: string[] } | { kind: 'ul'; items: string[] }> = [];
+  const blocks: Array<{ kind: 'p'; lines: string[] } | { kind: 'ul'; items: string[] } | { kind: 'h'; text: string }> = [];
   let i = 0;
 
   while (i < lines.length) {
     const trimmed = lines[i].trim();
     if (!trimmed) {
+      i++;
+      continue;
+    }
+    if (headingPrefix.test(trimmed)) {
+      blocks.push({ kind: 'h', text: trimmed.replace(headingPrefix, '') });
       i++;
       continue;
     }
@@ -122,7 +127,7 @@ export function AddonMarkdown({ source, id, className }: AddonMarkdownProps) {
       continue;
     }
     const paragraph: string[] = [];
-    while (i < lines.length && lines[i].trim() !== '' && !bulletPrefix.test(lines[i].trim())) {
+    while (i < lines.length && lines[i].trim() !== '' && !bulletPrefix.test(lines[i].trim()) && !headingPrefix.test(lines[i].trim())) {
       paragraph.push(lines[i].trim());
       i++;
     }
@@ -132,6 +137,10 @@ export function AddonMarkdown({ source, id, className }: AddonMarkdownProps) {
   return (
     <div id={id} className={className ? `addon-markdown ${className}` : 'addon-markdown'}>
       {blocks.map((block, bi) => {
+        if (block.kind === 'h') {
+          // One level for all headings: a changelog's ## per release sits under the modal's own title.
+          return <h3 key={`b-${bi}`} className="addon-markdown-heading">{renderInline(block.text, `b-${bi}`)}</h3>;
+        }
         if (block.kind === 'ul') {
           return (
             <ul key={`b-${bi}`} className="addon-markdown-list">

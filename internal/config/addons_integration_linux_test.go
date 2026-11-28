@@ -14,7 +14,7 @@ import (
 )
 
 const testTailscaleCatalogManifest = `{
-  "manifestVersion": 1,
+  "manifestVersion": 1, "description": "Test add-on.",
   "id": "org.andaru.tailscale",
   "slug": "tailscale",
   "name": "Tailscale",

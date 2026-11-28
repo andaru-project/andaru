@@ -15,7 +15,7 @@ import (
 const renderTestTailscaleDigest = "ghcr.io/tailscale/tailscale@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 const renderTestTailscaleManifest = `{
-  "manifestVersion": 1,
+  "manifestVersion": 1, "description": "Test add-on.",
   "id": "org.andaru.tailscale",
   "slug": "tailscale",
   "name": "Tailscale",
@@ -410,7 +410,7 @@ func TestRenderAddonHardeningNewlineLiteralEnvEntrypointAndHealthCmd(t *testing.
 
 	// Literal Podman --env-file (spaces/empty unquoted), raw Entrypoint=, JSON array HealthCmd=, default env binding name.
 	const customManifest = `{
-	  "manifestVersion": 1, "id": "org.test.app", "slug": "app", "name": "App", "version": "1.0.0",
+	  "manifestVersion": 1, "description": "Test add-on.", "id": "org.test.app", "slug": "app", "name": "App", "version": "1.0.0",
 	  "application": {"name":"App","version":"1"}, "requires": [{"name":"andaru.extension-api","version":"1.0.0"}],
 	  "permissions": [{"name":"view","title":"View"}],
 	  "runtime": {

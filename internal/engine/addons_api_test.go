@@ -49,6 +49,12 @@ const testAPIAddonDigest = "ghcr.io/example/sample@sha256:0123456789abcdef012345
 
 func testAPIAddonCatalog(t *testing.T) *addon.Catalog {
 	t.Helper()
+	return testAPIAddonCatalogWith(t, nil)
+}
+
+// testAPIAddonCatalogWith also writes files (name to content) next to the sample manifest.
+func testAPIAddonCatalogWith(t *testing.T, files map[string]string) *addon.Catalog {
+	t.Helper()
 	dir := t.TempDir()
 	slugDir := filepath.Join(dir, "sample")
 	if err := os.MkdirAll(slugDir, 0o755); err != nil {
@@ -99,6 +105,11 @@ func testAPIAddonCatalog(t *testing.T) *addon.Catalog {
 }`
 	if err := os.WriteFile(filepath.Join(slugDir, "manifest.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(slugDir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	cat, err := addon.LoadCatalog(dir)
 	if err != nil {
@@ -456,5 +467,42 @@ func TestAddonsAPIBeginAndFinishAuditCommitsEvent(t *testing.T) {
 	}
 	if !report.Valid || report.PendingOperations != 0 {
 		t.Fatalf("unexpected audit verify report: %+v", report)
+	}
+}
+
+
+func TestAddonsAPIChangelogAndIcon(t *testing.T) {
+	get := func(cat *addon.Catalog, path string) *httptest.ResponseRecorder {
+		t.Helper()
+		api := newAddonsAPI(cat, fakeSnapshotStore{raw: []byte(`{"schemaVersion":4}`)}, t.TempDir(), t.TempDir(), nil, &fakeAddonRunner{}, nil)
+		rec := httptest.NewRecorder()
+		api.ServeHTTP(rec, withActor(httptest.NewRequest(http.MethodGet, path, nil), authz.AddonsRead))
+		return rec
+	}
+	bare := testAPIAddonCatalog(t)
+	for _, path := range []string{"/api/v1/addons/sample/changelog", "/api/v1/addons/sample/icon.svg"} {
+		if rec := get(bare, path); rec.Code != http.StatusNotFound {
+			t.Fatalf("GET %s without file = %d", path, rec.Code)
+		}
+	}
+	var list addonListResponse
+	if err := json.Unmarshal(get(bare, "/api/v1/addons").Body.Bytes(), &list); err != nil || list.Items[0].HasChangelog || list.Items[0].HasIcon {
+		t.Fatalf("bare summary = %+v (%v)", list.Items, err)
+	}
+
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>`
+	full := testAPIAddonCatalogWith(t, map[string]string{"CHANGELOG.md": "## 1.0.0\n", "icon.svg": svg})
+	if err := json.Unmarshal(get(full, "/api/v1/addons").Body.Bytes(), &list); err != nil || !list.Items[0].HasChangelog || !list.Items[0].HasIcon {
+		t.Fatalf("full summary = %+v (%v)", list.Items, err)
+	}
+	rec := get(full, "/api/v1/addons/sample/changelog")
+	var notes addonChangelogResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &notes); rec.Code != http.StatusOK || err != nil || notes.Markdown != "## 1.0.0\n" {
+		t.Fatalf("changelog = %d %q (%v)", rec.Code, rec.Body.String(), err)
+	}
+	rec = get(full, "/api/v1/addons/sample/icon.svg")
+	if rec.Code != http.StatusOK || rec.Body.String() != svg || rec.Header().Get("Content-Type") != "image/svg+xml" ||
+		!strings.Contains(rec.Header().Get("Content-Security-Policy"), "default-src 'none'") {
+		t.Fatalf("icon = %d %q %v", rec.Code, rec.Body.String(), rec.Header())
 	}
 }

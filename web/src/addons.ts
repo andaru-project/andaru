@@ -1,9 +1,4 @@
-import type { AddonProperty, AddonText, SecretView, SecretWrite } from './types';
-
-export function addonText(value?: AddonText): string {
-  if (!value) return '';
-  return typeof value === 'string' ? value : value.i18n;
-}
+import type { AddonProperty, SecretView, SecretWrite } from './types';
 
 export function safeExternalHttpUrl(raw: string): string | null {
   try {

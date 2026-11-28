@@ -171,12 +171,14 @@ func (t *Text) UnmarshalJSON(raw []byte) error {
 
 // Manifest is one parsed and validated v1 add-on catalog manifest.
 type Manifest struct {
-	ManifestVersion int             `json:"manifestVersion"`
-	ID              string          `json:"id"`
-	Slug            string          `json:"slug"`
-	Name            string          `json:"name"`
-	Description     *Text           `json:"description,omitempty"`
-	Version         string          `json:"version"`
+	ManifestVersion int    `json:"manifestVersion"`
+	ID              string `json:"id"`
+	Slug            string `json:"slug"`
+	Name            string `json:"name"`
+	Description     *Text  `json:"description,omitempty"`
+	Version         string `json:"version"`
+	changelogPath   string
+	icon            []byte
 	Application     Application     `json:"application"`
 	Requires        []Requirement   `json:"requires"`
 	Permissions     []Permission    `json:"permissions"`
@@ -662,6 +664,11 @@ func validateManifest(m *Manifest) []FieldError {
 	}
 	if strings.TrimSpace(m.Name) == "" {
 		bad("/name", "name is required")
+	}
+	if m.Description == nil {
+		bad("/description", "description is required")
+	} else if msg := checkDescription(m.Description.Literal); msg != "" {
+		bad("/description", msg)
 	}
 	if strings.TrimSpace(m.Version) == "" {
 		bad("/version", "version is required")

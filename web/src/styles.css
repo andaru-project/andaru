@@ -999,6 +999,16 @@ path.traffic-sent {
   margin-top: 0;
 }
 
+.addon-markdown-heading {
+  color: var(--mantine-color-text);
+  font-size: var(--mantine-font-size-md);
+  margin: 1rem 0 0;
+}
+
+.addon-markdown-heading:first-child {
+  margin-top: 0;
+}
+
 .addon-markdown-list {
   margin: 0.25rem 0 0;
   padding-left: 1.25rem;

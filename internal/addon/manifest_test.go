@@ -9,7 +9,7 @@ import (
 )
 
 const validTailscaleManifest = `{
-  "manifestVersion": 1,
+  "manifestVersion": 1, "description": "Test add-on.",
   "id": "org.andaru.tailscale",
   "slug": "tailscale",
   "name": "Tailscale",
@@ -94,6 +94,20 @@ const validTailscaleManifest = `{
     }
   ]
 }`
+
+// writeTestAddon writes manifest into dir/slug with the en locale validTailscaleManifest's i18n title needs.
+func writeTestAddon(t *testing.T, dir, slug, manifest string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(dir, slug, "i18n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, slug, "manifest.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, slug, "i18n", "en.json"), []byte(`{"perm.configure": "Configure"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestParseManifestValid(t *testing.T) {
 	m, err := ParseManifest([]byte(validTailscaleManifest))
@@ -336,13 +350,7 @@ func TestLoadCatalog(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	tsDir := filepath.Join(dir, "tailscale")
-	if err := os.MkdirAll(tsDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(tsDir, "manifest.json"), []byte(validTailscaleManifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeTestAddon(t, dir, "tailscale", validTailscaleManifest)
 	cat, err := LoadCatalog(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -358,16 +366,10 @@ func TestLoadCatalog(t *testing.T) {
 	}
 
 	// Duplicate interface across two add-ons fails catalog load.
-	dupDir := filepath.Join(dir, "other")
-	if err := os.MkdirAll(dupDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	other := strings.Replace(validTailscaleManifest, `"org.andaru.tailscale"`, `"org.andaru.other"`, 1)
 	other = strings.Replace(other, `"slug": "tailscale"`, `"slug": "other"`, 1)
 	other = strings.Replace(other, `"notification/addon.tailscale"`, `"notification/addon.other"`, 1)
-	if err := os.WriteFile(filepath.Join(dupDir, "manifest.json"), []byte(other), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeTestAddon(t, dir, "other", other)
 	if _, err := LoadCatalog(dir); err == nil || !strings.Contains(err.Error(), "tailscale0") {
 		t.Fatalf("expected duplicate interface error, got %v", err)
 	}
@@ -436,7 +438,7 @@ func TestManifestHardeningRegressions(t *testing.T) {
 
 	// Settings hostile inputs: NUL byte, newline in env-bound setting, IPv6 zone ID.
 	m, err := ParseManifest([]byte(`{
-	  "manifestVersion": 1, "id": "org.test.probe", "slug": "probe", "name": "Probe", "version": "1.0.0",
+	  "manifestVersion": 1, "description": "Test add-on.", "id": "org.test.probe", "slug": "probe", "name": "Probe", "version": "1.0.0",
 	  "application": {"name":"Probe","version":"1"}, "requires": [{"name":"andaru.extension-api","version":"1.0.0"}],
 	  "permissions": [{"name":"view","title":"View"}],
 	  "runtime": {"image":"ghcr.io/org/probe@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","network":"host"},
@@ -461,7 +463,7 @@ func TestManifestHardeningRegressions(t *testing.T) {
 
 func TestEndpointPortSetting(t *testing.T) {
 	good := `{
-	  "manifestVersion": 1, "id": "org.test.web", "slug": "web", "name": "Web", "version": "1.0.0",
+	  "manifestVersion": 1, "description": "Test add-on.", "id": "org.test.web", "slug": "web", "name": "Web", "version": "1.0.0",
 	  "application": {"name":"Web","version":"1"}, "requires": [{"name":"andaru.extension-api","version":"1.0.0"}],
 	  "permissions": [{"name":"view","title":"View"}],
 	  "runtime": {"image":"ghcr.io/org/web@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","network":"host"},

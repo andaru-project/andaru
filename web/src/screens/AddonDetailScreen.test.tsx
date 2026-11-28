@@ -22,6 +22,8 @@ function makeDetail(overrides: Partial<AddonDetailResponse> = {}): AddonDetailRe
     catalogImage: sampleDigest,
     installed: true,
     hasWebUI: true,
+    hasChangelog: false,
+    hasIcon: false,
     unreviewedBusCount: 1,
     staged: { present: true, staging: false, digest: sampleDigest },
     runtime: { applied: true, activeState: 'active', subState: 'running', health: 'healthy', appliedImage: sampleDigest, updateAvailable: false },

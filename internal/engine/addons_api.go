@@ -138,6 +138,8 @@ type addonSummary struct {
 	CatalogImage       string            `json:"catalogImage"`
 	Installed          bool              `json:"installed"`
 	HasWebUI           bool              `json:"hasWebUI"`
+	HasChangelog       bool              `json:"hasChangelog"`
+	HasIcon            bool              `json:"hasIcon"`
 	UnreviewedBusCount int               `json:"unreviewedBusCount"`
 	Staged             addonStagedView   `json:"staged"`
 	Runtime            addonRuntimeView  `json:"runtime"`
@@ -237,6 +239,23 @@ func (a *addonsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.handleControl(w, r, m, parts[1])
+	case len(parts) == 2 && (parts[1] == "changelog" || parts[1] == "icon.svg"):
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			methodNotAllowed(w, r, "GET, HEAD")
+			return
+		}
+		if !noQuery(w, r) || !requireNoBody(w, r) {
+			return
+		}
+		m, ok := a.lookupManifest(w, r, slug)
+		if !ok {
+			return
+		}
+		if parts[1] == "changelog" {
+			a.handleChangelog(w, r, m)
+		} else {
+			handleIcon(w, r, m)
+		}
 	case len(parts) == 3 && parts[1] == "logs" && parts[2] != "":
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			methodNotAllowed(w, r, "GET, HEAD")
@@ -493,6 +512,8 @@ func (a *addonsAPI) buildSummary(
 		CatalogImage:       m.Runtime.Image,
 		Installed:          installed,
 		HasWebUI:           m.WebUI != nil,
+		HasChangelog:       m.ChangelogPath() != "",
+		HasIcon:            m.Icon() != nil,
 		UnreviewedBusCount: countUnreviewedBusGrants(m, saved, installed),
 		Staged:             a.buildStaged(ctx, m, snap.state, snap.err, snap.staging[m.Slug], snap.stageErr[m.Slug]),
 		Runtime:            a.buildRuntime(ctx, m, appliedImages, safeMode),
@@ -605,6 +626,40 @@ func (a *addonsAPI) handleDetail(w http.ResponseWriter, r *http.Request, m *addo
 		Manifest:     m,
 		WebUI:        a.buildWebUI(m, saved, installed, snapRaw),
 	})
+}
+
+type addonChangelogResponse struct {
+	Markdown string `json:"markdown"`
+}
+
+func (a *addonsAPI) handleChangelog(w http.ResponseWriter, r *http.Request, m *addon.Manifest) {
+	path := m.ChangelogPath()
+	if path == "" {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "This add-on ships no release notes.")
+		return
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil || len(raw) > addon.MaxChangelogBytes {
+		slog.WarnContext(r.Context(), "addons: read changelog", "slug", m.Slug, "error", err)
+		writeError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "Release notes are temporarily unavailable.")
+		return
+	}
+	writeJSON(w, r, http.StatusOK, addonChangelogResponse{Markdown: string(raw)})
+}
+
+func handleIcon(w http.ResponseWriter, r *http.Request, m *addon.Manifest) {
+	icon := m.Icon()
+	if icon == nil {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "This add-on ships no icon.")
+		return
+	}
+	// The catalog validated the SVG; this policy keeps it inert even when opened directly.
+	w.Header().Set("Content-Type", "image/svg+xml")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(icon)
+	}
 }
 
 func (a *addonsAPI) claimStage(slug string) (release func(stageErrMsg string), ok bool) {

@@ -1,0 +1,148 @@
+package addon
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDescriptionRules(t *testing.T) {
+	for name, tc := range map[string]struct{ old, new, want string }{
+		"missing":   {`"description": "Test add-on.",`, ``, "description is required"},
+		"too long":  {`"Test add-on."`, `"` + strings.Repeat("x", MaxDescriptionRunes+1) + `"`, "exceeds 200 characters"},
+		"multiline": {`"Test add-on."`, `"Mesh\nVPN."`, "single line"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			raw := strings.Replace(validTailscaleManifest, tc.old, tc.new, 1)
+			if _, err := ParseManifest([]byte(raw)); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+	// Exactly at the limit, counted in characters rather than bytes.
+	raw := strings.Replace(validTailscaleManifest, `"Test add-on."`, `"`+strings.Repeat("é", MaxDescriptionRunes)+`"`, 1)
+	if _, err := ParseManifest([]byte(raw)); err != nil {
+		t.Fatalf("200-character description rejected: %v", err)
+	}
+}
+
+func TestLoadCatalogI18n(t *testing.T) {
+	i18nDesc := strings.Replace(validTailscaleManifest, `"Test add-on."`, `{"i18n": "desc"}`, 1)
+	cases := map[string]struct {
+		files map[string]string
+		want  string
+	}{
+		"missing en":      {map[string]string{"i18n/de.json": `{"perm.configure": "Konfigurieren"}`}, "i18n/en.json is required"},
+		"missing key":     {map[string]string{"i18n/en.json": `{}`}, `missing key "perm.configure"`},
+		"unused key":      {map[string]string{"i18n/en.json": `{"perm.configure": "C", "stale": "x"}`}, `"stale" is not used`},
+		"bad locale name": {map[string]string{"i18n/en.json": `{"perm.configure": "C"}`, "i18n/english.json": `{}`}, "BCP 47"},
+		"non-string":      {map[string]string{"i18n/en.json": `{"perm.configure": 1}`}, "key to string"},
+		"empty string":    {map[string]string{"i18n/en.json": `{"perm.configure": " "}`}, "non-empty string"},
+		"duplicate key":   {map[string]string{"i18n/en.json": `{"perm.configure": "a", "perm.configure": "b"}`}, "duplicate"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, "tailscale", "manifest.json"), validTailscaleManifest)
+			for p, c := range tc.files {
+				writeFile(t, filepath.Join(dir, "tailscale", p), c)
+			}
+			if _, err := LoadCatalog(dir); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+
+	t.Run("translated description too long", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, "tailscale", "manifest.json"), i18nDesc)
+		writeFile(t, filepath.Join(dir, "tailscale", "i18n", "en.json"), `{"perm.configure": "C", "desc": "Mesh VPN."}`)
+		writeFile(t, filepath.Join(dir, "tailscale", "i18n", "pt-BR.json"), `{"desc": "`+strings.Repeat("x", 201)+`"}`)
+		if _, err := LoadCatalog(dir); err == nil || !strings.Contains(err.Error(), "pt-BR.json") {
+			t.Fatalf("err = %v, want pt-BR description error", err)
+		}
+	})
+
+	t.Run("resolves to English", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, "tailscale", "manifest.json"), i18nDesc)
+		writeFile(t, filepath.Join(dir, "tailscale", "i18n", "en.json"), `{"perm.configure": "Configure", "desc": "Mesh VPN."}`)
+		writeFile(t, filepath.Join(dir, "tailscale", "i18n", "pt-BR.json"), `{"desc": "VPN em malha."}`)
+		cat, err := LoadCatalog(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, _ := cat.BySlug("tailscale")
+		if *m.Description != (Text{Literal: "Mesh VPN."}) || m.Permissions[1].Title != (Text{Literal: "Configure"}) {
+			t.Fatalf("not resolved: %+v %+v", m.Description, m.Permissions[1].Title)
+		}
+	})
+}
+
+func TestLoadCatalogFiles(t *testing.T) {
+	const goodSVG = `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 8 8">` +
+		`<defs><linearGradient id="g"/></defs><rect fill="url(#g)" width="8" height="8"/><use xlink:href="#g"/></svg>`
+	load := func(t *testing.T, files map[string]string) error {
+		t.Helper()
+		dir := t.TempDir()
+		writeTestAddon(t, dir, "tailscale", validTailscaleManifest)
+		for p, c := range files {
+			writeFile(t, filepath.Join(dir, "tailscale", p), c)
+		}
+		writeFile(t, filepath.Join(dir, ".github", "workflows", "ci.yml"), "on: push\n")
+		_, err := LoadCatalog(dir)
+		return err
+	}
+
+	dir := t.TempDir()
+	writeTestAddon(t, dir, "tailscale", validTailscaleManifest)
+	writeFile(t, filepath.Join(dir, "tailscale", ChangelogFile), "## 1.0.0\n\nFirst release.\n")
+	writeFile(t, filepath.Join(dir, "tailscale", IconFile), goodSVG)
+	cat, err := LoadCatalog(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _ := cat.BySlug("tailscale")
+	if m.ChangelogPath() != filepath.Join(dir, "tailscale", ChangelogFile) || string(m.Icon()) != goodSVG {
+		t.Fatalf("assets not recorded: %q %q", m.ChangelogPath(), m.Icon())
+	}
+
+	for name, tc := range map[string]struct {
+		files map[string]string
+		want  string
+	}{
+		"unexpected file":   {map[string]string{"icon.png": "x"}, `unexpected file "icon.png"`},
+		"empty changelog":   {map[string]string{ChangelogFile: "\n"}, "non-empty UTF-8"},
+		"huge changelog":    {map[string]string{ChangelogFile: strings.Repeat("x", MaxChangelogBytes+1)}, "exceeds"},
+		"binary changelog":  {map[string]string{ChangelogFile: "\xff\xfe"}, "non-empty UTF-8"},
+		"huge icon":         {map[string]string{IconFile: "<svg>" + strings.Repeat(" ", MaxIconBytes) + "</svg>"}, "exceeds"},
+		"not svg":           {map[string]string{IconFile: `<html/>`}, "root element"},
+		"script":            {map[string]string{IconFile: `<svg><script>alert(1)</script></svg>`}, "<script>"},
+		"foreignObject":     {map[string]string{IconFile: `<svg><foreignObject/></svg>`}, "<foreignObject>"},
+		"event handler":     {map[string]string{IconFile: `<svg onload="alert(1)"/>`}, "event attribute"},
+		"external href":     {map[string]string{IconFile: `<svg><image href="https://x/y.png"/></svg>`}, "#fragment"},
+		"external xlink":    {map[string]string{IconFile: `<svg><use xlink:href="other.svg#a"/></svg>`}, "#fragment"},
+		"external url attr": {map[string]string{IconFile: `<svg><rect fill="url( 'https://x/#a')"/></svg>`}, "url()"},
+		"external css":      {map[string]string{IconFile: `<svg><style>rect{fill:url(https://x)}</style></svg>`}, "url()"},
+		"css import":        {map[string]string{IconFile: `<svg><style>@import "https://x";</style></svg>`}, "url()"},
+		"doctype":           {map[string]string{IconFile: `<!DOCTYPE svg [<!ENTITY x "y">]><svg/>`}, "DOCTYPE"},
+		"malformed":         {map[string]string{IconFile: `<svg>`}, "invalid SVG"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := load(t, tc.files); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

@@ -815,6 +815,10 @@ export class ApiClient {
     return this.request<AddonRuntimeView>(`/api/v1/addons/${encodeURIComponent(slug)}/${action}`, { method: 'POST' }, true);
   }
 
+  addonChangelog(slug: string) {
+    return this.request<{ markdown: string }>(`/api/v1/addons/${encodeURIComponent(slug)}/changelog`);
+  }
+
   addonLogs(slug: string, name: string, options: { lines?: number; cursor?: string } = {}) {
     const query = new URLSearchParams();
     if (options.lines !== undefined) query.set('lines', String(options.lines));

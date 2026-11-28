@@ -7760,6 +7760,95 @@
         }
       }
     },
+    "/api/v1/addons/{slug}/changelog": {
+      "parameters": [
+        {
+          "name": "slug",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getAddonChangelog",
+        "x-required-capability": "addons.read",
+        "summary": "Read an add-on's catalog release notes as Markdown",
+        "responses": {
+          "200": {
+            "description": "Release notes as {\"markdown\": string}"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Add-on not found, or it ships none"
+          },
+          "503": {
+            "description": "Release notes unavailable"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headAddonChangelog",
+        "x-required-capability": "addons.read",
+        "responses": {
+          "200": {
+            "description": "Release notes; no body"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Add-on not found, or it ships none"
+          }
+        }
+      }
+    },
+    "/api/v1/addons/{slug}/icon.svg": {
+      "parameters": [
+        {
+          "name": "slug",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getAddonIcon",
+        "x-required-capability": "addons.read",
+        "summary": "Read an add-on's validated catalog SVG icon",
+        "responses": {
+          "200": {
+            "description": "SVG icon (image/svg+xml)"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Add-on not found, or it ships none"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headAddonIcon",
+        "x-required-capability": "addons.read",
+        "responses": {
+          "200": {
+            "description": "SVG icon; no body"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Add-on not found, or it ships none"
+          }
+        }
+      }
+    },
     "/api/v1/addons/{slug}/logs/{name}": {
       "parameters": [
         { "name": "slug", "in": "path", "required": true, "schema": { "type": "string" } },
