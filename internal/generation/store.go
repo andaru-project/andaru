@@ -105,7 +105,7 @@ func isAddonSecret(path string) bool {
 func allowed(path string) bool {
 	return ownPath.MatchString(path) || wireguardKey.MatchString(path) || pppOptions.MatchString(path) || pppUnit.MatchString(path) ||
 		addonContainer.MatchString(path) || isAddonEnv(path) || isAddonSecret(path) || addonCert.MatchString(path) || isIPsecFile(path) || openvpnFile.MatchString(path) || openvpnUnit.MatchString(path) ||
-		path == catchAllPath || path == filterEntry || path == keaFile || path == kea6File || path == kea6Template || path == unboundFile || path == resolvedFile
+		path == catchAllPath || path == filterEntry || path == keaFile || path == kea6File || path == kea6Template || path == unboundFile || path == resolvedFile || path == upnpConf
 }
 
 // modeFor is the one mode a generation file may have: secrets are 0400; pppd options, Quadlets and add-on env files are

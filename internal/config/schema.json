@@ -1360,6 +1360,9 @@
           "$ref": "#/$defs/dnsService"
         },
         {
+          "$ref": "#/$defs/upnpService"
+        },
+        {
           "$ref": "#/$defs/portForwardWrite"
         },
         {
@@ -1573,6 +1576,9 @@
         },
         "dns": {
           "$ref": "#/$defs/dnsService"
+        },
+        "upnp": {
+          "$ref": "#/$defs/upnpService"
         },
         "dhcp6": {
           "type": "array",
@@ -1810,6 +1816,9 @@
         },
         "dns": {
           "$ref": "#/$defs/dnsService"
+        },
+        "upnp": {
+          "$ref": "#/$defs/upnpService"
         },
         "dhcp6": {
           "type": "array",
@@ -2464,13 +2473,39 @@
                 "type": "object",
                 "properties": {
                   "op": {
+                    "const": "replace"
+                  },
+                  "collection": {
+                    "enum": [
+                      "upnp"
+                    ]
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/upnpService"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
                     "const": "delete"
                   },
                   "collection": {
                     "enum": [
                       "management",
                       "nat.outbound",
-                      "dns"
+                      "dns",
+                      "upnp"
                     ]
                   },
                   "expectedVersion": {
@@ -3749,6 +3784,9 @@
           "$ref": "#/$defs/dnsService"
         },
         {
+          "$ref": "#/$defs/upnpService"
+        },
+        {
           "$ref": "#/$defs/portForwardStored"
         },
         {
@@ -4412,6 +4450,88 @@
         }
       ],
       "unevaluatedProperties": false
+    },
+    "upnpService": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "externalSegment": {
+          "$ref": "#/$defs/segmentRef"
+        },
+        "listenSegments": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/segmentRef"
+          }
+        },
+        "upnp": {
+          "type": "boolean"
+        },
+        "natpmp": {
+          "type": "boolean"
+        },
+        "secureMode": {
+          "type": "boolean"
+        },
+        "externalAddress": {
+          "type": "string",
+          "maxLength": 15
+        },
+        "downloadKbps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000000
+        },
+        "uploadKbps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000000
+        },
+        "acl": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "enum": [
+                  "allow",
+                  "deny"
+                ]
+              },
+              "address": {
+                "type": "string",
+                "maxLength": 18
+              },
+              "ports": {
+                "type": "string",
+                "maxLength": 11
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 256
+              }
+            },
+            "required": [
+              "action",
+              "address",
+              "ports"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "enabled",
+        "externalSegment",
+        "listenSegments",
+        "upnp",
+        "natpmp"
+      ],
+      "additionalProperties": false
     },
     "dnsService": {
       "type": "object",

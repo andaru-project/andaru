@@ -521,7 +521,7 @@ func openDatabase(ctx context.Context, stateDir string) (*sql.DB, error) {
 		}
 	} else if appID != applicationID {
 		return fail(errors.New("audit database application or layout mismatch"))
-	} else if version == 1 || version == 2 {
+	} else if version >= 1 && version < LayoutVersion {
 		if err = migrateAuditV2(ctx, db); err != nil {
 			return fail(err)
 		}

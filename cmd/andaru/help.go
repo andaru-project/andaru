@@ -64,7 +64,9 @@ const realizeUsage = `usage: andaru realize [OPTIONS] activate|confirm N
        andaru realize [OPTIONS] addon-bus-tokens|cert-sync PATH
        andaru realize [OPTIONS] addon-log SLUG NAME LINES PATH
        andaru realize [OPTIONS] wg-status|ipsec-status|openvpn-status PATH
+       andaru realize [OPTIONS] upnp-status PATH
        andaru realize [OPTIONS] ipsec-ctl initiate|terminate CONNECTION
+       andaru realize [OPTIONS] upnp-ctl clear
        andaru realize [OPTIONS] openvpn-ctl disconnect IFACE CLIENT
        andaru realize [OPTIONS] acme-http01-open IFACE...
        andaru realize [OPTIONS] acme-http01-close
@@ -98,6 +100,8 @@ Verbs:
   ipsec-status F       Write strongSwan's state, its connections and their SAs,
                        into file F
   ipsec-ctl A C        Initiate or terminate (A) IPsec connection C (ips_...)
+  upnp-status F        Write miniupnpd's state and its port mappings into file F
+  upnp-ctl clear       Restart miniupnpd, dropping every port mapping
   openvpn-status F     Write the OpenVPN instances' state and connected clients
                        into file F
   openvpn-ctl disconnect I C
@@ -183,7 +187,7 @@ Commands:
 Collections: links, segments, zones, aliases/addresses, aliases/ports, dhcp,
   dhcp6, virtualAddresses, notifications/channels, rules, nat/port-forwards,
   nat/one-to-one, routes, vpn/wireguard, vpn/ipsec, vpn/openvpn
-Singletons: management, nat/outbound, dns
+Singletons: management, nat/outbound, dns, upnp
 Lists: rules, nat/port-forwards, nat/one-to-one
 
 Options:

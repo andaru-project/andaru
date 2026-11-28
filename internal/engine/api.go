@@ -115,6 +115,7 @@ type handlerDeps struct {
 	acmeAPI          http.Handler
 	wireguardAPI     http.Handler
 	ipsecAPI         http.Handler
+	upnpAPI          http.Handler
 	openvpnAPI       http.Handler
 	stateDir         string
 }
@@ -194,6 +195,10 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 		}
 		if (r.URL.Path == ipsecStatusPath || strings.HasPrefix(r.URL.Path, ipsecAPIPrefix)) && d.ipsecAPI != nil {
 			d.ipsecAPI.ServeHTTP(w, r)
+			return
+		}
+		if (r.URL.Path == upnpStatusPath || r.URL.Path == upnpClearPath) && d.upnpAPI != nil {
+			d.upnpAPI.ServeHTTP(w, r)
 			return
 		}
 		if (r.URL.Path == openvpnStatusPath || strings.HasPrefix(r.URL.Path, openvpnAPIPrefix)) && d.openvpnAPI != nil {

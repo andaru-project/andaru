@@ -373,6 +373,7 @@ type declaration struct {
 	ACME             acmeSettings     `json:"acme,omitzero"`
 	Routes           []route          `json:"routes,omitzero"`
 	VPN              vpnSettings      `json:"vpn,omitzero"`
+	UPnP             *upnpService     `json:"upnp,omitempty"`
 }
 
 type addonInterface struct {

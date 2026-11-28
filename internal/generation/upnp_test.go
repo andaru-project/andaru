@@ -1,0 +1,188 @@
+package generation
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func withUPnP(conf string) map[string]string {
+	return map[string]string{"50-andaru-eth0.network": uplinkDHCP, upnpConf: conf}
+}
+
+func TestUPnPPath(t *testing.T) {
+	if !allowed(upnpConf) || modeFor(upnpConf) != "0644" || allowed("/run/andaru-upnp/other.conf") {
+		t.Fatal("miniupnpd.conf is the one UPnP file, 0644")
+	}
+}
+
+// miniupnpd starts with its file, keeps running (and its mappings) across an apply that leaves the file alone,
+// restarts on a changed file and on a rollback to one, and stops when the file goes.
+func TestUPnPLifecycle(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	first := withUPnP("ext_ifname=eth0\nlistening_ip=eth1\n")
+	id := b.gen(first)
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if !b.net.upnp || b.net.ran("systemctl restart --no-block andaru-upnp.service") != 1 {
+		t.Fatalf("not started: %q", b.net.argv)
+	}
+	if err := b.r.Confirm(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	b.net.argv = nil
+	same := withUPnP(first[upnpConf])
+	same["50-andaru-eth0.network"] = uplinkStatic
+	id2 := b.gen(same)
+	if err := b.r.Activate(t.Context(), id2); err != nil {
+		t.Fatal(err)
+	}
+	// Only is-active may name the unit: argv holds this apply's commands alone.
+	if slices.ContainsFunc(b.net.argv, func(a string) bool { return strings.Contains(a, upnpUnit) && !strings.Contains(a, "is-active") }) {
+		t.Fatalf("an unchanged file touched miniupnpd: %q", b.net.argv)
+	}
+	if err := b.r.Confirm(t.Context(), id2); err != nil {
+		t.Fatal(err)
+	}
+	b.net.argv = nil
+	id3 := b.gen(withUPnP("ext_ifname=eth0\nlistening_ip=eth2\n"))
+	if err := b.r.Activate(t.Context(), id3); err != nil {
+		t.Fatal(err)
+	}
+	if b.net.ran("systemctl restart --no-block andaru-upnp.service") != 1 {
+		t.Fatalf("a changed file did not restart miniupnpd: %q", b.net.argv)
+	}
+	b.net.argv = nil
+	if err := b.timerFires(id3); err != nil {
+		t.Fatal(err)
+	}
+	if b.net.ran("systemctl restart --no-block andaru-upnp.service") != 1 {
+		t.Fatalf("the rollback did not restart miniupnpd on the file before: %q", b.net.argv)
+	}
+	b.net.argv = nil
+	id4 := b.gen(one)
+	if err := b.r.Activate(t.Context(), id4); err != nil {
+		t.Fatal(err)
+	}
+	if b.net.upnp || b.net.ran("systemctl stop andaru-upnp.service") != 1 || b.exists(upnpConf[1:]) {
+		t.Fatalf("not stopped: %q", b.net.argv)
+	}
+}
+
+// A miniupnpd that crashed is started again by the next apply, even with its file unchanged.
+func TestUPnPStartsWhenInactive(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	files := withUPnP("ext_ifname=eth0\n")
+	id := b.gen(files)
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.r.Confirm(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	b.net.upnp = false
+	b.net.argv = nil
+	again := withUPnP(files[upnpConf])
+	again["50-andaru-eth0.network"] = uplinkStatic
+	id2 := b.gen(again)
+	if err := b.r.Activate(t.Context(), id2); err != nil {
+		t.Fatal(err)
+	}
+	if !b.net.upnp || b.net.ran("systemctl restart --no-block andaru-upnp.service") != 1 {
+		t.Fatalf("not restarted: %q", b.net.argv)
+	}
+}
+
+// Recorded from miniupnpd 2.3.10 with nft 1.1.6: a TCP mapping with a description, a UDP one shifting its port.
+const (
+	upnpRulesJSON = `{"nftables": [{"metainfo": {"version": "1.1.6", "json_schema_version": 1}}, {"chain": {"family": "inet", "table": "miniupnpd", "name": "prerouting_upnp", "handle": 3}},
+{"rule": {"family": "inet", "table": "miniupnpd", "chain": "prerouting_upnp", "handle": 8, "expr": [{"match": {"op": "==", "left": {"meta": {"key": "iif"}}, "right": "wan0"}}, {"match": {"op": "==", "left": {"payload": {"base": "nh", "offset": 72, "len": 8}}, "right": 6}}, {"match": {"op": "==", "left": {"payload": {"protocol": "th", "field": "dport"}}, "right": 4000}}, {"counter": {"packets": 3, "bytes": 180}}, {"dnat": {"family": "ip", "addr": "192.168.50.1", "port": 4000}}]}},
+{"rule": {"family": "inet", "table": "miniupnpd", "chain": "prerouting_upnp", "handle": 10, "expr": [{"match": {"op": "==", "left": {"meta": {"key": "iif"}}, "right": "wan0"}}, {"match": {"op": "==", "left": {"payload": {"base": "nh", "offset": 72, "len": 8}}, "right": 17}}, {"match": {"op": "==", "left": {"payload": {"protocol": "th", "field": "dport"}}, "right": 5001}}, {"counter": {"packets": 0, "bytes": 0}}, {"dnat": {"family": "ip", "addr": "192.168.50.2", "port": 5000}}]}}]}`
+	upnpRulesDebug = `inet miniupnpd prerouting_upnp 8
+  [ meta load iif => reg 1 ]
+  [ nat dnat ip addr_min reg 1 addr_max reg 1 proto_min reg 2 proto_max reg 2 flags 0x3 ]
+  userdata = { my game }
+inet miniupnpd prerouting_upnp 10 8
+  [ meta load iif => reg 1 ]
+  userdata = { libminiupnpc }
+table inet miniupnpd {
+	chain prerouting_upnp {
+	}
+}
+`
+)
+
+func TestParseUPnPMappings(t *testing.T) {
+	got, err := ParseUPnPMappings([]byte(upnpRulesJSON), []byte(upnpRulesDebug))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []UPnPMapping{
+		{Protocol: "tcp", ExternalPort: 4000, InternalAddress: "192.168.50.1", InternalPort: 4000, Description: "my game", Packets: 3, Bytes: 180},
+		{Protocol: "udp", ExternalPort: 5001, InternalAddress: "192.168.50.2", InternalPort: 5000, Description: "libminiupnpc"},
+	}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("got %+v", got)
+	}
+	if got := upnpDescriptions([]byte("inet miniupnpd prerouting_upnp 4\n  userdata = { Caf\\xc3\\xa9 \\x00\\xff }\n")); got[4] != "Café \uFFFD\uFFFD" {
+		t.Fatalf("escapes: %q", got[4])
+	}
+	byName := `{"nftables":[{"rule":{"handle":3,"expr":[{"match":{"left":{"meta":{"key":"l4proto"}},"right":"udp"}},{"match":{"left":{"payload":{"protocol":"udp","field":"dport"}},"right":53}},{"dnat":{"addr":"192.168.50.9"}}]}}]}`
+	if got, err := ParseUPnPMappings([]byte(byName), nil); err != nil || len(got) != 1 || got[0].Protocol != "udp" || got[0].InternalPort != 53 {
+		t.Fatalf("protocol by name: %+v %v", got, err)
+	}
+	if _, err := ParseUPnPMappings([]byte("not json"), nil); err == nil {
+		t.Fatal("garbage parsed")
+	}
+	if got, err := ParseUPnPMappings([]byte(`{"nftables":[]}`), nil); err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("an empty chain is no mapping: %v %v", got, err)
+	}
+}
+
+func TestReadUPnPStatusAndClear(t *testing.T) {
+	active, answers := false, true
+	var ran []string
+	run := func(_ context.Context, name string, args ...string) ([]byte, error) {
+		command := name + " " + strings.Join(args, " ")
+		ran = append(ran, command)
+		switch {
+		case strings.HasSuffix(command, "is-active andaru-upnp.service") && !answers:
+			return nil, errors.New("Failed to connect to bus")
+		case strings.HasSuffix(command, "is-active andaru-upnp.service") && !active:
+			return []byte("inactive\n"), errors.New("exit status 3")
+		case strings.Contains(command, "nft -j list"):
+			return []byte(upnpRulesJSON), nil
+		case strings.Contains(command, "--debug=netlink"):
+			return []byte(upnpRulesDebug), nil
+		}
+		return nil, nil
+	}
+	if s, err := ReadUPnPStatus(t.Context(), run); err != nil || s.ServiceActive || len(s.Mappings) != 0 || len(ran) != 1 {
+		t.Fatalf("stopped: %+v %v %q", s, err, ran)
+	}
+	if err := ClearUPnP(t.Context(), run); err == nil {
+		t.Fatal("cleared a stopped miniupnpd")
+	}
+	// systemd not answering is no stopped miniupnpd: status and clear fail rather than say so.
+	answers = false
+	if _, err := ReadUPnPStatus(t.Context(), run); err == nil {
+		t.Fatal("status without systemd's answer")
+	}
+	if err := ClearUPnP(t.Context(), run); err == nil || strings.Contains(err.Error(), "not running") {
+		t.Fatalf("clear without systemd's answer: %v", err)
+	}
+	answers = true
+	active = true
+	if s, err := ReadUPnPStatus(t.Context(), run); err != nil || !s.ServiceActive || len(s.Mappings) != 2 {
+		t.Fatalf("running: %+v %v", s, err)
+	}
+	ran = nil
+	if err := ClearUPnP(t.Context(), run); err != nil || ran[len(ran)-1] != "/usr/bin/systemctl restart andaru-upnp.service" {
+		t.Fatalf("clear: %v %q", err, ran)
+	}
+}

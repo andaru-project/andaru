@@ -48,7 +48,7 @@ var errUsage = errors.New("invalid arguments")
 var collections = []string{"links", "segments", "zones", "aliases/addresses", "aliases/ports", "dhcp", "dhcp6", "virtualAddresses", "notifications/channels", "rules", "nat/port-forwards", "nat/one-to-one", "routes", "vpn/wireguard", "vpn/ipsec", "vpn/openvpn"}
 
 // singletons are the configuration objects that exist at most once and have no ID.
-var singletons = []string{"management", "nat/outbound", "dns"}
+var singletons = []string{"management", "nat/outbound", "dns", "upnp"}
 
 func collectionName(s string) bool { return slices.Contains(collections, s) }
 func singletonName(s string) bool  { return slices.Contains(singletons, s) }
@@ -57,7 +57,7 @@ func singletonName(s string) bool  { return slices.Contains(singletons, s) }
 // a singleton's or a list order's ID is its collection, and a list order carries only a version.
 func validChanged(item config.ChangedView) bool {
 	switch item.Collection {
-	case "management", "nat.outbound", "dns":
+	case "management", "nat.outbound", "dns", "upnp":
 		var value map[string]any
 		return item.ID == item.Collection && (item.Deleted || validVersion(item.Version) && item.Version != "0" && json.Unmarshal(item.Value, &value) == nil)
 	case "rules", "nat.portForwards", "nat.oneToOne":
