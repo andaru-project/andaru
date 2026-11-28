@@ -481,3 +481,18 @@ func TestIPsecFilterLoads(t *testing.T) {
 		}
 	}
 }
+
+// The OpenVPN instances' rules load: a server's listen port on the uplinks, its interface in its zone, and a client
+// with uplinkNat among the uplinks.
+func TestOpenVPNFilterLoads(t *testing.T) {
+	l := newLab(t)
+	l.load(fixture(t, "openvpn"))
+	out, err := l.run(l.fw, "nft", "list", "chain", "inet", "andaru", "input")
+	if err != nil || !strings.Contains(out, "iifname @uplinks udp dport 1194 accept") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	out, err = l.run(l.fw, "nft", "list", "set", "inet", "andaru", "uplinks")
+	if err != nil || !strings.Contains(out, `"ovpn1"`) {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
