@@ -97,7 +97,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
 
   if (!resource.data) {
     return resource.error
-      ? <Alert color="red" role="alert" title="UPnP request failed">{resource.error}</Alert>
+      ? <Alert color="red" role="alert" title="UPnP request failed"><Stack gap="xs"><Text size="sm">{resource.error}</Text><Group><Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>Reload</Button></Group></Stack></Alert>
       : <Loader aria-label="Loading UPnP" />;
   }
 
@@ -111,7 +111,8 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
   const zoneColors = zoneColorMap(zones);
   const externals = segments.filter((s) => isUpnpExternal(s, links) || s.id === active.externalSegment);
   const listeners = segments.filter((s) => isUpnpListener(s, links) || active.listenSegments.includes(s.id));
-  const showForm = Boolean(current) || configuring;
+  // Unsaved edits stay reachable when another session deletes the service.
+  const showForm = Boolean(current) || configuring || dirty;
   const noManagement = !snapshot.value.management?.segment;
 
   const patch = (change: Partial<UpnpDraft>) => {
@@ -318,25 +319,15 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
                       data={[
                         { value: 'interface', label: "Uplink's own" },
                         { value: 'override', label: 'Override' },
-                        { value: 'stun', label: 'Learn with STUN' },
                       ]}
                     />
                     <Text size="xs" c="dimmed">
-                      miniupnpd maps no port while the uplink holds a private address. Behind another router, give the public address or a STUN server that learns it.
+                      miniupnpd maps no port while the uplink holds a private address. Behind another router, give the public address.
                     </Text>
                     {errors.get('externalAddress') && active.addressMode !== 'override' && <Text size="xs" className="error-text" role="alert">{errors.get('externalAddress')}</Text>}
-                    {errors.get('stun') && <Text size="xs" className="error-text" role="alert">{errors.get('stun')}</Text>}
                     {active.addressMode === 'override' && (
                       <TextInput label="Public IPv4 address" classNames={mono} placeholder="203.0.113.10" value={active.externalAddress}
                         error={errors.get('externalAddress')} onChange={(e) => patch({ externalAddress: e.currentTarget.value })} />
-                    )}
-                    {active.addressMode === 'stun' && (
-                      <Group align="flex-start" wrap="wrap">
-                        <TextInput className="grow" label="STUN server" classNames={mono} placeholder="stun.example.net" value={active.stunHost}
-                          error={errors.get('stun/host')} onChange={(e) => patch({ stunHost: e.currentTarget.value })} />
-                        <TextInput label="STUN port" classNames={mono} inputMode="numeric" placeholder="3478" value={active.stunPort}
-                          error={errors.get('stun/port')} onChange={(e) => patch({ stunPort: e.currentTarget.value })} />
-                      </Group>
                     )}
                     <Group align="flex-start" wrap="wrap">
                       <TextInput className="grow" label="Download (kbit/s)" description="Reported to clients; shapes nothing" classNames={mono} inputMode="numeric"
@@ -393,7 +384,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
             </Fieldset>
             {canWrite && (
               <Group justify="flex-end" gap="xs">
-                {(dirty || !current) && <Button variant="default" disabled={busy} onClick={reset}>{current ? 'Reset' : 'Cancel'}</Button>}
+                {(dirty || !current) && <Button variant="default" disabled={busy} onClick={reset}>{current || remoteChanged ? 'Reset' : 'Cancel'}</Button>}
                 <Button type="submit" loading={busy} disabled={Boolean(current) && !dirty}>Save</Button>
               </Group>
             )}

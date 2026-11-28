@@ -12,9 +12,10 @@ import (
 // UPnPConf is miniupnpd's configuration; andaru-upnp.service runs miniupnpd on it while it exists.
 const UPnPConf = "/run/andaru-upnp/miniupnpd.conf"
 
-// upnpMark tags a new connection from the uplink that Andaru's NAT chain did not translate, so the forward chain
-// knows a translation of it was miniupnpd's: every translation of Andaru's own is terminal.
-const upnpMark = "0x40000000"
+// upnpMark is the conntrack bit on a new connection from the uplink that Andaru's NAT chain did not translate, so
+// the forward chain knows a translation of it was miniupnpd's: every translation of Andaru's own is terminal. On the
+// connection, not the packet: the NAT chain sees only a connection's first packet. acmeMark's bits are clear of it.
+const upnpMark = "0x08000000"
 
 // upnpHTTPPort is where the UPnP IGD answers SOAP: fixed, so the input rule can name it.
 const upnpHTTPPort = 2869
@@ -27,13 +28,9 @@ type upnpService struct {
 	NATPMP          bool     `json:"natpmp"`
 	SecureMode      *bool    `json:"secureMode"`
 	ExternalAddress string   `json:"externalAddress"`
-	STUN            *struct {
-		Host string `json:"host"`
-		Port int    `json:"port"`
-	} `json:"stun"`
-	DownloadKbps int `json:"downloadKbps"`
-	UploadKbps   int `json:"uploadKbps"`
-	ACL          []struct {
+	DownloadKbps    int      `json:"downloadKbps"`
+	UploadKbps      int      `json:"uploadKbps"`
+	ACL             []struct {
 		Action      string `json:"action"`
 		Address     string `json:"address"`
 		Ports       string `json:"ports"`
@@ -65,7 +62,8 @@ func (r *renderer) upnpInterfaces() (ext string, listen []string, ok bool) {
 // upnpFilter is what the packet filter adds for the service: input from the listen interfaces, the forward accept
 // of miniupnpd's translations, and the mark ending the NAT prerouting chain. miniupnpd's rules match no destination
 // address, so only a connection to the firewall itself is marked: one to a host the firewall routes, on a mapped
-// port, is never handed to a mapping. Nor is decrypted policy-based IPsec traffic, which keeps the uplink as iif.
+// port, is never handed to a mapping. Decrypted policy-based IPsec traffic, which keeps the uplink as iif, is not
+// marked; upnpTaken keeps the ports its zones open on the firewall from mappings, which would translate it first.
 func (r *renderer) upnpFilter(policies bool) (input, forward, prerouting []string) {
 	ext, listen, ok := r.upnpInterfaces()
 	if !ok {
@@ -78,12 +76,12 @@ func (r *renderer) upnpFilter(policies bool) (input, forward, prerouting []strin
 	if r.d.UPnP.NATPMP {
 		input = append(input, "iifname "+set+" udp dport 5351 accept")
 	}
-	forward = []string{fmt.Sprintf("iifname %q oifname %s meta mark & %s == %s ct status dnat accept comment \"upnp\"", ext, set, upnpMark, upnpMark)}
+	forward = []string{fmt.Sprintf("iifname %q oifname %s ct mark & %s == %s ct status dnat accept comment \"upnp\"", ext, set, upnpMark, upnpMark)}
 	guard := ""
 	if policies {
 		guard = "meta mark & " + ipsecPolicyInMark + " == 0 "
 	}
-	prerouting = []string{fmt.Sprintf("%siifname %q meta nfproto ipv4 fib daddr . iif type local meta mark set meta mark | %s comment \"upnp\"", guard, ext, upnpMark)}
+	prerouting = []string{fmt.Sprintf("%siifname %q meta nfproto ipv4 fib daddr . iif type local ct mark set ct mark | %s comment \"upnp\"", guard, ext, upnpMark)}
 	return input, forward, prerouting
 }
 
@@ -114,6 +112,12 @@ func (r *renderer) upnp() {
 	for _, name := range listen {
 		lines = append(lines, "listening_ip="+name)
 	}
+	// miniupnpd reads a listen interface's address once, as it starts: naming it here restarts it on a change.
+	for _, id := range u.ListenSegments {
+		if s, found := r.segmentByID(id); found && r.usable[s.Link] {
+			lines = append(lines, fmt.Sprintf("# %s serves %s", r.name[s.Link], strings.Join(s.Addressing.IPv4.Addresses, " ")))
+		}
+	}
 	lines = append(lines, "enable_upnp="+yes[u.UPnP])
 	if u.UPnP {
 		lines = append(lines, fmt.Sprintf("http_port=%d", upnpHTTPPort))
@@ -134,11 +138,9 @@ func (r *renderer) upnp() {
 	switch public := r.upnpPublicAddress(); {
 	case u.ExternalAddress != "":
 		lines = append(lines, "ext_ip="+u.ExternalAddress)
-	case public != "" && u.STUN == nil:
+	case public != "":
 		// miniupnpd takes the interface's first address, which may be a private one beside it.
 		lines = append(lines, "ext_ip="+public)
-	case u.STUN != nil:
-		lines = append(lines, "ext_perform_stun=yes", "ext_stun_host="+u.STUN.Host, fmt.Sprintf("ext_stun_port=%d", u.STUN.Port))
 	}
 	// The table andaru-upnp.service creates; Andaru's generations never touch it.
 	lines = append(lines,
@@ -150,7 +152,7 @@ func (r *renderer) upnp() {
 	)
 	taken := r.upnpTaken()
 	if slices.Contains(taken, "1-65535") {
-		r.find("warning", "UPNP_NO_PORTS", "/upnp", "A rule opens every port on the firewall from the uplink, so miniupnpd refuses every mapping. Name the rule's ports, zones or sources.")
+		r.find("warning", "UPNP_NO_PORTS", "/upnp", "A rule opens every port on the firewall from the uplink, so miniupnpd refuses every mapping. Name the rule's ports or zones.")
 	}
 	if len(taken) > 0 {
 		// Andaru's NAT chain runs first and takes these anyway: miniupnpd refuses them rather than map a dead port.
@@ -216,10 +218,18 @@ func (r *renderer) upnpTaken() []string {
 			}
 		}
 	}
+	// Zones whose traffic arrives on the uplink: its own, and policy-based IPsec connections', decrypted there.
+	conns, _ := r.ipsecs()
+	arriving := []string{ext.Zone}
+	for _, c := range conns {
+		if !c.xfrm() {
+			arriving = append(arriving, c.Zone)
+		}
+	}
 	for _, rule := range r.d.Rules {
 		// From any network means the uplink too, even with sources named: the rule matches on every interface.
 		from := rule.From
-		uplink := slices.Contains(from.Zones, ext.Zone) || len(from.Zones) == 0
+		uplink := len(from.Zones) == 0 || slices.ContainsFunc(from.Zones, func(z string) bool { return slices.Contains(arriving, z) })
 		if !rule.Enabled || rule.Action != "accept" || !slices.Contains(rule.To.Zones, firewallZone) || !uplink {
 			continue
 		}
@@ -239,7 +249,7 @@ func (r *renderer) upnpTaken() []string {
 			spans = append(spans, span{o.Port, o.Port})
 		}
 	}
-	if conns, _ := r.ipsecs(); slices.ContainsFunc(conns, func(c ipsecConnection) bool { return c.NATTraversal == nil || *c.NATTraversal }) {
+	if slices.ContainsFunc(conns, func(c ipsecConnection) bool { return c.NATTraversal == nil || *c.NATTraversal }) {
 		spans = append(spans, span{4500, 4500})
 	}
 	slices.SortFunc(spans, func(a, b span) int { return cmp.Or(a.first-b.first, a.last-b.last) })

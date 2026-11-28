@@ -4480,25 +4480,6 @@
           "type": "string",
           "maxLength": 15
         },
-        "stun": {
-          "type": "object",
-          "properties": {
-            "host": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 253
-            },
-            "port": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 65535
-            }
-          },
-          "required": [
-            "host"
-          ],
-          "additionalProperties": false
-        },
         "downloadKbps": {
           "type": "integer",
           "minimum": 1,

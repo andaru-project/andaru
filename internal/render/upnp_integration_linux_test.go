@@ -10,8 +10,8 @@ import (
 )
 
 // miniupnpd's table beside Andaru's in a real kernel: a mapping miniupnpd adds is forwarded by Andaru's filter, a
-// port nobody mapped is not, a static forward keeps its port against a mapping for it, and a forward without an
-// associated rule gains none from the mapping accept.
+// port nobody mapped is not, a mapping restricted to a remote host admits only it, a static forward keeps its port
+// against a mapping for it, and a forward without an associated rule gains none from the mapping accept.
 func TestUPnPInNamespace(t *testing.T) {
 	l := newLab(t)
 	in := change(t, fixture(t, "upnp"), func(d map[string]any) {
@@ -33,12 +33,32 @@ func TestUPnPInNamespace(t *testing.T) {
 		table = "../../packaging/miniupnpd/upnp.nft"
 	}
 	l.must(l.fw, "nft", "-f", table)
-	// What miniupnpd adds for a mapping (it matches the protocol byte raw), and one for the static forward's port, which Andaru's NAT chain takes first.
-	for _, rule := range []string{
-		`iif "ens18" meta l4proto tcp th dport 4000 counter dnat ip to 10.2.0.2:5000`,
-		`iif "ens18" meta l4proto tcp th dport 8080 counter dnat ip to 10.2.0.2:4000`,
-	} {
-		l.must(l.fw, "nft", "add", "rule", "inet", "miniupnpd", "prerouting_upnp", rule)
+	// What miniupnpd adds for a mapping (it matches the protocol byte raw): a DNAT rule with no source and a filter rule
+	// with the remote host a client named. One for the static forward's port, which Andaru's NAT chain takes first, and
+	// two restricted to a remote host, the WAN host's and another.
+	for _, m := range []struct{ eport, iport, rhost string }{{"4000", "5000", ""}, {"8080", "4000", ""}, {"4002", "5002", "10.1.0.9"}, {"4003", "5003", "10.1.0.2"}} {
+		l.must(l.fw, "nft", "add", "rule", "inet", "miniupnpd", "prerouting_upnp", `iif "ens18" meta l4proto tcp th dport `+m.eport+` counter dnat ip to 10.2.0.2:`+m.iport)
+		from := ""
+		if m.rhost != "" {
+			from = "ip saddr " + m.rhost + " "
+		}
+		l.must(l.fw, "nft", "add", "rule", "inet", "miniupnpd", "forward", `iif "ens18" `+from+`ip daddr 10.2.0.2 meta l4proto tcp th dport `+m.iport+` counter accept`)
+	}
+	// The server records a peer after the client connects, so its file is polled.
+	peer := func(path string) string {
+		var seen []byte
+		for end := time.Now().Add(2 * time.Second); time.Now().Before(end) && strings.TrimSpace(string(seen)) == ""; time.Sleep(20 * time.Millisecond) {
+			seen, _ = os.ReadFile(path)
+		}
+		return strings.TrimSpace(string(seen))
+	}
+	l.listen(l.lan, 5002)
+	l.listen(l.lan, 5003)
+	if l.connects(l.wan, "10.1.0.1", 4002) {
+		t.Error("a mapping restricted to another remote host connected")
+	}
+	if !l.connects(l.wan, "10.1.0.1", 4003) {
+		t.Error("a mapping restricted to this remote host did not connect")
 	}
 	mapped := l.listen(l.lan, 5000)
 	web := l.listen(l.lan, 80)
@@ -56,14 +76,10 @@ func TestUPnPInNamespace(t *testing.T) {
 	if !l.connects(l.wan, "10.1.0.1", 8080) {
 		t.Fatal("the static forward did not connect")
 	}
-	var seen []byte
-	for end := time.Now().Add(2 * time.Second); time.Now().Before(end) && strings.TrimSpace(string(seen)) == ""; time.Sleep(20 * time.Millisecond) {
-		seen, _ = os.ReadFile(web)
+	if got := peer(web); got != "10.1.0.2" {
+		t.Errorf("the static forward's target saw %q; the mapping for its port took it", got)
 	}
-	if strings.TrimSpace(string(seen)) != "10.1.0.2" {
-		t.Errorf("the static forward's target saw %q; the mapping for its port took it", seen)
-	}
-	if got, _ := os.ReadFile(mapped); strings.Count(string(got), "\n") != 1 {
+	if got := peer(mapped); got != "10.1.0.2" {
 		t.Errorf("the mapped port saw %q, want only the mapped connection", got)
 	}
 	// A mapping names no destination: traffic to a host the firewall routes, on the mapped port, stays its own, even
@@ -77,7 +93,7 @@ func TestUPnPInNamespace(t *testing.T) {
 	if !l.connects(l.wan, "10.2.0.3", 4000) {
 		t.Error("the routed host was not reached")
 	}
-	if got, _ := os.ReadFile(routed); strings.TrimSpace(string(got)) != "10.1.0.2" {
+	if got := peer(routed); got != "10.1.0.2" {
 		t.Errorf("the routed host saw %q; its traffic went to the mapping", got)
 	}
 	if l.connects(l.wan, "10.1.0.1", 3000) {

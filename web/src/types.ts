@@ -370,7 +370,6 @@ export interface UpnpService {
   natpmp: boolean;
   secureMode?: boolean;
   externalAddress?: string;
-  stun?: { host: string; port?: number };
   downloadKbps?: number;
   uploadKbps?: number;
   acl?: UpnpRule[];

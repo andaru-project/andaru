@@ -4,7 +4,7 @@ import type { SavedLink, Segment, UpnpRule, UpnpService } from './types';
 
 type Links = Pick<SavedLink, 'id' | 'kind'>[];
 
-export type UpnpAddressMode = 'interface' | 'override' | 'stun';
+export type UpnpAddressMode = 'interface' | 'override';
 
 export interface UpnpRuleDraft extends UpnpRule {
   key: number;
@@ -19,8 +19,6 @@ export interface UpnpDraft {
   secureMode: boolean;
   addressMode: UpnpAddressMode;
   externalAddress: string;
-  stunHost: string;
-  stunPort: string;
   downloadKbps: string;
   uploadKbps: string;
   acl: UpnpRuleDraft[];
@@ -62,21 +60,20 @@ export function upnpDraftOf(value: UpnpService | null | undefined, segments: Seg
     const network = listen ? ipv4Network(listen.addressing.ipv4.addresses?.[0] ?? '') : '';
     return {
       enabled: true, externalSegment: external?.id ?? '', listenSegments: listen ? [listen.id] : [], upnp: true, natpmp: true, secureMode: true,
-      addressMode: 'interface', externalAddress: '', stunHost: '', stunPort: '', downloadKbps: '', uploadKbps: '',
+      addressMode: 'interface', externalAddress: '', downloadKbps: '', uploadKbps: '',
       acl: network ? [newUpnpRule(network)] : [],
     };
   }
   return {
     enabled: value.enabled,
     externalSegment: value.externalSegment,
-    listenSegments: [...value.listenSegments],
+    // A service saved disabled outside this screen may have no list.
+    listenSegments: [...(value.listenSegments ?? [])],
     upnp: value.upnp,
     natpmp: value.natpmp,
     secureMode: value.secureMode ?? true,
-    addressMode: value.externalAddress ? 'override' : value.stun ? 'stun' : 'interface',
+    addressMode: value.externalAddress ? 'override' : 'interface',
     externalAddress: value.externalAddress ?? '',
-    stunHost: value.stun?.host ?? '',
-    stunPort: value.stun?.port ? String(value.stun.port) : '',
     downloadKbps: value.downloadKbps ? String(value.downloadKbps) : '',
     uploadKbps: value.uploadKbps ? String(value.uploadKbps) : '',
     acl: (value.acl ?? []).map((r) => ({ ...r, description: r.description ?? '', key: newRowKey() })),
@@ -93,10 +90,6 @@ export function upnpPayload(draft: UpnpDraft): UpnpService {
     secureMode: draft.secureMode,
   };
   if (draft.addressMode === 'override') out.externalAddress = draft.externalAddress.trim();
-  if (draft.addressMode === 'stun') {
-    out.stun = { host: draft.stunHost.trim() };
-    if (draft.stunPort.trim()) out.stun.port = Number(draft.stunPort);
-  }
   if (draft.downloadKbps.trim()) out.downloadKbps = Number(draft.downloadKbps);
   if (draft.uploadKbps.trim()) out.uploadKbps = Number(draft.uploadKbps);
   if (draft.acl.length > 0) {
@@ -118,8 +111,6 @@ export function checkUpnp(draft: UpnpDraft): Map<string, string> {
   if (draft.enabled && draft.listenSegments.length === 0) found.set('listenSegments', 'Choose at least one LAN segment to listen on.');
   if (draft.enabled && !draft.upnp && !draft.natpmp) found.set('upnp', 'Turn on UPnP IGD, NAT-PMP/PCP or both.');
   if (draft.addressMode === 'override' && !draft.externalAddress.trim()) found.set('externalAddress', 'Enter the public IPv4 address.');
-  if (draft.addressMode === 'stun' && !draft.stunHost.trim()) found.set('stun/host', 'Enter a STUN server.');
-  if (draft.addressMode === 'stun' && draft.stunPort.trim() && !integer(draft.stunPort, 1, 65535)) found.set('stun/port', 'Enter a port from 1 to 65535.');
   for (const field of ['downloadKbps', 'uploadKbps'] as const) {
     if (draft[field].trim() && !integer(draft[field], 1, 100_000_000)) found.set(field, 'Enter a whole number of kbit/s.');
   }
@@ -137,8 +128,7 @@ export function upnpErrors(error: unknown): Map<string, string> {
     const clean = path.replace(/^\/upnp(?=\/|$)/, '').replace(/^\//, '');
     if (/^acl\/\d+\/(address|ports|description)$/.test(clean)) return clean;
     if (/^listenSegments(\/\d+)?$/.test(clean)) return 'listenSegments';
-    if (/^stun\/(host|port)$/.test(clean)) return clean;
-    if (/^(externalSegment|upnp|natpmp|externalAddress|stun|downloadKbps|uploadKbps|acl)$/.test(clean)) return clean === 'natpmp' ? 'upnp' : clean;
+    if (/^(externalSegment|upnp|natpmp|externalAddress|downloadKbps|uploadKbps|acl)$/.test(clean)) return clean === 'natpmp' ? 'upnp' : clean;
     return '';
   });
 }

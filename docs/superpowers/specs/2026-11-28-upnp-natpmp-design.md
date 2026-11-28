@@ -16,8 +16,8 @@ and which clients may map which ports; everything else is denied.
 Key user outcomes:
 
 1. **Settings (`upnp`):** one singleton at **Services → UPnP & NAT-PMP** (`/services/upnp`): enable, external uplink,
-   listen segments, UPnP IGD on/off, NAT-PMP/PCP on/off, secure mode (on by default), an external address override or a
-   STUN server for an uplink behind another NAT, the download and upload bitrates reported to clients, and an ordered
+   listen segments, UPnP IGD on/off, NAT-PMP/PCP on/off, secure mode (on by default), an external address override for an
+   uplink behind another NAT, the download and upload bitrates reported to clients, and an ordered
    allow/deny ACL by internal IPv4 network and internal port range.
 2. **Active mappings:** the same screen lists the live mappings (protocol, external port, internal client and port,
    the client's description, traffic counters), with **Clear all mappings**.
@@ -48,7 +48,12 @@ touch: Andaru's atomic apply deletes and recreates `table inet andaru` only.
 
 ```nft
 table inet miniupnpd {
-	chain forward {}                 # miniupnpd's filter rules; no hook, so never evaluated
+	chain forward {}                 # miniupnpd's filter rules, one per mapping with the remote host a client named
+	chain filter {                   # drops a new translated connection none of them accepts
+		type filter hook forward priority filter - 1; policy accept;
+		ct mark & 0x08000000 == 0x08000000 ct state new jump forward
+		ct mark & 0x08000000 == 0x08000000 ct state new drop
+	}
 	chain prerouting { type nat hook prerouting priority dstnat + 1; policy accept; fib daddr . iif type local jump prerouting_upnp; }
 	chain prerouting_upnp {}         # miniupnpd's DNAT rules
 	chain postrouting { type nat hook postrouting priority srcnat + 1; policy accept; jump postrouting_upnp; }
@@ -57,19 +62,25 @@ table inet miniupnpd {
 ```
 
 Andaru's filter decides what is forwarded: its `forward` chain has policy drop, and a drop there wins over any accept
-in another table, so miniupnpd's own filter rules would decide nothing. Andaru admits miniupnpd's translations
-precisely, without trusting `ct status dnat` alone (a port forward whose filter rule is not `auto` translates too):
+in another table, so miniupnpd's own filter rules cannot admit anything. They can still refuse: miniupnpd's DNAT rules
+match no source, even for a mapping a client restricted to one remote host, which only its filter rule names, so the
+`filter` chain drops a translated connection none of them accepts. miniupnpd deletes only the rules it added, so the
+chain's own two stay. Andaru admits miniupnpd's translations precisely, without trusting `ct status dnat` alone (a
+port forward whose filter rule is not `auto` translates too), by a conntrack bit: the NAT chain sees only a
+connection's first packet, and a UDP flow's later packets are still `new` until the client replies.
 
 - `prerouting` (Andaru's NAT chain, priority `dstnat`) ends with
-  `iifname "<uplink>" meta nfproto ipv4 fib daddr . iif type local meta mark set meta mark | 0x40000000`. Every Andaru
+  `iifname "<uplink>" meta nfproto ipv4 fib daddr . iif type local ct mark set ct mark | 0x08000000`. Every Andaru
   translation is terminal, so only a packet Andaru did not translate reaches it, and miniupnpd's chain at `dstnat + 1`
   translates only those. miniupnpd's DNAT rules match no destination address, so only a connection to the firewall's
   own address is marked: one to a host the firewall routes (a routed block, a 1:1 address), on a mapped port, is never
-  handed to a mapping. With policy-based IPsec, decrypted traffic (which keeps the uplink as its interface) is skipped.
+  handed to a mapping. With policy-based IPsec, decrypted traffic (which keeps the uplink as its interface) is not
+  marked, and the ports its zones open on the firewall are denied to mappings, which would translate it first.
   miniupnpd's own prerouting chain carries the same `fib daddr . iif type local` guard on its jump, so its DNAT
   never rewrites a connection to a routed host either, whatever rule would admit it.
 - `forward`, before the rules:
-  `iifname "<uplink>" oifname { <listen interfaces> } meta mark & 0x40000000 == 0x40000000 ct status dnat accept`.
+  `iifname "<uplink>" oifname { <listen interfaces> } ct mark & 0x08000000 == 0x08000000 ct status dnat accept`. The bit
+  is clear of `acmeMark`'s, the only other full conntrack mark.
 - `input`, before the rules, from the listen interfaces: SSDP `udp dport 1900` and the IGD's `tcp dport 2869` when UPnP
   is on, `udp dport 5351` when NAT-PMP/PCP is on.
 
@@ -82,7 +93,8 @@ so a TCP-only port is denied to UDP mappings too. A static forward on the same
 external port is therefore not a conflict, and validation does not refuse it.
 
 **Mappings across applies.** An apply that does not change `miniupnpd.conf` leaves the daemon and its table alone, so
-its mappings survive. One that changes it restarts miniupnpd and drops them; clients renew their mappings (NAT-PMP and
+its mappings survive. One that changes it restarts miniupnpd and drops them; the file names each listen interface's
+addresses, so a changed address is a changed file, since miniupnpd reads it only as it starts; clients renew their mappings (NAT-PMP and
 PCP leases expire and are renewed by design, and UPnP clients re-add theirs on renewal or reconnection). This was
 chosen over persisting mappings because Fedora's build cannot reload a lease file, and a restart is what makes a
 tightened ACL take effect on mappings already granted.
@@ -101,7 +113,6 @@ upnp: {
   natpmp,                     // bool, NAT-PMP and PCP
   secureMode?,                // bool, default true: a client maps only to its own address
   externalAddress?,           // public IPv4 reported and used instead of the uplink's own (double NAT)
-  stun?: { host, port? },     // STUN server that learns the public address (port default 3478)
   downloadKbps?, uploadKbps?, // bitrates reported to clients, 1..100000000
   acl[]: { action ("allow"|"deny"), address (IPv4 CIDR), ports ("N" or "N-M"), description? }  // 0..64, in order
 }
@@ -118,12 +129,15 @@ unrelated saves.
 
 - `externalSegment` must exist and be an IPv4 uplink: a static IPv4 gateway, DHCPv4, or a PPPoE link that takes IPv4.
 - Each listen segment must exist, appear once, differ from the external segment, not be an uplink of either family,
-  and hold a static IPv4 address, which miniupnpd binds SSDP and its listeners to.
+  and hold a static IPv4 address, which miniupnpd binds SSDP and its listeners to. Its addresses must be in one network
+  and none public: miniupnpd takes one address of the interface, which Andaru does not choose, serves that network
+  only, and refuses a public one.
 - When enabled: at least one listen segment, at least one of `upnp` and `natpmp`, and at least one `allow` line whose
   network overlaps a listen segment's subnet; without one, every request is refused.
-- `externalAddress` and `stun` exclude each other. `externalAddress` must be a public unicast IPv4 address: miniupnpd
-  refuses a private one.
-- An external segment whose static IPv4 addresses are all private, with neither `externalAddress` nor `stun`, is
+- `externalAddress` must be a public unicast IPv4 address: miniupnpd refuses a private one. There is no STUN setting:
+  miniupnpd's STUN test asks for replies from another address and port, which Andaru's input filter drops, and it then
+  turns port mapping off.
+- An external segment whose static IPv4 addresses are all private, without `externalAddress`, is
   refused: miniupnpd disables port mapping on a private external address. When a static uplink holds a public address beside
   private ones, it is rendered as `ext_ip`, since miniupnpd would otherwise take the interface's first address.
 - A rule that opens every port on the firewall from the uplink (any network, no sources, no ports) leaves miniupnpd no

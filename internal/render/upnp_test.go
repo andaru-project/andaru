@@ -33,9 +33,22 @@ func TestUPnPDeniesFirewallListeners(t *testing.T) {
 	if strings.Contains(conf, "deny 51823 ") {
 		t.Error("a disabled WireGuard interface's port was denied")
 	}
-	r := render(t, change(t, fixture(t, "ipsec"), withUPnP))
-	if conf := upnpConf(t, r); !strings.Contains(conf, "deny 4500 0.0.0.0/0 0-65535\n") {
-		t.Errorf("NAT-T not denied:\n%s", conf)
+	// A port a policy-based connection's zone opens on the firewall too: its traffic is decrypted on the uplink, and a
+	// mapping would translate it before the input chain. One a route-based connection's zone opens is not.
+	r := render(t, change(t, fixture(t, "ipsec"), func(d map[string]any) {
+		withUPnP(d)
+		rules := d["rules"].([]any)
+		rules[2].(map[string]any)["ports"] = []any{"tcp/8443"}
+		vpn := map[string]any{}
+		for k, v := range rules[2].(map[string]any) {
+			vpn[k] = v
+		}
+		vpn["id"], vpn["name"], vpn["ports"] = "rul_00000009-0000-4000-8000-000000000009", "vpn web", []any{"tcp/9443"}
+		vpn["from"] = map[string]any{"zones": []any{"zon_00000003-0000-4000-8000-000000000003"}, "addresses": []any{}}
+		d["rules"] = append(rules, vpn)
+	}))
+	if conf := upnpConf(t, r); !strings.Contains(conf, "deny 4500 0.0.0.0/0 0-65535\n") || !strings.Contains(conf, "deny 8443 ") || strings.Contains(conf, "deny 9443 ") {
+		t.Errorf("NAT-T or the IPsec zones' ports:\n%s", conf)
 	}
 	// An enabled OpenVPN server's port too; a client's and a disabled server's are not.
 	conf = upnpConf(t, render(t, change(t, fixture(t, "openvpn"), withUPnP)))
@@ -44,8 +57,19 @@ func TestUPnPDeniesFirewallListeners(t *testing.T) {
 	}
 	// Decrypted policy-based traffic keeps the uplink as its interface; it is never handed to a mapping.
 	f, _ := nftFile(t, r)
-	if !strings.Contains(f.Content, `meta mark & 0x10000000 == 0 iifname "ens18" meta nfproto ipv4 fib daddr . iif type local meta mark set meta mark | 0x40000000`) {
+	if !strings.Contains(f.Content, `meta mark & 0x10000000 == 0 iifname "ens18" meta nfproto ipv4 fib daddr . iif type local ct mark set ct mark | 0x08000000`) {
 		t.Errorf("the mark does not skip policy-based IPsec traffic:\n%s", f.Content)
+	}
+}
+
+// A listen segment's new address changes the file, which restarts miniupnpd: it reads the address only as it starts.
+func TestUPnPNamesListenAddresses(t *testing.T) {
+	conf := upnpConf(t, render(t, change(t, fixture(t, "wireguard"), func(d map[string]any) {
+		withUPnP(d)
+		d["segments"].([]any)[1].(map[string]any)["addressing"].(map[string]any)["ipv4"] = map[string]any{"mode": "static", "addresses": []any{"10.0.2.1/24"}}
+	})))
+	if !strings.Contains(conf, " serves 10.0.2.1/24\n") {
+		t.Fatalf("no listen address:\n%s", conf)
 	}
 }
 

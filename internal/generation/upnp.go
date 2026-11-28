@@ -75,8 +75,8 @@ type UPnPMapping struct {
 // changes nothing.
 func ReadUPnPStatus(ctx context.Context, run func(ctx context.Context, name string, args ...string) ([]byte, error)) (UPnPStatus, error) {
 	status := UPnPStatus{Mappings: []UPnPMapping{}}
-	if _, err := run(ctx, "/usr/bin/systemctl", "is-active", "--quiet", upnpUnit); err != nil {
-		return status, nil
+	if active, err := upnpActive(ctx, run); err != nil || !active {
+		return status, err
 	}
 	status.ServiceActive = true
 	rules, err := run(ctx, "/usr/sbin/nft", "-j", "list", "chain", "inet", "miniupnpd", upnpChain)
@@ -221,9 +221,21 @@ func unescapeUserdata(s string) string {
 	}, strings.ToValidUTF8(string(b), "\uFFFD"))
 }
 
+// upnpActive says whether miniupnpd runs. is-active exits non-zero for anything but active, and prints the state it
+// found; with no state printed, systemd did not answer.
+func upnpActive(ctx context.Context, run func(ctx context.Context, name string, args ...string) ([]byte, error)) (bool, error) {
+	out, err := run(ctx, "/usr/bin/systemctl", "is-active", upnpUnit)
+	if err != nil && strings.TrimSpace(string(out)) == "" {
+		return false, fmt.Errorf("ask systemd whether miniupnpd runs: %w", err)
+	}
+	return err == nil, nil
+}
+
 // ClearUPnP restarts a running miniupnpd, which drops every mapping; its clients ask again.
 func ClearUPnP(ctx context.Context, run func(ctx context.Context, name string, args ...string) ([]byte, error)) error {
-	if _, err := run(ctx, "/usr/bin/systemctl", "is-active", "--quiet", upnpUnit); err != nil {
+	if active, err := upnpActive(ctx, run); err != nil {
+		return err
+	} else if !active {
 		return errors.New("miniupnpd is not running")
 	}
 	if _, err := run(ctx, "/usr/bin/systemctl", "restart", upnpUnit); err != nil {

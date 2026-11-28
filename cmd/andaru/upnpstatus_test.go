@@ -14,7 +14,7 @@ import (
 func TestWriteUPnPStatus(t *testing.T) {
 	dir := t.TempDir()
 	run := func(_ context.Context, name string, args ...string) ([]byte, error) {
-		return nil, errors.New("exit status 3") // miniupnpd is stopped
+		return []byte("inactive\n"), errors.New("exit status 3") // miniupnpd is stopped
 	}
 	out := filepath.Join(dir, "upnp-status-1234.json")
 	if err := writeUPnPStatus(t.Context(), dir, out, run); err != nil {

@@ -4,30 +4,22 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
-	"strings"
 )
 
 // upnpService is the UPnP IGD and NAT-PMP/PCP service: clients on the listen segments open their own IPv4 port
 // forwards on the external uplink, within the ACL.
 type upnpService struct {
-	Enabled         bool      `json:"enabled"`
-	ExternalSegment string    `json:"externalSegment"`
-	ListenSegments  []string  `json:"listenSegments"`
-	UPnP            bool      `json:"upnp"`
-	NATPMP          bool      `json:"natpmp"`
-	SecureMode      *bool     `json:"secureMode,omitempty"`
-	ExternalAddress string    `json:"externalAddress,omitempty"`
-	STUN            *upnpSTUN `json:"stun,omitempty"`
-	DownloadKbps    int       `json:"downloadKbps,omitzero"`
-	UploadKbps      int       `json:"uploadKbps,omitzero"`
+	Enabled         bool     `json:"enabled"`
+	ExternalSegment string   `json:"externalSegment"`
+	ListenSegments  []string `json:"listenSegments"`
+	UPnP            bool     `json:"upnp"`
+	NATPMP          bool     `json:"natpmp"`
+	SecureMode      *bool    `json:"secureMode,omitempty"`
+	ExternalAddress string   `json:"externalAddress,omitempty"`
+	DownloadKbps    int      `json:"downloadKbps,omitzero"`
+	UploadKbps      int      `json:"uploadKbps,omitzero"`
 	// ACL is miniupnpd's permission list: first match wins, and anything unmatched is denied.
 	ACL []upnpRule `json:"acl,omitempty"`
-}
-
-// upnpSTUN is the STUN server that learns the uplink's public address when the uplink is behind another NAT.
-type upnpSTUN struct {
-	Host string `json:"host"`
-	Port int    `json:"port,omitzero"`
 }
 
 // upnpRule allows or denies mappings to the internal addresses in Address and the internal ports in Ports.
@@ -77,10 +69,10 @@ func validateUPnP(d *declaration) []FieldError {
 	case !u.Enabled:
 	case !ipv4Uplink(d, ext):
 		bad("/upnp/externalSegment", "Expected an IPv4 uplink: a segment with an IPv4 gateway, DHCPv4 or a PPPoE link.")
-	case u.ExternalAddress == "" && u.STUN == nil:
+	case u.ExternalAddress == "":
 		// miniupnpd turns port mapping off on a private external address; a dynamic one is only known at runtime.
 		if own := ownAddresses(d, ext.ID); len(own) > 0 && !slices.ContainsFunc(own, func(p netip.Prefix) bool { return publicIPv4(p.Addr()) }) {
-			bad("/upnp/externalSegment", "This uplink's address is private, on which miniupnpd maps no port. Set the public address it is reached on, or a STUN server.")
+			bad("/upnp/externalSegment", "This uplink's address is private, on which miniupnpd maps no port. Set the public address it is reached on.")
 		}
 	}
 	var listen []netip.Prefix
@@ -100,6 +92,12 @@ func validateUPnP(d *declaration) []FieldError {
 			bad(p, "An uplink cannot listen: UPnP and NAT-PMP answer the LAN side only.")
 		case len(own) == 0:
 			bad(p, "Expected a segment with a static IPv4 address, which miniupnpd listens on.")
+		case slices.ContainsFunc(own, func(a netip.Prefix) bool { return publicIPv4(a.Addr()) }):
+			// miniupnpd takes one of the interface's addresses, which Andaru does not choose, and refuses a public one.
+			bad(p, "A segment with a public IPv4 address cannot listen: miniupnpd refuses to.")
+		case slices.ContainsFunc(own, func(a netip.Prefix) bool { return a.Masked() != own[0].Masked() }):
+			// miniupnpd serves only the network of the one address it takes on the interface.
+			bad(p, "Expected a segment with one IPv4 network: miniupnpd serves only one per interface.")
 		default:
 			for _, a := range own {
 				listen = append(listen, a.Masked())
@@ -109,15 +107,6 @@ func validateUPnP(d *declaration) []FieldError {
 	if u.ExternalAddress != "" {
 		if a, err := netip.ParseAddr(u.ExternalAddress); err != nil || !publicIPv4(a) {
 			bad("/upnp/externalAddress", "Expected a public IPv4 address: miniupnpd maps no port on a private one.")
-		}
-		if u.STUN != nil {
-			bad("/upnp/stun", "Set either the external address or a STUN server, not both.")
-		}
-	}
-	if u.STUN != nil {
-		host := strings.ToLower(u.STUN.Host)
-		if a, err := netip.ParseAddr(host); err == nil && !a.Is4() || err != nil && !searchDomain.MatchString(host) {
-			bad("/upnp/stun/host", "Expected a host name or an IPv4 address.")
 		}
 	}
 	allows := false
@@ -164,17 +153,11 @@ func publicIPv4(a netip.Addr) bool {
 	return true
 }
 
-// canonicalizeUPnP fills the defaults (secure mode on, STUN port 3478) and orders the listen segments by ID.
+// canonicalizeUPnP fills the default (secure mode on) and orders the listen segments by ID.
 func canonicalizeUPnP(u *upnpService) {
 	if u.SecureMode == nil {
 		secure := true
 		u.SecureMode = &secure
 	}
 	slices.Sort(u.ListenSegments)
-	if u.STUN != nil {
-		u.STUN.Host = strings.ToLower(u.STUN.Host)
-		if u.STUN.Port == 0 {
-			u.STUN.Port = 3478
-		}
-	}
 }

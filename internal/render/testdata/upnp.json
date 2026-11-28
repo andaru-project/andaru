@@ -313,10 +313,6 @@
     "upnp": true,
     "natpmp": true,
     "secureMode": true,
-    "stun": {
-      "host": "stun.example.net",
-      "port": 3478
-    },
     "downloadKbps": 100000,
     "uploadKbps": 20000,
     "acl": [

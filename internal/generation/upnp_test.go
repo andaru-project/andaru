@@ -3,6 +3,7 @@ package generation
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -40,7 +41,8 @@ func TestUPnPLifecycle(t *testing.T) {
 	if err := b.r.Activate(t.Context(), id2); err != nil {
 		t.Fatal(err)
 	}
-	if b.net.ran("systemctl start andaru-upnp") != 0 || b.net.ran("systemctl restart andaru-upnp") != 0 || b.net.ran("systemctl stop andaru-upnp") != 0 {
+	// Only is-active may name the unit: argv holds this apply's commands alone.
+	if slices.ContainsFunc(b.net.argv, func(a string) bool { return strings.Contains(a, upnpUnit) && !strings.Contains(a, "is-active") }) {
 		t.Fatalf("an unchanged file touched miniupnpd: %q", b.net.argv)
 	}
 	if err := b.r.Confirm(t.Context(), id2); err != nil {
@@ -143,14 +145,16 @@ func TestParseUPnPMappings(t *testing.T) {
 }
 
 func TestReadUPnPStatusAndClear(t *testing.T) {
-	active := false
+	active, answers := false, true
 	var ran []string
 	run := func(_ context.Context, name string, args ...string) ([]byte, error) {
 		command := name + " " + strings.Join(args, " ")
 		ran = append(ran, command)
 		switch {
-		case strings.HasSuffix(command, "is-active --quiet andaru-upnp.service") && !active:
-			return nil, errors.New("inactive")
+		case strings.HasSuffix(command, "is-active andaru-upnp.service") && !answers:
+			return nil, errors.New("Failed to connect to bus")
+		case strings.HasSuffix(command, "is-active andaru-upnp.service") && !active:
+			return []byte("inactive\n"), errors.New("exit status 3")
 		case strings.Contains(command, "nft -j list"):
 			return []byte(upnpRulesJSON), nil
 		case strings.Contains(command, "--debug=netlink"):
@@ -164,6 +168,15 @@ func TestReadUPnPStatusAndClear(t *testing.T) {
 	if err := ClearUPnP(t.Context(), run); err == nil {
 		t.Fatal("cleared a stopped miniupnpd")
 	}
+	// systemd not answering is no stopped miniupnpd: status and clear fail rather than say so.
+	answers = false
+	if _, err := ReadUPnPStatus(t.Context(), run); err == nil {
+		t.Fatal("status without systemd's answer")
+	}
+	if err := ClearUPnP(t.Context(), run); err == nil || strings.Contains(err.Error(), "not running") {
+		t.Fatalf("clear without systemd's answer: %v", err)
+	}
+	answers = true
 	active = true
 	if s, err := ReadUPnPStatus(t.Context(), run); err != nil || !s.ServiceActive || len(s.Mappings) != 2 {
 		t.Fatalf("running: %+v %v", s, err)

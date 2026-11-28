@@ -38,7 +38,7 @@ const snapshot: Snapshot = {
 
 const existing: UpnpService = {
   enabled: true, externalSegment: 'seg_wan', listenSegments: ['seg_lan'], upnp: true, natpmp: false, secureMode: true,
-  stun: { host: 'stun.example.net', port: 3478 },
+  externalAddress: '81.2.69.2',
   acl: [{ action: 'allow', address: '192.168.10.0/24', ports: '1024-65535', description: 'LAN' }],
 };
 
@@ -136,7 +136,7 @@ describe('UpnpScreen', () => {
     });
     renderUpnp();
 
-    expect(await screen.findByDisplayValue('stun.example.net')).toBeInTheDocument();
+    expect(await screen.findByDisplayValue('81.2.69.2')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Rule 1 internal network'), { target: { value: '192.168.10.1/24' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Expected an IPv4 network in CIDR notation.')).toBeInTheDocument();
@@ -167,7 +167,7 @@ describe('UpnpScreen', () => {
       '/api/v1/status/leases': { v4: [], v6: [] },
     });
     renderUpnp();
-    expect(await screen.findByDisplayValue('stun.example.net')).toBeInTheDocument();
+    expect(await screen.findByDisplayValue('81.2.69.2')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Rule 1 description'), { target: { value: 'edited' } });
     version = '4';
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
@@ -188,5 +188,40 @@ describe('UpnpScreen', () => {
     expect(await screen.findByRole('table', { name: 'Active mappings' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Clear all mappings/ })).not.toBeInTheDocument();
+  });
+
+  it('retries a failed first read, and reads a disabled service saved without listen segments', async () => {
+    let fail = true;
+    const bare: Partial<UpnpService> = { ...existing, enabled: false };
+    delete bare.listenSegments;
+    fetchRoutes({
+      '/api/v1/config': snapshot,
+      '/api/v1/config/upnp': () => (fail ? jsonResponse(500, { error: { code: 'INTERNAL', message: 'Broken.', details: [] } })
+        : jsonResponse(200, { state: 'saved', savedVersion: '8', version: '3', value: bare })),
+      '/api/v1/status/upnp': { serviceActive: false, mappings: [] },
+      '/api/v1/status/leases': { v4: [], v6: [] },
+    });
+    renderUpnp();
+    const reload = await screen.findByRole('button', { name: 'Reload' });
+    fail = false;
+    fireEvent.click(reload);
+    expect(await screen.findByDisplayValue('81.2.69.2')).toBeInTheDocument();
+  });
+
+  it('keeps unsaved edits on screen when another session deletes the service', async () => {
+    let gone = false;
+    fetchRoutes({
+      '/api/v1/config': snapshot,
+      '/api/v1/config/upnp': () => (gone ? jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'Not set.', details: [] } })
+        : jsonResponse(200, { state: 'saved', savedVersion: '8', version: '3', value: existing })),
+      '/api/v1/status/upnp': { serviceActive: false, mappings: [] },
+      '/api/v1/status/leases': { v4: [], v6: [] },
+    });
+    renderUpnp();
+    fireEvent.change(await screen.findByLabelText('Rule 1 description'), { target: { value: 'edited' } });
+    gone = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(screen.getByLabelText('Rule 1 description')).toHaveValue('edited'));
+    expect(await screen.findByRole('button', { name: 'Reset' })).toBeInTheDocument();
   });
 });
