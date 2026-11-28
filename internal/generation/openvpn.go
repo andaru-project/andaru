@@ -25,6 +25,8 @@ const (
 	openvpnDir        = "/run/andaru-openvpn/"
 	openvpnUnitPrefix = "/run/systemd/system/andaru-openvpn-"
 	openvpnIfname     = `ovpn(0|[1-9][0-9]?)`
+	// openvpnInstanceID is render.OpenVPNInstanceID; render's tests import this package, so it cannot import render.
+	openvpnInstanceID = "# Andaru instance "
 )
 
 var (
@@ -54,21 +56,30 @@ func openvpnInstances(set []placed) []string {
 	return names
 }
 
-// openvpnSum digests an instance's unit and files as the set carries them.
-func openvpnSum(set []placed, name string) string {
-	var own []placed
-	for _, f := range set {
-		if f.path == openvpnUnitPrefix+name+".service" || strings.HasPrefix(f.path, openvpnDir+name+"/") {
-			own = append(own, f)
+// openvpnSum digests an instance's unit and files as they are on disk, so a certificate cert-sync placed counts as
+// what the instance runs on.
+func (r Realizer) openvpnSum(name string) (string, error) {
+	paths := []string{openvpnUnitPrefix + name + ".service"}
+	err := filepath.WalkDir(r.Root+openvpnDir+name, func(path string, e fs.DirEntry, err error) error {
+		if err == nil && !e.IsDir() {
+			paths = append(paths, strings.TrimPrefix(path, r.Root))
 		}
+		return err
+	})
+	if err != nil {
+		return "", err
 	}
-	slices.SortFunc(own, func(a, b placed) int { return strings.Compare(a.path, b.path) })
+	slices.Sort(paths[1:])
 	h := sha256.New()
-	for _, f := range own {
-		fmt.Fprintf(h, "%s\x00%d\x00", f.path, len(f.data))
-		h.Write(f.data)
+	for _, path := range paths {
+		data, err := os.ReadFile(r.Root + path)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(h, "%s\x00%d\x00", path, len(data))
+		h.Write(data)
 	}
-	return hex.EncodeToString(h.Sum(nil))
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // openvpn stops the instances the new set dropped, removing their directories, and starts the ones it carries. A
@@ -85,13 +96,15 @@ func (r Realizer) openvpn(ctx context.Context, from, to []placed) error {
 			}
 		}
 	}
-	sum := func(name string) (string, error) { return openvpnSum(to, name), nil }
-	if err := r.cycleUnits(ctx, had, has, openvpnUnitName, openvpnStamp, sum, "OpenVPN instance"); err != nil {
+	if err := r.cycleUnits(ctx, had, has, openvpnUnitName, openvpnStamp, r.openvpnSum, "OpenVPN instance"); err != nil {
 		return err
 	}
 	for _, name := range had {
 		if !slices.Contains(has, name) {
 			if err := os.RemoveAll(r.Root + openvpnDir + name); err != nil {
+				return err
+			}
+			if err := os.Remove(r.Root + openvpnDir + name + ".restart-pending"); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return err
 			}
 		}
@@ -161,6 +174,12 @@ func (r Realizer) syncOpenVPNCertificates(ctx context.Context, instances map[str
 			errs = append(errs, fmt.Errorf("restart %s: %w", openvpnUnitName(name), err))
 			continue
 		}
+		// The instance runs on the new files now: the next apply, rendering the same ones, leaves it running.
+		if sum, err := r.openvpnSum(name); err != nil {
+			errs = append(errs, err)
+		} else if err := writeAtomic(r.Root+openvpnStamp(name), []byte(sum), 0o600); err != nil {
+			errs = append(errs, err)
+		}
 		if err := os.Remove(pending); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			errs = append(errs, err)
 		}
@@ -175,6 +194,8 @@ type OpenVPNStatus struct {
 
 // OpenVPNInstanceStatus is one instance's unit state and, while it runs, what its management interface reports.
 type OpenVPNInstanceStatus struct {
+	// ID is the saved instance the running configuration was rendered from.
+	ID            string          `json:"id"`
 	Ifname        string          `json:"ifname"`
 	ActiveState   string          `json:"activeState"`
 	State         string          `json:"state,omitempty"`
@@ -257,10 +278,15 @@ func ReadOpenVPNStatus(ctx context.Context, root string, run func(ctx context.Co
 			continue
 		}
 		s := OpenVPNInstanceStatus{Ifname: name, Clients: []OpenVPNClient{}}
+		if conf, err := os.ReadFile(root + openvpnDir + name + "/openvpn.conf"); err == nil {
+			first, _, _ := strings.Cut(string(conf), "\n")
+			s.ID, _ = strings.CutPrefix(first, openvpnInstanceID)
+		}
 		// is-active exits non-zero for anything but active; what it prints says which.
 		out, _ := run(ctx, "/usr/bin/systemctl", "is-active", openvpnUnitName(name))
 		s.ActiveState = strings.TrimSpace(string(out))
-		if s.ActiveState == "active" {
+		// A client is activating until it connects: its management interface already answers.
+		if s.ActiveState == "active" || s.ActiveState == "activating" {
 			// A daemon still starting may not answer yet: its unit state says enough.
 			if lines, err := openvpnCommand(ctx, root, name, "state", true); err == nil && len(lines) > 0 {
 				f := strings.Split(lines[len(lines)-1], ",")
@@ -306,10 +332,15 @@ func parseOpenVPNStatus(lines []string) ([]OpenVPNClient, *bool) {
 	return clients, dco
 }
 
-// ValidOpenVPNClient says ifname is an instance's interface and cid a client ID, as OpenVPN numbers them.
-func ValidOpenVPNClient(ifname, cid string) bool {
+// ValidOpenVPNClientID says cid is a client ID as OpenVPN numbers them.
+func ValidOpenVPNClientID(cid string) bool {
 	n, err := strconv.ParseUint(cid, 10, 32)
-	return validOpenVPNIfname.MatchString(ifname) && err == nil && strconv.FormatUint(n, 10) == cid
+	return err == nil && strconv.FormatUint(n, 10) == cid
+}
+
+// ValidOpenVPNClient says ifname is an instance's interface and cid a client ID.
+func ValidOpenVPNClient(ifname, cid string) bool {
+	return validOpenVPNIfname.MatchString(ifname) && ValidOpenVPNClientID(cid)
 }
 
 // DisconnectOpenVPNClient ends one client's session on an instance. It takes no lock: OpenVPN's state is all it
@@ -318,6 +349,7 @@ func DisconnectOpenVPNClient(ctx context.Context, root, ifname, cid string) erro
 	if !ValidOpenVPNClient(ifname, cid) {
 		return fmt.Errorf("invalid OpenVPN interface %q or client ID %q", ifname, cid)
 	}
-	_, err := openvpnCommand(ctx, root, ifname, "client-kill "+cid, false)
+	// HALT tells the client to exit; by default it would reconnect at once.
+	_, err := openvpnCommand(ctx, root, ifname, "client-kill "+cid+" HALT", false)
 	return err
 }

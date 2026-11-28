@@ -237,7 +237,7 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 			payload.OpenVPN[consumer.Ifname][name] = content
 		}
 		if consumer.Kind == "openvpn-ca" {
-			openvpnFile("ca.crt", strings.TrimRight(m.CertPEM, "\n")+"\n")
+			openvpnFile("ca.crt", render.OpenVPNPEM(m.CertPEM))
 			continue
 		}
 		if consumer.Kind == "ipsec-ca" {
@@ -271,8 +271,8 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 				payload.IPsec[fmt.Sprintf("x509ca/%s-chain-%d.pem", consumer.CertificateID, n)] = blk
 			}
 		case "openvpn":
-			openvpnFile("cert.crt", strings.TrimRight(m.CertPEM, "\n")+"\n"+m.ChainPEM)
-			openvpnFile("cert.key", strings.TrimRight(m.Key, "\n")+"\n")
+			openvpnFile("cert.crt", render.OpenVPNCertificate(m.CertPEM, m.ChainPEM))
+			openvpnFile("cert.key", render.OpenVPNPEM(m.Key))
 		case "addon":
 			if c.catalog == nil {
 				continue

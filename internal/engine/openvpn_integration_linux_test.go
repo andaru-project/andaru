@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/audit"
+	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/host"
@@ -112,9 +113,9 @@ func TestOpenVPNRoutes(t *testing.T) {
 
 	// Status.
 	runtime = generation.OpenVPNStatus{Instances: []generation.OpenVPNInstanceStatus{
-		{Ifname: "ovpn0", ActiveState: "active", State: "CONNECTED", LocalAddress: "10.8.0.1", DCO: new(bool), Clients: []generation.OpenVPNClient{
+		{ID: road, Ifname: "ovpn0", ActiveState: "active", State: "CONNECTED", LocalAddress: "10.8.0.1", DCO: new(bool), Clients: []generation.OpenVPNClient{
 			{ID: "3", CommonName: "laptop", RealAddress: "198.51.100.4:51000", VirtualAddress: "10.8.0.6", BytesReceived: 10, BytesSent: 20, ConnectedSince: 1795860000}}},
-		{Ifname: "ovpn9", ActiveState: "active", Clients: []generation.OpenVPNClient{}},
+		{ID: "ovp_00000000-0000-4000-8000-000000000009", Ifname: "ovpn9", ActiveState: "active", Clients: []generation.OpenVPNClient{}},
 	}}
 	status := call("GET", "/api/v1/status/vpn/openvpn", "", "")
 	var sv struct {
@@ -201,8 +202,20 @@ func TestOpenVPNRoutes(t *testing.T) {
 	body := w.Body.String()
 	if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(body, "remote vpn.example.com 1194\n") || !strings.Contains(body, "proto udp\n") ||
 		!strings.Contains(body, "<ca>\n-----BEGIN CERTIFICATE-----") || !strings.Contains(body, "<cert>\n") || !strings.Contains(body, "<tls-crypt>\n-----BEGIN OpenVPN Static key V1-----") ||
-		strings.Contains(body, "PRIVATE KEY") {
+		strings.Contains(body, "PRIVATE KEY") || !strings.Contains(body, "verify-x509-name vpn.example.com name\n") || !strings.Contains(body, "<key>\n# Replace this line") {
 		t.Fatalf("profile %d %v %s", w.Code, w.Header(), body)
+	}
+	// A private key needs certificates.manage besides vpn.control.
+	controller := requestActor{Actor: authz.Actor{Kind: authz.ActorAccount, ID: "00000000-0000-4000-8000-000000000001"},
+		AccountID: "00000000-0000-4000-8000-000000000001", Source: "unix", Capabilities: []authz.Capability{authz.VPNControl}}
+	keyBody := `{"remoteHost":"vpn.example.com","certId":"` + laptop + `","includePrivateKey":true}`
+	r := httptest.NewRequest("POST", "/api/v1/vpn/openvpn/"+road+"/client-profile", strings.NewReader(keyBody))
+	r.Header.Set("Content-Type", "application/json")
+	r = r.WithContext(context.WithValue(r.Context(), authenticatedActorKey{}, controller))
+	denied := httptest.NewRecorder()
+	h.ServeHTTP(denied, r)
+	if denied.Code != 403 || strings.Contains(denied.Body.String(), "PRIVATE KEY") {
+		t.Fatalf("key without certificates.manage: %d %s", denied.Code, denied.Body)
 	}
 	if w := profile(road, `{"remoteHost":"2001:db8::1","certId":"`+laptop+`","includePrivateKey":true}`); w.Code != 200 || !strings.Contains(w.Body.String(), "<key>\n-----BEGIN") || !strings.Contains(w.Body.String(), "remote 2001:db8::1 1194\n") {
 		t.Fatalf("profile with key %d %s", w.Code, w.Body)
@@ -217,6 +230,7 @@ func TestOpenVPNRoutes(t *testing.T) {
 		"host words":   {road, `{"remoteHost":"vpn.example.com 1194\nscript-security 2"}`, 422, "/remoteHost"},
 		"key, no cert": {road, `{"remoteHost":"vpn.example.com","includePrivateKey":true}`, 422, "/includePrivateKey"},
 		"other CA":     {road, `{"remoteHost":"vpn.example.com","certId":"` + stranger + `"}`, 422, "signed by the instance's CA"},
+		"server cert":  {road, `{"remoteHost":"vpn.example.com","certId":"` + serverCrt + `"}`, 422, "client authentication"},
 		"client":       {hq, `{"remoteHost":"vpn.example.com"}`, 409, "OPENVPN_NOT_SERVER"},
 		"unknown":      {"ovp_00000000-0000-4000-8000-000000000000", `{"remoteHost":"vpn.example.com"}`, 404, "NOT_FOUND"},
 	} {
@@ -235,7 +249,7 @@ func TestOpenVPNRoutes(t *testing.T) {
 		}
 	}
 	if err != nil || count["vpn.openvpn.client_disconnected "+road+" success"] != 1 || count["vpn.openvpn.client_disconnected "+road+" failure"] != 1 ||
-		count["vpn.openvpn.profile_exported "+road+" success"] != 2 || count["vpn.openvpn.profile_exported "+road+" failure"] != 1 {
+		count["vpn.openvpn.profile_exported "+road+" success"] != 2 || count["vpn.openvpn.profile_exported "+road+" failure"] != 2 {
 		t.Fatalf("audit %v %v", err, count)
 	}
 	api.status = func(context.Context, string) error { return io.ErrUnexpectedEOF }

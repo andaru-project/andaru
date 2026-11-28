@@ -1305,6 +1305,14 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 		} else if i < 0 && key.Collection == "vpn.openvpn" && (tail == "/ifname" || tail == "/port") {
 			if existing, ok := index[key].(*openvpnInstance); ok {
 				for candidate, op := range origins {
+					// A written WireGuard interface may take the UDP port of an instance no operation touched.
+					if w, ok := index[candidate].(*wireguardInterface); ok && tail == "/port" && w.Enabled && existing.Protocol == "udp" && w.ListenPort == existing.Port {
+						if i < 0 || op < i {
+							i = op
+							path = input.path(op, "/listenPort", true)
+						}
+						continue
+					}
 					o, ok := index[candidate].(*openvpnInstance)
 					if !ok || candidate.Collection != "vpn.openvpn" {
 						continue

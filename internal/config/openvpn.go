@@ -2,9 +2,10 @@ package config
 
 import (
 	"context"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
-	"maps"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -113,6 +114,20 @@ func validateOpenVPN(d *declaration) []FieldError {
 			seen[fmt.Sprintf("listen:udp:%d", w.ListenPort)] = true
 		}
 	}
+	// The host's own services listen on every address: SSH, DNS, and DHCP for IPv4 and IPv6.
+	for _, port := range []string{"tcp:22", "tcp:53", "udp:53", "udp:67", "udp:547"} {
+		seen["listen:"+port] = true
+	}
+	// strongSwan binds IKE and NAT-T while any connection is enabled.
+	if slices.ContainsFunc(d.VPN.IPsec, func(c ipsecConnection) bool { return c.Enabled }) {
+		seen["listen:udp:500"], seen["listen:udp:4500"] = true, true
+	}
+	var subnets []netip.Prefix
+	for _, seg := range d.Segments {
+		for _, x := range staticPrefixes(seg) {
+			subnets = append(subnets, x.Masked())
+		}
+	}
 	var pools []netip.Prefix
 	for i := range d.VPN.OpenVPN {
 		o := &d.VPN.OpenVPN[i]
@@ -134,7 +149,7 @@ func validateOpenVPN(d *declaration) []FieldError {
 		if server && o.Enabled {
 			key := fmt.Sprintf("listen:%s:%d", o.Protocol, o.Port)
 			if seen[key] {
-				bad(p+"/port", "Another enabled server or WireGuard interface listens on this port.")
+				bad(p+"/port", "Another enabled server, a WireGuard interface, IPsec or a service of the firewall listens on this port.")
 			}
 			seen[key] = true
 		}
@@ -151,6 +166,8 @@ func validateOpenVPN(d *declaration) []FieldError {
 				bad(p+"/certId", "Expected a certificate of this configuration.")
 			} else if c.CAID != "" && c.CAID != o.CAID {
 				bad(p+"/certId", "The certificate is not signed by the instance's CA, which its peers verify it against.")
+			} else if want := map[bool]x509.ExtKeyUsage{true: x509.ExtKeyUsageServerAuth, false: x509.ExtKeyUsageClientAuth}[server]; !CertificateAllows(c.CertPEM, want) {
+				bad(p+"/certId", "The certificate is not for this role: peers check for server authentication on a server's and client authentication on a client's.")
 			}
 		} else if server {
 			bad(p+"/certId", "A server needs its certificate.")
@@ -158,18 +175,20 @@ func validateOpenVPN(d *declaration) []FieldError {
 		if o.TLSCryptKeyID != "" && !keys[o.TLSCryptKeyID] {
 			bad(p+"/tlsCryptKeyId", "Expected a tls-crypt key of this configuration.")
 		}
-		serverOnly := map[string]bool{"/allowListenPort": o.AllowListenPort != nil, "/allowListenSegments": len(o.AllowListenSegments) > 0,
-			"/tunnelNetwork4": o.TunnelNetwork4 != "", "/tunnelNetwork6": o.TunnelNetwork6 != "", "/pushRoutes": len(o.PushRoutes) > 0,
-			"/pushDns": len(o.PushDNS) > 0, "/redirectGateway": o.RedirectGateway, "/clientOverrides": len(o.ClientOverrides) > 0}
-		clientOnly := map[string]bool{"/remoteHost": o.RemoteHost != "", "/uplinkNat": o.UplinkNAT, "/pullRoutes": o.PullRoutes,
-			"/username": o.Username != "", "/passwordRef": o.PasswordRef != nil}
-		misplaced, msg := serverOnly, "Only a server uses this setting."
-		if server {
-			misplaced, msg = clientOnly, "Only a client uses this setting."
+		type setting struct {
+			field string
+			set   bool
 		}
-		for _, field := range slices.Sorted(maps.Keys(misplaced)) {
-			if misplaced[field] {
-				bad(p+field, msg)
+		misplaced, msg := []setting{{"/allowListenPort", o.AllowListenPort != nil}, {"/allowListenSegments", len(o.AllowListenSegments) > 0},
+			{"/tunnelNetwork4", o.TunnelNetwork4 != ""}, {"/tunnelNetwork6", o.TunnelNetwork6 != ""}, {"/pushRoutes", len(o.PushRoutes) > 0},
+			{"/pushDns", len(o.PushDNS) > 0}, {"/redirectGateway", o.RedirectGateway}, {"/clientOverrides", len(o.ClientOverrides) > 0}}, "Only a server uses this setting."
+		if server {
+			misplaced, msg = []setting{{"/remoteHost", o.RemoteHost != ""}, {"/uplinkNat", o.UplinkNAT}, {"/pullRoutes", o.PullRoutes},
+				{"/username", o.Username != ""}, {"/passwordRef", o.PasswordRef != nil}}, "Only a client uses this setting."
+		}
+		for _, m := range misplaced {
+			if m.set {
+				bad(p+m.field, msg)
 			}
 		}
 		for j, s := range o.AllowListenSegments {
@@ -198,8 +217,15 @@ func validateOpenVPN(d *declaration) []FieldError {
 				if !x.IsValid() || !o.Enabled {
 					continue
 				}
+				field := "/tunnelNetwork6"
+				if x.Addr().Is4() {
+					field = "/tunnelNetwork4"
+				}
+				if slices.ContainsFunc(subnets, x.Overlaps) {
+					bad(p+field, "A segment's network overlaps this tunnel network.")
+				}
 				if slices.ContainsFunc(pools, x.Overlaps) {
-					bad(p+map[bool]string{true: "/tunnelNetwork4", false: "/tunnelNetwork6"}[x.Addr().Is4()], "Another enabled server's tunnel network overlaps this one.")
+					bad(p+field, "Another enabled server's tunnel network overlaps this one.")
 				}
 				pools = append(pools, x)
 			}
@@ -223,26 +249,44 @@ func validateOpenVPN(d *declaration) []FieldError {
 				bad(p+"/username", "Control or format characters are not allowed.")
 			}
 		}
-		prefixes := func(field string, list []string) {
+		// routed are the prefixes behind clients so far, which one client alone may own.
+		var routed []netip.Prefix
+		prefixes := func(field string, list []string, behind bool) {
 			seen := map[netip.Prefix]bool{}
 			for j, s := range list {
 				x, err := netip.ParsePrefix(s)
 				fp := fmt.Sprintf("%s/%s/%d", p, field, j)
-				if err != nil || x.Addr().Is4In6() || x.Addr().Zone() != "" {
+				x = x.Masked()
+				switch {
+				case err != nil || x.Addr().Is4In6() || x.Addr().Zone() != "":
 					bad(fp, "Expected an IPv4 or IPv6 prefix in CIDR notation.")
-				} else if seen[x.Masked()] {
+				case seen[x]:
 					bad(fp, "Duplicate prefix.")
+				case x.Bits() == 0 || x.Addr().IsLoopback() || x.Addr().IsMulticast() || x.Addr().IsLinkLocalUnicast():
+					bad(fp, "Default, loopback, link-local and multicast prefixes cannot be routed through a tunnel.")
+				case x.Addr().Is6() && !pool6.IsValid():
+					// Without server-ipv6 clients have no IPv6 tunnel address to route through.
+					bad(fp, "An IPv6 prefix needs the server's IPv6 tunnel network.")
+				case behind && (slices.ContainsFunc(routed, x.Overlaps) || slices.ContainsFunc(subnets, x.Overlaps) || pool4.IsValid() && x.Overlaps(pool4) || pool6.IsValid() && x.Overlaps(pool6)):
+					bad(fp, "Another client's networks, a segment's network or the tunnel network overlap this prefix.")
 				}
-				seen[x.Masked()] = true
+				seen[x] = true
+				if behind {
+					routed = append(routed, x)
+				}
 			}
 		}
-		prefixes("pushRoutes", o.PushRoutes)
+		prefixes("pushRoutes", o.PushRoutes, false)
+		dns := map[netip.Addr]bool{}
 		for j, s := range o.PushDNS {
-			if a, err := netip.ParseAddr(s); err != nil || a.Zone() != "" || a.Is4In6() || !validUnicast(a) {
+			a, err := netip.ParseAddr(s)
+			if err != nil || a.Zone() != "" || a.Is4In6() || !validUnicast(a) {
 				bad(fmt.Sprintf("%s/pushDns/%d", p, j), "Expected a unicast IPv4 or IPv6 address.")
-			} else if slices.Index(o.PushDNS, s) != j {
+			} else if dns[a] {
+				// By address: canonical spelling would otherwise store it twice.
 				bad(fmt.Sprintf("%s/pushDns/%d", p, j), "Duplicate address.")
 			}
+			dns[a] = true
 		}
 		for j, c := range o.DataCiphers {
 			if slices.Index(o.DataCiphers, c) != j {
@@ -263,7 +307,7 @@ func validateOpenVPN(d *declaration) []FieldError {
 				switch {
 				case err != nil || !a.Is4():
 					bad(cp+"/staticIp4", "Expected an IPv4 address.")
-				case pool4.IsValid() && (!pool4.Contains(a) || a == pool4.Addr() || a == pool4.Addr().Next() || a == lastAddr(pool4)):
+				case pool4.IsValid() && (!pool4.Contains(a) || a == pool4.Addr() || a == pool4.Addr().Next() || a == lastOf(pool4)):
 					// OpenVPN's server holds the network's first host address.
 					bad(cp+"/staticIp4", "Expected a client address in the tunnel network, other than its network, server and broadcast addresses.")
 				case addrs[a]:
@@ -271,27 +315,35 @@ func validateOpenVPN(d *declaration) []FieldError {
 				}
 				addrs[a] = true
 			}
-			prefixes(fmt.Sprintf("clientOverrides/%d/remoteSubnets", j), c.RemoteSubnets)
+			prefixes(fmt.Sprintf("clientOverrides/%d/remoteSubnets", j), c.RemoteSubnets, true)
+		}
+		// The dynamic pool starts after the highest fixed address, so they never collide; it must keep one address.
+		if highest := highestStatic(o); highest.IsValid() && pool4.IsValid() && pool4.Contains(highest) && highest.Next() == lastOf(pool4) {
+			bad(p+"/clientOverrides", "Leave an address above the highest fixed client address for clients without one.")
 		}
 	}
 	return out
 }
 
-// lastAddr is a prefix's last address, its broadcast address for IPv4.
-func lastAddr(p netip.Prefix) netip.Addr {
-	b := p.Masked().Addr().As16()
-	start := 0
-	if p.Addr().Is4() {
-		start = 96
+// CertificateAllows says a PEM certificate may be used for usage: it names it, any usage, or no extended key usage.
+func CertificateAllows(certPEM string, usage x509.ExtKeyUsage) bool {
+	block, _ := pem.Decode([]byte(certPEM))
+	if block == nil {
+		return false
 	}
-	for i := start + p.Bits(); i < 128; i++ {
-		b[i/8] |= 1 << (7 - i%8)
+	c, err := x509.ParseCertificate(block.Bytes)
+	return err == nil && (len(c.ExtKeyUsage) == 0 || slices.Contains(c.ExtKeyUsage, usage) || slices.Contains(c.ExtKeyUsage, x509.ExtKeyUsageAny))
+}
+
+// highestStatic is the highest fixed client address of a server, invalid when it has none.
+func highestStatic(o *openvpnInstance) netip.Addr {
+	var highest netip.Addr
+	for _, c := range o.ClientOverrides {
+		if a, err := netip.ParseAddr(c.StaticIP4); err == nil && a.Is4() && (!highest.IsValid() || a.Compare(highest) > 0) {
+			highest = a
+		}
 	}
-	a := netip.AddrFrom16(b)
-	if p.Addr().Is4() {
-		return a.Unmap()
-	}
-	return a
+	return highest
 }
 
 // canonicalizeOpenVPN stores one spelling of a validated instance: defaults set and prefixes masked.
@@ -424,7 +476,7 @@ type OpenVPNInstance struct {
 	ID, Name, Role, Ifname, Protocol string
 	Enabled                          bool
 	Port                             int
-	CAID, TLSCryptKeyID              string
+	CAID, CertID, TLSCryptKeyID      string
 	DataCiphers                      []string
 }
 
@@ -433,7 +485,7 @@ func (s *Store) OpenVPNInstances(ctx context.Context) (result []OpenVPNInstance,
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
 		for _, o := range state.Config.VPN.OpenVPN {
 			result = append(result, OpenVPNInstance{ID: o.ID, Name: o.Name, Role: o.Role, Ifname: o.Ifname, Protocol: o.Protocol,
-				Enabled: o.Enabled, Port: o.Port, CAID: o.CAID, TLSCryptKeyID: o.TLSCryptKeyID, DataCiphers: o.DataCiphers})
+				Enabled: o.Enabled, Port: o.Port, CAID: o.CAID, CertID: o.CertID, TLSCryptKeyID: o.TLSCryptKeyID, DataCiphers: o.DataCiphers})
 		}
 		return nil
 	})

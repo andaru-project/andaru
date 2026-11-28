@@ -2,13 +2,16 @@ package engine
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/netip"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -96,9 +99,10 @@ func (a *openvpnAPI) statusView(w http.ResponseWriter, r *http.Request) {
 	items := []openvpnStatus{}
 	for _, o := range instances {
 		item := openvpnStatus{ID: o.ID, Name: o.Name, Role: o.Role, Ifname: o.Ifname, ActiveState: "inactive", Clients: []generation.OpenVPNClient{}}
-		if i := slices.IndexFunc(runtime.Instances, func(s generation.OpenVPNInstanceStatus) bool { return s.Ifname == o.Ifname }); i >= 0 {
+		// By ID: the saved head may have renamed an interface the live generation still runs.
+		if i := slices.IndexFunc(runtime.Instances, func(s generation.OpenVPNInstanceStatus) bool { return s.ID == o.ID }); i >= 0 {
 			s := runtime.Instances[i]
-			item.Applied, item.ActiveState, item.State, item.LocalAddress, item.RemoteAddress, item.DCOEnabled = true, s.ActiveState, s.State, s.LocalAddress, s.RemoteAddress, s.DCO
+			item.Ifname, item.Applied, item.ActiveState, item.State, item.LocalAddress, item.RemoteAddress, item.DCOEnabled = s.Ifname, true, s.ActiveState, s.State, s.LocalAddress, s.RemoteAddress, s.DCO
 			if s.Clients != nil {
 				item.Clients = s.Clients
 			}
@@ -116,7 +120,7 @@ func (a *openvpnAPI) kick(w http.ResponseWriter, r *http.Request, id, cid string
 		return
 	}
 	i := slices.IndexFunc(instances, func(o config.OpenVPNInstance) bool { return o.ID == id })
-	if i < 0 || !generation.ValidOpenVPNClient(instances[i].Ifname, cid) {
+	if i < 0 || !generation.ValidOpenVPNClientID(cid) {
 		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "The instance or client does not exist.")
 		return
 	}
@@ -131,7 +135,7 @@ func (a *openvpnAPI) kick(w http.ResponseWriter, r *http.Request, id, cid string
 		writeError(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", "The OpenVPN status is unavailable; inspect the engine journal.")
 		return
 	}
-	j := slices.IndexFunc(runtime.Instances, func(s generation.OpenVPNInstanceStatus) bool { return s.Ifname == o.Ifname })
+	j := slices.IndexFunc(runtime.Instances, func(s generation.OpenVPNInstanceStatus) bool { return s.ID == o.ID })
 	if j < 0 || runtime.Instances[j].ActiveState != "active" {
 		writeError(w, r, http.StatusConflict, "OPENVPN_NOT_RUNNING", "The instance is not running; apply it first.")
 		return
@@ -153,7 +157,7 @@ func (a *openvpnAPI) kick(w http.ResponseWriter, r *http.Request, id, cid string
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), openvpnWait)
 	defer cancel()
-	if err = a.disconnect(ctx, o.Ifname, cid); err != nil {
+	if err = a.disconnect(ctx, runtime.Instances[j].Ifname, cid); err != nil {
 		finish(audit.ResultFailure)
 		slog.ErrorContext(r.Context(), "OpenVPN disconnect failed", "instance", id, "client", cid, "error", err)
 		writeError(w, r, http.StatusBadGateway, "OPENVPN_CONTROL_FAILED", "OpenVPN could not disconnect the client; inspect the journal.")
@@ -235,7 +239,9 @@ func (a *openvpnAPI) profile(w http.ResponseWriter, r *http.Request, id string) 
 
 // render builds a profile, or says why it cannot: an error code and its message.
 func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certID string, withKey bool, host string) (string, string, string) {
-	inline := func(tag, pem string) string { return "<" + tag + ">\n" + strings.TrimRight(pem, "\n") + "\n</" + tag + ">\n" }
+	inline := func(tag, pem string) string {
+		return "<" + tag + ">\n" + strings.TrimRight(pem, "\n") + "\n</" + tag + ">\n"
+	}
 	ca, err := a.store.PKIObject(ctx, "pki.cas", o.CAID)
 	if err != nil {
 		return "", "STORE_UNAVAILABLE", "The instance's CA cannot be read."
@@ -244,6 +250,12 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 	fmt.Fprintf(&b, "client\ndev tun\nproto %s\nremote %s %d\nresolv-retry infinite\nnobind\npersist-tun\nremote-cert-tls server\ndata-ciphers %s\nverb 3\n",
 		map[string]string{"udp": "udp", "tcp": "tcp-client"}[o.Protocol], host, o.Port, strings.Join(o.DataCiphers, ":"))
 	b.WriteString(inline("ca", ca.CertPEM))
+	if server, err := a.store.PKIObject(ctx, "pki.certificates", o.CertID); err == nil {
+		// Any server certificate of the CA would pass remote-cert-tls alone: the client also checks the name.
+		if cn := certificateCN(server.CertPEM); profileCN.MatchString(cn) {
+			fmt.Fprintf(&b, "verify-x509-name %s name\n", cn)
+		}
+	}
 	if certID != "" {
 		cert, err := a.store.PKIObject(ctx, "pki.certificates", certID)
 		switch {
@@ -251,6 +263,8 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 			return "", "INVALID_FIELD", "Expected a certificate of this configuration."
 		case cert.CAID != o.CAID:
 			return "", "INVALID_FIELD", "Expected a certificate signed by the instance's CA."
+		case !config.CertificateAllows(cert.CertPEM, x509.ExtKeyUsageClientAuth):
+			return "", "INVALID_FIELD", "Expected a certificate for client authentication."
 		}
 		b.WriteString(inline("cert", strings.TrimRight(cert.CertPEM, "\n")+"\n"+cert.ChainPEM))
 		if withKey {
@@ -258,6 +272,8 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 				return "", "CERTIFICATE_KEY_UNAVAILABLE", "The certificate's private key is unresolved; set it first."
 			}
 			b.WriteString(inline("key", cert.Key))
+		} else {
+			b.WriteString("<key>\n# Replace this line with the client's private key (PEM).\n</key>\n")
 		}
 	}
 	if o.TLSCryptKeyID != "" {
@@ -271,6 +287,22 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 		b.WriteString(inline("tls-crypt", key.Key))
 	}
 	return b.String(), "", ""
+}
+
+// profileCN is a common name verify-x509-name takes as one word.
+var profileCN = regexp.MustCompile(`^[A-Za-z0-9_.@-]{1,64}$`)
+
+// certificateCN is a PEM certificate's subject common name, "" when it has none or does not parse.
+func certificateCN(certPEM string) string {
+	block, _ := pem.Decode([]byte(certPEM))
+	if block == nil {
+		return ""
+	}
+	c, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return ""
+	}
+	return c.Subject.CommonName
 }
 
 // validProfileHost is an address or DNS name, one word in a remote directive.

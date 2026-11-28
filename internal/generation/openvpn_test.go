@@ -78,6 +78,25 @@ func TestOpenVPNRestartsOnlyWhenItsFilesChange(t *testing.T) {
 	}
 }
 
+// Boot starts the instances of the generation it copies into /run, labelled for OpenVPN.
+func TestOpenVPNBootStartsInstances(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	if err := b.applyConfirmed(instance("dev ovpn0\n")); err != nil {
+		t.Fatal(err)
+	}
+	b.reboot()
+	writeFile(t, filepath.Join(b.net.root, restorecon), "")
+	if err := b.r.Boot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	b.net.mu.Lock()
+	defer b.net.mu.Unlock()
+	if !slices.Contains(b.net.argv, "systemctl start --no-block "+ovpnUnit0) || !slices.Contains(b.net.argv, "restorecon -RF /run/andaru-openvpn") {
+		t.Fatalf("boot: %q", b.net.argv)
+	}
+}
+
 // With no live generation, a teardown still stops an instance left running and removes its files.
 func TestOpenVPNTeardownWithoutLiveGeneration(t *testing.T) {
 	b := newBench(t)
@@ -124,7 +143,7 @@ func TestOpenVPNCertificateSync(t *testing.T) {
 	if data, _ := os.ReadFile(filepath.Join(b.net.root, ovpnKey)); string(data) != "NEW\n" || !b.exists(openvpnDir+"ovpn0.restart-pending") {
 		t.Fatalf("key %q, pending %v", data, b.exists(openvpnDir+"ovpn0.restart-pending"))
 	}
-	// The files are in place already: the pending marker alone carries the restart.
+	// The files are in place already: the pending marker alone carries the restart, and the stamp follows it.
 	b.net.fail = ""
 	from = len(b.net.argv)
 	if err := b.r.SyncCertificates(t.Context(), sync); err != nil {
@@ -132,6 +151,17 @@ func TestOpenVPNCertificateSync(t *testing.T) {
 	}
 	if got := b.openvpnCommands(from); !slices.Equal(got, []string{"systemctl try-restart " + ovpnUnit0}) || b.exists(openvpnDir+"ovpn0.restart-pending") {
 		t.Fatalf("retry: %q", got)
+	}
+	// The next apply renders the files cert-sync placed: the instance, already running on them, is not restarted.
+	renewed := instance("dev ovpn0\n")
+	renewed[ovpnKey] = "NEW\n"
+	renewed["/run/andaru-openvpn/ovpn0/cert.crt"] = "CERT\n"
+	from = len(b.net.argv)
+	if err := b.applyConfirmed(renewed); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.openvpnCommands(from); slices.Contains(got, "systemctl stop "+ovpnUnit0) {
+		t.Fatalf("restarted again after cert-sync: %q", got)
 	}
 	for _, bad := range []CertSync{{OpenVPN: map[string]map[string]string{"ovpn0": {"openvpn.conf": "x"}}}, {OpenVPN: map[string]map[string]string{"../x": {"cert.key": "x"}}}} {
 		if err := bad.Validate(); err == nil {
@@ -186,7 +216,7 @@ func fakeManagement(t *testing.T, reply string) *string {
 
 func TestDisconnectOpenVPNClient(t *testing.T) {
 	got := fakeManagement(t, ">CLIENT:DISCONNECT,7\r\nSUCCESS: client-kill command succeeded\r\n")
-	if err := DisconnectOpenVPNClient(t.Context(), "/root", "ovpn0", "7"); err != nil || *got != "client-kill 7\n" {
+	if err := DisconnectOpenVPNClient(t.Context(), "/root", "ovpn0", "7"); err != nil || *got != "client-kill 7 HALT\n" {
 		t.Fatalf("%v %q", err, *got)
 	}
 	fakeManagement(t, "ERROR: client-kill command failed\r\n")

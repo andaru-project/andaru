@@ -114,8 +114,8 @@ describe('OpenVPNScreen', () => {
     await user.click(within(add).getByLabelText(/^Server certificate/, { selector: 'input' }));
     await user.click(await screen.findByRole('option', { name: 'vpn (CN=vpn)' }));
     await user.click(within(add).getByRole('button', { name: 'Add override' }));
-    fireEvent.change(within(add).getByLabelText('Common name'), { target: { value: 'branch-1' } });
-    fireEvent.change(within(add).getByLabelText('Networks behind it'), { target: { value: '10.50.0.0/24' } });
+    fireEvent.change(within(add).getByLabelText('Common name 1'), { target: { value: 'branch-1' } });
+    fireEvent.change(within(add).getByLabelText('Networks behind it 1'), { target: { value: '10.50.0.0/24' } });
     await user.click(within(add).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(created).toMatchObject({
       name: 'Sites', role: 'server', ifname: 'ovpn2', zone: 'zon_vpn', protocol: 'udp', port: 1194, caId: 'ca_vpn', certId: 'crt_vpn',
@@ -180,6 +180,38 @@ describe('OpenVPNScreen', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Generate' }));
     await waitFor(() => expect(body).toEqual({ remoteHost: 'vpn.example.com', certId: 'crt_laptop', includePrivateKey: true }));
     expect(await within(dialog).findByDisplayValue(/remote vpn\.example\.com 1194/)).toBeInTheDocument();
+    // A changed input hides the profile it no longer describes.
+    fireEvent.change(within(dialog).getByLabelText(/^Server address/), { target: { value: 'vpn2.example.com' } });
+    expect(within(dialog).queryByRole('button', { name: 'Download' })).not.toBeInTheDocument();
+  });
+
+  it('maps override errors to their row and leaves listen segments out with the port closed', async () => {
+    const user = userEvent.setup();
+    let sent: Record<string, unknown> | undefined;
+    const withSegments = { ...server, value: { ...server.value, allowListenSegments: ['seg_wan'], clientOverrides: [{ commonName: 'branch-1', staticIp4: '10.9.0.5' }] } };
+    fetchRoutes({
+      '/api/v1/config/vpn/openvpn': list([withSegments]),
+      '/api/v1/config/zones': list([zone]),
+      '/api/v1/config/segments': list([]),
+      '/api/v1/config/pki/cas': list([ca]),
+      '/api/v1/config/pki/certificates': list([cert('crt_vpn', 'vpn')]),
+      '/api/v1/config/pki/tls-crypt-keys': list([]),
+      '/api/v1/status/vpn/openvpn': () => jsonResponse(200, { items: [] }),
+      'PUT /api/v1/config/vpn/openvpn/ovp_road': (init) => {
+        sent = JSON.parse(String(init?.body ?? '{}'));
+        return jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Invalid.', details: [{ path: '/clientOverrides/0/staticIp4', message: 'Expected a client address in the tunnel network.' }] } });
+      },
+    });
+    render(<OpenVPNScreen api={new ApiClient('csrf')} session={adminSession} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'Edit OpenVPN instance Road' }));
+    const edit = await screen.findByRole('dialog', { name: 'Edit OpenVPN instance' });
+    await user.click(within(edit).getByLabelText('Open the listen port in the firewall'));
+    await user.click(within(edit).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent).toBeDefined());
+    expect(sent).toMatchObject({ allowListenPort: false });
+    expect(sent).not.toHaveProperty('allowListenSegments');
+    expect(await within(edit).findByText('Expected a client address in the tunnel network.')).toBeInTheDocument();
+    expect(within(edit).getByLabelText('Tunnel address 1')).toHaveAttribute('aria-invalid', 'true');
   });
 
   it('shows status alone to a status reader', async () => {
