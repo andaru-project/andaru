@@ -62,8 +62,8 @@ func (r *renderer) upnpInterfaces() (ext string, listen []string, ok bool) {
 // upnpFilter is what the packet filter adds for the service: input from the listen interfaces, the forward accept
 // of miniupnpd's translations, and the mark ending the NAT prerouting chain. miniupnpd's rules match no destination
 // address, so only a connection to the firewall itself is marked: one to a host the firewall routes, on a mapped
-// port, is never handed to a mapping. Decrypted policy-based IPsec traffic, which keeps the uplink as iif, is not
-// marked; upnpTaken keeps the ports its zones open on the firewall from mappings, which would translate it first.
+// port, is never handed to a mapping. Nor is decrypted policy-based IPsec traffic, which keeps the uplink as iif:
+// it is not marked, and miniupnpd's prerouting jump skips the ipsecPolicyInMark this chain tags it with first.
 func (r *renderer) upnpFilter(policies bool) (input, forward, prerouting []string) {
 	ext, listen, ok := r.upnpInterfaces()
 	if !ok {
@@ -218,18 +218,10 @@ func (r *renderer) upnpTaken() []string {
 			}
 		}
 	}
-	// Zones whose traffic arrives on the uplink: its own, and policy-based IPsec connections', decrypted there.
-	conns, _ := r.ipsecs()
-	arriving := []string{ext.Zone}
-	for _, c := range conns {
-		if !c.xfrm() {
-			arriving = append(arriving, c.Zone)
-		}
-	}
 	for _, rule := range r.d.Rules {
 		// From any network means the uplink too, even with sources named: the rule matches on every interface.
 		from := rule.From
-		uplink := len(from.Zones) == 0 || slices.ContainsFunc(from.Zones, func(z string) bool { return slices.Contains(arriving, z) })
+		uplink := len(from.Zones) == 0 || slices.Contains(from.Zones, ext.Zone)
 		if !rule.Enabled || rule.Action != "accept" || !slices.Contains(rule.To.Zones, firewallZone) || !uplink {
 			continue
 		}
@@ -249,7 +241,7 @@ func (r *renderer) upnpTaken() []string {
 			spans = append(spans, span{o.Port, o.Port})
 		}
 	}
-	if slices.ContainsFunc(conns, func(c ipsecConnection) bool { return c.NATTraversal == nil || *c.NATTraversal }) {
+	if conns, _ := r.ipsecs(); slices.ContainsFunc(conns, func(c ipsecConnection) bool { return c.NATTraversal == nil || *c.NATTraversal }) {
 		spans = append(spans, span{4500, 4500})
 	}
 	slices.SortFunc(spans, func(a, b span) int { return cmp.Or(a.first-b.first, a.last-b.last) })

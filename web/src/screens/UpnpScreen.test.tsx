@@ -6,7 +6,7 @@ import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render } from '../test/render';
 import type { Segment, Snapshot, UpnpService } from '../types';
-import { ipv4Network, upnpDraftOf, upnpErrors, upnpPayload } from '../upnpEdit';
+import { ipv4Network, isUpnpListener, upnpDraftOf, upnpErrors, upnpPayload } from '../upnpEdit';
 import { UpnpScreen } from './UpnpScreen';
 
 const allCaps = ['configuration.read', 'configuration.write', 'configuration.apply', 'status.read'];
@@ -62,6 +62,11 @@ describe('upnpEdit', () => {
     expect(ipv4Network('192.168.10.1/24')).toBe('192.168.10.0/24');
     expect(ipv4Network('10.1.2.3/8')).toBe('10.0.0.0/8');
     expect(ipv4Network('bad')).toBe('');
+    // The engine refuses a listener with a public address or two networks: the screen offers neither.
+    const listener = (addresses: string[]) => isUpnpListener({ ...lan, addressing: { ...lan.addressing, ipv4: { mode: 'static', addresses } } }, snapshot.value.links);
+    expect(listener(['192.168.10.1/24', '192.168.10.2/24'])).toBe(true);
+    expect(listener(['192.168.10.1/24', '192.168.20.1/24'])).toBe(false);
+    expect(listener(['81.2.69.1/29'])).toBe(false);
     const links = snapshot.value.links;
     expect(upnpPayload(upnpDraftOf(existing, snapshot.value.segments, links))).toEqual(existing);
     const fresh = upnpPayload(upnpDraftOf(null, snapshot.value.segments, links));
@@ -222,6 +227,7 @@ describe('UpnpScreen', () => {
     gone = true;
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(screen.getByLabelText('Rule 1 description')).toHaveValue('edited'));
-    expect(await screen.findByRole('button', { name: 'Reset' })).toBeInTheDocument();
+    expect(await screen.findByText(/The saved service was deleted/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
   });
 });

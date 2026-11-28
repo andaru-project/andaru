@@ -30,12 +30,19 @@ export function isUpnpExternal(segment: Segment, links: Links): boolean {
   return Boolean(v4.gateway) || v4.mode === 'dhcp' || (links.find((l) => l.id === segment.link)?.kind === 'pppoe' && v4.mode !== 'none');
 }
 
-// A segment that may listen: a static IPv4 address, and no uplink of either family.
+// Networks that are not public, as the engine's publicIPv4 judges: miniupnpd refuses to listen on any other.
+const notPublic = ['0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12', '192.0.0.0/24', '192.0.2.0/24',
+  '192.168.0.0/16', '198.18.0.0/15', '198.51.100.0/24', '203.0.113.0/24', '224.0.0.0/4', '240.0.0.0/4'];
+const isPublicIPv4 = (cidr: string) => !notPublic.some((n) => ipv4Network(`${cidr.split('/')[0]}/${n.split('/')[1]}`) === n);
+
+// A segment that may listen, as the engine judges: static IPv4 addresses in one network, none public, and no uplink
+// of either family.
 export function isUpnpListener(segment: Segment, links: Links): boolean {
   const v6 = segment.addressing.ipv6;
   const uplink6 = Boolean(v6.gateway) || v6.mode === 'dhcp6' || v6.mode === 'slaac';
-  return !isUpnpExternal(segment, links) && !uplink6 && segment.addressing.ipv4.mode === 'static'
-    && (segment.addressing.ipv4.addresses ?? []).length > 0;
+  const addresses = segment.addressing.ipv4.addresses ?? [];
+  return !isUpnpExternal(segment, links) && !uplink6 && segment.addressing.ipv4.mode === 'static' && addresses.length > 0
+    && new Set(addresses.map(ipv4Network)).size === 1 && !addresses.some(isPublicIPv4);
 }
 
 // The network of a static IPv4 address such as 192.168.1.1/24, as 192.168.1.0/24.

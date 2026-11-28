@@ -54,7 +54,7 @@ table inet miniupnpd {
 		ct mark & 0x08000000 == 0x08000000 ct state new jump forward
 		ct mark & 0x08000000 == 0x08000000 ct state new drop
 	}
-	chain prerouting { type nat hook prerouting priority dstnat + 1; policy accept; fib daddr . iif type local jump prerouting_upnp; }
+	chain prerouting { type nat hook prerouting priority dstnat + 1; policy accept; meta mark & 0x10000000 == 0 fib daddr . iif type local jump prerouting_upnp; }
 	chain prerouting_upnp {}         # miniupnpd's DNAT rules
 	chain postrouting { type nat hook postrouting priority srcnat + 1; policy accept; jump postrouting_upnp; }
 	chain postrouting_upnp {}        # miniupnpd's PCP PEER rules
@@ -75,7 +75,7 @@ connection's first packet, and a UDP flow's later packets are still `new` until 
   translates only those. miniupnpd's DNAT rules match no destination address, so only a connection to the firewall's
   own address is marked: one to a host the firewall routes (a routed block, a 1:1 address), on a mapped port, is never
   handed to a mapping. With policy-based IPsec, decrypted traffic (which keeps the uplink as its interface) is not
-  marked, and the ports its zones open on the firewall are denied to mappings, which would translate it first.
+  marked, and miniupnpd's prerouting jump skips it by the `0x10000000` tag Andaru's NAT chain sets first.
   miniupnpd's own prerouting chain carries the same `fib daddr . iif type local` guard on its jump, so its DNAT
   never rewrites a connection to a routed host either, whatever rule would admit it.
 - `forward`, before the rules:

@@ -33,22 +33,9 @@ func TestUPnPDeniesFirewallListeners(t *testing.T) {
 	if strings.Contains(conf, "deny 51823 ") {
 		t.Error("a disabled WireGuard interface's port was denied")
 	}
-	// A port a policy-based connection's zone opens on the firewall too: its traffic is decrypted on the uplink, and a
-	// mapping would translate it before the input chain. One a route-based connection's zone opens is not.
-	r := render(t, change(t, fixture(t, "ipsec"), func(d map[string]any) {
-		withUPnP(d)
-		rules := d["rules"].([]any)
-		rules[2].(map[string]any)["ports"] = []any{"tcp/8443"}
-		vpn := map[string]any{}
-		for k, v := range rules[2].(map[string]any) {
-			vpn[k] = v
-		}
-		vpn["id"], vpn["name"], vpn["ports"] = "rul_00000009-0000-4000-8000-000000000009", "vpn web", []any{"tcp/9443"}
-		vpn["from"] = map[string]any{"zones": []any{"zon_00000003-0000-4000-8000-000000000003"}, "addresses": []any{}}
-		d["rules"] = append(rules, vpn)
-	}))
-	if conf := upnpConf(t, r); !strings.Contains(conf, "deny 4500 0.0.0.0/0 0-65535\n") || !strings.Contains(conf, "deny 8443 ") || strings.Contains(conf, "deny 9443 ") {
-		t.Errorf("NAT-T or the IPsec zones' ports:\n%s", conf)
+	r := render(t, change(t, fixture(t, "ipsec"), withUPnP))
+	if conf := upnpConf(t, r); !strings.Contains(conf, "deny 4500 0.0.0.0/0 0-65535\n") {
+		t.Errorf("NAT-T not denied:\n%s", conf)
 	}
 	// An enabled OpenVPN server's port too; a client's and a disabled server's are not.
 	conf = upnpConf(t, render(t, change(t, fixture(t, "openvpn"), withUPnP)))

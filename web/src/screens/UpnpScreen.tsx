@@ -222,7 +222,8 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
       {resource.error && connected && <Alert color="red" role="alert" title="UPnP request failed">{resource.error}</Alert>}
       {remoteChanged && (
         <Alert color="yellow" role="status" title="Saved UPnP settings changed elsewhere">
-          A newer saved version exists while you have unsaved edits. Click Reset to load it.
+          {current ? 'A newer saved version exists while you have unsaved edits. Click Reset to load it.'
+            : 'The saved service was deleted while you have unsaved edits. Click Cancel to discard them.'}
         </Alert>
       )}
 
@@ -384,7 +385,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
             </Fieldset>
             {canWrite && (
               <Group justify="flex-end" gap="xs">
-                {(dirty || !current) && <Button variant="default" disabled={busy} onClick={reset}>{current || remoteChanged ? 'Reset' : 'Cancel'}</Button>}
+                {(dirty || !current) && <Button variant="default" disabled={busy} onClick={reset}>{current ? 'Reset' : 'Cancel'}</Button>}
                 <Button type="submit" loading={busy} disabled={Boolean(current) && !dirty}>Save</Button>
               </Group>
             )}

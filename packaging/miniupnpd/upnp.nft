@@ -4,7 +4,8 @@
 # client restricted to one remote host: the filter chain below drops a new translated connection that none of
 # miniupnpd's filter rules (one per mapping, with that host) accepts. miniupnpd's DNAT rules match no destination
 # address, so only connections to the firewall's own addresses reach them: a mapped port never takes traffic to a host
-# the firewall routes. miniupnpd deletes only the rules it added, so the filter chain's own stay.
+# the firewall routes. Nor does decrypted policy-based IPsec traffic, which keeps the uplink as its interface: Andaru's
+# NAT chain, at dstnat, tags it 0x10000000 first. miniupnpd deletes only the rules it added, so the chains' own stay.
 table inet miniupnpd {}
 delete table inet miniupnpd
 table inet miniupnpd {
@@ -17,7 +18,7 @@ table inet miniupnpd {
 	}
 	chain prerouting {
 		type nat hook prerouting priority dstnat + 1; policy accept;
-		fib daddr . iif type local jump prerouting_upnp
+		meta mark & 0x10000000 == 0 fib daddr . iif type local jump prerouting_upnp
 	}
 	chain prerouting_upnp {
 	}
