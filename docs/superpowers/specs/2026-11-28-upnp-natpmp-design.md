@@ -1,0 +1,147 @@
+# UPnP IGD and NAT-PMP/PCP Design
+
+Status: approved direction (2026-11-28).
+Parent spec: [2026-11-18-appliance-image-design.md](2026-11-18-appliance-image-design.md).
+Sibling slice: [2026-11-28-vpn-pki-acme-design.md](2026-11-28-vpn-pki-acme-design.md), whose conventions this follows.
+
+---
+
+## Objective
+
+Let LAN clients open their own IPv4 port forwards on one uplink through UPnP IGD and NAT-PMP/PCP, the way pfSense's
+*Services → UPnP IGD & PCP* page does, inside Andaru's declarative configuration, atomic apply/confirm/rollback cycle and
+nftables model. The administrator chooses which LAN segments may ask, which uplink is opened, which protocols answer,
+and which clients may map which ports; everything else is denied.
+
+Key user outcomes:
+
+1. **Settings (`upnp`):** one singleton at **Services → UPnP & NAT-PMP** (`/services/upnp`): enable, external uplink,
+   listen segments, UPnP IGD on/off, NAT-PMP/PCP on/off, secure mode (on by default), an external address override or a
+   STUN server for an uplink behind another NAT, the download and upload bitrates reported to clients, and an ordered
+   allow/deny ACL by internal IPv4 network and internal port range.
+2. **Active mappings:** the same screen lists the live mappings (protocol, external port, internal client and port,
+   the client's description, traffic counters), with **Clear all mappings**.
+
+## Daemon
+
+Fedora packages `miniupnpd` 2.3.10 (`fedora` repository, built against `libnftnl`, so its nftables backend is the
+only one), and the image installs it. Its stock `miniupnpd.service`, which runs shell scripts from `/etc/miniupnpd`, stays
+disabled. Andaru ships its own unit, `andaru-upnp.service`:
+
+- `ConditionPathExists=/run/andaru-upnp/miniupnpd.conf`, so it never starts on a box without the service.
+- `ExecStartPre=/usr/sbin/nft -f /usr/share/andaru/upnp.nft` creates miniupnpd's table (below).
+- `ExecStart=/usr/sbin/miniupnpd -f /run/andaru-upnp/miniupnpd.conf -P /run/andaru-upnp/miniupnpd.pid`, `Type=forking`.
+- `ExecStopPost=/usr/sbin/nft destroy table inet miniupnpd`, so a stopped daemon leaves no mapping behind.
+
+The realizer starts the unit when a generation carries `miniupnpd.conf`, restarts it only when that file's content
+changed, and stops it when the file goes. Boot queues it with `--no-block`. Teardown (factory reset) stops it with the
+generation's other files.
+
+Fedora's build has no lease file (`ENABLE_LEASEFILE` is off), so mappings live only in miniupnpd's memory and table.
+
+## Firewall
+
+`table inet andaru` stays the only table Andaru renders. miniupnpd gets its own table, which Andaru's generations never
+touch: Andaru's atomic apply deletes and recreates `table inet andaru` only.
+
+```nft
+table inet miniupnpd {
+	chain forward {}                 # miniupnpd's filter rules; no hook, so never evaluated
+	chain prerouting { type nat hook prerouting priority dstnat + 1; policy accept; jump prerouting_upnp; }
+	chain prerouting_upnp {}         # miniupnpd's DNAT rules
+	chain postrouting { type nat hook postrouting priority srcnat + 1; policy accept; jump postrouting_upnp; }
+	chain postrouting_upnp {}        # miniupnpd's PCP PEER rules
+}
+```
+
+Andaru's filter decides what is forwarded: its `forward` chain has policy drop, and a drop there wins over any accept
+in another table, so miniupnpd's own filter rules would decide nothing. Andaru admits miniupnpd's translations
+precisely, without trusting `ct status dnat` alone (a port forward whose filter rule is not `auto` translates too):
+
+- `prerouting` (Andaru's NAT chain, priority `dstnat`) ends with
+  `iifname "<uplink>" meta nfproto ipv4 meta mark set meta mark | 0x40000000`. Every Andaru translation is terminal, so
+  only a packet Andaru did not translate reaches it, and miniupnpd's chain at `dstnat + 1` translates only those.
+- `forward`, before the rules:
+  `iifname "<uplink>" oifname { <listen interfaces> } meta mark & 0x40000000 == 0x40000000 ct status dnat accept`.
+- `input`, before the rules, from the listen interfaces: SSDP `udp dport 1900` and the IGD's `tcp dport 2869` when UPnP
+  is on, `udp dport 5351` when NAT-PMP/PCP is on.
+
+**Static port forwards win.** Andaru's NAT chain runs before miniupnpd's, so a static forward always takes its port.
+miniupnpd is also told: the rendered ACL starts with a `deny` line for every external port an enabled IPv4 port
+forward on the uplink's zone takes, and for the WireGuard listen ports and IPsec's NAT-T port 4500 on the firewall, so a
+client asking for one gets an error instead of a mapping that never receives traffic. A static forward on the same
+external port is therefore not a conflict, and validation does not refuse it.
+
+**Mappings across applies.** An apply that does not change `miniupnpd.conf` leaves the daemon and its table alone, so
+its mappings survive. One that changes it restarts miniupnpd and drops them; clients renew their mappings (NAT-PMP and
+PCP leases expire and are renewed by design, and UPnP clients re-add theirs on renewal or reconnection). This was
+chosen over persisting mappings because Fedora's build cannot reload a lease file, and a restart is what makes a
+tightened ACL take effect on mappings already granted.
+
+## Configuration
+
+Additive to `schemaVersion: 4`; a singleton versioned and written like `dns` (`replace`/`delete`), recorded in a new
+`upnp_changes` table.
+
+```text
+upnp: {
+  enabled,                    // bool
+  externalSegment,            // segmentID: an IPv4 uplink
+  listenSegments[],           // segmentIDs: LAN segments with a static IPv4 address, 1..16
+  upnp,                       // bool, UPnP IGD
+  natpmp,                     // bool, NAT-PMP and PCP
+  secureMode?,                // bool, default true: a client maps only to its own address
+  externalAddress?,           // public IPv4 reported and used instead of the uplink's own (double NAT)
+  stun?: { host, port? },     // STUN server that learns the public address (port default 3478)
+  downloadKbps?, uploadKbps?, // bitrates reported to clients, 1..100000000
+  acl[]: { action ("allow"|"deny"), address (IPv4 CIDR), ports ("N" or "N-M"), description? }  // 0..64, in order
+}
+```
+
+Every ACL line maps external ports 1024-65535 for `allow` and 0-65535 for `deny`; ports below 1024 are never mapped.
+The ACL ends with miniupnpd's `deny 0-65535 0.0.0.0/0 0-65535`.
+
+### Validation (rejected at save, restore and apply)
+
+- `externalSegment` must exist and be an IPv4 uplink: a static IPv4 gateway, DHCPv4, or a PPPoE link.
+- Each listen segment must exist, appear once, differ from the external segment, not be an uplink of either family,
+  and hold a static IPv4 address, which miniupnpd binds SSDP and its listeners to.
+- When enabled: at least one listen segment, at least one of `upnp` and `natpmp`, and at least one `allow` line whose
+  network overlaps a listen segment's subnet; without one, every request is refused.
+- `externalAddress` and `stun` exclude each other. `externalAddress` must be a public unicast IPv4 address: miniupnpd
+  refuses a private one.
+- An external segment with a static private IPv4 address and neither `externalAddress` nor `stun` is refused: miniupnpd
+  disables port mapping on a private external address.
+- ACL addresses are canonical IPv4 networks; ports are 1..65535 with first ≤ last.
+- Rendering also needs the packet filter, so an enabled service without a management segment is a `MANAGEMENT_REQUIRED`
+  error, as for WireGuard.
+
+## APIs
+
+| Method and path | Capability | Purpose |
+| --- | --- | --- |
+| `GET`, `PUT`, `DELETE /api/v1/config/upnp` | `configuration.read` / `configuration.write` | The singleton, with `If-Match: "upnp.<version>"`. |
+| `GET /api/v1/status/upnp` | `status.read` | `{ serviceActive, mappings: [{ protocol, externalPort, internalAddress, internalPort, description, packets, bytes }] }` |
+| `POST /api/v1/upnp/mappings/clear` | `configuration.apply` | Restarts miniupnpd, dropping every mapping; `409 UPNP_NOT_RUNNING` when it is stopped. Audited as `upnp.mappings_cleared` (audit `LayoutVersion` 4). |
+
+Status comes from the lock-free `andaru realize upnp-status <file>`, which reads miniupnpd's table with
+`nft -j list chain inet miniupnpd prerouting_upnp` and the descriptions miniupnpd keeps in each rule's user data with
+`nft --debug=netlink`. Clearing runs `andaru realize upnp-ctl clear`.
+
+A single mapping cannot be deleted cheaply: deleting its rule behind miniupnpd's back leaves the daemon's cache
+believing the port is still mapped, and secure mode refuses a `DeletePortMapping` from any address but the client's.
+
+## Out of scope
+
+IPv6 pinholes (`ipv6_disable=yes`), a lease file, per-mapping deletion, multiple external uplinks, and miniupnpd's
+regex description filters.
+
+## Testing
+
+- `internal/config`: validation table tests for every rule above, canonical defaults, change attribution.
+- `internal/render`: golden render of `miniupnpd.conf` and the `table inet andaru` lines (input, NAT mark, forward
+  accept), deny lines for static forwards and WireGuard/IPsec ports, `MANAGEMENT_REQUIRED`.
+- `internal/generation`: start, unchanged-content no-op, restart on change, stop on removal, boot; status parser on
+  recorded `nft` output.
+- `internal/engine`: status and clear handlers, capability gates, audit.
+- `web`: Vitest for the settings form and the mappings table.

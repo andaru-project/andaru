@@ -167,6 +167,9 @@ func normalizeDeclaration(d *declaration) {
 			d.DNS.RegisterLeases = &register
 		}
 	}
+	if d.UPnP != nil {
+		canonicalizeUPnP(d.UPnP)
+	}
 	if len(d.Routes) == 0 {
 		d.Routes = nil // absent, so a declaration without routes keeps its form
 	}

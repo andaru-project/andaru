@@ -190,7 +190,7 @@ func initialState() savedState {
 // Singletons are versioned the same way and written with replace or delete.
 var (
 	orderedCollections = []string{"rules", "nat.portForwards", "nat.oneToOne"}
-	singletons         = []string{"management", "nat.outbound", "dns"}
+	singletons         = []string{"management", "nat.outbound", "dns", "upnp"}
 	collections        = append([]string{"links", "segments", "zones", "roles", "aliases.addresses", "aliases.ports", "dhcp", "dhcp6", "virtualAddresses", "notifications.channels", "addons", "pki.cas", "pki.certificates", "pki.tlsCryptKeys", "acme.accounts", "acme.orders", "routes", "vpn.wireguard", "vpn.ipsec"}, append(slices.Clone(orderedCollections), singletons...)...)
 )
 
@@ -290,6 +290,9 @@ func objects(d *declaration) map[objectKey]any {
 	}
 	if d.DNS != nil {
 		m[listKey("dns")] = d.DNS
+	}
+	if d.UPnP != nil {
+		m[listKey("upnp")] = d.UPnP
 	}
 	for i := range d.PKI.CAs {
 		m[objectKey{"pki.cas", d.PKI.CAs[i].ID}] = &d.PKI.CAs[i]
@@ -817,6 +820,15 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		}
 		d.DNS = &s
 	}
+	if deleted[listKey("upnp")] {
+		d.UPnP = nil
+	} else if raw, ok := writes[listKey("upnp")]; ok {
+		var s upnpService
+		if e := json.Unmarshal(raw, &s); e != nil {
+			return empty, fault("VALIDATION_FAILED", "", "Invalid typed object.")
+		}
+		d.UPnP = &s
+	}
 	// A written segment stores its advertisement in the current form; loading keeps old versions byte for byte,
 	// and an untouched segment keeps its bytes so an unchanged batch stays a no-op.
 	for i := range d.Segments {
@@ -1077,6 +1089,9 @@ func resolveReferences(v map[string]any, col string, labels map[string]string) {
 	case "dns":
 		resolveAll(v, "segments")
 		resolveAll(v, "virtualAddresses")
+	case "upnp":
+		resolve(v, "externalSegment")
+		resolveAll(v, "listenSegments")
 	case "nat.portForwards":
 		resolveAll(v, "ingressZones")
 		resolveAll(v, "from")
@@ -1122,7 +1137,7 @@ func owner(d *declaration, path string) (objectKey, string) {
 		return "/" + strings.Join(p[from:], "/")
 	}
 	switch p[0] {
-	case "management", "dns":
+	case "management", "dns", "upnp":
 		return listKey(p[0]), rest(1)
 	case "nat":
 		if len(p) > 1 && p[1] == "outbound" {
