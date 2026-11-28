@@ -223,6 +223,23 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 			}
 			continue
 		}
+		// An instance's files are realized when the live generation holds them; their content is render's.
+		openvpnFile := func(name, content string) {
+			if !slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { return f.Path == render.OpenVPNDir+consumer.Ifname+"/"+name }) {
+				return
+			}
+			if payload.OpenVPN == nil {
+				payload.OpenVPN = map[string]map[string]string{}
+			}
+			if payload.OpenVPN[consumer.Ifname] == nil {
+				payload.OpenVPN[consumer.Ifname] = map[string]string{}
+			}
+			payload.OpenVPN[consumer.Ifname][name] = content
+		}
+		if consumer.Kind == "openvpn-ca" {
+			openvpnFile("ca.crt", strings.TrimRight(m.CertPEM, "\n")+"\n")
+			continue
+		}
 		if consumer.Kind == "ipsec-ca" {
 			ca := "x509ca/" + consumer.CertificateID + ".pem"
 			if !slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { return f.Path == render.IPsecDir+ca }) {
@@ -253,6 +270,9 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 			for n, blk := range render.SplitPEMCertificates(m.ChainPEM) {
 				payload.IPsec[fmt.Sprintf("x509ca/%s-chain-%d.pem", consumer.CertificateID, n)] = blk
 			}
+		case "openvpn":
+			openvpnFile("cert.crt", strings.TrimRight(m.CertPEM, "\n")+"\n"+m.ChainPEM)
+			openvpnFile("cert.key", strings.TrimRight(m.Key, "\n")+"\n")
 		case "addon":
 			if c.catalog == nil {
 				continue

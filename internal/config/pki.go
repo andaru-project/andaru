@@ -310,6 +310,8 @@ type CertificateConsumer struct {
 	// AddonID is the add-on's catalog ID, and Setting the name of its certificate-reference setting.
 	AddonID, Setting string
 	CertificateID    string
+	// Ifname is an OpenVPN instance's interface.
+	Ifname string
 }
 
 // CertificateMaterial is a certificate as the saved head holds it now, with its private key.
@@ -354,9 +356,9 @@ func (s *Store) CertificateBindings(ctx context.Context, live Version) (consumer
 					continue
 				}
 				if o.CertID != "" {
-					consumers = append(consumers, CertificateConsumer{Kind: "openvpn", CertificateID: o.CertID})
+					consumers = append(consumers, CertificateConsumer{Kind: "openvpn", CertificateID: o.CertID, Ifname: o.Ifname})
 				}
-				consumers = append(consumers, CertificateConsumer{Kind: "openvpn-ca", CertificateID: o.CAID})
+				consumers = append(consumers, CertificateConsumer{Kind: "openvpn-ca", CertificateID: o.CAID, Ifname: o.Ifname})
 			}
 			return nil
 		})

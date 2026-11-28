@@ -1,0 +1,245 @@
+//go:build integration
+
+package engine
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/andaru-project/andaru/internal/audit"
+	"github.com/andaru-project/andaru/internal/config"
+	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/host"
+	"github.com/santhosh-tekuri/jsonschema/v6"
+)
+
+// Over the real store: instances keep their password out of every answer; status joins the running instances with
+// the saved ones; disconnect is refused unless a running server has the client; profiles carry the server's CA and
+// tls-crypt key, and a client key only when asked; actions and exports are audited.
+func TestOpenVPNRoutes(t *testing.T) {
+	requireRoot(t)
+	ctx := context.Background()
+	stateDir := filepath.Join(privateTestDir(t), "state")
+	store, err := config.Open(ctx, stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	audits, err := audit.Open(ctx, stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { audits.Close() })
+	runtime := generation.OpenVPNStatus{Instances: []generation.OpenVPNInstanceStatus{}}
+	var kicked []string
+	var kickErr error
+	api := &openvpnAPI{store: store, audits: audits, stateDir: stateDir,
+		status: func(_ context.Context, file string) error {
+			raw, _ := json.Marshal(runtime)
+			return os.WriteFile(file, raw, 0o600)
+		},
+		disconnect: func(_ context.Context, ifname, cid string) error {
+			kicked = append(kicked, ifname+" "+cid)
+			return kickErr
+		}}
+	pkiH := &pkiAPI{store: store, coordinator: newSecurityCoordinator(nil, audits, stateDir)}
+	configuration := newSavedHandlerWithPKI(store, host.ReadLinks, host.ReadRealizerFacts, http.NotFoundHandler(), nil, pkiH)
+	h := newHandlerWithDeps(handlerDeps{readLinks: host.ReadLinks, configuration: configuration, pkiAPI: pkiH, openvpnAPI: api})
+	const password = "TEST_ONLY_OPENVPN_PASSWORD"
+	call := func(method, path, body, tag string) *httptest.ResponseRecorder {
+		r := rootRequest(method, path)
+		r.Body = io.NopCloser(strings.NewReader(body))
+		r.ContentLength = int64(len(body))
+		r.Header.Set("Content-Type", "application/json")
+		if tag != "" {
+			r.Header.Set("If-Match", tag)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if strings.Contains(w.Body.String(), password) {
+			t.Fatalf("%s %s leaked the password: %s", method, path, w.Body)
+		}
+		return w
+	}
+	id := func(w *httptest.ResponseRecorder) string {
+		t.Helper()
+		var v struct {
+			Value map[string]any `json:"value"`
+		}
+		if w.Code != http.StatusCreated || json.Unmarshal(w.Body.Bytes(), &v) != nil {
+			t.Fatalf("create: %d %s", w.Code, w.Body)
+		}
+		return v.Value["id"].(string)
+	}
+	caID := id(call("POST", "/api/v1/pki/cas/generate", `{"name":"VPN CA","commonName":"VPN CA","keyAlgorithm":"ecdsa-p256","validDays":365}`, ""))
+	otherCA := id(call("POST", "/api/v1/pki/cas/generate", `{"name":"Other CA","commonName":"Other CA","keyAlgorithm":"ecdsa-p256","validDays":365}`, ""))
+	serverCrt := id(call("POST", "/api/v1/pki/certificates/generate", `{"name":"vpn","caId":"`+caID+`","commonName":"vpn.example.com","usage":"server","keyAlgorithm":"ecdsa-p256","validDays":90}`, ""))
+	laptop := id(call("POST", "/api/v1/pki/certificates/generate", `{"name":"laptop","caId":"`+caID+`","commonName":"laptop","usage":"client","keyAlgorithm":"ecdsa-p256","validDays":90}`, ""))
+	stranger := id(call("POST", "/api/v1/pki/certificates/generate", `{"name":"stranger","caId":"`+otherCA+`","commonName":"stranger","usage":"client","keyAlgorithm":"ecdsa-p256","validDays":90}`, ""))
+	tck := id(call("POST", "/api/v1/pki/tls-crypt-keys/generate", `{"name":"tc"}`, ""))
+
+	batch := call("POST", "/api/v1/config/changes", `{"operations":[{"op":"create","collection":"zones","localId":"z","value":{"name":"vpn"}},`+
+		`{"op":"create","collection":"vpn.openvpn","localId":"road","value":{"name":"road","enabled":true,"role":"server","ifname":"ovpn0","zone":"@z","protocol":"udp","port":1194,`+
+		`"caId":"`+caID+`","certId":"`+serverCrt+`","tlsCryptKeyId":"`+tck+`","tunnelNetwork4":"10.8.0.0/24"}},`+
+		`{"op":"create","collection":"vpn.openvpn","localId":"hq","value":{"name":"hq","enabled":true,"role":"client","ifname":"ovpn1","zone":"@z","protocol":"tcp","port":443,`+
+		`"caId":"`+caID+`","remoteHost":"hq.example.com","username":"branch","passwordRef":{"secret":"OVPN_HQ","set":"`+password+`","expectedVersion":"0"}}},`+
+		`{"op":"create","collection":"routes","value":{"name":"hq","destination":"10.70.0.0/16","target":{"kind":"openvpn","id":"@hq"},"enabled":true}}]}`, "")
+	var result config.SaveResult
+	if batch.Code != 200 || json.Unmarshal(batch.Body.Bytes(), &result) != nil {
+		t.Fatalf("batch %d %s", batch.Code, batch.Body)
+	}
+	road, hq := result.Created["road"], result.Created["hq"]
+	got := call("GET", "/api/v1/config/vpn/openvpn/"+hq, "", "")
+	if got.Code != 200 || !strings.Contains(got.Body.String(), `"passwordRef":{"secret":"OVPN_HQ","isSet":true`) || !strings.Contains(got.Body.String(), `"dco":true`) {
+		t.Fatalf("get %d %s", got.Code, got.Body)
+	}
+	if w := call("GET", "/api/v1/config/vpn/openvpn", "", ""); w.Code != 200 || strings.Count(w.Body.String(), `"role"`) != 2 {
+		t.Fatalf("list %d %s", w.Code, w.Body)
+	}
+	if w := call("DELETE", "/api/v1/config/vpn/openvpn/"+hq, "", got.Header().Get("ETag")); w.Code != 422 || !strings.Contains(w.Body.String(), "remains referenced") {
+		t.Fatalf("delete of a routed instance %d %s", w.Code, w.Body)
+	}
+
+	// Status.
+	runtime = generation.OpenVPNStatus{Instances: []generation.OpenVPNInstanceStatus{
+		{Ifname: "ovpn0", ActiveState: "active", State: "CONNECTED", LocalAddress: "10.8.0.1", DCO: new(bool), Clients: []generation.OpenVPNClient{
+			{ID: "3", CommonName: "laptop", RealAddress: "198.51.100.4:51000", VirtualAddress: "10.8.0.6", BytesReceived: 10, BytesSent: 20, ConnectedSince: 1795860000}}},
+		{Ifname: "ovpn9", ActiveState: "active", Clients: []generation.OpenVPNClient{}},
+	}}
+	status := call("GET", "/api/v1/status/vpn/openvpn", "", "")
+	var sv struct {
+		Items []openvpnStatus `json:"items"`
+	}
+	if status.Code != 200 || json.Unmarshal(status.Body.Bytes(), &sv) != nil || len(sv.Items) != 2 {
+		t.Fatalf("status %d %s", status.Code, status.Body)
+	}
+	for _, it := range sv.Items {
+		switch it.ID {
+		case road:
+			if !it.Applied || it.ActiveState != "active" || it.State != "CONNECTED" || it.DCOEnabled == nil || len(it.Clients) != 1 || it.Clients[0].CommonName != "laptop" {
+				t.Fatalf("road %+v", it)
+			}
+		case hq:
+			if it.Applied || it.ActiveState != "inactive" || it.Clients == nil {
+				t.Fatalf("hq %+v", it)
+			}
+		}
+	}
+	if entries, _ := os.ReadDir(stateDir); slices.ContainsFunc(entries, func(e os.DirEntry) bool { return strings.HasPrefix(e.Name(), "openvpn-status-") }) {
+		t.Fatal("the status file stayed behind")
+	}
+	var openapiDoc map[string]any
+	if err = json.Unmarshal(openAPIDocument, &openapiDoc); err != nil {
+		t.Fatal(err)
+	}
+	statusSchema := openapiDoc["paths"].(map[string]any)["/api/v1/status/vpn/openvpn"].(map[string]any)["get"].(map[string]any)["responses"].(map[string]any)["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"]
+	oc := jsonschema.NewCompiler()
+	if err = oc.AddResource("https://andaru.invalid/status.json", statusSchema); err != nil {
+		t.Fatal(err)
+	}
+	statusSch, err := oc.Compile("https://andaru.invalid/status.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	statusServed, _ := jsonschema.UnmarshalJSON(bytes.NewReader(status.Body.Bytes()))
+	if err = statusSch.Validate(statusServed); err != nil {
+		t.Fatalf("/api/v1/status/vpn/openvpn violates OpenAPI schema: %v", err)
+	}
+
+	// Disconnect.
+	kick := func(instance, cid string) *httptest.ResponseRecorder {
+		return call("POST", "/api/v1/vpn/openvpn/"+instance+"/clients/"+cid+"/disconnect", "", "")
+	}
+	for name, c := range map[string]struct {
+		instance, cid string
+		code          int
+		why           string
+	}{
+		"unknown instance":  {"ovp_00000000-0000-4000-8000-000000000000", "3", 404, "NOT_FOUND"},
+		"malformed client":  {road, "x", 404, "NOT_FOUND"},
+		"unknown client":    {road, "4", 404, "NOT_FOUND"},
+		"client has no one": {hq, "3", 409, "OPENVPN_NOT_SERVER"},
+	} {
+		if w := kick(c.instance, c.cid); w.Code != c.code || !strings.Contains(w.Body.String(), c.why) {
+			t.Fatalf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	runtime.Instances[0].ActiveState = "activating"
+	if w := kick(road, "3"); w.Code != 409 || !strings.Contains(w.Body.String(), "OPENVPN_NOT_RUNNING") {
+		t.Fatalf("not running: %d %s", w.Code, w.Body)
+	}
+	if len(kicked) != 0 {
+		t.Fatalf("a refused disconnect reached OpenVPN: %q", kicked)
+	}
+	runtime.Instances[0].ActiveState = "active"
+	if w := kick(road, "3"); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"ok":true}` {
+		t.Fatalf("disconnect %d %s", w.Code, w.Body)
+	}
+	kickErr = errors.New("client-kill failed")
+	if w := kick(road, "3"); w.Code != 502 || !strings.Contains(w.Body.String(), "OPENVPN_CONTROL_FAILED") {
+		t.Fatalf("failed disconnect %d %s", w.Code, w.Body)
+	}
+	if !slices.Equal(kicked, []string{"ovpn0 3", "ovpn0 3"}) {
+		t.Fatalf("kicked %q", kicked)
+	}
+
+	// Profiles.
+	profile := func(instance, body string) *httptest.ResponseRecorder {
+		return call("POST", "/api/v1/vpn/openvpn/"+instance+"/client-profile", body, "")
+	}
+	w := profile(road, `{"remoteHost":"vpn.example.com","certId":"`+laptop+`"}`)
+	body := w.Body.String()
+	if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(body, "remote vpn.example.com 1194\n") || !strings.Contains(body, "proto udp\n") ||
+		!strings.Contains(body, "<ca>\n-----BEGIN CERTIFICATE-----") || !strings.Contains(body, "<cert>\n") || !strings.Contains(body, "<tls-crypt>\n-----BEGIN OpenVPN Static key V1-----") ||
+		strings.Contains(body, "PRIVATE KEY") {
+		t.Fatalf("profile %d %v %s", w.Code, w.Header(), body)
+	}
+	if w := profile(road, `{"remoteHost":"2001:db8::1","certId":"`+laptop+`","includePrivateKey":true}`); w.Code != 200 || !strings.Contains(w.Body.String(), "<key>\n-----BEGIN") || !strings.Contains(w.Body.String(), "remote 2001:db8::1 1194\n") {
+		t.Fatalf("profile with key %d %s", w.Code, w.Body)
+	}
+	for name, c := range map[string]struct {
+		instance, body string
+		code           int
+		why            string
+	}{
+		"no host":      {road, `{}`, 422, "/remoteHost"},
+		"host port":    {road, `{"remoteHost":"vpn.example.com:1194"}`, 422, "/remoteHost"},
+		"host words":   {road, `{"remoteHost":"vpn.example.com 1194\nscript-security 2"}`, 422, "/remoteHost"},
+		"key, no cert": {road, `{"remoteHost":"vpn.example.com","includePrivateKey":true}`, 422, "/includePrivateKey"},
+		"other CA":     {road, `{"remoteHost":"vpn.example.com","certId":"` + stranger + `"}`, 422, "signed by the instance's CA"},
+		"client":       {hq, `{"remoteHost":"vpn.example.com"}`, 409, "OPENVPN_NOT_SERVER"},
+		"unknown":      {"ovp_00000000-0000-4000-8000-000000000000", `{"remoteHost":"vpn.example.com"}`, 404, "NOT_FOUND"},
+	} {
+		if w := profile(c.instance, c.body); w.Code != c.code || !strings.Contains(w.Body.String(), c.why) || strings.Contains(w.Body.String(), "PRIVATE KEY") {
+			t.Fatalf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	if w := call("GET", "/api/v1/vpn/openvpn/"+road+"/client-profile", "", ""); w.Code != 405 || w.Header().Get("Allow") != "POST" {
+		t.Fatalf("GET profile %d", w.Code)
+	}
+	events, err := audits.ListEvents(ctx, 0, 100)
+	count := map[string]int{}
+	for _, e := range events {
+		if (e.Action == audit.ActionOpenVPNDisconnected || e.Action == audit.ActionOpenVPNProfileExported) && e.Result != audit.ResultPending {
+			count[string(e.Action)+" "+e.Target+" "+string(e.Result)]++
+		}
+	}
+	if err != nil || count["vpn.openvpn.client_disconnected "+road+" success"] != 1 || count["vpn.openvpn.client_disconnected "+road+" failure"] != 1 ||
+		count["vpn.openvpn.profile_exported "+road+" success"] != 2 || count["vpn.openvpn.profile_exported "+road+" failure"] != 1 {
+		t.Fatalf("audit %v %v", err, count)
+	}
+	api.status = func(context.Context, string) error { return io.ErrUnexpectedEOF }
+	if w := call("GET", "/api/v1/status/vpn/openvpn", "", ""); w.Code != 503 {
+		t.Fatalf("status without realize %d %s", w.Code, w.Body)
+	}
+}

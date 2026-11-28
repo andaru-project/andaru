@@ -316,6 +316,11 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 			control: func(ctx context.Context, action, id string) error {
 				return runner.Realize(ctx, "ipsec-ctl", 0, action, id)
 			}},
+		openvpnAPI: &openvpnAPI{store: store, audits: audits, stateDir: stateDir,
+			status: func(ctx context.Context, file string) error { return runner.Realize(ctx, "openvpn-status", 0, file) },
+			disconnect: func(ctx context.Context, ifname, cid string) error {
+				return runner.Realize(ctx, "openvpn-ctl", 0, "disconnect", ifname, cid)
+			}},
 		stateDir: stateDir,
 	})
 	if web == nil {

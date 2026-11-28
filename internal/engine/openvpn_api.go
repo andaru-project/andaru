@@ -1,0 +1,308 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/andaru-project/andaru/internal/audit"
+	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/config"
+	"github.com/andaru-project/andaru/internal/generation"
+)
+
+const (
+	openvpnStatusPath = "/api/v1/status/vpn/openvpn"
+	openvpnAPIPrefix  = "/api/v1/vpn/openvpn/"
+	openvpnWait       = 40 * time.Second
+)
+
+// openvpnAPI serves the OpenVPN instances' status, client disconnects and client profiles.
+type openvpnAPI struct {
+	store    *config.Store
+	audits   *audit.Store
+	stateDir string
+	// status runs andaru realize openvpn-status into file, which the engine created inside stateDir.
+	status func(ctx context.Context, file string) error
+	// disconnect runs andaru realize openvpn-ctl disconnect ifname cid.
+	disconnect func(ctx context.Context, ifname, cid string) error
+}
+
+func (a *openvpnAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	only := func(methods ...string) bool {
+		if slices.Contains(methods, r.Method) {
+			return true
+		}
+		w.Header().Set("Allow", strings.Join(methods, ", "))
+		writeError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed.")
+		return false
+	}
+	if r.URL.Path == openvpnStatusPath {
+		if only(http.MethodGet, http.MethodHead) {
+			a.statusView(w, r)
+		}
+		return
+	}
+	parts := strings.Split(strings.TrimPrefix(r.URL.Path, openvpnAPIPrefix), "/")
+	switch {
+	case len(parts) == 2 && parts[0] != "" && parts[1] == "client-profile":
+		if only(http.MethodPost) {
+			a.profile(w, r, parts[0])
+		}
+	case len(parts) == 4 && parts[0] != "" && parts[1] == "clients" && parts[2] != "" && parts[3] == "disconnect":
+		if only(http.MethodPost) {
+			a.kick(w, r, parts[0], parts[2])
+		}
+	default:
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "Resource not found.")
+	}
+}
+
+type openvpnStatus struct {
+	ID            string                     `json:"id"`
+	Name          string                     `json:"name"`
+	Role          string                     `json:"role"`
+	Ifname        string                     `json:"ifname"`
+	Applied       bool                       `json:"applied"`
+	ActiveState   string                     `json:"activeState"`
+	State         string                     `json:"state,omitempty"`
+	LocalAddress  string                     `json:"localAddress,omitempty"`
+	RemoteAddress string                     `json:"remoteAddress,omitempty"`
+	DCOEnabled    *bool                      `json:"dcoEnabled,omitempty"`
+	Clients       []generation.OpenVPNClient `json:"clients"`
+}
+
+// statusView joins the running instances, by interface name, with the saved ones.
+func (a *openvpnAPI) statusView(w http.ResponseWriter, r *http.Request) {
+	instances, err := a.store.OpenVPNInstances(r.Context())
+	if err != nil {
+		writeConfigurationError(w, r, err)
+		return
+	}
+	runtime, err := a.runtime(r.Context())
+	if err != nil {
+		slog.ErrorContext(r.Context(), "OpenVPN status unavailable", "error", err)
+		writeError(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", "The OpenVPN status is unavailable; inspect the engine journal.")
+		return
+	}
+	items := []openvpnStatus{}
+	for _, o := range instances {
+		item := openvpnStatus{ID: o.ID, Name: o.Name, Role: o.Role, Ifname: o.Ifname, ActiveState: "inactive", Clients: []generation.OpenVPNClient{}}
+		if i := slices.IndexFunc(runtime.Instances, func(s generation.OpenVPNInstanceStatus) bool { return s.Ifname == o.Ifname }); i >= 0 {
+			s := runtime.Instances[i]
+			item.Applied, item.ActiveState, item.State, item.LocalAddress, item.RemoteAddress, item.DCOEnabled = true, s.ActiveState, s.State, s.LocalAddress, s.RemoteAddress, s.DCO
+			if s.Clients != nil {
+				item.Clients = s.Clients
+			}
+		}
+		items = append(items, item)
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"items": items})
+}
+
+// kick disconnects one client of a running server; it is audited.
+func (a *openvpnAPI) kick(w http.ResponseWriter, r *http.Request, id, cid string) {
+	instances, err := a.store.OpenVPNInstances(r.Context())
+	if err != nil {
+		writeConfigurationError(w, r, err)
+		return
+	}
+	i := slices.IndexFunc(instances, func(o config.OpenVPNInstance) bool { return o.ID == id })
+	if i < 0 || !generation.ValidOpenVPNClient(instances[i].Ifname, cid) {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "The instance or client does not exist.")
+		return
+	}
+	o := instances[i]
+	if o.Role != "server" {
+		writeError(w, r, http.StatusConflict, "OPENVPN_NOT_SERVER", "Only a server has clients to disconnect.")
+		return
+	}
+	runtime, err := a.runtime(r.Context())
+	if err != nil {
+		slog.ErrorContext(r.Context(), "OpenVPN status unavailable", "error", err)
+		writeError(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", "The OpenVPN status is unavailable; inspect the engine journal.")
+		return
+	}
+	j := slices.IndexFunc(runtime.Instances, func(s generation.OpenVPNInstanceStatus) bool { return s.Ifname == o.Ifname })
+	if j < 0 || runtime.Instances[j].ActiveState != "active" {
+		writeError(w, r, http.StatusConflict, "OPENVPN_NOT_RUNNING", "The instance is not running; apply it first.")
+		return
+	}
+	if !slices.ContainsFunc(runtime.Instances[j].Clients, func(c generation.OpenVPNClient) bool { return c.ID == cid }) {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "The client is not connected.")
+		return
+	}
+	actor, ok := actorFromRequest(r)
+	if !ok {
+		writeError(w, r, http.StatusForbidden, "FORBIDDEN", "A verified actor is required.")
+		return
+	}
+	// The intent is durable before OpenVPN is told; an action audit storage cannot record does not happen.
+	finish, err := beginAudit(r.Context(), a.audits, actor, audit.ActionOpenVPNDisconnected, id)
+	if err != nil {
+		writeError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "Security audit storage is unavailable.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), openvpnWait)
+	defer cancel()
+	if err = a.disconnect(ctx, o.Ifname, cid); err != nil {
+		finish(audit.ResultFailure)
+		slog.ErrorContext(r.Context(), "OpenVPN disconnect failed", "instance", id, "client", cid, "error", err)
+		writeError(w, r, http.StatusBadGateway, "OPENVPN_CONTROL_FAILED", "OpenVPN could not disconnect the client; inspect the journal.")
+		return
+	}
+	finish(audit.ResultSuccess)
+	writeJSON(w, r, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// profile is a client's .ovpn for a server: the server's CA and tls-crypt key inline, and the client's certificate
+// and, for an actor who manages certificates and asks, its private key. It is audited: the tls-crypt key is secret.
+func (a *openvpnAPI) profile(w http.ResponseWriter, r *http.Request, id string) {
+	var req struct {
+		CertID            string `json:"certId"`
+		IncludePrivateKey bool   `json:"includePrivateKey"`
+		RemoteHost        string `json:"remoteHost"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if !validProfileHost(req.RemoteHost) {
+		invalidField("/remoteHost", "Expected the host name or address clients reach the server at.").write(w, r)
+		return
+	}
+	if req.IncludePrivateKey && req.CertID == "" {
+		invalidField("/includePrivateKey", "A private key goes with a certificate; name one in certId.").write(w, r)
+		return
+	}
+	actor, ok := actorFromRequest(r)
+	if !ok {
+		writeError(w, r, http.StatusForbidden, "FORBIDDEN", "A verified actor is required.")
+		return
+	}
+	if req.IncludePrivateKey && !hasCapability(actor, authz.CertificatesManage) {
+		writeError(w, r, http.StatusForbidden, "FORBIDDEN", "Exporting a private key needs the certificates.manage capability.")
+		return
+	}
+	instances, err := a.store.OpenVPNInstances(r.Context())
+	if err != nil {
+		writeConfigurationError(w, r, err)
+		return
+	}
+	i := slices.IndexFunc(instances, func(o config.OpenVPNInstance) bool { return o.ID == id })
+	if i < 0 {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "The instance does not exist.")
+		return
+	}
+	o := instances[i]
+	if o.Role != "server" {
+		writeError(w, r, http.StatusConflict, "OPENVPN_NOT_SERVER", "Only a server has client profiles.")
+		return
+	}
+	// The intent is durable before any key is read; an export audit storage cannot record does not happen.
+	finish, err := beginAudit(r.Context(), a.audits, actor, audit.ActionOpenVPNProfileExported, id)
+	if err != nil {
+		writeError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "Security audit storage is unavailable.")
+		return
+	}
+	body, code, message := a.render(r.Context(), o, req.CertID, req.IncludePrivateKey, req.RemoteHost)
+	if code != "" {
+		finish(audit.ResultFailure)
+		switch code {
+		case "STORE_UNAVAILABLE":
+			writeError(w, r, http.StatusServiceUnavailable, code, message)
+		case "INVALID_FIELD":
+			invalidField("/certId", message).write(w, r)
+		default:
+			writeError(w, r, http.StatusConflict, code, message)
+		}
+		return
+	}
+	finish(audit.ResultSuccess)
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+o.Ifname+`.ovpn"`)
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(body))
+}
+
+// render builds a profile, or says why it cannot: an error code and its message.
+func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certID string, withKey bool, host string) (string, string, string) {
+	inline := func(tag, pem string) string { return "<" + tag + ">\n" + strings.TrimRight(pem, "\n") + "\n</" + tag + ">\n" }
+	ca, err := a.store.PKIObject(ctx, "pki.cas", o.CAID)
+	if err != nil {
+		return "", "STORE_UNAVAILABLE", "The instance's CA cannot be read."
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "client\ndev tun\nproto %s\nremote %s %d\nresolv-retry infinite\nnobind\npersist-tun\nremote-cert-tls server\ndata-ciphers %s\nverb 3\n",
+		map[string]string{"udp": "udp", "tcp": "tcp-client"}[o.Protocol], host, o.Port, strings.Join(o.DataCiphers, ":"))
+	b.WriteString(inline("ca", ca.CertPEM))
+	if certID != "" {
+		cert, err := a.store.PKIObject(ctx, "pki.certificates", certID)
+		switch {
+		case err != nil:
+			return "", "INVALID_FIELD", "Expected a certificate of this configuration."
+		case cert.CAID != o.CAID:
+			return "", "INVALID_FIELD", "Expected a certificate signed by the instance's CA."
+		}
+		b.WriteString(inline("cert", strings.TrimRight(cert.CertPEM, "\n")+"\n"+cert.ChainPEM))
+		if withKey {
+			if cert.Unresolved || cert.Key == "" {
+				return "", "CERTIFICATE_KEY_UNAVAILABLE", "The certificate's private key is unresolved; set it first."
+			}
+			b.WriteString(inline("key", cert.Key))
+		}
+	}
+	if o.TLSCryptKeyID != "" {
+		key, err := a.store.PKIObject(ctx, "pki.tlsCryptKeys", o.TLSCryptKeyID)
+		if err != nil {
+			return "", "STORE_UNAVAILABLE", "The instance's tls-crypt key cannot be read."
+		}
+		if key.Unresolved || key.Key == "" {
+			return "", "CERTIFICATE_KEY_UNAVAILABLE", "The tls-crypt key is unresolved; set it first."
+		}
+		b.WriteString(inline("tls-crypt", key.Key))
+	}
+	return b.String(), "", ""
+}
+
+// validProfileHost is an address or DNS name, one word in a remote directive.
+func validProfileHost(host string) bool {
+	if a, err := netip.ParseAddr(host); err == nil {
+		return a.Zone() == "" && !a.Is4In6() && !a.IsUnspecified()
+	}
+	_, ok := formatClientEndpoint(host, 1194)
+	return ok && host != "" && !strings.ContainsAny(host, ":[]")
+}
+
+// runtime asks andaru realize for the instances' state, through a file of the engine's own in its state directory.
+func (a *openvpnAPI) runtime(ctx context.Context) (generation.OpenVPNStatus, error) {
+	var status generation.OpenVPNStatus
+	if a.status == nil || a.stateDir == "" {
+		return status, errors.New("no realizer")
+	}
+	tmp, err := os.CreateTemp(a.stateDir, "openvpn-status-*.json")
+	if err != nil {
+		return status, err
+	}
+	path := tmp.Name()
+	_ = tmp.Close()
+	defer os.Remove(path)
+	ctx, cancel := context.WithTimeout(ctx, openvpnWait)
+	defer cancel()
+	if err = a.status(ctx, path); err != nil {
+		return status, err
+	}
+	raw, err := readFileNoFollow(path, 4<<20)
+	if err == nil {
+		err = json.Unmarshal(raw, &status)
+	}
+	return status, err
+}
