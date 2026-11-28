@@ -252,6 +252,9 @@ func checkSVG(raw []byte) error {
 					return errors.New("the document must be a single <svg> root element")
 				}
 			}
+			if inStyle {
+				return errors.New("<style> may hold only CSS text")
+			}
 			depth++
 			inStyle = t.Name.Local == "style"
 			if t.Name.Space != svgNS || !svgElements[t.Name.Local] {

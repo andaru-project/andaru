@@ -47,7 +47,8 @@ func LoadCatalog(dir string) (*Catalog, error) {
 			continue
 		}
 		if entry.Type()&fs.ModeSymlink != 0 {
-			if info, err := os.Stat(filepath.Join(dir, entry.Name())); err == nil && info.IsDir() {
+			// A symlinked README is fine; a symlinked, broken or unreadable would-be add-on is not.
+			if info, err := os.Stat(filepath.Join(dir, entry.Name())); err != nil || info.IsDir() {
 				return nil, fmt.Errorf("%s: add-on directories must not be symlinks", filepath.Join(dir, entry.Name()))
 			}
 			continue

@@ -147,6 +147,7 @@ func TestLoadCatalogFiles(t *testing.T) {
 		"external css":           {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><style>rect{fill:url(https://x)}</style></svg>`}, "outside the file"},
 		"css escape":             {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><style>rect{fill:\\75rl(https://x)}</style></svg>`}, "outside the file"},
 		"image-set":              {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><rect style="fill:image-set('https://x' 1x)"/></svg>`}, "outside the file"},
+		"style child":            {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg"><style><desc/>@import url(https://x/y.css);</style></svg>`}, "only CSS text"},
 		"css src()":              {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg"><style>rect{fill:src("https://x")}</style></svg>`}, "outside the file"},
 		"css import":             {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><style>@import "https://x";</style></svg>`}, "outside the file"},
 		"processing instruction": {map[string]string{IconFile: `<?xml-stylesheet href="https://x"?><svg xmlns="http://www.w3.org/2000/svg"/>`}, "processing instruction"},
@@ -204,5 +205,11 @@ func TestLoadCatalogRejectsSymlinks(t *testing.T) {
 	}
 	if _, err := LoadCatalog(dir); err != nil {
 		t.Fatalf("symlinked top-level files: %v", err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "missing"), filepath.Join(dir, "broken")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadCatalog(dir); err == nil || !strings.Contains(err.Error(), "broken") {
+		t.Fatalf("dangling top-level symlink: err = %v", err)
 	}
 }
