@@ -1,0 +1,32 @@
+name: Add-on catalog
+
+# Runs only when the catalog changes: upstream tags can move after review, and that must not fail
+# unrelated pull requests.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - image/files/usr/share/andaru/addons/**
+
+permissions:
+  contents: read
+
+jobs:
+  image-tags:
+    name: add-on image tags
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Check each image tag resolves to its pinned digest
+        run: go run ./cmd/andaru-addon-lint -registry image/files/usr/share/andaru/addons

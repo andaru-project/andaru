@@ -193,6 +193,11 @@ func TestParseManifestRejections(t *testing.T) {
 			wantErr: "/runtime/imageTag",
 		},
 		{
+			name:    "application version a tag cannot hold rejected",
+			mutate:  func(s string) string { return strings.Replace(s, `"version": "1.82.0"`, `"version": "1.82.0+git"`, 1) },
+			wantErr: "/application/version",
+		},
+		{
 			name:    "image tag longer than 128 characters rejected",
 			mutate:  func(s string) string { return strings.Replace(s, `"v1.82.0"`, `"v1.82.0-`+strings.Repeat("x", 121)+`"`, 1) },
 			wantErr: "/runtime/imageTag",

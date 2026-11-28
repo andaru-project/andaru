@@ -144,9 +144,6 @@ jobs:
           go vet -tags=integration ./...
           go test ./...
           go test -race ./...
-      - name: Check shipped add-on image tags against their registries
-        if: matrix.arch == 'amd64'
-        run: go run ./cmd/andaru-addon-lint -registry image/files/usr/share/andaru/addons
 
       - name: Build and run root integration suites
         shell: bash

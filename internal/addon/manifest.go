@@ -680,6 +680,8 @@ func validateManifest(m *Manifest) []FieldError {
 	}
 	if strings.TrimSpace(m.Application.Version) == "" {
 		bad("/application/version", "application version is required")
+	} else if !imageTagPattern.MatchString(m.Application.Version) {
+		bad("/application/version", "application version must use only letters, digits, '.', '_' and '-', so runtime.imageTag can name it")
 	}
 
 	perms := map[string]bool{}

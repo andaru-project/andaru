@@ -52,7 +52,7 @@ const bothPlatforms = `{"platform":{"os":"linux","architecture":"amd64"}},{"plat
 func TestRunRegistry(t *testing.T) {
 	index := []byte(`{"schemaVersion":2,"manifests":[` + bothPlatforms + `]}`)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v2/org/tailscale/manifests/v1.104.7" {
+		if !strings.HasPrefix(r.URL.Path, "/v2/org/tailscale/manifests/") {
 			http.NotFound(w, r)
 			return
 		}
@@ -134,7 +134,7 @@ func TestCheckImageTag(t *testing.T) {
 	}{
 		{"tag resolves to pinned index", digestOf(index), "v1.2.3", ""},
 		{"tag moved or digest mistyped", digestOf(single), "v1.2.3", "resolves to " + digestOf(index)},
-		{"single-platform digest", digestOf(single), "v1.2.3-single", "no linux/amd64 image"},
+		{"single-platform digest", digestOf(single), "v1.2.3-single", "single-platform manifest"},
 		{"index with one platform and an attestation", digestOf(amd64Only), "v1.2.3-amd64", "no linux/arm64 image"},
 		{"index without mediaType", digestOf(untyped), "v1.2.3-untyped", ""},
 		{"unknown tag", digestOf(index), "v9", "404"},

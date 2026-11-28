@@ -60,6 +60,9 @@ func checkImageTag(c *http.Client, m *addon.Manifest) error {
 	}
 	// An index can still be single-platform (buildx adds an unknown/unknown attestation entry), so look
 	// for every platform Andaru ships on rather than at the media type.
+	if len(index.Manifests) == 0 {
+		return errors.New("pinned digest is a single-platform manifest; pin the multi-arch index digest")
+	}
 	platforms := map[string]bool{}
 	for _, e := range index.Manifests {
 		platforms[e.Platform.OS+"/"+e.Platform.Architecture] = true

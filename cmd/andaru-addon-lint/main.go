@@ -24,7 +24,10 @@ func main() {
 
 func run(args []string) int {
 	fs := flag.NewFlagSet("andaru-addon-lint", flag.ContinueOnError)
-	fs.Usage = func() { fmt.Fprintln(os.Stderr, "usage: andaru-addon-lint [-registry] DIR") }
+	fs.Usage = func() {
+		fmt.Fprintln(os.Stderr, "usage: andaru-addon-lint [-registry] DIR")
+		fs.PrintDefaults()
+	}
 	registry := fs.Bool("registry", false, "check each runtime.imageTag against its upstream registry")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
