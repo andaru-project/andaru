@@ -54,6 +54,7 @@ func Network(in Input) (Result, error) {
 	}
 	r.wireguard()
 	r.ipsec()
+	r.openvpn()
 	r.virtualAddresses()
 	r.filterChains()
 	r.services()

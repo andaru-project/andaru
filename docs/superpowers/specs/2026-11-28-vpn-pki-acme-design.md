@@ -259,6 +259,14 @@ When restoring a secrets-excluded backup (`unresolved: true`):
 - **Realizer Lifecycle & Rollback:**
   - Creates `/run/andaru-openvpn/<ifname>` and `/run/andaru-openvpn/run/<ifname>`, places files, runs `restorecon -RF /run/andaru-openvpn`, runs `systemctl daemon-reload`, starts/restarts enabled `andaru-openvpn-<ifname>.service` units.
   - On disable/delete/rollback: stops removed `andaru-openvpn-<ifname>.service` units **before** deleting unit files and running `daemon-reload`, then removes `/run/andaru-openvpn/<ifname>` and `/run/andaru-openvpn/run/<ifname>`.
+- **As built (deviations from the plan above):**
+  - No `localSegment` or `remotePort`: a server listens on every address (`udp6`/`tcp6-server`) and `allowListenSegments` scopes its firewall rule; a client connects to `port`.
+  - Static routes target clients only and render as `[Route]` sections in a `50-andaru-<ifname>.network` that also turns on forwarding (`KeepConfiguration=yes`, so OpenVPN's own addresses and routes stay); a server's routes to its clients' networks come from `clientOverrides[].remoteSubnets` (`iroute` in the ccd file plus `route` in `openvpn.conf`).
+  - The management socket is `/run/andaru-openvpn/run/<ifname>.sock`; the unit runs `/usr/sbin/openvpn` with `CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE`, and the SELinux module lets `openvpn_t` bind and connect to any port.
+  - Profile export requires `remoteHost` and is always audited, since the profile carries the tls-crypt key. Without `includePrivateKey` the profile holds a `<key>` placeholder; it pins the server's common name with `verify-x509-name`.
+  - `openvpn.conf` is `0644`: it holds no secret, which live in `0400` files beside it. Its first line names the instance ID, so status and disconnect follow the instance the live generation runs even when the saved head renamed its interface.
+  - A server with fixed client addresses renders `server … nopool` and an `ifconfig-pool` above the highest fixed address, since OpenVPN does not keep `ifconfig-push` addresses out of its pool.
+  - Disconnect sends `client-kill <cid> HALT`, so the client does not reconnect at once.
 - **APIs:**
   - `POST /api/v1/vpn/openvpn/{id}/client-profile` (`{ certId?, includePrivateKey?: bool, remoteHost? }` → `text/plain` inline `.ovpn`, `Cache-Control: no-store`, CSRF-protected, audited `vpn.openvpn.profile_exported`). Validates `certId` is signed by the instance's `caId`. `includePrivateKey` defaults to `false` (emits placeholder unless caller holds `certificates.manage` and explicitly requests `includePrivateKey: true`).
   - `GET /api/v1/status/vpn/openvpn` → `{ items: [{ id, ifname, role, activeState, dcoEnabled, cipher?, clients: [{ cid, commonName, realAddress, virtualAddress, bytesReceived, bytesSent, connectedSince }] }] }` (lock-free `andaru realize openvpn-status <outFile>`).

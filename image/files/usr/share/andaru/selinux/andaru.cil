@@ -13,3 +13,7 @@
 (filecon "/run/andaru-ipsec(/.*)?" any (system_u object_r ipsec_conf_file_t ((s0) (s0))))
 (filecon "/run/andaru-openvpn(/.*)?" any (system_u object_r openvpn_etc_t ((s0) (s0))))
 (filecon "/run/andaru-openvpn/run(/.*)?" any (system_u object_r openvpn_var_run_t ((s0) (s0))))
+; openvpn_t may bind and reach only openvpn_port_t (1194) by default; an instance listens on, or connects to, the port
+; its configuration names.
+(allow openvpn_t port_type (tcp_socket (name_bind name_connect)))
+(allow openvpn_t port_type (udp_socket (name_bind)))

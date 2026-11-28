@@ -73,6 +73,9 @@ func (r *renderer) filterChains() {
 		if slices.ContainsFunc(d.VPN.IPsec, func(c ipsecConnection) bool { return c.Enabled }) {
 			r.find("error", "MANAGEMENT_REQUIRED", "/management", "IPsec connections take effect only with a management segment, which switches the packet filter on. Set management.segment.")
 		}
+		if slices.ContainsFunc(d.VPN.OpenVPN, func(o openvpnInstance) bool { return o.Enabled }) {
+			r.find("error", "MANAGEMENT_REQUIRED", "/management", "OpenVPN instances take effect only with a management segment, which switches the packet filter on. Set management.segment.")
+		}
 		return
 	}
 	if !r.in.Facts.NftTool {
@@ -108,6 +111,15 @@ func (r *renderer) filterChains() {
 	for _, w := range r.wireguards() {
 		segmentZone[w.Ifname] = w.Zone
 		zones[w.Zone] = append(zones[w.Zone], w.Ifname)
+	}
+	openvpns := r.openvpns()
+	for _, o := range openvpns {
+		segmentZone[o.Ifname] = o.Zone
+		zones[o.Zone] = append(zones[o.Zone], o.Ifname)
+		// A client used as an uplink is masqueraded like one.
+		if o.Role == "client" && o.UplinkNAT {
+			uplinks = append(uplinks, o.Ifname)
+		}
 	}
 	ipsecConns, reqids := r.ipsecs()
 	f.policies = map[string][]int{}
@@ -207,6 +219,7 @@ func (r *renderer) filterChains() {
 	}
 	input = append(input, r.wireguardListeners()...)
 	input = append(input, r.ipsecListeners()...)
+	input = append(input, r.openvpnListeners()...)
 	// While an HTTP-01 challenge runs, the engine fills acme_http01_active with its segments' interfaces: port 80 to
 	// the firewall there goes to andaru-outbound's responder. Empty, it redirects nothing.
 	acmeLines, acmeHTTP01 := r.acmeHTTP01()
@@ -319,7 +332,7 @@ func (r *renderer) filterChains() {
 	if len(acmeLines) > 0 {
 		nftSources = append(nftSources, "/acme")
 	}
-	if len(r.wireguards()) > 0 || len(ipsecConns) > 0 {
+	if len(r.wireguards()) > 0 || len(ipsecConns) > 0 || len(openvpns) > 0 {
 		nftSources = append(nftSources, "/vpn")
 	}
 	r.file(nftPath, "0644", script, nftSources)

@@ -285,6 +285,8 @@ func (r Realizer) place(from, to []placed) error {
 				return err
 			}
 			dirMode = 0o700
+		} else if strings.HasPrefix(f.path, openvpnDir) {
+			dirMode = 0o700
 		}
 		if err := os.MkdirAll(filepath.Dir(target), dirMode); err != nil {
 			return err
@@ -446,6 +448,9 @@ func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []st
 	}
 	r.dropStaleIPv6(ctx, to)
 	if err := r.sessions(ctx, from, to); err != nil {
+		return err
+	}
+	if err := r.openvpn(ctx, from, to); err != nil {
 		return err
 	}
 	if err := r.services(ctx, from, to); err != nil {
@@ -640,7 +645,8 @@ func asksIPv4(data []byte) bool {
 func (o observation) unmet(set []placed, names []string, route bool) string {
 	for _, f := range set {
 		// The catch-all binds only links no generation names, and there may be none. A PPPoE interface exists only while its session is up; connected decides whether it had to be.
-		if !strings.HasSuffix(f.path, ".network") || f.path == catchAllPath || pppNetwork(f.data) {
+		// An OpenVPN interface exists once openvpn makes it, a client's only once connected.
+		if !strings.HasSuffix(f.path, ".network") || f.path == catchAllPath || pppNetwork(f.data) || openvpnNetwork.MatchString(f.path) {
 			continue
 		}
 		i := slices.IndexFunc(o.managed, func(m host.Managed) bool { return m.NetworkFile == f.path })
