@@ -229,6 +229,9 @@ func validateOpenVPN(d *declaration) []FieldError {
 				if slices.ContainsFunc(pools, x.Overlaps) {
 					bad(p+field, "Another enabled server's tunnel network overlaps this one.")
 				}
+				if slices.ContainsFunc(routed, x.Overlaps) {
+					bad(p+field, "A network behind another server's client overlaps this tunnel network.")
+				}
 				pools = append(pools, x)
 			}
 		} else if o.RemoteHost == "" {
@@ -267,8 +270,9 @@ func validateOpenVPN(d *declaration) []FieldError {
 				case x.Addr().Is6() && !pool6.IsValid():
 					// Without server-ipv6 clients have no IPv6 tunnel address to route through.
 					bad(fp, "An IPv6 prefix needs the server's IPv6 tunnel network.")
-				case behind && o.Enabled && (slices.ContainsFunc(routed, x.Overlaps) || slices.ContainsFunc(subnets, x.Overlaps) || pool4.IsValid() && x.Overlaps(pool4) || pool6.IsValid() && x.Overlaps(pool6)):
-					bad(fp, "Another client's networks, a segment's network or the tunnel network overlap this prefix.")
+				case behind && o.Enabled && (slices.ContainsFunc(routed, x.Overlaps) || slices.ContainsFunc(subnets, x.Overlaps) || slices.ContainsFunc(pools, x.Overlaps)):
+					// pools holds every enabled server's so far, this one's included: a more specific route would take their clients' traffic.
+					bad(fp, "Another client's networks, a segment's network or an enabled server's tunnel network overlap this prefix.")
 				}
 				seen[x] = true
 				if behind && o.Enabled {
@@ -298,6 +302,9 @@ func validateOpenVPN(d *declaration) []FieldError {
 			cp := fmt.Sprintf("%s/clientOverrides/%d", p, j)
 			if !openvpnCommonName.MatchString(c.CommonName) {
 				bad(cp+"/commonName", "Expected a common name of letters, digits and _ . @ - that does not start with a dot.")
+			} else if c.CommonName == "DEFAULT" {
+				// OpenVPN reads ccd/DEFAULT for every client without a file of its own.
+				bad(cp+"/commonName", "DEFAULT is OpenVPN's file for clients without an override.")
 			} else if names[c.CommonName] {
 				bad(cp+"/commonName", "Another override has this common name.")
 			}

@@ -123,6 +123,7 @@ func TestOpenVPNValidation(t *testing.T) {
 		"unknown segment":       {ovpnServer(map[string]any{"allowListenSegments": []any{"seg_00000000-0000-4000-8000-0000000000ff"}}), p + "/allowListenSegments/0"},
 		"cn path":               {ovpnServer(map[string]any{"clientOverrides": []any{map[string]any{"commonName": "../x"}}}), p + "/clientOverrides/0/commonName"},
 		"cn dot":                {ovpnServer(map[string]any{"clientOverrides": []any{map[string]any{"commonName": ".."}}}), p + "/clientOverrides/0/commonName"},
+		"cn DEFAULT":            {ovpnServer(map[string]any{"clientOverrides": []any{map[string]any{"commonName": "DEFAULT"}}}), p + "/clientOverrides/0/commonName"},
 		"cn dup":                {ovpnServer(map[string]any{"clientOverrides": []any{map[string]any{"commonName": "a"}, map[string]any{"commonName": "a"}}}), p + "/clientOverrides/1/commonName"},
 		"static outside":        {ovpnServer(map[string]any{"clientOverrides": []any{map[string]any{"commonName": "a", "staticIp4": "10.9.0.5"}}}), p + "/clientOverrides/0/staticIp4"},
 		"static server":         {ovpnServer(map[string]any{"clientOverrides": []any{map[string]any{"commonName": "a", "staticIp4": "10.8.0.1"}}}), p + "/clientOverrides/0/staticIp4"},
@@ -177,6 +178,9 @@ func TestOpenVPNValidation(t *testing.T) {
 	}
 	refusedAt(t, openvpnFixture(t, ovpnServer(map[string]any{"clientOverrides": behind("a", "10.50.0.0/24")}),
 		merge(second, map[string]any{"clientOverrides": behind("b", "10.50.0.0/16")})), "/vpn/openvpn/1/clientOverrides/0/remoteSubnets/0")
+	// A network behind one server's client may not overlap another enabled server's tunnel network, in either order.
+	refusedAt(t, openvpnFixture(t, ovpnServer(map[string]any{"clientOverrides": behind("a", "10.9.0.0/25")}), second), "/vpn/openvpn/1/tunnelNetwork4")
+	refusedAt(t, openvpnFixture(t, second, ovpnServer(map[string]any{"clientOverrides": behind("a", "10.9.0.0/25")})), "/vpn/openvpn/1/clientOverrides/0/remoteSubnets/0")
 	// A disabled server's networks route nowhere, whichever comes first.
 	accepted(t, openvpnFixture(t, ovpnServer(map[string]any{"clientOverrides": behind("a", "10.50.0.0/24")}),
 		merge(second, map[string]any{"enabled": false, "clientOverrides": behind("b", "10.50.0.0/16")})))
