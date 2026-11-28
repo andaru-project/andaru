@@ -37,6 +37,11 @@ func TestUPnPDeniesFirewallListeners(t *testing.T) {
 	if conf := upnpConf(t, r); !strings.Contains(conf, "deny 4500 0.0.0.0/0 0-65535\n") {
 		t.Errorf("NAT-T not denied:\n%s", conf)
 	}
+	// An enabled OpenVPN server's port too; a client's and a disabled server's are not.
+	conf = upnpConf(t, render(t, change(t, fixture(t, "openvpn"), withUPnP)))
+	if !strings.Contains(conf, "deny 1194 0.0.0.0/0 0-65535\n") || strings.Contains(conf, "deny 443 ") || strings.Contains(conf, "deny 1195 ") {
+		t.Errorf("OpenVPN ports:\n%s", conf)
+	}
 	// Decrypted policy-based traffic keeps the uplink as its interface; it is never handed to a mapping.
 	f, _ := nftFile(t, r)
 	if !strings.Contains(f.Content, `meta mark & 0x10000000 == 0 iifname "ens18" meta nfproto ipv4 fib daddr . iif type local meta mark set meta mark | 0x40000000`) {

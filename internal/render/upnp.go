@@ -233,6 +233,12 @@ func (r *renderer) upnpTaken() []string {
 	for _, w := range r.wireguards() {
 		spans = append(spans, span{w.ListenPort, w.ListenPort})
 	}
+	// An OpenVPN server listens on every address, whichever interfaces its input rule admits.
+	for _, o := range r.openvpns() {
+		if o.Role == "server" {
+			spans = append(spans, span{o.Port, o.Port})
+		}
+	}
 	if conns, _ := r.ipsecs(); slices.ContainsFunc(conns, func(c ipsecConnection) bool { return c.NATTraversal == nil || *c.NATTraversal }) {
 		spans = append(spans, span{4500, 4500})
 	}
