@@ -102,7 +102,9 @@ function buildSecretWrite(typed: string, existing: SecretView | undefined): Secr
 function stateBadge(item: OpenVPNStatusItem | undefined, loaded: boolean, loading: boolean): { color: string; label: string } {
   if (!loaded) return loading ? { color: 'gray', label: 'Loading…' } : { color: 'orange', label: 'Status unavailable' };
   if (!item?.applied) return { color: 'yellow', label: 'Not applied' };
-  if (item.activeState !== 'active') return { color: item.activeState === 'failed' ? 'red' : 'gray', label: `Service ${item.activeState}` };
+  // A client is activating until it connects: its connection state says why it has not yet.
+  const connecting = item.role === 'client' && item.activeState === 'activating';
+  if (item.activeState !== 'active' && !connecting) return { color: item.activeState === 'failed' ? 'red' : 'gray', label: `Service ${item.activeState}` };
   if (item.role === 'client') {
     return item.state === 'CONNECTED' ? { color: 'green', label: 'Connected' } : { color: 'blue', label: item.state ? item.state.toLowerCase().replaceAll('_', ' ') : 'Connecting' };
   }
@@ -1093,9 +1095,11 @@ function ProfileModal({ api, instance, certificates, canExportKeys, onClose, onS
               )}
             </Stack>
           </Fieldset>
-          {(instance.tlsCryptKeyId || includeKey) && (
+          {/* Opened from status alone, the instance's settings are unknown: it may have a tls-crypt key. */}
+          {(instance.tlsCryptKeyId || instance.caId === undefined || includeKey) && (
             <Text size="xs" c="dimmed">
-              The profile holds {[instance.tlsCryptKeyId && "the server's tls-crypt key", includeKey && 'the private key'].filter(Boolean).join(' and ')}; share it only with the client.
+              The profile {instance.tlsCryptKeyId || includeKey ? 'holds' : 'may hold'}{' '}
+              {[(instance.tlsCryptKeyId || instance.caId === undefined) && "the server's tls-crypt key", includeKey && 'the private key'].filter(Boolean).join(' and ')}; share it only with the client.
             </Text>
           )}
           <Group justify="flex-end">

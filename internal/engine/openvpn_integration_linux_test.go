@@ -202,7 +202,7 @@ func TestOpenVPNRoutes(t *testing.T) {
 	body := w.Body.String()
 	if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(body, "remote vpn.example.com 1194\n") || !strings.Contains(body, "proto udp\n") ||
 		!strings.Contains(body, "<ca>\n-----BEGIN CERTIFICATE-----") || !strings.Contains(body, "<cert>\n") || !strings.Contains(body, "<tls-crypt>\n-----BEGIN OpenVPN Static key V1-----") ||
-		strings.Contains(body, "PRIVATE KEY") || !strings.Contains(body, "verify-x509-name vpn.example.com name\n") || !strings.Contains(body, "<key>\n# Replace this line") {
+		strings.Contains(body, "PRIVATE KEY") || !strings.Contains(body, "verify-x509-name \"vpn.example.com\" name\n") || !strings.Contains(body, "<key>\n# Replace this line") {
 		t.Fatalf("profile %d %v %s", w.Code, w.Header(), body)
 	}
 	// A private key needs certificates.manage besides vpn.control.

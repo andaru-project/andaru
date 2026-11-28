@@ -129,6 +129,8 @@ func validateOpenVPN(d *declaration) []FieldError {
 		}
 	}
 	var pools []netip.Prefix
+	// routed are the prefixes behind enabled servers' clients so far, which one client alone may own.
+	var routed []netip.Prefix
 	for i := range d.VPN.OpenVPN {
 		o := &d.VPN.OpenVPN[i]
 		p := fmt.Sprintf("/vpn/openvpn/%d", i)
@@ -249,8 +251,6 @@ func validateOpenVPN(d *declaration) []FieldError {
 				bad(p+"/username", "Control or format characters are not allowed.")
 			}
 		}
-		// routed are the prefixes behind clients so far, which one client alone may own.
-		var routed []netip.Prefix
 		prefixes := func(field string, list []string, behind bool) {
 			seen := map[netip.Prefix]bool{}
 			for j, s := range list {
@@ -271,7 +271,7 @@ func validateOpenVPN(d *declaration) []FieldError {
 					bad(fp, "Another client's networks, a segment's network or the tunnel network overlap this prefix.")
 				}
 				seen[x] = true
-				if behind {
+				if behind && o.Enabled {
 					routed = append(routed, x)
 				}
 			}
@@ -325,14 +325,15 @@ func validateOpenVPN(d *declaration) []FieldError {
 	return out
 }
 
-// CertificateAllows says a PEM certificate may be used for usage: it names it, any usage, or no extended key usage.
+// CertificateAllows says a PEM certificate passes OpenVPN's remote-cert-tls for usage: it has a key usage and names
+// usage among its extended key usages.
 func CertificateAllows(certPEM string, usage x509.ExtKeyUsage) bool {
 	block, _ := pem.Decode([]byte(certPEM))
 	if block == nil {
 		return false
 	}
 	c, err := x509.ParseCertificate(block.Bytes)
-	return err == nil && (len(c.ExtKeyUsage) == 0 || slices.Contains(c.ExtKeyUsage, usage) || slices.Contains(c.ExtKeyUsage, x509.ExtKeyUsageAny))
+	return err == nil && c.KeyUsage != 0 && slices.Contains(c.ExtKeyUsage, usage)
 }
 
 // highestStatic is the highest fixed client address of a server, invalid when it has none.

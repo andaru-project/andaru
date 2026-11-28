@@ -204,7 +204,10 @@ func (r *renderer) openvpnServer(o openvpnInstance, dir string, sources []string
 	// udp6 and tcp6-server listen on IPv6 and IPv4 alike.
 	conf := []string{"proto " + map[string]string{"udp": "udp6", "tcp": "tcp6-server"}[o.Protocol], fmt.Sprintf("port %d", o.Port),
 		"topology subnet", "dh none", "remote-cert-tls client", "keepalive 10 60"}
-	pool, _ := netip.ParsePrefix(o.TunnelNetwork4)
+	pool, err := netip.ParsePrefix(o.TunnelNetwork4)
+	if err != nil || !pool.Addr().Is4() {
+		return conf // validation refuses a server without one
+	}
 	// OpenVPN does not keep fixed client addresses out of its pool: the pool starts above the highest one.
 	var highest netip.Addr
 	for _, c := range o.ClientOverrides {

@@ -42,7 +42,9 @@ var routeTargets = map[string]func(d *declaration, id string) bool{
 }
 
 // pointToPoint target kinds have no next hop on their link, so a route through one names no gateway.
-func pointToPoint(kind string) bool { return kind == "wireguard" || kind == "ipsec" || kind == "openvpn" }
+func pointToPoint(kind string) bool {
+	return kind == "wireguard" || kind == "ipsec" || kind == "openvpn"
+}
 
 // ipv6DefaultMetric is the Linux kernel's IP6_RT_PRIO_USER default substituted when an IPv6 route omits Metric=.
 const ipv6DefaultMetric uint32 = 1024

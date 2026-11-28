@@ -170,7 +170,8 @@ func (r Realizer) syncOpenVPNCertificates(ctx context.Context, instances map[str
 			continue
 		}
 		// try-restart leaves a stopped instance stopped: it reads the files when it next starts.
-		if _, err := r.Run(ctx, "/usr/bin/systemctl", "try-restart", openvpnUnitName(name)); err != nil {
+		// --no-block: a client restarting toward an unreachable server never becomes ready, and this holds the lock.
+		if _, err := r.Run(ctx, "/usr/bin/systemctl", "try-restart", "--no-block", openvpnUnitName(name)); err != nil {
 			errs = append(errs, fmt.Errorf("restart %s: %w", openvpnUnitName(name), err))
 			continue
 		}
@@ -280,7 +281,9 @@ func ReadOpenVPNStatus(ctx context.Context, root string, run func(ctx context.Co
 		s := OpenVPNInstanceStatus{Ifname: name, Clients: []OpenVPNClient{}}
 		if conf, err := os.ReadFile(root + openvpnDir + name + "/openvpn.conf"); err == nil {
 			first, _, _ := strings.Cut(string(conf), "\n")
-			s.ID, _ = strings.CutPrefix(first, openvpnInstanceID)
+			if id, ok := strings.CutPrefix(first, openvpnInstanceID); ok {
+				s.ID = id
+			}
 		}
 		// is-active exits non-zero for anything but active; what it prints says which.
 		out, _ := run(ctx, "/usr/bin/systemctl", "is-active", openvpnUnitName(name))

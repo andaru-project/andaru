@@ -250,11 +250,15 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 	fmt.Fprintf(&b, "client\ndev tun\nproto %s\nremote %s %d\nresolv-retry infinite\nnobind\npersist-tun\nremote-cert-tls server\ndata-ciphers %s\nverb 3\n",
 		map[string]string{"udp": "udp", "tcp": "tcp-client"}[o.Protocol], host, o.Port, strings.Join(o.DataCiphers, ":"))
 	b.WriteString(inline("ca", ca.CertPEM))
-	if server, err := a.store.PKIObject(ctx, "pki.certificates", o.CertID); err == nil {
-		// Any server certificate of the CA would pass remote-cert-tls alone: the client also checks the name.
-		if cn := certificateCN(server.CertPEM); profileCN.MatchString(cn) {
-			fmt.Fprintf(&b, "verify-x509-name %s name\n", cn)
-		}
+	// Any server certificate of the CA would pass remote-cert-tls alone: the client also checks the name.
+	server, err := a.store.PKIObject(ctx, "pki.certificates", o.CertID)
+	if err != nil {
+		return "", "STORE_UNAVAILABLE", "The server's certificate cannot be read."
+	}
+	if cn := certificateCN(server.CertPEM); profileCN.MatchString(cn) {
+		fmt.Fprintf(&b, "verify-x509-name %q name\n", cn)
+	} else {
+		return "", "SERVER_NAME_UNSUPPORTED", "The server certificate's common name cannot be pinned in a profile; use one of letters, digits, spaces and _ . @ -."
 	}
 	if certID != "" {
 		cert, err := a.store.PKIObject(ctx, "pki.certificates", certID)
@@ -289,8 +293,8 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 	return b.String(), "", ""
 }
 
-// profileCN is a common name verify-x509-name takes as one word.
-var profileCN = regexp.MustCompile(`^[A-Za-z0-9_.@-]{1,64}$`)
+// profileCN is a common name verify-x509-name takes, quoted, as one word.
+var profileCN = regexp.MustCompile(`^[A-Za-z0-9_.@ -]{1,64}$`)
 
 // certificateCN is a PEM certificate's subject common name, "" when it has none or does not parse.
 func certificateCN(certPEM string) string {
