@@ -228,6 +228,7 @@ const (
 func checkSVG(raw []byte) error {
 	dec := xml.NewDecoder(bytes.NewReader(raw))
 	depth, roots, inStyle := 0, 0, false
+	var css strings.Builder // one <style>'s text, checked whole: CDATA and entities can split a token
 	for {
 		tok, err := dec.Token()
 		if err == io.EOF {
@@ -267,13 +268,17 @@ func checkSVG(raw []byte) error {
 			}
 		case xml.EndElement:
 			depth--
+			if inStyle && hasExternalRef(css.String()) {
+				return errors.New("style references something outside the file")
+			}
 			inStyle = false
+			css.Reset()
 		case xml.CharData:
 			if depth == 0 && len(bytes.TrimSpace(t)) > 0 {
 				return errors.New("text outside the <svg> root element")
 			}
-			if inStyle && hasExternalRef(string(t)) {
-				return errors.New("style references something outside the file")
+			if inStyle {
+				css.Write(t)
 			}
 		}
 	}

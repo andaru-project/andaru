@@ -148,6 +148,8 @@ func TestLoadCatalogFiles(t *testing.T) {
 		"css escape":             {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><style>rect{fill:\\75rl(https://x)}</style></svg>`}, "outside the file"},
 		"image-set":              {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><rect style="fill:image-set('https://x' 1x)"/></svg>`}, "outside the file"},
 		"style child":            {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg"><style><desc/>@import url(https://x/y.css);</style></svg>`}, "only CSS text"},
+		"css split by CDATA":     {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg"><style>rect{fill:u<![CDATA[rl(https://x)]]>}</style></svg>`}, "outside the file"},
+		"css split by entity":    {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg"><style>@imp&#111;rt "https://x";</style></svg>`}, "outside the file"},
 		"css src()":              {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg"><style>rect{fill:src("https://x")}</style></svg>`}, "outside the file"},
 		"css import":             {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><style>@import "https://x";</style></svg>`}, "outside the file"},
 		"processing instruction": {map[string]string{IconFile: `<?xml-stylesheet href="https://x"?><svg xmlns="http://www.w3.org/2000/svg"/>`}, "processing instruction"},
