@@ -590,13 +590,14 @@ func realized(value json.RawMessage) []byte {
 			return value
 		}
 	}
-	// A disabled WireGuard interface or peer, or IPsec connection, renders nothing, names and descriptions are not
+	// A disabled WireGuard interface or peer, IPsec connection or OpenVPN instance renders nothing, names and descriptions are not
 	// rendered, and their secrets are compared in SameRealization: a reference keeps only its binding.
 	if raw, ok := d["vpn"]; ok {
 		var err error
 		var vpn struct {
 			WireGuard []map[string]json.RawMessage `json:"wireguard,omitempty"`
 			IPsec     []map[string]json.RawMessage `json:"ipsec,omitempty"`
+			OpenVPN   []map[string]json.RawMessage `json:"openvpn,omitempty"`
 		}
 		if json.Unmarshal(raw, &vpn) != nil {
 			return value
@@ -604,6 +605,7 @@ func realized(value json.RawMessage) []byte {
 		disabled := func(m map[string]json.RawMessage) bool { return string(m["enabled"]) != "true" }
 		vpn.WireGuard = slices.DeleteFunc(vpn.WireGuard, disabled)
 		vpn.IPsec = slices.DeleteFunc(vpn.IPsec, disabled)
+		vpn.OpenVPN = slices.DeleteFunc(vpn.OpenVPN, disabled)
 		secretBinding := func(raw json.RawMessage) json.RawMessage {
 			var ref secretReference
 			if json.Unmarshal(raw, &ref) != nil || ref.Secret == "" {
@@ -662,8 +664,15 @@ func realized(value json.RawMessage) []byte {
 				return value
 			}
 		}
+		for _, o := range vpn.OpenVPN {
+			delete(o, "name")
+			delete(o, "description")
+			if ref, has := o["passwordRef"]; has {
+				o["passwordRef"] = secretBinding(ref)
+			}
+		}
 		delete(d, "vpn")
-		if len(vpn.WireGuard)+len(vpn.IPsec) > 0 {
+		if len(vpn.WireGuard)+len(vpn.IPsec)+len(vpn.OpenVPN) > 0 {
 			if d["vpn"], err = json.Marshal(vpn); err != nil {
 				return value
 			}
@@ -771,6 +780,7 @@ func (s *Store) realizationInput(ctx context.Context, version *Version, held boo
 			result.CertificateKeys[id] = key
 		}
 		realizedIPsecSecrets(&state.Config, state.Secrets, certs, result.Secrets, addCertKey)
+		realizedOpenVPNSecrets(&state.Config, state.Secrets, certs, result.Secrets, addCertKey)
 		for i := range state.Config.Addons {
 			a := &state.Config.Addons[i]
 			if !a.Enabled {

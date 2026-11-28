@@ -24,6 +24,7 @@ import { InterfacesScreen } from './screens/InterfacesScreen';
 import { IPsecScreen } from './screens/IPsecScreen';
 import { Bell } from './screens/Marks';
 import { NatScreen } from './screens/NatScreen';
+import { OpenVPNScreen } from './screens/OpenVPNScreen';
 import { NotificationsScreen } from './screens/NotificationsScreen';
 import { PasswordDialog } from './screens/PasswordDialog';
 import { RolesScreen } from './screens/RolesScreen';
@@ -76,6 +77,7 @@ const pageTitles: Record<string, string> = {
   '/vpn/wireguard': 'WireGuard',
   '/vpn/ipsec': 'IPsec',
   '/services/upnp': 'UPnP & NAT-PMP',
+  '/vpn/openvpn': 'OpenVPN',
   '/changes': 'Review and apply',
   '/system/details': 'System details',
   '/system/certificates': 'Certificates',
@@ -244,6 +246,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
       items: [
         { to: '/vpn/wireguard', label: 'WireGuard', visible: canReadChanges || capabilities.has('vpn.read') },
         { to: '/vpn/ipsec', label: 'IPsec', visible: canReadChanges || capabilities.has('vpn.read') },
+        { to: '/vpn/openvpn', label: 'OpenVPN', visible: canReadChanges || capabilities.has('vpn.read') },
       ],
     },
     { label: 'Services', items: [{ to: '/services/upnp', label: 'UPnP & NAT-PMP', visible: canReadChanges }] },
@@ -308,6 +311,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
     ['/vpn/wireguard', <WireGuardScreen api={api} session={session} clientPrivateKeys={wgClientPrivateKeys} onClientPrivateKeysChange={setWgClientPrivateKeys} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/vpn/ipsec', <IPsecScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/services/upnp', <UpnpScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
+    ['/vpn/openvpn', <OpenVPNScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/diagnostics/traffic-flow', <TrafficFlowScreen api={api} session={session} onSessionLost={onSessionLost} />],
     ['/changes', <ChangesScreen api={api} session={session} state={changes.data} stateError={changes.error} connected={connected} onChanged={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/system/details', <SystemDetailsScreen system={system} api={api} canRename={capabilities.has('configuration.apply')} onSessionLost={onSessionLost} />],

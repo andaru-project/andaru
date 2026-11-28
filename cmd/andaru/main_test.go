@@ -209,6 +209,8 @@ func TestRealizeUsageErrors(t *testing.T) {
 		{"realize", "ipsec-ctl", "reload", "ips_00000001-0000-4000-8000-000000000001"}, {"realize", "ipsec-ctl", "initiate", "--all"},
 		{"realize", "ipsec-ctl", "terminate", "ips_1"},
 		{"realize", "upnp-status"}, {"realize", "upnp-status", "rel.json"}, {"realize", "upnp-ctl"}, {"realize", "upnp-ctl", "restart"},
+		{"realize", "openvpn-status"}, {"realize", "openvpn-status", "rel.json"}, {"realize", "openvpn-ctl", "disconnect", "ovpn0"},
+		{"realize", "openvpn-ctl", "kill", "ovpn0", "7"}, {"realize", "openvpn-ctl", "disconnect", "tun0", "7"}, {"realize", "openvpn-ctl", "disconnect", "ovpn0", "07"},
 	} {
 		var out, diagnostics bytes.Buffer
 		if code := run(context.Background(), args, strings.NewReader(""), &out, &diagnostics); code != 2 || out.Len() != 0 || diagnostics.Len() == 0 {

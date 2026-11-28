@@ -304,11 +304,14 @@ func (s *Store) PKICertificateAuthorities(ctx context.Context) (result []PKIObje
 // CertificateConsumer is one service's binding to a certificate: the management web server, or an add-on's
 // certificate-reference setting.
 type CertificateConsumer struct {
-	// Kind is "management", "addon" or "ipsec" (an enabled connection's local certificate).
+	// Kind is "management", "addon", "ipsec" or "openvpn" (an enabled connection's or instance's certificate), or
+	// "ipsec-ca" or "openvpn-ca", whose CertificateID names a CA.
 	Kind string
 	// AddonID is the add-on's catalog ID, and Setting the name of its certificate-reference setting.
 	AddonID, Setting string
 	CertificateID    string
+	// Ifname is an OpenVPN instance's interface.
+	Ifname string
 }
 
 // CertificateMaterial is a certificate as the saved head holds it now, with its private key.
@@ -348,6 +351,15 @@ func (s *Store) CertificateBindings(ctx context.Context, live Version) (consumer
 					consumers = append(consumers, CertificateConsumer{Kind: "ipsec-ca", CertificateID: c.Auth.CAID})
 				}
 			}
+			for _, o := range state.Config.VPN.OpenVPN {
+				if !o.Enabled {
+					continue
+				}
+				if o.CertID != "" {
+					consumers = append(consumers, CertificateConsumer{Kind: "openvpn", CertificateID: o.CertID, Ifname: o.Ifname})
+				}
+				consumers = append(consumers, CertificateConsumer{Kind: "openvpn-ca", CertificateID: o.CAID, Ifname: o.Ifname})
+			}
 			return nil
 		})
 		if err != nil {
@@ -365,7 +377,7 @@ func (s *Store) CertificateBindings(ctx context.Context, live Version) (consumer
 			cas[state.Config.PKI.CAs[i].ID] = &state.Config.PKI.CAs[i]
 		}
 		for _, c := range consumers {
-			if c.Kind == "ipsec-ca" {
+			if c.Kind == "ipsec-ca" || c.Kind == "openvpn-ca" {
 				if ca, ok := cas[c.CertificateID]; ok {
 					material[c.CertificateID] = CertificateMaterial{Name: ca.Name, CertPEM: ca.CertPEM}
 				}

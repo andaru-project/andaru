@@ -46,6 +46,8 @@ type CertSync struct {
 	// IPsec are the IPsec connections' certificates and keys, by path under /run/andaru-ipsec
 	// (x509/<id>.pem, private/<id>.key).
 	IPsec map[string]string `json:"ipsec,omitempty"`
+	// OpenVPN are, by interface name, each instance's ca.crt, cert.crt and cert.key.
+	OpenVPN map[string]map[string]string `json:"openvpn,omitempty"`
 }
 
 // CertPair is a PEM certificate, its chain appended, and its private key.
@@ -87,6 +89,13 @@ func (s CertSync) Validate() error {
 			return fmt.Errorf("cert-sync: invalid IPsec credential %q", name)
 		}
 	}
+	for ifname, files := range s.OpenVPN {
+		for name := range files {
+			if !validOpenVPNIfname.MatchString(ifname) || !slices.Contains([]string{"ca.crt", "cert.crt", "cert.key"}, name) {
+				return fmt.Errorf("cert-sync: invalid OpenVPN credential %q", ifname+"/"+name)
+			}
+		}
+	}
 	return nil
 }
 
@@ -120,7 +129,7 @@ func (r Realizer) SyncCertificates(ctx context.Context, s CertSync) error {
 			return err
 		}
 	}
-	return errors.Join(r.syncWebCertificate(ctx, s.Web, s.KeepWeb), r.syncAddonCertificates(s.Addons), r.syncIPsecCertificates(ctx, s.IPsec))
+	return errors.Join(r.syncWebCertificate(ctx, s.Web, s.KeepWeb), r.syncAddonCertificates(s.Addons), r.syncIPsecCertificates(ctx, s.IPsec), r.syncOpenVPNCertificates(ctx, s.OpenVPN))
 }
 
 func (r Realizer) syncWebCertificate(ctx context.Context, pair *CertPair, keepWeb bool) error {

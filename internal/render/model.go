@@ -161,6 +161,7 @@ type declaration struct {
 	PKI              struct {
 		CAs          []certificate `json:"cas"`
 		Certificates []certificate `json:"certificates"`
+		TLSCryptKeys []tlsCryptKey `json:"tlsCryptKeys"`
 	} `json:"pki"`
 	ACME struct {
 		Orders []acmeOrder `json:"orders"`
@@ -169,6 +170,7 @@ type declaration struct {
 	VPN    struct {
 		WireGuard []wireguardInterface `json:"wireguard"`
 		IPsec     []ipsecConnection    `json:"ipsec"`
+		OpenVPN   []openvpnInstance    `json:"openvpn"`
 	} `json:"vpn"`
 	UPnP *upnpService `json:"upnp"`
 }
@@ -294,7 +296,7 @@ type Input struct {
 	Declaration  json.RawMessage
 	Secrets      map[string]string
 	AddonSecrets map[string]map[string]string
-	// CertificateKeys are the private keys of the certificates enabled add-ons and IPsec connections name, by
+	// CertificateKeys are the private keys of the certificates enabled add-ons, IPsec connections and OpenVPN instances name, by
 	// certificate ID.
 	CertificateKeys map[string]string
 	Catalog         *addon.Catalog

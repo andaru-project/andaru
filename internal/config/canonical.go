@@ -191,6 +191,13 @@ func normalizeDeclaration(d *declaration) {
 	for i := range d.VPN.IPsec {
 		canonicalizeIPsec(&d.VPN.IPsec[i])
 	}
+	if len(d.VPN.OpenVPN) == 0 {
+		d.VPN.OpenVPN = nil
+	}
+	slices.SortFunc(d.VPN.OpenVPN, func(a, b openvpnInstance) int { return strings.Compare(a.ID, b.ID) })
+	for i := range d.VPN.OpenVPN {
+		canonicalizeOpenVPN(&d.VPN.OpenVPN[i])
+	}
 	slices.SortFunc(d.PKI.CAs, func(a, b pkiCA) int { return strings.Compare(a.ID, b.ID) })
 	slices.SortFunc(d.PKI.Certificates, func(a, b pkiCertificate) int { return strings.Compare(a.ID, b.ID) })
 	slices.SortFunc(d.PKI.TLSCryptKeys, func(a, b tlsCryptKey) int { return strings.Compare(a.ID, b.ID) })

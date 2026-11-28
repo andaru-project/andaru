@@ -260,15 +260,18 @@ func KeptDeclaration(body []byte) (RestoreDocuments, error) {
 		// The copy keeps WireGuard and pre-shared-key or EAP IPsec up, for remote access to a recovered host: each
 		// secret reference loses its view state, and one the copy does not hold (a disabled interface's, peer's or
 		// connection's) is left unresolved. A connection that names a certificate or CA goes with the PKI, and so do
-		// the routes through it.
+		// the routes through it. Every OpenVPN instance names a CA, so none is kept.
 		if raw, ok := d["vpn"]; ok {
 			var vpn struct {
 				WireGuard []map[string]any `json:"wireguard,omitempty"`
 				IPsec     []map[string]any `json:"ipsec,omitempty"`
+				OpenVPN   []map[string]any `json:"openvpn,omitempty"`
 			}
 			if err := json.Unmarshal(raw, &vpn); err != nil {
 				return RestoreDocuments{}, err
 			}
+			droppedOpenVPN := len(vpn.OpenVPN) > 0
+			vpn.OpenVPN = nil
 			reference := func(parent map[string]any, field, kind string) {
 				view, ok := parent[field].(map[string]any)
 				if !ok {
@@ -317,7 +320,7 @@ func KeptDeclaration(body []byte) (RestoreDocuments, error) {
 			if d["vpn"], err = json.Marshal(vpn); err != nil {
 				return RestoreDocuments{}, err
 			}
-			if raw, ok := d["routes"]; ok && len(dropped) > 0 {
+			if raw, ok := d["routes"]; ok && (len(dropped) > 0 || droppedOpenVPN) {
 				var routes []map[string]any
 				if err := json.Unmarshal(raw, &routes); err != nil {
 					return RestoreDocuments{}, err
@@ -325,7 +328,7 @@ func KeptDeclaration(body []byte) (RestoreDocuments, error) {
 				routes = slices.DeleteFunc(routes, func(r map[string]any) bool {
 					t, _ := r["target"].(map[string]any)
 					id, _ := t["id"].(string)
-					return t["kind"] == "ipsec" && dropped[id]
+					return t["kind"] == "ipsec" && dropped[id] || t["kind"] == "openvpn"
 				})
 				if d["routes"], err = json.Marshal(routes); err != nil {
 					return RestoreDocuments{}, err

@@ -46,10 +46,10 @@ func (r *renderer) wireguards() []wireguardInterface {
 	return out
 }
 
-// taken says a device of another kind than the one Andaru makes for a tunnel already has the name.
-func (r *renderer) taken(name, kind string) bool {
+// taken says a device of another kind than those Andaru makes for a tunnel already has the name.
+func (r *renderer) taken(name string, kinds ...string) bool {
 	for _, l := range r.in.Links {
-		if l.Name == name && l.Kind != kind {
+		if l.Name == name && !slices.Contains(kinds, l.Kind) {
 			return true
 		}
 	}

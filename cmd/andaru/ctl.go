@@ -45,7 +45,7 @@ var applyIDPattern = regexp.MustCompile(`^[1-9][0-9]{0,8}$`)
 // errUsage marks a usage error; its text is never printed, the caller prints the command's usage.
 var errUsage = errors.New("invalid arguments")
 
-var collections = []string{"links", "segments", "zones", "aliases/addresses", "aliases/ports", "dhcp", "dhcp6", "virtualAddresses", "notifications/channels", "rules", "nat/port-forwards", "nat/one-to-one", "routes", "vpn/wireguard", "vpn/ipsec"}
+var collections = []string{"links", "segments", "zones", "aliases/addresses", "aliases/ports", "dhcp", "dhcp6", "virtualAddresses", "notifications/channels", "rules", "nat/port-forwards", "nat/one-to-one", "routes", "vpn/wireguard", "vpn/ipsec", "vpn/openvpn"}
 
 // singletons are the configuration objects that exist at most once and have no ID.
 var singletons = []string{"management", "nat/outbound", "dns", "upnp"}
@@ -64,7 +64,7 @@ func validChanged(item config.ChangedView) bool {
 		if item.ID == item.Collection {
 			return validVersion(item.Version) && item.Version != "0"
 		}
-	case "links", "segments", "zones", "aliases.addresses", "aliases.ports", "dhcp", "dhcp6", "virtualAddresses", "notifications.channels", "roles", "routes", "vpn.wireguard", "vpn.ipsec":
+	case "links", "segments", "zones", "aliases.addresses", "aliases.ports", "dhcp", "dhcp6", "virtualAddresses", "notifications.channels", "roles", "routes", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn":
 	default:
 		return false
 	}
