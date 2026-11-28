@@ -75,7 +75,7 @@ precisely, without trusting `ct status dnat` alone (a port forward whose filter 
 
 **Static port forwards win.** Andaru's NAT chain runs before miniupnpd's, so a static forward always takes its port.
 miniupnpd is also told: the rendered ACL starts with a `deny` line for every external port an enabled IPv4 port
-forward on the uplink's zone takes, every port an enabled accept rule from that zone (or from any network) opens on the
+forward on the uplink's zone takes, every port an enabled accept rule from that zone (or from any network, whatever source addresses it names) opens on the
 firewall, the WireGuard listen ports and IPsec's NAT-T port 4500, so a client asking for one gets an error instead of a
 mapping that never receives traffic or that takes the firewall's own service. miniupnpd's permissions name no protocol,
 so a TCP-only port is denied to UDP mappings too. A static forward on the same

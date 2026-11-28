@@ -66,21 +66,23 @@ func TestUPnPPublicAddressOfAStaticUplink(t *testing.T) {
 	}
 }
 
-// A rule opening every port from any network takes every port: the render says why nothing maps. One narrowed to
-// inside sources takes none.
+// A rule opening every port from any network takes every port, sources named or not: the render says why nothing
+// maps. One narrowed to an inside zone takes none.
 func TestUPnPRuleTakingEveryPort(t *testing.T) {
-	rule := func(addresses []any) func(map[string]any) {
+	rule := func(zones, addresses []any) func(map[string]any) {
 		return func(d map[string]any) {
 			withUPnP(d)
 			d["rules"] = []any{map[string]any{"id": "rul_00000009-0000-4000-8000-000000000009", "name": "all", "enabled": true, "action": "accept",
-				"from": map[string]any{"zones": []any{}, "addresses": addresses}, "to": map[string]any{"zones": []any{"zon_firewall"}, "addresses": []any{}}, "ports": []any{}, "log": false}}
+				"from": map[string]any{"zones": zones, "addresses": addresses}, "to": map[string]any{"zones": []any{"zon_firewall"}, "addresses": []any{}}, "ports": []any{}, "log": false}}
 		}
 	}
-	r := render(t, change(t, fixture(t, "wireguard"), rule([]any{})))
-	if !strings.Contains(upnpConf(t, r), "deny 1-65535 ") || !strings.Contains(golden(r), "UPNP_NO_PORTS") {
-		t.Fatalf("%s", golden(r))
+	for _, addresses := range [][]any{{}, {"203.0.113.7/32"}} {
+		r := render(t, change(t, fixture(t, "wireguard"), rule([]any{}, addresses)))
+		if !strings.Contains(upnpConf(t, r), "deny 1-65535 ") || !strings.Contains(golden(r), "UPNP_NO_PORTS") {
+			t.Fatalf("%v: %s", addresses, golden(r))
+		}
 	}
-	r = render(t, change(t, fixture(t, "wireguard"), rule([]any{"192.0.2.0/24"})))
+	r := render(t, change(t, fixture(t, "wireguard"), rule([]any{"zon_00000002-0000-4000-8000-000000000002"}, []any{"192.0.2.0/24"})))
 	if strings.Contains(upnpConf(t, r), "deny 1-65535 ") || strings.Contains(golden(r), "UPNP_NO_PORTS") {
 		t.Fatalf("%s", golden(r))
 	}

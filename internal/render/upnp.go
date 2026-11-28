@@ -217,9 +217,9 @@ func (r *renderer) upnpTaken() []string {
 		}
 	}
 	for _, rule := range r.d.Rules {
-		// From any network means the uplink too, unless sources narrow it: those are taken to be inside hosts.
+		// From any network means the uplink too, even with sources named: the rule matches on every interface.
 		from := rule.From
-		uplink := slices.Contains(from.Zones, ext.Zone) || len(from.Zones) == 0 && len(from.Addresses) == 0
+		uplink := slices.Contains(from.Zones, ext.Zone) || len(from.Zones) == 0
 		if !rule.Enabled || rule.Action != "accept" || !slices.Contains(rule.To.Zones, firewallZone) || !uplink {
 			continue
 		}
