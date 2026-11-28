@@ -3,21 +3,18 @@ package web
 import (
 	"net/http"
 	"path"
+
+	"github.com/andaru-project/andaru/internal/engine"
 )
 
-const (
-	appCSP = "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'"
-	// Add-on icons are SVG documents that may use inline styles. Browsers enforce every CSP a response
-	// carries, so the app policy here would block them; the icon gets the engine's sandboxed policy instead.
-	addonIconCSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
-)
+const appCSP = "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'"
 
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		header := w.Header()
 		csp := appCSP
 		if ok, _ := path.Match("/api/v1/addons/*/icon.svg", r.URL.Path); ok {
-			csp = addonIconCSP
+			csp = engine.AddonIconCSP // add-on icons are SVG with inline styles, which appCSP would block
 		}
 		header.Set("Content-Security-Policy", csp)
 		header.Set("Strict-Transport-Security", "max-age=31536000")

@@ -68,6 +68,10 @@ type addonsAPI struct {
 	stageSeq uint64
 }
 
+// AddonIconCSP is the policy for catalog add-on icons. The public web proxy sends the same string in place
+// of its application policy, because browsers enforce every policy a response carries.
+const AddonIconCSP = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; sandbox"
+
 func newAddonsAPI(catalog *addon.Catalog, store addonSnapshotReader, stateDir, root string, origins []string, runner realizeRunner, coordinator *securityCoordinator) *addonsAPI {
 	return &addonsAPI{
 		catalog:     catalog,
@@ -654,7 +658,7 @@ func handleIcon(w http.ResponseWriter, r *http.Request, m *addon.Manifest) {
 	}
 	// The catalog validated the SVG; this policy keeps it inert even when opened directly.
 	w.Header().Set("Content-Type", "image/svg+xml")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+	w.Header().Set("Content-Security-Policy", AddonIconCSP)
 	// Unlike the rest of the API, an icon may be cached, revalidated by its content hash once the catalog changes.
 	sum := sha256.Sum256(icon)
 	w.Header().Set("Cache-Control", "private, no-cache")

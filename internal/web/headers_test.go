@@ -4,12 +4,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/andaru-project/andaru/internal/engine"
 )
 
 func TestSecurityHeadersGiveAddonIconsTheirOwnPolicy(t *testing.T) {
 	h := securityHeaders(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	for target, want := range map[string]string{
-		"/api/v1/addons/tailscale/icon.svg":  addonIconCSP,
+		"/api/v1/addons/tailscale/icon.svg":  engine.AddonIconCSP,
 		"/api/v1/addons/tailscale/changelog": appCSP,
 		"/api/v1/addons/a/b/icon.svg":        appCSP,
 		"/addons/tailscale/icon.svg":         appCSP,

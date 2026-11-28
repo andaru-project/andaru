@@ -502,7 +502,7 @@ func TestAddonsAPIChangelogAndIcon(t *testing.T) {
 	}
 	rec = get(full, "/api/v1/addons/sample/icon.svg")
 	if rec.Code != http.StatusOK || rec.Body.String() != svg || rec.Header().Get("Content-Type") != "image/svg+xml" ||
-		rec.Header().Get("Content-Security-Policy") != "default-src 'none'; style-src 'unsafe-inline'; sandbox" {
+		rec.Header().Get("Content-Security-Policy") != "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; sandbox" {
 		t.Fatalf("icon = %d %q %v", rec.Code, rec.Body.String(), rec.Header())
 	}
 	etag := rec.Header().Get("ETag")
