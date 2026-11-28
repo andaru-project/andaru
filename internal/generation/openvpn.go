@@ -170,8 +170,13 @@ func (r Realizer) syncOpenVPNCertificates(ctx context.Context, instances map[str
 			continue
 		}
 		// try-restart leaves a stopped instance stopped: it reads the files when it next starts.
-		// --no-block: a client restarting toward an unreachable server never becomes ready, and this holds the lock.
-		if _, err := r.Run(ctx, "/usr/bin/systemctl", "try-restart", "--no-block", openvpnUnitName(name)); err != nil {
+		// A server is ready once it listens, so its restart is waited for and a failed one kept for the next sync. A
+		// client is ready only once connected, which may never be while this holds the lock: its restart is queued.
+		args := []string{"try-restart", openvpnUnitName(name)}
+		if conf, err := os.ReadFile(dir + "openvpn.conf"); err == nil && slices.Contains(strings.Split(string(conf), "\n"), "client") {
+			args = []string{"try-restart", "--no-block", openvpnUnitName(name)}
+		}
+		if _, err := r.Run(ctx, "/usr/bin/systemctl", args...); err != nil {
 			errs = append(errs, fmt.Errorf("restart %s: %w", openvpnUnitName(name), err))
 			continue
 		}

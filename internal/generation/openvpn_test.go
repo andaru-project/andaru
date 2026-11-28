@@ -136,7 +136,7 @@ func TestOpenVPNCertificateSync(t *testing.T) {
 		t.Fatalf("unchanged or unrealized: %q", got)
 	}
 	sync.OpenVPN["ovpn0"] = map[string]string{"cert.key": "NEW\n", "cert.crt": "CERT\n"}
-	b.net.fail = "systemctl try-restart --no-block " + ovpnUnit0
+	b.net.fail = "systemctl try-restart " + ovpnUnit0
 	if err := b.r.SyncCertificates(t.Context(), sync); err == nil {
 		t.Fatal("a failed restart is no error")
 	}
@@ -149,7 +149,7 @@ func TestOpenVPNCertificateSync(t *testing.T) {
 	if err := b.r.SyncCertificates(t.Context(), sync); err != nil {
 		t.Fatal(err)
 	}
-	if got := b.openvpnCommands(from); !slices.Equal(got, []string{"systemctl try-restart --no-block " + ovpnUnit0}) || b.exists(openvpnDir+"ovpn0.restart-pending") {
+	if got := b.openvpnCommands(from); !slices.Equal(got, []string{"systemctl try-restart " + ovpnUnit0}) || b.exists(openvpnDir+"ovpn0.restart-pending") {
 		t.Fatalf("retry: %q", got)
 	}
 	// The next apply renders the files cert-sync placed: the instance, already running on them, is not restarted.
@@ -162,6 +162,19 @@ func TestOpenVPNCertificateSync(t *testing.T) {
 	}
 	if got := b.openvpnCommands(from); slices.Contains(got, "systemctl stop "+ovpnUnit0) {
 		t.Fatalf("restarted again after cert-sync: %q", got)
+	}
+	// A client's restart is queued: it is ready only once connected.
+	client := instance("client\ndev ovpn0\n")
+	if err := b.applyConfirmed(client); err != nil {
+		t.Fatal(err)
+	}
+	from = len(b.net.argv)
+	sync.OpenVPN["ovpn0"] = map[string]string{"cert.key": "NEWER\n"}
+	if err := b.r.SyncCertificates(t.Context(), sync); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.openvpnCommands(from); !slices.Equal(got, []string{"systemctl try-restart --no-block " + ovpnUnit0}) {
+		t.Fatalf("client: %q", got)
 	}
 	for _, bad := range []CertSync{{OpenVPN: map[string]map[string]string{"ovpn0": {"openvpn.conf": "x"}}}, {OpenVPN: map[string]map[string]string{"../x": {"cert.key": "x"}}}} {
 		if err := bad.Validate(); err == nil {

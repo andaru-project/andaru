@@ -177,6 +177,9 @@ func TestOpenVPNValidation(t *testing.T) {
 	}
 	refusedAt(t, openvpnFixture(t, ovpnServer(map[string]any{"clientOverrides": behind("a", "10.50.0.0/24")}),
 		merge(second, map[string]any{"clientOverrides": behind("b", "10.50.0.0/16")})), "/vpn/openvpn/1/clientOverrides/0/remoteSubnets/0")
+	// A disabled server's networks route nowhere, whichever comes first.
+	accepted(t, openvpnFixture(t, ovpnServer(map[string]any{"clientOverrides": behind("a", "10.50.0.0/24")}),
+		merge(second, map[string]any{"enabled": false, "clientOverrides": behind("b", "10.50.0.0/16")})))
 	// The same port over the other protocol, or on a disabled server, does not collide.
 	accepted(t, openvpnFixture(t, ovpnServer(nil), merge(second, map[string]any{"port": 1194, "protocol": "tcp"})))
 	accepted(t, openvpnFixture(t, ovpnServer(nil), merge(second, map[string]any{"port": 1194, "enabled": false, "tunnelNetwork4": "10.8.0.0/24"})))

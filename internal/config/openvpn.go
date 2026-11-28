@@ -267,7 +267,7 @@ func validateOpenVPN(d *declaration) []FieldError {
 				case x.Addr().Is6() && !pool6.IsValid():
 					// Without server-ipv6 clients have no IPv6 tunnel address to route through.
 					bad(fp, "An IPv6 prefix needs the server's IPv6 tunnel network.")
-				case behind && (slices.ContainsFunc(routed, x.Overlaps) || slices.ContainsFunc(subnets, x.Overlaps) || pool4.IsValid() && x.Overlaps(pool4) || pool6.IsValid() && x.Overlaps(pool6)):
+				case behind && o.Enabled && (slices.ContainsFunc(routed, x.Overlaps) || slices.ContainsFunc(subnets, x.Overlaps) || pool4.IsValid() && x.Overlaps(pool4) || pool6.IsValid() && x.Overlaps(pool6)):
 					bad(fp, "Another client's networks, a segment's network or the tunnel network overlap this prefix.")
 				}
 				seen[x] = true

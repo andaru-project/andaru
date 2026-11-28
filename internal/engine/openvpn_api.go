@@ -255,10 +255,12 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 	if err != nil {
 		return "", "STORE_UNAVAILABLE", "The server's certificate cannot be read."
 	}
-	if cn := certificateCN(server.CertPEM); profileCN.MatchString(cn) {
+	// A certificate without a common name (SAN only) cannot be pinned by name; remote-cert-tls still applies.
+	switch cn := certificateCN(server.CertPEM); {
+	case profileCN.MatchString(cn):
 		fmt.Fprintf(&b, "verify-x509-name %q name\n", cn)
-	} else {
-		return "", "SERVER_NAME_UNSUPPORTED", "The server certificate's common name cannot be pinned in a profile; use one of letters, digits, spaces and _ . @ -."
+	case cn != "":
+		return "", "SERVER_NAME_UNSUPPORTED", "The server certificate's common name has characters other than printable ASCII, which a profile cannot pin."
 	}
 	if certID != "" {
 		cert, err := a.store.PKIObject(ctx, "pki.certificates", certID)
@@ -293,8 +295,9 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 	return b.String(), "", ""
 }
 
-// profileCN is a common name verify-x509-name takes, quoted, as one word.
-var profileCN = regexp.MustCompile(`^[A-Za-z0-9_.@ -]{1,64}$`)
+// profileCN is a common name verify-x509-name takes quoted: printable ASCII, where %q escapes only " and \ as
+// OpenVPN's parser reads them.
+var profileCN = regexp.MustCompile(`^[ -~]{1,64}$`)
 
 // certificateCN is a PEM certificate's subject common name, "" when it has none or does not parse.
 func certificateCN(certPEM string) string {

@@ -103,7 +103,8 @@ function stateBadge(item: OpenVPNStatusItem | undefined, loaded: boolean, loadin
   if (!loaded) return loading ? { color: 'gray', label: 'Loading…' } : { color: 'orange', label: 'Status unavailable' };
   if (!item?.applied) return { color: 'yellow', label: 'Not applied' };
   // A client is activating until it connects: its connection state says why it has not yet.
-  const connecting = item.role === 'client' && item.activeState === 'activating';
+  // Without a state the daemon did not answer: it is restarting after a failure, not connecting.
+  const connecting = item.role === 'client' && item.activeState === 'activating' && Boolean(item.state);
   if (item.activeState !== 'active' && !connecting) return { color: item.activeState === 'failed' ? 'red' : 'gray', label: `Service ${item.activeState}` };
   if (item.role === 'client') {
     return item.state === 'CONNECTED' ? { color: 'green', label: 'Connected' } : { color: 'blue', label: item.state ? item.state.toLowerCase().replaceAll('_', ' ') : 'Connecting' };
