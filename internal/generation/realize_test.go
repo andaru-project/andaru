@@ -211,7 +211,7 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 		if !f.upnp {
 			return nil, errors.New("inactive")
 		}
-	case command == "systemctl start andaru-upnp.service" || command == "systemctl restart andaru-upnp.service":
+	case command == "systemctl start --no-block andaru-upnp.service" || command == "systemctl restart --no-block andaru-upnp.service":
 		f.upnp = true
 	case command == "systemctl stop andaru-upnp.service":
 		f.upnp = false

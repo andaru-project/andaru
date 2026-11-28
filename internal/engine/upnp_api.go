@@ -54,13 +54,9 @@ func (a *upnpAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // clearMappings restarts a running miniupnpd, which drops every mapping; it is audited.
 func (a *upnpAPI) clearMappings(w http.ResponseWriter, r *http.Request) {
-	status, err := a.runtime(r.Context())
-	if err != nil {
-		slog.ErrorContext(r.Context(), "UPnP status unavailable", "error", err)
-		writeError(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", "The UPnP status is unavailable; inspect the engine journal.")
-		return
-	}
-	if !status.ServiceActive {
+	// An unreadable mapping list is no reason not to restart: the restart rebuilds miniupnpd's table, and the verb
+	// checks again that miniupnpd runs.
+	if status, err := a.runtime(r.Context()); err == nil && !status.ServiceActive {
 		writeError(w, r, http.StatusConflict, "UPNP_NOT_RUNNING", "miniupnpd is not running; apply an enabled UPnP service first.")
 		return
 	}
@@ -89,7 +85,7 @@ func (a *upnpAPI) clearMappings(w http.ResponseWriter, r *http.Request) {
 
 // runtime asks andaru realize for miniupnpd's state, through a file of the engine's own in its state directory.
 func (a *upnpAPI) runtime(ctx context.Context) (generation.UPnPStatus, error) {
-	status := generation.UPnPStatus{Mappings: []generation.UPnPMapping{}}
+	var status generation.UPnPStatus
 	if a.status == nil || a.stateDir == "" {
 		return status, errors.New("no realizer")
 	}

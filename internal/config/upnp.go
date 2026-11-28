@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -39,33 +38,20 @@ type upnpRule struct {
 	Description string `json:"description,omitempty"`
 }
 
-// ipv4Uplink says whether a segment reaches out over IPv4: a static gateway, DHCPv4 or a PPPoE link.
+// ipv4Uplink says whether a segment reaches out over IPv4: a static gateway, DHCPv4 or a PPPoE link that takes IPv4.
 func ipv4Uplink(d *declaration, s segment) bool {
 	i := slices.IndexFunc(d.Links, func(l link) bool { return l.ID == s.Link })
-	return s.Addressing.IPv4.Gateway != "" || s.Addressing.IPv4.Mode == "dhcp" || i >= 0 && d.Links[i].Kind == "pppoe"
+	return s.Addressing.IPv4.Gateway != "" || s.Addressing.IPv4.Mode == "dhcp" || i >= 0 && d.Links[i].Kind == "pppoe" && s.Addressing.IPv4.Mode != "none"
 }
 
-// anyUplink is renderer.uplink's test: an uplink of either family.
+// anyUplink is renderer.uplink's IPv4 test plus an IPv6 uplink: a segment that reaches out in either family.
 func anyUplink(d *declaration, s segment) bool {
 	v6 := s.Addressing.IPv6
 	return ipv4Uplink(d, s) || v6.Gateway != "" || v6.Mode == "dhcp6" || v6.Mode == "slaac"
 }
 
-// parsePortSpan reads "N" or "N-M" within 1..65535, first not after last.
-func parsePortSpan(s string) (first, last int, ok bool) {
-	a, b, isRange := strings.Cut(s, "-")
-	first, e1 := strconv.Atoi(a)
-	last, e2 := first, error(nil)
-	if isRange {
-		last, e2 = strconv.Atoi(b)
-	}
-	if e1 != nil || e2 != nil || first < 1 || last > 65535 || first > last || strconv.Itoa(first) != a || isRange && strconv.Itoa(last) != b {
-		return 0, 0, false
-	}
-	return first, last, true
-}
-
-// validateUPnP refuses a UPnP service that cannot work: miniupnpd would refuse it or never map a port.
+// validateUPnP refuses a UPnP service that cannot work: miniupnpd would refuse it or never map a port. A disabled
+// service renders nothing, so it keeps only its references and its own syntax, and never blocks other saves.
 func validateUPnP(d *declaration) []FieldError {
 	var out []FieldError
 	bad := func(path, msg string) {
@@ -88,40 +74,40 @@ func validateUPnP(d *declaration) []FieldError {
 	switch {
 	case !extOK:
 		bad("/upnp/externalSegment", "Expected an existing segment.")
+	case !u.Enabled:
 	case !ipv4Uplink(d, ext):
 		bad("/upnp/externalSegment", "Expected an IPv4 uplink: a segment with an IPv4 gateway, DHCPv4 or a PPPoE link.")
 	case u.ExternalAddress == "" && u.STUN == nil:
 		// miniupnpd turns port mapping off on a private external address; a dynamic one is only known at runtime.
-		for _, p := range ownAddresses(d, ext.ID) {
-			if !publicIPv4(p.Addr()) {
-				bad("/upnp/externalSegment", "This uplink's address is private, on which miniupnpd maps no port. Set the public address it is reached on, or a STUN server.")
-				break
-			}
+		if own := ownAddresses(d, ext.ID); len(own) > 0 && !slices.ContainsFunc(own, func(p netip.Prefix) bool { return publicIPv4(p.Addr()) }) {
+			bad("/upnp/externalSegment", "This uplink's address is private, on which miniupnpd maps no port. Set the public address it is reached on, or a STUN server.")
 		}
 	}
 	var listen []netip.Prefix
 	for j, id := range u.ListenSegments {
 		p := fmt.Sprintf("/upnp/listenSegments/%d", j)
 		s, ok := segmentByID(id)
+		own := ownAddresses(d, id)
 		switch {
 		case slices.Contains(u.ListenSegments[:j], id):
 			bad(p, "This segment is listed twice.")
 		case !ok:
 			bad(p, "Expected an existing segment.")
+		case !u.Enabled:
 		case id == u.ExternalSegment:
 			bad(p, "The external segment cannot also listen: clients ask from the LAN side.")
 		case anyUplink(d, s):
 			bad(p, "An uplink cannot listen: UPnP and NAT-PMP answer the LAN side only.")
-		case len(ownAddresses(d, id)) == 0:
+		case len(own) == 0:
 			bad(p, "Expected a segment with a static IPv4 address, which miniupnpd listens on.")
 		default:
-			for _, a := range ownAddresses(d, id) {
+			for _, a := range own {
 				listen = append(listen, a.Masked())
 			}
 		}
 	}
 	if u.ExternalAddress != "" {
-		if a, err := netip.ParseAddr(u.ExternalAddress); err != nil || !a.Is4() || !publicIPv4(a) {
+		if a, err := netip.ParseAddr(u.ExternalAddress); err != nil || !publicIPv4(a) {
 			bad("/upnp/externalAddress", "Expected a public IPv4 address: miniupnpd maps no port on a private one.")
 		}
 		if u.STUN != nil {
@@ -129,11 +115,8 @@ func validateUPnP(d *declaration) []FieldError {
 		}
 	}
 	if u.STUN != nil {
-		if a, err := netip.ParseAddr(u.STUN.Host); err == nil {
-			if !a.Is4() {
-				bad("/upnp/stun/host", "Expected a host name or an IPv4 address.")
-			}
-		} else if !searchDomain.MatchString(u.STUN.Host) {
+		host := strings.ToLower(u.STUN.Host)
+		if a, err := netip.ParseAddr(host); err == nil && !a.Is4() || err != nil && !searchDomain.MatchString(host) {
 			bad("/upnp/stun/host", "Expected a host name or an IPv4 address.")
 		}
 	}
@@ -146,7 +129,7 @@ func validateUPnP(d *declaration) []FieldError {
 		} else if r.Action == "allow" && slices.ContainsFunc(listen, prefix.Overlaps) {
 			allows = true
 		}
-		if _, _, ok := parsePortSpan(r.Ports); !ok {
+		if _, _, ok := portSpan(r.Ports); !ok {
 			bad(p+"/ports", "Expected a port or a range, such as 1024-65535.")
 		}
 		if invalidText(r.Description, true) {
@@ -181,14 +164,17 @@ func publicIPv4(a netip.Addr) bool {
 	return true
 }
 
-// canonicalizeUPnP fills the defaults: secure mode on, listen segments in ID order.
+// canonicalizeUPnP fills the defaults (secure mode on, STUN port 3478) and orders the listen segments by ID.
 func canonicalizeUPnP(u *upnpService) {
 	if u.SecureMode == nil {
 		secure := true
 		u.SecureMode = &secure
 	}
 	slices.Sort(u.ListenSegments)
-	if u.STUN != nil && u.STUN.Port == 0 {
-		u.STUN.Port = 3478
+	if u.STUN != nil {
+		u.STUN.Host = strings.ToLower(u.STUN.Host)
+		if u.STUN.Port == 0 {
+			u.STUN.Port = 3478
+		}
 	}
 }

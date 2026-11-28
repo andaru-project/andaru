@@ -210,7 +210,7 @@ func (r *renderer) filterChains() {
 	}
 	input = append(input, r.wireguardListeners()...)
 	input = append(input, r.ipsecListeners()...)
-	upnpInput, upnpForward, upnpMarkLine := r.upnpFilter()
+	upnpInput, upnpForward, upnpMarkLine := r.upnpFilter(len(reqids) > 0)
 	input = append(input, upnpInput...)
 	// While an HTTP-01 challenge runs, the engine fills acme_http01_active with its segments' interfaces: port 80 to
 	// the firewall there goes to andaru-outbound's responder. Empty, it redirects nothing.
@@ -246,6 +246,8 @@ func (r *renderer) filterChains() {
 			f.set("virtual_4", "ipv4_addr", flags, v, "")
 		}
 	}
+	// Last: only a connection no rule above translated may be miniupnpd's.
+	prerouting = append(prerouting, upnpMarkLine...)
 	allPolicyReqids := slices.Sorted(maps.Values(reqids))
 	// Tag decrypted policy-based IPsec packets before port-forward translation/acceptance and user rules so
 	// interface-based uplink matches never apply to policy-based tunnels.
@@ -257,8 +259,6 @@ func (r *renderer) filterChains() {
 		}
 		input = append(input, inTag)
 	}
-	// Last: only a connection no rule above translated may be miniupnpd's.
-	prerouting = append(prerouting, upnpMarkLine...)
 	// A forward's own rule comes before the rules, so no later rule can shadow it.
 	input = append(input, boundInput...)
 	// The clamp comes first: conntrack counts a SYN-ACK as established, and the accept would skip it.

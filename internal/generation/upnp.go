@@ -3,6 +3,7 @@ package generation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -15,7 +16,9 @@ const (
 )
 
 // upnp starts miniupnpd on the generation's file, restarts it only when the file changed, so an unrelated apply keeps
-// its mappings, and stops it when the file goes; its unit removes miniupnpd's table as it stops.
+// its mappings, and stops it when the file goes; its unit removes miniupnpd's table as it stops. A start or restart is
+// queued, not waited for: networkd may not have put a new listen segment's address up yet, and miniupnpd exits on an
+// interface without one, so its unit retries until the address is there instead of failing the apply.
 func (r Realizer) upnp(ctx context.Context, from, to []placed) error {
 	next, want := find(to, upnpConf)
 	prev, had := find(from, upnpConf)
@@ -32,7 +35,11 @@ func (r Realizer) upnp(ctx context.Context, from, to []placed) error {
 	default:
 		return nil
 	}
-	if _, err := r.Run(ctx, "/usr/bin/systemctl", action, upnpUnit); err != nil {
+	args := []string{action, upnpUnit}
+	if action != "stop" {
+		args = []string{action, "--no-block", upnpUnit}
+	}
+	if _, err := r.Run(ctx, "/usr/bin/systemctl", args...); err != nil {
 		return fmt.Errorf("%s miniupnpd: %w", action, err)
 	}
 	return nil
@@ -110,6 +117,9 @@ func ParseUPnPMappings(rules, debug []byte) ([]UPnPMapping, error) {
 			var e struct {
 				Match *struct {
 					Left struct {
+						Meta *struct {
+							Key string `json:"key"`
+						} `json:"meta"`
 						Payload *struct {
 							Base     string `json:"base"`
 							Offset   int    `json:"offset"`
@@ -132,6 +142,12 @@ func ParseUPnPMappings(rules, debug []byte) ([]UPnPMapping, error) {
 				continue
 			}
 			switch {
+			case e.Match != nil && e.Match.Left.Meta != nil && e.Match.Left.Meta.Key == "l4proto":
+				// The form nft prints should miniupnpd ever match the protocol by name.
+				var name string
+				if json.Unmarshal(e.Match.Right, &name) == nil && (name == "tcp" || name == "udp") {
+					m.Protocol = name
+				}
 			case e.Match != nil && e.Match.Left.Payload != nil:
 				p := e.Match.Left.Payload
 				var n int
@@ -141,7 +157,7 @@ func ParseUPnPMappings(rules, debug []byte) ([]UPnPMapping, error) {
 				switch {
 				case p.Base == "nh" && p.Offset == 72: // the IPv4 protocol field, as miniupnpd matches it
 					m.Protocol = map[int]string{6: "tcp", 17: "udp"}[n]
-				case p.Protocol == "th" && p.Field == "dport":
+				case p.Field == "dport":
 					m.ExternalPort = n
 				}
 			case e.Counter != nil:
@@ -176,17 +192,34 @@ func upnpDescriptions(debug []byte) map[int]string {
 			continue
 		}
 		if text, ok := strings.CutPrefix(line, "  userdata = { "); ok && handle >= 0 {
-			out[handle] = strings.TrimSuffix(text, " }")
+			out[handle] = unescapeUserdata(strings.TrimSuffix(text, " }"))
 			handle = -1
 		}
 	}
 	return out
 }
 
+// unescapeUserdata turns the \xNN escapes libnftnl prints for bytes it does not show back into those bytes, so a UTF-8
+// description reads as written; the result is valid UTF-8, whatever the client sent.
+func unescapeUserdata(s string) string {
+	var b []byte
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+3 < len(s) && s[i+1] == 'x' {
+			if n, err := strconv.ParseUint(s[i+2:i+4], 16, 8); err == nil {
+				b = append(b, byte(n))
+				i += 3
+				continue
+			}
+		}
+		b = append(b, s[i])
+	}
+	return strings.ToValidUTF8(string(b), "\uFFFD")
+}
+
 // ClearUPnP restarts a running miniupnpd, which drops every mapping; its clients ask again.
 func ClearUPnP(ctx context.Context, run func(ctx context.Context, name string, args ...string) ([]byte, error)) error {
 	if _, err := run(ctx, "/usr/bin/systemctl", "is-active", "--quiet", upnpUnit); err != nil {
-		return fmt.Errorf("miniupnpd is not running")
+		return errors.New("miniupnpd is not running")
 	}
 	if _, err := run(ctx, "/usr/bin/systemctl", "restart", upnpUnit); err != nil {
 		return fmt.Errorf("restart miniupnpd: %w", err)

@@ -66,6 +66,11 @@ func TestUPnPInNamespace(t *testing.T) {
 	if got, _ := os.ReadFile(mapped); strings.Count(string(got), "\n") != 1 {
 		t.Errorf("the mapped port saw %q, want only the mapped connection", got)
 	}
+	// A mapping names no destination: traffic to a host the firewall routes, on the mapped port, stays its own.
+	l.must(l.lan, "ip", "addr", "add", "10.2.0.3/24", "dev", "l0")
+	if l.connects(l.wan, "10.2.0.3", 4000) {
+		t.Error("a connection to a routed host on a mapped port was handed to the mapping")
+	}
 	if l.connects(l.wan, "10.1.0.1", 3000) {
 		t.Error("a forward without an associated rule was admitted by the mapping accept")
 	}

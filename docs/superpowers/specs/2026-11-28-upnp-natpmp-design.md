@@ -34,7 +34,9 @@ disabled. Andaru ships its own unit, `andaru-upnp.service`:
 - `ExecStopPost=/usr/sbin/nft destroy table inet miniupnpd`, so a stopped daemon leaves no mapping behind.
 
 The realizer starts the unit when a generation carries `miniupnpd.conf`, restarts it only when that file's content
-changed, and stops it when the file goes. Boot queues it with `--no-block`. Teardown (factory reset) stops it with the
+changed, and stops it when the file goes. Starts and restarts are queued (`--no-block`), not waited for: miniupnpd
+exits while a listen interface has no address, which networkd may not have put up yet, so the unit restarts
+(`Restart=always`, no start limit) until it is, rather than failing the apply. Boot queues it the same way. Teardown (factory reset) stops it with the
 generation's other files.
 
 Fedora's build has no lease file (`ENABLE_LEASEFILE` is off), so mappings live only in miniupnpd's memory and table.
@@ -59,8 +61,11 @@ in another table, so miniupnpd's own filter rules would decide nothing. Andaru a
 precisely, without trusting `ct status dnat` alone (a port forward whose filter rule is not `auto` translates too):
 
 - `prerouting` (Andaru's NAT chain, priority `dstnat`) ends with
-  `iifname "<uplink>" meta nfproto ipv4 meta mark set meta mark | 0x40000000`. Every Andaru translation is terminal, so
-  only a packet Andaru did not translate reaches it, and miniupnpd's chain at `dstnat + 1` translates only those.
+  `iifname "<uplink>" meta nfproto ipv4 fib daddr . iif type local meta mark set meta mark | 0x40000000`. Every Andaru
+  translation is terminal, so only a packet Andaru did not translate reaches it, and miniupnpd's chain at `dstnat + 1`
+  translates only those. miniupnpd's DNAT rules match no destination address, so only a connection to the firewall's
+  own address is marked: one to a host the firewall routes (a routed block, a 1:1 address), on a mapped port, is never
+  handed to a mapping. With policy-based IPsec, decrypted traffic (which keeps the uplink as its interface) is skipped.
 - `forward`, before the rules:
   `iifname "<uplink>" oifname { <listen interfaces> } meta mark & 0x40000000 == 0x40000000 ct status dnat accept`.
 - `input`, before the rules, from the listen interfaces: SSDP `udp dport 1900` and the IGD's `tcp dport 2869` when UPnP
@@ -68,8 +73,10 @@ precisely, without trusting `ct status dnat` alone (a port forward whose filter 
 
 **Static port forwards win.** Andaru's NAT chain runs before miniupnpd's, so a static forward always takes its port.
 miniupnpd is also told: the rendered ACL starts with a `deny` line for every external port an enabled IPv4 port
-forward on the uplink's zone takes, and for the WireGuard listen ports and IPsec's NAT-T port 4500 on the firewall, so a
-client asking for one gets an error instead of a mapping that never receives traffic. A static forward on the same
+forward on the uplink's zone takes, every port an enabled accept rule from that zone (or from any network) opens on the
+firewall, the WireGuard listen ports and IPsec's NAT-T port 4500, so a client asking for one gets an error instead of a
+mapping that never receives traffic or that takes the firewall's own service. miniupnpd's permissions name no protocol,
+so a TCP-only port is denied to UDP mappings too. A static forward on the same
 external port is therefore not a conflict, and validation does not refuse it.
 
 **Mappings across applies.** An apply that does not change `miniupnpd.conf` leaves the daemon and its table alone, so
@@ -103,15 +110,19 @@ The ACL ends with miniupnpd's `deny 0-65535 0.0.0.0/0 0-65535`.
 
 ### Validation (rejected at save, restore and apply)
 
-- `externalSegment` must exist and be an IPv4 uplink: a static IPv4 gateway, DHCPv4, or a PPPoE link.
+A disabled service renders nothing, so it keeps only its references (segments that exist) and its own syntax; the
+checks below that depend on the topology apply only while it is enabled, so a later topology change never blocks
+unrelated saves.
+
+- `externalSegment` must exist and be an IPv4 uplink: a static IPv4 gateway, DHCPv4, or a PPPoE link that takes IPv4.
 - Each listen segment must exist, appear once, differ from the external segment, not be an uplink of either family,
   and hold a static IPv4 address, which miniupnpd binds SSDP and its listeners to.
 - When enabled: at least one listen segment, at least one of `upnp` and `natpmp`, and at least one `allow` line whose
   network overlaps a listen segment's subnet; without one, every request is refused.
 - `externalAddress` and `stun` exclude each other. `externalAddress` must be a public unicast IPv4 address: miniupnpd
   refuses a private one.
-- An external segment with a static private IPv4 address and neither `externalAddress` nor `stun` is refused: miniupnpd
-  disables port mapping on a private external address.
+- An external segment whose static IPv4 addresses are all private, with neither `externalAddress` nor `stun`, is
+  refused: miniupnpd disables port mapping on a private external address.
 - ACL addresses are canonical IPv4 networks; ports are 1..65535 with first ≤ last.
 - Rendering also needs the packet filter, so an enabled service without a management segment is a `MANAGEMENT_REQUIRED`
   error, as for WireGuard.

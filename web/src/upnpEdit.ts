@@ -26,10 +26,10 @@ export interface UpnpDraft {
   acl: UpnpRuleDraft[];
 }
 
-// An IPv4 uplink, as the engine judges one: a static gateway, DHCPv4 or a PPPoE link.
+// An IPv4 uplink, as the engine judges one: a static gateway, DHCPv4 or a PPPoE link that takes IPv4.
 export function isUpnpExternal(segment: Segment, links: Links): boolean {
   const v4 = segment.addressing.ipv4;
-  return Boolean(v4.gateway) || v4.mode === 'dhcp' || links.find((l) => l.id === segment.link)?.kind === 'pppoe';
+  return Boolean(v4.gateway) || v4.mode === 'dhcp' || (links.find((l) => l.id === segment.link)?.kind === 'pppoe' && v4.mode !== 'none');
 }
 
 // A segment that may listen: a static IPv4 address, and no uplink of either family.
@@ -42,15 +42,18 @@ export function isUpnpListener(segment: Segment, links: Links): boolean {
 
 // The network of a static IPv4 address such as 192.168.1.1/24, as 192.168.1.0/24.
 export function ipv4Network(cidr: string): string {
-  const [address, bits] = cidr.split('/');
-  const octets = address.split('.').map(Number);
-  const length = Number(bits);
-  if (octets.length !== 4 || octets.some((o) => !Number.isInteger(o) || o < 0 || o > 255) || !Number.isInteger(length) || length < 0 || length > 32) return '';
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/.exec(cidr);
+  if (!match) return '';
+  const octets = match.slice(1, 5).map(Number);
+  const length = Number(match[5]);
+  if (octets.some((o) => o > 255) || length > 32) return '';
   const value = octets.reduce((acc, o) => acc * 256 + o, 0);
   const size = 2 ** (32 - length);
   const network = Math.floor(value / size) * size;
   return `${[24, 16, 8, 0].map((shift) => Math.floor(network / 2 ** shift) % 256).join('.')}/${length}`;
 }
+
+export const newUpnpRule = (address = ''): UpnpRuleDraft => ({ key: newRowKey(), action: 'allow', address, ports: '1024-65535', description: '' });
 
 export function upnpDraftOf(value: UpnpService | null | undefined, segments: Segment[], links: Links): UpnpDraft {
   if (!value) {
@@ -60,7 +63,7 @@ export function upnpDraftOf(value: UpnpService | null | undefined, segments: Seg
     return {
       enabled: true, externalSegment: external?.id ?? '', listenSegments: listen ? [listen.id] : [], upnp: true, natpmp: true, secureMode: true,
       addressMode: 'interface', externalAddress: '', stunHost: '', stunPort: '', downloadKbps: '', uploadKbps: '',
-      acl: network ? [{ key: newRowKey(), action: 'allow', address: network, ports: '1024-65535', description: '' }] : [],
+      acl: network ? [newUpnpRule(network)] : [],
     };
   }
   return {
@@ -130,7 +133,8 @@ export function checkUpnp(draft: UpnpDraft): Map<string, string> {
 // upnpErrors maps the engine's refusals onto the form's fields.
 export function upnpErrors(error: unknown): Map<string, string> {
   return fieldErrors(error, (path) => {
-    const clean = path.replace(/^\/upnp\/?/, '');
+    // A singleton's own write answers paths below it (/acl/0/address); a batch names it (/upnp/acl/0/address).
+    const clean = path.replace(/^\/upnp(?=\/|$)/, '').replace(/^\//, '');
     if (/^acl\/\d+\/(address|ports|description)$/.test(clean)) return clean;
     if (/^listenSegments(\/\d+)?$/.test(clean)) return 'listenSegments';
     if (/^stun\/(host|port)$/.test(clean)) return clean;

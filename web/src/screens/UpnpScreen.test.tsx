@@ -72,15 +72,18 @@ describe('upnpEdit', () => {
   });
 
   it('maps engine paths onto fields', () => {
+    // The singleton's own PUT answers paths below it; a batch names the singleton.
     const error = new ApiError(422, 'VALIDATION_FAILED', 'Validation failed.', [
-      { path: '/upnp/listenSegments/0', message: 'An uplink cannot listen.' },
-      { path: '/upnp/acl/1/ports', message: 'Bad ports.' },
+      { path: '/listenSegments/0', message: 'An uplink cannot listen.' },
+      { path: '/acl/1/ports', message: 'Bad ports.' },
       { path: '/upnp/natpmp', message: 'Pick one.' },
+      { path: '', message: 'Whole object.' },
     ]);
     const fields = upnpErrors(error);
     expect(fields.get('listenSegments')).toBe('An uplink cannot listen.');
     expect(fields.get('acl/1/ports')).toBe('Bad ports.');
     expect(fields.get('upnp')).toBe('Pick one.');
+    expect(fields.get('')).toBe('Whole object.');
   });
 });
 
@@ -125,7 +128,7 @@ describe('UpnpScreen', () => {
       '/api/v1/config': snapshot,
       '/api/v1/config/upnp': { state: 'saved', savedVersion: '8', version: '3', value: existing },
       'PUT /api/v1/config/upnp': jsonResponse(422, {
-        error: { code: 'VALIDATION_FAILED', message: 'Validation failed.', details: [{ path: '/upnp/acl/0/address', message: 'Expected an IPv4 network in CIDR notation.' }] },
+        error: { code: 'VALIDATION_FAILED', message: 'Validation failed.', details: [{ path: '/acl/0/address', message: 'Expected an IPv4 network in CIDR notation.' }] },
       }),
       '/api/v1/status/upnp': running,
       '/api/v1/status/leases': { v4: [{ segment: 'seg_lan', address: '192.168.10.20', mac: '00:11:22:33:44:55', hostname: 'xbox', state: 'active' }], v6: [] },
@@ -148,6 +151,30 @@ describe('UpnpScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear every mapping' }));
     expect(await screen.findByText(/Every mapping was cleared/)).toBeInTheDocument();
     expect(cleared).toBe(1);
+  });
+
+  it('keeps the version it edits, so a save over a newer one is refused, not silently applied', async () => {
+    let version = '3';
+    let ifMatch: string | null = null;
+    fetchRoutes({
+      '/api/v1/config': snapshot,
+      '/api/v1/config/upnp': () => jsonResponse(200, { state: 'saved', savedVersion: '8', version, value: existing }),
+      'PUT /api/v1/config/upnp': (init) => {
+        ifMatch = new Headers(init?.headers).get('If-Match');
+        return jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'Changed.', details: [] } });
+      },
+      '/api/v1/status/upnp': { serviceActive: false, mappings: [] },
+      '/api/v1/status/leases': { v4: [], v6: [] },
+    });
+    renderUpnp();
+    expect(await screen.findByDisplayValue('stun.example.net')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Rule 1 description'), { target: { value: 'edited' } });
+    version = '4';
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText('Saved UPnP settings changed elsewhere')).toBeInTheDocument();
+    expect(screen.getByLabelText('Rule 1 description')).toHaveValue('edited');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(ifMatch).toBe('"upnp.3"'));
   });
 
   it('is read-only without write, and offers no clear without apply', async () => {

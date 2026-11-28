@@ -59,4 +59,9 @@ func TestUPnPAPI(t *testing.T) {
 	if w := call(http.MethodGet, upnpStatusPath); w.Code != 503 {
 		t.Fatalf("realize failure: %d", w.Code)
 	}
+	// An unreadable mapping list does not stop the restart that rebuilds miniupnpd's table.
+	clearErr = nil
+	if w := call(http.MethodPost, upnpClearPath); w.Code != 200 || cleared != 3 {
+		t.Fatalf("clear without a status: %d %s", w.Code, w.Body)
+	}
 }

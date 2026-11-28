@@ -1,6 +1,7 @@
 package render
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"fmt"
 	"slices"
@@ -61,8 +62,10 @@ func (r *renderer) upnpInterfaces() (ext string, listen []string, ok bool) {
 }
 
 // upnpFilter is what the packet filter adds for the service: input from the listen interfaces, the forward accept
-// of miniupnpd's translations, and the mark ending the NAT prerouting chain.
-func (r *renderer) upnpFilter() (input, forward, prerouting []string) {
+// of miniupnpd's translations, and the mark ending the NAT prerouting chain. miniupnpd's rules match no destination
+// address, so only a connection to the firewall itself is marked: one to a host the firewall routes, on a mapped
+// port, is never handed to a mapping. Nor is decrypted policy-based IPsec traffic, which keeps the uplink as iif.
+func (r *renderer) upnpFilter(policies bool) (input, forward, prerouting []string) {
 	ext, listen, ok := r.upnpInterfaces()
 	if !ok {
 		return nil, nil, nil
@@ -75,7 +78,11 @@ func (r *renderer) upnpFilter() (input, forward, prerouting []string) {
 		input = append(input, "iifname "+set+" udp dport 5351 accept")
 	}
 	forward = []string{fmt.Sprintf("iifname %q oifname %s meta mark & %s == %s ct status dnat accept comment \"upnp\"", ext, set, upnpMark, upnpMark)}
-	prerouting = []string{fmt.Sprintf("iifname %q meta nfproto ipv4 meta mark set meta mark | %s comment \"upnp\"", ext, upnpMark)}
+	guard := ""
+	if policies {
+		guard = "meta mark & " + ipsecPolicyInMark + " == 0 "
+	}
+	prerouting = []string{fmt.Sprintf("%siifname %q meta nfproto ipv4 fib daddr . iif type local meta mark set meta mark | %s comment \"upnp\"", guard, ext, upnpMark)}
 	return input, forward, prerouting
 }
 
@@ -162,29 +169,72 @@ func (r *renderer) upnp() {
 	r.file(UPnPConf, "0644", strings.Join(lines, "\n")+"\n", []string{"/upnp", "/nat", "/vpn"})
 }
 
-// upnpTaken are the external port spans on the uplink that a static IPv4 port forward on its zone, a WireGuard
-// listener or IPsec's NAT-T takes, in order.
+// upnpTaken are the external port spans on the uplink that something else takes: a static IPv4 port forward on its
+// zone, a rule from its zone that opens a port on the firewall, a WireGuard listener or IPsec's NAT-T. miniupnpd's
+// permissions name no protocol, so a TCP-only port is denied to UDP mappings too. Ordered by first port.
 func (r *renderer) upnpTaken() []string {
 	ext, _ := r.segmentByID(r.d.UPnP.ExternalSegment)
-	var out []string
-	add := func(first, last int) {
-		span := fmt.Sprint(first)
-		if last != first {
-			span += fmt.Sprintf("-%d", last)
-		}
-		out = append(out, span)
-	}
+	type span struct{ first, last int }
+	var spans []span
 	for _, pf := range r.d.NAT.PortForwards {
 		if pf.Enabled && pf.Family != "ipv6" && slices.Contains(pf.IngressZones, ext.Zone) {
-			add(spanOf(pf.Ports))
+			first, last := spanOf(pf.Ports)
+			spans = append(spans, span{first, last})
+		}
+	}
+	// A mapping's translation runs before the input chain, so it would take the port from the firewall's service.
+	services := map[string]service{}
+	for _, s := range r.d.Aliases.Ports {
+		services[s.ID] = s
+	}
+	var portsOf func(ref string, depth int)
+	portsOf = func(ref string, depth int) {
+		s, ok := services[ref]
+		if !ok {
+			s, ok = parsePortLiteralService(ref)
+		}
+		if !ok || depth > 8 {
+			return
+		}
+		for _, m := range s.Members {
+			portsOf(m, depth+1)
+		}
+		if s.Protocol == "tcp" || s.Protocol == "udp" {
+			for _, p := range s.Ports {
+				for _, part := range strings.Split(p, ",") {
+					first, last := spanOf(part)
+					spans = append(spans, span{first, last})
+				}
+			}
+		}
+	}
+	for _, rule := range r.d.Rules {
+		from := rule.From.Zones
+		if !rule.Enabled || rule.Action != "accept" || !slices.Contains(rule.To.Zones, firewallZone) || len(from) > 0 && !slices.Contains(from, ext.Zone) {
+			continue
+		}
+		if len(rule.Ports) == 0 {
+			spans = append(spans, span{1, 65535})
+		}
+		for _, ref := range rule.Ports {
+			portsOf(ref, 0)
 		}
 	}
 	for _, w := range r.wireguards() {
-		add(w.ListenPort, w.ListenPort)
+		spans = append(spans, span{w.ListenPort, w.ListenPort})
 	}
 	if conns, _ := r.ipsecs(); slices.ContainsFunc(conns, func(c ipsecConnection) bool { return c.NATTraversal == nil || *c.NATTraversal }) {
-		add(4500, 4500)
+		spans = append(spans, span{4500, 4500})
 	}
-	slices.Sort(out)
-	return slices.Compact(out)
+	slices.SortFunc(spans, func(a, b span) int { return cmp.Or(a.first-b.first, a.last-b.last) })
+	spans = slices.Compact(spans)
+	out := make([]string, 0, len(spans))
+	for _, s := range spans {
+		text := fmt.Sprint(s.first)
+		if s.last != s.first {
+			text += fmt.Sprintf("-%d", s.last)
+		}
+		out = append(out, text)
+	}
+	return out
 }

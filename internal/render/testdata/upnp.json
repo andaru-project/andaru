@@ -176,6 +176,29 @@
       },
       "ports": [],
       "log": false
+    },
+    {
+      "id": "rul_00000009-0000-4000-8000-000000000009",
+      "name": "wan service",
+      "enabled": true,
+      "action": "accept",
+      "from": {
+        "zones": [
+          "zon_00000001-0000-4000-8000-000000000001"
+        ],
+        "addresses": []
+      },
+      "to": {
+        "zones": [
+          "zon_firewall"
+        ],
+        "addresses": []
+      },
+      "ports": [
+        "tcp/8443,10000-10010",
+        "svc_00000004-0000-4000-8000-000000000004"
+      ],
+      "log": false
     }
   ],
   "nat": {

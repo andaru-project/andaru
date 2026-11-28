@@ -27,7 +27,7 @@ func TestUPnPLifecycle(t *testing.T) {
 	if err := b.r.Activate(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
-	if !b.net.upnp || b.net.ran("systemctl start andaru-upnp.service") != 1 {
+	if !b.net.upnp || b.net.ran("systemctl start --no-block andaru-upnp.service") != 1 {
 		t.Fatalf("not started: %q", b.net.argv)
 	}
 	if err := b.r.Confirm(t.Context(), id); err != nil {
@@ -51,14 +51,14 @@ func TestUPnPLifecycle(t *testing.T) {
 	if err := b.r.Activate(t.Context(), id3); err != nil {
 		t.Fatal(err)
 	}
-	if b.net.ran("systemctl restart andaru-upnp.service") != 1 {
+	if b.net.ran("systemctl restart --no-block andaru-upnp.service") != 1 {
 		t.Fatalf("a changed file did not restart miniupnpd: %q", b.net.argv)
 	}
 	b.net.argv = nil
 	if err := b.timerFires(id3); err != nil {
 		t.Fatal(err)
 	}
-	if b.net.ran("systemctl restart andaru-upnp.service") != 1 {
+	if b.net.ran("systemctl restart --no-block andaru-upnp.service") != 1 {
 		t.Fatalf("the rollback did not restart miniupnpd on the file before: %q", b.net.argv)
 	}
 	b.net.argv = nil
@@ -91,7 +91,7 @@ func TestUPnPStartsWhenInactive(t *testing.T) {
 	if err := b.r.Activate(t.Context(), id2); err != nil {
 		t.Fatal(err)
 	}
-	if !b.net.upnp || b.net.ran("systemctl start andaru-upnp.service") != 1 {
+	if !b.net.upnp || b.net.ran("systemctl start --no-block andaru-upnp.service") != 1 {
 		t.Fatalf("not restarted: %q", b.net.argv)
 	}
 }
@@ -126,6 +126,13 @@ func TestParseUPnPMappings(t *testing.T) {
 	}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("got %+v", got)
+	}
+	if got := upnpDescriptions([]byte("inet miniupnpd prerouting_upnp 4\n  userdata = { Caf\\xc3\\xa9 \\x00\\xff }\n")); got[4] != "Café \x00\uFFFD" {
+		t.Fatalf("escapes: %q", got[4])
+	}
+	byName := `{"nftables":[{"rule":{"handle":3,"expr":[{"match":{"left":{"meta":{"key":"l4proto"}},"right":"udp"}},{"match":{"left":{"payload":{"protocol":"udp","field":"dport"}},"right":53}},{"dnat":{"addr":"192.168.50.9"}}]}}]}`
+	if got, err := ParseUPnPMappings([]byte(byName), nil); err != nil || len(got) != 1 || got[0].Protocol != "udp" || got[0].InternalPort != 53 {
+		t.Fatalf("protocol by name: %+v %v", got, err)
 	}
 	if _, err := ParseUPnPMappings([]byte("not json"), nil); err == nil {
 		t.Fatal("garbage parsed")

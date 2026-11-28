@@ -5,6 +5,8 @@ Description=Andaru UPnP IGD and NAT-PMP/PCP service (miniupnpd)
 Documentation=man:miniupnpd(8)
 After=andaru-network-boot.service systemd-networkd.service
 ConditionPathExists=/run/andaru-upnp/miniupnpd.conf
+# miniupnpd exits while a listen interface has no address yet; it is tried again until networkd has put it up.
+StartLimitIntervalSec=0
 
 [Service]
 Type=forking
@@ -14,5 +16,5 @@ ExecStartPre=/usr/sbin/nft -f /usr/share/andaru/upnp.nft
 ExecStart=/usr/sbin/miniupnpd -f /run/andaru-upnp/miniupnpd.conf -P /run/andaru-upnp/miniupnpd.pid
 # A stopped miniupnpd leaves no mapping behind.
 ExecStopPost=/usr/sbin/nft destroy table inet miniupnpd
-Restart=on-failure
+Restart=always
 RestartSec=5s
