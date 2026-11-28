@@ -1,0 +1,192 @@
+import { fireEvent } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiClient } from '../api';
+import { fetchRoutes, jsonResponse } from '../test/fetch';
+import { render, screen, waitFor, within } from '../test/render';
+import type { Session } from '../types';
+import { OpenVPNScreen } from './OpenVPNScreen';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const adminSession: Session = {
+  account: { id: 'usr_1', login: 'admin', displayName: 'Administrator' },
+  capabilities: ['configuration.read', 'configuration.write', 'vpn.read', 'vpn.control', 'certificates.manage'],
+  csrfToken: 'csrf',
+  expiresAt: '2026-11-29T00:00:00Z',
+  idleTimeoutSeconds: 900,
+};
+
+const list = (items: unknown[]) => () => jsonResponse(200, { state: 'saved', savedVersion: '5', items });
+const zone = { version: '1', value: { id: 'zon_vpn', name: 'VPN', color: 'blue' } };
+const ca = {
+  version: '1',
+  value: { id: 'ca_vpn', name: 'VPN CA', subject: 'CN=VPN CA', serial: '01', fingerprintSha256: 'aa', notBefore: '2026-01-01T00:00:00Z', notAfter: '2036-01-01T00:00:00Z', certPem: 'PEM' },
+};
+const cert = (id: string, name: string) => ({
+  version: '1',
+  value: {
+    id, name, caId: 'ca_vpn', subject: `CN=${name}`, serial: '02', fingerprintSha256: 'bb', notBefore: '2026-01-01T00:00:00Z', notAfter: '2027-01-01T00:00:00Z',
+    certPem: 'PEM', keyRef: { secret: `pki_${id}`, isSet: true, version: '1' }, keyAlgorithm: 'ecdsa-p256',
+  },
+});
+const server = {
+  version: '4',
+  value: {
+    id: 'ovp_road', name: 'Road', enabled: true, role: 'server', ifname: 'ovpn0', zone: 'zon_vpn', protocol: 'udp', port: 1194, dco: true,
+    caId: 'ca_vpn', certId: 'crt_vpn', dataCiphers: ['AES-256-GCM', 'CHACHA20-POLY1305'], allowListenPort: true, tunnelNetwork4: '10.8.0.0/24',
+  },
+};
+const client = {
+  version: '2',
+  value: {
+    id: 'ovp_hq', name: 'HQ', enabled: true, role: 'client', ifname: 'ovpn1', zone: 'zon_vpn', protocol: 'tcp', port: 443, dco: true, caId: 'ca_vpn',
+    dataCiphers: ['AES-256-GCM'], remoteHost: 'hq.example.com', username: 'branch', passwordRef: { secret: 'openvpn_hq', isSet: true, version: '3' },
+  },
+};
+const status = {
+  items: [
+    {
+      id: 'ovp_road', name: 'Road', role: 'server', ifname: 'ovpn0', applied: true, activeState: 'active', state: 'CONNECTED', dcoEnabled: true,
+      clients: [{ cid: '7', commonName: 'laptop', realAddress: '198.51.100.4:51000', virtualAddress: '10.8.0.6', bytesReceived: 2048, bytesSent: 4096, connectedSince: 1795860000 }],
+    },
+    { id: 'ovp_hq', name: 'HQ', role: 'client', ifname: 'ovpn1', applied: true, activeState: 'active', state: 'RECONNECTING', clients: [] },
+  ],
+};
+
+function routes(extra: Record<string, (init?: RequestInit) => Response>) {
+  fetchRoutes({
+    '/api/v1/config/vpn/openvpn': list([server, client]),
+    '/api/v1/config/zones': list([zone]),
+    '/api/v1/config/segments': list([]),
+    '/api/v1/config/pki/cas': list([ca]),
+    '/api/v1/config/pki/certificates': list([cert('crt_vpn', 'vpn'), cert('crt_laptop', 'laptop')]),
+    '/api/v1/config/pki/tls-crypt-keys': list([]),
+    '/api/v1/status/vpn/openvpn': () => jsonResponse(200, status),
+    ...extra,
+  });
+}
+
+describe('OpenVPNScreen', () => {
+  it('shows live state, disconnects a client, creates a server, edits a client keeping its password, and deletes', async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    let kicked = 0;
+    let created: unknown;
+    let updated: unknown;
+    let updatedIfMatch: string | null = null;
+    let deletedIfMatch: string | null = null;
+    routes({
+      'POST /api/v1/vpn/openvpn/ovp_road/clients/7/disconnect': () => {
+        kicked += 1;
+        return jsonResponse(200, { ok: true });
+      },
+      'POST /api/v1/config/vpn/openvpn': (init) => {
+        created = JSON.parse(String(init?.body ?? '{}'));
+        return jsonResponse(201, { state: 'saved', savedVersion: '6', version: '1', value: { ...server.value, id: 'ovp_new', name: 'Sites' } });
+      },
+      'PUT /api/v1/config/vpn/openvpn/ovp_hq': (init) => {
+        updated = JSON.parse(String(init?.body ?? '{}'));
+        updatedIfMatch = new Headers(init?.headers).get('If-Match');
+        return jsonResponse(200, { state: 'saved', savedVersion: '7', ...client });
+      },
+      'DELETE /api/v1/config/vpn/openvpn/ovp_hq': (init) => {
+        deletedIfMatch = new Headers(init?.headers).get('If-Match');
+        return jsonResponse(200, { state: 'saved', savedVersion: '8' });
+      },
+    });
+    render(<OpenVPNScreen api={new ApiClient('csrf')} session={adminSession} onSaved={onSaved} onSessionLost={vi.fn()} />);
+
+    expect(await screen.findByText('Road')).toBeInTheDocument();
+    expect(await screen.findByText('1 client connected')).toBeInTheDocument();
+    expect(screen.getByText('reconnecting')).toBeInTheDocument();
+    expect(screen.getByText('laptop')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Disconnect laptop' }));
+    await waitFor(() => expect(kicked).toBe(1));
+    expect(await screen.findByText('Disconnected OpenVPN client "laptop".')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Add instance' }));
+    const add = await screen.findByRole('dialog', { name: 'Add OpenVPN instance' });
+    fireEvent.change(within(add).getByLabelText(/^Name/), { target: { value: 'Sites' } });
+    await user.click(within(add).getByLabelText(/^Server certificate/, { selector: 'input' }));
+    await user.click(await screen.findByRole('option', { name: 'vpn (CN=vpn)' }));
+    await user.click(within(add).getByRole('button', { name: 'Add override' }));
+    fireEvent.change(within(add).getByLabelText('Common name'), { target: { value: 'branch-1' } });
+    fireEvent.change(within(add).getByLabelText('Networks behind it'), { target: { value: '10.50.0.0/24' } });
+    await user.click(within(add).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(created).toMatchObject({
+      name: 'Sites', role: 'server', ifname: 'ovpn2', zone: 'zon_vpn', protocol: 'udp', port: 1194, caId: 'ca_vpn', certId: 'crt_vpn',
+      tunnelNetwork4: '10.8.0.0/24', clientOverrides: [{ commonName: 'branch-1', remoteSubnets: ['10.50.0.0/24'] }],
+    }));
+    expect(created).not.toHaveProperty('remoteHost');
+
+    await user.click(screen.getByRole('button', { name: 'Edit OpenVPN instance HQ' }));
+    const edit = await screen.findByRole('dialog', { name: 'Edit OpenVPN instance' });
+    fireEvent.change(within(edit).getByLabelText(/^Server address/), { target: { value: 'vpn2.example.com' } });
+    await user.click(within(edit).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(updatedIfMatch).toBe('"ovp_hq.2"'));
+    expect(updated).toMatchObject({ role: 'client', remoteHost: 'vpn2.example.com', username: 'branch', passwordRef: {} });
+    expect(updated).not.toHaveProperty('tunnelNetwork4');
+
+    await user.click(screen.getByRole('button', { name: 'Delete OpenVPN instance HQ' }));
+    const del = await screen.findByRole('dialog', { name: 'Delete OpenVPN instance' });
+    await user.click(within(del).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(deletedIfMatch).toBe('"ovp_hq.2"'));
+    expect(onSaved).toHaveBeenCalledTimes(3);
+  });
+
+  it('refuses a client without credentials before saving', async () => {
+    const user = userEvent.setup();
+    const post = vi.fn();
+    routes({ 'POST /api/v1/config/vpn/openvpn': () => { post(); return jsonResponse(500, {}); } });
+    render(<OpenVPNScreen api={new ApiClient('csrf')} session={adminSession} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'Add instance' }));
+    const add = await screen.findByRole('dialog', { name: 'Add OpenVPN instance' });
+    fireEvent.change(within(add).getByLabelText(/^Name/), { target: { value: 'Upstream' } });
+    await user.click(within(add).getByLabelText(/^Role/, { selector: 'input' }));
+    await user.click(await screen.findByRole('option', { name: 'Client' }));
+    fireEvent.change(within(add).getByLabelText(/^Server address/), { target: { value: 'vpn.example.com' } });
+    await user.click(within(add).getByRole('button', { name: 'Save' }));
+    expect(await within(add).findByText('Select a certificate, or enter a user name and password.')).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('generates a client profile with the key only when asked', async () => {
+    const user = userEvent.setup();
+    let body: unknown;
+    routes({
+      'POST /api/v1/vpn/openvpn/ovp_road/client-profile': (init) => {
+        body = JSON.parse(String(init?.body ?? '{}'));
+        return new Response('client\nremote vpn.example.com 1194\n', {
+          status: 200,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': 'attachment; filename="ovpn0.ovpn"' },
+        });
+      },
+    });
+    render(<OpenVPNScreen api={new ApiClient('csrf')} session={adminSession} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'Client profile for Road' }));
+    const dialog = await screen.findByRole('dialog', { name: /Client profile/ });
+    await user.click(within(dialog).getByRole('button', { name: 'Generate' }));
+    expect(await within(dialog).findByText('Enter the address or host name clients reach the server at.')).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText(/^Server address/), { target: { value: 'vpn.example.com' } });
+    await user.click(within(dialog).getByLabelText(/^Client certificate/, { selector: 'input' }));
+    // The server's own certificate is not offered.
+    expect(screen.queryByRole('option', { name: 'vpn (CN=vpn)' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('option', { name: 'laptop (CN=laptop)' }));
+    await user.click(within(dialog).getByLabelText("Include the certificate's private key"));
+    await user.click(within(dialog).getByRole('button', { name: 'Generate' }));
+    await waitFor(() => expect(body).toEqual({ remoteHost: 'vpn.example.com', certId: 'crt_laptop', includePrivateKey: true }));
+    expect(await within(dialog).findByDisplayValue(/remote vpn\.example\.com 1194/)).toBeInTheDocument();
+  });
+
+  it('shows status alone to a status reader', async () => {
+    routes({});
+    render(<OpenVPNScreen api={new ApiClient('csrf')} session={{ ...adminSession, capabilities: ['vpn.read'] }} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    expect(await screen.findByText('1 client connected')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add instance' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Disconnect laptop' })).not.toBeInTheDocument();
+  });
+});
