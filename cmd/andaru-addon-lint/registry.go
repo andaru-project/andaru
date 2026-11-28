@@ -23,11 +23,6 @@ var challengeParam = regexp.MustCompile(`(\w+)="([^"]*)"`)
 // registryScheme is replaced by tests that serve the registry over plain HTTP.
 var registryScheme = "https"
 
-var indexMediaTypes = map[string]bool{
-	"application/vnd.oci.image.index.v1+json":                   true,
-	"application/vnd.docker.distribution.manifest.list.v2+json": true,
-}
-
 const manifestAccept = "application/vnd.oci.image.index.v1+json, " +
 	"application/vnd.docker.distribution.manifest.list.v2+json, " +
 	"application/vnd.oci.image.manifest.v1+json, " +
@@ -52,16 +47,27 @@ func checkImageTag(c *http.Client, m *addon.Manifest) error {
 	if got := "sha256:" + hex.EncodeToString(sum[:]); got != digest {
 		return fmt.Errorf("tag %s resolves to %s, but runtime.image pins %s", m.Runtime.ImageTag, got, digest)
 	}
-	var head struct {
-		MediaType string            `json:"mediaType"`
-		Manifests []json.RawMessage `json:"manifests"`
+	var index struct {
+		Manifests []struct {
+			Platform struct {
+				OS           string `json:"os"`
+				Architecture string `json:"architecture"`
+			} `json:"platform"`
+		} `json:"manifests"`
 	}
-	if err := json.Unmarshal(body, &head); err != nil {
+	if err := json.Unmarshal(body, &index); err != nil {
 		return fmt.Errorf("tag %s: manifest is not JSON: %w", m.Runtime.ImageTag, err)
 	}
-	// mediaType is only a SHOULD in an OCI index; a manifests list is what makes one.
-	if !indexMediaTypes[head.MediaType] && (head.MediaType != "" || head.Manifests == nil) {
-		return fmt.Errorf("pinned digest is a single-platform manifest (%s); pin the multi-arch index digest", head.MediaType)
+	// An index can still be single-platform (buildx adds an unknown/unknown attestation entry), so look
+	// for every platform Andaru ships on rather than at the media type.
+	platforms := map[string]bool{}
+	for _, e := range index.Manifests {
+		platforms[e.Platform.OS+"/"+e.Platform.Architecture] = true
+	}
+	for _, want := range []string{"linux/amd64", "linux/arm64"} {
+		if !platforms[want] {
+			return fmt.Errorf("pinned digest has no %s image; Andaru needs a multi-arch index with linux/amd64 and linux/arm64", want)
+		}
 	}
 	return nil
 }

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -44,10 +45,56 @@ func TestRun(t *testing.T) {
 	}
 }
 
+const bothPlatforms = `{"platform":{"os":"linux","architecture":"amd64"}},{"platform":{"os":"linux","architecture":"arm64","variant":"v8"}}`
+
+// TestRunRegistry runs the CLI with -registry on a copy of the shipped catalog whose image points at a fake
+// registry, so the exit code a catalog repository's CI relies on is covered.
+func TestRunRegistry(t *testing.T) {
+	index := []byte(`{"schemaVersion":2,"manifests":[` + bothPlatforms + `]}`)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v2/org/tailscale/manifests/v1.104.7" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write(index)
+	}))
+	defer srv.Close()
+	registryScheme = "http"
+	defer func() { registryScheme = "https" }()
+
+	shipped := filepath.Join("..", "..", "image", "files", "usr", "share", "andaru", "addons", "tailscale")
+	catalog := func(digest string) string {
+		dir := t.TempDir()
+		if err := os.CopyFS(filepath.Join(dir, "tailscale"), os.DirFS(shipped)); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, "tailscale", "manifest.json")
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		image := regexp.MustCompile(`"image": "[^"]+"`)
+		raw = image.ReplaceAll(raw, []byte(`"image": "`+strings.TrimPrefix(srv.URL, "http://")+`/org/tailscale@`+digest+`"`))
+		if err := os.WriteFile(path, raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	sum := sha256.Sum256(index)
+	if code := run([]string{"-registry", catalog("sha256:" + hex.EncodeToString(sum[:]))}); code != 0 {
+		t.Fatalf("matching tag: exit %d", code)
+	}
+	if code := run([]string{"-registry", catalog("sha256:" + strings.Repeat("0", 64))}); code != 1 {
+		t.Fatalf("mismatched tag: exit %d", code)
+	}
+}
+
 func TestCheckImageTag(t *testing.T) {
-	index := []byte(`{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[]}`)
+	index := []byte(`{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[` + bothPlatforms + `]}`)
 	single := []byte(`{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json"}`)
-	untyped := []byte(`{"schemaVersion":2,"manifests":[]}`)
+	untyped := []byte(`{"schemaVersion":2,"manifests":[` + bothPlatforms + `]}`)
+	amd64Only := []byte(`{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[` +
+		`{"platform":{"os":"linux","architecture":"amd64"}},{"platform":{"os":"unknown","architecture":"unknown"}}]}`)
 	digestOf := func(b []byte) string { s := sha256.Sum256(b); return "sha256:" + hex.EncodeToString(s[:]) }
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -71,6 +118,8 @@ func TestCheckImageTag(t *testing.T) {
 			w.Write(single)
 		case r.URL.Path == "/v2/org/app/manifests/v1.2.3-untyped":
 			w.Write(untyped)
+		case r.URL.Path == "/v2/org/app/manifests/v1.2.3-amd64":
+			w.Write(amd64Only)
 		default:
 			http.NotFound(w, r)
 		}
@@ -85,7 +134,8 @@ func TestCheckImageTag(t *testing.T) {
 	}{
 		{"tag resolves to pinned index", digestOf(index), "v1.2.3", ""},
 		{"tag moved or digest mistyped", digestOf(single), "v1.2.3", "resolves to " + digestOf(index)},
-		{"single-platform digest", digestOf(single), "v1.2.3-single", "single-platform manifest"},
+		{"single-platform digest", digestOf(single), "v1.2.3-single", "no linux/amd64 image"},
+		{"index with one platform and an attestation", digestOf(amd64Only), "v1.2.3-amd64", "no linux/arm64 image"},
 		{"index without mediaType", digestOf(untyped), "v1.2.3-untyped", ""},
 		{"unknown tag", digestOf(index), "v9", "404"},
 	} {
