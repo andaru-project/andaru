@@ -355,6 +355,42 @@ export interface DnsService {
   virtualAddresses?: string[];
 }
 
+export interface UpnpRule {
+  action: 'allow' | 'deny';
+  address: string;
+  ports: string;
+  description?: string;
+}
+
+export interface UpnpService {
+  enabled: boolean;
+  externalSegment: string;
+  listenSegments: string[];
+  upnp: boolean;
+  natpmp: boolean;
+  secureMode?: boolean;
+  externalAddress?: string;
+  stun?: { host: string; port?: number };
+  downloadKbps?: number;
+  uploadKbps?: number;
+  acl?: UpnpRule[];
+}
+
+export interface UpnpMapping {
+  protocol: 'tcp' | 'udp';
+  externalPort: number;
+  internalAddress: string;
+  internalPort: number;
+  description: string;
+  packets: number;
+  bytes: number;
+}
+
+export interface UpnpStatus {
+  serviceActive: boolean;
+  mappings: UpnpMapping[];
+}
+
 export type VirtualAddressKind = 'address' | 'proxyArp' | 'proxyNdp';
 
 export interface VirtualAddress {
@@ -977,6 +1013,7 @@ export interface Snapshot {
     dhcp?: Dhcp4Entry[];
     dhcp6?: Dhcp6Entry[];
     dns?: DnsService;
+    upnp?: UpnpService;
     virtualAddresses?: VirtualAddress[];
     routes?: StaticRoute[];
     pki?: {

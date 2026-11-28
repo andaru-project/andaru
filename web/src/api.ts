@@ -29,6 +29,8 @@ import type {
   Dhcp4Entry,
   Dhcp6Entry,
   DnsService,
+  UpnpService,
+  UpnpStatus,
   DynamicAliasStatus,
   ErrorDetail,
   Finding,
@@ -716,6 +718,29 @@ export class ApiClient {
 
   deleteDns(version: string) {
     return this.request('/api/v1/config/dns', { method: 'DELETE', headers: { 'If-Match': `"dns.${version}"` } }, true);
+  }
+
+  async upnp(): Promise<SavedObject<UpnpService> | null> {
+    try {
+      return await this.request<SavedObject<UpnpService>>('/api/v1/config/upnp');
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
+  saveUpnp(value: UpnpService, version: string) {
+    return this.request<SavedObject<UpnpService>>('/api/v1/config/upnp', {
+      method: 'PUT', headers: { 'If-Match': `"upnp.${version}"` }, body: JSON.stringify(value),
+    }, true);
+  }
+
+  upnpStatus() {
+    return this.request<UpnpStatus>('/api/v1/status/upnp');
+  }
+
+  clearUpnpMappings() {
+    return this.request<{ ok: boolean }>('/api/v1/upnp/mappings/clear', { method: 'POST' }, true);
   }
 
   // The head's questions after an upgrade, with the choices given so far. It saves nothing.
