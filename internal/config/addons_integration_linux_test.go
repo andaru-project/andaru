@@ -28,7 +28,7 @@ const testTailscaleCatalogManifest = `{
     { "name": "manage", "title": "Start and stop" }
   ],
   "runtime": {
-    "image": "ghcr.io/tailscale/tailscale@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "image": "ghcr.io/tailscale/tailscale@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "imageTag": "v1.82.0",
     "network": "host",
     "profile": "network-interface",
     "capabilities": ["NET_ADMIN"],

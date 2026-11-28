@@ -74,7 +74,7 @@ func testAPIAddonCatalogWith(t *testing.T, files map[string]string) *addon.Catal
     {"name": "logs", "title": "Logs"}
   ],
   "runtime": {
-    "image": "` + testAPIAddonDigest + `",
+    "image": "` + testAPIAddonDigest + `", "imageTag": "v1.2.3",
     "network": "host",
     "profile": "unprivileged"
   },

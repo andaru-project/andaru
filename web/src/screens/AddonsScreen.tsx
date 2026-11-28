@@ -206,7 +206,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
 
                     <Group justify="space-between" align="center" wrap="wrap" gap="xs">
                       <Text size="xs" c="dimmed" className="addon-digest-line">
-                        {item.catalogImage}
+                        Tag {item.catalogImageTag} · {item.catalogImage}
                       </Text>
 
                       <Group gap="xs" wrap="wrap">

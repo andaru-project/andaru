@@ -20,6 +20,7 @@ function makeDetail(overrides: Partial<AddonDetailResponse> = {}): AddonDetailRe
     version: '1.0.0',
     application: { name: 'SampleApp', version: '2.0.0' },
     catalogImage: sampleDigest,
+    catalogImageTag: 'v1.0.0',
     installed: true,
     hasWebUI: true,
     hasChangelog: false,

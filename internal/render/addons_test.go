@@ -24,7 +24,7 @@ const renderTestTailscaleManifest = `{
   "requires": [{ "name": "andaru.extension-api", "version": ">=1.0.0 <2.0.0" }],
   "permissions": [{ "name": "view", "title": "View" }],
   "runtime": {
-    "image": "` + renderTestTailscaleDigest + `",
+    "image": "` + renderTestTailscaleDigest + `", "imageTag": "v1.82.0",
     "network": "host",
     "profile": "network-interface",
     "capabilities": ["NET_ADMIN"],
@@ -414,7 +414,7 @@ func TestRenderAddonHardeningNewlineLiteralEnvEntrypointAndHealthCmd(t *testing.
 	  "application": {"name":"App","version":"1"}, "requires": [{"name":"andaru.extension-api","version":"1.0.0"}],
 	  "permissions": [{"name":"view","title":"View"}],
 	  "runtime": {
-	    "image": "` + renderTestTailscaleDigest + `",
+	    "image": "` + renderTestTailscaleDigest + `", "imageTag": "v1",
 	    "network": "host",
 	    "command": ["/usr/bin/app", "--serve"],
 	    "env": {"APP_FLAGS": "--a --b", "EMPTY_VAR": ""}
