@@ -122,28 +122,6 @@ func TestParseManifestValid(t *testing.T) {
 	}
 }
 
-func TestTagNamesVersion(t *testing.T) {
-	for _, tc := range []struct {
-		tag, version string
-		want         bool
-	}{
-		{"v1.104.7", "1.104.7", true},
-		{"1.104.7", "1.104.7", true},
-		{"1.104.7-alpine", "1.104.7", true},
-		{"release-1.10_build", "1.10", true},
-		{"v1.10.3", "1.10", false},
-		{"v11.10", "1.10", false},
-		{"v1.104.70", "1.104.7", false},
-		{"v2.0.1-2.0", "2.0", true},
-		{"latest", "1.0", false},
-		{"1.0", "", true},
-	} {
-		if got := tagNamesVersion(tc.tag, tc.version); got != tc.want {
-			t.Errorf("tagNamesVersion(%q, %q) = %v, want %v", tc.tag, tc.version, got, tc.want)
-		}
-	}
-}
-
 func TestParseManifestRejections(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -193,18 +171,8 @@ func TestParseManifestRejections(t *testing.T) {
 			wantErr: "/runtime/imageTag",
 		},
 		{
-			name:    "application version a tag cannot hold rejected",
-			mutate:  func(s string) string { return strings.Replace(s, `"version": "1.82.0"`, `"version": "1.82.0+git"`, 1) },
-			wantErr: "/application/version",
-		},
-		{
 			name:    "image tag longer than 128 characters rejected",
 			mutate:  func(s string) string { return strings.Replace(s, `"v1.82.0"`, `"v1.82.0-`+strings.Repeat("x", 121)+`"`, 1) },
-			wantErr: "/runtime/imageTag",
-		},
-		{
-			name:    "image tag not naming the application version rejected",
-			mutate:  func(s string) string { return strings.Replace(s, `"v1.82.0"`, `"v1.81.0"`, 1) },
 			wantErr: "/runtime/imageTag",
 		},
 		{

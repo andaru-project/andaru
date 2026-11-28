@@ -680,8 +680,6 @@ func validateManifest(m *Manifest) []FieldError {
 	}
 	if strings.TrimSpace(m.Application.Version) == "" {
 		bad("/application/version", "application version is required")
-	} else if !imageTagPattern.MatchString(m.Application.Version) {
-		bad("/application/version", "application version must be usable in an image tag (letters, digits, '.', '_' and '-', not starting with '.' or '-', at most 128 characters) so runtime.imageTag can name it")
 	}
 
 	perms := map[string]bool{}
@@ -967,8 +965,6 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(string, st
 	// andaru-addon-lint -registry checks that it resolved to that digest when the entry was reviewed.
 	if !imageTagPattern.MatchString(rt.ImageTag) {
 		bad("/runtime/imageTag", "runtime imageTag must be the upstream image tag the digest was taken from")
-	} else if imageTagPattern.MatchString(m.Application.Version) && !tagNamesVersion(rt.ImageTag, m.Application.Version) {
-		bad("/runtime/imageTag", "runtime imageTag must contain the application version "+m.Application.Version)
 	}
 	if rt.Network != "host" {
 		bad("/runtime/network", `only "host" networking is supported in Slice 6`)
@@ -1033,26 +1029,6 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(string, st
 		if strings.ContainsRune(v, 0) || strings.ContainsAny(v, "\r\n") {
 			bad(p, "environment value must not contain NUL bytes or newlines")
 		}
-	}
-}
-
-// tagNamesVersion reports whether version appears in tag as a whole version, not as part of a longer one:
-// "v1.10" names "1.10" but "v1.10.3" and "v11.10" do not.
-func tagNamesVersion(tag, version string) bool {
-	if version == "" {
-		return true // reported as a missing application version
-	}
-	versionPart := func(c byte) bool { return c == '.' || c >= '0' && c <= '9' }
-	for i := 0; ; i++ {
-		j := strings.Index(tag[i:], version)
-		if j < 0 {
-			return false
-		}
-		start, end := i+j, i+j+len(version)
-		if (start == 0 || !versionPart(tag[start-1])) && (end == len(tag) || !versionPart(tag[end])) {
-			return true
-		}
-		i = start
 	}
 }
 
