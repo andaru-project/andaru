@@ -1,4 +1,4 @@
-### /run/andaru-upnp/miniupnpd.conf 0644 secret=false sources=/nat,/upnp,/vpn
+### /run/andaru-upnp/miniupnpd.conf 0644 secret=false sources=/aliases,/nat,/rules,/segments,/upnp,/vpn
 # Rendered by Andaru from the upnp settings. andaru-upnp.service runs miniupnpd on this file.
 ext_ifname=ens18
 listening_ip=ens19

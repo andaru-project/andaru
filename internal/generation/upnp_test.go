@@ -27,7 +27,7 @@ func TestUPnPLifecycle(t *testing.T) {
 	if err := b.r.Activate(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
-	if !b.net.upnp || b.net.ran("systemctl start --no-block andaru-upnp.service") != 1 {
+	if !b.net.upnp || b.net.ran("systemctl restart --no-block andaru-upnp.service") != 1 {
 		t.Fatalf("not started: %q", b.net.argv)
 	}
 	if err := b.r.Confirm(t.Context(), id); err != nil {
@@ -91,7 +91,7 @@ func TestUPnPStartsWhenInactive(t *testing.T) {
 	if err := b.r.Activate(t.Context(), id2); err != nil {
 		t.Fatal(err)
 	}
-	if !b.net.upnp || b.net.ran("systemctl start --no-block andaru-upnp.service") != 1 {
+	if !b.net.upnp || b.net.ran("systemctl restart --no-block andaru-upnp.service") != 1 {
 		t.Fatalf("not restarted: %q", b.net.argv)
 	}
 }
@@ -127,7 +127,7 @@ func TestParseUPnPMappings(t *testing.T) {
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("got %+v", got)
 	}
-	if got := upnpDescriptions([]byte("inet miniupnpd prerouting_upnp 4\n  userdata = { Caf\\xc3\\xa9 \\x00\\xff }\n")); got[4] != "Café \x00\uFFFD" {
+	if got := upnpDescriptions([]byte("inet miniupnpd prerouting_upnp 4\n  userdata = { Caf\\xc3\\xa9 \\x00\\xff }\n")); got[4] != "Café \uFFFD\uFFFD" {
 		t.Fatalf("escapes: %q", got[4])
 	}
 	byName := `{"nftables":[{"rule":{"handle":3,"expr":[{"match":{"left":{"meta":{"key":"l4proto"}},"right":"udp"}},{"match":{"left":{"payload":{"protocol":"udp","field":"dport"}},"right":53}},{"dnat":{"addr":"192.168.50.9"}}]}}]}`

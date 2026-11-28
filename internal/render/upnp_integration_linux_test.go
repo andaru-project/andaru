@@ -35,12 +35,12 @@ func TestUPnPInNamespace(t *testing.T) {
 	l.must(l.fw, "nft", "-f", table)
 	// What miniupnpd adds for a mapping (it matches the protocol byte raw), and one for the static forward's port, which Andaru's NAT chain takes first.
 	for _, rule := range []string{
-		`iif "ens18" meta l4proto tcp th dport 4000 counter dnat ip to 10.2.0.2:4000`,
+		`iif "ens18" meta l4proto tcp th dport 4000 counter dnat ip to 10.2.0.2:5000`,
 		`iif "ens18" meta l4proto tcp th dport 8080 counter dnat ip to 10.2.0.2:4000`,
 	} {
 		l.must(l.fw, "nft", "add", "rule", "inet", "miniupnpd", "prerouting_upnp", rule)
 	}
-	mapped := l.listen(l.lan, 4000)
+	mapped := l.listen(l.lan, 5000)
 	web := l.listen(l.lan, 80)
 	l.listen(l.lan, 3000)
 	l.listen(l.lan, 4001)
@@ -50,7 +50,7 @@ func TestUPnPInNamespace(t *testing.T) {
 	if l.connects(l.wan, "10.1.0.1", 4001) {
 		t.Error("a port nobody mapped connected")
 	}
-	if l.connects(l.wan, "10.2.0.2", 4000) {
+	if l.connects(l.wan, "10.2.0.2", 5000) {
 		t.Error("the LAN host was reachable directly")
 	}
 	if !l.connects(l.wan, "10.1.0.1", 8080) {
@@ -66,10 +66,19 @@ func TestUPnPInNamespace(t *testing.T) {
 	if got, _ := os.ReadFile(mapped); strings.Count(string(got), "\n") != 1 {
 		t.Errorf("the mapped port saw %q, want only the mapped connection", got)
 	}
-	// A mapping names no destination: traffic to a host the firewall routes, on the mapped port, stays its own.
+	// A mapping names no destination: traffic to a host the firewall routes, on the mapped port, stays its own, even
+	// with a rule admitting it.
 	l.must(l.lan, "ip", "addr", "add", "10.2.0.3/24", "dev", "l0")
+	routed := l.listen(l.lan, 4000)
 	if l.connects(l.wan, "10.2.0.3", 4000) {
-		t.Error("a connection to a routed host on a mapped port was handed to the mapping")
+		t.Error("a connection to a routed host on a mapped port was admitted without a rule")
+	}
+	l.must(l.fw, "nft", "insert", "rule", "inet", "andaru", "forward", "ip", "daddr", "10.2.0.3", "accept")
+	if !l.connects(l.wan, "10.2.0.3", 4000) {
+		t.Error("the routed host was not reached")
+	}
+	if got, _ := os.ReadFile(routed); strings.TrimSpace(string(got)) != "10.1.0.2" {
+		t.Errorf("the routed host saw %q; its traffic went to the mapping", got)
 	}
 	if l.connects(l.wan, "10.1.0.1", 3000) {
 		t.Error("a forward without an associated rule was admitted by the mapping accept")

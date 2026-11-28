@@ -44,7 +44,7 @@ func ipv4Uplink(d *declaration, s segment) bool {
 	return s.Addressing.IPv4.Gateway != "" || s.Addressing.IPv4.Mode == "dhcp" || i >= 0 && d.Links[i].Kind == "pppoe" && s.Addressing.IPv4.Mode != "none"
 }
 
-// anyUplink is renderer.uplink's IPv4 test plus an IPv6 uplink: a segment that reaches out in either family.
+// anyUplink is ipv4Uplink plus an IPv6 uplink: a segment that reaches out in either family.
 func anyUplink(d *declaration, s segment) bool {
 	v6 := s.Addressing.IPv6
 	return ipv4Uplink(d, s) || v6.Gateway != "" || v6.Mode == "dhcp6" || v6.Mode == "slaac"

@@ -49,7 +49,7 @@ touch: Andaru's atomic apply deletes and recreates `table inet andaru` only.
 ```nft
 table inet miniupnpd {
 	chain forward {}                 # miniupnpd's filter rules; no hook, so never evaluated
-	chain prerouting { type nat hook prerouting priority dstnat + 1; policy accept; jump prerouting_upnp; }
+	chain prerouting { type nat hook prerouting priority dstnat + 1; policy accept; fib daddr . iif type local jump prerouting_upnp; }
 	chain prerouting_upnp {}         # miniupnpd's DNAT rules
 	chain postrouting { type nat hook postrouting priority srcnat + 1; policy accept; jump postrouting_upnp; }
 	chain postrouting_upnp {}        # miniupnpd's PCP PEER rules
@@ -66,6 +66,8 @@ precisely, without trusting `ct status dnat` alone (a port forward whose filter 
   translates only those. miniupnpd's DNAT rules match no destination address, so only a connection to the firewall's
   own address is marked: one to a host the firewall routes (a routed block, a 1:1 address), on a mapped port, is never
   handed to a mapping. With policy-based IPsec, decrypted traffic (which keeps the uplink as its interface) is skipped.
+  miniupnpd's own prerouting chain carries the same `fib daddr . iif type local` guard on its jump, so its DNAT
+  never rewrites a connection to a routed host either, whatever rule would admit it.
 - `forward`, before the rules:
   `iifname "<uplink>" oifname { <listen interfaces> } meta mark & 0x40000000 == 0x40000000 ct status dnat accept`.
 - `input`, before the rules, from the listen interfaces: SSDP `udp dport 1900` and the IGD's `tcp dport 2869` when UPnP
@@ -122,7 +124,10 @@ unrelated saves.
 - `externalAddress` and `stun` exclude each other. `externalAddress` must be a public unicast IPv4 address: miniupnpd
   refuses a private one.
 - An external segment whose static IPv4 addresses are all private, with neither `externalAddress` nor `stun`, is
-  refused: miniupnpd disables port mapping on a private external address.
+  refused: miniupnpd disables port mapping on a private external address. When a static uplink holds a public address beside
+  private ones, it is rendered as `ext_ip`, since miniupnpd would otherwise take the interface's first address.
+- A rule that opens every port on the firewall from the uplink (any network, no sources, no ports) leaves miniupnpd no
+  port to map; rendering warns `UPNP_NO_PORTS`.
 - ACL addresses are canonical IPv4 networks; ports are 1..65535 with first ≤ last.
 - Rendering also needs the packet filter, so an enabled service without a management segment is a `MANAGEMENT_REQUIRED`
   error, as for WireGuard.

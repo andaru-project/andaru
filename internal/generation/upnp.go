@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 const (
@@ -28,9 +29,8 @@ func (r Realizer) upnp(ctx context.Context, from, to []placed) error {
 		return nil
 	case !want:
 		action = "stop"
-	case !r.active(ctx, upnpUnit):
-		action = "start"
-	case !had || placedDigest(prev) == "" || placedDigest(prev) != placedDigest(next):
+	case !had || placedDigest(prev) == "" || placedDigest(prev) != placedDigest(next) || !r.active(ctx, upnpUnit):
+		// restart, never start: start merges into a queued or retrying start that may have read the old file.
 		action = "restart"
 	default:
 		return nil
@@ -200,7 +200,7 @@ func upnpDescriptions(debug []byte) map[int]string {
 }
 
 // unescapeUserdata turns the \xNN escapes libnftnl prints for bytes it does not show back into those bytes, so a UTF-8
-// description reads as written; the result is valid UTF-8, whatever the client sent.
+// description reads as written; the result is valid UTF-8 without control characters, whatever the client sent.
 func unescapeUserdata(s string) string {
 	var b []byte
 	for i := 0; i < len(s); i++ {
@@ -213,7 +213,12 @@ func unescapeUserdata(s string) string {
 		}
 		b = append(b, s[i])
 	}
-	return strings.ToValidUTF8(string(b), "\uFFFD")
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return '\uFFFD'
+		}
+		return r
+	}, strings.ToValidUTF8(string(b), "\uFFFD"))
 }
 
 // ClearUPnP restarts a running miniupnpd, which drops every mapping; its clients ask again.

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 )
@@ -130,9 +131,12 @@ func (r *renderer) upnp() {
 	if u.UploadKbps > 0 {
 		lines = append(lines, fmt.Sprintf("bitrate_up=%d", u.UploadKbps*1000))
 	}
-	switch {
+	switch public := r.upnpPublicAddress(); {
 	case u.ExternalAddress != "":
 		lines = append(lines, "ext_ip="+u.ExternalAddress)
+	case public != "" && u.STUN == nil:
+		// miniupnpd takes the interface's first address, which may be a private one beside it.
+		lines = append(lines, "ext_ip="+public)
 	case u.STUN != nil:
 		lines = append(lines, "ext_perform_stun=yes", "ext_stun_host="+u.STUN.Host, fmt.Sprintf("ext_stun_port=%d", u.STUN.Port))
 	}
@@ -144,7 +148,11 @@ func (r *renderer) upnp() {
 		"upnp_nat_chain=prerouting_upnp",
 		"upnp_nat_postrouting_chain=postrouting_upnp",
 	)
-	if taken := r.upnpTaken(); len(taken) > 0 {
+	taken := r.upnpTaken()
+	if slices.Contains(taken, "1-65535") {
+		r.find("warning", "UPNP_NO_PORTS", "/upnp", "A rule opens every port on the firewall from the uplink, so miniupnpd refuses every mapping. Name the rule's ports, zones or sources.")
+	}
+	if len(taken) > 0 {
 		// Andaru's NAT chain runs first and takes these anyway: miniupnpd refuses them rather than map a dead port.
 		lines = append(lines, "# Ports a static port forward or the firewall itself takes on the uplink.")
 		for _, span := range taken {
@@ -166,7 +174,7 @@ func (r *renderer) upnp() {
 		lines = append(lines, rule.Action+" "+ext+" "+rule.Address+" "+ports)
 	}
 	lines = append(lines, "deny 0-65535 0.0.0.0/0 0-65535")
-	r.file(UPnPConf, "0644", strings.Join(lines, "\n")+"\n", []string{"/upnp", "/nat", "/vpn"})
+	r.file(UPnPConf, "0644", strings.Join(lines, "\n")+"\n", []string{"/upnp", "/nat", "/vpn", "/rules", "/aliases", "/segments"})
 }
 
 // upnpTaken are the external port spans on the uplink that something else takes: a static IPv4 port forward on its
@@ -209,8 +217,10 @@ func (r *renderer) upnpTaken() []string {
 		}
 	}
 	for _, rule := range r.d.Rules {
-		from := rule.From.Zones
-		if !rule.Enabled || rule.Action != "accept" || !slices.Contains(rule.To.Zones, firewallZone) || len(from) > 0 && !slices.Contains(from, ext.Zone) {
+		// From any network means the uplink too, unless sources narrow it: those are taken to be inside hosts.
+		from := rule.From
+		uplink := slices.Contains(from.Zones, ext.Zone) || len(from.Zones) == 0 && len(from.Addresses) == 0
+		if !rule.Enabled || rule.Action != "accept" || !slices.Contains(rule.To.Zones, firewallZone) || !uplink {
 			continue
 		}
 		if len(rule.Ports) == 0 {
@@ -237,4 +247,31 @@ func (r *renderer) upnpTaken() []string {
 		out = append(out, text)
 	}
 	return out
+}
+
+// upnpPublicAddress is the uplink's first static public IPv4 address, if it holds one.
+func (r *renderer) upnpPublicAddress() string {
+	ext, _ := r.segmentByID(r.d.UPnP.ExternalSegment)
+	if ext.Addressing.IPv4.Mode != "static" {
+		return ""
+	}
+	for _, raw := range ext.Addressing.IPv4.Addresses {
+		if p, err := netip.ParsePrefix(raw); err == nil && publicIPv4(p.Addr()) {
+			return p.Addr().String()
+		}
+	}
+	return ""
+}
+
+// publicIPv4 is config's test: a global unicast IPv4 address, neither private nor reserved, that miniupnpd accepts.
+func publicIPv4(a netip.Addr) bool {
+	if !a.Is4() || !a.IsGlobalUnicast() || a.IsPrivate() {
+		return false
+	}
+	for _, reserved := range []string{"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4"} {
+		if netip.MustParsePrefix(reserved).Contains(a) {
+			return false
+		}
+	}
+	return true
 }

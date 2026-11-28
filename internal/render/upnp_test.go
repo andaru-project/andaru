@@ -54,3 +54,34 @@ func TestUPnPNeedsManagement(t *testing.T) {
 		t.Fatalf("rendered without a packet filter: %s", golden(r))
 	}
 }
+
+// A static uplink with a public address beside a private one names it: miniupnpd would take the first.
+func TestUPnPPublicAddressOfAStaticUplink(t *testing.T) {
+	conf := upnpConf(t, render(t, change(t, fixture(t, "wireguard"), func(d map[string]any) {
+		withUPnP(d)
+		d["segments"].([]any)[0].(map[string]any)["addressing"].(map[string]any)["ipv4"] = map[string]any{"mode": "static", "addresses": []any{"192.168.100.2/24", "81.2.69.2/29"}, "gateway": "81.2.69.1"}
+	})))
+	if !strings.Contains(conf, "ext_ip=81.2.69.2\n") {
+		t.Fatalf("no ext_ip:\n%s", conf)
+	}
+}
+
+// A rule opening every port from any network takes every port: the render says why nothing maps. One narrowed to
+// inside sources takes none.
+func TestUPnPRuleTakingEveryPort(t *testing.T) {
+	rule := func(addresses []any) func(map[string]any) {
+		return func(d map[string]any) {
+			withUPnP(d)
+			d["rules"] = []any{map[string]any{"id": "rul_00000009-0000-4000-8000-000000000009", "name": "all", "enabled": true, "action": "accept",
+				"from": map[string]any{"zones": []any{}, "addresses": addresses}, "to": map[string]any{"zones": []any{"zon_firewall"}, "addresses": []any{}}, "ports": []any{}, "log": false}}
+		}
+	}
+	r := render(t, change(t, fixture(t, "wireguard"), rule([]any{})))
+	if !strings.Contains(upnpConf(t, r), "deny 1-65535 ") || !strings.Contains(golden(r), "UPNP_NO_PORTS") {
+		t.Fatalf("%s", golden(r))
+	}
+	r = render(t, change(t, fixture(t, "wireguard"), rule([]any{"192.0.2.0/24"})))
+	if strings.Contains(upnpConf(t, r), "deny 1-65535 ") || strings.Contains(golden(r), "UPNP_NO_PORTS") {
+		t.Fatalf("%s", golden(r))
+	}
+}
