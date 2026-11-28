@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -36,13 +37,11 @@ var localePattern = regexp.MustCompile(`^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|
 
 // checkDescription returns why a catalog description is unusable, or "".
 func checkDescription(s string) string {
-	switch {
-	case strings.TrimSpace(s) == "":
-		return ""
-	case utf8.RuneCountInString(s) > MaxDescriptionRunes:
+	if utf8.RuneCountInString(s) > MaxDescriptionRunes {
 		return fmt.Sprintf("description exceeds %d characters", MaxDescriptionRunes)
-	case strings.ContainsAny(s, "\r\n"):
-		return "description must be a single line"
+	}
+	if strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' }) {
+		return "description must be a single line without control characters"
 	}
 	return ""
 }
@@ -62,6 +61,9 @@ func loadAssets(dir string, m *Manifest) error {
 	}
 	for _, e := range entries {
 		name := e.Name()
+		if !e.Type().IsRegular() && !e.IsDir() {
+			return fmt.Errorf("%s must be a regular file or directory, not a symlink or device", name)
+		}
 		switch {
 		case name == "manifest.json" && e.Type().IsRegular():
 		case name == ChangelogFile && e.Type().IsRegular():
@@ -104,8 +106,11 @@ func loadLocales(dir string) (map[string]map[string]string, error) {
 	}
 	locales := map[string]map[string]string{}
 	for _, e := range entries {
+		if !e.Type().IsRegular() {
+			return nil, fmt.Errorf("%s/%s must be a regular file", i18nDir, e.Name())
+		}
 		locale, ok := strings.CutSuffix(e.Name(), ".json")
-		if !ok || !e.Type().IsRegular() || !localePattern.MatchString(locale) {
+		if !ok || !localePattern.MatchString(locale) {
 			return nil, fmt.Errorf("%s/%s: expected <locale>.json with a BCP 47 locale such as en or pt-BR", i18nDir, e.Name())
 		}
 		raw, err := readBoundedFile(filepath.Join(dir, e.Name()), MaxLocaleBytes)
@@ -116,11 +121,11 @@ func loadLocales(dir string) (map[string]map[string]string, error) {
 		if err := checkStrictJSON(raw); err != nil {
 			return nil, fmt.Errorf("%s/%s: %w", i18nDir, e.Name(), err)
 		}
-		if err := json.Unmarshal(raw, &strs); err != nil {
+		if err := json.Unmarshal(raw, &strs); err != nil || strs == nil {
 			return nil, fmt.Errorf("%s/%s: must be an object of key to string: %w", i18nDir, e.Name(), err)
 		}
-		for k, v := range strs {
-			if !i18nKeyPattern.MatchString(k) || strings.TrimSpace(v) == "" {
+		for _, k := range slices.Sorted(maps.Keys(strs)) {
+			if v := strs[k]; !i18nKeyPattern.MatchString(k) || strings.TrimSpace(v) == "" {
 				return nil, fmt.Errorf("%s/%s: key %q needs a valid name and a non-empty string", i18nDir, e.Name(), k)
 			}
 		}
@@ -135,9 +140,11 @@ func loadLocales(dir string) (map[string]map[string]string, error) {
 // once the UI sends Accept-Language.
 func resolveTexts(m *Manifest, locales map[string]map[string]string) error {
 	used := map[string]bool{}
+	var texts []*Text
 	eachText(reflect.ValueOf(m).Elem(), func(t *Text) {
 		if t.I18n != "" {
 			used[t.I18n] = true
+			texts = append(texts, t)
 		}
 	})
 	if len(used) > 0 && locales[DefaultLocale] == nil {
@@ -145,7 +152,8 @@ func resolveTexts(m *Manifest, locales map[string]map[string]string) error {
 	}
 	for _, locale := range slices.Sorted(maps.Keys(locales)) {
 		strs := locales[locale]
-		for k, v := range strs {
+		for _, k := range slices.Sorted(maps.Keys(strs)) {
+			v := strs[k]
 			if !used[k] {
 				return fmt.Errorf("%s/%s.json: key %q is not used by the manifest", i18nDir, locale, k)
 			}
@@ -157,16 +165,14 @@ func resolveTexts(m *Manifest, locales map[string]map[string]string) error {
 		}
 	}
 	en := locales[DefaultLocale]
-	for k := range used {
+	for _, k := range slices.Sorted(maps.Keys(used)) {
 		if _, ok := en[k]; !ok {
 			return fmt.Errorf("%s/%s.json: missing key %q", i18nDir, DefaultLocale, k)
 		}
 	}
-	eachText(reflect.ValueOf(m).Elem(), func(t *Text) {
-		if t.I18n != "" {
-			*t = Text{Literal: en[t.I18n]}
-		}
-	})
+	for _, t := range texts {
+		*t = Text{Literal: en[t.I18n]}
+	}
 	return nil
 }
 
@@ -194,16 +200,31 @@ func eachText(v reflect.Value, fn func(*Text)) {
 	}
 }
 
-// checkSVG rejects icons that could run script or load anything outside the file. The UI also shows icons
-// only through <img> and the API serves them under a CSP of default-src 'none', so this is defence in depth
-// and an early error for add-on maintainers.
+// svgElements are the static drawing elements an icon may use. Anything that links, animates, embeds or
+// scripts (a, animate, set, image, feImage, script, foreignObject, any non-SVG namespace) is left out.
+var svgElements = map[string]bool{
+	"svg": true, "g": true, "defs": true, "title": true, "desc": true, "symbol": true, "use": true, "style": true,
+	"path": true, "rect": true, "circle": true, "ellipse": true, "line": true, "polyline": true, "polygon": true,
+	"text": true, "tspan": true, "linearGradient": true, "radialGradient": true, "stop": true, "pattern": true,
+	"clipPath": true, "mask": true, "filter": true, "feBlend": true, "feColorMatrix": true, "feComposite": true,
+	"feDropShadow": true, "feFlood": true, "feGaussianBlur": true, "feMerge": true, "feMergeNode": true, "feOffset": true,
+}
+
+const (
+	svgNS   = "http://www.w3.org/2000/svg"
+	xlinkNS = "http://www.w3.org/1999/xlink"
+)
+
+// checkSVG accepts one <svg> document built only from svgElements, with no references outside the file. The
+// UI also shows icons only through <img> and the API serves them under a sandboxing CSP, so this is an early
+// error for maintainers and defence in depth, not the only guard.
 func checkSVG(raw []byte) error {
 	dec := xml.NewDecoder(bytes.NewReader(raw))
-	root := true
+	depth, roots := 0, 0
 	for {
 		tok, err := dec.Token()
 		if err == io.EOF {
-			if root {
+			if roots == 0 {
 				return errors.New("empty SVG")
 			}
 			return nil
@@ -219,38 +240,54 @@ func checkSVG(raw []byte) error {
 				return fmt.Errorf("processing instruction %q is not allowed", t.Target)
 			}
 		case xml.StartElement:
-			name := strings.ToLower(t.Name.Local)
-			if root && name != "svg" {
-				return errors.New("root element must be <svg>")
+			if depth == 0 {
+				if roots++; roots > 1 || t.Name.Local != "svg" {
+					return errors.New("the document must be a single <svg> root element")
+				}
 			}
-			root = false
-			if name == "script" || name == "foreignobject" {
-				return fmt.Errorf("<%s> is not allowed", t.Name.Local)
+			depth++
+			if t.Name.Space != svgNS || !svgElements[t.Name.Local] {
+				return fmt.Errorf("element <%s> is not allowed (SVG namespace %s, static drawing elements only)", t.Name.Local, svgNS)
 			}
 			for _, a := range t.Attr {
-				attr := strings.ToLower(a.Name.Local)
-				if strings.HasPrefix(attr, "on") {
-					return fmt.Errorf("event attribute %q is not allowed", a.Name.Local)
-				}
-				if attr == "href" && !strings.HasPrefix(strings.TrimSpace(a.Value), "#") {
-					return fmt.Errorf("%s=%q: only same-file #fragment references are allowed", a.Name.Local, a.Value)
-				}
-				if hasExternalURL(a.Value) {
-					return fmt.Errorf("attribute %q references an external url()", a.Name.Local)
+				if err := checkSVGAttr(a); err != nil {
+					return err
 				}
 			}
+		case xml.EndElement:
+			depth--
 		case xml.CharData:
-			if hasExternalURL(string(t)) {
-				return errors.New("style references an external url()")
+			if depth == 0 && len(bytes.TrimSpace(t)) > 0 {
+				return errors.New("text outside the <svg> root element")
+			}
+			if hasExternalRef(string(t)) {
+				return errors.New("style references something outside the file")
 			}
 		}
 	}
 }
 
-// hasExternalURL reports a CSS url() or @import that does not point at a same-file #fragment.
-func hasExternalURL(s string) bool {
+func checkSVGAttr(a xml.Attr) error {
+	switch {
+	case a.Name.Space == "xmlns" || a.Name.Space == "" && a.Name.Local == "xmlns":
+		return nil
+	case a.Name.Space != "" && !(a.Name.Space == xlinkNS && a.Name.Local == "href"):
+		return fmt.Errorf("attribute %s:%s is not allowed", a.Name.Space, a.Name.Local)
+	case strings.HasPrefix(strings.ToLower(a.Name.Local), "on"):
+		return fmt.Errorf("event attribute %q is not allowed", a.Name.Local)
+	case a.Name.Local == "href" && !strings.HasPrefix(strings.TrimSpace(a.Value), "#"):
+		return fmt.Errorf("href=%q: only same-file #fragment references are allowed", a.Value)
+	case hasExternalRef(a.Value):
+		return fmt.Errorf("attribute %q references something outside the file", a.Name.Local)
+	}
+	return nil
+}
+
+// hasExternalRef reports CSS that could reach outside the file: @import, image-set(), a url() that is not a
+// same-file #fragment, or a backslash escape that could spell any of those.
+func hasExternalRef(s string) bool {
 	s = strings.ToLower(s)
-	if strings.Contains(s, "@import") {
+	if strings.ContainsAny(s, "\\") || strings.Contains(s, "@import") || strings.Contains(s, "image-set(") {
 		return true
 	}
 	for rest := s; ; {

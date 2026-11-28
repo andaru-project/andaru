@@ -22,6 +22,8 @@ func TestDescriptionRules(t *testing.T) {
 		"missing":   {`"description": "Test add-on.",`, ``, "description is required"},
 		"too long":  {`"Test add-on."`, `"` + strings.Repeat("x", MaxDescriptionRunes+1) + `"`, "exceeds 200 characters"},
 		"multiline": {`"Test add-on."`, `"Mesh\nVPN."`, "single line"},
+		"separator": {`"Test add-on."`, `"Mesh\u2028VPN."`, "single line"},
+		"control":   {`"Test add-on."`, `"Mesh\u001bVPN."`, "control characters"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			raw := strings.Replace(validTailscaleManifest, tc.old, tc.new, 1)
@@ -50,6 +52,7 @@ func TestLoadCatalogI18n(t *testing.T) {
 		"non-string":      {map[string]string{"i18n/en.json": `{"perm.configure": 1}`}, "key to string"},
 		"empty string":    {map[string]string{"i18n/en.json": `{"perm.configure": " "}`}, "non-empty string"},
 		"duplicate key":   {map[string]string{"i18n/en.json": `{"perm.configure": "a", "perm.configure": "b"}`}, "duplicate"},
+		"null locale":     {map[string]string{"i18n/en.json": `null`}, "null"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -122,27 +125,66 @@ func TestLoadCatalogFiles(t *testing.T) {
 		files map[string]string
 		want  string
 	}{
-		"unexpected file":   {map[string]string{"icon.png": "x"}, `unexpected file "icon.png"`},
-		"empty changelog":   {map[string]string{ChangelogFile: "\n"}, "non-empty UTF-8"},
-		"huge changelog":    {map[string]string{ChangelogFile: strings.Repeat("x", MaxChangelogBytes+1)}, "exceeds"},
-		"binary changelog":  {map[string]string{ChangelogFile: "\xff\xfe"}, "non-empty UTF-8"},
-		"huge icon":         {map[string]string{IconFile: "<svg>" + strings.Repeat(" ", MaxIconBytes) + "</svg>"}, "exceeds"},
-		"not svg":           {map[string]string{IconFile: `<html/>`}, "root element"},
-		"script":            {map[string]string{IconFile: `<svg><script>alert(1)</script></svg>`}, "<script>"},
-		"foreignObject":     {map[string]string{IconFile: `<svg><foreignObject/></svg>`}, "<foreignObject>"},
-		"event handler":     {map[string]string{IconFile: `<svg onload="alert(1)"/>`}, "event attribute"},
-		"external href":     {map[string]string{IconFile: `<svg><image href="https://x/y.png"/></svg>`}, "#fragment"},
-		"external xlink":    {map[string]string{IconFile: `<svg><use xlink:href="other.svg#a"/></svg>`}, "#fragment"},
-		"external url attr": {map[string]string{IconFile: `<svg><rect fill="url( 'https://x/#a')"/></svg>`}, "url()"},
-		"external css":      {map[string]string{IconFile: `<svg><style>rect{fill:url(https://x)}</style></svg>`}, "url()"},
-		"css import":        {map[string]string{IconFile: `<svg><style>@import "https://x";</style></svg>`}, "url()"},
-		"doctype":           {map[string]string{IconFile: `<!DOCTYPE svg [<!ENTITY x "y">]><svg/>`}, "DOCTYPE"},
-		"malformed":         {map[string]string{IconFile: `<svg>`}, "invalid SVG"},
+		"unexpected file":        {map[string]string{"icon.png": "x"}, `unexpected file "icon.png"`},
+		"empty changelog":        {map[string]string{ChangelogFile: "\n"}, "non-empty UTF-8"},
+		"huge changelog":         {map[string]string{ChangelogFile: strings.Repeat("x", MaxChangelogBytes+1)}, "exceeds"},
+		"binary changelog":       {map[string]string{ChangelogFile: "\xff\xfe"}, "non-empty UTF-8"},
+		"huge icon":              {map[string]string{IconFile: "<svg>" + strings.Repeat(" ", MaxIconBytes) + "</svg>"}, "exceeds"},
+		"not svg":                {map[string]string{IconFile: `<html/>`}, "single <svg> root"},
+		"no namespace":           {map[string]string{IconFile: `<svg viewBox="0 0 1 1"/>`}, "SVG namespace"},
+		"xhtml root":             {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/1999/xhtml"/>`}, "SVG namespace"},
+		"two roots":              {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg"/><svg xmlns="http://www.w3.org/2000/svg"/>`}, "single <svg> root"},
+		"trailing text":          {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg"/>junk`}, "outside the <svg> root"},
+		"script":                 {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><script>alert(1)</script></svg>`}, "<script>"},
+		"foreignObject":          {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><foreignObject/></svg>`}, "<foreignObject>"},
+		"smil href":              {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><set attributeName="href" to="https://x"/></svg>`}, "<set>"},
+		"xhtml iframe":           {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><h:iframe xmlns:h="http://www.w3.org/1999/xhtml" src="https://x"/></svg>`}, "<iframe>"},
+		"xml:base":               {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><g xml:base="https://x/"/></svg>`}, "not allowed"},
+		"event handler":          {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>`}, "event attribute"},
+		"external href":          {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><use href="https://x/y.svg#a"/></svg>`}, "#fragment"},
+		"external xlink":         {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><use xlink:href="other.svg#a"/></svg>`}, "#fragment"},
+		"external url attr":      {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><rect fill="url( 'https://x/#a')"/></svg>`}, "outside the file"},
+		"external css":           {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><style>rect{fill:url(https://x)}</style></svg>`}, "outside the file"},
+		"css escape":             {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><style>rect{fill:\\75rl(https://x)}</style></svg>`}, "outside the file"},
+		"image-set":              {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><rect style="fill:image-set('https://x' 1x)"/></svg>`}, "outside the file"},
+		"css import":             {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><style>@import "https://x";</style></svg>`}, "outside the file"},
+		"processing instruction": {map[string]string{IconFile: `<?xml-stylesheet href="https://x"?><svg xmlns="http://www.w3.org/2000/svg"/>`}, "processing instruction"},
+		"doctype":                {map[string]string{IconFile: `<!DOCTYPE svg [<!ENTITY x "y">]><svg/>`}, "DOCTYPE"},
+		"malformed":              {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg">`}, "invalid SVG"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := load(t, tc.files); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestLoadCatalogRejectsSymlinks(t *testing.T) {
+	for _, name := range []string{ChangelogFile, IconFile, "i18n/en.json"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeTestAddon(t, dir, "tailscale", validTailscaleManifest)
+			target := filepath.Join(dir, "tailscale", name)
+			real := filepath.Join(t.TempDir(), "real")
+			writeFile(t, real, `{"perm.configure": "Configure"}`)
+			if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(real, target); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := LoadCatalog(dir); err == nil || !strings.Contains(err.Error(), "regular file") {
+				t.Fatalf("err = %v, want a regular-file error", err)
+			}
+		})
+	}
+	dir := t.TempDir()
+	writeTestAddon(t, dir, "tailscale", validTailscaleManifest)
+	if err := os.Symlink(filepath.Join(dir, "tailscale"), filepath.Join(dir, "evil")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadCatalog(dir); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("symlinked add-on directory: err = %v", err)
 	}
 }

@@ -365,7 +365,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                   {detail.application.name} {detail.application.version} · manifest {detail.version}
                 </Text>
                 {detail.hasChangelog && (
-                  <AddonReleaseNotes api={api} slug={detail.slug} name={detail.name} onSessionLost={onSessionLost} />
+                  <AddonReleaseNotes key={detail.slug} api={api} slug={detail.slug} name={detail.name} onSessionLost={onSessionLost} />
                 )}
               </Group>
               {detail.description && <AddonMarkdown source={detail.description} />}

@@ -639,7 +639,7 @@ func (a *addonsAPI) handleChangelog(w http.ResponseWriter, r *http.Request, m *a
 		return
 	}
 	raw, err := os.ReadFile(path)
-	if err != nil || len(raw) > addon.MaxChangelogBytes {
+	if err != nil {
 		slog.WarnContext(r.Context(), "addons: read changelog", "slug", m.Slug, "error", err)
 		writeError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "Release notes are temporarily unavailable.")
 		return
@@ -656,6 +656,8 @@ func handleIcon(w http.ResponseWriter, r *http.Request, m *addon.Manifest) {
 	// The catalog validated the SVG; this policy keeps it inert even when opened directly.
 	w.Header().Set("Content-Type", "image/svg+xml")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+	// Unlike the rest of the API, an icon changes only with the catalog, so browsers may keep it a while.
+	w.Header().Set("Cache-Control", "private, max-age=3600")
 	w.WriteHeader(http.StatusOK)
 	if r.Method != http.MethodHead {
 		_, _ = w.Write(icon)

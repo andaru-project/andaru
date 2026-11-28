@@ -92,16 +92,20 @@ function renderInline(line: string, keyPrefix: string): ReactNode[] {
 
 interface AddonMarkdownProps {
   source?: string;
+  // Release notes use # headings; manifest prose keeps a leading # as text (# of peers).
+  headings?: boolean;
   id?: string;
   className?: string;
 }
 
 // Renders manifest prose safely as React nodes without raw HTML evaluation.
 // Only headings, paragraphs, bullet lists, inline code, emphasis, and http(s) links are supported.
-export function AddonMarkdown({ source, id, className }: AddonMarkdownProps) {
+export function AddonMarkdown({ source, id, className, headings = false }: AddonMarkdownProps) {
   const raw = (source ?? '').trim();
   if (!raw) return null;
 
+  const isHeading = (line: string) => headings && headingPrefix.test(line);
+  const startsBlock = (line: string) => bulletPrefix.test(line) || isHeading(line);
   const lines = raw.replace(/\r\n/g, '\n').split('\n');
   const blocks: Array<{ kind: 'p'; lines: string[] } | { kind: 'ul'; items: string[] } | { kind: 'h'; text: string }> = [];
   let i = 0;
@@ -112,7 +116,7 @@ export function AddonMarkdown({ source, id, className }: AddonMarkdownProps) {
       i++;
       continue;
     }
-    if (headingPrefix.test(trimmed)) {
+    if (isHeading(trimmed)) {
       blocks.push({ kind: 'h', text: trimmed.replace(headingPrefix, '') });
       i++;
       continue;
@@ -127,7 +131,7 @@ export function AddonMarkdown({ source, id, className }: AddonMarkdownProps) {
       continue;
     }
     const paragraph: string[] = [];
-    while (i < lines.length && lines[i].trim() !== '' && !bulletPrefix.test(lines[i].trim()) && !headingPrefix.test(lines[i].trim())) {
+    while (i < lines.length && lines[i].trim() !== '' && !startsBlock(lines[i].trim())) {
       paragraph.push(lines[i].trim());
       i++;
     }

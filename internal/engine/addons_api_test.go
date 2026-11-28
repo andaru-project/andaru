@@ -470,15 +470,15 @@ func TestAddonsAPIBeginAndFinishAuditCommitsEvent(t *testing.T) {
 	}
 }
 
-
 func TestAddonsAPIChangelogAndIcon(t *testing.T) {
-	get := func(cat *addon.Catalog, path string) *httptest.ResponseRecorder {
+	do := func(cat *addon.Catalog, method, path string) *httptest.ResponseRecorder {
 		t.Helper()
 		api := newAddonsAPI(cat, fakeSnapshotStore{raw: []byte(`{"schemaVersion":4}`)}, t.TempDir(), t.TempDir(), nil, &fakeAddonRunner{}, nil)
 		rec := httptest.NewRecorder()
-		api.ServeHTTP(rec, withActor(httptest.NewRequest(http.MethodGet, path, nil), authz.AddonsRead))
+		api.ServeHTTP(rec, withActor(httptest.NewRequest(method, path, nil), authz.AddonsRead))
 		return rec
 	}
+	get := func(cat *addon.Catalog, path string) *httptest.ResponseRecorder { return do(cat, http.MethodGet, path) }
 	bare := testAPIAddonCatalog(t)
 	for _, path := range []string{"/api/v1/addons/sample/changelog", "/api/v1/addons/sample/icon.svg"} {
 		if rec := get(bare, path); rec.Code != http.StatusNotFound {
@@ -502,7 +502,18 @@ func TestAddonsAPIChangelogAndIcon(t *testing.T) {
 	}
 	rec = get(full, "/api/v1/addons/sample/icon.svg")
 	if rec.Code != http.StatusOK || rec.Body.String() != svg || rec.Header().Get("Content-Type") != "image/svg+xml" ||
-		!strings.Contains(rec.Header().Get("Content-Security-Policy"), "default-src 'none'") {
+		rec.Header().Get("Content-Security-Policy") != "default-src 'none'; style-src 'unsafe-inline'; sandbox" {
 		t.Fatalf("icon = %d %q %v", rec.Code, rec.Body.String(), rec.Header())
+	}
+	for _, path := range []string{"/api/v1/addons/sample/changelog", "/api/v1/addons/sample/icon.svg"} {
+		if rec := do(full, http.MethodHead, path); rec.Code != http.StatusOK || rec.Body.Len() != 0 {
+			t.Fatalf("HEAD %s = %d with %d body bytes", path, rec.Code, rec.Body.Len())
+		}
+		if rec := get(full, path+"?x=1"); rec.Code != http.StatusBadRequest {
+			t.Fatalf("GET %s?x=1 = %d", path, rec.Code)
+		}
+		if rec := do(full, http.MethodPost, path); rec.Code != http.StatusMethodNotAllowed {
+			t.Fatalf("POST %s = %d", path, rec.Code)
+		}
 	}
 }

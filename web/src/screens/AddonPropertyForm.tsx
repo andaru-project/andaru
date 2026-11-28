@@ -76,9 +76,8 @@ export function AddonPropertyForm({
 
   function renderControl(prop: AddonProperty): ReactNode {
     const title = prop.title || prop.name;
-    const descriptionText = (prop.description ?? '');
-    const descriptionId = descriptionText ? `addon-prop-desc-${prop.name}` : undefined;
-    const descriptionNode = descriptionText ? (
+    const descriptionId = prop.description ? `addon-prop-desc-${prop.name}` : undefined;
+    const descriptionNode = prop.description ? (
       <AddonMarkdown source={prop.description} className="addon-property-description" />
     ) : undefined;
     const descriptionProps = descriptionId ? { component: 'div' as const, id: descriptionId } : undefined;
@@ -96,7 +95,7 @@ export function AddonPropertyForm({
               error={fieldError}
               onChange={(event) => setValue(prop.name, event.currentTarget.checked)}
             />
-            {descriptionText && (
+            {prop.description && (
               <AddonMarkdown
                 id={descriptionId}
                 source={prop.description}

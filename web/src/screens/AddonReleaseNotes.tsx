@@ -39,7 +39,7 @@ export function AddonReleaseNotes({ api, slug, name, onSessionLost }: AddonRelea
       >
         {error ? <Alert color="red" role="alert">{error}</Alert>
           : markdown === undefined ? <Loader size="sm" aria-label="Loading release notes" />
-          : <AddonMarkdown source={markdown} />}
+          : <AddonMarkdown source={markdown} headings />}
       </Modal>
     </>
   );

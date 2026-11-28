@@ -30,11 +30,12 @@ func run(args []string) int {
 		fmt.Fprintf(os.Stderr, "andaru-addon-lint: %v\n", err)
 		return 1
 	}
-	if len(cat.All()) == 0 {
+	all := cat.All()
+	if len(all) == 0 {
 		fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s holds no add-ons\n", args[0])
 		return 1
 	}
-	for _, m := range cat.All() {
+	for _, m := range all {
 		fmt.Printf("ok %s %s\n", m.Slug, m.Version)
 	}
 	return 0

@@ -1405,7 +1405,6 @@ export interface RestoreSavedResponse {
   replayed: boolean;
 }
 
-
 export interface AddonApplication {
   name: string;
   version: string;
