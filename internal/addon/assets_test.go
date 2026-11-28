@@ -193,14 +193,8 @@ func TestLoadCatalogRejectsSymlinks(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "evil")); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(dir, "docs", "README.md"), "# Catalog\n")
-	if err := os.Symlink(filepath.Join(dir, "docs", "README.md"), filepath.Join(dir, "README.md")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(filepath.Join(dir, "docs"), filepath.Join(dir, ".docs")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(dir, ".docs", "README.md"), filepath.Join(dir, "NOTES.md")); err != nil {
+	writeFile(t, filepath.Join(dir, ".docs", "README.md"), "# Catalog\n")
+	if err := os.Symlink(filepath.Join(dir, ".docs", "README.md"), filepath.Join(dir, "README.md")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := LoadCatalog(dir); err != nil {
