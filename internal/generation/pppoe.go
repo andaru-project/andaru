@@ -76,23 +76,25 @@ func (r Realizer) stopUnit(ctx context.Context, unit string) error {
 	return err
 }
 
-// stopSession stops a session's pppd and waits for it to exit, so its interface is gone when this returns.
-func (r Realizer) stopSession(ctx context.Context, name string) error {
-	unit := pppUnitName(name)
-	if err := r.stopUnit(ctx, unit); err != nil {
-		return fmt.Errorf("stop the PPPoE session %s: %w", unit, err)
-	}
-	return nil
-}
-
 // sessions stops the PPPoE sessions the new set dropped and starts the ones it carries. pppd reads its options only
 // when it starts, so a running session is restarted only when its unit or options changed since Andaru started it:
-// a redial drops every connection through it and may change the public address. A restart stops the old pppd
-// first and waits for it, so verification cannot mistake the old session for the new one; starts do not wait for
-// the session to come up, and verification decides whether it had to.
+// a redial drops every connection through it and may change the public address.
 func (r Realizer) sessions(ctx context.Context, from, to []placed) error {
-	had, has := pppSessions(from), pppSessions(to)
+	return r.cycleUnits(ctx, pppSessions(from), pppSessions(to), pppUnitName, pppStamp, r.pppSum, "PPPoE session")
+}
+
+// cycleUnits stops the units of had that has dropped and starts those of has. A running unit is restarted only when
+// sum, its files' digest, changed since Andaru started it, as its stamp records. A restart stops the old daemon first
+// and waits for it, so verification cannot mistake the old one for the new; starts do not wait for the daemon to come
+// up, and verification decides whether it had to.
+func (r Realizer) cycleUnits(ctx context.Context, had, has []string, unit, stamp func(string) string, sum func(string) (string, error), what string) error {
 	if len(had) == 0 && len(has) == 0 {
+		return nil
+	}
+	stop := func(name string) error {
+		if err := r.stopUnit(ctx, unit(name)); err != nil {
+			return fmt.Errorf("stop the %s %s: %w", what, unit(name), err)
+		}
 		return nil
 	}
 	for _, name := range had {
@@ -100,31 +102,31 @@ func (r Realizer) sessions(ctx context.Context, from, to []placed) error {
 			continue
 		}
 		// systemd keeps a unit loaded after its file is gone, until the reload below.
-		if err := r.stopSession(ctx, name); err != nil {
+		if err := stop(name); err != nil {
 			return err
 		}
-		if err := os.Remove(r.Root + pppStamp(name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := os.Remove(r.Root + stamp(name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 	}
 	if _, err := r.Run(ctx, "/usr/bin/systemctl", "daemon-reload"); err != nil {
-		return fmt.Errorf("load the PPPoE session units: %w", err)
+		return fmt.Errorf("load the %s units: %w", what, err)
 	}
 	for _, name := range has {
-		sum, err := r.pppSum(name)
+		digest, err := sum(name)
 		if err != nil {
 			return err
 		}
-		// Unchanged, a running session stays up and a stopped or failed one is started again.
-		if started, err := os.ReadFile(r.Root + pppStamp(name)); err != nil || string(started) != sum {
-			if err := r.stopSession(ctx, name); err != nil {
+		// Unchanged, a running unit stays up and a stopped or failed one is started again.
+		if started, err := os.ReadFile(r.Root + stamp(name)); err != nil || string(started) != digest {
+			if err := stop(name); err != nil {
 				return err
 			}
 		}
-		if _, err := r.Run(ctx, "/usr/bin/systemctl", "start", "--no-block", pppUnitName(name)); err != nil {
-			return fmt.Errorf("start the PPPoE session %s: %w", pppUnitName(name), err)
+		if _, err := r.Run(ctx, "/usr/bin/systemctl", "start", "--no-block", unit(name)); err != nil {
+			return fmt.Errorf("start the %s %s: %w", what, unit(name), err)
 		}
-		if err := writeAtomic(r.Root+pppStamp(name), []byte(sum), 0o600); err != nil {
+		if err := writeAtomic(r.Root+stamp(name), []byte(digest), 0o600); err != nil {
 			return err
 		}
 	}
