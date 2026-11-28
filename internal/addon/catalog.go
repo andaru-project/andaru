@@ -42,11 +42,17 @@ func LoadCatalog(dir string) (*Catalog, error) {
 	cat := EmptyCatalog()
 	usedIfaces := map[string]string{}
 	for _, entry := range entries {
-		if entry.Type()&fs.ModeSymlink != 0 {
-			return nil, fmt.Errorf("%s: add-on directories must not be symlinks", filepath.Join(dir, entry.Name()))
+		// Dot entries (.git, .github) and top-level files (README.md) let a catalog repository checkout load as is.
+		if strings.HasPrefix(entry.Name(), ".") {
+			continue
 		}
-		// Dot directories (.git, .github) and top-level files (README.md) let a catalog repository checkout load as is.
-		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+		if entry.Type()&fs.ModeSymlink != 0 {
+			if info, err := os.Stat(filepath.Join(dir, entry.Name())); err == nil && info.IsDir() {
+				return nil, fmt.Errorf("%s: add-on directories must not be symlinks", filepath.Join(dir, entry.Name()))
+			}
+			continue
+		}
+		if !entry.IsDir() {
 			continue
 		}
 		slug := entry.Name()

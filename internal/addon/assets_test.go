@@ -94,8 +94,8 @@ func TestLoadCatalogI18n(t *testing.T) {
 }
 
 func TestLoadCatalogFiles(t *testing.T) {
-	const goodSVG = `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 8 8">` +
-		`<defs><linearGradient id="g"/></defs><rect fill="url(#g)" width="8" height="8"/><use xlink:href="#g"/></svg>`
+	const goodSVG = `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xml:space="preserve" viewBox="0 0 8 8">` +
+		`<title>C:\\icons\\url(x)</title><defs><linearGradient id="g"/></defs><rect fill="url(#g)" width="8" height="8"/><use xlink:href="#g"/></svg>`
 	load := func(t *testing.T, files map[string]string) error {
 		t.Helper()
 		dir := t.TempDir()
@@ -117,8 +117,8 @@ func TestLoadCatalogFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, _ := cat.BySlug("tailscale")
-	if m.ChangelogPath() != filepath.Join(dir, "tailscale", ChangelogFile) || string(m.Icon()) != goodSVG {
-		t.Fatalf("assets not recorded: %q %q", m.ChangelogPath(), m.Icon())
+	if notes, err := m.Changelog(); err != nil || string(notes) != "## 1.0.0\n\nFirst release.\n" || string(m.Icon()) != goodSVG {
+		t.Fatalf("assets not recorded: %q (%v) %q", notes, err, m.Icon())
 	}
 
 	for name, tc := range map[string]struct {
@@ -147,6 +147,7 @@ func TestLoadCatalogFiles(t *testing.T) {
 		"external css":           {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><style>rect{fill:url(https://x)}</style></svg>`}, "outside the file"},
 		"css escape":             {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><style>rect{fill:\\75rl(https://x)}</style></svg>`}, "outside the file"},
 		"image-set":              {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><rect style="fill:image-set('https://x' 1x)"/></svg>`}, "outside the file"},
+		"css src()":              {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg"><style>rect{fill:src("https://x")}</style></svg>`}, "outside the file"},
 		"css import":             {map[string]string{IconFile: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><style>@import "https://x";</style></svg>`}, "outside the file"},
 		"processing instruction": {map[string]string{IconFile: `<?xml-stylesheet href="https://x"?><svg xmlns="http://www.w3.org/2000/svg"/>`}, "processing instruction"},
 		"doctype":                {map[string]string{IconFile: `<!DOCTYPE svg [<!ENTITY x "y">]><svg/>`}, "DOCTYPE"},
@@ -186,5 +187,22 @@ func TestLoadCatalogRejectsSymlinks(t *testing.T) {
 	}
 	if _, err := LoadCatalog(dir); err == nil || !strings.Contains(err.Error(), "symlink") {
 		t.Fatalf("symlinked add-on directory: err = %v", err)
+	}
+	// A symlinked top-level file (README.md) is skipped like any other top-level file.
+	if err := os.Remove(filepath.Join(dir, "evil")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "docs", "README.md"), "# Catalog\n")
+	if err := os.Symlink(filepath.Join(dir, "docs", "README.md"), filepath.Join(dir, "README.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(dir, "docs"), filepath.Join(dir, ".docs")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, ".docs", "README.md"), filepath.Join(dir, "NOTES.md")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadCatalog(dir); err != nil {
+		t.Fatalf("symlinked top-level files: %v", err)
 	}
 }

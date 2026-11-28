@@ -505,6 +505,15 @@ func TestAddonsAPIChangelogAndIcon(t *testing.T) {
 		rec.Header().Get("Content-Security-Policy") != "default-src 'none'; style-src 'unsafe-inline'; sandbox" {
 		t.Fatalf("icon = %d %q %v", rec.Code, rec.Body.String(), rec.Header())
 	}
+	etag := rec.Header().Get("ETag")
+	api := newAddonsAPI(full, fakeSnapshotStore{raw: []byte(`{"schemaVersion":4}`)}, t.TempDir(), t.TempDir(), nil, &fakeAddonRunner{}, nil)
+	req := withActor(httptest.NewRequest(http.MethodGet, "/api/v1/addons/sample/icon.svg", nil), authz.AddonsRead)
+	req.Header.Set("If-None-Match", etag)
+	rec = httptest.NewRecorder()
+	api.ServeHTTP(rec, req)
+	if etag == "" || rec.Code != http.StatusNotModified {
+		t.Fatalf("revalidation with ETag %q = %d", etag, rec.Code)
+	}
 	for _, path := range []string{"/api/v1/addons/sample/changelog", "/api/v1/addons/sample/icon.svg"} {
 		if rec := do(full, http.MethodHead, path); rec.Code != http.StatusOK || rec.Body.Len() != 0 {
 			t.Fatalf("HEAD %s = %d with %d body bytes", path, rec.Code, rec.Body.Len())

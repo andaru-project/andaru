@@ -512,7 +512,7 @@ func (a *addonsAPI) buildSummary(
 		CatalogImage:       m.Runtime.Image,
 		Installed:          installed,
 		HasWebUI:           m.WebUI != nil,
-		HasChangelog:       m.ChangelogPath() != "",
+		HasChangelog:       m.HasChangelog(),
 		HasIcon:            m.Icon() != nil,
 		UnreviewedBusCount: countUnreviewedBusGrants(m, saved, installed),
 		Staged:             a.buildStaged(ctx, m, snap.state, snap.err, snap.staging[m.Slug], snap.stageErr[m.Slug]),
@@ -633,12 +633,11 @@ type addonChangelogResponse struct {
 }
 
 func (a *addonsAPI) handleChangelog(w http.ResponseWriter, r *http.Request, m *addon.Manifest) {
-	path := m.ChangelogPath()
-	if path == "" {
+	if !m.HasChangelog() {
 		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "This add-on ships no release notes.")
 		return
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := m.Changelog()
 	if err != nil {
 		slog.WarnContext(r.Context(), "addons: read changelog", "slug", m.Slug, "error", err)
 		writeError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "Release notes are temporarily unavailable.")
@@ -656,12 +655,11 @@ func handleIcon(w http.ResponseWriter, r *http.Request, m *addon.Manifest) {
 	// The catalog validated the SVG; this policy keeps it inert even when opened directly.
 	w.Header().Set("Content-Type", "image/svg+xml")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
-	// Unlike the rest of the API, an icon changes only with the catalog, so browsers may keep it a while.
-	w.Header().Set("Cache-Control", "private, max-age=3600")
-	w.WriteHeader(http.StatusOK)
-	if r.Method != http.MethodHead {
-		_, _ = w.Write(icon)
-	}
+	// Unlike the rest of the API, an icon may be cached, revalidated by its content hash once the catalog changes.
+	sum := sha256.Sum256(icon)
+	w.Header().Set("Cache-Control", "private, no-cache")
+	w.Header().Set("ETag", `"`+hex.EncodeToString(sum[:16])+`"`)
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(icon))
 }
 
 func (a *addonsAPI) claimStage(slug string) (release func(stageErrMsg string), ok bool) {

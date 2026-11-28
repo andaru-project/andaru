@@ -46,8 +46,14 @@ func checkDescription(s string) string {
 	return ""
 }
 
-// ChangelogPath returns the add-on's release notes file, or "" when it ships none.
-func (m *Manifest) ChangelogPath() string { return m.changelogPath }
+// HasChangelog reports whether the add-on ships release notes.
+func (m *Manifest) HasChangelog() bool { return m.changelogPath != "" }
+
+// Changelog reads the add-on's release notes, bounded as at catalog load. They are read per request rather
+// than held, since they may reach MaxChangelogBytes per add-on.
+func (m *Manifest) Changelog() ([]byte, error) {
+	return readBoundedFile(m.changelogPath, MaxChangelogBytes)
+}
 
 // Icon returns the add-on's validated SVG icon, or nil when it ships none.
 func (m *Manifest) Icon() []byte { return m.icon }
@@ -121,7 +127,7 @@ func loadLocales(dir string) (map[string]map[string]string, error) {
 		if err := checkStrictJSON(raw); err != nil {
 			return nil, fmt.Errorf("%s/%s: %w", i18nDir, e.Name(), err)
 		}
-		if err := json.Unmarshal(raw, &strs); err != nil || strs == nil {
+		if err := json.Unmarshal(raw, &strs); err != nil {
 			return nil, fmt.Errorf("%s/%s: must be an object of key to string: %w", i18nDir, e.Name(), err)
 		}
 		for _, k := range slices.Sorted(maps.Keys(strs)) {
@@ -213,6 +219,7 @@ var svgElements = map[string]bool{
 const (
 	svgNS   = "http://www.w3.org/2000/svg"
 	xlinkNS = "http://www.w3.org/1999/xlink"
+	xmlNS   = "http://www.w3.org/XML/1998/namespace"
 )
 
 // checkSVG accepts one <svg> document built only from svgElements, with no references outside the file. The
@@ -220,7 +227,7 @@ const (
 // error for maintainers and defence in depth, not the only guard.
 func checkSVG(raw []byte) error {
 	dec := xml.NewDecoder(bytes.NewReader(raw))
-	depth, roots := 0, 0
+	depth, roots, inStyle := 0, 0, false
 	for {
 		tok, err := dec.Token()
 		if err == io.EOF {
@@ -246,6 +253,7 @@ func checkSVG(raw []byte) error {
 				}
 			}
 			depth++
+			inStyle = t.Name.Local == "style"
 			if t.Name.Space != svgNS || !svgElements[t.Name.Local] {
 				return fmt.Errorf("element <%s> is not allowed (SVG namespace %s, static drawing elements only)", t.Name.Local, svgNS)
 			}
@@ -256,11 +264,12 @@ func checkSVG(raw []byte) error {
 			}
 		case xml.EndElement:
 			depth--
+			inStyle = false
 		case xml.CharData:
 			if depth == 0 && len(bytes.TrimSpace(t)) > 0 {
 				return errors.New("text outside the <svg> root element")
 			}
-			if hasExternalRef(string(t)) {
+			if inStyle && hasExternalRef(string(t)) {
 				return errors.New("style references something outside the file")
 			}
 		}
@@ -269,10 +278,11 @@ func checkSVG(raw []byte) error {
 
 func checkSVGAttr(a xml.Attr) error {
 	switch {
-	case a.Name.Space == "xmlns" || a.Name.Space == "" && a.Name.Local == "xmlns":
+	case a.Name.Space == "xmlns" || a.Name.Space == "" && a.Name.Local == "xmlns",
+		a.Name.Space == xmlNS && (a.Name.Local == "space" || a.Name.Local == "lang"):
 		return nil
 	case a.Name.Space != "" && !(a.Name.Space == xlinkNS && a.Name.Local == "href"):
-		return fmt.Errorf("attribute %s:%s is not allowed", a.Name.Space, a.Name.Local)
+		return fmt.Errorf("namespaced attribute %s (%s) is not allowed; export the icon as plain SVG", a.Name.Local, a.Name.Space)
 	case strings.HasPrefix(strings.ToLower(a.Name.Local), "on"):
 		return fmt.Errorf("event attribute %q is not allowed", a.Name.Local)
 	case a.Name.Local == "href" && !strings.HasPrefix(strings.TrimSpace(a.Value), "#"):
@@ -284,10 +294,10 @@ func checkSVGAttr(a xml.Attr) error {
 }
 
 // hasExternalRef reports CSS that could reach outside the file: @import, image-set(), a url() that is not a
-// same-file #fragment, or a backslash escape that could spell any of those.
+// same-file #fragment, src(), or a backslash escape that could spell any of those.
 func hasExternalRef(s string) bool {
 	s = strings.ToLower(s)
-	if strings.ContainsAny(s, "\\") || strings.Contains(s, "@import") || strings.Contains(s, "image-set(") {
+	if strings.ContainsAny(s, "\\") || strings.Contains(s, "@import") || strings.Contains(s, "image-set(") || strings.Contains(s, "src(") {
 		return true
 	}
 	for rest := s; ; {

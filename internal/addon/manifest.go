@@ -435,7 +435,7 @@ func checkStrictJSON(raw []byte) error {
 			return errors.New("JSON nesting limit exceeded")
 		}
 		if tok.Kind() == 'n' {
-			return errors.New("null values are not allowed in manifest")
+			return errors.New("null values are not allowed")
 		}
 		if dec.StackDepth() == 0 {
 			complete = true

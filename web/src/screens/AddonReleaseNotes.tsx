@@ -1,5 +1,5 @@
 import { Alert, Button, Loader, Modal } from '@mantine/core';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { AddonMarkdown } from '../addonMarkdown';
 import { ApiClient, reportError } from '../api';
 
@@ -15,15 +15,17 @@ export function AddonReleaseNotes({ api, slug, name, onSessionLost }: AddonRelea
   const [opened, setOpened] = useState(false);
   const [markdown, setMarkdown] = useState<string>();
   const [error, setError] = useState('');
+  const loading = useRef(false);
 
   function open() {
     setOpened(true);
-    if (markdown !== undefined) return;
+    if (markdown !== undefined || loading.current) return;
+    loading.current = true;
     setError('');
     api.addonChangelog(slug).then(
       (notes) => setMarkdown(notes.markdown),
       (err: unknown) => reportError(err, onSessionLost, setError),
-    );
+    ).finally(() => { loading.current = false; });
   }
 
   return (
