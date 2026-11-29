@@ -54,6 +54,12 @@ Key user outcomes:
   the address alone, or with JSON carrying it as `ip`. The answer must be a public unicast address. The screen
   suggests this source when the interface address is private (RFC 1918, or CGNAT's 100.64.0.0/10).
 
+  A published address is not always a reachable one. Behind a modem that does NAT, the name reaches the modem, which
+  needs its own port forwards. Behind CGNAT, the check service reports an address the ISP shares among many customers,
+  and nothing inbound reaches the box at all. So when the interface address is private, the screen also says that
+  inbound IPv4 may not work. It points to a tunnel, such as the Cloudflare Tunnel add-on, which needs no inbound
+  connection, and to IPv6, which usually has no NAT.
+
 **IPv6**, per entry:
 
 - `{"source": "interface", "segment": "<uplink>"}`: the uplink's global address. When it has several, the oldest
