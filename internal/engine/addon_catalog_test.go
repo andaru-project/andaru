@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -32,11 +33,22 @@ type catalogFixture struct {
 	gate chan struct{}
 }
 
+// addonFixtureDir is internal/addon's test catalog; root integration runs carry no source tree.
+func addonFixtureDir(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join("..", "addon", "testdata", "catalog")
+	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+		t.Skip("no source tree:", err)
+	}
+	return dir
+}
+
 func newCatalogFixture(t *testing.T) (*catalogFixture, *addonCatalogRefresher) {
+	fixtureDir := addonFixtureDir(t)
 	f := &catalogFixture{t: t, files: map[string][]byte{}}
 	f.pub, f.priv, _ = ed25519.GenerateKey(rand.Reader)
 	var err error
-	if f.fixture, err = addon.LoadCatalog(filepath.Join("..", "addon", "testdata", "catalog")); err != nil {
+	if f.fixture, err = addon.LoadCatalog(fixtureDir); err != nil {
 		t.Fatal(err)
 	}
 	f.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -82,11 +94,11 @@ func newCatalogFixture(t *testing.T) (*catalogFixture, *addonCatalogRefresher) {
 
 func (f *catalogFixture) publish(serial int64) {
 	f.t.Helper()
-	raw, err := addon.BuildCatalogIndex(filepath.Join("..", "addon", "testdata", "catalog"), f.fixture, serial)
+	raw, err := addon.BuildCatalogIndex(addonFixtureDir(f.t), f.fixture, serial)
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	manifest, _ := os.ReadFile(filepath.Join("..", "addon", "testdata", "catalog", "tailscale", "manifest.json"))
+	manifest, _ := os.ReadFile(filepath.Join(addonFixtureDir(f.t), "tailscale", "manifest.json"))
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.files[addon.CatalogIndexFile], f.files[addon.CatalogSignatureFile] = raw, ed25519.Sign(f.priv, raw)

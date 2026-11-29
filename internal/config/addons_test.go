@@ -105,7 +105,7 @@ func TestValidateBackupDocumentsRejectsSecretWriteInAddonSettings(t *testing.T) 
 }
 
 func TestShippedTailscaleCatalogConfigValidation(t *testing.T) {
-	catalogDir := filepath.Join("..", "..", "image", "files", "usr", "share", "andaru", "addons")
+	catalogDir := filepath.Join("..", "addon", "testdata", "catalog")
 	if _, err := os.Stat(catalogDir); errors.Is(err, os.ErrNotExist) {
 		t.Skip("no source tree:", err)
 	}

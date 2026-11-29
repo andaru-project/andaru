@@ -27,7 +27,7 @@ func imageN(n int) string {
 // catalogWithImage is the Tailscale fixture with its image replaced.
 func catalogWithImage(t *testing.T, image string) *addon.Catalog {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "addon", "testdata", "catalog", "tailscale", "manifest.json"))
+	raw, err := os.ReadFile(filepath.Join(addonFixtureDir(t), "tailscale", "manifest.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
