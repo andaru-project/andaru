@@ -23,15 +23,18 @@ trap 'rm -f "$rendered"' EXIT
 sed "s|@NAMESPACE@|${SIGNED_NAMESPACE:-ghcr.io/andaru-project}|" image/signing/policy.json >"$rendered"
 check_file /etc/containers/policy.json "$rendered"
 check_file /etc/pki/containers/andaru.pub "${COSIGN_PUB:-image/cosign.pub}"
-# The mirror of the andaru and andaru-nightly repositories, absent when MIRROR_NAMESPACE is set empty.
+# The mirror of the andaru and andaru-nightly repositories: only for ghcr.io/andaru-project, and absent when
+# MIRROR_NAMESPACE is set empty.
 mirror=${MIRROR_NAMESPACE-quay.io/andaru-project}
-if [ -n "$mirror" ]; then
-	sed -e "s|@NAMESPACE@|${SIGNED_NAMESPACE:-ghcr.io/andaru-project}|" -e "s|@MIRROR@|$mirror|" image/signing/andaru-mirror.conf >"$rendered"
+if [ -n "$mirror" ] && [ "${SIGNED_NAMESPACE:-ghcr.io/andaru-project}" = ghcr.io/andaru-project ]; then
+	sed -e "s|@NAMESPACE@|ghcr.io/andaru-project|" -e "s|@MIRROR@|$mirror|" image/signing/andaru-mirror.conf >"$rendered"
 	check_file /etc/containers/registries.conf.d/50-andaru-mirror.conf "$rendered"
 	sed "s|@MIRROR@|$mirror|" image/signing/andaru-mirror.yaml >"$rendered"
 	check_file /etc/containers/registries.d/andaru-mirror.yaml "$rendered"
 else
-	! "$engine" run --rm "$image" test -e /etc/containers/registries.conf.d/50-andaru-mirror.conf || fail "a mirror is configured"
+	left=$("$engine" run --rm "$image" sh -c 'ls /etc/containers/registries.conf.d/50-andaru-mirror.conf \
+		/etc/containers/registries.d/andaru-mirror.yaml 2>/dev/null; true') || fail "the image does not run"
+	[ -z "$left" ] || fail "a mirror is configured: $left"
 fi
 check_file /etc/pki/containers/andaru-nightly.pub image/cosign-nightly.pub
 

@@ -135,6 +135,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      digest: ${{ steps.sign.outputs.digest }}
     steps:
       - name: Check out
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -157,6 +159,7 @@ jobs:
           sudo install -m 0755 cosign /usr/local/bin/cosign
 
       - name: Assemble, sign, then tag
+        id: sign
         env:
           VERSION: ${{ needs.version.outputs.version }}
           PRERELEASE: ${{ needs.version.outputs.prerelease }}
@@ -188,9 +191,10 @@ jobs:
             skopeo copy --all --preserve-digests "docker://$IMAGE@$digest" "docker://$IMAGE:$tag"
           done
           echo "$IMAGE@$digest: $tags" >>"$GITHUB_STEP_SUMMARY"
+          echo "digest=$digest" >>"$GITHUB_OUTPUT"
 
-  # Quay mirrors the signed image, which pulls faster from there (image/signing/andaru-mirror.conf). Boxes fall back to
-  # ghcr by themselves, so a failure here leaves the release whole but slower to pull: rerun this job.
+  # Quay mirrors the signed image, which pulls faster from there (image/signing/andaru-mirror.conf). Boxes resolve
+  # stable at Quay: until this job succeeds, they see the previous release there. A failure is a release to rerun.
   mirror:
     needs: [version, sign]
     runs-on: ubuntu-24.04
@@ -208,18 +212,17 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
           PRERELEASE: ${{ needs.version.outputs.prerelease }}
+          DIGEST: ${{ needs.sign.outputs.digest }}
           QUAY_USERNAME: ${{ vars.QUAY_USERNAME }}
           QUAY_TOKEN: ${{ secrets.QUAY_TOKEN }}
         run: |
           set -eu
           printf '%s\n' "$QUAY_TOKEN" | skopeo login quay.io -u "$QUAY_USERNAME" --password-stdin
-          # The digest the version tag names: the sign job set it only after verifying the signature.
-          digest="sha256:$(skopeo inspect --raw "docker://$IMAGE:$VERSION" | sha256sum | cut -d' ' -f1)"
           tags=$VERSION
           [ "$PRERELEASE" = true ] || tags="$tags stable"
           # shellcheck disable=SC2086 # one argument per tag
-          sh scripts/ci/mirror-image.sh "$IMAGE" quay.io/andaru-project/andaru "$digest" $tags
-          echo "quay.io/andaru-project/andaru@$digest: $tags" >>"$GITHUB_STEP_SUMMARY"
+          sh scripts/ci/mirror-image.sh "$IMAGE" quay.io/andaru-project/andaru "$DIGEST" $tags
+          echo "quay.io/andaru-project/andaru@$DIGEST: $tags" >>"$GITHUB_STEP_SUMMARY"
 
   netplane-image:
     needs: version

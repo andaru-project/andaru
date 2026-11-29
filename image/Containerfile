@@ -26,7 +26,8 @@ ARG VERSION=0.0.0-dev
 # needs the nightly key. The lab overrides both.
 ARG SIGNED_NAMESPACE=ghcr.io/andaru-project
 ARG COSIGN_PUB=image/cosign.pub
-# The registry namespace mirroring the andaru and andaru-nightly repositories; empty for none, as in a lab build.
+# The registry namespace mirroring the andaru and andaru-nightly repositories of ghcr.io/andaru-project; empty for
+# none. A build with another SIGNED_NAMESPACE, as in the lab, gets no mirror.
 ARG MIRROR_NAMESPACE=quay.io/andaru-project
 LABEL org.opencontainers.image.title="Andaru" \
       org.opencontainers.image.version="${VERSION}" \
@@ -81,7 +82,7 @@ COPY image/signing/andaru-mirror.yaml /etc/containers/registries.d/andaru-mirror
 
 RUN sed -i "s|@NAMESPACE@|${SIGNED_NAMESPACE}|" /etc/containers/policy.json /etc/containers/registries.d/andaru.yaml \
         /etc/containers/registries.conf.d/50-andaru-mirror.conf && \
-    if [ -n "${MIRROR_NAMESPACE}" ]; then \
+    if [ -n "${MIRROR_NAMESPACE}" ] && [ "${SIGNED_NAMESPACE}" = ghcr.io/andaru-project ]; then \
         sed -i "s|@MIRROR@|${MIRROR_NAMESPACE}|" /etc/containers/registries.conf.d/50-andaru-mirror.conf \
             /etc/containers/registries.d/andaru-mirror.yaml; \
     else \
