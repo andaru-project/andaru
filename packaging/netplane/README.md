@@ -54,8 +54,8 @@ The add-on in `andaru-project/netplane` runs `ghcr.io/andaru-project/netplane-ha
 `ha` target (`podman build --target ha --build-arg HASS_ARCH=amd64|aarch64 …`): the same binary on Alpine, run as root as Supervisor runs add-ons, by
 `ha-run.sh`. That script reads the add-on's options from `/data/options.json` (`api_token`, `secrets`, `config_file`)
 and starts without targets until the config file exists. With no `api_token`, the add-on's default, the API answers
-only Home Assistant's ingress proxy. Each release publishes and signs it beside this image. A new GHCR package is
-private: make `netplane-ha` public once, after its first release, so Supervisor can pull it.
+only Home Assistant's ingress proxy. Each release publishes and signs it beside this image. Its package follows the
+repository's visibility, public, so Supervisor pulls it anonymously.
 
 ## Verify
 
