@@ -480,10 +480,10 @@ func (a *addonsAPI) buildRuntime(ctx context.Context, m *addon.Manifest, applied
 		}
 	}
 	v := addonRuntimeView{
-		Applied:         true,
-		AppliedImage:    appliedImg,
-		ActiveState:     "unknown",
-		Health:          "unknown",
+		Applied:      true,
+		AppliedImage: appliedImg,
+		ActiveState:  "unknown",
+		Health:       "unknown",
 	}
 	readUnit := a.readUnit
 	if readUnit == nil {

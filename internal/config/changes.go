@@ -138,6 +138,7 @@ func (c Changes) Before(id string) (Changes, error) {
 	c.Operations[0].Before = id
 	return c, nil
 }
+
 // UpdateAddon moves the add-on that a one-replace batch writes to the catalog entry named digest: its pin
 // (pinDDL) changes, and its settings are validated against that entry. The store refuses a digest that is not the
 // catalog's entry for the add-on.

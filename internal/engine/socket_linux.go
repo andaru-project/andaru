@@ -154,7 +154,14 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		return runner.Realize(ctx, "cert-sync", 0, file)
 	})
 	certs.events = events
-	store.OnSave(func(v config.Version) { head(v); sources.nudge(); feeds.nudge(); hold.nudge(); certs.nudge(); collector.nudge() })
+	store.OnSave(func(v config.Version) {
+		head(v)
+		sources.nudge()
+		feeds.nudge()
+		hold.nudge()
+		certs.nudge()
+		collector.nudge()
+	})
 	// Without its store the layer does not read: notifications wait in the bus's log, for its retention, until a
 	// start that opens it, and the API answers that they are unavailable.
 	// A link in a notification is a path in the web UI: sent as a full URL from the first management origin.
@@ -217,7 +224,13 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	// A load the consumer waits on stops before the consumer is waited for.
 	defer cancel(context.Canceled)
 	// The engine states its notifications once the head is in the current schema, and again as applies and saves go.
-	stopApplies, err := events.Subscribe("apply/+", func(string, []byte) { sources.nudge(); feeds.apply(); addonBus.nudge(); certs.invalidate(); collector.nudge() })
+	stopApplies, err := events.Subscribe("apply/+", func(string, []byte) {
+		sources.nudge()
+		feeds.apply()
+		addonBus.nudge()
+		certs.invalidate()
+		collector.nudge()
+	})
 	if err != nil {
 		return fmt.Errorf("follow applies for notifications: %w", err)
 	}
