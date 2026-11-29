@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/notify"
@@ -19,6 +20,8 @@ type noticeBench struct {
 	dir     string
 	waiting bool
 	used    float64
+	upnp    string
+	clock   time.Time
 	fail    error
 	said    []notify.Raise
 }
@@ -28,6 +31,8 @@ func newNoticeBench(t *testing.T) *noticeBench {
 	b.notices = newNotices(nil, b.dir, func(context.Context) (bool, error) { return b.waiting, b.fail })
 	b.publish = func(r notify.Raise) error { b.said = append(b.said, r); return nil }
 	b.disk = func() (float64, error) { return b.used, b.fail }
+	b.upnpWait = func(context.Context) (string, error) { return b.upnp, b.fail }
+	b.now = func() time.Time { return b.clock }
 	return b
 }
 
@@ -82,8 +87,8 @@ func TestNoticesApplies(t *testing.T) {
 	b.generation(t, 2, generation.Failed, "networkctl: exit 1:\tbad\x1b[0m", "1")
 	b.generation(t, 3, "", "", "1") // created, not started yet
 	said := b.run(true)
-	if len(said) != 3 || said["apply/2"].Severity != notify.Warning || said["apply/2"].Detail != "networkctl: exit 1: bad [0m" ||
-		said["apply/2"].Requires != "configuration.read" || said[upgradeKey].Severity != "" || said[diskKey].Severity != "" {
+	if len(said) != 4 || said["apply/2"].Severity != notify.Warning || said["apply/2"].Detail != "networkctl: exit 1: bad [0m" ||
+		said["apply/2"].Requires != "configuration.read" || said[upgradeKey].Severity != "" || said[diskKey].Severity != "" || said[upnpKey].Severity != "" {
 		t.Fatalf("said %+v", said)
 	}
 	if said := b.run(false); len(said) != 0 {
@@ -171,8 +176,8 @@ func TestNoticesStartClearsRetry(t *testing.T) {
 	b.publish = func(notify.Raise) error { return errors.New("bus closed") }
 	b.run(true)
 	b.publish = func(r notify.Raise) error { b.said = append(b.said, r); return nil }
-	// The publish works again, the applies cannot be read yet: the upgrade and the disk are cleared.
-	if said := b.run(false); len(said) != 2 || said[upgradeKey].Severity != "" || said[diskKey].Severity != "" {
+	// The publish works again, the applies cannot be read yet: the upgrade, the disk and UPnP are cleared.
+	if said := b.run(false); len(said) != 3 || said[upgradeKey].Severity != "" || said[diskKey].Severity != "" || said[upnpKey].Key == "" || said[upnpKey].Severity != "" {
 		t.Fatalf("said %+v", said)
 	}
 	b.generation(t, 2, generation.Confirmed, "", "2")
@@ -192,7 +197,38 @@ func TestNoticesStartWaitsForUnreadable(t *testing.T) {
 		t.Fatalf("said %+v", said)
 	}
 	b.fail, b.used = nil, 0.88
-	if said := b.run(false); len(said) != 2 || said[diskKey].Severity != notify.Warning || said[upgradeKey].Severity != "" {
+	if said := b.run(false); len(said) != 3 || said[diskKey].Severity != notify.Warning || said[upgradeKey].Severity != "" || said[upnpKey].Severity != "" {
 		t.Fatalf("said %+v", said)
+	}
+}
+
+func TestNoticesUPnPWait(t *testing.T) {
+	b := newNoticeBench(t)
+	b.clock = time.Unix(1000, 0)
+	b.run(true)
+	b.upnp = "ens19 has 192.0.2.5/24, expected 192.0.2.1/24"
+	// An apply leaves networkd a moment: a wait is raised only once it lasts.
+	if said := b.run(false); len(said) != 0 {
+		t.Fatalf("raised at once: %v", said)
+	}
+	b.clock = b.clock.Add(upnpPatience)
+	said := b.run(false)
+	if r := said[upnpKey]; r.Severity != notify.Warning || r.Link != "/services/upnp" || r.Requires != "configuration.read" ||
+		r.Detail != "ens19 has 192.0.2.5/24, expected 192.0.2.1/24. miniupnpd starts once each listen segment has its configured addresses." {
+		t.Fatalf("not raised: %v", said)
+	}
+	// An unreadable state keeps it.
+	b.fail = errors.New("boom")
+	if said := b.run(false); len(said) != 0 {
+		t.Fatalf("changed while unreadable: %v", said)
+	}
+	b.fail, b.upnp = nil, ""
+	if said := b.run(false); said[upnpKey].Severity != "" || len(said) != 1 {
+		t.Fatalf("not cleared: %v", said)
+	}
+	// A new wait starts its patience again.
+	b.upnp = "ens19 has no IPv4 address yet, expected 192.0.2.1/24"
+	if said := b.run(false); len(said) != 0 {
+		t.Fatalf("raised at once after a clear: %v", said)
 	}
 }

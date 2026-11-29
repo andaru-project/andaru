@@ -355,6 +355,43 @@ export interface DnsService {
   virtualAddresses?: string[];
 }
 
+export interface UpnpRule {
+  action: 'allow' | 'deny';
+  address: string;
+  ports: string;
+  description?: string;
+}
+
+export interface UpnpService {
+  enabled: boolean;
+  externalSegment: string;
+  listenSegments: string[];
+  upnp: boolean;
+  natpmp: boolean;
+  secureMode?: boolean;
+  externalAddress?: string;
+  downloadKbps?: number;
+  uploadKbps?: number;
+  acl?: UpnpRule[];
+}
+
+export interface UpnpMapping {
+  protocol: 'tcp' | 'udp';
+  externalPort: number;
+  internalAddress: string;
+  internalPort: number;
+  description: string;
+  packets: number;
+  bytes: number;
+}
+
+export interface UpnpStatus {
+  serviceActive: boolean;
+  mappings: UpnpMapping[];
+  /** What keeps a stopped miniupnpd from starting: a listen interface without its addresses. */
+  waiting?: string;
+}
+
 export type VirtualAddressKind = 'address' | 'proxyArp' | 'proxyNdp';
 
 export interface VirtualAddress {
@@ -965,6 +1002,89 @@ export interface IPsecStatusResponse {
   items: IPsecStatusItem[];
 }
 
+export type OpenVPNRole = 'server' | 'client';
+export type OpenVPNProtocol = 'udp' | 'tcp';
+export type OpenVPNCipher = 'AES-256-GCM' | 'AES-128-GCM' | 'CHACHA20-POLY1305';
+
+export interface OpenVPNClientOverride {
+  commonName: string;
+  staticIp4?: string;
+  remoteSubnets?: string[];
+}
+
+interface OpenVPNFields {
+  name: string;
+  description?: string;
+  enabled: boolean;
+  role: OpenVPNRole;
+  ifname: string;
+  zone?: string;
+  protocol: OpenVPNProtocol;
+  port: number;
+  dco?: boolean;
+  caId: string;
+  certId?: string;
+  tlsCryptKeyId?: string;
+  dataCiphers?: OpenVPNCipher[];
+  allowListenPort?: boolean;
+  allowListenSegments?: string[];
+  tunnelNetwork4?: string;
+  tunnelNetwork6?: string;
+  pushRoutes?: string[];
+  pushDns?: string[];
+  redirectGateway?: boolean;
+  clientOverrides?: OpenVPNClientOverride[];
+  remoteHost?: string;
+  uplinkNat?: boolean;
+  pullRoutes?: boolean;
+  username?: string;
+}
+
+export interface OpenVPNInstance extends OpenVPNFields {
+  id: string;
+  passwordRef?: SecretView;
+}
+
+export interface OpenVPNInstanceWrite extends OpenVPNFields {
+  passwordRef?: SecretWrite | Record<string, never>;
+}
+
+export interface OpenVPNClientStatus {
+  cid: string;
+  commonName: string;
+  realAddress: string;
+  virtualAddress?: string;
+  virtualAddress6?: string;
+  bytesReceived: number;
+  bytesSent: number;
+  connectedSince: number;
+  cipher?: string;
+}
+
+export interface OpenVPNStatusItem {
+  id: string;
+  name: string;
+  role: OpenVPNRole;
+  ifname: string;
+  applied: boolean;
+  activeState: string;
+  state?: string;
+  localAddress?: string;
+  remoteAddress?: string;
+  dcoEnabled?: boolean;
+  clients: OpenVPNClientStatus[];
+}
+
+export interface OpenVPNStatusResponse {
+  items: OpenVPNStatusItem[];
+}
+
+export interface OpenVPNProfileRequest {
+  remoteHost: string;
+  certId?: string;
+  includePrivateKey?: boolean;
+}
+
 export interface Snapshot {
   state: 'saved';
   savedVersion: string;
@@ -977,6 +1097,7 @@ export interface Snapshot {
     dhcp?: Dhcp4Entry[];
     dhcp6?: Dhcp6Entry[];
     dns?: DnsService;
+    upnp?: UpnpService;
     virtualAddresses?: VirtualAddress[];
     routes?: StaticRoute[];
     pki?: {
@@ -991,6 +1112,7 @@ export interface Snapshot {
     vpn?: {
       wireguard?: WireGuardInterface[];
       ipsec?: IPsecConnection[];
+      openvpn?: OpenVPNInstance[];
     };
     aliases?: {
       addresses: Array<Partial<AddressAlias> & { id: string; name: string }>;

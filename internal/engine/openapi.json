@@ -6157,6 +6157,403 @@
         "description": "A single object without an ID; If-Match \"<collection>.<version>\", \"…0\" while unset."
       }
     },
+    "/api/v1/config/upnp": {
+      "get": {
+        "operationId": "getSavedObjectUPnP",
+        "responses": {
+          "200": {
+            "description": "Saved state; never applied networking",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectResponse"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Strong quoted <id>.<object version>"
+              },
+              "Andaru-Saved-Version": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "description": "A single object without an ID; If-Match \"<collection>.<version>\", \"…0\" while unset."
+      },
+      "head": {
+        "operationId": "headGetSavedObjectUPnP",
+        "responses": {
+          "200": {
+            "description": "Saved state; never applied networking",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Strong quoted <id>.<object version>"
+              },
+              "Andaru-Saved-Version": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "description": "A single object without an ID; If-Match \"<collection>.<version>\", \"…0\" while unset."
+      },
+      "put": {
+        "operationId": "replaceSavedObjectUPnP",
+        "responses": {
+          "200": {
+            "description": "Saved state; never applied networking",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {"description": "The settings wait for decisions after an upgrade (SETTINGS_UPGRADE_PENDING)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "412": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "/api/v1/schema#/$defs/objectWrite"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Singleton ETag \"<collection>.<version>\" (\"<collection>.0\" while unset); no wildcard/weak/list form."
+          }
+        ],
+        "description": "A single object without an ID; If-Match \"<collection>.<version>\", \"…0\" while unset."
+      },
+      "delete": {
+        "operationId": "deleteSavedObjectUPnP",
+        "responses": {
+          "200": {
+            "description": "Saved state; never applied networking",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledgement"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {"description": "The settings wait for decisions after an upgrade (SETTINGS_UPGRADE_PENDING)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "412": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Singleton ETag \"<collection>.<version>\" (\"<collection>.0\" while unset); no wildcard/weak/list form."
+          }
+        ],
+        "description": "A single object without an ID; If-Match \"<collection>.<version>\", \"…0\" while unset."
+      }
+    },
     "/api/v1/config/nat/{list}": {
       "get": {
         "operationId": "listSavedObjectsNATEntries",
@@ -7802,6 +8199,9 @@
           },
           "404": {
             "description": "Add-on not found, or it ships none"
+          },
+          "503": {
+            "description": "Release notes unavailable; no body"
           }
         }
       }
@@ -7909,6 +8309,13 @@
     "/api/v1/status/vpn/ipsec": {"get": {"operationId": "getIPsecStatus", "x-required-capability": "vpn.read", "summary": "Each saved IPsec connection with its IKE and CHILD SAs as strongSwan reports them; holds no secret", "responses": {"400": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "405": {"$ref": "#/components/responses/MethodNotAllowed"}, "503": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "200": {"description": "strongSwan's state and each saved connection's SAs", "content": {"application/json": {"schema": {"type": "object", "required": ["serviceActive", "items"], "additionalProperties": false, "properties": {"serviceActive": {"type": "boolean"}, "items": {"type": "array", "items": {"type": "object", "required": ["id", "name", "mode", "applied", "active", "ikeSAs"], "additionalProperties": false, "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "mode": {"type": "string"}, "applied": {"type": "boolean", "description": "True when the connection is currently loaded in strongSwan"}, "active": {"type": "boolean", "description": "True while one of its IKE SAs is established"}, "ikeSAs": {"type": "array", "items": {"type": "object", "required": ["uniqueId", "state", "localHost", "remoteHost", "establishedSec", "childSAs"], "additionalProperties": false, "properties": {"uniqueId": {"type": "string"}, "state": {"type": "string"}, "localHost": {"type": "string"}, "remoteHost": {"type": "string"}, "establishedSec": {"type": "integer"}, "childSAs": {"type": "array", "items": {"type": "object", "required": ["name", "state", "localTs", "remoteTs", "bytesIn", "bytesOut", "rekeySec"], "additionalProperties": false, "properties": {"name": {"type": "string"}, "state": {"type": "string"}, "localTs": {"type": "array", "items": {"type": "string"}}, "remoteTs": {"type": "array", "items": {"type": "string"}}, "bytesIn": {"type": "integer", "minimum": 0}, "bytesOut": {"type": "integer", "minimum": 0}, "rekeySec": {"type": "integer"}}}}}}}}}}}}}}}}}, "head": {"operationId": "headIPsecStatus", "x-required-capability": "vpn.read", "responses": {"400": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "405": {"$ref": "#/components/responses/MethodNotAllowed"}, "503": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "200": {"description": "IPsec status headers"}}}},
     "/api/v1/vpn/ipsec/{id}/initiate": {"parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}], "post": {"operationId": "initiateIPsecConnection", "x-required-capability": "vpn.control", "summary": "Initiate the connection in the running strongSwan; audited as vpn.ipsec.initiated", "responses": {"400": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "405": {"$ref": "#/components/responses/MethodNotAllowed"}, "503": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "200": {"description": "Done", "content": {"application/json": {"schema": {"type": "object", "required": ["ok"], "additionalProperties": false, "properties": {"ok": {"const": true}}}}}}, "409": {"description": "IPSEC_DISABLED, IPSEC_NOT_INITIATOR, IPSEC_SERVICE_STOPPED or IPSEC_NOT_APPLIED", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "502": {"description": "IPSEC_CONTROL_FAILED", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}}}},
     "/api/v1/vpn/ipsec/{id}/terminate": {"parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}], "post": {"operationId": "terminateIPsecConnection", "x-required-capability": "vpn.control", "summary": "Terminate the connection in the running strongSwan; audited as vpn.ipsec.terminated", "responses": {"400": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "405": {"$ref": "#/components/responses/MethodNotAllowed"}, "503": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "200": {"description": "Done", "content": {"application/json": {"schema": {"type": "object", "required": ["ok"], "additionalProperties": false, "properties": {"ok": {"const": true}}}}}}, "409": {"description": "IPSEC_DISABLED, IPSEC_SERVICE_STOPPED or IPSEC_NOT_APPLIED", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "502": {"description": "IPSEC_CONTROL_FAILED", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}}}},
+    "/api/v1/status/upnp": {"get": {"operationId": "getUPnPStatus", "x-required-capability": "status.read", "summary": "Whether miniupnpd runs and the port mappings its clients hold", "responses": {"400": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "405": {"$ref": "#/components/responses/MethodNotAllowed"}, "503": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "200": {"description": "miniupnpd's state and mappings", "content": {"application/json": {"schema": {"type": "object", "required": ["serviceActive", "mappings"], "additionalProperties": false, "properties": {"serviceActive": {"type": "boolean"}, "mappings": {"type": "array", "items": {"type": "object", "required": ["protocol", "externalPort", "internalAddress", "internalPort", "description", "packets", "bytes"], "additionalProperties": false, "properties": {"protocol": {"enum": ["tcp", "udp"]}, "externalPort": {"type": "integer", "minimum": 1, "maximum": 65535}, "internalAddress": {"type": "string"}, "internalPort": {"type": "integer", "minimum": 1, "maximum": 65535}, "description": {"type": "string", "description": "What the client named the mapping; client-supplied text"}, "packets": {"type": "integer", "minimum": 0}, "bytes": {"type": "integer", "minimum": 0}}}}}}}}}}}, "head": {"operationId": "headUPnPStatus", "x-required-capability": "status.read", "responses": {"400": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "405": {"$ref": "#/components/responses/MethodNotAllowed"}, "503": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "200": {"description": "UPnP status headers"}}}},
+    "/api/v1/upnp/mappings/clear": {"post": {"operationId": "clearUPnPMappings", "x-required-capability": "configuration.apply", "summary": "Restart miniupnpd, dropping every port mapping; clients ask again. Audited as upnp.mappings_cleared", "responses": {"400": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "405": {"$ref": "#/components/responses/MethodNotAllowed"}, "503": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "200": {"description": "Done", "content": {"application/json": {"schema": {"type": "object", "required": ["ok"], "additionalProperties": false, "properties": {"ok": {"const": true}}}}}}, "409": {"description": "UPNP_NOT_RUNNING", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "502": {"description": "UPNP_CONTROL_FAILED", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}}}},
+    "/api/v1/config/vpn/openvpn": {"get": {"operationId": "listOpenVPNInstances", "description": "OpenVPN TLS servers and clients, each over its own ovpn interface. A client's password is a secret, shown only by state; certificates, CAs and tls-crypt keys are named by ID.", "responses": {"400": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "405": {"$ref": "#/components/responses/MethodNotAllowed"}, "503": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "200": {"description": "Saved state", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CollectionResponse"}}}}}, "x-required-capability": "configuration.read"}, "head": {"operationId": "headListOpenVPNInstances", "responses": {"400": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "405": {"$ref": "#/components/responses/MethodNotAllowed"}, "503": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "200": {"description": "Saved state; no body"}}, "x-required-capability": "configuration.read"}, "post": {"operationId": "createOpenVPNInstance", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "/api/v1/schema#/$defs/openvpnWrite"}}}}, "responses": {"400": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "405": {"$ref": "#/components/responses/MethodNotAllowed"}, "503": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "201": {"description": "Saved", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ObjectResponse"}}}}, "412": {"description": "Precondition failed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "413": {"description": "Request too large", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "422": {"description": "Validation failed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "428": {"description": "Precondition required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}}, "x-required-capability": "configuration.write", "description": "A disabled instance may leave out zone. A server needs certId and tunnelNetwork4 and refuses client settings; a client needs remoteHost and certId, username and passwordRef, or both, and refuses server settings."}},
+    "/api/v1/config/vpn/openvpn/{id}": {"parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}], "get": {"operationId": "getOpenVPNInstance", "responses": {"400": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "405": {"$ref": "#/components/responses/MethodNotAllowed"}, "503": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "200": {"description": "Saved state", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ObjectResponse"}}}, "headers": {"ETag": {"schema": {"type": "string"}, "description": "Strong quoted <id>.<object version>"}}}}, "x-required-capability": "configuration.read"}, "head": {"operationId": "headGetOpenVPNInstance", "responses": {"400": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "405": {"$ref": "#/components/responses/MethodNotAllowed"}, "503": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "200": {"description": "Saved state; no body"}}, "x-required-capability": "configuration.read"}, "put": {"operationId": "replaceOpenVPNInstance", "description": "passwordRef written as {} keeps the stored password and left out removes it. Secrets no reference holds any more are deleted.", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "/api/v1/schema#/$defs/openvpnWrite"}}}}, "responses": {"400": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "405": {"$ref": "#/components/responses/MethodNotAllowed"}, "503": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "200": {"description": "Saved", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ObjectResponse"}}}}, "412": {"description": "Precondition failed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "413": {"description": "Request too large", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "422": {"description": "Validation failed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "428": {"description": "Precondition required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}}, "x-required-capability": "configuration.write"}, "delete": {"operationId": "deleteOpenVPNInstance", "description": "Refused while a route names the instance, enabled or not. Its password is removed with it.", "responses": {"400": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "405": {"$ref": "#/components/responses/MethodNotAllowed"}, "503": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "200": {"description": "Saved"}, "412": {"description": "Precondition failed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "422": {"description": "Still referenced", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "428": {"description": "Precondition required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}}, "x-required-capability": "configuration.write"}},
+    "/api/v1/status/vpn/openvpn": {"get": {"operationId": "getOpenVPNStatus", "x-required-capability": "vpn.read", "summary": "Each saved OpenVPN instance with its unit state, connection state, kernel DCO use and connected clients as its management interface reports them; holds no secret", "responses": {"400": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "405": {"$ref": "#/components/responses/MethodNotAllowed"}, "503": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "200": {"description": "Each saved instance's state and clients", "content": {"application/json": {"schema": {"type": "object", "required": ["items"], "additionalProperties": false, "properties": {"items": {"type": "array", "items": {"type": "object", "required": ["id", "name", "role", "ifname", "applied", "activeState", "clients"], "additionalProperties": false, "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "role": {"enum": ["server", "client"]}, "ifname": {"type": "string"}, "applied": {"type": "boolean", "description": "True when the live generation runs the instance"}, "activeState": {"type": "string", "description": "Its unit's systemd active state"}, "state": {"type": "string", "description": "OpenVPN's connection state, such as CONNECTED or RECONNECTING"}, "localAddress": {"type": "string"}, "remoteAddress": {"type": "string"}, "dcoEnabled": {"type": "boolean", "description": "Whether a server runs on kernel DCO, as it reports"}, "clients": {"type": "array", "items": {"type": "object", "required": ["cid", "commonName", "realAddress", "bytesReceived", "bytesSent", "connectedSince"], "additionalProperties": false, "properties": {"cid": {"type": "string"}, "commonName": {"type": "string"}, "realAddress": {"type": "string"}, "virtualAddress": {"type": "string"}, "virtualAddress6": {"type": "string"}, "bytesReceived": {"type": "integer", "minimum": 0}, "bytesSent": {"type": "integer", "minimum": 0}, "connectedSince": {"type": "integer", "description": "Unix time"}, "cipher": {"type": "string"}}}}}}}}}}}}}}, "head": {"operationId": "headGetOpenVPNStatus", "x-required-capability": "vpn.read", "responses": {"400": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "405": {"$ref": "#/components/responses/MethodNotAllowed"}, "503": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "200": {"description": "IPsec status headers"}}}},
+    "/api/v1/vpn/openvpn/{id}/client-profile": {"parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}], "post": {"operationId": "exportOpenVPNClientProfile", "x-required-capability": "vpn.control", "summary": "A client .ovpn profile for a server: its CA and tls-crypt key inline, and certId's certificate, with its private key when includePrivateKey is true and the actor holds certificates.manage. text/plain, Cache-Control: no-store; audited as vpn.openvpn.profile_exported.", "responses": {"400": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "405": {"$ref": "#/components/responses/MethodNotAllowed"}, "503": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "200": {"description": "The profile", "content": {"text/plain": {"schema": {"type": "string"}}}}, "409": {"description": "OPENVPN_NOT_SERVER, CERTIFICATE_KEY_UNAVAILABLE or SERVER_NAME_UNSUPPORTED", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "422": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}}, "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["remoteHost"], "properties": {"certId": {"type": "string"}, "includePrivateKey": {"type": "boolean"}, "remoteHost": {"type": "string"}}}}}}}},
+    "/api/v1/vpn/openvpn/{id}/clients/{cid}/disconnect": {"parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "cid", "in": "path", "required": true, "schema": {"type": "string"}}], "post": {"operationId": "disconnectOpenVPNClient", "x-required-capability": "vpn.control", "summary": "Disconnect one connected client of a running server; audited as vpn.openvpn.client_disconnected", "responses": {"400": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "405": {"$ref": "#/components/responses/MethodNotAllowed"}, "503": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "200": {"description": "Done", "content": {"application/json": {"schema": {"type": "object", "required": ["ok"], "additionalProperties": false, "properties": {"ok": {"const": true}}}}}}, "409": {"description": "OPENVPN_NOT_SERVER or OPENVPN_NOT_RUNNING", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "502": {"description": "OPENVPN_CONTROL_FAILED", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}}}},
     "/api/v1/setup/code": {
       "get": {
         "operationId": "getSetupCode",
@@ -9242,7 +9649,12 @@
                   "IPSEC_NOT_INITIATOR",
                   "IPSEC_SERVICE_STOPPED",
                   "IPSEC_NOT_APPLIED",
-                  "IPSEC_CONTROL_FAILED"
+                  "IPSEC_CONTROL_FAILED",
+                  "OPENVPN_NOT_SERVER",
+                  "OPENVPN_NOT_RUNNING",
+                  "OPENVPN_CONTROL_FAILED",
+                  "CERTIFICATE_KEY_UNAVAILABLE",
+                  "SERVER_NAME_UNSUPPORTED"
                 ]
               },
               "message": {
@@ -9278,7 +9690,7 @@
                       "rules",
                       "management",
                       "nat.outbound",
-                      "dhcp", "dhcp6", "virtualAddresses", "addons", "notifications.channels", "pki.cas", "pki.certificates", "pki.tlsCryptKeys", "acme.accounts", "acme.orders", "routes", "vpn.wireguard", "vpn.ipsec",
+                      "dhcp", "dhcp6", "virtualAddresses", "addons", "notifications.channels", "pki.cas", "pki.certificates", "pki.tlsCryptKeys", "acme.accounts", "acme.orders", "routes", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn",
                       "dns"
                     ]
                   },
@@ -9478,7 +9890,7 @@
               "rules",
               "management",
               "nat.outbound",
-              "dhcp", "dhcp6", "virtualAddresses", "addons", "notifications.channels", "pki.cas", "pki.certificates", "pki.tlsCryptKeys", "acme.accounts", "acme.orders", "routes", "vpn.wireguard", "vpn.ipsec",
+              "dhcp", "dhcp6", "virtualAddresses", "addons", "notifications.channels", "pki.cas", "pki.certificates", "pki.tlsCryptKeys", "acme.accounts", "acme.orders", "routes", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn",
               "dns"
             ]
           },

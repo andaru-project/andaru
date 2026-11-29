@@ -19,6 +19,7 @@ import (
 type vpnSettings struct {
 	WireGuard []wireguardInterface `json:"wireguard,omitempty"`
 	IPsec     []ipsecConnection    `json:"ipsec,omitempty"`
+	OpenVPN   []openvpnInstance    `json:"openvpn,omitempty"`
 }
 
 // wireguardInterface is one WireGuard interface. PublicKey is derived from the private key whenever a write sets

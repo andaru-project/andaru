@@ -631,7 +631,7 @@ it('lets the user pick a display time zone from the account menu and updates tim
   await user.keyboard('{ArrowDown}{Enter}');
   await user.click(screen.getByRole('button', { name: 'Done' }));
   expect(screen.getByText('2026-11-16 13:00:00 +01:00')).toBeInTheDocument();
-}, 15_000);
+});
 
 it('does not repeat the login in the account menu when displayName matches login or is blank', async () => {
   const user = userEvent.setup();

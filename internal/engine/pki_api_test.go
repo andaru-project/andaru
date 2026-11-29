@@ -193,3 +193,62 @@ func TestCertSyncStagesIPsecCertificates(t *testing.T) {
 		t.Fatalf("staged %+v", got.IPsec)
 	}
 }
+
+// An enabled OpenVPN instance's CA, certificate and key are staged for its interface only while the live generation
+// placed them, in the form render gives them.
+func TestCertSyncStagesOpenVPNCertificates(t *testing.T) {
+	stateDir, runtimeDir := t.TempDir(), t.TempDir()
+	dir := generation.Dir(stateDir)
+	const crt = "crt_00000001-0000-4000-8000-000000000001"
+	const ca = "ca_00000001-0000-4000-8000-000000000001"
+	const leafPEM = "-----BEGIN CERTIFICATE-----\nTEVBRg==\n-----END CERTIFICATE-----\n"
+	const chainPEM = "-----BEGIN CERTIFICATE-----\nQ0hBSU4=\n-----END CERTIFICATE-----\n"
+	const caPEM = "-----BEGIN CERTIFICATE-----\nQ0E=\n-----END CERTIFICATE-----\n"
+	live := func(paths ...string) {
+		files := map[string][]byte{}
+		var entries []generation.FileEntry
+		for _, path := range paths {
+			files[path] = []byte("OLD\n")
+			mode := "0644"
+			if strings.HasSuffix(path, ".key") {
+				mode = "0400"
+			}
+			entries = append(entries, generation.FileEntry{Path: path, Mode: mode})
+		}
+		id, err := generation.Create(dir, generation.Manifest{SavedVersion: "5", Files: entries}, files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(map[string]any{"confirmed": id, "lastKnownGood": nil, "pending": nil, "live": id})
+		if err := os.WriteFile(filepath.Join(dir, "pointers.json"), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bindings := func(context.Context, config.Version) ([]config.CertificateConsumer, map[string]config.CertificateMaterial, error) {
+		return []config.CertificateConsumer{
+				{Kind: "openvpn", CertificateID: crt, Ifname: "ovpn0"},
+				{Kind: "openvpn-ca", CertificateID: ca, Ifname: "ovpn0"},
+			}, map[string]config.CertificateMaterial{
+				crt: {CertPEM: leafPEM, ChainPEM: chainPEM, Key: "KEY"},
+				ca:  {CertPEM: caPEM},
+			}, nil
+	}
+	var got generation.CertSync
+	c := newCertSync(stateDir, runtimeDir, nil, bindings, func(_ context.Context, file string) error {
+		b, _ := os.ReadFile(file)
+		got = generation.CertSync{}
+		return json.Unmarshal(b, &got)
+	})
+	live()
+	if err := c.sync(context.Background()); err != nil || got.OpenVPN != nil {
+		t.Fatalf("staged for a generation without it: %+v %v", got, err)
+	}
+	live("/run/andaru-openvpn/ovpn0/ca.crt", "/run/andaru-openvpn/ovpn0/cert.crt", "/run/andaru-openvpn/ovpn0/cert.key")
+	if err := c.sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	files := got.OpenVPN["ovpn0"]
+	if files["cert.crt"] != leafPEM+chainPEM || files["cert.key"] != "KEY\n" || files["ca.crt"] != caPEM || got.Validate() != nil {
+		t.Fatalf("staged %+v", got.OpenVPN)
+	}
+}

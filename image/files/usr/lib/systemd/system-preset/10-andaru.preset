@@ -16,6 +16,8 @@ enable unbound.service
 disable andaru-web.service
 # Started by andaru realize only while a generation holds an enabled IPsec connection.
 disable strongswan.service
+# Fedora's own miniupnpd unit runs /etc/miniupnpd scripts; Andaru runs miniupnpd through andaru-upnp.service.
+disable miniupnpd.service
 disable sshd.service
 disable zincati.service
 disable NetworkManager.service

@@ -199,7 +199,7 @@ func viewObject(v any, version Version, secrets secretDocument) (ObjectView, err
 			return ObjectView{}, e
 		}
 		v = view
-	case *acmeAccount, *acmeOrder, *wireguardInterface, *ipsecConnection:
+	case *acmeAccount, *acmeOrder, *wireguardInterface, *ipsecConnection, *openvpnInstance:
 		if v, e = acmeView(x, secrets); e != nil {
 			return ObjectView{}, e
 		}
@@ -286,6 +286,10 @@ func publicSnapshot(s savedState) (SnapshotView, error) {
 	if err != nil {
 		return SnapshotView{}, err
 	}
+	openvpn, err := viewSlice(s.Config.VPN.OpenVPN, "vpn.openvpn", func(o *openvpnInstance) string { return o.ID }, s)
+	if err != nil {
+		return SnapshotView{}, err
+	}
 	used := map[string]bool{}
 	for _, h := range heldSecrets(&s.Config) {
 		if h.scope == "core" && !h.ref.Unresolved {
@@ -336,12 +340,15 @@ func publicSnapshot(s savedState) (SnapshotView, error) {
 			return SnapshotView{}, e
 		}
 	}
-	if vpn := map[string]any{}; len(wireguard)+len(ipsec) > 0 {
+	if vpn := map[string]any{}; len(wireguard)+len(ipsec)+len(openvpn) > 0 {
 		if len(wireguard) > 0 {
 			vpn["wireguard"] = wireguard
 		}
 		if len(ipsec) > 0 {
 			vpn["ipsec"] = ipsec
+		}
+		if len(openvpn) > 0 {
+			vpn["openvpn"] = openvpn
 		}
 		if d["vpn"], e = json.Marshal(vpn); e != nil {
 			return SnapshotView{}, e

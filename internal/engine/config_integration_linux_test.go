@@ -176,6 +176,9 @@ func TestConfigurationHTTPContract(t *testing.T) {
 		"/api/v1/status/vpn/wireguard": {"get", "head"}, "/api/v1/vpn/wireguard/keypair": {"post"}, "/api/v1/vpn/wireguard/{id}/peers/{peerId}/config": {"post"},
 		"/api/v1/config/vpn/ipsec": {"get", "head", "post"}, "/api/v1/config/vpn/ipsec/{id}": {"get", "head", "put", "delete"},
 		"/api/v1/status/vpn/ipsec": {"get", "head"}, "/api/v1/vpn/ipsec/{id}/initiate": {"post"}, "/api/v1/vpn/ipsec/{id}/terminate": {"post"},
+		"/api/v1/config/upnp": {"get", "head", "put", "delete"}, "/api/v1/status/upnp": {"get", "head"}, "/api/v1/upnp/mappings/clear": {"post"},
+		"/api/v1/config/vpn/openvpn": {"get", "head", "post"}, "/api/v1/config/vpn/openvpn/{id}": {"get", "head", "put", "delete"},
+		"/api/v1/status/vpn/openvpn": {"get", "head"}, "/api/v1/vpn/openvpn/{id}/client-profile": {"post"}, "/api/v1/vpn/openvpn/{id}/clients/{cid}/disconnect": {"post"},
 	}
 	if len(document.Paths) != len(expected) {
 		t.Fatalf("unimplemented or missing contract paths: %d", len(document.Paths))
