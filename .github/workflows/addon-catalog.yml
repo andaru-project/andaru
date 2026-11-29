@@ -34,6 +34,6 @@ jobs:
         run: |
           dir=image/files/usr/share/andaru/addons
           slugs=$(git diff --name-only HEAD^1 HEAD -- "$dir" | cut -d/ -f7 | sort -u |
-            while read -r s; do [ -f "$dir/$s/manifest.json" ] && echo "$s"; done)
+            while read -r s; do if [ -f "$dir/$s/manifest.json" ]; then echo "$s"; fi; done)
           if [ -z "$slugs" ]; then echo "No add-on added or changed."; exit 0; fi
           go run ./cmd/andaru-addon-lint -registry "$dir" $slugs
