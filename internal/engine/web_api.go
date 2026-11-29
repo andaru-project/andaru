@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -209,6 +210,36 @@ func reconcileManagementOrigins(ctx context.Context, stateDir string, identities
 		}
 	}
 	return revoked, nil
+}
+
+// bootIDFile names the running boot; the kernel draws a new one at each boot, so it changes on a reboot but not on an
+// engine or web restart.
+const bootIDFile = "/proc/sys/kernel/random/boot_id"
+
+// sessionsBootFile, in the state directory, holds the boot whose first engine start last ended the browser sessions.
+const sessionsBootFile = "sessions-boot-id"
+
+// endSessionsAtBoot ends every browser session on the engine's first start in a new boot, so a reboot signs everyone
+// out while an engine or web restart does not. API tokens are not sessions and stay valid. Sessions go before the boot
+// is recorded: a crash between the two only ends them again on the next start.
+func endSessionsAtBoot(ctx context.Context, bootIDPath, stateDir string, identities identity.Store) error {
+	boot, err := os.ReadFile(bootIDPath)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(stateDir, sessionsBootFile)
+	// Any other content or read failure counts as a new boot, so a damaged file costs a sign-in, never the engine.
+	if last, err := readFileNoFollow(path, int64(len(boot))+1); err == nil && bytes.Equal(last, boot) {
+		return nil
+	}
+	count, err := identities.RevokeAllSessions(ctx)
+	if err != nil {
+		return err
+	}
+	if count > 0 {
+		slog.InfoContext(ctx, "ended browser sessions at boot", "sessions", count)
+	}
+	return writeFileAtomic(path, boot, 0o600)
 }
 
 func readFileNoFollow(path string, maxBytes int64) ([]byte, error) {
