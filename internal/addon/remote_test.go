@@ -297,7 +297,6 @@ func TestDownloadCatalogRejects(t *testing.T) {
 	}
 }
 
-
 func TestDownloadCatalogTransport(t *testing.T) {
 	p := newTestPublisher(t)
 	p.publish(fixtureCatalog(t), 1)

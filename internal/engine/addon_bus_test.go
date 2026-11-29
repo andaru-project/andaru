@@ -157,7 +157,7 @@ func TestAddonBusSyncLifecycleAndRevocation(t *testing.T) {
 	realizeCalls := 0
 	var failRealize error
 	syncer := newAddonBusSync(
-		root, stateDir, runDir, addon.NewCatalogSource(cat), events,
+		root, stateDir, runDir, staticCatalog(cat), events,
 		func(_ context.Context, v config.Version) ([]config.AddonBusGrant, error) {
 			return grantsByVersion[v], nil
 		},
@@ -328,7 +328,7 @@ func TestAddonBusSyncRollbackAfterFailedSyncAndPrepareRevert(t *testing.T) {
 	}
 	var failRealize error
 	syncer := newAddonBusSync(
-		root, stateDir, runDir, addon.NewCatalogSource(cat), events,
+		root, stateDir, runDir, staticCatalog(cat), events,
 		func(_ context.Context, v config.Version) ([]config.AddonBusGrant, error) {
 			return grantsByVersion[v], nil
 		},

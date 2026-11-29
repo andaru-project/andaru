@@ -59,11 +59,12 @@ const realizeUsage = `usage: andaru realize [OPTIONS] activate|confirm N
        andaru realize [OPTIONS] rollback N REASON
        andaru realize [OPTIONS] boot|leases|prefixes|aliases|factory-reset
        andaru realize [OPTIONS] addons-release-hold
-       andaru realize [OPTIONS] addon-stage|addon-unstage SLUG
+       andaru realize [OPTIONS] addon-stage SLUG DIGEST
+       andaru realize [OPTIONS] addon-unstage IMAGE
        andaru realize [OPTIONS] addon-ctl start|stop|restart SLUG
        andaru realize [OPTIONS] addon-bus-tokens|cert-sync PATH
-       andaru realize [OPTIONS] addon-log SLUG NAME LINES PATH
-       andaru realize [OPTIONS] addon-catalog-fetch SERIAL
+       andaru realize [OPTIONS] addon-log SLUG NAME LINES PATH DIGEST
+       andaru realize [OPTIONS] addon-catalog-fetch SERIAL PATH
        andaru realize [OPTIONS] wg-status|ipsec-status|openvpn-status PATH
        andaru realize [OPTIONS] upnp-status PATH
        andaru realize [OPTIONS] ipsec-ctl initiate|terminate CONNECTION
@@ -90,16 +91,18 @@ Verbs:
   prefixes             Follow the delegated IPv6 prefix into the DHCPv6 server
   aliases              Load the fetched URL and host-name alias lists into nft
   addons-release-hold  Release the boot add-on hold once settings are ready
-  addon-stage SLUG     Pull and verify a catalog add-on's pinned container image
-  addon-unstage SLUG   Remove an unreferenced staged add-on container image
+  addon-stage S D      Pull and verify the container image of add-on S's
+                       manifest D (pinned, or the catalog's entry)
+  addon-unstage IMAGE  Remove an unreferenced staged add-on image digest
   addon-ctl ACT SLUG   Start, stop, or restart an applied add-on unit
   addon-bus-tokens F   Sync runtime add-on event bus token files from file F
   cert-sync F          Place the certificates in file F where their services
                        read them, and reload the web server; F is removed
-  addon-log S N L F    Read bounded tail of file log N for add-on S into file F
-  addon-catalog-fetch SERIAL
+  addon-log S N L F D  Read bounded tail of file log N of add-on S's manifest D
+                       into file F
+  addon-catalog-fetch SERIAL F
                        Download the signed add-on catalog when it is newer than
-                       SERIAL, for the engine to make current
+                       SERIAL, for the engine to make current; result in file F
   wg-status F          Write the WireGuard interfaces' and peers' state into
                        file F, keys left out
   ipsec-status F       Write strongSwan's state, its connections and their SAs,

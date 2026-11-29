@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -104,7 +105,8 @@ func readAddonBusTokensFile(path string) (map[string]string, error) {
 	return tokens, nil
 }
 
-func addonStageVerb(ctx context.Context, verb, stateDir, target string, stderr io.Writer) int {
+// addonStageVerb stages the image of slug's manifest digest, or unstages an image digest.
+func addonStageVerb(ctx context.Context, verb, stateDir string, args []string, stderr io.Writer) int {
 	if os.Geteuid() != 0 {
 		fmt.Fprintln(stderr, "realize requires root")
 		return 1
@@ -118,13 +120,9 @@ func addonStageVerb(ctx context.Context, verb, stateDir, target string, stderr i
 	var err error
 	switch verb {
 	case "addon-stage":
-		_, err = stager.Stage(ctx, target)
+		_, err = stager.Stage(ctx, args[0], args[1])
 	case "addon-unstage":
-		if addon.ValidDigestImage(target) {
-			err = stager.UnstageDigest(ctx, target)
-		} else {
-			err = stager.Unstage(ctx, target)
-		}
+		err = stager.UnstageDigest(ctx, args[0])
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -136,12 +134,12 @@ func addonStageVerb(ctx context.Context, verb, stateDir, target string, stderr i
 // addonLogVerb reads a manifest-declared file log with privileged DAC capabilities (needed when
 // container storage directories are owned by a non-root container UID while andaru-engine runs without
 // CAP_DAC_READ_SEARCH) and writes the bounded JSON result into a pre-created root-owned 0600 file inside stateDir.
-func addonLogVerb(stateDir, slug, logName string, lines int, outPath string, stderr io.Writer) int {
+func addonLogVerb(stateDir, slug, logName string, lines int, outPath, digest string, stderr io.Writer) int {
 	if os.Geteuid() != 0 {
 		fmt.Fprintln(stderr, "realize requires root")
 		return 1
 	}
-	load := func() (*addon.Catalog, error) { return addon.LoadInstalledCatalog(stateDir) }
+	load := func() (*addon.Manifest, error) { return addon.ResolveManifest(stateDir, digest) }
 	if err := writeAddonLogOutput(load, stateDir, slug, logName, lines, outPath); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
@@ -149,20 +147,20 @@ func addonLogVerb(stateDir, slug, logName string, lines int, outPath string, std
 	return 0
 }
 
-func writeAddonLogOutput(loadCatalog func() (*addon.Catalog, error), stateDir, slug, logName string, lines int, outPath string) error {
+// writeAddonLogOutput reads the log of the manifest load returns, which must be slug's: the one the engine checked.
+func writeAddonLogOutput(load func() (*addon.Manifest, error), stateDir, slug, logName string, lines int, outPath string) error {
 	if !filepath.IsAbs(outPath) || filepath.Clean(outPath) != outPath || filepath.Dir(outPath) != stateDir {
 		return errors.New("log output path must be directly inside state-dir")
 	}
 	if err := securefs.CheckAncestors(stateDir); err != nil {
 		return err
 	}
-	cat, err := loadCatalog()
+	m, err := load()
 	if err != nil {
-		return fmt.Errorf("load add-on catalog: %w", err)
+		return fmt.Errorf("load add-on manifest: %w", err)
 	}
-	m, ok := cat.BySlug(slug)
-	if !ok {
-		return fmt.Errorf("unknown add-on slug %q", slug)
+	if m.Slug != slug {
+		return fmt.Errorf("manifest is add-on %q, not %q", m.Slug, slug)
 	}
 	idx := slices.IndexFunc(m.Logs, func(l addon.LogSpec) bool { return l.Name == logName && l.Source.Type == "file" })
 	if idx < 0 {
@@ -201,52 +199,33 @@ func writeAddonLogOutput(loadCatalog func() (*addon.Catalog, error), stateDir, s
 	return out.Sync()
 }
 
+var addonCatalogFetchFilename = regexp.MustCompile(`^addon-catalog-fetch-[A-Za-z0-9._-]+\.json$`)
+
 // addonCatalogFetchVerb downloads the published add-on catalog into the engine's cache when it is newer than serial
-// held, and leaves the result in the cache's last-fetch.json. The engine makes it current once it is idle: the
-// engine has no network, and this verb never changes the catalog in use.
-func addonCatalogFetchVerb(ctx context.Context, stateDir string, held int64, stderr io.Writer) int {
+// held, and writes the result into outPath, a file the engine created inside stateDir. The engine makes the download
+// current once it is idle: the engine has no network, and this verb never changes the catalog in use.
+func addonCatalogFetchVerb(ctx context.Context, stateDir string, held int64, outPath string, stderr io.Writer) int {
 	if os.Geteuid() != 0 {
 		fmt.Fprintln(stderr, "realize requires root")
 		return 1
 	}
-	root := addon.CatalogCacheDir(stateDir)
 	var result addon.CatalogFetchResult
-	pub, err := addon.ReadCatalogPublicKey()
-	if err == nil {
-		result.Serial, err = addon.DownloadCatalog(ctx, &http.Client{}, addon.CatalogURL, pub, root, held)
-	}
-	if err != nil {
-		result.Error = err.Error()
-	}
-	if wErr := writeCatalogFetchResult(root, result); wErr != nil {
-		err = errors.Join(err, wErr)
+	err := writeStatusFile(stateDir, outPath, addonCatalogFetchFilename, func() (any, error) {
+		pub, err := addon.ReadCatalogPublicKey()
+		if err == nil {
+			result.Serial, err = addon.DownloadCatalog(ctx, &http.Client{}, addon.CatalogURL, pub, addon.CatalogCacheDir(stateDir), held)
+		}
+		if err != nil {
+			result.Error = err.Error()
+		}
+		return result, nil
+	})
+	if err == nil && result.Error != "" {
+		err = errors.New(result.Error)
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
 	return 0
-}
-
-func writeCatalogFetchResult(root string, result addon.CatalogFetchResult) error {
-	raw, err := json.Marshal(result)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(root, 0o700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(root, ".tmp-result-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if _, err := f.Write(raw); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), filepath.Join(root, addon.CatalogFetchResultFile))
 }

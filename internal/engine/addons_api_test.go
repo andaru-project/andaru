@@ -24,6 +24,17 @@ import (
 type fakeSnapshotStore struct {
 	raw []byte
 	err error
+	// pinned is the installed add-ons' catalog; nil is the live one.
+	pinned *addon.Catalog
+}
+
+func (f fakeSnapshotStore) AddonCatalogAt(context.Context, config.Version) (*addon.Catalog, error) {
+	return f.pinned, nil
+}
+
+// staticCatalog is a catalogAt that answers cat for every version.
+func staticCatalog(cat *addon.Catalog) catalogAt {
+	return func(context.Context, config.Version) (*addon.Catalog, error) { return cat, nil }
 }
 
 func (f fakeSnapshotStore) Snapshot(context.Context) (config.SnapshotView, error) {
@@ -524,5 +535,69 @@ func TestAddonsAPIChangelogAndIcon(t *testing.T) {
 		if rec := do(full, http.MethodPost, path); rec.Code != http.StatusMethodNotAllowed {
 			t.Fatalf("POST %s = %d", path, rec.Code)
 		}
+	}
+}
+
+// An installed add-on shows, stages and unstages from its pinned manifest whatever the live catalog holds: dropped,
+// or newer, which it offers as an update.
+func TestAddonsAPIPinnedManifests(t *testing.T) {
+	pinned := testAPIAddonCatalog(t)
+	newer := testAPIAddonCatalogWith(t, map[string]string{addon.ChangelogFile: "# 1.3.0\n"})
+	pm, _ := pinned.BySlug("sample")
+	nm, _ := newer.BySlug("sample")
+	saved := []byte(`{"schemaVersion":4,"addons":[{"id":"org.andaru.sample","enabled":true}]}`)
+	runner := &fakeAddonRunner{}
+	get := func(api *addonsAPI, path string) addonDetailResponse {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		api.ServeHTTP(rec, withActor(httptest.NewRequest(http.MethodGet, path, nil), authz.AddonsRead))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s: %d %s", path, rec.Code, rec.Body)
+		}
+		var body addonDetailResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+
+	// The catalog dropped the add-on: it still lists, with its pinned manifest and no update.
+	api := newAddonsAPI(addon.NewCatalogSource(addon.EmptyCatalog()), fakeSnapshotStore{raw: saved, pinned: pinned}, t.TempDir(), t.TempDir(), nil, runner, nil)
+	if d := get(api, "/api/v1/addons/sample"); d.ManifestDigest != pm.Digest() || d.Update != nil || !d.Installed {
+		t.Fatalf("dropped add-on: %+v", d.addonSummary)
+	}
+
+	// A newer catalog entry: offered as an update, staged only when asked by its digest.
+	api = newAddonsAPI(addon.NewCatalogSource(newer), fakeSnapshotStore{raw: saved, pinned: addon.ComposeCatalog(map[string]*addon.Manifest{pm.ID: pm}, newer)}, t.TempDir(), t.TempDir(), nil, runner, nil)
+	d := get(api, "/api/v1/addons/sample")
+	if d.ManifestDigest != pm.Digest() || d.Update == nil || d.Update.ManifestDigest != nm.Digest() || d.Update.Manifest == nil || !d.Runtime.UpdateAvailable {
+		t.Fatalf("update offer: %+v", d.addonSummary)
+	}
+	stage := func(query string) int {
+		rec := httptest.NewRecorder()
+		api.ServeHTTP(rec, withActor(httptest.NewRequest(http.MethodPost, "/api/v1/addons/sample/stage"+query, nil), authz.AddonsManage))
+		return rec.Code
+	}
+	if code := stage("?manifest=" + strings.Repeat("0", 64)); code != http.StatusConflict {
+		t.Fatalf("stale update digest: %d", code)
+	}
+	if code := stage("?other=1"); code != http.StatusBadRequest {
+		t.Fatalf("unknown query: %d", code)
+	}
+	for _, query := range []string{"", "?manifest=" + nm.Digest()} {
+		if code := stage(query); code != http.StatusAccepted {
+			t.Fatalf("stage %q: %d", query, code)
+		}
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			api.mu.Lock()
+			done := !api.staging["sample"]
+			api.mu.Unlock()
+			if done || time.Now().After(deadline) {
+				break
+			}
+		}
+	}
+	if want := []string{"addon-stage sample " + pm.Digest(), "addon-stage sample " + nm.Digest()}; !slices.Equal(runner.calls, want) {
+		t.Fatalf("realize calls %q, want %q", runner.calls, want)
 	}
 }

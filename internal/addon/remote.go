@@ -31,11 +31,9 @@ const (
 	CatalogPublicKeyPath = "/usr/share/andaru/addon-catalog.pub"
 	CatalogIndexFile     = "catalog.json"
 	CatalogSignatureFile = CatalogIndexFile + ".sig"
-	// CatalogFetchResultFile is where `andaru realize addon-catalog-fetch` leaves its result for the engine.
-	CatalogFetchResultFile = "last-fetch.json"
-	CatalogFormatVersion   = 1
-	MaxCatalogIndexBytes   = 1 << 20
-	MaxCatalogBytes        = 16 << 20
+	CatalogFormatVersion = 1
+	MaxCatalogIndexBytes = 1 << 20
+	MaxCatalogBytes      = 16 << 20
 
 	catalogCurrent      = "current"
 	catalogHighWater    = "high-water"

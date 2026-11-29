@@ -1348,6 +1348,9 @@
       },
       "put": {
         "operationId": "replaceSavedObject",
+        "parameters": [
+          { "name": "manifest", "in": "query", "required": false, "description": "addons only: update the add-on to the catalog entry of this digest (its summary's update.manifestDigest), validating the settings against it", "schema": { "type": "string", "pattern": "^[0-9a-f]{64}$" } }
+        ],
         "responses": {
           "200": {
             "description": "Saved state; never applied networking",
@@ -8054,7 +8057,7 @@
         "operationId": "getAddonCatalog",
         "x-required-capability": "addons.read",
         "summary": "Read the signed add-on catalog's serial and refresh state",
-        "description": "serial is the catalog in use (0 when none is cached); refreshedAt is the last successful check, checkedAt the last attempt, and error why the last attempt or swap failed. All but serial and source are null until the first check after the engine starts.",
+        "description": "serial is the catalog in use (0 when none is cached); checkedAt is the last check and error why it, or the swap after it, failed, both null until the first check after the engine starts; running is true while a check runs.",
         "responses": {
           "200": {
             "description": "Add-on catalog status",
@@ -8063,13 +8066,12 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": false,
-                  "required": ["serial", "refreshedAt", "checkedAt", "error", "source"],
+                  "required": ["serial", "checkedAt", "error", "running"],
                   "properties": {
                     "serial": { "type": "integer", "format": "int64", "minimum": 0 },
-                    "refreshedAt": { "type": ["string", "null"], "format": "date-time" },
                     "checkedAt": { "type": ["string", "null"], "format": "date-time" },
                     "error": { "type": ["string", "null"] },
-                    "source": { "type": "string", "format": "uri" }
+                    "running": { "type": "boolean" }
                   }
                 }
               }
@@ -8091,13 +8093,14 @@
       "post": {
         "operationId": "refreshAddonCatalog",
         "x-required-capability": "addons.manage",
-        "summary": "Check for a newer signed add-on catalog now and use it if the box is idle",
+        "summary": "Start a check for a newer signed add-on catalog, used once the box is idle; audited as addon.catalog_refreshed",
+        "description": "The check runs in the background, on the engine's lifetime; poll GET /api/v1/addons/catalog until checkedAt changes. A request while one runs joins it.",
         "responses": {
-          "200": { "description": "Add-on catalog status after the check, as GET /api/v1/addons/catalog returns it" },
+          "202": { "description": "Add-on catalog status with running true, as GET /api/v1/addons/catalog returns it" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "405": { "description": "Method not allowed" },
-          "409": { "description": "SYSTEM_BUSY: a network apply is pending or active; a catalog already downloaded is used once it finishes" },
-          "502": { "description": "ADDON_CATALOG_FAILED: the catalog could not be fetched or verified" }
+          "409": { "description": "SYSTEM_BUSY: a network apply is pending or active" },
+          "503": { "description": "AUDIT_UNAVAILABLE" }
         }
       }
     },
@@ -8132,12 +8135,15 @@
       "post": {
         "operationId": "stageAddonImage",
         "x-required-capability": "addons.manage",
-        "summary": "Start pulling and verifying a catalog add-on's pinned container image digest asynchronously",
+        "summary": "Start pulling and verifying the container image of the add-on's manifest asynchronously: an installed add-on's pinned one, or with ?manifest=DIGEST the catalog's newer entry for an update",
+        "parameters": [
+          { "name": "manifest", "in": "query", "required": false, "schema": { "type": "string", "pattern": "^[0-9a-f]{64}$" } }
+        ],
         "responses": {
           "202": { "description": "Add-on image staging started" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "description": "Add-on not found" },
-          "409": { "description": "Image staging already in progress" },
+          "409": { "description": "Image staging already in progress, or ADDON_UPDATE_STALE: the catalog no longer offers the manifest asked for" },
           "503": { "description": "Staging or audit storage unavailable" }
         }
       },

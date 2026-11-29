@@ -33,7 +33,7 @@ func TestAuditV2MigratesAndAcceptsLaterActions(t *testing.T) {
 	}
 	v2Events := layoutDDL("events")
 	cut := strings.Index(v2Events, ",'certificate.created'")
-	end := strings.Index(v2Events, "'upnp.mappings_cleared'") + len("'upnp.mappings_cleared'")
+	end := strings.Index(v2Events, "'addon.catalog_refreshed'") + len("'addon.catalog_refreshed'")
 	if cut < 0 || end < cut {
 		t.Fatal("events DDL lacks the v3 actions")
 	}
@@ -116,6 +116,8 @@ func TestCertificateActionTargets(t *testing.T) {
 		{ActionOpenVPNDisconnected, "ovp_not-a-uuid", false},
 		{ActionUPnPMappingsCleared, "", true},
 		{ActionUPnPMappingsCleared, "seg_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", false},
+		{ActionAddonCatalogRefreshed, "", true},
+		{ActionAddonCatalogRefreshed, "tailscale", false},
 	} {
 		if got := validTarget(tc.action, tc.target); got != tc.ok {
 			t.Errorf("validTarget(%s, %q) = %v, want %v", tc.action, tc.target, got, tc.ok)

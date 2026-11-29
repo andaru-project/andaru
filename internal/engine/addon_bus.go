@@ -36,7 +36,7 @@ type addonBusSync struct {
 	root       string
 	stateDir   string
 	runtimeDir string
-	catalog    *addon.CatalogSource
+	catalog    catalogAt
 	events     *bus.Bus
 	grantsAt   func(context.Context, config.Version) ([]config.AddonBusGrant, error)
 	realize    func(ctx context.Context, tokensFile string) error
@@ -56,7 +56,7 @@ type addonBusSync struct {
 
 func newAddonBusSync(
 	root, stateDir, runtimeDir string,
-	catalog *addon.CatalogSource,
+	catalog catalogAt,
 	events *bus.Bus,
 	grantsAt func(context.Context, config.Version) ([]config.AddonBusGrant, error),
 	realize func(ctx context.Context, tokensFile string) error,
@@ -287,8 +287,7 @@ func (s *addonBusSync) syncTargetLocked(ctx context.Context, target *int, isLive
 
 func (s *addonBusSync) desiredGrants(ctx context.Context, dir string, target *int) (map[string]bus.Grants, error) {
 	desired := map[string]bus.Grants{}
-	catalog := s.catalog.Current()
-	if target == nil || catalog == nil {
+	if target == nil || s.catalog == nil {
 		return desired, nil
 	}
 	g, err := generation.Read(dir, *target)
@@ -314,6 +313,11 @@ func (s *addonBusSync) desiredGrants(ctx context.Context, dir string, target *in
 			"generation", g.ID, "version", g.SavedVersion, "error", err)
 		return desired, nil
 	}
+	if err != nil {
+		return nil, err
+	}
+	// The manifests the live generation's version pinned, not the catalog's newer ones.
+	catalog, err := s.catalog(ctx, config.Version(g.SavedVersion))
 	if err != nil {
 		return nil, err
 	}

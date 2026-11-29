@@ -91,7 +91,7 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	verb := flags.Arg(0)
 	want := map[string]int{
 		"activate": 1, "rollback": 2, "confirm": 1, "boot": 0, "leases": 0, "prefixes": 0, "aliases": 0, "addons-release-hold": 0, "factory-reset": 0,
-		"addon-stage": 1, "addon-unstage": 1, "addon-ctl": 2, "addon-bus-tokens": 1, "cert-sync": 1, "addon-log": 4, "addon-catalog-fetch": 1, "wg-status": 1, "ipsec-status": 1, "ipsec-ctl": 2, "upnp-status": 1, "upnp-ctl": 1, "upnp-ready": 0, "openvpn-status": 1, "openvpn-ctl": 3, "acme-http01-open": -1, "acme-http01-close": 0,
+		"addon-stage": 2, "addon-unstage": 1, "addon-ctl": 2, "addon-bus-tokens": 1, "cert-sync": 1, "addon-log": 5, "addon-catalog-fetch": 2, "wg-status": 1, "ipsec-status": 1, "ipsec-ctl": 2, "upnp-status": 1, "upnp-ctl": 1, "upnp-ready": 0, "openvpn-status": 1, "openvpn-ctl": 3, "acme-http01-open": -1, "acme-http01-close": 0,
 		"update-check": 0, "update-stage": 0, "update-rollback": 0, "update-reboot": 0, "set-hostname": 1,
 	}
 	n, known := want[verb]
@@ -114,11 +114,11 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 			return usageError(stderr, realizeUsage, "andaru realize")
 		}
 	case "addon-stage":
-		if !addon.ValidSlug(rest[0]) {
+		if !addon.ValidSlug(rest[0]) || !addon.ValidDigest(rest[1]) {
 			return usageError(stderr, realizeUsage, "andaru realize")
 		}
 	case "addon-unstage":
-		if !addon.ValidSlug(rest[0]) && !addon.ValidDigestImage(rest[0]) {
+		if !addon.ValidDigestImage(rest[0]) {
 			return usageError(stderr, realizeUsage, "andaru realize")
 		}
 	case "addon-ctl":
@@ -148,13 +148,14 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 			return usageError(stderr, realizeUsage, "andaru realize")
 		}
 	case "addon-catalog-fetch":
-		if held, err := strconv.ParseInt(rest[0], 10, 64); err != nil || held < 0 || strconv.FormatInt(held, 10) != rest[0] {
+		if held, err := strconv.ParseInt(rest[0], 10, 64); err != nil || held < 0 || strconv.FormatInt(held, 10) != rest[0] ||
+			!filepath.IsAbs(rest[1]) || filepath.Clean(rest[1]) != rest[1] {
 			return usageError(stderr, realizeUsage, "andaru realize")
 		}
 	case "addon-log":
 		nLines, err := strconv.Atoi(rest[2])
 		if !addon.ValidSlug(rest[0]) || rest[1] == "" || err != nil || nLines < 1 || nLines > 1000 ||
-			!filepath.IsAbs(rest[3]) || filepath.Clean(rest[3]) != rest[3] {
+			!filepath.IsAbs(rest[3]) || filepath.Clean(rest[3]) != rest[3] || !addon.ValidDigest(rest[4]) {
 			return usageError(stderr, realizeUsage, "andaru realize")
 		}
 	}
@@ -176,13 +177,13 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	case "update-check", "update-stage", "update-rollback", "update-reboot":
 		return updateVerb(ctx, verb, *stateDir, stderr)
 	case "addon-stage", "addon-unstage":
-		return addonStageVerb(ctx, verb, *stateDir, rest[0], stderr)
+		return addonStageVerb(ctx, verb, *stateDir, rest, stderr)
 	case "addon-catalog-fetch":
 		held, _ := strconv.ParseInt(rest[0], 10, 64)
-		return addonCatalogFetchVerb(ctx, *stateDir, held, stderr)
+		return addonCatalogFetchVerb(ctx, *stateDir, held, rest[1], stderr)
 	case "addon-log":
 		nLines, _ := strconv.Atoi(rest[2])
-		return addonLogVerb(*stateDir, rest[0], rest[1], nLines, rest[3], stderr)
+		return addonLogVerb(*stateDir, rest[0], rest[1], nLines, rest[3], rest[4], stderr)
 	case "set-hostname":
 		return setHostnameVerb(ctx, rest[0], stderr)
 	case "wg-status":

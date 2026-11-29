@@ -50,7 +50,7 @@ type pendingRenewal struct {
 type certSync struct {
 	stateDir   string
 	runtimeDir string
-	catalog    *addon.CatalogSource
+	catalog    catalogAt
 	bindings   func(context.Context, config.Version) ([]config.CertificateConsumer, map[string]config.CertificateMaterial, error)
 	realize    func(ctx context.Context, file string) error
 	events     *bus.Bus
@@ -61,7 +61,7 @@ type certSync struct {
 	wake            chan struct{}
 }
 
-func newCertSync(stateDir, runtimeDir string, catalog *addon.CatalogSource,
+func newCertSync(stateDir, runtimeDir string, catalog catalogAt,
 	bindings func(context.Context, config.Version) ([]config.CertificateConsumer, map[string]config.CertificateMaterial, error),
 	realize func(ctx context.Context, file string) error) *certSync {
 	if matches, err := filepath.Glob(filepath.Join(runtimeDir, certSyncTempGlob)); err == nil {
@@ -181,7 +181,6 @@ func (c *certSync) drainRenewalsLocked() {
 // settings of the add-ons it realized, each with the certificate the saved head holds now.
 func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error) {
 	payload := generation.CertSync{Addons: map[string]map[string]string{}}
-	catalog := c.catalog.Current()
 	dir := generation.Dir(c.stateDir)
 	p, err := generation.ReadPointers(dir)
 	if err != nil {
@@ -208,6 +207,13 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 	}
 	if err != nil {
 		return 0, payload, err
+	}
+	// The manifests the live generation's version pinned, not the catalog's newer ones.
+	var catalog *addon.Catalog
+	if c.catalog != nil {
+		if catalog, err = c.catalog(ctx, config.Version(g.SavedVersion)); err != nil {
+			return 0, payload, err
+		}
 	}
 	realized := map[string]bool{}
 	for _, f := range g.Files {

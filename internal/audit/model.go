@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	LayoutVersion        = 4
+	LayoutVersion        = 5
 	generalBudget        = 80_000
 	protectedBudget      = 20_000
 	maxEvents            = generalBudget + protectedBudget
@@ -100,6 +100,7 @@ const (
 	ActionOpenVPNDisconnected    Action = "vpn.openvpn.client_disconnected"
 	ActionOpenVPNProfileExported Action = "vpn.openvpn.profile_exported"
 	ActionUPnPMappingsCleared    Action = "upnp.mappings_cleared"
+	ActionAddonCatalogRefreshed  Action = "addon.catalog_refreshed"
 )
 
 const (
@@ -282,6 +283,7 @@ var actionRules = map[Action]actionRule{
 	ActionOpenVPNDisconnected:    {category: CategoryGeneral},
 	ActionOpenVPNProfileExported: {category: CategoryProtected},
 	ActionUPnPMappingsCleared:    {category: CategoryGeneral},
+	ActionAddonCatalogRefreshed:  {category: CategoryGeneral},
 }
 
 // CategoryOf is the category an action is recorded in.
@@ -327,7 +329,8 @@ func validTarget(action Action, target string) bool {
 	if target == "" {
 		switch action {
 		case ActionLoginFailure, ActionLoginBackoff, ActionPermissionDenied, ActionSecretExported,
-			ActionSetupCompleted, ActionRecoveryCompleted, ActionAuditQueried, ActionAuditHealth, ActionAuditRetentionPruned, ActionUPnPMappingsCleared:
+			ActionSetupCompleted, ActionRecoveryCompleted, ActionAuditQueried, ActionAuditHealth, ActionAuditRetentionPruned, ActionUPnPMappingsCleared,
+			ActionAddonCatalogRefreshed:
 			return true
 		default:
 			return false
