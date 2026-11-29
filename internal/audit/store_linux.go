@@ -613,7 +613,7 @@ func probeDatabase(ctx context.Context, path string) error {
 	if err = db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if appID != applicationID || (version != LayoutVersion && version != 1 && version != 2) {
+	if appID != applicationID || version < 1 || version > LayoutVersion {
 		return errors.New("audit database application or layout mismatch")
 	}
 	return nil

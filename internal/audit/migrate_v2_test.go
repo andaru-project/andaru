@@ -127,3 +127,45 @@ func TestCertificateActionTargets(t *testing.T) {
 		}
 	}
 }
+
+// A LayoutVersion 4 audit database, as every box before dynamic DNS has, opens and migrates to LayoutVersion.
+func TestAuditV4Migrates(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("audit store requires root")
+	}
+	ctx := context.Background()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(dir, "audit.db")
+	if err := os.WriteFile(dbPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", databaseURI(dbPath, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stmts := []string{strings.Replace(layoutDDL("events"), ",'ddns.update'", "", 1)}
+	for _, obj := range layoutObjects[1:] {
+		stmts = append(stmts, obj.ddl)
+	}
+	for _, stmt := range append(stmts, seedSchema, "PRAGMA application_id=1095648321", "PRAGMA user_version=4") {
+		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = db.Close()
+	s, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatalf("Open v4 audit db: %v", err)
+	}
+	defer s.Close()
+	var version int
+	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != LayoutVersion {
+		t.Fatalf("user_version = %d, %v; want %d", version, err, LayoutVersion)
+	}
+	if _, err := s.Append(ctx, Event{Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "local", Action: ActionDDNSUpdate, Target: "ddn_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", Result: ResultSuccess, Category: CategoryGeneral}); err != nil {
+		t.Fatalf("Append ddns.update after migration: %v", err)
+	}
+}
