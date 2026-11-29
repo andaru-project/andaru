@@ -117,7 +117,7 @@ func (r *renderer) addons() {
 		}
 		m, ok := r.in.Catalog.ByID(a.ID)
 		if !ok {
-			r.find("error", "ADDON_NOT_IN_CATALOG", basePath+"/id", fmt.Sprintf("Add-on %q is not present in the shipped catalog.", a.ID))
+			r.find("error", "ADDON_NOT_IN_CATALOG", basePath+"/id", fmt.Sprintf("Add-on %q has no pinned manifest and is not in the add-on catalog, which may not be downloaded yet.", a.ID))
 			continue
 		}
 		if !r.in.Facts.PodmanTool {

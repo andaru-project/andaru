@@ -1,5 +1,5 @@
 // Package addon defines Andaru's declarative add-on manifest contract, strict validation,
-// image-shipped catalog loading, and manifest-driven settings validation.
+// signed remote catalog and pinned manifest loading, and manifest-driven settings validation.
 package addon
 
 import (
@@ -183,8 +183,8 @@ type Manifest struct {
 	Version         string `json:"version"`
 	changelogPath   string
 	icon            []byte
-	dir             string // the catalog entry's directory, which pins copy
-	digest          string // entryDigest of dir: what pins and generations name the manifest by
+	dir             string          // the catalog entry's directory, which pins copy
+	digest          string          // entryDigest of dir: what pins and generations name the manifest by
 	Application     Application     `json:"application"`
 	Requires        []Requirement   `json:"requires"`
 	Permissions     []Permission    `json:"permissions"`

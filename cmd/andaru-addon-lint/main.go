@@ -42,7 +42,10 @@ func run(args []string) int {
 		}
 		return 2
 	}
-	if fs.NArg() < 1 || (!*registry && fs.NArg() > 1) || *index != "" && (*registry || *serial <= 0) || *index == "" && *serial != 0 {
+	// SLUGs only narrow -registry; -index takes a positive -serial and no -registry, and -serial needs -index.
+	badArgs := fs.NArg() < 1 || !*registry && fs.NArg() > 1
+	badIndex := *index != "" && (*registry || *serial <= 0) || *index == "" && *serial != 0
+	if badArgs || badIndex {
 		fs.Usage()
 		return 2
 	}
