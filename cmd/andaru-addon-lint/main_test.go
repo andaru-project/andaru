@@ -95,6 +95,16 @@ func TestRunRegistry(t *testing.T) {
 	if code := run([]string{"-registry", catalog("sha256:" + strings.Repeat("0", 64))}); code != 1 {
 		t.Fatalf("mismatched tag: exit %d", code)
 	}
+	good := catalog("sha256:" + hex.EncodeToString(sum[:]))
+	if code := run([]string{"-registry", good, "tailscale"}); code != 0 {
+		t.Fatalf("named add-on: exit %d", code)
+	}
+	if code := run([]string{"-registry", good, "nope"}); code != 1 {
+		t.Fatalf("unknown add-on: exit %d", code)
+	}
+	if code := run([]string{good, "tailscale"}); code != 2 {
+		t.Fatalf("add-on without -registry: exit %d", code)
+	}
 }
 
 func TestCheckImageTag(t *testing.T) {
