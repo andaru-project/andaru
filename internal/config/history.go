@@ -282,6 +282,17 @@ func loadObjectVersions(ctx context.Context, conn *sql.Conn, state *savedState, 
 	return versions, nil
 }
 func (s *Store) read(ctx context.Context, id Version, requested []objectKey, fn func(savedState, VersionInfo) error) error {
+	return s.withConfig(ctx, func(ctx context.Context, conn *sql.Conn) error {
+		state, info, e := s.loadState(ctx, conn, id, requested)
+		if e != nil {
+			return e
+		}
+		return fn(state, info)
+	})
+}
+
+// withConfig runs fn on a verified config.db connection, holding the store, for at most five seconds.
+func (s *Store) withConfig(ctx context.Context, fn func(context.Context, *sql.Conn) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	release, e := s.acquire(ctx)
@@ -297,11 +308,7 @@ func (s *Store) read(ctx context.Context, id Version, requested []objectKey, fn 
 	if e = verifyPragmas(ctx, conn, false); e != nil {
 		return e
 	}
-	state, info, e := s.loadState(ctx, conn, id, requested)
-	if e != nil {
-		return e
-	}
-	return fn(state, info)
+	return fn(ctx, conn)
 }
 func (s *Store) Snapshot(ctx context.Context) (result SnapshotView, err error) {
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error { var e error; result, e = publicSnapshot(state); return e })

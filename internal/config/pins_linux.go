@@ -57,36 +57,36 @@ func (s *Store) catalogWith(pins map[string]string, live *addon.Catalog, skip st
 
 var errPinOfAnother = errors.New("the pinned manifest is another add-on's")
 
-// readPins runs fn on a connection under the store, with the saved head's version number.
-func (s *Store) readPins(ctx context.Context, fn func(conn *sql.Conn, head int64) error) error {
-	release, err := s.acquire(ctx)
+// versionNumber is version's number, the saved head's for "", refusing one the store does not hold.
+func versionNumber(ctx context.Context, conn *sql.Conn, version Version) (int64, error) {
+	var n int64
+	if version == "" {
+		if err := conn.QueryRowContext(ctx, "SELECT version_id FROM pointers WHERE name='saved'").Scan(&n); err != nil {
+			return 0, diagnostic("read-pins-head", err)
+		}
+		return n, nil
+	}
+	n, err := strconvVersion(version)
 	if err != nil {
-		return err
+		return 0, fault("INVALID_REQUEST", "", "Invalid version.")
 	}
-	defer release()
-	conn, err := s.configDB.Conn(ctx)
-	if err != nil {
-		return unavailable()
+	var one int
+	if err := conn.QueryRowContext(ctx, "SELECT 1 FROM versions WHERE id=?", n).Scan(&one); errors.Is(err, sql.ErrNoRows) {
+		return 0, fault("NOT_FOUND", "", "Saved version does not exist.")
+	} else if err != nil {
+		return 0, diagnostic("read-pins-version", err)
 	}
-	defer conn.Close()
-	var head int64
-	if err := conn.QueryRowContext(ctx, "SELECT version_id FROM pointers WHERE name='saved'").Scan(&head); err != nil {
-		return diagnostic("read-pins-head", err)
-	}
-	return fn(conn, head)
+	return n, nil
 }
 
 // AddonCatalogAt is the catalog saved version's add-ons render and validate with; "" is the saved head. It reads
 // only the version's pins.
 func (s *Store) AddonCatalogAt(ctx context.Context, version Version) (cat *addon.Catalog, err error) {
 	live := s.Catalog()
-	err = s.readPins(ctx, func(conn *sql.Conn, head int64) error {
-		n := head
-		if version != "" {
-			var e error
-			if n, e = strconvVersion(version); e != nil {
-				return fault("INVALID_REQUEST", "", "Invalid version.")
-			}
+	err = s.withConfig(ctx, func(ctx context.Context, conn *sql.Conn) error {
+		n, e := versionNumber(ctx, conn, version)
+		if e != nil {
+			return e
 		}
 		pins, e := loadPins(ctx, conn, n)
 		cat = s.catalogWith(pins, live, "")
@@ -98,14 +98,12 @@ func (s *Store) AddonCatalogAt(ctx context.Context, version Version) (cat *addon
 // AddonPinsAt are the digests the pins of the saved head and of versions name.
 func (s *Store) AddonPinsAt(ctx context.Context, versions []Version) (digests map[string]bool, err error) {
 	digests = map[string]bool{}
-	err = s.readPins(ctx, func(conn *sql.Conn, head int64) error {
-		ids := []int64{head}
-		for _, v := range versions {
-			if n, e := strconvVersion(v); e == nil {
-				ids = append(ids, n)
+	err = s.withConfig(ctx, func(ctx context.Context, conn *sql.Conn) error {
+		for _, v := range append([]Version{""}, versions...) {
+			n, e := versionNumber(ctx, conn, v)
+			if e != nil {
+				return e
 			}
-		}
-		for _, n := range ids {
 			pins, e := loadPins(ctx, conn, n)
 			if e != nil {
 				return e
@@ -144,13 +142,13 @@ func (p *pendingSave) nextPins() (map[string]string, error) {
 	return pins, nil
 }
 
-// samePins reports whether two realizations' enabled add-ons have the same pins. An add-on without a pin in one of
-// them (saved before pins) is not known to differ.
+// samePins reports whether two realizations' enabled add-ons have the same pins. An add-on pinned in one and not the
+// other differs: the unpinned one follows the live catalog.
 func samePins(a, b RealizationInput) bool {
 	for id := range enabledAddons(a.Value) {
 		da, okA := a.AddonPins[id]
 		db, okB := b.AddonPins[id]
-		if okA && okB && da != db {
+		if okA != okB || da != db {
 			return false
 		}
 	}

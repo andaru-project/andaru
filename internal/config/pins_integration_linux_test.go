@@ -58,8 +58,9 @@ func TestAddonPins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	enabled := "true"
 	entry := func(hostname string) json.RawMessage {
-		return json.RawMessage(`{"id":"` + id + `","enabled":true,"settings":{"hostname":"` + hostname + `"},"interfaces":[{"name":"tailscale0","zone":"` + zones.Created["ts"] + `"}]}`)
+		return json.RawMessage(`{"id":"` + id + `","enabled":` + enabled + `,"settings":{"hostname":"` + hostname + `"},"interfaces":[{"name":"tailscale0","zone":"` + zones.Created["ts"] + `"}]}`)
 	}
 	if _, err = store.Save(ctx, actor, Changes{Operations: []Operation{{Op: "create", Collection: "addons", Value: entry("gw")}}}); err != nil {
 		t.Fatal(err)
@@ -123,6 +124,13 @@ func TestAddonPins(t *testing.T) {
 		t.Fatalf("after update: %q %s %s", got, before.SavedVersion, after.SavedVersion)
 	}
 
+	if _, err := store.AddonCatalogAt(ctx, "999"); err == nil || !strings.Contains(err.Error(), "NOT_FOUND") {
+		t.Fatalf("unknown version: %v", err)
+	}
+	if _, err := store.AddonPinsAt(ctx, []Version{"999"}); err == nil || !strings.Contains(err.Error(), "NOT_FOUND") {
+		t.Fatalf("unknown retained version: %v", err)
+	}
+
 	// Every saved version keeps its pin, so it stays restorable with its exact manifest.
 	if _, err := os.Stat(filepath.Join(addon.PinDir(store.StateDir()), func() string { m, _ := before.Catalog.ByID(id); return m.Digest() }())); err != nil {
 		t.Fatalf("pin of an earlier version: %v", err)
@@ -151,6 +159,15 @@ func TestAddonPins(t *testing.T) {
 	if err := replace("gw4", ""); err == nil || !strings.Contains(err.Error(), "VALIDATION_FAILED") {
 		t.Fatalf("settings save with a broken pin: %v", err)
 	}
+	// It can still be disabled, as the render finding advises, but not enabled again without the update.
+	enabled = "false"
+	if err := replace("gw4", ""); err != nil {
+		t.Fatalf("disable with a broken pin: %v", err)
+	}
+	enabled = "true"
+	if err := replace("gw4", ""); err == nil || !strings.Contains(err.Error(), "VALIDATION_FAILED") {
+		t.Fatalf("enable with a broken pin: %v", err)
+	}
 	if err := replace("gw4", m2.Digest()); err != nil {
 		t.Fatalf("re-pin through an update: %v", err)
 	}
@@ -159,8 +176,7 @@ func TestAddonPins(t *testing.T) {
 	}
 }
 
-// Versions without a pin row for an add-on (saved before pins) are not known to differ; pins of disabled add-ons
-// do not count.
+// A pin on one side only differs; pins of disabled add-ons do not count.
 func TestSamePins(t *testing.T) {
 	value := json.RawMessage(`{"addons":[{"id":"a","enabled":true},{"id":"b","enabled":false}]}`)
 	in := func(pins map[string]string) RealizationInput { return RealizationInput{Value: value, AddonPins: pins} }
@@ -170,7 +186,8 @@ func TestSamePins(t *testing.T) {
 	}{
 		{map[string]string{"a": "1"}, map[string]string{"a": "1"}, true},
 		{map[string]string{"a": "1"}, map[string]string{"a": "2"}, false},
-		{map[string]string{"a": "1"}, nil, true},
+		{map[string]string{"a": "1"}, nil, false},
+		{nil, nil, true},
 		{map[string]string{"b": "1"}, map[string]string{"b": "2"}, true},
 	} {
 		if got := samePins(in(tc.a), in(tc.b)); got != tc.same {

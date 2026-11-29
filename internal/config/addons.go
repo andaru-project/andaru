@@ -248,8 +248,12 @@ func validateAddonsAgainstCatalog(cat *addon.Catalog, d *declaration, written ma
 				bad(p+"/id", fmt.Sprintf("Add-on %q is not in the catalog.", a.ID))
 				continue
 			}
+			// Its settings cannot be checked against a manifest that does not load: it may only be disabled (or
+			// deleted) until an update pins the catalog's entry again.
 			if wasWritten && cat.PinUnavailable(a.ID) {
-				bad(p+"/id", fmt.Sprintf("The pinned manifest of add-on %q does not load; review its update on System, Add-ons, and save it.", a.ID))
+				if a.Enabled {
+					bad(p+"/id", fmt.Sprintf("The pinned manifest of add-on %q does not load; review its update on System, Add-ons, and save it, or disable the add-on.", a.ID))
+				}
 				continue
 			}
 			// Validate settings and materialize defaults.
