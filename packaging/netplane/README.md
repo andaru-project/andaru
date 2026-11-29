@@ -48,6 +48,38 @@ host with SELinux enforcing (Fedora, RHEL, CoreOS), mount the config with `:ro,Z
 - A reverse proxy that rewrites `Host` needs `trusted_origins`: see the comments in the example config.
   (`allowed_hosts` applies only to a server without a token, which this image never is.)
 
+## Drivers
+
+Targets are configured in `netplane.yaml`, `/config/netplane.yaml` in both images; the example is
+[cmd/netplane/netplane.example.yaml](../../cmd/netplane/netplane.example.yaml). Secrets the configuration references as
+`${NAME}` are resolved from environment variables; in the Home Assistant add-on, set them in its `secrets` option.
+
+Drivers refuse to send credentials to a plain `http://` endpoint unless the target sets `allow_insecure_http: true`
+under `settings`. Use `https://` (or a `unix://` socket) where the device supports it.
+
+### OPNsense
+
+The `opnsense` driver reads OPNsense 25.1 or later through its core REST API. Create an API key for a dedicated user and set the `api_key` and `api_secret` secrets. The user needs these privileges. OPNsense grants whole pages, so several also allow changes on that page, as noted:
+
+- **Required:** `Lobby: Dashboard` (identity, uptime, memory, pf states) and `Status: Interfaces` (also allows reloading an interface).
+- **Optional, each adding its section:**
+  - `Diagnostics: ARP Table` and `Diagnostics: NDP Table`.
+  - `System: Gateways` (also allows editing gateways).
+  - One of these per DHCP server in use, each of which also allows editing that server: `Services: DHCP: Kea(v4)`, `Services: Dnsmasq DNS/DHCP: Settings`, or `Status: DHCP leases` for ISC dhcpd.
+  - `VPN: WireGuard: Status` (25.7 or later; on 25.1 `VPN: WireGuard` grants it, together with WireGuard configuration).
+  - `Diagnostics: Ping` for the ping diagnostic.
+- **Missing privileges and services:** a section whose privilege is missing, or whose service is not installed, stays empty. Any other failure keeps the section's last data.
+- **Ping:** it runs as an OPNsense ping job, which the driver removes afterwards. A user with `System: Deny config write` cannot create the job, and a DNS name is pinged over IPv4.
+
+### RTLPlayground switches
+
+The `rtlplayground` driver is built for the firmware's small 8051 MCU, which keeps one web connection (shared with its web UI), one exporter connection (shared with Prometheus) and four login sessions:
+
+- Enable the exporter on the switch (`prometheus on`). Every poll reads ports, counters, SFP DOM, temperatures and identity from `http://<host>:9100/metrics`, one request, without logging in.
+- Optionally set the `password` secret to add LLDP, LAG, the management IP and the forwarding table. The driver then keeps a single login session and refreshes that data every 5 to 15 minutes. The firmware has no TLS, so this also needs `allow_insecure_http: true`.
+- Scheduled polls run at most every 30 seconds (a manual poll from the API is not limited), one request at a time, and the driver never calls endpoints that change the switch's state. A wrong password costs one refused login every 2 minutes.
+- Limits of the firmware: `/lldp.json` lists only as many neighbours as fit its 2.5 kB reply (about 4 to 5 with long names). The driver's session lives in memory, so each netplane restart takes a new login slot; the old one ages out after the switch's `session_timeout`.
+
 ## Home Assistant
 
 The add-on in `andaru-project/netplane-ha` runs `ghcr.io/andaru-project/netplane-ha`, built from this Containerfile's
