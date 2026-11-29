@@ -1,0 +1,4 @@
+# Signatures are looked up where the image is pulled from, so the mirror needs the attachments enabled too.
+docker:
+  @MIRROR@:
+    use-sigstore-attachments: true

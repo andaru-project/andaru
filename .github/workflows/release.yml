@@ -189,6 +189,38 @@ jobs:
           done
           echo "$IMAGE@$digest: $tags" >>"$GITHUB_STEP_SUMMARY"
 
+  # Quay mirrors the signed image, which pulls faster from there (image/signing/andaru-mirror.conf). Boxes fall back to
+  # ghcr by themselves, so a failure here leaves the release whole but slower to pull: rerun this job.
+  mirror:
+    needs: [version, sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: image-release
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Copy to Quay
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+          QUAY_USERNAME: ${{ vars.QUAY_USERNAME }}
+          QUAY_TOKEN: ${{ secrets.QUAY_TOKEN }}
+        run: |
+          set -eu
+          printf '%s\n' "$QUAY_TOKEN" | skopeo login quay.io -u "$QUAY_USERNAME" --password-stdin
+          # The digest the version tag names: the sign job set it only after verifying the signature.
+          digest="sha256:$(skopeo inspect --raw "docker://$IMAGE:$VERSION" | sha256sum | cut -d' ' -f1)"
+          tags=$VERSION
+          [ "$PRERELEASE" = true ] || tags="$tags stable"
+          # shellcheck disable=SC2086 # one argument per tag
+          sh scripts/ci/mirror-image.sh "$IMAGE" quay.io/andaru-project/andaru "$digest" $tags
+          echo "quay.io/andaru-project/andaru@$digest: $tags" >>"$GITHUB_STEP_SUMMARY"
+
   netplane-image:
     needs: version
     runs-on: ${{ matrix.runner }}
