@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// Type identifies a netplane state transition event matching schema/event.schema.json.
+// Type identifies a netplane state transition event matching andaru-project/netplane's schema/event.schema.json.
 type Type string
 
 const (
