@@ -45,8 +45,11 @@ func TestPinManifest(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(PinDir(other), digest, "tailscale", ChangelogFile), []byte("# 9\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadPinned(other, digest); err == nil {
-		t.Fatal("edited pin loaded")
+	if _, err := LoadPinned(other, digest); !errors.Is(err, ErrPinInvalid) {
+		t.Fatalf("edited pin: %v", err)
+	}
+	if _, err := LoadPinned(t.TempDir(), digest); !errors.Is(err, ErrPinInvalid) {
+		t.Fatalf("missing pin: %v", err)
 	}
 	// Pinning the entry again replaces the pin that no longer loads.
 	if again, err := PinManifest(other, got); err != nil || again != digest {

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -123,11 +124,10 @@ func TestAddonCollector(t *testing.T) {
 	c := &addonCollector{stateDir: stateDir, pins: pins, applies: applies,
 		live: addon.NewCatalogSource(addon.EmptyCatalog()),
 		unstage: func(_ context.Context, image string) error {
-			// Unstaging runs outside the applies' lock.
-			if !applies.TryLock() {
-				t.Error("unstage ran under the applies' lock")
-			} else {
+			// Each image goes under the applies' lock, taken for it alone.
+			if applies.TryLock() {
 				applies.Unlock()
+				t.Error("unstage ran without the applies' lock")
 			}
 			unstaged = append(unstaged, image)
 			return nil
@@ -178,5 +178,50 @@ func TestSyncsUseTheLiveGenerationsVersion(t *testing.T) {
 	}
 	if !slices.Equal(asked, []config.Version{"7", "7"}) {
 		t.Fatalf("catalog read at %v", asked)
+	}
+}
+
+// A pin that cannot be read, rather than one that is invalid, stops the run: its image may be needed. Once it loads
+// again it is no longer counted as unloadable.
+func TestAddonCollectorUnreadablePin(t *testing.T) {
+	stateDir := t.TempDir()
+	seedGenerations(t, stateDir, "2", "3", "4")
+	unreadable := strings.Repeat("e", 64)
+	if err := os.MkdirAll(addon.PinDir(stateDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A file where the pin's directory belongs: the stat succeeds, reading it fails.
+	if err := os.WriteFile(filepath.Join(addon.PinDir(stateDir), unreadable), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	staged, _ := json.Marshal(addon.StagedState{Images: map[string]addon.StagedImage{imageN(4): {Digest: imageN(4)}}})
+	if err := os.WriteFile(filepath.Join(stateDir, addon.StagedStateFile), staged, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var unstaged []string
+	c := &addonCollector{stateDir: stateDir, pins: &fakePins{broken: unreadable}, applies: &sync.Mutex{},
+		live:    addon.NewCatalogSource(catalogWithImage(t, imageN(5))),
+		unstage: func(_ context.Context, image string) error { unstaged = append(unstaged, image); return nil }}
+	if err := c.collect(t.Context()); err == nil || errors.Is(err, addon.ErrPinInvalid) || len(unstaged) != 0 {
+		t.Fatalf("unreadable pin: %v, unstaged %v", err, unstaged)
+	}
+
+	// An invalid pin is skipped and remembered; a valid one at the digest clears it.
+	missing := strings.Repeat("d", 64)
+	c.pins = &fakePins{broken: missing}
+	if err := c.collect(t.Context()); err != nil || !slices.Equal(unstaged, []string{imageN(4)}) {
+		t.Fatalf("invalid pin: %v, unstaged %v", err, unstaged)
+	}
+	if _, ok := c.unloadable.Load(missing); !ok {
+		t.Fatal("invalid pin not remembered")
+	}
+	digest := pinImage(t, stateDir, imageN(4))
+	c.pins = &fakePins{broken: digest}
+	c.unloadable.Store(digest, true)
+	if err := c.collect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := c.unloadable.Load(digest); ok {
+		t.Fatal("a pin that loads again is still counted as unloadable")
 	}
 }

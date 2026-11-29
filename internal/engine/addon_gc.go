@@ -74,24 +74,37 @@ func retainedVersions(stateDir string) ([]config.Version, error) {
 }
 
 func (c *addonCollector) collect(ctx context.Context) error {
+	c.applies.Lock()
 	stale, err := c.stale(ctx)
+	c.applies.Unlock()
 	if err != nil {
 		return err
 	}
-	// Outside the applies' lock: the realizer still refuses an image a generation names.
 	for _, image := range stale {
-		if err := c.unstage(ctx, image); err != nil && !imageReferenced(err) {
-			slog.Warn("remove an add-on image nothing retained needs", "image", image, "error", err)
+		if err := c.unstageStale(ctx, image); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-// stale are the staged images nothing needs, read under the applies' lock so no apply prepares a generation naming
-// one meanwhile.
-func (c *addonCollector) stale(ctx context.Context) ([]string, error) {
+// unstageStale unstages image if it is still stale, holding the applies' lock for this image only: no apply settles
+// on an image while it goes, and one waiting gets the lock between images.
+func (c *addonCollector) unstageStale(ctx context.Context, image string) error {
 	c.applies.Lock()
 	defer c.applies.Unlock()
+	stale, err := c.stale(ctx)
+	if err != nil || !slices.Contains(stale, image) {
+		return err
+	}
+	if err := c.unstage(ctx, image); err != nil && !imageReferenced(err) {
+		slog.Warn("remove an add-on image nothing retained needs", "image", image, "error", err)
+	}
+	return nil
+}
+
+// stale are the staged images nothing needs. The caller holds the applies' lock.
+func (c *addonCollector) stale(ctx context.Context) ([]string, error) {
 	live := c.live.Current().All()
 	// Before a catalog is downloaded, an add-on saved before pins has no manifest to name its image: keep them all.
 	if len(live) == 0 {
@@ -111,13 +124,17 @@ func (c *addonCollector) stale(ctx context.Context) ([]string, error) {
 	}
 	for digest := range digests {
 		m, err := addon.LoadPinned(c.stateDir, digest)
-		if err != nil {
+		switch {
+		case errors.Is(err, addon.ErrPinInvalid):
 			// Its add-on fails closed and renders nothing; a generation that ran its image keeps it (the realizer).
 			if _, warned := c.unloadable.LoadOrStore(digest, true); !warned {
 				slog.Warn("a pinned add-on manifest does not load; its image is kept only while a generation names it", "digest", digest, "error", err)
 			}
 			continue
+		case err != nil:
+			return nil, err // unreadable for now: nothing goes until the next run reads it
 		}
+		c.unloadable.Delete(digest)
 		keep[m.Runtime.Image] = true
 	}
 	staged, err := addon.ReadStagedState(c.stateDir)

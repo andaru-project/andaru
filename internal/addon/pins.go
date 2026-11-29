@@ -100,14 +100,21 @@ func PinManifest(stateDir string, m *Manifest) (string, error) {
 // gone drops its entry; PinManifest replaces a broken pin only after failing to load it.
 var pinned sync.Map
 
+// ErrPinInvalid reports a pin that is missing, does not parse or validate, or no longer hashes to its digest, as
+// opposed to one that could not be read (permissions, I/O, open file limits), which a retry may load.
+var ErrPinInvalid = errors.New("pinned add-on manifest is missing or invalid")
+
 // LoadPinned loads the pinned entry digest, checking that its files still hash to it.
 func LoadPinned(stateDir, digest string) (*Manifest, error) {
 	if !ValidDigest(digest) {
-		return nil, fmt.Errorf("invalid add-on manifest digest %q", digest)
+		return nil, fmt.Errorf("%w: invalid digest %q", ErrPinInvalid, digest)
 	}
 	dir := filepath.Join(PinDir(stateDir), digest)
 	if _, err := os.Stat(dir); err != nil {
 		pinned.Delete(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("%w: %s: %w", ErrPinInvalid, digest, err)
+		}
 		return nil, fmt.Errorf("pinned add-on manifest %s: %w", digest, err)
 	}
 	if m, ok := pinned.Load(dir); ok {
@@ -115,11 +122,15 @@ func LoadPinned(stateDir, digest string) (*Manifest, error) {
 	}
 	cat, err := LoadCatalog(dir)
 	if err != nil {
-		return nil, err
+		var path *fs.PathError
+		if errors.As(err, &path) && !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("pinned add-on manifest %s: %w", digest, err)
+		}
+		return nil, fmt.Errorf("%w: %s: %w", ErrPinInvalid, digest, err)
 	}
 	all := cat.All()
 	if len(all) != 1 || all[0].digest != digest {
-		return nil, fmt.Errorf("pinned add-on manifest %s does not match its files", digest)
+		return nil, fmt.Errorf("%w: %s does not match its files", ErrPinInvalid, digest)
 	}
 	pinned.Store(dir, all[0])
 	return all[0], nil
