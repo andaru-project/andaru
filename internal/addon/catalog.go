@@ -11,7 +11,8 @@ import (
 	"strings"
 )
 
-// Catalog holds validated add-on manifests loaded from the catalog directory.
+// Catalog holds validated add-on manifests: the signed remote catalog, the pinned manifests of installed add-ons,
+// or both composed.
 type Catalog struct {
 	ordered []*Manifest
 	byID    map[string]*Manifest
@@ -69,6 +70,10 @@ func LoadCatalog(dir string) (*Catalog, error) {
 		if err := loadAssets(filepath.Join(dir, slug), m); err != nil {
 			return nil, fmt.Errorf("%s: %w", filepath.Join(dir, slug), err)
 		}
+		m.dir = filepath.Join(dir, slug)
+		if m.digest, err = entryDigest(m.dir); err != nil {
+			return nil, err
+		}
 		if prev, dup := cat.byID[m.ID]; dup {
 			return nil, fmt.Errorf("%s: duplicate add-on id %q (already declared by %s)", manifestPath, m.ID, prev.Slug)
 		}
@@ -91,12 +96,17 @@ func readBoundedFile(path string, maxBytes int64) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
-	raw, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	return readBounded(f, maxBytes)
+}
+
+// readBounded reads r whole, refusing more than maxBytes.
+func readBounded(r io.Reader, maxBytes int64) ([]byte, error) {
+	raw, err := io.ReadAll(io.LimitReader(r, maxBytes+1))
 	if err != nil {
 		return nil, err
 	}
 	if int64(len(raw)) > maxBytes {
-		return nil, fmt.Errorf("file exceeds %d bytes", maxBytes)
+		return nil, fmt.Errorf("exceeds %d bytes", maxBytes)
 	}
 	return raw, nil
 }

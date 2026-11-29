@@ -11,7 +11,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -39,6 +38,7 @@ const (
 	MaxCatalogBytes        = 16 << 20
 
 	catalogCurrent      = "current"
+	catalogHighWater    = "high-water"
 	catalogTempPrefix   = ".tmp-"
 	catalogFetchTimeout = 30 * time.Second
 	catalogMaxRedirects = 5
@@ -66,6 +66,16 @@ type CatalogFetchResult struct {
 }
 
 var sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+func sha256Hex(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// matches reports whether body is the file f lists.
+func (f CatalogFile) matches(body []byte) bool {
+	return int64(len(body)) == f.Size && sha256Hex(body) == f.SHA256
+}
 
 // CatalogCacheDir is where the engine keeps the downloaded catalogs: one directory per serial and a current symlink.
 func CatalogCacheDir(stateDir string) string { return filepath.Join(stateDir, "addon-catalog") }
@@ -202,8 +212,7 @@ func BuildCatalogIndex(dir string, cat *Catalog, serial int64) ([]byte, error) {
 			if err != nil {
 				return err
 			}
-			sum := sha256.Sum256(raw)
-			idx.Files = append(idx.Files, CatalogFile{Path: p, Size: int64(len(raw)), SHA256: hex.EncodeToString(sum[:])})
+			idx.Files = append(idx.Files, CatalogFile{Path: p, Size: int64(len(raw)), SHA256: sha256Hex(raw)})
 			return nil
 		})
 		if err != nil {
@@ -236,6 +245,7 @@ func DownloadCatalog(ctx context.Context, client *http.Client, baseURL string, p
 	}
 	c := *client
 	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		// via holds the requests made so far: the first redirect sees 1, so > allows catalogMaxRedirects of them.
 		if len(via) > catalogMaxRedirects {
 			return fmt.Errorf("more than %d redirects", catalogMaxRedirects)
 		}
@@ -259,12 +269,9 @@ func DownloadCatalog(ctx context.Context, client *http.Client, baseURL string, p
 		if resp.StatusCode != http.StatusOK {
 			return nil, fmt.Errorf("%s: status %d", name, resp.StatusCode)
 		}
-		body, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
+		body, err := readBounded(resp.Body, maxBytes)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
-		}
-		if int64(len(body)) > maxBytes {
-			return nil, fmt.Errorf("%s exceeds %d bytes", name, maxBytes)
 		}
 		return body, nil
 	}
@@ -304,7 +311,7 @@ func DownloadCatalog(ctx context.Context, client *http.Client, baseURL string, p
 		if err != nil {
 			return 0, err
 		}
-		if sum := sha256.Sum256(body); int64(len(body)) != f.Size || hex.EncodeToString(sum[:]) != f.SHA256 {
+		if !f.matches(body) {
 			return 0, fmt.Errorf("%s does not match %s", f.Path, CatalogIndexFile)
 		}
 		if err := writeSynced(filepath.Join(tmp, filepath.FromSlash(f.Path)), body); err != nil {
@@ -358,6 +365,11 @@ func ActivateCatalog(cacheRoot string, pub ed25519.PublicKey, serial int64) (*Ca
 	if err := syncDir(cacheRoot); err != nil {
 		return nil, err
 	}
+	if serial > CatalogHighWater(cacheRoot) {
+		if err := replaceSynced(filepath.Join(cacheRoot, catalogHighWater), []byte(name+"\n")); err != nil {
+			return nil, err
+		}
+	}
 	// The previous catalog stays: an operation that took it before the swap may still read its changelogs.
 	entries, _ := os.ReadDir(cacheRoot)
 	for _, e := range entries {
@@ -370,6 +382,20 @@ func ActivateCatalog(cacheRoot string, pub ed25519.PublicKey, serial int64) (*Ca
 		}
 	}
 	return cat, nil
+}
+
+// CatalogHighWater is the highest serial made current here, 0 for none. It lies outside the verified directories, so
+// a cache that is refused or lost at startup does not lower the floor a published catalog must reach.
+func CatalogHighWater(cacheRoot string) int64 {
+	raw, err := readBoundedFile(filepath.Join(cacheRoot, catalogHighWater), 32)
+	if err != nil {
+		return 0
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
 }
 
 // LoadCachedCatalog loads the current catalog, verifying its signature and every file again, and returns it with
@@ -443,7 +469,7 @@ func loadVerifiedCatalog(cacheRoot, name string, pub ed25519.PublicKey) (*Catalo
 		if err != nil {
 			return fmt.Errorf("%s: %w", p, err)
 		}
-		if sum := sha256.Sum256(body); int64(len(body)) != f.Size || hex.EncodeToString(sum[:]) != f.SHA256 {
+		if !f.matches(body) {
 			return fmt.Errorf("%s does not match %s", p, CatalogIndexFile)
 		}
 		return nil
@@ -474,6 +500,21 @@ func writeSynced(path string, data []byte) error {
 		return err
 	}
 	return f.Close()
+}
+
+// replaceSynced writes path in full, durably, or leaves it as it was.
+func replaceSynced(path string, data []byte) error {
+	tmp := filepath.Join(filepath.Dir(path), catalogTempPrefix+filepath.Base(path))
+	if err := os.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := writeSynced(tmp, data); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	return syncDir(filepath.Dir(path))
 }
 
 func syncDir(path string) error {

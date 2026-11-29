@@ -183,6 +183,8 @@ type Manifest struct {
 	Version         string `json:"version"`
 	changelogPath   string
 	icon            []byte
+	dir             string // the catalog entry's directory, which pins copy
+	digest          string // entryDigest of dir: what pins and generations name the manifest by
 	Application     Application     `json:"application"`
 	Requires        []Requirement   `json:"requires"`
 	Permissions     []Permission    `json:"permissions"`

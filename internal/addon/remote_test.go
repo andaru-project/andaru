@@ -4,9 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/x509"
-	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"net/http"
@@ -213,7 +211,7 @@ func TestDownloadAndActivateCatalog(t *testing.T) {
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
-	if got := strings.Join(names, " "); got != "200 300 current" {
+	if got := strings.Join(names, " "); got != "200 300 current high-water" {
 		t.Fatalf("cache holds %s", got)
 	}
 
@@ -292,17 +290,13 @@ func TestDownloadCatalogRejects(t *testing.T) {
 				t.Fatalf("current after failure: %d %v", serial, err)
 			}
 			entries, _ := os.ReadDir(root)
-			if len(entries) != 2 {
+			if len(entries) != 3 { // 50, current, high-water
 				t.Fatalf("cache holds %d entries", len(entries))
 			}
 		})
 	}
 }
 
-func sha256Hex(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
-}
 
 func TestDownloadCatalogTransport(t *testing.T) {
 	p := newTestPublisher(t)
@@ -337,5 +331,143 @@ func TestParseCatalogPublicKey(t *testing.T) {
 	}
 	if _, err := ParseCatalogPublicKey([]byte("nope")); err == nil {
 		t.Fatal("garbage accepted")
+	}
+}
+
+// The guards of the startup load: each turns a cache that verifies otherwise into a refused one.
+func TestLoadCachedCatalogGuards(t *testing.T) {
+	p := newTestPublisher(t)
+	p.publish(fixtureCatalog(t), 100)
+	fresh := func(t *testing.T) string {
+		root := filepath.Join(t.TempDir(), "addon-catalog")
+		if _, err := p.download(root, 0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ActivateCatalog(root, p.pub, 100); err != nil {
+			t.Fatal(err)
+		}
+		return root
+	}
+	for name, tc := range map[string]struct {
+		break_ func(t *testing.T, root string)
+		want   string
+	}{
+		"non-regular file": {func(t *testing.T, root string) {
+			if err := os.Symlink("manifest.json", filepath.Join(root, "100", "tailscale", "link.json")); err != nil {
+				t.Fatal(err)
+			}
+		}, "not a regular file"},
+		"listed file missing": {func(t *testing.T, root string) {
+			if err := os.Remove(filepath.Join(root, "100", "tailscale", IconFile)); err != nil {
+				t.Fatal(err)
+			}
+		}, "missing"},
+		"serial is not the directory's": {func(t *testing.T, root string) {
+			if err := os.Rename(filepath.Join(root, "100"), filepath.Join(root, "101")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(filepath.Join(root, "current")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("101", filepath.Join(root, "current")); err != nil {
+				t.Fatal(err)
+			}
+		}, "holds serial 100"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := fresh(t)
+			tc.break_(t, root)
+			if _, _, err := LoadCachedCatalog(root, p.pub); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestCatalogIndexTotalCap(t *testing.T) {
+	hash := strings.Repeat("a", 64)
+	var files []string
+	for i := range 17 {
+		files = append(files, `{"path":"a`+strings.Repeat("a", i)+`/CHANGELOG.md","size":1048576,"sha256":"`+hash+`"}`)
+	}
+	raw := `{"formatVersion":1,"serial":1,"files":[` + strings.Join(files, ",") + `]}`
+	if _, err := parseCatalogIndex([]byte(raw)); err == nil || !strings.Contains(err.Error(), "in total") {
+		t.Fatalf("17 MiB catalog: %v", err)
+	}
+	raw = `{"formatVersion":1,"serial":1,"files":[` + strings.Join(files[:16], ",") + `]}`
+	if _, err := parseCatalogIndex([]byte(raw)); err != nil {
+		t.Fatalf("16 MiB catalog: %v", err)
+	}
+}
+
+// A download of a serial an earlier, never activated download left behind replaces it.
+func TestDownloadCatalogReplacesLeftover(t *testing.T) {
+	p := newTestPublisher(t)
+	p.publish(fixtureCatalog(t), 100)
+	root := filepath.Join(t.TempDir(), "addon-catalog")
+	if err := os.MkdirAll(filepath.Join(root, "100", "stale"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if serial, err := p.download(root, 0); err != nil || serial != 100 {
+		t.Fatalf("download: %d %v", serial, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "100", "stale")); !os.IsNotExist(err) {
+		t.Fatalf("leftover kept: %v", err)
+	}
+	if _, err := ActivateCatalog(root, p.pub, 100); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The floor survives a cache that is lost: only activation raises it.
+func TestCatalogHighWater(t *testing.T) {
+	p := newTestPublisher(t)
+	src := fixtureCatalog(t)
+	root := filepath.Join(t.TempDir(), "addon-catalog")
+	if CatalogHighWater(root) != 0 {
+		t.Fatal("high water without a catalog")
+	}
+	for _, s := range []int64{200, 100} {
+		p.publish(src, s)
+		if _, err := p.download(root, 0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ActivateCatalog(root, p.pub, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := CatalogHighWater(root); got != 200 {
+		t.Fatalf("high water %d", got)
+	}
+	if err := os.RemoveAll(filepath.Join(root, "200")); err != nil {
+		t.Fatal(err)
+	}
+	if got := CatalogHighWater(root); got != 200 {
+		t.Fatalf("high water after losing the cache: %d", got)
+	}
+}
+
+// Exactly catalogMaxRedirects redirects are followed.
+func TestDownloadCatalogRedirectLimit(t *testing.T) {
+	p := newTestPublisher(t)
+	p.publish(fixtureCatalog(t), 1)
+	hops := 0
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if n := len(r.URL.RawQuery); n < hops {
+			http.Redirect(w, r, r.URL.Path+"?"+strings.Repeat("r", n+1), http.StatusFound)
+			return
+		}
+		p.srv.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	for _, tc := range []struct {
+		hops int
+		ok   bool
+	}{{catalogMaxRedirects, true}, {catalogMaxRedirects + 1, false}} {
+		hops = tc.hops
+		_, err := DownloadCatalog(context.Background(), srv.Client(), srv.URL+"/addons/", p.pub, t.TempDir(), 0)
+		if (err == nil) != tc.ok {
+			t.Errorf("%d redirects: %v", tc.hops, err)
+		}
 	}
 }
