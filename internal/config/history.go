@@ -556,7 +556,7 @@ func realized(value json.RawMessage) []byte {
 	}
 	delete(d, "notifications")
 	delete(d, "ddns") // the engine runs the entries as saved
-	delete(d, "pki") // its certificates are served where they are named, by cert-sync
+	delete(d, "pki")  // its certificates are served where they are named, by cert-sync
 	// Of the ACME orders, only an enabled HTTP-01 order's segments are realized: the packet filter redirects port 80
 	// for them, and the engine opens the redirect on the segments the live generation holds.
 	if raw, ok := d["acme"]; ok {
