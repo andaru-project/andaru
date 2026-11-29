@@ -1,6 +1,6 @@
 # Dynamic DNS Design
 
-Status: proposed (2026-11-29).
+Status: approved by the owner (2026-11-29).
 Parent spec: [2026-11-18-appliance-image-design.md](2026-11-18-appliance-image-design.md).
 Sibling slices: [2026-11-26-dynamic-aliases-design.md](2026-11-26-dynamic-aliases-design.md), whose engine scheduler and
 outbound worker this follows, and [2026-11-28-vpn-pki-acme-design.md](2026-11-28-vpn-pki-acme-design.md), whose DNS
