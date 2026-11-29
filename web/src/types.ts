@@ -1687,6 +1687,7 @@ export interface AddonSummary {
   version: string;
   application: AddonApplication;
   catalogImage: string;
+  catalogImageTag: string;
   installed: boolean;
   hasWebUI: boolean;
   hasChangelog: boolean;

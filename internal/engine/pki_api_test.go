@@ -18,7 +18,7 @@ const certSyncManifest = `{
   "application": { "name": "Proxy", "version": "1.0.0" },
   "requires": [{ "name": "andaru.extension-api", "version": ">=1.0.0 <2.0.0" }],
   "permissions": [{ "name": "view", "title": "View" }],
-  "runtime": { "image": "ghcr.io/example/proxy@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "network": "host", "profile": "unprivileged" },
+  "runtime": { "image": "ghcr.io/example/proxy@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "imageTag": "v1.0.0", "network": "host", "profile": "unprivileged" },
   "properties": [{ "name": "tls", "type": "certificate-reference", "title": "TLS", "binding": { "type": "certificate", "name": "web", "format": "bundle" } }]
 }`
 

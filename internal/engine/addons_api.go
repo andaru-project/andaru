@@ -140,6 +140,7 @@ type addonSummary struct {
 	Version            string            `json:"version"`
 	Application        addon.Application `json:"application"`
 	CatalogImage       string            `json:"catalogImage"`
+	CatalogImageTag    string            `json:"catalogImageTag"`
 	Installed          bool              `json:"installed"`
 	HasWebUI           bool              `json:"hasWebUI"`
 	HasChangelog       bool              `json:"hasChangelog"`
@@ -514,6 +515,7 @@ func (a *addonsAPI) buildSummary(
 		Version:            m.Version,
 		Application:        m.Application,
 		CatalogImage:       m.Runtime.Image,
+		CatalogImageTag:    m.Runtime.ImageTag,
 		Installed:          installed,
 		HasWebUI:           m.WebUI != nil,
 		HasChangelog:       m.HasChangelog(),

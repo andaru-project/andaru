@@ -24,7 +24,7 @@ const validTailscaleManifest = `{
     { "name": "logs", "title": "Read logs" }
   ],
   "runtime": {
-    "image": "ghcr.io/tailscale/tailscale@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "image": "ghcr.io/tailscale/tailscale@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "imageTag": "v1.82.0",
     "network": "host",
     "profile": "network-interface",
     "capabilities": ["NET_ADMIN"],
@@ -122,6 +122,13 @@ func TestParseManifestValid(t *testing.T) {
 	}
 }
 
+func TestImageTagMayRepeatDigest(t *testing.T) {
+	raw := strings.Replace(validTailscaleManifest, `"v1.82.0"`, `"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"`, 1)
+	if _, err := ParseManifest([]byte(raw)); err != nil {
+		t.Fatalf("digest as imageTag: %v", err)
+	}
+}
+
 func TestParseManifestRejections(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -159,6 +166,28 @@ func TestParseManifestRejections(t *testing.T) {
 				return strings.Replace(s, `@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef`, `:latest`, 1)
 			},
 			wantErr: "/runtime/image",
+		},
+		{
+			name:    "missing image tag rejected",
+			mutate:  func(s string) string { return strings.Replace(s, ` "imageTag": "v1.82.0",`, ``, 1) },
+			wantErr: "/runtime/imageTag",
+		},
+		{
+			name:    "image tag with invalid characters rejected",
+			mutate:  func(s string) string { return strings.Replace(s, `"v1.82.0"`, `"v1.82.0 latest"`, 1) },
+			wantErr: "/runtime/imageTag",
+		},
+		{
+			name: "image tag naming another digest rejected",
+			mutate: func(s string) string {
+				return strings.Replace(s, `"v1.82.0"`, `"sha256:`+strings.Repeat("f", 64)+`"`, 1)
+			},
+			wantErr: "/runtime/imageTag",
+		},
+		{
+			name:    "image tag longer than 128 characters rejected",
+			mutate:  func(s string) string { return strings.Replace(s, `"v1.82.0"`, `"v1.82.0-`+strings.Repeat("x", 121)+`"`, 1) },
+			wantErr: "/runtime/imageTag",
 		},
 		{
 			name:    "bridge networking rejected",
@@ -441,7 +470,7 @@ func TestManifestHardeningRegressions(t *testing.T) {
 	  "manifestVersion": 1, "description": "Test add-on.", "id": "org.test.probe", "slug": "probe", "name": "Probe", "version": "1.0.0",
 	  "application": {"name":"Probe","version":"1"}, "requires": [{"name":"andaru.extension-api","version":"1.0.0"}],
 	  "permissions": [{"name":"view","title":"View"}],
-	  "runtime": {"image":"ghcr.io/org/probe@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","network":"host"},
+	  "runtime": {"image":"ghcr.io/org/probe@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "imageTag": "v1","network":"host"},
 	  "properties": [
 	    {"name":"note","type":"string","title":"Note","binding":{"type":"environment","name":"NOTE"}},
 	    {"name":"addr","type":"string","format":"ipv6","title":"Addr"}
@@ -466,7 +495,7 @@ func TestEndpointPortSetting(t *testing.T) {
 	  "manifestVersion": 1, "description": "Test add-on.", "id": "org.test.web", "slug": "web", "name": "Web", "version": "1.0.0",
 	  "application": {"name":"Web","version":"1"}, "requires": [{"name":"andaru.extension-api","version":"1.0.0"}],
 	  "permissions": [{"name":"view","title":"View"}],
-	  "runtime": {"image":"ghcr.io/org/web@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","network":"host"},
+	  "runtime": {"image":"ghcr.io/org/web@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "imageTag": "v1","network":"host"},
 	  "endpoints": [{"name":"http","protocol":"http","port":8080,"portSetting":"/httpPort","exposure":"internal"}],
 	  "properties": [
 	    {"name":"httpPort","type":"integer","minimum":1,"maximum":65535,"default":8080,"title":"HTTP port","binding":{"type":"environment","name":"PORT"}}

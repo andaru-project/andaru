@@ -401,7 +401,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                 </Group>
 
                 <Text size="xs" c="dimmed" className="addon-digest-line">
-                  Catalog image: {detail.catalogImage}
+                  Catalog image: tag {detail.catalogImageTag} · {detail.catalogImage}
                 </Text>
                 {detail.runtime.appliedImage && (
                   <Text size="xs" c="dimmed" className="addon-digest-line">

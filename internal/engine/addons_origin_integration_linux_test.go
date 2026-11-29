@@ -218,7 +218,7 @@ func TestAddonOptionalSecretPruneAndUnresolvedGuard(t *testing.T) {
   "version": "1.0.0",
   "application": {"name": "Sec", "version": "1.0"},
   "permissions": [{"name": "read", "title": "Read"}],
-  "runtime": {"image": "` + testAPIAddonDigest + `", "network": "host"},
+  "runtime": {"image": "` + testAPIAddonDigest + `", "imageTag": "v1.0", "network": "host"},
   "properties": [{"name": "authKey", "type": "secret-reference", "title": "Auth Key"}]
 }`
 	if err := os.WriteFile(slugDir+"/manifest.json", []byte(manifest), 0o644); err != nil {

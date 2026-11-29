@@ -116,7 +116,7 @@ func TestWriteAddonLogOutput(t *testing.T) {
   "version": "1.0.0",
   "application": {"name": "Sample", "version": "1.0"},
   "permissions": [{"name": "logs", "title": "Logs"}],
-  "runtime": {"image": "ghcr.io/example/sample@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "network": "host"},
+  "runtime": {"image": "ghcr.io/example/sample@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "imageTag": "v1.0", "network": "host"},
   "storage": [{"name": "logs", "purpose": "state", "mountPath": "/var/log/sample"}],
   "logs": [{"name": "appfile", "title": "File", "permission": "logs", "source": {"type": "file", "storage": "logs", "path": "app.log"}}]
 }`

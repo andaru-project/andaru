@@ -38,6 +38,7 @@ var (
 	secretNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 	repoSegPattern    = regexp.MustCompile(`^[a-z0-9]+([._-][a-z0-9]+)*$`)
 	sha256HexPattern  = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	imageTagPattern   = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
 	hostnamePattern   = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$`)
 	i18nKeyPattern    = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
 	permNamePattern   = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
@@ -211,6 +212,7 @@ type Permission struct {
 
 type Runtime struct {
 	Image              string            `json:"image"`
+	ImageTag           string            `json:"imageTag"`
 	Network            string            `json:"network"`
 	Profile            string            `json:"profile,omitempty"`
 	Capabilities       []string          `json:"capabilities,omitempty"`
@@ -596,7 +598,7 @@ func checkUnknownFields(raw []byte) []FieldError {
 		checkObj(item, p, "name", "title")
 	})
 	checkObj(m["runtime"], "/runtime",
-		"image", "network", "profile", "capabilities", "devices", "command", "args", "env",
+		"image", "imageTag", "network", "profile", "capabilities", "devices", "command", "args", "env",
 		"settingsActivation", "stopTimeoutSeconds",
 	)
 	checkArr(m["interfaces"], "/interfaces", func(item any, p string) {
@@ -958,6 +960,13 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(string, st
 	rt := m.Runtime
 	if !validDigestImage(rt.Image) {
 		bad("/runtime/image", "runtime image must be a registry-qualified reference pinned by immutable @sha256 digest")
+	}
+	// The tag is display-only (pulls always use the digest): it names the upstream release the digest was
+	// taken from, and andaru-addon-lint -registry checks that it resolved to that digest when the entry was
+	// reviewed. An image without a release tag repeats its digest.
+	_, digest, _ := strings.Cut(rt.Image, "@")
+	if !imageTagPattern.MatchString(rt.ImageTag) && rt.ImageTag != digest {
+		bad("/runtime/imageTag", "runtime imageTag must be the upstream image tag the digest was taken from, or the pinned digest itself")
 	}
 	if rt.Network != "host" {
 		bad("/runtime/network", `only "host" networking is supported in Slice 6`)

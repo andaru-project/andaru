@@ -34,7 +34,7 @@ func testBusAddonCatalog(t *testing.T) *addon.Catalog {
   "application": {"name": "Sample", "version": "1.0.0"},
   "permissions": [{"name": "view", "title": "View"}],
   "runtime": {
-    "image": "ghcr.io/example/sample@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "image": "ghcr.io/example/sample@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "imageTag": "v1.0.0",
     "network": "host",
     "profile": "unprivileged"
   },
