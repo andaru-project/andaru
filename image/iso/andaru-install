@@ -155,12 +155,13 @@ ip6_local() (
 	addr=${1%/*} len=${1##*/}
 	[ "$addr" != "$1" ] && number "$len" 1 128 && ip6_unicast "$addr"
 )
-# ppp_answer TEXT MAX: 1 to MAX characters (the schema's bounds), none of them control characters.
+# ppp_answer TEXT: a PPPoE user name or password. pppd truncates either past 255 bytes, so Andaru's renderer refuses
+# them; a control character would end pppd's word. Text that is not UTF-8 would reach the seed changed, as jq replaces
+# each invalid byte.
 ppp_answer() {
-	[ -n "$1" ] && [ "${#1}" -le "$2" ] && ! printf '%s' "$1" | LC_ALL=C grep -q '[[:cntrl:]]'
-}
-ppp_username() {
-	ppp_answer "$1" 256
+	case $1 in '' | *"$NL"*) return 1 ;; esac
+	[ "$(printf '%s' "$1" | wc -c)" -le 255 ] && ! printf '%s' "$1" | LC_ALL=C grep -q '[[:cntrl:]]' &&
+		[ "$(PPP_TEXT=$1 jq -nj '$ENV.PPP_TEXT')" = "$1" ]
 }
 # dns_servers LIST: one to eight space-separated servers, IPv4 or IPv6, none link-local, none twice.
 dns_servers() (
@@ -471,6 +472,7 @@ unique_mac() {
 	say "Another port has $1's MAC address ($2), so Andaru could not tell them apart."
 	return 1
 }
+PPP_REFUSAL="Enter up to 255 bytes of text (an accented or non-Latin letter takes two or more), with no control characters."
 # ppp_password asks for the PPPoE password twice, hidden, until both match and the answer is one the schema takes.
 ppp_password() {
 	while :; do
@@ -478,11 +480,11 @@ ppp_password() {
 		ppp_again=$(ui --passwordbox "PPPoE password, again" 10 76) || return 1
 		if [ "$ppp_first" != "$ppp_again" ]; then
 			say "The passwords differ."
-		elif ppp_answer "$ppp_first" 8192; then
+		elif ppp_answer "$ppp_first"; then
 			printf '%s\n' "$ppp_first"
 			return 0
 		else
-			say "Enter 1 to 8192 characters, none of them control characters."
+			say "$PPP_REFUSAL"
 		fi
 	done
 }
@@ -497,7 +499,7 @@ wan_addressing() {
 			W4_GW=$(ask "WAN IPv4 gateway" "" ip4_unicast "That is not a usable IPv4 address.") || return 1
 			;;
 		ppp)
-			W_PPP_USER=$(ask "PPPoE user name" "" ppp_username "Enter 1 to 256 characters, none of them control characters.") || return 1
+			W_PPP_USER=$(ask "PPPoE user name" "" ppp_answer "$PPP_REFUSAL") || return 1
 			W_PPP_PASSWORD=$(ppp_password) || return 1
 			;;
 		esac

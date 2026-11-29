@@ -9,7 +9,9 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -90,8 +92,9 @@ func checkSeedAnswers(t *testing.T, where string, a map[string]any) {
 	}
 }
 
-// checkSeedPPPoE holds a port's pppoe object to the pppoe link's username bounds and a secret's set value's: present
-// exactly when IPv4 is ppp, as the validator pairs the mode with the link kind.
+// checkSeedPPPoE holds a port's pppoe object to what the PPPoE renderer dials with: present exactly when IPv4 is ppp,
+// as the validator pairs the mode with the link kind, and each credential 1 to 255 bytes of UTF-8 with no control
+// character (render.credentialLimit, pppd's word rules).
 func checkSeedPPPoE(t *testing.T, where string, port map[string]any) {
 	t.Helper()
 	ppp := port["addressing"].(map[string]any)["ipv4"].(map[string]any)["mode"] == "ppp"
@@ -106,8 +109,11 @@ func checkSeedPPPoE(t *testing.T, where string, port map[string]any) {
 	o, _ := raw.(map[string]any)
 	user, _ := o["username"].(string)
 	password, _ := o["password"].(string)
-	if n := utf8.RuneCountInString(user); len(o) != 2 || n < 1 || n > 256 || password == "" || utf8.RuneCountInString(password) > 8192 {
-		t.Errorf("%s: pppoe %v is not a username of 1 to 256 characters and a password of 1 to 8192", where, o)
+	ok := func(s string) bool {
+		return s != "" && len(s) <= 255 && utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
+	}
+	if len(o) != 2 || !ok(user) || !ok(password) {
+		t.Errorf("%s: pppoe %v is not a username and a password of 1 to 255 bytes with no control character", where, o)
 	}
 }
 

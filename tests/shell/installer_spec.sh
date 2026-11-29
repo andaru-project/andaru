@@ -37,20 +37,36 @@ Describe 'andaru-install'
   End
 
   Describe 'PPPoE answers'
-    It 'takes a user name of 256 characters'
-      When call ppp_username "$(printf '%256s' '' | tr ' ' a)"
+    It 'takes 255 bytes'
+      When call ppp_answer "$(printf '%255s' '' | tr ' ' a)"
       The status should be success
     End
-    It 'refuses a user name of 257 characters'
-      When call ppp_username "$(printf '%257s' '' | tr ' ' a)"
+    It 'refuses 256 bytes, which pppd would truncate'
+      When call ppp_answer "$(printf '%256s' '' | tr ' ' a)"
+      The status should be failure
+    End
+    It 'counts bytes, not characters'
+      When call ppp_answer "$(printf '%128s' '' | sed 's/ /é/g')"
+      The status should be failure
+    End
+    It 'takes UTF-8 text'
+      When call ppp_answer 'pässwörd 日本'
+      The status should be success
+    End
+    It 'refuses text that is not UTF-8'
+      When call ppp_answer "$(printf 'p\351ss')"
+      The status should be failure
+    End
+    It 'refuses a newline'
+      When call ppp_answer "$(printf 'a\nb')"
       The status should be failure
     End
     It 'refuses an empty user name'
-      When call ppp_username ''
+      When call ppp_answer ''
       The status should be failure
     End
     It 'refuses a control character'
-      When call ppp_username "$(printf 'a\tb')"
+      When call ppp_answer "$(printf 'a\tb')"
       The status should be failure
     End
   End
@@ -531,8 +547,8 @@ enp2s0 52:54:00:aa:bb:02'
       answers sda enp1s0 enp2s0 ppp user@isp.example secret secret '<cancel>'
       When call questions
       The status should equal 1
-      The contents of file "$work/ui.log" should include '--menu|WAN IPv6|'
-      The contents of file "$work/ui.log" should not include '|static|Static address|none|No IPv6|'
+      The line 8 of contents of file "$work/ui.log" should equal \
+        "--default-item|dhcp6|--menu|WAN IPv6|20|76|10|dhcp6|DHCPv6, and a delegated prefix if asked for|slaac|SLAAC from the ISP's router advertisements|none|No IPv6|"
     End
     It 'leaves the management port out of the WAN menu'
       answers sda enp1s0 none static 192.168.1.1/24 yes 192.168.1.100 192.168.1.199 yes none paste "$ed25519" yes sda

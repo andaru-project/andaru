@@ -46,7 +46,7 @@ the order the schema lists them, with `ra` last.
 | `*.addressing` | Andaru's `$defs/addressing` (`internal/config/schema.json`), restricted as below. |
 | `management.serve` | Present only with a `static` IPv4 on management. `dhcp`, when present, is an IPv4 pool, `start` and `end`, served on the management subnet. `dns` is a boolean: whether Andaru answers DNS on management. |
 | `wan` | Absent when the box has no WAN yet. |
-| `wan.pppoe` | Present exactly when the WAN's IPv4 is `ppp`, after `addressing`: `username`, 1 to 256 characters, and `password`, 1 to 8192, neither with a control character. Slice 3 makes a `pppoe` link on the WAN port, MTU 1492, with the WAN segment on it, and stores the password as the link's named secret. The seed's 0600 mode is what keeps the password; the installer passes it to `jq` in the environment, not as an argument. |
+| `wan.pppoe` | Present exactly when the WAN's IPv4 is `ppp`, after `addressing`: `username` and `password`, each 1 to 255 bytes of UTF-8 with no control character: pppd truncates longer ones, so Andaru's renderer refuses them. Slice 3 makes a `pppoe` link on the WAN port, MTU 1492, with the WAN segment on it, and stores the password as the link's named secret. Until then, the seed's 0600 mode is what keeps the password. |
 | `sshKeys` | Zero or one key, as `type`, `blob` and `comment` (an empty string when the key has none). |
 
 ### Addressing
@@ -55,9 +55,10 @@ An **IPv4 address** has four decimal octets with no leading zero (Go's parser re
 in `127.0.0.0/8`, in `224.0.0.0/4` or `255.255.255.255`. An **IPv6 address** is not `::`, `::1`, in `ff00::/8`, or
 IPv4-mapped (`::ffff:0:0/96`), and carries no zone. These are `validUnicast`'s rules and its callers'.
 
-- **IPv4** `mode`: `none`, `dhcp` or `static`. `static` has one address in `addresses`, written `address/len` with
-  `len` from 1 to 32; with `len` 30 or less, it is neither the subnet's network address nor its broadcast address
-  (`validLocal`). On the WAN, `static` also needs a `gateway`. On the WAN, `ppp` (PPPoE) takes its address from the session, with `wan.pppoe`'s credentials.
+- **IPv4** `mode`: `none`, `dhcp`, `static` or, on the WAN only, `ppp`. `static` has one address in `addresses`,
+  written `address/len` with `len` from 1 to 32; with `len` 30 or less, it is neither the subnet's network address nor
+  its broadcast address (`validLocal`). On the WAN, `static` also needs a `gateway`, and `ppp` (PPPoE) takes its
+  address from the session, with `wan.pppoe`'s credentials.
 - **IPv6** `mode`: `none`, `static`, `slaac`, `dhcp6`, or, on management only, `delegated`. Over PPPoE, the installer
   offers no `static`.
   - `static` has one address in `addresses`, written `address/len` with `len` from 1 to 128. On the WAN it also needs
