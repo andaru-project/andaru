@@ -13,7 +13,7 @@ import (
 )
 
 // A LayoutVersion 2 audit database migrates to LayoutVersion, keeping its events and accepting the Slice 7
-// certificate, ACME and VPN actions and the UPnP mappings clear.
+// certificate, ACME and VPN actions, the UPnP mappings clear and dynamic DNS's Update now.
 func TestAuditV2MigratesAndAcceptsLaterActions(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("audit store requires root")
@@ -33,7 +33,7 @@ func TestAuditV2MigratesAndAcceptsLaterActions(t *testing.T) {
 	}
 	v2Events := layoutDDL("events")
 	cut := strings.Index(v2Events, ",'certificate.created'")
-	end := strings.Index(v2Events, "'upnp.mappings_cleared'") + len("'upnp.mappings_cleared'")
+	end := strings.Index(v2Events, "'ddns.update'") + len("'ddns.update'")
 	if cut < 0 || end < cut {
 		t.Fatal("events DDL lacks the v3 actions")
 	}
@@ -78,6 +78,9 @@ func TestAuditV2MigratesAndAcceptsLaterActions(t *testing.T) {
 	if _, err := s.Append(ctx, Event{Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "local", Action: ActionUPnPMappingsCleared, Result: ResultSuccess, Category: CategoryGeneral}); err != nil {
 		t.Fatalf("Append upnp.mappings_cleared after migration: %v", err)
 	}
+	if _, err := s.Append(ctx, Event{Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "local", Action: ActionDDNSUpdate, Target: "ddn_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", Result: ResultSuccess, Category: CategoryGeneral}); err != nil {
+		t.Fatalf("Append ddns.update after migration: %v", err)
+	}
 	appended, err := s.Append(ctx, Event{
 		Actor:    authz.Actor{Kind: authz.ActorSystem, ID: "root"},
 		Source:   "local",
@@ -89,12 +92,12 @@ func TestAuditV2MigratesAndAcceptsLaterActions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Append certificate.created after migration: %v", err)
 	}
-	if appended.ID != 9 {
-		t.Fatalf("next event id = %d, want 9", appended.ID)
+	if appended.ID != 10 {
+		t.Fatalf("next event id = %d, want 10", appended.ID)
 	}
 	items, err := s.ListEvents(ctx, 0, 10)
-	if err != nil || len(items) != 3 {
-		t.Fatalf("events after migration = %d, %v; want 3", len(items), err)
+	if err != nil || len(items) != 4 {
+		t.Fatalf("events after migration = %d, %v; want 4", len(items), err)
 	}
 }
 
@@ -116,6 +119,8 @@ func TestCertificateActionTargets(t *testing.T) {
 		{ActionOpenVPNDisconnected, "ovp_not-a-uuid", false},
 		{ActionUPnPMappingsCleared, "", true},
 		{ActionUPnPMappingsCleared, "seg_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", false},
+		{ActionDDNSUpdate, "ddn_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", true},
+		{ActionDDNSUpdate, "", false},
 	} {
 		if got := validTarget(tc.action, tc.target); got != tc.ok {
 			t.Errorf("validTarget(%s, %q) = %v, want %v", tc.action, tc.target, got, tc.ok)
