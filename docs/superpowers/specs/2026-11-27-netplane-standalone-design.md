@@ -47,17 +47,17 @@ The shared frame is factored out of `Shell.tsx`, and Andaru's and Netplane's she
 
 ## The container
 
-- **Built from this repository** by `packaging/netplane/Containerfile`, in three stages:
+- **Built from this repository** by `packaging/netplane/Containerfile`: three stages for the standalone image, plus the add-on's (below):
   - Node builds `dist-netplane`.
   - Go builds `cmd/netplane` with `-tags embedui`, statically linked.
   - The final image runs it as a non-root user: `netplane serve --config /config/netplane.yaml --db /data/netplane.db --listen :8099`. `/config` and `/data` are volumes.
 - **Published by the release workflow** as `ghcr.io/andaru-project/netplane:<version>` and `:latest`, for amd64 and arm64, beside a standalone `netplane` binary per architecture. CI builds the image on every pull request, and does not push it.
-- **The Home Assistant add-on** uses that image. Its manifest stays in `andaru-project/netplane` (below).
+- **The Home Assistant add-on** has an image of its own, `ghcr.io/andaru-project/netplane-ha`, the Containerfile's `ha` target, published and signed with the other. Supervisor runs an add-on as root, with its options in a root-owned `/data/options.json` and no way to set the user or the command, so it carries the same binary on Alpine with the io.hass labels and the add-on's old `run.sh` as its entry point: it passes `--ha-options` and serves without targets until `netplane.yaml` is written. Without a token, the default, the API answers only the trusted ingress proxy (172.30.32.2), never another container on the hassio network. The standalone image stays distroless and non-root. The add-on's manifest stays in `andaru-project/netplane` (below).
 
 ## The netplane repository
 
 Once the image is published from here, `andaru-project/netplane` keeps only:
-- the Home Assistant add-on manifest, pointing at `ghcr.io/andaru-project/netplane`;
+- the Home Assistant add-on manifest, pointing at `ghcr.io/andaru-project/netplane-ha`;
 - the Apache-2.0 client artifacts: `schema/`, `clients/python/` and `ha-integration/`.
 
 Its copies of `cmd/`, `internal/`, `web/` and the Dockerfile go, so `andaru-project/andaru` stays the one AGPL-3.0-or-later source of the server. That is a pull request in that repository, after this one.

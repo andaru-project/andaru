@@ -2,8 +2,8 @@ name: Release
 
 # A pushed tag builds Andaru's image for both architectures, signs it with the image-release environment's cosign key,
 # and only then gives it its version tag (and stable, for a release). Tags: v1.2.3, v1.2.3-a.N, -b.N or -rc.N (a prerelease).
-# Standalone Netplane's image goes the same way, tagged with the version (and latest, for a release); its binaries go
-# into the release beside the ISOs.
+# Standalone Netplane's image and its Home Assistant add-on's go the same way, tagged with the version (and latest, for
+# a release); Netplane's binaries go into the release beside the ISOs.
 on:
   push:
     tags: ['v*']
@@ -21,6 +21,7 @@ concurrency:
 env:
   IMAGE: ghcr.io/andaru-project/andaru
   NETPLANE_IMAGE: ghcr.io/andaru-project/netplane
+  NETPLANE_HA_IMAGE: ghcr.io/andaru-project/netplane-ha
 
 jobs:
   version:
@@ -213,10 +214,12 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
           ARCH: ${{ matrix.arch }}
+          HASS_ARCH: ${{ matrix.arch == 'arm64' && 'aarch64' || matrix.arch }}
         run: |
           set -eu
           podman build -f packaging/netplane/Containerfile --build-arg VERSION="$VERSION" -t netplane:build .
-          sh scripts/ci/netplane-smoke.sh netplane:build "$VERSION"
+          podman build -f packaging/netplane/Containerfile --target ha --build-arg VERSION="$VERSION" --build-arg HASS_ARCH="$HASS_ARCH" -t netplane-ha:build .
+          sh scripts/ci/netplane-smoke.sh netplane:build "$VERSION" netplane-ha:build
           # The release's standalone binary is the image's own.
           podman create --name netplane-bin netplane:build >/dev/null
           podman cp netplane-bin:/usr/bin/netplane "netplane-$VERSION-linux-$ARCH"
@@ -231,12 +234,15 @@ jobs:
           set -eu
           printf '%s\n' "$TOKEN" | podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           podman push --digestfile "netplane-digest-$ARCH" netplane:build "docker://$NETPLANE_IMAGE:$VERSION-$ARCH"
+          podman push --digestfile "netplane-ha-digest-$ARCH" netplane-ha:build "docker://$NETPLANE_HA_IMAGE:$VERSION-$ARCH"
 
       - name: Keep the digest
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: netplane-digest-${{ matrix.arch }}
-          path: netplane-digest-${{ matrix.arch }}
+          path: |
+            netplane-digest-${{ matrix.arch }}
+            netplane-ha-digest-${{ matrix.arch }}
           if-no-files-found: error
 
       - name: Keep the binary
@@ -286,27 +292,31 @@ jobs:
           set -eu
           printf '%s\n' "$TOKEN" | podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           printf '%s\n' "$TOKEN" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          podman manifest create netplane:index
-          for arch in amd64 arm64; do
-            podman manifest add netplane:index "docker://$NETPLANE_IMAGE@$(cat "netplane-digest-$arch")"
+          # The standalone image and the Home Assistant add-on's go the same way, each under its own name.
+          for pair in "netplane=$NETPLANE_IMAGE" "netplane-ha=$NETPLANE_HA_IMAGE"; do
+            short=${pair%%=*} image=${pair#*=}
+            podman manifest create "$short:index"
+            for arch in amd64 arm64; do
+              podman manifest add "$short:index" "docker://$image@$(cat "$short-digest-$arch")"
+            done
+            # The index goes up under a staging tag nothing follows; its digest is what gets signed: a tag can move.
+            podman manifest push --all --digestfile digest "$short:index" "docker://$image:staging-$VERSION"
+            digest=$(cat digest)
+            # Recursive: a pull of one architecture fetches its own manifest, which needs a signature of its own.
+            cosign sign --yes --recursive --key env://COSIGN_PRIVATE_KEY "$image@$digest"
+            # The published key must verify what users pull.
+            cosign verify --key image/cosign.pub "$image@$digest" >/dev/null
+            for arch in amd64 arm64; do
+              cosign verify --key image/cosign.pub "$image@$(cat "$short-digest-$arch")" >/dev/null
+            done
+            # Only a signed digest gets the names users pull; Home Assistant pulls the add-on's version.
+            tags=$VERSION
+            [ "$PRERELEASE" = true ] || tags="$tags latest"
+            for tag in $tags; do
+              skopeo copy --all --preserve-digests "docker://$image@$digest" "docker://$image:$tag"
+            done
+            echo "$image@$digest: $tags" >>"$GITHUB_STEP_SUMMARY"
           done
-          # The index goes up under a staging tag nothing follows; its digest is what gets signed: a tag can move.
-          podman manifest push --all --digestfile digest netplane:index "docker://$NETPLANE_IMAGE:staging-$VERSION"
-          digest=$(cat digest)
-          # Recursive: a pull of one architecture fetches its own manifest, which needs a signature of its own.
-          cosign sign --yes --recursive --key env://COSIGN_PRIVATE_KEY "$NETPLANE_IMAGE@$digest"
-          # The published key must verify what users pull.
-          cosign verify --key image/cosign.pub "$NETPLANE_IMAGE@$digest" >/dev/null
-          for arch in amd64 arm64; do
-            cosign verify --key image/cosign.pub "$NETPLANE_IMAGE@$(cat "netplane-digest-$arch")" >/dev/null
-          done
-          # Only a signed digest gets the names users pull.
-          tags=$VERSION
-          [ "$PRERELEASE" = true ] || tags="$tags latest"
-          for tag in $tags; do
-            skopeo copy --all --preserve-digests "docker://$NETPLANE_IMAGE@$digest" "docker://$NETPLANE_IMAGE:$tag"
-          done
-          echo "$NETPLANE_IMAGE@$digest: $tags" >>"$GITHUB_STEP_SUMMARY"
 
   # The ISOs come after the signed tags: boxes can update from the release even while a failed ISO job waits for a rerun.
   iso:

@@ -2,13 +2,17 @@
 # Checks a built Netplane image: its version, that it refuses to listen without a token, that it serves the app and
 # the API with cmd/netplane/netplane.example.yaml as its config (made for a container, as the README makes it: no
 # trust in Home Assistant's ingress proxy), and that a new container finds the first one's database on the volume.
+# Given HA_IMAGE, it checks the Home Assistant add-on's image too: its labels, and that it serves as Supervisor runs
+# it: with the manifest's default options (no token: only the ingress proxy may use the API) and no netplane.yaml,
+# then with a token and the config file the options name.
 # Run it from the repository root. The example's targets are unreachable documentation addresses: their polls fail,
 # which this does not check.
-#   netplane-smoke.sh IMAGE VERSION   (ENGINE=docker to use docker instead of podman)
+#   netplane-smoke.sh IMAGE VERSION [HA_IMAGE]   (ENGINE=docker to use docker instead of podman)
 set -eu
 
 image=${1:?image}
 version=${2:?version}
+ha=${3:-}
 engine=${ENGINE:-podman}
 token=smoke-$$-token
 volume=netplane-smoke-$$
@@ -23,6 +27,9 @@ fail() {
 cleanup() {
 	"$engine" rm -fv "$name" >/dev/null 2>&1 || true
 	"$engine" volume rm -f "$volume" >/dev/null 2>&1 || true
+	# The add-on's root wrote its database there; its own image removes it, whoever runs this.
+	[ -z "$ha" ] || [ ! -d "$work/ha" ] ||
+		"$engine" run --rm --entrypoint /bin/sh -v "$work/ha:/data:Z" "$ha" -c 'rm -rf /data/*' >/dev/null 2>&1 || true
 	rm -rf "$work"
 }
 trap cleanup EXIT
@@ -54,20 +61,25 @@ out=$(timeout 60 "$engine" run --rm --name "$name" -v "$work/no-token.yaml:/conf
 [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ] || fail "it started without a token"
 case $out in *"refusing to serve unauthenticated"*) ;; *) fail "without a token, it failed for another reason: $out" ;; esac
 
-start() {
+# serve IMAGE ARGS...: IMAGE on a published port, with ARGS before it, answering its health check.
+serve() {
+	img=$1
+	shift
 	"$engine" rm -fv "$name" >/dev/null 2>&1 || true
-	"$engine" run -d --name "$name" -p 127.0.0.1::8099 -e NETPLANE_API_TOKEN="$token" "$@" \
-		-v "$work/netplane.yaml:/config/netplane.yaml:ro,Z" -v "$volume:/data" "$image" >/dev/null
+	"$engine" run -d --name "$name" -p 127.0.0.1::8099 "$@" "$img" >/dev/null
 	port=$("$engine" port "$name" 8099 2>/dev/null | head -n1 | sed 's/.*://')
-	[ -n "$port" ] || fail "no published port: it exited at once"
+	[ -n "$port" ] || fail "$img: no published port: it exited at once"
 	base=http://127.0.0.1:$port
 	i=0
 	until curl -fsS -o /dev/null "$base/api/v1/health" 2>/dev/null; do
 		i=$((i + 1))
-		[ "$i" -lt 30 ] || fail "not answering on $base after 30 s"
-		[ "$("$engine" inspect --format '{{.State.Running}}' "$name")" = true ] || fail "it exited"
+		[ "$i" -lt 30 ] || fail "$img: not answering on $base after 30 s"
+		[ "$("$engine" inspect --format '{{.State.Running}}' "$name")" = true ] || fail "$img: it exited"
 		sleep 1
 	done
+}
+start() {
+	serve "$image" -e NETPLANE_API_TOKEN="$token" "$@" -v "$work/netplane.yaml:/config/netplane.yaml:ro,Z" -v "$volume:/data"
 }
 check() {
 	curl -fsS "$base/" | grep -q '<title>[^<]*Netplane</title>' || fail "GET / does not serve the app"
@@ -86,3 +98,27 @@ check
 start "$@"
 check
 echo "netplane-smoke: $image $version passed"
+[ -n "$ha" ] || exit 0
+
+labels=$("$engine" image inspect --format '{{index .Config.Labels "io.hass.type"}} {{index .Config.Labels "io.hass.version"}} {{index .Config.Labels "io.hass.arch"}}' "$ha")
+arch=$("$engine" image inspect --format '{{.Architecture}}' "$ha")
+[ "$arch" = arm64 ] && arch=aarch64
+[ "$labels" = "addon $version $arch" ] || fail "$ha: io.hass labels are '$labels', not 'addon $version $arch'"
+mkdir "$work/ha"
+# The manifest's defaults: no token, no config. It serves, and its API answers only the ingress proxy.
+printf '{"config_file":"/config/netplane.yaml","api_token":"","secrets":[]}\n' >"$work/ha/options.json"
+serve "$ha" -v "$work/ha:/data:Z"
+code=$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/state")
+[ "$code" = 401 ] || fail "$ha: without a token, GET /api/v1/state from outside the ingress proxy answers $code, not 401"
+# A token and the config the options name, with its secrets from the options.
+# shellcheck disable=SC2016 # literal ${NAME} references, not expansions
+secrets=$(grep -o '\${[A-Z0-9_]*}' cmd/netplane/netplane.example.yaml | tr -d '${}' | sort -u | grep -vx NETPLANE_API_TOKEN |
+	sed 's/.*/{"name":"&","value":"dummy"}/' | paste -sd, -)
+printf '{"config_file":"/config/netplane.yaml","api_token":"%s","secrets":[%s]}\n' "$token" "$secrets" >"$work/ha/options.json"
+# The example as it is: it trusts the ingress proxy, as the add-on's config does. The proxy's path itself is the
+# API tests' (internal/netplane/api): no container here can be 172.30.32.2.
+cp cmd/netplane/netplane.example.yaml "$work/addon.yaml" && chmod 0644 "$work/addon.yaml"
+serve "$ha" -v "$work/ha:/data:Z" -v "$work/addon.yaml:/config/netplane.yaml:ro,Z"
+check
+"$engine" logs "$name" 2>&1 | grep -q 'targets=[1-9]' || fail "$ha: the config the options name was not read"
+echo "netplane-smoke: $ha $version passed"
