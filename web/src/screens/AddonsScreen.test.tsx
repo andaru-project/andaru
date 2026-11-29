@@ -2,7 +2,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
-import { fetchRoutes } from '../test/fetch';
+import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render, screen, within } from '../test/render';
 import type { AddonListResponse } from '../types';
@@ -175,4 +175,46 @@ it('shows catalog icons and fetches release notes only when asked', async () => 
   const dialog = await screen.findByRole('dialog', { name: 'Sample DNS release notes' });
   expect(await within(dialog).findByRole('heading', { name: '1.1.0' })).toBeInTheDocument();
   expect(within(dialog).getByText('filtering')).toBeInTheDocument();
+});
+
+it('shows the catalog serial and checks for a newer catalog on request', async () => {
+  const checkedAt = new Date(Date.now() - 5 * 60_000).toISOString();
+  let refreshes = 0;
+  fetchRoutes({
+    '/api/v1/addons': listFixture,
+    '/api/v1/addons/catalog': () =>
+      jsonResponse(200, refreshes === 0
+        ? { serial: 1764417600, refreshedAt: checkedAt, checkedAt, error: null, source: 'https://addons.andaru.io/' }
+        : { serial: 1764417600, refreshedAt: checkedAt, checkedAt: new Date().toISOString(), error: 'catalog.json: signature does not verify', source: 'https://addons.andaru.io/' }),
+    'POST /api/v1/addons/catalog/refresh': () => {
+      refreshes++;
+      return jsonResponse(502, { error: { code: 'ADDON_CATALOG_FAILED', message: 'catalog.json: signature does not verify' } });
+    },
+  });
+
+  render(
+    <MemoryRouter initialEntries={['/system/addons']}>
+      <AddonsScreen api={new ApiClient('csrf-tok')} session={session(['addons.read', 'addons.manage'])} onSaved={() => {}} onSessionLost={noopSessionLost} />
+    </MemoryRouter>,
+  );
+
+  expect(await screen.findByText(/^Catalog 2025-11-29 · checked 5 minutes ago$/)).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+  expect(await screen.findByText('catalog.json: signature does not verify')).toBeInTheDocument();
+  expect(refreshes).toBe(1);
+});
+
+it('hides the catalog check from read-only users', async () => {
+  fetchRoutes({
+    '/api/v1/addons': listFixture,
+    '/api/v1/addons/catalog': { serial: 0, refreshedAt: null, checkedAt: null, error: null, source: 'https://addons.andaru.io/' },
+  });
+  render(
+    <MemoryRouter initialEntries={['/system/addons']}>
+      <AddonsScreen api={new ApiClient('csrf-tok')} session={session(['addons.read'])} onSaved={() => {}} onSessionLost={noopSessionLost} />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText('No catalog downloaded yet')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Check for updates' })).not.toBeInTheDocument();
 });

@@ -1703,6 +1703,15 @@ export interface AddonListResponse {
   safeMode: SafeModeStatus;
 }
 
+// The signed add-on catalog in use: serial is its publication time in Unix seconds, 0 before the first download.
+export interface AddonCatalogStatus {
+  serial: number;
+  refreshedAt: string | null;
+  checkedAt: string | null;
+  error: string | null;
+  source: string;
+}
+
 export interface AddonDetailResponse extends AddonSummary {
   safeMode: SafeModeStatus;
   manifest: AddonManifest;

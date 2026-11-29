@@ -6,6 +6,7 @@ import type {
   AcmeOrderWrite,
   AcmeStatusResponse,
   AcmeTriggerResponse,
+  AddonCatalogStatus,
   AddonDetailResponse,
   AddonListResponse,
   AddonLogsResponse,
@@ -826,6 +827,14 @@ export class ApiClient {
 
   addons() {
     return this.request<AddonListResponse>('/api/v1/addons');
+  }
+
+  addonCatalog() {
+    return this.request<AddonCatalogStatus>('/api/v1/addons/catalog');
+  }
+
+  refreshAddonCatalog() {
+    return this.request<AddonCatalogStatus>('/api/v1/addons/catalog/refresh', { method: 'POST' }, true);
   }
 
   addon(slug: string) {
