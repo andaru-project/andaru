@@ -213,6 +213,20 @@ describe('UpnpScreen', () => {
     expect(await screen.findByDisplayValue('81.2.69.2')).toBeInTheDocument();
   });
 
+  it('says what a stopped miniupnpd waits for', async () => {
+    fetchRoutes({
+      '/api/v1/config': snapshot,
+      '/api/v1/config/upnp': { state: 'saved', savedVersion: '8', version: '3', value: existing },
+      '/api/v1/status/upnp': { serviceActive: false, mappings: [], waiting: 'ens19 has 192.0.2.5/24, expected 192.0.2.1/24' },
+      '/api/v1/status/leases': { v4: [], v6: [] },
+    });
+    renderUpnp();
+    expect(await screen.findByText('Waiting for a listen address')).toBeInTheDocument();
+    expect(screen.getByText(/ens19 has 192\.0\.2\.5\/24, expected 192\.0\.2\.1\/24\. miniupnpd starts once/)).toBeInTheDocument();
+    expect(screen.getByText('Waiting')).toBeInTheDocument();
+    expect(screen.queryByText('Stopped')).not.toBeInTheDocument();
+  });
+
   it('keeps unsaved edits on screen when another session deletes the service', async () => {
     let gone = false;
     fetchRoutes({

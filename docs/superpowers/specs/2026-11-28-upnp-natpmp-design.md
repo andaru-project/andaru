@@ -29,14 +29,20 @@ only one), and the image installs it. Its stock `miniupnpd.service`, which runs 
 disabled. Andaru ships its own unit, `andaru-upnp.service`:
 
 - `ConditionPathExists=/run/andaru-upnp/miniupnpd.conf`, so it never starts on a box without the service.
+- `ExecStartPre=/usr/bin/andaru realize upnp-ready` refuses the start until each listen interface has exactly the IPv4
+  addresses the file's `# <ifname> serves <addresses>` lines name, and says which differ.
 - `ExecStartPre=/usr/sbin/nft -f /usr/share/andaru/upnp.nft` creates miniupnpd's table (below).
 - `ExecStart=/usr/sbin/miniupnpd -f /run/andaru-upnp/miniupnpd.conf -P /run/andaru-upnp/miniupnpd.pid`, `Type=forking`.
 - `ExecStopPost=/usr/sbin/nft destroy table inet miniupnpd`, so a stopped daemon leaves no mapping behind.
 
 The realizer starts the unit when a generation carries `miniupnpd.conf`, restarts it only when that file's content
-changed, and stops it when the file goes. Starts and restarts are queued (`--no-block`), not waited for: miniupnpd
-exits while a listen interface has no address, which networkd may not have put up yet, so the unit restarts
-(`Restart=always`, no start limit) until it is, rather than failing the apply. Boot queues it the same way. Teardown (factory reset) stops it with the
+changed, and stops it when the file goes. Starts and restarts are queued (`--no-block`), not waited for: networkd may
+not have put a listen segment's new address up yet, or taken its old one down. miniupnpd reads an interface's address
+once, as it starts, so one started on the old address would keep serving it while nothing failed. `upnp-ready` turns
+that into a failed start, which the unit tries again every 5 seconds (`Restart=always`, no start limit) until the
+addresses match, rather than failing the apply. Boot queues it the same way. While miniupnpd waits, the status API
+says what for (`waiting`), the UPnP screen shows it, and after 30 seconds the engine raises the warning `upnp/listen`,
+cleared once the addresses match. Teardown (factory reset) stops it with the
 generation's other files.
 
 Fedora's build has no lease file (`ENABLE_LEASEFILE` is off), so mappings live only in miniupnpd's memory and table.
@@ -172,6 +178,6 @@ regex description filters.
 - `internal/render`: golden render of `miniupnpd.conf` and the `table inet andaru` lines (input, NAT mark, forward
   accept), deny lines for static forwards and WireGuard/IPsec ports, `MANAGEMENT_REQUIRED`.
 - `internal/generation`: start, unchanged-content no-op, restart on change, stop on removal, boot; status parser on
-  recorded `nft` output.
+  recorded `nft` output; the listen-address check against missing, old and extra addresses.
 - `internal/engine`: status and clear handlers, capability gates, audit.
 - `web`: Vitest for the settings form and the mappings table.

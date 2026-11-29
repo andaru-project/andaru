@@ -3,6 +3,7 @@ package generation
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -184,5 +185,39 @@ func TestReadUPnPStatusAndClear(t *testing.T) {
 	ran = nil
 	if err := ClearUPnP(t.Context(), run); err != nil || ran[len(ran)-1] != "/usr/bin/systemctl restart andaru-upnp.service" {
 		t.Fatalf("clear: %v %q", err, ran)
+	}
+}
+
+func TestUPnPListenWait(t *testing.T) {
+	conf := []byte("ext_ifname=ens18\nlistening_ip=ens19\nlistening_ip=ens20\n# ens19 serves 192.0.2.1/24 192.0.2.9/24\n" +
+		"# ens20 serves 198.51.100.1/24\nenable_upnp=yes\n# ens21 serves 203.0.113.1/24\n")
+	p := netip.MustParsePrefix
+	for _, tc := range []struct {
+		name string
+		have map[string][]netip.Prefix
+		want string
+	}{
+		{"ready, in any order", map[string][]netip.Prefix{"ens19": {p("192.0.2.9/24"), p("192.0.2.1/24")}, "ens20": {p("198.51.100.1/24")}}, ""},
+		{"no address yet", map[string][]netip.Prefix{"ens19": {p("192.0.2.1/24"), p("192.0.2.9/24")}, "ens20": nil},
+			"ens20 has no IPv4 address yet, expected 198.51.100.1/24"},
+		{"old address still there", map[string][]netip.Prefix{"ens19": {p("192.0.2.1/24"), p("192.0.2.9/24")}, "ens20": {p("198.51.100.7/24"), p("198.51.100.1/24")}},
+			"ens20 has 198.51.100.7/24 198.51.100.1/24, expected 198.51.100.1/24"},
+		{"prefix length differs", map[string][]netip.Prefix{"ens19": {p("192.0.2.1/25"), p("192.0.2.9/24")}, "ens20": {p("198.51.100.1/24")}},
+			"ens19 has 192.0.2.1/25 192.0.2.9/24, expected 192.0.2.1/24 192.0.2.9/24"},
+		{"interface missing", map[string][]netip.Prefix{"ens19": {p("192.0.2.1/24"), p("192.0.2.9/24")}},
+			"ens20 cannot be read: no such interface"},
+	} {
+		got := upnpListenWait(conf, func(name string) ([]netip.Prefix, error) {
+			if a, ok := tc.have[name]; ok {
+				return a, nil
+			}
+			return nil, errors.New("no such interface")
+		})
+		if got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	if got := upnpListenWait([]byte("# Rendered by Andaru\nenable_upnp=yes\n"), nil); got != "" {
+		t.Errorf("no listen lines: got %q", got)
 	}
 }

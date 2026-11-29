@@ -29,10 +29,16 @@ const (
 const (
 	upgradeKey = "upgrade"
 	diskKey    = "disk/state"
+	upnpKey    = "upnp/listen"
 )
 
+// upnpPatience is how long miniupnpd may wait for a listen address before it is raised: an apply that changes one
+// leaves networkd a moment to put it up.
+const upnpPatience = 30 * time.Second
+
 // notices states the engine's notifications: the last apply, when it failed or was rolled back after the last
-// confirmed one, saved settings that wait for upgrade decisions, and a filling disk. Each run works all of them out
+// confirmed one, saved settings that wait for upgrade decisions, a filling disk, and miniupnpd kept from starting by a
+// listen interface without its addresses. Each run works all of them out
 // again and publishes what changed since the last. The first publishes them all, so one lost to a crash comes back,
 // and clears every one that may be raised and is not, since what the layer shows at start may still be behind.
 type notices struct {
@@ -40,6 +46,10 @@ type notices struct {
 	stateDir string
 	upgrade  func(context.Context) (bool, error)
 	disk     func() (float64, error)
+	upnpWait func() (string, error)
+	now      func() time.Time
+	// upnpSince is when the runs began to find miniupnpd waiting, zero while it is not.
+	upnpSince time.Time
 	// sent is what the engine last said of each of its notifications that is raised. One with no subject is one that
 	// may be raised from before this start: it is said again, or cleared, once its part is read and the publish works.
 	sent map[string]notify.Raise
@@ -59,6 +69,8 @@ func newNotices(events *bus.Bus, stateDir string, upgrade func(context.Context) 
 		stateDir: stateDir,
 		upgrade:  upgrade,
 		disk:     func() (float64, error) { return diskUsed(stateDir) },
+		upnpWait: generation.UPnPListenWait,
+		now:      time.Now,
 		sent:     map[string]notify.Raise{},
 		failing:  map[string]string{},
 		poke:     make(chan struct{}, 1),
@@ -93,7 +105,7 @@ func (n *notices) run(ctx context.Context, active []notify.Notification) {
 
 // begin marks what may be raised from before this start.
 func (n *notices) begin(active []notify.Notification) {
-	n.sent, n.restated, n.interrupted = map[string]notify.Raise{upgradeKey: {Key: upgradeKey}, diskKey: {Key: diskKey}}, false, ""
+	n.sent, n.restated, n.interrupted = map[string]notify.Raise{upgradeKey: {Key: upgradeKey}, diskKey: {Key: diskKey}, upnpKey: {Key: upnpKey}}, false, ""
 	for _, a := range active {
 		if a.Source == noticeSource {
 			n.sent[a.Key] = notify.Raise{Key: a.Key, Severity: a.Severity} // the severity keeps the disk's steps
@@ -138,6 +150,20 @@ func (n *notices) state(ctx context.Context) {
 	if used, err := n.disk(); read("disk use", err, func(k string) bool { return k == diskKey }) {
 		if r, ok := diskNotice(used, n.sent[diskKey].Severity); ok {
 			want[diskKey] = r
+		}
+	}
+	if wait, err := n.upnpWait(); read("UPnP listen addresses", err, func(k string) bool { return k == upnpKey }) {
+		switch {
+		case wait == "":
+			n.upnpSince = time.Time{}
+		case n.upnpSince.IsZero():
+			n.upnpSince = n.now()
+		}
+		if wait != "" && n.now().Sub(n.upnpSince) >= upnpPatience {
+			want[upnpKey] = notify.Raise{Key: upnpKey, Severity: notify.Warning,
+				Subject: "UPnP and NAT-PMP wait for a listen address",
+				Detail:  notify.Detail(wait + ". miniupnpd starts once each listen interface has the addresses its segment gives it."),
+				Link:    "/services/upnp", Requires: string(authz.StatusRead)}
 		}
 	}
 	for k, r := range want {

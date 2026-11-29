@@ -388,6 +388,8 @@ export interface UpnpMapping {
 export interface UpnpStatus {
   serviceActive: boolean;
   mappings: UpnpMapping[];
+  /** What keeps a stopped miniupnpd from starting: a listen interface without its addresses. */
+  waiting?: string;
 }
 
 export type VirtualAddressKind = 'address' | 'proxyArp' | 'proxyNdp';

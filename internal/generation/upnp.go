@@ -5,6 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"net"
+	"net/netip"
+	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -18,8 +23,8 @@ const (
 
 // upnp starts miniupnpd on the generation's file, restarts it only when the file changed, so an unrelated apply keeps
 // its mappings, and stops it when the file goes; its unit removes miniupnpd's table as it stops. A start or restart is
-// queued, not waited for: networkd may not have put a new listen segment's address up yet, and miniupnpd exits on an
-// interface without one, so its unit retries until the address is there instead of failing the apply.
+// queued, not waited for: networkd may not have put a listen segment's new address up yet, so the unit refuses to start
+// miniupnpd until every listen interface has its addresses (UPnPListenWait) and tries again, instead of failing the apply.
 func (r Realizer) upnp(ctx context.Context, from, to []placed) error {
 	next, want := find(to, upnpConf)
 	prev, had := find(from, upnpConf)
@@ -58,6 +63,8 @@ func (r Realizer) bootUPnP(ctx context.Context, set []placed) error {
 type UPnPStatus struct {
 	ServiceActive bool          `json:"serviceActive"`
 	Mappings      []UPnPMapping `json:"mappings"`
+	// Waiting is what keeps a stopped miniupnpd from starting, from UPnPListenWait.
+	Waiting string `json:"waiting,omitempty"`
 }
 
 // UPnPMapping is one mapping: an external port on the uplink translated to an internal client.
@@ -75,7 +82,10 @@ type UPnPMapping struct {
 // changes nothing.
 func ReadUPnPStatus(ctx context.Context, run func(ctx context.Context, name string, args ...string) ([]byte, error)) (UPnPStatus, error) {
 	status := UPnPStatus{Mappings: []UPnPMapping{}}
-	if active, err := upnpActive(ctx, run); err != nil || !active {
+	if active, err := upnpActive(ctx, run); err != nil {
+		return status, err
+	} else if !active {
+		status.Waiting, err = UPnPListenWait()
 		return status, err
 	}
 	status.ServiceActive = true
@@ -242,4 +252,83 @@ func ClearUPnP(ctx context.Context, run func(ctx context.Context, name string, a
 		return fmt.Errorf("restart miniupnpd: %w", err)
 	}
 	return nil
+}
+
+// UPnPListenWait says what miniupnpd waits for before it may start, or "" when nothing, also when no file is placed:
+// each listen interface must have exactly the IPv4 addresses its "# <ifname> serves <addresses>" line names. miniupnpd
+// reads an interface's address once, as it starts, so one started too early keeps serving an address that is gone.
+func UPnPListenWait() (string, error) {
+	conf, err := os.ReadFile(upnpConf)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read miniupnpd's file: %w", err)
+	}
+	return upnpListenWait(conf, interfaceIPv4), nil
+}
+
+func upnpListenWait(conf []byte, have func(name string) ([]netip.Prefix, error)) string {
+	var waits []string
+	for line := range strings.SplitSeq(string(conf), "\n") {
+		// The serves lines follow the listening_ip ones; the comments of the ACL, which a user writes, come later.
+		if strings.HasPrefix(line, "enable_upnp=") {
+			break
+		}
+		name, list, ok := strings.Cut(strings.TrimPrefix(line, "# "), " serves ")
+		if !ok || !strings.HasPrefix(line, "# ") {
+			continue
+		}
+		var want []netip.Prefix
+		for _, a := range strings.Fields(list) {
+			if p, err := netip.ParsePrefix(a); err == nil {
+				want = append(want, p)
+			}
+		}
+		got, err := have(name)
+		switch {
+		case err != nil:
+			waits = append(waits, fmt.Sprintf("%s cannot be read: %v", name, err))
+		case len(got) == 0:
+			waits = append(waits, fmt.Sprintf("%s has no IPv4 address yet, expected %s", name, prefixList(want)))
+		case !slices.Equal(sortedPrefixes(got), sortedPrefixes(want)):
+			waits = append(waits, fmt.Sprintf("%s has %s, expected %s", name, prefixList(got), prefixList(want)))
+		}
+	}
+	return strings.Join(waits, "; ")
+}
+
+// interfaceIPv4 lists the IPv4 addresses an interface has, with their prefix lengths.
+func interfaceIPv4(name string) ([]netip.Prefix, error) {
+	iface, err := net.InterfaceByName(name)
+	if err != nil {
+		return nil, err
+	}
+	addrs, err := iface.Addrs()
+	if err != nil {
+		return nil, err
+	}
+	var out []netip.Prefix
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok {
+			ip, ok := netip.AddrFromSlice(n.IP)
+			ones, _ := n.Mask.Size()
+			if ok && ip.Unmap().Is4() {
+				out = append(out, netip.PrefixFrom(ip.Unmap(), ones))
+			}
+		}
+	}
+	return out, nil
+}
+
+func sortedPrefixes(ps []netip.Prefix) []netip.Prefix {
+	return slices.SortedFunc(slices.Values(ps), func(a, b netip.Prefix) int { return strings.Compare(a.String(), b.String()) })
+}
+
+func prefixList(ps []netip.Prefix) string {
+	out := make([]string, len(ps))
+	for i, p := range ps {
+		out[i] = p.String()
+	}
+	return strings.Join(out, " ")
 }
