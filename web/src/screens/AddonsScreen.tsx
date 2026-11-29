@@ -15,6 +15,8 @@ import { healthBadgeColor, healthLabel } from '../addons';
 import { ApiClient, reportError } from '../api';
 import { plural } from '../format';
 import { formatSafeModeReasons } from './SystemWidget';
+import { AddonIcon } from './AddonIcon';
+import { AddonReleaseNotes } from './AddonReleaseNotes';
 import { UninstallAddonModal } from './UninstallAddonModal';
 import type { AddonSummary, Session } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
@@ -166,6 +168,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                     <Group justify="space-between" align="flex-start" wrap="wrap" gap="sm">
                       <Stack gap={4} className="addon-card-head">
                         <Group gap="xs" wrap="wrap">
+                          <AddonIcon item={item} />
                           <Title order={3} size="h4">{item.name}</Title>
                           <Text size="xs" c="dimmed" className="tabular">
                             {item.application.name} {item.application.version} (manifest {item.version})
@@ -240,6 +243,9 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                         >
                           {item.installed && canReadConfig ? 'Settings' : 'Details'}
                         </Button>
+                        {item.hasChangelog && (
+                          <AddonReleaseNotes api={api} slug={item.slug} name={item.name} onSessionLost={onSessionLost} />
+                        )}
                         {item.installed && canWriteConfig && canReadConfig && (
                           <Button
                             size="xs"

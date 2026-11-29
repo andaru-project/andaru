@@ -13,13 +13,7 @@ import (
 
 func TestStagerStageUnstageAndRollbackProtection(t *testing.T) {
 	catDir := t.TempDir()
-	tsDir := filepath.Join(catDir, "tailscale")
-	if err := os.MkdirAll(tsDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(tsDir, "manifest.json"), []byte(validTailscaleManifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeTestAddon(t, catDir, "tailscale", validTailscaleManifest)
 	stateDir := t.TempDir()
 	const digest = "ghcr.io/tailscale/tailscale@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 

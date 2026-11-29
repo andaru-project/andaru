@@ -14,7 +14,7 @@ import (
 )
 
 const certSyncManifest = `{
-  "manifestVersion": 1, "id": "org.andaru.proxy", "slug": "proxy", "name": "Proxy", "version": "1.0.0",
+  "manifestVersion": 1, "description": "Test add-on.", "id": "org.andaru.proxy", "slug": "proxy", "name": "Proxy", "version": "1.0.0",
   "application": { "name": "Proxy", "version": "1.0.0" },
   "requires": [{ "name": "andaru.extension-api", "version": ">=1.0.0 <2.0.0" }],
   "permissions": [{ "name": "view", "title": "View" }],

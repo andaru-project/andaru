@@ -210,7 +210,7 @@ func TestAddonOptionalSecretPruneAndUnresolvedGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	manifest := `{
-  "manifestVersion": 1,
+  "manifestVersion": 1, "description": "Test add-on.",
   "requires": [{"name": "andaru.extension-api", "version": ">=1.0.0 <2.0.0"}],
   "id": "org.andaru.sec",
   "slug": "sec",

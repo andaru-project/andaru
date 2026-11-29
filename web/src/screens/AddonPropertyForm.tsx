@@ -13,7 +13,7 @@ import {
 } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { AddonMarkdown } from '../addonMarkdown';
-import { addonText, type AddonPropertyDraft } from '../addons';
+import type { AddonPropertyDraft } from '../addons';
 import type { AddonProperty, PKICertificate, Zone } from '../types';
 
 const formatPlaceholders: Record<string, string> = {
@@ -75,10 +75,9 @@ export function AddonPropertyForm({
   }
 
   function renderControl(prop: AddonProperty): ReactNode {
-    const title = addonText(prop.title) || prop.name;
-    const descriptionText = addonText(prop.description);
-    const descriptionId = descriptionText ? `addon-prop-desc-${prop.name}` : undefined;
-    const descriptionNode = descriptionText ? (
+    const title = prop.title || prop.name;
+    const descriptionId = prop.description ? `addon-prop-desc-${prop.name}` : undefined;
+    const descriptionNode = prop.description ? (
       <AddonMarkdown source={prop.description} className="addon-property-description" />
     ) : undefined;
     const descriptionProps = descriptionId ? { component: 'div' as const, id: descriptionId } : undefined;
@@ -96,7 +95,7 @@ export function AddonPropertyForm({
               error={fieldError}
               onChange={(event) => setValue(prop.name, event.currentTarget.checked)}
             />
-            {descriptionText && (
+            {prop.description && (
               <AddonMarkdown
                 id={descriptionId}
                 source={prop.description}
@@ -152,7 +151,7 @@ export function AddonPropertyForm({
         const options = prop.options ?? [];
         const selectData = options.map((opt) => ({
           value: opt.value,
-          label: addonText(opt.title) || opt.value,
+          label: opt.title || opt.value,
         }));
         const current = Array.isArray(draft.values[prop.name])
           ? (draft.values[prop.name] as string[])
@@ -199,7 +198,7 @@ export function AddonPropertyForm({
             />
             {options.filter((opt) => current.includes(opt.value) && opt.description).map((opt) => (
               <div key={opt.value} className="addon-option-note">
-                <Text size="xs" fw={600}>{addonText(opt.title) || opt.value}</Text>
+                <Text size="xs" fw={600}>{opt.title || opt.value}</Text>
                 <AddonMarkdown source={opt.description} />
               </div>
             ))}

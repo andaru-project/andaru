@@ -16,7 +16,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { Link, useParams } from 'react-router';
 import { AddonMarkdown } from '../addonMarkdown';
 import {
-  addonText,
   buildSettingsPayload,
   healthBadgeColor,
   healthLabel,
@@ -28,6 +27,8 @@ import {
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
 import { formatSafeModeReasons } from './SystemWidget';
 import { AddonPropertyForm } from './AddonPropertyForm';
+import { AddonIcon } from './AddonIcon';
+import { AddonReleaseNotes } from './AddonReleaseNotes';
 import { UninstallAddonModal } from './UninstallAddonModal';
 import type {
   AddonBusGrantDecision,
@@ -306,7 +307,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   const webuiState = useMemo(() => {
     const webui = detail?.webui;
     if (!webui) return null;
-    const title = addonText(webui.title) || 'Web interface';
+    const title = webui.title || 'Web interface';
     if (webui.originConflict) {
       return {
         suppressed: true,
@@ -357,11 +358,15 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
         {() => detail && manifest && (
           <Stack gap="md">
             <div>
-              <Group gap="xs" wrap="wrap" align="baseline">
+              <Group gap="xs" wrap="wrap" align="center">
+                <AddonIcon item={detail} size="md" />
                 <Title order={2}>{detail.name}</Title>
                 <Text size="sm" c="dimmed" className="tabular">
                   {detail.application.name} {detail.application.version} · manifest {detail.version}
                 </Text>
+                {detail.hasChangelog && (
+                  <AddonReleaseNotes key={detail.slug} api={api} slug={detail.slug} name={detail.name} onSessionLost={onSessionLost} />
+                )}
               </Group>
               {detail.description && <AddonMarkdown source={detail.description} />}
             </div>
@@ -541,7 +546,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                           {(manifest.interfaces ?? []).map((spec) => (
                             <Select
                               key={spec.name}
-                              label={`${addonText(spec.title) || spec.name} (${spec.name})`}
+                              label={`${spec.title || spec.name} (${spec.name})`}
                               description={spec.zoneRequired ? 'A firewall zone is required before enabling this add-on.' : 'Optional firewall zone assignment.'}
                               required={Boolean(spec.zoneRequired && enabled)}
                               disabled={!canWriteConfig || saving}
@@ -573,7 +578,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                                     <Group justify="space-between" align="center" wrap="wrap" gap="xs">
                                       <Group gap="xs" wrap="wrap">
                                         <Badge size="xs" color={section.color} variant="light">{section.label}</Badge>
-                                        <Text size="sm" fw={600}>{addonText(spec.title) || spec.topic}</Text>
+                                        <Text size="sm" fw={600}>{spec.title || spec.topic}</Text>
                                         <Text size="xs" c="dimmed" className="tabular">{spec.topic}</Text>
                                       </Group>
                                       {decision === 'unreviewed' && (
@@ -619,7 +624,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                       <Select
                         aria-label="Log stream"
                         size="xs"
-                        data={(manifest.logs ?? []).map((l) => ({ value: l.name, label: addonText(l.title) || l.name }))}
+                        data={(manifest.logs ?? []).map((l) => ({ value: l.name, label: l.title || l.name }))}
                         value={activeLog || null}
                         allowDeselect={false}
                         onChange={(val) => { if (val) setSelectedLog(val); }}

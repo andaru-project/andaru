@@ -2,9 +2,9 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
-import { fetchRoutes } from '../test/fetch';
+import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
-import { render, screen } from '../test/render';
+import { render, screen, within } from '../test/render';
 import type { AddonDetailResponse } from '../types';
 import { AddonDetailScreen } from './AddonDetailScreen';
 
@@ -22,6 +22,8 @@ function makeDetail(overrides: Partial<AddonDetailResponse> = {}): AddonDetailRe
     catalogImage: sampleDigest,
     installed: true,
     hasWebUI: true,
+    hasChangelog: false,
+    hasIcon: false,
     unreviewedBusCount: 1,
     staged: { present: true, staging: false, digest: sampleDigest },
     runtime: { applied: true, activeState: 'active', subState: 'running', health: 'healthy', appliedImage: sampleDigest, updateAvailable: false },
@@ -433,4 +435,46 @@ it('loads managed certificates and saves certificate-reference properties as pla
     enabled: true,
     settings: { tlsCert: 'crt_edge' },
   }));
+});
+
+it('shows the catalog icon and release notes, retrying after a failed fetch and caching a good one', async () => {
+  let changelogCalls = 0;
+  fetchRoutes({
+    '/api/v1/addons/sample': makeDetail({ hasIcon: true, hasChangelog: true }),
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+    '/api/v1/addons/sample/changelog': () => {
+      changelogCalls++;
+      return changelogCalls === 1
+        ? jsonResponse(503, { error: { code: 'ADDON_UNAVAILABLE', message: 'Release notes are temporarily unavailable.', details: [] } })
+        : jsonResponse(200, { markdown: '## 2.0.0\n\nNew engine.' });
+    },
+  });
+
+  const { container } = render(
+    <MemoryRouter initialEntries={['/system/addons/sample']}>
+      <Routes>
+        <Route
+          path="/system/addons/:slug"
+          element={<AddonDetailScreen api={new ApiClient('csrf-tok')} session={session(['addons.read'])} onSaved={() => {}} onSessionLost={noopSessionLost} />}
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+
+  const notes = await screen.findByRole('button', { name: 'Release notes' });
+  expect(container.querySelector('img[src="/api/v1/addons/sample/icon.svg"]')).not.toBeNull();
+
+  await userEvent.click(notes);
+  let dialog = await screen.findByRole('dialog');
+  expect(await within(dialog).findByText('Release notes are temporarily unavailable.')).toBeInTheDocument();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+
+  await userEvent.click(notes);
+  dialog = await screen.findByRole('dialog');
+  expect(await within(dialog).findByRole('heading', { name: '2.0.0' })).toBeInTheDocument();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+
+  await userEvent.click(notes);
+  expect(await within(await screen.findByRole('dialog')).findByText('New engine.')).toBeInTheDocument();
+  expect(changelogCalls).toBe(2);
 });

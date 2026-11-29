@@ -32,6 +32,8 @@ const listFixture: AddonListResponse = {
       catalogImage: sampleDigest,
       installed: false,
       hasWebUI: false,
+      hasChangelog: false,
+      hasIcon: false,
       unreviewedBusCount: 0,
       staged: { present: false, staging: false, digest: sampleDigest },
       runtime: { applied: false, activeState: 'not-applied', health: 'none', updateAvailable: false },
@@ -46,6 +48,8 @@ const listFixture: AddonListResponse = {
       catalogImage: newDigest,
       installed: true,
       hasWebUI: true,
+      hasChangelog: true,
+      hasIcon: true,
       unreviewedBusCount: 2,
       staged: { present: false, staging: false, digest: newDigest },
       runtime: { applied: true, activeState: 'active', health: 'healthy', appliedImage: oldDigest, updateAvailable: true },
@@ -144,4 +148,28 @@ it('shows read-only catalog without hitting /api/v1/config for addons.read-only 
 
   const calledUrls = fetchMock.mock.calls.map(([input]) => String(input));
   expect(calledUrls.some((url) => url.startsWith('/api/v1/config'))).toBe(false);
+});
+
+it('shows catalog icons and fetches release notes only when asked', async () => {
+  const fetchMock = fetchRoutes({
+    '/api/v1/addons': listFixture,
+    '/api/v1/addons/sample/changelog': { markdown: '## 1.1.0\n\n- Faster **filtering**.\n' },
+  });
+
+  const { container } = render(
+    <MemoryRouter initialEntries={['/system/addons']}>
+      <AddonsScreen api={new ApiClient('csrf-tok')} session={session(['addons.read'])} onSaved={() => {}} onSessionLost={noopSessionLost} />
+    </MemoryRouter>,
+  );
+
+  expect(await screen.findByText('Sample DNS')).toBeInTheDocument();
+  expect(container.querySelector('img[src="/api/v1/addons/sample/icon.svg"]')).not.toBeNull();
+  expect(container.querySelector('img[src*="tailscale"]')).toBeNull();
+  expect(screen.getAllByRole('button', { name: 'Release notes' })).toHaveLength(1);
+  expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/changelog'))).toBe(false);
+
+  await userEvent.click(screen.getByRole('button', { name: 'Release notes' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Sample DNS release notes' });
+  expect(await within(dialog).findByRole('heading', { name: '1.1.0' })).toBeInTheDocument();
+  expect(within(dialog).getByText('filtering')).toBeInTheDocument();
 });

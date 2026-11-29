@@ -193,6 +193,8 @@ func buildEngineRoutes() []routeCapability {
 	add(authz.AddonsManage, "/api/v1/addons/{slug}/stop", http.MethodPost)
 	add(authz.AddonsManage, "/api/v1/addons/{slug}/restart", http.MethodPost)
 	add(authz.AddonsRead, "/api/v1/addons/{slug}/logs/{name}", read...)
+	add(authz.AddonsRead, "/api/v1/addons/{slug}/changelog", read...)
+	add(authz.AddonsRead, "/api/v1/addons/{slug}/icon.svg", read...)
 	return routes
 }
 

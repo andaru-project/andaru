@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // DefaultCatalogDir is where the signed Andaru appliance image ships add-on manifests.
@@ -28,7 +29,7 @@ func EmptyCatalog() *Catalog {
 	}
 }
 
-// LoadCatalog loads and strictly validates every <dir>/<slug>/manifest.json.
+// LoadCatalog loads and strictly validates every <dir>/<slug>/manifest.json and the files beside it.
 // A non-existent directory returns an empty catalog and nil error.
 func LoadCatalog(dir string) (*Catalog, error) {
 	entries, err := os.ReadDir(dir)
@@ -41,6 +42,17 @@ func LoadCatalog(dir string) (*Catalog, error) {
 	cat := EmptyCatalog()
 	usedIfaces := map[string]string{}
 	for _, entry := range entries {
+		// Dot entries (.git, .github) and top-level files (README.md) let a catalog repository checkout load as is.
+		if strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		if entry.Type()&fs.ModeSymlink != 0 {
+			// A symlinked README is fine; a symlinked, broken or unreadable would-be add-on is not.
+			if info, err := os.Stat(filepath.Join(dir, entry.Name())); err != nil || info.IsDir() {
+				return nil, fmt.Errorf("%s: add-on directories must not be symlinks", filepath.Join(dir, entry.Name()))
+			}
+			continue
+		}
 		if !entry.IsDir() {
 			continue
 		}
@@ -56,6 +68,9 @@ func LoadCatalog(dir string) (*Catalog, error) {
 		}
 		if m.Slug != slug {
 			return nil, fmt.Errorf("%s: manifest slug %q does not match directory name %q", manifestPath, m.Slug, slug)
+		}
+		if err := loadAssets(filepath.Join(dir, slug), m); err != nil {
+			return nil, fmt.Errorf("%s: %w", filepath.Join(dir, slug), err)
 		}
 		if prev, dup := cat.byID[m.ID]; dup {
 			return nil, fmt.Errorf("%s: duplicate add-on id %q (already declared by %s)", manifestPath, m.ID, prev.Slug)

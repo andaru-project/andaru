@@ -1527,8 +1527,6 @@ export interface RestoreSavedResponse {
   replayed: boolean;
 }
 
-export type AddonText = string | { i18n: string };
-
 export interface AddonApplication {
   name: string;
   version: string;
@@ -1536,8 +1534,8 @@ export interface AddonApplication {
 
 export interface AddonEnumOption {
   value: string;
-  title: AddonText;
-  description?: AddonText;
+  title: string;
+  description?: string;
 }
 
 export type AddonPropertyType =
@@ -1565,13 +1563,13 @@ export interface AddonProperty {
   options?: AddonEnumOption[];
   required?: boolean;
   default?: unknown;
-  title: AddonText;
-  description?: AddonText;
+  title: string;
+  description?: string;
 }
 
 export interface AddonInterfaceSpec {
   name: string;
-  title: AddonText;
+  title: string;
   zoneRequired?: boolean;
 }
 
@@ -1593,8 +1591,8 @@ export interface AddonEndpointSpec {
 
 export interface AddonBusTopicSpec {
   topic: string;
-  title: AddonText;
-  description?: AddonText;
+  title: string;
+  description?: string;
 }
 
 export interface AddonBusSpec {
@@ -1604,14 +1602,14 @@ export interface AddonBusSpec {
 
 export interface AddonLogSpec {
   name: string;
-  title: AddonText;
+  title: string;
   permission: string;
   source: { type: 'runtime' | 'file'; storage?: string; path?: string };
   format?: string;
 }
 
 export interface AddonWebUISpec {
-  title: AddonText;
+  title: string;
   permission: string;
   endpoint: string;
   hostnameSetting?: string;
@@ -1623,7 +1621,7 @@ export interface AddonManifest {
   id: string;
   slug: string;
   name: string;
-  description?: AddonText;
+  description?: string;
   version: string;
   application: AddonApplication;
   properties?: AddonProperty[];
@@ -1673,7 +1671,7 @@ export interface AddonRuntimeView {
 }
 
 export interface AddonWebUIView {
-  title: AddonText;
+  title: string;
   path: string;
   hostname?: string;
   url?: string;
@@ -1685,12 +1683,14 @@ export interface AddonSummary {
   id: string;
   slug: string;
   name: string;
-  description?: AddonText;
+  description?: string;
   version: string;
   application: AddonApplication;
   catalogImage: string;
   installed: boolean;
   hasWebUI: boolean;
+  hasChangelog: boolean;
+  hasIcon: boolean;
   unreviewedBusCount: number;
   staged: AddonStagedView;
   runtime: AddonRuntimeView;

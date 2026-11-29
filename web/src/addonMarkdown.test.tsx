@@ -40,3 +40,11 @@ it('escapes raw HTML and rejects non-http(s) links', () => {
   expect(screen.getByText(/bad js/)).toBeInTheDocument();
   expect(screen.getByText(/bad data/)).toBeInTheDocument();
 });
+
+it('renders # headings only when asked, so manifest prose keeps a leading #', () => {
+  const { rerender } = render(<AddonMarkdown source={'# of peers to keep'} />);
+  expect(screen.queryByRole('heading')).not.toBeInTheDocument();
+  rerender(<AddonMarkdown source={'## 1.0.0\nFirst release.'} headings />);
+  expect(screen.getByRole('heading', { name: '1.0.0' })).toBeInTheDocument();
+  expect(screen.getByText('First release.').tagName).toBe('P');
+});
