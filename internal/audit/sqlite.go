@@ -24,7 +24,7 @@ var layoutObjects = []layoutObject{
 	actor_kind TEXT NOT NULL CHECK(actor_kind IN ('system','account','token')),
 	actor_id TEXT NOT NULL CHECK(length(actor_id) BETWEEN 1 AND 128),
 	source TEXT NOT NULL CHECK(length(source) BETWEEN 1 AND 128),
-	action TEXT NOT NULL CHECK(action IN ('login.success','login.failure','login.backoff','session.logout','session.revoked','permission.denied','account.created','account.updated','account.disabled','account.deleted','role.changed','password.changed','token.created','token.revoked','secret.exported','configuration.saved','configuration.applied','configuration.confirmed','configuration.rollback','backup.restored','setup.completed','recovery.completed','audit.queried','audit.health','audit.retention_pruned','addon.staged','addon.unstaged','addon.started','addon.stopped','addon.restarted','certificate.created','certificate.imported','certificate.deleted','certificate.renewed','acme.order.triggered','vpn.wireguard.psk_exported','vpn.ipsec.initiated','vpn.ipsec.terminated','vpn.openvpn.client_disconnected','vpn.openvpn.profile_exported','upnp.mappings_cleared','addon.catalog_refreshed')),
+	action TEXT NOT NULL CHECK(action IN ('login.success','login.failure','login.backoff','session.logout','session.revoked','permission.denied','account.created','account.updated','account.disabled','account.deleted','role.changed','password.changed','token.created','token.revoked','secret.exported','configuration.saved','configuration.applied','configuration.confirmed','configuration.rollback','backup.restored','setup.completed','recovery.completed','audit.queried','audit.health','audit.retention_pruned','addon.staged','addon.unstaged','addon.started','addon.stopped','addon.restarted','certificate.created','certificate.imported','certificate.deleted','certificate.renewed','acme.order.triggered','vpn.wireguard.psk_exported','vpn.ipsec.initiated','vpn.ipsec.terminated','vpn.openvpn.client_disconnected','vpn.openvpn.profile_exported','upnp.mappings_cleared')),
 	target TEXT NOT NULL CHECK(length(target)<=128),
 	result TEXT NOT NULL CHECK(result IN ('pending','success','failure','denied','committed','not_committed','unavailable','recovered','rolled_back')),
 	operation_id TEXT NOT NULL CHECK(length(operation_id)<=128),
@@ -190,7 +190,7 @@ func layoutDDL(name string) string {
 
 // migrateAuditV2 upgrades a v1, v2 or v3 audit database to LayoutVersion by rebuilding events with the current
 // action CHECK constraint (v2 added add-on lifecycle actions, v3 the certificate, ACME and VPN actions, v4 the UPnP
-// mappings clear, v5 the add-on catalog refresh) while
+// mappings clear) while
 // preserving all existing events, metadata rows and the event sequence.
 func migrateAuditV2(ctx context.Context, db *sql.DB) error {
 	conn, err := db.Conn(ctx)
