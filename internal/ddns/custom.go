@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"net/http"
 	"net/netip"
@@ -84,6 +85,9 @@ func CheckCustom(s CustomSettings, v4, v6 bool, secrets []string) map[string]str
 			}
 		}
 	}
+	if named := s.families(""); combined && len(named) > 0 && (v4 && !slices.Contains(named, IPv4) || v6 && !slices.Contains(named, IPv6)) {
+		out["/requests"] = "A combined request names the address of every family the entry publishes, or of none."
+	}
 	need := map[string]string{"basic": "password", "bearer": "token"}[s.Auth]
 	if need != "" && !slices.Contains(secrets, need) {
 		out["/auth"] = fmt.Sprintf("%s authentication needs the secret %q.", s.Auth, need)
@@ -93,6 +97,40 @@ func CheckCustom(s CustomSettings, v4, v6 bool, secrets []string) map[string]str
 
 // pfsense reads pfSense's %IP% as {ip}.
 func pfsense(s string) string { return strings.ReplaceAll(s, "%IP%", "{ip}") }
+
+// families are the families whose address the templates name; {ip} names family, a per-family request's own.
+func (s CustomSettings) families(family string) []string {
+	templates := []string{s.URL, s.Body}
+	for _, v := range s.Headers {
+		templates = append(templates, v)
+	}
+	if s.Success != nil {
+		templates = append(templates, s.Success.Contains, s.Success.Regex)
+	}
+	var out []string
+	for _, t := range templates {
+		for _, m := range placeholder.FindAllStringSubmatch(pfsense(t), -1) {
+			name := m[1]
+			if name == "ip" {
+				name = family
+			}
+			if (name == IPv4 || name == IPv6) && !slices.Contains(out, name) {
+				out = append(out, name)
+			}
+		}
+	}
+	return out
+}
+
+// waitFor is why a request that carries families waits, when one of them has no address in all.
+func waitFor(families []string, all map[string]netip.Addr) string {
+	for _, f := range families {
+		if _, ok := all[f]; !ok {
+			return fmt.Sprintf("the request needs the %s address, which is not known yet", map[string]string{IPv4: "IPv4", IPv6: "IPv6"}[f])
+		}
+	}
+	return ""
+}
 
 type custom struct{}
 
@@ -104,17 +142,31 @@ func (custom) Update(ctx context.Context, n *Net, job Job, due, all map[string]n
 		return each(due, func(string, netip.Addr) Outcome { return failed(errors.New("unreadable settings"), false) })
 	}
 	if s.Requests == "combined" {
-		// One request names every published address, so it publishes them all.
-		o := customSend(ctx, n.HTTP("", "", s.AllowPrivateAddress), s, job, "", all)
+		// One request carries the families its templates name, or, naming none, every family the job has. It waits
+		// while one of them has no address, publishing nothing.
+		carried := s.families("")
+		if len(carried) == 0 {
+			carried = slices.Collect(maps.Keys(all))
+		}
 		out := map[string]Outcome{}
-		for family, a := range all {
-			o.Address = a.String()
+		if why := waitFor(carried, all); why != "" {
+			for family := range due {
+				out[family] = Outcome{Waiting: why}
+			}
+			return out
+		}
+		o := customSend(ctx, n.HTTP("", "", s.AllowPrivateAddress), s, job, "", all)
+		for _, family := range carried {
+			o.Address = all[family].String()
 			out[family] = o
 		}
 		return out
 	}
 	targets := map[string]*Target{IPv4: job.IPv4, IPv6: job.IPv6}
 	return each(due, func(family string, a netip.Addr) Outcome {
+		if why := waitFor(s.families(family), all); why != "" {
+			return Outcome{Waiting: why}
+		}
 		local := ""
 		if t := targets[family]; t != nil {
 			local = t.Local
@@ -152,17 +204,25 @@ func customSend(ctx context.Context, client *http.Client, s CustomSettings, job 
 		}
 	}
 	bodyEscape := raw
-	if mt, _, _ := mime.ParseMediaType(contentType); mt == "application/json" || strings.HasSuffix(mt, "+json") {
+	switch mt, _, _ := mime.ParseMediaType(contentType); {
+	case mt == "application/json" || strings.HasSuffix(mt, "+json"):
 		bodyEscape = func(v string) string {
 			b, _ := json.Marshal(v)
 			return string(b[1 : len(b)-1])
 		}
+	case mt == "application/x-www-form-urlencoded":
+		bodyEscape = url.QueryEscape
 	}
 	var body io.Reader
 	if s.Body != "" {
 		body = strings.NewReader(expand(s.Body, bodyEscape))
 	}
-	target := expand(s.URL, url.QueryEscape)
+	// The path is path-escaped, the query query-escaped: a value's / or ? never ends either.
+	path, query, hasQuery := strings.Cut(pfsense(s.URL), "?")
+	target := expand(path, url.PathEscape)
+	if hasQuery {
+		target += "?" + expand(query, url.QueryEscape)
+	}
 	if u, err := url.Parse(target); err != nil || u.Scheme != "https" && !(u.Scheme == "http" && s.AllowInsecureHTTP) {
 		return failed(errors.New("the URL is not a valid https URL"), false)
 	}
@@ -170,7 +230,6 @@ func customSend(ctx context.Context, client *http.Client, s CustomSettings, job 
 	if err != nil {
 		return failed(errors.New("the URL is not valid"), false)
 	}
-	req.Header.Set("User-Agent", "andaru-outbound")
 	for k, v := range s.Headers {
 		v = expand(v, raw)
 		if strings.ContainsAny(v, "\r\n") {
@@ -184,18 +243,12 @@ func customSend(ctx context.Context, client *http.Client, s CustomSettings, job 
 	case "bearer":
 		req.Header.Set("Authorization", "Bearer "+job.Secrets["token"])
 	}
-	resp, err := client.Do(req)
+	status, answer, err := send(client, req, maxAnswer)
 	if err != nil {
-		return failed(unwrapURL(err), false)
+		return failed(err, false)
 	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
-	if err != nil {
-		return failed(unwrapURL(err), false)
-	}
-	answer := strings.TrimSpace(string(data))
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return failed(fmt.Errorf("status %d: %s", resp.StatusCode, snippet(answer)), false)
+	if status < 200 || status > 299 {
+		return failed(fmt.Errorf("status %d: %s", status, snippet(answer)), false)
 	}
 	if m := s.Success; m != nil {
 		if m.Contains != "" && !strings.Contains(answer, expand(m.Contains, raw)) {

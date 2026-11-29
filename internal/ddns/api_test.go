@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 )
 
 const bearer = "Bearer tok"
@@ -83,7 +84,10 @@ func TestHetznerSetsAnExistingRRSet(t *testing.T) {
 			answer: `{"rrset":{"id":"home/A","name":"home","type":"A","ttl":600,"records":[{"value":"8.8.4.4","comment":""}]}}`},
 		exchange{method: "POST", uri: "/zones/42/rrsets/home/A/actions/set_records", body: `{"records":[{"value":"8.8.8.8"}]}`, status: 201,
 			answer: `{"action":{"id":1,"command":"set_rrset_records","status":"running"}}`},
+		exchange{method: "GET", uri: "/actions/1", header: map[string]string{"Authorization": bearer}, status: 200, answer: `{"action":{"id":1,"status":"running"}}`},
+		exchange{method: "GET", uri: "/actions/1", status: 200, answer: `{"action":{"id":1,"status":"success"}}`},
 	)
+	hetznerPoll = time.Millisecond
 	n, _ := f.net("hetzner")
 	r := Run(context.Background(), n, Job{Provider: "hetzner", Hostname: "home.example.com", Secrets: map[string]string{"apiToken": "tok"},
 		IPv4: &Target{Address: "8.8.8.8", Due: true}})
@@ -97,13 +101,79 @@ func TestHetznerAddsAMissingRRSetAtTheApex(t *testing.T) {
 		exchange{method: "GET", uri: "/zones?name=example.com", status: 200, answer: `{"zones":[{"id":42}]}`},
 		exchange{method: "GET", uri: "/zones/42/rrsets/@/AAAA", status: 404, answer: `{"error":{"code":"not_found","message":"rrset not found"}}`},
 		exchange{method: "POST", uri: "/zones/42/rrsets/@/AAAA/actions/add_records", body: `{"records":[{"value":"2001:4860::8"}],"ttl":300}`, status: 201,
-			answer: `{"action":{"id":2,"command":"add_rrset_records"}}`},
+			answer: `{"action":{"id":2,"command":"add_rrset_records","status":"success"}}`},
 	)
 	n, _ := f.net("hetzner")
 	r := Run(context.Background(), n, Job{Provider: "hetzner", Hostname: "example.com", Settings: settings(t, APISettings{TTL: 300}),
 		IPv6: &Target{Address: "2001:4860::8", Due: true}})
 	if o := outcome(t, r, IPv6); !o.OK {
 		t.Fatalf("outcome %+v", o)
+	}
+}
+
+func TestHetznerFailsAFailedAction(t *testing.T) {
+	f := newFake(t, false,
+		exchange{method: "GET", uri: "/zones?name=example.com", status: 200, answer: `{"zones":[{"id":42}]}`},
+		exchange{method: "GET", uri: "/zones/42/rrsets/@/A", status: 200, answer: `{"rrset":{"records":[{"value":"8.8.4.4"}]}}`},
+		exchange{method: "POST", uri: "/zones/42/rrsets/@/A/actions/set_records", body: `{"records":[{"value":"8.8.8.8"}]}`, status: 201,
+			answer: `{"action":{"id":3,"status":"running"}}`},
+		exchange{method: "GET", uri: "/actions/3", status: 200, answer: `{"action":{"id":3,"status":"error","error":{"code":"locked","message":"zone is locked"}}}`},
+	)
+	hetznerPoll = time.Millisecond
+	n, _ := f.net("hetzner")
+	r := Run(context.Background(), n, Job{Provider: "hetzner", Hostname: "example.com", IPv4: &Target{Address: "8.8.8.8", Due: true}})
+	if o := outcome(t, r, IPv4); o.OK || o.Stop || o.Error != "hetzner: update the record: the action failed: zone is locked" {
+		t.Fatalf("outcome %+v", o)
+	}
+}
+
+func TestHetznerLeavesAMatchingRRSet(t *testing.T) {
+	f := newFake(t, false,
+		exchange{method: "GET", uri: "/zones?name=example.com", status: 200, answer: `{"zones":[{"id":42}]}`},
+		exchange{method: "GET", uri: "/zones/42/rrsets/@/A", status: 200, answer: `{"rrset":{"records":[{"value":"8.8.8.8"}]}}`},
+	)
+	n, _ := f.net("hetzner")
+	r := Run(context.Background(), n, Job{Provider: "hetzner", Hostname: "example.com", IPv4: &Target{Address: "8.8.8.8", Due: true}})
+	if o := outcome(t, r, IPv4); !o.OK || !o.Unchanged {
+		t.Fatalf("outcome %+v", o)
+	}
+}
+
+// With several records of the name and family, the first is updated and the others left as they are.
+func TestSeveralRecordsUpdateTheFirst(t *testing.T) {
+	for _, c := range []struct {
+		provider string
+		want     []exchange
+		secrets  map[string]string
+	}{
+		{"cloudflare", []exchange{
+			{method: "GET", uri: "/zones?name=example.com", status: 200, answer: `{"success":true,"result":[{"id":"z1"}]}`},
+			{method: "GET", uri: "/zones/z1/dns_records?name=example.com&type=A", status: 200,
+				answer: `{"success":true,"result":[{"id":"r1","content":"8.8.4.4"},{"id":"r2","content":"1.1.1.1"},{"id":"r3","content":"1.0.0.1"}]}`},
+			{method: "PATCH", uri: "/zones/z1/dns_records/r1", body: `{"content":"8.8.8.8"}`, status: 200, answer: `{"success":true}`},
+		}, nil},
+		{"digitalocean", []exchange{
+			{method: "GET", uri: "/domains/example.com", status: 200, answer: `{}`},
+			{method: "GET", uri: "/domains/example.com/records?name=example.com&type=A", status: 200,
+				answer: `{"domain_records":[{"id":7,"data":"8.8.4.4"},{"id":8,"data":"1.1.1.1"},{"id":9,"data":"1.0.0.1"}]}`},
+			{method: "PATCH", uri: "/domains/example.com/records/7", body: `{"data":"8.8.8.8","type":"A"}`, status: 200, answer: `{}`},
+		}, nil},
+		{"porkbun", []exchange{
+			{method: "POST", uri: "/dns/retrieve/example.com", body: "{" + porkbunKeys + "}", status: 200, answer: `{"status":"SUCCESS"}`},
+			{method: "POST", uri: "/dns/retrieveByNameType/example.com/A", body: "{" + porkbunKeys + "}", status: 200,
+				answer: `{"status":"SUCCESS","records":[{"id":"11","content":"8.8.4.4","ttl":"600"},{"id":"12","content":"1.1.1.1"},{"id":"13","content":"1.0.0.1"}]}`},
+			{method: "POST", uri: "/dns/edit/example.com/11", body: `{"apikey":"pk1_a","content":"8.8.8.8","name":"","secretapikey":"sk1_b","ttl":"600","type":"A"}`,
+				status: 200, answer: `{"status":"SUCCESS"}`},
+		}, map[string]string{"apiKey": "pk1_a", "secretKey": "sk1_b"}},
+	} {
+		t.Run(c.provider, func(t *testing.T) {
+			f := newFake(t, false, c.want...)
+			n, _ := f.net(c.provider)
+			r := Run(context.Background(), n, Job{Provider: c.provider, Hostname: "example.com", Secrets: c.secrets, IPv4: &Target{Address: "8.8.8.8", Due: true}})
+			if o := outcome(t, r, IPv4); !o.OK || o.Unchanged || o.Message != "2 other A records left as they are" {
+				t.Fatalf("outcome %+v", o)
+			}
+		})
 	}
 }
 
@@ -155,7 +225,7 @@ func TestPorkbunEditsKeepingTheTTL(t *testing.T) {
 		exchange{method: "POST", uri: "/dns/retrieve/example.com", body: "{" + porkbunKeys + "}", status: 200, answer: `{"status":"SUCCESS","records":[]}`},
 		exchange{method: "POST", uri: "/dns/retrieveByNameType/example.com/A/home", body: "{" + porkbunKeys + "}", status: 200,
 			answer: `{"status":"SUCCESS","records":[{"id":"106926659","name":"home.example.com","type":"A","content":"8.8.4.4","ttl":"3600","prio":"0","notes":""}]}`},
-		exchange{method: "POST", uri: "/dns/editByNameType/example.com/A/home", body: `{"apikey":"pk1_a","content":"8.8.8.8","secretapikey":"sk1_b","ttl":"3600"}`, status: 200, answer: `{"status":"SUCCESS"}`},
+		exchange{method: "POST", uri: "/dns/edit/example.com/106926659", body: `{"apikey":"pk1_a","content":"8.8.8.8","name":"home","secretapikey":"sk1_b","ttl":"3600","type":"A"}`, status: 200, answer: `{"status":"SUCCESS"}`},
 	)
 	n, _ := f.net("porkbun")
 	r := Run(context.Background(), n, Job{Provider: "porkbun", Hostname: "home.example.com", Secrets: map[string]string{"apiKey": "pk1_a", "secretKey": "sk1_b"},

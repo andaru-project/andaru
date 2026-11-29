@@ -106,11 +106,52 @@ func TestCheckCustom(t *testing.T) {
 			map[string]string{"/auth": `basic authentication needs the secret "password".`}},
 		{"bad regex", CustomSettings{URL: "https://x.example/", Success: &CustomSuccess{Regex: "(good"}}, true, false,
 			map[string]string{"/success/regex": "Expected a regular expression."}},
+		{"combined naming one family of two", CustomSettings{URL: "https://x.example/?a={ipv4}", Requests: "combined"}, true, true,
+			map[string]string{"/requests": "A combined request names the address of every family the entry publishes, or of none."}},
+		{"combined naming none", CustomSettings{URL: "https://x.example/?h={hostname}", Requests: "combined"}, true, true, map[string]string{}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if got := CheckCustom(c.s, c.v4, c.v6, []string{"k", "token"}); !maps.Equal(got, c.want) {
 				t.Fatalf("got %v, want %v", got, c.want)
 			}
 		})
+	}
+}
+
+// A request that names an address the job lacks waits, sending nothing; per family or combined.
+func TestCustomWaitsForAMissingAddress(t *testing.T) {
+	n := &Net{HTTP: func(string, string, bool) *http.Client { t.Fatal("no request expected"); return nil }}
+	for _, requests := range []string{"", "combined"} {
+		s := CustomSettings{URL: "https://x.example/u?a={ipv4}&b={ipv6}", Requests: requests}
+		r := Run(context.Background(), n, Job{Provider: "custom", Settings: settings(t, s), IPv4: &Target{Address: "8.8.8.8", Due: true}})
+		if o := outcome(t, r, IPv4); o.OK || o.Error != "" || o.Waiting != "the request needs the IPv6 address, which is not known yet" {
+			t.Fatalf("%q: outcome %+v", requests, o)
+		}
+	}
+}
+
+// A combined request reports only the families it carried.
+func TestCustomCombinedReportsWhatItCarried(t *testing.T) {
+	f := newFake(t, true, exchange{method: "GET", uri: "/u?a=8.8.8.8", status: 200, answer: "ok"})
+	n, _ := f.net("")
+	s := CustomSettings{URL: f.srv.URL + "/u?a={ipv4}", Requests: "combined"}
+	r := Run(context.Background(), n, Job{Provider: "custom", Settings: settings(t, s),
+		IPv4: &Target{Address: "8.8.8.8", Due: true}, IPv6: &Target{Address: "2001:4860::8", Due: true}})
+	if o := outcome(t, r, IPv4); !o.OK || r.IPv6 != nil {
+		t.Fatalf("result %+v %+v", o, r.IPv6)
+	}
+}
+
+// A placeholder in the path is path-escaped, one in the query query-escaped, one in a form body form-escaped.
+func TestCustomEscapesThePathAndAForm(t *testing.T) {
+	f := newFake(t, true, exchange{method: "POST", uri: "/update/a%2Fb%20c%3F/h.example.com?k=a%2Fb+c%3F",
+		body: "ip=8.8.8.8&key=a%2Fb+c%3F", status: 200, answer: "good"})
+	n, _ := f.net("")
+	s := CustomSettings{Method: "POST", URL: f.srv.URL + "/update/{secret.k}/{hostname}?k={secret.k}", Body: "ip={ip}&key={secret.k}",
+		Headers: map[string]string{"Content-Type": "application/x-www-form-urlencoded"}}
+	r := Run(context.Background(), n, Job{Provider: "custom", Hostname: "h.example.com", Settings: settings(t, s), Secrets: map[string]string{"k": "a/b c?"},
+		IPv4: &Target{Address: "8.8.8.8", Due: true}})
+	if o := outcome(t, r, IPv4); !o.OK {
+		t.Fatalf("outcome %+v", o)
 	}
 }

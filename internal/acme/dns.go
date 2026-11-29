@@ -114,7 +114,7 @@ func (is *Issuer) providerClient(p DNS01) *http.Client {
 	} else {
 		t = http.DefaultTransport.(*http.Transport).Clone()
 	}
-	return dnsapi.Client(t, (p.Provider == "webhook" || p.Provider == "acme-dns") && !p.AllowPrivateIP)
+	return dnsapi.Client(t, nil, "", (p.Provider == "webhook" || p.Provider == "acme-dns") && !p.AllowPrivateIP)
 }
 
 // Public reports whether a is a globally routable public unicast address, as dnsapi.Public does.

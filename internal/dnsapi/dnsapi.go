@@ -30,11 +30,23 @@ var Endpoints = map[string]string{
 const maxProviderBody = 1 << 20
 
 // Client talks to a DNS provider over t, which it owns. It follows no redirect, which would send the credentials
-// elsewhere; with publicOnly, it also reaches no private, loopback, link-local or multicast address.
-func Client(t *http.Transport, publicOnly bool) *http.Client {
+// elsewhere; with publicOnly, it also reaches no private, loopback, link-local or multicast address. With d, or with
+// publicOnly, t dials with d (a 10 s dialer when nil) over network ("" for either family), and through no proxy.
+func Client(t *http.Transport, d *net.Dialer, network string, publicOnly bool) *http.Client {
+	if publicOnly && d == nil {
+		d = &net.Dialer{Timeout: 10 * time.Second}
+	}
 	if publicOnly {
-		t.Proxy = nil // a proxy would dial for us, past the check
-		t.DialContext = (&net.Dialer{Timeout: 10 * time.Second, Control: PublicOnly}).DialContext
+		d.Control = PublicOnly
+	}
+	if d != nil {
+		t.Proxy = nil // a proxy would dial for us, past the check and the family
+		t.DialContext = func(ctx context.Context, nw, addr string) (net.Conn, error) {
+			if network != "" {
+				nw = network
+			}
+			return d.DialContext(ctx, nw, addr)
+		}
 	}
 	return &http.Client{Timeout: 30 * time.Second, Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return errors.New("redirects are not followed")
@@ -87,6 +99,11 @@ func Public(a netip.Addr) bool {
 	return true
 }
 
+// StatusError is a provider's answer outside 2xx.
+type StatusError struct{ Status int }
+
+func (e *StatusError) Error() string { return fmt.Sprintf("status %d", e.Status) }
+
 // Call sends one JSON request and decodes a JSON answer into out, when given; its errors hold no credential.
 func Call(ctx context.Context, client *http.Client, method, rawURL string, header map[string]string, body, out any) (int, error) {
 	var r io.Reader
@@ -122,7 +139,7 @@ func Call(ctx context.Context, client *http.Client, method, rawURL string, heade
 		return resp.StatusCode, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return resp.StatusCode, fmt.Errorf("status %d", resp.StatusCode)
+		return resp.StatusCode, &StatusError{resp.StatusCode}
 	}
 	if out != nil && len(data) > 0 {
 		if err := json.Unmarshal(data, out); err != nil {

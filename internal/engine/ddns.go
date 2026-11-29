@@ -77,10 +77,12 @@ type ddnsFamilyState struct {
 	PublishedAt time.Time `json:"publishedAt,omitzero"`
 	// Due says the pending job sends the family whatever its address: a forceAfter, a retry or Update now.
 	Due bool `json:"due,omitempty"`
-	// Result is the last outcome: published, unchanged or failed, at At, with Error.
-	Result string    `json:"result,omitempty"`
-	Error  string    `json:"error,omitempty"`
-	At     time.Time `json:"at,omitzero"`
+	// Result is the last outcome: published, unchanged, waiting or failed, at At, with Error, or Message for what it
+	// left as it was or waits for.
+	Result  string    `json:"result,omitempty"`
+	Error   string    `json:"error,omitempty"`
+	Message string    `json:"message,omitempty"`
+	At      time.Time `json:"at,omitzero"`
 }
 
 func (s *ddnsEntryState) family(name string) *ddnsFamilyState {
@@ -515,7 +517,7 @@ func (c *ddnsCoordinator) handle(m bus.Message) error {
 	now := c.now().UTC()
 	st.Pending = ""
 	var failure string
-	stop := false
+	stop, waiting := false, false
 	for _, o := range []struct {
 		name string
 		o    *ddns.Outcome
@@ -524,8 +526,11 @@ func (c *ddnsCoordinator) handle(m bus.Message) error {
 			continue
 		}
 		fs := st.family(o.name)
-		fs.At, fs.Error = now, ""
+		fs.At, fs.Error, fs.Message = now, "", o.o.Message
 		switch {
+		case o.o.Waiting != "":
+			// Nothing was sent: the record stays as it is until the address the request needs is known.
+			fs.Result, fs.Message, waiting = "waiting", o.o.Waiting, true
 		case o.o.OK:
 			fs.Current, fs.Published = o.o.Address, o.o.Address
 			fs.Result = "published"
@@ -551,6 +556,9 @@ func (c *ddnsCoordinator) handle(m bus.Message) error {
 		st.Failures, st.NextTry, st.Held = 0, time.Time{}, false
 		c.log.Info("dynamic DNS updated", "entry", e.ID, "name", e.Name)
 		c.tell(e, st, false)
+	}
+	if waiting && failure == "" {
+		st.NextTry = now.Add(ddnsEvery) // asked again in a minute, not at once
 	}
 	c.save()
 	c.nudge()
@@ -649,6 +657,7 @@ type ddnsFamilyStatus struct {
 	PublishedAt *time.Time `json:"publishedAt,omitempty"`
 	Result      string     `json:"result,omitempty"`
 	Error       string     `json:"error,omitempty"`
+	Message     string     `json:"message,omitempty"`
 	At          *time.Time `json:"at,omitempty"`
 }
 
@@ -678,7 +687,7 @@ func (c *ddnsCoordinator) status(ctx context.Context) (ddnsStatus, error) {
 				continue
 			}
 			*f.out = &ddnsFamilyStatus{Source: f.cfg.Source, Current: f.st.Current, Waiting: f.st.Waiting, Published: f.st.Published,
-				PublishedAt: when(f.st.PublishedAt), Result: f.st.Result, Error: f.st.Error, At: when(f.st.At)}
+				PublishedAt: when(f.st.PublishedAt), Result: f.st.Result, Error: f.st.Error, Message: f.st.Message, At: when(f.st.At)}
 			if len(e.Unresolved) > 0 {
 				(*f.out).Waiting = "a secret is unresolved"
 			}

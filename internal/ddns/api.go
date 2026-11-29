@@ -1,6 +1,7 @@
 package ddns
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,7 +10,7 @@ import (
 	"net/netip"
 	"net/url"
 	"strconv"
-	"strings"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/dnsapi"
 )
@@ -28,12 +29,13 @@ func apiSettings(job Job) APISettings {
 }
 
 // refused says an API answer means bad credentials, which no retry fixes.
-func refused(status int) bool {
-	return status == http.StatusUnauthorized || status == http.StatusForbidden
+func refused(err error) bool {
+	var se *dnsapi.StatusError
+	return errors.As(err, &se) && (se.Status == http.StatusUnauthorized || se.Status == http.StatusForbidden)
 }
 
-func apiFailed(provider, what string, status int, err error) Outcome {
-	return failed(fmt.Errorf("%s: %s: %w", provider, what, err), refused(status))
+func apiFailed(provider, what string, err error) Outcome {
+	return failed(fmt.Errorf("%s: %s: %w", provider, what, err), refused(err))
 }
 
 func noZone(provider, host string) Outcome {
@@ -41,8 +43,17 @@ func noZone(provider, host string) Outcome {
 }
 
 // zoneErr is the outcome of a failed zone lookup, a stop answer for bad credentials.
-func zoneErr(err error) Outcome {
-	return failed(err, strings.Contains(err.Error(), "status 401") || strings.Contains(err.Error(), "status 403"))
+func zoneErr(err error) Outcome { return failed(err, refused(err)) }
+
+// others notes the records of the name and family besides the one updated: Andaru never deletes records.
+func others(n int, family string) string {
+	switch {
+	case n < 2:
+		return ""
+	case n == 2:
+		return fmt.Sprintf("1 other %s record left as it is", recordType(family))
+	}
+	return fmt.Sprintf("%d other %s records left as they are", n-1, recordType(family))
 }
 
 type cloudflare struct{}
@@ -67,28 +78,29 @@ func (cloudflare) Update(ctx context.Context, n *Net, job Job, due, _ map[string
 			} `json:"result"`
 		}
 		q := url.Values{"type": {recordType(family)}, "name": {job.Hostname}}
-		if status, err := dnsapi.Call(ctx, client, http.MethodGet, records+"?"+q.Encode(), dnsapi.Bearer(token), nil, &found); err != nil {
-			return apiFailed("cloudflare", "find the record", status, err)
+		if _, err := dnsapi.Call(ctx, client, http.MethodGet, records+"?"+q.Encode(), dnsapi.Bearer(token), nil, &found); err != nil {
+			return apiFailed("cloudflare", "find the record", err)
 		}
+		note := others(len(found.Result), family)
 		for _, r := range found.Result {
 			if same(r.Content, a) {
-				return Outcome{OK: true, Unchanged: true}
+				return Outcome{OK: true, Unchanged: true, Message: note}
 			}
 		}
 		if len(found.Result) > 0 {
-			status, err := dnsapi.Call(ctx, client, http.MethodPatch, records+"/"+url.PathEscape(found.Result[0].ID), dnsapi.Bearer(token),
+			_, err := dnsapi.Call(ctx, client, http.MethodPatch, records+"/"+url.PathEscape(found.Result[0].ID), dnsapi.Bearer(token),
 				map[string]any{"content": a.String()}, nil)
 			if err != nil {
-				return apiFailed("cloudflare", "update the record", status, err)
+				return apiFailed("cloudflare", "update the record", err)
 			}
-			return Outcome{OK: true}
+			return Outcome{OK: true, Message: note}
 		}
 		create := map[string]any{"type": recordType(family), "name": job.Hostname, "content": a.String(), "ttl": max(s.TTL, 1)}
 		if s.Proxied != nil {
 			create["proxied"] = *s.Proxied
 		}
-		if status, err := dnsapi.Call(ctx, client, http.MethodPost, records, dnsapi.Bearer(token), create, nil); err != nil {
-			return apiFailed("cloudflare", "create the record", status, err)
+		if _, err := dnsapi.Call(ctx, client, http.MethodPost, records, dnsapi.Bearer(token), create, nil); err != nil {
+			return apiFailed("cloudflare", "create the record", err)
 		}
 		return Outcome{OK: true}
 	})
@@ -117,27 +129,65 @@ func (hetzner) Update(ctx context.Context, n *Net, job Job, due, _ map[string]ne
 			} `json:"rrset"`
 		}
 		status, err := dnsapi.Call(ctx, client, http.MethodGet, rrset, dnsapi.Bearer(token), nil, &found)
+		what, action, body := "update the record", "/actions/set_records", map[string]any{"records": []map[string]string{{"value": a.String()}}}
 		switch {
 		case status == http.StatusNotFound:
-			body := map[string]any{"records": []map[string]string{{"value": a.String()}}}
+			what, action = "create the record", "/actions/add_records"
 			if s.TTL > 0 {
 				body["ttl"] = s.TTL
 			}
-			if status, err := dnsapi.Call(ctx, client, http.MethodPost, rrset+"/actions/add_records", dnsapi.Bearer(token), body, nil); err != nil {
-				return apiFailed("hetzner", "create the record", status, err)
-			}
-			return Outcome{OK: true}
 		case err != nil:
-			return apiFailed("hetzner", "find the record", status, err)
+			return apiFailed("hetzner", "find the record", err)
 		case len(found.RRSet.Records) == 1 && same(found.RRSet.Records[0].Value, a):
 			return Outcome{OK: true, Unchanged: true}
 		}
-		if status, err := dnsapi.Call(ctx, client, http.MethodPost, rrset+"/actions/set_records", dnsapi.Bearer(token),
-			map[string]any{"records": []map[string]string{{"value": a.String()}}}, nil); err != nil {
-			return apiFailed("hetzner", "update the record", status, err)
+		var answer struct {
+			Action hetznerAction `json:"action"`
+		}
+		if _, err := dnsapi.Call(ctx, client, http.MethodPost, rrset+action, dnsapi.Bearer(token), body, &answer); err != nil {
+			return apiFailed("hetzner", what, err)
+		}
+		if err := answer.Action.wait(ctx, client, base, token); err != nil {
+			return apiFailed("hetzner", what, err)
 		}
 		return Outcome{OK: true}
 	})
+}
+
+// hetznerPoll is how often a running Hetzner action is asked for again.
+var hetznerPoll = time.Second
+
+// hetznerAction is what Hetzner answers a change with: it is done once its status is success.
+type hetznerAction struct {
+	ID     int64  `json:"id"`
+	Status string `json:"status"`
+	Error  struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// wait asks for a running action until it succeeds or fails, or ctx ends.
+func (a hetznerAction) wait(ctx context.Context, client *http.Client, base, token string) error {
+	for {
+		switch a.Status {
+		case "success":
+			return nil
+		case "error":
+			return fmt.Errorf("the action failed: %s", snippet(a.Error.Message))
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the action is still %s: %w", cmp.Or(a.Status, "running"), ctx.Err())
+		case <-time.After(hetznerPoll):
+		}
+		var out struct {
+			Action hetznerAction `json:"action"`
+		}
+		if _, err := dnsapi.Call(ctx, client, http.MethodGet, fmt.Sprintf("%s/actions/%d", base, a.ID), dnsapi.Bearer(token), nil, &out); err != nil {
+			return err
+		}
+		a = out.Action
+	}
 }
 
 type digitalocean struct{}
@@ -162,28 +212,29 @@ func (digitalocean) Update(ctx context.Context, n *Net, job Job, due, _ map[stri
 			} `json:"domain_records"`
 		}
 		q := url.Values{"type": {recordType(family)}, "name": {job.Hostname}}
-		if status, err := dnsapi.Call(ctx, client, http.MethodGet, records+"?"+q.Encode(), dnsapi.Bearer(token), nil, &found); err != nil {
-			return apiFailed("digitalocean", "find the record", status, err)
+		if _, err := dnsapi.Call(ctx, client, http.MethodGet, records+"?"+q.Encode(), dnsapi.Bearer(token), nil, &found); err != nil {
+			return apiFailed("digitalocean", "find the record", err)
 		}
+		note := others(len(found.Records), family)
 		for _, r := range found.Records {
 			if same(r.Data, a) {
-				return Outcome{OK: true, Unchanged: true}
+				return Outcome{OK: true, Unchanged: true, Message: note}
 			}
 		}
 		if len(found.Records) > 0 {
-			status, err := dnsapi.Call(ctx, client, http.MethodPatch, records+"/"+strconv.FormatInt(found.Records[0].ID, 10), dnsapi.Bearer(token),
+			_, err := dnsapi.Call(ctx, client, http.MethodPatch, records+"/"+strconv.FormatInt(found.Records[0].ID, 10), dnsapi.Bearer(token),
 				map[string]any{"type": recordType(family), "data": a.String()}, nil)
 			if err != nil {
-				return apiFailed("digitalocean", "update the record", status, err)
+				return apiFailed("digitalocean", "update the record", err)
 			}
-			return Outcome{OK: true}
+			return Outcome{OK: true, Message: note}
 		}
 		create := map[string]any{"type": recordType(family), "name": relativeOr(job.Hostname, domain, "@"), "data": a.String()}
 		if s.TTL > 0 {
 			create["ttl"] = s.TTL
 		}
-		if status, err := dnsapi.Call(ctx, client, http.MethodPost, records, dnsapi.Bearer(token), create, nil); err != nil {
-			return apiFailed("digitalocean", "create the record", status, err)
+		if _, err := dnsapi.Call(ctx, client, http.MethodPost, records, dnsapi.Bearer(token), create, nil); err != nil {
+			return apiFailed("digitalocean", "create the record", err)
 		}
 		return Outcome{OK: true}
 	})
@@ -214,37 +265,41 @@ func (porkbun) Update(ctx context.Context, n *Net, job Job, due, _ map[string]ne
 		var found struct {
 			Status  string `json:"status"`
 			Records []struct {
+				ID      string `json:"id"`
 				Content string `json:"content"`
 				TTL     string `json:"ttl"`
 			} `json:"records"`
 		}
-		if status, err := dnsapi.Call(ctx, client, http.MethodPost, base+"/dns/retrieveByNameType"+byName, nil, keys(nil), &found); err != nil || found.Status != "SUCCESS" {
-			return apiFailed("porkbun", "find the record", status, cmpErr(err))
+		if _, err := dnsapi.Call(ctx, client, http.MethodPost, base+"/dns/retrieveByNameType"+byName, nil, keys(nil), &found); err != nil || found.Status != "SUCCESS" {
+			return apiFailed("porkbun", "find the record", cmpErr(err))
 		}
+		note := others(len(found.Records), family)
 		for _, r := range found.Records {
 			if same(r.Content, a) {
-				return Outcome{OK: true, Unchanged: true}
+				return Outcome{OK: true, Unchanged: true, Message: note}
 			}
 		}
 		var answer struct {
 			Status string `json:"status"`
 		}
 		if len(found.Records) > 0 {
-			edit := map[string]any{"content": a.String()}
-			if ttl := found.Records[0].TTL; ttl != "" {
-				edit["ttl"] = ttl
+			// By ID: editByNameType would set every record of the name and type.
+			r := found.Records[0]
+			edit := map[string]any{"name": sub, "type": recordType(family), "content": a.String()}
+			if r.TTL != "" {
+				edit["ttl"] = r.TTL
 			}
-			if status, err := dnsapi.Call(ctx, client, http.MethodPost, base+"/dns/editByNameType"+byName, nil, keys(edit), &answer); err != nil || answer.Status != "SUCCESS" {
-				return apiFailed("porkbun", "update the record", status, cmpErr(err))
+			if _, err := dnsapi.Call(ctx, client, http.MethodPost, base+"/dns/edit/"+url.PathEscape(domain)+"/"+url.PathEscape(r.ID), nil, keys(edit), &answer); err != nil || answer.Status != "SUCCESS" {
+				return apiFailed("porkbun", "update the record", cmpErr(err))
 			}
-			return Outcome{OK: true}
+			return Outcome{OK: true, Message: note}
 		}
 		create := map[string]any{"name": sub, "type": recordType(family), "content": a.String(), "ttl": "600"}
 		if s.TTL > 0 {
 			create["ttl"] = strconv.Itoa(s.TTL)
 		}
-		if status, err := dnsapi.Call(ctx, client, http.MethodPost, base+"/dns/create/"+url.PathEscape(domain), nil, keys(create), &answer); err != nil || answer.Status != "SUCCESS" {
-			return apiFailed("porkbun", "create the record", status, cmpErr(err))
+		if _, err := dnsapi.Call(ctx, client, http.MethodPost, base+"/dns/create/"+url.PathEscape(domain), nil, keys(create), &answer); err != nil || answer.Status != "SUCCESS" {
+			return apiFailed("porkbun", "create the record", cmpErr(err))
 		}
 		return Outcome{OK: true}
 	})

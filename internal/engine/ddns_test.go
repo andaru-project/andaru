@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
 	"log/slog"
 	"net/netip"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -542,5 +542,27 @@ func TestDDNSIdleAndUnchangedWriteNothing(t *testing.T) {
 	c.schedule(context.Background())
 	if _, err := os.Stat(c.path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("an unchanged state was written: %v", err)
+	}
+}
+
+// A waiting outcome is no failure: it raises nothing, keeps the record, and is asked again in a minute. A message
+// shows in the status.
+func TestDDNSWaitingAndMessageOutcomes(t *testing.T) {
+	b := newDDNSBench(t)
+	c := b.coordinator()
+	c.schedule(context.Background())
+	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Waiting: "the request needs the IPv6 address, which is not known yet"})
+	st, _ := c.status(context.Background())
+	if f := st.Entries[0].IPv4; st.Entries[0].Failures != 0 || f.Result != "waiting" || f.Published != "" || f.Message == "" || len(b.notices) != 0 {
+		t.Fatalf("status %+v %+v", st.Entries[0], f)
+	}
+	if wait := c.schedule(context.Background()); wait != ddnsEvery || len(b.take()) != 0 {
+		t.Fatalf("asked again in %s", wait)
+	}
+	b.now = b.now.Add(ddnsEvery)
+	c.schedule(context.Background())
+	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", OK: true, Message: "1 other A record left as it is"})
+	if st, _ := c.status(context.Background()); st.Entries[0].IPv4.Message != "1 other A record left as it is" || st.Entries[0].IPv4.Published != "8.8.8.8" {
+		t.Fatalf("status %+v", st.Entries[0].IPv4)
 	}
 }

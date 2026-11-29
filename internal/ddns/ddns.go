@@ -4,7 +4,9 @@
 package ddns
 
 import (
+	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +14,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -89,6 +92,10 @@ type Outcome struct {
 	Error     string `json:"error,omitempty"`
 	// Stop says the answer means the entry must not be tried again until it changes: bad credentials, an unknown host.
 	Stop bool `json:"stop,omitempty"`
+	// Waiting says why nothing was sent: the request needs an address the job does not have. It is no failure.
+	Waiting string `json:"waiting,omitempty"`
+	// Message notes what an OK outcome left as it was, such as the name's other records.
+	Message string `json:"message,omitempty"`
 }
 
 // Net is how the providers reach the network.
@@ -143,8 +150,9 @@ const maxAnswer = 64 << 10
 func Run(ctx context.Context, n *Net, job Job) Result {
 	r := Result{Request: job.ID}
 	p, ok := providers[job.Provider]
+	forms := secretForms(job)
 	set := func(family string, o Outcome) {
-		o.Error = redact(o.Error, job.Secrets)
+		o.Error = redact(o.Error, forms)
 		if family == IPv4 {
 			r.IPv4 = &o
 		} else {
@@ -216,20 +224,13 @@ func checkOne(ctx context.Context, client *http.Client, family, service string) 
 	if err != nil {
 		return netip.Addr{}, errors.New("not a valid URL")
 	}
-	req.Header.Set("User-Agent", "andaru-outbound")
-	resp, err := client.Do(req)
+	status, text, err := send(client, req, 1024)
 	if err != nil {
-		return netip.Addr{}, unwrapURL(err)
+		return netip.Addr{}, err
 	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1024))
-	if err != nil {
-		return netip.Addr{}, unwrapURL(err)
+	if status != http.StatusOK {
+		return netip.Addr{}, fmt.Errorf("status %d", status)
 	}
-	if resp.StatusCode != http.StatusOK {
-		return netip.Addr{}, fmt.Errorf("status %d", resp.StatusCode)
-	}
-	text := strings.TrimSpace(string(body))
 	if strings.HasPrefix(text, "{") {
 		var v struct {
 			IP string `json:"ip"`
@@ -251,6 +252,22 @@ func checkOne(ctx context.Context, client *http.Client, family, service string) 
 	return a, nil
 }
 
+// send sends req as andaru-outbound and returns the answer's status and trimmed body, up to limit bytes. Its errors
+// hold no URL.
+func send(client *http.Client, req *http.Request, limit int64) (int, string, error) {
+	req.Header.Set("User-Agent", "andaru-outbound")
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, "", unwrapURL(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit))
+	if err != nil {
+		return 0, "", unwrapURL(err)
+	}
+	return resp.StatusCode, strings.TrimSpace(string(body)), nil
+}
+
 // unwrapURL drops the URL from a request's error: it may hold a token.
 func unwrapURL(err error) error {
 	if ue := (*url.Error)(nil); errors.As(err, &ue) {
@@ -259,12 +276,29 @@ func unwrapURL(err error) error {
 	return err
 }
 
-// redact replaces each secret's value in s.
-func redact(s string, secrets map[string]string) string {
-	for _, v := range secrets {
-		if len(v) >= 3 {
-			s = strings.ReplaceAll(s, v, "[redacted]")
+// secretForms are the job's secrets as an answer may echo them: raw, query-, path- and JSON-escaped, and Custom's
+// Basic credentials in base64; longest first, so no shorter form breaks a longer one.
+func secretForms(job Job) []string {
+	var forms []string
+	for _, v := range job.Secrets {
+		if v == "" {
+			continue
 		}
+		j, _ := json.Marshal(v)
+		forms = append(forms, v, url.QueryEscape(v), url.PathEscape(v), string(j[1:len(j)-1]))
+	}
+	var basic struct{ Auth, Username string }
+	if job.Provider == "custom" && json.Unmarshal(job.Settings, &basic) == nil && basic.Auth == "basic" {
+		forms = append(forms, base64.StdEncoding.EncodeToString([]byte(basic.Username+":"+job.Secrets["password"])))
+	}
+	slices.SortFunc(forms, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
+	return slices.Compact(forms)
+}
+
+// redact replaces each of forms in s.
+func redact(s string, forms []string) string {
+	for _, v := range forms {
+		s = strings.ReplaceAll(s, v, "[redacted]")
 	}
 	return s
 }

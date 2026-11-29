@@ -2,10 +2,12 @@ package ddns
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -160,5 +162,20 @@ func TestRunSkipsAFamilyThatIsNotDue(t *testing.T) {
 	r := Run(context.Background(), n, Job{Provider: "cloudflare", IPv4: &Target{Address: "8.8.8.8"}})
 	if r.IPv4 != nil || r.IPv6 != nil {
 		t.Fatalf("result %+v", r)
+	}
+}
+
+// An answer that echoes a secret escaped, or Basic auth's credentials, is redacted too; so is a short secret.
+func TestRunRedactsEscapedSecrets(t *testing.T) {
+	const secret = `a b/"c`
+	basic := base64.StdEncoding.EncodeToString([]byte("me:" + secret))
+	for _, echo := range []string{url.QueryEscape(secret), url.PathEscape(secret), `a b/\"c`, basic, "x"} {
+		f := newFake(t, true, exchange{method: "GET", uri: "/u", status: 500, answer: "echo " + echo})
+		n, _ := f.net("")
+		r := Run(context.Background(), n, Job{Provider: "custom", Secrets: map[string]string{"password": secret, "short": "x"},
+			Settings: settings(t, CustomSettings{URL: f.srv.URL + "/u", Auth: "basic", Username: "me"}), IPv4: &Target{Address: "8.8.8.8", Due: true}})
+		if o := outcome(t, r, IPv4); o.Error != "status 500: echo [redacted]" {
+			t.Fatalf("echo %s: outcome %+v", echo, o)
+		}
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -42,20 +41,12 @@ func duckdnsSend(ctx context.Context, client *http.Client, target string) Outcom
 	if err != nil {
 		return failed(errors.New("duckdns: invalid URL"), false)
 	}
-	req.Header.Set("User-Agent", "andaru-outbound")
-	resp, err := client.Do(req)
-	if err != nil {
-		return failed(fmt.Errorf("duckdns: %w", unwrapURL(err)), false)
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1024))
-	if err != nil {
-		return failed(fmt.Errorf("duckdns: %w", unwrapURL(err)), false)
-	}
-	answer := strings.TrimSpace(string(body))
+	status, answer, err := send(client, req, 1024)
 	switch {
-	case resp.StatusCode != http.StatusOK:
-		return failed(fmt.Errorf("duckdns: status %d", resp.StatusCode), false)
+	case err != nil:
+		return failed(fmt.Errorf("duckdns: %w", err), false)
+	case status != http.StatusOK:
+		return failed(fmt.Errorf("duckdns: status %d", status), false)
 	case answer == "OK":
 		return Outcome{OK: true}
 	case answer == "KO":
