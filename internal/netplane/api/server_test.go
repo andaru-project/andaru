@@ -120,7 +120,7 @@ func newTestServer(t *testing.T, token string) (*Server, *events.Bus) {
 		Bus:               bus,
 		Targets:           []driver.TargetConfig{target},
 		APIToken:          token,
-		TrustIngressProxy: true,
+		TrustIngressProxy: token != "", // without a token, trusting it makes the API ingress-only
 		AllowedHosts:      []string{"example.com"}, // httptest.NewRequest's default Host
 		TrustedOrigins:    []string{"https://netplane.example"},
 		WebFS:             webFS,
@@ -532,7 +532,28 @@ func TestBrowserGuards(t *testing.T) {
 		}
 	}
 
-	// The ingress exemption needs the trusted peer and a Supervisor ingress path.
+	// The ingress exemption needs the trusted peer and a Supervisor ingress path. Without a token, trusting the proxy
+	// makes the API ingress-only: anything else, even on a private name, gets 401, and health no targets.
+	ingress, _ := newTestServer(t, "")
+	ingress.opts.TrustIngressProxy = true
+	for _, path := range []string{"/api/v1/devices", "/api/v1/state"} {
+		req := httptest.NewRequest("GET", path, nil)
+		req.Host = "192.0.2.10:8099"
+		req.RemoteAddr = "172.30.32.9:40000" // on the hassio network, not the proxy
+		req.Header.Set("X-Ingress-Path", "/api/hassio_ingress/abc")
+		rec := httptest.NewRecorder()
+		ingress.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("ingress-only %s from another peer: got %d, want 401", path, rec.Code)
+		}
+	}
+	req = httptest.NewRequest("GET", "/api/v1/health", nil)
+	req.Host = "192.0.2.10:8099"
+	rec = httptest.NewRecorder()
+	ingress.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "targets") {
+		t.Errorf("ingress-only health: %d %s", rec.Code, rec.Body.String())
+	}
 	for path, want := range map[string]int{"/api/hassio_ingress/abc": http.StatusOK, "": http.StatusMisdirectedRequest} {
 		req := httptest.NewRequest("GET", "/api/v1/devices", nil)
 		req.Host = "evil.example.net"
@@ -541,7 +562,7 @@ func TestBrowserGuards(t *testing.T) {
 			req.Header.Set("X-Ingress-Path", path)
 		}
 		rec := httptest.NewRecorder()
-		open.ServeHTTP(rec, req)
+		ingress.ServeHTTP(rec, req)
 		if rec.Code != want {
 			t.Errorf("trusted peer with ingress path %q: got %d, want %d", path, rec.Code, want)
 		}

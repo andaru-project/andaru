@@ -103,7 +103,8 @@ func runServe(args []string) error {
 	if *dbPath != "" {
 		cfg.Server.DBPath = *dbPath
 	}
-	if cfg.Server.ResolvedAPIToken == "" && !*allowUnauth && !isLoopbackListen(cfg.Server.Listen) {
+	// Without a token, a trusted ingress proxy is all the API answers (the add-on's default), so any listen is safe.
+	if cfg.Server.ResolvedAPIToken == "" && !*allowUnauth && !cfg.Server.TrustIngressProxy && !isLoopbackListen(cfg.Server.Listen) {
 		return fmt.Errorf("refusing to serve unauthenticated API on non-loopback address %q (set %s, bind loopback, or pass -allow-unauthenticated)", cfg.Server.Listen, config.TokenEnv)
 	}
 

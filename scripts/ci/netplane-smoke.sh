@@ -3,7 +3,8 @@
 # the API with cmd/netplane/netplane.example.yaml as its config (made for a container, as the README makes it: no
 # trust in Home Assistant's ingress proxy), and that a new container finds the first one's database on the volume.
 # Given HA_IMAGE, it checks the Home Assistant add-on's image too: its labels, and that it serves as Supervisor runs
-# it, with the token in /data/options.json and no netplane.yaml.
+# it: with the manifest's default options (no token: only the ingress proxy may use the API) and no netplane.yaml,
+# then with a token and the config file the options name.
 # Run it from the repository root. The example's targets are unreachable documentation addresses: their polls fail,
 # which this does not check.
 #   netplane-smoke.sh IMAGE VERSION [HA_IMAGE]   (ENGINE=docker to use docker instead of podman)
@@ -100,9 +101,21 @@ echo "netplane-smoke: $image $version passed"
 [ -n "$ha" ] || exit 0
 
 labels=$("$engine" image inspect --format '{{index .Config.Labels "io.hass.type"}} {{index .Config.Labels "io.hass.version"}} {{index .Config.Labels "io.hass.arch"}}' "$ha")
-case $labels in "addon $version amd64" | "addon $version aarch64") ;; *) fail "$ha: io.hass labels are '$labels'" ;; esac
+arch=$("$engine" image inspect --format '{{.Architecture}}' "$ha")
+[ "$arch" = arm64 ] && arch=aarch64
+[ "$labels" = "addon $version $arch" ] || fail "$ha: io.hass labels are '$labels', not 'addon $version $arch'"
 mkdir "$work/ha"
-printf '{"config_file":"/config/netplane.yaml","api_token":"%s","secrets":[]}\n' "$token" >"$work/ha/options.json"
+# The manifest's defaults: no token, no config. It serves, and its API answers only the ingress proxy.
+printf '{"config_file":"/config/netplane.yaml","api_token":"","secrets":[]}\n' >"$work/ha/options.json"
 serve "$ha" -v "$work/ha:/data:Z"
+code=$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/state")
+[ "$code" = 401 ] || fail "$ha: without a token, GET /api/v1/state from outside the ingress proxy answers $code, not 401"
+# A token and the config the options name, with its secrets from the options.
+# shellcheck disable=SC2016 # literal ${NAME} references, not expansions
+secrets=$(grep -o '\${[A-Z0-9_]*}' cmd/netplane/netplane.example.yaml | tr -d '${}' | sort -u | grep -vx NETPLANE_API_TOKEN |
+	sed 's/.*/{"name":"&","value":"dummy"}/' | paste -sd, -)
+printf '{"config_file":"/config/netplane.yaml","api_token":"%s","secrets":[%s]}\n' "$token" "$secrets" >"$work/ha/options.json"
+serve "$ha" -v "$work/ha:/data:Z" -v "$work/netplane.yaml:/config/netplane.yaml:ro,Z"
 check
+"$engine" logs "$name" 2>&1 | grep -q 'targets=[1-9]' || fail "$ha: the config the options name was not read"
 echo "netplane-smoke: $ha $version passed"

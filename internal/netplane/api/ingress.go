@@ -110,12 +110,13 @@ func (s *Server) withIngress(next http.Handler) http.Handler {
 	})
 }
 
-// withAuth enforces bearer token authentication on /api/v1/* when APIToken is configured.
+// withAuth enforces bearer token authentication on /api/v1/* when APIToken is configured, and
+// ingress-only access without one while the ingress proxy is trusted.
 // Health checks remain readable; Home Assistant Ingress requests are trusted only when both
 // the peer IP matches trustedIngress CIDRs AND a valid X-Ingress-Path header is present.
 func (s *Server) withAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.opts.APIToken == "" || !strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api/v1/health" {
+		if s.opts.APIToken == "" && !s.ingressOnly() || !strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api/v1/health" {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -133,12 +134,23 @@ func (s *Server) fromIngressProxy(r *http.Request) bool {
 	return s.isTrustedIngressPeer(r.RemoteAddr) && sanitizeIngressPath(r.Header.Get("X-Ingress-Path")) != ""
 }
 
-// authenticated reports whether r may use token-protected routes: no token is configured,
-// it comes from the trusted ingress proxy, or it carries the token.
+// authenticated reports whether r may use token-protected routes: it comes from the trusted
+// ingress proxy, it carries the token, or neither a token nor ingress-only access is configured.
 func (s *Server) authenticated(r *http.Request) bool {
-	return s.opts.APIToken == "" ||
-		s.fromIngressProxy(r) ||
-		s.validToken(r)
+	switch {
+	case s.fromIngressProxy(r):
+		return true
+	case s.opts.APIToken != "":
+		return s.validToken(r)
+	default:
+		return !s.ingressOnly()
+	}
+}
+
+// ingressOnly says the API answers only the trusted ingress proxy: no token is configured, but
+// the proxy is trusted, as a Home Assistant add-on left without a token is (its UI is ingress).
+func (s *Server) ingressOnly() bool {
+	return s.opts.APIToken == "" && s.opts.TrustIngressProxy // with no trusted peer parsed, nothing is let in
 }
 
 // validToken accepts the API token as a Bearer Authorization header or, for the browser UI,

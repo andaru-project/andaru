@@ -53,7 +53,9 @@ host with SELinux enforcing (Fedora, RHEL, CoreOS), mount the config with `:ro,Z
 The add-on in `andaru-project/netplane` runs `ghcr.io/andaru-project/netplane-ha`, built from this Containerfile's
 `ha` target (`podman build --target ha …`): the same binary on Alpine, run as root as Supervisor runs add-ons, by
 `ha-run.sh`. That script reads the add-on's options from `/data/options.json` (`api_token`, `secrets`, `config_file`)
-and starts without targets until the config file exists. Each release publishes and signs it beside this image.
+and starts without targets until the config file exists. With no `api_token`, the add-on's default, the API answers
+only Home Assistant's ingress proxy. Each release publishes and signs it beside this image. A new GHCR package is
+private: make `netplane-ha` public once, after its first release, so Supervisor can pull it.
 
 ## Verify
 
@@ -73,9 +75,12 @@ From the repository root:
 
 ```sh
 podman build -f packaging/netplane/Containerfile --build-arg VERSION=0.0.0-dev -t netplane:dev .
-sh scripts/ci/netplane-smoke.sh netplane:dev 0.0.0-dev   # ENGINE=docker to use docker
+podman build -f packaging/netplane/Containerfile --target ha --build-arg VERSION=0.0.0-dev -t netplane-ha:dev .
+sh scripts/ci/netplane-smoke.sh netplane:dev 0.0.0-dev netplane-ha:dev   # ENGINE=docker to use docker
 ```
 
 The smoke test runs the image with the example config, made as above, and a token. It fetches the app and
 `/api/v1/state`, checks that it refuses to start with no token configured, that its database is on the volume, and
-that a new container starts on that volume. CI runs it on every pull request.
+that a new container starts on that volume. Given the add-on's image, it checks its labels and runs it as Supervisor
+does: with the default options and no config (the API refuses anything but the ingress proxy), then with a token and
+the config. CI runs it on every pull request.
