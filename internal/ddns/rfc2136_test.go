@@ -23,14 +23,7 @@ func updateServer(t *testing.T, key, secret string, rcode int, opts ...serverOpt
 	if len(opts) > 0 {
 		o = opts[0]
 	}
-	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	l, err := net.Listen("tcp", pc.LocalAddr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
+	pc, l := listenPair(t)
 	var mu sync.Mutex
 	var msgs []*dns.Msg
 	handler := dns.HandlerFunc(func(w dns.ResponseWriter, m *dns.Msg) {
@@ -174,4 +167,23 @@ func TestRFC2136StopsOnAKeyNotInBase64(t *testing.T) {
 	if o := rfc2136Run(t, RFC2136Settings{Server: "127.0.0.1", Port: 1, Zone: "example.com", KeyName: "ddns-key"}, "not base64!"); o.OK || !o.Stop || o.Error != "rfc2136: the TSIG key is not in base64" {
 		t.Fatalf("outcome %+v", o)
 	}
+}
+
+// listenPair binds UDP and TCP on one free port, as a DNS server does. The port UDP gets may be taken for TCP by
+// another test, so a collision tries another port.
+func listenPair(t *testing.T) (net.PacketConn, net.Listener) {
+	t.Helper()
+	for range 20 {
+		pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		l, err := net.Listen("tcp", pc.LocalAddr().String())
+		if err == nil {
+			return pc, l
+		}
+		pc.Close()
+	}
+	t.Fatal("no port free for both UDP and TCP")
+	return nil, nil
 }
