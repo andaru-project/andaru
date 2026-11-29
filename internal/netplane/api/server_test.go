@@ -120,7 +120,7 @@ func newTestServer(t *testing.T, token string) (*Server, *events.Bus) {
 		Bus:               bus,
 		Targets:           []driver.TargetConfig{target},
 		APIToken:          token,
-		TrustIngressProxy: token != "", // without a token, trusting it makes the API ingress-only
+		TrustIngressProxy: true,
 		AllowedHosts:      []string{"example.com"}, // httptest.NewRequest's default Host
 		TrustedOrigins:    []string{"https://netplane.example"},
 		WebFS:             webFS,
@@ -532,10 +532,10 @@ func TestBrowserGuards(t *testing.T) {
 		}
 	}
 
-	// The ingress exemption needs the trusted peer and a Supervisor ingress path. Without a token, trusting the proxy
-	// makes the API ingress-only: anything else, even on a private name, gets 401, and health no targets.
+	// The ingress exemption needs the trusted peer and a Supervisor ingress path. Ingress-only, the add-on's mode
+	// without a token, refuses anything else, even on a private name, and health shows no targets.
 	ingress, _ := newTestServer(t, "")
-	ingress.opts.TrustIngressProxy = true
+	ingress.opts.IngressOnly = true
 	for _, path := range []string{"/api/v1/devices", "/api/v1/state"} {
 		req := httptest.NewRequest("GET", path, nil)
 		req.Host = "192.0.2.10:8099"

@@ -40,6 +40,7 @@ type Options struct {
 	Targets             []driver.TargetConfig
 	APIToken            string
 	TrustIngressProxy   bool
+	IngressOnly         bool // without APIToken: the API answers only the trusted ingress proxy
 	TrustedIngressCIDRs []string
 	AllowedHosts        []string // extra Host names accepted without an API token
 	TrustedOrigins      []string // extra origins allowed to send writes, as browsers serialize them

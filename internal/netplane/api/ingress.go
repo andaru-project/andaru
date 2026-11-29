@@ -111,7 +111,7 @@ func (s *Server) withIngress(next http.Handler) http.Handler {
 }
 
 // withAuth enforces bearer token authentication on /api/v1/* when APIToken is configured, and
-// ingress-only access without one while the ingress proxy is trusted.
+// ingress-only access when IngressOnly is set.
 // Health checks remain readable; Home Assistant Ingress requests are trusted only when both
 // the peer IP matches trustedIngress CIDRs AND a valid X-Ingress-Path header is present.
 func (s *Server) withAuth(next http.Handler) http.Handler {
@@ -121,7 +121,11 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 			return
 		}
 		if !s.authenticated(r) {
-			writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "valid bearer token required")
+			msg := "valid bearer token required"
+			if s.ingressOnly() {
+				msg = "this server answers only Home Assistant's ingress proxy; set an API token for direct access"
+			}
+			writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", msg)
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -147,10 +151,10 @@ func (s *Server) authenticated(r *http.Request) bool {
 	}
 }
 
-// ingressOnly says the API answers only the trusted ingress proxy: no token is configured, but
-// the proxy is trusted, as a Home Assistant add-on left without a token is (its UI is ingress).
+// ingressOnly says the API answers only the trusted ingress proxy, as a Home Assistant add-on
+// left without a token does (its UI is ingress); with no trusted peer, nothing is let in.
 func (s *Server) ingressOnly() bool {
-	return s.opts.APIToken == "" && s.opts.TrustIngressProxy // with no trusted peer parsed, nothing is let in
+	return s.opts.APIToken == "" && s.opts.IngressOnly
 }
 
 // validToken accepts the API token as a Bearer Authorization header or, for the browser UI,

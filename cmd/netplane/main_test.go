@@ -15,3 +15,19 @@ func TestIsLoopbackListen(t *testing.T) {
 		}
 	}
 }
+
+func TestIngressOnlyMode(t *testing.T) {
+	for _, c := range []struct {
+		token, ha   string
+		allow, want bool
+	}{
+		{"", "/data/options.json", false, true},
+		{"tok", "/data/options.json", false, false},
+		{"", "/data/options.json", true, false},
+		{"", "", false, false}, // standalone: refused on a public listen, open on loopback, as before
+	} {
+		if got := ingressOnlyMode(c.token, c.ha, c.allow); got != c.want {
+			t.Errorf("ingressOnlyMode(%q, %q, %v) = %v", c.token, c.ha, c.allow, got)
+		}
+	}
+}

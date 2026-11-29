@@ -103,8 +103,12 @@ func runServe(args []string) error {
 	if *dbPath != "" {
 		cfg.Server.DBPath = *dbPath
 	}
-	// Without a token, a trusted ingress proxy is all the API answers (the add-on's default), so any listen is safe.
-	if cfg.Server.ResolvedAPIToken == "" && !*allowUnauth && !cfg.Server.TrustIngressProxy && !isLoopbackListen(cfg.Server.Listen) {
+	// The add-on left without a token, its default, serves Home Assistant's ingress proxy alone, so any listen is safe.
+	ingressOnly := ingressOnlyMode(cfg.Server.ResolvedAPIToken, *haOptions, *allowUnauth)
+	if ingressOnly && !cfg.Server.TrustIngressProxy {
+		logger.Warn("no API token and the ingress proxy is not trusted: the API answers no one")
+	}
+	if cfg.Server.ResolvedAPIToken == "" && !*allowUnauth && !ingressOnly && !isLoopbackListen(cfg.Server.Listen) {
 		return fmt.Errorf("refusing to serve unauthenticated API on non-loopback address %q (set %s, bind loopback, or pass -allow-unauthenticated)", cfg.Server.Listen, config.TokenEnv)
 	}
 
@@ -151,6 +155,7 @@ func runServe(args []string) error {
 		Targets:             cfg.Targets,
 		APIToken:            cfg.Server.ResolvedAPIToken,
 		TrustIngressProxy:   cfg.Server.TrustIngressProxy,
+		IngressOnly:         ingressOnly,
 		TrustedIngressCIDRs: cfg.Server.TrustedIngressCIDRs,
 		AllowedHosts:        cfg.Server.AllowedHosts,
 		TrustedOrigins:      cfg.Server.TrustedOrigins,
@@ -221,4 +226,10 @@ func isLoopbackListen(addr string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+// ingressOnlyMode says the API answers only the ingress proxy: a Home Assistant add-on (its options given) without a
+// token, unless an unauthenticated API was asked for.
+func ingressOnlyMode(token, haOptions string, allowUnauth bool) bool {
+	return token == "" && haOptions != "" && !allowUnauth
 }

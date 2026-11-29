@@ -115,7 +115,10 @@ code=$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/state")
 secrets=$(grep -o '\${[A-Z0-9_]*}' cmd/netplane/netplane.example.yaml | tr -d '${}' | sort -u | grep -vx NETPLANE_API_TOKEN |
 	sed 's/.*/{"name":"&","value":"dummy"}/' | paste -sd, -)
 printf '{"config_file":"/config/netplane.yaml","api_token":"%s","secrets":[%s]}\n' "$token" "$secrets" >"$work/ha/options.json"
-serve "$ha" -v "$work/ha:/data:Z" -v "$work/netplane.yaml:/config/netplane.yaml:ro,Z"
+# The example as it is: it trusts the ingress proxy, as the add-on's config does. The proxy's path itself is the
+# API tests' (internal/netplane/api): no container here can be 172.30.32.2.
+cp cmd/netplane/netplane.example.yaml "$work/addon.yaml" && chmod 0644 "$work/addon.yaml"
+serve "$ha" -v "$work/ha:/data:Z" -v "$work/addon.yaml:/config/netplane.yaml:ro,Z"
 check
 "$engine" logs "$name" 2>&1 | grep -q 'targets=[1-9]' || fail "$ha: the config the options name was not read"
 echo "netplane-smoke: $ha $version passed"
