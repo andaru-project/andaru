@@ -8199,6 +8199,9 @@
           },
           "404": {
             "description": "Add-on not found, or it ships none"
+          },
+          "503": {
+            "description": "Release notes unavailable; no body"
           }
         }
       }
