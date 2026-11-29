@@ -4,7 +4,6 @@ package config
 
 import (
 	"encoding/json"
-	"github.com/andaru-project/andaru/internal/render"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 const testTailscaleCatalogManifest = `{
@@ -166,6 +166,9 @@ func TestAddonConfigSecretsZonesBackupAndUninstall(t *testing.T) {
 		t.Fatal("addon secret leaked into core Secrets")
 	}
 	// The renderer accepts the add-on secrets in the shape the realization input carries them.
+	if !strings.Contains(string(in1.Value), `"isSet":true`) {
+		t.Fatalf("realization input no longer carries the secret view: %s", in1.Value)
+	}
 	rendered, err := render.Network(render.Input{Declaration: in1.Value, Secrets: in1.Secrets, AddonSecrets: in1.AddonSecrets, Catalog: in1.Catalog})
 	if err != nil {
 		t.Fatal(err)
