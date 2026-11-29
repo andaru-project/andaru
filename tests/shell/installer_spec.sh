@@ -36,6 +36,45 @@ Describe 'andaru-install'
     End
   End
 
+  Describe 'PPPoE answers'
+    It 'takes 255 bytes'
+      When call ppp_answer "$(printf '%255s' '' | tr ' ' a)"
+      The status should be success
+    End
+    It 'refuses 256 bytes, which pppd would truncate'
+      When call ppp_answer "$(printf '%256s' '' | tr ' ' a)"
+      The status should be failure
+    End
+    It 'counts bytes, not characters'
+      When call ppp_answer "$(printf '%128s' '' | sed 's/ /é/g')"
+      The status should be failure
+    End
+    It 'takes UTF-8 text'
+      When call ppp_answer 'pässwörd 日本'
+      The status should be success
+    End
+    It 'refuses text that is not UTF-8'
+      When call ppp_answer "$(printf 'p\351ss')"
+      The status should be failure
+    End
+    It 'refuses a C1 control character'
+      When call ppp_answer "$(printf 'a\302\205b')"
+      The status should be failure
+    End
+    It 'refuses a newline'
+      When call ppp_answer "$(printf 'a\nb')"
+      The status should be failure
+    End
+    It 'refuses an empty user name'
+      When call ppp_answer ''
+      The status should be failure
+    End
+    It 'refuses a control character'
+      When call ppp_answer "$(printf 'a\tb')"
+      The status should be failure
+    End
+  End
+
   Describe 'IPv4 unicast addresses'
     Parameters
       255.255.255.255 failure
@@ -425,6 +464,13 @@ enp2s0 52:54:00:aa:bb:02'
       When call eval 'seed_json | cmp - "$seeds/dhcp6-advanced-wan.json"'
       The status should be success
     End
+    It 'matches pppoe-wan.json'
+      mgmt_static; serving; M6_MODE=delegated M6_SUBNET=1 M6_RA=unmanaged; k
+      W_MAC=52:54:00:aa:bb:02 W4_MODE=ppp W6_MODE=dhcp6 W6_REQUEST=56 W_PPP_USER=user@isp.example
+      W_PPP_PASSWORD='TEST_ONLY "x" \ #'
+      When call eval 'seed_json | cmp - "$seeds/pppoe-wan.json"'
+      The status should be success
+    End
     It 'matches no-wan.json'
       mgmt_static; serving; k
       When call eval 'seed_json | cmp - "$seeds/no-wan.json"'
@@ -489,6 +535,38 @@ enp2s0 52:54:00:aa:bb:02'
       When call eval 'questions && seed_json | cmp - "$seeds/delegated-management.json"'
       The status should be success
       The contents of file "$work/said" should equal 'Enter 1 to 4 hex digits that fit the /56.'
+    End
+    It 'collects pppoe-wan.json, asking again for a password typed differently'
+      answers sda enp1s0 enp2s0 ppp user@isp.example 'TEST_ONLY "x" \ #' 'TEST_ONLY "x" \' \
+        'TEST_ONLY "x" \ #' 'TEST_ONLY "x" \ #' dhcp6 56 no static 192.168.1.1/24 yes 192.168.1.100 192.168.1.199 \
+        yes delegated 1 unmanaged paste "$ed25519" yes sda
+      When call eval 'questions && seed_json | cmp - "$seeds/pppoe-wan.json"'
+      The status should be success
+      The contents of file "$work/said" should equal 'The passwords differ.'
+      The contents of file "$work/ui.log" should include '--passwordbox|PPPoE password|'
+      The contents of file "$work/ui.log" should include 'IPv4 ppp as user@isp.example, IPv6 dhcp6, prefix /56'
+      The contents of file "$work/ui.log" should not include 'TEST_ONLY'
+    End
+    It 'asks again for a password it refuses'
+      answers sda enp1s0 enp2s0 ppp user@isp.example "$(printf 'a\tb')" "$(printf 'a\tb')" '<cancel>'
+      When call questions
+      The status should equal 1
+      The contents of file "$work/said" should start with 'Enter up to 255 bytes'
+    End
+    It 'gives jq the password in its environment, never as an argument'
+      jq() { printf '%s\n' "$@" >>"$work/jq-args"; command jq "$@"; }
+      reset_answers; M_MAC=52:54:00:aa:bb:01 M4_MODE=dhcp M6_MODE=none
+      W_MAC=52:54:00:aa:bb:02 W4_MODE=ppp W6_MODE=none W_PPP_USER=u W_PPP_PASSWORD=TEST_ONLY_secret
+      When call eval 'seed_json | jq -r .wan.pppoe.password'
+      The output should equal TEST_ONLY_secret
+      The contents of file "$work/jq-args" should not include 'TEST_ONLY'
+    End
+    It 'offers no static IPv6 over PPPoE'
+      answers sda enp1s0 enp2s0 ppp user@isp.example secret secret '<cancel>'
+      When call questions
+      The status should equal 1
+      The line 8 of contents of file "$work/ui.log" should equal \
+        "--default-item|dhcp6|--menu|WAN IPv6|20|76|10|dhcp6|DHCPv6, and a delegated prefix if asked for|slaac|SLAAC from the ISP's router advertisements|none|No IPv6|"
     End
     It 'leaves the management port out of the WAN menu'
       answers sda enp1s0 none static 192.168.1.1/24 yes 192.168.1.100 192.168.1.199 yes none paste "$ed25519" yes sda
