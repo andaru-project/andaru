@@ -42,7 +42,7 @@ Key user outcomes:
 | `ipv4`, `ipv6` | Each `{publish, source, …}` (below). An entry publishes at least one family. |
 | `settings` | The provider's own fields (zone, TTL, proxied, server, method and so on), by provider. |
 | `secrets` | The provider's credentials, each a `secretRef` or `secretWrite`, as ACME's DNS-01 credentials are. |
-| `forceAfter` | Days after which an unchanged address is sent again, so providers that expire idle names keep them. Each provider has a default, such as 25 days for the dyndns2 protocol family (pfSense's value), or none where the API has no expiry. 1 to 90. |
+| `forceAfter` | Days after which an unchanged address is sent again, so providers that expire idle names keep them. 1 to 90. Slice 1 has no per-provider default: an entry without it never sends an unchanged address again. A later slice may default the dyndns2 protocol family to 25 days (pfSense's value). |
 
 ### Address sources
 
@@ -62,14 +62,18 @@ Key user outcomes:
 
 **IPv6**, per entry:
 
-- `{"source": "interface", "segment": "<uplink>"}`: the uplink's global address. When it has several, the oldest
-  stable one wins: not temporary, not deprecated, and with the longest valid lifetime as the tie-break.
+- `{"source": "interface", "segment": "<uplink>"}`: the uplink's global address, a stable one: not temporary,
+  deprecated, tentative or failed duplicate address detection, and with a valid lifetime. The published address stays
+  while it is still such an address, so a DHCPv6 address and a SLAAC one do not swap at each router advertisement.
+  Only a new choice ranks them: the oldest wins. `ip -j` shows no address's age, but the kernel lists a scope's
+  addresses newest first, so the oldest is the last listed.
 - `{"source": "host", "segment": "<lan>", "interfaceId": "::10"}`: the LAN segment's current prefix, static or
   `delegated`, with the 64-bit interface ID ORed in. The prefix comes from the same state `andaru ctl prefixes` shows.
   The segment's prefix length must be 64. The entry does not check that the host is up.
 
 A family with no address, such as a WAN still waiting for its lease or a segment whose prefix has not been delegated
-yet, publishes nothing and keeps its record as it is. Its status says why.
+yet, publishes nothing and keeps its record as it is. Its status says why. So does a Custom request that names a
+family with no address: it waits, sends nothing, and is no failure.
 
 ## Providers
 
@@ -113,8 +117,10 @@ Placeholders, in `url`, `headers`, `body` and `success`:
   when the entry publishes both.
 - `{hostname}`, and `{secret.<name>}` for the entry's own secrets.
 
-Each is escaped for where it appears: query-encoded in the URL, raw in a header, and JSON-escaped in a body whose
-`Content-Type` is JSON. pfSense's `%IP%` is accepted as `{ip}`, so its URLs can be copied over as they are.
+Each is escaped for where it appears: path-escaped in the URL's path, query-escaped in its query, raw in a header,
+JSON-escaped in a body whose `Content-Type` is JSON, and form-escaped in one whose `Content-Type` is
+`application/x-www-form-urlencoded`. A `combined` request names the address of every family the entry publishes, or
+of none, for a server that reads the request's source; it reports only the families it carried. pfSense's `%IP%` is accepted as `{ip}`, so its URLs can be copied over as they are.
 
 ## Updates
 
@@ -128,16 +134,20 @@ The engine decides when to update. andaru-outbound sends the requests, as it doe
 2. **Deciding.** An entry is due when an address it publishes differs from the last one the provider accepted, when
    its `forceAfter` has passed, or on **Update now**. The last accepted address and time per family live in the
    engine's state, so a restart sends nothing that is already up to date.
-3. **Sending.** The engine publishes a durable job, `ddns-update/<id>`, with the resolved secrets, as notification
-   deliveries do. andaru-outbound runs it through the provider and answers on `ddns-result/<id>`. The bus grants
-   gain both topics.
-4. **Retrying.** A failed update is retried with outbound's backoff, doubling from 5 seconds to 5 minutes. After 3
-   failures in a row, the engine raises `ddns/<id>`, which links to the entry and needs `configuration.read`.
+3. **Sending.** The engine publishes a job, `ddns-update/<id>`, with the resolved secrets. It is not durable, as
+   ACME orders are not, so no copy of the credentials stays in `bus.db`. andaru-outbound runs it through the provider
+   and answers on `ddns-result/<id>`. The bus grants gain both topics, and add-ons may use neither.
+4. **Retrying.** The engine retries, not andaru-outbound. A job expires after 3 minutes; one that expires unanswered
+   counts as a failure and sends its families again. A failed update is retried with outbound's backoff, doubling
+   from 5 seconds to 5 minutes. After 3 failures in a row, or at once on a stop answer, the engine raises
+   `ddns/<id>`, which links to the entry and needs `configuration.read`. Its text holds no count, so the channels
+   send it once, not at each failure.
 5. **Stopping.** Answers that mean "stop" are not retried until the entry changes: bad credentials, an unknown host,
    and dyndns2's `abuse`, `badagent` and `!donator`. Hammering those gets accounts blocked.
 6. **Update now** is limited to once per 10 seconds per entry, as alias feeds' refresh is.
 
-Disabling or deleting an entry, or turning a family off, leaves the provider's records as they are: Andaru never
+When a name has several records of a family, the first is updated and the others stay as they are; the status says
+how many. Disabling or deleting an entry, or turning a family off, leaves the provider's records as they are: Andaru never
 deletes DNS records it did not create in the same operation.
 
 ## API and UI
