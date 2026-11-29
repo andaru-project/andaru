@@ -99,7 +99,7 @@ From the 2026-11-19 conversation:
 4. **WAN** (optional): which NIC, then one of:
    - DHCP;
    - static, with gateway and DNS servers;
-   - PPPoE, once #77 lands;
+   - PPPoE, with the user name and password from the ISP;
    - or none yet.
 5. **SSH key** (optional): one public key, pasted or read from the boot medium.
 6. **Review:** the installer shows the answers and the warnings, and asks for confirmation. Then it:

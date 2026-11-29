@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
@@ -57,6 +58,7 @@ func TestInstallSeedFixturesAddressing(t *testing.T) {
 				continue
 			}
 			checkSeedAnswers(t, f+": "+port, p["addressing"].(map[string]any))
+			checkSeedPPPoE(t, f+": "+port, p)
 		}
 	}
 }
@@ -85,6 +87,27 @@ func checkSeedAnswers(t *testing.T, where string, a map[string]any) {
 	}
 	if d, ok := a["dns"].(map[string]any); ok {
 		validateDNSList(where+" dns", &dns{Servers: asStrings(d["servers"]), SearchDomains: asStrings(d["searchDomains"])}, func(path, msg string) { t.Errorf("%s: %s", path, msg) })
+	}
+}
+
+// checkSeedPPPoE holds a port's pppoe object to the pppoe link's username bounds and a secret's set value's: present
+// exactly when IPv4 is ppp, as the validator pairs the mode with the link kind.
+func checkSeedPPPoE(t *testing.T, where string, port map[string]any) {
+	t.Helper()
+	ppp := port["addressing"].(map[string]any)["ipv4"].(map[string]any)["mode"] == "ppp"
+	raw, present := port["pppoe"]
+	if present != ppp {
+		t.Errorf("%s: pppoe present is %v, IPv4 ppp is %v", where, present, ppp)
+		return
+	}
+	if !present {
+		return
+	}
+	o, _ := raw.(map[string]any)
+	user, _ := o["username"].(string)
+	password, _ := o["password"].(string)
+	if n := utf8.RuneCountInString(user); len(o) != 2 || n < 1 || n > 256 || password == "" || utf8.RuneCountInString(password) > 8192 {
+		t.Errorf("%s: pppoe %v is not a username of 1 to 256 characters and a password of 1 to 8192", where, o)
 	}
 }
 

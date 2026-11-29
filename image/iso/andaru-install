@@ -155,6 +155,13 @@ ip6_local() (
 	addr=${1%/*} len=${1##*/}
 	[ "$addr" != "$1" ] && number "$len" 1 128 && ip6_unicast "$addr"
 )
+# ppp_answer TEXT MAX: 1 to MAX characters (the schema's bounds), none of them control characters.
+ppp_answer() {
+	[ -n "$1" ] && [ "${#1}" -le "$2" ] && ! printf '%s' "$1" | LC_ALL=C grep -q '[[:cntrl:]]'
+}
+ppp_username() {
+	ppp_answer "$1" 256
+}
 # dns_servers LIST: one to eight space-separated servers, IPv4 or IPv6, none link-local, none twice.
 dns_servers() (
 	set -f
@@ -367,12 +374,13 @@ nic_mac() {
 
 # seed_json prints the seed from the answers, with jq: never by string concatenation.
 seed_json() {
-	jq -n --arg mmac "$M_MAC" --arg m4 "$M4_MODE" --arg m4a "$M4_ADDR" --arg ds "$DHCP_START" --arg de "$DHCP_END" \
+	# The password goes in jq's environment, not its arguments, which the process list shows.
+	PPP_PASSWORD=$W_PPP_PASSWORD jq -n --arg mmac "$M_MAC" --arg m4 "$M4_MODE" --arg m4a "$M4_ADDR" --arg ds "$DHCP_START" --arg de "$DHCP_END" \
 		--arg sdns "$SERVE_DNS" --arg m6 "$M6_MODE" --arg m6a "$M6_ADDR" --arg sub "$M6_SUBNET" --arg ra "$M6_RA" \
 		--arg wmac "$W_MAC" --arg w4 "$W4_MODE" --arg w4a "$W4_ADDR" --arg w4g "$W4_GW" --arg w6 "$W6_MODE" \
 		--arg w6a "$W6_ADDR" --arg w6g "$W6_GW" --arg rpl "$W6_REQUEST" --arg po "$W6_PREFIX_ONLY" \
 		--arg wr "$W6_WITHOUT_RA" --arg sr "$W6_SEND_RELEASE" --arg duid "$W6_DUID" --arg wdns "$W_DNS" \
-		--arg kt "$KEY_TYPE" --arg kb "$KEY_BLOB" --arg kc "$KEY_COMMENT" '
+		--arg kt "$KEY_TYPE" --arg kb "$KEY_BLOB" --arg kc "$KEY_COMMENT" --arg pu "$W_PPP_USER" '
 	def opt($k; $v): if $v == "" then {} else {($k): $v} end;
 	def flag($k; $v): if $v == "" then {} else {($k): ($v == "true")} end;
 	def ip($mode; $addr; $gw): {mode: $mode} + if $mode == "static" then {addresses: [$addr]} + opt("gateway"; $gw) else {} end;
@@ -382,18 +390,19 @@ seed_json() {
 			+ if $ra == "" then {} else {ra: {mode: $ra}} end)}}
 		+ if $m4 == "static" then {serve: ((if $ds == "" then {} else {dhcp: {"start": $ds, "end": $de}} end) + {dns: ($sdns == "true")})} else {} end)}
 	+ (if $wmac == "" then {} else
-		{wan: {mac: $wmac, addressing: ({ipv4: ip($w4; $w4a; $w4g), ipv6: (ip($w6; $w6a; $w6g)
+		{wan: ({mac: $wmac, addressing: ({ipv4: ip($w4; $w4a; $w4g), ipv6: (ip($w6; $w6a; $w6g)
 			+ if $w6 == "dhcp6" then
 				(if $rpl == "" then {} else {requestPrefixLength: ($rpl | tonumber)} end)
 				+ flag("prefixOnly"; $po) + flag("withoutRA"; $wr) + flag("sendRelease"; $sr) + opt("duid"; $duid)
 			else {} end)}
-			+ if $wdns == "" then {} else {dns: {servers: ($wdns | split(" "))}} end)}} end)
+			+ if $wdns == "" then {} else {dns: {servers: ($wdns | split(" "))}} end)}
+			+ if $pu == "" then {} else {pppoe: {username: $pu, password: $ENV.PPP_PASSWORD}} end)} end)
 	+ {sshKeys: (if $kt == "" then [] else [{type: $kt, blob: $kb, comment: $kc}] end)}'
 }
 reset_answers() {
 	DISK='' DISK_NAME='' DISK_LINE='' DISK_SEQ='' DISK_FROM_CMDLINE='' M_NIC='' M_MAC='' M4_MODE='' M4_ADDR='' DHCP_START='' DHCP_END='' SERVE_DNS=''
 	M6_MODE='' M6_ADDR='' M6_SUBNET='' M6_RA='' W_NIC='' W_MAC='' W4_MODE='' W4_ADDR='' W4_GW='' W6_MODE='' W6_ADDR='' W6_GW='' W6_REQUEST=''
-	W6_PREFIX_ONLY='' W6_WITHOUT_RA='' W6_SEND_RELEASE='' W6_DUID='' W_DNS='' KEY_TYPE='' KEY_BLOB='' KEY_COMMENT=''
+	W6_PREFIX_ONLY='' W6_WITHOUT_RA='' W6_SEND_RELEASE='' W6_DUID='' W_DNS='' W_PPP_USER='' W_PPP_PASSWORD='' KEY_TYPE='' KEY_BLOB='' KEY_COMMENT=''
 }
 
 # --- The questions ------------------------------------------------------------------------------------------------
@@ -462,16 +471,40 @@ unique_mac() {
 	say "Another port has $1's MAC address ($2), so Andaru could not tell them apart."
 	return 1
 }
+# ppp_password asks for the PPPoE password twice, hidden, until both match and the answer is one the schema takes.
+ppp_password() {
+	while :; do
+		ppp_first=$(ui --passwordbox "PPPoE password" 10 76) || return 1
+		ppp_again=$(ui --passwordbox "PPPoE password, again" 10 76) || return 1
+		if [ "$ppp_first" != "$ppp_again" ]; then
+			say "The passwords differ."
+		elif ppp_answer "$ppp_first" 8192; then
+			printf '%s\n' "$ppp_first"
+			return 0
+		else
+			say "Enter 1 to 8192 characters, none of them control characters."
+		fi
+	done
+}
 wan_addressing() {
 	[ -n "$W_NIC" ] || return 0
 	while :; do
-		W4_MODE=$(pick "WAN IPv4" dhcp dhcp "Address from the ISP's DHCP server" static "Static address" none "No IPv4") || return 1
-		W4_ADDR='' W4_GW=''
-		if [ "$W4_MODE" = static ]; then
+		W4_MODE=$(pick "WAN IPv4" dhcp dhcp "Address from the ISP's DHCP server" ppp "PPPoE, with a user name and password from the ISP" static "Static address" none "No IPv4") || return 1
+		W4_ADDR='' W4_GW='' W_PPP_USER='' W_PPP_PASSWORD=''
+		case $W4_MODE in
+		static)
 			W4_ADDR=$(ask "WAN IPv4 address and prefix length, such as 203.0.113.2/24" "" ip4_local "That is not a usable IPv4 host address with its prefix length.") || return 1
 			W4_GW=$(ask "WAN IPv4 gateway" "" ip4_unicast "That is not a usable IPv4 address.") || return 1
-		fi
-		W6_MODE=$(pick "WAN IPv6" dhcp6 dhcp6 "DHCPv6, and a delegated prefix if asked for" slaac "SLAAC from the ISP's router advertisements" static "Static address" none "No IPv6") || return 1
+			;;
+		ppp)
+			W_PPP_USER=$(ask "PPPoE user name" "" ppp_username "Enter 1 to 256 characters, none of them control characters.") || return 1
+			W_PPP_PASSWORD=$(ppp_password) || return 1
+			;;
+		esac
+		# Over PPPoE, IPv6 comes from the session: there is no static address to give.
+		set -- dhcp6 "DHCPv6, and a delegated prefix if asked for" slaac "SLAAC from the ISP's router advertisements"
+		[ "$W4_MODE" = ppp ] || set -- "$@" static "Static address"
+		W6_MODE=$(pick "WAN IPv6" dhcp6 "$@" none "No IPv6") || return 1
 		W6_ADDR='' W6_GW='' W6_REQUEST='' W6_PREFIX_ONLY='' W6_WITHOUT_RA='' W6_SEND_RELEASE='' W6_DUID=''
 		case $W6_MODE in
 		static)
@@ -609,7 +642,7 @@ summary() {
 		echo "  DNS not answered"
 	fi
 	if [ -n "$W_NIC" ]; then
-		echo "WAN: $W_NIC ($W_MAC), IPv4 $W4_MODE${W4_ADDR:+ $W4_ADDR}${W4_GW:+ via $W4_GW}, IPv6 $W6_MODE${W6_ADDR:+ $W6_ADDR}${W6_GW:+ via $W6_GW}${W6_REQUEST:+, prefix /$W6_REQUEST}"
+		echo "WAN: $W_NIC ($W_MAC), IPv4 $W4_MODE${W4_ADDR:+ $W4_ADDR}${W4_GW:+ via $W4_GW}${W_PPP_USER:+ as $W_PPP_USER}, IPv6 $W6_MODE${W6_ADDR:+ $W6_ADDR}${W6_GW:+ via $W6_GW}${W6_REQUEST:+, prefix /$W6_REQUEST}"
 		[ -z "$W_DNS" ] || echo "  DNS servers: $W_DNS"
 	else
 		echo "WAN: none yet"
