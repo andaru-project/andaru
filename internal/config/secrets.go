@@ -145,6 +145,7 @@ func checkResolvedReferences(d *declaration) error {
 	}
 	details = append(details, unresolvedWireGuard(d)...)
 	details = append(details, unresolvedIPsec(d)...)
+	details = append(details, unresolvedOpenVPN(d)...)
 	if len(details) != 0 {
 		return &Fault{Code: "VALIDATION_FAILED", Details: details}
 	}
@@ -223,6 +224,12 @@ func heldSecrets(d *declaration) []heldSecret {
 			out = append(out, heldSecret{key: objectKey{"vpn.ipsec", c.ID}, scope: "core", path: fmt.Sprintf("/vpn/ipsec/%d%s", i, s.path), ref: s.ref})
 		}
 	}
+	for i := range d.VPN.OpenVPN {
+		o := &d.VPN.OpenVPN[i]
+		for _, s := range o.secrets() {
+			out = append(out, heldSecret{key: objectKey{"vpn.openvpn", o.ID}, scope: "core", path: fmt.Sprintf("/vpn/openvpn/%d%s", i, s.path), ref: s.ref})
+		}
+	}
 	for i := range d.Addons {
 		a := &d.Addons[i]
 		scope := addonSecretScope(a.ID)
@@ -269,6 +276,8 @@ func secretKind(collection string) string {
 		return "wireguard"
 	case "vpn.ipsec":
 		return "ipsec"
+	case "vpn.openvpn":
+		return "openvpn"
 	default:
 		return "password"
 	}
@@ -293,6 +302,8 @@ func secretFields(collection string, value map[string]any) []secretField {
 		return wireguardSecretFields(value)
 	case "vpn.ipsec":
 		return ipsecSecretFields(value)
+	case "vpn.openvpn":
+		return openvpnSecretFields(value)
 	case "notifications.channels":
 		var out []secretField
 		for _, kind := range []struct {

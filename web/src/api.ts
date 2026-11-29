@@ -29,6 +29,8 @@ import type {
   Dhcp4Entry,
   Dhcp6Entry,
   DnsService,
+  UpnpService,
+  UpnpStatus,
   DynamicAliasStatus,
   ErrorDetail,
   Finding,
@@ -40,6 +42,10 @@ import type {
   IPsecConnection,
   IPsecConnectionWrite,
   IPsecStatusResponse,
+  OpenVPNInstance,
+  OpenVPNInstanceWrite,
+  OpenVPNProfileRequest,
+  OpenVPNStatusResponse,
   LeaseView,
   LinkStatus,
   LldpNeighbor,
@@ -718,6 +724,29 @@ export class ApiClient {
     return this.request('/api/v1/config/dns', { method: 'DELETE', headers: { 'If-Match': `"dns.${version}"` } }, true);
   }
 
+  async upnp(): Promise<SavedObject<UpnpService> | null> {
+    try {
+      return await this.request<SavedObject<UpnpService>>('/api/v1/config/upnp');
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
+  saveUpnp(value: UpnpService, version: string) {
+    return this.request<SavedObject<UpnpService>>('/api/v1/config/upnp', {
+      method: 'PUT', headers: { 'If-Match': `"upnp.${version}"` }, body: JSON.stringify(value),
+    }, true);
+  }
+
+  upnpStatus() {
+    return this.request<UpnpStatus>('/api/v1/status/upnp');
+  }
+
+  clearUpnpMappings() {
+    return this.request<{ ok: boolean }>('/api/v1/upnp/mappings/clear', { method: 'POST' }, true);
+  }
+
   // The head's questions after an upgrade, with the choices given so far. It saves nothing.
   upgradePreview(choices: Record<string, string> = {}) {
     return this.request<UpgradeView>('/api/v1/config/upgrade/preview', { method: 'POST', body: JSON.stringify({ choices }) }, true);
@@ -1081,6 +1110,44 @@ export class ApiClient {
     return this.request<{ ok: boolean }>(`/api/v1/vpn/ipsec/${encodeURIComponent(id)}/terminate`, {
       method: 'POST',
     }, true);
+  }
+
+  openvpnInstances() {
+    return this.request<SavedList<OpenVPNInstance>>('/api/v1/config/vpn/openvpn');
+  }
+
+  saveOpenvpnInstance(entry: OpenVPNInstanceWrite, saved?: SavedObject<OpenVPNInstance>) {
+    return this.save('/api/v1/config/vpn/openvpn', entry, saved);
+  }
+
+  deleteOpenvpnInstance(id: string, version: string) {
+    return this.request<void>(`/api/v1/config/vpn/openvpn/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: { 'If-Match': `"${id}.${version}"` },
+    }, true);
+  }
+
+  openvpnStatus() {
+    return this.request<OpenVPNStatusResponse>('/api/v1/status/vpn/openvpn');
+  }
+
+  disconnectOpenvpnClient(id: string, cid: string) {
+    return this.request<{ ok: boolean }>(
+      `/api/v1/vpn/openvpn/${encodeURIComponent(id)}/clients/${encodeURIComponent(cid)}/disconnect`,
+      { method: 'POST' },
+      true,
+    );
+  }
+
+  async openvpnClientProfile(id: string, body: OpenVPNProfileRequest): Promise<{ text: string; filename: string }> {
+    const { data, headers } = await this.requestRaw(
+      `/api/v1/vpn/openvpn/${encodeURIComponent(id)}/client-profile`,
+      { method: 'POST', body: JSON.stringify(body) },
+      true,
+      'text/plain',
+      (res) => res.text(),
+    );
+    return { text: data, filename: filenameFromDisposition(headers.get('Content-Disposition'), 'client.ovpn') };
   }
 
   private async requestRaw<T>(

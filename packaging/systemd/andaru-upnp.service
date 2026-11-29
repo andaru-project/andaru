@@ -1,0 +1,22 @@
+# Installed as /usr/lib/systemd/system/andaru-upnp.service. andaru realize starts, restarts and stops it with the
+# generation's miniupnpd.conf; it has no [Install] section, so nothing else starts it.
+[Unit]
+Description=Andaru UPnP IGD and NAT-PMP/PCP service (miniupnpd)
+Documentation=man:miniupnpd(8)
+After=andaru-network-boot.service systemd-networkd.service
+ConditionPathExists=/run/andaru-upnp/miniupnpd.conf
+# miniupnpd reads a listen interface's address once, as it starts. upnp-ready refuses the start until each interface has
+# exactly the addresses the file names, so a start races neither networkd nor an old address; it is tried again.
+StartLimitIntervalSec=0
+
+[Service]
+Type=forking
+PIDFile=/run/andaru-upnp/miniupnpd.pid
+ExecStartPre=/usr/bin/andaru realize upnp-ready
+# miniupnpd's own table; Andaru's generations never touch it.
+ExecStartPre=/usr/sbin/nft -f /usr/share/andaru/upnp.nft
+ExecStart=/usr/sbin/miniupnpd -f /run/andaru-upnp/miniupnpd.conf -P /run/andaru-upnp/miniupnpd.pid
+# A stopped miniupnpd leaves no mapping behind.
+ExecStopPost=/usr/sbin/nft destroy table inet miniupnpd
+Restart=always
+RestartSec=5s

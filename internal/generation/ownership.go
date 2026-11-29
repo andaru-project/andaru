@@ -207,6 +207,9 @@ func (r Realizer) Teardown(ctx context.Context) error {
 		if err := r.cleanupIPsecOnTeardownIfPresent(ctx); err != nil {
 			return err
 		}
+		if err := r.cleanupOpenVPNOnTeardownIfPresent(ctx); err != nil {
+			return err
+		}
 		return r.cleanupAddonsOnTeardownIfPresent(ctx)
 	}
 	// Paths only, so a live generation whose stored files are damaged still comes off.

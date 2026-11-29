@@ -63,8 +63,12 @@ const realizeUsage = `usage: andaru realize [OPTIONS] activate|confirm N
        andaru realize [OPTIONS] addon-ctl start|stop|restart SLUG
        andaru realize [OPTIONS] addon-bus-tokens|cert-sync PATH
        andaru realize [OPTIONS] addon-log SLUG NAME LINES PATH
-       andaru realize [OPTIONS] wg-status|ipsec-status PATH
+       andaru realize [OPTIONS] wg-status|ipsec-status|openvpn-status PATH
+       andaru realize [OPTIONS] upnp-status PATH
        andaru realize [OPTIONS] ipsec-ctl initiate|terminate CONNECTION
+       andaru realize [OPTIONS] upnp-ctl clear
+       andaru realize [OPTIONS] upnp-ready
+       andaru realize [OPTIONS] openvpn-ctl disconnect IFACE CLIENT
        andaru realize [OPTIONS] acme-http01-open IFACE...
        andaru realize [OPTIONS] acme-http01-close
        andaru realize [OPTIONS] update-check|update-stage
@@ -97,6 +101,14 @@ Verbs:
   ipsec-status F       Write strongSwan's state, its connections and their SAs,
                        into file F
   ipsec-ctl A C        Initiate or terminate (A) IPsec connection C (ips_...)
+  upnp-status F        Write miniupnpd's state and its port mappings into file F
+  upnp-ctl clear       Restart miniupnpd, dropping every port mapping
+  upnp-ready           Check that each UPnP listen interface has exactly the
+                       IPv4 addresses listed for it in miniupnpd's file
+  openvpn-status F     Write the OpenVPN instances' state and connected clients
+                       into file F
+  openvpn-ctl disconnect I C
+                       Disconnect client ID C from OpenVPN interface I (ovpn...)
   acme-http01-open I.. Redirect port 80 on interfaces I to the HTTP-01 responder
   acme-http01-close    Stop redirecting port 80 to the HTTP-01 responder
   factory-reset        Run or resume the factory reset ctl factory-reset planned
@@ -177,8 +189,8 @@ Commands:
 
 Collections: links, segments, zones, aliases/addresses, aliases/ports, dhcp,
   dhcp6, virtualAddresses, notifications/channels, rules, nat/port-forwards,
-  nat/one-to-one, routes, vpn/wireguard, vpn/ipsec
-Singletons: management, nat/outbound, dns
+  nat/one-to-one, routes, vpn/wireguard, vpn/ipsec, vpn/openvpn
+Singletons: management, nat/outbound, dns, upnp
 Lists: rules, nat/port-forwards, nat/one-to-one
 
 Options:

@@ -73,7 +73,7 @@ func TestStatusRoutesNeedStatusRead(t *testing.T) {
 			}
 			continue
 		}
-		if route.Path == wireguardStatusPath || route.Path == ipsecStatusPath {
+		if route.Path == wireguardStatusPath || route.Path == ipsecStatusPath || route.Path == openvpnStatusPath {
 			if route.Capability != authz.VPNRead {
 				t.Errorf("%s %s needs %q", route.Method, route.Path, route.Capability)
 			}
@@ -86,7 +86,7 @@ func TestStatusRoutesNeedStatusRead(t *testing.T) {
 			}
 		}
 	}
-	if seen != 16 {
-		t.Fatalf("%d status routes, want links, prefixes, leases, lldp, offloads, system, usage and traffic, each for GET and HEAD", seen)
+	if seen != 18 {
+		t.Fatalf("%d status routes, want links, prefixes, leases, lldp, offloads, system, usage, traffic and upnp, each for GET and HEAD", seen)
 	}
 }
