@@ -41,8 +41,15 @@ func TestAddonCollector(t *testing.T) {
 	}
 	pins := &fakePins{catalogs: map[config.Version]*addon.Catalog{"4": pinned, "": addon.EmptyCatalog()}}
 	var unstaged []string
+	other := testAPIAddonCatalogWith(t, nil)
 	c := &addonCollector{stateDir: stateDir, pins: pins, live: addon.NewCatalogSource(addon.EmptyCatalog()),
 		unstage: func(_ context.Context, image string) error { unstaged = append(unstaged, image); return nil }}
+	// No catalog yet: pins are collected, images kept.
+	if err := c.collect(t.Context()); err != nil || len(unstaged) != 0 || !slices.Equal(pins.retained, []config.Version{"4"}) {
+		t.Fatalf("without a catalog: unstaged %v, retained %v, %v", unstaged, pins.retained, err)
+	}
+	c.live = addon.NewCatalogSource(other)
+	pins.catalogs[""] = addon.EmptyCatalog()
 	if err := c.collect(t.Context()); err != nil {
 		t.Fatal(err)
 	}

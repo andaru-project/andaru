@@ -76,8 +76,13 @@ func (c *addonCollector) collect(ctx context.Context) error {
 	if err := c.pins.CollectPins(ctx, versions); err != nil {
 		return err
 	}
+	live := c.live.Current().All()
+	// Before a catalog is downloaded, an add-on saved before pins has no manifest to name its image: keep them all.
+	if len(live) == 0 {
+		return nil
+	}
 	keep := map[string]bool{}
-	for _, m := range c.live.Current().All() {
+	for _, m := range live {
 		keep[m.Runtime.Image] = true
 	}
 	for _, v := range append(versions, "") {
