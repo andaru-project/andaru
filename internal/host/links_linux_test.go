@@ -288,3 +288,16 @@ func TestLinkInventoryArgs(t *testing.T) {
 		t.Fatalf("inventory must request link details: %v", linkInventoryArgs)
 	}
 }
+
+func TestParseLinksIPv6AddressFlags(t *testing.T) {
+	links, err := ParseLinks([]byte(`[{"ifindex":2,"ifname":"eth0","link_type":"ether","mtu":1500,"operstate":"UP","addr_info":[
+		{"family":"inet6","local":"2001:db8::1","prefixlen":64,"scope":"global","temporary":true,"deprecated":true,"valid_life_time":600},
+		{"family":"inet6","local":"2001:db8::2","prefixlen":64,"scope":"global","tentative":true,"dadfailed":true}]}]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := links[0].Addresses
+	if !a[0].Temporary || !a[0].Deprecated || a[0].ValidLifetime != 600 || a[0].Tentative || !a[1].Tentative || !a[1].DADFailed || a[1].Temporary {
+		t.Fatalf("addresses %+v", a)
+	}
+}

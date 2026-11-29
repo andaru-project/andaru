@@ -274,7 +274,6 @@ type DDNSFamily struct {
 	Source, Service, InterfaceID   string
 	Segment                        string
 	LinkID, LinkKind, PermanentMAC string
-	LinkName                       string
 	Delegated                      bool
 	Static64                       []netip.Prefix
 }
@@ -303,7 +302,7 @@ func ddnsEntriesOf(state *savedState) []DDNSEntry {
 		out := DDNSFamily{Publish: f.Publish, Source: f.Source, Service: f.Service, InterfaceID: f.InterfaceID, Segment: f.Segment}
 		if s, ok := segments[f.Segment]; ok {
 			l := links[s.Link]
-			out.LinkID, out.LinkKind, out.PermanentMAC, out.LinkName = l.ID, l.Kind, l.PermanentMAC, l.Name
+			out.LinkID, out.LinkKind, out.PermanentMAC = l.ID, l.Kind, l.PermanentMAC
 			out.Delegated, out.Static64 = s.Addressing.IPv6.Mode == "delegated", ddnsStatic64(s)
 		}
 		return out

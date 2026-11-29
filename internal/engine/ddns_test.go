@@ -3,7 +3,9 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"os"
 	"log/slog"
 	"net/netip"
 	"strings"
@@ -27,6 +29,9 @@ type ddnsBench struct {
 	entries []config.DDNSEntry
 	v4      string // the PPPoE uplink's address
 	v6      []host.AddressStatus
+	nics    []host.LinkStatus // more links than the PPPoE uplink
+	reads   int               // how many times the links were read
+	refuse  bool              // the bus refuses what is published
 	jobs    []ddns.Job
 	notices []notify.Raise
 	cleared []string
@@ -46,11 +51,15 @@ func (b *ddnsBench) coordinator() *ddnsCoordinator {
 		forced: map[string]bool{}, asked: map[string]time.Time{}, told: map[string]bool{},
 		entries: func(context.Context) ([]config.DDNSEntry, error) { return b.entries, nil },
 		links: func(context.Context) ([]host.LinkStatus, error) {
+			b.reads++
 			addrs := append([]host.AddressStatus{{Family: "ipv4", Address: b.v4, PrefixLength: 32, Scope: "global"}}, b.v6...)
-			return []host.LinkStatus{{Name: "pp000000000000", Addresses: addrs}}, nil
+			return append([]host.LinkStatus{{Name: "pp000000000000", Kind: "ppp", Addresses: addrs}}, b.nics...), nil
 		},
 		prefixes: func() (generation.PrefixView, error) { return generation.PrefixView{}, nil },
 		publish: func(topic string, payload []byte, _ bool) error {
+			if b.refuse {
+				return errors.New("refused")
+			}
 			var e struct {
 				Type string          `json:"type"`
 				Data json.RawMessage `json:"data"`
@@ -296,9 +305,9 @@ func TestDDNSSources(t *testing.T) {
 		t.Fatalf("jobs %+v", jobs)
 	}
 	// A host source is the LAN segment's /64 with the interface ID.
-	lan := config.DDNSFamily{Publish: true, Source: "host", InterfaceID: "::10", Static64: []netip.Prefix{netip.MustParsePrefix("fd00:1::/64"), netip.MustParsePrefix("2001:4860:1:2::/64")}}
+	lan := config.DDNSFamily{Publish: true, Source: "host", InterfaceID: "::1234:0:0:10", Static64: []netip.Prefix{netip.MustParsePrefix("fd00:1::/64"), netip.MustParsePrefix("2001:4860:1:2::/64")}}
 	a := ddnsAddresses{}
-	if got, why := a.host(lan); got.String() != "2001:4860:1:2::10" || why != "" {
+	if got, why := a.host(lan); got.String() != "2001:4860:1:2:1234::10" || why != "" {
 		t.Fatalf("host %s %q", got, why)
 	}
 	lan = config.DDNSFamily{Publish: true, Source: "host", InterfaceID: "::1:2:3:4", Delegated: true, LinkID: "lnk_00000000-0000-4000-8000-0000000000bb", LinkKind: "bridge"}
@@ -309,5 +318,229 @@ func TestDDNSSources(t *testing.T) {
 	a.delegated = map[string]netip.Prefix{}
 	if _, why := a.host(lan); why != "the segment has no prefix yet" {
 		t.Fatalf("waiting %q", why)
+	}
+}
+
+// published answers the bench's first job as published, and returns the coordinator.
+func (b *ddnsBench) published() *ddnsCoordinator {
+	b.t.Helper()
+	c := b.coordinator()
+	c.schedule(context.Background())
+	jobs := b.take()
+	if len(jobs) != 1 {
+		b.t.Fatalf("jobs %+v", jobs)
+	}
+	b.answer(c, jobs[0], &ddns.Outcome{Address: jobs[0].IPv4.Address, OK: true})
+	return c
+}
+
+// A forceAfter the provider answers as unchanged counts as published: it is not sent again at once.
+func TestDDNSForceAfterUnchangedSendsOnce(t *testing.T) {
+	b := newDDNSBench(t)
+	b.entries[0].ForceAfterDays = 25
+	c := b.published()
+	b.now = b.now.Add(25 * 24 * time.Hour)
+	c.schedule(context.Background())
+	jobs := b.take()
+	if len(jobs) != 1 || !jobs[0].IPv4.Due {
+		t.Fatalf("jobs %+v", jobs)
+	}
+	b.answer(c, jobs[0], &ddns.Outcome{Address: "8.8.8.8", OK: true, Unchanged: true})
+	c.schedule(context.Background())
+	if jobs := b.take(); len(jobs) != 0 {
+		t.Fatalf("sent again: %+v", jobs)
+	}
+}
+
+// From the third failure on, each raise is the same notice, so the channels send it once.
+func TestDDNSNoticeStaysTheSame(t *testing.T) {
+	b := newDDNSBench(t)
+	c := b.coordinator()
+	for range 4 {
+		c.schedule(context.Background())
+		b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: "cloudflare: update the record: status 500"})
+		b.now = b.now.Add(time.Hour)
+	}
+	if len(b.notices) != 2 || b.notices[0] != b.notices[1] {
+		t.Fatalf("notices %+v", b.notices)
+	}
+}
+
+// The published IPv6 address stays while it is stable, whatever the lifetimes do; a new one is the oldest stable.
+func TestDDNSKeepsThePublishedIPv6Address(t *testing.T) {
+	b := newDDNSBench(t)
+	slaac := host.AddressStatus{Family: "ipv6", Address: "2001:4860::5", Scope: "global", ValidLifetime: 8000}
+	dhcp := host.AddressStatus{Family: "ipv6", Address: "2001:4860::1", Scope: "global", ValidLifetime: 7000}
+	// Listed newest first, as the kernel does: the DHCPv6 address is the oldest.
+	b.v6 = []host.AddressStatus{
+		{Family: "ipv6", Address: "2001:4860::7", Scope: "global", Tentative: true, ValidLifetime: 9000},
+		{Family: "ipv6", Address: "2001:4860::8", Scope: "global", DADFailed: true, ValidLifetime: 9000},
+		slaac, dhcp,
+		{Family: "ipv6", Address: "2001:4860::9", Scope: "global", Tentative: true, ValidLifetime: 9000},
+		{Family: "ipv6", Address: "2001:4860::a", Scope: "global", DADFailed: true, ValidLifetime: 9000},
+	}
+	b.entries[0].IPv4.Publish = false
+	b.entries[0].IPv6 = config.DDNSFamily{Publish: true, Source: "interface", LinkID: ddnsLink, LinkKind: "pppoe"}
+	c := b.coordinator()
+	c.schedule(context.Background())
+	jobs := b.take()
+	if len(jobs) != 1 || jobs[0].IPv6.Address != "2001:4860::1" {
+		t.Fatalf("jobs %+v", jobs)
+	}
+	b.answer(c, jobs[0], nil, &ddns.Outcome{Address: "2001:4860::1", OK: true})
+	// An RA refreshes the SLAAC address past the DHCPv6 one, and back: nothing is sent.
+	b.v6[2].ValidLifetime, b.v6[3].ValidLifetime = 4294967295, 100
+	b.now = b.now.Add(time.Minute)
+	c.schedule(context.Background())
+	if jobs := b.take(); len(jobs) != 0 {
+		t.Fatalf("the address flipped: %+v", jobs[0].IPv6)
+	}
+	// The published address is deprecated: the next stable one replaces it.
+	b.v6[3].Deprecated = true
+	c.schedule(context.Background())
+	if jobs := b.take(); len(jobs) != 1 || jobs[0].IPv6.Address != "2001:4860::5" {
+		t.Fatalf("jobs %+v", jobs)
+	}
+}
+
+// An Ethernet uplink is its NIC, by permanent MAC; with the NIC gone, the family waits.
+func TestDDNSEthernetUplinkByPermanentMAC(t *testing.T) {
+	b := newDDNSBench(t)
+	b.entries[0].IPv4 = config.DDNSFamily{Publish: true, Source: "interface", LinkID: ddnsLink, LinkKind: "ethernet", PermanentMAC: "AA:BB:CC:00:00:01"}
+	b.nics = []host.LinkStatus{
+		{Name: "vlan7", Kind: "vlan", PermanentAddress: "aa:bb:cc:00:00:01", Addresses: []host.AddressStatus{{Family: "ipv4", Address: "9.9.9.7", Scope: "global"}}},
+		{Name: "enp1s0", PermanentAddress: "aa:bb:cc:00:00:01", Addresses: []host.AddressStatus{{Family: "ipv4", Address: "9.9.9.9", Scope: "global"}}},
+	}
+	c := b.coordinator()
+	c.schedule(context.Background())
+	if jobs := b.take(); len(jobs) != 1 || jobs[0].IPv4.Address != "9.9.9.9" {
+		t.Fatalf("jobs %+v", jobs)
+	}
+	b.nics = b.nics[:1]
+	c = b.coordinator()
+	c.schedule(context.Background())
+	if st, _ := c.status(context.Background()); st.Entries[0].IPv4.Waiting != ddnsNoHardware {
+		t.Fatalf("family %+v", st.Entries[0].IPv4)
+	}
+}
+
+// A job that expires unanswered sends its due families again, though their address is the published one.
+func TestDDNSExpiredJobSendsItsFamiliesAgain(t *testing.T) {
+	b := newDDNSBench(t)
+	c := b.published()
+	if ok, _ := c.updateNow(context.Background(), "ddn_a"); !ok {
+		t.Fatal("update now refused")
+	}
+	c.schedule(context.Background())
+	if jobs := b.take(); len(jobs) != 1 {
+		t.Fatalf("jobs %+v", jobs)
+	}
+	b.now = b.now.Add(ddnsJobFor)
+	c.schedule(context.Background())
+	b.now = b.now.Add(ddnsBackoff(1))
+	c.schedule(context.Background())
+	if jobs := b.take(); len(jobs) != 1 || !jobs[0].IPv4.Due {
+		t.Fatalf("jobs %+v", jobs)
+	}
+}
+
+// A failure is retried as due, though the address is the published one.
+func TestDDNSRetriesAFailureAsDue(t *testing.T) {
+	b := newDDNSBench(t)
+	c := b.published()
+	_, _ = c.updateNow(context.Background(), "ddn_a")
+	c.schedule(context.Background())
+	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: "status 500"})
+	b.now = b.now.Add(ddnsBackoff(1))
+	c.schedule(context.Background())
+	if jobs := b.take(); len(jobs) != 1 || !jobs[0].IPv4.Due {
+		t.Fatalf("jobs %+v", jobs)
+	}
+}
+
+// A check is due only once its job is published, and again when the uplink's address changes.
+func TestDDNSCheckTimes(t *testing.T) {
+	b := newDDNSBench(t)
+	b.entries[0].IPv4.Source = "check"
+	c := b.coordinator()
+	b.refuse = true
+	c.schedule(context.Background())
+	b.refuse = false
+	c.schedule(context.Background())
+	jobs := b.take()
+	if len(jobs) != 1 || len(jobs[0].IPv4.Check) == 0 {
+		t.Fatalf("jobs %+v", jobs)
+	}
+	b.answer(c, jobs[0], &ddns.Outcome{Address: "8.8.8.8", OK: true})
+	b.now = b.now.Add(time.Minute)
+	c.schedule(context.Background())
+	if jobs := b.take(); len(jobs) != 0 {
+		t.Fatalf("checked again within five minutes: %+v", jobs)
+	}
+	b.v4 = "8.8.4.4"
+	c.schedule(context.Background())
+	if jobs := b.take(); len(jobs) != 1 || jobs[0].IPv4.Local != "8.8.4.4" || len(jobs[0].IPv4.Check) == 0 {
+		t.Fatalf("jobs %+v", jobs)
+	}
+}
+
+// An unresolved secret holds the entry; so does disabling it.
+func TestDDNSHeldEntries(t *testing.T) {
+	b := newDDNSBench(t)
+	b.entries[0].Unresolved = []string{"/ddns/ddn_a/secrets/apiToken"}
+	c := b.coordinator()
+	c.schedule(context.Background())
+	if st, _ := c.status(context.Background()); len(b.take()) != 0 || st.Entries[0].IPv4.Waiting != "a secret is unresolved" {
+		t.Fatalf("status %+v", st.Entries[0].IPv4)
+	}
+	b.entries[0].Unresolved, b.entries[0].Enabled = nil, false
+	c.schedule(context.Background())
+	if len(b.take()) != 0 {
+		t.Fatal("a disabled entry was sent")
+	}
+}
+
+// Update now lifts a stop answer's hold.
+func TestDDNSUpdateNowLiftsAHold(t *testing.T) {
+	b := newDDNSBench(t)
+	c := b.coordinator()
+	c.schedule(context.Background())
+	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: "status 403", Stop: true})
+	b.now = b.now.Add(time.Hour)
+	_, _ = c.updateNow(context.Background(), "ddn_a")
+	c.schedule(context.Background())
+	jobs := b.take()
+	if len(jobs) != 1 {
+		t.Fatalf("jobs %+v", jobs)
+	}
+	// Lifted, not skipped once: a failure that is no stop answer is retried.
+	b.answer(c, jobs[0], &ddns.Outcome{Address: "8.8.8.8", Error: "status 500"})
+	b.now = b.now.Add(ddnsBackoff(2))
+	c.schedule(context.Background())
+	if jobs := b.take(); len(jobs) != 1 {
+		t.Fatalf("not retried: %+v", jobs)
+	}
+}
+
+// An idle box reads no address and writes no state; an unchanged state is not written again.
+func TestDDNSIdleAndUnchangedWriteNothing(t *testing.T) {
+	b := newDDNSBench(t)
+	entries := b.entries
+	b.entries = nil
+	c := b.coordinator()
+	c.schedule(context.Background())
+	if _, err := os.Stat(c.path); b.reads != 0 || !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("reads %d, state %v", b.reads, err)
+	}
+	b.entries = entries
+	c = b.published()
+	c.schedule(context.Background())
+	if err := os.Remove(c.path); err != nil {
+		t.Fatal(err)
+	}
+	b.now = b.now.Add(time.Minute)
+	c.schedule(context.Background())
+	if _, err := os.Stat(c.path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("an unchanged state was written: %v", err)
 	}
 }
