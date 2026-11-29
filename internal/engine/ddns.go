@@ -295,7 +295,7 @@ func (a ddnsAddresses) host(f config.DDNSFamily) (netip.Addr, string) {
 		if why == ddnsNoHardware {
 			return netip.Addr{}, why
 		}
-		if p, has := a.delegated[l.Name]; why == "" && has {
+		if p, has := a.delegated[l.Name]; why == "" && has && !p.Addr().IsPrivate() { // a ULA reaches no one outside
 			prefix = p
 		}
 	} else if i := slices.IndexFunc(f.Static64, func(p netip.Prefix) bool { return !p.Addr().IsPrivate() }); i >= 0 {
@@ -576,7 +576,8 @@ func (c *ddnsCoordinator) handle(m bus.Message) error {
 		c.tell(e, st, false)
 	}
 	if waiting && failure == "" {
-		st.NextTry = now.Add(ddnsEvery) // asked again in a minute, not at once
+		// Asked again in a minute, not at once, and a check with it: what it saw is not published yet.
+		st.NextTry, st.LastCheck = now.Add(ddnsEvery), time.Time{}
 	}
 	c.save()
 	c.nudge()

@@ -237,3 +237,12 @@ func TestDDNSSecretValues(t *testing.T) {
 		t.Fatalf("TSIG key changed through another entry: %s", faultText(err))
 	}
 }
+
+// A batch that creates a segment and a DDNS entry naming it by its local label gets the segment's ID.
+func TestDDNSResolvesBatchLabels(t *testing.T) {
+	v := map[string]any{"ipv4": map[string]any{"source": "interface", "segment": "@wan"}, "ipv6": map[string]any{"source": "host", "segment": "@lan"}}
+	resolveReferences(v, "ddns", map[string]string{"wan": "seg_w", "lan": "seg_l"})
+	if v["ipv4"].(map[string]any)["segment"] != "seg_w" || v["ipv6"].(map[string]any)["segment"] != "seg_l" {
+		t.Fatalf("resolved %v", v)
+	}
+}

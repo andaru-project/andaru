@@ -225,3 +225,19 @@ func TestRunRedactsEscapedSecrets(t *testing.T) {
 		}
 	}
 }
+
+// A secret near the end of a long answer is redacted before the error is cut, so no part of it shows; so is its
+// path-escaped form, which Custom sends before the query.
+func TestRunRedactsBeforeCutting(t *testing.T) {
+	secret := "a b:c@d-secret-value"
+	answer := strings.Repeat("x", 190) + secret + " " + pathEscape(secret)
+	f := newFake(t, true, exchange{method: "GET", uri: "/u", status: 400, answer: answer})
+	n, _ := f.net("")
+	s := CustomSettings{URL: f.srv.URL + "/u"}
+	r := Run(context.Background(), n, Job{Provider: "custom", Hostname: "h.example.com", Settings: settings(t, s), Secrets: map[string]string{"k": secret},
+		IPv4: &Target{Address: "8.8.8.8", Due: true}})
+	o := outcome(t, r, IPv4)
+	if strings.Contains(o.Error, "a b") || strings.Contains(o.Error, "a%20b") || !strings.Contains(o.Error, "[redacted]") {
+		t.Fatalf("error %q", o.Error)
+	}
+}

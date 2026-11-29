@@ -1137,6 +1137,12 @@ func resolveReferences(v map[string]any, col string, labels map[string]string) {
 	case "upnp":
 		resolve(v, "externalSegment")
 		resolveAll(v, "listenSegments")
+	case "ddns":
+		for _, f := range []string{"ipv4", "ipv6"} {
+			if family, ok := v[f].(map[string]any); ok {
+				resolve(family, "segment")
+			}
+		}
 	case "nat.portForwards":
 		resolveAll(v, "ingressZones")
 		resolveAll(v, "from")

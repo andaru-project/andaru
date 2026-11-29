@@ -174,7 +174,7 @@ func Run(ctx context.Context, n *Net, job Job) Result {
 	p, ok := providers[job.Provider]
 	forms := secretForms(job)
 	set := func(family string, o Outcome) {
-		o.Error = redact(o.Error, forms)
+		o.Error = clip(redact(o.Error, forms)) // redacted whole, then cut: a cut could leave part of a secret
 		if family == IPv4 {
 			r.IPv4 = &o
 		} else {
@@ -310,7 +310,7 @@ func secretForms(job Job) []string {
 			continue
 		}
 		j, _ := json.Marshal(v)
-		forms = append(forms, v, url.QueryEscape(v), url.PathEscape(v), string(j[1:len(j)-1]))
+		forms = append(forms, v, url.QueryEscape(v), url.PathEscape(v), pathEscape(v), string(j[1:len(j)-1]))
 	}
 	var basic struct{ Auth, Username string }
 	if job.Provider == "custom" && json.Unmarshal(job.Settings, &basic) == nil && basic.Auth == "basic" {
@@ -328,18 +328,22 @@ func redact(s string, forms []string) string {
 	return s
 }
 
-// snippet is up to 200 bytes of an answer, with control characters shown as replacement characters.
+// snippet is an answer, trimmed, with control characters shown as replacement characters. Run cuts it once redacted.
 func snippet(s string) string {
-	s = strings.TrimSpace(s)
-	if len(s) > 200 {
-		s = strings.ToValidUTF8(s[:200], "") + "…"
-	}
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return '�'
 		}
 		return r
-	}, s)
+	}, strings.TrimSpace(s))
+}
+
+// clip cuts an error to 300 bytes, once Run has redacted it.
+func clip(s string) string {
+	if len(s) > 300 {
+		s = strings.ToValidUTF8(s[:300], "") + "…"
+	}
+	return s
 }
 
 // names are the zones a host name may be in, itself first.

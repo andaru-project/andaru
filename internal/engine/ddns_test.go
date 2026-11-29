@@ -319,6 +319,11 @@ func TestDDNSSources(t *testing.T) {
 	if _, why := a.host(lan); why != "the segment has no prefix yet" {
 		t.Fatalf("waiting %q", why)
 	}
+	// A delegated ULA is not published: no one outside can reach it.
+	a.delegated = map[string]netip.Prefix{"br000000000000": netip.MustParsePrefix("fd00:1:2:3::/64")}
+	if got, why := a.host(lan); why != "the segment has no prefix yet" {
+		t.Fatalf("private delegated host %s %q", got, why)
+	}
 }
 
 // published answers the bench's first job as published, and returns the coordinator.
@@ -660,5 +665,19 @@ func TestDDNSWaitingKeepsTheNotice(t *testing.T) {
 	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Waiting: "the request needs the IPv6 address, which is not known yet"})
 	if st, _ := c.status(context.Background()); len(b.cleared) != 0 || st.Entries[0].Failures != 3 {
 		t.Fatalf("cleared %v, failures %d", b.cleared, st.Entries[0].Failures)
+	}
+}
+
+// A check source that has seen no address yet and waits asks its service again a minute later, not five.
+func TestDDNSWaitingCheckAsksAgainSoon(t *testing.T) {
+	b := newDDNSBench(t)
+	b.entries[0].IPv4.Source = "check"
+	c := b.coordinator()
+	c.schedule(context.Background())
+	b.answer(c, b.take()[0], &ddns.Outcome{Waiting: "the request needs the IPv6 address, which is not known yet"})
+	b.now = b.now.Add(ddnsEvery)
+	c.schedule(context.Background())
+	if jobs := b.take(); len(jobs) != 1 || len(jobs[0].IPv4.Check) == 0 {
+		t.Fatalf("the waiting check was not asked again: %+v", jobs)
 	}
 }
