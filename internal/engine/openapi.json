@@ -8049,6 +8049,58 @@
         }
       }
     },
+    "/api/v1/addons/catalog": {
+      "get": {
+        "operationId": "getAddonCatalog",
+        "x-required-capability": "addons.read",
+        "summary": "Read the signed add-on catalog's serial and refresh state",
+        "description": "serial is the catalog in use (0 when none is cached); refreshedAt is the last successful check, checkedAt the last attempt, and error why the last attempt or swap failed. All but serial and source are null until the first check after the engine starts.",
+        "responses": {
+          "200": {
+            "description": "Add-on catalog status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["serial", "refreshedAt", "checkedAt", "error", "source"],
+                  "properties": {
+                    "serial": { "type": "integer", "format": "int64", "minimum": 0 },
+                    "refreshedAt": { "type": ["string", "null"], "format": "date-time" },
+                    "checkedAt": { "type": ["string", "null"], "format": "date-time" },
+                    "error": { "type": ["string", "null"] },
+                    "source": { "type": "string", "format": "uri" }
+                  }
+                }
+              }
+            }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      },
+      "head": {
+        "operationId": "headAddonCatalog",
+        "x-required-capability": "addons.read",
+        "responses": {
+          "200": { "description": "Add-on catalog status; no body" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/api/v1/addons/catalog/refresh": {
+      "post": {
+        "operationId": "refreshAddonCatalog",
+        "x-required-capability": "addons.manage",
+        "summary": "Check for a newer signed add-on catalog now and use it if the box is idle",
+        "responses": {
+          "200": { "description": "Add-on catalog status after the check, as GET /api/v1/addons/catalog returns it" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "405": { "description": "Method not allowed" },
+          "409": { "description": "SYSTEM_BUSY: a network apply is pending or active; a catalog already downloaded is used once it finishes" },
+          "502": { "description": "ADDON_CATALOG_FAILED: the catalog could not be fetched or verified" }
+        }
+      }
+    },
     "/api/v1/addons/{slug}": {
       "parameters": [
         { "name": "slug", "in": "path", "required": true, "schema": { "type": "string" } }

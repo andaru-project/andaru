@@ -99,7 +99,7 @@ func (s *Store) PreviewRestore(ctx context.Context, input RestoreDocuments) (res
 		if e != nil || n == int64(^uint64(0)>>1) {
 			return unavailable()
 		}
-		_, result, e = prepareRestoration(&current, decoded, Version(fmt.Sprint(n+1)), time.Now().UTC(), s.catalog, s.managementHosts)
+		_, result, e = prepareRestoration(&current, decoded, Version(fmt.Sprint(n+1)), time.Now().UTC(), s.Catalog(), s.managementHosts)
 		return e
 	})
 	if err != nil {
@@ -135,7 +135,7 @@ func (s *Store) prepareRestore(ctx context.Context, actor authz.Actor, expected 
 	if err = heldRestore(&current, decoded); err != nil {
 		return nil, empty, err
 	}
-	prepared, preview, err := prepareRestoration(&current, decoded, next, time.Now().UTC(), s.catalog, s.managementHosts)
+	prepared, preview, err := prepareRestoration(&current, decoded, next, time.Now().UTC(), s.Catalog(), s.managementHosts)
 	if err != nil {
 		return nil, empty, err
 	}

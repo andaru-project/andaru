@@ -61,7 +61,7 @@ func TestCertSyncStagesLiveBindings(t *testing.T) {
 		}, nil
 	}
 	var placed []generation.CertSync
-	c := newCertSync(stateDir, runtimeDir, catalog, bindings, func(_ context.Context, file string) error {
+	c := newCertSync(stateDir, runtimeDir, addon.NewCatalogSource(catalog), bindings, func(_ context.Context, file string) error {
 		info, err := os.Stat(file)
 		if err != nil || info.Mode().Perm() != 0o600 {
 			t.Fatalf("staged file %v %v", info, err)

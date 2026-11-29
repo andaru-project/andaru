@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/andaru-project/andaru/internal/addon"
 )
 
 func TestReadAddonBusTokensFileValidation(t *testing.T) {
@@ -135,7 +137,7 @@ func TestWriteAddonLogOutput(t *testing.T) {
 	if err := os.WriteFile(outPath, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeAddonLogOutput(catDir, stateDir, "sample", "appfile", 2, outPath); err != nil {
+	if err := writeAddonLogOutput(func() (*addon.Catalog, error) { return addon.LoadCatalog(catDir) }, stateDir, "sample", "appfile", 2, outPath); err != nil {
 		t.Fatalf("writeAddonLogOutput: %v", err)
 	}
 	raw, err := os.ReadFile(outPath)
@@ -155,7 +157,7 @@ func TestWriteAddonLogOutput(t *testing.T) {
 	if err := os.WriteFile(outside, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeAddonLogOutput(catDir, stateDir, "sample", "appfile", 2, outside); err == nil {
+	if err := writeAddonLogOutput(func() (*addon.Catalog, error) { return addon.LoadCatalog(catDir) }, stateDir, "sample", "appfile", 2, outside); err == nil {
 		t.Fatal("expected rejection for output path outside stateDir")
 	}
 }
@@ -201,5 +203,18 @@ func TestReadCertSyncFile(t *testing.T) {
 	verbs := &fakeVerbs{}
 	if code := realizeCommand(context.Background(), []string{"cert-sync", staged}, &stdout, &stderr, func(string, string) (realizeVerbs, error) { return verbs, nil }); code != 0 || len(verbs.calls) != 1 || verbs.calls[0] != "cert-sync 0" {
 		t.Fatalf("cert-sync = %d %q %s", code, verbs.calls, stderr.String())
+	}
+}
+
+func TestAddonCatalogFetchUsage(t *testing.T) {
+	for _, held := range []string{"-1", "01", "x", "9223372036854775808", ""} {
+		var stdout, stderr bytes.Buffer
+		args := []string{"addon-catalog-fetch", held}
+		if held == "" {
+			args = args[:1]
+		}
+		if code := realizeCommand(context.Background(), args, &stdout, &stderr, func(string, string) (realizeVerbs, error) { return &fakeVerbs{}, nil }); code != 2 {
+			t.Errorf("held %q: exit %d", held, code)
+		}
 	}
 }

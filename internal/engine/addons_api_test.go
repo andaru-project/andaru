@@ -158,7 +158,7 @@ func TestAddonsAPICapabilityGatingWebUIOriginAndLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	api := newAddonsAPI(cat, store, stateDir, root, []string{"https://fw.lan", "https://admin.corp:8443"}, runner, nil)
+	api := newAddonsAPI(addon.NewCatalogSource(cat), store, stateDir, root, []string{"https://fw.lan", "https://admin.corp:8443"}, runner, nil)
 	api.readUnit = func(context.Context, string) (string, string, error) { return "active", "running", nil }
 	api.readJournal = func(_ context.Context, _ string, lines int, cursor string) ([]string, string, bool, error) {
 		return []string{"j1", "j2"}, "s=abc;i=1", false, nil
@@ -348,7 +348,7 @@ func (b *blockingAddonRunner) Realize(_ context.Context, _ string, _ int, _ ...s
 func TestAddonsAPIAsyncStageAndConcurrentConflict(t *testing.T) {
 	cat := testAPIAddonCatalog(t)
 	runner := &blockingAddonRunner{started: make(chan struct{}), unblock: make(chan struct{})}
-	api := newAddonsAPI(cat, fakeSnapshotStore{raw: []byte(`{"schemaVersion":4}`)}, t.TempDir(), t.TempDir(), nil, runner, nil)
+	api := newAddonsAPI(addon.NewCatalogSource(cat), fakeSnapshotStore{raw: []byte(`{"schemaVersion":4}`)}, t.TempDir(), t.TempDir(), nil, runner, nil)
 
 	rec := httptest.NewRecorder()
 	api.ServeHTTP(rec, withActor(httptest.NewRequest(http.MethodPost, "/api/v1/addons/sample/stage", nil), authz.AddonsManage))
@@ -438,7 +438,7 @@ func TestAddonsAPIBeginAndFinishAuditCommitsEvent(t *testing.T) {
 	cat := testAPIAddonCatalog(t)
 	runner := &fakeAddonRunner{}
 	coord := &securityCoordinator{audits: audits}
-	api := newAddonsAPI(cat, fakeSnapshotStore{raw: []byte(`{"schemaVersion":4}`)}, stateDir, root, nil, runner, coord)
+	api := newAddonsAPI(addon.NewCatalogSource(cat), fakeSnapshotStore{raw: []byte(`{"schemaVersion":4}`)}, stateDir, root, nil, runner, coord)
 	api.readUnit = func(context.Context, string) (string, string, error) { return "active", "running", nil }
 
 	rec := httptest.NewRecorder()
@@ -473,7 +473,7 @@ func TestAddonsAPIBeginAndFinishAuditCommitsEvent(t *testing.T) {
 func TestAddonsAPIChangelogAndIcon(t *testing.T) {
 	do := func(cat *addon.Catalog, method, path string) *httptest.ResponseRecorder {
 		t.Helper()
-		api := newAddonsAPI(cat, fakeSnapshotStore{raw: []byte(`{"schemaVersion":4}`)}, t.TempDir(), t.TempDir(), nil, &fakeAddonRunner{}, nil)
+		api := newAddonsAPI(addon.NewCatalogSource(cat), fakeSnapshotStore{raw: []byte(`{"schemaVersion":4}`)}, t.TempDir(), t.TempDir(), nil, &fakeAddonRunner{}, nil)
 		rec := httptest.NewRecorder()
 		api.ServeHTTP(rec, withActor(httptest.NewRequest(method, path, nil), authz.AddonsRead))
 		return rec
@@ -506,7 +506,7 @@ func TestAddonsAPIChangelogAndIcon(t *testing.T) {
 		t.Fatalf("icon = %d %q %v", rec.Code, rec.Body.String(), rec.Header())
 	}
 	etag := rec.Header().Get("ETag")
-	api := newAddonsAPI(full, fakeSnapshotStore{raw: []byte(`{"schemaVersion":4}`)}, t.TempDir(), t.TempDir(), nil, &fakeAddonRunner{}, nil)
+	api := newAddonsAPI(addon.NewCatalogSource(full), fakeSnapshotStore{raw: []byte(`{"schemaVersion":4}`)}, t.TempDir(), t.TempDir(), nil, &fakeAddonRunner{}, nil)
 	req := withActor(httptest.NewRequest(http.MethodGet, "/api/v1/addons/sample/icon.svg", nil), authz.AddonsRead)
 	req.Header.Set("If-None-Match", etag)
 	rec = httptest.NewRecorder()

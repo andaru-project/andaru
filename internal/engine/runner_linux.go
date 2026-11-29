@@ -77,7 +77,7 @@ func (s systemdRunner) Realize(ctx context.Context, verb string, id int, extra .
 		unit = "andaru-realize-" + verb + "-" + strconv.Itoa(id)
 	}
 	runtime := realizeRuntime
-	if verb == "addon-stage" {
+	if verb == "addon-stage" || verb == "addon-catalog-fetch" {
 		runtime = "RuntimeMaxSec=600"
 	}
 	args := []string{"--quiet", "--wait", "--collect", "--unit=" + unit, "-p", runtime}

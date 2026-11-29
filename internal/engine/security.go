@@ -188,6 +188,8 @@ func buildEngineRoutes() []routeCapability {
 	add(authz.ConfigurationApply, "/api/v1/system/hostname", http.MethodPost)
 	add(authz.AddonsRead, "/api/v1/addons", read...)
 	add(authz.AddonsRead, "/api/v1/addons/{slug}", read...)
+	add(authz.AddonsRead, "/api/v1/addons/catalog", read...)
+	add(authz.AddonsManage, "/api/v1/addons/catalog/refresh", http.MethodPost)
 	add(authz.AddonsManage, "/api/v1/addons/{slug}/stage", http.MethodPost, http.MethodDelete)
 	add(authz.AddonsManage, "/api/v1/addons/{slug}/start", http.MethodPost)
 	add(authz.AddonsManage, "/api/v1/addons/{slug}/stop", http.MethodPost)

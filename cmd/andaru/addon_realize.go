@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,8 +25,6 @@ const (
 	maxCertSyncBytes       = generation.MaxCertSyncBytes
 	maxAddonLogBytes       = 256 << 10
 )
-
-var addonLogCatalogDir = addon.DefaultCatalogDir
 
 // readStagedJSON strictly reads a root-owned 0600 JSON document the engine staged, without following symlinks, into v.
 // When removeAfterValidate is true, the file is unlinked only AFTER all path, ancestor, symlink, ownership, and 0600
@@ -142,21 +141,22 @@ func addonLogVerb(stateDir, slug, logName string, lines int, outPath string, std
 		fmt.Fprintln(stderr, "realize requires root")
 		return 1
 	}
-	if err := writeAddonLogOutput(addonLogCatalogDir, stateDir, slug, logName, lines, outPath); err != nil {
+	load := func() (*addon.Catalog, error) { return addon.LoadInstalledCatalog(stateDir) }
+	if err := writeAddonLogOutput(load, stateDir, slug, logName, lines, outPath); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
 	return 0
 }
 
-func writeAddonLogOutput(catalogDir, stateDir, slug, logName string, lines int, outPath string) error {
+func writeAddonLogOutput(loadCatalog func() (*addon.Catalog, error), stateDir, slug, logName string, lines int, outPath string) error {
 	if !filepath.IsAbs(outPath) || filepath.Clean(outPath) != outPath || filepath.Dir(outPath) != stateDir {
 		return errors.New("log output path must be directly inside state-dir")
 	}
 	if err := securefs.CheckAncestors(stateDir); err != nil {
 		return err
 	}
-	cat, err := addon.LoadCatalog(catalogDir)
+	cat, err := loadCatalog()
 	if err != nil {
 		return fmt.Errorf("load add-on catalog: %w", err)
 	}
@@ -199,4 +199,54 @@ func writeAddonLogOutput(catalogDir, stateDir, slug, logName string, lines int, 
 		return err
 	}
 	return out.Sync()
+}
+
+// addonCatalogFetchVerb downloads the published add-on catalog into the engine's cache when it is newer than serial
+// held, and leaves the result in the cache's last-fetch.json. The engine makes it current once it is idle: the
+// engine has no network, and this verb never changes the catalog in use.
+func addonCatalogFetchVerb(ctx context.Context, stateDir string, held int64, stderr io.Writer) int {
+	if os.Geteuid() != 0 {
+		fmt.Fprintln(stderr, "realize requires root")
+		return 1
+	}
+	root := addon.CatalogCacheDir(stateDir)
+	var result addon.CatalogFetchResult
+	pub, err := addon.ReadCatalogPublicKey()
+	if err == nil {
+		result.Serial, err = addon.DownloadCatalog(ctx, &http.Client{}, addon.CatalogURL, pub, root, held)
+	}
+	if err != nil {
+		result.Error = err.Error()
+	}
+	if wErr := writeCatalogFetchResult(root, result); wErr != nil {
+		err = errors.Join(err, wErr)
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	return 0
+}
+
+func writeCatalogFetchResult(root string, result addon.CatalogFetchResult) error {
+	raw, err := json.Marshal(result)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(root, ".tmp-result-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err := f.Write(raw); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), filepath.Join(root, addon.CatalogFetchResultFile))
 }

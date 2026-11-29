@@ -63,6 +63,7 @@ const realizeUsage = `usage: andaru realize [OPTIONS] activate|confirm N
        andaru realize [OPTIONS] addon-ctl start|stop|restart SLUG
        andaru realize [OPTIONS] addon-bus-tokens|cert-sync PATH
        andaru realize [OPTIONS] addon-log SLUG NAME LINES PATH
+       andaru realize [OPTIONS] addon-catalog-fetch SERIAL
        andaru realize [OPTIONS] wg-status|ipsec-status|openvpn-status PATH
        andaru realize [OPTIONS] upnp-status PATH
        andaru realize [OPTIONS] ipsec-ctl initiate|terminate CONNECTION
@@ -96,6 +97,9 @@ Verbs:
   cert-sync F          Place the certificates in file F where their services
                        read them, and reload the web server; F is removed
   addon-log S N L F    Read bounded tail of file log N for add-on S into file F
+  addon-catalog-fetch SERIAL
+                       Download the signed add-on catalog when it is newer than
+                       SERIAL, for the engine to make current
   wg-status F          Write the WireGuard interfaces' and peers' state into
                        file F, keys left out
   ipsec-status F       Write strongSwan's state, its connections and their SAs,

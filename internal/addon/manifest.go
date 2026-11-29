@@ -47,8 +47,11 @@ var (
 // ValidID reports whether id matches the add-on reverse-DNS identifier contract.
 func ValidID(id string) bool { return idPattern.MatchString(id) }
 
-// ValidSlug reports whether slug matches the add-on slug contract and is not reserved for shared runtime infrastructure.
-func ValidSlug(slug string) bool { return slug != "bus-socket" && slugPattern.MatchString(slug) }
+// ValidSlug reports whether slug matches the add-on slug contract and is not reserved for shared runtime
+// infrastructure (bus-socket) or an API path (/api/v1/addons/catalog).
+func ValidSlug(slug string) bool {
+	return slug != "bus-socket" && slug != "catalog" && slugPattern.MatchString(slug)
+}
 
 // ValidDigestImage reports whether ref is a registry-qualified immutable @sha256: image reference.
 func ValidDigestImage(ref string) bool { return validDigestImage(ref) }

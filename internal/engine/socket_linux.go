@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/notify"
+	"github.com/andaru-project/andaru/internal/reset"
 	"github.com/andaru-project/andaru/internal/securefs"
 )
 
@@ -71,10 +73,9 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 			result = err
 		}
 	}()
-	catalog, err := addon.LoadCatalog(addon.DefaultCatalogDir)
-	if err != nil {
-		return fmt.Errorf("load add-on catalog: %w", err)
-	}
+	cacheRoot := addon.CatalogCacheDir(stateDir)
+	cached, catalogSerial, catalogKey := loadAddonCatalog(cacheRoot)
+	catalog := addon.NewCatalogSource(cached)
 	store.SetCatalog(catalog)
 	if web != nil {
 		store.SetManagementOrigins(web.Origins)
@@ -275,6 +276,14 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		webOrigins = web.Origins
 	}
 	addonsHandler := newAddonsAPI(catalog, store, stateDir, systemRoot, webOrigins, runner, coordinator)
+	catalogs := &addonCatalogRefresher{source: catalog, cacheRoot: cacheRoot, stateDir: stateDir, pub: catalogKey, serial: catalogSerial,
+		fetch: func(ctx context.Context, held int64) error {
+			return runner.Realize(ctx, "addon-catalog-fetch", 0, strconv.FormatInt(held, 10))
+		},
+		checkIdle: reset.CheckPendingApply, now: time.Now}
+	catalogsDone := make(chan struct{})
+	go func() { defer close(catalogsDone); catalogs.loop(lifetime) }()
+	defer func() { cancel(context.Canceled); <-catalogsDone }()
 	pkiHandler := &pkiAPI{store: store, coordinator: coordinator, events: events, certs: certs}
 	// ACME orders run through andaru-outbound, which has the network; the engine keeps each order's key.
 	acmeOrders := newACMECoordinator(store, stateDir, systemRoot, events, certs, audits, func(ctx context.Context, verb string, args ...string) error {
@@ -306,6 +315,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		notificationsAPI: notificationsHandler,
 		aliasesAPI:       aliasesAPI{feeds: feeds},
 		addonsAPI:        addonsHandler,
+		addonCatalogAPI:  catalogs,
 		pkiAPI:           pkiHandler,
 		acmeAPI:          &acmeAPI{acme: acmeOrders, audits: audits},
 		wireguardAPI: &wireguardAPI{store: store, audits: audits, stateDir: stateDir, status: func(ctx context.Context, file string) error {

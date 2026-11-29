@@ -105,7 +105,7 @@ func openAddonTestStore(t *testing.T) *Store {
 func TestAddonConfigSecretsZonesBackupAndUninstall(t *testing.T) {
 	ctx := t.Context()
 	store := openAddonTestStore(t)
-	store.SetCatalog(testCatalog(t))
+	store.SetCatalog(addon.NewCatalogSource(testCatalog(t)))
 	actor := authz.Actor{Kind: "system", ID: "root"}
 
 	// Create a zone for tailscale0 and a second zone for fallbackZone.
@@ -292,7 +292,7 @@ func TestAddonWebUIRejectsManagementHost(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load webui catalog: %v", err)
 	}
-	store.SetCatalog(cat)
+	store.SetCatalog(addon.NewCatalogSource(cat))
 
 	actor := authz.Actor{Kind: "system", ID: "root"}
 	zRes, err := store.Save(ctx, actor, Changes{Operations: []Operation{
@@ -343,7 +343,7 @@ func TestAddonRecoveryDisabledZoneMalformedSecretAndReinstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	store.SetCatalog(testCatalog(t))
+	store.SetCatalog(addon.NewCatalogSource(testCatalog(t)))
 	actor := authz.Actor{Kind: "system", ID: "root"}
 
 	zRes, err := store.Save(ctx, actor, Changes{Operations: []Operation{

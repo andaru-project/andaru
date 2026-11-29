@@ -50,7 +50,7 @@ type pendingRenewal struct {
 type certSync struct {
 	stateDir   string
 	runtimeDir string
-	catalog    *addon.Catalog
+	catalog    *addon.CatalogSource
 	bindings   func(context.Context, config.Version) ([]config.CertificateConsumer, map[string]config.CertificateMaterial, error)
 	realize    func(ctx context.Context, file string) error
 	events     *bus.Bus
@@ -61,7 +61,7 @@ type certSync struct {
 	wake            chan struct{}
 }
 
-func newCertSync(stateDir, runtimeDir string, catalog *addon.Catalog,
+func newCertSync(stateDir, runtimeDir string, catalog *addon.CatalogSource,
 	bindings func(context.Context, config.Version) ([]config.CertificateConsumer, map[string]config.CertificateMaterial, error),
 	realize func(ctx context.Context, file string) error) *certSync {
 	if matches, err := filepath.Glob(filepath.Join(runtimeDir, certSyncTempGlob)); err == nil {
@@ -181,6 +181,7 @@ func (c *certSync) drainRenewalsLocked() {
 // settings of the add-ons it realized, each with the certificate the saved head holds now.
 func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error) {
 	payload := generation.CertSync{Addons: map[string]map[string]string{}}
+	catalog := c.catalog.Current()
 	dir := generation.Dir(c.stateDir)
 	p, err := generation.ReadPointers(dir)
 	if err != nil {
@@ -274,10 +275,10 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 			openvpnFile("cert.crt", render.OpenVPNCertificate(m.CertPEM, m.ChainPEM))
 			openvpnFile("cert.key", render.OpenVPNPEM(m.Key))
 		case "addon":
-			if c.catalog == nil {
+			if catalog == nil {
 				continue
 			}
-			manifest, ok := c.catalog.ByID(consumer.AddonID)
+			manifest, ok := catalog.ByID(consumer.AddonID)
 			if !ok || !realized[manifest.Slug] {
 				continue
 			}

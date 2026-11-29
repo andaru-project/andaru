@@ -52,7 +52,7 @@ type addonSnapshotReader interface {
 }
 
 type addonsAPI struct {
-	catalog     *addon.Catalog
+	catalog     *addon.CatalogSource
 	store       addonSnapshotReader
 	stateDir    string
 	systemRoot  string
@@ -72,7 +72,7 @@ type addonsAPI struct {
 // of its application policy, because browsers enforce every policy a response carries.
 const AddonIconCSP = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; sandbox"
 
-func newAddonsAPI(catalog *addon.Catalog, store addonSnapshotReader, stateDir, root string, origins []string, runner realizeRunner, coordinator *securityCoordinator) *addonsAPI {
+func newAddonsAPI(catalog *addon.CatalogSource, store addonSnapshotReader, stateDir, root string, origins []string, runner realizeRunner, coordinator *securityCoordinator) *addonsAPI {
 	return &addonsAPI{
 		catalog:     catalog,
 		store:       store,
@@ -172,6 +172,8 @@ type addonLogsResponse struct {
 }
 
 func (a *addonsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// One catalog for the whole request, even if a refresh swaps another in meanwhile.
+	cat := a.catalog.Current()
 	if r.URL.Path == addonsAPIPrefix {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			methodNotAllowed(w, r, "GET, HEAD")
@@ -180,7 +182,7 @@ func (a *addonsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !noQuery(w, r) || !requireNoBody(w, r) {
 			return
 		}
-		a.handleList(w, r)
+		a.handleList(w, r, cat)
 		return
 	}
 	rest, ok := strings.CutPrefix(r.URL.Path, addonsAPIPrefix+"/")
@@ -203,7 +205,7 @@ func (a *addonsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !noQuery(w, r) || !requireNoBody(w, r) {
 			return
 		}
-		m, ok := a.lookupManifest(w, r, slug)
+		m, ok := a.lookupManifest(w, r, cat, slug)
 		if !ok {
 			return
 		}
@@ -214,7 +216,7 @@ func (a *addonsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if !noQuery(w, r) || !requireNoBody(w, r) {
 				return
 			}
-			m, ok := a.lookupManifest(w, r, slug)
+			m, ok := a.lookupManifest(w, r, cat, slug)
 			if !ok {
 				return
 			}
@@ -223,11 +225,11 @@ func (a *addonsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if !noQuery(w, r) || !requireNoBody(w, r) {
 				return
 			}
-			m, ok := a.lookupManifest(w, r, slug)
+			m, ok := a.lookupManifest(w, r, cat, slug)
 			if !ok {
 				return
 			}
-			a.handleUnstage(w, r, m)
+			a.handleUnstage(w, r, cat, m)
 		default:
 			methodNotAllowed(w, r, "POST, DELETE")
 		}
@@ -239,7 +241,7 @@ func (a *addonsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !noQuery(w, r) || !requireNoBody(w, r) {
 			return
 		}
-		m, ok := a.lookupManifest(w, r, slug)
+		m, ok := a.lookupManifest(w, r, cat, slug)
 		if !ok {
 			return
 		}
@@ -252,7 +254,7 @@ func (a *addonsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !noQuery(w, r) || !requireNoBody(w, r) {
 			return
 		}
-		m, ok := a.lookupManifest(w, r, slug)
+		m, ok := a.lookupManifest(w, r, cat, slug)
 		if !ok {
 			return
 		}
@@ -269,7 +271,7 @@ func (a *addonsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !requireNoBody(w, r) {
 			return
 		}
-		m, ok := a.lookupManifest(w, r, slug)
+		m, ok := a.lookupManifest(w, r, cat, slug)
 		if !ok {
 			return
 		}
@@ -279,12 +281,12 @@ func (a *addonsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (a *addonsAPI) lookupManifest(w http.ResponseWriter, r *http.Request, slug string) (*addon.Manifest, bool) {
-	if a.catalog == nil {
+func (a *addonsAPI) lookupManifest(w http.ResponseWriter, r *http.Request, cat *addon.Catalog, slug string) (*addon.Manifest, bool) {
+	if cat == nil {
 		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "Resource not found.")
 		return nil, false
 	}
-	m, ok := a.catalog.BySlug(slug)
+	m, ok := cat.BySlug(slug)
 	if !ok {
 		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "Resource not found.")
 		return nil, false
@@ -591,7 +593,7 @@ func (a *addonsAPI) buildWebUI(m *addon.Manifest, saved addonSavedEntry, install
 	return view
 }
 
-func (a *addonsAPI) handleList(w http.ResponseWriter, r *http.Request) {
+func (a *addonsAPI) handleList(w http.ResponseWriter, r *http.Request, cat *addon.Catalog) {
 	actor, _ := actorFromRequest(r)
 	canReadConfig := hasCapability(actor, authz.ConfigurationRead)
 	safeMode := generation.ReadSafeMode(a.systemRoot, a.stateDir)
@@ -604,8 +606,8 @@ func (a *addonsAPI) handleList(w http.ResponseWriter, r *http.Request) {
 	snap := a.readStagedSnapshot()
 	appliedImages := a.readLiveAppliedImages()
 	items := []addonSummary{}
-	if a.catalog != nil {
-		for _, m := range a.catalog.All() {
+	if cat != nil {
+		for _, m := range cat.All() {
 			items = append(items, a.buildSummary(r.Context(), m, canReadConfig, savedMap, snap, appliedImages, safeMode))
 		}
 	}
@@ -767,7 +769,7 @@ func (a *addonsAPI) handleStage(w http.ResponseWriter, r *http.Request, m *addon
 	writeJSON(w, r, http.StatusAccepted, a.buildStaged(r.Context(), m, snap.state, snap.err, snap.staging[m.Slug], snap.stageErr[m.Slug]))
 }
 
-func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, m *addon.Manifest) {
+func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, cat *addon.Catalog, m *addon.Manifest) {
 	if a.runner == nil {
 		writeError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "Add-on image staging is unavailable.")
 		return
@@ -795,8 +797,8 @@ func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, m *add
 		writeError(w, r, http.StatusConflict, "ADDON_IMAGE_IN_USE", "This add-on image is still referenced by the saved configuration.")
 		return
 	}
-	if a.catalog != nil {
-		for _, other := range a.catalog.All() {
+	if cat != nil {
+		for _, other := range cat.All() {
 			if other.Runtime.Image == m.Runtime.Image {
 				if _, installed := savedMap[other.ID]; installed {
 					writeError(w, r, http.StatusConflict, "ADDON_IMAGE_IN_USE", "This add-on image is still referenced by the saved configuration.")

@@ -36,7 +36,7 @@ type addonBusSync struct {
 	root       string
 	stateDir   string
 	runtimeDir string
-	catalog    *addon.Catalog
+	catalog    *addon.CatalogSource
 	events     *bus.Bus
 	grantsAt   func(context.Context, config.Version) ([]config.AddonBusGrant, error)
 	realize    func(ctx context.Context, tokensFile string) error
@@ -56,7 +56,7 @@ type addonBusSync struct {
 
 func newAddonBusSync(
 	root, stateDir, runtimeDir string,
-	catalog *addon.Catalog,
+	catalog *addon.CatalogSource,
 	events *bus.Bus,
 	grantsAt func(context.Context, config.Version) ([]config.AddonBusGrant, error),
 	realize func(ctx context.Context, tokensFile string) error,
@@ -287,7 +287,8 @@ func (s *addonBusSync) syncTargetLocked(ctx context.Context, target *int, isLive
 
 func (s *addonBusSync) desiredGrants(ctx context.Context, dir string, target *int) (map[string]bus.Grants, error) {
 	desired := map[string]bus.Grants{}
-	if target == nil || s.catalog == nil {
+	catalog := s.catalog.Current()
+	if target == nil || catalog == nil {
 		return desired, nil
 	}
 	g, err := generation.Read(dir, *target)
@@ -320,7 +321,7 @@ func (s *addonBusSync) desiredGrants(ctx context.Context, dir string, target *in
 		if !entry.Enabled {
 			continue
 		}
-		m, ok := s.catalog.ByID(entry.ID)
+		m, ok := catalog.ByID(entry.ID)
 		if !ok || m.Bus == nil || !realized[m.Slug] {
 			continue
 		}
