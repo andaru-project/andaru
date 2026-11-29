@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -211,15 +212,25 @@ func reconcileManagementOrigins(ctx context.Context, stateDir string, identities
 	return revoked, nil
 }
 
-// bootSessionsMarker lives under /run/andaru-boot, a tmpfs directory that outlives andaru-engine restarts but not a
-// reboot; tests replace it.
-var bootSessionsMarker = "/run/andaru-boot/sessions-ended"
+// bootIDFile names the running boot; the kernel draws a new one at each boot, so it changes on a reboot but not on an
+// engine or web restart.
+const bootIDFile = "/proc/sys/kernel/random/boot_id"
 
-// endSessionsAtBoot ends every browser session on the engine's first start after a boot, so a reboot signs everyone
-// out while an engine or web restart does not. API tokens are not sessions and stay valid. Sessions go before the
-// marker is written: a crash between the two only ends them again on the next start.
-func endSessionsAtBoot(ctx context.Context, marker string, identities identity.Store) error {
-	if _, err := os.Lstat(marker); err == nil || !errors.Is(err, fs.ErrNotExist) {
+// sessionsBootFile, in the state directory, holds the boot whose first engine start last ended the browser sessions.
+const sessionsBootFile = "sessions-boot-id"
+
+// endSessionsAtBoot ends every browser session on the engine's first start in a new boot, so a reboot signs everyone
+// out while an engine or web restart does not. API tokens are not sessions and stay valid. Sessions go before the boot
+// is recorded: a crash between the two only ends them again on the next start.
+func endSessionsAtBoot(ctx context.Context, bootIDPath, stateDir string, identities identity.Store) error {
+	boot, err := os.ReadFile(bootIDPath)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(stateDir, sessionsBootFile)
+	if last, err := readFileNoFollow(path, int64(len(boot))+1); err == nil && bytes.Equal(last, boot) {
+		return nil
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	count, err := identities.RevokeAllSessions(ctx)
@@ -229,10 +240,7 @@ func endSessionsAtBoot(ctx context.Context, marker string, identities identity.S
 	if count > 0 {
 		slog.InfoContext(ctx, "ended browser sessions at boot", "sessions", count)
 	}
-	if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(marker, nil, 0o600)
+	return writeFileAtomic(path, boot, 0o600)
 }
 
 func readFileNoFollow(path string, maxBytes int64) ([]byte, error) {

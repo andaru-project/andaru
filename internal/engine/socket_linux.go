@@ -95,7 +95,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		if _, err := reconcileManagementOrigins(ctx, stateDir, identities, web.Origins); err != nil {
 			return fmt.Errorf("reconcile management origins: %w", err)
 		}
-		if err := endSessionsAtBoot(ctx, bootSessionsMarker, identities); err != nil {
+		if err := endSessionsAtBoot(ctx, bootIDFile, stateDir, identities); err != nil {
 			return fmt.Errorf("end browser sessions at boot: %w", err)
 		}
 	}

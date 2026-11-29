@@ -319,18 +319,21 @@ func TestEndSessionsAtBootOnlyOnFirstStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	bootID := filepath.Join(t.TempDir(), "boot_id")
+	boot := func(id string) {
+		t.Helper()
+		if err := os.WriteFile(bootID, []byte(id+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The first start on a box that never recorded a boot, as after an upgrade to this build.
 	beforeSel, beforeSec := signIn()
-	// The marker's directory is missing too, as /run/andaru-boot would be without tmpfiles.
-	marker := filepath.Join(t.TempDir(), "andaru-boot", "sessions-ended")
-
-	if err := endSessionsAtBoot(ctx, marker, identities); err != nil {
+	boot("7a2c5f1e-0000-4000-8000-000000000001")
+	if err := endSessionsAtBoot(ctx, bootID, stateDir, identities); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := identities.AuthenticateSession(ctx, beforeSel, beforeSec, 0, false); err == nil {
 		t.Fatal("a session from before the boot survived the first engine start")
-	}
-	if _, err := os.Lstat(marker); err != nil {
-		t.Fatalf("marker not written: %v", err)
 	}
 	roles := authz.Snapshot{Capabilities: map[string][]authz.Capability{authz.AdministratorRoleID: read}}
 	if _, err := identities.AuthenticateToken(ctx, token.Selector, token.Secret, roles); err != nil {
@@ -339,10 +342,19 @@ func TestEndSessionsAtBootOnlyOnFirstStart(t *testing.T) {
 
 	// An engine restart in the same boot keeps the sessions.
 	afterSel, afterSec := signIn()
-	if err := endSessionsAtBoot(ctx, marker, identities); err != nil {
+	if err := endSessionsAtBoot(ctx, bootID, stateDir, identities); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := identities.AuthenticateSession(ctx, afterSel, afterSec, 0, false); err != nil {
 		t.Fatalf("an engine restart ended a session: %v", err)
+	}
+
+	// The next boot ends them.
+	boot("7a2c5f1e-0000-4000-8000-000000000002")
+	if err := endSessionsAtBoot(ctx, bootID, stateDir, identities); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := identities.AuthenticateSession(ctx, afterSel, afterSec, 0, false); err == nil {
+		t.Fatal("a session survived a reboot")
 	}
 }

@@ -201,7 +201,7 @@ One database gives atomic account/credential/session revocation and avoids a sec
 
 Use separate root-only `audit.db` because security events are append-oriented, queried/retained independently and survive identity transaction failures. It has its own application ID/layout version, WAL/full sync and root-only lock.
 
-Sessions and login limits survive engine/web restart but are excluded from every portable backup. A reboot ends every browser session: the engine's first start after a boot revokes them, marked by `/run/andaru-boot/sessions-ended`; API tokens are not sessions and stay valid. Factory reset recreates both empty.
+Sessions and login limits survive engine/web restart but are excluded from every portable backup. A reboot ends every browser session: the engine's first start in a new boot (a new kernel `boot_id`, recorded in the state directory's `sessions-boot-id`) revokes them; API tokens are not sessions and stay valid. Factory reset recreates both empty.
 
 ## Passwords and password changes
 
