@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/addon"
@@ -278,5 +279,70 @@ func TestAddonOptionalSecretPruneAndUnresolvedGuard(t *testing.T) {
 		Value:           json.RawMessage(`{"id":"org.andaru.sec","enabled":false,"settings":{"authKey":{"secret":"authKey","set":"secret-2","expectedVersion":"0"}}}`),
 	}}}); err != nil {
 		t.Fatalf("re-add removed secret with expectedVersion:0 failed: %v", err)
+	}
+}
+
+func TestEndSessionsAtBootOnlyOnFirstStart(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("identity store requires root")
+	}
+	ctx := t.Context()
+	stateDir := t.TempDir()
+	if err := os.Chmod(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	identities, err := identity.Open(ctx, stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer identities.Close()
+	const password = "CorrectHorseBatteryStaple1!"
+	admin, _, err := identities.BootstrapAdmin(ctx, "admin", "Admin", []byte(password))
+	if err != nil {
+		t.Fatal(err)
+	}
+	signIn := func() (string, string) {
+		t.Helper()
+		login, err := identities.AuthenticatePassword(ctx, "admin", password, "127.0.0.1", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sel, sec, ok := splitCredential(login.SessionCookie)
+		if !ok {
+			t.Fatal("invalid session cookie format")
+		}
+		return sel, sec
+	}
+	read := []authz.Capability{authz.ConfigurationRead}
+	token, err := identities.IssueToken(ctx, authz.Actor{Kind: authz.ActorAccount, ID: admin.ID}, append(read, authz.TokensManageSelf), read,
+		identity.TokenIssue{AccountID: admin.ID, Name: "automation", Scope: read})
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeSel, beforeSec := signIn()
+	// The marker's directory is missing too, as /run/andaru-boot would be without tmpfiles.
+	marker := filepath.Join(t.TempDir(), "andaru-boot", "sessions-ended")
+
+	if err := endSessionsAtBoot(ctx, marker, identities); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := identities.AuthenticateSession(ctx, beforeSel, beforeSec, 0, false); err == nil {
+		t.Fatal("a session from before the boot survived the first engine start")
+	}
+	if _, err := os.Lstat(marker); err != nil {
+		t.Fatalf("marker not written: %v", err)
+	}
+	roles := authz.Snapshot{Capabilities: map[string][]authz.Capability{authz.AdministratorRoleID: read}}
+	if _, err := identities.AuthenticateToken(ctx, token.Selector, token.Secret, roles); err != nil {
+		t.Fatalf("an API token stopped working at boot: %v", err)
+	}
+
+	// An engine restart in the same boot keeps the sessions.
+	afterSel, afterSec := signIn()
+	if err := endSessionsAtBoot(ctx, marker, identities); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := identities.AuthenticateSession(ctx, afterSel, afterSec, 0, false); err != nil {
+		t.Fatalf("an engine restart ended a session: %v", err)
 	}
 }

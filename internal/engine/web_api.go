@@ -211,6 +211,30 @@ func reconcileManagementOrigins(ctx context.Context, stateDir string, identities
 	return revoked, nil
 }
 
+// bootSessionsMarker lives under /run/andaru-boot, a tmpfs directory that outlives andaru-engine restarts but not a
+// reboot; tests replace it.
+var bootSessionsMarker = "/run/andaru-boot/sessions-ended"
+
+// endSessionsAtBoot ends every browser session on the engine's first start after a boot, so a reboot signs everyone
+// out while an engine or web restart does not. API tokens are not sessions and stay valid. Sessions go before the
+// marker is written: a crash between the two only ends them again on the next start.
+func endSessionsAtBoot(ctx context.Context, marker string, identities identity.Store) error {
+	if _, err := os.Lstat(marker); err == nil || !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	count, err := identities.RevokeAllSessions(ctx)
+	if err != nil {
+		return err
+	}
+	if count > 0 {
+		slog.InfoContext(ctx, "ended browser sessions at boot", "sessions", count)
+	}
+	if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(marker, nil, 0o600)
+}
+
 func readFileNoFollow(path string, maxBytes int64) ([]byte, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
