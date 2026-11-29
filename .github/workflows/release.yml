@@ -214,10 +214,11 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
           ARCH: ${{ matrix.arch }}
+          HASS_ARCH: ${{ matrix.arch == 'arm64' && 'aarch64' || matrix.arch }}
         run: |
           set -eu
           podman build -f packaging/netplane/Containerfile --build-arg VERSION="$VERSION" -t netplane:build .
-          podman build -f packaging/netplane/Containerfile --target ha --build-arg VERSION="$VERSION" -t netplane-ha:build .
+          podman build -f packaging/netplane/Containerfile --target ha --build-arg VERSION="$VERSION" --build-arg HASS_ARCH="$HASS_ARCH" -t netplane-ha:build .
           sh scripts/ci/netplane-smoke.sh netplane:build "$VERSION" netplane-ha:build
           # The release's standalone binary is the image's own.
           podman create --name netplane-bin netplane:build >/dev/null

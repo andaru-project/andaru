@@ -1,7 +1,7 @@
 # Standalone Netplane: the network view without Andaru's firewall, as a container.
 # Build from the repository root: podman build -f packaging/netplane/Containerfile --build-arg VERSION=1.2.3 .
-# --target ha builds the Home Assistant add-on's image instead: the same binary on Alpine, run as root as Supervisor
-# expects, by a script that reads the add-on's options.
+# --target ha --build-arg HASS_ARCH=amd64|aarch64 builds the Home Assistant add-on's image instead: the same binary on
+# Alpine, run as root as Supervisor expects, by a script that reads the add-on's options.
 # The Node and Go bases are image/Containerfile's: bump them together.
 
 FROM docker.io/library/node:20.19.2@sha256:ba077fe891ce516b24bdbbd66d27d1e8e8c5a6e6b31ec7e7e559b45c3fca0643 AS web
@@ -25,16 +25,13 @@ RUN CGO_ENABLED=0 go build -tags embedui -trimpath -buildvcs=false \
     # The volumes' mount points, owned by the image's user so that a fresh named volume is writable.
     mkdir -p /out/config /out/data
 
-# Each architecture's add-on image carries its own Home Assistant arch name.
-FROM docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS ha-amd64
-LABEL io.hass.arch="amd64"
-FROM docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS ha-arm64
-LABEL io.hass.arch="aarch64"
-
-FROM ha-${TARGETARCH} AS ha
+FROM docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS ha
 ARG VERSION=0.0.0-dev
+# Home Assistant's name for the architecture (aarch64 for arm64), passed in: a stage chosen by TARGETARCH breaks
+# older buildah, which pulls the stage's name as an image.
+ARG HASS_ARCH
 # Supervisor reads the io.hass labels.
-LABEL io.hass.type="addon" io.hass.version="${VERSION}" \
+LABEL io.hass.arch="${HASS_ARCH}" io.hass.type="addon" io.hass.version="${VERSION}" \
       org.opencontainers.image.title="Netplane for Home Assistant" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.source="https://github.com/andaru-project/andaru" \
