@@ -12,5 +12,7 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: './src/test/setup.ts',
     restoreMocks: true,
+    // GitHub runners vary about 1.6x in speed; long dialog flows take 3 s on fast ones and near 5 s on slow ones.
+    testTimeout: 15_000,
   },
 });
