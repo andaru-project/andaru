@@ -16,9 +16,9 @@ import (
 )
 
 func TestRun(t *testing.T) {
-	shipped := filepath.Join("..", "..", "image", "files", "usr", "share", "andaru", "addons")
-	if code := run([]string{shipped}); code != 0 {
-		t.Fatalf("shipped catalog: exit %d", code)
+	fixture := filepath.Join("..", "..", "internal", "addon", "testdata", "catalog")
+	if code := run([]string{fixture}); code != 0 {
+		t.Fatalf("fixture catalog: exit %d", code)
 	}
 	empty := t.TempDir()
 	if code := run([]string{empty}); code != 1 {
@@ -40,18 +40,18 @@ func TestRun(t *testing.T) {
 	if code := run([]string{"-h"}); code != 0 {
 		t.Fatalf("-h: exit %d", code)
 	}
-	if code := run([]string{"-x", shipped}); code != 2 {
+	if code := run([]string{"-x", fixture}); code != 2 {
 		t.Fatalf("unknown flag: exit %d", code)
 	}
 }
 
 const bothPlatforms = `{"platform":{"os":"linux","architecture":"amd64"}},{"platform":{"os":"linux","architecture":"arm64","variant":"v8"}}`
 
-// TestRunRegistry runs the CLI with -registry on a copy of the shipped catalog whose image points at a fake
+// TestRunRegistry runs the CLI with -registry on a copy of the fixture catalog whose image points at a fake
 // registry, so the exit code a catalog repository's CI relies on is covered.
 func TestRunRegistry(t *testing.T) {
-	shipped := filepath.Join("..", "..", "image", "files", "usr", "share", "andaru", "addons", "tailscale")
-	raw, err := os.ReadFile(filepath.Join(shipped, "manifest.json"))
+	fixture := filepath.Join("..", "..", "internal", "addon", "testdata", "catalog", "tailscale")
+	raw, err := os.ReadFile(filepath.Join(fixture, "manifest.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestRunRegistry(t *testing.T) {
 
 	catalog := func(digest string) string {
 		dir := t.TempDir()
-		if err := os.CopyFS(filepath.Join(dir, "tailscale"), os.DirFS(shipped)); err != nil {
+		if err := os.CopyFS(filepath.Join(dir, "tailscale"), os.DirFS(fixture)); err != nil {
 			t.Fatal(err)
 		}
 		path := filepath.Join(dir, "tailscale", "manifest.json")
