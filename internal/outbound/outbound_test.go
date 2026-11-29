@@ -659,7 +659,7 @@ func TestRestartedFailureKeepsTheChannelWarning(t *testing.T) {
 }
 
 // TestDDNSJobs runs dynamic DNS jobs through a real bus: each result comes back on its entry's result topic with its
-// job's ID and no secret, an expired job gets none, and every job is acked.
+// job's ID and no secret, and an expired job gets none. Jobs are not durable: a new session gets none of them again.
 func TestDDNSJobs(t *testing.T) {
 	b := newBench(t)
 	results := make(chan bus.Message, 16)
@@ -691,7 +691,7 @@ func TestDDNSJobs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := b.bus.Publish(ddns.Topic(entry), payload, true); err != nil {
+		if err := b.bus.Publish(ddns.Topic(entry), payload, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -729,7 +729,6 @@ func TestDDNSJobs(t *testing.T) {
 		t.Fatalf("requests %q, want %q", got, want)
 	}
 	mu.Unlock()
-	// Every job was acked, the expired one too: a new session gets none of them again.
 	none := func() {
 		select {
 		case m := <-results:
@@ -737,7 +736,7 @@ func TestDDNSJobs(t *testing.T) {
 		case <-time.After(300 * time.Millisecond):
 		}
 	}
-	none() // the acks follow the results
+	none()
 	b.stop()
 	b.run(&Service{Log: slog.New(slog.DiscardHandler)})
 	none()
@@ -768,5 +767,35 @@ func TestDDNSClientDialsTheFamily(t *testing.T) {
 	}
 	if _, err := ddnsClient(ddns.IPv4, "", false).Get(url); err == nil || !strings.Contains(err.Error(), "not a public address") {
 		t.Fatalf("a public-only client reached loopback: %v", err)
+	}
+}
+
+// The client binds the uplink's address, refuses a redirect, and uses no proxy.
+func TestDDNSClientBindsRefusesRedirectsAndUsesNoProxy(t *testing.T) {
+	from := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/moved" {
+			http.Redirect(w, r, "/", http.StatusFound)
+			return
+		}
+		host, _, _ := net.SplitHostPort(r.RemoteAddr)
+		from <- host
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("HTTP_PROXY", "http://192.0.2.1:3128")
+	c := ddnsClient(ddns.IPv4, "127.0.0.2", true)
+	if tr := c.Transport.(*http.Transport); tr.Proxy != nil {
+		t.Fatal("the client uses a proxy")
+	}
+	resp, err := c.Get(srv.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if got := <-from; got != "127.0.0.2" {
+		t.Fatalf("request from %s, want 127.0.0.2", got)
+	}
+	if _, err := c.Get(srv.URL + "/moved"); err == nil || !strings.Contains(err.Error(), "redirects are not followed") {
+		t.Fatalf("redirect: %v", err)
 	}
 }

@@ -1136,12 +1136,12 @@ var (
 	forbiddenBusPublish = []string{
 		"notification/#", "delivery/#", "alias-fetch/#", "alias-result/#",
 		"config/#", "apply/#", "notifications/#",
-		"certificate/#", "acme-order/#", "acme-result/#",
+		"certificate/#", "acme-order/#", "acme-result/#", "ddns-update/#", "ddns-result/#",
 	}
 	// Add-ons may subscribe to certificate/renewed: it carries no secret.
 	forbiddenBusSubscribe = []string{
 		"notification/#", "delivery/#", "alias-fetch/#",
-		"acme-order/#", "acme-result/#",
+		"acme-order/#", "acme-result/#", "ddns-update/#", "ddns-result/#",
 	}
 )
 

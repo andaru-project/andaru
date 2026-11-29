@@ -56,7 +56,7 @@ func (b *ddnsBench) coordinator() *ddnsCoordinator {
 			return append([]host.LinkStatus{{Name: "pp000000000000", Kind: "ppp", Addresses: addrs}}, b.nics...), nil
 		},
 		prefixes: func() (generation.PrefixView, error) { return generation.PrefixView{}, nil },
-		publish: func(topic string, payload []byte, _ bool) error {
+		publish: func(topic string, payload []byte, durable bool) error {
 			if b.refuse {
 				return errors.New("refused")
 			}
@@ -71,8 +71,8 @@ func (b *ddnsBench) coordinator() *ddnsCoordinator {
 			case ddns.JobType:
 				var j ddns.Job
 				_ = json.Unmarshal(e.Data, &j)
-				if topic != ddns.Topic(j.Entry) {
-					b.t.Fatalf("job on %s", topic)
+				if topic != ddns.Topic(j.Entry) || durable {
+					b.t.Fatalf("job on %s, durable %v: it holds credentials", topic, durable)
 				}
 				b.jobs = append(b.jobs, j)
 			case notify.RaisedType:

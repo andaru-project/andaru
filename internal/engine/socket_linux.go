@@ -182,9 +182,6 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	if err := events.Declare(outboundUser, aliasfeed.Consumer, aliasfeed.Filter); err != nil {
 		slog.Error("alias fetches may be missed until andaru-outbound attaches", "error", err)
 	}
-	if err := events.Declare(outboundUser, ddns.Consumer, ddns.Filter); err != nil {
-		slog.Error("dynamic DNS updates may be missed until andaru-outbound attaches", "error", err)
-	}
 	var active []notify.Notification
 	notifications := slog.Default().With("component", "notifications")
 	if layer, err := notify.Open(filepath.Join(stateDir, "notifications.db"), events, notifications, deliverNotifications(events, store.NotificationChannels, origin, notifications)); err != nil {

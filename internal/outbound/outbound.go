@@ -126,11 +126,12 @@ func (s *Service) session(ctx context.Context) error {
 	if err := c.Consume(ctx, aliasfeed.Consumer, aliasfeed.Filter); err != nil {
 		return err
 	}
-	if err := c.Consume(ctx, ddns.Consumer, ddns.Filter); err != nil {
+	// Not consumers: an order or a dynamic DNS job carries credentials, so it is never in the bus's log, and one
+	// missed is asked again.
+	if err := c.Subscribe(ctx, acme.OrderFilter); err != nil {
 		return err
 	}
-	// Not a consumer: an order carries credentials, so it is never in the bus's log, and one missed is asked again.
-	if err := c.Subscribe(ctx, acme.OrderFilter); err != nil {
+	if err := c.Subscribe(ctx, ddns.Filter); err != nil {
 		return err
 	}
 	s.Log.Info("reading delivery jobs and alias requests", "socket", s.Socket)
@@ -138,9 +139,8 @@ func (s *Service) session(ctx context.Context) error {
 	if s.Ready != nil {
 		s.Ready()
 	}
-	var acks, aliasAcks, ddnsAcks order
-	done, aliasDone, aliasFailed := make(chan int64), make(chan []int64), make(chan error)
-	ddnsDone := make(chan int64)
+	var acks, aliasAcks order
+	done, aliasDone, failed := make(chan int64), make(chan []int64), make(chan error)
 	slots, ddnsSlots := make(chan struct{}, maxFetches), make(chan struct{}, maxUpdates)
 	// HTTP-01 owns port 8480 and runs one at a time, independent of DNS-01 so DNS propagation never delays port 80.
 	acmeHTTP01Slot := make(chan struct{}, 1)
@@ -163,14 +163,8 @@ func (s *Service) session(ctx context.Context) error {
 					return err
 				}
 			}
-		case err := <-aliasFailed:
+		case err := <-failed:
 			return err
-		case seq := <-ddnsDone:
-			if ack := ddnsAcks.finish(seq); ack > 0 {
-				if err := c.Ack(ddns.Consumer, ack); err != nil {
-					return err
-				}
-			}
 		case seqs := <-aliasDone:
 			var ack int64
 			for _, seq := range seqs {
@@ -193,29 +187,13 @@ func (s *Service) session(ctx context.Context) error {
 					defer running.Done()
 					s.handleACME(ctx, c, acmeHTTP01Slot, acmeDNS01Slot, m)
 				}(d.Message)
-			case d.Consumer == ddns.Consumer && d.Gap:
-				s.Log.Warn("dynamic DNS jobs may have been missed; the engine asks again once they expire")
-				if err := c.Ack(ddns.Consumer, d.Seq); err != nil {
-					return err
-				}
-			case d.Consumer == ddns.Consumer:
-				if ddnsAcks.has(d.Seq) {
-					break // delivered again after a gap; the first copy is still being handled
-				}
-				ddnsAcks.start(d.Seq)
+			case d.Consumer == "" && strings.HasPrefix(d.Topic, "ddns-update/"):
 				running.Add(1)
 				go func(m bus.Message) {
 					defer running.Done()
-					ack, err := s.handleDDNS(ctx, c, ddnsSlots, m)
-					switch {
-					case err != nil:
+					if err := s.handleDDNS(ctx, c, ddnsSlots, m); err != nil {
 						select {
-						case aliasFailed <- err:
-						case <-ctx.Done():
-						}
-					case ack:
-						select {
-						case ddnsDone <- m.Seq:
+						case failed <- err:
 						case <-ctx.Done():
 						}
 					}
@@ -237,7 +215,7 @@ func (s *Service) session(ctx context.Context) error {
 					switch {
 					case err != nil:
 						select {
-						case aliasFailed <- err:
+						case failed <- err:
 						case <-ctx.Done():
 						}
 					case len(seqs) > 0:

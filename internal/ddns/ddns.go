@@ -23,9 +23,8 @@ import (
 )
 
 const (
-	// Filter is what andaru-outbound's consumer, Consumer, reads.
-	Filter   = "ddns-update/#"
-	Consumer = "ddns-updates"
+	// Filter is what andaru-outbound subscribes to: a job is not durable, as it carries credentials.
+	Filter = "ddns-update/#"
 	// ResultFilter is what the engine's consumer, ResultConsumer, reads.
 	ResultFilter   = "ddns-result/#"
 	ResultConsumer = "ddns-results"

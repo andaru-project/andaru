@@ -333,7 +333,7 @@ func (c *ddnsCoordinator) schedule(ctx context.Context) time.Duration {
 		}
 		payload, err := bus.NewEvent(ddns.JobType, "engine", job)
 		if err == nil {
-			err = c.publish(ddns.Topic(e.ID), payload, true)
+			err = c.publish(ddns.Topic(e.ID), payload, false) // never in the bus's log: it holds credentials
 		}
 		if err != nil {
 			c.log.Warn("ask for a dynamic DNS update", "entry", e.ID, "name", e.Name, "error", err)
