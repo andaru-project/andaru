@@ -56,7 +56,7 @@ The shared frame is factored out of `Shell.tsx`, and Andaru's and Netplane's she
 
 ## The netplane repository
 
-Once the image is published from here, `andaru-project/netplane` keeps only:
+Once the image is published from here, `andaru-project/netplane` (renamed `andaru-project/netplane-ha` on 2026-11-29) keeps only:
 - the Home Assistant add-on manifest, pointing at `ghcr.io/andaru-project/netplane-ha`;
 - the Apache-2.0 client artifacts: `schema/`, `clients/python/` and `ha-integration/`.
 
