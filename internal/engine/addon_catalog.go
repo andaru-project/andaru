@@ -82,7 +82,6 @@ func loadAddonCatalog(cacheRoot string) (*addon.Catalog, int64, ed25519.PublicKe
 	return cat, serial, pub
 }
 
-
 // refresh checks for a newer catalog and swaps it in.
 func (c *addonCatalogRefresher) refresh(ctx context.Context) error {
 	c.mu.Lock()
