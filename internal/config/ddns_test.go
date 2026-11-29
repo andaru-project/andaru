@@ -147,3 +147,74 @@ func TestDDNSSecrets(t *testing.T) {
 		t.Fatal("ddns is realized")
 	}
 }
+
+// Each provider's TTL starts at its API's minimum: Cloudflare's 1 is automatic, then 30 and up.
+func TestDDNSTTLMinimums(t *testing.T) {
+	secrets := map[string]map[string]any{
+		"cloudflare": {"apiToken": map[string]any{"secret": "a"}}, "hetzner": {"apiToken": map[string]any{"secret": "a"}},
+		"digitalocean": {"apiToken": map[string]any{"secret": "a"}}, "porkbun": {"apiKey": map[string]any{"secret": "a"}, "secretKey": map[string]any{"secret": "b"}},
+	}
+	for _, c := range []struct {
+		provider string
+		ttl      int
+		ok       bool
+	}{
+		{"cloudflare", 1, true}, {"cloudflare", 2, false}, {"cloudflare", 29, false}, {"cloudflare", 30, true},
+		{"hetzner", 59, false}, {"hetzner", 60, true}, {"digitalocean", 29, false}, {"digitalocean", 30, true},
+		{"porkbun", 599, false}, {"porkbun", 600, true},
+	} {
+		d := ddnsFixture(t, map[string]any{"provider": c.provider, "secrets": secrets[c.provider], "settings": map[string]any{"ttl": c.ttl}})
+		if c.ok {
+			accepted(t, d)
+		} else {
+			refusedAt(t, d, "/ddns/0/settings/ttl")
+		}
+	}
+}
+
+// A host source names a LAN segment with a /64; each rule says which it broke.
+func TestDDNSHostSourceSegments(t *testing.T) {
+	host := func(seg string) map[string]any {
+		return map[string]any{"ipv6": map[string]any{"publish": true, "source": "host", "segment": seg, "interfaceId": "::10"}}
+	}
+	message := func(d map[string]any) string {
+		t.Helper()
+		_, e := decodeMap(t, d)
+		ve, _ := e.(validationError)
+		for _, f := range ve {
+			if f.Path == "/ddns/0/ipv6/segment" {
+				return f.Message
+			}
+		}
+		t.Fatalf("error %v; fields %+v", e, ve)
+		return ""
+	}
+	if got := message(ddnsFixture(t, host(wanSeg))); !strings.Contains(got, "LAN segment") {
+		t.Fatalf("uplink: %q", got)
+	}
+	d := ddnsFixture(t, host(lanSeg))
+	segmentsOf(d)[1].(map[string]any)["addressing"].(map[string]any)["ipv6"] = map[string]any{"mode": "static", "addresses": []any{"2001:db8:1::1/48"}}
+	if got := message(d); !strings.Contains(got, "/64") {
+		t.Fatalf("no /64: %q", got)
+	}
+}
+
+// A secret is not empty, as the schema says, and an RFC 2136 TSIG key is base64.
+func TestDDNSSecretValues(t *testing.T) {
+	s := seededState(t)
+	entry := func(provider string, secrets map[string]any, settings any) map[string]any {
+		return ddnsEntryMap(map[string]any{"id": nil, "provider": provider, "hostname": "home.example.com", "secrets": secrets, "settings": settings,
+			"ipv6": map[string]any{"publish": false}})
+	}
+	if _, _, err := acmeCreate(t, &s, "ddns", entry("cloudflare", map[string]any{"apiToken": secretSet("ddns_cf", "")}, nil), "8"); !strings.Contains(faultText(err), "VALIDATION_FAILED") {
+		t.Fatalf("empty secret: %s", faultText(err))
+	}
+	rfc := map[string]any{"server": "192.168.1.2", "zone": "example.com", "keyName": "k"}
+	if _, _, err := acmeCreate(t, &s, "ddns", entry("rfc2136", map[string]any{"tsigKey": secretSet("ddns_k", "not base64!")}, rfc), "8"); !strings.Contains(faultText(err), "base64") {
+		t.Fatalf("TSIG key: %s", faultText(err))
+	}
+	s = seededState(t)
+	if _, _, err := acmeCreate(t, &s, "ddns", entry("rfc2136", map[string]any{"tsigKey": secretSet("ddns_k", "c2VjcmV0")}, rfc), "8"); err != nil {
+		t.Fatalf("TSIG key in base64: %s", faultText(err))
+	}
+}

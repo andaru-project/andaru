@@ -7791,12 +7791,34 @@
       ],
       "additionalProperties": false
     },
-    "ddnsAPISettings": {
+    "ddnsHetznerSettings": {
       "type": "object",
       "properties": {
         "ttl": {
           "type": "integer",
-          "minimum": 1,
+          "minimum": 60,
+          "maximum": 86400
+        }
+      },
+      "additionalProperties": false
+    },
+    "ddnsDigitalOceanSettings": {
+      "type": "object",
+      "properties": {
+        "ttl": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 86400
+        }
+      },
+      "additionalProperties": false
+    },
+    "ddnsPorkbunSettings": {
+      "type": "object",
+      "properties": {
+        "ttl": {
+          "type": "integer",
+          "minimum": 600,
           "maximum": 86400
         }
       },
@@ -7807,8 +7829,15 @@
       "properties": {
         "ttl": {
           "type": "integer",
-          "minimum": 1,
-          "maximum": 86400
+          "maximum": 86400,
+          "anyOf": [
+            {
+              "const": 1
+            },
+            {
+              "minimum": 30
+            }
+          ]
         },
         "proxied": {
           "type": "boolean"
@@ -7948,7 +7977,7 @@
               "then": {
                 "properties": {
                   "settings": {
-                    "$ref": "#/$defs/ddnsAPISettings"
+                    "$ref": "#/$defs/ddnsHetznerSettings"
                   }
                 }
               }
@@ -7964,7 +7993,7 @@
               "then": {
                 "properties": {
                   "settings": {
-                    "$ref": "#/$defs/ddnsAPISettings"
+                    "$ref": "#/$defs/ddnsDigitalOceanSettings"
                   }
                 }
               }
@@ -7980,7 +8009,7 @@
               "then": {
                 "properties": {
                   "settings": {
-                    "$ref": "#/$defs/ddnsAPISettings"
+                    "$ref": "#/$defs/ddnsPorkbunSettings"
                   }
                 }
               }
@@ -8032,7 +8061,18 @@
               "additionalProperties": {
                 "oneOf": [
                   {
-                    "$ref": "#/$defs/secretWrite"
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/secretWrite"
+                      },
+                      {
+                        "properties": {
+                          "set": {
+                            "minLength": 1
+                          }
+                        }
+                      }
+                    ]
                   },
                   {
                     "type": "object",

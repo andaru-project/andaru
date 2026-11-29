@@ -1,9 +1,9 @@
 package config
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -83,11 +83,7 @@ func prepareDDNS(value map[string]any, old any) (string, error) {
 	return "", nil
 }
 
-var (
-	ddnsHostname = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-	// ddnsName is a DNS name of one label or more, as a server's or a TSIG key's may be.
-	ddnsName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
-)
+var ddnsHostname = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // ipv6Uplink says whether a segment reaches out over IPv6: a static gateway, DHCPv6 or SLAAC.
 func ipv6Uplink(s segment) bool {
@@ -199,13 +195,10 @@ func validateDDNS(d *declaration) []FieldError {
 		required := ddnsSecretsOf[e.Provider]
 		if e.Provider == "custom" {
 			var s ddns.CustomSettings
-			if err := decodeSettings(e.Settings, &s); err != nil {
-				bad(p+"/settings", "Expected the Custom provider's settings.")
-			} else {
-				problems := ddns.CheckCustom(s, e.IPv4.Publish, e.IPv6.Publish, names)
-				for _, k := range slices.Sorted(maps.Keys(problems)) {
-					bad(p+"/settings"+k, problems[k])
-				}
+			_ = json.Unmarshal(e.Settings, &s) // the schema checked the settings' fields and types
+			problems := ddns.CheckCustom(s, e.IPv4.Publish, e.IPv6.Publish, names)
+			for _, k := range slices.Sorted(maps.Keys(problems)) {
+				bad(p+"/settings"+k, problems[k])
 			}
 		} else {
 			for _, name := range required {
@@ -221,36 +214,48 @@ func validateDDNS(d *declaration) []FieldError {
 		}
 		if e.Provider == "rfc2136" {
 			var s ddns.RFC2136Settings
-			switch {
-			case decodeSettings(e.Settings, &s) != nil:
-				bad(p+"/settings", "Expected the RFC 2136 provider's settings.")
-			default:
-				if _, err := netip.ParseAddr(s.Server); err != nil && !ddnsName.MatchString(s.Server) {
-					bad(p+"/settings/server", "Expected an address or a host name.")
-				}
-				zone := strings.TrimSuffix(s.Zone, ".")
-				if !ddnsName.MatchString(zone) {
-					bad(p+"/settings/zone", "Expected a lowercase DNS name.")
-				} else if e.Hostname != zone && !strings.HasSuffix(e.Hostname, "."+zone) {
-					bad(p+"/hostname", "Expected a name in the zone "+zone+".")
-				}
-				if !ddnsName.MatchString(strings.TrimSuffix(strings.ToLower(s.KeyName), ".")) {
-					bad(p+"/settings/keyName", "Expected the TSIG key's name.")
-				}
+			_ = json.Unmarshal(e.Settings, &s) // the schema checked the settings' fields and types
+			if _, err := netip.ParseAddr(s.Server); err != nil && !searchDomain.MatchString(s.Server) {
+				bad(p+"/settings/server", "Expected an address or a host name.")
+			}
+			zone := strings.TrimSuffix(s.Zone, ".")
+			if !searchDomain.MatchString(zone) {
+				bad(p+"/settings/zone", "Expected a lowercase DNS name.")
+			} else if e.Hostname != zone && !strings.HasSuffix(e.Hostname, "."+zone) {
+				bad(p+"/hostname", "Expected a name in the zone "+zone+".")
+			}
+			if !searchDomain.MatchString(strings.TrimSuffix(strings.ToLower(s.KeyName), ".")) {
+				bad(p+"/settings/keyName", "Expected the TSIG key's name.")
 			}
 		}
 	}
 	return out
 }
 
-// decodeSettings decodes raw, empty as {}, refusing fields v does not have.
-func decodeSettings(raw json.RawMessage, v any) error {
-	if len(raw) == 0 {
-		raw = []byte("{}")
+// checkDDNSSecrets refuses an empty secret on an entry written in this batch (every entry when written is nil, as
+// during a restore), and an RFC 2136 TSIG key that is not base64.
+func checkDDNSSecrets(d *declaration, secrets secretDocument, written map[objectKey][]byte) []FieldError {
+	var out []FieldError
+	for i := range d.DDNS {
+		e := &d.DDNS[i]
+		if written != nil {
+			if _, ok := written[objectKey{"ddns", e.ID}]; !ok {
+				continue
+			}
+		}
+		for _, s := range e.secrets() {
+			if s.ref.Unresolved {
+				continue
+			}
+			v, path := secrets.Scopes["core"][s.ref.Secret].Value, fmt.Sprintf("/ddns/%d%s", i, s.path)
+			if v == "" {
+				out = append(out, FieldError{path, "Expected a non-empty secret."})
+			} else if _, err := base64.StdEncoding.DecodeString(v); e.Provider == "rfc2136" && s.path == "/secrets/tsigKey" && err != nil {
+				out = append(out, FieldError{path, "Expected the TSIG key in base64, as tsig-keygen prints it."})
+			}
+		}
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	return dec.Decode(v)
+	return out
 }
 
 // DDNSEntry is one saved entry, its credentials resolved, for the engine's updates. Its secrets must never be logged
