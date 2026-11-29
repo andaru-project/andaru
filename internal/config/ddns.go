@@ -170,8 +170,8 @@ func validateDDNS(d *declaration) []FieldError {
 			switch {
 			case !f.supported:
 				bad(fp+"/publish", "This provider cannot update this family's records.")
-			case f.family.Source == "check" && f.family.Service != "" && !httpsURL(f.family.Service):
-				bad(fp+"/service", "Expected an https URL with a host.")
+			case f.family.Source == "check" && f.family.Service != "" && ddns.CheckPresets[f.family.Service] == nil && !httpsURL(f.family.Service):
+				bad(fp+"/service", "Expected dyndns, noip, or an https URL with a host.")
 			case f.family.Source != "check" && f.family.Service != "":
 				bad(fp+"/service", "Only a check source asks a service.")
 			case f.family.Source != "host" && f.family.InterfaceID != "":

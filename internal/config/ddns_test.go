@@ -44,6 +44,14 @@ func TestDDNSAccepted(t *testing.T) {
 		"ipv4":     map[string]any{"publish": true, "source": "interface", "segment": wanSeg},
 		"ipv6":     map[string]any{"publish": true, "source": "interface", "segment": wanSeg},
 		"settings": map[string]any{"server": "192.168.1.2", "zone": "lan.example", "keyName": "ddns-key", "algorithm": "hmac-sha512", "ttl": 60}}))
+	// Each family's check asks its own service: the built-in list, a preset, or a URL.
+	got = accepted(t, ddnsFixture(t, map[string]any{"ipv4": map[string]any{"publish": true, "source": "check", "segment": wanSeg, "service": "dyndns"},
+		"ipv6": map[string]any{"publish": true, "source": "check", "segment": wanSeg, "service": "noip"}}))
+	if got.DDNS[0].IPv4.Service != "dyndns" || got.DDNS[0].IPv6.Service != "noip" {
+		t.Fatalf("entries %+v", got.DDNS)
+	}
+	accepted(t, ddnsFixture(t, map[string]any{"ipv6": map[string]any{"publish": true, "source": "check", "segment": wanSeg, "service": "https://api64.ipify.org"}}))
+	accepted(t, ddnsFixture(t, map[string]any{"ipv6": map[string]any{"publish": true, "source": "check", "segment": wanSeg}}))
 	accepted(t, ddnsFixture(t, map[string]any{"provider": "duckdns", "hostname": "home.duckdns.org", "secrets": map[string]any{"token": map[string]any{"secret": "d"}}}))
 }
 
@@ -59,29 +67,32 @@ func TestDDNSValidation(t *testing.T) {
 		"no family": {map[string]any{"ipv4": map[string]any{"publish": false}, "ipv6": map[string]any{"publish": false}}, p + "/ipv4/publish"},
 		"missing segment": {map[string]any{"ipv4": map[string]any{"publish": true, "source": "interface", "segment": "seg_00000000-0000-4000-8000-0000000000ff"}},
 			p + "/ipv4/segment"},
-		"ipv4 from the lan":      {map[string]any{"ipv4": map[string]any{"publish": true, "source": "interface", "segment": lanSeg}}, p + "/ipv4/segment"},
-		"ipv6 from the lan":      {map[string]any{"ipv6": map[string]any{"publish": true, "source": "interface", "segment": lanSeg}}, p + "/ipv6/segment"},
-		"host on the uplink":     {map[string]any{"ipv6": map[string]any{"publish": true, "source": "host", "segment": wanSeg, "interfaceId": "::10"}}, p + "/ipv6/segment"},
-		"host without id":        {map[string]any{"ipv6": map[string]any{"publish": true, "source": "host", "segment": lanSeg}}, p + "/ipv6/interfaceId"},
-		"host id too long":       {map[string]any{"ipv6": map[string]any{"publish": true, "source": "host", "segment": lanSeg, "interfaceId": "1::10"}}, p + "/ipv6/interfaceId"},
-		"check over http":        {map[string]any{"ipv4": map[string]any{"publish": true, "source": "check", "segment": wanSeg, "service": "http://ip.example"}}, p + "/ipv4/service"},
-		"source without segment": {map[string]any{"ipv4": map[string]any{"publish": true, "source": "check"}}, p + "/ipv4"},
-		"ipv6 check":             {map[string]any{"ipv6": map[string]any{"publish": true, "source": "check", "segment": wanSeg}}, p + "/ipv6/source"},
-		"bad hostname":           {map[string]any{"hostname": "Home.Example.com"}, p + "/hostname"},
-		"duckdns elsewhere":      {map[string]any{"provider": "duckdns", "hostname": "home.example.com", "secrets": map[string]any{"token": map[string]any{"secret": "d"}}}, p + "/hostname"},
-		"duckdns nested":         {map[string]any{"provider": "duckdns", "hostname": "a.home.duckdns.org", "secrets": map[string]any{"token": map[string]any{"secret": "d"}}}, p + "/hostname"},
-		"missing secret":         {map[string]any{"secrets": nil}, p + "/secrets/apiToken"},
-		"foreign secret":         {map[string]any{"secrets": map[string]any{"apiToken": map[string]any{"secret": "a"}, "other": map[string]any{"secret": "b"}}}, p + "/secrets/other"},
-		"cloudflare unknown":     {map[string]any{"settings": map[string]any{"zone": "example.com"}}, p + "/settings"},
-		"force after too long":   {map[string]any{"forceAfter": 91}, p + "/forceAfter"},
-		"custom http":            {custom(map[string]any{"url": "http://dyn.example/"}), p + "/settings/url"},
-		"custom ip in combined":  {custom(map[string]any{"url": "https://dyn.example/{ip}", "requests": "combined"}), p + "/settings/url"},
-		"custom unknown secret":  {custom(map[string]any{"url": "https://dyn.example/{secret.nope}"}), p + "/settings/url"},
-		"custom basic":           {custom(map[string]any{"url": "https://dyn.example/", "auth": "basic", "username": "me"}), p + "/settings/auth"},
-		"custom unpublished":     {map[string]any{"provider": "custom", "secrets": nil, "ipv6": map[string]any{"publish": false}, "settings": map[string]any{"url": "https://d.example/{ipv6}"}}, p + "/settings/url"},
-		"rfc2136 outside zone":   {map[string]any{"provider": "rfc2136", "secrets": map[string]any{"tsigKey": map[string]any{"secret": "k"}}, "settings": map[string]any{"server": "ns.example.net", "zone": "other.example", "keyName": "k"}}, p + "/hostname"},
-		"rfc2136 bad algorithm":  {map[string]any{"provider": "rfc2136", "secrets": map[string]any{"tsigKey": map[string]any{"secret": "k"}}, "settings": map[string]any{"server": "ns", "zone": "example.com", "keyName": "k", "algorithm": "md5"}}, p + "/settings/algorithm"},
-		"rfc2136 without key":    {map[string]any{"provider": "rfc2136", "secrets": nil, "settings": map[string]any{"server": "ns", "zone": "example.com", "keyName": "k"}}, p + "/secrets/tsigKey"},
+		"ipv4 from the lan":       {map[string]any{"ipv4": map[string]any{"publish": true, "source": "interface", "segment": lanSeg}}, p + "/ipv4/segment"},
+		"ipv6 from the lan":       {map[string]any{"ipv6": map[string]any{"publish": true, "source": "interface", "segment": lanSeg}}, p + "/ipv6/segment"},
+		"host on the uplink":      {map[string]any{"ipv6": map[string]any{"publish": true, "source": "host", "segment": wanSeg, "interfaceId": "::10"}}, p + "/ipv6/segment"},
+		"host without id":         {map[string]any{"ipv6": map[string]any{"publish": true, "source": "host", "segment": lanSeg}}, p + "/ipv6/interfaceId"},
+		"host id too long":        {map[string]any{"ipv6": map[string]any{"publish": true, "source": "host", "segment": lanSeg, "interfaceId": "1::10"}}, p + "/ipv6/interfaceId"},
+		"check over http":         {map[string]any{"ipv4": map[string]any{"publish": true, "source": "check", "segment": wanSeg, "service": "http://ip.example"}}, p + "/ipv4/service"},
+		"source without segment":  {map[string]any{"ipv4": map[string]any{"publish": true, "source": "check"}}, p + "/ipv4"},
+		"ipv6 check over http":    {map[string]any{"ipv6": map[string]any{"publish": true, "source": "check", "segment": wanSeg, "service": "http://ip.example"}}, p + "/ipv6/service"},
+		"ipv6 check from the lan": {map[string]any{"ipv6": map[string]any{"publish": true, "source": "check", "segment": lanSeg}}, p + "/ipv6/segment"},
+		"unknown preset":          {map[string]any{"ipv4": map[string]any{"publish": true, "source": "check", "segment": wanSeg, "service": "ipify"}}, p + "/ipv4/service"},
+		"ipv6 service on host":    {map[string]any{"ipv6": map[string]any{"publish": true, "source": "host", "segment": lanSeg, "interfaceId": "::10", "service": "noip"}}, p + "/ipv6/service"},
+		"bad hostname":            {map[string]any{"hostname": "Home.Example.com"}, p + "/hostname"},
+		"duckdns elsewhere":       {map[string]any{"provider": "duckdns", "hostname": "home.example.com", "secrets": map[string]any{"token": map[string]any{"secret": "d"}}}, p + "/hostname"},
+		"duckdns nested":          {map[string]any{"provider": "duckdns", "hostname": "a.home.duckdns.org", "secrets": map[string]any{"token": map[string]any{"secret": "d"}}}, p + "/hostname"},
+		"missing secret":          {map[string]any{"secrets": nil}, p + "/secrets/apiToken"},
+		"foreign secret":          {map[string]any{"secrets": map[string]any{"apiToken": map[string]any{"secret": "a"}, "other": map[string]any{"secret": "b"}}}, p + "/secrets/other"},
+		"cloudflare unknown":      {map[string]any{"settings": map[string]any{"zone": "example.com"}}, p + "/settings"},
+		"force after too long":    {map[string]any{"forceAfter": 91}, p + "/forceAfter"},
+		"custom http":             {custom(map[string]any{"url": "http://dyn.example/"}), p + "/settings/url"},
+		"custom ip in combined":   {custom(map[string]any{"url": "https://dyn.example/{ip}", "requests": "combined"}), p + "/settings/url"},
+		"custom unknown secret":   {custom(map[string]any{"url": "https://dyn.example/{secret.nope}"}), p + "/settings/url"},
+		"custom basic":            {custom(map[string]any{"url": "https://dyn.example/", "auth": "basic", "username": "me"}), p + "/settings/auth"},
+		"custom unpublished":      {map[string]any{"provider": "custom", "secrets": nil, "ipv6": map[string]any{"publish": false}, "settings": map[string]any{"url": "https://d.example/{ipv6}"}}, p + "/settings/url"},
+		"rfc2136 outside zone":    {map[string]any{"provider": "rfc2136", "secrets": map[string]any{"tsigKey": map[string]any{"secret": "k"}}, "settings": map[string]any{"server": "ns.example.net", "zone": "other.example", "keyName": "k"}}, p + "/hostname"},
+		"rfc2136 bad algorithm":   {map[string]any{"provider": "rfc2136", "secrets": map[string]any{"tsigKey": map[string]any{"secret": "k"}}, "settings": map[string]any{"server": "ns", "zone": "example.com", "keyName": "k", "algorithm": "md5"}}, p + "/settings/algorithm"},
+		"rfc2136 without key":     {map[string]any{"provider": "rfc2136", "secrets": nil, "settings": map[string]any{"server": "ns", "zone": "example.com", "keyName": "k"}}, p + "/secrets/tsigKey"},
 	} {
 		t.Run(name, func(t *testing.T) { refusedAt(t, ddnsFixture(t, c.fields), c.path) })
 	}

@@ -799,3 +799,31 @@ func TestDDNSClientBindsRefusesRedirectsAndUsesNoProxy(t *testing.T) {
 		t.Fatalf("redirect: %v", err)
 	}
 }
+
+// An IPv6 check's client dials over tcp6 from the uplink's IPv6 address, and no IPv4 address.
+func TestDDNSClientIPv6BindsTheUplinkAddress(t *testing.T) {
+	l, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		t.Skipf("no IPv6 loopback: %v", err)
+	}
+	from := make(chan string, 1)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host, _, _ := net.SplitHostPort(r.RemoteAddr)
+		from <- host
+	}))
+	srv.Listener.Close()
+	srv.Listener = l
+	srv.Start()
+	t.Cleanup(srv.Close)
+	resp, err := ddnsClient(ddns.IPv6, "::1", true).Get(srv.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if got := <-from; got != "::1" {
+		t.Fatalf("request from %s, want ::1", got)
+	}
+	if _, err := ddnsClient(ddns.IPv6, "127.0.0.1", true).Get(srv.URL + "/"); err == nil {
+		t.Fatal("an IPv6 client dialed from an IPv4 address")
+	}
+}

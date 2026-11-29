@@ -472,10 +472,7 @@ func (c *ddnsCoordinator) job(e config.DDNSEntry, st *ddnsEntryState, now time.T
 		stale := e.ForceAfterDays > 0 && !fs.PublishedAt.IsZero() && now.Sub(fs.PublishedAt) >= time.Duration(e.ForceAfterDays)*24*time.Hour
 		t := &ddns.Target{Last: fs.Published, Due: force || stale || st.Failures > 0 && fs.Result == "failed"}
 		if f.cfg.Source == "check" {
-			t.Check, t.Local = []string{f.cfg.Service}, fs.Local
-			if f.cfg.Service == "" {
-				t.Check = ddns.CheckServices
-			}
+			t.Check, t.Local = ddns.CheckServices(f.name, f.cfg.Service), fs.Local
 			if !t.Due && now.Sub(st.LastCheck) < ddnsCheckEvery {
 				t = &ddns.Target{Address: fs.Current} // between checks the last seen address stands, not sent
 				if fs.Current == "" {

@@ -7640,11 +7640,17 @@
         "source": {
           "enum": [
             "interface",
+            "check",
             "host"
           ]
         },
         "segment": {
           "$ref": "#/$defs/segmentRef"
+        },
+        "service": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
         },
         "interfaceId": {
           "type": "string",

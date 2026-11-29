@@ -36,8 +36,31 @@ const (
 	IPv6 = "ipv6"
 )
 
-// CheckServices are the built-in IPv4 check services, tried in order. Each answers with the address alone.
-var CheckServices = []string{"https://api.ipify.org", "https://ipv4.icanhazip.com"}
+// checkServices are the built-in check services of each family, tried in order. Each answers with the address alone.
+var checkServices = map[string][]string{
+	IPv4: {"https://api.ipify.org", "https://ipv4.icanhazip.com"},
+	IPv6: {"https://api6.ipify.org", "https://ipv6.icanhazip.com"},
+}
+
+// CheckPresets are the check services an entry may name, by family. They answer over plain http only, so an on-path
+// attacker can answer with another address: naming one is the administrator's choice of that. dyndns answers with
+// HTML holding "Current IP Address: <address>", noip with the address alone.
+var CheckPresets = map[string]map[string]string{
+	"dyndns": {IPv4: "http://checkip.dyndns.org", IPv6: "http://checkipv6.dyndns.org"},
+	"noip":   {IPv4: "http://ip1.dynupdate.no-ip.com", IPv6: "http://ip1.dynupdate6.no-ip.com"},
+}
+
+// CheckServices are the services a check source of family asks, in order, for its service: the built-in list when
+// empty, a preset's, or the custom URL.
+func CheckServices(family, service string) []string {
+	if service == "" {
+		return checkServices[family]
+	}
+	if p, ok := CheckPresets[service]; ok {
+		return []string{p[family]}
+	}
+	return []string{service}
+}
 
 // Topic is where an entry's jobs are published; ResultTopic is where their results are.
 func Topic(entry string) string       { return "ddns-update/" + entry }
@@ -230,7 +253,10 @@ func checkOne(ctx context.Context, client *http.Client, family, service string) 
 	if status != http.StatusOK {
 		return netip.Addr{}, fmt.Errorf("status %d", status)
 	}
-	if strings.HasPrefix(text, "{") {
+	if _, rest, ok := strings.Cut(text, "Current IP Address:"); ok { // dyndns's HTML
+		text, _, _ = strings.Cut(rest, "<")
+		text = strings.TrimSpace(text)
+	} else if strings.HasPrefix(text, "{") {
 		var v struct {
 			IP string `json:"ip"`
 		}

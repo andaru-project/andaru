@@ -289,7 +289,7 @@ func TestDDNSSources(t *testing.T) {
 	c.schedule(context.Background())
 	jobs := b.take()
 	if len(jobs) != 1 || jobs[0].IPv6.Address != "2001:4860::2" || jobs[0].IPv4.Local != "100.64.7.1" ||
-		strings.Join(jobs[0].IPv4.Check, " ") != strings.Join(ddns.CheckServices, " ") {
+		strings.Join(jobs[0].IPv4.Check, " ") != "https://api.ipify.org https://ipv4.icanhazip.com" {
 		t.Fatalf("jobs %+v %+v", jobs[0].IPv4, jobs[0].IPv6)
 	}
 	b.answer(c, jobs[0], &ddns.Outcome{Address: "8.8.8.8", OK: true}, &ddns.Outcome{Address: "2001:4860::2", OK: true})
@@ -597,5 +597,33 @@ func TestDDNSPrefersTheDHCPv6Address(t *testing.T) {
 	c.schedule(context.Background())
 	if jobs = b.take(); len(jobs) != 0 {
 		t.Fatalf("the address flipped: %+v", jobs[0].IPv6)
+	}
+}
+
+// An IPv6 check source asks its own service over IPv6 from the uplink's address, every 5 minutes and again when that
+// address changes, beside an IPv4 check with another.
+func TestDDNSIPv6Check(t *testing.T) {
+	b := newDDNSBench(t)
+	b.v6 = []host.AddressStatus{{Family: "ipv6", Address: "2001:4860::1", PrefixLength: 128, Scope: "global", ValidLifetime: 7000}}
+	e := &b.entries[0]
+	e.IPv4 = config.DDNSFamily{Publish: true, Source: "check", Service: "dyndns", LinkID: ddnsLink, LinkKind: "pppoe"}
+	e.IPv6 = config.DDNSFamily{Publish: true, Source: "check", LinkID: ddnsLink, LinkKind: "pppoe"}
+	c := b.coordinator()
+	c.schedule(context.Background())
+	jobs := b.take()
+	if len(jobs) != 1 || jobs[0].IPv6.Local != "2001:4860::1" || strings.Join(jobs[0].IPv6.Check, " ") != "https://api6.ipify.org https://ipv6.icanhazip.com" ||
+		strings.Join(jobs[0].IPv4.Check, " ") != "http://checkip.dyndns.org" {
+		t.Fatalf("jobs %+v %+v", jobs[0].IPv4, jobs[0].IPv6)
+	}
+	b.answer(c, jobs[0], &ddns.Outcome{Address: "8.8.8.8", OK: true}, &ddns.Outcome{Address: "2001:4860::1", OK: true})
+	b.now = b.now.Add(time.Minute)
+	c.schedule(context.Background())
+	if jobs := b.take(); len(jobs) != 0 {
+		t.Fatalf("checked again within five minutes: %+v", jobs)
+	}
+	b.v6[0].Address = "2001:4860::2"
+	c.schedule(context.Background())
+	if jobs := b.take(); len(jobs) != 1 || jobs[0].IPv6.Local != "2001:4860::2" || len(jobs[0].IPv6.Check) != 2 || jobs[0].IPv6.Last != "2001:4860::1" {
+		t.Fatalf("jobs %+v", jobs)
 	}
 }

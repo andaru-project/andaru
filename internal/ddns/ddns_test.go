@@ -146,6 +146,52 @@ func TestCheckRefusesAnAnswerThatIsNotPublic(t *testing.T) {
 	}
 }
 
+// Each family's check service: the built-in https list by default, a preset's plain-http service, or a custom URL.
+func TestCheckServices(t *testing.T) {
+	for _, c := range []struct{ family, service, want string }{
+		{IPv4, "", "https://api.ipify.org https://ipv4.icanhazip.com"},
+		{IPv6, "", "https://api6.ipify.org https://ipv6.icanhazip.com"},
+		{IPv4, "dyndns", "http://checkip.dyndns.org"},
+		{IPv6, "dyndns", "http://checkipv6.dyndns.org"},
+		{IPv4, "noip", "http://ip1.dynupdate.no-ip.com"},
+		{IPv6, "noip", "http://ip1.dynupdate6.no-ip.com"},
+		{IPv6, "https://api64.ipify.org", "https://api64.ipify.org"},
+	} {
+		if got := strings.Join(CheckServices(c.family, c.service), " "); got != c.want {
+			t.Errorf("%s %q: %s, want %s", c.family, c.service, got, c.want)
+		}
+	}
+}
+
+// An IPv6 check asks over IPv6 from the uplink's address, and takes dyndns's HTML answer as well as a plain one.
+func TestCheckIPv6(t *testing.T) {
+	f := newFake(t, false,
+		exchange{method: "GET", uri: "/ip", status: 200, answer: "<html><head><title>Current IP Check</title></head><body>Current IP Address: 2001:4860:4860::8888</body></html>\r\n"},
+		exchange{method: "GET", uri: "/update?ip=2001%3A4860%3A4860%3A%3A8888", status: 200, answer: "good"},
+	)
+	n, asked := f.net("")
+	job := Job{ID: "r1", Hostname: "h.example.com", Provider: "custom", Settings: settings(t, CustomSettings{URL: f.srv.URL + "/update?ip={ip}", AllowInsecureHTTP: true}),
+		IPv6: &Target{Check: []string{f.srv.URL + "/ip"}, Local: "2001:4860::5"}}
+	if o := outcome(t, Run(context.Background(), n, job), IPv6); !o.OK || o.Address != "2001:4860:4860::8888" {
+		t.Fatalf("outcome %+v", o)
+	}
+	if (*asked)[0] != "ipv6|2001:4860::5|public" {
+		t.Fatalf("clients %v", *asked)
+	}
+}
+
+// An IPv6 answer must be one global unicast address: not link-local, unique local, IPv4-mapped or zoned.
+func TestCheckRefusesAnIPv6AnswerThatIsNotPublic(t *testing.T) {
+	for _, answer := range []string{"fe80::1", "fd00::1", "::ffff:8.8.8.8", "2001:4860::1%eth0", "8.8.8.8", "2001:4860::1 2001:4860::2"} {
+		f := newFake(t, true, exchange{method: "GET", uri: "/a", status: 200, answer: answer})
+		n, _ := f.net("")
+		r := Run(context.Background(), n, Job{Provider: "custom", IPv6: &Target{Check: []string{f.srv.URL + "/a"}}})
+		if o := outcome(t, r, IPv6); o.OK || o.Error == "" {
+			t.Fatalf("answer %s: outcome %+v", answer, o)
+		}
+	}
+}
+
 func TestRunRedactsSecrets(t *testing.T) {
 	f := newFake(t, true, exchange{method: "GET", uri: "/u?k=s3cr3t-token&ip=2001%3A4860%3A%3A8", status: 401, answer: "bad key s3cr3t-token"})
 	n, _ := f.net("")
