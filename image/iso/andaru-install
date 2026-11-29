@@ -156,12 +156,12 @@ ip6_local() (
 	[ "$addr" != "$1" ] && number "$len" 1 128 && ip6_unicast "$addr"
 )
 # ppp_answer TEXT: a PPPoE user name or password. pppd truncates either past 255 bytes, so Andaru's renderer refuses
-# them; a control character would end pppd's word. Text that is not UTF-8 would reach the seed changed, as jq replaces
-# each invalid byte.
+# them; a control character (C0 or C1, as the renderer's unicode.IsControl) would end pppd's word. Text that is not
+# UTF-8 would reach the seed changed, as jq replaces each invalid byte: jq must give the text back unchanged.
 ppp_answer() {
 	case $1 in '' | *"$NL"*) return 1 ;; esac
-	[ "$(printf '%s' "$1" | wc -c)" -le 255 ] && ! printf '%s' "$1" | LC_ALL=C grep -q '[[:cntrl:]]' &&
-		[ "$(PPP_TEXT=$1 jq -nj '$ENV.PPP_TEXT')" = "$1" ]
+	[ "$(printf '%s' "$1" | wc -c)" -le 255 ] &&
+		[ "$(PPP_TEXT=$1 jq -nj '$ENV.PPP_TEXT | if test("\\p{Cc}") then "" else . end')" = "$1" ]
 }
 # dns_servers LIST: one to eight space-separated servers, IPv4 or IPv6, none link-local, none twice.
 dns_servers() (

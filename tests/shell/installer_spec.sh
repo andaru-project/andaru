@@ -57,6 +57,10 @@ Describe 'andaru-install'
       When call ppp_answer "$(printf 'p\351ss')"
       The status should be failure
     End
+    It 'refuses a C1 control character'
+      When call ppp_answer "$(printf 'a\302\205b')"
+      The status should be failure
+    End
     It 'refuses a newline'
       When call ppp_answer "$(printf 'a\nb')"
       The status should be failure
@@ -541,7 +545,21 @@ enp2s0 52:54:00:aa:bb:02'
       The contents of file "$work/said" should equal 'The passwords differ.'
       The contents of file "$work/ui.log" should include '--passwordbox|PPPoE password|'
       The contents of file "$work/ui.log" should include 'IPv4 ppp as user@isp.example, IPv6 dhcp6, prefix /56'
-      The contents of file "$work/ui.log" should not include '|TEST_ONLY'
+      The contents of file "$work/ui.log" should not include 'TEST_ONLY'
+    End
+    It 'asks again for a password it refuses'
+      answers sda enp1s0 enp2s0 ppp user@isp.example "$(printf 'a\tb')" "$(printf 'a\tb')" '<cancel>'
+      When call questions
+      The status should equal 1
+      The contents of file "$work/said" should start with 'Enter up to 255 bytes'
+    End
+    It 'gives jq the password in its environment, never as an argument'
+      jq() { printf '%s\n' "$@" >>"$work/jq-args"; command jq "$@"; }
+      reset_answers; M_MAC=52:54:00:aa:bb:01 M4_MODE=dhcp M6_MODE=none
+      W_MAC=52:54:00:aa:bb:02 W4_MODE=ppp W6_MODE=none W_PPP_USER=u W_PPP_PASSWORD=TEST_ONLY_secret
+      When call eval 'seed_json | jq -r .wan.pppoe.password'
+      The output should equal TEST_ONLY_secret
+      The contents of file "$work/jq-args" should not include 'TEST_ONLY'
     End
     It 'offers no static IPv6 over PPPoE'
       answers sda enp1s0 enp2s0 ppp user@isp.example secret secret '<cancel>'
