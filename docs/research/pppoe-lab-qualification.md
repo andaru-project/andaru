@@ -67,7 +67,7 @@ On the session, the server acts as an ISP does:
 Kea and radvd need the session's interface, so `/etc/ppp/ipv6-up.d/50-lab` starts them when a session comes up and
 routes both prefixes to it. It also works around Kea on a point-to-point link: Kea binds to the peer's link-local
 address and fails (`Cannot assign requested address`), so the hook replaces the session's peer-style link-local with a
-plain one first:
+plain one first. The hook must be executable (`chmod 755`), or `run-parts` skips it:
 
 ```sh
 #!/bin/sh
