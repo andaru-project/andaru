@@ -50,7 +50,7 @@ host with SELinux enforcing (Fedora, RHEL, CoreOS), mount the config with `:ro,Z
 
 ## Home Assistant
 
-The add-on in `andaru-project/netplane` runs `ghcr.io/andaru-project/netplane-ha`, built from this Containerfile's
+The add-on in `andaru-project/netplane-ha` runs `ghcr.io/andaru-project/netplane-ha`, built from this Containerfile's
 `ha` target (`podman build --target ha --build-arg HASS_ARCH=amd64|aarch64 …`): the same binary on Alpine, run as root as Supervisor runs add-ons, by
 `ha-run.sh`. That script reads the add-on's options from `/data/options.json` (`api_token`, `secrets`, `config_file`)
 and starts without targets until the config file exists. With no `api_token`, the add-on's default, the API answers
