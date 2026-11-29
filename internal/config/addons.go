@@ -284,13 +284,13 @@ func validateAddonsAgainstCatalog(cat *addon.Catalog, d *declaration, written ma
 		m, ok := cat.ByID(a.ID)
 		_, wasWritten := written[objectKey{"addons", a.ID}]
 		if written == nil || wasWritten {
-			if !ok {
-				bad(p+"/id", fmt.Sprintf("Add-on %q is not in the catalog.", a.ID))
+			// Its settings cannot be checked against a manifest that does not load: checkUnavailablePins allows only
+			// disabling it, even when the live catalog no longer lists the add-on.
+			if wasWritten && cat.PinUnavailable(a.ID) {
 				continue
 			}
-			// Its settings cannot be checked against a manifest that does not load: checkUnavailablePins allows only
-			// disabling it.
-			if wasWritten && cat.PinUnavailable(a.ID) {
+			if !ok {
+				bad(p+"/id", fmt.Sprintf("Add-on %q is not in the catalog.", a.ID))
 				continue
 			}
 			// Validate settings and materialize defaults.

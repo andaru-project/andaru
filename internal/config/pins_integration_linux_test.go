@@ -183,9 +183,14 @@ func TestAddonPins(t *testing.T) {
 		t.Fatal("update did not pin the entry again")
 	}
 
-	// With its pin gone again, the add-on can still be deleted.
+	// With its pin gone again and the live catalog no longer listing it, the add-on can still be disabled, then deleted.
 	if err := os.RemoveAll(filepath.Join(addon.PinDir(store.StateDir()), m2.Digest())); err != nil {
 		t.Fatal(err)
+	}
+	source.Store(addon.EmptyCatalog())
+	enabled = "false"
+	if err := replace("gw4", ""); err != nil {
+		t.Fatalf("disable a broken pin the live catalog dropped: %v", err)
 	}
 	_, version, err := store.Get(ctx, "addons", id)
 	if err != nil {
