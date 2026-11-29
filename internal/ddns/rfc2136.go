@@ -2,6 +2,7 @@ package ddns
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,8 +24,8 @@ type RFC2136Settings struct {
 	TTL       int    `json:"ttl,omitempty"`       // 300
 }
 
-// TSIGAlgorithms are the algorithms a TSIG key may use, by their settings name.
-var TSIGAlgorithms = map[string]string{
+// tsigAlgorithms are the algorithms a TSIG key may use, by their settings name.
+var tsigAlgorithms = map[string]string{
 	"hmac-sha256": dns.HmacSHA256, "hmac-sha512": dns.HmacSHA512, "hmac-sha384": dns.HmacSHA384,
 	"hmac-sha224": dns.HmacSHA224, "hmac-sha1": dns.HmacSHA1,
 }
@@ -44,7 +45,7 @@ func (rfc2136) Update(ctx context.Context, _ *Net, job Job, due, _ map[string]ne
 }
 
 func rfc2136Send(ctx context.Context, s RFC2136Settings, job Job, family string, a netip.Addr) Outcome {
-	alg := TSIGAlgorithms[s.Algorithm]
+	alg := tsigAlgorithms[s.Algorithm]
 	if s.Algorithm == "" {
 		alg = dns.HmacSHA256
 	}
@@ -58,7 +59,12 @@ func rfc2136Send(ctx context.Context, s RFC2136Settings, job Job, family string,
 	if ttl == 0 {
 		ttl = 300
 	}
-	name, key := dns.Fqdn(job.Hostname), dns.Fqdn(s.KeyName)
+	secret := job.Secrets["tsigKey"]
+	if _, err := base64.StdEncoding.DecodeString(secret); err != nil {
+		return failed(errors.New("rfc2136: the TSIG key is not in base64"), true)
+	}
+	// The reply's TSIG names the key in lowercase, as the library looks it up.
+	name, key := dns.Fqdn(job.Hostname), dns.CanonicalName(s.KeyName)
 	hdr := dns.RR_Header{Name: name, Class: dns.ClassINET, Ttl: uint32(ttl)}
 	var rr dns.RR
 	if family == IPv4 {
@@ -72,20 +78,31 @@ func rfc2136Send(ctx context.Context, s RFC2136Settings, job Job, family string,
 	m.SetUpdate(dns.Fqdn(s.Zone))
 	m.RemoveRRset([]dns.RR{rr})
 	m.Insert([]dns.RR{rr})
-	m.SetTsig(key, alg, 300, time.Now().Unix())
 	server := net.JoinHostPort(s.Server, strconv.Itoa(port))
-	secrets := map[string]string{key: job.Secrets["tsigKey"]}
-	c := &dns.Client{Net: "udp", TsigSecret: secrets, Timeout: 10 * time.Second}
-	reply, _, err := c.ExchangeContext(ctx, m, server)
+	secrets := map[string]string{key: secret}
+	exchange := func(network string) (*dns.Msg, error) {
+		// Signing takes the TSIG stub out of m, so each exchange signs it again.
+		m.SetTsig(key, alg, 300, time.Now().Unix())
+		c := &dns.Client{Net: network, TsigSecret: secrets, Timeout: 10 * time.Second}
+		reply, _, err := c.ExchangeContext(ctx, m, server)
+		return reply, err
+	}
+	reply, err := exchange("udp")
 	if err == nil && reply.Truncated {
-		c = &dns.Client{Net: "tcp", TsigSecret: secrets, Timeout: 10 * time.Second}
-		reply, _, err = c.ExchangeContext(ctx, m, server)
+		reply, err = exchange("tcp")
 	}
 	switch {
-	case errors.Is(err, dns.ErrSig), errors.Is(err, dns.ErrSecret), errors.Is(err, dns.ErrKeyAlg), errors.Is(err, dns.ErrTime):
+	case errors.Is(err, dns.ErrTime):
+		// The box's clock may be off until NTP sets it: a retry may succeed.
+		return failed(fmt.Errorf("rfc2136: the server's answer is signed at another time; check the clock: %w", err), false)
+	case errors.Is(err, dns.ErrSig), errors.Is(err, dns.ErrSecret), errors.Is(err, dns.ErrKeyAlg):
 		return failed(fmt.Errorf("rfc2136: the server's answer is not signed with the key: %w", err), true)
 	case err != nil:
 		return failed(fmt.Errorf("rfc2136: %w", err), false)
+	case reply.Rcode == dns.RcodeSuccess && reply.IsTsig() == nil:
+		// The library verifies a reply's TSIG only when it has one: an unsigned success proves nothing. A refusal
+		// is unsigned when the server cannot verify the key.
+		return failed(errors.New("rfc2136: the server's answer is not signed"), false)
 	case reply.Rcode == dns.RcodeSuccess:
 		return Outcome{OK: true}
 	}

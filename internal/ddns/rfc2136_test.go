@@ -11,38 +11,62 @@ import (
 	"github.com/miekg/dns"
 )
 
-// updateServer is a DNS UPDATE server on loopback that checks TSIG with key, answers rcode, and keeps what it got.
-func updateServer(t *testing.T, key, secret string, rcode int) (host string, port int, got func() []*dns.Msg) {
+// serverOpts change how updateServer answers: truncated over UDP, so the client asks again over TCP; unsigned; or
+// signed an hour off.
+type serverOpts struct{ truncate, unsigned, skewed bool }
+
+// updateServer is a DNS UPDATE server on loopback, over UDP and TCP, that checks TSIG with key, answers rcode, and
+// keeps what it got and over which network.
+func updateServer(t *testing.T, key, secret string, rcode int, opts ...serverOpts) (host string, port int, got func() []*dns.Msg) {
 	t.Helper()
+	var o serverOpts
+	if len(opts) > 0 {
+		o = opts[0]
+	}
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("tcp", pc.LocalAddr().String())
 	if err != nil {
 		t.Fatal(err)
 	}
 	var mu sync.Mutex
 	var msgs []*dns.Msg
-	srv := &dns.Server{PacketConn: pc, TsigSecret: map[string]string{key: secret}, Handler: dns.HandlerFunc(func(w dns.ResponseWriter, m *dns.Msg) {
+	handler := dns.HandlerFunc(func(w dns.ResponseWriter, m *dns.Msg) {
 		reply := new(dns.Msg)
 		reply.SetReply(m)
-		if m.IsTsig() != nil && w.TsigStatus() != nil {
+		_, udp := w.RemoteAddr().(*net.UDPAddr)
+		switch {
+		case m.IsTsig() != nil && w.TsigStatus() != nil:
 			reply.Rcode = dns.RcodeNotAuth
-		} else {
+		case o.truncate && udp:
+			reply.Truncated = true
+		default:
 			mu.Lock()
 			msgs = append(msgs, m)
 			mu.Unlock()
 			reply.Rcode = rcode
 		}
-		if tsig := m.IsTsig(); tsig != nil && w.TsigStatus() == nil {
-			reply.SetTsig(key, tsig.Algorithm, 300, int64(tsig.TimeSigned))
+		if tsig := m.IsTsig(); tsig != nil && w.TsigStatus() == nil && !o.unsigned {
+			at := int64(tsig.TimeSigned)
+			if o.skewed {
+				at -= 3600
+			}
+			reply.SetTsig(key, tsig.Algorithm, 300, at)
 		}
 		_ = w.WriteMsg(reply)
-	})}
+	})
 	// The default refuses UPDATE as not implemented.
-	srv.MsgAcceptFunc = func(dns.Header) dns.MsgAcceptAction { return dns.MsgAccept }
-	ready := make(chan struct{})
-	srv.NotifyStartedFunc = func() { close(ready) }
-	go func() { _ = srv.ActivateAndServe() }()
-	<-ready
-	t.Cleanup(func() { _ = srv.Shutdown() })
+	accept := func(dns.Header) dns.MsgAcceptAction { return dns.MsgAccept }
+	for _, srv := range []*dns.Server{{PacketConn: pc}, {Listener: l}} {
+		srv.TsigSecret, srv.Handler, srv.MsgAcceptFunc = map[string]string{key: secret}, handler, accept
+		ready := make(chan struct{})
+		srv.NotifyStartedFunc = func() { close(ready) }
+		go func() { _ = srv.ActivateAndServe() }()
+		<-ready
+		t.Cleanup(func() { _ = srv.Shutdown() })
+	}
 	h, p, _ := net.SplitHostPort(pc.LocalAddr().String())
 	port, _ = strconv.Atoi(p)
 	return h, port, func() []*dns.Msg {
@@ -103,6 +127,51 @@ func TestRFC2136RetriesAServerFailure(t *testing.T) {
 	r := Run(context.Background(), nil, Job{Provider: "rfc2136", Hostname: "example.com", Settings: settings(t, s),
 		Secrets: map[string]string{"tsigKey": tsigSecret}, IPv4: &Target{Address: "192.0.2.1", Due: true}})
 	if o := outcome(t, r, IPv4); o.OK || o.Stop || o.Error != "rfc2136: the server answered SERVFAIL" {
+		t.Fatalf("outcome %+v", o)
+	}
+}
+
+// rfc2136Run sends one IPv4 update with key through settings s, and returns its outcome.
+func rfc2136Run(t *testing.T, s RFC2136Settings, key string) Outcome {
+	t.Helper()
+	r := Run(context.Background(), nil, Job{Provider: "rfc2136", Hostname: "example.com", Settings: settings(t, s),
+		Secrets: map[string]string{"tsigKey": key}, IPv4: &Target{Address: "192.0.2.1", Due: true}})
+	return outcome(t, r, IPv4)
+}
+
+func TestRFC2136TakesAMixedCaseKeyName(t *testing.T) {
+	host, port, _ := updateServer(t, "ddns-key.", tsigSecret, dns.RcodeSuccess)
+	if o := rfc2136Run(t, RFC2136Settings{Server: host, Port: port, Zone: "example.com", KeyName: "DDNS-Key"}, tsigSecret); !o.OK {
+		t.Fatalf("outcome %+v", o)
+	}
+}
+
+func TestRFC2136SignsTheTCPRetry(t *testing.T) {
+	host, port, got := updateServer(t, "ddns-key.", tsigSecret, dns.RcodeSuccess, serverOpts{truncate: true})
+	if o := rfc2136Run(t, RFC2136Settings{Server: host, Port: port, Zone: "example.com", KeyName: "ddns-key"}, tsigSecret); !o.OK {
+		t.Fatalf("outcome %+v", o)
+	}
+	if msgs := got(); len(msgs) != 1 || msgs[0].IsTsig() == nil {
+		t.Fatalf("updates over TCP: %v", msgs)
+	}
+}
+
+func TestRFC2136RefusesAnUnsignedSuccess(t *testing.T) {
+	host, port, _ := updateServer(t, "ddns-key.", tsigSecret, dns.RcodeSuccess, serverOpts{unsigned: true})
+	if o := rfc2136Run(t, RFC2136Settings{Server: host, Port: port, Zone: "example.com", KeyName: "ddns-key"}, tsigSecret); o.OK || o.Stop {
+		t.Fatalf("outcome %+v", o)
+	}
+}
+
+func TestRFC2136RetriesAClockSkew(t *testing.T) {
+	host, port, _ := updateServer(t, "ddns-key.", tsigSecret, dns.RcodeSuccess, serverOpts{skewed: true})
+	if o := rfc2136Run(t, RFC2136Settings{Server: host, Port: port, Zone: "example.com", KeyName: "ddns-key"}, tsigSecret); o.OK || o.Stop || !strings.Contains(o.Error, "clock") {
+		t.Fatalf("outcome %+v", o)
+	}
+}
+
+func TestRFC2136StopsOnAKeyNotInBase64(t *testing.T) {
+	if o := rfc2136Run(t, RFC2136Settings{Server: "127.0.0.1", Port: 1, Zone: "example.com", KeyName: "ddns-key"}, "not base64!"); o.OK || !o.Stop || o.Error != "rfc2136: the TSIG key is not in base64" {
 		t.Fatalf("outcome %+v", o)
 	}
 }
