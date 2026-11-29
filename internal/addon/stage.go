@@ -1,7 +1,6 @@
 package addon
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -96,7 +95,7 @@ func DefaultCommandRunner(ctx context.Context, name string, args ...string) ([]b
 // the engine HTTP API additionally checks the saved head in config.db.
 type Stager struct {
 	StateDir         string
-	CatalogDir       string
+	CatalogDir       string // a catalog to load as is, in tests; empty is the engine's current catalog in StateDir
 	Run              CommandRunner
 	Now              func() time.Time
 	ReferencedImages func() (map[string]bool, error)
@@ -121,7 +120,13 @@ func (s Stager) imageForSlug(slug string) (string, error) {
 	if !ValidSlug(slug) {
 		return "", fmt.Errorf("invalid add-on slug %q", slug)
 	}
-	cat, err := LoadCatalog(cmp.Or(s.CatalogDir, DefaultCatalogDir))
+	var cat *Catalog
+	var err error
+	if s.CatalogDir != "" {
+		cat, err = LoadCatalog(s.CatalogDir)
+	} else {
+		cat, err = LoadInstalledCatalog(s.StateDir)
+	}
 	if err != nil {
 		return "", err
 	}

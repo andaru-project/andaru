@@ -1,0 +1,341 @@
+package addon
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// testPublisher serves a signed catalog the way the catalog repository's Pages site does.
+type testPublisher struct {
+	t     *testing.T
+	priv  ed25519.PrivateKey
+	pub   ed25519.PublicKey
+	mu    sync.Mutex
+	files map[string][]byte
+	srv   *httptest.Server
+}
+
+func newTestPublisher(t *testing.T) *testPublisher {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &testPublisher{t: t, priv: priv, pub: pub, files: map[string][]byte{}}
+	p.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p.mu.Lock()
+		body, ok := p.files[strings.TrimPrefix(r.URL.Path, "/addons/")]
+		p.mu.Unlock()
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write(body)
+	}))
+	t.Cleanup(p.srv.Close)
+	return p
+}
+
+func (p *testPublisher) url() string { return p.srv.URL + "/addons/" }
+
+// publish serves the catalog in dir as serial.
+func (p *testPublisher) publish(dir string, serial int64) {
+	p.t.Helper()
+	cat, err := LoadCatalog(dir)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	raw, err := BuildCatalogIndex(dir, cat, serial)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	var idx CatalogIndex
+	if err := json.Unmarshal(raw, &idx); err != nil {
+		p.t.Fatal(err)
+	}
+	files := map[string][]byte{CatalogIndexFile: raw, CatalogSignatureFile: ed25519.Sign(p.priv, raw)}
+	for _, f := range idx.Files {
+		body, err := os.ReadFile(filepath.Join(dir, f.Path))
+		if err != nil {
+			p.t.Fatal(err)
+		}
+		files[f.Path] = body
+	}
+	p.mu.Lock()
+	p.files = files
+	p.mu.Unlock()
+}
+
+func (p *testPublisher) set(name string, body []byte) {
+	p.mu.Lock()
+	p.files[name] = body
+	p.mu.Unlock()
+}
+
+func (p *testPublisher) resign() {
+	p.mu.Lock()
+	p.files[CatalogSignatureFile] = ed25519.Sign(p.priv, p.files[CatalogIndexFile])
+	p.mu.Unlock()
+}
+
+func (p *testPublisher) download(cacheRoot string, held int64) (int64, error) {
+	return DownloadCatalog(context.Background(), p.srv.Client(), p.url(), p.pub, cacheRoot, held)
+}
+
+func fixtureCatalog(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(filepath.Join("testdata", "catalog"))); err != nil {
+		t.Fatal(err)
+	}
+	icon := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>`
+	if err := os.WriteFile(filepath.Join(dir, "tailscale", IconFile), []byte(icon), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "tailscale", ChangelogFile), []byte("# 1.0.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestBuildCatalogIndex(t *testing.T) {
+	dir := fixtureCatalog(t)
+	cat, err := LoadCatalog(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := BuildCatalogIndex(dir, cat, 1764400000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx, err := parseCatalogIndex(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for _, f := range idx.Files {
+		paths = append(paths, f.Path)
+	}
+	if got := strings.Join(paths, " "); got != "tailscale/CHANGELOG.md tailscale/icon.svg tailscale/manifest.json" {
+		t.Fatalf("paths = %s", got)
+	}
+	if !strings.HasPrefix(string(raw), "{\n  \"formatVersion\": 1,\n  \"serial\": 1764400000,\n") || !strings.HasSuffix(string(raw), "}\n") {
+		t.Fatalf("encoding:\n%s", raw)
+	}
+}
+
+func TestParseCatalogIndexRejects(t *testing.T) {
+	hash := strings.Repeat("a", 64)
+	for name, raw := range map[string]string{
+		"format":     `{"formatVersion":2,"serial":1,"files":[]}`,
+		"serial":     `{"formatVersion":1,"serial":0,"files":[]}`,
+		"unknown":    `{"formatVersion":1,"serial":1,"files":[],"x":1}`,
+		"traversal":  `{"formatVersion":1,"serial":1,"files":[{"path":"../etc/passwd","size":1,"sha256":"` + hash + `"}]}`,
+		"dotdot":     `{"formatVersion":1,"serial":1,"files":[{"path":"a/../manifest.json","size":1,"sha256":"` + hash + `"}]}`,
+		"name":       `{"formatVersion":1,"serial":1,"files":[{"path":"a/run.sh","size":1,"sha256":"` + hash + `"}]}`,
+		"locale":     `{"formatVersion":1,"serial":1,"files":[{"path":"a/i18n/../x.json","size":1,"sha256":"` + hash + `"}]}`,
+		"deep":       `{"formatVersion":1,"serial":1,"files":[{"path":"a/b/manifest.json","size":1,"sha256":"` + hash + `"}]}`,
+		"duplicate":  `{"formatVersion":1,"serial":1,"files":[{"path":"a/manifest.json","size":1,"sha256":"` + hash + `"},{"path":"a/manifest.json","size":1,"sha256":"` + hash + `"}]}`,
+		"unsorted":   `{"formatVersion":1,"serial":1,"files":[{"path":"b/manifest.json","size":1,"sha256":"` + hash + `"},{"path":"a/manifest.json","size":1,"sha256":"` + hash + `"}]}`,
+		"oversized":  `{"formatVersion":1,"serial":1,"files":[{"path":"a/icon.svg","size":65537,"sha256":"` + hash + `"}]}`,
+		"hash":       `{"formatVersion":1,"serial":1,"files":[{"path":"a/manifest.json","size":1,"sha256":"` + strings.Repeat("A", 64) + `"}]}`,
+		"dupKey":     `{"formatVersion":1,"formatVersion":1,"serial":1,"files":[]}`,
+		"i18nSubdir": `{"formatVersion":1,"serial":1,"files":[{"path":"a/i18n/en/x.json","size":1,"sha256":"` + hash + `"}]}`,
+	} {
+		if _, err := parseCatalogIndex([]byte(raw)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	ok := `{"formatVersion":1,"serial":1,"files":[{"path":"a/i18n/pt-BR.json","size":1,"sha256":"` + hash + `"},{"path":"a/manifest.json","size":1,"sha256":"` + hash + `"}]}`
+	if _, err := parseCatalogIndex([]byte(ok)); err != nil {
+		t.Fatalf("valid index: %v", err)
+	}
+}
+
+func TestDownloadAndActivateCatalog(t *testing.T) {
+	p := newTestPublisher(t)
+	src := fixtureCatalog(t)
+	p.publish(src, 100)
+	root := filepath.Join(t.TempDir(), "addon-catalog")
+
+	// Nothing cached yet: an empty catalog.
+	if cat, serial, err := LoadCachedCatalog(root, p.pub); err != nil || serial != 0 || len(cat.All()) != 0 {
+		t.Fatalf("empty cache: %v %d %v", cat, serial, err)
+	}
+	serial, err := p.download(root, 0)
+	if err != nil || serial != 100 {
+		t.Fatalf("download: %d %v", serial, err)
+	}
+	cat, err := ActivateCatalog(root, p.pub, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, ok := cat.BySlug("tailscale")
+	if !ok || len(m.Icon()) == 0 || !strings.HasPrefix(m.changelogPath, filepath.Join(root, "100")) {
+		t.Fatalf("activated catalog: %+v", m)
+	}
+	if cat, serial, err := LoadCachedCatalog(root, p.pub); err != nil || serial != 100 || len(cat.All()) != 1 {
+		t.Fatalf("cached: %d %v", serial, err)
+	}
+
+	// The same serial again downloads nothing; an older one is refused.
+	if serial, err := p.download(root, 100); err != nil || serial != 0 {
+		t.Fatalf("equal serial: %d %v", serial, err)
+	}
+	if _, err := p.download(root, 101); err == nil || !strings.Contains(err.Error(), "older") {
+		t.Fatalf("older serial: %v", err)
+	}
+
+	// Two more serials: the newest and the one before stay.
+	for _, s := range []int64{200, 300} {
+		p.publish(src, s)
+		if got, err := p.download(root, s-100); err != nil || got != s {
+			t.Fatalf("download %d: %d %v", s, got, err)
+		}
+		if _, err := ActivateCatalog(root, p.pub, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, _ := os.ReadDir(root)
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if got := strings.Join(names, " "); got != "200 300 current" {
+		t.Fatalf("cache holds %s", got)
+	}
+
+	// A file changed on disk after the download fails the startup load.
+	if err := os.WriteFile(filepath.Join(root, "300", "tailscale", IconFile), []byte("<svg/>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := LoadCachedCatalog(root, p.pub); err == nil {
+		t.Fatal("tampered cache loaded")
+	}
+	if err := os.WriteFile(filepath.Join(root, "200", "tailscale", "extra.txt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ActivateCatalog(root, p.pub, 200); err == nil || !strings.Contains(err.Error(), "not listed") {
+		t.Fatalf("unlisted file: %v", err)
+	}
+}
+
+func TestDownloadCatalogRejects(t *testing.T) {
+	src := fixtureCatalog(t)
+	for name, tc := range map[string]struct {
+		tamper func(p *testPublisher)
+		want   string
+	}{
+		"bad signature": {func(p *testPublisher) {
+			p.set(CatalogSignatureFile, make([]byte, ed25519.SignatureSize))
+		}, "signature"},
+		"tampered file": {func(p *testPublisher) {
+			p.set("tailscale/icon.svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="2" height="1"/></svg>`))
+		}, "does not match"},
+		"oversized file": {func(p *testPublisher) {
+			p.set("tailscale/CHANGELOG.md", []byte("# 1.0.0\nmore\n"))
+		}, "exceeds"},
+		"path traversal": {func(p *testPublisher) {
+			p.set(CatalogIndexFile, []byte(strings.Replace(string(p.files[CatalogIndexFile]), "tailscale/icon.svg", "../icon.svg", 1)))
+			p.resign()
+		}, "not <slug>"},
+		"unknown file name": {func(p *testPublisher) {
+			p.set(CatalogIndexFile, []byte(strings.Replace(string(p.files[CatalogIndexFile]), "tailscale/icon.svg", "tailscale/icon.png", 1)))
+			p.resign()
+		}, "not <slug>"},
+		"missing file": {func(p *testPublisher) { delete(p.files, "tailscale/manifest.json") }, "status 404"},
+		"invalid manifest": {func(p *testPublisher) {
+			// Signed and hashed, but LoadCatalog refuses it: nothing is kept.
+			body := []byte(`{"manifestVersion":1}`)
+			p.set("tailscale/manifest.json", body)
+			var parsed CatalogIndex
+			json.Unmarshal(p.files[CatalogIndexFile], &parsed)
+			for i, f := range parsed.Files {
+				if f.Path == "tailscale/manifest.json" {
+					parsed.Files[i].Size, parsed.Files[i].SHA256 = int64(len(body)), sha256Hex(body)
+				}
+			}
+			raw, _ := json.MarshalIndent(parsed, "", "  ")
+			p.set(CatalogIndexFile, raw)
+			p.resign()
+		}, "parse"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newTestPublisher(t)
+			root := filepath.Join(t.TempDir(), "addon-catalog")
+			p.publish(src, 50)
+			if _, err := p.download(root, 0); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ActivateCatalog(root, p.pub, 50); err != nil {
+				t.Fatal(err)
+			}
+			p.publish(src, 100)
+			tc.tamper(p)
+			if _, err := p.download(root, 50); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+			// current is untouched and nothing else is left behind.
+			if _, serial, err := LoadCachedCatalog(root, p.pub); err != nil || serial != 50 {
+				t.Fatalf("current after failure: %d %v", serial, err)
+			}
+			entries, _ := os.ReadDir(root)
+			if len(entries) != 2 {
+				t.Fatalf("cache holds %d entries", len(entries))
+			}
+		})
+	}
+}
+
+func sha256Hex(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+func TestDownloadCatalogTransport(t *testing.T) {
+	p := newTestPublisher(t)
+	p.publish(fixtureCatalog(t), 1)
+	root := t.TempDir()
+	if _, err := DownloadCatalog(context.Background(), p.srv.Client(), "http://andaru.invalid/addons/", p.pub, root, 0); err == nil {
+		t.Fatal("http base URL accepted")
+	}
+	other := httptest.NewTLSServer(http.RedirectHandler("https://elsewhere.invalid/addons/catalog.json", http.StatusFound))
+	defer other.Close()
+	if _, err := DownloadCatalog(context.Background(), other.Client(), other.URL+"/addons/", p.pub, root, 0); err == nil || !strings.Contains(err.Error(), "redirect") {
+		t.Fatalf("off-host redirect: %v", err)
+	}
+	wrong, _, _ := ed25519.GenerateKey(rand.Reader)
+	if _, err := DownloadCatalog(context.Background(), p.srv.Client(), p.url(), wrong, root, 0); err == nil || !strings.Contains(err.Error(), "signature") {
+		t.Fatalf("other key: %v", err)
+	}
+}
+
+func TestParseCatalogPublicKey(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "image", "files", "usr", "share", "andaru", "addon-catalog.pub"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseCatalogPublicKey(raw); err != nil {
+		t.Fatalf("shipped key: %v", err)
+	}
+	pub, _, _ := ed25519.GenerateKey(rand.Reader)
+	der, _ := x509.MarshalPKIXPublicKey(pub)
+	if got, err := ParseCatalogPublicKey(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})); err != nil || !got.Equal(pub) {
+		t.Fatalf("generated key: %v", err)
+	}
+	if _, err := ParseCatalogPublicKey([]byte("nope")); err == nil {
+		t.Fatal("garbage accepted")
+	}
+}

@@ -11,9 +11,6 @@ import (
 	"strings"
 )
 
-// DefaultCatalogDir is where the signed Andaru appliance image ships add-on manifests.
-const DefaultCatalogDir = "/usr/share/andaru/addons"
-
 // Catalog holds validated add-on manifests loaded from the catalog directory.
 type Catalog struct {
 	ordered []*Manifest
