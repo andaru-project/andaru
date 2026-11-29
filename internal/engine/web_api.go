@@ -228,10 +228,9 @@ func endSessionsAtBoot(ctx context.Context, bootIDPath, stateDir string, identit
 		return err
 	}
 	path := filepath.Join(stateDir, sessionsBootFile)
+	// Any other content or read failure counts as a new boot, so a damaged file costs a sign-in, never the engine.
 	if last, err := readFileNoFollow(path, int64(len(boot))+1); err == nil && bytes.Equal(last, boot) {
 		return nil
-	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
 	}
 	count, err := identities.RevokeAllSessions(ctx)
 	if err != nil {

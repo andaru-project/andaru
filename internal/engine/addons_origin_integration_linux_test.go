@@ -349,6 +349,25 @@ func TestEndSessionsAtBootOnlyOnFirstStart(t *testing.T) {
 		t.Fatalf("an engine restart ended a session: %v", err)
 	}
 
+	// A damaged record counts as a new boot rather than stopping the engine.
+	record := filepath.Join(stateDir, sessionsBootFile)
+	if err := os.Remove(record); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(bootID, record); err != nil {
+		t.Fatal(err)
+	}
+	if err := endSessionsAtBoot(ctx, bootID, stateDir, identities); err != nil {
+		t.Fatalf("a symlinked record stopped the engine: %v", err)
+	}
+	if _, err := identities.AuthenticateSession(ctx, afterSel, afterSec, 0, false); err == nil {
+		t.Fatal("a session survived a damaged boot record")
+	}
+	if info, err := os.Lstat(record); err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("the record was not rewritten as a file: %v %v", info, err)
+	}
+	afterSel, afterSec = signIn()
+
 	// The next boot ends them.
 	boot("7a2c5f1e-0000-4000-8000-000000000002")
 	if err := endSessionsAtBoot(ctx, bootID, stateDir, identities); err != nil {
