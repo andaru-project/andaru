@@ -67,6 +67,7 @@ const realizeUsage = `usage: andaru realize [OPTIONS] activate|confirm N
        andaru realize [OPTIONS] upnp-status PATH
        andaru realize [OPTIONS] ipsec-ctl initiate|terminate CONNECTION
        andaru realize [OPTIONS] upnp-ctl clear
+       andaru realize [OPTIONS] upnp-ready
        andaru realize [OPTIONS] openvpn-ctl disconnect IFACE CLIENT
        andaru realize [OPTIONS] acme-http01-open IFACE...
        andaru realize [OPTIONS] acme-http01-close
@@ -102,6 +103,8 @@ Verbs:
   ipsec-ctl A C        Initiate or terminate (A) IPsec connection C (ips_...)
   upnp-status F        Write miniupnpd's state and its port mappings into file F
   upnp-ctl clear       Restart miniupnpd, dropping every port mapping
+  upnp-ready           Check that each UPnP listen interface has exactly the
+                       IPv4 addresses listed for it in miniupnpd's file
   openvpn-status F     Write the OpenVPN instances' state and connected clients
                        into file F
   openvpn-ctl disconnect I C

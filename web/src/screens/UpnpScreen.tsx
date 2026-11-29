@@ -401,7 +401,9 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
                 <Title order={3} size="h5" id="upnp-mappings">Active mappings</Title>
                 {status && (status.serviceActive
                   ? <Badge size="sm" variant="light" color="green">Running</Badge>
-                  : <Badge size="sm" variant="light" color="gray">Stopped</Badge>)}
+                  : status.waiting
+                    ? <Badge size="sm" variant="light" color="yellow">Waiting</Badge>
+                    : <Badge size="sm" variant="light" color="gray">Stopped</Badge>)}
               </Group>
               {canClear && status?.serviceActive && (
                 <Group gap="xs">
@@ -421,6 +423,10 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
             {statusResource.error && (connected || !status) && <Alert color="red" role="alert" title="Mappings unavailable">{statusResource.error}</Alert>}
             {!status ? (
               !statusResource.error && <Loader size="sm" aria-label="Loading mappings" />
+            ) : !status.serviceActive && status.waiting ? (
+              <Alert color="yellow" role="status" title="Waiting for listen addresses">
+                {status.waiting}. miniupnpd starts once each listen segment has its configured addresses.
+              </Alert>
             ) : !status.serviceActive ? (
               <Text size="sm" c="dimmed">miniupnpd is not running. It starts once an enabled UPnP service is applied.</Text>
             ) : status.mappings.length === 0 ? (

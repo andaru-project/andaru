@@ -112,7 +112,8 @@ func (r *renderer) upnp() {
 	for _, name := range listen {
 		lines = append(lines, "listening_ip="+name)
 	}
-	// miniupnpd reads a listen interface's address once, as it starts: naming it here restarts it on a change.
+	// miniupnpd reads a listen interface's address once, as it starts: naming it here restarts it on a change, and
+	// andaru realize upnp-ready, which reads these lines before enable_upnp=, holds the start until the interface has it.
 	for _, id := range u.ListenSegments {
 		if s, found := r.segmentByID(id); found && r.usable[s.Link] {
 			lines = append(lines, fmt.Sprintf("# %s serves %s", r.name[s.Link], strings.Join(s.Addressing.IPv4.Addresses, " ")))

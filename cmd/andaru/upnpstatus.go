@@ -41,3 +41,16 @@ func upnpClearVerb(ctx context.Context, stderr io.Writer) int {
 	}
 	return 0
 }
+
+// upnpReadyVerb fails, saying why, until every listen interface has the addresses miniupnpd's file names for it.
+func upnpReadyVerb(stderr io.Writer) int {
+	wait, err := generation.UPnPListenWait()
+	if err != nil {
+		wait = err.Error()
+	}
+	if wait == "" {
+		return 0
+	}
+	fmt.Fprintln(stderr, "miniupnpd waits: "+wait)
+	return 1
+}
