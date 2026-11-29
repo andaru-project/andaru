@@ -131,7 +131,7 @@ func TestRenderAddonQuadletEnvSecretsAndNFTZone(t *testing.T) {
 			"id": "org.andaru.tailscale",
 			"enabled": true,
 			"settings": {
-				"authKey": {"secret":"auth_key"},
+				"authKey": {"secret":"auth_key","isSet":true,"updatedAt":"2026-11-29T00:00:00Z","version":"3"},
 				"hostname": "gw-1",
 				"advertiseRoutes": ["10.0.0.0/24", "10.0.1.0/24"],
 				"acceptRoutes": true,

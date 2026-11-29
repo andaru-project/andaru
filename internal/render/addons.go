@@ -162,6 +162,17 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	for _, c := range r.d.PKI.Certificates {
 		certs[c.ID], valid[c.ID] = c, true
 	}
+	// The declaration is the saved state's read view, so each secret is {secret, isSet, updatedAt, version,
+	// unresolved}; only the reference fields reach the strict validator.
+	for _, prop := range m.Properties {
+		if ref, ok := a.Settings[prop.Name].(map[string]any); ok && prop.Type == "secret-reference" {
+			stored := map[string]any{"secret": ref["secret"]}
+			if u, ok := ref["unresolved"]; ok {
+				stored["unresolved"] = u
+			}
+			a.Settings[prop.Name] = stored
+		}
+	}
 	settings, valErrs := addon.ValidateSettings(m, a.Settings, zones, valid)
 	if len(valErrs) > 0 {
 		for _, fe := range valErrs {
