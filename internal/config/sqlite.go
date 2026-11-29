@@ -18,7 +18,7 @@ import (
 
 const configApp = 0x414e4443
 const secretApp = 0x414e4453
-const additiveDDL = policyDDL + serviceDDL + natDDL + dhcp6DDL + vipDDL + roleDDL + firewallDDL + writerDDL + notificationDDL + addonDDL + pkiDDL + acmeDDL + routeDDL + wireguardDDL + ipsecDDL + upnpDDL + openvpnDDL
+const additiveDDL = policyDDL + serviceDDL + natDDL + dhcp6DDL + vipDDL + roleDDL + firewallDDL + writerDDL + notificationDDL + addonDDL + pkiDDL + acmeDDL + routeDDL + wireguardDDL + ipsecDDL + upnpDDL + openvpnDDL + pinDDL
 
 const configDDL = `CREATE TABLE documents(sha256 BLOB PRIMARY KEY CHECK(length(sha256)=32),body BLOB NOT NULL);
 CREATE TABLE versions(id INTEGER PRIMARY KEY,parent_id INTEGER REFERENCES versions(id),schema_version INTEGER NOT NULL,config_sha256 BLOB NOT NULL REFERENCES documents(sha256),secrets_sha256 BLOB NOT NULL CHECK(length(secrets_sha256)=32),created_at TEXT NOT NULL,actor TEXT NOT NULL,changed_object_count INTEGER NOT NULL);
@@ -106,6 +106,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS firewall_creation_identity ON firewall_changes
 // it comes back after a rollback. It is what lets an engine that finds versions a newer Andaru wrote tell them
 // from its own, and offer the latest it wrote itself (#121).
 const writerDDL = `CREATE TABLE IF NOT EXISTS version_writers(version_id INTEGER PRIMARY KEY REFERENCES versions(id),andaru_version TEXT NOT NULL);`
+
+// pinDDL names, for each saved version, the pinned catalog entry (addon.PinManifest) each of its add-ons renders and
+// validates with, added beside the others as version_writers was. A version has no row for an add-on saved before
+// pins, nor for one whose entry the catalog did not hold: it uses the catalog's entry, as before pins. An engine
+// before pins ignores the table.
+const pinDDL = `CREATE TABLE IF NOT EXISTS addon_pins(version_id INTEGER NOT NULL REFERENCES versions(id),addon_id TEXT NOT NULL,digest TEXT NOT NULL CHECK(length(digest)=64),PRIMARY KEY(version_id,addon_id));`
 
 // Writer is the Andaru version this process writes saved versions as. The engine sets it from its build. The
 // store takes whatever it is: a build with no version must never stop a save, and reads back as one that did
@@ -372,6 +378,11 @@ func publishVersion(ctx context.Context, c *sql.Conn, p preparedChange, actor st
 	}
 	for _, change := range p.Changed {
 		if _, e = c.ExecContext(ctx, "INSERT INTO "+changeTable(change.Collection)+" VALUES(?,?,?,?,?)", change.Collection, change.ID, next, change.Created, change.Deleted); e != nil {
+			return e
+		}
+	}
+	for id, digest := range p.Pins {
+		if _, e = c.ExecContext(ctx, "INSERT INTO addon_pins VALUES(?,?,?)", next, id, digest); e != nil {
 			return e
 		}
 	}

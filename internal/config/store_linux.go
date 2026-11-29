@@ -337,6 +337,11 @@ type pendingSave struct {
 	actor                       string
 	active, secretReady, closed bool
 	deadline                    time.Time
+	// base are the pins of the version the save builds on and live the catalog it read once; update is the add-on
+	// the save moves to its live entry (Changes.UpdateAddon).
+	base   map[string]string
+	live   *addon.Catalog
+	update string
 }
 
 func (s *Store) startSave(ctx context.Context, actor authz.Actor, requested []objectKey) (*pendingSave, savedState, Version, error) {
@@ -377,6 +382,7 @@ func (s *Store) startSaveFrom(ctx context.Context, actor authz.Actor, from Versi
 	if e != nil {
 		return nil, empty, "", e
 	}
+	p.base, p.live = current.pins, s.Catalog()
 	var n int64
 	if e = p.conn.QueryRowContext(ctx, "SELECT version_id FROM pointers WHERE name='saved'").Scan(&n); e != nil || n < 0 || n == int64(^uint64(0)>>1) {
 		return nil, empty, "", unavailable()
@@ -403,7 +409,7 @@ func (s *Store) MigrateHead(ctx context.Context) (Version, error) {
 	}
 	// A restore of nothing saves the head as it reads now: in the current form, with the rules and aliases it
 	// renamed recorded as changed.
-	if p.prepared, _, err = prepareRestoration(&current, decodedBackup{}, next, time.Now().UTC(), s.Catalog(), s.managementHosts); err != nil {
+	if p.prepared, _, err = prepareRestoration(&current, decodedBackup{}, next, time.Now().UTC(), p.catalog(), s.managementHosts); err != nil {
 		return "", err
 	}
 	saved, err := p.publish(ctx)
@@ -429,7 +435,7 @@ func (s *Store) fallBack(ctx context.Context) error {
 		return err
 	}
 	defer p.Close()
-	prepared, _, err := prepareRestoration(&current, decodedBackup{}, next, time.Now().UTC(), s.Catalog(), s.managementHosts)
+	prepared, _, err := prepareRestoration(&current, decodedBackup{}, next, time.Now().UTC(), p.catalog(), s.managementHosts)
 	if err != nil {
 		return err
 	}
@@ -511,7 +517,14 @@ func (s *Store) prepareSave(ctx context.Context, actor authz.Actor, input Change
 	if len(current.questions) > 0 {
 		return nil, ErrUpgradePending
 	}
-	p.prepared, e = prepareChangesWithCatalog(&current, input, next, time.Now().UTC(), s.Catalog(), s.managementHosts)
+	if input.addonUpdate != "" {
+		id := input.Operations[0].ID
+		if m, ok := p.live.ByID(id); !ok || m.Digest() != input.addonUpdate {
+			return nil, fault("PRECONDITION_FAILED", "", "The add-on catalog no longer offers this update; reload the add-on and review the update again.")
+		}
+		p.update = id
+	}
+	p.prepared, e = prepareChangesWithCatalog(&current, input, next, time.Now().UTC(), p.catalog(), s.managementHosts)
 	if e != nil {
 		return nil, e
 	}
@@ -618,6 +631,10 @@ func (s *Store) Save(ctx context.Context, actor authz.Actor, input Changes) (res
 }
 
 func (p *pendingSave) publish(ctx context.Context) (SaveResult, error) {
+	var err error
+	if p.prepared.Pins, err = p.nextPins(); err != nil {
+		return SaveResult{}, err
+	}
 	pub, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
 	if err := p.commitSecrets(pub); err != nil {
