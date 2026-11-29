@@ -258,9 +258,9 @@ func TestRenderAddonBlockingFindingsAndNoBusMountWhenDenied(t *testing.T) {
 		if enabled {
 			en = "true"
 		}
-		sec := `{"secret":"auth_key"}`
+		sec := `{"secret":"auth_key","isSet":true,"version":"2"}`
 		if unresolved {
-			sec = `{"secret":"auth_key","unresolved":true}`
+			sec = `{"secret":"auth_key","isSet":false,"version":"0","unresolved":true}`
 		}
 		return json.RawMessage(`{
 			"links": [{"id":"lnk_lan","kind":"ethernet","enabled":true,"permanentMac":"02:00:00:00:00:01"}],
@@ -308,6 +308,18 @@ func TestRenderAddonBlockingFindingsAndNoBusMountWhenDenied(t *testing.T) {
 		if !slices.Contains(codes, want) {
 			t.Errorf("missing finding %q in %v", want, codes)
 		}
+	}
+
+	// A secret field beyond the read view's still fails the strict validator.
+	junk := json.RawMessage(strings.Replace(string(baseDecl(true, false)), `"isSet":true`, `"isSet":true,"set":"plain"`, 1))
+	junkRes, err := Network(Input{Declaration: junk, Links: links, Catalog: cat, Facts: allFacts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(junkRes.Findings, func(f Finding) bool {
+		return f.Code == "ADDON_SETTING_INVALID" && f.Path == "/addons/0/settings/authKey/set"
+	}) {
+		t.Fatalf("unknown secret field not rejected: %+v", junkRes.Findings)
 	}
 
 	// A pin that does not load fails closed, even though the catalog lists an entry for the add-on.
