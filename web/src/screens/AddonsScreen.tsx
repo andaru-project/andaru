@@ -8,7 +8,7 @@ import {
   Text,
   Title,
 } from '@mantine/core';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { AddonMarkdown } from '../addonMarkdown';
 import { healthBadgeColor, healthLabel } from '../addons';
@@ -56,14 +56,19 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
   const loadCatalog = useCallback(() => api.addonCatalog(), [api]);
   const catalog = useResource(loadCatalog, onSessionLost);
   const timeZone = useTimeZone();
-  const [catalogChecking, setCatalogChecking] = useState(false);
   const [catalogError, setCatalogError] = useState('');
-  // The clock "checked … ago" reads, moved on each minute and after each check.
+  // The clock "checked … ago" reads.
   const [now, setNow] = useState(() => Date.now());
+  useVisiblePoll(useCallback(() => setNow(Date.now()), []), 60_000);
+  // A check runs in the background: poll until it ends, then reload the list, which may offer new add-ons and updates.
+  const catalogRunning = catalog.data?.running ?? false;
+  useVisiblePoll(catalog.refresh, 2_000, catalogRunning);
+  const wasRunning = useRef(false);
+  const reloadList = resource.reload;
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(timer);
-  }, []);
+    if (wasRunning.current && !catalogRunning) void reloadList();
+    wasRunning.current = catalogRunning;
+  }, [catalogRunning, reloadList]);
 
   const anyStaging = resource.data?.items.some((item) => item.staged.staging) ?? false;
   useVisiblePoll(resource.refresh, 2_000, anyStaging);
@@ -150,18 +155,13 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
   }
 
   async function checkCatalog() {
-    setCatalogChecking(true);
     setCatalogError('');
     try {
       await api.refreshAddonCatalog();
-      await resource.reload();
     } catch (err) {
       reportError(err, onSessionLost, setCatalogError);
-    } finally {
-      setCatalogChecking(false);
-      await catalog.reload();
-      setNow(Date.now());
     }
+    await catalog.reload();
   }
 
   const safeMode = resource.data?.safeMode;
@@ -177,7 +177,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
             <Group gap="xs" mt={4}>
               <Text size="xs" c="dimmed" className="tabular">{catalogLine(catalogStatus, timeZone, now)}</Text>
               {canManage && (
-                <Button size="compact-xs" variant="subtle" loading={catalogChecking} onClick={() => void checkCatalog()}>
+                <Button size="compact-xs" variant="subtle" loading={catalogRunning} onClick={() => void checkCatalog()}>
                   Check for updates
                 </Button>
               )}
@@ -280,9 +280,9 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                             Unstage image
                           </Button>
                         )}
-                        {item.installed && item.runtime.updateAvailable && canManage && (
-                          <Button size="xs" color="yellow" variant="light" loading={busy} onClick={() => void stageAndContinue(item)}>
-                            {item.staged.present || item.staged.staging ? 'Review update' : 'Update'}
+                        {item.installed && item.update && canReadConfig && canWriteConfig && (
+                          <Button size="xs" color="yellow" variant="light" component={Link} to={`/system/addons/${encodeURIComponent(item.slug)}`}>
+                            Review update
                           </Button>
                         )}
                         <Button

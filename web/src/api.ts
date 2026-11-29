@@ -841,8 +841,10 @@ export class ApiClient {
     return this.request<AddonDetailResponse>(`/api/v1/addons/${encodeURIComponent(slug)}`);
   }
 
-  stageAddon(slug: string) {
-    return this.request<AddonStagedView>(`/api/v1/addons/${encodeURIComponent(slug)}/stage`, { method: 'POST' }, true);
+  // stageAddon stages the add-on's own manifest's image, or with manifest the catalog's newer entry's for an update.
+  stageAddon(slug: string, manifest?: string) {
+    const query = manifest ? `?manifest=${encodeURIComponent(manifest)}` : '';
+    return this.request<AddonStagedView>(`/api/v1/addons/${encodeURIComponent(slug)}/stage${query}`, { method: 'POST' }, true);
   }
 
   unstageAddon(slug: string) {
@@ -876,8 +878,10 @@ export class ApiClient {
     }, true);
   }
 
-  replaceAddonConfig(id: string, entry: AddonSavedEntry, version: string) {
-    return this.request<SavedObject<AddonSavedEntry>>(`/api/v1/config/addons/${encodeURIComponent(id)}`, {
+  // replaceAddonConfig with manifest also updates the add-on to that catalog entry.
+  replaceAddonConfig(id: string, entry: AddonSavedEntry, version: string, manifest?: string) {
+    const query = manifest ? `?manifest=${encodeURIComponent(manifest)}` : '';
+    return this.request<SavedObject<AddonSavedEntry>>(`/api/v1/config/addons/${encodeURIComponent(id)}${query}`, {
       method: 'PUT',
       headers: { 'If-Match': `"${id}.${version}"` },
       body: JSON.stringify(entry),

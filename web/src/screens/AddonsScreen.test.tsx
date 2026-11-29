@@ -36,6 +36,7 @@ const listFixture: AddonListResponse = {
       hasChangelog: false,
       hasIcon: false,
       unreviewedBusCount: 0,
+      manifestDigest: 'a'.repeat(64),
       staged: { present: false, staging: false, digest: sampleDigest },
       runtime: { applied: false, activeState: 'not-applied', health: 'none', updateAvailable: false },
     },
@@ -53,6 +54,15 @@ const listFixture: AddonListResponse = {
       hasChangelog: true,
       hasIcon: true,
       unreviewedBusCount: 2,
+      manifestDigest: 'b'.repeat(64),
+      update: {
+        manifestDigest: 'c'.repeat(64),
+        version: '1.2.0',
+        application: { name: 'SampleDNS', version: '2.2.0' },
+        image: newDigest,
+        imageTag: 'v2.2.0',
+        staged: { present: false, staging: false, digest: newDigest },
+      },
       staged: { present: false, staging: false, digest: newDigest },
       runtime: { applied: true, activeState: 'active', health: 'healthy', appliedImage: oldDigest, updateAvailable: true },
       saved: { id: 'org.andaru.sample', enabled: true },
@@ -177,18 +187,22 @@ it('shows catalog icons and fetches release notes only when asked', async () => 
   expect(within(dialog).getByText('filtering')).toBeInTheDocument();
 });
 
-it('shows the catalog serial and checks for a newer catalog on request', async () => {
+it('shows the catalog serial, starts a check and polls until it ends', async () => {
   const checkedAt = new Date(Date.now() - 5 * 60_000).toISOString();
+  let status = { serial: 1764417600, checkedAt, error: null as string | null, running: false };
   let refreshes = 0;
   fetchRoutes({
     '/api/v1/addons': listFixture,
-    '/api/v1/addons/catalog': () =>
-      jsonResponse(200, refreshes === 0
-        ? { serial: 1764417600, refreshedAt: checkedAt, checkedAt, error: null, source: 'https://addons.andaru.io/' }
-        : { serial: 1764417600, refreshedAt: checkedAt, checkedAt: new Date().toISOString(), error: 'catalog.json: signature does not verify', source: 'https://addons.andaru.io/' }),
+    '/api/v1/addons/catalog': () => {
+      const body = jsonResponse(200, status);
+      // The check ends after the screen has seen it running once.
+      if (status.running) status = { ...status, running: false, checkedAt: new Date().toISOString(), error: 'catalog.json: signature does not verify' };
+      return body;
+    },
     'POST /api/v1/addons/catalog/refresh': () => {
       refreshes++;
-      return jsonResponse(502, { error: { code: 'ADDON_CATALOG_FAILED', message: 'catalog.json: signature does not verify' } });
+      status = { ...status, running: true };
+      return jsonResponse(202, status);
     },
   });
 
@@ -201,14 +215,14 @@ it('shows the catalog serial and checks for a newer catalog on request', async (
   expect(await screen.findByText(/^Catalog 2025-11-29 · checked 5 minutes ago$/)).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
-  expect(await screen.findByText('catalog.json: signature does not verify')).toBeInTheDocument();
+  expect(await screen.findByText('catalog.json: signature does not verify', {}, { timeout: 5_000 })).toBeInTheDocument();
   expect(refreshes).toBe(1);
 });
 
 it('hides the catalog check from read-only users', async () => {
   fetchRoutes({
     '/api/v1/addons': listFixture,
-    '/api/v1/addons/catalog': { serial: 0, refreshedAt: null, checkedAt: null, error: null, source: 'https://addons.andaru.io/' },
+    '/api/v1/addons/catalog': { serial: 0, checkedAt: null, error: null, running: false },
   });
   render(
     <MemoryRouter initialEntries={['/system/addons']}>

@@ -1696,6 +1696,20 @@ export interface AddonSummary {
   staged: AddonStagedView;
   runtime: AddonRuntimeView;
   saved?: AddonSavedEntry;
+  // manifestDigest names the manifest shown: an installed add-on's pinned one, otherwise the catalog's entry.
+  manifestDigest: string;
+  // update is the catalog's newer entry for an installed add-on; it takes effect only once saved with its digest.
+  update?: AddonUpdateView;
+}
+
+export interface AddonUpdateView {
+  manifestDigest: string;
+  version: string;
+  application: AddonApplication;
+  image: string;
+  imageTag: string;
+  staged: AddonStagedView;
+  manifest?: AddonManifest;
 }
 
 export interface AddonListResponse {
@@ -1706,10 +1720,9 @@ export interface AddonListResponse {
 // The signed add-on catalog in use: serial is its publication time in Unix seconds, 0 before the first download.
 export interface AddonCatalogStatus {
   serial: number;
-  refreshedAt: string | null;
   checkedAt: string | null;
   error: string | null;
-  source: string;
+  running: boolean;
 }
 
 export interface AddonDetailResponse extends AddonSummary {
