@@ -11,6 +11,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 const testTailscaleCatalogManifest = `{
@@ -163,6 +164,19 @@ func TestAddonConfigSecretsZonesBackupAndUninstall(t *testing.T) {
 	}
 	if _, leaked := in1.Secrets["auth_key"]; leaked {
 		t.Fatal("addon secret leaked into core Secrets")
+	}
+	// The renderer accepts the add-on secrets in the shape the realization input carries them.
+	if !strings.Contains(string(in1.Value), `"isSet":true`) {
+		t.Fatalf("realization input no longer carries the secret view: %s", in1.Value)
+	}
+	rendered, err := render.Network(render.Input{Declaration: in1.Value, Secrets: in1.Secrets, AddonSecrets: in1.AddonSecrets, Catalog: in1.Catalog})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range rendered.Findings {
+		if f.Code == "ADDON_SETTING_INVALID" {
+			t.Fatalf("render rejected the realization input: %+v", f)
+		}
 	}
 
 	// Deleting either referenced zone must be rejected (both interface zone and zone-reference setting).

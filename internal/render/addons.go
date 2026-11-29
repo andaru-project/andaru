@@ -162,7 +162,19 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	for _, c := range r.d.PKI.Certificates {
 		certs[c.ID], valid[c.ID] = c, true
 	}
-	settings, valErrs := addon.ValidateSettings(m, a.Settings, zones, valid)
+	// An apply renders the saved state's read view, whose secrets also carry isSet, updatedAt and version; drop
+	// only those, so any other unknown field still fails the strict validator.
+	raw := maps.Clone(a.Settings)
+	for _, prop := range m.Properties {
+		if ref, ok := raw[prop.Name].(map[string]any); ok && prop.Type == "secret-reference" {
+			ref = maps.Clone(ref)
+			delete(ref, "isSet")
+			delete(ref, "updatedAt")
+			delete(ref, "version")
+			raw[prop.Name] = ref
+		}
+	}
+	settings, valErrs := addon.ValidateSettings(m, raw, zones, valid)
 	if len(valErrs) > 0 {
 		for _, fe := range valErrs {
 			r.find("error", "ADDON_SETTING_INVALID", basePath+"/settings"+fe.Path, fe.Message)
