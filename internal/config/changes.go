@@ -208,7 +208,7 @@ func initialState() savedState {
 var (
 	orderedCollections = []string{"rules", "nat.portForwards", "nat.oneToOne"}
 	singletons         = []string{"management", "nat.outbound", "dns", "upnp"}
-	collections        = append([]string{"links", "segments", "zones", "roles", "aliases.addresses", "aliases.ports", "dhcp", "dhcp6", "virtualAddresses", "notifications.channels", "addons", "pki.cas", "pki.certificates", "pki.tlsCryptKeys", "acme.accounts", "acme.orders", "routes", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn"}, append(slices.Clone(orderedCollections), singletons...)...)
+	collections        = append([]string{"links", "segments", "zones", "roles", "aliases.addresses", "aliases.ports", "dhcp", "dhcp6", "virtualAddresses", "notifications.channels", "addons", "pki.cas", "pki.certificates", "pki.tlsCryptKeys", "acme.accounts", "acme.orders", "routes", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn", "ddns"}, append(slices.Clone(orderedCollections), singletons...)...)
 )
 
 func validCollection(s string) bool { return slices.Contains(collections, s) }
@@ -225,7 +225,7 @@ func versionOf(s *savedState, key objectKey) objectVersion {
 }
 
 // idPrefixes are the prefixes of the IDs the engine assigns, by collection.
-var idPrefixes = map[string]string{"links": "lnk", "segments": "seg", "zones": "zon", "roles": "rol", "aliases.addresses": "adr", "aliases.ports": "svc", "rules": "rul", "dhcp": "dhp", "dhcp6": "dh6", "virtualAddresses": "vip", "notifications.channels": "ntf", "nat.portForwards": "pfw", "nat.oneToOne": "oto", "pki.cas": "ca", "pki.certificates": "crt", "pki.tlsCryptKeys": "tck", "acme.accounts": "aca", "acme.orders": "aco", "routes": "rte", "vpn.wireguard": "wg", "vpn.wireguard.peers": "wgp", "vpn.ipsec": "ips", "vpn.openvpn": "ovp"}
+var idPrefixes = map[string]string{"links": "lnk", "segments": "seg", "zones": "zon", "roles": "rol", "aliases.addresses": "adr", "aliases.ports": "svc", "rules": "rul", "dhcp": "dhp", "dhcp6": "dh6", "virtualAddresses": "vip", "notifications.channels": "ntf", "nat.portForwards": "pfw", "nat.oneToOne": "oto", "pki.cas": "ca", "pki.certificates": "crt", "pki.tlsCryptKeys": "tck", "acme.accounts": "aca", "acme.orders": "aco", "routes": "rte", "vpn.wireguard": "wg", "vpn.wireguard.peers": "wgp", "vpn.ipsec": "ips", "vpn.openvpn": "ovp", "ddns": "ddn"}
 
 // NewID allocates an ID for a new object of collection, as a create does.
 func NewID(collection string) (string, error) { return newID(collection) }
@@ -337,6 +337,9 @@ func objects(d *declaration) map[objectKey]any {
 	}
 	for i := range d.VPN.OpenVPN {
 		m[objectKey{"vpn.openvpn", d.VPN.OpenVPN[i].ID}] = &d.VPN.OpenVPN[i]
+	}
+	for i := range d.DDNS {
+		m[objectKey{"ddns", d.DDNS[i].ID}] = &d.DDNS[i]
 	}
 	return m
 }
@@ -653,6 +656,11 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 				return empty, fault("VALIDATION_FAILED", input.path(i, path, true), e.Error())
 			}
 		}
+		if op.Collection == "ddns" {
+			if path, e := prepareDDNS(value, before[key]); path != "" {
+				return empty, fault("VALIDATION_FAILED", input.path(i, path, true), e.Error())
+			}
+		}
 		for _, f := range secretFields(op.Collection, value) {
 			if pw, ok := f.parent[f.name].(map[string]any); ok {
 				name, _ := pw["secret"].(string)
@@ -685,6 +693,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 						"vpn.wireguard":          "A WireGuard key",
 						"vpn.ipsec":              "An IPsec secret",
 						"vpn.openvpn":            "An OpenVPN password",
+						"ddns":                   "A dynamic DNS secret",
 					}[op.Collection]
 					if unresolvedLabel == "" && slices.Contains(pkiCollections, op.Collection) {
 						unresolvedLabel = "A private key"
@@ -774,6 +783,9 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		return empty, e
 	}
 	if d.VPN.OpenVPN, e = rewrite(d.VPN.OpenVPN, "vpn.openvpn", writes, deleted, createKeys, func(x openvpnInstance) string { return x.ID }); e != nil {
+		return empty, e
+	}
+	if d.DDNS, e = rewrite(d.DDNS, "ddns", writes, deleted, createKeys, func(x ddnsEntry) string { return x.ID }); e != nil {
 		return empty, e
 	}
 	// Prune optional add-on secrets dropped from settings so they do not linger in secrets.db or block re-adding.
@@ -1247,6 +1259,8 @@ func owner(d *declaration, path string) (objectKey, string) {
 		id = d.VPN.IPsec[n].ID
 	case col == "vpn.openvpn" && n < len(d.VPN.OpenVPN):
 		id = d.VPN.OpenVPN[n].ID
+	case col == "ddns" && n < len(d.DDNS):
+		id = d.DDNS[n].ID
 	}
 	if id == "" {
 		return objectKey{}, ""
@@ -1282,6 +1296,8 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 		case *ipsecConnection:
 			return x.Name
 		case *openvpnInstance:
+			return x.Name
+		case *ddnsEntry:
 			return x.Name
 		}
 		return ""

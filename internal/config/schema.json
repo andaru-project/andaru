@@ -1577,6 +1577,13 @@
         "dns": {
           "$ref": "#/$defs/dnsService"
         },
+        "ddns": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "$ref": "#/$defs/ddnsStored"
+          }
+        },
         "upnp": {
           "$ref": "#/$defs/upnpService"
         },
@@ -1816,6 +1823,13 @@
         },
         "dns": {
           "$ref": "#/$defs/dnsService"
+        },
+        "ddns": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "$ref": "#/$defs/ddnsView"
+          }
         },
         "upnp": {
           "$ref": "#/$defs/upnpService"
@@ -3709,6 +3723,86 @@
                   "collection",
                   "id",
                   "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "create"
+                  },
+                  "collection": {
+                    "enum": [
+                      "ddns"
+                    ]
+                  },
+                  "localId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/ddnsWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "replace"
+                  },
+                  "collection": {
+                    "enum": [
+                      "ddns"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/ddnsWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "delete"
+                  },
+                  "collection": {
+                    "enum": [
+                      "ddns"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id"
                 ],
                 "additionalProperties": false
               },
@@ -7485,6 +7579,490 @@
             },
             "passwordRef": {
               "$ref": "#/$defs/secretView"
+            }
+          },
+          "required": [
+            "id"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "ddnsID": {
+      "type": "string",
+      "pattern": "^ddn_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "ddnsIPv4": {
+      "type": "object",
+      "properties": {
+        "publish": {
+          "type": "boolean"
+        },
+        "source": {
+          "enum": [
+            "interface",
+            "check"
+          ]
+        },
+        "segment": {
+          "$ref": "#/$defs/segmentRef"
+        },
+        "service": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        }
+      },
+      "required": [
+        "publish"
+      ],
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "publish": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "source",
+          "segment"
+        ]
+      }
+    },
+    "ddnsIPv6": {
+      "type": "object",
+      "properties": {
+        "publish": {
+          "type": "boolean"
+        },
+        "source": {
+          "enum": [
+            "interface",
+            "host"
+          ]
+        },
+        "segment": {
+          "$ref": "#/$defs/segmentRef"
+        },
+        "interfaceId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 45
+        }
+      },
+      "required": [
+        "publish"
+      ],
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "publish": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "source",
+          "segment"
+        ]
+      }
+    },
+    "ddnsCustomSettings": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH"
+          ]
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "headers": {
+          "type": "object",
+          "maxProperties": 16,
+          "propertyNames": {
+            "pattern": "^[A-Za-z0-9-]{1,64}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "auth": {
+          "enum": [
+            "none",
+            "basic",
+            "bearer"
+          ]
+        },
+        "username": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "requests": {
+          "enum": [
+            "perFamily",
+            "combined"
+          ]
+        },
+        "success": {
+          "type": "object",
+          "properties": {
+            "contains": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "regex": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "additionalProperties": false
+        },
+        "allowPrivateAddress": {
+          "type": "boolean"
+        },
+        "allowInsecureHttp": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    },
+    "ddnsRFC2136Settings": {
+      "type": "object",
+      "properties": {
+        "server": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "zone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253
+        },
+        "keyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253
+        },
+        "algorithm": {
+          "enum": [
+            "hmac-sha256",
+            "hmac-sha512",
+            "hmac-sha384",
+            "hmac-sha224",
+            "hmac-sha1"
+          ]
+        },
+        "ttl": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400
+        }
+      },
+      "required": [
+        "server",
+        "zone",
+        "keyName"
+      ],
+      "additionalProperties": false
+    },
+    "ddnsAPISettings": {
+      "type": "object",
+      "properties": {
+        "ttl": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400
+        }
+      },
+      "additionalProperties": false
+    },
+    "ddnsCloudflareSettings": {
+      "type": "object",
+      "properties": {
+        "ttl": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400
+        },
+        "proxied": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ddnsNoSettings": {
+      "type": "object",
+      "maxProperties": 0
+    },
+    "ddnsFields": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/ddnsID"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "provider": {
+              "enum": [
+                "custom",
+                "rfc2136",
+                "duckdns",
+                "cloudflare",
+                "hetzner",
+                "digitalocean",
+                "porkbun"
+              ]
+            },
+            "hostname": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 253
+            },
+            "ipv4": {
+              "$ref": "#/$defs/ddnsIPv4"
+            },
+            "ipv6": {
+              "$ref": "#/$defs/ddnsIPv6"
+            },
+            "settings": {
+              "type": "object"
+            },
+            "forceAfter": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90
+            }
+          },
+          "required": [
+            "enabled",
+            "provider",
+            "hostname",
+            "ipv4",
+            "ipv6"
+          ],
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "provider": {
+                    "const": "custom"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "settings": {
+                    "$ref": "#/$defs/ddnsCustomSettings"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "provider": {
+                    "const": "rfc2136"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "settings": {
+                    "$ref": "#/$defs/ddnsRFC2136Settings"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "provider": {
+                    "const": "duckdns"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "settings": {
+                    "$ref": "#/$defs/ddnsNoSettings"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "provider": {
+                    "const": "cloudflare"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "settings": {
+                    "$ref": "#/$defs/ddnsCloudflareSettings"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "provider": {
+                    "const": "hetzner"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "settings": {
+                    "$ref": "#/$defs/ddnsAPISettings"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "provider": {
+                    "const": "digitalocean"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "settings": {
+                    "$ref": "#/$defs/ddnsAPISettings"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "provider": {
+                    "const": "porkbun"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "settings": {
+                    "$ref": "#/$defs/ddnsAPISettings"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "ddnsStored": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/ddnsFields"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "secrets": {
+              "type": "object",
+              "maxProperties": 8,
+              "propertyNames": {
+                "pattern": "^[A-Za-z][A-Za-z0-9]{0,31}$"
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/secretRef"
+              }
+            }
+          },
+          "required": [
+            "id"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "ddnsWrite": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/ddnsFields"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "secrets": {
+              "type": "object",
+              "maxProperties": 8,
+              "propertyNames": {
+                "pattern": "^[A-Za-z][A-Za-z0-9]{0,31}$"
+              },
+              "additionalProperties": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/secretWrite"
+                  },
+                  {
+                    "type": "object",
+                    "maxProperties": 0
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "ddnsView": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/ddnsFields"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "secrets": {
+              "type": "object",
+              "maxProperties": 8,
+              "propertyNames": {
+                "pattern": "^[A-Za-z][A-Za-z0-9]{0,31}$"
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/secretView"
+              }
             }
           },
           "required": [

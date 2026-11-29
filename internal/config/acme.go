@@ -151,6 +151,8 @@ func acmeSecrets(v any) []channelSecret {
 		return x.secrets()
 	case *openvpnInstance:
 		return x.secrets()
+	case *ddnsEntry:
+		return x.secrets()
 	}
 	return nil
 }

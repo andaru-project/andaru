@@ -230,6 +230,12 @@ func heldSecrets(d *declaration) []heldSecret {
 			out = append(out, heldSecret{key: objectKey{"vpn.openvpn", o.ID}, scope: "core", path: fmt.Sprintf("/vpn/openvpn/%d%s", i, s.path), ref: s.ref})
 		}
 	}
+	for i := range d.DDNS {
+		e := &d.DDNS[i]
+		for _, s := range e.secrets() {
+			out = append(out, heldSecret{key: objectKey{"ddns", e.ID}, scope: "core", path: fmt.Sprintf("/ddns/%d%s", i, s.path), ref: s.ref})
+		}
+	}
 	for i := range d.Addons {
 		a := &d.Addons[i]
 		scope := addonSecretScope(a.ID)
@@ -278,6 +284,8 @@ func secretKind(collection string) string {
 		return "ipsec"
 	case "vpn.openvpn":
 		return "openvpn"
+	case "ddns":
+		return "ddns"
 	default:
 		return "password"
 	}
@@ -304,6 +312,8 @@ func secretFields(collection string, value map[string]any) []secretField {
 		return ipsecSecretFields(value)
 	case "vpn.openvpn":
 		return openvpnSecretFields(value)
+	case "ddns":
+		return ddnsSecretFields(value)
 	case "notifications.channels":
 		var out []secretField
 		for _, kind := range []struct {
