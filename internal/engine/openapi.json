@@ -8098,7 +8098,8 @@
         "responses": {
           "202": { "description": "Add-on catalog status with running true, as GET /api/v1/addons/catalog returns it" },
           "403": { "$ref": "#/components/responses/Forbidden" },
-          "405": { "description": "Method not allowed" }
+          "405": { "description": "Method not allowed" },
+          "503": { "description": "ADDON_CATALOG_UNAVAILABLE: the engine is stopping" }
         }
       }
     },

@@ -203,8 +203,9 @@ func writeAddonLogOutput(load func() (*addon.Manifest, error), stateDir, slug, l
 var addonCatalogFetchFilename = regexp.MustCompile(`^addon-catalog-fetch-[A-Za-z0-9._-]+\.json$`)
 
 // addonCatalogFetchVerb downloads the published add-on catalog into the engine's cache unless it is serial current
-// or older than floor (addon.DownloadCatalog), and writes the result into outPath, a file the engine created inside stateDir. The engine makes the download
-// current once it is idle: the engine has no network, and this verb never changes the catalog in use.
+// or older than floor (addon.DownloadCatalog), and writes the result into outPath, a file the engine created inside
+// stateDir. The engine, which has no network, verifies the download and makes it current; this verb never changes the
+// catalog in use.
 func addonCatalogFetchVerb(ctx context.Context, stateDir string, floor, current int64, outPath string, stderr io.Writer) int {
 	if os.Geteuid() != 0 {
 		fmt.Fprintln(stderr, "realize requires root")

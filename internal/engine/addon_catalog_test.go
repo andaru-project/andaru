@@ -201,3 +201,16 @@ func TestAddonCatalogRefresherEmptyResult(t *testing.T) {
 }
 
 func (f *catalogFixture) fetchCount() int { f.mu.Lock(); defer f.mu.Unlock(); return f.fetches }
+
+// Once loop has stopped, a refresh is refused rather than started after the engine waited for them.
+func TestAddonCatalogRefresherClosed(t *testing.T) {
+	_, c := newCatalogFixture(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	c.loop(ctx)
+	rec := httptest.NewRecorder()
+	c.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, addonCatalogRefreshPath, nil))
+	if rec.Code != http.StatusServiceUnavailable || c.status().Running {
+		t.Fatalf("refresh after shutdown: %d, running %v", rec.Code, c.status().Running)
+	}
+}

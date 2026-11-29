@@ -23,7 +23,7 @@ const (
 	addonCatalogFirstDelay = 30 * time.Second
 	addonCatalogInterval   = 6 * time.Hour
 	addonCatalogJitter     = 30 * time.Minute
-	// A failed check, or a download waiting for the box to be idle, is tried again sooner than the next check.
+	// A failed check is tried again sooner than the next one.
 	addonCatalogRetry = 15 * time.Minute
 	// The verb stops at 600s (runner_linux.go); this bounds a wait on a hung systemd-run.
 	addonCatalogFetchTimeout = 11 * time.Minute
@@ -53,8 +53,9 @@ type addonCatalogRefresher struct {
 	asked  sync.WaitGroup
 	mu     sync.Mutex
 	serial int64 // the catalog in use
-	// running counts the refreshes running or waiting for the run lock.
+	// running counts the refreshes running or waiting for the run lock; closed refuses new ones once loop is done.
 	running   int
+	closed    bool
 	checkedAt time.Time
 	lastErr   string
 }
@@ -164,7 +165,13 @@ func (c *addonCatalogRefresher) check(ctx context.Context, floor, current int64)
 // loop refreshes shortly after startup and then every six hours, with jitter so appliances do not ask together. It
 // returns once the refreshes asked for over the API are done too.
 func (c *addonCatalogRefresher) loop(ctx context.Context) {
-	defer c.asked.Wait()
+	defer func() {
+		// Under mu, so no request adds to asked once Wait may run.
+		c.mu.Lock()
+		c.closed = true
+		c.mu.Unlock()
+		c.asked.Wait()
+	}()
 	delay := addonCatalogFirstDelay
 	for {
 		select {
@@ -217,6 +224,11 @@ func (c *addonCatalogRefresher) ServeHTTP(w http.ResponseWriter, r *http.Request
 	}
 	// A refresh running or waiting answers this request too.
 	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		writeError(w, r, http.StatusServiceUnavailable, "ADDON_CATALOG_UNAVAILABLE", "The engine is stopping.")
+		return
+	}
 	if c.running == 0 {
 		c.running++ // reported at once, until the refresh is done
 		c.asked.Add(1)

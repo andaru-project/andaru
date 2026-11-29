@@ -58,12 +58,16 @@ func pinImage(t *testing.T, stateDir, image string) string {
 // fakePins answers the pins of the head ("") and of the versions asked for.
 type fakePins struct {
 	byVersion map[config.Version]string
+	broken    string // a digest named by every answer, whose pin does not load
 	asked     []config.Version
 }
 
 func (f *fakePins) AddonPinsAt(_ context.Context, versions []config.Version) (map[string]bool, error) {
 	f.asked = versions
 	out := map[string]bool{}
+	if f.broken != "" {
+		out[f.broken] = true
+	}
 	for _, v := range append([]config.Version{""}, versions...) {
 		if d, ok := f.byVersion[v]; ok {
 			out[d] = true
@@ -96,7 +100,6 @@ func seedGenerations(t *testing.T, stateDir string, versions ...string) {
 // version names them.
 func TestAddonCollector(t *testing.T) {
 	stateDir := t.TempDir()
-	seedGenerations(t, stateDir, "2", "3", "4")
 	pins := &fakePins{byVersion: map[config.Version]string{
 		"":  pinImage(t, stateDir, imageN(0)), // the head
 		"2": pinImage(t, stateDir, imageN(1)), // last known good
@@ -112,10 +115,23 @@ func TestAddonCollector(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(stateDir, addon.StagedStateFile), staged, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// A pin that does not load is skipped, not fatal.
+	pins.broken = strings.Repeat("f", 64)
+	seedGenerations(t, stateDir, "2", "3", "4")
 	var unstaged []string
-	c := &addonCollector{stateDir: stateDir, pins: pins, applies: &sync.Mutex{},
-		live:    addon.NewCatalogSource(addon.EmptyCatalog()),
-		unstage: func(_ context.Context, image string) error { unstaged = append(unstaged, image); return nil }}
+	applies := &sync.Mutex{}
+	c := &addonCollector{stateDir: stateDir, pins: pins, applies: applies,
+		live: addon.NewCatalogSource(addon.EmptyCatalog()),
+		unstage: func(_ context.Context, image string) error {
+			// Unstaging runs outside the applies' lock.
+			if !applies.TryLock() {
+				t.Error("unstage ran under the applies' lock")
+			} else {
+				applies.Unlock()
+			}
+			unstaged = append(unstaged, image)
+			return nil
+		}}
 
 	// No catalog yet: every image stays.
 	if err := c.collect(t.Context()); err != nil || len(unstaged) != 0 {

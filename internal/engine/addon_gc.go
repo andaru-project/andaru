@@ -26,6 +26,8 @@ type addonCollector struct {
 	// applies is the applies' lock: no image goes while an apply prepares a generation that may name it.
 	applies sync.Locker
 	wake    chan struct{}
+	// unloadable are the pin digests already warned about.
+	unloadable sync.Map
 }
 
 func (c *addonCollector) nudge() {
@@ -72,20 +74,36 @@ func retainedVersions(stateDir string) ([]config.Version, error) {
 }
 
 func (c *addonCollector) collect(ctx context.Context) error {
+	stale, err := c.stale(ctx)
+	if err != nil {
+		return err
+	}
+	// Outside the applies' lock: the realizer still refuses an image a generation names.
+	for _, image := range stale {
+		if err := c.unstage(ctx, image); err != nil && !imageReferenced(err) {
+			slog.Warn("remove an add-on image nothing retained needs", "image", image, "error", err)
+		}
+	}
+	return nil
+}
+
+// stale are the staged images nothing needs, read under the applies' lock so no apply prepares a generation naming
+// one meanwhile.
+func (c *addonCollector) stale(ctx context.Context) ([]string, error) {
 	c.applies.Lock()
 	defer c.applies.Unlock()
 	live := c.live.Current().All()
 	// Before a catalog is downloaded, an add-on saved before pins has no manifest to name its image: keep them all.
 	if len(live) == 0 {
-		return nil
+		return nil, nil
 	}
 	versions, err := retainedVersions(c.stateDir)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	digests, err := c.pins.AddonPinsAt(ctx, versions)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	keep := map[string]bool{}
 	for _, m := range live {
@@ -94,23 +112,25 @@ func (c *addonCollector) collect(ctx context.Context) error {
 	for digest := range digests {
 		m, err := addon.LoadPinned(c.stateDir, digest)
 		if err != nil {
-			return err // its image is unknown, so none may go
+			// Its add-on fails closed and renders nothing; a generation that ran its image keeps it (the realizer).
+			if _, warned := c.unloadable.LoadOrStore(digest, true); !warned {
+				slog.Warn("a pinned add-on manifest does not load; its image is kept only while a generation names it", "digest", digest, "error", err)
+			}
+			continue
 		}
 		keep[m.Runtime.Image] = true
 	}
 	staged, err := addon.ReadStagedState(c.stateDir)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var stale []string
 	for _, image := range staged.Digests() {
-		if keep[image] {
-			continue
-		}
-		if err := c.unstage(ctx, image); err != nil && !imageReferenced(err) {
-			slog.Warn("remove an add-on image nothing retained needs", "image", image, "error", err)
+		if !keep[image] {
+			stale = append(stale, image)
 		}
 	}
-	return nil
+	return stale, nil
 }
 
 // imageReferenced reports the realizer's refusal to unstage an image a retained generation names.
