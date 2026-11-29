@@ -225,7 +225,15 @@ func TestDDNSSecretValues(t *testing.T) {
 		t.Fatalf("TSIG key: %s", faultText(err))
 	}
 	s = seededState(t)
-	if _, _, err := acmeCreate(t, &s, "ddns", entry("rfc2136", map[string]any{"tsigKey": secretSet("ddns_k", "c2VjcmV0")}, rfc), "8"); err != nil {
+	_, s, err := acmeCreate(t, &s, "ddns", entry("rfc2136", map[string]any{"tsigKey": secretSet("ddns_k", "c2VjcmV0")}, rfc), "8")
+	if err != nil {
 		t.Fatalf("TSIG key in base64: %s", faultText(err))
+	}
+	// Another entry that changes the same secret is checked against the entry using it as a TSIG key.
+	changed := map[string]any{"secret": "ddns_k", "set": "not base64!", "expectedVersion": "8"}
+	other := entry("cloudflare", map[string]any{"apiToken": changed}, nil)
+	other["name"] = "other"
+	if _, _, err := acmeCreate(t, &s, "ddns", other, "9"); !strings.Contains(faultText(err), `/secrets/tsigKey"`) {
+		t.Fatalf("TSIG key changed through another entry: %s", faultText(err))
 	}
 }

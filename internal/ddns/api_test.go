@@ -139,6 +139,35 @@ func TestHetznerLeavesAMatchingRRSet(t *testing.T) {
 	}
 }
 
+// set_records replaces the whole RRset, so the other records go back in with it, comments included.
+func TestHetznerKeepsTheOtherRecords(t *testing.T) {
+	f := newFake(t, false,
+		exchange{method: "GET", uri: "/zones?name=example.com", status: 200, answer: `{"zones":[{"id":42}]}`},
+		exchange{method: "GET", uri: "/zones/42/rrsets/@/A", status: 200,
+			answer: `{"rrset":{"records":[{"value":"8.8.4.4","comment":"ours"},{"value":"198.51.100.7","comment":"web"}]}}`},
+		exchange{method: "POST", uri: "/zones/42/rrsets/@/A/actions/set_records",
+			body: `{"records":[{"value":"8.8.8.8","comment":"ours"},{"value":"198.51.100.7","comment":"web"}]}`, status: 201,
+			answer: `{"action":{"id":4,"status":"success"}}`},
+	)
+	n, _ := f.net("hetzner")
+	r := Run(context.Background(), n, Job{Provider: "hetzner", Hostname: "example.com", IPv4: &Target{Address: "8.8.8.8", Due: true}})
+	if o := outcome(t, r, IPv4); !o.OK || o.Unchanged || o.Message != "1 other A record left as it is" {
+		t.Fatalf("outcome %+v", o)
+	}
+}
+
+func TestHetznerLeavesASetHoldingTheAddress(t *testing.T) {
+	f := newFake(t, false,
+		exchange{method: "GET", uri: "/zones?name=example.com", status: 200, answer: `{"zones":[{"id":42}]}`},
+		exchange{method: "GET", uri: "/zones/42/rrsets/@/A", status: 200, answer: `{"rrset":{"records":[{"value":"198.51.100.7"},{"value":"8.8.8.8"}]}}`},
+	)
+	n, _ := f.net("hetzner")
+	r := Run(context.Background(), n, Job{Provider: "hetzner", Hostname: "example.com", IPv4: &Target{Address: "8.8.8.8", Due: true}})
+	if o := outcome(t, r, IPv4); !o.OK || !o.Unchanged || o.Message != "1 other A record left as it is" {
+		t.Fatalf("outcome %+v", o)
+	}
+}
+
 // With several records of the name and family, the first is updated and the others left as they are.
 func TestSeveralRecordsUpdateTheFirst(t *testing.T) {
 	for _, c := range []struct {

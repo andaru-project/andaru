@@ -627,3 +627,38 @@ func TestDDNSIPv6Check(t *testing.T) {
 		t.Fatalf("jobs %+v", jobs)
 	}
 }
+
+// A check job lost with no answer, as one published before andaru-outbound subscribes, asks its service again with
+// the retry, not five minutes later.
+func TestDDNSLostCheckJobChecksAgain(t *testing.T) {
+	b := newDDNSBench(t)
+	b.entries[0].IPv4.Source = "check"
+	c := b.coordinator()
+	c.schedule(context.Background())
+	if jobs := b.take(); len(jobs) != 1 || len(jobs[0].IPv4.Check) == 0 {
+		t.Fatalf("jobs %+v", jobs)
+	}
+	b.now = b.now.Add(ddnsJobFor)
+	c.schedule(context.Background())
+	b.now = b.now.Add(ddnsBackoff(1))
+	c.schedule(context.Background())
+	if jobs := b.take(); len(jobs) != 1 || len(jobs[0].IPv4.Check) == 0 {
+		t.Fatalf("the lost check was not asked again: %+v", jobs)
+	}
+}
+
+// A result where every family waits sent nothing: it neither counts as an update nor clears the notice.
+func TestDDNSWaitingKeepsTheNotice(t *testing.T) {
+	b := newDDNSBench(t)
+	c := b.coordinator()
+	for i := range 3 {
+		c.schedule(context.Background())
+		b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: "status 500"})
+		b.now = b.now.Add(ddnsBackoff(i + 1))
+	}
+	c.schedule(context.Background())
+	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Waiting: "the request needs the IPv6 address, which is not known yet"})
+	if st, _ := c.status(context.Background()); len(b.cleared) != 0 || st.Entries[0].Failures != 3 {
+		t.Fatalf("cleared %v, failures %d", b.cleared, st.Entries[0].Failures)
+	}
+}

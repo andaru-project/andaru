@@ -434,7 +434,7 @@ func (c *ddnsCoordinator) due(e config.DDNSEntry, st *ddnsEntryState, now time.T
 		// No answer in time: andaru-outbound is down or the job was lost. It counts as a failure, and what the job
 		// sent whatever its address is sent again.
 		const reason = "andaru-outbound did not answer"
-		st.Pending = ""
+		st.Pending, st.LastCheck = "", time.Time{} // a check the lost job carried asks again with the retry
 		for _, fs := range []*ddnsFamilyState{&st.IPv4, &st.IPv6} {
 			if fs.Due {
 				fs.Result, fs.Error, fs.At, fs.Due = "failed", reason, now, false
@@ -530,7 +530,7 @@ func (c *ddnsCoordinator) handle(m bus.Message) error {
 	now := c.now().UTC()
 	st.Pending = ""
 	var failure string
-	stop, waiting := false, false
+	stop, waiting, sent := false, false, false
 	for _, o := range []struct {
 		name string
 		o    *ddns.Outcome
@@ -545,6 +545,7 @@ func (c *ddnsCoordinator) handle(m bus.Message) error {
 			// Nothing was sent: the record stays as it is until the address the request needs is known.
 			fs.Result, fs.Message, waiting = "waiting", o.o.Waiting, true
 		case o.o.OK:
+			sent = true
 			fs.Current, fs.Published = o.o.Address, o.o.Address
 			fs.Result = "published"
 			if o.o.Unchanged {
@@ -555,6 +556,7 @@ func (c *ddnsCoordinator) handle(m bus.Message) error {
 				fs.PublishedAt = now
 			}
 		default:
+			sent = true
 			fs.Result, fs.Error = "failed", o.o.Error
 			failure, stop = cmp.Or(failure, o.o.Error), stop || o.o.Stop
 			if o.o.Address != "" {
@@ -563,9 +565,12 @@ func (c *ddnsCoordinator) handle(m bus.Message) error {
 		}
 	}
 	st.IPv4.Due, st.IPv6.Due = false, false
-	if failure != "" {
+	switch {
+	case failure != "":
 		c.failed(e, st, now, failure, stop)
-	} else {
+	case !sent:
+		// Every family waits: nothing reached the provider, so failures and the notice stay as they are.
+	default:
 		st.Failures, st.NextTry, st.Held = 0, time.Time{}, false
 		c.log.Info("dynamic DNS updated", "entry", e.ID, "name", e.Name)
 		c.tell(e, st, false)

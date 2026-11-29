@@ -219,7 +219,7 @@ func customSend(ctx context.Context, client *http.Client, s CustomSettings, job 
 	}
 	// The path is path-escaped, the query query-escaped: a value's / or ? never ends either.
 	path, query, hasQuery := strings.Cut(pfsense(s.URL), "?")
-	target := expand(path, url.PathEscape)
+	target := expand(path, pathEscape)
 	if hasQuery {
 		target += "?" + expand(query, url.QueryEscape)
 	}
@@ -265,4 +265,10 @@ func customSend(ctx context.Context, client *http.Client, s CustomSettings, job 
 		}
 	}
 	return Outcome{OK: true}
+}
+
+// pathEscape escapes a value for anywhere before the query: url.PathEscape leaves @ and : as they are, and in the
+// authority those would add userinfo or a port.
+func pathEscape(v string) string {
+	return strings.NewReplacer("@", "%40", ":", "%3A").Replace(url.PathEscape(v))
 }

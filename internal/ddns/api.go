@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -123,23 +124,30 @@ func (hetzner) Update(ctx context.Context, n *Net, job Job, due, _ map[string]ne
 		rrset := fmt.Sprintf("%s/zones/%d/rrsets/%s/%s", base, zoneID, url.PathEscape(relativeOr(job.Hostname, zone, "@")), recordType(family))
 		var found struct {
 			RRSet struct {
-				Records []struct {
-					Value string `json:"value"`
-				} `json:"records"`
+				Records []hetznerRecord `json:"records"`
 			} `json:"rrset"`
 		}
 		status, err := dnsapi.Call(ctx, client, http.MethodGet, rrset, dnsapi.Bearer(token), nil, &found)
-		what, action, body := "update the record", "/actions/set_records", map[string]any{"records": []map[string]string{{"value": a.String()}}}
+		records := found.RRSet.Records
+		note := others(len(records), family)
+		what, action, body := "update the record", "/actions/set_records", map[string]any{}
 		switch {
 		case status == http.StatusNotFound:
-			what, action = "create the record", "/actions/add_records"
+			what, action, note = "create the record", "/actions/add_records", ""
+			body["records"] = []hetznerRecord{{Value: a.String()}}
 			if s.TTL > 0 {
 				body["ttl"] = s.TTL
 			}
 		case err != nil:
 			return apiFailed("hetzner", "find the record", err)
-		case len(found.RRSet.Records) == 1 && same(found.RRSet.Records[0].Value, a):
-			return Outcome{OK: true, Unchanged: true}
+		case slices.ContainsFunc(records, func(r hetznerRecord) bool { return same(r.Value, a) }):
+			return Outcome{OK: true, Unchanged: true, Message: note}
+		case len(records) == 0:
+			body["records"] = []hetznerRecord{{Value: a.String()}}
+		default:
+			// set_records replaces the whole RRset: the first record takes the address, the others go back as they were.
+			records[0].Value = a.String()
+			body["records"] = records
 		}
 		var answer struct {
 			Action hetznerAction `json:"action"`
@@ -150,8 +158,14 @@ func (hetzner) Update(ctx context.Context, n *Net, job Job, due, _ map[string]ne
 		if err := answer.Action.wait(ctx, client, base, token); err != nil {
 			return apiFailed("hetzner", what, err)
 		}
-		return Outcome{OK: true}
+		return Outcome{OK: true, Message: note}
 	})
+}
+
+// hetznerRecord is one value of an RRset, with the comment Hetzner keeps beside it.
+type hetznerRecord struct {
+	Value   string `json:"value"`
+	Comment string `json:"comment,omitempty"`
 }
 
 // hetznerPoll is how often a running Hetzner action is asked for again.

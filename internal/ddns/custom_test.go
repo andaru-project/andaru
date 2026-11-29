@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -153,5 +154,23 @@ func TestCustomEscapesThePathAndAForm(t *testing.T) {
 		IPv4: &Target{Address: "8.8.8.8", Due: true}})
 	if o := outcome(t, r, IPv4); !o.OK {
 		t.Fatalf("outcome %+v", o)
+	}
+}
+
+// Before the query, @ and : are escaped too: a value placed ahead of the path cannot add userinfo or a port, and so
+// cannot send the request, with its credentials, to another host.
+func TestCustomEscapesTheAuthority(t *testing.T) {
+	f := newFake(t, true, exchange{method: "GET", uri: "/u/x%40attacker.example%3A443", status: 200, answer: "good"})
+	n, _ := f.net("")
+	s := CustomSettings{URL: f.srv.URL + "/u/{secret.k}"}
+	r := Run(context.Background(), n, Job{Provider: "custom", Hostname: "h.example.com", Settings: settings(t, s), Secrets: map[string]string{"k": "x@attacker.example:443"},
+		IPv4: &Target{Address: "8.8.8.8", Due: true}})
+	if o := outcome(t, r, IPv4); !o.OK {
+		t.Fatalf("outcome %+v", o)
+	}
+	u, err := url.Parse(strings.Replace("https://{v}.dyn.example/", "{v}", pathEscape("x@attacker.example#"), 1))
+	// In the host, the escaped value makes the URL invalid, so the request is refused rather than sent elsewhere.
+	if err == nil && (u.User != nil || u.Hostname() == "attacker.example") {
+		t.Fatalf("parsed %+v", u)
 	}
 }

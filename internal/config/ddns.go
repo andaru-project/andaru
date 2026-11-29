@@ -234,12 +234,14 @@ func validateDDNS(d *declaration) []FieldError {
 
 // checkDDNSSecrets refuses an empty secret on an entry written in this batch (every entry when written is nil, as
 // during a restore), and an RFC 2136 TSIG key that is not base64.
-func checkDDNSSecrets(d *declaration, secrets secretDocument, written map[objectKey][]byte) []FieldError {
+func checkDDNSSecrets(d *declaration, secrets secretDocument, written map[objectKey][]byte, changed map[string]bool) []FieldError {
 	var out []FieldError
 	for i := range d.DDNS {
 		e := &d.DDNS[i]
 		if written != nil {
-			if _, ok := written[objectKey{"ddns", e.ID}]; !ok {
+			_, ok := written[objectKey{"ddns", e.ID}]
+			// An entry left alone is checked too when another object changed one of its secrets.
+			if !ok && !slices.ContainsFunc(e.secrets(), func(s channelSecret) bool { return s.ref != nil && changed["core\x00"+s.ref.Secret] }) {
 				continue
 			}
 		}
