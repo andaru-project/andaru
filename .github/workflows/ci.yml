@@ -218,11 +218,12 @@ jobs:
         with:
           persist-credentials: false
 
-      # Proves packaging/netplane/Containerfile still builds and serves. Never pushed or signed.
-      - name: Build and check the Netplane image
+      # Proves packaging/netplane/Containerfile's two images still build and serve. Never pushed or signed.
+      - name: Build and check the Netplane images
         env:
           VERSION: 0.0.0-pr${{ github.event.pull_request.number || '0' }}
         run: |
           set -eu
           podman build -f packaging/netplane/Containerfile --build-arg VERSION="$VERSION" -t netplane:ci .
-          sh scripts/ci/netplane-smoke.sh netplane:ci "$VERSION"
+          podman build -f packaging/netplane/Containerfile --target ha --build-arg VERSION="$VERSION" -t netplane-ha:ci .
+          sh scripts/ci/netplane-smoke.sh netplane:ci "$VERSION" netplane-ha:ci

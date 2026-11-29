@@ -48,12 +48,20 @@ host with SELinux enforcing (Fedora, RHEL, CoreOS), mount the config with `:ro,Z
 - A reverse proxy that rewrites `Host` needs `trusted_origins`: see the comments in the example config.
   (`allowed_hosts` applies only to a server without a token, which this image never is.)
 
+## Home Assistant
+
+The add-on in `andaru-project/netplane` runs `ghcr.io/andaru-project/netplane-ha`, built from this Containerfile's
+`ha` target (`podman build --target ha …`): the same binary on Alpine, run as root as Supervisor runs add-ons, by
+`ha-run.sh`. That script reads the add-on's options from `/data/options.json` (`api_token`, `secrets`, `config_file`)
+and starts without targets until the config file exists. Each release publishes and signs it beside this image.
+
 ## Verify
 
 The image is signed with Andaru's release key:
 
 ```sh
 cosign verify --key image/cosign.pub ghcr.io/andaru-project/netplane:<version>
+cosign verify --key image/cosign.pub ghcr.io/andaru-project/netplane-ha:<version>
 ```
 
 Only `<version>` and `latest` are set after the signature is verified. The per-architecture tags the release pushes
