@@ -1696,8 +1696,6 @@ export interface AddonSummary {
   staged: AddonStagedView;
   runtime: AddonRuntimeView;
   saved?: AddonSavedEntry;
-  // manifestDigest names the manifest shown: an installed add-on's pinned one, otherwise the catalog's entry.
-  manifestDigest: string;
   // update is the catalog's newer entry for an installed add-on; it takes effect only once saved with its digest.
   update?: AddonUpdateView;
 }

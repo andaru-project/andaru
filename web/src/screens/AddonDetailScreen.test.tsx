@@ -26,7 +26,6 @@ function makeDetail(overrides: Partial<AddonDetailResponse> = {}): AddonDetailRe
     hasChangelog: false,
     hasIcon: false,
     unreviewedBusCount: 1,
-    manifestDigest: 'a'.repeat(64),
     staged: { present: true, staging: false, digest: sampleDigest },
     runtime: { applied: true, activeState: 'active', subState: 'running', health: 'healthy', appliedImage: sampleDigest, updateAvailable: false },
     safeMode: { active: false, reasons: [] },

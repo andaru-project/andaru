@@ -150,7 +150,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   useEffect(() => {
     if (!loaded || !manifest) return;
     const saved = loaded.savedObject?.value ?? loaded.detail.saved;
-    const key = `${manifest.id}:${loaded.savedObject?.version ?? 'new'}:${loaded.detail.installed ? '1' : '0'}:${reviewing ? 'update' : 'pinned'}`;
+    const key = `${manifest.id}:${loaded.savedObject?.version ?? 'new'}:${loaded.detail.installed ? '1' : '0'}:${reviewing ? `update:${loaded.detail.update?.manifestDigest}` : 'pinned'}`;
     if (initializedKey.current === key) return;
     initializedKey.current = key;
 

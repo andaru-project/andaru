@@ -36,7 +36,6 @@ const listFixture: AddonListResponse = {
       hasChangelog: false,
       hasIcon: false,
       unreviewedBusCount: 0,
-      manifestDigest: 'a'.repeat(64),
       staged: { present: false, staging: false, digest: sampleDigest },
       runtime: { applied: false, activeState: 'not-applied', health: 'none', updateAvailable: false },
     },
@@ -54,7 +53,6 @@ const listFixture: AddonListResponse = {
       hasChangelog: true,
       hasIcon: true,
       unreviewedBusCount: 2,
-      manifestDigest: 'b'.repeat(64),
       update: {
         manifestDigest: 'c'.repeat(64),
         version: '1.2.0',
@@ -191,8 +189,12 @@ it('shows the catalog serial, starts a check and polls until it ends', async () 
   const checkedAt = new Date(Date.now() - 5 * 60_000).toISOString();
   let status = { serial: 1764417600, checkedAt, error: null as string | null, running: false };
   let refreshes = 0;
+  let lists = 0;
   fetchRoutes({
-    '/api/v1/addons': listFixture,
+    '/api/v1/addons': () => {
+      lists++;
+      return jsonResponse(200, listFixture);
+    },
     '/api/v1/addons/catalog': () => {
       const body = jsonResponse(200, status);
       // The check ends after the screen has seen it running once.
@@ -217,6 +219,8 @@ it('shows the catalog serial, starts a check and polls until it ends', async () 
   await userEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
   expect(await screen.findByText('catalog.json: signature does not verify', {}, { timeout: 5_000 })).toBeInTheDocument();
   expect(refreshes).toBe(1);
+  // The check's new checkedAt reloads the list, which may offer new add-ons and updates.
+  await vi.waitFor(() => expect(lists).toBe(2));
 });
 
 it('hides the catalog check from read-only users', async () => {

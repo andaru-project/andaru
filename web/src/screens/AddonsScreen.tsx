@@ -60,15 +60,18 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
   // The clock "checked … ago" reads.
   const [now, setNow] = useState(() => Date.now());
   useVisiblePoll(useCallback(() => setNow(Date.now()), []), 60_000);
-  // A check runs in the background: poll until it ends, then reload the list, which may offer new add-ons and updates.
+  // A check runs in the background: poll until it ends. Each check may bring new add-ons and updates, so the list is
+  // reloaded whenever checkedAt changes.
   const catalogRunning = catalog.data?.running ?? false;
   useVisiblePoll(catalog.refresh, 2_000, catalogRunning);
-  const wasRunning = useRef(false);
+  const catalogData = catalog.data;
+  const seenCheck = useRef<string | null | undefined>(undefined);
   const reloadList = resource.reload;
   useEffect(() => {
-    if (wasRunning.current && !catalogRunning) void reloadList();
-    wasRunning.current = catalogRunning;
-  }, [catalogRunning, reloadList]);
+    if (!catalogData) return;
+    if (seenCheck.current !== undefined && seenCheck.current !== catalogData.checkedAt) void reloadList();
+    seenCheck.current = catalogData.checkedAt;
+  }, [catalogData, reloadList]);
 
   const anyStaging = resource.data?.items.some((item) => item.staged.staging) ?? false;
   useVisiblePoll(resource.refresh, 2_000, anyStaging);
