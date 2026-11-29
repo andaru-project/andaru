@@ -177,3 +177,38 @@ func TestCheckImageTag(t *testing.T) {
 		t.Fatalf("basic auth registry: got %v", err)
 	}
 }
+
+func TestRunIndex(t *testing.T) {
+	fixture := filepath.Join("..", "..", "internal", "addon", "testdata", "catalog")
+	out := filepath.Join(t.TempDir(), "catalog.json")
+	if code := run([]string{"-index", out, "-serial", "1764400000", fixture}); code != 0 {
+		t.Fatalf("index: exit %d", code)
+	}
+	raw, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := os.ReadFile(filepath.Join(fixture, "tailscale", "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(manifest)
+	want := fmt.Sprintf("{\n  \"formatVersion\": 1,\n  \"serial\": 1764400000,\n  \"files\": [\n    {\n      \"path\": \"tailscale/manifest.json\",\n      \"size\": %d,\n      \"sha256\": \"%s\"\n    }\n  ]\n}\n", len(manifest), hex.EncodeToString(sum[:]))
+	if string(raw) != want {
+		t.Fatalf("index:\n%s\nwant:\n%s", raw, want)
+	}
+	for name, args := range map[string][]string{
+		"no serial":     {"-index", out, fixture},
+		"zero serial":   {"-index", out, "-serial", "0", fixture},
+		"serial alone":  {"-serial", "1", fixture},
+		"with registry": {"-index", out, "-serial", "1", "-registry", fixture},
+		"with slug":     {"-index", out, "-serial", "1", fixture, "tailscale"},
+	} {
+		if code := run(args); code != 2 {
+			t.Errorf("%s: exit %d", name, code)
+		}
+	}
+	if code := run([]string{"-index", out, "-serial", "1", t.TempDir()}); code != 1 {
+		t.Fatalf("empty catalog: exit %d", code)
+	}
+}
