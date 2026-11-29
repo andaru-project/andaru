@@ -1,7 +1,7 @@
 #!/bin/sh
 # Checks a built Andaru image as a container, without booting it: its version, its packages, its unit states,
 # its SELinux labels, its os-release and its signature policy. Booting it is the lab's job. Run it from the repository
-# root; SIGNED_NAMESPACE and COSIGN_PUB name a lab build's overrides.
+# root; SIGNED_NAMESPACE, COSIGN_PUB and MIRROR_NAMESPACE name a lab build's overrides.
 #   image-smoke.sh IMAGE VERSION   (ENGINE=docker to use docker instead of podman)
 set -eu
 
@@ -23,6 +23,19 @@ trap 'rm -f "$rendered"' EXIT
 sed "s|@NAMESPACE@|${SIGNED_NAMESPACE:-ghcr.io/andaru-project}|" image/signing/policy.json >"$rendered"
 check_file /etc/containers/policy.json "$rendered"
 check_file /etc/pki/containers/andaru.pub "${COSIGN_PUB:-image/cosign.pub}"
+# The mirror of the andaru and andaru-nightly repositories: only for ghcr.io/andaru-project, and absent when
+# MIRROR_NAMESPACE is set empty.
+mirror=${MIRROR_NAMESPACE-quay.io/andaru-project}
+if [ -n "$mirror" ] && [ "${SIGNED_NAMESPACE:-ghcr.io/andaru-project}" = ghcr.io/andaru-project ]; then
+	sed -e "s|@NAMESPACE@|ghcr.io/andaru-project|" -e "s|@MIRROR@|$mirror|" image/signing/andaru-mirror.conf >"$rendered"
+	check_file /etc/containers/registries.conf.d/50-andaru-mirror.conf "$rendered"
+	sed "s|@MIRROR@|$mirror|" image/signing/andaru-mirror.yaml >"$rendered"
+	check_file /etc/containers/registries.d/andaru-mirror.yaml "$rendered"
+else
+	left=$("$engine" run --rm "$image" sh -c 'ls /etc/containers/registries.conf.d/50-andaru-mirror.conf \
+		/etc/containers/registries.d/andaru-mirror.yaml 2>/dev/null; true') || fail "the image does not run"
+	[ -z "$left" ] || fail "a mirror is configured: $left"
+fi
 check_file /etc/pki/containers/andaru-nightly.pub image/cosign-nightly.pub
 
 label=$("$engine" image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image")
