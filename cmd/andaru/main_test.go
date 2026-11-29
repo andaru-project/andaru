@@ -644,3 +644,27 @@ func TestConfigIPsec(t *testing.T) {
 		t.Fatal("an IPsec result was refused")
 	}
 }
+
+// andaru ctl ddns prints the engine's dynamic DNS state, and ddns update asks for one entry's update now.
+func TestCtlDDNS(t *testing.T) {
+	var asked, method string
+	status, reply := 200, `{"entries":[]}`
+	path := replySocket(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked, method = r.URL.Path, r.Method
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, reply)
+	}))
+	var out, diag bytes.Buffer
+	if code := run(context.Background(), []string{"ctl", "--socket", path, "ddns"}, strings.NewReader(""), &out, &diag); code != 0 || asked != "/api/v1/status/ddns" || !strings.Contains(out.String(), `"entries"`) {
+		t.Fatalf("%d %q %q %q", code, asked, out.String(), diag.String())
+	}
+	const id = "ddn_00000000-0000-4000-8000-000000000001"
+	status, reply = 202, `{"ok":true}`
+	out.Reset()
+	if code := run(context.Background(), []string{"ctl", "--socket", path, "ddns", "update", id}, strings.NewReader(""), &out, &diag); code != 0 || method != "POST" || asked != "/api/v1/ddns/"+id+"/update" {
+		t.Fatalf("%d %s %q %q", code, method, asked, diag.String())
+	}
+	if code := run(context.Background(), []string{"ctl", "--socket", path, "ddns", "update", "zon_00000000-0000-4000-8000-000000000001"}, strings.NewReader(""), &out, &diag); code != 2 {
+		t.Fatalf("another object's ID: exit %d", code)
+	}
+}

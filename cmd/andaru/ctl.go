@@ -39,13 +39,13 @@ type applyReply struct {
 	Files    []json.RawMessage
 }
 
-var objectIDPattern = regexp.MustCompile(`^(lnk|seg|zon|adr|svc|rul|dhp|pfw|oto|dh6|vip|rol|ntf|rte|wg|ips)_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+var objectIDPattern = regexp.MustCompile(`^(lnk|seg|zon|adr|svc|rul|dhp|pfw|oto|dh6|vip|rol|ntf|rte|wg|ips|ovp|ddn)_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 var applyIDPattern = regexp.MustCompile(`^[1-9][0-9]{0,8}$`)
 
 // errUsage marks a usage error; its text is never printed, the caller prints the command's usage.
 var errUsage = errors.New("invalid arguments")
 
-var collections = []string{"links", "segments", "zones", "aliases/addresses", "aliases/ports", "dhcp", "dhcp6", "virtualAddresses", "notifications/channels", "rules", "nat/port-forwards", "nat/one-to-one", "routes", "vpn/wireguard", "vpn/ipsec", "vpn/openvpn"}
+var collections = []string{"links", "segments", "zones", "aliases/addresses", "aliases/ports", "dhcp", "dhcp6", "virtualAddresses", "notifications/channels", "rules", "nat/port-forwards", "nat/one-to-one", "routes", "vpn/wireguard", "vpn/ipsec", "vpn/openvpn", "ddns"}
 
 // singletons are the configuration objects that exist at most once and have no ID.
 var singletons = []string{"management", "nat/outbound", "dns", "upnp"}
@@ -64,7 +64,7 @@ func validChanged(item config.ChangedView) bool {
 		if item.ID == item.Collection {
 			return validVersion(item.Version) && item.Version != "0"
 		}
-	case "links", "segments", "zones", "aliases.addresses", "aliases.ports", "dhcp", "dhcp6", "virtualAddresses", "notifications.channels", "roles", "routes", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn":
+	case "links", "segments", "zones", "aliases.addresses", "aliases.ports", "dhcp", "dhcp6", "virtualAddresses", "notifications.channels", "roles", "routes", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn", "ddns":
 	default:
 		return false
 	}
@@ -94,6 +94,10 @@ func ctlOperation(args []string, stderr io.Writer) (ctlRequest, error) {
 			req.path = "/api/v1/status/offloads"
 			req.kind = "offloads"
 			return req, nil
+		case "ddns":
+			req.path = "/api/v1/status/ddns"
+			req.kind = "ddns"
+			return req, nil
 		case "openapi":
 			req.path = "/api/v1/openapi.json"
 			req.kind = "openapi"
@@ -108,6 +112,13 @@ func ctlOperation(args []string, stderr io.Writer) (ctlRequest, error) {
 		req.method = "POST"
 		req.path = "/api/v1/setup/code"
 		req.kind = "setup-code"
+		return req, nil
+	}
+	if len(args) == 3 && args[0] == "ddns" && args[1] == "update" {
+		if !objectIDPattern.MatchString(args[2]) || !strings.HasPrefix(args[2], "ddn_") {
+			return req, errUsage
+		}
+		req.method, req.path, req.kind, req.status = "POST", "/api/v1/ddns/"+args[2]+"/update", "accepted", 202
 		return req, nil
 	}
 	if len(args) < 2 {
@@ -519,6 +530,12 @@ func validEnvelope(kind string, body []byte) bool {
 	case "prefixes":
 		var wans []json.RawMessage
 		return json.Unmarshal(document["wans"], &wans) == nil && wans != nil
+	case "ddns":
+		var entries []json.RawMessage
+		return json.Unmarshal(document["entries"], &entries) == nil && entries != nil
+	case "accepted":
+		var ok bool
+		return json.Unmarshal(document["ok"], &ok) == nil && ok
 	case "leases":
 		var v4, v6 []json.RawMessage
 		return json.Unmarshal(document["v4"], &v4) == nil && v4 != nil && json.Unmarshal(document["v6"], &v6) == nil && v6 != nil
