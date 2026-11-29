@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -468,5 +469,65 @@ func TestDownloadCatalogRedirectLimit(t *testing.T) {
 		if (err == nil) != tc.ok {
 			t.Errorf("%d redirects: %v", tc.hops, err)
 		}
+	}
+}
+
+// An entry for a newer Andaru is left out of the catalog, which still loads, signed and verified; the strict load
+// the linter uses refuses it, and any other invalid entry still fails the catalog.
+func TestCatalogSkipsEntriesForNewerAndaru(t *testing.T) {
+	src := fixtureCatalog(t)
+	raw, err := os.ReadFile(filepath.Join(src, "tailscale", "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	future := strings.Replace(strings.Replace(string(raw), `"slug": "tailscale"`, `"slug": "future"`, 1), `"manifestVersion": 1`, `"manifestVersion": 2`, 1)
+	newerAPI := strings.Replace(strings.Replace(string(raw), `"slug": "tailscale"`, `"slug": "newer-api"`, 1), `">=1.0.0 <2.0.0"`, `">=2.0.0 <3.0.0"`, 1)
+	for slug, manifest := range map[string]string{"future": future, "newer-api": newerAPI} {
+		if err := os.MkdirAll(filepath.Join(src, slug), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(src, slug, "manifest.json"), []byte(manifest), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cat, err := LoadCatalog(src)
+	if err != nil || len(cat.All()) != 1 {
+		t.Fatalf("catalog with entries for a newer Andaru: %v, %d entries", err, len(cat.All()))
+	}
+	if _, err := LoadCatalogStrict(src); !errors.Is(err, ErrUnsupportedManifestVersion) {
+		t.Fatalf("strict load: %v", err)
+	}
+
+	// Published by a newer Andaru's linter, whose index lists every entry's files, the catalog downloads, verifies
+	// and loads here without the entries this Andaru cannot run.
+	p := newTestPublisher(t)
+	idx := CatalogIndex{FormatVersion: CatalogFormatVersion, Serial: 100}
+	files := map[string][]byte{}
+	for _, path := range []string{"future/manifest.json", "newer-api/manifest.json", "tailscale/CHANGELOG.md", "tailscale/icon.svg", "tailscale/manifest.json"} {
+		body, err := os.ReadFile(filepath.Join(src, path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[path] = body
+		idx.Files = append(idx.Files, CatalogFile{Path: path, Size: int64(len(body)), SHA256: sha256Hex(body)})
+	}
+	index, _ := json.MarshalIndent(idx, "", "  ")
+	files[CatalogIndexFile], files[CatalogSignatureFile] = index, ed25519.Sign(p.priv, index)
+	p.mu.Lock()
+	p.files = files
+	p.mu.Unlock()
+	root := filepath.Join(t.TempDir(), "addon-catalog")
+	if _, err := p.download(root, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ActivateCatalog(root, p.pub, 100); err != nil || len(got.All()) != 1 {
+		t.Fatalf("activate: %v", err)
+	}
+
+	if err := os.WriteFile(filepath.Join(src, "future", "manifest.json"), []byte(`{"manifestVersion": 1}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadCatalog(src); err == nil {
+		t.Fatal("malformed entry skipped")
 	}
 }

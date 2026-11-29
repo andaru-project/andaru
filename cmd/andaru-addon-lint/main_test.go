@@ -212,3 +212,23 @@ func TestRunIndex(t *testing.T) {
 		t.Fatalf("empty catalog: exit %d", code)
 	}
 }
+
+// The linter runs the newest Andaru: an entry it cannot run fails the catalog instead of being left out.
+func TestRunRejectsEntriesForNewerAndaru(t *testing.T) {
+	dir := t.TempDir()
+	fixture := filepath.Join("..", "..", "internal", "addon", "testdata", "catalog", "tailscale")
+	if err := os.CopyFS(filepath.Join(dir, "tailscale"), os.DirFS(fixture)); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "tailscale", "manifest.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(string(raw), `"manifestVersion": 1`, `"manifestVersion": 2`, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := run([]string{dir}); code != 1 {
+		t.Fatalf("entry for a newer Andaru: exit %d", code)
+	}
+}

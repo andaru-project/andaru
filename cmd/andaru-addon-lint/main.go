@@ -55,7 +55,7 @@ func run(args []string) int {
 		fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s is not a directory\n", dir)
 		return 1
 	}
-	cat, err := addon.LoadCatalog(dir)
+	cat, err := addon.LoadCatalogStrict(dir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "andaru-addon-lint: %v\n", err)
 		return 1

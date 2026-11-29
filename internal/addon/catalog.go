@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -29,8 +30,16 @@ func EmptyCatalog() *Catalog {
 }
 
 // LoadCatalog loads and strictly validates every <dir>/<slug>/manifest.json and the files beside it.
-// A non-existent directory returns an empty catalog and nil error.
-func LoadCatalog(dir string) (*Catalog, error) {
+// A non-existent directory returns an empty catalog and nil error. An entry that needs a newer Andaru (its
+// manifestVersion or requires, ErrUnsupportedManifestVersion) is left out with a warning, so a catalog published for
+// newer appliances still loads here; any other invalid entry fails the catalog.
+func LoadCatalog(dir string) (*Catalog, error) { return loadCatalog(dir, false) }
+
+// LoadCatalogStrict is LoadCatalog failing on an entry that needs a newer Andaru too: what the linter, which runs
+// the newest Andaru, checks a catalog with.
+func LoadCatalogStrict(dir string) (*Catalog, error) { return loadCatalog(dir, true) }
+
+func loadCatalog(dir string, strict bool) (*Catalog, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -62,6 +71,10 @@ func LoadCatalog(dir string) (*Catalog, error) {
 			return nil, fmt.Errorf("read %s: %w", manifestPath, err)
 		}
 		m, err := ParseManifest(raw)
+		if !strict && errors.Is(err, ErrUnsupportedManifestVersion) {
+			slog.Warn("add-on catalog entry needs a newer Andaru; leaving it out", "entry", manifestPath, "error", err)
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("parse %s: %w", manifestPath, err)
 		}
