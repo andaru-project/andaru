@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/addon"
@@ -60,8 +61,8 @@ func retainedVersions(stateDir string) ([]config.Version, error) {
 		if err != nil {
 			return nil, err
 		}
-		if g.SavedVersion != "" {
-			versions = append(versions, config.Version(g.SavedVersion))
+		if v := config.Version(g.SavedVersion); v != "" && !slices.Contains(versions, v) {
+			versions = append(versions, v)
 		}
 	}
 	return versions, nil
