@@ -523,7 +523,7 @@ type RealizationInput struct {
 // agree except for the settings that take effect when saved, notifications, and the secrets their links and
 // enabled add-ons use agree. An apply of one over the other would change nothing, so the other needs no apply (#218).
 func SameRealization(a, b RealizationInput) bool {
-	return maps.Equal(a.Secrets, b.Secrets) && maps.EqualFunc(a.AddonSecrets, b.AddonSecrets, maps.Equal) && maps.Equal(a.AddonPins, b.AddonPins) && bytes.Equal(realized(a.Value), realized(b.Value))
+	return maps.Equal(a.Secrets, b.Secrets) && maps.EqualFunc(a.AddonSecrets, b.AddonSecrets, maps.Equal) && samePins(a, b) && bytes.Equal(realized(a.Value), realized(b.Value))
 }
 
 func stripSecretViewMeta(raw json.RawMessage, requireSecretKey bool) (json.RawMessage, error) {

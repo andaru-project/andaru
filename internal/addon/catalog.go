@@ -14,9 +14,10 @@ import (
 // Catalog holds validated add-on manifests: the signed remote catalog, the pinned manifests of installed add-ons,
 // or both composed.
 type Catalog struct {
-	ordered []*Manifest
-	byID    map[string]*Manifest
-	bySlug  map[string]*Manifest
+	ordered     []*Manifest
+	byID        map[string]*Manifest
+	bySlug      map[string]*Manifest
+	unavailable map[string]bool // see ComposeCatalog
 }
 
 // EmptyCatalog returns an empty catalog with no add-ons.

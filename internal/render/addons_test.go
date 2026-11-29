@@ -310,6 +310,25 @@ func TestRenderAddonBlockingFindingsAndNoBusMountWhenDenied(t *testing.T) {
 		}
 	}
 
+	// A pin that does not load fails closed, even though the catalog lists an entry for the add-on.
+	pinFacts := allFacts
+	pinFacts.PodmanTool = true
+	pinFacts.StagedImages = []string{renderTestTailscaleDigest}
+	broken := addon.ComposeCatalog(nil, map[string]bool{"org.andaru.tailscale": true}, cat)
+	pinRes, err := Network(Input{Declaration: baseDecl(true, false), Links: links, Catalog: broken, Facts: pinFacts,
+		AddonSecrets: map[string]map[string]string{"org.andaru.tailscale": {"auth_key": "ok"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pinRes.Realizable || !slices.ContainsFunc(pinRes.Findings, func(f Finding) bool { return f.Code == "ADDON_PIN_UNAVAILABLE" }) {
+		t.Fatalf("broken pin: realizable=%v %+v", pinRes.Realizable, pinRes.Findings)
+	}
+	for _, f := range pinRes.Files {
+		if strings.Contains(f.Path, "tailscale") {
+			t.Fatalf("broken pin rendered %s", f.Path)
+		}
+	}
+
 	// Denied bus grants omit bus mounts and bus env vars; empty list and false flag omit Exec=.
 	facts := allFacts
 	facts.PodmanTool = true

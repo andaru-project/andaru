@@ -24,7 +24,6 @@ import (
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/notify"
-	"github.com/andaru-project/andaru/internal/reset"
 	"github.com/andaru-project/andaru/internal/securefs"
 )
 
@@ -197,6 +196,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	read := hostReader{Links: host.ReadLinks, Facts: readFacts, Managed: host.ReadManaged, BootUnit: host.ReadBootUnit, StateDir: stateDir}
 	applies := newAppliesHandler(store.ApplyInput, store.RealizationInput, store.Roles, read, runner, stateDir, identities, coordinator, publishApply(events, "engine"))
 	applies.addonBus = addonBus
+	collector.applies = &applies.mu
 	identityAPI := newIdentityAPI(identities, store, coordinator)
 	auditAPI := newAuditAPI(coordinator)
 	backups := newBackupHandler(store, identities, coordinator, stateDir, host.ReadLinks)
@@ -292,25 +292,11 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		webOrigins = web.Origins
 	}
 	addonsHandler := newAddonsAPI(catalog, store, stateDir, systemRoot, webOrigins, runner, coordinator)
-	// Add-ons saved before pins take the entry of the catalog they render with now, once there is one.
-	pinUnpinned := func(ctx context.Context) {
-		if err := store.PinUnpinned(ctx); err != nil {
-			slog.Warn("pin the catalog entries of installed add-ons", "error", err)
-		}
-		collector.nudge()
-	}
-	pinUnpinned(ctx)
 	catalogs := &addonCatalogRefresher{source: catalog, cacheRoot: cacheRoot, stateDir: stateDir, pub: catalogKey, serial: catalogSerial,
-		fetch: func(ctx context.Context, held int64, out string) error {
-			return runner.Realize(ctx, "addon-catalog-fetch", 0, strconv.FormatInt(held, 10), out)
+		fetch: func(ctx context.Context, floor, current int64, out string) error {
+			return runner.Realize(ctx, "addon-catalog-fetch", 0, strconv.FormatInt(floor, 10), strconv.FormatInt(current, 10), out)
 		},
-		checkIdle: func() error { return reset.CheckPendingApply(stateDir) },
-		applies:   &applies.mu,
-		swapped:   pinUnpinned,
-		audit: func(w http.ResponseWriter, r *http.Request) (func(audit.Result), bool) {
-			return addonsHandler.beginAddonAudit(w, r, audit.ActionAddonCatalogRefreshed, "")
-		},
-		lifetime: lifetime, now: time.Now}
+		swapped: collector.nudge, lifetime: lifetime, now: time.Now}
 	collected := make(chan struct{})
 	go func() { defer close(collected); collector.run(lifetime) }()
 	defer func() { cancel(context.Canceled); <-collected }()

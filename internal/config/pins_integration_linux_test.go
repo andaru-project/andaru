@@ -123,59 +123,73 @@ func TestAddonPins(t *testing.T) {
 		t.Fatalf("after update: %q %s %s", got, before.SavedVersion, after.SavedVersion)
 	}
 
-	// Retention: the 1.0.0 entry stays while a retained version names it, and goes once none does.
-	pinDir := func(c *addon.Catalog) string {
-		m, _ := c.ByID(id)
-		return filepath.Join(addon.PinDir(store.StateDir()), m.Digest())
+	// Every saved version keeps its pin, so it stays restorable with its exact manifest.
+	if _, err := os.Stat(filepath.Join(addon.PinDir(store.StateDir()), func() string { m, _ := before.Catalog.ByID(id); return m.Digest() }())); err != nil {
+		t.Fatalf("pin of an earlier version: %v", err)
 	}
-	old := pinDir(before.Catalog)
-	if err := store.CollectPins(ctx, []Version{before.SavedVersion}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(old); err != nil {
-		t.Fatalf("retained pin removed: %v", err)
-	}
-	if err := store.CollectPins(ctx, nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(old); !os.IsNotExist(err) {
-		t.Fatalf("unreferenced pin kept: %v", err)
-	}
-	if _, err := os.Stat(pinDir(after.Catalog)); err != nil {
-		t.Fatalf("head pin removed: %v", err)
-	}
-}
 
-// A head saved before pins renders with the live catalog until PinUnpinned records that entry.
-func TestPinUnpinned(t *testing.T) {
-	ctx := t.Context()
-	store := openAddonTestStore(t)
-	source := addon.NewCatalogSource(catalogWithVersion(t, "1.0.0"))
-	store.SetCatalog(source)
-	actor := authz.Actor{Kind: "system", ID: "root"}
-	zones, err := store.Save(ctx, actor, Changes{Operations: []Operation{{Op: "create", Collection: "zones", LocalID: "ts", Value: json.RawMessage(`{"name":"Tailscale"}`)}}})
+	// An update to the pin the add-on already holds is no change.
+	if err := replace("gw3", m2.Digest()); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := store.RealizationInput(ctx, nil); again.SavedVersion != after.SavedVersion {
+		t.Fatalf("update to the same pin saved version %s", again.SavedVersion)
+	}
+
+	// A pin that does not load fails closed: the add-on lists the catalog's entry, flagged, a settings save of it is
+	// refused, and an update to that entry pins it again.
+	if err := os.RemoveAll(filepath.Join(addon.PinDir(store.StateDir()), m2.Digest())); err != nil {
+		t.Fatal(err)
+	}
+	broken, err := store.AddonCatalogAt(ctx, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = store.Save(ctx, actor, Changes{Operations: []Operation{{Op: "create", Collection: "addons",
-		Value: json.RawMessage(`{"id":"org.andaru.tailscale","enabled":true,"interfaces":[{"name":"tailscale0","zone":"` + zones.Created["ts"] + `"}]}`)}}}); err != nil {
+	if m, ok := broken.ByID(id); !ok || m.Digest() != m2.Digest() || !broken.PinUnavailable(id) {
+		t.Fatal("broken pin not flagged")
+	}
+	if err := replace("gw4", ""); err == nil || !strings.Contains(err.Error(), "VALIDATION_FAILED") {
+		t.Fatalf("settings save with a broken pin: %v", err)
+	}
+	if err := replace("gw4", m2.Digest()); err != nil {
+		t.Fatalf("re-pin through an update: %v", err)
+	}
+	if repinned, _ := store.AddonCatalogAt(ctx, ""); repinned.PinUnavailable(id) {
+		t.Fatal("update did not pin the entry again")
+	}
+}
+
+// Versions without a pin row for an add-on (saved before pins) are not known to differ; pins of disabled add-ons
+// do not count.
+func TestSamePins(t *testing.T) {
+	value := json.RawMessage(`{"addons":[{"id":"a","enabled":true},{"id":"b","enabled":false}]}`)
+	in := func(pins map[string]string) RealizationInput { return RealizationInput{Value: value, AddonPins: pins} }
+	for _, tc := range []struct {
+		a, b map[string]string
+		same bool
+	}{
+		{map[string]string{"a": "1"}, map[string]string{"a": "1"}, true},
+		{map[string]string{"a": "1"}, map[string]string{"a": "2"}, false},
+		{map[string]string{"a": "1"}, nil, true},
+		{map[string]string{"b": "1"}, map[string]string{"b": "2"}, true},
+	} {
+		if got := samePins(in(tc.a), in(tc.b)); got != tc.same {
+			t.Errorf("samePins(%v, %v) = %v", tc.a, tc.b, got)
+		}
+	}
+}
+
+// A pin row naming another add-on's manifest is unavailable, not that add-on's manifest.
+func TestCatalogWithRefusesAnotherAddonsPin(t *testing.T) {
+	store := openAddonTestStore(t)
+	cat := catalogWithVersion(t, "1.0.0")
+	m, _ := cat.ByID("org.andaru.tailscale")
+	digest, err := addon.PinManifest(store.StateDir(), m)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.configDB.ExecContext(ctx, "DELETE FROM addon_pins"); err != nil {
-		t.Fatal(err)
-	}
-	source.Store(catalogWithVersion(t, "2.0.0"))
-	if got := headVersionOf(t, store, "org.andaru.tailscale"); got != "2.0.0" {
-		t.Fatalf("unpinned add-on follows the catalog: %q", got)
-	}
-	if err := store.PinUnpinned(ctx); err != nil {
-		t.Fatal(err)
-	}
-	source.Store(catalogWithVersion(t, "3.0.0"))
-	if got := headVersionOf(t, store, "org.andaru.tailscale"); got != "2.0.0" {
-		t.Fatalf("pinned add-on after PinUnpinned: %q", got)
-	}
-	if err := store.PinUnpinned(ctx); err != nil {
-		t.Fatalf("PinUnpinned with nothing to pin: %v", err)
+	got := store.catalogWith(map[string]string{"org.example.other": digest}, addon.EmptyCatalog(), "")
+	if _, ok := got.ByID("org.example.other"); ok || !got.PinUnavailable("org.example.other") {
+		t.Fatal("another add-on's pin used")
 	}
 }

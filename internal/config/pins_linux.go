@@ -3,6 +3,8 @@ package config
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"log/slog"
 
 	"github.com/andaru-project/andaru/internal/addon"
@@ -27,31 +29,91 @@ func loadPins(ctx context.Context, conn *sql.Conn, version int64) (map[string]st
 }
 
 // catalogWith is the catalog a version with pins uses: each pinned add-on's pinned manifest, except skip's, over
-// live. A pin that no longer loads falls back to the catalog's entry. A store given no catalog validates no add-on.
+// live. An add-on whose pin does not load fails closed (addon.Catalog.PinUnavailable) until an update pins the
+// catalog's entry again. A store given no catalog validates no add-on.
 func (s *Store) catalogWith(pins map[string]string, live *addon.Catalog, skip string) *addon.Catalog {
 	pinned := map[string]*addon.Manifest{}
+	unavailable := map[string]bool{}
 	for id, digest := range pins {
 		if id == skip {
 			continue
 		}
 		m, err := addon.LoadPinned(s.root, digest)
-		if err != nil || m.ID != id {
-			slog.Warn("pinned add-on manifest unavailable; using the catalog's entry", "addon", id, "digest", digest, "error", err)
+		if err == nil && m.ID != id {
+			err = errPinOfAnother
+		}
+		if err != nil {
+			slog.Warn("pinned add-on manifest unavailable; the add-on is not realized until it is updated", "addon", id, "digest", digest, "error", err)
+			unavailable[id] = true
 			continue
 		}
 		pinned[id] = m
 	}
-	if live == nil && len(pinned) == 0 {
+	if live == nil && len(pins) == 0 {
 		return nil
 	}
-	return addon.ComposeCatalog(pinned, live)
+	return addon.ComposeCatalog(pinned, unavailable, live)
 }
 
-// AddonCatalogAt is the catalog saved version's add-ons render and validate with; "" is the saved head.
+var errPinOfAnother = errors.New("the pinned manifest is another add-on's")
+
+// readPins runs fn on a connection under the store, with the saved head's version number.
+func (s *Store) readPins(ctx context.Context, fn func(conn *sql.Conn, head int64) error) error {
+	release, err := s.acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	conn, err := s.configDB.Conn(ctx)
+	if err != nil {
+		return unavailable()
+	}
+	defer conn.Close()
+	var head int64
+	if err := conn.QueryRowContext(ctx, "SELECT version_id FROM pointers WHERE name='saved'").Scan(&head); err != nil {
+		return diagnostic("read-pins-head", err)
+	}
+	return fn(conn, head)
+}
+
+// AddonCatalogAt is the catalog saved version's add-ons render and validate with; "" is the saved head. It reads
+// only the version's pins.
 func (s *Store) AddonCatalogAt(ctx context.Context, version Version) (cat *addon.Catalog, err error) {
 	live := s.Catalog()
-	err = s.read(ctx, version, nil, func(state savedState, _ VersionInfo) error {
-		cat = s.catalogWith(state.pins, live, "")
+	err = s.readPins(ctx, func(conn *sql.Conn, head int64) error {
+		n := head
+		if version != "" {
+			var e error
+			if n, e = strconvVersion(version); e != nil {
+				return fault("INVALID_REQUEST", "", "Invalid version.")
+			}
+		}
+		pins, e := loadPins(ctx, conn, n)
+		cat = s.catalogWith(pins, live, "")
+		return e
+	})
+	return
+}
+
+// AddonPinsAt are the digests the pins of the saved head and of versions name.
+func (s *Store) AddonPinsAt(ctx context.Context, versions []Version) (digests map[string]bool, err error) {
+	digests = map[string]bool{}
+	err = s.readPins(ctx, func(conn *sql.Conn, head int64) error {
+		ids := []int64{head}
+		for _, v := range versions {
+			if n, e := strconvVersion(v); e == nil {
+				ids = append(ids, n)
+			}
+		}
+		for _, n := range ids {
+			pins, e := loadPins(ctx, conn, n)
+			if e != nil {
+				return e
+			}
+			for _, digest := range pins {
+				digests[digest] = true
+			}
+		}
 		return nil
 	})
 	return
@@ -63,6 +125,7 @@ func (p *pendingSave) catalog() *addon.Catalog { return p.s.catalogWith(p.base, 
 
 // nextPins are the new version's pins: an add-on keeps the pin of the version the save builds on, unless the save
 // updates it; one without a pin (new, or saved before pins) is pinned to the live catalog's entry, when it has one.
+// A kept pin that no longer loads stays as it is: only an update pins an entry again.
 func (p *pendingSave) nextPins() (map[string]string, error) {
 	pins := map[string]string{}
 	for _, a := range p.prepared.State.Config.Addons {
@@ -81,77 +144,32 @@ func (p *pendingSave) nextPins() (map[string]string, error) {
 	return pins, nil
 }
 
-// PinUnpinned pins each add-on of the saved head that has no pin to the live catalog's entry: those saved before
-// pins, and those whose entry the catalog did not hold when they were saved. It records the entry the head already
-// renders with, so it is no new version.
-func (s *Store) PinUnpinned(ctx context.Context) error {
-	p, current, _, err := s.startSave(ctx, systemActor, nil)
-	if err != nil {
-		return err
-	}
-	defer p.Close()
-	head, err := strconvVersion(current.Version)
-	if err != nil {
-		return err
-	}
-	pinned := 0
-	for _, a := range current.Config.Addons {
-		m, ok := p.live.ByID(a.ID)
-		if _, has := current.pins[a.ID]; has || !ok {
-			continue
+// samePins reports whether two realizations' enabled add-ons have the same pins. An add-on without a pin in one of
+// them (saved before pins) is not known to differ.
+func samePins(a, b RealizationInput) bool {
+	for id := range enabledAddons(a.Value) {
+		da, okA := a.AddonPins[id]
+		db, okB := b.AddonPins[id]
+		if okA && okB && da != db {
+			return false
 		}
-		digest, err := addon.PinManifest(s.root, m)
-		if err != nil {
-			return err
-		}
-		if _, err = p.conn.ExecContext(ctx, "INSERT INTO addon_pins VALUES(?,?,?)", head, a.ID, digest); err != nil {
-			return s.fail("pin-addons", err)
-		}
-		pinned++
 	}
-	if pinned == 0 {
-		return p.Close()
-	}
-	if _, err = p.conn.ExecContext(ctx, "COMMIT"); err != nil {
-		return s.fail("pin-addons-commit", err)
-	}
-	p.active = false
-	slog.Info("pinned the catalog entries of installed add-ons saved before pins", "count", pinned, "version", current.Version)
-	return p.Close()
+	return true
 }
 
-// CollectPins removes the pinned entries that neither the saved head nor any of retained (the versions the
-// retained generations were applied from) names. It holds the store, so no save pins an entry meanwhile.
-func (s *Store) CollectPins(ctx context.Context, retained []Version) error {
-	release, err := s.acquire(ctx)
-	if err != nil {
-		return err
+func enabledAddons(value json.RawMessage) map[string]bool {
+	var doc struct {
+		Addons []struct {
+			ID      string `json:"id"`
+			Enabled bool   `json:"enabled"`
+		} `json:"addons"`
 	}
-	defer release()
-	conn, err := s.configDB.Conn(ctx)
-	if err != nil {
-		return unavailable()
-	}
-	defer conn.Close()
-	var head int64
-	if err := conn.QueryRowContext(ctx, "SELECT version_id FROM pointers WHERE name='saved'").Scan(&head); err != nil {
-		return err
-	}
-	versions := []int64{head}
-	for _, v := range retained {
-		if n, err := strconvVersion(v); err == nil {
-			versions = append(versions, n)
+	_ = json.Unmarshal(value, &doc) // a value that does not decode differs in realized() anyway
+	ids := map[string]bool{}
+	for _, a := range doc.Addons {
+		if a.Enabled {
+			ids[a.ID] = true
 		}
 	}
-	keep := map[string]bool{}
-	for _, n := range versions {
-		pins, err := loadPins(ctx, conn, n)
-		if err != nil {
-			return err
-		}
-		for _, digest := range pins {
-			keep[digest] = true
-		}
-	}
-	return addon.RemovePins(s.root, keep)
+	return ids
 }

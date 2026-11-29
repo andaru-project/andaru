@@ -218,7 +218,7 @@ func TestReadCertSyncFile(t *testing.T) {
 func TestAddonCatalogFetchUsage(t *testing.T) {
 	for _, held := range []string{"-1", "01", "x", "9223372036854775808", ""} {
 		var stdout, stderr bytes.Buffer
-		args := []string{"addon-catalog-fetch", held, "/var/lib/andaru/addon-catalog-fetch-1.json"}
+		args := []string{"addon-catalog-fetch", held, "0", "/var/lib/andaru/addon-catalog-fetch-1.json"}
 		if held == "" {
 			args = args[:1]
 		}
@@ -237,7 +237,8 @@ func TestAddonVerbsUsage(t *testing.T) {
 		{"addon-unstage", "tailscale"},
 		{"addon-log", "tailscale", "app", "10", "/var/lib/andaru/out.json"},
 		{"addon-log", "tailscale", "app", "10", "/var/lib/andaru/out.json", "nope"},
-		{"addon-catalog-fetch", "1", "relative.json"},
+		{"addon-catalog-fetch", "1", "1", "relative.json"},
+		{"addon-catalog-fetch", "1", "01", "/var/lib/andaru/addon-catalog-fetch-1.json"},
 	} {
 		var stdout, stderr bytes.Buffer
 		if code := realizeCommand(context.Background(), args, &stdout, &stderr, func(string, string) (realizeVerbs, error) { return &fakeVerbs{}, nil }); code != 2 {

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -66,6 +67,12 @@ func testAPIAddonCatalog(t *testing.T) *addon.Catalog {
 // testAPIAddonCatalogWith also writes files (name to content) next to the sample manifest.
 func testAPIAddonCatalogWith(t *testing.T, files map[string]string) *addon.Catalog {
 	t.Helper()
+	return testAPIAddonCatalogImage(t, testAPIAddonDigest, files)
+}
+
+// testAPIAddonCatalogImage is testAPIAddonCatalogWith with the sample's image digest replaced.
+func testAPIAddonCatalogImage(t *testing.T, image string, files map[string]string) *addon.Catalog {
+	t.Helper()
 	dir := t.TempDir()
 	slugDir := filepath.Join(dir, "sample")
 	if err := os.MkdirAll(slugDir, 0o755); err != nil {
@@ -85,7 +92,7 @@ func testAPIAddonCatalogWith(t *testing.T, files map[string]string) *addon.Catal
     {"name": "logs", "title": "Logs"}
   ],
   "runtime": {
-    "image": "` + testAPIAddonDigest + `", "imageTag": "v1.2.3",
+    "image": "` + image + `", "imageTag": "v1.2.3",
     "network": "host",
     "profile": "unprivileged"
   },
@@ -539,10 +546,10 @@ func TestAddonsAPIChangelogAndIcon(t *testing.T) {
 }
 
 // An installed add-on shows, stages and unstages from its pinned manifest whatever the live catalog holds: dropped,
-// or newer, which it offers as an update.
+// or newer, which it offers as an update. Only installed add-ons are offered one.
 func TestAddonsAPIPinnedManifests(t *testing.T) {
 	pinned := testAPIAddonCatalog(t)
-	newer := testAPIAddonCatalogWith(t, map[string]string{addon.ChangelogFile: "# 1.3.0\n"})
+	newer := testAPIAddonCatalogImage(t, imageN(1), map[string]string{addon.ChangelogFile: "# 1.3.0\n"})
 	pm, _ := pinned.BySlug("sample")
 	nm, _ := newer.BySlug("sample")
 	saved := []byte(`{"schemaVersion":4,"addons":[{"id":"org.andaru.sample","enabled":true}]}`)
@@ -563,14 +570,29 @@ func TestAddonsAPIPinnedManifests(t *testing.T) {
 
 	// The catalog dropped the add-on: it still lists, with its pinned manifest and no update.
 	api := newAddonsAPI(addon.NewCatalogSource(addon.EmptyCatalog()), fakeSnapshotStore{raw: saved, pinned: pinned}, t.TempDir(), t.TempDir(), nil, runner, nil)
-	if d := get(api, "/api/v1/addons/sample"); d.ManifestDigest != pm.Digest() || d.Update != nil || !d.Installed {
+	if d := get(api, "/api/v1/addons/sample"); d.Version != pm.Version || d.Update != nil || !d.Installed {
 		t.Fatalf("dropped add-on: %+v", d.addonSummary)
 	}
 
+	// Not installed: the catalog's entry is shown, and no update offered.
+	composed := addon.ComposeCatalog(map[string]*addon.Manifest{pm.ID: pm}, nil, newer)
+	api = newAddonsAPI(addon.NewCatalogSource(newer), fakeSnapshotStore{raw: []byte(`{"schemaVersion":4}`), pinned: composed}, t.TempDir(), t.TempDir(), nil, runner, nil)
+	if d := get(api, "/api/v1/addons/sample"); d.Update != nil || d.Runtime.UpdateAvailable {
+		t.Fatalf("update offered to an add-on not installed: %+v", d.Update)
+	}
+
+	// A pin that does not load: the catalog's entry is offered as the update, to pin it again.
+	broken := addon.ComposeCatalog(nil, map[string]bool{pm.ID: true}, newer)
+	api = newAddonsAPI(addon.NewCatalogSource(newer), fakeSnapshotStore{raw: saved, pinned: broken}, t.TempDir(), t.TempDir(), nil, runner, nil)
+	if d := get(api, "/api/v1/addons/sample"); d.Update == nil || d.Update.ManifestDigest != nm.Digest() {
+		t.Fatalf("broken pin: %+v", d.Update)
+	}
+
 	// A newer catalog entry: offered as an update, staged only when asked by its digest.
-	api = newAddonsAPI(addon.NewCatalogSource(newer), fakeSnapshotStore{raw: saved, pinned: addon.ComposeCatalog(map[string]*addon.Manifest{pm.ID: pm}, newer)}, t.TempDir(), t.TempDir(), nil, runner, nil)
+	stateDir := t.TempDir()
+	api = newAddonsAPI(addon.NewCatalogSource(newer), fakeSnapshotStore{raw: saved, pinned: composed}, stateDir, t.TempDir(), nil, runner, nil)
 	d := get(api, "/api/v1/addons/sample")
-	if d.ManifestDigest != pm.Digest() || d.Update == nil || d.Update.ManifestDigest != nm.Digest() || d.Update.Manifest == nil || !d.Runtime.UpdateAvailable {
+	if d.Version != pm.Version || d.Update == nil || d.Update.ManifestDigest != nm.Digest() || d.Update.Manifest == nil || !d.Runtime.UpdateAvailable {
 		t.Fatalf("update offer: %+v", d.addonSummary)
 	}
 	stage := func(query string) int {
@@ -584,20 +606,56 @@ func TestAddonsAPIPinnedManifests(t *testing.T) {
 	if code := stage("?other=1"); code != http.StatusBadRequest {
 		t.Fatalf("unknown query: %d", code)
 	}
+	wait := func() {
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+			api.mu.Lock()
+			done := len(api.staging) == 0
+			api.mu.Unlock()
+			if done {
+				return
+			}
+		}
+	}
+	// A failed staging of the update's image is the update's error, not the installed image's.
+	runner.err = errors.New("pull failed")
+	if code := stage("?manifest=" + nm.Digest()); code != http.StatusAccepted {
+		t.Fatalf("stage update: %d", code)
+	}
+	wait()
+	if d := get(api, "/api/v1/addons/sample"); d.Update.Staged.Error == "" || d.Staged.Error != "" {
+		t.Fatalf("staging errors: installed %q, update %q", d.Staged.Error, d.Update.Staged.Error)
+	}
+	runner.err = nil
+	runner.calls = nil
 	for _, query := range []string{"", "?manifest=" + nm.Digest()} {
 		if code := stage(query); code != http.StatusAccepted {
 			t.Fatalf("stage %q: %d", query, code)
 		}
-		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
-			api.mu.Lock()
-			done := !api.staging["sample"]
-			api.mu.Unlock()
-			if done || time.Now().After(deadline) {
-				break
-			}
-		}
+		wait()
 	}
 	if want := []string{"addon-stage sample " + pm.Digest(), "addon-stage sample " + nm.Digest()}; !slices.Equal(runner.calls, want) {
 		t.Fatalf("realize calls %q, want %q", runner.calls, want)
+	}
+}
+
+type exitError int
+
+func (e exitError) Error() string { return "exit status" }
+func (e exitError) ExitCode() int { return int(e) }
+
+// The realizer's refusal to remove an image a generation names is a conflict, any other failure a bad gateway.
+func TestAddonsAPIUnstageReferenced(t *testing.T) {
+	cat := testAPIAddonCatalog(t)
+	for _, tc := range []struct {
+		err  error
+		want int
+	}{{exitError(addon.ExitImageReferenced), http.StatusConflict}, {exitError(1), http.StatusBadGateway}} {
+		runner := &fakeAddonRunner{err: tc.err}
+		api := newAddonsAPI(addon.NewCatalogSource(cat), fakeSnapshotStore{raw: []byte(`{"schemaVersion":4}`)}, "", t.TempDir(), nil, runner, nil)
+		rec := httptest.NewRecorder()
+		api.ServeHTTP(rec, withActor(httptest.NewRequest(http.MethodDelete, "/api/v1/addons/sample/stage", nil), authz.AddonsManage))
+		if rec.Code != tc.want || !slices.Equal(runner.calls, []string{"addon-unstage " + testAPIAddonDigest}) {
+			t.Fatalf("%v: %d %q", tc.err, rec.Code, runner.calls)
+		}
 	}
 }

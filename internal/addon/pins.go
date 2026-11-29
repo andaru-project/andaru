@@ -44,15 +44,21 @@ func entryDigest(dir string) (string, error) {
 // ValidDigest reports whether s can name a pinned entry.
 func ValidDigest(s string) bool { return sha256Pattern.MatchString(s) }
 
-// PinManifest copies m's catalog entry into the pin store, unless it is already there, and returns its digest.
+// PinManifest copies m's catalog entry into the pin store, unless a pin of it already loads there, and returns its
+// digest. A pin there that no longer loads is replaced.
 func PinManifest(stateDir string, m *Manifest) (string, error) {
+	if m.dir == "" || !ValidDigest(m.digest) {
+		return "", fmt.Errorf("add-on %s was not loaded from a catalog directory", m.ID)
+	}
 	root := PinDir(stateDir)
 	final := filepath.Join(root, m.digest)
 	if _, err := os.Stat(final); err == nil {
-		return m.digest, nil
-	}
-	if m.dir == "" || !ValidDigest(m.digest) {
-		return "", fmt.Errorf("add-on %s was not loaded from a catalog directory", m.ID)
+		if _, err := LoadPinned(stateDir, m.digest); err == nil {
+			return m.digest, nil
+		}
+		if err := os.RemoveAll(final); err != nil {
+			return "", err
+		}
 	}
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return "", err
@@ -82,7 +88,7 @@ func PinManifest(stateDir string, m *Manifest) (string, error) {
 	if got, err := entryDigest(filepath.Join(tmp, m.Slug)); err != nil || got != m.digest {
 		return "", fmt.Errorf("add-on %s changed while it was pinned", m.ID)
 	}
-	if err := os.Rename(tmp, final); err != nil && !errors.Is(err, fs.ErrExist) {
+	if err := os.Rename(tmp, final); err != nil {
 		if _, statErr := os.Stat(final); statErr != nil {
 			return "", err
 		}
@@ -90,7 +96,9 @@ func PinManifest(stateDir string, m *Manifest) (string, error) {
 	return m.digest, syncDir(root)
 }
 
-var pinned sync.Map // digest -> *Manifest: a pin never changes, so each loads once
+// pinned caches each pin directory's manifest, verified once: a pin is never changed in place. A directory that is
+// gone drops its entry; PinManifest replaces a broken pin only after failing to load it.
+var pinned sync.Map
 
 // LoadPinned loads the pinned entry digest, checking that its files still hash to it.
 func LoadPinned(stateDir, digest string) (*Manifest, error) {
@@ -98,11 +106,12 @@ func LoadPinned(stateDir, digest string) (*Manifest, error) {
 		return nil, fmt.Errorf("invalid add-on manifest digest %q", digest)
 	}
 	dir := filepath.Join(PinDir(stateDir), digest)
+	if _, err := os.Stat(dir); err != nil {
+		pinned.Delete(dir)
+		return nil, fmt.Errorf("pinned add-on manifest %s: %w", digest, err)
+	}
 	if m, ok := pinned.Load(dir); ok {
 		return m.(*Manifest), nil
-	}
-	if _, err := os.Stat(dir); err != nil {
-		return nil, fmt.Errorf("pinned add-on manifest %s: %w", digest, err)
 	}
 	cat, err := LoadCatalog(dir)
 	if err != nil {
@@ -116,53 +125,39 @@ func LoadPinned(stateDir, digest string) (*Manifest, error) {
 	return all[0], nil
 }
 
-// RemovePins removes every pinned entry keep does not name.
-func RemovePins(stateDir string, keep map[string]bool) error {
-	root := PinDir(stateDir)
-	entries, err := os.ReadDir(root)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	var errs []error
-	for _, e := range entries {
-		if keep[e.Name()] {
-			continue
-		}
-		if ValidDigest(e.Name()) || strings.HasPrefix(e.Name(), catalogTempPrefix) {
-			pinned.Delete(filepath.Join(root, e.Name()))
-			errs = append(errs, os.RemoveAll(filepath.Join(root, e.Name())))
-		}
-	}
-	return errors.Join(errs...)
-}
-
-// ResolveManifest loads the entry digest names: pinned, or else the current catalog's entry of that digest. It is
+// ResolveManifest loads slug's entry digest names: pinned, or else the current catalog's entry of that digest. It is
 // how a realize verb uses exactly the manifest the engine checked.
-func ResolveManifest(stateDir, digest string) (*Manifest, error) {
-	if m, err := LoadPinned(stateDir, digest); err == nil {
-		return m, nil
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
+func ResolveManifest(stateDir, slug, digest string) (*Manifest, error) {
+	m, err := LoadPinned(stateDir, digest)
+	if err != nil {
+		// Not pinned, or a pin that no longer loads, which an update to the catalog's same entry replaces.
+		if errors.Is(err, fs.ErrNotExist) {
+			err = fmt.Errorf("%w: no pinned or catalog manifest %s", ErrAddonNotFound, digest)
+		}
+		if cat, catErr := LoadInstalledCatalog(stateDir); catErr == nil {
+			for _, c := range cat.All() {
+				if c.digest == digest {
+					m, err = c, nil
+				}
+			}
+		}
 	}
-	cat, err := LoadInstalledCatalog(stateDir)
 	if err != nil {
 		return nil, err
 	}
-	for _, m := range cat.All() {
-		if m.digest == digest {
-			return m, nil
-		}
+	if m.Slug != slug {
+		return nil, fmt.Errorf("%w: manifest %s is add-on %s, not %s", ErrAddonNotFound, digest, m.Slug, slug)
 	}
-	return nil, fmt.Errorf("%w: no pinned or catalog manifest %s", ErrAddonNotFound, digest)
+	return m, nil
 }
 
 // ComposeCatalog is the catalog an operation uses: the pinned manifest of each installed add-on, by ID, and live's
-// manifests for every other add-on. A live entry whose slug a pinned one holds is left out.
-func ComposeCatalog(pins map[string]*Manifest, live *Catalog) *Catalog {
+// manifests for every other add-on. An ID in unavailable is pinned to a manifest that does not load: it lists live's
+// entry, so the add-on can be updated to it, but PinUnavailable tells render and the syncs to fail closed. A live
+// entry whose slug a pinned one holds is left out.
+func ComposeCatalog(pins map[string]*Manifest, unavailable map[string]bool, live *Catalog) *Catalog {
 	cat := EmptyCatalog()
+	cat.unavailable = unavailable
 	add := func(m *Manifest) {
 		if _, dup := cat.bySlug[m.Slug]; dup {
 			return
@@ -182,3 +177,7 @@ func ComposeCatalog(pins map[string]*Manifest, live *Catalog) *Catalog {
 	slices.SortFunc(cat.ordered, func(a, b *Manifest) int { return strings.Compare(a.Slug, b.Slug) })
 	return cat
 }
+
+// PinUnavailable reports an add-on pinned to a manifest that does not load: it may not render with the entry the
+// catalog lists for it until an update pins that entry.
+func (c *Catalog) PinUnavailable(id string) bool { return c != nil && c.unavailable[id] }

@@ -1,6 +1,7 @@
 package addon
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,21 +48,39 @@ func TestPinManifest(t *testing.T) {
 	if _, err := LoadPinned(other, digest); err == nil {
 		t.Fatal("edited pin loaded")
 	}
+	// Pinning the entry again replaces the pin that no longer loads.
+	if again, err := PinManifest(other, got); err != nil || again != digest {
+		t.Fatalf("re-pin: %s %v", again, err)
+	}
+	if _, err := LoadPinned(other, digest); err != nil {
+		t.Fatalf("re-pinned entry: %v", err)
+	}
 	if _, err := LoadPinned(stateDir, "../x"); err == nil {
 		t.Fatal("invalid digest accepted")
 	}
+	// A manifest loaded from nowhere is refused before anything is touched.
+	if _, err := PinManifest(stateDir, &Manifest{ID: "org.example.x"}); err == nil {
+		t.Fatal("manifest without a catalog directory pinned")
+	}
+}
 
-	if err := RemovePins(stateDir, map[string]bool{digest: true}); err != nil {
+// The copy is checked against the digest: an entry changed after its catalog loaded is not pinned.
+func TestPinManifestRechecksCopy(t *testing.T) {
+	src := fixtureCatalog(t)
+	cat, err := LoadCatalog(src)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(PinDir(stateDir), digest)); err != nil {
-		t.Fatalf("kept pin removed: %v", err)
-	}
-	if err := RemovePins(stateDir, nil); err != nil {
+	m, _ := cat.BySlug("tailscale")
+	if err := os.WriteFile(filepath.Join(src, "tailscale", ChangelogFile), []byte("# swapped\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadPinned(stateDir, digest); err == nil {
-		t.Fatal("removed pin still loads")
+	stateDir := t.TempDir()
+	if _, err := PinManifest(stateDir, m); err == nil || !strings.Contains(err.Error(), "changed while it was pinned") {
+		t.Fatalf("changed entry: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(PinDir(stateDir), m.Digest())); !os.IsNotExist(err) {
+		t.Fatalf("changed entry left a pin: %v", err)
 	}
 }
 
@@ -83,17 +102,25 @@ func TestComposeCatalog(t *testing.T) {
 	if m, _ := newer.BySlug("tailscale"); m.Digest() == old.Digest() {
 		t.Fatal("a changed changelog kept the digest")
 	}
-	cat := ComposeCatalog(map[string]*Manifest{old.ID: old}, newer)
+	cat := ComposeCatalog(map[string]*Manifest{old.ID: old}, nil, newer)
 	if m, ok := cat.ByID(old.ID); !ok || m != old || len(cat.All()) != 1 {
 		t.Fatalf("composed: %+v", cat.All())
 	}
 	// A pinned add-on the catalog dropped stays; the empty catalog adds nothing.
-	cat = ComposeCatalog(map[string]*Manifest{old.ID: old}, EmptyCatalog())
+	cat = ComposeCatalog(map[string]*Manifest{old.ID: old}, nil, EmptyCatalog())
 	if m, ok := cat.BySlug("tailscale"); !ok || m != old {
 		t.Fatal("dropped add-on lost")
 	}
-	if len(ComposeCatalog(nil, newer).All()) != 1 {
+	if len(ComposeCatalog(nil, nil, newer).All()) != 1 {
 		t.Fatal("live entries lost")
+	}
+	// A pin that does not load lists the live entry, flagged.
+	cat = ComposeCatalog(nil, map[string]bool{old.ID: true}, newer)
+	if m, ok := cat.ByID(old.ID); !ok || m.Digest() == old.Digest() || !cat.PinUnavailable(old.ID) || cat.PinUnavailable("org.example.other") {
+		t.Fatal("unavailable pin")
+	}
+	if (*Catalog)(nil).PinUnavailable(old.ID) {
+		t.Fatal("nil catalog")
 	}
 }
 
@@ -102,13 +129,16 @@ func TestResolveManifest(t *testing.T) {
 	src := fixtureCatalog(t)
 	cat, _ := LoadCatalog(src)
 	m, _ := cat.BySlug("tailscale")
-	if _, err := ResolveManifest(stateDir, m.Digest()); err == nil {
+	if _, err := ResolveManifest(stateDir, "tailscale", m.Digest()); err == nil {
 		t.Fatal("unpinned manifest resolved without a catalog")
 	}
 	if _, err := PinManifest(stateDir, m); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := ResolveManifest(stateDir, m.Digest()); err != nil || got.ID != m.ID {
+	if got, err := ResolveManifest(stateDir, "tailscale", m.Digest()); err != nil || got.ID != m.ID {
 		t.Fatalf("resolve pinned: %v", err)
+	}
+	if _, err := ResolveManifest(stateDir, "other", m.Digest()); !errors.Is(err, ErrAddonNotFound) {
+		t.Fatalf("manifest of another slug: %v", err)
 	}
 }

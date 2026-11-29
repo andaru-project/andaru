@@ -248,6 +248,10 @@ func validateAddonsAgainstCatalog(cat *addon.Catalog, d *declaration, written ma
 				bad(p+"/id", fmt.Sprintf("Add-on %q is not in the catalog.", a.ID))
 				continue
 			}
+			if wasWritten && cat.PinUnavailable(a.ID) {
+				bad(p+"/id", fmt.Sprintf("The pinned manifest of add-on %q does not load; review its update on System, Add-ons, and save it.", a.ID))
+				continue
+			}
 			// Validate settings and materialize defaults.
 			materialized, sErrs := addon.ValidateSettings(m, a.Settings, zones, certs)
 			for _, fe := range sErrs {

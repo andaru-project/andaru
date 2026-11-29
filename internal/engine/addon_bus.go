@@ -287,7 +287,7 @@ func (s *addonBusSync) syncTargetLocked(ctx context.Context, target *int, isLive
 
 func (s *addonBusSync) desiredGrants(ctx context.Context, dir string, target *int) (map[string]bus.Grants, error) {
 	desired := map[string]bus.Grants{}
-	if target == nil || s.catalog == nil {
+	if target == nil {
 		return desired, nil
 	}
 	g, err := generation.Read(dir, *target)
@@ -326,7 +326,7 @@ func (s *addonBusSync) desiredGrants(ctx context.Context, dir string, target *in
 			continue
 		}
 		m, ok := catalog.ByID(entry.ID)
-		if !ok || m.Bus == nil || !realized[m.Slug] {
+		if !ok || catalog.PinUnavailable(entry.ID) || m.Bus == nil || !realized[m.Slug] {
 			continue
 		}
 		var gr bus.Grants

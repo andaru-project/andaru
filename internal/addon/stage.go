@@ -33,6 +33,10 @@ var (
 	errImageAbsent = errors.New("image absent")
 )
 
+// ExitImageReferenced is how `andaru realize addon-unstage` exits when ErrImageReferenced refuses the image, so the
+// engine tells that refusal from a failure.
+const ExitImageReferenced = 3
+
 // StagedImage records one verified local Podman image digest.
 type StagedImage struct {
 	Digest   string    `json:"digest"`
@@ -120,12 +124,9 @@ func (s Stager) imageFor(slug, digest string) (string, error) {
 	if !ValidSlug(slug) {
 		return "", fmt.Errorf("invalid add-on slug %q", slug)
 	}
-	m, err := ResolveManifest(s.StateDir, digest)
+	m, err := ResolveManifest(s.StateDir, slug, digest)
 	if err != nil {
 		return "", err
-	}
-	if m.Slug != slug {
-		return "", fmt.Errorf("%w: manifest %s is add-on %s, not %s", ErrAddonNotFound, digest, m.Slug, slug)
 	}
 	return m.Runtime.Image, nil
 }

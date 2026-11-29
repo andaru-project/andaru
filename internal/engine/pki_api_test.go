@@ -118,7 +118,7 @@ func TestCertSyncKeepsWebWhenDeletedInHead(t *testing.T) {
 		return []config.CertificateConsumer{{Kind: "management", CertificateID: "crt_deleted"}}, map[string]config.CertificateMaterial{}, nil
 	}
 	var got generation.CertSync
-	c := newCertSync(stateDir, runtimeDir, nil, bindings, func(_ context.Context, file string) error {
+	c := newCertSync(stateDir, runtimeDir, staticCatalog(addon.EmptyCatalog()), bindings, func(_ context.Context, file string) error {
 		b, _ := os.ReadFile(file)
 		return json.Unmarshal(b, &got)
 	})
@@ -172,7 +172,7 @@ func TestCertSyncStagesIPsecCertificates(t *testing.T) {
 			}, nil
 	}
 	var got generation.CertSync
-	c := newCertSync(stateDir, runtimeDir, nil, bindings, func(_ context.Context, file string) error {
+	c := newCertSync(stateDir, runtimeDir, staticCatalog(addon.EmptyCatalog()), bindings, func(_ context.Context, file string) error {
 		b, _ := os.ReadFile(file)
 		got = generation.CertSync{}
 		return json.Unmarshal(b, &got)
@@ -234,7 +234,7 @@ func TestCertSyncStagesOpenVPNCertificates(t *testing.T) {
 			}, nil
 	}
 	var got generation.CertSync
-	c := newCertSync(stateDir, runtimeDir, nil, bindings, func(_ context.Context, file string) error {
+	c := newCertSync(stateDir, runtimeDir, staticCatalog(addon.EmptyCatalog()), bindings, func(_ context.Context, file string) error {
 		b, _ := os.ReadFile(file)
 		got = generation.CertSync{}
 		return json.Unmarshal(b, &got)

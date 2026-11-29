@@ -519,6 +519,13 @@ func (s *Store) prepareSave(ctx context.Context, actor authz.Actor, input Change
 	}
 	if input.addonUpdate != "" {
 		id := input.Operations[0].ID
+		// An update to the pin the add-on already holds, which loads, changes nothing.
+		if digest, ok := p.base[id]; ok && digest == input.addonUpdate && !p.catalog().PinUnavailable(id) {
+			input.addonUpdate = ""
+		}
+	}
+	if input.addonUpdate != "" {
+		id := input.Operations[0].ID
 		if m, ok := p.live.ByID(id); !ok || m.Digest() != input.addonUpdate {
 			return nil, fault("PRECONDITION_FAILED", "", "The add-on catalog no longer offers this update; reload the add-on and review the update again.")
 		}

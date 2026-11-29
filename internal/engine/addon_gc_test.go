@@ -6,67 +6,161 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/config"
+	"github.com/andaru-project/andaru/internal/generation"
 )
 
+const fixtureImage = "ghcr.io/tailscale/tailscale@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4"
+
+// imageN is a distinct image digest per n.
+func imageN(n int) string {
+	return "ghcr.io/example/app@sha256:" + strings.Repeat(string(rune('a'+n)), 64)
+}
+
+// catalogWithImage is the Tailscale fixture with its image replaced.
+func catalogWithImage(t *testing.T, image string) *addon.Catalog {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "addon", "testdata", "catalog", "tailscale", "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "tailscale"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "tailscale", "manifest.json"), []byte(strings.Replace(string(raw), fixtureImage, image, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cat, err := addon.LoadCatalog(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cat
+}
+
+// pinImage pins a manifest of image into stateDir and returns its digest.
+func pinImage(t *testing.T, stateDir, image string) string {
+	t.Helper()
+	m, _ := catalogWithImage(t, image).BySlug("tailscale")
+	digest, err := addon.PinManifest(stateDir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return digest
+}
+
+// fakePins answers the pins of the head ("") and of the versions asked for.
 type fakePins struct {
-	retained []config.Version
-	catalogs map[config.Version]*addon.Catalog
+	byVersion map[config.Version]string
+	asked     []config.Version
 }
 
-func (f *fakePins) CollectPins(_ context.Context, retained []config.Version) error {
-	f.retained = retained
-	return nil
+func (f *fakePins) AddonPinsAt(_ context.Context, versions []config.Version) (map[string]bool, error) {
+	f.asked = versions
+	out := map[string]bool{}
+	for _, v := range append([]config.Version{""}, versions...) {
+		if d, ok := f.byVersion[v]; ok {
+			out[d] = true
+		}
+	}
+	return out, nil
 }
 
-func (f *fakePins) AddonCatalogAt(_ context.Context, v config.Version) (*addon.Catalog, error) {
-	return f.catalogs[v], nil
+// seedGenerations creates one generation per saved version and points confirmed and live at the last, last known
+// good at the first and pending at the second.
+func seedGenerations(t *testing.T, stateDir string, versions ...string) {
+	t.Helper()
+	dir := generation.Dir(stateDir)
+	var ids []int
+	for _, v := range versions {
+		id, err := generation.Create(dir, generation.Manifest{SavedVersion: v, CreatedAt: time.Now().UTC(), ConfirmTimeoutSeconds: 120}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	last := ids[len(ids)-1]
+	raw, _ := json.Marshal(generation.Pointers{LastKnownGood: &ids[0], Pending: &ids[1], Confirmed: &last, Live: &last})
+	if err := os.WriteFile(filepath.Join(dir, "pointers.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
-// Staged images go once neither a retained version's manifest, the head's, nor the live catalog names them.
+// Staged images go once neither the live catalog nor a manifest pinned by the head or a retained generation's
+// version names them.
 func TestAddonCollector(t *testing.T) {
 	stateDir := t.TempDir()
-	seedLiveGeneration(t, stateDir, 1, "4", "sample")
-	pinned := testAPIAddonCatalog(t) // the sample add-on at testAPIAddonDigest
-	const orphan = "ghcr.io/example/gone@sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
-	staged, _ := json.Marshal(addon.StagedState{Images: map[string]addon.StagedImage{
-		testAPIAddonDigest: {Digest: testAPIAddonDigest},
-		orphan:             {Digest: orphan},
-	}})
+	seedGenerations(t, stateDir, "2", "3", "4")
+	pins := &fakePins{byVersion: map[config.Version]string{
+		"":  pinImage(t, stateDir, imageN(0)), // the head
+		"2": pinImage(t, stateDir, imageN(1)), // last known good
+		"3": pinImage(t, stateDir, imageN(2)), // pending
+		"4": pinImage(t, stateDir, imageN(3)), // live
+		"9": pinImage(t, stateDir, imageN(4)), // no retained generation
+	}}
+	images := map[string]addon.StagedImage{}
+	for n := range 7 {
+		images[imageN(n)] = addon.StagedImage{Digest: imageN(n)}
+	}
+	staged, _ := json.Marshal(addon.StagedState{Images: images})
 	if err := os.WriteFile(filepath.Join(stateDir, addon.StagedStateFile), staged, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	pins := &fakePins{catalogs: map[config.Version]*addon.Catalog{"4": pinned, "": addon.EmptyCatalog()}}
 	var unstaged []string
-	other := testAPIAddonCatalogWith(t, nil)
-	c := &addonCollector{stateDir: stateDir, pins: pins, live: addon.NewCatalogSource(addon.EmptyCatalog()),
+	c := &addonCollector{stateDir: stateDir, pins: pins, applies: &sync.Mutex{},
+		live:    addon.NewCatalogSource(addon.EmptyCatalog()),
 		unstage: func(_ context.Context, image string) error { unstaged = append(unstaged, image); return nil }}
-	// No catalog yet: pins are collected, images kept.
-	if err := c.collect(t.Context()); err != nil || len(unstaged) != 0 || !slices.Equal(pins.retained, []config.Version{"4"}) {
-		t.Fatalf("without a catalog: unstaged %v, retained %v, %v", unstaged, pins.retained, err)
+
+	// No catalog yet: every image stays.
+	if err := c.collect(t.Context()); err != nil || len(unstaged) != 0 {
+		t.Fatalf("without a catalog: unstaged %v, %v", unstaged, err)
 	}
-	c.live = addon.NewCatalogSource(other)
-	pins.catalogs[""] = addon.EmptyCatalog()
+	c.live = addon.NewCatalogSource(catalogWithImage(t, imageN(5)))
 	if err := c.collect(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(pins.retained, []config.Version{"4"}) {
-		t.Fatalf("retained versions %v", pins.retained)
+	slices.Sort(pins.asked)
+	if !slices.Equal(pins.asked, []config.Version{"2", "3", "4"}) {
+		t.Fatalf("retained versions %v", pins.asked)
 	}
-	if !slices.Equal(unstaged, []string{orphan}) {
-		t.Fatalf("unstaged %v", unstaged)
+	slices.Sort(unstaged)
+	if want := []string{imageN(4), imageN(6)}; !slices.Equal(unstaged, want) {
+		t.Fatalf("unstaged %v, want %v", unstaged, want)
 	}
-	// The live catalog keeps its own images staged, for an install or an update.
-	unstaged = nil
-	c.live = addon.NewCatalogSource(pinned)
-	pins.catalogs["4"] = addon.EmptyCatalog()
-	if err := c.collect(t.Context()); err != nil {
+}
+
+// The event bus and certificate syncs read the manifests of the version the live generation was applied from,
+// not the saved head's.
+func TestSyncsUseTheLiveGenerationsVersion(t *testing.T) {
+	stateDir := t.TempDir()
+	seedLiveGeneration(t, stateDir, 1, "7", "sample")
+	var asked []config.Version
+	catalog := func(_ context.Context, v config.Version) (*addon.Catalog, error) {
+		asked = append(asked, v)
+		return testAPIAddonCatalog(t), nil
+	}
+	bus := newAddonBusSync(t.TempDir(), stateDir, t.TempDir(), catalog, nil,
+		func(context.Context, config.Version) ([]config.AddonBusGrant, error) {
+			return []config.AddonBusGrant{{ID: "org.andaru.sample", Enabled: true}}, nil
+		}, func(context.Context, string) error { return nil })
+	live := 1
+	if _, err := bus.desiredGrants(t.Context(), generation.Dir(stateDir), &live); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(unstaged, []string{orphan}) {
-		t.Fatalf("unstaged with a live entry %v", unstaged)
+	certs := newCertSync(stateDir, t.TempDir(), catalog,
+		func(context.Context, config.Version) ([]config.CertificateConsumer, map[string]config.CertificateMaterial, error) {
+			return nil, nil, nil
+		}, func(context.Context, string) error { return nil })
+	if _, _, err := certs.payload(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(asked, []config.Version{"7", "7"}) {
+		t.Fatalf("catalog read at %v", asked)
 	}
 }

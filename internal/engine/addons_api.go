@@ -151,8 +151,6 @@ type addonSummary struct {
 	Staged             addonStagedView   `json:"staged"`
 	Runtime            addonRuntimeView  `json:"runtime"`
 	Saved              *addonSavedEntry  `json:"saved,omitempty"`
-	// ManifestDigest names the manifest shown: an installed add-on's pinned one, otherwise the catalog's entry.
-	ManifestDigest string `json:"manifestDigest"`
 	// Update is the catalog's newer entry for an installed add-on, which it moves to only when an administrator
 	// saves it with that entry (PUT /api/v1/config/addons/{id}?manifest=DIGEST).
 	Update *addonUpdateView `json:"update,omitempty"`
@@ -240,7 +238,7 @@ func (a *addonsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		a.handleDetail(w, r, m, live)
+		a.handleDetail(w, r, m, live, cat.PinUnavailable(m.ID))
 	case len(parts) == 2 && parts[1] == "stage":
 		switch r.Method {
 		case http.MethodPost:
@@ -533,6 +531,7 @@ func (a *addonsAPI) buildSummary(
 	ctx context.Context,
 	m *addon.Manifest,
 	live *addon.Catalog,
+	pinUnavailable, detail bool,
 	canReadConfig bool,
 	savedMap map[string]addonSavedEntry,
 	snap stagedSnapshot,
@@ -554,22 +553,25 @@ func (a *addonsAPI) buildSummary(
 		HasChangelog:       m.HasChangelog(),
 		HasIcon:            m.Icon() != nil,
 		UnreviewedBusCount: countUnreviewedBusGrants(m, saved, installed),
-		Staged:             a.buildStaged(ctx, m, snap.state, snap.err, snap.staging[m.Slug], snap.stageErr[m.Slug]),
+		Staged:             a.buildStaged(ctx, m, snap.state, snap.err, snap.staging[m.Runtime.Image], snap.stageErr[m.Runtime.Image]),
 		Runtime:            a.buildRuntime(ctx, m, appliedImages, safeMode),
 	}
 	if canReadConfig && installed {
 		copyEntry := saved
 		s.Saved = &copyEntry
 	}
-	s.ManifestDigest = m.Digest()
-	if newer, ok := live.ByID(m.ID); installed && ok && newer.Digest() != m.Digest() {
+	// An add-on whose pin does not load is offered the catalog's entry too, so an update pins it again.
+	if newer, ok := live.ByID(m.ID); installed && ok && (newer.Digest() != m.Digest() || pinUnavailable) {
 		s.Update = &addonUpdateView{
 			ManifestDigest: newer.Digest(),
 			Version:        newer.Version,
 			Application:    newer.Application,
 			Image:          newer.Runtime.Image,
 			ImageTag:       newer.Runtime.ImageTag,
-			Staged:         a.buildStaged(ctx, newer, snap.state, snap.err, snap.staging[m.Slug], snap.stageErr[m.Slug]),
+			Staged:         a.buildStaged(ctx, newer, snap.state, snap.err, snap.staging[newer.Runtime.Image], snap.stageErr[newer.Runtime.Image]),
+		}
+		if detail {
+			s.Update.Manifest = newer
 		}
 		s.Runtime.UpdateAvailable = true
 	}
@@ -651,13 +653,13 @@ func (a *addonsAPI) handleList(w http.ResponseWriter, r *http.Request, cat, live
 	items := []addonSummary{}
 	if cat != nil {
 		for _, m := range cat.All() {
-			items = append(items, a.buildSummary(r.Context(), m, live, canReadConfig, savedMap, snap, appliedImages, safeMode))
+			items = append(items, a.buildSummary(r.Context(), m, live, cat.PinUnavailable(m.ID), false, canReadConfig, savedMap, snap, appliedImages, safeMode))
 		}
 	}
 	writeJSON(w, r, http.StatusOK, addonListResponse{Items: items, SafeMode: safeMode})
 }
 
-func (a *addonsAPI) handleDetail(w http.ResponseWriter, r *http.Request, m *addon.Manifest, live *addon.Catalog) {
+func (a *addonsAPI) handleDetail(w http.ResponseWriter, r *http.Request, m *addon.Manifest, live *addon.Catalog, pinUnavailable bool) {
 	actor, _ := actorFromRequest(r)
 	canReadConfig := hasCapability(actor, authz.ConfigurationRead)
 	safeMode := generation.ReadSafeMode(a.systemRoot, a.stateDir)
@@ -669,10 +671,7 @@ func (a *addonsAPI) handleDetail(w http.ResponseWriter, r *http.Request, m *addo
 	}
 	snap := a.readStagedSnapshot()
 	appliedImages := a.readLiveAppliedImages()
-	summary := a.buildSummary(r.Context(), m, live, canReadConfig, savedMap, snap, appliedImages, safeMode)
-	if summary.Update != nil {
-		summary.Update.Manifest, _ = live.ByID(m.ID)
-	}
+	summary := a.buildSummary(r.Context(), m, live, pinUnavailable, true, canReadConfig, savedMap, snap, appliedImages, safeMode)
 	saved, installed := savedMap[m.ID]
 	writeJSON(w, r, http.StatusOK, addonDetailResponse{
 		addonSummary: summary,
@@ -716,22 +715,24 @@ func handleIcon(w http.ResponseWriter, r *http.Request, m *addon.Manifest) {
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(icon))
 }
 
-func (a *addonsAPI) claimStage(slug string) (release func(stageErrMsg string), ok bool) {
+// claimStage marks image as staging or unstaging. Staging state is by image, so staging an update's image leaves
+// the installed one's state alone.
+func (a *addonsAPI) claimStage(image string) (release func(stageErrMsg string), ok bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.staging[slug] {
+	if a.staging[image] {
 		return nil, false
 	}
-	a.staging[slug] = true
-	delete(a.stageErr, slug)
+	a.staging[image] = true
+	delete(a.stageErr, image)
 	a.stageSeq++
 	return func(stageErrMsg string) {
 		a.mu.Lock()
-		delete(a.staging, slug)
+		delete(a.staging, image)
 		if stageErrMsg != "" {
-			a.stageErr[slug] = stageErrMsg
+			a.stageErr[image] = stageErrMsg
 		} else {
-			delete(a.stageErr, slug)
+			delete(a.stageErr, image)
 		}
 		a.stageSeq++
 		a.mu.Unlock()
@@ -804,7 +805,7 @@ func (a *addonsAPI) handleStage(w http.ResponseWriter, r *http.Request, m *addon
 		}
 		m = newer
 	}
-	release, ok := a.claimStage(m.Slug)
+	release, ok := a.claimStage(m.Runtime.Image)
 	if !ok {
 		writeError(w, r, http.StatusConflict, "STAGE_IN_PROGRESS", "Image staging is already running for this add-on.")
 		return
@@ -827,7 +828,7 @@ func (a *addonsAPI) handleStage(w http.ResponseWriter, r *http.Request, m *addon
 		release("")
 	}()
 	snap := a.readStagedSnapshot()
-	writeJSON(w, r, http.StatusAccepted, a.buildStaged(r.Context(), m, snap.state, snap.err, snap.staging[m.Slug], snap.stageErr[m.Slug]))
+	writeJSON(w, r, http.StatusAccepted, a.buildStaged(r.Context(), m, snap.state, snap.err, snap.staging[m.Runtime.Image], snap.stageErr[m.Runtime.Image]))
 }
 
 func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, cat *addon.Catalog, m *addon.Manifest) {
@@ -835,7 +836,7 @@ func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, cat *a
 		writeError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "Add-on image staging is unavailable.")
 		return
 	}
-	release, ok := a.claimStage(m.Slug)
+	release, ok := a.claimStage(m.Runtime.Image)
 	if !ok {
 		writeError(w, r, http.StatusConflict, "STAGE_IN_PROGRESS", "Image staging is already running for this add-on.")
 		return
@@ -889,7 +890,7 @@ func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, cat *a
 	defer cancel()
 	if err := a.runner.Realize(ctx, "addon-unstage", 0, m.Runtime.Image); err != nil {
 		finishAudit(audit.ResultFailure)
-		if strings.Contains(err.Error(), "still referenced") {
+		if imageReferenced(err) {
 			writeError(w, r, http.StatusConflict, "ADDON_IMAGE_IN_USE", "This add-on image is still referenced by a retained generation.")
 			return
 		}

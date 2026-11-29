@@ -209,11 +209,9 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 		return 0, payload, err
 	}
 	// The manifests the live generation's version pinned, not the catalog's newer ones.
-	var catalog *addon.Catalog
-	if c.catalog != nil {
-		if catalog, err = c.catalog(ctx, config.Version(g.SavedVersion)); err != nil {
-			return 0, payload, err
-		}
+	catalog, err := c.catalog(ctx, config.Version(g.SavedVersion))
+	if err != nil {
+		return 0, payload, err
 	}
 	realized := map[string]bool{}
 	for _, f := range g.Files {
@@ -281,11 +279,8 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 			openvpnFile("cert.crt", render.OpenVPNCertificate(m.CertPEM, m.ChainPEM))
 			openvpnFile("cert.key", render.OpenVPNPEM(m.Key))
 		case "addon":
-			if catalog == nil {
-				continue
-			}
 			manifest, ok := catalog.ByID(consumer.AddonID)
-			if !ok || !realized[manifest.Slug] {
+			if !ok || catalog.PinUnavailable(consumer.AddonID) || !realized[manifest.Slug] {
 				continue
 			}
 			i := slices.IndexFunc(manifest.Properties, func(p addon.Property) bool { return p.Name == consumer.Setting })

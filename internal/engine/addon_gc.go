@@ -2,26 +2,29 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
-	"strings"
+	"sync"
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
 )
 
-// addonCollector removes the pinned catalog entries and staged images nothing retained needs. An entry stays while
-// the saved head or the version of a retained generation names it; an image while one of those versions' manifests,
-// the live catalog or a retained generation names it (the realizer refuses the last with ErrImageReferenced).
+// addonCollector unstages the add-on images nothing retained or live needs: an image stays while the live catalog,
+// or a manifest pinned by the saved head or by the version of a retained generation, names it, and the realizer
+// refuses one a retained generation names. Pins themselves are never removed: each saved version stays restorable
+// with its exact manifests.
 type addonCollector struct {
 	stateDir string
 	pins     interface {
-		CollectPins(ctx context.Context, retained []config.Version) error
-		AddonCatalogAt(ctx context.Context, version config.Version) (*addon.Catalog, error)
+		AddonPinsAt(ctx context.Context, versions []config.Version) (map[string]bool, error)
 	}
 	live    *addon.CatalogSource
 	unstage func(ctx context.Context, image string) error
+	// applies is the applies' lock: no image goes while an apply prepares a generation that may name it.
+	applies sync.Locker
 	wake    chan struct{}
 }
 
@@ -69,30 +72,31 @@ func retainedVersions(stateDir string) ([]config.Version, error) {
 }
 
 func (c *addonCollector) collect(ctx context.Context) error {
-	versions, err := retainedVersions(c.stateDir)
-	if err != nil {
-		return err
-	}
-	if err := c.pins.CollectPins(ctx, versions); err != nil {
-		return err
-	}
+	c.applies.Lock()
+	defer c.applies.Unlock()
 	live := c.live.Current().All()
 	// Before a catalog is downloaded, an add-on saved before pins has no manifest to name its image: keep them all.
 	if len(live) == 0 {
 		return nil
 	}
+	versions, err := retainedVersions(c.stateDir)
+	if err != nil {
+		return err
+	}
+	digests, err := c.pins.AddonPinsAt(ctx, versions)
+	if err != nil {
+		return err
+	}
 	keep := map[string]bool{}
 	for _, m := range live {
 		keep[m.Runtime.Image] = true
 	}
-	for _, v := range append(versions, "") {
-		cat, err := c.pins.AddonCatalogAt(ctx, v)
+	for digest := range digests {
+		m, err := addon.LoadPinned(c.stateDir, digest)
 		if err != nil {
-			return err
+			return err // its image is unknown, so none may go
 		}
-		for _, m := range cat.All() {
-			keep[m.Runtime.Image] = true
-		}
+		keep[m.Runtime.Image] = true
 	}
 	staged, err := addon.ReadStagedState(c.stateDir)
 	if err != nil {
@@ -102,9 +106,15 @@ func (c *addonCollector) collect(ctx context.Context) error {
 		if keep[image] {
 			continue
 		}
-		if err := c.unstage(ctx, image); err != nil && !strings.Contains(err.Error(), "still referenced") {
+		if err := c.unstage(ctx, image); err != nil && !imageReferenced(err) {
 			slog.Warn("remove an add-on image nothing retained needs", "image", image, "error", err)
 		}
 	}
 	return nil
+}
+
+// imageReferenced reports the realizer's refusal to unstage an image a retained generation names.
+func imageReferenced(err error) bool {
+	var exit interface{ ExitCode() int }
+	return errors.As(err, &exit) && exit.ExitCode() == addon.ExitImageReferenced
 }

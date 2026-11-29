@@ -126,6 +126,9 @@ func addonStageVerb(ctx context.Context, verb, stateDir string, args []string, s
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, err)
+		if errors.Is(err, addon.ErrImageReferenced) {
+			return addon.ExitImageReferenced
+		}
 		return 1
 	}
 	return 0
@@ -139,7 +142,7 @@ func addonLogVerb(stateDir, slug, logName string, lines int, outPath, digest str
 		fmt.Fprintln(stderr, "realize requires root")
 		return 1
 	}
-	load := func() (*addon.Manifest, error) { return addon.ResolveManifest(stateDir, digest) }
+	load := func() (*addon.Manifest, error) { return addon.ResolveManifest(stateDir, slug, digest) }
 	if err := writeAddonLogOutput(load, stateDir, slug, logName, lines, outPath); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
@@ -147,7 +150,8 @@ func addonLogVerb(stateDir, slug, logName string, lines int, outPath, digest str
 	return 0
 }
 
-// writeAddonLogOutput reads the log of the manifest load returns, which must be slug's: the one the engine checked.
+// writeAddonLogOutput reads the log of the manifest load returns: slug's, the one the engine checked
+// (addon.ResolveManifest).
 func writeAddonLogOutput(load func() (*addon.Manifest, error), stateDir, slug, logName string, lines int, outPath string) error {
 	if !filepath.IsAbs(outPath) || filepath.Clean(outPath) != outPath || filepath.Dir(outPath) != stateDir {
 		return errors.New("log output path must be directly inside state-dir")
@@ -158,9 +162,6 @@ func writeAddonLogOutput(load func() (*addon.Manifest, error), stateDir, slug, l
 	m, err := load()
 	if err != nil {
 		return fmt.Errorf("load add-on manifest: %w", err)
-	}
-	if m.Slug != slug {
-		return fmt.Errorf("manifest is add-on %q, not %q", m.Slug, slug)
 	}
 	idx := slices.IndexFunc(m.Logs, func(l addon.LogSpec) bool { return l.Name == logName && l.Source.Type == "file" })
 	if idx < 0 {
@@ -201,10 +202,10 @@ func writeAddonLogOutput(load func() (*addon.Manifest, error), stateDir, slug, l
 
 var addonCatalogFetchFilename = regexp.MustCompile(`^addon-catalog-fetch-[A-Za-z0-9._-]+\.json$`)
 
-// addonCatalogFetchVerb downloads the published add-on catalog into the engine's cache when it is newer than serial
-// held, and writes the result into outPath, a file the engine created inside stateDir. The engine makes the download
+// addonCatalogFetchVerb downloads the published add-on catalog into the engine's cache unless it is serial current
+// or older than floor (addon.DownloadCatalog), and writes the result into outPath, a file the engine created inside stateDir. The engine makes the download
 // current once it is idle: the engine has no network, and this verb never changes the catalog in use.
-func addonCatalogFetchVerb(ctx context.Context, stateDir string, held int64, outPath string, stderr io.Writer) int {
+func addonCatalogFetchVerb(ctx context.Context, stateDir string, floor, current int64, outPath string, stderr io.Writer) int {
 	if os.Geteuid() != 0 {
 		fmt.Fprintln(stderr, "realize requires root")
 		return 1
@@ -213,7 +214,7 @@ func addonCatalogFetchVerb(ctx context.Context, stateDir string, held int64, out
 	err := writeStatusFile(stateDir, outPath, addonCatalogFetchFilename, func() (any, error) {
 		pub, err := addon.ReadCatalogPublicKey()
 		if err == nil {
-			result.Serial, err = addon.DownloadCatalog(ctx, &http.Client{}, addon.CatalogURL, pub, addon.CatalogCacheDir(stateDir), held)
+			result.Serial, err = addon.DownloadCatalog(ctx, &http.Client{}, addon.CatalogURL, pub, addon.CatalogCacheDir(stateDir), floor, current)
 		}
 		if err != nil {
 			result.Error = err.Error()
