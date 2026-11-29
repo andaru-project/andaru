@@ -89,7 +89,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     if (!canReadConfig) {
       return { detail, zones: [], certificates: [] };
     }
-    const needsCerts = (detail.manifest.properties ?? []).some((prop) => prop.type === 'certificate-reference');
+    const needsCerts = [...(detail.manifest.properties ?? []), ...(detail.update?.manifest?.properties ?? [])]
+      .some((prop) => prop.type === 'certificate-reference');
     const [zonesList, savedObject, certsList] = await Promise.all([
       api.zones(),
       detail.installed ? api.addonConfig(detail.id) : Promise.resolve(undefined),
@@ -106,9 +107,13 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   const resource = useResource(load, onSessionLost);
   const loaded = resource.data;
   const detail = loaded?.detail;
-  const manifest = detail?.manifest;
+  // While an update is reviewed, the form is the newer catalog entry's; saving it moves the add-on there.
+  const [reviewingUpdate, setReviewingUpdate] = useState(false);
+  const update = detail?.update;
+  const reviewing = reviewingUpdate && Boolean(update?.manifest);
+  const manifest = reviewing ? update?.manifest : detail?.manifest;
 
-  useVisiblePoll(resource.refresh, 2_000, Boolean(detail?.staged.staging));
+  useVisiblePoll(resource.refresh, 2_000, Boolean(detail?.staged.staging || detail?.update?.staged.staging));
 
   const [enabled, setEnabled] = useState(true);
   const [propDraft, setPropDraft] = useState<AddonPropertyDraft>(() => initialPropertyDraft([], undefined));
@@ -145,7 +150,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   useEffect(() => {
     if (!loaded || !manifest) return;
     const saved = loaded.savedObject?.value ?? loaded.detail.saved;
-    const key = `${manifest.id}:${loaded.savedObject?.version ?? 'new'}:${loaded.detail.installed ? '1' : '0'}`;
+    const key = `${manifest.id}:${loaded.savedObject?.version ?? 'new'}:${loaded.detail.installed ? '1' : '0'}:${reviewing ? `update:${loaded.detail.update?.manifestDigest}` : 'pinned'}`;
     if (initializedKey.current === key) return;
     initializedKey.current = key;
 
@@ -172,7 +177,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     setSubGrants(nextSub);
     setPropErrors(new Map());
     setSaveError('');
-  }, [loaded, manifest]);
+  }, [loaded, manifest, reviewing]);
 
   const activeLog = useMemo(() => {
     if (selectedLog && manifest?.logs?.some((l) => l.name === selectedLog)) return selectedLog;
@@ -255,8 +260,9 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
 
     try {
       if (loaded?.savedObject) {
-        await api.replaceAddonConfig(manifest.id, entry, loaded.savedObject.version);
-        setSaveNotice('Saved add-on configuration.');
+        await api.replaceAddonConfig(manifest.id, entry, loaded.savedObject.version, reviewing ? update?.manifestDigest : undefined);
+        setSaveNotice(reviewing ? `Saved the update to version ${update?.version}.` : 'Saved add-on configuration.');
+        setReviewingUpdate(false);
       } else {
         await api.createAddonConfig(entry);
         setSaveNotice('Add-on added to saved configuration.');
@@ -413,9 +419,38 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                   <Alert color="red" role="alert" title="Image staging error">{detail.staged.error}</Alert>
                 )}
 
-                {detail.runtime.updateAvailable && (
-                  <Alert color="yellow" role="status" title="Newer image available in catalog">
-                    Stage the new catalog digest and apply configuration changes in <Anchor component={Link} to="/changes">Review and apply</Anchor> to update this add-on.
+                {update && (
+                  <Alert color="yellow" role="status" title={`Version ${update.version} available in the catalog`}>
+                    <Stack gap="xs">
+                      <Text size="sm">
+                        {reviewing
+                          ? <>The settings below are version {update.version}'s. Stage its image, then save to update; <Anchor component={Link} to="/changes">Review and apply</Anchor> runs it.</>
+                          : <>This add-on keeps running version {detail.version} until you review and save the update.</>}
+                      </Text>
+                      <Text size="xs" c="dimmed" className="addon-digest-line">
+                        {update.application.name} {update.application.version} · tag {update.imageTag} · {update.image}
+                        {update.staged.present ? ' · image staged' : update.staged.staging ? ' · staging image…' : ''}
+                      </Text>
+                      {update.staged.error && <Text size="xs" c="red">{update.staged.error}</Text>}
+                      <Group gap="xs" wrap="wrap">
+                        {!reviewing && canReadConfig && canWriteConfig && (
+                          <Button size="xs" color="yellow" variant="light" onClick={() => setReviewingUpdate(true)}>Review update</Button>
+                        )}
+                        {reviewing && canManage && !update.staged.present && (
+                          <Button
+                            size="xs"
+                            loading={lifecycleBusy === 'stage-update' || update.staged.staging}
+                            disabled={lifecycleBusy !== null || update.staged.staging}
+                            onClick={() => void runLifecycle('stage-update', () => api.stageAddon(slug, update.manifestDigest), 'Image staging started.')}
+                          >
+                            Stage new image
+                          </Button>
+                        )}
+                        {reviewing && (
+                          <Button size="xs" variant="default" onClick={() => setReviewingUpdate(false)}>Keep version {detail.version}</Button>
+                        )}
+                      </Group>
+                    </Stack>
                   </Alert>
                 )}
 
@@ -606,7 +641,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                     {canWriteConfig && (
                       <Group justify="flex-end" gap="xs">
                         <Button type="submit" loading={saving}>
-                          {detail.installed ? 'Save settings' : 'Install and save'}
+                          {reviewing ? 'Save update' : detail.installed ? 'Save settings' : 'Install and save'}
                         </Button>
                       </Group>
                     )}

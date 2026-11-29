@@ -49,10 +49,12 @@ var addonLogCursorPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_;:=-]{0,2
 
 type addonSnapshotReader interface {
 	Snapshot(ctx context.Context) (config.SnapshotView, error)
+	// AddonCatalogAt is the installed add-ons' pinned manifests over the live catalog; nil is the live catalog.
+	AddonCatalogAt(ctx context.Context, version config.Version) (*addon.Catalog, error)
 }
 
 type addonsAPI struct {
-	catalog     *addon.Catalog
+	catalog     *addon.CatalogSource
 	store       addonSnapshotReader
 	stateDir    string
 	systemRoot  string
@@ -72,7 +74,7 @@ type addonsAPI struct {
 // of its application policy, because browsers enforce every policy a response carries.
 const AddonIconCSP = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; sandbox"
 
-func newAddonsAPI(catalog *addon.Catalog, store addonSnapshotReader, stateDir, root string, origins []string, runner realizeRunner, coordinator *securityCoordinator) *addonsAPI {
+func newAddonsAPI(catalog *addon.CatalogSource, store addonSnapshotReader, stateDir, root string, origins []string, runner realizeRunner, coordinator *securityCoordinator) *addonsAPI {
 	return &addonsAPI{
 		catalog:     catalog,
 		store:       store,
@@ -149,6 +151,20 @@ type addonSummary struct {
 	Staged             addonStagedView   `json:"staged"`
 	Runtime            addonRuntimeView  `json:"runtime"`
 	Saved              *addonSavedEntry  `json:"saved,omitempty"`
+	// Update is the catalog's newer entry for an installed add-on, which it moves to only when an administrator
+	// saves it with that entry (PUT /api/v1/config/addons/{id}?manifest=DIGEST).
+	Update *addonUpdateView `json:"update,omitempty"`
+}
+
+type addonUpdateView struct {
+	ManifestDigest string            `json:"manifestDigest"`
+	Version        string            `json:"version"`
+	Application    addon.Application `json:"application"`
+	Image          string            `json:"image"`
+	ImageTag       string            `json:"imageTag"`
+	Staged         addonStagedView   `json:"staged"`
+	// Manifest is the newer entry in full, in the detail response only, for the settings form of the update.
+	Manifest *addon.Manifest `json:"manifest,omitempty"`
 }
 
 type addonListResponse struct {
@@ -172,6 +188,21 @@ type addonLogsResponse struct {
 }
 
 func (a *addonsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// One catalog for the whole request, even if a refresh swaps another in meanwhile: the installed add-ons' pinned
+	// manifests over the live catalog, which also offers their updates.
+	live := a.catalog.Current()
+	cat := live
+	if a.store != nil {
+		pinned, err := a.store.AddonCatalogAt(r.Context(), "")
+		if err != nil {
+			slog.WarnContext(r.Context(), "addons: read the installed add-ons' manifests", "error", err)
+			writeError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "Add-on configuration state is temporarily unavailable.")
+			return
+		}
+		if pinned != nil {
+			cat = pinned
+		}
+	}
 	if r.URL.Path == addonsAPIPrefix {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			methodNotAllowed(w, r, "GET, HEAD")
@@ -180,7 +211,7 @@ func (a *addonsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !noQuery(w, r) || !requireNoBody(w, r) {
 			return
 		}
-		a.handleList(w, r)
+		a.handleList(w, r, cat, live)
 		return
 	}
 	rest, ok := strings.CutPrefix(r.URL.Path, addonsAPIPrefix+"/")
@@ -203,31 +234,31 @@ func (a *addonsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !noQuery(w, r) || !requireNoBody(w, r) {
 			return
 		}
-		m, ok := a.lookupManifest(w, r, slug)
+		m, ok := a.lookupManifest(w, r, cat, slug)
 		if !ok {
 			return
 		}
-		a.handleDetail(w, r, m)
+		a.handleDetail(w, r, m, live, cat.PinUnavailable(m.ID))
 	case len(parts) == 2 && parts[1] == "stage":
 		switch r.Method {
 		case http.MethodPost:
-			if !noQuery(w, r) || !requireNoBody(w, r) {
+			if !requireNoBody(w, r) {
 				return
 			}
-			m, ok := a.lookupManifest(w, r, slug)
+			m, ok := a.lookupManifest(w, r, cat, slug)
 			if !ok {
 				return
 			}
-			a.handleStage(w, r, m)
+			a.handleStage(w, r, m, live)
 		case http.MethodDelete:
 			if !noQuery(w, r) || !requireNoBody(w, r) {
 				return
 			}
-			m, ok := a.lookupManifest(w, r, slug)
+			m, ok := a.lookupManifest(w, r, cat, slug)
 			if !ok {
 				return
 			}
-			a.handleUnstage(w, r, m)
+			a.handleUnstage(w, r, cat, m)
 		default:
 			methodNotAllowed(w, r, "POST, DELETE")
 		}
@@ -239,7 +270,7 @@ func (a *addonsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !noQuery(w, r) || !requireNoBody(w, r) {
 			return
 		}
-		m, ok := a.lookupManifest(w, r, slug)
+		m, ok := a.lookupManifest(w, r, cat, slug)
 		if !ok {
 			return
 		}
@@ -252,7 +283,7 @@ func (a *addonsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !noQuery(w, r) || !requireNoBody(w, r) {
 			return
 		}
-		m, ok := a.lookupManifest(w, r, slug)
+		m, ok := a.lookupManifest(w, r, cat, slug)
 		if !ok {
 			return
 		}
@@ -269,7 +300,7 @@ func (a *addonsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !requireNoBody(w, r) {
 			return
 		}
-		m, ok := a.lookupManifest(w, r, slug)
+		m, ok := a.lookupManifest(w, r, cat, slug)
 		if !ok {
 			return
 		}
@@ -279,12 +310,12 @@ func (a *addonsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (a *addonsAPI) lookupManifest(w http.ResponseWriter, r *http.Request, slug string) (*addon.Manifest, bool) {
-	if a.catalog == nil {
+func (a *addonsAPI) lookupManifest(w http.ResponseWriter, r *http.Request, cat *addon.Catalog, slug string) (*addon.Manifest, bool) {
+	if cat == nil {
 		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "Resource not found.")
 		return nil, false
 	}
-	m, ok := a.catalog.BySlug(slug)
+	m, ok := cat.BySlug(slug)
 	if !ok {
 		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "Resource not found.")
 		return nil, false
@@ -447,11 +478,10 @@ func (a *addonsAPI) buildRuntime(ctx context.Context, m *addon.Manifest, applied
 		}
 	}
 	v := addonRuntimeView{
-		Applied:         true,
-		AppliedImage:    appliedImg,
-		UpdateAvailable: appliedImg != "" && appliedImg != m.Runtime.Image,
-		ActiveState:     "unknown",
-		Health:          "unknown",
+		Applied:      true,
+		AppliedImage: appliedImg,
+		ActiveState:  "unknown",
+		Health:       "unknown",
 	}
 	readUnit := a.readUnit
 	if readUnit == nil {
@@ -500,6 +530,8 @@ func countUnreviewedBusGrants(m *addon.Manifest, entry addonSavedEntry, installe
 func (a *addonsAPI) buildSummary(
 	ctx context.Context,
 	m *addon.Manifest,
+	live *addon.Catalog,
+	pinUnavailable, detail bool,
 	canReadConfig bool,
 	savedMap map[string]addonSavedEntry,
 	snap stagedSnapshot,
@@ -521,12 +553,27 @@ func (a *addonsAPI) buildSummary(
 		HasChangelog:       m.HasChangelog(),
 		HasIcon:            m.Icon() != nil,
 		UnreviewedBusCount: countUnreviewedBusGrants(m, saved, installed),
-		Staged:             a.buildStaged(ctx, m, snap.state, snap.err, snap.staging[m.Slug], snap.stageErr[m.Slug]),
+		Staged:             a.buildStaged(ctx, m, snap.state, snap.err, snap.staging[m.Runtime.Image], snap.stageErr[m.Runtime.Image]),
 		Runtime:            a.buildRuntime(ctx, m, appliedImages, safeMode),
 	}
 	if canReadConfig && installed {
 		copyEntry := saved
 		s.Saved = &copyEntry
+	}
+	// An add-on whose pin does not load is offered the catalog's entry too, so an update pins it again.
+	if newer, ok := live.ByID(m.ID); installed && ok && (newer.Digest() != m.Digest() || pinUnavailable) {
+		s.Update = &addonUpdateView{
+			ManifestDigest: newer.Digest(),
+			Version:        newer.Version,
+			Application:    newer.Application,
+			Image:          newer.Runtime.Image,
+			ImageTag:       newer.Runtime.ImageTag,
+			Staged:         a.buildStaged(ctx, newer, snap.state, snap.err, snap.staging[newer.Runtime.Image], snap.stageErr[newer.Runtime.Image]),
+		}
+		if detail {
+			s.Update.Manifest = newer
+		}
+		s.Runtime.UpdateAvailable = true
 	}
 	return s
 }
@@ -591,7 +638,7 @@ func (a *addonsAPI) buildWebUI(m *addon.Manifest, saved addonSavedEntry, install
 	return view
 }
 
-func (a *addonsAPI) handleList(w http.ResponseWriter, r *http.Request) {
+func (a *addonsAPI) handleList(w http.ResponseWriter, r *http.Request, cat, live *addon.Catalog) {
 	actor, _ := actorFromRequest(r)
 	canReadConfig := hasCapability(actor, authz.ConfigurationRead)
 	safeMode := generation.ReadSafeMode(a.systemRoot, a.stateDir)
@@ -604,15 +651,15 @@ func (a *addonsAPI) handleList(w http.ResponseWriter, r *http.Request) {
 	snap := a.readStagedSnapshot()
 	appliedImages := a.readLiveAppliedImages()
 	items := []addonSummary{}
-	if a.catalog != nil {
-		for _, m := range a.catalog.All() {
-			items = append(items, a.buildSummary(r.Context(), m, canReadConfig, savedMap, snap, appliedImages, safeMode))
+	if cat != nil {
+		for _, m := range cat.All() {
+			items = append(items, a.buildSummary(r.Context(), m, live, cat.PinUnavailable(m.ID), false, canReadConfig, savedMap, snap, appliedImages, safeMode))
 		}
 	}
 	writeJSON(w, r, http.StatusOK, addonListResponse{Items: items, SafeMode: safeMode})
 }
 
-func (a *addonsAPI) handleDetail(w http.ResponseWriter, r *http.Request, m *addon.Manifest) {
+func (a *addonsAPI) handleDetail(w http.ResponseWriter, r *http.Request, m *addon.Manifest, live *addon.Catalog, pinUnavailable bool) {
 	actor, _ := actorFromRequest(r)
 	canReadConfig := hasCapability(actor, authz.ConfigurationRead)
 	safeMode := generation.ReadSafeMode(a.systemRoot, a.stateDir)
@@ -624,7 +671,7 @@ func (a *addonsAPI) handleDetail(w http.ResponseWriter, r *http.Request, m *addo
 	}
 	snap := a.readStagedSnapshot()
 	appliedImages := a.readLiveAppliedImages()
-	summary := a.buildSummary(r.Context(), m, canReadConfig, savedMap, snap, appliedImages, safeMode)
+	summary := a.buildSummary(r.Context(), m, live, pinUnavailable, true, canReadConfig, savedMap, snap, appliedImages, safeMode)
 	saved, installed := savedMap[m.ID]
 	writeJSON(w, r, http.StatusOK, addonDetailResponse{
 		addonSummary: summary,
@@ -668,22 +715,24 @@ func handleIcon(w http.ResponseWriter, r *http.Request, m *addon.Manifest) {
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(icon))
 }
 
-func (a *addonsAPI) claimStage(slug string) (release func(stageErrMsg string), ok bool) {
+// claimStage marks image as staging or unstaging. Staging state is by image, so staging an update's image leaves
+// the installed one's state alone.
+func (a *addonsAPI) claimStage(image string) (release func(stageErrMsg string), ok bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.staging[slug] {
+	if a.staging[image] {
 		return nil, false
 	}
-	a.staging[slug] = true
-	delete(a.stageErr, slug)
+	a.staging[image] = true
+	delete(a.stageErr, image)
 	a.stageSeq++
 	return func(stageErrMsg string) {
 		a.mu.Lock()
-		delete(a.staging, slug)
+		delete(a.staging, image)
 		if stageErrMsg != "" {
-			a.stageErr[slug] = stageErrMsg
+			a.stageErr[image] = stageErrMsg
 		} else {
-			delete(a.stageErr, slug)
+			delete(a.stageErr, image)
 		}
 		a.stageSeq++
 		a.mu.Unlock()
@@ -736,12 +785,27 @@ func (a *addonsAPI) beginAddonAudit(w http.ResponseWriter, r *http.Request, acti
 
 // handleStage runs `addon-stage` asynchronously so slow image downloads never hit the 180s web
 // proxy timeout or orphan the staging lock when a browser disconnects.
-func (a *addonsAPI) handleStage(w http.ResponseWriter, r *http.Request, m *addon.Manifest) {
+// handleStage stages the image of the add-on's manifest, or with ?manifest=DIGEST of the catalog's newer entry for
+// an update. The verb loads exactly that manifest.
+func (a *addonsAPI) handleStage(w http.ResponseWriter, r *http.Request, m *addon.Manifest, live *addon.Catalog) {
 	if a.runner == nil {
 		writeError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "Add-on image staging is unavailable.")
 		return
 	}
-	release, ok := a.claimStage(m.Slug)
+	q := r.URL.Query()
+	if len(q) > 1 || len(q) == 1 && len(q["manifest"]) != 1 {
+		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Unsupported query parameter.")
+		return
+	}
+	if digest := q.Get("manifest"); digest != "" && digest != m.Digest() {
+		newer, ok := live.ByID(m.ID)
+		if !ok || newer.Digest() != digest {
+			writeError(w, r, http.StatusConflict, "ADDON_UPDATE_STALE", "The add-on catalog no longer offers this entry; reload the add-on.")
+			return
+		}
+		m = newer
+	}
+	release, ok := a.claimStage(m.Runtime.Image)
 	if !ok {
 		writeError(w, r, http.StatusConflict, "STAGE_IN_PROGRESS", "Image staging is already running for this add-on.")
 		return
@@ -754,7 +818,7 @@ func (a *addonsAPI) handleStage(w http.ResponseWriter, r *http.Request, m *addon
 	go func() {
 		stageCtx, cancel := context.WithTimeout(context.Background(), addonStageTimeout)
 		defer cancel()
-		if err := a.runner.Realize(stageCtx, "addon-stage", 0, m.Slug); err != nil {
+		if err := a.runner.Realize(stageCtx, "addon-stage", 0, m.Slug, m.Digest()); err != nil {
 			finishAudit(audit.ResultFailure)
 			slog.Warn("addons: stage image failed", "slug", m.Slug, "error", err)
 			release("Failed to pull and verify the add-on container image.")
@@ -764,15 +828,15 @@ func (a *addonsAPI) handleStage(w http.ResponseWriter, r *http.Request, m *addon
 		release("")
 	}()
 	snap := a.readStagedSnapshot()
-	writeJSON(w, r, http.StatusAccepted, a.buildStaged(r.Context(), m, snap.state, snap.err, snap.staging[m.Slug], snap.stageErr[m.Slug]))
+	writeJSON(w, r, http.StatusAccepted, a.buildStaged(r.Context(), m, snap.state, snap.err, snap.staging[m.Runtime.Image], snap.stageErr[m.Runtime.Image]))
 }
 
-func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, m *addon.Manifest) {
+func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, cat *addon.Catalog, m *addon.Manifest) {
 	if a.runner == nil {
 		writeError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "Add-on image staging is unavailable.")
 		return
 	}
-	release, ok := a.claimStage(m.Slug)
+	release, ok := a.claimStage(m.Runtime.Image)
 	if !ok {
 		writeError(w, r, http.StatusConflict, "STAGE_IN_PROGRESS", "Image staging is already running for this add-on.")
 		return
@@ -795,8 +859,8 @@ func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, m *add
 		writeError(w, r, http.StatusConflict, "ADDON_IMAGE_IN_USE", "This add-on image is still referenced by the saved configuration.")
 		return
 	}
-	if a.catalog != nil {
-		for _, other := range a.catalog.All() {
+	if cat != nil {
+		for _, other := range cat.All() {
 			if other.Runtime.Image == m.Runtime.Image {
 				if _, installed := savedMap[other.ID]; installed {
 					writeError(w, r, http.StatusConflict, "ADDON_IMAGE_IN_USE", "This add-on image is still referenced by the saved configuration.")
@@ -824,9 +888,9 @@ func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, m *add
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), addonControlTimeout)
 	defer cancel()
-	if err := a.runner.Realize(ctx, "addon-unstage", 0, m.Slug); err != nil {
+	if err := a.runner.Realize(ctx, "addon-unstage", 0, m.Runtime.Image); err != nil {
 		finishAudit(audit.ResultFailure)
-		if strings.Contains(err.Error(), "still referenced") {
+		if imageReferenced(err) {
 			writeError(w, r, http.StatusConflict, "ADDON_IMAGE_IN_USE", "This add-on image is still referenced by a retained generation.")
 			return
 		}
@@ -946,7 +1010,7 @@ func (a *addonsAPI) handleLogs(w http.ResponseWriter, r *http.Request, m *addon.
 			Truncated: truncated,
 		})
 	case "file":
-		entries, truncated, err := a.readFileLog(r.Context(), m.Slug, spec, lines)
+		entries, truncated, err := a.readFileLog(r.Context(), m, spec, lines)
 		if err != nil {
 			slog.WarnContext(r.Context(), "addons: read file log", "slug", m.Slug, "log", logName, "error", err)
 			writeError(w, r, http.StatusServiceUnavailable, "LOGS_UNAVAILABLE", "Add-on log file is unavailable.")
@@ -966,7 +1030,8 @@ func (a *addonsAPI) handleLogs(w http.ResponseWriter, r *http.Request, m *addon.
 // readFileLog reads a manifest-declared file log directly when accessible, and falls back to the
 // privileged `andaru realize addon-log` helper on EACCES/EPERM (for containers whose storage directory
 // is owned by a non-root container UID while andaru-engine runs without CAP_DAC_READ_SEARCH).
-func (a *addonsAPI) readFileLog(ctx context.Context, slug string, spec addon.LogSpec, maxLines int) ([]string, bool, error) {
+func (a *addonsAPI) readFileLog(ctx context.Context, m *addon.Manifest, spec addon.LogSpec, maxLines int) ([]string, bool, error) {
+	slug := m.Slug
 	entries, truncated, err := addon.ReadBoundedLogFile(a.stateDir, slug, spec.Source.Storage, spec.Source.Path, maxLines, maxAddonLogBytes)
 	if err == nil {
 		return entries, truncated, nil
@@ -984,7 +1049,7 @@ func (a *addonsAPI) readFileLog(ctx context.Context, slug string, spec addon.Log
 
 	logCtx, cancel := context.WithTimeout(ctx, addonLogTimeout)
 	defer cancel()
-	if rErr := a.runner.Realize(logCtx, "addon-log", 0, slug, spec.Name, strconv.Itoa(maxLines), tmpPath); rErr != nil {
+	if rErr := a.runner.Realize(logCtx, "addon-log", 0, slug, spec.Name, strconv.Itoa(maxLines), tmpPath, m.Digest()); rErr != nil {
 		return nil, false, rErr
 	}
 	raw, rErr := readFileNoFollow(tmpPath, maxAddonLogBytes*2+64<<10)

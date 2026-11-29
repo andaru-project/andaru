@@ -5,20 +5,20 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 )
 
-// DefaultCatalogDir is where the signed Andaru appliance image ships add-on manifests.
-const DefaultCatalogDir = "/usr/share/andaru/addons"
-
-// Catalog holds validated add-on manifests loaded from the catalog directory.
+// Catalog holds validated add-on manifests: the signed remote catalog, the pinned manifests of installed add-ons,
+// or both composed.
 type Catalog struct {
-	ordered []*Manifest
-	byID    map[string]*Manifest
-	bySlug  map[string]*Manifest
+	ordered     []*Manifest
+	byID        map[string]*Manifest
+	bySlug      map[string]*Manifest
+	unavailable map[string]bool // see ComposeCatalog
 }
 
 // EmptyCatalog returns an empty catalog with no add-ons.
@@ -30,8 +30,16 @@ func EmptyCatalog() *Catalog {
 }
 
 // LoadCatalog loads and strictly validates every <dir>/<slug>/manifest.json and the files beside it.
-// A non-existent directory returns an empty catalog and nil error.
-func LoadCatalog(dir string) (*Catalog, error) {
+// A non-existent directory returns an empty catalog and nil error. An entry that needs a newer Andaru (its
+// manifestVersion or requires, ErrUnsupportedManifestVersion) is left out with a warning, so a catalog published for
+// newer appliances still loads here; any other invalid entry fails the catalog.
+func LoadCatalog(dir string) (*Catalog, error) { return loadCatalog(dir, false) }
+
+// LoadCatalogStrict is LoadCatalog failing on an entry that needs a newer Andaru too: what the linter, which runs
+// the newest Andaru, checks a catalog with.
+func LoadCatalogStrict(dir string) (*Catalog, error) { return loadCatalog(dir, true) }
+
+func loadCatalog(dir string, strict bool) (*Catalog, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -63,6 +71,10 @@ func LoadCatalog(dir string) (*Catalog, error) {
 			return nil, fmt.Errorf("read %s: %w", manifestPath, err)
 		}
 		m, err := ParseManifest(raw)
+		if !strict && errors.Is(err, ErrUnsupportedManifestVersion) {
+			slog.Warn("add-on catalog entry needs a newer Andaru; leaving it out", "entry", manifestPath, "error", err)
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("parse %s: %w", manifestPath, err)
 		}
@@ -71,6 +83,10 @@ func LoadCatalog(dir string) (*Catalog, error) {
 		}
 		if err := loadAssets(filepath.Join(dir, slug), m); err != nil {
 			return nil, fmt.Errorf("%s: %w", filepath.Join(dir, slug), err)
+		}
+		m.dir = filepath.Join(dir, slug)
+		if m.digest, err = entryDigest(m.dir); err != nil {
+			return nil, err
 		}
 		if prev, dup := cat.byID[m.ID]; dup {
 			return nil, fmt.Errorf("%s: duplicate add-on id %q (already declared by %s)", manifestPath, m.ID, prev.Slug)
@@ -94,12 +110,17 @@ func readBoundedFile(path string, maxBytes int64) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
-	raw, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	return readBounded(f, maxBytes)
+}
+
+// readBounded reads r whole, refusing more than maxBytes.
+func readBounded(r io.Reader, maxBytes int64) ([]byte, error) {
+	raw, err := io.ReadAll(io.LimitReader(r, maxBytes+1))
 	if err != nil {
 		return nil, err
 	}
 	if int64(len(raw)) > maxBytes {
-		return nil, fmt.Errorf("file exceeds %d bytes", maxBytes)
+		return nil, fmt.Errorf("exceeds %d bytes", maxBytes)
 	}
 	return raw, nil
 }

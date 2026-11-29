@@ -15,6 +15,15 @@ func TestStagerStageUnstageAndRollbackProtection(t *testing.T) {
 	catDir := t.TempDir()
 	writeTestAddon(t, catDir, "tailscale", validTailscaleManifest)
 	stateDir := t.TempDir()
+	cat, err := LoadCatalog(catDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _ := cat.BySlug("tailscale")
+	pin, err := PinManifest(stateDir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
 	const digest = "ghcr.io/tailscale/tailscale@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 	var calls []string
@@ -23,9 +32,8 @@ func TestStagerStageUnstageAndRollbackProtection(t *testing.T) {
 	fixedNow := time.Date(2026, 11, 27, 18, 0, 0, 0, time.UTC)
 
 	stager := Stager{
-		StateDir:   stateDir,
-		CatalogDir: catDir,
-		Now:        func() time.Time { return fixedNow },
+		StateDir: stateDir,
+		Now:      func() time.Time { return fixedNow },
 		ReferencedImages: func() (map[string]bool, error) {
 			if referenced {
 				return map[string]bool{digest: true}, nil
@@ -57,16 +65,19 @@ func TestStagerStageUnstageAndRollbackProtection(t *testing.T) {
 		},
 	}
 
-	// Unknown slug rejected.
-	if _, err := stager.Stage(t.Context(), "missing"); !errors.Is(err, ErrAddonNotFound) {
+	// A digest naming another add-on's manifest, or none, is rejected.
+	if _, err := stager.Stage(t.Context(), "missing", pin); !errors.Is(err, ErrAddonNotFound) {
 		t.Fatalf("Stage(missing) err = %v, want ErrAddonNotFound", err)
 	}
+	if _, err := stager.Stage(t.Context(), "tailscale", strings.Repeat("0", 64)); err == nil {
+		t.Fatal("unknown manifest digest staged")
+	}
 	// Invalid slug rejected.
-	if _, err := stager.Stage(t.Context(), "../evil"); err == nil {
+	if _, err := stager.Stage(t.Context(), "../evil", pin); err == nil {
 		t.Fatal("expected invalid slug rejection")
 	}
 
-	got, err := stager.Stage(t.Context(), "tailscale")
+	got, err := stager.Stage(t.Context(), "tailscale", pin)
 	if err != nil {
 		t.Fatalf("Stage: %v", err)
 	}
@@ -83,13 +94,13 @@ func TestStagerStageUnstageAndRollbackProtection(t *testing.T) {
 	}
 
 	// Refused while referenced by a retained generation.
-	if err := stager.Unstage(t.Context(), "tailscale"); !errors.Is(err, ErrImageReferenced) {
+	if err := stager.UnstageDigest(t.Context(), digest); !errors.Is(err, ErrImageReferenced) {
 		t.Fatalf("Unstage while referenced err = %v, want ErrImageReferenced", err)
 	}
 
 	// Allowed once unreferenced.
 	referenced = false
-	if err := stager.Unstage(t.Context(), "tailscale"); err != nil {
+	if err := stager.UnstageDigest(t.Context(), digest); err != nil {
 		t.Fatalf("Unstage: %v", err)
 	}
 	st, err = ReadStagedState(stateDir)

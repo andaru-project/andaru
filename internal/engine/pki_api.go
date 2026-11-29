@@ -50,7 +50,7 @@ type pendingRenewal struct {
 type certSync struct {
 	stateDir   string
 	runtimeDir string
-	catalog    *addon.Catalog
+	catalog    catalogAt
 	bindings   func(context.Context, config.Version) ([]config.CertificateConsumer, map[string]config.CertificateMaterial, error)
 	realize    func(ctx context.Context, file string) error
 	events     *bus.Bus
@@ -61,7 +61,7 @@ type certSync struct {
 	wake            chan struct{}
 }
 
-func newCertSync(stateDir, runtimeDir string, catalog *addon.Catalog,
+func newCertSync(stateDir, runtimeDir string, catalog catalogAt,
 	bindings func(context.Context, config.Version) ([]config.CertificateConsumer, map[string]config.CertificateMaterial, error),
 	realize func(ctx context.Context, file string) error) *certSync {
 	if matches, err := filepath.Glob(filepath.Join(runtimeDir, certSyncTempGlob)); err == nil {
@@ -208,6 +208,11 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 	if err != nil {
 		return 0, payload, err
 	}
+	// The manifests the live generation's version pinned, not the catalog's newer ones.
+	catalog, err := c.catalog(ctx, config.Version(g.SavedVersion))
+	if err != nil {
+		return 0, payload, err
+	}
 	realized := map[string]bool{}
 	for _, f := range g.Files {
 		if rest, ok := strings.CutPrefix(f.Path, addonQuadletDir+"andaru-addon-"); ok {
@@ -274,11 +279,8 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 			openvpnFile("cert.crt", render.OpenVPNCertificate(m.CertPEM, m.ChainPEM))
 			openvpnFile("cert.key", render.OpenVPNPEM(m.Key))
 		case "addon":
-			if c.catalog == nil {
-				continue
-			}
-			manifest, ok := c.catalog.ByID(consumer.AddonID)
-			if !ok || !realized[manifest.Slug] {
+			manifest, ok := catalog.ByID(consumer.AddonID)
+			if !ok || catalog.PinUnavailable(consumer.AddonID) || !realized[manifest.Slug] {
 				continue
 			}
 			i := slices.IndexFunc(manifest.Properties, func(p addon.Property) bool { return p.Name == consumer.Setting })

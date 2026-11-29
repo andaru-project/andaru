@@ -115,9 +115,13 @@ func (r *renderer) addons() {
 			r.find("error", "ADDON_NOT_IN_CATALOG", basePath+"/id", fmt.Sprintf("Add-on %q cannot be realized because the catalog is unavailable.", a.ID))
 			continue
 		}
+		if r.in.Catalog.PinUnavailable(a.ID) {
+			r.find("error", "ADDON_PIN_UNAVAILABLE", basePath+"/id", fmt.Sprintf("The pinned manifest of add-on %q does not load; review its update on System, Add-ons, and save it, or disable the add-on.", a.ID))
+			continue
+		}
 		m, ok := r.in.Catalog.ByID(a.ID)
 		if !ok {
-			r.find("error", "ADDON_NOT_IN_CATALOG", basePath+"/id", fmt.Sprintf("Add-on %q is not present in the shipped catalog.", a.ID))
+			r.find("error", "ADDON_NOT_IN_CATALOG", basePath+"/id", fmt.Sprintf("Add-on %q has no pinned manifest and is not in the add-on catalog, which may not be downloaded yet.", a.ID))
 			continue
 		}
 		if !r.in.Facts.PodmanTool {

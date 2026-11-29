@@ -303,6 +303,10 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			if e == nil && route == "collection" && r.URL.Query().Has("before") {
 				changes, e = changes.Before(r.URL.Query().Get("before"))
 			}
+			// An add-on update: the replace moves the add-on to the catalog entry the client reviewed.
+			if e == nil && route == "object" && collection == "addons" && r.URL.Query().Has("manifest") {
+				changes, e = changes.UpdateAddon(r.URL.Query().Get("manifest"))
+			}
 		}
 		if e != nil {
 			writeConfigurationError(w, r, e)

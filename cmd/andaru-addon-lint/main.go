@@ -2,10 +2,14 @@
 // loads the catalog, so a catalog repository can run it on every pull request:
 //
 //	go run github.com/andaru-project/andaru/cmd/andaru-addon-lint@main [-registry] DIR [SLUG...]
+//	go run github.com/andaru-project/andaru/cmd/andaru-addon-lint@main -index FILE -serial N DIR
 //
 // With -registry it also asks each image's upstream registry whether runtime.imageTag resolves to the
 // pinned digest, so the version shown to users matches the image that runs. SLUGs limit that check to the
 // add-ons a pull request changed: tags can move after review, so entries already merged are not re-checked.
+//
+// With -index it writes the catalog.json the catalog repository signs and publishes: every file of every add-on
+// with its size and SHA-256, under serial N.
 package main
 
 import (
@@ -26,17 +30,22 @@ func main() {
 func run(args []string) int {
 	fs := flag.NewFlagSet("andaru-addon-lint", flag.ContinueOnError)
 	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: andaru-addon-lint [-registry] DIR [SLUG...]")
+		fmt.Fprintln(os.Stderr, "usage: andaru-addon-lint [-registry] DIR [SLUG...]\n       andaru-addon-lint -index FILE -serial N DIR")
 		fs.PrintDefaults()
 	}
 	registry := fs.Bool("registry", false, "check each runtime.imageTag against its upstream registry")
+	index := fs.String("index", "", "write the catalog's signed-catalog index to `FILE`")
+	serial := fs.Int64("serial", 0, "the index's serial, such as the commit's Unix time")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
 	}
-	if fs.NArg() < 1 || (!*registry && fs.NArg() > 1) {
+	// SLUGs only narrow -registry; -index takes a positive -serial and no -registry, and -serial needs -index.
+	badArgs := fs.NArg() < 1 || !*registry && fs.NArg() > 1
+	badIndex := *index != "" && (*registry || *serial <= 0) || *index == "" && *serial != 0
+	if badArgs || badIndex {
 		fs.Usage()
 		return 2
 	}
@@ -46,7 +55,7 @@ func run(args []string) int {
 		fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s is not a directory\n", dir)
 		return 1
 	}
-	cat, err := addon.LoadCatalog(dir)
+	cat, err := addon.LoadCatalogStrict(dir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "andaru-addon-lint: %v\n", err)
 		return 1
@@ -79,6 +88,16 @@ func run(args []string) int {
 			}
 		}
 		fmt.Printf("ok %s %s\n", m.Slug, m.Version)
+	}
+	if code == 0 && *index != "" {
+		raw, err := addon.BuildCatalogIndex(dir, cat, *serial)
+		if err == nil {
+			err = os.WriteFile(*index, raw, 0o644)
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "andaru-addon-lint: %v\n", err)
+			return 1
+		}
 	}
 	return code
 }

@@ -1696,11 +1696,31 @@ export interface AddonSummary {
   staged: AddonStagedView;
   runtime: AddonRuntimeView;
   saved?: AddonSavedEntry;
+  // update is the catalog's newer entry for an installed add-on; it takes effect only once saved with its digest.
+  update?: AddonUpdateView;
+}
+
+export interface AddonUpdateView {
+  manifestDigest: string;
+  version: string;
+  application: AddonApplication;
+  image: string;
+  imageTag: string;
+  staged: AddonStagedView;
+  manifest?: AddonManifest;
 }
 
 export interface AddonListResponse {
   items: AddonSummary[];
   safeMode: SafeModeStatus;
+}
+
+// The signed add-on catalog in use: serial is its publication time in Unix seconds, 0 before the first download.
+export interface AddonCatalogStatus {
+  serial: number;
+  checkedAt: string | null;
+  error: string | null;
+  running: boolean;
 }
 
 export interface AddonDetailResponse extends AddonSummary {

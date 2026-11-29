@@ -480,3 +480,73 @@ it('shows the catalog icon and release notes, retrying after a failed fetch and 
   expect(await within(await screen.findByRole('dialog')).findByText('New engine.')).toBeInTheDocument();
   expect(changelogCalls).toBe(2);
 });
+
+it('keeps the installed version until an update is reviewed, staged and saved with its digest', async () => {
+  const user = userEvent.setup();
+  const newerDigest = 'ghcr.io/example/sample@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+  const detail = makeDetail();
+  detail.manifest.properties = [{ name: 'uiHost', type: 'string', title: 'WebUI Hostname' }];
+  detail.saved = { id: 'org.andaru.sample', enabled: true, settings: { uiHost: 'sample.lan' } };
+  detail.runtime.updateAvailable = true;
+  detail.update = {
+    manifestDigest: 'c'.repeat(64),
+    version: '2.0.0',
+    application: { name: 'SampleApp', version: '3.0.0' },
+    image: newerDigest,
+    imageTag: 'v3.0.0',
+    staged: { present: false, staging: false, digest: newerDigest },
+    manifest: {
+      ...detail.manifest,
+      version: '2.0.0',
+      properties: [
+        { name: 'uiHost', type: 'string', title: 'WebUI Hostname' },
+        { name: 'region', type: 'string', title: 'Region' },
+      ],
+    },
+  };
+  const calls: string[] = [];
+  fetchRoutes({
+    '/api/v1/addons/sample': detail,
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+    '/api/v1/config/zones': { state: 'saved', savedVersion: '1', items: [] },
+    '/api/v1/config/addons/org.andaru.sample': { state: 'saved', savedVersion: '1', version: '3', value: detail.saved },
+    'POST /api/v1/addons/sample/stage': () => {
+      calls.push('stage');
+      return jsonResponse(202, { present: false, staging: true, digest: newerDigest });
+    },
+    'POST /api/v1/addons/sample/stage?manifest=': () => {
+      calls.push('stage update');
+      return jsonResponse(202, { present: false, staging: true, digest: newerDigest });
+    },
+    'PUT /api/v1/config/addons/org.andaru.sample?manifest=': (init) => {
+      calls.push(`save update ${JSON.stringify(JSON.parse(String(init?.body ?? '{}')).settings)}`);
+      return jsonResponse(200, { state: 'saved', savedVersion: '2', version: '4', value: detail.saved });
+    },
+  });
+
+  render(
+    <MemoryRouter initialEntries={['/system/addons/sample']}>
+      <Routes>
+        <Route
+          path="/system/addons/:slug"
+          element={
+            <AddonDetailScreen
+              api={new ApiClient('csrf-tok')}
+              session={session(['addons.read', 'addons.manage', 'configuration.read', 'configuration.write'])}
+              onSaved={() => {}}
+              onSessionLost={noopSessionLost}
+            />
+          }
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+
+  expect(await screen.findByText(/keeps running version 1.0.0/)).toBeInTheDocument();
+  expect(screen.queryByLabelText('Region')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Review update' }));
+  await user.type(await screen.findByLabelText('Region'), 'eu');
+  await user.click(screen.getByRole('button', { name: 'Stage new image' }));
+  await user.click(screen.getByRole('button', { name: 'Save update' }));
+  await vi.waitFor(() => expect(calls).toEqual(['stage update', 'save update {"uiHost":"sample.lan","region":"eu"}']));
+});

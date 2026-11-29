@@ -16,9 +16,9 @@ import (
 )
 
 func TestRun(t *testing.T) {
-	shipped := filepath.Join("..", "..", "image", "files", "usr", "share", "andaru", "addons")
-	if code := run([]string{shipped}); code != 0 {
-		t.Fatalf("shipped catalog: exit %d", code)
+	fixture := filepath.Join("..", "..", "internal", "addon", "testdata", "catalog")
+	if code := run([]string{fixture}); code != 0 {
+		t.Fatalf("fixture catalog: exit %d", code)
 	}
 	empty := t.TempDir()
 	if code := run([]string{empty}); code != 1 {
@@ -40,18 +40,18 @@ func TestRun(t *testing.T) {
 	if code := run([]string{"-h"}); code != 0 {
 		t.Fatalf("-h: exit %d", code)
 	}
-	if code := run([]string{"-x", shipped}); code != 2 {
+	if code := run([]string{"-x", fixture}); code != 2 {
 		t.Fatalf("unknown flag: exit %d", code)
 	}
 }
 
 const bothPlatforms = `{"platform":{"os":"linux","architecture":"amd64"}},{"platform":{"os":"linux","architecture":"arm64","variant":"v8"}}`
 
-// TestRunRegistry runs the CLI with -registry on a copy of the shipped catalog whose image points at a fake
+// TestRunRegistry runs the CLI with -registry on a copy of the fixture catalog whose image points at a fake
 // registry, so the exit code a catalog repository's CI relies on is covered.
 func TestRunRegistry(t *testing.T) {
-	shipped := filepath.Join("..", "..", "image", "files", "usr", "share", "andaru", "addons", "tailscale")
-	raw, err := os.ReadFile(filepath.Join(shipped, "manifest.json"))
+	fixture := filepath.Join("..", "..", "internal", "addon", "testdata", "catalog", "tailscale")
+	raw, err := os.ReadFile(filepath.Join(fixture, "manifest.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestRunRegistry(t *testing.T) {
 
 	catalog := func(digest string) string {
 		dir := t.TempDir()
-		if err := os.CopyFS(filepath.Join(dir, "tailscale"), os.DirFS(shipped)); err != nil {
+		if err := os.CopyFS(filepath.Join(dir, "tailscale"), os.DirFS(fixture)); err != nil {
 			t.Fatal(err)
 		}
 		path := filepath.Join(dir, "tailscale", "manifest.json")
@@ -175,5 +175,60 @@ func TestCheckImageTag(t *testing.T) {
 	m := &addon.Manifest{Runtime: addon.Runtime{Image: strings.TrimPrefix(basic.URL, "http://") + "/org/app@" + digestOf(index), ImageTag: "v1"}}
 	if err := checkImageTag(basic.Client(), m); err == nil || !strings.Contains(err.Error(), "only public images") {
 		t.Fatalf("basic auth registry: got %v", err)
+	}
+}
+
+func TestRunIndex(t *testing.T) {
+	fixture := filepath.Join("..", "..", "internal", "addon", "testdata", "catalog")
+	out := filepath.Join(t.TempDir(), "catalog.json")
+	if code := run([]string{"-index", out, "-serial", "1764400000", fixture}); code != 0 {
+		t.Fatalf("index: exit %d", code)
+	}
+	raw, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := os.ReadFile(filepath.Join(fixture, "tailscale", "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(manifest)
+	want := fmt.Sprintf("{\n  \"formatVersion\": 1,\n  \"serial\": 1764400000,\n  \"files\": [\n    {\n      \"path\": \"tailscale/manifest.json\",\n      \"size\": %d,\n      \"sha256\": \"%s\"\n    }\n  ]\n}\n", len(manifest), hex.EncodeToString(sum[:]))
+	if string(raw) != want {
+		t.Fatalf("index:\n%s\nwant:\n%s", raw, want)
+	}
+	for name, args := range map[string][]string{
+		"no serial":     {"-index", out, fixture},
+		"zero serial":   {"-index", out, "-serial", "0", fixture},
+		"serial alone":  {"-serial", "1", fixture},
+		"with registry": {"-index", out, "-serial", "1", "-registry", fixture},
+		"with slug":     {"-index", out, "-serial", "1", fixture, "tailscale"},
+	} {
+		if code := run(args); code != 2 {
+			t.Errorf("%s: exit %d", name, code)
+		}
+	}
+	if code := run([]string{"-index", out, "-serial", "1", t.TempDir()}); code != 1 {
+		t.Fatalf("empty catalog: exit %d", code)
+	}
+}
+
+// The linter runs the newest Andaru: an entry it cannot run fails the catalog instead of being left out.
+func TestRunRejectsEntriesForNewerAndaru(t *testing.T) {
+	dir := t.TempDir()
+	fixture := filepath.Join("..", "..", "internal", "addon", "testdata", "catalog", "tailscale")
+	if err := os.CopyFS(filepath.Join(dir, "tailscale"), os.DirFS(fixture)); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "tailscale", "manifest.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(string(raw), `"manifestVersion": 1`, `"manifestVersion": 2`, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := run([]string{dir}); code != 1 {
+		t.Fatalf("entry for a newer Andaru: exit %d", code)
 	}
 }

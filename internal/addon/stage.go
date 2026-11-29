@@ -1,7 +1,6 @@
 package addon
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,13 +25,17 @@ const (
 )
 
 var (
-	// ErrAddonNotFound reports a slug absent from the shipped catalog.
+	// ErrAddonNotFound reports an add-on neither pinned nor in the add-on catalog.
 	ErrAddonNotFound = errors.New("add-on not found in catalog")
 	// ErrImageReferenced reports an attempt to remove an image digest still needed by a retained generation or saved config.
 	ErrImageReferenced = errors.New("staged image is referenced by a retained generation or saved configuration")
 	// errImageAbsent is a non-OS sentinel for unit-test runners simulating `podman image exists` exit status 1.
 	errImageAbsent = errors.New("image absent")
 )
+
+// ExitImageReferenced is how `andaru realize addon-unstage` exits when ErrImageReferenced refuses the image, so the
+// engine tells that refusal from a failure.
+const ExitImageReferenced = 3
 
 // StagedImage records one verified local Podman image digest.
 type StagedImage struct {
@@ -96,7 +99,6 @@ func DefaultCommandRunner(ctx context.Context, name string, args ...string) ([]b
 // the engine HTTP API additionally checks the saved head in config.db.
 type Stager struct {
 	StateDir         string
-	CatalogDir       string
 	Run              CommandRunner
 	Now              func() time.Time
 	ReferencedImages func() (map[string]bool, error)
@@ -117,17 +119,14 @@ func (s Stager) now() time.Time {
 	return time.Now().UTC()
 }
 
-func (s Stager) imageForSlug(slug string) (string, error) {
+// imageFor is the image of the manifest digest names, which must be slug's: the one the engine checked.
+func (s Stager) imageFor(slug, digest string) (string, error) {
 	if !ValidSlug(slug) {
 		return "", fmt.Errorf("invalid add-on slug %q", slug)
 	}
-	cat, err := LoadCatalog(cmp.Or(s.CatalogDir, DefaultCatalogDir))
+	m, err := ResolveManifest(s.StateDir, slug, digest)
 	if err != nil {
 		return "", err
-	}
-	m, ok := cat.BySlug(slug)
-	if !ok {
-		return "", fmt.Errorf("%w: %s", ErrAddonNotFound, slug)
 	}
 	return m.Runtime.Image, nil
 }
@@ -164,9 +163,10 @@ func imageConfirmedAbsent(ctx context.Context, run CommandRunner, imageRef strin
 	return errors.Is(err, errImageAbsent)
 }
 
-// Stage pulls the catalog add-on's pinned digest into local Podman storage and records its verified image ID.
-func (s Stager) Stage(ctx context.Context, slug string) (StagedImage, error) {
-	imageRef, err := s.imageForSlug(slug)
+// Stage pulls the image of slug's manifest digest (pinned, or the catalog's entry) into local Podman storage and
+// records its verified image ID.
+func (s Stager) Stage(ctx context.Context, slug, digest string) (StagedImage, error) {
+	imageRef, err := s.imageFor(slug, digest)
 	if err != nil {
 		return StagedImage{}, err
 	}
@@ -200,15 +200,6 @@ func (s Stager) Stage(ctx context.Context, slug string) (StagedImage, error) {
 		return StagedImage{}, err
 	}
 	return entry, nil
-}
-
-// Unstage removes an add-on's staged image from local Podman storage when no retained generation references it.
-func (s Stager) Unstage(ctx context.Context, slug string) error {
-	imageRef, err := s.imageForSlug(slug)
-	if err != nil {
-		return err
-	}
-	return s.UnstageDigest(ctx, imageRef)
 }
 
 // UnstageDigest removes one immutable image digest if no retained or newly published generation references it.

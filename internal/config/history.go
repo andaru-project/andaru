@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/authz"
 )
 
@@ -138,6 +139,9 @@ func (s *Store) loadState(ctx context.Context, conn *sql.Conn, id Version, reque
 	}
 	state.Config = d
 	state.configBody = cb
+	if state.pins, e = loadPins(ctx, conn, number); e != nil {
+		return state, info, diagnostic("load-config-pins", e)
+	}
 	sec, e := s.secretDB.Conn(ctx)
 	if e != nil {
 		return state, info, diagnostic("load-secret-connect", e)
@@ -278,6 +282,17 @@ func loadObjectVersions(ctx context.Context, conn *sql.Conn, state *savedState, 
 	return versions, nil
 }
 func (s *Store) read(ctx context.Context, id Version, requested []objectKey, fn func(savedState, VersionInfo) error) error {
+	return s.withConfig(ctx, func(ctx context.Context, conn *sql.Conn) error {
+		state, info, e := s.loadState(ctx, conn, id, requested)
+		if e != nil {
+			return e
+		}
+		return fn(state, info)
+	})
+}
+
+// withConfig runs fn on a verified config.db connection, holding the store, for at most five seconds.
+func (s *Store) withConfig(ctx context.Context, fn func(context.Context, *sql.Conn) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	release, e := s.acquire(ctx)
@@ -293,11 +308,7 @@ func (s *Store) read(ctx context.Context, id Version, requested []objectKey, fn 
 	if e = verifyPragmas(ctx, conn, false); e != nil {
 		return e
 	}
-	state, info, e := s.loadState(ctx, conn, id, requested)
-	if e != nil {
-		return e
-	}
-	return fn(state, info)
+	return fn(ctx, conn)
 }
 func (s *Store) Snapshot(ctx context.Context) (result SnapshotView, err error) {
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error { var e error; result, e = publicSnapshot(state); return e })
@@ -509,13 +520,17 @@ type RealizationInput struct {
 	// compared by SameRealization: andaru realize cert-sync deploys a renewed certificate without an apply.
 	CertificateKeys map[string]string
 	Authorization   authz.Snapshot
+	// Catalog is what the version's add-ons render with: their pinned manifests over the live catalog. AddonPins
+	// names the pins, so a version that only updates an add-on is a different realization.
+	Catalog   *addon.Catalog
+	AddonPins map[string]string
 }
 
 // SameRealization reports whether two saved versions realize the same network and add-ons: their declarations
 // agree except for the settings that take effect when saved, notifications, and the secrets their links and
 // enabled add-ons use agree. An apply of one over the other would change nothing, so the other needs no apply (#218).
 func SameRealization(a, b RealizationInput) bool {
-	return maps.Equal(a.Secrets, b.Secrets) && maps.EqualFunc(a.AddonSecrets, b.AddonSecrets, maps.Equal) && bytes.Equal(realized(a.Value), realized(b.Value))
+	return maps.Equal(a.Secrets, b.Secrets) && maps.EqualFunc(a.AddonSecrets, b.AddonSecrets, maps.Equal) && samePins(a, b) && bytes.Equal(realized(a.Value), realized(b.Value))
 }
 
 func stripSecretViewMeta(raw json.RawMessage, requireSecretKey bool) (json.RawMessage, error) {
@@ -765,7 +780,8 @@ func (s *Store) realizationInput(ctx context.Context, version *Version, held boo
 		if e != nil {
 			return e
 		}
-		result = RealizationInput{SavedVersion: state.Version, Value: view.Value, Secrets: map[string]string{}, Authorization: authorization}
+		result = RealizationInput{SavedVersion: state.Version, Value: view.Value, Secrets: map[string]string{}, Authorization: authorization,
+			Catalog: s.catalogWith(state.pins, s.Catalog(), ""), AddonPins: state.pins}
 		for _, l := range state.Config.Links {
 			if l.Password != nil {
 				result.Secrets[l.Password.Secret] = state.Secrets.Scopes["core"][l.Password.Secret].Value

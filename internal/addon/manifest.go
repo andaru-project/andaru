@@ -1,5 +1,5 @@
 // Package addon defines Andaru's declarative add-on manifest contract, strict validation,
-// image-shipped catalog loading, and manifest-driven settings validation.
+// signed remote catalog and pinned manifest loading, and manifest-driven settings validation.
 package addon
 
 import (
@@ -47,8 +47,11 @@ var (
 // ValidID reports whether id matches the add-on reverse-DNS identifier contract.
 func ValidID(id string) bool { return idPattern.MatchString(id) }
 
-// ValidSlug reports whether slug matches the add-on slug contract and is not reserved for shared runtime infrastructure.
-func ValidSlug(slug string) bool { return slug != "bus-socket" && slugPattern.MatchString(slug) }
+// ValidSlug reports whether slug matches the add-on slug contract and is not reserved for shared runtime
+// infrastructure (bus-socket) or an API path (/api/v1/addons/catalog).
+func ValidSlug(slug string) bool {
+	return slug != "bus-socket" && slug != "catalog" && slugPattern.MatchString(slug)
+}
 
 // ValidDigestImage reports whether ref is a registry-qualified immutable @sha256: image reference.
 func ValidDigestImage(ref string) bool { return validDigestImage(ref) }
@@ -180,6 +183,8 @@ type Manifest struct {
 	Version         string `json:"version"`
 	changelogPath   string
 	icon            []byte
+	dir             string          // the catalog entry's directory, which pins copy
+	digest          string          // entryDigest of dir: what pins and generations name the manifest by
 	Application     Application     `json:"application"`
 	Requires        []Requirement   `json:"requires"`
 	Permissions     []Permission    `json:"permissions"`

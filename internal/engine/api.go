@@ -111,6 +111,7 @@ type handlerDeps struct {
 	notificationsAPI http.Handler
 	aliasesAPI       http.Handler
 	addonsAPI        http.Handler
+	addonCatalogAPI  http.Handler
 	pkiAPI           http.Handler
 	acmeAPI          http.Handler
 	wireguardAPI     http.Handler
@@ -175,6 +176,10 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 		}
 		if (r.URL.Path == updateAPIPrefix || strings.HasPrefix(r.URL.Path, updateAPIPrefix+"/")) && updateAPI != nil {
 			updateAPI.ServeHTTP(w, r)
+			return
+		}
+		if (r.URL.Path == addonCatalogPath || r.URL.Path == addonCatalogRefreshPath) && d.addonCatalogAPI != nil {
+			d.addonCatalogAPI.ServeHTTP(w, r)
 			return
 		}
 		if (r.URL.Path == addonsAPIPrefix || strings.HasPrefix(r.URL.Path, addonsAPIPrefix+"/")) && addonsAPI != nil {

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -71,10 +72,9 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 			result = err
 		}
 	}()
-	catalog, err := addon.LoadCatalog(addon.DefaultCatalogDir)
-	if err != nil {
-		return fmt.Errorf("load add-on catalog: %w", err)
-	}
+	cacheRoot := addon.CatalogCacheDir(stateDir)
+	cached, catalogSerial, catalogKey := loadAddonCatalog(cacheRoot)
+	catalog := addon.NewCatalogSource(cached)
 	store.SetCatalog(catalog)
 	if web != nil {
 		store.SetManagementOrigins(web.Origins)
@@ -134,8 +134,11 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	}()
 	defer func() { cancel(context.Canceled); <-stopped }()
 	runner := newSystemdRunner(stateDir, busSocket)
+	// Pinned catalog entries and staged images nothing retained needs go after applies, saves and catalog swaps.
+	collector := &addonCollector{stateDir: stateDir, pins: store, live: catalog, wake: make(chan struct{}, 1),
+		unstage: func(ctx context.Context, image string) error { return runner.Realize(ctx, "addon-unstage", 0, image) }}
 	feeds := newAliasFeeds(lifetime, stateDir, events, savedAndLive(stateDir, store), func(ctx context.Context) error { return runner.Realize(ctx, "aliases", 0) })
-	addonBus := newAddonBusSync(systemRoot, stateDir, filepath.Dir(busSocket), catalog, events, store.AddonBusGrantsAt, func(ctx context.Context, tokensFile string) error {
+	addonBus := newAddonBusSync(systemRoot, stateDir, filepath.Dir(busSocket), store.AddonCatalogAt, events, store.AddonBusGrantsAt, func(ctx context.Context, tokensFile string) error {
 		return runner.Realize(ctx, "addon-bus-tokens", 0, tokensFile)
 	})
 	hold := newAddonsHold(systemRoot, func(ctx context.Context) (bool, error) {
@@ -146,11 +149,18 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	}, func(ctx context.Context) error { return runner.Realize(ctx, "addons-release-hold", 0) })
 	addonBus.onReady = hold.nudge
 	// The live generation's certificates, as the head holds them: a save may renew or replace one.
-	certs := newCertSync(stateDir, filepath.Dir(busSocket), catalog, store.CertificateBindings, func(ctx context.Context, file string) error {
+	certs := newCertSync(stateDir, filepath.Dir(busSocket), store.AddonCatalogAt, store.CertificateBindings, func(ctx context.Context, file string) error {
 		return runner.Realize(ctx, "cert-sync", 0, file)
 	})
 	certs.events = events
-	store.OnSave(func(v config.Version) { head(v); sources.nudge(); feeds.nudge(); hold.nudge(); certs.nudge() })
+	store.OnSave(func(v config.Version) {
+		head(v)
+		sources.nudge()
+		feeds.nudge()
+		hold.nudge()
+		certs.nudge()
+		collector.nudge()
+	})
 	// Without its store the layer does not read: notifications wait in the bus's log, for its retention, until a
 	// start that opens it, and the API answers that they are unavailable.
 	// A link in a notification is a path in the web UI: sent as a full URL from the first management origin.
@@ -183,9 +193,10 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	}
 	coordinator := newSecurityCoordinator(identities, audits, stateDir)
 	readFacts := func() (host.RealizerFacts, error) { return host.ReadRealizerFactsFor(stateDir) }
-	read := hostReader{Links: host.ReadLinks, Facts: readFacts, Managed: host.ReadManaged, BootUnit: host.ReadBootUnit, Catalog: catalog, StateDir: stateDir}
+	read := hostReader{Links: host.ReadLinks, Facts: readFacts, Managed: host.ReadManaged, BootUnit: host.ReadBootUnit, StateDir: stateDir}
 	applies := newAppliesHandler(store.ApplyInput, store.RealizationInput, store.Roles, read, runner, stateDir, identities, coordinator, publishApply(events, "engine"))
 	applies.addonBus = addonBus
+	collector.applies = &applies.mu
 	identityAPI := newIdentityAPI(identities, store, coordinator)
 	auditAPI := newAuditAPI(coordinator)
 	backups := newBackupHandler(store, identities, coordinator, stateDir, host.ReadLinks)
@@ -213,7 +224,13 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	// A load the consumer waits on stops before the consumer is waited for.
 	defer cancel(context.Canceled)
 	// The engine states its notifications once the head is in the current schema, and again as applies and saves go.
-	stopApplies, err := events.Subscribe("apply/+", func(string, []byte) { sources.nudge(); feeds.apply(); addonBus.nudge(); certs.invalidate() })
+	stopApplies, err := events.Subscribe("apply/+", func(string, []byte) {
+		sources.nudge()
+		feeds.apply()
+		addonBus.nudge()
+		certs.invalidate()
+		collector.nudge()
+	})
 	if err != nil {
 		return fmt.Errorf("follow applies for notifications: %w", err)
 	}
@@ -275,6 +292,17 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		webOrigins = web.Origins
 	}
 	addonsHandler := newAddonsAPI(catalog, store, stateDir, systemRoot, webOrigins, runner, coordinator)
+	catalogs := &addonCatalogRefresher{source: catalog, cacheRoot: cacheRoot, stateDir: stateDir, pub: catalogKey, serial: catalogSerial,
+		fetch: func(ctx context.Context, floor, current int64, out string) error {
+			return runner.Realize(ctx, "addon-catalog-fetch", 0, strconv.FormatInt(floor, 10), strconv.FormatInt(current, 10), out)
+		},
+		swapped: collector.nudge, lifetime: lifetime, now: time.Now}
+	collected := make(chan struct{})
+	go func() { defer close(collected); collector.run(lifetime) }()
+	defer func() { cancel(context.Canceled); <-collected }()
+	catalogsDone := make(chan struct{})
+	go func() { defer close(catalogsDone); catalogs.loop(lifetime) }()
+	defer func() { cancel(context.Canceled); <-catalogsDone }()
 	pkiHandler := &pkiAPI{store: store, coordinator: coordinator, events: events, certs: certs}
 	// ACME orders run through andaru-outbound, which has the network; the engine keeps each order's key.
 	acmeOrders := newACMECoordinator(store, stateDir, systemRoot, events, certs, audits, func(ctx context.Context, verb string, args ...string) error {
@@ -306,6 +334,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		notificationsAPI: notificationsHandler,
 		aliasesAPI:       aliasesAPI{feeds: feeds},
 		addonsAPI:        addonsHandler,
+		addonCatalogAPI:  catalogs,
 		pkiAPI:           pkiHandler,
 		acmeAPI:          &acmeAPI{acme: acmeOrders, audits: audits},
 		wireguardAPI: &wireguardAPI{store: store, audits: audits, stateDir: stateDir, status: func(ctx context.Context, file string) error {

@@ -108,7 +108,7 @@ func TestMultiOriginWebUISeparationRejectedOnSave(t *testing.T) {
 	}
 	defer store.Close()
 
-	store.SetCatalog(testAPIAddonCatalog(t))
+	store.SetCatalog(addon.NewCatalogSource(testAPIAddonCatalog(t)))
 	store.SetManagementOrigins([]string{"https://fw.lan", "https://admin.corp:8443"})
 
 	actor := authz.Actor{Kind: authz.ActorSystem, ID: "root"}
@@ -145,7 +145,7 @@ func TestConfigAPIAddonsCRUD(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	store.SetCatalog(testAPIAddonCatalog(t))
+	store.SetCatalog(addon.NewCatalogSource(testAPIAddonCatalog(t)))
 
 	h := newConfigurationHandler(store)
 
@@ -233,7 +233,7 @@ func TestAddonOptionalSecretPruneAndUnresolvedGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	store.SetCatalog(cat)
+	store.SetCatalog(addon.NewCatalogSource(cat))
 	actor := authz.Actor{Kind: authz.ActorSystem, ID: "root"}
 
 	// Forged unresolved:true on create is rejected.

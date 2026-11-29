@@ -33,6 +33,8 @@ type Changes struct {
 	wire                 any
 	// assigned maps create-operation indices to pre-allocated IDs (used by engine routes that audit before saving).
 	assigned map[int]string
+	// addonUpdate is the digest of the catalog entry the batch's add-on replace moves to (UpdateAddon).
+	addonUpdate string
 }
 type Current struct {
 	Kind       string          `json:"kind"`
@@ -136,6 +138,17 @@ func (c Changes) Before(id string) (Changes, error) {
 	c.Operations[0].Before = id
 	return c, nil
 }
+
+// UpdateAddon moves the add-on that a one-replace batch writes to the catalog entry named digest: its pin
+// (pinDDL) changes, and its settings are validated against that entry. The store refuses a digest that is not the
+// catalog's entry for the add-on.
+func (c Changes) UpdateAddon(digest string) (Changes, error) {
+	if len(c.Operations) != 1 || c.Operations[0].Op != "replace" || c.Operations[0].Collection != "addons" || !addon.ValidDigest(digest) {
+		return c, fault("INVALID_REQUEST", "", "manifest applies to replacing one add-on with a catalog entry's digest.")
+	}
+	c.addonUpdate = digest
+	return c, nil
+}
 func (c Changes) path(i int, relative string, value bool) string {
 	if c.single {
 		return relative
@@ -172,6 +185,8 @@ type savedState struct {
 	storedBody []byte
 	// questions are the decisions the version's upgrade met, read with their provisional choices.
 	questions []Question
+	// pins names the pinned catalog entry of each add-on that has one (pinDDL), by add-on ID.
+	pins map[string]string
 }
 type preparedChange struct {
 	State                  savedState
@@ -180,6 +195,8 @@ type preparedChange struct {
 	Created                map[string]string
 	Noop                   bool
 	ConfigBody, SecretBody []byte
+	// Pins are the new version's pins, which publish sets.
+	Pins map[string]string
 }
 
 func initialState() savedState {
@@ -870,6 +887,9 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 	}
 	d = validated
 	if catalog != nil {
+		if pinErrs := checkUnavailablePins(catalog, &current.Config, &d, writes); len(pinErrs) > 0 {
+			return empty, rebaseValidation(validationError(pinErrs), &d, origins, input)
+		}
 		if catErrs := validateAddonsAgainstCatalog(catalog, &d, writes, managementHosts); len(catErrs) > 0 {
 			return empty, rebaseValidation(validationError(catErrs), &d, origins, input)
 		}
@@ -938,7 +958,8 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 	if e != nil {
 		return empty, boundaryFault(e)
 	}
-	same := string(cb) == string(current.configBody) && string(sb) == string(current.secretBody)
+	// An update changes the add-on's pin, so it is a new version even with the same settings.
+	same := string(cb) == string(current.configBody) && string(sb) == string(current.secretBody) && input.addonUpdate == ""
 	state := *current
 	state.Config = d
 	state.configBody = cb
@@ -968,7 +989,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			b, _ := canonical(after[key])
 			different = string(a) != string(b)
 		}
-		if different {
+		if different || input.addonUpdate != "" {
 			changes[key] = objectChange{Collection: key.Collection, ID: key.ID, Created: op.Op == "create"}
 		}
 		// Any create, delete or reorder in an ordered list moves the list's own version.

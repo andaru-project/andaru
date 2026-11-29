@@ -522,13 +522,15 @@ func TestEndpointPortSetting(t *testing.T) {
 	}
 }
 
-func TestReservedBusSocketSlugRejected(t *testing.T) {
-	if ValidSlug("bus-socket") {
-		t.Fatal("ValidSlug accepted reserved slug bus-socket")
-	}
-	raw := strings.Replace(validTailscaleManifest, `"slug": "tailscale"`, `"slug": "bus-socket"`, 1)
-	if _, err := ParseManifest([]byte(raw)); err == nil {
-		t.Fatal("ParseManifest accepted reserved slug bus-socket")
+func TestReservedSlugsRejected(t *testing.T) {
+	for _, slug := range []string{"bus-socket", "catalog"} {
+		if ValidSlug(slug) {
+			t.Fatalf("ValidSlug accepted reserved slug %s", slug)
+		}
+		raw := strings.Replace(validTailscaleManifest, `"slug": "tailscale"`, `"slug": "`+slug+`"`, 1)
+		if _, err := ParseManifest([]byte(raw)); err == nil {
+			t.Fatalf("ParseManifest accepted reserved slug %s", slug)
+		}
 	}
 }
 

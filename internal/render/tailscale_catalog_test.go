@@ -12,16 +12,16 @@ import (
 	"github.com/andaru-project/andaru/internal/host"
 )
 
-// The shipped Tailscale catalog manifest loads cleanly, validates under default and customized settings,
+// The Tailscale catalog manifest fixture loads cleanly, validates under default and customized settings,
 // renders a confined host-network Quadlet with --netfilter-mode=off and all four safe-mode conditions,
 // binds tailscale0 into its declared Andaru firewall zone set, and fails closed on hostile inputs.
-func TestShippedTailscaleManifestLoadsAndRenders(t *testing.T) {
+func TestTailscaleManifestLoadsAndRenders(t *testing.T) {
 	const (
 		defaultRouting = "--netfilter-mode=off --accept-routes=false --advertise-exit-node=false"
 		acceptRouting  = "--netfilter-mode=off --accept-routes=true --advertise-exit-node=false"
 	)
 
-	catalogDir := filepath.Join("..", "..", "image", "files", "usr", "share", "andaru", "addons")
+	catalogDir := filepath.Join("..", "addon", "testdata", "catalog")
 	if _, err := os.Stat(catalogDir); errors.Is(err, os.ErrNotExist) {
 		t.Skip("no source tree:", err)
 	}
@@ -31,7 +31,7 @@ func TestShippedTailscaleManifestLoadsAndRenders(t *testing.T) {
 	}
 	m, ok := cat.BySlug("tailscale")
 	if !ok {
-		t.Fatal("shipped catalog missing tailscale manifest")
+		t.Fatal("catalog fixture missing tailscale manifest")
 	}
 	if m.ID != "org.andaru.tailscale" {
 		t.Fatalf("manifest id = %q", m.ID)

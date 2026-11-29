@@ -8,17 +8,18 @@ import {
   Text,
   Title,
 } from '@mantine/core';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { AddonMarkdown } from '../addonMarkdown';
 import { healthBadgeColor, healthLabel } from '../addons';
 import { ApiClient, reportError } from '../api';
-import { plural } from '../format';
+import { duration, plural } from '../format';
+import { formatTimestamp, useTimeZone } from '../timezone';
 import { formatSafeModeReasons } from './SystemWidget';
 import { AddonIcon } from './AddonIcon';
 import { AddonReleaseNotes } from './AddonReleaseNotes';
 import { UninstallAddonModal } from './UninstallAddonModal';
-import type { AddonSummary, Session } from '../types';
+import type { AddonCatalogStatus, AddonSummary, Session } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
 import { Loaded } from './Loaded';
 
@@ -27,6 +28,14 @@ interface AddonsScreenProps {
   session: Session;
   onSaved(): void;
   onSessionLost(): void;
+}
+
+// catalogLine reads "Catalog 2026-11-29 · checked 5 minutes ago": the serial is the catalog's publication time.
+function catalogLine(status: AddonCatalogStatus, timeZone: string, now: number): string {
+  const published = status.serial > 0 ? `Catalog ${formatTimestamp(status.serial * 1000, timeZone).split(' ')[0]}` : 'No catalog downloaded yet';
+  if (!status.checkedAt) return published;
+  const seconds = Math.max(0, (now - Date.parse(status.checkedAt)) / 1000);
+  return `${published} · checked ${duration(seconds)} ago`;
 }
 
 interface PendingUninstall {
@@ -43,6 +52,26 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
 
   const load = useCallback(() => api.addons(), [api]);
   const resource = useResource(load, onSessionLost);
+
+  const loadCatalog = useCallback(() => api.addonCatalog(), [api]);
+  const catalog = useResource(loadCatalog, onSessionLost);
+  const timeZone = useTimeZone();
+  const [catalogError, setCatalogError] = useState('');
+  // The clock "checked … ago" reads.
+  const [now, setNow] = useState(() => Date.now());
+  useVisiblePoll(useCallback(() => setNow(Date.now()), []), 60_000);
+  // A check runs in the background: poll until it ends. Each check may bring new add-ons and updates, so the list is
+  // reloaded whenever checkedAt changes.
+  const catalogRunning = catalog.data?.running ?? false;
+  useVisiblePoll(catalog.refresh, 2_000, catalogRunning);
+  const catalogData = catalog.data;
+  const seenCheck = useRef<string | null | undefined>(undefined);
+  const reloadList = resource.reload;
+  useEffect(() => {
+    if (!catalogData) return;
+    if (seenCheck.current !== undefined && seenCheck.current !== catalogData.checkedAt) void reloadList();
+    seenCheck.current = catalogData.checkedAt;
+  }, [catalogData, reloadList]);
 
   const anyStaging = resource.data?.items.some((item) => item.staged.staging) ?? false;
   useVisiblePoll(resource.refresh, 2_000, anyStaging);
@@ -128,14 +157,35 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
     }
   }
 
+  async function checkCatalog() {
+    setCatalogError('');
+    try {
+      await api.refreshAddonCatalog();
+    } catch (err) {
+      reportError(err, onSessionLost, setCatalogError);
+    }
+    await catalog.reload();
+  }
+
   const safeMode = resource.data?.safeMode;
+  const catalogStatus = catalog.data;
 
   return (
     <Stack>
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
           <Title order={2}>Add-ons</Title>
-          <Text c="dimmed">Curated, digest-pinned appliance add-ons shipped with this Andaru image.</Text>
+          <Text c="dimmed">Curated, digest-pinned appliance add-ons from the signed Andaru add-on catalog.</Text>
+          {catalogStatus && (
+            <Group gap="xs" mt={4}>
+              <Text size="xs" c="dimmed" className="tabular">{catalogLine(catalogStatus, timeZone, now)}</Text>
+              {canManage && (
+                <Button size="compact-xs" variant="subtle" loading={catalogRunning} onClick={() => void checkCatalog()}>
+                  Check for updates
+                </Button>
+              )}
+            </Group>
+          )}
         </div>
         <Button size="xs" variant="default" loading={resource.loading && resource.data !== undefined} onClick={() => void resource.reload()}>
           Refresh
@@ -151,12 +201,15 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
         );
       })()}
 
+      {(catalogError || catalogStatus?.error) && (
+        <Alert color="red" role="alert" title="Add-on catalog check failed">{catalogError || catalogStatus?.error}</Alert>
+      )}
       {actionError && <Alert color="red" role="alert" title="Add-on action failed">{actionError}</Alert>}
       {actionNotice && <Alert role="status">{actionNotice}</Alert>}
 
       <Loaded resource={resource} what="add-ons">
         {(data) => data.items.length === 0 ? (
-          <Alert role="status">No add-ons are shipped in this image.</Alert>
+          <Alert role="status">The add-on catalog holds no add-ons yet.</Alert>
         ) : (
           <Stack gap="sm">
             {data.items.map((item) => {
@@ -230,9 +283,9 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                             Unstage image
                           </Button>
                         )}
-                        {item.installed && item.runtime.updateAvailable && canManage && (
-                          <Button size="xs" color="yellow" variant="light" loading={busy} onClick={() => void stageAndContinue(item)}>
-                            {item.staged.present || item.staged.staging ? 'Review update' : 'Update'}
+                        {item.installed && item.update && canReadConfig && canWriteConfig && (
+                          <Button size="xs" color="yellow" variant="light" component={Link} to={`/system/addons/${encodeURIComponent(item.slug)}`}>
+                            Review update
                           </Button>
                         )}
                         <Button

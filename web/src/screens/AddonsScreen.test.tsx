@@ -2,7 +2,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
-import { fetchRoutes } from '../test/fetch';
+import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render, screen, within } from '../test/render';
 import type { AddonListResponse } from '../types';
@@ -53,6 +53,14 @@ const listFixture: AddonListResponse = {
       hasChangelog: true,
       hasIcon: true,
       unreviewedBusCount: 2,
+      update: {
+        manifestDigest: 'c'.repeat(64),
+        version: '1.2.0',
+        application: { name: 'SampleDNS', version: '2.2.0' },
+        image: newDigest,
+        imageTag: 'v2.2.0',
+        staged: { present: false, staging: false, digest: newDigest },
+      },
       staged: { present: false, staging: false, digest: newDigest },
       runtime: { applied: true, activeState: 'active', health: 'healthy', appliedImage: oldDigest, updateAvailable: true },
       saved: { id: 'org.andaru.sample', enabled: true },
@@ -175,4 +183,56 @@ it('shows catalog icons and fetches release notes only when asked', async () => 
   const dialog = await screen.findByRole('dialog', { name: 'Sample DNS release notes' });
   expect(await within(dialog).findByRole('heading', { name: '1.1.0' })).toBeInTheDocument();
   expect(within(dialog).getByText('filtering')).toBeInTheDocument();
+});
+
+it('shows the catalog serial, starts a check and polls until it ends', async () => {
+  const checkedAt = new Date(Date.now() - 5 * 60_000).toISOString();
+  let status = { serial: 1764417600, checkedAt, error: null as string | null, running: false };
+  let refreshes = 0;
+  let lists = 0;
+  fetchRoutes({
+    '/api/v1/addons': () => {
+      lists++;
+      return jsonResponse(200, listFixture);
+    },
+    '/api/v1/addons/catalog': () => {
+      const body = jsonResponse(200, status);
+      // The check ends after the screen has seen it running once.
+      if (status.running) status = { ...status, running: false, checkedAt: new Date().toISOString(), error: 'catalog.json: signature does not verify' };
+      return body;
+    },
+    'POST /api/v1/addons/catalog/refresh': () => {
+      refreshes++;
+      status = { ...status, running: true };
+      return jsonResponse(202, status);
+    },
+  });
+
+  render(
+    <MemoryRouter initialEntries={['/system/addons']}>
+      <AddonsScreen api={new ApiClient('csrf-tok')} session={session(['addons.read', 'addons.manage'])} onSaved={() => {}} onSessionLost={noopSessionLost} />
+    </MemoryRouter>,
+  );
+
+  expect(await screen.findByText(/^Catalog 2025-11-29 · checked 5 minutes ago$/)).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+  expect(await screen.findByText('catalog.json: signature does not verify', {}, { timeout: 5_000 })).toBeInTheDocument();
+  expect(refreshes).toBe(1);
+  // The check's new checkedAt reloads the list, which may offer new add-ons and updates.
+  await vi.waitFor(() => expect(lists).toBe(2));
+});
+
+it('hides the catalog check from read-only users', async () => {
+  fetchRoutes({
+    '/api/v1/addons': listFixture,
+    '/api/v1/addons/catalog': { serial: 0, checkedAt: null, error: null, running: false },
+  });
+  render(
+    <MemoryRouter initialEntries={['/system/addons']}>
+      <AddonsScreen api={new ApiClient('csrf-tok')} session={session(['addons.read'])} onSaved={() => {}} onSessionLost={noopSessionLost} />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText('No catalog downloaded yet')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Check for updates' })).not.toBeInTheDocument();
 });

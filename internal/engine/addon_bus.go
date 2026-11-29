@@ -36,7 +36,7 @@ type addonBusSync struct {
 	root       string
 	stateDir   string
 	runtimeDir string
-	catalog    *addon.Catalog
+	catalog    catalogAt
 	events     *bus.Bus
 	grantsAt   func(context.Context, config.Version) ([]config.AddonBusGrant, error)
 	realize    func(ctx context.Context, tokensFile string) error
@@ -56,7 +56,7 @@ type addonBusSync struct {
 
 func newAddonBusSync(
 	root, stateDir, runtimeDir string,
-	catalog *addon.Catalog,
+	catalog catalogAt,
 	events *bus.Bus,
 	grantsAt func(context.Context, config.Version) ([]config.AddonBusGrant, error),
 	realize func(ctx context.Context, tokensFile string) error,
@@ -287,7 +287,7 @@ func (s *addonBusSync) syncTargetLocked(ctx context.Context, target *int, isLive
 
 func (s *addonBusSync) desiredGrants(ctx context.Context, dir string, target *int) (map[string]bus.Grants, error) {
 	desired := map[string]bus.Grants{}
-	if target == nil || s.catalog == nil {
+	if target == nil {
 		return desired, nil
 	}
 	g, err := generation.Read(dir, *target)
@@ -316,12 +316,17 @@ func (s *addonBusSync) desiredGrants(ctx context.Context, dir string, target *in
 	if err != nil {
 		return nil, err
 	}
+	// The manifests the live generation's version pinned, not the catalog's newer ones.
+	catalog, err := s.catalog(ctx, config.Version(g.SavedVersion))
+	if err != nil {
+		return nil, err
+	}
 	for _, entry := range entries {
 		if !entry.Enabled {
 			continue
 		}
-		m, ok := s.catalog.ByID(entry.ID)
-		if !ok || m.Bus == nil || !realized[m.Slug] {
+		m, ok := catalog.ByID(entry.ID)
+		if !ok || catalog.PinUnavailable(entry.ID) || m.Bus == nil || !realized[m.Slug] {
 			continue
 		}
 		var gr bus.Grants
