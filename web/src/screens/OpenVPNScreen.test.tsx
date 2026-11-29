@@ -136,7 +136,7 @@ describe('OpenVPNScreen', () => {
     await user.click(within(del).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(deletedIfMatch).toBe('"ovp_hq.2"'));
     expect(onSaved).toHaveBeenCalledTimes(3);
-  }, 15_000);
+  });
 
   it('refuses a client without credentials before saving', async () => {
     const user = userEvent.setup();

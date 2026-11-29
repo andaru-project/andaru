@@ -915,7 +915,7 @@ it('creates a PPPoE interface with MTU clamping, restricted modes, and DHCP pare
       },
     ],
   });
-}, 15_000);
+});
 
 it('handles resolved PPPoE editing, stale unsupported IPv6 modes, and PPPoE client validations', async () => {
   const user = userEvent.setup();
@@ -1160,7 +1160,7 @@ it('configures IPv6 router advertisements on static and delegated segments, vali
       },
     ],
   });
-}, 15_000);
+});
 
 it('shows live offloads on Ethernet and saves the ones changed', async () => {
   const user = userEvent.setup();
