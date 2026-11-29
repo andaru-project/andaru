@@ -8093,14 +8093,12 @@
       "post": {
         "operationId": "refreshAddonCatalog",
         "x-required-capability": "addons.manage",
-        "summary": "Start a check for a newer signed add-on catalog, used once the box is idle; audited as addon.catalog_refreshed",
-        "description": "The check runs in the background, on the engine's lifetime; poll GET /api/v1/addons/catalog until checkedAt changes. A request while one runs joins it.",
+        "summary": "Start a check for a newer signed add-on catalog, swapped in once verified",
+        "description": "The check runs in the background, on the engine's lifetime; poll GET /api/v1/addons/catalog until checkedAt changes. A request while one runs or waits joins it. Installed add-ons keep their pinned manifests, so a swap needs no idle box.",
         "responses": {
           "202": { "description": "Add-on catalog status with running true, as GET /api/v1/addons/catalog returns it" },
           "403": { "$ref": "#/components/responses/Forbidden" },
-          "405": { "description": "Method not allowed" },
-          "409": { "description": "SYSTEM_BUSY: a network apply is pending or active" },
-          "503": { "description": "AUDIT_UNAVAILABLE" }
+          "405": { "description": "Method not allowed" }
         }
       }
     },

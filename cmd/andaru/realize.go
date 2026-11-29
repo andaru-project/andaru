@@ -79,6 +79,12 @@ func newRealizer(stateDir, busSocket string) (realizeVerbs, error) {
 	}, nil
 }
 
+// serialArg reports a non-negative decimal add-on catalog serial, written without leading zeros.
+func serialArg(s string) bool {
+	n, err := strconv.ParseInt(s, 10, 64)
+	return err == nil && n >= 0 && strconv.FormatInt(n, 10) == s
+}
+
 // realizeCommand runs one privileged verb. Usage is checked before privilege so a typo never looks like a permission problem.
 func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer, build func(stateDir, busSocket string) (realizeVerbs, error)) int {
 	flags := flag.NewFlagSet("realize", flag.ContinueOnError)
@@ -91,7 +97,7 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	verb := flags.Arg(0)
 	want := map[string]int{
 		"activate": 1, "rollback": 2, "confirm": 1, "boot": 0, "leases": 0, "prefixes": 0, "aliases": 0, "addons-release-hold": 0, "factory-reset": 0,
-		"addon-stage": 2, "addon-unstage": 1, "addon-ctl": 2, "addon-bus-tokens": 1, "cert-sync": 1, "addon-log": 5, "addon-catalog-fetch": 2, "wg-status": 1, "ipsec-status": 1, "ipsec-ctl": 2, "upnp-status": 1, "upnp-ctl": 1, "upnp-ready": 0, "openvpn-status": 1, "openvpn-ctl": 3, "acme-http01-open": -1, "acme-http01-close": 0,
+		"addon-stage": 2, "addon-unstage": 1, "addon-ctl": 2, "addon-bus-tokens": 1, "cert-sync": 1, "addon-log": 5, "addon-catalog-fetch": 3, "wg-status": 1, "ipsec-status": 1, "ipsec-ctl": 2, "upnp-status": 1, "upnp-ctl": 1, "upnp-ready": 0, "openvpn-status": 1, "openvpn-ctl": 3, "acme-http01-open": -1, "acme-http01-close": 0,
 		"update-check": 0, "update-stage": 0, "update-rollback": 0, "update-reboot": 0, "set-hostname": 1,
 	}
 	n, known := want[verb]
@@ -148,8 +154,7 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 			return usageError(stderr, realizeUsage, "andaru realize")
 		}
 	case "addon-catalog-fetch":
-		if held, err := strconv.ParseInt(rest[0], 10, 64); err != nil || held < 0 || strconv.FormatInt(held, 10) != rest[0] ||
-			!filepath.IsAbs(rest[1]) || filepath.Clean(rest[1]) != rest[1] {
+		if !serialArg(rest[0]) || !serialArg(rest[1]) || !filepath.IsAbs(rest[2]) || filepath.Clean(rest[2]) != rest[2] {
 			return usageError(stderr, realizeUsage, "andaru realize")
 		}
 	case "addon-log":
@@ -179,8 +184,9 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	case "addon-stage", "addon-unstage":
 		return addonStageVerb(ctx, verb, *stateDir, rest, stderr)
 	case "addon-catalog-fetch":
-		held, _ := strconv.ParseInt(rest[0], 10, 64)
-		return addonCatalogFetchVerb(ctx, *stateDir, held, rest[1], stderr)
+		floor, _ := strconv.ParseInt(rest[0], 10, 64)
+		current, _ := strconv.ParseInt(rest[1], 10, 64)
+		return addonCatalogFetchVerb(ctx, *stateDir, floor, current, rest[2], stderr)
 	case "addon-log":
 		nLines, _ := strconv.Atoi(rest[2])
 		return addonLogVerb(*stateDir, rest[0], rest[1], nLines, rest[3], rest[4], stderr)

@@ -5,7 +5,6 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,7 +15,6 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/addon"
-	"github.com/andaru-project/andaru/internal/audit"
 )
 
 type catalogFixture struct {
@@ -28,10 +26,10 @@ type catalogFixture struct {
 	srv       *httptest.Server
 	fixture   *addon.Catalog
 	cacheRoot string
-	busy      bool
 	fetches   int
-	audited   []audit.Result
 	swaps     int
+	// gate, when set, holds each fetch until it is closed.
+	gate chan struct{}
 }
 
 func newCatalogFixture(t *testing.T) (*catalogFixture, *addonCatalogRefresher) {
@@ -56,28 +54,20 @@ func newCatalogFixture(t *testing.T) (*catalogFixture, *addonCatalogRefresher) {
 	f.cacheRoot = addon.CatalogCacheDir(stateDir)
 	c := &addonCatalogRefresher{source: addon.NewCatalogSource(addon.EmptyCatalog()), cacheRoot: f.cacheRoot, stateDir: stateDir, pub: f.pub,
 		now:      func() time.Time { return time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC) },
-		applies:  &sync.Mutex{},
 		lifetime: t.Context(),
-		checkIdle: func() error {
-			f.mu.Lock()
-			defer f.mu.Unlock()
-			if f.busy {
-				return errors.New("busy")
-			}
-			return nil
-		},
-		swapped: func(context.Context) { f.mu.Lock(); f.swaps++; f.mu.Unlock() },
-		audit: func(http.ResponseWriter, *http.Request) (func(audit.Result), bool) {
-			return func(r audit.Result) { f.mu.Lock(); f.audited = append(f.audited, r); f.mu.Unlock() }, true
-		},
+		swapped:  func() { f.mu.Lock(); f.swaps++; f.mu.Unlock() },
 		// What the realize verb does: download from the signed test catalog and write the result file.
-		fetch: func(ctx context.Context, held int64, out string) error {
+		fetch: func(ctx context.Context, floor, current int64, out string) error {
 			f.mu.Lock()
 			f.fetches++
+			gate := f.gate
 			f.mu.Unlock()
+			if gate != nil {
+				<-gate
+			}
 			var res addon.CatalogFetchResult
 			var err error
-			res.Serial, err = addon.DownloadCatalog(ctx, f.srv.Client(), f.srv.URL+"/", f.pub, f.cacheRoot, held)
+			res.Serial, err = addon.DownloadCatalog(ctx, f.srv.Client(), f.srv.URL+"/", f.pub, f.cacheRoot, floor, current)
 			if err != nil {
 				res.Error = err.Error()
 			}
@@ -103,20 +93,13 @@ func (f *catalogFixture) publish(serial int64) {
 	f.files["tailscale/manifest.json"] = manifest
 }
 
-func (f *catalogFixture) setBusy(busy bool) { f.mu.Lock(); f.busy = busy; f.mu.Unlock() }
-
 // do serves one request; a refresh it starts has finished when do returns.
 func do(t *testing.T, c *addonCatalogRefresher, method, path string) (int, addonCatalogStatus, string) {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	c.ServeHTTP(rec, httptest.NewRequest(method, path, nil))
 	if rec.Code == http.StatusAccepted {
-		// The refresh runs on the engine's context; it takes the run lock before it is done.
-		for c.status().Running {
-			time.Sleep(time.Millisecond)
-		}
-		c.run.Lock()
-		c.run.Unlock() // the refresh, swap included, is done
+		c.asked.Wait() // the refresh runs on the engine's context
 	}
 	var st addonCatalogStatus
 	json.Unmarshal(rec.Body.Bytes(), &st)
@@ -131,33 +114,21 @@ func TestAddonCatalogRefresher(t *testing.T) {
 		t.Fatalf("initial status: %d %s", code, body)
 	}
 
-	// Nothing published: the error is reported, audited as a failure, and the catalog stays empty.
+	// Nothing published: the error is reported and the catalog stays empty.
 	if code, st, _ := do(t, c, http.MethodPost, addonCatalogRefreshPath); code != http.StatusAccepted || st.Error == nil || !strings.Contains(*st.Error, "status 404") || st.CheckedAt == nil {
 		t.Fatalf("unpublished: %d %+v", code, st)
 	}
 
-	// A refresh while busy is refused before it downloads.
 	f.publish(100)
-	f.setBusy(true)
-	if code, _, _ := do(t, c, http.MethodPost, addonCatalogRefreshPath); code != http.StatusConflict || f.fetches != 1 {
-		t.Fatalf("busy refresh: %d after %d fetches", code, f.fetches)
-	}
-	// A background refresh downloads but keeps the download until the box is idle.
-	if err := c.refresh(t.Context()); !errors.Is(err, errAddonCatalogBusy) {
-		t.Fatalf("busy tick: %v", err)
-	}
-	if len(c.source.Current().All()) != 0 || c.pending != 100 {
-		t.Fatalf("catalog swapped while busy, pending %d", c.pending)
-	}
-	f.setBusy(false)
 	if code, st, _ := do(t, c, http.MethodPost, addonCatalogRefreshPath); code != http.StatusAccepted || st.Serial != 100 || st.Error != nil {
-		t.Fatalf("idle refresh: %d %+v", code, st)
+		t.Fatalf("refresh: %d %+v", code, st)
 	}
 	if _, ok := c.source.Current().BySlug("tailscale"); !ok || f.swaps != 1 {
 		t.Fatalf("catalog not swapped in (%d swaps)", f.swaps)
 	}
-	if len(f.audited) != 2 || f.audited[0] != audit.ResultFailure || f.audited[1] != audit.ResultSuccess {
-		t.Fatalf("audited %v", f.audited)
+	// The same serial again swaps nothing.
+	if _, st, _ := do(t, c, http.MethodPost, addonCatalogRefreshPath); st.Error != nil || f.swaps != 1 {
+		t.Fatalf("same serial: %+v, %d swaps", st, f.swaps)
 	}
 
 	// An older catalog is refused and the one in use kept.
@@ -174,7 +145,32 @@ func TestAddonCatalogRefresher(t *testing.T) {
 	}
 }
 
-// The rollback floor is the high-water mark, not what a refused or lost cache left in memory.
+// A POST while a refresh runs joins it, and the status says running until both are done.
+func TestAddonCatalogRefresherJoins(t *testing.T) {
+	f, c := newCatalogFixture(t)
+	f.publish(100)
+	f.gate = make(chan struct{})
+	tick := make(chan error)
+	go func() { tick <- c.refresh(t.Context()) }()
+	for f.fetchCount() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	rec := httptest.NewRecorder()
+	c.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, addonCatalogRefreshPath, nil))
+	if rec.Code != http.StatusAccepted || !c.status().Running {
+		t.Fatalf("joined POST: %d, running %v", rec.Code, c.status().Running)
+	}
+	close(f.gate)
+	if err := <-tick; err != nil {
+		t.Fatal(err)
+	}
+	c.asked.Wait()
+	if c.status().Running || f.fetchCount() != 1 || c.status().Serial != 100 {
+		t.Fatalf("after: %+v, %d fetches", c.status(), f.fetchCount())
+	}
+}
+
+// After a refused or lost cache, the high-water serial itself is taken again; only a lower one is refused.
 func TestAddonCatalogRefresherFloor(t *testing.T) {
 	f, c := newCatalogFixture(t)
 	f.publish(100)
@@ -190,27 +186,18 @@ func TestAddonCatalogRefresherFloor(t *testing.T) {
 	if err := c.refresh(t.Context()); err == nil || !strings.Contains(err.Error(), "older than the held 100") {
 		t.Fatalf("older catalog after a lost cache: %v", err)
 	}
+	f.publish(100)
+	if err := c.refresh(t.Context()); err != nil || c.serial != 100 {
+		t.Fatalf("high-water serial after a lost cache: %v, serial %d", err, c.serial)
+	}
 }
 
-// A download that fails activation is dropped, so the next check downloads again instead of retrying it.
-func TestAddonCatalogRefresherDropsFailedActivation(t *testing.T) {
-	f, c := newCatalogFixture(t)
-	f.publish(100)
-	f.setBusy(true)
-	if err := c.refresh(t.Context()); !errors.Is(err, errAddonCatalogBusy) {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(f.cacheRoot, "100", "tailscale", "manifest.json"), []byte("{}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	f.setBusy(false)
-	if err := c.swap(c.pending); err == nil {
-		t.Fatal("tampered download activated")
-	}
-	if c.pending != 0 || c.status().Error == nil {
-		t.Fatalf("after a failed activation: pending %d, %+v", c.pending, c.status())
-	}
-	if err := c.refresh(t.Context()); err != nil || c.serial != 100 {
-		t.Fatalf("next refresh: %v, serial %d", err, c.serial)
+func TestAddonCatalogRefresherEmptyResult(t *testing.T) {
+	_, c := newCatalogFixture(t)
+	c.fetch = func(context.Context, int64, int64, string) error { return nil }
+	if err := c.refresh(t.Context()); err == nil || !strings.Contains(err.Error(), "no result") {
+		t.Fatalf("empty result: %v", err)
 	}
 }
+
+func (f *catalogFixture) fetchCount() int { f.mu.Lock(); defer f.mu.Unlock(); return f.fetches }

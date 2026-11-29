@@ -234,9 +234,10 @@ func BuildCatalogIndex(dir string, cat *Catalog, serial int64) ([]byte, error) {
 }
 
 // DownloadCatalog fetches the catalog published at baseURL into <cacheRoot>/<serial>, verified and loaded, without
-// making it current. It returns 0 when the published serial is held, the one the cache already holds, and refuses
-// an older one.
-func DownloadCatalog(ctx context.Context, client *http.Client, baseURL string, pub ed25519.PublicKey, cacheRoot string, held int64) (int64, error) {
+// making it current. It refuses a serial below floor, the highest ever made current, and returns 0 for current, the
+// serial in use. They differ only when the cache in use was refused or lost: a catalog of serial floor is then
+// downloaded again.
+func DownloadCatalog(ctx context.Context, client *http.Client, baseURL string, pub ed25519.PublicKey, cacheRoot string, floor, current int64) (int64, error) {
 	base, err := url.Parse(baseURL)
 	if err != nil || base.Scheme != "https" || base.Host == "" || !strings.HasSuffix(base.Path, "/") || base.RawQuery != "" {
 		return 0, fmt.Errorf("add-on catalog URL %q must be an https URL ending in /", baseURL)
@@ -286,9 +287,9 @@ func DownloadCatalog(ctx context.Context, client *http.Client, baseURL string, p
 		return 0, err
 	}
 	switch {
-	case idx.Serial < held:
-		return 0, fmt.Errorf("published catalog serial %d is older than the held %d", idx.Serial, held)
-	case idx.Serial == held:
+	case idx.Serial < floor:
+		return 0, fmt.Errorf("published catalog serial %d is older than the held %d", idx.Serial, floor)
+	case idx.Serial == current:
 		return 0, nil
 	}
 	if err := os.MkdirAll(cacheRoot, 0o700); err != nil {

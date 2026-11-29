@@ -89,7 +89,7 @@ func (p *testPublisher) resign() {
 }
 
 func (p *testPublisher) download(cacheRoot string, held int64) (int64, error) {
-	return DownloadCatalog(context.Background(), p.srv.Client(), p.url(), p.pub, cacheRoot, held)
+	return DownloadCatalog(context.Background(), p.srv.Client(), p.url(), p.pub, cacheRoot, held, held)
 }
 
 func fixtureCatalog(t *testing.T) string {
@@ -301,16 +301,16 @@ func TestDownloadCatalogTransport(t *testing.T) {
 	p := newTestPublisher(t)
 	p.publish(fixtureCatalog(t), 1)
 	root := t.TempDir()
-	if _, err := DownloadCatalog(context.Background(), p.srv.Client(), "http://andaru.invalid/addons/", p.pub, root, 0); err == nil {
+	if _, err := DownloadCatalog(context.Background(), p.srv.Client(), "http://andaru.invalid/addons/", p.pub, root, 0, 0); err == nil {
 		t.Fatal("http base URL accepted")
 	}
 	other := httptest.NewTLSServer(http.RedirectHandler("https://elsewhere.invalid/addons/catalog.json", http.StatusFound))
 	defer other.Close()
-	if _, err := DownloadCatalog(context.Background(), other.Client(), other.URL+"/addons/", p.pub, root, 0); err == nil || !strings.Contains(err.Error(), "redirect") {
+	if _, err := DownloadCatalog(context.Background(), other.Client(), other.URL+"/addons/", p.pub, root, 0, 0); err == nil || !strings.Contains(err.Error(), "redirect") {
 		t.Fatalf("off-host redirect: %v", err)
 	}
 	wrong, _, _ := ed25519.GenerateKey(rand.Reader)
-	if _, err := DownloadCatalog(context.Background(), p.srv.Client(), p.url(), wrong, root, 0); err == nil || !strings.Contains(err.Error(), "signature") {
+	if _, err := DownloadCatalog(context.Background(), p.srv.Client(), p.url(), wrong, root, 0, 0); err == nil || !strings.Contains(err.Error(), "signature") {
 		t.Fatalf("other key: %v", err)
 	}
 }
@@ -464,7 +464,7 @@ func TestDownloadCatalogRedirectLimit(t *testing.T) {
 		ok   bool
 	}{{catalogMaxRedirects, true}, {catalogMaxRedirects + 1, false}} {
 		hops = tc.hops
-		_, err := DownloadCatalog(context.Background(), srv.Client(), srv.URL+"/addons/", p.pub, t.TempDir(), 0)
+		_, err := DownloadCatalog(context.Background(), srv.Client(), srv.URL+"/addons/", p.pub, t.TempDir(), 0, 0)
 		if (err == nil) != tc.ok {
 			t.Errorf("%d redirects: %v", tc.hops, err)
 		}
