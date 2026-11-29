@@ -301,3 +301,20 @@ func TestParseLinksIPv6AddressFlags(t *testing.T) {
 		t.Fatalf("addresses %+v", a)
 	}
 }
+
+// An uplink as systemd-networkd configures it: a DHCPv6 IA_NA address (/128, noprefixroute), a SLAAC one (/64,
+// noprefixroute and mngtmpaddr) and its temporary address, as `ip -d -j address show` prints them.
+func TestParseLinksNetworkdIPv6Addresses(t *testing.T) {
+	links, err := ParseLinks([]byte(`[{"ifindex":2,"ifname":"enp1s0","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"mtu":1500,"qdisc":"fq_codel","operstate":"UP","group":"default","txqlen":1000,"link_type":"ether","address":"52:54:00:12:34:56","broadcast":"ff:ff:ff:ff:ff:ff","addr_info":[
+		{"family":"inet6","local":"2001:db8:0:1:9c3b:2a1f:77e0:4d12","prefixlen":64,"scope":"global","temporary":true,"dynamic":true,"valid_life_time":86385,"preferred_life_time":14385},
+		{"family":"inet6","local":"2001:db8:0:1::1a2b","prefixlen":128,"scope":"global","dynamic":true,"noprefixroute":true,"valid_life_time":7185,"preferred_life_time":3585},
+		{"family":"inet6","local":"2001:db8:0:1:5054:ff:fe12:3456","prefixlen":64,"scope":"global","dynamic":true,"mngtmpaddr":true,"noprefixroute":true,"valid_life_time":86385,"preferred_life_time":14385},
+		{"family":"inet6","local":"fe80::5054:ff:fe12:3456","prefixlen":64,"scope":"link","protocol":"kernel_ll","valid_life_time":4294967295,"preferred_life_time":4294967295}]}]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := links[0].Addresses
+	if a[0].ManageTempAddr || a[1].ManageTempAddr || !a[2].ManageTempAddr || a[3].ManageTempAddr || a[1].PrefixLength != 128 {
+		t.Fatalf("addresses %+v", a)
+	}
+}

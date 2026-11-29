@@ -230,9 +230,14 @@ func (a ddnsAddresses) link(f config.DDNSFamily) (l host.LinkStatus, why string)
 }
 
 // own is an uplink's own address of family: IPv4's first global one. IPv6's is a stable one (global, valid, not
-// temporary, deprecated, tentative, DAD-failed nor private): keep while it is one, else the oldest. Ranking by
-// lifetime would swap a DHCPv6 address and a SLAAC one at each RA. ip -j shows no age, but the kernel lists a scope's
-// addresses newest first, so the oldest is the last listed.
+// temporary, deprecated, tentative, DAD-failed nor private), a DHCPv6 one first: keep while it is one and no DHCPv6
+// address outranks it, else the oldest of the best kind. Ranking by lifetime would swap addresses at each RA. ip -j
+// shows no age, but the kernel lists a scope's addresses newest first, so the oldest is the last listed.
+//
+// A DHCPv6 (IA_NA) address is a /128 without mngtmpaddr. systemd-networkd, which configures the uplinks, adds DHCPv6
+// addresses as /128 with noprefixroute only (networkd-dhcp6.c, dhcp6_request_address) and SLAAC ones with the RA's
+// prefix length, noprefixroute and mngtmpaddr (networkd-ndisc.c), in systemd 257 and 258. It sets no IFA_PROTO, so
+// ip's "protocol" (kernel_ra for the kernel's own SLAAC) is absent on both and tells nothing.
 func (a ddnsAddresses) own(f config.DDNSFamily, family, keep string) (netip.Addr, string) {
 	if a.linksErr != nil {
 		return netip.Addr{}, "the links do not read"
@@ -241,7 +246,8 @@ func (a ddnsAddresses) own(f config.DDNSFamily, family, keep string) (netip.Addr
 	if why != "" {
 		return netip.Addr{}, why
 	}
-	var best netip.Addr
+	var dhcp, slaac, kept netip.Addr
+	keptDHCP := false
 	for _, s := range l.Addresses {
 		addr, err := netip.ParseAddr(s.Address)
 		if err != nil || s.Family != family || s.Scope != "global" {
@@ -253,15 +259,25 @@ func (a ddnsAddresses) own(f config.DDNSFamily, family, keep string) (netip.Addr
 		if s.Temporary || s.Deprecated || s.Tentative || s.DADFailed || s.ValidLifetime == 0 || addr.IsPrivate() {
 			continue
 		}
+		isDHCP := s.PrefixLength == 128 && !s.ManageTempAddr
 		if addr.String() == keep {
-			return addr, ""
+			kept, keptDHCP = addr, isDHCP
 		}
-		best = addr
+		if isDHCP {
+			dhcp = addr
+		} else {
+			slaac = addr
+		}
 	}
-	if !best.IsValid() {
-		return best, "the uplink has no address yet"
+	switch {
+	case kept.IsValid() && (keptDHCP || !dhcp.IsValid()):
+		return kept, ""
+	case dhcp.IsValid():
+		return dhcp, ""
+	case slaac.IsValid():
+		return slaac, ""
 	}
-	return best, ""
+	return netip.Addr{}, "the uplink has no address yet"
 }
 
 // host is a host source's address: its segment's /64, static or delegated, with the interface ID ORed in.

@@ -369,8 +369,8 @@ func TestDDNSNoticeStaysTheSame(t *testing.T) {
 // The published IPv6 address stays while it is stable, whatever the lifetimes do; a new one is the oldest stable.
 func TestDDNSKeepsThePublishedIPv6Address(t *testing.T) {
 	b := newDDNSBench(t)
-	slaac := host.AddressStatus{Family: "ipv6", Address: "2001:4860::5", Scope: "global", ValidLifetime: 8000}
-	dhcp := host.AddressStatus{Family: "ipv6", Address: "2001:4860::1", Scope: "global", ValidLifetime: 7000}
+	slaac := host.AddressStatus{Family: "ipv6", Address: "2001:4860::5", PrefixLength: 64, Scope: "global", ValidLifetime: 8000, ManageTempAddr: true}
+	dhcp := host.AddressStatus{Family: "ipv6", Address: "2001:4860::1", PrefixLength: 128, Scope: "global", ValidLifetime: 7000}
 	// Listed newest first, as the kernel does: the DHCPv6 address is the oldest.
 	b.v6 = []host.AddressStatus{
 		{Family: "ipv6", Address: "2001:4860::7", Scope: "global", Tentative: true, ValidLifetime: 9000},
@@ -564,5 +564,38 @@ func TestDDNSWaitingAndMessageOutcomes(t *testing.T) {
 	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", OK: true, Message: "1 other A record left as it is"})
 	if st, _ := c.status(context.Background()); st.Entries[0].IPv4.Message != "1 other A record left as it is" || st.Entries[0].IPv4.Published != "8.8.8.8" {
 		t.Fatalf("status %+v", st.Entries[0].IPv4)
+	}
+}
+
+// The IPv6 interface source prefers the DHCPv6 address (a /128 networkd marks no mngtmpaddr) over SLAAC ones, and
+// replaces a published SLAAC address once a DHCPv6 one is there; it never swaps one DHCPv6 address for another.
+func TestDDNSPrefersTheDHCPv6Address(t *testing.T) {
+	b := newDDNSBench(t)
+	slaac := host.AddressStatus{Family: "ipv6", Address: "2001:4860::5", PrefixLength: 64, Scope: "global", ValidLifetime: 8000, ManageTempAddr: true}
+	dhcp := host.AddressStatus{Family: "ipv6", Address: "2001:4860::1", PrefixLength: 128, Scope: "global", ValidLifetime: 7000}
+	b.v6 = []host.AddressStatus{slaac} // the router advertisement comes first
+	b.entries[0].IPv4.Publish = false
+	b.entries[0].IPv6 = config.DDNSFamily{Publish: true, Source: "interface", LinkID: ddnsLink, LinkKind: "pppoe"}
+	c := b.coordinator()
+	c.schedule(context.Background())
+	jobs := b.take()
+	if len(jobs) != 1 || jobs[0].IPv6.Address != "2001:4860::5" {
+		t.Fatalf("jobs %+v", jobs)
+	}
+	b.answer(c, jobs[0], nil, &ddns.Outcome{Address: "2001:4860::5", OK: true})
+	// The DHCPv6 lease arrives, listed first as the newest: it replaces the SLAAC address.
+	b.v6 = []host.AddressStatus{dhcp, slaac}
+	b.now = b.now.Add(time.Minute)
+	c.schedule(context.Background())
+	if jobs = b.take(); len(jobs) != 1 || jobs[0].IPv6.Address != "2001:4860::1" {
+		t.Fatalf("jobs %+v", jobs)
+	}
+	b.answer(c, jobs[0], nil, &ddns.Outcome{Address: "2001:4860::1", OK: true})
+	// A second DHCPv6 address does not replace the published one while it stays valid.
+	b.v6 = []host.AddressStatus{{Family: "ipv6", Address: "2001:4860::2", PrefixLength: 128, Scope: "global", ValidLifetime: 7000}, dhcp, slaac}
+	b.now = b.now.Add(time.Minute)
+	c.schedule(context.Background())
+	if jobs = b.take(); len(jobs) != 0 {
+		t.Fatalf("the address flipped: %+v", jobs[0].IPv6)
 	}
 }
