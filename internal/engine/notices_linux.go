@@ -71,6 +71,9 @@ func newNotices(events *bus.Bus, stateDir string, upgrade func(context.Context) 
 		upgrade:  upgrade,
 		disk:     func() (float64, error) { return diskUsed(stateDir) },
 		upnpWait: func(ctx context.Context) (string, error) {
+			// A stalled systemd holds up no other notification for long.
+			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
 			return generation.UPnPWaiting(ctx, func(ctx context.Context, name string, args ...string) ([]byte, error) {
 				return exec.CommandContext(ctx, name, args...).Output()
 			})

@@ -148,6 +148,8 @@ func TestParseUPnPMappings(t *testing.T) {
 }
 
 func TestReadUPnPStatusAndClear(t *testing.T) {
+	upnpConfFile = filepath.Join(t.TempDir(), "miniupnpd.conf") // none: no wait, whatever the host runs
+	t.Cleanup(func() { upnpConfFile = upnpConf })
 	active, answers := false, true
 	var ran []string
 	run := func(_ context.Context, name string, args ...string) ([]byte, error) {
@@ -275,6 +277,14 @@ func TestUPnPListenWaitOnHost(t *testing.T) {
 	if wait, err := UPnPWaiting(t.Context(), run); wait != want || err != nil {
 		t.Fatalf("stopped: %q %v", wait, err)
 	}
+	asked := func() (wait string, err error) {
+		return UPnPWaiting(t.Context(), func(context.Context, string, ...string) ([]byte, error) {
+			return nil, errors.New("systemd was asked")
+		})
+	}
+	if _, err := asked(); err == nil {
+		t.Fatal("a wait not checked against systemd")
+	}
 	active = true
 	if wait, err := UPnPWaiting(t.Context(), run); wait != "" || err != nil {
 		t.Fatalf("running: %q %v", wait, err)
@@ -284,6 +294,10 @@ func TestUPnPListenWaitOnHost(t *testing.T) {
 		t.Fatalf("clear while the addresses differ: %v", err)
 	}
 	write("listening_ip=lo\n# lo serves 127.0.0.1/8\nenable_upnp=yes\n")
+	// Nothing waits: systemd is not asked.
+	if wait, err := asked(); wait != "" || err != nil {
+		t.Fatalf("ready: %q %v", wait, err)
+	}
 	if err := ClearUPnP(t.Context(), run); err == nil {
 		t.Fatal("a failed restart with the addresses in place cleared")
 	}

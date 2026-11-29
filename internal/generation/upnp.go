@@ -244,7 +244,9 @@ func upnpActive(ctx context.Context, run func(ctx context.Context, name string, 
 }
 
 // ClearUPnP restarts a running miniupnpd, which drops every mapping; its clients ask again. A restart its unit holds
-// back for listen addresses (UPnPListenWait) still dropped them: the status says what it waits for.
+// back for listen addresses (UPnPListenWait) still dropped them: the status says what it waits for. Whether it was held
+// back is read after the failure, so an address that lands in between makes the clear fail, and one that differs
+// hides another failure until it matches; both show in the status.
 func ClearUPnP(ctx context.Context, run func(ctx context.Context, name string, args ...string) ([]byte, error)) error {
 	if active, err := upnpActive(ctx, run); err != nil {
 		return err
@@ -277,12 +279,16 @@ func UPnPListenWait() (string, error) {
 	return upnpListenWait(conf, interfaceIPv4), nil
 }
 
-// UPnPWaiting is UPnPListenWait while miniupnpd is stopped, and "" while it runs.
+// UPnPWaiting is UPnPListenWait while miniupnpd is stopped, and "" while it runs; systemd is asked only when it waits.
 func UPnPWaiting(ctx context.Context, run func(ctx context.Context, name string, args ...string) ([]byte, error)) (string, error) {
+	wait, err := UPnPListenWait()
+	if err != nil || wait == "" {
+		return "", err
+	}
 	if active, err := upnpActive(ctx, run); err != nil || active {
 		return "", err
 	}
-	return UPnPListenWait()
+	return wait, nil
 }
 
 var errNoInterface = errors.New("no such interface")
