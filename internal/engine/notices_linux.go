@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os/exec"
 	"strings"
 	"syscall"
 	"time"
@@ -32,13 +33,13 @@ const (
 	upnpKey    = "upnp/listen"
 )
 
-// upnpPatience is how long miniupnpd may wait for a listen address before it is raised: an apply that changes one
-// leaves networkd a moment to put it up.
+// upnpPatience is how long a stopped miniupnpd may wait for its listen addresses before it is raised: an apply that
+// changes one leaves networkd a moment to put it up.
 const upnpPatience = 30 * time.Second
 
 // notices states the engine's notifications: the last apply, when it failed or was rolled back after the last
-// confirmed one, saved settings that wait for upgrade decisions, a filling disk, and miniupnpd kept from starting by a
-// listen interface without its addresses. Each run works all of them out
+// confirmed one, saved settings that wait for upgrade decisions, a filling disk, and a stopped miniupnpd kept from
+// starting by a listen interface without its addresses. Each run works all of them out
 // again and publishes what changed since the last. The first publishes them all, so one lost to a crash comes back,
 // and clears every one that may be raised and is not, since what the layer shows at start may still be behind.
 type notices struct {
@@ -46,7 +47,7 @@ type notices struct {
 	stateDir string
 	upgrade  func(context.Context) (bool, error)
 	disk     func() (float64, error)
-	upnpWait func() (string, error)
+	upnpWait func(context.Context) (string, error)
 	now      func() time.Time
 	// upnpSince is when the runs began to find miniupnpd waiting, zero while it is not.
 	upnpSince time.Time
@@ -69,11 +70,15 @@ func newNotices(events *bus.Bus, stateDir string, upgrade func(context.Context) 
 		stateDir: stateDir,
 		upgrade:  upgrade,
 		disk:     func() (float64, error) { return diskUsed(stateDir) },
-		upnpWait: generation.UPnPListenWait,
-		now:      time.Now,
-		sent:     map[string]notify.Raise{},
-		failing:  map[string]string{},
-		poke:     make(chan struct{}, 1),
+		upnpWait: func(ctx context.Context) (string, error) {
+			return generation.UPnPWaiting(ctx, func(ctx context.Context, name string, args ...string) ([]byte, error) {
+				return exec.CommandContext(ctx, name, args...).Output()
+			})
+		},
+		now:     time.Now,
+		sent:    map[string]notify.Raise{},
+		failing: map[string]string{},
+		poke:    make(chan struct{}, 1),
 	}
 }
 
@@ -152,18 +157,22 @@ func (n *notices) state(ctx context.Context) {
 			want[diskKey] = r
 		}
 	}
-	if wait, err := n.upnpWait(); read("UPnP listen addresses", err, func(k string) bool { return k == upnpKey }) {
-		switch {
-		case wait == "":
+	if wait, err := n.upnpWait(ctx); read("UPnP listen addresses", err, func(k string) bool { return k == upnpKey }) {
+		if wait == "" {
 			n.upnpSince = time.Time{}
-		case n.upnpSince.IsZero():
-			n.upnpSince = n.now()
-		}
-		if wait != "" && n.now().Sub(n.upnpSince) >= upnpPatience {
-			want[upnpKey] = notify.Raise{Key: upnpKey, Severity: notify.Warning,
-				Subject: "UPnP and NAT-PMP wait for a listen address",
-				Detail:  notify.Detail(wait + ". miniupnpd starts once each listen interface has the addresses its segment gives it."),
-				Link:    "/services/upnp", Requires: string(authz.StatusRead)}
+		} else {
+			now := n.now()
+			if n.upnpSince.IsZero() {
+				// Looked at again once the patience is up, so two short waits never add up to a long one.
+				n.upnpSince = now
+				time.AfterFunc(upnpPatience, n.nudge)
+			}
+			if now.Sub(n.upnpSince) >= upnpPatience {
+				want[upnpKey] = notify.Raise{Key: upnpKey, Severity: notify.Warning,
+					Subject: "UPnP and NAT-PMP wait for their listen addresses",
+					Detail:  notify.Detail(wait + ". miniupnpd starts once each listen segment has its configured addresses."),
+					Link:    "/services/upnp", Requires: string(authz.ConfigurationRead)}
+			}
 		}
 	}
 	for k, r := range want {

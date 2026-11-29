@@ -31,7 +31,7 @@ func newNoticeBench(t *testing.T) *noticeBench {
 	b.notices = newNotices(nil, b.dir, func(context.Context) (bool, error) { return b.waiting, b.fail })
 	b.publish = func(r notify.Raise) error { b.said = append(b.said, r); return nil }
 	b.disk = func() (float64, error) { return b.used, b.fail }
-	b.upnpWait = func() (string, error) { return b.upnp, b.fail }
+	b.upnpWait = func(context.Context) (string, error) { return b.upnp, b.fail }
 	b.now = func() time.Time { return b.clock }
 	return b
 }
@@ -213,7 +213,8 @@ func TestNoticesUPnPWait(t *testing.T) {
 	}
 	b.clock = b.clock.Add(upnpPatience)
 	said := b.run(false)
-	if r := said[upnpKey]; r.Severity != notify.Warning || r.Link != "/services/upnp" || r.Detail == "" {
+	if r := said[upnpKey]; r.Severity != notify.Warning || r.Link != "/services/upnp" || r.Requires != "configuration.read" ||
+		r.Detail != "ens19 has 192.0.2.5/24, expected 192.0.2.1/24. miniupnpd starts once each listen segment has its configured addresses." {
 		t.Fatalf("not raised: %v", said)
 	}
 	// An unreadable state keeps it.

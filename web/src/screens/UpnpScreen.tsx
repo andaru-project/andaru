@@ -424,8 +424,8 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
             {!status ? (
               !statusResource.error && <Loader size="sm" aria-label="Loading mappings" />
             ) : !status.serviceActive && status.waiting ? (
-              <Alert color="yellow" role="status" title="Waiting for a listen address">
-                {status.waiting}. miniupnpd starts once each listen interface has the addresses its segment gives it.
+              <Alert color="yellow" role="status" title="Waiting for listen addresses">
+                {status.waiting}. miniupnpd starts once each listen segment has its configured addresses.
               </Alert>
             ) : !status.serviceActive ? (
               <Text size="sm" c="dimmed">miniupnpd is not running. It starts once an enabled UPnP service is applied.</Text>

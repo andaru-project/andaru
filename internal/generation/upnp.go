@@ -82,9 +82,11 @@ type UPnPMapping struct {
 // changes nothing.
 func ReadUPnPStatus(ctx context.Context, run func(ctx context.Context, name string, args ...string) ([]byte, error)) (UPnPStatus, error) {
 	status := UPnPStatus{Mappings: []UPnPMapping{}}
-	if active, err := upnpActive(ctx, run); err != nil {
+	active, err := upnpActive(ctx, run)
+	if err != nil {
 		return status, err
-	} else if !active {
+	}
+	if !active {
 		status.Waiting, err = UPnPListenWait()
 		return status, err
 	}
@@ -241,7 +243,8 @@ func upnpActive(ctx context.Context, run func(ctx context.Context, name string, 
 	return err == nil, nil
 }
 
-// ClearUPnP restarts a running miniupnpd, which drops every mapping; its clients ask again.
+// ClearUPnP restarts a running miniupnpd, which drops every mapping; its clients ask again. A restart its unit holds
+// back for listen addresses (UPnPListenWait) still dropped them: the status says what it waits for.
 func ClearUPnP(ctx context.Context, run func(ctx context.Context, name string, args ...string) ([]byte, error)) error {
 	if active, err := upnpActive(ctx, run); err != nil {
 		return err
@@ -249,16 +252,22 @@ func ClearUPnP(ctx context.Context, run func(ctx context.Context, name string, a
 		return errors.New("miniupnpd is not running")
 	}
 	if _, err := run(ctx, "/usr/bin/systemctl", "restart", upnpUnit); err != nil {
+		if wait, werr := UPnPListenWait(); werr == nil && wait != "" {
+			return nil
+		}
 		return fmt.Errorf("restart miniupnpd: %w", err)
 	}
 	return nil
 }
 
+// upnpConfFile is the file UPnPListenWait reads; tests point it elsewhere.
+var upnpConfFile = upnpConf
+
 // UPnPListenWait says what miniupnpd waits for before it may start, or "" when nothing, also when no file is placed:
 // each listen interface must have exactly the IPv4 addresses its "# <ifname> serves <addresses>" line names. miniupnpd
 // reads an interface's address once, as it starts, so one started too early keeps serving an address that is gone.
 func UPnPListenWait() (string, error) {
-	conf, err := os.ReadFile(upnpConf)
+	conf, err := os.ReadFile(upnpConfFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	}
@@ -268,6 +277,16 @@ func UPnPListenWait() (string, error) {
 	return upnpListenWait(conf, interfaceIPv4), nil
 }
 
+// UPnPWaiting is UPnPListenWait while miniupnpd is stopped, and "" while it runs.
+func UPnPWaiting(ctx context.Context, run func(ctx context.Context, name string, args ...string) ([]byte, error)) (string, error) {
+	if active, err := upnpActive(ctx, run); err != nil || active {
+		return "", err
+	}
+	return UPnPListenWait()
+}
+
+var errNoInterface = errors.New("no such interface")
+
 func upnpListenWait(conf []byte, have func(name string) ([]netip.Prefix, error)) string {
 	var waits []string
 	for line := range strings.SplitSeq(string(conf), "\n") {
@@ -275,36 +294,51 @@ func upnpListenWait(conf []byte, have func(name string) ([]netip.Prefix, error))
 		if strings.HasPrefix(line, "enable_upnp=") {
 			break
 		}
-		name, list, ok := strings.Cut(strings.TrimPrefix(line, "# "), " serves ")
-		if !ok || !strings.HasPrefix(line, "# ") {
+		rest, ok := strings.CutPrefix(line, "# ")
+		if !ok {
+			continue
+		}
+		name, list, ok := strings.Cut(rest, " serves ")
+		if !ok {
 			continue
 		}
 		var want []netip.Prefix
 		for _, a := range strings.Fields(list) {
-			if p, err := netip.ParsePrefix(a); err == nil {
-				want = append(want, p)
+			p, err := netip.ParsePrefix(a)
+			if err != nil {
+				want = nil
+				break
 			}
+			want = append(want, p)
 		}
 		got, err := have(name)
 		switch {
+		case len(want) == 0:
+			waits = append(waits, fmt.Sprintf("miniupnpd's file names no valid address for interface %s", name))
+		case errors.Is(err, errNoInterface):
+			waits = append(waits, fmt.Sprintf("Interface %s is missing (expected %s)", name, prefixList(want)))
 		case err != nil:
-			waits = append(waits, fmt.Sprintf("%s cannot be read: %v", name, err))
+			waits = append(waits, fmt.Sprintf("Interface %s's addresses cannot be read (%v)", name, err))
 		case len(got) == 0:
-			waits = append(waits, fmt.Sprintf("%s has no IPv4 address yet, expected %s", name, prefixList(want)))
-		case !slices.Equal(sortedPrefixes(got), sortedPrefixes(want)):
-			waits = append(waits, fmt.Sprintf("%s has %s, expected %s", name, prefixList(got), prefixList(want)))
+			waits = append(waits, fmt.Sprintf("Interface %s has no IPv4 address (expected %s)", name, prefixList(want)))
+		case !slices.Equal(slices.SortedFunc(slices.Values(got), netip.Prefix.Compare), slices.SortedFunc(slices.Values(want), netip.Prefix.Compare)):
+			waits = append(waits, fmt.Sprintf("Interface %s has %s (expected %s)", name, prefixList(got), prefixList(want)))
 		}
 	}
-	return strings.Join(waits, "; ")
+	return strings.Join(waits, ". ")
 }
 
 // interfaceIPv4 lists the IPv4 addresses an interface has, with their prefix lengths.
 func interfaceIPv4(name string) ([]netip.Prefix, error) {
-	iface, err := net.InterfaceByName(name)
+	ifaces, err := net.Interfaces()
 	if err != nil {
 		return nil, err
 	}
-	addrs, err := iface.Addrs()
+	i := slices.IndexFunc(ifaces, func(f net.Interface) bool { return f.Name == name })
+	if i < 0 {
+		return nil, errNoInterface
+	}
+	addrs, err := ifaces[i].Addrs()
 	if err != nil {
 		return nil, err
 	}
@@ -312,17 +346,14 @@ func interfaceIPv4(name string) ([]netip.Prefix, error) {
 	for _, a := range addrs {
 		if n, ok := a.(*net.IPNet); ok {
 			ip, ok := netip.AddrFromSlice(n.IP)
+			ip = ip.Unmap()
 			ones, _ := n.Mask.Size()
-			if ok && ip.Unmap().Is4() {
-				out = append(out, netip.PrefixFrom(ip.Unmap(), ones))
+			if ok && ip.Is4() {
+				out = append(out, netip.PrefixFrom(ip, ones))
 			}
 		}
 	}
 	return out, nil
-}
-
-func sortedPrefixes(ps []netip.Prefix) []netip.Prefix {
-	return slices.SortedFunc(slices.Values(ps), func(a, b netip.Prefix) int { return strings.Compare(a.String(), b.String()) })
 }
 
 func prefixList(ps []netip.Prefix) string {
@@ -330,5 +361,5 @@ func prefixList(ps []netip.Prefix) string {
 	for i, p := range ps {
 		out[i] = p.String()
 	}
-	return strings.Join(out, " ")
+	return strings.Join(out, ", ")
 }

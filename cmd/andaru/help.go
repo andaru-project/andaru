@@ -103,8 +103,8 @@ Verbs:
   ipsec-ctl A C        Initiate or terminate (A) IPsec connection C (ips_...)
   upnp-status F        Write miniupnpd's state and its port mappings into file F
   upnp-ctl clear       Restart miniupnpd, dropping every port mapping
-  upnp-ready           Fail until each UPnP listen interface has exactly the
-                       addresses miniupnpd's file names for it
+  upnp-ready           Check that each UPnP listen interface has exactly the
+                       IPv4 addresses listed for it in miniupnpd's file
   openvpn-status F     Write the OpenVPN instances' state and connected clients
                        into file F
   openvpn-ctl disconnect I C
