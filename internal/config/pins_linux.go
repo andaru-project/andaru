@@ -95,12 +95,16 @@ func (s *Store) AddonCatalogAt(ctx context.Context, version Version) (cat *addon
 	return
 }
 
-// AddonPinsAt are the digests the pins of the saved head and of versions name.
+// AddonPinsAt are the digests the pins of the saved head and of versions name. A version the store does not hold, or
+// that does not parse, names none.
 func (s *Store) AddonPinsAt(ctx context.Context, versions []Version) (digests map[string]bool, err error) {
 	digests = map[string]bool{}
 	err = s.withConfig(ctx, func(ctx context.Context, conn *sql.Conn) error {
 		for _, v := range append([]Version{""}, versions...) {
 			n, e := versionNumber(ctx, conn, v)
+			if f := (*Fault)(nil); v != "" && errors.As(e, &f) && (f.Code == "NOT_FOUND" || f.Code == "INVALID_REQUEST") {
+				continue
+			}
 			if e != nil {
 				return e
 			}

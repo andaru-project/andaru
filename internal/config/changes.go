@@ -887,6 +887,9 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 	}
 	d = validated
 	if catalog != nil {
+		if pinErrs := checkUnavailablePins(catalog, &current.Config, &d, writes); len(pinErrs) > 0 {
+			return empty, rebaseValidation(validationError(pinErrs), &d, origins, input)
+		}
 		if catErrs := validateAddonsAgainstCatalog(catalog, &d, writes, managementHosts); len(catErrs) > 0 {
 			return empty, rebaseValidation(validationError(catErrs), &d, origins, input)
 		}

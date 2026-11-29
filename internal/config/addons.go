@@ -220,6 +220,46 @@ func validateAddons(d *declaration) []FieldError {
 // validateAddonsAgainstCatalog validates every written add-on entry against its catalog manifest,
 // materializes declared setting defaults onto d.Addons, and checks WebUI origin separation across all
 // configured add-ons so later management/DNS changes cannot expose Andaru's session cookie.
+// checkUnavailablePins refuses every write of an add-on whose pin does not load except the one that disables it and
+// changes nothing else; deleting it is no write. A disabling write may leave out settings the saved entry holds (its
+// defaults, which a manifest that does not load cannot supply again); the saved entry, disabled, is what it saves. An
+// update pins the catalog's entry again (Changes.UpdateAddon).
+func checkUnavailablePins(cat *addon.Catalog, before, after *declaration, written map[objectKey][]byte) []FieldError {
+	var out []FieldError
+	for i, a := range after.Addons {
+		if _, ok := written[objectKey{"addons", a.ID}]; !ok || !cat.PinUnavailable(a.ID) {
+			continue
+		}
+		j := slices.IndexFunc(before.Addons, func(b addonConfig) bool { return b.ID == a.ID })
+		if j >= 0 && !a.Enabled && onlyDisables(before.Addons[j], a) {
+			after.Addons[i] = before.Addons[j]
+			after.Addons[i].Enabled = false
+			continue
+		}
+		out = append(out, FieldError{Path: fmt.Sprintf("/addons/%d/id", i), Message: fmt.Sprintf("The pinned manifest of add-on %q does not load; review its update on System, Add-ons, and save it, or disable the add-on.", a.ID)})
+	}
+	return out
+}
+
+// onlyDisables reports whether entry, a disabling write, keeps saved's interfaces, bus grants and every setting it
+// names.
+func onlyDisables(saved, entry addonConfig) bool {
+	same := func(x, y any) bool {
+		a, errA := canonical(x)
+		b, errB := canonical(y)
+		return errA == nil && errB == nil && string(a) == string(b)
+	}
+	if !same(saved.Interfaces, entry.Interfaces) || !same(saved.BusGrants, entry.BusGrants) {
+		return false
+	}
+	for k, v := range entry.Settings {
+		if was, ok := saved.Settings[k]; !ok || !same(was, v) {
+			return false
+		}
+	}
+	return true
+}
+
 func validateAddonsAgainstCatalog(cat *addon.Catalog, d *declaration, written map[objectKey][]byte, managementHosts []string) []FieldError {
 	if cat == nil || len(d.Addons) == 0 {
 		return nil
@@ -248,12 +288,9 @@ func validateAddonsAgainstCatalog(cat *addon.Catalog, d *declaration, written ma
 				bad(p+"/id", fmt.Sprintf("Add-on %q is not in the catalog.", a.ID))
 				continue
 			}
-			// Its settings cannot be checked against a manifest that does not load: it may only be disabled (or
-			// deleted) until an update pins the catalog's entry again.
+			// Its settings cannot be checked against a manifest that does not load: checkUnavailablePins allows only
+			// disabling it.
 			if wasWritten && cat.PinUnavailable(a.ID) {
-				if a.Enabled {
-					bad(p+"/id", fmt.Sprintf("The pinned manifest of add-on %q does not load; review its update on System, Add-ons, and save it, or disable the add-on.", a.ID))
-				}
 				continue
 			}
 			// Validate settings and materialize defaults.

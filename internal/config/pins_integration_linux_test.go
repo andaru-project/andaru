@@ -127,8 +127,9 @@ func TestAddonPins(t *testing.T) {
 	if _, err := store.AddonCatalogAt(ctx, "999"); err == nil || !strings.Contains(err.Error(), "NOT_FOUND") {
 		t.Fatalf("unknown version: %v", err)
 	}
-	if _, err := store.AddonPinsAt(ctx, []Version{"999"}); err == nil || !strings.Contains(err.Error(), "NOT_FOUND") {
-		t.Fatalf("unknown retained version: %v", err)
+	// A retained version the store does not hold, or cannot parse, names no pins.
+	if digests, err := store.AddonPinsAt(ctx, []Version{"999", "x"}); err != nil || len(digests) != 1 {
+		t.Fatalf("unknown retained versions: %v %v", digests, err)
 	}
 
 	// Every saved version keeps its pin, so it stays restorable with its exact manifest.
@@ -159,13 +160,20 @@ func TestAddonPins(t *testing.T) {
 	if err := replace("gw4", ""); err == nil || !strings.Contains(err.Error(), "VALIDATION_FAILED") {
 		t.Fatalf("settings save with a broken pin: %v", err)
 	}
-	// It can still be disabled, as the render finding advises, but not enabled again without the update.
+	// It can still be disabled, as the render finding advises, but only with nothing else changed, and not enabled
+	// again without the update.
 	enabled = "false"
-	if err := replace("gw4", ""); err != nil {
+	if err := replace("gw4", ""); err == nil || !strings.Contains(err.Error(), "VALIDATION_FAILED") {
+		t.Fatalf("disable with changed settings and a broken pin: %v", err)
+	}
+	if err := replace("gw3", ""); err != nil {
 		t.Fatalf("disable with a broken pin: %v", err)
 	}
+	if view, _, err := store.Get(ctx, "addons", id); err != nil || !strings.Contains(string(view.Value), `"acceptRoutes":false`) || !strings.Contains(string(view.Value), `"enabled":false`) {
+		t.Fatalf("disabled entry keeps its saved settings: %s %v", view.Value, err)
+	}
 	enabled = "true"
-	if err := replace("gw4", ""); err == nil || !strings.Contains(err.Error(), "VALIDATION_FAILED") {
+	if err := replace("gw3", ""); err == nil || !strings.Contains(err.Error(), "VALIDATION_FAILED") {
 		t.Fatalf("enable with a broken pin: %v", err)
 	}
 	if err := replace("gw4", m2.Digest()); err != nil {
@@ -173,6 +181,22 @@ func TestAddonPins(t *testing.T) {
 	}
 	if repinned, _ := store.AddonCatalogAt(ctx, ""); repinned.PinUnavailable(id) {
 		t.Fatal("update did not pin the entry again")
+	}
+
+	// With its pin gone again, the add-on can still be deleted.
+	if err := os.RemoveAll(filepath.Join(addon.PinDir(store.StateDir()), m2.Digest())); err != nil {
+		t.Fatal(err)
+	}
+	_, version, err := store.Get(ctx, "addons", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	del, err := ObjectChange("delete", "addons", id, &version, nil)
+	if err == nil {
+		_, err = store.Save(ctx, actor, del)
+	}
+	if err != nil {
+		t.Fatalf("delete with a broken pin: %v", err)
 	}
 }
 
