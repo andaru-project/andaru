@@ -165,7 +165,9 @@ const storedSecrets = (d: DdnsDraft, saved?: DdnsEntry): Record<string, SecretVi
 
 // A family turned off keeps its source and the rest, so turning it back on restores them.
 function familyPayload(f: DdnsFamilyDraft): DdnsFamily {
-  const out: DdnsFamily = { publish: f.publish, source: f.source, ...(f.segment ? { segment: f.segment } : {}) };
+  // An off family keeps its source but not its segment: the engine checks a stored segment exists, and the editor
+  // shows none to clear while the family is off.
+  const out: DdnsFamily = { publish: f.publish, source: f.source, ...(f.publish && f.segment ? { segment: f.segment } : {}) };
   const service = f.check === 'url' ? f.checkUrl.trim() : f.check;
   if (f.source === 'check' && f.check !== 'builtin' && service) out.service = service;
   if (f.source === 'host' && f.interfaceId.trim()) out.interfaceId = f.interfaceId.trim();
@@ -211,10 +213,10 @@ export function ddnsPayload(d: DdnsDraft, saved?: DdnsEntry): DdnsEntryWrite {
   const stored = storedSecrets(d, saved);
   const secrets: NonNullable<DdnsEntryWrite['secrets']> = {};
   for (const name of ddnsSecretNames(d)) {
-    // Trimmed only to tell blank: the value is sent as typed.
-    const typed = d.secrets[name] ?? '';
+    // Trimmed: a pasted token's stray space would fail authentication with no sign of why.
+    const typed = (d.secrets[name] ?? '').trim();
     const existing = all[name];
-    if (typed.trim()) {
+    if (typed) {
       secrets[name] = { secret: existing?.secret || newSecretName(`ddns_${name}`), set: typed, expectedVersion: existing?.version || '0' } satisfies SecretWrite;
     } else if (stored[name]) secrets[name] = {};
   }

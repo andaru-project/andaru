@@ -1,6 +1,6 @@
 import {
   Alert, Badge, Button, Drawer, Fieldset, Group, Input, Modal, NativeSelect, PasswordInput, ScrollArea, SegmentedControl, Select, Stack, Switch, Table, Text,
-  Textarea, TextInput, Title,
+  Textarea, TextInput, Title, Tooltip, VisuallyHidden,
 } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, reportError, saveFailure } from '../api';
@@ -39,14 +39,14 @@ function PrivateUplinkWarning() {
   return <Alert color="yellow" role="status" title="Private address">{privateAddressHelp}</Alert>;
 }
 
-function FamilyCell({ publish, status, entry, timeZone }: { publish: boolean; status: DdnsFamilyStatus | null | undefined; entry?: DdnsEntryStatus; timeZone: string }) {
+function FamilyCell({ name, publish, status, entry, timeZone }: { name: string; publish: boolean; status: DdnsFamilyStatus | null | undefined; entry?: DdnsEntryStatus; timeZone: string }) {
   const badge = familyBadge(publish, entry, status);
   const address = status?.published ?? status?.current;
   const note = status?.error ?? status?.waiting ?? status?.message;
   return (
     <Stack gap={2}>
       <Group gap="xs" wrap="wrap">
-        <Badge size="sm" variant="light" color={badge.color}>{badge.label}</Badge>
+        <Badge size="sm" variant="light" color={badge.color}><VisuallyHidden>{name} </VisuallyHidden>{badge.label}</Badge>
         {address && <Text size="sm" ff="monospace">{address}</Text>}
       </Group>
       {status?.current && status.published && status.current !== status.published && <Text size="xs" c="dimmed" ff="monospace">Current: {status.current}</Text>}
@@ -175,10 +175,14 @@ export function DdnsScreen({ api, session, onSaved, onSessionLost }: DdnsScreenP
                           {st?.nextTry && <Text size="xs" c="dimmed" className="tabular">Next try: {formatTimestamp(st.nextTry, timeZone)}</Text>}
                         </Table.Td>
                         <Table.Td data-label="IPv4">
-                          <FamilyCell publish={entry.ipv4.publish} status={st?.ipv4} entry={st} timeZone={timeZone} />
-                          {privateV4 && <Badge size="sm" variant="light" color="yellow" mt={4} title={privateAddressHelp}>Private address</Badge>}
+                          <FamilyCell name="IPv4" publish={entry.ipv4.publish} status={st?.ipv4} entry={st} timeZone={timeZone} />
+                          {privateV4 && (
+                            <Tooltip label={privateAddressHelp} multiline w={260} events={{ hover: true, focus: true, touch: true }}>
+                              <Badge size="sm" variant="light" color="yellow" mt={4} tabIndex={0}>Private address<VisuallyHidden>: {privateAddressHelp}</VisuallyHidden></Badge>
+                            </Tooltip>
+                          )}
                         </Table.Td>
-                        <Table.Td data-label="IPv6"><FamilyCell publish={entry.ipv6.publish} status={st?.ipv6} entry={st} timeZone={timeZone} /></Table.Td>
+                        <Table.Td data-label="IPv6"><FamilyCell name="IPv6" publish={entry.ipv6.publish} status={st?.ipv6} entry={st} timeZone={timeZone} /></Table.Td>
                         {canWrite && (
                           <Table.Td data-label="Actions">
                             <Group gap="xs" wrap="wrap">

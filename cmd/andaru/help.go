@@ -183,8 +183,8 @@ collection ddns.
 Commands:
   update  Send entry ID's addresses now; this also lifts the hold a
           provider's refusal put on the entry. Within 10 seconds of the
-          entry's last update the engine refuses with RATE_LIMITED and says
-          how long to wait
+          last update asked for the entry, the engine refuses with
+          RATE_LIMITED and says how long to wait
 `},
 	{"openapi", "Print the engine API's OpenAPI description",
 		"usage: andaru ctl openapi\n", ""},

@@ -102,29 +102,31 @@ describe('ddnsEdit', () => {
     expect(ddnsPayload(ddnsDraftOf(home, snapshot.value.segments, snapshot.value.links), home)).toEqual({ ...home, id: undefined, secrets: { apiToken: {} } });
     // A family turned off keeps the source and segment its draft holds.
     expect(ddnsPayload(ddnsDraftOf(duck, snapshot.value.segments, snapshot.value.links), duck))
-      .toEqual({ ...duck, id: undefined, ipv6: { publish: false, source: 'interface', segment: 'seg_wan' }, secrets: { token: {} } });
+      .toEqual({ ...duck, id: undefined, ipv6: { publish: false, source: 'interface' }, secrets: { token: {} } });
   });
 
   it('round-trips a description, forceAfter and an RFC 2136 port', () => {
     const rfc: DdnsEntry = {
       id: 'ddn_4', name: 'ns', description: 'At the office', enabled: true, provider: 'rfc2136', hostname: 'home.example.com', forceAfter: 30,
-      ipv4: { publish: true, source: 'interface', segment: 'seg_wan' }, ipv6: { publish: false, source: 'interface', segment: 'seg_wan' },
+      ipv4: { publish: true, source: 'interface', segment: 'seg_wan' }, ipv6: { publish: false, source: 'interface' },
       settings: { server: 'ns1.example.com', port: 5353, zone: 'example.com', keyName: 'ddns', algorithm: 'hmac-sha512', ttl: 60 },
       secrets: { tsigKey: token },
     };
     expect(ddnsPayload(draftOf(rfc), rfc)).toEqual({ ...rfc, id: undefined, secrets: { tsigKey: {} } });
   });
 
-  it('keeps a family turned off, and restores it turned back on', () => {
+  // The segment goes: the engine checks a stored one exists, and an off family shows none to clear.
+  it('keeps a family turned off without its segment, and restores the rest turned back on', () => {
     const off = ddnsPayload({ ...draftOf(home), ipv6: { ...draftOf(home).ipv6, publish: false } }, home);
-    expect(off.ipv6).toEqual({ publish: false, source: 'host', segment: 'seg_lan', interfaceId: '::10' });
+    expect(off.ipv6).toEqual({ publish: false, source: 'host', interfaceId: '::10' });
     const back = draftOf({ ...home, ipv6: off.ipv6 });
-    expect(ddnsPayload({ ...back, ipv6: { ...back.ipv6, publish: true } }, home).ipv6).toEqual(home.ipv6);
+    expect(back.ipv6).toMatchObject({ source: 'host', interfaceId: '::10' });
   });
 
-  it('sends a secret as typed, and needs one that is not stored or does not resolve', () => {
+  // Trimmed: a pasted token's stray space would fail authentication with no sign of why.
+  it('sends a secret trimmed, and needs one that is not stored or does not resolve', () => {
     const typed = ddnsPayload({ ...draftOf(home), secrets: { apiToken: '  tok en ' } }, home);
-    expect(typed.secrets).toEqual({ apiToken: { secret: token.secret, set: '  tok en ', expectedVersion: '2' } });
+    expect(typed.secrets).toEqual({ apiToken: { secret: token.secret, set: 'tok en', expectedVersion: '2' } });
     expect(ddnsPayload({ ...draftOf(home), secrets: { apiToken: '   ' } }, home).secrets).toEqual({ apiToken: {} });
 
     expect(checkDdns({ ...draftOf(), name: 'n', hostname: 'h.example.com' }).get('secrets/apiToken')).toBe('Enter this secret.');
@@ -237,7 +239,8 @@ describe('DdnsScreen', () => {
     expect(within(cell(homeRow, 'IPv6')).getByText('Updating')).toBeInTheDocument();
     expect(within(duckRow).getByText('Paused')).toBeInTheDocument();
     expect(within(cell(duckRow, 'IPv4')).getByText('Waiting')).toBeInTheDocument();
-    expect(within(cell(duckRow, 'IPv4')).getByText('Private address').closest('[title]')).toHaveAttribute('title', expect.stringMatching(/^Inbound IPv4 may not reach the box/));
+    // The explanation is in the badge for screen readers, and in a tooltip that also opens on a tap.
+    expect(within(cell(duckRow, 'IPv4')).getByText(/^Private address/)).toHaveTextContent(/Private address: Inbound IPv4 may not reach the box/);
     expect(within(cell(homeRow, 'IPv4')).queryByText('Private address')).not.toBeInTheDocument();
     await waitFor(() => expect(interval).toHaveBeenCalledWith(expect.any(Function), 3_000));
   });
