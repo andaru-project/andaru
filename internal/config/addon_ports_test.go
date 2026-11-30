@@ -119,6 +119,25 @@ func TestAddonPortsBesideTheWebInterface(t *testing.T) {
 	}
 }
 
+// A disabled add-on may keep a port on a disabled WireGuard interface, so disabling the interface is not refused; a
+// name with a leading zero is no range's variable; a port two others collide with hears of it once.
+func TestAddonPortsEdges(t *testing.T) {
+	d := portsDeclaration()
+	d.VPN.WireGuard[0].Enabled = false
+	d.Addons[0].Enabled = false
+	d.Addons[1].Ports = append(d.Addons[1].Ports, addonPort{Name: "rtp_010000", Protocol: "tcp", Port: 8000, Interfaces: []string{"seg_wan"}})
+	if got := portErrors(d); got != "" {
+		t.Fatalf("unexpected errors:\n%s", got)
+	}
+	d = portsDeclaration()
+	for _, name := range []string{"b", "c"} {
+		d.Addons[1].Ports = append(d.Addons[1].Ports, addonPort{Name: name, Protocol: "udp", Port: 443, Interfaces: []string{"wg_1"}})
+	}
+	if got := portErrors(d); strings.Count(got, "/addons/0/ports/1/port:") != 1 {
+		t.Fatalf("errors:\n%s", got)
+	}
+}
+
 // Only enabled add-ons hold their ports; a disabled one's are checked when it is enabled.
 func TestAddonPortsOfDisabledAddons(t *testing.T) {
 	d := portsDeclaration()

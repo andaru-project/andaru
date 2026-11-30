@@ -674,6 +674,7 @@ func TestManifestPorts(t *testing.T) {
 		{`{ "fixed": [{ "name": "web", "protocol": "tcp", "port": 80 }, { "name": "web", "protocol": "udp", "port": 80 }] }`, "/ports/fixed/1/name"},
 		{`{ "fixed": [{ "name": "web", "protocol": "tcp", "port": 80, "title": "Web" }] }`, "/ports/fixed/0/title"},
 		{`{ "userDefined": false }`, "/ports: a ports section needs fixed ports or userDefined"},
+		{`{ "fixed": [{ "name": "rtp", "protocol": "udp", "port": 10000, "lastPort": 10010 }, { "name": "rtp_10000", "protocol": "tcp", "port": 80 }] }`, "/ports/fixed/1/name: port name is a per-port variable of range rtp"},
 	} {
 		if _, err := ParseManifest([]byte(withPorts(tc.ports))); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: error %v, want %s", tc.ports, err, tc.want)

@@ -55,8 +55,8 @@ systemd units per add-on into the generation, in place of today's `.container` f
     `sys-subsystem-net-devices-<interface>.device.d/andaru-addon-<slug>.conf`, holds `Wants=` the service, so a link that
     appears later, such as a PPPoE session, starts the add-on with its sockets when it comes up. An add-on stopped by
     hand therefore starts again when one of its interfaces appears, as after a reboot. While an interface is down, the
-    add-on waits for it, and an apply does not count that as a failure: its verification passes an add-on whose start
-    waits on an inactive device.
+    add-on waits for it, and an apply does not count that as a failure: its verification passes an add-on that, when
+    verification ends, still waits on an inactive device. An enabled add-on needs its WireGuard interfaces enabled.
   - Each socket unit is `PartOf=` the service, so stopping or restarting the add-on does the same to its sockets, and
     carries the service's four safe-mode `Condition*` lines, so safe mode and the boot hold keep the ports closed too.
   - **Descriptor order (lab, slice 2):** systemd passes each unit's descriptors in its `Listen` lines' order, but the units

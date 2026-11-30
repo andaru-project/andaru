@@ -1,5 +1,5 @@
 import { Badge, Button, Card, Group, MultiSelect, NumberInput, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
-import { newPortDraft, type PortChoice, type PortDraft } from '../addonPorts';
+import { isAddress, newPortDraft, type PortChoice, type PortDraft } from '../addonPorts';
 import type { AddonPortsSpec } from '../types';
 
 const protocolOptions = [
@@ -39,8 +39,8 @@ export function AddonPortsEditor({ spec, drafts, interfaces, addresses, errors, 
       {drafts.map((d, i) => {
         const title = d.name || String(i + 1);
         // A port listens on interfaces or on addresses: once one is chosen, the other group is closed.
-        const onAddresses = d.places.some((p) => addresses.some((c) => c.value === p));
-        const onInterfaces = d.places.some((p) => !addresses.some((c) => c.value === p));
+        const onAddresses = d.places.some(isAddress);
+        const onInterfaces = d.places.some((p) => !isAddress(p));
         const choices = [
           { group: 'Interfaces', items: interfaces.map((c) => ({ ...c, disabled: onAddresses })) },
           { group: 'Addresses', items: addresses.map((c) => ({ ...c, disabled: onInterfaces })) },

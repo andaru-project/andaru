@@ -45,10 +45,12 @@ export function newPortDraft(): PortDraft {
   return { key: newKey(), fixed: false, name: '', protocol: 'tcp', port: '', lastPort: '', places: [] };
 }
 
-// buildPortsPayload is the entry's ports, each place an address when addresses has it, else an interface (one no longer
-// offered stays one, for the engine to refuse). A fixed port without places is left out, so the engine says it needs
-// them; rows[n] is the draft the n-th port came from.
-export function buildPortsPayload(drafts: PortDraft[], addresses: PortChoice[]): { ports: AddonSavedPort[]; rows: number[]; errors: Map<string, string> } {
+// isAddress tells a place that is an IP address from an interface ID, whether or not it is still offered.
+export const isAddress = (place: string) => /^[0-9a-fA-F:.]+$/.test(place) && /[.:]/.test(place);
+
+// buildPortsPayload is the entry's ports, each place an address or an interface. A fixed port without places is left
+// out, so the engine says it needs them; rows[n] is the draft the n-th port came from.
+export function buildPortsPayload(drafts: PortDraft[]): { ports: AddonSavedPort[]; rows: number[]; errors: Map<string, string> } {
   const errors = new Map<string, string>();
   const ports: AddonSavedPort[] = [];
   const rows: number[] = [];
@@ -56,8 +58,8 @@ export function buildPortsPayload(drafts: PortDraft[], addresses: PortChoice[]):
     if (!d.fixed && !d.name.trim()) errors.set(`ports/${i}/name`, 'Enter a name.');
     if (d.port === '') errors.set(`ports/${i}/port`, 'Enter a port.');
     if (d.fixed && d.places.length === 0) return;
-    const onAddresses = d.places.filter((p) => addresses.some((c) => c.value === p));
-    const onInterfaces = d.places.filter((p) => !onAddresses.includes(p));
+    const onAddresses = d.places.filter(isAddress);
+    const onInterfaces = d.places.filter((p) => !isAddress(p));
     rows.push(i);
     ports.push({
       name: d.name.trim(),
@@ -84,7 +86,7 @@ export function portErrorPointer(path: string, rows: number[]): string {
 export function listenChoices(segments: Segment[], wireguards: WireGuardInterface[], virtuals: VirtualAddress[]) {
   const interfaces: PortChoice[] = [
     ...segments.map((s) => ({ value: s.id, label: s.name })),
-    ...wireguards.map((w) => ({ value: w.id, label: w.name })),
+    ...wireguards.filter((w) => w.enabled).map((w) => ({ value: w.id, label: w.name })),
   ];
   const addresses: PortChoice[] = [];
   const add = (cidr: string, where: string) => {

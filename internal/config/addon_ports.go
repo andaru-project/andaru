@@ -19,17 +19,15 @@ func (p addonPort) last() int { return max(p.Port, p.LastPort) }
 // sockets is how many sockets the port takes.
 func (p addonPort) sockets() int { return (p.last() - p.Port + 1) * (len(p.Interfaces) + len(p.Addresses)) }
 
-// addonListenInterfaces are what an add-on's port may listen on by interface: segments and enabled WireGuard
-// interfaces.
+// addonListenInterfaces are what an add-on's port may listen on by interface, by whether they are up: segments, and
+// WireGuard interfaces, which only an enabled one is.
 func addonListenInterfaces(d *declaration) map[string]bool {
 	ids := map[string]bool{}
 	for _, s := range d.Segments {
 		ids[s.ID] = true
 	}
 	for _, w := range d.VPN.WireGuard {
-		if w.Enabled { // a disabled one has no interface to bind to
-			ids[w.ID] = true
-		}
+		ids[w.ID] = w.Enabled
 	}
 	return ids
 }
@@ -77,7 +75,7 @@ func validateAddonPortShapes(d *declaration, i int, bad func(string, string)) {
 		// ANDARU_PORT_<NAME>_<port> of a range must not be another port's ANDARU_PORT_<NAME>.
 		for _, other := range a.Ports {
 			if rest, ok := strings.CutPrefix(port.Name, other.Name+"_"); ok && other.LastPort != 0 {
-				if n, err := strconv.Atoi(rest); err == nil && n >= other.Port && n <= other.last() {
+				if n, err := strconv.Atoi(rest); err == nil && strconv.Itoa(n) == rest && n >= other.Port && n <= other.last() {
 					bad(p+"/name", "Port "+other.Name+"'s range already uses this name; choose another.")
 				}
 			}
@@ -98,7 +96,8 @@ func validateAddonPortShapes(d *declaration, i int, bad func(string, string)) {
 			bad(p, "A port listens on interfaces or on addresses, not both.")
 		}
 		for k, id := range port.Interfaces {
-			if !ifaces[id] {
+			// A disabled add-on may keep a port on a disabled WireGuard interface; an enabled one needs it up.
+			if up, known := ifaces[id]; !known || !up && a.Enabled {
 				bad(fmt.Sprintf("%s/interfaces/%d", p, k), "Expected a segment or an enabled WireGuard interface.")
 			} else if slices.Contains(port.Interfaces[:k], id) {
 				bad(fmt.Sprintf("%s/interfaces/%d", p, k), "This interface is listed twice.")
@@ -258,6 +257,13 @@ func validateAddonPortConflicts(d *declaration, bad func(string, string)) {
 		return fmt.Sprintf("%s by port %s of %s.", msg, b.port.Name, d.Addons[b.addon].ID)
 	}
 	var seen []held
+	reported := map[string]bool{}
+	report := func(h held, msg string) {
+		if !reported[path(h)] {
+			reported[path(h)] = true
+			bad(path(h), msg)
+		}
+	}
 	listeners := hostListeners(d)
 	for i, a := range d.Addons {
 		if !a.Enabled || !a.installed() {
@@ -266,12 +272,12 @@ func validateAddonPortConflicts(d *declaration, bad func(string, string)) {
 		for j, port := range a.Ports {
 			cur := held{i, j, port}
 			if msg := hostConflict(listeners, port); msg != "" {
-				bad(path(cur), msg)
+				report(cur, msg)
 			} else {
 				for _, h := range seen {
 					if at, ok := collision(h.port, port); ok {
-						bad(path(cur), takenBy(cur, h, at))
-						bad(path(h), takenBy(h, cur, at))
+						report(cur, takenBy(cur, h, at))
+						report(h, takenBy(h, cur, at))
 						break
 					}
 				}

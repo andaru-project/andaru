@@ -470,7 +470,10 @@ func (r Realizer) waitAddonReady(ctx context.Context, spec addonHealthSpec, poll
 	unit := addonUnitName(spec.slug)
 	startedAt := time.Now()
 	lastReason := "add-on " + spec.slug + " did not become ready"
+	// waiting is whether, at the last poll, it was down with one of its interfaces: a PPPoE session not up yet.
+	waiting := false
 	for {
+		waiting = false
 		out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "-p", "ActiveState", "--value", unit)
 		if err != nil {
 			lastReason = fmt.Sprintf("add-on %s unit status failed: %v", spec.slug, err)
@@ -513,17 +516,20 @@ func (r Realizer) waitAddonReady(ctx context.Context, spec addonHealthSpec, poll
 				}
 			default:
 				lastReason = fmt.Sprintf("add-on %s is %s", spec.slug, state)
-				// One of its interfaces is down, as a PPPoE session may be: it starts when the interface comes up
-				// (the device's drop-in wants it), and an apply meanwhile is not refused for it.
+				// One of its interfaces may be down, as a PPPoE session may be: it starts when the interface comes up
+				// (the device's drop-in wants it). One still down when verification ends does not refuse the apply.
 				for _, dev := range spec.devices {
 					if out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "-p", "ActiveState", "--value", dev); err == nil && strings.TrimSpace(string(out)) != "active" {
-						return ""
+						waiting = true
 					}
 				}
 			}
 		}
 		select {
 		case <-ctx.Done():
+			if waiting {
+				return ""
+			}
 			return "not verified in time: " + lastReason
 		case <-time.After(poll):
 		}

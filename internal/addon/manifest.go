@@ -930,6 +930,14 @@ func validateManifest(m *Manifest) []FieldError {
 				bad(p+"/name", "duplicate port name")
 			}
 			names[port.Name] = true
+			// ANDARU_PORT_<NAME>_<port> of a range must not be another port's ANDARU_PORT_<NAME>.
+			for _, other := range m.Ports.Fixed {
+				if rest, ok := strings.CutPrefix(port.Name, other.Name+"_"); ok && other.LastPort != 0 {
+					if n, err := strconv.Atoi(rest); err == nil && strconv.Itoa(n) == rest && n >= other.Port && n <= other.LastPort {
+						bad(p+"/name", "port name is a per-port variable of range "+other.Name)
+					}
+				}
+			}
 		}
 	}
 
