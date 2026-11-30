@@ -1,6 +1,6 @@
-# Native add-ons, slice 1: richer settings, and the HAProxy add-on
+# Richer add-ons, slice 1: settings pages, and the HAProxy add-on
 
-**Spec:** [2026-11-30-native-addons-haproxy-design.md](../specs/2026-11-30-native-addons-haproxy-design.md),
+**Spec:** [2026-11-30-addon-settings-haproxy-design.md](../specs/2026-11-30-addon-settings-haproxy-design.md),
 approved by the owner on 2026-11-30.
 
 **Goal:** HAProxy is installable from the catalog. Its frontends, backends and servers are edited on tabbed settings
@@ -111,4 +111,5 @@ The spec's lab list, on a nightly with the published catalog entry. The results 
 
 ## Not in this slice
 
-Address aliases (the spec's slice 6), the spec's "Not in the first slices" list, and reload on settings changes.
+Address aliases and diagnostics (the spec's slices 6 and 7), the spec's "Not in the first slices" list, and reload
+on settings changes.

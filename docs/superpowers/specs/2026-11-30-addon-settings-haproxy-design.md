@@ -1,4 +1,4 @@
-# Native add-ons and the HAProxy add-on
+# Richer add-ons and the HAProxy add-on
 
 Status: draft for the owner's review, 2026-11-30. It extends the
 [add-ons design](2026-11-27-addons-design.md) and answers
@@ -8,7 +8,8 @@ Status: draft for the owner's review, 2026-11-30. It extends the
 
 HAProxy becomes installable from the add-on catalog, with a settings UI as complete as a core feature's.
 
-A **native add-on** is an ordinary add-on with a richer manifest, not a new kind of thing:
+This expands what every add-on can do. It is not a new kind of add-on. HAProxy is the first to use all of it, and it
+stays an ordinary add-on:
 
 - It comes from the signed add-ons repository (`andaru-project/addons`), which tests and audits its integration code.
 - It runs as a confined container, installed on request and never bundled.
@@ -22,7 +23,8 @@ generation, with no template engine in Andaru.
 ## Owner decisions, 2026-11-30
 
 - HAProxy runs as a container, installed from the catalog. Its version comes from the catalog.
-- Native add-ons are the add-on system with more settings UI (tabs and richer fields), not a plugin API.
+- This is an expansion of the add-on system (tabs, richer fields, diagnostics), not a separate kind of add-on and
+  not a plugin API.
 - HAProxy needs three things beyond today's add-ons:
   - reading certificates;
   - being notified when a certificate changes, so the new one goes live through HAProxy's runtime API, without a
@@ -163,6 +165,53 @@ Uninstalling an add-on asks whether to keep its settings. This applies to every 
   fit.
 - **Delete:** today's behaviour. The entry and its secret scope go in the same apply.
 - **API:** `DELETE /api/v1/config/addons/{id}?settings=keep|delete`, with no default, so a client must choose.
+
+### Diagnostics pages
+
+An add-on may declare `diagnostics`: read-only tools, shown on a **Diagnostics** tab of its page, one section each.
+
+```json
+"diagnostics": [
+  {"name": "peers", "title": "Peers", "permission": "diagnostics", "auto": true,
+   "command": ["tailscale", "status", "--json"],
+   "output": {"format": "json-table", "rows": "/Peer",
+              "columns": [{"pointer": "/HostName", "title": "Host"}, {"pointer": "/Online", "title": "Online"},
+                          {"pointer": "/Relay", "title": "Relay"}, {"pointer": "/CurAddr", "title": "Direct address"}]}},
+  {"name": "ping", "title": "Ping a peer", "permission": "diagnostics",
+   "inputs": [{"name": "peer", "type": "string", "format": "hostname", "required": true, "title": "Peer"}],
+   "command": ["tailscale", "ping", "--c", "3", "{peer}"],
+   "output": {"format": "text"}}
+]
+```
+
+- **Command:** an argument vector run in the add-on's running container with `podman exec`, never through a shell.
+  `andaru realize` runs it for the engine.
+  - A `{name}` placeholder must be a whole argument. It takes the value of the input of that name.
+  - Inputs are properties of the scalar types (`string`, `enum`, `integer` and `boolean`), validated as settings are
+    before anything runs.
+- **Output:**
+  - `text`: shown as is, monospaced.
+  - `json-table`: `rows` points to an array, or to an object whose values are the rows. Each column is a JSON Pointer
+    into a row.
+  - Output is capped at 1 MiB. A run is limited to `timeoutSeconds`: at most 30, 10 by default.
+- **Running:**
+  - An `auto` tool, with no inputs, runs when its section opens and on a refresh button.
+  - The others run from a form.
+  - A stopped add-on shows its tools disabled.
+- **Permissions:**
+  - A tool names one of the manifest's `permissions`, and the user needs that capability as well as `addons.read`.
+  - Each run is audited, with the tool's name and inputs.
+  - Tools are read-only by contract: the add-ons repository's review refuses a tool that changes anything.
+
+**For Tailscale:**
+- **Peers:** each peer with its addresses and whether it is online. A peer with no direct address is reached through a
+  relay (DERP), named in its `Relay` column.
+- **Ping a peer:** `tailscale ping`, which says whether the path is direct or through a relay.
+- **Network check:** `tailscale netcheck`, with each relay region's latency.
+
+**For HAProxy:** a **Status** tool. `andaru-haproxy status` reads the runtime API and prints each frontend, backend
+and server with its state, health-check result, current sessions and the last state change. This replaces the
+earlier "status per server" item.
 
 ## The HAProxy add-on
 
@@ -406,7 +455,6 @@ which the manifest reserves today. That slice adds three things:
 ### Not in the first slices
 
 - Basic authentication and other secrets.
-- Status per frontend and server in Andaru's UI.
 
 ## Slices
 
@@ -419,7 +467,9 @@ which the manifest reserves today. That slice adds three things:
 4. **HTTP/3** (addons), with the image's QUIC check.
 5. **SPOE** (addons): CrowdSec and custom agents.
 6. **Address aliases** (andaru and addons).
-7. **Lab:**
+7. **Diagnostics** (andaru, then addons): the `diagnostics` manifest section, its runner, API and tab; then Tailscale's
+   tools and HAProxy's status.
+8. **Lab:**
    - HTTP and HTTPS frontends on a lab box, with an ACME certificate renewed early;
    - the certificate swap: a long download stays open across the renewal, and new handshakes get the new certificate;
    - HTTP/3 from a browser and `curl --http3`;
