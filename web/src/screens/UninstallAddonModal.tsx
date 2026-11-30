@@ -20,18 +20,23 @@ export function UninstallAddonModal({ opened, name, settingsKept, loading, onClo
     setWasOpened(opened);
     setSettings('');
   }
-  const choice = settingsKept ? 'delete' : settings;
+  // What the dialog is about stays while it fades out, after the caller has cleared it.
+  const [shown, setShown] = useState({ name, settingsKept });
+  if (opened && (shown.name !== name || shown.settingsKept !== settingsKept)) {
+    setShown({ name, settingsKept });
+  }
+  const choice = shown.settingsKept ? 'delete' : settings;
   return (
     <Modal
       opened={opened}
       onClose={() => { if (!loading) onClose(); }}
-      title={settingsKept ? `Delete the settings of ${name}` : `Uninstall ${name}`}
+      title={shown.settingsKept ? `Delete the settings of ${shown.name}` : `Uninstall ${shown.name}`}
       centered
       lockScroll={false}
       closeButtonProps={{ 'aria-label': 'Close' }}
     >
       <Stack>
-        {settingsKept ? (
+        {shown.settingsKept ? (
           <Text size="sm">The settings and secrets kept from the earlier install are deleted.</Text>
         ) : (
           <>
@@ -49,7 +54,7 @@ export function UninstallAddonModal({ opened, name, settingsKept, loading, onClo
         <Group justify="flex-end" gap="xs">
           <Button variant="default" disabled={loading} onClick={onClose}>Cancel</Button>
           <Button color="red" loading={loading} disabled={choice === ''} onClick={() => { if (choice) onConfirm(choice); }}>
-            {settingsKept ? 'Delete settings' : 'Uninstall'}
+            {shown.settingsKept ? 'Delete settings' : 'Uninstall'}
           </Button>
         </Group>
       </Stack>

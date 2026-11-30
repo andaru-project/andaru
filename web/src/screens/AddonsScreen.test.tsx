@@ -164,7 +164,7 @@ it('shows an add-on uninstalled with its settings kept as not installed, offerin
   await userEvent.click(screen.getByRole('button', { name: 'Delete settings' }));
   const dialog = await screen.findByRole('dialog', { name: 'Delete the settings of Sample DNS' });
   await userEvent.click(within(dialog).getByRole('button', { name: 'Delete settings' }));
-  expect(await screen.findByText('Deleted the kept settings of Sample DNS.')).toBeInTheDocument();
+  expect(await screen.findByText(/Deleted the kept settings of Sample DNS/)).toBeInTheDocument();
   expect(fetchMock.mock.calls.map(([input, init]) => `${init?.method ?? 'GET'} ${String(input)}`))
     .toContain('DELETE /api/v1/config/addons/org.andaru.sample?settings=delete');
 });

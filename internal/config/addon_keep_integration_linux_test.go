@@ -172,6 +172,16 @@ func TestAddonUninstallKeepsOrDeletesSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Keeping the settings of an add-on already deleted is the delete's conflict.
+	stale := Version("1")
+	gone, _ := ObjectChange("delete", "addons", id, &stale, nil)
+	if gone, err = gone.UninstallAddon("keep"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Save(ctx, actor, gone); err == nil || !strings.Contains(err.Error(), "PRECONDITION_FAILED") {
+		t.Fatalf("keep of a deleted add-on: %v", err)
+	}
+
 	// The choice applies to one add-on delete only, and has no default.
 	if _, err := (Changes{Operations: []Operation{{Op: "delete", Collection: "zones", ID: tsZone}}}).UninstallAddon("keep"); err == nil {
 		t.Fatal("keep on another collection")

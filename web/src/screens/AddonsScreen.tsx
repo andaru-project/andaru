@@ -147,7 +147,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
       const removedName = uninstallTarget.item.name;
       setUninstallTarget(null);
       setActionNotice(uninstallTarget.item.settingsKept
-        ? `Deleted the kept settings of ${removedName}.`
+        ? `Deleted the kept settings of ${removedName}. Open Review and apply to apply the change.`
         : `Uninstalled ${removedName} and ${settings === 'keep' ? 'kept' : 'deleted'} its settings. Open Review and apply to stop and remove it.`);
       onSaved();
       await resource.reload();

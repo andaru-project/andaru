@@ -392,11 +392,8 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 	}
 	before := objects(&current.Config)
 	// An uninstall that keeps the settings replaces the entry with itself, not installed and disabled.
-	if input.keepAddon {
-		a, ok := before[objectKey{"addons", input.Operations[0].ID}].(*addonConfig)
-		if !ok {
-			return empty, fault("NOT_FOUND", "/id", "Object does not exist.")
-		}
+	// One already gone stays a delete, for the usual version checks to report.
+	if a, ok := before[objectKey{"addons", input.Operations[0].ID}].(*addonConfig); ok && input.keepAddon {
 		kept := *a
 		kept.Installed, kept.Enabled = new(false), false
 		raw, e := json.Marshal(kept)
