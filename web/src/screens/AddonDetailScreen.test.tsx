@@ -781,7 +781,10 @@ it('asks to confirm an update to a version that newly runs with system access', 
   await vi.waitFor(() => expect(calls).toEqual(['save update']));
 });
 
-it('saves no update other than the one confirmed', async () => {
+it.each([
+  ['a newer update arrives', true],
+  ['the update goes away', false],
+])('saves no update other than the one confirmed when %s', async (_what, newer) => {
   const user = userEvent.setup();
   const detail = makeDetail();
   detail.manifest.properties = [{ name: 'uiHost', type: 'string', title: 'WebUI Hostname' }];
@@ -800,7 +803,7 @@ it('saves no update other than the one confirmed', async () => {
   let reads = 0;
   const calls: string[] = [];
   fetchRoutes({
-    '/api/v1/addons/sample': () => jsonResponse(200, { ...detail, update: update((reads++ === 0 ? 'c' : 'd').repeat(64)) }),
+    '/api/v1/addons/sample': () => jsonResponse(200, reads++ === 0 || newer ? { ...detail, update: update((reads === 1 ? 'c' : 'd').repeat(64)) } : { ...detail, runtime: { ...detail.runtime, updateAvailable: false }, update: undefined }),
     '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
     '/api/v1/config/zones': { state: 'saved', savedVersion: '1', items: [] },
     '/api/v1/config/addons/org.andaru.sample': { state: 'saved', savedVersion: '1', version: '3', value: detail.saved },
@@ -830,7 +833,7 @@ it('saves no update other than the one confirmed', async () => {
   await user.click(screen.getByRole('button', { name: 'Save update' }));
   const dialog = await screen.findByRole('dialog', { name: 'Update Sample Add-on' });
   await vi.waitFor(() => expect(reads).toBeGreaterThan(1), { timeout: 5000 });
-  await user.click(within(dialog).getByRole('button', { name: 'Save update' }));
   expect(await screen.findByText(/The update changed while you confirmed it/)).toBeInTheDocument();
+  await vi.waitFor(() => expect(dialog).not.toBeInTheDocument());
   expect(calls).toEqual([]);
 }, 10000);

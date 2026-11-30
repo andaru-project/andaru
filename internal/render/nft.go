@@ -760,7 +760,7 @@ func (r *renderer) acmeHTTP01() ([]string, string) {
 // addonOutput keeps rootless add-ons, which share the host's network, away from the box's own services: a connection
 // from an add-on's user, or any UID of its subordinate range (a program that switches users in the container), to
 // the box's own addresses, loopback, broadcast or multicast (local or not: the box hears it too) is refused, except DNS,
-// which an add-on resolves through the box, its own endpoints, and the ports its manifest declares. Unicast off the
+// which an add-on resolves through the box, its own endpoints on loopback, and the ports its manifest declares. Unicast off the
 // box, replies, and Unix sockets are untouched.
 func (r *renderer) addonOutput() []string {
 	var out []string

@@ -140,6 +140,12 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   // An install, or an update to a version that newly needs it, asks the administrator to confirm system access.
   // The update digest the confirmation is for ('' for an install), or null while no confirmation is open.
   const [confirmSystemAccess, setConfirmSystemAccess] = useState<string | null>(null);
+  const [updateChanged, setUpdateChanged] = useState(false);
+  // A poll may bring a newer update, or none, while the dialog is open: the confirmation was not for that one.
+  if (confirmSystemAccess && !(reviewing && update?.manifestDigest === confirmSystemAccess)) {
+    setConfirmSystemAccess(null);
+    setUpdateChanged(true);
+  }
   const [uninstalling, setUninstalling] = useState(false);
 
   const [selectedLog, setSelectedLog] = useState('');
@@ -188,6 +194,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     setSaveError('');
   }, [loaded, manifest, reviewing]);
 
+
   const activeLog = useMemo(() => {
     if (selectedLog && manifest?.logs?.some((l) => l.name === selectedLog)) return selectedLog;
     return manifest?.logs?.[0]?.name ?? '';
@@ -221,6 +228,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
 
   function handleSave(event: FormEvent) {
     event.preventDefault();
+    setUpdateChanged(false);
     if (!detail || !manifest || !canWriteConfig) return;
     if (manifest.systemAccess && (!detail.installed || (reviewing && !detail.manifest.systemAccess))) {
       setConfirmSystemAccess(reviewing ? update?.manifestDigest ?? '' : '');
@@ -233,7 +241,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     setConfirmSystemAccess(null);
     if (!detail || !manifest || !canWriteConfig) return;
     // A poll may have brought a newer update while the dialog was open: only the one confirmed is saved.
-    if (confirmed !== undefined && reviewing && update?.manifestDigest !== confirmed) {
+    if (confirmed !== undefined && confirmed !== '' && !(reviewing && update?.manifestDigest === confirmed)) {
       setSaveError('The update changed while you confirmed it. Review it again.');
       return;
     }
@@ -575,6 +583,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                     )}
 
                     {saveError && <Alert color="red" role="alert" title="Save failed">{saveError}</Alert>}
+                    {updateChanged && <Alert color="orange" role="alert">The update changed while you confirmed it. Review it again.</Alert>}
                     {saveNotice && (
                       <Alert role="status">
                         {saveNotice} <Anchor component={Link} to="/changes">Review and apply</Anchor>

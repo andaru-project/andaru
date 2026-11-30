@@ -295,13 +295,29 @@ func TestTeardownKeepsTheStateOfAnAddonThatDidNotStop(t *testing.T) {
 	if err := r.cleanupAddonsOnTeardown(t.Context()); err == nil {
 		t.Fatal("teardown hid the failed stop")
 	}
-	if _, err := os.Stat(root + "/var/lib/andaru-addons/proxy/data"); err != nil {
-		t.Fatalf("state of the running add-on removed: %v", err)
+	for _, dir := range []string{"/var/lib/andaru-addons/proxy/data", "/var/lib/andaru-addons/gone"} {
+		if _, err := os.Stat(root + dir); err != nil {
+			t.Fatalf("%s removed while an add-on still runs: %v", dir, err)
+		}
 	}
 	if slices.Contains(cmds, "userdel andaru-addon-proxy") {
 		t.Fatalf("user of the running add-on removed: %q", cmds)
 	}
-	if _, err := os.Stat(root + "/var/lib/andaru-addons/gone"); !os.IsNotExist(err) {
-		t.Fatalf("state of a stopped add-on kept: %v", err)
+	if err := os.MkdirAll(root+"/run/andaru-addons/proxy/secrets", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// The retry, once the add-on stops, removes everything.
+	cmds = nil
+	r.Run = func(_ context.Context, name string, args ...string) ([]byte, error) {
+		cmds = append(cmds, filepath.Base(name)+" "+strings.Join(args, " "))
+		return nil, nil
+	}
+	if err := r.cleanupAddonsOnTeardown(t.Context()); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	for _, dir := range []string{"/var/lib/andaru-addons/proxy", "/var/lib/andaru-addons/gone", "/run/andaru-addons/proxy"} {
+		if _, err := os.Stat(root + dir); !os.IsNotExist(err) {
+			t.Fatalf("%s kept after the retry: %v", dir, err)
+		}
 	}
 }

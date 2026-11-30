@@ -193,8 +193,8 @@ func (s Stager) Stage(ctx context.Context, slug, digest string) (StagedImage, er
 		if err != nil {
 			return err
 		}
-		if held, ok := st.Images[imageRef]; ok && held.Slug != "" && (held.Slug != slug || held.User != user) {
-			return fmt.Errorf("image %s is staged for add-on %s; unstage it there first", imageRef, held.Slug)
+		if err := heldElsewhere(st, imageRef, slug); err != nil {
+			return err
 		}
 		if user == "" {
 			return nil
@@ -230,6 +230,10 @@ func (s Stager) Stage(ctx context.Context, slug, digest string) (StagedImage, er
 		if err != nil {
 			return err
 		}
+		// Again under this lock: another add-on's stage of the digest may have recorded it during the pull.
+		if err := heldElsewhere(st, imageRef, slug); err != nil {
+			return err
+		}
 		st.Images[imageRef] = entry
 		return writeStagedState(s.StateDir, st)
 	})
@@ -237,6 +241,16 @@ func (s Stager) Stage(ctx context.Context, slug, digest string) (StagedImage, er
 		return StagedImage{}, err
 	}
 	return entry, nil
+}
+
+// heldElsewhere refuses a digest the index records for another add-on: the index holds one copy of a digest, and
+// that add-on's copy, in other storage, would lose its record. The same add-on may stage it again, also into another
+// user's storage when it gains or drops system access.
+func heldElsewhere(st StagedState, imageRef, slug string) error {
+	if held, ok := st.Images[imageRef]; ok && held.Slug != "" && held.Slug != slug {
+		return fmt.Errorf("image %s is staged for add-on %s; unstage it there first", imageRef, held.Slug)
+	}
+	return nil
 }
 
 // UnstageDigest removes one immutable image digest if no retained or newly published generation references it. Once

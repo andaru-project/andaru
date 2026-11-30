@@ -866,7 +866,7 @@ func (r Realizer) cleanupAddonsOnTeardown(ctx context.Context) error {
 	var errs []error
 	matches := r.addonUnitFiles()
 	removedQuadlet := false
-	running := map[string]bool{} // stop failed: its unit and state stay for a retry
+	running := map[string]bool{} // stop failed: its unit stays for a retry
 	for _, match := range matches {
 		rel := strings.TrimPrefix(match, r.Root)
 		if slug, ok := addonSlugFromPath(rel); ok {
@@ -882,6 +882,11 @@ func (r Realizer) cleanupAddonsOnTeardown(ctx context.Context) error {
 			continue
 		}
 		removedQuadlet = true
+	}
+	// An add-on that did not stop may still run on its runtime files, image and state: all of them stay, and the retry
+	// that stops it removes them.
+	if len(running) > 0 {
+		return errors.Join(errs...)
 	}
 	if removedQuadlet && r.Run != nil {
 		if _, err := r.Run(ctx, "/usr/bin/systemctl", "daemon-reload"); err != nil {
@@ -923,9 +928,6 @@ func (r Realizer) cleanupAddonsOnTeardown(ctx context.Context) error {
 		run = addon.DefaultCommandRunner
 	}
 	for _, slug := range slugs {
-		if running[slug] {
-			continue
-		}
 		if err := addon.RemoveState(ctx, run, r.Root, slug); err != nil {
 			errs = append(errs, err)
 		}

@@ -483,3 +483,37 @@ func TestRemoveStateKeepsStateWhenAccountsAreUnreadable(t *testing.T) {
 		t.Fatalf("state removed: %v", err)
 	}
 }
+
+// An add-on that drops system access but keeps its digest stages it again, into its user's storage.
+func TestStageMovesAnAddonsOwnDigestToItsUser(t *testing.T) {
+	catDir := t.TempDir()
+	writeTestAddon(t, catDir, "tailscale", rootlessManifest())
+	stateDir := t.TempDir()
+	cat, err := LoadCatalog(catDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _ := cat.BySlug("tailscale")
+	pin, err := PinManifest(stateDir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeStagedState(stateDir, StagedState{Images: map[string]StagedImage{m.Runtime.Image: {Digest: m.Runtime.Image, Slug: "tailscale"}}}); err != nil {
+		t.Fatal(err)
+	}
+	root := fakeHost(t)
+	var calls []string
+	shadow := shadowTools(root, &calls)
+	stager := Stager{StateDir: stateDir, Root: root, Run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if name == runuser {
+			if args[len(args)-3] == "--format" {
+				return []byte("sha256:beef\n"), nil
+			}
+			return nil, nil
+		}
+		return shadow(ctx, name, args...)
+	}}
+	if got, err := stager.Stage(t.Context(), "tailscale", pin); err != nil || got.User != "andaru-addon-tailscale" {
+		t.Fatalf("Stage = %+v, %v", got, err)
+	}
+}
