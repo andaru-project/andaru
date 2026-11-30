@@ -369,6 +369,7 @@ func (c *Conditions) UnmarshalJSON(raw []byte) error {
 		c.All = make([]Condition, 1)
 		return json.Unmarshal(raw, &c.All[0])
 	}
+	c.single = false
 	return json.Unmarshal(raw, &c.All)
 }
 
@@ -1575,7 +1576,7 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 		bad(p+"/type", `object-list properties take only a "file" binding with format "json"`)
 		return
 	}
-	if prop.Type == "text" && b.Type != "file" {
+	if prop.Type == "text" && (b.Type != "file" || b.Format != "json") {
 		return // validateProperty refused it
 	}
 	isMulti := prop.Type == "string-list" || (prop.Type == "enum" && (prop.MaxItems == nil || *prop.MaxItems > 1))

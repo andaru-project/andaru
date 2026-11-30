@@ -65,8 +65,8 @@ func ListCertificateFiles(id, certPEM, chainPEM, key string) map[string]string {
 }
 
 // addonListJSON is a settings list as its JSON file holds it: each certificate a row names becomes its ID and its
-// files' container paths, and is added to certIDs.
-func addonListJSON(items []addon.Property, v any, certIDs map[string]bool) []any {
+// files' container paths, and is added to certIDs with the path of the first setting that names it.
+func addonListJSON(items []addon.Property, v any, certIDs map[string]string, path string) []any {
 	rows, _ := v.([]any)
 	out := make([]any, len(rows))
 	for i, r := range rows {
@@ -76,12 +76,14 @@ func addonListJSON(items []addon.Property, v any, certIDs map[string]bool) []any
 			switch item.Type {
 			case "certificate-reference":
 				if id, ok := row[item.Name].(string); ok {
-					certIDs[id] = true
+					if _, seen := certIDs[id]; !seen {
+						certIDs[id] = path
+					}
 					base := addonCertsContDir + "/cert-" + id
 					row[item.Name] = map[string]string{"id": id, "cert": base + ".crt", "key": base + ".key", "bundle": base + ".pem"}
 				}
 			case "object-list": // an unset nested list is written empty, as a top-level one is
-				row[item.Name] = addonListJSON(item.Items, row[item.Name], certIDs)
+				row[item.Name] = addonListJSON(item.Items, row[item.Name], certIDs, path)
 			}
 		}
 		out[i] = row
@@ -252,7 +254,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 
 	var execArgs []string
 	var secrets, certFiles, settingsFiles []renderedAddonSecret
-	certIDs := map[string]bool{} // the certificates the settings lists name, placed once each
+	certIDs := map[string]string{} // the certificates the settings lists name, placed once each
 
 	for _, prop := range m.Properties {
 		// ValidateSettings materialized the defaults of visible settings; one still missing is unset or hidden.
@@ -314,7 +316,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 		}
 		if prop.Binding != nil && prop.Binding.Type == "file" && prop.Binding.Format == "json" {
 			if prop.Type == "object-list" {
-				val = addonListJSON(prop.Items, val, certIDs)
+				val = addonListJSON(prop.Items, val, certIDs, propPath)
 			}
 			raw, err := json.Marshal(val)
 			if err != nil {
@@ -337,7 +339,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	for _, id := range slices.Sorted(maps.Keys(certIDs)) {
 		key, hasKey := r.in.CertificateKeys[id]
 		if !hasKey {
-			r.find("error", "CERTIFICATE_UNRESOLVED", basePath+"/settings", "The private key of certificate "+id+" is unresolved; set it before applying.")
+			r.find("error", "CERTIFICATE_UNRESOLVED", certIDs[id], "The private key of certificate "+id+" is unresolved; set it before applying.")
 			unsafe = true
 			continue
 		}

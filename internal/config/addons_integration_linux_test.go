@@ -4,7 +4,6 @@ package config
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -499,7 +498,7 @@ func TestAddonSettingsListSave(t *testing.T) {
 	if want := `"backends":[{"httpCheck":true,"mode":["http"],"name":"web","zone":"` + zone + `"},{"mode":["tcp"],"name":"db"}]`; !strings.Contains(string(snap.Value), want) {
 		t.Fatalf("saved settings lack %s:\n%s", want, snap.Value)
 	}
-	if _, err := store.Save(ctx, actor, Changes{Operations: []Operation{{Op: "delete", Collection: "zones", ID: zone, ExpectedVersion: &zRes.SavedVersion}}}); err == nil || !strings.Contains(fmt.Sprint(err.(*Fault).Details), "org.andaru.proxy remains referenced") {
-		t.Fatalf("deleted a zone a list row names: %+v", err.(*Fault).Details)
+	if _, err := store.Save(ctx, actor, Changes{Operations: []Operation{{Op: "delete", Collection: "zones", ID: zone, ExpectedVersion: &zRes.SavedVersion}}}); !strings.Contains(faultText(err), "org.andaru.proxy remains referenced") {
+		t.Fatalf("deleted a zone a list row names: %s", faultText(err))
 	}
 }

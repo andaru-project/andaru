@@ -149,7 +149,7 @@ func TestRenderAddonSettingsLists(t *testing.T) {
 	// A list certificate without its key does not render.
 	in.CertificateKeys = nil
 	if res, _ := Network(in); res.Realizable || !slices.ContainsFunc(res.Findings, func(f Finding) bool {
-		return f.Code == "CERTIFICATE_UNRESOLVED" && f.Path == "/addons/0/settings"
+		return f.Code == "CERTIFICATE_UNRESOLVED" && f.Path == "/addons/0/settings/backends"
 	}) {
 		t.Fatalf("unresolved list certificate rendered: %+v", res.Findings)
 	}
