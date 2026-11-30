@@ -18,7 +18,7 @@ import {
 } from '@mantine/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AddonMarkdown } from '../addonMarkdown';
-import { hasErrorWithin, propertyVisible, referencedList, referenceOptions, errorsFollowingRows, isNewErrors, type AddonPropertyDraft, type AddonRowDraft } from '../addons';
+import { hasErrorWithin, propertyVisible, referencedList, referenceOptions, isNewErrors, type AddonPropertyDraft, type AddonRowDraft } from '../addons';
 import type { AddonDeprecated, AddonEnumOption, AddonPage, AddonProperty, PKICertificate, Zone } from '../types';
 import { AddonObjectList } from './AddonObjectList';
 
@@ -45,8 +45,8 @@ export interface AddonFormContext {
   readOnly: boolean;
   // errors are keyed by JSON Pointer within the settings ('/backends/2/servers/0/port'); '' is the form's own.
   errors: Map<string, string>;
-  // moveErrors keeps the errors on the rows of the list at path with those rows when they move or go.
-  moveErrors(path: string, before: AddonRowDraft[], after: AddonRowDraft[]): void;
+  // updateErrors changes the errors from their latest value. A row drawer holds its own copy until Done.
+  updateErrors(update: (errors: Map<string, string>) => Map<string, string>): void;
   root: { properties: AddonProperty[]; values: Record<string, unknown> };
 }
 
@@ -59,7 +59,7 @@ interface AddonPropertyFormProps {
   readOnly: boolean;
   errors: Map<string, string>;
   onChange(next: AddonPropertyDraft): void;
-  onErrors?(next: Map<string, string>): void;
+  onErrors?(update: (errors: Map<string, string>) => Map<string, string>): void;
 }
 
 export function AddonPropertyForm({ properties, pages, draft, zones, certificates = [], readOnly, errors, onChange, onErrors }: AddonPropertyFormProps) {
@@ -68,7 +68,7 @@ export function AddonPropertyForm({ properties, pages, draft, zones, certificate
     certificates,
     readOnly,
     errors,
-    moveErrors: (path, before, after) => onErrors?.(errorsFollowingRows(errors, path, before, after)),
+    updateErrors: (update) => onErrors?.(update),
     root: { properties, values: draft.values },
   };
   return <AddonFields properties={properties} pages={pages} draft={draft} path="" context={context} onChange={onChange} />;

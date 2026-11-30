@@ -112,6 +112,6 @@ it('moves the errors on rows with the rows, drops a deleted row\'s, and marks th
   const errors = new Map([['/b', 'list'], ['/b/0/name', 'zero'], ['/b/2/s/1/port', 'two'], ['/c/0', 'other']]);
   expect(isNewErrors(errors)).toBe(true);
   const moved = errorsFollowingRows(errors, '/b', rows, [rows[2], rows[1]]);
-  expect([...moved]).toEqual([['/b', 'list'], ['/b/0/s/1/port', 'two'], ['/c/0', 'other']]);
+  expect([...moved]).toEqual([['/b/0/s/1/port', 'two'], ['/c/0', 'other']]);
   expect(isNewErrors(moved)).toBe(false);
 });

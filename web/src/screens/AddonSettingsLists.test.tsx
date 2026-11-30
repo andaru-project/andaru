@@ -231,6 +231,24 @@ it('keeps an error on its row when other rows go, and a new refusal moves the fo
   await waitFor(() => expect(screen.getByRole('button', { name: 'Edit pg' })).toHaveFocus());
 });
 
+it('puts a nested row\'s error back where it was when its drawer is cancelled', async () => {
+  const u = user();
+  show(() => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'The configuration is not valid.', details: [
+    { path: '/settings/backends/0/servers/1/port', message: 'must be at most 65535' },
+  ] } }));
+  await u.click(await screen.findByRole('button', { name: 'Save settings' }));
+  await u.click(await screen.findByRole('button', { name: 'Edit app' }));
+  let app = await drawer('Edit Backends: app');
+  await u.click(within(app).getByRole('button', { name: 'Delete a1' }));
+  expect(within(app).getByRole('button', { name: 'Edit a2' }).closest('tr')).toHaveAttribute('data-error-row');
+  await u.click(within(app).getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  await u.click(screen.getByRole('button', { name: 'Edit app' }));
+  app = await drawer('Edit Backends: app');
+  expect(within(app).getByRole('button', { name: 'Edit a1' }).closest('tr')).not.toHaveAttribute('data-error-row');
+  expect(within(app).getByRole('button', { name: 'Edit a2' }).closest('tr')).toHaveAttribute('data-error-row');
+});
+
 it('closes only the innermost drawer on Escape, keeping the edits of the one under it', async () => {
   const u = user();
   show();

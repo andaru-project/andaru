@@ -3,7 +3,7 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from '@dnd-kit/utilities';
 import { ActionIcon, Badge, Button, Drawer, Group, Input, ScrollArea, Stack, Table, Text, VisuallyHidden } from '@mantine/core';
 import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { hasErrorWithin, isNewErrors, newRowDraft, propertyVisible, type AddonRowDraft } from '../addons';
+import { errorsFollowingRows, hasErrorWithin, isNewErrors, newRowDraft, propertyVisible, type AddonRowDraft } from '../addons';
 import type { AddonProperty } from '../types';
 import { AddonFields, type AddonFormContext } from './AddonPropertyForm';
 import { EditMark, Grip } from './Marks';
@@ -101,6 +101,13 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
     .flatMap((name) => items.filter((item) => item.name === name));
   const plainTitle = prop.title || prop.name;
   const [editing, setEditing] = useState<{ index: number; row: AddonRowDraft }>();
+  // The drawer's errors: moves of its nested rows change them, and reach the form only with Done.
+  const [drawerErrors, setDrawerErrors] = useState(context.errors);
+  function edit(index: number, row: AddonRowDraft) {
+    setDrawerErrors(context.errors);
+    setEditing({ index, row });
+  }
+  const drawerContext: AddonFormContext = { ...context, errors: drawerErrors, updateErrors: (update) => setDrawerErrors(update) };
   const [unlocked, setUnlocked] = useState(false);
   const [nestedOpen, setNestedOpen] = useState(false);
   const tellOuter = useContext(NestedDrawerOpen);
@@ -127,7 +134,7 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
 
   // Errors name rows by index: when rows move or go, their errors go with them.
   function reorder(next: AddonRowDraft[]) {
-    context.moveErrors(path, rows, next);
+    context.updateErrors((errors) => errorsFollowingRows(errors, path, rows, next));
     onRows(next);
   }
 
@@ -147,6 +154,7 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
     event.stopPropagation();
     if (!editing) return;
     onRows(adding ? [...rows, editing.row] : rows.with(editing.index, editing.row));
+    context.updateErrors(() => drawerErrors);
     setEditing(undefined);
   }
 
@@ -164,7 +172,7 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
                 {unlocked ? 'Done' : 'Edit order'}
               </Button>
             )}
-            <Button size="xs" disabled={unlocked} aria-label={`Add to ${plainTitle}`} onClick={() => setEditing({ index: rows.length, row: newRowDraft(items) })}>Add</Button>
+            <Button size="xs" disabled={unlocked} aria-label={`Add to ${plainTitle}`} onClick={() => edit(rows.length, newRowDraft(items))}>Add</Button>
           </Group>
         )}
       </Group>
@@ -193,7 +201,7 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
                       columns={columns}
                       context={context}
                       unlocked={unlocked}
-                      onEdit={() => setEditing({ index, row })}
+                      onEdit={() => edit(index, row)}
                       onDelete={() => reorder(rows.filter((r) => r !== row))}
                     />
                   ))}
@@ -215,7 +223,7 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
                   properties={items}
                   draft={{ values: editing.row.values, secretInputs: {}, secretRemovals: {}, existingSecrets: {} }}
                   path={`${path}/${editing.index}`}
-                  context={context}
+                  context={drawerContext}
                   onChange={(next) => setEditing({ ...editing, row: { ...editing.row, values: next.values } })}
                 />
                 <Group justify="flex-end" gap="xs">

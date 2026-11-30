@@ -191,7 +191,7 @@ export function hasErrorWithin(errors: Map<string, string>, path: string): boole
 const followedErrors = new WeakSet<Map<string, string>>();
 
 // errorsFollowingRows moves the errors on a list's rows to where those rows now are, and drops a deleted row's: an
-// error names its row by index. The map it returns is one isNewErrors tells apart from a refused save's.
+// error names its row by index. The list's own error goes too: it was about the rows as they were. The map it returns is one isNewErrors tells apart from a refused save's.
 export function errorsFollowingRows(
   errors: Map<string, string>,
   path: string,
@@ -200,6 +200,7 @@ export function errorsFollowingRows(
 ): Map<string, string> {
   const next = new Map<string, string>();
   for (const [key, message] of errors) {
+    if (key === path) continue;
     const row = key.startsWith(`${path}/`) ? /^(\d+)(.*)$/.exec(key.slice(path.length + 1)) : null;
     if (!row) {
       next.set(key, message);
