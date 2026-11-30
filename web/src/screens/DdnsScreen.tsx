@@ -22,8 +22,6 @@ interface DdnsScreenProps {
 }
 
 const mono = { input: 'mono-input' };
-// The engine asks an entry's update at most once in this long; a click within it would ask nothing.
-const updateEveryMilliseconds = 10_000;
 
 type Badged = { label: string; color: string };
 
@@ -83,18 +81,12 @@ export function DdnsScreen({ api, session, onSaved, onSessionLost }: DdnsScreenP
   const [deleting, setDeleting] = useState<SavedObject<DdnsEntry>>();
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState<string>();
-  const [cooling, setCooling] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState('');
   const [error, setError] = useState<{ title: string; message: string }>();
   const mounted = useRef(true);
-  const timers = useRef<number[]>([]);
   useEffect(() => {
     mounted.current = true;
-    const pending = timers.current;
-    return () => {
-      mounted.current = false;
-      pending.forEach((t) => window.clearTimeout(t));
-    };
+    return () => { mounted.current = false; };
   }, []);
 
   async function updateNow(entry: DdnsEntry) {
@@ -105,10 +97,6 @@ export function DdnsScreen({ api, session, onSaved, onSessionLost }: DdnsScreenP
       await api.updateDdnsEntry(entry.id);
       if (!mounted.current) return;
       setNotice(`Update requested for ${entry.name}.`);
-      setCooling((prev) => new Set(prev).add(entry.id));
-      timers.current.push(window.setTimeout(() => {
-        if (mounted.current) setCooling((prev) => { const next = new Set(prev); next.delete(entry.id); return next; });
-      }, updateEveryMilliseconds));
       void statusResource.reload();
     } catch (requestError) {
       if (!mounted.current) return;
@@ -116,7 +104,8 @@ export function DdnsScreen({ api, session, onSaved, onSessionLost }: DdnsScreenP
       if (requestError instanceof ApiError && requestError.status === 404) {
         say('This entry is disabled or was deleted.');
         void resource.reload();
-      } else reportError(requestError, onSessionLost, say);
+      } else if (requestError instanceof ApiError && requestError.status === 429) say(requestError.message); // asked within 10 seconds
+      else reportError(requestError, onSessionLost, say);
     } finally {
       if (mounted.current) setAsking(undefined);
     }
@@ -194,9 +183,8 @@ export function DdnsScreen({ api, session, onSaved, onSessionLost }: DdnsScreenP
                         {canWrite && (
                           <Table.Td>
                             <Group gap="xs" wrap="wrap">
-                              <Button size="compact-xs" variant="default" disabled={!entry.enabled || cooling.has(entry.id) || asking !== undefined}
+                              <Button size="compact-xs" variant="default" disabled={!entry.enabled || asking !== undefined}
                                 loading={asking === entry.id} aria-label={`Update ${entry.name} now`} onClick={() => void updateNow(entry)}>Update now</Button>
-                              {cooling.has(entry.id) && <Text size="xs" c="dimmed">Once per 10 s</Text>}
                               <Button size="compact-xs" variant="default" aria-label={`Edit ${entry.name}`} onClick={() => setEditing(item)}>Edit</Button>
                               <Button size="compact-xs" variant="subtle" color="red" aria-label={`Delete ${entry.name}`} onClick={() => setDeleting(item)}>Delete</Button>
                             </Group>

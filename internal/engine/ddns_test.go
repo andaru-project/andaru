@@ -228,10 +228,10 @@ func TestDDNSUpdateNow(t *testing.T) {
 	c := b.coordinator()
 	c.schedule(context.Background())
 	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", OK: true})
-	if ok, err := c.updateNow(context.Background(), "ddn_nope"); ok || err != nil {
+	if ok, _, err := c.updateNow(context.Background(), "ddn_nope"); ok || err != nil {
 		t.Fatalf("unknown entry: %v %v", ok, err)
 	}
-	if ok, _ := c.updateNow(context.Background(), "ddn_a"); !ok {
+	if ok, _, _ := c.updateNow(context.Background(), "ddn_a"); !ok {
 		t.Fatal("update now refused")
 	}
 	c.schedule(context.Background())
@@ -242,7 +242,9 @@ func TestDDNSUpdateNow(t *testing.T) {
 	b.answer(c, jobs[0], &ddns.Outcome{Address: "8.8.8.8", OK: true})
 	// Within ten seconds, a second Update now asks for nothing.
 	b.now = b.now.Add(5 * time.Second)
-	_, _ = c.updateNow(context.Background(), "ddn_a")
+	if _, wait, _ := c.updateNow(context.Background(), "ddn_a"); wait != 5*time.Second {
+		t.Fatalf("wait %s", wait)
+	}
 	c.schedule(context.Background())
 	if len(b.take()) != 0 {
 		t.Fatal("update now not limited")
@@ -433,7 +435,7 @@ func TestDDNSEthernetUplinkByPermanentMAC(t *testing.T) {
 func TestDDNSExpiredJobSendsItsFamiliesAgain(t *testing.T) {
 	b := newDDNSBench(t)
 	c := b.published()
-	if ok, _ := c.updateNow(context.Background(), "ddn_a"); !ok {
+	if ok, _, _ := c.updateNow(context.Background(), "ddn_a"); !ok {
 		t.Fatal("update now refused")
 	}
 	c.schedule(context.Background())
@@ -453,7 +455,7 @@ func TestDDNSExpiredJobSendsItsFamiliesAgain(t *testing.T) {
 func TestDDNSRetriesAFailureAsDue(t *testing.T) {
 	b := newDDNSBench(t)
 	c := b.published()
-	_, _ = c.updateNow(context.Background(), "ddn_a")
+	_, _, _ = c.updateNow(context.Background(), "ddn_a")
 	c.schedule(context.Background())
 	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: "status 500"})
 	b.now = b.now.Add(ddnsBackoff(1))
@@ -512,7 +514,7 @@ func TestDDNSUpdateNowLiftsAHold(t *testing.T) {
 	c.schedule(context.Background())
 	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: "status 403", Stop: true})
 	b.now = b.now.Add(time.Hour)
-	_, _ = c.updateNow(context.Background(), "ddn_a")
+	_, _, _ = c.updateNow(context.Background(), "ddn_a")
 	c.schedule(context.Background())
 	jobs := b.take()
 	if len(jobs) != 1 {

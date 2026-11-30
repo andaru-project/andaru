@@ -145,19 +145,22 @@ describe('DdnsScreen', () => {
     expect(within(duckRow).getByLabelText('IPv6 Off')).toBeInTheDocument();
   });
 
-  it('asks an update now, then holds the button for 10 seconds, and says why a refused one was not asked', async () => {
+  it('asks an update now, and says why a refused one was not asked', async () => {
     let asked = 0;
     routes({
-      'POST /api/v1/ddns/ddn_1/update': () => { asked++; return jsonResponse(202, { ok: true }); },
+      'POST /api/v1/ddns/ddn_1/update': () => {
+        asked++;
+        return asked === 1 ? jsonResponse(202, { ok: true })
+          : jsonResponse(429, { error: { code: 'RATE_LIMITED', message: 'An update of this entry was asked for in the last 10 seconds.', details: [] } });
+      },
       'POST /api/v1/ddns/ddn_2/update': jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'No enabled dynamic DNS entry has this ID.', details: [] } }),
     });
     renderDdns();
-    const button = await screen.findByRole('button', { name: 'Update home now' });
-    fireEvent.click(button);
+    fireEvent.click(await screen.findByRole('button', { name: 'Update home now' }));
     expect(await screen.findByText('Update requested for home.')).toBeInTheDocument();
-    expect(asked).toBe(1);
-    expect(screen.getByRole('button', { name: 'Update home now' })).toBeDisabled();
-    expect(screen.getByText('Once per 10 s')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Update home now' }));
+    expect(await screen.findByText('An update of this entry was asked for in the last 10 seconds.')).toBeInTheDocument();
+    expect(asked).toBe(2);
 
     fireEvent.click(screen.getByRole('button', { name: 'Update duck now' }));
     expect(await screen.findByText('This entry is disabled or was deleted.')).toBeInTheDocument();
