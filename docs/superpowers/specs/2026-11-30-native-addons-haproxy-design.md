@@ -116,7 +116,8 @@ A `reference` property names a row of another list by its key:
 - A hidden property is neither required nor validated.
 - On save, the platform strips a hidden property from the settings, so a stale value never reaches the add-on.
 - `property` names a sibling at the same level, so a server's field can depend on another field of that server.
-- One condition per property, with no expressions.
+- `visibleWhen` may also be a list of such conditions, all of which must hold: an `https` frontend's `hsts` shows
+  when `type` is `https` and `shared` is false. There are no other expressions.
 
 ### Lists into the container
 

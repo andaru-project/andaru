@@ -40,9 +40,10 @@ code.
      - items take no `binding` and no `default`;
      - `secret-reference` items are refused;
      - `minItems` and `maxItems` are checked as `validateCardinality` does.
-   - `reference` names a top-level `object-list` by JSON Pointer (`/backends`) and has no default.
+   - `reference` names a top-level `object-list` by JSON Pointer (`/backends`) and has no default. An optional
+     `where: {property, in}` limits it to rows whose enum field has one of the values; saving checks it.
    - `EnumOption` gains an optional `group` (a Text). The UI groups a long enum by it and makes it searchable.
-   - `visibleWhen.property` names a sibling `enum` or `boolean`. Each value of `in` is one of that enum's options, or
+   - `visibleWhen` is one condition or a list of them, all of which must hold. Each `property` names a sibling `enum` or `boolean`. Each value of `in` is one of that enum's options, or
      `"true"`/`"false"`. There are no cycles: a property may not depend on one that is itself conditional.
    - A `file` binding with `format: "json"` is allowed on an `object-list` only. Its `name` follows the secret file
      name pattern and shares that namespace.
