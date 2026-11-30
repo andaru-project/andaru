@@ -1,0 +1,259 @@
+# Native add-ons and the HAProxy add-on
+
+Status: draft for the owner's review, 2026-11-30. It extends the
+[add-ons design](2026-11-27-addons-design.md) and answers
+[#283](https://github.com/andaru-project/andaru/issues/283). Contracts stay provisional until Andaru 1.0.
+
+## Objective
+
+HAProxy becomes installable from the add-on catalog, with a settings UI as complete as a core feature's.
+
+A **native add-on** is an ordinary add-on with a richer manifest, not a new kind of thing:
+
+- It comes from the signed add-ons repository (`andaru-project/addons`), which tests and audits its integration code.
+- It runs as a confined container, installed on request and never bundled.
+- Its version comes from the catalog.
+- Andaru renders its settings pages from the manifest. No add-on JavaScript runs in the web UI.
+
+The integration code is the add-on's own: it lives in its image and turns the settings Andaru hands it into the
+application's configuration. That is the existing contract: Andaru passes bindings, the add-on owns its config
+generation, with no template engine in Andaru.
+
+## Owner decisions, 2026-11-30
+
+- HAProxy runs as a container, installed from the catalog. Its version comes from the catalog.
+- Native add-ons are the add-on system with more settings UI (tabs and richer fields), not a plugin API.
+- HAProxy needs three things beyond today's add-ons:
+  - reading certificates;
+  - being notified when a certificate changes, so the new one goes live through HAProxy's runtime API, without a
+    restart. Settings changes may restart HAProxy.
+  - a richer, tabbed settings UI.
+- Add-ons open no firewall ports. The administrator writes the rules for what an add-on serves.
+- When uninstalling any add-on, the administrator chooses whether to keep its settings.
+- HAProxy's first slice includes TCP mode.
+
+## What the platform already has
+
+**Certificates.** A `certificate-reference` property lets the administrator pick a certificate. At apply time, render
+writes that certificate's files into the add-on's certs directory, and cert-sync keeps them current after a renewal.
+The administrator's choice is the grant: an add-on sees only the certificates its settings name.
+
+**Change notification.** After cert-sync places the renewed files, the engine publishes `certificate.renewed.v1` on
+`certificate/renewed` (`internal/engine/pki_api.go:656`). The event is published after the files are written
+(`certSync.sync`), so the add-on reads the new files. An add-on may subscribe to `certificate/#`: that root is not
+in `forbiddenAddonSubscribeRoots`. A manifest asks for the topic in `bus.subscribe`, and the administrator grants it,
+Android-style, as with any other topic. The event carries the certificate's ID, name, fingerprint, serial and
+validity, never key material. The add-on acts on that event itself. Nothing in the platform changes for this.
+
+## Platform changes
+
+All of them are additions to manifest v1. A manifest that uses them declares the Andaru version that reads them in
+`requires`, so an older Andaru refuses the entry instead of misreading it.
+
+### Settings pages (tabs)
+
+`pages` groups the properties into tabs on the add-on's page:
+
+```json
+"pages": [
+  {"name": "frontends", "title": "Frontends", "properties": ["frontends"]},
+  {"name": "backends", "title": "Backends", "properties": ["backends"]},
+  {"name": "general", "title": "General", "properties": ["timeoutClient", "timeoutServer", "logLevel"]}
+]
+```
+
+- Each property is on at most one page. Properties on no page go to a first **General** page.
+- A manifest without `pages` gets today's single form.
+- Status, logs and the lifecycle controls keep their place above the tabs.
+
+### Lists of objects
+
+A new property type, `object-list`, holds rows of named fields: HAProxy's frontends, backends and a backend's servers.
+
+```json
+{"name": "backends", "type": "object-list", "title": "Backends", "key": "name", "columns": ["name", "mode", "balance"],
+ "items": [
+   {"name": "name", "type": "string", "required": true, "pattern": "^[a-z][a-z0-9-]{0,31}$", "title": "Name"},
+   {"name": "mode", "type": "enum", "options": [{"value": "http", "title": "HTTP"}, {"value": "tcp", "title": "TCP"}], "default": "http", "title": "Mode"},
+   {"name": "servers", "type": "object-list", "key": "name", "columns": ["name", "address", "port"], "items": ["…"], "title": "Servers"}
+ ],
+ "binding": {"type": "file", "name": "backends", "format": "json"}}
+```
+
+- `items` are properties of the existing types, plus `object-list` one level down: two levels of lists at most.
+- `key` names a required string item that is unique within the list. References use it.
+- `columns` are the items the UI shows in the list's table. The rest are edited in the row's dialog.
+- `minItems` and `maxItems` apply.
+- An item may not carry its own `binding`; the list is bound whole.
+- Validation reports errors at their JSON Pointer, as now (`/backends/2/servers/0/port`), and the UI shows each one
+  on its row and field.
+
+### References between lists
+
+A `reference` property names a row of another list by its key:
+
+```json
+{"name": "backend", "type": "reference", "list": "/backends", "title": "Backend"}
+```
+
+- The UI offers the list's keys.
+- Saving refuses a reference to a row that does not exist. A row that is still referenced cannot be deleted or have
+  its key renamed; the error names the referencing field.
+- `list` names a top-level `object-list`.
+
+### Fields shown only when they apply
+
+`visibleWhen` shows a property only when a sibling enum or boolean has one of the listed values:
+
+```json
+{"name": "httpRedirect", "type": "boolean", "title": "Redirect HTTP to HTTPS", "visibleWhen": {"property": "mode", "in": ["http"]}}
+```
+
+- A hidden property is neither required nor validated.
+- On save, the platform strips a hidden property from the settings, so a stale value never reaches the add-on.
+- `property` names a sibling at the same level, so a server's field can depend on another field of that server.
+- One condition per property, with no expressions.
+
+### Lists into the container
+
+`file` bindings now also take an `object-list`, with `format: "json"`:
+
+- The list is written as a JSON array to `/run/andaru/settings/<name>.json`. That is a read-only directory mount, so
+  an atomic replace reaches a running container.
+- A `certificate-reference` inside a list writes its files to the certs directory, as one at the top level does. In
+  the JSON, the value becomes an object with the certificate's ID and its container paths: `cert`, `key` and `bundle`.
+- A `secret-reference` inside a list is refused for now. HAProxy's first slice needs none.
+
+### Binding low ports
+
+The `unprivileged` profile may request `NET_BIND_SERVICE`, and only that, so a non-root process can listen on ports
+below 1024. Today that profile may request no capability at all.
+
+### Keeping settings on uninstall
+
+Uninstalling an add-on asks whether to keep its settings. This applies to every add-on.
+
+- **Keep:** the entry stays in `declaration.addons` with `"installed": false`, along with its `addon:<id>` secret
+  scope. Render skips it: no unit, no files. Installing the add-on again stages the image and sets `installed` back.
+  The kept settings are validated against the manifest being installed, and the errors are shown if they no longer
+  fit.
+- **Delete:** today's behaviour. The entry and its secret scope go in the same apply.
+- **API:** `DELETE /api/v1/config/addons/{id}?settings=keep|delete`, with no default, so a client must choose.
+
+## The HAProxy add-on
+
+It lives in `andaru-project/addons` as `haproxy/`. That directory holds the manifest, the i18n, the icon, a
+Containerfile and the generator's source. The repository's CI gains a job that builds the image for amd64 and arm64,
+signs it under `ghcr.io/andaru-project/addon-haproxy` and mirrors it to Quay, as Andaru's own images are. The
+manifest names the image by digest.
+
+### Image and process
+
+The image is based on the upstream HAProxy LTS image (3.2), plus `andaru-haproxy`, a static Go binary that runs as
+PID 1:
+
+1. It reads the settings JSON files, writes `/tmp/haproxy.cfg`, and checks it with `haproxy -c`. A failed check exits
+   with HAProxy's message, so the unit fails and the apply rolls back.
+2. It starts HAProxy with its runtime API on a socket inside the container (`stats socket ... level admin`), not
+   reachable from outside it, and forwards stop signals.
+3. With the `certificate/renewed` grant, it subscribes on the bus. On an event for a certificate its settings name,
+   it reads the new files and hands them to HAProxy over the runtime API: `set ssl cert <file>` with the new PEM, then
+   `commit ssl cert <file>`. HAProxy serves the new certificate to new handshakes at once. There is no reload, no new
+   workers, and open connections are untouched. A refused `set` is aborted (`abort ssl cert`), the old certificate
+   stays, and the failure is logged.
+4. It serves the health check on `127.0.0.1` from the runtime API.
+
+Without the grant, a renewed certificate takes effect at the next restart. The settings page warns about this when
+the grant is denied.
+
+A settings change recreates the container, as for every add-on: HAProxy restarts with the new configuration. Only
+certificates change live.
+
+### Manifest
+
+- **Runtime:** `network: host`, profile `unprivileged`, `capabilities: ["NET_BIND_SERVICE"]`, a non-root user, and
+  `settingsActivation: recreate`.
+- **Bus:** `subscribe: [{"topic": "certificate/renewed"}]`.
+- **Storage:** none. HAProxy keeps no state worth keeping.
+- **Logs:** HAProxy's log, from the container's output.
+- **Health:** the generator's endpoint.
+
+The add-on opens no firewall port. The settings page says which addresses and ports the frontends listen on, so the
+administrator can write the rules.
+
+### Settings
+
+Tabs: **Frontends**, **Backends** and **General**.
+
+**Frontend** (a list keyed by `name`):
+
+- `mode`: `http` or `tcp`.
+- `binds`: a list of `address` and `port`, plus `tls` and `certificates` for HTTP. The address is any (`*`), or an
+  address of the box, typed in; virtual IPs included.
+- HTTP only:
+  - `httpRedirect` to HTTPS;
+  - `hsts`, with a max age;
+  - `forwardedFor`;
+  - `http2`;
+  - `routes`: a list of `host` (exact or `*.` wildcard) and `pathPrefix`, each naming a `backend`;
+  - `defaultBackend`.
+- TCP only:
+  - `routes` by TLS SNI, read from the ClientHello without terminating TLS;
+  - `defaultBackend`.
+- `timeouts`: overrides of the general ones.
+
+**Backend** (a list keyed by `name`):
+
+- `mode`: `http` or `tcp`. A route may name only a backend of its frontend's mode.
+- `balance`: `roundrobin`, `leastconn` or `source`.
+- `servers`: a list of `name`, `address` and `port`, with:
+  - `weight`;
+  - `backup`;
+  - `tls`, which verifies the server against the system trust store, or not at all;
+  - `sendProxy`: PROXY protocol v2.
+- `healthCheck`: `none`, `tcp`, or `http` with `path` and `expectStatus`.
+- `stickiness`: `none`, a `cookie` (HTTP), or `source`.
+
+**General:**
+
+- the default `connect`, `client` and `server` timeouts;
+- `maxConnections`;
+- `logLevel`.
+
+The generator writes modern TLS defaults, the Mozilla intermediate profile. Certificates are chosen by SNI among
+those the frontend's binds name.
+
+### Not in the first slice
+
+- HTTP/3 (QUIC).
+- A CrowdSec SPOA hook.
+- A raw configuration snippet.
+- Basic authentication and other secrets.
+- ACLs beyond host, path prefix and SNI.
+- Status per frontend and server in Andaru's UI.
+
+## Slices
+
+1. **Settings UI** (andaru): `pages`, `object-list`, `reference`, `visibleWhen`, their validation and their screens,
+   plus the JSON list binding and `NET_BIND_SERVICE`.
+2. **Keeping settings on uninstall** (andaru).
+3. **HAProxy** (addons): the generator with its unit tests, the image build, signing and mirror job, the manifest, and
+   lint in the repository's CI.
+4. **Lab:**
+   - HTTP and HTTPS frontends on a lab box, with an ACME certificate renewed early;
+   - the certificate swap: a long download stays open across the renewal, and new handshakes get the new certificate;
+   - TCP SNI passthrough;
+   - backend failover by health check.
+
+   The results go into `docs/research/haproxy-lab-qualification.md`.
+
+## Security
+
+- **Certificates:** the add-on sees the certificates its settings name, and the renewal metadata of every
+  certificate, once the administrator grants `certificate/renewed`. It never sees another certificate's key.
+- **Capabilities:** `NET_BIND_SERVICE` lets the container listen on low ports, on any address of the box, since it
+  runs with host networking. It is not exposed by that alone: the firewall decides who reaches those ports, and its
+  rules are the administrator's.
+- **Untrusted input:** the generator writes every setting into HAProxy's configuration as a quoted value, and the
+  manifest's patterns limit names to `[a-z0-9-]`. Host names, paths and addresses are validated twice: by the
+  manifest, then by the generator, which refuses what it cannot quote safely.
