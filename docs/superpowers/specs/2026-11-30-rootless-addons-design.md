@@ -1,0 +1,205 @@
+# Rootless add-ons, inherited ports and reloads
+
+Status: draft for the owner's review, 2026-11-30. It changes the runtime of the
+[add-ons design](2026-11-27-addons-design.md) and of the [richer add-ons design](2026-11-30-addon-settings-haproxy-design.md),
+on the evidence of the [privileged-ports spike](../../research/addon-privileged-ports-spike.md). Andaru has not been
+released, so nothing here keeps the old runtime working alongside the new one.
+
+## Owner decisions, 2026-11-30
+
+- **Rootless by default.** Every add-on runs without root, as a host user of its own.
+- **System access is the exception, and the UI says so.** An add-on that needs more declares it with a reason. The UI marks
+  it **Runs with system access**. Only the add-on's details page gives the reason. The UI never calls it insecure.
+- **No pasta on the inbound path.** Root binds the ports, and the container receives them already open: socket activation,
+  the same bind-then-hand-over pattern pfBlockerNG uses.
+- **Ports come from the manifest,** plus ports and ranges the administrator adds (a "+" button). The add-on serves only
+  those.
+- **Outbound uses the host's network,** limited by rules Andaru renders for the add-on's user.
+- **A settings change reloads the add-on when it can,** and restarts it only when it must.
+
+## Runtime
+
+### Users
+
+Each add-on gets a host user, `andaru-addon-<slug>`, with a fixed home and a range of subordinate UIDs and GIDs of its own,
+65 536 wide. `andaru realize` creates them on install, and removes them when the add-on's state is garbage-collected.
+
+- Container root maps to that user, and the container's other UIDs map into its range. An escape lands as an
+  unprivileged host user that owns nothing but the add-on's own state.
+- Add-ons are kept apart from each other by their UIDs, on top of their SELinux labels.
+- The ranges sit above 1 000 000 and never overlap. Andaru records them in `/etc/subuid` and `/etc/subgid`.
+
+### Units
+
+Quadlet cannot run a rootless container from a system unit (`User=` is unsupported). So `andaru realize` renders two plain
+systemd units per add-on into the generation, in place of today's `.container` file:
+
+- **Socket units**, owned by root:
+  - **For IP addresses:** one unit, `andaru-addon-<slug>.socket`, holds one `ListenStream=` (TCP) or `ListenDatagram=` (UDP)
+    line per port and address. Virtual IPs get `FreeBind=yes`, so the socket binds before the address arrives.
+  - **For interfaces:** one unit per interface, `andaru-addon-<slug>-<interface>.socket`. It listens on `[::]:<port>` with
+    `BindIPv6Only=both` and `BindToDevice=<kernel name>`, so it takes every address of that interface, including ones that
+    change (DHCP, a delegated prefix). It is bound to the interface's device unit (`BindsTo=` and `After=`), so a link that
+    appears later, such as a PPPoE session, gets its socket when it comes up.
+  - The service lists the units in a fixed order (`Sockets=`), so the descriptor numbers are fixed too. The lab checks that
+    systemd keeps that order across several units.
+  - An add-on with no ports has no socket unit.
+- **`andaru-addon-<slug>.service`**, which runs Podman as the add-on's user:
+
+  ```ini
+  [Unit]
+  # only when the add-on has ports: its socket units, in the fixed order
+  Requires=andaru-addon-<slug>.socket
+  After=andaru-addon-<slug>.socket
+  # the four safe-mode Condition* lines, as today
+
+  [Service]
+  User=andaru-addon-<slug>
+  Group=andaru-addon-<slug>
+  Delegate=yes
+  RuntimeDirectory=andaru-addon-<slug>
+  Environment=XDG_RUNTIME_DIR=/run/andaru-addon-<slug>
+  ExecStart=/usr/bin/podman --cgroup-manager=cgroupfs run --rm --replace --name andaru-addon-<slug> \
+    --cgroups=split --network=host --cap-drop=all --security-opt=no-new-privileges --pull=never ... <image>@<digest>
+  ExecReload=<the add-on's reload, below>
+  SuccessExitStatus=143
+  ```
+
+  - **Delegation:** `Delegate=yes` with `--cgroup-manager=cgroupfs --cgroups=split` keeps Podman, conmon and the payload inside
+    the unit's cgroup. No lingering and no user manager is needed. The spike checked this (its case b3).
+  - **Runtime directory:** it is fixed per add-on from the first start. Podman records the run root in its database and
+    refuses a different one later.
+  - **What stays the same:** the mounts (storage, secrets, certificates, settings, bus), the environment file and the
+    hardening Andaru renders today.
+
+Everything else carries over unchanged. Generations place and roll back these units as they do the Quadlet files today, the
+boot hold releases them, and safe mode stops them. Image staging pulls into the add-on user's own storage, by digest.
+
+### Ports
+
+- **The manifest** names the ports the add-on always serves: a `name`, `protocol` (`tcp` or `udp`), `port`, and whether it
+  is a range. The administrator picks where each of them listens, as for their own ports. It also says whether the administrator may add ports (`ports.userDefined: true`).
+- **The administrator's ports** live in the add-on's saved entry, beside its settings. Each has a name, protocol, port or
+  range, and where it listens: one or more interfaces (Andaru's segments and links: a LAN, the WAN, a VLAN, a WireGuard
+  tunnel), or one or more of the box's own IP addresses, virtual IPs included. There is no "all addresses": every port names
+  where it listens. A range is capped at 256 ports.
+- **Saving** refuses a port taken by another add-on, by Andaru itself (DNS, DHCP, the web UI, WireGuard, IPsec, OpenVPN and
+  so on) or twice in one add-on, on overlapping addresses.
+- **The descriptor map:** Andaru passes it to the container in the environment, since HAProxy cannot read
+  `LISTEN_FDNAMES`. One variable per port, `ANDARU_PORT_<NAME>=fd@<n>`, and one per port in a range, `..._<port>`. It also
+  writes `/run/andaru/settings/ports.json` with the same map and each port's address and protocol, for add-ons that read
+  files.
+- **No firewall rules:** ports open no firewall rule. Who may reach them is the administrator's to decide, as before.
+
+### Network
+
+Add-ons run with `--network=host`. Inbound traffic arrives through the inherited sockets, and outbound traffic leaves
+natively, so there is no pasta at all.
+
+Host networking would otherwise let the add-on reach anything on the box, so Andaru renders rules for the add-on in its own
+`inet andaru` table. They match on the socket owner (`meta skuid`) in the output path. The match covers the add-on's user and
+its whole subordinate range, since a program that switches users in the container (HAProxy's workers run as its `haproxy`
+user) shows up on the host as a subordinate UID.
+
+- **Allowed:** connections from the add-on to destinations off the box.
+- **Refused:** connections to the box's own addresses and loopback, except those the manifest declares it needs. For
+  example, an add-on that proxies the web UI declares that.
+- **Not touched:** Unix sockets, such as the event bus. Those pass through file permissions.
+- **Inherited UDP sockets:** root creates these, so their traffic carries root's UID and the `skuid` rules don't match it. An
+  add-on could otherwise send datagrams through its own UDP port to a service on the box. So Andaru also refuses output from
+  each of the add-on's UDP ports (by source address and port) to the box's own addresses and loopback, with the same
+  manifest exceptions. Replies to remote clients are not affected. Inherited TCP sockets only listen, and the connections they
+  accept answer their own peer, so they need no rule.
+
+The add-on can still listen on unprivileged ports of its own choosing. Nothing reaches them unless the administrator's rules
+allow it.
+
+### Add-ons that run with system access
+
+`systemAccess: {"reason": "…"}` in the manifest keeps today's runtime: a rootful system Quadlet with host networking and
+the allowlisted capabilities. The `network-interface` profile and its allowlist move under it.
+
+- **UI:** the catalog listing and the install dialog show the **Runs with system access** mark. Only the add-on's details
+  page explains it, with the manifest's reason. Install asks the administrator to confirm.
+- **Validation:** an add-on without `systemAccess` may not request capabilities or devices.
+- **Tailscale** declares it (owner, 2026-11-30). Its reason: "Creates the tailscale0 interface so the firewall can filter
+  tailnet traffic by zone, and routes your tailnet through it." That needs `NET_ADMIN` and `/dev/net/tun` on the host.
+  Tailscale's userspace networking runs without system access, but it gives no `tailscale0`. Tailnet traffic then can't
+  join a zone, and LAN hosts see the box's address instead of the tailnet client's.
+
+## Reloads
+
+`settingsActivation` takes `reload` beside `recreate`. With `reload`, the manifest declares the reload command, an argument
+vector run in the container with `podman exec`.
+
+- **On apply,** Andaru compares the add-on's rendered units, environment and mounts with the live ones.
+  - If only the settings files differ, it writes them and runs `systemctl reload andaru-addon-<slug>.service`, whose
+    `ExecReload=` runs the reload command. The settings sit in a directory mount, so the running container sees them.
+  - Anything else restarts the service: the ports (the socket units), the image, the environment, grants or capabilities.
+  - **A port change** stops the service, then its old socket units. Next it places the new units and runs `daemon-reload`.
+    Then it starts the socket units, then the service, so the container never starts on old sockets. Rollback runs the same
+    steps with the previous units.
+- **A failed reload** (non-zero exit) fails the apply. Andaru restores the previous settings files and reloads again, so the
+  add-on stays on its last good settings. A failed second reload restarts the add-on on the previous generation.
+- **The certificate swap** keeps working as before: renewals arrive on the bus, and the add-on swaps them live.
+
+## HAProxy
+
+- **Runtime:** rootless, `settingsActivation: reload`, ports declared by the administrator. It has no `systemAccess`, no
+  capabilities and no `NET_BIND_SERVICE`.
+- **Ports:** the manifest declares none of its own and sets `userDefined: true`. The settings page lists the add-on's ports
+  next to the frontends.
+- **Binds:** a frontend's `binds` becomes a list of port references (`reference` to the add-on's ports), in place of an
+  address and port typed in. The generator writes `bind fd@<n>`, or `quic+fd@<n>` for a UDP port, from
+  `ANDARU_PORT_<NAME>`.
+- **QUIC:** the default configuration sets `tune.quic.socket-owner listener`, since an unprivileged HAProxy shares the
+  inherited UDP socket. HTTP/3 has a short gap on each reload. TCP has none.
+- **Reload:** the command is `andaru-haproxy reload`. It writes the new `haproxy.cfg`, then sends `reload` on HAProxy's
+  master CLI socket and reads the master's answer. The master holds the inherited sockets, so it can check and load the new
+  configuration. On failure it keeps the old workers running, and the command exits non-zero with HAProxy's message. A
+  separate `haproxy -c` cannot check this configuration, because the `fd@` sockets exist only in the master
+  ([haproxy#3565](https://github.com/haproxy/haproxy/issues/3565)).
+- **Image:** still the official `haproxy:3.2` plus `andaru-haproxy`, built, signed and mirrored by the add-ons repository.
+  The sidecar split waits for multi-container add-ons
+  ([#285](https://github.com/andaru-project/andaru/issues/285)), whose pods are rootless in the same way.
+
+## Lab qualification
+
+On a nightly, before the HAProxy add-on is published:
+
+- the units after a reboot, with the boot hold and safe mode;
+- a port on an interface (`BindToDevice=`) across a DHCP address change and a delegated-prefix change, on a PPPoE link that
+  comes up after the add-on, and a virtual IP with `FreeBind=yes`;
+- the descriptor order with an address unit and two interface units;
+- a range of 256 ports in one socket unit;
+- each `skuid` rule: refused to the box's own addresses, allowed off the box; and a datagram sent through an inherited UDP
+  socket to a service on the box, refused;
+- a settings reload with open connections, a failed reload (the master CLI must report it), and a port change that restarts;
+- load: requests per second and CPU, over HTTPS (TCP) and HTTP/3, against the rootful bind-then-drop configuration from the
+  spike;
+- Tailscale with system access, unchanged.
+
+The results go into `docs/research/rootless-addons-lab-qualification.md`.
+
+## Slices
+
+1. **Rootless runtime** (andaru): users and subordinate IDs, the two units, the generation, boot, safe-mode and
+   garbage-collection wiring, image staging per user, the `skuid` rules, and `systemAccess` with its UI mark. Tailscale
+   declares `systemAccess` in the same change (addons).
+2. **Ports** (andaru): manifest and administrator ports, conflict checks, the descriptor map, and the ports editor in the
+   add-on page.
+3. **Reloads** (andaru): `settingsActivation: reload`, the reload-or-restart split, and failure handling.
+4. **HAProxy** (addons): port references in binds, `fd@` binds, the master-CLI reload, then the manifest (the earlier 3b).
+5. **Lab** as above.
+
+## Security
+
+- **Privilege:** root binds only the declared ports on the declared addresses, and then holds no part of the add-on's
+  work. The add-on runs as an unprivileged user, with no capabilities, `no-new-privileges` and SELinux `container_t`.
+- **Reach:** the `skuid` rules keep an add-on away from the box's own services unless its manifest says otherwise. Inbound
+  reach is the administrator's firewall rules, as for anything else on the box.
+- **System access** is marked before install, explained on the add-on's details page, and limited to add-ons from the signed catalog, as
+  `network-interface` is today.
+- **Podman support:** running Podman from a system unit with `User=` is not a configuration Podman promises to keep. Andaru
+  ships a fixed Podman with its image, and the lab qualification pins the behaviour. If Podman breaks it, the spike's
+  fallback is a user manager per add-on holding `CAP_NET_BIND_SERVICE`.
