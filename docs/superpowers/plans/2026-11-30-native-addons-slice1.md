@@ -34,10 +34,10 @@ code.
      - `VisibleWhen *Condition{Property, In []string}` on any property.
    - `object-list` rules:
      - `items` are non-empty;
-     - `key` names a required `string` item;
+     - `key` names a required `string` item with no `visibleWhen`;
      - `columns` name items;
      - nesting is limited to two list levels;
-     - items take no `binding` and no `default`;
+     - items take no `binding`, and may have a `default`, which materializes in each row;
      - `secret-reference` items are refused;
      - `minItems` and `maxItems` are checked as `validateCardinality` does.
    - `reference` names a top-level `object-list` by JSON Pointer (`/backends`) and has no default. An optional
@@ -104,7 +104,7 @@ code.
    - The image: upstream `haproxy:3.2`, with the binary added, built for amd64 and arm64, signed with cosign and
      mirrored to Quay, as Andaru's release images are.
 
-## Lab, after 1a, 1b and 3b merge
+## Lab, after 1a, 1b, 3b, 4 and 5 merge
 
 The spec's lab list, on a nightly with the published catalog entry. The results go into
 `docs/research/haproxy-lab-qualification.md`.

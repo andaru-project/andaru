@@ -76,13 +76,15 @@ A new property type, `object-list`, holds rows of named fields: HAProxy's fronte
  "items": [
    {"name": "name", "type": "string", "required": true, "pattern": "^[a-z][a-z0-9-]{0,31}$", "title": "Name"},
    {"name": "mode", "type": "enum", "options": [{"value": "http", "title": "HTTP"}, {"value": "tcp", "title": "TCP"}], "default": "http", "title": "Mode"},
+   {"name": "balance", "type": "enum", "options": [{"value": "roundrobin", "title": "Round robin"}, {"value": "leastconn", "title": "Fewest connections"}, {"value": "source", "title": "Source address"}], "default": "roundrobin", "title": "Balance"},
    {"name": "servers", "type": "object-list", "key": "name", "columns": ["name", "address", "port"], "items": ["…"], "title": "Servers"}
  ],
  "binding": {"type": "file", "name": "backends", "format": "json"}}
 ```
 
 - `items` are properties of the existing types, plus `object-list` one level down: two levels of lists at most.
-- `key` names a required string item that is unique within the list. References use it.
+- `key` names a required string item, always shown (no `visibleWhen`), that is unique within the list. References use
+  it.
 - `columns` are the items the UI shows in the list's table. The rest are edited in the row's dialog.
 - `minItems` and `maxItems` apply.
 - An item may not carry its own `binding`; the list is bound whole.
