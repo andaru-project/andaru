@@ -208,7 +208,11 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
     ) : undefined;
     const descriptionProps = descriptionId ? { component: 'div' as const, id: descriptionId } : undefined;
     const at = `${path}/${prop.name}`;
-    const fieldError = errors.get(at);
+    // The engine names an item of a field too (/tags/1, /key/secret): those show on the field. A list's rows show
+    // their own errors.
+    const fieldError = prop.type === 'object-list'
+      ? errors.get(at)
+      : [...errors].filter(([key]) => key === at || key.startsWith(`${at}/`)).map(([, message]) => message).join(' ') || undefined;
     const value = draft.values[prop.name];
     const text = typeof value === 'string' ? value : '';
     const chosen = text || null;

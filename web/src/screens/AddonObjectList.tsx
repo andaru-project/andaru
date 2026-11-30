@@ -2,7 +2,7 @@ import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, us
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { ActionIcon, Badge, Button, Drawer, Group, Input, ScrollArea, Stack, Table, Text, VisuallyHidden } from '@mantine/core';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { hasErrorWithin, newRowDraft, propertyVisible, type AddonRowDraft } from '../addons';
 import type { AddonProperty } from '../types';
 import { AddonFields, type AddonFormContext } from './AddonPropertyForm';
@@ -89,6 +89,10 @@ function ListRow({
   );
 }
 
+// Every open drawer closes on Escape, so a drawer tells the one it sits in that it is open: that one then leaves
+// Escape to it, and the edits in the outer drawer survive.
+const NestedDrawerOpen = createContext<((open: boolean) => void) | undefined>(undefined);
+
 // AddonObjectList is an object-list's rows as a table of its columns. A row is edited in a drawer that holds the
 // same form, a nested list's table included; nothing is saved until the settings are.
 export function AddonObjectList({ prop, title, description, rows, path, context, onRows }: AddonObjectListProps) {
@@ -98,6 +102,13 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
   const plainTitle = prop.title || prop.name;
   const [editing, setEditing] = useState<{ index: number; row: AddonRowDraft }>();
   const [unlocked, setUnlocked] = useState(false);
+  const [nestedOpen, setNestedOpen] = useState(false);
+  const tellOuter = useContext(NestedDrawerOpen);
+  const open = editing !== undefined;
+  useEffect(() => {
+    tellOuter?.(open);
+    return () => tellOuter?.(false);
+  }, [tellOuter, open]);
   // New errors in the list lock its order, so the Edit button of a refused row can take the focus.
   const [seenErrors, setSeenErrors] = useState(context.errors);
   if (seenErrors !== context.errors) {
@@ -195,29 +206,31 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
       {unlocked && <Text c="dimmed" size="sm">Drag a row by its grip to move it. Choose Done to edit rows again.</Text>}
       {listError && <Text size="xs" c="red" role="alert">{listError}</Text>}
 
-      <Drawer opened={editing !== undefined} onClose={() => setEditing(undefined)} position="right" size="md" title={drawerTitle} lockScroll={false} closeButtonProps={{ 'aria-label': 'Close' }}>
+      <Drawer opened={open} onClose={() => setEditing(undefined)} closeOnEscape={!nestedOpen} position="right" size="md" title={drawerTitle} lockScroll={false} closeButtonProps={{ 'aria-label': 'Close' }}>
         {editing && (
-          <form onSubmit={commit} noValidate>
-            <Stack>
-              <AddonFields
-                properties={items}
-                draft={{ values: editing.row.values, secretInputs: {}, secretRemovals: {}, existingSecrets: {} }}
-                path={`${path}/${editing.index}`}
-                context={context}
-                onChange={(next) => setEditing({ ...editing, row: { ...editing.row, values: next.values } })}
-              />
-              <Group justify="flex-end" gap="xs">
-                {context.readOnly ? (
-                  <Button variant="default" onClick={() => setEditing(undefined)}>Close</Button>
-                ) : (
-                  <>
-                    <Button variant="default" onClick={() => setEditing(undefined)}>Cancel</Button>
-                    <Button type="submit">{adding ? 'Add' : 'Done'}</Button>
-                  </>
-                )}
-              </Group>
-            </Stack>
-          </form>
+          <NestedDrawerOpen.Provider value={setNestedOpen}>
+            <form onSubmit={commit} noValidate>
+              <Stack>
+                <AddonFields
+                  properties={items}
+                  draft={{ values: editing.row.values, secretInputs: {}, secretRemovals: {}, existingSecrets: {} }}
+                  path={`${path}/${editing.index}`}
+                  context={context}
+                  onChange={(next) => setEditing({ ...editing, row: { ...editing.row, values: next.values } })}
+                />
+                <Group justify="flex-end" gap="xs">
+                  {context.readOnly ? (
+                    <Button variant="default" onClick={() => setEditing(undefined)}>Close</Button>
+                  ) : (
+                    <>
+                      <Button variant="default" onClick={() => setEditing(undefined)}>Cancel</Button>
+                      <Button type="submit">{adding ? 'Add' : 'Done'}</Button>
+                    </>
+                  )}
+                </Group>
+              </Stack>
+            </form>
+          </NestedDrawerOpen.Provider>
         )}
       </Drawer>
     </Stack>

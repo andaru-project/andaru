@@ -227,6 +227,55 @@ it('forgets the errors of a list once its rows move, so none lands on another ro
   expect(screen.getByRole('tab', { name: 'Backends' })).not.toHaveAttribute('data-error');
 });
 
+it('closes only the innermost drawer on Escape, keeping the edits of the one under it', async () => {
+  const u = user();
+  show();
+  await u.click(await screen.findByRole('tab', { name: 'Backends' }));
+  await u.click(screen.getByRole('button', { name: 'Edit app' }));
+  const app = await drawer('Edit Backends: app');
+  await u.click(within(app).getByRole('button', { name: 'Delete a1' }));
+  await u.click(within(app).getByRole('button', { name: 'Edit a2' }));
+  await drawer('Edit Servers: a2');
+  await u.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit Servers: a2' })).not.toBeInTheDocument());
+  expect(screen.getByRole('dialog', { name: 'Edit Backends: app' })).toBeInTheDocument();
+  expect(rowNames(table('Servers', app))).toEqual(['a2']);
+});
+
+it('shows an error on an item of a field on the field, and opens Advanced for one inside it', async () => {
+  const u = user();
+  show(() => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'The configuration is not valid.', details: [
+    { path: '/settings/logLevel/0', message: 'unknown option' },
+    { path: '/settings/globalCustom', message: 'too long' },
+  ] } }));
+  await u.click(await screen.findByRole('button', { name: 'Save settings' }));
+  expect(await screen.findByText('unknown option')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Log level' })).toHaveFocus());
+  const custom = screen.getByLabelText('Global custom lines');
+  await waitFor(() => expect(custom).toBeVisible());
+  expect(custom).toHaveAttribute('aria-invalid', 'true');
+  await u.click(screen.getByRole('button', { name: 'Advanced' }));
+  await waitFor(() => expect(custom).not.toBeVisible());
+});
+
+it('lets a reader view rows but not change them', async () => {
+  const u = user();
+  const detail = listDetail();
+  fetchRoutes({ '/api/v1/addons/haproxy': detail, '/api/v1/config/zones': { items: [] }, [`/api/v1/config/addons/${detail.id}`]: { value: detail.saved, version: '4' } });
+  render(
+    <MemoryRouter initialEntries={['/system/addons/haproxy']}>
+      <Routes>
+        <Route path="/system/addons/:slug" element={<AddonDetailScreen api={new ApiClient('csrf-tok')} session={session(['addons.read', 'configuration.read'])} onSaved={vi.fn()} onSessionLost={() => {}} />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await u.click(await screen.findByRole('tab', { name: 'Backends' }));
+  expect(screen.queryByRole('button', { name: 'Add to Backends' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Delete app' })).not.toBeInTheDocument();
+  await u.click(screen.getByRole('button', { name: 'View app' }));
+  expect(within(await drawer('Edit Backends: app')).getByLabelText(/^Name/)).toBeDisabled();
+});
+
 it('moves a row by its grip with the keyboard', async () => {
   const u = user();
   const bodies = show();
