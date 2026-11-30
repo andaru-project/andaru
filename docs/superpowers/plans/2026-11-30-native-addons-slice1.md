@@ -41,6 +41,7 @@ code.
      - `secret-reference` items are refused;
      - `minItems` and `maxItems` are checked as `validateCardinality` does.
    - `reference` names a top-level `object-list` by JSON Pointer (`/backends`) and has no default.
+   - `EnumOption` gains an optional `group` (a Text). The UI groups a long enum by it and makes it searchable.
    - `visibleWhen.property` names a sibling `enum` or `boolean`. Each value of `in` is one of that enum's options, or
      `"true"`/`"false"`. There are no cycles: a property may not depend on one that is itself conditional.
    - A `file` binding with `format: "json"` is allowed on an `object-list` only. Its `name` follows the secret file
@@ -73,6 +74,7 @@ code.
    - An `object-list` shows as a table of its `columns`, with add, edit and delete. Rows are edited in a dialog that
      reuses the property form recursively, with a nested list's table inside.
    - A `reference` is a select over the list's current keys, including rows not saved yet.
+   - An enum with options in `group`s, or with more than 10 options, is a searchable select grouped by `group`.
    - `visibleWhen` hides fields live.
    - Engine errors are mapped onto the row and field they name.
    - Front-end copy review; screenshots in the PR.
@@ -88,6 +90,9 @@ code.
      loaded with `-n`, each list written once). It reads `/run/andaru/settings/*.json`, writes and checks the configuration, runs
      `haproxy`, and swaps certificates over the runtime API on `certificate/renewed`. It reads the bus over the
      socket and token in `ANDARU_BUS_*`.
+   - The rule conditions come from `haproxy/acl/catalog.json`, which covers every rule-context fetch of
+     `haproxy -dKsmp`, each offered or excluded. A script generates the manifest's condition fields from it, and CI
+     fails on drift (the spec's "Conditions generated from HAProxy").
    - Unit tests: the generated configuration of a fixture setting, quoting of hostile input, and the certificate swap
      against a fake runtime socket.
    - The image: upstream `haproxy:3.2`, with the binary added, built for amd64 and arm64, signed with cosign and
