@@ -544,7 +544,7 @@ func TestEndpointPortSetting(t *testing.T) {
 	  "runtime": {"image":"ghcr.io/org/web@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "imageTag": "v1","network":"host"},
 	  "endpoints": [{"name":"http","protocol":"http","port":8080,"portSetting":"/httpPort","exposure":"internal"}],
 	  "properties": [
-	    {"name":"httpPort","type":"integer","minimum":1,"maximum":65535,"default":8080,"title":"HTTP port","binding":{"type":"environment","name":"PORT"}}
+	    {"name":"httpPort","type":"integer","minimum":1024,"maximum":65535,"default":8080,"title":"HTTP port","binding":{"type":"environment","name":"PORT"}}
 	  ]
 	}`
 	m, err := ParseManifest([]byte(good))
@@ -562,7 +562,11 @@ func TestEndpointPortSetting(t *testing.T) {
 	if _, err := ParseManifest([]byte(unbounded)); err == nil || !strings.Contains(err.Error(), "/endpoints/0/portSetting") {
 		t.Fatalf("expected unbounded portSetting rejection, got %v", err)
 	}
-	wrongType := strings.Replace(good, `"type":"integer","minimum":1,"maximum":65535,"default":8080`, `"type":"string","default":"8080"`, 1)
+	privileged := strings.Replace(good, `"minimum":1024,`, `"minimum":80,`, 1)
+	if _, err := ParseManifest([]byte(privileged)); err == nil || !strings.Contains(err.Error(), "only an add-on with systemAccess may listen below port 1024") {
+		t.Fatalf("expected a rootless port setting reaching below 1024 rejected, got %v", err)
+	}
+	wrongType := strings.Replace(good, `"type":"integer","minimum":1024,"maximum":65535,"default":8080`, `"type":"string","default":"8080"`, 1)
 	if _, err := ParseManifest([]byte(wrongType)); err == nil || !strings.Contains(err.Error(), "/endpoints/0/portSetting") {
 		t.Fatalf("expected non-integer portSetting rejection, got %v", err)
 	}
@@ -632,6 +636,10 @@ func TestRootlessManifest(t *testing.T) {
 	}
 	if m.SystemAccess != nil || m.Runtime.Profile != "unprivileged" || len(m.Runtime.HostAccess) != 1 || m.Runtime.HostAccess[0] != (HostAccess{Protocol: "tcp", Port: 8443}) {
 		t.Fatalf("rootless manifest = %+v, %+v", m.SystemAccess, m.Runtime)
+	}
+	low := strings.Replace(rootlessManifest(), `"interfaces": [`, `"endpoints": [{ "name": "web", "protocol": "http", "port": 80, "exposure": "internal" }], "interfaces": [`, 1)
+	if _, err := ParseManifest([]byte(low)); err == nil || !strings.Contains(err.Error(), "/endpoints/0/port: only an add-on with systemAccess") {
+		t.Fatalf("rootless port 80: %v", err)
 	}
 	withCmd := strings.Replace(rootlessManifest(), `"interfaces": [`, `"health": { "healthCmd": ["true"] }, "interfaces": [`, 1)
 	if _, err := ParseManifest([]byte(withCmd)); err == nil || !strings.Contains(err.Error(), "/health/healthCmd") {

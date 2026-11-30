@@ -224,6 +224,9 @@ type SystemAccess struct {
 	Reason string `json:"reason"`
 }
 
+// unprivilegedPort is the lowest port a rootless add-on, with no capabilities, can bind itself.
+const unprivilegedPort = 1024
+
 // HostAccess is a port on the box's own addresses, or loopback, that a rootless add-on may connect to.
 type HostAccess struct {
 	Protocol string `json:"protocol"`
@@ -859,6 +862,8 @@ func validateManifest(m *Manifest) []FieldError {
 		}
 		if ep.Port < 1 || ep.Port > 65535 {
 			bad(p+"/port", "port must be between 1 and 65535")
+		} else if ep.Port < unprivilegedPort && m.SystemAccess == nil {
+			bad(p+"/port", "only an add-on with systemAccess may listen below port 1024")
 		}
 		if ep.Exposure != "internal" && ep.Exposure != "managed" {
 			bad(p+"/exposure", `exposure must be "internal" or "managed"`)
@@ -1050,6 +1055,8 @@ func validateManifest(m *Manifest) []FieldError {
 			bad(p, "portSetting must reference an integer property")
 		} else if prop.Minimum == nil || *prop.Minimum < 1 || prop.Maximum == nil || *prop.Maximum > 65535 {
 			bad(p, "portSetting property must bound minimum >= 1 and maximum <= 65535")
+		} else if *prop.Minimum < unprivilegedPort && m.SystemAccess == nil {
+			bad(p, "only an add-on with systemAccess may listen below port 1024; bound the property's minimum at 1024")
 		}
 	}
 

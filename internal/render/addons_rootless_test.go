@@ -110,11 +110,12 @@ func TestRenderRootlessAddonService(t *testing.T) {
 
 	// The add-on's user and its whole range may reach the box only for DNS and the ports its manifest declares.
 	nft := byPath[nftPath].Content
-	match := `meta skuid { 901, 1065536-1131071 } ct state new fib daddr type local`
+	match := `meta skuid { 901, 1065536-1131071 } ct state new fib daddr type { local, broadcast, multicast }`
 	for _, want := range []string{
 		"\tchain output {\n\t\ttype filter hook output priority filter; policy accept;\n",
 		match + ` meta l4proto { tcp, udp } th dport 53 accept comment "addon proxy"`,
-		match + ` tcp dport { 8443, 9000 } accept comment "addon proxy"`,
+		// Its own endpoint (8405) too: an add-on may talk to itself on loopback.
+		match + ` tcp dport { 8405, 8443, 9000 } accept comment "addon proxy"`,
 		match + ` udp dport { 5353 } accept comment "addon proxy"`,
 		match + ` reject comment "addon proxy"`,
 	} {
