@@ -129,6 +129,12 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
     setBusy(item.slug, true);
     try {
       const saved = await api.addonConfig(item.id);
+      // Someone installed or uninstalled it since the list loaded: the dialog would act on what is no longer shown.
+      if ((saved.value.installed === false) !== Boolean(item.settingsKept)) {
+        setActionNotice(`${item.name} changed since this page loaded. Review it again.`);
+        await resource.reload();
+        return;
+      }
       setUninstallTarget({ item, version: saved.version });
     } catch (err) {
       reportError(err, onSessionLost, setActionError);

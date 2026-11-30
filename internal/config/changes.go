@@ -518,7 +518,8 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		for _, f := range secretFields(op.Collection, value) {
 			if pw, ok := f.parent[f.name].(map[string]any); ok {
 				if op.Collection == "addons" {
-					if known, isSec := addonPropIsSecretRef(catalog, scopeID, f.name); known && !isSec {
+					// Kept settings are checked against a manifest only when installed again.
+					if known, isSec := addonPropIsSecretRef(catalog, scopeID, f.name); known && !isSec && value["installed"] != false {
 						pick(fault("VALIDATION_FAILED", input.path(i, f.path, true), "Setting is not a secret-reference property."), i)
 						continue
 					}

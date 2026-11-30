@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -67,11 +68,24 @@ func TestAddonUninstallKeepsOrDeletesSettings(t *testing.T) {
 	}
 
 	install()
-	// A pin that no longer loads, under a catalog that dropped the add-on, does not stop keeping its settings.
+	// A pin that no longer loads, under a catalog whose manifest no longer has the secret its settings name, does not
+	// stop keeping them: only an install checks them again.
 	if err := os.RemoveAll(addon.PinDir(store.StateDir())); err != nil {
 		t.Fatal(err)
 	}
-	source.Store(addon.EmptyCatalog())
+	dir := t.TempDir()
+	changed := strings.Replace(testTailscaleCatalogManifest, `"name": "authKey"`, `"name": "authToken"`, 1)
+	if err := os.MkdirAll(filepath.Join(dir, "tailscale"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "tailscale", "manifest.json"), []byte(changed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	changedCatalog, err := addon.LoadCatalog(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source.Store(changedCatalog)
 	if err := uninstall(true); err != nil {
 		t.Fatalf("uninstall keeping settings: %v", err)
 	}
@@ -119,6 +133,7 @@ func TestAddonUninstallKeepsOrDeletesSettings(t *testing.T) {
 		}
 	}
 
+	source.Store(addon.EmptyCatalog())
 	// A kept entry is saved again with no manifest to check it against, but cannot be enabled while not installed, and
 	// holds no zone it refers to.
 	if err := replace(`{"id":"` + id + `","installed":false,"enabled":false,"settings":{"hostname":"gw","fallbackZone":"` + fbZone + `","authKey":{"secret":"auth_key"}}}`); err != nil {

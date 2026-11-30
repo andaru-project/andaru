@@ -97,8 +97,10 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
       detail.installed || detail.settingsKept ? api.addonConfig(detail.id) : Promise.resolve(undefined),
       needsCerts ? api.pkiCertificates() : Promise.resolve(undefined),
     ]);
+    // The saved entry is read after the detail: if it was installed or uninstalled in between, it wins.
+    const installed = savedObject ? savedObject.value.installed !== false : detail.installed;
     return {
-      detail,
+      detail: { ...detail, installed, settingsKept: savedObject ? !installed : detail.settingsKept },
       savedObject,
       zones: zonesList.items.map((item) => item.value),
       certificates: certsList?.items.map((item) => item.value) ?? [],

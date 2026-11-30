@@ -633,3 +633,16 @@ it('installs an add-on again from its kept settings, showing the ones the manife
   expect(bodies[0]).toMatchObject({ id: 'org.andaru.sample', enabled: true, settings: { uiHost: 'sample.lan', authKey: { secret: 'authKey' } } });
   expect(bodies[0]).not.toHaveProperty('installed');
 });
+
+it('takes the installed state from the saved entry when it changed while the page loaded', async () => {
+  const kept = { ...makeDetail().saved!, enabled: false, installed: false };
+  fetchRoutes({
+    '/api/v1/addons/sample': makeDetail(),
+    '/api/v1/config/zones': zonesFixture,
+    '/api/v1/config/addons/org.andaru.sample': { value: kept, version: '12' },
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+  });
+  renderDetail();
+  expect(await screen.findByRole('button', { name: 'Install and save' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Save settings' })).not.toBeInTheDocument();
+});
