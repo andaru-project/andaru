@@ -764,13 +764,12 @@ func TestAddonsAPINotInCatalog(t *testing.T) {
 		}
 	}
 
-	// A kept add-on the live catalog lists is not listed without its manifest when a pinned one holds its slug.
+	// A kept add-on whose slug a pinned one holds lists by its ID, so its settings can be deleted, but is not marked:
+	// the catalog lists it.
 	renamed := as("org.andaru.renamed", "sample")
 	shadowed := []byte(`{"schemaVersion":4,"addons":[{"id":"org.andaru.sample","enabled":true},{"id":"org.andaru.renamed","enabled":false,"installed":false}]}`)
 	api = newAddonsAPI(addon.NewCatalogSource(renamed), fakeSnapshotStore{raw: shadowed, pinned: addon.ComposeCatalog(map[string]*addon.Manifest{m.ID: m}, nil, renamed)}, "", t.TempDir(), nil, &fakeAddonRunner{}, nil)
-	for _, s := range list(authz.AddonsRead, authz.ConfigurationRead) {
-		if s.Slug == "" {
-			t.Fatalf("an add-on the catalog lists shown without its manifest: %+v", s)
-		}
+	if items := list(authz.AddonsRead, authz.ConfigurationRead); len(items) != 2 || items[1].ID != "org.andaru.renamed" || !items[1].SettingsKept || items[1].NotInCatalog {
+		t.Fatalf("kept add-on behind a pinned one's slug: %+v", items)
 	}
 }

@@ -150,8 +150,8 @@ type addonSummary struct {
 	// SettingsKept is an add-on uninstalled with its settings kept: installing it again starts from them.
 	SettingsKept bool `json:"settingsKept,omitempty"`
 	// NotInCatalog is a saved add-on the live catalog no longer lists. An installed one lists with its pinned
-	// manifest; one with no manifest to list (kept settings, or a pin that does not load) has only its ID, as name, and
-	// no slug.
+	// manifest. A saved add-on with no manifest to list (kept settings, or a pin that does not load) lists, marked or
+	// not, with only its ID, as name, and no slug.
 	NotInCatalog       bool             `json:"notInCatalog,omitempty"`
 	HasWebUI           bool             `json:"hasWebUI"`
 	HasChangelog       bool             `json:"hasChangelog"`
@@ -558,6 +558,7 @@ func (a *addonsAPI) buildSummary(
 	saved, present := savedMap[m.ID]
 	_, installed := savedInstalled(savedMap, m.ID)
 	// No catalog loaded (none downloaded yet, or the cached one refused) cannot tell what the catalog dropped.
+	// shortcut: a loaded catalog with no entries counts as none loaded, so marks nothing; track loading if that matters.
 	_, listed := live.ByID(m.ID)
 	listed = listed || len(live.All()) == 0
 	s := addonSummary{
@@ -681,21 +682,20 @@ func (a *addonsAPI) handleList(w http.ResponseWriter, r *http.Request, cat, live
 	}
 	// A saved entry with no manifest at all still lists, to configuration readers, so it can be uninstalled or its
 	// kept settings deleted.
-	// A live entry whose slug a pinned add-on holds has a manifest too, though cat leaves it out.
+	// A live entry whose slug a pinned add-on holds is left out of cat: it lists here too, not marked.
 	if canReadConfig {
 		for _, id := range slices.Sorted(maps.Keys(savedMap)) {
-			_, inCat := cat.ByID(id)
-			_, inLive := live.ByID(id)
-			if inCat || inLive {
+			if _, ok := cat.ByID(id); ok {
 				continue
 			}
+			_, inLive := live.ByID(id)
 			saved, installed := savedInstalled(savedMap, id)
 			items = append(items, addonSummary{
 				ID:           id,
 				Name:         id,
 				Installed:    installed,
 				SettingsKept: !installed,
-				NotInCatalog: len(live.All()) > 0,
+				NotInCatalog: !inLive && len(live.All()) > 0,
 				// Its runtime is read by slug, which it no longer has.
 				Runtime: addonRuntimeView{ActiveState: "unknown", Health: "unknown"},
 				Saved:   &saved,
