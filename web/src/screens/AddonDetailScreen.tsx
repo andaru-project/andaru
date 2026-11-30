@@ -138,7 +138,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
 
   const [uninstallOpen, setUninstallOpen] = useState(false);
   // An install, or an update to a version that newly needs it, asks the administrator to confirm system access.
-  const [confirmSystemAccess, setConfirmSystemAccess] = useState(false);
+  // The update digest the confirmation is for ('' for an install), or null while no confirmation is open.
+  const [confirmSystemAccess, setConfirmSystemAccess] = useState<string | null>(null);
   const [uninstalling, setUninstalling] = useState(false);
 
   const [selectedLog, setSelectedLog] = useState('');
@@ -222,15 +223,20 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     event.preventDefault();
     if (!detail || !manifest || !canWriteConfig) return;
     if (manifest.systemAccess && (!detail.installed || (reviewing && !detail.manifest.systemAccess))) {
-      setConfirmSystemAccess(true);
+      setConfirmSystemAccess(reviewing ? update?.manifestDigest ?? '' : '');
       return;
     }
     void save();
   }
 
-  async function save() {
-    setConfirmSystemAccess(false);
+  async function save(confirmed?: string) {
+    setConfirmSystemAccess(null);
     if (!detail || !manifest || !canWriteConfig) return;
+    // A poll may have brought a newer update while the dialog was open: only the one confirmed is saved.
+    if (confirmed !== undefined && reviewing && update?.manifestDigest !== confirmed) {
+      setSaveError('The update changed while you confirmed it. Review it again.');
+      return;
+    }
     setSaveError('');
     setSaveNotice('');
 
@@ -737,11 +743,11 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
       </Loaded>
 
       <ConfirmSystemAccessModal
-        opened={confirmSystemAccess}
+        opened={confirmSystemAccess !== null}
         name={detail?.name ?? ''}
         update={reviewing}
-        onClose={() => setConfirmSystemAccess(false)}
-        onConfirm={() => void save()}
+        onClose={() => setConfirmSystemAccess(null)}
+        onConfirm={() => void save(confirmSystemAccess ?? undefined)}
       />
 
       <UninstallAddonModal
