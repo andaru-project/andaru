@@ -46,16 +46,18 @@ export function newPortDraft(): PortDraft {
 }
 
 // buildPortsPayload is the entry's ports, each place an interface when interfaces has it, else an address. A fixed
-// port without places is left out, so the engine says it needs them.
-export function buildPortsPayload(drafts: PortDraft[], interfaces: PortChoice[]): { ports: AddonSavedPort[]; errors: Map<string, string> } {
+// port without places is left out, so the engine says it needs them; rows[n] is the draft the n-th port came from.
+export function buildPortsPayload(drafts: PortDraft[], interfaces: PortChoice[]): { ports: AddonSavedPort[]; rows: number[]; errors: Map<string, string> } {
   const errors = new Map<string, string>();
   const ports: AddonSavedPort[] = [];
+  const rows: number[] = [];
   drafts.forEach((d, i) => {
     if (!d.fixed && !d.name.trim()) errors.set(`ports/${i}/name`, 'Enter a name.');
     if (d.port === '') errors.set(`ports/${i}/port`, 'Enter a port.');
     if (d.fixed && d.places.length === 0) return;
     const onInterfaces = d.places.filter((p) => interfaces.some((c) => c.value === p));
     const onAddresses = d.places.filter((p) => !onInterfaces.includes(p));
+    rows.push(i);
     ports.push({
       name: d.name.trim(),
       protocol: d.protocol,
@@ -65,12 +67,14 @@ export function buildPortsPayload(drafts: PortDraft[], interfaces: PortChoice[])
       ...(onAddresses.length > 0 ? { addresses: onAddresses } : {}),
     });
   });
-  return { ports, errors };
+  return { ports, rows, errors };
 }
 
-// portErrorPointer keys the engine's errors on an add-on's ports as ports/<n>/<field>.
-export function portErrorPointer(path: string): string {
-  return /^\/addons\/\d+\/(ports(?:\/.*)?)$/.exec(path)?.[1] ?? '';
+// portErrorPointer keys the engine's errors on an add-on's ports as ports/<n>/<field>, n the port's draft row.
+export function portErrorPointer(path: string, rows: number[]): string {
+  const m = /^\/addons\/\d+\/ports(?:\/(\d+)(\/.*)?)?$/.exec(path);
+  if (!m) return '';
+  return m[1] === undefined ? 'ports' : `ports/${rows[Number(m[1])] ?? m[1]}${m[2] ?? ''}`;
 }
 
 // listenChoices are what a port may listen on: segments and WireGuard interfaces, or the firewall's own addresses.

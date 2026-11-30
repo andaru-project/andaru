@@ -66,8 +66,6 @@ interface LoadedAddonDetail {
   listen: { interfaces: PortChoice[]; addresses: PortChoice[] };
 }
 
-// errorPointer keys the engine's errors on a setting by its pointer, and on a port as ports/<n>/<field>.
-const errorPointer = (path: string) => settingsErrorPointer(path) || portErrorPointer(path);
 
 const busGrantOptions = [
   { value: 'unreviewed', label: 'Unreviewed (denied)' },
@@ -267,7 +265,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     setSaveNotice('');
 
     const { settings, clientErrors } = buildSettingsPayload(manifest.properties, propDraft);
-    const { ports, errors: portErrors } = buildPortsPayload(manifest.ports ? portDrafts : [], loaded?.listen.interfaces ?? []);
+    const { ports, rows, errors: portErrors } = buildPortsPayload(manifest.ports ? portDrafts : [], loaded?.listen.interfaces ?? []);
     portErrors.forEach((message, key) => clientErrors.set(key, message));
     if (clientErrors.size > 0) {
       setPropErrors(clientErrors);
@@ -329,7 +327,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
         onSessionLost();
         return;
       }
-      const mapped = fieldErrors(err, errorPointer);
+      // A setting's errors go by its pointer, a port's as ports/<row>/<field>.
+      const mapped = fieldErrors(err, (path) => settingsErrorPointer(path) || portErrorPointer(path, rows));
       setPropErrors(mapped);
       if (err instanceof ApiError && err.status === 412) {
         setSaveError('This add-on was changed by someone else while it was open here. Refresh this page to load the latest saved settings, then make your change again.');
