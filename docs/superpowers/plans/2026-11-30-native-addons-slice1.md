@@ -45,6 +45,8 @@ code.
    - `EnumOption` gains an optional `group` (a Text). The UI groups a long enum by it and makes it searchable.
    - `visibleWhen` is one condition or a list of them, all of which must hold. Each `property` names a sibling `enum` or `boolean`. Each value of `in` is one of that enum's options, or
      `"true"`/`"false"`. There are no cycles: a property may not depend on one that is itself conditional.
+   - `deprecated: {note?, replacement?}` on a property or an enum option, and `advanced: true` on a property.
+   - A `text` property type: multi-line, `maxLength`, no NUL. It is the only type that allows newlines.
    - A `file` binding with `format: "json"` is allowed on an `object-list` only. Its `name` follows the secret file
      name pattern and shares that namespace.
    - The `unprivileged` profile may list `NET_BIND_SERVICE`, and only that capability.
@@ -75,6 +77,9 @@ code.
    - An `object-list` shows as a table of its `columns`, with add, edit and delete. Rows are edited in a dialog that
      reuses the property form recursively, with a nested list's table inside.
    - A `reference` is a select over the list's current keys, including rows not saved yet.
+   - `deprecated` shows a badge with the replacement, and deprecated options are listed last. A saved value that
+     uses one raises a notice on the add-on page. `advanced` fields go into a collapsed Advanced section, and `text`
+     is a monospaced multi-line editor.
    - An enum with options in `group`s, or with more than 10 options, is a searchable select grouped by `group`.
    - `visibleWhen` hides fields live.
    - Engine errors are mapped onto the row and field they name.

@@ -119,6 +119,23 @@ A `reference` property names a row of another list by its key:
 - `visibleWhen` may also be a list of such conditions, all of which must hold: an `https` frontend's `hsts` shows
   when `type` is `https` and `shared` is false. There are no other expressions.
 
+### Deprecated fields and options
+
+A property or an enum option may carry `deprecated`: `{"note": …, "replacement": …}`, both optional texts.
+
+- The UI marks it **Deprecated**, says what to use instead, and lists it after the current options.
+- It still works: saving accepts it, and an existing value keeps working.
+- When a saved setting uses one, the add-on page shows a notice saying which one and what replaces it.
+
+### Advanced settings and custom text
+
+- **Collapsed fields:** `advanced: true` on a property puts it in a collapsed **Advanced** section of its page or row
+  dialog.
+- **Multi-line text:** a new property type, `text`, holds multi-line text, with `maxLength` and no NUL bytes. It is the
+  only type that allows newlines. The editor is monospaced.
+
+The add-on decides what a `text` setting means. For HAProxy it is configuration lines, written as given.
+
 ### Lists into the container
 
 `file` bindings now also take an `object-list`, with `format: "json"`:
@@ -214,6 +231,7 @@ types it fits:
 - `spoe`: a list of SPOE agents (references) the frontend asks, each with `onError`: let the request through, or
   refuse it.
 - `timeouts`: overrides of the general ones.
+- `custom` (advanced, `text`): lines written as given at the end of the frontend's section.
 
 **Shared frontends.** Several sites often share one address and port, such as 443. pfSense does this with a primary
 frontend and shared ones that add to it. Here, a frontend with `shared` set names its `primary` frontend, which must be
@@ -243,6 +261,8 @@ Sharing is opt-in, and each site keeps a settings row of its own.
   - `redirect`, with a location and a code (HTTP only);
   - `setHeader`, with a name and a value (HTTP only);
   - `allow`, which ends the access rules for the request.
+  - `custom` (advanced): a rule line written as given, such as `http-request set-var(txn.x) str(y)`.
+- A condition may also be `custom` (advanced): an ACL criterion written as given, for what the catalog does not offer.
 
 **Conditions generated from HAProxy.** The add-on must not fall behind HAProxy, so its list of conditions is generated
 from the HAProxy it ships, not written by hand:
@@ -258,8 +278,10 @@ from the HAProxy it ships, not written by hand:
     fetch), a category (Connection, TLS, HTTP request, Variables and so on), and the meaning of each argument. An
     argument's meaning comes from a short vocabulary: header name, cookie name, URL parameter, occurrence, variable
     name, and so on. The entry also gives the default match method.
-  - An excluded entry gives the reason: deprecated, an alias of another fetch (`req_ssl_sni` is `req.ssl_sni`), internal
-    or statistics only, or a context a rule cannot use.
+  - An excluded entry gives the reason: an alias of another fetch (`req_ssl_sni` is `req.ssl_sni`), internal or
+    statistics only, or a context a rule cannot use.
+  - A deprecated fetch is offered, but marked `deprecated` with its replacement, so the UI steers away from it. The
+    same goes for any HAProxy option the settings expose.
 - **What the input looks like.** It follows from the fetch's output type:
   - `addr`: networks, loaded from a list file with `-n`;
   - `sint`: integers or ranges, with `eq`, `ge`, `gt`, `le` and `lt`;
@@ -289,6 +311,7 @@ from the HAProxy it ships, not written by hand:
   - `sendProxy`: PROXY protocol v2.
 - `healthCheck`: `none`, `tcp`, or `http` with `path` and `expectStatus`.
 - `stickiness`: `none`, a `cookie` (HTTP), or `source`.
+- `custom` (advanced, `text`): lines written as given at the end of the backend's section.
 
 **SPOE agent** (a list keyed by `name`):
 
@@ -308,6 +331,12 @@ The generator writes the agent's SPOE configuration, and since HAProxy 3.1 a `mo
 - `maxConnections`;
 - `logLevel`;
 - `tlsProfile`: `intermediate` (TLS 1.2 and 1.3, ECDHE only; the default) or `modern` (TLS 1.3 only).
+- `customGlobal` and `customDefaults` (advanced, `text`): lines written as given in `global` and `defaults`.
+
+Custom text goes through `haproxy -c` with the rest. A line HAProxy refuses fails the check, and the container
+does not start. The apply then rolls back, and the add-on's log shows HAProxy's message. The generator refuses only
+what would break out of its place: a section keyword (`frontend`, `backend`, `listen`, `global`, `defaults` and the
+like) at the start of a line.
 
 ### Generator defaults
 
@@ -347,7 +376,6 @@ which the manifest reserves today. That slice adds three things:
 
 ### Not in the first slices
 
-- A raw configuration snippet.
 - Basic authentication and other secrets.
 - Status per frontend and server in Andaru's UI.
 
@@ -379,6 +407,9 @@ which the manifest reserves today. That slice adds three things:
 - **Capabilities:** `NET_BIND_SERVICE` lets the container listen on low ports, on any address of the box, since it
   runs with host networking. It is not exposed by that alone: the firewall decides who reaches those ports, and its
   rules are the administrator's.
+- **Custom text:** an administrator who can write settings can write any HAProxy configuration through the custom
+  fields, within the container's confinement. That is the point of them. They are marked advanced, and editing them
+  needs the same `configuration.write` as any other setting.
 - **Untrusted input:** the generator writes every setting into HAProxy's configuration as a quoted value, or as a
   line of a list file, and the manifest's patterns limit names to `[a-z0-9-]`. Host names, paths and addresses are validated twice: by the
   manifest, then by the generator, which refuses what it cannot quote safely.
