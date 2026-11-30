@@ -10,17 +10,26 @@
 //
 // With -index it writes the catalog.json the catalog repository signs and publishes: every file of every add-on
 // with its size and SHA-256, under serial N.
+//
+// Every run also checks each add-on's scripts without running them. The test command runs them instead: every
+// test_* function of each scripts/*_test.star, with the limits Andaru runs scripts with:
+//
+//	go run github.com/andaru-project/andaru/cmd/andaru-addon-lint@main test DIR [SLUG...]
 package main
 
 import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/addon"
+	"github.com/andaru-project/andaru/internal/addonscript/interp"
 )
 
 func main() {
@@ -28,6 +37,9 @@ func main() {
 }
 
 func run(args []string) int {
+	if len(args) > 0 && args[0] == "test" {
+		return runTests(args[1:])
+	}
 	fs := flag.NewFlagSet("andaru-addon-lint", flag.ContinueOnError)
 	fs.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: andaru-addon-lint [-registry] DIR [SLUG...]\n       andaru-addon-lint -index FILE -serial N DIR")
@@ -79,6 +91,12 @@ func run(args []string) int {
 	}
 	client := &http.Client{Timeout: 30 * time.Second}
 	code := 0
+	for _, m := range all {
+		for _, err := range interp.Lint(m) {
+			fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s: %v\n", m.Slug, err)
+			code = 1
+		}
+	}
 	for _, m := range check {
 		if *registry {
 			if err := checkImageTag(client, m); err != nil {
@@ -98,6 +116,59 @@ func run(args []string) int {
 			fmt.Fprintf(os.Stderr, "andaru-addon-lint: %v\n", err)
 			return 1
 		}
+	}
+	return code
+}
+
+// runTests runs the script tests of the catalog in DIR, or of the add-ons SLUG names.
+func runTests(args []string) int {
+	if len(args) < 1 {
+		fmt.Fprintln(os.Stderr, "usage: andaru-addon-lint test DIR [SLUG...]")
+		return 2
+	}
+	cat, err := addon.LoadCatalogStrict(args[0])
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "andaru-addon-lint: %v\n", err)
+		return 1
+	}
+	check := cat.All()
+	if len(args) > 1 {
+		check = nil
+		for _, slug := range args[1:] {
+			m, ok := cat.BySlug(slug)
+			if !ok {
+				fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s: no such add-on in %s\n", slug, args[0])
+				return 1
+			}
+			check = append(check, m)
+		}
+	}
+	code, ran := 0, 0
+	for _, m := range check {
+		files := m.ScriptFiles()
+		for _, path := range slices.Sorted(maps.Keys(files)) {
+			if !strings.HasPrefix(path, "scripts/") || !strings.HasSuffix(path, "_test.star") {
+				continue
+			}
+			results, err := interp.RunTests(files, path, os.Stdout)
+			if err != nil {
+				fmt.Printf("FAIL %s %s: %v\n", m.Slug, path, err)
+				code = 1
+				continue
+			}
+			for _, r := range results {
+				ran++
+				if r.Err != nil {
+					fmt.Printf("FAIL %s %s %s: %v\n", m.Slug, path, r.Name, r.Err)
+					code = 1
+				} else {
+					fmt.Printf("ok %s %s %s\n", m.Slug, path, r.Name)
+				}
+			}
+		}
+	}
+	if ran == 0 && code == 0 {
+		fmt.Fprintln(os.Stderr, "andaru-addon-lint: no script tests found")
 	}
 	return code
 }

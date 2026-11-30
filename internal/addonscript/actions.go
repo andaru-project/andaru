@@ -97,7 +97,9 @@ func (h Host) send(ctx context.Context, slug, name, data string) (string, error)
 	defer cancel()
 	dial := h.Dial
 	if dial == nil {
-		dial = func(_ context.Context, slug, name string) (net.Conn, error) { return dialSocket(addon.RuntimeDir(slug), name) }
+		dial = func(_ context.Context, slug, name string) (net.Conn, error) {
+			return dialSocket(addon.RuntimeDir(slug), name)
+		}
 	}
 	conn, err := dial(ctx, slug, name)
 	if err != nil {
