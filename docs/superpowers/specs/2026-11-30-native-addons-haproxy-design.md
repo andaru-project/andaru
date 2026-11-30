@@ -218,10 +218,10 @@ types it fits:
   - `https`: HTTP with TLS terminated here;
   - `tcp`: plain TCP, or TLS passed through untouched, routed by SNI;
   - `tcp-tls`: TCP with TLS terminated here, forwarded as plain TCP.
-- `binds`: a list of `address` and `port`. The address is any (`*`), or an address of the box, typed in; virtual IPs
-  included.
+- `binds`: a list of `address` and `port`, each with `custom` options (advanced) for that bind line. The address is
+  any (`*`), or an address of the box, typed in; virtual IPs included.
 - `https` and `tcp-tls`:
-  - `certificates`, chosen by SNI;
+  - `certificates`: a list of certificates, chosen by SNI, each with `custom` options (advanced) for its crt-list line;
   - `tlsProfile`, overriding the general one.
 - `https` only:
   - `hsts`, with a max age;
@@ -233,7 +233,10 @@ types it fits:
 - `spoe`: a list of SPOE agents (references) the frontend asks, each with `onError`: let the request through, or
   refuse it.
 - `timeouts`: overrides of the general ones.
-- `custom` (advanced, `text`): lines written as given at the end of the frontend's section.
+- Advanced custom text:
+  - `custom` (`text`): lines written as given at the end of the frontend's section;
+  - `bindOptions`: options appended to every bind line;
+  - `tlsOptions` (`https` and `tcp-tls`): options appended to every TLS bind line.
 
 **Shared frontends.** Several sites often share one address and port, such as 443. pfSense does this with a primary
 frontend and shared ones that add to it. Here, a frontend with `shared` set names its `primary` frontend, which must be
@@ -310,10 +313,13 @@ from the HAProxy it ships, not written by hand:
   - `weight`;
   - `backup`;
   - `tls`, which verifies the server against the system trust store, or not at all;
-  - `sendProxy`: PROXY protocol v2.
+  - `sendProxy`: PROXY protocol v2;
+  - `custom` (advanced): options appended to that server's line.
 - `healthCheck`: `none`, `tcp`, or `http` with `path` and `expectStatus`.
 - `stickiness`: `none`, a `cookie` (HTTP), or `source`.
-- `custom` (advanced, `text`): lines written as given at the end of the backend's section.
+- Advanced custom text:
+  - `custom` (`text`): lines written as given at the end of the backend's section;
+  - `serverOptions`: options appended to every server line.
 
 **SPOE agent** (a list keyed by `name`):
 
@@ -324,6 +330,7 @@ from the HAProxy it ships, not written by hand:
     `name=sample` pairs. The sample expression is checked against a strict character set.
 - `servers`: the agent's addresses and ports.
 - `timeoutProcessing`.
+- `custom` (advanced, `text`): lines written as given in the agent's `spoe-agent` section.
 
 The generator writes the agent's SPOE configuration, and since HAProxy 3.1 a `mode spop` backend for its servers.
 
@@ -334,6 +341,26 @@ The generator writes the agent's SPOE configuration, and since HAProxy 3.1 a `mo
 - `logLevel`;
 - `tlsProfile`: `intermediate` (TLS 1.2 and 1.3, ECDHE only; the default) or `modern` (TLS 1.3 only).
 - `customGlobal` and `customDefaults` (advanced, `text`): lines written as given in `global` and `defaults`.
+
+Custom text covers each place pfSense's HAProxy package has a pass-through field, plus `defaults` and SPOE agents:
+
+| Place | pfSense field | Here |
+| --- | --- | --- |
+| `global` | Global Advanced pass thru | `customGlobal` |
+| `defaults` | none | `customDefaults` |
+| frontend section | Advanced pass thru | frontend `custom` |
+| every bind line | Bind pass thru | frontend `bindOptions` |
+| one bind line | external address Advanced | bind `custom` |
+| TLS bind lines | Advanced ssl options | frontend `tlsOptions` |
+| one certificate's crt-list line | Advanced certificate specific ssl options | certificate `custom` |
+| rule | custom ACL and action | condition and action `custom` |
+| backend section | Backend pass thru | backend `custom` |
+| every server line | Per server pass thru | backend `serverOptions` |
+| one server line | server Advanced | server `custom` |
+| `spoe-agent` section | none | agent `custom` |
+
+Options on a single line (binds, certificates, servers) are `string`, so they cannot hold a newline. Sections take
+`text`.
 
 Custom text goes through `haproxy -c` with the rest. A line HAProxy refuses fails the check, and the container
 does not start. The apply then rolls back, and the add-on's log shows HAProxy's message. The generator refuses only
