@@ -30,6 +30,9 @@ const (
 	addonRuntimeDir        = "/run/andaru-addons/"
 	addonBusSocketHostDir  = "/run/andaru-addons/bus-socket"
 	defaultAddonVerifyWait = 15 * time.Second
+	// addonInterfaceGrace is how long an add-on's interface must stay down before verification stops waiting for it:
+	// an interface this apply creates comes up well within it.
+	addonInterfaceGrace = 5 * time.Second
 )
 
 var (
@@ -470,10 +473,10 @@ func (r Realizer) waitAddonReady(ctx context.Context, spec addonHealthSpec, poll
 	unit := addonUnitName(spec.slug)
 	startedAt := time.Now()
 	lastReason := "add-on " + spec.slug + " did not become ready"
-	// waiting is whether, at the last poll, it was down with one of its interfaces: a PPPoE session not up yet.
-	waiting := false
+	// downSince is when its last good polls first found it down with one of its interfaces: a PPPoE session not up
+	// yet. A poll that could not ask (the deadline killed the query) changes nothing.
+	var downSince time.Time
 	for {
-		waiting = false
 		out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "-p", "ActiveState", "--value", unit)
 		if err != nil {
 			lastReason = fmt.Sprintf("add-on %s unit status failed: %v", spec.slug, err)
@@ -518,16 +521,26 @@ func (r Realizer) waitAddonReady(ctx context.Context, spec addonHealthSpec, poll
 				lastReason = fmt.Sprintf("add-on %s is %s", spec.slug, state)
 				// One of its interfaces may be down, as a PPPoE session may be: it starts when the interface comes up
 				// (the device's drop-in wants it). One still down when verification ends does not refuse the apply.
+				down, asked := false, true
 				for _, dev := range spec.devices {
-					if out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "-p", "ActiveState", "--value", dev); err == nil && strings.TrimSpace(string(out)) != "active" {
-						waiting = true
-					}
+					out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "-p", "ActiveState", "--value", dev)
+					asked = asked && err == nil
+					down = down || err == nil && strings.TrimSpace(string(out)) != "active"
+				}
+				switch {
+				case !asked:
+				case !down:
+					downSince = time.Time{}
+				case downSince.IsZero():
+					downSince = time.Now()
+				case time.Since(downSince) >= addonInterfaceGrace:
+					return ""
 				}
 			}
 		}
 		select {
 		case <-ctx.Done():
-			if waiting {
+			if !downSince.IsZero() {
 				return ""
 			}
 			return "not verified in time: " + lastReason

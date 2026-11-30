@@ -16,6 +16,7 @@ export interface PortDraft {
 export interface PortChoice {
   value: string;
   label: string;
+  disabled?: boolean;
 }
 
 let nextKey = 0;
@@ -86,7 +87,8 @@ export function portErrorPointer(path: string, rows: number[]): string {
 export function listenChoices(segments: Segment[], wireguards: WireGuardInterface[], virtuals: VirtualAddress[]) {
   const interfaces: PortChoice[] = [
     ...segments.map((s) => ({ value: s.id, label: s.name })),
-    ...wireguards.filter((w) => w.enabled).map((w) => ({ value: w.id, label: w.name })),
+    // A disabled one is shown, so a saved port keeps its name, but cannot be chosen.
+    ...wireguards.map((w) => (w.enabled ? { value: w.id, label: w.name } : { value: w.id, label: `${w.name} (disabled)`, disabled: true })),
   ];
   const addresses: PortChoice[] = [];
   const add = (cidr: string, where: string) => {

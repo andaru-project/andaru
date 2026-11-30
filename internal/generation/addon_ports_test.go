@@ -179,14 +179,18 @@ func TestVerifyAddonWaitingForItsInterface(t *testing.T) {
 		{path: "/run/systemd/system/andaru-addon-proxy.service", data: []byte("[Service]\nUser=andaru-addon-proxy\n")},
 		{path: portsSocketIf + "ppp0.socket", data: []byte("[Unit]\nBindsTo=sys-subsystem-net-devices-ppp0.device\nAfter=sys-subsystem-net-devices-ppp0.device\n")},
 	}
+	// A device that cannot be asked about (the deadline killed the query) is not taken as down.
 	for _, tc := range []struct {
 		device string
 		want   bool
-	}{{"inactive", true}, {"active", false}} {
+	}{{"inactive", true}, {"active", false}, {"error", false}} {
 		r := Realizer{
 			StateDir: t.TempDir(), Root: t.TempDir(), VerifyWait: 100 * time.Millisecond, Poll: 10 * time.Millisecond,
 			Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
 				if len(args) == 5 && args[0] == "show" && strings.HasSuffix(args[4], ".device") {
+					if tc.device == "error" {
+						return nil, context.DeadlineExceeded
+					}
 					return []byte(tc.device + "\n"), nil
 				}
 				return []byte("inactive\n"), nil

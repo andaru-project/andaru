@@ -278,7 +278,6 @@ func validateAddonPortConflicts(d *declaration, bad func(string, string)) {
 					if at, ok := collision(h.port, port); ok {
 						report(cur, takenBy(cur, h, at))
 						report(h, takenBy(h, cur, at))
-						break
 					}
 				}
 			}

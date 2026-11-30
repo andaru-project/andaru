@@ -136,6 +136,14 @@ func TestAddonPortsEdges(t *testing.T) {
 	if got := portErrors(d); strings.Count(got, "/addons/0/ports/1/port:") != 1 {
 		t.Fatalf("errors:\n%s", got)
 	}
+	// A port on an interface collides with two that do not collide with each other: all three hear of it.
+	d = portsDeclaration()
+	d.Addons[0].Ports[0].Addresses = []string{"203.0.113.5"}
+	d.Addons[0].Ports = append(d.Addons[0].Ports, addonPort{Name: "alt", Protocol: "tcp", Port: 443, Addresses: []string{"203.0.113.9"}})
+	d.Addons[1].Ports = append(d.Addons[1].Ports, addonPort{Name: "web", Protocol: "tcp", Port: 443, Interfaces: []string{"seg_lan"}})
+	if got := portErrors(d); !strings.Contains(got, "/addons/0/ports/0/port:") || !strings.Contains(got, "/addons/0/ports/2/port:") || !strings.Contains(got, "/addons/1/ports/1/port:") {
+		t.Fatalf("errors:\n%s", got)
+	}
 }
 
 // Only enabled add-ons hold their ports; a disabled one's are checked when it is enabled.

@@ -42,7 +42,7 @@ export function AddonPortsEditor({ spec, drafts, interfaces, addresses, errors, 
         const onAddresses = d.places.some(isAddress);
         const onInterfaces = d.places.some((p) => !isAddress(p));
         const choices = [
-          { group: 'Interfaces', items: interfaces.map((c) => ({ ...c, disabled: onAddresses })) },
+          { group: 'Interfaces', items: interfaces.map((c) => ({ ...c, disabled: c.disabled || onAddresses })) },
           { group: 'Addresses', items: addresses.map((c) => ({ ...c, disabled: onInterfaces })) },
         ];
         return (
