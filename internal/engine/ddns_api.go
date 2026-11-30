@@ -2,8 +2,10 @@ package engine
 
 import (
 	"log/slog"
+	"math"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/audit"
@@ -67,7 +69,7 @@ func (a *ddnsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "Security audit storage is unavailable.")
 		return
 	}
-	found, err := a.ddns.updateNow(r.Context(), id)
+	found, wait, err := a.ddns.updateNow(r.Context(), id)
 	switch {
 	case err != nil:
 		finish(audit.ResultFailure)
@@ -76,6 +78,11 @@ func (a *ddnsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case !found:
 		finish(audit.ResultFailure)
 		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "No enabled dynamic DNS entry has this ID.")
+	case wait > 0:
+		finish(audit.ResultFailure)
+		seconds := strconv.Itoa(int(math.Ceil(wait.Seconds())))
+		w.Header().Set("Retry-After", seconds)
+		writeError(w, r, http.StatusTooManyRequests, "RATE_LIMITED", "An update of this entry was asked for in the last 10 seconds. Ask again in "+seconds+" s.")
 	default:
 		finish(audit.ResultSuccess)
 		writeJSON(w, r, http.StatusAccepted, map[string]bool{"ok": true})

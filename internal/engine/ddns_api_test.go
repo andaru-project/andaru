@@ -38,6 +38,11 @@ func TestDDNSAPI(t *testing.T) {
 	if w := call(http.MethodPost, ddnsAPIPrefix+id+"/update"); w.Code != 202 {
 		t.Fatalf("update now: %d %s", w.Code, w.Body)
 	}
+	// A second ask within ten seconds is refused, saying when to ask again.
+	if w := call(http.MethodPost, ddnsAPIPrefix+id+"/update"); w.Code != 429 || w.Header().Get("Retry-After") != "10" || !strings.Contains(w.Body.String(), "RATE_LIMITED") ||
+		!strings.Contains(w.Body.String(), "Ask again in 10 s.") {
+		t.Fatalf("second update now: %d %v %s", w.Code, w.Header(), w.Body)
+	}
 	c.schedule(context.Background())
 	if jobs := b.take(); len(jobs) != 1 || !jobs[0].IPv4.Due {
 		t.Fatalf("update now sent %+v", jobs)

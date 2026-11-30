@@ -7726,6 +7726,7 @@
         },
         "success": {
           "type": "object",
+          "maxProperties": 1,
           "properties": {
             "contains": {
               "type": "string",

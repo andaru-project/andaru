@@ -32,6 +32,9 @@ import type {
   DnsService,
   UpnpService,
   UpnpStatus,
+  DdnsEntry,
+  DdnsEntryWrite,
+  DdnsStatus,
   DynamicAliasStatus,
   ErrorDetail,
   Finding,
@@ -746,6 +749,27 @@ export class ApiClient {
 
   clearUpnpMappings() {
     return this.request<{ ok: boolean }>('/api/v1/upnp/mappings/clear', { method: 'POST' }, true);
+  }
+
+  ddnsEntries() {
+    return this.request<SavedList<DdnsEntry>>('/api/v1/config/ddns');
+  }
+
+  saveDdnsEntry(entry: DdnsEntryWrite, saved?: SavedObject<DdnsEntry>) {
+    return this.save('/api/v1/config/ddns', entry, saved);
+  }
+
+  deleteDdnsEntry(id: string, version: string) {
+    return this.request<void>(`/api/v1/config/ddns/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'If-Match': `"${id}.${version}"` } }, true);
+  }
+
+  ddnsStatus() {
+    return this.request<DdnsStatus>('/api/v1/status/ddns');
+  }
+
+  // A second ask within 10 seconds of the entry's last one gets 429 with Retry-After.
+  updateDdnsEntry(id: string) {
+    return this.request<{ ok: boolean }>(`/api/v1/ddns/${encodeURIComponent(id)}/update`, { method: 'POST' }, true);
   }
 
   // The head's questions after an upgrade, with the choices given so far. It saves nothing.

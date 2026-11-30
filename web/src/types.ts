@@ -392,6 +392,89 @@ export interface UpnpStatus {
   waiting?: string;
 }
 
+export type DdnsProvider = 'custom' | 'rfc2136' | 'duckdns' | 'cloudflare' | 'hetzner' | 'digitalocean' | 'porkbun';
+export type DdnsSource = 'interface' | 'check' | 'host';
+
+// A family's source: an uplink's own address (interface), what a check service sees over it (check), or a LAN
+// segment's /64 with interfaceId (host, IPv6 only). service is left out for the built-in list.
+export interface DdnsFamily {
+  publish: boolean;
+  source?: DdnsSource;
+  segment?: string;
+  service?: string;
+  interfaceId?: string;
+}
+
+// The provider's own settings: Custom's, RFC 2136's, or a DNS API's TTL (and Cloudflare's proxied flag).
+export interface DdnsSettings {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH';
+  url?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  auth?: 'none' | 'basic' | 'bearer';
+  username?: string;
+  requests?: 'perFamily' | 'combined';
+  success?: { contains?: string; regex?: string };
+  allowPrivateAddress?: boolean;
+  allowInsecureHttp?: boolean;
+  server?: string;
+  port?: number;
+  zone?: string;
+  keyName?: string;
+  algorithm?: 'hmac-sha256' | 'hmac-sha512' | 'hmac-sha384' | 'hmac-sha224' | 'hmac-sha1';
+  ttl?: number;
+  proxied?: boolean;
+}
+
+export interface DdnsEntry {
+  id: string;
+  name: string;
+  description?: string;
+  enabled: boolean;
+  provider: DdnsProvider;
+  hostname: string;
+  ipv4: DdnsFamily;
+  ipv6: DdnsFamily;
+  settings?: DdnsSettings;
+  secrets?: Record<string, SecretView>;
+  forceAfter?: number;
+}
+
+// A secret written as {} keeps the stored one; one left out is removed.
+export interface DdnsEntryWrite extends Omit<DdnsEntry, 'id' | 'secrets'> {
+  secrets?: Record<string, SecretWrite | Record<string, never>>;
+}
+
+export interface DdnsFamilyStatus {
+  source: DdnsSource;
+  current?: string;
+  waiting?: string;
+  published?: string;
+  publishedAt?: string;
+  result?: 'published' | 'unchanged' | 'waiting' | 'failed';
+  error?: string;
+  message?: string;
+  at?: string;
+}
+
+export interface DdnsEntryStatus {
+  id: string;
+  name: string;
+  hostname: string;
+  provider: string;
+  enabled: boolean;
+  updating: boolean;
+  held: boolean;
+  failures: number;
+  nextTry: string | null;
+  ipv4: DdnsFamilyStatus | null;
+  ipv6: DdnsFamilyStatus | null;
+}
+
+export interface DdnsStatus {
+  entries: DdnsEntryStatus[];
+}
+
 export type VirtualAddressKind = 'address' | 'proxyArp' | 'proxyNdp';
 
 export interface VirtualAddress {

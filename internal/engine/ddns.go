@@ -625,28 +625,31 @@ func (c *ddnsCoordinator) tell(e config.DDNSEntry, st *ddnsEntryState, raise boo
 }
 
 // updateNow asks for an entry's update now; ok is false when id is no enabled entry. One entry is asked for at most
-// once in ddnsNowEvery. It clears a stop answer's hold: the operator asked.
-func (c *ddnsCoordinator) updateNow(ctx context.Context, id string) (ok bool, err error) {
+// once in ddnsNowEvery: wait is how long until it may be asked again when it was refused. It clears a stop answer's
+// hold: the operator asked.
+func (c *ddnsCoordinator) updateNow(ctx context.Context, id string) (ok bool, wait time.Duration, err error) {
 	entries, err := c.entries(ctx)
 	if err != nil {
-		return false, err
+		return false, 0, err
 	}
 	if !slices.ContainsFunc(entries, func(e config.DDNSEntry) bool { return e.ID == id && e.Enabled }) {
-		return false, nil
+		return false, 0, nil
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.load()
-	if last, ok := c.asked[id]; ok && c.now().Sub(last) < ddnsNowEvery {
-		return true, nil
+	now := c.now()
+	if last, ok := c.asked[id]; ok && now.Sub(last) < ddnsNowEvery {
+		// At least a second, so a refusal never rounds to no wait.
+		return true, max(ddnsNowEvery-now.Sub(last), time.Second), nil
 	}
-	c.asked[id] = c.now()
+	c.asked[id] = now
 	c.forced[id] = true
 	if st := c.state.Entries[id]; st != nil {
 		st.Held, st.NextTry = false, time.Time{}
 	}
 	c.nudge()
-	return true, nil
+	return true, 0, nil
 }
 
 // ddnsStatus is GET /api/v1/status/ddns's answer.

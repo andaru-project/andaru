@@ -194,14 +194,14 @@ function isIpv4DefaultRoute(segment: Segment, linksById: Map<string, SavedLink>)
   return Boolean(segment.addressing.ipv4.gateway) || segment.addressing.ipv4.mode === 'dhcp';
 }
 
-function isIpv6Uplink(segment: Segment): boolean {
+export function isIpv6Uplink(segment: Segment): boolean {
   return Boolean(segment.addressing.ipv6.gateway) || segment.addressing.ipv6.mode === 'slaac' || segment.addressing.ipv6.mode === 'dhcp6';
 }
 
 const virtualKernelKind: Record<string, string> = { vlan: 'vlan', bridge: 'bridge', bond: 'bond', pppoe: 'ppp' };
 
 // Match a saved link to its live LinkStatus by unique permanent MAC (Ethernet) or derived kernel name + kind (virtual links).
-function findLiveLink(link: SavedLink | undefined, liveLinks: LinkStatus[]): LinkStatus | undefined {
+export function findLiveLink(link: SavedLink | undefined, liveLinks: LinkStatus[]): LinkStatus | undefined {
   if (!link) return undefined;
   if (link.kind === 'ethernet') {
     if (link.permanentMac) {

@@ -747,18 +747,13 @@ func TestDDNSClientDialsTheFamily(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { l.Close() })
-	go func() {
-		for {
-			c, err := l.Accept()
-			if err != nil {
-				return
-			}
-			_, _ = c.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"))
-			c.Close()
-		}
-	}()
-	url := "http://" + l.Addr().String() + "/"
+	// A real server on an IPv4-only listener: one that answered before reading the request raced the client.
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) }))
+	srv.Listener.Close()
+	srv.Listener = l
+	srv.Start()
+	t.Cleanup(srv.Close)
+	url := srv.URL + "/"
 	if _, err := ddnsClient(ddns.IPv4, "127.0.0.1", true).Get(url); err != nil {
 		t.Fatalf("tcp4 from loopback: %v", err)
 	}

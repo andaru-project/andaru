@@ -21,6 +21,7 @@ import {
 } from '@mantine/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
+import { newSecretName } from '../secrets';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type {
   AcmeAccount,
@@ -114,13 +115,6 @@ function parseDomains(raw: string): string[] {
         .filter(Boolean),
     ),
   );
-}
-
-function newSecretName(prefix: string): string {
-  const bytes = new Uint8Array(6);
-  globalThis.crypto.getRandomValues(bytes);
-  const suffix = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-  return `${prefix}_${suffix}`;
 }
 
 function secretWriteIfSet(
