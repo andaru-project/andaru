@@ -105,6 +105,11 @@ func addonSlugFromPath(path string) (string, bool) {
 	if slug, ok := AddonUnit(path); ok {
 		return slug, true
 	}
+	for _, re := range []*regexp.Regexp{addonSocket, addonDeviceDropIn} {
+		if m := re.FindStringSubmatch(path); len(m) >= 2 {
+			return m[1], true
+		}
+	}
 	if m := addonEnv.FindStringSubmatch(path); len(m) == 3 && m[1] == m[2] {
 		return m[1], true
 	}
@@ -248,37 +253,48 @@ func (r Realizer) stopAddon(ctx context.Context, slug string) error {
 	return nil
 }
 
-// addons stops removed/disabled add-on units, reloads systemd so podman-system-generator updates
-// generated units, and—unless safe mode or settings hold is active—starts or restarts changed add-ons concurrently.
+// addons stops removed, disabled and changed add-ons while systemd still runs their old units, reloads systemd so it
+// loads the new ones (podman-system-generator renders Quadlets then), and, unless safe mode or the settings hold is
+// active, starts the add-ons concurrently. Stopping first matters for socket units: one reloaded while it listens
+// keeps the sockets its new file still names and closes the rest, under a service that never learns of it. Stopping
+// an add-on stops its socket units with it (PartOf=), and starting it starts them first (Requires= and After=).
 func (r Realizer) addons(ctx context.Context, from, to []placed) error {
 	had, has := addonSlugs(from), addonSlugs(to)
 	if len(had) == 0 && len(has) == 0 {
 		return nil
 	}
 
-	// Stop removed/disabled add-ons concurrently before daemon-reload drops their generated units.
-	var removed []string
+	// A changed add-on is one whose files differ from those it last started on; its stamp goes before the stop, so an
+	// interruption guarantees a later activation or rollback recreates it.
+	var stopping []string
 	for _, slug := range had {
 		if !slices.Contains(has, slug) {
-			removed = append(removed, slug)
+			stopping = append(stopping, slug)
 		}
 	}
-	if len(removed) > 0 {
-		errs := make([]error, len(removed))
-		var wg sync.WaitGroup
-		for i, slug := range removed {
-			wg.Go(func() {
-				if err := r.stopAddon(ctx, slug); err != nil {
-					errs[i] = err
-					return
-				}
+	for _, slug := range has {
+		stamp := r.Root + addonStampPath(slug)
+		if started, err := os.ReadFile(stamp); err != nil || string(started) != addonSum(slug, to) {
+			_ = os.Remove(stamp)
+			stopping = append(stopping, slug)
+		}
+	}
+	errs := make([]error, len(stopping))
+	var wg sync.WaitGroup
+	for i, slug := range stopping {
+		wg.Go(func() {
+			if err := r.stopAddon(ctx, slug); err != nil {
+				errs[i] = err
+				return
+			}
+			if !slices.Contains(has, slug) {
 				_ = os.RemoveAll(r.Root + addonRuntimeDir + slug)
-			})
-		}
-		wg.Wait()
-		if err := errors.Join(errs...); err != nil {
-			return err
-		}
+			}
+		})
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return err
 	}
 
 	if err := r.ensureAddonDirs(to); err != nil {
@@ -289,45 +305,17 @@ func (r Realizer) addons(ctx context.Context, from, to []placed) error {
 		return fmt.Errorf("reload systemd for add-on units: %w", err)
 	}
 
-	// Safe mode or settings hold keeps add-ons off; stop any previously live add-on whose files changed so it
-	// never continues running stale config/secrets, and drop stale stamps so ReleaseAddonsHold starts it once cleared.
-	if ReadSafeMode(r.Root, r.StateDir).Active {
-		var stopErrs []error
-		for _, slug := range has {
-			sum := addonSum(slug, to)
-			stamp := r.Root + addonStampPath(slug)
-			started, err := os.ReadFile(stamp)
-			changed := err != nil || string(started) != sum
-			if changed && slices.Contains(had, slug) {
-				if serr := r.stopAddon(ctx, slug); serr != nil {
-					stopErrs = append(stopErrs, serr)
-				}
-			}
-			if changed {
-				_ = os.Remove(stamp)
-			}
-		}
-		return errors.Join(stopErrs...)
-	}
-
-	if len(has) == 0 {
+	// Safe mode or the settings hold keeps add-ons off: the changed ones stopped above and have no stamp, so
+	// ReleaseAddonsHold starts them once it clears.
+	if ReadSafeMode(r.Root, r.StateDir).Active || len(has) == 0 {
 		return nil
 	}
 
-	errs := make([]error, len(has))
-	var wg sync.WaitGroup
+	errs = make([]error, len(has))
 	for i, slug := range has {
 		wg.Go(func() {
 			sum := addonSum(slug, to)
 			stamp := r.Root + addonStampPath(slug)
-			if started, err := os.ReadFile(stamp); err != nil || string(started) != sum {
-				// Clear stamp before stop/start so an interruption guarantees rollback recreates the container.
-				_ = os.Remove(stamp)
-				if err := r.stopAddon(ctx, slug); err != nil {
-					errs[i] = err
-					return
-				}
-			}
 			if _, err := r.Run(ctx, "/usr/bin/systemctl", "start", "--no-block", addonUnitName(slug)); err != nil {
 				errs[i] = fmt.Errorf("start add-on %s: %w", addonUnitName(slug), err)
 				return
@@ -867,11 +855,14 @@ func (r Realizer) cleanupAddonsOnTeardownIfPresent(ctx context.Context) error {
 	return r.cleanupAddonsOnTeardown(ctx)
 }
 
-// addonUnitFiles are the add-on units under Root: Quadlets and rootless add-ons' services.
+// addonUnitFiles are the add-on units under Root: Quadlets, and rootless add-ons' services, socket units and the
+// drop-ins by which interfaces start them.
 func (r Realizer) addonUnitFiles() []string {
 	quadlets, _ := filepath.Glob(r.Root + addonQuadletPrefix + "*.container")
 	services, _ := filepath.Glob(r.Root + addonServicePrefix + "*.service")
-	return append(quadlets, services...)
+	sockets, _ := filepath.Glob(r.Root + addonServicePrefix + "*.socket")
+	dropIns, _ := filepath.Glob(r.Root + "/run/systemd/system/sys-subsystem-net-devices-*.device.d/andaru-addon-*.conf")
+	return slices.Concat(quadlets, services, sockets, dropIns)
 }
 
 // cleanupAddonsOnTeardown removes any stray add-on units, per-add-on runtime directories under /run/andaru-addons
