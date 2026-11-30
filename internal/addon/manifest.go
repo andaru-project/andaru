@@ -188,6 +188,7 @@ type Manifest struct {
 	Application     Application     `json:"application"`
 	Requires        []Requirement   `json:"requires"`
 	Permissions     []Permission    `json:"permissions"`
+	Pages           []Page          `json:"pages,omitempty"`
 	Properties      []Property      `json:"properties,omitempty"`
 	Runtime         Runtime         `json:"runtime"`
 	Interfaces      []InterfaceSpec `json:"interfaces,omitempty"`
@@ -334,6 +335,50 @@ type WebUISpec struct {
 	Path            string `json:"path"`
 }
 
+// Page groups top-level properties into one tab of the add-on's settings.
+type Page struct {
+	Name        string   `json:"name"`
+	Title       Text     `json:"title"`
+	Description *Text    `json:"description,omitempty"`
+	Properties  []string `json:"properties"`
+}
+
+// Condition holds when the sibling Property (an enum or boolean) has one of the values In ("true"/"false" for a
+// boolean).
+type Condition struct {
+	Property string   `json:"property"`
+	In       []string `json:"in"`
+}
+
+// Conditions is visibleWhen: one condition or a list of them, all of which must hold. It is served as written.
+type Conditions struct {
+	All    []Condition
+	single bool
+}
+
+func (c Conditions) MarshalJSON() ([]byte, error) {
+	if c.single {
+		return json.Marshal(c.All[0])
+	}
+	return json.Marshal(c.All)
+}
+
+func (c *Conditions) UnmarshalJSON(raw []byte) error {
+	if raw = bytes.TrimSpace(raw); len(raw) > 0 && raw[0] == '{' {
+		c.single = true
+		c.All = make([]Condition, 1)
+		return json.Unmarshal(raw, &c.All[0])
+	}
+	c.single = false
+	return json.Unmarshal(raw, &c.All)
+}
+
+// Deprecated marks a property or an enum option the add-on still accepts but means to retire.
+type Deprecated struct {
+	Note        *Text `json:"note,omitempty"`
+	Replacement *Text `json:"replacement,omitempty"`
+}
+
 type Property struct {
 	Name        string       `json:"name"`
 	Type        string       `json:"type"`
@@ -352,12 +397,24 @@ type Property struct {
 	Title       Text         `json:"title"`
 	Description *Text        `json:"description,omitempty"`
 	Binding     *Binding     `json:"binding,omitempty"`
+	// Items, Key and Columns describe an object-list's rows, its key item and the items its table shows.
+	Items   []Property `json:"items,omitempty"`
+	Key     string     `json:"key,omitempty"`
+	Columns []string   `json:"columns,omitempty"`
+	// List is the top-level object-list a reference names a row of, as a JSON Pointer; Where limits the rows.
+	List        string      `json:"list,omitempty"`
+	Where       *Condition  `json:"where,omitempty"`
+	VisibleWhen *Conditions `json:"visibleWhen,omitempty"`
+	Deprecated  *Deprecated `json:"deprecated,omitempty"`
+	Advanced    bool        `json:"advanced,omitempty"`
 }
 
 type EnumOption struct {
-	Value       string `json:"value"`
-	Title       Text   `json:"title"`
-	Description *Text  `json:"description,omitempty"`
+	Value       string      `json:"value"`
+	Title       Text        `json:"title"`
+	Description *Text       `json:"description,omitempty"`
+	Group       *Text       `json:"group,omitempty"`
+	Deprecated  *Deprecated `json:"deprecated,omitempty"`
 }
 
 type Binding struct {
@@ -592,7 +649,7 @@ func checkUnknownFields(raw []byte) []FieldError {
 
 	m := checkObj(root, "",
 		"manifestVersion", "id", "slug", "name", "description", "version", "application",
-		"requires", "permissions", "properties", "runtime", "interfaces", "storage",
+		"requires", "permissions", "pages", "properties", "runtime", "interfaces", "storage",
 		"endpoints", "bus", "logs", "metrics", "health", "webui",
 	)
 	checkObj(m["application"], "/application", "name", "version")
@@ -633,22 +690,35 @@ func checkUnknownFields(raw []byte) []FieldError {
 	})
 	checkObj(m["health"], "/health", "endpoint", "path", "expectedStatus", "healthCmd", "intervalSeconds", "timeoutSeconds", "startPeriodSeconds")
 	checkObj(m["webui"], "/webui", "title", "permission", "endpoint", "hostnameSetting", "path")
-	checkArr(m["properties"], "/properties", func(item any, p string) {
+	checkArr(m["pages"], "/pages", func(item any, p string) {
+		checkObj(item, p, "name", "title", "description", "properties")
+	})
+	var checkProp func(item any, p string)
+	checkProp = func(item any, p string) {
 		prop := checkObj(item, p,
 			"name", "type", "format", "itemFormat", "pattern", "minLength", "maxLength",
 			"minimum", "maximum", "minItems", "maxItems", "options", "required", "default",
-			"title", "description", "binding",
+			"title", "description", "binding", "items", "key", "columns", "list", "where", "visibleWhen",
+			"deprecated", "advanced",
 		)
 		if prop == nil {
 			return
 		}
 		checkArr(prop["options"], p+"/options", func(opt any, op string) {
-			checkObj(opt, op, "value", "title", "description")
+			if o := checkObj(opt, op, "value", "title", "description", "group", "deprecated"); o != nil {
+				checkObj(o["deprecated"], op+"/deprecated", "note", "replacement")
+			}
 		})
 		if b := checkObj(prop["binding"], p+"/binding", "type", "name", "style", "format", "env", "prefix", "encoding", "certEnv", "keyEnv", "bundleEnv"); b != nil {
 			checkObj(b["encoding"], p+"/binding/encoding", "mode", "separator")
 		}
-	})
+		checkObj(prop["where"], p+"/where", "property", "in")
+		checkObj(prop["visibleWhen"], p+"/visibleWhen", "property", "in")
+		checkArr(prop["visibleWhen"], p+"/visibleWhen", func(c any, cp string) { checkObj(c, cp, "property", "in") })
+		checkObj(prop["deprecated"], p+"/deprecated", "note", "replacement")
+		checkArr(prop["items"], p+"/items", checkProp)
+	}
+	checkArr(m["properties"], "/properties", checkProp)
 	slices.SortFunc(errs, func(a, b FieldError) int { return strings.Compare(a.Path, b.Path) })
 	return errs
 }
@@ -909,7 +979,36 @@ func validateManifest(m *Manifest) []FieldError {
 		} else {
 			propMap[prop.Name] = *prop
 		}
-		validateProperty(prop, p, usedEnv, usedArg, usedSecretFile, bad)
+		validateProperty(prop, p, 0, usedEnv, usedArg, usedSecretFile, bad)
+	}
+	validateConditions(m.Properties, "/properties", bad)
+	validateReferences(m.Properties, "/properties", propMap, bad)
+
+	// Pages.
+	pages, paged := map[string]bool{}, map[string]bool{}
+	for i, pg := range m.Pages {
+		p := fmt.Sprintf("/pages/%d", i)
+		if !propNamePattern.MatchString(pg.Name) {
+			bad(p+"/name", "invalid page name")
+		} else if pages[pg.Name] {
+			bad(p+"/name", "duplicate page name")
+		}
+		pages[pg.Name] = true
+		if pg.Title.Empty() {
+			bad(p+"/title", "page title is required")
+		}
+		if len(pg.Properties) == 0 {
+			bad(p+"/properties", "a page lists at least one property")
+		}
+		for j, name := range pg.Properties {
+			pp := fmt.Sprintf("%s/properties/%d", p, j)
+			if _, ok := propMap[name]; !ok {
+				bad(pp, "page names an undeclared top-level property")
+			} else if paged[name] {
+				bad(pp, "property is already on another page")
+			}
+			paged[name] = true
+		}
 	}
 
 	// Endpoint portSetting references (validated once properties are indexed).
@@ -979,24 +1078,26 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(string, st
 	if rt.Profile != "unprivileged" && rt.Profile != "network-interface" {
 		bad("/runtime/profile", `profile must be "unprivileged" or "network-interface"`)
 	}
+	// The unprivileged profile may bind ports below 1024 and nothing more.
+	allowedCaps := []string{"NET_ADMIN", "NET_RAW"}
 	if rt.Profile == "unprivileged" {
-		if len(rt.Capabilities) > 0 {
-			bad("/runtime/capabilities", "unprivileged profile may not request capabilities")
+		allowedCaps = []string{"NET_BIND_SERVICE"}
+	}
+	seenCap := map[string]bool{}
+	for i, c := range rt.Capabilities {
+		p := fmt.Sprintf("/runtime/capabilities/%d", i)
+		if !slices.Contains(allowedCaps, c) {
+			bad(p, fmt.Sprintf("capability %q is not allowed for the %s profile (%s)", c, rt.Profile, strings.Join(allowedCaps, ", ")))
+		} else if seenCap[c] {
+			bad(p, "duplicate capability")
 		}
+		seenCap[c] = true
+	}
+	if rt.Profile == "unprivileged" {
 		if len(rt.Devices) > 0 {
 			bad("/runtime/devices", "unprivileged profile may not request devices")
 		}
 	} else {
-		seenCap := map[string]bool{}
-		for i, c := range rt.Capabilities {
-			p := fmt.Sprintf("/runtime/capabilities/%d", i)
-			if c != "NET_ADMIN" && c != "NET_RAW" {
-				bad(p, fmt.Sprintf("capability %q is not in the Slice 6 allowlist (NET_ADMIN, NET_RAW)", c))
-			} else if seenCap[c] {
-				bad(p, "duplicate capability")
-			}
-			seenCap[c] = true
-		}
 		seenDev := map[string]bool{}
 		for i, d := range rt.Devices {
 			p := fmt.Sprintf("/runtime/devices/%d", i)
@@ -1225,11 +1326,33 @@ func filtersOverlap(a, b string) bool {
 	}
 }
 
-func validateProperty(prop *Property, p string, usedEnv, usedArg, usedSecretFile map[string]string, bad func(string, string)) {
+// validateProperty checks prop at p; depth is the number of object-lists it sits in.
+func validateProperty(prop *Property, p string, depth int, usedEnv, usedArg, usedSecretFile map[string]string, bad func(string, string)) {
 	if prop.Title.Empty() {
 		bad(p+"/title", "property title is required")
 	}
+	if prop.Type != "object-list" && (prop.Items != nil || prop.Key != "" || prop.Columns != nil) {
+		bad(p, "items, key and columns are only valid for object-list properties")
+	}
+	if prop.Type != "reference" && prop.List != "" {
+		bad(p+"/list", "list is only valid for reference properties")
+	}
+	if prop.Type != "reference" && prop.Where != nil {
+		bad(p+"/where", "where is only valid for reference properties")
+	}
+	if depth > 0 && prop.Binding != nil {
+		bad(p+"/binding", "object-list items take no binding: the list is bound whole")
+	}
 	switch prop.Type {
+	case "text":
+		if prop.Format != "" || prop.Pattern != "" || prop.ItemFormat != "" {
+			bad(p, "format and pattern are not valid for text properties")
+		}
+		// An env file or argument cannot carry newlines: a text reaches the container only as JSON.
+		if depth == 0 && prop.Binding != nil && (prop.Binding.Type != "file" || prop.Binding.Format != "json") {
+			bad(p+"/binding", `text properties take only a "file" binding with format "json"`)
+		}
+		validateLengths(prop, p, bad)
 	case "string":
 		if prop.Format != "" && !slices.Contains([]string{"hostname", "uri", "ipv4", "ipv6", "cidr", "date", "date-time"}, prop.Format) {
 			bad(p+"/format", "unsupported string format")
@@ -1239,14 +1362,45 @@ func validateProperty(prop *Property, p string, usedEnv, usedArg, usedSecretFile
 				bad(p+"/pattern", "invalid regular expression")
 			}
 		}
-		if prop.MinLength != nil && *prop.MinLength < 0 {
-			bad(p+"/minLength", "minLength must be >= 0")
+		validateLengths(prop, p, bad)
+	case "object-list":
+		if depth > 1 {
+			bad(p+"/type", "object-lists nest at most two levels")
+			break
 		}
-		if prop.MaxLength != nil && *prop.MaxLength < 0 {
-			bad(p+"/maxLength", "maxLength must be >= 0")
+		if prop.Default != nil {
+			bad(p+"/default", "object-list properties may not declare a default value; their items may")
 		}
-		if prop.MinLength != nil && prop.MaxLength != nil && *prop.MinLength > *prop.MaxLength {
-			bad(p+"/minLength", "minLength must be <= maxLength")
+		validateCardinality(prop, p, bad)
+		if len(prop.Items) == 0 {
+			bad(p+"/items", "object-list requires at least one item")
+		}
+		names := map[string]bool{}
+		for i := range prop.Items {
+			item := &prop.Items[i]
+			ip := fmt.Sprintf("%s/items/%d", p, i)
+			if !propNamePattern.MatchString(item.Name) {
+				bad(ip+"/name", "invalid property name")
+			} else if names[item.Name] {
+				bad(ip+"/name", "duplicate property name")
+			}
+			names[item.Name] = true
+			validateProperty(item, ip, depth+1, usedEnv, usedArg, usedSecretFile, bad)
+		}
+		validateConditions(prop.Items, p+"/items", bad)
+		if k := slices.IndexFunc(prop.Items, func(it Property) bool { return it.Name == prop.Key }); k < 0 || prop.Items[k].Type != "string" || !prop.Items[k].Required || prop.Items[k].VisibleWhen != nil || prop.Items[k].Default != nil {
+			bad(p+"/key", "key must name a required, unconditional string item without a default")
+		}
+		seenCol := map[string]bool{}
+		for i, c := range prop.Columns {
+			if !names[c] || seenCol[c] {
+				bad(fmt.Sprintf("%s/columns/%d", p, i), "columns must name distinct items")
+			}
+			seenCol[c] = true
+		}
+	case "reference":
+		if prop.Default != nil {
+			bad(p+"/default", "reference properties may not declare a default value")
 		}
 	case "string-list":
 		if prop.ItemFormat != "" && !slices.Contains([]string{"hostname", "ipv4", "ipv6", "cidr"}, prop.ItemFormat) {
@@ -1282,6 +1436,9 @@ func validateProperty(prop *Property, p string, usedEnv, usedArg, usedSecretFile
 		}
 		validateCardinality(prop, p, bad)
 	case "secret-reference":
+		if depth > 0 {
+			bad(p+"/type", "secret-reference is not supported inside an object-list")
+		}
 		if prop.Default != nil {
 			bad(p+"/default", "secret-reference properties may not declare a default value")
 		}
@@ -1293,7 +1450,7 @@ func validateProperty(prop *Property, p string, usedEnv, usedArg, usedSecretFile
 		if prop.Default != nil {
 			bad(p+"/default", "certificate-reference properties may not declare a default value")
 		}
-		if prop.Binding == nil || prop.Binding.Type != "certificate" {
+		if depth == 0 && (prop.Binding == nil || prop.Binding.Type != "certificate") {
 			bad(p+"/binding", `certificate-reference requires a "certificate" binding`)
 		}
 	case "alias-reference":
@@ -1309,8 +1466,95 @@ func validateProperty(prop *Property, p string, usedEnv, usedArg, usedSecretFile
 			}
 		}
 	}
-	if prop.Binding != nil {
+	if prop.Binding != nil && depth == 0 {
 		validateBinding(prop, p+"/binding", usedEnv, usedArg, usedSecretFile, bad)
+	}
+}
+
+func validateLengths(prop *Property, p string, bad func(string, string)) {
+	if prop.MinLength != nil && *prop.MinLength < 0 {
+		bad(p+"/minLength", "minLength must be >= 0")
+	}
+	if prop.MaxLength != nil && *prop.MaxLength < 0 {
+		bad(p+"/maxLength", "maxLength must be >= 0")
+	}
+	if prop.MinLength != nil && prop.MaxLength != nil && *prop.MinLength > *prop.MaxLength {
+		bad(p+"/minLength", "minLength must be <= maxLength")
+	}
+}
+
+// validateConditions checks each visibleWhen among props, siblings at base: every condition names a sibling enum or
+// boolean that is not itself conditional, with values it can take.
+func validateConditions(props []Property, base string, bad func(string, string)) {
+	for i := range props {
+		vw := props[i].VisibleWhen
+		if vw == nil {
+			continue
+		}
+		p := fmt.Sprintf("%s/%d/visibleWhen", base, i)
+		if len(vw.All) == 0 {
+			bad(p, "visibleWhen needs at least one condition")
+		}
+		for j, c := range vw.All {
+			cp := p
+			if !vw.single {
+				cp = fmt.Sprintf("%s/%d", p, j)
+			}
+			k := slices.IndexFunc(props, func(s Property) bool { return s.Name == c.Property })
+			if k < 0 || props[k].Type != "enum" && props[k].Type != "boolean" {
+				bad(cp+"/property", "condition must name a sibling enum or boolean property")
+			} else if props[k].VisibleWhen != nil {
+				bad(cp+"/property", "condition may not name a property that is itself conditional")
+			} else {
+				validateConditionValues(&props[k], c.In, cp, bad)
+			}
+		}
+	}
+}
+
+func validateConditionValues(target *Property, in []string, p string, bad func(string, string)) {
+	if len(in) == 0 {
+		bad(p+"/in", "in needs at least one value")
+	}
+	seen := map[string]bool{}
+	for i, v := range in {
+		ok := target.Type == "boolean" && (v == "true" || v == "false") ||
+			target.Type == "enum" && slices.ContainsFunc(target.Options, func(o EnumOption) bool { return o.Value == v })
+		if !ok {
+			bad(fmt.Sprintf("%s/in/%d", p, i), fmt.Sprintf("%q is not a value of %s", v, target.Name))
+		} else if seen[v] {
+			bad(fmt.Sprintf("%s/in/%d", p, i), "duplicate value")
+		}
+		seen[v] = true
+	}
+}
+
+// validateReferences checks that every reference among props, at any depth, names a top-level object-list, and that
+// its where names an enum item of that list's rows.
+func validateReferences(props []Property, base string, top map[string]Property, bad func(string, string)) {
+	for i := range props {
+		prop := &props[i]
+		p := fmt.Sprintf("%s/%d", base, i)
+		if prop.Type == "object-list" {
+			validateReferences(prop.Items, p+"/items", top, bad)
+		}
+		if prop.Type != "reference" {
+			continue
+		}
+		name, ok := strings.CutPrefix(prop.List, "/")
+		list, exists := top[name]
+		if !ok || !exists || list.Type != "object-list" {
+			bad(p+"/list", "list must name a top-level object-list, as a JSON Pointer like /backends")
+			continue
+		}
+		if prop.Where == nil {
+			continue
+		}
+		if k := slices.IndexFunc(list.Items, func(it Property) bool { return it.Name == prop.Where.Property }); k < 0 || list.Items[k].Type != "enum" {
+			bad(p+"/where/property", "where must name an enum item of the referenced list")
+		} else {
+			validateConditionValues(&list.Items[k], prop.Where.In, p+"/where", bad)
+		}
 	}
 }
 
@@ -1328,6 +1572,13 @@ func validateCardinality(prop *Property, p string, bad func(string, string)) {
 
 func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile map[string]string, bad func(string, string)) {
 	b := prop.Binding
+	if prop.Type == "object-list" && b.Type != "file" {
+		bad(p+"/type", `object-list properties take only a "file" binding with format "json"`)
+		return
+	}
+	if prop.Type == "text" && (b.Type != "file" || b.Format != "json") {
+		return // validateProperty refused it
+	}
 	isMulti := prop.Type == "string-list" || (prop.Type == "enum" && (prop.MaxItems == nil || *prop.MaxItems > 1))
 	switch b.Type {
 	case "environment":
@@ -1392,8 +1643,24 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 			bad(p+"/encoding", "encoding is only valid for multi-value properties")
 		}
 	case "file":
+		if prop.Type == "object-list" || prop.Type == "text" {
+			if b.Style != "" || b.Encoding != nil || b.Env != "" || b.Prefix != "" || b.CertEnv != "" || b.KeyEnv != "" || b.BundleEnv != "" {
+				bad(p, "a JSON file binding takes only name and format")
+			}
+			if b.Format != "json" {
+				bad(p+"/format", `an object-list or text file binding needs format "json"`)
+			}
+			if !propNamePattern.MatchString(b.Name) {
+				bad(p+"/name", "file binding name must match [a-zA-Z][a-zA-Z0-9_]{0,63}")
+			} else if prev, dup := usedSecretFile[b.Name]; dup {
+				bad(p+"/name", fmt.Sprintf("file %q already bound at %s", b.Name, prev))
+			} else {
+				usedSecretFile[b.Name] = p
+			}
+			return
+		}
 		if prop.Type != "secret-reference" {
-			bad(p+"/type", `file binding is only supported for secret-reference properties`)
+			bad(p+"/type", `file binding is only supported for secret-reference, object-list and text properties`)
 			return
 		}
 		if b.Style != "" || b.Encoding != nil {

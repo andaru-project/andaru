@@ -3,6 +3,7 @@ package addon
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -13,38 +14,37 @@ import (
 
 // ValidateSettings validates raw add-on settings against m.Properties, rejects unknown keys and explicit null
 // values, materializes declared defaults onto the returned map, preserves explicit false/0/"", and checks
-// zone references against validZones and certificate references against validCerts (each when non-nil).
+// zone references against validZones and certificate references against validCerts (each when non-nil). It does the
+// same in each row of an object-list, drops properties whose visibleWhen does not hold without validating them, and
+// once everything else checks out, checks each reference against the rows of its list.
 func ValidateSettings(m *Manifest, raw map[string]any, validZones, validCerts map[string]bool) (map[string]any, []FieldError) {
+	out, errs := validateObject(m.Properties, raw, "", validZones, validCerts)
+	if len(errs) == 0 {
+		errs = checkReferences(m.Properties, out, "", m.Properties, out)
+	}
+	return out, errs
+}
+
+// validateObject validates raw, the settings or one row of a list, against props; base is its JSON Pointer.
+func validateObject(props []Property, raw map[string]any, base string, validZones, validCerts map[string]bool) (map[string]any, []FieldError) {
 	var errs []FieldError
-	propsByName := make(map[string]*Property, len(m.Properties))
-	for i := range m.Properties {
-		p := &m.Properties[i]
-		propsByName[p.Name] = p
-	}
-	rawKeys := make([]string, 0, len(raw))
-	for k := range raw {
-		rawKeys = append(rawKeys, k)
-	}
-	slices.Sort(rawKeys)
-	for _, k := range rawKeys {
-		v := raw[k]
-		p := "/" + escapePointer(k)
-		if _, ok := propsByName[k]; !ok {
-			errs = append(errs, FieldError{Path: p, Message: fmt.Sprintf("unknown setting %q", k)})
-			continue
-		}
-		if v == nil {
-			errs = append(errs, FieldError{Path: p, Message: "null setting values are not allowed; omit the key to unset"})
+	for _, k := range slices.Sorted(maps.Keys(raw)) {
+		if !slices.ContainsFunc(props, func(p Property) bool { return p.Name == k }) {
+			errs = append(errs, FieldError{Path: base + "/" + escapePointer(k), Message: fmt.Sprintf("unknown setting %q", k)})
 		}
 	}
-	out := make(map[string]any, len(m.Properties))
-	for i := range m.Properties {
-		prop := &m.Properties[i]
-		p := "/" + escapePointer(prop.Name)
+	out := make(map[string]any, len(props))
+	for i := range props {
+		prop := &props[i]
+		p := base + "/" + escapePointer(prop.Name)
+		if !visible(prop, props, raw) {
+			continue // hidden: dropped, neither required nor validated
+		}
 		val, present := raw[prop.Name]
 		if present {
 			if val == nil {
-				continue // Already recorded above.
+				errs = append(errs, FieldError{Path: p, Message: "null setting values are not allowed; omit the key to unset"})
+				continue
 			}
 		} else if prop.Default != nil {
 			val = cloneDefault(prop.Default)
@@ -54,13 +54,165 @@ func ValidateSettings(m *Manifest, raw map[string]any, validZones, validCerts ma
 			}
 			continue
 		}
-		if verrs := validateValue(prop, val, p, validZones, validCerts); len(verrs) > 0 {
+		var verrs []FieldError
+		if prop.Type == "object-list" {
+			val, verrs = validateRows(prop, val, p, validZones, validCerts)
+		} else {
+			verrs = validateValue(prop, val, p, validZones, validCerts)
+		}
+		if len(verrs) > 0 {
 			errs = append(errs, verrs...)
 			continue
 		}
 		out[prop.Name] = val
 	}
 	return out, errs
+}
+
+// visible reports whether every visibleWhen condition of prop holds against its siblings' values in raw, or their
+// defaults.
+func visible(prop *Property, siblings []Property, raw map[string]any) bool {
+	if prop.VisibleWhen == nil {
+		return true
+	}
+	for _, c := range prop.VisibleWhen.All {
+		k := slices.IndexFunc(siblings, func(s Property) bool { return s.Name == c.Property })
+		if k < 0 {
+			return false
+		}
+		v, ok := raw[c.Property]
+		if !ok || v == nil {
+			v = siblings[k].Default
+		}
+		if v == nil && siblings[k].Type == "boolean" {
+			v = false // an unset boolean shows unchecked
+		}
+		if !conditionHolds(v, c.In) {
+			return false
+		}
+	}
+	return true
+}
+
+// conditionHolds reports whether v, a boolean or an enum's selection, has one of the values in.
+func conditionHolds(v any, in []string) bool {
+	if b, ok := v.(bool); ok {
+		return slices.Contains(in, strconv.FormatBool(b))
+	}
+	items, _ := toStringSlice(v)
+	return slices.ContainsFunc(items, func(s string) bool { return slices.Contains(in, s) })
+}
+
+// validateRows validates an object-list's rows and returns them with their defaults; keys must be unique.
+func validateRows(prop *Property, val any, p string, validZones, validCerts map[string]bool) ([]any, []FieldError) {
+	items, ok := val.([]any)
+	if !ok {
+		return nil, []FieldError{{Path: p, Message: "expected array of objects"}}
+	}
+	var errs []FieldError
+	if prop.MinItems != nil && len(items) < *prop.MinItems {
+		errs = append(errs, FieldError{Path: p, Message: fmt.Sprintf("must contain at least %d items", *prop.MinItems)})
+	}
+	if prop.MaxItems != nil && len(items) > *prop.MaxItems {
+		errs = append(errs, FieldError{Path: p, Message: fmt.Sprintf("must contain at most %d items", *prop.MaxItems)})
+	}
+	out := make([]any, 0, len(items))
+	keys := map[string]int{}
+	for i, item := range items {
+		ip := fmt.Sprintf("%s/%d", p, i)
+		row, ok := item.(map[string]any)
+		if !ok {
+			errs = append(errs, FieldError{Path: ip, Message: "expected object"})
+			continue
+		}
+		r, rerrs := validateObject(prop.Items, row, ip, validZones, validCerts)
+		errs = append(errs, rerrs...)
+		if k, ok := r[prop.Key].(string); ok {
+			if k == "" {
+				errs = append(errs, FieldError{Path: ip + "/" + escapePointer(prop.Key), Message: "key must not be empty"})
+			} else if j, dup := keys[k]; dup {
+				errs = append(errs, FieldError{Path: ip + "/" + escapePointer(prop.Key), Message: fmt.Sprintf("duplicate key %q, also in row %d", k, j)})
+			}
+			keys[k] = i
+		}
+		out = append(out, r)
+	}
+	return out, errs
+}
+
+// checkReferences checks each reference in obj (validated values of props, at base) against the rows of its list in
+// top, the validated settings.
+func checkReferences(props []Property, obj map[string]any, base string, topProps []Property, top map[string]any) []FieldError {
+	var errs []FieldError
+	for i := range props {
+		prop := &props[i]
+		v, ok := obj[prop.Name]
+		if !ok {
+			continue
+		}
+		p := base + "/" + escapePointer(prop.Name)
+		switch prop.Type {
+		case "object-list":
+			for j, row := range v.([]any) {
+				errs = append(errs, checkReferences(prop.Items, row.(map[string]any), fmt.Sprintf("%s/%d", p, j), topProps, top)...)
+			}
+		case "reference":
+			key := v.(string)
+			name := strings.TrimPrefix(prop.List, "/")
+			list := topProps[slices.IndexFunc(topProps, func(t Property) bool { return t.Name == name })]
+			rows, _ := top[name].([]any)
+			k := slices.IndexFunc(rows, func(r any) bool { return r.(map[string]any)[list.Key] == key })
+			if k < 0 {
+				errs = append(errs, FieldError{Path: p, Message: fmt.Sprintf("unknown %q in %s", key, prop.List)})
+			} else if prop.Where != nil && !conditionHolds(rows[k].(map[string]any)[prop.Where.Property], prop.Where.In) {
+				errs = append(errs, FieldError{Path: p, Message: fmt.Sprintf("%q in %s is not one of the rows this setting may name (%s: %s)", key, prop.List, prop.Where.Property, strings.Join(prop.Where.In, ", "))})
+			}
+		}
+	}
+	return errs
+}
+
+// Deprecation is a setting that uses a deprecated property or enum option, at its JSON Pointer.
+type Deprecation struct {
+	Path string `json:"path"`
+	Deprecated
+}
+
+// Deprecations lists the settings that use a deprecated property or enum option, in rows too.
+func Deprecations(m *Manifest, settings map[string]any) []Deprecation {
+	return deprecations(m.Properties, settings, "")
+}
+
+func deprecations(props []Property, obj map[string]any, base string) []Deprecation {
+	var out []Deprecation
+	for i := range props {
+		prop := &props[i]
+		v, ok := obj[prop.Name]
+		if !ok {
+			continue
+		}
+		p := base + "/" + escapePointer(prop.Name)
+		if prop.Deprecated != nil {
+			out = append(out, Deprecation{Path: p, Deprecated: *prop.Deprecated})
+		}
+		switch prop.Type {
+		case "enum":
+			items, _ := toStringSlice(v)
+			for j, item := range items {
+				if k := slices.IndexFunc(prop.Options, func(o EnumOption) bool { return o.Value == item }); k >= 0 && prop.Options[k].Deprecated != nil {
+					out = append(out, Deprecation{Path: fmt.Sprintf("%s/%d", p, j), Deprecated: *prop.Options[k].Deprecated})
+				}
+			}
+		case "object-list":
+			rows, _ := v.([]any)
+			for j, r := range rows {
+				if row, ok := r.(map[string]any); ok {
+					out = append(out, deprecations(prop.Items, row, fmt.Sprintf("%s/%d", p, j))...)
+				}
+			}
+		}
+	}
+	return out
 }
 
 func cloneDefault(v any) any {
@@ -87,7 +239,11 @@ func validateValue(prop *Property, val any, p string, validZones, validCerts map
 		return []FieldError{{Path: p, Message: "null values are not allowed"}}
 	}
 	switch prop.Type {
-	case "string":
+	case "reference":
+		if s, ok := val.(string); !ok || s == "" {
+			return []FieldError{{Path: p, Message: "expected the key of a row"}}
+		}
+	case "string", "text":
 		s, ok := val.(string)
 		if !ok {
 			return []FieldError{{Path: p, Message: "expected string"}}
@@ -95,7 +251,7 @@ func validateValue(prop *Property, val any, p string, validZones, validCerts map
 		if strings.ContainsRune(s, 0) {
 			return []FieldError{{Path: p, Message: "NUL bytes are not allowed"}}
 		}
-		if strings.ContainsAny(s, "\r\n") {
+		if prop.Type == "string" && strings.ContainsAny(s, "\r\n") {
 			return []FieldError{{Path: p, Message: "newlines are not allowed in add-on settings"}}
 		}
 		n := utf8.RuneCountInString(s)

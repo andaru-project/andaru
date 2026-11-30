@@ -27,6 +27,7 @@ const (
 	addonBusSyncTimeout   = 30 * time.Second
 	addonBusTokenTempGlob = "addon-bus-tokens-*.json"
 	addonQuadletDir       = "/run/containers/systemd/"
+	addonRuntimeDir       = "/run/andaru-addons/"
 )
 
 // addonBusSync keeps dynamic add-on event bus clients and their /run/andaru-addons/<slug>/bus/token files

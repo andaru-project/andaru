@@ -7,6 +7,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/pki"
@@ -74,16 +75,49 @@ func keyRefOf(v any) *secretReference {
 }
 
 // addonCertificateRefs are the certificates an add-on's settings name: a certificate-reference setting's value is
-// the certificate's ID, and no other setting holds one.
+// the certificate's ID, at the top level or in a settings list's rows, and no other setting holds one.
 func addonCertificateRefs(a *addonConfig) []string {
 	var out []string
-	for _, v := range a.Settings {
-		if s, ok := v.(string); ok && certificateIDPattern.MatchString(s) && !slices.Contains(out, s) {
+	addonSettingStrings(a.Settings, "", func(_, s string) {
+		if certificateIDPattern.MatchString(s) && !slices.Contains(out, s) {
 			out = append(out, s)
 		}
-	}
+	})
 	slices.Sort(out)
 	return out
+}
+
+// addonCertificateConsumers are the certificates an add-on's settings name, each under the top-level setting that
+// holds it, a settings list for one a row names.
+func addonCertificateConsumers(a *addonConfig) []CertificateConsumer {
+	var out []CertificateConsumer
+	for _, k := range slices.Sorted(maps.Keys(a.Settings)) {
+		addonSettingStrings(a.Settings[k], "", func(_, v string) {
+			if certificateIDPattern.MatchString(v) {
+				out = append(out, CertificateConsumer{Kind: "addon", AddonID: a.ID, Setting: k, CertificateID: v})
+			}
+		})
+	}
+	return out
+}
+
+// addonSettingStrings calls fn with each string v holds and its JSON Pointer under base: v itself, a field of an
+// object, or a field of a settings list's rows at any depth. A string-list's items are not visited.
+func addonSettingStrings(v any, base string, fn func(path, s string)) {
+	switch x := v.(type) {
+	case string:
+		fn(base, x)
+	case map[string]any:
+		for _, k := range slices.Sorted(maps.Keys(x)) {
+			addonSettingStrings(x[k], base+"/"+escapeJSONPointer(k), fn)
+		}
+	case []any:
+		for i, item := range x {
+			if row, ok := item.(map[string]any); ok {
+				addonSettingStrings(row, base+"/"+strconv.Itoa(i), fn)
+			}
+		}
+	}
 }
 
 func certificateIndex(d *declaration) map[string]*pkiCertificate {
@@ -184,11 +218,11 @@ func validatePKI(d *declaration) []FieldError {
 		bad("/management/certificate", "Expected a certificate of this configuration.")
 	}
 	for i := range d.Addons {
-		for _, k := range slices.Sorted(maps.Keys(d.Addons[i].Settings)) {
-			if id, ok := d.Addons[i].Settings[k].(string); ok && certificateIDPattern.MatchString(id) && !seen[id] {
-				bad(fmt.Sprintf("/addons/%d/settings/%s", i, escapeJSONPointer(k)), "Expected a certificate of this configuration.")
+		addonSettingStrings(d.Addons[i].Settings, fmt.Sprintf("/addons/%d/settings", i), func(path, id string) {
+			if certificateIDPattern.MatchString(id) && !seen[id] {
+				bad(path, "Expected a certificate of this configuration.")
 			}
-		}
+		})
 	}
 	return out
 }
@@ -334,11 +368,7 @@ func (s *Store) CertificateBindings(ctx context.Context, live Version) (consumer
 				if !a.Enabled {
 					continue
 				}
-				for _, k := range slices.Sorted(maps.Keys(a.Settings)) {
-					if v, ok := a.Settings[k].(string); ok && certificateIDPattern.MatchString(v) {
-						consumers = append(consumers, CertificateConsumer{Kind: "addon", AddonID: a.ID, Setting: k, CertificateID: v})
-					}
-				}
+				consumers = append(consumers, addonCertificateConsumers(a)...)
 			}
 			for _, c := range state.Config.VPN.IPsec {
 				if !c.Enabled {

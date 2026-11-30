@@ -175,9 +175,11 @@ func validateAddons(d *declaration) []FieldError {
 		for _, k := range slices.Sorted(maps.Keys(a.Settings)) {
 			v := a.Settings[k]
 			sp := p + "/settings/" + escapeJSONPointer(k)
-			if s, ok := v.(string); ok && zoneIDPattern.MatchString(s) && !zones[s] {
-				bad(sp, "Unknown zone.")
-			}
+			addonSettingStrings(v, sp, func(path, s string) {
+				if zoneIDPattern.MatchString(s) && !zones[s] {
+					bad(path, "Unknown zone.")
+				}
+			})
 			if v == nil {
 				bad(sp, "Null setting values are not allowed.")
 			}

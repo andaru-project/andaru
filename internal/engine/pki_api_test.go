@@ -22,6 +22,11 @@ const certSyncManifest = `{
   "properties": [{ "name": "tls", "type": "certificate-reference", "title": "TLS", "binding": { "type": "certificate", "name": "web", "format": "bundle" } }]
 }`
 
+const (
+	listB = "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5b"
+	listC = "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5c"
+)
+
 // cert-sync stages what the live generation's version binds, with the head's current certificates, and spawns
 // realize again only when that or the live generation changes.
 func TestCertSyncStagesLiveBindings(t *testing.T) {
@@ -37,7 +42,10 @@ func TestCertSyncStagesLiveBindings(t *testing.T) {
 	dir := generation.Dir(stateDir)
 	container := "/run/containers/systemd/andaru-addon-proxy.container"
 	live := func(version string) {
-		id, err := generation.Create(dir, generation.Manifest{SavedVersion: version, Files: []generation.FileEntry{{Path: container, Mode: "0600"}}}, map[string][]byte{container: []byte("[Container]\n")})
+		// A certificate a settings list names, which render placed: cert-sync rewrites it, and not listC, which it did not.
+		listCert := "/run/andaru-addons/proxy/certs/cert-" + listB + ".crt"
+		id, err := generation.Create(dir, generation.Manifest{SavedVersion: version, Files: []generation.FileEntry{{Path: container, Mode: "0600"}, {Path: listCert, Mode: "0400"}}},
+			map[string][]byte{container: []byte("[Container]\n"), listCert: []byte("OLD\n")})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -55,8 +63,12 @@ func TestCertSyncStagesLiveBindings(t *testing.T) {
 			{Kind: "management", CertificateID: "crt_a"},
 			{Kind: "addon", AddonID: "org.andaru.proxy", Setting: "tls", CertificateID: "crt_a"},
 			{Kind: "addon", AddonID: "org.andaru.proxy", Setting: "tls", CertificateID: "crt_unresolved"},
+			{Kind: "addon", AddonID: "org.andaru.proxy", Setting: "frontends", CertificateID: listB},
+			{Kind: "addon", AddonID: "org.andaru.proxy", Setting: "frontends", CertificateID: listC},
 		}, map[string]config.CertificateMaterial{
 			"crt_a":          {CertPEM: "CERT\n", ChainPEM: "CHAIN\n", Key: key},
+			listB:            {CertPEM: "B\n", Key: "BKEY\n"},
+			listC:            {CertPEM: "C\n", Key: "CKEY\n"},
 			"crt_unresolved": {Unresolved: true},
 		}, nil
 	}
@@ -83,6 +95,9 @@ func TestCertSyncStagesLiveBindings(t *testing.T) {
 	if len(placed) != 1 || placed[0].Web == nil || placed[0].Web.Cert != "CERT\nCHAIN\n" || placed[0].Web.Key != key ||
 		placed[0].Addons["proxy"]["web.pem"] != "CERT\nCHAIN\nKEY_ONE\n" {
 		t.Fatalf("placed %+v", placed)
+	}
+	if got := placed[0].Addons["proxy"]; got["cert-"+listB+".crt"] != "B\n" || got["cert-"+listB+".key"] != "BKEY\n" || got["cert-"+listB+".pem"] != "B\nBKEY\n" || len(got) != 4 {
+		t.Fatalf("list certificate files %+v", got)
 	}
 	if matches, _ := filepath.Glob(filepath.Join(runtimeDir, "cert-sync-*.json")); len(matches) != 0 {
 		t.Fatalf("staged payload left behind: %v", matches)

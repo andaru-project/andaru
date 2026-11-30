@@ -118,7 +118,7 @@ func testAPIAddonCatalogImage(t *testing.T, image string, files map[string]strin
     {"name": "appfile", "title": "File", "permission": "logs", "source": {"type": "file", "storage": "logs", "path": "app.log"}}
   ],
   "properties": [
-    {"name": "uiHost", "type": "string", "format": "hostname", "title": "WebUI host"}
+    {"name": "uiHost", "type": "string", "format": "hostname", "title": "WebUI host", "deprecated": {"replacement": "Use the add-on's own address."}}
   ]
 }`
 	if err := os.WriteFile(filepath.Join(slugDir, "manifest.json"), []byte(manifest), 0o644); err != nil {
@@ -192,8 +192,8 @@ func TestAddonsAPICapabilityGatingWebUIOriginAndLogs(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil {
 		t.Fatal(err)
 	}
-	if detail.Saved != nil {
-		t.Fatalf("saved config leaked to addons.read-only caller: %+v", detail.Saved)
+	if detail.Saved != nil || detail.Deprecations != nil {
+		t.Fatalf("saved config leaked to addons.read-only caller: %+v %+v", detail.Saved, detail.Deprecations)
 	}
 	if !detail.Installed || detail.UnreviewedBusCount != 1 {
 		t.Fatalf("installed=%v unreviewed=%d", detail.Installed, detail.UnreviewedBusCount)
@@ -243,6 +243,9 @@ func TestAddonsAPICapabilityGatingWebUIOriginAndLogs(t *testing.T) {
 	}
 	if detail.Saved == nil || detail.Saved.Settings["uiHost"] != "sample.lan" {
 		t.Fatalf("expected saved config for configuration.read caller, got %+v", detail.Saved)
+	}
+	if d := detail.Deprecations; len(d) != 1 || d[0].Path != "/uiHost" || d[0].Replacement.Literal != "Use the add-on's own address." {
+		t.Fatalf("deprecations = %+v", d)
 	}
 	if detail.WebUI == nil || detail.WebUI.OriginConflict || detail.WebUI.URL != "https://sample.lan:8080/app" {
 		t.Fatalf("unexpected WebUI view: %+v", detail.WebUI)

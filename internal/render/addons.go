@@ -25,6 +25,7 @@ const (
 	addonBusTokenCont     = "/run/andaru/bus/token"
 	addonSecretsContDir   = "/run/andaru/secrets"
 	addonCertsContDir     = "/run/andaru/certs"
+	addonSettingsContDir  = "/run/andaru/settings"
 )
 
 // CertificateFiles are the files a certificate binding places in an add-on's certs directory, by file name, with
@@ -52,6 +53,42 @@ func CertificateFiles(b *addon.Binding, certPEM, chainPEM, key string) (files ma
 		set(b.Name+".key", key, "KEY", b.KeyEnv)
 	}
 	return files, env
+}
+
+// ListCertificateFiles are the files of a certificate a settings list names, by file name: cert-ID.crt and
+// cert-ID.key, as a split binding writes them, and cert-ID.pem, as a bundle binding does.
+func ListCertificateFiles(id, certPEM, chainPEM, key string) map[string]string {
+	files, _ := CertificateFiles(&addon.Binding{Name: "cert-" + id, Format: "split"}, certPEM, chainPEM, key)
+	bundle, _ := CertificateFiles(&addon.Binding{Name: "cert-" + id, Format: "bundle"}, certPEM, chainPEM, key)
+	maps.Copy(files, bundle)
+	return files
+}
+
+// addonListJSON is a settings list as its JSON file holds it: each certificate a row names becomes its ID and its
+// files' container paths, and is added to certIDs with the path of the first setting that names it.
+func addonListJSON(items []addon.Property, v any, certIDs map[string]string, path string) []any {
+	rows, _ := v.([]any)
+	out := make([]any, len(rows))
+	for i, r := range rows {
+		row, _ := r.(map[string]any)
+		row = maps.Clone(row)
+		for _, item := range items {
+			switch item.Type {
+			case "certificate-reference":
+				if id, ok := row[item.Name].(string); ok {
+					if _, seen := certIDs[id]; !seen {
+						certIDs[id] = path
+					}
+					base := addonCertsContDir + "/cert-" + id
+					row[item.Name] = map[string]string{"id": id, "cert": base + ".crt", "key": base + ".key", "bundle": base + ".pem"}
+				}
+			case "object-list": // an unset nested list is written empty, as a top-level one is
+				row[item.Name] = addonListJSON(item.Items, row[item.Name], certIDs, path)
+			}
+		}
+		out[i] = row
+	}
+	return out
 }
 
 func addonContainerPath(slug string) string {
@@ -216,15 +253,21 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	}
 
 	var execArgs []string
-	var secrets, certFiles []renderedAddonSecret
+	var secrets, certFiles, settingsFiles []renderedAddonSecret
+	certIDs := map[string]string{} // the certificates the settings lists name, placed once each
 
 	for _, prop := range m.Properties {
+		// ValidateSettings materialized the defaults of visible settings; one still missing is unset or hidden.
 		val, present := settings[prop.Name]
-		if !present {
-			if prop.Default == nil {
+		if !present { // an unset list or text is written empty, so the add-on always finds its file
+			switch prop.Type {
+			case "object-list":
+				val = []any{}
+			case "text":
+				val = ""
+			default:
 				continue
 			}
-			val = prop.Default
 		}
 		propPath := basePath + "/settings/" + prop.Name
 
@@ -271,12 +314,38 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 			maps.Copy(envMap, env)
 			continue
 		}
+		if prop.Binding != nil && prop.Binding.Type == "file" && prop.Binding.Format == "json" {
+			if prop.Type == "object-list" {
+				val = addonListJSON(prop.Items, val, certIDs, propPath)
+			}
+			raw, err := json.Marshal(val)
+			if err != nil {
+				r.find("error", "ADDON_SETTING_INVALID", propPath, "The add-on setting cannot be written as JSON.")
+				unsafe = true
+				continue
+			}
+			settingsFiles = append(settingsFiles, renderedAddonSecret{hostPath: addonRuntimeDir + m.Slug + "/settings/" + prop.Binding.Name + ".json", real: string(raw) + "\n"})
+			continue
+		}
 		if prop.Binding == nil {
 			continue
 		}
 		if !bindAddonProperty(prop, val, envMap, &execArgs) {
 			r.find("error", "ADDON_SETTING_INVALID", propPath, "Add-on setting contains NUL bytes or newlines that cannot be rendered safely.")
 			unsafe = true
+		}
+	}
+
+	for _, id := range slices.Sorted(maps.Keys(certIDs)) {
+		key, hasKey := r.in.CertificateKeys[id]
+		if !hasKey {
+			r.find("error", "CERTIFICATE_UNRESOLVED", certIDs[id], "The private key of certificate "+id+" is unresolved; set it before applying.")
+			unsafe = true
+			continue
+		}
+		files := ListCertificateFiles(id, certs[id].CertPEM, certs[id].ChainPEM, key)
+		for _, name := range slices.Sorted(maps.Keys(files)) {
+			certFiles = append(certFiles, renderedAddonSecret{hostPath: addonRuntimeDir + m.Slug + "/certs/" + name, real: files[name]})
 		}
 	}
 
@@ -323,6 +392,11 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 			real:    sf.real,
 			Sources: slices.Clone(sources),
 		})
+	}
+
+	// Settings lists (0400, readable in preview: they hold no secret, only certificates' container paths).
+	for _, sf := range settingsFiles {
+		r.file(sf.hostPath, "0400", sf.real, slices.Clone(sources))
 	}
 
 	// Render Podman --env-file (0600, literal KEY=VALUE lines; Podman does not strip quotes).
@@ -393,6 +467,9 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	if len(certFiles) > 0 {
 		containerLines = append(containerLines, fmt.Sprintf("Volume=%s%s/certs:%s:ro,Z,U", addonRuntimeDir, m.Slug, addonCertsContDir))
 	}
+	if len(settingsFiles) > 0 {
+		containerLines = append(containerLines, fmt.Sprintf("Volume=%s%s/settings:%s:ro,Z,U", addonRuntimeDir, m.Slug, addonSettingsContDir))
+	}
 	if hasBus {
 		containerLines = append(containerLines, fmt.Sprintf("Volume=%s%s/bus:%s:ro,Z,U", addonRuntimeDir, m.Slug, addonBusTokenContDir))
 		containerLines = append(containerLines, fmt.Sprintf("Volume=%s:%s:ro,z", addonBusSocketHostDir, addonBusSocketContDir))
@@ -439,7 +516,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 func bindAddonProperty(prop addon.Property, val any, envMap map[string]string, execArgs *[]string) bool {
 	b := prop.Binding
 	switch prop.Type {
-	case "string", "zone-reference":
+	case "string", "zone-reference", "reference":
 		s, ok := val.(string)
 		if !ok {
 			return true
