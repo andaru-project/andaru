@@ -185,18 +185,29 @@ func (s Stager) Stage(ctx context.Context, slug, digest string) (StagedImage, er
 	user := ""
 	if m.SystemAccess == nil {
 		user = UserName(slug)
-		// Under the staged lock, so two add-ons never take the same subordinate range.
-		err := withStagedLock(pullCtx, s.StateDir, func() error {
-			u, err := EnsureUser(pullCtx, s.run, s.Root, slug)
-			if err != nil {
-				return err
-			}
-			// The service creates it as well; staging may come first, and Podman must see the same one.
-			return ensureOwnedDir(s.Root+RuntimeDir(slug), 0o700, u.UID, u.GID)
-		})
+	}
+	// Under the staged lock, so two add-ons never take the same subordinate range.
+	err = withStagedLock(pullCtx, s.StateDir, func() error {
+		// The index holds one copy of a digest: another add-on's, in other storage, would lose its record.
+		st, err := ReadStagedState(s.StateDir)
 		if err != nil {
-			return StagedImage{}, err
+			return err
 		}
+		if held, ok := st.Images[imageRef]; ok && held.Slug != "" && (held.Slug != slug || held.User != user) {
+			return fmt.Errorf("image %s is staged for add-on %s; unstage it there first", imageRef, held.Slug)
+		}
+		if user == "" {
+			return nil
+		}
+		u, err := EnsureUser(pullCtx, s.run, s.Root, slug)
+		if err != nil {
+			return err
+		}
+		// The service creates it as well; staging may come first, and Podman must see the same one.
+		return ensureOwnedDir(s.Root+RuntimeDir(slug), 0o700, u.UID, u.GID)
+	})
+	if err != nil {
+		return StagedImage{}, err
 	}
 	if _, err := s.podman(pullCtx, slug, user, "pull", imageRef); err != nil {
 		return StagedImage{}, fmt.Errorf("pull add-on image %s: %w", imageRef, err)

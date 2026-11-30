@@ -215,7 +215,11 @@ func RemoveState(ctx context.Context, run CommandRunner, root, slug string) erro
 	if !ValidSlug(slug) {
 		return fmt.Errorf("invalid add-on slug %q", slug)
 	}
-	if _, ok, _ := LookupUser(root, slug); ok {
+	_, ok, err := LookupUser(root, slug)
+	if err != nil && !ok && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("look up add-on user %s: %w", UserName(slug), err)
+	}
+	if ok {
 		if _, err := run(ctx, userdelPath, UserName(slug)); err != nil {
 			return fmt.Errorf("remove add-on user %s: %w", UserName(slug), err)
 		}

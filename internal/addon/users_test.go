@@ -428,3 +428,58 @@ func TestUnstageWithoutTheUserForgetsTheImage(t *testing.T) {
 		t.Fatalf("index = %+v", st.Images)
 	}
 }
+
+// One index entry per digest: staging a digest another add-on's storage holds would lose track of that copy.
+func TestStageRefusesADigestAnotherAddonHolds(t *testing.T) {
+	catDir := t.TempDir()
+	writeTestAddon(t, catDir, "tailscale", rootlessManifest())
+	stateDir := t.TempDir()
+	cat, err := LoadCatalog(catDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _ := cat.BySlug("tailscale")
+	pin, err := PinManifest(stateDir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeStagedState(stateDir, StagedState{Images: map[string]StagedImage{
+		m.Runtime.Image: {Digest: m.Runtime.Image, Slug: "other", User: "andaru-addon-other"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	var calls []string
+	root := fakeHost(t)
+	stager := Stager{StateDir: stateDir, Root: root, Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+		calls = append(calls, name)
+		return nil, nil
+	}}
+	if _, err := stager.Stage(t.Context(), "tailscale", pin); err == nil || !strings.Contains(err.Error(), "other") {
+		t.Fatalf("Stage = %v", err)
+	}
+	if st, _ := ReadStagedState(stateDir); st.Images[m.Runtime.Image].Slug != "other" {
+		t.Fatalf("index = %+v", st.Images)
+	}
+	if len(calls) != 0 {
+		t.Fatalf("calls = %q", calls)
+	}
+}
+
+func TestRemoveStateKeepsStateWhenAccountsAreUnreadable(t *testing.T) {
+	root := fakeHost(t)
+	if err := os.MkdirAll(root+Home("web")+"/data", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(root + "/etc/passwd"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(root+"/etc/passwd", 0o700); err != nil { // unreadable as a file
+		t.Fatal(err)
+	}
+	if err := RemoveState(t.Context(), nil, root, "web"); err == nil {
+		t.Fatal("removed state without knowing whether the add-on has a user")
+	}
+	if _, err := os.Stat(root + Home("web") + "/data"); err != nil {
+		t.Fatalf("state removed: %v", err)
+	}
+}
