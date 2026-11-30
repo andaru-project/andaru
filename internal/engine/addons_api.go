@@ -99,6 +99,16 @@ type addonSavedEntry struct {
 	Settings   map[string]any        `json:"settings,omitempty"`
 	Interfaces []addonSavedInterface `json:"interfaces,omitempty"`
 	BusGrants  addonSavedBusGrants   `json:"busGrants,omitzero"`
+	Ports      []addonSavedPort      `json:"ports,omitempty"`
+}
+
+type addonSavedPort struct {
+	Name       string   `json:"name"`
+	Protocol   string   `json:"protocol"`
+	Port       int      `json:"port"`
+	LastPort   int      `json:"lastPort,omitempty"`
+	Interfaces []string `json:"interfaces,omitempty"`
+	Addresses  []string `json:"addresses,omitempty"`
 }
 
 type addonSavedInterface struct {
