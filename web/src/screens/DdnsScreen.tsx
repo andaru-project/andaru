@@ -5,11 +5,11 @@ import {
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, reportError, saveFailure } from '../api';
 import {
-  checkDdns, ddnsDraftOf, ddnsErrors, ddnsPayload, ddnsProviderLabel, ddnsProviders, ddnsSecretLabels, ddnsSecretNames, isHostSegment, isIpv4Uplink,
-  isIpv6Uplink, isPrivateIPv4, newDdnsHeader, type DdnsCheck, type DdnsDraft, type DdnsFamilyDraft,
+  checkDdns, ddnsDraftOf, ddnsErrors, ddnsPayload, ddnsProviderLabel, ddnsProviders, ddnsSecretLabels, ddnsSecretNames, ddnsTtlMin, isHostSegment, isIpv4Uplink,
+  isPrivateIPv4, newDdnsHeader, type DdnsCheck, type DdnsDraft, type DdnsFamilyDraft,
 } from '../ddnsEdit';
 import { formatTimestamp, useTimeZone } from '../timezone';
-import { findLiveLink } from '../trafficFlow';
+import { findLiveLink, isIpv6Uplink } from '../trafficFlow';
 import type { DdnsEntry, DdnsEntryStatus, DdnsFamilyStatus, DdnsProvider, DdnsSource, LinkStatus, SavedObject, Segment, Session, Snapshot } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
 import { Loaded } from './Loaded';
@@ -23,36 +23,34 @@ interface DdnsScreenProps {
 
 const mono = { input: 'mono-input' };
 
-type Badged = { label: string; color: string };
-
-function familyBadge(entry: DdnsEntryStatus | undefined, family: DdnsFamilyStatus | null | undefined): Badged {
-  if (!family) return { label: 'Off', color: 'gray' };
+// A published family without status (still loading, failed, or not readable) is Unknown, not Off.
+function familyBadge(publish: boolean, entry: DdnsEntryStatus | undefined, family: DdnsFamilyStatus | null | undefined): { label: string; color: string } {
+  if (!publish) return { label: 'Off', color: 'gray' };
+  if (!family) return { label: 'Unknown', color: 'gray' };
   if (entry?.updating) return { label: 'Updating', color: 'blue' };
   if (family.result === 'failed') return { label: 'Failed', color: 'red' };
   if (family.waiting || family.result === 'waiting' || !family.published) return { label: 'Waiting', color: 'yellow' };
   return { label: 'Published', color: 'green' };
 }
 
+const privateAddressHelp = 'Inbound IPv4 may not reach the box. Use the IP check service source, a tunnel such as the Cloudflare Tunnel add-on, or IPv6.';
+
 function PrivateUplinkWarning() {
-  return (
-    <Alert color="yellow" role="status" title="Private uplink address">
-      Inbound IPv4 may not reach the box. Try the Check service source, a tunnel such as the Cloudflare Tunnel add-on, or IPv6.
-    </Alert>
-  );
+  return <Alert color="yellow" role="status" title="Private address">{privateAddressHelp}</Alert>;
 }
 
-function FamilyCell({ name, status, entry, timeZone }: { name: string; status: DdnsFamilyStatus | null | undefined; entry?: DdnsEntryStatus; timeZone: string }) {
-  const badge = familyBadge(entry, status);
+function FamilyCell({ publish, status, entry, timeZone }: { publish: boolean; status: DdnsFamilyStatus | null | undefined; entry?: DdnsEntryStatus; timeZone: string }) {
+  const badge = familyBadge(publish, entry, status);
   const address = status?.published ?? status?.current;
   const note = status?.error ?? status?.waiting ?? status?.message;
   return (
     <Stack gap={2}>
       <Group gap="xs" wrap="wrap">
-        <Badge size="sm" variant="light" color={badge.color} aria-label={`${name} ${badge.label}`}>{badge.label}</Badge>
+        <Badge size="sm" variant="light" color={badge.color}>{badge.label}</Badge>
         {address && <Text size="sm" ff="monospace">{address}</Text>}
       </Group>
       {status?.current && status.published && status.current !== status.published && <Text size="xs" c="dimmed" ff="monospace">Current: {status.current}</Text>}
-      {status?.publishedAt && <Text size="xs" c="dimmed" className="tabular">Updated: {formatTimestamp(status.publishedAt, timeZone)}</Text>}
+      {status?.publishedAt && <Text size="xs" c="dimmed" className="tabular">Published: {formatTimestamp(status.publishedAt, timeZone)}</Text>}
       {note && <Text size="xs" c={status?.error ? 'red' : 'dimmed'} lineClamp={3} title={note}>{note}</Text>}
     </Stack>
   );
@@ -96,7 +94,7 @@ export function DdnsScreen({ api, session, onSaved, onSessionLost }: DdnsScreenP
     try {
       await api.updateDdnsEntry(entry.id);
       if (!mounted.current) return;
-      setNotice(`Update requested for ${entry.name}.`);
+      setNotice(entry.name);
       void statusResource.reload();
     } catch (requestError) {
       if (!mounted.current) return;
@@ -104,8 +102,7 @@ export function DdnsScreen({ api, session, onSaved, onSessionLost }: DdnsScreenP
       if (requestError instanceof ApiError && requestError.status === 404) {
         say('This entry is disabled or was deleted.');
         void resource.reload();
-      } else if (requestError instanceof ApiError && requestError.status === 429) say(requestError.message); // asked within 10 seconds
-      else reportError(requestError, onSessionLost, say);
+      } else reportError(requestError, onSessionLost, say);
     } finally {
       if (mounted.current) setAsking(undefined);
     }
@@ -124,7 +121,9 @@ export function DdnsScreen({ api, session, onSaved, onSessionLost }: DdnsScreenP
       if (requestError instanceof ApiError && requestError.status === 401) return onSessionLost();
       if (!mounted.current) return;
       setDeleting(undefined);
-      setError({ title: 'The entry was not deleted', message: saveFailure(requestError, new Map(), 'entry') });
+      const message = requestError instanceof ApiError && requestError.status === 412 ? 'It was changed by someone else. The list now shows what is saved.'
+        : requestError instanceof ApiError && requestError.status === 404 ? 'It was already deleted.' : saveFailure(requestError, new Map(), 'entry');
+      setError({ title: 'The entry was not deleted', message });
     } finally {
       if (mounted.current) setBusy(false);
     }
@@ -136,7 +135,7 @@ export function DdnsScreen({ api, session, onSaved, onSessionLost }: DdnsScreenP
       <Group justify="space-between" align="flex-end" wrap="wrap" gap="sm">
         <div>
           <Title order={2}>Dynamic DNS</Title>
-          <Text c="dimmed">Keep host names&apos; A and AAAA records at the box&apos;s addresses, or at a LAN host&apos;s.</Text>
+          <Text c="dimmed">Keeps host names&apos; A and AAAA records pointing at this box, or at a LAN host.</Text>
         </div>
         <Group gap="xs">
           <Button size="xs" variant="default" loading={resource.loading} onClick={() => { void resource.reload(); void statusResource.reload(); }}>Refresh</Button>
@@ -144,13 +143,13 @@ export function DdnsScreen({ api, session, onSaved, onSessionLost }: DdnsScreenP
         </Group>
       </Group>
       {error && <Alert color="red" role="alert" title={error.title} withCloseButton closeButtonLabel="Dismiss error" onClose={() => setError(undefined)}>{error.message}</Alert>}
-      {notice && <Alert color="blue" role="status" withCloseButton closeButtonLabel="Dismiss notice" onClose={() => setNotice('')}>{notice}</Alert>}
+      {notice && <Alert color="blue" role="status" title="Update requested" withCloseButton closeButtonLabel="Dismiss notice" onClose={() => setNotice('')}>{notice}</Alert>}
       {statusResource.error && <Alert color="orange" role="alert" title="Status unavailable">{statusResource.error}</Alert>}
       <Loaded resource={resource} what="dynamic DNS entries">
         {({ entries }) => {
           const status = new Map((statusResource.data?.entries ?? []).map((e) => [e.id, e]));
           return entries.length === 0 ? (
-            <Alert role="status" title="No entries">Add one to keep a host name pointing at this box.</Alert>
+            <Alert role="status" title="No entries">{canWrite ? 'Add one to keep a host name pointing at this box.' : 'None is saved yet.'}</Alert>
           ) : (
             <ScrollArea>
               <Table className="data-table" verticalSpacing="xs" aria-label="Dynamic DNS entries">
@@ -176,12 +175,12 @@ export function DdnsScreen({ api, session, onSaved, onSessionLost }: DdnsScreenP
                           {st?.nextTry && <Text size="xs" c="dimmed" className="tabular">Next try: {formatTimestamp(st.nextTry, timeZone)}</Text>}
                         </Table.Td>
                         <Table.Td data-label="IPv4">
-                          <FamilyCell name="IPv4" status={entry.ipv4.publish ? st?.ipv4 : null} entry={st} timeZone={timeZone} />
-                          {privateV4 && <Text size="xs" c="yellow.8">Private address: inbound IPv4 may not work</Text>}
+                          <FamilyCell publish={entry.ipv4.publish} status={st?.ipv4} entry={st} timeZone={timeZone} />
+                          {privateV4 && <Badge size="sm" variant="light" color="yellow" mt={4} title={privateAddressHelp}>Private address</Badge>}
                         </Table.Td>
-                        <Table.Td data-label="IPv6"><FamilyCell name="IPv6" status={entry.ipv6.publish ? st?.ipv6 : null} entry={st} timeZone={timeZone} /></Table.Td>
+                        <Table.Td data-label="IPv6"><FamilyCell publish={entry.ipv6.publish} status={st?.ipv6} entry={st} timeZone={timeZone} /></Table.Td>
                         {canWrite && (
-                          <Table.Td>
+                          <Table.Td data-label="Actions">
                             <Group gap="xs" wrap="wrap">
                               <Button size="compact-xs" variant="default" disabled={!entry.enabled || asking !== undefined}
                                 loading={asking === entry.id} aria-label={`Update ${entry.name} now`} onClick={() => void updateNow(entry)}>Update now</Button>
@@ -201,6 +200,7 @@ export function DdnsScreen({ api, session, onSaved, onSessionLost }: DdnsScreenP
       </Loaded>
       {editing && resource.data && (
         <DdnsEditor key={editing === 'new' ? 'new' : editing.value.id} api={api} saved={editing === 'new' ? undefined : editing} snapshot={resource.data.snapshot}
+          index={editing === 'new' ? resource.data.entries.length : resource.data.entries.findIndex((e) => e.value.id === editing.value.id)}
           liveLinks={statusResource.data?.links ?? []} onClose={() => setEditing(undefined)} onSessionLost={onSessionLost}
           onSaved={() => { setEditing(undefined); onSaved(); void resource.reload(); void statusResource.reload(); }} />
       )}
@@ -223,6 +223,8 @@ interface DdnsEditorProps {
   api: ApiClient;
   saved?: SavedObject<DdnsEntry>;
   snapshot: Snapshot;
+  // The entry's place in the collection, as the engine's validation names it.
+  index: number;
   liveLinks: LinkStatus[];
   onClose(): void;
   onSaved(): void;
@@ -236,7 +238,7 @@ const checkOptions: Array<{ value: DdnsCheck; label: string }> = [
   { value: 'url', label: 'Custom URL' },
 ];
 
-function DdnsEditor({ api, saved, snapshot, liveLinks, onClose, onSaved, onSessionLost }: DdnsEditorProps) {
+function DdnsEditor({ api, saved, snapshot, index, liveLinks, onClose, onSaved, onSessionLost }: DdnsEditorProps) {
   const { segments, links } = snapshot.value;
   const [draft, setDraft] = useState<DdnsDraft>(() => ddnsDraftOf(saved?.value, segments, links));
   const [errors, setErrors] = useState(new Map<string, string>());
@@ -252,8 +254,9 @@ function DdnsEditor({ api, saved, snapshot, liveLinks, onClose, onSaved, onSessi
 
   const patch = (change: Partial<DdnsDraft>) => setDraft((d) => ({ ...d, ...change }));
   const err = (key: string) => errors.get(key);
-  const sameProvider = saved?.value.provider === draft.provider;
-  const storedSecret = (name: string) => (sameProvider ? saved?.value.secrets?.[name] : undefined);
+  const fieldAlert = (key: string) => err(key) && <Text size="xs" className="error-text" role="alert">{err(key)}</Text>;
+  // Stored only while it resolves: an unresolved secret needs a new value.
+  const storedSecret = (name: string) => saved?.value.provider === draft.provider && Boolean(saved.value.secrets?.[name]?.isSet);
 
   const v4Uplinks = segments.filter((s) => isIpv4Uplink(s, links));
   const v6Uplinks = segments.filter(isIpv6Uplink);
@@ -300,7 +303,7 @@ function DdnsEditor({ api, saved, snapshot, liveLinks, onClose, onSaved, onSessi
       onSaved();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
-      const fields = ddnsErrors(error);
+      const fields = ddnsErrors(error, index);
       setErrors(fields);
       if (fields.size > 0 && !fields.has('')) setErrorFocusTick((n) => n + 1);
       setFailure(saveFailure(error, fields, 'entry'));
@@ -311,12 +314,15 @@ function DdnsEditor({ api, saved, snapshot, liveLinks, onClose, onSaved, onSessi
 
   const secret = (name: string, label = ddnsSecretLabels[name]) => (
     <PasswordInput key={name} label={label} autoComplete="new-password" required={!storedSecret(name)}
-      placeholder={storedSecret(name) ? 'Leave blank to keep the stored one' : undefined}
+      placeholder={storedSecret(name) ? 'Leave blank to keep the stored secret' : undefined}
       value={draft.secrets[name] ?? ''} error={err(`secrets/${name}`)}
       onChange={(e) => { const value = e.currentTarget.value; setDraft((d) => ({ ...d, secrets: { ...d.secrets, [name]: value } })); }} />
   );
-  const ttlField = (min: number) => (
-    <TextInput label="TTL (seconds)" description={`Used when the record is created. ${min} to 86400.`} classNames={mono} inputMode="numeric" placeholder="Provider default"
+  const ttlMin = ddnsTtlMin[draft.provider] ?? 1;
+  // RFC 2136 sends the TTL with every update; the DNS APIs set it when they create the record.
+  const ttlField = (
+    <TextInput label="TTL (seconds)" description={draft.provider === 'rfc2136' ? `${ttlMin} to 86400.` : `Used when the record is created. ${ttlMin} to 86400.`}
+      classNames={mono} inputMode="numeric" placeholder={draft.provider === 'rfc2136' ? '300' : 'Provider default'}
       value={draft.ttl} error={err('settings/ttl')} onChange={(e) => patch({ ttl: e.currentTarget.value })} />
   );
   const custom = draft.provider === 'custom';
@@ -324,15 +330,14 @@ function DdnsEditor({ api, saved, snapshot, liveLinks, onClose, onSaved, onSessi
 
   const family = (key: 'ipv4' | 'ipv6', title: string) => {
     const f = draft[key];
-    const sources = key === 'ipv4'
-      ? [{ value: 'interface', label: 'Uplink address' }, { value: 'check', label: 'Check service' }]
-      : [{ value: 'interface', label: 'Uplink address' }, { value: 'check', label: 'Check service' }, { value: 'host', label: 'LAN host' }];
+    const v4Sources = [{ value: 'interface', label: 'Uplink address' }, { value: 'check', label: 'IP check service' }];
+    const sources = key === 'ipv4' ? v4Sources : [...v4Sources, { value: 'host', label: 'LAN host' }];
     const list = segmentsFor(key, f.source);
     return (
       <Fieldset legend={title}>
         <Stack gap="sm">
           <Switch label={`Publish ${key === 'ipv4' ? 'A' : 'AAAA'} record`} checked={f.publish} onChange={(e) => setFamily(key, { publish: e.currentTarget.checked })} />
-          {err(`${key}/publish`) && <Text size="xs" className="error-text" role="alert">{err(`${key}/publish`)}</Text>}
+          {fieldAlert(`${key}/publish`)}
           {f.publish && (
             <>
               <NativeSelect label="Source" data={sources} value={f.source} onChange={(e) => setFamily(key, { source: e.currentTarget.value as DdnsSource })} />
@@ -348,11 +353,11 @@ function DdnsEditor({ api, saved, snapshot, liveLinks, onClose, onSaved, onSessi
                 <>
                   <NativeSelect label="Service" data={checkOptions} value={f.check} onChange={(e) => setFamily(key, { check: e.currentTarget.value as DdnsCheck })} />
                   {f.check === 'url' && (
-                    <TextInput label="Service URL" description="An https URL that answers with the address. A dual-stack URL works for both families."
+                    <TextInput label="Service URL" description="An https URL that answers with the address alone."
                       classNames={mono} placeholder="https://api64.ipify.org" value={f.checkUrl} error={err(`${key}/service`)}
                       onChange={(e) => setFamily(key, { checkUrl: e.currentTarget.value })} />
                   )}
-                  {f.check !== 'url' && err(`${key}/service`) && <Text size="xs" className="error-text" role="alert">{err(`${key}/service`)}</Text>}
+                  {f.check !== 'url' && fieldAlert(`${key}/service`)}
                   {(f.check === 'dyndns' || f.check === 'noip') && <Text size="xs" c="dimmed">Plain http: anyone on the path can change the address it reports.</Text>}
                 </>
               )}
@@ -379,20 +384,18 @@ function DdnsEditor({ api, saved, snapshot, liveLinks, onClose, onSaved, onSessi
               <TextInput label="Host name" required classNames={mono} value={draft.hostname} error={err('hostname')}
                 placeholder={draft.provider === 'duckdns' ? 'home.duckdns.org' : 'home.example.com'} onChange={(e) => patch({ hostname: e.currentTarget.value })} />
 
-              <Fieldset legend={ddnsProviderLabel(draft.provider)}>
+              <Fieldset legend={draft.provider === 'custom' ? 'Custom request' : ddnsProviderLabel(draft.provider)}>
                 <Stack gap="sm">
                   {(draft.provider === 'cloudflare' || draft.provider === 'hetzner' || draft.provider === 'digitalocean') && secret('apiToken')}
                   {draft.provider === 'porkbun' && <>{secret('apiKey')}{secret('secretKey')}</>}
                   {draft.provider === 'duckdns' && secret('token')}
                   {draft.provider === 'cloudflare' && (
                     <>
-                      {ttlField(30)}
+                      {ttlField}
                       <Switch label="Proxied" description="Used when the record is created; an existing record keeps its setting." checked={draft.proxied} onChange={(e) => patch({ proxied: e.currentTarget.checked })} />
                     </>
                   )}
-                  {draft.provider === 'hetzner' && ttlField(60)}
-                  {draft.provider === 'digitalocean' && ttlField(30)}
-                  {draft.provider === 'porkbun' && ttlField(600)}
+                  {(draft.provider === 'hetzner' || draft.provider === 'digitalocean' || draft.provider === 'porkbun') && ttlField}
                   {draft.provider === 'rfc2136' && (
                     <>
                       <Group align="flex-start" wrap="wrap">
@@ -404,7 +407,7 @@ function DdnsEditor({ api, saved, snapshot, liveLinks, onClose, onSaved, onSessi
                       <NativeSelect label="Algorithm" value={draft.algorithm} onChange={(e) => patch({ algorithm: e.currentTarget.value as DdnsDraft['algorithm'] })}
                         data={['hmac-sha256', 'hmac-sha512', 'hmac-sha384', 'hmac-sha224', 'hmac-sha1']} />
                       {secret('tsigKey', 'TSIG key (base64)')}
-                      <TextInput label="TTL (seconds)" classNames={mono} inputMode="numeric" placeholder="300" value={draft.ttl} error={err('settings/ttl')} onChange={(e) => patch({ ttl: e.currentTarget.value })} />
+                      {ttlField}
                     </>
                   )}
                   {custom && (
@@ -421,7 +424,7 @@ function DdnsEditor({ api, saved, snapshot, liveLinks, onClose, onSaved, onSessi
                         </Group>
                         {draft.headers.map((h, i) => (
                           <Group key={h.key} align="flex-start" gap="xs" wrap="wrap">
-                            <TextInput className="grow" classNames={mono} aria-label={`Header ${i + 1} name`} placeholder="Name" value={h.name}
+                            <TextInput className="grow" classNames={mono} aria-label={`Header ${i + 1} name`} placeholder="Name" value={h.name} error={err(`headers/${i}`)}
                               onChange={(e) => { const name = e.currentTarget.value; patch({ headers: draft.headers.map((x, j) => (j === i ? { ...x, name } : x)) }); }} />
                             <TextInput className="grow" classNames={mono} aria-label={`Header ${i + 1} value`} placeholder="Value" value={h.value}
                               onChange={(e) => { const value = e.currentTarget.value; patch({ headers: draft.headers.map((x, j) => (j === i ? { ...x, value } : x)) }); }} />
@@ -429,7 +432,7 @@ function DdnsEditor({ api, saved, snapshot, liveLinks, onClose, onSaved, onSessi
                               onClick={() => patch({ headers: draft.headers.filter((_, j) => j !== i) })}>Remove</Button>
                           </Group>
                         ))}
-                        {err('settings/headers') && <Text size="xs" className="error-text" role="alert">{err('settings/headers')}</Text>}
+                        {fieldAlert('settings/headers')}
                       </Stack>
                       {draft.method !== 'GET' && (
                         <Textarea label="Body" classNames={mono} autosize minRows={2} maxRows={8} value={draft.body} error={err('settings/body')}
@@ -439,7 +442,7 @@ function DdnsEditor({ api, saved, snapshot, liveLinks, onClose, onSaved, onSessi
                         <Input.Label>Authentication</Input.Label>
                         <SegmentedControl aria-label="Authentication" value={draft.auth} onChange={(value) => patch({ auth: value as DdnsDraft['auth'] })}
                           data={[{ value: 'none', label: 'None' }, { value: 'basic', label: 'Basic' }, { value: 'bearer', label: 'Bearer' }]} />
-                        {err('settings/auth') && <Text size="xs" className="error-text" role="alert">{err('settings/auth')}</Text>}
+                        {fieldAlert('settings/auth')}
                       </Stack>
                       {draft.auth === 'basic' && (
                         <TextInput label="User name" value={draft.username} error={err('settings/username')} onChange={(e) => patch({ username: e.currentTarget.value })} />
@@ -449,7 +452,7 @@ function DdnsEditor({ api, saved, snapshot, liveLinks, onClose, onSaved, onSessi
                         <Input.Label>Requests</Input.Label>
                         <SegmentedControl aria-label="Requests" value={draft.requests} onChange={(value) => patch({ requests: value as DdnsDraft['requests'] })}
                           data={[{ value: 'perFamily', label: 'One per family' }, { value: 'combined', label: 'One for both' }]} />
-                        {err('settings/requests') && <Text size="xs" className="error-text" role="alert">{err('settings/requests')}</Text>}
+                        {fieldAlert('settings/requests')}
                       </Stack>
                       <Stack gap={4}>
                         <Input.Label>Success</Input.Label>
@@ -458,7 +461,7 @@ function DdnsEditor({ api, saved, snapshot, liveLinks, onClose, onSaved, onSessi
                         {draft.successMode !== 'any' ? (
                           <TextInput classNames={mono} aria-label={draft.successMode === 'regex' ? 'Success regex' : 'Success text'} placeholder={draft.successMode === 'regex' ? '^(good|nochg)' : 'good'}
                             value={draft.success} error={err('settings/success')} onChange={(e) => patch({ success: e.currentTarget.value })} />
-                        ) : err('settings/success') && <Text size="xs" className="error-text" role="alert">{err('settings/success')}</Text>}
+                        ) : fieldAlert('settings/success')}
                       </Stack>
                       <Switch label="Allow plain http" description="Sends the credentials unencrypted." checked={draft.allowInsecureHttp}
                         onChange={(e) => patch({ allowInsecureHttp: e.currentTarget.checked })} />
@@ -478,7 +481,7 @@ function DdnsEditor({ api, saved, snapshot, liveLinks, onClose, onSaved, onSessi
           </Fieldset>
           <Group justify="flex-end" className="drawer-actions">
             <Button variant="default" onClick={onClose}>Cancel</Button>
-            <Button type="submit" loading={busy}>Save entry</Button>
+            <Button type="submit" loading={busy}>{saved ? 'Save entry' : 'Add entry'}</Button>
           </Group>
         </Stack>
       </form>

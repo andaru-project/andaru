@@ -1,5 +1,7 @@
 import { fieldErrors } from './api';
 import { newRowKey } from './dhcpEdit';
+import { newSecretName } from './secrets';
+import { isIpv6Uplink } from './trafficFlow';
 import type { DdnsEntry, DdnsEntryWrite, DdnsFamily, DdnsProvider, DdnsSettings, DdnsSource, SavedLink, SecretView, SecretWrite, Segment } from './types';
 import { ipv4Network, isUpnpExternal } from './upnpEdit';
 
@@ -78,11 +80,6 @@ export interface DdnsDraft {
 // An IPv4 uplink, as the engine judges one: a gateway, DHCPv4 or PPPoE.
 export const isIpv4Uplink = isUpnpExternal;
 
-export function isIpv6Uplink(segment: Segment): boolean {
-  const v6 = segment.addressing.ipv6;
-  return Boolean(v6.gateway) || v6.mode === 'dhcp6' || v6.mode === 'slaac';
-}
-
 // A segment a host source may name: no uplink of either family, with a delegated prefix or a static IPv6 /64.
 export function isHostSegment(segment: Segment, links: Links): boolean {
   const v6 = segment.addressing.ipv6;
@@ -148,28 +145,30 @@ export function ddnsDraftOf(entry: DdnsEntry | undefined, segments: Segment[], l
 export const newDdnsHeader = (): DdnsHeaderDraft => ({ key: newRowKey(), name: '', value: '' });
 
 // ddnsSecretNames are the secrets the draft's provider takes: Custom's are its authentication's and every
-// {secret.<name>} its templates name.
+// {secret.<name>} the templates it sends name.
 export function ddnsSecretNames(draft: DdnsDraft): string[] {
   if (draft.provider !== 'custom') return fixedSecrets[draft.provider];
   const names = new Set<string>();
   if (draft.auth === 'basic') names.add('password');
   if (draft.auth === 'bearer') names.add('token');
-  const templates = [draft.url, draft.body, draft.success, ...draft.headers.map((h) => h.value)];
+  const templates = [
+    draft.url, ...(draft.method !== 'GET' ? [draft.body] : []), ...(draft.successMode !== 'any' ? [draft.success] : []),
+    ...draft.headers.filter((h) => h.name.trim()).map((h) => h.value),
+  ];
   for (const t of templates) for (const m of t.matchAll(/\{secret\.([A-Za-z][A-Za-z0-9]{0,31})\}/g)) names.add(m[1]);
   return [...names];
 }
 
-function newSecretName(name: string): string {
-  const random = new Uint8Array(6);
-  globalThis.crypto.getRandomValues(random);
-  return `ddns_${name}_${Array.from(random, (b) => b.toString(16).padStart(2, '0')).join('')}`;
-}
+// A secret counts as stored only while it resolves: an unresolved one needs a new value.
+const storedSecrets = (d: DdnsDraft, saved?: DdnsEntry): Record<string, SecretView> =>
+  Object.fromEntries(Object.entries(saved?.provider === d.provider ? saved.secrets ?? {} : {}).filter(([, v]) => v.isSet));
 
+// A family turned off keeps its source and the rest, so turning it back on restores them.
 function familyPayload(f: DdnsFamilyDraft): DdnsFamily {
-  if (!f.publish) return { publish: false };
-  const out: DdnsFamily = { publish: true, source: f.source, segment: f.segment };
-  if (f.source === 'check' && f.check !== 'builtin') out.service = f.check === 'url' ? f.checkUrl.trim() : f.check;
-  if (f.source === 'host') out.interfaceId = f.interfaceId.trim();
+  const out: DdnsFamily = { publish: f.publish, source: f.source, ...(f.segment ? { segment: f.segment } : {}) };
+  const service = f.check === 'url' ? f.checkUrl.trim() : f.check;
+  if (f.source === 'check' && f.check !== 'builtin' && service) out.service = service;
+  if (f.source === 'host' && f.interfaceId.trim()) out.interfaceId = f.interfaceId.trim();
   return out;
 }
 
@@ -208,13 +207,16 @@ function settingsPayload(d: DdnsDraft): DdnsSettings | undefined {
 // ddnsPayload is the entry to write. A secret typed is set; one left blank keeps the stored one, as {}, only while the
 // provider is the saved one, so a token never moves to another provider.
 export function ddnsPayload(d: DdnsDraft, saved?: DdnsEntry): DdnsEntryWrite {
-  const stored: Record<string, SecretView> = saved?.provider === d.provider ? saved.secrets ?? {} : {};
+  const all: Record<string, SecretView> = saved?.provider === d.provider ? saved.secrets ?? {} : {};
+  const stored = storedSecrets(d, saved);
   const secrets: NonNullable<DdnsEntryWrite['secrets']> = {};
   for (const name of ddnsSecretNames(d)) {
-    const typed = d.secrets[name]?.trim() ?? '';
-    const existing = stored[name];
-    if (typed) secrets[name] = { secret: existing?.secret || newSecretName(name), set: typed, expectedVersion: existing?.version || '0' } satisfies SecretWrite;
-    else if (existing) secrets[name] = {};
+    // Trimmed only to tell blank: the value is sent as typed.
+    const typed = d.secrets[name] ?? '';
+    const existing = all[name];
+    if (typed.trim()) {
+      secrets[name] = { secret: existing?.secret || newSecretName(`ddns_${name}`), set: typed, expectedVersion: existing?.version || '0' } satisfies SecretWrite;
+    } else if (stored[name]) secrets[name] = {};
   }
   const settings = settingsPayload(d);
   return {
@@ -230,6 +232,9 @@ export function ddnsPayload(d: DdnsDraft, saved?: DdnsEntry): DdnsEntryWrite {
     ...(d.forceAfter.trim() ? { forceAfter: Number(d.forceAfter) } : {}),
   };
 }
+
+// Each provider's smallest TTL, as the schema takes it; Cloudflare also takes 1, its automatic TTL.
+export const ddnsTtlMin: Partial<Record<DdnsProvider, number>> = { cloudflare: 30, hetzner: 60, digitalocean: 30, porkbun: 600, rfc2136: 1 };
 
 const integer = (s: string, min: number, max: number) => /^\d+$/.test(s.trim()) && Number(s) >= min && Number(s) <= max;
 
@@ -247,7 +252,10 @@ export function checkDdns(d: DdnsDraft, saved?: DdnsEntry): Map<string, string> 
     if (f.source === 'host' && !f.interfaceId.trim()) found.set(`${family}/interfaceId`, 'Enter the host\'s interface ID.');
   }
   if (d.forceAfter.trim() && !integer(d.forceAfter, 1, 90)) found.set('forceAfter', 'Enter 1 to 90 days.');
-  if (d.ttl.trim() && !integer(d.ttl, 1, 86400)) found.set('settings/ttl', 'Enter a whole number of seconds.');
+  const ttlMin = ddnsTtlMin[d.provider];
+  if (ttlMin !== undefined && d.ttl.trim() && !integer(d.ttl, ttlMin, 86400) && !(d.provider === 'cloudflare' && d.ttl.trim() === '1')) {
+    found.set('settings/ttl', `Enter ${ttlMin} to 86400 seconds.`);
+  }
   if (d.provider === 'rfc2136') {
     if (!d.server.trim()) found.set('settings/server', 'Enter the DNS server.');
     if (!d.zone.trim()) found.set('settings/zone', 'Enter the zone.');
@@ -257,8 +265,14 @@ export function checkDdns(d: DdnsDraft, saved?: DdnsEntry): Map<string, string> 
   if (d.provider === 'custom') {
     if (!d.url.trim()) found.set('settings/url', 'Enter the update URL.');
     if (d.successMode !== 'any' && !d.success) found.set('settings/success', 'Enter the text to match.');
+    const seen = new Set<string>();
+    d.headers.forEach((h, i) => {
+      const name = h.name.trim().toLowerCase();
+      if (name && seen.has(name)) found.set(`headers/${i}`, 'Each header name once.');
+      seen.add(name);
+    });
   }
-  const stored = saved?.provider === d.provider ? saved.secrets ?? {} : {};
+  const stored = storedSecrets(d, saved);
   for (const name of ddnsSecretNames(d)) {
     if (!d.secrets[name]?.trim() && !stored[name]) found.set(`secrets/${name}`, 'Enter this secret.');
   }
@@ -268,10 +282,13 @@ export function checkDdns(d: DdnsDraft, saved?: DdnsEntry): Map<string, string> 
 const fields = /^(name|description|enabled|provider|hostname|forceAfter|ipv[46]\/(?:publish|source|segment|service|interfaceId)|settings\/(?:method|url|headers|body|auth|username|requests|success|allowPrivateAddress|allowInsecureHttp|server|port|zone|keyName|algorithm|ttl|proxied)|secrets\/[A-Za-z][A-Za-z0-9]*)(?:\/|$)/;
 
 // ddnsErrors maps the engine's refusals onto the form's fields. An entry's own write answers paths below it
-// (/ipv4/segment); its validation names the collection (/ddns/0/ipv4/segment).
-export function ddnsErrors(error: unknown): Map<string, string> {
+// (/ipv4/segment); its validation names the collection (/ddns/0/ipv4/segment), and another entry's refusal, at
+// another index than index, is the form's.
+export function ddnsErrors(error: unknown, index: number): Map<string, string> {
   return fieldErrors(error, (path) => {
-    const clean = path.replace(/^\/ddns\/\d+(?=\/|$)/, '').replace(/^\//, '');
+    const at = /^\/ddns\/(\d+)(?=\/|$)/.exec(path);
+    if (at && Number(at[1]) !== index) return '';
+    const clean = path.slice(at?.[0].length ?? 0).replace(/^\//, '');
     if (clean === 'ipv4' || clean === 'ipv6') return `${clean}/publish`;
     return fields.exec(clean)?.[1] ?? '';
   });
