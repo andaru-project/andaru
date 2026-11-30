@@ -79,11 +79,12 @@ func TestSyncCertificates(t *testing.T) {
 	}
 }
 
-// Settings lists and the certificates they name are add-on files: allowed, 0400, and part of the add-on's sum, so
-// a change recreates its container.
+// Settings lists, files a render script writes, and the certificates they name are add-on files: allowed, 0400, and
+// part of the add-on's sum, so a change recreates its container.
 func TestAddonSettingsFiles(t *testing.T) {
 	for _, path := range []string{
 		"/run/andaru-addons/haproxy/settings/backends.json",
+		"/run/andaru-addons/haproxy/settings/haproxy.cfg",
 		"/run/andaru-addons/haproxy/certs/cert-crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f.pem",
 	} {
 		if slug, ok := addonSlugFromPath(path); !allowed(path) || modeFor(path) != "0400" || !ok || slug != "haproxy" {
@@ -92,13 +93,18 @@ func TestAddonSettingsFiles(t *testing.T) {
 	}
 	for _, path := range []string{
 		"/run/andaru-addons/haproxy/settings/../x.json",
-		"/run/andaru-addons/haproxy/settings/backends.yaml",
+		"/run/andaru-addons/haproxy/settings/..",
+		"/run/andaru-addons/haproxy/settings/.hidden",
+		"/run/andaru-addon-scripts/haproxy/x.json",
 		"/run/andaru-addons/haproxy/settings/sub/backends.json",
 		"/run/andaru-addons/haproxy/certs/cert-x.pem",
 	} {
 		if allowed(path) {
 			t.Errorf("%s allowed", path)
 		}
+	}
+	if bundle := "/run/andaru-addon-scripts/haproxy.json"; !allowed(bundle) || modeFor(bundle) != "0600" {
+		t.Errorf("%s: allowed %v mode %s", bundle, allowed(bundle), modeFor(bundle))
 	}
 	a := []placed{{path: "/run/andaru-addons/haproxy/settings/backends.json", data: []byte("[]")}}
 	b := []placed{{path: "/run/andaru-addons/haproxy/settings/backends.json", data: []byte(`[{"name":"web"}]`)}}
