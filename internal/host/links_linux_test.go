@@ -318,3 +318,21 @@ func TestParseLinksNetworkdIPv6Addresses(t *testing.T) {
 		t.Fatalf("addresses %+v", a)
 	}
 }
+
+// Links without a carrier concept (TUN such as tailscale0, WireGuard, PPP, loopback) stay UNKNOWN in the kernel
+// even when they pass traffic; up with a lower layer up, they are up, as iproute2 and systemd-networkd read them.
+func TestParseLinksReadsUnknownWithCarrierAsUp(t *testing.T) {
+	links, err := ParseLinks([]byte(`[
+		{"ifindex":4,"ifname":"tailscale0","link_type":"none","mtu":1280,"operstate":"UNKNOWN","flags":["POINTOPOINT","MULTICAST","NOARP","UP","LOWER_UP"],"addr_info":[]},
+		{"ifindex":5,"ifname":"wg0","link_type":"none","mtu":1420,"operstate":"UNKNOWN","flags":["POINTOPOINT","NOARP","UP"],"addr_info":[]},
+		{"ifindex":6,"ifname":"tun1","link_type":"none","mtu":1500,"operstate":"UNKNOWN","flags":["POINTOPOINT","LOWER_UP"],"addr_info":[]},
+		{"ifindex":7,"ifname":"eth0","link_type":"ether","mtu":1500,"operstate":"DOWN","flags":["UP"],"addr_info":[]}]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"UP", "UNKNOWN", "UNKNOWN", "DOWN"} {
+		if links[i].OperState != want {
+			t.Fatalf("%s: operState %q, want %q", links[i].Name, links[i].OperState, want)
+		}
+	}
+}

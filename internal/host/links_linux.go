@@ -129,6 +129,11 @@ func ParseLinks(data []byte) ([]LinkStatus, error) {
 		if value.Flags == nil {
 			value.Flags = []string{}
 		}
+		// Drivers without a carrier concept (TUN, WireGuard, PPP, loopback) never leave UNKNOWN; with the link up
+		// and its lower layer up they pass traffic, so read them as iproute2 and systemd-networkd do: up.
+		if value.OperState == "UNKNOWN" && slices.Contains(value.Flags, "UP") && slices.Contains(value.Flags, "LOWER_UP") {
+			value.OperState = "UP"
+		}
 		link := LinkStatus{
 			IfIndex: value.IfIndex, Name: value.Name, LinkType: value.LinkType,
 			MTU: *value.MTU, OperState: value.OperState, Flags: value.Flags,
