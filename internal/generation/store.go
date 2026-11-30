@@ -84,8 +84,8 @@ var (
 	addonContainer = regexp.MustCompile(`^` + addonQuadletPrefix + `([a-z][a-z0-9-]{0,31})\.container$`)
 	// A rootless add-on's unit, which runs Podman as the add-on's user.
 	addonService = regexp.MustCompile(`^` + addonServicePrefix + `([a-z][a-z0-9-]{0,31})\.service$`)
-	addonEnv       = regexp.MustCompile(`^` + addonRuntimeDir + `([a-z][a-z0-9-]{0,31})/andaru-addon-([a-z][a-z0-9-]{0,31})\.env$`)
-	addonSecret    = regexp.MustCompile(`^` + addonRuntimeDir + `([a-z][a-z0-9-]{0,31})/secrets/andaru-addon-([a-z][a-z0-9-]{0,31})-[A-Za-z][A-Za-z0-9_]{0,63}\.secret$`)
+	addonEnv     = regexp.MustCompile(`^` + addonRuntimeDir + `([a-z][a-z0-9-]{0,31})/andaru-addon-([a-z][a-z0-9-]{0,31})\.env$`)
+	addonSecret  = regexp.MustCompile(`^` + addonRuntimeDir + `([a-z][a-z0-9-]{0,31})/secrets/andaru-addon-([a-z][a-z0-9-]{0,31})-[A-Za-z][A-Za-z0-9_]{0,63}\.secret$`)
 	// An add-on's certificate-reference files: PEM certificate, key or bundle under its certs directory, named after
 	// the binding or, for a certificate a settings list names, cert-<id>.
 	addonCert = regexp.MustCompile(`^` + addonRuntimeDir + `([a-z][a-z0-9-]{0,31})/certs/([A-Za-z][A-Za-z0-9_]{0,63}|cert-crt_[0-9a-f-]{36})\.(crt|key|pem)$`)

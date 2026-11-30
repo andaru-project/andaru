@@ -58,7 +58,9 @@ func shadowTools(root string, calls *[]string) CommandRunner {
 		switch name {
 		case useraddPath:
 			next++
-			edit("passwd", func(d string) string { return d + fmt.Sprintf("%s:x:%d:%d::%s:/usr/sbin/nologin\n", user, next, next, args[4]) })
+			edit("passwd", func(d string) string {
+				return d + fmt.Sprintf("%s:x:%d:%d::%s:/usr/sbin/nologin\n", user, next, next, args[4])
+			})
 		case usermodPath:
 			start, _, _ := strings.Cut(args[1], "-")
 			for _, f := range []string{"subuid", "subgid"} {
