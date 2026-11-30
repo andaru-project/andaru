@@ -1,0 +1,85 @@
+import { expect, it } from 'vitest';
+import {
+  buildSettingsPayload,
+  deprecationLabel,
+  initialPropertyDraft,
+  newRowDraft,
+  propertyVisible,
+  referenceOptions,
+  settingsErrorPointer,
+  type AddonRowDraft,
+} from './addons';
+import { listProperties, listSettings } from './test/addonLists';
+
+const rowsOf = (values: Record<string, unknown>, name: string) => values[name] as AddonRowDraft[];
+const items = (name: string) => listProperties.find((p) => p.name === name)?.items ?? [];
+
+it('sends saved lists, references, text and nested rows back unchanged', () => {
+  const draft = initialPropertyDraft(listProperties, structuredClone(listSettings));
+  const { settings, clientErrors } = buildSettingsPayload(listProperties, draft);
+  expect(clientErrors.size).toBe(0);
+  expect(settings).toEqual(listSettings);
+});
+
+it('gives a new row its defaults, and leaves out an empty list', () => {
+  const draft = initialPropertyDraft(listProperties, undefined);
+  expect(rowsOf(draft.values, 'frontends')).toEqual([]);
+  draft.values.frontends = [newRowDraft(items('frontends'))];
+  const row = rowsOf(draft.values, 'frontends')[0];
+  expect(row.values).toMatchObject({ name: '', type: ['http'], shared: false, binds: [] });
+  row.values.name = 'web';
+  const { settings } = buildSettingsPayload(listProperties, draft);
+  expect(settings).toEqual({ frontends: [{ name: 'web', type: ['http'], shared: false }], timeoutClient: 30 });
+});
+
+it('drops a value that its condition hides, and keeps it in the draft', () => {
+  const draft = initialPropertyDraft(listProperties, structuredClone(listSettings));
+  const web = rowsOf(draft.values, 'frontends')[0];
+  web.values.shared = true;
+  const { settings } = buildSettingsPayload(listProperties, draft);
+  const sent = (settings?.frontends as Array<Record<string, unknown>>)[0];
+  expect(sent).not.toHaveProperty('hsts');
+  expect(sent).not.toHaveProperty('defaultBackend');
+  expect(web.values.hsts).toBe(true);
+});
+
+it('holds visibleWhen against siblings: one condition, or all of a list', () => {
+  const frontend = items('frontends');
+  const hsts = frontend.find((p) => p.name === 'hsts')!;
+  const backend = frontend.find((p) => p.name === 'defaultBackend')!;
+  expect(propertyVisible(hsts, { type: ['https'], shared: false })).toBe(true);
+  expect(propertyVisible(hsts, { type: ['https'], shared: true })).toBe(false);
+  expect(propertyVisible(hsts, { type: ['http'], shared: false })).toBe(false);
+  expect(propertyVisible(backend, {})).toBe(true);
+  expect(propertyVisible(backend, { shared: true })).toBe(false);
+});
+
+it('reports a bad number inside a nested row at its JSON Pointer', () => {
+  const draft = initialPropertyDraft(listProperties, structuredClone(listSettings));
+  rowsOf(rowsOf(draft.values, 'backends')[0].values, 'servers')[1].values.port = '80x';
+  const { clientErrors } = buildSettingsPayload(listProperties, draft);
+  expect([...clientErrors.keys()]).toEqual(['/backends/0/servers/1/port']);
+});
+
+it('offers the keys of the referenced list, unsaved rows too, narrowed by where', () => {
+  const draft = initialPropertyDraft(listProperties, structuredClone(listSettings));
+  const added = newRowDraft(items('backends'));
+  added.values.name = 'fresh';
+  rowsOf(draft.values, 'backends').push(added);
+  const frontendRef = items('frontends').find((p) => p.name === 'defaultBackend')!;
+  expect(referenceOptions(frontendRef, listProperties, draft.values)).toEqual(['app', 'fresh']);
+  const ruleRef = items('httpRules').find((p) => p.name === 'frontend')!;
+  expect(referenceOptions(ruleRef, listProperties, draft.values)).toEqual(['web']);
+});
+
+it('reads a settings pointer out of an engine error path', () => {
+  expect(settingsErrorPointer('/settings/backends/2/servers/0/port')).toBe('/backends/2/servers/0/port');
+  expect(settingsErrorPointer('/addons/3/settings/logLevel')).toBe('/logLevel');
+  expect(settingsErrorPointer('/interfaces/0/zone')).toBe('');
+});
+
+it('names a deprecated setting by titles, row keys and option titles', () => {
+  expect(deprecationLabel(listProperties, listSettings, '/backends/0/balance/0')).toBe('Backends › app › Balance: Source address');
+  expect(deprecationLabel(listProperties, listSettings, '/logLevel/0')).toBe('Log level: Debug');
+  expect(deprecationLabel(listProperties, listSettings, '/oldTimeout')).toBe('Old timeout');
+});

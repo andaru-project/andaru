@@ -17,11 +17,13 @@ import { Link, useParams } from 'react-router';
 import { AddonMarkdown } from '../addonMarkdown';
 import {
   buildSettingsPayload,
+  deprecationLabel,
   healthBadgeColor,
   healthLabel,
   initialPropertyDraft,
   normalizeHostname,
   safeExternalHttpUrl,
+  settingsErrorPointer,
   type AddonPropertyDraft,
 } from '../addons';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
@@ -275,10 +277,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
         onSessionLost();
         return;
       }
-      const mapped = fieldErrors(err, (path) => {
-        const match = /^\/(?:addons\/\d+\/)?settings\/([^/]+)/.exec(path);
-        return match ? match[1] : '';
-      });
+      const mapped = fieldErrors(err, settingsErrorPointer);
       setPropErrors(mapped);
       if (err instanceof ApiError && err.status === 412) {
         setSaveError('This add-on was changed by someone else while it was open here. Refresh this page to load the latest saved settings, then make your change again.');
@@ -559,11 +558,26 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                       onChange={(event) => setEnabled(event.currentTarget.checked)}
                     />
 
+                    {!reviewing && (detail.deprecations?.length ?? 0) > 0 && (
+                      <Alert color="yellow" role="status" title="Deprecated settings in use">
+                        <Stack gap={4}>
+                          {detail.deprecations?.map((item) => (
+                            <div key={item.path}>
+                              <Text size="sm" fw={600}>{deprecationLabel(manifest.properties ?? [], loaded?.savedObject?.value.settings ?? detail.saved?.settings, item.path)}</Text>
+                              {item.note && <AddonMarkdown source={item.note} />}
+                              {item.replacement && <AddonMarkdown source={`Use instead: ${item.replacement}`} />}
+                            </div>
+                          ))}
+                        </Stack>
+                      </Alert>
+                    )}
+
                     {(manifest.properties?.length ?? 0) > 0 && (
                       <>
                         <Divider label="Settings" labelPosition="left" />
                         <AddonPropertyForm
                           properties={manifest.properties ?? []}
+                          pages={manifest.pages}
                           draft={propDraft}
                           zones={loaded?.zones ?? []}
                           certificates={loaded?.certificates ?? []}

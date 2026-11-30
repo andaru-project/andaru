@@ -1617,10 +1617,23 @@ export interface AddonApplication {
   version: string;
 }
 
+export interface AddonDeprecated {
+  note?: string;
+  replacement?: string;
+}
+
 export interface AddonEnumOption {
   value: string;
   title: string;
   description?: string;
+  group?: string;
+  deprecated?: AddonDeprecated;
+}
+
+// AddonCondition holds when the sibling enum or boolean property has one of the values in ("true"/"false" for a boolean).
+export interface AddonCondition {
+  property: string;
+  in: string[];
 }
 
 export type AddonPropertyType =
@@ -1631,7 +1644,10 @@ export type AddonPropertyType =
   | 'string-list'
   | 'zone-reference'
   | 'secret-reference'
-  | 'certificate-reference';
+  | 'certificate-reference'
+  | 'text'
+  | 'object-list'
+  | 'reference';
 
 export interface AddonProperty {
   name: string;
@@ -1650,6 +1666,24 @@ export interface AddonProperty {
   default?: unknown;
   title: string;
   description?: string;
+  // object-list: its rows' fields, the item naming a row, and the items shown in the list's table.
+  items?: AddonProperty[];
+  key?: string;
+  columns?: string[];
+  // reference: the top-level object-list it names a row of (a JSON Pointer such as /backends), and which rows it may name.
+  list?: string;
+  where?: AddonCondition;
+  // visibleWhen is one condition or a list of them, all of which must hold.
+  visibleWhen?: AddonCondition | AddonCondition[];
+  deprecated?: AddonDeprecated;
+  advanced?: boolean;
+}
+
+export interface AddonPage {
+  name: string;
+  title: string;
+  description?: string;
+  properties: string[];
 }
 
 export interface AddonInterfaceSpec {
@@ -1709,6 +1743,7 @@ export interface AddonManifest {
   description?: string;
   version: string;
   application: AddonApplication;
+  pages?: AddonPage[];
   properties?: AddonProperty[];
   interfaces?: AddonInterfaceSpec[];
   storage?: AddonStorageSpec[];
@@ -1812,6 +1847,12 @@ export interface AddonDetailResponse extends AddonSummary {
   safeMode: SafeModeStatus;
   manifest: AddonManifest;
   webui?: AddonWebUIView;
+  // deprecations are the saved settings that use a deprecated property or option, each at its JSON Pointer.
+  deprecations?: AddonDeprecation[];
+}
+
+export interface AddonDeprecation extends AddonDeprecated {
+  path: string;
 }
 
 export interface AddonLogsResponse {

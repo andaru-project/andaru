@@ -1038,3 +1038,30 @@ path.traffic-sent {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+.addon-text {
+  font-family: var(--mantine-font-family-monospace);
+  font-size: var(--mantine-font-size-xs);
+}
+
+.addon-deprecation {
+  color: var(--mantine-color-orange-text);
+  font-size: var(--mantine-font-size-xs);
+}
+
+/* A tab with a refused field: a red dot beside its title. */
+.addon-error-dot {
+  background: var(--mantine-color-red-filled);
+  border-radius: 50%;
+  display: inline-block;
+  height: 0.5rem;
+  width: 0.5rem;
+}
+
+.addon-rows tr[data-error-row] {
+  background: var(--mantine-color-red-light);
+}
+
+.addon-cell {
+  overflow-wrap: anywhere;
+}
