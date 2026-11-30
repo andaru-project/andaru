@@ -17,8 +17,8 @@ import (
 const (
 	// addonEventQueue is how many events wait for one add-on's handler; more are dropped, and logged.
 	addonEventQueue = 64
-	// addonEventTimeout bounds one event: the handler and its actions.
-	addonEventTimeout = 2 * time.Minute
+	// addonEventTimeout is longer than realize's RuntimeMaxSec, so an event's realize unit has ended when the next starts.
+	addonEventTimeout = 200 * time.Second
 )
 
 // syncEventsLocked subscribes the live generation's event handlers on the bus: for each add-on whose bundle has an
@@ -103,6 +103,14 @@ func (s *addonBusSync) handleEvents(slug string, filters []string) func() {
 			<-previous
 		}
 		for {
+			select { // a replaced worker stops before anything else it could do
+			case <-done:
+				if n := len(queue); n > 0 {
+					slog.Warn("add-on events dropped: a new generation replaced their handler", "addon", slug, "events", n)
+				}
+				return
+			default:
+			}
 			select {
 			case <-done:
 				if n := len(queue); n > 0 {

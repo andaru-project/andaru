@@ -174,7 +174,7 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 		fmt.Fprintln(stderr, "a factory reset is in progress; "+verb+" waits for it")
 		// The engine keeps owing these: it tries them again after the reset.
 		switch verb {
-		case "set-hostname", "aliases", "addons-release-hold", "addon-stage", "addon-unstage", "addon-ctl", "addon-bus-tokens", "cert-sync", "addon-event", "addon-log", "addon-catalog-fetch", "acme-http01-open", "wg-status", "ipsec-status", "ipsec-ctl", "upnp-status", "upnp-ctl", "upnp-ready", "openvpn-status", "openvpn-ctl":
+		case "set-hostname", "aliases", "addons-release-hold", "addon-stage", "addon-unstage", "addon-ctl", "addon-bus-tokens", "cert-sync", "addon-log", "addon-catalog-fetch", "acme-http01-open", "wg-status", "ipsec-status", "ipsec-ctl", "upnp-status", "upnp-ctl", "upnp-ready", "openvpn-status", "openvpn-ctl":
 			return 1
 		}
 		return 0

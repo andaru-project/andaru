@@ -204,18 +204,27 @@ func addonBundleOf(slug string, set []placed) (addonscript.Bundle, bool) {
 // context, and carries out the actions it returns. One still starting may have read the old files, so it is reloaded
 // once it runs. It does nothing to an add-on that is not running.
 func (r Realizer) reloadAddon(ctx context.Context, slug string, to []placed) error {
-	state := ""
-	for deadline := time.Now().Add(r.VerifyWait); ; time.Sleep(cmp.Or(r.Poll, time.Second)) {
-		out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "--property=ActiveState", "--value", addonUnitName(slug))
+	for deadline := time.Now().Add(r.VerifyWait); ; {
+		out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "--property=ActiveState", "--property=SubState", "--value", addonUnitName(slug))
 		if err != nil {
 			return fmt.Errorf("reload add-on %s: %w", slug, err)
 		}
-		if state = strings.TrimSpace(string(out)); state != "activating" && state != "reloading" || time.Now().After(deadline) {
+		state, sub, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
+		// A unit waiting to restart after a crash reads the new files when it starts.
+		if state == "active" {
 			break
 		}
-	}
-	if state != "active" {
-		return nil
+		if state != "activating" && state != "reloading" || sub == "auto-restart" {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("reload add-on %s: still starting after %s", slug, r.VerifyWait)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(cmp.Or(r.Poll, time.Second)):
+		}
 	}
 	b, ok := addonBundleOf(slug, to)
 	if !ok {
@@ -1137,6 +1146,9 @@ func (r Realizer) cleanupAddonsOnTeardown(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
+// addonEventLimit bounds an event's handler and actions, which hold the generations lock.
+const addonEventLimit = 30 * time.Second
+
 // AddonEvent is a bus event for an add-on's handler, as the engine hands it to realize: the topic filter the add-on
 // subscribed it by, and the event.
 type AddonEvent struct {
@@ -1185,6 +1197,9 @@ func (r Realizer) HandleAddonEvent(ctx context.Context, ev AddonEvent) error {
 	if out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "--property=ActiveState", "--value", addonUnitName(ev.Slug)); err != nil || strings.TrimSpace(string(out)) != "active" {
 		return err
 	}
+	// Well within an apply's wait for the lock.
+	ctx, cancel := context.WithTimeout(ctx, addonEventLimit)
+	defer cancel()
 	script := r.Script
 	if script == nil {
 		script = addonscript.Sandboxed

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -369,8 +370,11 @@ func (s *addonBusSync) deliverTokens(ctx context.Context, tokens map[string]stri
 // stageAndRealize writes v as JSON to a root-only file matching pattern in the runtime directory, for realize, and
 // removes it afterwards.
 func (s *addonBusSync) stageAndRealize(ctx context.Context, pattern string, v any, realize func(context.Context, string) error) error {
-	payload, err := json.Marshal(v)
-	if err != nil {
+	// Unescaped, so an event stays as large as it was published.
+	var payload bytes.Buffer
+	enc := json.NewEncoder(&payload)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
 		return err
 	}
 	f, err := os.CreateTemp(s.runtimeDir, pattern)
@@ -383,7 +387,7 @@ func (s *addonBusSync) stageAndRealize(ctx context.Context, pattern string, v an
 		_ = f.Close()
 		return fmt.Errorf("chmod temp file: %w", err)
 	}
-	if _, err := f.Write(payload); err != nil {
+	if _, err := f.Write(payload.Bytes()); err != nil {
 		_ = f.Close()
 		return fmt.Errorf("write temp file: %w", err)
 	}

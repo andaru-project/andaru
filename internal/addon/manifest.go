@@ -3,8 +3,8 @@
 package addon
 
 import (
-	"cmp"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"encoding/json/jsontext"
 	"errors"

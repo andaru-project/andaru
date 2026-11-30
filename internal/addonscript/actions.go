@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 
@@ -97,13 +98,7 @@ func (h Host) Act(ctx context.Context, slug string, sockets []string, actions []
 func (h Host) send(ctx context.Context, slug, name, data string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, socketTimeout)
 	defer cancel()
-	dial := h.Dial
-	if dial == nil {
-		dial = func(_ context.Context, slug, name string) (net.Conn, error) {
-			return dialSocket(addon.RuntimeDir(slug), name)
-		}
-	}
-	conn, err := dial(ctx, slug, name)
+	conn, err := h.Dial(ctx, slug, name)
 	if err != nil {
 		return "", err
 	}
@@ -178,16 +173,25 @@ func logAddon(slug, message string) error {
 		return err
 	}
 	defer conn.Close()
+	_, err = conn.Write(logEntry(slug, message))
+	return err
+}
+
+// logEntry is message's journal entry, cut on a character boundary to fit one datagram.
+func logEntry(slug, message string) []byte {
 	if len(message) > maxLogMessage {
-		message = message[:maxLogMessage] + "…"
+		cut := maxLogMessage
+		for cut > 0 && !utf8.RuneStart(message[cut]) {
+			cut--
+		}
+		message = message[:cut] + "…"
 	}
-	_, err = conn.Write(journalEntry(map[string]string{
+	return journalEntry(map[string]string{
 		"MESSAGE":             message,
 		"PRIORITY":            "6",
 		"SYSLOG_IDENTIFIER":   "andaru-addon-script",
 		"OBJECT_SYSTEMD_UNIT": addon.UserName(slug) + ".service",
-	}))
-	return err
+	})
 }
 
 // journalEntry is journald's native protocol: each field as KEY=value, or with its length when the value holds a newline.

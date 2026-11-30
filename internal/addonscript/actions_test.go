@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // serve answers each connection on dir/sockets/name.sock with reply(request).
@@ -132,5 +133,12 @@ func TestJournalEntry(t *testing.T) {
 	rest, _ := io.ReadAll(r)
 	if string(rest) != "two\nlines\nPRIORITY=6\n" {
 		t.Fatalf("got %q", rest)
+	}
+}
+
+func TestLogEntryCut(t *testing.T) {
+	entry := string(logEntry("proxy", strings.Repeat("é", maxLogMessage)))
+	if !strings.Contains(entry, "OBJECT_SYSTEMD_UNIT=andaru-addon-proxy.service\n") || len(entry) > maxLogMessage+200 || !utf8.ValidString(entry[:strings.Index(entry, "…")]) {
+		t.Fatalf("entry of %d bytes", len(entry))
 	}
 }

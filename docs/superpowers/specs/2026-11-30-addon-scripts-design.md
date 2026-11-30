@@ -133,11 +133,14 @@ last render.
 - **Where they run:** in `andaru realize`, which keeps root's capabilities; the engine has none, so it can neither
   signal as the add-on's user nor reach a socket only its owner may write.
 - **Reloads** run in the apply, on the new generation's bundle, and only on an add-on that is running; one that is not
-  is started on its new files. One still starting is reloaded once it runs, as it may have read the old files.
+  is started on its new files. One still starting is reloaded once it runs, as it may have read the old files; one that
+  is still starting after the apply's verification wait fails the reload. One waiting to restart after a crash reads
+  the new files when it starts.
 - **Events:** the engine subscribes each handler of the live generation to the topics the administrator granted the
   add-on, and hands their events, one at a time and in order, to `andaru realize addon-event`. Realize runs the handler
   of the live generation's bundle under the generations lock, so never during an apply, and does nothing while safe
-  mode or the settings hold keeps add-ons off, or to an add-on that is not running. Up to 64 events wait; more are
+  mode or the settings hold keeps add-ons off, or to an add-on that is not running. The handler and its actions get 30
+  seconds together, well within an apply's wait for the lock. Up to 64 events wait; more are
   dropped and logged. A failed handler is logged, and fails nothing else. A new live generation replaces the
   subscriptions; its handler starts once the replaced one's event in flight has finished.
 

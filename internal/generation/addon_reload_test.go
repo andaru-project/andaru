@@ -442,11 +442,15 @@ func TestHandleAddonEvent(t *testing.T) {
 		t.Fatalf("requests %+v, logged %v", got, logged)
 	}
 	// A filter the bundle has no handler for, a stopped add-on and a hold run nothing.
-	for name, prepare := range map[string]func(){
-		"other filter": func() { ev.Filter = "dns/+" },
-		"stopped":      func() { rr.stopped = true },
-		"held":         func() { _ = os.WriteFile(filepath.Join(rr.StateDir, SafeModeNextFile), nil, 0o600) },
+	for _, tc := range []struct {
+		name    string
+		prepare func()
+	}{
+		{"other filter", func() { ev.Filter = "dns/+" }},
+		{"stopped", func() { rr.stopped = true }},
+		{"held", func() { _ = os.WriteFile(filepath.Join(rr.StateDir, SafeModeNextFile), nil, 0o600) }}, // last: it stays
 	} {
+		name, prepare := tc.name, tc.prepare
 		ev.Filter, rr.stopped = "config/+", false
 		prepare()
 		got = nil

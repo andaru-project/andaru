@@ -47,8 +47,8 @@ func sample(t *testing.T, files map[string]string) *addon.Manifest {
 
 func TestLint(t *testing.T) {
 	good := map[string]string{
-		"scripts/main.star":      "load(\"lib.star\", \"render\")\ndef reload(ctx):\n  return [socket(\"admin\", \"reload\"), socket(name=\"admin\", data=\"x\"), socket(ctx[\"s\"], \"x\")]\n",
-		"scripts/lib.star":       "PREFIX, (SUFFIX,) = \"p\", (\"s\",)\ndef _render(ctx): return {\"files\": {\"a\": PREFIX + data(\"words\") + SUFFIX}}\nrender = _render\n",
+		"scripts/main.star":      "load(\"lib.star\", lib_render=\"render\")\nrender = lib_render\ndef reload(ctx):\n  return [socket(\"admin\", \"reload\"), socket(name=\"admin\", data=\"x\"), socket(ctx[\"s\"], \"x\")]\n",
+		"scripts/lib.star":       "if True:\n  PREFIX, (SUFFIX,) = \"p\", (\"s\",)\nd = {}\nd[\"k\"] = 1\ndef _render(ctx): return {\"files\": {\"a\": PREFIX + data(\"words\") + SUFFIX}}\nrender = _render\n",
 		"scripts/events.star":    "load(\"lib.star\", \"PREFIX\", \"SUFFIX\")\ndef on_event(ctx, topic, event): return [log(PREFIX + json.encode(event))]\n",
 		"scripts/main_test.star": "load(\"main.star\", \"reload\")\ndef test_reload():\n  if len(reload({\"s\": \"admin\"})) != 3: fail(\"x\")\n",
 		"data/words":             "w",
@@ -64,10 +64,13 @@ func TestLint(t *testing.T) {
 		"load outside": {"scripts/lib.star", "load(\"../x.star\", \"y\")\ndef render(ctx): pass", `load("../x.star"): not a file of the add-on's scripts/`},
 		"load missing": {"scripts/lib.star", "load(\"gone.star\", \"y\")\ndef render(ctx): pass", `load("gone.star")`},
 		"no render":    {"scripts/lib.star", "def other(ctx): pass", `load("lib.star"): it defines no render`},
-		"no reload":    {"scripts/main.star", "load(\"lib.star\", \"render\")\ndef other(ctx): pass", "scripts/main.star: defines no function reload"},
+		"no reload":    {"scripts/main.star", "load(\"lib.star\", _r=\"render\")\nrender = _r\ndef other(ctx): pass", "scripts/main.star: defines no function reload"},
+		"loaded entry": {"scripts/main.star", "load(\"lib.star\", \"render\")\ndef reload(ctx): pass", "scripts/main.star: defines no function render"},
+		"loaded twice": {"scripts/events.star", "load(\"main.star\", \"lib_render\")\ndef on_event(ctx, t, e): pass", `load("main.star"): it defines no lib_render`},
+		"index target": {"scripts/events.star", "load(\"lib.star\", \"k\")\ndef on_event(ctx, t, e): pass", `load("lib.star"): it defines no k`},
 		"no on_event":  {"scripts/events.star", "def handle(ctx, topic, event): pass", "scripts/events.star: defines no function on_event"},
-		"socket":       {"scripts/main.star", "load(\"lib.star\", \"render\")\ndef reload(ctx): return [socket(\"master\", \"reload\")]", `socket "master" is not declared`},
-		"socket kw":    {"scripts/main.star", "load(\"lib.star\", \"render\")\ndef reload(ctx): return [socket(data=\"x\", name=\"master\")]", `socket "master" is not declared`},
+		"socket":       {"scripts/main.star", "load(\"lib.star\", _r=\"render\")\nrender = _r\ndef reload(ctx): return [socket(\"master\", \"reload\")]", `socket "master" is not declared`},
+		"socket kw":    {"scripts/main.star", "load(\"lib.star\", _r=\"render\")\nrender = _r\ndef reload(ctx): return [socket(data=\"x\", name=\"master\")]", `socket "master" is not declared`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			files := map[string]string{}

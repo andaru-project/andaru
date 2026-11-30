@@ -32,26 +32,14 @@ func Lint(m *addon.Manifest) []error {
 			errs = append(errs, err)
 			continue
 		}
+		globals(f.Stmts, func(name string) { defines[path] = append(defines[path], name) })
 		for _, stmt := range f.Stmts {
-			switch s := stmt.(type) {
-			case *syntax.DefStmt:
-				defines[path] = append(defines[path], s.Name.Name)
-			case *syntax.AssignStmt:
-				syntax.Walk(s.LHS, func(n syntax.Node) bool {
-					if id, ok := n.(*syntax.Ident); ok {
-						defines[path] = append(defines[path], id.Name)
-					}
-					return true
-				})
-			case *syntax.LoadStmt:
-				module, _ := s.Module.Value.(string)
+			if l, ok := stmt.(*syntax.LoadStmt); ok {
+				module, _ := l.Module.Value.(string)
 				if _, ok := files["scripts/"+module]; !ok || !addon.ScriptFileName.MatchString(module) {
-					errs = append(errs, fmt.Errorf("%s: load(%q): not a file of the add-on's scripts/", s.Load, module))
+					errs = append(errs, fmt.Errorf("%s: load(%q): not a file of the add-on's scripts/", l.Load, module))
 				} else {
-					loads = append(loads, s)
-				}
-				for _, to := range s.To {
-					defines[path] = append(defines[path], to.Name)
+					loads = append(loads, l)
 				}
 			}
 		}
@@ -91,6 +79,42 @@ func Lint(m *addon.Manifest) []error {
 		}
 	}
 	return errs
+}
+
+// globals calls bind with each global a file's statements define: its functions and the names its top-level
+// statements assign, inside if and for too. Names load() binds are the file's own, not globals another file can load.
+func globals(stmts []syntax.Stmt, bind func(string)) {
+	var target func(syntax.Expr)
+	target = func(e syntax.Expr) {
+		switch x := e.(type) {
+		case *syntax.Ident:
+			bind(x.Name)
+		case *syntax.TupleExpr:
+			for _, el := range x.List {
+				target(el)
+			}
+		case *syntax.ListExpr:
+			for _, el := range x.List {
+				target(el)
+			}
+		case *syntax.ParenExpr:
+			target(x.X)
+		}
+	}
+	for _, stmt := range stmts {
+		switch s := stmt.(type) {
+		case *syntax.DefStmt:
+			bind(s.Name.Name)
+		case *syntax.AssignStmt:
+			target(s.LHS)
+		case *syntax.IfStmt:
+			globals(s.True, bind)
+			globals(s.False, bind)
+		case *syntax.ForStmt:
+			target(s.Vars)
+			globals(s.Body, bind)
+		}
+	}
 }
 
 // literalArg is a call's string literal argument, by position or keyword.
