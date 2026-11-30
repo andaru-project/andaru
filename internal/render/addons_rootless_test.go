@@ -142,21 +142,6 @@ func TestRenderRootlessAddonService(t *testing.T) {
 	}
 }
 
-// An add-on that reloads its settings gets a reload that signals its container, as its user, the way it is stopped.
-func TestRenderRootlessAddonReload(t *testing.T) {
-	manifest := strings.Replace(renderTestRootlessManifest, `"stopTimeoutSeconds": 3,`, `"stopTimeoutSeconds": 3, "settingsActivation": "reload",`, 1)
-	res := rootlessFixtureOf(t, manifest, map[string]addon.User{"proxy": {UID: 901, GID: 901, SubUID: 1065536, SubGID: 1065536}}, true)
-	if !res.Realizable {
-		t.Fatalf("findings: %+v", res.Findings)
-	}
-	svc := fileEnding(t, res, "/andaru-addon-proxy.service").Content
-	want := "ExecStop=/usr/bin/podman --cgroup-manager=cgroupfs stop --ignore --time=3 andaru-addon-proxy\n" +
-		"ExecReload=/usr/bin/podman --cgroup-manager=cgroupfs kill --signal=HUP andaru-addon-proxy\n"
-	if !strings.Contains(svc, want) {
-		t.Fatalf("service lacks the reload:\n%s", svc)
-	}
-}
-
 // Without a management segment there is no packet filter, so nothing would keep a rootless add-on off the box.
 func TestRenderRootlessAddonNeedsThePacketFilter(t *testing.T) {
 	res := rootlessFixtureDecl(t, map[string]addon.User{"proxy": {UID: 901, GID: 901, SubUID: 1065536, SubGID: 1065536}}, false)

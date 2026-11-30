@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"regexp"
 	"time"
+
+	"github.com/andaru-project/andaru/internal/addon"
 )
 
 // Limits of one run: a render, a handler, or one test.
@@ -71,3 +73,18 @@ func (e *Error) Error() string { return e.Msg }
 
 // MaxRequest bounds a request: the add-on's script and data files with the job's inputs.
 const MaxRequest = 32 << 20
+
+// BundleDir holds, per add-on, what its handlers run on: its scripts and the context of its last render. It is root's,
+// apart from the directories the add-on's user owns.
+const BundleDir = "/run/andaru-addon-scripts/"
+
+// BundlePath is slug's bundle, a generation file.
+func BundlePath(slug string) string { return BundleDir + slug + ".json" }
+
+// Bundle is what an add-on's handlers run on.
+type Bundle struct {
+	Scripts addon.Scripts     `json:"scripts"`
+	Sockets []string          `json:"sockets,omitempty"`
+	Files   map[string]string `json:"files"`
+	Context json.RawMessage   `json:"context"`
+}

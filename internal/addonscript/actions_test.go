@@ -1,0 +1,136 @@
+package addonscript
+
+import (
+	"bufio"
+	"context"
+	"encoding/binary"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// serve answers each connection on dir/sockets/name.sock with reply(request).
+func serve(t *testing.T, dir, name string, reply func(string) string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(dir, "sockets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("unix", filepath.Join(dir, "sockets", name+".sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			req, _ := io.ReadAll(c)
+			_, _ = io.WriteString(c, reply(string(req)))
+			c.Close()
+		}
+	}()
+}
+
+func TestAct(t *testing.T) {
+	dir := t.TempDir()
+	serve(t, dir, "admin", func(req string) string {
+		if req == "set ssl cert x\n" {
+			return "Success!\n"
+		}
+		return "Unknown command\n"
+	})
+	var did []string
+	h := Host{
+		Dial:    func(_ context.Context, _, name string) (net.Conn, error) { return dialSocket(dir, name) },
+		Signal:  func(_ context.Context, slug, sig string) error { did = append(did, "signal "+slug+" "+sig); return nil },
+		Restart: func(_ context.Context, slug string) error { did = append(did, "restart "+slug); return nil },
+		Log:     func(slug, msg string) error { did = append(did, "log "+slug+" "+msg); return nil },
+	}
+	ok := []Action{{Action: "socket", Name: "admin", Data: "set ssl cert x\n"}, {Action: "expect", Contains: "Success"},
+		{Action: "signal", Name: "HUP"}, {Action: "restart"}, {Action: "log", Message: "swapped"}}
+	if err := h.Act(t.Context(), "proxy", []string{"admin"}, ok); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"signal proxy HUP", "restart proxy", "log proxy swapped"}; !reflect.DeepEqual(did, want) {
+		t.Fatalf("did %v", did)
+	}
+	for _, tc := range []struct {
+		actions []Action
+		want    string
+	}{
+		{[]Action{{Action: "socket", Name: "admin", Data: "bogus\n"}, {Action: "expect", Contains: "Success"}, {Action: "restart"}}, `action 2 (expect): the reply does not contain "Success": "Unknown command"`},
+		{[]Action{{Action: "socket", Name: "master", Data: "reload\n"}}, `socket "master" is not declared`},
+		{[]Action{{Action: "signal", Name: "KILL"}}, `signal "KILL" is not one of`},
+		{[]Action{{Action: "exec"}}, `unknown action "exec"`},
+	} {
+		did = nil
+		err := h.Act(t.Context(), "proxy", []string{"admin"}, tc.actions)
+		if err == nil || !strings.Contains(err.Error(), tc.want) || len(did) > 0 {
+			t.Errorf("%v: got %v, did %v; want %q", tc.actions, err, did, tc.want)
+		}
+	}
+	h.Restart = func(context.Context, string) error { return errors.New("boom") }
+	if err := h.Act(t.Context(), "proxy", nil, []Action{{Action: "restart"}}); err == nil || err.Error() != "action 1 (restart): boom" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// The add-on's user owns its runtime directory: a symlink there, or anything but a socket, is never followed or
+// connected to.
+func TestDialSocketRefuses(t *testing.T) {
+	outside := t.TempDir()
+	serve(t, outside, "admin", func(string) string { return "outside\n" })
+
+	linkedDir := t.TempDir()
+	if err := os.Symlink(filepath.Join(outside, "sockets"), filepath.Join(linkedDir, "sockets")); err != nil {
+		t.Fatal(err)
+	}
+	linkedSocket := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(linkedSocket, "sockets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "sockets", "admin.sock"), filepath.Join(linkedSocket, "sockets", "admin.sock")); err != nil {
+		t.Fatal(err)
+	}
+	regular := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(regular, "sockets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(regular, "sockets", "admin.sock"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, dir := range map[string]string{"linked directory": linkedDir, "linked socket": linkedSocket, "regular file": regular, "missing": t.TempDir()} {
+		if c, err := dialSocket(dir, "admin"); err == nil {
+			c.Close()
+			t.Errorf("%s: connected", name)
+		}
+	}
+	c, err := dialSocket(outside, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+}
+
+func TestJournalEntry(t *testing.T) {
+	got := journalEntry(map[string]string{"MESSAGE": "two\nlines", "PRIORITY": "6"})
+	r := bufio.NewReader(strings.NewReader(string(got)))
+	if line, _ := r.ReadString('\n'); line != "MESSAGE\n" {
+		t.Fatalf("got %q", got)
+	}
+	var n uint64
+	if err := binary.Read(r, binary.LittleEndian, &n); err != nil || n != 9 {
+		t.Fatalf("length %d, %v", n, err)
+	}
+	rest, _ := io.ReadAll(r)
+	if string(rest) != "two\nlines\nPRIORITY=6\n" {
+		t.Fatalf("got %q", rest)
+	}
+}

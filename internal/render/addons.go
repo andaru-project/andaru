@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/addon"
+	"github.com/andaru-project/andaru/internal/addonscript"
 )
 
 const (
@@ -27,6 +28,7 @@ const (
 	addonSecretsContDir   = "/run/andaru/secrets"
 	addonCertsContDir     = "/run/andaru/certs"
 	addonSettingsContDir  = "/run/andaru/settings"
+	addonSocketsContDir   = "/run/andaru/sockets"
 )
 
 // CertificateFiles are the files a certificate binding places in an add-on's certs directory, by file name, with
@@ -266,6 +268,16 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	var execArgs []string
 	var secrets, certFiles, settingsFiles []renderedAddonSecret
 	certIDs := map[string]string{} // the certificates the settings lists name, placed once each
+	certPaths := map[string]map[string]string{} // every certificate placed, by ID: its files' container paths
+	placeCert := func(id string, files map[string]string) {
+		for _, name := range slices.Sorted(maps.Keys(files)) {
+			certFiles = append(certFiles, renderedAddonSecret{hostPath: addonRuntimeDir + m.Slug + "/certs/" + name, real: files[name]})
+			if certPaths[id] == nil {
+				certPaths[id] = map[string]string{}
+			}
+			certPaths[id][name] = addonCertsContDir + "/" + name
+		}
+	}
 
 	for _, prop := range m.Properties {
 		// ValidateSettings materialized the defaults of visible settings; one still missing is unset or hidden.
@@ -319,9 +331,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 				continue
 			}
 			files, env := CertificateFiles(prop.Binding, certs[id].CertPEM, certs[id].ChainPEM, key)
-			for _, name := range slices.Sorted(maps.Keys(files)) {
-				certFiles = append(certFiles, renderedAddonSecret{hostPath: addonRuntimeDir + m.Slug + "/certs/" + name, real: files[name]})
-			}
+			placeCert(id, files)
 			maps.Copy(envMap, env)
 			continue
 		}
@@ -354,10 +364,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 			unsafe = true
 			continue
 		}
-		files := ListCertificateFiles(id, certs[id].CertPEM, certs[id].ChainPEM, key)
-		for _, name := range slices.Sorted(maps.Keys(files)) {
-			certFiles = append(certFiles, renderedAddonSecret{hostPath: addonRuntimeDir + m.Slug + "/certs/" + name, real: files[name]})
-		}
+		placeCert(id, ListCertificateFiles(id, certs[id].CertPEM, certs[id].ChainPEM, key))
 	}
 
 	// Ports: the descriptor map in the environment and in ports.json, beside the settings.
@@ -371,6 +378,16 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 		socketUnits = units
 		addonPortEnv(a, units, envMap)
 		settingsFiles = append(settingsFiles, renderedAddonSecret{hostPath: addonRuntimeDir + m.Slug + "/settings/ports.json", real: addonPortsJSON(units)})
+	}
+
+	// Scripts: render's files join the settings directory, and the handlers' scripts and context the generation. Invalid
+	// settings are no input for a script.
+	var bundle []byte
+	if m.Scripts != nil && len(valErrs) == 0 {
+		files, b, ok := r.addonScripts(basePath, m, a, settings, envMap, certPaths, settingsFiles)
+		unsafe = unsafe || !ok
+		settingsFiles = append(settingsFiles, files...)
+		bundle = b
 	}
 
 	// Defense-in-depth: never emit Quadlet or env files if any env value or CLI word contains NUL or newlines.
@@ -421,6 +438,10 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	// Settings lists (0400, readable in preview: they hold no secret, only certificates' container paths).
 	for _, sf := range settingsFiles {
 		r.file(sf.hostPath, "0400", sf.real, slices.Clone(sources))
+	}
+
+	if bundle != nil {
+		r.file(addonscript.BundlePath(m.Slug), "0600", string(bundle), slices.Clone(sources))
 	}
 
 	// Render Podman --env-file (0600, literal KEY=VALUE lines; Podman does not strip quotes).
@@ -480,6 +501,10 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	}
 	if len(settingsFiles) > 0 {
 		volumes = append(volumes, fmt.Sprintf("%s%s/settings:%s:ro,Z,U", addonRuntimeDir, m.Slug, addonSettingsContDir))
+	}
+	if len(m.Sockets) > 0 {
+		// Its runtime directory, which systemd creates for each start: the add-on makes its sockets there.
+		volumes = append(volumes, fmt.Sprintf("%s/sockets:%s:Z,U", addon.RuntimeDir(m.Slug), addonSocketsContDir))
 	}
 	if hasBus {
 		volumes = append(volumes, fmt.Sprintf("%s%s/bus:%s:ro,Z,U", addonRuntimeDir, m.Slug, addonBusTokenContDir))
@@ -592,17 +617,22 @@ func addonRootlessUnit(m *addon.Manifest, unitLines, serviceLines, volumes []str
 		"User=" + user,
 		"Group=" + user,
 		"Delegate=yes",
-		"RuntimeDirectory=" + user,
+		runtimeDirectory(m),
 		"Environment=XDG_RUNTIME_DIR=" + addon.RuntimeDir(m.Slug),
 		exec + joinUnitWords(argv),
 		fmt.Sprintf("ExecStop=/usr/bin/podman --cgroup-manager=cgroupfs stop --ignore --time=%d %s", stopSec, user),
 	}
-	if m.Runtime.SettingsActivation == "reload" {
-		// shortcut: the reload is SIGHUP to the container's main process; add-on scripts' reload(ctx) replaces it.
-		service = append(service, "ExecReload=/usr/bin/podman --cgroup-manager=cgroupfs kill --signal=HUP "+user)
-	}
 	service = slices.Concat(service, []string{"KillMode=mixed", "SuccessExitStatus=143"}, socketLines, serviceLines)
 	return "# andaru-image: " + m.Runtime.Image + "\n" + ini(section{"Unit", unitLines}, section{"Service", service})
+}
+
+// runtimeDirectory is the add-on's runtime directory, and the sockets directory in it when it has sockets.
+func runtimeDirectory(m *addon.Manifest) string {
+	user := addon.UserName(m.Slug)
+	if len(m.Sockets) > 0 {
+		return "RuntimeDirectory=" + user + " " + user + "/sockets"
+	}
+	return "RuntimeDirectory=" + user
 }
 
 func bindAddonProperty(prop addon.Property, val any, envMap map[string]string, execArgs *[]string) bool {
