@@ -83,3 +83,24 @@ it('names a deprecated setting by titles, row keys and option titles', () => {
   expect(deprecationLabel(listProperties, listSettings, '/logLevel/0')).toBe('Log level: Debug');
   expect(deprecationLabel(listProperties, listSettings, '/oldTimeout')).toBe('Old timeout');
 });
+
+it('offers no row whose where field its own condition hides, as the engine sees it', () => {
+  const props = [
+    { name: 'pools', type: 'object-list' as const, title: 'Pools', key: 'name', items: [
+      { name: 'name', type: 'string' as const, required: true, title: 'Name' },
+      { name: 'tiered', type: 'boolean' as const, title: 'Tiered' },
+      { name: 'role', type: 'enum' as const, maxItems: 1, title: 'Role', options: [{ value: 'primary', title: 'Primary' }], visibleWhen: { property: 'tiered', in: ['true'] } },
+    ] },
+    { name: 'pool', type: 'reference' as const, list: '/pools', where: { property: 'role', in: ['primary'] }, title: 'Pool' },
+  ];
+  const draft = initialPropertyDraft(props, { pools: [{ name: 'a', tiered: true, role: ['primary'] }, { name: 'b', tiered: false }] });
+  rowsOf(draft.values, 'pools')[1].values.role = ['primary'];
+  expect(referenceOptions(props[1], props, draft.values)).toEqual(['a']);
+});
+
+it('sends an emptied enum that has a default as empty, not left out for the engine to fill', () => {
+  const props = [{ name: 'mode', type: 'enum' as const, maxItems: 1, minItems: 1, default: ['tls'], title: 'Mode', options: [{ value: 'tls', title: 'TLS' }] }];
+  const draft = initialPropertyDraft(props, undefined);
+  draft.values.mode = [];
+  expect(buildSettingsPayload(props, draft).settings).toEqual({ mode: [] });
+});

@@ -1,7 +1,7 @@
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { ActionIcon, Badge, Button, Drawer, Group, ScrollArea, Stack, Table, Text, VisuallyHidden } from '@mantine/core';
+import { ActionIcon, Badge, Button, Drawer, Group, Input, ScrollArea, Stack, Table, Text, VisuallyHidden } from '@mantine/core';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { hasErrorWithin, newRowDraft, propertyVisible, type AddonRowDraft } from '../addons';
 import type { AddonProperty } from '../types';
@@ -98,41 +98,52 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
   const plainTitle = prop.title || prop.name;
   const [editing, setEditing] = useState<{ index: number; row: AddonRowDraft }>();
   const [unlocked, setUnlocked] = useState(false);
+  // New errors in the list lock its order, so the Edit button of a refused row can take the focus.
+  const [seenErrors, setSeenErrors] = useState(context.errors);
+  if (seenErrors !== context.errors) {
+    setSeenErrors(context.errors);
+    if (hasErrorWithin(context.errors, path)) setUnlocked(false);
+  }
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const listError = context.errors.get(path);
-  const keyOf = (row: AddonRowDraft) => (prop.key && typeof row.values[prop.key] === 'string' ? (row.values[prop.key] as string) : '');
-  const label = (row: AddonRowDraft, index: number) => keyOf(row) || `${plainTitle} ${index + 1}`;
+  const label = (row: AddonRowDraft, index: number) => {
+    const key = prop.key ? row.values[prop.key] : undefined;
+    return typeof key === 'string' && key ? key : `${plainTitle} #${index + 1}`;
+  };
+
+  // Rows that move take their indexes, and so the errors at them, away from what was refused.
+  function reorder(next: AddonRowDraft[]) {
+    context.dropErrors(path);
+    onRows(next);
+  }
 
   function drop({ active, over }: DragEndEvent) {
     if (!over || active.id === over.id) return;
     const from = rows.findIndex((row) => row.id === active.id);
     const to = rows.findIndex((row) => row.id === over.id);
-    onRows(arrayMove(rows, from, to));
+    reorder(arrayMove(rows, from, to));
   }
+
+  const adding = editing !== undefined && editing.index >= rows.length;
+  const drawerTitle = adding ? `Add to ${plainTitle}` : editing ? `Edit ${plainTitle}: ${label(editing.row, editing.index)}` : '';
 
   function commit(event: FormEvent) {
     // The drawer sits in a portal, but React still bubbles its submit up to the settings form.
     event.preventDefault();
     event.stopPropagation();
     if (!editing) return;
-    const next = [...rows];
-    if (editing.index < rows.length) next[editing.index] = editing.row;
-    else next.push(editing.row);
-    onRows(next);
+    onRows(adding ? [...rows, editing.row] : rows.with(editing.index, editing.row));
     setEditing(undefined);
   }
-
-  const adding = editing !== undefined && editing.index >= rows.length;
-  const drawerTitle = adding ? `Add to ${plainTitle}` : editing ? `${plainTitle}: ${label(editing.row, editing.index)}` : '';
 
   return (
     <Stack gap={6} className="addon-object-list">
       <Group justify="space-between" align="flex-end" wrap="wrap" gap="xs">
         <div>
-          <Text size="sm" fw={500}>{title}</Text>
+          <Input.Label component="div">{title}</Input.Label>
           {description && <Text size="xs" c="dimmed" component="div">{description}</Text>}
         </div>
         {!context.readOnly && (
@@ -148,7 +159,7 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
       </Group>
 
       {rows.length === 0 ? (
-        <Text size="sm" c="dimmed">None.</Text>
+        <Text size="sm" c="dimmed">No entries.</Text>
       ) : (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={drop}>
           <SortableContext items={rows.map((row) => row.id)} strategy={verticalListSortingStrategy}>
@@ -172,7 +183,7 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
                       context={context}
                       unlocked={unlocked}
                       onEdit={() => setEditing({ index, row })}
-                      onDelete={() => onRows(rows.filter((r) => r !== row))}
+                      onDelete={() => reorder(rows.filter((r) => r !== row))}
                     />
                   ))}
                 </Table.Tbody>
@@ -181,7 +192,7 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
           </SortableContext>
         </DndContext>
       )}
-      {unlocked && <Text c="dimmed" size="xs">Drag a row by its grip to move it.</Text>}
+      {unlocked && <Text c="dimmed" size="sm">Drag a row by its grip to move it. Choose Done to edit rows again.</Text>}
       {listError && <Text size="xs" c="red" role="alert">{listError}</Text>}
 
       <Drawer opened={editing !== undefined} onClose={() => setEditing(undefined)} position="right" size="md" title={drawerTitle} lockScroll={false} closeButtonProps={{ 'aria-label': 'Close' }}>

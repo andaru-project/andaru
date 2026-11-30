@@ -18,7 +18,7 @@ import {
 } from '@mantine/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AddonMarkdown } from '../addonMarkdown';
-import { hasErrorWithin, propertyVisible, referenceOptions, type AddonPropertyDraft, type AddonRowDraft } from '../addons';
+import { hasErrorWithin, propertyVisible, referencedList, referenceOptions, withoutErrorsWithin, type AddonPropertyDraft, type AddonRowDraft } from '../addons';
 import type { AddonDeprecated, AddonEnumOption, AddonPage, AddonProperty, PKICertificate, Zone } from '../types';
 import { AddonObjectList } from './AddonObjectList';
 
@@ -45,6 +45,8 @@ export interface AddonFormContext {
   readOnly: boolean;
   // errors are keyed by JSON Pointer within the settings ('/backends/2/servers/0/port'); '' is the form's own.
   errors: Map<string, string>;
+  // dropErrors forgets the errors at path and under it, when rows there move and their indexes name other rows.
+  dropErrors(path: string): void;
   root: { properties: AddonProperty[]; values: Record<string, unknown> };
 }
 
@@ -57,17 +59,25 @@ interface AddonPropertyFormProps {
   readOnly: boolean;
   errors: Map<string, string>;
   onChange(next: AddonPropertyDraft): void;
+  onErrors?(next: Map<string, string>): void;
 }
 
-export function AddonPropertyForm({ properties, pages, draft, zones, certificates = [], readOnly, errors, onChange }: AddonPropertyFormProps) {
-  const context: AddonFormContext = { zones, certificates, readOnly, errors, root: { properties, values: draft.values } };
+export function AddonPropertyForm({ properties, pages, draft, zones, certificates = [], readOnly, errors, onChange, onErrors }: AddonPropertyFormProps) {
+  const context: AddonFormContext = {
+    zones,
+    certificates,
+    readOnly,
+    errors,
+    dropErrors: (path) => onErrors?.(withoutErrorsWithin(errors, path)),
+    root: { properties, values: draft.values },
+  };
   return <AddonFields properties={properties} pages={pages} draft={draft} path="" context={context} onChange={onChange} />;
 }
 
 function Deprecation({ deprecated }: { deprecated: AddonDeprecated }) {
   if (!deprecated.note && !deprecated.replacement) return null;
   return (
-    <Stack gap={0} className="addon-deprecation">
+    <Stack gap={0}>
       {deprecated.note && <AddonMarkdown source={deprecated.note} />}
       {deprecated.replacement && (
         <AddonMarkdown source={`Use instead: ${deprecated.replacement}`} />
@@ -84,20 +94,20 @@ function DeprecatedBadge() {
 function enumData(options: AddonEnumOption[]): ComboboxData {
   const ordered = [...options.filter((o) => !o.deprecated), ...options.filter((o) => o.deprecated)];
   const item = (o: AddonEnumOption) => ({ value: o.value, label: `${o.title || o.value}${o.deprecated ? ' (deprecated)' : ''}` });
-  if (!ordered.some((o) => o.group)) return ordered.map(item);
-  const groups = new Map<string, AddonEnumOption[]>();
-  for (const o of ordered) groups.set(o.group ?? '', [...(groups.get(o.group ?? '') ?? []), o]);
+  const groups = [...new Set(ordered.flatMap((o) => (o.group ? [o.group] : [])))];
   return [
-    ...(groups.get('') ?? []).map(item),
-    ...[...groups].filter(([group]) => group !== '').map(([group, opts]) => ({ group, items: opts.map(item) })),
+    ...ordered.filter((o) => !o.group).map(item),
+    ...groups.map((group) => ({ group, items: ordered.filter((o) => o.group === group).map(item) })),
   ];
 }
 
+// OptionNote is the help under a chosen option: its description, and what replaces it when it is deprecated. The
+// select already says "(deprecated)", so the option is named again only beside a description.
 function OptionNote({ option }: { option: AddonEnumOption }) {
   if (!option.description && !option.deprecated) return null;
   return (
     <div className="addon-option-note">
-      <Text size="xs" fw={600}>{option.title || option.value}{option.deprecated && <DeprecatedBadge />}</Text>
+      {option.description && <Text size="xs" fw={600}>{option.title || option.value}</Text>}
       {option.description && <AddonMarkdown source={option.description} />}
       {option.deprecated && <Deprecation deprecated={option.deprecated} />}
     </div>
@@ -131,26 +141,37 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
         ...pages.map((page) => ({ ...page, properties: page.properties.flatMap((name) => properties.filter((p) => p.name === name)) })),
       ]
     : undefined;
+  const sections = tabs ?? [{ name: '', properties }];
+  const failedSections = sections.filter((t) => t.properties.some((p) => hasErrorWithin(errors, `${path}/${p.name}`))).map((t) => t.name);
+  // advancedFailed lists the sections whose Advanced part holds an error: those open by themselves.
+  const advancedFailed = (errs: Map<string, string>) => Object.fromEntries(sections
+    .filter((t) => t.properties.some((p) => p.advanced && hasErrorWithin(errs, `${path}/${p.name}`)))
+    .map((t) => [t.name, true]));
   const [tab, setTab] = useState(tabs?.[0]?.name ?? '');
-  const [advancedOpen, setAdvancedOpen] = useState<Record<string, boolean>>({});
+  const [advancedOpen, setAdvancedOpen] = useState<Record<string, boolean>>(() => advancedFailed(errors));
 
-  // A refused save opens the first tab with an error and puts the focus on the first field or row it names.
+  // A refused save opens the first tab with an error and puts the focus on the first field or row it names. Errors
+  // that only went away (rows moved) move nothing.
   const [seenErrors, setSeenErrors] = useState(errors);
-  const failedTab = tabs?.find((t) => t.properties.some((p) => hasErrorWithin(errors, `${path}/${p.name}`)))?.name;
+  const [focusRequest, setFocusRequest] = useState(0);
   if (seenErrors !== errors) {
     setSeenErrors(errors);
-    if (failedTab) setTab(failedTab);
+    if ([...errors.keys()].some((key) => !seenErrors.has(key))) {
+      if (tabs && failedSections[0] !== undefined) setTab(failedSections[0]);
+      setAdvancedOpen((prev) => ({ ...prev, ...advancedFailed(errors) }));
+      setFocusRequest((n) => n + 1);
+    }
   }
   useEffect(() => {
     if (errors.size === 0) return;
-    const scope = failedTab ? `[data-page="${failedTab}"] ` : '';
+    const scope = tabs && failedSections[0] !== undefined ? `[data-page="${failedSections[0]}"] ` : '';
     const target = formRef.current?.querySelector<HTMLElement>(`${scope}[aria-invalid="true"], ${scope}[data-error-row] [data-error-edit]`);
     // In a row's drawer, the drawer's focus trap moves the focus after this, to the element marked data-autofocus.
     target?.setAttribute('data-autofocus', '');
     target?.focus();
-    // Only a new set of errors moves the focus, not a later edit.
+    // Only new errors move the focus, not a later edit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [errors]);
+  }, [focusRequest]);
 
   function setValue(name: string, value: unknown) {
     onChange({
@@ -188,6 +209,9 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
     const descriptionProps = descriptionId ? { component: 'div' as const, id: descriptionId } : undefined;
     const at = `${path}/${prop.name}`;
     const fieldError = errors.get(at);
+    const value = draft.values[prop.name];
+    const text = typeof value === 'string' ? value : '';
+    const chosen = text || null;
 
     switch (prop.type) {
       case 'boolean':
@@ -241,7 +265,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
             minRows={2}
             maxRows={8}
             placeholder="One entry per line"
-            value={typeof draft.values[prop.name] === 'string' ? (draft.values[prop.name] as string) : ''}
+            value={text}
             error={fieldError}
             onChange={(event) => setValue(prop.name, event.currentTarget.value)}
           />
@@ -261,7 +285,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
             maxLength={prop.maxLength}
             spellCheck={false}
             classNames={{ input: 'addon-text' }}
-            value={typeof draft.values[prop.name] === 'string' ? (draft.values[prop.name] as string) : ''}
+            value={text}
             error={fieldError}
             onChange={(event) => setValue(prop.name, event.currentTarget.value)}
           />
@@ -339,7 +363,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
             required={prop.required}
             disabled={readOnly}
             data={zoneOptions}
-            value={typeof draft.values[prop.name] === 'string' && draft.values[prop.name] !== '' ? (draft.values[prop.name] as string) : null}
+            value={chosen}
             clearable={!prop.required}
             allowDeselect={!prop.required}
             placeholder={zoneOptions.length > 0 ? 'Select a firewall zone' : 'No zones configured'}
@@ -349,9 +373,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
         );
 
       case 'certificate-reference': {
-        const selectedCertId = typeof draft.values[prop.name] === 'string' && draft.values[prop.name] !== ''
-          ? (draft.values[prop.name] as string)
-          : null;
+        const selectedCertId = chosen;
         const options = selectedCertId && !certificateOptions.some((o) => o.value === selectedCertId)
           ? [...certificateOptions, { value: selectedCertId, label: `${selectedCertId} (missing)` }]
           : certificateOptions;
@@ -376,12 +398,10 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
 
       case 'reference': {
         const keys = referenceOptions(prop, context.root.properties, context.root.values);
-        const selected = typeof draft.values[prop.name] === 'string' && draft.values[prop.name] !== ''
-          ? (draft.values[prop.name] as string)
-          : null;
+        const selected = chosen;
         const options = keys.map((key) => ({ value: key, label: key }));
         if (selected && !keys.includes(selected)) options.push({ value: selected, label: `${selected} (missing)` });
-        const listTitle = context.root.properties.find((p) => `/${p.name}` === prop.list)?.title ?? '';
+        const listTitle = referencedList(prop, context.root.properties)?.title ?? '';
         return (
           <Select
             label={title}
@@ -444,7 +464,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
                   {descriptionNode}
                 </Stack>
               }
-              descriptionProps={{ component: 'div', ...(descriptionId ? { id: descriptionId } : {}) }}
+              descriptionProps={{ component: 'div', id: descriptionId }}
               required={prop.required && !existing}
               disabled={readOnly || removed}
               placeholder={existing && !existing.unresolved ? 'Leave blank to keep stored secret' : 'Enter secret value'}
@@ -476,7 +496,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
             required={prop.required}
             disabled={readOnly}
             placeholder={prop.format ? formatPlaceholders[prop.format] : undefined}
-            value={typeof draft.values[prop.name] === 'string' ? (draft.values[prop.name] as string) : ''}
+            value={text}
             error={fieldError}
             onChange={(event) => setValue(prop.name, event.currentTarget.value)}
           />
@@ -489,7 +509,6 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
   function fields(list: AddonProperty[], section: string): ReactNode {
     const shown = list.filter((prop) => propertyVisible(prop, draft.values));
     const advanced = shown.filter((prop) => prop.advanced);
-    const advancedError = advanced.some((prop) => hasErrorWithin(errors, `${path}/${prop.name}`));
     const item = (prop: AddonProperty) => (
       <div key={prop.name} className="addon-property-field">
         {renderControl(prop)}
@@ -501,7 +520,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
         {advanced.length > 0 && (
           <Accordion
             variant="contained"
-            value={advancedOpen[section] || advancedError ? 'advanced' : null}
+            value={advancedOpen[section] ? 'advanced' : null}
             onChange={(value) => setAdvancedOpen((prev) => ({ ...prev, [section]: value === 'advanced' }))}
           >
             <Accordion.Item value="advanced">
@@ -521,10 +540,10 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
 
   return (
     <div ref={formRef}>
-      <Tabs value={activeTab} onChange={(value) => value && setTab(value)}>
+      <Tabs className="addon-settings-tabs" value={activeTab} onChange={(value) => value && setTab(value)}>
         <Tabs.List>
           {tabs.map((page) => {
-            const failed = page.properties.some((p) => hasErrorWithin(errors, `${path}/${p.name}`));
+            const failed = failedSections.includes(page.name);
             return (
               <Tabs.Tab
                 key={page.name}

@@ -343,6 +343,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     [loaded?.zones],
   );
 
+  const savedSettings = loaded?.savedObject?.value.settings ?? detail?.saved?.settings;
+
   const busSections = [
     { key: 'pub', label: 'Publish', color: 'blue', specs: manifest?.bus?.publish ?? [], grants: pubGrants, setGrants: setPubGrants },
     { key: 'sub', label: 'Subscribe', color: 'grape', specs: manifest?.bus?.subscribe ?? [], grants: subGrants, setGrants: setSubGrants },
@@ -561,9 +563,9 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                     {!reviewing && (detail.deprecations?.length ?? 0) > 0 && (
                       <Alert color="yellow" role="status" title="Deprecated settings in use">
                         <Stack gap={4}>
-                          {detail.deprecations?.map((item) => (
+                          {(detail.deprecations ?? []).map((item) => (
                             <div key={item.path}>
-                              <Text size="sm" fw={600}>{deprecationLabel(manifest.properties ?? [], loaded?.savedObject?.value.settings ?? detail.saved?.settings, item.path)}</Text>
+                              <Text size="sm" fw={600}>{deprecationLabel(manifest.properties ?? [], savedSettings, item.path)}</Text>
                               {item.note && <AddonMarkdown source={item.note} />}
                               {item.replacement && <AddonMarkdown source={`Use instead: ${item.replacement}`} />}
                             </div>
@@ -584,6 +586,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                           readOnly={!canWriteConfig || saving}
                           errors={propErrors}
                           onChange={setPropDraft}
+                          onErrors={setPropErrors}
                         />
                       </>
                     )}

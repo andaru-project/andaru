@@ -1044,9 +1044,10 @@ path.traffic-sent {
   font-size: var(--mantine-font-size-xs);
 }
 
-.addon-deprecation {
-  color: var(--mantine-color-orange-text);
-  font-size: var(--mantine-font-size-xs);
+/* Many settings pages on a phone: the tabs stay on one line and scroll sideways. */
+.addon-settings-tabs .mantine-Tabs-list {
+  flex-wrap: nowrap;
+  overflow-x: auto;
 }
 
 /* A tab with a refused field: a red dot beside its title. */

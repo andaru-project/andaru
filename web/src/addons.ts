@@ -155,21 +155,28 @@ export function propertyVisible(prop: AddonProperty, siblings: Record<string, un
   return conditions.every((c) => conditionHolds(siblings[c.property], c.in));
 }
 
+// referencedList is the top-level object-list a reference names.
+export function referencedList(prop: AddonProperty, rootProperties: AddonProperty[]): AddonProperty | undefined {
+  return rootProperties.find((p) => `/${p.name}` === prop.list && p.type === 'object-list');
+}
+
 // referenceOptions are the keys a reference may name: the referenced list's current rows, unsaved ones too,
-// narrowed by where.
+// narrowed by where. A row whose where field is hidden has no value for it, as the engine sees it.
 export function referenceOptions(
   prop: AddonProperty,
   rootProperties: AddonProperty[],
   rootValues: Record<string, unknown>,
 ): string[] {
-  const name = (prop.list ?? '').replace(/^\//, '');
-  const list = rootProperties.find((p) => p.name === name && p.type === 'object-list');
-  const rows = rootValues[name];
-  if (!list?.key || !Array.isArray(rows)) return [];
+  const list = referencedList(prop, rootProperties);
+  const key = list?.key;
+  const rows = list ? rootValues[list.name] : undefined;
+  if (!key || !Array.isArray(rows)) return [];
+  const where = prop.where;
+  const whereItem = where ? list.items?.find((item) => item.name === where.property) : undefined;
   const keys = (rows as AddonRowDraft[])
-    .filter((row) => !prop.where || conditionHolds(row.values[prop.where.property], prop.where.in))
-    .map((row) => row.values[list.key!])
-    .filter((key): key is string => typeof key === 'string' && key !== '');
+    .filter((row) => !where || (whereItem !== undefined && propertyVisible(whereItem, row.values) && conditionHolds(row.values[where.property], where.in)))
+    .map((row) => row.values[key])
+    .filter((value): value is string => typeof value === 'string' && value !== '');
   return [...new Set(keys)];
 }
 
@@ -179,6 +186,11 @@ export function hasErrorWithin(errors: Map<string, string>, path: string): boole
     if (key === path || key.startsWith(`${path}/`)) return true;
   }
   return false;
+}
+
+// withoutErrorsWithin drops the errors at path and under it: once rows move, their indexes name other rows.
+export function withoutErrorsWithin(errors: Map<string, string>, path: string): Map<string, string> {
+  return new Map([...errors].filter(([key]) => key !== path && !key.startsWith(`${path}/`)));
 }
 
 // settingsErrorPointer is the JSON Pointer within the settings that an engine error path names, or '' when the
@@ -197,7 +209,7 @@ export function deprecationLabel(
   let props = properties;
   let obj: unknown = settings;
   const segments = path.split('/').slice(1);
-  for (let i = 0; i < segments.length; i++) {
+  for (let i = 0; i < segments.length; i += 2) {
     const prop = props.find((p) => p.name === segments[i]);
     if (!prop) break;
     const value = (obj as Record<string, unknown> | undefined)?.[prop.name];
@@ -214,7 +226,6 @@ export function deprecationLabel(
     parts.push(typeof key === 'string' && key ? key : `#${Number(index) + 1}`);
     props = prop.items ?? [];
     obj = item;
-    i++;
   }
   return parts.join(' › ');
 }
@@ -262,7 +273,9 @@ function payloadValues(
         const list = Array.isArray(values[prop.name])
           ? (values[prop.name] as string[]).filter(Boolean)
           : [];
-        const keepEmpty = prop.default !== undefined && (prop.minItems ?? 0) === 0;
+        // An emptied enum with a default is sent empty: left out, the engine would take the default, and judge the
+        // fields it shows differently from this form.
+        const keepEmpty = prop.default !== undefined;
         if (list.length > 0 || prop.required || keepEmpty) {
           settings[prop.name] = list;
         }

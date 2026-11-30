@@ -79,7 +79,7 @@ it('marks deprecated settings and options, lists them, and keeps advanced fields
   await u.click(screen.getByRole('tab', { name: 'Backends' }));
   expect(screen.getByText('servers').tagName).toBe('STRONG');
   await u.click(screen.getByRole('button', { name: 'Edit app' }));
-  const balance = within(await drawer('Backends: app')).getByRole('combobox', { name: 'Balance' });
+  const balance = within(await drawer('Edit Backends: app')).getByRole('combobox', { name: 'Balance' });
   await u.click(balance);
   const options = screen.getAllByRole('option').map((o) => o.textContent);
   expect(options).toEqual(['Round robin', 'Fewest connections', 'Source address (deprecated)']);
@@ -94,7 +94,7 @@ it('edits a row in a drawer with its nested list, and saves the new rows', async
   expect(within(backends).getAllByRole('row')[1]).toHaveTextContent('Source address');
 
   await u.click(screen.getByRole('button', { name: 'Edit app' }));
-  const appDrawer = await drawer('Backends: app');
+  const appDrawer = await drawer('Edit Backends: app');
   const servers = table('Servers', appDrawer);
   expect(rowNames(servers)).toEqual(['a1', 'a2']);
   await u.click(within(appDrawer).getByRole('button', { name: 'Add to Servers' }));
@@ -120,7 +120,7 @@ it('cancelling a row drawer keeps the row as it was', async () => {
   const bodies = show();
   await u.click(await screen.findByRole('tab', { name: 'Backends' }));
   await u.click(screen.getByRole('button', { name: 'Edit pg' }));
-  const pg = await drawer('Backends: pg');
+  const pg = await drawer('Edit Backends: pg');
   await u.clear(within(pg).getByLabelText(/^Name/));
   await u.type(within(pg).getByLabelText(/^Name/), 'renamed');
   await u.click(within(pg).getByRole('button', { name: 'Cancel' }));
@@ -140,7 +140,7 @@ it('offers a reference the keys of its list, unsaved rows too, narrowed by where
 
   await u.click(screen.getByRole('tab', { name: 'Frontends' }));
   await u.click(screen.getByRole('button', { name: 'Edit web' }));
-  const web = await drawer('Frontends: web');
+  const web = await drawer('Edit Frontends: web');
   await u.click(within(web).getByRole('combobox', { name: 'Default backend' }));
   expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['app', 'fresh']);
 });
@@ -150,7 +150,7 @@ it('shows a field only while its conditions hold, and sends no hidden value', as
   const bodies = show();
   await u.click(await screen.findByRole('tab', { name: 'Frontends' }));
   await u.click(screen.getByRole('button', { name: 'Edit db' }));
-  const db = await drawer('Frontends: db');
+  const db = await drawer('Edit Frontends: db');
   expect(within(db).queryByRole('switch', { name: 'HSTS' })).not.toBeInTheDocument();
   await u.click(within(db).getByRole('combobox', { name: 'Type' }));
   await u.click(screen.getByRole('option', { name: 'HTTPS' }));
@@ -171,7 +171,7 @@ it('makes a grouped enum a searchable select, with option descriptions as help',
   show();
   await u.click(await screen.findByRole('tab', { name: 'HTTP rules' }));
   await u.click(screen.getByRole('button', { name: 'Edit api' }));
-  const api = await drawer('HTTP rules: api');
+  const api = await drawer('Edit HTTP rules: api');
   expect(api.querySelector('.addon-option-note')).toHaveTextContent("Matches the request's path_beg.");
   const condition = within(api).getByRole('combobox', { name: 'Condition' });
   await u.clear(condition);
@@ -203,16 +203,28 @@ it('puts each engine error on its tab, row and field, and focuses the first', as
   await waitFor(() => expect(edit).toHaveFocus());
 
   await u.click(edit);
-  const app = await drawer('Backends: app');
+  const app = await drawer('Edit Backends: app');
   const edit2 = within(app).getByRole('button', { name: 'Edit a2' });
   expect(edit2.closest('tr')).toHaveAttribute('data-error-row');
   await waitFor(() => expect(edit2).toHaveFocus());
   await u.click(edit2);
-  const a2 = await drawer('Servers: a2');
+  const a2 = await drawer('Edit Servers: a2');
   const port = within(a2).getByLabelText('Port');
   expect(port).toHaveAttribute('aria-invalid', 'true');
   expect(within(a2).getByText('must be at most 65535')).toBeInTheDocument();
   await waitFor(() => expect(port).toHaveFocus());
+});
+
+it('forgets the errors of a list once its rows move, so none lands on another row', async () => {
+  const u = user();
+  show(() => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'The configuration is not valid.', details: [
+    { path: '/settings/backends/0/name', message: 'still referenced' },
+  ] } }));
+  await u.click(await screen.findByRole('button', { name: 'Save settings' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Edit app' }).closest('tr')).toHaveAttribute('data-error-row'));
+  await u.click(screen.getByRole('button', { name: 'Delete app' }));
+  expect(screen.getByRole('button', { name: 'Edit pg' }).closest('tr')).not.toHaveAttribute('data-error-row');
+  expect(screen.getByRole('tab', { name: 'Backends' })).not.toHaveAttribute('data-error');
 });
 
 it('moves a row by its grip with the keyboard', async () => {
