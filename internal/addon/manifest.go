@@ -357,7 +357,7 @@ type Conditions struct {
 }
 
 func (c Conditions) MarshalJSON() ([]byte, error) {
-	if c.single && len(c.All) == 1 {
+	if c.single {
 		return json.Marshal(c.All[0])
 	}
 	return json.Marshal(c.All)
@@ -1347,9 +1347,9 @@ func validateProperty(prop *Property, p string, depth int, usedEnv, usedArg, use
 		if prop.Format != "" || prop.Pattern != "" || prop.ItemFormat != "" {
 			bad(p, "format and pattern are not valid for text properties")
 		}
-		// An env file or argument cannot carry newlines: a text reaches the container only in a JSON-bound list.
-		if depth == 0 && prop.Binding != nil {
-			bad(p+"/binding", "text properties take no binding; put them in an object-list with a JSON file binding")
+		// An env file or argument cannot carry newlines: a text reaches the container only as JSON.
+		if depth == 0 && prop.Binding != nil && (prop.Binding.Type != "file" || prop.Binding.Format != "json") {
+			bad(p+"/binding", `text properties take only a "file" binding with format "json"`)
 		}
 		validateLengths(prop, p, bad)
 	case "string":
@@ -1432,9 +1432,6 @@ func validateProperty(prop *Property, p string, depth int, usedEnv, usedArg, use
 			if opt.Title.Empty() {
 				bad(op+"/title", "enum option title is required")
 			}
-			if opt.Group != nil && opt.Group.Empty() {
-				bad(op+"/group", "enum option group must not be empty")
-			}
 		}
 		validateCardinality(prop, p, bad)
 	case "secret-reference":
@@ -1461,14 +1458,14 @@ func validateProperty(prop *Property, p string, depth int, usedEnv, usedArg, use
 		bad(p+"/type", fmt.Sprintf("unsupported property type %q", prop.Type))
 	}
 
-	if prop.Default != nil && prop.Type != "object-list" {
+	if prop.Default != nil {
 		if defErrs := validateValue(prop, prop.Default, p+"/default", nil, nil); len(defErrs) > 0 {
 			for _, fe := range defErrs {
 				bad(fe.Path, fe.Message)
 			}
 		}
 	}
-	if prop.Binding != nil && depth == 0 && prop.Type != "text" {
+	if prop.Binding != nil && depth == 0 {
 		validateBinding(prop, p+"/binding", usedEnv, usedArg, usedSecretFile, bad)
 	}
 }
@@ -1578,6 +1575,9 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 		bad(p+"/type", `object-list properties take only a "file" binding with format "json"`)
 		return
 	}
+	if prop.Type == "text" && b.Type != "file" {
+		return // validateProperty refused it
+	}
 	isMulti := prop.Type == "string-list" || (prop.Type == "enum" && (prop.MaxItems == nil || *prop.MaxItems > 1))
 	switch b.Type {
 	case "environment":
@@ -1642,12 +1642,12 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 			bad(p+"/encoding", "encoding is only valid for multi-value properties")
 		}
 	case "file":
-		if prop.Type == "object-list" {
+		if prop.Type == "object-list" || prop.Type == "text" {
 			if b.Style != "" || b.Encoding != nil || b.Env != "" || b.Prefix != "" || b.CertEnv != "" || b.KeyEnv != "" || b.BundleEnv != "" {
 				bad(p, "a JSON file binding takes only name and format")
 			}
 			if b.Format != "json" {
-				bad(p+"/format", `an object-list file binding needs format "json"`)
+				bad(p+"/format", `an object-list or text file binding needs format "json"`)
 			}
 			if !propNamePattern.MatchString(b.Name) {
 				bad(p+"/name", "file binding name must match [a-zA-Z][a-zA-Z0-9_]{0,63}")

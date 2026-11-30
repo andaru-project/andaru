@@ -36,6 +36,14 @@ const renderTestListsManifest = `{
       ] },
     { "name": "notes", "type": "object-list", "title": "Notes", "key": "name",
       "items": [{ "name": "name", "type": "string", "required": true, "title": "Name" }] },
+    { "name": "mode", "type": "enum", "minItems": 1, "maxItems": 1, "default": ["tcp"], "title": "Mode",
+      "options": [{ "value": "tcp", "title": "TCP" }, { "value": "http", "title": "HTTP" }] },
+    { "name": "redirect", "type": "boolean", "default": true, "title": "Redirect", "visibleWhen": { "property": "mode", "in": ["http"] },
+      "binding": { "type": "environment", "name": "REDIRECT" } },
+    { "name": "global", "type": "text", "title": "Global", "binding": { "type": "file", "name": "global", "format": "json" } },
+    { "name": "listeners", "type": "object-list", "title": "Listeners", "key": "name",
+      "binding": { "type": "file", "name": "listeners", "format": "json" },
+      "items": [{ "name": "name", "type": "string", "required": true, "title": "Name" }, { "name": "certificate", "type": "certificate-reference", "title": "Certificate" }] },
     { "name": "tags", "type": "object-list", "title": "Tags", "key": "name",
       "binding": { "type": "file", "name": "tags", "format": "json" },
       "items": [{ "name": "name", "type": "string", "required": true, "title": "Name" }] }
@@ -57,7 +65,9 @@ func TestRenderAddonSettingsLists(t *testing.T) {
 		"addons": [{"id": "org.andaru.tailscale", "enabled": true, "settings": {
 			"backends": [{"name": "web", "servers": [{"name": "a", "ca": "` + crt + `"}]}],
 			"frontends": [{"name": "www", "backend": "web", "certificate": "` + crt + `", "extra": "a\nb"}],
-			"notes": [{"name": "n"}]
+			"notes": [{"name": "n"}],
+			"global": "maxconn 100\nnbproc 1",
+			"listeners": [{"name": "l", "certificate": "` + crt + `"}]
 		}}]
 	}`)
 	in := Input{
@@ -80,6 +90,7 @@ func TestRenderAddonSettingsLists(t *testing.T) {
 	}
 	for path, want := range map[string]string{
 		"/run/andaru-addons/tailscale/settings/backends.json": `[{"name":"web","servers":[{"ca":` + paths(crt) + `,"name":"a","port":80}]}]` + "\n",
+		"/run/andaru-addons/tailscale/settings/global.json":   `"maxconn 100\nnbproc 1"` + "\n",
 		// An unset list is written empty, so the add-on always finds its file.
 		"/run/andaru-addons/tailscale/settings/tags.json":      "[]\n",
 		"/run/andaru-addons/tailscale/settings/frontends.json": `[{"backend":"web","certificate":` + paths(crt) + `,"extra":"a\nb","name":"www"}]` + "\n",
@@ -102,6 +113,18 @@ func TestRenderAddonSettingsLists(t *testing.T) {
 			t.Fatalf("%s = %+v (real %q)", path, f, f.Real())
 		}
 	}
+	// A certificate two lists name is placed once.
+	seen := map[string]int{}
+	for _, f := range res.Files {
+		seen[f.Path]++
+		if seen[f.Path] > 1 {
+			t.Fatalf("%s rendered twice", f.Path)
+		}
+	}
+	// A hidden setting does not reach the container through its default.
+	if env := byPath["/run/andaru-addons/tailscale/andaru-addon-tailscale.env"].Content; strings.Contains(env, "REDIRECT") {
+		t.Fatalf("hidden setting bound:\n%s", env)
+	}
 	ctr := byPath["/run/containers/systemd/andaru-addon-tailscale.container"].Content
 	for _, want := range []string{
 		"Volume=/run/andaru-addons/tailscale/settings:/run/andaru/settings:ro,Z,U\n",
@@ -117,7 +140,7 @@ func TestRenderAddonSettingsLists(t *testing.T) {
 	// A list certificate without its key does not render.
 	in.CertificateKeys = nil
 	if res, _ := Network(in); res.Realizable || !slices.ContainsFunc(res.Findings, func(f Finding) bool {
-		return f.Code == "CERTIFICATE_UNRESOLVED" && f.Path == "/addons/0/settings/backends"
+		return f.Code == "CERTIFICATE_UNRESOLVED" && f.Path == "/addons/0/settings"
 	}) {
 		t.Fatalf("unresolved list certificate rendered: %+v", res.Findings)
 	}

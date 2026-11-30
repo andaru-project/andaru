@@ -254,17 +254,16 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 
 	var execArgs []string
 	var secrets, certFiles, settingsFiles []renderedAddonSecret
+	certIDs := map[string]bool{} // the certificates the settings lists name, placed once each
 
 	for _, prop := range m.Properties {
+		// ValidateSettings materialized the defaults of visible settings; one still missing is unset or hidden.
 		val, present := settings[prop.Name]
 		if !present {
-			if prop.Type == "object-list" {
-				val = []any{}
-			} else if prop.Default == nil {
+			if prop.Type != "object-list" {
 				continue
-			} else {
-				val = prop.Default
 			}
+			val = []any{} // an unset list is written empty, so the add-on always finds its file
 		}
 		propPath := basePath + "/settings/" + prop.Name
 
@@ -311,30 +310,17 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 			maps.Copy(envMap, env)
 			continue
 		}
-		if prop.Type == "object-list" {
-			if prop.Binding == nil {
-				continue
+		if prop.Binding != nil && prop.Binding.Type == "file" && prop.Binding.Format == "json" {
+			if prop.Type == "object-list" {
+				val = addonListJSON(prop.Items, val, certIDs)
 			}
-			certIDs := map[string]bool{}
-			raw, err := json.Marshal(addonListJSON(prop.Items, val, certIDs))
+			raw, err := json.Marshal(val)
 			if err != nil {
 				r.find("error", "ADDON_SETTING_INVALID", propPath, "The add-on setting cannot be written as JSON.")
 				unsafe = true
 				continue
 			}
 			settingsFiles = append(settingsFiles, renderedAddonSecret{hostPath: addonRuntimeDir + m.Slug + "/settings/" + prop.Binding.Name + ".json", real: string(raw) + "\n"})
-			for _, id := range slices.Sorted(maps.Keys(certIDs)) {
-				key, hasKey := r.in.CertificateKeys[id]
-				if !hasKey {
-					r.find("error", "CERTIFICATE_UNRESOLVED", propPath, "The private key of certificate "+id+" is unresolved; set it before applying.")
-					unsafe = true
-					continue
-				}
-				files := ListCertificateFiles(id, certs[id].CertPEM, certs[id].ChainPEM, key)
-				for _, name := range slices.Sorted(maps.Keys(files)) {
-					certFiles = append(certFiles, renderedAddonSecret{hostPath: addonRuntimeDir + m.Slug + "/certs/" + name, real: files[name]})
-				}
-			}
 			continue
 		}
 		if prop.Binding == nil {
@@ -343,6 +329,19 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 		if !bindAddonProperty(prop, val, envMap, &execArgs) {
 			r.find("error", "ADDON_SETTING_INVALID", propPath, "Add-on setting contains NUL bytes or newlines that cannot be rendered safely.")
 			unsafe = true
+		}
+	}
+
+	for _, id := range slices.Sorted(maps.Keys(certIDs)) {
+		key, hasKey := r.in.CertificateKeys[id]
+		if !hasKey {
+			r.find("error", "CERTIFICATE_UNRESOLVED", basePath+"/settings", "The private key of certificate "+id+" is unresolved; set it before applying.")
+			unsafe = true
+			continue
+		}
+		files := ListCertificateFiles(id, certs[id].CertPEM, certs[id].ChainPEM, key)
+		for _, name := range slices.Sorted(maps.Keys(files)) {
+			certFiles = append(certFiles, renderedAddonSecret{hostPath: addonRuntimeDir + m.Slug + "/certs/" + name, real: files[name]})
 		}
 	}
 

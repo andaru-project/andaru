@@ -234,26 +234,11 @@ func validateValue(prop *Property, val any, p string, validZones, validCerts map
 		return []FieldError{{Path: p, Message: "null values are not allowed"}}
 	}
 	switch prop.Type {
-	case "text":
-		s, ok := val.(string)
-		if !ok {
-			return []FieldError{{Path: p, Message: "expected string"}}
-		}
-		if strings.ContainsRune(s, 0) {
-			return []FieldError{{Path: p, Message: "NUL bytes are not allowed"}}
-		}
-		n := utf8.RuneCountInString(s)
-		if prop.MinLength != nil && n < *prop.MinLength {
-			return []FieldError{{Path: p, Message: fmt.Sprintf("length must be at least %d", *prop.MinLength)}}
-		}
-		if prop.MaxLength != nil && n > *prop.MaxLength {
-			return []FieldError{{Path: p, Message: fmt.Sprintf("length must be at most %d", *prop.MaxLength)}}
-		}
 	case "reference":
 		if s, ok := val.(string); !ok || s == "" {
 			return []FieldError{{Path: p, Message: "expected the key of a row"}}
 		}
-	case "string":
+	case "string", "text":
 		s, ok := val.(string)
 		if !ok {
 			return []FieldError{{Path: p, Message: "expected string"}}
@@ -261,7 +246,7 @@ func validateValue(prop *Property, val any, p string, validZones, validCerts map
 		if strings.ContainsRune(s, 0) {
 			return []FieldError{{Path: p, Message: "NUL bytes are not allowed"}}
 		}
-		if strings.ContainsAny(s, "\r\n") {
+		if prop.Type == "string" && strings.ContainsAny(s, "\r\n") {
 			return []FieldError{{Path: p, Message: "newlines are not allowed in add-on settings"}}
 		}
 		n := utf8.RuneCountInString(s)

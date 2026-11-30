@@ -4,6 +4,7 @@ package config
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -448,5 +449,57 @@ func TestAddonRecoveryDisabledZoneMalformedSecretAndReinstall(t *testing.T) {
 	}
 	if strings.Contains(string(afterRestore.ConfigurationSecrets), "addon:org.andaru.tailscale") {
 		t.Fatalf("orphaned addon secret scope survived config-only restore: %s", afterRestore.ConfigurationSecrets)
+	}
+}
+
+// A settings list saves with its rows' defaults materialized and hidden fields stripped, and a zone a row names
+// cannot be deleted while the row names it.
+func TestAddonSettingsListSave(t *testing.T) {
+	ctx := t.Context()
+	store := openAddonTestStore(t)
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "proxy"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := strings.NewReplacer(`"org.andaru.tailscale"`, `"org.andaru.proxy"`, `"slug": "tailscale"`, `"slug": "proxy"`, `addon.tailscale`, `addon.proxy`).Replace(testTailscaleCatalogManifest)
+	manifest = strings.Replace(manifest, `"properties": [`, `"properties": [
+    { "name": "backends", "type": "object-list", "title": "Backends", "key": "name",
+      "binding": { "type": "file", "name": "backends", "format": "json" },
+      "items": [
+        { "name": "name", "type": "string", "required": true, "title": "Name" },
+        { "name": "mode", "type": "enum", "minItems": 1, "maxItems": 1, "default": ["http"], "title": "Mode",
+          "options": [{ "value": "http", "title": "HTTP" }, { "value": "tcp", "title": "TCP" }] },
+        { "name": "httpCheck", "type": "boolean", "default": true, "title": "Check", "visibleWhen": { "property": "mode", "in": ["http"] } },
+        { "name": "zone", "type": "zone-reference", "title": "Zone" }
+      ] },`, 1)
+	if err := os.WriteFile(filepath.Join(dir, "proxy", "manifest.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cat, err := addon.LoadCatalog(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.SetCatalog(addon.NewCatalogSource(cat))
+	actor := authz.Actor{Kind: "system", ID: "root"}
+	zRes, err := store.Save(ctx, actor, Changes{Operations: []Operation{
+		{Op: "create", Collection: "zones", LocalID: "lan", Value: json.RawMessage(`{"name":"LAN"}`)},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	zone := zRes.Created["lan"]
+	if _, err := store.Save(ctx, actor, Changes{Operations: []Operation{{Op: "create", Collection: "addons",
+		Value: json.RawMessage(`{"id":"org.andaru.proxy","enabled":false,"settings":{"backends":[{"name":"web","zone":"` + zone + `"},{"name":"db","mode":["tcp"],"httpCheck":false}]}}`)}}}); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	snap, err := store.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `"backends":[{"httpCheck":true,"mode":["http"],"name":"web","zone":"` + zone + `"},{"mode":["tcp"],"name":"db"}]`; !strings.Contains(string(snap.Value), want) {
+		t.Fatalf("saved settings lack %s:\n%s", want, snap.Value)
+	}
+	if _, err := store.Save(ctx, actor, Changes{Operations: []Operation{{Op: "delete", Collection: "zones", ID: zone, ExpectedVersion: &zRes.SavedVersion}}}); err == nil || !strings.Contains(fmt.Sprint(err.(*Fault).Details), "org.andaru.proxy remains referenced") {
+		t.Fatalf("deleted a zone a list row names: %+v", err.(*Fault).Details)
 	}
 }
