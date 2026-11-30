@@ -538,7 +538,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 // directory is fixed: Podman records it on first use. A stop runs podman stop, which gives the container its stop
 // timeout before killing it, and signals nothing else in the unit; the container's exit on SIGTERM is 143.
 func addonRootlessUnit(m *addon.Manifest, unitLines, serviceLines, volumes []string, envPath string, execArgs []string, stopSec int) string {
-	user := "andaru-addon-" + m.Slug
+	user := addon.UserName(m.Slug)
 	// The ports of slice 2 go here: the add-on's socket units, in a fixed order, as Requires= and After= lines.
 	argv := []string{"--cgroup-manager=cgroupfs", "run", "--rm", "--replace", "--name", user, "--cgroups=split", "--network=host",
 		"--cap-drop=all", "--security-opt=no-new-privileges", "--pull=never", "--log-driver=passthrough"}

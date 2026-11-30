@@ -26,7 +26,6 @@ const (
 	addonBusRetryDelay    = 5 * time.Second
 	addonBusSyncTimeout   = 30 * time.Second
 	addonBusTokenTempGlob = "addon-bus-tokens-*.json"
-	addonQuadletDir       = "/run/containers/systemd/"
 	addonRuntimeDir       = "/run/andaru-addons/"
 )
 

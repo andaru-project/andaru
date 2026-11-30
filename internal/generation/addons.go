@@ -144,8 +144,8 @@ func addonVolumes(data []byte) []string {
 			out = append(out, src)
 		} else if exec, ok := strings.CutPrefix(line, "ExecStart="); ok {
 			words := strings.Fields(exec)
-			for i, w := range words[:max(len(words)-1, 0)] {
-				if w == "-v" {
+			for i := 0; i+1 < len(words); i++ {
+				if words[i] == "-v" {
 					src, _, _ := strings.Cut(words[i+1], ":")
 					out = append(out, src)
 				}
@@ -843,10 +843,8 @@ func (r Realizer) cleanupAddonsOnTeardownIfPresent(ctx context.Context) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if _, err := os.Stat(r.Root + addon.StateRoot); err == nil {
-		hasRuntime = true
-	}
-	if len(matches) == 0 && !hasRuntime && !hasStaged && len(users) == 0 {
+	_, stateErr := os.Stat(r.Root + addon.StateRoot)
+	if len(matches) == 0 && !hasRuntime && !hasStaged && len(users) == 0 && stateErr != nil {
 		return nil
 	}
 	return r.cleanupAddonsOnTeardown(ctx)

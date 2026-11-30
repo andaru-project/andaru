@@ -677,16 +677,14 @@ func checkUnknownFields(raw []byte) []FieldError {
 	checkArr(m["permissions"], "/permissions", func(item any, p string) {
 		checkObj(item, p, "name", "title")
 	})
-	checkObj(m["runtime"], "/runtime",
+	rt := checkObj(m["runtime"], "/runtime",
 		"image", "imageTag", "network", "profile", "capabilities", "devices", "command", "args", "env",
 		"settingsActivation", "stopTimeoutSeconds", "hostAccess",
 	)
+	checkArr(rt["hostAccess"], "/runtime/hostAccess", func(item any, p string) {
+		checkObj(item, p, "protocol", "port")
+	})
 	checkObj(m["systemAccess"], "/systemAccess", "reason")
-	if rt, ok := m["runtime"].(map[string]any); ok {
-		checkArr(rt["hostAccess"], "/runtime/hostAccess", func(item any, p string) {
-			checkObj(item, p, "protocol", "port")
-		})
-	}
 	checkArr(m["interfaces"], "/interfaces", func(item any, p string) {
 		checkObj(item, p, "name", "title", "zoneRequired")
 	})
