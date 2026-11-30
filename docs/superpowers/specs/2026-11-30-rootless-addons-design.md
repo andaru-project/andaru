@@ -34,10 +34,16 @@ Each add-on gets a host user, `andaru-addon-<slug>`, with a fixed home and a ran
 Quadlet cannot run a rootless container from a system unit (`User=` is unsupported). So `andaru realize` renders two plain
 systemd units per add-on into the generation, in place of today's `.container` file:
 
-- **`andaru-addon-<slug>.socket`**, owned by root. It holds one `ListenStream=` (TCP) or `ListenDatagram=` (UDP) line for
-  each port, in a fixed order, so the descriptors are 3, 4, 5 and so on. Addresses of virtual IPs get `FreeBind=yes`, so the
-  socket binds before the address arrives. "All addresses" is `[::]:<port>` with `BindIPv6Only=both`. An add-on with no
-  ports has no socket unit.
+- **Socket units**, owned by root:
+  - **For IP addresses:** one unit, `andaru-addon-<slug>.socket`, holds one `ListenStream=` (TCP) or `ListenDatagram=` (UDP)
+    line per port and address. Virtual IPs get `FreeBind=yes`, so the socket binds before the address arrives.
+  - **For interfaces:** one unit per interface, `andaru-addon-<slug>-<interface>.socket`. It listens on `[::]:<port>` with
+    `BindIPv6Only=both` and `BindToDevice=<kernel name>`, so it takes every address of that interface, including ones that
+    change (DHCP, a delegated prefix). It is bound to the interface's device unit (`BindsTo=` and `After=`), so a link that
+    appears later, such as a PPPoE session, gets its socket when it comes up.
+  - The service lists the units in a fixed order (`Sockets=`), so the descriptor numbers are fixed too. The lab checks that
+    systemd keeps that order across several units.
+  - An add-on with no ports has no socket unit.
 - **`andaru-addon-<slug>.service`**, which runs Podman as the add-on's user:
 
   ```ini
@@ -71,9 +77,11 @@ boot hold releases them, and safe mode stops them. Image staging pulls into the 
 ### Ports
 
 - **The manifest** names the ports the add-on always serves: a `name`, `protocol` (`tcp` or `udp`), `port`, and whether it
-  is a range. It also says whether the administrator may add ports (`ports.userDefined: true`).
+  is a range. The administrator picks where each of them listens, as for their own ports. It also says whether the administrator may add ports (`ports.userDefined: true`).
 - **The administrator's ports** live in the add-on's saved entry, beside its settings. Each has a name, protocol, port or
-  range, and address: all addresses, a segment's address, or a virtual IP. A range is capped at 256 ports.
+  range, and where it listens: one or more interfaces (Andaru's segments and links: a LAN, the WAN, a VLAN, a WireGuard
+  tunnel), or one or more of the box's own IP addresses, virtual IPs included. There is no "all addresses": every port names
+  where it listens. A range is capped at 256 ports.
 - **Saving** refuses a port taken by another add-on, by Andaru itself (DNS, DHCP, the web UI, WireGuard, IPsec, OpenVPN and
   so on) or twice in one add-on, on overlapping addresses.
 - **The descriptor map:** Andaru passes it to the container in the environment, since HAProxy cannot read
@@ -108,8 +116,10 @@ the allowlisted capabilities. The `network-interface` profile and its allowlist 
 - **UI:** the catalog listing and the install dialog show the **Runs with system access** mark. Only the add-on's details
   page explains it, with the manifest's reason. Install asks the administrator to confirm.
 - **Validation:** an add-on without `systemAccess` may not request capabilities or devices.
-- **Tailscale** declares it: it creates `tailscale0` and routes the tailnet through it, which needs `NET_ADMIN` and
-  `/dev/net/tun` on the host.
+- **Tailscale** declares it (owner, 2026-11-30). Its reason: "Creates the tailscale0 interface so the firewall can filter
+  tailnet traffic by zone, and routes your tailnet through it." That needs `NET_ADMIN` and `/dev/net/tun` on the host.
+  Tailscale's userspace networking runs without system access, but it gives no `tailscale0`. Tailnet traffic then can't
+  join a zone, and LAN hosts see the box's address instead of the tailnet client's.
 
 ## Reloads
 
@@ -149,7 +159,9 @@ vector run in the container with `podman exec`.
 On a nightly, before the HAProxy add-on is published:
 
 - the units after a reboot, with the boot hold and safe mode;
-- `[::]:443` with `BindIPv6Only=both`, and a virtual IP with `FreeBind=yes`;
+- a port on an interface (`BindToDevice=`) across a DHCP address change and a delegated-prefix change, on a PPPoE link that
+  comes up after the add-on, and a virtual IP with `FreeBind=yes`;
+- the descriptor order with an address unit and two interface units;
 - a range of 256 ports in one socket unit;
 - each `skuid` rule: refused to the box's own addresses, allowed off the box;
 - a settings reload with open connections, a failed reload (the master CLI must report it), and a port change that restarts;
