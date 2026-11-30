@@ -18,10 +18,8 @@ import (
 // literally is declared.
 func Lint(m *addon.Manifest) []error {
 	files := m.ScriptFiles()
-	isPredeclared := func(name string) bool {
-		_, ok := (&interp{}).predeclared()[name]
-		return ok || starlark.Universe.Has(name)
-	}
+	predeclared := (&interp{}).predeclared()
+	isPredeclared := func(name string) bool { return predeclared.Has(name) || starlark.Universe.Has(name) }
 	var errs []error
 	defines := map[string][]string{} // each file's top-level names
 	var loads []*syntax.LoadStmt
@@ -38,6 +36,13 @@ func Lint(m *addon.Manifest) []error {
 			switch s := stmt.(type) {
 			case *syntax.DefStmt:
 				defines[path] = append(defines[path], s.Name.Name)
+			case *syntax.AssignStmt:
+				syntax.Walk(s.LHS, func(n syntax.Node) bool {
+					if id, ok := n.(*syntax.Ident); ok {
+						defines[path] = append(defines[path], id.Name)
+					}
+					return true
+				})
 			case *syntax.LoadStmt:
 				module, _ := s.Module.Value.(string)
 				if _, ok := files["scripts/"+module]; !ok || !addon.ScriptFileName.MatchString(module) {

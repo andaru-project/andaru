@@ -119,9 +119,10 @@ Scripts run in a helper process, `andaru-addon-script`, never inside the engine.
 - **`expect(contains=…)`:** fails the handler unless the last reply contains the text, so a refused command is an error.
 - **`signal(name)`:** sends `HUP`, `INT`, `QUIT`, `TERM`, `USR1`, `USR2` or `WINCH` to the container's main process,
   by `podman kill` as the add-on's user.
-- **`restart()`:** restarts the add-on.
+- **`restart()`:** restarts the add-on if it runs (`systemctl try-restart`): one stopped by hand or by safe mode stays
+  stopped.
 - **`log(message)`:** writes to the add-on's log: the journal, about its service (`OBJECT_SYSTEMD_UNIT`), which its log
-  shows.
+  shows. A message is cut at 64 KiB, so it fits one journal datagram.
 
 The handler can't act anywhere else: it has no host paths, no exec in the container and no other add-on. A failed reload
 handler fails the reload, with the steps the [rootless design](2026-11-30-rootless-addons-design.md) gives.
@@ -129,11 +130,16 @@ handler fails the reload, with the steps the [rootless design](2026-11-30-rootle
 A reload re-renders the files first, then calls `reload(ctx)` with the new context. `on_event` gets the same context as the
 last render.
 
+- **Where they run:** in `andaru realize`, which keeps root's capabilities; the engine has none, so it can neither
+  signal as the add-on's user nor reach a socket only its owner may write.
 - **Reloads** run in the apply, on the new generation's bundle, and only on an add-on that is running; one that is not
-  is started on its new files.
+  is started on its new files. One still starting is reloaded once it runs, as it may have read the old files.
 - **Events:** the engine subscribes each handler of the live generation to the topics the administrator granted the
-  add-on, and hands their events to the handler one at a time, in order. Up to 64 wait; more are dropped and logged. A
-  failed handler is logged, and fails nothing else. A new live generation replaces the subscriptions.
+  add-on, and hands their events, one at a time and in order, to `andaru realize addon-event`. Realize runs the handler
+  of the live generation's bundle under the generations lock, so never during an apply, and does nothing while safe
+  mode or the settings hold keeps add-ons off, or to an add-on that is not running. Up to 64 events wait; more are
+  dropped and logged. A failed handler is logged, and fails nothing else. A new live generation replaces the
+  subscriptions; its handler starts once the replaced one's event in flight has finished.
 
 ## HAProxy
 
@@ -167,8 +173,10 @@ last render.
 - `andaru-addon-lint test DIR [SLUG...]` runs every `test_*` function of each `scripts/*_test.star` with the same limits as
   production. A test loads `render` or a handler, calls it with fixture inputs, and checks the output, calling `fail()`
   when it is wrong. Actions compare with `==`, so a test writes `[socket("master", "reload")]` as it expects it.
-- Andaru's own tests cover the helper's sandbox (it can't open a file, the network or a socket), the limits, every action,
-  and the rollback of rendered files.
+- Andaru's own tests cover the interpreter's confinement (no file, no `load()` outside `scripts/`, no `data()` outside
+  `data/`), the limits, every action, the symlink-safe socket path, and the rollback of rendered files. The sandbox's
+  properties are checked as arguments there; what they do (no network or socket, no writes, the memory cap) is
+  qualified on the box.
 
 ## Slices
 

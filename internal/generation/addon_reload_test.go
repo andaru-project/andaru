@@ -51,6 +51,7 @@ type reloadRealizer struct {
 	failReloads int
 	unhealthy   bool
 	stopped     bool // the add-on's service is not running
+	activating  int  // how many more times its service reads as starting
 }
 
 func newReloadRealizer(t *testing.T) *reloadRealizer {
@@ -93,6 +94,9 @@ func newReloadRealizer(t *testing.T) *reloadRealizer {
 			switch {
 			case filepath.Base(name) == "systemctl" && len(args) >= 4 && args[0] == "show" && args[1] == "--property=ActiveState" && rr.stopped:
 				return []byte("inactive\n"), nil
+			case filepath.Base(name) == "systemctl" && len(args) >= 4 && args[0] == "show" && args[1] == "--property=ActiveState" && rr.activating > 0:
+				rr.activating--
+				return []byte("activating\n"), nil
 			case filepath.Base(name) == "systemctl" && len(args) >= 4 && args[0] == "show":
 				return []byte("active\n"), nil
 			case filepath.Base(name) == "networkctl":
@@ -449,5 +453,16 @@ func TestHandleAddonEvent(t *testing.T) {
 		if err := rr.HandleAddonEvent(t.Context(), ev); err != nil || len(got) > 0 {
 			t.Errorf("%s: ran %v, %v", name, got, err)
 		}
+	}
+}
+
+// An add-on still starting may have read its old settings: it is reloaded once it runs.
+func TestAddonStartingIsReloaded(t *testing.T) {
+	rr := newReloadRealizer(t)
+	rr.apply(t, reloadGeneration(t, rr.StateDir, "[1]", "A=1\n", true), 0, false)
+	rr.activating = 2
+	cmds := rr.apply(t, reloadGeneration(t, rr.StateDir, "[2]", "A=1\n", true), 0, false)
+	if count(cmds, reloadCmd) != 1 || rr.activating != 0 {
+		t.Fatalf("starting: %q", cmds)
 	}
 }

@@ -3,6 +3,7 @@
 package addon
 
 import (
+	"cmp"
 	"bytes"
 	"encoding/json"
 	"encoding/json/jsontext"
@@ -1957,13 +1958,7 @@ func validateScripts(m *Manifest, bad func(string, string)) {
 		bad("/sockets", "only a rootless add-on has sockets")
 	}
 	reloads := m.Runtime.SettingsActivation == "reload"
-	sc := m.Scripts
-	if sc == nil {
-		if reloads {
-			bad("/scripts/reload", `an add-on whose settingsActivation is "reload" needs a reload handler`)
-		}
-		return
-	}
+	sc := cmp.Or(m.Scripts, &Scripts{})
 	entry := func(p, path string) {
 		name, ok := strings.CutPrefix(path, "scripts/")
 		switch {
@@ -1973,7 +1968,7 @@ func validateScripts(m *Manifest, bad func(string, string)) {
 			bad(p, "a test file is no entry point")
 		}
 	}
-	if sc.Render == "" && len(sc.Events) == 0 && sc.Reload == "" {
+	if m.Scripts != nil && sc.Render == "" && len(sc.Events) == 0 && sc.Reload == "" {
 		bad("/scripts", "a scripts section names at least one script")
 	}
 	if sc.Render != "" {

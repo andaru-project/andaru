@@ -273,6 +273,9 @@ func TestRunScripts(t *testing.T) {
 	if code := run([]string{"test", good, "nope"}); code != 1 {
 		t.Fatalf("test of a missing add-on: exit %d", code)
 	}
+	if code := run([]string{"test", filepath.Join(good, "missing")}); code != 1 {
+		t.Fatalf("test of a missing directory: exit %d", code)
+	}
 	if code := run([]string{"test"}); code != 2 {
 		t.Fatalf("test without a directory: exit %d", code)
 	}

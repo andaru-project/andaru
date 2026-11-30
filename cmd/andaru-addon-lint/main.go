@@ -62,42 +62,23 @@ func run(args []string) int {
 		return 2
 	}
 	dir := fs.Arg(0)
-	// LoadCatalog treats a missing directory as an empty catalog; a lint run must not pass on a typo.
-	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s is not a directory\n", dir)
+	cat, check, ok := loadCatalog(dir, fs.Args()[1:])
+	if !ok {
 		return 1
-	}
-	cat, err := addon.LoadCatalogStrict(dir)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "andaru-addon-lint: %v\n", err)
-		return 1
-	}
-	all := cat.All()
-	if len(all) == 0 {
-		fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s holds no add-ons\n", dir)
-		return 1
-	}
-	check := all
-	if fs.NArg() > 1 {
-		check = nil
-		for _, slug := range fs.Args()[1:] {
-			m, ok := cat.BySlug(slug)
-			if !ok {
-				fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s: no such add-on in %s\n", slug, dir)
-				return 1
-			}
-			check = append(check, m)
-		}
 	}
 	client := &http.Client{Timeout: 30 * time.Second}
 	code := 0
-	for _, m := range all {
+	failed := map[string]bool{}
+	for _, m := range cat.All() {
 		for _, err := range interp.Lint(m) {
 			fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s: %v\n", m.Slug, err)
-			code = 1
+			code, failed[m.Slug] = 1, true
 		}
 	}
 	for _, m := range check {
+		if failed[m.Slug] {
+			continue
+		}
 		if *registry {
 			if err := checkImageTag(client, m); err != nil {
 				fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s: %v\n", m.Slug, err)
@@ -126,22 +107,9 @@ func runTests(args []string) int {
 		fmt.Fprintln(os.Stderr, "usage: andaru-addon-lint test DIR [SLUG...]")
 		return 2
 	}
-	cat, err := addon.LoadCatalogStrict(args[0])
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "andaru-addon-lint: %v\n", err)
+	_, check, ok := loadCatalog(args[0], args[1:])
+	if !ok {
 		return 1
-	}
-	check := cat.All()
-	if len(args) > 1 {
-		check = nil
-		for _, slug := range args[1:] {
-			m, ok := cat.BySlug(slug)
-			if !ok {
-				fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s: no such add-on in %s\n", slug, args[0])
-				return 1
-			}
-			check = append(check, m)
-		}
 	}
 	code, ran := 0, 0
 	for _, m := range check {
@@ -171,4 +139,36 @@ func runTests(args []string) int {
 		fmt.Fprintln(os.Stderr, "andaru-addon-lint: no script tests found")
 	}
 	return code
+}
+
+// loadCatalog loads the catalog in dir, and returns it with the add-ons slugs names, or all of them. It reports what
+// fails.
+func loadCatalog(dir string, slugs []string) (*addon.Catalog, []*addon.Manifest, bool) {
+	// LoadCatalog treats a missing directory as an empty catalog; a lint run must not pass on a typo.
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s is not a directory\n", dir)
+		return nil, nil, false
+	}
+	cat, err := addon.LoadCatalogStrict(dir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "andaru-addon-lint: %v\n", err)
+		return nil, nil, false
+	}
+	check := cat.All()
+	if len(check) == 0 {
+		fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s holds no add-ons\n", dir)
+		return nil, nil, false
+	}
+	if len(slugs) > 0 {
+		check = nil
+		for _, slug := range slugs {
+			m, ok := cat.BySlug(slug)
+			if !ok {
+				fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s: no such add-on in %s\n", slug, dir)
+				return nil, nil, false
+			}
+			check = append(check, m)
+		}
+	}
+	return cat, check, true
 }

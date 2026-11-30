@@ -23,6 +23,8 @@ const (
 	maxReply = 1 << 20
 	// socketTimeout bounds one socket action, from connecting to the end of the reply.
 	socketTimeout = 10 * time.Second
+	// maxLogMessage keeps a log entry within one journal datagram.
+	maxLogMessage = 64 << 10
 )
 
 // Signals a handler may send to the container's main process.
@@ -43,6 +45,18 @@ type Host struct {
 // Act carries out a handler's actions in order, on slug's add-on, which declares sockets. The first that fails ends
 // them, and its error says which it was.
 func (h Host) Act(ctx context.Context, slug string, sockets []string, actions []Action) error {
+	if h.Dial == nil {
+		h.Dial = func(_ context.Context, slug, name string) (net.Conn, error) { return dialSocket(addon.RuntimeDir(slug), name) }
+	}
+	if h.Signal == nil {
+		h.Signal = signalAddon
+	}
+	if h.Restart == nil {
+		h.Restart = restartAddon
+	}
+	if h.Log == nil {
+		h.Log = logAddon
+	}
 	var reply string
 	for i, a := range actions {
 		var err error
@@ -62,23 +76,11 @@ func (h Host) Act(ctx context.Context, slug string, sockets []string, actions []
 				err = fmt.Errorf("signal %q is not one of %s", a.Name, strings.Join(Signals, ", "))
 				break
 			}
-			signal := h.Signal
-			if signal == nil {
-				signal = signalAddon
-			}
-			err = signal(ctx, slug, a.Name)
+			err = h.Signal(ctx, slug, a.Name)
 		case "restart":
-			restart := h.Restart
-			if restart == nil {
-				restart = restartAddon
-			}
-			err = restart(ctx, slug)
+			err = h.Restart(ctx, slug)
 		case "log":
-			log := h.Log
-			if log == nil {
-				log = logAddon
-			}
-			err = log(slug, a.Message)
+			err = h.Log(slug, a.Message)
 		default:
 			err = fmt.Errorf("unknown action %q", a.Action)
 		}
@@ -158,9 +160,10 @@ func signalAddon(ctx context.Context, slug, signal string) error {
 	return nil
 }
 
+// restartAddon restarts the add-on if it runs: one stopped by hand, or by safe mode, stays stopped.
 func restartAddon(ctx context.Context, slug string) error {
-	if out, err := exec.CommandContext(ctx, "/usr/bin/systemctl", "restart", addon.UserName(slug)+".service").CombinedOutput(); err != nil {
-		return fmt.Errorf("systemctl restart: %w: %s", err, excerpt(string(out)))
+	if out, err := exec.CommandContext(ctx, "/usr/bin/systemctl", "try-restart", addon.UserName(slug)+".service").CombinedOutput(); err != nil {
+		return fmt.Errorf("systemctl try-restart: %w: %s", err, excerpt(string(out)))
 	}
 	return nil
 }
@@ -173,6 +176,9 @@ func logAddon(slug, message string) error {
 		return err
 	}
 	defer conn.Close()
+	if len(message) > maxLogMessage {
+		message = message[:maxLogMessage] + "…"
+	}
 	_, err = conn.Write(journalEntry(map[string]string{
 		"MESSAGE":             message,
 		"PRIORITY":            "6",

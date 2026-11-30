@@ -81,7 +81,8 @@ func Sandboxed(ctx context.Context, slug string, req Request) (Answer, error) {
 	defer cancel()
 	var stdout bytes.Buffer
 	stderr := &tail{limit: 64 << 10}
-	out := &capped{w: &stdout, limit: 2 * MaxOutput}
+	// JSON may spell a byte of output in six: \u003c.
+	out := &capped{w: &stdout, limit: 6*MaxOutput + 1<<20}
 	runErr := systemdRun(ctx, SandboxArgs("Andaru add-on script: "+slug+" "+req.Job, Helper), bytes.NewReader(raw), out, stderr)
 	if runErr != nil {
 		return Answer{}, &Error{Msg: sandboxFailure(stderr.String(), runErr)}

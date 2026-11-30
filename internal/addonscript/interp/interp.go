@@ -133,7 +133,7 @@ func (in *interp) stop() { in.timer.Stop() }
 func (in *interp) load(path string) (starlark.StringDict, error) {
 	name, ok := strings.CutPrefix(path, "scripts/")
 	if !ok || !addon.ScriptFileName.MatchString(name) {
-		return nil, fmt.Errorf("cannot load %q: only files of the add-on's scripts/ directory load", strings.TrimPrefix(path, "scripts/"))
+		return nil, fmt.Errorf("cannot load %q: only files of the add-on's scripts/ directory load", name)
 	}
 	if m, ok := in.modules[path]; ok {
 		if m == nil {

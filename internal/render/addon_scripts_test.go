@@ -31,6 +31,12 @@ var scriptFiles = map[string]string{"scripts/proxy.star": "def render(ctx): pass
 // scriptFixture renders the add-on with scripts, script running its jobs.
 func scriptFixture(t *testing.T, script func(string, addonscript.Request) (addonscript.Answer, error)) Result {
 	t.Helper()
+	return scriptFixtureWith(t, `"settings":{"token":{"secret":"token"}}`, script)
+}
+
+// scriptFixtureWith is scriptFixture with settings, the entry's "settings" member.
+func scriptFixtureWith(t *testing.T, settings string, script func(string, addonscript.Request) (addonscript.Answer, error)) Result {
+	t.Helper()
 	dir := t.TempDir()
 	for name, body := range maps.All(map[string]string{"manifest.json": scriptManifest, "scripts/proxy.star": scriptFiles["scripts/proxy.star"], "data/words.txt": scriptFiles["data/words.txt"]}) {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, "proxy", name)), 0o755); err != nil {
@@ -54,7 +60,7 @@ func scriptFixture(t *testing.T, script func(string, addonscript.Request) (addon
 			"segments": [{"id":"seg_lan","link":"lnk_lan","zone":"zon_lan","addressing":{"ipv4":{"mode":"static","addresses":["10.0.0.1/24"]},"ipv6":{"mode":"none"}}}],
 			"zones": [{"id":"zon_lan"}],
 			"management": {"segment":"seg_lan"},
-			"addons": [{"id":"org.andaru.proxy","enabled":true,"settings":{"token":{"secret":"token"}},
+			"addons": [{"id":"org.andaru.proxy","enabled":true,`+settings+`,
 				"busGrants":{"publish":{"notification/addon.proxy":"granted"},"subscribe":{"config/head":"granted"}},
 				"ports":[{"name":"web","protocol":"tcp","port":8080,"listen":["10.0.0.1"]}]}]
 		}`),
@@ -143,5 +149,14 @@ func TestRenderAddonScriptFindings(t *testing.T) {
 	res := scriptFixture(t, nil)
 	if res.Realizable || !hasFinding(res, "error", "ADDON_SCRIPT_FAILED", "/addons/0") {
 		t.Fatalf("no script runner: %+v", res.Findings)
+	}
+	// Invalid settings are no input for a script.
+	ran := false
+	res = scriptFixtureWith(t, `"settings":{"token":{"secret":"token"},"site":7}`, func(string, addonscript.Request) (addonscript.Answer, error) {
+		ran = true
+		return addonscript.Answer{}, nil
+	})
+	if ran || !hasFinding(res, "error", "ADDON_SETTING_INVALID", "/addons/0/settings/site") {
+		t.Fatalf("ran %v on invalid settings: %+v", ran, res.Findings)
 	}
 }

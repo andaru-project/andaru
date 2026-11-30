@@ -48,8 +48,8 @@ func sample(t *testing.T, files map[string]string) *addon.Manifest {
 func TestLint(t *testing.T) {
 	good := map[string]string{
 		"scripts/main.star":      "load(\"lib.star\", \"render\")\ndef reload(ctx):\n  return [socket(\"admin\", \"reload\"), socket(name=\"admin\", data=\"x\"), socket(ctx[\"s\"], \"x\")]\n",
-		"scripts/lib.star":       "def render(ctx): return {\"files\": {\"a\": data(\"words\")}}\n",
-		"scripts/events.star":    "def on_event(ctx, topic, event): return [log(json.encode(event))]\n",
+		"scripts/lib.star":       "PREFIX, (SUFFIX,) = \"p\", (\"s\",)\ndef _render(ctx): return {\"files\": {\"a\": PREFIX + data(\"words\") + SUFFIX}}\nrender = _render\n",
+		"scripts/events.star":    "load(\"lib.star\", \"PREFIX\", \"SUFFIX\")\ndef on_event(ctx, topic, event): return [log(PREFIX + json.encode(event))]\n",
 		"scripts/main_test.star": "load(\"main.star\", \"reload\")\ndef test_reload():\n  if len(reload({\"s\": \"admin\"})) != 3: fail(\"x\")\n",
 		"data/words":             "w",
 	}

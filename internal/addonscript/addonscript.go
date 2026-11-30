@@ -5,7 +5,6 @@ package addonscript
 
 import (
 	"encoding/json"
-	"regexp"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/addon"
@@ -28,10 +27,8 @@ const (
 // Functions are the function each job calls in its entry file.
 var Functions = map[string]string{JobRender: "render", JobEvent: "on_event", JobReload: "reload"}
 
-var (
-	// FileName is a file render writes to the add-on's settings directory.
-	FileName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
-)
+// FileName is a file render writes to the add-on's settings directory, named as a data file is.
+var FileName = addon.DataFileName
 
 // Request is one run: the job, the entry file that defines its function, the add-on's scripts/ and data/ files by
 // their paths in its catalog entry, and the job's inputs.

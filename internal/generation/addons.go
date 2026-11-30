@@ -1,6 +1,7 @@
 package generation
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -200,13 +201,20 @@ func addonBundleOf(slug string, set []placed) (addonscript.Bundle, bool) {
 }
 
 // reloadAddon makes a running add-on take its new settings files: it runs the add-on's reload(ctx) handler on to's
-// context, and carries out the actions it returns. It does nothing to an add-on that is not running.
+// context, and carries out the actions it returns. One still starting may have read the old files, so it is reloaded
+// once it runs. It does nothing to an add-on that is not running.
 func (r Realizer) reloadAddon(ctx context.Context, slug string, to []placed) error {
-	out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "--property=ActiveState", "--value", addonUnitName(slug))
-	if err != nil {
-		return fmt.Errorf("reload add-on %s: %w", slug, err)
+	state := ""
+	for deadline := time.Now().Add(r.VerifyWait); ; time.Sleep(cmp.Or(r.Poll, time.Second)) {
+		out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "--property=ActiveState", "--value", addonUnitName(slug))
+		if err != nil {
+			return fmt.Errorf("reload add-on %s: %w", slug, err)
+		}
+		if state = strings.TrimSpace(string(out)); state != "activating" && state != "reloading" || time.Now().After(deadline) {
+			break
+		}
 	}
-	if strings.TrimSpace(string(out)) != "active" {
+	if state != "active" {
 		return nil
 	}
 	b, ok := addonBundleOf(slug, to)
