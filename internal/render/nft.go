@@ -794,30 +794,26 @@ func (r *renderer) addonOutput() []string {
 		}
 		// The exceptions, as accept rules after match: the declared ports, and its own endpoints only on loopback, where
 		// the add-on talks to itself, never to the box on that port.
-		// family "ip" or "ip6" keeps a match that names an address of that family to loopback of the same one.
-		accepts := func(match, family string, protos ...string) []string {
+		accepts := func(match string, protos ...string) []string {
 			var lines []string
 			for _, proto := range protos {
 				if list := portList(declared[proto]); list != "" {
 					lines = append(lines, fmt.Sprintf("%s %s dport { %s } accept", match, proto, list))
 				}
 				if list := portList(own[proto]); list != "" {
-					if family != "ip6" {
-						lines = append(lines, fmt.Sprintf("%s ip daddr 127.0.0.0/8 %s dport { %s } accept", match, proto, list))
-					}
-					if family != "ip" {
-						lines = append(lines, fmt.Sprintf("%s ip6 daddr ::1 %s dport { %s } accept", match, proto, list))
-					}
+					lines = append(lines,
+						fmt.Sprintf("%s ip daddr 127.0.0.0/8 %s dport { %s } accept", match, proto, list),
+						fmt.Sprintf("%s ip6 daddr ::1 %s dport { %s } accept", match, proto, list))
 				}
 			}
 			return lines
 		}
-		for _, line := range accepts(match, "", "tcp", "udp") {
+		for _, line := range accepts(match, "tcp", "udp") {
 			out = append(out, line+" "+comment)
 		}
 		out = append(out, match+" reject "+comment)
 		if units, _ := r.addonSocketUnits(i, a, m); len(units) > 0 {
-			out = append(out, addonUDPOutput(m.Slug, units, func(match, family string) []string { return accepts(match, family, "udp") })...)
+			out = append(out, addonUDPOutput(m.Slug, units, func(match string) []string { return accepts(match, "udp") })...)
 		}
 	}
 	return out

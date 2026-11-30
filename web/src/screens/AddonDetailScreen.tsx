@@ -681,7 +681,13 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                           addresses={loaded?.listen.addresses ?? []}
                           errors={propErrors}
                           readOnly={!canWriteConfig || saving}
-                          onChange={setPortDrafts}
+                          onChange={(next) => {
+                            // Rows after a removed one move up: their refusals no longer match their rows.
+                            if (next.length < portDrafts.length) {
+                              setPropErrors((errors) => new Map([...errors].filter(([key]) => !key.startsWith('ports'))));
+                            }
+                            setPortDrafts(next);
+                          }}
                         />
                       </>
                     )}

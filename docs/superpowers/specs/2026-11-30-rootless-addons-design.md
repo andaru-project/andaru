@@ -133,7 +133,8 @@ boot hold releases them, and safe mode stops them. Image staging pulls into the 
   management segment's addresses at 8443. Only enabled add-ons hold their ports. Ports an add-on binds itself (its
   endpoints, any unprivileged port) are not checked: Andaru cannot know them all, and a socket unit that cannot bind
   fails the apply's verification, which rolls back. Neither are port forwards or an HTTP-01 challenge's redirect of
-  port 80: they route traffic, they take no socket. A port name may not be a range's per-port variable
+  port 80: they route traffic, they take no socket. Two enabled add-ons never share a UDP port, on any places, for the inherited-UDP rule
+  below. A port name may not be a range's per-port variable
   (`rtp_10000` beside a range `rtp`).
 - **The descriptor map:** Andaru passes it to the container in the environment, since HAProxy cannot read
   `LISTEN_FDNAMES`. One variable per port, `ANDARU_PORT_<NAME>=fd@<n>`, and one per port in a range, `..._<port>`. A port
@@ -165,8 +166,11 @@ user) shows up on the host as a subordinate UID.
 - **Inherited UDP sockets:** root creates these, so their traffic carries root's UID and the `skuid` rules don't match it. An
   add-on could otherwise send datagrams through its own UDP port to a service on the box. So Andaru also refuses output from
   each of the add-on's UDP ports (by source address and port) to the box's own addresses and loopback, with the same
-  manifest exceptions. Replies to remote clients are not affected. The rule matches `meta skuid 0` and the source port, and
-  the source address for a port on an address; a port on an interface has no fixed address. In the lab (slice 2), a
+  manifest exceptions. Replies to remote clients are not affected. The rule matches `meta skuid 0` and the source port only:
+  a socket bound to an address may still send from another of the box's addresses with `IP_PKTINFO` (in the lab, a
+  datagram from a socket bound to 192.168.1.1, sent as from 127.0.0.1, reached chronyd past a rule that named the bound
+  address). The source port names the add-on, because saving refuses two add-ons the same UDP port on any places: with
+  shared ports, one add-on's exceptions let the other's datagrams through (lab, slice 2). In the lab (slice 2), a
   container sent NAT-PMP requests to miniupnpd on the box through both kinds of inherited UDP socket and was answered;
   with the rule, each send failed with `EPERM`, while DNS to the box and a datagram off the box still went through. Inherited TCP sockets only listen, and the connections they
   accept answer their own peer, so they need no rule.

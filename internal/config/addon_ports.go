@@ -205,11 +205,15 @@ func (p addonPort) binds() []portBind {
 	return out
 }
 
-// collision is where two ports collide: they share a protocol and a port, on places the kernel cannot bind both on.
-// at is the address they share, when both are on addresses.
-func collision(a, b addonPort) (at netip.Addr, ok bool) {
+// collision is where two ports collide: they share a protocol and a port, on places the kernel cannot bind both on, or
+// anywhere for UDP ports of two add-ons, as the output rule tells their datagrams apart by source port alone. at is the
+// address they share, when both are on addresses.
+func collision(a, b addonPort, sameAddon bool) (at netip.Addr, ok bool) {
 	if a.Protocol != b.Protocol || a.Port > b.last() || b.Port > a.last() {
 		return netip.Addr{}, false
+	}
+	if a.Protocol == "udp" && !sameAddon {
+		return netip.Addr{}, true
 	}
 	for _, x := range a.binds() {
 		for _, y := range b.binds() {
@@ -273,12 +277,11 @@ func validateAddonPortConflicts(d *declaration, bad func(string, string)) {
 			cur := held{i, j, port}
 			if msg := hostConflict(listeners, port); msg != "" {
 				report(cur, msg)
-			} else {
-				for _, h := range seen {
-					if at, ok := collision(h.port, port); ok {
-						report(cur, takenBy(cur, h, at))
-						report(h, takenBy(h, cur, at))
-					}
+			}
+			for _, h := range seen {
+				if at, ok := collision(h.port, port, h.addon == i); ok {
+					report(cur, takenBy(cur, h, at))
+					report(h, takenBy(h, cur, at))
 				}
 			}
 			seen = append(seen, cur)

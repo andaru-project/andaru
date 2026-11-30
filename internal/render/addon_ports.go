@@ -219,44 +219,29 @@ func (r *renderer) renderAddonSockets(m *addon.Manifest, units []addonSocketUnit
 func addonServiceName(slug string) string { return "andaru-addon-" + slug + ".service" }
 
 // addonUDPOutput keeps an add-on's inherited UDP sockets, which root opened and so no skuid rule matches, off the box:
-// a datagram from one of its UDP ports (on its address, or on any address for a port on an interface) to the box's own
-// addresses, loopback, broadcast or multicast is refused, with the add-on's own exceptions. Replies are untouched.
-// shortcut: a port on an interface is matched by source port alone, so two add-ons with the same UDP port on different
-// interfaces share each other's exceptions; match the interface's addresses if that ever matters.
-func addonUDPOutput(slug string, units []addonSocketUnit, accepts func(match, family string) []string) []string {
-	type source struct{ match, family string }
-	byAddr := map[source][]int{}
-	var order []source
+// a datagram from one of its UDP ports to the box's own addresses, loopback, broadcast or multicast is refused, with
+// the add-on's own exceptions. Replies are untouched. The source port alone names the add-on: a socket bound to an
+// address may send from another (IP_PKTINFO), and no other socket holds the port, since saving refuses an add-on a UDP
+// port that the box's services or another add-on take on any place.
+func addonUDPOutput(slug string, units []addonSocketUnit, accepts func(match string) []string) []string {
+	var ports []int
 	for _, u := range units {
 		for _, s := range u.sockets {
-			if s.protocol != "udp" {
-				continue
+			if s.protocol == "udp" {
+				ports = append(ports, s.port)
 			}
-			key := source{}
-			if s.address.IsValid() {
-				key.family = "ip"
-				if s.address.Is6() {
-					key.family = "ip6"
-				}
-				key.match = key.family + " saddr " + s.address.String() + " "
-			}
-			if _, seen := byAddr[key]; !seen {
-				order = append(order, key)
-			}
-			byAddr[key] = append(byAddr[key], s.port)
 		}
 	}
-	var out []string
+	if len(ports) == 0 {
+		return nil
+	}
 	comment := fmt.Sprintf("comment %q", "addon "+slug+" ports")
-	for _, key := range order {
-		match := fmt.Sprintf("meta skuid 0 %sudp sport { %s } ct state new fib daddr type { local, broadcast, multicast }", key.match, portSpans(byAddr[key]))
-		out = append(out, match+" udp dport 53 accept "+comment)
-		for _, line := range accepts(match, key.family) {
-			out = append(out, line+" "+comment)
-		}
-		out = append(out, match+" reject "+comment)
+	match := fmt.Sprintf("meta skuid 0 udp sport { %s } ct state new fib daddr type { local, broadcast, multicast }", portSpans(ports))
+	out := []string{match + " udp dport 53 accept " + comment}
+	for _, line := range accepts(match) {
+		out = append(out, line+" "+comment)
 	}
-	return out
+	return append(out, match+" reject "+comment)
 }
 
 // portSpans is ports as an nft set's elements, sorted, with each run of consecutive ports as one range.

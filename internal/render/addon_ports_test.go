@@ -121,19 +121,19 @@ func TestRenderAddonPorts(t *testing.T) {
 	// The add-on's UDP ports may not send to the box, with the add-on's own exceptions.
 	nft := byPath[nftPath].Content
 	for _, want := range []string{
-		`meta skuid 0 udp sport { 443 } ct state new fib daddr type { local, broadcast, multicast } udp dport 53 accept comment "addon proxy ports"`,
-		`meta skuid 0 udp sport { 443 } ct state new fib daddr type { local, broadcast, multicast } udp dport { 5353 } accept comment "addon proxy ports"`,
-		`meta skuid 0 udp sport { 443 } ct state new fib daddr type { local, broadcast, multicast } reject comment "addon proxy ports"`,
-		`meta skuid 0 ip saddr 203.0.113.9 udp sport { 10000-10001 } ct state new fib daddr type { local, broadcast, multicast } reject comment "addon proxy ports"`,
-		`meta skuid 0 ip saddr 203.0.113.9 udp sport { 10000-10001 } ct state new fib daddr type { local, broadcast, multicast } ip daddr 127.0.0.0/8 udp dport { 8125 } accept comment "addon proxy ports"`,
-		`meta skuid 0 udp sport { 443 } ct state new fib daddr type { local, broadcast, multicast } ip6 daddr ::1 udp dport { 8125 } accept comment "addon proxy ports"`,
+		`meta skuid 0 udp sport { 443, 10000-10001 } ct state new fib daddr type { local, broadcast, multicast } udp dport 53 accept comment "addon proxy ports"`,
+		`meta skuid 0 udp sport { 443, 10000-10001 } ct state new fib daddr type { local, broadcast, multicast } udp dport { 5353 } accept comment "addon proxy ports"`,
+		`meta skuid 0 udp sport { 443, 10000-10001 } ct state new fib daddr type { local, broadcast, multicast } ip daddr 127.0.0.0/8 udp dport { 8125 } accept comment "addon proxy ports"`,
+		`meta skuid 0 udp sport { 443, 10000-10001 } ct state new fib daddr type { local, broadcast, multicast } ip6 daddr ::1 udp dport { 8125 } accept comment "addon proxy ports"`,
+		`meta skuid 0 udp sport { 443, 10000-10001 } ct state new fib daddr type { local, broadcast, multicast } reject comment "addon proxy ports"`,
 	} {
 		if !strings.Contains(nft, want) {
 			t.Errorf("nft lacks %s", want)
 		}
 	}
-	if strings.Contains(nft, "ip saddr 203.0.113.9 udp sport { 10000-10001 } ct state new fib daddr type { local, broadcast, multicast } ip6") {
-		t.Error("an IPv4 source got an IPv6 loopback exception")
+	// A socket bound to an address may send from another (IP_PKTINFO), so the rule never names the source address.
+	if strings.Contains(nft, "saddr 203.0.113.9") {
+		t.Error("the UDP rule names a source address")
 	}
 	if strings.Contains(nft, "sport { 9443 }") || strings.Contains(nft, "ip6 saddr 2001:db8::5 udp") {
 		t.Error("a TCP port got a UDP rule")
