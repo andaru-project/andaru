@@ -249,6 +249,12 @@ func TestDDNSUpdateNow(t *testing.T) {
 	if len(b.take()) != 0 {
 		t.Fatal("update now not limited")
 	}
+	// A clock that moves between reads still refuses an ask a moment before the ten seconds end, with a wait.
+	b.now = b.now.Add(5*time.Second - time.Nanosecond)
+	c.now = func() time.Time { t := b.now; b.now = b.now.Add(time.Nanosecond); return t }
+	if ok, wait, _ := c.updateNow(context.Background(), "ddn_a"); !ok || wait < time.Second {
+		t.Fatalf("at the boundary: %v %s", ok, wait)
+	}
 }
 
 func TestDDNSAnUnansweredJobCountsAsAFailure(t *testing.T) {

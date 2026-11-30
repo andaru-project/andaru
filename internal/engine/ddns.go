@@ -638,10 +638,12 @@ func (c *ddnsCoordinator) updateNow(ctx context.Context, id string) (ok bool, wa
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.load()
-	if last, ok := c.asked[id]; ok && c.now().Sub(last) < ddnsNowEvery {
-		return true, ddnsNowEvery - c.now().Sub(last), nil
+	now := c.now()
+	if last, ok := c.asked[id]; ok && now.Sub(last) < ddnsNowEvery {
+		// At least a second, so a refusal never rounds to no wait.
+		return true, max(ddnsNowEvery-now.Sub(last), time.Second), nil
 	}
-	c.asked[id] = c.now()
+	c.asked[id] = now
 	c.forced[id] = true
 	if st := c.state.Entries[id]; st != nil {
 		st.Held, st.NextTry = false, time.Time{}
