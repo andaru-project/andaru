@@ -116,3 +116,24 @@ it('moves the errors on rows with the rows, drops a deleted row\'s, and marks th
   expect(isNewErrors(moved)).toBe(false);
   expect(errorsFollowingRows(errors, '/b', rows, [rows[1], rows[0], rows[2]]).get('/b')).toBe('list');
 });
+
+it('sends a reference key as the row has it, spaces and all', () => {
+  const props = [
+    { name: 'pools', type: 'object-list' as const, title: 'Pools', key: 'name', items: [{ name: 'name', type: 'string' as const, required: true, title: 'Name' }] },
+    { name: 'pool', type: 'reference' as const, list: '/pools', title: 'Pool' },
+  ];
+  const saved = { pools: [{ name: ' app ' }], pool: ' app ' };
+  expect(buildSettingsPayload(props, initialPropertyDraft(props, saved)).settings).toEqual(saved);
+});
+
+it('offers no key of a list its condition hides, since the engine drops that list', () => {
+  const props = [
+    { name: 'pooled', type: 'boolean' as const, title: 'Pooled' },
+    { name: 'pools', type: 'object-list' as const, title: 'Pools', key: 'name', visibleWhen: { property: 'pooled', in: ['true'] }, items: [{ name: 'name', type: 'string' as const, required: true, title: 'Name' }] },
+    { name: 'pool', type: 'reference' as const, list: '/pools', title: 'Pool' },
+  ];
+  const draft = initialPropertyDraft(props, { pooled: true, pools: [{ name: 'a' }] });
+  expect(referenceOptions(props[2], props, draft.values)).toEqual(['a']);
+  draft.values.pooled = false;
+  expect(referenceOptions(props[2], props, draft.values)).toEqual([]);
+});

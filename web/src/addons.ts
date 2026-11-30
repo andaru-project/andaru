@@ -161,7 +161,8 @@ export function referencedList(prop: AddonProperty, rootProperties: AddonPropert
 }
 
 // referenceOptions are the keys a reference may name: the referenced list's current rows, unsaved ones too,
-// narrowed by where. A row whose where field is hidden has no value for it, as the engine sees it.
+// narrowed by where. As the engine sees them, a hidden list has no rows, and a row whose where field is hidden has no
+// value for it.
 export function referenceOptions(
   prop: AddonProperty,
   rootProperties: AddonProperty[],
@@ -170,7 +171,7 @@ export function referenceOptions(
   const list = referencedList(prop, rootProperties);
   const key = list?.key;
   const rows = list ? rootValues[list.name] : undefined;
-  if (!key || !Array.isArray(rows)) return [];
+  if (!key || !Array.isArray(rows) || !propertyVisible(list, rootValues)) return [];
   const where = prop.where;
   const whereItem = where ? list.items?.find((item) => item.name === where.property) : undefined;
   const keys = (rows as AddonRowDraft[])
@@ -320,10 +321,15 @@ function payloadValues(
         break;
       }
       case 'zone-reference':
-      case 'certificate-reference':
-      case 'reference': {
+      case 'certificate-reference': {
         const id = typeof values[prop.name] === 'string' ? (values[prop.name] as string).trim() : '';
         if (id) settings[prop.name] = id;
+        break;
+      }
+      case 'reference': {
+        // A row key is matched exactly, spaces included: it is sent as chosen.
+        const key = typeof values[prop.name] === 'string' ? (values[prop.name] as string) : '';
+        if (key) settings[prop.name] = key;
         break;
       }
       case 'object-list': {
