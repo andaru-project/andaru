@@ -79,7 +79,7 @@ func validateAddonPortShapes(d *declaration, i int, bad func(string, string)) {
 		if port.Port < 1 || port.Port > 65535 {
 			bad(p+"/port", "Expected a port from 1 to 65535.")
 		} else if port.LastPort != 0 && (port.LastPort <= port.Port || port.LastPort > 65535 || port.LastPort-port.Port+1 > addon.MaxPortRange) {
-			bad(p+"/lastPort", fmt.Sprintf("A range ends above its first port, at 65535 at most, and holds at most %d ports.", addon.MaxPortRange))
+			bad(p+"/lastPort", fmt.Sprintf("The last port must be above the first, at most 65535, with at most %d ports in the range.", addon.MaxPortRange))
 		}
 		switch {
 		case len(port.Interfaces) == 0 && len(port.Addresses) == 0:
@@ -281,7 +281,11 @@ func validateAddonPortsAgainstManifest(m *addon.Manifest, a *addonConfig, p stri
 			missing = append(missing, f.Name)
 		}
 	}
-	if len(missing) > 0 {
-		bad(p+"/ports", fmt.Sprintf("Choose where port %s listens.", strings.Join(missing, ", ")))
+	switch len(missing) {
+	case 0:
+	case 1:
+		bad(p+"/ports", fmt.Sprintf("Choose where port %s listens.", missing[0]))
+	default:
+		bad(p+"/ports", fmt.Sprintf("Choose where ports %s listen.", strings.Join(missing, ", ")))
 	}
 }

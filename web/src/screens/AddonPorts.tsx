@@ -97,7 +97,6 @@ export function AddonPortsEditor({ spec, drafts, interfaces, addresses, errors, 
               )}
               <MultiSelect
                 label="Listens on"
-                description="Interfaces, or addresses of this firewall"
                 required
                 searchable
                 data={choices}
