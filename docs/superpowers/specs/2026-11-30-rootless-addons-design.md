@@ -247,7 +247,8 @@ manifest declares no reload command, and nothing is run in the container.
     them before the reload (a crash restarts it). The mark stays until a reload succeeds. If Andaru stops before then,
     the next rollback reloads it, or restarts it if that fails. A mark from files that are neither those replaced nor
     those coming, as after a fallback to another generation, restarts the add-on.
-- **The certificate swap** keeps working as before: renewals arrive on the bus, and the add-on swaps them live.
+- **Certificate renewals** arrive on the bus, and the add-on's event handler acts on them: HAProxy's reloads
+  ([add-on scripts](2026-11-30-addon-scripts-design.md), "HAProxy").
 
 ## HAProxy
 
@@ -255,9 +256,12 @@ manifest declares no reload command, and nothing is run in the container.
   capabilities and no `NET_BIND_SERVICE`.
 - **Ports:** the manifest declares none of its own and sets `userDefined: true`. The settings page lists the add-on's ports
   next to the frontends.
-- **Binds:** a frontend's `binds` becomes a list of port references (`reference` to the add-on's ports), in place of an
-  address and port typed in. The generator writes `bind fd@<n>`, or `quic+fd@<n>` for a UDP port, from
-  `ANDARU_PORT_<NAME>`.
+- **Binds:** a frontend's `binds` becomes a list of the add-on's ports by name, in place of an address and port typed in.
+  Each bind is a row with `port`, the port's name, and its `custom` options. A `reference` names only rows of a settings
+  list, and the ports are not one, so `port` is a string with the port name's pattern; render refuses a name that is
+  not one of `ctx.ports`, at the bind's `port`. It writes
+  `bind fd@<n>`, or `quic+fd@<n>` for a UDP port, from the port's descriptors (`ctx.ports[].fd`, as
+  `ANDARU_PORT_<NAME>`). A UDP port serves HTTP/3, on an `https` frontend only.
 - **QUIC:** the default configuration sets `tune.quic.socket-owner listener`, since an unprivileged HAProxy shares the
   inherited UDP socket. HTTP/3 has a short gap on each reload. TCP has none.
 - **Reload:** the add-on's `reload` handler returns `socket("master", "reload")` and checks the master's answer

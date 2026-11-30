@@ -157,10 +157,13 @@ last render.
   - `bind fd@N` and `quic+fd@N` from `ctx.ports`.
 
   Its condition catalog moves to `data/conditions.json`.
-- **Certificates:** `on_event` for `certificate/renewed` returns `socket("admin", "set ssl cert …")`,
-  `socket("admin", "commit ssl cert …")` and `expect(contains="Success")`.
-- **Reload:** `reload` returns `socket("master", "reload")` and checks the master's answer. The master holds the inherited
-  sockets, so it is the one that can load the new configuration.
+- **Certificates:** `on_event` for `certificate/renewed`, on a certificate the settings name, reloads HAProxy as `reload`
+  does: the new workers read the renewed files, and open connections finish on the old ones. A live swap
+  (`set ssl cert`, then `commit ssl cert`) is not possible from a script: `set ssl cert` takes the certificate's PEM,
+  key included, which a script never sees and HAProxy cannot read from a file on the runtime API.
+- **Reload:** `reload` returns `socket("master", "reload\n")` and `expect(contains="Success=1")`: the master answers
+  `Success=0` with HAProxy's messages when it refuses the configuration, and keeps the old workers. The master holds the
+  inherited sockets, so it is the one that can load the new configuration. The add-on declares only that socket.
 - **Tests:** the generator's golden configurations and hostile-input cases become `*_test.star` files.
   - CI runs them, then checks each golden configuration with `haproxy -c` in the official image, with dummy listeners in
     place of the `fd@` binds.
@@ -195,7 +198,7 @@ last render.
 2. **HAProxy** (addons): the Starlark port, `data/conditions.json`, tests and CI, the manifest, and the retirement of the
    image.
 3. **Lab:**
-   - render, reload, certificate swap and a failed reload on a nightly;
+   - render, reload, the reload on a certificate renewal and a failed reload on a nightly;
    - the sandbox checks on the box;
    - render time for a large configuration.
 
