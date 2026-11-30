@@ -14,12 +14,11 @@ import (
 )
 
 type addonPort struct {
-	Name       string   `json:"name"`
-	Protocol   string   `json:"protocol"`
-	Port       int      `json:"port"`
-	LastPort   int      `json:"lastPort"`
-	Interfaces []string `json:"interfaces"`
-	Addresses  []string `json:"addresses"`
+	Name     string   `json:"name"`
+	Protocol string   `json:"protocol"`
+	Port     int      `json:"port"`
+	LastPort int      `json:"lastPort"`
+	Listen   []string `json:"listen"`
 }
 
 // last is the port's last port: LastPort for a range, else Port.
@@ -80,6 +79,14 @@ func (r *renderer) listenDevices() map[string]string {
 // are the ports it could not lay out.
 func (r *renderer) addonSocketUnits(idx int, a addonEntry, m *addon.Manifest) (units []addonSocketUnit, problems []Finding) {
 	devices := r.listenDevices()
+	vips := map[string]netip.Addr{}
+	for _, v := range r.d.VirtualAddresses {
+		if p, err := netip.ParsePrefix(v.Address); err == nil && p.IsSingleIP() && v.held() {
+			vips[v.ID] = p.Addr()
+		} else if a, err := netip.ParseAddr(v.Address); err == nil && v.held() {
+			vips[v.ID] = a
+		}
+	}
 	addresses := addonSocketUnit{}
 	byDevice := map[string]*addonSocketUnit{}
 	for j, port := range a.Ports {
@@ -97,19 +104,20 @@ func (r *renderer) addonSocketUnits(idx int, a addonEntry, m *addon.Manifest) (u
 			continue
 		}
 		for n := port.Port; n <= port.last(); n++ {
-			for _, raw := range port.Addresses {
-				addr, err := netip.ParseAddr(raw)
-				if err != nil {
-					problems = append(problems, Finding{"error", "ADDON_PORT_INVALID", p + "/addresses", "Invalid address " + raw + "."})
+			for k, place := range port.Listen {
+				// A virtual address by its ID, at its current address; an address as written; else an interface.
+				addr, err := netip.ParseAddr(place)
+				if v, ok := vips[place]; ok {
+					addr, err = v, nil
+				}
+				if err == nil {
+					addresses.sockets = append(addresses.sockets, addonSocket{name: port.Name, protocol: port.Protocol, port: n, address: addr})
 					continue
 				}
-				addresses.sockets = append(addresses.sockets, addonSocket{name: port.Name, protocol: port.Protocol, port: n, address: addr})
-			}
-			for k, id := range port.Interfaces {
-				dev, found := devices[id]
+				dev, found := devices[place]
 				if !found || !socketDevice.MatchString(dev) {
 					if n == port.Port {
-						problems = append(problems, Finding{"error", "ADDON_PORT_UNAVAILABLE", fmt.Sprintf("%s/interfaces/%d", p, k), "Interface " + id + " is unavailable; enable it or choose another."})
+						problems = append(problems, Finding{"error", "ADDON_PORT_UNAVAILABLE", fmt.Sprintf("%s/listen/%d", p, k), place + " is unavailable; enable it or choose another place."})
 					}
 					continue
 				}

@@ -17,43 +17,56 @@ const maxAddonSockets = 512
 func (p addonPort) last() int { return max(p.Port, p.LastPort) }
 
 // sockets is how many sockets the port takes.
-func (p addonPort) sockets() int { return (p.last() - p.Port + 1) * (len(p.Interfaces) + len(p.Addresses)) }
+func (p addonPort) sockets() int { return (p.last() - p.Port + 1) * len(p.Listen) }
 
-// addonListenInterfaces are what an add-on's port may listen on by interface, by whether they are up: segments, and
-// WireGuard interfaces, which only an enabled one is.
-func addonListenInterfaces(d *declaration) map[string]bool {
-	ids := map[string]bool{}
-	for _, s := range d.Segments {
-		ids[s.ID] = true
-	}
-	for _, w := range d.VPN.WireGuard {
-		ids[w.ID] = w.Enabled
-	}
-	return ids
+// portBind is where one socket listens: on an interface (a socket bound to it, on every address), or on one address.
+type portBind struct {
+	iface string
+	addr  netip.Addr
 }
 
-// firewallAddresses are the firewall's own addresses an add-on's port may listen on: the segments' and WireGuard
-// interfaces' static addresses, and the virtual addresses it holds.
-func firewallAddresses(d *declaration) map[netip.Addr]bool {
-	own := map[netip.Addr]bool{}
+// listenIndex is what an add-on's port may listen on: by ID, segments and WireGuard interfaces (down for a disabled
+// WireGuard interface) and the virtual addresses the firewall holds as single addresses; as written, the segments' and
+// WireGuard interfaces' own static addresses.
+type listenIndex struct {
+	ids  map[string]portBind
+	down map[string]bool
+	own  map[netip.Addr]bool
+}
+
+func newListenIndex(d *declaration) listenIndex {
+	x := listenIndex{ids: map[string]portBind{}, down: map[string]bool{}, own: map[netip.Addr]bool{}}
 	for _, s := range d.Segments {
+		x.ids[s.ID] = portBind{iface: s.ID}
 		for _, p := range staticPrefixes(s) {
-			own[p.Addr()] = true
+			x.own[p.Addr()] = true
 		}
 	}
 	for _, w := range d.VPN.WireGuard {
+		x.ids[w.ID], x.down[w.ID] = portBind{iface: w.ID}, !w.Enabled
 		for _, raw := range w.Addresses {
 			if p, err := netip.ParsePrefix(raw); err == nil {
-				own[p.Addr()] = true
+				x.own[p.Addr()] = true
 			}
 		}
 	}
 	for _, v := range d.VirtualAddresses {
 		if p, ok := vipPrefix(v); ok && v.held() && p.IsSingleIP() {
-			own[p.Addr()] = true
+			x.ids[v.ID] = portBind{addr: p.Addr()}
 		}
 	}
-	return own
+	return x
+}
+
+// bind is where a listen place puts a socket, if it names one.
+func (x listenIndex) bind(place string) (portBind, bool) {
+	if b, ok := x.ids[place]; ok {
+		return b, true
+	}
+	if a, err := netip.ParseAddr(place); err == nil && x.own[a] {
+		return portBind{addr: a}, true
+	}
+	return portBind{}, false
 }
 
 // validateAddonPortShapes checks add-on i's ports on their own: name, protocol, range, and places.
@@ -62,7 +75,7 @@ func validateAddonPortShapes(d *declaration, i int, bad func(string, string)) {
 	if len(a.Ports) == 0 {
 		return
 	}
-	ifaces, own := addonListenInterfaces(d), firewallAddresses(d)
+	places := newListenIndex(d)
 	names, sockets := map[string]bool{}, 0
 	for j, port := range a.Ports {
 		p := fmt.Sprintf("/addons/%d/ports/%d", i, j)
@@ -88,30 +101,22 @@ func validateAddonPortShapes(d *declaration, i int, bad func(string, string)) {
 		} else if port.LastPort != 0 && (port.LastPort <= port.Port || port.LastPort > 65535 || port.LastPort-port.Port+1 > addon.MaxPortRange) {
 			bad(p+"/lastPort", fmt.Sprintf("The last port must be above the first, at most 65535, with at most %d ports in the range.", addon.MaxPortRange))
 		}
-		switch {
-		case len(port.Interfaces) == 0 && len(port.Addresses) == 0:
-			bad(p, "Choose the interfaces or the addresses this port listens on.")
-		case len(port.Interfaces) > 0 && len(port.Addresses) > 0:
-			// A socket on an interface takes the port from every address, so the two would collide.
-			bad(p, "A port listens on interfaces or on addresses, not both.")
+		if len(port.Listen) == 0 {
+			bad(p, "Choose where this port listens.")
 		}
-		for k, id := range port.Interfaces {
-			// A disabled add-on may keep a port on a disabled WireGuard interface; an enabled one needs it up.
-			if up, known := ifaces[id]; !known || !up && a.Enabled {
-				bad(fmt.Sprintf("%s/interfaces/%d", p, k), "Expected a segment or an enabled WireGuard interface.")
-			} else if slices.Contains(port.Interfaces[:k], id) {
-				bad(fmt.Sprintf("%s/interfaces/%d", p, k), "This interface is listed twice.")
-			}
-		}
-		var addrs []netip.Addr
-		for k, raw := range port.Addresses {
-			// As typed, like the segment's address it names: render parses it.
-			if a, err := netip.ParseAddr(raw); err != nil || !own[a] {
-				bad(fmt.Sprintf("%s/addresses/%d", p, k), "Expected an address of this firewall.")
-			} else if slices.Contains(addrs, a) {
-				bad(fmt.Sprintf("%s/addresses/%d", p, k), "This address is listed twice.")
-			} else {
-				addrs = append(addrs, a)
+		var binds []portBind
+		for k, place := range port.Listen {
+			lp := fmt.Sprintf("%s/listen/%d", p, k)
+			b, ok := places.bind(place)
+			switch {
+			case !ok:
+				bad(lp, "Expected a segment, a WireGuard interface, a virtual address or an address of this firewall.")
+			case places.down[place] && a.Enabled: // a disabled add-on may keep it
+				bad(lp, "This WireGuard interface is disabled.")
+			case slices.Contains(binds, b):
+				bad(lp, "This place is listed twice.")
+			default:
+				binds = append(binds, b)
 			}
 		}
 		if port.Port >= 1 && port.last() <= 65535 {
@@ -173,114 +178,36 @@ func hostListeners(d *declaration) []hostListener {
 	return out
 }
 
-// portBind is where one socket listens: on an interface (a socket bound to it, on every address), or on one address.
-type portBind struct {
-	iface string
-	addr  netip.Addr
-}
-
-// collides reports whether two sockets on one port and protocol cannot both bind: the kernel lets a socket bound to an
-// interface take the port only where no other socket, on any address, holds it unless that one is bound to another
-// interface.
-func (b portBind) collides(o portBind) bool {
-	switch {
-	case b.iface != "" && o.iface != "":
-		return b.iface == o.iface
-	case b.iface != "" || o.iface != "":
-		return true
-	}
-	return b.addr == o.addr
-}
-
-func (p addonPort) binds() []portBind {
-	var out []portBind
-	for _, id := range p.Interfaces {
-		out = append(out, portBind{iface: id})
-	}
-	for _, raw := range p.Addresses {
-		if a, err := netip.ParseAddr(raw); err == nil {
-			out = append(out, portBind{addr: a})
-		}
-	}
-	return out
-}
-
-// collision is where two ports collide: they share a protocol and a port, on places the kernel cannot bind both on.
-// at is the address they share, when both are on addresses.
-func collision(a, b addonPort) (at netip.Addr, ok bool) {
-	if a.Protocol != b.Protocol || a.Port > b.last() || b.Port > a.last() {
-		return netip.Addr{}, false
-	}
-	for _, x := range a.binds() {
-		for _, y := range b.binds() {
-			if x.collides(y) {
-				if x.iface != "" || y.iface != "" {
-					return netip.Addr{}, true
-				}
-				return x.addr, true
-			}
-		}
-	}
-	return netip.Addr{}, false
-}
-
-// hostConflict is the firewall's own service a port collides with, or "".
-func hostConflict(listeners []hostListener, port addonPort) string {
+// hostConflict is the firewall's own service a port collides with, or "". A socket bound to an interface takes the
+// port on every address, so it collides with any of them; one on an address, with a service on every address or on
+// that one.
+func hostConflict(listeners []hostListener, port addonPort, places listenIndex) string {
 	for _, l := range listeners {
 		if l.protocol != port.Protocol || l.port < port.Port || l.port > port.last() {
 			continue
 		}
-		if l.addrs == nil || slices.ContainsFunc(port.binds(), func(b portBind) bool { return b.iface != "" || slices.Contains(l.addrs, b.addr) }) {
+		if l.addrs == nil || slices.ContainsFunc(port.Listen, func(place string) bool {
+			b, ok := places.bind(place)
+			return ok && (b.iface != "" || slices.Contains(l.addrs, b.addr))
+		}) {
 			return fmt.Sprintf("Port %d/%s is taken by %s.", l.port, port.Protocol, l.what)
 		}
 	}
 	return ""
 }
 
-// validateAddonPortConflicts refuses a port of an enabled add-on that the firewall's own services take, and both ports
-// when two enabled add-ons, or one twice, take a port on places that collide: whichever entry is saved hears of it.
+// validateAddonPortConflicts refuses a port of an enabled add-on that the firewall's own services take. Add-ons' ports
+// clashing with each other are the kernel's to refuse: the socket unit fails, and with it the apply.
 func validateAddonPortConflicts(d *declaration, bad func(string, string)) {
-	type held struct {
-		addon, index int
-		port         addonPort
-	}
-	path := func(h held) string { return fmt.Sprintf("/addons/%d/ports/%d/port", h.addon, h.index) }
-	// takenBy says, on a's port, that b's port takes it.
-	takenBy := func(a, b held, at netip.Addr) string {
-		msg := fmt.Sprintf("Port %d/%s is taken", max(a.port.Port, b.port.Port), a.port.Protocol)
-		if at.IsValid() {
-			msg += " on " + at.String()
-		}
-		if a.addon == b.addon {
-			return fmt.Sprintf("%s by port %s of this add-on.", msg, b.port.Name)
-		}
-		return fmt.Sprintf("%s by port %s of %s.", msg, b.port.Name, d.Addons[b.addon].ID)
-	}
-	var seen []held
-	reported := map[string]bool{}
-	report := func(h held, msg string) {
-		if !reported[path(h)] {
-			reported[path(h)] = true
-			bad(path(h), msg)
-		}
-	}
-	listeners := hostListeners(d)
+	listeners, places := hostListeners(d), newListenIndex(d)
 	for i, a := range d.Addons {
 		if !a.Enabled || !a.installed() {
 			continue
 		}
 		for j, port := range a.Ports {
-			cur := held{i, j, port}
-			if msg := hostConflict(listeners, port); msg != "" {
-				report(cur, msg)
+			if msg := hostConflict(listeners, port, places); msg != "" {
+				bad(fmt.Sprintf("/addons/%d/ports/%d/port", i, j), msg)
 			}
-			for _, h := range seen {
-				if at, ok := collision(h.port, port); ok {
-					report(cur, takenBy(cur, h, at))
-					report(h, takenBy(h, cur, at))
-				}
-			}
-			seen = append(seen, cur)
 		}
 	}
 }

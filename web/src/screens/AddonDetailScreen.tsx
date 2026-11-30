@@ -29,7 +29,7 @@ import {
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
 import { formatSafeModeReasons } from './SystemWidget';
 import { AddonPropertyForm } from './AddonPropertyForm';
-import { buildPortsPayload, initialPortDrafts, listenChoices, portErrorPointer, withoutRow, type PortChoice, type PortDraft } from '../addonPorts';
+import { buildPortsPayload, initialPortDrafts, listenChoices, portErrorPointer, withoutRow, type PortChoiceGroup, type PortDraft } from '../addonPorts';
 import { AddonPortsEditor } from './AddonPorts';
 import { AddonIcon } from './AddonIcon';
 import { AddonReleaseNotes } from './AddonReleaseNotes';
@@ -63,7 +63,7 @@ interface LoadedAddonDetail {
   zones: Zone[];
   certificates: PKICertificate[];
   // What its ports may listen on, when its manifest has ports.
-  listen: { interfaces: PortChoice[]; addresses: PortChoice[] };
+  listen: PortChoiceGroup[];
 }
 
 const busGrantOptions = [
@@ -95,7 +95,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   const load = useCallback(async (): Promise<LoadedAddonDetail> => {
     const detail = await api.addon(slug);
     if (!canReadConfig) {
-      return { detail, zones: [], certificates: [], listen: { interfaces: [], addresses: [] } };
+      return { detail, zones: [], certificates: [], listen: [] };
     }
     const needsCerts = [...(detail.manifest.properties ?? []), ...(detail.update?.manifest?.properties ?? [])]
       .some((prop) => prop.type === 'certificate-reference');
@@ -677,8 +677,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                         <AddonPortsEditor
                           spec={manifest.ports}
                           drafts={portDrafts}
-                          interfaces={loaded?.listen.interfaces ?? []}
-                          addresses={loaded?.listen.addresses ?? []}
+                          choices={loaded?.listen ?? []}
                           errors={propErrors}
                           readOnly={!canWriteConfig || saving}
                           onChange={(next) => {

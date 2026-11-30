@@ -226,3 +226,30 @@ func TestVerifyAddonWaitingForItsInterface(t *testing.T) {
 		}
 	}
 }
+
+// A port another add-on already holds fails the socket unit (the kernel refuses the bind) and leaves the service
+// inactive: verification says which socket unit and why, without waiting out its budget.
+func TestVerifyAddonReportsTheSocketThatCouldNotBind(t *testing.T) {
+	next := []placed{
+		{path: "/run/systemd/system/andaru-addon-proxy.service", data: []byte("[Service]\n")},
+		{path: portsSocket, data: []byte("[Socket]\nListenStream=192.168.1.1:443\n")},
+	}
+	r := Realizer{
+		StateDir: t.TempDir(), Root: t.TempDir(), VerifyWait: 5 * time.Second, Poll: 10 * time.Millisecond,
+		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+			switch {
+			case filepath.Base(name) == "journalctl":
+				return []byte("andaru-addon-proxy.socket: Failed to create listening socket (192.168.1.1:443): Address already in use\n" +
+					"andaru-addon-proxy.socket: Failed with result 'resources'.\n"), nil
+			case strings.HasSuffix(args[len(args)-1], ".socket"):
+				return []byte("failed\n"), nil
+			}
+			return []byte("inactive\n"), nil
+		},
+	}
+	start := time.Now()
+	reason := r.verifyAddons(t.Context(), next)
+	if !strings.Contains(reason, "andaru-addon-proxy.socket: Failed to create listening socket (192.168.1.1:443): Address already in use") || time.Since(start) > 2*time.Second {
+		t.Fatalf("reason %q after %s", reason, time.Since(start))
+	}
+}

@@ -74,8 +74,7 @@
         "protocol": { "type": "string" },
         "port": { "type": "integer" },
         "lastPort": { "type": "integer" },
-        "interfaces": { "type": "array", "maxItems": 16, "items": { "type": "string", "maxLength": 64 } },
-        "addresses": { "type": "array", "maxItems": 16, "items": { "type": "string", "maxLength": 64 } }
+        "listen": { "type": "array", "maxItems": 32, "items": { "type": "string", "maxLength": 64 } }
       },
       "required": ["name", "protocol", "port"],
       "additionalProperties": false

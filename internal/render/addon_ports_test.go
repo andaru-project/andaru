@@ -11,9 +11,13 @@ import (
 	"github.com/andaru-project/andaru/internal/host"
 )
 
-// portsFixture renders the rootless add-on with a fixed port and ports of the administrator's: on addresses, and on
-// the LAN and WAN interfaces.
-func portsFixture(t *testing.T, ports string) Result {
+// portsFixture renders the rootless add-on with a fixed port and ports of the administrator's: on addresses, on a
+// virtual address (vip_1, at 203.0.113.9 unless vip says otherwise), and on the LAN and WAN interfaces.
+func portsFixture(t *testing.T, ports string, vip ...string) Result {
+	vipAddress := "203.0.113.9"
+	if len(vip) > 0 {
+		vipAddress = vip[0]
+	}
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "proxy"), 0o755); err != nil {
@@ -40,6 +44,7 @@ func portsFixture(t *testing.T, ports string) Result {
 			"segments": [{"id":"seg_lan","link":"lnk_lan","zone":"zon_lan","addressing":{"ipv4":{"mode":"static","addresses":["10.0.0.1/24"]},"ipv6":{"mode":"none"}}},
 				{"id":"seg_wan","link":"lnk_wan","zone":"zon_wan","addressing":{"ipv4":{"mode":"static","addresses":["203.0.113.5/24"]},"ipv6":{"mode":"static","addresses":["2001:db8::5/64"]}}}],
 			"zones": [{"id":"zon_lan"},{"id":"zon_wan"}],
+			"virtualAddresses": [{"id":"vip_1","kind":"address","address":"` + vipAddress + `","segment":"seg_wan"}],
 			"management": {"segment":"seg_lan"},
 			"addons": [{"id":"org.andaru.proxy","enabled":true,"settings":{"token":{"secret":"token"}},
 				"busGrants":{"publish":{"notification/addon.proxy":"granted"}},
@@ -60,10 +65,10 @@ func portsFixture(t *testing.T, ports string) Result {
 }
 
 const testPorts = `[
-	{"name":"admin","protocol":"tcp","port":9443,"interfaces":["seg_lan"]},
-	{"name":"https","protocol":"tcp","port":443,"addresses":["203.0.113.5","2001:db8::5"]},
-	{"name":"quic","protocol":"udp","port":443,"interfaces":["seg_wan","seg_lan"]},
-	{"name":"rtp","protocol":"udp","port":10000,"lastPort":10001,"addresses":["203.0.113.9"]}
+	{"name":"admin","protocol":"tcp","port":9443,"listen":["seg_lan"]},
+	{"name":"https","protocol":"tcp","port":443,"listen":["203.0.113.5","2001:db8::5"]},
+	{"name":"quic","protocol":"udp","port":443,"listen":["seg_wan","seg_lan"]},
+	{"name":"rtp","protocol":"udp","port":10000,"lastPort":10001,"listen":["vip_1"]}
 ]`
 
 func matchGolden(t *testing.T, name, content string) {
@@ -137,9 +142,10 @@ func TestRenderAddonPorts(t *testing.T) {
 
 func TestRenderAddonPortsRefused(t *testing.T) {
 	for _, tc := range []struct{ ports, code, path string }{
-		{`[{"name":"admin","protocol":"tcp","port":9443,"interfaces":["seg_gone"]}]`, "ADDON_PORT_UNAVAILABLE", "/addons/0/ports/0/interfaces/0"},
-		{`[{"name":"admin","protocol":"udp","port":9443,"interfaces":["seg_lan"]}]`, "ADDON_PORT_INVALID", "/addons/0/ports/0"},
-		{`[{"name":"wide","protocol":"tcp","port":1000,"lastPort":1256,"interfaces":["seg_lan"]}]`, "ADDON_PORT_INVALID", "/addons/0/ports/0"},
+		{`[{"name":"admin","protocol":"tcp","port":9443,"listen":["seg_gone"]}]`, "ADDON_PORT_UNAVAILABLE", "/addons/0/ports/0/listen/0"},
+		{`[{"name":"admin","protocol":"tcp","port":9443,"listen":["vip_gone"]}]`, "ADDON_PORT_UNAVAILABLE", "/addons/0/ports/0/listen/0"},
+		{`[{"name":"admin","protocol":"udp","port":9443,"listen":["seg_lan"]}]`, "ADDON_PORT_INVALID", "/addons/0/ports/0"},
+		{`[{"name":"wide","protocol":"tcp","port":1000,"lastPort":1256,"listen":["seg_lan"]}]`, "ADDON_PORT_INVALID", "/addons/0/ports/0"},
 	} {
 		res := portsFixture(t, tc.ports)
 		found := false
@@ -155,6 +161,28 @@ func TestRenderAddonPortsRefused(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A port on a virtual address listens on its current address: moving the address moves the socket.
+func TestRenderAddonPortFollowsItsVirtualAddress(t *testing.T) {
+	res := portsFixture(t, `[{"name":"rtp","protocol":"udp","port":10000,"listen":["vip_1"]}]`, "203.0.113.42")
+	for _, f := range res.Files {
+		if f.Path == "/run/systemd/system/andaru-addon-proxy.socket" && strings.Contains(f.Content, "ListenDatagram=203.0.113.42:10000\n") && strings.Contains(f.Content, "FreeBind=yes") {
+			return
+		}
+	}
+	t.Fatalf("no socket on the virtual address's new address: %+v", res.Findings)
+}
+
+// A virtual address written as a /32 is a single address too.
+func TestRenderAddonPortOnASlash32(t *testing.T) {
+	res := portsFixture(t, `[{"name":"rtp","protocol":"udp","port":10000,"listen":["vip_1"]}]`, "203.0.113.42/32")
+	for _, f := range res.Files {
+		if f.Path == "/run/systemd/system/andaru-addon-proxy.socket" && strings.Contains(f.Content, "ListenDatagram=203.0.113.42:10000\n") {
+			return
+		}
+	}
+	t.Fatalf("no socket on 203.0.113.42: %+v", res.Findings)
 }
 
 // Two add-ons may hold one port number on different addresses: the rule is the same for both, so it is written once.

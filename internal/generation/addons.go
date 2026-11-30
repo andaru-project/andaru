@@ -343,8 +343,9 @@ type addonHealthSpec struct {
 	timeout        time.Duration
 	startPeriod    time.Duration
 	hasHealthCmd   bool
-	// devices are the interfaces its socket units bind to.
+	// devices are the interfaces its socket units bind to; sockets are those units.
 	devices []string
+	sockets []string
 }
 
 func parseAddonHealth(slug string, data []byte) addonHealthSpec {
@@ -422,6 +423,7 @@ func (r Realizer) verifyAddons(ctx context.Context, next []placed) string {
 	for _, f := range next {
 		if m := addonSocket.FindStringSubmatch(f.path); len(m) >= 2 {
 			if spec, ok := bySlug[m[1]]; ok {
+				spec.sockets = append(spec.sockets, filepath.Base(f.path))
 				for line := range strings.SplitSeq(string(f.data), "\n") {
 					if dev, ok := strings.CutPrefix(line, "BindsTo="); ok {
 						spec.devices = append(spec.devices, dev)
@@ -520,6 +522,10 @@ func (r Realizer) waitAddonReady(ctx context.Context, spec addonHealthSpec, poll
 				}
 			default:
 				lastReason = fmt.Sprintf("add-on %s is %s", spec.slug, state)
+				// A port the kernel would not bind (another add-on holds it) fails its socket unit; the service waits.
+				if failed := r.failedSocket(ctx, spec.sockets); failed != "" {
+					return fmt.Sprintf("add-on %s could not listen: %s", spec.slug, failed)
+				}
 				// One of its interfaces may be down, as a PPPoE session may be: it starts when the interface comes up
 				// (the device's drop-in wants it). One still down when verification ends does not refuse the apply.
 				down, asked := false, true
@@ -548,6 +554,25 @@ func (r Realizer) waitAddonReady(ctx context.Context, spec addonHealthSpec, poll
 		case <-time.After(poll):
 		}
 	}
+}
+
+// failedSocket is what the journal says of the first of sockets that failed, or "" when none did.
+func (r Realizer) failedSocket(ctx context.Context, sockets []string) string {
+	for _, unit := range sockets {
+		out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "-p", "ActiveState", "--value", unit)
+		if err != nil || strings.TrimSpace(string(out)) != "failed" {
+			continue
+		}
+		journal, _ := r.Run(ctx, "/usr/bin/journalctl", "-u", unit, "-n", "20", "-o", "cat", "--no-pager")
+		for line := range strings.SplitSeq(string(journal), "\n") {
+			// systemd says which address and why, e.g. "Failed to create listening socket (192.0.2.1:443): Address already in use".
+			if strings.Contains(line, "Failed to create listening socket") {
+				return strings.TrimSpace(line)
+			}
+		}
+		return unit + " failed"
+	}
+	return ""
 }
 
 // startLiveAddonsLocked starts enabled add-on units of the live generation after boot hold clears.

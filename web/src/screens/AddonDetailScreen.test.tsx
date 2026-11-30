@@ -857,8 +857,8 @@ function portsDetail() {
     saved: {
       ...base.saved!,
       ports: [
-        { name: 'dns', protocol: 'udp', port: 53, interfaces: ['seg-lan'] },
-        { name: 'web', protocol: 'tcp', port: 443, addresses: ['203.0.113.5'] },
+        { name: 'dns', protocol: 'udp', port: 53, listen: ['seg-lan'] },
+        { name: 'web', protocol: 'tcp', port: 443, listen: ['203.0.113.5'] },
       ],
     },
     manifest: { ...base.manifest, ports: { fixed: [{ name: 'dns', protocol: 'udp', port: 53 }], userDefined: true } },
@@ -881,7 +881,7 @@ it('places the manifest ports, adds ports of the administrator, and shows refusa
       return bodies.length === 1
         ? jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Invalid.', details: [
             { path: '/ports/2/port', message: 'Port 8443/tcp is taken by the web interface.' },
-            { path: '/ports/1/addresses/0', message: 'Expected an address of this firewall.' },
+            { path: '/ports/1/listen/0', message: 'Expected a segment, a WireGuard interface, a virtual address or an address of this firewall.' },
           ] } })
         : jsonResponse(200, { value: detail.saved, version: '5' });
     },
@@ -907,34 +907,34 @@ it('places the manifest ports, adds ports of the administrator, and shows refusa
   await userEvent.click(screen.getByRole('option', { name: 'WAN' }));
   await userEvent.keyboard('{Escape}');
 
-  // The addresses are the firewall's own: static ones and the virtual addresses it holds. A port on an address takes
-  // no interface.
+  // Interfaces, virtual addresses by name and the firewall's own addresses mix in one list. A virtual address answered
+  // by proxy ARP has no socket of its own.
   await userEvent.click(within(web).getByLabelText(/^Listens on/, { selector: 'input:not([type=hidden])' }));
-  expect(await screen.findByRole('option', { name: 'LAN' })).toHaveAttribute('data-combobox-disabled', 'true');
-  for (const name of ['192.168.1.1 (LAN)', '2001:db8::5 (WAN)', '10.9.0.1 (Road warriors)', '203.0.113.9 (Web VIP)']) {
+  for (const name of ['LAN', 'Web VIP (203.0.113.9)', '192.168.1.1 (LAN)', '2001:db8::5 (WAN)', '10.9.0.1 (Road warriors)']) {
     expect(await screen.findByRole('option', { name })).toBeInTheDocument();
   }
-  expect(screen.queryByRole('option', { name: /203\.0\.113\.10/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: /203\.0\.113\.10|Proxied/ })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('option', { name: 'Web VIP (203.0.113.9)' }));
   await userEvent.keyboard('{Escape}');
 
   await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
   expect(await screen.findByText('Port 8443/tcp is taken by the web interface.')).toBeInTheDocument();
-  expect(screen.getByText('Expected an address of this firewall.')).toBeInTheDocument();
+  expect(screen.getByText('Expected a segment, a WireGuard interface, a virtual address or an address of this firewall.')).toBeInTheDocument();
   expect(bodies[0].ports).toEqual([
-    { name: 'dns', protocol: 'udp', port: 53, interfaces: ['seg-lan'] },
-    { name: 'web', protocol: 'tcp', port: 443, addresses: ['203.0.113.5'] },
-    { name: 'admin', protocol: 'tcp', port: 8443, interfaces: ['seg-wan'] },
+    { name: 'dns', protocol: 'udp', port: 53, listen: ['seg-lan'] },
+    { name: 'web', protocol: 'tcp', port: 443, listen: ['203.0.113.5', 'vip-1'] },
+    { name: 'admin', protocol: 'tcp', port: 8443, listen: ['seg-wan'] },
   ]);
 
   // Removing a port of the administrator's drops it from the next save, and the refusals of the rows that moved.
   await userEvent.click(within(screen.getByRole('region', { name: 'Port admin' })).getByRole('button', { name: 'Remove port admin' }));
   // Row 1 did not move, so its refusal stays until the next save.
-  expect(screen.getByText('Expected an address of this firewall.')).toBeInTheDocument();
+  expect(screen.getByText('Expected a segment, a WireGuard interface, a virtual address or an address of this firewall.')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
   expect(await screen.findByText(/Saved add-on configuration/)).toBeInTheDocument();
   expect(bodies[1].ports).toEqual([
-    { name: 'dns', protocol: 'udp', port: 53, interfaces: ['seg-lan'] },
-    { name: 'web', protocol: 'tcp', port: 443, addresses: ['203.0.113.5'] },
+    { name: 'dns', protocol: 'udp', port: 53, listen: ['seg-lan'] },
+    { name: 'web', protocol: 'tcp', port: 443, listen: ['203.0.113.5', 'vip-1'] },
   ]);
 });
 

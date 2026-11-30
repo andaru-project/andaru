@@ -1769,10 +1769,10 @@ export interface AddonPortsSpec {
   userDefined?: boolean;
 }
 
-// AddonSavedPort is a port, or a range, and where it listens: interfaces (segment and WireGuard IDs) or addresses.
+// AddonSavedPort is a port, or a range, and where it listens: segment, WireGuard and virtual address IDs, and the
+// firewall's own addresses.
 export interface AddonSavedPort extends AddonPortSpec {
-  interfaces?: string[];
-  addresses?: string[];
+  listen?: string[];
 }
 
 export type AddonBusGrantDecision = 'granted' | 'denied';

@@ -103,12 +103,11 @@ type addonSavedEntry struct {
 }
 
 type addonSavedPort struct {
-	Name       string   `json:"name"`
-	Protocol   string   `json:"protocol"`
-	Port       int      `json:"port"`
-	LastPort   int      `json:"lastPort,omitempty"`
-	Interfaces []string `json:"interfaces,omitempty"`
-	Addresses  []string `json:"addresses,omitempty"`
+	Name     string   `json:"name"`
+	Protocol string   `json:"protocol"`
+	Port     int      `json:"port"`
+	LastPort int      `json:"lastPort,omitempty"`
+	Listen   []string `json:"listen,omitempty"`
 }
 
 type addonSavedInterface struct {

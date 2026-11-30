@@ -1,5 +1,5 @@
 import { Badge, Button, Card, Group, MultiSelect, NumberInput, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
-import { isAddress, newPortDraft, type PortChoice, type PortDraft } from '../addonPorts';
+import { newPortDraft, type PortChoiceGroup, type PortDraft } from '../addonPorts';
 import type { AddonPortsSpec } from '../types';
 
 const protocolOptions = [
@@ -15,22 +15,21 @@ function portLabel(d: PortDraft) {
 interface AddonPortsEditorProps {
   spec: AddonPortsSpec;
   drafts: PortDraft[];
-  interfaces: PortChoice[];
-  addresses: PortChoice[];
+  choices: PortChoiceGroup[];
   errors: Map<string, string>;
   readOnly: boolean;
   onChange(drafts: PortDraft[]): void;
 }
 
-// placesError is the first error on a port's interfaces or addresses.
+// placesError is the first error on where a port listens.
 function placesError(errors: Map<string, string>, i: number) {
   for (const [key, message] of errors) {
-    if (key.startsWith(`ports/${i}/interfaces`) || key.startsWith(`ports/${i}/addresses`)) return message;
+    if (key.startsWith(`ports/${i}/listen`)) return message;
   }
   return undefined;
 }
 
-export function AddonPortsEditor({ spec, drafts, interfaces, addresses, errors, readOnly, onChange }: AddonPortsEditorProps) {
+export function AddonPortsEditor({ spec, drafts, choices, errors, readOnly, onChange }: AddonPortsEditorProps) {
   const update = (i: number, change: Partial<PortDraft>) => onChange(drafts.map((d, idx) => (idx === i ? { ...d, ...change } : d)));
   return (
     <Stack gap="sm">
@@ -38,13 +37,6 @@ export function AddonPortsEditor({ spec, drafts, interfaces, addresses, errors, 
       {drafts.length === 0 && <Text size="sm" c="dimmed">No ports.</Text>}
       {drafts.map((d, i) => {
         const title = d.name || String(i + 1);
-        // A port listens on interfaces or on addresses: once one is chosen, the other group is closed.
-        const onAddresses = d.places.some(isAddress);
-        const onInterfaces = d.places.some((p) => !isAddress(p));
-        const choices = [
-          { group: 'Interfaces', items: interfaces.map((c) => ({ ...c, disabled: c.disabled || onAddresses })) },
-          { group: 'Addresses', items: addresses.map((c) => ({ ...c, disabled: onInterfaces })) },
-        ];
         return (
           <Card key={d.key} withBorder padding="sm" aria-label={`Port ${title}`} component="section">
             <Stack gap="xs">

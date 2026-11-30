@@ -117,24 +117,33 @@ boot hold releases them, and safe mode stops them. Image staging pulls into the 
   rootless add-on takes `ports`; one with system access binds its own. The settings file name `ports` is reserved for
   `ports.json`.
 - **The administrator's ports** live in the add-on's saved entry, beside its settings. Each has a name, protocol, port or
-  range, and where it listens: one or more interfaces (Andaru's segments and links: a LAN, the WAN, a VLAN, a WireGuard
-  tunnel), or one or more of the box's own IP addresses, virtual IPs included. There is no "all addresses": every port names
-  where it listens. A range is capped at 256 ports. The entry's `ports` list holds the manifest's ports too, as the manifest
-  declares them, with the places the administrator chose: `{"name", "protocol", "port", "lastPort", "interfaces"` (segment
-  and WireGuard interface IDs) `or "addresses"}`, never both, as a socket on an interface takes the port on every address.
+  range, and where it listens. There is no "all addresses": every port names where it listens. A range is capped at 256
+  ports. The entry's `ports` list holds the manifest's ports too, as the manifest declares them, with the places the
+  administrator chose: `{"name", "protocol", "port", "lastPort", "listen"}`. `listen` is one list, mixing as needed:
+  - **Interfaces, by ID:** Andaru's segments (a LAN, the WAN, a VLAN) and WireGuard interfaces. A socket on an interface
+    takes every address of it.
+  - **Virtual addresses, by ID,** as pfSense lists `_vip<uniqid>` among its listen choices: only one the firewall holds
+    (`kind` address) as a single /32 or /128. It renders as an address socket on the virtual address's current address,
+    so changing that address moves the socket. Deleting a virtual address a port names is refused where the port names
+    it, as the DNS service's are; renaming changes nothing, as the ID stays.
+  - **The segments' and WireGuard interfaces' own static addresses,** as written.
+
   An enabled add-on places every port its manifest fixes. One add-on listens on at most 512 sockets, a port of a range on
   one place each.
-- **Saving** refuses a port taken by another add-on, by Andaru itself (DNS, DHCP, the web UI, WireGuard, IPsec, OpenVPN and
-  so on) or twice in one add-on, on overlapping addresses. Overlapping follows the kernel (lab, slice 2): a socket bound to
-  an interface on `[::]` cannot bind a port that any socket without an interface holds, on any address; the web UI on
-  192.168.1.1:8443 kept `[::]:8443` bound to the WAN interface from binding. So a port on an interface overlaps every
-  place on that port and protocol except another interface; a port on an address overlaps the same address. Andaru's
-  services count as listening on every address, as OpenVPN's own check has them, except the web UI, which listens on the
-  management segment's addresses at 8443. Only enabled add-ons hold their ports. Ports an add-on binds itself (its
-  endpoints, any unprivileged port) are not checked: Andaru cannot know them all, and a socket unit that cannot bind
-  fails the apply's verification, which rolls back. Neither are port forwards or an HTTP-01 challenge's redirect of
-  port 80: they route traffic, they take no socket. A port name may not be a range's per-port variable
-  (`rtp_10000` beside a range `rtp`).
+- **Saving** refuses a port that Andaru itself takes: SSH, DNS, DHCP, DHCPv6, the web UI, WireGuard, IPsec, OpenVPN,
+  UPnP and NAT-PMP, the ACME responder. Andaru's services count as listening on every address, as OpenVPN's own check
+  has them, except the web UI, which listens on the management segment's addresses at 8443. A socket bound to an
+  interface on `[::]` cannot bind a port that any socket without an interface holds, on any address (lab, slice 2: the
+  web UI on 192.168.1.1:8443 kept `[::]:8443` bound to the WAN interface from binding). So a port on an interface
+  conflicts with any of those services on its port and protocol; a port on an address, with one on every address or
+  on that address. Only enabled add-ons are checked.
+- **Clashes between add-ons, or within one, are the kernel's to refuse,** not saving's: the socket unit that cannot bind
+  fails, the add-on's service stays down, and the apply's verification reports the socket unit and systemd's bind error,
+  then rolls back. In the lab (slice 2), the second of two socket units on 192.168.1.1:18450 ended `failed` with
+  `Failed to create listening socket (192.168.1.1:18450): Address already in use`, and its service stayed inactive.
+  Ports an add-on binds itself (its endpoints, any unprivileged port) fail the same way when they clash. Port forwards
+  and an HTTP-01 challenge's redirect of port 80 are not checked: they route traffic, they take no socket. A port name
+  may not be a range's per-port variable (`rtp_10000` beside a range `rtp`).
 - **The descriptor map:** Andaru passes it to the container in the environment, since HAProxy cannot read
   `LISTEN_FDNAMES`. One variable per port, `ANDARU_PORT_<NAME>=fd@<n>`, and one per port in a range, `..._<port>`. A port
   on several places has a descriptor on each, listed with commas (`fd@3,fd@4`), which HAProxy takes as one `bind` line.
@@ -245,6 +254,8 @@ On a nightly, before the HAProxy add-on is published:
 - a port on an interface (`BindToDevice=`) across a DHCP address change and a delegated-prefix change, on a PPPoE link that
   comes up after the add-on, and a virtual IP with `FreeBind=yes`;
 - the descriptor order with an address unit and two interface units;
+- a port on a virtual address, by ID, moving with the virtual address's address;
+- two add-ons on the same port and place: the apply fails, naming the socket unit and `Address already in use`;
 - a range of 256 ports in one socket unit;
 - each `skuid` rule: refused to the box's own addresses, allowed off the box; anything new sent through an inherited TCP
   or UDP port to the box, refused, a spoofed source address (`IP_PKTINFO`) included, while a client on the box still gets
