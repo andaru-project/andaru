@@ -60,7 +60,7 @@ const realizeUsage = `usage: andaru realize [OPTIONS] activate|confirm N
        andaru realize [OPTIONS] boot|leases|prefixes|aliases|factory-reset
        andaru realize [OPTIONS] addons-release-hold
        andaru realize [OPTIONS] addon-stage SLUG DIGEST
-       andaru realize [OPTIONS] addon-unstage IMAGE
+       andaru realize [OPTIONS] addon-unstage SLUG STORAGE IMAGE
        andaru realize [OPTIONS] addon-ctl start|stop|restart SLUG
        andaru realize [OPTIONS] addon-bus-tokens|cert-sync PATH
        andaru realize [OPTIONS] addon-log SLUG NAME LINES PATH DIGEST
@@ -93,7 +93,8 @@ Verbs:
   addons-release-hold  Release the boot add-on hold once settings are ready
   addon-stage S D      Pull and verify the container image of add-on S's
                        manifest D (pinned, or the catalog's entry)
-  addon-unstage IMAGE  Remove an unreferenced staged add-on image digest
+  addon-unstage S T I  Remove add-on S's unreferenced staged copy of image I
+                       from storage T (root or user)
   addon-ctl ACT SLUG   Start, stop, or restart an applied add-on unit
   addon-bus-tokens F   Sync runtime add-on event bus token files from file F
   cert-sync F          Place the certificates in file F where their services

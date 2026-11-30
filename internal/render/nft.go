@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/addon"
@@ -308,6 +309,10 @@ func (r *renderer) filterChains() {
 	}
 	chain("input", "type filter hook input priority filter; policy drop;", input)
 	chain("forward", "type filter hook forward priority filter; policy drop;", forward)
+	output := r.addonOutput()
+	if len(output) > 0 {
+		chain("output", "type filter hook output priority filter; policy accept;", output)
+	}
 	if len(prerouting) > 0 {
 		chain("prerouting", "type nat hook prerouting priority dstnat;", prerouting)
 	}
@@ -334,7 +339,7 @@ func (r *renderer) filterChains() {
 	}
 	script := cards.String() + acmeHTTP01 + head + "\tcomment \"sha256:" + hex.EncodeToString(sum[:]) + "\"\n" + body.String() + "}\n"
 	nftSources := []string{"/rules", "/aliases", "/nat", "/management"}
-	if hasAddonZones {
+	if hasAddonZones || len(output) > 0 {
 		nftSources = append(nftSources, "/addons")
 	}
 	if len(acmeLines) > 0 {
@@ -750,4 +755,65 @@ func (r *renderer) acmeHTTP01() ([]string, string) {
 		return nil, ""
 	}
 	return lines, strings.Join(lines, "\n") + "\n"
+}
+
+// addonOutput keeps rootless add-ons, which share the host's network, away from the box's own services: a connection
+// from an add-on's user, or any UID of its subordinate range (a program that switches users in the container), to
+// the box's own addresses, loopback, broadcast or multicast (local or not: the box hears it too) is refused, except DNS,
+// which an add-on resolves through the box, its own endpoints on loopback, and the ports its manifest declares. Unicast off the
+// box, replies, and Unix sockets are untouched.
+func (r *renderer) addonOutput() []string {
+	var out []string
+	for _, a := range r.d.Addons {
+		if !a.Enabled || r.in.Catalog == nil {
+			continue
+		}
+		m, ok := r.in.Catalog.ByID(a.ID)
+		if !ok || m.SystemAccess != nil {
+			continue
+		}
+		u, ok := r.in.Facts.AddonUsers[m.Slug]
+		if !ok {
+			continue // not realized: its render reports the missing user
+		}
+		match := fmt.Sprintf("meta skuid { %d, %d-%d } ct state new fib daddr type { local, broadcast, multicast }", u.UID, u.SubUID, u.SubUID+addon.SubIDCount-1)
+		comment := fmt.Sprintf("comment %q", "addon "+m.Slug)
+		out = append(out, match+" meta l4proto { tcp, udp } th dport 53 accept "+comment)
+		declared, own := map[string][]int{}, map[string][]int{}
+		for _, h := range m.Runtime.HostAccess {
+			declared[h.Protocol] = append(declared[h.Protocol], h.Port)
+		}
+		for _, ep := range m.Endpoints {
+			proto := "tcp"
+			if ep.Protocol == "udp" {
+				proto = "udp"
+			}
+			if port, ok := m.EndpointPort(ep.Name, a.Settings); ok {
+				own[proto] = append(own[proto], port)
+			}
+		}
+		for _, proto := range []string{"tcp", "udp"} {
+			if list := portList(declared[proto]); list != "" {
+				out = append(out, fmt.Sprintf("%s %s dport { %s } accept %s", match, proto, list, comment))
+			}
+			// Its own endpoints only on loopback: the add-on talks to itself there, never to the box on that port.
+			if list := portList(own[proto]); list != "" {
+				out = append(out,
+					fmt.Sprintf("%s ip daddr 127.0.0.0/8 %s dport { %s } accept %s", match, proto, list, comment),
+					fmt.Sprintf("%s ip6 daddr ::1 %s dport { %s } accept %s", match, proto, list, comment))
+			}
+		}
+		out = append(out, match+" reject "+comment)
+	}
+	return out
+}
+
+// portList is ports, sorted and without duplicates, as an nft set's elements; "" when there are none.
+func portList(ports []int) string {
+	slices.Sort(ports)
+	var list []string
+	for _, p := range slices.Compact(ports) {
+		list = append(list, strconv.Itoa(p))
+	}
+	return strings.Join(list, ", ")
 }

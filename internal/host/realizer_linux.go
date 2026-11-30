@@ -45,10 +45,12 @@ type RealizerFacts struct {
 	MiniupnpdTool bool
 	// PodmanTool reports /usr/bin/podman for add-on containers.
 	PodmanTool bool
-	// StagedImages holds sorted immutable image digests verified in local Podman storage.
+	// StagedImages holds the sorted addon.StagedKeys of each add-on's staged copy of an image.
 	StagedImages []string
 	// StagedImagesErr records any read/decode error on addons-staged.json so preview/apply reports it directly.
 	StagedImagesErr string
+	// AddonUsers are the rootless add-ons' host users, by slug: the packet filter matches their traffic.
+	AddonUsers map[string]addon.User
 }
 
 // competingFilters flush or own the whole ruleset; Debian's nftables.service starts with "flush ruleset".
@@ -116,10 +118,19 @@ func readRealizerFactsWithState(etcDir, runDir, pppd, pluginGlob, device, root, 
 	facts.MiniupnpdTool = exists(root + "/usr/sbin/miniupnpd")
 	facts.Delegated, _ = delegation.ReadState(filepath.Join(stateDir, "delegated-prefixes.json"))
 	if staged, err := addon.ReadStagedState(stateDir); err == nil {
-		facts.StagedImages = staged.Digests()
+		facts.StagedImages = staged.Keys()
 	} else {
 		facts.StagedImages = []string{}
 		facts.StagedImagesErr = err.Error()
+	}
+	facts.AddonUsers = map[string]addon.User{}
+	if slugs, err := addon.Users(root); err == nil {
+		for _, slug := range slugs {
+			// One without its ranges is left out: its add-on cannot run, and its render says so.
+			if u, ok, err := addon.LookupUser(root, slug); err == nil && ok {
+				facts.AddonUsers[slug] = u
+			}
+		}
 	}
 	facts.FilterUnits = []string{}
 	bases := []string{"/etc/systemd/system/", "/run/systemd/system/"}

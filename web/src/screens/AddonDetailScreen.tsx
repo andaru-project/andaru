@@ -32,6 +32,7 @@ import { AddonPropertyForm } from './AddonPropertyForm';
 import { AddonIcon } from './AddonIcon';
 import { AddonReleaseNotes } from './AddonReleaseNotes';
 import { UninstallAddonModal } from './UninstallAddonModal';
+import { ConfirmSystemAccessModal, SystemAccessBadge } from './SystemAccess';
 import type {
   AddonBusGrantDecision,
   AddonDetailResponse,
@@ -136,6 +137,15 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   const [lifecycleNotice, setLifecycleNotice] = useState('');
 
   const [uninstallOpen, setUninstallOpen] = useState(false);
+  // An install, or an update to a version that newly needs it, asks the administrator to confirm system access.
+  // The update digest the confirmation is for ('' for an install), or null while no confirmation is open.
+  const [confirmSystemAccess, setConfirmSystemAccess] = useState<string | null>(null);
+  const [updateChanged, setUpdateChanged] = useState(false);
+  // A poll may bring a newer update, or none, while the dialog is open: the confirmation was not for that one.
+  if (confirmSystemAccess && !(reviewing && update?.manifestDigest === confirmSystemAccess)) {
+    setConfirmSystemAccess(null);
+    setUpdateChanged(true);
+  }
   const [uninstalling, setUninstalling] = useState(false);
 
   const [selectedLog, setSelectedLog] = useState('');
@@ -184,6 +194,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     setSaveError('');
   }, [loaded, manifest, reviewing]);
 
+
   const activeLog = useMemo(() => {
     if (selectedLog && manifest?.logs?.some((l) => l.name === selectedLog)) return selectedLog;
     return manifest?.logs?.[0]?.name ?? '';
@@ -215,9 +226,25 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     }
   }
 
-  async function handleSave(event: FormEvent) {
+  function handleSave(event: FormEvent) {
     event.preventDefault();
+    setUpdateChanged(false);
     if (!detail || !manifest || !canWriteConfig) return;
+    if (manifest.systemAccess && (!detail.installed || (reviewing && !detail.manifest.systemAccess))) {
+      setConfirmSystemAccess(reviewing ? update?.manifestDigest ?? '' : '');
+      return;
+    }
+    void save();
+  }
+
+  async function save(confirmed?: string) {
+    setConfirmSystemAccess(null);
+    if (!detail || !manifest || !canWriteConfig) return;
+    // A poll may have brought a newer update while the dialog was open: only the one confirmed is saved.
+    if (confirmed !== undefined && confirmed !== '' && !(reviewing && update?.manifestDigest === confirmed)) {
+      setSaveError('The update changed while you confirmed it. Review it again.');
+      return;
+    }
     setSaveError('');
     setSaveNotice('');
 
@@ -380,6 +407,12 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                 )}
               </Group>
               {detail.description && <AddonMarkdown source={detail.description} />}
+              {manifest.systemAccess && (
+                <Group gap="xs" mt="xs" wrap="nowrap" align="flex-start">
+                  <SystemAccessBadge />
+                  <Text size="sm">{manifest.systemAccess.reason}</Text>
+                </Group>
+              )}
             </div>
 
             {detail.safeMode.active && (() => {
@@ -532,7 +565,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
 
             {canReadConfig && (
               <Card withBorder padding="md">
-                <form onSubmit={(event) => void handleSave(event)}>
+                <form onSubmit={handleSave}>
                   <Stack gap="md">
                     <Group justify="space-between" align="center" wrap="wrap">
                       <Title order={3} size="h4">Configuration</Title>
@@ -550,6 +583,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                     )}
 
                     {saveError && <Alert color="red" role="alert" title="Save failed">{saveError}</Alert>}
+                    {updateChanged && <Alert color="orange" role="alert">The update changed while you confirmed it. Review it again.</Alert>}
                     {saveNotice && (
                       <Alert role="status">
                         {saveNotice} <Anchor component={Link} to="/changes">Review and apply</Anchor>
@@ -716,6 +750,14 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
           </Stack>
         )}
       </Loaded>
+
+      <ConfirmSystemAccessModal
+        opened={confirmSystemAccess !== null}
+        name={detail?.name ?? ''}
+        update={reviewing}
+        onClose={() => setConfirmSystemAccess(null)}
+        onConfirm={() => void save(confirmSystemAccess ?? undefined)}
+      />
 
       <UninstallAddonModal
         opened={uninstallOpen}

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/host"
 )
 
@@ -14,7 +15,7 @@ const renderTestListsManifest = `{
   "application": { "name": "Proxy", "version": "1.0.0" },
   "requires": [{ "name": "andaru.extension-api", "version": ">=1.0.0 <2.0.0" }],
   "permissions": [{ "name": "view", "title": "View" }],
-  "runtime": { "image": "` + renderTestTailscaleDigest + `", "imageTag": "v1", "network": "host", "capabilities": ["NET_BIND_SERVICE"] },
+  "runtime": { "image": "` + renderTestTailscaleDigest + `", "imageTag": "v1", "network": "host" },
   "properties": [
     { "name": "backends", "type": "object-list", "title": "Backends", "key": "name",
       "binding": { "type": "file", "name": "backends", "format": "json" },
@@ -56,7 +57,8 @@ func TestRenderAddonSettingsLists(t *testing.T) {
 	cat := testAddonCatalog(t, renderTestListsManifest)
 	facts := allFacts
 	facts.PodmanTool = true
-	facts.StagedImages = []string{renderTestTailscaleDigest}
+	facts.StagedImages = []string{addon.StagedKey("tailscale", "user", renderTestTailscaleDigest)}
+	facts.AddonUsers = map[string]addon.User{"tailscale": {UID: 901, GID: 901, SubUID: 1000000, SubGID: 1000000}}
 	const crt = "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"
 	decl := json.RawMessage(`{
 		"links": [{"id":"lnk_lan","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"02:00:00:00:00:01"}],
@@ -134,12 +136,11 @@ func TestRenderAddonSettingsLists(t *testing.T) {
 	if !strings.Contains(env, "DEFAULT_BACKEND=web\n") {
 		t.Fatalf("reference not bound:\n%s", env)
 	}
-	ctr := byPath["/run/containers/systemd/andaru-addon-tailscale.container"].Content
+	ctr := byPath["/run/systemd/system/andaru-addon-tailscale.service"].Content
 	for _, want := range []string{
-		"Volume=/run/andaru-addons/tailscale/settings:/run/andaru/settings:ro,Z,U\n",
-		"Volume=/run/andaru-addons/tailscale/certs:/run/andaru/certs:ro,Z,U\n",
-		"DropCapability=ALL\n",
-		"AddCapability=NET_BIND_SERVICE\n",
+		" -v /run/andaru-addons/tailscale/settings:/run/andaru/settings:ro,Z,U ",
+		" -v /run/andaru-addons/tailscale/certs:/run/andaru/certs:ro,Z,U ",
+		" --cap-drop=all ",
 	} {
 		if !strings.Contains(ctr, want) {
 			t.Errorf("container lacks %q:\n%s", want, ctr)

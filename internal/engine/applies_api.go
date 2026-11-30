@@ -433,12 +433,8 @@ func (h *appliesHandler) create(w http.ResponseWriter, r *http.Request) {
 	var id int
 	var neededAddonImages []string
 	for path, body := range contents {
-		if strings.HasPrefix(path, "/run/containers/systemd/andaru-addon-") && strings.HasSuffix(path, ".container") {
-			for line := range strings.SplitSeq(string(body), "\n") {
-				if img, ok := strings.CutPrefix(strings.TrimSpace(line), "Image="); ok && img != "" {
-					neededAddonImages = append(neededAddonImages, img)
-				}
-			}
+		if key, ok := generation.AddonStagedKey(path, body); ok {
+			neededAddonImages = append(neededAddonImages, key)
 		}
 	}
 	store := func(observed generation.Observation) error {

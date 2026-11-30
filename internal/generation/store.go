@@ -82,8 +82,10 @@ var (
 	pppUnit    = regexp.MustCompile(`^` + pppUnitPrefix + `[A-Za-z0-9_.:-]+\.service$`)
 	// Add-on Quadlets, non-secret env files, and per-secret files (generation-flat unique basenames).
 	addonContainer = regexp.MustCompile(`^` + addonQuadletPrefix + `([a-z][a-z0-9-]{0,31})\.container$`)
-	addonEnv       = regexp.MustCompile(`^` + addonRuntimeDir + `([a-z][a-z0-9-]{0,31})/andaru-addon-([a-z][a-z0-9-]{0,31})\.env$`)
-	addonSecret    = regexp.MustCompile(`^` + addonRuntimeDir + `([a-z][a-z0-9-]{0,31})/secrets/andaru-addon-([a-z][a-z0-9-]{0,31})-[A-Za-z][A-Za-z0-9_]{0,63}\.secret$`)
+	// A rootless add-on's unit, which runs Podman as the add-on's user.
+	addonService = regexp.MustCompile(`^` + addonServicePrefix + `([a-z][a-z0-9-]{0,31})\.service$`)
+	addonEnv     = regexp.MustCompile(`^` + addonRuntimeDir + `([a-z][a-z0-9-]{0,31})/andaru-addon-([a-z][a-z0-9-]{0,31})\.env$`)
+	addonSecret  = regexp.MustCompile(`^` + addonRuntimeDir + `([a-z][a-z0-9-]{0,31})/secrets/andaru-addon-([a-z][a-z0-9-]{0,31})-[A-Za-z][A-Za-z0-9_]{0,63}\.secret$`)
 	// An add-on's certificate-reference files: PEM certificate, key or bundle under its certs directory, named after
 	// the binding or, for a certificate a settings list names, cert-<id>.
 	addonCert = regexp.MustCompile(`^` + addonRuntimeDir + `([a-z][a-z0-9-]{0,31})/certs/([A-Za-z][A-Za-z0-9_]{0,63}|cert-crt_[0-9a-f-]{36})\.(crt|key|pem)$`)
@@ -107,7 +109,7 @@ func isAddonSecret(path string) bool {
 
 func allowed(path string) bool {
 	return ownPath.MatchString(path) || wireguardKey.MatchString(path) || pppOptions.MatchString(path) || pppUnit.MatchString(path) ||
-		addonContainer.MatchString(path) || isAddonEnv(path) || isAddonSecret(path) || addonCert.MatchString(path) || addonSettings.MatchString(path) || isIPsecFile(path) || openvpnFile.MatchString(path) || openvpnUnit.MatchString(path) ||
+		addonContainer.MatchString(path) || addonService.MatchString(path) || isAddonEnv(path) || isAddonSecret(path) || addonCert.MatchString(path) || addonSettings.MatchString(path) || isIPsecFile(path) || openvpnFile.MatchString(path) || openvpnUnit.MatchString(path) ||
 		path == catchAllPath || path == filterEntry || path == keaFile || path == kea6File || path == kea6Template || path == unboundFile || path == resolvedFile || path == upnpConf
 }
 

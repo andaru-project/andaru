@@ -17,6 +17,7 @@ import (
 
 const (
 	addonQuadletDir       = "/run/containers/systemd/"
+	addonServiceDir       = "/run/systemd/system/"
 	addonRuntimeDir       = "/run/andaru-addons/"
 	addonBusSocketHostDir = "/run/andaru-addons/bus-socket"
 	addonBusSocketContDir = "/run/andaru/bus-socket"
@@ -95,6 +96,11 @@ func addonContainerPath(slug string) string {
 	return addonQuadletDir + "andaru-addon-" + slug + ".container"
 }
 
+// addonServicePath is a rootless add-on's unit, which runs Podman as the add-on's user.
+func addonServicePath(slug string) string {
+	return addonServiceDir + "andaru-addon-" + slug + ".service"
+}
+
 func addonEnvPath(slug string) string {
 	return addonRuntimeDir + slug + "/andaru-addon-" + slug + ".env"
 }
@@ -138,7 +144,8 @@ func addonGrantedBusHash(g addonBusGrants) (string, bool) {
 	return hex.EncodeToString(h.Sum(nil)), true
 }
 
-// addons renders Quadlet .container, .env, and .secret files for enabled add-ons, and emits
+// addons renders, for enabled add-ons, a service that runs a rootless add-on as its user (or a Quadlet .container for
+// one with system access), .env, and .secret files, and emits
 // blocking findings if Podman is absent, an enabled add-on's pinned digest is unstaged,
 // a secret is unresolved, or any bound value contains unsafe control characters.
 func (r *renderer) addons() {
@@ -166,8 +173,11 @@ func (r *renderer) addons() {
 		}
 		if r.in.Facts.StagedImagesErr != "" {
 			r.find("error", "ADDON_STAGED_STATE_UNREADABLE", basePath, fmt.Sprintf("Staged add-on image index is unreadable: %s", r.in.Facts.StagedImagesErr))
-		} else if !slices.Contains(r.in.Facts.StagedImages, m.Runtime.Image) {
+		} else if !slices.Contains(r.in.Facts.StagedImages, addon.StagedKeyOf(m)) {
 			r.find("error", "ADDON_IMAGE_NOT_STAGED", basePath, fmt.Sprintf("Add-on %q image %s is not staged locally; stage the image before applying.", m.Name, m.Runtime.Image))
+		} else if _, ok := r.in.Facts.AddonUsers[m.Slug]; !ok && m.SystemAccess == nil {
+			// Staging creates the user, so this is a user removed by hand or left without its subordinate IDs.
+			r.find("error", "ADDON_USER_MISSING", basePath, fmt.Sprintf("Add-on %q has no host user of its own; stage its image again.", m.Name))
 		}
 		r.renderAddon(i, a, m, &emittedMgmtRequired)
 	}
@@ -222,7 +232,8 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	for _, ifc := range a.Interfaces {
 		boundZones[ifc.Name] = ifc.Zone
 	}
-	needsFilter := false
+	// A rootless add-on shares the host's network: only the packet filter's output rules keep it off the box.
+	needsFilter := m.SystemAccess == nil
 	for _, spec := range m.Interfaces {
 		if !spec.ZoneRequired {
 			continue
@@ -235,7 +246,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	}
 	if needsFilter && !r.d.filtered() {
 		if !*emittedMgmtRequired {
-			r.find("error", "MANAGEMENT_REQUIRED", "/management", "Add-ons with zone-bound interfaces require a management segment so Andaru's packet filter is active. Set management.segment.")
+			r.find("error", "MANAGEMENT_REQUIRED", "/management", "Add-ons require a management segment so Andaru's packet filter is active. Set management.segment.")
 			*emittedMgmtRequired = true
 		}
 		unsafe = true
@@ -426,7 +437,6 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	}
 
 	stateDir := cmp.Or(r.in.StateDir, "/var/lib/andaru")
-	storageRoot := filepath.Join(stateDir, "addons") + "/"
 	safeModeNext := filepath.Join(stateDir, "safe-mode-next")
 
 	unitLines := []string{
@@ -438,7 +448,42 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 		"ConditionKernelCommandLine=!andaru.safe=1",
 	}
 
+	// Mounts as Podman's -v and Quadlet's Volume= take them. Everything an add-on keeps is under its state directory.
+	var volumes []string
+	for _, st := range m.Storage {
+		opts := "Z,U"
+		if st.ReadOnly {
+			opts = "ro,Z,U"
+		}
+		volumes = append(volumes, fmt.Sprintf("%s/%s:%s:%s", addon.Home(m.Slug), st.Name, st.MountPath, opts))
+	}
+	if len(secrets) > 0 {
+		volumes = append(volumes, fmt.Sprintf("%s%s/secrets:%s:ro,Z,U", addonRuntimeDir, m.Slug, addonSecretsContDir))
+	}
+	if len(certFiles) > 0 {
+		volumes = append(volumes, fmt.Sprintf("%s%s/certs:%s:ro,Z,U", addonRuntimeDir, m.Slug, addonCertsContDir))
+	}
+	if len(settingsFiles) > 0 {
+		volumes = append(volumes, fmt.Sprintf("%s%s/settings:%s:ro,Z,U", addonRuntimeDir, m.Slug, addonSettingsContDir))
+	}
+	if hasBus {
+		volumes = append(volumes, fmt.Sprintf("%s%s/bus:%s:ro,Z,U", addonRuntimeDir, m.Slug, addonBusTokenContDir))
+		volumes = append(volumes, fmt.Sprintf("%s:%s:ro,z", addonBusSocketHostDir, addonBusSocketContDir))
+	}
+
 	stopSec := deref(m.Runtime.StopTimeoutSeconds, 5)
+	serviceLines := []string{
+		"Restart=on-failure",
+		"RestartSec=5",
+		// Allow 10s beyond Podman's StopTimeout so podman stop finishes container cleanup before systemd SIGKILLs it.
+		fmt.Sprintf("TimeoutStopSec=%d", stopSec+10),
+	}
+
+	if m.SystemAccess == nil {
+		r.file(addonServicePath(m.Slug), "0644", header.String()+addonRootlessUnit(m, unitLines, serviceLines, volumes, envPath, combinedExec, stopSec), sources)
+		return
+	}
+
 	containerLines := []string{
 		"Image=" + m.Runtime.Image,
 		"Pull=never",
@@ -453,26 +498,8 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	for _, dev := range m.Runtime.Devices {
 		containerLines = append(containerLines, "AddDevice="+dev)
 	}
-	for _, st := range m.Storage {
-		opts := "Z,U"
-		if st.ReadOnly {
-			opts = "ro,Z,U"
-		}
-		hostDir := storageRoot + m.Slug + "/" + st.Name
-		containerLines = append(containerLines, fmt.Sprintf("Volume=%s:%s:%s", hostDir, st.MountPath, opts))
-	}
-	if len(secrets) > 0 {
-		containerLines = append(containerLines, fmt.Sprintf("Volume=%s%s/secrets:%s:ro,Z,U", addonRuntimeDir, m.Slug, addonSecretsContDir))
-	}
-	if len(certFiles) > 0 {
-		containerLines = append(containerLines, fmt.Sprintf("Volume=%s%s/certs:%s:ro,Z,U", addonRuntimeDir, m.Slug, addonCertsContDir))
-	}
-	if len(settingsFiles) > 0 {
-		containerLines = append(containerLines, fmt.Sprintf("Volume=%s%s/settings:%s:ro,Z,U", addonRuntimeDir, m.Slug, addonSettingsContDir))
-	}
-	if hasBus {
-		containerLines = append(containerLines, fmt.Sprintf("Volume=%s%s/bus:%s:ro,Z,U", addonRuntimeDir, m.Slug, addonBusTokenContDir))
-		containerLines = append(containerLines, fmt.Sprintf("Volume=%s:%s:ro,z", addonBusSocketHostDir, addonBusSocketContDir))
+	for _, v := range volumes {
+		containerLines = append(containerLines, "Volume="+v)
 	}
 	containerLines = append(containerLines, "EnvironmentFile="+envPath)
 
@@ -498,19 +525,48 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 		}
 	}
 
-	serviceLines := []string{
-		"Restart=on-failure",
-		"RestartSec=5",
-		// Allow 10s beyond Podman's StopTimeout so podman stop finishes container cleanup before systemd SIGKILLs it.
-		fmt.Sprintf("TimeoutStopSec=%d", stopSec+10),
-	}
-
 	content := header.String() + ini(
 		section{"Unit", unitLines},
 		section{"Container", containerLines},
 		section{"Service", serviceLines},
 	)
 	r.file(addonContainerPath(m.Slug), "0600", content, sources)
+}
+
+// addonRootlessUnit is the service of an add-on without system access: Podman runs as the add-on's user, which
+// container root maps to, with no capabilities. Delegate=yes with Podman's cgroupfs manager and --cgroups=split keeps
+// Podman, conmon and the container in this unit's cgroup, so no user manager or lingering is needed. The runtime
+// directory is fixed: Podman records it on first use. A stop runs podman stop, which gives the container its stop
+// timeout before killing it, and signals nothing else in the unit; the container's exit on SIGTERM is 143.
+func addonRootlessUnit(m *addon.Manifest, unitLines, serviceLines, volumes []string, envPath string, execArgs []string, stopSec int) string {
+	user := addon.UserName(m.Slug)
+	// The ports of slice 2 go here: the add-on's socket units, in a fixed order, as Requires= and After= lines.
+	argv := []string{"--cgroup-manager=cgroupfs", "run", "--rm", "--replace", "--name", user, "--cgroups=split", "--network=host",
+		"--cap-drop=all", "--security-opt=no-new-privileges", "--pull=never", "--log-driver=passthrough", "--sdnotify=conmon"}
+	for _, v := range volumes {
+		argv = append(argv, "-v", v)
+	}
+	argv = append(argv, "--env-file="+envPath)
+	if len(m.Runtime.Command) > 0 {
+		argv = append(argv, "--entrypoint="+m.Runtime.Command[0])
+	}
+	argv = append(argv, m.Runtime.Image)
+	argv = append(argv, execArgs...)
+	service := append([]string{
+		// Active once conmon reports the container started, not when Podman forks: an apply verifies on that.
+		"Type=notify",
+		"NotifyAccess=all",
+		"User=" + user,
+		"Group=" + user,
+		"Delegate=yes",
+		"RuntimeDirectory=" + user,
+		"Environment=XDG_RUNTIME_DIR=" + addon.RuntimeDir(m.Slug),
+		"ExecStart=/usr/bin/podman " + joinUnitWords(argv),
+		fmt.Sprintf("ExecStop=/usr/bin/podman --cgroup-manager=cgroupfs stop --ignore --time=%d %s", stopSec, user),
+		"KillMode=mixed",
+		"SuccessExitStatus=143",
+	}, serviceLines...)
+	return "# andaru-image: " + m.Runtime.Image + "\n" + ini(section{"Unit", unitLines}, section{"Service", service})
 }
 
 func bindAddonProperty(prop addon.Property, val any, envMap map[string]string, execArgs *[]string) bool {
@@ -627,6 +683,19 @@ func joinQuadletWords(words []string) string {
 		quoted[i] = quoteOption(strings.NewReplacer("%", "%%", "$", "$$").Replace(w))
 	}
 	return strings.Join(quoted, " ")
+}
+
+// joinUnitWords is joinQuadletWords, quoting only the words that need it, so a unit reads as the command it runs.
+func joinUnitWords(words []string) string {
+	out := make([]string, len(words))
+	for i, w := range words {
+		w = strings.NewReplacer("%", "%%", "$", "$$").Replace(w)
+		if w == "" || w == ";" || strings.ContainsAny(w, " \t\"'\\") {
+			w = quoteOption(w)
+		}
+		out[i] = w
+	}
+	return strings.Join(out, " ")
 }
 
 func sanitizeUnitLine(s string) string {

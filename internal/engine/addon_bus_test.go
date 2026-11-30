@@ -65,7 +65,7 @@ func seedLiveGeneration(t *testing.T, stateDir string, id int, savedVersion stri
 	files := []generation.FileEntry{}
 	contents := map[string][]byte{}
 	for _, slug := range slugs {
-		p := addonQuadletDir + "andaru-addon-" + slug + ".container"
+		p := "/run/containers/systemd/andaru-addon-" + slug + ".container"
 		files = append(files, generation.FileEntry{Path: p, Mode: "0600"})
 		contents[p] = []byte("[Container]\nImage=ghcr.io/example/" + slug + "@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n")
 	}

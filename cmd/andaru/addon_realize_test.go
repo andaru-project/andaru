@@ -126,7 +126,8 @@ func TestWriteAddonLogOutput(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(slugDir, "manifest.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	logDir := filepath.Join(stateDir, "addons", "sample", "logs")
+	root := t.TempDir()
+	logDir := filepath.Join(root+addon.Home("sample"), "logs")
 	if err := os.MkdirAll(logDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +147,7 @@ func TestWriteAddonLogOutput(t *testing.T) {
 	if err := os.WriteFile(outPath, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeAddonLogOutput(loadSample, stateDir, "sample", "appfile", 2, outPath); err != nil {
+	if err := writeAddonLogOutput(loadSample, root, stateDir, "sample", "appfile", 2, outPath); err != nil {
 		t.Fatalf("writeAddonLogOutput: %v", err)
 	}
 	raw, err := os.ReadFile(outPath)
@@ -166,7 +167,7 @@ func TestWriteAddonLogOutput(t *testing.T) {
 	if err := os.WriteFile(outside, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeAddonLogOutput(loadSample, stateDir, "sample", "appfile", 2, outside); err == nil {
+	if err := writeAddonLogOutput(loadSample, root, stateDir, "sample", "appfile", 2, outside); err == nil {
 		t.Fatal("expected rejection for output path outside stateDir")
 	}
 }
@@ -235,6 +236,8 @@ func TestAddonVerbsUsage(t *testing.T) {
 		{"addon-stage", "tailscale", "nope"},
 		{"addon-stage", "../x", digest},
 		{"addon-unstage", "tailscale"},
+		{"addon-unstage", "../x", "user", "ghcr.io/x/y@sha256:" + digest},
+		{"addon-unstage", "tailscale", "elsewhere", "ghcr.io/x/y@sha256:" + digest},
 		{"addon-log", "tailscale", "app", "10", "/var/lib/andaru/out.json"},
 		{"addon-log", "tailscale", "app", "10", "/var/lib/andaru/out.json", "nope"},
 		{"addon-catalog-fetch", "1", "1", "relative.json"},

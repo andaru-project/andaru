@@ -29,8 +29,9 @@ const (
 )
 
 var (
-	idPattern         = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}(\.[a-z][a-z0-9-]{0,31})+$`)
-	slugPattern       = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+	idPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}(\.[a-z][a-z0-9-]{0,31})+$`)
+	// At most 19 characters: a rootless add-on's user, andaru-addon-<slug>, must fit useradd's 32.
+	slugPattern       = regexp.MustCompile(`^[a-z][a-z0-9-]{0,18}$`)
 	propNamePattern   = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]{0,63}$`)
 	envNamePattern    = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
 	argNamePattern    = regexp.MustCompile(`^--?[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
@@ -183,22 +184,25 @@ type Manifest struct {
 	Version         string `json:"version"`
 	changelogPath   string
 	icon            []byte
-	dir             string          // the catalog entry's directory, which pins copy
-	digest          string          // entryDigest of dir: what pins and generations name the manifest by
-	Application     Application     `json:"application"`
-	Requires        []Requirement   `json:"requires"`
-	Permissions     []Permission    `json:"permissions"`
-	Pages           []Page          `json:"pages,omitempty"`
-	Properties      []Property      `json:"properties,omitempty"`
-	Runtime         Runtime         `json:"runtime"`
-	Interfaces      []InterfaceSpec `json:"interfaces,omitempty"`
-	Storage         []StorageSpec   `json:"storage,omitempty"`
-	Endpoints       []EndpointSpec  `json:"endpoints,omitempty"`
-	Bus             *BusSpec        `json:"bus,omitempty"`
-	Logs            []LogSpec       `json:"logs,omitempty"`
-	Metrics         []MetricSpec    `json:"metrics,omitempty"`
-	Health          *HealthSpec     `json:"health,omitempty"`
-	WebUI           *WebUISpec      `json:"webui,omitempty"`
+	dir             string        // the catalog entry's directory, which pins copy
+	digest          string        // entryDigest of dir: what pins and generations name the manifest by
+	Application     Application   `json:"application"`
+	Requires        []Requirement `json:"requires"`
+	Permissions     []Permission  `json:"permissions"`
+	Pages           []Page        `json:"pages,omitempty"`
+	Properties      []Property    `json:"properties,omitempty"`
+	Runtime         Runtime       `json:"runtime"`
+	// SystemAccess keeps an add-on on a rootful container with the capabilities and devices its profile allows. An
+	// add-on without it runs rootless, as a host user of its own.
+	SystemAccess *SystemAccess   `json:"systemAccess,omitempty"`
+	Interfaces   []InterfaceSpec `json:"interfaces,omitempty"`
+	Storage      []StorageSpec   `json:"storage,omitempty"`
+	Endpoints    []EndpointSpec  `json:"endpoints,omitempty"`
+	Bus          *BusSpec        `json:"bus,omitempty"`
+	Logs         []LogSpec       `json:"logs,omitempty"`
+	Metrics      []MetricSpec    `json:"metrics,omitempty"`
+	Health       *HealthSpec     `json:"health,omitempty"`
+	WebUI        *WebUISpec      `json:"webui,omitempty"`
 }
 
 type Application struct {
@@ -216,6 +220,20 @@ type Permission struct {
 	Title Text   `json:"title"`
 }
 
+// SystemAccess is why an add-on needs more than a rootless container, which the add-on's details page shows.
+type SystemAccess struct {
+	Reason string `json:"reason"`
+}
+
+// unprivilegedPort is the lowest port a rootless add-on, with no capabilities, can bind itself.
+const unprivilegedPort = 1024
+
+// HostAccess is a port on the box's own addresses, or loopback, that a rootless add-on may connect to.
+type HostAccess struct {
+	Protocol string `json:"protocol"`
+	Port     int    `json:"port"`
+}
+
 type Runtime struct {
 	Image              string            `json:"image"`
 	ImageTag           string            `json:"imageTag"`
@@ -228,6 +246,7 @@ type Runtime struct {
 	Env                map[string]string `json:"env,omitempty"`
 	SettingsActivation string            `json:"settingsActivation,omitempty"`
 	StopTimeoutSeconds *int              `json:"stopTimeoutSeconds,omitempty"`
+	HostAccess         []HostAccess      `json:"hostAccess,omitempty"`
 }
 
 type InterfaceSpec struct {
@@ -649,7 +668,7 @@ func checkUnknownFields(raw []byte) []FieldError {
 
 	m := checkObj(root, "",
 		"manifestVersion", "id", "slug", "name", "description", "version", "application",
-		"requires", "permissions", "pages", "properties", "runtime", "interfaces", "storage",
+		"requires", "permissions", "pages", "properties", "runtime", "systemAccess", "interfaces", "storage",
 		"endpoints", "bus", "logs", "metrics", "health", "webui",
 	)
 	checkObj(m["application"], "/application", "name", "version")
@@ -659,10 +678,14 @@ func checkUnknownFields(raw []byte) []FieldError {
 	checkArr(m["permissions"], "/permissions", func(item any, p string) {
 		checkObj(item, p, "name", "title")
 	})
-	checkObj(m["runtime"], "/runtime",
+	rt := checkObj(m["runtime"], "/runtime",
 		"image", "imageTag", "network", "profile", "capabilities", "devices", "command", "args", "env",
-		"settingsActivation", "stopTimeoutSeconds",
+		"settingsActivation", "stopTimeoutSeconds", "hostAccess",
 	)
+	checkArr(rt["hostAccess"], "/runtime/hostAccess", func(item any, p string) {
+		checkObj(item, p, "protocol", "port")
+	})
+	checkObj(m["systemAccess"], "/systemAccess", "reason")
 	checkArr(m["interfaces"], "/interfaces", func(item any, p string) {
 		checkObj(item, p, "name", "title", "zoneRequired")
 	})
@@ -838,6 +861,8 @@ func validateManifest(m *Manifest) []FieldError {
 		}
 		if ep.Port < 1 || ep.Port > 65535 {
 			bad(p+"/port", "port must be between 1 and 65535")
+		} else if ep.Port < unprivilegedPort && m.SystemAccess == nil {
+			bad(p+"/port", "only an add-on with systemAccess may listen below port 1024")
 		}
 		if ep.Exposure != "internal" && ep.Exposure != "managed" {
 			bad(p+"/exposure", `exposure must be "internal" or "managed"`)
@@ -1029,6 +1054,8 @@ func validateManifest(m *Manifest) []FieldError {
 			bad(p, "portSetting must reference an integer property")
 		} else if prop.Minimum == nil || *prop.Minimum < 1 || prop.Maximum == nil || *prop.Maximum > 65535 {
 			bad(p, "portSetting property must bound minimum >= 1 and maximum <= 65535")
+		} else if *prop.Minimum < unprivilegedPort && m.SystemAccess == nil {
+			bad(p, "only an add-on with systemAccess may listen below port 1024; bound the property's minimum at 1024")
 		}
 	}
 
@@ -1078,36 +1105,70 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(string, st
 	if rt.Profile != "unprivileged" && rt.Profile != "network-interface" {
 		bad("/runtime/profile", `profile must be "unprivileged" or "network-interface"`)
 	}
-	// The unprivileged profile may bind ports below 1024 and nothing more.
-	allowedCaps := []string{"NET_ADMIN", "NET_RAW"}
-	if rt.Profile == "unprivileged" {
-		allowedCaps = []string{"NET_BIND_SERVICE"}
-	}
-	seenCap := map[string]bool{}
-	for i, c := range rt.Capabilities {
-		p := fmt.Sprintf("/runtime/capabilities/%d", i)
-		if !slices.Contains(allowedCaps, c) {
-			bad(p, fmt.Sprintf("capability %q is not allowed for the %s profile (%s)", c, rt.Profile, strings.Join(allowedCaps, ", ")))
-		} else if seenCap[c] {
-			bad(p, "duplicate capability")
+	if m.SystemAccess == nil {
+		// A rootless add-on runs with no capabilities and no devices: its ports come bound from the host.
+		if rt.Profile != "unprivileged" {
+			bad("/systemAccess", "the network-interface profile requires systemAccess")
 		}
-		seenCap[c] = true
-	}
-	if rt.Profile == "unprivileged" {
+		if len(rt.Capabilities) > 0 {
+			bad("/runtime/capabilities", "only an add-on with systemAccess may request capabilities")
+		}
 		if len(rt.Devices) > 0 {
-			bad("/runtime/devices", "unprivileged profile may not request devices")
+			bad("/runtime/devices", "only an add-on with systemAccess may request devices")
+		}
+		// Podman runs a health command through a user manager, which a rootless add-on does not have.
+		if m.Health != nil && len(m.Health.HealthCmd) > 0 {
+			bad("/health/healthCmd", "only an add-on with systemAccess may declare healthCmd; use an internal HTTP endpoint")
 		}
 	} else {
-		seenDev := map[string]bool{}
-		for i, d := range rt.Devices {
-			p := fmt.Sprintf("/runtime/devices/%d", i)
-			if d != "/dev/net/tun" {
-				bad(p, fmt.Sprintf("device %q is not in the Slice 6 allowlist (/dev/net/tun)", d))
-			} else if seenDev[d] {
-				bad(p, "duplicate device")
-			}
-			seenDev[d] = true
+		if r := strings.TrimSpace(m.SystemAccess.Reason); r == "" || len(r) > 300 || hasControlChar(r) {
+			bad("/systemAccess/reason", "systemAccess reason must be 1 to 300 characters with no control characters")
 		}
+		// The unprivileged profile may bind ports below 1024 and nothing more.
+		allowedCaps := []string{"NET_ADMIN", "NET_RAW"}
+		if rt.Profile == "unprivileged" {
+			allowedCaps = []string{"NET_BIND_SERVICE"}
+		}
+		seenCap := map[string]bool{}
+		for i, c := range rt.Capabilities {
+			p := fmt.Sprintf("/runtime/capabilities/%d", i)
+			if !slices.Contains(allowedCaps, c) {
+				bad(p, fmt.Sprintf("capability %q is not allowed for the %s profile (%s)", c, rt.Profile, strings.Join(allowedCaps, ", ")))
+			} else if seenCap[c] {
+				bad(p, "duplicate capability")
+			}
+			seenCap[c] = true
+		}
+		if rt.Profile == "unprivileged" {
+			if len(rt.Devices) > 0 {
+				bad("/runtime/devices", "unprivileged profile may not request devices")
+			}
+		} else {
+			seenDev := map[string]bool{}
+			for i, d := range rt.Devices {
+				p := fmt.Sprintf("/runtime/devices/%d", i)
+				if d != "/dev/net/tun" {
+					bad(p, fmt.Sprintf("device %q is not in the Slice 6 allowlist (/dev/net/tun)", d))
+				} else if seenDev[d] {
+					bad(p, "duplicate device")
+				}
+				seenDev[d] = true
+			}
+		}
+	}
+	seenHost := map[HostAccess]bool{}
+	for i, h := range rt.HostAccess {
+		p := fmt.Sprintf("/runtime/hostAccess/%d", i)
+		if h.Protocol != "tcp" && h.Protocol != "udp" {
+			bad(p+"/protocol", `protocol must be "tcp" or "udp"`)
+		}
+		if h.Port < 1 || h.Port > 65535 {
+			bad(p+"/port", "port must be between 1 and 65535")
+		}
+		if seenHost[h] {
+			bad(p, "duplicate hostAccess entry")
+		}
+		seenHost[h] = true
 	}
 	if rt.SettingsActivation != "recreate" {
 		bad("/runtime/settingsActivation", `only "recreate" settingsActivation is supported in Slice 6`)

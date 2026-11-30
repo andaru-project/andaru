@@ -159,7 +159,7 @@ func TestAddonsAPICapabilityGatingWebUIOriginAndLogs(t *testing.T) {
 	// Seed staged state and live generation.
 	stagedBytes, _ := json.Marshal(addon.StagedState{
 		Images: map[string]addon.StagedImage{
-			testAPIAddonDigest: {Digest: testAPIAddonDigest, StagedAt: time.Now().UTC()},
+			addon.StagedKey("sample", "user", testAPIAddonDigest): {Digest: testAPIAddonDigest, Slug: "sample", StagedAt: time.Now().UTC()},
 		},
 	})
 	if err := os.WriteFile(filepath.Join(stateDir, addon.StagedStateFile), stagedBytes, 0o600); err != nil {
@@ -168,7 +168,7 @@ func TestAddonsAPICapabilityGatingWebUIOriginAndLogs(t *testing.T) {
 	seedLiveGeneration(t, stateDir, 1, "1", "sample")
 
 	// Seed file log + symlink escape attempt.
-	logDir := filepath.Join(stateDir, "addons", "sample", "logs")
+	logDir := filepath.Join(root+addon.Home("sample"), "logs")
 	if err := os.MkdirAll(logDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -657,7 +657,7 @@ func TestAddonsAPIUnstageReferenced(t *testing.T) {
 		api := newAddonsAPI(addon.NewCatalogSource(cat), fakeSnapshotStore{raw: []byte(`{"schemaVersion":4}`)}, "", t.TempDir(), nil, runner, nil)
 		rec := httptest.NewRecorder()
 		api.ServeHTTP(rec, withActor(httptest.NewRequest(http.MethodDelete, "/api/v1/addons/sample/stage", nil), authz.AddonsManage))
-		if rec.Code != tc.want || !slices.Equal(runner.calls, []string{"addon-unstage " + testAPIAddonDigest}) {
+		if rec.Code != tc.want || !slices.Equal(runner.calls, []string{"addon-unstage sample user " + testAPIAddonDigest}) {
 			t.Fatalf("%v: %d %q", tc.err, rec.Code, runner.calls)
 		}
 	}
@@ -692,6 +692,44 @@ func TestAddonsAPIKeptSettings(t *testing.T) {
 	api.ServeHTTP(rec, withActor(httptest.NewRequest(http.MethodDelete, "/api/v1/addons/sample/stage", nil), authz.AddonsManage))
 	if rec.Code != http.StatusNoContent || len(runner.calls) != 1 {
 		t.Fatalf("unstage the image of a kept add-on: %d %s %q", rec.Code, rec.Body, runner.calls)
+	}
+}
+
+// The listing marks an add-on with system access; the reason stays in the manifest, which only the detail carries.
+func TestAddonSummaryMarksSystemAccess(t *testing.T) {
+	api := newAddonsAPI(nil, nil, "", "", nil, nil, nil)
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "net"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"manifestVersion": 1, "requires": [{"name": "andaru.extension-api", "version": ">=1.0.0 <2.0.0"}],
+  "id": "org.andaru.net", "slug": "net", "name": "Net", "description": "Net.", "version": "1.0.0",
+  "application": {"name": "Net", "version": "1"}, "permissions": [{"name": "view", "title": "View"}],
+  "runtime": {"image": "` + testAPIAddonDigest + `", "imageTag": "v1", "network": "host", "profile": "network-interface", "capabilities": ["NET_ADMIN"]},
+  "systemAccess": {"reason": "Creates an interface."}}`
+	if err := os.WriteFile(filepath.Join(dir, "net", "manifest.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cat, err := addon.LoadCatalog(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts, ok := cat.BySlug("net")
+	if !ok || ts.SystemAccess == nil {
+		t.Fatal("the fixture declares no system access")
+	}
+	sample := testAPIAddonCatalog(t)
+	plain, _ := sample.BySlug("sample")
+	for _, tc := range []struct {
+		cat  *addon.Catalog
+		m    *addon.Manifest
+		want bool
+	}{{cat, ts, true}, {sample, plain, false}} {
+		s := api.buildSummary(t.Context(), tc.m, tc.cat, false, false, false, nil, stagedSnapshot{}, nil, generation.SafeModeStatus{})
+		raw, _ := json.Marshal(s)
+		if s.SystemAccess != tc.want || strings.Contains(string(raw), "reason") {
+			t.Fatalf("%s summary = %s", tc.m.Slug, raw)
+		}
 	}
 }
 

@@ -36,6 +36,7 @@ const testTailscaleCatalogManifest = `{
     "devices": ["/dev/net/tun"],
     "env": { "TS_USERSPACE": "false", "TS_EXTRA_ARGS": "--netfilter-mode=off" }
   },
+  "systemAccess": { "reason": "Creates the tailscale0 interface." },
   "interfaces": [
     { "name": "tailscale0", "title": "Tailscale tunnel", "zoneRequired": true }
   ],

@@ -140,7 +140,9 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	runner := newSystemdRunner(stateDir, busSocket)
 	// Pinned catalog entries and staged images nothing retained needs go after applies, saves and catalog swaps.
 	collector := &addonCollector{stateDir: stateDir, pins: store, live: catalog, wake: make(chan struct{}, 1),
-		unstage: func(ctx context.Context, image string) error { return runner.Realize(ctx, "addon-unstage", 0, image) }}
+		unstage: func(ctx context.Context, slug, storage, image string) error {
+			return runner.Realize(ctx, "addon-unstage", 0, slug, storage, image)
+		}}
 	dynamicDNS := newDDNSCoordinator(stateDir, events, store.DDNS)
 	feeds := newAliasFeeds(lifetime, stateDir, events, savedAndLive(stateDir, store), func(ctx context.Context) error { return runner.Realize(ctx, "aliases", 0) })
 	addonBus := newAddonBusSync(systemRoot, stateDir, filepath.Dir(busSocket), store.AddonCatalogAt, events, store.AddonBusGrantsAt, func(ctx context.Context, tokensFile string) error {
@@ -634,8 +636,9 @@ func webGroupHint(err error, gid uint32, group string) error {
 }
 
 // listenAddonsBusSocket binds the token-authenticated add-on event bus socket (mode 0666) inside a root-owned
-// 0755 socket directory whose parent (/run/andaru-addons) is a root-owned 0700 directory so host non-root users
-// cannot traverse it while containers mounting the socket directory can connect regardless of container UID.
+// 0755 socket directory whose parent (/run/andaru-addons) is a root-owned 0711 directory: host users cannot list it,
+// rootless add-ons' users pass through it to their own runtime directories, and containers mounting the socket
+// directory can connect regardless of container UID.
 // Its claim lock is stored at lockPath (in the engine's private /run/andaru dir), never inside the mounted socket dir.
 func listenAddonsBusSocket(socketPath, lockPath string) (*net.UnixListener, func() error, error) {
 	if !filepath.IsAbs(socketPath) || filepath.Clean(socketPath) != socketPath || len(socketPath) >= 108 {
@@ -652,15 +655,15 @@ func listenAddonsBusSocket(socketPath, lockPath string) (*net.UnixListener, func
 	if err := securefs.CheckAncestors(filepath.Dir(lockPath)); err != nil {
 		return nil, nil, err
 	}
-	if err := os.Mkdir(grandparent, 0o700); err != nil && !os.IsExist(err) {
+	if err := os.Mkdir(grandparent, 0o711); err != nil && !os.IsExist(err) {
 		return nil, nil, fmt.Errorf("create add-ons runtime directory: %w", err)
 	}
 	gpInfo, err := os.Lstat(grandparent)
 	if err != nil {
 		return nil, nil, fmt.Errorf("inspect add-ons runtime directory: %w", err)
 	}
-	if !gpInfo.IsDir() || gpInfo.Mode().Perm() != 0o700 || !securefs.RootOwned(gpInfo) {
-		return nil, nil, errors.New("add-ons runtime directory must be a root-owned 0700 directory, not a symlink")
+	if !gpInfo.IsDir() || gpInfo.Mode().Perm() != 0o711 || !securefs.RootOwned(gpInfo) {
+		return nil, nil, errors.New("add-ons runtime directory must be a root-owned 0711 directory, not a symlink")
 	}
 	createdParent := false
 	if err := os.Mkdir(parent, 0o755); err == nil {

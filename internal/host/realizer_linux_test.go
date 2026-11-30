@@ -1,6 +1,10 @@
 package host
 
 import (
+	"maps"
+
+	"github.com/andaru-project/andaru/internal/addon"
+
 	"context"
 	_ "embed"
 	"errors"
@@ -93,6 +97,23 @@ func TestReadRealizerFacts(t *testing.T) {
 	withPodman, err := readRealizerFacts(etc, run, filepath.Join(root, "pppd"), filepath.Join(root, "*", "pppoe.so"), filepath.Join(root, "ppp"), root)
 	if err != nil || !withPodman.PodmanTool || !slices.Equal(withPodman.StagedImages, []string{digest}) {
 		t.Fatalf("podman/staged facts = %+v, err=%v", withPodman, err)
+	}
+	// Add-on users with both subordinate ranges are observed; one without them is left out.
+	if err := os.MkdirAll(filepath.Join(root, "etc"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"passwd": "core:x:1000:1000::/var/home/core:/bin/bash\nandaru-addon-web:x:901:902::/var/lib/andaru-addons/web:/usr/sbin/nologin\nandaru-addon-half:x:903:903::/:/usr/sbin/nologin\n",
+		"subuid": "andaru-addon-web:1000000:65536\nandaru-addon-half:1065536:65536\n",
+		"subgid": "andaru-addon-web:1000000:65536\n",
+	} {
+		if err := os.WriteFile(filepath.Join(root, "etc", name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	withUsers, err := readRealizerFacts(etc, run, filepath.Join(root, "pppd"), filepath.Join(root, "*", "pppoe.so"), filepath.Join(root, "ppp"), root)
+	if want := map[string]addon.User{"web": {UID: 901, GID: 902, SubUID: 1000000, SubGID: 1000000}}; err != nil || !maps.Equal(withUsers.AddonUsers, want) {
+		t.Fatalf("add-on users = %+v, err=%v", withUsers.AddonUsers, err)
 	}
 }
 

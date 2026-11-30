@@ -40,6 +40,9 @@
     "settingsActivation": "recreate",
     "stopTimeoutSeconds": 10
   },
+  "systemAccess": {
+    "reason": "Creates the tailscale0 interface so the firewall can filter tailnet traffic by zone, and routes your tailnet through it."
+  },
   "interfaces": [
     {
       "name": "tailscale0",

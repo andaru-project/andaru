@@ -18,6 +18,7 @@ import { formatTimestamp, useTimeZone } from '../timezone';
 import { formatSafeModeReasons } from './SystemWidget';
 import { AddonIcon } from './AddonIcon';
 import { AddonReleaseNotes } from './AddonReleaseNotes';
+import { SystemAccessBadge } from './SystemAccess';
 import { UninstallAddonModal } from './UninstallAddonModal';
 import type { AddonCatalogStatus, AddonSettingsChoice, AddonSummary, Session } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
@@ -251,6 +252,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                           <Badge color="gray" variant="outline">Not installed</Badge>
                         )}
                         {item.settingsKept && <Badge color="gray" variant="light">Settings kept</Badge>}
+                        {item.systemAccess && <SystemAccessBadge />}
                         {item.notInCatalog && <Badge color="orange" variant="light">No longer in the catalog</Badge>}
                         {item.runtime.applied && (
                           <Badge color={healthBadgeColor[item.runtime.health] ?? 'gray'} variant="light">

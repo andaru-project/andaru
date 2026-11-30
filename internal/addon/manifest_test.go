@@ -34,6 +34,7 @@ const validTailscaleManifest = `{
       "TS_EXTRA_ARGS": "--netfilter-mode=off"
     }
   },
+  "systemAccess": { "reason": "Creates the tailscale0 interface." },
   "interfaces": [
     { "name": "tailscale0", "title": "Tailscale tunnel", "zoneRequired": true }
   ],
@@ -307,6 +308,51 @@ func TestParseManifestRejections(t *testing.T) {
 			wantErr: "/runtime/capabilities",
 		},
 		{
+			name:    "network-interface profile needs systemAccess",
+			mutate:  dropSystemAccess,
+			wantErr: "/systemAccess: the network-interface profile requires systemAccess",
+		},
+		{
+			name: "capabilities need systemAccess",
+			mutate: func(s string) string {
+				return strings.Replace(dropSystemAccess(s), `"profile": "network-interface"`, `"profile": "unprivileged"`, 1)
+			},
+			wantErr: "/runtime/capabilities: only an add-on with systemAccess may request capabilities",
+		},
+		{
+			name: "devices need systemAccess",
+			mutate: func(s string) string {
+				s = strings.Replace(dropSystemAccess(s), `"capabilities": ["NET_ADMIN"],`, ``, 1)
+				return strings.Replace(s, `"profile": "network-interface",`, ``, 1)
+			},
+			wantErr: "/runtime/devices: only an add-on with systemAccess may request devices",
+		},
+		{
+			name:    "systemAccess needs a reason",
+			mutate:  func(s string) string { return strings.Replace(s, `"Creates the tailscale0 interface."`, `" "`, 1) },
+			wantErr: "/systemAccess/reason",
+		},
+		{
+			name:    "systemAccess takes only a reason",
+			mutate:  func(s string) string { return strings.Replace(s, `"reason": `, `"root": true, "reason": `, 1) },
+			wantErr: "/systemAccess/root",
+		},
+		{
+			name:    "hostAccess needs a protocol",
+			mutate:  func(s string) string { return withHostAccess(s, `{ "protocol": "icmp", "port": 1 }`) },
+			wantErr: "/runtime/hostAccess/0/protocol",
+		},
+		{
+			name:    "hostAccess needs a port",
+			mutate:  func(s string) string { return withHostAccess(s, `{ "protocol": "tcp", "port": 0 }`) },
+			wantErr: "/runtime/hostAccess/0/port",
+		},
+		{
+			name:    "hostAccess refuses duplicates",
+			mutate:  func(s string) string { return withHostAccess(s, `{ "protocol": "tcp", "port": 8443 }, { "protocol": "tcp", "port": 8443 }`) },
+			wantErr: "/runtime/hostAccess/1: duplicate",
+		},
+		{
 			name:    "null in manifest rejected",
 			mutate:  func(s string) string { return strings.Replace(s, `"backup": false`, `"backup": null`, 1) },
 			wantErr: "null",
@@ -498,7 +544,7 @@ func TestEndpointPortSetting(t *testing.T) {
 	  "runtime": {"image":"ghcr.io/org/web@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "imageTag": "v1","network":"host"},
 	  "endpoints": [{"name":"http","protocol":"http","port":8080,"portSetting":"/httpPort","exposure":"internal"}],
 	  "properties": [
-	    {"name":"httpPort","type":"integer","minimum":1,"maximum":65535,"default":8080,"title":"HTTP port","binding":{"type":"environment","name":"PORT"}}
+	    {"name":"httpPort","type":"integer","minimum":1024,"maximum":65535,"default":8080,"title":"HTTP port","binding":{"type":"environment","name":"PORT"}}
 	  ]
 	}`
 	m, err := ParseManifest([]byte(good))
@@ -516,7 +562,11 @@ func TestEndpointPortSetting(t *testing.T) {
 	if _, err := ParseManifest([]byte(unbounded)); err == nil || !strings.Contains(err.Error(), "/endpoints/0/portSetting") {
 		t.Fatalf("expected unbounded portSetting rejection, got %v", err)
 	}
-	wrongType := strings.Replace(good, `"type":"integer","minimum":1,"maximum":65535,"default":8080`, `"type":"string","default":"8080"`, 1)
+	privileged := strings.Replace(good, `"minimum":1024,`, `"minimum":80,`, 1)
+	if _, err := ParseManifest([]byte(privileged)); err == nil || !strings.Contains(err.Error(), "only an add-on with systemAccess may listen below port 1024") {
+		t.Fatalf("expected a rootless port setting reaching below 1024 rejected, got %v", err)
+	}
+	wrongType := strings.Replace(good, `"type":"integer","minimum":1024,"maximum":65535,"default":8080`, `"type":"string","default":"8080"`, 1)
 	if _, err := ParseManifest([]byte(wrongType)); err == nil || !strings.Contains(err.Error(), "/endpoints/0/portSetting") {
 		t.Fatalf("expected non-integer portSetting rejection, got %v", err)
 	}
@@ -558,5 +608,45 @@ func TestCertificateReferenceManifestAndSettings(t *testing.T) {
 	}
 	if _, errs := ValidateSettings(m, map[string]any{"authKey": "ca_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"}, nil, nil); len(errs) == 0 {
 		t.Fatal("non-certificate id accepted")
+	}
+}
+
+// dropSystemAccess removes the systemAccess object from the valid manifest.
+func dropSystemAccess(s string) string {
+	return strings.Replace(s, `"systemAccess": { "reason": "Creates the tailscale0 interface." },`, ``, 1)
+}
+
+// withHostAccess gives the valid manifest's runtime a hostAccess list.
+func withHostAccess(s, items string) string {
+	return strings.Replace(s, `"network": "host",`, `"network": "host", "hostAccess": [`+items+`],`, 1)
+}
+
+// rootlessManifest is the valid manifest as an add-on without systemAccess: no capabilities, devices or interface.
+func rootlessManifest() string {
+	s := dropSystemAccess(validTailscaleManifest)
+	s = strings.Replace(s, `"profile": "network-interface",`, ``, 1)
+	s = strings.Replace(s, `"capabilities": ["NET_ADMIN"],`, ``, 1)
+	return strings.Replace(s, `"devices": ["/dev/net/tun"],`, ``, 1)
+}
+
+func TestRootlessManifest(t *testing.T) {
+	m, err := ParseManifest([]byte(withHostAccess(rootlessManifest(), `{ "protocol": "tcp", "port": 8443 }`)))
+	if err != nil {
+		t.Fatalf("ParseManifest: %v", err)
+	}
+	if m.SystemAccess != nil || m.Runtime.Profile != "unprivileged" || len(m.Runtime.HostAccess) != 1 || m.Runtime.HostAccess[0] != (HostAccess{Protocol: "tcp", Port: 8443}) {
+		t.Fatalf("rootless manifest = %+v, %+v", m.SystemAccess, m.Runtime)
+	}
+	low := strings.Replace(rootlessManifest(), `"interfaces": [`, `"endpoints": [{ "name": "web", "protocol": "http", "port": 80, "exposure": "internal" }], "interfaces": [`, 1)
+	if _, err := ParseManifest([]byte(low)); err == nil || !strings.Contains(err.Error(), "/endpoints/0/port: only an add-on with systemAccess") {
+		t.Fatalf("rootless port 80: %v", err)
+	}
+	withCmd := strings.Replace(rootlessManifest(), `"interfaces": [`, `"health": { "healthCmd": ["true"] }, "interfaces": [`, 1)
+	if _, err := ParseManifest([]byte(withCmd)); err == nil || !strings.Contains(err.Error(), "/health/healthCmd") {
+		t.Fatalf("rootless healthCmd: %v", err)
+	}
+	full, err := ParseManifest([]byte(validTailscaleManifest))
+	if err != nil || full.SystemAccess == nil || full.SystemAccess.Reason != "Creates the tailscale0 interface." {
+		t.Fatalf("systemAccess = %+v, %v", full.SystemAccess, err)
 	}
 }

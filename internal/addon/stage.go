@@ -37,20 +37,47 @@ var (
 // engine tells that refusal from a failure.
 const ExitImageReferenced = 3
 
-// StagedImage records one verified local Podman image digest.
+// StagedImage records one verified local Podman image digest, and whose storage holds it.
 type StagedImage struct {
 	Digest   string    `json:"digest"`
 	ImageID  string    `json:"imageId"`
 	StagedAt time.Time `json:"stagedAt"`
+	// Slug is the add-on the image was staged for.
+	Slug string `json:"slug,omitempty"`
+	// User is the rootless add-on user whose storage holds the image; empty for root's storage (system access).
+	User string `json:"user,omitempty"`
 }
 
-// StagedState is the persisted index of staged add-on image digests.
+// StagedState is the persisted index of staged add-on images, by StagedKey: add-ons share nothing, so two that use
+// the same image each have their own copy, in their own user's storage, staged and dropped independently.
 type StagedState struct {
 	Images map[string]StagedImage `json:"images"`
 }
 
-// Digests returns the sorted list of staged immutable digest references.
-func (s StagedState) Digests() []string {
+// Storage names the Podman storage that holds an add-on's images: "root" for an add-on with system access, "user"
+// for a rootless one, whose user has its own.
+func Storage(m *Manifest) string {
+	if m.SystemAccess != nil {
+		return "root"
+	}
+	return "user"
+}
+
+// StagedKey names one add-on's copy of an image digest in one storage: an update that gains or drops system access
+// with the same digest needs a copy in the other storage.
+func StagedKey(slug, storage, image string) string { return slug + " " + storage + " " + image }
+
+// StagedKeyOf is the copy m runs from.
+func StagedKeyOf(m *Manifest) string { return StagedKey(m.Slug, Storage(m), m.Runtime.Image) }
+
+// Has reports that slug's copy of image in storage is staged.
+func (s StagedState) Has(slug, storage, image string) bool {
+	_, ok := s.Images[StagedKey(slug, storage, image)]
+	return ok
+}
+
+// Keys returns the sorted StagedKeys of every staged copy.
+func (s StagedState) Keys() []string {
 	if len(s.Images) == 0 {
 		return []string{}
 	}
@@ -98,7 +125,9 @@ func DefaultCommandRunner(ctx context.Context, name string, args ...string) ([]b
 // WithUnstageLock serializes unstaging with generation publication (generations/lock -> addons-staged.lock);
 // the engine HTTP API additionally checks the saved head in config.db.
 type Stager struct {
-	StateDir         string
+	StateDir string
+	// Root is where the host's /etc and add-on state are; empty on a host, a temporary tree in tests.
+	Root             string
 	Run              CommandRunner
 	Now              func() time.Time
 	ReferencedImages func() (map[string]bool, error)
@@ -119,16 +148,18 @@ func (s Stager) now() time.Time {
 	return time.Now().UTC()
 }
 
-// imageFor is the image of the manifest digest names, which must be slug's: the one the engine checked.
-func (s Stager) imageFor(slug, digest string) (string, error) {
+// manifestFor is the manifest digest names, which must be slug's: the one the engine checked.
+func (s Stager) manifestFor(slug, digest string) (*Manifest, error) {
 	if !ValidSlug(slug) {
-		return "", fmt.Errorf("invalid add-on slug %q", slug)
+		return nil, fmt.Errorf("invalid add-on slug %q", slug)
 	}
-	m, err := ResolveManifest(s.StateDir, slug, digest)
-	if err != nil {
-		return "", err
-	}
-	return m.Runtime.Image, nil
+	return ResolveManifest(s.StateDir, slug, digest)
+}
+
+// podman runs Podman as the user whose storage holds slug's images: root ("") or a rootless add-on's user.
+func (s Stager) podman(ctx context.Context, slug, user string, args ...string) ([]byte, error) {
+	name, argv := podmanArgv(slug, user, args...)
+	return s.run(ctx, name, argv...)
 }
 
 func withStagedLock(ctx context.Context, stateDir string, fn func() error) error {
@@ -148,11 +179,12 @@ func withStagedLock(ctx context.Context, stateDir string, fn func() error) error
 
 // imageConfirmedAbsent reports whether `podman image exists <imageRef>` confirmed the image is absent
 // (exit status 1 with a non-canceled context), distinguishing confirmed absence from missing podman or canceled probes.
-func imageConfirmedAbsent(ctx context.Context, run CommandRunner, imageRef string) bool {
+func imageConfirmedAbsent(ctx context.Context, run CommandRunner, entry StagedImage) bool {
 	if ctx.Err() != nil {
 		return false
 	}
-	_, err := run(ctx, podmanBinary, "image", "exists", imageRef)
+	name, argv := podmanArgv(entry.Slug, entry.User, "image", "exists", entry.Digest)
+	_, err := run(ctx, name, argv...)
 	if err == nil || ctx.Err() != nil {
 		return false
 	}
@@ -164,18 +196,37 @@ func imageConfirmedAbsent(ctx context.Context, run CommandRunner, imageRef strin
 }
 
 // Stage pulls the image of slug's manifest digest (pinned, or the catalog's entry) into local Podman storage and
-// records its verified image ID.
+// records its verified image ID. A rootless add-on's image goes into its user's storage, and staging creates the user.
 func (s Stager) Stage(ctx context.Context, slug, digest string) (StagedImage, error) {
-	imageRef, err := s.imageFor(slug, digest)
+	m, err := s.manifestFor(slug, digest)
 	if err != nil {
 		return StagedImage{}, err
 	}
+	imageRef := m.Runtime.Image
 	pullCtx, cancel := context.WithTimeout(ctx, stageTimeout)
 	defer cancel()
-	if _, err := s.run(pullCtx, podmanBinary, "pull", imageRef); err != nil {
+	user := ""
+	if m.SystemAccess == nil {
+		user = UserName(slug)
+	}
+	if user != "" {
+		// Under the staged lock, so two add-ons never take the same subordinate range.
+		err := withStagedLock(pullCtx, s.StateDir, func() error {
+			u, err := EnsureUser(pullCtx, s.run, s.Root, slug)
+			if err != nil {
+				return err
+			}
+			// The service creates it as well; staging may come first, and Podman must see the same one.
+			return ensureOwnedDir(s.Root+RuntimeDir(slug), 0o700, u.UID, u.GID)
+		})
+		if err != nil {
+			return StagedImage{}, err
+		}
+	}
+	if _, err := s.podman(pullCtx, slug, user, "pull", imageRef); err != nil {
 		return StagedImage{}, fmt.Errorf("pull add-on image %s: %w", imageRef, err)
 	}
-	rawID, err := s.run(pullCtx, podmanBinary, "image", "inspect", "--format", "{{.Id}}", imageRef)
+	rawID, err := s.podman(pullCtx, slug, user, "image", "inspect", "--format", "{{.Id}}", imageRef)
 	if err != nil {
 		return StagedImage{}, fmt.Errorf("verify staged add-on image %s: %w", imageRef, err)
 	}
@@ -183,17 +234,17 @@ func (s Stager) Stage(ctx context.Context, slug, digest string) (StagedImage, er
 	if imageID == "" {
 		return StagedImage{}, fmt.Errorf("verify staged add-on image %s: empty image ID", imageRef)
 	}
-	entry := StagedImage{Digest: imageRef, ImageID: imageID, StagedAt: s.now()}
+	entry := StagedImage{Digest: imageRef, ImageID: imageID, StagedAt: s.now(), Slug: slug, User: user}
 	err = withStagedLock(pullCtx, s.StateDir, func() error {
 		// Re-verify the image is still present under lock so a concurrent Unstage cannot leave a phantom record.
-		if _, err := s.run(pullCtx, podmanBinary, "image", "exists", imageRef); err != nil {
+		if _, err := s.podman(pullCtx, slug, user, "image", "exists", imageRef); err != nil {
 			return fmt.Errorf("staged add-on image %s vanished before recording: %w", imageRef, err)
 		}
 		st, err := ReadStagedState(s.StateDir)
 		if err != nil {
 			return err
 		}
-		st.Images[imageRef] = entry
+		st.Images[StagedKeyOf(m)] = entry
 		return writeStagedState(s.StateDir, st)
 	})
 	if err != nil {
@@ -202,26 +253,66 @@ func (s Stager) Stage(ctx context.Context, slug, digest string) (StagedImage, er
 	return entry, nil
 }
 
-// UnstageDigest removes one immutable image digest if no retained or newly published generation references it.
-func (s Stager) UnstageDigest(ctx context.Context, imageRef string) error {
-	if !validDigestImage(imageRef) {
-		return fmt.Errorf("invalid image digest reference %q", imageRef)
+// UnstageDigest removes slug's copy of an immutable image digest in storage if no retained or newly published generation runs it
+// (refs are StagedKeys). Other add-ons' copies are untouched. Once no staged image of the add-on is left, no
+// generation can run it either: its state and user go too.
+func (s Stager) UnstageDigest(ctx context.Context, slug, storage, imageRef string) error {
+	if !ValidSlug(slug) || (storage != "root" && storage != "user") || !validDigestImage(imageRef) {
+		return fmt.Errorf("invalid add-on %q, storage %q or image digest reference %q", slug, storage, imageRef)
 	}
+	key := StagedKey(slug, storage, imageRef)
 	removeWithRefs := func(refs map[string]bool) error {
 		return withStagedLock(ctx, s.StateDir, func() error {
-			if refs[imageRef] {
+			if refs[key] {
 				return fmt.Errorf("%w: %s", ErrImageReferenced, imageRef)
-			}
-			if _, err := s.run(ctx, podmanBinary, "rmi", imageRef); err != nil {
-				if !imageConfirmedAbsent(ctx, s.run, imageRef) {
-					return fmt.Errorf("remove staged add-on image %s: %w", imageRef, err)
-				}
 			}
 			st, err := ReadStagedState(s.StateDir)
 			if err != nil {
 				return err
 			}
-			delete(st.Images, imageRef)
+			entry, ok := st.Images[key]
+			if !ok {
+				entry = StagedImage{Slug: slug}
+				if storage == "user" {
+					entry.User = UserName(slug)
+				}
+			}
+			entry.Digest = imageRef
+			delete(st.Images, key)
+			last := entry.Slug != "" && !slices.ContainsFunc(slices.Collect(maps.Values(st.Images)), func(o StagedImage) bool { return o.Slug == entry.Slug })
+			// A rootless add-on's last image goes with its user's home below. Podman run as that user would leave a pause
+			// process behind, which keeps userdel from removing the user.
+			rmi := !last || entry.User == ""
+			if rmi && entry.User != "" {
+				u, ok, err := LookupUser(s.Root, entry.Slug)
+				if err != nil && !ok {
+					return err
+				}
+				// Without its user, the image went with the user's home. With it, Podman needs the runtime directory
+				// back that the add-on's service removed when it stopped.
+				rmi = ok
+				if ok {
+					if err := ensureOwnedDir(s.Root+RuntimeDir(entry.Slug), 0o700, u.UID, u.GID); err != nil {
+						return err
+					}
+				}
+			}
+			// Add-ons with system access share root's storage: its copy stays while another of them has the digest staged.
+			if rmi && entry.User == "" && slices.ContainsFunc(slices.Collect(maps.Values(st.Images)), func(o StagedImage) bool { return o.User == "" && o.Digest == imageRef }) {
+				rmi = false
+			}
+			if rmi {
+				if _, err := s.podman(ctx, entry.Slug, entry.User, "rmi", imageRef); err != nil && !imageConfirmedAbsent(ctx, s.run, entry) {
+					return fmt.Errorf("remove staged add-on image %s: %w", imageRef, err)
+				}
+			}
+			if last {
+				// Before the index forgets the image, so a failure is tried again. shortcut: a stage of the same add-on
+				// pulling right now loses its user and fails; staging it again works.
+				if err := RemoveState(ctx, s.run, s.Root, entry.Slug); err != nil {
+					return err
+				}
+			}
 			return writeStagedState(s.StateDir, st)
 		})
 	}
@@ -264,11 +355,16 @@ func RemoveAllManagedImages(ctx context.Context, stateDir string, run CommandRun
 		}
 		var errs []error
 		remaining := StagedState{Images: map[string]StagedImage{}}
-		for _, digest := range st.Digests() {
+		for _, key := range st.Keys() {
+			entry := st.Images[key]
+			if entry.User != "" {
+				continue // in its user's home, which a factory reset removes with the user
+			}
+			digest := entry.Digest
 			if _, err := run(ctx, podmanBinary, "rmi", "-f", digest); err != nil {
-				if !imageConfirmedAbsent(ctx, run, digest) {
+				if !imageConfirmedAbsent(ctx, run, entry) {
 					errs = append(errs, fmt.Errorf("remove managed image %s: %w", digest, err))
-					remaining.Images[digest] = st.Images[digest]
+					remaining.Images[key] = entry
 				}
 			}
 		}

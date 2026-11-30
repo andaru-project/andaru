@@ -89,7 +89,7 @@ func TestOpenBusServesIsolatedAddonsTokenSocket(t *testing.T) {
 	}()
 
 	// Verify directory and socket modes and that no .lock file sits inside bus-socket/.
-	if info, err := os.Lstat(filepath.Join(dir, "addons")); err != nil || info.Mode().Perm() != 0o700 {
+	if info, err := os.Lstat(filepath.Join(dir, "addons")); err != nil || info.Mode().Perm() != 0o711 {
 		t.Fatalf("addons parent mode = %v, err=%v", info, err)
 	}
 	if info, err := os.Lstat(filepath.Join(dir, "addons", "bus-socket")); err != nil || info.Mode().Perm() != 0o755 {

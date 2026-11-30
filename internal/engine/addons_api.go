@@ -147,6 +147,8 @@ type addonSummary struct {
 	CatalogImage    string            `json:"catalogImage"`
 	CatalogImageTag string            `json:"catalogImageTag"`
 	Installed       bool              `json:"installed"`
+	// SystemAccess marks an add-on that runs with system access; only its details page says why (the manifest).
+	SystemAccess bool `json:"systemAccess,omitempty"`
 	// SettingsKept is an add-on uninstalled with its settings kept: installing it again starts from them.
 	SettingsKept bool `json:"settingsKept,omitempty"`
 	// NotInCatalog is a saved add-on the live catalog no longer lists. An installed one lists with its pinned
@@ -387,22 +389,9 @@ func (a *addonsAPI) readLiveAppliedImages() map[string]string {
 		return out
 	}
 	for path, data := range contents {
-		rest, ok := strings.CutPrefix(path, addonQuadletDir+"andaru-addon-")
-		if !ok {
-			continue
+		if slug, ok := generation.AddonUnit(path); ok {
+			out[slug] = generation.AddonImage(data)
 		}
-		slug, ok := strings.CutSuffix(rest, ".container")
-		if !ok || !addon.ValidSlug(slug) {
-			continue
-		}
-		img := ""
-		for line := range strings.SplitSeq(string(data), "\n") {
-			if v, ok := strings.CutPrefix(strings.TrimSpace(line), "Image="); ok && v != "" {
-				img = v
-				break
-			}
-		}
-		out[slug] = img
 	}
 	return out
 }
@@ -417,7 +406,7 @@ func (a *addonsAPI) buildStaged(ctx context.Context, m *addon.Manifest, st addon
 		v.Error = "Staged image state is unavailable."
 		return v
 	}
-	if rec, ok := st.Images[m.Runtime.Image]; ok {
+	if rec, ok := st.Images[addon.StagedKeyOf(m)]; ok {
 		v.Present = true
 		if !rec.StagedAt.IsZero() {
 			v.StagedAt = rec.StagedAt.UTC().Format(time.RFC3339)
@@ -571,13 +560,14 @@ func (a *addonsAPI) buildSummary(
 		CatalogImage:       m.Runtime.Image,
 		CatalogImageTag:    m.Runtime.ImageTag,
 		Installed:          installed,
+		SystemAccess:       m.SystemAccess != nil,
 		SettingsKept:       present && !installed,
 		NotInCatalog:       !listed,
 		HasWebUI:           m.WebUI != nil,
 		HasChangelog:       m.HasChangelog(),
 		HasIcon:            m.Icon() != nil,
 		UnreviewedBusCount: countUnreviewedBusGrants(m, saved, installed),
-		Staged:             a.buildStaged(ctx, m, snap.state, snap.err, snap.staging[m.Runtime.Image], snap.stageErr[m.Runtime.Image]),
+		Staged:             a.buildStaged(ctx, m, snap.state, snap.err, snap.staging[addon.StagedKeyOf(m)], snap.stageErr[addon.StagedKeyOf(m)]),
 		Runtime:            a.buildRuntime(ctx, m, appliedImages, safeMode),
 	}
 	if canReadConfig && present {
@@ -592,7 +582,7 @@ func (a *addonsAPI) buildSummary(
 			Application:    newer.Application,
 			Image:          newer.Runtime.Image,
 			ImageTag:       newer.Runtime.ImageTag,
-			Staged:         a.buildStaged(ctx, newer, snap.state, snap.err, snap.staging[newer.Runtime.Image], snap.stageErr[newer.Runtime.Image]),
+			Staged:         a.buildStaged(ctx, newer, snap.state, snap.err, snap.staging[addon.StagedKeyOf(newer)], snap.stageErr[addon.StagedKeyOf(newer)]),
 		}
 		if detail {
 			s.Update.Manifest = newer
@@ -766,8 +756,9 @@ func handleIcon(w http.ResponseWriter, r *http.Request, m *addon.Manifest) {
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(icon))
 }
 
-// claimStage marks image as staging or unstaging. Staging state is by image, so staging an update's image leaves
-// the installed one's state alone.
+// claimStage marks one add-on's copy of an image (an addon.StagedKey) as staging or unstaging. Staging state is by
+// add-on and image, so staging an update's image leaves the installed one's state alone, and another add-on's copy of
+// the same image is its own.
 func (a *addonsAPI) claimStage(image string) (release func(stageErrMsg string), ok bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -856,7 +847,7 @@ func (a *addonsAPI) handleStage(w http.ResponseWriter, r *http.Request, m *addon
 		}
 		m = newer
 	}
-	release, ok := a.claimStage(m.Runtime.Image)
+	release, ok := a.claimStage(addon.StagedKeyOf(m))
 	if !ok {
 		writeError(w, r, http.StatusConflict, "STAGE_IN_PROGRESS", "Image staging is already running for this add-on.")
 		return
@@ -879,7 +870,7 @@ func (a *addonsAPI) handleStage(w http.ResponseWriter, r *http.Request, m *addon
 		release("")
 	}()
 	snap := a.readStagedSnapshot()
-	writeJSON(w, r, http.StatusAccepted, a.buildStaged(r.Context(), m, snap.state, snap.err, snap.staging[m.Runtime.Image], snap.stageErr[m.Runtime.Image]))
+	writeJSON(w, r, http.StatusAccepted, a.buildStaged(r.Context(), m, snap.state, snap.err, snap.staging[addon.StagedKeyOf(m)], snap.stageErr[addon.StagedKeyOf(m)]))
 }
 
 func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, cat *addon.Catalog, m *addon.Manifest) {
@@ -887,15 +878,15 @@ func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, cat *a
 		writeError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "Add-on image staging is unavailable.")
 		return
 	}
-	release, ok := a.claimStage(m.Runtime.Image)
+	release, ok := a.claimStage(addon.StagedKeyOf(m))
 	if !ok {
 		writeError(w, r, http.StatusConflict, "STAGE_IN_PROGRESS", "Image staging is already running for this add-on.")
 		return
 	}
 	defer release("")
 
-	// Fail closed if saved configuration cannot be verified, and block removing an image
-	// referenced by any saved add-on sharing this digest or by any retained generation.
+	// Fail closed if saved configuration cannot be verified, and block removing this add-on's copy while the saved
+	// configuration installs it or a retained generation runs it. Other add-ons' copies of the image are their own.
 	savedMap, _, err := a.readSavedMap(r.Context())
 	if err != nil {
 		if errors.Is(err, config.ErrUpgradePending) {
@@ -910,16 +901,6 @@ func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, cat *a
 		writeError(w, r, http.StatusConflict, "ADDON_IMAGE_IN_USE", "This add-on image is still referenced by the saved configuration.")
 		return
 	}
-	if cat != nil {
-		for _, other := range cat.All() {
-			if other.Runtime.Image == m.Runtime.Image {
-				if _, installed := savedInstalled(savedMap, other.ID); installed {
-					writeError(w, r, http.StatusConflict, "ADDON_IMAGE_IN_USE", "This add-on image is still referenced by the saved configuration.")
-					return
-				}
-			}
-		}
-	}
 	if a.stateDir != "" {
 		refs, err := generation.ReferencedAddonImages(a.stateDir)
 		if err != nil {
@@ -927,7 +908,7 @@ func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, cat *a
 			writeError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "Could not verify generation image references.")
 			return
 		}
-		if refs[m.Runtime.Image] {
+		if refs[addon.StagedKeyOf(m)] {
 			writeError(w, r, http.StatusConflict, "ADDON_IMAGE_IN_USE", "This add-on image is still referenced by a retained generation.")
 			return
 		}
@@ -939,7 +920,7 @@ func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, cat *a
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), addonControlTimeout)
 	defer cancel()
-	if err := a.runner.Realize(ctx, "addon-unstage", 0, m.Runtime.Image); err != nil {
+	if err := a.runner.Realize(ctx, "addon-unstage", 0, m.Slug, addon.Storage(m), m.Runtime.Image); err != nil {
 		finishAudit(audit.ResultFailure)
 		if imageReferenced(err) {
 			writeError(w, r, http.StatusConflict, "ADDON_IMAGE_IN_USE", "This add-on image is still referenced by a retained generation.")
@@ -1083,7 +1064,7 @@ func (a *addonsAPI) handleLogs(w http.ResponseWriter, r *http.Request, m *addon.
 // is owned by a non-root container UID while andaru-engine runs without CAP_DAC_READ_SEARCH).
 func (a *addonsAPI) readFileLog(ctx context.Context, m *addon.Manifest, spec addon.LogSpec, maxLines int) ([]string, bool, error) {
 	slug := m.Slug
-	entries, truncated, err := addon.ReadBoundedLogFile(a.stateDir, slug, spec.Source.Storage, spec.Source.Path, maxLines, maxAddonLogBytes)
+	entries, truncated, err := addon.ReadBoundedLogFile(a.systemRoot, slug, spec.Source.Storage, spec.Source.Path, maxLines, maxAddonLogBytes)
 	if err == nil {
 		return entries, truncated, nil
 	}

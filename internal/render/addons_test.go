@@ -33,6 +33,7 @@ const renderTestTailscaleManifest = `{
     "settingsActivation": "recreate",
     "stopTimeoutSeconds": 5
   },
+  "systemAccess": { "reason": "Creates the tailscale0 interface." },
   "interfaces": [
     { "name": "tailscale0", "title": "Tailscale tunnel", "zoneRequired": true }
   ],
@@ -120,7 +121,7 @@ func TestRenderAddonQuadletEnvSecretsAndNFTZone(t *testing.T) {
 	cat := testAddonCatalog(t, renderTestTailscaleManifest)
 	facts := allFacts
 	facts.PodmanTool = true
-	facts.StagedImages = []string{renderTestTailscaleDigest}
+	facts.StagedImages = []string{addon.StagedKey("tailscale", "root", renderTestTailscaleDigest)}
 
 	decl := json.RawMessage(`{
 		"links": [{"id":"lnk_lan","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"02:00:00:00:00:01"}],
@@ -189,7 +190,7 @@ func TestRenderAddonQuadletEnvSecretsAndNFTZone(t *testing.T) {
 		"StopTimeout=5",
 		"AddCapability=NET_ADMIN",
 		"AddDevice=/dev/net/tun",
-		"Volume=/var/lib/andaru/addons/tailscale/state:/var/lib/tailscale:Z,U",
+		"Volume=/var/lib/andaru-addons/tailscale/state:/var/lib/tailscale:Z,U",
 		"Volume=/run/andaru-addons/tailscale/secrets:/run/andaru/secrets:ro,Z,U",
 		"Volume=/run/andaru-addons/tailscale/bus:/run/andaru/bus:ro,Z,U",
 		"Volume=/run/andaru-addons/bus-socket:/run/andaru/bus-socket:ro,z",
@@ -325,7 +326,7 @@ func TestRenderAddonBlockingFindingsAndNoBusMountWhenDenied(t *testing.T) {
 	// A pin that does not load fails closed, even though the catalog lists an entry for the add-on.
 	pinFacts := allFacts
 	pinFacts.PodmanTool = true
-	pinFacts.StagedImages = []string{renderTestTailscaleDigest}
+	pinFacts.StagedImages = []string{addon.StagedKey("tailscale", "root", renderTestTailscaleDigest)}
 	broken := addon.ComposeCatalog(nil, map[string]bool{"org.andaru.tailscale": true}, cat)
 	pinRes, err := Network(Input{Declaration: baseDecl(true, false), Links: links, Catalog: broken, Facts: pinFacts,
 		AddonSecrets: map[string]map[string]string{"org.andaru.tailscale": {"auth_key": "ok"}}})
@@ -344,7 +345,7 @@ func TestRenderAddonBlockingFindingsAndNoBusMountWhenDenied(t *testing.T) {
 	// Denied bus grants omit bus mounts and bus env vars; empty list and false flag omit Exec=.
 	facts := allFacts
 	facts.PodmanTool = true
-	facts.StagedImages = []string{renderTestTailscaleDigest}
+	facts.StagedImages = []string{addon.StagedKey("tailscale", "root", renderTestTailscaleDigest)}
 	okRes, err := Network(Input{
 		Declaration:  baseDecl(true, false),
 		Links:        links,
@@ -388,7 +389,7 @@ func TestRenderAddonHardeningNewlineLiteralEnvEntrypointAndHealthCmd(t *testing.
 	cat := testAddonCatalog(t, renderTestTailscaleManifest)
 	facts := allFacts
 	facts.PodmanTool = true
-	facts.StagedImages = []string{renderTestTailscaleDigest}
+	facts.StagedImages = []string{addon.StagedKey("tailscale", "root", renderTestTailscaleDigest), addon.StagedKey("app", "root", renderTestTailscaleDigest)}
 	for _, tc := range []struct {
 		name     string
 		settings string
@@ -451,6 +452,7 @@ func TestRenderAddonHardeningNewlineLiteralEnvEntrypointAndHealthCmd(t *testing.
 	    "env": {"APP_FLAGS": "--a --b", "EMPTY_VAR": ""}
 	  },
 	  "health": {"healthCmd": ["/usr/bin/app", "health", "--quiet"]},
+	  "systemAccess": {"reason": "Test."},
 	  "properties": [
 	    {"name":"APP_MODE","type":"string","default":"prod","title":"Mode","binding":{"type":"environment"}}
 	  ]
@@ -514,7 +516,7 @@ func TestRenderAddonCertificateReference(t *testing.T) {
 	cat := testAddonCatalog(t, manifest)
 	facts := allFacts
 	facts.PodmanTool = true
-	facts.StagedImages = []string{renderTestTailscaleDigest}
+	facts.StagedImages = []string{addon.StagedKey("tailscale", "root", renderTestTailscaleDigest)}
 	const crt = "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"
 	decl := json.RawMessage(`{
 		"links": [{"id":"lnk_lan","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"02:00:00:00:00:01"}],

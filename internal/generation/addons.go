@@ -26,9 +26,9 @@ import (
 
 const (
 	addonQuadletPrefix     = "/run/containers/systemd/andaru-addon-"
+	addonServicePrefix     = "/run/systemd/system/andaru-addon-"
 	addonRuntimeDir        = "/run/andaru-addons/"
 	addonBusSocketHostDir  = "/run/andaru-addons/bus-socket"
-	addonStoragePrefix     = "/var/lib/andaru/addons/"
 	defaultAddonVerifyWait = 15 * time.Second
 )
 
@@ -56,11 +56,54 @@ func addonUnitName(slug string) string { return "andaru-addon-" + slug + ".servi
 
 func addonContainerName(slug string) string { return "systemd-andaru-addon-" + slug }
 
-func addonStampPath(slug string) string { return addonRuntimeDir + slug + "/started" }
+// addonStampPath records the files an add-on last started on. It is beside the add-on's runtime directory, not in it:
+// a rootless add-on's user owns that, and could put a FIFO there for root to read.
+func addonStampPath(slug string) string { return addonRuntimeDir + slug + ".started" }
 
-func addonSlugFromPath(path string) (string, bool) {
+// AddonUnit reports the add-on a generation file's path runs: a rootless add-on's service, or the Quadlet of one
+// with system access.
+func AddonUnit(path string) (string, bool) {
 	if m := addonContainer.FindStringSubmatch(path); len(m) == 2 {
 		return m[1], true
+	}
+	if m := addonService.FindStringSubmatch(path); len(m) == 2 {
+		return m[1], true
+	}
+	return "", false
+}
+
+// AddonImage is the image an add-on unit runs: a Quadlet's Image=, or the image a rootless add-on's service names.
+func AddonImage(data []byte) string {
+	for line := range strings.SplitSeq(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if img, ok := strings.CutPrefix(line, "Image="); ok {
+			return img
+		}
+		if img, ok := strings.CutPrefix(line, "# andaru-image: "); ok {
+			return img
+		}
+	}
+	return ""
+}
+
+// AddonStagedKey is the staged copy an add-on unit runs (addon.StagedKey): a Quadlet runs root's, a rootless
+// add-on's service its user's.
+func AddonStagedKey(path string, data []byte) (string, bool) {
+	slug, ok := AddonUnit(path)
+	img := AddonImage(data)
+	if !ok || img == "" {
+		return "", false
+	}
+	storage := "user"
+	if addonContainer.MatchString(path) {
+		storage = "root"
+	}
+	return addon.StagedKey(slug, storage, img), true
+}
+
+func addonSlugFromPath(path string) (string, bool) {
+	if slug, ok := AddonUnit(path); ok {
+		return slug, true
 	}
 	if m := addonEnv.FindStringSubmatch(path); len(m) == 3 && m[1] == m[2] {
 		return m[1], true
@@ -80,8 +123,8 @@ func addonSlugFromPath(path string) (string, bool) {
 func addonSlugs(set []placed) []string {
 	seen := map[string]bool{}
 	for _, f := range set {
-		if m := addonContainer.FindStringSubmatch(f.path); len(m) == 2 {
-			seen[m[1]] = true
+		if slug, ok := AddonUnit(f.path); ok {
+			seen[slug] = true
 		}
 	}
 	if len(seen) == 0 {
@@ -108,69 +151,93 @@ func addonSum(slug string, set []placed) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func (r Realizer) addonStoragePrefix() string {
-	if r.StateDir != "" && r.Root == "" {
-		return filepath.Join(r.StateDir, "addons") + "/"
-	}
-	return addonStoragePrefix
-}
-
-func (r Realizer) addonStorageRoot() string {
-	if r.Root != "" {
-		return filepath.Join(r.Root, "var", "lib", "andaru", "addons")
-	}
-	if r.StateDir != "" {
-		return filepath.Join(r.StateDir, "addons")
-	}
-	return "/var/lib/andaru/addons"
-}
-
-// ensureAddonDirs creates host storage and bus-mount directories referenced by Volume= lines in .container files.
-func (r Realizer) ensureAddonDirs(set []placed) error {
-	base := r.addonStorageRoot()
-	volPrefix := r.addonStoragePrefix()
-	for _, f := range set {
-		m := addonContainer.FindStringSubmatch(f.path)
-		if len(m) != 2 {
-			continue
-		}
-		slug := m[1]
-		storagePrefix := "Volume=" + volPrefix + slug + "/"
-		busTokenPrefix := "Volume=" + addonRuntimeDir + slug + "/bus:"
-		busSocketPrefix := "Volume=" + addonBusSocketHostDir + ":"
-		for line := range strings.SplitSeq(string(f.data), "\n") {
-			trimmed := strings.TrimSpace(line)
-			switch {
-			case strings.HasPrefix(trimmed, storagePrefix):
-				rest := strings.TrimPrefix(trimmed, storagePrefix)
-				name, _, hasColon := strings.Cut(rest, ":")
-				if !hasColon || !addonStorageNamePattern.MatchString(name) {
-					continue
-				}
-				if err := os.MkdirAll(filepath.Join(base, slug, name), 0o700); err != nil {
-					return fmt.Errorf("create add-on storage directory %s/%s: %w", slug, name, err)
-				}
-			case strings.HasPrefix(trimmed, busTokenPrefix):
-				if err := os.MkdirAll(r.Root+strings.TrimSuffix(addonRuntimeDir, "/"), 0o700); err != nil {
-					return err
-				}
-				if err := os.MkdirAll(r.Root+addonRuntimeDir+slug+"/bus", 0o700); err != nil {
-					return fmt.Errorf("create add-on bus token directory %s: %w", slug, err)
-				}
-			case strings.HasPrefix(trimmed, busSocketPrefix):
-				if err := os.MkdirAll(r.Root+strings.TrimSuffix(addonRuntimeDir, "/"), 0o700); err != nil {
-					return err
-				}
-				if err := os.MkdirAll(r.Root+addonBusSocketHostDir, 0o755); err != nil {
-					return fmt.Errorf("create add-on bus socket directory: %w", err)
-				}
-				if err := os.Chmod(r.Root+addonBusSocketHostDir, 0o755); err != nil {
-					return fmt.Errorf("chmod add-on bus socket directory: %w", err)
+// addonVolumes are the host paths an add-on unit mounts: a Quadlet's Volume= lines, or a service's -v arguments.
+func addonVolumes(data []byte) []string {
+	var out []string
+	for line := range strings.SplitSeq(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if v, ok := strings.CutPrefix(line, "Volume="); ok {
+			src, _, _ := strings.Cut(v, ":")
+			out = append(out, src)
+		} else if exec, ok := strings.CutPrefix(line, "ExecStart="); ok {
+			words := strings.Fields(exec)
+			for i := 0; i+1 < len(words); i++ {
+				if words[i] == "-v" {
+					src, _, _ := strings.Cut(words[i+1], ":")
+					out = append(out, src)
 				}
 			}
 		}
 	}
+	return out
+}
+
+// ensureAddonDirs creates the host storage and bus directories add-on units mount. A rootless add-on's are its user's,
+// as is everything in its runtime directory, so Podman, running as that user, can mount them and hand them on (:U) to
+// the container's user. Directories it already gave away are left alone.
+func (r Realizer) ensureAddonDirs(set []placed) error {
+	for _, f := range set {
+		slug, ok := AddonUnit(f.path)
+		if !ok {
+			continue
+		}
+		var owner *addon.User
+		if addonService.MatchString(f.path) {
+			u, found, err := addon.LookupUser(r.Root, slug)
+			if err != nil || !found {
+				return errors.Join(fmt.Errorf("add-on %s has no host user; stage its image again", slug), err)
+			}
+			owner = &u
+		}
+		if err := r.ensureAddonDirsOf(slug, owner, addonVolumes(f.data)); err != nil {
+			return fmt.Errorf("prepare add-on %s directories: %w", slug, err)
+		}
+	}
 	return nil
+}
+
+// ensureAddonDirsOf prepares one add-on's state and runtime directories and the storage and bus directories it mounts,
+// owned by its user (owner), or root's for an add-on with system access (nil).
+func (r Realizer) ensureAddonDirsOf(slug string, owner *addon.User, volumes []string) error {
+	state, err := r.addonState(slug)
+	if err != nil {
+		return err
+	}
+	defer state.Close()
+	runtime, err := r.addonRuntime(slug)
+	if err != nil {
+		return err
+	}
+	defer runtime.Close()
+	if err := r.ownDir(state, ".", 0o700, owner); err != nil {
+		return err
+	}
+	if err := r.ownDir(runtime, ".", 0o700, owner); err != nil {
+		return err
+	}
+	for _, src := range volumes {
+		if name, ok := strings.CutPrefix(src, addon.Home(slug)+"/"); ok && addonStorageNamePattern.MatchString(name) {
+			if err := r.ownDir(state, name, 0o700, owner); err != nil {
+				return err
+			}
+		} else if src == addonRuntimeDir+slug+"/bus" {
+			if err := r.ownDir(runtime, "bus", 0o700, owner); err != nil {
+				return err
+			}
+		} else if src == addonBusSocketHostDir {
+			// Root's, in root's directory: the engine binds the socket there.
+			if err := os.MkdirAll(r.Root+addonBusSocketHostDir, 0o755); err != nil {
+				return err
+			}
+			if err := os.Chmod(r.Root+addonBusSocketHostDir, 0o755); err != nil {
+				return err
+			}
+		}
+	}
+	if owner == nil {
+		return nil
+	}
+	return r.giveAddonRuntime(runtime, *owner)
 }
 
 func (r Realizer) stopAddon(ctx context.Context, slug string) error {
@@ -265,7 +332,7 @@ func (r Realizer) addons(ctx context.Context, from, to []placed) error {
 				errs[i] = fmt.Errorf("start add-on %s: %w", addonUnitName(slug), err)
 				return
 			}
-			if err := os.MkdirAll(filepath.Dir(stamp), 0o700); err != nil {
+			if err := os.MkdirAll(filepath.Dir(stamp), 0o711); err != nil {
 				errs[i] = err
 				return
 			}
@@ -352,8 +419,8 @@ func (r Realizer) verifyAddons(ctx context.Context, next []placed) string {
 	}
 	bySlug := map[string]addonHealthSpec{}
 	for _, f := range next {
-		if m := addonContainer.FindStringSubmatch(f.path); len(m) == 2 {
-			bySlug[m[1]] = parseAddonHealth(m[1], f.data)
+		if slug, ok := AddonUnit(f.path); ok {
+			bySlug[slug] = parseAddonHealth(slug, f.data)
 		}
 	}
 	if len(bySlug) == 0 {
@@ -532,8 +599,7 @@ func (r Realizer) AddonControl(ctx context.Context, action, slug string) error {
 	if err != nil {
 		return err
 	}
-	wantPath := addonQuadletPrefix + slug + ".container"
-	if !slices.ContainsFunc(g.Files, func(f FileEntry) bool { return f.Path == wantPath }) {
+	if !slices.ContainsFunc(g.Files, func(f FileEntry) bool { s, ok := AddonUnit(f.Path); return ok && s == slug }) {
 		return ErrAddonNotApplied
 	}
 	if _, err := r.Run(ctx, "/usr/bin/systemctl", action, addonUnitName(slug)); err != nil {
@@ -568,7 +634,7 @@ func (r Realizer) SyncAddonBusTokens(_ context.Context, tokens map[string]string
 	}
 	runBase := r.Root + strings.TrimSuffix(addonRuntimeDir, "/")
 	if len(tokens) > 0 {
-		if err := os.MkdirAll(runBase, 0o700); err != nil {
+		if err := os.MkdirAll(runBase, 0o711); err != nil {
 			return fmt.Errorf("create add-on runtime directory: %w", err)
 		}
 		info, err := os.Lstat(runBase)
@@ -581,7 +647,7 @@ func (r Realizer) SyncAddonBusTokens(_ context.Context, tokens map[string]string
 	}
 	var errs []error
 	for _, slug := range slices.Sorted(maps.Keys(tokens)) {
-		if err := r.writeAddonBusToken(runBase, slug, tokens[slug]); err != nil {
+		if err := r.writeAddonBusToken(slug, tokens[slug]); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -600,76 +666,39 @@ func (r Realizer) SyncAddonBusTokens(_ context.Context, tokens map[string]string
 		if _, keep := tokens[name]; keep {
 			continue
 		}
-		tokenPath := filepath.Join(runBase, name, "bus", "token")
-		if rmErr := os.Remove(tokenPath); rmErr != nil && !errors.Is(rmErr, fs.ErrNotExist) {
-			errs = append(errs, fmt.Errorf("remove stale bus token for %s: %w", name, rmErr))
+		root, err := r.addonRuntime(name)
+		if err == nil {
+			err = root.Remove("bus/token")
+			_ = root.Close()
+		}
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, fmt.Errorf("remove stale bus token for %s: %w", name, err))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-func ensurePrivateDir(path string) (os.FileInfo, error) {
-	if err := os.Mkdir(path, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-		return nil, err
-	}
-	info, err := os.Lstat(path)
+// writeAddonBusToken writes slug's bus token, owned like its bus directory (Podman's :U may have given that to the
+// container's user) and labelled like it, so a running container reads the new token.
+func (r Realizer) writeAddonBusToken(slug, tok string) error {
+	root, err := r.addonRuntime(slug)
 	if err != nil {
-		return nil, err
-	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("%s is not a directory", path)
-	}
-	return info, nil
-}
-
-func (r Realizer) writeAddonBusToken(runBase, slug, tok string) (err error) {
-	slugDir := filepath.Join(runBase, slug)
-	if _, err := ensurePrivateDir(slugDir); err != nil {
 		return fmt.Errorf("prepare add-on directory %s: %w", slug, err)
 	}
-	busDir := filepath.Join(slugDir, "bus")
-	busInfo, err := ensurePrivateDir(busDir)
+	defer root.Close()
+	if err := root.Mkdir("bus", 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("prepare add-on bus directory %s: %w", slug, err)
+	}
+	dir, err := openIn(root, "bus", os.O_RDONLY|syscall.O_DIRECTORY)
 	if err != nil {
 		return fmt.Errorf("prepare add-on bus directory %s: %w", slug, err)
 	}
-
-	tokenPath := filepath.Join(busDir, "token")
-	uid, gid := 0, 0
-	if st, ok := busInfo.Sys().(*syscall.Stat_t); ok {
-		uid, gid = int(st.Uid), int(st.Gid)
-	}
-
-	f, err := os.CreateTemp(busDir, ".token-*")
+	_, uid, gid, err := fileOwner(dir)
+	_ = dir.Close()
 	if err != nil {
-		return fmt.Errorf("create temporary bus token for %s: %w", slug, err)
+		return err
 	}
-	tmp := f.Name()
-	defer func() {
-		if err != nil {
-			_ = os.Remove(tmp)
-		}
-	}()
-	if _, err = f.WriteString(tok); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("write bus token for %s: %w", slug, err)
-	}
-	if err = f.Chmod(0o400); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("chmod bus token for %s: %w", slug, err)
-	}
-	if err = f.Chown(uid, gid); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("chown bus token for %s: %w", slug, err)
-	}
-	copySELinuxLabel(busDir, tmp)
-	if err = f.Sync(); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("sync bus token for %s: %w", slug, err)
-	}
-	if err = f.Close(); err != nil {
-		return fmt.Errorf("close bus token for %s: %w", slug, err)
-	}
-	if err = os.Rename(tmp, tokenPath); err != nil {
+	if err := r.writeIn(root, "bus/token", []byte(tok), 0o400, uid, gid); err != nil {
 		return fmt.Errorf("replace bus token for %s: %w", slug, err)
 	}
 	return nil
@@ -760,17 +789,15 @@ func referencedAddonImagesLocked(dir string) (map[string]bool, error) {
 			return err
 		}
 		for _, f := range g.Files {
-			if !addonContainer.MatchString(f.Path) {
+			if _, ok := AddonUnit(f.Path); !ok {
 				continue
 			}
 			data, err := g.content(dir, f)
 			if err != nil {
 				return err
 			}
-			for line := range strings.SplitSeq(string(data), "\n") {
-				if img, ok := strings.CutPrefix(strings.TrimSpace(line), "Image="); ok && img != "" {
-					refs[img] = true
-				}
+			if key, ok := AddonStagedKey(f.Path, data); ok {
+				refs[key] = true
 			}
 		}
 		return nil
@@ -808,7 +835,7 @@ func referencedAddonImagesLocked(dir string) (map[string]bool, error) {
 // cleanupAddonsOnTeardownIfPresent runs cleanup only when orphaned add-on files or staged images exist
 // (preserving Teardown's no-op behavior when p.Live == nil on a clean host).
 func (r Realizer) cleanupAddonsOnTeardownIfPresent(ctx context.Context) error {
-	matches, _ := filepath.Glob(r.Root + addonQuadletPrefix + "*.container")
+	matches := r.addonUnitFiles()
 	hasRuntime := false
 	if entries, err := os.ReadDir(r.Root + strings.TrimSuffix(addonRuntimeDir, "/")); err == nil {
 		for _, e := range entries {
@@ -829,24 +856,39 @@ func (r Realizer) cleanupAddonsOnTeardownIfPresent(ctx context.Context) error {
 			return fmt.Errorf("stat staged add-on index: %w", err)
 		}
 	}
-	if len(matches) == 0 && !hasRuntime && !hasStaged {
+	users, err := addon.Users(r.Root)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	_, stateErr := os.Stat(r.Root + addon.StateRoot)
+	if len(matches) == 0 && !hasRuntime && !hasStaged && len(users) == 0 && stateErr != nil {
 		return nil
 	}
 	return r.cleanupAddonsOnTeardown(ctx)
 }
 
-// cleanupAddonsOnTeardown removes any stray add-on Quadlets, per-add-on runtime directories under /run/andaru-addons
-// (preserving /run/andaru-addons/bus-socket for andaru-engine), and tracked Podman images during factory reset.
+// addonUnitFiles are the add-on units under Root: Quadlets and rootless add-ons' services.
+func (r Realizer) addonUnitFiles() []string {
+	quadlets, _ := filepath.Glob(r.Root + addonQuadletPrefix + "*.container")
+	services, _ := filepath.Glob(r.Root + addonServicePrefix + "*.service")
+	return append(quadlets, services...)
+}
+
+// cleanupAddonsOnTeardown removes any stray add-on units, per-add-on runtime directories under /run/andaru-addons
+// (preserving /run/andaru-addons/bus-socket for andaru-engine), tracked Podman images, and every add-on's state and
+// user during factory reset.
 func (r Realizer) cleanupAddonsOnTeardown(ctx context.Context) error {
 	var errs []error
-	matches, _ := filepath.Glob(r.Root + addonQuadletPrefix + "*.container")
+	matches := r.addonUnitFiles()
 	removedQuadlet := false
+	running := map[string]bool{} // stop failed: its unit stays for a retry
 	for _, match := range matches {
 		rel := strings.TrimPrefix(match, r.Root)
 		if slug, ok := addonSlugFromPath(rel); ok {
 			if err := r.stopAddon(ctx, slug); err != nil {
 				// Keep the Quadlet on disk so a teardown retry can rediscover and stop the unit.
 				errs = append(errs, err)
+				running[slug] = true
 				continue
 			}
 		}
@@ -855,6 +897,11 @@ func (r Realizer) cleanupAddonsOnTeardown(ctx context.Context) error {
 			continue
 		}
 		removedQuadlet = true
+	}
+	// An add-on that did not stop may still run on its runtime files, image and state: all of them stay, and the retry
+	// that stops it removes them.
+	if len(running) > 0 {
+		return errors.Join(errs...)
 	}
 	if removedQuadlet && r.Run != nil {
 		if _, err := r.Run(ctx, "/usr/bin/systemctl", "daemon-reload"); err != nil {
@@ -876,6 +923,27 @@ func (r Realizer) cleanupAddonsOnTeardown(ctx context.Context) error {
 	}
 	if r.StateDir != "" {
 		if err := addon.RemoveAllManagedImages(ctx, r.StateDir, r.Run); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	// Every add-on's state goes, and each rootless add-on's user, its images in its home.
+	slugs, err := addon.Users(r.Root)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		errs = append(errs, err)
+	}
+	if entries, err := os.ReadDir(r.Root + addon.StateRoot); err == nil {
+		for _, e := range entries {
+			if addon.ValidSlug(e.Name()) && !slices.Contains(slugs, e.Name()) {
+				slugs = append(slugs, e.Name())
+			}
+		}
+	}
+	run := addon.CommandRunner(r.Run)
+	if run == nil {
+		run = addon.DefaultCommandRunner
+	}
+	for _, slug := range slugs {
+		if err := addon.RemoveState(ctx, run, r.Root, slug); err != nil {
 			errs = append(errs, err)
 		}
 	}
