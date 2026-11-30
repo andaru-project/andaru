@@ -363,20 +363,18 @@ func (r Realizer) addons(ctx context.Context, from, to []placed) error {
 		return fmt.Errorf("reload systemd for add-on units: %w", err)
 	}
 
-	// Safe mode or the settings hold keeps add-ons off: the changed ones stopped above and have no stamp, so
-	// ReleaseAddonsHold starts them once it clears.
+	// Safe mode or the settings hold keeps add-ons off: the changed ones stopped above, and the ones to reload stop
+	// here if the hold began since. None of them has a stamp, so ReleaseAddonsHold starts them once it clears.
 	if len(has) == 0 {
 		return nil
 	}
 	if ReadSafeMode(r.Root, r.StateDir).Active {
-		// Held since the stops: the add-ons to reload stop too, as the changed ones did.
+		var errs []error
 		for slug := range restartOnFailure {
 			_ = os.Remove(r.Root + addonStampPath(slug))
-			if err := r.stopAddon(ctx, slug); err != nil {
-				return err
-			}
+			errs = append(errs, r.stopAddon(ctx, slug))
 		}
-		return nil
+		return errors.Join(errs...)
 	}
 
 	errs = make([]error, len(has))

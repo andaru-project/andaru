@@ -350,3 +350,23 @@ func TestAddonHeldDuringTheApply(t *testing.T) {
 		t.Fatalf("held during the apply: %q", cmds)
 	}
 }
+
+// A reload back to the files the add-on ran before is the last chance, outside a rollback too: if it fails, the
+// add-on restarts and the apply goes on.
+func TestAddonReloadBackRestarts(t *testing.T) {
+	rr := newReloadRealizer(t)
+	rr.apply(t, reloadGeneration(t, rr.StateDir, "[0]", "A=1\n", true), 0, false)
+	ran, err := os.ReadFile(rr.Root + addonStampPath("proxy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rr.apply(t, reloadGeneration(t, rr.StateDir, "[1]", "A=1\n", true), 0, false)
+	if err := os.WriteFile(rr.Root+addonStampPath("proxy"), append([]byte(addonReloading), ran...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmds := rr.apply(t, reloadGeneration(t, rr.StateDir, "[0]", "A=1\n", true), -1, false)
+	r := slices.Index(cmds, reloadCmd)
+	if r < 0 || !slices.Contains(cmds[r:], reloadStop) || !slices.Contains(cmds[r:], reloadStart) {
+		t.Fatalf("reload back: %q", cmds)
+	}
+}

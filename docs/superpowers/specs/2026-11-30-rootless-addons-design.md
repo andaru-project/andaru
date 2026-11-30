@@ -227,16 +227,17 @@ manifest declares no reload command, and nothing is run in the container.
   container's main process, the scripts' `signal` action. The service's `ExecReload=` runs
   `podman --cgroup-manager=cgroupfs kill --signal=HUP andaru-addon-<slug>` as the add-on's user, as `ExecStop=` runs
   `podman stop`. Andaru runs `systemctl try-reload-or-restart`, which reloads a running add-on and leaves a stopped one
-  for the apply to start. A reload fails when the signal cannot be delivered. The add-on must reload on `SIGHUP`: one that dies of it
-  fails the apply's verification instead. The script runtime replaces this one step, the reload itself; the rest of
-  this section stays.
+  for the apply to start. A reload fails when the signal cannot be delivered. The add-on must reload on `SIGHUP`: one
+  that dies of it fails the apply's verification instead. The script runtime replaces this one step, the reload
+  itself; the rest of this section stays.
 - **On apply,** Andaru compares the add-on's files in the new generation with those it last started or reloaded it on.
   - If only the settings files differ, it writes them and reloads the add-on. The settings sit in a directory mount, so
     the running container sees them. A changed file keeps the settings directory's owner and SELinux label, which Podman
     gave the container's user (`:U`, `:Z`), so that user can read it.
   - Anything else restarts the service: the ports (the socket units), the image, the environment, grants or capabilities.
   - An add-on that is not running, such as one stopped by hand, is started, as after any other change. Safe mode and the
-    boot hold keep add-ons off, so a change while they hold restarts the add-on once they release it.
+    boot hold keep add-ons off, so a change while they hold, or one they begin to hold during, restarts the add-on once
+    they release it.
   - **A port change** stops the service, which stops its old socket units with it (`PartOf=`), before `daemon-reload` loads
     the new ones; the new files may already be in place, as systemd reads them only then. Starting the service then
     starts the socket units first (`Requires=` and `After=`), so the container never starts on old sockets. Rollback runs
@@ -248,7 +249,8 @@ manifest declares no reload command, and nothing is run in the container.
   but whose verification failed.
   - **Interruption:** the add-on is marked as due a reload when its new settings files are written, since it may read
     them before the reload (a crash restarts it). The mark stays until a reload succeeds. If Andaru stops before then,
-    the next rollback reloads it, or restarts it if that fails.
+    the next rollback reloads it, or restarts it if that fails. A mark from files that are neither those replaced nor
+    those coming, as after a fallback to another generation, restarts the add-on.
 - **The certificate swap** keeps working as before: renewals arrive on the bus, and the add-on swaps them live.
 
 ## HAProxy
