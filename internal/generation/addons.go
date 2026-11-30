@@ -86,6 +86,21 @@ func AddonImage(data []byte) string {
 	return ""
 }
 
+// AddonStagedKey is the staged copy an add-on unit runs (addon.StagedKey): a Quadlet runs root's, a rootless
+// add-on's service its user's.
+func AddonStagedKey(path string, data []byte) (string, bool) {
+	slug, ok := AddonUnit(path)
+	img := AddonImage(data)
+	if !ok || img == "" {
+		return "", false
+	}
+	storage := "user"
+	if addonContainer.MatchString(path) {
+		storage = "root"
+	}
+	return addon.StagedKey(slug, storage, img), true
+}
+
 func addonSlugFromPath(path string) (string, bool) {
 	if slug, ok := AddonUnit(path); ok {
 		return slug, true
@@ -774,16 +789,15 @@ func referencedAddonImagesLocked(dir string) (map[string]bool, error) {
 			return err
 		}
 		for _, f := range g.Files {
-			slug, ok := AddonUnit(f.Path)
-			if !ok {
+			if _, ok := AddonUnit(f.Path); !ok {
 				continue
 			}
 			data, err := g.content(dir, f)
 			if err != nil {
 				return err
 			}
-			if img := AddonImage(data); img != "" {
-				refs[addon.StagedKey(slug, img)] = true
+			if key, ok := AddonStagedKey(f.Path, data); ok {
+				refs[key] = true
 			}
 		}
 		return nil

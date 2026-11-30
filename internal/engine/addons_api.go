@@ -406,7 +406,7 @@ func (a *addonsAPI) buildStaged(ctx context.Context, m *addon.Manifest, st addon
 		v.Error = "Staged image state is unavailable."
 		return v
 	}
-	if rec, ok := st.Images[addon.StagedKey(m.Slug, m.Runtime.Image)]; ok {
+	if rec, ok := st.Images[addon.StagedKeyOf(m)]; ok {
 		v.Present = true
 		if !rec.StagedAt.IsZero() {
 			v.StagedAt = rec.StagedAt.UTC().Format(time.RFC3339)
@@ -567,7 +567,7 @@ func (a *addonsAPI) buildSummary(
 		HasChangelog:       m.HasChangelog(),
 		HasIcon:            m.Icon() != nil,
 		UnreviewedBusCount: countUnreviewedBusGrants(m, saved, installed),
-		Staged:             a.buildStaged(ctx, m, snap.state, snap.err, snap.staging[addon.StagedKey(m.Slug, m.Runtime.Image)], snap.stageErr[addon.StagedKey(m.Slug, m.Runtime.Image)]),
+		Staged:             a.buildStaged(ctx, m, snap.state, snap.err, snap.staging[addon.StagedKeyOf(m)], snap.stageErr[addon.StagedKeyOf(m)]),
 		Runtime:            a.buildRuntime(ctx, m, appliedImages, safeMode),
 	}
 	if canReadConfig && present {
@@ -582,7 +582,7 @@ func (a *addonsAPI) buildSummary(
 			Application:    newer.Application,
 			Image:          newer.Runtime.Image,
 			ImageTag:       newer.Runtime.ImageTag,
-			Staged:         a.buildStaged(ctx, newer, snap.state, snap.err, snap.staging[addon.StagedKey(newer.Slug, newer.Runtime.Image)], snap.stageErr[addon.StagedKey(newer.Slug, newer.Runtime.Image)]),
+			Staged:         a.buildStaged(ctx, newer, snap.state, snap.err, snap.staging[addon.StagedKeyOf(newer)], snap.stageErr[addon.StagedKeyOf(newer)]),
 		}
 		if detail {
 			s.Update.Manifest = newer
@@ -847,7 +847,7 @@ func (a *addonsAPI) handleStage(w http.ResponseWriter, r *http.Request, m *addon
 		}
 		m = newer
 	}
-	release, ok := a.claimStage(addon.StagedKey(m.Slug, m.Runtime.Image))
+	release, ok := a.claimStage(addon.StagedKeyOf(m))
 	if !ok {
 		writeError(w, r, http.StatusConflict, "STAGE_IN_PROGRESS", "Image staging is already running for this add-on.")
 		return
@@ -870,7 +870,7 @@ func (a *addonsAPI) handleStage(w http.ResponseWriter, r *http.Request, m *addon
 		release("")
 	}()
 	snap := a.readStagedSnapshot()
-	writeJSON(w, r, http.StatusAccepted, a.buildStaged(r.Context(), m, snap.state, snap.err, snap.staging[addon.StagedKey(m.Slug, m.Runtime.Image)], snap.stageErr[addon.StagedKey(m.Slug, m.Runtime.Image)]))
+	writeJSON(w, r, http.StatusAccepted, a.buildStaged(r.Context(), m, snap.state, snap.err, snap.staging[addon.StagedKeyOf(m)], snap.stageErr[addon.StagedKeyOf(m)]))
 }
 
 func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, cat *addon.Catalog, m *addon.Manifest) {
@@ -878,7 +878,7 @@ func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, cat *a
 		writeError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "Add-on image staging is unavailable.")
 		return
 	}
-	release, ok := a.claimStage(addon.StagedKey(m.Slug, m.Runtime.Image))
+	release, ok := a.claimStage(addon.StagedKeyOf(m))
 	if !ok {
 		writeError(w, r, http.StatusConflict, "STAGE_IN_PROGRESS", "Image staging is already running for this add-on.")
 		return
@@ -908,7 +908,7 @@ func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, cat *a
 			writeError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "Could not verify generation image references.")
 			return
 		}
-		if refs[addon.StagedKey(m.Slug, m.Runtime.Image)] {
+		if refs[addon.StagedKeyOf(m)] {
 			writeError(w, r, http.StatusConflict, "ADDON_IMAGE_IN_USE", "This add-on image is still referenced by a retained generation.")
 			return
 		}
@@ -920,7 +920,7 @@ func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, cat *a
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), addonControlTimeout)
 	defer cancel()
-	if err := a.runner.Realize(ctx, "addon-unstage", 0, m.Slug, m.Runtime.Image); err != nil {
+	if err := a.runner.Realize(ctx, "addon-unstage", 0, m.Slug, addon.Storage(m), m.Runtime.Image); err != nil {
 		finishAudit(audit.ResultFailure)
 		if imageReferenced(err) {
 			writeError(w, r, http.StatusConflict, "ADDON_IMAGE_IN_USE", "This add-on image is still referenced by a retained generation.")

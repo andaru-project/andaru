@@ -172,7 +172,7 @@ func TestAddonActivateHealthFailureRollbackAndSafeMode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReferencedAddonImages: %v", err)
 	}
-	if !refs[addon.StagedKey("tailscale", testAddonDigest)] {
+	if !refs[addon.StagedKey("tailscale", "root", testAddonDigest)] {
 		t.Fatalf("expected digest %s in refs %+v", testAddonDigest, refs)
 	}
 

@@ -54,12 +54,25 @@ type StagedState struct {
 	Images map[string]StagedImage `json:"images"`
 }
 
-// StagedKey names one add-on's copy of an image digest.
-func StagedKey(slug, image string) string { return slug + " " + image }
+// Storage names the Podman storage that holds an add-on's images: "root" for an add-on with system access, "user"
+// for a rootless one, whose user has its own.
+func Storage(m *Manifest) string {
+	if m.SystemAccess != nil {
+		return "root"
+	}
+	return "user"
+}
 
-// Has reports that slug's copy of image is staged.
-func (s StagedState) Has(slug, image string) bool {
-	_, ok := s.Images[StagedKey(slug, image)]
+// StagedKey names one add-on's copy of an image digest in one storage: an update that gains or drops system access
+// with the same digest needs a copy in the other storage.
+func StagedKey(slug, storage, image string) string { return slug + " " + storage + " " + image }
+
+// StagedKeyOf is the copy m runs from.
+func StagedKeyOf(m *Manifest) string { return StagedKey(m.Slug, Storage(m), m.Runtime.Image) }
+
+// Has reports that slug's copy of image in storage is staged.
+func (s StagedState) Has(slug, storage, image string) bool {
+	_, ok := s.Images[StagedKey(slug, storage, image)]
 	return ok
 }
 
@@ -231,7 +244,7 @@ func (s Stager) Stage(ctx context.Context, slug, digest string) (StagedImage, er
 		if err != nil {
 			return err
 		}
-		st.Images[StagedKey(slug, imageRef)] = entry
+		st.Images[StagedKeyOf(m)] = entry
 		return writeStagedState(s.StateDir, st)
 	})
 	if err != nil {
@@ -240,14 +253,14 @@ func (s Stager) Stage(ctx context.Context, slug, digest string) (StagedImage, er
 	return entry, nil
 }
 
-// UnstageDigest removes slug's copy of an immutable image digest if no retained or newly published generation runs it
+// UnstageDigest removes slug's copy of an immutable image digest in storage if no retained or newly published generation runs it
 // (refs are StagedKeys). Other add-ons' copies are untouched. Once no staged image of the add-on is left, no
 // generation can run it either: its state and user go too.
-func (s Stager) UnstageDigest(ctx context.Context, slug, imageRef string) error {
-	if !ValidSlug(slug) || !validDigestImage(imageRef) {
-		return fmt.Errorf("invalid add-on %q or image digest reference %q", slug, imageRef)
+func (s Stager) UnstageDigest(ctx context.Context, slug, storage, imageRef string) error {
+	if !ValidSlug(slug) || (storage != "root" && storage != "user") || !validDigestImage(imageRef) {
+		return fmt.Errorf("invalid add-on %q, storage %q or image digest reference %q", slug, storage, imageRef)
 	}
-	key := StagedKey(slug, imageRef)
+	key := StagedKey(slug, storage, imageRef)
 	removeWithRefs := func(refs map[string]bool) error {
 		return withStagedLock(ctx, s.StateDir, func() error {
 			if refs[key] {
@@ -260,6 +273,9 @@ func (s Stager) UnstageDigest(ctx context.Context, slug, imageRef string) error 
 			entry, ok := st.Images[key]
 			if !ok {
 				entry = StagedImage{Slug: slug}
+				if storage == "user" {
+					entry.User = UserName(slug)
+				}
 			}
 			entry.Digest = imageRef
 			delete(st.Images, key)

@@ -10,7 +10,7 @@ andaru realize [OPTIONS] rollback N REASON
 andaru realize [OPTIONS] boot|leases|prefixes|aliases|factory\-reset
 andaru realize [OPTIONS] addons\-release\-hold
 andaru realize [OPTIONS] addon\-stage SLUG DIGEST
-andaru realize [OPTIONS] addon\-unstage SLUG IMAGE
+andaru realize [OPTIONS] addon\-unstage SLUG STORAGE IMAGE
 andaru realize [OPTIONS] addon\-ctl start|stop|restart SLUG
 andaru realize [OPTIONS] addon\-bus\-tokens|cert\-sync PATH
 andaru realize [OPTIONS] addon\-log SLUG NAME LINES PATH DIGEST
@@ -42,7 +42,8 @@ Privileged host steps. The engine runs them in transient systemd units, and Anda
   addons\-release\-hold  Release the boot add\-on hold once settings are ready
   addon\-stage S D      Pull and verify the container image of add\-on S\(aqs
                        manifest D (pinned, or the catalog\(aqs entry)
-  addon\-unstage S I    Remove add\-on S\(aqs unreferenced staged copy of image I
+  addon\-unstage S T I  Remove add\-on S\(aqs unreferenced staged copy of image I
+                       from storage T (root or user)
   addon\-ctl ACT SLUG   Start, stop, or restart an applied add\-on unit
   addon\-bus\-tokens F   Sync runtime add\-on event bus token files from file F
   cert\-sync F          Place the certificates in file F where their services

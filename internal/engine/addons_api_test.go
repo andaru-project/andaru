@@ -159,7 +159,7 @@ func TestAddonsAPICapabilityGatingWebUIOriginAndLogs(t *testing.T) {
 	// Seed staged state and live generation.
 	stagedBytes, _ := json.Marshal(addon.StagedState{
 		Images: map[string]addon.StagedImage{
-			addon.StagedKey("sample", testAPIAddonDigest): {Digest: testAPIAddonDigest, Slug: "sample", StagedAt: time.Now().UTC()},
+			addon.StagedKey("sample", "user", testAPIAddonDigest): {Digest: testAPIAddonDigest, Slug: "sample", StagedAt: time.Now().UTC()},
 		},
 	})
 	if err := os.WriteFile(filepath.Join(stateDir, addon.StagedStateFile), stagedBytes, 0o600); err != nil {
@@ -657,7 +657,7 @@ func TestAddonsAPIUnstageReferenced(t *testing.T) {
 		api := newAddonsAPI(addon.NewCatalogSource(cat), fakeSnapshotStore{raw: []byte(`{"schemaVersion":4}`)}, "", t.TempDir(), nil, runner, nil)
 		rec := httptest.NewRecorder()
 		api.ServeHTTP(rec, withActor(httptest.NewRequest(http.MethodDelete, "/api/v1/addons/sample/stage", nil), authz.AddonsManage))
-		if rec.Code != tc.want || !slices.Equal(runner.calls, []string{"addon-unstage sample " + testAPIAddonDigest}) {
+		if rec.Code != tc.want || !slices.Equal(runner.calls, []string{"addon-unstage sample user " + testAPIAddonDigest}) {
 			t.Fatalf("%v: %d %q", tc.err, rec.Code, runner.calls)
 		}
 	}

@@ -110,7 +110,7 @@ func TestAddonCollector(t *testing.T) {
 	}}
 	images := map[string]addon.StagedImage{}
 	for n := range 7 {
-		images[addon.StagedKey("tailscale", imageN(n))] = addon.StagedImage{Digest: imageN(n), Slug: "tailscale"}
+		images[addon.StagedKey("tailscale", "root", imageN(n))] = addon.StagedImage{Digest: imageN(n), Slug: "tailscale"}
 	}
 	staged, _ := json.Marshal(addon.StagedState{Images: images})
 	if err := os.WriteFile(filepath.Join(stateDir, addon.StagedStateFile), staged, 0o600); err != nil {
@@ -123,7 +123,7 @@ func TestAddonCollector(t *testing.T) {
 	applies := &sync.Mutex{}
 	c := &addonCollector{stateDir: stateDir, pins: pins, applies: applies,
 		live: addon.NewCatalogSource(addon.EmptyCatalog()),
-		unstage: func(_ context.Context, _, image string) error {
+		unstage: func(_ context.Context, _, _, image string) error {
 			// Each image goes under the applies' lock, taken for it alone.
 			if applies.TryLock() {
 				applies.Unlock()
@@ -194,14 +194,14 @@ func TestAddonCollectorUnreadablePin(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(addon.PinDir(stateDir), unreadable), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	staged, _ := json.Marshal(addon.StagedState{Images: map[string]addon.StagedImage{addon.StagedKey("tailscale", imageN(4)): {Digest: imageN(4), Slug: "tailscale"}}})
+	staged, _ := json.Marshal(addon.StagedState{Images: map[string]addon.StagedImage{addon.StagedKey("tailscale", "root", imageN(4)): {Digest: imageN(4), Slug: "tailscale"}}})
 	if err := os.WriteFile(filepath.Join(stateDir, addon.StagedStateFile), staged, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var unstaged []string
 	c := &addonCollector{stateDir: stateDir, pins: &fakePins{broken: unreadable}, applies: &sync.Mutex{},
 		live:    addon.NewCatalogSource(catalogWithImage(t, imageN(5))),
-		unstage: func(_ context.Context, _, image string) error { unstaged = append(unstaged, image); return nil }}
+		unstage: func(_ context.Context, _, _, image string) error { unstaged = append(unstaged, image); return nil }}
 	if err := c.collect(t.Context()); err == nil || errors.Is(err, addon.ErrPinInvalid) || len(unstaged) != 0 {
 		t.Fatalf("unreadable pin: %v, unstaged %v", err, unstaged)
 	}

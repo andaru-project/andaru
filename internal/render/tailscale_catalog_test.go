@@ -92,7 +92,7 @@ func TestTailscaleManifestLoadsAndRenders(t *testing.T) {
 
 	facts := allFacts
 	facts.PodmanTool = true
-	facts.StagedImages = []string{addon.StagedKey(m.Slug, m.Runtime.Image)}
+	facts.StagedImages = []string{addon.StagedKeyOf(m)}
 
 	baseIn := Input{
 		Declaration: decl,

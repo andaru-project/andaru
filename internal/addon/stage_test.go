@@ -37,7 +37,7 @@ func TestStagerStageUnstageAndRollbackProtection(t *testing.T) {
 		Now:      func() time.Time { return fixedNow },
 		ReferencedImages: func() (map[string]bool, error) {
 			if referenced {
-				return map[string]bool{StagedKey("tailscale", digest): true}, nil
+				return map[string]bool{StagedKey("tailscale", "root", digest): true}, nil
 			}
 			return map[string]bool{}, nil
 		},
@@ -90,18 +90,18 @@ func TestStagerStageUnstageAndRollbackProtection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadStagedState: %v", err)
 	}
-	if !slices.Equal(st.Keys(), []string{StagedKey("tailscale", digest)}) {
+	if !slices.Equal(st.Keys(), []string{StagedKey("tailscale", "root", digest)}) {
 		t.Fatalf("Keys = %v", st.Keys())
 	}
 
 	// Refused while referenced by a retained generation.
-	if err := stager.UnstageDigest(t.Context(), "tailscale", digest); !errors.Is(err, ErrImageReferenced) {
+	if err := stager.UnstageDigest(t.Context(), "tailscale", "root", digest); !errors.Is(err, ErrImageReferenced) {
 		t.Fatalf("Unstage while referenced err = %v, want ErrImageReferenced", err)
 	}
 
 	// Allowed once unreferenced.
 	referenced = false
-	if err := stager.UnstageDigest(t.Context(), "tailscale", digest); err != nil {
+	if err := stager.UnstageDigest(t.Context(), "tailscale", "root", digest); err != nil {
 		t.Fatalf("Unstage: %v", err)
 	}
 	st, err = ReadStagedState(stateDir)
@@ -117,7 +117,7 @@ func TestRemoveAllManagedImages(t *testing.T) {
 	stateDir := t.TempDir()
 	const d1 = "ghcr.io/tailscale/tailscale@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	if err := writeStagedState(stateDir, StagedState{Images: map[string]StagedImage{
-		StagedKey("a", d1): {Digest: d1, ImageID: "sha256:abc", Slug: "a"},
+		StagedKey("a", "root", d1): {Digest: d1, ImageID: "sha256:abc", Slug: "a"},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -142,8 +142,8 @@ func TestRemoveAllManagedImages(t *testing.T) {
 	// Partial removal failure must keep failed digest recorded for retry.
 	const d2 = "ghcr.io/tailscale/tailscale@sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
 	if err := writeStagedState(stateDir, StagedState{Images: map[string]StagedImage{
-		StagedKey("a", d1): {Digest: d1, ImageID: "sha256:1", Slug: "a"},
-		StagedKey("b", d2): {Digest: d2, ImageID: "sha256:2", Slug: "b"},
+		StagedKey("a", "root", d1): {Digest: d1, ImageID: "sha256:1", Slug: "a"},
+		StagedKey("b", "root", d2): {Digest: d2, ImageID: "sha256:2", Slug: "b"},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestRemoveAllManagedImages(t *testing.T) {
 	if rerr != nil {
 		t.Fatalf("ReadStagedState after partial failure: %v", rerr)
 	}
-	if !slices.Equal(st.Keys(), []string{StagedKey("b", d2)}) {
+	if !slices.Equal(st.Keys(), []string{StagedKey("b", "root", d2)}) {
 		t.Fatalf("expected failed digest %s retained for retry, got %v", d2, st.Keys())
 	}
 
@@ -179,7 +179,7 @@ func TestRemoveAllManagedImages(t *testing.T) {
 		t.Fatal("expected error when RemoveAllManagedImages runs with canceled context")
 	}
 	st, rerr = ReadStagedState(stateDir)
-	if rerr != nil || !slices.Equal(st.Keys(), []string{StagedKey("b", d2)}) {
+	if rerr != nil || !slices.Equal(st.Keys(), []string{StagedKey("b", "root", d2)}) {
 		t.Fatalf("expected digest %s retained on canceled context, got %v (err=%v)", d2, st.Keys(), rerr)
 	}
 }

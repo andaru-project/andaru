@@ -231,7 +231,7 @@ func TestStageRootlessIntoTheAddonUsersStorage(t *testing.T) {
 		t.Fatalf("runtime directory: %v %v", info, err)
 	}
 	st, _ := ReadStagedState(stateDir)
-	if st.Images[StagedKey("tailscale", image)].User != "andaru-addon-tailscale" {
+	if st.Images[StagedKey("tailscale", "user", image)].User != "andaru-addon-tailscale" {
 		t.Fatalf("index = %+v", st.Images)
 	}
 
@@ -240,7 +240,7 @@ func TestStageRootlessIntoTheAddonUsersStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	staged := len(podman)
-	if err := stager.UnstageDigest(t.Context(), "tailscale", image); err != nil {
+	if err := stager.UnstageDigest(t.Context(), "tailscale", "user", image); err != nil {
 		t.Fatalf("UnstageDigest: %v", err)
 	}
 	// Podman as the user would leave a pause process that keeps userdel from removing it; the home takes the image.
@@ -267,7 +267,7 @@ func TestUnstageKeepsTheUserWhileAnotherImageIsStaged(t *testing.T) {
 	img := func(d string) string { return d + strings.Repeat("0", 64-2) }
 	st := StagedState{Images: map[string]StagedImage{}}
 	for _, d := range []string{img(a), img(b)} {
-		st.Images[StagedKey("web", d)] = StagedImage{Digest: d, Slug: "web", User: "andaru-addon-web"}
+		st.Images[StagedKey("web", "user", d)] = StagedImage{Digest: d, Slug: "web", User: "andaru-addon-web"}
 	}
 	if err := writeStagedState(stateDir, st); err != nil {
 		t.Fatal(err)
@@ -278,7 +278,7 @@ func TestUnstageKeepsTheUserWhileAnotherImageIsStaged(t *testing.T) {
 		}
 		return shadow(ctx, name, args...)
 	}}
-	if err := stager.UnstageDigest(t.Context(), "web", img(a)); err != nil {
+	if err := stager.UnstageDigest(t.Context(), "web", "user", img(a)); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok, _ := LookupUser(root, "web"); !ok || slices.Contains(calls, userdelPath+" andaru-addon-web") {
@@ -316,7 +316,7 @@ func TestUnstageRetriesRemovingTheAddonsState(t *testing.T) {
 		t.Fatal(err)
 	}
 	img := "ghcr.io/x/web@sha256:" + strings.Repeat("0", 64)
-	if err := writeStagedState(stateDir, StagedState{Images: map[string]StagedImage{StagedKey("web", img): {Digest: img, Slug: "web", User: "andaru-addon-web"}}}); err != nil {
+	if err := writeStagedState(stateDir, StagedState{Images: map[string]StagedImage{StagedKey("web", "user", img): {Digest: img, Slug: "web", User: "andaru-addon-web"}}}); err != nil {
 		t.Fatal(err)
 	}
 	userdelFails := true
@@ -345,14 +345,14 @@ func TestUnstageRetriesRemovingTheAddonsState(t *testing.T) {
 		}
 		return shadow(ctx, name, args...)
 	}}
-	if err := stager.UnstageDigest(t.Context(), "web", img); err == nil {
+	if err := stager.UnstageDigest(t.Context(), "web", "user", img); err == nil {
 		t.Fatal("unstage hid the failed user removal")
 	}
 	if st, _ := ReadStagedState(stateDir); len(st.Images) != 1 {
 		t.Fatalf("index forgot the image before the add-on's state went: %+v", st.Images)
 	}
 	userdelFails = false
-	if err := stager.UnstageDigest(t.Context(), "web", img); err != nil {
+	if err := stager.UnstageDigest(t.Context(), "web", "user", img); err != nil {
 		t.Fatalf("retry: %v", err)
 	}
 	if _, ok, _ := LookupUser(root, "web"); ok {
@@ -372,8 +372,8 @@ func TestRemoveAllManagedImagesLeavesUsersImagesToTheirHomes(t *testing.T) {
 	stateDir := t.TempDir()
 	rootImg, userImg := "ghcr.io/x/a@sha256:"+strings.Repeat("1", 64), "ghcr.io/x/b@sha256:"+strings.Repeat("2", 64)
 	if err := writeStagedState(stateDir, StagedState{Images: map[string]StagedImage{
-		StagedKey("a", rootImg): {Digest: rootImg, Slug: "a"},
-		StagedKey("b", userImg): {Digest: userImg, Slug: "b", User: "andaru-addon-b"},
+		StagedKey("a", "root", rootImg): {Digest: rootImg, Slug: "a"},
+		StagedKey("b", "user", userImg): {Digest: userImg, Slug: "b", User: "andaru-addon-b"},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -412,7 +412,7 @@ func TestUnstageWithoutTheUserForgetsTheImage(t *testing.T) {
 	stateDir := t.TempDir()
 	a, b := "ghcr.io/x/web@sha256:"+strings.Repeat("a", 64), "ghcr.io/x/web@sha256:"+strings.Repeat("b", 64)
 	if err := writeStagedState(stateDir, StagedState{Images: map[string]StagedImage{
-		StagedKey("web", a): {Digest: a, Slug: "web", User: "andaru-addon-web"}, StagedKey("web", b): {Digest: b, Slug: "web", User: "andaru-addon-web"},
+		StagedKey("web", "user", a): {Digest: a, Slug: "web", User: "andaru-addon-web"}, StagedKey("web", "user", b): {Digest: b, Slug: "web", User: "andaru-addon-web"},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -421,7 +421,7 @@ func TestUnstageWithoutTheUserForgetsTheImage(t *testing.T) {
 		calls = append(calls, name)
 		return nil, errors.New("unexpected")
 	}}
-	if err := stager.UnstageDigest(t.Context(), "web", a); err != nil || len(calls) != 0 {
+	if err := stager.UnstageDigest(t.Context(), "web", "user", a); err != nil || len(calls) != 0 {
 		t.Fatalf("unstage = %v, calls %q", err, calls)
 	}
 	if st, _ := ReadStagedState(stateDir); len(st.Images) != 1 {
@@ -483,16 +483,16 @@ func TestTwoAddonsStageKeepAndDropOneDigestIndependently(t *testing.T) {
 		}
 	}
 	st, _ := ReadStagedState(stateDir)
-	if !st.Has("pga", image) || !st.Has("pgb", image) || len(st.Images) != 2 {
+	if !st.Has("pga", "user", image) || !st.Has("pgb", "user", image) || len(st.Images) != 2 {
 		t.Fatalf("index = %+v", st.Images)
 	}
 	// Dropping pga's copy leaves pgb's copy, user and state alone.
 	podman = nil
-	if err := stager.UnstageDigest(t.Context(), "pga", image); err != nil {
+	if err := stager.UnstageDigest(t.Context(), "pga", "user", image); err != nil {
 		t.Fatalf("UnstageDigest(pga): %v", err)
 	}
 	st, _ = ReadStagedState(stateDir)
-	if st.Has("pga", image) || !st.Has("pgb", image) {
+	if st.Has("pga", "user", image) || !st.Has("pgb", "user", image) {
 		t.Fatalf("index after dropping pga = %+v", st.Images)
 	}
 	if _, ok, _ := LookupUser(root, "pga"); ok {
@@ -508,8 +508,8 @@ func TestTwoAddonsStageKeepAndDropOneDigestIndependently(t *testing.T) {
 		t.Fatalf("touched pgb's storage: %q", podman)
 	}
 	// A retained generation that runs pgb keeps pgb's copy, whatever happens to pga's.
-	stager.ReferencedImages = func() (map[string]bool, error) { return map[string]bool{StagedKey("pgb", image): true}, nil }
-	if err := stager.UnstageDigest(t.Context(), "pgb", image); !errors.Is(err, ErrImageReferenced) {
+	stager.ReferencedImages = func() (map[string]bool, error) { return map[string]bool{StagedKey("pgb", "user", image): true}, nil }
+	if err := stager.UnstageDigest(t.Context(), "pgb", "user", image); !errors.Is(err, ErrImageReferenced) {
 		t.Fatalf("UnstageDigest(pgb) while referenced = %v", err)
 	}
 }
@@ -519,8 +519,8 @@ func TestUnstageKeepsRootsImageAnotherAddonStillHas(t *testing.T) {
 	stateDir := t.TempDir()
 	img := "ghcr.io/x/net@sha256:" + strings.Repeat("3", 64)
 	if err := writeStagedState(stateDir, StagedState{Images: map[string]StagedImage{
-		StagedKey("a", img): {Digest: img, Slug: "a"},
-		StagedKey("b", img): {Digest: img, Slug: "b"},
+		StagedKey("a", "root", img): {Digest: img, Slug: "a"},
+		StagedKey("b", "root", img): {Digest: img, Slug: "b"},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -529,13 +529,13 @@ func TestUnstageKeepsRootsImageAnotherAddonStillHas(t *testing.T) {
 		calls = append(calls, name+" "+strings.Join(args, " "))
 		return nil, nil
 	}}
-	if err := stager.UnstageDigest(t.Context(), "a", img); err != nil {
+	if err := stager.UnstageDigest(t.Context(), "a", "root", img); err != nil {
 		t.Fatal(err)
 	}
 	if slices.ContainsFunc(calls, func(c string) bool { return strings.Contains(c, "rmi") }) {
 		t.Fatalf("removed root's image b still uses: %q", calls)
 	}
-	if st, _ := ReadStagedState(stateDir); !st.Has("b", img) || st.Has("a", img) {
+	if st, _ := ReadStagedState(stateDir); !st.Has("b", "root", img) || st.Has("a", "root", img) {
 		t.Fatalf("index = %+v", st.Images)
 	}
 }
@@ -573,7 +573,7 @@ func TestStageMovesAnAddonsOwnDigestToItsUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := writeStagedState(stateDir, StagedState{Images: map[string]StagedImage{StagedKey("tailscale", m.Runtime.Image): {Digest: m.Runtime.Image, Slug: "tailscale"}}}); err != nil {
+	if err := writeStagedState(stateDir, StagedState{Images: map[string]StagedImage{StagedKey("tailscale", "root", m.Runtime.Image): {Digest: m.Runtime.Image, Slug: "tailscale"}}}); err != nil {
 		t.Fatal(err)
 	}
 	root := fakeHost(t)
@@ -605,5 +605,53 @@ func TestTheLongestSlugMakesAValidUserName(t *testing.T) {
 	m := strings.Replace(validTailscaleManifest, `"slug": "tailscale"`, `"slug": "`+longest+`c"`, 1)
 	if _, err := ParseManifest([]byte(m)); err == nil || !strings.Contains(err.Error(), "/slug") {
 		t.Fatalf("manifest with a 20-character slug: %v", err)
+	}
+}
+
+// An add-on that drops system access with the same digest stages a second copy, in its user's storage; root's copy
+// stays recorded until it is dropped on its own.
+func TestStageKeepsOneCopyPerStorage(t *testing.T) {
+	catDir := t.TempDir()
+	stateDir := t.TempDir()
+	writeTestAddon(t, catDir, "tailscale", validTailscaleManifest)
+	cat, err := LoadCatalog(catDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootful, _ := cat.BySlug("tailscale")
+	if err := writeStagedState(stateDir, StagedState{Images: map[string]StagedImage{
+		StagedKeyOf(rootful): {Digest: rootful.Runtime.Image, Slug: "tailscale"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	catDir2 := t.TempDir()
+	writeTestAddon(t, catDir2, "tailscale", rootlessManifest())
+	cat2, err := LoadCatalog(catDir2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootless, _ := cat2.BySlug("tailscale")
+	pin, err := PinManifest(stateDir, rootless)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := fakeHost(t)
+	var calls []string
+	shadow := shadowTools(root, &calls)
+	stager := Stager{StateDir: stateDir, Root: root, Run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if name == runuser {
+			if args[len(args)-3] == "--format" {
+				return []byte("sha256:beef\n"), nil
+			}
+			return nil, nil
+		}
+		return shadow(ctx, name, args...)
+	}}
+	if _, err := stager.Stage(t.Context(), "tailscale", pin); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := ReadStagedState(stateDir)
+	if !st.Has("tailscale", "root", rootful.Runtime.Image) || !st.Has("tailscale", "user", rootless.Runtime.Image) || len(st.Images) != 2 {
+		t.Fatalf("index = %+v", st.Images)
 	}
 }

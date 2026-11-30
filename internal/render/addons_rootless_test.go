@@ -56,7 +56,7 @@ func rootlessFixtureDecl(t *testing.T, users map[string]addon.User, managed bool
 	}
 	facts := allFacts
 	facts.PodmanTool = true
-	facts.StagedImages = []string{addon.StagedKey("proxy", renderTestTailscaleDigest)}
+	facts.StagedImages = []string{addon.StagedKey("proxy", "user", renderTestTailscaleDigest)}
 	facts.AddonUsers = users
 	res, err := Network(Input{
 		Declaration: json.RawMessage(strings.Replace(`{
@@ -158,5 +158,41 @@ func TestRenderRootlessAddonNeedsItsUser(t *testing.T) {
 		if f.Path == nftPath && strings.Contains(f.Content, "skuid") {
 			t.Fatalf("rules for a missing user:\n%s", f.Content)
 		}
+	}
+}
+
+// A copy in another storage is not staged for this runtime: an update that drops system access with the same digest
+// needs the image in the add-on user's storage, which root's copy does not give it.
+func TestRenderNeedsTheCopyInTheRuntimesStorage(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "proxy"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "proxy", "manifest.json"), []byte(renderTestRootlessManifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cat, err := addon.LoadCatalog(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _ := cat.BySlug("proxy")
+	facts := allFacts
+	facts.PodmanTool = true
+	facts.AddonUsers = map[string]addon.User{"proxy": {UID: 901, GID: 901, SubUID: 1065536, SubGID: 1065536}}
+	facts.StagedImages = []string{addon.StagedKey("proxy", "root", m.Runtime.Image)}
+	res, err := Network(Input{
+		Declaration: json.RawMessage(`{"links":[],"segments":[],"zones":[],"management":{"segment":"x"},"addons":[{"id":"org.andaru.proxy","enabled":true,"settings":{"token":{"secret":"token"}}}]}`),
+		AddonSecrets: map[string]map[string]string{"org.andaru.proxy": {"token": "s"}},
+		Catalog:      cat,
+		Facts:        facts,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasFinding(res, "error", "ADDON_IMAGE_NOT_STAGED", "/addons/0") {
+		t.Fatalf("root's copy counted for a rootless add-on: %+v", res.Findings)
+	}
+	if addon.StagedKeyOf(m) != addon.StagedKey("proxy", "user", m.Runtime.Image) {
+		t.Fatalf("StagedKeyOf = %q", addon.StagedKeyOf(m))
 	}
 }
