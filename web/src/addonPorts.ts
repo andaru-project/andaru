@@ -104,7 +104,7 @@ export function listenChoices(segments: Segment[], wireguards: WireGuardInterfac
   ];
   // Only an address the firewall holds, as one address: a block or a proxied one has no socket of its own.
   const vips = virtuals
-    .filter((v) => (v.kind ?? 'address') === 'address' && (!v.address.includes('/') || /\/(32|128)$/.test(v.address)))
+    .filter((v) => (v.kind ?? 'address') === 'address' && (!v.address.includes('/') || v.address.endsWith(v.address.includes(':') ? '/128' : '/32')))
     .map((v) => ({ value: v.id, label: `${v.name} (${v.address.split('/')[0]})` }));
   const addresses: PortChoice[] = [];
   const add = (cidr: string, where: string) => {

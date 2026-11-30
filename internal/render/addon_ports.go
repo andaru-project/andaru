@@ -117,7 +117,7 @@ func (r *renderer) addonSocketUnits(idx int, a addonEntry, m *addon.Manifest) (u
 				dev, found := devices[place]
 				if !found || !socketDevice.MatchString(dev) {
 					if n == port.Port {
-						problems = append(problems, Finding{"error", "ADDON_PORT_UNAVAILABLE", fmt.Sprintf("%s/listen/%d", p, k), place + " is unavailable; enable it or choose another place."})
+						problems = append(problems, Finding{"error", "ADDON_PORT_UNAVAILABLE", fmt.Sprintf("%s/listen/%d", p, k), place + " is not an interface, virtual address or address of this firewall."})
 					}
 					continue
 				}

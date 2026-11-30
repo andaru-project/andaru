@@ -144,13 +144,14 @@ func TestRenderAddonPortsRefused(t *testing.T) {
 	for _, tc := range []struct{ ports, code, path string }{
 		{`[{"name":"admin","protocol":"tcp","port":9443,"listen":["seg_gone"]}]`, "ADDON_PORT_UNAVAILABLE", "/addons/0/ports/0/listen/0"},
 		{`[{"name":"admin","protocol":"tcp","port":9443,"listen":["vip_gone"]}]`, "ADDON_PORT_UNAVAILABLE", "/addons/0/ports/0/listen/0"},
+		{`[{"name":"admin","protocol":"tcp","port":9443,"listen":["vip_gone"]}]`, "ADDON_PORT_UNAVAILABLE", "vip_gone is not an interface, virtual address or address of this firewall."},
 		{`[{"name":"admin","protocol":"udp","port":9443,"listen":["seg_lan"]}]`, "ADDON_PORT_INVALID", "/addons/0/ports/0"},
 		{`[{"name":"wide","protocol":"tcp","port":1000,"lastPort":1256,"listen":["seg_lan"]}]`, "ADDON_PORT_INVALID", "/addons/0/ports/0"},
 	} {
 		res := portsFixture(t, tc.ports)
 		found := false
 		for _, f := range res.Findings {
-			found = found || f.Code == tc.code && f.Path == tc.path
+			found = found || f.Code == tc.code && (f.Path == tc.path || f.Message == tc.path)
 		}
 		if res.Realizable || !found {
 			t.Errorf("%s: findings %+v, want %s at %s", tc.ports, res.Findings, tc.code, tc.path)

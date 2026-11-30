@@ -109,13 +109,11 @@ func TestAddonPortsBesideTheWebInterface(t *testing.T) {
 	}
 }
 
-// Ports of add-ons that clash with each other are the kernel's to refuse when the apply binds them; a disabled add-on
-// may keep a port on a disabled WireGuard interface; a name with a leading zero is no range's variable.
+// TCP ports of add-ons that clash with each other are the kernel's to refuse when the apply binds them; a disabled
+// add-on may keep a port on a disabled WireGuard interface; a name with a leading zero is no range's variable.
 func TestAddonPortsLeftToTheKernel(t *testing.T) {
 	d := portsDeclaration()
-	d.Addons[1].Ports = append(d.Addons[1].Ports,
-		addonPort{Name: "quic", Protocol: "udp", Port: 443, Listen: []string{"wg_1"}},
-		addonPort{Name: "web", Protocol: "tcp", Port: 443, Listen: []string{"vip_1"}})
+	d.Addons[1].Ports = append(d.Addons[1].Ports, addonPort{Name: "web", Protocol: "tcp", Port: 443, Listen: []string{"vip_1"}})
 	d.Addons[0].Ports = append(d.Addons[0].Ports, addonPort{Name: "alt", Protocol: "tcp", Port: 400, LastPort: 450, Listen: []string{"vip_1"}})
 	if got := portErrors(d); got != "" {
 		t.Fatalf("unexpected errors:\n%s", got)
@@ -126,6 +124,36 @@ func TestAddonPortsLeftToTheKernel(t *testing.T) {
 	d.Addons[1].Ports = append(d.Addons[1].Ports, addonPort{Name: "rtp_010000", Protocol: "tcp", Port: 8000, Listen: []string{"seg_wan"}})
 	if got := portErrors(d); got != "" {
 		t.Fatalf("unexpected errors:\n%s", got)
+	}
+}
+
+// Two UDP sockets that systemd opened both bind one place (SO_REUSEADDR; lab, slice 2) and split its datagrams, so
+// saving refuses UDP ports that collide; ones on different addresses, or interfaces, may share a number.
+func TestAddonUDPPortsThatCollide(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		port addonPort
+		want string
+	}{
+		{"same interface", addonPort{Name: "quic", Protocol: "udp", Port: 443, Listen: []string{"wg_1"}}, "/addons/1/ports/1/port: Port 443/udp is taken by port quic of org.example.proxy."},
+		{"interface over an address", addonPort{Name: "rtp2", Protocol: "udp", Port: 10000, Listen: []string{"192.168.1.1"}}, "/addons/1/ports/1/port: Port 10000/udp is taken by port rtp of this add-on."},
+	} {
+		d := portsDeclaration()
+		d.Addons[1].Ports = append(d.Addons[1].Ports, tc.port)
+		if got := portErrors(d); !strings.Contains(got, tc.want) {
+			t.Errorf("%s: errors:\n%s\nwant %s", tc.name, got, tc.want)
+		}
+	}
+	// The earlier port hears of it too.
+	d := portsDeclaration()
+	d.Addons[1].Ports = append(d.Addons[1].Ports, addonPort{Name: "quic", Protocol: "udp", Port: 443, Listen: []string{"wg_1"}})
+	if got := portErrors(d); !strings.Contains(got, "/addons/0/ports/1/port: Port 443/udp is taken by port quic of org.example.media.") {
+		t.Errorf("errors:\n%s", got)
+	}
+	d = portsDeclaration()
+	d.Addons[1].Ports = append(d.Addons[1].Ports, addonPort{Name: "quic", Protocol: "udp", Port: 443, Listen: []string{"seg_lan"}})
+	if got := portErrors(d); got != "" {
+		t.Fatalf("UDP 443 on another interface refused:\n%s", got)
 	}
 }
 

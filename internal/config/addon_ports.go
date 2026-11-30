@@ -196,18 +196,70 @@ func hostConflict(listeners []hostListener, port addonPort, places listenIndex) 
 	return ""
 }
 
-// validateAddonPortConflicts refuses a port of an enabled add-on that the firewall's own services take. Add-ons' ports
-// clashing with each other are the kernel's to refuse: the socket unit fails, and with it the apply.
+// collides reports whether two sockets on one port and protocol take the same place: a socket bound to an interface
+// takes the port on every address, so it collides with any socket not bound to another interface.
+func (b portBind) collides(o portBind) bool {
+	switch {
+	case b.iface != "" && o.iface != "":
+		return b.iface == o.iface
+	case b.iface != "" || o.iface != "":
+		return true
+	}
+	return b.addr == o.addr
+}
+
+// validateAddonPortConflicts refuses a port of an enabled add-on that the firewall's own services take. TCP ports of
+// add-ons that clash are the kernel's to refuse: the socket unit fails, and with it the apply. UDP ports are not: two
+// sockets systemd opened both bind one place (SO_REUSEADDR) and split its datagrams, so those are refused here.
 func validateAddonPortConflicts(d *declaration, bad func(string, string)) {
+	type held struct {
+		addon, index int
+		port         addonPort
+		binds        []portBind
+	}
 	listeners, places := hostListeners(d), newListenIndex(d)
+	var udp []held
+	reported := map[string]bool{}
 	for i, a := range d.Addons {
 		if !a.Enabled || !a.installed() {
 			continue
 		}
 		for j, port := range a.Ports {
+			path := fmt.Sprintf("/addons/%d/ports/%d/port", i, j)
 			if msg := hostConflict(listeners, port, places); msg != "" {
-				bad(fmt.Sprintf("/addons/%d/ports/%d/port", i, j), msg)
+				bad(path, msg)
+				continue
 			}
+			if port.Protocol != "udp" {
+				continue
+			}
+			cur := held{i, j, port, nil}
+			for _, place := range port.Listen {
+				if b, ok := places.bind(place); ok {
+					cur.binds = append(cur.binds, b)
+				}
+			}
+			for _, h := range udp {
+				if h.port.Port > port.last() || port.Port > h.port.last() ||
+					!slices.ContainsFunc(cur.binds, func(b portBind) bool { return slices.ContainsFunc(h.binds, b.collides) }) {
+					continue
+				}
+				// Both hear of it, so whichever entry is saved shows it.
+				takenBy := func(a, b held) {
+					owner := "of " + d.Addons[b.addon].ID
+					if a.addon == b.addon {
+						owner = "of this add-on"
+					}
+					at := fmt.Sprintf("/addons/%d/ports/%d/port", a.addon, a.index)
+					if !reported[at] {
+						reported[at] = true
+						bad(at, fmt.Sprintf("Port %d/udp is taken by port %s %s.", max(a.port.Port, b.port.Port), b.port.Name, owner))
+					}
+				}
+				takenBy(cur, h)
+				takenBy(h, cur)
+			}
+			udp = append(udp, cur)
 		}
 	}
 }

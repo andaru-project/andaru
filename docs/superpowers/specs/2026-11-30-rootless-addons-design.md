@@ -137,10 +137,18 @@ boot hold releases them, and safe mode stops them. Image staging pulls into the 
   web UI on 192.168.1.1:8443 kept `[::]:8443` bound to the WAN interface from binding). So a port on an interface
   conflicts with any of those services on its port and protocol; a port on an address, with one on every address or
   on that address. Only enabled add-ons are checked.
-- **Clashes between add-ons, or within one, are the kernel's to refuse,** not saving's: the socket unit that cannot bind
-  fails, the add-on's service stays down, and the apply's verification reports the socket unit and systemd's bind error,
-  then rolls back. In the lab (slice 2), the second of two socket units on 192.168.1.1:18450 ended `failed` with
+- **TCP clashes between add-ons, or within one, are the kernel's to refuse,** not saving's: the socket unit that cannot
+  bind fails, the add-on's service stays down, and the apply's verification reports the socket unit and systemd's bind
+  error, then rolls back. In the lab (slice 2), the second of two socket units on 192.168.1.1:18450 ended `failed` with
   `Failed to create listening socket (192.168.1.1:18450): Address already in use`, and its service stayed inactive.
+  - **Limits:** a clash on an interface that is down during the apply shows only when the link comes up, as that socket
+    unit fails then; and safe mode and the boot hold skip verification, so a clash shows as a failed socket unit once
+    add-ons start.
+- **UDP clashes are refused on saving,** as the kernel does not refuse them: systemd sets `SO_REUSEADDR` on every
+  socket, and two UDP sockets with it both bind one address and port, or `[::]` and a port on one interface, and split
+  its datagrams (lab, slice 2: both socket units active). A UDP port collides with another on the same interface, the
+  same address, or on an interface over an address (a socket on an interface takes every address); ones on different
+  addresses or interfaces may share a number.
   Ports an add-on binds itself (its endpoints, any unprivileged port) fail the same way when they clash. Port forwards
   and an HTTP-01 challenge's redirect of port 80 are not checked: they route traffic, they take no socket. A port name
   may not be a range's per-port variable (`rtp_10000` beside a range `rtp`).
@@ -255,7 +263,8 @@ On a nightly, before the HAProxy add-on is published:
   comes up after the add-on, and a virtual IP with `FreeBind=yes`;
 - the descriptor order with an address unit and two interface units;
 - a port on a virtual address, by ID, moving with the virtual address's address;
-- two add-ons on the same port and place: the apply fails, naming the socket unit and `Address already in use`;
+- two add-ons on the same TCP port and place: the apply fails, naming the socket unit and `Address already in use`; on
+  the same UDP port and place: saving refuses it;
 - a range of 256 ports in one socket unit;
 - each `skuid` rule: refused to the box's own addresses, allowed off the box; anything new sent through an inherited TCP
   or UDP port to the box, refused, a spoofed source address (`IP_PKTINFO`) included, while a client on the box still gets

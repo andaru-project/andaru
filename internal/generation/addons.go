@@ -319,6 +319,10 @@ func (r Realizer) addons(ctx context.Context, from, to []placed) error {
 		wg.Go(func() {
 			sum := addonSum(slug, to)
 			stamp := r.Root + addonStampPath(slug)
+			// A socket unit an earlier start left failed would read as this start's failure: clear it first.
+			if sockets := addonSocketUnits(slug, to); len(sockets) > 0 {
+				_, _ = r.Run(ctx, "/usr/bin/systemctl", append([]string{"reset-failed"}, sockets...)...)
+			}
 			if _, err := r.Run(ctx, "/usr/bin/systemctl", "start", "--no-block", addonUnitName(slug)); err != nil {
 				errs[i] = fmt.Errorf("start add-on %s: %w", addonUnitName(slug), err)
 				return
@@ -556,6 +560,18 @@ func (r Realizer) waitAddonReady(ctx context.Context, spec addonHealthSpec, poll
 	}
 }
 
+// addonSocketUnits are the names of slug's socket units in set, sorted.
+func addonSocketUnits(slug string, set []placed) []string {
+	var out []string
+	for _, f := range set {
+		if m := addonSocket.FindStringSubmatch(f.path); len(m) >= 2 && m[1] == slug {
+			out = append(out, filepath.Base(f.path))
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // failedSocket is what the journal says of the first of sockets that failed, or "" when none did.
 func (r Realizer) failedSocket(ctx context.Context, sockets []string) string {
 	for _, unit := range sockets {
@@ -564,8 +580,9 @@ func (r Realizer) failedSocket(ctx context.Context, sockets []string) string {
 			continue
 		}
 		journal, _ := r.Run(ctx, "/usr/bin/journalctl", "-u", unit, "-n", "20", "-o", "cat", "--no-pager")
-		for line := range strings.SplitSeq(string(journal), "\n") {
-			// systemd says which address and why, e.g. "Failed to create listening socket (192.0.2.1:443): Address already in use".
+		lines := strings.Split(string(journal), "\n")
+		for _, line := range slices.Backward(lines) {
+			// The newest: systemd says which address and why, e.g. "Failed to create listening socket (192.0.2.1:443): Address already in use".
 			if strings.Contains(line, "Failed to create listening socket") {
 				return strings.TrimSpace(line)
 			}

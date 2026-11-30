@@ -34,11 +34,13 @@ it('offers interfaces, virtual addresses by name and the firewall\'s own address
       { id: 'vip-1', name: 'Web VIP', kind: 'address', address: '203.0.113.9/32' },
       { id: 'vip-2', name: 'Block', kind: 'address', address: '203.0.113.16/28' },
       { id: 'vip-3', name: 'Proxied', kind: 'proxyArp', address: '203.0.113.10' },
+      { id: 'vip-4', name: 'V6 block', kind: 'address', address: '2001:db8::/32' },
+      { id: 'vip-5', name: 'V6 VIP', kind: 'address', address: '2001:db8::9/128' },
     ],
   );
   expect(groups).toEqual([
     { group: 'Interfaces', items: [{ value: 'seg-lan', label: 'LAN' }] },
-    { group: 'Virtual addresses', items: [{ value: 'vip-1', label: 'Web VIP (203.0.113.9)' }] },
+    { group: 'Virtual addresses', items: [{ value: 'vip-1', label: 'Web VIP (203.0.113.9)' }, { value: 'vip-5', label: 'V6 VIP (2001:db8::9)' }] },
     { group: 'Addresses', items: [{ value: '192.168.1.1', label: '192.168.1.1 (LAN)' }] },
   ]);
 });

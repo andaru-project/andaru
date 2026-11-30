@@ -134,6 +134,10 @@ func TestAddonPortChangeOrder(t *testing.T) {
 	got := slices.Clone(cmds)
 	mu.Unlock()
 	ordered(t, got)
+	// A socket unit an earlier start left failed is cleared first, so only this start's failure counts.
+	if r := slices.Index(got, "systemctl reset-failed andaru-addon-proxy.socket andaru-addon-proxy@ens19.socket"); r < 0 || r > slices.Index(got, start) {
+		t.Fatalf("socket units not reset before the start: %q", got)
+	}
 	second := slices.Index(got, start) + 1
 	ordered(t, got[second:])
 	if data, _ := os.ReadFile(root + portsSocket); !strings.Contains(string(data), ":443\n") {
@@ -239,7 +243,8 @@ func TestVerifyAddonReportsTheSocketThatCouldNotBind(t *testing.T) {
 		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
 			switch {
 			case filepath.Base(name) == "journalctl":
-				return []byte("andaru-addon-proxy.socket: Failed to create listening socket (192.168.1.1:443): Address already in use\n" +
+				return []byte("andaru-addon-proxy.socket: Failed to create listening socket (192.0.2.9:80): Cannot assign requested address\n" +
+					"andaru-addon-proxy.socket: Failed to create listening socket (192.168.1.1:443): Address already in use\n" +
 					"andaru-addon-proxy.socket: Failed with result 'resources'.\n"), nil
 			case strings.HasSuffix(args[len(args)-1], ".socket"):
 				return []byte("failed\n"), nil
