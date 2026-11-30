@@ -74,6 +74,7 @@ func TestRefusals(t *testing.T) {
 		"bad render":         {addonscript.JobRender, `def render(ctx): return []`, "not a dict"},
 		"bad file name":      {addonscript.JobRender, `def render(ctx): return {"files": {"../x": ""}}`, `file name "../x"`},
 		"bad error":          {addonscript.JobRender, `def render(ctx): return {"errors": [{"path": "x", "message": "m"}]}`, "JSON Pointer"},
+		"control in path":    {addonscript.JobRender, `def render(ctx): return {"errors": [{"path": "/a\nb", "message": "m"}]}`, "JSON Pointer"},
 		"bad escape":         {addonscript.JobRender, `def render(ctx): return {"errors": [{"path": "/a~2", "message": "m"}]}`, "JSON Pointer"},
 		"not UTF-8":          {addonscript.JobRender, `def render(ctx): return {"files": {"a": "é"[:1]}}`, "not UTF-8"},
 		"restarts count":     {addonscript.JobReload, `def reload(ctx): return [restart()] * 300000`, "more than"},

@@ -64,15 +64,15 @@ Andaru embeds Starlark from `go.starlark.net`, which is pure Go and already used
   something Starlark cannot express.
 - **Limits:** each call has a step limit (100 million steps), an output cap (16 MiB of files, errors and actions
   together, each counting 64 bytes beside its text) and a wall-clock timeout (10 seconds). An answer's text must be
-  UTF-8, and an error's path an RFC 6901 JSON Pointer.
+  UTF-8, and an error's path an RFC 6901 JSON Pointer with no control character.
 
 ## Running scripts
 
 Scripts run in a helper process, `andaru-addon-script`, never inside the engine.
 
 - **Sandbox:** each run is a transient systemd unit (`systemd-run --pipe --wait`) with:
-  - `DynamicUser=yes`, `PrivateNetwork=yes`, `PrivateDevices=yes` and `ProtectSystem=strict`, with `/tmp` and `/var/tmp`
-    inaccessible (a private `/tmp` would stay writable);
+  - `DynamicUser=yes`, `PrivateNetwork=yes`, `PrivateTmp=yes`, `PrivateDevices=yes` and `ProtectSystem=strict`, with
+    `/tmp` and `/var/tmp` inaccessible (the private ones would stay writable);
   - `ProtectHome=yes`, `NoNewPrivileges=yes`, `ProtectProc=invisible` and the kernel, clock, hostname and control-group
     protections;
   - an empty capability set, `RestrictNamespaces=yes`, a `@system-service` system-call filter without `@network-io`, so

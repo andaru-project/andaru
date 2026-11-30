@@ -16,10 +16,9 @@ import (
 // elsewhere.
 var Helper = "/usr/bin/andaru-addon-script"
 
-// SandboxProperties confine the helper's transient unit: no user of its own, network, socket, writable path, temporary
-// directory, device
-// or capability, a system-call filter, and caps on memory, CPU and run time. An interpreter bug lands
-// in an empty, unprivileged sandbox.
+// SandboxProperties confine the helper's transient unit: no user of its own, network, socket, writable path,
+// temporary directory, device or capability, a system-call filter, and caps on memory, CPU and run time. An
+// interpreter bug lands in an empty, unprivileged sandbox.
 var SandboxProperties = []string{
 	"DynamicUser=yes",
 	"PrivateNetwork=yes",

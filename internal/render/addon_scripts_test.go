@@ -142,6 +142,7 @@ func TestRenderAddonScriptFindings(t *testing.T) {
 		"sandbox":     {err: errors.New("systemd-run: no such file"), code: "ADDON_SCRIPT_FAILED", path: "/addons/0"},
 		"ports.json":  {answer: addonscript.Answer{Files: map[string]string{"ports.json": "[]"}}, code: "ADDON_SCRIPT_FAILED", path: "/addons/0"},
 		"bad name":    {answer: addonscript.Answer{Files: map[string]string{"../x": ""}}, code: "ADDON_SCRIPT_FAILED", path: "/addons/0"},
+		"bad pointer": {answer: addonscript.Answer{Errors: []addonscript.FieldError{{Path: "/a\nb", Message: "m"}}}, code: "ADDON_SCRIPT_FAILED", path: "/addons/0"},
 		"no settings": {answer: addonscript.Answer{Errors: []addonscript.FieldError{{Message: "no frontends"}}}, code: "ADDON_SCRIPT_ERROR", path: "/addons/0/settings"},
 	} {
 		t.Run(name, func(t *testing.T) {

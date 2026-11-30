@@ -62,6 +62,9 @@ func (h Host) Act(ctx context.Context, slug string, sockets []string, actions []
 	}
 	var reply string
 	for i, a := range actions {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("action %d (%s): %w", i+1, a.Action, err)
+		}
 		var err error
 		switch a.Action {
 		case "socket":

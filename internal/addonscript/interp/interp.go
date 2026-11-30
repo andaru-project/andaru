@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -19,9 +18,6 @@ import (
 	"go.starlark.net/starlarkstruct"
 	"go.starlark.net/syntax"
 )
-
-// jsonPointer is an RFC 6901 pointer: empty, or /-separated tokens whose ~ escapes are ~0 and ~1.
-var jsonPointer = regexp.MustCompile(`^(/([^~/]|~[01])*)*$`)
 
 var fileOptions = &syntax.FileOptions{Set: true, TopLevelControl: true}
 
@@ -268,7 +264,7 @@ func renderAnswer(v starlark.Value) (addonscript.Answer, error) {
 						return addonscript.Answer{}, fmt.Errorf("an error with %s", kv[0])
 					}
 				}
-				if fe.Message == "" || !jsonPointer.MatchString(fe.Path) {
+				if fe.Message == "" || !addonscript.JSONPointer.MatchString(fe.Path) {
 					return addonscript.Answer{}, errors.New(`an error without a "message", or whose "path" is not a JSON Pointer`)
 				}
 				a.Errors = append(a.Errors, fe)

@@ -5,6 +5,7 @@ package addonscript
 
 import (
 	"encoding/json"
+	"regexp"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/addon"
@@ -14,7 +15,7 @@ import (
 const (
 	MaxSteps  = 100_000_000
 	Timeout   = 10 * time.Second
-	MaxOutput = 16 << 20 // files and actions together
+	MaxOutput = 16 << 20 // files, errors and actions together, each counting 64 bytes beside its text
 )
 
 // Jobs.
@@ -26,6 +27,10 @@ const (
 
 // Functions are the function each job calls in its entry file.
 var Functions = map[string]string{JobRender: "render", JobEvent: "on_event", JobReload: "reload"}
+
+// JSONPointer is the path of a render error: an RFC 6901 pointer below the add-on's settings, empty for the settings
+// themselves, with no control character.
+var JSONPointer = regexp.MustCompile(`^(/([^~/\x00-\x1f\x7f]|~[01])*)*$`)
 
 // FileName is a file render writes to the add-on's settings directory, named as a data file is.
 var FileName = addon.DataFileName

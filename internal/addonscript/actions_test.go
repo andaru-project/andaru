@@ -77,6 +77,12 @@ func TestAct(t *testing.T) {
 			t.Errorf("%v: got %v, did %v; want %q", tc.actions, err, did, tc.want)
 		}
 	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	did = nil
+	if err := h.Act(ctx, "proxy", nil, []Action{{Action: "log", Message: "late"}}); !errors.Is(err, context.Canceled) || len(did) > 0 {
+		t.Fatalf("after its deadline: %v, did %v", err, did)
+	}
 	h.Restart = func(context.Context, string) error { return errors.New("boom") }
 	if err := h.Act(t.Context(), "proxy", nil, []Action{{Action: "restart"}}); err == nil || err.Error() != "action 1 (restart): boom" {
 		t.Fatalf("got %v", err)
