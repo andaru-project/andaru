@@ -866,12 +866,14 @@ func (r Realizer) cleanupAddonsOnTeardown(ctx context.Context) error {
 	var errs []error
 	matches := r.addonUnitFiles()
 	removedQuadlet := false
+	running := map[string]bool{} // stop failed: its unit and state stay for a retry
 	for _, match := range matches {
 		rel := strings.TrimPrefix(match, r.Root)
 		if slug, ok := addonSlugFromPath(rel); ok {
 			if err := r.stopAddon(ctx, slug); err != nil {
 				// Keep the Quadlet on disk so a teardown retry can rediscover and stop the unit.
 				errs = append(errs, err)
+				running[slug] = true
 				continue
 			}
 		}
@@ -921,6 +923,9 @@ func (r Realizer) cleanupAddonsOnTeardown(ctx context.Context) error {
 		run = addon.DefaultCommandRunner
 	}
 	for _, slug := range slugs {
+		if running[slug] {
+			continue
+		}
 		if err := addon.RemoveState(ctx, run, r.Root, slug); err != nil {
 			errs = append(errs, err)
 		}

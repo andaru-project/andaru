@@ -2,6 +2,7 @@ package generation
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -265,5 +266,42 @@ func TestAddonDirectoriesNeverFollowTheUsersLinksOut(t *testing.T) {
 	entries, _ := os.ReadDir(outside)
 	if data, _ := os.ReadFile(victim); string(data) != "root's\n" || len(entries) != 1 {
 		t.Fatalf("outside touched: %q, %d entries", data, len(entries))
+	}
+}
+
+// A factory reset keeps the state of an add-on whose stop failed: its container may still use it, and the retry
+// that stops it removes the state then.
+func TestTeardownKeepsTheStateOfAnAddonThatDidNotStop(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"/etc", "/run/systemd/system", "/var/lib/andaru-addons/proxy/data", "/var/lib/andaru-addons/gone"} {
+		if err := os.MkdirAll(root+dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(root+"/etc/passwd", []byte("andaru-addon-proxy:x:901:902::/var/lib/andaru-addons/proxy:/usr/sbin/nologin\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(root+"/run/systemd/system/andaru-addon-proxy.service", []byte("[Service]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var cmds []string
+	r := Realizer{Root: root, Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+		cmds = append(cmds, filepath.Base(name)+" "+strings.Join(args, " "))
+		if filepath.Base(name) == "systemctl" && args[0] == "stop" {
+			return nil, errors.New("timeout")
+		}
+		return nil, nil
+	}}
+	if err := r.cleanupAddonsOnTeardown(t.Context()); err == nil {
+		t.Fatal("teardown hid the failed stop")
+	}
+	if _, err := os.Stat(root + "/var/lib/andaru-addons/proxy/data"); err != nil {
+		t.Fatalf("state of the running add-on removed: %v", err)
+	}
+	if slices.Contains(cmds, "userdel andaru-addon-proxy") {
+		t.Fatalf("user of the running add-on removed: %q", cmds)
+	}
+	if _, err := os.Stat(root + "/var/lib/andaru-addons/gone"); !os.IsNotExist(err) {
+		t.Fatalf("state of a stopped add-on kept: %v", err)
 	}
 }
