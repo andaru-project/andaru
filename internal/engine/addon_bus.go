@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/addon"
+	"github.com/andaru-project/andaru/internal/addonscript"
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
@@ -50,6 +51,14 @@ type addonBusSync struct {
 	synced      bool
 	lastLive    int64
 	registered  map[string]bus.Grants // "addon.<slug>" -> active grants
+
+	// The live generation's event handlers: what ends their subscriptions, and the generation they are for.
+	eventStops   []func()
+	eventsSynced bool
+	eventsLive   int64
+	// script runs a handler, nil in the sandboxed helper; host carries out its actions.
+	script func(ctx context.Context, slug string, req addonscript.Request) (addonscript.Answer, error)
+	host   addonscript.Host
 
 	wake chan struct{}
 }
@@ -186,7 +195,13 @@ func (s *addonBusSync) syncLiveLocked(ctx context.Context) (err error, notifyRea
 		slog.Warn("addon bus: read generation pointers", "error", err)
 		return err, nil
 	}
-	return s.syncTargetLocked(ctx, p.Live, true)
+	err, notifyReady = s.syncTargetLocked(ctx, p.Live, true)
+	if err == nil {
+		if err = s.syncEventsLocked(ctx, p.Live); err != nil {
+			slog.Warn("addon bus: subscribe add-on event handlers", "error", err)
+		}
+	}
+	return err, notifyReady
 }
 
 func (s *addonBusSync) syncTargetLocked(ctx context.Context, target *int, isLive bool) (err error, notifyReady func()) {

@@ -75,7 +75,7 @@ func gatherGate(ctx context.Context, read hostReader, dir string, pointers gener
 		return gate, errors.Join(errInventory, err)
 	}
 	gate.BootUnit = read.BootUnit()
-	if gate.Result, err = render.Network(render.Input{Declaration: value, Secrets: secrets, AddonSecrets: addonSecrets, CertificateKeys: certificateKeys, Catalog: catalog, StateDir: read.StateDir, Links: gate.Links, Facts: facts}); err != nil {
+	if gate.Result, err = render.Network(render.Input{Declaration: value, Secrets: secrets, AddonSecrets: addonSecrets, CertificateKeys: certificateKeys, Catalog: catalog, StateDir: read.StateDir, Links: gate.Links, Facts: facts, Script: renderScripts.render}); err != nil {
 		return gate, errors.Join(errRender, err)
 	}
 	if pointers.Live != nil {
