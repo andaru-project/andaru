@@ -12,8 +12,9 @@ import (
 	"time"
 )
 
-// Helper is the binary that runs one job, inside the sandbox.
-const Helper = "/usr/bin/andaru-addon-script"
+// Helper is the binary that runs one job, inside the sandbox; a variable only so that a lab can run one built
+// elsewhere.
+var Helper = "/usr/bin/andaru-addon-script"
 
 // SandboxProperties confine the helper's transient unit: no user of its own, network, writable path, device,
 // capability or address family, a system-call filter, and caps on memory, CPU and run time. An interpreter bug lands

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -12,7 +11,6 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -152,16 +150,9 @@ func dialSocket(runtimeDir, name string) (net.Conn, error) {
 
 // signalAddon has Podman, as the add-on's user, signal the container's main process.
 func signalAddon(ctx context.Context, slug, signal string) error {
-	u, found, err := addon.LookupUser("", slug)
-	if err != nil || !found {
-		return errors.Join(fmt.Errorf("add-on %s has no host user", slug), err)
-	}
 	user := addon.UserName(slug)
-	cmd := exec.CommandContext(ctx, "/usr/bin/podman", "--cgroup-manager=cgroupfs", "kill", "--signal="+signal, user)
-	cmd.Dir = "/"
-	cmd.Env = []string{"HOME=" + addon.Home(slug), "USER=" + user, "XDG_RUNTIME_DIR=" + addon.RuntimeDir(slug), "PATH=/usr/bin:/usr/sbin"}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(u.UID), Gid: uint32(u.GID), Groups: []uint32{}}}
-	if out, err := cmd.CombinedOutput(); err != nil {
+	name, argv := addon.PodmanArgv(slug, user, "kill", "--signal="+signal, user)
+	if out, err := exec.CommandContext(ctx, name, argv...).CombinedOutput(); err != nil {
 		return fmt.Errorf("podman kill: %w: %s", err, excerpt(string(out)))
 	}
 	return nil
