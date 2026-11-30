@@ -115,7 +115,7 @@ func TestCheckSendsOnlyAChangedAddress(t *testing.T) {
 	)
 	n, asked := f.net("")
 	job := Job{ID: "r1", Hostname: "h.example.com", Provider: "custom", Settings: settings(t, CustomSettings{URL: f.srv.URL + "/update?ip={ip}"}),
-		IPv4: &Target{Check: []string{f.srv.URL + "/ip"}, Local: "192.0.2.10", Last: "8.8.4.4"}}
+		IPv4: &Target{Check: f.srv.URL + "/ip", Local: "192.0.2.10", Last: "8.8.4.4"}}
 	r := Run(context.Background(), n, job)
 	if o := outcome(t, r, IPv4); !o.OK || !o.Unchanged || o.Address != "8.8.4.4" {
 		t.Fatalf("unchanged check: %+v", o)
@@ -134,20 +134,16 @@ func TestCheckSendsOnlyAChangedAddress(t *testing.T) {
 }
 
 func TestCheckRefusesAnAnswerThatIsNotPublic(t *testing.T) {
-	f := newFake(t, true,
-		exchange{method: "GET", uri: "/a", status: 200, answer: "100.64.1.2"},
-		exchange{method: "GET", uri: "/b", status: 200, answer: "2001:4860::1"},
-	)
+	f := newFake(t, true, exchange{method: "GET", uri: "/a", status: 200, answer: "100.64.1.2"})
 	n, _ := f.net("")
-	r := Run(context.Background(), n, Job{Provider: "custom", IPv4: &Target{Check: []string{f.srv.URL + "/a", f.srv.URL + "/b"}}})
-	o := outcome(t, r, IPv4)
-	if o.OK || !strings.Contains(o.Error, "100.64.1.2 is not a public address") || !strings.Contains(o.Error, "not an ipv4 address") {
+	r := Run(context.Background(), n, Job{Provider: "custom", IPv4: &Target{Check: f.srv.URL + "/a"}})
+	if o := outcome(t, r, IPv4); o.OK || !strings.Contains(o.Error, "100.64.1.2 is not a public address") {
 		t.Fatalf("outcome %+v", o)
 	}
 }
 
 // Each family's check service: ipify when none is named, a named preset's (https or plain http), or a custom URL.
-func TestCheckServices(t *testing.T) {
+func TestCheckService(t *testing.T) {
 	for _, c := range []struct{ family, service, want string }{
 		{IPv4, "", "https://api.ipify.org"},
 		{IPv6, "", "https://api6.ipify.org"},
@@ -161,7 +157,7 @@ func TestCheckServices(t *testing.T) {
 		{IPv6, "noip", "http://ip1.dynupdate6.no-ip.com"},
 		{IPv6, "https://api64.ipify.org", "https://api64.ipify.org"},
 	} {
-		if got := strings.Join(CheckServices(c.family, c.service), " "); got != c.want {
+		if got := CheckService(c.family, c.service); got != c.want {
 			t.Errorf("%s %q: %s, want %s", c.family, c.service, got, c.want)
 		}
 	}
@@ -175,7 +171,7 @@ func TestCheckIPv6(t *testing.T) {
 	)
 	n, asked := f.net("")
 	job := Job{ID: "r1", Hostname: "h.example.com", Provider: "custom", Settings: settings(t, CustomSettings{URL: f.srv.URL + "/update?ip={ip}", AllowInsecureHTTP: true}),
-		IPv6: &Target{Check: []string{f.srv.URL + "/ip"}, Local: "2001:4860::5"}}
+		IPv6: &Target{Check: f.srv.URL + "/ip", Local: "2001:4860::5"}}
 	if o := outcome(t, Run(context.Background(), n, job), IPv6); !o.OK || o.Address != "2001:4860:4860::8888" {
 		t.Fatalf("outcome %+v", o)
 	}
@@ -189,7 +185,7 @@ func TestCheckRefusesAnIPv6AnswerThatIsNotPublic(t *testing.T) {
 	for _, answer := range []string{"fe80::1", "fd00::1", "::ffff:8.8.8.8", "2001:4860::1%eth0", "8.8.8.8", "2001:4860::1 2001:4860::2"} {
 		f := newFake(t, true, exchange{method: "GET", uri: "/a", status: 200, answer: answer})
 		n, _ := f.net("")
-		r := Run(context.Background(), n, Job{Provider: "custom", IPv6: &Target{Check: []string{f.srv.URL + "/a"}}})
+		r := Run(context.Background(), n, Job{Provider: "custom", IPv6: &Target{Check: f.srv.URL + "/a"}})
 		if o := outcome(t, r, IPv6); o.OK || o.Error == "" {
 			t.Fatalf("answer %s: outcome %+v", answer, o)
 		}

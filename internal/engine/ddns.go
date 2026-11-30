@@ -399,7 +399,7 @@ func (c *ddnsCoordinator) schedule(ctx context.Context) time.Duration {
 			t    *ddns.Target
 		}{{ddns.IPv4, job.IPv4}, {ddns.IPv6, job.IPv6}} {
 			st.family(f.name).Due = f.t != nil && f.t.Due
-			if f.t != nil && len(f.t.Check) > 0 {
+			if f.t != nil && f.t.Check != "" {
 				st.LastCheck = now
 			}
 		}
@@ -509,7 +509,7 @@ func (c *ddnsCoordinator) job(e config.DDNSEntry, st *ddnsEntryState, now time.T
 		stale := e.ForceAfterDays > 0 && !fs.PublishedAt.IsZero() && now.Sub(fs.PublishedAt) >= time.Duration(e.ForceAfterDays)*24*time.Hour
 		t := &ddns.Target{Last: fs.Published, Due: force || stale || st.Failures > 0 && fs.Result == "failed"}
 		if f.cfg.Source == "check" {
-			t.Check, t.Local = ddns.CheckServices(f.name, f.cfg.Service), fs.Local
+			t.Check, t.Local = ddns.CheckService(f.name, f.cfg.Service), fs.Local
 			if !t.Due && now.Sub(st.LastCheck) < ddnsCheckEvery {
 				t = &ddns.Target{Address: fs.Current} // between checks the last seen address stands, not sent
 				if fs.Current == "" {
@@ -523,7 +523,7 @@ func (c *ddnsCoordinator) job(e config.DDNSEntry, st *ddnsEntryState, now time.T
 				t.Local = fs.Current
 			}
 		}
-		send = send || t.Due || len(t.Check) > 0
+		send = send || t.Due || t.Check != ""
 		if f.name == ddns.IPv4 {
 			job.IPv4 = t
 		} else {

@@ -51,19 +51,19 @@ var CheckPresets = map[string]map[string]string{
 // zone can publish them. fc00::/8, its other half, was never assigned.
 var ULA = netip.MustParsePrefix("fd00::/8")
 
-// CheckDefault is the preset a check source asks when it names none.
-const CheckDefault = "ipify"
+// checkDefault is the preset a check source asks when it names none.
+const checkDefault = "ipify"
 
-// CheckServices are the services a check source of family asks for its service: a preset's (ipify when none is
-// named), or the custom URL.
-func CheckServices(family, service string) []string {
+// CheckService is the URL a check source of family asks for its service: a preset's (ipify when none is named), or
+// the custom URL.
+func CheckService(family, service string) string {
 	if service == "" {
-		service = CheckDefault
+		service = checkDefault
 	}
 	if p, ok := CheckPresets[service]; ok {
-		return []string{p[family]}
+		return p[family]
 	}
-	return []string{service}
+	return service
 }
 
 // Topic is where an entry's jobs are published; ResultTopic is where their results are.
@@ -90,8 +90,8 @@ type Job struct {
 type Target struct {
 	// Address is the address to publish; empty when Check finds it.
 	Address string `json:"address,omitempty"`
-	// Check are the check services to ask, in order, for the public address.
-	Check []string `json:"check,omitempty"`
+	// Check is the check service to ask for the public address.
+	Check string `json:"check,omitempty"`
 	// Local is the uplink's own address the family's requests leave from, when known.
 	Local string `json:"local,omitempty"`
 	// Last is the address the provider last accepted: a check that sees it sends nothing unless Due.
@@ -199,7 +199,7 @@ func Run(ctx context.Context, n *Net, job Job) Result {
 		}
 		var a netip.Addr
 		var err error
-		if len(f.t.Check) > 0 {
+		if f.t.Check != "" {
 			a, err = check(ctx, n, f.family, f.t.Local, f.t.Check)
 		} else if a, err = netip.ParseAddr(f.t.Address); err == nil && !familyOf(a, f.family) {
 			err = errors.New("not an address of this family")
@@ -209,9 +209,9 @@ func Run(ctx context.Context, n *Net, job Job) Result {
 			continue
 		}
 		all[f.family] = a
-		if f.t.Due || len(f.t.Check) > 0 && a.String() != f.t.Last {
+		if f.t.Due || f.t.Check != "" && a.String() != f.t.Last {
 			due[f.family] = a
-		} else if len(f.t.Check) > 0 {
+		} else if f.t.Check != "" {
 			set(f.family, Outcome{Address: a.String(), OK: true, Unchanged: true})
 		}
 	}
@@ -231,18 +231,13 @@ func familyOf(a netip.Addr, family string) bool {
 	return a.Is6() && !a.Is4In6() && a.Zone() == ""
 }
 
-// check asks each service in turn for the public address of family, over that family from local.
-func check(ctx context.Context, n *Net, family, local string, services []string) (netip.Addr, error) {
-	client := n.HTTP(family, local, false)
-	var errs []error
-	for _, s := range services {
-		a, err := checkOne(ctx, client, family, s)
-		if err == nil {
-			return a, nil
-		}
-		errs = append(errs, err)
+// check asks service for the public address of family, over that family from local.
+func check(ctx context.Context, n *Net, family, local, service string) (netip.Addr, error) {
+	a, err := checkOne(ctx, n.HTTP(family, local, false), family, service)
+	if err != nil {
+		return netip.Addr{}, fmt.Errorf("check service: %w", err)
 	}
-	return netip.Addr{}, fmt.Errorf("check service: %w", errors.Join(errs...))
+	return a, nil
 }
 
 func checkOne(ctx context.Context, client *http.Client, family, service string) (netip.Addr, error) {
