@@ -319,20 +319,24 @@ func TestParseLinksNetworkdIPv6Addresses(t *testing.T) {
 	}
 }
 
-// Links without a carrier concept (TUN such as tailscale0, WireGuard, PPP, loopback) stay UNKNOWN in the kernel
-// even when they pass traffic; up with a lower layer up, they are up, as iproute2 and systemd-networkd read them.
+// Carrierless virtual links stay UNKNOWN in the kernel; up with LOWER_UP they read as UP, physical ports do not.
 func TestParseLinksReadsUnknownWithCarrierAsUp(t *testing.T) {
 	links, err := ParseLinks([]byte(`[
-		{"ifindex":4,"ifname":"tailscale0","link_type":"none","mtu":1280,"operstate":"UNKNOWN","flags":["POINTOPOINT","MULTICAST","NOARP","UP","LOWER_UP"],"addr_info":[]},
-		{"ifindex":5,"ifname":"wg0","link_type":"none","mtu":1420,"operstate":"UNKNOWN","flags":["POINTOPOINT","NOARP","UP"],"addr_info":[]},
-		{"ifindex":6,"ifname":"tun1","link_type":"none","mtu":1500,"operstate":"UNKNOWN","flags":["POINTOPOINT","LOWER_UP"],"addr_info":[]},
-		{"ifindex":7,"ifname":"eth0","link_type":"ether","mtu":1500,"operstate":"DOWN","flags":["UP"],"addr_info":[]}]`))
+		{"ifindex":1,"ifname":"lo","link_type":"loopback","mtu":65536,"operstate":"UNKNOWN","flags":["LOOPBACK","UP","LOWER_UP"],"addr_info":[]},
+		{"ifindex":4,"ifname":"tailscale0","link_type":"none","mtu":1280,"operstate":"UNKNOWN","flags":["POINTOPOINT","MULTICAST","NOARP","UP","LOWER_UP"],"linkinfo":{"info_kind":"tun"},"addr_info":[]},
+		{"ifindex":5,"ifname":"wg0","link_type":"none","mtu":1420,"operstate":"UNKNOWN","flags":["POINTOPOINT","NOARP","UP","LOWER_UP"],"linkinfo":{"info_kind":"wireguard"},"addr_info":[]},
+		{"ifindex":6,"ifname":"ppp0","link_type":"ppp","mtu":1492,"operstate":"UNKNOWN","flags":["POINTOPOINT","MULTICAST","NOARP","UP","LOWER_UP"],"addr_info":[]},
+		{"ifindex":7,"ifname":"d0","link_type":"ether","mtu":1500,"operstate":"UNKNOWN","flags":["BROADCAST","NOARP","UP","LOWER_UP"],"linkinfo":{"info_kind":"dummy"},"addr_info":[]},
+		{"ifindex":8,"ifname":"wg1","link_type":"none","mtu":1420,"operstate":"UNKNOWN","flags":["POINTOPOINT","NOARP","UP"],"linkinfo":{"info_kind":"wireguard"},"addr_info":[]},
+		{"ifindex":9,"ifname":"tun1","link_type":"none","mtu":1500,"operstate":"UNKNOWN","flags":["POINTOPOINT","LOWER_UP"],"linkinfo":{"info_kind":"tun"},"addr_info":[]},
+		{"ifindex":10,"ifname":"eth9","link_type":"ether","mtu":1500,"operstate":"UNKNOWN","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"addr_info":[]},
+		{"ifindex":11,"ifname":"eth0","link_type":"ether","mtu":1500,"operstate":"DOWN","flags":["UP"],"addr_info":[]}]`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, want := range []string{"UP", "UNKNOWN", "UNKNOWN", "DOWN"} {
+	for i, want := range []string{"UP", "UP", "UP", "UP", "UP", "UNKNOWN", "UNKNOWN", "UNKNOWN", "DOWN"} {
 		if links[i].OperState != want {
-			t.Fatalf("%s: operState %q, want %q", links[i].Name, links[i].OperState, want)
+			t.Errorf("%s: operState %q, want %q", links[i].Name, links[i].OperState, want)
 		}
 	}
 }
