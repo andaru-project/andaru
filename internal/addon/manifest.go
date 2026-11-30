@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/netip"
 	"net/url"
 	"path"
@@ -186,6 +187,7 @@ type Manifest struct {
 	icon            []byte
 	dir             string        // the catalog entry's directory, which pins copy
 	digest          string        // entryDigest of dir: what pins and generations name the manifest by
+	scriptFiles     map[string]string
 	Application     Application   `json:"application"`
 	Requires        []Requirement `json:"requires"`
 	Permissions     []Permission  `json:"permissions"`
@@ -201,6 +203,9 @@ type Manifest struct {
 	// Ports are bound by root's socket units and handed to a rootless add-on already open.
 	Ports *PortsSpec `json:"ports,omitempty"`
 	Bus          *BusSpec        `json:"bus,omitempty"`
+	// Scripts name the add-on's Starlark entry points, and Sockets the Unix sockets its handlers may write to.
+	Scripts *Scripts `json:"scripts,omitempty"`
+	Sockets []string `json:"sockets,omitempty"`
 	Logs         []LogSpec       `json:"logs,omitempty"`
 	Metrics      []MetricSpec    `json:"metrics,omitempty"`
 	Health       *HealthSpec     `json:"health,omitempty"`
@@ -220,6 +225,14 @@ type Requirement struct {
 type Permission struct {
 	Name  string `json:"name"`
 	Title Text   `json:"title"`
+}
+
+// Scripts are the files, under the entry's scripts/ directory, that define render, on_event for each topic, and
+// reload.
+type Scripts struct {
+	Render string            `json:"render,omitempty"`
+	Events map[string]string `json:"events,omitempty"`
+	Reload string            `json:"reload,omitempty"`
 }
 
 // SystemAccess is why an add-on needs more than a rootless container, which the add-on's details page shows.
@@ -709,8 +722,9 @@ func checkUnknownFields(raw []byte) []FieldError {
 	m := checkObj(root, "",
 		"manifestVersion", "id", "slug", "name", "description", "version", "application",
 		"requires", "permissions", "pages", "properties", "runtime", "systemAccess", "interfaces", "storage",
-		"endpoints", "ports", "bus", "logs", "metrics", "health", "webui",
+		"endpoints", "ports", "bus", "scripts", "sockets", "logs", "metrics", "health", "webui",
 	)
+	checkObj(m["scripts"], "/scripts", "render", "events", "reload")
 	checkObj(m["application"], "/application", "name", "version")
 	checkArr(m["requires"], "/requires", func(item any, p string) {
 		checkObj(item, p, "name", "version")
@@ -945,6 +959,7 @@ func validateManifest(m *Manifest) []FieldError {
 	if m.Bus != nil {
 		validateBus(m.Slug, m.Bus, bad)
 	}
+	validateScripts(m, bad)
 
 	// Logs.
 	logNames := map[string]bool{}
@@ -1921,3 +1936,69 @@ func validateFormat(format, val string) string {
 	}
 	return ""
 }
+
+var socketNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
+
+// validateScripts checks the entry points' paths and jobs, and the sockets the handlers may name. The files themselves
+// are checked when the catalog entry loads.
+func validateScripts(m *Manifest, bad func(string, string)) {
+	seen := map[string]bool{}
+	for i, name := range m.Sockets {
+		p := fmt.Sprintf("/sockets/%d", i)
+		switch {
+		case !socketNamePattern.MatchString(name):
+			bad(p, "invalid socket name")
+		case seen[name]:
+			bad(p, "duplicate socket name")
+		}
+		seen[name] = true
+	}
+	if len(m.Sockets) > 0 && m.SystemAccess != nil {
+		bad("/sockets", "only a rootless add-on has sockets")
+	}
+	reloads := m.Runtime.SettingsActivation == "reload"
+	sc := m.Scripts
+	if sc == nil {
+		if reloads {
+			bad("/scripts/reload", `an add-on whose settingsActivation is "reload" needs a reload handler`)
+		}
+		return
+	}
+	entry := func(p, path string) {
+		name, ok := strings.CutPrefix(path, "scripts/")
+		switch {
+		case !ok || !ScriptFileName.MatchString(name):
+			bad(p, "a script is scripts/<name>.star")
+		case strings.HasSuffix(name, "_test.star"):
+			bad(p, "a test file is no entry point")
+		}
+	}
+	if sc.Render == "" && len(sc.Events) == 0 && sc.Reload == "" {
+		bad("/scripts", "a scripts section names at least one script")
+	}
+	if sc.Render != "" {
+		entry("/scripts/render", sc.Render)
+	}
+	switch {
+	case sc.Reload != "" && !reloads:
+		bad("/scripts/reload", `only an add-on whose settingsActivation is "reload" has a reload handler`)
+	case sc.Reload != "":
+		entry("/scripts/reload", sc.Reload)
+	case reloads:
+		bad("/scripts/reload", `an add-on whose settingsActivation is "reload" needs a reload handler`)
+	}
+	if len(sc.Events) > 0 && m.SystemAccess != nil {
+		bad("/scripts/events", "only a rootless add-on handles events")
+	}
+	for _, topic := range slices.Sorted(maps.Keys(sc.Events)) {
+		p := "/scripts/events/" + escapePointer(topic)
+		if m.Bus == nil || !slices.ContainsFunc(m.Bus.Subscribe, func(t BusTopicSpec) bool { return t.Topic == topic }) {
+			bad(p, "the topic is not in bus.subscribe")
+		}
+		entry(p, sc.Events[topic])
+	}
+}
+
+// ScriptFiles names every file the add-on's scripts may read: the entry points and what they load, under scripts/,
+// and data/. Each is the path in its catalog entry.
+func (m *Manifest) ScriptFiles() map[string]string { return m.scriptFiles }

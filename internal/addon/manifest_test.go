@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -693,7 +695,7 @@ func TestManifestPorts(t *testing.T) {
 }
 
 func TestManifestSettingsActivation(t *testing.T) {
-	reload := strings.Replace(rootlessManifest(), `"network": "host",`, `"network": "host", "settingsActivation": "reload",`, 1)
+	reload := withScripts(strings.Replace(rootlessManifest(), `"network": "host",`, `"network": "host", "settingsActivation": "reload",`, 1), `{ "reload": "scripts/main.star" }`)
 	m, err := ParseManifest([]byte(reload))
 	if err != nil {
 		t.Fatalf("reload: %v", err)
@@ -709,5 +711,45 @@ func TestManifestSettingsActivation(t *testing.T) {
 	other := strings.Replace(rootlessManifest(), `"network": "host",`, `"network": "host", "settingsActivation": "restart",`, 1)
 	if _, err := ParseManifest([]byte(other)); err == nil || !strings.Contains(err.Error(), `/runtime/settingsActivation: settingsActivation must be "recreate" or "reload"`) {
 		t.Fatalf("unknown activation: %v", err)
+	}
+}
+
+// withScripts gives a manifest a scripts section.
+func withScripts(s, scripts string) string {
+	return strings.Replace(s, `"interfaces": [`, `"scripts": `+scripts+`, "interfaces": [`, 1)
+}
+
+func TestManifestScripts(t *testing.T) {
+	reload := strings.Replace(rootlessManifest(), `"network": "host",`, `"network": "host", "settingsActivation": "reload",`, 1)
+	sockets := strings.Replace(reload, `"interfaces": [`, `"sockets": ["admin", "master"], "interfaces": [`, 1)
+	m, err := ParseManifest([]byte(withScripts(sockets, `{ "render": "scripts/main.star", "events": { "config/head": "scripts/events.star" }, "reload": "scripts/main.star" }`)))
+	if err != nil {
+		t.Fatalf("ParseManifest: %v", err)
+	}
+	want := Scripts{Render: "scripts/main.star", Events: map[string]string{"config/head": "scripts/events.star"}, Reload: "scripts/main.star"}
+	if m.Scripts == nil || !reflect.DeepEqual(*m.Scripts, want) || !slices.Equal(m.Sockets, []string{"admin", "master"}) {
+		t.Fatalf("scripts = %+v, sockets = %v", m.Scripts, m.Sockets)
+	}
+	for _, tc := range []struct{ manifest, want string }{
+		{withScripts(rootlessManifest(), `{ "render": "main.star" }`), "/scripts/render: a script is scripts/<name>.star"},
+		{withScripts(rootlessManifest(), `{ "render": "scripts/../x.star" }`), "/scripts/render: a script is scripts/<name>.star"},
+		{withScripts(rootlessManifest(), `{ "render": "scripts/main_test.star" }`), "/scripts/render: a test file is no entry point"},
+		{withScripts(rootlessManifest(), `{ "events": { "dns/changed": "scripts/main.star" } }`), "/scripts/events/dns~1changed: the topic is not in bus.subscribe"},
+		{withScripts(rootlessManifest(), `{ "reload": "scripts/main.star" }`), `/scripts/reload: only an add-on whose settingsActivation is "reload" has a reload handler`},
+		{withScripts(rootlessManifest(), `{ "colour": "scripts/main.star" }`), "/scripts/colour"},
+		{withScripts(rootlessManifest(), `{}`), "/scripts: a scripts section names at least one script"},
+		{reload, `/scripts/reload: an add-on whose settingsActivation is "reload" needs a reload handler`},
+		{strings.Replace(rootlessManifest(), `"interfaces": [`, `"sockets": ["Admin"], "interfaces": [`, 1), "/sockets/0: invalid socket name"},
+		{strings.Replace(rootlessManifest(), `"interfaces": [`, `"sockets": ["a", "a"], "interfaces": [`, 1), "/sockets/1: duplicate socket name"},
+		{strings.Replace(validTailscaleManifest, `"interfaces": [`, `"sockets": ["admin"], "interfaces": [`, 1), "/sockets: only a rootless add-on has sockets"},
+		{withScripts(validTailscaleManifest, `{ "events": { "config/head": "scripts/main.star" } }`), "/scripts/events: only a rootless add-on handles events"},
+	} {
+		if _, err := ParseManifest([]byte(tc.manifest)); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("error %v, want %s", err, tc.want)
+		}
+	}
+	// An add-on with system access may still render its settings files.
+	if _, err := ParseManifest([]byte(withScripts(validTailscaleManifest, `{ "render": "scripts/main.star" }`))); err != nil {
+		t.Fatalf("system access render: %v", err)
 	}
 }

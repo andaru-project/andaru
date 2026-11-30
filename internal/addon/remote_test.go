@@ -152,12 +152,16 @@ func TestParseCatalogIndexRejects(t *testing.T) {
 		"hash":       `{"formatVersion":1,"serial":1,"files":[{"path":"a/manifest.json","size":1,"sha256":"` + strings.Repeat("A", 64) + `"}]}`,
 		"dupKey":     `{"formatVersion":1,"formatVersion":1,"serial":1,"files":[]}`,
 		"i18nSubdir": `{"formatVersion":1,"serial":1,"files":[{"path":"a/i18n/en/x.json","size":1,"sha256":"` + hash + `"}]}`,
+		"scriptDots":   `{"formatVersion":1,"serial":1,"files":[{"path":"a/scripts/../x.star","size":1,"sha256":"` + hash + `"}]}`,
+		"scriptSubdir": `{"formatVersion":1,"serial":1,"files":[{"path":"a/scripts/b/x.star","size":1,"sha256":"` + hash + `"}]}`,
+		"scriptName":   `{"formatVersion":1,"serial":1,"files":[{"path":"a/scripts/x.py","size":1,"sha256":"` + hash + `"}]}`,
+		"dataDot":      `{"formatVersion":1,"serial":1,"files":[{"path":"a/data/.x","size":1,"sha256":"` + hash + `"}]}`,
 	} {
 		if _, err := parseCatalogIndex([]byte(raw)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	ok := `{"formatVersion":1,"serial":1,"files":[{"path":"a/i18n/pt-BR.json","size":1,"sha256":"` + hash + `"},{"path":"a/manifest.json","size":1,"sha256":"` + hash + `"}]}`
+	ok := `{"formatVersion":1,"serial":1,"files":[{"path":"a/data/conditions.json","size":1,"sha256":"` + hash + `"},{"path":"a/i18n/pt-BR.json","size":1,"sha256":"` + hash + `"},{"path":"a/manifest.json","size":1,"sha256":"` + hash + `"},{"path":"a/scripts/x.star","size":1,"sha256":"` + hash + `"}]}`
 	if _, err := parseCatalogIndex([]byte(ok)); err != nil {
 		t.Fatalf("valid index: %v", err)
 	}

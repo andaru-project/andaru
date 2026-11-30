@@ -24,6 +24,8 @@ const (
 	ChangelogFile = "CHANGELOG.md"
 	IconFile      = "icon.svg"
 	i18nDir       = "i18n"
+	scriptsDir    = "scripts"
+	dataDir       = "data"
 	// DefaultLocale must exist whenever a manifest uses an {"i18n": "key"} text.
 	DefaultLocale = "en"
 
@@ -31,6 +33,10 @@ const (
 	MaxChangelogBytes   = 1 << 20
 	MaxIconBytes        = 64 << 10
 	MaxLocaleBytes      = 256 << 10
+	// MaxScriptBytes bounds one file of scripts/ or data/, and MaxScriptFilesBytes all of them: a generation carries
+	// them for the add-on's handlers.
+	MaxScriptBytes      = 1 << 20
+	MaxScriptFilesBytes = 4 << 20
 )
 
 var localePattern = regexp.MustCompile(`^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?$`)
@@ -90,16 +96,66 @@ func loadAssets(dir string, m *Manifest) error {
 				return fmt.Errorf("%s: %w", name, err)
 			}
 			m.icon = raw
-		case name == i18nDir && e.IsDir():
+		case name == i18nDir && e.IsDir(), name == scriptsDir && e.IsDir(), name == dataDir && e.IsDir():
 		default:
-			return fmt.Errorf("unexpected file %q (allowed: manifest.json, %s, %s, %s/)", name, ChangelogFile, IconFile, i18nDir)
+			return fmt.Errorf("unexpected file %q (allowed: manifest.json, %s, %s, %s/, %s/, %s/)", name, ChangelogFile, IconFile, i18nDir, scriptsDir, dataDir)
 		}
+	}
+	if err := loadScripts(dir, m); err != nil {
+		return err
 	}
 	locales, err := loadLocales(filepath.Join(dir, i18nDir))
 	if err != nil {
 		return err
 	}
 	return resolveTexts(m, locales)
+}
+
+// loadScripts reads the files of scripts/ and data/ into m, and checks that the manifest's entry points are among them.
+func loadScripts(dir string, m *Manifest) error {
+	files := map[string]string{}
+	total := 0
+	for _, sub := range []struct {
+		dir     string
+		pattern *regexp.Regexp
+		want    string
+	}{{scriptsDir, ScriptFileName, "<name>.star"}, {dataDir, DataFileName, "<name>"}} {
+		entries, err := os.ReadDir(filepath.Join(dir, sub.dir))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			p := sub.dir + "/" + e.Name()
+			if !e.Type().IsRegular() || !sub.pattern.MatchString(e.Name()) {
+				return fmt.Errorf("%s: expected %s/%s, a regular file", p, sub.dir, sub.want)
+			}
+			raw, err := readBoundedFile(filepath.Join(dir, sub.dir, e.Name()), MaxScriptBytes)
+			if err != nil {
+				return fmt.Errorf("%s: %w", p, err)
+			}
+			if !utf8.Valid(raw) {
+				return fmt.Errorf("%s: must be UTF-8 text", p)
+			}
+			if total += len(raw); total > MaxScriptFilesBytes {
+				return fmt.Errorf("%s/ and %s/ exceed %d bytes together", scriptsDir, dataDir, MaxScriptFilesBytes)
+			}
+			files[p] = string(raw)
+		}
+	}
+	if sc := m.Scripts; sc != nil {
+		for _, entry := range append([]string{sc.Render, sc.Reload}, slices.Collect(maps.Values(sc.Events))...) {
+			if _, ok := files[entry]; entry != "" && !ok {
+				return fmt.Errorf("%s: no such script", entry)
+			}
+		}
+	}
+	if len(files) > 0 {
+		m.scriptFiles = files
+	}
+	return nil
 }
 
 func loadLocales(dir string) (map[string]map[string]string, error) {
