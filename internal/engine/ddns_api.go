@@ -80,8 +80,9 @@ func (a *ddnsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "No enabled dynamic DNS entry has this ID.")
 	case wait > 0:
 		finish(audit.ResultFailure)
-		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
-		writeError(w, r, http.StatusTooManyRequests, "RATE_LIMITED", "An update of this entry was asked for in the last 10 seconds.")
+		seconds := strconv.Itoa(int(math.Ceil(wait.Seconds())))
+		w.Header().Set("Retry-After", seconds)
+		writeError(w, r, http.StatusTooManyRequests, "RATE_LIMITED", "An update of this entry was asked for in the last 10 seconds. Ask again in "+seconds+" s.")
 	default:
 		finish(audit.ResultSuccess)
 		writeJSON(w, r, http.StatusAccepted, map[string]bool{"ok": true})

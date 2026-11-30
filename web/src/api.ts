@@ -767,7 +767,7 @@ export class ApiClient {
     return this.request<DdnsStatus>('/api/v1/status/ddns');
   }
 
-  // Within 10 seconds of the entry's last one, the engine accepts and asks nothing more.
+  // A second ask within 10 seconds of the entry's last one gets 429 with Retry-After.
   updateDdnsEntry(id: string) {
     return this.request<{ ok: boolean }>(`/api/v1/ddns/${encodeURIComponent(id)}/update`, { method: 'POST' }, true);
   }
