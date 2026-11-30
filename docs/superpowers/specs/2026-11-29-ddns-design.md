@@ -82,9 +82,11 @@ Key user outcomes:
   The segment's prefix length must be 64. The entry does not check that the host is up. A global /64 goes before a
   unique local one; `"ula": true` publishes the segment's static unique local /64 instead, for a split-horizon zone.
 
-Unique local addresses in `fd00::/8` are published when nothing better is there, as a private IPv4 address is: an
-RFC 2136 server on the LAN, or any zone only the site sees, wants them. `interface` takes one only when the uplink
-has no global address. `fc00::/8` was never assigned, so it is never published.
+Unique local addresses in `fd00::/8` are published to a zone the site keeps: an RFC 2136 server, or a Custom one
+with `allowPrivateAddress`. There `interface` and `host` take one when no global address or /64 is there. A public
+provider waits for a global one instead, so a renumbering gap does not publish a ULA to the world, unless the entry
+asks with `ula`. A check source's request never leaves from a ULA. `fc00::/8` was never assigned, so it is never
+published.
 
 **Check services.** Each family's `check` source names its own `service`; no URL is shared between the families.
 The request is always made over the source's family, from the uplink's address of that family, so a dual-stack URL

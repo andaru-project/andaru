@@ -359,7 +359,7 @@ function DdnsEditor({ api, saved, snapshot, index, liveLinks, onClose, onSaved, 
                   value={f.interfaceId} error={err(`${key}/interfaceId`)} onChange={(e) => setFamily(key, { interfaceId: e.currentTarget.value })} />
               )}
               {f.source === 'host' && (f.ula || hasUla64(segments.find((s) => s.id === f.segment))) && (
-                <Switch label="Publish the unique local address" description="For a DNS zone only your network sees. Otherwise the global address is published."
+                <Switch label="Publish the unique local address" description="For a DNS zone only your network sees."
                   checked={f.ula} error={err(`${key}/ula`)} onChange={(e) => setFamily(key, { ula: e.currentTarget.checked })} />
               )}
               {f.source === 'check' && (

@@ -230,15 +230,16 @@ func (a ddnsAddresses) link(f config.DDNSFamily) (l host.LinkStatus, why string)
 }
 
 // own is an uplink's own address of family: IPv4's first global one. IPv6's is a stable one (global, valid, not
-// temporary, deprecated, tentative nor DAD-failed), global before unique local (fd00::/8; never fc00::/8), a DHCPv6
-// one first: keep while it is one and no DHCPv6 address outranks it, else the oldest of the best kind. Ranking by lifetime would swap addresses at each RA. ip -j
-// shows no age, but the kernel lists a scope's addresses newest first, so the oldest is the last listed.
+// temporary, deprecated, tentative nor DAD-failed), a DHCPv6 one first: keep while it is one and no DHCPv6 address
+// outranks it, else the oldest of the best kind. A unique local one (fd00::/8) comes only when there is no global
+// one, and only with ula. Ranking by lifetime would swap addresses at each RA. ip -j shows no age, but the kernel
+// lists a scope's addresses newest first, so the oldest is the last listed.
 //
 // A DHCPv6 (IA_NA) address is a /128 without mngtmpaddr. systemd-networkd, which configures the uplinks, adds DHCPv6
 // addresses as /128 with noprefixroute only (networkd-dhcp6.c, dhcp6_request_address) and SLAAC ones with the RA's
 // prefix length, noprefixroute and mngtmpaddr (networkd-ndisc.c), in systemd 257 and 258. It sets no IFA_PROTO, so
 // ip's "protocol" (kernel_ra for the kernel's own SLAAC) is absent on both and tells nothing.
-func (a ddnsAddresses) own(f config.DDNSFamily, family, keep string) (netip.Addr, string) {
+func (a ddnsAddresses) own(f config.DDNSFamily, family, keep string, ula bool) (netip.Addr, string) {
 	if a.linksErr != nil {
 		return netip.Addr{}, "the links do not read"
 	}
@@ -246,8 +247,7 @@ func (a ddnsAddresses) own(f config.DDNSFamily, family, keep string) (netip.Addr
 	if why != "" {
 		return netip.Addr{}, why
 	}
-	// A global address goes before a unique local one, which only the site reaches.
-	for _, ula := range []bool{false, true} {
+	pick := func(ula bool) netip.Addr {
 		var dhcp, slaac, kept netip.Addr
 		keptDHCP := false
 		for _, s := range l.Addresses {
@@ -256,9 +256,9 @@ func (a ddnsAddresses) own(f config.DDNSFamily, family, keep string) (netip.Addr
 				continue
 			}
 			if family == ddns.IPv4 {
-				return addr, ""
+				return addr
 			}
-			if s.Temporary || s.Deprecated || s.Tentative || s.DADFailed || s.ValidLifetime == 0 || !ddnsKind(addr, ula) {
+			if s.Temporary || s.Deprecated || s.Tentative || s.DADFailed || s.ValidLifetime == 0 || !ddnsOfKind(addr, ula) {
 				continue
 			}
 			isDHCP := s.PrefixLength == 128 && !s.ManageTempAddr
@@ -273,50 +273,69 @@ func (a ddnsAddresses) own(f config.DDNSFamily, family, keep string) (netip.Addr
 		}
 		switch {
 		case kept.IsValid() && (keptDHCP || !dhcp.IsValid()):
-			return kept, ""
+			return kept
 		case dhcp.IsValid():
-			return dhcp, ""
-		case slaac.IsValid():
-			return slaac, ""
+			return dhcp
 		}
+		return slaac
+	}
+	if addr := pick(false); addr.IsValid() {
+		return addr, ""
+	}
+	if addr := pick(true); ula && addr.IsValid() {
+		return addr, ""
 	}
 	return netip.Addr{}, "the uplink has no address yet"
 }
 
-// ddnsKind reports whether addr is a unique local address in use (ula), or a global one: neither ULA half.
-func ddnsKind(addr netip.Addr, ula bool) bool {
+// ddnsOfKind reports whether addr is a unique local address in use (fd00::/8) when ula, else a global one: neither
+// half of fc00::/7, whose fc00::/8 was never assigned.
+func ddnsOfKind(addr netip.Addr, ula bool) bool {
 	if ula {
 		return ddns.ULA.Contains(addr)
 	}
 	return !addr.IsPrivate()
 }
 
+// ddnsPrivateZone reports whether an entry's zone may hold a unique local address it was not asked for: a DNS
+// UPDATE server, or a Custom one on the site. A public provider waits for a global address instead, so a renumbering
+// gap does not publish a ULA to the world.
+func ddnsPrivateZone(e config.DDNSEntry) bool {
+	var s ddns.CustomSettings
+	return e.Provider == "rfc2136" || e.Provider == "custom" && json.Unmarshal(e.Settings, &s) == nil && s.AllowPrivateAddress
+}
+
 // host is a host source's address: its segment's /64, static or delegated, with the interface ID ORed in.
-func (a ddnsAddresses) host(f config.DDNSFamily) (netip.Addr, string) {
+func (a ddnsAddresses) host(f config.DDNSFamily, ula bool) (netip.Addr, string) {
 	iid, err := netip.ParseAddr(f.InterfaceID)
 	if err != nil {
 		return netip.Addr{}, "the interface ID does not read"
 	}
-	var prefixes []netip.Prefix
-	if f.Delegated {
-		if a.prefixErr != nil {
-			return netip.Addr{}, "the prefixes do not read"
+	first := func(in []netip.Prefix, ula bool) netip.Prefix {
+		if i := slices.IndexFunc(in, func(p netip.Prefix) bool { return ddnsOfKind(p.Addr(), ula) }); i >= 0 {
+			return in[i]
 		}
-		l, why := a.link(f)
-		if why == ddnsNoHardware {
-			return netip.Addr{}, why
-		}
-		if p, has := a.delegated[l.Name]; why == "" && has {
-			prefixes = append(prefixes, p)
-		}
+		return netip.Prefix{}
 	}
-	prefixes = append(prefixes, f.Static64...)
-	// The segment's unique local /64 when the entry asks for it; otherwise a global one, else a unique local one.
-	var prefix netip.Prefix
-	for _, ula := range []bool{f.ULA, true} {
-		if i := slices.IndexFunc(prefixes, func(p netip.Prefix) bool { return ddnsKind(p.Addr(), ula) }); i >= 0 {
-			prefix = prefixes[i]
-			break
+	// The static unique local /64 when the entry asks for it: it needs neither the link nor the prefixes view.
+	prefix := first(f.Static64, true)
+	if !f.ULA {
+		prefixes := f.Static64
+		if f.Delegated {
+			if a.prefixErr != nil {
+				return netip.Addr{}, "the prefixes do not read"
+			}
+			l, why := a.link(f)
+			if why == ddnsNoHardware {
+				return netip.Addr{}, why
+			}
+			if p, has := a.delegated[l.Name]; why == "" && has {
+				prefixes = append([]netip.Prefix{p}, prefixes...)
+			}
+		}
+		// A global /64 first, else a unique local one where the zone takes it.
+		if prefix = first(prefixes, false); !prefix.IsValid() && ula {
+			prefix = first(prefixes, true)
 		}
 	}
 	if !prefix.IsValid() {
@@ -417,11 +436,11 @@ func (c *ddnsCoordinator) observe(e config.DDNSEntry, st *ddnsEntryState, a ddns
 		var why string
 		switch f.cfg.Source {
 		case "interface":
-			addr, why = a.own(f.cfg, f.name, fs.Published)
+			addr, why = a.own(f.cfg, f.name, fs.Published, ddnsPrivateZone(e))
 		case "host":
-			addr, why = a.host(f.cfg)
+			addr, why = a.host(f.cfg, ddnsPrivateZone(e))
 		case "check":
-			local, w := a.own(f.cfg, f.name, fs.Local)
+			local, w := a.own(f.cfg, f.name, fs.Local, false) // a check service is on the Internet, which no ULA reaches
 			fs.Waiting = w
 			if w == "" && fs.Local != local.String() {
 				st.LastCheck = time.Time{} // the uplink's address changed: the check asks again now

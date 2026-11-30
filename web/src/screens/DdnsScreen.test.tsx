@@ -131,7 +131,7 @@ describe('ddnsEdit', () => {
     const check = ddnsPayload({ ...draftOf(split), ipv6: { ...draftOf(split).ipv6, source: 'check' } }, split);
     expect(check.ipv6).not.toHaveProperty('ula');
     expect(hasUla64({ ...lan, addressing: { ...lan.addressing, ipv6: { mode: 'delegated', addresses: ['fd00:1::1/64'] } } })).toBe(true);
-    expect(hasUla64({ ...lan, addressing: { ...lan.addressing, ipv6: { mode: 'static', addresses: ['2001:db8::1/64', 'fc00::1/64'] } } })).toBe(false);
+    expect(hasUla64({ ...lan, addressing: { ...lan.addressing, ipv6: { mode: 'static', addresses: ['2001:db8::1/64', 'fc00::1/64', 'fd::1/64'] } } })).toBe(false);
   });
 
   // Trimmed: a pasted token's stray space would fail authentication with no sign of why.
@@ -461,6 +461,24 @@ describe('DdnsScreen', () => {
     fireEvent.click(save);
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect((bodies[1] as DdnsEntry).secrets).toEqual({ apiToken: { secret: 'ddns_apiToken_0a1b2c', set: 'new-token', expectedVersion: '2' } });
+  });
+
+  it('offers the unique local address only on a segment with a static one, and sends the choice', async () => {
+    const bodies: DdnsEntry[] = [];
+    const ulaLan: Segment = { ...lan, addressing: { ...lan.addressing, ipv6: { mode: 'delegated', addresses: ['fd00:9::1/64'] } } };
+    routes({
+      '/api/v1/config': { ...snapshot, value: { ...snapshot.value, segments: [wan, ulaLan, guest] } },
+      'PUT /api/v1/config/ddns/ddn_1': (init: RequestInit | undefined) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Validation failed.', details: [{ path: '/ddns/0/ipv6/ula', message: 'Expected a segment with a static unique local /64, in fd00::/8.' }] } });
+      },
+    });
+    renderDdns();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit home' }));
+    fireEvent.click(await screen.findByRole('switch', { name: /Publish the unique local address/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save entry' }));
+    expect(await screen.findByText('Expected a segment with a static unique local /64, in fd00::/8.')).toBeInTheDocument();
+    expect(bodies[0].ipv6).toEqual({ publish: true, source: 'host', segment: 'seg_lan', interfaceId: '::10', ula: true });
   });
 
   it('is read-only without write', async () => {

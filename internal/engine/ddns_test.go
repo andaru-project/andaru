@@ -316,52 +316,77 @@ func TestDDNSSources(t *testing.T) {
 	// A host source is the LAN segment's /64 with the interface ID.
 	lan := config.DDNSFamily{Publish: true, Source: "host", InterfaceID: "::1234:0:0:10", Static64: []netip.Prefix{netip.MustParsePrefix("fd00:1::/64"), netip.MustParsePrefix("2001:4860:1:2::/64")}}
 	a := ddnsAddresses{}
-	if got, why := a.host(lan); got.String() != "2001:4860:1:2:1234::10" || why != "" {
+	if got, why := a.host(lan, true); got.String() != "2001:4860:1:2:1234::10" || why != "" {
 		t.Fatalf("host %s %q", got, why)
 	}
 	lan = config.DDNSFamily{Publish: true, Source: "host", InterfaceID: "::1:2:3:4", Delegated: true, LinkID: "lnk_00000000-0000-4000-8000-0000000000bb", LinkKind: "bridge"}
 	a = ddnsAddresses{links: []host.LinkStatus{{Name: "br000000000000"}}, delegated: map[string]netip.Prefix{"br000000000000": netip.MustParsePrefix("2001:4860:5:ab::/64")}}
-	if got, why := a.host(lan); got.String() != "2001:4860:5:ab:1:2:3:4" || why != "" {
+	if got, why := a.host(lan, true); got.String() != "2001:4860:5:ab:1:2:3:4" || why != "" {
 		t.Fatalf("delegated host %s %q", got, why)
 	}
 	a.delegated = map[string]netip.Prefix{}
-	if _, why := a.host(lan); why != "the segment has no prefix yet" {
+	if _, why := a.host(lan, true); why != "the segment has no prefix yet" {
 		t.Fatalf("waiting %q", why)
 	}
 	// A delegated ULA is published when it is all the segment has, for a split-horizon zone; fc00::/8 never is.
 	a.delegated = map[string]netip.Prefix{"br000000000000": netip.MustParsePrefix("fd00:1:2:3::/64")}
-	if got, why := a.host(lan); got.String() != "fd00:1:2:3:1:2:3:4" || why != "" {
+	if got, why := a.host(lan, true); got.String() != "fd00:1:2:3:1:2:3:4" || why != "" {
 		t.Fatalf("ULA delegated host %s %q", got, why)
 	}
 	a.delegated = map[string]netip.Prefix{"br000000000000": netip.MustParsePrefix("fc00:1:2:3::/64")}
-	if got, why := a.host(lan); why != "the segment has no prefix yet" {
+	if got, why := a.host(lan, true); why != "the segment has no prefix yet" {
 		t.Fatalf("fc00::/8 delegated host %s %q", got, why)
 	}
 	// Beside a delegated global prefix, the entry publishes the static ULA /64 only when it asks for it.
 	a.delegated = map[string]netip.Prefix{"br000000000000": netip.MustParsePrefix("2001:4860:5:ab::/64")}
 	lan.Static64 = []netip.Prefix{netip.MustParsePrefix("fd00:9::/64")}
-	if got, _ := a.host(lan); got.String() != "2001:4860:5:ab:1:2:3:4" {
+	if got, _ := a.host(lan, true); got.String() != "2001:4860:5:ab:1:2:3:4" {
 		t.Fatalf("global first %s", got)
 	}
 	lan.ULA = true
-	if got, _ := a.host(lan); got.String() != "fd00:9::1:2:3:4" {
+	if got, _ := a.host(lan, true); got.String() != "fd00:9::1:2:3:4" {
 		t.Fatalf("asked for the ULA %s", got)
+	}
+	// Asked for, the ULA is the static /64, not a delegated ULA, and a public zone gets it too.
+	a.delegated = map[string]netip.Prefix{"br000000000000": netip.MustParsePrefix("fd12:3::/64")}
+	if got, _ := a.host(lan, false); got.String() != "fd00:9::1:2:3:4" {
+		t.Fatalf("static ULA %s", got)
+	}
+	// The static ULA needs no prefixes view.
+	a.prefixErr = errors.New("prefixes unread")
+	if got, why := a.host(lan, false); got.String() != "fd00:9::1:2:3:4" || why != "" {
+		t.Fatalf("static ULA without prefixes %s %q", got, why)
+	}
+	a.prefixErr = nil
+	// Not asked for, a public zone waits for a global prefix rather than publish a ULA.
+	lan.ULA = false
+	if _, why := a.host(lan, false); why != "the segment has no prefix yet" {
+		t.Fatalf("public zone %q", why)
 	}
 }
 
-// An uplink's unique local address is published only when it has no global one.
+// An uplink's unique local address is published only when it has no global one, and only to a private zone.
 func TestDDNSUplinkULA(t *testing.T) {
+	if !ddnsPrivateZone(config.DDNSEntry{Provider: "rfc2136"}) || ddnsPrivateZone(config.DDNSEntry{Provider: "cloudflare"}) ||
+		ddnsPrivateZone(config.DDNSEntry{Provider: "custom", Settings: []byte(`{"url":"https://d.example/"}`)}) ||
+		!ddnsPrivateZone(config.DDNSEntry{Provider: "custom", Settings: []byte(`{"url":"http://10.0.0.2/","allowPrivateAddress":true}`)}) {
+		t.Fatal("private zones")
+	}
 	f := config.DDNSFamily{Publish: true, Source: "interface", LinkID: ddnsLink, LinkKind: "pppoe"}
 	a := ddnsAddresses{links: []host.LinkStatus{{Name: render.KernelName("pppoe", ddnsLink), Addresses: []host.AddressStatus{
 		{Family: "ipv6", Address: "fc00::1", Scope: "global", PrefixLength: 128, ValidLifetime: 600},
 		{Family: "ipv6", Address: "fd31:ad:0:1::100", Scope: "global", PrefixLength: 128, ValidLifetime: 600},
 	}}}}
-	if got, why := a.own(f, ddns.IPv6, ""); got.String() != "fd31:ad:0:1::100" || why != "" {
+	if got, why := a.own(f, ddns.IPv6, "", true); got.String() != "fd31:ad:0:1::100" || why != "" {
 		t.Fatalf("ULA only %s %q", got, why)
+	}
+	// A public zone, or a check service's source address, takes no ULA.
+	if _, why := a.own(f, ddns.IPv6, "", false); why != "the uplink has no address yet" {
+		t.Fatalf("no ULA %q", why)
 	}
 	// A global address outranks the published ULA.
 	a.links[0].Addresses = append(a.links[0].Addresses, host.AddressStatus{Family: "ipv6", Address: "2001:4860::5", Scope: "global", PrefixLength: 64, ManageTempAddr: true, ValidLifetime: 600})
-	if got, _ := a.own(f, ddns.IPv6, "fd31:ad:0:1::100"); got.String() != "2001:4860::5" {
+	if got, _ := a.own(f, ddns.IPv6, "fd31:ad:0:1::100", true); got.String() != "2001:4860::5" {
 		t.Fatalf("global first %s", got)
 	}
 }

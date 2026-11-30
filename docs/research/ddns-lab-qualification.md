@@ -30,8 +30,9 @@ None of these blocks the slice.
    10.30.0.102: no suitable address found`. The save could refuse it: per-family mode, IPv6 published and an IPv4
    literal host (or the reverse). The error is clear enough to fix by hand, and the notice says the entry is failing.
 2. **The interface and host sources skipped unique local IPv6 addresses**, though an RFC 2136 server on the LAN, or
-   any split-horizon zone, wants them. The lab used `2001:db8::/32` prefixes instead. Since fixed: `fd00::/8` is
-   published when no global address is there, and a host source can ask for the segment's unique local /64.
+   any split-horizon zone, wants them. The lab used `2001:db8::/32` prefixes instead. Since fixed: an RFC 2136 entry, or a
+   Custom one with `allowPrivateAddress`, publishes a `fd00::/8` address when no global one is there, and a host
+   source can ask for the segment's unique local /64.
 3. **A missing `name` gets no useful error.** The API answered `VALIDATION_FAILED` with "Value does not satisfy the
    declared shape or constraint." at `""`, `/settings`, `/enabled` and `/provider`, and never named `name`. The web
    screen always sends a name, so only API clients see this. It is how the schema reports any `oneOf` failure, not

@@ -61,6 +61,10 @@ func TestDDNSAccepted(t *testing.T) {
 	if !got.DDNS[0].IPv6.ULA || fmt.Sprint(ddnsStatic64(got.Segments[1])) != "[fd00:1::/64]" {
 		t.Fatalf("ULA entry %+v, /64s %v", got.DDNS[0].IPv6, ddnsStatic64(got.Segments[1]))
 	}
+	// The engine's view carries the choice and the static /64 beside the delegated prefix.
+	if e := ddnsEntriesOf(&savedState{Config: got}); !e[0].IPv6.ULA || !e[0].IPv6.Delegated || fmt.Sprint(e[0].IPv6.Static64) != "[fd00:1::/64]" {
+		t.Fatalf("engine view %+v", e[0].IPv6)
+	}
 }
 
 func TestDDNSValidation(t *testing.T) {

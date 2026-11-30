@@ -83,7 +83,7 @@ export const isIpv4Uplink = isUpnpExternal;
 
 // A segment with a static unique local /64 (fd00::/8), which a host source may publish for a split-horizon zone.
 export const hasUla64 = (segment: Segment | undefined) =>
-  (segment?.addressing.ipv6.addresses ?? []).some((a) => /^fd/i.test(a) && a.endsWith('/64'));
+  (segment?.addressing.ipv6.addresses ?? []).some((a) => /^fd[0-9a-f]{2}:/i.test(a) && a.endsWith('/64'));
 
 // A segment a host source may name: no uplink of either family, with a delegated prefix or a static IPv6 /64.
 export function isHostSegment(segment: Segment, links: Links): boolean {
