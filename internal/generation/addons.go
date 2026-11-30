@@ -211,16 +211,19 @@ func (r Realizer) reloadAddon(ctx context.Context, slug string, to []placed) err
 			return fmt.Errorf("reload add-on %s: %w", slug, err)
 		}
 		state, sub, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
-		// A unit waiting to restart after a crash reads the new files when it starts.
 		if state == "active" {
 			break
 		}
-		if state != "activating" && state != "reloading" || strings.HasPrefix(sub, "auto-restart") {
+		// A unit waiting to restart after a crash reads the new files when it starts.
+		if state != "activating" || strings.HasPrefix(sub, "auto-restart") {
 			return nil
 		}
 		if time.Now().After(deadline) {
 			// Stopped, the apply starts it on the new files.
-			return r.stopAddon(ctx, slug)
+			if err := r.stopAddon(ctx, slug); err != nil {
+				return fmt.Errorf("reload add-on %s: %w", slug, err)
+			}
+			return nil
 		}
 		select {
 		case <-ctx.Done():

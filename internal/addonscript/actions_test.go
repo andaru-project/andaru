@@ -137,6 +137,9 @@ func TestJournalEntry(t *testing.T) {
 }
 
 func TestLogEntryCut(t *testing.T) {
+	if entry := string(logEntry("proxy", strings.Repeat("\x80", maxLogMessage+10))); !strings.Contains(entry, "\x80…") || len(entry) > maxLogMessage+200 {
+		t.Fatalf("invalid UTF-8 cut to %d bytes", len(entry))
+	}
 	entry := string(logEntry("proxy", strings.Repeat("é", maxLogMessage)))
 	if !strings.Contains(entry, "OBJECT_SYSTEMD_UNIT=andaru-addon-proxy.service\n") || len(entry) > maxLogMessage+200 || !utf8.ValidString(entry[:strings.Index(entry, "…")]) {
 		t.Fatalf("entry of %d bytes", len(entry))
