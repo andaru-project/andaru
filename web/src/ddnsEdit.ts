@@ -28,8 +28,9 @@ export const ddnsSecretLabels: Record<string, string> = {
   apiToken: 'API token', apiKey: 'API key', secretKey: 'Secret API key', token: 'Token', tsigKey: 'TSIG key', password: 'Password',
 };
 
-// A check service: the built-in list, a plain-http preset, or an https URL of the administrator's.
-export type DdnsCheck = 'builtin' | 'dyndns' | 'noip' | 'url';
+// A check service: a named preset (ipify, the default, and icanhazip over https; dyndns and noip over plain http), or
+// an https URL of the administrator's.
+export type DdnsCheck = 'ipify' | 'icanhazip' | 'dyndns' | 'noip' | 'url';
 
 export interface DdnsFamilyDraft {
   publish: boolean;
@@ -96,16 +97,16 @@ export function isHostSegment(segment: Segment, links: Links): boolean {
 const privateIPv4 = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10'];
 export const isPrivateIPv4 = (address: string) => privateIPv4.some((n) => ipv4Network(`${address.split('/')[0]}/${n.split('/')[1]}`) === n);
 
-const presets = new Set(['dyndns', 'noip']);
+const presets = new Set(['ipify', 'icanhazip', 'dyndns', 'noip']);
 
 function familyDraft(family: DdnsFamily | undefined, segment: string, publish: boolean): DdnsFamilyDraft {
-  if (!family) return { publish, source: 'interface', segment, check: 'builtin', checkUrl: '', interfaceId: '', ula: false };
+  if (!family) return { publish, source: 'interface', segment, check: 'ipify', checkUrl: '', interfaceId: '', ula: false };
   const service = family.service ?? '';
   return {
     publish: family.publish,
     source: family.source ?? 'interface',
     segment: family.segment ?? segment,
-    check: !service ? 'builtin' : presets.has(service) ? (service as DdnsCheck) : 'url',
+    check: !service ? 'ipify' : presets.has(service) ? (service as DdnsCheck) : 'url',
     checkUrl: presets.has(service) ? '' : service,
     interfaceId: family.interfaceId ?? '',
     ula: family.ula ?? false,
@@ -178,7 +179,7 @@ function familyPayload(f: DdnsFamilyDraft): DdnsFamily {
   // shows none to clear while the family is off.
   const out: DdnsFamily = { publish: f.publish, source: f.source, ...(f.publish && f.segment ? { segment: f.segment } : {}) };
   const service = f.check === 'url' ? f.checkUrl.trim() : f.check;
-  if (f.source === 'check' && f.check !== 'builtin' && service) out.service = service;
+  if (f.source === 'check' && service) out.service = service;
   if (f.source === 'host' && f.interfaceId.trim()) out.interfaceId = f.interfaceId.trim();
   if (f.source === 'host' && f.ula) out.ula = true;
   return out;

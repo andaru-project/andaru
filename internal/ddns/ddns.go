@@ -36,29 +36,29 @@ const (
 	IPv6 = "ipv6"
 )
 
-// checkServices are the built-in check services of each family, tried in order. Each answers with the address alone.
-var checkServices = map[string][]string{
-	IPv4: {"https://api.ipify.org", "https://ipv4.icanhazip.com"},
-	IPv6: {"https://api6.ipify.org", "https://ipv6.icanhazip.com"},
-}
-
-// CheckPresets are the check services an entry may name, by family. They answer over plain http only, so an on-path
-// attacker can answer with another address: naming one is the administrator's choice of that. dyndns answers with
-// HTML holding "Current IP Address: <address>", noip with the address alone.
+// CheckPresets are the check services an entry may name, by family. ipify and icanhazip answer over https with the
+// address alone. dyndns and noip answer over plain http only, so an on-path attacker can answer with another address:
+// naming one is the administrator's choice of that. dyndns answers with HTML holding "Current IP Address: <address>",
+// noip with the address alone.
 var CheckPresets = map[string]map[string]string{
-	"dyndns": {IPv4: "http://checkip.dyndns.org", IPv6: "http://checkipv6.dyndns.org"},
-	"noip":   {IPv4: "http://ip1.dynupdate.no-ip.com", IPv6: "http://ip1.dynupdate6.no-ip.com"},
+	"ipify":     {IPv4: "https://api.ipify.org", IPv6: "https://api6.ipify.org"},
+	"icanhazip": {IPv4: "https://ipv4.icanhazip.com", IPv6: "https://ipv6.icanhazip.com"},
+	"dyndns":    {IPv4: "http://checkip.dyndns.org", IPv6: "http://checkipv6.dyndns.org"},
+	"noip":      {IPv4: "http://ip1.dynupdate.no-ip.com", IPv6: "http://ip1.dynupdate6.no-ip.com"},
 }
 
 // ULA is the unique local range in use (RFC 4193): its addresses reach every network of the site, so a split-horizon
 // zone can publish them. fc00::/8, its other half, was never assigned.
 var ULA = netip.MustParsePrefix("fd00::/8")
 
-// CheckServices are the services a check source of family asks, in order, for its service: the built-in list when
-// empty, a preset's, or the custom URL.
+// CheckDefault is the preset a check source asks when it names none.
+const CheckDefault = "ipify"
+
+// CheckServices are the services a check source of family asks for its service: a preset's (ipify when none is
+// named), or the custom URL.
 func CheckServices(family, service string) []string {
 	if service == "" {
-		return checkServices[family]
+		service = CheckDefault
 	}
 	if p, ok := CheckPresets[service]; ok {
 		return []string{p[family]}

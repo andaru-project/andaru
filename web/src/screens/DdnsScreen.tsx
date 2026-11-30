@@ -241,7 +241,8 @@ interface DdnsEditorProps {
 }
 
 const checkOptions: Array<{ value: DdnsCheck; label: string }> = [
-  { value: 'builtin', label: 'Built-in (https)' },
+  { value: 'ipify', label: 'ipify (https)' },
+  { value: 'icanhazip', label: 'icanhazip (https)' },
   { value: 'dyndns', label: 'DynDNS (plain http)' },
   { value: 'noip', label: 'No-IP (plain http)' },
   { value: 'url', label: 'Custom URL' },

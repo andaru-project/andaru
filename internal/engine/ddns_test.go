@@ -298,7 +298,7 @@ func TestDDNSSources(t *testing.T) {
 	c.schedule(context.Background())
 	jobs := b.take()
 	if len(jobs) != 1 || jobs[0].IPv6.Address != "2001:4860::2" || jobs[0].IPv4.Local != "100.64.7.1" ||
-		strings.Join(jobs[0].IPv4.Check, " ") != "https://api.ipify.org https://ipv4.icanhazip.com" {
+		strings.Join(jobs[0].IPv4.Check, " ") != "https://api.ipify.org" {
 		t.Fatalf("jobs %+v %+v", jobs[0].IPv4, jobs[0].IPv6)
 	}
 	b.answer(c, jobs[0], &ddns.Outcome{Address: "8.8.8.8", OK: true}, &ddns.Outcome{Address: "2001:4860::2", OK: true})
@@ -681,7 +681,7 @@ func TestDDNSIPv6Check(t *testing.T) {
 	c := b.coordinator()
 	c.schedule(context.Background())
 	jobs := b.take()
-	if len(jobs) != 1 || jobs[0].IPv6.Local != "2001:4860::1" || strings.Join(jobs[0].IPv6.Check, " ") != "https://api6.ipify.org https://ipv6.icanhazip.com" ||
+	if len(jobs) != 1 || jobs[0].IPv6.Local != "2001:4860::1" || strings.Join(jobs[0].IPv6.Check, " ") != "https://api6.ipify.org" ||
 		strings.Join(jobs[0].IPv4.Check, " ") != "http://checkip.dyndns.org" {
 		t.Fatalf("jobs %+v %+v", jobs[0].IPv4, jobs[0].IPv6)
 	}
@@ -693,7 +693,7 @@ func TestDDNSIPv6Check(t *testing.T) {
 	}
 	b.v6[0].Address = "2001:4860::2"
 	c.schedule(context.Background())
-	if jobs := b.take(); len(jobs) != 1 || jobs[0].IPv6.Local != "2001:4860::2" || len(jobs[0].IPv6.Check) != 2 || jobs[0].IPv6.Last != "2001:4860::1" {
+	if jobs := b.take(); len(jobs) != 1 || jobs[0].IPv6.Local != "2001:4860::2" || len(jobs[0].IPv6.Check) != 1 || jobs[0].IPv6.Last != "2001:4860::1" {
 		t.Fatalf("jobs %+v", jobs)
 	}
 }

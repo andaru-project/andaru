@@ -124,6 +124,15 @@ describe('ddnsEdit', () => {
     expect(back.ipv6).toMatchObject({ source: 'host', interfaceId: '::10' });
   });
 
+  // ipify is the default check service, and the choice is always sent by name.
+  it('defaults a check source to ipify and sends each named service', () => {
+    const v4 = { ...draftOf().ipv4, source: 'check' as const };
+    expect(v4.check).toBe('ipify');
+    expect(ddnsPayload({ ...draftOf(duck), ipv4: v4 }, duck).ipv4).toMatchObject({ source: 'check', service: 'ipify' });
+    expect(ddnsPayload({ ...draftOf(duck), ipv4: { ...v4, check: 'icanhazip' } }, duck).ipv4).toMatchObject({ service: 'icanhazip' });
+    expect(draftOf({ ...duck, ipv4: { publish: true, source: 'check', segment: 'seg_wan' } }).ipv4.check).toBe('ipify');
+  });
+
   // A split-horizon entry asks for the segment's unique local /64; only a host source sends the choice.
   it('round-trips a host source asking for the unique local address', () => {
     const split: DdnsEntry = { ...home, ipv6: { ...home.ipv6, ula: true } };

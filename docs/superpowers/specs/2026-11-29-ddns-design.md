@@ -92,10 +92,10 @@ published.
 The request is always made over the source's family, from the uplink's address of that family, so a dual-stack URL
 such as `https://api64.ipify.org` works in either. `service` is one of:
 
-- **Left out:** Andaru's built-in list, tried in order, over https. IPv4: `https://api.ipify.org`, then
-  `https://ipv4.icanhazip.com`. IPv6: `https://api6.ipify.org`, then `https://ipv6.icanhazip.com`. Each answers with
-  the address alone.
-- **A preset**, which answers over plain http only:
+- **A named preset over https**, each answering with the address alone:
+  - `ipify`, the default when `service` is left out: IPv4 `https://api.ipify.org`, IPv6 `https://api6.ipify.org`;
+  - `icanhazip`: IPv4 `https://ipv4.icanhazip.com`, IPv6 `https://ipv6.icanhazip.com`.
+- **A named preset over plain http only:**
   - `dyndns`: IPv4 `http://checkip.dyndns.org`, IPv6 `http://checkipv6.dyndns.org`. It answers with HTML holding
     `Current IP Address: <address>`.
   - `noip`: IPv4 `http://ip1.dynupdate.no-ip.com`, IPv6 `http://ip1.dynupdate6.no-ip.com`. It answers with the
@@ -204,7 +204,7 @@ deletes DNS records it did not create in the same operation.
 - Requests go through outbound's public-only dial guard. Only Custom with `allowPrivateAddress`, and RFC 2136 (which
   usually targets a server on the LAN), may reach a private address.
 - A check service's answer is checked like any input: one address, of the right family, public unicast. A preset's
-  answer comes over plain http, so an on-path attacker can choose it; the built-in lists and custom URLs use https.
+  answer comes over plain http, so an on-path attacker can choose it; ipify, icanhazip and custom URLs use https.
 - TLS verification is always on; there is no option to turn it off.
 
 ## Out of scope

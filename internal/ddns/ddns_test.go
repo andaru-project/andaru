@@ -146,11 +146,15 @@ func TestCheckRefusesAnAnswerThatIsNotPublic(t *testing.T) {
 	}
 }
 
-// Each family's check service: the built-in https list by default, a preset's plain-http service, or a custom URL.
+// Each family's check service: ipify when none is named, a named preset's (https or plain http), or a custom URL.
 func TestCheckServices(t *testing.T) {
 	for _, c := range []struct{ family, service, want string }{
-		{IPv4, "", "https://api.ipify.org https://ipv4.icanhazip.com"},
-		{IPv6, "", "https://api6.ipify.org https://ipv6.icanhazip.com"},
+		{IPv4, "", "https://api.ipify.org"},
+		{IPv6, "", "https://api6.ipify.org"},
+		{IPv4, "ipify", "https://api.ipify.org"},
+		{IPv6, "ipify", "https://api6.ipify.org"},
+		{IPv4, "icanhazip", "https://ipv4.icanhazip.com"},
+		{IPv6, "icanhazip", "https://ipv6.icanhazip.com"},
 		{IPv4, "dyndns", "http://checkip.dyndns.org"},
 		{IPv6, "dyndns", "http://checkipv6.dyndns.org"},
 		{IPv4, "noip", "http://ip1.dynupdate.no-ip.com"},

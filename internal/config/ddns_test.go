@@ -45,7 +45,7 @@ func TestDDNSAccepted(t *testing.T) {
 		"ipv4":     map[string]any{"publish": true, "source": "interface", "segment": wanSeg},
 		"ipv6":     map[string]any{"publish": true, "source": "interface", "segment": wanSeg},
 		"settings": map[string]any{"server": "192.168.1.2", "zone": "lan.example", "keyName": "ddns-key", "algorithm": "hmac-sha512", "ttl": 60}}))
-	// Each family's check asks its own service: the built-in list, a preset, or a URL.
+	// Each family's check asks its own service: ipify by default, another preset, or a URL.
 	got = accepted(t, ddnsFixture(t, map[string]any{"ipv4": map[string]any{"publish": true, "source": "check", "segment": wanSeg, "service": "dyndns"},
 		"ipv6": map[string]any{"publish": true, "source": "check", "segment": wanSeg, "service": "noip"}}))
 	if got.DDNS[0].IPv4.Service != "dyndns" || got.DDNS[0].IPv6.Service != "noip" {
@@ -88,7 +88,7 @@ func TestDDNSValidation(t *testing.T) {
 		"source without segment":  {map[string]any{"ipv4": map[string]any{"publish": true, "source": "check"}}, p + "/ipv4"},
 		"ipv6 check over http":    {map[string]any{"ipv6": map[string]any{"publish": true, "source": "check", "segment": wanSeg, "service": "http://ip.example"}}, p + "/ipv6/service"},
 		"ipv6 check from the lan": {map[string]any{"ipv6": map[string]any{"publish": true, "source": "check", "segment": lanSeg}}, p + "/ipv6/segment"},
-		"unknown preset":          {map[string]any{"ipv4": map[string]any{"publish": true, "source": "check", "segment": wanSeg, "service": "ipify"}}, p + "/ipv4/service"},
+		"unknown preset":          {map[string]any{"ipv4": map[string]any{"publish": true, "source": "check", "segment": wanSeg, "service": "whatismyip"}}, p + "/ipv4/service"},
 		"ula on a check":          {map[string]any{"ipv6": map[string]any{"publish": true, "source": "check", "segment": wanSeg, "ula": true}}, p + "/ipv6/ula"},
 		"ula without a ULA /64":   {map[string]any{"ipv6": map[string]any{"publish": true, "source": "host", "segment": lanSeg, "interfaceId": "::10", "ula": true}}, p + "/ipv6/ula"},
 		"ipv6 service on host":    {map[string]any{"ipv6": map[string]any{"publish": true, "source": "host", "segment": lanSeg, "interfaceId": "::10", "service": "noip"}}, p + "/ipv6/service"},
