@@ -76,17 +76,17 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
   const anyStaging = resource.data?.items.some((item) => item.staged.staging) ?? false;
   useVisiblePoll(resource.refresh, 2_000, anyStaging);
 
-  const [busySlugs, setBusySlugs] = useState<ReadonlySet<string>>(() => new Set());
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(() => new Set());
   const [actionError, setActionError] = useState('');
   const [actionNotice, setActionNotice] = useState('');
   const [uninstallTarget, setUninstallTarget] = useState<PendingUninstall | null>(null);
   const [uninstalling, setUninstalling] = useState(false);
 
-  function setBusy(slug: string, busy: boolean) {
-    setBusySlugs((prev) => {
+  function setBusy(id: string, busy: boolean) {
+    setBusyIds((prev) => {
       const next = new Set(prev);
-      if (busy) next.add(slug);
-      else next.delete(slug);
+      if (busy) next.add(id);
+      else next.delete(id);
       return next;
     });
   }
@@ -95,15 +95,15 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
     setActionError('');
     setActionNotice('');
     if (!item.staged.present && !item.staged.staging && canManage) {
-      setBusy(item.slug, true);
+      setBusy(item.id, true);
       try {
         await api.stageAddon(item.slug);
       } catch (err) {
         reportError(err, onSessionLost, setActionError);
-        setBusy(item.slug, false);
+        setBusy(item.id, false);
         return;
       }
-      setBusy(item.slug, false);
+      setBusy(item.id, false);
     }
     void navigate(`/system/addons/${encodeURIComponent(item.slug)}`);
   }
@@ -111,7 +111,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
   async function unstageImage(item: AddonSummary) {
     setActionError('');
     setActionNotice('');
-    setBusy(item.slug, true);
+    setBusy(item.id, true);
     try {
       await api.unstageAddon(item.slug);
       setActionNotice(`Removed staged image for ${item.name}.`);
@@ -119,14 +119,14 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
     } catch (err) {
       reportError(err, onSessionLost, setActionError);
     } finally {
-      setBusy(item.slug, false);
+      setBusy(item.id, false);
     }
   }
 
   async function openUninstall(item: AddonSummary) {
     setActionError('');
     setActionNotice('');
-    setBusy(item.slug, true);
+    setBusy(item.id, true);
     try {
       const saved = await api.addonConfig(item.id);
       // Someone installed or uninstalled it since the list loaded: the dialog would act on what is no longer shown.
@@ -139,7 +139,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
     } catch (err) {
       reportError(err, onSessionLost, setActionError);
     } finally {
-      setBusy(item.slug, false);
+      setBusy(item.id, false);
     }
   }
 
@@ -153,7 +153,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
       const removedName = uninstallTarget.item.name;
       setUninstallTarget(null);
       setActionNotice(uninstallTarget.item.settingsKept
-        ? `Deleted the kept settings of ${removedName}. Open Review and apply to apply the change.`
+        ? `Deleted the kept settings of ${removedName}. Open Review and apply to finish.`
         : `Uninstalled ${removedName} and ${settings === 'keep' ? 'kept' : 'deleted'} its settings. Open Review and apply to stop and remove it.`);
       onSaved();
       await resource.reload();
@@ -221,8 +221,10 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
         ) : (
           <Stack gap="sm">
             {data.items.map((item) => {
-              const busy = busySlugs.has(item.slug);
+              const busy = busyIds.has(item.id);
               const enabled = item.saved?.enabled;
+              // A saved add-on with no manifest left has nothing to show, open, install or stage.
+              const hasManifest = item.slug !== '';
               return (
                 <Card key={item.id} withBorder padding="md" className="addon-card">
                   <Stack gap="xs">
@@ -231,9 +233,11 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                         <Group gap="xs" wrap="wrap">
                           <AddonIcon item={item} />
                           <Title order={3} size="h4">{item.name}</Title>
-                          <Text size="xs" c="dimmed" className="tabular">
-                            {item.application.name} {item.application.version} (manifest {item.version})
-                          </Text>
+                          {hasManifest && (
+                            <Text size="xs" c="dimmed" className="tabular">
+                              {item.application.name} {item.application.version} (manifest {item.version})
+                            </Text>
+                          )}
                         </Group>
                         {item.description && <AddonMarkdown source={item.description} />}
                       </Stack>
@@ -247,6 +251,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                           <Badge color="gray" variant="outline">Not installed</Badge>
                         )}
                         {item.settingsKept && <Badge color="gray" variant="light">Settings kept</Badge>}
+                        {item.notInCatalog && <Badge color="orange" variant="light">No longer in the catalog</Badge>}
                         {item.runtime.applied && (
                           <Badge color={healthBadgeColor[item.runtime.health] ?? 'gray'} variant="light">
                             {healthLabel(item.runtime.health)}
@@ -260,53 +265,61 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                             {plural(item.unreviewedBusCount, 'bus permission')} to review
                           </Badge>
                         )}
-                        <Badge color={item.staged.staging ? 'blue' : item.staged.present ? 'teal' : 'gray'} variant="dot">
-                          {item.staged.staging ? 'Staging image…' : item.staged.present ? 'Image staged' : 'Not staged'}
-                        </Badge>
+                        {hasManifest && (
+                          <Badge color={item.staged.staging ? 'blue' : item.staged.present ? 'teal' : 'gray'} variant="dot">
+                            {item.staged.staging ? 'Staging image…' : item.staged.present ? 'Image staged' : 'Not staged'}
+                          </Badge>
+                        )}
                       </Group>
                     </Group>
 
                     <Group justify="space-between" align="center" wrap="wrap" gap="xs">
-                      <Text size="xs" c="dimmed" className="addon-digest-line">
-                        Tag {item.catalogImageTag} · {item.catalogImage}
-                      </Text>
+                      {hasManifest && (
+                        <Text size="xs" c="dimmed" className="addon-digest-line">
+                          Tag {item.catalogImageTag} · {item.catalogImage}
+                        </Text>
+                      )}
 
                       <Group gap="xs" wrap="wrap">
-                        {!item.installed && canReadConfig && canWriteConfig && (
-                          <Button
-                            size="xs"
-                            loading={busy}
-                            disabled={!item.staged.present && !item.staged.staging && !canManage}
-                            onClick={() => void stageAndContinue(item)}
-                          >
-                            {item.staged.present || item.staged.staging ? 'Install' : 'Stage image and continue'}
-                          </Button>
-                        )}
-                        {!item.installed && !(canReadConfig && canWriteConfig) && canManage && !item.staged.present && !item.staged.staging && (
-                          <Button size="xs" variant="default" loading={busy} onClick={() => void stageAndContinue(item)}>
-                            Stage image
-                          </Button>
-                        )}
-                        {!item.installed && !item.runtime.applied && item.staged.present && !item.staged.staging && canManage && (
-                          <Button size="xs" variant="subtle" color="gray" loading={busy} onClick={() => void unstageImage(item)}>
-                            Unstage image
-                          </Button>
-                        )}
-                        {item.installed && item.update && canReadConfig && canWriteConfig && (
-                          <Button size="xs" color="yellow" variant="light" component={Link} to={`/system/addons/${encodeURIComponent(item.slug)}`}>
-                            Review update
-                          </Button>
-                        )}
-                        <Button
-                          size="xs"
-                          variant="default"
-                          component={Link}
-                          to={`/system/addons/${encodeURIComponent(item.slug)}`}
-                        >
-                          {item.installed && canReadConfig ? 'Settings' : 'Details'}
-                        </Button>
-                        {item.hasChangelog && (
-                          <AddonReleaseNotes api={api} slug={item.slug} name={item.name} onSessionLost={onSessionLost} />
+                        {hasManifest && (
+                          <>
+                            {!item.installed && canReadConfig && canWriteConfig && (
+                              <Button
+                                size="xs"
+                                loading={busy}
+                                disabled={!item.staged.present && !item.staged.staging && !canManage}
+                                onClick={() => void stageAndContinue(item)}
+                              >
+                                {item.staged.present || item.staged.staging ? 'Install' : 'Stage image and continue'}
+                              </Button>
+                            )}
+                            {!item.installed && !(canReadConfig && canWriteConfig) && canManage && !item.staged.present && !item.staged.staging && (
+                              <Button size="xs" variant="default" loading={busy} onClick={() => void stageAndContinue(item)}>
+                                Stage image
+                              </Button>
+                            )}
+                            {!item.installed && !item.runtime.applied && item.staged.present && !item.staged.staging && canManage && (
+                              <Button size="xs" variant="subtle" color="gray" loading={busy} onClick={() => void unstageImage(item)}>
+                                Unstage image
+                              </Button>
+                            )}
+                            {item.installed && item.update && canReadConfig && canWriteConfig && (
+                              <Button size="xs" color="yellow" variant="light" component={Link} to={`/system/addons/${encodeURIComponent(item.slug)}`}>
+                                Review update
+                              </Button>
+                            )}
+                            <Button
+                              size="xs"
+                              variant="default"
+                              component={Link}
+                              to={`/system/addons/${encodeURIComponent(item.slug)}`}
+                            >
+                              {item.installed && canReadConfig ? 'Settings' : 'Details'}
+                            </Button>
+                            {item.hasChangelog && (
+                              <AddonReleaseNotes api={api} slug={item.slug} name={item.name} onSessionLost={onSessionLost} />
+                            )}
+                          </>
                         )}
                         {item.installed && canWriteConfig && canReadConfig && (
                           <Button

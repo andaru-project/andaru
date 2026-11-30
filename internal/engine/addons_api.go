@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -147,7 +148,11 @@ type addonSummary struct {
 	CatalogImageTag string            `json:"catalogImageTag"`
 	Installed       bool              `json:"installed"`
 	// SettingsKept is an add-on uninstalled with its settings kept: installing it again starts from them.
-	SettingsKept       bool             `json:"settingsKept,omitempty"`
+	SettingsKept bool `json:"settingsKept,omitempty"`
+	// NotInCatalog is a saved add-on the live catalog no longer lists. An installed one lists with its pinned
+	// manifest. A saved add-on with no manifest to list (kept settings, or a pin that does not load) lists, marked or
+	// not, with only its ID, as name, and no slug.
+	NotInCatalog       bool             `json:"notInCatalog,omitempty"`
 	HasWebUI           bool             `json:"hasWebUI"`
 	HasChangelog       bool             `json:"hasChangelog"`
 	HasIcon            bool             `json:"hasIcon"`
@@ -552,6 +557,10 @@ func (a *addonsAPI) buildSummary(
 ) addonSummary {
 	saved, present := savedMap[m.ID]
 	_, installed := savedInstalled(savedMap, m.ID)
+	// No catalog loaded (none downloaded yet, or the cached one refused) cannot tell what the catalog dropped.
+	// shortcut: a loaded catalog with no entries counts as none loaded, so marks nothing; track loading if that matters.
+	_, listed := live.ByID(m.ID)
+	listed = listed || len(live.All()) == 0
 	s := addonSummary{
 		ID:                 m.ID,
 		Slug:               m.Slug,
@@ -563,6 +572,7 @@ func (a *addonsAPI) buildSummary(
 		CatalogImageTag:    m.Runtime.ImageTag,
 		Installed:          installed,
 		SettingsKept:       present && !installed,
+		NotInCatalog:       !listed,
 		HasWebUI:           m.WebUI != nil,
 		HasChangelog:       m.HasChangelog(),
 		HasIcon:            m.Icon() != nil,
@@ -668,6 +678,28 @@ func (a *addonsAPI) handleList(w http.ResponseWriter, r *http.Request, cat, live
 	if cat != nil {
 		for _, m := range cat.All() {
 			items = append(items, a.buildSummary(r.Context(), m, live, cat.PinUnavailable(m.ID), false, canReadConfig, savedMap, snap, appliedImages, safeMode))
+		}
+	}
+	// A saved entry with no manifest at all still lists, to configuration readers, so it can be uninstalled or its
+	// kept settings deleted.
+	// A live entry whose slug a pinned add-on holds is left out of cat: it lists here too, not marked.
+	if canReadConfig {
+		for _, id := range slices.Sorted(maps.Keys(savedMap)) {
+			if _, ok := cat.ByID(id); ok {
+				continue
+			}
+			_, inLive := live.ByID(id)
+			saved, installed := savedInstalled(savedMap, id)
+			items = append(items, addonSummary{
+				ID:           id,
+				Name:         id,
+				Installed:    installed,
+				SettingsKept: !installed,
+				NotInCatalog: !inLive && len(live.All()) > 0,
+				// Its runtime is read by slug, which it no longer has.
+				Runtime: addonRuntimeView{ActiveState: "unknown", Health: "unknown"},
+				Saved:   &saved,
+			})
 		}
 	}
 	writeJSON(w, r, http.StatusOK, addonListResponse{Items: items, SafeMode: safeMode})

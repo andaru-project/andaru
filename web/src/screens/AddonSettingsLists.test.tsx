@@ -340,3 +340,20 @@ it('keeps a manifest without pages on one form', async () => {
   expect(await screen.findByRole('table', { name: 'Frontends' })).toBeInTheDocument();
   expect(screen.queryByRole('tab')).not.toBeInTheDocument();
 });
+
+it('renaming a row moves the references to it, so the save keeps them', async () => {
+  const u = user();
+  const bodies = show();
+  await u.click(await screen.findByRole('tab', { name: 'Backends' }));
+  await u.click(screen.getByRole('button', { name: 'Edit app' }));
+  const appDrawer = await drawer('Edit Backends: app');
+  const name = within(appDrawer).getByLabelText(/^Name/);
+  await u.clear(name);
+  await u.type(name, 'web-app');
+  await u.click(within(appDrawer).getByRole('button', { name: 'Done' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+  await u.click(screen.getByRole('button', { name: 'Save settings' }));
+  await waitFor(() => expect(bodies).toHaveLength(1));
+  expect((bodies[0].settings?.frontends as Array<Record<string, unknown>>)[0].defaultBackend).toBe('web-app');
+});
