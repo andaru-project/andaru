@@ -268,15 +268,17 @@ types it fits:
   - `https`: HTTP with TLS terminated here;
   - `tcp`: plain TCP, or TLS passed through untouched, routed by SNI;
   - `tcp-tls`: TCP with TLS terminated here, forwarded as plain TCP.
-- `binds`: a list of `address` and `port`, each with `custom` options (advanced) for that bind line. The address is
-  any (`*`), or an address of the box, typed in; virtual IPs included.
+- `binds`: a list of the add-on's ports, by name, each with `custom` options (advanced) for that bind line. Where a
+  port listens is the administrator's choice on the add-on's ports
+  ([rootless add-ons](2026-11-30-rootless-addons-design.md), "HAProxy").
 - `https` and `tcp-tls`:
-  - `certificates`: a list of certificates, chosen by SNI, each with `custom` options (advanced) for its crt-list line;
+  - `certificates`: a list of certificates, chosen by SNI, each with a `name` (a list's key is a string) and `custom`
+    options (advanced) for its crt-list line;
   - `tlsProfile`, overriding the general one.
 - `https` only:
   - `hsts`, with a max age;
   - `http2`, on by default;
-  - `http3`, which adds a QUIC listener beside each bind.
+  - HTTP/3, on each UDP port among its binds.
 - `http` only: `redirectToHttps`.
 - `http` and `https`: `forwardedFor`.
 - `defaultBackend`, naming a backend of the frontend's kind: HTTP for `http` and `https`, TCP for the others.
@@ -305,8 +307,8 @@ Sharing is opt-in, and each site keeps a settings row of its own.
 `frontend` may name only an `http` or `https` frontend, and a TCP rule's only a `tcp` or `tcp-tls` one
 (`reference.where`). A frontend's rules apply in list order.
 
-- `conditions`, all of which must match, each optionally negated. Each condition is a sample fetch, with its
-  arguments, a match method and the values to match. HTTP rules offer the fetches HAProxy allows in `http-request`
+- `conditions`, all of which must match, each optionally negated. Each condition has a `name`, the list's key, and is a
+  sample fetch, with its arguments, a match method and the values to match. HTTP rules offer the fetches HAProxy allows in `http-request`
   rules, and TCP rules those it allows in `tcp-request content` rules. The fetches that need TLS terminated here
   (`ssl_fc_*`) are marked in the catalog. The generator refuses them on a frontend whose type does not terminate TLS,
   and the UI says so in their help text.
@@ -434,14 +436,13 @@ Certificates are chosen by SNI among those the frontend's binds name.
 
 ### HTTP/3
 
-An `https` frontend with `http3` gets a QUIC listener beside each of its binds:
+An `https` frontend serves HTTP/3 on each UDP port among its binds:
 
-- `quic4@` or `quic6@` on the same address and port, with the same certificates, `alpn h3`;
-- an `alt-svc` header on its HTTP responses, so browsers move to HTTP/3.
+- `quic+fd@<n>` on the port's descriptors, with the same certificates, `alpn h3`;
+- an `alt-svc` header on its HTTP responses, naming each UDP port's number, so browsers move to HTTP/3.
 
-QUIC needs a TLS library with full QUIC support. The image build checks `haproxy -vv` for it and fails without it.
-If the upstream image's OpenSSL only offers HAProxy's QUIC compatibility layer, the image builds HAProxy against
-AWS-LC instead, as HAProxy recommends. The firewall rule for UDP on that port is the administrator's.
+QUIC needs a TLS library with full QUIC support. The official `haproxy:3.2` image has it: `haproxy -vv` lists `+QUIC` and
+`-QUIC_OPENSSL_COMPAT`, built with OpenSSL 3.5. The firewall rule for UDP on that port is the administrator's.
 
 ### Address aliases (a later slice)
 
