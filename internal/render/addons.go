@@ -568,7 +568,10 @@ func addonRootlessUnit(m *addon.Manifest, unitLines, serviceLines, volumes []str
 		}
 		list := strings.Join(names, " ")
 		unitLines = append(slices.Clone(unitLines), "Requires="+list, "After="+list)
-		socketLines = []string{"Sockets=" + list}
+		// systemd labels a socket unit's sockets for the domain its service's ExecStart= enters: andaru (bin_t) would
+		// make them unconfined_service_t's, which SELinux then hides from the container. Podman's own domain keeps
+		// them container_runtime_t's, as when Podman is ExecStart=.
+		socketLines = []string{"Sockets=" + list, "SELinuxContext=system_u:system_r:container_runtime_t:s0"}
 		exec = "ExecStart=/usr/bin/andaru addon-sockets " + strings.Join(fdNames, " ") + " -- /usr/bin/podman "
 	}
 	argv := []string{"--cgroup-manager=cgroupfs", "run", "--rm", "--replace", "--name", user, "--cgroups=split", "--network=host",

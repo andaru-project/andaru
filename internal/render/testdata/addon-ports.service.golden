@@ -24,6 +24,7 @@ ExecStop=/usr/bin/podman --cgroup-manager=cgroupfs stop --ignore --time=3 andaru
 KillMode=mixed
 SuccessExitStatus=143
 Sockets=andaru-addon-proxy.socket andaru-addon-proxy@enp1s0.socket andaru-addon-proxy@enp2s0.socket
+SELinuxContext=system_u:system_r:container_runtime_t:s0
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=13
