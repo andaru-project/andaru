@@ -28,6 +28,9 @@ Each add-on gets a host user, `andaru-addon-<slug>`, with a fixed home and a ran
   unprivileged host user that owns nothing but the add-on's own state.
 - Add-ons are kept apart from each other by their UIDs, on top of their SELinux labels.
 - The ranges sit above 1 000 000 and never overlap. Andaru records them in `/etc/subuid` and `/etc/subgid`.
+- The home is the add-on's state directory, `/var/lib/andaru-addons/<slug>`: its storage and its user's images. Add-ons with
+  system access keep their storage there too. Staging an image creates the user; removing an add-on's last staged image
+  removes its state and its user.
 
 ### Units
 
@@ -71,6 +74,11 @@ systemd units per add-on into the generation, in place of today's `.container` f
     refuses a different one later.
   - **What stays the same:** the mounts (storage, secrets, certificates, settings, bus), the environment file and the
     hardening Andaru renders today.
+  - **Stopping** (lab, slice 1): `ExecStop=` runs `podman stop --time=<stopTimeoutSeconds>` with `KillMode=mixed`. With
+    the default `KillMode=control-group`, systemd sends SIGTERM to Podman's own helpers too, and a container whose
+    process 1 ignores SIGTERM ran into the unit's stop timeout and was left `failed`.
+  - **No `healthCmd`:** `podman exec` from outside the unit cannot join its delegated cgroup, and Podman's health timers
+    need a user manager. A rootless add-on's health check is an internal HTTP endpoint.
 
 Everything else carries over unchanged. Generations place and roll back these units as they do the Quadlet files today, the
 boot hold releases them, and safe mode stops them. Image staging pulls into the add-on user's own storage, by digest.
@@ -102,7 +110,8 @@ its whole subordinate range, since a program that switches users in the containe
 user) shows up on the host as a subordinate UID.
 
 - **Allowed:** connections from the add-on to destinations off the box.
-- **Refused:** connections to the box's own addresses and loopback, except those the manifest declares it needs. For
+- **Refused:** connections to the box's own addresses and loopback, except DNS (port 53, as the box is the add-on's
+  resolver) and the ports the manifest declares in `runtime.hostAccess` (`[{"protocol": "tcp", "port": 8443}]`). For
   example, an add-on that proxies the web UI declares that.
 - **Not touched:** Unix sockets, such as the event bus. Those pass through file permissions.
 - **Inherited UDP sockets:** root creates these, so their traffic carries root's UID and the `skuid` rules don't match it. An
