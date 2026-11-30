@@ -18,7 +18,7 @@ import {
 } from '@mantine/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AddonMarkdown } from '../addonMarkdown';
-import { hasErrorWithin, propertyVisible, referencedList, referenceOptions, isNewErrors, type AddonPropertyDraft, type AddonRowDraft } from '../addons';
+import { followRenamedRows, hasErrorWithin, propertyVisible, referencedList, referenceOptions, isNewErrors, type AddonPropertyDraft, type AddonRowDraft } from '../addons';
 import type { AddonDeprecated, AddonEnumOption, AddonPage, AddonProperty, PKICertificate, Zone } from '../types';
 import { AddonObjectList } from './AddonObjectList';
 
@@ -71,7 +71,9 @@ export function AddonPropertyForm({ properties, pages, draft, zones, certificate
     updateErrors: (update) => onErrors?.(update),
     root: { properties, values: draft.values },
   };
-  return <AddonFields properties={properties} pages={pages} draft={draft} path="" context={context} onChange={onChange} />;
+  // A row's new key reaches every reference to it in the same draft, or the save would refuse each one.
+  const change = (next: AddonPropertyDraft) => onChange({ ...next, values: followRenamedRows(properties, draft.values, next.values) });
+  return <AddonFields properties={properties} pages={pages} draft={draft} path="" context={context} onChange={change} />;
 }
 
 function Deprecation({ deprecated }: { deprecated: AddonDeprecated }) {

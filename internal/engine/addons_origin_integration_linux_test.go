@@ -147,7 +147,8 @@ func TestConfigAPIAddonsCRUD(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	store.SetCatalog(addon.NewCatalogSource(testAPIAddonCatalog(t)))
+	source := addon.NewCatalogSource(testAPIAddonCatalog(t))
+	store.SetCatalog(source)
 
 	h := newConfigurationHandler(store)
 
@@ -210,6 +211,8 @@ func TestConfigAPIAddonsCRUD(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &obj); err != nil {
 		t.Fatal(err)
 	}
+	// Kept settings are deleted even once the catalog no longer lists the add-on.
+	source.Store(addon.EmptyCatalog())
 	if rec = uninstall("?settings=delete"); rec.Code != http.StatusOK {
 		t.Fatalf("DELETE ?settings=delete = %d: %s", rec.Code, rec.Body.String())
 	}

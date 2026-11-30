@@ -307,3 +307,37 @@ it('marks an add-on that runs with system access, and leaves the others unmarked
   expect(within(tailscale).getByText('Runs with system access')).toBeInTheDocument();
   expect(within(sample).queryByText('Runs with system access')).not.toBeInTheDocument();
 });
+
+it('lists saved add-ons the catalog no longer has, deleting the kept settings of one with no manifest left', async () => {
+  const [, sample] = listFixture.items;
+  const gone = {
+    id: 'org.andaru.gone', slug: '', name: 'org.andaru.gone', version: '', application: { name: '', version: '' },
+    catalogImage: '', catalogImageTag: '', installed: false, settingsKept: true, notInCatalog: true,
+    hasWebUI: false, hasChangelog: false, hasIcon: false, unreviewedBusCount: 0,
+    staged: { present: false, staging: false, digest: '' },
+    runtime: { applied: false, activeState: 'not-applied', health: 'none', updateAvailable: false },
+    saved: { id: 'org.andaru.gone', enabled: false, installed: false },
+  };
+  const fetchMock = fetchRoutes({
+    '/api/v1/addons': { ...listFixture, items: [{ ...sample, notInCatalog: true, update: undefined }, gone] },
+    '/api/v1/config/addons/org.andaru.gone': { value: gone.saved, version: '3' },
+    'DELETE /api/v1/config/addons/org.andaru.gone': () => new Response(null, { status: 204 }),
+  });
+  render(
+    <MemoryRouter initialEntries={['/system/addons']}>
+      <AddonsScreen api={new ApiClient('csrf-tok')} session={session(['addons.read', 'addons.manage', 'configuration.read', 'configuration.write'])} onSaved={() => {}} onSessionLost={noopSessionLost} />
+    </MemoryRouter>,
+  );
+  expect(await screen.findAllByText('No longer in the catalog')).toHaveLength(2);
+  expect(screen.getByRole('button', { name: 'Uninstall' })).toBeInTheDocument();
+  // One with no manifest left has nothing to open, install or stage: only its kept settings to delete.
+  const card = screen.getByRole('heading', { name: 'org.andaru.gone' }).closest<HTMLElement>('.addon-card')!;
+  expect(within(card).getAllByRole('button').map((b) => b.textContent)).toEqual(['Delete settings']);
+
+  await userEvent.click(within(card).getByRole('button', { name: 'Delete settings' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Delete the settings of org.andaru.gone' });
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Delete settings' }));
+  expect(await screen.findByText(/Deleted the kept settings of org.andaru.gone/)).toBeInTheDocument();
+  expect(fetchMock.mock.calls.map(([input, init]) => `${init?.method ?? 'GET'} ${String(input)}`))
+    .toContain('DELETE /api/v1/config/addons/org.andaru.gone?settings=delete');
+});
