@@ -1,5 +1,6 @@
 import { fieldErrors } from './api';
 import { newRowKey } from './dhcpEdit';
+import { isIpv6Uplink } from './trafficFlow';
 import type { SavedLink, Segment, UpnpRule, UpnpService } from './types';
 
 type Links = Pick<SavedLink, 'id' | 'kind'>[];
@@ -38,10 +39,8 @@ const isPublicIPv4 = (cidr: string) => !notPublic.some((n) => ipv4Network(`${cid
 // A segment that may listen, as the engine judges: static IPv4 addresses in one network, none public, and no uplink
 // of either family.
 export function isUpnpListener(segment: Segment, links: Links): boolean {
-  const v6 = segment.addressing.ipv6;
-  const uplink6 = Boolean(v6.gateway) || v6.mode === 'dhcp6' || v6.mode === 'slaac';
   const addresses = segment.addressing.ipv4.addresses ?? [];
-  return !isUpnpExternal(segment, links) && !uplink6 && segment.addressing.ipv4.mode === 'static' && addresses.length > 0
+  return !isUpnpExternal(segment, links) && !isIpv6Uplink(segment) && segment.addressing.ipv4.mode === 'static' && addresses.length > 0
     && new Set(addresses.map(ipv4Network)).size === 1 && !addresses.some(isPublicIPv4);
 }
 

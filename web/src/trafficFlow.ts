@@ -194,7 +194,7 @@ function isIpv4DefaultRoute(segment: Segment, linksById: Map<string, SavedLink>)
   return Boolean(segment.addressing.ipv4.gateway) || segment.addressing.ipv4.mode === 'dhcp';
 }
 
-function isIpv6Uplink(segment: Segment): boolean {
+export function isIpv6Uplink(segment: Segment): boolean {
   return Boolean(segment.addressing.ipv6.gateway) || segment.addressing.ipv6.mode === 'slaac' || segment.addressing.ipv6.mode === 'dhcp6';
 }
 
