@@ -9527,7 +9527,7 @@
           "operState": {
             "type": "string",
             "minLength": 1,
-            "description": "Observed tool state, including UNKNOWN where reported"
+            "description": "Observed kernel state; a virtual link left UNKNOWN with UP and LOWER_UP flags reads UP, other UNKNOWN states are reported as is"
           },
           "flags": {
             "type": "array",

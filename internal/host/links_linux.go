@@ -129,6 +129,13 @@ func ParseLinks(data []byte) ([]LinkStatus, error) {
 		if value.Flags == nil {
 			value.Flags = []string{}
 		}
+		// Virtual links without a carrier concept (TUN, WireGuard, PPP, loopback, dummy) never leave the kernel's
+		// UNKNOWN; up with the lower layer up they pass traffic, as systemd-networkd reads them. A physical port
+		// (no kind, ether) in UNKNOWN has a driver that cannot see its cable, so it stays unknown.
+		if value.OperState == "UNKNOWN" && slices.Contains(value.Flags, "UP") && slices.Contains(value.Flags, "LOWER_UP") &&
+			(value.LinkInfo.Kind != "" || value.LinkType != "ether") {
+			value.OperState = "UP"
+		}
 		link := LinkStatus{
 			IfIndex: value.IfIndex, Name: value.Name, LinkType: value.LinkType,
 			MTU: *value.MTU, OperState: value.OperState, Flags: value.Flags,
