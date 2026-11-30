@@ -31,6 +31,7 @@ generation, with no template engine in Andaru.
 - Add-ons open no firewall ports. The administrator writes the rules for what an add-on serves.
 - When uninstalling any add-on, the administrator chooses whether to keep its settings.
 - HAProxy's first slice includes TCP mode.
+- HTTP/3 and SPOE are first-class parts of the add-on, not afterthoughts.
 
 ## What the platform already has
 
@@ -183,28 +184,46 @@ administrator can write the rules.
 
 ### Settings
 
-Tabs: **Frontends**, **Backends** and **General**.
+Tabs: **Frontends**, **Rules**, **Backends**, **SPOE agents** and **General**. Rules are a list of their own, each
+naming its frontend, so a rule's conditions stay within two list levels.
 
 **Frontend** (a list keyed by `name`):
 
 - `mode`: `http` or `tcp`.
-- `binds`: a list of `address` and `port`, plus `tls` and `certificates` for HTTP. The address is any (`*`), or an
-  address of the box, typed in; virtual IPs included.
+- `binds`: a list of `address` and `port`, plus `tls` and `certificates` for HTTP, and `http3`. The address is any
+  (`*`), or an address of the box, typed in; virtual IPs included.
 - HTTP only:
   - `httpRedirect` to HTTPS;
   - `hsts`, with a max age;
   - `forwardedFor`;
-  - `http2`;
-  - `routes`: a list of `host` (exact or `*.` wildcard) and `pathPrefix`, each naming a `backend`;
-  - `defaultBackend`.
-- TCP only:
-  - `routes` by TLS SNI, read from the ClientHello without terminating TLS;
-  - `defaultBackend`.
+  - `http2`, on by default.
+- `defaultBackend`.
+- `spoe`: a list of SPOE agents (references) the frontend asks, each with `onError`: let the request through, or
+  refuse it.
 - `timeouts`: overrides of the general ones.
+
+**Rule** (a list keyed by `name`, in order):
+
+- `frontend`: the frontend it belongs to. A frontend's rules apply in list order.
+- `conditions`, all of which must match, each optionally negated:
+  - `sourceIp`: networks, IPv4 or IPv6;
+  - `headerIp`: a header (`X-Forwarded-For`, for example) holding an address within the networks, matched with
+    `req.hdr_ip()`;
+  - `host`: exact, or a `*.` wildcard;
+  - `pathPrefix`;
+  - `method`;
+  - `sni`, for TCP frontends, read from the ClientHello without terminating TLS;
+  - `spoeVariable`: a variable an SPOE agent set, equal to a value.
+- `action`:
+  - `useBackend`, naming a backend of the frontend's mode;
+  - `deny`, with a status;
+  - `redirect`, with a location and a code;
+  - `setHeader`, with a name and a value;
+  - `allow`, which ends the access rules for the request.
 
 **Backend** (a list keyed by `name`):
 
-- `mode`: `http` or `tcp`. A route may name only a backend of its frontend's mode.
+- `mode`: `http` or `tcp`. A rule may name only a backend of its frontend's mode.
 - `balance`: `roundrobin`, `leastconn` or `source`.
 - `servers`: a list of `name`, `address` and `port`, with:
   - `weight`;
@@ -214,22 +233,65 @@ Tabs: **Frontends**, **Backends** and **General**.
 - `healthCheck`: `none`, `tcp`, or `http` with `path` and `expectStatus`.
 - `stickiness`: `none`, a `cookie` (HTTP), or `source`.
 
+**SPOE agent** (a list keyed by `name`):
+
+- `kind`:
+  - `crowdsec`: CrowdSec's HAProxy SPOA bouncer, with the messages and variables its documentation defines. A ban
+    denies the request with 403.
+  - `custom`: `messages`, each with an `event` (on the frontend's HTTP or TCP request) and its `args` as
+    `name=sample` pairs. The sample expression is checked against a strict character set.
+- `servers`: the agent's addresses and ports.
+- `timeoutProcessing`.
+
+The generator writes the agent's SPOE configuration, and since HAProxy 3.1 a `mode spop` backend for its servers.
+
 **General:**
 
 - the default `connect`, `client` and `server` timeouts;
 - `maxConnections`;
-- `logLevel`.
+- `logLevel`;
+- `tlsProfile`: `intermediate` (TLS 1.2 and 1.3, ECDHE only; the default) or `modern` (TLS 1.3 only).
 
-The generator writes modern TLS defaults, the Mozilla intermediate profile. Certificates are chosen by SNI among
-those the frontend's binds name.
+### Generator defaults
 
-### Not in the first slice
+These come from the owner's pfSense HAProxy modernization
+([pfsense/FreeBSD-ports#1450](https://github.com/pfsense/FreeBSD-ports/pull/1450)):
 
-- HTTP/3 (QUIC).
-- A CrowdSec SPOA hook.
+- **Threads:** no `nbthread` line, so HAProxy picks the thread count itself.
+- **No DH parameters:** both TLS profiles use ECDHE only, and TLS 1.3 has no DHE. So no `tune.ssl.default-dh-param`
+  is written, and there is no field for one.
+- **IP lists without DNS:** network lists (`sourceIp`, `headerIp`) are written to files and loaded with `-n`, so
+  HAProxy never tries to resolve an IPv6 entry as a host name. Without `-n` that costs two DNS round trips per entry at
+  every check and start.
+- **One file per list:** each list is written once per configuration, however many rules use it.
+
+Certificates are chosen by SNI among those the frontend's binds name.
+
+### HTTP/3
+
+A bind with `tls` and `http3` gets a QUIC listener beside its TCP one:
+
+- `quic4@` or `quic6@` on the same address and port, with the same certificates, `alpn h3`;
+- an `alt-svc` header on its HTTP responses, so browsers move to HTTP/3.
+
+QUIC needs a TLS library with full QUIC support. The image build checks `haproxy -vv` for it and fails without it.
+If the upstream image's OpenSSL only offers HAProxy's QUIC compatibility layer, the image builds HAProxy against
+AWS-LC instead, as HAProxy recommends. The firewall rule for UDP on that port is the administrator's.
+
+### Address aliases (a later slice)
+
+`sourceIp` and `headerIp` take networks typed in. Taking an Andaru address alias instead needs `alias-reference`,
+which the manifest reserves today. That slice adds three things:
+
+- the property type;
+- the alias's current entries written to a settings file, kept current as cert-sync does for certificates;
+- an `alias/<id>` bus grant, so the generator swaps the list live over the runtime API (`prepare acl`, `add acl`,
+  `commit acl`) without a restart.
+
+### Not in the first slices
+
 - A raw configuration snippet.
 - Basic authentication and other secrets.
-- ACLs beyond host, path prefix and SNI.
 - Status per frontend and server in Andaru's UI.
 
 ## Slices
@@ -237,13 +299,19 @@ those the frontend's binds name.
 1. **Settings UI** (andaru): `pages`, `object-list`, `reference`, `visibleWhen`, their validation and their screens,
    plus the JSON list binding and `NET_BIND_SERVICE`.
 2. **Keeping settings on uninstall** (andaru).
-3. **HAProxy** (addons): the generator with its unit tests, the image build, signing and mirror job, the manifest, and
-   lint in the repository's CI.
-4. **Lab:**
+3. **HAProxy** (addons): frontends, rules, backends, the TLS profiles and the certificate swap. It brings the
+   generator with its unit tests, the image build, signing and mirror job, the manifest, and lint in the repository's
+   CI.
+4. **HTTP/3** (addons), with the image's QUIC check.
+5. **SPOE** (addons): CrowdSec and custom agents.
+6. **Address aliases** (andaru and addons).
+7. **Lab:**
    - HTTP and HTTPS frontends on a lab box, with an ACME certificate renewed early;
    - the certificate swap: a long download stays open across the renewal, and new handshakes get the new certificate;
+   - HTTP/3 from a browser and `curl --http3`;
    - TCP SNI passthrough;
-   - backend failover by health check.
+   - backend failover by health check;
+   - a CrowdSec ban through the SPOA bouncer.
 
    The results go into `docs/research/haproxy-lab-qualification.md`.
 
@@ -254,6 +322,6 @@ those the frontend's binds name.
 - **Capabilities:** `NET_BIND_SERVICE` lets the container listen on low ports, on any address of the box, since it
   runs with host networking. It is not exposed by that alone: the firewall decides who reaches those ports, and its
   rules are the administrator's.
-- **Untrusted input:** the generator writes every setting into HAProxy's configuration as a quoted value, and the
-  manifest's patterns limit names to `[a-z0-9-]`. Host names, paths and addresses are validated twice: by the
+- **Untrusted input:** the generator writes every setting into HAProxy's configuration as a quoted value, or as a
+  line of a list file, and the manifest's patterns limit names to `[a-z0-9-]`. Host names, paths and addresses are validated twice: by the
   manifest, then by the generator, which refuses what it cannot quote safely.
