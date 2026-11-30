@@ -57,7 +57,7 @@ func TestRenderAddonSettingsLists(t *testing.T) {
 	cat := testAddonCatalog(t, renderTestListsManifest)
 	facts := allFacts
 	facts.PodmanTool = true
-	facts.StagedImages = []string{renderTestTailscaleDigest}
+	facts.StagedImages = []string{addon.StagedKey("tailscale", renderTestTailscaleDigest)}
 	facts.AddonUsers = map[string]addon.User{"tailscale": {UID: 901, GID: 901, SubUID: 1000000, SubGID: 1000000}}
 	const crt = "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"
 	decl := json.RawMessage(`{

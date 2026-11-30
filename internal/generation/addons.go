@@ -774,7 +774,8 @@ func referencedAddonImagesLocked(dir string) (map[string]bool, error) {
 			return err
 		}
 		for _, f := range g.Files {
-			if _, ok := AddonUnit(f.Path); !ok {
+			slug, ok := AddonUnit(f.Path)
+			if !ok {
 				continue
 			}
 			data, err := g.content(dir, f)
@@ -782,7 +783,7 @@ func referencedAddonImagesLocked(dir string) (map[string]bool, error) {
 				return err
 			}
 			if img := AddonImage(data); img != "" {
-				refs[img] = true
+				refs[addon.StagedKey(slug, img)] = true
 			}
 		}
 		return nil

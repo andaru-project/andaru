@@ -97,7 +97,7 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	verb := flags.Arg(0)
 	want := map[string]int{
 		"activate": 1, "rollback": 2, "confirm": 1, "boot": 0, "leases": 0, "prefixes": 0, "aliases": 0, "addons-release-hold": 0, "factory-reset": 0,
-		"addon-stage": 2, "addon-unstage": 1, "addon-ctl": 2, "addon-bus-tokens": 1, "cert-sync": 1, "addon-log": 5, "addon-catalog-fetch": 3, "wg-status": 1, "ipsec-status": 1, "ipsec-ctl": 2, "upnp-status": 1, "upnp-ctl": 1, "upnp-ready": 0, "openvpn-status": 1, "openvpn-ctl": 3, "acme-http01-open": -1, "acme-http01-close": 0,
+		"addon-stage": 2, "addon-unstage": 2, "addon-ctl": 2, "addon-bus-tokens": 1, "cert-sync": 1, "addon-log": 5, "addon-catalog-fetch": 3, "wg-status": 1, "ipsec-status": 1, "ipsec-ctl": 2, "upnp-status": 1, "upnp-ctl": 1, "upnp-ready": 0, "openvpn-status": 1, "openvpn-ctl": 3, "acme-http01-open": -1, "acme-http01-close": 0,
 		"update-check": 0, "update-stage": 0, "update-rollback": 0, "update-reboot": 0, "set-hostname": 1,
 	}
 	n, known := want[verb]
@@ -124,7 +124,7 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 			return usageError(stderr, realizeUsage, "andaru realize")
 		}
 	case "addon-unstage":
-		if !addon.ValidDigestImage(rest[0]) {
+		if !addon.ValidSlug(rest[0]) || !addon.ValidDigestImage(rest[1]) {
 			return usageError(stderr, realizeUsage, "andaru realize")
 		}
 	case "addon-ctl":

@@ -122,7 +122,7 @@ func addonStageVerb(ctx context.Context, verb, stateDir string, args []string, s
 	case "addon-stage":
 		_, err = stager.Stage(ctx, args[0], args[1])
 	case "addon-unstage":
-		err = stager.UnstageDigest(ctx, args[0])
+		err = stager.UnstageDigest(ctx, args[0], args[1])
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, err)

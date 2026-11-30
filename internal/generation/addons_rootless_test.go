@@ -137,7 +137,7 @@ func TestRootlessAddonApplyOwnershipAndRollback(t *testing.T) {
 	if err := r.Confirm(t.Context(), id1); err != nil {
 		t.Fatal(err)
 	}
-	if refs, err := ReferencedAddonImages(dir); err != nil || !refs[testAddonDigest] {
+	if refs, err := ReferencedAddonImages(dir); err != nil || !refs[addon.StagedKey("proxy", testAddonDigest)] || refs[addon.StagedKey("other", testAddonDigest)] {
 		t.Fatalf("refs = %v, %v", refs, err)
 	}
 	if err := r.AddonControl(t.Context(), "restart", "proxy"); err != nil {

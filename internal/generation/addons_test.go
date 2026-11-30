@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/andaru-project/andaru/internal/addon"
 )
 
 const testAddonDigest = "ghcr.io/tailscale/tailscale@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -170,7 +172,7 @@ func TestAddonActivateHealthFailureRollbackAndSafeMode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReferencedAddonImages: %v", err)
 	}
-	if !refs[testAddonDigest] {
+	if !refs[addon.StagedKey("tailscale", testAddonDigest)] {
 		t.Fatalf("expected digest %s in refs %+v", testAddonDigest, refs)
 	}
 

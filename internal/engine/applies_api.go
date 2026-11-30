@@ -433,9 +433,9 @@ func (h *appliesHandler) create(w http.ResponseWriter, r *http.Request) {
 	var id int
 	var neededAddonImages []string
 	for path, body := range contents {
-		if _, ok := generation.AddonUnit(path); ok {
+		if slug, ok := generation.AddonUnit(path); ok {
 			if img := generation.AddonImage(body); img != "" {
-				neededAddonImages = append(neededAddonImages, img)
+				neededAddonImages = append(neededAddonImages, addon.StagedKey(slug, img))
 			}
 		}
 	}

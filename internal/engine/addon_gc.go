@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/andaru-project/andaru/internal/addon"
@@ -21,8 +22,9 @@ type addonCollector struct {
 	pins     interface {
 		AddonPinsAt(ctx context.Context, versions []config.Version) (map[string]bool, error)
 	}
-	live    *addon.CatalogSource
-	unstage func(ctx context.Context, image string) error
+	live *addon.CatalogSource
+	// unstage removes one add-on's copy of an image.
+	unstage func(ctx context.Context, slug, image string) error
 	// applies is the applies' lock: no image goes while an apply prepares a generation that may name it.
 	applies sync.Locker
 	wake    chan struct{}
@@ -80,30 +82,31 @@ func (c *addonCollector) collect(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, image := range stale {
-		if err := c.unstageStale(ctx, image); err != nil {
+	for _, key := range stale {
+		if err := c.unstageStale(ctx, key); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// unstageStale unstages image if it is still stale, holding the applies' lock for this image only: no apply settles
-// on an image while it goes, and one waiting gets the lock between images.
-func (c *addonCollector) unstageStale(ctx context.Context, image string) error {
+// unstageStale unstages one add-on's copy of an image (an addon.StagedKey) if it is still stale, holding the
+// applies' lock for this copy only: no apply settles on it while it goes, and one waiting gets the lock between copies.
+func (c *addonCollector) unstageStale(ctx context.Context, key string) error {
 	c.applies.Lock()
 	defer c.applies.Unlock()
 	stale, err := c.stale(ctx)
-	if err != nil || !slices.Contains(stale, image) {
+	if err != nil || !slices.Contains(stale, key) {
 		return err
 	}
-	if err := c.unstage(ctx, image); err != nil && !imageReferenced(err) {
-		slog.Warn("remove an add-on image nothing retained needs", "image", image, "error", err)
+	slug, image, _ := strings.Cut(key, " ")
+	if err := c.unstage(ctx, slug, image); err != nil && !imageReferenced(err) {
+		slog.Warn("remove an add-on image nothing retained needs", "addon", slug, "image", image, "error", err)
 	}
 	return nil
 }
 
-// stale are the staged images nothing needs. The caller holds the applies' lock.
+// stale are the staged copies (addon.StagedKeys) nothing needs. The caller holds the applies' lock.
 func (c *addonCollector) stale(ctx context.Context) ([]string, error) {
 	live := c.live.Current().All()
 	// Before a catalog is downloaded, an add-on saved before pins has no manifest to name its image: keep them all.
@@ -120,7 +123,7 @@ func (c *addonCollector) stale(ctx context.Context) ([]string, error) {
 	}
 	keep := map[string]bool{}
 	for _, m := range live {
-		keep[m.Runtime.Image] = true
+		keep[addon.StagedKey(m.Slug, m.Runtime.Image)] = true
 	}
 	for digest := range digests {
 		m, err := addon.LoadPinned(c.stateDir, digest)
@@ -135,16 +138,16 @@ func (c *addonCollector) stale(ctx context.Context) ([]string, error) {
 			return nil, err // unreadable for now: nothing goes until the next run reads it
 		}
 		c.unloadable.Delete(digest)
-		keep[m.Runtime.Image] = true
+		keep[addon.StagedKey(m.Slug, m.Runtime.Image)] = true
 	}
 	staged, err := addon.ReadStagedState(c.stateDir)
 	if err != nil {
 		return nil, err
 	}
 	var stale []string
-	for _, image := range staged.Digests() {
-		if !keep[image] {
-			stale = append(stale, image)
+	for _, key := range staged.Keys() {
+		if !keep[key] {
+			stale = append(stale, key)
 		}
 	}
 	return stale, nil

@@ -56,7 +56,7 @@ func rootlessFixtureDecl(t *testing.T, users map[string]addon.User, managed bool
 	}
 	facts := allFacts
 	facts.PodmanTool = true
-	facts.StagedImages = []string{renderTestTailscaleDigest}
+	facts.StagedImages = []string{addon.StagedKey("proxy", renderTestTailscaleDigest)}
 	facts.AddonUsers = users
 	res, err := Network(Input{
 		Declaration: json.RawMessage(strings.Replace(`{

@@ -29,7 +29,8 @@ Each add-on gets a host user, `andaru-addon-<slug>`, with a fixed home and a ran
 - Add-ons are kept apart from each other by their UIDs, on top of their SELinux labels.
 - The ranges sit above 1 000 000 and never overlap. Andaru records them in `/etc/subuid` and `/etc/subgid`.
 - The home is the add-on's state directory, `/var/lib/andaru-addons/<slug>`: its storage and its user's images. Add-ons with
-  system access keep their storage there too. Staging an image creates the user; removing an add-on's last staged image
+  system access keep their storage there too. Each add-on stages its own copy of its image, even one another add-on uses
+  too, and the index tracks copies by add-on and digest. Staging an image creates the user; removing an add-on's last staged image
   removes its state and its user.
 - Inside the user's directories, the realizer works only through an `os.Root` on each, so a symlink the user puts there
   is never followed out of it, and it hands over only what it owns, never a hard link. The paths it still uses directly

@@ -236,6 +236,7 @@ func TestAddonVerbsUsage(t *testing.T) {
 		{"addon-stage", "tailscale", "nope"},
 		{"addon-stage", "../x", digest},
 		{"addon-unstage", "tailscale"},
+		{"addon-unstage", "../x", "ghcr.io/x/y@sha256:" + digest},
 		{"addon-log", "tailscale", "app", "10", "/var/lib/andaru/out.json"},
 		{"addon-log", "tailscale", "app", "10", "/var/lib/andaru/out.json", "nope"},
 		{"addon-catalog-fetch", "1", "1", "relative.json"},

@@ -121,7 +121,7 @@ func TestRenderAddonQuadletEnvSecretsAndNFTZone(t *testing.T) {
 	cat := testAddonCatalog(t, renderTestTailscaleManifest)
 	facts := allFacts
 	facts.PodmanTool = true
-	facts.StagedImages = []string{renderTestTailscaleDigest}
+	facts.StagedImages = []string{addon.StagedKey("tailscale", renderTestTailscaleDigest)}
 
 	decl := json.RawMessage(`{
 		"links": [{"id":"lnk_lan","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"02:00:00:00:00:01"}],
@@ -326,7 +326,7 @@ func TestRenderAddonBlockingFindingsAndNoBusMountWhenDenied(t *testing.T) {
 	// A pin that does not load fails closed, even though the catalog lists an entry for the add-on.
 	pinFacts := allFacts
 	pinFacts.PodmanTool = true
-	pinFacts.StagedImages = []string{renderTestTailscaleDigest}
+	pinFacts.StagedImages = []string{addon.StagedKey("tailscale", renderTestTailscaleDigest)}
 	broken := addon.ComposeCatalog(nil, map[string]bool{"org.andaru.tailscale": true}, cat)
 	pinRes, err := Network(Input{Declaration: baseDecl(true, false), Links: links, Catalog: broken, Facts: pinFacts,
 		AddonSecrets: map[string]map[string]string{"org.andaru.tailscale": {"auth_key": "ok"}}})
@@ -345,7 +345,7 @@ func TestRenderAddonBlockingFindingsAndNoBusMountWhenDenied(t *testing.T) {
 	// Denied bus grants omit bus mounts and bus env vars; empty list and false flag omit Exec=.
 	facts := allFacts
 	facts.PodmanTool = true
-	facts.StagedImages = []string{renderTestTailscaleDigest}
+	facts.StagedImages = []string{addon.StagedKey("tailscale", renderTestTailscaleDigest)}
 	okRes, err := Network(Input{
 		Declaration:  baseDecl(true, false),
 		Links:        links,
@@ -389,7 +389,7 @@ func TestRenderAddonHardeningNewlineLiteralEnvEntrypointAndHealthCmd(t *testing.
 	cat := testAddonCatalog(t, renderTestTailscaleManifest)
 	facts := allFacts
 	facts.PodmanTool = true
-	facts.StagedImages = []string{renderTestTailscaleDigest}
+	facts.StagedImages = []string{addon.StagedKey("tailscale", renderTestTailscaleDigest), addon.StagedKey("app", renderTestTailscaleDigest)}
 	for _, tc := range []struct {
 		name     string
 		settings string
@@ -516,7 +516,7 @@ func TestRenderAddonCertificateReference(t *testing.T) {
 	cat := testAddonCatalog(t, manifest)
 	facts := allFacts
 	facts.PodmanTool = true
-	facts.StagedImages = []string{renderTestTailscaleDigest}
+	facts.StagedImages = []string{addon.StagedKey("tailscale", renderTestTailscaleDigest)}
 	const crt = "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"
 	decl := json.RawMessage(`{
 		"links": [{"id":"lnk_lan","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"02:00:00:00:00:01"}],

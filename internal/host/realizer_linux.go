@@ -45,7 +45,7 @@ type RealizerFacts struct {
 	MiniupnpdTool bool
 	// PodmanTool reports /usr/bin/podman for add-on containers.
 	PodmanTool bool
-	// StagedImages holds sorted immutable image digests verified in local Podman storage.
+	// StagedImages holds the sorted addon.StagedKeys of each add-on's staged copy of an image.
 	StagedImages []string
 	// StagedImagesErr records any read/decode error on addons-staged.json so preview/apply reports it directly.
 	StagedImagesErr string
@@ -118,7 +118,7 @@ func readRealizerFactsWithState(etcDir, runDir, pppd, pluginGlob, device, root, 
 	facts.MiniupnpdTool = exists(root + "/usr/sbin/miniupnpd")
 	facts.Delegated, _ = delegation.ReadState(filepath.Join(stateDir, "delegated-prefixes.json"))
 	if staged, err := addon.ReadStagedState(stateDir); err == nil {
-		facts.StagedImages = staged.Digests()
+		facts.StagedImages = staged.Keys()
 	} else {
 		facts.StagedImages = []string{}
 		facts.StagedImagesErr = err.Error()

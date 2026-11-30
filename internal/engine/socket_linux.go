@@ -140,7 +140,9 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	runner := newSystemdRunner(stateDir, busSocket)
 	// Pinned catalog entries and staged images nothing retained needs go after applies, saves and catalog swaps.
 	collector := &addonCollector{stateDir: stateDir, pins: store, live: catalog, wake: make(chan struct{}, 1),
-		unstage: func(ctx context.Context, image string) error { return runner.Realize(ctx, "addon-unstage", 0, image) }}
+		unstage: func(ctx context.Context, slug, image string) error {
+			return runner.Realize(ctx, "addon-unstage", 0, slug, image)
+		}}
 	dynamicDNS := newDDNSCoordinator(stateDir, events, store.DDNS)
 	feeds := newAliasFeeds(lifetime, stateDir, events, savedAndLive(stateDir, store), func(ctx context.Context) error { return runner.Realize(ctx, "aliases", 0) })
 	addonBus := newAddonBusSync(systemRoot, stateDir, filepath.Dir(busSocket), store.AddonCatalogAt, events, store.AddonBusGrantsAt, func(ctx context.Context, tokensFile string) error {
