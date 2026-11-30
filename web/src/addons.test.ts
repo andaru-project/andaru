@@ -114,4 +114,5 @@ it('moves the errors on rows with the rows, drops a deleted row\'s, and marks th
   const moved = errorsFollowingRows(errors, '/b', rows, [rows[2], rows[1]]);
   expect([...moved]).toEqual([['/b/0/s/1/port', 'two'], ['/c/0', 'other']]);
   expect(isNewErrors(moved)).toBe(false);
+  expect(errorsFollowingRows(errors, '/b', rows, [rows[1], rows[0], rows[2]]).get('/b')).toBe('list');
 });

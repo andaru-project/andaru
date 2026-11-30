@@ -249,6 +249,23 @@ it('puts a nested row\'s error back where it was when its drawer is cancelled', 
   expect(within(app).getByRole('button', { name: 'Edit a2' }).closest('tr')).toHaveAttribute('data-error-row');
 });
 
+it('takes a nested row\'s error along with it when its drawer is done', async () => {
+  const u = user();
+  show(() => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'The configuration is not valid.', details: [
+    { path: '/settings/backends/0/servers/1/port', message: 'must be at most 65535' },
+  ] } }));
+  await u.click(await screen.findByRole('button', { name: 'Save settings' }));
+  await u.click(await screen.findByRole('button', { name: 'Edit app' }));
+  let app = await drawer('Edit Backends: app');
+  await u.click(within(app).getByRole('button', { name: 'Delete a1' }));
+  await u.click(within(app).getByRole('button', { name: 'Done' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  await u.click(screen.getByRole('button', { name: 'Edit app' }));
+  app = await drawer('Edit Backends: app');
+  await u.click(within(app).getByRole('button', { name: 'Edit a2' }));
+  expect(within(await drawer('Edit Servers: a2')).getByLabelText('Port')).toHaveAttribute('aria-invalid', 'true');
+});
+
 it('closes only the innermost drawer on Escape, keeping the edits of the one under it', async () => {
   const u = user();
   show();

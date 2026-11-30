@@ -103,8 +103,10 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
   const [editing, setEditing] = useState<{ index: number; row: AddonRowDraft }>();
   // The drawer's errors: moves of its nested rows change them, and reach the form only with Done.
   const [drawerErrors, setDrawerErrors] = useState(context.errors);
+  const [openedWith, setOpenedWith] = useState(context.errors);
   function edit(index: number, row: AddonRowDraft) {
     setDrawerErrors(context.errors);
+    setOpenedWith(context.errors);
     setEditing({ index, row });
   }
   const drawerContext: AddonFormContext = { ...context, errors: drawerErrors, updateErrors: (update) => setDrawerErrors(update) };
@@ -154,7 +156,8 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
     event.stopPropagation();
     if (!editing) return;
     onRows(adding ? [...rows, editing.row] : rows.with(editing.index, editing.row));
-    context.updateErrors(() => drawerErrors);
+    // Errors that changed under the drawer (a reload, a save) win over its copy.
+    context.updateErrors((latest) => (latest === openedWith ? drawerErrors : latest));
     setEditing(undefined);
   }
 
