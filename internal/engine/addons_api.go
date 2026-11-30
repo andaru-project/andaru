@@ -177,6 +177,8 @@ type addonDetailResponse struct {
 	SafeMode generation.SafeModeStatus `json:"safeMode"`
 	Manifest *addon.Manifest           `json:"manifest"`
 	WebUI    *addonWebUIView           `json:"webui,omitempty"`
+	// Deprecations are the saved settings that use a deprecated property or option, for configuration readers.
+	Deprecations []addon.Deprecation `json:"deprecations,omitempty"`
 }
 
 type addonLogsResponse struct {
@@ -673,11 +675,16 @@ func (a *addonsAPI) handleDetail(w http.ResponseWriter, r *http.Request, m *addo
 	appliedImages := a.readLiveAppliedImages()
 	summary := a.buildSummary(r.Context(), m, live, pinUnavailable, true, canReadConfig, savedMap, snap, appliedImages, safeMode)
 	saved, installed := savedMap[m.ID]
+	var deprecations []addon.Deprecation
+	if summary.Saved != nil {
+		deprecations = addon.Deprecations(m, summary.Saved.Settings)
+	}
 	writeJSON(w, r, http.StatusOK, addonDetailResponse{
 		addonSummary: summary,
 		SafeMode:     safeMode,
 		Manifest:     m,
 		WebUI:        a.buildWebUI(m, saved, installed, snapRaw),
+		Deprecations: deprecations,
 	})
 }
 

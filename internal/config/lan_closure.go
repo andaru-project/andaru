@@ -220,14 +220,7 @@ func KeptDeclaration(body []byte) (RestoreDocuments, error) {
 			}
 			for _, a := range addons {
 				settings, _ := a["settings"].(map[string]any)
-				stripped := false
-				for k, v := range settings {
-					if id, ok := v.(string); ok && certificateIDPattern.MatchString(id) {
-						delete(settings, k)
-						stripped = true
-					}
-				}
-				if stripped {
+				if stripAddonCertificates(settings) {
 					// Keep the sanitized recovery copy restorable when a manifest marks the stripped certificate-reference required.
 					a["enabled"] = false
 				}
@@ -373,6 +366,28 @@ func KeptDeclaration(body []byte) (RestoreDocuments, error) {
 		err = errors.New("the kept copy needs decisions to read in this Andaru")
 	}
 	return docs, err
+}
+
+// stripAddonCertificates removes each certificate reference from an add-on's settings and from its lists' rows,
+// and reports whether it removed one.
+func stripAddonCertificates(settings map[string]any) bool {
+	stripped := false
+	for k, v := range settings {
+		switch x := v.(type) {
+		case string:
+			if certificateIDPattern.MatchString(x) {
+				delete(settings, k)
+				stripped = true
+			}
+		case []any:
+			for _, item := range x {
+				if row, ok := item.(map[string]any); ok && stripAddonCertificates(row) {
+					stripped = true
+				}
+			}
+		}
+	}
+	return stripped
 }
 
 func nonNil[T any](s []T) []T {

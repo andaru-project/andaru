@@ -33,12 +33,12 @@ func TestSyncCertificates(t *testing.T) {
 	}}
 	payload := CertSync{
 		Web:    &CertPair{Cert: "CERT\n", Key: "KEY\n"},
-		Addons: map[string]map[string]string{"proxy": {"web.crt": "CERT\n", "web.key": "KEY\n"}, "absent": {"web.pem": "X"}},
+		Addons: map[string]map[string]string{"proxy": {"web.crt": "CERT\n", "web.key": "KEY\n", "cert-crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f.pem": "PEM\n"}, "absent": {"web.pem": "X"}},
 	}
 	if err := r.SyncCertificates(context.Background(), payload); err != nil {
 		t.Fatal(err)
 	}
-	for path, want := range map[string]string{WebCertificate: "CERT\n", WebKey: "KEY\n", "/run/andaru-addons/proxy/certs/web.key": "KEY\n"} {
+	for path, want := range map[string]string{WebCertificate: "CERT\n", WebKey: "KEY\n", "/run/andaru-addons/proxy/certs/web.key": "KEY\n", "/run/andaru-addons/proxy/certs/cert-crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f.pem": "PEM\n"} {
 		info, err := os.Stat(root + path)
 		got, _ := os.ReadFile(root + path)
 		if err != nil || info.Mode().Perm() != 0o400 || string(got) != want {
@@ -68,11 +68,41 @@ func TestSyncCertificates(t *testing.T) {
 	}
 	for _, bad := range []CertSync{
 		{Addons: map[string]map[string]string{"proxy": {"../escape.crt": "x"}}},
+		{Addons: map[string]map[string]string{"proxy": {"cert-../escape.crt": "x"}}},
+		{Addons: map[string]map[string]string{"proxy": {"cert-crt_x.txt": "x"}}},
 		{Addons: map[string]map[string]string{"Bad/Slug": {"web.crt": "x"}}},
 		{Web: &CertPair{Cert: "x"}},
 	} {
 		if err := r.SyncCertificates(context.Background(), bad); err == nil {
 			t.Fatalf("accepted %+v", bad)
 		}
+	}
+}
+
+// Settings lists and the certificates they name are add-on files: allowed, 0400, and part of the add-on's sum, so
+// a change recreates its container.
+func TestAddonSettingsFiles(t *testing.T) {
+	for _, path := range []string{
+		"/run/andaru-addons/haproxy/settings/backends.json",
+		"/run/andaru-addons/haproxy/certs/cert-crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f.pem",
+	} {
+		if slug, ok := addonSlugFromPath(path); !allowed(path) || modeFor(path) != "0400" || !ok || slug != "haproxy" {
+			t.Errorf("%s: allowed %v mode %s slug %q", path, allowed(path), modeFor(path), slug)
+		}
+	}
+	for _, path := range []string{
+		"/run/andaru-addons/haproxy/settings/../x.json",
+		"/run/andaru-addons/haproxy/settings/backends.yaml",
+		"/run/andaru-addons/haproxy/settings/sub/backends.json",
+		"/run/andaru-addons/haproxy/certs/cert-x.pem",
+	} {
+		if allowed(path) {
+			t.Errorf("%s allowed", path)
+		}
+	}
+	a := []placed{{path: "/run/andaru-addons/haproxy/settings/backends.json", data: []byte("[]")}}
+	b := []placed{{path: "/run/andaru-addons/haproxy/settings/backends.json", data: []byte(`[{"name":"web"}]`)}}
+	if addonSum("haproxy", a) == addonSum("haproxy", b) {
+		t.Fatal("a settings change leaves the add-on's sum unchanged")
 	}
 }

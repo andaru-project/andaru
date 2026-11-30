@@ -28,7 +28,8 @@ const (
 	MaxCertSyncBytes = 16 << 20
 )
 
-var certFileName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,63}\.(crt|key|pem)$`)
+// certFileName is a certificate binding's file, or one of a certificate a settings list names (cert-<id>).
+var certFileName = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9_]{0,63}|cert-crt_[0-9a-f-]{36})\.(crt|key|pem)$`)
 
 // CertSync is what andaru realize cert-sync places: the certificates the applied generation's services name, as the
 // saved head holds them now. Each consumer is one field, so the VPN services add theirs beside these.

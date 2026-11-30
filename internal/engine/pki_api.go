@@ -283,11 +283,16 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 			if !ok || catalog.PinUnavailable(consumer.AddonID) || !realized[manifest.Slug] {
 				continue
 			}
+			var files map[string]string
 			i := slices.IndexFunc(manifest.Properties, func(p addon.Property) bool { return p.Name == consumer.Setting })
-			if i < 0 || manifest.Properties[i].Type != "certificate-reference" || manifest.Properties[i].Binding == nil {
+			if i >= 0 && manifest.Properties[i].Type == "certificate-reference" && manifest.Properties[i].Binding != nil {
+				files, _ = render.CertificateFiles(manifest.Properties[i].Binding, m.CertPEM, m.ChainPEM, m.Key)
+			} else if listCert := addonRuntimeDir + manifest.Slug + "/certs/cert-" + consumer.CertificateID + ".crt"; slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { return f.Path == listCert }) {
+				// A certificate a settings list names: realized when the live generation placed its files.
+				files = render.ListCertificateFiles(consumer.CertificateID, m.CertPEM, m.ChainPEM, m.Key)
+			} else {
 				continue
 			}
-			files, _ := render.CertificateFiles(manifest.Properties[i].Binding, m.CertPEM, m.ChainPEM, m.Key)
 			if payload.Addons[manifest.Slug] == nil {
 				payload.Addons[manifest.Slug] = map[string]string{}
 			}
