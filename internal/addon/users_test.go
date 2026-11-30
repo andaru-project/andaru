@@ -62,8 +62,9 @@ func shadowTools(root string, calls *[]string) CommandRunner {
 				return d + fmt.Sprintf("%s:x:%d:%d::%s:/usr/sbin/nologin\n", user, next, next, args[4])
 			})
 		case usermodPath:
-			start, _, _ := strings.Cut(args[1], "-")
-			for _, f := range []string{"subuid", "subgid"} {
+			for i := 0; i+1 < len(args); i += 2 {
+				start, _, _ := strings.Cut(args[i+1], "-")
+				f := map[string]string{"--add-subuids": "subuid", "--add-subgids": "subgid"}[args[i]]
 				edit(f, func(d string) string { return d + user + ":" + start + ":65536\n" })
 			}
 		case userdelPath:
@@ -381,5 +382,25 @@ func TestRemoveAllManagedImagesLeavesUsersImagesToTheirHomes(t *testing.T) {
 	})
 	if err != nil || !slices.Equal(calls, []string{podmanBinary + " rmi -f " + rootImg}) {
 		t.Fatalf("calls = %q, %v", calls, err)
+	}
+}
+
+func TestEnsureUserAddsOnlyTheMissingGIDs(t *testing.T) {
+	root := fakeHost(t)
+	var calls []string
+	run := shadowTools(root, &calls)
+	if _, err := run(t.Context(), useraddPath, "--system", "--user-group", "--home-dir", Home("web"), "--no-create-home", "--shell", "/usr/sbin/nologin", "andaru-addon-web"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(root+"/etc/subuid", []byte("core:524288:65536\nandaru-addon-web:1065536:65536\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	calls = nil
+	u, err := EnsureUser(t.Context(), run, root, "web")
+	if err != nil || u.SubUID != 1065536 || u.SubGID != 1065536 {
+		t.Fatalf("EnsureUser = %+v, %v", u, err)
+	}
+	if want := usermodPath + " --add-subgids 1065536-1131071 andaru-addon-web"; len(calls) != 1 || calls[0] != want {
+		t.Fatalf("calls = %q, want %q", calls, want)
 	}
 }

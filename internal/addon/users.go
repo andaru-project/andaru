@@ -171,7 +171,12 @@ func EnsureUser(ctx context.Context, run CommandRunner, root, slug string) (User
 		subgid, _ := os.ReadFile(root + "/etc/subgid")
 		start := freeSubIDs(subuid, subgid)
 		ids := fmt.Sprintf("%d-%d", start, start+SubIDCount-1)
-		if _, err := run(ctx, usermodPath, "--add-subuids", ids, "--add-subgids", ids, name); err != nil {
+		args := []string{"--add-subuids", ids, "--add-subgids", ids, name}
+		if ok && u.SubUID > 0 {
+			// Only its GIDs are missing: they match the UIDs it has, which the packet filter covers.
+			args = []string{"--add-subgids", fmt.Sprintf("%d-%d", u.SubUID, u.SubUID+SubIDCount-1), name}
+		}
+		if _, err := run(ctx, usermodPath, args...); err != nil {
 			return User{}, fmt.Errorf("give add-on user %s subordinate IDs: %w", name, err)
 		}
 		if u, ok, err = LookupUser(root, slug); err != nil || !ok {

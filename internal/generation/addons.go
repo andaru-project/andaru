@@ -56,7 +56,9 @@ func addonUnitName(slug string) string { return "andaru-addon-" + slug + ".servi
 
 func addonContainerName(slug string) string { return "systemd-andaru-addon-" + slug }
 
-func addonStampPath(slug string) string { return addonRuntimeDir + slug + "/started" }
+// addonStampPath records the files an add-on last started on. It is beside the add-on's runtime directory, not in it:
+// a rootless add-on's user owns that, and could put a FIFO there for root to read.
+func addonStampPath(slug string) string { return addonRuntimeDir + slug + ".started" }
 
 // AddonUnit reports the add-on a generation file's path runs: a rootless add-on's service, or the Quadlet of one
 // with system access.
@@ -315,7 +317,7 @@ func (r Realizer) addons(ctx context.Context, from, to []placed) error {
 				errs[i] = fmt.Errorf("start add-on %s: %w", addonUnitName(slug), err)
 				return
 			}
-			if err := os.MkdirAll(filepath.Dir(stamp), 0o700); err != nil {
+			if err := os.MkdirAll(filepath.Dir(stamp), 0o711); err != nil {
 				errs[i] = err
 				return
 			}

@@ -18,8 +18,9 @@ import (
 )
 
 // A rootless add-on's user owns its runtime and state directories, so it can put a symlink anywhere in them at any
-// moment. Root works there only through an os.Root opened on a directory whose parent root owns, and acts on what it
-// opened with O_NOFOLLOW: a symlink is refused, never followed out of the add-on's own directory.
+// moment. Root works there only through an os.Root opened on a directory whose parent root owns: os.Root follows a
+// symlink only while it stays inside that directory, so nothing the user links to elsewhere is ever touched. Root acts
+// on what it opened, never again by path.
 
 // addonRuntime opens slug's runtime directory, /run/andaru-addons/<slug>, creating it and its 0711 parent.
 func (r Realizer) addonRuntime(slug string) (*os.Root, error) {
@@ -49,9 +50,9 @@ func openAddonDir(base, slug string) (*os.Root, error) {
 	return parent.OpenRoot(slug)
 }
 
-// openNoFollow opens name in root without following a symlink in its place, nor blocking on a FIFO.
+// openNoFollow opens name in root without blocking on a FIFO; a symlink is followed only inside root.
 func openNoFollow(root *os.Root, name string, flag int) (*os.File, error) {
-	return root.OpenFile(name, flag|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	return root.OpenFile(name, flag|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
 }
 
 // chownFile changes the owner of an open file; tests that cannot chown replace it.
@@ -109,15 +110,17 @@ func (r Realizer) giveAddonRuntime(root *os.Root, u addon.User) error {
 			return err
 		}
 		f, err := openNoFollow(root, name, os.O_RDONLY)
-		if errors.Is(err, syscall.ELOOP) || errors.Is(err, fs.ErrNotExist) {
-			return nil // swapped for a symlink or removed since it was listed: not root's to give
-		}
 		if err != nil {
-			return err
+			return nil // removed, or swapped for a link out, since it was listed: not root's to give
 		}
 		defer f.Close()
-		if _, uid, _, err := fileOwner(f); err != nil || uid != 0 {
+		info, uid, _, err := fileOwner(f)
+		if err != nil || uid != 0 {
 			return err
+		}
+		// A hard link to a file of root's elsewhere is not the add-on's to have.
+		if st, ok := info.Sys().(*syscall.Stat_t); ok && !info.IsDir() && st.Nlink > 1 {
+			return nil
 		}
 		return r.chownFile(f, u.UID, u.GID)
 	})

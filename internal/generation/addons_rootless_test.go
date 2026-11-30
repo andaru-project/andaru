@@ -202,9 +202,9 @@ func TestAddonUnitAndImage(t *testing.T) {
 	}
 }
 
-// The add-on's user owns its runtime and state directories, so it may have put symlinks in them: root never follows
+// The add-on's user owns its runtime and state directories, so it may have put links in them: root never follows
 // one out, whether it gives files away, writes the generation's files, a bus token or a certificate.
-func TestAddonDirectoriesNeverFollowTheUsersSymlinks(t *testing.T) {
+func TestAddonDirectoriesNeverFollowTheUsersLinksOut(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()
 	victim := filepath.Join(outside, "victim")
@@ -233,12 +233,16 @@ func TestAddonDirectoriesNeverFollowTheUsersSymlinks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A hard link to a file of root's.
+	if err := os.Link(victim, run+"/settings/hard"); err != nil {
+		t.Fatal(err)
+	}
 	u := addon.User{UID: 901, GID: 902, SubUID: 1000000, SubGID: 1000000}
 	if err := r.ensureAddonDirsOf("proxy", &u, nil); err != nil {
 		t.Fatalf("ensureAddonDirsOf: %v", err)
 	}
 	for _, name := range given {
-		if strings.HasPrefix(name, outside) || strings.HasSuffix(name, "routes.json") || strings.HasSuffix(name, "token") {
+		if strings.HasPrefix(name, outside) || strings.HasSuffix(name, "routes.json") || strings.HasSuffix(name, "token") || strings.HasSuffix(name, "hard") {
 			t.Fatalf("gave away %s", name)
 		}
 	}
