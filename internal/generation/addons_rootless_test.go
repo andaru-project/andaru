@@ -1,0 +1,200 @@
+package generation
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// rootlessAddonFiles is a rootless add-on's generation: its service, environment, a secret and a settings file.
+func rootlessAddonFiles(version, env string) (Manifest, map[string][]byte) {
+	service := `# andaru-health-url: http://127.0.0.1:8405/healthz 200
+# andaru-image: ` + testAddonDigest + `
+[Unit]
+Description=Andaru Add-on: Proxy
+ConditionPathExists=!/run/andaru-boot/safe-mode
+
+[Service]
+User=andaru-addon-proxy
+Group=andaru-addon-proxy
+Delegate=yes
+RuntimeDirectory=andaru-addon-proxy
+Environment=XDG_RUNTIME_DIR=/run/andaru-addon-proxy
+ExecStart=/usr/bin/podman --cgroup-manager=cgroupfs run --rm --replace --name andaru-addon-proxy --cgroups=split --network=host -v /var/lib/andaru-addons/proxy/data:/var/lib/proxy:Z,U -v /run/andaru-addons/proxy/secrets:/run/andaru/secrets:ro,Z,U -v /run/andaru-addons/proxy/bus:/run/andaru/bus:ro,Z,U -v /run/andaru-addons/bus-socket:/run/andaru/bus-socket:ro,z --env-file=/run/andaru-addons/proxy/andaru-addon-proxy.env ` + testAddonDigest + `
+SuccessExitStatus=143
+`
+	files := map[string][]byte{
+		"/run/systemd/system/andaru-addon-proxy.service":                 []byte(service),
+		"/run/andaru-addons/proxy/andaru-addon-proxy.env":                []byte(env),
+		"/run/andaru-addons/proxy/secrets/andaru-addon-proxy-tok.secret": []byte("s3cret"),
+		"/run/andaru-addons/proxy/settings/routes.json":                  []byte("[]\n"),
+	}
+	m := Manifest{SavedVersion: version, CreatedAt: time.Now().UTC(), ConfirmTimeoutSeconds: 60}
+	for _, path := range slices.Sorted(func(yield func(string) bool) {
+		for p := range files {
+			if !yield(p) {
+				return
+			}
+		}
+	}) {
+		m.Files = append(m.Files, FileEntry{Path: path, Mode: modeFor(path)})
+	}
+	return m, files
+}
+
+func TestRootlessAddonApplyOwnershipAndRollback(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err := os.MkdirAll(root+"/etc", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"passwd": "andaru-addon-proxy:x:901:902::/var/lib/andaru-addons/proxy:/usr/sbin/nologin\n",
+		"subuid": "andaru-addon-proxy:1000000:65536\n",
+		"subgid": "andaru-addon-proxy:1000000:65536\n",
+	} {
+		if err := os.WriteFile(root+"/etc/"+name, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var mu sync.Mutex
+	var cmds []string
+	owned := map[string]string{}
+	healthCode := 200
+	r := Realizer{
+		StateDir: dir, Root: root, Now: time.Now, VerifyWait: 250 * time.Millisecond, Poll: 25 * time.Millisecond, LockWait: time.Second,
+		Chown: func(path string, uid, gid int) error {
+			mu.Lock()
+			defer mu.Unlock()
+			owned[strings.TrimPrefix(path, root)] = itoa(uid) + ":" + itoa(gid)
+			return nil
+		},
+		HealthGet: func(context.Context, string) (int, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			return healthCode, nil
+		},
+		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+			mu.Lock()
+			cmds = append(cmds, filepath.Base(name)+" "+strings.Join(args, " "))
+			mu.Unlock()
+			switch {
+			case filepath.Base(name) == "systemctl" && len(args) >= 4 && args[0] == "show":
+				return []byte("active\n"), nil
+			case filepath.Base(name) == "networkctl":
+				return []byte(`{"Interfaces":[]}`), nil
+			case filepath.Base(name) == "ip":
+				return []byte(`[]`), nil
+			}
+			return nil, nil
+		},
+	}
+	m1, f1 := rootlessAddonFiles("1", "A=1\n")
+	id1, err := Create(Dir(dir), m1, f1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Activate(t.Context(), id1); err != nil {
+		t.Fatalf("Activate: %v", err)
+	}
+	if data, err := os.ReadFile(root + "/run/systemd/system/andaru-addon-proxy.service"); err != nil || !strings.Contains(string(data), "User=andaru-addon-proxy") {
+		t.Fatalf("service not placed: %v", err)
+	}
+	// Everything the add-on's Podman mounts is its user's; the shared directories only let it pass.
+	for _, path := range []string{
+		"/var/lib/andaru-addons/proxy", "/var/lib/andaru-addons/proxy/data",
+		"/run/andaru-addons/proxy", "/run/andaru-addons/proxy/bus", "/run/andaru-addons/proxy/secrets",
+		"/run/andaru-addons/proxy/secrets/andaru-addon-proxy-tok.secret", "/run/andaru-addons/proxy/settings/routes.json",
+		"/run/andaru-addons/proxy/andaru-addon-proxy.env",
+	} {
+		if owned[path] != "901:902" {
+			t.Errorf("%s owned by %q, want 901:902", path, owned[path])
+		}
+	}
+	for path, mode := range map[string]os.FileMode{"/var/lib/andaru-addons": 0o711, "/run/andaru-addons": 0o711, "/run/andaru-addons/bus-socket": 0o755, "/var/lib/andaru-addons/proxy/data": 0o700} {
+		if info, err := os.Stat(root + path); err != nil || info.Mode().Perm() != mode {
+			t.Errorf("%s: %v %v, want %o", path, info, err, mode)
+		}
+		if owned[path] != "" && path != "/var/lib/andaru-addons/proxy/data" {
+			t.Errorf("%s given to %s", path, owned[path])
+		}
+	}
+	if !slices.Contains(cmds, "systemctl start --no-block andaru-addon-proxy.service") {
+		t.Fatalf("not started: %q", cmds)
+	}
+	if err := r.Confirm(t.Context(), id1); err != nil {
+		t.Fatal(err)
+	}
+	if refs, err := ReferencedAddonImages(dir); err != nil || !refs[testAddonDigest] {
+		t.Fatalf("refs = %v, %v", refs, err)
+	}
+	if err := r.AddonControl(t.Context(), "restart", "proxy"); err != nil {
+		t.Fatalf("AddonControl: %v", err)
+	}
+
+	// An unhealthy change rolls back: the previous files return and the add-on restarts on them.
+	mu.Lock()
+	healthCode, cmds = 503, nil
+	mu.Unlock()
+	m2, f2 := rootlessAddonFiles("2", "A=2\n")
+	id2, err := Create(Dir(dir), m2, f2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Activate(t.Context(), id2); err == nil {
+		t.Fatal("unhealthy add-on activated")
+	}
+	if env, _ := os.ReadFile(root + "/run/andaru-addons/proxy/andaru-addon-proxy.env"); string(env) != "A=1\n" {
+		t.Fatalf("env after rollback = %q", env)
+	}
+	if n := slices.Index(cmds, "systemctl start --no-block andaru-addon-proxy.service"); n < 0 || slices.Index(cmds[n+1:], "systemctl start --no-block andaru-addon-proxy.service") < 0 {
+		t.Fatalf("want a start for the change and one for the rollback: %q", cmds)
+	}
+
+	// A factory reset removes the unit, the add-on's state and its user.
+	if err := os.MkdirAll(root+"/var/lib/andaru-addons/proxy/.local", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	cmds = nil
+	mu.Unlock()
+	if err := r.cleanupAddonsOnTeardown(t.Context()); err != nil {
+		t.Fatalf("teardown: %v", err)
+	}
+	if _, err := os.Stat(root + "/run/systemd/system/andaru-addon-proxy.service"); !os.IsNotExist(err) {
+		t.Fatalf("service left: %v", err)
+	}
+	if _, err := os.Stat(root + "/var/lib/andaru-addons/proxy"); !os.IsNotExist(err) {
+		t.Fatalf("state left: %v", err)
+	}
+	if !slices.Contains(cmds, "systemctl stop andaru-addon-proxy.service") || !slices.Contains(cmds, "userdel andaru-addon-proxy") {
+		t.Fatalf("teardown cmds = %q", cmds)
+	}
+}
+
+func TestAddonUnitAndImage(t *testing.T) {
+	for path, want := range map[string]string{
+		"/run/systemd/system/andaru-addon-proxy.service":    "proxy",
+		"/run/containers/systemd/andaru-addon-ts.container": "ts",
+		"/run/systemd/system/andaru-pppoe-ppp0.service":     "",
+		"/run/systemd/system/andaru-addon-Bad.service":      "",
+	} {
+		if got, _ := AddonUnit(path); got != want {
+			t.Errorf("AddonUnit(%s) = %q, want %q", path, got, want)
+		}
+	}
+	if got := AddonImage([]byte("# andaru-image: a@sha256:1\n[Service]\n")); got != "a@sha256:1" {
+		t.Fatalf("service image = %q", got)
+	}
+	if got := AddonImage([]byte("[Container]\nImage=b@sha256:2\n")); got != "b@sha256:2" {
+		t.Fatalf("quadlet image = %q", got)
+	}
+}

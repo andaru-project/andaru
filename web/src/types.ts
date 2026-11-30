@@ -1743,6 +1743,8 @@ export interface AddonManifest {
   description?: string;
   version: string;
   application: AddonApplication;
+  // systemAccess marks an add-on that runs with system access, and says why.
+  systemAccess?: { reason: string };
   pages?: AddonPage[];
   properties?: AddonProperty[];
   interfaces?: AddonInterfaceSpec[];
@@ -1814,6 +1816,8 @@ export interface AddonSummary {
   catalogImage: string;
   catalogImageTag: string;
   installed: boolean;
+  // systemAccess marks an add-on that runs with system access; only its details page says why.
+  systemAccess?: boolean;
   // settingsKept is an add-on uninstalled with its settings kept: installing it again starts from them.
   settingsKept?: boolean;
   hasWebUI: boolean;

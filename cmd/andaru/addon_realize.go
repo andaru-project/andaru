@@ -143,7 +143,7 @@ func addonLogVerb(stateDir, slug, logName string, lines int, outPath, digest str
 		return 1
 	}
 	load := func() (*addon.Manifest, error) { return addon.ResolveManifest(stateDir, slug, digest) }
-	if err := writeAddonLogOutput(load, stateDir, slug, logName, lines, outPath); err != nil {
+	if err := writeAddonLogOutput(load, "", stateDir, slug, logName, lines, outPath); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
@@ -152,7 +152,7 @@ func addonLogVerb(stateDir, slug, logName string, lines int, outPath, digest str
 
 // writeAddonLogOutput reads the log of the manifest load returns: slug's, the one the engine checked
 // (addon.ResolveManifest).
-func writeAddonLogOutput(load func() (*addon.Manifest, error), stateDir, slug, logName string, lines int, outPath string) error {
+func writeAddonLogOutput(load func() (*addon.Manifest, error), root, stateDir, slug, logName string, lines int, outPath string) error {
 	if !filepath.IsAbs(outPath) || filepath.Clean(outPath) != outPath || filepath.Dir(outPath) != stateDir {
 		return errors.New("log output path must be directly inside state-dir")
 	}
@@ -183,7 +183,7 @@ func writeAddonLogOutput(load func() (*addon.Manifest, error), stateDir, slug, l
 		return errors.New("log output file must be a root-owned 0600 regular file")
 	}
 
-	entries, truncated, err := addon.ReadBoundedLogFile(stateDir, slug, spec.Source.Storage, spec.Source.Path, lines, maxAddonLogBytes)
+	entries, truncated, err := addon.ReadBoundedLogFile(root, slug, spec.Source.Storage, spec.Source.Path, lines, maxAddonLogBytes)
 	if err != nil {
 		return err
 	}

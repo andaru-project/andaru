@@ -140,7 +140,7 @@ func TestTailscaleManifestLoadsAndRenders(t *testing.T) {
 		"DropCapability=ALL\n",
 		"AddCapability=NET_ADMIN\n",
 		"AddDevice=/dev/net/tun\n",
-		"Volume=/var/lib/andaru/addons/tailscale/state:/var/lib/tailscale:Z,U\n",
+		"Volume=/var/lib/andaru-addons/tailscale/state:/var/lib/tailscale:Z,U\n",
 		"Volume=/run/andaru-addons/tailscale/secrets:/run/andaru/secrets:ro,Z,U\n",
 		"EnvironmentFile=/run/andaru-addons/tailscale/andaru-addon-tailscale.env\n",
 		"StopTimeout=10\n",

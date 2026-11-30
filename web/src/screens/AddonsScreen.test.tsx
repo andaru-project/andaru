@@ -292,3 +292,18 @@ it('hides the catalog check from read-only users', async () => {
   expect(await screen.findByText('No catalog downloaded yet')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Check for updates' })).not.toBeInTheDocument();
 });
+
+it('marks an add-on that runs with system access, and leaves the others unmarked', async () => {
+  fetchRoutes({
+    '/api/v1/addons': { ...listFixture, items: listFixture.items.map((item) => (item.slug === 'tailscale' ? { ...item, systemAccess: true } : item)) },
+  });
+  render(
+    <MemoryRouter initialEntries={['/system/addons']}>
+      <AddonsScreen api={new ApiClient('csrf-tok')} session={session(['addons.read'])} onSaved={() => {}} onSessionLost={noopSessionLost} />
+    </MemoryRouter>,
+  );
+  const tailscale = (await screen.findByRole('heading', { name: 'Tailscale' })).closest('.addon-card') as HTMLElement;
+  const sample = screen.getByRole('heading', { name: 'Sample DNS' }).closest('.addon-card') as HTMLElement;
+  expect(within(tailscale).getByText('Runs with system access')).toBeInTheDocument();
+  expect(within(sample).queryByText('Runs with system access')).not.toBeInTheDocument();
+});

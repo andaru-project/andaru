@@ -297,11 +297,7 @@ func (s *addonBusSync) desiredGrants(ctx context.Context, dir string, target *in
 	}
 	realized := map[string]bool{}
 	for _, f := range g.Files {
-		rest, ok := strings.CutPrefix(f.Path, addonQuadletDir+"andaru-addon-")
-		if !ok {
-			continue
-		}
-		if slug, ok := strings.CutSuffix(rest, ".container"); ok && addon.ValidSlug(slug) {
+		if slug, ok := generation.AddonUnit(f.Path); ok {
 			realized[slug] = true
 		}
 	}

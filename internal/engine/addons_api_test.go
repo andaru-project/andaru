@@ -168,7 +168,7 @@ func TestAddonsAPICapabilityGatingWebUIOriginAndLogs(t *testing.T) {
 	seedLiveGeneration(t, stateDir, 1, "1", "sample")
 
 	// Seed file log + symlink escape attempt.
-	logDir := filepath.Join(stateDir, "addons", "sample", "logs")
+	logDir := filepath.Join(root+addon.Home("sample"), "logs")
 	if err := os.MkdirAll(logDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -692,5 +692,31 @@ func TestAddonsAPIKeptSettings(t *testing.T) {
 	api.ServeHTTP(rec, withActor(httptest.NewRequest(http.MethodDelete, "/api/v1/addons/sample/stage", nil), authz.AddonsManage))
 	if rec.Code != http.StatusNoContent || len(runner.calls) != 1 {
 		t.Fatalf("unstage the image of a kept add-on: %d %s %q", rec.Code, rec.Body, runner.calls)
+	}
+}
+
+// The listing marks an add-on with system access; the reason stays in the manifest, which only the detail carries.
+func TestAddonSummaryMarksSystemAccess(t *testing.T) {
+	api := newAddonsAPI(nil, nil, "", "", nil, nil, nil)
+	cat, err := addon.LoadCatalog(filepath.Join("..", "addon", "testdata", "catalog"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts, ok := cat.BySlug("tailscale")
+	if !ok || ts.SystemAccess == nil {
+		t.Fatal("the Tailscale fixture declares no system access")
+	}
+	sample := testAPIAddonCatalog(t)
+	plain, _ := sample.BySlug("sample")
+	for _, tc := range []struct {
+		cat  *addon.Catalog
+		m    *addon.Manifest
+		want bool
+	}{{cat, ts, true}, {sample, plain, false}} {
+		s := api.buildSummary(t.Context(), tc.m, tc.cat, false, false, false, nil, stagedSnapshot{}, nil, generation.SafeModeStatus{})
+		raw, _ := json.Marshal(s)
+		if s.SystemAccess != tc.want || strings.Contains(string(raw), "reason") {
+			t.Fatalf("%s summary = %s", tc.m.Slug, raw)
+		}
 	}
 }

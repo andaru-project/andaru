@@ -215,8 +215,8 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 	}
 	realized := map[string]bool{}
 	for _, f := range g.Files {
-		if rest, ok := strings.CutPrefix(f.Path, addonQuadletDir+"andaru-addon-"); ok {
-			realized[strings.TrimSuffix(rest, ".container")] = true
+		if slug, ok := generation.AddonUnit(f.Path); ok {
+			realized[slug] = true
 		}
 	}
 	for _, consumer := range consumers {

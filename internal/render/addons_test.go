@@ -33,6 +33,7 @@ const renderTestTailscaleManifest = `{
     "settingsActivation": "recreate",
     "stopTimeoutSeconds": 5
   },
+  "systemAccess": { "reason": "Creates the tailscale0 interface." },
   "interfaces": [
     { "name": "tailscale0", "title": "Tailscale tunnel", "zoneRequired": true }
   ],
@@ -189,7 +190,7 @@ func TestRenderAddonQuadletEnvSecretsAndNFTZone(t *testing.T) {
 		"StopTimeout=5",
 		"AddCapability=NET_ADMIN",
 		"AddDevice=/dev/net/tun",
-		"Volume=/var/lib/andaru/addons/tailscale/state:/var/lib/tailscale:Z,U",
+		"Volume=/var/lib/andaru-addons/tailscale/state:/var/lib/tailscale:Z,U",
 		"Volume=/run/andaru-addons/tailscale/secrets:/run/andaru/secrets:ro,Z,U",
 		"Volume=/run/andaru-addons/tailscale/bus:/run/andaru/bus:ro,Z,U",
 		"Volume=/run/andaru-addons/bus-socket:/run/andaru/bus-socket:ro,z",
@@ -451,6 +452,7 @@ func TestRenderAddonHardeningNewlineLiteralEnvEntrypointAndHealthCmd(t *testing.
 	    "env": {"APP_FLAGS": "--a --b", "EMPTY_VAR": ""}
 	  },
 	  "health": {"healthCmd": ["/usr/bin/app", "health", "--quiet"]},
+	  "systemAccess": {"reason": "Test."},
 	  "properties": [
 	    {"name":"APP_MODE","type":"string","default":"prod","title":"Mode","binding":{"type":"environment"}}
 	  ]

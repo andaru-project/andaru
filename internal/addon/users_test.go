@@ -1,0 +1,282 @@
+package addon
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// fakeHost is a root holding /etc/passwd, /etc/subuid and /etc/subgid with one regular user, whose range useradd
+// gave, and add-on state directories that tests may create and remove.
+func fakeHost(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	for _, dir := range []string{"/etc", "/var/lib", "/run"} {
+		if err := os.MkdirAll(root+dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, body := range map[string]string{
+		"passwd": "root:x:0:0:root:/root:/bin/bash\ncore:x:1000:1000::/var/home/core:/bin/bash\n",
+		"subuid": "core:524288:65536\n",
+		"subgid": "core:524288:65536\n",
+	} {
+		if err := os.WriteFile(root+"/etc/"+name, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := chown
+	chown = func(string, int, int) error { return nil }
+	t.Cleanup(func() { chown = old })
+	return root
+}
+
+// shadowTools runs useradd, usermod and userdel against root's files, as the real tools would, and records each call.
+func shadowTools(root string, calls *[]string) CommandRunner {
+	next := 900
+	return func(_ context.Context, name string, args ...string) ([]byte, error) {
+		*calls = append(*calls, name+" "+strings.Join(args, " "))
+		user := args[len(args)-1]
+		edit := func(file string, fn func(string) string) {
+			data, _ := os.ReadFile(root + "/etc/" + file)
+			_ = os.WriteFile(root+"/etc/"+file, []byte(fn(string(data))), 0o644)
+		}
+		drop := func(data string) string {
+			var keep []string
+			for line := range strings.SplitSeq(strings.TrimSpace(data), "\n") {
+				if !strings.HasPrefix(line, user+":") {
+					keep = append(keep, line)
+				}
+			}
+			return strings.Join(keep, "\n") + "\n"
+		}
+		switch name {
+		case useraddPath:
+			next++
+			edit("passwd", func(d string) string { return d + fmt.Sprintf("%s:x:%d:%d::%s:/usr/sbin/nologin\n", user, next, next, args[4]) })
+		case usermodPath:
+			start, _, _ := strings.Cut(args[1], "-")
+			for _, f := range []string{"subuid", "subgid"} {
+				edit(f, func(d string) string { return d + user + ":" + start + ":65536\n" })
+			}
+		case userdelPath:
+			for _, f := range []string{"passwd", "subuid", "subgid"} {
+				edit(f, drop)
+			}
+		default:
+			return nil, errors.New("unexpected command " + name)
+		}
+		return nil, nil
+	}
+}
+
+func TestFreeSubIDs(t *testing.T) {
+	for _, tc := range []struct {
+		files []string
+		want  int
+	}{
+		{[]string{"core:524288:65536\n"}, 1_000_000},
+		{[]string{"a:1000000:65536\n", "a:1000000:65536\n"}, 1_065_536},
+		// A range anyone holds in either file is taken, however it lines up.
+		{[]string{"a:1000000:65536\n", "x:1065535:2\n"}, 1_131_072},
+		{[]string{"", "big:900000:300000\n"}, 1_262_144},
+		{[]string{"junk\nb:1065536:65536\n"}, 1_000_000},
+	} {
+		var files [][]byte
+		for _, f := range tc.files {
+			files = append(files, []byte(f))
+		}
+		if got := freeSubIDs(files...); got != tc.want {
+			t.Errorf("freeSubIDs(%q) = %d, want %d", tc.files, got, tc.want)
+		}
+	}
+}
+
+func TestEnsureUserGivesEachAddonItsOwnRange(t *testing.T) {
+	root := fakeHost(t)
+	var calls []string
+	run := shadowTools(root, &calls)
+	users := map[string]User{}
+	for _, slug := range []string{"haproxy", "dns", "haproxy"} {
+		u, err := EnsureUser(t.Context(), run, root, slug)
+		if err != nil {
+			t.Fatalf("EnsureUser(%s): %v", slug, err)
+		}
+		if prev, seen := users[slug]; seen && prev != u {
+			t.Fatalf("EnsureUser(%s) again = %+v, want %+v", slug, u, prev)
+		}
+		users[slug] = u
+		if info, err := os.Stat(root + Home(slug)); err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+			t.Fatalf("home of %s: %v %v", slug, info, err)
+		}
+	}
+	if info, err := os.Stat(root + StateRoot); err != nil || info.Mode().Perm() != 0o711 {
+		t.Fatalf("state root: %v %v", info, err)
+	}
+	if len(calls) != 4 {
+		t.Fatalf("calls = %q, want useradd and usermod once per add-on", calls)
+	}
+	if want := useraddPath + " --system --user-group --home-dir /var/lib/andaru-addons/haproxy --no-create-home --shell /usr/sbin/nologin andaru-addon-haproxy"; calls[0] != want {
+		t.Fatalf("useradd = %q, want %q", calls[0], want)
+	}
+	h, d := users["haproxy"], users["dns"]
+	if h.SubUID != 1_000_000 || h.SubGID != h.SubUID || d.SubUID != 1_065_536 || d.SubGID != d.SubUID {
+		t.Fatalf("ranges: haproxy %+v, dns %+v", h, d)
+	}
+	if h.UID == d.UID || h.UID >= subIDBase {
+		t.Fatalf("UIDs: haproxy %d, dns %d", h.UID, d.UID)
+	}
+	slugs, err := Users(root)
+	if err != nil || !slices.Equal(slugs, []string{"haproxy", "dns"}) {
+		t.Fatalf("Users = %v, %v", slugs, err)
+	}
+
+	// Removing one frees its range for the next add-on, without touching the other.
+	if err := RemoveState(t.Context(), run, root, "haproxy"); err != nil {
+		t.Fatalf("RemoveState: %v", err)
+	}
+	if _, err := os.Stat(root + Home("haproxy")); !os.IsNotExist(err) {
+		t.Fatalf("home left behind: %v", err)
+	}
+	if _, ok, _ := LookupUser(root, "haproxy"); ok {
+		t.Fatal("user left behind")
+	}
+	if u, err := EnsureUser(t.Context(), run, root, "web"); err != nil || u.SubUID != 1_000_000 {
+		t.Fatalf("EnsureUser(web) = %+v, %v", u, err)
+	}
+	if u, ok, err := LookupUser(root, "dns"); err != nil || !ok || u != d {
+		t.Fatalf("dns after removals = %+v %v %v", u, ok, err)
+	}
+}
+
+func TestLookupUserNeedsBothRanges(t *testing.T) {
+	root := fakeHost(t)
+	if err := os.WriteFile(root+"/etc/passwd", []byte("andaru-addon-x:x:901:901::/var/lib/andaru-addons/x:/usr/sbin/nologin\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(root+"/etc/subuid", []byte("andaru-addon-x:1000000:65536\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := LookupUser(root, "x"); err == nil || !strings.Contains(err.Error(), "/etc/subgid") {
+		t.Fatalf("LookupUser without subgid: %v", err)
+	}
+	if _, ok, err := LookupUser(root, "y"); ok || err != nil {
+		t.Fatalf("LookupUser(missing) = %v, %v", ok, err)
+	}
+}
+
+func TestStageRootlessIntoTheAddonUsersStorage(t *testing.T) {
+	catDir := t.TempDir()
+	writeTestAddon(t, catDir, "tailscale", rootlessManifest())
+	stateDir := t.TempDir()
+	cat, err := LoadCatalog(catDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _ := cat.BySlug("tailscale")
+	pin, err := PinManifest(stateDir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := fakeHost(t)
+	var calls, podman []string
+	shadow := shadowTools(root, &calls)
+	present := false
+	stager := Stager{
+		StateDir: stateDir,
+		Root:     root,
+		Now:      func() time.Time { return time.Unix(0, 0) },
+		Run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if name != runuser {
+				return shadow(ctx, name, args...)
+			}
+			podman = append(podman, strings.Join(args, " "))
+			switch args[len(args)-2] {
+			case "pull":
+				present = true
+			case "rmi":
+				present = false
+			case "exists":
+				if !present {
+					return nil, errImageAbsent
+				}
+			}
+			if args[len(args)-3] == "--format" {
+				return []byte("sha256:beef\n"), nil
+			}
+			return nil, nil
+		},
+	}
+	got, err := stager.Stage(t.Context(), "tailscale", pin)
+	if err != nil {
+		t.Fatalf("Stage: %v", err)
+	}
+	if got.User != "andaru-addon-tailscale" || got.Slug != "tailscale" || got.ImageID != "sha256:beef" {
+		t.Fatalf("Stage = %+v", got)
+	}
+	prefix := "-u andaru-addon-tailscale -- /usr/bin/env -i HOME=/var/lib/andaru-addons/tailscale XDG_RUNTIME_DIR=/run/andaru-addon-tailscale PATH=/usr/bin:/usr/sbin /usr/bin/podman --cgroup-manager=cgroupfs "
+	image := m.Runtime.Image
+	if want := []string{prefix + "pull " + image, prefix + "image inspect --format {{.Id}} " + image, prefix + "image exists " + image}; !slices.Equal(podman, want) {
+		t.Fatalf("podman = %q\nwant %q", podman, want)
+	}
+	if info, err := os.Stat(root + RuntimeDir("tailscale")); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("runtime directory: %v %v", info, err)
+	}
+	st, _ := ReadStagedState(stateDir)
+	if st.Images[image].User != "andaru-addon-tailscale" {
+		t.Fatalf("index = %+v", st.Images)
+	}
+
+	// The add-on's last image goes, and its user and state with it.
+	if err := os.MkdirAll(root+Home("tailscale")+"/state", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := stager.UnstageDigest(t.Context(), image); err != nil {
+		t.Fatalf("UnstageDigest: %v", err)
+	}
+	if last := podman[len(podman)-1]; last != prefix+"rmi "+image {
+		t.Fatalf("last podman call = %q", last)
+	}
+	if !slices.Contains(calls, userdelPath+" andaru-addon-tailscale") {
+		t.Fatalf("calls = %q, want userdel", calls)
+	}
+	if _, err := os.Stat(root + Home("tailscale")); !os.IsNotExist(err) {
+		t.Fatalf("state left behind: %v", err)
+	}
+}
+
+func TestUnstageKeepsTheUserWhileAnotherImageIsStaged(t *testing.T) {
+	root := fakeHost(t)
+	stateDir := t.TempDir()
+	var calls []string
+	shadow := shadowTools(root, &calls)
+	if _, err := EnsureUser(t.Context(), shadow, root, "web"); err != nil {
+		t.Fatal(err)
+	}
+	const a, b = "ghcr.io/x/web@sha256:" + "aa", "ghcr.io/x/web@sha256:" + "bb"
+	img := func(d string) string { return d + strings.Repeat("0", 64-2) }
+	st := StagedState{Images: map[string]StagedImage{}}
+	for _, d := range []string{img(a), img(b)} {
+		st.Images[d] = StagedImage{Digest: d, Slug: "web", User: "andaru-addon-web"}
+	}
+	if err := writeStagedState(stateDir, st); err != nil {
+		t.Fatal(err)
+	}
+	stager := Stager{StateDir: stateDir, Root: root, Run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if name == runuser {
+			return nil, nil
+		}
+		return shadow(ctx, name, args...)
+	}}
+	if err := stager.UnstageDigest(t.Context(), img(a)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := LookupUser(root, "web"); !ok || slices.Contains(calls, userdelPath+" andaru-addon-web") {
+		t.Fatalf("user removed while %s is staged: %q", img(b), calls)
+	}
+}

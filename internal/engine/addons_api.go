@@ -146,6 +146,8 @@ type addonSummary struct {
 	CatalogImage    string            `json:"catalogImage"`
 	CatalogImageTag string            `json:"catalogImageTag"`
 	Installed       bool              `json:"installed"`
+	// SystemAccess marks an add-on that runs with system access; only its details page says why (the manifest).
+	SystemAccess bool `json:"systemAccess,omitempty"`
 	// SettingsKept is an add-on uninstalled with its settings kept: installing it again starts from them.
 	SettingsKept       bool             `json:"settingsKept,omitempty"`
 	HasWebUI           bool             `json:"hasWebUI"`
@@ -382,22 +384,9 @@ func (a *addonsAPI) readLiveAppliedImages() map[string]string {
 		return out
 	}
 	for path, data := range contents {
-		rest, ok := strings.CutPrefix(path, addonQuadletDir+"andaru-addon-")
-		if !ok {
-			continue
+		if slug, ok := generation.AddonUnit(path); ok {
+			out[slug] = generation.AddonImage(data)
 		}
-		slug, ok := strings.CutSuffix(rest, ".container")
-		if !ok || !addon.ValidSlug(slug) {
-			continue
-		}
-		img := ""
-		for line := range strings.SplitSeq(string(data), "\n") {
-			if v, ok := strings.CutPrefix(strings.TrimSpace(line), "Image="); ok && v != "" {
-				img = v
-				break
-			}
-		}
-		out[slug] = img
 	}
 	return out
 }
@@ -562,6 +551,7 @@ func (a *addonsAPI) buildSummary(
 		CatalogImage:       m.Runtime.Image,
 		CatalogImageTag:    m.Runtime.ImageTag,
 		Installed:          installed,
+		SystemAccess:       m.SystemAccess != nil,
 		SettingsKept:       present && !installed,
 		HasWebUI:           m.WebUI != nil,
 		HasChangelog:       m.HasChangelog(),
@@ -1051,7 +1041,7 @@ func (a *addonsAPI) handleLogs(w http.ResponseWriter, r *http.Request, m *addon.
 // is owned by a non-root container UID while andaru-engine runs without CAP_DAC_READ_SEARCH).
 func (a *addonsAPI) readFileLog(ctx context.Context, m *addon.Manifest, spec addon.LogSpec, maxLines int) ([]string, bool, error) {
 	slug := m.Slug
-	entries, truncated, err := addon.ReadBoundedLogFile(a.stateDir, slug, spec.Source.Storage, spec.Source.Path, maxLines, maxAddonLogBytes)
+	entries, truncated, err := addon.ReadBoundedLogFile(a.systemRoot, slug, spec.Source.Storage, spec.Source.Path, maxLines, maxAddonLogBytes)
 	if err == nil {
 		return entries, truncated, nil
 	}

@@ -276,7 +276,8 @@ func (r Realizer) place(from, to []placed) error {
 		}
 		dirMode := fs.FileMode(0o755)
 		if strings.HasPrefix(f.path, addonRuntimeDir) {
-			if err := os.MkdirAll(r.Root+strings.TrimSuffix(addonRuntimeDir, "/"), 0o700); err != nil {
+			// Rootless add-ons' users pass through it to their own directories.
+			if err := os.MkdirAll(r.Root+strings.TrimSuffix(addonRuntimeDir, "/"), 0o711); err != nil {
 				return err
 			}
 			dirMode = 0o700

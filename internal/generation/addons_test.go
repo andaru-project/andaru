@@ -35,7 +35,7 @@ NoNewPrivileges=true
 DropCapability=ALL
 AddCapability=NET_ADMIN
 AddDevice=/dev/net/tun
-Volume=/var/lib/andaru/addons/tailscale/state:/var/lib/tailscale:Z
+Volume=/var/lib/andaru-addons/tailscale/state:/var/lib/tailscale:Z
 Volume=/run/andaru-addons/tailscale/secrets:/run/andaru/secrets:ro,Z
 EnvironmentFile=/run/andaru-addons/tailscale/andaru-addon-tailscale.env
 
@@ -125,7 +125,7 @@ func TestAddonActivateHealthFailureRollbackAndSafeMode(t *testing.T) {
 	if secStat.Mode().Perm() != 0o400 {
 		t.Fatalf("secret mode = %o, want 0400", secStat.Mode().Perm())
 	}
-	if _, err := os.Stat(filepath.Join(root, "var", "lib", "andaru", "addons", "tailscale", "state")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, "var", "lib", "andaru-addons", "tailscale", "state")); err != nil {
 		t.Fatalf("storage dir not created: %v", err)
 	}
 	if err := r.Confirm(t.Context(), id1); err != nil {

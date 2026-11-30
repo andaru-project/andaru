@@ -13,12 +13,12 @@ import (
 
 // ReadBoundedLogFile opens a manifest-declared log file inside an add-on's storage directory using
 // openat2(RESOLVE_IN_ROOT|RESOLVE_NO_SYMLINKS) with O_NOFOLLOW|O_NONBLOCK so symlinks and container-created
-// FIFOs can neither escape the storage directory nor hang the caller.
-func ReadBoundedLogFile(stateDir, slug, storage, relPath string, maxLines, maxBytes int) ([]string, bool, error) {
-	if stateDir == "" || !ValidSlug(slug) || !filepath.IsLocal(relPath) || maxLines < 1 || maxBytes < 1 {
+// FIFOs can neither escape the storage directory nor hang the caller. root is "" on a host.
+func ReadBoundedLogFile(root, slug, storage, relPath string, maxLines, maxBytes int) ([]string, bool, error) {
+	if !ValidSlug(slug) || !filepath.IsLocal(relPath) || maxLines < 1 || maxBytes < 1 {
 		return nil, false, errors.New("invalid log file parameters")
 	}
-	storageDir := filepath.Join(stateDir, "addons", slug, storage)
+	storageDir := filepath.Join(root+Home(slug), storage)
 	dirFD, err := unix.Open(storageDir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if errors.Is(err, unix.ENOENT) {
 		return []string{}, false, nil

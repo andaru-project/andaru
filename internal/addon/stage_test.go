@@ -33,6 +33,7 @@ func TestStagerStageUnstageAndRollbackProtection(t *testing.T) {
 
 	stager := Stager{
 		StateDir: stateDir,
+		Root:     fakeHost(t),
 		Now:      func() time.Time { return fixedNow },
 		ReferencedImages: func() (map[string]bool, error) {
 			if referenced {

@@ -8,13 +8,13 @@ import (
 )
 
 // listsManifest is an HAProxy-shaped manifest: tabbed pages, two list levels, references, conditional fields, a
-// JSON file binding, certificates inside a list, and NET_BIND_SERVICE on the unprivileged profile.
+// JSON file binding, certificates inside a list, and a rootless runtime.
 const listsManifest = `{
   "manifestVersion": 1, "description": "Test add-on.", "id": "org.andaru.haproxy", "slug": "haproxy", "name": "HAProxy", "version": "1.0.0",
   "application": { "name": "HAProxy", "version": "3.2.0" },
   "requires": [{ "name": "andaru.extension-api", "version": ">=1.0.0 <2.0.0" }],
   "permissions": [{ "name": "view", "title": "View" }],
-  "runtime": { "image": "ghcr.io/example/haproxy@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "imageTag": "3.2", "network": "host", "capabilities": ["NET_BIND_SERVICE"] },
+  "runtime": { "image": "ghcr.io/example/haproxy@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "imageTag": "3.2", "network": "host" },
   "pages": [
     { "name": "frontends", "title": "Frontends", "properties": ["frontends"] },
     { "name": "backends", "title": "Backends", "description": "Server pools.", "properties": ["backends"] }
@@ -156,9 +156,10 @@ func TestListsManifestRejections(t *testing.T) {
 		{"top-level text raw file binding", `"title": "Global lines" }`, `"title": "Global lines", "binding": { "type": "file", "name": "global", "format": "raw" } }`, "/properties/5/binding"},
 		{"top-level text file name shared", `"title": "Global lines" }`, `"title": "Global lines", "binding": { "type": "file", "name": "backends", "format": "json" } }`, "/properties/5/binding/name"},
 		{"text pattern", `"title": "Global lines" }`, `"title": "Global lines", "pattern": "^a" }`, "/properties/5"},
-		{"unprivileged extra capability", `"capabilities": ["NET_BIND_SERVICE"]`, `"capabilities": ["NET_BIND_SERVICE", "NET_ADMIN"]`, "/runtime/capabilities/1"},
-		{"unprivileged duplicate capability", `"capabilities": ["NET_BIND_SERVICE"]`, `"capabilities": ["NET_BIND_SERVICE", "NET_BIND_SERVICE"]`, "/runtime/capabilities/1"},
-		{"network-interface stays NET_ADMIN and NET_RAW", `"network": "host", "capabilities": ["NET_BIND_SERVICE"]`, `"network": "host", "profile": "network-interface", "capabilities": ["NET_BIND_SERVICE"]`, "/runtime/capabilities/0"},
+		{"rootless capability", `"network": "host" },`, `"network": "host", "capabilities": ["NET_BIND_SERVICE"] },`, "/runtime/capabilities: only an add-on with systemAccess"},
+		{"unprivileged extra capability", `"network": "host" },`, `"network": "host", "capabilities": ["NET_BIND_SERVICE", "NET_ADMIN"] }, "systemAccess": { "reason": "Test." },`, "/runtime/capabilities/1"},
+		{"unprivileged duplicate capability", `"network": "host" },`, `"network": "host", "capabilities": ["NET_BIND_SERVICE", "NET_BIND_SERVICE"] }, "systemAccess": { "reason": "Test." },`, "/runtime/capabilities/1"},
+		{"network-interface stays NET_ADMIN and NET_RAW", `"network": "host" },`, `"network": "host", "profile": "network-interface", "capabilities": ["NET_BIND_SERVICE"] }, "systemAccess": { "reason": "Test." },`, "/runtime/capabilities/0"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -646,3 +646,85 @@ it('takes the installed state from the saved entry when it changed while the pag
   expect(await screen.findByRole('button', { name: 'Install and save' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Save settings' })).not.toBeInTheDocument();
 });
+
+it('gives the reason for system access and asks to confirm it before installing', async () => {
+  const base = makeDetail({ installed: false, saved: undefined });
+  const detail = { ...base, systemAccess: true, manifest: { ...base.manifest, systemAccess: { reason: 'Creates the sample0 interface.' } } };
+  const createBodies: unknown[] = [];
+  fetchRoutes({
+    '/api/v1/addons/sample': detail,
+    '/api/v1/config/zones': { items: [] },
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+    'POST /api/v1/config/addons': (init) => {
+      createBodies.push(JSON.parse(String(init?.body ?? '{}')));
+      return jsonResponse(201, { value: { id: 'org.andaru.sample', enabled: true }, version: '1' });
+    },
+  });
+  render(
+    <MemoryRouter initialEntries={['/system/addons/sample']}>
+      <Routes>
+        <Route
+          path="/system/addons/:slug"
+          element={
+            <AddonDetailScreen
+              api={new ApiClient('csrf-tok')}
+              session={session(['addons.read', 'configuration.read', 'configuration.write'])}
+              onSaved={() => {}}
+              onSessionLost={noopSessionLost}
+            />
+          }
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+
+  expect(await screen.findByText('Creates the sample0 interface.')).toBeInTheDocument();
+  expect(screen.getByText('Runs with system access')).toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText('Auth Key'), 'new-secret');
+  await userEvent.click(screen.getByRole('button', { name: 'Install and save' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Install Sample Add-on' });
+  expect(within(dialog).getByText('Runs with system access')).toBeInTheDocument();
+  expect(within(dialog).queryByText('Creates the sample0 interface.')).not.toBeInTheDocument();
+  expect(createBodies).toHaveLength(0);
+
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(createBodies).toHaveLength(0);
+  await userEvent.click(screen.getByRole('button', { name: 'Install and save' }));
+  await userEvent.click(within(await screen.findByRole('dialog', { name: 'Install Sample Add-on' })).getByRole('button', { name: 'Install and save' }));
+  expect(createBodies).toHaveLength(1);
+});
+
+it('saves an add-on without system access with no confirmation and no mark', async () => {
+  const createBodies: unknown[] = [];
+  fetchRoutes({
+    '/api/v1/addons/sample': makeDetail({ installed: false, saved: undefined }),
+    '/api/v1/config/zones': { items: [] },
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+    'POST /api/v1/config/addons': (init) => {
+      createBodies.push(JSON.parse(String(init?.body ?? '{}')));
+      return jsonResponse(201, { value: { id: 'org.andaru.sample', enabled: true }, version: '1' });
+    },
+  });
+  render(
+    <MemoryRouter initialEntries={['/system/addons/sample']}>
+      <Routes>
+        <Route
+          path="/system/addons/:slug"
+          element={
+            <AddonDetailScreen
+              api={new ApiClient('csrf-tok')}
+              session={session(['addons.read', 'configuration.read', 'configuration.write'])}
+              onSaved={() => {}}
+              onSessionLost={noopSessionLost}
+            />
+          }
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await userEvent.type(await screen.findByLabelText('Auth Key'), 'new-secret');
+  await userEvent.click(screen.getByRole('button', { name: 'Install and save' }));
+  expect(createBodies).toHaveLength(1);
+  expect(screen.queryByText('Runs with system access')).not.toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
