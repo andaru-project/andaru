@@ -662,3 +662,35 @@ func TestAddonsAPIUnstageReferenced(t *testing.T) {
 		}
 	}
 }
+
+// An add-on uninstalled with its settings kept lists as not installed, with its settings, offers no update, and its
+// image can be unstaged.
+func TestAddonsAPIKeptSettings(t *testing.T) {
+	newer := testAPIAddonCatalogImage(t, imageN(1), nil)
+	saved := []byte(`{"schemaVersion":4,"addons":[{"id":"org.andaru.sample","enabled":false,"installed":false,"settings":{"uiHost":"sample.lan"}}]}`)
+	runner := &fakeAddonRunner{}
+	api := newAddonsAPI(addon.NewCatalogSource(newer), fakeSnapshotStore{raw: saved}, "", t.TempDir(), nil, runner, nil)
+	for _, path := range []string{"/api/v1/addons", "/api/v1/addons/sample"} {
+		rec := httptest.NewRecorder()
+		api.ServeHTTP(rec, withActor(httptest.NewRequest(http.MethodGet, path, nil), authz.AddonsRead, authz.ConfigurationRead))
+		var body struct {
+			Items []addonSummary `json:"items"`
+			addonSummary
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); rec.Code != http.StatusOK || err != nil {
+			t.Fatalf("GET %s: %d %s", path, rec.Code, rec.Body)
+		}
+		s := body.addonSummary
+		if len(body.Items) == 1 {
+			s = body.Items[0]
+		}
+		if s.Installed || !s.SettingsKept || s.Saved == nil || s.Saved.Settings["uiHost"] != "sample.lan" || s.Update != nil || s.UnreviewedBusCount != 0 {
+			t.Fatalf("GET %s: %s", path, rec.Body)
+		}
+	}
+	rec := httptest.NewRecorder()
+	api.ServeHTTP(rec, withActor(httptest.NewRequest(http.MethodDelete, "/api/v1/addons/sample/stage", nil), authz.AddonsManage))
+	if rec.Code != http.StatusNoContent || len(runner.calls) != 1 {
+		t.Fatalf("unstage the image of a kept add-on: %d %s %q", rec.Code, rec.Body, runner.calls)
+	}
+}

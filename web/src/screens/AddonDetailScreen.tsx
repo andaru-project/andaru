@@ -38,6 +38,7 @@ import type {
   AddonSavedBusGrants,
   AddonSavedEntry,
   AddonSavedInterface,
+  AddonSettingsChoice,
   PKICertificate,
   SavedObject,
   Session,
@@ -95,11 +96,13 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
       .some((prop) => prop.type === 'certificate-reference');
     const [zonesList, savedObject, certsList] = await Promise.all([
       api.zones(),
-      detail.installed ? api.addonConfig(detail.id) : Promise.resolve(undefined),
+      detail.installed || detail.settingsKept ? api.addonConfig(detail.id) : Promise.resolve(undefined),
       needsCerts ? api.pkiCertificates() : Promise.resolve(undefined),
     ]);
+    // The saved entry is read after the detail: if it was installed or uninstalled in between, it wins.
+    const installed = savedObject ? savedObject.value.installed !== false : detail.installed;
     return {
-      detail,
+      detail: { ...detail, installed, settingsKept: savedObject ? !installed : detail.settingsKept },
       savedObject,
       zones: zonesList.items.map((item) => item.value),
       certificates: certsList?.items.map((item) => item.value) ?? [],
@@ -263,7 +266,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     try {
       if (loaded?.savedObject) {
         await api.replaceAddonConfig(manifest.id, entry, loaded.savedObject.version, reviewing ? update?.manifestDigest : undefined);
-        setSaveNotice(reviewing ? `Saved the update to version ${update?.version}.` : 'Saved add-on configuration.');
+        // A kept entry saved again is installed again, starting from its kept settings.
+        setSaveNotice(reviewing ? `Saved the update to version ${update?.version}.` : loaded.detail.installed ? 'Saved add-on configuration.' : 'Add-on added to saved configuration.');
         setReviewingUpdate(false);
       } else {
         await api.createAddonConfig(entry);
@@ -289,16 +293,16 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     }
   }
 
-  async function confirmUninstall() {
+  async function confirmUninstall(settings: AddonSettingsChoice) {
     if (!loaded?.savedObject || !manifest) return;
     setUninstalling(true);
     setSaveError('');
     setSaveNotice('');
     try {
-      await api.deleteAddonConfig(manifest.id, loaded.savedObject.version);
+      await api.deleteAddonConfig(manifest.id, loaded.savedObject.version, settings);
       setUninstallOpen(false);
       initializedKey.current = '';
-      setSaveNotice('Removed add-on from saved configuration. Open Review and apply to stop and remove it.');
+      setSaveNotice(`Uninstalled the add-on and ${settings === 'keep' ? 'kept' : 'deleted'} its settings. Open Review and apply to stop and remove it.`);
       onSaved();
       await resource.reload();
     } catch (err) {
@@ -718,7 +722,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
         name={detail?.name ?? ''}
         loading={uninstalling}
         onClose={() => setUninstallOpen(false)}
-        onConfirm={() => void confirmUninstall()}
+        onConfirm={(settings) => void confirmUninstall(settings)}
       />
     </Stack>
   );

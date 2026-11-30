@@ -1768,10 +1768,15 @@ export interface AddonSavedBusGrants {
 export interface AddonSavedEntry {
   id: string;
   enabled: boolean;
+  // installed false is an add-on uninstalled with its settings kept; absent is installed.
+  installed?: boolean;
   settings?: Record<string, unknown>;
   interfaces?: AddonSavedInterface[];
   busGrants?: AddonSavedBusGrants;
 }
+
+// AddonSettingsChoice is what uninstalling an add-on does with its settings and secrets.
+export type AddonSettingsChoice = 'keep' | 'delete';
 
 export interface AddonStagedView {
   present: boolean;
@@ -1809,6 +1814,8 @@ export interface AddonSummary {
   catalogImage: string;
   catalogImageTag: string;
   installed: boolean;
+  // settingsKept is an add-on uninstalled with its settings kept: installing it again starts from them.
+  settingsKept?: boolean;
   hasWebUI: boolean;
   hasChangelog: boolean;
   hasIcon: boolean;

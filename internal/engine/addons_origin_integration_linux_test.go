@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/addon"
@@ -184,13 +185,39 @@ func TestConfigAPIAddonsCRUD(t *testing.T) {
 		t.Fatalf("decode updated addon object: %s (%v)", rec.Body.String(), err)
 	}
 
-	// Delete with If-Match
-	req = withActor(httptest.NewRequest(http.MethodDelete, "/api/v1/config/addons/org.andaru.sample", nil), authz.ConfigurationWrite)
-	req.Header.Set("If-Match", `"org.andaru.sample.`+obj.Version+`"`)
+	// Uninstall with If-Match: the client must choose whether the settings stay.
+	uninstall := func(query string) *httptest.ResponseRecorder {
+		req := withActor(httptest.NewRequest(http.MethodDelete, "/api/v1/config/addons/org.andaru.sample"+query, nil), authz.ConfigurationWrite)
+		req.Header.Set("If-Match", `"org.andaru.sample.`+obj.Version+`"`)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	for _, query := range []string{"", "?settings=", "?settings=maybe"} {
+		if rec := uninstall(query); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "settings=keep") {
+			t.Fatalf("DELETE%s = %d: %s", query, rec.Code, rec.Body.String())
+		}
+	}
+	if rec = uninstall("?settings=keep"); rec.Code != http.StatusOK {
+		t.Fatalf("DELETE ?settings=keep = %d: %s", rec.Code, rec.Body.String())
+	}
+	req = withActor(httptest.NewRequest(http.MethodGet, "/api/v1/config/addons/org.andaru.sample", nil), authz.ConfigurationRead)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("DELETE /api/v1/config/addons/org.andaru.sample = %d: %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"installed":false`) || !strings.Contains(rec.Body.String(), `"uiHost":"sample2.lan"`) {
+		t.Fatalf("kept add-on: %d %s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &obj); err != nil {
+		t.Fatal(err)
+	}
+	if rec = uninstall("?settings=delete"); rec.Code != http.StatusOK {
+		t.Fatalf("DELETE ?settings=delete = %d: %s", rec.Code, rec.Body.String())
+	}
+	req = withActor(httptest.NewRequest(http.MethodGet, "/api/v1/config/addons/org.andaru.sample", nil), authz.ConfigurationRead)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("deleted add-on: %d %s", rec.Code, rec.Body.String())
 	}
 }
 

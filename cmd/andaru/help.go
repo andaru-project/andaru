@@ -196,6 +196,7 @@ Commands:
        andaru ctl config list|create COLLECTION
        andaru ctl config get COLLECTION ID
        andaru ctl config replace|delete --version V COLLECTION ID
+       andaru ctl config delete --version V --settings keep|delete addons ID
        andaru ctl config get SINGLETON
        andaru ctl config replace|delete --version V SINGLETON
        andaru ctl config order LIST --version V ID...
@@ -220,6 +221,9 @@ Lists: rules, nat/port-forwards, nat/one-to-one
 Options:
   --version V  the version your last read returned; 0 sets a singleton
                that is not set yet
+  --settings keep|delete
+               uninstalling an add-on: keep its settings and secrets for a
+               later install, or delete them
 
 Example:
   printf '%s\n' '{"name":"lan"}' | sudo andaru ctl config create zones

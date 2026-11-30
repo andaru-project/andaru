@@ -218,6 +218,9 @@ func validatePKI(d *declaration) []FieldError {
 		bad("/management/certificate", "Expected a certificate of this configuration.")
 	}
 	for i := range d.Addons {
+		if !d.Addons[i].installed() {
+			continue // kept settings: an install validates them again
+		}
 		addonSettingStrings(d.Addons[i].Settings, fmt.Sprintf("/addons/%d/settings", i), func(path, id string) {
 			if certificateIDPattern.MatchString(id) && !seen[id] {
 				bad(path, "Expected a certificate of this configuration.")
