@@ -243,30 +243,38 @@ func (s Stager) UnstageDigest(ctx context.Context, imageRef string) error {
 			if err != nil {
 				return err
 			}
-			entry, ok := st.Images[imageRef]
-			if !ok {
-				entry = StagedImage{Digest: imageRef}
+			entry := st.Images[imageRef]
+			entry.Digest = imageRef
+			absent := false
+			if entry.User != "" {
+				u, ok, err := LookupUser(s.Root, entry.Slug)
+				if err != nil && !ok {
+					return err
+				}
+				// Without its user, the image went with the user's home. With it, Podman needs the runtime directory
+				// back that the add-on's service removed when it stopped.
+				absent = !ok
+				if ok {
+					if err := ensureOwnedDir(s.Root+RuntimeDir(entry.Slug), 0o700, u.UID, u.GID); err != nil {
+						return err
+					}
+				}
 			}
-			// A rootless add-on's storage goes with its user below, unless another of its images is left.
-			if _, err := s.podman(ctx, entry.Slug, entry.User, "rmi", imageRef); err != nil {
-				if !imageConfirmedAbsent(ctx, s.run, entry) {
+			if !absent {
+				if _, err := s.podman(ctx, entry.Slug, entry.User, "rmi", imageRef); err != nil && !imageConfirmedAbsent(ctx, s.run, entry) {
 					return fmt.Errorf("remove staged add-on image %s: %w", imageRef, err)
 				}
 			}
 			delete(st.Images, imageRef)
-			if err := writeStagedState(s.StateDir, st); err != nil {
-				return err
-			}
-			if entry.Slug == "" {
-				return nil
-			}
-			for _, other := range st.Images {
-				if other.Slug == entry.Slug {
-					return nil
+			last := entry.Slug != "" && !slices.ContainsFunc(slices.Collect(maps.Values(st.Images)), func(o StagedImage) bool { return o.Slug == entry.Slug })
+			if last {
+				// Before the index forgets the image, so a failure is tried again. shortcut: a stage of the same add-on
+				// pulling right now loses its user and fails; staging it again works.
+				if err := RemoveState(ctx, s.run, s.Root, entry.Slug); err != nil {
+					return err
 				}
 			}
-			// shortcut: a stage of the same add-on pulling right now loses its user and fails; staging it again works.
-			return RemoveState(ctx, s.run, s.Root, entry.Slug)
+			return writeStagedState(s.StateDir, st)
 		})
 	}
 	if s.WithUnstageLock != nil {

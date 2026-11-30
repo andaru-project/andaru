@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -45,8 +44,11 @@ type User struct {
 	SubUID, SubGID int
 }
 
+// errNoRange is a user without its subordinate ranges, which EnsureUser gives it.
+var errNoRange = errors.New("no subordinate range")
+
 // LookupUser finds slug's user in root's /etc/passwd, /etc/subuid and /etc/subgid. A user without both subordinate
-// ranges is an error: it cannot run a container.
+// ranges is found, with an error: it cannot run a container.
 func LookupUser(root, slug string) (User, bool, error) {
 	name := UserName(slug)
 	passwd, err := os.ReadFile(root + "/etc/passwd")
@@ -86,7 +88,7 @@ func LookupUser(root, slug string) (User, bool, error) {
 			}
 		}
 		if *file.start < 0 {
-			return User{}, false, fmt.Errorf("user %s has no subordinate range of %d in %s", name, SubIDCount, file.path)
+			return u, true, fmt.Errorf("user %s has %w of %d in %s", name, errNoRange, SubIDCount, file.path)
 		}
 	}
 	return u, true, nil
@@ -154,17 +156,17 @@ func freeSubIDs(files ...[]byte) int {
 // directory. Callers serialize it: two at once could take the same range.
 func EnsureUser(ctx context.Context, run CommandRunner, root, slug string) (User, error) {
 	u, ok, err := LookupUser(root, slug)
-	if err != nil {
+	if err != nil && !errors.Is(err, errNoRange) {
 		return User{}, err
 	}
 	name := UserName(slug)
 	if !ok {
 		if _, err := run(ctx, useraddPath, "--system", "--user-group", "--home-dir", Home(slug), "--no-create-home", "--shell", "/usr/sbin/nologin", name); err != nil {
-			// A user left without its range by an earlier failure exists already: give it the range.
-			if _, found, _ := LookupUser(root, slug); !found {
-				return User{}, fmt.Errorf("create add-on user %s: %w", name, err)
-			}
+			return User{}, fmt.Errorf("create add-on user %s: %w", name, err)
 		}
+	}
+	// A new user, or one an earlier failure left without its ranges, gets them.
+	if !ok || err != nil {
 		subuid, _ := os.ReadFile(root + "/etc/subuid")
 		subgid, _ := os.ReadFile(root + "/etc/subgid")
 		start := freeSubIDs(subuid, subgid)
@@ -208,17 +210,12 @@ func RemoveState(ctx context.Context, run CommandRunner, root, slug string) erro
 	if !ValidSlug(slug) {
 		return fmt.Errorf("invalid add-on slug %q", slug)
 	}
-	_, ok, err := LookupUser(root, slug)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		// A user without its ranges is still removed.
-		ok = true
-	}
-	if ok {
+	if _, ok, _ := LookupUser(root, slug); ok {
 		if _, err := run(ctx, userdelPath, UserName(slug)); err != nil {
 			return fmt.Errorf("remove add-on user %s: %w", UserName(slug), err)
 		}
 	}
-	return os.RemoveAll(filepath.Join(root+StateRoot, slug))
+	return errors.Join(os.RemoveAll(root+Home(slug)), os.RemoveAll(root+RuntimeDir(slug)))
 }
 
 // podmanArgv is the command running Podman for an add-on: as root for one with system access (user ""), or as the

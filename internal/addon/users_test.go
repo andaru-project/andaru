@@ -282,3 +282,104 @@ func TestUnstageKeepsTheUserWhileAnotherImageIsStaged(t *testing.T) {
 		t.Fatalf("user removed while %s is staged: %q", img(b), calls)
 	}
 }
+
+func TestEnsureUserRepairsAUserWithoutItsRanges(t *testing.T) {
+	root := fakeHost(t)
+	var calls []string
+	run := shadowTools(root, &calls)
+	// useradd ran, usermod did not.
+	if _, err := run(t.Context(), useraddPath, "--system", "--user-group", "--home-dir", Home("web"), "--no-create-home", "--shell", "/usr/sbin/nologin", "andaru-addon-web"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := LookupUser(root, "web"); !ok || err == nil {
+		t.Fatalf("LookupUser without ranges = %v, %v", ok, err)
+	}
+	calls = nil
+	u, err := EnsureUser(t.Context(), run, root, "web")
+	if err != nil || u.SubUID != subIDBase {
+		t.Fatalf("EnsureUser = %+v, %v", u, err)
+	}
+	if len(calls) != 1 || !strings.HasPrefix(calls[0], usermodPath) {
+		t.Fatalf("calls = %q, want usermod only", calls)
+	}
+}
+
+func TestUnstageRetriesRemovingTheAddonsState(t *testing.T) {
+	root := fakeHost(t)
+	stateDir := t.TempDir()
+	var calls []string
+	shadow := shadowTools(root, &calls)
+	if _, err := EnsureUser(t.Context(), shadow, root, "web"); err != nil {
+		t.Fatal(err)
+	}
+	img := "ghcr.io/x/web@sha256:" + strings.Repeat("0", 64)
+	if err := writeStagedState(stateDir, StagedState{Images: map[string]StagedImage{img: {Digest: img, Slug: "web", User: "andaru-addon-web"}}}); err != nil {
+		t.Fatal(err)
+	}
+	userdelFails := true
+	present := true
+	stager := Stager{StateDir: stateDir, Root: root, Run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		switch name {
+		case runuser:
+			// The service removed its runtime directory when it stopped; unstaging gives it back first.
+			if _, err := os.Stat(root + RuntimeDir("web")); err != nil {
+				return nil, err
+			}
+			if args[len(args)-2] == "rmi" {
+				if !present {
+					return nil, errors.New("image not known")
+				}
+				present = false
+			}
+			if args[len(args)-2] == "exists" && !present {
+				return nil, errImageAbsent
+			}
+			return nil, nil
+		case userdelPath:
+			if userdelFails {
+				return nil, errors.New("user is currently used by process 1")
+			}
+		}
+		return shadow(ctx, name, args...)
+	}}
+	if err := stager.UnstageDigest(t.Context(), img); err == nil {
+		t.Fatal("unstage hid the failed user removal")
+	}
+	if st, _ := ReadStagedState(stateDir); len(st.Images) != 1 {
+		t.Fatalf("index forgot the image before the add-on's state went: %+v", st.Images)
+	}
+	userdelFails = false
+	if err := stager.UnstageDigest(t.Context(), img); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if _, ok, _ := LookupUser(root, "web"); ok {
+		t.Fatal("user left behind")
+	}
+	for _, dir := range []string{Home("web"), RuntimeDir("web")} {
+		if _, err := os.Stat(root + dir); !os.IsNotExist(err) {
+			t.Fatalf("%s left behind: %v", dir, err)
+		}
+	}
+	if st, _ := ReadStagedState(stateDir); len(st.Images) != 0 {
+		t.Fatalf("index = %+v", st.Images)
+	}
+}
+
+func TestRemoveAllManagedImagesLeavesUsersImagesToTheirHomes(t *testing.T) {
+	stateDir := t.TempDir()
+	rootImg, userImg := "ghcr.io/x/a@sha256:"+strings.Repeat("1", 64), "ghcr.io/x/b@sha256:"+strings.Repeat("2", 64)
+	if err := writeStagedState(stateDir, StagedState{Images: map[string]StagedImage{
+		rootImg: {Digest: rootImg, Slug: "a"},
+		userImg: {Digest: userImg, Slug: "b", User: "andaru-addon-b"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	var calls []string
+	err := RemoveAllManagedImages(t.Context(), stateDir, func(_ context.Context, name string, args ...string) ([]byte, error) {
+		calls = append(calls, name+" "+strings.Join(args, " "))
+		return nil, nil
+	})
+	if err != nil || !slices.Equal(calls, []string{podmanBinary + " rmi -f " + rootImg}) {
+		t.Fatalf("calls = %q, %v", calls, err)
+	}
+}
