@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { ApiClient, ApiError } from '../api';
-import { checkDdns, ddnsDraftOf, ddnsErrors, ddnsPayload, ddnsSecretNames, isPrivateIPv4, type DdnsDraft } from '../ddnsEdit';
+import { checkDdns, ddnsDraftOf, ddnsErrors, ddnsPayload, ddnsSecretNames, hasUla64, isPrivateIPv4, type DdnsDraft } from '../ddnsEdit';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { setTimeZone } from '../timezone';
@@ -122,6 +122,16 @@ describe('ddnsEdit', () => {
     expect(off.ipv6).toEqual({ publish: false, source: 'host', interfaceId: '::10' });
     const back = draftOf({ ...home, ipv6: off.ipv6 });
     expect(back.ipv6).toMatchObject({ source: 'host', interfaceId: '::10' });
+  });
+
+  // A split-horizon entry asks for the segment's unique local /64; only a host source sends the choice.
+  it('round-trips a host source asking for the unique local address', () => {
+    const split: DdnsEntry = { ...home, ipv6: { ...home.ipv6, ula: true } };
+    expect(ddnsPayload(draftOf(split), split).ipv6).toEqual({ publish: true, source: 'host', segment: 'seg_lan', interfaceId: '::10', ula: true });
+    const check = ddnsPayload({ ...draftOf(split), ipv6: { ...draftOf(split).ipv6, source: 'check' } }, split);
+    expect(check.ipv6).not.toHaveProperty('ula');
+    expect(hasUla64({ ...lan, addressing: { ...lan.addressing, ipv6: { mode: 'delegated', addresses: ['fd00:1::1/64'] } } })).toBe(true);
+    expect(hasUla64({ ...lan, addressing: { ...lan.addressing, ipv6: { mode: 'static', addresses: ['2001:db8::1/64', 'fc00::1/64', 'fd::1/64'] } } })).toBe(false);
   });
 
   // Trimmed: a pasted token's stray space would fail authentication with no sign of why.
@@ -405,6 +415,8 @@ describe('DdnsScreen', () => {
     expect(screen.getByText(/Plain http: anyone on the path/)).toBeInTheDocument();
     fireEvent.change(screen.getAllByLabelText('Source')[1], { target: { value: 'host' } });
     expect(screen.getByLabelText(/^Interface ID/)).toBeInTheDocument();
+    // The LAN has no unique local /64, so there is no address to choose between.
+    expect(screen.queryByRole('switch', { name: /unique local/ })).not.toBeInTheDocument();
     fireEvent.change(screen.getAllByLabelText('Source')[1], { target: { value: 'check' } });
     fireEvent.change(screen.getAllByLabelText('Service')[1], { target: { value: 'url' } });
     fireEvent.change(screen.getByLabelText(/^Service URL/), { target: { value: 'https://api64.ipify.org' } });
@@ -449,6 +461,24 @@ describe('DdnsScreen', () => {
     fireEvent.click(save);
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect((bodies[1] as DdnsEntry).secrets).toEqual({ apiToken: { secret: 'ddns_apiToken_0a1b2c', set: 'new-token', expectedVersion: '2' } });
+  });
+
+  it('offers the unique local address only on a segment with a static one, and sends the choice', async () => {
+    const bodies: DdnsEntry[] = [];
+    const ulaLan: Segment = { ...lan, addressing: { ...lan.addressing, ipv6: { mode: 'delegated', addresses: ['fd00:9::1/64'] } } };
+    routes({
+      '/api/v1/config': { ...snapshot, value: { ...snapshot.value, segments: [wan, ulaLan, guest] } },
+      'PUT /api/v1/config/ddns/ddn_1': (init: RequestInit | undefined) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Validation failed.', details: [{ path: '/ddns/0/ipv6/ula', message: 'Expected a segment with a static unique local /64, in fd00::/8.' }] } });
+      },
+    });
+    renderDdns();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit home' }));
+    fireEvent.click(await screen.findByRole('switch', { name: /Publish the unique local address/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save entry' }));
+    expect(await screen.findByText('Expected a segment with a static unique local /64, in fd00::/8.')).toBeInTheDocument();
+    expect(bodies[0].ipv6).toEqual({ publish: true, source: 'host', segment: 'seg_lan', interfaceId: '::10', ula: true });
   });
 
   it('is read-only without write', async () => {

@@ -38,6 +38,7 @@ export interface DdnsFamilyDraft {
   check: DdnsCheck;
   checkUrl: string;
   interfaceId: string;
+  ula: boolean;
 }
 
 export interface DdnsHeaderDraft {
@@ -80,6 +81,10 @@ export interface DdnsDraft {
 // An IPv4 uplink, as the engine judges one: a gateway, DHCPv4 or PPPoE.
 export const isIpv4Uplink = isUpnpExternal;
 
+// A segment with a static unique local /64 (fd00::/8), which a host source may publish for a split-horizon zone.
+export const hasUla64 = (segment: Segment | undefined) =>
+  (segment?.addressing.ipv6.addresses ?? []).some((a) => /^fd[0-9a-f]{2}:/i.test(a) && a.endsWith('/64'));
+
 // A segment a host source may name: no uplink of either family, with a delegated prefix or a static IPv6 /64.
 export function isHostSegment(segment: Segment, links: Links): boolean {
   const v6 = segment.addressing.ipv6;
@@ -94,7 +99,7 @@ export const isPrivateIPv4 = (address: string) => privateIPv4.some((n) => ipv4Ne
 const presets = new Set(['dyndns', 'noip']);
 
 function familyDraft(family: DdnsFamily | undefined, segment: string, publish: boolean): DdnsFamilyDraft {
-  if (!family) return { publish, source: 'interface', segment, check: 'builtin', checkUrl: '', interfaceId: '' };
+  if (!family) return { publish, source: 'interface', segment, check: 'builtin', checkUrl: '', interfaceId: '', ula: false };
   const service = family.service ?? '';
   return {
     publish: family.publish,
@@ -103,6 +108,7 @@ function familyDraft(family: DdnsFamily | undefined, segment: string, publish: b
     check: !service ? 'builtin' : presets.has(service) ? (service as DdnsCheck) : 'url',
     checkUrl: presets.has(service) ? '' : service,
     interfaceId: family.interfaceId ?? '',
+    ula: family.ula ?? false,
   };
 }
 
@@ -174,6 +180,7 @@ function familyPayload(f: DdnsFamilyDraft): DdnsFamily {
   const service = f.check === 'url' ? f.checkUrl.trim() : f.check;
   if (f.source === 'check' && f.check !== 'builtin' && service) out.service = service;
   if (f.source === 'host' && f.interfaceId.trim()) out.interfaceId = f.interfaceId.trim();
+  if (f.source === 'host' && f.ula) out.ula = true;
   return out;
 }
 
@@ -284,7 +291,7 @@ export function checkDdns(d: DdnsDraft, saved?: DdnsEntry): Map<string, string> 
   return found;
 }
 
-const fields = /^(name|description|enabled|provider|hostname|forceAfter|ipv[46]\/(?:publish|source|segment|service|interfaceId)|settings\/(?:method|url|headers|body|auth|username|requests|success|allowPrivateAddress|allowInsecureHttp|server|port|zone|keyName|algorithm|ttl|proxied)|secrets\/[A-Za-z][A-Za-z0-9]*)(?:\/|$)/;
+const fields = /^(name|description|enabled|provider|hostname|forceAfter|ipv[46]\/(?:publish|source|segment|service|interfaceId|ula)|settings\/(?:method|url|headers|body|auth|username|requests|success|allowPrivateAddress|allowInsecureHttp|server|port|zone|keyName|algorithm|ttl|proxied)|secrets\/[A-Za-z][A-Za-z0-9]*)(?:\/|$)/;
 
 // ddnsErrors maps the engine's refusals onto the form's fields. An entry's own write answers paths below it
 // (/ipv4/segment); its validation names the collection (/ddns/0/ipv4/segment), and another entry's refusal, at

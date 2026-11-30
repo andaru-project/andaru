@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -53,6 +54,17 @@ func TestDDNSAccepted(t *testing.T) {
 	accepted(t, ddnsFixture(t, map[string]any{"ipv6": map[string]any{"publish": true, "source": "check", "segment": wanSeg, "service": "https://api64.ipify.org"}}))
 	accepted(t, ddnsFixture(t, map[string]any{"ipv6": map[string]any{"publish": true, "source": "check", "segment": wanSeg}}))
 	accepted(t, ddnsFixture(t, map[string]any{"provider": "duckdns", "hostname": "home.duckdns.org", "secrets": map[string]any{"token": map[string]any{"secret": "d"}}}))
+	// A host source may ask for a static unique local /64 beside the delegated prefix, for a split-horizon zone.
+	d := ddnsFixture(t, map[string]any{"ipv6": map[string]any{"publish": true, "source": "host", "segment": lanSeg, "interfaceId": "::10", "ula": true}})
+	d["segments"].([]any)[1].(map[string]any)["addressing"].(map[string]any)["ipv6"].(map[string]any)["addresses"] = []any{"fd00:1::1/64"}
+	got = accepted(t, d)
+	if !got.DDNS[0].IPv6.ULA || fmt.Sprint(ddnsStatic64(got.Segments[1])) != "[fd00:1::/64]" {
+		t.Fatalf("ULA entry %+v, /64s %v", got.DDNS[0].IPv6, ddnsStatic64(got.Segments[1]))
+	}
+	// The engine's view carries the choice and the static /64 beside the delegated prefix.
+	if e := ddnsEntriesOf(&savedState{Config: got}); !e[0].IPv6.ULA || !e[0].IPv6.Delegated || fmt.Sprint(e[0].IPv6.Static64) != "[fd00:1::/64]" {
+		t.Fatalf("engine view %+v", e[0].IPv6)
+	}
 }
 
 func TestDDNSValidation(t *testing.T) {
@@ -77,6 +89,8 @@ func TestDDNSValidation(t *testing.T) {
 		"ipv6 check over http":    {map[string]any{"ipv6": map[string]any{"publish": true, "source": "check", "segment": wanSeg, "service": "http://ip.example"}}, p + "/ipv6/service"},
 		"ipv6 check from the lan": {map[string]any{"ipv6": map[string]any{"publish": true, "source": "check", "segment": lanSeg}}, p + "/ipv6/segment"},
 		"unknown preset":          {map[string]any{"ipv4": map[string]any{"publish": true, "source": "check", "segment": wanSeg, "service": "ipify"}}, p + "/ipv4/service"},
+		"ula on a check":          {map[string]any{"ipv6": map[string]any{"publish": true, "source": "check", "segment": wanSeg, "ula": true}}, p + "/ipv6/ula"},
+		"ula without a ULA /64":   {map[string]any{"ipv6": map[string]any{"publish": true, "source": "host", "segment": lanSeg, "interfaceId": "::10", "ula": true}}, p + "/ipv6/ula"},
 		"ipv6 service on host":    {map[string]any{"ipv6": map[string]any{"publish": true, "source": "host", "segment": lanSeg, "interfaceId": "::10", "service": "noip"}}, p + "/ipv6/service"},
 		"bad hostname":            {map[string]any{"hostname": "Home.Example.com"}, p + "/hostname"},
 		"duckdns elsewhere":       {map[string]any{"provider": "duckdns", "hostname": "home.example.com", "secrets": map[string]any{"token": map[string]any{"secret": "d"}}}, p + "/hostname"},

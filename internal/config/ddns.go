@@ -42,6 +42,8 @@ type ddnsFamily struct {
 	Segment     string `json:"segment,omitempty"`
 	Service     string `json:"service,omitempty"`
 	InterfaceID string `json:"interfaceId,omitempty"`
+	// ULA asks a host source for the segment's unique local /64 instead of a global one, for a split-horizon zone.
+	ULA bool `json:"ula,omitempty"`
 }
 
 // ddnsSecretsOf are each provider's required secrets; Custom's depend on its authentication.
@@ -91,10 +93,10 @@ func ipv6Uplink(s segment) bool {
 	return v6.Gateway != "" || v6.Mode == "dhcp6" || v6.Mode == "slaac"
 }
 
-// ddnsStatic64 are a segment's static IPv6 /64 networks.
+// ddnsStatic64 are a segment's static IPv6 /64 networks, of static addressing or beside a delegated prefix.
 func ddnsStatic64(s segment) []netip.Prefix {
 	var out []netip.Prefix
-	if s.Addressing.IPv6.Mode != "static" {
+	if m := s.Addressing.IPv6.Mode; m != "static" && m != "delegated" {
 		return nil
 	}
 	for _, a := range s.Addressing.IPv6.Addresses {
@@ -176,6 +178,8 @@ func validateDDNS(d *declaration) []FieldError {
 				bad(fp+"/service", "Only a check source asks a service.")
 			case f.family.Source != "host" && f.family.InterfaceID != "":
 				bad(fp+"/interfaceId", "Only a host source has an interface ID.")
+			case f.family.Source != "host" && f.family.ULA:
+				bad(fp+"/ula", "Only a host source publishes a segment's unique local /64.")
 			case f.family.Source == "host":
 				if _, ok := ddnsInterfaceID(f.family.InterfaceID); !ok {
 					bad(fp+"/interfaceId", "Expected a 64-bit interface ID, such as ::10.")
@@ -184,6 +188,8 @@ func validateDDNS(d *declaration) []FieldError {
 					bad(fp+"/segment", "Expected a LAN segment: a host source names a host behind the box.")
 				} else if s.Addressing.IPv6.Mode != "delegated" && len(ddnsStatic64(s)) == 0 {
 					bad(fp+"/segment", "Expected a segment with a /64: a delegated prefix, or a static IPv6 /64.")
+				} else if f.family.ULA && !slices.ContainsFunc(ddnsStatic64(s), func(p netip.Prefix) bool { return ddns.ULA.Contains(p.Addr()) }) {
+					bad(fp+"/ula", "Expected a segment with a static unique local /64, in fd00::/8.")
 				}
 			case f.name == "ipv4" && !ipv4Uplink(d, s):
 				bad(fp+"/segment", "Expected an IPv4 uplink: a segment with an IPv4 gateway, DHCPv4 or a PPPoE link.")
@@ -279,6 +285,7 @@ type DDNSEntry struct {
 type DDNSFamily struct {
 	Publish                        bool
 	Source, Service, InterfaceID   string
+	ULA                            bool
 	Segment                        string
 	LinkID, LinkKind, PermanentMAC string
 	Delegated                      bool
@@ -306,7 +313,7 @@ func ddnsEntriesOf(state *savedState) []DDNSEntry {
 		links[l.ID] = l
 	}
 	family := func(f ddnsFamily) DDNSFamily {
-		out := DDNSFamily{Publish: f.Publish, Source: f.Source, Service: f.Service, InterfaceID: f.InterfaceID, Segment: f.Segment}
+		out := DDNSFamily{Publish: f.Publish, Source: f.Source, Service: f.Service, InterfaceID: f.InterfaceID, ULA: f.ULA, Segment: f.Segment}
 		if s, ok := segments[f.Segment]; ok {
 			l := links[s.Link]
 			out.LinkID, out.LinkKind, out.PermanentMAC = l.ID, l.Kind, l.PermanentMAC

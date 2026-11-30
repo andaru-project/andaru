@@ -5,7 +5,7 @@ import {
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, reportError, saveFailure } from '../api';
 import {
-  checkDdns, ddnsDraftOf, ddnsErrors, ddnsPayload, ddnsProviderLabel, ddnsProviders, ddnsSecretLabels, ddnsSecretNames, ddnsTtlMin, isHostSegment, isIpv4Uplink,
+  checkDdns, ddnsDraftOf, ddnsErrors, ddnsPayload, ddnsProviderLabel, ddnsProviders, ddnsSecretLabels, ddnsSecretNames, ddnsTtlMin, hasUla64, isHostSegment, isIpv4Uplink,
   isPrivateIPv4, newDdnsHeader, own, type DdnsCheck, type DdnsDraft, type DdnsFamilyDraft,
 } from '../ddnsEdit';
 import { formatTimestamp, useTimeZone } from '../timezone';
@@ -357,6 +357,10 @@ function DdnsEditor({ api, saved, snapshot, index, liveLinks, onClose, onSaved, 
               {f.source === 'host' && (
                 <TextInput label="Interface ID" description="The host's last 64 bits, added to the segment's prefix." classNames={mono} placeholder="::10"
                   value={f.interfaceId} error={err(`${key}/interfaceId`)} onChange={(e) => setFamily(key, { interfaceId: e.currentTarget.value })} />
+              )}
+              {f.source === 'host' && (f.ula || hasUla64(segments.find((s) => s.id === f.segment))) && (
+                <Switch label="Publish the unique local address" description="For a DNS zone only your network sees."
+                  checked={f.ula} error={err(`${key}/ula`)} onChange={(e) => setFamily(key, { ula: e.currentTarget.checked })} />
               )}
               {f.source === 'check' && (
                 <>
