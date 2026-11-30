@@ -60,7 +60,7 @@ func scriptFixtureWith(t *testing.T, settings string, script func(string, addons
 			"segments": [{"id":"seg_lan","link":"lnk_lan","zone":"zon_lan","addressing":{"ipv4":{"mode":"static","addresses":["10.0.0.1/24"]},"ipv6":{"mode":"none"}}}],
 			"zones": [{"id":"zon_lan"}],
 			"management": {"segment":"seg_lan"},
-			"addons": [{"id":"org.andaru.proxy","enabled":true,`+settings+`,
+			"addons": [{"id":"org.andaru.proxy","enabled":true,` + settings + `,
 				"busGrants":{"publish":{"notification/addon.proxy":"granted"},"subscribe":{"config/head":"granted"}},
 				"ports":[{"name":"web","protocol":"tcp","port":8080,"listen":["10.0.0.1"]}]}]
 		}`),

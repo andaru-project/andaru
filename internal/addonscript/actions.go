@@ -46,7 +46,9 @@ type Host struct {
 // them, and its error says which it was.
 func (h Host) Act(ctx context.Context, slug string, sockets []string, actions []Action) error {
 	if h.Dial == nil {
-		h.Dial = func(_ context.Context, slug, name string) (net.Conn, error) { return dialSocket(addon.RuntimeDir(slug), name) }
+		h.Dial = func(_ context.Context, slug, name string) (net.Conn, error) {
+			return dialSocket(addon.RuntimeDir(slug), name)
+		}
 	}
 	if h.Signal == nil {
 		h.Signal = signalAddon
