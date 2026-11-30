@@ -149,12 +149,7 @@ func TestRenderRootlessAddonReload(t *testing.T) {
 	if !res.Realizable {
 		t.Fatalf("findings: %+v", res.Findings)
 	}
-	var svc string
-	for _, f := range res.Files {
-		if f.Path == "/run/systemd/system/andaru-addon-proxy.service" {
-			svc = f.Content
-		}
-	}
+	svc := fileEnding(t, res, "/andaru-addon-proxy.service").Content
 	want := "ExecStop=/usr/bin/podman --cgroup-manager=cgroupfs stop --ignore --time=3 andaru-addon-proxy\n" +
 		"ExecReload=/usr/bin/podman --cgroup-manager=cgroupfs kill --signal=HUP andaru-addon-proxy\n"
 	if !strings.Contains(svc, want) {

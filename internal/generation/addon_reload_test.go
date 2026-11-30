@@ -44,6 +44,7 @@ type reloadRealizer struct {
 	mu          sync.Mutex
 	cmds        []string
 	failReloads int
+	unhealthy   bool
 }
 
 func newReloadRealizer(t *testing.T) *reloadRealizer {
@@ -70,7 +71,14 @@ func newReloadRealizer(t *testing.T) *reloadRealizer {
 		StateDir: dir, Root: root, Now: time.Now, VerifyWait: 250 * time.Millisecond, Poll: 25 * time.Millisecond, LockWait: time.Second,
 		Chown:     func(string, int, int) error { return nil },
 		fchown:    func(string, int, int) error { return nil },
-		HealthGet: func(context.Context, string) (int, error) { return 200, nil },
+		HealthGet: func(context.Context, string) (int, error) {
+			rr.mu.Lock()
+			defer rr.mu.Unlock()
+			if rr.unhealthy {
+				return 503, nil
+			}
+			return 200, nil
+		},
 		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
 			rr.mu.Lock()
 			defer rr.mu.Unlock()
@@ -147,7 +155,8 @@ func TestAddonSettingsReload(t *testing.T) {
 
 	// The second reload fails too: the add-on restarts on the previous settings.
 	cmds = rr.apply(t, reloadGeneration(t, rr.StateDir, "[4]", "A=1\n", true), -1, true)
-	second := slices.Index(cmds, reloadCmd) + 1 + slices.Index(cmds[slices.Index(cmds, reloadCmd)+1:], reloadCmd)
+	first := slices.Index(cmds, reloadCmd)
+	second := first + 1 + slices.Index(cmds[first+1:], reloadCmd)
 	if count(cmds, reloadCmd) != 2 || !slices.Contains(cmds[second:], reloadStop) || !slices.Contains(cmds[second:], reloadStart) || settings() != "[2]" {
 		t.Fatalf("failed second reload: %q, settings %q", cmds, settings())
 	}
@@ -179,7 +188,7 @@ func TestAddonSettingsRecreate(t *testing.T) {
 func TestAddonInterruptedReload(t *testing.T) {
 	rr := newReloadRealizer(t)
 	rr.apply(t, reloadGeneration(t, rr.StateDir, "[1]", "A=1\n", true), 0, false)
-	if err := os.WriteFile(rr.Root+addonStampPath("proxy"), []byte(addonReloading), 0o600); err != nil {
+	if err := os.WriteFile(rr.Root+addonStampPath("proxy"), []byte(addonReloading+"0123"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cmds := rr.apply(t, reloadGeneration(t, rr.StateDir, "[2]", "A=1\n", true), -1, false)
@@ -196,6 +205,13 @@ func TestAddonSettingsKeepTheirDirectorysOwner(t *testing.T) {
 	if err := os.MkdirAll(root+"/run/andaru-addons/proxy/settings", 0o700); err != nil {
 		t.Fatal(err)
 	}
+	uid, gid := os.Geteuid(), os.Getegid()
+	if uid == 0 {
+		uid, gid = 4242, 4343
+		if err := os.Chown(root+"/run/andaru-addons/proxy/settings", uid, gid); err != nil {
+			t.Fatal(err)
+		}
+	}
 	var owners []string
 	r := Realizer{Root: root, fchown: func(name string, uid, gid int) error {
 		owners = append(owners, filepath.Base(filepath.Dir(name))+":"+strconv.Itoa(uid)+":"+strconv.Itoa(gid))
@@ -204,8 +220,114 @@ func TestAddonSettingsKeepTheirDirectorysOwner(t *testing.T) {
 	if err := r.placeAddonFile(placed{path: reloadRoutes, mode: 0o400, data: []byte("[1]")}, false); err != nil {
 		t.Fatal(err)
 	}
-	want := "settings:" + strconv.Itoa(os.Geteuid()) + ":" + strconv.Itoa(os.Getegid())
+	want := "settings:" + strconv.Itoa(uid) + ":" + strconv.Itoa(gid)
 	if len(owners) != 1 || owners[0] != want {
 		t.Fatalf("owners %q, want %q", owners, want)
+	}
+}
+
+// A reload that succeeded is undone by another when the apply fails later; if that one fails, the add-on restarts.
+func TestAddonReloadUndoneByRestart(t *testing.T) {
+	rr := newReloadRealizer(t)
+	rr.apply(t, reloadGeneration(t, rr.StateDir, "[1]", "A=1\n", true), 0, false)
+	id := reloadGeneration(t, rr.StateDir, "[2]", "A=1\n", true)
+	rr.mu.Lock()
+	rr.cmds, rr.unhealthy = nil, true
+	rr.mu.Unlock()
+	// The apply's reload succeeds and its health check fails; the rollback's reload then fails.
+	rr.Run = func(run func(context.Context, string, ...string) ([]byte, error)) func(context.Context, string, ...string) ([]byte, error) {
+		return func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			cmd := filepath.Base(name) + " " + strings.Join(args, " ")
+			rr.mu.Lock()
+			if cmd == reloadCmd && count(rr.cmds, reloadCmd) == 1 {
+				rr.failReloads = 1
+			}
+			rr.mu.Unlock()
+			return run(ctx, name, args...)
+		}
+	}(rr.Run)
+	if err := rr.Activate(t.Context(), id); err == nil {
+		t.Fatal("unhealthy change activated")
+	}
+	rr.mu.Lock()
+	cmds := slices.Clone(rr.cmds)
+	rr.mu.Unlock()
+	second := slices.Index(cmds, reloadCmd) + 1 + slices.Index(cmds[slices.Index(cmds, reloadCmd)+1:], reloadCmd)
+	if count(cmds, reloadCmd) != 2 || !slices.Contains(cmds[second:], reloadStop) || !slices.Contains(cmds[second:], reloadStart) {
+		t.Fatalf("failed rollback reload: %q", cmds)
+	}
+}
+
+// An add-on that last ran on files other than those being replaced, as after an interrupted apply that fell back to
+// another generation, restarts: a reload would keep its other units' state.
+func TestAddonReloadNeedsTheFilesItRan(t *testing.T) {
+	rr := newReloadRealizer(t)
+	rr.apply(t, reloadGeneration(t, rr.StateDir, "[1]", "A=1\n", true), 0, false)
+	if err := os.WriteFile(rr.Root+addonStampPath("proxy"), []byte("0123"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmds := rr.apply(t, reloadGeneration(t, rr.StateDir, "[2]", "A=1\n", true), 0, false)
+	if slices.Contains(cmds, reloadCmd) || !slices.Contains(cmds, reloadStop) {
+		t.Fatalf("stale stamp: %q", cmds)
+	}
+}
+
+// Safe mode or the settings hold keeps add-ons off: a settings change stops the add-on, with no reload.
+func TestAddonHeldIsNotReloaded(t *testing.T) {
+	rr := newReloadRealizer(t)
+	rr.apply(t, reloadGeneration(t, rr.StateDir, "[1]", "A=1\n", true), 0, false)
+	if err := os.WriteFile(filepath.Join(rr.StateDir, SafeModeNextFile), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmds := rr.apply(t, reloadGeneration(t, rr.StateDir, "[2]", "A=1\n", true), 0, false)
+	if slices.Contains(cmds, reloadCmd) || !slices.Contains(cmds, reloadStop) || slices.Contains(cmds, reloadStart) {
+		t.Fatalf("held: %q", cmds)
+	}
+}
+
+// A rollback at the confirmation deadline reloads the previous settings, and restarts the add-on if that fails.
+func TestAddonReloadAtTheDeadline(t *testing.T) {
+	for _, fails := range []int{0, 1} {
+		rr := newReloadRealizer(t)
+		rr.apply(t, reloadGeneration(t, rr.StateDir, "[1]", "A=1\n", true), 0, false)
+		id := reloadGeneration(t, rr.StateDir, "[2]", "A=1\n", true)
+		if err := rr.Activate(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+		rr.mu.Lock()
+		rr.cmds, rr.failReloads = nil, fails
+		rr.mu.Unlock()
+		rr.Now = func() time.Time { return time.Now().Add(time.Hour) }
+		if err := rr.Rollback(t.Context(), id, "deadline"); err != nil {
+			t.Fatalf("Rollback: %v", err)
+		}
+		rr.mu.Lock()
+		cmds := slices.Clone(rr.cmds)
+		rr.mu.Unlock()
+		if count(cmds, reloadCmd) != 1 || slices.Contains(cmds, reloadStop) != (fails == 1) {
+			t.Errorf("fails %d: %q", fails, cmds)
+		}
+		if data, _ := os.ReadFile(rr.Root + reloadRoutes); string(data) != "[1]" {
+			t.Errorf("fails %d: settings %q", fails, data)
+		}
+	}
+}
+
+// Once its new settings are in place, the add-on may read them before it is reloaded (a crash restarts it), so an
+// apply that fails before the reload still reloads the previous settings.
+func TestAddonReloadDueOncePlaced(t *testing.T) {
+	rr := newReloadRealizer(t)
+	rr.apply(t, reloadGeneration(t, rr.StateDir, "[1]", "A=1\n", true), 0, false)
+	failed := false
+	rr.failAt = func(step string) error {
+		if step == "place:remove" && !failed {
+			failed = true
+			return errors.New("interrupted")
+		}
+		return nil
+	}
+	cmds := rr.apply(t, reloadGeneration(t, rr.StateDir, "[2]", "A=1\n", true), 0, true)
+	if count(cmds, reloadCmd) != 1 || slices.Contains(cmds, reloadStop) {
+		t.Fatalf("rollback after placing: %q", cmds)
 	}
 }

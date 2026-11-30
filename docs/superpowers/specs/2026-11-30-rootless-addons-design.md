@@ -226,8 +226,10 @@ manifest declares no reload command, and nothing is run in the container.
 - **Until the script runtime** (slice 3, the smallest step the scripts allow): the reload sends `SIGHUP` to the
   container's main process, the scripts' `signal` action. The service's `ExecReload=` runs
   `podman --cgroup-manager=cgroupfs kill --signal=HUP andaru-addon-<slug>` as the add-on's user, as `ExecStop=` runs
-  `podman stop`, and Andaru runs `systemctl reload`. A reload fails when the signal cannot be delivered. The script
-  runtime replaces this one step, the reload itself; the rest of this section stays.
+  `podman stop`. Andaru runs `systemctl try-reload-or-restart`, which reloads a running add-on and leaves a stopped one
+  alone. A reload fails when the signal cannot be delivered. The add-on must reload on `SIGHUP`: one that dies of it
+  fails the apply's verification instead. The script runtime replaces this one step, the reload itself; the rest of
+  this section stays.
 - **On apply,** Andaru compares the add-on's files in the new generation with those it last started or reloaded it on.
   - If only the settings files differ, it writes them and reloads the add-on. The settings sit in a directory mount, so
     the running container sees them. A changed file keeps the settings directory's owner and SELinux label, which Podman
@@ -241,10 +243,12 @@ manifest declares no reload command, and nothing is run in the container.
     the same steps with the previous units. In the lab (slice 2), a `daemon-reload` while the socket unit ran kept the old
     port open although its file named a new one. Every changed add-on that does not reload stops before the reload.
 - **A failed reload** fails the apply. The apply's rollback restores the previous settings files and reloads again, so the
-  add-on stays on its last good settings. A failed second reload restarts the add-on on the previous generation.
-  - **Interruption:** the add-on is marked as reloading before the reload. If Andaru stops before it records the
-    outcome, the next apply or rollback treats the mark as a failed reload: it reloads again, and restarts the add-on if
-    that fails.
+  add-on stays on its last good settings. A failed second reload restarts the add-on on the previous generation. So
+  does any failed reload while a rollback restores the previous files, such as after an apply whose reload succeeded
+  but whose verification failed.
+  - **Interruption:** the add-on is marked as due a reload when its new settings files are written, since it may read
+    them before the reload (a crash restarts it). The mark stays until a reload succeeds. If Andaru stops before then,
+    the next rollback reloads it, or restarts it if that fails.
 - **The certificate swap** keeps working as before: renewals arrive on the bus, and the add-on swaps them live.
 
 ## HAProxy
