@@ -57,6 +57,19 @@ func TestNftScriptIsValid(t *testing.T) {
 			t.Fatalf("%s: nft refused the script: %s\n%s", name, out, f.Content)
 		}
 	}
+	// A rootless add-on's rules, with those of its inherited UDP sockets.
+	for _, f := range portsFixture(t, testPorts).Files {
+		if f.Path != nftPath {
+			continue
+		}
+		script := filepath.Join(t.TempDir(), "andaru.nft")
+		if err := os.WriteFile(script, []byte(f.Content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command("nft", "-c", "-f", script).CombinedOutput(); err != nil {
+			t.Fatalf("add-on ports: nft refused the script: %s\n%s", out, f.Content)
+		}
+	}
 }
 
 // Without a management segment the filter is off: the files are exactly today's and nothing forwards.
