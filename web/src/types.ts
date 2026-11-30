@@ -397,7 +397,7 @@ export type DdnsSource = 'interface' | 'check' | 'host';
 
 // A family's source: an uplink's own address (interface), what a check service sees over it (check), or a LAN
 // segment's /64 with interfaceId (host, IPv6 only; ula asks for its static unique local /64 instead of a global one).
-// service is left out for the built-in list.
+// service names a check preset (ipify when left out) or an https URL.
 export interface DdnsFamily {
   publish: boolean;
   source?: DdnsSource;
