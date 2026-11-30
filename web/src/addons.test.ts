@@ -1,0 +1,139 @@
+import { expect, it } from 'vitest';
+import {
+  buildSettingsPayload,
+  deprecationLabel,
+  errorsFollowingRows,
+  isNewErrors,
+  initialPropertyDraft,
+  newRowDraft,
+  propertyVisible,
+  referenceOptions,
+  settingsErrorPointer,
+  type AddonRowDraft,
+} from './addons';
+import { listProperties, listSettings } from './test/addonLists';
+
+const rowsOf = (values: Record<string, unknown>, name: string) => values[name] as AddonRowDraft[];
+const items = (name: string) => listProperties.find((p) => p.name === name)?.items ?? [];
+
+it('sends saved lists, references, text and nested rows back unchanged', () => {
+  const draft = initialPropertyDraft(listProperties, structuredClone(listSettings));
+  const { settings, clientErrors } = buildSettingsPayload(listProperties, draft);
+  expect(clientErrors.size).toBe(0);
+  expect(settings).toEqual(listSettings);
+});
+
+it('gives a new row its defaults, and leaves out an empty list', () => {
+  const draft = initialPropertyDraft(listProperties, undefined);
+  expect(rowsOf(draft.values, 'frontends')).toEqual([]);
+  draft.values.frontends = [newRowDraft(items('frontends'))];
+  const row = rowsOf(draft.values, 'frontends')[0];
+  expect(row.values).toMatchObject({ name: '', type: ['http'], shared: false, binds: [] });
+  row.values.name = 'web';
+  const { settings } = buildSettingsPayload(listProperties, draft);
+  expect(settings).toEqual({ frontends: [{ name: 'web', type: ['http'], shared: false }], timeoutClient: 30 });
+});
+
+it('drops a value that its condition hides, and keeps it in the draft', () => {
+  const draft = initialPropertyDraft(listProperties, structuredClone(listSettings));
+  const web = rowsOf(draft.values, 'frontends')[0];
+  web.values.shared = true;
+  const { settings } = buildSettingsPayload(listProperties, draft);
+  const sent = (settings?.frontends as Array<Record<string, unknown>>)[0];
+  expect(sent).not.toHaveProperty('hsts');
+  expect(sent).not.toHaveProperty('defaultBackend');
+  expect(web.values.hsts).toBe(true);
+});
+
+it('holds visibleWhen against siblings: one condition, or all of a list', () => {
+  const frontend = items('frontends');
+  const hsts = frontend.find((p) => p.name === 'hsts')!;
+  const backend = frontend.find((p) => p.name === 'defaultBackend')!;
+  expect(propertyVisible(hsts, { type: ['https'], shared: false })).toBe(true);
+  expect(propertyVisible(hsts, { type: ['https'], shared: true })).toBe(false);
+  expect(propertyVisible(hsts, { type: ['http'], shared: false })).toBe(false);
+  expect(propertyVisible(backend, {})).toBe(true);
+  expect(propertyVisible(backend, { shared: true })).toBe(false);
+});
+
+it('reports a bad number inside a nested row at its JSON Pointer', () => {
+  const draft = initialPropertyDraft(listProperties, structuredClone(listSettings));
+  rowsOf(rowsOf(draft.values, 'backends')[0].values, 'servers')[1].values.port = '80x';
+  const { clientErrors } = buildSettingsPayload(listProperties, draft);
+  expect([...clientErrors.keys()]).toEqual(['/backends/0/servers/1/port']);
+});
+
+it('offers the keys of the referenced list, unsaved rows too, narrowed by where', () => {
+  const draft = initialPropertyDraft(listProperties, structuredClone(listSettings));
+  const added = newRowDraft(items('backends'));
+  added.values.name = 'fresh';
+  rowsOf(draft.values, 'backends').push(added);
+  const frontendRef = items('frontends').find((p) => p.name === 'defaultBackend')!;
+  expect(referenceOptions(frontendRef, listProperties, draft.values)).toEqual(['app', 'fresh']);
+  const ruleRef = items('httpRules').find((p) => p.name === 'frontend')!;
+  expect(referenceOptions(ruleRef, listProperties, draft.values)).toEqual(['web']);
+});
+
+it('reads a settings pointer out of an engine error path', () => {
+  expect(settingsErrorPointer('/settings/backends/2/servers/0/port')).toBe('/backends/2/servers/0/port');
+  expect(settingsErrorPointer('/addons/3/settings/logLevel')).toBe('/logLevel');
+  expect(settingsErrorPointer('/interfaces/0/zone')).toBe('');
+});
+
+it('names a deprecated setting by titles, row keys and option titles', () => {
+  expect(deprecationLabel(listProperties, listSettings, '/backends/0/balance/0')).toBe('Backends › app › Balance: Source address');
+  expect(deprecationLabel(listProperties, listSettings, '/logLevel/0')).toBe('Log level: Debug');
+  expect(deprecationLabel(listProperties, listSettings, '/oldTimeout')).toBe('Old timeout');
+});
+
+it('offers no row whose where field its own condition hides, as the engine sees it', () => {
+  const props = [
+    { name: 'pools', type: 'object-list' as const, title: 'Pools', key: 'name', items: [
+      { name: 'name', type: 'string' as const, required: true, title: 'Name' },
+      { name: 'tiered', type: 'boolean' as const, title: 'Tiered' },
+      { name: 'role', type: 'enum' as const, maxItems: 1, title: 'Role', options: [{ value: 'primary', title: 'Primary' }], visibleWhen: { property: 'tiered', in: ['true'] } },
+    ] },
+    { name: 'pool', type: 'reference' as const, list: '/pools', where: { property: 'role', in: ['primary'] }, title: 'Pool' },
+  ];
+  const draft = initialPropertyDraft(props, { pools: [{ name: 'a', tiered: true, role: ['primary'] }, { name: 'b', tiered: false }] });
+  rowsOf(draft.values, 'pools')[1].values.role = ['primary'];
+  expect(referenceOptions(props[1], props, draft.values)).toEqual(['a']);
+});
+
+it('sends an emptied enum that has a default as empty, not left out for the engine to fill', () => {
+  const props = [{ name: 'mode', type: 'enum' as const, maxItems: 1, minItems: 1, default: ['tls'], title: 'Mode', options: [{ value: 'tls', title: 'TLS' }] }];
+  const draft = initialPropertyDraft(props, undefined);
+  draft.values.mode = [];
+  expect(buildSettingsPayload(props, draft).settings).toEqual({ mode: [] });
+});
+
+it('moves the errors on rows with the rows, drops a deleted row\'s, and marks the result as not new', () => {
+  const rows = [newRowDraft([]), newRowDraft([]), newRowDraft([])];
+  const errors = new Map([['/b', 'list'], ['/b/0/name', 'zero'], ['/b/2/s/1/port', 'two'], ['/c/0', 'other']]);
+  expect(isNewErrors(errors)).toBe(true);
+  const moved = errorsFollowingRows(errors, '/b', rows, [rows[2], rows[1]]);
+  expect([...moved]).toEqual([['/b/0/s/1/port', 'two'], ['/c/0', 'other']]);
+  expect(isNewErrors(moved)).toBe(false);
+  expect(errorsFollowingRows(errors, '/b', rows, [rows[1], rows[0], rows[2]]).get('/b')).toBe('list');
+});
+
+it('sends a reference key as the row has it, spaces and all', () => {
+  const props = [
+    { name: 'pools', type: 'object-list' as const, title: 'Pools', key: 'name', items: [{ name: 'name', type: 'string' as const, required: true, title: 'Name' }] },
+    { name: 'pool', type: 'reference' as const, list: '/pools', title: 'Pool' },
+  ];
+  const saved = { pools: [{ name: ' app ' }], pool: ' app ' };
+  expect(buildSettingsPayload(props, initialPropertyDraft(props, saved)).settings).toEqual(saved);
+});
+
+it('offers no key of a list its condition hides, since the engine drops that list', () => {
+  const props = [
+    { name: 'pooled', type: 'boolean' as const, title: 'Pooled' },
+    { name: 'pools', type: 'object-list' as const, title: 'Pools', key: 'name', visibleWhen: { property: 'pooled', in: ['true'] }, items: [{ name: 'name', type: 'string' as const, required: true, title: 'Name' }] },
+    { name: 'pool', type: 'reference' as const, list: '/pools', title: 'Pool' },
+  ];
+  const draft = initialPropertyDraft(props, { pooled: true, pools: [{ name: 'a' }] });
+  expect(referenceOptions(props[2], props, draft.values)).toEqual(['a']);
+  draft.values.pooled = false;
+  expect(referenceOptions(props[2], props, draft.values)).toEqual([]);
+});

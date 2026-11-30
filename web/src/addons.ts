@@ -53,6 +53,14 @@ export interface AddonPropertyDraft {
   existingSecrets: Record<string, SecretView>;
 }
 
+// AddonRowDraft is one row of an object-list as the form edits it; id keeps its place in tables while rows move.
+export interface AddonRowDraft {
+  id: number;
+  values: Record<string, unknown>;
+}
+
+let nextRowId = 1;
+
 function isSecretView(value: unknown): value is SecretView {
   return (
     typeof value === 'object' &&
@@ -64,6 +72,49 @@ function isSecretView(value: unknown): value is SecretView {
 function stringArray(raw: unknown, fallback: unknown): string[] {
   const source = Array.isArray(raw) ? raw : Array.isArray(fallback) ? fallback : [];
   return source.filter((item): item is string => typeof item === 'string');
+}
+
+// draftValue is a saved value (or the property's default) in the form the editor works on.
+function draftValue(prop: AddonProperty, raw: unknown): unknown {
+  switch (prop.type) {
+    case 'boolean':
+      return typeof raw === 'boolean' ? raw : Boolean(prop.default);
+    case 'integer':
+      if (typeof raw === 'number' && Number.isInteger(raw)) return raw;
+      if (typeof prop.default === 'number' && Number.isInteger(prop.default)) return prop.default;
+      return '';
+    case 'enum':
+      return stringArray(raw, prop.default);
+    case 'string-list':
+      return stringArray(raw, prop.default).join('\n');
+    case 'zone-reference':
+    case 'certificate-reference':
+    case 'reference':
+      return typeof raw === 'string' ? raw : '';
+    case 'object-list': {
+      const rows = Array.isArray(raw) ? raw : Array.isArray(prop.default) ? prop.default : [];
+      return rows
+        .filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null)
+        .map((row) => rowDraft(prop.items ?? [], row));
+    }
+    case 'string':
+    case 'text':
+    default:
+      if (typeof raw === 'string') return raw;
+      if (typeof prop.default === 'string') return prop.default;
+      return '';
+  }
+}
+
+function rowDraft(items: AddonProperty[], saved: Record<string, unknown>): AddonRowDraft {
+  const values: Record<string, unknown> = {};
+  for (const item of items) values[item.name] = draftValue(item, Object.hasOwn(saved, item.name) ? saved[item.name] : undefined);
+  return { id: nextRowId++, values };
+}
+
+// newRowDraft is an empty row of an object-list, with its items' defaults.
+export function newRowDraft(items: AddonProperty[]): AddonRowDraft {
+  return rowDraft(items, {});
 }
 
 export function initialPropertyDraft(
@@ -79,57 +130,153 @@ export function initialPropertyDraft(
     const raw = savedSettings && Object.hasOwn(savedSettings, prop.name)
       ? savedSettings[prop.name]
       : undefined;
-
-    switch (prop.type) {
-      case 'boolean':
-        values[prop.name] = typeof raw === 'boolean' ? raw : Boolean(prop.default);
-        break;
-      case 'integer':
-        if (typeof raw === 'number' && Number.isInteger(raw)) values[prop.name] = raw;
-        else if (typeof prop.default === 'number' && Number.isInteger(prop.default)) values[prop.name] = prop.default;
-        else values[prop.name] = '';
-        break;
-      case 'enum':
-        values[prop.name] = stringArray(raw, prop.default);
-        break;
-      case 'string-list':
-        values[prop.name] = stringArray(raw, prop.default).join('\n');
-        break;
-      case 'zone-reference':
-      case 'certificate-reference':
-        values[prop.name] = typeof raw === 'string' ? raw : '';
-        break;
-      case 'secret-reference':
-        secretInputs[prop.name] = '';
-        secretRemovals[prop.name] = false;
-        if (isSecretView(raw)) existingSecrets[prop.name] = raw;
-        break;
-      case 'string':
-      default:
-        if (typeof raw === 'string') values[prop.name] = raw;
-        else if (typeof prop.default === 'string') values[prop.name] = prop.default;
-        else values[prop.name] = '';
-        break;
+    if (prop.type === 'secret-reference') {
+      secretInputs[prop.name] = '';
+      secretRemovals[prop.name] = false;
+      if (isSecretView(raw)) existingSecrets[prop.name] = raw;
+    } else {
+      values[prop.name] = draftValue(prop, raw);
     }
   }
 
   return { values, secretInputs, secretRemovals, existingSecrets };
 }
 
-export function buildSettingsPayload(
-  properties: AddonProperty[] | undefined,
-  draft: AddonPropertyDraft,
-): { settings?: Record<string, unknown>; clientErrors: Map<string, string> } {
-  const settings: Record<string, unknown> = {};
-  const clientErrors = new Map<string, string>();
+// conditionHolds reports whether a draft value, a boolean or an enum's selection, has one of the values in.
+function conditionHolds(value: unknown, values: string[]): boolean {
+  if (Array.isArray(value)) return value.some((v) => values.includes(String(v)));
+  return values.includes(String(Boolean(value)));
+}
 
-  for (const prop of properties ?? []) {
+// propertyVisible holds every visibleWhen condition of prop against its siblings' draft values, as the engine does.
+export function propertyVisible(prop: AddonProperty, siblings: Record<string, unknown>): boolean {
+  if (!prop.visibleWhen) return true;
+  const conditions = Array.isArray(prop.visibleWhen) ? prop.visibleWhen : [prop.visibleWhen];
+  return conditions.every((c) => conditionHolds(siblings[c.property], c.in));
+}
+
+// referencedList is the top-level object-list a reference names.
+export function referencedList(prop: AddonProperty, rootProperties: AddonProperty[]): AddonProperty | undefined {
+  return rootProperties.find((p) => `/${p.name}` === prop.list && p.type === 'object-list');
+}
+
+// referenceOptions are the keys a reference may name: the referenced list's current rows, unsaved ones too,
+// narrowed by where. As the engine sees them, a hidden list has no rows, and a row whose where field is hidden has no
+// value for it.
+export function referenceOptions(
+  prop: AddonProperty,
+  rootProperties: AddonProperty[],
+  rootValues: Record<string, unknown>,
+): string[] {
+  const list = referencedList(prop, rootProperties);
+  const key = list?.key;
+  const rows = list ? rootValues[list.name] : undefined;
+  if (!key || !Array.isArray(rows) || !propertyVisible(list, rootValues)) return [];
+  const where = prop.where;
+  const whereItem = where ? list.items?.find((item) => item.name === where.property) : undefined;
+  const keys = (rows as AddonRowDraft[])
+    .filter((row) => !where || (whereItem !== undefined && propertyVisible(whereItem, row.values) && conditionHolds(row.values[where.property], where.in)))
+    .map((row) => row.values[key])
+    .filter((value): value is string => typeof value === 'string' && value !== '');
+  return [...new Set(keys)];
+}
+
+// hasErrorWithin reports whether an error sits at path or anywhere under it.
+export function hasErrorWithin(errors: Map<string, string>, path: string): boolean {
+  for (const key of errors.keys()) {
+    if (key === path || key.startsWith(`${path}/`)) return true;
+  }
+  return false;
+}
+
+const followedErrors = new WeakSet<Map<string, string>>();
+
+// errorsFollowingRows moves the errors on a list's rows to where those rows now are, and drops a deleted row's: an
+// error names its row by index. When a row goes, so does the list's own error: it was about the rows as they were.
+// The map it returns is one isNewErrors tells apart from a refused save's.
+export function errorsFollowingRows(
+  errors: Map<string, string>,
+  path: string,
+  before: AddonRowDraft[],
+  after: AddonRowDraft[],
+): Map<string, string> {
+  const next = new Map<string, string>();
+  for (const [key, message] of errors) {
+    if (key === path && after.length !== before.length) continue;
+    const row = key.startsWith(`${path}/`) ? /^(\d+)(.*)$/.exec(key.slice(path.length + 1)) : null;
+    if (!row) {
+      next.set(key, message);
+      continue;
+    }
+    const index = after.findIndex((r) => r.id === before[Number(row[1])]?.id);
+    if (index >= 0) next.set(`${path}/${index}${row[2]}`, message);
+  }
+  followedErrors.add(next);
+  return next;
+}
+
+// isNewErrors reports whether errors came from a refused save rather than from rows moving.
+export function isNewErrors(errors: Map<string, string>): boolean {
+  return errors.size > 0 && !followedErrors.has(errors);
+}
+
+// settingsErrorPointer is the JSON Pointer within the settings that an engine error path names, or '' when the
+// error is not about a setting.
+export function settingsErrorPointer(path: string): string {
+  return /^\/(?:addons\/\d+\/)?settings(\/.+)$/.exec(path)?.[1] ?? '';
+}
+
+// deprecationLabel names a setting at a JSON Pointer by its titles: a row by its key, an enum item by its option.
+export function deprecationLabel(
+  properties: AddonProperty[],
+  settings: Record<string, unknown> | undefined,
+  path: string,
+): string {
+  const parts: string[] = [];
+  let props = properties;
+  let obj: unknown = settings;
+  const segments = path.split('/').slice(1);
+  for (let i = 0; i < segments.length; i += 2) {
+    const prop = props.find((p) => p.name === segments[i]);
+    if (!prop) break;
+    const value = (obj as Record<string, unknown> | undefined)?.[prop.name];
+    parts.push(prop.title || prop.name);
+    const index = segments[i + 1];
+    if (index === undefined) break;
+    const item = Array.isArray(value) ? value[Number(index)] : undefined;
+    if (prop.type === 'enum') {
+      const option = prop.options?.find((o) => o.value === item);
+      return `${parts.join(' › ')}: ${option?.title || String(item ?? index)}`;
+    }
+    if (prop.type !== 'object-list') break;
+    const key = prop.key ? (item as Record<string, unknown> | undefined)?.[prop.key] : undefined;
+    parts.push(typeof key === 'string' && key ? key : `#${Number(index) + 1}`);
+    props = prop.items ?? [];
+    obj = item;
+  }
+  return parts.join(' › ');
+}
+
+// payloadValues turns the draft values of one object (the settings, or a row at base) into what the engine takes.
+// A property its condition hides is left out; refused input is reported at its JSON Pointer.
+function payloadValues(
+  properties: AddonProperty[],
+  values: Record<string, unknown>,
+  draft: AddonPropertyDraft | undefined,
+  base: string,
+  clientErrors: Map<string, string>,
+): Record<string, unknown> {
+  const settings: Record<string, unknown> = {};
+
+  for (const prop of properties) {
+    if (!propertyVisible(prop, values)) continue;
+    const at = `${base}/${prop.name}`;
     switch (prop.type) {
       case 'boolean':
-        settings[prop.name] = Boolean(draft.values[prop.name]);
+        settings[prop.name] = Boolean(values[prop.name]);
         break;
       case 'integer': {
-        const raw = draft.values[prop.name];
+        const raw = values[prop.name];
         if (raw === '' || raw === undefined || raw === null) {
           break;
         }
@@ -142,25 +289,27 @@ export function buildSettingsPayload(
           if (/^-?\d+$/.test(trimmed) && Number.isSafeInteger(parsed)) {
             settings[prop.name] = parsed;
           } else {
-            clientErrors.set(prop.name, 'Enter a valid whole number.');
+            clientErrors.set(at, 'Enter a valid whole number.');
           }
         } else {
-          clientErrors.set(prop.name, 'Enter a valid whole number.');
+          clientErrors.set(at, 'Enter a valid whole number.');
         }
         break;
       }
       case 'enum': {
-        const list = Array.isArray(draft.values[prop.name])
-          ? (draft.values[prop.name] as string[]).filter(Boolean)
+        const list = Array.isArray(values[prop.name])
+          ? (values[prop.name] as string[]).filter(Boolean)
           : [];
-        const keepEmpty = prop.default !== undefined && (prop.minItems ?? 0) === 0;
+        // An emptied enum with a default is sent empty: left out, the engine would take the default, and judge the
+        // fields it shows differently from this form.
+        const keepEmpty = prop.default !== undefined;
         if (list.length > 0 || prop.required || keepEmpty) {
           settings[prop.name] = list;
         }
         break;
       }
       case 'string-list': {
-        const text = typeof draft.values[prop.name] === 'string' ? (draft.values[prop.name] as string) : '';
+        const text = typeof values[prop.name] === 'string' ? (values[prop.name] as string) : '';
         const list = text
           .split('\n')
           .map((line) => (prop.itemFormat ? line.trim() : line))
@@ -173,11 +322,25 @@ export function buildSettingsPayload(
       }
       case 'zone-reference':
       case 'certificate-reference': {
-        const id = typeof draft.values[prop.name] === 'string' ? (draft.values[prop.name] as string).trim() : '';
+        const id = typeof values[prop.name] === 'string' ? (values[prop.name] as string).trim() : '';
         if (id) settings[prop.name] = id;
         break;
       }
+      case 'reference': {
+        // A row key is matched exactly, spaces included: it is sent as chosen.
+        const key = typeof values[prop.name] === 'string' ? (values[prop.name] as string) : '';
+        if (key) settings[prop.name] = key;
+        break;
+      }
+      case 'object-list': {
+        const rows = Array.isArray(values[prop.name]) ? (values[prop.name] as AddonRowDraft[]) : [];
+        if (rows.length > 0 || prop.required) {
+          settings[prop.name] = rows.map((row, index) => payloadValues(prop.items ?? [], row.values, undefined, `${at}/${index}`, clientErrors));
+        }
+        break;
+      }
       case 'secret-reference': {
+        if (!draft) break;
         const existing = Object.hasOwn(draft.existingSecrets, prop.name)
           ? draft.existingSecrets[prop.name]
           : undefined;
@@ -203,8 +366,9 @@ export function buildSettingsPayload(
         break;
       }
       case 'string':
+      case 'text':
       default: {
-        const text = typeof draft.values[prop.name] === 'string' ? (draft.values[prop.name] as string) : '';
+        const text = typeof values[prop.name] === 'string' ? (values[prop.name] as string) : '';
         const keepEmpty = prop.default !== undefined && !prop.format && (prop.minLength ?? 0) === 0;
         if (text !== '' || prop.required || keepEmpty) {
           settings[prop.name] = text;
@@ -214,6 +378,16 @@ export function buildSettingsPayload(
     }
   }
 
+  return settings;
+}
+
+// buildSettingsPayload is the settings to save; clientErrors are keyed by JSON Pointer, as the engine's are.
+export function buildSettingsPayload(
+  properties: AddonProperty[] | undefined,
+  draft: AddonPropertyDraft,
+): { settings?: Record<string, unknown>; clientErrors: Map<string, string> } {
+  const clientErrors = new Map<string, string>();
+  const settings = payloadValues(properties ?? [], draft.values, draft, '', clientErrors);
   return {
     settings: Object.keys(settings).length > 0 ? settings : undefined,
     clientErrors,

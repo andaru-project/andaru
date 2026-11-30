@@ -1,5 +1,7 @@
 import {
+  Accordion,
   Alert,
+  Badge,
   Checkbox,
   MultiSelect,
   NumberInput,
@@ -7,14 +9,18 @@ import {
   Select,
   Stack,
   Switch,
+  Tabs,
   Text,
   Textarea,
   TextInput,
+  VisuallyHidden,
+  type ComboboxData,
 } from '@mantine/core';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AddonMarkdown } from '../addonMarkdown';
-import type { AddonPropertyDraft } from '../addons';
-import type { AddonProperty, PKICertificate, Zone } from '../types';
+import { hasErrorWithin, propertyVisible, referencedList, referenceOptions, isNewErrors, type AddonPropertyDraft, type AddonRowDraft } from '../addons';
+import type { AddonDeprecated, AddonEnumOption, AddonPage, AddonProperty, PKICertificate, Zone } from '../types';
+import { AddonObjectList } from './AddonObjectList';
 
 const formatPlaceholders: Record<string, string> = {
   hostname: 'service.example.lan',
@@ -26,30 +32,146 @@ const formatPlaceholders: Record<string, string> = {
   'date-time': '2026-11-27T12:00:00Z',
 };
 
+// An enum with more options than this, or with grouped options, is a searchable select.
+const longEnum = 10;
+
+const generalPage = '#general';
+
+// AddonFormContext is what every level of the form shares: rows in dialogs reach the settings' own lists through
+// root, for their references.
+export interface AddonFormContext {
+  zones: Zone[];
+  certificates: PKICertificate[];
+  readOnly: boolean;
+  // errors are keyed by JSON Pointer within the settings ('/backends/2/servers/0/port'); '' is the form's own.
+  errors: Map<string, string>;
+  // updateErrors changes the errors from their latest value. A row drawer holds its own copy until Done.
+  updateErrors(update: (errors: Map<string, string>) => Map<string, string>): void;
+  root: { properties: AddonProperty[]; values: Record<string, unknown> };
+}
+
 interface AddonPropertyFormProps {
   properties: AddonProperty[];
+  pages?: AddonPage[];
   draft: AddonPropertyDraft;
   zones: Zone[];
   certificates?: PKICertificate[];
   readOnly: boolean;
   errors: Map<string, string>;
   onChange(next: AddonPropertyDraft): void;
+  onErrors?(update: (errors: Map<string, string>) => Map<string, string>): void;
 }
 
-export function AddonPropertyForm({
-  properties,
-  draft,
-  zones,
-  certificates = [],
-  readOnly,
-  errors,
-  onChange,
-}: AddonPropertyFormProps) {
+export function AddonPropertyForm({ properties, pages, draft, zones, certificates = [], readOnly, errors, onChange, onErrors }: AddonPropertyFormProps) {
+  const context: AddonFormContext = {
+    zones,
+    certificates,
+    readOnly,
+    errors,
+    updateErrors: (update) => onErrors?.(update),
+    root: { properties, values: draft.values },
+  };
+  return <AddonFields properties={properties} pages={pages} draft={draft} path="" context={context} onChange={onChange} />;
+}
+
+function Deprecation({ deprecated }: { deprecated: AddonDeprecated }) {
+  if (!deprecated.note && !deprecated.replacement) return null;
+  return (
+    <Stack gap={0}>
+      {deprecated.note && <AddonMarkdown source={deprecated.note} />}
+      {deprecated.replacement && (
+        <AddonMarkdown source={`Use instead: ${deprecated.replacement}`} />
+      )}
+    </Stack>
+  );
+}
+
+function DeprecatedBadge() {
+  return <Badge size="xs" color="orange" variant="light" ml={6} className="plain-badge">Deprecated</Badge>;
+}
+
+// enumData lists the options, deprecated ones last, grouped by group when any option has one.
+function enumData(options: AddonEnumOption[]): ComboboxData {
+  const ordered = [...options.filter((o) => !o.deprecated), ...options.filter((o) => o.deprecated)];
+  const item = (o: AddonEnumOption) => ({ value: o.value, label: `${o.title || o.value}${o.deprecated ? ' (deprecated)' : ''}` });
+  const groups = [...new Set(ordered.flatMap((o) => (o.group ? [o.group] : [])))];
+  return [
+    ...ordered.filter((o) => !o.group).map(item),
+    ...groups.map((group) => ({ group, items: ordered.filter((o) => o.group === group).map(item) })),
+  ];
+}
+
+// OptionNote is the help under a chosen option: its description, and what replaces it when it is deprecated. The
+// select already says "(deprecated)", so the option is named again only beside a description.
+function OptionNote({ option }: { option: AddonEnumOption }) {
+  if (!option.description && !option.deprecated) return null;
+  return (
+    <div className="addon-option-note">
+      {option.description && <Text size="xs" fw={600}>{option.title || option.value}</Text>}
+      {option.description && <AddonMarkdown source={option.description} />}
+      {option.deprecated && <Deprecation deprecated={option.deprecated} />}
+    </div>
+  );
+}
+
+interface AddonFieldsProps {
+  properties: AddonProperty[];
+  pages?: AddonPage[];
+  draft: AddonPropertyDraft;
+  path: string;
+  context: AddonFormContext;
+  onChange(next: AddonPropertyDraft): void;
+}
+
+// AddonFields edits one object: the settings at path '', or a row of a list at its JSON Pointer.
+export function AddonFields({ properties, pages, draft, path, context, onChange }: AddonFieldsProps) {
+  const { zones, certificates, readOnly, errors } = context;
+  const formRef = useRef<HTMLDivElement>(null);
   const zoneOptions = zones.map((z) => ({ value: z.id, label: z.name }));
   const certificateOptions = certificates.map((c) => ({
     value: c.id,
     label: c.subject ? `${c.name} (${c.subject})` : c.name,
   }));
+
+  const onPage = new Set((pages ?? []).flatMap((p) => p.properties));
+  const general = properties.filter((p) => !onPage.has(p.name));
+  const tabs = pages && pages.length > 0
+    ? [
+        ...(general.length > 0 ? [{ name: generalPage, title: 'General', description: undefined, properties: general }] : []),
+        ...pages.map((page) => ({ ...page, properties: page.properties.flatMap((name) => properties.filter((p) => p.name === name)) })),
+      ]
+    : undefined;
+  const sections = tabs ?? [{ name: '', properties }];
+  const failedSections = sections.filter((t) => t.properties.some((p) => hasErrorWithin(errors, `${path}/${p.name}`))).map((t) => t.name);
+  // advancedFailed lists the sections whose Advanced part holds an error: those open by themselves.
+  const advancedFailed = (errs: Map<string, string>) => Object.fromEntries(sections
+    .filter((t) => t.properties.some((p) => p.advanced && hasErrorWithin(errs, `${path}/${p.name}`)))
+    .map((t) => [t.name, true]));
+  const [tab, setTab] = useState(tabs?.[0]?.name ?? '');
+  const [advancedOpen, setAdvancedOpen] = useState<Record<string, boolean>>(() => advancedFailed(errors));
+
+  // A refused save opens the first tab with an error and puts the focus on the first field or row it names. Errors
+  // that only followed rows as they moved move nothing.
+  const [seenErrors, setSeenErrors] = useState(errors);
+  const [focusRequest, setFocusRequest] = useState(0);
+  if (seenErrors !== errors) {
+    setSeenErrors(errors);
+    if (isNewErrors(errors)) {
+      if (tabs && failedSections[0] !== undefined) setTab(failedSections[0]);
+      setAdvancedOpen((prev) => ({ ...prev, ...advancedFailed(errors) }));
+      setFocusRequest((n) => n + 1);
+    }
+  }
+  useEffect(() => {
+    if (errors.size === 0) return;
+    const scope = tabs && failedSections[0] !== undefined ? `[data-page="${failedSections[0]}"] ` : '';
+    const target = formRef.current?.querySelector<HTMLElement>(`${scope}[aria-invalid="true"], ${scope}[data-error-row] [data-error-edit]`);
+    // In a row's drawer, the drawer's focus trap moves the focus after this, to the element marked data-autofocus.
+    target?.setAttribute('data-autofocus', '');
+    target?.focus();
+    // Only new errors move the focus, not a later edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRequest]);
 
   function setValue(name: string, value: unknown) {
     onChange({
@@ -75,13 +197,25 @@ export function AddonPropertyForm({
   }
 
   function renderControl(prop: AddonProperty): ReactNode {
-    const title = prop.title || prop.name;
-    const descriptionId = prop.description ? `addon-prop-desc-${prop.name}` : undefined;
-    const descriptionNode = prop.description ? (
-      <AddonMarkdown source={prop.description} className="addon-property-description" />
+    const plainTitle = prop.title || prop.name;
+    const title = prop.deprecated ? <>{plainTitle}<DeprecatedBadge /></> : plainTitle;
+    const descriptionId = prop.description || prop.deprecated ? `addon-prop-desc${path.replaceAll('/', '-')}-${prop.name}` : undefined;
+    const descriptionNode = prop.description || prop.deprecated ? (
+      <>
+        {prop.description && <AddonMarkdown source={prop.description} className="addon-property-description" />}
+        {prop.deprecated && <Deprecation deprecated={prop.deprecated} />}
+      </>
     ) : undefined;
     const descriptionProps = descriptionId ? { component: 'div' as const, id: descriptionId } : undefined;
-    const fieldError = errors.get(prop.name);
+    const at = `${path}/${prop.name}`;
+    // The engine names an item of a field too (/tags/1, /key/secret): those show on the field. A list's rows show
+    // their own errors.
+    const fieldError = prop.type === 'object-list'
+      ? errors.get(at)
+      : [...errors].filter(([key]) => key === at || key.startsWith(`${at}/`)).map(([, message]) => message).join(' ') || undefined;
+    const value = draft.values[prop.name];
+    const text = typeof value === 'string' ? value : '';
+    const chosen = text || null;
 
     switch (prop.type) {
       case 'boolean':
@@ -95,13 +229,7 @@ export function AddonPropertyForm({
               error={fieldError}
               onChange={(event) => setValue(prop.name, event.currentTarget.checked)}
             />
-            {prop.description && (
-              <AddonMarkdown
-                id={descriptionId}
-                source={prop.description}
-                className="addon-property-description"
-              />
-            )}
+            {descriptionNode && <div id={descriptionId}>{descriptionNode}</div>}
           </>
         );
 
@@ -141,7 +269,27 @@ export function AddonPropertyForm({
             minRows={2}
             maxRows={8}
             placeholder="One entry per line"
-            value={typeof draft.values[prop.name] === 'string' ? (draft.values[prop.name] as string) : ''}
+            value={text}
+            error={fieldError}
+            onChange={(event) => setValue(prop.name, event.currentTarget.value)}
+          />
+        );
+
+      case 'text':
+        return (
+          <Textarea
+            label={title}
+            description={descriptionNode}
+            descriptionProps={descriptionProps}
+            required={prop.required}
+            disabled={readOnly}
+            autosize
+            minRows={4}
+            maxRows={16}
+            maxLength={prop.maxLength}
+            spellCheck={false}
+            classNames={{ input: 'addon-text' }}
+            value={text}
             error={fieldError}
             onChange={(event) => setValue(prop.name, event.currentTarget.value)}
           />
@@ -149,10 +297,19 @@ export function AddonPropertyForm({
 
       case 'enum': {
         const options = prop.options ?? [];
-        const selectData = options.map((opt) => ({
-          value: opt.value,
-          label: opt.title || opt.value,
-        }));
+        const selectData = enumData(options);
+        const searchable = options.length > longEnum || options.some((o) => o.group);
+        const renderOption = searchable
+          ? ({ option }: { option: { value: string; label: string } }) => {
+              const description = options.find((o) => o.value === option.value)?.description;
+              return (
+                <div>
+                  <Text size="sm">{option.label}</Text>
+                  {description && <Text size="xs" c="dimmed" component="div"><AddonMarkdown source={description} /></Text>}
+                </div>
+              );
+            }
+          : undefined;
         const current = Array.isArray(draft.values[prop.name])
           ? (draft.values[prop.name] as string[])
           : [];
@@ -168,17 +325,15 @@ export function AddonPropertyForm({
                 required={prop.required}
                 disabled={readOnly}
                 data={selectData}
+                searchable={searchable}
+                renderOption={renderOption}
                 value={selectedVal}
                 clearable={!prop.required}
                 allowDeselect={!prop.required}
                 error={fieldError}
                 onChange={(val) => setValue(prop.name, val ? [val] : [])}
               />
-              {selectedOpt?.description && (
-                <div className="addon-option-note">
-                  <AddonMarkdown source={selectedOpt.description} />
-                </div>
-              )}
+              {selectedOpt && <OptionNote option={selectedOpt} />}
             </Stack>
           );
         }
@@ -191,17 +346,14 @@ export function AddonPropertyForm({
               required={prop.required}
               disabled={readOnly}
               data={selectData}
+              searchable={searchable}
+              renderOption={renderOption}
               value={current}
               maxValues={prop.maxItems}
               error={fieldError}
               onChange={(vals) => setValue(prop.name, vals)}
             />
-            {options.filter((opt) => current.includes(opt.value) && opt.description).map((opt) => (
-              <div key={opt.value} className="addon-option-note">
-                <Text size="xs" fw={600}>{opt.title || opt.value}</Text>
-                <AddonMarkdown source={opt.description} />
-              </div>
-            ))}
+            {options.filter((opt) => current.includes(opt.value)).map((opt) => <OptionNote key={opt.value} option={opt} />)}
           </Stack>
         );
       }
@@ -215,7 +367,7 @@ export function AddonPropertyForm({
             required={prop.required}
             disabled={readOnly}
             data={zoneOptions}
-            value={typeof draft.values[prop.name] === 'string' && draft.values[prop.name] !== '' ? (draft.values[prop.name] as string) : null}
+            value={chosen}
             clearable={!prop.required}
             allowDeselect={!prop.required}
             placeholder={zoneOptions.length > 0 ? 'Select a firewall zone' : 'No zones configured'}
@@ -225,9 +377,7 @@ export function AddonPropertyForm({
         );
 
       case 'certificate-reference': {
-        const selectedCertId = typeof draft.values[prop.name] === 'string' && draft.values[prop.name] !== ''
-          ? (draft.values[prop.name] as string)
-          : null;
+        const selectedCertId = chosen;
         const options = selectedCertId && !certificateOptions.some((o) => o.value === selectedCertId)
           ? [...certificateOptions, { value: selectedCertId, label: `${selectedCertId} (missing)` }]
           : certificateOptions;
@@ -249,6 +399,44 @@ export function AddonPropertyForm({
           />
         );
       }
+
+      case 'reference': {
+        const keys = referenceOptions(prop, context.root.properties, context.root.values);
+        const selected = chosen;
+        const options = keys.map((key) => ({ value: key, label: key }));
+        if (selected && !keys.includes(selected)) options.push({ value: selected, label: `${selected} (missing)` });
+        const listTitle = referencedList(prop, context.root.properties)?.title ?? '';
+        return (
+          <Select
+            label={title}
+            description={descriptionNode}
+            descriptionProps={descriptionProps}
+            required={prop.required}
+            disabled={readOnly}
+            searchable={options.length > longEnum}
+            data={options}
+            value={selected}
+            clearable={!prop.required}
+            allowDeselect={!prop.required}
+            placeholder={options.length === 0 && listTitle ? `Add to ${listTitle} first` : undefined}
+            error={fieldError}
+            onChange={(val) => setValue(prop.name, val ?? '')}
+          />
+        );
+      }
+
+      case 'object-list':
+        return (
+          <AddonObjectList
+            prop={prop}
+            title={title}
+            description={descriptionNode}
+            rows={Array.isArray(draft.values[prop.name]) ? (draft.values[prop.name] as AddonRowDraft[]) : []}
+            path={at}
+            context={context}
+            onRows={(rows) => setValue(prop.name, rows)}
+          />
+        );
 
       case 'secret-reference': {
         const existing = Object.hasOwn(draft.existingSecrets, prop.name)
@@ -280,20 +468,20 @@ export function AddonPropertyForm({
                   {descriptionNode}
                 </Stack>
               }
-              descriptionProps={{ component: 'div', ...(descriptionId ? { id: descriptionId } : {}) }}
+              descriptionProps={{ component: 'div', id: descriptionId }}
               required={prop.required && !existing}
               disabled={readOnly || removed}
               placeholder={existing && !existing.unresolved ? 'Leave blank to keep stored secret' : 'Enter secret value'}
               autoComplete="new-password"
               visibilityToggleFocusable
-              visibilityToggleButtonProps={{ 'aria-label': `Toggle ${title} visibility` }}
+              visibilityToggleButtonProps={{ 'aria-label': `Toggle ${plainTitle} visibility` }}
               value={typed}
               error={fieldError}
               onChange={(event) => setSecretInput(prop.name, event.currentTarget.value)}
             />
             {existing && !prop.required && !readOnly && (
               <Checkbox
-                label={`Remove stored ${title.toLowerCase()}`}
+                label={`Remove stored ${plainTitle.toLowerCase()}`}
                 checked={removed}
                 onChange={(event) => setSecretRemoved(prop.name, event.currentTarget.checked)}
               />
@@ -312,7 +500,7 @@ export function AddonPropertyForm({
             required={prop.required}
             disabled={readOnly}
             placeholder={prop.format ? formatPlaceholders[prop.format] : undefined}
-            value={typeof draft.values[prop.name] === 'string' ? (draft.values[prop.name] as string) : ''}
+            value={text}
             error={fieldError}
             onChange={(event) => setValue(prop.name, event.currentTarget.value)}
           />
@@ -320,13 +508,68 @@ export function AddonPropertyForm({
     }
   }
 
+  // fields lists the shown properties of one tab (or of the whole object), the advanced ones in a collapsed section
+  // that opens by itself when one of them has an error.
+  function fields(list: AddonProperty[], section: string): ReactNode {
+    const shown = list.filter((prop) => propertyVisible(prop, draft.values));
+    const advanced = shown.filter((prop) => prop.advanced);
+    const item = (prop: AddonProperty) => (
+      <div key={prop.name} className="addon-property-field">
+        {renderControl(prop)}
+      </div>
+    );
+    return (
+      <Stack gap="md">
+        {shown.filter((prop) => !prop.advanced).map(item)}
+        {advanced.length > 0 && (
+          <Accordion
+            variant="contained"
+            value={advancedOpen[section] ? 'advanced' : null}
+            onChange={(value) => setAdvancedOpen((prev) => ({ ...prev, [section]: value === 'advanced' }))}
+          >
+            <Accordion.Item value="advanced">
+              <Accordion.Control>Advanced</Accordion.Control>
+              <Accordion.Panel>
+                <Stack gap="md">{advanced.map(item)}</Stack>
+              </Accordion.Panel>
+            </Accordion.Item>
+          </Accordion>
+        )}
+      </Stack>
+    );
+  }
+
+  if (!tabs) return <div ref={formRef}>{fields(properties, '')}</div>;
+  const activeTab = tabs.some((t) => t.name === tab) ? tab : tabs[0].name;
+
   return (
-    <Stack gap="md">
-      {properties.map((prop) => (
-        <div key={prop.name} className="addon-property-field">
-          {renderControl(prop)}
-        </div>
-      ))}
-    </Stack>
+    <div ref={formRef}>
+      <Tabs className="addon-settings-tabs" value={activeTab} onChange={(value) => value && setTab(value)}>
+        <Tabs.List>
+          {tabs.map((page) => {
+            const failed = failedSections.includes(page.name);
+            return (
+              <Tabs.Tab
+                key={page.name}
+                value={page.name}
+                data-error={failed || undefined}
+                color={failed ? 'red' : undefined}
+                rightSection={failed ? <><span className="addon-error-dot" aria-hidden="true" /><VisuallyHidden>(has errors)</VisuallyHidden></> : undefined}
+              >
+                {page.title}
+              </Tabs.Tab>
+            );
+          })}
+        </Tabs.List>
+        {tabs.map((page) => (
+          <Tabs.Panel key={page.name} value={page.name} pt="md" data-page={page.name}>
+            <Stack gap="md">
+              {page.description && <AddonMarkdown source={page.description} />}
+              {fields(page.properties, page.name)}
+            </Stack>
+          </Tabs.Panel>
+        ))}
+      </Tabs>
+    </div>
   );
 }
