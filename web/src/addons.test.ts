@@ -2,6 +2,8 @@ import { expect, it } from 'vitest';
 import {
   buildSettingsPayload,
   deprecationLabel,
+  errorsFollowingRows,
+  isNewErrors,
   initialPropertyDraft,
   newRowDraft,
   propertyVisible,
@@ -103,4 +105,13 @@ it('sends an emptied enum that has a default as empty, not left out for the engi
   const draft = initialPropertyDraft(props, undefined);
   draft.values.mode = [];
   expect(buildSettingsPayload(props, draft).settings).toEqual({ mode: [] });
+});
+
+it('moves the errors on rows with the rows, drops a deleted row\'s, and marks the result as not new', () => {
+  const rows = [newRowDraft([]), newRowDraft([]), newRowDraft([])];
+  const errors = new Map([['/b', 'list'], ['/b/0/name', 'zero'], ['/b/2/s/1/port', 'two'], ['/c/0', 'other']]);
+  expect(isNewErrors(errors)).toBe(true);
+  const moved = errorsFollowingRows(errors, '/b', rows, [rows[2], rows[1]]);
+  expect([...moved]).toEqual([['/b', 'list'], ['/b/0/s/1/port', 'two'], ['/c/0', 'other']]);
+  expect(isNewErrors(moved)).toBe(false);
 });

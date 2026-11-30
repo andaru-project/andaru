@@ -3,7 +3,7 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from '@dnd-kit/utilities';
 import { ActionIcon, Badge, Button, Drawer, Group, Input, ScrollArea, Stack, Table, Text, VisuallyHidden } from '@mantine/core';
 import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { hasErrorWithin, newRowDraft, propertyVisible, type AddonRowDraft } from '../addons';
+import { hasErrorWithin, isNewErrors, newRowDraft, propertyVisible, type AddonRowDraft } from '../addons';
 import type { AddonProperty } from '../types';
 import { AddonFields, type AddonFormContext } from './AddonPropertyForm';
 import { EditMark, Grip } from './Marks';
@@ -113,7 +113,7 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
   const [seenErrors, setSeenErrors] = useState(context.errors);
   if (seenErrors !== context.errors) {
     setSeenErrors(context.errors);
-    if (hasErrorWithin(context.errors, path)) setUnlocked(false);
+    if (isNewErrors(context.errors) && hasErrorWithin(context.errors, path)) setUnlocked(false);
   }
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -125,9 +125,9 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
     return typeof key === 'string' && key ? key : `${plainTitle} #${index + 1}`;
   };
 
-  // Rows that move take their indexes, and so the errors at them, away from what was refused.
+  // Errors name rows by index: when rows move or go, their errors go with them.
   function reorder(next: AddonRowDraft[]) {
-    context.dropErrors(path);
+    context.moveErrors(path, rows, next);
     onRows(next);
   }
 
@@ -139,7 +139,7 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
   }
 
   const adding = editing !== undefined && editing.index >= rows.length;
-  const drawerTitle = adding ? `Add to ${plainTitle}` : editing ? `Edit ${plainTitle}: ${label(editing.row, editing.index)}` : '';
+  const drawerTitle = adding ? `Add to ${plainTitle}` : editing ? `${context.readOnly ? 'View' : 'Edit'} ${plainTitle}: ${label(editing.row, editing.index)}` : '';
 
   function commit(event: FormEvent) {
     // The drawer sits in a portal, but React still bubbles its submit up to the settings form.

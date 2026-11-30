@@ -188,9 +188,33 @@ export function hasErrorWithin(errors: Map<string, string>, path: string): boole
   return false;
 }
 
-// withoutErrorsWithin drops the errors at path and under it: once rows move, their indexes name other rows.
-export function withoutErrorsWithin(errors: Map<string, string>, path: string): Map<string, string> {
-  return new Map([...errors].filter(([key]) => key !== path && !key.startsWith(`${path}/`)));
+const followedErrors = new WeakSet<Map<string, string>>();
+
+// errorsFollowingRows moves the errors on a list's rows to where those rows now are, and drops a deleted row's: an
+// error names its row by index. The map it returns is one isNewErrors tells apart from a refused save's.
+export function errorsFollowingRows(
+  errors: Map<string, string>,
+  path: string,
+  before: AddonRowDraft[],
+  after: AddonRowDraft[],
+): Map<string, string> {
+  const next = new Map<string, string>();
+  for (const [key, message] of errors) {
+    const row = key.startsWith(`${path}/`) ? /^(\d+)(.*)$/.exec(key.slice(path.length + 1)) : null;
+    if (!row) {
+      next.set(key, message);
+      continue;
+    }
+    const index = after.findIndex((r) => r.id === before[Number(row[1])]?.id);
+    if (index >= 0) next.set(`${path}/${index}${row[2]}`, message);
+  }
+  followedErrors.add(next);
+  return next;
+}
+
+// isNewErrors reports whether errors came from a refused save rather than from rows moving.
+export function isNewErrors(errors: Map<string, string>): boolean {
+  return errors.size > 0 && !followedErrors.has(errors);
 }
 
 // settingsErrorPointer is the JSON Pointer within the settings that an engine error path names, or '' when the

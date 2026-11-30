@@ -18,7 +18,7 @@ import {
 } from '@mantine/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AddonMarkdown } from '../addonMarkdown';
-import { hasErrorWithin, propertyVisible, referencedList, referenceOptions, withoutErrorsWithin, type AddonPropertyDraft, type AddonRowDraft } from '../addons';
+import { hasErrorWithin, propertyVisible, referencedList, referenceOptions, errorsFollowingRows, isNewErrors, type AddonPropertyDraft, type AddonRowDraft } from '../addons';
 import type { AddonDeprecated, AddonEnumOption, AddonPage, AddonProperty, PKICertificate, Zone } from '../types';
 import { AddonObjectList } from './AddonObjectList';
 
@@ -45,8 +45,8 @@ export interface AddonFormContext {
   readOnly: boolean;
   // errors are keyed by JSON Pointer within the settings ('/backends/2/servers/0/port'); '' is the form's own.
   errors: Map<string, string>;
-  // dropErrors forgets the errors at path and under it, when rows there move and their indexes name other rows.
-  dropErrors(path: string): void;
+  // moveErrors keeps the errors on the rows of the list at path with those rows when they move or go.
+  moveErrors(path: string, before: AddonRowDraft[], after: AddonRowDraft[]): void;
   root: { properties: AddonProperty[]; values: Record<string, unknown> };
 }
 
@@ -68,7 +68,7 @@ export function AddonPropertyForm({ properties, pages, draft, zones, certificate
     certificates,
     readOnly,
     errors,
-    dropErrors: (path) => onErrors?.(withoutErrorsWithin(errors, path)),
+    moveErrors: (path, before, after) => onErrors?.(errorsFollowingRows(errors, path, before, after)),
     root: { properties, values: draft.values },
   };
   return <AddonFields properties={properties} pages={pages} draft={draft} path="" context={context} onChange={onChange} />;
@@ -151,12 +151,12 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
   const [advancedOpen, setAdvancedOpen] = useState<Record<string, boolean>>(() => advancedFailed(errors));
 
   // A refused save opens the first tab with an error and puts the focus on the first field or row it names. Errors
-  // that only went away (rows moved) move nothing.
+  // that only followed rows as they moved move nothing.
   const [seenErrors, setSeenErrors] = useState(errors);
   const [focusRequest, setFocusRequest] = useState(0);
   if (seenErrors !== errors) {
     setSeenErrors(errors);
-    if ([...errors.keys()].some((key) => !seenErrors.has(key))) {
+    if (isNewErrors(errors)) {
       if (tabs && failedSections[0] !== undefined) setTab(failedSections[0]);
       setAdvancedOpen((prev) => ({ ...prev, ...advancedFailed(errors) }));
       setFocusRequest((n) => n + 1);

@@ -215,16 +215,20 @@ it('puts each engine error on its tab, row and field, and focuses the first', as
   await waitFor(() => expect(port).toHaveFocus());
 });
 
-it('forgets the errors of a list once its rows move, so none lands on another row', async () => {
+it('keeps an error on its row when other rows go, and a new refusal moves the focus again', async () => {
   const u = user();
-  show(() => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'The configuration is not valid.', details: [
-    { path: '/settings/backends/0/name', message: 'still referenced' },
+  // pg is row 1, and row 0 once app goes.
+  show((body) => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'The configuration is not valid.', details: [
+    { path: `/settings/backends/${(body.settings?.backends as unknown[]).length - 1}/name`, message: 'still referenced' },
   ] } }));
   await u.click(await screen.findByRole('button', { name: 'Save settings' }));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Edit app' }).closest('tr')).toHaveAttribute('data-error-row'));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Edit pg' })).toHaveFocus());
   await u.click(screen.getByRole('button', { name: 'Delete app' }));
-  expect(screen.getByRole('button', { name: 'Edit pg' }).closest('tr')).not.toHaveAttribute('data-error-row');
-  expect(screen.getByRole('tab', { name: 'Backends' })).not.toHaveAttribute('data-error');
+  expect(screen.getByRole('button', { name: 'Edit pg' }).closest('tr')).toHaveAttribute('data-error-row');
+  expect(screen.getByRole('button', { name: 'Edit pg' })).not.toHaveFocus();
+  await u.click(screen.getByRole('tab', { name: 'General' }));
+  await u.click(screen.getByRole('button', { name: 'Save settings' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Edit pg' })).toHaveFocus());
 });
 
 it('closes only the innermost drawer on Escape, keeping the edits of the one under it', async () => {
@@ -273,7 +277,7 @@ it('lets a reader view rows but not change them', async () => {
   expect(screen.queryByRole('button', { name: 'Add to Backends' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Delete app' })).not.toBeInTheDocument();
   await u.click(screen.getByRole('button', { name: 'View app' }));
-  expect(within(await drawer('Edit Backends: app')).getByLabelText(/^Name/)).toBeDisabled();
+  expect(within(await drawer('View Backends: app')).getByLabelText(/^Name/)).toBeDisabled();
 });
 
 it('moves a row by its grip with the keyboard', async () => {
