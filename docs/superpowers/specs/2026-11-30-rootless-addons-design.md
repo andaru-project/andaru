@@ -48,6 +48,7 @@ systemd units per add-on into the generation, in place of today's `.container` f
 
   ```ini
   [Unit]
+  # only when the add-on has ports: its socket units, in the fixed order
   Requires=andaru-addon-<slug>.socket
   After=andaru-addon-<slug>.socket
   # the four safe-mode Condition* lines, as today
@@ -104,6 +105,11 @@ user) shows up on the host as a subordinate UID.
 - **Refused:** connections to the box's own addresses and loopback, except those the manifest declares it needs. For
   example, an add-on that proxies the web UI declares that.
 - **Not touched:** Unix sockets, such as the event bus. Those pass through file permissions.
+- **Inherited UDP sockets:** root creates these, so their traffic carries root's UID and the `skuid` rules don't match it. An
+  add-on could otherwise send datagrams through its own UDP port to a service on the box. So Andaru also refuses output from
+  each of the add-on's UDP ports (by source address and port) to the box's own addresses and loopback, with the same
+  manifest exceptions. Replies to remote clients are not affected. Inherited TCP sockets only listen, and the connections they
+  accept answer their own peer, so they need no rule.
 
 The add-on can still listen on unprivileged ports of its own choosing. Nothing reaches them unless the administrator's rules
 allow it.
@@ -129,7 +135,10 @@ vector run in the container with `podman exec`.
 - **On apply,** Andaru compares the add-on's rendered units, environment and mounts with the live ones.
   - If only the settings files differ, it writes them and runs `systemctl reload andaru-addon-<slug>.service`, whose
     `ExecReload=` runs the reload command. The settings sit in a directory mount, so the running container sees them.
-  - Anything else restarts the service: the ports (the socket unit), the image, the environment, grants or capabilities.
+  - Anything else restarts the service: the ports (the socket units), the image, the environment, grants or capabilities.
+  - **A port change** stops the service, then its old socket units. Next it places the new units and runs `daemon-reload`.
+    Then it starts the socket units, then the service, so the container never starts on old sockets. Rollback runs the same
+    steps with the previous units.
 - **A failed reload** (non-zero exit) fails the apply. Andaru restores the previous settings files and reloads again, so the
   add-on stays on its last good settings. A failed second reload restarts the add-on on the previous generation.
 - **The certificate swap** keeps working as before: renewals arrive on the bus, and the add-on swaps them live.
@@ -163,7 +172,8 @@ On a nightly, before the HAProxy add-on is published:
   comes up after the add-on, and a virtual IP with `FreeBind=yes`;
 - the descriptor order with an address unit and two interface units;
 - a range of 256 ports in one socket unit;
-- each `skuid` rule: refused to the box's own addresses, allowed off the box;
+- each `skuid` rule: refused to the box's own addresses, allowed off the box; and a datagram sent through an inherited UDP
+  socket to a service on the box, refused;
 - a settings reload with open connections, a failed reload (the master CLI must report it), and a port change that restarts;
 - load: requests per second and CPU, over HTTPS (TCP) and HTTP/3, against the rootful bind-then-drop configuration from the
   spike;
