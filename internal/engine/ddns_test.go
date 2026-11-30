@@ -18,6 +18,7 @@ import (
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/notify"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 const ddnsLink = "lnk_00000000-0000-4000-8000-0000000000aa"
@@ -327,10 +328,41 @@ func TestDDNSSources(t *testing.T) {
 	if _, why := a.host(lan); why != "the segment has no prefix yet" {
 		t.Fatalf("waiting %q", why)
 	}
-	// A delegated ULA is not published: no one outside can reach it.
+	// A delegated ULA is published when it is all the segment has, for a split-horizon zone; fc00::/8 never is.
 	a.delegated = map[string]netip.Prefix{"br000000000000": netip.MustParsePrefix("fd00:1:2:3::/64")}
+	if got, why := a.host(lan); got.String() != "fd00:1:2:3:1:2:3:4" || why != "" {
+		t.Fatalf("ULA delegated host %s %q", got, why)
+	}
+	a.delegated = map[string]netip.Prefix{"br000000000000": netip.MustParsePrefix("fc00:1:2:3::/64")}
 	if got, why := a.host(lan); why != "the segment has no prefix yet" {
-		t.Fatalf("private delegated host %s %q", got, why)
+		t.Fatalf("fc00::/8 delegated host %s %q", got, why)
+	}
+	// Beside a delegated global prefix, the entry publishes the static ULA /64 only when it asks for it.
+	a.delegated = map[string]netip.Prefix{"br000000000000": netip.MustParsePrefix("2001:4860:5:ab::/64")}
+	lan.Static64 = []netip.Prefix{netip.MustParsePrefix("fd00:9::/64")}
+	if got, _ := a.host(lan); got.String() != "2001:4860:5:ab:1:2:3:4" {
+		t.Fatalf("global first %s", got)
+	}
+	lan.ULA = true
+	if got, _ := a.host(lan); got.String() != "fd00:9::1:2:3:4" {
+		t.Fatalf("asked for the ULA %s", got)
+	}
+}
+
+// An uplink's unique local address is published only when it has no global one.
+func TestDDNSUplinkULA(t *testing.T) {
+	f := config.DDNSFamily{Publish: true, Source: "interface", LinkID: ddnsLink, LinkKind: "pppoe"}
+	a := ddnsAddresses{links: []host.LinkStatus{{Name: render.KernelName("pppoe", ddnsLink), Addresses: []host.AddressStatus{
+		{Family: "ipv6", Address: "fc00::1", Scope: "global", PrefixLength: 128, ValidLifetime: 600},
+		{Family: "ipv6", Address: "fd31:ad:0:1::100", Scope: "global", PrefixLength: 128, ValidLifetime: 600},
+	}}}}
+	if got, why := a.own(f, ddns.IPv6, ""); got.String() != "fd31:ad:0:1::100" || why != "" {
+		t.Fatalf("ULA only %s %q", got, why)
+	}
+	// A global address outranks the published ULA.
+	a.links[0].Addresses = append(a.links[0].Addresses, host.AddressStatus{Family: "ipv6", Address: "2001:4860::5", Scope: "global", PrefixLength: 64, ManageTempAddr: true, ValidLifetime: 600})
+	if got, _ := a.own(f, ddns.IPv6, "fd31:ad:0:1::100"); got.String() != "2001:4860::5" {
+		t.Fatalf("global first %s", got)
 	}
 }
 

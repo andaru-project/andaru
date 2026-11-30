@@ -79,7 +79,12 @@ Key user outcomes:
   not unique local (fc00::/7), not IPv4-mapped, and with no zone.
 - `{"source": "host", "segment": "<lan>", "interfaceId": "::10"}`: the LAN segment's current prefix, static or
   `delegated`, with the 64-bit interface ID ORed in. The prefix comes from the same state `andaru ctl prefixes` shows.
-  The segment's prefix length must be 64. The entry does not check that the host is up.
+  The segment's prefix length must be 64. The entry does not check that the host is up. A global /64 goes before a
+  unique local one; `"ula": true` publishes the segment's static unique local /64 instead, for a split-horizon zone.
+
+Unique local addresses in `fd00::/8` are published when nothing better is there, as a private IPv4 address is: an
+RFC 2136 server on the LAN, or any zone only the site sees, wants them. `interface` takes one only when the uplink
+has no global address. `fc00::/8` was never assigned, so it is never published.
 
 **Check services.** Each family's `check` source names its own `service`; no URL is shared between the families.
 The request is always made over the source's family, from the uplink's address of that family, so a dual-stack URL

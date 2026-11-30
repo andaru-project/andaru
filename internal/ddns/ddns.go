@@ -50,6 +50,10 @@ var CheckPresets = map[string]map[string]string{
 	"noip":   {IPv4: "http://ip1.dynupdate.no-ip.com", IPv6: "http://ip1.dynupdate6.no-ip.com"},
 }
 
+// ULA is the unique local range in use (RFC 4193): its addresses reach every network of the site, so a split-horizon
+// zone can publish them. fc00::/8, its other half, was never assigned.
+var ULA = netip.MustParsePrefix("fd00::/8")
+
 // CheckServices are the services a check source of family asks, in order, for its service: the built-in list when
 // empty, a preset's, or the custom URL.
 func CheckServices(family, service string) []string {

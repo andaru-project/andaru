@@ -7656,6 +7656,9 @@
           "type": "string",
           "minLength": 2,
           "maxLength": 45
+        },
+        "ula": {
+          "type": "boolean"
         }
       },
       "required": [
