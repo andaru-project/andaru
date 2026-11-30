@@ -257,11 +257,12 @@ func has(set []placed, path string) bool {
 // place swaps files only. It writes before it removes, so /run never holds less than one complete configuration.
 func (r Realizer) place(from, to []placed) error {
 	// Before overwriting or removing add-on files, invalidate started stamps for changed or removed
-	// add-ons so an interrupted activation or rollback never mistakes an old stamp for a matching container.
+	// add-ons so an interrupted activation or rollback never mistakes an old stamp for a matching container. One that
+	// will reload keeps its stamp: addons marks it as reloading before it reloads.
 	toSlugs := addonSlugs(to)
 	for _, slug := range toSlugs {
 		stamp := r.Root + addonStampPath(slug)
-		if started, err := os.ReadFile(stamp); err == nil && string(started) != addonSum(slug, to) {
+		if started, err := os.ReadFile(stamp); err == nil && string(started) != addonSum(slug, to) && !addonReloads(slug, string(started), from, to) {
 			_ = os.Remove(stamp)
 		}
 	}

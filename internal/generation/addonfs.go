@@ -225,8 +225,8 @@ func addonRuntimePath(path string) (slug, name string, ok bool) {
 }
 
 // placeAddonFile writes or removes one generation file in an add-on's runtime directory. Unchanged secrets, settings
-// and certificates keep their inode, owner and label (Podman's :U and :Z); everything else is written as root's, and
-// ensureAddonDirs then gives it to a rootless add-on's user.
+// and certificates keep their inode, owner and label (Podman's :U and :Z), and changed settings take their directory's;
+// everything else is written as root's, and ensureAddonDirs then gives it to a rootless add-on's user.
 func (r Realizer) placeAddonFile(f placed, remove bool) error {
 	slug, name, _ := addonRuntimePath(f.path)
 	root, err := r.addonRuntime(slug)
@@ -243,5 +243,16 @@ func (r Realizer) placeAddonFile(f placed, remove bool) error {
 	if (isAddonSecret(f.path) || addonCert.MatchString(f.path) || addonSettings.MatchString(f.path)) && sameIn(root, name, f.data, f.mode, -1, -1) {
 		return nil
 	}
-	return r.writeIn(root, name, f.data, f.mode, -1, -1)
+	uid, gid := -1, -1
+	if addonSettings.MatchString(f.path) {
+		// A running add-on that reloads reads it as the user and label Podman gave its settings directory (:U, :Z).
+		if dir, err := openIn(root, "settings", os.O_RDONLY|syscall.O_DIRECTORY); err == nil {
+			_, duid, dgid, err := fileOwner(dir)
+			_ = dir.Close()
+			if err == nil {
+				uid, gid = duid, dgid
+			}
+		}
+	}
+	return r.writeIn(root, name, f.data, f.mode, uid, gid)
 }
