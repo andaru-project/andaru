@@ -1,5 +1,10 @@
 import { expect, it } from 'vitest';
-import { buildPortsPayload, initialPortDrafts, portErrorPointer } from './addonPorts';
+import { buildPortsPayload, initialPortDrafts, portErrorPointer, withoutRow } from './addonPorts';
+
+it('drops a removed row\'s refusals and moves those of the rows after it', () => {
+  const errors = new Map([['ports', 'Choose where port dns listens.'], ['ports/0/port', 'a'], ['ports/1/name', 'b'], ['ports/2/addresses/0', 'c'], ['/uiHost', 'd']]);
+  expect([...withoutRow(errors, 1)]).toEqual([['ports', 'Choose where port dns listens.'], ['ports/0/port', 'a'], ['ports/1/addresses/0', 'c'], ['/uiHost', 'd']]);
+});
 
 it('leaves out an unplaced fixed port and keys the engine errors by the row they belong to', () => {
   const drafts = initialPortDrafts(

@@ -74,6 +74,18 @@ export function buildPortsPayload(drafts: PortDraft[]): { ports: AddonSavedPort[
   return { ports, rows, errors };
 }
 
+// withoutRow is errors after row removed goes: its own refusals go, and those of the rows after it move up one.
+export function withoutRow(errors: Map<string, string>, removed: number): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [key, message] of errors) {
+    const m = /^ports\/(\d+)(\/.*)?$/.exec(key);
+    const row = m ? Number(m[1]) : -1;
+    if (row === removed) continue;
+    out.set(row > removed ? `ports/${row - 1}${m?.[2] ?? ''}` : key, message);
+  }
+  return out;
+}
+
 // portErrorPointer keys the engine's errors on the saved entry's ports as ports/<n>/<field>, n the port's draft row.
 // The engine gives the saved entry's paths from the entry; an error on another add-on's port keeps its /addons/<i>
 // path and is said above the form.

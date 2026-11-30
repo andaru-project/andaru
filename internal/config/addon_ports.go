@@ -273,12 +273,11 @@ func validateAddonPortConflicts(d *declaration, bad func(string, string)) {
 			cur := held{i, j, port}
 			if msg := hostConflict(listeners, port); msg != "" {
 				report(cur, msg)
-			} else {
-				for _, h := range seen {
-					if at, ok := collision(h.port, port); ok {
-						report(cur, takenBy(cur, h, at))
-						report(h, takenBy(h, cur, at))
-					}
+			}
+			for _, h := range seen {
+				if at, ok := collision(h.port, port); ok {
+					report(cur, takenBy(cur, h, at))
+					report(h, takenBy(h, cur, at))
 				}
 			}
 			seen = append(seen, cur)

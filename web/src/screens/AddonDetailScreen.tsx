@@ -29,7 +29,7 @@ import {
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
 import { formatSafeModeReasons } from './SystemWidget';
 import { AddonPropertyForm } from './AddonPropertyForm';
-import { buildPortsPayload, initialPortDrafts, listenChoices, portErrorPointer, type PortChoice, type PortDraft } from '../addonPorts';
+import { buildPortsPayload, initialPortDrafts, listenChoices, portErrorPointer, withoutRow, type PortChoice, type PortDraft } from '../addonPorts';
 import { AddonPortsEditor } from './AddonPorts';
 import { AddonIcon } from './AddonIcon';
 import { AddonReleaseNotes } from './AddonReleaseNotes';
@@ -681,7 +681,12 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                           addresses={loaded?.listen.addresses ?? []}
                           errors={propErrors}
                           readOnly={!canWriteConfig || saving}
-                          onChange={setPortDrafts}
+                          onChange={(next) => {
+                            // Rows after a removed one move up, and their refusals with them.
+                            const removed = portDrafts.findIndex((d) => !next.some((n) => n.key === d.key));
+                            if (removed >= 0) setPropErrors((errors) => withoutRow(errors, removed));
+                            setPortDrafts(next);
+                          }}
                         />
                       </>
                     )}

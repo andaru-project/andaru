@@ -486,6 +486,7 @@ func (r Realizer) waitAddonReady(ctx context.Context, spec addonHealthSpec, poll
 			case "failed":
 				return fmt.Sprintf("add-on %s failed to start", spec.slug)
 			case "active":
+				downSince = time.Time{} // its interfaces are up: it must pass like any other
 				switch {
 				case spec.url != "":
 					code, herr := r.probeHealthURL(ctx, spec.url, spec.timeout)

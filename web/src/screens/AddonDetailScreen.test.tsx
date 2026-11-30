@@ -926,8 +926,10 @@ it('places the manifest ports, adds ports of the administrator, and shows refusa
     { name: 'admin', protocol: 'tcp', port: 8443, interfaces: ['seg-wan'] },
   ]);
 
-  // Removing a port of the administrator's drops it from the next save.
+  // Removing a port of the administrator's drops it from the next save, and the refusals of the rows that moved.
   await userEvent.click(within(screen.getByRole('region', { name: 'Port admin' })).getByRole('button', { name: 'Remove port admin' }));
+  // Row 1 did not move, so its refusal stays until the next save.
+  expect(screen.getByText('Expected an address of this firewall.')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
   expect(await screen.findByText(/Saved add-on configuration/)).toBeInTheDocument();
   expect(bodies[1].ports).toEqual([

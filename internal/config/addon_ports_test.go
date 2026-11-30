@@ -85,6 +85,11 @@ func TestAddonPortsRefused(t *testing.T) {
 		{"interface against address", func(d *declaration) {
 			d.Addons[1].Ports = append(d.Addons[1].Ports, addonPort{Name: "web", Protocol: "tcp", Port: 443, Interfaces: []string{"seg_lan"}})
 		}, "/addons/1/ports/1/port: Port 443/tcp is taken by port https of org.example.proxy."},
+		// A port that the web interface takes still tells the add-on port it collides with.
+		{"host service and add-on", func(d *declaration) {
+			d.Addons[0].Ports[0].Port, d.Addons[0].Ports[0].Addresses = 8443, []string{"203.0.113.5"}
+			d.Addons[1].Ports = append(d.Addons[1].Ports, addonPort{Name: "web", Protocol: "tcp", Port: 8443, Interfaces: []string{"seg_wan"}})
+		}, "/addons/0/ports/0/port: Port 8443/tcp is taken by port web of org.example.media."},
 		{"web interface", func(d *declaration) { d.Addons[0].Ports[0].Port, d.Addons[0].Ports[0].Addresses = 8443, []string{"192.168.1.1"} }, "/addons/0/ports/0/port: Port 8443/tcp is taken by the web interface."},
 		{"DNS", func(d *declaration) { d.Addons[1].Ports[0].Port, d.Addons[1].Ports[0].LastPort = 53, 60 }, "/addons/1/ports/0/port: Port 53/udp is taken by DNS."},
 		{"WireGuard", func(d *declaration) { d.Addons[0].Ports[1].Port = 51820 }, "/addons/0/ports/1/port: Port 51820/udp is taken by WireGuard."},

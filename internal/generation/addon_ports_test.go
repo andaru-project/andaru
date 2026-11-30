@@ -172,6 +172,31 @@ func TestAddonSocketPaths(t *testing.T) {
 	}
 }
 
+// An interface that comes back up ends the wait: an add-on that is then active must pass its health check.
+func TestVerifyAddonInterfaceBackUp(t *testing.T) {
+	next := []placed{
+		{path: "/run/systemd/system/andaru-addon-proxy.service", data: []byte("# andaru-health-url: http://127.0.0.1:8405/healthz 200\n[Service]\n")},
+		{path: portsSocketIf + "ppp0.socket", data: []byte("[Unit]\nBindsTo=sys-subsystem-net-devices-ppp0.device\n")},
+	}
+	polls := 0
+	r := Realizer{
+		StateDir: t.TempDir(), Root: t.TempDir(), VerifyWait: 150 * time.Millisecond, Poll: 10 * time.Millisecond,
+		HealthGet: func(context.Context, string) (int, error) { return 503, nil },
+		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+			if strings.HasSuffix(args[len(args)-1], ".device") {
+				return []byte("inactive\n"), nil
+			}
+			if polls++; polls == 1 {
+				return []byte("inactive\n"), nil // the first poll finds it waiting for ppp0
+			}
+			return []byte("active\n"), nil
+		},
+	}
+	if reason := r.verifyAddons(t.Context(), next); reason == "" {
+		t.Fatal("an unhealthy add-on passed because its interface had been down")
+	}
+}
+
 // An add-on with a port on an interface that is down (a PPPoE session not up) waits for it: its device drop-in starts
 // it when the link comes up, so an apply meanwhile is not refused. Once the link is up, it must start.
 func TestVerifyAddonWaitingForItsInterface(t *testing.T) {
