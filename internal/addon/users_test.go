@@ -592,3 +592,18 @@ func TestStageMovesAnAddonsOwnDigestToItsUser(t *testing.T) {
 		t.Fatalf("Stage = %+v, %v", got, err)
 	}
 }
+
+// useradd and shadow-utils take user names of at most 32 characters: the longest slug still makes one.
+func TestTheLongestSlugMakesAValidUserName(t *testing.T) {
+	longest := "a" + strings.Repeat("b", 18)
+	if !ValidSlug(longest) || len(UserName(longest)) > 32 {
+		t.Fatalf("slug %q: valid %v, user name %q (%d)", longest, ValidSlug(longest), UserName(longest), len(UserName(longest)))
+	}
+	if ValidSlug(longest + "c") {
+		t.Fatalf("slug %q makes user name %q, longer than 32", longest+"c", UserName(longest+"c"))
+	}
+	m := strings.Replace(validTailscaleManifest, `"slug": "tailscale"`, `"slug": "`+longest+`c"`, 1)
+	if _, err := ParseManifest([]byte(m)); err == nil || !strings.Contains(err.Error(), "/slug") {
+		t.Fatalf("manifest with a 20-character slug: %v", err)
+	}
+}

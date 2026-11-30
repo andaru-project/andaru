@@ -29,8 +29,9 @@ const (
 )
 
 var (
-	idPattern         = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}(\.[a-z][a-z0-9-]{0,31})+$`)
-	slugPattern       = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+	idPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}(\.[a-z][a-z0-9-]{0,31})+$`)
+	// At most 19 characters: a rootless add-on's user, andaru-addon-<slug>, must fit useradd's 32.
+	slugPattern       = regexp.MustCompile(`^[a-z][a-z0-9-]{0,18}$`)
 	propNamePattern   = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]{0,63}$`)
 	envNamePattern    = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
 	argNamePattern    = regexp.MustCompile(`^--?[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
