@@ -1,10 +1,11 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { ApiClient, ApiError } from '../api';
 import { checkDdns, ddnsDraftOf, ddnsErrors, ddnsPayload, ddnsSecretNames, isPrivateIPv4, type DdnsDraft } from '../ddnsEdit';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
+import { setTimeZone } from '../timezone';
 import { render } from '../test/render';
 import type { DdnsEntry, DdnsStatus, Segment, Snapshot } from '../types';
 import { DdnsScreen } from './DdnsScreen';
@@ -136,6 +137,13 @@ describe('ddnsEdit', () => {
     expect(checkDdns(draftOf(home), home).has('secrets/apiToken')).toBe(false);
   });
 
+  // A placeholder named like an Object property is still a secret the user must type, not the prototype's function.
+  it('reads a secret named like an Object property as its own', () => {
+    const draft = customDraft({ url: 'https://x.example/?k={secret.constructor}' });
+    expect(checkDdns({ ...draft, name: 'n', hostname: 'h.example.com' }).get('secrets/constructor')).toBe('Enter this secret.');
+    expect(ddnsPayload({ ...draft, secrets: { constructor: 'v' } }).secrets?.constructor).toMatchObject({ set: 'v' });
+  });
+
   it('names only the secrets of the templates a Custom request sends', () => {
     const draft = customDraft({
       url: 'https://x.example/?u={secret.u}', method: 'GET', body: '{secret.b}', successMode: 'any', success: '{secret.s}',
@@ -188,7 +196,9 @@ describe('ddnsEdit', () => {
 });
 
 describe('DdnsScreen', () => {
-  afterEach(() => vi.restoreAllMocks());
+  // Times are shown in the configured zone: pinned, so the dates read the same on any machine.
+  beforeEach(() => setTimeZone('UTC'));
+  afterEach(() => { vi.restoreAllMocks(); setTimeZone('local'); });
 
   it('lists each entry with its families as badges, addresses, times and messages', async () => {
     routes();
@@ -327,6 +337,11 @@ describe('DdnsScreen', () => {
     const provider = await screen.findByLabelText('Provider');
     expect(screen.getByLabelText(/^API token/)).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: /Proxied/ })).toBeInTheDocument();
+
+    // A token typed for one provider is not kept for another.
+    fireEvent.change(screen.getByLabelText(/^API token/), { target: { value: 'cf-token' } });
+    fireEvent.change(provider, { target: { value: 'hetzner' } });
+    expect(screen.getByLabelText(/^API token/)).toHaveValue('');
 
     fireEvent.change(provider, { target: { value: 'porkbun' } });
     expect(screen.getByLabelText(/^API key/)).toBeInTheDocument();

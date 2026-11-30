@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiClient, ApiError, reportError, saveFailure } from '../api';
 import {
   checkDdns, ddnsDraftOf, ddnsErrors, ddnsPayload, ddnsProviderLabel, ddnsProviders, ddnsSecretLabels, ddnsSecretNames, ddnsTtlMin, isHostSegment, isIpv4Uplink,
-  isPrivateIPv4, newDdnsHeader, type DdnsCheck, type DdnsDraft, type DdnsFamilyDraft,
+  isPrivateIPv4, newDdnsHeader, own, type DdnsCheck, type DdnsDraft, type DdnsFamilyDraft,
 } from '../ddnsEdit';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import { findLiveLink, isIpv6Uplink } from '../trafficFlow';
@@ -206,7 +206,12 @@ export function DdnsScreen({ api, session, onSaved, onSessionLost }: DdnsScreenP
         <DdnsEditor key={editing === 'new' ? 'new' : editing.value.id} api={api} saved={editing === 'new' ? undefined : editing} snapshot={resource.data.snapshot}
           index={editing === 'new' ? resource.data.entries.length : resource.data.entries.findIndex((e) => e.value.id === editing.value.id)}
           liveLinks={statusResource.data?.links ?? []} onClose={() => setEditing(undefined)} onSessionLost={onSessionLost}
-          onSaved={() => { setEditing(undefined); onSaved(); void resource.reload(); void statusResource.reload(); }} />
+          onSaved={() => {
+            // A slow save closes only its own editor, not one opened since.
+            const open = editing;
+            setEditing((current) => (current === open ? undefined : current));
+            onSaved(); void resource.reload(); void statusResource.reload();
+          }} />
       )}
       <Modal opened={Boolean(deleting)} onClose={() => setDeleting(undefined)} title="Delete entry" centered lockScroll={false} closeButtonProps={{ 'aria-label': 'Close' }}>
         {deleting && (
@@ -319,7 +324,7 @@ function DdnsEditor({ api, saved, snapshot, index, liveLinks, onClose, onSaved, 
   const secret = (name: string, label = ddnsSecretLabels[name]) => (
     <PasswordInput key={name} label={label} autoComplete="new-password" required={!storedSecret(name)}
       placeholder={storedSecret(name) ? 'Leave blank to keep the stored secret' : undefined}
-      value={draft.secrets[name] ?? ''} error={err(`secrets/${name}`)}
+      value={own(draft.secrets, name) ?? ''} error={err(`secrets/${name}`)}
       onChange={(e) => { const value = e.currentTarget.value; setDraft((d) => ({ ...d, secrets: { ...d.secrets, [name]: value } })); }} />
   );
   const ttlMin = ddnsTtlMin[draft.provider] ?? 1;
@@ -384,7 +389,7 @@ function DdnsEditor({ api, saved, snapshot, index, liveLinks, onClose, onSaved, 
               <TextInput data-autofocus label="Name" required maxLength={128} value={draft.name} error={err('name')} onChange={(e) => patch({ name: e.currentTarget.value })} />
               <Switch label="Enabled" checked={draft.enabled} onChange={(e) => patch({ enabled: e.currentTarget.checked })} />
               <NativeSelect label="Provider" data={ddnsProviders} value={draft.provider} error={err('provider')}
-                onChange={(e) => { patch({ provider: e.currentTarget.value as DdnsProvider }); setErrors(new Map()); }} />
+                onChange={(e) => { patch({ provider: e.currentTarget.value as DdnsProvider, secrets: {} }); setErrors(new Map()); }} />
               <TextInput label="Host name" required classNames={mono} value={draft.hostname} error={err('hostname')}
                 placeholder={draft.provider === 'duckdns' ? 'home.duckdns.org' : 'home.example.com'} onChange={(e) => patch({ hostname: e.currentTarget.value })} />
 

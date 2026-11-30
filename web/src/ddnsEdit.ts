@@ -160,6 +160,9 @@ export function ddnsSecretNames(draft: DdnsDraft): string[] {
 }
 
 // A secret counts as stored only while it resolves: an unresolved one needs a new value.
+// own reads a key the map itself holds: a placeholder such as {secret.constructor} must not find Object's prototype.
+export const own = <T,>(m: Record<string, T>, key: string): T | undefined => (Object.hasOwn(m, key) ? m[key] : undefined);
+
 const storedSecrets = (d: DdnsDraft, saved?: DdnsEntry): Record<string, SecretView> =>
   Object.fromEntries(Object.entries(saved?.provider === d.provider ? saved.secrets ?? {} : {}).filter(([, v]) => v.isSet));
 
@@ -214,11 +217,11 @@ export function ddnsPayload(d: DdnsDraft, saved?: DdnsEntry): DdnsEntryWrite {
   const secrets: NonNullable<DdnsEntryWrite['secrets']> = {};
   for (const name of ddnsSecretNames(d)) {
     // Trimmed: a pasted token's stray space would fail authentication with no sign of why.
-    const typed = (d.secrets[name] ?? '').trim();
-    const existing = all[name];
+    const typed = (own(d.secrets, name) ?? '').trim();
+    const existing = own(all, name);
     if (typed) {
       secrets[name] = { secret: existing?.secret || newSecretName(`ddns_${name}`), set: typed, expectedVersion: existing?.version || '0' } satisfies SecretWrite;
-    } else if (stored[name]) secrets[name] = {};
+    } else if (own(stored, name)) secrets[name] = {};
   }
   const settings = settingsPayload(d);
   return {
@@ -276,7 +279,7 @@ export function checkDdns(d: DdnsDraft, saved?: DdnsEntry): Map<string, string> 
   }
   const stored = storedSecrets(d, saved);
   for (const name of ddnsSecretNames(d)) {
-    if (!d.secrets[name]?.trim() && !stored[name]) found.set(`secrets/${name}`, 'Enter this secret.');
+    if (!own(d.secrets, name)?.trim() && !own(stored, name)) found.set(`secrets/${name}`, 'Enter this secret.');
   }
   return found;
 }
