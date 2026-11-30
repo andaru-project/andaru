@@ -75,7 +75,8 @@ func fileOwner(f *os.File) (fs.FileInfo, int, int, error) {
 	return info, int(st.Uid), int(st.Gid), nil
 }
 
-// ownDir makes name in root ("." for root itself) a directory with mode, and gives it to owner if root owns it.
+// ownDir makes name in root ("." for root itself) a directory with mode, and gives it to owner if the realizer (root)
+// owns it.
 func (r Realizer) ownDir(root *os.Root, name string, mode fs.FileMode, owner *addon.User) error {
 	if name != "." {
 		if err := root.Mkdir(name, mode); err != nil && !errors.Is(err, fs.ErrExist) {
@@ -91,7 +92,7 @@ func (r Realizer) ownDir(root *os.Root, name string, mode fs.FileMode, owner *ad
 	if err != nil {
 		return err
 	}
-	if owner != nil && uid == 0 {
+	if owner != nil && uid == os.Geteuid() {
 		if err := r.chownFile(f, owner.UID, owner.GID); err != nil {
 			return err
 		}
@@ -119,7 +120,7 @@ func (r Realizer) giveAddonRuntime(root *os.Root, u addon.User) error {
 		}
 		defer f.Close()
 		info, uid, _, err := fileOwner(f)
-		if err != nil || uid != 0 {
+		if err != nil || uid != os.Geteuid() {
 			return err
 		}
 		// A hard link to a file of root's elsewhere is not the add-on's to have.
