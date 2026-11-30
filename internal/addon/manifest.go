@@ -1242,8 +1242,12 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(string, st
 		}
 		seenHost[h] = true
 	}
-	if rt.SettingsActivation != "recreate" {
-		bad("/runtime/settingsActivation", `only "recreate" settingsActivation is supported in Slice 6`)
+	switch {
+	case rt.SettingsActivation != "recreate" && rt.SettingsActivation != "reload":
+		bad("/runtime/settingsActivation", `settingsActivation must be "recreate" or "reload"`)
+	case rt.SettingsActivation == "reload" && m.SystemAccess != nil:
+		// A Quadlet has no reload: an add-on with system access is recreated.
+		bad("/runtime/settingsActivation", "only a rootless add-on reloads its settings")
 	}
 	if rt.StopTimeoutSeconds == nil || *rt.StopTimeoutSeconds < 1 || *rt.StopTimeoutSeconds > 10 {
 		bad("/runtime/stopTimeoutSeconds", "stopTimeoutSeconds must be between 1 and 10")
