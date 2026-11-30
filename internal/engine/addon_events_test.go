@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,8 +35,7 @@ func seedBundleGeneration(t *testing.T, stateDir string, id int, bundle string) 
 	}
 }
 
-// The live generation's event handlers get the events of the topics the administrator granted, with the context of
-// the add-on's last render, and their actions are carried out.
+// The live generation's event handlers get the events of the topics the administrator granted, through realize.
 func TestAddonEventHandlers(t *testing.T) {
 	stateDir := t.TempDir()
 	events, err := bus.Open(bus.Options{Path: filepath.Join(stateDir, "bus.db")})
@@ -47,13 +47,17 @@ func TestAddonEventHandlers(t *testing.T) {
 	s := newAddonBusSync(t.TempDir(), stateDir, "", staticCatalog(testBusAddonCatalog(t)), events,
 		func(context.Context, config.Version) ([]config.AddonBusGrant, error) { return grants, nil },
 		func(context.Context, string) error { return nil })
-	requests := make(chan addonscript.Request, 4)
-	s.script = func(_ context.Context, slug string, req addonscript.Request) (addonscript.Answer, error) {
-		requests <- req
-		return addonscript.Answer{Actions: []addonscript.Action{{Action: "log", Message: "handled " + req.Topic}}}, nil
+	handled := make(chan generation.AddonEvent, 4)
+	s.realizeEvent = func(_ context.Context, file string) error {
+		var ev generation.AddonEvent
+		raw, err := os.ReadFile(file)
+		if err == nil {
+			err = json.Unmarshal(raw, &ev)
+		}
+		handled <- ev
+		return err
 	}
-	logged := make(chan string, 4)
-	s.host.Log = func(slug, msg string) error { logged <- slug + ": " + msg; return nil }
+	s.runtimeDir = t.TempDir()
 
 	seedBundleGeneration(t, stateDir, 1, `{"scripts":{"events":{"config/head":"scripts/s.star","apply/+":"scripts/s.star"}},"files":{"scripts/s.star":""},"context":{"site":"a"}}`)
 	if s.sync(t.Context()) {
@@ -66,15 +70,12 @@ func TestAddonEventHandlers(t *testing.T) {
 		t.Fatal(err)
 	}
 	select {
-	case req := <-requests:
-		if req.Job != addonscript.JobEvent || req.Entry != "scripts/s.star" || req.Topic != "config/head" || string(req.Event) != `{"version":"2"}` || string(req.Context) != `{"site":"a"}` {
-			t.Fatalf("request = %+v", req)
+	case ev := <-handled:
+		if ev.Slug != "sample" || ev.Filter != "config/head" || ev.Topic != "config/head" || string(ev.Event) != `{"version":"2"}` {
+			t.Fatalf("event = %+v", ev)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("no handler ran")
-	}
-	if got := <-logged; got != "sample: handled config/head" {
-		t.Fatalf("logged %q", got)
 	}
 
 	// A generation without handlers ends the subscriptions.
@@ -86,11 +87,11 @@ func TestAddonEventHandlers(t *testing.T) {
 		t.Fatal(err)
 	}
 	select {
-	case req := <-requests:
-		t.Fatalf("a handler ran after its generation: %+v", req)
+	case ev := <-handled:
+		t.Fatalf("a handler ran after its generation: %+v", ev)
 	case <-time.After(200 * time.Millisecond):
 	}
-	if len(requests) > 0 || len(s.eventStops) != 0 {
+	if len(s.eventStops) != 0 {
 		t.Fatal("handlers left subscribed")
 	}
 }
@@ -123,4 +124,49 @@ func TestScriptCache(t *testing.T) {
 	if runs != 4 {
 		t.Fatalf("a failure was cached: %d runs", runs)
 	}
+}
+
+// A new live generation's handler waits for the replaced one's event in flight: one add-on's events never run side by
+// side.
+func TestAddonEventHandlersInOrder(t *testing.T) {
+	stateDir := t.TempDir()
+	events, err := bus.Open(bus.Options{Path: filepath.Join(stateDir, "bus.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer events.Close()
+	grants := []config.AddonBusGrant{{ID: "org.andaru.sample", Enabled: true, Subscribe: map[string]string{"config/head": "granted"}}}
+	s := newAddonBusSync(t.TempDir(), stateDir, t.TempDir(), staticCatalog(testBusAddonCatalog(t)), events,
+		func(context.Context, config.Version) ([]config.AddonBusGrant, error) { return grants, nil },
+		func(context.Context, string) error { return nil })
+	started, release := make(chan string, 4), make(chan struct{})
+	s.realizeEvent = func(_ context.Context, file string) error {
+		raw, _ := os.ReadFile(file)
+		started <- string(raw)
+		<-release
+		return nil
+	}
+	const bundle = `{"scripts":{"events":{"config/head":"scripts/s.star"}},"files":{"scripts/s.star":""},"context":{}}`
+	seedBundleGeneration(t, stateDir, 1, bundle)
+	s.sync(t.Context())
+	_ = events.Publish("config/head", []byte(`{"n":1}`), false)
+	<-started
+	seedBundleGeneration(t, stateDir, 2, bundle)
+	s.sync(t.Context())
+	_ = events.Publish("config/head", []byte(`{"n":2}`), false)
+	select {
+	case ev := <-started:
+		t.Fatalf("the new handler ran beside the old one: %s", ev)
+	case <-time.After(300 * time.Millisecond):
+	}
+	release <- struct{}{}
+	select {
+	case ev := <-started:
+		if !strings.Contains(ev, `"n":2`) {
+			t.Fatalf("second event = %s", ev)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the new handler never ran")
+	}
+	close(release)
 }

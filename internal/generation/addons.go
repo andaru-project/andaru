@@ -1128,3 +1128,65 @@ func (r Realizer) cleanupAddonsOnTeardown(ctx context.Context) error {
 	}
 	return errors.Join(errs...)
 }
+
+// AddonEvent is a bus event for an add-on's handler, as the engine hands it to realize: the topic filter the add-on
+// subscribed it by, and the event.
+type AddonEvent struct {
+	Slug   string          `json:"slug"`
+	Filter string          `json:"filter"`
+	Topic  string          `json:"topic"`
+	Event  json.RawMessage `json:"event"`
+}
+
+// HandleAddonEvent runs the live generation's on_event of the add-on for ev, on the context of its last render, and
+// carries out the actions it returns. It holds the generations lock, so it never acts during an apply, and does nothing
+// while safe mode or the settings hold keeps add-ons off, or to an add-on that is not running.
+func (r Realizer) HandleAddonEvent(ctx context.Context, ev AddonEvent) error {
+	if !addon.ValidSlug(ev.Slug) {
+		return fmt.Errorf("invalid add-on slug %q", ev.Slug)
+	}
+	unlock, err := r.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	p, err := ReadPointers(r.dir())
+	if err != nil || p.Live == nil || ReadSafeMode(r.Root, r.StateDir).Active {
+		return err
+	}
+	g, err := Read(r.dir(), *p.Live)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(g.Files, func(f FileEntry) bool { return f.Path == addonscript.BundlePath(ev.Slug) })
+	if i < 0 {
+		return nil
+	}
+	raw, err := g.content(r.dir(), g.Files[i])
+	if err != nil {
+		return err
+	}
+	var b addonscript.Bundle
+	if err := json.Unmarshal(raw, &b); err != nil {
+		return fmt.Errorf("add-on %s scripts: %w", ev.Slug, err)
+	}
+	entry := b.Scripts.Events[ev.Filter]
+	if entry == "" {
+		return nil
+	}
+	if out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "--property=ActiveState", "--value", addonUnitName(ev.Slug)); err != nil || strings.TrimSpace(string(out)) != "active" {
+		return err
+	}
+	script := r.Script
+	if script == nil {
+		script = addonscript.Sandboxed
+	}
+	answer, err := script(ctx, ev.Slug, addonscript.Request{Job: addonscript.JobEvent, Entry: entry, Files: b.Files, Context: b.Context, Topic: ev.Topic, Event: ev.Event})
+	if err == nil {
+		err = r.AddonHost.Act(ctx, ev.Slug, b.Sockets, answer.Actions)
+	}
+	if err != nil {
+		return fmt.Errorf("add-on %s event %s: %w", ev.Slug, ev.Topic, err)
+	}
+	return nil
+}

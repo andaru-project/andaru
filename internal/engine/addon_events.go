@@ -21,15 +21,10 @@ const (
 	addonEventTimeout = 2 * time.Minute
 )
 
-// addonEvent is one bus event for a handler, with the filter the add-on subscribed it by.
-type addonEvent struct {
-	filter, topic string
-	payload       []byte
-}
-
 // syncEventsLocked subscribes the live generation's event handlers on the bus: for each add-on whose bundle has an
 // on_event for a topic the administrator granted it, a subscription whose events one worker per add-on hands, in
-// order, to the handler, with the context of the add-on's last render. Caller holds s.mu.
+// order, to realize, which runs the handler and carries out its actions. A new generation's worker starts once the
+// replaced one's has finished. Caller holds s.mu.
 func (s *addonBusSync) syncEventsLocked(ctx context.Context, target *int) error {
 	id := int64(0)
 	if target != nil {
@@ -38,8 +33,7 @@ func (s *addonBusSync) syncEventsLocked(ctx context.Context, target *int) error 
 	if s.eventsSynced && id == s.eventsLive {
 		return nil
 	}
-	handlers := map[string]addonscript.Bundle{}
-	granted := map[string][]string{}
+	handlers := map[string][]string{} // the filters each add-on handles and was granted
 	if target != nil {
 		dir := generation.Dir(s.stateDir)
 		g, err := generation.Read(dir, *target)
@@ -57,8 +51,12 @@ func (s *addonBusSync) syncEventsLocked(ctx context.Context, target *int) error 
 			}
 			for slug, gr := range grants {
 				var b addonscript.Bundle
-				if raw, ok := files[addonscript.BundlePath(slug)]; ok && json.Unmarshal(raw, &b) == nil && len(b.Scripts.Events) > 0 {
-					handlers[slug], granted[slug] = b, gr.Subscribe
+				if raw, ok := files[addonscript.BundlePath(slug)]; ok && json.Unmarshal(raw, &b) == nil {
+					for filter := range b.Scripts.Events {
+						if slices.Contains(gr.Subscribe, filter) {
+							handlers[slug] = append(handlers[slug], filter)
+						}
+					}
 				}
 			}
 		}
@@ -67,25 +65,28 @@ func (s *addonBusSync) syncEventsLocked(ctx context.Context, target *int) error 
 		stop()
 	}
 	s.eventStops = nil
-	for slug, b := range handlers {
-		s.eventStops = append(s.eventStops, s.handleEvents(slug, b, granted[slug]))
+	if s.eventsDone == nil {
+		s.eventsDone = map[string]chan struct{}{}
+	}
+	for slug, filters := range handlers {
+		s.eventStops = append(s.eventStops, s.handleEvents(slug, filters))
 	}
 	s.eventsSynced, s.eventsLive = true, id
 	return nil
 }
 
-// handleEvents subscribes slug's handlers to the topics it was granted, and returns what ends them.
-func (s *addonBusSync) handleEvents(slug string, b addonscript.Bundle, granted []string) func() {
-	queue := make(chan addonEvent, addonEventQueue)
-	done := make(chan struct{})
+// handleEvents subscribes slug's handler to filters, and returns what ends the subscriptions. Its worker starts once
+// the add-on's previous worker has finished, so one add-on's events never run side by side.
+func (s *addonBusSync) handleEvents(slug string, filters []string) func() {
+	queue := make(chan generation.AddonEvent, addonEventQueue)
+	done, finished := make(chan struct{}), make(chan struct{})
+	previous := s.eventsDone[slug]
+	s.eventsDone[slug] = finished
 	var unsubscribe []func()
-	for filter := range b.Scripts.Events {
-		if !slices.Contains(granted, filter) {
-			continue
-		}
+	for _, filter := range filters {
 		unsub, err := s.events.Subscribe(filter, func(topic string, payload []byte) {
 			select {
-			case queue <- addonEvent{filter, topic, payload}:
+			case queue <- generation.AddonEvent{Slug: slug, Filter: filter, Topic: topic, Event: payload}:
 			default:
 				slog.Warn("add-on event dropped: its handler is behind", "addon", slug, "topic", topic)
 			}
@@ -97,12 +98,19 @@ func (s *addonBusSync) handleEvents(slug string, b addonscript.Bundle, granted [
 		unsubscribe = append(unsubscribe, unsub)
 	}
 	go func() {
+		defer close(finished)
+		if previous != nil {
+			<-previous
+		}
 		for {
 			select {
 			case <-done:
+				if n := len(queue); n > 0 {
+					slog.Warn("add-on events dropped: a new generation replaced their handler", "addon", slug, "events", n)
+				}
 				return
 			case ev := <-queue:
-				s.handleEvent(slug, b, ev)
+				s.handleEvent(ev)
 			}
 		}
 	}()
@@ -114,22 +122,13 @@ func (s *addonBusSync) handleEvents(slug string, b addonscript.Bundle, granted [
 	}
 }
 
-// handleEvent runs the add-on's on_event for ev and carries out the actions it returns. A failure is the add-on's,
-// and is logged.
-func (s *addonBusSync) handleEvent(slug string, b addonscript.Bundle, ev addonEvent) {
+// handleEvent has realize run the add-on's handler for ev. A failure is the add-on's, and is logged.
+func (s *addonBusSync) handleEvent(ev generation.AddonEvent) {
 	ctx, cancel := context.WithTimeout(context.Background(), addonEventTimeout)
 	defer cancel()
-	script := s.script
-	if script == nil {
-		script = addonscript.Sandboxed
-	}
-	answer, err := script(ctx, slug, addonscript.Request{Job: addonscript.JobEvent, Entry: b.Scripts.Events[ev.filter], Files: b.Files,
-		Context: b.Context, Topic: ev.topic, Event: ev.payload})
-	if err == nil {
-		err = s.host.Act(ctx, slug, b.Sockets, answer.Actions)
-	}
+	err := s.stageAndRealize(ctx, addonEventTempGlob, ev, s.realizeEvent)
 	if err != nil {
-		slog.Error("add-on event handler failed", "addon", slug, "topic", ev.topic, "error", err)
+		slog.Error("add-on event handler failed", "addon", ev.Slug, "topic", ev.Topic, "error", err)
 	}
 }
 

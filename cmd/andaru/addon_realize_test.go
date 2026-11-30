@@ -249,3 +249,37 @@ func TestAddonVerbsUsage(t *testing.T) {
 		}
 	}
 }
+
+// addon-event reads the engine's staged event strictly, removes it, and hands it to the realizer.
+func TestAddonEventVerb(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs a root-owned staging directory")
+	}
+	dir, err := os.MkdirTemp("/var/tmp", "andaru-addon-event-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	staged := filepath.Join(dir, "addon-event-1.json")
+	if err := os.WriteFile(staged, []byte(`{"slug":"proxy","filter":"config/+","topic":"config/head","event":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	verbs := &fakeVerbs{}
+	if code := realizeCommand(context.Background(), []string{"addon-event", staged}, &stdout, &stderr, func(string, string) (realizeVerbs, error) { return verbs, nil }); code != 0 || len(verbs.calls) != 1 || verbs.calls[0] != "addon-event proxy config/head" {
+		t.Fatalf("addon-event = %d %q %s", code, verbs.calls, stderr.String())
+	}
+	if _, err := os.Stat(staged); err == nil {
+		t.Fatal("staged event kept")
+	}
+	other := filepath.Join(dir, "cert-sync-1.json")
+	if err := os.WriteFile(other, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readAddonEventFile(other); err == nil {
+		t.Fatal("read a file not named addon-event-*.json")
+	}
+}

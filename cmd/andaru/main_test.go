@@ -290,6 +290,11 @@ func (f *fakeVerbs) SyncCertificates(_ context.Context, s generation.CertSync) e
 	return f.err
 }
 
+func (f *fakeVerbs) HandleAddonEvent(_ context.Context, ev generation.AddonEvent) error {
+	f.calls = append(f.calls, "addon-event "+ev.Slug+" "+ev.Topic)
+	return f.err
+}
+
 func (f *fakeVerbs) ACMEHTTP01(_ context.Context, ifaces []string) error {
 	f.calls = append(f.calls, strings.TrimSpace("acme-http01 "+strings.Join(ifaces, " ")))
 	return f.err

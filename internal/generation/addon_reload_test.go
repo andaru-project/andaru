@@ -2,6 +2,7 @@ package generation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -406,5 +407,47 @@ func TestAddonStoppedIsNotReloaded(t *testing.T) {
 	cmds := rr.apply(t, reloadGeneration(t, rr.StateDir, "[2]", "A=1\n", true), 0, false)
 	if slices.Contains(cmds, reloadCmd) || !slices.Contains(cmds, reloadStart) {
 		t.Fatalf("stopped: %q", cmds)
+	}
+}
+
+// An event runs the live generation's handler, on its bundle's context, unless add-ons are held or the add-on is not
+// running, and its actions are carried out.
+func TestHandleAddonEvent(t *testing.T) {
+	rr := newReloadRealizer(t)
+	m, files := rootlessAddonFiles("[1]", "A=1\n")
+	files[reloadBundle] = []byte(`{"scripts":{"events":{"config/+":"scripts/proxy.star"}},"sockets":["master"],"files":{"scripts/proxy.star":""},"context":{"site":"a"}}`)
+	m.Files = append(m.Files, FileEntry{Path: reloadBundle, Mode: modeFor(reloadBundle)})
+	id, err := Create(Dir(rr.StateDir), m, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rr.apply(t, id, 0, false)
+	var got []addonscript.Request
+	rr.Script = func(_ context.Context, slug string, req addonscript.Request) (addonscript.Answer, error) {
+		got = append(got, req)
+		return addonscript.Answer{Actions: []addonscript.Action{{Action: "log", Message: "handled"}}}, nil
+	}
+	var logged []string
+	rr.AddonHost.Log = func(slug, msg string) error { logged = append(logged, slug+" "+msg); return nil }
+	ev := AddonEvent{Slug: "proxy", Filter: "config/+", Topic: "config/head", Event: json.RawMessage(`{"v":1}`)}
+	if err := rr.HandleAddonEvent(t.Context(), ev); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Job != addonscript.JobEvent || got[0].Topic != "config/head" || string(got[0].Context) != `{"site":"a"}` ||
+		string(got[0].Event) != `{"v":1}` || !slices.Equal(logged, []string{"proxy handled"}) {
+		t.Fatalf("requests %+v, logged %v", got, logged)
+	}
+	// A filter the bundle has no handler for, a stopped add-on and a hold run nothing.
+	for name, prepare := range map[string]func(){
+		"other filter": func() { ev.Filter = "dns/+" },
+		"stopped":      func() { rr.stopped = true },
+		"held":         func() { _ = os.WriteFile(filepath.Join(rr.StateDir, SafeModeNextFile), nil, 0o600) },
+	} {
+		ev.Filter, rr.stopped = "config/+", false
+		prepare()
+		got = nil
+		if err := rr.HandleAddonEvent(t.Context(), ev); err != nil || len(got) > 0 {
+			t.Errorf("%s: ran %v, %v", name, got, err)
+		}
 	}
 }
