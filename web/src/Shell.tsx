@@ -20,6 +20,7 @@ import { DashboardScreen } from './screens/DashboardScreen';
 import { DhcpScreen } from './screens/DhcpScreen';
 import { DnsScreen } from './screens/DnsScreen';
 import { UpnpScreen } from './screens/UpnpScreen';
+import { DdnsScreen } from './screens/DdnsScreen';
 import { InterfacesScreen } from './screens/InterfacesScreen';
 import { IPsecScreen } from './screens/IPsecScreen';
 import { Bell } from './screens/Marks';
@@ -76,6 +77,7 @@ const pageTitles: Record<string, string> = {
   '/firewall/zones': 'Zones',
   '/vpn/wireguard': 'WireGuard',
   '/vpn/ipsec': 'IPsec',
+  '/services/ddns': 'Dynamic DNS',
   '/services/upnp': 'UPnP & NAT-PMP',
   '/vpn/openvpn': 'OpenVPN',
   '/changes': 'Review and apply',
@@ -249,7 +251,13 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
         { to: '/vpn/openvpn', label: 'OpenVPN', visible: canReadChanges || capabilities.has('vpn.read') },
       ],
     },
-    { label: 'Services', items: [{ to: '/services/upnp', label: 'UPnP & NAT-PMP', visible: canReadChanges }] },
+    {
+      label: 'Services',
+      items: [
+        { to: '/services/ddns', label: 'Dynamic DNS', visible: canReadChanges },
+        { to: '/services/upnp', label: 'UPnP & NAT-PMP', visible: canReadChanges },
+      ],
+    },
     {
       label: 'Diagnostics',
       items: [
@@ -310,6 +318,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
     ['/firewall/zones', <ZonesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/vpn/wireguard', <WireGuardScreen api={api} session={session} clientPrivateKeys={wgClientPrivateKeys} onClientPrivateKeysChange={setWgClientPrivateKeys} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/vpn/ipsec', <IPsecScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
+    ['/services/ddns', <DdnsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/services/upnp', <UpnpScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/vpn/openvpn', <OpenVPNScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/diagnostics/traffic-flow', <TrafficFlowScreen api={api} session={session} onSessionLost={onSessionLost} />],

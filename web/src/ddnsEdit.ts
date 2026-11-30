@@ -1,0 +1,278 @@
+import { fieldErrors } from './api';
+import { newRowKey } from './dhcpEdit';
+import type { DdnsEntry, DdnsEntryWrite, DdnsFamily, DdnsProvider, DdnsSettings, DdnsSource, SavedLink, SecretView, SecretWrite, Segment } from './types';
+import { ipv4Network, isUpnpExternal } from './upnpEdit';
+
+type Links = Pick<SavedLink, 'id' | 'kind'>[];
+
+export const ddnsProviders: Array<{ value: DdnsProvider; label: string }> = [
+  { value: 'cloudflare', label: 'Cloudflare' },
+  { value: 'hetzner', label: 'Hetzner DNS' },
+  { value: 'digitalocean', label: 'DigitalOcean' },
+  { value: 'porkbun', label: 'Porkbun' },
+  { value: 'duckdns', label: 'DuckDNS' },
+  { value: 'rfc2136', label: 'RFC 2136 (DNS UPDATE)' },
+  { value: 'custom', label: 'Custom' },
+];
+
+export const ddnsProviderLabel = (provider: string) => ddnsProviders.find((p) => p.value === provider)?.label ?? provider;
+
+// Each provider's secrets, as the engine names them; Custom's follow its authentication and templates.
+const fixedSecrets: Record<Exclude<DdnsProvider, 'custom'>, string[]> = {
+  cloudflare: ['apiToken'], hetzner: ['apiToken'], digitalocean: ['apiToken'], porkbun: ['apiKey', 'secretKey'], duckdns: ['token'], rfc2136: ['tsigKey'],
+};
+
+export const ddnsSecretLabels: Record<string, string> = {
+  apiToken: 'API token', apiKey: 'API key', secretKey: 'Secret API key', token: 'Token', tsigKey: 'TSIG key', password: 'Password',
+};
+
+// A check service: the built-in list, a plain-http preset, or an https URL of the administrator's.
+export type DdnsCheck = 'builtin' | 'dyndns' | 'noip' | 'url';
+
+export interface DdnsFamilyDraft {
+  publish: boolean;
+  source: DdnsSource;
+  segment: string;
+  check: DdnsCheck;
+  checkUrl: string;
+  interfaceId: string;
+}
+
+export interface DdnsHeaderDraft {
+  key: number;
+  name: string;
+  value: string;
+}
+
+export interface DdnsDraft {
+  name: string;
+  description?: string;
+  enabled: boolean;
+  provider: DdnsProvider;
+  hostname: string;
+  forceAfter: string;
+  ipv4: DdnsFamilyDraft;
+  ipv6: DdnsFamilyDraft;
+  ttl: string;
+  proxied: boolean;
+  server: string;
+  port: string;
+  zone: string;
+  keyName: string;
+  algorithm: NonNullable<DdnsSettings['algorithm']>;
+  method: NonNullable<DdnsSettings['method']>;
+  url: string;
+  headers: DdnsHeaderDraft[];
+  body: string;
+  auth: NonNullable<DdnsSettings['auth']>;
+  username: string;
+  requests: NonNullable<DdnsSettings['requests']>;
+  successMode: 'any' | 'contains' | 'regex';
+  success: string;
+  allowInsecureHttp: boolean;
+  allowPrivateAddress: boolean;
+  // Secret values typed here; blank keeps a stored one.
+  secrets: Record<string, string>;
+}
+
+// An IPv4 uplink, as the engine judges one: a gateway, DHCPv4 or PPPoE.
+export const isIpv4Uplink = isUpnpExternal;
+
+export function isIpv6Uplink(segment: Segment): boolean {
+  const v6 = segment.addressing.ipv6;
+  return Boolean(v6.gateway) || v6.mode === 'dhcp6' || v6.mode === 'slaac';
+}
+
+// A segment a host source may name: no uplink of either family, with a delegated prefix or a static IPv6 /64.
+export function isHostSegment(segment: Segment, links: Links): boolean {
+  const v6 = segment.addressing.ipv6;
+  const has64 = v6.mode === 'delegated' || (v6.mode === 'static' && (v6.addresses ?? []).some((a) => a.endsWith('/64')));
+  return has64 && !isIpv4Uplink(segment, links) && !isIpv6Uplink(segment);
+}
+
+// RFC 1918 and CGNAT: an uplink holding one is behind NAT, so inbound IPv4 may never reach the box.
+const privateIPv4 = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10'];
+export const isPrivateIPv4 = (address: string) => privateIPv4.some((n) => ipv4Network(`${address.split('/')[0]}/${n.split('/')[1]}`) === n);
+
+const presets = new Set(['dyndns', 'noip']);
+
+function familyDraft(family: DdnsFamily | undefined, segment: string, publish: boolean): DdnsFamilyDraft {
+  if (!family) return { publish, source: 'interface', segment, check: 'builtin', checkUrl: '', interfaceId: '' };
+  const service = family.service ?? '';
+  return {
+    publish: family.publish,
+    source: family.source ?? 'interface',
+    segment: family.segment ?? segment,
+    check: !service ? 'builtin' : presets.has(service) ? (service as DdnsCheck) : 'url',
+    checkUrl: presets.has(service) ? '' : service,
+    interfaceId: family.interfaceId ?? '',
+  };
+}
+
+export function ddnsDraftOf(entry: DdnsEntry | undefined, segments: Segment[], links: Links): DdnsDraft {
+  const v4 = segments.find((s) => isIpv4Uplink(s, links))?.id ?? '';
+  const v6 = segments.find(isIpv6Uplink)?.id ?? '';
+  const s = entry?.settings ?? {};
+  const success = s.success?.regex !== undefined ? 'regex' : s.success?.contains !== undefined ? 'contains' : 'any';
+  return {
+    name: entry?.name ?? '',
+    ...(entry?.description ? { description: entry.description } : {}),
+    enabled: entry?.enabled ?? true,
+    provider: entry?.provider ?? 'cloudflare',
+    hostname: entry?.hostname ?? '',
+    forceAfter: entry?.forceAfter ? String(entry.forceAfter) : '',
+    ipv4: familyDraft(entry?.ipv4, v4, Boolean(v4)),
+    ipv6: familyDraft(entry?.ipv6, v6, Boolean(v6)),
+    ttl: s.ttl !== undefined ? String(s.ttl) : '',
+    proxied: s.proxied ?? false,
+    server: s.server ?? '',
+    port: s.port !== undefined ? String(s.port) : '',
+    zone: s.zone ?? '',
+    keyName: s.keyName ?? '',
+    algorithm: s.algorithm ?? 'hmac-sha256',
+    method: s.method ?? 'GET',
+    url: s.url ?? '',
+    headers: Object.entries(s.headers ?? {}).map(([name, value]) => ({ key: newRowKey(), name, value })),
+    body: s.body ?? '',
+    auth: s.auth ?? 'none',
+    username: s.username ?? '',
+    requests: s.requests ?? 'perFamily',
+    successMode: success,
+    success: success === 'any' ? '' : (success === 'regex' ? s.success?.regex : s.success?.contains) ?? '',
+    allowInsecureHttp: s.allowInsecureHttp ?? false,
+    allowPrivateAddress: s.allowPrivateAddress ?? false,
+    secrets: {},
+  };
+}
+
+export const newDdnsHeader = (): DdnsHeaderDraft => ({ key: newRowKey(), name: '', value: '' });
+
+// ddnsSecretNames are the secrets the draft's provider takes: Custom's are its authentication's and every
+// {secret.<name>} its templates name.
+export function ddnsSecretNames(draft: DdnsDraft): string[] {
+  if (draft.provider !== 'custom') return fixedSecrets[draft.provider];
+  const names = new Set<string>();
+  if (draft.auth === 'basic') names.add('password');
+  if (draft.auth === 'bearer') names.add('token');
+  const templates = [draft.url, draft.body, draft.success, ...draft.headers.map((h) => h.value)];
+  for (const t of templates) for (const m of t.matchAll(/\{secret\.([A-Za-z][A-Za-z0-9]{0,31})\}/g)) names.add(m[1]);
+  return [...names];
+}
+
+function newSecretName(name: string): string {
+  const random = new Uint8Array(6);
+  globalThis.crypto.getRandomValues(random);
+  return `ddns_${name}_${Array.from(random, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
+function familyPayload(f: DdnsFamilyDraft): DdnsFamily {
+  if (!f.publish) return { publish: false };
+  const out: DdnsFamily = { publish: true, source: f.source, segment: f.segment };
+  if (f.source === 'check' && f.check !== 'builtin') out.service = f.check === 'url' ? f.checkUrl.trim() : f.check;
+  if (f.source === 'host') out.interfaceId = f.interfaceId.trim();
+  return out;
+}
+
+function settingsPayload(d: DdnsDraft): DdnsSettings | undefined {
+  const ttl = d.ttl.trim() ? { ttl: Number(d.ttl) } : {};
+  switch (d.provider) {
+    case 'duckdns':
+      return undefined;
+    case 'cloudflare':
+      return { ...ttl, ...(d.proxied ? { proxied: true } : {}) };
+    case 'hetzner': case 'digitalocean': case 'porkbun':
+      return ttl;
+    case 'rfc2136':
+      return {
+        server: d.server.trim(), ...(d.port.trim() ? { port: Number(d.port) } : {}), zone: d.zone.trim(), keyName: d.keyName.trim(),
+        algorithm: d.algorithm, ...ttl,
+      };
+    case 'custom': {
+      const headers = d.headers.filter((h) => h.name.trim());
+      return {
+        method: d.method,
+        url: d.url.trim(),
+        ...(headers.length > 0 ? { headers: Object.fromEntries(headers.map((h) => [h.name.trim(), h.value])) } : {}),
+        ...(d.method !== 'GET' && d.body ? { body: d.body } : {}),
+        auth: d.auth,
+        ...(d.auth === 'basic' ? { username: d.username.trim() } : {}),
+        requests: d.requests,
+        ...(d.successMode !== 'any' ? { success: { [d.successMode]: d.success } } : {}),
+        ...(d.allowInsecureHttp ? { allowInsecureHttp: true } : {}),
+        ...(d.allowPrivateAddress ? { allowPrivateAddress: true } : {}),
+      };
+    }
+  }
+}
+
+// ddnsPayload is the entry to write. A secret typed is set; one left blank keeps the stored one, as {}, only while the
+// provider is the saved one, so a token never moves to another provider.
+export function ddnsPayload(d: DdnsDraft, saved?: DdnsEntry): DdnsEntryWrite {
+  const stored: Record<string, SecretView> = saved?.provider === d.provider ? saved.secrets ?? {} : {};
+  const secrets: NonNullable<DdnsEntryWrite['secrets']> = {};
+  for (const name of ddnsSecretNames(d)) {
+    const typed = d.secrets[name]?.trim() ?? '';
+    const existing = stored[name];
+    if (typed) secrets[name] = { secret: existing?.secret || newSecretName(name), set: typed, expectedVersion: existing?.version || '0' } satisfies SecretWrite;
+    else if (existing) secrets[name] = {};
+  }
+  const settings = settingsPayload(d);
+  return {
+    name: d.name.trim(),
+    ...(d.description ? { description: d.description } : {}),
+    enabled: d.enabled,
+    provider: d.provider,
+    hostname: d.hostname.trim().toLowerCase(),
+    ipv4: familyPayload(d.ipv4),
+    ipv6: familyPayload(d.ipv6),
+    ...(settings ? { settings } : {}),
+    ...(Object.keys(secrets).length > 0 ? { secrets } : {}),
+    ...(d.forceAfter.trim() ? { forceAfter: Number(d.forceAfter) } : {}),
+  };
+}
+
+const integer = (s: string, min: number, max: number) => /^\d+$/.test(s.trim()) && Number(s) >= min && Number(s) <= max;
+
+// checkDdns catches what the browser can before the engine judges the rest.
+export function checkDdns(d: DdnsDraft, saved?: DdnsEntry): Map<string, string> {
+  const found = new Map<string, string>();
+  if (!d.name.trim()) found.set('name', 'Enter a name.');
+  if (!d.hostname.trim()) found.set('hostname', 'Enter the host name to update.');
+  if (!d.ipv4.publish && !d.ipv6.publish) found.set('ipv4/publish', 'Publish IPv4, IPv6 or both.');
+  for (const family of ['ipv4', 'ipv6'] as const) {
+    const f = d[family];
+    if (!f.publish) continue;
+    if (!f.segment) found.set(`${family}/segment`, 'Choose a segment.');
+    if (f.source === 'check' && f.check === 'url' && !f.checkUrl.trim()) found.set(`${family}/service`, 'Enter the service URL.');
+    if (f.source === 'host' && !f.interfaceId.trim()) found.set(`${family}/interfaceId`, 'Enter the host\'s interface ID.');
+  }
+  if (d.forceAfter.trim() && !integer(d.forceAfter, 1, 90)) found.set('forceAfter', 'Enter 1 to 90 days.');
+  if (d.ttl.trim() && !integer(d.ttl, 1, 86400)) found.set('settings/ttl', 'Enter a whole number of seconds.');
+  if (d.provider === 'rfc2136') {
+    if (!d.server.trim()) found.set('settings/server', 'Enter the DNS server.');
+    if (!d.zone.trim()) found.set('settings/zone', 'Enter the zone.');
+    if (!d.keyName.trim()) found.set('settings/keyName', 'Enter the TSIG key name.');
+    if (d.port.trim() && !integer(d.port, 1, 65535)) found.set('settings/port', 'Enter a port from 1 to 65535.');
+  }
+  if (d.provider === 'custom') {
+    if (!d.url.trim()) found.set('settings/url', 'Enter the update URL.');
+    if (d.successMode !== 'any' && !d.success) found.set('settings/success', 'Enter the text to match.');
+  }
+  const stored = saved?.provider === d.provider ? saved.secrets ?? {} : {};
+  for (const name of ddnsSecretNames(d)) {
+    if (!d.secrets[name]?.trim() && !stored[name]) found.set(`secrets/${name}`, 'Enter this secret.');
+  }
+  return found;
+}
+
+const fields = /^(name|description|enabled|provider|hostname|forceAfter|ipv[46]\/(?:publish|source|segment|service|interfaceId)|settings\/(?:method|url|headers|body|auth|username|requests|success|allowPrivateAddress|allowInsecureHttp|server|port|zone|keyName|algorithm|ttl|proxied)|secrets\/[A-Za-z][A-Za-z0-9]*)(?:\/|$)/;
+
+// ddnsErrors maps the engine's refusals onto the form's fields. An entry's own write answers paths below it
+// (/ipv4/segment); its validation names the collection (/ddns/0/ipv4/segment).
+export function ddnsErrors(error: unknown): Map<string, string> {
+  return fieldErrors(error, (path) => {
+    const clean = path.replace(/^\/ddns\/\d+(?=\/|$)/, '').replace(/^\//, '');
+    if (clean === 'ipv4' || clean === 'ipv6') return `${clean}/publish`;
+    return fields.exec(clean)?.[1] ?? '';
+  });
+}

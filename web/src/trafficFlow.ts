@@ -201,7 +201,7 @@ function isIpv6Uplink(segment: Segment): boolean {
 const virtualKernelKind: Record<string, string> = { vlan: 'vlan', bridge: 'bridge', bond: 'bond', pppoe: 'ppp' };
 
 // Match a saved link to its live LinkStatus by unique permanent MAC (Ethernet) or derived kernel name + kind (virtual links).
-function findLiveLink(link: SavedLink | undefined, liveLinks: LinkStatus[]): LinkStatus | undefined {
+export function findLiveLink(link: SavedLink | undefined, liveLinks: LinkStatus[]): LinkStatus | undefined {
   if (!link) return undefined;
   if (link.kind === 'ethernet') {
     if (link.permanentMac) {
