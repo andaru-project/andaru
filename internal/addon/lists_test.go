@@ -109,6 +109,7 @@ func TestListsManifestRejections(t *testing.T) {
 		{"key names an optional item", `{ "name": "name", "type": "string", "required": true, "title": "Name" },
             { "name": "port"`, `{ "name": "name", "type": "string", "title": "Name" },
             { "name": "port"`, "/properties/0/items/3/key"},
+		{"key with a default", `{ "name": "name", "type": "string", "required": true, "pattern"`, `{ "name": "name", "type": "string", "required": true, "default": "web", "pattern"`, "/properties/0/key"},
 		{"key names a non-string item", `"key": "name", "columns": ["name", "port"]`, `"key": "port", "columns": ["name", "port"]`, "/properties/0/items/3/key"},
 		{"column names no item", `"columns": ["name", "mode"]`, `"columns": ["name", "weight"]`, "/properties/0/columns/1"},
 		{"duplicate item name", `{ "name": "tls", "type": "boolean"`, `{ "name": "port", "type": "boolean"`, "/properties/0/items/3/items/2/name"},

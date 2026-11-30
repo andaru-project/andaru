@@ -257,11 +257,15 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	for _, prop := range m.Properties {
 		// ValidateSettings materialized the defaults of visible settings; one still missing is unset or hidden.
 		val, present := settings[prop.Name]
-		if !present {
-			if prop.Type != "object-list" {
+		if !present { // an unset list or text is written empty, so the add-on always finds its file
+			switch prop.Type {
+			case "object-list":
+				val = []any{}
+			case "text":
+				val = ""
+			default:
 				continue
 			}
-			val = []any{} // an unset list is written empty, so the add-on always finds its file
 		}
 		propPath := basePath + "/settings/" + prop.Name
 

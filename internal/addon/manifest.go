@@ -1387,8 +1387,8 @@ func validateProperty(prop *Property, p string, depth int, usedEnv, usedArg, use
 			validateProperty(item, ip, depth+1, usedEnv, usedArg, usedSecretFile, bad)
 		}
 		validateConditions(prop.Items, p+"/items", bad)
-		if k := slices.IndexFunc(prop.Items, func(it Property) bool { return it.Name == prop.Key }); k < 0 || prop.Items[k].Type != "string" || !prop.Items[k].Required || prop.Items[k].VisibleWhen != nil {
-			bad(p+"/key", "key must name a required, unconditional string item")
+		if k := slices.IndexFunc(prop.Items, func(it Property) bool { return it.Name == prop.Key }); k < 0 || prop.Items[k].Type != "string" || !prop.Items[k].Required || prop.Items[k].VisibleWhen != nil || prop.Items[k].Default != nil {
+			bad(p+"/key", "key must name a required, unconditional string item without a default")
 		}
 		seenCol := map[string]bool{}
 		for i, c := range prop.Columns {
@@ -1659,7 +1659,7 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 			return
 		}
 		if prop.Type != "secret-reference" {
-			bad(p+"/type", `file binding is only supported for secret-reference and object-list properties`)
+			bad(p+"/type", `file binding is only supported for secret-reference, object-list and text properties`)
 			return
 		}
 		if b.Style != "" || b.Encoding != nil {

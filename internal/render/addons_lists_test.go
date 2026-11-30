@@ -41,6 +41,8 @@ const renderTestListsManifest = `{
     { "name": "redirect", "type": "boolean", "default": true, "title": "Redirect", "visibleWhen": { "property": "mode", "in": ["http"] },
       "binding": { "type": "environment", "name": "REDIRECT" } },
     { "name": "global", "type": "text", "title": "Global", "binding": { "type": "file", "name": "global", "format": "json" } },
+    { "name": "defaults", "type": "text", "title": "Defaults", "binding": { "type": "file", "name": "defaults", "format": "json" } },
+    { "name": "defaultBackend", "type": "reference", "list": "/backends", "title": "Default backend", "binding": { "type": "environment", "name": "DEFAULT_BACKEND" } },
     { "name": "listeners", "type": "object-list", "title": "Listeners", "key": "name",
       "binding": { "type": "file", "name": "listeners", "format": "json" },
       "items": [{ "name": "name", "type": "string", "required": true, "title": "Name" }, { "name": "certificate", "type": "certificate-reference", "title": "Certificate" }] },
@@ -67,6 +69,7 @@ func TestRenderAddonSettingsLists(t *testing.T) {
 			"frontends": [{"name": "www", "backend": "web", "certificate": "` + crt + `", "extra": "a\nb"}],
 			"notes": [{"name": "n"}],
 			"global": "maxconn 100\nnbproc 1",
+			"defaultBackend": "web",
 			"listeners": [{"name": "l", "certificate": "` + crt + `"}]
 		}}]
 	}`)
@@ -91,6 +94,7 @@ func TestRenderAddonSettingsLists(t *testing.T) {
 	for path, want := range map[string]string{
 		"/run/andaru-addons/tailscale/settings/backends.json": `[{"name":"web","servers":[{"ca":` + paths(crt) + `,"name":"a","port":80}]},{"name":"empty","servers":[]}]` + "\n",
 		"/run/andaru-addons/tailscale/settings/global.json":   `"maxconn 100\nnbproc 1"` + "\n",
+		"/run/andaru-addons/tailscale/settings/defaults.json": `""` + "\n",
 		// An unset list is written empty, so the add-on always finds its file.
 		"/run/andaru-addons/tailscale/settings/tags.json":      "[]\n",
 		"/run/andaru-addons/tailscale/settings/frontends.json": `[{"backend":"web","certificate":` + paths(crt) + `,"extra":"a\nb","name":"www"}]` + "\n",
@@ -122,8 +126,13 @@ func TestRenderAddonSettingsLists(t *testing.T) {
 		}
 	}
 	// A hidden setting does not reach the container through its default.
-	if env := byPath["/run/andaru-addons/tailscale/andaru-addon-tailscale.env"].Content; strings.Contains(env, "REDIRECT") {
+	env := byPath["/run/andaru-addons/tailscale/andaru-addon-tailscale.env"].Content
+	if strings.Contains(env, "REDIRECT") {
 		t.Fatalf("hidden setting bound:\n%s", env)
+	}
+	// A reference binds as the key it names.
+	if !strings.Contains(env, "DEFAULT_BACKEND=web\n") {
+		t.Fatalf("reference not bound:\n%s", env)
 	}
 	ctr := byPath["/run/containers/systemd/andaru-addon-tailscale.container"].Content
 	for _, want := range []string{
