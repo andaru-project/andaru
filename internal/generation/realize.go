@@ -66,6 +66,8 @@ type Realizer struct {
 	networkGID func() (int, error)
 	// HealthGet lets tests intercept loopback HTTP health probes for add-ons; nil uses a loopback HTTP client.
 	HealthGet func(ctx context.Context, url string) (int, error)
+	// fchown lets unprivileged tests record the owner given to an open add-on file, by its name; nil: fchown.
+	fchown func(name string, uid, gid int) error
 }
 
 // placed is one file as it must exist under /run.
@@ -270,18 +272,14 @@ func (r Realizer) place(from, to []placed) error {
 	}
 	for _, f := range to {
 		target := r.Root + f.path
-		// Preserve inode, SELinux :Z MCS label, and :U container UID ownership on unchanged add-on secrets and settings.
-		if (isAddonSecret(f.path) || addonCert.MatchString(f.path) || addonSettings.MatchString(f.path)) && sameRegularFile(target, f.data, f.mode) {
+		if _, _, ok := addonRuntimePath(f.path); ok {
+			if err := r.placeAddonFile(f, false); err != nil {
+				return err
+			}
 			continue
 		}
 		dirMode := fs.FileMode(0o755)
-		if strings.HasPrefix(f.path, addonRuntimeDir) {
-			// Rootless add-ons' users pass through it to their own directories.
-			if err := os.MkdirAll(r.Root+strings.TrimSuffix(addonRuntimeDir, "/"), 0o711); err != nil {
-				return err
-			}
-			dirMode = 0o700
-		} else if strings.HasPrefix(f.path, ipsecDir+"/") {
+		if strings.HasPrefix(f.path, ipsecDir+"/") {
 			if err := os.MkdirAll(r.Root+ipsecDir, 0o700); err != nil {
 				return err
 			}
@@ -306,6 +304,12 @@ func (r Realizer) place(from, to []placed) error {
 	}
 	for _, f := range from {
 		if has(to, f.path) {
+			continue
+		}
+		if _, _, ok := addonRuntimePath(f.path); ok {
+			if err := r.placeAddonFile(f, true); err != nil {
+				return err
+			}
 			continue
 		}
 		if err := os.Remove(r.Root + f.path); err != nil && !errors.Is(err, fs.ErrNotExist) {

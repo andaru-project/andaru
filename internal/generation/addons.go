@@ -159,9 +159,6 @@ func addonVolumes(data []byte) []string {
 // as is everything in its runtime directory, so Podman, running as that user, can mount them and hand them on (:U) to
 // the container's user. Directories it already gave away are left alone.
 func (r Realizer) ensureAddonDirs(set []placed) error {
-	if err := r.addonDir(addon.StateRoot, 0o711, nil); err != nil {
-		return err
-	}
 	for _, f := range set {
 		slug, ok := AddonUnit(f.path)
 		if !ok {
@@ -174,98 +171,56 @@ func (r Realizer) ensureAddonDirs(set []placed) error {
 				return errors.Join(fmt.Errorf("add-on %s has no host user; stage its image again", slug), err)
 			}
 			owner = &u
-			// Its user must pass through to its own runtime directory, which only it may read.
-			if err := r.addonDir(strings.TrimSuffix(addonRuntimeDir, "/"), 0o711, nil); err != nil {
-				return err
-			}
-			if err := r.addonDir(addonRuntimeDir+slug, 0o700, owner); err != nil {
-				return err
-			}
 		}
-		if err := r.addonDir(addon.Home(slug), 0o700, owner); err != nil {
-			return err
-		}
-		for _, src := range addonVolumes(f.data) {
-			switch name, isStorage := strings.CutPrefix(src, addon.Home(slug)+"/"); {
-			case isStorage:
-				if !addonStorageNamePattern.MatchString(name) {
-					continue
-				}
-				if err := r.addonDir(src, 0o700, owner); err != nil {
-					return fmt.Errorf("create add-on storage directory %s/%s: %w", slug, name, err)
-				}
-			case src == addonRuntimeDir+slug+"/bus":
-				if err := r.addonDir(strings.TrimSuffix(addonRuntimeDir, "/"), 0o711, nil); err != nil {
-					return err
-				}
-				if err := r.addonDir(addonRuntimeDir+slug, 0o700, owner); err != nil {
-					return err
-				}
-				if err := r.addonDir(src, 0o700, owner); err != nil {
-					return fmt.Errorf("create add-on bus token directory %s: %w", slug, err)
-				}
-			case src == addonBusSocketHostDir:
-				if err := r.addonDir(strings.TrimSuffix(addonRuntimeDir, "/"), 0o711, nil); err != nil {
-					return err
-				}
-				if err := r.addonDir(addonBusSocketHostDir, 0o755, nil); err != nil {
-					return fmt.Errorf("create add-on bus socket directory: %w", err)
-				}
-			}
-		}
-		if owner != nil {
-			if err := r.giveAddonRuntime(slug, *owner); err != nil {
-				return err
-			}
+		if err := r.ensureAddonDirsOf(slug, owner, addonVolumes(f.data)); err != nil {
+			return fmt.Errorf("prepare add-on %s directories: %w", slug, err)
 		}
 	}
 	return nil
 }
 
-// addonDir makes dir under Root a directory with mode, owned by owner (root when nil) if root owns it now.
-func (r Realizer) addonDir(dir string, mode fs.FileMode, owner *addon.User) error {
-	path := r.Root + dir
-	if err := os.MkdirAll(path, mode); err != nil {
-		return err
-	}
-	info, err := os.Lstat(path)
+// ensureAddonDirsOf prepares one add-on's state and runtime directories and the storage and bus directories it mounts,
+// owned by its user (owner), or root's for an add-on with system access (nil).
+func (r Realizer) ensureAddonDirsOf(slug string, owner *addon.User, volumes []string) error {
+	state, err := r.addonState(slug)
 	if err != nil {
 		return err
 	}
-	if !info.IsDir() {
-		return fmt.Errorf("%s is not a directory", dir)
+	defer state.Close()
+	runtime, err := r.addonRuntime(slug)
+	if err != nil {
+		return err
 	}
-	if st, ok := info.Sys().(*syscall.Stat_t); ok && st.Uid == 0 && owner != nil {
-		if err := r.Chown(path, owner.UID, owner.GID); err != nil {
-			return err
+	defer runtime.Close()
+	if err := r.ownDir(state, ".", 0o700, owner); err != nil {
+		return err
+	}
+	if err := r.ownDir(runtime, ".", 0o700, owner); err != nil {
+		return err
+	}
+	for _, src := range volumes {
+		if name, ok := strings.CutPrefix(src, addon.Home(slug)+"/"); ok && addonStorageNamePattern.MatchString(name) {
+			if err := r.ownDir(state, name, 0o700, owner); err != nil {
+				return err
+			}
+		} else if src == addonRuntimeDir+slug+"/bus" {
+			if err := r.ownDir(runtime, "bus", 0o700, owner); err != nil {
+				return err
+			}
+		} else if src == addonBusSocketHostDir {
+			// Root's, in root's directory: the engine binds the socket there.
+			if err := os.MkdirAll(r.Root+addonBusSocketHostDir, 0o755); err != nil {
+				return err
+			}
+			if err := os.Chmod(r.Root+addonBusSocketHostDir, 0o755); err != nil {
+				return err
+			}
 		}
 	}
-	if info.Mode().Perm() != mode {
-		return os.Chmod(path, mode)
-	}
-	return nil
-}
-
-// giveAddonRuntime hands a rootless add-on's runtime directory to its user: every entry root owns, as placed or as
-// the bus token sync wrote it. Entries Podman gave the container's user (:U) keep their owner.
-func (r Realizer) giveAddonRuntime(slug string, u addon.User) error {
-	base := r.Root + addonRuntimeDir + slug
-	return filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error {
-		if errors.Is(err, fs.ErrNotExist) && path == base {
-			return nil
-		}
-		if err != nil || d.Type()&fs.ModeSymlink != 0 {
-			return err
-		}
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		if st, ok := info.Sys().(*syscall.Stat_t); ok && st.Uid == 0 {
-			return r.Chown(path, u.UID, u.GID)
-		}
+	if owner == nil {
 		return nil
-	})
+	}
+	return r.giveAddonRuntime(runtime, *owner)
 }
 
 func (r Realizer) stopAddon(ctx context.Context, slug string) error {
@@ -675,7 +630,7 @@ func (r Realizer) SyncAddonBusTokens(_ context.Context, tokens map[string]string
 	}
 	var errs []error
 	for _, slug := range slices.Sorted(maps.Keys(tokens)) {
-		if err := r.writeAddonBusToken(runBase, slug, tokens[slug]); err != nil {
+		if err := r.writeAddonBusToken(slug, tokens[slug]); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -694,76 +649,39 @@ func (r Realizer) SyncAddonBusTokens(_ context.Context, tokens map[string]string
 		if _, keep := tokens[name]; keep {
 			continue
 		}
-		tokenPath := filepath.Join(runBase, name, "bus", "token")
-		if rmErr := os.Remove(tokenPath); rmErr != nil && !errors.Is(rmErr, fs.ErrNotExist) {
-			errs = append(errs, fmt.Errorf("remove stale bus token for %s: %w", name, rmErr))
+		root, err := r.addonRuntime(name)
+		if err == nil {
+			err = root.Remove("bus/token")
+			_ = root.Close()
+		}
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, fmt.Errorf("remove stale bus token for %s: %w", name, err))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-func ensurePrivateDir(path string) (os.FileInfo, error) {
-	if err := os.Mkdir(path, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-		return nil, err
-	}
-	info, err := os.Lstat(path)
+// writeAddonBusToken writes slug's bus token, owned like its bus directory (Podman's :U may have given that to the
+// container's user) and labelled like it, so a running container reads the new token.
+func (r Realizer) writeAddonBusToken(slug, tok string) error {
+	root, err := r.addonRuntime(slug)
 	if err != nil {
-		return nil, err
-	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("%s is not a directory", path)
-	}
-	return info, nil
-}
-
-func (r Realizer) writeAddonBusToken(runBase, slug, tok string) (err error) {
-	slugDir := filepath.Join(runBase, slug)
-	if _, err := ensurePrivateDir(slugDir); err != nil {
 		return fmt.Errorf("prepare add-on directory %s: %w", slug, err)
 	}
-	busDir := filepath.Join(slugDir, "bus")
-	busInfo, err := ensurePrivateDir(busDir)
+	defer root.Close()
+	if err := root.Mkdir("bus", 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("prepare add-on bus directory %s: %w", slug, err)
+	}
+	dir, err := openNoFollow(root, "bus", os.O_RDONLY|syscall.O_DIRECTORY)
 	if err != nil {
 		return fmt.Errorf("prepare add-on bus directory %s: %w", slug, err)
 	}
-
-	tokenPath := filepath.Join(busDir, "token")
-	uid, gid := 0, 0
-	if st, ok := busInfo.Sys().(*syscall.Stat_t); ok {
-		uid, gid = int(st.Uid), int(st.Gid)
-	}
-
-	f, err := os.CreateTemp(busDir, ".token-*")
+	_, uid, gid, err := fileOwner(dir)
+	_ = dir.Close()
 	if err != nil {
-		return fmt.Errorf("create temporary bus token for %s: %w", slug, err)
+		return err
 	}
-	tmp := f.Name()
-	defer func() {
-		if err != nil {
-			_ = os.Remove(tmp)
-		}
-	}()
-	if _, err = f.WriteString(tok); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("write bus token for %s: %w", slug, err)
-	}
-	if err = f.Chmod(0o400); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("chmod bus token for %s: %w", slug, err)
-	}
-	if err = f.Chown(uid, gid); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("chown bus token for %s: %w", slug, err)
-	}
-	copySELinuxLabel(busDir, tmp)
-	if err = f.Sync(); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("sync bus token for %s: %w", slug, err)
-	}
-	if err = f.Close(); err != nil {
-		return fmt.Errorf("close bus token for %s: %w", slug, err)
-	}
-	if err = os.Rename(tmp, tokenPath); err != nil {
+	if err := r.writeIn(root, "bus/token", []byte(tok), 0o400, uid, gid); err != nil {
 		return fmt.Errorf("replace bus token for %s: %w", slug, err)
 	}
 	return nil

@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/andaru-project/andaru/internal/addon"
 )
 
 // rootlessAddonFiles is a rootless add-on's generation: its service, environment, a secret and a settings file.
@@ -71,10 +73,11 @@ func TestRootlessAddonApplyOwnershipAndRollback(t *testing.T) {
 	healthCode := 200
 	r := Realizer{
 		StateDir: dir, Root: root, Now: time.Now, VerifyWait: 250 * time.Millisecond, Poll: 25 * time.Millisecond, LockWait: time.Second,
-		Chown: func(path string, uid, gid int) error {
+		Chown: func(string, int, int) error { return nil },
+		fchown: func(name string, uid, gid int) error {
 			mu.Lock()
 			defer mu.Unlock()
-			owned[strings.TrimPrefix(path, root)] = itoa(uid) + ":" + itoa(gid)
+			owned[strings.TrimPrefix(filepath.Clean(name), root)] = itoa(uid) + ":" + itoa(gid)
 			return nil
 		},
 		HealthGet: func(context.Context, string) (int, error) {
@@ -196,5 +199,67 @@ func TestAddonUnitAndImage(t *testing.T) {
 	}
 	if got := AddonImage([]byte("[Container]\nImage=b@sha256:2\n")); got != "b@sha256:2" {
 		t.Fatalf("quadlet image = %q", got)
+	}
+}
+
+// The add-on's user owns its runtime and state directories, so it may have put symlinks in them: root never follows
+// one out, whether it gives files away, writes the generation's files, a bus token or a certificate.
+func TestAddonDirectoriesNeverFollowTheUsersSymlinks(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	victim := filepath.Join(outside, "victim")
+	if err := os.WriteFile(victim, []byte("root's\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var given []string
+	r := Realizer{Root: root, fchown: func(name string, _, _ int) error {
+		given = append(given, filepath.Clean(name))
+		return nil
+	}}
+	run := root + "/run/andaru-addons/proxy"
+	for _, dir := range []string{run + "/settings", run + "/bus"} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A symlink in place of a file, of the secrets and certs directories, and of the bus token.
+	for link, target := range map[string]string{
+		run + "/settings/routes.json": victim,
+		run + "/secrets":              outside,
+		run + "/certs":                outside,
+		run + "/bus/token":            victim,
+	} {
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	u := addon.User{UID: 901, GID: 902, SubUID: 1000000, SubGID: 1000000}
+	if err := r.ensureAddonDirsOf("proxy", &u, nil); err != nil {
+		t.Fatalf("ensureAddonDirsOf: %v", err)
+	}
+	for _, name := range given {
+		if strings.HasPrefix(name, outside) || strings.HasSuffix(name, "routes.json") || strings.HasSuffix(name, "token") {
+			t.Fatalf("gave away %s", name)
+		}
+	}
+	if err := r.placeAddonFile(placed{path: "/run/andaru-addons/proxy/secrets/andaru-addon-proxy-tok.secret", mode: 0o400, data: []byte("s3cret")}, false); err == nil {
+		t.Fatal("wrote through a symlinked secrets directory")
+	}
+	// A file symlink is replaced, never written through.
+	if err := r.placeAddonFile(placed{path: "/run/andaru-addons/proxy/settings/routes.json", mode: 0o400, data: []byte("[]\n")}, false); err != nil {
+		t.Fatalf("place over a symlink: %v", err)
+	}
+	if info, err := os.Lstat(run + "/settings/routes.json"); err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("routes.json = %v, %v", info, err)
+	}
+	if err := r.writeAddonBusToken("proxy", "tok"); err != nil {
+		t.Fatalf("bus token over a symlink: %v", err)
+	}
+	if err := r.syncAddonCertificates(map[string]map[string]string{"proxy": {"web.key": "KEY"}}); err == nil {
+		t.Fatal("certificates written through a symlinked certs directory")
+	}
+	entries, _ := os.ReadDir(outside)
+	if data, _ := os.ReadFile(victim); string(data) != "root's\n" || len(entries) != 1 {
+		t.Fatalf("outside touched: %q, %d entries", data, len(entries))
 	}
 }

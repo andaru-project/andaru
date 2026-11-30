@@ -192,31 +192,39 @@ func (r Realizer) syncWebCertificate(ctx context.Context, pair *CertPair, keepWe
 func (r Realizer) syncAddonCertificates(addons map[string]map[string]string) error {
 	var errs []error
 	for _, slug := range slices.Sorted(maps.Keys(addons)) {
-		parentDir := r.Root + addonRuntimeDir + slug
-		if pinfo, err := os.Lstat(parentDir); errors.Is(err, fs.ErrNotExist) {
-			continue
-		} else if err != nil || !pinfo.IsDir() || pinfo.Mode()&os.ModeSymlink != 0 {
-			errs = append(errs, fmt.Errorf("add-on %s runtime directory is not a real directory", slug))
+		if _, err := os.Lstat(r.Root + addonRuntimeDir + slug + "/certs"); errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		dir := parentDir + "/certs"
-		info, err := os.Lstat(dir)
-		if errors.Is(err, fs.ErrNotExist) {
+		if err := r.syncAddonCertificatesOf(slug, addons[slug]); err != nil {
+			errs = append(errs, fmt.Errorf("place add-on %s certificates: %w", slug, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (r Realizer) syncAddonCertificatesOf(slug string, files map[string]string) error {
+	root, err := r.addonRuntime(slug)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	dir, err := openNoFollow(root, "certs", os.O_RDONLY|syscall.O_DIRECTORY)
+	if err != nil {
+		return fmt.Errorf("certificate directory is not a directory: %w", err)
+	}
+	_, uid, gid, err := fileOwner(dir)
+	_ = dir.Close()
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		data := []byte(files[name])
+		if sameIn(root, "certs/"+name, data, 0o400, uid, gid) {
 			continue
 		}
-		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			errs = append(errs, fmt.Errorf("add-on %s certificate directory is not a directory", slug))
-			continue
-		}
-		uid, gid := 0, 0
-		if st, ok := info.Sys().(*syscall.Stat_t); ok {
-			uid, gid = int(st.Uid), int(st.Gid)
-		}
-		files := addons[slug]
-		for _, name := range slices.Sorted(maps.Keys(files)) {
-			if _, err := writeOwned(filepath.Join(dir, name), []byte(files[name]), uid, gid, dir); err != nil {
-				errs = append(errs, fmt.Errorf("place add-on %s certificate %s: %w", slug, name, err))
-			}
+		if err := r.writeIn(root, "certs/"+name, data, 0o400, uid, gid); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
 		}
 	}
 	return errors.Join(errs...)
