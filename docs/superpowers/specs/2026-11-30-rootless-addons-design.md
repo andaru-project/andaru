@@ -8,8 +8,8 @@ released, so nothing here keeps the old runtime working alongside the new one.
 ## Owner decisions, 2026-11-30
 
 - **Rootless by default.** Every add-on runs without root, as a host user of its own.
-- **System access is the exception, and the UI says so.** An add-on that needs more declares it with a reason. The UI shows
-  it as **Runs with system access**, with that reason. The UI never calls it insecure.
+- **System access is the exception, and the UI says so.** An add-on that needs more declares it with a reason. The UI marks
+  it **Runs with system access**. Only the add-on's details page gives the reason. The UI never calls it insecure.
 - **No pasta on the inbound path.** Root binds the ports, and the container receives them already open: socket activation,
   the same bind-then-hand-over pattern pfBlockerNG uses.
 - **Ports come from the manifest,** plus ports and ranges the administrator adds (a "+" button). The add-on serves only
@@ -105,8 +105,8 @@ allow it.
 `systemAccess: {"reason": "…"}` in the manifest keeps today's runtime: a rootful system Quadlet with host networking and
 the allowlisted capabilities. The `network-interface` profile and its allowlist move under it.
 
-- **UI:** the catalog listing, the install dialog and the add-on page show **Runs with system access** with the manifest's
-  reason. Install asks the administrator to confirm.
+- **UI:** the catalog listing and the install dialog show the **Runs with system access** mark. Only the add-on's details
+  page explains it, with the manifest's reason. Install asks the administrator to confirm.
 - **Validation:** an add-on without `systemAccess` may not request capabilities or devices.
 - **Tailscale** declares it: it creates `tailscale0` and routes the tailnet through it, which needs `NET_ADMIN` and
   `/dev/net/tun` on the host.
@@ -176,7 +176,7 @@ The results go into `docs/research/rootless-addons-lab-qualification.md`.
   work. The add-on runs as an unprivileged user, with no capabilities, `no-new-privileges` and SELinux `container_t`.
 - **Reach:** the `skuid` rules keep an add-on away from the box's own services unless its manifest says otherwise. Inbound
   reach is the administrator's firewall rules, as for anything else on the box.
-- **System access** is visible before install, with its reason, and is limited to add-ons from the signed catalog, as
+- **System access** is marked before install, explained on the add-on's details page, and limited to add-ons from the signed catalog, as
   `network-interface` is today.
 - **Podman support:** running Podman from a system unit with `User=` is not a configuration Podman promises to keep. Andaru
   ships a fixed Podman with its image, and the lab qualification pins the behaviour. If Podman breaks it, the spike's
