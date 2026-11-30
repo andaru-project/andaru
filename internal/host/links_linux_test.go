@@ -328,13 +328,13 @@ func TestParseLinksReadsUnknownWithCarrierAsUp(t *testing.T) {
 		{"ifindex":6,"ifname":"ppp0","link_type":"ppp","mtu":1492,"operstate":"UNKNOWN","flags":["POINTOPOINT","MULTICAST","NOARP","UP","LOWER_UP"],"addr_info":[]},
 		{"ifindex":7,"ifname":"d0","link_type":"ether","mtu":1500,"operstate":"UNKNOWN","flags":["BROADCAST","NOARP","UP","LOWER_UP"],"linkinfo":{"info_kind":"dummy"},"addr_info":[]},
 		{"ifindex":8,"ifname":"wg1","link_type":"none","mtu":1420,"operstate":"UNKNOWN","flags":["POINTOPOINT","NOARP","UP"],"linkinfo":{"info_kind":"wireguard"},"addr_info":[]},
-		{"ifindex":9,"ifname":"tun1","link_type":"none","mtu":1500,"operstate":"UNKNOWN","flags":["POINTOPOINT","LOWER_UP"],"linkinfo":{"info_kind":"tun"},"addr_info":[]},
+		{"ifindex":9,"ifname":"tun1","link_type":"none","mtu":1500,"operstate":"DORMANT","flags":["POINTOPOINT","NOARP","UP","LOWER_UP","DORMANT"],"linkinfo":{"info_kind":"tun"},"addr_info":[]},
 		{"ifindex":10,"ifname":"eth9","link_type":"ether","mtu":1500,"operstate":"UNKNOWN","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"addr_info":[]},
 		{"ifindex":11,"ifname":"eth0","link_type":"ether","mtu":1500,"operstate":"DOWN","flags":["UP"],"addr_info":[]}]`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, want := range []string{"UP", "UP", "UP", "UP", "UP", "UNKNOWN", "UNKNOWN", "UNKNOWN", "DOWN"} {
+	for i, want := range []string{"UP", "UP", "UP", "UP", "UP", "UNKNOWN", "DORMANT", "UNKNOWN", "DOWN"} {
 		if links[i].OperState != want {
 			t.Errorf("%s: operState %q, want %q", links[i].Name, links[i].OperState, want)
 		}
