@@ -650,3 +650,44 @@ func TestRootlessManifest(t *testing.T) {
 		t.Fatalf("systemAccess = %+v, %v", full.SystemAccess, err)
 	}
 }
+
+// withPorts gives the rootless manifest a ports section.
+func withPorts(ports string) string {
+	return strings.Replace(rootlessManifest(), `"interfaces": [`, `"ports": `+ports+`, "interfaces": [`, 1)
+}
+
+func TestManifestPorts(t *testing.T) {
+	m, err := ParseManifest([]byte(withPorts(`{ "fixed": [{ "name": "dns", "protocol": "udp", "port": 53 }, { "name": "media", "protocol": "udp", "port": 10000, "lastPort": 10255 }], "userDefined": true }`)))
+	if err != nil {
+		t.Fatalf("ParseManifest: %v", err)
+	}
+	want := []PortSpec{{Name: "dns", Protocol: "udp", Port: 53}, {Name: "media", Protocol: "udp", Port: 10000, LastPort: 10255}}
+	if m.Ports == nil || !m.Ports.UserDefined || len(m.Ports.Fixed) != 2 || m.Ports.Fixed[0] != want[0] || m.Ports.Fixed[1] != want[1] {
+		t.Fatalf("ports = %+v", m.Ports)
+	}
+	for _, tc := range []struct{ ports, want string }{
+		{`{ "fixed": [{ "name": "Web", "protocol": "tcp", "port": 80 }] }`, "/ports/fixed/0/name"},
+		{`{ "fixed": [{ "name": "web", "protocol": "sctp", "port": 80 }] }`, "/ports/fixed/0/protocol"},
+		{`{ "fixed": [{ "name": "web", "protocol": "tcp", "port": 0 }] }`, "/ports/fixed/0/port"},
+		{`{ "fixed": [{ "name": "web", "protocol": "tcp", "port": 80, "lastPort": 80 }] }`, "/ports/fixed/0/lastPort"},
+		{`{ "fixed": [{ "name": "web", "protocol": "tcp", "port": 1000, "lastPort": 1256 }] }`, "/ports/fixed/0/lastPort"},
+		{`{ "fixed": [{ "name": "web", "protocol": "tcp", "port": 80 }, { "name": "web", "protocol": "udp", "port": 80 }] }`, "/ports/fixed/1/name"},
+		{`{ "fixed": [{ "name": "web", "protocol": "tcp", "port": 80, "title": "Web" }] }`, "/ports/fixed/0/title"},
+		{`{ "userDefined": false }`, "/ports: a ports section needs fixed ports or userDefined"},
+		{`{ "fixed": [{ "name": "rtp", "protocol": "udp", "port": 10000, "lastPort": 10010 }, { "name": "rtp_10000", "protocol": "tcp", "port": 80 }] }`, "/ports/fixed/1/name: port name is a per-port variable of range rtp"},
+	} {
+		if _, err := ParseManifest([]byte(withPorts(tc.ports))); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: error %v, want %s", tc.ports, err, tc.want)
+		}
+	}
+	// Root binds an add-on's ports through socket units; an add-on with system access binds its own.
+	withSystem := strings.Replace(validTailscaleManifest, `"interfaces": [`, `"ports": { "userDefined": true }, "interfaces": [`, 1)
+	if _, err := ParseManifest([]byte(withSystem)); err == nil || !strings.Contains(err.Error(), "/ports: only a rootless add-on") {
+		t.Fatalf("system access with ports: %v", err)
+	}
+	// ports.json is the descriptor map's file in the settings directory.
+	reserved := strings.Replace(rootlessManifest(), `"properties": [`, `"properties": [{ "name": "notes", "type": "text", "title": "Notes", "binding": { "type": "file", "name": "ports", "format": "json" } },`, 1)
+	if _, err := ParseManifest([]byte(reserved)); err == nil || !strings.Contains(err.Error(), "ports is reserved") {
+		t.Fatalf("settings file named ports: %v", err)
+	}
+}

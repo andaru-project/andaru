@@ -198,6 +198,8 @@ type Manifest struct {
 	Interfaces   []InterfaceSpec `json:"interfaces,omitempty"`
 	Storage      []StorageSpec   `json:"storage,omitempty"`
 	Endpoints    []EndpointSpec  `json:"endpoints,omitempty"`
+	// Ports are bound by root's socket units and handed to a rootless add-on already open.
+	Ports *PortsSpec `json:"ports,omitempty"`
 	Bus          *BusSpec        `json:"bus,omitempty"`
 	Logs         []LogSpec       `json:"logs,omitempty"`
 	Metrics      []MetricSpec    `json:"metrics,omitempty"`
@@ -261,6 +263,44 @@ type StorageSpec struct {
 	MountPath string `json:"mountPath"`
 	ReadOnly  bool   `json:"readOnly,omitempty"`
 	Backup    bool   `json:"backup,omitempty"`
+}
+
+// PortsSpec is what an add-on serves on the box's network: the ports it always serves, and whether the
+// administrator may add more. The administrator picks where each listens.
+type PortsSpec struct {
+	Fixed       []PortSpec `json:"fixed,omitempty"`
+	UserDefined bool       `json:"userDefined,omitempty"`
+}
+
+// PortSpec is one port, or the range from Port to LastPort.
+type PortSpec struct {
+	Name     string `json:"name"`
+	Protocol string `json:"protocol"`
+	Port     int    `json:"port"`
+	LastPort int    `json:"lastPort,omitempty"`
+}
+
+// MaxPortRange is how many ports one range may hold.
+const MaxPortRange = 256
+
+var portNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
+
+// ValidPortName reports whether name may name a port: it becomes ANDARU_PORT_<NAME>.
+func ValidPortName(name string) bool { return portNamePattern.MatchString(name) }
+
+// validatePort checks one port's name, protocol and range; path is its JSON Pointer.
+func validatePort(p PortSpec, path string, bad func(path, msg string)) {
+	if !portNamePattern.MatchString(p.Name) {
+		bad(path+"/name", "port name must match [a-z][a-z0-9_]{0,31}")
+	}
+	if p.Protocol != "tcp" && p.Protocol != "udp" {
+		bad(path+"/protocol", `protocol must be "tcp" or "udp"`)
+	}
+	if p.Port < 1 || p.Port > 65535 {
+		bad(path+"/port", "port must be between 1 and 65535")
+	} else if p.LastPort != 0 && (p.LastPort <= p.Port || p.LastPort > 65535 || p.LastPort-p.Port+1 > MaxPortRange) {
+		bad(path+"/lastPort", fmt.Sprintf("lastPort must be above port, at most 65535, and the range at most %d ports", MaxPortRange))
+	}
 }
 
 type EndpointSpec struct {
@@ -669,7 +709,7 @@ func checkUnknownFields(raw []byte) []FieldError {
 	m := checkObj(root, "",
 		"manifestVersion", "id", "slug", "name", "description", "version", "application",
 		"requires", "permissions", "pages", "properties", "runtime", "systemAccess", "interfaces", "storage",
-		"endpoints", "bus", "logs", "metrics", "health", "webui",
+		"endpoints", "ports", "bus", "logs", "metrics", "health", "webui",
 	)
 	checkObj(m["application"], "/application", "name", "version")
 	checkArr(m["requires"], "/requires", func(item any, p string) {
@@ -695,6 +735,11 @@ func checkUnknownFields(raw []byte) []FieldError {
 	checkArr(m["endpoints"], "/endpoints", func(item any, p string) {
 		checkObj(item, p, "name", "protocol", "port", "portSetting", "exposure")
 	})
+	if ports := checkObj(m["ports"], "/ports", "fixed", "userDefined"); ports != nil {
+		checkArr(ports["fixed"], "/ports/fixed", func(item any, p string) {
+			checkObj(item, p, "name", "protocol", "port", "lastPort")
+		})
+	}
 	if busObj := checkObj(m["bus"], "/bus", "publish", "subscribe"); busObj != nil {
 		checkArr(busObj["publish"], "/bus/publish", func(item any, p string) {
 			checkObj(item, p, "topic", "title", "description")
@@ -862,10 +907,37 @@ func validateManifest(m *Manifest) []FieldError {
 		if ep.Port < 1 || ep.Port > 65535 {
 			bad(p+"/port", "port must be between 1 and 65535")
 		} else if ep.Port < unprivilegedPort && m.SystemAccess == nil {
-			bad(p+"/port", "only an add-on with systemAccess may listen below port 1024")
+			bad(p+"/port", "only an add-on with systemAccess may listen below port 1024; declare a lower port under ports")
 		}
 		if ep.Exposure != "internal" && ep.Exposure != "managed" {
 			bad(p+"/exposure", `exposure must be "internal" or "managed"`)
+		}
+	}
+
+	// Ports, which root binds for a rootless add-on.
+	if m.Ports != nil {
+		if m.SystemAccess != nil {
+			bad("/ports", "only a rootless add-on takes ports; an add-on with systemAccess binds its own")
+		}
+		if len(m.Ports.Fixed) == 0 && !m.Ports.UserDefined {
+			bad("/ports", "a ports section needs fixed ports or userDefined")
+		}
+		names := map[string]bool{}
+		for i, port := range m.Ports.Fixed {
+			p := fmt.Sprintf("/ports/fixed/%d", i)
+			validatePort(port, p, bad)
+			if names[port.Name] {
+				bad(p+"/name", "duplicate port name")
+			}
+			names[port.Name] = true
+			// ANDARU_PORT_<NAME>_<port> of a range must not be another port's ANDARU_PORT_<NAME>.
+			for _, other := range m.Ports.Fixed {
+				if rest, ok := strings.CutPrefix(port.Name, other.Name+"_"); ok && other.LastPort != 0 {
+					if n, err := strconv.Atoi(rest); err == nil && strconv.Itoa(n) == rest && n >= other.Port && n <= other.LastPort {
+						bad(p+"/name", "port name is a per-port variable of range "+other.Name)
+					}
+				}
+			}
 		}
 	}
 
@@ -1713,6 +1785,8 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 			}
 			if !propNamePattern.MatchString(b.Name) {
 				bad(p+"/name", "file binding name must match [a-zA-Z][a-zA-Z0-9_]{0,63}")
+			} else if b.Name == "ports" {
+				bad(p+"/name", "the file name ports is reserved for the add-on's ports")
 			} else if prev, dup := usedSecretFile[b.Name]; dup {
 				bad(p+"/name", fmt.Sprintf("file %q already bound at %s", b.Name, prev))
 			} else {

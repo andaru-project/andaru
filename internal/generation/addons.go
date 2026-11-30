@@ -30,6 +30,9 @@ const (
 	addonRuntimeDir        = "/run/andaru-addons/"
 	addonBusSocketHostDir  = "/run/andaru-addons/bus-socket"
 	defaultAddonVerifyWait = 15 * time.Second
+	// addonInterfaceGrace is how long an add-on's interface must stay down before verification stops waiting for it:
+	// an interface this apply creates comes up well within it.
+	addonInterfaceGrace = 5 * time.Second
 )
 
 var (
@@ -104,6 +107,11 @@ func AddonStagedKey(path string, data []byte) (string, bool) {
 func addonSlugFromPath(path string) (string, bool) {
 	if slug, ok := AddonUnit(path); ok {
 		return slug, true
+	}
+	for _, re := range []*regexp.Regexp{addonSocket, addonDeviceDropIn} {
+		if m := re.FindStringSubmatch(path); len(m) >= 2 {
+			return m[1], true
+		}
 	}
 	if m := addonEnv.FindStringSubmatch(path); len(m) == 3 && m[1] == m[2] {
 		return m[1], true
@@ -248,37 +256,48 @@ func (r Realizer) stopAddon(ctx context.Context, slug string) error {
 	return nil
 }
 
-// addons stops removed/disabled add-on units, reloads systemd so podman-system-generator updates
-// generated units, and—unless safe mode or settings hold is active—starts or restarts changed add-ons concurrently.
+// addons stops removed, disabled and changed add-ons while systemd still runs their old units, reloads systemd so it
+// loads the new ones (podman-system-generator renders Quadlets then), and, unless safe mode or the settings hold is
+// active, starts the add-ons concurrently. Stopping first matters for socket units: one reloaded while it listens
+// keeps the sockets its new file still names and closes the rest, under a service that never learns of it. Stopping
+// an add-on stops its socket units with it (PartOf=), and starting it starts them first (Requires= and After=).
 func (r Realizer) addons(ctx context.Context, from, to []placed) error {
 	had, has := addonSlugs(from), addonSlugs(to)
 	if len(had) == 0 && len(has) == 0 {
 		return nil
 	}
 
-	// Stop removed/disabled add-ons concurrently before daemon-reload drops their generated units.
-	var removed []string
+	// A changed add-on is one whose files differ from those it last started on; its stamp goes before the stop, so an
+	// interruption guarantees a later activation or rollback recreates it.
+	var stopping []string
 	for _, slug := range had {
 		if !slices.Contains(has, slug) {
-			removed = append(removed, slug)
+			stopping = append(stopping, slug)
 		}
 	}
-	if len(removed) > 0 {
-		errs := make([]error, len(removed))
-		var wg sync.WaitGroup
-		for i, slug := range removed {
-			wg.Go(func() {
-				if err := r.stopAddon(ctx, slug); err != nil {
-					errs[i] = err
-					return
-				}
+	for _, slug := range has {
+		stamp := r.Root + addonStampPath(slug)
+		if started, err := os.ReadFile(stamp); err != nil || string(started) != addonSum(slug, to) {
+			_ = os.Remove(stamp)
+			stopping = append(stopping, slug)
+		}
+	}
+	errs := make([]error, len(stopping))
+	var wg sync.WaitGroup
+	for i, slug := range stopping {
+		wg.Go(func() {
+			if err := r.stopAddon(ctx, slug); err != nil {
+				errs[i] = err
+				return
+			}
+			if !slices.Contains(has, slug) {
 				_ = os.RemoveAll(r.Root + addonRuntimeDir + slug)
-			})
-		}
-		wg.Wait()
-		if err := errors.Join(errs...); err != nil {
-			return err
-		}
+			}
+		})
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return err
 	}
 
 	if err := r.ensureAddonDirs(to); err != nil {
@@ -289,44 +308,20 @@ func (r Realizer) addons(ctx context.Context, from, to []placed) error {
 		return fmt.Errorf("reload systemd for add-on units: %w", err)
 	}
 
-	// Safe mode or settings hold keeps add-ons off; stop any previously live add-on whose files changed so it
-	// never continues running stale config/secrets, and drop stale stamps so ReleaseAddonsHold starts it once cleared.
-	if ReadSafeMode(r.Root, r.StateDir).Active {
-		var stopErrs []error
-		for _, slug := range has {
-			sum := addonSum(slug, to)
-			stamp := r.Root + addonStampPath(slug)
-			started, err := os.ReadFile(stamp)
-			changed := err != nil || string(started) != sum
-			if changed && slices.Contains(had, slug) {
-				if serr := r.stopAddon(ctx, slug); serr != nil {
-					stopErrs = append(stopErrs, serr)
-				}
-			}
-			if changed {
-				_ = os.Remove(stamp)
-			}
-		}
-		return errors.Join(stopErrs...)
-	}
-
-	if len(has) == 0 {
+	// Safe mode or the settings hold keeps add-ons off: the changed ones stopped above and have no stamp, so
+	// ReleaseAddonsHold starts them once it clears.
+	if ReadSafeMode(r.Root, r.StateDir).Active || len(has) == 0 {
 		return nil
 	}
 
-	errs := make([]error, len(has))
-	var wg sync.WaitGroup
+	errs = make([]error, len(has))
 	for i, slug := range has {
 		wg.Go(func() {
 			sum := addonSum(slug, to)
 			stamp := r.Root + addonStampPath(slug)
-			if started, err := os.ReadFile(stamp); err != nil || string(started) != sum {
-				// Clear stamp before stop/start so an interruption guarantees rollback recreates the container.
-				_ = os.Remove(stamp)
-				if err := r.stopAddon(ctx, slug); err != nil {
-					errs[i] = err
-					return
-				}
+			// A socket unit an earlier start left failed would read as this start's failure: clear it first.
+			if sockets := addonSocketUnits(slug, to); len(sockets) > 0 {
+				_, _ = r.Run(ctx, "/usr/bin/systemctl", append([]string{"reset-failed"}, sockets...)...)
 			}
 			if _, err := r.Run(ctx, "/usr/bin/systemctl", "start", "--no-block", addonUnitName(slug)); err != nil {
 				errs[i] = fmt.Errorf("start add-on %s: %w", addonUnitName(slug), err)
@@ -352,6 +347,9 @@ type addonHealthSpec struct {
 	timeout        time.Duration
 	startPeriod    time.Duration
 	hasHealthCmd   bool
+	// devices are the interfaces its socket units bind to; sockets are those units.
+	devices []string
+	sockets []string
 }
 
 func parseAddonHealth(slug string, data []byte) addonHealthSpec {
@@ -426,6 +424,19 @@ func (r Realizer) verifyAddons(ctx context.Context, next []placed) string {
 	if len(bySlug) == 0 {
 		return ""
 	}
+	for _, f := range next {
+		if m := addonSocket.FindStringSubmatch(f.path); len(m) >= 2 {
+			if spec, ok := bySlug[m[1]]; ok {
+				spec.sockets = append(spec.sockets, filepath.Base(f.path))
+				for line := range strings.SplitSeq(string(f.data), "\n") {
+					if dev, ok := strings.CutPrefix(line, "BindsTo="); ok {
+						spec.devices = append(spec.devices, dev)
+					}
+				}
+				bySlug[m[1]] = spec
+			}
+		}
+	}
 	needed := defaultAddonVerifyWait
 	for _, spec := range bySlug {
 		if want := spec.startPeriod + spec.timeout + 5*time.Second; want > needed {
@@ -468,6 +479,9 @@ func (r Realizer) waitAddonReady(ctx context.Context, spec addonHealthSpec, poll
 	unit := addonUnitName(spec.slug)
 	startedAt := time.Now()
 	lastReason := "add-on " + spec.slug + " did not become ready"
+	// downSince is when its last good polls first found it down with one of its interfaces: a PPPoE session not up
+	// yet. A poll that could not ask (the deadline killed the query) changes nothing.
+	var downSince time.Time
 	for {
 		out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "-p", "ActiveState", "--value", unit)
 		if err != nil {
@@ -478,6 +492,7 @@ func (r Realizer) waitAddonReady(ctx context.Context, spec addonHealthSpec, poll
 			case "failed":
 				return fmt.Sprintf("add-on %s failed to start", spec.slug)
 			case "active":
+				downSince = time.Time{} // its interfaces are up: it must pass like any other
 				switch {
 				case spec.url != "":
 					code, herr := r.probeHealthURL(ctx, spec.url, spec.timeout)
@@ -511,14 +526,70 @@ func (r Realizer) waitAddonReady(ctx context.Context, spec addonHealthSpec, poll
 				}
 			default:
 				lastReason = fmt.Sprintf("add-on %s is %s", spec.slug, state)
+				// A port the kernel would not bind (another add-on holds it) fails its socket unit; the service waits.
+				if failed := r.failedSocket(ctx, spec.sockets); failed != "" {
+					return fmt.Sprintf("add-on %s could not listen: %s", spec.slug, failed)
+				}
+				// One of its interfaces may be down, as a PPPoE session may be: it starts when the interface comes up
+				// (the device's drop-in wants it). One still down when verification ends does not refuse the apply.
+				down, asked := false, true
+				for _, dev := range spec.devices {
+					out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "-p", "ActiveState", "--value", dev)
+					asked = asked && err == nil
+					down = down || err == nil && strings.TrimSpace(string(out)) != "active"
+				}
+				switch {
+				case !asked:
+				case !down:
+					downSince = time.Time{}
+				case downSince.IsZero():
+					downSince = time.Now()
+				case time.Since(downSince) >= addonInterfaceGrace:
+					return ""
+				}
 			}
 		}
 		select {
 		case <-ctx.Done():
+			if !downSince.IsZero() {
+				return ""
+			}
 			return "not verified in time: " + lastReason
 		case <-time.After(poll):
 		}
 	}
+}
+
+// addonSocketUnits are the names of slug's socket units in set, sorted.
+func addonSocketUnits(slug string, set []placed) []string {
+	var out []string
+	for _, f := range set {
+		if m := addonSocket.FindStringSubmatch(f.path); len(m) >= 2 && m[1] == slug {
+			out = append(out, filepath.Base(f.path))
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// failedSocket is what the journal says of the first of sockets that failed, or "" when none did.
+func (r Realizer) failedSocket(ctx context.Context, sockets []string) string {
+	for _, unit := range sockets {
+		out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "-p", "ActiveState", "--value", unit)
+		if err != nil || strings.TrimSpace(string(out)) != "failed" {
+			continue
+		}
+		journal, _ := r.Run(ctx, "/usr/bin/journalctl", "-u", unit, "-n", "20", "-o", "cat", "--no-pager")
+		lines := strings.Split(string(journal), "\n")
+		for _, line := range slices.Backward(lines) {
+			// The newest: systemd says which address and why, e.g. "Failed to create listening socket (192.0.2.1:443): Address already in use".
+			if strings.Contains(line, "Failed to create listening socket") {
+				return strings.TrimSpace(line)
+			}
+		}
+		return unit + " failed"
+	}
+	return ""
 }
 
 // startLiveAddonsLocked starts enabled add-on units of the live generation after boot hold clears.
@@ -867,11 +938,14 @@ func (r Realizer) cleanupAddonsOnTeardownIfPresent(ctx context.Context) error {
 	return r.cleanupAddonsOnTeardown(ctx)
 }
 
-// addonUnitFiles are the add-on units under Root: Quadlets and rootless add-ons' services.
+// addonUnitFiles are the add-on units under Root: Quadlets, and rootless add-ons' services, socket units and the
+// drop-ins by which interfaces start them.
 func (r Realizer) addonUnitFiles() []string {
 	quadlets, _ := filepath.Glob(r.Root + addonQuadletPrefix + "*.container")
 	services, _ := filepath.Glob(r.Root + addonServicePrefix + "*.service")
-	return append(quadlets, services...)
+	sockets, _ := filepath.Glob(r.Root + addonServicePrefix + "*.socket")
+	dropIns, _ := filepath.Glob(r.Root + "/run/systemd/system/sys-subsystem-net-devices-*.device.d/andaru-addon-*.conf")
+	return slices.Concat(quadlets, services, sockets, dropIns)
 }
 
 // cleanupAddonsOnTeardown removes any stray add-on units, per-add-on runtime directories under /run/andaru-addons

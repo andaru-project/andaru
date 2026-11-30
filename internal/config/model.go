@@ -395,6 +395,18 @@ type addonConfig struct {
 	Settings   map[string]any   `json:"settings,omitempty"`
 	Interfaces []addonInterface `json:"interfaces,omitempty"`
 	BusGrants  addonBusGrants   `json:"busGrants,omitzero"`
+	// Ports are the manifest's, placed, and the administrator's own.
+	Ports []addonPort `json:"ports,omitempty"`
+}
+
+// addonPort is a port, or the range from Port to LastPort, and where it listens: interfaces (segments and WireGuard
+// interfaces) and virtual addresses by ID, and the segments' and WireGuard interfaces' own addresses as written.
+type addonPort struct {
+	Name     string   `json:"name"`
+	Protocol string   `json:"protocol"`
+	Port     int      `json:"port"`
+	LastPort int      `json:"lastPort,omitempty"`
+	Listen   []string `json:"listen,omitempty"`
 }
 
 func (a *addonConfig) installed() bool { return a.Installed == nil || *a.Installed }

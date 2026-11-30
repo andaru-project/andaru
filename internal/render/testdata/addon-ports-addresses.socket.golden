@@ -1,0 +1,16 @@
+[Unit]
+Description=Andaru Add-on ports: Proxy
+ConditionPathExists=!/run/andaru-boot/safe-mode
+ConditionPathExists=!/var/lib/andaru/safe-mode-next
+ConditionPathExists=!/run/andaru-boot/addons-held
+ConditionKernelCommandLine=!andaru.safe=1
+PartOf=andaru-addon-proxy.service
+
+[Socket]
+ListenStream=203.0.113.5:443
+ListenStream=[2001:db8::5]:443
+ListenDatagram=203.0.113.9:10000
+ListenDatagram=203.0.113.9:10001
+FreeBind=yes
+FileDescriptorName=addresses
+Service=andaru-addon-proxy.service

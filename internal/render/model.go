@@ -223,6 +223,7 @@ type addonEntry struct {
 	Settings   map[string]any   `json:"settings"`
 	Interfaces []addonInterface `json:"interfaces"`
 	BusGrants  addonBusGrants   `json:"busGrants"`
+	Ports      []addonPort      `json:"ports"`
 }
 
 type virtualAddress struct {

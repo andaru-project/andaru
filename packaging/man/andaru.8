@@ -9,6 +9,7 @@ andaru engine [OPTIONS]
 andaru ctl [\-\-socket PATH] COMMAND [ARGUMENTS]
 andaru realize [\-\-state\-dir PATH] VERB [ARGUMENTS]
 andaru outbound [\-\-bus\-socket PATH] [\-\-cache\-dir PATH]
+andaru addon\-sockets UNIT... \-\- COMMAND [ARGUMENTS]
 .fi
 .SH DESCRIPTION
 Andaru is a Free Software firewall platform. The engine owns the saved configuration and serves a root\-only local API; ctl drives that API; realize makes saved networking live on the host.
@@ -19,6 +20,8 @@ Andaru is a Free Software firewall platform. The engine owns the saved configura
   ctl       Read and change the configuration through the running engine
   realize   Privileged host steps the engine and systemd units run
   outbound  The unprivileged service that sends notifications and fetches lists
+  addon\-sockets
+            Put an add\-on\(aqs passed sockets in order and run its container
 .fi
 .in
 .PP

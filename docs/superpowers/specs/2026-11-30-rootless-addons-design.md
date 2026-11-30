@@ -45,21 +45,39 @@ systemd units per add-on into the generation, in place of today's `.container` f
 
 - **Socket units**, owned by root:
   - **For IP addresses:** one unit, `andaru-addon-<slug>.socket`, holds one `ListenStream=` (TCP) or `ListenDatagram=` (UDP)
-    line per port and address. Virtual IPs get `FreeBind=yes`, so the socket binds before the address arrives.
-  - **For interfaces:** one unit per interface, `andaru-addon-<slug>-<interface>.socket`. It listens on `[::]:<port>` with
-    `BindIPv6Only=both` and `BindToDevice=<kernel name>`, so it takes every address of that interface, including ones that
-    change (DHCP, a delegated prefix). It is bound to the interface's device unit (`BindsTo=` and `After=`), so a link that
-    appears later, such as a PPPoE session, gets its socket when it comes up.
-  - The service lists the units in a fixed order (`Sockets=`), so the descriptor numbers are fixed too. The lab checks that
-    systemd keeps that order across several units.
-  - An add-on with no ports has no socket unit.
+    line per port and address. It has `FreeBind=yes`, so the socket binds before the address arrives: a virtual IP, or a
+    static address networkd has not set yet.
+  - **For interfaces:** one unit per interface, `andaru-addon-<slug>@<interface>.socket` (the `@` keeps the slug apart from
+    the interface name, since both may hold hyphens). It listens on `[::]:<port>` with `BindIPv6Only=both` and
+    `BindToDevice=<kernel name>`, so it takes every address of that interface, including ones that change (DHCP, a
+    delegated prefix). It is bound to the interface's device unit (`BindsTo=` and `After=`): when the interface goes away,
+    the socket closes and the service stops with it. A drop-in on the device unit,
+    `sys-subsystem-net-devices-<interface>.device.d/andaru-addon-<slug>.conf`, holds `Wants=` the service, so a link that
+    appears later, such as a PPPoE session, starts the add-on with its sockets when it comes up. An add-on stopped by
+    hand therefore starts again when one of its interfaces appears, as after a reboot. While an interface is down, the
+    add-on waits for it, and an apply does not count that as a failure: its verification passes an add-on that has
+    waited 5 seconds on an inactive device, or still waits on one when verification ends. An enabled add-on needs its WireGuard interfaces enabled.
+  - Each socket unit is `PartOf=` the service, so stopping or restarting the add-on does the same to its sockets, and
+    carries the service's four safe-mode `Condition*` lines, so safe mode and the boot hold keep the ports closed too.
+  - **Descriptor order (lab, slice 2):** systemd passes each unit's descriptors in its `Listen` lines' order, but the units
+    in no fixed order: one service with three socket units got its descriptors in a different order on each start, whatever
+    order `Sockets=` named. So the service runs `andaru addon-sockets <name>... -- /usr/bin/podman ...`: each unit has a
+    `FileDescriptorName=` (`addresses`, or `if-<interface>`), and the command reads `LISTEN_FDNAMES`, moves the descriptors
+    into the order of the names it was given (the addresses' unit, then the interfaces' by name), and runs Podman in its
+    place. The descriptor numbers are then fixed, from 3.
+  - **SELinux (lab, slice 2):** systemd labels a socket unit's sockets for the domain its service's `ExecStart=` enters.
+    With `andaru` (`bin_t`) there, they were `unconfined_service_t`'s, and SELinux replaced every one with `/null` as the
+    container started, with no audit record. The service therefore sets
+    `SELinuxContext=system_u:system_r:container_runtime_t:s0`, the domain Podman runs in anyway, which keeps the sockets
+    usable in the container as when Podman is `ExecStart=` itself.
+  - An add-on with no ports has no socket unit, no `andaru addon-sockets` and no `SELinuxContext=`.
 - **`andaru-addon-<slug>.service`**, which runs Podman as the add-on's user:
 
   ```ini
   [Unit]
-  # only when the add-on has ports: its socket units, in the fixed order
-  Requires=andaru-addon-<slug>.socket
-  After=andaru-addon-<slug>.socket
+  # only when the add-on has ports: its socket units, and Sockets= and SELinuxContext= below
+  Requires=andaru-addon-<slug>.socket andaru-addon-<slug>@<interface>.socket
+  After=andaru-addon-<slug>.socket andaru-addon-<slug>@<interface>.socket
   # the four safe-mode Condition* lines, as today
 
   [Service]
@@ -93,18 +111,52 @@ boot hold releases them, and safe mode stops them. Image staging pulls into the 
 
 ### Ports
 
-- **The manifest** names the ports the add-on always serves: a `name`, `protocol` (`tcp` or `udp`), `port`, and whether it
-  is a range. The administrator picks where each of them listens, as for their own ports. It also says whether the administrator may add ports (`ports.userDefined: true`).
+- **The manifest** names the ports the add-on always serves, under `ports.fixed`: a `name` (`[a-z][a-z0-9_]{0,31}`),
+  `protocol` (`tcp` or `udp`), `port`, and for a range its `lastPort`. The administrator picks where each of them listens,
+  as for their own ports. It also says whether the administrator may add ports (`ports.userDefined: true`). Only a
+  rootless add-on takes `ports`; one with system access binds its own. The settings file name `ports` is reserved for
+  `ports.json`.
 - **The administrator's ports** live in the add-on's saved entry, beside its settings. Each has a name, protocol, port or
-  range, and where it listens: one or more interfaces (Andaru's segments and links: a LAN, the WAN, a VLAN, a WireGuard
-  tunnel), or one or more of the box's own IP addresses, virtual IPs included. There is no "all addresses": every port names
-  where it listens. A range is capped at 256 ports.
-- **Saving** refuses a port taken by another add-on, by Andaru itself (DNS, DHCP, the web UI, WireGuard, IPsec, OpenVPN and
-  so on) or twice in one add-on, on overlapping addresses.
+  range, and where it listens. There is no "all addresses": every port names where it listens. A range is capped at 256
+  ports. The entry's `ports` list holds the manifest's ports too, as the manifest declares them, with the places the
+  administrator chose: `{"name", "protocol", "port", "lastPort", "listen"}`. `listen` is one list, mixing as needed:
+  - **Interfaces, by ID:** Andaru's segments (a LAN, the WAN, a VLAN) and WireGuard interfaces. A socket on an interface
+    takes every address of it.
+  - **Virtual addresses, by ID,** as pfSense lists `_vip<uniqid>` among its listen choices: only one the firewall holds
+    (`kind` address) as a single /32 or /128. It renders as an address socket on the virtual address's current address,
+    so changing that address moves the socket. Deleting a virtual address a port names is refused where the port names
+    it, as the DNS service's are; renaming changes nothing, as the ID stays.
+  - **The segments' and WireGuard interfaces' own static addresses,** as written.
+
+  An enabled add-on places every port its manifest fixes. One add-on listens on at most 512 sockets, a port of a range on
+  one place each.
+- **Saving** refuses a port that Andaru itself takes: SSH, DNS, DHCP, DHCPv6, the web UI, WireGuard, IPsec, OpenVPN,
+  UPnP and NAT-PMP, the ACME responder. Andaru's services count as listening on every address, as OpenVPN's own check
+  has them, except the web UI, which listens on the management segment's addresses at 8443. A socket bound to an
+  interface on `[::]` cannot bind a port that any socket without an interface holds, on any address (lab, slice 2: the
+  web UI on 192.168.1.1:8443 kept `[::]:8443` bound to the WAN interface from binding). So a port on an interface
+  conflicts with any of those services on its port and protocol; a port on an address, with one on every address or
+  on that address. Only enabled add-ons are checked.
+- **TCP clashes between add-ons, or within one, are the kernel's to refuse,** not saving's: the socket unit that cannot
+  bind fails, the add-on's service stays down, and the apply's verification reports the socket unit and systemd's bind
+  error, then rolls back. In the lab (slice 2), the second of two socket units on 192.168.1.1:18450 ended `failed` with
+  `Failed to create listening socket (192.168.1.1:18450): Address already in use`, and its service stayed inactive.
+  - **Limits:** a clash on an interface that is down during the apply shows only when the link comes up, as that socket
+    unit fails then; and safe mode and the boot hold skip verification, so a clash shows as a failed socket unit once
+    add-ons start.
+- **UDP clashes are refused on saving,** as the kernel does not refuse them: systemd sets `SO_REUSEADDR` on every
+  socket, and two UDP sockets with it both bind one address and port, or `[::]` and a port on one interface, and split
+  its datagrams (lab, slice 2: both socket units active). A UDP port collides with another on the same interface, the
+  same address, or on an interface over an address (a socket on an interface takes every address); ones on different
+  addresses or interfaces may share a number.
+  Ports an add-on binds itself (its endpoints, any unprivileged port) fail the same way when they clash. Port forwards
+  and an HTTP-01 challenge's redirect of port 80 are not checked: they route traffic, they take no socket. A port name
+  may not be a range's per-port variable (`rtp_10000` beside a range `rtp`).
 - **The descriptor map:** Andaru passes it to the container in the environment, since HAProxy cannot read
-  `LISTEN_FDNAMES`. One variable per port, `ANDARU_PORT_<NAME>=fd@<n>`, and one per port in a range, `..._<port>`. It also
-  writes `/run/andaru/settings/ports.json` with the same map and each port's address and protocol, for add-ons that read
-  files.
+  `LISTEN_FDNAMES`. One variable per port, `ANDARU_PORT_<NAME>=fd@<n>`, and one per port in a range, `..._<port>`. A port
+  on several places has a descriptor on each, listed with commas (`fd@3,fd@4`), which HAProxy takes as one `bind` line.
+  It also writes `/run/andaru/settings/ports.json`, one entry per descriptor with its port's name, protocol and port, and
+  its `address` or `interface`, for add-ons that read files.
 - **No firewall rules:** ports open no firewall rule. Who may reach them is the administrator's to decide, as before.
 
 ### Network
@@ -122,15 +174,30 @@ user) shows up on the host as a subordinate UID.
   except DNS (port 53, as the box is the add-on's resolver), the add-on's own endpoints on loopback, and the ports the manifest
   declares in `runtime.hostAccess` (`[{"protocol": "tcp", "port": 8443}]`). For example, an add-on that proxies the web
   UI declares that. An add-on that needs discovery on the LAN (mDNS, SSDP) declares those ports too.
-- **Privileged ports:** until slice 2 binds them from the host, a rootless add-on may not listen below port 1024.
+- **Privileged ports:** root binds an add-on's `ports` at any number. An endpoint the add-on binds itself still may not be
+  below port 1024.
 - **No filter, no add-on:** without a management segment Andaru renders no packet filter, so a rootless add-on then
   does not render either (`MANAGEMENT_REQUIRED`).
 - **Not touched:** Unix sockets, such as the event bus. Those pass through file permissions.
-- **Inherited UDP sockets:** root creates these, so their traffic carries root's UID and the `skuid` rules don't match it. An
-  add-on could otherwise send datagrams through its own UDP port to a service on the box. So Andaru also refuses output from
-  each of the add-on's UDP ports (by source address and port) to the box's own addresses and loopback, with the same
-  manifest exceptions. Replies to remote clients are not affected. Inherited TCP sockets only listen, and the connections they
-  accept answer their own peer, so they need no rule.
+- **Inherited sockets:** root creates these, so their traffic carries root's UID and the `skuid` rules don't match it. An
+  add-on could otherwise send through one of its inherited ports to a service on the box. So Andaru drops anything new
+  (`ct state new`) that leaves an inherited port, TCP or UDP, for the box's own addresses, loopback, broadcast or
+  multicast (`fib daddr type { local, broadcast, multicast }`), as for the `skuid` rules.
+  - **Match:** `meta skuid 0`, the protocol and the source port, never the source address: a socket bound to one
+    address may send from another of the box's with `IP_PKTINFO`. For TCP only a connection's opening
+    (`tcp flags & (syn | ack) == syn`), since conntrack may take a lost connection's next segment for a new one.
+  - **No exceptions:** no DNS, `hostAccess` or own endpoints. An inherited socket only answers its clients; the add-on's
+    own lookups and connections use sockets of its own, which the `skuid` rules cover.
+  - **Replies pass:** answers to remote clients, and to clients on the box, are established, as long as the answer
+    comes from the address the client asked.
+  - **Limit:** while an add-on is down its ports are free, and a root client the kernel gives one as its ephemeral port
+    cannot reach the box from it.
+  - **Shared ports:** two add-ons may hold one port number on different addresses. The rule is the same for every
+    add-on, so one rule per protocol holds all their ports.
+  - **Lab (slice 2):** with the earlier rule that named the bound address, a datagram from a socket bound to
+    192.168.1.1, sent as from 127.0.0.1 with `IP_PKTINFO`, reached chronyd. Two add-ons with UDP 18445 on different
+    interfaces shared one's NAT-PMP exception. With this rule, both sends failed with `EPERM`, and nothing reached
+    chronyd or miniupnpd. A client on the box still got its replies from an add-on's inherited TCP and UDP ports.
 
 The add-on can still listen on unprivileged ports of its own choosing. Nothing reaches them unless the administrator's rules
 allow it.
@@ -157,9 +224,12 @@ vector run in the container with `podman exec`.
   - If only the settings files differ, it writes them and runs `systemctl reload andaru-addon-<slug>.service`, whose
     `ExecReload=` runs the reload command. The settings sit in a directory mount, so the running container sees them.
   - Anything else restarts the service: the ports (the socket units), the image, the environment, grants or capabilities.
-  - **A port change** stops the service, then its old socket units. Next it places the new units and runs `daemon-reload`.
-    Then it starts the socket units, then the service, so the container never starts on old sockets. Rollback runs the same
-    steps with the previous units.
+  - **A port change** stops the service, which stops its old socket units with it (`PartOf=`), before `daemon-reload` loads
+    the new ones; the new files may already be in place, as systemd reads them only then. Starting the service then
+    starts the socket units first (`Requires=` and `After=`), so the container never starts on old sockets. Rollback runs
+    the same steps with the previous units. In the lab (slice 2), a `daemon-reload` while the socket unit ran kept the old
+    port open although its file named a new one. Every changed add-on stops before the reload, not only one whose ports
+    changed.
 - **A failed reload** (non-zero exit) fails the apply. Andaru restores the previous settings files and reloads again, so the
   add-on stays on its last good settings. A failed second reload restarts the add-on on the previous generation.
 - **The certificate swap** keeps working as before: renewals arrive on the bus, and the add-on swaps them live.
@@ -192,9 +262,13 @@ On a nightly, before the HAProxy add-on is published:
 - a port on an interface (`BindToDevice=`) across a DHCP address change and a delegated-prefix change, on a PPPoE link that
   comes up after the add-on, and a virtual IP with `FreeBind=yes`;
 - the descriptor order with an address unit and two interface units;
+- a port on a virtual address, by ID, moving with the virtual address's address;
+- two add-ons on the same TCP port and place: the apply fails, naming the socket unit and `Address already in use`; on
+  the same UDP port and place: saving refuses it;
 - a range of 256 ports in one socket unit;
-- each `skuid` rule: refused to the box's own addresses, allowed off the box; and a datagram sent through an inherited UDP
-  socket to a service on the box, refused;
+- each `skuid` rule: refused to the box's own addresses, allowed off the box; anything new sent through an inherited TCP
+  or UDP port to the box, refused, a spoofed source address (`IP_PKTINFO`) included, while a client on the box still gets
+  its replies;
 - a settings reload with open connections, a failed reload (the master CLI must report it), and a port change that restarts;
 - load: requests per second and CPU, over HTTPS (TCP) and HTTP/3, against the rootful bind-then-drop configuration from the
   spike;

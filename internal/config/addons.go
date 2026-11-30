@@ -211,6 +211,7 @@ func validateAddons(d *declaration) []FieldError {
 				}
 			}
 		}
+		validateAddonPortShapes(d, i, bad)
 		for _, dir := range []struct {
 			name   string
 			grants map[string]string
@@ -223,6 +224,7 @@ func validateAddons(d *declaration) []FieldError {
 			}
 		}
 	}
+	validateAddonPortConflicts(d, bad)
 	return out
 }
 
@@ -250,15 +252,15 @@ func checkUnavailablePins(cat *addon.Catalog, before, after *declaration, writte
 	return out
 }
 
-// onlyDisables reports whether entry, a disabling write, keeps saved's interfaces, bus grants and every setting it
-// names.
+// onlyDisables reports whether entry, a disabling write, keeps saved's interfaces, bus grants, ports and every setting
+// it names.
 func onlyDisables(saved, entry addonConfig) bool {
 	same := func(x, y any) bool {
 		a, errA := canonical(x)
 		b, errB := canonical(y)
 		return errA == nil && errB == nil && string(a) == string(b)
 	}
-	if !same(saved.Interfaces, entry.Interfaces) || !same(saved.BusGrants, entry.BusGrants) {
+	if !same(saved.Interfaces, entry.Interfaces) || !same(saved.BusGrants, entry.BusGrants) || !same(saved.Ports, entry.Ports) {
 		return false
 	}
 	for k, v := range entry.Settings {
@@ -360,6 +362,7 @@ func validateAddonsAgainstCatalog(cat *addon.Catalog, d *declaration, written ma
 					}
 				}
 			}
+			validateAddonPortsAgainstManifest(m, a, p, bad)
 		}
 	}
 	for _, fe := range validateAddonsWebUISeparation(cat, d, managementHosts) {

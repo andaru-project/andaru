@@ -761,16 +761,24 @@ func (r *renderer) acmeHTTP01() ([]string, string) {
 // from an add-on's user, or any UID of its subordinate range (a program that switches users in the container), to
 // the box's own addresses, loopback, broadcast or multicast (local or not: the box hears it too) is refused, except DNS,
 // which an add-on resolves through the box, its own endpoints on loopback, and the ports its manifest declares. Unicast off the
-// box, replies, and Unix sockets are untouched.
+// box, replies, and Unix sockets are untouched. Its inherited ports, which root opened, get inheritedOutput's rules,
+// with no exceptions.
 func (r *renderer) addonOutput() []string {
 	var out []string
-	for _, a := range r.d.Addons {
+	inherited := map[string][]int{}
+	for i, a := range r.d.Addons {
 		if !a.Enabled || r.in.Catalog == nil {
 			continue
 		}
 		m, ok := r.in.Catalog.ByID(a.ID)
 		if !ok || m.SystemAccess != nil {
 			continue
+		}
+		units, _ := r.addonSocketUnits(i, a, m)
+		for _, unit := range units {
+			for _, s := range unit.sockets {
+				inherited[s.protocol] = append(inherited[s.protocol], s.port)
+			}
 		}
 		u, ok := r.in.Facts.AddonUsers[m.Slug]
 		if !ok {
@@ -805,7 +813,7 @@ func (r *renderer) addonOutput() []string {
 		}
 		out = append(out, match+" reject "+comment)
 	}
-	return out
+	return append(out, inheritedOutput(inherited)...)
 }
 
 // portList is ports, sorted and without duplicates, as an nft set's elements; "" when there are none.

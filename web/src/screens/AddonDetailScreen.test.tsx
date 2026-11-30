@@ -837,3 +837,123 @@ it.each([
   await vi.waitFor(() => expect(dialog).not.toBeInTheDocument());
   expect(calls).toEqual([]);
 }, 10000);
+
+const portsSegments = {
+  items: [
+    { value: { id: 'seg-lan', name: 'LAN', link: 'lnk-lan', zone: 'zone-lan', addressing: { ipv4: { mode: 'static', addresses: ['192.168.1.1/24'] }, ipv6: { mode: 'none' } } }, version: '1' },
+    { value: { id: 'seg-wan', name: 'WAN', link: 'lnk-wan', zone: 'zone-wan', addressing: { ipv4: { mode: 'static', addresses: ['203.0.113.5/24'] }, ipv6: { mode: 'static', addresses: ['2001:db8::5/64'] } } }, version: '1' },
+  ],
+};
+const portsVirtuals = {
+  items: [
+    { value: { id: 'vip-1', name: 'Web VIP', kind: 'address', address: '203.0.113.9', segment: 'seg-wan' }, version: '1' },
+    { value: { id: 'vip-2', name: 'Proxied', kind: 'proxyArp', address: '203.0.113.10', segment: 'seg-wan' }, version: '1' },
+  ],
+};
+
+function portsDetail() {
+  const base = makeDetail();
+  return makeDetail({
+    saved: {
+      ...base.saved!,
+      ports: [
+        { name: 'dns', protocol: 'udp', port: 53, listen: ['seg-lan'] },
+        { name: 'web', protocol: 'tcp', port: 443, listen: ['203.0.113.5'] },
+      ],
+    },
+    manifest: { ...base.manifest, ports: { fixed: [{ name: 'dns', protocol: 'udp', port: 53 }], userDefined: true } },
+  });
+}
+
+it('places the manifest ports, adds ports of the administrator, and shows refusals on their fields', async () => {
+  const detail = portsDetail();
+  const bodies: Array<{ ports?: unknown }> = [];
+  fetchRoutes({
+    '/api/v1/addons/sample': detail,
+    '/api/v1/config/zones': zonesFixture,
+    '/api/v1/config/segments': portsSegments,
+    '/api/v1/config/vpn/wireguard': { items: [{ value: { id: 'wg-1', name: 'Road warriors', ifname: 'wg0', enabled: true, listenPort: 51820, addresses: ['10.9.0.1/24'], privateKeyRef: { secret: 'k', isSet: true } }, version: '1' }] },
+    '/api/v1/config/virtualAddresses': portsVirtuals,
+    '/api/v1/config/addons/org.andaru.sample': { value: detail.saved, version: '4' },
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+    'PUT /api/v1/config/addons/org.andaru.sample': (init) => {
+      bodies.push(JSON.parse(String(init?.body ?? '{}')));
+      return bodies.length === 1
+        ? jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Invalid.', details: [
+            { path: '/ports/2/port', message: 'Port 8443/tcp is taken by the web interface.' },
+            { path: '/ports/1/listen/0', message: 'Expected a segment, a WireGuard interface, a virtual address or an address of this firewall.' },
+          ] } })
+        : jsonResponse(200, { value: detail.saved, version: '5' });
+    },
+  });
+  renderDetail();
+
+  // The manifest's port shows its number and protocol; only where it listens is the administrator's.
+  const dns = await screen.findByRole('region', { name: 'Port dns' });
+  expect(within(dns).getByText('53/udp')).toBeInTheDocument();
+  expect(within(dns).queryByLabelText('Name')).not.toBeInTheDocument();
+  expect(within(dns).queryByRole('button', { name: /Remove/ })).not.toBeInTheDocument();
+  const web = screen.getByRole('region', { name: 'Port web' });
+  expect(within(web).getByLabelText('Name')).toHaveValue('web');
+  expect(within(web).getAllByText('203.0.113.5 (WAN)').length).toBeGreaterThan(0);
+
+  // A new port listens on interfaces: segments and WireGuard interfaces.
+  await userEvent.click(screen.getByRole('button', { name: 'Add port' }));
+  const added = screen.getByRole('region', { name: 'Port 3' });
+  await userEvent.type(within(added).getByLabelText('Name'), 'admin');
+  await userEvent.type(within(added).getByLabelText('Port'), '8443');
+  await userEvent.click(within(added).getByLabelText(/^Listens on/, { selector: 'input:not([type=hidden])' }));
+  expect(await screen.findByRole('option', { name: 'Road warriors' })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('option', { name: 'WAN' }));
+  await userEvent.keyboard('{Escape}');
+
+  // Interfaces, virtual addresses by name and the firewall's own addresses mix in one list. A virtual address answered
+  // by proxy ARP has no socket of its own.
+  await userEvent.click(within(web).getByLabelText(/^Listens on/, { selector: 'input:not([type=hidden])' }));
+  for (const name of ['LAN', 'Web VIP (203.0.113.9)', '192.168.1.1 (LAN)', '2001:db8::5 (WAN)', '10.9.0.1 (Road warriors)']) {
+    expect(await screen.findByRole('option', { name })).toBeInTheDocument();
+  }
+  expect(screen.queryByRole('option', { name: /203\.0\.113\.10|Proxied/ })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('option', { name: 'Web VIP (203.0.113.9)' }));
+  await userEvent.keyboard('{Escape}');
+
+  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  expect(await screen.findByText('Port 8443/tcp is taken by the web interface.')).toBeInTheDocument();
+  expect(screen.getByText('Expected a segment, a WireGuard interface, a virtual address or an address of this firewall.')).toBeInTheDocument();
+  expect(bodies[0].ports).toEqual([
+    { name: 'dns', protocol: 'udp', port: 53, listen: ['seg-lan'] },
+    { name: 'web', protocol: 'tcp', port: 443, listen: ['203.0.113.5', 'vip-1'] },
+    { name: 'admin', protocol: 'tcp', port: 8443, listen: ['seg-wan'] },
+  ]);
+
+  // Removing a port of the administrator's drops it from the next save, and the refusals of the rows that moved.
+  await userEvent.click(within(screen.getByRole('region', { name: 'Port admin' })).getByRole('button', { name: 'Remove port admin' }));
+  // Row 1 did not move, so its refusal stays until the next save.
+  expect(screen.getByText('Expected a segment, a WireGuard interface, a virtual address or an address of this firewall.')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  expect(await screen.findByText(/Saved add-on configuration/)).toBeInTheDocument();
+  expect(bodies[1].ports).toEqual([
+    { name: 'dns', protocol: 'udp', port: 53, listen: ['seg-lan'] },
+    { name: 'web', protocol: 'tcp', port: 443, listen: ['203.0.113.5', 'vip-1'] },
+  ]);
+});
+
+it('asks for a name and a port before saving a port of the administrator', async () => {
+  const detail = portsDetail();
+  const fetchMock = fetchRoutes({
+    '/api/v1/addons/sample': detail,
+    '/api/v1/config/zones': zonesFixture,
+    '/api/v1/config/segments': portsSegments,
+    '/api/v1/config/vpn/wireguard': { items: [] },
+    '/api/v1/config/virtualAddresses': portsVirtuals,
+    '/api/v1/config/addons/org.andaru.sample': { value: detail.saved, version: '4' },
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+  });
+  renderDetail();
+  await userEvent.click(await screen.findByRole('button', { name: 'Add port' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  const added = screen.getByRole('region', { name: 'Port 3' });
+  expect(within(added).getByText('Enter a name.')).toBeInTheDocument();
+  expect(within(added).getByText('Enter a port.')).toBeInTheDocument();
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
+});

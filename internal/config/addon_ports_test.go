@@ -1,0 +1,246 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/andaru-project/andaru/internal/addon"
+)
+
+// portsDeclaration has a LAN with the management address, a WAN, a held virtual address, one answered by proxy ARP, a
+// WireGuard tunnel and two enabled add-ons.
+func portsDeclaration() *declaration {
+	d := &declaration{
+		Segments: []segment{
+			{identity: identity{ID: "seg_lan", Name: "LAN"}, Link: "lnk_lan", Addressing: addressing{IPv4: ipv4{Mode: "static", Addresses: []string{"192.168.1.1/24"}}, IPv6: ipv6{Mode: "static", Addresses: []string{"fd00::1/64"}}}},
+			{identity: identity{ID: "seg_wan", Name: "WAN"}, Link: "lnk_wan", Addressing: addressing{IPv4: ipv4{Mode: "static", Addresses: []string{"203.0.113.5/24"}}}},
+		},
+		Management:       &management{Segment: "seg_lan"},
+		VirtualAddresses: []virtualAddress{{identity: identity{ID: "vip_1"}, Address: "203.0.113.9", Segment: "seg_wan"}, {identity: identity{ID: "vip_2"}, Kind: "proxyArp", Address: "203.0.113.10", Segment: "seg_wan"}},
+		VPN:              vpnSettings{WireGuard: []wireguardInterface{{identity: identity{ID: "wg_1"}, Ifname: "wg0", Enabled: true, ListenPort: 51820}}},
+		Addons: []addonConfig{
+			{ID: "org.example.proxy", Enabled: true, Ports: []addonPort{
+				{Name: "https", Protocol: "tcp", Port: 443, Listen: []string{"203.0.113.5", "vip_1"}},
+				{Name: "quic", Protocol: "udp", Port: 443, Listen: []string{"seg_wan", "wg_1"}},
+			}},
+			{ID: "org.example.media", Enabled: true, Ports: []addonPort{
+				{Name: "rtp", Protocol: "udp", Port: 10000, LastPort: 10255, Listen: []string{"seg_lan"}},
+			}},
+		},
+	}
+	return d
+}
+
+func portErrors(d *declaration) string {
+	var out []string
+	for _, e := range validateAddons(d) {
+		out = append(out, e.Path+": "+e.Message)
+	}
+	return strings.Join(out, "\n")
+}
+
+func TestAddonPortsValid(t *testing.T) {
+	if got := portErrors(portsDeclaration()); got != "" {
+		t.Fatalf("unexpected errors:\n%s", got)
+	}
+	// An address as the segment's own may be written, not only in its canonical form; interfaces, virtual addresses
+	// and addresses mix in one list.
+	d := portsDeclaration()
+	d.Addons[0].Ports[0].Listen = []string{"FD00:0::1", "seg_wan", "vip_1"}
+	if got := portErrors(d); got != "" {
+		t.Fatalf("unexpected errors:\n%s", got)
+	}
+}
+
+func TestAddonPortsRefused(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(d *declaration)
+		want   string
+	}{
+		{"name", func(d *declaration) { d.Addons[0].Ports[0].Name = "HTTPS" }, "/addons/0/ports/0/name"},
+		{"duplicate name", func(d *declaration) { d.Addons[0].Ports[1].Name = "https" }, "/addons/0/ports/1/name: Another port of this add-on has this name."},
+		{"protocol", func(d *declaration) { d.Addons[0].Ports[0].Protocol = "sctp" }, "/addons/0/ports/0/protocol"},
+		{"range", func(d *declaration) { d.Addons[1].Ports[0].LastPort = 10256 }, "/addons/1/ports/0/lastPort"},
+		{"nowhere", func(d *declaration) { d.Addons[0].Ports[0].Listen = nil }, "/addons/0/ports/0: Choose where this port listens."},
+		{"unknown place", func(d *declaration) { d.Addons[0].Ports[1].Listen[0] = "seg_gone" }, "/addons/0/ports/1/listen/0: Expected a segment, a WireGuard interface, a virtual address or an address of this firewall."},
+		{"disabled WireGuard", func(d *declaration) { d.VPN.WireGuard[0].Enabled = false }, "/addons/0/ports/1/listen/1: This WireGuard interface is disabled."},
+		// A deleted virtual address is refused where a port still names it, as the DNS service's are.
+		{"deleted virtual address", func(d *declaration) { d.VirtualAddresses = d.VirtualAddresses[1:] }, "/addons/0/ports/0/listen/1: Expected a segment, a WireGuard interface, a virtual address or an address of this firewall."},
+		{"virtual address by its address", func(d *declaration) { d.Addons[0].Ports[0].Listen[1] = "203.0.113.9" }, "/addons/0/ports/0/listen/1: Expected a segment"},
+		{"proxied", func(d *declaration) { d.Addons[0].Ports[0].Listen[1] = "vip_2" }, "/addons/0/ports/0/listen/1: Expected a segment"},
+		{"not the box's", func(d *declaration) { d.Addons[0].Ports[0].Listen[0] = "203.0.113.77" }, "/addons/0/ports/0/listen/0: Expected a segment"},
+		{"name of a range's variable", func(d *declaration) {
+			d.Addons[1].Ports = append(d.Addons[1].Ports, addonPort{Name: "rtp_10000", Protocol: "tcp", Port: 8000, Listen: []string{"seg_wan"}})
+		}, "/addons/1/ports/1/name: Port rtp's range already uses this name; choose another."},
+		{"place twice", func(d *declaration) { d.Addons[0].Ports[1].Listen[1] = "seg_wan" }, "/addons/0/ports/1/listen/1: This place is listed twice."},
+		{"web interface", func(d *declaration) { d.Addons[0].Ports[0].Port, d.Addons[0].Ports[0].Listen = 8443, []string{"192.168.1.1"} }, "/addons/0/ports/0/port: Port 8443/tcp is taken by the web interface."},
+		{"DNS", func(d *declaration) { d.Addons[1].Ports[0].Port, d.Addons[1].Ports[0].LastPort = 53, 60 }, "/addons/1/ports/0/port: Port 53/udp is taken by DNS."},
+		{"WireGuard", func(d *declaration) { d.Addons[0].Ports[1].Port = 51820 }, "/addons/0/ports/1/port: Port 51820/udp is taken by WireGuard."},
+		{"too many descriptors", func(d *declaration) {
+			for _, name := range []string{"a", "b", "c"} {
+				d.Addons[1].Ports = append(d.Addons[1].Ports, addonPort{Name: name, Protocol: "tcp", Port: 20000 + 1000*int(name[0]-'a'), LastPort: 20255 + 1000*int(name[0]-'a'), Listen: []string{"seg_lan"}})
+			}
+		}, "/addons/1/ports: An add-on listens on at most 512 sockets."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := portsDeclaration()
+			tc.mutate(d)
+			if got := portErrors(d); !strings.Contains(got, tc.want) {
+				t.Fatalf("errors:\n%s\nwant %s", got, tc.want)
+			}
+		})
+	}
+}
+
+// The web interface listens only on the management segment's addresses: an add-on may take 8443 elsewhere, but not
+// on an interface, whose socket would take the port from every address.
+func TestAddonPortsBesideTheWebInterface(t *testing.T) {
+	d := portsDeclaration()
+	d.Addons[0].Ports[0].Port = 8443
+	if got := portErrors(d); got != "" {
+		t.Fatalf("8443 on WAN addresses refused:\n%s", got)
+	}
+	d.Addons[0].Ports[1].Protocol, d.Addons[0].Ports[1].Port = "tcp", 8443
+	if got := portErrors(d); !strings.Contains(got, "/addons/0/ports/1/port: Port 8443/tcp is taken by the web interface.") {
+		t.Fatalf("errors:\n%s", got)
+	}
+}
+
+// TCP ports of add-ons that clash with each other are the kernel's to refuse when the apply binds them; a disabled
+// add-on may keep a port on a disabled WireGuard interface; a name with a leading zero is no range's variable.
+func TestAddonPortsLeftToTheKernel(t *testing.T) {
+	d := portsDeclaration()
+	d.Addons[1].Ports = append(d.Addons[1].Ports, addonPort{Name: "web", Protocol: "tcp", Port: 443, Listen: []string{"vip_1"}})
+	d.Addons[0].Ports = append(d.Addons[0].Ports, addonPort{Name: "alt", Protocol: "tcp", Port: 400, LastPort: 450, Listen: []string{"vip_1"}})
+	if got := portErrors(d); got != "" {
+		t.Fatalf("unexpected errors:\n%s", got)
+	}
+	d = portsDeclaration()
+	d.VPN.WireGuard[0].Enabled = false
+	d.Addons[0].Enabled = false
+	d.Addons[1].Ports = append(d.Addons[1].Ports, addonPort{Name: "rtp_010000", Protocol: "tcp", Port: 8000, Listen: []string{"seg_wan"}})
+	if got := portErrors(d); got != "" {
+		t.Fatalf("unexpected errors:\n%s", got)
+	}
+}
+
+// Two UDP sockets that systemd opened both bind one place (SO_REUSEADDR; lab, slice 2) and split its datagrams, so
+// saving refuses UDP ports that collide; ones on different addresses, or interfaces, may share a number.
+func TestAddonUDPPortsThatCollide(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		port addonPort
+		want string
+	}{
+		{"same interface", addonPort{Name: "quic", Protocol: "udp", Port: 443, Listen: []string{"wg_1"}}, "/addons/1/ports/1/port: Port 443/udp is taken by port quic of org.example.proxy."},
+		{"interface over an address", addonPort{Name: "rtp2", Protocol: "udp", Port: 10000, Listen: []string{"192.168.1.1"}}, "/addons/1/ports/1/port: Port 10000/udp is taken by port rtp of this add-on."},
+	} {
+		d := portsDeclaration()
+		d.Addons[1].Ports = append(d.Addons[1].Ports, tc.port)
+		if got := portErrors(d); !strings.Contains(got, tc.want) {
+			t.Errorf("%s: errors:\n%s\nwant %s", tc.name, got, tc.want)
+		}
+	}
+	// The earlier port hears of it too.
+	d := portsDeclaration()
+	d.Addons[1].Ports = append(d.Addons[1].Ports, addonPort{Name: "quic", Protocol: "udp", Port: 443, Listen: []string{"wg_1"}})
+	if got := portErrors(d); !strings.Contains(got, "/addons/0/ports/1/port: Port 443/udp is taken by port quic of org.example.media.") {
+		t.Errorf("errors:\n%s", got)
+	}
+	d = portsDeclaration()
+	d.Addons[1].Ports = append(d.Addons[1].Ports, addonPort{Name: "quic", Protocol: "udp", Port: 443, Listen: []string{"seg_lan"}})
+	if got := portErrors(d); got != "" {
+		t.Fatalf("UDP 443 on another interface refused:\n%s", got)
+	}
+}
+
+// Only enabled add-ons are checked against the firewall's services.
+func TestAddonPortsOfDisabledAddons(t *testing.T) {
+	d := portsDeclaration()
+	d.Addons[1].Ports = append(d.Addons[1].Ports, addonPort{Name: "dns", Protocol: "udp", Port: 53, Listen: []string{"seg_lan"}})
+	d.Addons[1].Enabled = false
+	if got := portErrors(d); got != "" {
+		t.Fatalf("unexpected errors:\n%s", got)
+	}
+}
+
+const portsTestManifest = `{
+  "manifestVersion": 1, "description": "Test add-on.", "id": "org.example.proxy", "slug": "proxy", "name": "Proxy", "version": "1.0.0",
+  "application": { "name": "Proxy", "version": "1.0.0" },
+  "requires": [{ "name": "andaru.extension-api", "version": ">=1.0.0 <2.0.0" }],
+  "permissions": [{ "name": "view", "title": "View" }],
+  "runtime": {
+    "image": "ghcr.io/example/proxy@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "imageTag": "v1",
+    "network": "host", "profile": "unprivileged", "settingsActivation": "recreate", "stopTimeoutSeconds": 3
+  },
+  "ports": PORTS
+}`
+
+func portsCatalog(t *testing.T, ports string) *addon.Catalog {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "proxy"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "proxy", "manifest.json"), []byte(strings.Replace(portsTestManifest, "PORTS", ports, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cat, err := addon.LoadCatalog(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cat.ByID("org.example.proxy"); !ok {
+		t.Fatal("test manifest did not load")
+	}
+	return cat
+}
+
+func TestAddonPortsAgainstTheManifest(t *testing.T) {
+	fixed := portsCatalog(t, `{ "fixed": [{ "name": "admin", "protocol": "tcp", "port": 9443 }] }`)
+	open := portsCatalog(t, `{ "fixed": [{ "name": "admin", "protocol": "tcp", "port": 9443 }], "userDefined": true }`)
+	admin := addonPort{Name: "admin", Protocol: "tcp", Port: 9443, Listen: []string{"seg_lan"}}
+	extra := addonPort{Name: "web", Protocol: "tcp", Port: 443, Listen: []string{"seg_wan"}}
+	for _, tc := range []struct {
+		name    string
+		cat     *addon.Catalog
+		enabled bool
+		ports   []addonPort
+		want    string
+	}{
+		{"fixed port placed", fixed, true, []addonPort{admin}, ""},
+		{"fixed port unplaced", fixed, true, nil, "/addons/0/ports: Choose where port admin listens."},
+		{"disabled without places", fixed, false, nil, ""},
+		{"fixed port changed", fixed, true, []addonPort{{Name: "admin", Protocol: "udp", Port: 9443, Listen: []string{"seg_lan"}}}, "/addons/0/ports/0/port: Port admin is 9443/tcp."},
+		{"own port refused", fixed, true, []addonPort{admin, extra}, "/addons/0/ports/1/name: This add-on takes no ports of your own."},
+		{"own port allowed", open, true, []addonPort{admin, extra}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := portsDeclaration()
+			d.Addons = []addonConfig{{ID: "org.example.proxy", Enabled: tc.enabled, Ports: tc.ports}}
+			var got []string
+			for _, e := range validateAddonsAgainstCatalog(tc.cat, d, nil, nil) {
+				got = append(got, e.Path+": "+e.Message)
+			}
+			if all := strings.Join(got, "\n"); tc.want == "" && all != "" || !strings.Contains(all, tc.want) {
+				t.Fatalf("errors:\n%s\nwant %q", all, tc.want)
+			}
+		})
+	}
+}
+
+// A write that disables an add-on whose pin does not load keeps everything else, its ports included.
+func TestOnlyDisablesKeepsPorts(t *testing.T) {
+	saved := portsDeclaration().Addons[0]
+	entry := saved
+	entry.Enabled = false
+	if !onlyDisables(saved, entry) {
+		t.Fatal("a plain disable refused")
+	}
+	entry.Ports = entry.Ports[:1]
+	if onlyDisables(saved, entry) {
+		t.Fatal("a disable that drops a port passed")
+	}
+}
