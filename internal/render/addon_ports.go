@@ -223,12 +223,19 @@ func addonServiceName(slug string) string { return "andaru-addon-" + slug + ".se
 // box's own clients are established and pass. It matches the protocol and source port alone, since a socket bound to
 // an address may send from another (IP_PKTINFO), and has no exceptions: an inherited socket only answers its clients,
 // and the add-on's own lookups and connections use sockets of its own, which the skuid rules cover. It is the same for
-// every add-on, so one rule per protocol holds all their ports, a port two add-ons share once.
+// every add-on, so one rule per protocol holds all their ports, a port two add-ons share once. For TCP it matches a
+// connection's opening only: conntrack may take a lost connection's next segment for a new one (tcp_loose).
+// shortcut: while an add-on is down its ports are free, and a root client given one as its ephemeral port cannot reach
+// the box from it; mark the inherited sockets (systemd's Mark=) if that ever matters.
 func inheritedOutput(ports map[string][]int) []string {
 	var out []string
 	for _, proto := range []string{"tcp", "udp"} {
+		opening := ""
+		if proto == "tcp" {
+			opening = " tcp flags & (syn | ack) == syn"
+		}
 		if len(ports[proto]) > 0 {
-			out = append(out, fmt.Sprintf("meta skuid 0 %s sport { %s } ct state new fib daddr type { local, broadcast, multicast } drop comment %q", proto, portSpans(ports[proto]), "inherited ports"))
+			out = append(out, fmt.Sprintf("meta skuid 0 %s sport { %s }%s ct state new fib daddr type { local, broadcast, multicast } drop comment %q", proto, portSpans(ports[proto]), opening, "inherited ports"))
 		}
 	}
 	return out

@@ -122,14 +122,14 @@ func TestRenderAddonPorts(t *testing.T) {
 	// send from another address (IP_PKTINFO), and with no exceptions.
 	nft := byPath[nftPath].Content
 	for _, want := range []string{
-		`meta skuid 0 tcp sport { 443, 9443 } ct state new fib daddr type { local, broadcast, multicast } drop comment "inherited ports"`,
+		`meta skuid 0 tcp sport { 443, 9443 } tcp flags & (syn | ack) == syn ct state new fib daddr type { local, broadcast, multicast } drop comment "inherited ports"`,
 		`meta skuid 0 udp sport { 443, 10000-10001 } ct state new fib daddr type { local, broadcast, multicast } drop comment "inherited ports"`,
 	} {
 		if !strings.Contains(nft, want) {
 			t.Errorf("nft lacks %s", want)
 		}
 	}
-	if strings.Contains(nft, "meta skuid 0 udp sport { 443, 10000-10001 } ct state new fib daddr type { local, broadcast, multicast } udp dport") ||
+	if strings.Count(nft, "meta skuid 0 tcp sport") != 1 || strings.Count(nft, "meta skuid 0 udp sport") != 1 ||
 		strings.Contains(nft, "saddr 203.0.113") || strings.Contains(nft, `"addon proxy ports"`) {
 		t.Errorf("an inherited port got an exception or a source address:\n%s", nft)
 	}
@@ -161,7 +161,7 @@ func TestRenderAddonPortsRefused(t *testing.T) {
 func TestInheritedPortsOutputOnce(t *testing.T) {
 	got := inheritedOutput(map[string][]int{"udp": {443, 443, 10000}, "tcp": {80}})
 	want := []string{
-		`meta skuid 0 tcp sport { 80 } ct state new fib daddr type { local, broadcast, multicast } drop comment "inherited ports"`,
+		`meta skuid 0 tcp sport { 80 } tcp flags & (syn | ack) == syn ct state new fib daddr type { local, broadcast, multicast } drop comment "inherited ports"`,
 		`meta skuid 0 udp sport { 443, 10000 } ct state new fib daddr type { local, broadcast, multicast } drop comment "inherited ports"`,
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {

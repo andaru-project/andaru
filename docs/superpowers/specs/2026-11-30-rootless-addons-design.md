@@ -167,10 +167,14 @@ user) shows up on the host as a subordinate UID.
   (`ct state new`) that leaves an inherited port, TCP or UDP, for the box's own addresses, loopback, broadcast or
   multicast (`fib daddr type { local, broadcast, multicast }`), as for the `skuid` rules.
   - **Match:** `meta skuid 0`, the protocol and the source port, never the source address: a socket bound to one
-    address may send from another of the box's with `IP_PKTINFO`.
+    address may send from another of the box's with `IP_PKTINFO`. For TCP only a connection's opening
+    (`tcp flags & (syn | ack) == syn`), since conntrack may take a lost connection's next segment for a new one.
   - **No exceptions:** no DNS, `hostAccess` or own endpoints. An inherited socket only answers its clients; the add-on's
     own lookups and connections use sockets of its own, which the `skuid` rules cover.
-  - **Replies pass:** answers to remote clients, and to clients on the box, are established.
+  - **Replies pass:** answers to remote clients, and to clients on the box, are established, as long as the answer
+    comes from the address the client asked.
+  - **Limit:** while an add-on is down its ports are free, and a root client the kernel gives one as its ephemeral port
+    cannot reach the box from it.
   - **Shared ports:** two add-ons may hold one port number on different addresses. The rule is the same for every
     add-on, so one rule per protocol holds all their ports.
   - **Lab (slice 2):** with the earlier rule that named the bound address, a datagram from a socket bound to
