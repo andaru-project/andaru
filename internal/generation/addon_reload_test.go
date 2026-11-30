@@ -470,3 +470,15 @@ func TestAddonStartingIsReloaded(t *testing.T) {
 		t.Fatalf("starting: %q", cmds)
 	}
 }
+
+// One still starting after the wait is stopped, and the apply starts it on its new settings.
+func TestAddonSlowStartIsRestarted(t *testing.T) {
+	rr := newReloadRealizer(t)
+	rr.apply(t, reloadGeneration(t, rr.StateDir, "[1]", "A=1\n", true), 0, false)
+	rr.activating = 1000
+	cmds := rr.apply(t, reloadGeneration(t, rr.StateDir, "[2]", "A=1\n", true), 0, false)
+	stop := slices.Index(cmds, reloadStop)
+	if count(cmds, reloadCmd) != 0 || stop < 0 || !slices.Contains(cmds[stop:], reloadStart) {
+		t.Fatalf("slow start: %q", cmds)
+	}
+}

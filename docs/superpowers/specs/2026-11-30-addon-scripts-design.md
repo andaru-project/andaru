@@ -134,7 +134,7 @@ last render.
   signal as the add-on's user nor reach a socket only its owner may write.
 - **Reloads** run in the apply, on the new generation's bundle, and only on an add-on that is running; one that is not
   is started on its new files. One still starting is reloaded once it runs, as it may have read the old files; one that
-  is still starting after the apply's verification wait fails the reload. One waiting to restart after a crash reads
+  is still starting after the apply's verification wait is stopped, and the apply starts it on its new files. One waiting to restart after a crash reads
   the new files when it starts.
 - **Events:** the engine subscribes each handler of the live generation to the topics the administrator granted the
   add-on, and hands their events, one at a time and in order, to `andaru realize addon-event`. Realize runs the handler

@@ -65,6 +65,7 @@ func TestLint(t *testing.T) {
 		"load missing": {"scripts/lib.star", "load(\"gone.star\", \"y\")\ndef render(ctx): pass", `load("gone.star")`},
 		"no render":    {"scripts/lib.star", "def other(ctx): pass", `load("lib.star"): it defines no render`},
 		"no reload":    {"scripts/main.star", "load(\"lib.star\", _r=\"render\")\nrender = _r\ndef other(ctx): pass", "scripts/main.star: defines no function reload"},
+		"only loads":   {"scripts/events.star", "load(\"lib.star\", \"render\")", "scripts/events.star: defines no function on_event"},
 		"loaded entry": {"scripts/main.star", "load(\"lib.star\", \"render\")\ndef reload(ctx): pass", "scripts/main.star: defines no function render"},
 		"loaded twice": {"scripts/events.star", "load(\"main.star\", \"lib_render\")\ndef on_event(ctx, t, e): pass", `load("main.star"): it defines no lib_render`},
 		"index target": {"scripts/events.star", "load(\"lib.star\", \"k\")\ndef on_event(ctx, t, e): pass", `load("lib.star"): it defines no k`},

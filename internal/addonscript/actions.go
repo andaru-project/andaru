@@ -181,7 +181,7 @@ func logAddon(slug, message string) error {
 func logEntry(slug, message string) []byte {
 	if len(message) > maxLogMessage {
 		cut := maxLogMessage
-		for cut > 0 && !utf8.RuneStart(message[cut]) {
+		for cut > maxLogMessage-utf8.UTFMax && !utf8.RuneStart(message[cut]) {
 			cut--
 		}
 		message = message[:cut] + "…"

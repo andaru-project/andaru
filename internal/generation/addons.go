@@ -202,7 +202,8 @@ func addonBundleOf(slug string, set []placed) (addonscript.Bundle, bool) {
 
 // reloadAddon makes a running add-on take its new settings files: it runs the add-on's reload(ctx) handler on to's
 // context, and carries out the actions it returns. One still starting may have read the old files, so it is reloaded
-// once it runs. It does nothing to an add-on that is not running.
+// once it runs, or stopped for the apply to start if it is still starting after VerifyWait. It does nothing to an
+// add-on that is not running.
 func (r Realizer) reloadAddon(ctx context.Context, slug string, to []placed) error {
 	for deadline := time.Now().Add(r.VerifyWait); ; {
 		out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "--property=ActiveState", "--property=SubState", "--value", addonUnitName(slug))
@@ -214,15 +215,16 @@ func (r Realizer) reloadAddon(ctx context.Context, slug string, to []placed) err
 		if state == "active" {
 			break
 		}
-		if state != "activating" && state != "reloading" || sub == "auto-restart" {
+		if state != "activating" && state != "reloading" || strings.HasPrefix(sub, "auto-restart") {
 			return nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("reload add-on %s: still starting after %s", slug, r.VerifyWait)
+			// Stopped, the apply starts it on the new files.
+			return r.stopAddon(ctx, slug)
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return fmt.Errorf("reload add-on %s: %w", slug, ctx.Err())
 		case <-time.After(cmp.Or(r.Poll, time.Second)):
 		}
 	}

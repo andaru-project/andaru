@@ -32,6 +32,7 @@ func Lint(m *addon.Manifest) []error {
 			errs = append(errs, err)
 			continue
 		}
+		defines[path] = []string{}
 		globals(f.Stmts, func(name string) { defines[path] = append(defines[path], name) })
 		for _, stmt := range f.Stmts {
 			if l, ok := stmt.(*syntax.LoadStmt); ok {
