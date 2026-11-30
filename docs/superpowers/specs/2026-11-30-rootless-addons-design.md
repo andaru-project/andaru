@@ -31,6 +31,8 @@ Each add-on gets a host user, `andaru-addon-<slug>`, with a fixed home and a ran
 - The home is the add-on's state directory, `/var/lib/andaru-addons/<slug>`: its storage and its user's images. Add-ons with
   system access keep their storage there too. Staging an image creates the user; removing an add-on's last staged image
   removes its state and its user.
+- Root never works by path inside the user's directories: it uses an `os.Root` on each, so a symlink the user puts there
+  is never followed out of it. An add-on's start stamp lives beside its runtime directory, not in it.
 
 ### Units
 
@@ -110,9 +112,11 @@ its whole subordinate range, since a program that switches users in the containe
 user) shows up on the host as a subordinate UID.
 
 - **Allowed:** connections from the add-on to destinations off the box.
-- **Refused:** connections to the box's own addresses and loopback, except DNS (port 53, as the box is the add-on's
-  resolver) and the ports the manifest declares in `runtime.hostAccess` (`[{"protocol": "tcp", "port": 8443}]`). For
-  example, an add-on that proxies the web UI declares that.
+- **Refused:** connections to the box's own addresses, loopback, broadcast and multicast (the box hears those too),
+  except DNS (port 53, as the box is the add-on's resolver), the add-on's own endpoints, and the ports the manifest
+  declares in `runtime.hostAccess` (`[{"protocol": "tcp", "port": 8443}]`). For example, an add-on that proxies the web
+  UI declares that. An add-on that needs discovery on the LAN (mDNS, SSDP) declares those ports too.
+- **Privileged ports:** until slice 2 binds them from the host, a rootless add-on may not listen below port 1024.
 - **Not touched:** Unix sockets, such as the event bus. Those pass through file permissions.
 - **Inherited UDP sockets:** root creates these, so their traffic carries root's UID and the `skuid` rules don't match it. An
   add-on could otherwise send datagrams through its own UDP port to a service on the box. So Andaru also refuses output from
