@@ -171,3 +171,29 @@ func TestAddonSocketPaths(t *testing.T) {
 		}
 	}
 }
+
+// An add-on with a port on an interface that is down (a PPPoE session not up) waits for it: its device drop-in starts
+// it when the link comes up, so an apply meanwhile is not refused. Once the link is up, it must start.
+func TestVerifyAddonWaitingForItsInterface(t *testing.T) {
+	next := []placed{
+		{path: "/run/systemd/system/andaru-addon-proxy.service", data: []byte("[Service]\nUser=andaru-addon-proxy\n")},
+		{path: portsSocketIf + "ppp0.socket", data: []byte("[Unit]\nBindsTo=sys-subsystem-net-devices-ppp0.device\nAfter=sys-subsystem-net-devices-ppp0.device\n")},
+	}
+	for _, tc := range []struct {
+		device string
+		want   bool
+	}{{"inactive", true}, {"active", false}} {
+		r := Realizer{
+			StateDir: t.TempDir(), Root: t.TempDir(), VerifyWait: 100 * time.Millisecond, Poll: 10 * time.Millisecond,
+			Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+				if len(args) == 5 && args[0] == "show" && strings.HasSuffix(args[4], ".device") {
+					return []byte(tc.device + "\n"), nil
+				}
+				return []byte("inactive\n"), nil
+			},
+		}
+		if reason := r.verifyAddons(t.Context(), next); (reason == "") != tc.want {
+			t.Errorf("device %s: reason %q", tc.device, reason)
+		}
+	}
+}

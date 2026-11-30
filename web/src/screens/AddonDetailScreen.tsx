@@ -66,7 +66,6 @@ interface LoadedAddonDetail {
   listen: { interfaces: PortChoice[]; addresses: PortChoice[] };
 }
 
-
 const busGrantOptions = [
   { value: 'unreviewed', label: 'Unreviewed (denied)' },
   { value: 'granted', label: 'Granted' },
@@ -265,7 +264,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     setSaveNotice('');
 
     const { settings, clientErrors } = buildSettingsPayload(manifest.properties, propDraft);
-    const { ports, rows, errors: portErrors } = buildPortsPayload(manifest.ports ? portDrafts : [], loaded?.listen.interfaces ?? []);
+    const { ports, rows, errors: portErrors } = buildPortsPayload(manifest.ports ? portDrafts : [], loaded?.listen.addresses ?? []);
     portErrors.forEach((message, key) => clientErrors.set(key, message));
     if (clientErrors.size > 0) {
       setPropErrors(clientErrors);

@@ -285,8 +285,11 @@ const MaxPortRange = 256
 
 var portNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
 
-// ValidatePort checks one port's name, protocol and range; path is its JSON Pointer.
-func ValidatePort(p PortSpec, path string, bad func(path, msg string)) {
+// ValidPortName reports whether name may name a port: it becomes ANDARU_PORT_<NAME>.
+func ValidPortName(name string) bool { return portNamePattern.MatchString(name) }
+
+// validatePort checks one port's name, protocol and range; path is its JSON Pointer.
+func validatePort(p PortSpec, path string, bad func(path, msg string)) {
 	if !portNamePattern.MatchString(p.Name) {
 		bad(path+"/name", "port name must match [a-z][a-z0-9_]{0,31}")
 	}
@@ -922,7 +925,7 @@ func validateManifest(m *Manifest) []FieldError {
 		names := map[string]bool{}
 		for i, port := range m.Ports.Fixed {
 			p := fmt.Sprintf("/ports/fixed/%d", i)
-			ValidatePort(port, p, bad)
+			validatePort(port, p, bad)
 			if names[port.Name] {
 				bad(p+"/name", "duplicate port name")
 			}

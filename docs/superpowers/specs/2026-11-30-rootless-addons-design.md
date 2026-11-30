@@ -53,7 +53,10 @@ systemd units per add-on into the generation, in place of today's `.container` f
     delegated prefix). It is bound to the interface's device unit (`BindsTo=` and `After=`): when the interface goes away,
     the socket closes and the service stops with it. A drop-in on the device unit,
     `sys-subsystem-net-devices-<interface>.device.d/andaru-addon-<slug>.conf`, holds `Wants=` the service, so a link that
-    appears later, such as a PPPoE session, starts the add-on with its sockets when it comes up.
+    appears later, such as a PPPoE session, starts the add-on with its sockets when it comes up. An add-on stopped by
+    hand therefore starts again when one of its interfaces appears, as after a reboot. While an interface is down, the
+    add-on waits for it, and an apply does not count that as a failure: its verification passes an add-on whose start
+    waits on an inactive device.
   - Each socket unit is `PartOf=` the service, so stopping or restarting the add-on does the same to its sockets, and
     carries the service's four safe-mode `Condition*` lines, so safe mode and the boot hold keep the ports closed too.
   - **Descriptor order (lab, slice 2):** systemd passes each unit's descriptors in its `Listen` lines' order, but the units
@@ -127,7 +130,11 @@ boot hold releases them, and safe mode stops them. Image staging pulls into the 
   192.168.1.1:8443 kept `[::]:8443` bound to the WAN interface from binding. So a port on an interface overlaps every
   place on that port and protocol except another interface; a port on an address overlaps the same address. Andaru's
   services count as listening on every address, as OpenVPN's own check has them, except the web UI, which listens on the
-  management segment's addresses at 8443. Only enabled add-ons hold their ports.
+  management segment's addresses at 8443. Only enabled add-ons hold their ports. Ports an add-on binds itself (its
+  endpoints, any unprivileged port) are not checked: Andaru cannot know them all, and a socket unit that cannot bind
+  fails the apply's verification, which rolls back. Neither are port forwards or an HTTP-01 challenge's redirect of
+  port 80: they route traffic, they take no socket. A port name may not be a range's per-port variable
+  (`rtp_10000` beside a range `rtp`).
 - **The descriptor map:** Andaru passes it to the container in the environment, since HAProxy cannot read
   `LISTEN_FDNAMES`. One variable per port, `ANDARU_PORT_<NAME>=fd@<n>`, and one per port in a range, `..._<port>`. A port
   on several places has a descriptor on each, listed with commas (`fd@3,fd@4`), which HAProxy takes as one `bind` line.

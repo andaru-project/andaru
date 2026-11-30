@@ -3,6 +3,7 @@ package render
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -122,13 +123,7 @@ func (r *renderer) addonSocketUnits(idx int, a addonEntry, m *addon.Manifest) (u
 	if len(addresses.sockets) > 0 {
 		units = append(units, addresses)
 	}
-	for _, dev := range slices.Sorted(func(yield func(string) bool) {
-		for d := range byDevice {
-			if !yield(d) {
-				return
-			}
-		}
-	}) {
+	for _, dev := range slices.Sorted(maps.Keys(byDevice)) {
 		units = append(units, *byDevice[dev])
 	}
 	fd := 3
@@ -228,20 +223,22 @@ func addonServiceName(slug string) string { return "andaru-addon-" + slug + ".se
 // addresses, loopback, broadcast or multicast is refused, with the add-on's own exceptions. Replies are untouched.
 // shortcut: a port on an interface is matched by source port alone, so two add-ons with the same UDP port on different
 // interfaces share each other's exceptions; match the interface's addresses if that ever matters.
-func addonUDPOutput(slug string, units []addonSocketUnit, accepts func(match string) []string) []string {
-	byAddr := map[string][]int{}
-	var order []string
+func addonUDPOutput(slug string, units []addonSocketUnit, accepts func(match, family string) []string) []string {
+	type source struct{ match, family string }
+	byAddr := map[source][]int{}
+	var order []source
 	for _, u := range units {
 		for _, s := range u.sockets {
 			if s.protocol != "udp" {
 				continue
 			}
-			key := ""
+			key := source{}
 			if s.address.IsValid() {
-				key = "ip saddr " + s.address.String() + " "
+				key.family = "ip"
 				if s.address.Is6() {
-					key = "ip6 saddr " + s.address.String() + " "
+					key.family = "ip6"
 				}
+				key.match = key.family + " saddr " + s.address.String() + " "
 			}
 			if _, seen := byAddr[key]; !seen {
 				order = append(order, key)
@@ -252,9 +249,9 @@ func addonUDPOutput(slug string, units []addonSocketUnit, accepts func(match str
 	var out []string
 	comment := fmt.Sprintf("comment %q", "addon "+slug+" ports")
 	for _, key := range order {
-		match := fmt.Sprintf("meta skuid 0 %sudp sport { %s } ct state new fib daddr type { local, broadcast, multicast }", key, portSpans(byAddr[key]))
+		match := fmt.Sprintf("meta skuid 0 %sudp sport { %s } ct state new fib daddr type { local, broadcast, multicast }", key.match, portSpans(byAddr[key]))
 		out = append(out, match+" udp dport 53 accept "+comment)
-		for _, line := range accepts(match) {
+		for _, line := range accepts(match, key.family) {
 			out = append(out, line+" "+comment)
 		}
 		out = append(out, match+" reject "+comment)

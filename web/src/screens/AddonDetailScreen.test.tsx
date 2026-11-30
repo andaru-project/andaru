@@ -880,8 +880,8 @@ it('places the manifest ports, adds ports of the administrator, and shows refusa
       bodies.push(JSON.parse(String(init?.body ?? '{}')));
       return bodies.length === 1
         ? jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Invalid.', details: [
-            { path: '/addons/0/ports/2/port', message: 'Port 8443/tcp is taken by the web interface.' },
-            { path: '/addons/0/ports/1/addresses/0', message: 'Expected an address of this firewall.' },
+            { path: '/ports/2/port', message: 'Port 8443/tcp is taken by the web interface.' },
+            { path: '/ports/1/addresses/0', message: 'Expected an address of this firewall.' },
           ] } })
         : jsonResponse(200, { value: detail.saved, version: '5' });
     },

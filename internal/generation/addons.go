@@ -340,6 +340,8 @@ type addonHealthSpec struct {
 	timeout        time.Duration
 	startPeriod    time.Duration
 	hasHealthCmd   bool
+	// devices are the interfaces its socket units bind to.
+	devices []string
 }
 
 func parseAddonHealth(slug string, data []byte) addonHealthSpec {
@@ -413,6 +415,18 @@ func (r Realizer) verifyAddons(ctx context.Context, next []placed) string {
 	}
 	if len(bySlug) == 0 {
 		return ""
+	}
+	for _, f := range next {
+		if m := addonSocket.FindStringSubmatch(f.path); len(m) >= 2 {
+			if spec, ok := bySlug[m[1]]; ok {
+				for line := range strings.SplitSeq(string(f.data), "\n") {
+					if dev, ok := strings.CutPrefix(line, "BindsTo="); ok {
+						spec.devices = append(spec.devices, dev)
+					}
+				}
+				bySlug[m[1]] = spec
+			}
+		}
 	}
 	needed := defaultAddonVerifyWait
 	for _, spec := range bySlug {
@@ -499,6 +513,13 @@ func (r Realizer) waitAddonReady(ctx context.Context, spec addonHealthSpec, poll
 				}
 			default:
 				lastReason = fmt.Sprintf("add-on %s is %s", spec.slug, state)
+				// One of its interfaces is down, as a PPPoE session may be: it starts when the interface comes up
+				// (the device's drop-in wants it), and an apply meanwhile is not refused for it.
+				for _, dev := range spec.devices {
+					if out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "-p", "ActiveState", "--value", dev); err == nil && strings.TrimSpace(string(out)) != "active" {
+						return ""
+					}
+				}
 			}
 		}
 		select {

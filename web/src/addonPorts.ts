@@ -45,9 +45,10 @@ export function newPortDraft(): PortDraft {
   return { key: newKey(), fixed: false, name: '', protocol: 'tcp', port: '', lastPort: '', places: [] };
 }
 
-// buildPortsPayload is the entry's ports, each place an interface when interfaces has it, else an address. A fixed
-// port without places is left out, so the engine says it needs them; rows[n] is the draft the n-th port came from.
-export function buildPortsPayload(drafts: PortDraft[], interfaces: PortChoice[]): { ports: AddonSavedPort[]; rows: number[]; errors: Map<string, string> } {
+// buildPortsPayload is the entry's ports, each place an address when addresses has it, else an interface (one no longer
+// offered stays one, for the engine to refuse). A fixed port without places is left out, so the engine says it needs
+// them; rows[n] is the draft the n-th port came from.
+export function buildPortsPayload(drafts: PortDraft[], addresses: PortChoice[]): { ports: AddonSavedPort[]; rows: number[]; errors: Map<string, string> } {
   const errors = new Map<string, string>();
   const ports: AddonSavedPort[] = [];
   const rows: number[] = [];
@@ -55,8 +56,8 @@ export function buildPortsPayload(drafts: PortDraft[], interfaces: PortChoice[])
     if (!d.fixed && !d.name.trim()) errors.set(`ports/${i}/name`, 'Enter a name.');
     if (d.port === '') errors.set(`ports/${i}/port`, 'Enter a port.');
     if (d.fixed && d.places.length === 0) return;
-    const onInterfaces = d.places.filter((p) => interfaces.some((c) => c.value === p));
-    const onAddresses = d.places.filter((p) => !onInterfaces.includes(p));
+    const onAddresses = d.places.filter((p) => addresses.some((c) => c.value === p));
+    const onInterfaces = d.places.filter((p) => !onAddresses.includes(p));
     rows.push(i);
     ports.push({
       name: d.name.trim(),
@@ -70,9 +71,11 @@ export function buildPortsPayload(drafts: PortDraft[], interfaces: PortChoice[])
   return { ports, rows, errors };
 }
 
-// portErrorPointer keys the engine's errors on an add-on's ports as ports/<n>/<field>, n the port's draft row.
+// portErrorPointer keys the engine's errors on the saved entry's ports as ports/<n>/<field>, n the port's draft row.
+// The engine gives the saved entry's paths from the entry; an error on another add-on's port keeps its /addons/<i>
+// path and is said above the form.
 export function portErrorPointer(path: string, rows: number[]): string {
-  const m = /^\/addons\/\d+\/ports(?:\/(\d+)(\/.*)?)?$/.exec(path);
+  const m = /^\/ports(?:\/(\d+)(\/.*)?)?$/.exec(path);
   if (!m) return '';
   return m[1] === undefined ? 'ports' : `ports/${rows[Number(m[1])] ?? m[1]}${m[2] ?? ''}`;
 }

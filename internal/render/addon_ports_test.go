@@ -20,6 +20,8 @@ func portsFixture(t *testing.T, ports string) Result {
 		t.Fatal(err)
 	}
 	manifest := strings.Replace(renderTestRootlessManifest, `"storage":`, `"ports": { "fixed": [{ "name": "admin", "protocol": "tcp", "port": 9443 }], "userDefined": true }, "storage":`, 1)
+	// A UDP endpoint of its own: its loopback exception must keep to the family of a port's address.
+	manifest = strings.Replace(manifest, `"exposure": "internal" }]`, `"exposure": "internal" }, { "name": "stats", "protocol": "udp", "port": 8125, "exposure": "internal" }]`, 1)
 	if err := os.WriteFile(filepath.Join(dir, "proxy", "manifest.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -123,10 +125,15 @@ func TestRenderAddonPorts(t *testing.T) {
 		`meta skuid 0 udp sport { 443 } ct state new fib daddr type { local, broadcast, multicast } udp dport { 5353 } accept comment "addon proxy ports"`,
 		`meta skuid 0 udp sport { 443 } ct state new fib daddr type { local, broadcast, multicast } reject comment "addon proxy ports"`,
 		`meta skuid 0 ip saddr 203.0.113.9 udp sport { 10000-10001 } ct state new fib daddr type { local, broadcast, multicast } reject comment "addon proxy ports"`,
+		`meta skuid 0 ip saddr 203.0.113.9 udp sport { 10000-10001 } ct state new fib daddr type { local, broadcast, multicast } ip daddr 127.0.0.0/8 udp dport { 8125 } accept comment "addon proxy ports"`,
+		`meta skuid 0 udp sport { 443 } ct state new fib daddr type { local, broadcast, multicast } ip6 daddr ::1 udp dport { 8125 } accept comment "addon proxy ports"`,
 	} {
 		if !strings.Contains(nft, want) {
 			t.Errorf("nft lacks %s", want)
 		}
+	}
+	if strings.Contains(nft, "ip saddr 203.0.113.9 udp sport { 10000-10001 } ct state new fib daddr type { local, broadcast, multicast } ip6") {
+		t.Error("an IPv4 source got an IPv6 loopback exception")
 	}
 	if strings.Contains(nft, "sport { 9443 }") || strings.Contains(nft, "ip6 saddr 2001:db8::5 udp") {
 		t.Error("a TCP port got a UDP rule")

@@ -39,8 +39,8 @@ export function AddonPortsEditor({ spec, drafts, interfaces, addresses, errors, 
       {drafts.map((d, i) => {
         const title = d.name || String(i + 1);
         // A port listens on interfaces or on addresses: once one is chosen, the other group is closed.
-        const onInterfaces = d.places.some((p) => interfaces.some((c) => c.value === p));
-        const onAddresses = d.places.some((p) => !interfaces.some((c) => c.value === p));
+        const onAddresses = d.places.some((p) => addresses.some((c) => c.value === p));
+        const onInterfaces = d.places.some((p) => !addresses.some((c) => c.value === p));
         const choices = [
           { group: 'Interfaces', items: interfaces.map((c) => ({ ...c, disabled: onAddresses })) },
           { group: 'Addresses', items: addresses.map((c) => ({ ...c, disabled: onInterfaces })) },

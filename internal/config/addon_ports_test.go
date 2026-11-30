@@ -45,6 +45,12 @@ func TestAddonPortsValid(t *testing.T) {
 	if got := portErrors(portsDeclaration()); got != "" {
 		t.Fatalf("unexpected errors:\n%s", got)
 	}
+	// An address as the segment's own may be written, not only in its canonical form.
+	d := portsDeclaration()
+	d.Addons[0].Ports[0].Addresses = []string{"FD00:0::1"}
+	if got := portErrors(d); got != "" {
+		t.Fatalf("unexpected errors:\n%s", got)
+	}
 }
 
 func TestAddonPortsRefused(t *testing.T) {
@@ -59,7 +65,14 @@ func TestAddonPortsRefused(t *testing.T) {
 		{"range", func(d *declaration) { d.Addons[1].Ports[0].LastPort = 10256 }, "/addons/1/ports/0/lastPort"},
 		{"nowhere", func(d *declaration) { d.Addons[0].Ports[0].Addresses = nil }, "/addons/0/ports/0: Choose the interfaces or the addresses this port listens on."},
 		{"both", func(d *declaration) { d.Addons[0].Ports[0].Interfaces = []string{"seg_lan"} }, "/addons/0/ports/0: A port listens on interfaces or on addresses, not both."},
-		{"unknown interface", func(d *declaration) { d.Addons[0].Ports[1].Interfaces[0] = "seg_gone" }, "/addons/0/ports/1/interfaces/0: Expected a segment or a WireGuard interface."},
+		{"unknown interface", func(d *declaration) { d.Addons[0].Ports[1].Interfaces[0] = "seg_gone" }, "/addons/0/ports/1/interfaces/0: Expected a segment or an enabled WireGuard interface."},
+		{"disabled WireGuard", func(d *declaration) { d.VPN.WireGuard[0].Enabled = false }, "/addons/0/ports/1/interfaces/1: Expected a segment or an enabled WireGuard interface."},
+		{"name of a range's variable", func(d *declaration) {
+			d.Addons[1].Ports = append(d.Addons[1].Ports, addonPort{Name: "rtp_10000", Protocol: "tcp", Port: 8000, Interfaces: []string{"seg_wan"}})
+		}, "/addons/1/ports/1/name: Port rtp's range already uses this name; choose another."},
+		{"both sides of a conflict", func(d *declaration) {
+			d.Addons[1].Ports = append(d.Addons[1].Ports, addonPort{Name: "quic", Protocol: "udp", Port: 443, Interfaces: []string{"wg_1"}})
+		}, "/addons/0/ports/1/port: Port 443/udp is taken by port quic of org.example.media."},
 		{"interface twice", func(d *declaration) { d.Addons[0].Ports[1].Interfaces[1] = "seg_wan" }, "/addons/0/ports/1/interfaces/1: This interface is listed twice."},
 		{"not the box's", func(d *declaration) { d.Addons[0].Ports[0].Addresses[0] = "203.0.113.77" }, "/addons/0/ports/0/addresses/0: Expected an address of this firewall."},
 		{"proxied", func(d *declaration) { d.Addons[0].Ports[0].Addresses[0] = "203.0.113.10" }, "/addons/0/ports/0/addresses/0: Expected an address of this firewall."},
@@ -177,5 +190,19 @@ func TestAddonPortsAgainstTheManifest(t *testing.T) {
 				t.Fatalf("errors:\n%s\nwant %q", all, tc.want)
 			}
 		})
+	}
+}
+
+// A write that disables an add-on whose pin does not load keeps everything else, its ports included.
+func TestOnlyDisablesKeepsPorts(t *testing.T) {
+	saved := portsDeclaration().Addons[0]
+	entry := saved
+	entry.Enabled = false
+	if !onlyDisables(saved, entry) {
+		t.Fatal("a plain disable refused")
+	}
+	entry.Ports = entry.Ports[:1]
+	if onlyDisables(saved, entry) {
+		t.Fatal("a disable that drops a port passed")
 	}
 }

@@ -2,7 +2,6 @@ package main
 
 import (
 	"os"
-	"strings"
 	"syscall"
 )
 
@@ -25,11 +24,8 @@ func execOrdered(perm []int, names string, command []string) error {
 	for _, fd := range copies {
 		syscall.Close(fd)
 	}
-	env := []string{"LISTEN_FDNAMES=" + names}
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "LISTEN_FDNAMES=") {
-			env = append(env, kv)
-		}
+	if err := os.Setenv("LISTEN_FDNAMES", names); err != nil {
+		return err
 	}
-	return syscall.Exec(command[0], command, env)
+	return syscall.Exec(command[0], command, os.Environ())
 }

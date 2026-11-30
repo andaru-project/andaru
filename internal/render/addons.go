@@ -98,7 +98,7 @@ func addonContainerPath(slug string) string {
 
 // addonServicePath is a rootless add-on's unit, which runs Podman as the add-on's user.
 func addonServicePath(slug string) string {
-	return addonServiceDir + "andaru-addon-" + slug + ".service"
+	return addonServiceDir + addonServiceName(slug)
 }
 
 func addonEnvPath(slug string) string {
