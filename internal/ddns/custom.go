@@ -38,7 +38,11 @@ type CustomSuccess struct {
 	Regex    string `json:"regex,omitempty"`
 }
 
-var placeholder = regexp.MustCompile(`\{(ip|ipv4|ipv6|hostname|secret\.[A-Za-z_][A-Za-z0-9_]{0,63})\}`)
+// A secret's name in {secret.<name>} is a secret name the schema takes: a letter, then up to 31 letters and digits.
+var placeholder = regexp.MustCompile(`\{(ip|ipv4|ipv6|hostname|secret\.[A-Za-z][A-Za-z0-9]{0,31})\}`)
+
+// secretLike is anything written as a secret placeholder, so one whose name the schema refuses is reported.
+var secretLike = regexp.MustCompile(`\{secret\.[^{}]*\}`)
 
 // CheckCustom returns the problems of Custom settings for an entry publishing the families v4 and v6 with the named
 // secrets, each with the JSON pointer of its field below the settings.
@@ -54,6 +58,11 @@ func CheckCustom(s CustomSettings, v4, v6 bool, secrets []string) map[string]str
 				out[path] = "{" + name + "} names a family the entry does not publish."
 			case strings.HasPrefix(name, "secret.") && !slices.Contains(secrets, strings.TrimPrefix(name, "secret.")):
 				out[path] = "{" + name + "} names a secret the entry does not have."
+			}
+		}
+		for _, m := range secretLike.FindAllString(pfsense(template), -1) {
+			if !placeholder.MatchString(m) {
+				out[path] = m + " is no secret placeholder: a secret's name is a letter, then up to 31 letters and digits."
 			}
 		}
 	}
