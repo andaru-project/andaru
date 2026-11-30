@@ -162,14 +162,21 @@ user) shows up on the host as a subordinate UID.
 - **No filter, no add-on:** without a management segment Andaru renders no packet filter, so a rootless add-on then
   does not render either (`MANAGEMENT_REQUIRED`).
 - **Not touched:** Unix sockets, such as the event bus. Those pass through file permissions.
-- **Inherited UDP sockets:** root creates these, so their traffic carries root's UID and the `skuid` rules don't match it. An
-  add-on could otherwise send datagrams through its own UDP port to a service on the box. So Andaru also refuses output from
-  each of the add-on's UDP ports (by source address and port) to the box's own addresses and loopback, with the same
-  manifest exceptions. Replies to remote clients are not affected. The rule matches `meta skuid 0` and the source port, and
-  the source address for a port on an address; a port on an interface has no fixed address. In the lab (slice 2), a
-  container sent NAT-PMP requests to miniupnpd on the box through both kinds of inherited UDP socket and was answered;
-  with the rule, each send failed with `EPERM`, while DNS to the box and a datagram off the box still went through. Inherited TCP sockets only listen, and the connections they
-  accept answer their own peer, so they need no rule.
+- **Inherited sockets:** root creates these, so their traffic carries root's UID and the `skuid` rules don't match it. An
+  add-on could otherwise send through one of its inherited ports to a service on the box. So Andaru drops anything new
+  (`ct state new`) that leaves an inherited port, TCP or UDP, for the box's own addresses, loopback, broadcast or
+  multicast (`fib daddr type { local, broadcast, multicast }`), as for the `skuid` rules.
+  - **Match:** `meta skuid 0`, the protocol and the source port, never the source address: a socket bound to one
+    address may send from another of the box's with `IP_PKTINFO`.
+  - **No exceptions:** no DNS, `hostAccess` or own endpoints. An inherited socket only answers its clients; the add-on's
+    own lookups and connections use sockets of its own, which the `skuid` rules cover.
+  - **Replies pass:** answers to remote clients, and to clients on the box, are established.
+  - **Shared ports:** two add-ons may hold one port number on different addresses. The rule is the same for every
+    add-on, so one rule per protocol holds all their ports.
+  - **Lab (slice 2):** with the earlier rule that named the bound address, a datagram from a socket bound to
+    192.168.1.1, sent as from 127.0.0.1 with `IP_PKTINFO`, reached chronyd. Two add-ons with UDP 18445 on different
+    interfaces shared one's NAT-PMP exception. With this rule, both sends failed with `EPERM`, and nothing reached
+    chronyd or miniupnpd. A client on the box still got its replies from an add-on's inherited TCP and UDP ports.
 
 The add-on can still listen on unprivileged ports of its own choosing. Nothing reaches them unless the administrator's rules
 allow it.
@@ -235,8 +242,9 @@ On a nightly, before the HAProxy add-on is published:
   comes up after the add-on, and a virtual IP with `FreeBind=yes`;
 - the descriptor order with an address unit and two interface units;
 - a range of 256 ports in one socket unit;
-- each `skuid` rule: refused to the box's own addresses, allowed off the box; and a datagram sent through an inherited UDP
-  socket to a service on the box, refused;
+- each `skuid` rule: refused to the box's own addresses, allowed off the box; anything new sent through an inherited TCP
+  or UDP port to the box, refused, a spoofed source address (`IP_PKTINFO`) included, while a client on the box still gets
+  its replies;
 - a settings reload with open connections, a failed reload (the master CLI must report it), and a port change that restarts;
 - load: requests per second and CPU, over HTTPS (TCP) and HTTP/3, against the rootful bind-then-drop configuration from the
   spike;

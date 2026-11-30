@@ -218,43 +218,18 @@ func (r *renderer) renderAddonSockets(m *addon.Manifest, units []addonSocketUnit
 
 func addonServiceName(slug string) string { return "andaru-addon-" + slug + ".service" }
 
-// addonUDPOutput keeps an add-on's inherited UDP sockets, which root opened and so no skuid rule matches, off the box:
-// a datagram from one of its UDP ports (on its address, or on any address for a port on an interface) to the box's own
-// addresses, loopback, broadcast or multicast is refused, with the add-on's own exceptions. Replies are untouched.
-// shortcut: a port on an interface is matched by source port alone, so two add-ons with the same UDP port on different
-// interfaces share each other's exceptions; match the interface's addresses if that ever matters.
-func addonUDPOutput(slug string, units []addonSocketUnit, accepts func(match, family string) []string) []string {
-	type source struct{ match, family string }
-	byAddr := map[source][]int{}
-	var order []source
-	for _, u := range units {
-		for _, s := range u.sockets {
-			if s.protocol != "udp" {
-				continue
-			}
-			key := source{}
-			if s.address.IsValid() {
-				key.family = "ip"
-				if s.address.Is6() {
-					key.family = "ip6"
-				}
-				key.match = key.family + " saddr " + s.address.String() + " "
-			}
-			if _, seen := byAddr[key]; !seen {
-				order = append(order, key)
-			}
-			byAddr[key] = append(byAddr[key], s.port)
-		}
-	}
+// inheritedOutput keeps add-ons' inherited ports, which root opened and so no skuid rule matches, off the box: nothing
+// new leaves one of them, TCP or UDP, for the box's own addresses, loopback, broadcast or multicast. Replies to the
+// box's own clients are established and pass. It matches the protocol and source port alone, since a socket bound to
+// an address may send from another (IP_PKTINFO), and has no exceptions: an inherited socket only answers its clients,
+// and the add-on's own lookups and connections use sockets of its own, which the skuid rules cover. It is the same for
+// every add-on, so one rule per protocol holds all their ports, a port two add-ons share once.
+func inheritedOutput(ports map[string][]int) []string {
 	var out []string
-	comment := fmt.Sprintf("comment %q", "addon "+slug+" ports")
-	for _, key := range order {
-		match := fmt.Sprintf("meta skuid 0 %sudp sport { %s } ct state new fib daddr type { local, broadcast, multicast }", key.match, portSpans(byAddr[key]))
-		out = append(out, match+" udp dport 53 accept "+comment)
-		for _, line := range accepts(match, key.family) {
-			out = append(out, line+" "+comment)
+	for _, proto := range []string{"tcp", "udp"} {
+		if len(ports[proto]) > 0 {
+			out = append(out, fmt.Sprintf("meta skuid 0 %s sport { %s } ct state new fib daddr type { local, broadcast, multicast } drop comment %q", proto, portSpans(ports[proto]), "inherited ports"))
 		}
-		out = append(out, match+" reject "+comment)
 	}
 	return out
 }

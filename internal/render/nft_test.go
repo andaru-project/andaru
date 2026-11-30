@@ -57,7 +57,7 @@ func TestNftScriptIsValid(t *testing.T) {
 			t.Fatalf("%s: nft refused the script: %s\n%s", name, out, f.Content)
 		}
 	}
-	// A rootless add-on's rules, with those of its inherited UDP sockets.
+	// A rootless add-on's rules, with those of its inherited ports.
 	for _, f := range portsFixture(t, testPorts).Files {
 		if f.Path != nftPath {
 			continue

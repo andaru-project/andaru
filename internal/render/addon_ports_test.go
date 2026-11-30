@@ -118,25 +118,20 @@ func TestRenderAddonPorts(t *testing.T) {
 			t.Errorf("env lacks %q:\n%s", want, env)
 		}
 	}
-	// The add-on's UDP ports may not send to the box, with the add-on's own exceptions.
+	// Nothing new leaves an inherited port, TCP or UDP, for the box: by protocol and source port only, as a socket may
+	// send from another address (IP_PKTINFO), and with no exceptions.
 	nft := byPath[nftPath].Content
 	for _, want := range []string{
-		`meta skuid 0 udp sport { 443 } ct state new fib daddr type { local, broadcast, multicast } udp dport 53 accept comment "addon proxy ports"`,
-		`meta skuid 0 udp sport { 443 } ct state new fib daddr type { local, broadcast, multicast } udp dport { 5353 } accept comment "addon proxy ports"`,
-		`meta skuid 0 udp sport { 443 } ct state new fib daddr type { local, broadcast, multicast } reject comment "addon proxy ports"`,
-		`meta skuid 0 ip saddr 203.0.113.9 udp sport { 10000-10001 } ct state new fib daddr type { local, broadcast, multicast } reject comment "addon proxy ports"`,
-		`meta skuid 0 ip saddr 203.0.113.9 udp sport { 10000-10001 } ct state new fib daddr type { local, broadcast, multicast } ip daddr 127.0.0.0/8 udp dport { 8125 } accept comment "addon proxy ports"`,
-		`meta skuid 0 udp sport { 443 } ct state new fib daddr type { local, broadcast, multicast } ip6 daddr ::1 udp dport { 8125 } accept comment "addon proxy ports"`,
+		`meta skuid 0 tcp sport { 443, 9443 } ct state new fib daddr type { local, broadcast, multicast } drop comment "inherited ports"`,
+		`meta skuid 0 udp sport { 443, 10000-10001 } ct state new fib daddr type { local, broadcast, multicast } drop comment "inherited ports"`,
 	} {
 		if !strings.Contains(nft, want) {
 			t.Errorf("nft lacks %s", want)
 		}
 	}
-	if strings.Contains(nft, "ip saddr 203.0.113.9 udp sport { 10000-10001 } ct state new fib daddr type { local, broadcast, multicast } ip6") {
-		t.Error("an IPv4 source got an IPv6 loopback exception")
-	}
-	if strings.Contains(nft, "sport { 9443 }") || strings.Contains(nft, "ip6 saddr 2001:db8::5 udp") {
-		t.Error("a TCP port got a UDP rule")
+	if strings.Contains(nft, "meta skuid 0 udp sport { 443, 10000-10001 } ct state new fib daddr type { local, broadcast, multicast } udp dport") ||
+		strings.Contains(nft, "saddr 203.0.113") || strings.Contains(nft, `"addon proxy ports"`) {
+		t.Errorf("an inherited port got an exception or a source address:\n%s", nft)
 	}
 }
 
@@ -159,5 +154,17 @@ func TestRenderAddonPortsRefused(t *testing.T) {
 				t.Errorf("%s: rendered %s", tc.ports, f.Path)
 			}
 		}
+	}
+}
+
+// Two add-ons may hold one port number on different addresses: the rule is the same for both, so it is written once.
+func TestInheritedPortsOutputOnce(t *testing.T) {
+	got := inheritedOutput(map[string][]int{"udp": {443, 443, 10000}, "tcp": {80}})
+	want := []string{
+		`meta skuid 0 tcp sport { 80 } ct state new fib daddr type { local, broadcast, multicast } drop comment "inherited ports"`,
+		`meta skuid 0 udp sport { 443, 10000 } ct state new fib daddr type { local, broadcast, multicast } drop comment "inherited ports"`,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("got:\n%s", strings.Join(got, "\n"))
 	}
 }

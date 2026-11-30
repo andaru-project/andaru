@@ -764,6 +764,7 @@ func (r *renderer) acmeHTTP01() ([]string, string) {
 // box, replies, and Unix sockets are untouched.
 func (r *renderer) addonOutput() []string {
 	var out []string
+	inherited := map[string][]int{}
 	for i, a := range r.d.Addons {
 		if !a.Enabled || r.in.Catalog == nil {
 			continue
@@ -771,6 +772,12 @@ func (r *renderer) addonOutput() []string {
 		m, ok := r.in.Catalog.ByID(a.ID)
 		if !ok || m.SystemAccess != nil {
 			continue
+		}
+		units, _ := r.addonSocketUnits(i, a, m)
+		for _, unit := range units {
+			for _, s := range unit.sockets {
+				inherited[s.protocol] = append(inherited[s.protocol], s.port)
+			}
 		}
 		u, ok := r.in.Facts.AddonUsers[m.Slug]
 		if !ok {
@@ -792,35 +799,20 @@ func (r *renderer) addonOutput() []string {
 				own[proto] = append(own[proto], port)
 			}
 		}
-		// The exceptions, as accept rules after match: the declared ports, and its own endpoints only on loopback, where
-		// the add-on talks to itself, never to the box on that port.
-		// family "ip" or "ip6" keeps a match that names an address of that family to loopback of the same one.
-		accepts := func(match, family string, protos ...string) []string {
-			var lines []string
-			for _, proto := range protos {
-				if list := portList(declared[proto]); list != "" {
-					lines = append(lines, fmt.Sprintf("%s %s dport { %s } accept", match, proto, list))
-				}
-				if list := portList(own[proto]); list != "" {
-					if family != "ip6" {
-						lines = append(lines, fmt.Sprintf("%s ip daddr 127.0.0.0/8 %s dport { %s } accept", match, proto, list))
-					}
-					if family != "ip" {
-						lines = append(lines, fmt.Sprintf("%s ip6 daddr ::1 %s dport { %s } accept", match, proto, list))
-					}
-				}
+		for _, proto := range []string{"tcp", "udp"} {
+			if list := portList(declared[proto]); list != "" {
+				out = append(out, fmt.Sprintf("%s %s dport { %s } accept %s", match, proto, list, comment))
 			}
-			return lines
-		}
-		for _, line := range accepts(match, "", "tcp", "udp") {
-			out = append(out, line+" "+comment)
+			// Its own endpoints only on loopback: the add-on talks to itself there, never to the box on that port.
+			if list := portList(own[proto]); list != "" {
+				out = append(out,
+					fmt.Sprintf("%s ip daddr 127.0.0.0/8 %s dport { %s } accept %s", match, proto, list, comment),
+					fmt.Sprintf("%s ip6 daddr ::1 %s dport { %s } accept %s", match, proto, list, comment))
+			}
 		}
 		out = append(out, match+" reject "+comment)
-		if units, _ := r.addonSocketUnits(i, a, m); len(units) > 0 {
-			out = append(out, addonUDPOutput(m.Slug, units, func(match, family string) []string { return accepts(match, family, "udp") })...)
-		}
 	}
-	return out
+	return append(out, inheritedOutput(inherited)...)
 }
 
 // portList is ports, sorted and without duplicates, as an nft set's elements; "" when there are none.
