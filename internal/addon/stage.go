@@ -249,17 +249,22 @@ func (s Stager) UnstageDigest(ctx context.Context, imageRef string) error {
 			last := entry.Slug != "" && !slices.ContainsFunc(slices.Collect(maps.Values(st.Images)), func(o StagedImage) bool { return o.Slug == entry.Slug })
 			// A rootless add-on's last image goes with its user's home below. Podman run as that user would leave a pause
 			// process behind, which keeps userdel from removing the user.
-			if !last || entry.User == "" {
-				if entry.User != "" {
-					// Podman needs the runtime directory back that the add-on's service removed when it stopped.
-					u, ok, err := LookupUser(s.Root, entry.Slug)
-					if err != nil || !ok {
-						return errors.Join(fmt.Errorf("add-on user %s is missing", entry.User), err)
-					}
+			rmi := !last || entry.User == ""
+			if rmi && entry.User != "" {
+				u, ok, err := LookupUser(s.Root, entry.Slug)
+				if err != nil && !ok {
+					return err
+				}
+				// Without its user, the image went with the user's home. With it, Podman needs the runtime directory
+				// back that the add-on's service removed when it stopped.
+				rmi = ok
+				if ok {
 					if err := ensureOwnedDir(s.Root+RuntimeDir(entry.Slug), 0o700, u.UID, u.GID); err != nil {
 						return err
 					}
 				}
+			}
+			if rmi {
 				if _, err := s.podman(ctx, entry.Slug, entry.User, "rmi", imageRef); err != nil && !imageConfirmedAbsent(ctx, s.run, entry) {
 					return fmt.Errorf("remove staged add-on image %s: %w", imageRef, err)
 				}

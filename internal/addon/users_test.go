@@ -406,3 +406,25 @@ func TestEnsureUserAddsOnlyTheMissingGIDs(t *testing.T) {
 		t.Fatalf("calls = %q, want %q", calls, want)
 	}
 }
+
+func TestUnstageWithoutTheUserForgetsTheImage(t *testing.T) {
+	root := fakeHost(t)
+	stateDir := t.TempDir()
+	a, b := "ghcr.io/x/web@sha256:"+strings.Repeat("a", 64), "ghcr.io/x/web@sha256:"+strings.Repeat("b", 64)
+	if err := writeStagedState(stateDir, StagedState{Images: map[string]StagedImage{
+		a: {Digest: a, Slug: "web", User: "andaru-addon-web"}, b: {Digest: b, Slug: "web", User: "andaru-addon-web"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	var calls []string
+	stager := Stager{StateDir: stateDir, Root: root, Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+		calls = append(calls, name)
+		return nil, errors.New("unexpected")
+	}}
+	if err := stager.UnstageDigest(t.Context(), a); err != nil || len(calls) != 0 {
+		t.Fatalf("unstage = %v, calls %q", err, calls)
+	}
+	if st, _ := ReadStagedState(stateDir); len(st.Images) != 1 {
+		t.Fatalf("index = %+v", st.Images)
+	}
+}

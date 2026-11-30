@@ -50,8 +50,8 @@ func openAddonDir(base, slug string) (*os.Root, error) {
 	return parent.OpenRoot(slug)
 }
 
-// openNoFollow opens name in root without blocking on a FIFO; a symlink is followed only inside root.
-func openNoFollow(root *os.Root, name string, flag int) (*os.File, error) {
+// openIn opens name in root without blocking on a FIFO. Like every os.Root call, it follows a symlink only inside root.
+func openIn(root *os.Root, name string, flag int) (*os.File, error) {
 	return root.OpenFile(name, flag|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
 }
 
@@ -82,7 +82,7 @@ func (r Realizer) ownDir(root *os.Root, name string, mode fs.FileMode, owner *ad
 			return err
 		}
 	}
-	f, err := openNoFollow(root, name, os.O_RDONLY|syscall.O_DIRECTORY)
+	f, err := openIn(root, name, os.O_RDONLY|syscall.O_DIRECTORY)
 	if err != nil {
 		return err
 	}
@@ -109,9 +109,13 @@ func (r Realizer) giveAddonRuntime(root *os.Root, u addon.User) error {
 		if err != nil || d.Type()&(fs.ModeSymlink|fs.ModeNamedPipe|fs.ModeSocket|fs.ModeDevice) != 0 {
 			return err
 		}
-		f, err := openNoFollow(root, name, os.O_RDONLY)
+		f, err := openIn(root, name, os.O_RDONLY)
 		if err != nil {
-			return nil // removed, or swapped for a link out, since it was listed: not root's to give
+			// Removed, or swapped for a link, since it was listed: not root's to give.
+			if info, lerr := root.Lstat(name); errors.Is(lerr, fs.ErrNotExist) || lerr == nil && info.Mode()&fs.ModeSymlink != 0 {
+				return nil
+			}
+			return err
 		}
 		defer f.Close()
 		info, uid, _, err := fileOwner(f)
@@ -129,7 +133,7 @@ func (r Realizer) giveAddonRuntime(root *os.Root, u addon.User) error {
 // sameIn reports that name in root is a regular file holding want with mode and, when uid >= 0, owned by uid:gid and
 // labelled as its directory.
 func sameIn(root *os.Root, name string, want []byte, mode fs.FileMode, uid, gid int) bool {
-	f, err := openNoFollow(root, name, os.O_RDONLY)
+	f, err := openIn(root, name, os.O_RDONLY)
 	if err != nil {
 		return false
 	}
@@ -192,7 +196,7 @@ func (r Realizer) writeIn(root *os.Root, name string, data []byte, mode fs.FileM
 
 // dirLabel is the SELinux label of dir in root (a Podman :Z MCS pair, say), or "" without one.
 func dirLabel(root *os.Root, dir string) string {
-	f, err := openNoFollow(root, dir, os.O_RDONLY|syscall.O_DIRECTORY)
+	f, err := openIn(root, dir, os.O_RDONLY|syscall.O_DIRECTORY)
 	if err != nil {
 		return ""
 	}

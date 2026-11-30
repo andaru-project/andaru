@@ -674,7 +674,7 @@ func (r Realizer) writeAddonBusToken(slug, tok string) error {
 	if err := root.Mkdir("bus", 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return fmt.Errorf("prepare add-on bus directory %s: %w", slug, err)
 	}
-	dir, err := openNoFollow(root, "bus", os.O_RDONLY|syscall.O_DIRECTORY)
+	dir, err := openIn(root, "bus", os.O_RDONLY|syscall.O_DIRECTORY)
 	if err != nil {
 		return fmt.Errorf("prepare add-on bus directory %s: %w", slug, err)
 	}

@@ -208,7 +208,7 @@ func (r Realizer) syncAddonCertificatesOf(slug string, files map[string]string) 
 		return err
 	}
 	defer root.Close()
-	dir, err := openNoFollow(root, "certs", os.O_RDONLY|syscall.O_DIRECTORY)
+	dir, err := openIn(root, "certs", os.O_RDONLY|syscall.O_DIRECTORY)
 	if err != nil {
 		return fmt.Errorf("certificate directory is not a directory: %w", err)
 	}
