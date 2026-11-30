@@ -72,6 +72,7 @@
       "properties": {
         "id": { "$ref": "#/$defs/addonID" },
         "enabled": { "type": "boolean" },
+        "installed": { "type": "boolean" },
         "settings": { "type": "object" },
         "interfaces": {
           "type": "array",
@@ -88,6 +89,7 @@
       "properties": {
         "id": { "$ref": "#/$defs/addonID" },
         "enabled": { "type": "boolean" },
+        "installed": { "type": "boolean" },
         "settings": { "type": "object" },
         "interfaces": {
           "type": "array",

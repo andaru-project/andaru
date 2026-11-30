@@ -129,11 +129,25 @@ func TestCtlConfigurationUsageErrors(t *testing.T) {
 		{"config"}, {"config", "replace", "zones", id}, {"config", "delete", "--version", "*", "zones", id},
 		{"config", "list", "unknown"}, {"config", "get", "zones", "../bad"}, {"versions", "list", "--limit", "101"},
 		{"versions", "get", "1e3"}, {"config", "changes", "extra"},
+		{"config", "delete", "--version", "3", "addons", "org.andaru.tailscale"},
+		{"config", "delete", "--version", "3", "--settings", "maybe", "addons", "org.andaru.tailscale"},
+		{"config", "delete", "--version", "3", "--settings", "keep", "addons", "../bad"},
+		{"config", "delete", "--version", "3", "--settings", "keep", "zones", id},
 	} {
 		var out, diag bytes.Buffer
 		argv := append([]string{"ctl", "--socket", filepath.Join(t.TempDir(), "missing.sock")}, args...)
 		if code := run(context.Background(), argv, strings.NewReader("{}"), &out, &diag); code != 2 || out.Len() != 0 {
 			t.Fatalf("usage %v exit=%d stdout=%s", args, code, out.String())
+		}
+	}
+}
+
+// Uninstalling an add-on through ctl names the settings choice the API requires.
+func TestCtlConfigDeleteAddon(t *testing.T) {
+	for _, settings := range []string{"keep", "delete"} {
+		req, err := ctlOperation([]string{"config", "delete", "--version", "3", "--settings", settings, "addons", "org.andaru.tailscale"}, io.Discard)
+		if err != nil || req.method != "DELETE" || req.kind != "ack" || req.path != "/api/v1/config/addons/org.andaru.tailscale?settings="+settings || req.tag != `"org.andaru.tailscale.3"` {
+			t.Fatalf("%s: %+v %v", settings, req, err)
 		}
 	}
 }

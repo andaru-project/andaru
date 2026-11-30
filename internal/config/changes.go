@@ -35,6 +35,8 @@ type Changes struct {
 	assigned map[int]string
 	// addonUpdate is the digest of the catalog entry the batch's add-on replace moves to (UpdateAddon).
 	addonUpdate string
+	// keepAddon turns the batch's add-on delete into an uninstall that keeps the settings (KeepAddonSettings).
+	keepAddon bool
 }
 type Current struct {
 	Kind       string          `json:"kind"`
@@ -147,6 +149,16 @@ func (c Changes) UpdateAddon(digest string) (Changes, error) {
 		return c, fault("INVALID_REQUEST", "", "manifest applies to replacing one add-on with a catalog entry's digest.")
 	}
 	c.addonUpdate = digest
+	return c, nil
+}
+
+// KeepAddonSettings makes the add-on delete of a one-delete batch an uninstall that keeps the entry, not installed
+// and disabled, with its settings and its addon:<id> secret scope.
+func (c Changes) KeepAddonSettings() (Changes, error) {
+	if len(c.Operations) != 1 || c.Operations[0].Op != "delete" || c.Operations[0].Collection != "addons" {
+		return c, fault("INVALID_REQUEST", "", "Keeping settings applies to uninstalling one add-on.")
+	}
+	c.keepAddon = true
 	return c, nil
 }
 func (c Changes) path(i int, relative string, value bool) string {
@@ -376,6 +388,17 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		current.secretBody = b
 	}
 	before := objects(&current.Config)
+	// An uninstall that keeps the settings replaces the entry with itself, not installed and disabled.
+	if a, ok := before[objectKey{"addons", input.Operations[0].ID}].(*addonConfig); ok && input.keepAddon {
+		kept, no := *a, false
+		kept.Installed, kept.Enabled = &no, false
+		raw, e := json.Marshal(kept)
+		if e != nil {
+			return empty, e
+		}
+		input.Operations = []Operation{input.Operations[0]}
+		input.Operations[0].Op, input.Operations[0].Value = "replace", raw
+	}
 	values := make([]map[string]any, len(input.Operations))
 	origins := map[objectKey]int{}
 	labels := map[string]string{}

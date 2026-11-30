@@ -388,12 +388,16 @@ type addonBusGrants struct {
 }
 
 type addonConfig struct {
-	ID         string           `json:"id"`
-	Enabled    bool             `json:"enabled"`
+	ID      string `json:"id"`
+	Enabled bool   `json:"enabled"`
+	// Installed false is an add-on uninstalled with its settings kept: nothing renders or runs it. Absent is installed.
+	Installed  *bool            `json:"installed,omitempty"`
 	Settings   map[string]any   `json:"settings,omitempty"`
 	Interfaces []addonInterface `json:"interfaces,omitempty"`
 	BusGrants  addonBusGrants   `json:"busGrants,omitzero"`
 }
+
+func (a *addonConfig) installed() bool { return a.Installed == nil || *a.Installed }
 
 type notifications struct {
 	Channels []channel `json:"channels,omitempty"`

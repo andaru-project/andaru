@@ -91,8 +91,10 @@ func newAddonsAPI(catalog *addon.CatalogSource, store addonSnapshotReader, state
 }
 
 type addonSavedEntry struct {
-	ID         string                `json:"id"`
-	Enabled    bool                  `json:"enabled"`
+	ID      string `json:"id"`
+	Enabled bool   `json:"enabled"`
+	// Installed false is an add-on uninstalled with its settings kept; absent is installed.
+	Installed  *bool                 `json:"installed,omitempty"`
 	Settings   map[string]any        `json:"settings,omitempty"`
 	Interfaces []addonSavedInterface `json:"interfaces,omitempty"`
 	BusGrants  addonSavedBusGrants   `json:"busGrants,omitzero"`
@@ -135,22 +137,24 @@ type addonWebUIView struct {
 }
 
 type addonSummary struct {
-	ID                 string            `json:"id"`
-	Slug               string            `json:"slug"`
-	Name               string            `json:"name"`
-	Description        *addon.Text       `json:"description,omitempty"`
-	Version            string            `json:"version"`
-	Application        addon.Application `json:"application"`
-	CatalogImage       string            `json:"catalogImage"`
-	CatalogImageTag    string            `json:"catalogImageTag"`
-	Installed          bool              `json:"installed"`
-	HasWebUI           bool              `json:"hasWebUI"`
-	HasChangelog       bool              `json:"hasChangelog"`
-	HasIcon            bool              `json:"hasIcon"`
-	UnreviewedBusCount int               `json:"unreviewedBusCount"`
-	Staged             addonStagedView   `json:"staged"`
-	Runtime            addonRuntimeView  `json:"runtime"`
-	Saved              *addonSavedEntry  `json:"saved,omitempty"`
+	ID              string            `json:"id"`
+	Slug            string            `json:"slug"`
+	Name            string            `json:"name"`
+	Description     *addon.Text       `json:"description,omitempty"`
+	Version         string            `json:"version"`
+	Application     addon.Application `json:"application"`
+	CatalogImage    string            `json:"catalogImage"`
+	CatalogImageTag string            `json:"catalogImageTag"`
+	Installed       bool              `json:"installed"`
+	// SettingsKept is an add-on uninstalled with its settings kept: installing it again starts from them.
+	SettingsKept       bool             `json:"settingsKept,omitempty"`
+	HasWebUI           bool             `json:"hasWebUI"`
+	HasChangelog       bool             `json:"hasChangelog"`
+	HasIcon            bool             `json:"hasIcon"`
+	UnreviewedBusCount int              `json:"unreviewedBusCount"`
+	Staged             addonStagedView  `json:"staged"`
+	Runtime            addonRuntimeView `json:"runtime"`
+	Saved              *addonSavedEntry `json:"saved,omitempty"`
 	// Update is the catalog's newer entry for an installed add-on, which it moves to only when an administrator
 	// saves it with that entry (PUT /api/v1/config/addons/{id}?manifest=DIGEST).
 	Update *addonUpdateView `json:"update,omitempty"`
@@ -344,6 +348,12 @@ func (a *addonsAPI) readSavedMap(ctx context.Context) (map[string]addonSavedEntr
 		out[entry.ID] = entry
 	}
 	return out, snap.Value, nil
+}
+
+// savedInstalled is the saved entry of an installed add-on; one uninstalled with its settings kept is not installed.
+func savedInstalled(savedMap map[string]addonSavedEntry, id string) (addonSavedEntry, bool) {
+	entry, ok := savedMap[id]
+	return entry, ok && (entry.Installed == nil || *entry.Installed)
 }
 
 func (a *addonsAPI) readStagedState() (addon.StagedState, error) {
@@ -540,7 +550,8 @@ func (a *addonsAPI) buildSummary(
 	appliedImages map[string]string,
 	safeMode generation.SafeModeStatus,
 ) addonSummary {
-	saved, installed := savedMap[m.ID]
+	saved, present := savedMap[m.ID]
+	_, installed := savedInstalled(savedMap, m.ID)
 	s := addonSummary{
 		ID:                 m.ID,
 		Slug:               m.Slug,
@@ -551,6 +562,7 @@ func (a *addonsAPI) buildSummary(
 		CatalogImage:       m.Runtime.Image,
 		CatalogImageTag:    m.Runtime.ImageTag,
 		Installed:          installed,
+		SettingsKept:       present && !installed,
 		HasWebUI:           m.WebUI != nil,
 		HasChangelog:       m.HasChangelog(),
 		HasIcon:            m.Icon() != nil,
@@ -558,7 +570,7 @@ func (a *addonsAPI) buildSummary(
 		Staged:             a.buildStaged(ctx, m, snap.state, snap.err, snap.staging[m.Runtime.Image], snap.stageErr[m.Runtime.Image]),
 		Runtime:            a.buildRuntime(ctx, m, appliedImages, safeMode),
 	}
-	if canReadConfig && installed {
+	if canReadConfig && present {
 		copyEntry := saved
 		s.Saved = &copyEntry
 	}
@@ -674,7 +686,7 @@ func (a *addonsAPI) handleDetail(w http.ResponseWriter, r *http.Request, m *addo
 	snap := a.readStagedSnapshot()
 	appliedImages := a.readLiveAppliedImages()
 	summary := a.buildSummary(r.Context(), m, live, pinUnavailable, true, canReadConfig, savedMap, snap, appliedImages, safeMode)
-	saved, installed := savedMap[m.ID]
+	saved, installed := savedInstalled(savedMap, m.ID)
 	var deprecations []addon.Deprecation
 	if summary.Saved != nil {
 		deprecations = addon.Deprecations(m, summary.Saved.Settings)
@@ -862,14 +874,14 @@ func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, cat *a
 		writeError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "Could not verify saved add-on configuration.")
 		return
 	}
-	if _, installed := savedMap[m.ID]; installed {
+	if _, installed := savedInstalled(savedMap, m.ID); installed {
 		writeError(w, r, http.StatusConflict, "ADDON_IMAGE_IN_USE", "This add-on image is still referenced by the saved configuration.")
 		return
 	}
 	if cat != nil {
 		for _, other := range cat.All() {
 			if other.Runtime.Image == m.Runtime.Image {
-				if _, installed := savedMap[other.ID]; installed {
+				if _, installed := savedInstalled(savedMap, other.ID); installed {
 					writeError(w, r, http.StatusConflict, "ADDON_IMAGE_IN_USE", "This add-on image is still referenced by the saved configuration.")
 					return
 				}
