@@ -375,3 +375,6 @@ func size(a Answer) int {
 	}
 	return n
 }
+
+// MaxRequest bounds a request: the add-on's script and data files with the job's inputs.
+const MaxRequest = 32 << 20
