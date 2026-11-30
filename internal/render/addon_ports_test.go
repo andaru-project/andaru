@@ -1,0 +1,156 @@
+package render
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/andaru-project/andaru/internal/addon"
+	"github.com/andaru-project/andaru/internal/host"
+)
+
+// portsFixture renders the rootless add-on with a fixed port and ports of the administrator's: on addresses, and on
+// the LAN and WAN interfaces.
+func portsFixture(t *testing.T, ports string) Result {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "proxy"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := strings.Replace(renderTestRootlessManifest, `"storage":`, `"ports": { "fixed": [{ "name": "admin", "protocol": "tcp", "port": 9443 }], "userDefined": true }, "storage":`, 1)
+	if err := os.WriteFile(filepath.Join(dir, "proxy", "manifest.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cat, err := addon.LoadCatalog(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts := allFacts
+	facts.PodmanTool = true
+	facts.StagedImages = []string{addon.StagedKey("proxy", "user", renderTestTailscaleDigest)}
+	facts.AddonUsers = map[string]addon.User{"proxy": {UID: 901, GID: 901, SubUID: 1065536, SubGID: 1065536}}
+	res, err := Network(Input{
+		Declaration: json.RawMessage(`{
+			"links": [{"id":"lnk_lan","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"02:00:00:00:00:01"},
+				{"id":"lnk_wan","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"02:00:00:00:00:02"}],
+			"segments": [{"id":"seg_lan","link":"lnk_lan","zone":"zon_lan","addressing":{"ipv4":{"mode":"static","addresses":["10.0.0.1/24"]},"ipv6":{"mode":"none"}}},
+				{"id":"seg_wan","link":"lnk_wan","zone":"zon_wan","addressing":{"ipv4":{"mode":"static","addresses":["203.0.113.5/24"]},"ipv6":{"mode":"static","addresses":["2001:db8::5/64"]}}}],
+			"zones": [{"id":"zon_lan"},{"id":"zon_wan"}],
+			"management": {"segment":"seg_lan"},
+			"addons": [{"id":"org.andaru.proxy","enabled":true,"settings":{"token":{"secret":"token"}},
+				"busGrants":{"publish":{"notification/addon.proxy":"granted"}},
+				"ports": ` + ports + `}]
+		}`),
+		AddonSecrets: map[string]map[string]string{"org.andaru.proxy": {"token": "s3cret"}},
+		Catalog:      cat,
+		Links: []host.LinkStatus{
+			{IfIndex: 2, Name: "enp1s0", LinkType: "ether", LinkAddress: "02:00:00:00:00:01", PermanentAddress: "02:00:00:00:00:01"},
+			{IfIndex: 3, Name: "enp2s0", LinkType: "ether", LinkAddress: "02:00:00:00:00:02", PermanentAddress: "02:00:00:00:00:02"},
+		},
+		Facts: facts,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+const testPorts = `[
+	{"name":"admin","protocol":"tcp","port":9443,"interfaces":["seg_lan"]},
+	{"name":"https","protocol":"tcp","port":443,"addresses":["203.0.113.5","2001:db8::5"]},
+	{"name":"quic","protocol":"udp","port":443,"interfaces":["seg_wan","seg_lan"]},
+	{"name":"rtp","protocol":"udp","port":10000,"lastPort":10001,"addresses":["203.0.113.9"]}
+]`
+
+func matchGolden(t *testing.T, name, content string) {
+	t.Helper()
+	file := filepath.Join("testdata", name)
+	if *update {
+		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(file)
+	if err != nil || string(want) != content {
+		t.Fatalf("%s mismatch (%v); run go test -update and review the diff.\n%s", name, err, content)
+	}
+}
+
+func TestRenderAddonPorts(t *testing.T) {
+	res := portsFixture(t, testPorts)
+	if !res.Realizable {
+		t.Fatalf("findings: %+v", res.Findings)
+	}
+	byPath := map[string]File{}
+	for _, f := range res.Files {
+		byPath[f.Path] = f
+	}
+	// The addresses' unit first, then one unit per interface by name: descriptors 3 to 9 in that order.
+	for path, name := range map[string]string{
+		"/run/systemd/system/andaru-addon-proxy.service":       "addon-ports.service.golden",
+		"/run/systemd/system/andaru-addon-proxy.socket":        "addon-ports-addresses.socket.golden",
+		"/run/systemd/system/andaru-addon-proxy@enp1s0.socket": "addon-ports-enp1s0.socket.golden",
+		"/run/systemd/system/andaru-addon-proxy@enp2s0.socket": "addon-ports-enp2s0.socket.golden",
+		"/run/andaru-addons/proxy/settings/ports.json":         "addon-ports.json.golden",
+	} {
+		f, ok := byPath[path]
+		if !ok || f.Mode != map[bool]string{true: "0400", false: "0644"}[strings.HasSuffix(path, ".json")] {
+			t.Fatalf("%s = %+v", path, f)
+		}
+		matchGolden(t, name, f.Content)
+	}
+	for _, dev := range []string{"enp1s0", "enp2s0"} {
+		dropIn := byPath["/run/systemd/system/sys-subsystem-net-devices-"+dev+".device.d/andaru-addon-proxy.conf"]
+		if dropIn.Content != "[Unit]\nWants=andaru-addon-proxy.service\n" {
+			t.Fatalf("%s drop-in = %q", dev, dropIn.Content)
+		}
+	}
+	env := byPath["/run/andaru-addons/proxy/andaru-addon-proxy.env"].Content
+	for _, want := range []string{
+		"ANDARU_PORT_HTTPS=fd@3,fd@4\n", "ANDARU_PORT_RTP=fd@5,fd@6\n", "ANDARU_PORT_RTP_10000=fd@5\n", "ANDARU_PORT_RTP_10001=fd@6\n",
+		"ANDARU_PORT_ADMIN=fd@7\n", "ANDARU_PORT_QUIC=fd@8,fd@9\n",
+	} {
+		if !strings.Contains(env, want) {
+			t.Errorf("env lacks %q:\n%s", want, env)
+		}
+	}
+	// The add-on's UDP ports may not send to the box, with the add-on's own exceptions.
+	nft := byPath[nftPath].Content
+	for _, want := range []string{
+		`meta skuid 0 udp sport { 443 } ct state new fib daddr type { local, broadcast, multicast } udp dport 53 accept comment "addon proxy ports"`,
+		`meta skuid 0 udp sport { 443 } ct state new fib daddr type { local, broadcast, multicast } udp dport { 5353 } accept comment "addon proxy ports"`,
+		`meta skuid 0 udp sport { 443 } ct state new fib daddr type { local, broadcast, multicast } reject comment "addon proxy ports"`,
+		`meta skuid 0 ip saddr 203.0.113.9 udp sport { 10000-10001 } ct state new fib daddr type { local, broadcast, multicast } reject comment "addon proxy ports"`,
+	} {
+		if !strings.Contains(nft, want) {
+			t.Errorf("nft lacks %s", want)
+		}
+	}
+	if strings.Contains(nft, "sport { 9443 }") || strings.Contains(nft, "ip6 saddr 2001:db8::5 udp") {
+		t.Error("a TCP port got a UDP rule")
+	}
+}
+
+func TestRenderAddonPortsRefused(t *testing.T) {
+	for _, tc := range []struct{ ports, code, path string }{
+		{`[{"name":"admin","protocol":"tcp","port":9443,"interfaces":["seg_gone"]}]`, "ADDON_PORT_UNAVAILABLE", "/addons/0/ports/0/interfaces/0"},
+		{`[{"name":"admin","protocol":"udp","port":9443,"interfaces":["seg_lan"]}]`, "ADDON_PORT_INVALID", "/addons/0/ports/0"},
+		{`[{"name":"wide","protocol":"tcp","port":1000,"lastPort":1256,"interfaces":["seg_lan"]}]`, "ADDON_PORT_INVALID", "/addons/0/ports/0"},
+	} {
+		res := portsFixture(t, tc.ports)
+		found := false
+		for _, f := range res.Findings {
+			found = found || f.Code == tc.code && f.Path == tc.path
+		}
+		if res.Realizable || !found {
+			t.Errorf("%s: findings %+v, want %s at %s", tc.ports, res.Findings, tc.code, tc.path)
+		}
+		for _, f := range res.Files {
+			if strings.HasPrefix(f.Path, "/run/systemd/system/andaru-addon-proxy") {
+				t.Errorf("%s: rendered %s", tc.ports, f.Path)
+			}
+		}
+	}
+}

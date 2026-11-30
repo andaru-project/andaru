@@ -16,6 +16,7 @@ const topUsage = `usage: andaru engine [OPTIONS]
        andaru ctl [--socket PATH] COMMAND [ARGUMENTS]
        andaru realize [--state-dir PATH] VERB [ARGUMENTS]
        andaru outbound [--bus-socket PATH] [--cache-dir PATH]
+       andaru addon-sockets UNIT... -- COMMAND [ARGUMENTS]
 `
 
 const topHelp = `Andaru is a Free Software firewall platform. The engine owns the saved
@@ -28,6 +29,8 @@ Commands:
   ctl       Read and change the configuration through the running engine
   realize   Privileged host steps the engine and systemd units run
   outbound  The unprivileged service that sends notifications and fetches lists
+  addon-sockets
+            Put an add-on's passed sockets in order and run its container
 
 Run 'andaru <command> --help' for the options of a command.
 `
@@ -149,6 +152,17 @@ Options:
   --cache-dir PATH   where sent job IDs and jobs waiting for a retry are kept
                      (default $CACHE_DIRECTORY, else /var/cache/andaru-outbound)
 `
+
+const addonSocketsUsage = "usage: andaru addon-sockets UNIT... -- COMMAND [ARGUMENTS]\n"
+
+const addonSocketsHelp = `Put the sockets systemd passed an add-on's service in the order of its socket
+units, then run COMMAND in its place. Each UNIT is a socket unit's
+FileDescriptorName; descriptors go by their unit's place among the UNITs and
+keep their order within a unit, from descriptor 3. systemd passes several
+units' descriptors in no fixed order; LISTEN_FDNAMES says which is which.
+An add-on's service runs it as the add-on's user.
+
+` + addonSocketsUsage
 
 const ctlUsage = "usage: andaru ctl [--socket PATH] COMMAND [ARGUMENTS]\n"
 

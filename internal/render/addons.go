@@ -360,6 +360,19 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 		}
 	}
 
+	// Ports: the descriptor map in the environment and in ports.json, beside the settings.
+	var socketUnits []addonSocketUnit
+	if len(a.Ports) > 0 {
+		units, problems := r.addonSocketUnits(idx, a, m)
+		for _, f := range problems {
+			r.find(f.Severity, f.Code, f.Path, f.Message)
+			unsafe = true
+		}
+		socketUnits = units
+		addonPortEnv(a, units, envMap)
+		settingsFiles = append(settingsFiles, renderedAddonSecret{hostPath: addonRuntimeDir + m.Slug + "/settings/ports.json", real: addonPortsJSON(units)})
+	}
+
 	// Defense-in-depth: never emit Quadlet or env files if any env value or CLI word contains NUL or newlines.
 	for _, k := range slices.Sorted(maps.Keys(envMap)) {
 		if hasUnsafeDirectiveChar(k) || hasUnsafeDirectiveChar(envMap[k]) {
@@ -439,14 +452,16 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	stateDir := cmp.Or(r.in.StateDir, "/var/lib/andaru")
 	safeModeNext := filepath.Join(stateDir, "safe-mode-next")
 
-	unitLines := []string{
-		"Description=Andaru Add-on: " + sanitizeUnitLine(m.Name),
-		"After=andaru-network-boot.service systemd-networkd.service andaru-engine.service",
+	conditions := []string{
 		"ConditionPathExists=!/run/andaru-boot/safe-mode",
 		"ConditionPathExists=!" + safeModeNext,
 		"ConditionPathExists=!/run/andaru-boot/addons-held",
 		"ConditionKernelCommandLine=!andaru.safe=1",
 	}
+	unitLines := append([]string{
+		"Description=Andaru Add-on: " + sanitizeUnitLine(m.Name),
+		"After=andaru-network-boot.service systemd-networkd.service andaru-engine.service",
+	}, conditions...)
 
 	// Mounts as Podman's -v and Quadlet's Volume= take them. Everything an add-on keeps is under its state directory.
 	var volumes []string
@@ -480,7 +495,8 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	}
 
 	if m.SystemAccess == nil {
-		r.file(addonServicePath(m.Slug), "0644", header.String()+addonRootlessUnit(m, unitLines, serviceLines, volumes, envPath, combinedExec, stopSec), sources)
+		r.renderAddonSockets(m, socketUnits, conditions, sources)
+		r.file(addonServicePath(m.Slug), "0644", header.String()+addonRootlessUnit(m, unitLines, serviceLines, volumes, envPath, combinedExec, stopSec, socketUnits), sources)
 		return
 	}
 
@@ -538,9 +554,23 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 // Podman, conmon and the container in this unit's cgroup, so no user manager or lingering is needed. The runtime
 // directory is fixed: Podman records it on first use. A stop runs podman stop, which gives the container its stop
 // timeout before killing it, and signals nothing else in the unit; the container's exit on SIGTERM is 143.
-func addonRootlessUnit(m *addon.Manifest, unitLines, serviceLines, volumes []string, envPath string, execArgs []string, stopSec int) string {
+// With ports, it requires its socket units, and andaru addon-sockets puts their descriptors in the order the
+// descriptor map numbers them, which systemd does not keep across units, before it runs Podman.
+func addonRootlessUnit(m *addon.Manifest, unitLines, serviceLines, volumes []string, envPath string, execArgs []string, stopSec int, sockets []addonSocketUnit) string {
 	user := addon.UserName(m.Slug)
-	// The ports of slice 2 go here: the add-on's socket units, in a fixed order, as Requires= and After= lines.
+	exec := "ExecStart=/usr/bin/podman "
+	var socketLines []string
+	if len(sockets) > 0 {
+		var names, fdNames []string
+		for _, u := range sockets {
+			names = append(names, u.unitName(m.Slug))
+			fdNames = append(fdNames, u.fdName())
+		}
+		list := strings.Join(names, " ")
+		unitLines = append(slices.Clone(unitLines), "Requires="+list, "After="+list)
+		socketLines = []string{"Sockets=" + list}
+		exec = "ExecStart=/usr/bin/andaru addon-sockets " + strings.Join(fdNames, " ") + " -- /usr/bin/podman "
+	}
 	argv := []string{"--cgroup-manager=cgroupfs", "run", "--rm", "--replace", "--name", user, "--cgroups=split", "--network=host",
 		"--cap-drop=all", "--security-opt=no-new-privileges", "--pull=never", "--log-driver=passthrough", "--sdnotify=conmon"}
 	for _, v := range volumes {
@@ -561,11 +591,11 @@ func addonRootlessUnit(m *addon.Manifest, unitLines, serviceLines, volumes []str
 		"Delegate=yes",
 		"RuntimeDirectory=" + user,
 		"Environment=XDG_RUNTIME_DIR=" + addon.RuntimeDir(m.Slug),
-		"ExecStart=/usr/bin/podman " + joinUnitWords(argv),
+		exec + joinUnitWords(argv),
 		fmt.Sprintf("ExecStop=/usr/bin/podman --cgroup-manager=cgroupfs stop --ignore --time=%d %s", stopSec, user),
 		"KillMode=mixed",
 		"SuccessExitStatus=143",
-	}, serviceLines...)
+	}, append(socketLines, serviceLines...)...)
 	return "# andaru-image: " + m.Runtime.Image + "\n" + ini(section{"Unit", unitLines}, section{"Service", service})
 }
 
