@@ -269,8 +269,8 @@ func (r Realizer) place(from, to []placed) error {
 		case err != nil || string(started) == addonSum(slug, to):
 		case addonReloads(slug, string(started), from, to):
 			// It may read the new files before it is reloaded (a crash restarts it): from now on a reload is due.
-			if !strings.HasPrefix(string(started), addonReloading) {
-				_ = writeAtomic(stamp, []byte(addonReloading+string(started)), 0o600)
+			if !strings.HasPrefix(string(started), addonReloading) && writeAtomic(stamp, []byte(addonReloading+string(started)), 0o600) != nil {
+				_ = os.Remove(stamp)
 			}
 		default:
 			_ = os.Remove(stamp)

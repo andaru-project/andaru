@@ -172,9 +172,11 @@ func addonSumOf(slug string, set []placed, noSettings bool) string {
 const addonReloading = "reloading "
 
 // addonReloads reports that slug's add-on takes to's files by a reload: its service reloads (ExecReload=), it last
-// started or reloaded on from's files, or is due a reload (started), and only its settings files differ.
+// started or reloaded on from's files, or is due a reload from them or from to's (started), and only its settings
+// files differ.
 func addonReloads(slug, started string, from, to []placed) bool {
-	if !strings.HasPrefix(started, addonReloading) && started != addonSum(slug, from) {
+	if ran, due := strings.CutPrefix(started, addonReloading); !due && ran != addonSum(slug, from) ||
+		due && ran != addonSum(slug, from) && ran != addonSum(slug, to) {
 		return false
 	}
 	if addonSumOf(slug, from, true) != addonSumOf(slug, to, true) {
@@ -186,8 +188,8 @@ func addonReloads(slug, started string, from, to []placed) bool {
 	})
 }
 
-// reloadAddon makes a running add-on take its new settings files, and starts none that is not running. It is the step
-// add-on scripts fill with their reload(ctx); until then the service's ExecReload= signals the container.
+// reloadAddon makes a running add-on take its new settings files, and does nothing to one that is not running. It is
+// the step add-on scripts fill with their reload(ctx); until then the service's ExecReload= signals the container.
 func (r Realizer) reloadAddon(ctx context.Context, slug string) error {
 	if _, err := r.Run(ctx, "/usr/bin/systemctl", "try-reload-or-restart", addonUnitName(slug)); err != nil {
 		return fmt.Errorf("reload add-on %s: %w", addonUnitName(slug), err)
@@ -298,7 +300,7 @@ func (r Realizer) stopAddon(ctx context.Context, slug string) error {
 // keeps the sockets its new file still names and closes the rest, under a service that never learns of it. Stopping
 // an add-on stops its socket units with it (PartOf=), and starting it starts them first (Requires= and After=).
 // An add-on whose settings alone changed, and that reloads them, is reloaded instead. A failed reload fails the apply;
-// one while restoring what ran before, or one after a reload that did not finish, restarts the add-on.
+// one back to the files the add-on ran before, as while restoring them, restarts it.
 func (r Realizer) addons(ctx context.Context, from, to []placed) error {
 	had, has := addonSlugs(from), addonSlugs(to)
 	if len(had) == 0 && len(has) == 0 {
@@ -322,9 +324,9 @@ func (r Realizer) addons(ctx context.Context, from, to []placed) error {
 		switch {
 		case err == nil && string(started) == addonSum(slug, to):
 		case err == nil && !held && addonReloads(slug, string(started), from, to):
-			// The apply's own reload may fail it; any other is the last chance before a restart.
-			first := string(started) == addonSum(slug, from) || string(started) == addonReloading+addonSum(slug, from)
-			restartOnFailure[slug] = r.restoring || !first
+			// The apply's own reload may fail it; one back to the files the add-on ran before is the last chance.
+			back := string(started) == addonReloading+addonSum(slug, to)
+			restartOnFailure[slug] = r.restoring || back
 			if !strings.HasPrefix(string(started), addonReloading) && writeAtomic(stamp, []byte(addonReloading+string(started)), 0o600) != nil {
 				delete(restartOnFailure, slug)
 				_ = os.Remove(stamp)
@@ -363,7 +365,17 @@ func (r Realizer) addons(ctx context.Context, from, to []placed) error {
 
 	// Safe mode or the settings hold keeps add-ons off: the changed ones stopped above and have no stamp, so
 	// ReleaseAddonsHold starts them once it clears.
-	if ReadSafeMode(r.Root, r.StateDir).Active || len(has) == 0 {
+	if len(has) == 0 {
+		return nil
+	}
+	if ReadSafeMode(r.Root, r.StateDir).Active {
+		// Held since the stops: the add-ons to reload stop too, as the changed ones did.
+		for slug := range restartOnFailure {
+			_ = os.Remove(r.Root + addonStampPath(slug))
+			if err := r.stopAddon(ctx, slug); err != nil {
+				return err
+			}
+		}
 		return nil
 	}
 

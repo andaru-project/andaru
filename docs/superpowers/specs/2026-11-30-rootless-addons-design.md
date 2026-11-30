@@ -227,7 +227,7 @@ manifest declares no reload command, and nothing is run in the container.
   container's main process, the scripts' `signal` action. The service's `ExecReload=` runs
   `podman --cgroup-manager=cgroupfs kill --signal=HUP andaru-addon-<slug>` as the add-on's user, as `ExecStop=` runs
   `podman stop`. Andaru runs `systemctl try-reload-or-restart`, which reloads a running add-on and leaves a stopped one
-  alone. A reload fails when the signal cannot be delivered. The add-on must reload on `SIGHUP`: one that dies of it
+  for the apply to start. A reload fails when the signal cannot be delivered. The add-on must reload on `SIGHUP`: one that dies of it
   fails the apply's verification instead. The script runtime replaces this one step, the reload itself; the rest of
   this section stays.
 - **On apply,** Andaru compares the add-on's files in the new generation with those it last started or reloaded it on.

@@ -69,8 +69,8 @@ func newReloadRealizer(t *testing.T) *reloadRealizer {
 	rr := &reloadRealizer{}
 	rr.Realizer = Realizer{
 		StateDir: dir, Root: root, Now: time.Now, VerifyWait: 250 * time.Millisecond, Poll: 25 * time.Millisecond, LockWait: time.Second,
-		Chown:     func(string, int, int) error { return nil },
-		fchown:    func(string, int, int) error { return nil },
+		Chown:  func(string, int, int) error { return nil },
+		fchown: func(string, int, int) error { return nil },
 		HealthGet: func(context.Context, string) (int, error) {
 			rr.mu.Lock()
 			defer rr.mu.Unlock()
@@ -184,17 +184,17 @@ func TestAddonSettingsRecreate(t *testing.T) {
 	}
 }
 
-// An add-on marked as reloading when Andaru stopped is reloaded again, and restarted if that fails.
-func TestAddonInterruptedReload(t *testing.T) {
+// A mark left from files that are neither those being replaced nor those coming, as after an interruption and a
+// fallback to another generation, restarts the add-on: it may run other units.
+func TestAddonStaleReloadMark(t *testing.T) {
 	rr := newReloadRealizer(t)
 	rr.apply(t, reloadGeneration(t, rr.StateDir, "[1]", "A=1\n", true), 0, false)
 	if err := os.WriteFile(rr.Root+addonStampPath("proxy"), []byte(addonReloading+"0123"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cmds := rr.apply(t, reloadGeneration(t, rr.StateDir, "[2]", "A=1\n", true), -1, false)
-	r := slices.Index(cmds, reloadCmd)
-	if r < 0 || count(cmds, reloadCmd) != 1 || !slices.Contains(cmds[r:], reloadStop) || !slices.Contains(cmds[r:], reloadStart) {
-		t.Fatalf("interrupted reload: %q", cmds)
+	cmds := rr.apply(t, reloadGeneration(t, rr.StateDir, "[2]", "A=1\n", true), 0, false)
+	if slices.Contains(cmds, reloadCmd) || !slices.Contains(cmds, reloadStop) {
+		t.Fatalf("stale mark: %q", cmds)
 	}
 }
 
@@ -252,7 +252,8 @@ func TestAddonReloadUndoneByRestart(t *testing.T) {
 	rr.mu.Lock()
 	cmds := slices.Clone(rr.cmds)
 	rr.mu.Unlock()
-	second := slices.Index(cmds, reloadCmd) + 1 + slices.Index(cmds[slices.Index(cmds, reloadCmd)+1:], reloadCmd)
+	first := slices.Index(cmds, reloadCmd)
+	second := first + 1 + slices.Index(cmds[first+1:], reloadCmd)
 	if count(cmds, reloadCmd) != 2 || !slices.Contains(cmds[second:], reloadStop) || !slices.Contains(cmds[second:], reloadStart) {
 		t.Fatalf("failed rollback reload: %q", cmds)
 	}
@@ -329,5 +330,23 @@ func TestAddonReloadDueOncePlaced(t *testing.T) {
 	cmds := rr.apply(t, reloadGeneration(t, rr.StateDir, "[2]", "A=1\n", true), 0, true)
 	if count(cmds, reloadCmd) != 1 || slices.Contains(cmds, reloadStop) {
 		t.Fatalf("rollback after placing: %q", cmds)
+	}
+}
+
+// A hold that begins during the apply stops the add-on it was going to reload, as it does the changed ones.
+func TestAddonHeldDuringTheApply(t *testing.T) {
+	rr := newReloadRealizer(t)
+	rr.apply(t, reloadGeneration(t, rr.StateDir, "[1]", "A=1\n", true), 0, false)
+	rr.Run = func(run func(context.Context, string, ...string) ([]byte, error)) func(context.Context, string, ...string) ([]byte, error) {
+		return func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if len(args) == 1 && args[0] == "daemon-reload" {
+				_ = os.WriteFile(filepath.Join(rr.StateDir, SafeModeNextFile), nil, 0o600)
+			}
+			return run(ctx, name, args...)
+		}
+	}(rr.Run)
+	cmds := rr.apply(t, reloadGeneration(t, rr.StateDir, "[2]", "A=1\n", true), 0, false)
+	if slices.Contains(cmds, reloadCmd) || !slices.Contains(cmds, reloadStop) {
+		t.Fatalf("held during the apply: %q", cmds)
 	}
 }
