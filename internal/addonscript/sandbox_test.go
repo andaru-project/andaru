@@ -21,14 +21,13 @@ func TestSandboxed(t *testing.T) {
 		if err := json.NewDecoder(stdin).Decode(&req); err != nil {
 			return err
 		}
-		a, err := Run(req, stderr)
-		if err != nil {
+		if strings.Contains(req.Files["scripts/a.star"], "fail") {
 			fmt.Fprintln(stderr, "Running as unit: run-u1.service")
-			fmt.Fprintln(stderr, err)
+			fmt.Fprintln(stderr, "scripts/a.star:1:23: no master")
 			fmt.Fprintln(stderr, "Finished with result: exit-code")
 			return errors.New("exit status 1")
 		}
-		return json.NewEncoder(stdout).Encode(a)
+		return json.NewEncoder(stdout).Encode(Answer{Actions: []Action{{Action: "signal", Name: "HUP"}}})
 	}
 	req := Request{Job: JobReload, Entry: "scripts/a.star", Files: map[string]string{"scripts/a.star": `def reload(ctx): return [signal("HUP")]`}}
 	a, err := Sandboxed(t.Context(), "proxy", req)
@@ -50,7 +49,7 @@ func TestSandboxed(t *testing.T) {
 func TestSandboxFailure(t *testing.T) {
 	for stderr, want := range map[string]string{
 		"Running as unit: run-u2.service\nFinished with result: oom-kill\nMain processes terminated with: code=killed/status=KILL\n": "ran out of memory",
-		"Running as unit: run-u2.service\nFinished with result: timeout\n":                                                       "timed out",
+		"Running as unit: run-u2.service\nFinished with result: timeout\n":                                                           "timed out",
 		"": "sandbox failed: exit status 1",
 	} {
 		if got := sandboxFailure(stderr, errors.New("exit status 1")); !strings.Contains(got, want) {

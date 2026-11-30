@@ -1,4 +1,4 @@
-package addonscript
+package interp
 
 import (
 	"encoding/json"
@@ -8,24 +8,25 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/addonscript"
 	"go.starlark.net/starlark"
 )
 
-func run(t *testing.T, job, src string, extra map[string]string) (Answer, error) {
+func run(t *testing.T, job, src string, extra map[string]string) (addonscript.Answer, error) {
 	t.Helper()
 	files := map[string]string{"scripts/main.star": src}
 	for k, v := range extra {
 		files[k] = v
 	}
-	req := Request{Job: job, Entry: "scripts/main.star", Files: files, Context: json.RawMessage(`{"settings": {"name": "web"}, "addon": {"slug": "proxy"}}`)}
-	if job == JobEvent {
+	req := addonscript.Request{Job: job, Entry: "scripts/main.star", Files: files, Context: json.RawMessage(`{"settings": {"name": "web"}, "addon": {"slug": "proxy"}}`)}
+	if job == addonscript.JobEvent {
 		req.Topic, req.Event = "certificate/renewed", json.RawMessage(`{"id": "crt_1"}`)
 	}
 	return Run(req, nil)
 }
 
 func TestRender(t *testing.T) {
-	a, err := run(t, JobRender, `
+	a, err := run(t, addonscript.JobRender, `
 load("lib.star", "line")
 def render(ctx):
     return {"files": {"app.cfg": line(ctx["settings"]["name"]) + data("words.txt")}, "errors": [{"path": "/name", "message": "too short"}]}
@@ -33,26 +34,26 @@ def render(ctx):
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Answer{Files: map[string]string{"app.cfg": "name web\nw\n"}, Errors: []FieldError{{Path: "/name", Message: "too short"}}}
+	want := addonscript.Answer{Files: map[string]string{"app.cfg": "name web\nw\n"}, Errors: []addonscript.FieldError{{Path: "/name", Message: "too short"}}}
 	if !reflect.DeepEqual(a, want) {
 		t.Fatalf("got %+v", a)
 	}
 }
 
 func TestHandlers(t *testing.T) {
-	a, err := run(t, JobEvent, `
+	a, err := run(t, addonscript.JobEvent, `
 def on_event(ctx, topic, event):
     return [socket("admin", "set ssl cert " + event["id"]), expect(contains="Success"), signal("HUP"), restart(), log(topic + " " + ctx["addon"]["slug"])]
 `, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Action{{Action: "socket", Name: "admin", Data: "set ssl cert crt_1"}, {Action: "expect", Contains: "Success"},
+	want := []addonscript.Action{{Action: "socket", Name: "admin", Data: "set ssl cert crt_1"}, {Action: "expect", Contains: "Success"},
 		{Action: "signal", Name: "HUP"}, {Action: "restart"}, {Action: "log", Message: "certificate/renewed proxy"}}
 	if !reflect.DeepEqual(a.Actions, want) {
 		t.Fatalf("got %+v", a.Actions)
 	}
-	a, err = run(t, JobReload, `def reload(ctx): return [socket(name="master", data="reload\n")]`, nil)
+	a, err = run(t, addonscript.JobReload, `def reload(ctx): return [socket(name="master", data="reload\n")]`, nil)
 	if err != nil || len(a.Actions) != 1 || a.Actions[0].Data != "reload\n" {
 		t.Fatalf("got %+v, %v", a, err)
 	}
@@ -62,26 +63,26 @@ def on_event(ctx, topic, event):
 // runs away.
 func TestRefusals(t *testing.T) {
 	for name, tc := range map[string]struct{ job, src, want string }{
-		"no open":            {JobRender, `def render(ctx): return open("/etc/passwd")`, "undefined: open"},
-		"load outside":       {JobRender, `load("../../etc/passwd", "x")`, "only files of the add-on's scripts/ directory load"},
-		"load absolute":      {JobRender, `load("/etc/x.star", "x")`, "only files of the add-on's scripts/ directory load"},
-		"load data":          {JobRender, `load("data/x.star", "x")`, "only files of the add-on's scripts/ directory load"},
-		"load self":          {JobRender, `load("main.star", "x")`, "loads itself"},
-		"data escape":        {JobRender, `def render(ctx): return data("../scripts/main.star")`, "no file"},
-		"steps":              {JobRender, "def render(ctx):\n  for i in range(1000000000): pass", "too many steps"},
-		"no function":        {JobReload, `x = 1`, "defines no function reload"},
-		"bad render":         {JobRender, `def render(ctx): return []`, "not a dict"},
-		"bad file name":      {JobRender, `def render(ctx): return {"files": {"../x": ""}}`, `file name "../x"`},
-		"bad error":          {JobRender, `def render(ctx): return {"errors": [{"path": "x", "message": "m"}]}`, "JSON Pointer"},
-		"forged action":      {JobReload, `def reload(ctx): return [{"action": "socket"}]`, "not an action"},
-		"fail":               {JobReload, `def reload(ctx): fail("broken")`, "broken"},
-		"no while":           {JobRender, "def render(ctx):\n  while True: pass", "does not support while loops"},
-		"no recursion":       {JobRender, "def f(): f()\ndef render(ctx): f()", "called recursively"},
-		"no global reassign": {JobRender, "x = 1\nx = 2", "cannot reassign global"},
+		"no open":            {addonscript.JobRender, `def render(ctx): return open("/etc/passwd")`, "undefined: open"},
+		"load outside":       {addonscript.JobRender, `load("../../etc/passwd", "x")`, "only files of the add-on's scripts/ directory load"},
+		"load absolute":      {addonscript.JobRender, `load("/etc/x.star", "x")`, "only files of the add-on's scripts/ directory load"},
+		"load data":          {addonscript.JobRender, `load("data/x.star", "x")`, "only files of the add-on's scripts/ directory load"},
+		"load self":          {addonscript.JobRender, `load("main.star", "x")`, "loads itself"},
+		"data escape":        {addonscript.JobRender, `def render(ctx): return data("../scripts/main.star")`, "no file"},
+		"steps":              {addonscript.JobRender, "def render(ctx):\n  for i in range(1000000000): pass", "too many steps"},
+		"no function":        {addonscript.JobReload, `x = 1`, "defines no function reload"},
+		"bad render":         {addonscript.JobRender, `def render(ctx): return []`, "not a dict"},
+		"bad file name":      {addonscript.JobRender, `def render(ctx): return {"files": {"../x": ""}}`, `file name "../x"`},
+		"bad error":          {addonscript.JobRender, `def render(ctx): return {"errors": [{"path": "x", "message": "m"}]}`, "JSON Pointer"},
+		"forged action":      {addonscript.JobReload, `def reload(ctx): return [{"action": "socket"}]`, "not an action"},
+		"fail":               {addonscript.JobReload, `def reload(ctx): fail("broken")`, "broken"},
+		"no while":           {addonscript.JobRender, "def render(ctx):\n  while True: pass", "does not support while loops"},
+		"no recursion":       {addonscript.JobRender, "def f(): f()\ndef render(ctx): f()", "called recursively"},
+		"no global reassign": {addonscript.JobRender, "x = 1\nx = 2", "cannot reassign global"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := run(t, tc.job, tc.src, nil)
-			var se *Error
+			var se *addonscript.Error
 			if !errors.As(err, &se) || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("got %v, want a script error with %q", err, tc.want)
 			}
@@ -90,7 +91,7 @@ func TestRefusals(t *testing.T) {
 }
 
 func TestOutputCap(t *testing.T) {
-	_, err := run(t, JobRender, `def render(ctx): return {"files": {"a": "x" * (16 * 1024 * 1024 + 1)}}`, nil)
+	_, err := run(t, addonscript.JobRender, `def render(ctx): return {"files": {"a": "x" * (16 * 1024 * 1024 + 1)}}`, nil)
 	if err == nil || !strings.Contains(err.Error(), "more than") {
 		t.Fatalf("got %v", err)
 	}

@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"github.com/andaru-project/andaru/internal/addonscript"
+	"github.com/andaru-project/andaru/internal/addonscript/interp"
 )
 
 func main() {
@@ -30,7 +31,7 @@ func run(stdin io.Reader, stdout, stderr io.Writer) error {
 	if err := json.Unmarshal(raw, &req); err != nil {
 		return fmt.Errorf("request: %w", err)
 	}
-	answer, err := addonscript.Run(req, stderr)
+	answer, err := interp.Run(req, stderr)
 	if err != nil {
 		return err
 	}

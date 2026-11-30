@@ -1,104 +1,41 @@
-// Package addonscript runs an add-on's Starlark scripts: render, which turns its settings into configuration files,
-// and the event and reload handlers, which return actions on the add-on's own runtime for Andaru to carry out. The
-// interpreter has no filesystem, network, clock or environment; Andaru runs it in a sandboxed helper process,
-// andaru-addon-script, never inside the engine.
-package addonscript
+// Package interp is the Starlark interpreter of add-on scripts. It has no filesystem, network, clock or environment.
+// Only andaru-addon-script, in its sandbox, and andaru-addon-lint link it; never the engine.
+package interp
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"strings"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/addon"
+	"github.com/andaru-project/andaru/internal/addonscript"
 	starjson "go.starlark.net/lib/json"
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
 	"go.starlark.net/syntax"
 )
 
-// Limits of one run: a render, a handler, or one test.
-const (
-	MaxSteps  = 100_000_000
-	Timeout   = 10 * time.Second
-	MaxOutput = 16 << 20 // files and actions together
-)
-
-// Jobs, and the function each one calls in its entry file.
-const (
-	JobRender = "render"
-	JobEvent  = "event"
-	JobReload = "reload"
-)
-
-var jobFunctions = map[string]string{JobRender: "render", JobEvent: "on_event", JobReload: "reload"}
-
-var (
-	// ScriptName is a file of an add-on's scripts/ directory, and DataName one of its data/ directory.
-	ScriptName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}\.star$`)
-	DataName   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
-	// FileName is a file render writes to the add-on's settings directory.
-	FileName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
-)
-
-// Request is one run: the job, the entry file that defines its function, the add-on's scripts/ and data/ files by
-// their paths in its catalog entry, and the job's inputs.
-type Request struct {
-	Job     string            `json:"job"`
-	Entry   string            `json:"entry"`
-	Files   map[string]string `json:"files"`
-	Context json.RawMessage   `json:"context"`
-	Topic   string            `json:"topic,omitempty"`
-	Event   json.RawMessage   `json:"event,omitempty"`
-}
-
-// FieldError is a render error at a settings path, a JSON Pointer below the add-on's settings.
-type FieldError struct {
-	Path    string `json:"path"`
-	Message string `json:"message"`
-}
-
-// Action is one step a handler asks Andaru to carry out on the add-on's own runtime.
-type Action struct {
-	Action   string `json:"action"` // socket, expect, signal, restart or log
-	Name     string `json:"name,omitempty"`
-	Data     string `json:"data,omitempty"`
-	Contains string `json:"contains,omitempty"`
-	Message  string `json:"message,omitempty"`
-}
-
-// Answer is what a run returns: render's files and errors, or a handler's actions.
-type Answer struct {
-	Files   map[string]string `json:"files,omitempty"`
-	Errors  []FieldError      `json:"errors,omitempty"`
-	Actions []Action          `json:"actions,omitempty"`
-}
-
-// Error is a script's failure: a Starlark error, the step limit or the timeout.
-type Error struct{ Msg string }
-
-func (e *Error) Error() string { return e.Msg }
-
 var fileOptions = &syntax.FileOptions{Set: true, TopLevelControl: true}
 
 // Run runs one job with the production limits. print() writes to out, which may be nil.
-func Run(req Request, out io.Writer) (Answer, error) {
-	fn, ok := jobFunctions[req.Job]
+func Run(req addonscript.Request, out io.Writer) (addonscript.Answer, error) {
+	fn, ok := addonscript.Functions[req.Job]
 	if !ok {
-		return Answer{}, fmt.Errorf("unknown job %q", req.Job)
+		return addonscript.Answer{}, fmt.Errorf("unknown job %q", req.Job)
 	}
 	var args starlark.Tuple
 	ctx, err := decodeJSON(req.Context)
 	if err != nil {
-		return Answer{}, fmt.Errorf("context: %w", err)
+		return addonscript.Answer{}, fmt.Errorf("context: %w", err)
 	}
 	args = append(args, ctx)
-	if req.Job == JobEvent {
+	if req.Job == addonscript.JobEvent {
 		event, err := decodeJSON(req.Event)
 		if err != nil {
-			return Answer{}, fmt.Errorf("event: %w", err)
+			return addonscript.Answer{}, fmt.Errorf("event: %w", err)
 		}
 		args = append(args, starlark.String(req.Topic), event)
 	}
@@ -106,27 +43,27 @@ func Run(req Request, out io.Writer) (Answer, error) {
 	defer in.stop()
 	globals, err := in.load(req.Entry)
 	if err != nil {
-		return Answer{}, scriptError(err)
+		return addonscript.Answer{}, scriptError(err)
 	}
 	f, ok := globals[fn].(starlark.Callable)
 	if !ok {
-		return Answer{}, &Error{Msg: fmt.Sprintf("%s defines no function %s", req.Entry, fn)}
+		return addonscript.Answer{}, &addonscript.Error{Msg: fmt.Sprintf("%s defines no function %s", req.Entry, fn)}
 	}
 	v, err := starlark.Call(in.thread, f, args, nil)
 	if err != nil {
-		return Answer{}, scriptError(err)
+		return addonscript.Answer{}, scriptError(err)
 	}
-	var a Answer
-	if req.Job == JobRender {
+	var a addonscript.Answer
+	if req.Job == addonscript.JobRender {
 		a, err = renderAnswer(v)
 	} else {
 		a.Actions, err = actionsOf(v)
 	}
 	if err != nil {
-		return Answer{}, &Error{Msg: fmt.Sprintf("%s: %s returned %v", req.Entry, fn, err)}
+		return addonscript.Answer{}, &addonscript.Error{Msg: fmt.Sprintf("%s: %s returned %v", req.Entry, fn, err)}
 	}
-	if size(a) > MaxOutput {
-		return Answer{}, &Error{Msg: fmt.Sprintf("%s: %s returned more than %d bytes", req.Entry, fn, MaxOutput)}
+	if size(a) > addonscript.MaxOutput {
+		return addonscript.Answer{}, &addonscript.Error{Msg: fmt.Sprintf("%s: %s returned more than %d bytes", req.Entry, fn, addonscript.MaxOutput)}
 	}
 	return a, nil
 }
@@ -186,8 +123,8 @@ func newInterp(files map[string]string, out io.Writer) *interp {
 			}
 		},
 	}
-	in.thread.SetMaxExecutionSteps(MaxSteps)
-	in.timer = time.AfterFunc(Timeout, func() { in.thread.Cancel(fmt.Sprintf("timed out after %s", Timeout)) })
+	in.thread.SetMaxExecutionSteps(addonscript.MaxSteps)
+	in.timer = time.AfterFunc(addonscript.Timeout, func() { in.thread.Cancel(fmt.Sprintf("timed out after %s", addonscript.Timeout)) })
 	return in
 }
 
@@ -195,7 +132,7 @@ func (in *interp) stop() { in.timer.Stop() }
 
 func (in *interp) load(path string) (starlark.StringDict, error) {
 	name, ok := strings.CutPrefix(path, "scripts/")
-	if !ok || !ScriptName.MatchString(name) {
+	if !ok || !addon.ScriptFileName.MatchString(name) {
 		return nil, fmt.Errorf("cannot load %q: only files of the add-on's scripts/ directory load", strings.TrimPrefix(path, "scripts/"))
 	}
 	if m, ok := in.modules[path]; ok {
@@ -223,7 +160,7 @@ func (in *interp) predeclared() starlark.StringDict {
 				return nil, err
 			}
 			text, ok := in.files["data/"+name]
-			if !ok || !DataName.MatchString(name) {
+			if !ok || !addon.DataFileName.MatchString(name) {
 				return nil, fmt.Errorf("data: no file %q in the add-on's data/ directory", name)
 			}
 			return starlark.String(text), nil
@@ -274,46 +211,46 @@ func scriptError(err error) error {
 				break
 			}
 		}
-		return &Error{Msg: msg}
+		return &addonscript.Error{Msg: msg}
 	}
-	return &Error{Msg: err.Error()}
+	return &addonscript.Error{Msg: err.Error()}
 }
 
-func renderAnswer(v starlark.Value) (Answer, error) {
+func renderAnswer(v starlark.Value) (addonscript.Answer, error) {
 	d, ok := v.(*starlark.Dict)
 	if !ok {
-		return Answer{}, fmt.Errorf("%s, not a dict", v.Type())
+		return addonscript.Answer{}, fmt.Errorf("%s, not a dict", v.Type())
 	}
-	a := Answer{Files: map[string]string{}}
+	a := addonscript.Answer{Files: map[string]string{}}
 	for _, item := range d.Items() {
 		switch key, _ := starlark.AsString(item[0]); key {
 		case "files":
 			files, ok := item[1].(*starlark.Dict)
 			if !ok {
-				return Answer{}, errors.New(`"files" that is not a dict`)
+				return addonscript.Answer{}, errors.New(`"files" that is not a dict`)
 			}
 			for _, f := range files.Items() {
 				name, ok1 := starlark.AsString(f[0])
 				text, ok2 := starlark.AsString(f[1])
 				if !ok1 || !ok2 {
-					return Answer{}, errors.New(`"files" that is not a dict of strings`)
+					return addonscript.Answer{}, errors.New(`"files" that is not a dict of strings`)
 				}
-				if !FileName.MatchString(name) {
-					return Answer{}, fmt.Errorf("file name %q (letters, digits, _, . and -, at most 64)", name)
+				if !addonscript.FileName.MatchString(name) {
+					return addonscript.Answer{}, fmt.Errorf("file name %q (letters, digits, _, . and -, at most 64)", name)
 				}
 				a.Files[name] = text
 			}
 		case "errors":
 			list, ok := item[1].(*starlark.List)
 			if !ok {
-				return Answer{}, errors.New(`"errors" that is not a list`)
+				return addonscript.Answer{}, errors.New(`"errors" that is not a list`)
 			}
 			for i := range list.Len() {
 				e, ok := list.Index(i).(*starlark.Dict)
 				if !ok {
-					return Answer{}, errors.New(`an error that is not a dict`)
+					return addonscript.Answer{}, errors.New(`an error that is not a dict`)
 				}
-				var fe FieldError
+				var fe addonscript.FieldError
 				for _, kv := range e.Items() {
 					k, _ := starlark.AsString(kv[0])
 					s, ok := starlark.AsString(kv[1])
@@ -323,22 +260,22 @@ func renderAnswer(v starlark.Value) (Answer, error) {
 					case k == "message" && ok:
 						fe.Message = s
 					default:
-						return Answer{}, fmt.Errorf("an error with %s", kv[0])
+						return addonscript.Answer{}, fmt.Errorf("an error with %s", kv[0])
 					}
 				}
 				if fe.Message == "" || fe.Path != "" && !strings.HasPrefix(fe.Path, "/") {
-					return Answer{}, errors.New(`an error without a "message", or whose "path" is not a JSON Pointer`)
+					return addonscript.Answer{}, errors.New(`an error without a "message", or whose "path" is not a JSON Pointer`)
 				}
 				a.Errors = append(a.Errors, fe)
 			}
 		default:
-			return Answer{}, fmt.Errorf("unknown key %s", item[0])
+			return addonscript.Answer{}, fmt.Errorf("unknown key %s", item[0])
 		}
 	}
 	return a, nil
 }
 
-func actionsOf(v starlark.Value) ([]Action, error) {
+func actionsOf(v starlark.Value) ([]addonscript.Action, error) {
 	if v == starlark.None {
 		return nil, nil
 	}
@@ -346,7 +283,7 @@ func actionsOf(v starlark.Value) ([]Action, error) {
 	if !ok {
 		return nil, fmt.Errorf("%s, not a list of actions", v.Type())
 	}
-	out := []Action{}
+	out := []addonscript.Action{}
 	for i := range list.Len() {
 		s, ok := list.Index(i).(*starlarkstruct.Struct)
 		if !ok || s.Constructor() != actionConstructor {
@@ -357,12 +294,12 @@ func actionsOf(v starlark.Value) ([]Action, error) {
 			str, _ := starlark.AsString(v)
 			return str
 		}
-		out = append(out, Action{Action: field("action"), Name: field("name"), Data: field("data"), Contains: field("contains"), Message: field("message")})
+		out = append(out, addonscript.Action{Action: field("action"), Name: field("name"), Data: field("data"), Contains: field("contains"), Message: field("message")})
 	}
 	return out, nil
 }
 
-func size(a Answer) int {
+func size(a addonscript.Answer) int {
 	n := 0
 	for k, v := range a.Files {
 		n += len(k) + len(v)
@@ -375,6 +312,3 @@ func size(a Answer) int {
 	}
 	return n
 }
-
-// MaxRequest bounds a request: the add-on's script and data files with the job's inputs.
-const MaxRequest = 32 << 20

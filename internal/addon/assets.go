@@ -320,3 +320,9 @@ func hasExternalRef(s string) bool {
 		rest = after
 	}
 }
+
+// ScriptFileName is a file of an add-on's scripts/ directory, and DataFileName one of its data/ directory.
+var (
+	ScriptFileName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}\.star$`)
+	DataFileName   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+)
