@@ -257,8 +257,9 @@ manifest declares no reload command, and nothing is run in the container.
 - **Ports:** the manifest declares none of its own and sets `userDefined: true`. The settings page lists the add-on's ports
   next to the frontends.
 - **Binds:** a frontend's `binds` becomes a list of the add-on's ports by name, in place of an address and port typed in.
-  A `reference` names only rows of a settings list, and the ports are not one, so a bind is a string with the port
-  name's pattern; render refuses a name that is not one of `ctx.ports`, at the bind's path. It writes
+  Each bind is a row with `port`, the port's name, and its `custom` options. A `reference` names only rows of a settings
+  list, and the ports are not one, so `port` is a string with the port name's pattern; render refuses a name that is
+  not one of `ctx.ports`, at the bind's `port`. It writes
   `bind fd@<n>`, or `quic+fd@<n>` for a UDP port, from the port's descriptors (`ctx.ports[].fd`, as
   `ANDARU_PORT_<NAME>`). A UDP port serves HTTP/3, on an `https` frontend only.
 - **QUIC:** the default configuration sets `tune.quic.socket-owner listener`, since an unprivileged HAProxy shares the

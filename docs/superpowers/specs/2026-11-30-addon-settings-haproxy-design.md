@@ -216,10 +216,14 @@ earlier "status per server" item.
 
 ## The HAProxy add-on
 
-It lives in `andaru-project/addons` as `haproxy/`. That directory holds the manifest, the i18n, the icon, a
-Containerfile and the generator's source. The repository's CI gains a job that builds the image for amd64 and arm64,
-signs it under `ghcr.io/andaru-project/addon-haproxy` and mirrors it to Quay, as Andaru's own images are. The
-manifest names the image by digest.
+It lives in `andaru-project/addons` as `haproxy/`: the manifest, its scripts and their data.
+
+The [add-on scripts design](2026-11-30-addon-scripts-design.md) replaced the image this section first planned: the
+add-on runs the official `haproxy:3.2` image, unmodified, rootless and with `settingsActivation: reload`
+([rootless add-ons](2026-11-30-rootless-addons-design.md), "HAProxy"), and its scripts render the configuration and
+handle reloads. Under "Image and process" below, steps 1, 2 and 4 and the recreation on a settings change no longer
+apply, nor do the image build, signing and mirroring, or the manifest's runtime and health below; step 3 is decided
+separately.
 
 ### Image and process
 
@@ -439,7 +443,9 @@ Certificates are chosen by SNI among those the frontend's binds name.
 An `https` frontend serves HTTP/3 on each UDP port among its binds:
 
 - `quic+fd@<n>` on the port's descriptors, with the same certificates, `alpn h3`;
-- an `alt-svc` header on its HTTP responses, naming each UDP port's number, so browsers move to HTTP/3.
+- an `alt-svc` header on its HTTP responses, so browsers move to HTTP/3. `alt-svc` names a port on the address the
+  client already reached, so it names only a UDP port that listens everywhere the frontend's TCP ports do (each place
+  they name is among its own); a UDP port that listens elsewhere still serves HTTP/3, unadvertised.
 
 QUIC needs a TLS library with full QUIC support. The official `haproxy:3.2` image has it: `haproxy -vv` lists `+QUIC` and
 `-QUIC_OPENSSL_COMPAT`, built with OpenSSL 3.5. The firewall rule for UDP on that port is the administrator's.
