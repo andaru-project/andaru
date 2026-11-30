@@ -479,7 +479,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	}
 
 	if m.SystemAccess == nil {
-		r.file(addonServicePath(m.Slug), "0644", header.String()+addonRootlessUnit(m, unitLines, serviceLines, volumes, envPath, combinedExec), sources)
+		r.file(addonServicePath(m.Slug), "0644", header.String()+addonRootlessUnit(m, unitLines, serviceLines, volumes, envPath, combinedExec, stopSec), sources)
 		return
 	}
 
@@ -535,8 +535,9 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 // addonRootlessUnit is the service of an add-on without system access: Podman runs as the add-on's user, which
 // container root maps to, with no capabilities. Delegate=yes with Podman's cgroupfs manager and --cgroups=split keeps
 // Podman, conmon and the container in this unit's cgroup, so no user manager or lingering is needed. The runtime
-// directory is fixed: Podman records it on first use. Podman exits 143 on the SIGTERM a stop sends.
-func addonRootlessUnit(m *addon.Manifest, unitLines, serviceLines, volumes []string, envPath string, execArgs []string) string {
+// directory is fixed: Podman records it on first use. A stop runs podman stop, which gives the container its stop
+// timeout before killing it, and signals nothing else in the unit; the container's exit on SIGTERM is 143.
+func addonRootlessUnit(m *addon.Manifest, unitLines, serviceLines, volumes []string, envPath string, execArgs []string, stopSec int) string {
 	user := "andaru-addon-" + m.Slug
 	// The ports of slice 2 go here: the add-on's socket units, in a fixed order, as Requires= and After= lines.
 	argv := []string{"--cgroup-manager=cgroupfs", "run", "--rm", "--replace", "--name", user, "--cgroups=split", "--network=host",
@@ -557,6 +558,8 @@ func addonRootlessUnit(m *addon.Manifest, unitLines, serviceLines, volumes []str
 		"RuntimeDirectory=" + user,
 		"Environment=XDG_RUNTIME_DIR=" + addon.RuntimeDir(m.Slug),
 		"ExecStart=/usr/bin/podman " + joinUnitWords(argv),
+		fmt.Sprintf("ExecStop=/usr/bin/podman --cgroup-manager=cgroupfs stop --ignore --time=%d %s", stopSec, user),
+		"KillMode=mixed",
 		"SuccessExitStatus=143",
 	}, serviceLines...)
 	return "# andaru-image: " + m.Runtime.Image + "\n" + ini(section{"Unit", unitLines}, section{"Service", service})

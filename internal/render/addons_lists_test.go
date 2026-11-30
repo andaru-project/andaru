@@ -138,9 +138,9 @@ func TestRenderAddonSettingsLists(t *testing.T) {
 	}
 	ctr := byPath["/run/systemd/system/andaru-addon-tailscale.service"].Content
 	for _, want := range []string{
-		`"-v" "/run/andaru-addons/tailscale/settings:/run/andaru/settings:ro,Z,U"`,
-		`"-v" "/run/andaru-addons/tailscale/certs:/run/andaru/certs:ro,Z,U"`,
-		`"--cap-drop=all"`,
+		" -v /run/andaru-addons/tailscale/settings:/run/andaru/settings:ro,Z,U ",
+		" -v /run/andaru-addons/tailscale/certs:/run/andaru/certs:ro,Z,U ",
+		" --cap-drop=all ",
 	} {
 		if !strings.Contains(ctr, want) {
 			t.Errorf("container lacks %q:\n%s", want, ctr)
