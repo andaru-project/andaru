@@ -588,8 +588,14 @@ it('uninstalls with the settings choice the administrator makes', async () => {
   });
   renderDetail();
 
+  // A choice made and cancelled is not carried into the next opening.
   await userEvent.click(await screen.findByRole('button', { name: 'Uninstall' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Uninstall Sample Add-on' });
+  let dialog = await screen.findByRole('dialog', { name: 'Uninstall Sample Add-on' });
+  await userEvent.click(within(dialog).getByRole('radio', { name: /Keep settings/ }));
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Uninstall' }));
+  dialog = await screen.findByRole('dialog', { name: 'Uninstall Sample Add-on' });
+  expect(within(dialog).getByRole('radio', { name: /Keep settings/ })).not.toBeChecked();
   const confirm = within(dialog).getByRole('button', { name: 'Uninstall' });
   expect(confirm).toBeDisabled();
   await userEvent.click(within(dialog).getByRole('radio', { name: /Delete settings/ }));

@@ -5,6 +5,7 @@ package config
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -45,8 +46,8 @@ func TestAddonUninstallKeepsOrDeletesSettings(t *testing.T) {
 			return err
 		}
 		changes, err := ObjectChange("delete", "addons", id, &view.Version, nil)
-		if err == nil && keep {
-			changes, err = changes.KeepAddonSettings()
+		if err == nil {
+			changes, err = changes.UninstallAddon(map[bool]string{true: "keep", false: "delete"}[keep])
 		}
 		if err == nil {
 			_, err = store.Save(ctx, actor, changes)
@@ -66,6 +67,11 @@ func TestAddonUninstallKeepsOrDeletesSettings(t *testing.T) {
 	}
 
 	install()
+	// A pin that no longer loads, under a catalog that dropped the add-on, does not stop keeping its settings.
+	if err := os.RemoveAll(addon.PinDir(store.StateDir())); err != nil {
+		t.Fatal(err)
+	}
+	source.Store(addon.EmptyCatalog())
 	if err := uninstall(true); err != nil {
 		t.Fatalf("uninstall keeping settings: %v", err)
 	}
@@ -113,7 +119,11 @@ func TestAddonUninstallKeepsOrDeletesSettings(t *testing.T) {
 		}
 	}
 
-	// A kept entry cannot be enabled while not installed, and holds no zone it refers to.
+	// A kept entry is saved again with no manifest to check it against, but cannot be enabled while not installed, and
+	// holds no zone it refers to.
+	if err := replace(`{"id":"` + id + `","installed":false,"enabled":false,"settings":{"hostname":"gw","fallbackZone":"` + fbZone + `","authKey":{"secret":"auth_key"}}}`); err != nil {
+		t.Fatalf("save a kept entry the catalog does not list: %v", err)
+	}
 	if err := replace(`{"id":"` + id + `","installed":false,"enabled":true}`); err == nil || !strings.Contains(err.Error(), "VALIDATION_FAILED") {
 		t.Fatalf("enabled while not installed: %v", err)
 	}
@@ -124,7 +134,7 @@ func TestAddonUninstallKeepsOrDeletesSettings(t *testing.T) {
 	// Installing again under a newer manifest validates the kept settings against it: the deleted zone is refused.
 	source.Store(catalogWithVersion(t, "2.0.0"))
 	reinstall := func(settings string) error {
-		return replace(`{"id":"` + id + `","enabled":true,"settings":` + settings + `,"interfaces":[{"name":"tailscale0","zone":"` + tsZone + `"}]}`)
+		return replace(`{"id":"` + id + `","installed":true,"enabled":true,"settings":` + settings + `,"interfaces":[{"name":"tailscale0","zone":"` + tsZone + `"}]}`)
 	}
 	err = reinstall(`{"hostname":"gw","fallbackZone":"` + fbZone + `","authKey":{"secret":"auth_key"}}`)
 	var f *Fault
@@ -162,8 +172,17 @@ func TestAddonUninstallKeepsOrDeletesSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Keep applies to one add-on delete only.
-	if _, err := (Changes{Operations: []Operation{{Op: "delete", Collection: "zones", ID: tsZone}}}).KeepAddonSettings(); err == nil {
+	// The choice applies to one add-on delete only, and has no default.
+	if _, err := (Changes{Operations: []Operation{{Op: "delete", Collection: "zones", ID: tsZone}}}).UninstallAddon("keep"); err == nil {
 		t.Fatal("keep on another collection")
+	}
+	if _, err := (Changes{Operations: []Operation{{Op: "delete", Collection: "addons", ID: id}}}).UninstallAddon(""); err == nil {
+		t.Fatal("no choice accepted")
+	}
+
+	// An add-on is created installed: a kept entry comes only from an uninstall.
+	created := `{"id":"` + id + `","enabled":false,"installed":false,"settings":{"authKey":{"secret":"auth_key","set":"x","expectedVersion":"0"}}}`
+	if _, err := store.Save(ctx, actor, Changes{Operations: []Operation{{Op: "create", Collection: "addons", Value: json.RawMessage(created)}}}); err == nil || !strings.Contains(err.Error(), "VALIDATION_FAILED") {
+		t.Fatalf("create not installed: %v", err)
 	}
 }

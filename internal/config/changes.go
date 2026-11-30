@@ -35,7 +35,7 @@ type Changes struct {
 	assigned map[int]string
 	// addonUpdate is the digest of the catalog entry the batch's add-on replace moves to (UpdateAddon).
 	addonUpdate string
-	// keepAddon turns the batch's add-on delete into an uninstall that keeps the settings (KeepAddonSettings).
+	// keepAddon turns the batch's add-on delete into an uninstall that keeps the settings (UninstallAddon).
 	keepAddon bool
 }
 type Current struct {
@@ -152,13 +152,16 @@ func (c Changes) UpdateAddon(digest string) (Changes, error) {
 	return c, nil
 }
 
-// KeepAddonSettings makes the add-on delete of a one-delete batch an uninstall that keeps the entry, not installed
-// and disabled, with its settings and its addon:<id> secret scope.
-func (c Changes) KeepAddonSettings() (Changes, error) {
+// UninstallAddon is the choice of a one-delete batch that uninstalls an add-on: settings "delete" removes the entry and
+// its addon:<id> secret scope; "keep" keeps both, the entry not installed and disabled. There is no default.
+func (c Changes) UninstallAddon(settings string) (Changes, error) {
 	if len(c.Operations) != 1 || c.Operations[0].Op != "delete" || c.Operations[0].Collection != "addons" {
-		return c, fault("INVALID_REQUEST", "", "Keeping settings applies to uninstalling one add-on.")
+		return c, fault("INVALID_REQUEST", "", "settings applies to uninstalling one add-on.")
 	}
-	c.keepAddon = true
+	if settings != "keep" && settings != "delete" {
+		return c, fault("INVALID_REQUEST", "", "Choose settings=keep to keep the add-on's settings, or settings=delete to delete them.")
+	}
+	c.keepAddon = settings == "keep"
 	return c, nil
 }
 func (c Changes) path(i int, relative string, value bool) string {
@@ -389,14 +392,18 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 	}
 	before := objects(&current.Config)
 	// An uninstall that keeps the settings replaces the entry with itself, not installed and disabled.
-	if a, ok := before[objectKey{"addons", input.Operations[0].ID}].(*addonConfig); ok && input.keepAddon {
-		kept, no := *a, false
-		kept.Installed, kept.Enabled = &no, false
+	if input.keepAddon {
+		a, ok := before[objectKey{"addons", input.Operations[0].ID}].(*addonConfig)
+		if !ok {
+			return empty, fault("NOT_FOUND", "/id", "Object does not exist.")
+		}
+		kept := *a
+		kept.Installed, kept.Enabled = new(false), false
 		raw, e := json.Marshal(kept)
 		if e != nil {
 			return empty, e
 		}
-		input.Operations = []Operation{input.Operations[0]}
+		input.Operations = []Operation{input.Operations[0]} // a copy: the caller's batch stays a delete
 		input.Operations[0].Op, input.Operations[0].Value = "replace", raw
 	}
 	values := make([]map[string]any, len(input.Operations))
@@ -563,6 +570,10 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 				id, ok := value["id"].(string)
 				if !ok || !addon.ValidID(id) {
 					pick(fault("VALIDATION_FAILED", input.path(i, "/id", true), "Add-on create requires a valid catalog id."), i)
+					continue
+				}
+				if value["installed"] == false {
+					pick(fault("VALIDATION_FAILED", input.path(i, "/installed", true), "An add-on is created installed."), i)
 					continue
 				}
 				key := objectKey{op.Collection, id}

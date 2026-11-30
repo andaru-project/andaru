@@ -146,7 +146,9 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
       await api.deleteAddonConfig(uninstallTarget.item.id, uninstallTarget.version, settings);
       const removedName = uninstallTarget.item.name;
       setUninstallTarget(null);
-      setActionNotice(`Uninstalled ${removedName} and ${settings === 'keep' ? 'kept' : 'deleted'} its settings. Open Review and apply to stop and remove it.`);
+      setActionNotice(uninstallTarget.item.settingsKept
+        ? `Deleted the kept settings of ${removedName}.`
+        : `Uninstalled ${removedName} and ${settings === 'keep' ? 'kept' : 'deleted'} its settings. Open Review and apply to stop and remove it.`);
       onSaved();
       await resource.reload();
     } catch (err) {
@@ -311,6 +313,11 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                             Uninstall
                           </Button>
                         )}
+                        {item.settingsKept && canWriteConfig && canReadConfig && (
+                          <Button size="xs" variant="subtle" color="red" loading={busy} onClick={() => void openUninstall(item)}>
+                            Delete settings
+                          </Button>
+                        )}
                       </Group>
                     </Group>
                   </Stack>
@@ -324,6 +331,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
       <UninstallAddonModal
         opened={uninstallTarget !== null}
         name={uninstallTarget?.item.name ?? ''}
+        settingsKept={uninstallTarget?.item.settingsKept}
         loading={uninstalling}
         onClose={() => setUninstallTarget(null)}
         onConfirm={(settings) => void confirmUninstall(settings)}
