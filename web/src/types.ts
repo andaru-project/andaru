@@ -1816,6 +1816,9 @@ export interface AddonSummary {
   installed: boolean;
   // settingsKept is an add-on uninstalled with its settings kept: installing it again starts from them.
   settingsKept?: boolean;
+  // notInCatalog is a saved add-on the catalog no longer lists. One with no manifest left has no slug: only its ID,
+  // as its name, and its saved entry.
+  notInCatalog?: boolean;
   hasWebUI: boolean;
   hasChangelog: boolean;
   hasIcon: boolean;

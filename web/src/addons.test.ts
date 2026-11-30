@@ -3,6 +3,7 @@ import {
   buildSettingsPayload,
   deprecationLabel,
   errorsFollowingRows,
+  followRenamedRows,
   isNewErrors,
   initialPropertyDraft,
   newRowDraft,
@@ -136,4 +137,48 @@ it('offers no key of a list its condition hides, since the engine drops that lis
   expect(referenceOptions(props[2], props, draft.values)).toEqual(['a']);
   draft.values.pooled = false;
   expect(referenceOptions(props[2], props, draft.values)).toEqual([]);
+});
+
+it('sends an emptied list that has a default as empty, not left out for the engine to fill', () => {
+  const props = [{ name: 'ports', type: 'object-list' as const, key: 'name', default: [{ name: 'http' }], title: 'Ports', items: [{ name: 'name', type: 'string' as const, title: 'Name' }] }];
+  const draft = initialPropertyDraft(props, { ports: [{ name: 'https' }] });
+  draft.values.ports = [];
+  expect(buildSettingsPayload(props, draft).settings).toEqual({ ports: [] });
+});
+
+it('moves every reference to a renamed row: in other lists, nested lists, unsaved rows, and where-filtered ones', () => {
+  const props = structuredClone(listProperties);
+  // A reference two levels down: a frontend's bind names a backend.
+  props[0].items?.find((item) => item.name === 'binds')?.items?.push({ name: 'backend', type: 'reference', list: '/backends', title: 'Backend' });
+  const settings = structuredClone(listSettings);
+  (settings.frontends as Array<{ binds?: Array<Record<string, unknown>> }>)[0].binds![0].backend = 'app';
+  const before = initialPropertyDraft(props, settings).values;
+  // An unsaved rule that names the frontend about to be renamed.
+  const unsaved = newRowDraft(props[1].items ?? []);
+  unsaved.values = { ...unsaved.values, name: 'new', frontend: 'web' };
+  before.httpRules = [...rowsOf(before, 'httpRules'), unsaved];
+
+  const rename = (values: Record<string, unknown>, list: string, from: string, to: string) => {
+    const rows = rowsOf(values, list);
+    const index = rows.findIndex((row) => row.values.name === from);
+    return { ...values, [list]: rows.with(index, { ...rows[index], values: { ...rows[index].values, name: to } }) };
+  };
+  let after = followRenamedRows(props, before, rename(before, 'backends', 'app', 'web-app'));
+  after = followRenamedRows(props, after, rename(after, 'frontends', 'web', 'public'));
+  const sent = buildSettingsPayload(props, { ...initialPropertyDraft(props, undefined), values: after }).settings!;
+  const frontends = sent.frontends as Array<Record<string, unknown>>;
+  expect(frontends[0]).toMatchObject({ name: 'public', defaultBackend: 'web-app', binds: [{ name: 'all', backend: 'web-app' }] });
+  expect(sent.httpRules).toEqual([{ name: 'api', frontend: 'public', fetch: ['path_beg'] }, { name: 'new', frontend: 'public' }]);
+});
+
+it('leaves references alone when the old key stays on another row, or the new key is empty', () => {
+  const before = initialPropertyDraft(listProperties, structuredClone(listSettings)).values;
+  const backends = rowsOf(before, 'backends');
+  const duplicate = { ...backends[1], values: { ...backends[1].values, name: 'app' } };
+  const renamed = { ...before, backends: [{ ...backends[0], values: { ...backends[0].values, name: 'other' } }, duplicate] };
+  const defaultBackend = (values: Record<string, unknown>) => rowsOf(values, 'frontends')[0].values.defaultBackend;
+  expect(defaultBackend(followRenamedRows(listProperties, before, renamed))).toBe('app');
+  const cleared = { ...before, backends: [{ ...backends[0], values: { ...backends[0].values, name: '' } }, backends[1]] };
+  expect(defaultBackend(followRenamedRows(listProperties, before, cleared))).toBe('app');
+  expect(followRenamedRows(listProperties, before, before)).toBe(before);
 });

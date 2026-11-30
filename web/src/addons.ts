@@ -181,6 +181,45 @@ export function referenceOptions(
   return [...new Set(keys)];
 }
 
+// followRenamedRows is after with every reference to a row whose key changed since before moved to its new key: in
+// every list, nested and unsaved rows too. A key another row still holds, or a key cleared, moves nothing.
+export function followRenamedRows(
+  properties: AddonProperty[],
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+): Record<string, unknown> {
+  const renames = new Map<string, Map<string, string>>();
+  for (const list of properties) {
+    const key = list.key;
+    const old = before[list.name];
+    const next = after[list.name];
+    if (list.type !== 'object-list' || !key || old === next || !Array.isArray(old) || !Array.isArray(next)) continue;
+    const keys = new Set((next as AddonRowDraft[]).map((row) => row.values[key]));
+    const moves = new Map<string, string>();
+    for (const row of next as AddonRowDraft[]) {
+      const from = (old as AddonRowDraft[]).find((r) => r.id === row.id)?.values[key];
+      const to = row.values[key];
+      if (typeof from === 'string' && from && typeof to === 'string' && to && from !== to && !keys.has(from)) moves.set(from, to);
+    }
+    if (moves.size > 0) renames.set(`/${list.name}`, moves);
+  }
+  if (renames.size === 0) return after;
+  const follow = (props: AddonProperty[], values: Record<string, unknown>): Record<string, unknown> => {
+    const out = { ...values };
+    for (const prop of props) {
+      const value = values[prop.name];
+      if (prop.type === 'reference' && typeof value === 'string') {
+        const to = renames.get(prop.list ?? '')?.get(value);
+        if (to !== undefined) out[prop.name] = to;
+      } else if (prop.type === 'object-list' && Array.isArray(value)) {
+        out[prop.name] = (value as AddonRowDraft[]).map((row) => ({ ...row, values: follow(prop.items ?? [], row.values) }));
+      }
+    }
+    return out;
+  };
+  return follow(properties, after);
+}
+
 // hasErrorWithin reports whether an error sits at path or anywhere under it.
 export function hasErrorWithin(errors: Map<string, string>, path: string): boolean {
   for (const key of errors.keys()) {
@@ -334,7 +373,8 @@ function payloadValues(
       }
       case 'object-list': {
         const rows = Array.isArray(values[prop.name]) ? (values[prop.name] as AddonRowDraft[]) : [];
-        if (rows.length > 0 || prop.required) {
+        // As an emptied enum: left out, the engine would fill a list that has a default back in.
+        if (rows.length > 0 || prop.required || prop.default !== undefined) {
           settings[prop.name] = rows.map((row, index) => payloadValues(prop.items ?? [], row.values, undefined, `${at}/${index}`, clientErrors));
         }
         break;

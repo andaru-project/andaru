@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -147,7 +148,11 @@ type addonSummary struct {
 	CatalogImageTag string            `json:"catalogImageTag"`
 	Installed       bool              `json:"installed"`
 	// SettingsKept is an add-on uninstalled with its settings kept: installing it again starts from them.
-	SettingsKept       bool             `json:"settingsKept,omitempty"`
+	SettingsKept bool `json:"settingsKept,omitempty"`
+	// NotInCatalog is a saved add-on the live catalog no longer lists. An installed one lists with its pinned
+	// manifest; one with no manifest to list (kept settings, or a pin that does not load) has only its ID, as name, and
+	// no slug.
+	NotInCatalog       bool             `json:"notInCatalog,omitempty"`
 	HasWebUI           bool             `json:"hasWebUI"`
 	HasChangelog       bool             `json:"hasChangelog"`
 	HasIcon            bool             `json:"hasIcon"`
@@ -552,6 +557,7 @@ func (a *addonsAPI) buildSummary(
 ) addonSummary {
 	saved, present := savedMap[m.ID]
 	_, installed := savedInstalled(savedMap, m.ID)
+	_, listed := live.ByID(m.ID)
 	s := addonSummary{
 		ID:                 m.ID,
 		Slug:               m.Slug,
@@ -563,6 +569,7 @@ func (a *addonsAPI) buildSummary(
 		CatalogImageTag:    m.Runtime.ImageTag,
 		Installed:          installed,
 		SettingsKept:       present && !installed,
+		NotInCatalog:       !listed,
 		HasWebUI:           m.WebUI != nil,
 		HasChangelog:       m.HasChangelog(),
 		HasIcon:            m.Icon() != nil,
@@ -668,6 +675,26 @@ func (a *addonsAPI) handleList(w http.ResponseWriter, r *http.Request, cat, live
 	if cat != nil {
 		for _, m := range cat.All() {
 			items = append(items, a.buildSummary(r.Context(), m, live, cat.PinUnavailable(m.ID), false, canReadConfig, savedMap, snap, appliedImages, safeMode))
+		}
+	}
+	// A saved entry with no manifest at all still lists, to configuration readers, so it can be uninstalled or its
+	// kept settings deleted.
+	if canReadConfig {
+		for _, id := range slices.Sorted(maps.Keys(savedMap)) {
+			if _, ok := cat.ByID(id); ok {
+				continue
+			}
+			saved := savedMap[id]
+			_, installed := savedInstalled(savedMap, id)
+			items = append(items, addonSummary{
+				ID:           id,
+				Name:         id,
+				Installed:    installed,
+				SettingsKept: !installed,
+				NotInCatalog: true,
+				Runtime:      addonRuntimeView{ActiveState: "not-applied", Health: "none"},
+				Saved:        &saved,
+			})
 		}
 	}
 	writeJSON(w, r, http.StatusOK, addonListResponse{Items: items, SafeMode: safeMode})

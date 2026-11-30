@@ -694,3 +694,40 @@ func TestAddonsAPIKeptSettings(t *testing.T) {
 		t.Fatalf("unstage the image of a kept add-on: %d %s %q", rec.Code, rec.Body, runner.calls)
 	}
 }
+
+// A saved entry the catalog no longer lists still lists, marked: an installed one with its pinned manifest, a kept one
+// from its saved entry alone, and only to configuration readers.
+func TestAddonsAPINotInCatalog(t *testing.T) {
+	pinned := testAPIAddonCatalog(t)
+	saved := []byte(`{"schemaVersion":4,"addons":[{"id":"org.andaru.sample","enabled":true},{"id":"org.andaru.gone","enabled":false,"installed":false,"settings":{"host":"gone.lan"}}]}`)
+	api := newAddonsAPI(addon.NewCatalogSource(addon.EmptyCatalog()), fakeSnapshotStore{raw: saved, pinned: pinned}, "", t.TempDir(), nil, &fakeAddonRunner{}, nil)
+	list := func(caps ...authz.Capability) []addonSummary {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		api.ServeHTTP(rec, withActor(httptest.NewRequest(http.MethodGet, "/api/v1/addons", nil), caps...))
+		var body addonListResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); rec.Code != http.StatusOK || err != nil {
+			t.Fatalf("GET: %d %s", rec.Code, rec.Body)
+		}
+		return body.Items
+	}
+	items := list(authz.AddonsRead, authz.ConfigurationRead)
+	if len(items) != 2 {
+		t.Fatalf("items: %+v", items)
+	}
+	if s := items[0]; s.ID != "org.andaru.sample" || s.Slug != "sample" || !s.Installed || !s.NotInCatalog {
+		t.Fatalf("installed add-on the catalog dropped: %+v", s)
+	}
+	if s := items[1]; s.ID != "org.andaru.gone" || s.Name != "org.andaru.gone" || s.Slug != "" || s.Installed || !s.SettingsKept || !s.NotInCatalog || s.Saved == nil || s.Saved.Settings["host"] != "gone.lan" {
+		t.Fatalf("kept add-on the catalog dropped: %+v", s)
+	}
+	if items := list(authz.AddonsRead); len(items) != 1 || items[0].Saved != nil {
+		t.Fatalf("without configuration.read: %+v", items)
+	}
+
+	// One the catalog lists is not marked.
+	api = newAddonsAPI(addon.NewCatalogSource(pinned), fakeSnapshotStore{raw: saved, pinned: pinned}, "", t.TempDir(), nil, &fakeAddonRunner{}, nil)
+	if items := list(authz.AddonsRead, authz.ConfigurationRead); items[0].NotInCatalog {
+		t.Fatalf("listed add-on marked: %+v", items[0])
+	}
+}
