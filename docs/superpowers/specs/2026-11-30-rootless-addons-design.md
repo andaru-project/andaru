@@ -31,8 +31,11 @@ Each add-on gets a host user, `andaru-addon-<slug>`, with a fixed home and a ran
 - The home is the add-on's state directory, `/var/lib/andaru-addons/<slug>`: its storage and its user's images. Add-ons with
   system access keep their storage there too. Staging an image creates the user; removing an add-on's last staged image
   removes its state and its user.
-- Root never works by path inside the user's directories: it uses an `os.Root` on each, so a symlink the user puts there
-  is never followed out of it. An add-on's start stamp lives beside its runtime directory, not in it.
+- Inside the user's directories, the realizer works only through an `os.Root` on each, so a symlink the user puts there
+  is never followed out of it, and it hands over only what it owns, never a hard link. The paths it still uses directly
+  are safe because root owns their parents: the home and runtime directory themselves (staging creates them), and
+  removing them (`os.RemoveAll` unlinks symlinks rather than following them). An add-on's start stamp lives beside
+  its runtime directory, not in it.
 
 ### Units
 
@@ -79,6 +82,8 @@ systemd units per add-on into the generation, in place of today's `.container` f
   - **Stopping** (lab, slice 1): `ExecStop=` runs `podman stop --time=<stopTimeoutSeconds>` with `KillMode=mixed`. With
     the default `KillMode=control-group`, systemd sends SIGTERM to Podman's own helpers too, and a container whose
     process 1 ignores SIGTERM ran into the unit's stop timeout and was left `failed`.
+  - **Readiness** (lab, slice 1): `Type=notify` with `NotifyAccess=all` and `podman run --sdnotify=conmon`, so the
+    unit turns active only once the container has started. A plain `Type=simple` unit was active as soon as Podman forked.
   - **No `healthCmd`:** `podman exec` from outside the unit cannot join its delegated cgroup, and Podman's health timers
     need a user manager. A rootless add-on's health check is an internal HTTP endpoint.
 
@@ -113,10 +118,12 @@ user) shows up on the host as a subordinate UID.
 
 - **Allowed:** connections from the add-on to destinations off the box.
 - **Refused:** connections to the box's own addresses, loopback, broadcast and multicast (the box hears those too),
-  except DNS (port 53, as the box is the add-on's resolver), the add-on's own endpoints, and the ports the manifest
+  except DNS (port 53, as the box is the add-on's resolver), the add-on's own endpoints on loopback, and the ports the manifest
   declares in `runtime.hostAccess` (`[{"protocol": "tcp", "port": 8443}]`). For example, an add-on that proxies the web
   UI declares that. An add-on that needs discovery on the LAN (mDNS, SSDP) declares those ports too.
 - **Privileged ports:** until slice 2 binds them from the host, a rootless add-on may not listen below port 1024.
+- **No filter, no add-on:** without a management segment Andaru renders no packet filter, so a rootless add-on then
+  does not render either (`MANAGEMENT_REQUIRED`).
 - **Not touched:** Unix sockets, such as the event bus. Those pass through file permissions.
 - **Inherited UDP sockets:** root creates these, so their traffic carries root's UID and the `skuid` rules don't match it. An
   add-on could otherwise send datagrams through its own UDP port to a service on the box. So Andaru also refuses output from
