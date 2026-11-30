@@ -1750,9 +1750,29 @@ export interface AddonManifest {
   interfaces?: AddonInterfaceSpec[];
   storage?: AddonStorageSpec[];
   endpoints?: AddonEndpointSpec[];
+  // ports are bound by the firewall and handed to the add-on: the ones it always serves, and whether more may be added.
+  ports?: AddonPortsSpec;
   bus?: AddonBusSpec;
   logs?: AddonLogSpec[];
   webui?: AddonWebUISpec;
+}
+
+export interface AddonPortSpec {
+  name: string;
+  protocol: 'tcp' | 'udp';
+  port: number;
+  lastPort?: number;
+}
+
+export interface AddonPortsSpec {
+  fixed?: AddonPortSpec[];
+  userDefined?: boolean;
+}
+
+// AddonSavedPort is a port, or a range, and where it listens: interfaces (segment and WireGuard IDs) or addresses.
+export interface AddonSavedPort extends AddonPortSpec {
+  interfaces?: string[];
+  addresses?: string[];
 }
 
 export type AddonBusGrantDecision = 'granted' | 'denied';
@@ -1775,6 +1795,7 @@ export interface AddonSavedEntry {
   settings?: Record<string, unknown>;
   interfaces?: AddonSavedInterface[];
   busGrants?: AddonSavedBusGrants;
+  ports?: AddonSavedPort[];
 }
 
 // AddonSettingsChoice is what uninstalling an add-on does with its settings and secrets.

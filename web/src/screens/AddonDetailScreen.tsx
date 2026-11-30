@@ -29,6 +29,8 @@ import {
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
 import { formatSafeModeReasons } from './SystemWidget';
 import { AddonPropertyForm } from './AddonPropertyForm';
+import { buildPortsPayload, initialPortDrafts, listenChoices, portErrorPointer, type PortChoice, type PortDraft } from '../addonPorts';
+import { AddonPortsEditor } from './AddonPorts';
 import { AddonIcon } from './AddonIcon';
 import { AddonReleaseNotes } from './AddonReleaseNotes';
 import { UninstallAddonModal } from './UninstallAddonModal';
@@ -60,7 +62,12 @@ interface LoadedAddonDetail {
   savedObject?: SavedObject<AddonSavedEntry>;
   zones: Zone[];
   certificates: PKICertificate[];
+  // What its ports may listen on, when its manifest has ports.
+  listen: { interfaces: PortChoice[]; addresses: PortChoice[] };
 }
+
+// errorPointer keys the engine's errors on a setting by its pointer, and on a port as ports/<n>/<field>.
+const errorPointer = (path: string) => settingsErrorPointer(path) || portErrorPointer(path);
 
 const busGrantOptions = [
   { value: 'unreviewed', label: 'Unreviewed (denied)' },
@@ -91,14 +98,18 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   const load = useCallback(async (): Promise<LoadedAddonDetail> => {
     const detail = await api.addon(slug);
     if (!canReadConfig) {
-      return { detail, zones: [], certificates: [] };
+      return { detail, zones: [], certificates: [], listen: { interfaces: [], addresses: [] } };
     }
     const needsCerts = [...(detail.manifest.properties ?? []), ...(detail.update?.manifest?.properties ?? [])]
       .some((prop) => prop.type === 'certificate-reference');
-    const [zonesList, savedObject, certsList] = await Promise.all([
+    const needsPorts = Boolean(detail.manifest.ports || detail.update?.manifest?.ports);
+    const [zonesList, savedObject, certsList, segments, wireguards, virtuals] = await Promise.all([
       api.zones(),
       detail.installed || detail.settingsKept ? api.addonConfig(detail.id) : Promise.resolve(undefined),
       needsCerts ? api.pkiCertificates() : Promise.resolve(undefined),
+      needsPorts ? api.segments() : Promise.resolve(undefined),
+      needsPorts ? api.wireguardInterfaces() : Promise.resolve(undefined),
+      needsPorts ? api.virtualAddresses() : Promise.resolve(undefined),
     ]);
     // The saved entry is read after the detail: if it was installed or uninstalled in between, it wins.
     const installed = savedObject ? savedObject.value.installed !== false : detail.installed;
@@ -107,6 +118,11 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
       savedObject,
       zones: zonesList.items.map((item) => item.value),
       certificates: certsList?.items.map((item) => item.value) ?? [],
+      listen: listenChoices(
+        segments?.items.map((item) => item.value) ?? [],
+        wireguards?.items.map((item) => item.value) ?? [],
+        virtuals?.items.map((item) => item.value) ?? [],
+      ),
     };
   }, [api, slug, canReadConfig]);
 
@@ -126,6 +142,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   const [ifaceZones, setIfaceZones] = useState<Record<string, string>>({});
   const [pubGrants, setPubGrants] = useState<Record<string, string>>({});
   const [subGrants, setSubGrants] = useState<Record<string, string>>({});
+  const [portDrafts, setPortDrafts] = useState<PortDraft[]>([]);
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -190,6 +207,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
       nextSub[spec.topic] = saved?.busGrants?.subscribe?.[spec.topic] ?? 'unreviewed';
     }
     setSubGrants(nextSub);
+    setPortDrafts(initialPortDrafts(manifest.ports, saved?.ports));
     setPropErrors(new Map());
     setSaveError('');
   }, [loaded, manifest, reviewing]);
@@ -249,6 +267,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     setSaveNotice('');
 
     const { settings, clientErrors } = buildSettingsPayload(manifest.properties, propDraft);
+    const { ports, errors: portErrors } = buildPortsPayload(manifest.ports ? portDrafts : [], loaded?.listen.interfaces ?? []);
+    portErrors.forEach((message, key) => clientErrors.set(key, message));
     if (clientErrors.size > 0) {
       setPropErrors(clientErrors);
       setSaveError('Some of the fields below need attention.');
@@ -288,6 +308,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
       ...(settings ? { settings } : {}),
       ...(interfaces.length > 0 ? { interfaces } : {}),
       ...(busGrants ? { busGrants } : {}),
+      ...(ports.length > 0 ? { ports } : {}),
     };
 
     try {
@@ -308,7 +329,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
         onSessionLost();
         return;
       }
-      const mapped = fieldErrors(err, settingsErrorPointer);
+      const mapped = fieldErrors(err, errorPointer);
       setPropErrors(mapped);
       if (err instanceof ApiError && err.status === 412) {
         setSaveError('This add-on was changed by someone else while it was open here. Refresh this page to load the latest saved settings, then make your change again.');
@@ -649,6 +670,21 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                             />
                           ))}
                         </Stack>
+                      </>
+                    )}
+
+                    {manifest.ports && (
+                      <>
+                        <Divider label="Ports" labelPosition="left" />
+                        <AddonPortsEditor
+                          spec={manifest.ports}
+                          drafts={portDrafts}
+                          interfaces={loaded?.listen.interfaces ?? []}
+                          addresses={loaded?.listen.addresses ?? []}
+                          errors={propErrors}
+                          readOnly={!canWriteConfig || saving}
+                          onChange={setPortDrafts}
+                        />
                       </>
                     )}
 

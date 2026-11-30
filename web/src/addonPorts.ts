@@ -1,0 +1,96 @@
+import type { AddonPortsSpec, AddonSavedPort, Segment, VirtualAddress, WireGuardInterface } from './types';
+
+// PortDraft is one port as the form holds it. A fixed port is the manifest's: only where it listens is the
+// administrator's.
+export interface PortDraft {
+  key: string;
+  fixed: boolean;
+  name: string;
+  protocol: 'tcp' | 'udp';
+  port: number | '';
+  lastPort: number | '';
+  // places are interface IDs or the firewall's addresses, never both.
+  places: string[];
+}
+
+export interface PortChoice {
+  value: string;
+  label: string;
+}
+
+let nextKey = 0;
+const newKey = () => `port-${++nextKey}`;
+
+// initialPortDrafts lists the manifest's ports first, each with its saved places, then the administrator's own.
+export function initialPortDrafts(spec: AddonPortsSpec | undefined, saved: AddonSavedPort[] | undefined): PortDraft[] {
+  const fromSaved = (p: AddonSavedPort | undefined): Pick<PortDraft, 'places'> => ({ places: [...(p?.interfaces ?? []), ...(p?.addresses ?? [])] });
+  const fixed = (spec?.fixed ?? []).map((f): PortDraft => ({
+    key: newKey(),
+    fixed: true,
+    name: f.name,
+    protocol: f.protocol,
+    port: f.port,
+    lastPort: f.lastPort ?? '',
+    ...fromSaved(saved?.find((p) => p.name === f.name)),
+  }));
+  const own = spec?.userDefined
+    ? (saved ?? [])
+        .filter((p) => !spec.fixed?.some((f) => f.name === p.name))
+        .map((p): PortDraft => ({ key: newKey(), fixed: false, name: p.name, protocol: p.protocol, port: p.port, lastPort: p.lastPort ?? '', ...fromSaved(p) }))
+    : [];
+  return [...fixed, ...own];
+}
+
+export function newPortDraft(): PortDraft {
+  return { key: newKey(), fixed: false, name: '', protocol: 'tcp', port: '', lastPort: '', places: [] };
+}
+
+// buildPortsPayload is the entry's ports, each place an interface when interfaces has it, else an address. A fixed
+// port without places is left out, so the engine says it needs them.
+export function buildPortsPayload(drafts: PortDraft[], interfaces: PortChoice[]): { ports: AddonSavedPort[]; errors: Map<string, string> } {
+  const errors = new Map<string, string>();
+  const ports: AddonSavedPort[] = [];
+  drafts.forEach((d, i) => {
+    if (!d.fixed && !d.name.trim()) errors.set(`ports/${i}/name`, 'Enter a name.');
+    if (d.port === '') errors.set(`ports/${i}/port`, 'Enter a port.');
+    if (d.fixed && d.places.length === 0) return;
+    const onInterfaces = d.places.filter((p) => interfaces.some((c) => c.value === p));
+    const onAddresses = d.places.filter((p) => !onInterfaces.includes(p));
+    ports.push({
+      name: d.name.trim(),
+      protocol: d.protocol,
+      port: Number(d.port),
+      ...(d.lastPort !== '' ? { lastPort: Number(d.lastPort) } : {}),
+      ...(onInterfaces.length > 0 ? { interfaces: onInterfaces } : {}),
+      ...(onAddresses.length > 0 ? { addresses: onAddresses } : {}),
+    });
+  });
+  return { ports, errors };
+}
+
+// portErrorPointer keys the engine's errors on an add-on's ports as ports/<n>/<field>.
+export function portErrorPointer(path: string): string {
+  return /^\/addons\/\d+\/(ports(?:\/.*)?)$/.exec(path)?.[1] ?? '';
+}
+
+// listenChoices are what a port may listen on: segments and WireGuard interfaces, or the firewall's own addresses.
+export function listenChoices(segments: Segment[], wireguards: WireGuardInterface[], virtuals: VirtualAddress[]) {
+  const interfaces: PortChoice[] = [
+    ...segments.map((s) => ({ value: s.id, label: s.name })),
+    ...wireguards.map((w) => ({ value: w.id, label: w.name })),
+  ];
+  const addresses: PortChoice[] = [];
+  const add = (cidr: string, where: string) => {
+    const address = cidr.split('/')[0];
+    if (!addresses.some((a) => a.value === address)) addresses.push({ value: address, label: `${address} (${where})` });
+  };
+  for (const s of segments) {
+    for (const cidr of [...(s.addressing.ipv4.addresses ?? []), ...(s.addressing.ipv6.addresses ?? [])]) add(cidr, s.name);
+  }
+  for (const w of wireguards) for (const cidr of w.addresses ?? []) add(cidr, w.name);
+  for (const v of virtuals) {
+    const single = !v.address.includes('/') || /\/(32|128)$/.test(v.address);
+    if ((v.kind ?? 'address') === 'address' && single) add(v.address, v.name);
+  }
+  return { interfaces, addresses };
+}
