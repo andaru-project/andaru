@@ -698,13 +698,25 @@ func TestAddonsAPIKeptSettings(t *testing.T) {
 // The listing marks an add-on with system access; the reason stays in the manifest, which only the detail carries.
 func TestAddonSummaryMarksSystemAccess(t *testing.T) {
 	api := newAddonsAPI(nil, nil, "", "", nil, nil, nil)
-	cat, err := addon.LoadCatalog(filepath.Join("..", "addon", "testdata", "catalog"))
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "net"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"manifestVersion": 1, "requires": [{"name": "andaru.extension-api", "version": ">=1.0.0 <2.0.0"}],
+  "id": "org.andaru.net", "slug": "net", "name": "Net", "description": "Net.", "version": "1.0.0",
+  "application": {"name": "Net", "version": "1"}, "permissions": [{"name": "view", "title": "View"}],
+  "runtime": {"image": "` + testAPIAddonDigest + `", "imageTag": "v1", "network": "host", "profile": "network-interface", "capabilities": ["NET_ADMIN"]},
+  "systemAccess": {"reason": "Creates an interface."}}`
+	if err := os.WriteFile(filepath.Join(dir, "net", "manifest.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cat, err := addon.LoadCatalog(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts, ok := cat.BySlug("tailscale")
+	ts, ok := cat.BySlug("net")
 	if !ok || ts.SystemAccess == nil {
-		t.Fatal("the Tailscale fixture declares no system access")
+		t.Fatal("the fixture declares no system access")
 	}
 	sample := testAPIAddonCatalog(t)
 	plain, _ := sample.BySlug("sample")
