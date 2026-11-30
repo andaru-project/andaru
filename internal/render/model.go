@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 
 	"github.com/andaru-project/andaru/internal/addon"
+	"github.com/andaru-project/andaru/internal/addonscript"
 	"github.com/andaru-project/andaru/internal/host"
 )
 
@@ -304,6 +305,8 @@ type Input struct {
 	StateDir        string
 	Links           []host.LinkStatus
 	Facts           host.RealizerFacts
+	// Script runs one job of slug's add-on scripts, sandboxed; nil fails every add-on that renders with a script.
+	Script func(slug string, req addonscript.Request) (addonscript.Answer, error)
 }
 
 // File is one rendered file. Content is safe to show; Real is not.

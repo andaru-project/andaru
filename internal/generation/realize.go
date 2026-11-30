@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/addonscript"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/host"
 )
@@ -70,6 +71,9 @@ type Realizer struct {
 	fchown func(name string, uid, gid int) error
 	// restoring is set while files that ran before come back: a reload that fails then restarts the add-on.
 	restoring bool
+	// Script runs an add-on's handler; nil runs it in the sandboxed helper. AddonHost carries out the actions it returns.
+	Script    func(ctx context.Context, slug string, req addonscript.Request) (addonscript.Answer, error)
+	AddonHost addonscript.Host
 }
 
 // placed is one file as it must exist under /run.

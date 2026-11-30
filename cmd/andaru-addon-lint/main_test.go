@@ -232,3 +232,57 @@ func TestRunRejectsEntriesForNewerAndaru(t *testing.T) {
 		t.Fatalf("entry for a newer Andaru: exit %d", code)
 	}
 }
+
+// scriptCatalog is the fixture catalog with a render script and its test.
+func scriptCatalog(t *testing.T, script, test string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.CopyFS(filepath.Join(dir, "tailscale"), os.DirFS(filepath.Join("..", "..", "internal", "addon", "testdata", "catalog", "tailscale"))); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "tailscale", "manifest.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw = []byte(strings.Replace(string(raw), `"runtime":`, `"scripts": {"render": "scripts/main.star"}, "runtime":`, 1))
+	if err := os.MkdirAll(filepath.Join(dir, "tailscale", "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{"manifest.json": string(raw), "scripts/main.star": script, "scripts/main_test.star": test} {
+		if err := os.WriteFile(filepath.Join(dir, "tailscale", name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func TestRunScripts(t *testing.T) {
+	const render = "def render(ctx): return {\"files\": {\"a.cfg\": ctx[\"settings\"][\"name\"]}}\n"
+	const test = "load(\"main.star\", \"render\")\ndef test_render():\n  if render({\"settings\": {\"name\": \"x\"}}) != {\"files\": {\"a.cfg\": \"x\"}}: fail(\"wrong\")\n"
+	good := scriptCatalog(t, render, test)
+	if code := run([]string{good}); code != 0 {
+		t.Fatalf("lint: exit %d", code)
+	}
+	if code := run([]string{"test", good}); code != 0 {
+		t.Fatalf("test: exit %d", code)
+	}
+	if code := run([]string{"test", good, "tailscale"}); code != 0 {
+		t.Fatalf("test tailscale: exit %d", code)
+	}
+	if code := run([]string{"test", good, "nope"}); code != 1 {
+		t.Fatalf("test of a missing add-on: exit %d", code)
+	}
+	if code := run([]string{"test", filepath.Join(good, "missing")}); code != 1 {
+		t.Fatalf("test of a missing directory: exit %d", code)
+	}
+	if code := run([]string{"test"}); code != 2 {
+		t.Fatalf("test without a directory: exit %d", code)
+	}
+	if code := run([]string{scriptCatalog(t, "def other(ctx): pass\n", "")}); code != 1 {
+		t.Fatal("lint passed a script without render")
+	}
+	if code := run([]string{"test", scriptCatalog(t, render, strings.Replace(test, `"x"}}:`, `"y"}}:`, 1))}); code != 1 {
+		t.Fatal("a failing test passed")
+	}
+}

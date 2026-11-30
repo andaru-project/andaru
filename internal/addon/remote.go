@@ -98,8 +98,8 @@ func (s *CatalogSource) Current() *Catalog {
 
 func (s *CatalogSource) Store(c *Catalog) { s.p.Store(c) }
 
-// catalogFileLimit checks that p is <slug>/manifest.json, <slug>/icon.svg, <slug>/CHANGELOG.md or
-// <slug>/i18n/<locale>.json, and returns the size limit LoadCatalog applies to it.
+// catalogFileLimit checks that p is <slug>/manifest.json, <slug>/icon.svg, <slug>/CHANGELOG.md,
+// <slug>/i18n/<locale>.json, <slug>/scripts/<name>.star or <slug>/data/<name>, and returns the size limit LoadCatalog applies to it.
 func catalogFileLimit(p string) (int64, error) {
 	parts := strings.Split(p, "/")
 	if ValidSlug(parts[0]) {
@@ -114,9 +114,12 @@ func catalogFileLimit(p string) (int64, error) {
 			if locale, ok := strings.CutSuffix(parts[2], ".json"); ok && localePattern.MatchString(locale) {
 				return MaxLocaleBytes, nil
 			}
+		case len(parts) == 3 && parts[1] == scriptsDir && ScriptFileName.MatchString(parts[2]),
+			len(parts) == 3 && parts[1] == dataDir && DataFileName.MatchString(parts[2]):
+			return MaxScriptBytes, nil
 		}
 	}
-	return 0, fmt.Errorf("catalog path %q is not <slug>/manifest.json, <slug>/%s, <slug>/%s or <slug>/%s/<locale>.json", p, IconFile, ChangelogFile, i18nDir)
+	return 0, fmt.Errorf("catalog path %q is not <slug>/manifest.json, <slug>/%s, <slug>/%s, <slug>/%s/<locale>.json, <slug>/%s/<name>.star or <slug>/%s/<name>", p, IconFile, ChangelogFile, i18nDir, scriptsDir, dataDir)
 }
 
 func parseCatalogIndex(raw []byte) (*CatalogIndex, error) {

@@ -1,0 +1,188 @@
+package render
+
+import (
+	"encoding/json"
+	"errors"
+	"maps"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/andaru-project/andaru/internal/addon"
+	"github.com/andaru-project/andaru/internal/addonscript"
+	"github.com/andaru-project/andaru/internal/host"
+)
+
+// scriptManifest is the rootless add-on with a render script, a reload handler, an event handler and an admin socket.
+var scriptManifest = strings.NewReplacer(
+	`"stopTimeoutSeconds": 3,`, `"stopTimeoutSeconds": 3, "settingsActivation": "reload",`,
+	`"bus": { "publish": [{ "topic": "notification/addon.proxy", "title": "Alerts" }] },`,
+	`"bus": { "publish": [{ "topic": "notification/addon.proxy", "title": "Alerts" }], "subscribe": [{ "topic": "config/head", "title": "Saves" }] },
+	"scripts": { "render": "scripts/proxy.star", "events": { "config/head": "scripts/proxy.star" }, "reload": "scripts/proxy.star" },
+	"sockets": ["admin"],
+	"ports": { "userDefined": true },`,
+	`"properties": [`, `"properties": [{ "name": "site", "type": "string", "default": "example.org", "title": "Site" },
+	{ "name": "backends", "type": "object-list", "title": "Backends", "key": "name", "items": [{ "name": "name", "type": "string", "required": true, "title": "Name" }, { "name": "certificate", "type": "certificate-reference", "title": "Certificate" }] },`,
+).Replace(renderTestRootlessManifest)
+
+var scriptFiles = map[string]string{"scripts/proxy.star": "def render(ctx): pass\n", "data/words.txt": "w\n"}
+
+// scriptFixture renders the add-on with scripts, script running its jobs.
+func scriptFixture(t *testing.T, script func(string, addonscript.Request) (addonscript.Answer, error)) Result {
+	t.Helper()
+	return scriptFixtureWith(t, `"settings":{"token":{"secret":"token"}}`, script)
+}
+
+// scriptFixtureWith is scriptFixture with settings, the entry's "settings" member.
+func scriptFixtureWith(t *testing.T, settings string, script func(string, addonscript.Request) (addonscript.Answer, error)) Result {
+	t.Helper()
+	dir := t.TempDir()
+	for name, body := range maps.All(map[string]string{"manifest.json": scriptManifest, "scripts/proxy.star": scriptFiles["scripts/proxy.star"], "data/words.txt": scriptFiles["data/words.txt"]}) {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, "proxy", name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "proxy", name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cat, err := addon.LoadCatalog(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts := allFacts
+	facts.PodmanTool = true
+	facts.StagedImages = []string{addon.StagedKey("proxy", "user", renderTestTailscaleDigest)}
+	facts.AddonUsers = map[string]addon.User{"proxy": {UID: 901, GID: 901, SubUID: 1065536, SubGID: 1065536}}
+	res, err := Network(Input{
+		Declaration: json.RawMessage(`{
+			"links": [{"id":"lnk_lan","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"02:00:00:00:00:01"}],
+			"segments": [{"id":"seg_lan","link":"lnk_lan","zone":"zon_lan","addressing":{"ipv4":{"mode":"static","addresses":["10.0.0.1/24"]},"ipv6":{"mode":"none"}}}],
+			"zones": [{"id":"zon_lan"}],
+			"management": {"segment":"seg_lan"},
+			"pki": {"certificates": [{"id":"` + scriptCert + `","certPem":"CERT\n","chainPem":"CHAIN\n"}]},
+			"addons": [{"id":"org.andaru.proxy","enabled":true,` + settings + `,
+				"busGrants":{"publish":{"notification/addon.proxy":"granted"},"subscribe":{"config/head":"granted"}},
+				"ports":[{"name":"web","protocol":"tcp","port":8080,"listen":["10.0.0.1"]}]}]
+		}`),
+		AddonSecrets:    map[string]map[string]string{"org.andaru.proxy": {"token": "s3cret"}},
+		CertificateKeys: map[string]string{scriptCert: "KEY\n"},
+		Catalog:         cat,
+		Links:           []host.LinkStatus{{IfIndex: 2, Name: "enp1s0", LinkType: "ether", LinkAddress: "02:00:00:00:00:01", PermanentAddress: "02:00:00:00:00:01"}},
+		Facts:           facts,
+		Script:          script,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+const scriptCert = "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"
+
+const wantScriptContext = `{"addon":{"id":"org.andaru.proxy","slug":"proxy","version":"1.0.0"},"certificates":[],` +
+	`"ports":[{"name":"web","protocol":"tcp","port":8080,"listen":["10.0.0.1"],"fd":"fd@3"}],` +
+	`"settings":{"motd":"50% off; \"$5\"","site":"example.org","token":{"secret":"token"},"verbose":true}}`
+
+// Render runs at preview and apply: its files join the settings directory, and the scripts and their context join the
+// generation for the handlers.
+func TestRenderAddonScript(t *testing.T) {
+	var got addonscript.Request
+	res := scriptFixture(t, func(slug string, req addonscript.Request) (addonscript.Answer, error) {
+		if slug != "proxy" {
+			t.Errorf("slug %q", slug)
+		}
+		got = req
+		return addonscript.Answer{Files: map[string]string{"proxy.cfg": "site example.org\n"}}, nil
+	})
+	if !res.Realizable {
+		t.Fatalf("findings: %+v", res.Findings)
+	}
+	if got.Job != addonscript.JobRender || got.Entry != "scripts/proxy.star" || !reflect.DeepEqual(got.Files, scriptFiles) || string(got.Context) != wantScriptContext {
+		t.Fatalf("request = %+v\ncontext %s", got, got.Context)
+	}
+	cfg := fileEnding(t, res, "/run/andaru-addons/proxy/settings/proxy.cfg")
+	if cfg.Mode != "0400" || cfg.Content != "site example.org\n" {
+		t.Fatalf("rendered file = %+v", cfg)
+	}
+	bundle := fileEnding(t, res, "/run/andaru-addon-scripts/proxy.json")
+	var b addonscript.Bundle
+	if err := json.Unmarshal([]byte(bundle.Content), &b); err != nil || bundle.Mode != "0600" {
+		t.Fatalf("bundle %+v: %v", bundle, err)
+	}
+	if b.Scripts.Reload != "scripts/proxy.star" || b.Scripts.Events["config/head"] != "scripts/proxy.star" || !reflect.DeepEqual(b.Files, scriptFiles) ||
+		string(b.Context) != wantScriptContext || !reflect.DeepEqual(b.Sockets, []string{"admin"}) {
+		t.Fatalf("bundle = %+v", b)
+	}
+	svc := fileEnding(t, res, "/andaru-addon-proxy.service").Content
+	for _, want := range []string{
+		"RuntimeDirectory=andaru-addon-proxy andaru-addon-proxy/sockets\n",
+		" -v /run/andaru-addon-proxy/sockets:/run/andaru/sockets:Z,U ",
+		" -v /run/andaru-addons/proxy/settings:/run/andaru/settings:ro,Z,U ",
+	} {
+		if !strings.Contains(svc, want) {
+			t.Errorf("service lacks %q:\n%s", want, svc)
+		}
+	}
+	if strings.Contains(svc, "ExecReload=") {
+		t.Errorf("the reload is Andaru's, not the service's:\n%s", svc)
+	}
+}
+
+func TestRenderAddonScriptFindings(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answer addonscript.Answer
+		err    error
+		code   string
+		path   string
+	}{
+		"error":       {answer: addonscript.Answer{Errors: []addonscript.FieldError{{Path: "/site", Message: "unknown site"}}}, code: "ADDON_SCRIPT_ERROR", path: "/addons/0/settings/site"},
+		"failure":     {err: &addonscript.Error{Msg: "scripts/proxy.star:1:5: boom"}, code: "ADDON_SCRIPT_FAILED", path: "/addons/0"},
+		"sandbox":     {err: errors.New("systemd-run: no such file"), code: "ADDON_SCRIPT_FAILED", path: "/addons/0"},
+		"ports.json":  {answer: addonscript.Answer{Files: map[string]string{"ports.json": "[]"}}, code: "ADDON_SCRIPT_FAILED", path: "/addons/0"},
+		"bad name":    {answer: addonscript.Answer{Files: map[string]string{"../x": ""}}, code: "ADDON_SCRIPT_FAILED", path: "/addons/0"},
+		"bad pointer": {answer: addonscript.Answer{Errors: []addonscript.FieldError{{Path: "/a\nb", Message: "m"}}}, code: "ADDON_SCRIPT_FAILED", path: "/addons/0"},
+		"no settings": {answer: addonscript.Answer{Errors: []addonscript.FieldError{{Message: "no frontends"}}}, code: "ADDON_SCRIPT_ERROR", path: "/addons/0/settings"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			res := scriptFixture(t, func(string, addonscript.Request) (addonscript.Answer, error) { return tc.answer, tc.err })
+			if res.Realizable || !hasFinding(res, "error", tc.code, tc.path) {
+				t.Fatalf("findings: %+v", res.Findings)
+			}
+		})
+	}
+	res := scriptFixture(t, nil)
+	if res.Realizable || !hasFinding(res, "error", "ADDON_SCRIPT_FAILED", "/addons/0") {
+		t.Fatalf("no script runner: %+v", res.Findings)
+	}
+	// Invalid settings are no input for a script.
+	ran := false
+	res = scriptFixtureWith(t, `"settings":{"token":{"secret":"token"},"site":7}`, func(string, addonscript.Request) (addonscript.Answer, error) {
+		ran = true
+		return addonscript.Answer{}, nil
+	})
+	if ran || !hasFinding(res, "error", "ADDON_SETTING_INVALID", "/addons/0/settings/site") {
+		t.Fatalf("ran %v on invalid settings: %+v", ran, res.Findings)
+	}
+}
+
+// A script reads a settings list that no file binds: the certificates it names are placed and listed for it.
+func TestRenderAddonScriptListCertificates(t *testing.T) {
+	var got addonscript.Request
+	res := scriptFixtureWith(t, `"settings":{"token":{"secret":"token"},"backends":[{"name":"web","certificate":"`+scriptCert+`"}]}`,
+		func(_ string, req addonscript.Request) (addonscript.Answer, error) {
+			got = req
+			return addonscript.Answer{}, nil
+		})
+	if !res.Realizable {
+		t.Fatalf("findings: %+v", res.Findings)
+	}
+	if !strings.Contains(string(got.Context), `"certificates":[{"id":"`+scriptCert+`","files":{"cert-`+scriptCert+`.crt":"/run/andaru/certs/cert-`+scriptCert+`.crt"`) {
+		t.Fatalf("context %s", got.Context)
+	}
+	fileEnding(t, res, "/run/andaru-addons/proxy/certs/cert-"+scriptCert+".pem")
+	if svc := fileEnding(t, res, "/andaru-addon-proxy.service").Content; !strings.Contains(svc, "/run/andaru-addons/proxy/certs:/run/andaru/certs:ro,Z,U") {
+		t.Fatalf("no certs mount:\n%s", svc)
+	}
+}

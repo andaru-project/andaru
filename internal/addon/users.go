@@ -227,9 +227,9 @@ func RemoveState(ctx context.Context, run CommandRunner, root, slug string) erro
 	return errors.Join(os.RemoveAll(root+Home(slug)), os.RemoveAll(root+RuntimeDir(slug)))
 }
 
-// podmanArgv is the command running Podman for an add-on: as root for one with system access (user ""), or as the
+// PodmanArgv is the command running Podman for an add-on: as root for one with system access (user ""), or as the
 // add-on's user, with its home and fixed runtime directory, and nothing else of the caller's environment.
-func podmanArgv(slug, user string, args ...string) (string, []string) {
+func PodmanArgv(slug, user string, args ...string) (string, []string) {
 	if user == "" {
 		return podmanBinary, args
 	}

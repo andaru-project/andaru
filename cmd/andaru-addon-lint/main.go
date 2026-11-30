@@ -10,17 +10,26 @@
 //
 // With -index it writes the catalog.json the catalog repository signs and publishes: every file of every add-on
 // with its size and SHA-256, under serial N.
+//
+// Every run also checks each add-on's scripts without running them. The test command runs them instead: every
+// test_* function of each scripts/*_test.star, with the limits Andaru runs scripts with:
+//
+//	go run github.com/andaru-project/andaru/cmd/andaru-addon-lint@main test DIR [SLUG...]
 package main
 
 import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/addon"
+	"github.com/andaru-project/andaru/internal/addonscript/interp"
 )
 
 func main() {
@@ -28,6 +37,9 @@ func main() {
 }
 
 func run(args []string) int {
+	if len(args) > 0 && args[0] == "test" {
+		return runTests(args[1:])
+	}
 	fs := flag.NewFlagSet("andaru-addon-lint", flag.ContinueOnError)
 	fs.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: andaru-addon-lint [-registry] DIR [SLUG...]\n       andaru-addon-lint -index FILE -serial N DIR")
@@ -50,36 +62,23 @@ func run(args []string) int {
 		return 2
 	}
 	dir := fs.Arg(0)
-	// LoadCatalog treats a missing directory as an empty catalog; a lint run must not pass on a typo.
-	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s is not a directory\n", dir)
+	cat, check, ok := loadCatalog(dir, fs.Args()[1:])
+	if !ok {
 		return 1
-	}
-	cat, err := addon.LoadCatalogStrict(dir)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "andaru-addon-lint: %v\n", err)
-		return 1
-	}
-	all := cat.All()
-	if len(all) == 0 {
-		fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s holds no add-ons\n", dir)
-		return 1
-	}
-	check := all
-	if fs.NArg() > 1 {
-		check = nil
-		for _, slug := range fs.Args()[1:] {
-			m, ok := cat.BySlug(slug)
-			if !ok {
-				fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s: no such add-on in %s\n", slug, dir)
-				return 1
-			}
-			check = append(check, m)
-		}
 	}
 	client := &http.Client{Timeout: 30 * time.Second}
 	code := 0
+	failed := map[string]bool{}
+	for _, m := range cat.All() {
+		for _, err := range interp.Lint(m) {
+			fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s: %v\n", m.Slug, err)
+			code, failed[m.Slug] = 1, true
+		}
+	}
 	for _, m := range check {
+		if failed[m.Slug] {
+			continue
+		}
 		if *registry {
 			if err := checkImageTag(client, m); err != nil {
 				fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s: %v\n", m.Slug, err)
@@ -100,4 +99,76 @@ func run(args []string) int {
 		}
 	}
 	return code
+}
+
+// runTests runs the script tests of the catalog in DIR, or of the add-ons SLUG names.
+func runTests(args []string) int {
+	if len(args) < 1 {
+		fmt.Fprintln(os.Stderr, "usage: andaru-addon-lint test DIR [SLUG...]")
+		return 2
+	}
+	_, check, ok := loadCatalog(args[0], args[1:])
+	if !ok {
+		return 1
+	}
+	code, ran := 0, 0
+	for _, m := range check {
+		files := m.ScriptFiles()
+		for _, path := range slices.Sorted(maps.Keys(files)) {
+			if !strings.HasPrefix(path, "scripts/") || !strings.HasSuffix(path, "_test.star") {
+				continue
+			}
+			results, err := interp.RunTests(files, path, os.Stdout)
+			if err != nil {
+				fmt.Printf("FAIL %s %s: %v\n", m.Slug, path, err)
+				code = 1
+				continue
+			}
+			for _, r := range results {
+				ran++
+				if r.Err != nil {
+					fmt.Printf("FAIL %s %s %s: %v\n", m.Slug, path, r.Name, r.Err)
+					code = 1
+				} else {
+					fmt.Printf("ok %s %s %s\n", m.Slug, path, r.Name)
+				}
+			}
+		}
+	}
+	if ran == 0 && code == 0 {
+		fmt.Fprintln(os.Stderr, "andaru-addon-lint: no script tests found")
+	}
+	return code
+}
+
+// loadCatalog loads the catalog in dir, and returns it with the add-ons slugs names, or all of them. It reports what
+// fails.
+func loadCatalog(dir string, slugs []string) (*addon.Catalog, []*addon.Manifest, bool) {
+	// LoadCatalog treats a missing directory as an empty catalog; a lint run must not pass on a typo.
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s is not a directory\n", dir)
+		return nil, nil, false
+	}
+	cat, err := addon.LoadCatalogStrict(dir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "andaru-addon-lint: %v\n", err)
+		return nil, nil, false
+	}
+	check := cat.All()
+	if len(check) == 0 {
+		fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s holds no add-ons\n", dir)
+		return nil, nil, false
+	}
+	if len(slugs) > 0 {
+		check = nil
+		for _, slug := range slugs {
+			m, ok := cat.BySlug(slug)
+			if !ok {
+				fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s: no such add-on in %s\n", slug, dir)
+				return nil, nil, false
+			}
+			check = append(check, m)
+		}
+	}
+	return cat, check, true
 }

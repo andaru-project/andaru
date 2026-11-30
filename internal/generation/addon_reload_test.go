@@ -2,7 +2,10 @@ package generation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,25 +14,27 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/andaru-project/andaru/internal/addonscript"
 )
 
 const (
 	reloadRoutes = "/run/andaru-addons/proxy/settings/routes.json"
-	reloadCmd    = "systemctl try-reload-or-restart andaru-addon-proxy.service"
+	reloadBundle = "/run/andaru-addon-scripts/proxy.json"
+	reloadCmd    = "reload proxy"
 	reloadStop   = "systemctl stop andaru-addon-proxy.service"
 	reloadStart  = "systemctl start --no-block andaru-addon-proxy.service"
 )
 
 // reloadGeneration is the rootless add-on with routes as its settings file and env as its environment; reloads gives
-// its service an ExecReload=.
+// it a reload handler, in its scripts' bundle, whose context holds the routes.
 func reloadGeneration(t *testing.T, dir, routes, env string, reloads bool) int {
 	t.Helper()
 	m, files := rootlessAddonFiles(routes, env)
 	files[reloadRoutes] = []byte(routes)
 	if reloads {
-		svc := "/run/systemd/system/andaru-addon-proxy.service"
-		files[svc] = []byte(strings.Replace(string(files[svc]), "SuccessExitStatus=143\n",
-			"ExecReload=/usr/bin/podman --cgroup-manager=cgroupfs kill --signal=HUP andaru-addon-proxy\nSuccessExitStatus=143\n", 1))
+		files[reloadBundle] = []byte(`{"scripts":{"reload":"scripts/proxy.star"},"sockets":["master"],"files":{"scripts/proxy.star":""},"context":{"routes":` + routes + `}}`)
+		m.Files = append(m.Files, FileEntry{Path: reloadBundle, Mode: modeFor(reloadBundle)})
 	}
 	id, err := Create(Dir(dir), m, files)
 	if err != nil {
@@ -45,6 +50,8 @@ type reloadRealizer struct {
 	cmds        []string
 	failReloads int
 	unhealthy   bool
+	stopped     bool // the add-on's service is not running
+	activating  int  // how many more times its service reads as starting
 }
 
 func newReloadRealizer(t *testing.T) *reloadRealizer {
@@ -85,9 +92,11 @@ func newReloadRealizer(t *testing.T) *reloadRealizer {
 			cmd := filepath.Base(name) + " " + strings.Join(args, " ")
 			rr.cmds = append(rr.cmds, cmd)
 			switch {
-			case cmd == reloadCmd && rr.failReloads != 0:
-				rr.failReloads--
-				return nil, errors.New("exit status 1")
+			case filepath.Base(name) == "systemctl" && len(args) >= 4 && args[0] == "show" && args[1] == "--property=ActiveState" && rr.stopped:
+				return []byte("inactive\n"), nil
+			case filepath.Base(name) == "systemctl" && len(args) >= 4 && args[0] == "show" && args[1] == "--property=ActiveState" && rr.activating > 0:
+				rr.activating--
+				return []byte("activating\n"), nil
 			case filepath.Base(name) == "systemctl" && len(args) >= 4 && args[0] == "show":
 				return []byte("active\n"), nil
 			case filepath.Base(name) == "networkctl":
@@ -97,6 +106,30 @@ func newReloadRealizer(t *testing.T) *reloadRealizer {
 			}
 			return nil, nil
 		},
+	}
+	// The reload handler asks for the master socket; the socket action is where a reload fails.
+	rr.Script = func(_ context.Context, slug string, req addonscript.Request) (addonscript.Answer, error) {
+		if slug != "proxy" || req.Job != addonscript.JobReload || req.Entry != "scripts/proxy.star" || !strings.Contains(string(req.Context), "routes") {
+			return addonscript.Answer{}, errors.New("unexpected request")
+		}
+		return addonscript.Answer{Actions: []addonscript.Action{{Action: "socket", Name: "master", Data: "reload\n"}, {Action: "expect", Contains: "Success"}}}, nil
+	}
+	rr.AddonHost.Dial = func(_ context.Context, slug, name string) (net.Conn, error) {
+		rr.mu.Lock()
+		defer rr.mu.Unlock()
+		rr.cmds = append(rr.cmds, "reload "+slug)
+		reply := "Success\n"
+		if rr.failReloads != 0 {
+			rr.failReloads--
+			reply = "Failed\n"
+		}
+		client, server := net.Pipe()
+		go func() {
+			_, _ = io.ReadAll(io.LimitReader(server, int64(len("reload\n"))))
+			_, _ = io.WriteString(server, reply)
+			server.Close()
+		}()
+		return client, nil
 	}
 	return rr
 }
@@ -235,17 +268,16 @@ func TestAddonReloadUndoneByRestart(t *testing.T) {
 	rr.cmds, rr.unhealthy = nil, true
 	rr.mu.Unlock()
 	// The apply's reload succeeds and its health check fails; the rollback's reload then fails.
-	rr.Run = func(run func(context.Context, string, ...string) ([]byte, error)) func(context.Context, string, ...string) ([]byte, error) {
-		return func(ctx context.Context, name string, args ...string) ([]byte, error) {
-			cmd := filepath.Base(name) + " " + strings.Join(args, " ")
+	rr.AddonHost.Dial = func(dial func(context.Context, string, string) (net.Conn, error)) func(context.Context, string, string) (net.Conn, error) {
+		return func(ctx context.Context, slug, name string) (net.Conn, error) {
 			rr.mu.Lock()
-			if cmd == reloadCmd && count(rr.cmds, reloadCmd) == 1 {
+			if count(rr.cmds, reloadCmd) == 1 {
 				rr.failReloads = 1
 			}
 			rr.mu.Unlock()
-			return run(ctx, name, args...)
+			return dial(ctx, slug, name)
 		}
-	}(rr.Run)
+	}(rr.AddonHost.Dial)
 	if err := rr.Activate(t.Context(), id); err == nil {
 		t.Fatal("unhealthy change activated")
 	}
@@ -368,5 +400,85 @@ func TestAddonReloadBackRestarts(t *testing.T) {
 	r := slices.Index(cmds, reloadCmd)
 	if r < 0 || !slices.Contains(cmds[r:], reloadStop) || !slices.Contains(cmds[r:], reloadStart) {
 		t.Fatalf("reload back: %q", cmds)
+	}
+}
+
+// An add-on that is not running gets no reload: the apply starts it on its new settings.
+func TestAddonStoppedIsNotReloaded(t *testing.T) {
+	rr := newReloadRealizer(t)
+	rr.apply(t, reloadGeneration(t, rr.StateDir, "[1]", "A=1\n", true), 0, false)
+	rr.stopped = true
+	cmds := rr.apply(t, reloadGeneration(t, rr.StateDir, "[2]", "A=1\n", true), 0, false)
+	if slices.Contains(cmds, reloadCmd) || !slices.Contains(cmds, reloadStart) {
+		t.Fatalf("stopped: %q", cmds)
+	}
+}
+
+// An event runs the live generation's handler, on its bundle's context, unless add-ons are held or the add-on is not
+// running, and its actions are carried out.
+func TestHandleAddonEvent(t *testing.T) {
+	rr := newReloadRealizer(t)
+	m, files := rootlessAddonFiles("[1]", "A=1\n")
+	files[reloadBundle] = []byte(`{"scripts":{"events":{"config/+":"scripts/proxy.star"}},"sockets":["master"],"files":{"scripts/proxy.star":""},"context":{"site":"a"}}`)
+	m.Files = append(m.Files, FileEntry{Path: reloadBundle, Mode: modeFor(reloadBundle)})
+	id, err := Create(Dir(rr.StateDir), m, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rr.apply(t, id, 0, false)
+	var got []addonscript.Request
+	rr.Script = func(_ context.Context, slug string, req addonscript.Request) (addonscript.Answer, error) {
+		got = append(got, req)
+		return addonscript.Answer{Actions: []addonscript.Action{{Action: "log", Message: "handled"}}}, nil
+	}
+	var logged []string
+	rr.AddonHost.Log = func(slug, msg string) error { logged = append(logged, slug+" "+msg); return nil }
+	ev := AddonEvent{Slug: "proxy", Filter: "config/+", Topic: "config/head", Event: json.RawMessage(`{"v":1}`)}
+	if err := rr.HandleAddonEvent(t.Context(), ev); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Job != addonscript.JobEvent || got[0].Topic != "config/head" || string(got[0].Context) != `{"site":"a"}` ||
+		string(got[0].Event) != `{"v":1}` || !slices.Equal(logged, []string{"proxy handled"}) {
+		t.Fatalf("requests %+v, logged %v", got, logged)
+	}
+	// A filter the bundle has no handler for, a stopped add-on and a hold run nothing.
+	for _, tc := range []struct {
+		name    string
+		prepare func()
+	}{
+		{"other filter", func() { ev.Filter = "dns/+" }},
+		{"stopped", func() { rr.stopped = true }},
+		{"held", func() { _ = os.WriteFile(filepath.Join(rr.StateDir, SafeModeNextFile), nil, 0o600) }}, // last: it stays
+	} {
+		name, prepare := tc.name, tc.prepare
+		ev.Filter, rr.stopped = "config/+", false
+		prepare()
+		got = nil
+		if err := rr.HandleAddonEvent(t.Context(), ev); err != nil || len(got) > 0 {
+			t.Errorf("%s: ran %v, %v", name, got, err)
+		}
+	}
+}
+
+// An add-on still starting may have read its old settings: it is reloaded once it runs.
+func TestAddonStartingIsReloaded(t *testing.T) {
+	rr := newReloadRealizer(t)
+	rr.apply(t, reloadGeneration(t, rr.StateDir, "[1]", "A=1\n", true), 0, false)
+	rr.activating = 2
+	cmds := rr.apply(t, reloadGeneration(t, rr.StateDir, "[2]", "A=1\n", true), 0, false)
+	if count(cmds, reloadCmd) != 1 || rr.activating != 0 {
+		t.Fatalf("starting: %q", cmds)
+	}
+}
+
+// One still starting after the wait is stopped, and the apply starts it on its new settings.
+func TestAddonSlowStartIsRestarted(t *testing.T) {
+	rr := newReloadRealizer(t)
+	rr.apply(t, reloadGeneration(t, rr.StateDir, "[1]", "A=1\n", true), 0, false)
+	rr.activating = 1000
+	cmds := rr.apply(t, reloadGeneration(t, rr.StateDir, "[2]", "A=1\n", true), 0, false)
+	stop := slices.Index(cmds, reloadStop)
+	if count(cmds, reloadCmd) != 0 || stop < 0 || !slices.Contains(cmds[stop:], reloadStart) {
+		t.Fatalf("slow start: %q", cmds)
 	}
 }

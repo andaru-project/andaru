@@ -84,12 +84,11 @@ systemd units per add-on into the generation, in place of today's `.container` f
   User=andaru-addon-<slug>
   Group=andaru-addon-<slug>
   Delegate=yes
+  # with the add-on's sockets, andaru-addon-<slug>/sockets too, mounted at /run/andaru/sockets
   RuntimeDirectory=andaru-addon-<slug>
   Environment=XDG_RUNTIME_DIR=/run/andaru-addon-<slug>
   ExecStart=/usr/bin/podman --cgroup-manager=cgroupfs run --rm --replace --name andaru-addon-<slug> \
     --cgroups=split --network=host --cap-drop=all --security-opt=no-new-privileges --pull=never ... <image>@<digest>
-  # only with settingsActivation: reload
-  ExecReload=<the add-on's reload, below>
   SuccessExitStatus=143
   ```
 
@@ -223,17 +222,14 @@ runs. What a reload does is the add-on's `reload(ctx)` handler ([add-on scripts]
 "Events and reloads"): it returns actions, such as a command on the add-on's admin socket, and Andaru carries them out. The
 manifest declares no reload command, and nothing is run in the container.
 
-- **Until the script runtime** (slice 3, the smallest step the scripts allow): the reload sends `SIGHUP` to the
-  container's main process, the scripts' `signal` action. The service's `ExecReload=` runs
-  `podman --cgroup-manager=cgroupfs kill --signal=HUP andaru-addon-<slug>` as the add-on's user, as `ExecStop=` runs
-  `podman stop`. Andaru runs `systemctl try-reload-or-restart`, which reloads a running add-on and leaves a stopped one
-  for the apply to start. A reload fails when the signal cannot be delivered. The add-on must reload on `SIGHUP`: one
-  that dies of it fails the apply's verification instead. The script runtime replaces this one step, the reload
-  itself; the rest of this section stays.
+- **The reload** runs the handler on the new generation's context and carries out its actions. The service has no
+  `ExecReload=`: Andaru reloads, not systemd. An add-on that is not running is left for the apply to start. A reload
+  fails when the handler or one of its actions fails.
 - **On apply,** Andaru compares the add-on's files in the new generation with those it last started or reloaded it on.
-  - If only the settings files differ, it writes them and reloads the add-on. The settings sit in a directory mount, so
-    the running container sees them. A changed file keeps the settings directory's owner and SELinux label, which Podman
-    gave the container's user (`:U`, `:Z`), so that user can read it.
+  - If only the settings files differ, with the context they were rendered from (the scripts' bundle), it writes them
+    and reloads the add-on. The settings sit in a directory mount, so the running container sees them. A changed file
+    keeps the settings directory's owner and SELinux label, which Podman gave the container's user (`:U`, `:Z`), so
+    that user can read it.
   - Anything else restarts the service: the ports (the socket units), the image, the environment, grants or capabilities.
   - An add-on that is not running, such as one stopped by hand, is started, as after any other change. Safe mode and the
     boot hold keep add-ons off, so a change while they hold, or one they begin to hold during, restarts the add-on once
@@ -301,7 +297,8 @@ The results go into `docs/research/rootless-addons-lab-qualification.md`.
    declares `systemAccess` in the same change (addons).
 2. **Ports** (andaru): manifest and administrator ports, conflict checks, the descriptor map, and the ports editor in the
    add-on page.
-3. **Reloads** (andaru): `settingsActivation: reload`, the reload-or-restart split, and failure handling.
+3. **Reloads** (andaru): `settingsActivation: reload`, the reload-or-restart split, and failure handling. The reload
+   itself is the scripts' `reload(ctx)`, which their first slice delivers.
 4. **HAProxy** (addons): port references in binds, `fd@` binds, the master-CLI reload, then the manifest (the earlier 3b).
 5. **Lab** as above.
 

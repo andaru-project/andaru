@@ -158,7 +158,7 @@ func (s Stager) manifestFor(slug, digest string) (*Manifest, error) {
 
 // podman runs Podman as the user whose storage holds slug's images: root ("") or a rootless add-on's user.
 func (s Stager) podman(ctx context.Context, slug, user string, args ...string) ([]byte, error) {
-	name, argv := podmanArgv(slug, user, args...)
+	name, argv := PodmanArgv(slug, user, args...)
 	return s.run(ctx, name, argv...)
 }
 
@@ -183,7 +183,7 @@ func imageConfirmedAbsent(ctx context.Context, run CommandRunner, entry StagedIm
 	if ctx.Err() != nil {
 		return false
 	}
-	name, argv := podmanArgv(entry.Slug, entry.User, "image", "exists", entry.Digest)
+	name, argv := PodmanArgv(entry.Slug, entry.User, "image", "exists", entry.Digest)
 	_, err := run(ctx, name, argv...)
 	if err == nil || ctx.Err() != nil {
 		return false

@@ -1,0 +1,96 @@
+package render
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/andaru-project/andaru/internal/addon"
+	"github.com/andaru-project/andaru/internal/addonscript"
+)
+
+// addonScriptContext is what an add-on's scripts get as ctx: its settings, its ports with their descriptors, the
+// certificates it is given with their container paths, and the add-on itself.
+func addonScriptContext(m *addon.Manifest, a addonEntry, settings map[string]any, env map[string]string, certPaths map[string]map[string]string) ([]byte, error) {
+	type port struct {
+		Name     string   `json:"name"`
+		Protocol string   `json:"protocol"`
+		Port     int      `json:"port"`
+		LastPort int      `json:"lastPort,omitempty"`
+		Listen   []string `json:"listen"`
+		FD       string   `json:"fd"`
+	}
+	type certificate struct {
+		ID    string            `json:"id"`
+		Files map[string]string `json:"files"`
+	}
+	ports := []port{}
+	for _, p := range a.Ports {
+		ports = append(ports, port{p.Name, p.Protocol, p.Port, p.LastPort, p.Listen, env["ANDARU_PORT_"+strings.ToUpper(p.Name)]})
+	}
+	certificates := []certificate{}
+	for _, id := range slices.Sorted(maps.Keys(certPaths)) {
+		certificates = append(certificates, certificate{id, certPaths[id]})
+	}
+	return json.Marshal(map[string]any{
+		"settings":     settings,
+		"ports":        ports,
+		"certificates": certificates,
+		"addon":        map[string]string{"id": m.ID, "slug": m.Slug, "version": m.Version},
+	})
+}
+
+// addonScripts runs the add-on's render, if it has one, and returns its files, beside the settings files already
+// rendered (taken), and the bundle its handlers run on, if it has any. A script error is a finding at its settings
+// path; a failure, one at the add-on. ok is false when either blocks the apply.
+func (r *renderer) addonScripts(basePath string, m *addon.Manifest, a addonEntry, settings map[string]any, env map[string]string,
+	certPaths map[string]map[string]string, taken []renderedAddonSecret) (files []renderedAddonSecret, bundle []byte, ok bool) {
+	failed := func(err error) ([]renderedAddonSecret, []byte, bool) {
+		r.find("error", "ADDON_SCRIPT_FAILED", basePath, fmt.Sprintf("Add-on %q's render script failed: %v", m.Name, err))
+		return nil, nil, false
+	}
+	ctx, err := addonScriptContext(m, a, settings, env, certPaths)
+	if err != nil {
+		return failed(err)
+	}
+	if m.Scripts.Render != "" {
+		if r.in.Script == nil {
+			return failed(errors.New("add-on scripts cannot run here"))
+		}
+		answer, err := r.in.Script(m.Slug, addonscript.Request{Job: addonscript.JobRender, Entry: m.Scripts.Render, Files: m.ScriptFiles(), Context: ctx})
+		if err != nil {
+			return failed(err)
+		}
+		for _, e := range answer.Errors {
+			if !addonscript.JSONPointer.MatchString(e.Path) {
+				return failed(fmt.Errorf("it returned an error at %q, which is not a JSON Pointer", e.Path))
+			}
+			r.find("error", "ADDON_SCRIPT_ERROR", basePath+"/settings"+e.Path, e.Message)
+		}
+		used := map[string]bool{}
+		for _, f := range taken {
+			used[path.Base(f.hostPath)] = true
+		}
+		for _, name := range slices.Sorted(maps.Keys(answer.Files)) {
+			if !addonscript.FileName.MatchString(name) || used[name] {
+				return failed(fmt.Errorf("it returned file %q, which is not a free settings file name", name))
+			}
+			files = append(files, renderedAddonSecret{hostPath: addonRuntimeDir + m.Slug + "/settings/" + name, real: answer.Files[name]})
+		}
+		if len(answer.Errors) > 0 {
+			return nil, nil, false
+		}
+	}
+	if len(m.Scripts.Events) == 0 && m.Scripts.Reload == "" {
+		return files, nil, true
+	}
+	bundle, err = json.Marshal(addonscript.Bundle{Scripts: *m.Scripts, Sockets: m.Sockets, Files: m.ScriptFiles(), Context: ctx})
+	if err != nil {
+		return failed(err)
+	}
+	return files, bundle, true
+}

@@ -12,7 +12,7 @@ andaru realize [OPTIONS] addons\-release\-hold
 andaru realize [OPTIONS] addon\-stage SLUG DIGEST
 andaru realize [OPTIONS] addon\-unstage SLUG STORAGE IMAGE
 andaru realize [OPTIONS] addon\-ctl start|stop|restart SLUG
-andaru realize [OPTIONS] addon\-bus\-tokens|cert\-sync PATH
+andaru realize [OPTIONS] addon\-bus\-tokens|cert\-sync|addon\-event PATH
 andaru realize [OPTIONS] addon\-log SLUG NAME LINES PATH DIGEST
 andaru realize [OPTIONS] addon\-catalog\-fetch FLOOR SERIAL PATH
 andaru realize [OPTIONS] wg\-status|ipsec\-status|openvpn\-status PATH
@@ -48,6 +48,8 @@ Privileged host steps. The engine runs them in transient systemd units, and Anda
   addon\-bus\-tokens F   Sync runtime add\-on event bus token files from file F
   cert\-sync F          Place the certificates in file F where their services
                        read them, and reload the web server; F is removed
+  addon\-event F        Run the add\-on event handler for the event in file F, and
+                       carry out its actions; F is removed
   addon\-log S N L F D  Read bounded tail of file log N of add\-on S\(aqs manifest D
                        into file F
   addon\-catalog\-fetch FLOOR SERIAL F

@@ -209,3 +209,47 @@ func TestLoadCatalogRejectsSymlinks(t *testing.T) {
 		t.Fatalf("dangling top-level symlink: err = %v", err)
 	}
 }
+
+func TestLoadCatalogScripts(t *testing.T) {
+	manifest := strings.Replace(validTailscaleManifest, `"interfaces": [`, `"scripts": { "render": "scripts/main.star" }, "interfaces": [`, 1)
+	load := func(t *testing.T, files map[string]string) (*Manifest, error) {
+		t.Helper()
+		dir := t.TempDir()
+		writeTestAddon(t, dir, "tailscale", manifest)
+		for p, c := range files {
+			writeFile(t, filepath.Join(dir, "tailscale", p), c)
+		}
+		cat, err := LoadCatalog(dir)
+		if err != nil {
+			return nil, err
+		}
+		m, _ := cat.BySlug("tailscale")
+		return m, nil
+	}
+	files := map[string]string{"scripts/main.star": "def render(ctx): pass\n", "scripts/main_test.star": "", "data/conditions.json": "{}"}
+	m, err := load(t, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.ScriptFiles(); len(got) != 3 || got["scripts/main.star"] != files["scripts/main.star"] || got["data/conditions.json"] != "{}" {
+		t.Fatalf("script files = %v", got)
+	}
+	for name, tc := range map[string]struct {
+		files map[string]string
+		want  string
+	}{
+		"missing entry":   {map[string]string{"scripts/lib.star": ""}, "scripts/main.star: no such script"},
+		"bad script name": {map[string]string{"scripts/main.star": "", "scripts/run.sh": ""}, `scripts/run.sh: expected scripts/<name>.star`},
+		"script subdir":   {map[string]string{"scripts/main.star": "", "scripts/lib/a.star": ""}, `scripts/lib: expected scripts/<name>.star`},
+		"bad data name":   {map[string]string{"scripts/main.star": "", "data/.hidden": ""}, `data/.hidden: expected data/<name>`},
+		"huge script":     {map[string]string{"scripts/main.star": strings.Repeat("#", MaxScriptBytes+1)}, "exceeds"},
+		"not UTF-8":       {map[string]string{"scripts/main.star": "\xff"}, "UTF-8"},
+		"too many bytes":  {map[string]string{"scripts/main.star": "#", "data/a": strings.Repeat("x", MaxScriptBytes), "data/b": strings.Repeat("x", MaxScriptBytes), "data/c": strings.Repeat("x", MaxScriptBytes), "data/d": strings.Repeat("x", MaxScriptBytes)}, "exceed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := load(t, tc.files); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

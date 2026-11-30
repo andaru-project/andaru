@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -26,6 +27,7 @@ const (
 	addonBusRetryDelay    = 5 * time.Second
 	addonBusSyncTimeout   = 30 * time.Second
 	addonBusTokenTempGlob = "addon-bus-tokens-*.json"
+	addonEventTempGlob    = "addon-event-*.json"
 	addonRuntimeDir       = "/run/andaru-addons/"
 )
 
@@ -50,6 +52,14 @@ type addonBusSync struct {
 	synced      bool
 	lastLive    int64
 	registered  map[string]bus.Grants // "addon.<slug>" -> active grants
+
+	// The live generation's event handlers: what ends their subscriptions, and the generation they are for.
+	eventStops   []func()
+	eventsSynced bool
+	eventsLive   int64
+	eventsDone   map[string]chan struct{} // closed when each add-on's latest worker has finished
+	// realizeEvent has realize run an add-on's event handler for the event staged in file.
+	realizeEvent func(ctx context.Context, file string) error
 
 	wake chan struct{}
 }
@@ -186,14 +196,21 @@ func (s *addonBusSync) syncLiveLocked(ctx context.Context) (err error, notifyRea
 		slog.Warn("addon bus: read generation pointers", "error", err)
 		return err, nil
 	}
-	return s.syncTargetLocked(ctx, p.Live, true)
+	err, notifyReady = s.syncTargetLocked(ctx, p.Live, true)
+	if err == nil {
+		if err = s.syncEventsLocked(ctx, p.Live); err != nil {
+			slog.Warn("addon bus: subscribe add-on event handlers", "error", err)
+		}
+	}
+	return err, notifyReady
 }
 
 func (s *addonBusSync) syncTargetLocked(ctx context.Context, target *int, isLive bool) (err error, notifyReady func()) {
 	if !s.cleanedTemp {
 		s.cleanedTemp = true
 		if s.runtimeDir != "" {
-			if matches, err := filepath.Glob(filepath.Join(s.runtimeDir, addonBusTokenTempGlob)); err == nil {
+			for _, pattern := range []string{addonBusTokenTempGlob, addonEventTempGlob} {
+				matches, _ := filepath.Glob(filepath.Join(s.runtimeDir, pattern))
 				for _, m := range matches {
 					_ = os.Remove(m)
 				}
@@ -347,32 +364,41 @@ func (s *addonBusSync) desiredGrants(ctx context.Context, dir string, target *in
 }
 
 func (s *addonBusSync) deliverTokens(ctx context.Context, tokens map[string]string) error {
-	payload, err := json.Marshal(tokens)
-	if err != nil {
+	return s.stageAndRealize(ctx, addonBusTokenTempGlob, tokens, s.realize)
+}
+
+// stageAndRealize writes v as JSON to a root-only file matching pattern in the runtime directory, for realize, and
+// removes it afterwards.
+func (s *addonBusSync) stageAndRealize(ctx context.Context, pattern string, v any, realize func(context.Context, string) error) error {
+	// Unescaped, so an event stays as large as it was published.
+	var payload bytes.Buffer
+	enc := json.NewEncoder(&payload)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(s.runtimeDir, addonBusTokenTempGlob)
+	f, err := os.CreateTemp(s.runtimeDir, pattern)
 	if err != nil {
-		return fmt.Errorf("create temp tokens file: %w", err)
+		return fmt.Errorf("create temp file: %w", err)
 	}
 	tmpPath := f.Name()
 	defer os.Remove(tmpPath)
 	if err := f.Chmod(0o600); err != nil {
 		_ = f.Close()
-		return fmt.Errorf("chmod temp tokens file: %w", err)
+		return fmt.Errorf("chmod temp file: %w", err)
 	}
-	if _, err := f.Write(payload); err != nil {
+	if _, err := f.Write(payload.Bytes()); err != nil {
 		_ = f.Close()
-		return fmt.Errorf("write temp tokens file: %w", err)
+		return fmt.Errorf("write temp file: %w", err)
 	}
 	if err := f.Sync(); err != nil {
 		_ = f.Close()
-		return fmt.Errorf("sync temp tokens file: %w", err)
+		return fmt.Errorf("sync temp file: %w", err)
 	}
 	if err := f.Close(); err != nil {
-		return fmt.Errorf("close temp tokens file: %w", err)
+		return fmt.Errorf("close temp file: %w", err)
 	}
-	return s.realize(ctx, tmpPath)
+	return realize(ctx, tmpPath)
 }
 
 func randomBusToken() (string, error) {

@@ -155,6 +155,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		return upgradePending(ctx)
 	}, func(ctx context.Context) error { return runner.Realize(ctx, "addons-release-hold", 0) })
 	addonBus.onReady = hold.nudge
+	addonBus.realizeEvent = func(ctx context.Context, file string) error { return runner.Realize(ctx, "addon-event", 0, file) }
 	// The live generation's certificates, as the head holds them: a save may renew or replace one.
 	certs := newCertSync(stateDir, filepath.Dir(busSocket), store.AddonCatalogAt, store.CertificateBindings, func(ctx context.Context, file string) error {
 		return runner.Realize(ctx, "cert-sync", 0, file)

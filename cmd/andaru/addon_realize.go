@@ -24,6 +24,7 @@ import (
 const (
 	maxAddonBusTokensBytes = 1 << 20
 	maxCertSyncBytes       = generation.MaxCertSyncBytes
+	maxAddonEventBytes     = 1 << 20 // a bus event is at most 512 KiB
 	maxAddonLogBytes       = 256 << 10
 )
 
@@ -83,6 +84,17 @@ func readCertSyncFile(path string) (generation.CertSync, error) {
 		return generation.CertSync{}, err
 	}
 	return payload, payload.Validate()
+}
+
+// readAddonEventFile reads the engine's staged add-on event and removes it.
+func readAddonEventFile(path string) (generation.AddonEvent, error) {
+	base := filepath.Base(path)
+	if !strings.HasPrefix(base, "addon-event-") || !strings.HasSuffix(base, ".json") {
+		return generation.AddonEvent{}, errors.New("addon-event file name must match addon-event-*.json")
+	}
+	var ev generation.AddonEvent
+	err := readStagedJSON(path, "addon-event file", maxAddonEventBytes, &ev, true)
+	return ev, err
 }
 
 // readAddonBusTokensFile strictly reads a root-owned 0600 JSON map of slug -> bus token without following symlinks.

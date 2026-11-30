@@ -1,10 +1,12 @@
 package generation
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -22,6 +24,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/addon"
+	"github.com/andaru-project/andaru/internal/addonscript"
 )
 
 const (
@@ -126,6 +129,9 @@ func addonSlugFromPath(path string) (string, bool) {
 	if m := addonSettings.FindStringSubmatch(path); len(m) == 2 {
 		return m[1], true
 	}
+	if m := addonBundle.FindStringSubmatch(path); len(m) == 2 {
+		return m[1], true
+	}
 	return "", false
 }
 
@@ -148,11 +154,12 @@ func addonSum(slug string, set []placed) string {
 	return addonSumOf(slug, set, false)
 }
 
-// addonSumOf is addonSum, without the settings files when noSettings.
+// addonSumOf is addonSum, without the files a reload delivers when noSettings: the settings files, and the bundle that
+// holds the context they were rendered from.
 func addonSumOf(slug string, set []placed, noSettings bool) string {
 	var parts []placed
 	for _, f := range set {
-		if s, ok := addonSlugFromPath(f.path); ok && s == slug && !(noSettings && addonSettings.MatchString(f.path)) {
+		if s, ok := addonSlugFromPath(f.path); ok && s == slug && !(noSettings && (addonSettings.MatchString(f.path) || addonBundle.MatchString(f.path))) {
 			parts = append(parts, f)
 		}
 	}
@@ -171,9 +178,9 @@ func addonSumOf(slug string, set []placed, noSettings bool) string {
 // succeeds, which settings it runs is unknown.
 const addonReloading = "reloading "
 
-// addonReloads reports that slug's add-on takes to's files by a reload: its service reloads (ExecReload=), it last
-// started or reloaded on from's files, or is due a reload from them or from to's (started), and only its settings
-// files differ.
+// addonReloads reports that slug's add-on takes to's files by a reload: it has a reload handler, it last started or
+// reloaded on from's files, or is due a reload from them or from to's (started), and only its settings files and
+// their context differ.
 func addonReloads(slug, started string, from, to []placed) bool {
 	if ran, due := strings.CutPrefix(started, addonReloading); !due && ran != addonSum(slug, from) ||
 		due && ran != addonSum(slug, from) && ran != addonSum(slug, to) {
@@ -182,17 +189,62 @@ func addonReloads(slug, started string, from, to []placed) bool {
 	if addonSumOf(slug, from, true) != addonSumOf(slug, to, true) {
 		return false
 	}
-	return slices.ContainsFunc(to, func(f placed) bool {
-		m := addonService.FindStringSubmatch(f.path)
-		return len(m) == 2 && m[1] == slug && strings.Contains(string(f.data), "\nExecReload=")
-	})
+	b, ok := addonBundleOf(slug, to)
+	return ok && b.Scripts.Reload != ""
 }
 
-// reloadAddon makes a running add-on take its new settings files, and does nothing to one that is not running. It is
-// the step add-on scripts fill with their reload(ctx); until then the service's ExecReload= signals the container.
-func (r Realizer) reloadAddon(ctx context.Context, slug string) error {
-	if _, err := r.Run(ctx, "/usr/bin/systemctl", "try-reload-or-restart", addonUnitName(slug)); err != nil {
-		return fmt.Errorf("reload add-on %s: %w", addonUnitName(slug), err)
+// addonBundleOf is slug's bundle in set, which must hold content.
+func addonBundleOf(slug string, set []placed) (addonscript.Bundle, bool) {
+	var b addonscript.Bundle
+	i := slices.IndexFunc(set, func(f placed) bool { return f.path == addonscript.BundlePath(slug) })
+	return b, i >= 0 && json.Unmarshal(set[i].data, &b) == nil
+}
+
+// reloadAddon makes a running add-on take its new settings files: it runs the add-on's reload(ctx) handler on to's
+// context, and carries out the actions it returns. One still starting may have read the old files, so it is reloaded
+// once it runs, or stopped for the apply to start if it is still starting after VerifyWait. It does nothing to an
+// add-on that is not running.
+func (r Realizer) reloadAddon(ctx context.Context, slug string, to []placed) error {
+	for deadline := time.Now().Add(r.VerifyWait); ; {
+		out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "--property=ActiveState", "--property=SubState", "--value", addonUnitName(slug))
+		if err != nil {
+			return fmt.Errorf("reload add-on %s: %w", slug, err)
+		}
+		state, sub, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
+		if state == "active" {
+			break
+		}
+		// A unit waiting to restart after a crash reads the new files when it starts.
+		if state != "activating" || strings.HasPrefix(sub, "auto-restart") {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			// Stopped, the apply starts it on the new files.
+			if err := r.stopAddon(ctx, slug); err != nil {
+				return fmt.Errorf("reload add-on %s: %w", slug, err)
+			}
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("reload add-on %s: %w", slug, ctx.Err())
+		case <-time.After(cmp.Or(r.Poll, time.Second)):
+		}
+	}
+	b, ok := addonBundleOf(slug, to)
+	if !ok {
+		return fmt.Errorf("reload add-on %s: its scripts are missing from the generation", slug)
+	}
+	script := r.Script
+	if script == nil {
+		script = addonscript.Sandboxed
+	}
+	answer, err := script(ctx, slug, addonscript.Request{Job: addonscript.JobReload, Entry: b.Scripts.Reload, Files: b.Files, Context: b.Context})
+	if err == nil {
+		err = r.AddonHost.Act(ctx, slug, b.Sockets, answer.Actions)
+	}
+	if err != nil {
+		return fmt.Errorf("reload add-on %s: %w", slug, err)
 	}
 	return nil
 }
@@ -383,7 +435,7 @@ func (r Realizer) addons(ctx context.Context, from, to []placed) error {
 			sum := addonSum(slug, to)
 			stamp := r.Root + addonStampPath(slug)
 			if restart, ok := restartOnFailure[slug]; ok {
-				if reloadErr := r.reloadAddon(ctx, slug); reloadErr != nil {
+				if reloadErr := r.reloadAddon(ctx, slug, to); reloadErr != nil {
 					if !restart {
 						errs[i] = reloadErr // still due a reload: the rollback's restarts it if it fails
 						return
@@ -1097,4 +1149,72 @@ func (r Realizer) cleanupAddonsOnTeardown(ctx context.Context) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// addonEventLimit bounds an event's handler and actions, which hold the generations lock.
+const addonEventLimit = 30 * time.Second
+
+// AddonEvent is a bus event for an add-on's handler, as the engine hands it to realize: the topic filter the add-on
+// subscribed it by, and the event.
+type AddonEvent struct {
+	Slug   string          `json:"slug"`
+	Filter string          `json:"filter"`
+	Topic  string          `json:"topic"`
+	Event  json.RawMessage `json:"event"`
+}
+
+// HandleAddonEvent runs the live generation's on_event of the add-on for ev, on the context of its last render, and
+// carries out the actions it returns. It holds the generations lock, so it never acts during an apply, and does nothing
+// while safe mode or the settings hold keeps add-ons off, or to an add-on that is not running.
+func (r Realizer) HandleAddonEvent(ctx context.Context, ev AddonEvent) error {
+	if !addon.ValidSlug(ev.Slug) {
+		return fmt.Errorf("invalid add-on slug %q", ev.Slug)
+	}
+	unlock, err := r.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	p, err := ReadPointers(r.dir())
+	if err != nil || p.Live == nil || ReadSafeMode(r.Root, r.StateDir).Active {
+		return err
+	}
+	g, err := Read(r.dir(), *p.Live)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(g.Files, func(f FileEntry) bool { return f.Path == addonscript.BundlePath(ev.Slug) })
+	if i < 0 {
+		return nil
+	}
+	raw, err := g.content(r.dir(), g.Files[i])
+	if err != nil {
+		return err
+	}
+	var b addonscript.Bundle
+	if err := json.Unmarshal(raw, &b); err != nil {
+		return fmt.Errorf("add-on %s scripts: %w", ev.Slug, err)
+	}
+	entry := b.Scripts.Events[ev.Filter]
+	if entry == "" {
+		return nil
+	}
+	if out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "--property=ActiveState", "--value", addonUnitName(ev.Slug)); err != nil || strings.TrimSpace(string(out)) != "active" {
+		return err
+	}
+	// Well within an apply's wait for the lock.
+	ctx, cancel := context.WithTimeout(ctx, addonEventLimit)
+	defer cancel()
+	script := r.Script
+	if script == nil {
+		script = addonscript.Sandboxed
+	}
+	answer, err := script(ctx, ev.Slug, addonscript.Request{Job: addonscript.JobEvent, Entry: entry, Files: b.Files, Context: b.Context, Topic: ev.Topic, Event: ev.Event})
+	if err == nil {
+		err = r.AddonHost.Act(ctx, ev.Slug, b.Sockets, answer.Actions)
+	}
+	if err != nil {
+		return fmt.Errorf("add-on %s event %s: %w", ev.Slug, ev.Topic, err)
+	}
+	return nil
 }

@@ -18,7 +18,8 @@ COPY cmd/ cmd/
 COPY internal/ internal/
 RUN CGO_ENABLED=0 go build -trimpath -buildvcs=false \
         -ldflags "-X github.com/andaru-project/andaru/internal/engine.buildVersion=${VERSION}" -o /out/andaru ./cmd/andaru && \
-    CGO_ENABLED=0 go build -trimpath -buildvcs=false -o /out/andaru-web ./cmd/andaru-web
+    CGO_ENABLED=0 go build -trimpath -buildvcs=false -o /out/andaru-web ./cmd/andaru-web && \
+    CGO_ENABLED=0 go build -trimpath -buildvcs=false -o /out/andaru-addon-script ./cmd/andaru-addon-script
 
 FROM ${BASE_IMAGE}
 ARG VERSION=0.0.0-dev
@@ -54,7 +55,7 @@ RUN --mount=type=tmpfs,target=/run --mount=type=tmpfs,target=/tmp \
     # Left by that tmpfiles run, with no tmpfiles entry of their own.
     rm -rf /var/lib/containers /var/lib/nfs /var/lib/tpm2-tss /var/lib/systemd/random-seed /var/lib/systemd/catalog/database
 
-COPY --from=go /out/andaru /out/andaru-web /usr/bin/
+COPY --from=go /out/andaru /out/andaru-web /out/andaru-addon-script /usr/bin/
 COPY --from=web /src/web/dist/ /usr/share/andaru/web/
 COPY packaging/man/ /usr/share/man/man8/
 COPY packaging/systemd/andaru-*.service packaging/systemd/andaru-*.path packaging/systemd/andaru-*.timer /usr/lib/systemd/system/
@@ -88,7 +89,7 @@ RUN sed -i "s|@NAMESPACE@|${SIGNED_NAMESPACE}|" /etc/containers/policy.json /etc
     else \
         rm /etc/containers/registries.conf.d/50-andaru-mirror.conf /etc/containers/registries.d/andaru-mirror.yaml; \
     fi && \
-    chmod 0755 /usr/bin/andaru /usr/bin/andaru-web /usr/share/kea/scripts/andaru-lease-event && \
+    chmod 0755 /usr/bin/andaru /usr/bin/andaru-web /usr/bin/andaru-addon-script /usr/share/kea/scripts/andaru-lease-event && \
     semodule -i /usr/share/andaru/selinux/andaru.cil && \
     systemctl enable systemd-networkd.service andaru-engine.service andaru-outbound.service andaru-network-boot.service \
         andaru-factory-reset.service andaru-install-cleanup.service andaru-leases.path andaru-prefixes.path andaru-prefixes.timer \
