@@ -43,11 +43,17 @@ func rootlessFixture(t *testing.T, users map[string]addon.User) Result {
 // rootlessFixtureDecl renders the rootless add-on, with management set when managed.
 func rootlessFixtureDecl(t *testing.T, users map[string]addon.User, managed bool) Result {
 	t.Helper()
+	return rootlessFixtureOf(t, renderTestRootlessManifest, users, managed)
+}
+
+// rootlessFixtureOf renders manifest as the rootless add-on, with management set when managed.
+func rootlessFixtureOf(t *testing.T, manifest string, users map[string]addon.User, managed bool) Result {
+	t.Helper()
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "proxy"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "proxy", "manifest.json"), []byte(renderTestRootlessManifest), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "proxy", "manifest.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	cat, err := addon.LoadCatalog(dir)
@@ -133,6 +139,21 @@ func TestRenderRootlessAddonService(t *testing.T) {
 	}
 	if strings.Index(nft, match+" reject") < strings.Index(nft, match+" udp dport") {
 		t.Fatal("the reject comes before the exceptions")
+	}
+}
+
+// An add-on that reloads its settings gets a reload that signals its container, as its user, the way it is stopped.
+func TestRenderRootlessAddonReload(t *testing.T) {
+	manifest := strings.Replace(renderTestRootlessManifest, `"stopTimeoutSeconds": 3,`, `"stopTimeoutSeconds": 3, "settingsActivation": "reload",`, 1)
+	res := rootlessFixtureOf(t, manifest, map[string]addon.User{"proxy": {UID: 901, GID: 901, SubUID: 1065536, SubGID: 1065536}}, true)
+	if !res.Realizable {
+		t.Fatalf("findings: %+v", res.Findings)
+	}
+	svc := fileEnding(t, res, "/andaru-addon-proxy.service").Content
+	want := "ExecStop=/usr/bin/podman --cgroup-manager=cgroupfs stop --ignore --time=3 andaru-addon-proxy\n" +
+		"ExecReload=/usr/bin/podman --cgroup-manager=cgroupfs kill --signal=HUP andaru-addon-proxy\n"
+	if !strings.Contains(svc, want) {
+		t.Fatalf("service lacks the reload:\n%s", svc)
 	}
 }
 

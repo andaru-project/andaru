@@ -88,6 +88,7 @@ systemd units per add-on into the generation, in place of today's `.container` f
   Environment=XDG_RUNTIME_DIR=/run/andaru-addon-<slug>
   ExecStart=/usr/bin/podman --cgroup-manager=cgroupfs run --rm --replace --name andaru-addon-<slug> \
     --cgroups=split --network=host --cap-drop=all --security-opt=no-new-privileges --pull=never ... <image>@<digest>
+  # only with settingsActivation: reload
   ExecReload=<the add-on's reload, below>
   SuccessExitStatus=143
   ```
@@ -217,21 +218,39 @@ the allowlisted capabilities. The `network-interface` profile and its allowlist 
 
 ## Reloads
 
-`settingsActivation` takes `reload` beside `recreate`. With `reload`, the manifest declares the reload command, an argument
-vector run in the container with `podman exec`.
+`settingsActivation` takes `reload` beside `recreate`. With `reload`, a change to the add-on's settings reaches it while it
+runs. What a reload does is the add-on's `reload(ctx)` handler ([add-on scripts](2026-11-30-addon-scripts-design.md),
+"Events and reloads"): it returns actions, such as a command on the add-on's admin socket, and Andaru carries them out. The
+manifest declares no reload command, and nothing is run in the container.
 
-- **On apply,** Andaru compares the add-on's rendered units, environment and mounts with the live ones.
-  - If only the settings files differ, it writes them and runs `systemctl reload andaru-addon-<slug>.service`, whose
-    `ExecReload=` runs the reload command. The settings sit in a directory mount, so the running container sees them.
+- **Until the script runtime** (slice 3, the smallest step the scripts allow): the reload sends `SIGHUP` to the
+  container's main process, the scripts' `signal` action. The service's `ExecReload=` runs
+  `podman --cgroup-manager=cgroupfs kill --signal=HUP andaru-addon-<slug>` as the add-on's user, as `ExecStop=` runs
+  `podman stop`. Andaru runs `systemctl try-reload-or-restart`, which reloads a running add-on and leaves a stopped one
+  for the apply to start. A reload fails when the signal cannot be delivered. The add-on must reload on `SIGHUP`: one
+  that dies of it fails the apply's verification instead. The script runtime replaces this one step, the reload
+  itself; the rest of this section stays.
+- **On apply,** Andaru compares the add-on's files in the new generation with those it last started or reloaded it on.
+  - If only the settings files differ, it writes them and reloads the add-on. The settings sit in a directory mount, so
+    the running container sees them. A changed file keeps the settings directory's owner and SELinux label, which Podman
+    gave the container's user (`:U`, `:Z`), so that user can read it.
   - Anything else restarts the service: the ports (the socket units), the image, the environment, grants or capabilities.
+  - An add-on that is not running, such as one stopped by hand, is started, as after any other change. Safe mode and the
+    boot hold keep add-ons off, so a change while they hold, or one they begin to hold during, restarts the add-on once
+    they release it.
   - **A port change** stops the service, which stops its old socket units with it (`PartOf=`), before `daemon-reload` loads
     the new ones; the new files may already be in place, as systemd reads them only then. Starting the service then
     starts the socket units first (`Requires=` and `After=`), so the container never starts on old sockets. Rollback runs
     the same steps with the previous units. In the lab (slice 2), a `daemon-reload` while the socket unit ran kept the old
-    port open although its file named a new one. Every changed add-on stops before the reload, not only one whose ports
-    changed.
-- **A failed reload** (non-zero exit) fails the apply. Andaru restores the previous settings files and reloads again, so the
-  add-on stays on its last good settings. A failed second reload restarts the add-on on the previous generation.
+    port open although its file named a new one. Every changed add-on that does not reload stops before the reload.
+- **A failed reload** fails the apply. The apply's rollback restores the previous settings files and reloads again, so the
+  add-on stays on its last good settings. A failed second reload restarts the add-on on the previous generation. So
+  does any failed reload while a rollback restores the previous files, such as after an apply whose reload succeeded
+  but whose verification failed.
+  - **Interruption:** the add-on is marked as due a reload when its new settings files are written, since it may read
+    them before the reload (a crash restarts it). The mark stays until a reload succeeds. If Andaru stops before then,
+    the next rollback reloads it, or restarts it if that fails. A mark from files that are neither those replaced nor
+    those coming, as after a fallback to another generation, restarts the add-on.
 - **The certificate swap** keeps working as before: renewals arrive on the bus, and the add-on swaps them live.
 
 ## HAProxy
@@ -245,14 +264,13 @@ vector run in the container with `podman exec`.
   `ANDARU_PORT_<NAME>`.
 - **QUIC:** the default configuration sets `tune.quic.socket-owner listener`, since an unprivileged HAProxy shares the
   inherited UDP socket. HTTP/3 has a short gap on each reload. TCP has none.
-- **Reload:** the command is `andaru-haproxy reload`. It writes the new `haproxy.cfg`, then sends `reload` on HAProxy's
-  master CLI socket and reads the master's answer. The master holds the inherited sockets, so it can check and load the new
-  configuration. On failure it keeps the old workers running, and the command exits non-zero with HAProxy's message. A
-  separate `haproxy -c` cannot check this configuration, because the `fd@` sockets exist only in the master
+- **Reload:** the add-on's `reload` handler returns `socket("master", "reload")` and checks the master's answer
+  ([add-on scripts](2026-11-30-addon-scripts-design.md), "HAProxy"). The master holds the inherited sockets, so it can
+  check and load the new configuration. On failure it keeps the old workers running, and the handler fails with HAProxy's
+  message. A separate `haproxy -c` cannot check this configuration, because the `fd@` sockets exist only in the master
   ([haproxy#3565](https://github.com/haproxy/haproxy/issues/3565)).
-- **Image:** still the official `haproxy:3.2` plus `andaru-haproxy`, built, signed and mirrored by the add-ons repository.
-  The sidecar split waits for multi-container add-ons
-  ([#285](https://github.com/andaru-project/andaru/issues/285)), whose pods are rootless in the same way.
+- **Image:** the official `haproxy:3.2`, unmodified. Scripts render its configuration and handle its reloads, in place
+  of an image of our own ([add-on scripts](2026-11-30-addon-scripts-design.md)).
 
 ## Lab qualification
 

@@ -691,3 +691,23 @@ func TestManifestPorts(t *testing.T) {
 		t.Fatalf("settings file named ports: %v", err)
 	}
 }
+
+func TestManifestSettingsActivation(t *testing.T) {
+	reload := strings.Replace(rootlessManifest(), `"network": "host",`, `"network": "host", "settingsActivation": "reload",`, 1)
+	m, err := ParseManifest([]byte(reload))
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if m.Runtime.SettingsActivation != "reload" {
+		t.Fatalf("settingsActivation = %q", m.Runtime.SettingsActivation)
+	}
+	// An add-on with system access runs a Quadlet, which has no reload.
+	withSystem := strings.Replace(validTailscaleManifest, `"network": "host",`, `"network": "host", "settingsActivation": "reload",`, 1)
+	if _, err := ParseManifest([]byte(withSystem)); err == nil || !strings.Contains(err.Error(), "/runtime/settingsActivation: only a rootless add-on reloads") {
+		t.Fatalf("system access with reload: %v", err)
+	}
+	other := strings.Replace(rootlessManifest(), `"network": "host",`, `"network": "host", "settingsActivation": "restart",`, 1)
+	if _, err := ParseManifest([]byte(other)); err == nil || !strings.Contains(err.Error(), `/runtime/settingsActivation: settingsActivation must be "recreate" or "reload"`) {
+		t.Fatalf("unknown activation: %v", err)
+	}
+}

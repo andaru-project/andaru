@@ -68,6 +68,8 @@ type Realizer struct {
 	HealthGet func(ctx context.Context, url string) (int, error)
 	// fchown lets unprivileged tests record the owner given to an open add-on file, by its name; nil: fchown.
 	fchown func(name string, uid, gid int) error
+	// restoring is set while files that ran before come back: a reload that fails then restarts the add-on.
+	restoring bool
 }
 
 // placed is one file as it must exist under /run.
@@ -257,11 +259,20 @@ func has(set []placed, path string) bool {
 // place swaps files only. It writes before it removes, so /run never holds less than one complete configuration.
 func (r Realizer) place(from, to []placed) error {
 	// Before overwriting or removing add-on files, invalidate started stamps for changed or removed
-	// add-ons so an interrupted activation or rollback never mistakes an old stamp for a matching container.
+	// add-ons so an interrupted activation or rollback never mistakes an old stamp for a matching container. One that
+	// will reload is marked as reloading instead.
 	toSlugs := addonSlugs(to)
 	for _, slug := range toSlugs {
 		stamp := r.Root + addonStampPath(slug)
-		if started, err := os.ReadFile(stamp); err == nil && string(started) != addonSum(slug, to) {
+		started, err := os.ReadFile(stamp)
+		switch {
+		case err != nil || string(started) == addonSum(slug, to):
+		case addonReloads(slug, string(started), from, to):
+			// It may read the new files before it is reloaded (a crash restarts it): from now on a reload is due.
+			if !strings.HasPrefix(string(started), addonReloading) && writeAtomic(stamp, []byte(addonReloading+string(started)), 0o600) != nil {
+				_ = os.Remove(stamp)
+			}
+		default:
 			_ = os.Remove(stamp)
 		}
 	}
@@ -827,8 +838,10 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 			if err := r.place(next, restored); err != nil {
 				return err
 			}
+			back := r
+			back.restoring = true
 			// Until a reload succeeds networkd may still run the new files: the timer keeps this generation.
-			return r.settle(restore, next, restored, recreateWG)
+			return back.settle(restore, next, restored, recreateWG)
 		})
 	}
 	if err != nil {
@@ -982,7 +995,9 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 		if err := r.place(from, target); err != nil {
 			return err
 		}
-		if err := r.settle(ctx, from, target, recreateWG); err != nil {
+		back := r
+		back.restoring = true
+		if err := back.settle(ctx, from, target, recreateWG); err != nil {
 			return fmt.Errorf("files restored, reload failed: %w", err)
 		}
 		return nil

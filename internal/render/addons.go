@@ -585,7 +585,7 @@ func addonRootlessUnit(m *addon.Manifest, unitLines, serviceLines, volumes []str
 	}
 	argv = append(argv, m.Runtime.Image)
 	argv = append(argv, execArgs...)
-	service := append([]string{
+	service := []string{
 		// Active once conmon reports the container started, not when Podman forks: an apply verifies on that.
 		"Type=notify",
 		"NotifyAccess=all",
@@ -596,9 +596,12 @@ func addonRootlessUnit(m *addon.Manifest, unitLines, serviceLines, volumes []str
 		"Environment=XDG_RUNTIME_DIR=" + addon.RuntimeDir(m.Slug),
 		exec + joinUnitWords(argv),
 		fmt.Sprintf("ExecStop=/usr/bin/podman --cgroup-manager=cgroupfs stop --ignore --time=%d %s", stopSec, user),
-		"KillMode=mixed",
-		"SuccessExitStatus=143",
-	}, append(socketLines, serviceLines...)...)
+	}
+	if m.Runtime.SettingsActivation == "reload" {
+		// shortcut: the reload is SIGHUP to the container's main process; add-on scripts' reload(ctx) replaces it.
+		service = append(service, "ExecReload=/usr/bin/podman --cgroup-manager=cgroupfs kill --signal=HUP "+user)
+	}
+	service = slices.Concat(service, []string{"KillMode=mixed", "SuccessExitStatus=143"}, socketLines, serviceLines)
 	return "# andaru-image: " + m.Runtime.Image + "\n" + ini(section{"Unit", unitLines}, section{"Service", service})
 }
 
