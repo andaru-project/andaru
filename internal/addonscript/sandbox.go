@@ -16,8 +16,8 @@ import (
 // elsewhere.
 var Helper = "/usr/bin/andaru-addon-script"
 
-// SandboxProperties confine the helper's transient unit: no user of its own, network, writable path, device,
-// capability or address family, a system-call filter, and caps on memory, CPU and run time. An interpreter bug lands
+// SandboxProperties confine the helper's transient unit: no user of its own, network, socket, writable path, device
+// or capability, a system-call filter, and caps on memory, CPU and run time. An interpreter bug lands
 // in an empty, unprivileged sandbox.
 var SandboxProperties = []string{
 	"DynamicUser=yes",
@@ -35,7 +35,6 @@ var SandboxProperties = []string{
 	"ProtectProc=invisible",
 	"NoNewPrivileges=yes",
 	"CapabilityBoundingSet=",
-	"RestrictAddressFamilies=none",
 	"RestrictNamespaces=yes",
 	"RestrictRealtime=yes",
 	"RestrictSUIDSGID=yes",
@@ -43,6 +42,9 @@ var SandboxProperties = []string{
 	"MemoryDenyWriteExecute=yes",
 	"SystemCallArchitectures=native",
 	"SystemCallFilter=@system-service",
+	// No socket at all: systemd-run refuses RestrictAddressFamilies=none for a transient unit (lab, systemd 262).
+	"SystemCallFilter=~@network-io",
+	"SystemCallErrorNumber=EPERM",
 	"MemoryMax=256M",
 	"MemorySwapMax=0",
 	"CPUQuota=100%",

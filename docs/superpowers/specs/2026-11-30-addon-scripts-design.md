@@ -73,8 +73,9 @@ Scripts run in a helper process, `andaru-addon-script`, never inside the engine.
   - `DynamicUser=yes`, `PrivateNetwork=yes`, `PrivateTmp=yes`, `PrivateDevices=yes` and `ProtectSystem=strict`;
   - `ProtectHome=yes`, `NoNewPrivileges=yes`, `ProtectProc=invisible` and the kernel, clock, hostname and control-group
     protections;
-  - an empty capability set, `RestrictAddressFamilies=none`, `RestrictNamespaces=yes`, a `@system-service` system-call
-    filter, `MemoryMax=256M` with no swap, `CPUQuota=100%` and `RuntimeMaxSec=15`.
+  - an empty capability set, `RestrictNamespaces=yes`, a `@system-service` system-call filter without `@network-io`, so
+    the helper cannot even create a socket (systemd 262 refuses `RestrictAddressFamilies=none` for a transient unit),
+    `MemoryMax=256M` with no swap, `CPUQuota=100%` and `RuntimeMaxSec=15`.
 - **Input and output:** the helper reads one JSON request on stdin (the job, the add-on's pinned script files, and the job's
   inputs) and writes one JSON answer on stdout. It reads no file itself.
 - **Effect:** an interpreter bug lands in an empty, unprivileged sandbox. A script can only compute an answer, and Andaru
