@@ -50,8 +50,9 @@ validity, never key material. The add-on acts on that event itself. Nothing in t
 
 ## Platform changes
 
-All of them are additions to manifest v1. A manifest that uses them declares the Andaru version that reads them in
-`requires`, so an older Andaru refuses the entry instead of misreading it.
+They change manifest v1 in place. Andaru has not been released, so nothing outside these repositories depends on the
+old shape: a change that reads better may break existing manifests, as long as the catalog's own manifests are updated
+with it.
 
 ### Settings pages (tabs)
 
