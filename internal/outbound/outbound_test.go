@@ -3,6 +3,7 @@ package outbound
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/aliasfeed"
 	"github.com/andaru-project/andaru/internal/bus"
+	"github.com/andaru-project/andaru/internal/ddns"
 	"github.com/andaru-project/andaru/internal/delivery"
 	"github.com/andaru-project/andaru/internal/notify"
 )
@@ -58,8 +60,8 @@ func (b *bench) open(lost bool) {
 	}
 	b.bus, err = bus.Open(bus.Options{
 		Path: filepath.Join(b.dir, "bus.db"),
-		Grants: map[string]bus.Grants{User: {Publish: []string{"notification/delivery", "alias-result/+", "acme-result/+"},
-			Subscribe: []string{delivery.Filter, aliasfeed.Filter, "acme-order/#"}}},
+		Grants: map[string]bus.Grants{User: {Publish: []string{"notification/delivery", "alias-result/+", "acme-result/+", "ddns-result/+"},
+			Subscribe: []string{delivery.Filter, aliasfeed.Filter, "acme-order/#", ddns.Filter}}},
 		Authenticate: func(_, _ string) bool { return true },
 		Listeners:    map[string]net.Listener{"test": l},
 		LostHistory:  lost,
@@ -653,5 +655,175 @@ func TestRestartedFailureKeepsTheChannelWarning(t *testing.T) {
 		default:
 		}
 		break
+	}
+}
+
+// TestDDNSJobs runs dynamic DNS jobs through a real bus: each result comes back on its entry's result topic with its
+// job's ID and no secret, and an expired job gets none. Jobs are not durable: a new session gets none of them again.
+func TestDDNSJobs(t *testing.T) {
+	b := newBench(t)
+	results := make(chan bus.Message, 16)
+	if _, err := b.bus.Subscribe(ddns.ResultFilter, func(topic string, payload []byte) {
+		results <- bus.Message{Topic: topic, Payload: payload}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var got []string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		got = append(got, r.URL.RequestURI())
+		mu.Unlock()
+		if r.URL.Query().Get("ip") == "8.8.4.4" {
+			http.Error(w, "badauth k3y-value", http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte("good"))
+	}))
+	t.Cleanup(srv.Close)
+	b.run(&Service{Log: slog.New(slog.DiscardHandler), DDNS: &ddns.Net{HTTP: func(string, string, bool) *http.Client { return srv.Client() }}})
+	send := func(entry string, job ddns.Job) {
+		t.Helper()
+		job.Entry, job.Provider = entry, "custom"
+		job.Settings, _ = json.Marshal(ddns.CustomSettings{URL: srv.URL + "/u?k={secret.k}&ip={ip}"})
+		job.Secrets = map[string]string{"k": "k3y-value"}
+		payload, err := bus.NewEvent(ddns.JobType, "engine", job)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := b.bus.Publish(ddns.Topic(entry), payload, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next := func() (string, ddns.Result) {
+		t.Helper()
+		select {
+		case m := <-results:
+			var r ddns.Result
+			if e := (bus.Event{Data: &r}); json.Unmarshal(m.Payload, &e) != nil || e.Type != ddns.ResultType {
+				t.Fatalf("not a result: %s", m.Payload)
+			}
+			if strings.Contains(string(m.Payload), "k3y-value") {
+				t.Fatalf("a secret in the result: %s", m.Payload)
+			}
+			return m.Topic, r
+		case <-time.After(10 * time.Second):
+			t.Fatal("no result")
+		}
+		return "", ddns.Result{}
+	}
+	later := time.Now().Add(time.Minute)
+	send("ddn_a", ddns.Job{ID: "j1", Expires: later, IPv4: &ddns.Target{Address: "8.8.8.8", Due: true}})
+	topic, r := next()
+	if topic != ddns.ResultTopic("ddn_a") || r.Request != "j1" || r.IPv4 == nil || !r.IPv4.OK || r.IPv4.Address != "8.8.8.8" {
+		t.Fatalf("%s: %+v", topic, r)
+	}
+	send("ddn_b", ddns.Job{ID: "j2", Expires: time.Now().Add(-time.Second), IPv4: &ddns.Target{Address: "8.8.8.8", Due: true}})
+	send("ddn_b", ddns.Job{ID: "j3", Expires: later, IPv4: &ddns.Target{Address: "8.8.4.4", Due: true}})
+	topic, r = next()
+	if topic != ddns.ResultTopic("ddn_b") || r.Request != "j3" || r.IPv4 == nil || r.IPv4.OK || r.IPv4.Error != "status 401: badauth [redacted]" {
+		t.Fatalf("%s: %+v", topic, r.IPv4)
+	}
+	mu.Lock()
+	if want := []string{"/u?k=k3y-value&ip=8.8.8.8", "/u?k=k3y-value&ip=8.8.4.4"}; !slices.Equal(got, want) {
+		t.Fatalf("requests %q, want %q", got, want)
+	}
+	mu.Unlock()
+	none := func() {
+		select {
+		case m := <-results:
+			t.Fatalf("an unexpected result: %s", m.Payload)
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+	none()
+	b.stop()
+	b.run(&Service{Log: slog.New(slog.DiscardHandler)})
+	none()
+}
+
+func TestDDNSClientDialsTheFamily(t *testing.T) {
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = c.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"))
+			c.Close()
+		}
+	}()
+	url := "http://" + l.Addr().String() + "/"
+	if _, err := ddnsClient(ddns.IPv4, "127.0.0.1", true).Get(url); err != nil {
+		t.Fatalf("tcp4 from loopback: %v", err)
+	}
+	if _, err := ddnsClient(ddns.IPv6, "", true).Get(url); err == nil {
+		t.Fatal("an IPv6 client reached an IPv4 address")
+	}
+	if _, err := ddnsClient(ddns.IPv4, "", false).Get(url); err == nil || !strings.Contains(err.Error(), "not a public address") {
+		t.Fatalf("a public-only client reached loopback: %v", err)
+	}
+}
+
+// The client binds the uplink's address, refuses a redirect, and uses no proxy.
+func TestDDNSClientBindsRefusesRedirectsAndUsesNoProxy(t *testing.T) {
+	from := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/moved" {
+			http.Redirect(w, r, "/", http.StatusFound)
+			return
+		}
+		host, _, _ := net.SplitHostPort(r.RemoteAddr)
+		from <- host
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("HTTP_PROXY", "http://192.0.2.1:3128")
+	c := ddnsClient(ddns.IPv4, "127.0.0.2", true)
+	if tr := c.Transport.(*http.Transport); tr.Proxy != nil {
+		t.Fatal("the client uses a proxy")
+	}
+	resp, err := c.Get(srv.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if got := <-from; got != "127.0.0.2" {
+		t.Fatalf("request from %s, want 127.0.0.2", got)
+	}
+	if _, err := c.Get(srv.URL + "/moved"); err == nil || !strings.Contains(err.Error(), "redirects are not followed") {
+		t.Fatalf("redirect: %v", err)
+	}
+}
+
+// An IPv6 check's client dials over tcp6 from the uplink's IPv6 address, and no IPv4 address.
+func TestDDNSClientIPv6BindsTheUplinkAddress(t *testing.T) {
+	l, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		t.Skipf("no IPv6 loopback: %v", err)
+	}
+	from := make(chan string, 1)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host, _, _ := net.SplitHostPort(r.RemoteAddr)
+		from <- host
+	}))
+	srv.Listener.Close()
+	srv.Listener = l
+	srv.Start()
+	t.Cleanup(srv.Close)
+	resp, err := ddnsClient(ddns.IPv6, "::1", true).Get(srv.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if got := <-from; got != "::1" {
+		t.Fatalf("request from %s, want ::1", got)
+	}
+	if _, err := ddnsClient(ddns.IPv6, "127.0.0.1", true).Get(srv.URL + "/"); err == nil {
+		t.Fatal("an IPv6 client dialed from an IPv4 address")
 	}
 }

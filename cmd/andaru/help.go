@@ -136,8 +136,9 @@ const outboundUsage = "usage: andaru outbound [--bus-socket PATH] [--cache-dir P
 
 const outboundHelp = `Run andaru-outbound, the unprivileged service that talks to the outside world
 for the engine: it reads delivery jobs from the event bus and sends them,
-fetches the lists of the address aliases fed from a URL or from host names, and
-runs ACME orders, answering HTTP-01 challenges on port 8480 while one is open.
+fetches the lists of the address aliases fed from a URL or from host names,
+sends dynamic DNS updates, and runs ACME orders, answering HTTP-01 challenges on
+port 8480 while one is open.
 Its systemd unit runs it as the andaru-outbound user.
 
 ` + outboundUsage + `
@@ -170,6 +171,19 @@ var ctlCommands = []ctlCommand{
 	{"offloads", "Show the live offloads of the Ethernet devices",
 		"usage: andaru ctl offloads\n",
 		"\nWhether each offload Andaru manages runs on each Ethernet device, and whether\nthe device can change it, as JSON on stdout.\n"},
+	{"ddns", "Show the dynamic DNS entries' state; update one now",
+		`usage: andaru ctl ddns
+       andaru ctl ddns update ID
+`, `
+Without a command, prints each entry's state as JSON on stdout: for each
+family, the address it should publish, the address last published and when,
+and the provider's last answer. The entries are the configuration
+collection ddns.
+
+Commands:
+  update  Send entry ID's addresses now, at most once in 10 seconds; this
+          also lifts the hold a provider's refusal put on the entry
+`},
 	{"openapi", "Print the engine API's OpenAPI description",
 		"usage: andaru ctl openapi\n", ""},
 	{"setup-code", "Show or rotate the one-time WebUI first-boot setup code",
@@ -197,7 +211,7 @@ Commands:
 
 Collections: links, segments, zones, aliases/addresses, aliases/ports, dhcp,
   dhcp6, virtualAddresses, notifications/channels, rules, nat/port-forwards,
-  nat/one-to-one, routes, vpn/wireguard, vpn/ipsec, vpn/openvpn
+  nat/one-to-one, routes, vpn/wireguard, vpn/ipsec, vpn/openvpn, ddns
 Singletons: management, nat/outbound, dns, upnp
 Lists: rules, nat/port-forwards, nat/one-to-one
 

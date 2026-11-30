@@ -20,6 +20,7 @@ import (
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/config"
+	"github.com/andaru-project/andaru/internal/ddns"
 	"github.com/andaru-project/andaru/internal/delivery"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/identity"
@@ -140,6 +141,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	// Pinned catalog entries and staged images nothing retained needs go after applies, saves and catalog swaps.
 	collector := &addonCollector{stateDir: stateDir, pins: store, live: catalog, wake: make(chan struct{}, 1),
 		unstage: func(ctx context.Context, image string) error { return runner.Realize(ctx, "addon-unstage", 0, image) }}
+	dynamicDNS := newDDNSCoordinator(stateDir, events, store.DDNS)
 	feeds := newAliasFeeds(lifetime, stateDir, events, savedAndLive(stateDir, store), func(ctx context.Context) error { return runner.Realize(ctx, "aliases", 0) })
 	addonBus := newAddonBusSync(systemRoot, stateDir, filepath.Dir(busSocket), store.AddonCatalogAt, events, store.AddonBusGrantsAt, func(ctx context.Context, tokensFile string) error {
 		return runner.Realize(ctx, "addon-bus-tokens", 0, tokensFile)
@@ -160,6 +162,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		head(v)
 		sources.nudge()
 		feeds.nudge()
+		dynamicDNS.nudge()
 		hold.nudge()
 		certs.nudge()
 		collector.nudge()
@@ -224,12 +227,18 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		return fmt.Errorf("read alias results: %w", err)
 	}
 	defer stopResults()
+	stopDDNS, err := events.Consume(ddns.ResultConsumer, ddns.ResultFilter, dynamicDNS.handle)
+	if err != nil {
+		return fmt.Errorf("read dynamic DNS results: %w", err)
+	}
+	defer stopDDNS()
 	// A load the consumer waits on stops before the consumer is waited for.
 	defer cancel(context.Canceled)
 	// The engine states its notifications once the head is in the current schema, and again as applies and saves go.
 	stopApplies, err := events.Subscribe("apply/+", func(string, []byte) {
 		sources.nudge()
 		feeds.apply()
+		dynamicDNS.nudge()
 		addonBus.nudge()
 		certs.invalidate()
 		collector.nudge()
@@ -244,6 +253,9 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	fed := make(chan struct{})
 	go func() { defer close(fed); feeds.run(lifetime) }()
 	defer func() { cancel(context.Canceled); <-fed }()
+	updated := make(chan struct{})
+	go func() { defer close(updated); dynamicDNS.run(lifetime) }()
+	defer func() { cancel(context.Canceled); <-updated }()
 	// Sync live add-on bus tokens and grants synchronously before releasing the boot add-on hold so
 	// add-ons starting at boot find their runtime token file and registered bus client already in place.
 	initialBusRetry := addonBus.sync(lifetime)
@@ -336,6 +348,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		hostnameAPI:      hostnameAPI,
 		notificationsAPI: notificationsHandler,
 		aliasesAPI:       aliasesAPI{feeds: feeds},
+		ddnsAPI:          &ddnsAPI{ddns: dynamicDNS, audits: audits},
 		addonsAPI:        addonsHandler,
 		addonCatalogAPI:  catalogs,
 		pkiAPI:           pkiHandler,

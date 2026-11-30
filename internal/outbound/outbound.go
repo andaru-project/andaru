@@ -1,6 +1,6 @@
 // Package outbound is andaru-outbound: the unprivileged service that talks to the outside world for the engine,
-// which has no network. It reads delivery jobs from the bus and sends them, and fetches the lists of the address
-// aliases fed from a URL or from host names.
+// which has no network. It reads delivery jobs from the bus and sends them, fetches the lists of the address
+// aliases fed from a URL or from host names, and runs dynamic DNS updates.
 package outbound
 
 import (
@@ -20,6 +20,7 @@ import (
 	"github.com/andaru-project/andaru/internal/acme"
 	"github.com/andaru-project/andaru/internal/aliasfeed"
 	"github.com/andaru-project/andaru/internal/bus"
+	"github.com/andaru-project/andaru/internal/ddns"
 	"github.com/andaru-project/andaru/internal/delivery"
 	"github.com/andaru-project/andaru/internal/notify"
 )
@@ -48,6 +49,8 @@ type Service struct {
 	Ready func()
 	// ACME issues the certificates of the engine's ACME orders; nil is the real CA and DNS providers.
 	ACME *acme.Issuer
+	// DDNS is how dynamic DNS jobs reach the providers; nil is ddnsClient's.
+	DDNS *ddns.Net
 
 	feeds        feeds
 	sent         *sent
@@ -123,8 +126,12 @@ func (s *Service) session(ctx context.Context) error {
 	if err := c.Consume(ctx, aliasfeed.Consumer, aliasfeed.Filter); err != nil {
 		return err
 	}
-	// Not a consumer: an order carries credentials, so it is never in the bus's log, and one missed is asked again.
+	// Not consumers: an order or a dynamic DNS job carries credentials, so it is never in the bus's log, and one
+	// missed is asked again.
 	if err := c.Subscribe(ctx, acme.OrderFilter); err != nil {
+		return err
+	}
+	if err := c.Subscribe(ctx, ddns.Filter); err != nil {
 		return err
 	}
 	s.Log.Info("reading delivery jobs and alias requests", "socket", s.Socket)
@@ -133,8 +140,8 @@ func (s *Service) session(ctx context.Context) error {
 		s.Ready()
 	}
 	var acks, aliasAcks order
-	done, aliasDone, aliasFailed := make(chan int64), make(chan []int64), make(chan error)
-	slots := make(chan struct{}, maxFetches)
+	done, aliasDone, failed := make(chan int64), make(chan []int64), make(chan error)
+	slots, ddnsSlots := make(chan struct{}, maxFetches), make(chan struct{}, maxUpdates)
 	// HTTP-01 owns port 8480 and runs one at a time, independent of DNS-01 so DNS propagation never delays port 80.
 	acmeHTTP01Slot := make(chan struct{}, 1)
 	acmeDNS01Slot := make(chan struct{}, 2)
@@ -156,7 +163,7 @@ func (s *Service) session(ctx context.Context) error {
 					return err
 				}
 			}
-		case err := <-aliasFailed:
+		case err := <-failed:
 			return err
 		case seqs := <-aliasDone:
 			var ack int64
@@ -180,6 +187,17 @@ func (s *Service) session(ctx context.Context) error {
 					defer running.Done()
 					s.handleACME(ctx, c, acmeHTTP01Slot, acmeDNS01Slot, m)
 				}(d.Message)
+			case d.Consumer == "" && strings.HasPrefix(d.Topic, "ddns-update/"):
+				running.Add(1)
+				go func(m bus.Message) {
+					defer running.Done()
+					if err := s.handleDDNS(ctx, c, ddnsSlots, m); err != nil {
+						select {
+						case failed <- err:
+						case <-ctx.Done():
+						}
+					}
+				}(d.Message)
 			case d.Consumer == aliasfeed.Consumer && d.Gap:
 				s.Log.Warn("alias requests may have been missed; the engine asks again on each alias's interval")
 				if err := c.Ack(aliasfeed.Consumer, d.Seq); err != nil {
@@ -197,7 +215,7 @@ func (s *Service) session(ctx context.Context) error {
 					switch {
 					case err != nil:
 						select {
-						case aliasFailed <- err:
+						case failed <- err:
 						case <-ctx.Done():
 						}
 					case len(seqs) > 0:

@@ -374,6 +374,7 @@ type declaration struct {
 	Routes           []route          `json:"routes,omitzero"`
 	VPN              vpnSettings      `json:"vpn,omitzero"`
 	UPnP             *upnpService     `json:"upnp,omitempty"`
+	DDNS             []ddnsEntry      `json:"ddns,omitzero"`
 }
 
 type addonInterface struct {

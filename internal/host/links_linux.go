@@ -28,6 +28,16 @@ type AddressStatus struct {
 	Address      string `json:"address"`
 	PrefixLength int    `json:"prefixLength"`
 	Scope        string `json:"scope"`
+	// Temporary, Deprecated, Tentative, DADFailed and ValidLifetime (seconds; 4294967295 is forever) pick an IPv6
+	// address to publish.
+	Temporary     bool   `json:"-"`
+	Deprecated    bool   `json:"-"`
+	Tentative     bool   `json:"-"`
+	DADFailed     bool   `json:"-"`
+	ValidLifetime uint32 `json:"-"`
+	// ManageTempAddr is IFA_F_MANAGETEMPADDR: systemd-networkd sets it on every SLAAC address it adds
+	// (networkd-ndisc.c), never on a DHCPv6 one, which is a /128 (networkd-dhcp6.c).
+	ManageTempAddr bool `json:"-"`
 }
 
 // LinkStatus contains runtime observations, not persistent configuration identity.
@@ -65,6 +75,12 @@ type toolAddress struct {
 	Local        string `json:"local"`
 	PrefixLength *int   `json:"prefixlen"`
 	Scope        string `json:"scope"`
+	Temporary    bool   `json:"temporary"`
+	Deprecated   bool   `json:"deprecated"`
+	Tentative    bool   `json:"tentative"`
+	DADFailed    bool   `json:"dadfailed"`
+	Valid        uint32 `json:"valid_life_time"`
+	ManageTemp   bool   `json:"mngtmpaddr"`
 }
 
 type toolLink struct {
@@ -142,7 +158,9 @@ func ParseLinks(data []byte) ([]LinkStatus, error) {
 			if *record.PrefixLength < 0 || *record.PrefixLength > bits {
 				return nil, fmt.Errorf("interface inventory entry %d has an invalid prefix length", i)
 			}
-			link.Addresses[j] = AddressStatus{Family: family, Address: address.String(), PrefixLength: *record.PrefixLength, Scope: record.Scope}
+			link.Addresses[j] = AddressStatus{Family: family, Address: address.String(), PrefixLength: *record.PrefixLength, Scope: record.Scope,
+				Temporary: record.Temporary, Deprecated: record.Deprecated, Tentative: record.Tentative, DADFailed: record.DADFailed, ValidLifetime: record.Valid,
+				ManageTempAddr: record.ManageTemp}
 		}
 		links[i] = link
 	}

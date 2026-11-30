@@ -1,0 +1,248 @@
+package config
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func ddnsEntryMap(fields map[string]any) map[string]any {
+	e := map[string]any{
+		"id": "ddn_00000000-0000-4000-8000-000000000001", "name": "home", "enabled": true, "provider": "cloudflare", "hostname": "home.example.com",
+		"ipv4":    map[string]any{"publish": true, "source": "check", "segment": wanSeg},
+		"ipv6":    map[string]any{"publish": true, "source": "host", "segment": lanSeg, "interfaceId": "::10"},
+		"secrets": map[string]any{"apiToken": map[string]any{"secret": "ddns_cf"}},
+	}
+	for k, v := range fields {
+		if v == nil {
+			delete(e, k)
+		} else {
+			e[k] = v
+		}
+	}
+	return e
+}
+
+func ddnsFixture(t *testing.T, fields map[string]any) map[string]any {
+	t.Helper()
+	d := fixtureMap(t)
+	d["ddns"] = []any{ddnsEntryMap(fields)}
+	return d
+}
+
+func TestDDNSAccepted(t *testing.T) {
+	got := accepted(t, ddnsFixture(t, nil))
+	if len(got.DDNS) != 1 || got.DDNS[0].IPv6.InterfaceID != "::10" {
+		t.Fatalf("entries %+v", got.DDNS)
+	}
+	accepted(t, ddnsFixture(t, map[string]any{"provider": "custom", "secrets": map[string]any{"token": map[string]any{"secret": "t"}},
+		"ipv6": map[string]any{"publish": false},
+		"settings": map[string]any{"method": "POST", "url": "https://dyn.example/update?h={hostname}&ip=%IP%", "auth": "bearer",
+			"body": `{"ip":"{ip}"}`, "headers": map[string]any{"Content-Type": "application/json"}, "success": map[string]any{"regex": "good|nochg"}}}))
+	accepted(t, ddnsFixture(t, map[string]any{"provider": "rfc2136", "hostname": "home.lan.example", "secrets": map[string]any{"tsigKey": map[string]any{"secret": "k"}},
+		"ipv4":     map[string]any{"publish": true, "source": "interface", "segment": wanSeg},
+		"ipv6":     map[string]any{"publish": true, "source": "interface", "segment": wanSeg},
+		"settings": map[string]any{"server": "192.168.1.2", "zone": "lan.example", "keyName": "ddns-key", "algorithm": "hmac-sha512", "ttl": 60}}))
+	// Each family's check asks its own service: the built-in list, a preset, or a URL.
+	got = accepted(t, ddnsFixture(t, map[string]any{"ipv4": map[string]any{"publish": true, "source": "check", "segment": wanSeg, "service": "dyndns"},
+		"ipv6": map[string]any{"publish": true, "source": "check", "segment": wanSeg, "service": "noip"}}))
+	if got.DDNS[0].IPv4.Service != "dyndns" || got.DDNS[0].IPv6.Service != "noip" {
+		t.Fatalf("entries %+v", got.DDNS)
+	}
+	accepted(t, ddnsFixture(t, map[string]any{"ipv6": map[string]any{"publish": true, "source": "check", "segment": wanSeg, "service": "https://api64.ipify.org"}}))
+	accepted(t, ddnsFixture(t, map[string]any{"ipv6": map[string]any{"publish": true, "source": "check", "segment": wanSeg}}))
+	accepted(t, ddnsFixture(t, map[string]any{"provider": "duckdns", "hostname": "home.duckdns.org", "secrets": map[string]any{"token": map[string]any{"secret": "d"}}}))
+}
+
+func TestDDNSValidation(t *testing.T) {
+	const p = "/ddns/0"
+	custom := func(settings map[string]any) map[string]any {
+		return map[string]any{"provider": "custom", "secrets": nil, "settings": settings}
+	}
+	for name, c := range map[string]struct {
+		fields map[string]any
+		path   string
+	}{
+		"no family": {map[string]any{"ipv4": map[string]any{"publish": false}, "ipv6": map[string]any{"publish": false}}, p + "/ipv4/publish"},
+		"missing segment": {map[string]any{"ipv4": map[string]any{"publish": true, "source": "interface", "segment": "seg_00000000-0000-4000-8000-0000000000ff"}},
+			p + "/ipv4/segment"},
+		"ipv4 from the lan":       {map[string]any{"ipv4": map[string]any{"publish": true, "source": "interface", "segment": lanSeg}}, p + "/ipv4/segment"},
+		"ipv6 from the lan":       {map[string]any{"ipv6": map[string]any{"publish": true, "source": "interface", "segment": lanSeg}}, p + "/ipv6/segment"},
+		"host on the uplink":      {map[string]any{"ipv6": map[string]any{"publish": true, "source": "host", "segment": wanSeg, "interfaceId": "::10"}}, p + "/ipv6/segment"},
+		"host without id":         {map[string]any{"ipv6": map[string]any{"publish": true, "source": "host", "segment": lanSeg}}, p + "/ipv6/interfaceId"},
+		"host id too long":        {map[string]any{"ipv6": map[string]any{"publish": true, "source": "host", "segment": lanSeg, "interfaceId": "1::10"}}, p + "/ipv6/interfaceId"},
+		"check over http":         {map[string]any{"ipv4": map[string]any{"publish": true, "source": "check", "segment": wanSeg, "service": "http://ip.example"}}, p + "/ipv4/service"},
+		"source without segment":  {map[string]any{"ipv4": map[string]any{"publish": true, "source": "check"}}, p + "/ipv4"},
+		"ipv6 check over http":    {map[string]any{"ipv6": map[string]any{"publish": true, "source": "check", "segment": wanSeg, "service": "http://ip.example"}}, p + "/ipv6/service"},
+		"ipv6 check from the lan": {map[string]any{"ipv6": map[string]any{"publish": true, "source": "check", "segment": lanSeg}}, p + "/ipv6/segment"},
+		"unknown preset":          {map[string]any{"ipv4": map[string]any{"publish": true, "source": "check", "segment": wanSeg, "service": "ipify"}}, p + "/ipv4/service"},
+		"ipv6 service on host":    {map[string]any{"ipv6": map[string]any{"publish": true, "source": "host", "segment": lanSeg, "interfaceId": "::10", "service": "noip"}}, p + "/ipv6/service"},
+		"bad hostname":            {map[string]any{"hostname": "Home.Example.com"}, p + "/hostname"},
+		"duckdns elsewhere":       {map[string]any{"provider": "duckdns", "hostname": "home.example.com", "secrets": map[string]any{"token": map[string]any{"secret": "d"}}}, p + "/hostname"},
+		"duckdns nested":          {map[string]any{"provider": "duckdns", "hostname": "a.home.duckdns.org", "secrets": map[string]any{"token": map[string]any{"secret": "d"}}}, p + "/hostname"},
+		"missing secret":          {map[string]any{"secrets": nil}, p + "/secrets/apiToken"},
+		"foreign secret":          {map[string]any{"secrets": map[string]any{"apiToken": map[string]any{"secret": "a"}, "other": map[string]any{"secret": "b"}}}, p + "/secrets/other"},
+		"cloudflare unknown":      {map[string]any{"settings": map[string]any{"zone": "example.com"}}, p + "/settings"},
+		"force after too long":    {map[string]any{"forceAfter": 91}, p + "/forceAfter"},
+		"custom http":             {custom(map[string]any{"url": "http://dyn.example/"}), p + "/settings/url"},
+		"custom ip in combined":   {custom(map[string]any{"url": "https://dyn.example/{ip}", "requests": "combined"}), p + "/settings/url"},
+		"custom unknown secret":   {custom(map[string]any{"url": "https://dyn.example/{secret.nope}"}), p + "/settings/url"},
+		"custom basic":            {custom(map[string]any{"url": "https://dyn.example/", "auth": "basic", "username": "me"}), p + "/settings/auth"},
+		"custom unpublished":      {map[string]any{"provider": "custom", "secrets": nil, "ipv6": map[string]any{"publish": false}, "settings": map[string]any{"url": "https://d.example/{ipv6}"}}, p + "/settings/url"},
+		"rfc2136 outside zone":    {map[string]any{"provider": "rfc2136", "secrets": map[string]any{"tsigKey": map[string]any{"secret": "k"}}, "settings": map[string]any{"server": "ns.example.net", "zone": "other.example", "keyName": "k"}}, p + "/hostname"},
+		"rfc2136 bad algorithm":   {map[string]any{"provider": "rfc2136", "secrets": map[string]any{"tsigKey": map[string]any{"secret": "k"}}, "settings": map[string]any{"server": "ns", "zone": "example.com", "keyName": "k", "algorithm": "md5"}}, p + "/settings/algorithm"},
+		"rfc2136 without key":     {map[string]any{"provider": "rfc2136", "secrets": nil, "settings": map[string]any{"server": "ns", "zone": "example.com", "keyName": "k"}}, p + "/secrets/tsigKey"},
+	} {
+		t.Run(name, func(t *testing.T) { refusedAt(t, ddnsFixture(t, c.fields), c.path) })
+	}
+}
+
+// An entry's secrets are ddns secrets, shown only by state; {} keeps one on replace, leaving it out removes it, and
+// the resolved accessor's hash follows a secret's value.
+func TestDDNSSecrets(t *testing.T) {
+	s := seededState(t)
+	body := func(secrets map[string]any) map[string]any {
+		fields := map[string]any{"id": nil, "secrets": nil, "ipv6": map[string]any{"publish": false}}
+		if secrets != nil {
+			fields["secrets"] = secrets
+		}
+		return ddnsEntryMap(fields)
+	}
+	id, s, err := acmeCreate(t, &s, "ddns", body(map[string]any{"apiToken": secretSet("ddns_cf", "cf-token")}), "8")
+	if err != nil {
+		t.Fatalf("create: %s", faultText(err))
+	}
+	if !strings.HasPrefix(id, "ddn_") || s.Secrets.Scopes["core"]["ddns_cf"].Kind != "ddns" {
+		t.Fatalf("id %s secrets %+v", id, s.Secrets.Scopes["core"])
+	}
+	snap, err := publicSnapshot(s)
+	if err != nil || bytes.Contains(snap.Value, []byte("cf-token")) || !bytes.Contains(snap.Value, []byte(`"apiToken":{"secret":"ddns_cf","isSet":true`)) {
+		t.Fatalf("snapshot %s %v", snap.Value, err)
+	}
+	entries := ddnsEntriesOf(&s)
+	if len(entries) != 1 || entries[0].Secrets["apiToken"] != "cf-token" || entries[0].Hash == "" {
+		t.Fatalf("entries %+v", entries)
+	}
+	hash := entries[0].Hash
+	s, err = acmeReplace(t, s, "ddns", id, body(map[string]any{"apiToken": map[string]any{}}), "9")
+	if err != nil {
+		t.Fatalf("replace keeping the secret: %s", faultText(err))
+	}
+	if got := ddnsEntriesOf(&s)[0]; got.Secrets["apiToken"] != "cf-token" || got.Hash != hash {
+		t.Fatalf("kept: %+v (hash %s)", got, hash)
+	}
+	s, err = acmeReplace(t, s, "ddns", id, body(map[string]any{"apiToken": map[string]any{"secret": "ddns_cf", "set": "new-token", "expectedVersion": "8"}}), "10")
+	if err != nil {
+		t.Fatalf("replace setting the secret: %s", faultText(err))
+	}
+	if got := ddnsEntriesOf(&s)[0]; got.Secrets["apiToken"] != "new-token" || got.Hash == hash {
+		t.Fatalf("set: %+v", got)
+	}
+	if _, err = acmeReplace(t, s, "ddns", id, body(nil), "11"); !strings.Contains(faultText(err), "/secrets/apiToken") {
+		t.Fatalf("replace without the secret: %s", faultText(err))
+	}
+	if _, _, err := acmeCreate(t, &s, "ddns", body(map[string]any{"apiToken": map[string]any{}}), "11"); !strings.Contains(faultText(err), "No secret is stored to keep") {
+		t.Fatalf("create keeping nothing: %s", faultText(err))
+	}
+	s, err = acmeDelete(t, s, "ddns", id, "11")
+	if err != nil {
+		t.Fatalf("delete: %s", faultText(err))
+	}
+	if _, ok := s.Secrets.Scopes["core"]["ddns_cf"]; ok || len(s.Config.DDNS) != 0 {
+		t.Fatal("the secret outlived its entry")
+	}
+	// The entries take effect when saved: they never make the head differ from what was applied.
+	raw, _ := json.Marshal(map[string]any{"ddns": []any{}, "links": []any{}})
+	if bytes.Contains(realized(raw), []byte("ddns")) {
+		t.Fatal("ddns is realized")
+	}
+}
+
+// Each provider's TTL starts at its API's minimum: Cloudflare's 1 is automatic, then 30 and up.
+func TestDDNSTTLMinimums(t *testing.T) {
+	secrets := map[string]map[string]any{
+		"cloudflare": {"apiToken": map[string]any{"secret": "a"}}, "hetzner": {"apiToken": map[string]any{"secret": "a"}},
+		"digitalocean": {"apiToken": map[string]any{"secret": "a"}}, "porkbun": {"apiKey": map[string]any{"secret": "a"}, "secretKey": map[string]any{"secret": "b"}},
+	}
+	for _, c := range []struct {
+		provider string
+		ttl      int
+		ok       bool
+	}{
+		{"cloudflare", 1, true}, {"cloudflare", 2, false}, {"cloudflare", 29, false}, {"cloudflare", 30, true},
+		{"hetzner", 59, false}, {"hetzner", 60, true}, {"digitalocean", 29, false}, {"digitalocean", 30, true},
+		{"porkbun", 599, false}, {"porkbun", 600, true},
+	} {
+		d := ddnsFixture(t, map[string]any{"provider": c.provider, "secrets": secrets[c.provider], "settings": map[string]any{"ttl": c.ttl}})
+		if c.ok {
+			accepted(t, d)
+		} else {
+			refusedAt(t, d, "/ddns/0/settings/ttl")
+		}
+	}
+}
+
+// A host source names a LAN segment with a /64; each rule says which it broke.
+func TestDDNSHostSourceSegments(t *testing.T) {
+	host := func(seg string) map[string]any {
+		return map[string]any{"ipv6": map[string]any{"publish": true, "source": "host", "segment": seg, "interfaceId": "::10"}}
+	}
+	message := func(d map[string]any) string {
+		t.Helper()
+		_, e := decodeMap(t, d)
+		ve, _ := e.(validationError)
+		for _, f := range ve {
+			if f.Path == "/ddns/0/ipv6/segment" {
+				return f.Message
+			}
+		}
+		t.Fatalf("error %v; fields %+v", e, ve)
+		return ""
+	}
+	if got := message(ddnsFixture(t, host(wanSeg))); !strings.Contains(got, "LAN segment") {
+		t.Fatalf("uplink: %q", got)
+	}
+	d := ddnsFixture(t, host(lanSeg))
+	segmentsOf(d)[1].(map[string]any)["addressing"].(map[string]any)["ipv6"] = map[string]any{"mode": "static", "addresses": []any{"2001:db8:1::1/48"}}
+	if got := message(d); !strings.Contains(got, "/64") {
+		t.Fatalf("no /64: %q", got)
+	}
+}
+
+// A secret is not empty, as the schema says, and an RFC 2136 TSIG key is base64.
+func TestDDNSSecretValues(t *testing.T) {
+	s := seededState(t)
+	entry := func(provider string, secrets map[string]any, settings any) map[string]any {
+		return ddnsEntryMap(map[string]any{"id": nil, "provider": provider, "hostname": "home.example.com", "secrets": secrets, "settings": settings,
+			"ipv6": map[string]any{"publish": false}})
+	}
+	if _, _, err := acmeCreate(t, &s, "ddns", entry("cloudflare", map[string]any{"apiToken": secretSet("ddns_cf", "")}, nil), "8"); !strings.Contains(faultText(err), "VALIDATION_FAILED") {
+		t.Fatalf("empty secret: %s", faultText(err))
+	}
+	rfc := map[string]any{"server": "192.168.1.2", "zone": "example.com", "keyName": "k"}
+	if _, _, err := acmeCreate(t, &s, "ddns", entry("rfc2136", map[string]any{"tsigKey": secretSet("ddns_k", "not base64!")}, rfc), "8"); !strings.Contains(faultText(err), "base64") {
+		t.Fatalf("TSIG key: %s", faultText(err))
+	}
+	s = seededState(t)
+	_, s, err := acmeCreate(t, &s, "ddns", entry("rfc2136", map[string]any{"tsigKey": secretSet("ddns_k", "c2VjcmV0")}, rfc), "8")
+	if err != nil {
+		t.Fatalf("TSIG key in base64: %s", faultText(err))
+	}
+	// Another entry that changes the same secret is checked against the entry using it as a TSIG key.
+	changed := map[string]any{"secret": "ddns_k", "set": "not base64!", "expectedVersion": "8"}
+	other := entry("cloudflare", map[string]any{"apiToken": changed}, nil)
+	other["name"] = "other"
+	if _, _, err := acmeCreate(t, &s, "ddns", other, "9"); !strings.Contains(faultText(err), `/secrets/tsigKey"`) {
+		t.Fatalf("TSIG key changed through another entry: %s", faultText(err))
+	}
+}
+
+// A batch that creates a segment and a DDNS entry naming it by its local label gets the segment's ID.
+func TestDDNSResolvesBatchLabels(t *testing.T) {
+	v := map[string]any{"ipv4": map[string]any{"source": "interface", "segment": "@wan"}, "ipv6": map[string]any{"source": "host", "segment": "@lan"}}
+	resolveReferences(v, "ddns", map[string]string{"wan": "seg_w", "lan": "seg_l"})
+	if v["ipv4"].(map[string]any)["segment"] != "seg_w" || v["ipv6"].(map[string]any)["segment"] != "seg_l" {
+		t.Fatalf("resolved %v", v)
+	}
+}

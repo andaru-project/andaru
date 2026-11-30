@@ -1,36 +1,24 @@
 package acme
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"maps"
-	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
-)
 
-// The providers' API base URLs.
-var defaultEndpoints = map[string]string{
-	"cloudflare":   "https://api.cloudflare.com/client/v4",
-	"hetzner":      "https://api.hetzner.cloud/v1",
-	"digitalocean": "https://api.digitalocean.com/v2",
-	"porkbun":      "https://api.porkbun.com/api/json/v3",
-}
+	"github.com/andaru-project/andaru/internal/dnsapi"
+)
 
 const (
 	defaultPropagation = 120 * time.Second
 	txtTTL             = 120
-	maxProviderBody    = 1 << 20
 )
 
 // publishDNS publishes one TXT record value for domain's challenge without polling propagation yet.
@@ -114,7 +102,7 @@ func (is *Issuer) endpoint(provider string) string {
 	if e := is.Endpoints[provider]; e != "" {
 		return strings.TrimRight(e, "/")
 	}
-	return defaultEndpoints[provider]
+	return dnsapi.Endpoints[provider]
 }
 
 // providerClient talks to a DNS provider. It follows no redirect, which would send the credentials elsewhere; a
@@ -126,136 +114,23 @@ func (is *Issuer) providerClient(p DNS01) *http.Client {
 	} else {
 		t = http.DefaultTransport.(*http.Transport).Clone()
 	}
-	if (p.Provider == "webhook" || p.Provider == "acme-dns") && !p.AllowPrivateIP {
-		t.Proxy = nil // a proxy would dial for us, past the check
-		t.DialContext = (&net.Dialer{Timeout: 10 * time.Second, Control: publicOnly}).DialContext
-	}
-	return &http.Client{Timeout: 30 * time.Second, Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error {
-		return errors.New("redirects are not followed")
-	}}
+	return dnsapi.Client(t, nil, "", (p.Provider == "webhook" || p.Provider == "acme-dns") && !p.AllowPrivateIP)
 }
 
-// publicOnly refuses to connect to an address that is not public: the check runs on the address dialed, after
-// resolution, so no DNS answer slips past it.
-func publicOnly(_, address string, _ syscall.RawConn) error {
-	ap, err := netip.ParseAddrPort(address)
-	if err != nil {
-		return err
-	}
-	if !Public(ap.Addr()) {
-		return fmt.Errorf("connecting to %s is not allowed: not a public address", ap.Addr())
-	}
-	return nil
-}
+// Public reports whether a is a globally routable public unicast address, as dnsapi.Public does.
+func Public(a netip.Addr) bool { return dnsapi.Public(a) }
 
-var nonPublicPrefixes = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),       // "this" network (RFC 1122)
-	netip.MustParsePrefix("100.64.0.0/10"),   // shared address space / CGNAT (RFC 6598)
-	netip.MustParsePrefix("192.0.0.0/24"),    // IETF protocol assignments (RFC 6890)
-	netip.MustParsePrefix("192.0.2.0/24"),    // TEST-NET-1 (RFC 5737)
-	netip.MustParsePrefix("198.18.0.0/15"),   // benchmarking (RFC 2544)
-	netip.MustParsePrefix("198.51.100.0/24"), // TEST-NET-2 (RFC 5737)
-	netip.MustParsePrefix("203.0.113.0/24"),  // TEST-NET-3 (RFC 5737)
-	netip.MustParsePrefix("240.0.0.0/4"),     // reserved (RFC 1112)
-	netip.MustParsePrefix("64:ff9b::/96"),    // NAT64 well-known (RFC 6052)
-	netip.MustParsePrefix("64:ff9b:1::/48"),  // NAT64 local-use (RFC 8215)
-	netip.MustParsePrefix("100::/64"),        // discard-only (RFC 6666)
-	netip.MustParsePrefix("2001::/32"),       // Teredo (RFC 4380)
-	netip.MustParsePrefix("2001:db8::/32"),   // documentation (RFC 3849)
-	netip.MustParsePrefix("2002::/16"),       // 6to4 (RFC 3056)
-	netip.MustParsePrefix("::/96"),           // deprecated IPv4-compatible (RFC 4291)
-}
-
-// Public reports whether a is a globally routable public unicast address: not loopback, link-local,
-// private (RFC 1918 or ULA), shared (CGNAT), NAT64, reserved, documentation, multicast, or unspecified.
-func Public(a netip.Addr) bool {
-	a = a.Unmap()
-	if !a.IsGlobalUnicast() || a.IsPrivate() {
-		return false
-	}
-	for _, p := range nonPublicPrefixes {
-		if p.Contains(a) {
-			return false
-		}
-	}
-	return true
-}
-
-// call sends one JSON request and decodes a JSON answer into out, when given; its errors hold no credential.
-func call(ctx context.Context, client *http.Client, method, rawURL string, header map[string]string, body, out any) (int, error) {
-	var r io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return 0, err
-		}
-		r = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, rawURL, r)
-	if err != nil {
-		return 0, errors.New("invalid provider URL")
-	}
-	req.Header.Set("User-Agent", "andaru-outbound")
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	for k, v := range header {
-		req.Header.Set(k, v)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		var ue *url.Error
-		if errors.As(err, &ue) {
-			return 0, ue.Err // the URL may hold a key
-		}
-		return 0, err
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxProviderBody))
-	if err != nil {
-		return resp.StatusCode, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return resp.StatusCode, fmt.Errorf("status %d", resp.StatusCode)
-	}
-	if out != nil && len(data) > 0 {
-		if err := json.Unmarshal(data, out); err != nil {
-			return resp.StatusCode, errors.New("unreadable answer")
-		}
-	}
-	return resp.StatusCode, nil
-}
-
-// zones are the names fqdn's zone may be, longest first, down to a registrable two-label name.
-func zones(fqdn string) []string {
-	labels := strings.Split(strings.TrimSuffix(fqdn, "."), ".")
-	var out []string
-	for i := 1; i <= len(labels)-2; i++ {
-		out = append(out, strings.Join(labels[i:], "."))
-	}
-	return out
-}
-
-// relative is fqdn's name inside zone.
-func relative(fqdn, zone string) string { return strings.TrimSuffix(fqdn, "."+zone) }
+var (
+	call     = dnsapi.Call
+	zones    = dnsapi.Zones
+	relative = dnsapi.Relative
+)
 
 func (is *Issuer) cloudflare(ctx context.Context, client *http.Client, p DNS01, fqdn, value string) (func(context.Context) error, error) {
-	base, auth := is.endpoint("cloudflare"), map[string]string{"Authorization": "Bearer " + p.APIToken}
-	zoneID := ""
-	for _, z := range zones(fqdn) {
-		var out struct {
-			Success bool `json:"success"`
-			Result  []struct {
-				ID string `json:"id"`
-			} `json:"result"`
-		}
-		if _, err := call(ctx, client, http.MethodGet, base+"/zones?name="+url.QueryEscape(z), auth, nil, &out); err != nil {
-			return nil, fmt.Errorf("cloudflare: find the zone: %w", err)
-		}
-		if out.Success && len(out.Result) > 0 && out.Result[0].ID != "" {
-			zoneID = out.Result[0].ID
-			break
-		}
+	base, auth := is.endpoint("cloudflare"), dnsapi.Bearer(p.APIToken)
+	zoneID, err := dnsapi.CloudflareZone(ctx, client, base, p.APIToken, zones(fqdn))
+	if err != nil {
+		return nil, err
 	}
 	if zoneID == "" {
 		return nil, fmt.Errorf("cloudflare: no zone holds %s", fqdn)
@@ -280,26 +155,10 @@ func (is *Issuer) cloudflare(ctx context.Context, client *http.Client, p DNS01, 
 }
 
 func (is *Issuer) hetzner(ctx context.Context, client *http.Client, p DNS01, fqdn, value string) (func(context.Context) error, error) {
-	base, auth := is.endpoint("hetzner"), map[string]string{"Authorization": "Bearer " + p.APIToken}
-	var zoneID int64
-	zoneName := ""
-	for _, z := range zones(fqdn) {
-		var out struct {
-			Zones []struct {
-				ID int64 `json:"id"`
-			} `json:"zones"`
-		}
-		status, err := call(ctx, client, http.MethodGet, base+"/zones?name="+url.QueryEscape(z), auth, nil, &out)
-		if status == http.StatusNotFound {
-			continue
-		}
-		if err != nil {
-			return nil, fmt.Errorf("hetzner: find the zone: %w", err)
-		}
-		if len(out.Zones) > 0 && out.Zones[0].ID != 0 {
-			zoneID, zoneName = out.Zones[0].ID, z
-			break
-		}
+	base, auth := is.endpoint("hetzner"), dnsapi.Bearer(p.APIToken)
+	zoneID, zoneName, err := dnsapi.HetznerZone(ctx, client, base, p.APIToken, zones(fqdn))
+	if err != nil {
+		return nil, err
 	}
 	if zoneID == 0 {
 		return nil, fmt.Errorf("hetzner: no zone holds %s", fqdn)
@@ -319,18 +178,10 @@ func (is *Issuer) hetzner(ctx context.Context, client *http.Client, p DNS01, fqd
 }
 
 func (is *Issuer) digitalocean(ctx context.Context, client *http.Client, p DNS01, fqdn, value string) (func(context.Context) error, error) {
-	base, auth := is.endpoint("digitalocean"), map[string]string{"Authorization": "Bearer " + p.APIToken}
-	domain := ""
-	for _, z := range zones(fqdn) {
-		status, err := call(ctx, client, http.MethodGet, base+"/domains/"+url.PathEscape(z), auth, nil, nil)
-		if status == http.StatusNotFound {
-			continue
-		}
-		if err != nil {
-			return nil, fmt.Errorf("digitalocean: find the domain: %w", err)
-		}
-		domain = z
-		break
+	base, auth := is.endpoint("digitalocean"), dnsapi.Bearer(p.APIToken)
+	domain, err := dnsapi.DigitalOceanDomain(ctx, client, base, p.APIToken, zones(fqdn))
+	if err != nil {
+		return nil, err
 	}
 	if domain == "" {
 		return nil, fmt.Errorf("digitalocean: no domain holds %s", fqdn)
@@ -355,27 +206,14 @@ func (is *Issuer) digitalocean(ctx context.Context, client *http.Client, p DNS01
 
 func (is *Issuer) porkbun(ctx context.Context, client *http.Client, p DNS01, fqdn, value string) (func(context.Context) error, error) {
 	base := is.endpoint("porkbun")
-	keys := func(extra map[string]any) map[string]any {
-		m := map[string]any{"apikey": p.APIKey, "secretapikey": p.SecretKey}
-		maps.Copy(m, extra)
-		return m
-	}
+	keys := func(extra map[string]any) map[string]any { return dnsapi.PorkbunKeys(p.APIKey, p.SecretKey, extra) }
 	type answer struct {
 		Status string          `json:"status"`
 		ID     json.RawMessage `json:"id"`
 	}
-	domain := ""
-	for _, z := range zones(fqdn) {
-		var out answer
-		status, err := call(ctx, client, http.MethodPost, base+"/dns/retrieve/"+url.PathEscape(z), nil, keys(nil), &out)
-		if status == http.StatusBadRequest || status == http.StatusNotFound || err == nil && out.Status != "SUCCESS" {
-			continue
-		}
-		if err != nil {
-			return nil, fmt.Errorf("porkbun: find the domain: %w", err)
-		}
-		domain = z
-		break
+	domain, err := dnsapi.PorkbunDomain(ctx, client, base, p.APIKey, p.SecretKey, zones(fqdn))
+	if err != nil {
+		return nil, err
 	}
 	if domain == "" {
 		return nil, fmt.Errorf("porkbun: no domain holds %s", fqdn)

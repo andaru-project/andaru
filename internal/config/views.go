@@ -199,7 +199,7 @@ func viewObject(v any, version Version, secrets secretDocument) (ObjectView, err
 			return ObjectView{}, e
 		}
 		v = view
-	case *acmeAccount, *acmeOrder, *wireguardInterface, *ipsecConnection, *openvpnInstance:
+	case *acmeAccount, *acmeOrder, *wireguardInterface, *ipsecConnection, *openvpnInstance, *ddnsEntry:
 		if v, e = acmeView(x, secrets); e != nil {
 			return ObjectView{}, e
 		}
@@ -290,6 +290,10 @@ func publicSnapshot(s savedState) (SnapshotView, error) {
 	if err != nil {
 		return SnapshotView{}, err
 	}
+	ddnsEntries, err := viewSlice(s.Config.DDNS, "ddns", func(e *ddnsEntry) string { return e.ID }, s)
+	if err != nil {
+		return SnapshotView{}, err
+	}
 	used := map[string]bool{}
 	for _, h := range heldSecrets(&s.Config) {
 		if h.scope == "core" && !h.ref.Unresolved {
@@ -351,6 +355,11 @@ func publicSnapshot(s savedState) (SnapshotView, error) {
 			vpn["openvpn"] = openvpn
 		}
 		if d["vpn"], e = json.Marshal(vpn); e != nil {
+			return SnapshotView{}, e
+		}
+	}
+	if len(ddnsEntries) > 0 {
+		if d["ddns"], e = json.Marshal(ddnsEntries); e != nil {
 			return SnapshotView{}, e
 		}
 	}

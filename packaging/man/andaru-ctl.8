@@ -17,6 +17,7 @@ Read and change Andaru\(aqs configuration through the running engine. Success is
   leases         Show the DHCPv4 and DHCPv6 leases
   lldp           Show live LLDP neighbors discovered on host interfaces
   offloads       Show the live offloads of the Ethernet devices
+  ddns           Show the dynamic DNS entries\(aq state; update one now
   openapi        Print the engine API\(aqs OpenAPI description
   setup\-code     Show or rotate the one\-time WebUI first\-boot setup code
   config         Read and change the saved configuration
@@ -88,6 +89,24 @@ Whether each offload Andaru manages runs on each Ethernet device, and whether
 the device can change it, as JSON on stdout.
 .fi
 .in
+.SS andaru ctl ddns
+.nf
+.in 0
+Show the dynamic DNS entries\(aq state; update one now.
+
+usage: andaru ctl ddns
+       andaru ctl ddns update ID
+
+Without a command, prints each entry\(aqs state as JSON on stdout: for each
+family, the address it should publish, the address last published and when,
+and the provider\(aqs last answer. The entries are the configuration
+collection ddns.
+
+Commands:
+  update  Send entry ID\(aqs addresses now, at most once in 10 seconds; this
+          also lifts the hold a provider\(aqs refusal put on the entry
+.fi
+.in
 .SS andaru ctl openapi
 .nf
 Print the engine API\(aqs OpenAPI description.
@@ -128,7 +147,7 @@ Commands:
 
 Collections: links, segments, zones, aliases/addresses, aliases/ports, dhcp,
   dhcp6, virtualAddresses, notifications/channels, rules, nat/port\-forwards,
-  nat/one\-to\-one, routes, vpn/wireguard, vpn/ipsec, vpn/openvpn
+  nat/one\-to\-one, routes, vpn/wireguard, vpn/ipsec, vpn/openvpn, ddns
 Singletons: management, nat/outbound, dns, upnp
 Lists: rules, nat/port\-forwards, nat/one\-to\-one
 

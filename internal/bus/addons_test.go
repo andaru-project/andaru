@@ -221,6 +221,10 @@ func TestSetClientValidation(t *testing.T) {
 		{"pub acme result", "addon.ok", "tok", Grants{Publish: []string{"acme-result/aco_1"}}},
 		{"sub acme order", "addon.ok", "tok", Grants{Subscribe: []string{"acme-order/#"}}},
 		{"sub acme result", "addon.ok", "tok", Grants{Subscribe: []string{"acme-result/+"}}},
+		{"pub ddns update", "addon.ok", "tok", Grants{Publish: []string{"ddns-update/ddn_1"}}},
+		{"pub ddns result", "addon.ok", "tok", Grants{Publish: []string{"ddns-result/ddn_1"}}},
+		{"sub ddns update", "addon.ok", "tok", Grants{Subscribe: []string{"ddns-update/#"}}},
+		{"sub ddns result", "addon.ok", "tok", Grants{Subscribe: []string{"ddns-result/+"}}},
 	}
 	if err := b.SetClient("addon.ok", "tok", Grants{Subscribe: []string{"certificate/renewed", "certificate/+"}}); err != nil {
 		t.Fatalf("subscribing to certificate events refused: %v", err)
