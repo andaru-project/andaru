@@ -779,9 +779,9 @@ func (r *renderer) addonOutput() []string {
 		match := fmt.Sprintf("meta skuid { %d, %d-%d } ct state new fib daddr type { local, broadcast, multicast }", u.UID, u.SubUID, u.SubUID+addon.SubIDCount-1)
 		comment := fmt.Sprintf("comment %q", "addon "+m.Slug)
 		out = append(out, match+" meta l4proto { tcp, udp } th dport 53 accept "+comment)
-		ports := map[string][]int{}
+		declared, own := map[string][]int{}, map[string][]int{}
 		for _, h := range m.Runtime.HostAccess {
-			ports[h.Protocol] = append(ports[h.Protocol], h.Port)
+			declared[h.Protocol] = append(declared[h.Protocol], h.Port)
 		}
 		for _, ep := range m.Endpoints {
 			proto := "tcp"
@@ -789,21 +789,31 @@ func (r *renderer) addonOutput() []string {
 				proto = "udp"
 			}
 			if port, ok := m.EndpointPort(ep.Name, a.Settings); ok {
-				ports[proto] = append(ports[proto], port)
+				own[proto] = append(own[proto], port)
 			}
 		}
 		for _, proto := range []string{"tcp", "udp"} {
-			if len(ports[proto]) == 0 {
-				continue
+			if list := portList(declared[proto]); list != "" {
+				out = append(out, fmt.Sprintf("%s %s dport { %s } accept %s", match, proto, list, comment))
 			}
-			slices.Sort(ports[proto])
-			var list []string
-			for _, p := range slices.Compact(ports[proto]) {
-				list = append(list, strconv.Itoa(p))
+			// Its own endpoints only on loopback: the add-on talks to itself there, never to the box on that port.
+			if list := portList(own[proto]); list != "" {
+				out = append(out,
+					fmt.Sprintf("%s ip daddr 127.0.0.0/8 %s dport { %s } accept %s", match, proto, list, comment),
+					fmt.Sprintf("%s ip6 daddr ::1 %s dport { %s } accept %s", match, proto, list, comment))
 			}
-			out = append(out, fmt.Sprintf("%s %s dport { %s } accept %s", match, proto, strings.Join(list, ", "), comment))
 		}
 		out = append(out, match+" reject "+comment)
 	}
 	return out
+}
+
+// portList is ports, sorted and without duplicates, as an nft set's elements; "" when there are none.
+func portList(ports []int) string {
+	slices.Sort(ports)
+	var list []string
+	for _, p := range slices.Compact(ports) {
+		list = append(list, strconv.Itoa(p))
+	}
+	return strings.Join(list, ", ")
 }

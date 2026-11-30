@@ -37,6 +37,12 @@ const renderTestRootlessManifest = `{
 // rootlessFixture renders the rootless add-on with management set, so the packet filter renders too.
 func rootlessFixture(t *testing.T, users map[string]addon.User) Result {
 	t.Helper()
+	return rootlessFixtureDecl(t, users, true)
+}
+
+// rootlessFixtureDecl renders the rootless add-on, with management set when managed.
+func rootlessFixtureDecl(t *testing.T, users map[string]addon.User, managed bool) Result {
+	t.Helper()
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "proxy"), 0o755); err != nil {
 		t.Fatal(err)
@@ -53,14 +59,14 @@ func rootlessFixture(t *testing.T, users map[string]addon.User) Result {
 	facts.StagedImages = []string{renderTestTailscaleDigest}
 	facts.AddonUsers = users
 	res, err := Network(Input{
-		Declaration: json.RawMessage(`{
+		Declaration: json.RawMessage(strings.Replace(`{
 			"links": [{"id":"lnk_lan","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"02:00:00:00:00:01"}],
 			"segments": [{"id":"seg_lan","link":"lnk_lan","zone":"zon_lan","addressing":{"ipv4":{"mode":"static","addresses":["10.0.0.1/24"]},"ipv6":{"mode":"none"}}}],
 			"zones": [{"id":"zon_lan"}],
 			"management": {"segment":"seg_lan"},
 			"addons": [{"id":"org.andaru.proxy","enabled":true,"settings":{"token":{"secret":"token"}},
 				"busGrants":{"publish":{"notification/addon.proxy":"granted"}}}]
-		}`),
+		}`, `"management": {"segment":"seg_lan"},`, map[bool]string{true: `"management": {"segment":"seg_lan"},`, false: ""}[managed], 1)),
 		AddonSecrets: map[string]map[string]string{"org.andaru.proxy": {"token": "s3cret"}},
 		Catalog:      cat,
 		Links:        []host.LinkStatus{{IfIndex: 2, Name: "enp1s0", LinkType: "ether", LinkAddress: "02:00:00:00:00:01", PermanentAddress: "02:00:00:00:00:01"}},
@@ -114,8 +120,10 @@ func TestRenderRootlessAddonService(t *testing.T) {
 	for _, want := range []string{
 		"\tchain output {\n\t\ttype filter hook output priority filter; policy accept;\n",
 		match + ` meta l4proto { tcp, udp } th dport 53 accept comment "addon proxy"`,
-		// Its own endpoint (8405) too: an add-on may talk to itself on loopback.
-		match + ` tcp dport { 8405, 8443, 9000 } accept comment "addon proxy"`,
+		match + ` tcp dport { 8443, 9000 } accept comment "addon proxy"`,
+		// Its own endpoint (8405) only on loopback: an add-on may talk to itself, not to the box on that port.
+		match + ` ip daddr 127.0.0.0/8 tcp dport { 8405 } accept comment "addon proxy"`,
+		match + ` ip6 daddr ::1 tcp dport { 8405 } accept comment "addon proxy"`,
 		match + ` udp dport { 5353 } accept comment "addon proxy"`,
 		match + ` reject comment "addon proxy"`,
 	} {
@@ -125,6 +133,19 @@ func TestRenderRootlessAddonService(t *testing.T) {
 	}
 	if strings.Index(nft, match+" reject") < strings.Index(nft, match+" udp dport") {
 		t.Fatal("the reject comes before the exceptions")
+	}
+}
+
+// Without a management segment there is no packet filter, so nothing would keep a rootless add-on off the box.
+func TestRenderRootlessAddonNeedsThePacketFilter(t *testing.T) {
+	res := rootlessFixtureDecl(t, map[string]addon.User{"proxy": {UID: 901, GID: 901, SubUID: 1065536, SubGID: 1065536}}, false)
+	if res.Realizable || !hasFinding(res, "error", "MANAGEMENT_REQUIRED", "/management") {
+		t.Fatalf("findings: %+v", res.Findings)
+	}
+	for _, f := range res.Files {
+		if strings.HasSuffix(f.Path, ".service") {
+			t.Fatalf("rendered %s without a packet filter", f.Path)
+		}
 	}
 }
 

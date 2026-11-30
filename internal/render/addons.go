@@ -232,7 +232,8 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	for _, ifc := range a.Interfaces {
 		boundZones[ifc.Name] = ifc.Zone
 	}
-	needsFilter := false
+	// A rootless add-on shares the host's network: only the packet filter's output rules keep it off the box.
+	needsFilter := m.SystemAccess == nil
 	for _, spec := range m.Interfaces {
 		if !spec.ZoneRequired {
 			continue
@@ -245,7 +246,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	}
 	if needsFilter && !r.d.filtered() {
 		if !*emittedMgmtRequired {
-			r.find("error", "MANAGEMENT_REQUIRED", "/management", "Add-ons with zone-bound interfaces require a management segment so Andaru's packet filter is active. Set management.segment.")
+			r.find("error", "MANAGEMENT_REQUIRED", "/management", "Add-ons require a management segment so Andaru's packet filter is active. Set management.segment.")
 			*emittedMgmtRequired = true
 		}
 		unsafe = true
@@ -541,7 +542,7 @@ func addonRootlessUnit(m *addon.Manifest, unitLines, serviceLines, volumes []str
 	user := addon.UserName(m.Slug)
 	// The ports of slice 2 go here: the add-on's socket units, in a fixed order, as Requires= and After= lines.
 	argv := []string{"--cgroup-manager=cgroupfs", "run", "--rm", "--replace", "--name", user, "--cgroups=split", "--network=host",
-		"--cap-drop=all", "--security-opt=no-new-privileges", "--pull=never", "--log-driver=passthrough"}
+		"--cap-drop=all", "--security-opt=no-new-privileges", "--pull=never", "--log-driver=passthrough", "--sdnotify=conmon"}
 	for _, v := range volumes {
 		argv = append(argv, "-v", v)
 	}
@@ -552,6 +553,9 @@ func addonRootlessUnit(m *addon.Manifest, unitLines, serviceLines, volumes []str
 	argv = append(argv, m.Runtime.Image)
 	argv = append(argv, execArgs...)
 	service := append([]string{
+		// Active once conmon reports the container started, not when Podman forks: an apply verifies on that.
+		"Type=notify",
+		"NotifyAccess=all",
 		"User=" + user,
 		"Group=" + user,
 		"Delegate=yes",
