@@ -159,6 +159,13 @@ func validateAddons(d *declaration) []FieldError {
 			bad(p+"/id", "Duplicate add-on identity.")
 		}
 		seenIDs[a.ID] = true
+		if !a.installed() {
+			// Kept settings refer to nothing until an install validates them again against its manifest.
+			if a.Enabled {
+				bad(p+"/enabled", "An add-on that is not installed cannot be enabled.")
+			}
+			continue
+		}
 		for j, ifc := range a.Interfaces {
 			ip := fmt.Sprintf("%s/interfaces/%d", p, j)
 			if !addon.ValidInterfaceName(ifc.Name) {
@@ -229,7 +236,7 @@ func validateAddons(d *declaration) []FieldError {
 func checkUnavailablePins(cat *addon.Catalog, before, after *declaration, written map[objectKey][]byte) []FieldError {
 	var out []FieldError
 	for i, a := range after.Addons {
-		if _, ok := written[objectKey{"addons", a.ID}]; !ok || !cat.PinUnavailable(a.ID) {
+		if _, ok := written[objectKey{"addons", a.ID}]; !ok || !a.installed() || !cat.PinUnavailable(a.ID) {
 			continue
 		}
 		j := slices.IndexFunc(before.Addons, func(b addonConfig) bool { return b.ID == a.ID })
@@ -285,7 +292,7 @@ func validateAddonsAgainstCatalog(cat *addon.Catalog, d *declaration, written ma
 		p := fmt.Sprintf("/addons/%d", i)
 		m, ok := cat.ByID(a.ID)
 		_, wasWritten := written[objectKey{"addons", a.ID}]
-		if written == nil || wasWritten {
+		if a.installed() && (written == nil || wasWritten) {
 			// Its settings cannot be checked against a manifest that does not load: checkUnavailablePins allows only
 			// disabling it, even when the live catalog no longer lists the add-on.
 			if wasWritten && cat.PinUnavailable(a.ID) {
@@ -391,7 +398,7 @@ func validateAddonsWebUISeparation(cat *addon.Catalog, d *declaration, managemen
 	for i := range d.Addons {
 		a := &d.Addons[i]
 		m, ok := cat.ByID(a.ID)
-		if !ok || m.WebUI == nil || m.WebUI.HostnameSetting == "" {
+		if !ok || !a.installed() || m.WebUI == nil || m.WebUI.HostnameSetting == "" {
 			continue
 		}
 		propName := strings.TrimPrefix(m.WebUI.HostnameSetting, "/")

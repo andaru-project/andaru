@@ -12,6 +12,7 @@ import type {
   AddonLogsResponse,
   AddonRuntimeView,
   AddonSavedEntry,
+  AddonSettingsChoice,
   AddonStagedView,
   AliasKinds,
   AliasSearchParams,
@@ -912,8 +913,9 @@ export class ApiClient {
     }, true);
   }
 
-  deleteAddonConfig(id: string, version: string) {
-    return this.request<void>(`/api/v1/config/addons/${encodeURIComponent(id)}`, {
+  // deleteAddonConfig uninstalls the add-on, keeping or deleting its settings and secrets.
+  deleteAddonConfig(id: string, version: string, settings: AddonSettingsChoice) {
+    return this.request<void>(`/api/v1/config/addons/${encodeURIComponent(id)}?settings=${settings}`, {
       method: 'DELETE',
       headers: { 'If-Match': `"${id}.${version}"` },
     }, true);

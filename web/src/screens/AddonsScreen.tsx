@@ -19,7 +19,7 @@ import { formatSafeModeReasons } from './SystemWidget';
 import { AddonIcon } from './AddonIcon';
 import { AddonReleaseNotes } from './AddonReleaseNotes';
 import { UninstallAddonModal } from './UninstallAddonModal';
-import type { AddonCatalogStatus, AddonSummary, Session } from '../types';
+import type { AddonCatalogStatus, AddonSettingsChoice, AddonSummary, Session } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
 import { Loaded } from './Loaded';
 
@@ -129,6 +129,12 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
     setBusy(item.slug, true);
     try {
       const saved = await api.addonConfig(item.id);
+      // Someone installed or uninstalled it since the list loaded: the dialog would act on what is no longer shown.
+      if ((saved.value.installed === false) !== Boolean(item.settingsKept)) {
+        setActionNotice(`${item.name} changed since this page loaded. Review it again.`);
+        await resource.reload();
+        return;
+      }
       setUninstallTarget({ item, version: saved.version });
     } catch (err) {
       reportError(err, onSessionLost, setActionError);
@@ -137,16 +143,18 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
     }
   }
 
-  async function confirmUninstall() {
+  async function confirmUninstall(settings: AddonSettingsChoice) {
     if (!uninstallTarget) return;
     setUninstalling(true);
     setActionError('');
     setActionNotice('');
     try {
-      await api.deleteAddonConfig(uninstallTarget.item.id, uninstallTarget.version);
+      await api.deleteAddonConfig(uninstallTarget.item.id, uninstallTarget.version, settings);
       const removedName = uninstallTarget.item.name;
       setUninstallTarget(null);
-      setActionNotice(`Removed ${removedName} from saved configuration. Open Review and apply to stop and remove it from the running system.`);
+      setActionNotice(uninstallTarget.item.settingsKept
+        ? `Deleted the kept settings of ${removedName}. Open Review and apply to apply the change.`
+        : `Uninstalled ${removedName} and ${settings === 'keep' ? 'kept' : 'deleted'} its settings. Open Review and apply to stop and remove it.`);
       onSaved();
       await resource.reload();
     } catch (err) {
@@ -238,6 +246,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                         ) : (
                           <Badge color="gray" variant="outline">Not installed</Badge>
                         )}
+                        {item.settingsKept && <Badge color="gray" variant="light">Settings kept</Badge>}
                         {item.runtime.applied && (
                           <Badge color={healthBadgeColor[item.runtime.health] ?? 'gray'} variant="light">
                             {healthLabel(item.runtime.health)}
@@ -310,6 +319,11 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                             Uninstall
                           </Button>
                         )}
+                        {item.settingsKept && canWriteConfig && canReadConfig && (
+                          <Button size="xs" variant="subtle" color="red" loading={busy} onClick={() => void openUninstall(item)}>
+                            Delete settings
+                          </Button>
+                        )}
                       </Group>
                     </Group>
                   </Stack>
@@ -323,9 +337,10 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
       <UninstallAddonModal
         opened={uninstallTarget !== null}
         name={uninstallTarget?.item.name ?? ''}
+        settingsKept={uninstallTarget?.item.settingsKept}
         loading={uninstalling}
         onClose={() => setUninstallTarget(null)}
-        onConfirm={() => void confirmUninstall()}
+        onConfirm={(settings) => void confirmUninstall(settings)}
       />
     </Stack>
   );

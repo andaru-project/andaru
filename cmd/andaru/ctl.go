@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/config"
 )
 
@@ -129,6 +130,7 @@ func ctlOperation(args []string, stderr io.Writer) (ctlRequest, error) {
 		leaf := args[2:]
 		version := ""
 		chain := ""
+		settings := ""
 		if verb == "order" && len(leaf) > 0 {
 			// andaru ctl config order rules|nat/port-forwards|nat/one-to-one --version V <id>...: the list comes before the flags.
 			chain, leaf = leaf[0], leaf[1:]
@@ -138,6 +140,9 @@ func ctlOperation(args []string, stderr io.Writer) (ctlRequest, error) {
 			fs.SetOutput(stderr)
 			fs.Usage = func() {} // the caller prints the command's usage
 			fs.StringVar(&version, "version", "", "")
+			if verb == "delete" {
+				fs.StringVar(&settings, "settings", "", "") // uninstalling an add-on: keep or delete its settings
+			}
 			if e := fs.Parse(leaf); e != nil {
 				return req, e
 			}
@@ -161,6 +166,18 @@ func ctlOperation(args []string, stderr io.Writer) (ctlRequest, error) {
 			req.tag = `"order.` + version + `"`
 			req.payload, _ = json.Marshal(append([]string{}, leaf...))
 			return req, nil
+		}
+		if verb == "delete" && len(leaf) == 2 && leaf[0] == "addons" {
+			if settings != "keep" && settings != "delete" || !addon.ValidID(leaf[1]) {
+				return req, errUsage
+			}
+			req.method, req.kind = "DELETE", "ack"
+			req.path = "/api/v1/config/addons/" + leaf[1] + "?settings=" + settings
+			req.tag = `"` + leaf[1] + "." + version + `"`
+			return req, nil
+		}
+		if settings != "" {
+			return req, errUsage
 		}
 		if len(leaf) == 1 && singletonName(leaf[0]) && (verb == "get" || verb == "replace" || verb == "delete") {
 			req.path, req.kind = "/api/v1/config/"+leaf[0], "singleton"

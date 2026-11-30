@@ -231,6 +231,9 @@ func normalizeDeclaration(d *declaration) {
 	slices.SortFunc(d.Addons, func(a, b addonConfig) int { return strings.Compare(a.ID, b.ID) })
 	for i := range d.Addons {
 		a := &d.Addons[i]
+		if a.installed() {
+			a.Installed = nil
+		}
 		if len(a.Settings) == 0 {
 			a.Settings = nil
 		}

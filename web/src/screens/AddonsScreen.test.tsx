@@ -73,7 +73,7 @@ it('stages image and navigates on Install, and confirms Uninstall with optimisti
   const stageCalls: string[] = [];
   const deleteHeaders: Array<string | null> = [];
 
-  fetchRoutes({
+  const fetchMock = fetchRoutes({
     '/api/v1/addons': listFixture,
     'POST /api/v1/addons/tailscale/stage': (init) => {
       stageCalls.push(new Headers(init?.headers).get('X-Andaru-CSRF') ?? '');
@@ -117,19 +117,75 @@ it('stages image and navigates on Install, and confirms Uninstall with optimisti
   expect(screen.getByText('2 bus permissions to review')).toBeInTheDocument();
   expect(screen.getByText(`Tag v1.80.0 · ${sampleDigest}`)).toBeInTheDocument();
 
-  // Uninstall flow with explicit confirmation modal.
+  // Uninstall flow with explicit confirmation modal: the settings choice has no default.
   await userEvent.click(screen.getByRole('button', { name: 'Uninstall' }));
   const dialog = await screen.findByRole('dialog', { name: 'Uninstall Sample DNS' });
   expect(within(dialog).getByText(/Review and apply/)).toBeInTheDocument();
+  const keep = within(dialog).getByRole('radio', { name: /Keep settings/ });
+  const remove = within(dialog).getByRole('radio', { name: /Delete settings/ });
+  expect(keep).not.toBeChecked();
+  expect(remove).not.toBeChecked();
+  expect(within(dialog).getByRole('button', { name: 'Uninstall' })).toBeDisabled();
+  await userEvent.click(keep);
   await userEvent.click(within(dialog).getByRole('button', { name: 'Uninstall' }));
-  expect(await screen.findByText(/Removed Sample DNS from saved configuration/)).toBeInTheDocument();
+  expect(await screen.findByText(/Uninstalled Sample DNS and kept its settings/)).toBeInTheDocument();
   expect(deleteHeaders).toEqual(['"org.andaru.sample.7"']);
+  expect(fetchMock.mock.calls.map(([input, init]) => `${init?.method ?? 'GET'} ${String(input)}`))
+    .toContain('DELETE /api/v1/config/addons/org.andaru.sample?settings=keep');
   expect(onSaved).toHaveBeenCalledTimes(1);
 
   // Stage image and continue navigates to /system/addons/tailscale.
   await userEvent.click(screen.getByRole('button', { name: 'Stage image and continue' }));
   expect(await screen.findByTestId('location')).toHaveTextContent('/system/addons/tailscale');
   expect(stageCalls).toEqual(['csrf-tok']);
+});
+
+it('shows an add-on uninstalled with its settings kept as not installed, offering Install or deleting them', async () => {
+  const [tailscale, sample] = listFixture.items;
+  const fetchMock = fetchRoutes({
+    '/api/v1/config/addons/org.andaru.sample': { value: { id: sample.id, enabled: false, installed: false }, version: '8' },
+    'DELETE /api/v1/config/addons/org.andaru.sample': () => new Response(null, { status: 204 }),
+    '/api/v1/addons': {
+      ...listFixture,
+      items: [tailscale, { ...sample, installed: false, settingsKept: true, update: undefined, runtime: { ...sample.runtime, applied: false, updateAvailable: false }, saved: { id: sample.id, enabled: false, installed: false } }],
+    },
+  });
+  render(
+    <MemoryRouter initialEntries={['/system/addons']}>
+      <AddonsScreen api={new ApiClient('csrf-tok')} session={session(['addons.read', 'addons.manage', 'configuration.read', 'configuration.write'])} onSaved={() => {}} onSessionLost={noopSessionLost} />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText('Sample DNS')).toBeInTheDocument();
+  expect(screen.getByText('Settings kept')).toBeInTheDocument();
+  expect(screen.getAllByText('Not installed')).toHaveLength(2);
+  expect(screen.queryByRole('button', { name: 'Uninstall' })).not.toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: 'Stage image and continue' })).toHaveLength(2);
+
+  await userEvent.click(screen.getByRole('button', { name: 'Delete settings' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Delete the settings of Sample DNS' });
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Delete settings' }));
+  expect(await screen.findByText(/Deleted the kept settings of Sample DNS/)).toBeInTheDocument();
+  expect(fetchMock.mock.calls.map(([input, init]) => `${init?.method ?? 'GET'} ${String(input)}`))
+    .toContain('DELETE /api/v1/config/addons/org.andaru.sample?settings=delete');
+});
+
+it('does not offer deleting kept settings once someone installed the add-on again', async () => {
+  const [tailscale, sample] = listFixture.items;
+  const fetchMock = fetchRoutes({
+    '/api/v1/addons': { ...listFixture, items: [tailscale, { ...sample, installed: false, settingsKept: true, update: undefined }] },
+    '/api/v1/config/addons/org.andaru.sample': { value: { id: sample.id, enabled: true }, version: '11' },
+  });
+  render(
+    <MemoryRouter initialEntries={['/system/addons']}>
+      <AddonsScreen api={new ApiClient('csrf-tok')} session={session(['addons.read', 'addons.manage', 'configuration.read', 'configuration.write'])} onSaved={() => {}} onSessionLost={noopSessionLost} />
+    </MemoryRouter>,
+  );
+  await userEvent.click(await screen.findByRole('button', { name: 'Delete settings' }));
+  expect(await screen.findByText(/Sample DNS changed since this page loaded/)).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  const calls = fetchMock.mock.calls.map(([input, init]) => `${init?.method ?? 'GET'} ${String(input)}`);
+  expect(calls.filter((call) => call === 'GET /api/v1/addons')).toHaveLength(2);
+  expect(calls.some((call) => call.startsWith('DELETE'))).toBe(false);
 });
 
 it('shows read-only catalog without hitting /api/v1/config for addons.read-only users', async () => {

@@ -1588,7 +1588,8 @@
               "type": "string"
             },
             "description": "Exact strong object ETag; no wildcard/weak/list form."
-          }
+          },
+          { "name": "settings", "in": "query", "required": false, "description": "addons only, and required there: keep leaves the add-on saved, not installed and disabled, with its settings and secrets; delete removes both. Missing or another value is INVALID_REQUEST", "schema": { "type": "string", "enum": ["keep", "delete"] } }
         ]
       },
       "parameters": [

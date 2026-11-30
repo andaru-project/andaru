@@ -550,3 +550,99 @@ it('keeps the installed version until an update is reviewed, staged and saved wi
   await user.click(screen.getByRole('button', { name: 'Save update' }));
   await vi.waitFor(() => expect(calls).toEqual(['stage update', 'save update {"uiHost":"sample.lan","region":"eu"}']));
 });
+
+function renderDetail(onSaved = () => {}) {
+  render(
+    <MemoryRouter initialEntries={['/system/addons/sample']}>
+      <Routes>
+        <Route
+          path="/system/addons/:slug"
+          element={
+            <AddonDetailScreen
+              api={new ApiClient('csrf-tok')}
+              session={session(['addons.read', 'configuration.read', 'configuration.write'])}
+              onSaved={onSaved}
+              onSessionLost={noopSessionLost}
+            />
+          }
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+const zonesFixture = {
+  items: [
+    { value: { id: 'zone-lan', name: 'LAN', inputDefault: 'drop', forwardDefault: 'drop' }, version: '1' },
+    { value: { id: 'zone-vpn', name: 'VPN', inputDefault: 'drop', forwardDefault: 'drop' }, version: '1' },
+  ],
+};
+
+it('uninstalls with the settings choice the administrator makes', async () => {
+  const fetchMock = fetchRoutes({
+    '/api/v1/addons/sample': makeDetail(),
+    '/api/v1/config/zones': zonesFixture,
+    '/api/v1/config/addons/org.andaru.sample': { value: makeDetail().saved, version: '4' },
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+    'DELETE /api/v1/config/addons/org.andaru.sample': () => new Response(null, { status: 204 }),
+  });
+  renderDetail();
+
+  // A choice made and cancelled is not carried into the next opening.
+  await userEvent.click(await screen.findByRole('button', { name: 'Uninstall' }));
+  let dialog = await screen.findByRole('dialog', { name: 'Uninstall Sample Add-on' });
+  await userEvent.click(within(dialog).getByRole('radio', { name: /Keep settings/ }));
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Uninstall' }));
+  dialog = await screen.findByRole('dialog', { name: 'Uninstall Sample Add-on' });
+  expect(within(dialog).getByRole('radio', { name: /Keep settings/ })).not.toBeChecked();
+  const confirm = within(dialog).getByRole('button', { name: 'Uninstall' });
+  expect(confirm).toBeDisabled();
+  await userEvent.click(within(dialog).getByRole('radio', { name: /Delete settings/ }));
+  await userEvent.click(confirm);
+  expect(await screen.findByText(/Uninstalled the add-on and deleted its settings/)).toBeInTheDocument();
+  const deletes = fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE');
+  expect(deletes.map(([input]) => String(input))).toEqual(['/api/v1/config/addons/org.andaru.sample?settings=delete']);
+  expect(new Headers(deletes[0][1]?.headers).get('If-Match')).toBe('"org.andaru.sample.4"');
+});
+
+it('installs an add-on again from its kept settings, showing the ones the manifest refuses', async () => {
+  const kept = { ...makeDetail().saved!, enabled: false, installed: false };
+  const bodies: unknown[] = [];
+  fetchRoutes({
+    '/api/v1/addons/sample': makeDetail({ installed: false, settingsKept: true, saved: kept, runtime: { applied: false, activeState: 'not-applied', health: 'none', updateAvailable: false } }),
+    '/api/v1/config/zones': zonesFixture,
+    '/api/v1/config/addons/org.andaru.sample': { value: kept, version: '9' },
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+    'PUT /api/v1/config/addons/org.andaru.sample': (init) => {
+      bodies.push(JSON.parse(String(init?.body ?? '{}')));
+      expect(new Headers(init?.headers).get('If-Match')).toBe('"org.andaru.sample.9"');
+      return bodies.length === 1
+        ? jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Invalid.', details: [{ path: '/settings/routes', message: 'Expected a CIDR prefix the manifest accepts.' }] } })
+        : jsonResponse(200, { value: { ...kept, installed: undefined, enabled: true }, version: '10' });
+    },
+  });
+  renderDetail();
+
+  expect(await screen.findByDisplayValue('sample.lan')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Install and save' }));
+  expect(await screen.findByText('Expected a CIDR prefix the manifest accepts.')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Install and save' }));
+  expect(await screen.findByText(/Add-on added to saved configuration/)).toBeInTheDocument();
+  expect(bodies).toHaveLength(2);
+  expect(bodies[0]).toMatchObject({ id: 'org.andaru.sample', enabled: true, settings: { uiHost: 'sample.lan', authKey: { secret: 'authKey' } } });
+  expect(bodies[0]).not.toHaveProperty('installed');
+});
+
+it('takes the installed state from the saved entry when it changed while the page loaded', async () => {
+  const kept = { ...makeDetail().saved!, enabled: false, installed: false };
+  fetchRoutes({
+    '/api/v1/addons/sample': makeDetail(),
+    '/api/v1/config/zones': zonesFixture,
+    '/api/v1/config/addons/org.andaru.sample': { value: kept, version: '12' },
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+  });
+  renderDetail();
+  expect(await screen.findByRole('button', { name: 'Install and save' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Save settings' })).not.toBeInTheDocument();
+});

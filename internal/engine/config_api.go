@@ -307,6 +307,10 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			if e == nil && route == "object" && collection == "addons" && r.URL.Query().Has("manifest") {
 				changes, e = changes.UpdateAddon(r.URL.Query().Get("manifest"))
 			}
+			// Uninstalling an add-on: the client chooses whether its settings and secrets stay, with no default.
+			if e == nil && route == "object" && collection == "addons" && r.Method == "DELETE" {
+				changes, e = changes.UninstallAddon(r.URL.Query().Get("settings"))
+			}
 		}
 		if e != nil {
 			writeConfigurationError(w, r, e)

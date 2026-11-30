@@ -126,11 +126,15 @@ func (s *Store) AddonPinsAt(ctx context.Context, versions []Version) (digests ma
 func (p *pendingSave) catalog() *addon.Catalog { return p.s.catalogWith(p.base, p.live, p.update) }
 
 // nextPins are the new version's pins: an add-on keeps the pin of the version the save builds on, unless the save
-// updates it; one without a pin (new, or saved before pins) is pinned to the live catalog's entry, when it has one.
+// updates it; one without a pin (new, saved before pins, or installed again) is pinned to the live catalog's entry,
+// when it has one. One not installed has none.
 // A kept pin that no longer loads stays as it is: only an update pins an entry again.
 func (p *pendingSave) nextPins() (map[string]string, error) {
 	pins := map[string]string{}
 	for _, a := range p.prepared.State.Config.Addons {
+		if !a.installed() {
+			continue // uninstalled with its settings kept: an install pins the manifest it installs
+		}
 		if digest, ok := p.base[a.ID]; ok && a.ID != p.update {
 			pins[a.ID] = digest
 			continue
