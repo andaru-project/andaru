@@ -239,11 +239,13 @@ func TestStageRootlessIntoTheAddonUsersStorage(t *testing.T) {
 	if err := os.MkdirAll(root+Home("tailscale")+"/state", 0o700); err != nil {
 		t.Fatal(err)
 	}
+	staged := len(podman)
 	if err := stager.UnstageDigest(t.Context(), image); err != nil {
 		t.Fatalf("UnstageDigest: %v", err)
 	}
-	if last := podman[len(podman)-1]; last != prefix+"rmi "+image {
-		t.Fatalf("last podman call = %q", last)
+	// Podman as the user would leave a pause process that keeps userdel from removing it; the home takes the image.
+	if len(podman) != staged {
+		t.Fatalf("podman ran as the user before its removal: %q", podman[staged:])
 	}
 	if !slices.Contains(calls, userdelPath+" andaru-addon-tailscale") {
 		t.Fatalf("calls = %q, want userdel", calls)
