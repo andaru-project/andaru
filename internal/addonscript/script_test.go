@@ -1,0 +1,137 @@
+package addonscript
+
+import (
+	"encoding/json"
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"go.starlark.net/starlark"
+)
+
+func run(t *testing.T, job, src string, extra map[string]string) (Answer, error) {
+	t.Helper()
+	files := map[string]string{"scripts/main.star": src}
+	for k, v := range extra {
+		files[k] = v
+	}
+	req := Request{Job: job, Entry: "scripts/main.star", Files: files, Context: json.RawMessage(`{"settings": {"name": "web"}, "addon": {"slug": "proxy"}}`)}
+	if job == JobEvent {
+		req.Topic, req.Event = "certificate/renewed", json.RawMessage(`{"id": "crt_1"}`)
+	}
+	return Run(req, nil)
+}
+
+func TestRender(t *testing.T) {
+	a, err := run(t, JobRender, `
+load("lib.star", "line")
+def render(ctx):
+    return {"files": {"app.cfg": line(ctx["settings"]["name"]) + data("words.txt")}, "errors": [{"path": "/name", "message": "too short"}]}
+`, map[string]string{"scripts/lib.star": `def line(s): return "name " + s + "\n"`, "data/words.txt": "w\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Answer{Files: map[string]string{"app.cfg": "name web\nw\n"}, Errors: []FieldError{{Path: "/name", Message: "too short"}}}
+	if !reflect.DeepEqual(a, want) {
+		t.Fatalf("got %+v", a)
+	}
+}
+
+func TestHandlers(t *testing.T) {
+	a, err := run(t, JobEvent, `
+def on_event(ctx, topic, event):
+    return [socket("admin", "set ssl cert " + event["id"]), expect(contains="Success"), signal("HUP"), restart(), log(topic + " " + ctx["addon"]["slug"])]
+`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Action{{Action: "socket", Name: "admin", Data: "set ssl cert crt_1"}, {Action: "expect", Contains: "Success"},
+		{Action: "signal", Name: "HUP"}, {Action: "restart"}, {Action: "log", Message: "certificate/renewed proxy"}}
+	if !reflect.DeepEqual(a.Actions, want) {
+		t.Fatalf("got %+v", a.Actions)
+	}
+	a, err = run(t, JobReload, `def reload(ctx): return [socket(name="master", data="reload\n")]`, nil)
+	if err != nil || len(a.Actions) != 1 || a.Actions[0].Data != "reload\n" {
+		t.Fatalf("got %+v, %v", a, err)
+	}
+}
+
+// A script sees only what Andaru passes it, and fails, as a script error, on anything it may not do or that
+// runs away.
+func TestRefusals(t *testing.T) {
+	for name, tc := range map[string]struct{ job, src, want string }{
+		"no open":            {JobRender, `def render(ctx): return open("/etc/passwd")`, "undefined: open"},
+		"load outside":       {JobRender, `load("../../etc/passwd", "x")`, "only files of the add-on's scripts/ directory load"},
+		"load absolute":      {JobRender, `load("/etc/x.star", "x")`, "only files of the add-on's scripts/ directory load"},
+		"load data":          {JobRender, `load("data/x.star", "x")`, "only files of the add-on's scripts/ directory load"},
+		"load self":          {JobRender, `load("main.star", "x")`, "loads itself"},
+		"data escape":        {JobRender, `def render(ctx): return data("../scripts/main.star")`, "no file"},
+		"steps":              {JobRender, "def render(ctx):\n  for i in range(1000000000): pass", "too many steps"},
+		"no function":        {JobReload, `x = 1`, "defines no function reload"},
+		"bad render":         {JobRender, `def render(ctx): return []`, "not a dict"},
+		"bad file name":      {JobRender, `def render(ctx): return {"files": {"../x": ""}}`, `file name "../x"`},
+		"bad error":          {JobRender, `def render(ctx): return {"errors": [{"path": "x", "message": "m"}]}`, "JSON Pointer"},
+		"forged action":      {JobReload, `def reload(ctx): return [{"action": "socket"}]`, "not an action"},
+		"fail":               {JobReload, `def reload(ctx): fail("broken")`, "broken"},
+		"no while":           {JobRender, "def render(ctx):\n  while True: pass", "does not support while loops"},
+		"no recursion":       {JobRender, "def f(): f()\ndef render(ctx): f()", "called recursively"},
+		"no global reassign": {JobRender, "x = 1\nx = 2", "cannot reassign global"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := run(t, tc.job, tc.src, nil)
+			var se *Error
+			if !errors.As(err, &se) || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want a script error with %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestOutputCap(t *testing.T) {
+	_, err := run(t, JobRender, `def render(ctx): return {"files": {"a": "x" * (16 * 1024 * 1024 + 1)}}`, nil)
+	if err == nil || !strings.Contains(err.Error(), "more than") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestTimeout(t *testing.T) {
+	in := newInterp(map[string]string{"scripts/main.star": "def f():\n  for i in range(1000000000): pass\n"}, nil)
+	in.thread.SetMaxExecutionSteps(0)
+	in.timer.Reset(50 * time.Millisecond)
+	defer in.stop()
+	g, err := in.load("scripts/main.star")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := callFn(in, g["f"]); err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestRunTests(t *testing.T) {
+	files := map[string]string{
+		"scripts/main.star": `def reload(ctx): return [socket("master", "reload")]`,
+		"scripts/main_test.star": `
+load("main.star", "reload")
+def test_reload():
+    if reload({}) != [socket("master", "reload")]: fail("wrong actions")
+def test_broken():
+    if reload({}) != [restart()]: fail("not a restart")
+def helper(): fail("not a test")
+`,
+	}
+	got, err := RunTests(files, "scripts/main_test.star", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Name != "test_broken" || got[0].Err == nil || !strings.Contains(got[0].Err.Error(), "not a restart") ||
+		got[1].Name != "test_reload" || got[1].Err != nil {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func callFn(in *interp, f starlark.Value) (starlark.Value, error) {
+	return starlark.Call(in.thread, f, nil, nil)
+}
