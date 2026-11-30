@@ -102,22 +102,24 @@ func (s *addonBusSync) handleEvents(slug string, filters []string) func() {
 		if previous != nil {
 			<-previous
 		}
-		for {
-			select { // a replaced worker stops before anything else it could do
-			case <-done:
-				if n := len(queue); n > 0 {
-					slog.Warn("add-on events dropped: a new generation replaced their handler", "addon", slug, "events", n)
-				}
-				return
-			default:
+		dropped := func(n int) {
+			if n > 0 {
+				slog.Warn("add-on events dropped: a new generation replaced their handler", "addon", slug, "events", n)
 			}
+		}
+		for {
 			select {
 			case <-done:
-				if n := len(queue); n > 0 {
-					slog.Warn("add-on events dropped: a new generation replaced their handler", "addon", slug, "events", n)
-				}
+				dropped(len(queue))
 				return
 			case ev := <-queue:
+				// Both may have been ready: a replaced worker handles nothing more.
+				select {
+				case <-done:
+					dropped(len(queue) + 1)
+					return
+				default:
+				}
 				s.handleEvent(ev)
 			}
 		}

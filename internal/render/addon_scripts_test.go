@@ -23,7 +23,8 @@ var scriptManifest = strings.NewReplacer(
 	"scripts": { "render": "scripts/proxy.star", "events": { "config/head": "scripts/proxy.star" }, "reload": "scripts/proxy.star" },
 	"sockets": ["admin"],
 	"ports": { "userDefined": true },`,
-	`"properties": [`, `"properties": [{ "name": "site", "type": "string", "default": "example.org", "title": "Site" },`,
+	`"properties": [`, `"properties": [{ "name": "site", "type": "string", "default": "example.org", "title": "Site" },
+	{ "name": "backends", "type": "object-list", "title": "Backends", "key": "name", "items": [{ "name": "name", "type": "string", "required": true, "title": "Name" }, { "name": "certificate", "type": "certificate-reference", "title": "Certificate" }] },`,
 ).Replace(renderTestRootlessManifest)
 
 var scriptFiles = map[string]string{"scripts/proxy.star": "def render(ctx): pass\n", "data/words.txt": "w\n"}
@@ -60,21 +61,25 @@ func scriptFixtureWith(t *testing.T, settings string, script func(string, addons
 			"segments": [{"id":"seg_lan","link":"lnk_lan","zone":"zon_lan","addressing":{"ipv4":{"mode":"static","addresses":["10.0.0.1/24"]},"ipv6":{"mode":"none"}}}],
 			"zones": [{"id":"zon_lan"}],
 			"management": {"segment":"seg_lan"},
+			"pki": {"certificates": [{"id":"` + scriptCert + `","certPem":"CERT\n","chainPem":"CHAIN\n"}]},
 			"addons": [{"id":"org.andaru.proxy","enabled":true,` + settings + `,
 				"busGrants":{"publish":{"notification/addon.proxy":"granted"},"subscribe":{"config/head":"granted"}},
 				"ports":[{"name":"web","protocol":"tcp","port":8080,"listen":["10.0.0.1"]}]}]
 		}`),
-		AddonSecrets: map[string]map[string]string{"org.andaru.proxy": {"token": "s3cret"}},
-		Catalog:      cat,
-		Links:        []host.LinkStatus{{IfIndex: 2, Name: "enp1s0", LinkType: "ether", LinkAddress: "02:00:00:00:00:01", PermanentAddress: "02:00:00:00:00:01"}},
-		Facts:        facts,
-		Script:       script,
+		AddonSecrets:    map[string]map[string]string{"org.andaru.proxy": {"token": "s3cret"}},
+		CertificateKeys: map[string]string{scriptCert: "KEY\n"},
+		Catalog:         cat,
+		Links:           []host.LinkStatus{{IfIndex: 2, Name: "enp1s0", LinkType: "ether", LinkAddress: "02:00:00:00:00:01", PermanentAddress: "02:00:00:00:00:01"}},
+		Facts:           facts,
+		Script:          script,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return res
 }
+
+const scriptCert = "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"
 
 const wantScriptContext = `{"addon":{"id":"org.andaru.proxy","slug":"proxy","version":"1.0.0"},"certificates":[],` +
 	`"ports":[{"name":"web","protocol":"tcp","port":8080,"listen":["10.0.0.1"],"fd":"fd@3"}],` +
@@ -158,5 +163,25 @@ func TestRenderAddonScriptFindings(t *testing.T) {
 	})
 	if ran || !hasFinding(res, "error", "ADDON_SETTING_INVALID", "/addons/0/settings/site") {
 		t.Fatalf("ran %v on invalid settings: %+v", ran, res.Findings)
+	}
+}
+
+// A script reads a settings list that no file binds: the certificates it names are placed and listed for it.
+func TestRenderAddonScriptListCertificates(t *testing.T) {
+	var got addonscript.Request
+	res := scriptFixtureWith(t, `"settings":{"token":{"secret":"token"},"backends":[{"name":"web","certificate":"`+scriptCert+`"}]}`,
+		func(_ string, req addonscript.Request) (addonscript.Answer, error) {
+			got = req
+			return addonscript.Answer{}, nil
+		})
+	if !res.Realizable {
+		t.Fatalf("findings: %+v", res.Findings)
+	}
+	if !strings.Contains(string(got.Context), `"certificates":[{"id":"`+scriptCert+`","files":{"cert-`+scriptCert+`.crt":"/run/andaru/certs/cert-`+scriptCert+`.crt"`) {
+		t.Fatalf("context %s", got.Context)
+	}
+	fileEnding(t, res, "/run/andaru-addons/proxy/certs/cert-"+scriptCert+".pem")
+	if svc := fileEnding(t, res, "/andaru-addon-proxy.service").Content; !strings.Contains(svc, "/run/andaru-addons/proxy/certs:/run/andaru/certs:ro,Z,U") {
+		t.Fatalf("no certs mount:\n%s", svc)
 	}
 }

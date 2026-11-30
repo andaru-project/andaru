@@ -267,7 +267,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 
 	var execArgs []string
 	var secrets, certFiles, settingsFiles []renderedAddonSecret
-	certIDs := map[string]string{} // the certificates the settings lists name, placed once each
+	certIDs := map[string]string{}              // the certificates the settings lists name, placed once each
 	certPaths := map[string]map[string]string{} // every certificate placed, by ID: its files' container paths
 	placeCert := func(id string, files map[string]string) {
 		for _, name := range slices.Sorted(maps.Keys(files)) {
@@ -349,6 +349,10 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 			continue
 		}
 		if prop.Binding == nil {
+			// Scripts read unbound settings: the certificates their lists name are placed for them too.
+			if prop.Type == "object-list" && m.Scripts != nil {
+				addonListJSON(prop.Items, val, certIDs, propPath)
+			}
 			continue
 		}
 		if !bindAddonProperty(prop, val, envMap, &execArgs) {

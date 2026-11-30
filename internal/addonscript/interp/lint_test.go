@@ -49,7 +49,7 @@ func TestLint(t *testing.T) {
 	good := map[string]string{
 		"scripts/main.star":      "load(\"lib.star\", lib_render=\"render\")\nrender = lib_render\ndef reload(ctx):\n  return [socket(\"admin\", \"reload\"), socket(name=\"admin\", data=\"x\"), socket(ctx[\"s\"], \"x\")]\n",
 		"scripts/lib.star":       "if True:\n  PREFIX, (SUFFIX,) = \"p\", (\"s\",)\nd = {}\nd[\"k\"] = 1\ndef _render(ctx): return {\"files\": {\"a\": PREFIX + data(\"words\") + SUFFIX}}\nrender = _render\n",
-		"scripts/events.star":    "load(\"lib.star\", \"PREFIX\", \"SUFFIX\")\ndef on_event(ctx, topic, event): return [log(PREFIX + json.encode(event))]\n",
+		"scripts/events.star":    "load(\"lib.star\", \"PREFIX\", \"SUFFIX\")\ndef on_event(ctx, topic, event): return [log(PREFIX + json.encode(event) + label(\"x\"))]\ndef label(name):\n  socket = lambda n: n\n  return socket(\"label\")\n",
 		"scripts/main_test.star": "load(\"main.star\", \"reload\")\ndef test_reload():\n  if len(reload({\"s\": \"admin\"})) != 3: fail(\"x\")\n",
 		"data/words":             "w",
 	}

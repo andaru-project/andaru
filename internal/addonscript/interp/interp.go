@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/addonscript"
@@ -17,6 +19,9 @@ import (
 	"go.starlark.net/starlarkstruct"
 	"go.starlark.net/syntax"
 )
+
+// jsonPointer is an RFC 6901 pointer: empty, or /-separated tokens whose ~ escapes are ~0 and ~1.
+var jsonPointer = regexp.MustCompile(`^(/([^~/]|~[01])*)*$`)
 
 var fileOptions = &syntax.FileOptions{Set: true, TopLevelControl: true}
 
@@ -62,8 +67,8 @@ func Run(req addonscript.Request, out io.Writer) (addonscript.Answer, error) {
 	if err != nil {
 		return addonscript.Answer{}, &addonscript.Error{Msg: fmt.Sprintf("%s: %s returned %v", req.Entry, fn, err)}
 	}
-	if size(a) > addonscript.MaxOutput {
-		return addonscript.Answer{}, &addonscript.Error{Msg: fmt.Sprintf("%s: %s returned more than %d bytes", req.Entry, fn, addonscript.MaxOutput)}
+	if err := check(a); err != nil {
+		return addonscript.Answer{}, &addonscript.Error{Msg: fmt.Sprintf("%s: %s returned %v", req.Entry, fn, err)}
 	}
 	return a, nil
 }
@@ -263,7 +268,7 @@ func renderAnswer(v starlark.Value) (addonscript.Answer, error) {
 						return addonscript.Answer{}, fmt.Errorf("an error with %s", kv[0])
 					}
 				}
-				if fe.Message == "" || fe.Path != "" && !strings.HasPrefix(fe.Path, "/") {
+				if fe.Message == "" || !jsonPointer.MatchString(fe.Path) {
 					return addonscript.Answer{}, errors.New(`an error without a "message", or whose "path" is not a JSON Pointer`)
 				}
 				a.Errors = append(a.Errors, fe)
@@ -299,16 +304,31 @@ func actionsOf(v starlark.Value) ([]addonscript.Action, error) {
 	return out, nil
 }
 
-func size(a addonscript.Answer) int {
-	n := 0
+// recordCost is what each file, error and action counts toward MaxOutput beside its text: its JSON framing, so the
+// encoded answer stays within six bytes per counted byte.
+const recordCost = 64
+
+// check refuses an answer over MaxOutput, or with text that is not UTF-8, which JSON would change.
+func check(a addonscript.Answer) error {
+	var texts []string
 	for k, v := range a.Files {
-		n += len(k) + len(v)
+		texts = append(texts, k, v)
 	}
 	for _, e := range a.Errors {
-		n += len(e.Path) + len(e.Message)
+		texts = append(texts, e.Path, e.Message)
 	}
 	for _, x := range a.Actions {
-		n += len(x.Name) + len(x.Data) + len(x.Contains) + len(x.Message)
+		texts = append(texts, x.Action, x.Name, x.Data, x.Contains, x.Message)
 	}
-	return n
+	n := recordCost * (len(a.Files) + len(a.Errors) + len(a.Actions))
+	for _, t := range texts {
+		if !utf8.ValidString(t) {
+			return fmt.Errorf("text that is not UTF-8: %q", t[:min(len(t), 40)])
+		}
+		n += len(t)
+	}
+	if n > addonscript.MaxOutput {
+		return fmt.Errorf("more than %d bytes", addonscript.MaxOutput)
+	}
+	return nil
 }

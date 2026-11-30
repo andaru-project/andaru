@@ -26,7 +26,7 @@ The container then runs the application's official image, unmodified.
 
 - **Where they live:** `scripts/` in the add-on's catalog entry holds `*.star` files, and `data/` holds files they read,
   such as HAProxy's condition catalog. Both are flat: a script is `scripts/<name>.star` (`[a-z][a-z0-9_]{0,63}`), a
-  data file `data/<name>` (letters, digits, `_`, `.` and `-`, at most 64, not starting with a dot). Each holds UTF-8 text
+  data file `data/<name>` (letters, digits, `_`, `.` and `-`, at most 64, starting with a letter or digit). Each holds UTF-8 text
   of at most 1 MiB, and all of them together at most 4 MiB. Every file is listed in the signed `catalog.json` with its
   size and sha256, as the manifest is. A pin copies them with the rest of the entry, so an installed add-on keeps the
   scripts of its pinned version.
@@ -62,15 +62,17 @@ Andaru embeds Starlark from `go.starlark.net`, which is pure Go and already used
   constructors below. There is no `re`; patterns are checked by the manifest. Quoting is plain string work, so it is
   written in Starlark: HAProxy's quoting ports as a function of its script. A helper module comes when a script needs
   something Starlark cannot express.
-- **Limits:** each call has a step limit (100 million steps), an output cap (16 MiB of files and actions together) and
-  a wall-clock timeout (10 seconds).
+- **Limits:** each call has a step limit (100 million steps), an output cap (16 MiB of files, errors and actions
+  together, each counting 64 bytes beside its text) and a wall-clock timeout (10 seconds). An answer's text must be
+  UTF-8, and an error's path an RFC 6901 JSON Pointer.
 
 ## Running scripts
 
 Scripts run in a helper process, `andaru-addon-script`, never inside the engine.
 
 - **Sandbox:** each run is a transient systemd unit (`systemd-run --pipe --wait`) with:
-  - `DynamicUser=yes`, `PrivateNetwork=yes`, `PrivateTmp=yes`, `PrivateDevices=yes` and `ProtectSystem=strict`;
+  - `DynamicUser=yes`, `PrivateNetwork=yes`, `PrivateDevices=yes` and `ProtectSystem=strict`, with `/tmp` and `/var/tmp`
+    inaccessible (a private `/tmp` would stay writable);
   - `ProtectHome=yes`, `NoNewPrivileges=yes`, `ProtectProc=invisible` and the kernel, clock, hostname and control-group
     protections;
   - an empty capability set, `RestrictNamespaces=yes`, a `@system-service` system-call filter without `@network-io`, so
@@ -88,12 +90,13 @@ Scripts run in a helper process, `andaru-addon-script`, never inside the engine.
 - **`ctx` holds:**
   - `settings`, validated by the manifest;
   - `ports`, each with its name, protocol, where it listens and its descriptor (`fd@N`);
-  - `certificates`, each with its ID and container paths;
+  - `certificates`, each with its ID and container paths: the certificates the settings bind, and those any settings list
+    names, bound to a file or not;
   - `addon`, the add-on's ID, slug and version.
 - **When it runs:** at preview and at apply, from the saved settings.
 - **Files:** they are written to the add-on's settings directory (`/run/andaru/settings/` in the container) and belong to
-  the generation, so rollback restores them. A name is letters, digits, `_`, `.` and `-`, at most 64, not starting
-  with a dot, and not one Andaru writes there already (`ports.json`, the settings bound to files).
+  the generation, so rollback restores them. A name is letters, digits, `_`, `.` and `-`, at most 64, starting
+  with a letter or digit, and not one Andaru writes there already (`ports.json`, the settings bound to files).
 - **Errors:** an entry in `errors` (`ADDON_SCRIPT_ERROR`) becomes a preview finding at its settings path, a JSON Pointer
   below the add-on's settings, and blocks the apply, as a validation error does. A script failure (a Starlark error,
   the step limit, the memory cap or the timeout) is a finding too, `ADDON_SCRIPT_FAILED`, naming the add-on. Invalid

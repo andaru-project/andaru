@@ -74,6 +74,9 @@ func TestRefusals(t *testing.T) {
 		"bad render":         {addonscript.JobRender, `def render(ctx): return []`, "not a dict"},
 		"bad file name":      {addonscript.JobRender, `def render(ctx): return {"files": {"../x": ""}}`, `file name "../x"`},
 		"bad error":          {addonscript.JobRender, `def render(ctx): return {"errors": [{"path": "x", "message": "m"}]}`, "JSON Pointer"},
+		"bad escape":         {addonscript.JobRender, `def render(ctx): return {"errors": [{"path": "/a~2", "message": "m"}]}`, "JSON Pointer"},
+		"not UTF-8":          {addonscript.JobRender, `def render(ctx): return {"files": {"a": "é"[:1]}}`, "not UTF-8"},
+		"restarts count":     {addonscript.JobReload, `def reload(ctx): return [restart()] * 300000`, "more than"},
 		"forged action":      {addonscript.JobReload, `def reload(ctx): return [{"action": "socket"}]`, "not an action"},
 		"fail":               {addonscript.JobReload, `def reload(ctx): fail("broken")`, "broken"},
 		"no while":           {addonscript.JobRender, "def render(ctx):\n  while True: pass", "does not support while loops"},
@@ -100,12 +103,12 @@ func TestOutputCap(t *testing.T) {
 func TestTimeout(t *testing.T) {
 	in := newInterp(map[string]string{"scripts/main.star": "def f():\n  for i in range(1000000000): pass\n"}, nil)
 	in.thread.SetMaxExecutionSteps(0)
-	in.timer.Reset(50 * time.Millisecond)
 	defer in.stop()
 	g, err := in.load("scripts/main.star")
 	if err != nil {
 		t.Fatal(err)
 	}
+	in.timer.Reset(50 * time.Millisecond) // after the load, which must not be what times out
 	if _, err := callFn(in, g["f"]); err == nil || !strings.Contains(err.Error(), "timed out") {
 		t.Fatalf("got %v", err)
 	}

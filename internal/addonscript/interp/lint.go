@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"go.starlark.net/resolve"
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 
@@ -49,7 +50,12 @@ func Lint(m *addon.Manifest) []error {
 			if !ok {
 				return true
 			}
-			if fn, ok := call.Fn.(*syntax.Ident); !ok || fn.Name != "socket" {
+			// Only the builtin: a script may define a socket of its own.
+			fn, ok := call.Fn.(*syntax.Ident)
+			if !ok || fn.Name != "socket" {
+				return true
+			}
+			if b, _ := fn.Binding.(*resolve.Binding); b == nil || b.Scope != resolve.Predeclared {
 				return true
 			}
 			if name, ok := literalArg(call, 0, "name"); ok && !slices.Contains(m.Sockets, name) {

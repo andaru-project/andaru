@@ -173,6 +173,8 @@ func logAddon(slug, message string) error {
 		return err
 	}
 	defer conn.Close()
+	// journald may stop draining its socket; a handler holding the generations lock must not wait on it.
+	_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	_, err = conn.Write(logEntry(slug, message))
 	return err
 }

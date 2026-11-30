@@ -34,7 +34,7 @@ func TestSandboxed(t *testing.T) {
 	if err != nil || len(a.Actions) != 1 || a.Actions[0].Name != "HUP" {
 		t.Fatalf("got %+v, %v", a, err)
 	}
-	for _, want := range []string{"--pipe", "--wait", "--property=DynamicUser=yes", "--property=PrivateNetwork=yes", "--property=ProtectSystem=strict",
+	for _, want := range []string{"--pipe", "--wait", "--property=DynamicUser=yes", "--property=PrivateNetwork=yes", "--property=ProtectSystem=strict", "--property=InaccessiblePaths=-/tmp -/var/tmp",
 		"--property=MemoryMax=256M", "--property=SystemCallFilter=@system-service", "--property=SystemCallFilter=~@network-io", "--property=CapabilityBoundingSet=", Helper} {
 		if !slices.Contains(gotArgs, want) {
 			t.Errorf("systemd-run lacks %s: %v", want, gotArgs)
