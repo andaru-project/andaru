@@ -205,21 +205,48 @@ naming its frontend, so a rule's conditions stay within two list levels.
 **Rule** (a list keyed by `name`, in order):
 
 - `frontend`: the frontend it belongs to. A frontend's rules apply in list order.
-- `conditions`, all of which must match, each optionally negated:
-  - `sourceIp`: networks, IPv4 or IPv6;
-  - `headerIp`: a header (`X-Forwarded-For`, for example) holding an address within the networks, matched with
-    `req.hdr_ip()`;
-  - `host`: exact, or a `*.` wildcard;
-  - `pathPrefix`;
-  - `method`;
-  - `sni`, for TCP frontends, read from the ClientHello without terminating TLS;
-  - `spoeVariable`: a variable an SPOE agent set, equal to a value.
+- `conditions`, all of which must match, each optionally negated. Each condition is a sample fetch, with its
+  arguments, a match method and the values to match. The fetches on offer are generated from HAProxy itself, as
+  described next.
 - `action`:
   - `useBackend`, naming a backend of the frontend's mode;
   - `deny`, with a status;
   - `redirect`, with a location and a code;
   - `setHeader`, with a name and a value;
   - `allow`, which ends the access rules for the request.
+
+**Conditions generated from HAProxy.** The add-on must not fall behind HAProxy, so its list of conditions is generated
+from the HAProxy it ships, not written by hand:
+
+- **The dump.** `haproxy -dKsmp` lists every sample fetch with its arguments and their types, its output type (`addr`,
+  `str`, `sint`, `bool`, `meth`, `bin`, `any`) and the rule contexts it works in. `haproxy -dKacl` lists the ACL
+  forms (`hdr_beg = req.hdr -m beg`). The image build writes both dumps into the repository as `haproxy/acl/`
+  `fetches.txt` and `acls.txt`.
+- **The catalog.** `haproxy/acl/catalog.json` holds one entry for each fetch that works in a frontend's
+  `tcp-request content` or `http-request` rules, the contexts a rule uses. Each entry is either offered or excluded.
+  - An offered entry has a title, a description (the help text in the UI, written from HAProxy's documentation of that
+    fetch), a category (Connection, TLS, HTTP request, Variables and so on), and the meaning of each argument. An
+    argument's meaning comes from a short vocabulary: header name, cookie name, URL parameter, occurrence, variable
+    name, and so on. The entry also gives the default match method.
+  - An excluded entry gives the reason: deprecated, an alias of another fetch (`req_ssl_sni` is `req.ssl_sni`), internal
+    or statistics only, or a context a rule cannot use.
+- **What the input looks like.** It follows from the fetch's output type:
+  - `addr`: networks, loaded from a list file with `-n`;
+  - `sint`: integers or ranges, with `eq`, `ge`, `gt`, `le` and `lt`;
+  - `str`: strings, with the match methods HAProxy offers for strings (`str`, `beg`, `end`, `sub`, `dir`, `dom`,
+    `reg` and `len`);
+  - `bool`: no value;
+  - `meth`: methods.
+- **The manifest.** A script turns the catalog into the manifest's condition fields: the fetch enum, with each
+  option's title and description; one argument field per argument meaning; and the value fields, each shown with
+  `visibleWhen` for the fetches that take it. The generator embeds the same catalog to validate a condition and write
+  its `acl` line.
+- **The check.** CI regenerates the dumps with the image's HAProxy and fails when:
+  - a fetch in a rule context is missing from the catalog;
+  - the catalog names a fetch HAProxy no longer has;
+  - the committed manifest differs from what the script generates.
+
+  A new HAProxy version cannot ship until each of its new fetches is offered or excluded, with a reason.
 
 **Backend** (a list keyed by `name`):
 
@@ -260,7 +287,7 @@ These come from the owner's pfSense HAProxy modernization
 - **Threads:** no `nbthread` line, so HAProxy picks the thread count itself.
 - **No DH parameters:** both TLS profiles use ECDHE only, and TLS 1.3 has no DHE. So no `tune.ssl.default-dh-param`
   is written, and there is no field for one.
-- **IP lists without DNS:** network lists (`sourceIp`, `headerIp`) are written to files and loaded with `-n`, so
+- **IP lists without DNS:** network lists (every `addr` condition) are written to files and loaded with `-n`, so
   HAProxy never tries to resolve an IPv6 entry as a host name. Without `-n` that costs two DNS round trips per entry at
   every check and start.
 - **One file per list:** each list is written once per configuration, however many rules use it.
@@ -280,7 +307,7 @@ AWS-LC instead, as HAProxy recommends. The firewall rule for UDP on that port is
 
 ### Address aliases (a later slice)
 
-`sourceIp` and `headerIp` take networks typed in. Taking an Andaru address alias instead needs `alias-reference`,
+Conditions on addresses (`src`, `hdr_ip` and the others) take networks typed in. Taking an Andaru address alias instead needs `alias-reference`,
 which the manifest reserves today. That slice adds three things:
 
 - the property type;
