@@ -101,6 +101,9 @@ A `reference` property names a row of another list by its key:
 - Saving refuses a reference to a row that does not exist. A row that is still referenced cannot be deleted or have
   its key renamed; the error names the referencing field.
 - `list` names a top-level `object-list`.
+- `where` narrows the rows on offer to those whose enum field has one of the listed values:
+  `{"property": "type", "in": ["http", "https"]}`. Saving refuses a reference to a row outside it. A rule list can
+  then name only frontends of its own kind, and the conditions it offers fit that kind.
 
 ### Fields shown only when they apply
 
@@ -184,35 +187,60 @@ administrator can write the rules.
 
 ### Settings
 
-Tabs: **Frontends**, **Rules**, **Backends**, **SPOE agents** and **General**. Rules are a list of their own, each
-naming its frontend, so a rule's conditions stay within two list levels.
+Tabs: **Frontends**, **HTTP rules**, **TCP rules**, **Backends**, **SPOE agents** and **General**. Rules are lists of
+their own, each rule naming its frontend, so a rule's conditions stay within two list levels.
 
-**Frontend** (a list keyed by `name`):
+**Frontend** (a list keyed by `name`). Its `type` decides which options apply, and each option is shown only for the
+types it fits:
 
-- `mode`: `http` or `tcp`.
-- `binds`: a list of `address` and `port`, plus `tls` and `certificates` for HTTP, and `http3`. The address is any
-  (`*`), or an address of the box, typed in; virtual IPs included.
-- HTTP only:
-  - `httpRedirect` to HTTPS;
+- `type`:
+  - `http`: plain HTTP;
+  - `https`: HTTP with TLS terminated here;
+  - `tcp`: plain TCP, or TLS passed through untouched, routed by SNI;
+  - `tcp-tls`: TCP with TLS terminated here, forwarded as plain TCP.
+- `binds`: a list of `address` and `port`. The address is any (`*`), or an address of the box, typed in; virtual IPs
+  included.
+- `https` and `tcp-tls`:
+  - `certificates`, chosen by SNI;
+  - `tlsProfile`, overriding the general one.
+- `https` only:
   - `hsts`, with a max age;
-  - `forwardedFor`;
-  - `http2`, on by default.
-- `defaultBackend`.
+  - `http2`, on by default;
+  - `http3`, which adds a QUIC listener beside each bind.
+- `http` only: `redirectToHttps`.
+- `http` and `https`: `forwardedFor`.
+- `defaultBackend`, naming a backend of the frontend's kind: HTTP for `http` and `https`, TCP for the others.
 - `spoe`: a list of SPOE agents (references) the frontend asks, each with `onError`: let the request through, or
   refuse it.
 - `timeouts`: overrides of the general ones.
 
-**Rule** (a list keyed by `name`, in order):
+**Shared frontends.** Several sites often share one address and port, such as 443. pfSense does this with a primary
+frontend and shared ones that add to it. Here, a frontend with `shared` set names its `primary` frontend, which must be
+of the same type and not shared itself. A shared frontend has no binds, TLS options or timeouts of its own: those are
+hidden and come from the primary. It adds:
 
-- `frontend`: the frontend it belongs to. A frontend's rules apply in list order.
+- its `certificates`, which join the primary's for SNI selection;
+- its rules, which apply after the primary's, in list order;
+- its SPOE agents.
+
+It has no `defaultBackend`: only the primary has one. The generator merges each primary and its shared frontends into
+one HAProxy frontend. Two frontends that are not shared may not bind the same address and port; saving refuses it.
+Sharing is opt-in, and each site keeps a settings row of its own.
+
+**HTTP rule** and **TCP rule**. These are two lists, each keyed by `name` and kept in order. An HTTP rule's
+`frontend` may name only an `http` or `https` frontend, and a TCP rule's only a `tcp` or `tcp-tls` one
+(`reference.where`). A frontend's rules apply in list order.
+
 - `conditions`, all of which must match, each optionally negated. Each condition is a sample fetch, with its
-  arguments, a match method and the values to match. The fetches on offer are generated from HAProxy itself, as
-  described next.
+  arguments, a match method and the values to match. HTTP rules offer the fetches HAProxy allows in `http-request`
+  rules, and TCP rules those it allows in `tcp-request content` rules. The fetches that need TLS terminated here
+  (`ssl_fc_*`) are marked in the catalog. The generator refuses them on a frontend whose type does not terminate TLS,
+  and the UI says so in their help text.
 - `action`:
-  - `useBackend`, naming a backend of the frontend's mode;
-  - `deny`, with a status;
-  - `redirect`, with a location and a code;
-  - `setHeader`, with a name and a value;
+  - `useBackend`, naming a backend of the rule's kind;
+  - `deny`, with a status (HTTP) or a closed connection (TCP);
+  - `redirect`, with a location and a code (HTTP only);
+  - `setHeader`, with a name and a value (HTTP only);
   - `allow`, which ends the access rules for the request.
 
 **Conditions generated from HAProxy.** The add-on must not fall behind HAProxy, so its list of conditions is generated
@@ -224,6 +252,7 @@ from the HAProxy it ships, not written by hand:
   `fetches.txt` and `acls.txt`.
 - **The catalog.** `haproxy/acl/catalog.json` holds one entry for each fetch that works in a frontend's
   `tcp-request content` or `http-request` rules, the contexts a rule uses. Each entry is either offered or excluded.
+  An offered entry's rule kinds come from the dump's context columns. Its need for TLS terminated here is curated.
   - An offered entry has a title, a description (the help text in the UI, written from HAProxy's documentation of that
     fetch), a category (Connection, TLS, HTTP request, Variables and so on), and the meaning of each argument. An
     argument's meaning comes from a short vocabulary: header name, cookie name, URL parameter, occurrence, variable
@@ -250,7 +279,7 @@ from the HAProxy it ships, not written by hand:
 
 **Backend** (a list keyed by `name`):
 
-- `mode`: `http` or `tcp`. A rule may name only a backend of its frontend's mode.
+- `mode`: `http` or `tcp`. A rule or frontend may name only a backend of its own kind.
 - `balance`: `roundrobin`, `leastconn` or `source`.
 - `servers`: a list of `name`, `address` and `port`, with:
   - `weight`;
@@ -296,7 +325,7 @@ Certificates are chosen by SNI among those the frontend's binds name.
 
 ### HTTP/3
 
-A bind with `tls` and `http3` gets a QUIC listener beside its TCP one:
+An `https` frontend with `http3` gets a QUIC listener beside each of its binds:
 
 - `quic4@` or `quic6@` on the same address and port, with the same certificates, `alpn h3`;
 - an `alt-svc` header on its HTTP responses, so browsers move to HTTP/3.
