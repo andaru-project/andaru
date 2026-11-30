@@ -182,7 +182,8 @@ export function referenceOptions(
 }
 
 // followRenamedRows is after with every reference to a row whose key changed since before moved to its new key: in
-// every list, nested and unsaved rows too. A key another row still holds, or a key cleared, moves nothing.
+// every list, nested and unsaved rows too. A key another row still holds, a key another row already has, or a key
+// cleared, moves nothing.
 export function followRenamedRows(
   properties: AddonProperty[],
   before: Record<string, unknown>,
@@ -194,12 +195,15 @@ export function followRenamedRows(
     const old = before[list.name];
     const next = after[list.name];
     if (list.type !== 'object-list' || !key || old === next || !Array.isArray(old) || !Array.isArray(next)) continue;
-    const keys = new Set((next as AddonRowDraft[]).map((row) => row.values[key]));
+    const rows = next as AddonRowDraft[];
+    const oldKeys = new Map((old as AddonRowDraft[]).map((row) => [row.id, row.values[key]]));
+    const holders = (k: unknown) => rows.filter((row) => row.values[key] === k).length;
     const moves = new Map<string, string>();
-    for (const row of next as AddonRowDraft[]) {
-      const from = (old as AddonRowDraft[]).find((r) => r.id === row.id)?.values[key];
+    for (const row of rows) {
+      const from = oldKeys.get(row.id);
       const to = row.values[key];
-      if (typeof from === 'string' && from && typeof to === 'string' && to && from !== to && !keys.has(from)) moves.set(from, to);
+      if (typeof from !== 'string' || typeof to !== 'string' || !from || !to || from === to) continue;
+      if (holders(from) === 0 && holders(to) === 1) moves.set(from, to);
     }
     if (moves.size > 0) renames.set(`/${list.name}`, moves);
   }

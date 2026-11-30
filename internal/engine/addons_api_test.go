@@ -699,8 +699,32 @@ func TestAddonsAPIKeptSettings(t *testing.T) {
 // from its saved entry alone, and only to configuration readers.
 func TestAddonsAPINotInCatalog(t *testing.T) {
 	pinned := testAPIAddonCatalog(t)
-	saved := []byte(`{"schemaVersion":4,"addons":[{"id":"org.andaru.sample","enabled":true},{"id":"org.andaru.gone","enabled":false,"installed":false,"settings":{"host":"gone.lan"}}]}`)
-	api := newAddonsAPI(addon.NewCatalogSource(addon.EmptyCatalog()), fakeSnapshotStore{raw: saved, pinned: pinned}, "", t.TempDir(), nil, &fakeAddonRunner{}, nil)
+	m, _ := pinned.BySlug("sample")
+	// as is a catalog of the sample manifest under another ID and slug.
+	as := func(id, slug string) *addon.Catalog {
+		t.Helper()
+		raw, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw = []byte(strings.NewReplacer(`"org.andaru.sample"`, `"`+id+`"`, `"slug":"sample"`, `"slug":"`+slug+`"`, "addon.sample", "addon."+slug).Replace(string(raw)))
+		dir := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(dir, slug), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, slug, "manifest.json"), raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cat, err := addon.LoadCatalog(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cat
+	}
+	other := as("org.andaru.other", "other")
+	composed := addon.ComposeCatalog(map[string]*addon.Manifest{m.ID: m}, nil, other)
+	saved := []byte(`{"schemaVersion":4,"addons":[{"id":"org.andaru.sample","enabled":true},{"id":"org.andaru.gone","enabled":false,"installed":false,"settings":{"host":"gone.lan"}},{"id":"org.andaru.broken","enabled":true}]}`)
+	api := newAddonsAPI(addon.NewCatalogSource(other), fakeSnapshotStore{raw: saved, pinned: composed}, "", t.TempDir(), nil, &fakeAddonRunner{}, nil)
 	list := func(caps ...authz.Capability) []addonSummary {
 		t.Helper()
 		rec := httptest.NewRecorder()
@@ -712,22 +736,41 @@ func TestAddonsAPINotInCatalog(t *testing.T) {
 		return body.Items
 	}
 	items := list(authz.AddonsRead, authz.ConfigurationRead)
-	if len(items) != 2 {
+	if len(items) != 4 {
 		t.Fatalf("items: %+v", items)
 	}
-	if s := items[0]; s.ID != "org.andaru.sample" || s.Slug != "sample" || !s.Installed || !s.NotInCatalog {
+	if s := items[0]; s.ID != "org.andaru.other" || s.NotInCatalog {
+		t.Fatalf("listed add-on: %+v", s)
+	}
+	if s := items[1]; s.ID != "org.andaru.sample" || s.Slug != "sample" || !s.Installed || !s.NotInCatalog {
 		t.Fatalf("installed add-on the catalog dropped: %+v", s)
 	}
-	if s := items[1]; s.ID != "org.andaru.gone" || s.Name != "org.andaru.gone" || s.Slug != "" || s.Installed || !s.SettingsKept || !s.NotInCatalog || s.Saved == nil || s.Saved.Settings["host"] != "gone.lan" {
+	// An installed one with no manifest left (a pin that does not load) has a runtime nothing can read by slug.
+	if s := items[2]; s.ID != "org.andaru.broken" || s.Slug != "" || !s.Installed || s.SettingsKept || !s.NotInCatalog || s.Runtime.ActiveState != "unknown" {
+		t.Fatalf("installed add-on with no manifest: %+v", s)
+	}
+	if s := items[3]; s.ID != "org.andaru.gone" || s.Name != "org.andaru.gone" || s.Slug != "" || s.Installed || !s.SettingsKept || !s.NotInCatalog || s.Saved == nil || s.Saved.Settings["host"] != "gone.lan" {
 		t.Fatalf("kept add-on the catalog dropped: %+v", s)
 	}
-	if items := list(authz.AddonsRead); len(items) != 1 || items[0].Saved != nil {
+	if items := list(authz.AddonsRead); len(items) != 2 || items[1].Saved != nil {
 		t.Fatalf("without configuration.read: %+v", items)
 	}
 
-	// One the catalog lists is not marked.
-	api = newAddonsAPI(addon.NewCatalogSource(pinned), fakeSnapshotStore{raw: saved, pinned: pinned}, "", t.TempDir(), nil, &fakeAddonRunner{}, nil)
-	if items := list(authz.AddonsRead, authz.ConfigurationRead); items[0].NotInCatalog {
-		t.Fatalf("listed add-on marked: %+v", items[0])
+	// No catalog loaded marks nothing: it cannot tell what the catalog dropped.
+	api = newAddonsAPI(addon.NewCatalogSource(addon.EmptyCatalog()), fakeSnapshotStore{raw: saved, pinned: pinned}, "", t.TempDir(), nil, &fakeAddonRunner{}, nil)
+	for _, s := range list(authz.AddonsRead, authz.ConfigurationRead) {
+		if s.NotInCatalog {
+			t.Fatalf("marked with no catalog loaded: %+v", s)
+		}
+	}
+
+	// A kept add-on the live catalog lists is not listed without its manifest when a pinned one holds its slug.
+	renamed := as("org.andaru.renamed", "sample")
+	shadowed := []byte(`{"schemaVersion":4,"addons":[{"id":"org.andaru.sample","enabled":true},{"id":"org.andaru.renamed","enabled":false,"installed":false}]}`)
+	api = newAddonsAPI(addon.NewCatalogSource(renamed), fakeSnapshotStore{raw: shadowed, pinned: addon.ComposeCatalog(map[string]*addon.Manifest{m.ID: m}, nil, renamed)}, "", t.TempDir(), nil, &fakeAddonRunner{}, nil)
+	for _, s := range list(authz.AddonsRead, authz.ConfigurationRead) {
+		if s.Slug == "" {
+			t.Fatalf("an add-on the catalog lists shown without its manifest: %+v", s)
+		}
 	}
 }

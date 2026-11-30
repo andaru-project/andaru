@@ -171,13 +171,15 @@ it('moves every reference to a renamed row: in other lists, nested lists, unsave
   expect(sent.httpRules).toEqual([{ name: 'api', frontend: 'public', fetch: ['path_beg'] }, { name: 'new', frontend: 'public' }]);
 });
 
-it('leaves references alone when the old key stays on another row, or the new key is empty', () => {
+it('leaves references alone when the old key stays on another row, the new key is another row\'s, or it is empty', () => {
   const before = initialPropertyDraft(listProperties, structuredClone(listSettings)).values;
   const backends = rowsOf(before, 'backends');
   const duplicate = { ...backends[1], values: { ...backends[1].values, name: 'app' } };
   const renamed = { ...before, backends: [{ ...backends[0], values: { ...backends[0].values, name: 'other' } }, duplicate] };
   const defaultBackend = (values: Record<string, unknown>) => rowsOf(values, 'frontends')[0].values.defaultBackend;
   expect(defaultBackend(followRenamedRows(listProperties, before, renamed))).toBe('app');
+  const taken = { ...before, backends: [{ ...backends[0], values: { ...backends[0].values, name: 'pg' } }, backends[1]] };
+  expect(defaultBackend(followRenamedRows(listProperties, before, taken))).toBe('app');
   const cleared = { ...before, backends: [{ ...backends[0], values: { ...backends[0].values, name: '' } }, backends[1]] };
   expect(defaultBackend(followRenamedRows(listProperties, before, cleared))).toBe('app');
   expect(followRenamedRows(listProperties, before, before)).toBe(before);
