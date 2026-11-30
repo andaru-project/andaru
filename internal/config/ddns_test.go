@@ -88,11 +88,13 @@ func TestDDNSValidation(t *testing.T) {
 		"custom http":             {custom(map[string]any{"url": "http://dyn.example/"}), p + "/settings/url"},
 		"custom ip in combined":   {custom(map[string]any{"url": "https://dyn.example/{ip}", "requests": "combined"}), p + "/settings/url"},
 		"custom unknown secret":   {custom(map[string]any{"url": "https://dyn.example/{secret.nope}"}), p + "/settings/url"},
-		"custom basic":            {custom(map[string]any{"url": "https://dyn.example/", "auth": "basic", "username": "me"}), p + "/settings/auth"},
-		"custom unpublished":      {map[string]any{"provider": "custom", "secrets": nil, "ipv6": map[string]any{"publish": false}, "settings": map[string]any{"url": "https://d.example/{ipv6}"}}, p + "/settings/url"},
-		"rfc2136 outside zone":    {map[string]any{"provider": "rfc2136", "secrets": map[string]any{"tsigKey": map[string]any{"secret": "k"}}, "settings": map[string]any{"server": "ns.example.net", "zone": "other.example", "keyName": "k"}}, p + "/hostname"},
-		"rfc2136 bad algorithm":   {map[string]any{"provider": "rfc2136", "secrets": map[string]any{"tsigKey": map[string]any{"secret": "k"}}, "settings": map[string]any{"server": "ns", "zone": "example.com", "keyName": "k", "algorithm": "md5"}}, p + "/settings/algorithm"},
-		"rfc2136 without key":     {map[string]any{"provider": "rfc2136", "secrets": nil, "settings": map[string]any{"server": "ns", "zone": "example.com", "keyName": "k"}}, p + "/secrets/tsigKey"},
+		"custom two success checks": {custom(map[string]any{"url": "https://dyn.example/", "success": map[string]any{"contains": "good", "regex": "nochg"}}),
+			p + "/settings/success"},
+		"custom basic":          {custom(map[string]any{"url": "https://dyn.example/", "auth": "basic", "username": "me"}), p + "/settings/auth"},
+		"custom unpublished":    {map[string]any{"provider": "custom", "secrets": nil, "ipv6": map[string]any{"publish": false}, "settings": map[string]any{"url": "https://d.example/{ipv6}"}}, p + "/settings/url"},
+		"rfc2136 outside zone":  {map[string]any{"provider": "rfc2136", "secrets": map[string]any{"tsigKey": map[string]any{"secret": "k"}}, "settings": map[string]any{"server": "ns.example.net", "zone": "other.example", "keyName": "k"}}, p + "/hostname"},
+		"rfc2136 bad algorithm": {map[string]any{"provider": "rfc2136", "secrets": map[string]any{"tsigKey": map[string]any{"secret": "k"}}, "settings": map[string]any{"server": "ns", "zone": "example.com", "keyName": "k", "algorithm": "md5"}}, p + "/settings/algorithm"},
+		"rfc2136 without key":   {map[string]any{"provider": "rfc2136", "secrets": nil, "settings": map[string]any{"server": "ns", "zone": "example.com", "keyName": "k"}}, p + "/secrets/tsigKey"},
 	} {
 		t.Run(name, func(t *testing.T) { refusedAt(t, ddnsFixture(t, c.fields), c.path) })
 	}

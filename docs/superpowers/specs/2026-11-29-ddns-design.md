@@ -135,7 +135,7 @@ OVH DynHOST, Loopia, Strato and others, with per-provider endpoints and answer c
 | `headers`, `body` | Optional templates. |
 | `auth` | `none`, `basic` (a user name and a password secret) or `bearer` (a token secret). |
 | `requests` | `perFamily` (default): one request for each published family, sent over that family, so a server that takes the address from the request's source sees the right one. `combined`: one request carrying both addresses, over either family. |
-| `success` | Any 2xx status, and, when set, a match on the trimmed body: `contains` or `regex`. pfSense's `\|`-separated alternatives are a regex. |
+| `success` | Any 2xx status, and, when set, a match on the trimmed body: `contains` or `regex`, not both. pfSense's `\|`-separated alternatives are a regex. |
 | `allowPrivateAddress` | Lets the server be on a private address, as ACME's webhook allows. |
 
 Placeholders, in `url`, `headers`, `body` and `success`:
