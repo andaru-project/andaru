@@ -84,6 +84,9 @@ func visible(prop *Property, siblings []Property, raw map[string]any) bool {
 		if !ok || v == nil {
 			v = siblings[k].Default
 		}
+		if v == nil && siblings[k].Type == "boolean" {
+			v = false // an unset boolean shows unchecked
+		}
 		if !conditionHolds(v, c.In) {
 			return false
 		}
@@ -125,7 +128,9 @@ func validateRows(prop *Property, val any, p string, validZones, validCerts map[
 		r, rerrs := validateObject(prop.Items, row, ip, validZones, validCerts)
 		errs = append(errs, rerrs...)
 		if k, ok := r[prop.Key].(string); ok {
-			if j, dup := keys[k]; dup {
+			if k == "" {
+				errs = append(errs, FieldError{Path: ip + "/" + escapePointer(prop.Key), Message: "key must not be empty"})
+			} else if j, dup := keys[k]; dup {
 				errs = append(errs, FieldError{Path: ip + "/" + escapePointer(prop.Key), Message: fmt.Sprintf("duplicate key %q, also in row %d", k, j)})
 			}
 			keys[k] = i

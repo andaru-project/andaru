@@ -87,6 +87,20 @@ func addonCertificateRefs(a *addonConfig) []string {
 	return out
 }
 
+// addonCertificateConsumers are the certificates an add-on's settings name, each under the top-level setting that
+// holds it, a settings list for one a row names.
+func addonCertificateConsumers(a *addonConfig) []CertificateConsumer {
+	var out []CertificateConsumer
+	for _, k := range slices.Sorted(maps.Keys(a.Settings)) {
+		addonSettingStrings(a.Settings[k], "", func(_, v string) {
+			if certificateIDPattern.MatchString(v) {
+				out = append(out, CertificateConsumer{Kind: "addon", AddonID: a.ID, Setting: k, CertificateID: v})
+			}
+		})
+	}
+	return out
+}
+
 // addonSettingStrings calls fn with each string v holds and its JSON Pointer under base: v itself, a field of an
 // object, or a field of a settings list's rows at any depth. A string-list's items are not visited.
 func addonSettingStrings(v any, base string, fn func(path, s string)) {
@@ -354,13 +368,7 @@ func (s *Store) CertificateBindings(ctx context.Context, live Version) (consumer
 				if !a.Enabled {
 					continue
 				}
-				for _, k := range slices.Sorted(maps.Keys(a.Settings)) {
-					addonSettingStrings(a.Settings[k], "", func(_, v string) {
-						if certificateIDPattern.MatchString(v) {
-							consumers = append(consumers, CertificateConsumer{Kind: "addon", AddonID: a.ID, Setting: k, CertificateID: v})
-						}
-					})
-				}
+				consumers = append(consumers, addonCertificateConsumers(a)...)
 			}
 			for _, c := range state.Config.VPN.IPsec {
 				if !c.Enabled {

@@ -50,6 +50,7 @@ TimeoutStopSec=5
 		"/run/containers/systemd/andaru-addon-tailscale.container":                    []byte(container),
 		"/run/andaru-addons/tailscale/andaru-addon-tailscale.env":                     []byte(env),
 		"/run/andaru-addons/tailscale/secrets/andaru-addon-tailscale-auth_key.secret": []byte(secret),
+		"/run/andaru-addons/tailscale/settings/routes.json":                           []byte("[]\n"),
 	}
 	m := Manifest{
 		SavedVersion:          "1",
@@ -59,6 +60,7 @@ TimeoutStopSec=5
 			{Path: "/run/containers/systemd/andaru-addon-tailscale.container", Mode: "0600"},
 			{Path: "/run/andaru-addons/tailscale/andaru-addon-tailscale.env", Mode: "0600"},
 			{Path: "/run/andaru-addons/tailscale/secrets/andaru-addon-tailscale-auth_key.secret", Mode: "0400"},
+			{Path: "/run/andaru-addons/tailscale/settings/routes.json", Mode: "0400"},
 		},
 	}
 	return m, files
@@ -131,7 +133,12 @@ func TestAddonActivateHealthFailureRollbackAndSafeMode(t *testing.T) {
 	}
 	// Verify unchanged add-on secret preserves its inode across an unrelated apply (preserving :Z/:U).
 	secPath := root + "/run/andaru-addons/tailscale/secrets/andaru-addon-tailscale-auth_key.secret"
+	settingsPath := root + "/run/andaru-addons/tailscale/settings/routes.json"
 	origInfo, err := os.Lstat(secPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	origSettings, err := os.Lstat(settingsPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,6 +157,9 @@ func TestAddonActivateHealthFailureRollbackAndSafeMode(t *testing.T) {
 	}
 	if !os.SameFile(origInfo, afterInfo) {
 		t.Fatal("unchanged add-on secret inode was replaced during unrelated apply (would strip :Z/:U)")
+	}
+	if afterSettings, err := os.Lstat(settingsPath); err != nil || !os.SameFile(origSettings, afterSettings) {
+		t.Fatalf("unchanged add-on settings file was replaced during unrelated apply (would strip :Z/:U): %v", err)
 	}
 	if err := r.Confirm(t.Context(), id1b); err != nil {
 		t.Fatalf("Confirm gen 1b: %v", err)

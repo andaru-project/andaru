@@ -235,6 +235,7 @@ func TestValidateSettingsLists(t *testing.T) {
 		{"duplicate key", func(s map[string]any) { row(s, "backends", 1)["name"] = "web" }, "/backends/1/name", "duplicate"},
 		{"duplicate nested key", func(s map[string]any) { srv(s, 0, 1)["name"] = "a" }, "/backends/0/servers/1/name", "duplicate"},
 		{"missing key", func(s map[string]any) { delete(row(s, "backends", 0), "name") }, "/backends/0/name", "required"},
+		{"empty nested key", func(s map[string]any) { srv(s, 0, 0)["name"] = "" }, "/backends/0/servers/0/name", "empty"},
 		{"nested value", func(s map[string]any) { srv(s, 1, 0)["port"] = 70000 }, "/backends/1/servers/0/port", "<= 65535"},
 		{"nested pattern", func(s map[string]any) { row(s, "backends", 0)["name"] = "Web" }, "/backends/0/name", "pattern"},
 		{"visible required", func(s map[string]any) { delete(srv(s, 0, 1), "sni") }, "/backends/0/servers/1/sni", "required"},
@@ -399,5 +400,19 @@ func TestDeprecations(t *testing.T) {
 	}
 	if d := Deprecations(m, nil); len(d) != 0 {
 		t.Fatalf("no settings: %+v", d)
+	}
+}
+
+// A boolean a condition names, unset and without a default, is false: the UI shows it unchecked.
+func TestConditionOnUnsetBoolean(t *testing.T) {
+	raw := strings.Replace(listsManifest, `{ "name": "tls", "type": "boolean", "default": false, "title": "TLS" }`, `{ "name": "tls", "type": "boolean", "title": "TLS" }`, 1)
+	raw = strings.Replace(raw, `"visibleWhen": { "property": "tls", "in": ["true"] }`, `"visibleWhen": { "property": "tls", "in": ["false"] }`, 1)
+	m, err := ParseManifest([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, errs := ValidateSettings(m, map[string]any{"backends": []any{map[string]any{"name": "web", "servers": []any{map[string]any{"name": "a"}}}}}, nil, nil)
+	if len(errs) != 1 || errs[0].Path != "/backends/0/servers/0/sni" {
+		t.Fatalf("errors %+v, want sni required", errs)
 	}
 }

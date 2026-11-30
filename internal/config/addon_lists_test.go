@@ -26,6 +26,16 @@ func TestAddonListReferences(t *testing.T) {
 		t.Fatalf("refs = %v", got)
 	}
 
+	// cert-sync renews each certificate a row names, under the setting that holds it.
+	want := []CertificateConsumer{
+		{Kind: "addon", AddonID: a.ID, Setting: "frontends", CertificateID: crtB},
+		{Kind: "addon", AddonID: a.ID, Setting: "frontends", CertificateID: crtA},
+		{Kind: "addon", AddonID: a.ID, Setting: "tls", CertificateID: crtA},
+	}
+	if got := addonCertificateConsumers(&a); !reflect.DeepEqual(got, want) {
+		t.Fatalf("consumers = %+v", got)
+	}
+
 	d := &declaration{Addons: []addonConfig{a}}
 	var paths []string
 	for _, fe := range validatePKI(d) {
@@ -48,11 +58,11 @@ func TestAddonListReferences(t *testing.T) {
 	if !stripAddonCertificates(s) {
 		t.Fatal("nothing stripped")
 	}
-	want := map[string]any{
+	want2 := map[string]any{
 		"frontends": []any{map[string]any{"name": "www", "zone": zone, "servers": []any{map[string]any{}}}},
 		"names":     []any{crtC},
 	}
-	if !reflect.DeepEqual(s, want) {
+	if !reflect.DeepEqual(s, want2) {
 		t.Fatalf("stripped = %#v", s)
 	}
 }

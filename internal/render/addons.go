@@ -80,10 +80,8 @@ func addonListJSON(items []addon.Property, v any, certIDs map[string]bool) []any
 					base := addonCertsContDir + "/cert-" + id
 					row[item.Name] = map[string]string{"id": id, "cert": base + ".crt", "key": base + ".key", "bundle": base + ".pem"}
 				}
-			case "object-list":
-				if nested, ok := row[item.Name]; ok {
-					row[item.Name] = addonListJSON(item.Items, nested, certIDs)
-				}
+			case "object-list": // an unset nested list is written empty, as a top-level one is
+				row[item.Name] = addonListJSON(item.Items, row[item.Name], certIDs)
 			}
 		}
 		out[i] = row

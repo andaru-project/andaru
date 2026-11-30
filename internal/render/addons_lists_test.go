@@ -63,7 +63,7 @@ func TestRenderAddonSettingsLists(t *testing.T) {
 		"management": {"segment":"seg_lan"},
 		"pki": {"certificates": [{"id":"` + crt + `","certPem":"CERT\n","chainPem":"CHAIN\n"}]},
 		"addons": [{"id": "org.andaru.tailscale", "enabled": true, "settings": {
-			"backends": [{"name": "web", "servers": [{"name": "a", "ca": "` + crt + `"}]}],
+			"backends": [{"name": "web", "servers": [{"name": "a", "ca": "` + crt + `"}]}, {"name": "empty"}],
 			"frontends": [{"name": "www", "backend": "web", "certificate": "` + crt + `", "extra": "a\nb"}],
 			"notes": [{"name": "n"}],
 			"global": "maxconn 100\nnbproc 1",
@@ -89,7 +89,7 @@ func TestRenderAddonSettingsLists(t *testing.T) {
 		return `{"bundle":"/run/andaru/certs/cert-` + id + `.pem","cert":"/run/andaru/certs/cert-` + id + `.crt","id":"` + id + `","key":"/run/andaru/certs/cert-` + id + `.key"}`
 	}
 	for path, want := range map[string]string{
-		"/run/andaru-addons/tailscale/settings/backends.json": `[{"name":"web","servers":[{"ca":` + paths(crt) + `,"name":"a","port":80}]}]` + "\n",
+		"/run/andaru-addons/tailscale/settings/backends.json": `[{"name":"web","servers":[{"ca":` + paths(crt) + `,"name":"a","port":80}]},{"name":"empty","servers":[]}]` + "\n",
 		"/run/andaru-addons/tailscale/settings/global.json":   `"maxconn 100\nnbproc 1"` + "\n",
 		// An unset list is written empty, so the add-on always finds its file.
 		"/run/andaru-addons/tailscale/settings/tags.json":      "[]\n",
