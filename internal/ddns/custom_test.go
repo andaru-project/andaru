@@ -118,7 +118,7 @@ func TestCheckCustom(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			got := map[string]string{}
 			for path, p := range CheckCustom(c.s, c.v4, c.v6, []string{"k", "token"}) {
-				got[path] = p.Message
+				got[path] = p.Log
 			}
 			if !maps.Equal(got, c.want) {
 				t.Fatalf("got %v, want %v", got, c.want)

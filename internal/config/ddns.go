@@ -207,7 +207,7 @@ func validateDDNS(d *declaration) []FieldError {
 			_ = json.Unmarshal(e.Settings, &s) // the schema checked the settings' fields and types
 			problems := ddns.CheckCustom(s, e.IPv4.Publish, e.IPv6.Publish, names)
 			for _, k := range slices.Sorted(maps.Keys(problems)) {
-				keep(FieldError{Path: p + "/settings" + k, Message: problems[k].Message, Key: problems[k].Key, Params: problems[k].Params})
+				keep(FieldError{Path: p + "/settings" + k, Message: problems[k].Log, Key: string(problems[k].Key), Params: problems[k].Params})
 			}
 		} else {
 			for _, name := range required {
