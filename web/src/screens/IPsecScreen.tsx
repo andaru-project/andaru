@@ -713,7 +713,7 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
         <Stack>
           {deleteError && <Alert color="red" role="alert" title={t('ipsec.delete.failed')}>{deleteError}</Alert>}
           <Text size="sm">
-            {t('ipsec.delete.confirm')} <strong>{deleteTarget?.value.name}</strong>{t('ipsec.delete.confirmEnd')}
+            {t('ipsec.delete.confirm')}<strong>{deleteTarget?.value.name}</strong>{t('ipsec.delete.confirmEnd')}
             {deleteTarget?.value.ifname ? ` ${t('ipsec.delete.interface', { ifname: deleteTarget.value.ifname })}` : ''}
           </Text>
           <Group justify="flex-end" gap="xs">
@@ -1063,7 +1063,7 @@ function IPsecModal({
                   required
                   allowDeselect={false}
                   data={[
-                    { value: 'route-based', label: t('ipsec.mode.route-based') },
+                    { value: 'route-based', label: t('ipsec.form.mode.route-based') },
                     { value: 'policy-based', label: t('ipsec.form.mode.policy-based') },
                     { value: 'road-warrior', label: t('ipsec.form.mode.road-warrior') },
                   ]}

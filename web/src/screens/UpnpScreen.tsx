@@ -289,7 +289,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
                     >
                       <Stack gap="xs" mt="xs">
                         {listeners.length === 0 && (
-                          <Text size="sm" c="dimmed">{t('upnp.interfaces.noListener.before')}<Anchor component={Link} to="/network/interfaces">{t('upnp.interfaces.title')}</Anchor>{t('upnp.interfaces.noListener.after')}</Text>
+                          <Text size="sm" c="dimmed">{t('upnp.interfaces.noListener.before')}<Anchor component={Link} to="/network/interfaces">{t('nav.network.interfaces')}</Anchor>{t('upnp.interfaces.noListener.after')}</Text>
                         )}
                         {listeners.map((s) => (
                           <Checkbox

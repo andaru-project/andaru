@@ -517,7 +517,7 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
         <Stack>
           {deleteError && <Alert color="red" role="alert" title={t('openvpn.delete.failed')}>{deleteError}</Alert>}
           <Text size="sm">
-            {t('openvpn.delete.confirm')} <strong>{deleteTarget?.value.name}</strong>{t('openvpn.delete.confirmAfter', { ifname: deleteTarget?.value.ifname ?? '' })}
+            {t('openvpn.delete.confirm')}<strong>{deleteTarget?.value.name}</strong>{t('openvpn.delete.confirmAfter', { ifname: deleteTarget?.value.ifname ?? '' })}
           </Text>
           <Group justify="flex-end" gap="xs">
             <Button variant="default" disabled={deleting} onClick={() => { setDeleteTarget(null); setDeleteStale(false); }}>

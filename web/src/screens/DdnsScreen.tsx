@@ -29,9 +29,9 @@ const examples = {
   duckdns: 'home.duckdns.org', host: 'home.example.com', server: 'ns1.example.com', zone: 'example.com', serviceUrl: 'https://api64.ipify.org',
   url: 'https://dyn.example.com/update?host={hostname}&ip={ip}', regex: '^(good|nochg)', text: 'good',
 };
-// The placeholders a custom request's templates take.
 // Address family names, the same in any language.
 const familyNames = { ipv4: 'IPv4', ipv6: 'IPv6' };
+// The placeholders a custom request's templates take.
 const placeholderNames = '{ip}, {ipv4}, {ipv6}, {hostname}, {secret.<name>}';
 
 // A published family without status (still loading, failed, or not readable) is Unknown, not Off.
