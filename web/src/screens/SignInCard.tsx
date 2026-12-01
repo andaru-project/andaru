@@ -19,7 +19,7 @@ interface SignInCardProps {
 export function SignInCard({ title, description, notice, error, busy, onSubmit, corner, children }: SignInCardProps) {
   return (
     <div className="login-page">
-      {corner && <div className="login-corner">{corner}</div>}
+      {corner && <header className="login-corner">{corner}</header>}
       <Paper className="login-card" component="main" withBorder p="xl">
         <form onSubmit={onSubmit}>
           <Stack>

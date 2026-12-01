@@ -112,15 +112,18 @@ body {
 
 .login-page {
   display: grid;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: 1fr auto 1fr;
   min-height: 100vh;
   place-items: center;
   padding: var(--mantine-spacing-md);
 }
 
-/* A row of its own above the card, so that it never covers the card on a short screen. */
+/* In the first of the rows around the card, so that it never covers the card on a short screen and the card stays
+   centred on a tall one. */
 .login-corner {
+  align-self: start;
   justify-self: end;
+  margin-bottom: var(--mantine-spacing-md);
 }
 
 .login-page > main {

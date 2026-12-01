@@ -15,7 +15,8 @@ export function LanguageSelect({ disabled, compact, onChange }: LanguageSelectPr
       label={compact ? undefined : t('language.label')}
       aria-label={compact ? t('language.label') : undefined}
       size={compact ? 'xs' : undefined}
-      w={compact ? 140 : undefined}
+      w={compact ? '11rem' : undefined}
+      comboboxProps={compact ? { width: 'max-content', position: 'bottom-end' } : undefined}
       data={locales.map((tag) => ({ value: tag, label: languageName(tag) }))}
       value={locale}
       allowDeselect={false}
