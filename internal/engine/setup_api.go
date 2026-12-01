@@ -24,6 +24,7 @@ import (
 
 // Message keys of the setup API.
 const (
+	setupAccountInvalid          msg.Key = "api.setup.accountInvalid"
 	setupAlreadyConfigured       msg.Key = "api.setup.alreadyConfigured"
 	setupAuthorizationNotReady   msg.Key = "api.setup.authorizationNotReady"
 	setupCodeMismatch            msg.Key = "api.setup.codeMismatch"
@@ -34,7 +35,11 @@ const (
 	setupCreationUnavailable     msg.Key = "api.setup.creationUnavailable"
 	setupCredentialPresent       msg.Key = "api.setup.credentialPresent"
 	setupFieldsRequired          msg.Key = "api.setup.fieldsRequired"
+	setupHostnameCharacters      msg.Key = "api.setup.hostnameCharacters"
 	setupHostnameFailed          msg.Key = "api.setup.hostnameFailed"
+	setupHostnameHyphen          msg.Key = "api.setup.hostnameHyphen"
+	setupHostnameLength          msg.Key = "api.setup.hostnameLength"
+	setupPasswordPolicy          msg.Key = "api.setup.passwordPolicy"
 	setupRateLimited             msg.Key = "api.setup.rateLimited"
 	setupVerificationUnavailable msg.Key = "api.setup.verificationUnavailable"
 	webIdentityStatusUnavailable msg.Key = "api.web.identityStatusUnavailable"
@@ -392,8 +397,12 @@ func (h *webAPI) setupBootstrap(w http.ResponseWriter, r *http.Request, source s
 			writeMessage(w, r, http.StatusConflict, "ALREADY_CONFIGURED", msg.New(setupAlreadyConfigured, "An administrator account already exists."))
 			return
 		}
-		if errors.Is(execution.MutationErr, identity.ErrPasswordPolicy) || errors.Is(execution.MutationErr, identity.ErrInvalid) {
-			writeError(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", execution.MutationErr.Error())
+		if errors.Is(execution.MutationErr, identity.ErrPasswordPolicy) {
+			writeMessage(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", msg.New(setupPasswordPolicy, execution.MutationErr.Error()))
+			return
+		}
+		if errors.Is(execution.MutationErr, identity.ErrInvalid) {
+			writeMessage(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", msg.New(setupAccountInvalid, execution.MutationErr.Error()))
 			return
 		}
 		slog.ErrorContext(r.Context(), "web setup bootstrap failed", "error", execution.MutationErr)
@@ -408,18 +417,18 @@ func (h *webAPI) setupBootstrap(w http.ResponseWriter, r *http.Request, source s
 }
 
 // ValidateHostname checks that name is a valid RFC 1123 single-label appliance hostname.
-func ValidateHostname(name string) (string, error) {
+func ValidateHostname(name string) (string, *msg.Error) {
 	trimmed := strings.ToLower(strings.TrimSpace(name))
 	if len(trimmed) == 0 || len(trimmed) > 63 {
-		return "", errors.New("hostname must be 1 to 63 characters")
+		return "", msg.New(setupHostnameLength, "hostname must be 1 to 63 characters")
 	}
 	if trimmed[0] == '-' || trimmed[len(trimmed)-1] == '-' {
-		return "", errors.New("hostname cannot start or end with a hyphen")
+		return "", msg.New(setupHostnameHyphen, "hostname cannot start or end with a hyphen")
 	}
 	for i := 0; i < len(trimmed); i++ {
 		c := trimmed[i]
 		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
-			return "", errors.New("hostname may contain only lowercase letters, digits, and hyphens")
+			return "", msg.New(setupHostnameCharacters, "hostname may contain only lowercase letters, digits, and hyphens")
 		}
 	}
 	return trimmed, nil
@@ -458,13 +467,13 @@ func newHostnameHandler(setHostname func(ctx context.Context, hostname string) e
 		if !ok {
 			return
 		}
-		normalized, err := ValidateHostname(req.Hostname)
-		if err != nil {
-			writeError(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", err.Error())
+		normalized, refused := ValidateHostname(req.Hostname)
+		if refused != nil {
+			writeMessage(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", refused)
 			return
 		}
 		mu.Lock()
-		err = setHostname(r.Context(), normalized)
+		err := setHostname(r.Context(), normalized)
 		mu.Unlock()
 		if err != nil {
 			slog.WarnContext(r.Context(), "set hostname failed", "hostname", normalized, "error", err)

@@ -102,6 +102,7 @@ const (
 	manifestInterfaceNameDuplicate              msg.Key = "addon.manifest.interfaceNameDuplicate"
 	manifestInterfaceNameInvalid                msg.Key = "addon.manifest.interfaceNameInvalid"
 	manifestInterfaceTitleRequired              msg.Key = "addon.manifest.interfaceTitleRequired"
+	manifestJSONInvalid                         msg.Key = "addon.manifest.jsonInvalid"
 	manifestLogFormatInvalid                    msg.Key = "addon.manifest.logFormatInvalid"
 	manifestLogNameDuplicate                    msg.Key = "addon.manifest.logNameDuplicate"
 	manifestLogNameInvalid                      msg.Key = "addon.manifest.logNameInvalid"
@@ -213,6 +214,7 @@ const (
 	manifestScriptReloadNotReloading            msg.Key = "addon.manifest.scriptReloadNotReloading"
 	manifestScriptReloadRequired                msg.Key = "addon.manifest.scriptReloadRequired"
 	manifestScriptsEmpty                        msg.Key = "addon.manifest.scriptsEmpty"
+	manifestShapeInvalid                        msg.Key = "addon.manifest.shapeInvalid"
 	manifestSizeOutOfBounds                     msg.Key = "addon.manifest.sizeOutOfBounds"
 	manifestSlugInvalid                         msg.Key = "addon.manifest.slugInvalid"
 	manifestSocketNameDuplicate                 msg.Key = "addon.manifest.socketNameDuplicate"
@@ -761,7 +763,7 @@ func ParseManifest(raw []byte) (*Manifest, error) {
 		return nil, ValidationError{fieldError("", msg.New(manifestSizeOutOfBounds, "manifest size out of bounds"))}
 	}
 	if err := checkStrictJSON(raw); err != nil {
-		return nil, ValidationError{{Path: "", Message: err.Error()}}
+		return nil, ValidationError{fieldError("", msg.Wrap(manifestJSONInvalid, err))}
 	}
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &top); err != nil || top == nil {
@@ -777,7 +779,7 @@ func ParseManifest(raw []byte) (*Manifest, error) {
 	}
 	var m Manifest
 	if err := json.Unmarshal(raw, &m); err != nil {
-		return nil, ValidationError{{Path: "", Message: err.Error()}}
+		return nil, ValidationError{fieldError("", msg.Wrap(manifestShapeInvalid, err))}
 	}
 	// Apply documented defaults.
 	if m.Runtime.Profile == "" {
@@ -941,7 +943,7 @@ func parseSemver3(s string) ([3]int, bool) {
 func checkUnknownFields(raw []byte) []FieldError {
 	var root map[string]any
 	if err := json.Unmarshal(raw, &root); err != nil {
-		return []FieldError{{Path: "", Message: err.Error()}}
+		return []FieldError{fieldError("", msg.Wrap(manifestJSONInvalid, err))}
 	}
 	var errs []FieldError
 	checkObj := func(obj any, p string, allowed ...string) map[string]any {

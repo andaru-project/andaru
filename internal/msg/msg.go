@@ -26,6 +26,12 @@ func (e *Error) Error() string { return e.Log }
 // New is the message key, logged as log.
 func New(key Key, log string) *Error { return &Error{Key: key, Log: log} }
 
+// Wrap is the message key for err, whose text comes from elsewhere (a remote service, a driver, a library): the text
+// is its log and its catalog text's {detail}.
+func Wrap(key Key, err error) *Error {
+	return &Error{Key: key, Log: err.Error(), Params: map[string]any{"detail": err.Error()}}
+}
+
 // With is a copy of e with params filling its catalog text's placeholders.
 func (e *Error) With(params map[string]any) *Error {
 	c := *e

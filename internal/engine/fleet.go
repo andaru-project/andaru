@@ -35,9 +35,11 @@ const (
 	fleetDisabledStateClearFailed msg.Key = "api.fleet.disabledStateClearFailed"
 	fleetLocalEndpointReserved    msg.Key = "api.fleet.localEndpointReserved"
 	fleetLocalTargetProtected     msg.Key = "api.fleet.localTargetProtected"
+	fleetPollFailed               msg.Key = "api.fleet.pollFailed"
 	fleetPollIntervalTooShort     msg.Key = "api.fleet.pollIntervalTooShort"
 	fleetTargetDriverRequired     msg.Key = "api.fleet.targetDriverRequired"
 	fleetTargetIdInvalid          msg.Key = "api.fleet.targetIdInvalid"
+	fleetTargetInvalid            msg.Key = "api.fleet.targetInvalid"
 	fleetTargetNameTooLong        msg.Key = "api.fleet.targetNameTooLong"
 	fleetTargetNotFound           msg.Key = "api.fleet.targetNotFound"
 	fleetTargetPayloadInvalid     msg.Key = "api.fleet.targetPayloadInvalid"
@@ -304,7 +306,7 @@ func (f *fleetService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case rel == "/targets/"+fleetLocalTargetID+"/poll" && r.Method == http.MethodPost:
 		if err := f.refreshLocal(r.Context()); err != nil {
-			writeError(w, r, http.StatusBadGateway, "POLL_FAILED", err.Error())
+			writeMessage(w, r, http.StatusBadGateway, "POLL_FAILED", msg.Wrap(fleetPollFailed, err))
 			return
 		}
 		writeJSON(w, r, http.StatusOK, map[string]any{"target_id": fleetLocalTargetID, "ok": true})
@@ -418,7 +420,7 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if err := drv.ValidateConfig(cfg); err != nil {
-		writeError(w, r, http.StatusBadRequest, "INVALID_TARGET", err.Error())
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_TARGET", msg.Wrap(fleetTargetInvalid, err))
 		return
 	}
 

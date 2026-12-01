@@ -37,7 +37,9 @@ const (
 	configAliasSearchTypeInvalid          msg.Key = "api.config.aliasSearchTypeInvalid"
 	configBodyTooLarge                    msg.Key = "api.config.bodyTooLarge"
 	configBodyUnreadable                  msg.Key = "api.config.bodyUnreadable"
+	configChangedSinceRead                msg.Key = "api.config.changedSinceRead"
 	configChoicesExpected                 msg.Key = "api.config.choicesExpected"
+	configForbidden                       msg.Key = "api.config.forbidden"
 	configHistoryCursorInvalid            msg.Key = "api.config.historyCursorInvalid"
 	configHistoryLimitInvalid             msg.Key = "api.config.historyLimitInvalid"
 	configHistoryQueryInvalid             msg.Key = "api.config.historyQueryInvalid"
@@ -46,10 +48,13 @@ const (
 	configPkiForbidden                    msg.Key = "api.config.pkiForbidden"
 	configPostRequired                    msg.Key = "api.config.postRequired"
 	configRecoveryNetworkNotStored        msg.Key = "api.config.recoveryNetworkNotStored"
+	configRequestTooLarge                 msg.Key = "api.config.requestTooLarge"
 	configSavedResponseUnavailable        msg.Key = "api.config.savedResponseUnavailable"
 	configSavedVersionInvalid             msg.Key = "api.config.savedVersionInvalid"
 	configStateDirectoryMissing           msg.Key = "api.config.stateDirectoryMissing"
 	configStorageUnavailable              msg.Key = "api.config.storageUnavailable"
+	configUpgradePending                  msg.Key = "api.config.upgradePending"
+	configVersionRequired                 msg.Key = "api.config.versionRequired"
 )
 
 func newConfigurationHandler(store *config.Store) http.Handler {
@@ -556,30 +561,31 @@ func writeConfigurationError(w http.ResponseWriter, r *http.Request, e error) {
 		writeMessage(w, r, 503, "STORE_UNAVAILABLE", msg.New(configStorageUnavailable, "Configuration storage is unavailable; inspect the engine journal."))
 		return
 	}
-	status := 503
+	// The status's own sentence in the UI; the details say what is wrong.
+	status, m := 503, msg.New(configStorageUnavailable, http.StatusText(503))
 	switch f.Code {
 	case "INVALID_REQUEST":
-		status = 400
+		status, m = 400, msg.New(msg.RequestInvalid, http.StatusText(400))
 	case "FORBIDDEN":
-		status = 403
+		status, m = 403, msg.New(configForbidden, http.StatusText(403))
 	case "NOT_FOUND":
-		status = 404
+		status, m = 404, msg.New(msg.NotFound, http.StatusText(404))
 	case "PRECONDITION_FAILED":
-		status = 412
+		status, m = 412, msg.New(configChangedSinceRead, http.StatusText(412))
 	case "SETTINGS_UPGRADE_PENDING":
-		status = 409
+		status, m = 409, msg.New(configUpgradePending, http.StatusText(409))
 	case "REQUEST_TOO_LARGE":
-		status = 413
+		status, m = 413, msg.New(configRequestTooLarge, http.StatusText(413))
 	case "VALIDATION_FAILED":
-		status = 422
+		status, m = 422, msg.New(msg.RequestInvalid, http.StatusText(422))
 	case "PRECONDITION_REQUIRED":
-		status = 428
+		status, m = 428, msg.New(configVersionRequired, http.StatusText(428))
 	}
 	details := f.Details
 	if details == nil {
 		details = []config.FieldError{}
 	}
-	writeJSON(w, r, status, errorResponse{Error: errorBody{Code: f.Code, Message: http.StatusText(status), Details: details, Current: f.Current}})
+	writeJSON(w, r, status, errorResponse{Error: errorBody{Code: f.Code, Message: m.Log, Key: string(m.Key), Details: details, Current: f.Current}})
 }
 
 func recordLiveLAN(ctx context.Context, store *config.Store, actor authz.Actor) error {

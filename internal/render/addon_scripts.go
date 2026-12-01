@@ -16,7 +16,8 @@ import (
 
 // Message keys of add-on script findings.
 const (
-	addonsScriptFailed msg.Key = "render.addons.scriptFailed"
+	addonsScriptFailed  msg.Key = "render.addons.scriptFailed"
+	addonsScriptMessage msg.Key = "render.addons.scriptMessage"
 )
 
 // addonScriptContext is what an add-on's scripts get as ctx: its settings, its ports with their descriptors, the
@@ -83,7 +84,8 @@ func (r *renderer) addonScripts(basePath string, m *addon.Manifest, a addonEntry
 			if resolved += len(text); resolved > addonscript.MaxOutput {
 				return failed(fmt.Errorf("its messages come to more than %d bytes", addonscript.MaxOutput))
 			}
-			r.findText("error", "ADDON_SCRIPT_ERROR", basePath+"/settings"+e.Path, text)
+			// The add-on's own message, already in its words: the catalog only places it.
+			r.find("error", "ADDON_SCRIPT_ERROR", basePath+"/settings"+e.Path, msg.New(addonsScriptMessage, text).With(map[string]any{"detail": text}))
 		}
 		used := map[string]bool{}
 		for _, f := range taken {

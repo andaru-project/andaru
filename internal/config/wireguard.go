@@ -121,7 +121,7 @@ func prepareWireGuard(value map[string]any, old any, create bool) (string, error
 	keptPrivate := false
 	if empty(value["privateKeyRef"]) {
 		if create || before == nil {
-			return "/privateKeyRef", errors.New("A private key is required.")
+			return "/privateKeyRef", msg.New(changesPrivateKeyRequired, "A private key is required.")
 		}
 		value["privateKeyRef"] = secretRefMap(&before.PrivateKeyRef)
 		keptPrivate = true

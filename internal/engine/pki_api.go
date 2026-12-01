@@ -30,11 +30,15 @@ import (
 
 // Message keys of the PKI API.
 const (
+	pkiCACannotSign             msg.Key = "api.pki.caCannotSign"
+	pkiCACreateFailed           msg.Key = "api.pki.caCreateFailed"
 	pkiCaKeyMissing             msg.Key = "api.pki.caKeyMissing"
 	pkiCaKeyUnavailable         msg.Key = "api.pki.caKeyUnavailable"
 	pkiCaUnknown                msg.Key = "api.pki.caUnknown"
+	pkiCertificateIssueFailed   msg.Key = "api.pki.certificateIssueFailed"
 	pkiEncodeFailed             msg.Key = "api.pki.encodeFailed"
 	pkiIdAllocationFailed       msg.Key = "api.pki.idAllocationFailed"
+	pkiImportFailed             msg.Key = "api.pki.importFailed"
 	pkiKeyAlgorithmInvalid      msg.Key = "api.pki.keyAlgorithmInvalid"
 	pkiKeyGenerationFailed      msg.Key = "api.pki.keyGenerationFailed"
 	pkiNameInvalid              msg.Key = "api.pki.nameInvalid"
@@ -354,27 +358,15 @@ func (f *apiFailure) write(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, f.status, errorResponse{Error: errorBody{Code: f.code, Message: f.message, Key: f.key, Params: f.params, Details: details}})
 }
 
-func invalidField(path, message string) *apiFailure {
-	return &apiFailure{status: http.StatusUnprocessableEntity, code: "VALIDATION_FAILED", message: "The request is not valid.", key: string(msg.RequestInvalid), details: []errorDetail{{Path: path, Message: message}}}
-}
-
 // invalidMessage is a refused request whose field at path carries m.
 func invalidMessage(path string, m *msg.Error) *apiFailure {
-	f := invalidField(path, m.Log)
-	f.details[0].Key, f.details[0].Params = string(m.Key), m.Params
-	return f
+	detail := errorDetail{Path: path, Message: m.Log, Key: string(m.Key), Params: m.Params}
+	return &apiFailure{status: http.StatusUnprocessableEntity, code: "VALIDATION_FAILED", message: "The request is not valid.", key: string(msg.RequestInvalid), details: []errorDetail{detail}}
 }
 
 // failure is a refused request with m, answered with status and code.
 func failure(status int, code string, m *msg.Error) *apiFailure {
 	return &apiFailure{status: status, code: code, key: string(m.Key), message: m.Log, params: m.Params}
-}
-
-// invalidKeyedField is invalidField with the field message's catalog key and the values its placeholders take.
-func invalidKeyedField(path, key, message string, params map[string]any) *apiFailure {
-	f := invalidField(path, message)
-	f.details[0].Key, f.details[0].Params = key, params
-	return f
 }
 
 func (a *pkiAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -535,7 +527,7 @@ func (a *pkiAPI) issuer(ctx context.Context, path, id string) (pki.Issuer, *apiF
 	}
 	issuer, err := pki.ParseIssuer([]byte(ca.CertPEM), []byte(ca.Key))
 	if err != nil {
-		return pki.Issuer{}, invalidField(path, "The certificate authority cannot sign: "+err.Error()+".")
+		return pki.Issuer{}, invalidMessage(path, msg.New(pkiCACannotSign, "The certificate authority cannot sign: "+err.Error()+".").With(map[string]any{"detail": err.Error()}))
 	}
 	return issuer, nil
 }
@@ -569,7 +561,7 @@ func (a *pkiAPI) generateCA(raw []byte) func(context.Context, string) (map[strin
 		}
 		issued, err := pki.NewCA(pki.CARequest{CommonName: req.CommonName, Organization: req.Organization, KeyAlgorithm: req.KeyAlgorithm, ValidDays: req.ValidDays}, parent)
 		if err != nil {
-			return nil, nil, invalidField("", err.Error()+".")
+			return nil, nil, invalidMessage("", msg.New(pkiCACreateFailed, err.Error()+".").With(map[string]any{"detail": err.Error()}))
 		}
 		value := certFields(req.Name, issued.CertPEM, issued.Info)
 		if req.ParentCAID != "" {
@@ -606,7 +598,7 @@ func (a *pkiAPI) generateCertificate(raw []byte) func(context.Context, string) (
 		}
 		issued, err := pki.NewLeaf(pki.LeafRequest{CommonName: req.CommonName, SANs: req.SANs, Usage: req.Usage, KeyAlgorithm: req.KeyAlgorithm, ValidDays: req.ValidDays}, issuer)
 		if err != nil {
-			return nil, nil, invalidField("", err.Error()+".")
+			return nil, nil, invalidMessage("", msg.New(pkiCertificateIssueFailed, err.Error()+".").With(map[string]any{"detail": err.Error()}))
 		}
 		value := certFields(req.Name, issued.CertPEM, issued.Info)
 		value["caId"], value["sans"], value["keyAlgorithm"], value["keyRef"] = req.CAID, issued.Info.SANs, issued.Info.KeyAlgorithm, keyWrite(id, issued.KeyPEM)
@@ -667,7 +659,7 @@ func (a *pkiAPI) importCertificate(raw []byte) func(context.Context, string) (ma
 		}
 		imported, err := pki.Import([]byte(req.CertPEM), []byte(req.ChainPEM), []byte(req.PrivateKeyPEM))
 		if err != nil {
-			return nil, nil, invalidField("", err.Error()+".") // never the key itself
+			return nil, nil, invalidMessage("", msg.New(pkiImportFailed, err.Error()+".").With(map[string]any{"detail": err.Error()})) // never the key itself
 		}
 		value := certFields(req.Name, imported.CertPEM, imported.Info)
 		value["sans"], value["keyAlgorithm"], value["keyRef"] = imported.Info.SANs, imported.Info.KeyAlgorithm, keyWrite(id, imported.KeyPEM)
