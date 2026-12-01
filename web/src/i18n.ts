@@ -9,12 +9,15 @@ export const locales = Object.keys(catalogs);
 /** Where the login screen's language pick is kept: in this browser, on no account. */
 export const localeStorageKey = 'andaru.locale';
 
-/** pickLocale is the stored pick when Andaru ships it, else the first browser language it ships, else en. */
-export function pickLocale(stored: string | null, languages: readonly string[]): string {
-  if (stored && locales.includes(stored)) return stored;
+/** pickLocale is the stored pick when available holds it, else the first browser language it holds, else en. */
+export function pickLocale(stored: string | null, languages: readonly string[], available: readonly string[] = locales): string {
+  const base = (tag: string) => tag.toLowerCase().split('-')[0];
+  const exact = (tag: string) => available.find((l) => l.toLowerCase() === tag.toLowerCase());
+  const pick = stored ? exact(stored) : undefined;
+  if (pick) return pick;
   for (const language of languages) {
-    const tag = language.toLowerCase();
-    const match = locales.find((l) => l.toLowerCase() === tag) ?? locales.find((l) => l.toLowerCase() === tag.split('-')[0]);
+    // An exact tag first, then the same base language either way: de-AT finds de, and pt finds pt-BR.
+    const match = exact(language) ?? available.find((l) => base(l) === base(language));
     if (match) return match;
   }
   return 'en';
@@ -28,11 +31,17 @@ function storedLocale(): string | null {
   }
 }
 
+// The locale holds for the page's life: a new pick takes effect on the next load.
 const locale = pickLocale(storedLocale(), typeof navigator === 'undefined' ? [] : navigator.languages ?? []);
-const plurals = new Intl.PluralRules(locale);
+if (typeof document !== 'undefined') document.documentElement.lang = locale;
 
-function lookup(key: string): string | undefined {
-  return catalogs[locale]?.[key] ?? catalogs.en[key];
+function forms(key: string, count: string | number | undefined, l: string): string[] {
+  return typeof count === 'number' ? [`${key}.${new Intl.PluralRules(l).select(count)}`, `${key}.other`, key] : [key];
+}
+
+// own is a catalog's own entry: a key such as toString is never Object.prototype's.
+function own(catalog: Record<string, string> | undefined, key: string): string | undefined {
+  return catalog && Object.hasOwn(catalog, key) ? catalog[key] : undefined;
 }
 
 /**
@@ -41,11 +50,8 @@ function lookup(key: string): string | undefined {
  * everywhere renders as itself, so a gap shows on the page instead of an empty space.
  */
 export function t(key: string, args: Record<string, string | number> = {}): string {
-  let text: string | undefined;
-  if (typeof args.count === 'number') {
-    text = lookup(`${key}.${plurals.select(args.count)}`) ?? lookup(`${key}.other`);
-  }
-  text ??= lookup(key);
+  // Each catalog is read whole, with its own language's plural rules, before en's: a count never mixes languages.
+  const text = [locale, 'en'].flatMap((l) => forms(key, args.count, l).map((form) => own(catalogs[l], form))).find((v) => v !== undefined);
   if (text === undefined) return key;
-  return text.replace(/\{([A-Za-z][A-Za-z0-9_]*)\}/g, (placeholder, name: string) => (name in args ? String(args[name]) : placeholder));
+  return text.replace(/\{([A-Za-z][A-Za-z0-9_]*)\}/g, (placeholder, name: string) => (Object.hasOwn(args, name) ? String(args[name]) : placeholder));
 }

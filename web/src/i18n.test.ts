@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import translated from '../eslint/translated.json';
 import { pickLocale, t } from './i18n';
@@ -13,7 +14,9 @@ describe('t', () => {
 
   it('shows a missing key or argument as itself', () => {
     expect(t('no.such.key')).toBe('no.such.key');
+    expect(t('toString')).toBe('toString');
     expect(t('frame.timeZone.preview')).toBe('Preview: {time}');
+    expect(t('frame.timeZone.preview', {})).not.toContain('function');
   });
 });
 
@@ -22,6 +25,13 @@ describe('pickLocale', () => {
     expect(pickLocale('en', ['de'])).toBe('en');
     expect(pickLocale('xx', ['de-DE', 'en-GB'])).toBe('en');
     expect(pickLocale(null, ['de'])).toBe('en');
+    expect(pickLocale('EN', [])).toBe('en');
+    const shipped = ['en', 'de', 'pt-BR'];
+    expect(pickLocale('DE', ['pt'], shipped)).toBe('de');
+    expect(pickLocale('xx', ['fr', 'de-AT', 'pt'], shipped)).toBe('de');
+    expect(pickLocale(null, ['pt'], shipped)).toBe('pt-BR');
+    expect(pickLocale(null, ['pt-br'], shipped)).toBe('pt-BR');
+    expect(pickLocale(null, ['fr'], shipped)).toBe('en');
   });
 });
 
@@ -29,7 +39,7 @@ describe('pickLocale', () => {
 it('has every key the moved files use', () => {
   const catalog = en as Record<string, string>;
   for (const file of translated) {
-    for (const [, key] of readFileSync(file, 'utf8').matchAll(/\bt\('([^']+)'/g)) {
+    for (const [, , key] of readFileSync(resolve(import.meta.dirname, '..', file), 'utf8').matchAll(/\bt\((['"])([^'"]+)\1/g)) {
       expect(catalog[key] ?? catalog[`${key}.other`], `${file}: ${key}`).toBeDefined();
     }
   }

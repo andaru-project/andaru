@@ -115,7 +115,7 @@ function HeaderNotifications({ notifications }: { notifications: Resource<Notifi
     : count === undefined
       ? t('shell.notifications.label')
       : active
-        ? t('shell.notifications.count', { count, severity: highest })
+        ? t('shell.notifications.count', { count, severity: t(`notifications.severity.${highest}`) })
         : t('shell.notifications.none');
   return (
     <Button
