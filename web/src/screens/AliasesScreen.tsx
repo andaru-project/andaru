@@ -338,7 +338,7 @@ export function AliasesScreen({ api, session, onSaved, onSessionLost }: AliasesS
                         return (
                           <Table.Tr key={alias.id}>
                             <Table.Td data-label={t('aliases.column.name')}><Text size="sm" fw={600}>{alias.name}</Text>{alias.description && <Text size="sm" c="dimmed">{alias.description}</Text>}</Table.Td>
-                            <Table.Td data-label={t('aliases.column.kind')}><Badge variant={row.kind === 'addresses' ? 'default' : 'light'} color="gray" className="alias">{kindLabel(row)}</Badge></Table.Td>
+                            <Table.Td data-label={t('aliases.column.kind')} data-column="kind"><Badge variant={row.kind === 'addresses' ? 'default' : 'light'} color="gray" className="alias">{kindLabel(row)}</Badge></Table.Td>
                             <Table.Td data-label={t('aliases.column.holds')}><Holds row={row} names={names} status={status} timeZone={timeZone} /></Table.Td>
                             <Table.Td data-label={t('aliases.column.usedBy')}>
                               {used.length === 0 ? <Text size="sm" c="dimmed">{t('aliases.usedBy.nothing')}</Text> : (
