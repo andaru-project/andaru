@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import type { BackupStore, RestorePreviewResponse } from './types';
 
 // Leaves 80 KiB (backupOptionsMax + multipart framing) below internal/web/proxy.go's 17 MiB maxProxyBody.
@@ -14,23 +15,23 @@ export interface BackupStoreInfo {
 
 export const backupStores: Record<BackupStore, BackupStoreInfo> = {
   configuration: {
-    label: 'Configuration',
-    description: 'Interfaces, segments, zones, firewall rules, NAT, aliases, DHCP, DNS, and roles.',
+    label: t('backups.store.configuration.label'),
+    description: t('backups.store.configuration.description'),
     changes: 'configurationChanges',
   },
   configurationSecrets: {
-    label: 'Configuration secrets',
-    description: 'Stored secret values such as PPPoE passwords.',
+    label: t('backups.store.configurationSecrets.label'),
+    description: t('backups.store.configurationSecrets.description'),
     changes: 'secretChanges',
   },
   users: {
-    label: 'Users',
-    description: 'Local administrator and operator accounts and role assignments.',
+    label: t('backups.store.users.label'),
+    description: t('backups.store.users.description'),
     changes: 'userChanges',
   },
   userCredentials: {
-    label: 'User credentials',
-    description: 'Password hashes and API token hashes.',
+    label: t('backups.store.userCredentials.label'),
+    description: t('backups.store.userCredentials.description'),
     changes: 'credentialChanges',
   },
 };
@@ -40,10 +41,10 @@ export const backupStoreOrder = Object.keys(backupStores) as BackupStore[];
 const utf8Encoder = new TextEncoder();
 
 export function validateBackupPassphrase(passphrase: string): string | undefined {
-  if (passphrase.length === 0) return 'Enter an encryption passphrase.';
-  if (passphrase.includes('\0')) return 'Passphrase cannot contain null bytes.';
+  if (passphrase.length === 0) return t('backups.passphrase.empty');
+  if (passphrase.includes('\0')) return t('backups.passphrase.nullBytes');
   if (utf8Encoder.encode(passphrase).length > maxPassphraseBytes) {
-    return `Passphrase must be ${maxPassphraseBytes} bytes or fewer.`;
+    return t('backups.passphrase.tooLong', { max: maxPassphraseBytes });
   }
   return undefined;
 }
@@ -69,13 +70,13 @@ export function backupFilename(
 export function restoreBlockers(preview: RestorePreviewResponse): string[] {
   const blockers: string[] = [];
   if (preview.blockingSecrets.length > 0) {
-    blockers.push(`Missing secrets required by bound references: ${preview.blockingSecrets.join(', ')}.`);
+    blockers.push(t('backups.blocker.secrets', { secrets: preview.blockingSecrets.join(', ') }));
   }
   if (preview.missingRoleIds.length > 0) {
-    blockers.push(`Restored users reference roles missing from the resulting configuration: ${preview.missingRoleIds.join(', ')}.`);
+    blockers.push(t('backups.blocker.roles', { roles: preview.missingRoleIds.join(', ') }));
   }
   if (preview.requiresRootAdministrator) {
-    blockers.push('The restored user store has no active administrator; recovery administrators can only be created from the local root console (andaru ctl restore).');
+    blockers.push(t('backups.blocker.administrator'));
   }
   return blockers;
 }

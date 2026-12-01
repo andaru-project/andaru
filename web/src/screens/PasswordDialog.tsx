@@ -1,6 +1,7 @@
 import { Alert, Button, Group, Modal, PasswordInput, Stack, Text } from '@mantine/core';
 import { useState, type FormEvent } from 'react';
 import { apiErrorMessage } from '../api';
+import { t } from '../i18n';
 import type { User } from '../types';
 
 interface PasswordDialogProps {
@@ -23,11 +24,11 @@ export function PasswordDialog({ user, selfAccountId, onClose, onSessionLost, on
     event.preventDefault();
     const length = Array.from(newPassword).length;
     if (length < 8 || length > 128 || new TextEncoder().encode(newPassword).length > 512 || newPassword.includes('\0')) {
-      setError('New password must contain 8–128 Unicode characters, at most 512 UTF-8 bytes, and no NUL.');
+      setError(t('users.password.invalid'));
       return;
     }
     if (newPassword !== confirmation) {
-      setError('The new passwords do not match.');
+      setError(t('users.password.mismatch'));
       return;
     }
     setBusy(true);
@@ -50,18 +51,18 @@ export function PasswordDialog({ user, selfAccountId, onClose, onSessionLost, on
   }
 
   return (
-    <Modal opened onClose={onClose} title={`Reset password for ${user.login}`} centered>
+    <Modal opened onClose={onClose} title={t('users.password.title', { login: user.login })} centered>
       <form onSubmit={submit}>
         <Stack>
-          <Text size="sm">Passwords allow spaces and password-manager paste. They must contain 8–128 Unicode characters, use at most 512 UTF-8 bytes, and cannot be a blocked common password.</Text>
-          {consoleOnly && <Alert color="yellow" role="status">Built-in administrator passwords can only be reset from the root console.</Alert>}
+          <Text size="sm">{t('users.password.rules')}</Text>
+          {consoleOnly && <Alert color="yellow" role="status">{t('users.password.consoleOnly')}</Alert>}
           {error && <Alert color="red" role="alert">{error}</Alert>}
-          <PasswordInput autoComplete="current-password" disabled={consoleOnly} label="Your current password" maxLength={512} required={!consoleOnly} value={currentPassword} onChange={(event) => setCurrentPassword(event.currentTarget.value)} />
-          <PasswordInput autoComplete="new-password" disabled={consoleOnly} label="New password" maxLength={512} required={!consoleOnly} value={newPassword} onChange={(event) => setNewPassword(event.currentTarget.value)} />
-          <PasswordInput autoComplete="new-password" disabled={consoleOnly} error={error || undefined} label="Confirm new password" maxLength={512} required={!consoleOnly} value={confirmation} onChange={(event) => setConfirmation(event.currentTarget.value)} />
+          <PasswordInput autoComplete="current-password" disabled={consoleOnly} label={t('users.password.current')} maxLength={512} required={!consoleOnly} value={currentPassword} onChange={(event) => setCurrentPassword(event.currentTarget.value)} />
+          <PasswordInput autoComplete="new-password" disabled={consoleOnly} label={t('users.password.new')} maxLength={512} required={!consoleOnly} value={newPassword} onChange={(event) => setNewPassword(event.currentTarget.value)} />
+          <PasswordInput autoComplete="new-password" disabled={consoleOnly} error={error || undefined} label={t('users.password.confirm')} maxLength={512} required={!consoleOnly} value={confirmation} onChange={(event) => setConfirmation(event.currentTarget.value)} />
           <Group justify="flex-end">
-            <Button variant="default" onClick={onClose}>Cancel</Button>
-            <Button disabled={consoleOnly} loading={busy} type="submit">Reset password</Button>
+            <Button variant="default" onClick={onClose}>{t('common.cancel')}</Button>
+            <Button disabled={consoleOnly} loading={busy} type="submit">{t('users.password.submit')}</Button>
           </Group>
         </Stack>
       </form>

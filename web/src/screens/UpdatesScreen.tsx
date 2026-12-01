@@ -1,7 +1,8 @@
 import { Alert, Badge, Button, Group, Modal, Paper, Progress, Stack, Table, Text, Title } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
 import { reportError, type ApiClient } from '../api';
-import { bytes, plural } from '../format';
+import { bytes } from '../format';
+import { t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Session, UpdateDeployment, UpdateDownloadEstimate, UpdateProgress, UpdateStatus } from '../types';
 import { useVisiblePoll, type Resource } from '../useResource';
@@ -13,6 +14,8 @@ interface UpdatesScreenProps {
   update: Resource<UpdateStatus | undefined>;
   onSessionLost(): void;
 }
+
+const applyCapability = 'configuration.apply';
 
 type UpdateAction = 'check' | 'stage' | 'rollback' | 'reboot';
 
@@ -36,15 +39,15 @@ function shortDigest(digest?: string): string {
 }
 
 const fallbackStateMeta: Record<UpdateStatus['state'], { color: string; label: string }> = {
-  unchecked: { color: 'gray', label: 'Not checked yet' },
-  up_to_date: { color: 'green', label: 'Up to date' },
-  available: { color: 'orange', label: 'Update available' },
-  staged: { color: 'teal', label: 'Staged — reboot required' },
-  checking: { color: 'blue', label: 'Checking…' },
-  staging: { color: 'blue', label: 'Downloading and staging…' },
-  rolling_back: { color: 'yellow', label: 'Queueing rollback…' },
-  error: { color: 'red', label: 'Check failed' },
-  unsupported: { color: 'gray', label: 'Not available on this host' },
+  unchecked: { color: 'gray', label: t('updates.state.unchecked') },
+  up_to_date: { color: 'green', label: t('updates.state.up_to_date') },
+  available: { color: 'orange', label: t('updates.state.available') },
+  staged: { color: 'teal', label: t('updates.state.staged') },
+  checking: { color: 'blue', label: t('updates.state.checking') },
+  staging: { color: 'blue', label: t('updates.state.staging') },
+  rolling_back: { color: 'yellow', label: t('updates.state.rolling_back') },
+  error: { color: 'red', label: t('updates.state.error') },
+  unsupported: { color: 'gray', label: t('updates.state.unsupported') },
 };
 
 // Show "Active" on the Running image card whenever a separate card below already owns the update state,
@@ -59,7 +62,7 @@ function runningBadge(status: UpdateStatus): { color: string; label: string } {
     || (status.state === 'available' && hasAvailableCard)
     || (status.state === 'rolling_back' && hasRollbackCard)
   ) {
-    return { color: 'blue', label: 'Active' };
+    return { color: 'blue', label: t('updates.state.active') };
   }
   return fallbackStateMeta[status.state] ?? fallbackStateMeta.unsupported;
 }
@@ -68,14 +71,14 @@ function DeploymentRows({ deployment }: { deployment: UpdateDeployment }) {
   const timeZone = useTimeZone();
   return (
     <>
-      {deployment.version && <Row label="Version"><Text span ff="monospace" fw={600}>{deployment.version}</Text></Row>}
-      {deployment.image && <Row label="Image"><Text span ff="monospace" size="sm">{deployment.image}</Text></Row>}
-      {deployment.digest && <Row label="Digest"><Text span ff="monospace" size="sm" title={deployment.digest}>{shortDigest(deployment.digest)}</Text></Row>}
-      {deployment.timestamp && <Row label="Built">{formatWhen(deployment.timestamp, timeZone)}</Row>}
+      {deployment.version && <Row label={t('updates.deployment.version')}><Text span ff="monospace" fw={600}>{deployment.version}</Text></Row>}
+      {deployment.image && <Row label={t('updates.deployment.image')}><Text span ff="monospace" size="sm">{deployment.image}</Text></Row>}
+      {deployment.digest && <Row label={t('updates.deployment.digest')}><Text span ff="monospace" size="sm" title={deployment.digest}>{shortDigest(deployment.digest)}</Text></Row>}
+      {deployment.timestamp && <Row label={t('updates.deployment.built')}>{formatWhen(deployment.timestamp, timeZone)}</Row>}
       {deployment.signature && (
-        <Row label="Signature">
+        <Row label={t('updates.deployment.signature')}>
           <Badge size="xs" variant="light" color={deployment.signature === 'containerPolicy' ? 'green' : 'gray'} className="plain-badge">
-            {deployment.signature === 'containerPolicy' ? 'Verified' : deployment.signature}
+            {deployment.signature === 'containerPolicy' ? t('updates.deployment.verified') : deployment.signature}
           </Badge>
         </Row>
       )}
@@ -86,23 +89,23 @@ function DeploymentRows({ deployment }: { deployment: UpdateDeployment }) {
 function formatDownloadEstimate(estimate: UpdateDownloadEstimate): string {
   if (estimate.downloadLayers === 0 && estimate.downloadBytes === 0) {
     return estimate.totalLayers
-      ? `0 B (metadata only; ${plural(estimate.totalLayers, 'layer')} cached)`
-      : '0 B (metadata only)';
+      ? t('updates.download.metadataCached', { count: estimate.totalLayers })
+      : t('updates.download.metadata');
   }
   const layerPart = estimate.totalLayers
-    ? `${estimate.downloadLayers} of ${estimate.totalLayers} layers`
-    : plural(estimate.downloadLayers, 'layer');
+    ? t('updates.layersOf', { done: estimate.downloadLayers, total: estimate.totalLayers, count: estimate.totalLayers })
+    : t('updates.download.layers', { count: estimate.downloadLayers });
   const fullImagePart = estimate.totalBytes && estimate.totalBytes > estimate.downloadBytes
-    ? `; ${bytes(estimate.totalBytes)} full image`
+    ? `; ${t('updates.download.fullImage', { size: bytes(estimate.totalBytes) })}`
     : '';
   return `${bytes(estimate.downloadBytes)} (${layerPart}${fullImagePart})`;
 }
 
 const progressPhases: Record<string, { badge: string; title: string; fallbackDetail: string }> = {
-  starting: { badge: 'Preparing…', title: 'Preparing update…', fallbackDetail: 'Checking manifest and starting download…' },
-  pulling: { badge: 'Downloading…', title: 'Pulling image layers', fallbackDetail: 'Downloading updated image layers…' },
-  importing: { badge: 'Importing…', title: 'Importing into local storage', fallbackDetail: 'Unpacking and verifying layers in local storage…' },
-  staging: { badge: 'Staging…', title: 'Staging deployment for next boot', fallbackDetail: 'Writing the boot deployment and bootloader entry to disk…' },
+  starting: { badge: t('updates.phase.starting.badge'), title: t('updates.phase.starting.title'), fallbackDetail: t('updates.phase.starting.detail') },
+  pulling: { badge: t('updates.phase.pulling.badge'), title: t('updates.phase.pulling.title'), fallbackDetail: t('updates.phase.pulling.detail') },
+  importing: { badge: t('updates.phase.importing.badge'), title: t('updates.phase.importing.title'), fallbackDetail: t('updates.phase.importing.detail') },
+  staging: { badge: t('updates.phase.staging.badge'), title: t('updates.phase.staging.title'), fallbackDetail: t('updates.phase.staging.detail') },
 };
 
 function clampPercent(done: number, total: number): number {
@@ -115,9 +118,9 @@ function phaseMeta(progress?: UpdateProgress): { badge: string; title: string; f
     : progressPhases.starting;
   if (known) return known;
   return {
-    badge: 'Downloading…',
-    title: progress?.description || 'Downloading and staging…',
-    fallbackDetail: 'Working…',
+    badge: t('updates.phase.pulling.badge'),
+    title: progress?.description || t('updates.state.staging'),
+    fallbackDetail: t('updates.phase.working'),
   };
 }
 
@@ -134,14 +137,14 @@ function UpdateProgressPanel({ progress }: { progress?: UpdateProgress }) {
 
   if (bytesTotal > 0) {
     pct = clampPercent(bytesDone, bytesTotal);
-    const parts = [`${bytes(bytesDone)} of ${bytes(bytesTotal)}`];
+    const parts = [t('updates.progress.bytes', { done: bytes(bytesDone), total: bytes(bytesTotal) })];
     if (stepsTotal > 0) {
-      parts.push(`${stepsDone} of ${stepsTotal} layers${stepsCached > 0 ? ` (${stepsCached} cached)` : ''}`);
+      parts.push(`${t('updates.layersOf', { done: stepsDone, total: stepsTotal, count: stepsTotal })}${stepsCached > 0 ? ` (${t('updates.progress.cached', { count: stepsCached })})` : ''}`);
     }
     detail = parts.join(' · ');
   } else if (stepsTotal > 1) {
     pct = clampPercent(stepsDone, stepsTotal);
-    detail = `${stepsDone} of ${stepsTotal} steps`;
+    detail = t('updates.progress.steps', { done: stepsDone, total: stepsTotal, count: stepsTotal });
   }
 
   return (
@@ -154,7 +157,7 @@ function UpdateProgressPanel({ progress }: { progress?: UpdateProgress }) {
         <Progress value={pct} size="md" aria-label={meta.title} />
       ) : (
         <Progress.Root size="md">
-          <Progress.Section value={100} animated withAria={false} role="progressbar" aria-label={meta.title} aria-valuetext="In progress" />
+          <Progress.Section value={100} animated withAria={false} role="progressbar" aria-label={meta.title} aria-valuetext={t('updates.progress.inProgress')} />
         </Progress.Root>
       )}
       <Text size="xs" c="dimmed" className="tabular">{detail}</Text>
@@ -213,7 +216,7 @@ function bootedIdentity(status?: UpdateStatus): string {
 
 export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesScreenProps) {
   const timeZone = useTimeZone();
-  const canManage = session.capabilities.includes('configuration.apply');
+  const canManage = session.capabilities.includes(applyCapability);
   const [busy, setBusy] = useState<UpdateAction | null>(null);
   const [actionError, setActionError] = useState('');
   const [rebootedFrom, setRebootedFrom] = useState<string | null>(null);
@@ -260,8 +263,8 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
     <Stack className="details">
       <Group justify="space-between" align="flex-end" wrap="wrap" gap="sm">
         <div>
-          <Title order={2}>Software updates</Title>
-          <Text c="dimmed">Signed Andaru appliance image updates and rollbacks.</Text>
+          <Title order={2}>{t('page.system.updates')}</Title>
+          <Text c="dimmed">{t('updates.intro')}</Text>
         </div>
         {canManage && (
           <Button
@@ -270,24 +273,24 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
             disabled={busy !== null || activeOp || rebooting}
             onClick={() => void runAction('check')}
           >
-            Check for updates
+            {t('updates.check')}
           </Button>
         )}
       </Group>
 
-      {actionError && <Alert color="red" role="alert" title="Update action failed">{actionError}</Alert>}
+      {actionError && <Alert color="red" role="alert" title={t('updates.actionFailed')}>{actionError}</Alert>}
       {rebooting && (
-        <Alert color="teal" role="status" title="Rebooting appliance">
-          Restarting into the queued image. Connection will pause briefly and reconnect once Andaru is back.
+        <Alert color="teal" role="status" title={t('updates.rebooting.title')}>
+          {t('updates.rebooting.text')}
         </Alert>
       )}
       {!canManage && (
-        <Alert color="blue" variant="light" role="status" title="Read-only access">
-          Checking for, staging, rolling back, and rebooting for software updates requires the configuration.apply capability.
+        <Alert color="blue" variant="light" role="status" title={t('updates.readOnly.title')}>
+          {t('updates.readOnly.text', { capability: applyCapability })}
         </Alert>
       )}
 
-      <Loaded resource={update} what="software update status">
+      <Loaded resource={update} what={t('updates.what')}>
         {(status) => {
           if (!status) return null;
           const badge = runningBadge(status);
@@ -298,13 +301,13 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
               <Paper component="section" withBorder p="md" aria-labelledby="updates-unsupported">
                 <Stack gap="xs">
                   <Group justify="space-between">
-                    <Title order={3} size="h5" id="updates-unsupported">Appliance image updates</Title>
+                    <Title order={3} size="h5" id="updates-unsupported">{t('updates.unsupported.title')}</Title>
                     <Badge color="gray" variant="light">{badge.label}</Badge>
                   </Group>
                   <Text size="sm" c="dimmed">
-                    This host is not booted from a bootc-managed Andaru appliance image, so image updates are unavailable here.
+                    {t('updates.unsupported.text')}
                   </Text>
-                  {status.checkedAt && <Text size="xs" c="dimmed" className="tabular">Last checked: {formatWhen(status.checkedAt, timeZone)}</Text>}
+                  {status.checkedAt && <Text size="xs" c="dimmed" className="tabular">{t('updates.lastCheckedAt', { time: formatWhen(status.checkedAt, timeZone) })}</Text>}
                 </Stack>
               </Paper>
             );
@@ -317,36 +320,36 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
           return (
             <Stack>
               {status.state === 'error' && status.error && (
-                <Alert color="orange" role="alert" title="Last update check reported an error">
+                <Alert color="orange" role="alert" title={t('updates.checkError')}>
                   {status.error}
                 </Alert>
               )}
 
               <Paper component="section" withBorder p="md" aria-labelledby="updates-current">
                 <Group justify="space-between" mb="sm">
-                  <Title order={3} size="h5" id="updates-current">Running image</Title>
+                  <Title order={3} size="h5" id="updates-current">{t('updates.running')}</Title>
                   <Badge color={badge.color} variant="light">
                     {badge.label}
                   </Badge>
                 </Group>
                 <Facts>
                   {status.booted && <DeploymentRows deployment={status.booted} />}
-                  <Row label="Last checked">{formatWhen(status.checkedAt, timeZone)}</Row>
+                  <Row label={t('updates.lastChecked')}>{formatWhen(status.checkedAt, timeZone)}</Row>
                 </Facts>
               </Paper>
 
               {(status.staged || status.rebootNeeded) && (
                 <DeploymentSection
                   id="updates-staged"
-                  title={status.rollbackQueued && !status.staged ? 'Rollback queued for next boot' : 'Staged for next boot'}
+                  title={status.rollbackQueued && !status.staged ? t('updates.staged.rollbackTitle') : t('updates.staged.title')}
                   badgeColor="teal"
                   badgeVariant="filled"
-                  badgeLabel="Reboot required"
+                  badgeLabel={t('updates.staged.badge')}
                   deployment={pendingDeployment}
                   note={
                     status.rollbackQueued && !status.staged
-                      ? 'The previous deployment is queued for the next boot. Reboot when you are ready to switch back.'
-                      : 'The signed image is verified and staged on disk. Reboot when you are ready to switch to it.'
+                      ? t('updates.staged.rollbackNote')
+                      : t('updates.staged.note')
                   }
                   action={
                     canManage ? (
@@ -356,7 +359,7 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
                         disabled={inProgress || rebooting}
                         onClick={() => openConfirm('reboot')}
                       >
-                        Reboot to apply
+                        {t('updates.staged.reboot')}
                       </Button>
                     ) : undefined
                   }
@@ -366,18 +369,18 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
               {showAvailableCard && (
                 <DeploymentSection
                   id="updates-available"
-                  title="Available update"
+                  title={t('updates.available.title')}
                   badgeColor={status.state === 'staging' ? 'blue' : 'orange'}
                   badgeVariant="filled"
-                  badgeLabel={status.state === 'staging' ? stageBadge : 'Ready to download'}
+                  badgeLabel={status.state === 'staging' ? stageBadge : t('updates.available.badge')}
                   deployment={status.available}
                   extraRows={status.download ? (
-                    <Row label="Download size">
+                    <Row label={t('updates.available.size')}>
                       <Text span size="sm" className="tabular">{formatDownloadEstimate(status.download)}</Text>
                     </Row>
                   ) : undefined}
                   extra={status.state === 'staging' ? <UpdateProgressPanel progress={status.progress} /> : undefined}
-                  note="Downloading stages the signed image without interrupting traffic. You choose when to reboot."
+                  note={t('updates.available.note')}
                   action={
                     canManage ? (
                       <Button
@@ -385,7 +388,7 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
                         disabled={inProgress || rebooting}
                         onClick={() => void runAction('stage')}
                       >
-                        Download and stage update
+                        {t('updates.available.stage')}
                       </Button>
                     ) : undefined
                   }
@@ -395,7 +398,7 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
               {status.state === 'staging' && !showAvailableCard && (
                 <DeploymentSection
                   id="updates-progress"
-                  title="Update in progress"
+                  title={t('updates.progress.title')}
                   badgeColor="blue"
                   badgeVariant="filled"
                   badgeLabel={stageBadge}
@@ -406,10 +409,10 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
               {status.rollback && (
                 <DeploymentSection
                   id="updates-rollback"
-                  title="Previous image (rollback)"
+                  title={t('updates.rollback.title')}
                   badgeColor={status.state === 'rolling_back' ? 'yellow' : 'gray'}
                   badgeVariant="light"
-                  badgeLabel={status.state === 'rolling_back' ? 'Queueing rollback…' : status.rollbackQueued ? 'Queued' : 'Retained'}
+                  badgeLabel={status.state === 'rolling_back' ? t('updates.state.rolling_back') : status.rollbackQueued ? t('updates.rollback.queued') : t('updates.rollback.retained')}
                   deployment={status.rollback}
                   action={
                     canManage && !status.rollbackQueued ? (
@@ -420,7 +423,7 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
                         disabled={inProgress || rebooting}
                         onClick={() => openConfirm('rollback')}
                       >
-                        Roll back to previous version
+                        {t('updates.rollback.action')}
                       </Button>
                     ) : undefined
                   }
@@ -434,19 +437,19 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
       <Modal
         opened={confirmOpen}
         onClose={() => setConfirmOpen(false)}
-        title={confirmKind === 'reboot' ? 'Reboot appliance now?' : 'Roll back to previous version?'}
+        title={confirmKind === 'reboot' ? t('updates.confirm.rebootTitle') : t('updates.confirm.rollbackTitle')}
         centered
         lockScroll={false}
-        closeButtonProps={{ 'aria-label': 'Close' }}
+        closeButtonProps={{ 'aria-label': t('common.close') }}
       >
         <Stack>
           <Text size="sm">
             {confirmKind === 'reboot'
-              ? 'Rebooting switches to the queued image. Network traffic through this firewall will pause until startup completes.'
-              : 'Rolling back queues the previous deployment for the next boot without rebooting immediately.'}
+              ? t('updates.confirm.rebootText')
+              : t('updates.confirm.rollbackText')}
           </Text>
           <Group justify="flex-end">
-            <Button variant="default" onClick={() => setConfirmOpen(false)}>Cancel</Button>
+            <Button variant="default" onClick={() => setConfirmOpen(false)}>{t('common.cancel')}</Button>
             <Button
               color={confirmKind === 'reboot' ? 'teal' : 'orange'}
               onClick={() => {
@@ -454,7 +457,7 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
                 void runAction(confirmKind);
               }}
             >
-              {confirmKind === 'reboot' ? 'Reboot now' : 'Queue rollback'}
+              {confirmKind === 'reboot' ? t('updates.confirm.reboot') : t('updates.confirm.rollback')}
             </Button>
           </Group>
         </Stack>

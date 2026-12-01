@@ -2,8 +2,12 @@ import { Alert, Badge, Button, Group, Loader, ScrollArea, Stack, Table, Text, Te
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiClient, reportError } from '../api';
 import { triggerDownload } from '../download';
+import { t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { AuditEvent } from '../types';
+
+// source is where an event came from; an event without one is local.
+const source = (event: AuditEvent) => event.source || t('audit.localSource');
 
 interface AuditScreenProps { api: ApiClient; onSessionLost(): void }
 
@@ -75,7 +79,7 @@ export function AuditScreen({ api, onSessionLost }: AuditScreenProps) {
       `${event.actor.kind}:${event.actor.id}`,
       event.target ?? '',
       event.result,
-      event.source || 'local',
+      source(event),
       ...Object.entries(event.metadata).map(([key, value]) => `${key}: ${value}`),
     ].join(' ').toLowerCase();
     return words.every((word) => text.includes(word));
@@ -92,7 +96,7 @@ export function AuditScreen({ api, onSessionLost }: AuditScreenProps) {
       const result = await api.exportAudit();
       if (!mountedRef.current) return;
       triggerDownload(result.blob, result.filename);
-      setExportNotice(`Exported latest audit page to ${result.filename}.`);
+      setExportNotice(t('audit.exported', { filename: result.filename }));
     } catch (requestError) {
       if (!mountedRef.current) return;
       handleError(requestError);
@@ -105,19 +109,19 @@ export function AuditScreen({ api, onSessionLost }: AuditScreenProps) {
   return (
     <Stack>
       <Group justify="space-between" align="flex-end" wrap="wrap">
-        <div><Title order={2}>Security audit</Title><Text c="dimmed">Security-relevant actions and outcomes retained by the engine, newest first.</Text></div>
+        <div><Title order={2}>{t('page.system.audit')}</Title><Text c="dimmed">{t('audit.description')}</Text></div>
         <Group gap="xs">
-          <Button size="xs" variant="default" loading={exporting} title="Download the latest 100 audit events as JSON" onClick={() => void exportJson()}>Export JSON</Button>
-          <Button size="xs" variant="default" loading={loading && events.length > 0} onClick={() => void load()}>Refresh</Button>
+          <Button size="xs" variant="default" loading={exporting} title={t('audit.export.title')} onClick={() => void exportJson()}>{t('audit.export.button')}</Button>
+          <Button size="xs" variant="default" loading={loading && events.length > 0} onClick={() => void load()}>{t('common.refresh')}</Button>
         </Group>
       </Group>
-      {error && <Alert color="red" role="alert" title="Audit request failed">{error}</Alert>}
+      {error && <Alert color="red" role="alert" title={t('audit.failed')}>{error}</Alert>}
       {exportNotice && <Alert role="status">{exportNotice}</Alert>}
-      {events.length > 0 && <TextInput label="Filter events" placeholder="An action, actor, target or result" value={filter} onChange={(event) => setFilter(event.currentTarget.value)} />}
-      {loading && events.length === 0 ? <Loader aria-label="Loading audit events" /> : events.length === 0 ? <Alert role="status">No audit events are visible.</Alert> : shown.length === 0 ? <Text c="dimmed" size="sm">No loaded event matches the filter.</Text> : (
-        <ScrollArea><Table className="data-table" striped highlightOnHover><Table.Thead><Table.Tr><Table.Th>Time</Table.Th><Table.Th>Action</Table.Th><Table.Th>Actor</Table.Th><Table.Th>Target</Table.Th><Table.Th>Result</Table.Th><Table.Th>Source</Table.Th><Table.Th>Details</Table.Th></Table.Tr></Table.Thead><Table.Tbody>{shown.map((event) => <Table.Tr key={event.id}><Table.Td data-label="Time" className="tabular">{formatTimestamp(event.at, timeZone)}</Table.Td><Table.Td data-label="Action"><Text fw={600}>{event.action}</Text>{event.count > 1 && <Text size="xs">Repeated {event.count} times, last at the time shown</Text>}</Table.Td><Table.Td data-label="Actor">{event.actor.kind}:{event.actor.id}</Table.Td><Table.Td data-label="Target">{event.target || '—'}</Table.Td><Table.Td data-label="Result"><Badge size="sm" className="plain-badge" color={event.result === 'success' ? 'green' : 'red'} variant="light">{event.result}</Badge></Table.Td><Table.Td data-label="Source">{event.source || 'local'}</Table.Td><Table.Td data-label="Details">{Object.entries(event.metadata).map(([key, value]) => `${key}: ${value}`).join(', ') || '—'}</Table.Td></Table.Tr>)}</Table.Tbody></Table></ScrollArea>
+      {events.length > 0 && <TextInput label={t('audit.filter.label')} placeholder={t('audit.filter.placeholder')} value={filter} onChange={(event) => setFilter(event.currentTarget.value)} />}
+      {loading && events.length === 0 ? <Loader aria-label={t('audit.loading')} /> : events.length === 0 ? <Alert role="status">{t('audit.empty')}</Alert> : shown.length === 0 ? <Text c="dimmed" size="sm">{t('audit.noMatch')}</Text> : (
+        <ScrollArea><Table className="data-table" striped highlightOnHover><Table.Thead><Table.Tr><Table.Th>{t('audit.column.time')}</Table.Th><Table.Th>{t('audit.column.action')}</Table.Th><Table.Th>{t('audit.column.actor')}</Table.Th><Table.Th>{t('audit.column.target')}</Table.Th><Table.Th>{t('audit.column.result')}</Table.Th><Table.Th>{t('audit.column.source')}</Table.Th><Table.Th>{t('audit.column.details')}</Table.Th></Table.Tr></Table.Thead><Table.Tbody>{shown.map((event) => <Table.Tr key={event.id}><Table.Td data-label={t('audit.column.time')} className="tabular">{formatTimestamp(event.at, timeZone)}</Table.Td><Table.Td data-label={t('audit.column.action')}><Text fw={600}>{event.action}</Text>{event.count > 1 && <Text size="xs">{t('audit.repeated', { count: event.count })}</Text>}</Table.Td><Table.Td data-label={t('audit.column.actor')}>{event.actor.kind}:{event.actor.id}</Table.Td><Table.Td data-label={t('audit.column.target')}>{event.target || '—'}</Table.Td><Table.Td data-label={t('audit.column.result')}><Badge size="sm" className="plain-badge" color={event.result === 'success' ? 'green' : 'red'} variant="light">{event.result}</Badge></Table.Td><Table.Td data-label={t('audit.column.source')}>{source(event)}</Table.Td><Table.Td data-label={t('audit.column.details')}>{Object.entries(event.metadata).map(([key, value]) => `${key}: ${value}`).join(', ') || '—'}</Table.Td></Table.Tr>)}</Table.Tbody></Table></ScrollArea>
       )}
-      {nextCursor && <Button loading={loading} variant="default" onClick={() => void loadMore()}>Load older events</Button>}
+      {nextCursor && <Button loading={loading} variant="default" onClick={() => void loadMore()}>{t('audit.loadMore')}</Button>}
     </Stack>
   );
 }

@@ -1,6 +1,7 @@
 import { Alert, Badge, Button, Group, Loader, Modal, ScrollArea, Stack, Table, Text, Title } from '@mantine/core';
 import { useCallback, useEffect, useState } from 'react';
 import { ApiClient, ApiError, apiErrorMessage } from '../api';
+import { t } from '../i18n';
 import type { Role, SavedObject, Session } from '../types';
 import { RoleDialog } from './RoleDialog';
 
@@ -74,20 +75,20 @@ export function RolesScreen({ api, session, onSaved, onSessionLost }: RolesScree
   const active = equivalent(saved, live);
   return (
     <Stack>
-      <Group justify="space-between" align="flex-end"><div><Title order={2}>Roles</Title><Text c="dimmed">Versioned capability grants for Andaru accounts.</Text></div>{canWrite && <Button onClick={() => setEditing('new')}>Create role</Button>}</Group>
-      <Alert color="blue" title="Saved roles are not live permissions">
-        Saving a role never activates it. The effective live column shows permissions enforced now. Review and apply activates the entire saved configuration, not only roles.
+      <Group justify="space-between" align="flex-end"><div><Title order={2}>{t('roles.title')}</Title><Text c="dimmed">{t('roles.description')}</Text></div>{canWrite && <Button onClick={() => setEditing('new')}>{t('roles.create')}</Button>}</Group>
+      <Alert color="blue" title={t('roles.notice.title')}>
+        {t('roles.notice.text')}
       </Alert>
-      {error && <Alert color="red" role="alert" title="Role request failed">{error}</Alert>}
-      {canReadSaved && canReadLive && <Group><Badge color={active ? 'green' : 'yellow'}>{active ? 'Saved and live roles match' : 'Saved role changes are not active'}</Badge><Text size="sm">Saved version {savedVersion || 'unavailable'}</Text></Group>}
-      {loading ? <Loader aria-label="Loading roles" /> : (
-        <ScrollArea><Table className="data-table" striped><Table.Thead><Table.Tr><Table.Th>Role</Table.Th><Table.Th>Saved draft</Table.Th><Table.Th>Effective live</Table.Th>{canWrite && <Table.Th>Actions</Table.Th>}</Table.Tr></Table.Thead><Table.Tbody>{(canReadSaved ? saved : live.map((role) => ({ value: role, version: '' }))).map((item) => {
+      {error && <Alert color="red" role="alert" title={t('roles.failed')}>{error}</Alert>}
+      {canReadSaved && canReadLive && <Group><Badge color={active ? 'green' : 'yellow'}>{active ? t('roles.match') : t('roles.mismatch')}</Badge><Text size="sm">{t('roles.savedVersion', { version: savedVersion || t('roles.unavailable') })}</Text></Group>}
+      {loading ? <Loader aria-label={t('roles.loading')} /> : (
+        <ScrollArea><Table className="data-table" striped><Table.Thead><Table.Tr><Table.Th>{t('roles.column.role')}</Table.Th><Table.Th>{t('roles.column.saved')}</Table.Th><Table.Th>{t('roles.column.live')}</Table.Th>{canWrite && <Table.Th>{t('common.actions')}</Table.Th>}</Table.Tr></Table.Thead><Table.Tbody>{(canReadSaved ? saved : live.map((role) => ({ value: role, version: '' }))).map((item) => {
           const liveRole = live.find((role) => role.id === item.value.id);
-          return <Table.Tr key={item.value.id}><Table.Td data-label="Role"><Text fw={600}>{item.value.name}</Text>{item.value.description && <Text c="dimmed" size="sm">{item.value.description}</Text>}{item.value.builtIn && <Badge mt="xs" variant="light">Built in</Badge>}</Table.Td><Table.Td data-label="Saved draft"><Text size="sm">{item.value.capabilities.join(', ') || 'No capabilities'}</Text></Table.Td><Table.Td data-label="Effective live"><Text size="sm">{liveRole ? liveRole.capabilities.join(', ') || 'No capabilities' : 'Not active'}</Text></Table.Td>{canWrite && <Table.Td data-label={item.value.builtIn ? undefined : 'Actions'}>{!item.value.builtIn && <Group gap="xs"><Button aria-label={`Edit ${item.value.name}`} size="xs" variant="default" onClick={() => setEditing(item)}>Edit</Button><Button aria-label={`Delete ${item.value.name}`} color="red" size="xs" variant="subtle" onClick={() => setDeleting(item)}>Delete</Button></Group>}</Table.Td>}</Table.Tr>;
+          return <Table.Tr key={item.value.id}><Table.Td data-label={t('roles.column.role')}><Text fw={600}>{item.value.name}</Text>{item.value.description && <Text c="dimmed" size="sm">{item.value.description}</Text>}{item.value.builtIn && <Badge mt="xs" variant="light">{t('roles.builtIn')}</Badge>}</Table.Td><Table.Td data-label={t('roles.column.saved')}><Text size="sm">{item.value.capabilities.join(', ') || t('roles.noCapabilities')}</Text></Table.Td><Table.Td data-label={t('roles.column.live')}><Text size="sm">{liveRole ? liveRole.capabilities.join(', ') || t('roles.noCapabilities') : t('roles.notActive')}</Text></Table.Td>{canWrite && <Table.Td data-label={item.value.builtIn ? undefined : t('common.actions')}>{!item.value.builtIn && <Group gap="xs"><Button aria-label={t('roles.editLabel', { name: item.value.name })} size="xs" variant="default" onClick={() => setEditing(item)}>{t('common.edit')}</Button><Button aria-label={t('roles.deleteLabel', { name: item.value.name })} color="red" size="xs" variant="subtle" onClick={() => setDeleting(item)}>{t('common.delete')}</Button></Group>}</Table.Td>}</Table.Tr>;
         })}</Table.Tbody></Table></ScrollArea>
       )}
       {editing && <RoleDialog key={editing === 'new' ? 'new' : editing.value.id} role={editing === 'new' ? undefined : editing.value} capabilities={capabilities} onClose={() => setEditing(null)} onSessionLost={onSessionLost} onSave={saveRole} />}
-      <Modal opened={Boolean(deleting)} onClose={() => setDeleting(null)} title="Delete role draft" centered><Stack><Text>Delete the saved role <strong>{deleting?.value.name}</strong>? Live permissions do not change until the saved configuration is applied.</Text><Group justify="flex-end"><Button variant="default" onClick={() => setDeleting(null)}>Cancel</Button><Button color="red" onClick={() => void deleteRole()}>Delete role draft</Button></Group></Stack></Modal>
+      <Modal opened={Boolean(deleting)} onClose={() => setDeleting(null)} title={t('roles.delete.title')} centered><Stack><Text>{t('roles.delete.before')}<strong>{deleting?.value.name}</strong>{t('roles.delete.after')}</Text><Group justify="flex-end"><Button variant="default" onClick={() => setDeleting(null)}>{t('common.cancel')}</Button><Button color="red" onClick={() => void deleteRole()}>{t('roles.delete.title')}</Button></Group></Stack></Modal>
     </Stack>
   );
 }

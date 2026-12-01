@@ -18,6 +18,7 @@ import {
 import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
 import { triggerDownload } from '../download';
+import { t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type {
   PKICA,
@@ -49,17 +50,31 @@ type DeleteTarget =
   | { kind: 'certificate'; item: SavedObject<PKICertificate> }
   | { kind: 'tls-crypt'; item: SavedObject<TlsCryptKey> };
 
+// Algorithm names are not translated.
+const algorithmNames: Record<PkiKeyAlgorithm, string> = {
+  'ecdsa-p256': 'ECDSA P-256',
+  'ecdsa-p384': 'ECDSA P-384',
+  'rsa-2048': 'RSA 2048',
+  'rsa-4096': 'RSA 4096',
+};
+
 const algorithmOptions: Array<{ value: PkiKeyAlgorithm; label: string }> = [
-  { value: 'ecdsa-p256', label: 'ECDSA P-256 (recommended)' },
-  { value: 'ecdsa-p384', label: 'ECDSA P-384' },
-  { value: 'rsa-2048', label: 'RSA 2048' },
-  { value: 'rsa-4096', label: 'RSA 4096' },
+  { value: 'ecdsa-p256', label: t('certificates.algorithm.recommended', { name: algorithmNames['ecdsa-p256'] }) },
+  { value: 'ecdsa-p384', label: algorithmNames['ecdsa-p384'] },
+  { value: 'rsa-2048', label: algorithmNames['rsa-2048'] },
+  { value: 'rsa-4096', label: algorithmNames['rsa-4096'] },
 ];
 
+// Example values and PEM markers shown as placeholders are not prose.
+const commonNameExample = 'fw.example.lan';
+const sansExample = 'fw.example.lan\n192.168.1.1';
+const certificatePemMarker = '-----BEGIN CERTIFICATE-----';
+const privateKeyPemMarker = '-----BEGIN PRIVATE KEY-----';
+
 const usageOptions: Array<{ value: 'server' | 'client' | 'both'; label: string }> = [
-  { value: 'server', label: 'Server TLS (HTTPS, VPN server)' },
-  { value: 'client', label: 'Client auth (VPN client)' },
-  { value: 'both', label: 'Server & Client' },
+  { value: 'server', label: t('certificates.usage.server') },
+  { value: 'client', label: t('certificates.usage.client') },
+  { value: 'both', label: t('certificates.usage.both') },
 ];
 
 const pkiFieldPattern = /^\/?(name|commonName|organization|caId|parentCaId|sans|usage|keyAlgorithm|validDays|certPem|chainPem|privateKeyPem)(?:\/|$)/;
@@ -77,11 +92,11 @@ function parseSanInput(raw: string): string[] {
 
 function expiryBadge(notAfter: string): { color: string; label: string } {
   const ts = Date.parse(notAfter);
-  if (!Number.isFinite(ts)) return { color: 'gray', label: 'Unknown' };
+  if (!Number.isFinite(ts)) return { color: 'gray', label: t('certificates.expiry.unknown') };
   const days = Math.ceil((ts - Date.now()) / 86_400_000);
-  if (days <= 0) return { color: 'red', label: 'Expired' };
-  if (days <= 30) return { color: 'orange', label: `Expires in ${days}d` };
-  return { color: 'green', label: 'Valid' };
+  if (days <= 0) return { color: 'red', label: t('certificates.expiry.expired') };
+  if (days <= 30) return { color: 'orange', label: t('certificates.expiry.expiresIn', { days }) };
+  return { color: 'green', label: t('certificates.expiry.valid') };
 }
 
 function shortFingerprint(fp: string): string {
@@ -163,7 +178,7 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
       }
       const deletedName = deleteTarget.item.value.name;
       setDeleteTarget(null);
-      setNotice(`Deleted "${deletedName}".`);
+      setNotice(t('certificates.deleted', { name: deletedName }));
       onSaved();
       void resource.reload();
     } catch (error) {
@@ -174,7 +189,7 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
       if (error instanceof ApiError && error.status === 412) {
         void resource.reload();
       }
-      setDeleteError(saveFailure(error, new Map(), 'PKI object'));
+      setDeleteError(saveFailure(error, new Map(), t('certificates.what.object')));
     } finally {
       setDeleting(false);
     }
@@ -191,34 +206,34 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
     <Stack>
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Title order={2}>Certificates &amp; PKI</Title>
+          <Title order={2}>{t('certificates.title')}</Title>
           <Text c="dimmed">
-            Manage internal certificate authorities, server and client certificates, and OpenVPN TLS-Crypt keys.
+            {t('certificates.description')}
           </Text>
         </div>
         <Group gap="xs">
           {canManageCerts && activeTab === 'certificates' && (
             <>
               <Button size="xs" variant="default" onClick={() => setActiveModal('import')}>
-                Import PEM
+                {t('certificates.importPem')}
               </Button>
               <Button size="xs" onClick={() => setActiveModal('cert')}>
-                Generate certificate
+                {t('certificates.generateCertificate')}
               </Button>
             </>
           )}
           {canManageCerts && activeTab === 'cas' && (
             <Button size="xs" onClick={() => setActiveModal('ca')}>
-              Create CA
+              {t('certificates.createCa')}
             </Button>
           )}
           {canManageCerts && activeTab === 'tls-crypt' && (
             <Button size="xs" onClick={() => setActiveModal('tls-crypt')}>
-              Generate TLS-Crypt key
+              {t('certificates.generateTlsCrypt')}
             </Button>
           )}
           <Button size="xs" variant="default" onClick={() => void resource.reload()}>
-            Refresh
+            {t('certificates.refresh')}
           </Button>
         </Group>
       </Group>
@@ -229,82 +244,82 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
         </Alert>
       )}
       {actionError && (
-        <Alert color="red" role="alert" title="Certificate action failed" withCloseButton onClose={() => setActionError('')}>
+        <Alert color="red" role="alert" title={t('certificates.actionFailed')} withCloseButton onClose={() => setActionError('')}>
           {actionError}
         </Alert>
       )}
 
-      <Loaded resource={resource} what="certificates">
+      <Loaded resource={resource} what={t('certificates.what.list')}>
         {() => (
           <Tabs value={activeTab} onChange={(val) => setActiveTab(val ?? 'certificates')}>
             <Tabs.List>
-              <Tabs.Tab value="certificates">Certificates ({certificates.length})</Tabs.Tab>
-              <Tabs.Tab value="cas">Certificate Authorities ({cas.length})</Tabs.Tab>
-              <Tabs.Tab value="tls-crypt">TLS-Crypt Keys ({tlsCryptKeys.length})</Tabs.Tab>
-              <Tabs.Tab value="acme">ACME (Let&apos;s Encrypt)</Tabs.Tab>
+              <Tabs.Tab value="certificates">{t('certificates.tab.certificates', { count: certificates.length })}</Tabs.Tab>
+              <Tabs.Tab value="cas">{t('certificates.tab.cas', { count: cas.length })}</Tabs.Tab>
+              <Tabs.Tab value="tls-crypt">{t('certificates.tab.tlsCrypt', { count: tlsCryptKeys.length })}</Tabs.Tab>
+              <Tabs.Tab value="acme">{t('certificates.tab.acme')}</Tabs.Tab>
             </Tabs.List>
 
             <Tabs.Panel value="certificates" pt="md">
               {certificates.length === 0 ? (
-                <Alert role="status" title="No managed certificates yet">
-                  Generate a certificate from an internal CA or import an existing PEM certificate and private key.
+                <Alert role="status" title={t('certificates.empty.title')}>
+                  {t('certificates.empty.text')}
                 </Alert>
               ) : (
                 <ScrollArea>
                   <Table className="data-table" striped highlightOnHover>
                     <Table.Thead>
                       <Table.Tr>
-                        <Table.Th>Name</Table.Th>
-                        <Table.Th>Subject &amp; SANs</Table.Th>
-                        <Table.Th>Issuer</Table.Th>
-                        <Table.Th>Algorithm</Table.Th>
-                        <Table.Th>Validity</Table.Th>
-                        <Table.Th>Actions</Table.Th>
+                        <Table.Th>{t('certificates.column.name')}</Table.Th>
+                        <Table.Th>{t('certificates.column.subjectSans')}</Table.Th>
+                        <Table.Th>{t('certificates.column.issuer')}</Table.Th>
+                        <Table.Th>{t('certificates.column.algorithm')}</Table.Th>
+                        <Table.Th>{t('certificates.column.validity')}</Table.Th>
+                        <Table.Th>{t('common.actions')}</Table.Th>
                       </Table.Tr>
                     </Table.Thead>
                     <Table.Tbody>
                       {certificates.map((saved) => {
                         const cert = saved.value;
-                        const issuer = cert.caId ? casById.get(cert.caId)?.name ?? cert.caId : 'External / Imported';
+                        const issuer = cert.caId ? casById.get(cert.caId)?.name ?? cert.caId : t('certificates.issuer.external');
                         const exp = expiryBadge(cert.notAfter);
                         return (
                           <Table.Tr key={cert.id}>
-                            <Table.Td data-label="Name">
+                            <Table.Td data-label={t('certificates.column.name')}>
                               <Stack gap={2}>
                                 <Text fw={600} size="sm">{cert.name}</Text>
                                 <Text size="xs" c="dimmed" ff="monospace" title={cert.fingerprintSha256}>
                                   {shortFingerprint(cert.fingerprintSha256)}
                                 </Text>
                                 {cert.keyRef?.unresolved && (
-                                  <Badge size="xs" color="orange" variant="light">Key unresolved</Badge>
+                                  <Badge size="xs" color="orange" variant="light">{t('certificates.keyUnresolved')}</Badge>
                                 )}
                               </Stack>
                             </Table.Td>
-                            <Table.Td data-label="Subject & SANs">
+                            <Table.Td data-label={t('certificates.column.subjectSans')}>
                               <Stack gap={2}>
                                 <Text size="sm" ff="monospace">{cert.subject}</Text>
                                 {(cert.sans?.length ?? 0) > 0 && (
                                   <Text size="xs" c="dimmed" ff="monospace">
-                                    SANs: {cert.sans!.join(', ')}
+                                    {t('certificates.sans', { sans: cert.sans!.join(', ') })}
                                   </Text>
                                 )}
                               </Stack>
                             </Table.Td>
-                            <Table.Td data-label="Issuer">
+                            <Table.Td data-label={t('certificates.column.issuer')}>
                               <Text size="sm">{issuer}</Text>
                             </Table.Td>
-                            <Table.Td data-label="Algorithm">
+                            <Table.Td data-label={t('certificates.column.algorithm')}>
                               <Badge size="sm" variant="default" tt="none">{cert.keyAlgorithm}</Badge>
                             </Table.Td>
-                            <Table.Td data-label="Validity">
+                            <Table.Td data-label={t('certificates.column.validity')}>
                               <Stack gap={2}>
                                 <Badge size="sm" color={exp.color} variant="light">{exp.label}</Badge>
                                 <Text size="xs" c="dimmed" className="tabular">
-                                  Until {formatTimestamp(cert.notAfter, timeZone)}
+                                  {t('certificates.until', { time: formatTimestamp(cert.notAfter, timeZone) })}
                                 </Text>
                               </Stack>
                             </Table.Td>
-                            <Table.Td data-label="Actions">
+                            <Table.Td data-label={t('common.actions')}>
                               <Group gap="xs" wrap="nowrap">
                                 {canReadCerts && (
                                   <Button
@@ -313,7 +328,7 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
                                     loading={downloadingId === cert.id}
                                     onClick={() => void downloadPem('certificate', cert.id)}
                                   >
-                                    Download PEM
+                                    {t('certificates.downloadPem')}
                                   </Button>
                                 )}
                                 {canManageCerts && (
@@ -326,7 +341,7 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
                                       setDeleteTarget({ kind: 'certificate', item: saved });
                                     }}
                                   >
-                                    Delete
+                                    {t('common.delete')}
                                   </Button>
                                 )}
                               </Group>
@@ -342,19 +357,19 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
 
             <Tabs.Panel value="cas" pt="md">
               {cas.length === 0 ? (
-                <Alert role="status" title="No certificate authorities yet">
-                  Create an internal root or intermediate CA to sign certificates for HTTPS, IPsec, OpenVPN, and add-ons.
+                <Alert role="status" title={t('certificates.cas.empty.title')}>
+                  {t('certificates.cas.empty.text')}
                 </Alert>
               ) : (
                 <ScrollArea>
                   <Table className="data-table" striped highlightOnHover>
                     <Table.Thead>
                       <Table.Tr>
-                        <Table.Th>Name</Table.Th>
-                        <Table.Th>Subject</Table.Th>
-                        <Table.Th>Signing key</Table.Th>
-                        <Table.Th>Validity</Table.Th>
-                        <Table.Th>Actions</Table.Th>
+                        <Table.Th>{t('certificates.column.name')}</Table.Th>
+                        <Table.Th>{t('certificates.column.subject')}</Table.Th>
+                        <Table.Th>{t('certificates.column.signingKey')}</Table.Th>
+                        <Table.Th>{t('certificates.column.validity')}</Table.Th>
+                        <Table.Th>{t('common.actions')}</Table.Th>
                       </Table.Tr>
                     </Table.Thead>
                     <Table.Tbody>
@@ -362,13 +377,13 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
                         const ca = saved.value;
                         const exp = expiryBadge(ca.notAfter);
                         const signingBadge = !ca.keyRef
-                          ? { color: 'gray', label: 'Trust anchor only' }
+                          ? { color: 'gray', label: t('certificates.signing.trustAnchor') }
                           : ca.keyRef.unresolved
-                            ? { color: 'orange', label: 'Key unresolved' }
-                            : { color: 'green', label: 'Can sign' };
+                            ? { color: 'orange', label: t('certificates.keyUnresolved') }
+                            : { color: 'green', label: t('certificates.signing.canSign') };
                         return (
                           <Table.Tr key={ca.id}>
-                            <Table.Td data-label="Name">
+                            <Table.Td data-label={t('certificates.column.name')}>
                               <Stack gap={2}>
                                 <Text fw={600} size="sm">{ca.name}</Text>
                                 <Text size="xs" c="dimmed" ff="monospace" title={ca.fingerprintSha256}>
@@ -376,23 +391,23 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
                                 </Text>
                               </Stack>
                             </Table.Td>
-                            <Table.Td data-label="Subject">
+                            <Table.Td data-label={t('certificates.column.subject')}>
                               <Text size="sm" ff="monospace">{ca.subject}</Text>
                             </Table.Td>
-                            <Table.Td data-label="Signing key">
+                            <Table.Td data-label={t('certificates.column.signingKey')}>
                               <Badge size="sm" color={signingBadge.color} variant="light">
                                 {signingBadge.label}
                               </Badge>
                             </Table.Td>
-                            <Table.Td data-label="Validity">
+                            <Table.Td data-label={t('certificates.column.validity')}>
                               <Stack gap={2}>
                                 <Badge size="sm" color={exp.color} variant="light">{exp.label}</Badge>
                                 <Text size="xs" c="dimmed" className="tabular">
-                                  Until {formatTimestamp(ca.notAfter, timeZone)}
+                                  {t('certificates.until', { time: formatTimestamp(ca.notAfter, timeZone) })}
                                 </Text>
                               </Stack>
                             </Table.Td>
-                            <Table.Td data-label="Actions">
+                            <Table.Td data-label={t('common.actions')}>
                               <Group gap="xs" wrap="nowrap">
                                 {canReadCerts && (
                                   <Button
@@ -401,7 +416,7 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
                                     loading={downloadingId === ca.id}
                                     onClick={() => void downloadPem('ca', ca.id)}
                                   >
-                                    Download PEM
+                                    {t('certificates.downloadPem')}
                                   </Button>
                                 )}
                                 {canManageCerts && (
@@ -414,7 +429,7 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
                                       setDeleteTarget({ kind: 'ca', item: saved });
                                     }}
                                   >
-                                    Delete
+                                    {t('common.delete')}
                                   </Button>
                                 )}
                               </Group>
@@ -430,17 +445,17 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
 
             <Tabs.Panel value="tls-crypt" pt="md">
               {tlsCryptKeys.length === 0 ? (
-                <Alert role="status" title="No TLS-Crypt keys yet">
-                  Generate a 2048-bit OpenVPN TLS-Crypt static key to authenticate and encrypt OpenVPN control channels.
+                <Alert role="status" title={t('certificates.tlsCrypt.empty.title')}>
+                  {t('certificates.tlsCrypt.empty.text')}
                 </Alert>
               ) : (
                 <ScrollArea>
                   <Table className="data-table" striped highlightOnHover>
                     <Table.Thead>
                       <Table.Tr>
-                        <Table.Th>Name</Table.Th>
-                        <Table.Th>Key status</Table.Th>
-                        <Table.Th>Actions</Table.Th>
+                        <Table.Th>{t('certificates.column.name')}</Table.Th>
+                        <Table.Th>{t('certificates.column.keyStatus')}</Table.Th>
+                        <Table.Th>{t('common.actions')}</Table.Th>
                       </Table.Tr>
                     </Table.Thead>
                     <Table.Tbody>
@@ -448,15 +463,15 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
                         const key = saved.value;
                         return (
                           <Table.Tr key={key.id}>
-                            <Table.Td data-label="Name">
+                            <Table.Td data-label={t('certificates.column.name')}>
                               <Text fw={600} size="sm">{key.name}</Text>
                             </Table.Td>
-                            <Table.Td data-label="Key status">
+                            <Table.Td data-label={t('certificates.column.keyStatus')}>
                               <Badge size="sm" color={key.keyRef?.unresolved ? 'orange' : 'green'} variant="light">
-                                {key.keyRef?.unresolved ? 'Unresolved' : 'Stored'}
+                                {key.keyRef?.unresolved ? t('certificates.keyStatus.unresolved') : t('certificates.keyStatus.stored')}
                               </Badge>
                             </Table.Td>
-                            <Table.Td data-label="Actions">
+                            <Table.Td data-label={t('common.actions')}>
                               {canManageCerts && (
                                 <Button
                                   size="xs"
@@ -467,7 +482,7 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
                                     setDeleteTarget({ kind: 'tls-crypt', item: saved });
                                   }}
                                 >
-                                  Delete
+                                  {t('common.delete')}
                                 </Button>
                               )}
                             </Table.Td>
@@ -507,7 +522,7 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
           onClose={() => setActiveModal(null)}
           onCreated={(created) => {
             setActiveModal(null);
-            handleCreated(`Created certificate authority "${created.value.name}".`);
+            handleCreated(t('certificates.created.ca', { name: created.value.name }));
           }}
           onSessionLost={onSessionLost}
         />
@@ -520,7 +535,7 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
           onClose={() => setActiveModal(null)}
           onCreated={(created) => {
             setActiveModal(null);
-            handleCreated(`Generated certificate "${created.value.name}".`);
+            handleCreated(t('certificates.created.certificate', { name: created.value.name }));
           }}
           onSessionLost={onSessionLost}
         />
@@ -532,7 +547,7 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
           onClose={() => setActiveModal(null)}
           onCreated={(created) => {
             setActiveModal(null);
-            handleCreated(`Imported certificate "${created.value.name}".`);
+            handleCreated(t('certificates.created.imported', { name: created.value.name }));
           }}
           onSessionLost={onSessionLost}
         />
@@ -544,7 +559,7 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
           onClose={() => setActiveModal(null)}
           onCreated={(created) => {
             setActiveModal(null);
-            handleCreated(`Generated TLS-Crypt key "${created.value.name}".`);
+            handleCreated(t('certificates.created.tlsCrypt', { name: created.value.name }));
           }}
           onSessionLost={onSessionLost}
         />
@@ -553,26 +568,26 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
       <Modal
         opened={deleteTarget !== null}
         onClose={() => { if (!deleting) setDeleteTarget(null); }}
-        title="Delete PKI object"
+        title={t('certificates.delete.title')}
         centered
         lockScroll={false}
-        closeButtonProps={{ 'aria-label': 'Close', disabled: deleting }}
+        closeButtonProps={{ 'aria-label': t('common.close'), disabled: deleting }}
       >
         <Stack>
           {deleteError && (
-            <Alert color="red" role="alert" title="Could not delete">
+            <Alert color="red" role="alert" title={t('certificates.delete.failed')}>
               {deleteError}
             </Alert>
           )}
           <Text size="sm">
-            Delete <strong>{deleteTarget?.item.value.name}</strong>? Objects referenced by management HTTPS, certificates, VPNs, or add-ons cannot be deleted while in use.
+            {t('certificates.delete.before')}<strong>{deleteTarget?.item.value.name}</strong>{t('certificates.delete.after')}
           </Text>
           <Group justify="flex-end" gap="xs">
             <Button variant="default" disabled={deleting} onClick={() => setDeleteTarget(null)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button color="red" loading={deleting} onClick={() => void confirmDelete()}>
-              Delete
+              {t('common.delete')}
             </Button>
           </Group>
         </Stack>
@@ -605,11 +620,11 @@ function CreateCAModal({ api, signingCAs, onClose, onCreated, onSessionLost }: C
     event.preventDefault();
     if (submitting.current) return;
     const nextErrors = new Map<string, string>();
-    if (!name.trim()) nextErrors.set('name', 'Enter a name.');
-    if (!commonName.trim()) nextErrors.set('commonName', 'Enter a common name.');
+    if (!name.trim()) nextErrors.set('name', t('certificates.error.name'));
+    if (!commonName.trim()) nextErrors.set('commonName', t('certificates.error.commonName'));
     const days = typeof validDays === 'number' ? validDays : Number(validDays);
     if (!Number.isInteger(days) || days < 1 || days > 36500) {
-      nextErrors.set('validDays', 'Validity must be between 1 and 36500 days.');
+      nextErrors.set('validDays', t('certificates.error.validDays', { max: 36500 }));
     }
     if (nextErrors.size > 0) {
       setErrors(nextErrors);
@@ -639,7 +654,7 @@ function CreateCAModal({ api, signingCAs, onClose, onCreated, onSessionLost }: C
       setErrors(fields);
       setFailure(error instanceof ApiError && error.code === 'CA_KEY_UNAVAILABLE'
         ? error.message
-        : saveFailure(error, fields, 'certificate authority'));
+        : saveFailure(error, fields, t('certificates.what.ca')));
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -650,17 +665,17 @@ function CreateCAModal({ api, signingCAs, onClose, onCreated, onSessionLost }: C
     <Modal
       opened
       onClose={() => { if (!busy) onClose(); }}
-      title="Create certificate authority"
+      title={t('certificates.ca.title')}
       centered
       lockScroll={false}
-      closeButtonProps={{ 'aria-label': 'Close', disabled: busy }}
+      closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}
     >
       <form onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert color="red" role="alert" title="CA was not created">{failure}</Alert>}
+          {failure && <Alert color="red" role="alert" title={t('certificates.ca.failed')}>{failure}</Alert>}
           <TextInput
-            label="Name"
-            placeholder="Internal Root CA"
+            label={t('certificates.field.name')}
+            placeholder={t('certificates.ca.namePlaceholder')}
             required
             disabled={busy}
             value={name}
@@ -668,8 +683,8 @@ function CreateCAModal({ api, signingCAs, onClose, onCreated, onSessionLost }: C
             onChange={(e) => setName(e.currentTarget.value)}
           />
           <TextInput
-            label="Common Name (CN)"
-            placeholder="Andaru Internal Root CA"
+            label={t('certificates.field.commonName')}
+            placeholder={t('certificates.ca.commonNamePlaceholder')}
             required
             disabled={busy}
             value={commonName}
@@ -677,8 +692,8 @@ function CreateCAModal({ api, signingCAs, onClose, onCreated, onSessionLost }: C
             onChange={(e) => setCommonName(e.currentTarget.value)}
           />
           <TextInput
-            label="Organization (optional)"
-            placeholder="Example Corp"
+            label={t('certificates.ca.organization')}
+            placeholder={t('certificates.ca.organizationPlaceholder')}
             disabled={busy}
             value={organization}
             error={errors.get('organization')}
@@ -686,9 +701,9 @@ function CreateCAModal({ api, signingCAs, onClose, onCreated, onSessionLost }: C
           />
           {signingCAs.length > 0 && (
             <Select
-              label="Parent CA (optional)"
-              description="Leave empty to create a self-signed root CA, or select a parent CA for an intermediate CA."
-              placeholder="Self-signed root CA"
+              label={t('certificates.ca.parent')}
+              description={t('certificates.ca.parentDescription')}
+              placeholder={t('certificates.ca.parentPlaceholder')}
               clearable
               searchable
               disabled={busy}
@@ -699,7 +714,7 @@ function CreateCAModal({ api, signingCAs, onClose, onCreated, onSessionLost }: C
             />
           )}
           <Select
-            label="Key algorithm"
+            label={t('certificates.field.keyAlgorithm')}
             disabled={busy}
             allowDeselect={false}
             data={algorithmOptions}
@@ -708,7 +723,7 @@ function CreateCAModal({ api, signingCAs, onClose, onCreated, onSessionLost }: C
             onChange={(val) => { if (val) setKeyAlgorithm(val as PkiKeyAlgorithm); }}
           />
           <NumberInput
-            label="Validity (days)"
+            label={t('certificates.field.validDays')}
             required
             disabled={busy}
             allowDecimal={false}
@@ -719,8 +734,8 @@ function CreateCAModal({ api, signingCAs, onClose, onCreated, onSessionLost }: C
             onChange={setValidDays}
           />
           <Group justify="flex-end" gap="xs">
-            <Button variant="default" disabled={busy} onClick={onClose}>Cancel</Button>
-            <Button type="submit" loading={busy}>Create CA</Button>
+            <Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
+            <Button type="submit" loading={busy}>{t('certificates.createCa')}</Button>
           </Group>
         </Stack>
       </form>
@@ -753,12 +768,12 @@ function GenerateCertModal({ api, signingCAs, onClose, onCreated, onSessionLost 
     event.preventDefault();
     if (submitting.current) return;
     const nextErrors = new Map<string, string>();
-    if (!name.trim()) nextErrors.set('name', 'Enter a name.');
-    if (!caId) nextErrors.set('caId', 'Select a signing CA.');
-    if (!commonName.trim()) nextErrors.set('commonName', 'Enter a common name.');
+    if (!name.trim()) nextErrors.set('name', t('certificates.error.name'));
+    if (!caId) nextErrors.set('caId', t('certificates.error.caId'));
+    if (!commonName.trim()) nextErrors.set('commonName', t('certificates.error.commonName'));
     const days = typeof validDays === 'number' ? validDays : Number(validDays);
     if (!Number.isInteger(days) || days < 1 || days > 3650) {
-      nextErrors.set('validDays', 'Validity must be between 1 and 3650 days.');
+      nextErrors.set('validDays', t('certificates.error.validDays', { max: 3650 }));
     }
     if (nextErrors.size > 0) {
       setErrors(nextErrors);
@@ -790,7 +805,7 @@ function GenerateCertModal({ api, signingCAs, onClose, onCreated, onSessionLost 
       setErrors(fields);
       setFailure(error instanceof ApiError && error.code === 'CA_KEY_UNAVAILABLE'
         ? error.message
-        : saveFailure(error, fields, 'certificate'));
+        : saveFailure(error, fields, t('certificates.what.certificate')));
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -801,22 +816,22 @@ function GenerateCertModal({ api, signingCAs, onClose, onCreated, onSessionLost 
     <Modal
       opened
       onClose={() => { if (!busy) onClose(); }}
-      title="Generate certificate"
+      title={t('certificates.generateCertificate')}
       centered
       lockScroll={false}
-      closeButtonProps={{ 'aria-label': 'Close', disabled: busy }}
+      closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}
     >
       <form onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert color="red" role="alert" title="Certificate was not generated">{failure}</Alert>}
+          {failure && <Alert color="red" role="alert" title={t('certificates.generate.failed')}>{failure}</Alert>}
           {signingCAs.length === 0 && (
-            <Alert color="orange" role="status" title="No signing CA available">
-              Create an internal certificate authority first, or import an external PEM certificate instead.
+            <Alert color="orange" role="status" title={t('certificates.generate.noSigningCa.title')}>
+              {t('certificates.generate.noSigningCa.text')}
             </Alert>
           )}
           <TextInput
-            label="Name"
-            placeholder="Gateway HTTPS"
+            label={t('certificates.field.name')}
+            placeholder={t('certificates.generate.namePlaceholder')}
             required
             disabled={busy}
             value={name}
@@ -824,7 +839,7 @@ function GenerateCertModal({ api, signingCAs, onClose, onCreated, onSessionLost 
             onChange={(e) => setName(e.currentTarget.value)}
           />
           <Select
-            label="Issuing CA"
+            label={t('certificates.generate.issuingCa')}
             required
             searchable
             allowDeselect={false}
@@ -835,8 +850,8 @@ function GenerateCertModal({ api, signingCAs, onClose, onCreated, onSessionLost 
             onChange={(val) => setCaId(val ?? '')}
           />
           <TextInput
-            label="Common Name (CN)"
-            placeholder="fw.example.lan"
+            label={t('certificates.field.commonName')}
+            placeholder={commonNameExample}
             required
             disabled={busy}
             value={commonName}
@@ -844,9 +859,9 @@ function GenerateCertModal({ api, signingCAs, onClose, onCreated, onSessionLost 
             onChange={(e) => setCommonName(e.currentTarget.value)}
           />
           <Textarea
-            label="Subject Alternative Names (SANs)"
-            description="DNS names or IP addresses, separated by commas or new lines."
-            placeholder={'fw.example.lan\n192.168.1.1'}
+            label={t('certificates.generate.sans')}
+            description={t('certificates.generate.sansDescription')}
+            placeholder={sansExample}
             autosize
             minRows={2}
             maxRows={5}
@@ -856,7 +871,7 @@ function GenerateCertModal({ api, signingCAs, onClose, onCreated, onSessionLost 
             onChange={(e) => setSansInput(e.currentTarget.value)}
           />
           <Select
-            label="Certificate usage"
+            label={t('certificates.generate.usage')}
             disabled={busy}
             allowDeselect={false}
             data={usageOptions}
@@ -865,7 +880,7 @@ function GenerateCertModal({ api, signingCAs, onClose, onCreated, onSessionLost 
             onChange={(val) => { if (val) setUsage(val as 'server' | 'client' | 'both'); }}
           />
           <Select
-            label="Key algorithm"
+            label={t('certificates.field.keyAlgorithm')}
             disabled={busy}
             allowDeselect={false}
             data={algorithmOptions}
@@ -874,7 +889,7 @@ function GenerateCertModal({ api, signingCAs, onClose, onCreated, onSessionLost 
             onChange={(val) => { if (val) setKeyAlgorithm(val as PkiKeyAlgorithm); }}
           />
           <NumberInput
-            label="Validity (days)"
+            label={t('certificates.field.validDays')}
             required
             disabled={busy}
             allowDecimal={false}
@@ -885,8 +900,8 @@ function GenerateCertModal({ api, signingCAs, onClose, onCreated, onSessionLost 
             onChange={setValidDays}
           />
           <Group justify="flex-end" gap="xs">
-            <Button variant="default" disabled={busy} onClick={onClose}>Cancel</Button>
-            <Button type="submit" loading={busy} disabled={signingCAs.length === 0}>Generate</Button>
+            <Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
+            <Button type="submit" loading={busy} disabled={signingCAs.length === 0}>{t('certificates.generate.submit')}</Button>
           </Group>
         </Stack>
       </form>
@@ -915,9 +930,9 @@ function ImportCertModal({ api, onClose, onCreated, onSessionLost }: ImportCertM
     event.preventDefault();
     if (submitting.current) return;
     const nextErrors = new Map<string, string>();
-    if (!name.trim()) nextErrors.set('name', 'Enter a name.');
-    if (!certPem.trim()) nextErrors.set('certPem', 'Paste the certificate PEM.');
-    if (!privateKeyPem.trim()) nextErrors.set('privateKeyPem', 'Paste the matching private key PEM.');
+    if (!name.trim()) nextErrors.set('name', t('certificates.error.name'));
+    if (!certPem.trim()) nextErrors.set('certPem', t('certificates.error.certPem'));
+    if (!privateKeyPem.trim()) nextErrors.set('privateKeyPem', t('certificates.error.privateKeyPem'));
     if (nextErrors.size > 0) {
       setErrors(nextErrors);
       return;
@@ -945,7 +960,7 @@ function ImportCertModal({ api, onClose, onCreated, onSessionLost }: ImportCertM
       setErrors(fields);
       setFailure(error instanceof ApiError && error.code === 'CA_KEY_UNAVAILABLE'
         ? error.message
-        : saveFailure(error, fields, 'certificate'));
+        : saveFailure(error, fields, t('certificates.what.certificate')));
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -956,18 +971,18 @@ function ImportCertModal({ api, onClose, onCreated, onSessionLost }: ImportCertM
     <Modal
       opened
       onClose={() => { if (!busy) onClose(); }}
-      title="Import PEM certificate"
+      title={t('certificates.import.title')}
       size="lg"
       centered
       lockScroll={false}
-      closeButtonProps={{ 'aria-label': 'Close', disabled: busy }}
+      closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}
     >
       <form onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert color="red" role="alert" title="Certificate was not imported">{failure}</Alert>}
+          {failure && <Alert color="red" role="alert" title={t('certificates.import.failed')}>{failure}</Alert>}
           <TextInput
-            label="Name"
-            placeholder="Edge wildcard TLS"
+            label={t('certificates.field.name')}
+            placeholder={t('certificates.import.namePlaceholder')}
             required
             disabled={busy}
             value={name}
@@ -975,8 +990,8 @@ function ImportCertModal({ api, onClose, onCreated, onSessionLost }: ImportCertM
             onChange={(e) => setName(e.currentTarget.value)}
           />
           <Textarea
-            label="Certificate PEM"
-            placeholder="-----BEGIN CERTIFICATE-----"
+            label={t('certificates.import.certPem')}
+            placeholder={certificatePemMarker}
             required
             autosize
             minRows={4}
@@ -988,8 +1003,8 @@ function ImportCertModal({ api, onClose, onCreated, onSessionLost }: ImportCertM
             onChange={(e) => setCertPem(e.currentTarget.value)}
           />
           <Textarea
-            label="Intermediate chain PEM (optional)"
-            placeholder="-----BEGIN CERTIFICATE-----"
+            label={t('certificates.import.chainPem')}
+            placeholder={certificatePemMarker}
             autosize
             minRows={3}
             maxRows={6}
@@ -1000,9 +1015,9 @@ function ImportCertModal({ api, onClose, onCreated, onSessionLost }: ImportCertM
             onChange={(e) => setChainPem(e.currentTarget.value)}
           />
           <Textarea
-            label="Private key PEM"
-            description="Stored write-only in the appliance secret store. Never displayed or returned after import."
-            placeholder="-----BEGIN PRIVATE KEY-----"
+            label={t('certificates.import.privateKeyPem')}
+            description={t('certificates.import.privateKeyDescription')}
+            placeholder={privateKeyPemMarker}
             required
             autosize
             minRows={4}
@@ -1014,8 +1029,8 @@ function ImportCertModal({ api, onClose, onCreated, onSessionLost }: ImportCertM
             onChange={(e) => setPrivateKeyPem(e.currentTarget.value)}
           />
           <Group justify="flex-end" gap="xs">
-            <Button variant="default" disabled={busy} onClick={onClose}>Cancel</Button>
-            <Button type="submit" loading={busy}>Import certificate</Button>
+            <Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
+            <Button type="submit" loading={busy}>{t('certificates.import.submit')}</Button>
           </Group>
         </Stack>
       </form>
@@ -1041,7 +1056,7 @@ function GenerateTlsCryptModal({ api, onClose, onCreated, onSessionLost }: Gener
     event.preventDefault();
     if (submitting.current) return;
     if (!name.trim()) {
-      setErrors(new Map([['name', 'Enter a name.']]));
+      setErrors(new Map([['name', t('certificates.error.name')]]));
       return;
     }
     submitting.current = true;
@@ -1058,7 +1073,7 @@ function GenerateTlsCryptModal({ api, onClose, onCreated, onSessionLost }: Gener
       }
       const fields = fieldErrors(error, pkiFieldPattern);
       setErrors(fields);
-      setFailure(saveFailure(error, fields, 'TLS-Crypt key'));
+      setFailure(saveFailure(error, fields, t('certificates.what.tlsCrypt')));
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -1069,17 +1084,17 @@ function GenerateTlsCryptModal({ api, onClose, onCreated, onSessionLost }: Gener
     <Modal
       opened
       onClose={() => { if (!busy) onClose(); }}
-      title="Generate OpenVPN TLS-Crypt key"
+      title={t('certificates.tlsCrypt.title')}
       centered
       lockScroll={false}
-      closeButtonProps={{ 'aria-label': 'Close', disabled: busy }}
+      closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}
     >
       <form onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert color="red" role="alert" title="TLS-Crypt key was not generated">{failure}</Alert>}
+          {failure && <Alert color="red" role="alert" title={t('certificates.tlsCrypt.failed')}>{failure}</Alert>}
           <TextInput
-            label="Name"
-            placeholder="Office OpenVPN TLS-Crypt"
+            label={t('certificates.field.name')}
+            placeholder={t('certificates.tlsCrypt.namePlaceholder')}
             required
             disabled={busy}
             value={name}
@@ -1087,8 +1102,8 @@ function GenerateTlsCryptModal({ api, onClose, onCreated, onSessionLost }: Gener
             onChange={(e) => setName(e.currentTarget.value)}
           />
           <Group justify="flex-end" gap="xs">
-            <Button variant="default" disabled={busy} onClick={onClose}>Cancel</Button>
-            <Button type="submit" loading={busy}>Generate key</Button>
+            <Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
+            <Button type="submit" loading={busy}>{t('certificates.tlsCrypt.submit')}</Button>
           </Group>
         </Stack>
       </form>

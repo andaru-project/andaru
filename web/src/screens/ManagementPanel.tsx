@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useInRouterContext } from 'react-router';
 import { isAddressLiteral } from '../aliasLiteral';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
+import { t } from '../i18n';
 import { isDynamicAddressAlias, type ManagementConfig, type SavedLink, type SavedObject, type Segment, type Snapshot } from '../types';
 import { AliasMultiSelect } from './AliasPicker';
 import { ZoneBadge } from './ZoneBadge';
@@ -39,7 +40,7 @@ function isLinkChainEnabled(linkId: string, linksById: Map<string, SavedLink>): 
 
 function segmentSummaryLabel(segment: Segment, zonesById: Map<string, string>, linksById: Map<string, SavedLink>): string {
   const zone = zonesById.get(segment.zone) ?? segment.zone;
-  const parts = [zone, !isLinkChainEnabled(segment.link, linksById) ? 'disabled' : undefined].filter(Boolean);
+  const parts = [zone, !isLinkChainEnabled(segment.link, linksById) ? t('management.segment.disabled') : undefined].filter(Boolean);
   return parts.length > 0 ? `${segment.name} (${parts.join(' · ')})` : segment.name;
 }
 
@@ -84,7 +85,7 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
     label: segmentSummaryLabel(seg, zonesById, linksById),
   }));
   if (segmentId && !segmentOptions.some((o) => o.value === segmentId)) {
-    segmentOptions.push({ value: segmentId, label: `${segmentId} (missing)` });
+    segmentOptions.push({ value: segmentId, label: t('management.missing', { id: segmentId }) });
   }
   const addressOptions = (snapshot.value.aliases?.addresses ?? [])
     .filter((a) => !isDynamicAddressAlias(a) || allowedSources.includes(a.id))
@@ -94,7 +95,7 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
     label: cert.subject ? `${cert.name} (${cert.subject})` : cert.name,
   }));
   if (certificateId && !certificateOptions.some((o) => o.value === certificateId)) {
-    certificateOptions.push({ value: certificateId, label: `${certificateId} (missing)` });
+    certificateOptions.push({ value: certificateId, label: t('management.missing', { id: certificateId }) });
   }
   const selectedCert = (snapshot.value.pki?.certificates ?? []).find((c) => c.id === certificateId);
   const selectedCertExpired = Boolean(selectedCert && Number.isFinite(Date.parse(selectedCert.notAfter)) && Date.parse(selectedCert.notAfter) <= checkedAt);
@@ -125,7 +126,7 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
     event.preventDefault();
     if (submitting.current) return;
     if (!segmentId) {
-      setErrors(new Map([['segment', 'Choose a management segment.']]));
+      setErrors(new Map([['segment', t('management.segment.required')]]));
       setFailure('');
       setErrorFocusTick((t) => t + 1);
       return;
@@ -153,12 +154,12 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
         onRefresh?.();
       }
       if (!open.current) {
-        onAbandoned(saveFailure(error, new Map(), 'management access'));
+        onAbandoned(saveFailure(error, new Map(), t('management.what')));
         return;
       }
       const fields = fieldErrors(error, fieldPattern);
       setErrors(fields);
-      setFailure(saveFailure(error, fields, 'management access'));
+      setFailure(saveFailure(error, fields, t('management.what')));
       if (fields.size > 0) setErrorFocusTick((t) => t + 1);
     } finally {
       submitting.current = false;
@@ -174,20 +175,20 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
       closeOnEscape={!busy}
       position="right"
       size="md"
-      title={initial ? 'Edit management access' : 'Configure management access'}
+      title={initial ? t('management.edit') : t('management.configure')}
       lockScroll={false}
-      closeButtonProps={{ 'aria-label': 'Close', disabled: busy }}
+      closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}
     >
       <form ref={formRef} onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert ref={failureRef} color="red" role="alert" title="Management access was not saved">{failure}</Alert>}
+          {failure && <Alert ref={failureRef} color="red" role="alert" title={t('management.saveFailed')}>{failure}</Alert>}
           <Fieldset variant="unstyled" disabled={busy}>
             <Stack>
               <Select
                 data-autofocus
-                label="Management segment"
-                description="Andaru enables the packet filter, NAT, and IP forwarding only when a management segment is configured."
-                placeholder="Choose a segment"
+                label={t('management.segment.label')}
+                description={t('management.segment.description')}
+                placeholder={t('management.segment.placeholder')}
                 required
                 searchable
                 allowDeselect={false}
@@ -197,32 +198,32 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
                 onChange={(value) => setSegmentId(value ?? '')}
               />
               {movingSegment && (
-                <Alert color="yellow" role="status" title="Moving management segment">
-                  Moving management to another segment takes effect when you apply changes. Verify you can reach the new segment before applying so you are not locked out.
+                <Alert color="yellow" role="status" title={t('management.moving.title')}>
+                  {t('management.moving.text')}
                 </Alert>
               )}
               {disabledSegment && (
-                <Alert color="orange" role="status" title="Selected link is disabled">
-                  This segment&apos;s interface (or its parent link) is disabled. Applying changes will be refused until the link is enabled.
+                <Alert color="orange" role="status" title={t('management.linkDisabled.title')}>
+                  {t('management.linkDisabled.text')}
                 </Alert>
               )}
               {dynamicAddressSegment && (
-                <Alert color="yellow" role="status" title="Dynamic management address">
-                  A dynamically addressed management segment (DHCP, PPPoE, SLAAC, DHCPv6, or delegated IPv6 prefix) does not have a fixed address in advance; if upstream addressing fails you will need local console access.
+                <Alert color="yellow" role="status" title={t('management.dynamic.title')}>
+                  {t('management.dynamic.text')}
                 </Alert>
               )}
               {unaddressedSegment && (
-                <Alert color="orange" role="status" title="Unaddressed management segment">
-                  This segment has neither IPv4 nor IPv6 addressing configured; you may not be able to reach Andaru over it.
+                <Alert color="orange" role="status" title={t('management.unaddressed.title')}>
+                  {t('management.unaddressed.text')}
                 </Alert>
               )}
               <AliasMultiSelect
                 api={api}
                 aliasType="addresses"
                 excludeDynamic
-                label="Allowed SSH sources"
-                description="Restricts the fixed SSH anti-lockout rule on the management segment to these addresses or address aliases (IPs, CIDRs, ranges, or alias names). Leave empty to allow SSH from any address on the management segment. Web UI access is governed by firewall rules."
-                placeholder="Alias name, 10.0.0.1, or 10.0.0.0/24"
+                label={t('management.sources.label')}
+                description={t('management.sources.description')}
+                placeholder={t('management.sources.placeholder')}
                 initialOptions={addressOptions}
                 value={allowedSources}
                 error={errors.get('allowedSources')}
@@ -231,18 +232,18 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
                 onChange={(next) => setAllowedSources(Array.from(new Set(next)))}
               />
               {allowedSources.length > 0 && (
-                <Alert color="yellow" role="status" title="Verify SSH access before applying">
-                  Make sure your current client address and IP family are covered by the allowed sources, or SSH anti-lockout access will be dropped on apply.
+                <Alert color="yellow" role="status" title={t('management.sources.verify.title')}>
+                  {t('management.sources.verify.text')}
                 </Alert>
               )}
               <Text size="xs" c="dimmed">
-                Need a new address alias?{' '}
-                <Anchor href="/firewall/aliases" target="_blank" rel="noopener noreferrer" size="xs">Open Firewall ▸ Aliases in a new tab</Anchor>.
+                {t('management.sources.newAlias')}{' '}
+                <Anchor href="/firewall/aliases" target="_blank" rel="noopener noreferrer" size="xs">{t('management.sources.newAliasLink')}</Anchor>.
               </Text>
               <Select
-                label="HTTPS certificate"
-                description="Certificate served by the Andaru web UI. Leave empty to use the built-in self-signed bootstrap certificate. Changes take effect on Apply within the rollback window."
-                placeholder="Built-in bootstrap certificate"
+                label={t('management.certificate.label')}
+                description={t('management.certificate.description')}
+                placeholder={t('management.certificate.builtIn')}
                 searchable
                 clearable
                 data={certificateOptions}
@@ -254,24 +255,24 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
                 }}
               />
               {selectedCertUnresolved && (
-                <Alert color="orange" role="status" title="Certificate private key is unresolved">
-                  This certificate&apos;s private key was not restored. Applying changes will be refused until the certificate is re-imported or replaced.
+                <Alert color="orange" role="status" title={t('management.certificate.unresolved.title')}>
+                  {t('management.certificate.unresolved.text')}
                 </Alert>
               )}
               {selectedCertExpired && (
-                <Alert color="orange" role="status" title="Selected certificate is expired">
-                  This certificate has passed its validity window. Browsers will show a security warning until it is renewed or replaced.
+                <Alert color="orange" role="status" title={t('management.certificate.expired.title')}>
+                  {t('management.certificate.expired.text')}
                 </Alert>
               )}
               <Text size="xs" c="dimmed">
-                Manage certificates under{' '}
-                <Anchor href="/system/certificates" target="_blank" rel="noopener noreferrer" size="xs">System ▸ Certificates</Anchor>.
+                {t('management.certificate.manageUnder')}{' '}
+                <Anchor href="/system/certificates" target="_blank" rel="noopener noreferrer" size="xs">{t('management.certificate.manageLink')}</Anchor>.
               </Text>
             </Stack>
           </Fieldset>
           <Group justify="flex-end" gap="xs" className="drawer-actions">
-            <Button variant="default" disabled={busy} onClick={onClose}>Cancel</Button>
-            <Button type="submit" loading={busy}>Save management access</Button>
+            <Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
+            <Button type="submit" loading={busy}>{t('management.save')}</Button>
           </Group>
         </Stack>
       </form>
@@ -337,39 +338,39 @@ export function ManagementPanel({ api, snapshot, canWrite, onSaved, onRefresh, o
           <Stack gap="sm">
             <Group justify="space-between" align="flex-end" wrap="wrap">
               <div>
-                <Title order={3} size="h4">Management access</Title>
-                <Text size="sm" c="dimmed">Which segment administers Andaru, and which addresses or address aliases are permitted by the fixed SSH anti-lockout rule.</Text>
+                <Title order={3} size="h4">{t('management.title')}</Title>
+                <Text size="sm" c="dimmed">{t('management.intro')}</Text>
               </div>
               {canConfigure && (
                 <Button size="xs" variant="default" loading={opening} onClick={() => void openEditor()}>
-                  {mgmt ? 'Edit management access' : 'Configure management access'}
+                  {mgmt ? t('management.edit') : t('management.configure')}
                 </Button>
               )}
             </Group>
 
-            {openError && <Alert color="red" role="alert" title="Management access error" withCloseButton onClose={() => setOpenError('')}>{openError}</Alert>}
+            {openError && <Alert color="red" role="alert" title={t('management.openFailed')} withCloseButton onClose={() => setOpenError('')}>{openError}</Alert>}
 
             {!mgmt ? (
-              <Alert color="orange" role="status" title="No management segment is set">
-                Firewall rules, NAT, and IP forwarding stay inactive until a management segment is configured.
+              <Alert color="orange" role="status" title={t('management.unset.title')}>
+                {t('management.unset.text')}
               </Alert>
             ) : (
               <Stack gap="xs">
                 <Group gap="xs" wrap="wrap">
-                  <Text size="sm" c="dimmed">Segment:</Text>
+                  <Text size="sm" c="dimmed">{t('management.summary.segment')}</Text>
                   {mgmtSegment ? (
                     <>
                       <Text size="sm" fw={600}>{mgmtSegment.name}</Text>
                       <ZoneBadge name={mgmtZone?.name ?? mgmtSegment.zone} color={mgmtZone?.color} />
                     </>
                   ) : (
-                    <Text size="sm" className="error-text" ff="monospace">{mgmt.segment} (missing)</Text>
+                    <Text size="sm" className="error-text" ff="monospace">{t('management.missing', { id: mgmt.segment })}</Text>
                   )}
                 </Group>
                 <Group gap="xs" wrap="wrap">
-                  <Text size="sm" c="dimmed">Allowed SSH sources:</Text>
+                  <Text size="sm" c="dimmed">{t('management.summary.sources')}</Text>
                   {sources.length === 0 ? (
-                    <Text size="sm">Any address on the management segment</Text>
+                    <Text size="sm">{t('management.summary.anySource')}</Text>
                   ) : (
                     <>
                       {sources.map((id, idx) => {
@@ -384,24 +385,24 @@ export function ManagementPanel({ api, snapshot, canWrite, onSaved, onRefresh, o
                             className={name ? 'alias' : literal ? undefined : 'alias error-text'}
                             tt="none"
                           >
-                            {name ?? (literal ? id : `${id} (missing)`)}
+                            {name ?? (literal ? id : t('management.missing', { id }))}
                           </Badge>
                         );
                       })}
-                      <SectionLink to="/firewall/aliases">Manage aliases</SectionLink>
+                      <SectionLink to="/firewall/aliases">{t('management.summary.manageAliases')}</SectionLink>
                     </>
                   )}
                 </Group>
                 <Group gap="xs" wrap="wrap">
-                  <Text size="sm" c="dimmed">HTTPS certificate:</Text>
+                  <Text size="sm" c="dimmed">{t('management.summary.certificate')}</Text>
                   {!mgmt.certificate ? (
-                    <Text size="sm">Built-in bootstrap certificate</Text>
+                    <Text size="sm">{t('management.certificate.builtIn')}</Text>
                   ) : mgmtCert ? (
                     <Text size="sm" fw={600}>{mgmtCert.name}</Text>
                   ) : (
-                    <Text size="sm" className="error-text" ff="monospace">{mgmt.certificate} (missing)</Text>
+                    <Text size="sm" className="error-text" ff="monospace">{t('management.missing', { id: mgmt.certificate })}</Text>
                   )}
-                  <SectionLink to="/system/certificates">Manage certificates</SectionLink>
+                  <SectionLink to="/system/certificates">{t('management.summary.manageCertificates')}</SectionLink>
                 </Group>
               </Stack>
             )}
