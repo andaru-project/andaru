@@ -12,7 +12,7 @@ import type {
   VLANMode,
 } from './api';
 import { t } from '../i18n';
-import { findingKey } from './vlanUtils';
+import { findingKey, modeShort } from './vlanUtils';
 
 type FlowColumnKind = 'segments' | 'vlans' | 'devices' | 'endpoints';
 type RibbonState = HopState | 'stranded';
@@ -666,7 +666,7 @@ export function computeSingleVlanLayout(
       !spec.isForeignLeak && hasGateway && spec.accessPorts.every((ap) => !ap.reachable) && spec.ssids.every((s) => !s.reachable);
     const lines: FlowEndpointLine[] = [
       ...spec.accessPorts.slice(0, 4).map((ap): FlowEndpointLine => ({
-        text: `[U] ${ap.link}${ap.label ? ` · ${ap.label}` : ''}`,
+        text: `[${modeShort('untagged')}] ${ap.link}${ap.label ? ` · ${ap.label}` : ''}`,
         // A mixed card still flags each port the gateway cannot reach.
         tone: allUnreachable ? 'dim' : hasGateway && !spec.isForeignLeak && !ap.reachable ? 'warn' : 'normal',
       })),

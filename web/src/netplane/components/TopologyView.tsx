@@ -17,6 +17,7 @@ import {
   findWirelessSignal,
   getSfpAlerts,
   isEdgeStpBlocked,
+  modeShort,
   onActivate,
   svgPalette,
 } from '../vlanUtils';
@@ -308,7 +309,7 @@ export function TopologyView({
           } else if (hop.state === 'carried') {
             stroke = C.green;
             strokeW = e.kind === 'lag' ? 4.5 : 3;
-            const m = hop.from_mode === 'untagged' && hop.to_mode === 'untagged' ? 'U' : 'T';
+            const m = hop.from_mode === 'untagged' && hop.to_mode === 'untagged' ? modeShort('untagged') : modeShort('tagged');
             overlayBadge = `✓ ${m}`;
           } else if (hop.state === 'leak') {
             stroke = C.red;
@@ -341,7 +342,7 @@ export function TopologyView({
           : e.kind === 'lag'
             ? `LAG ${e.from_link || ''}${e.speed_mbps ? ` · ${formatSpeed(e.speed_mbps)}` : ''}`.trim()
             : e.kind === 'wireless_uplink'
-              ? `Wi-Fi${wifiSig?.band ? ` ${wifiSig.band}` : ''}${wifiSig ? ` · ${wifiSig.signal_dbm}dBm` : ''}`
+              ? `${t('netplane.wifi')}${wifiSig?.band ? ` ${wifiSig.band}` : ''}${wifiSig ? ` · ${wifiSig.signal_dbm}dBm` : ''}`
               : `${e.from_link || ''}${e.from_link && e.to_link ? '↔' : ''}${e.to_link || ''}${e.speed_mbps ? ` · ${formatSpeed(e.speed_mbps)}` : ''}`;
 
         const evTag = showEvidence && !stpBlocked
@@ -510,7 +511,7 @@ export function TopologyView({
               {[dev?.driver || n.driver, dev?.mgmt_ip || n.ip].filter(Boolean).join(' · ').slice(0, 24)}
             </text>
             <text x={14} y={58} fill={C.dim} fontSize={9.5} fontFamily="ui-monospace, monospace">
-              {role.toUpperCase()}
+              {(role === 'device' ? t('netplane.topology.roleDevice') : role).toUpperCase()}
               {devLinks.length > 0 ? ` · ${t('netplane.topology.portsUp', { up: upCount, total: devLinks.length })}` : ''}
               {dev?.poe_budget ? ` · ${t('netplane.topology.watts', { value: dev.poe_budget.used_watts.toFixed(1) })}` : ''}
             </text>

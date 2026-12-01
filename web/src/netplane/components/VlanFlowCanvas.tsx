@@ -263,14 +263,14 @@ function PortChipSvg({ chip, vColor, C }: { chip: FlowPortChip; vColor: string; 
     bStroke = isMismatch ? C.amber : vColor;
     bText = C.isDark ? '#101418' : '#ffffff';
     bWidth = isMismatch ? 1.8 : 1;
-    glyph = 'T';
+    glyph = modeShort('tagged');
     if (isMismatch) outerStroke = C.amber;
   } else if (chip.mode === 'untagged') {
     bFill = C.surface;
     bStroke = bText = isMismatch ? C.amber : vColor;
     bDash = '3,1.5';
     bWidth = 1.6;
-    glyph = 'U';
+    glyph = modeShort('untagged');
     if (isMismatch) outerStroke = C.amber;
   } else {
     glyph = '✕';
@@ -562,7 +562,7 @@ export function VlanFlowCanvas({
                 const unreach = ent.unreachableAccessCount > 0 || ent.ssids.some((s) => !s.reachable);
                 const parts = [
                   ent.accessCount > 0 ? t('netplane.vlanFlow.endpoint.ports', { count: ent.accessCount }) : '',
-                  ent.ssids.length > 0 ? `${ent.ssids.length} SSID` : '',
+                  ent.ssids.length > 0 ? t('netplane.vlanFlow.ssidCount', { count: ent.ssids.length }) : '',
                 ].filter(Boolean);
                 const prefix = ent.hasLeak ? '⚠ ' : unreach ? '⊘ ' : '';
                 return (
@@ -690,7 +690,7 @@ export function VlanFlowCanvas({
     const handleClick = r.finding ? () => onSelectFinding(r.finding!) : undefined;
 
     if (r.kind === 'endpoint_link') {
-      const label = r.isForeignLeak ? t('netplane.vlanFlow.pill.leakTo', { vlan: String(r.foreignVlanId) }) : r.state === 'stranded' ? t('netplane.vlanFlow.pill.stranded') : r.linkKind === 'wireless_uplink' ? 'Wi-Fi' : modeShort('untagged');
+      const label = r.isForeignLeak ? t('netplane.vlanFlow.pill.leakTo', { vlan: String(r.foreignVlanId) }) : r.state === 'stranded' ? t('netplane.vlanFlow.pill.stranded') : r.linkKind === 'wireless_uplink' ? t('netplane.wifi') : modeShort('untagged');
       const color = r.isForeignLeak ? C.red : r.state === 'stranded' ? C.amber : vColor;
       return (
         <g key={`ov-${r.id}`} style={{ cursor: handleClick ? 'pointer' : undefined }} onClick={handleClick}>
@@ -726,7 +726,7 @@ export function VlanFlowCanvas({
     }
 
     if (r.state === 'unverified') {
-      const lbl = r.linkKind === 'wireless_uplink' ? '? Wi-Fi' : t('netplane.vlanFlow.status.unverified');
+      const lbl = r.linkKind === 'wireless_uplink' ? `? ${t('netplane.wifi')}` : t('netplane.vlanFlow.status.unverified');
       return (
         <g key={`ov-${r.id}`}>
           <Pill x={mx} y={my} width={Math.max(66, lbl.length * 6.0 + 14)} height={19} fill={C.surface} textFill={C.gray} stroke={C.gray} strokeWidth={1.3} strokeDasharray="3,2" label={lbl} />
@@ -843,7 +843,7 @@ export function VlanFlowCanvas({
         const stroke = hasLeak ? C.red : unreached ? C.amber : C.border;
         const footerParts = [
           dc.localAccessCount > 0 ? t('netplane.vlanFlow.device.access', { count: dc.localAccessCount }) : '',
-          dc.localSsidCount > 0 ? `${dc.localSsidCount} SSID` : '',
+          dc.localSsidCount > 0 ? t('netplane.vlanFlow.ssidCount', { count: dc.localSsidCount }) : '',
         ].filter(Boolean);
 
         return (
