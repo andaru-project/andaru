@@ -1,4 +1,4 @@
-import type { AddonCatalogs, EngineParam } from './i18n';
+import type { AddonCatalogs, EngineMessage, EngineParam } from './i18n';
 export interface Session {
   account: { id: string; login: string; displayName: string };
   capabilities: string[];
@@ -1832,7 +1832,7 @@ export interface AddonWebUIView {
   hostname?: string;
   url?: string;
   originConflict: boolean;
-  conflictReason?: string;
+  conflict?: EngineMessage;
 }
 
 export interface AddonSummary {
