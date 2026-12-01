@@ -39,7 +39,7 @@ English.
   texts, so they are not translated.
 - **Refusals:** the engine refuses a plain-string message, as it does any malformed answer. A key the add-on's `en.json`
   lacks, or a placeholder with no argument, fails the script (`ADDON_SCRIPT_FAILED`): the script is wrong, not the
-  settings, and its tests catch it as they exercise its refusals.
+  settings.
 - **Resolution:** the engine resolves the message in the request's locale, like the manifest's texts.
 - **`log` actions:** these write to the add-on's journal and stay English, like every log line. Logs are records for
   diagnosis, not texts shown to explain something.
