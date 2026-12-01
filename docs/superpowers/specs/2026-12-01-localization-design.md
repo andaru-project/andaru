@@ -32,15 +32,15 @@ adding catalogs, with no code changes.
 Today a render script reports a refusal as `{"path": …, "message": "integers/0: \"x\" is not a whole number"}`, in
 English.
 
-- **The shape:** a message becomes a text with arguments: `"message": {"i18n": "errors.notWholeNumber", "args": {"value":
-  "x"}}`. The add-on's `i18n/<locale>.json` holds `"errors.notWholeNumber": "{value} is not a whole number"`.
-- **Placeholders:** `{name}` is replaced with the argument as given. Arguments are values, never texts, so they are not
-  translated.
-- **Refusals:** the engine refuses a plain-string message (`ADDON_SCRIPT_ERROR`, as for any malformed answer). It also
-  refuses a key the add-on's `en.json` lacks, and a placeholder with no argument.
+- **The shape:** a message becomes a key with arguments: `"message": {"i18n": "messages.notWholeNumber", "args":
+  {"value": "x"}}`. The add-on's `i18n/<locale>.json` holds `"messages.notWholeNumber": "{value} is not a whole number"`.
+  `messages.` keys are the scripts', so no manifest text has to use them.
+- **Placeholders:** `{name}` is replaced with the argument as given. Arguments are values (strings or integers), never
+  texts, so they are not translated.
+- **Refusals:** the engine refuses a plain-string message, as it does any malformed answer. A key the add-on's `en.json`
+  lacks, or a placeholder with no argument, fails the script (`ADDON_SCRIPT_FAILED`): the script is wrong, not the
+  settings, and its tests catch it as they exercise its refusals.
 - **Resolution:** the engine resolves the message in the request's locale, like the manifest's texts.
-- **Tests:** `andaru-addon-lint test` runs script tests with the same resolution, so a test that triggers an error proves
-  its key exists.
 - **`log` actions:** these write to the add-on's journal and stay English, like every log line. Logs are records for
   diagnosis, not texts shown to explain something.
 
