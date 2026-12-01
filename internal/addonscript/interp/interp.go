@@ -258,8 +258,12 @@ func renderAnswer(v starlark.Value) (addonscript.Answer, error) {
 					switch {
 					case k == "path" && ok:
 						fe.Path = s
-					case k == "message" && ok:
-						fe.Message = s
+					case k == "message":
+						m, err := messageOf(kv[1])
+						if err != nil {
+							return addonscript.Answer{}, err
+						}
+						fe.Message, fe.Args = m.key, m.args
 					default:
 						return addonscript.Answer{}, fmt.Errorf("an error with %s", kv[0])
 					}
@@ -274,6 +278,58 @@ func renderAnswer(v starlark.Value) (addonscript.Answer, error) {
 		}
 	}
 	return a, nil
+}
+
+type message struct {
+	key  string
+	args map[string]string
+}
+
+// messageOf reads an error's message: {"i18n": key, "args": {name: value}}, never English, so it can be translated.
+// A value is a string or an integer, written into the text as it is.
+func messageOf(v starlark.Value) (message, error) {
+	bad := fmt.Errorf(`an error whose "message" is not {"i18n": key, "args": {...}}`)
+	d, ok := v.(*starlark.Dict)
+	if !ok {
+		return message{}, bad
+	}
+	var m message
+	for _, kv := range d.Items() {
+		switch k, _ := starlark.AsString(kv[0]); k {
+		case "i18n":
+			s, ok := starlark.AsString(kv[1])
+			if !ok || !strings.HasPrefix(s, addon.MessagesPrefix) {
+				return message{}, fmt.Errorf(`an error whose message key is not a string starting with %q`, addon.MessagesPrefix)
+			}
+			m.key = s
+		case "args":
+			args, ok := kv[1].(*starlark.Dict)
+			if !ok {
+				return message{}, bad
+			}
+			m.args = map[string]string{}
+			for _, a := range args.Items() {
+				name, ok := starlark.AsString(a[0])
+				if !ok {
+					return message{}, bad
+				}
+				switch val := a[1].(type) {
+				case starlark.String:
+					m.args[name] = string(val)
+				case starlark.Int:
+					m.args[name] = val.String()
+				default:
+					return message{}, fmt.Errorf("an error whose message argument %s is a %s, not a string or an integer", name, val.Type())
+				}
+			}
+		default:
+			return message{}, bad
+		}
+	}
+	if m.key == "" {
+		return message{}, bad
+	}
+	return m, nil
 }
 
 func actionsOf(v starlark.Value) ([]addonscript.Action, error) {

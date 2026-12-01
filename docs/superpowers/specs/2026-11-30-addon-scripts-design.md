@@ -98,7 +98,11 @@ Scripts run in a helper process, `andaru-addon-script`, never inside the engine.
   the generation, so rollback restores them. A name is letters, digits, `_`, `.` and `-`, at most 64, starting
   with a letter or digit, and not one Andaru writes there already (`ports.json`, the settings bound to files).
 - **Errors:** an entry in `errors` (`ADDON_SCRIPT_ERROR`) becomes a preview finding at its settings path, a JSON Pointer
-  below the add-on's settings, and blocks the apply, as a validation error does. A script failure (a Starlark error,
+  below the add-on's settings, and blocks the apply, as a validation error does. Its `message` is translatable, never English:
+  `{"i18n": "messages.<name>", "args": {name: value}}`. The add-on's `i18n/en.json` holds the text, with `{name}`
+  placeholders that the arguments (strings or integers, as given) fill. A `messages.` key is the scripts', not the
+  manifest's, so no manifest text has to use it. Another locale may hold only keys `en.json` has. A key `en.json`
+  lacks, or a placeholder with no argument, fails the script (`ADDON_SCRIPT_FAILED`). A script failure (a Starlark error,
   the step limit, the memory cap or the timeout) is a finding too, `ADDON_SCRIPT_FAILED`, naming the add-on. Invalid
   settings are no input: the script does not run on them.
 - **Rendered once:** the output depends only on its inputs, so the engine keeps its last 64 answers by the request's

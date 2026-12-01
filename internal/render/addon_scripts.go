@@ -69,7 +69,11 @@ func (r *renderer) addonScripts(basePath string, m *addon.Manifest, a addonEntry
 			if !addonscript.JSONPointer.MatchString(e.Path) {
 				return failed(fmt.Errorf("it returned an error at %q, which is not a JSON Pointer", e.Path))
 			}
-			r.find("error", "ADDON_SCRIPT_ERROR", basePath+"/settings"+e.Path, e.Message)
+			text, err := m.Message(e.Message, e.Args)
+			if err != nil {
+				return failed(err)
+			}
+			r.find("error", "ADDON_SCRIPT_ERROR", basePath+"/settings"+e.Path, text)
 		}
 		used := map[string]bool{}
 		for _, f := range taken {

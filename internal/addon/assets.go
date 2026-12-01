@@ -218,6 +218,13 @@ func resolveTexts(m *Manifest, locales map[string]map[string]string) error {
 		strs := locales[locale]
 		for _, k := range slices.Sorted(maps.Keys(strs)) {
 			v := strs[k]
+			// A script's messages are not the manifest's: they are kept for render to resolve (Manifest.Message).
+			if strings.HasPrefix(k, MessagesPrefix) {
+				if _, ok := locales[DefaultLocale][k]; !ok {
+					return fmt.Errorf("%s/%s.json: key %q is not in %s.json", i18nDir, locale, k, DefaultLocale)
+				}
+				continue
+			}
 			if !used[k] {
 				return fmt.Errorf("%s/%s.json: key %q is not used by the manifest", i18nDir, locale, k)
 			}
@@ -242,7 +249,44 @@ func resolveTexts(m *Manifest, locales map[string]map[string]string) error {
 	for _, t := range texts {
 		*t = Text{Literal: en[t.I18n]}
 	}
+	for k, v := range en {
+		if strings.HasPrefix(k, MessagesPrefix) {
+			if m.messages == nil {
+				m.messages = map[string]string{}
+			}
+			m.messages[k] = v
+		}
+	}
 	return nil
+}
+
+// MessagesPrefix starts the keys of the messages an add-on's scripts return, such as refusals of its settings.
+const MessagesPrefix = "messages."
+
+// placeholder is a {name} in a message.
+var placeholder = regexp.MustCompile(`\{([A-Za-z][A-Za-z0-9_]*)\}`)
+
+// Message is the add-on's message key in English, each {name} replaced by its argument. A key the add-on's en.json
+// lacks, or a placeholder with no argument, is refused: the script is wrong, not the settings.
+// shortcut: English only, as for the manifest's texts; take the request's locale once the UI sends one.
+func (m *Manifest) Message(key string, args map[string]string) (string, error) {
+	text, ok := m.messages[key]
+	if !ok {
+		return "", fmt.Errorf("message %q is not in %s/%s.json", key, i18nDir, DefaultLocale)
+	}
+	var missing string
+	out := placeholder.ReplaceAllStringFunc(text, func(p string) string {
+		name := p[1 : len(p)-1]
+		v, ok := args[name]
+		if !ok {
+			missing = name
+		}
+		return v
+	})
+	if missing != "" {
+		return "", fmt.Errorf("message %q has no argument %q", key, missing)
+	}
+	return out, nil
 }
 
 // eachText calls fn on every Text reachable from v, which must be addressable.
