@@ -1,0 +1,77 @@
+# Engine messages as a type
+
+Follows the [localization design](2026-12-01-localization-design.md), whose engine step gave about 1,500 messages a
+catalog key beside their English (andaru#324 to andaru#331). This design makes the key the message's identity in Go's
+type system, so a message without one cannot be written, and keeps English only where it belongs: in logs.
+
+## The idea
+
+A message the engine sends is a code with arguments. The presentation layer (the web UI, the CLI, any client) turns
+it into text in its language. The engine writes no user-facing text.
+
+Beside the code, every message carries a plain English sentence for logs and for operators, as an exception carries
+its message beside its code. That sentence is the engine's own: written for whoever reads the log, not a translation
+of the catalog's text, and never shown to users by the web UI.
+
+## The type
+
+A package `internal/msg`:
+
+```go
+// Key names a message in the presentation layer's catalog (web/src/locales/en.json, under engine.).
+type Key string
+
+// Error is a message for the user: its key and arguments, and an English sentence for logs.
+type Error struct {
+	Key    Key
+	Params map[string]any // string, number or bool values only
+	Log    string         // English for logs and operators; never shown by the web UI
+}
+
+func (e *Error) Error() string { return e.Log }
+```
+
+- **Keys are constants,** declared in the package that uses them: `const natPortMissing msg.Key =
+  "config.nat.portMissing"`. The key's text is written once; a misspelt constant name does not compile, and the guard
+  below checks the text against the catalog.
+- **Error is an error.** A function deep in validation returns `*msg.Error`, and the handler that writes the response
+  finds it with `errors.As`: the key and arguments reach the API however far the error travels. This closes the gap
+  the current guard has: English made by `errors.New` and sent as `err.Error()`.
+- **Helpers take a `*msg.Error`.** `bad`, `fault`, `writeError`, `find` and their siblings take the message, not a key
+  and a string. There is no helper that takes bare English for the user, so none can be called with it.
+- **English from elsewhere** (a remote service's reply, an add-on's text, a parser's error) is an argument of a keyed
+  message: `{Key: ddnsUpdateRefused, Params: {"detail": reply}}`, and the catalog decides where it goes.
+
+## On the wire
+
+Unchanged in shape: an error, field error or finding carries `code` (what clients branch on), `key`, `params`, and
+`message`, which now holds `Log`. The web UI renders `engine.<key>`, showing `message` only for a key it does not
+know (an engine newer than the page); the CLI prints
+`message`, the English an operator reads at a shell. `key` becomes required in the OpenAPI document.
+
+## Logs
+
+Not localized. A log line is the engine's English: `slog` calls write their own text, and a logged `*msg.Error`
+logs its `Log` with its key and arguments as attributes.
+
+## The guard
+
+One test: every `msg.Key` constant in the engine's source has an `engine.<key>` entry (or its plural forms) in
+`web/src/locales/en.json`. It parses the source for constants of type `msg.Key` and reads the catalog; it needs no
+knowledge of helpers, closures or message types, because the compiler now does that work. It also reports catalog
+entries under `engine.` that no constant names, so the catalog does not keep dead text.
+
+The current guard (`internal/catalogcheck`, andaru#331) is removed when the last package moves.
+
+## Order
+
+The keys are already literals at every message site, so the move is a script per package: each key literal becomes
+a constant, each `FieldError{Key, Message, Params}` and `writeKeyedError(…)` becomes a `*msg.Error`, and each
+helper's signature changes with its callers. One PR per package, as before: config, addon, engine handlers, render,
+Netplane. The web UI does not change.
+
+## Not in scope
+
+- Translating logs.
+- A typed check of a message's arguments against its catalog text. Go cannot see the catalog's placeholders; a
+  missing argument shows the English fallback in the UI (`engineText`), and a test may cover it later if it bites.
