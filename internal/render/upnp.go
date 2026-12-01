@@ -94,12 +94,12 @@ func (r *renderer) upnp() {
 	ext, listen, ok := r.upnpInterfaces()
 	if !ok {
 		if r.d.filtered() {
-			r.find("warning", "DEPENDENCY_UNAVAILABLE", "/upnp", "UPnP and NAT-PMP are not rendered: the external segment or every listen segment is unavailable.")
+			r.find("warning", "DEPENDENCY_UNAVAILABLE", "/upnp", "render.upnp.segmentsUnavailable", "UPnP and NAT-PMP are not rendered: the external segment or every listen segment is unavailable.", nil)
 		}
 		return
 	}
 	if !r.in.Facts.MiniupnpdTool {
-		r.find("error", "TOOL_MISSING", "/upnp", "miniupnpd is not installed, so UPnP and NAT-PMP cannot run; install the miniupnpd package.")
+		r.find("error", "TOOL_MISSING", "/upnp", "render.upnp.miniupnpdMissing", "miniupnpd is not installed, so UPnP and NAT-PMP cannot run; install the miniupnpd package.", nil)
 	}
 	yes := map[bool]string{true: "yes", false: "no"}
 	// A stable identity: clients remember the gateway's UUID.
@@ -153,7 +153,7 @@ func (r *renderer) upnp() {
 	)
 	taken := r.upnpTaken()
 	if slices.Contains(taken, "1-65535") {
-		r.find("warning", "UPNP_NO_PORTS", "/upnp", "A rule opens every port on the firewall from the uplink, so miniupnpd refuses every mapping. Name the rule's ports or zones.")
+		r.find("warning", "UPNP_NO_PORTS", "/upnp", "render.upnp.noPorts", "A rule opens every port on the firewall from the uplink, so miniupnpd refuses every mapping. Name the rule's ports or zones.", nil)
 	}
 	if len(taken) > 0 {
 		// Andaru's NAT chain runs first and takes these anyway: miniupnpd refuses them rather than map a dead port.

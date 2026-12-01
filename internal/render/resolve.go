@@ -22,7 +22,13 @@ type renderer struct {
 	result   Result
 }
 
-func (r *renderer) find(severity, code, path, message string) {
+// find adds a finding whose English message is engine.<key> in the web UI's catalog, with params for its placeholders.
+func (r *renderer) find(severity, code, path, key, message string, params map[string]any) {
+	r.result.Findings = append(r.result.Findings, Finding{Severity: severity, Code: code, Path: path, Message: message, Key: key, Params: params})
+}
+
+// findText adds a finding whose English comes from an add-on, which the catalog does not hold.
+func (r *renderer) findText(severity, code, path, message string) {
 	r.result.Findings = append(r.result.Findings, Finding{Severity: severity, Code: code, Path: path, Message: message})
 }
 func linkPath(i int, field string) string {
@@ -91,13 +97,13 @@ func (r *renderer) assignNames() {
 		}
 		switch len(matches) {
 		case 0:
-			r.find("error", "HARDWARE_MISSING", linkPath(i, "permanentMac"), "No interface with this permanent MAC is present.")
+			r.find("error", "HARDWARE_MISSING", linkPath(i, "permanentMac"), "render.links.hardwareMissing", "No interface with this permanent MAC is present.", nil)
 		case 1:
 			r.name[l.ID] = matches[0]
 			r.result.Resolved = append(r.result.Resolved, Resolution{l.ID, matches[0]})
 		default:
 			slices.Sort(matches)
-			r.find("error", "HARDWARE_AMBIGUOUS", linkPath(i, "permanentMac"), "Several interfaces share this permanent MAC: "+strings.Join(matches, ", ")+".")
+			r.find("error", "HARDWARE_AMBIGUOUS", linkPath(i, "permanentMac"), "render.links.hardwareAmbiguous", "Several interfaces share this permanent MAC: "+strings.Join(matches, ", ")+".", map[string]any{"interfaces": strings.Join(matches, ", ")})
 		}
 	}
 	for name, owners := range derived {
@@ -110,7 +116,7 @@ func (r *renderer) assignNames() {
 		}
 		for _, i := range owners {
 			if collision {
-				r.find("error", "NAME_COLLISION", linkPath(i, ""), "The interface name "+name+" derived for this link is already taken.")
+				r.find("error", "NAME_COLLISION", linkPath(i, ""), "render.links.nameTaken", "The interface name "+name+" derived for this link is already taken.", map[string]any{"name": name})
 			} else {
 				r.name[r.d.Links[i].ID] = name
 			}
@@ -134,7 +140,7 @@ func (r *renderer) visit(id string) bool {
 	case "vlan":
 		parent := r.visit(l.Parent)
 		if l.Enabled && named && !parent {
-			r.find("warning", "DEPENDENCY_UNAVAILABLE", linkPath(i, "parent"), "Not rendered: the parent link is unavailable.")
+			r.find("warning", "DEPENDENCY_UNAVAILABLE", linkPath(i, "parent"), "render.links.parentUnavailable", "Not rendered: the parent link is unavailable.", nil)
 		}
 		r.rendered[id] = l.Enabled && named && parent
 		r.usable[id] = r.rendered[id]
@@ -144,7 +150,7 @@ func (r *renderer) visit(id string) bool {
 		for m, member := range l.Members {
 			// One dead port must not take the rest of a bridge or bond down.
 			if !r.visit(member) && r.rendered[id] {
-				r.find("warning", "DEPENDENCY_UNAVAILABLE", fmt.Sprintf("/links/%d/members/%d", i, m), "Left out: this member link is unavailable.")
+				r.find("warning", "DEPENDENCY_UNAVAILABLE", fmt.Sprintf("/links/%d/members/%d", i, m), "render.links.memberUnavailable", "Left out: this member link is unavailable.", nil)
 			}
 		}
 	case "pppoe":

@@ -158,28 +158,28 @@ func (r *renderer) addons() {
 		}
 		basePath := fmt.Sprintf("/addons/%d", i)
 		if r.in.Catalog == nil {
-			r.find("error", "ADDON_NOT_IN_CATALOG", basePath+"/id", fmt.Sprintf("Add-on %q cannot be realized because the catalog is unavailable.", a.ID))
+			r.find("error", "ADDON_NOT_IN_CATALOG", basePath+"/id", "render.addons.catalogUnavailable", fmt.Sprintf("Add-on %q cannot be realized because the catalog is unavailable.", a.ID), map[string]any{"id": a.ID})
 			continue
 		}
 		if r.in.Catalog.PinUnavailable(a.ID) {
-			r.find("error", "ADDON_PIN_UNAVAILABLE", basePath+"/id", fmt.Sprintf("The pinned manifest of add-on %q does not load; review its update on System, Add-ons, and save it, or disable the add-on.", a.ID))
+			r.find("error", "ADDON_PIN_UNAVAILABLE", basePath+"/id", "render.addons.pinUnavailable", fmt.Sprintf("The pinned manifest of add-on %q does not load; review its update on System, Add-ons, and save it, or disable the add-on.", a.ID), map[string]any{"id": a.ID})
 			continue
 		}
 		m, ok := r.in.Catalog.ByID(a.ID)
 		if !ok {
-			r.find("error", "ADDON_NOT_IN_CATALOG", basePath+"/id", fmt.Sprintf("Add-on %q has no pinned manifest and is not in the add-on catalog, which may not be downloaded yet.", a.ID))
+			r.find("error", "ADDON_NOT_IN_CATALOG", basePath+"/id", "render.addons.notInCatalog", fmt.Sprintf("Add-on %q has no pinned manifest and is not in the add-on catalog, which may not be downloaded yet.", a.ID), map[string]any{"id": a.ID})
 			continue
 		}
 		if !r.in.Facts.PodmanTool {
-			r.find("error", "TOOL_MISSING", basePath, "podman is not installed; add-ons require Podman.")
+			r.find("error", "TOOL_MISSING", basePath, "render.addons.podmanMissing", "podman is not installed; add-ons require Podman.", nil)
 		}
 		if r.in.Facts.StagedImagesErr != "" {
-			r.find("error", "ADDON_STAGED_STATE_UNREADABLE", basePath, fmt.Sprintf("Staged add-on image index is unreadable: %s", r.in.Facts.StagedImagesErr))
+			r.find("error", "ADDON_STAGED_STATE_UNREADABLE", basePath, "render.addons.stagedIndexUnreadable", fmt.Sprintf("Staged add-on image index is unreadable: %s", r.in.Facts.StagedImagesErr), map[string]any{"error": r.in.Facts.StagedImagesErr})
 		} else if !slices.Contains(r.in.Facts.StagedImages, addon.StagedKeyOf(m)) {
-			r.find("error", "ADDON_IMAGE_NOT_STAGED", basePath, fmt.Sprintf("Add-on %q version %s is not downloaded; download it on its page before applying.", m.Name, m.Version))
+			r.find("error", "ADDON_IMAGE_NOT_STAGED", basePath, "render.addons.imageNotStaged", fmt.Sprintf("Add-on %q version %s is not downloaded; download it on its page before applying.", m.Name, m.Version), map[string]any{"name": m.Name, "version": m.Version})
 		} else if _, ok := r.in.Facts.AddonUsers[m.Slug]; !ok && m.SystemAccess == nil {
 			// Staging creates the user, so this is a user removed by hand or left without its subordinate IDs.
-			r.find("error", "ADDON_USER_MISSING", basePath, fmt.Sprintf("Add-on %q has no host user of its own; download it again on its page.", m.Name))
+			r.find("error", "ADDON_USER_MISSING", basePath, "render.addons.userMissing", fmt.Sprintf("Add-on %q has no host user of its own; download it again on its page.", m.Name), map[string]any{"name": m.Name})
 		}
 		r.renderAddon(i, a, m, &emittedMgmtRequired)
 	}
@@ -242,13 +242,13 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 		}
 		needsFilter = true
 		if z := boundZones[spec.Name]; z == "" || !zones[z] {
-			r.find("error", "ADDON_INTERFACE_UNBOUND", basePath+"/interfaces", fmt.Sprintf("Interface %q requires a firewall zone when enabled.", spec.Name))
+			r.find("error", "ADDON_INTERFACE_UNBOUND", basePath+"/interfaces", "render.addons.interfaceZoneRequired", fmt.Sprintf("Interface %q requires a firewall zone when enabled.", spec.Name), map[string]any{"name": spec.Name})
 			unsafe = true
 		}
 	}
 	if needsFilter && !r.d.filtered() {
 		if !*emittedMgmtRequired {
-			r.find("error", "MANAGEMENT_REQUIRED", "/management", "Add-ons require a management segment so Andaru's packet filter is active. Set management.segment.")
+			r.find("error", "MANAGEMENT_REQUIRED", "/management", "render.addons.managementRequired", "Add-ons require a management segment so Andaru's packet filter is active. Set management.segment.", nil)
 			*emittedMgmtRequired = true
 		}
 		unsafe = true
@@ -297,14 +297,14 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 		if prop.Type == "secret-reference" {
 			secMap, ok := val.(map[string]any)
 			if !ok {
-				r.find("error", "SECRET_UNRESOLVED", propPath, "Invalid add-on secret reference.")
+				r.find("error", "SECRET_UNRESOLVED", propPath, "render.addons.secretReferenceInvalid", "Invalid add-on secret reference.", nil)
 				continue
 			}
 			secName, _ := secMap["secret"].(string)
 			unresolved, _ := secMap["unresolved"].(bool)
 			secVal, hasVal := r.in.AddonSecrets[a.ID][secName]
 			if secName == "" || unresolved || !hasVal {
-				r.find("error", "SECRET_UNRESOLVED", propPath, "The add-on secret reference is unresolved; set it before applying.")
+				r.find("error", "SECRET_UNRESOLVED", propPath, "render.addons.secretUnresolved", "The add-on secret reference is unresolved; set it before applying.", nil)
 				continue
 			}
 			if prop.Binding != nil && prop.Binding.Type == "file" {
@@ -326,7 +326,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 			id, _ := val.(string)
 			key, hasKey := r.in.CertificateKeys[id]
 			if !hasKey {
-				r.find("error", "CERTIFICATE_UNRESOLVED", propPath, "The certificate's private key is unresolved; set it before applying.")
+				r.find("error", "CERTIFICATE_UNRESOLVED", propPath, "render.addons.certificateKeyUnresolved", "The certificate's private key is unresolved; set it before applying.", nil)
 				unsafe = true
 				continue
 			}
@@ -341,7 +341,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 			}
 			raw, err := json.Marshal(val)
 			if err != nil {
-				r.find("error", "ADDON_SETTING_INVALID", propPath, "The add-on setting cannot be written as JSON.")
+				r.find("error", "ADDON_SETTING_INVALID", propPath, "render.addons.settingNotJSON", "The add-on setting cannot be written as JSON.", nil)
 				unsafe = true
 				continue
 			}
@@ -356,7 +356,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 			continue
 		}
 		if !bindAddonProperty(prop, val, envMap, &execArgs) {
-			r.find("error", "ADDON_SETTING_INVALID", propPath, "Add-on setting contains NUL bytes or newlines that cannot be rendered safely.")
+			r.find("error", "ADDON_SETTING_INVALID", propPath, "render.addons.settingUnsafe", "Add-on setting contains NUL bytes or newlines that cannot be rendered safely.", nil)
 			unsafe = true
 		}
 	}
@@ -364,7 +364,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	for _, id := range slices.Sorted(maps.Keys(certIDs)) {
 		key, hasKey := r.in.CertificateKeys[id]
 		if !hasKey {
-			r.find("error", "CERTIFICATE_UNRESOLVED", certIDs[id], "The private key of certificate "+id+" is unresolved; set it before applying.")
+			r.find("error", "CERTIFICATE_UNRESOLVED", certIDs[id], "render.addons.namedCertificateKeyUnresolved", "The private key of certificate "+id+" is unresolved; set it before applying.", map[string]any{"id": id})
 			unsafe = true
 			continue
 		}
@@ -397,14 +397,14 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	// Defense-in-depth: never emit Quadlet or env files if any env value or CLI word contains NUL or newlines.
 	for _, k := range slices.Sorted(maps.Keys(envMap)) {
 		if hasUnsafeDirectiveChar(k) || hasUnsafeDirectiveChar(envMap[k]) {
-			r.find("error", "ADDON_SETTING_INVALID", basePath, fmt.Sprintf("Environment binding %q contains unsafe control characters.", k))
+			r.find("error", "ADDON_SETTING_INVALID", basePath, "render.addons.environmentUnsafe", fmt.Sprintf("Environment binding %q contains unsafe control characters.", k), map[string]any{"name": k})
 			unsafe = true
 		}
 	}
 	var combinedExec []string
 	if len(m.Runtime.Command) > 0 {
 		if hasUnsafeDirectiveChar(m.Runtime.Command[0]) {
-			r.find("error", "ADDON_SETTING_INVALID", basePath, "Add-on entrypoint contains unsafe control characters.")
+			r.find("error", "ADDON_SETTING_INVALID", basePath, "render.addons.entrypointUnsafe", "Add-on entrypoint contains unsafe control characters.", nil)
 			unsafe = true
 		}
 		combinedExec = append(combinedExec, m.Runtime.Command[1:]...)
@@ -413,7 +413,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	combinedExec = append(combinedExec, execArgs...)
 	for _, arg := range combinedExec {
 		if hasUnsafeDirectiveChar(arg) {
-			r.find("error", "ADDON_SETTING_INVALID", basePath, "Add-on argument contains unsafe control characters.")
+			r.find("error", "ADDON_SETTING_INVALID", basePath, "render.addons.argumentUnsafe", "Add-on argument contains unsafe control characters.", nil)
 			unsafe = true
 		}
 	}

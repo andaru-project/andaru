@@ -42,36 +42,36 @@ func (r *renderer) visitPPPoE(i int, named bool) {
 		return
 	}
 	if l.Password != nil && l.Password.Unresolved {
-		r.find("error", "SECRET_UNRESOLVED", linkPath(i, "password"), "The secret reference is unresolved; explicitly bind or set it before applying.")
+		r.find("error", "SECRET_UNRESOLVED", linkPath(i, "password"), "render.pppoe.secretUnresolved", "The secret reference is unresolved; explicitly bind or set it before applying.", nil)
 		return
 	}
 	parent := r.visit(l.Parent)
 	si, ok := r.segment[l.ID]
 	if !ok {
-		r.find("warning", "UNSUPPORTED_COMBINATION", linkPath(i, ""), "Not rendered: a PPPoE link needs a segment to say which protocols to negotiate.")
+		r.find("warning", "UNSUPPORTED_COMBINATION", linkPath(i, ""), "render.pppoe.segmentRequired", "Not rendered: a PPPoE link needs a segment to say which protocols to negotiate.", nil)
 		return
 	}
 	if !parent {
-		r.find("warning", "DEPENDENCY_UNAVAILABLE", linkPath(i, "parent"), "Not rendered: the parent link is unavailable.")
+		r.find("warning", "DEPENDENCY_UNAVAILABLE", linkPath(i, "parent"), "render.links.parentUnavailable", "Not rendered: the parent link is unavailable.", nil)
 		return
 	}
 	supported := named
 	if !plainInterfaceName.MatchString(r.name[l.Parent]) {
-		r.find("error", "INTERFACE_NAME_UNSUPPORTED", linkPath(i, "parent"), "Not rendered: the parent interface's kernel name contains characters that cannot be passed to pppd safely.")
+		r.find("error", "INTERFACE_NAME_UNSUPPORTED", linkPath(i, "parent"), "render.pppoe.parentNameUnsafe", "Not rendered: the parent interface's kernel name contains characters that cannot be passed to pppd safely.", nil)
 		supported = false
 	}
 	a := r.d.Segments[si].Addressing
 	base := fmt.Sprintf("/segments/%d/addressing", si)
 	if a.IPv6.Mode == "static" || a.IPv6.Mode == "delegated" {
-		r.find("error", "UNSUPPORTED_COMBINATION", base+"/ipv6/mode", "Not rendered: IPv6 on a PPPoE segment can be none, slaac or dhcp6.")
+		r.find("error", "UNSUPPORTED_COMBINATION", base+"/ipv6/mode", "render.pppoe.ipv6ModeUnsupported", "Not rendered: IPv6 on a PPPoE segment can be none, slaac or dhcp6.", nil)
 		supported = false
 	}
 	if a.IPv6.RA.mode() != "disabled" {
-		r.find("error", "UNSUPPORTED_COMBINATION", base+"/ipv6/ra", "Not rendered: router advertisements cannot be sent on a PPPoE segment.")
+		r.find("error", "UNSUPPORTED_COMBINATION", base+"/ipv6/ra", "render.pppoe.raUnsupported", "Not rendered: router advertisements cannot be sent on a PPPoE segment.", nil)
 		supported = false
 	}
 	if a.IPv4.Mode == "none" && a.IPv6.Mode == "none" {
-		r.find("error", "UNSUPPORTED_COMBINATION", base, "Not rendered: a PPPoE segment needs IPv4 or IPv6.")
+		r.find("error", "UNSUPPORTED_COMBINATION", base, "render.pppoe.addressingRequired", "Not rendered: a PPPoE segment needs IPv4 or IPv6.", nil)
 		supported = false
 	}
 	r.rendered[l.ID], r.usable[l.ID] = supported, supported
@@ -89,14 +89,14 @@ func (r *renderer) pppoe(i int) {
 		password = r.in.Secrets[l.Password.Secret]
 	}
 	if len(l.Username) > credentialLimit {
-		r.find("error", "CREDENTIAL_TOO_LONG", linkPath(i, "username"), "pppd truncates user names longer than 255 bytes; authentication would fail.")
+		r.find("error", "CREDENTIAL_TOO_LONG", linkPath(i, "username"), "render.pppoe.usernameTooLong", "pppd truncates user names longer than 255 bytes; authentication would fail.", nil)
 	}
 	if len(password) > credentialLimit {
-		r.find("error", "CREDENTIAL_TOO_LONG", linkPath(i, "password"), "pppd truncates passwords longer than 255 bytes; authentication would fail.")
+		r.find("error", "CREDENTIAL_TOO_LONG", linkPath(i, "password"), "render.pppoe.passwordTooLong", "pppd truncates passwords longer than 255 bytes; authentication would fail.", nil)
 	}
 	// pppd reads its options a line and a word at a time: a control character would end the password and start an option.
 	if strings.ContainsFunc(password, unicode.IsControl) {
-		r.find("error", "CREDENTIAL_INVALID", linkPath(i, "password"), "Control characters are not allowed in a PPPoE password.")
+		r.find("error", "CREDENTIAL_INVALID", linkPath(i, "password"), "render.pppoe.passwordControlCharacters", "Control characters are not allowed in a PPPoE password.", nil)
 	}
 	options := func(passwordWord string) string {
 		lines := []string{

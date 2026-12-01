@@ -64,7 +64,7 @@ func (r *renderer) wireguard() {
 			continue
 		}
 		if r.taken(w.Ifname, "wireguard") {
-			r.find("error", "NAME_COLLISION", path+"/ifname", "Another device already has the interface name "+w.Ifname+".")
+			r.find("error", "NAME_COLLISION", path+"/ifname", "render.devices.ifnameTaken", "Another device already has the interface name "+w.Ifname+".", map[string]any{"name": w.Ifname})
 			continue
 		}
 		base := networkDir + w.Ifname
@@ -129,7 +129,7 @@ func (r *renderer) wireguard() {
 func (r *renderer) secretFile(path, field string, ref secretRef, sources []string) {
 	value, ok := r.in.Secrets[ref.Secret]
 	if !ok || ref.Unresolved {
-		r.find("error", "SECRET_UNAVAILABLE", field, "Secret "+ref.Secret+" is not available; set it before applying.")
+		r.find("error", "SECRET_UNAVAILABLE", field, "render.secrets.unavailable", "Secret "+ref.Secret+" is not available; set it before applying.", map[string]any{"secret": ref.Secret})
 	}
 	slices.Sort(sources)
 	r.result.Files = append(r.result.Files, File{Path: path, Mode: "0640", Owner: keyOwner, Secret: true,

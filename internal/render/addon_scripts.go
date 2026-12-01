@@ -50,7 +50,7 @@ func addonScriptContext(m *addon.Manifest, a addonEntry, settings map[string]any
 func (r *renderer) addonScripts(basePath string, m *addon.Manifest, a addonEntry, settings map[string]any, env map[string]string,
 	certPaths map[string]map[string]string, taken []renderedAddonSecret) (files []renderedAddonSecret, bundle []byte, ok bool) {
 	failed := func(err error) ([]renderedAddonSecret, []byte, bool) {
-		r.find("error", "ADDON_SCRIPT_FAILED", basePath, fmt.Sprintf("Add-on %q's render script failed: %v", m.Name, err))
+		r.find("error", "ADDON_SCRIPT_FAILED", basePath, "render.addons.scriptFailed", fmt.Sprintf("Add-on %q's render script failed: %v", m.Name, err), map[string]any{"name": m.Name, "error": err.Error()})
 		return nil, nil, false
 	}
 	ctx, err := addonScriptContext(m, a, settings, env, certPaths)
@@ -77,7 +77,7 @@ func (r *renderer) addonScripts(basePath string, m *addon.Manifest, a addonEntry
 			if resolved += len(text); resolved > addonscript.MaxOutput {
 				return failed(fmt.Errorf("its messages come to more than %d bytes", addonscript.MaxOutput))
 			}
-			r.find("error", "ADDON_SCRIPT_ERROR", basePath+"/settings"+e.Path, text)
+			r.findText("error", "ADDON_SCRIPT_ERROR", basePath+"/settings"+e.Path, text)
 		}
 		used := map[string]bool{}
 		for _, f := range taken {
