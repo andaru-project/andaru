@@ -166,6 +166,13 @@ func TestLoadCatalogI18n(t *testing.T) {
 		if _, err := LoadCatalog(dir); err != nil {
 			t.Fatal(err)
 		}
+		// So is a manifest text under messages.
+		writeFile(t, filepath.Join(dir, "tailscale", "manifest.json"), strings.Replace(validTailscaleManifest, `"Test add-on."`, `{"i18n": "messages.desc"}`, 1))
+		writeFile(t, filepath.Join(dir, "tailscale", "i18n", "en.json"), `{"perm.configure": "C", "messages.desc": "Serves https://{host}/."}`)
+		writeFile(t, filepath.Join(dir, "tailscale", "i18n", "de.json"), `{"messages.desc": "Dient https://{Rechner}/."}`)
+		if _, err := LoadCatalog(dir); err != nil {
+			t.Fatal(err)
+		}
 	})
 }
 
