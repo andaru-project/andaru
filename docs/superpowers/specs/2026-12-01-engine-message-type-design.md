@@ -62,7 +62,8 @@ One test: every `msg.Key` constant in the engine's source has an `engine.<key>` 
 knowledge of helpers, closures or message types, because the compiler now does that work. Keys are only ever
 constants: a literal or computed `msg.Key` (in `msg.New`, a `msg.Error` literal or a conversion) fails. Where a
 message's params are a literal map (`msg.New(k, …).With(map…)`), each placeholder of its catalog text must be among
-them. It also refuses catalog entries under `engine.` that no constant names, so the catalog keeps no dead text.
+them. It also refuses catalog entries under `engine.` that no constant names, so the catalog keeps no dead text, and a
+literal of a wire message type (a struct with `Key`, `Message` and `Params`) that sets `Message` without `Key`.
 
 The earlier source-parsing guard (andaru#331) went when the last package moved, with the helpers that took bare
 English (`writeError`, `writeKeyedError`, `plainFault`, `findText`).

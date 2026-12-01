@@ -13,9 +13,9 @@ import (
 )
 
 func setHostnameVerb(ctx context.Context, raw string, stderr io.Writer) int {
-	name, err := engine.ValidateHostname(raw)
-	if err != nil {
-		fmt.Fprintln(stderr, err)
+	name, refused := engine.ValidateHostname(raw)
+	if refused != nil {
+		fmt.Fprintln(stderr, refused)
 		return 2
 	}
 	out, err := exec.CommandContext(ctx, "/usr/bin/hostnamectl", "set-hostname", "--static", "--", name).CombinedOutput()

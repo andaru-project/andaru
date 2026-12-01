@@ -81,6 +81,41 @@ func TestKeyConstantsAreInTheCatalog(t *testing.T) {
 			}
 		}
 	}
+	// Message types: structs with Key, Message and Params fields; and named slices of them, by directory.
+	types, slices := map[string]map[string]bool{}, map[string]map[string]string{}
+	for _, p := range files {
+		for _, decl := range p.file.Decls {
+			g, ok := decl.(*ast.GenDecl)
+			if !ok || g.Tok != token.TYPE {
+				continue
+			}
+			for _, spec := range g.Specs {
+				ts := spec.(*ast.TypeSpec)
+				switch x := ts.Type.(type) {
+				case *ast.StructType:
+					fields := map[string]bool{}
+					for _, field := range x.Fields.List {
+						for _, n := range field.Names {
+							fields[strings.ToLower(n.Name)] = true
+						}
+					}
+					if fields["key"] && fields["message"] && fields["params"] {
+						if types[p.dir] == nil {
+							types[p.dir] = map[string]bool{}
+						}
+						types[p.dir][ts.Name.Name] = true
+					}
+				case *ast.ArrayType:
+					if id, ok := x.Elt.(*ast.Ident); ok {
+						if slices[p.dir] == nil {
+							slices[p.dir] = map[string]string{}
+						}
+						slices[p.dir][ts.Name.Name] = id.Name
+					}
+				}
+			}
+		}
+	}
 	msgConsts := map[string]string{}
 	for dir, names := range consts {
 		if filepath.Base(dir) == "msg" {
@@ -135,6 +170,64 @@ func TestKeyConstantsAreInTheCatalog(t *testing.T) {
 				}
 			}
 		}
+		isMessage := func(e ast.Expr) bool {
+			switch x := e.(type) {
+			case *ast.Ident:
+				return types[p.dir][x.Name]
+			case *ast.SelectorExpr:
+				for dir, names := range types {
+					if pkg, ok := x.X.(*ast.Ident); ok && filepath.Base(dir) == pkg.Name && names[x.Sel.Name] {
+						return true
+					}
+				}
+			case *ast.StarExpr:
+				return false
+			}
+			return false
+		}
+		elementIsMessage := func(e ast.Expr) bool {
+			if a, ok := e.(*ast.ArrayType); ok {
+				return isMessage(a.Elt)
+			}
+			id, ok := e.(*ast.Ident)
+			return ok && types[p.dir][slices[p.dir][id.Name]]
+		}
+		var stack []ast.Node
+		ast.Inspect(p.file, func(n ast.Node) bool {
+			if n == nil {
+				stack = stack[:len(stack)-1]
+				return true
+			}
+			defer func() { stack = append(stack, n) }()
+			lit, ok := n.(*ast.CompositeLit)
+			if !ok {
+				return true
+			}
+			message := isMessage(lit.Type)
+			if lit.Type == nil && len(stack) > 0 {
+				if outer, ok := stack[len(stack)-1].(*ast.CompositeLit); ok {
+					message = elementIsMessage(outer.Type)
+				}
+			}
+			if !message {
+				return true
+			}
+			var hasMessage, hasKey bool
+			for _, e := range lit.Elts {
+				if kv, ok := e.(*ast.KeyValueExpr); ok {
+					switch strings.ToLower(kv.Key.(*ast.Ident).Name) {
+					case "message":
+						hasMessage = true
+					case "key":
+						hasKey = true
+					}
+				}
+			}
+			if hasMessage && !hasKey {
+				t.Errorf("%s: a message without a key; build it from a *msg.Error (msg.New, or msg.Wrap for text from elsewhere)", fset.Position(lit.Pos()))
+			}
+			return true
+		})
 		withParams := map[*ast.CallExpr]ast.Expr{} // msg.New calls given params by .With
 		ast.Inspect(p.file, func(n ast.Node) bool {
 			if c, ok := n.(*ast.CallExpr); ok && len(c.Args) == 1 {
@@ -169,7 +262,7 @@ func TestKeyConstantsAreInTheCatalog(t *testing.T) {
 						return true
 					}
 					params := withParams[x]
-					if sel.Sel.Name == "Wrap" {
+					if sel.Sel.Name == "Wrap" && params == nil {
 						params = &ast.CompositeLit{Elts: []ast.Expr{&ast.KeyValueExpr{Key: &ast.BasicLit{Kind: token.STRING, Value: `"detail"`}}}}
 					}
 					placeholders(x.Pos(), key, params)

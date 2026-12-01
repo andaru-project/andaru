@@ -369,7 +369,6 @@ func failure(status int, code string, m *msg.Error) *apiFailure {
 	return &apiFailure{status: status, code: code, key: string(m.Key), message: m.Log, params: m.Params}
 }
 
-
 func (a *pkiAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, pkiAPIPrefix+"/"), "/")
 	switch {

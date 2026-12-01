@@ -360,13 +360,11 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 	})
 }
 
-
 // writeMessage writes m as the response's error: code for clients to branch on, m's key and params for the UI, and its
 // Log as the English message.
 func writeMessage(w http.ResponseWriter, r *http.Request, status int, code string, m *msg.Error) {
 	writeJSON(w, r, status, errorResponse{Error: errorBody{Code: code, Message: m.Log, Key: string(m.Key), Params: m.Params, Details: []errorDetail{}}})
 }
-
 
 func writeJSON(w http.ResponseWriter, r *http.Request, status int, body any) {
 	w.WriteHeader(status)

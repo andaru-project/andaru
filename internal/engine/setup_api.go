@@ -398,11 +398,11 @@ func (h *webAPI) setupBootstrap(w http.ResponseWriter, r *http.Request, source s
 			return
 		}
 		if errors.Is(execution.MutationErr, identity.ErrPasswordPolicy) {
-			writeMessage(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", msg.Wrap(setupPasswordPolicy, execution.MutationErr))
+			writeMessage(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", msg.New(setupPasswordPolicy, execution.MutationErr.Error()))
 			return
 		}
 		if errors.Is(execution.MutationErr, identity.ErrInvalid) {
-			writeMessage(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", msg.Wrap(setupAccountInvalid, execution.MutationErr))
+			writeMessage(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", msg.New(setupAccountInvalid, execution.MutationErr.Error()))
 			return
 		}
 		slog.ErrorContext(r.Context(), "web setup bootstrap failed", "error", execution.MutationErr)
@@ -417,7 +417,7 @@ func (h *webAPI) setupBootstrap(w http.ResponseWriter, r *http.Request, source s
 }
 
 // ValidateHostname checks that name is a valid RFC 1123 single-label appliance hostname.
-func ValidateHostname(name string) (string, error) {
+func ValidateHostname(name string) (string, *msg.Error) {
 	trimmed := strings.ToLower(strings.TrimSpace(name))
 	if len(trimmed) == 0 || len(trimmed) > 63 {
 		return "", msg.New(setupHostnameLength, "hostname must be 1 to 63 characters")
@@ -467,14 +467,13 @@ func newHostnameHandler(setHostname func(ctx context.Context, hostname string) e
 		if !ok {
 			return
 		}
-		normalized, err := ValidateHostname(req.Hostname)
-		var refused *msg.Error
-		if errors.As(err, &refused) {
+		normalized, refused := ValidateHostname(req.Hostname)
+		if refused != nil {
 			writeMessage(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", refused)
 			return
 		}
 		mu.Lock()
-		err = setHostname(r.Context(), normalized)
+		err := setHostname(r.Context(), normalized)
 		mu.Unlock()
 		if err != nil {
 			slog.WarnContext(r.Context(), "set hostname failed", "hostname", normalized, "error", err)

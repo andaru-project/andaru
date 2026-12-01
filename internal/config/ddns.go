@@ -29,7 +29,7 @@ const (
 	ddnsInterfaceIdOnlyForHost msg.Key = "config.ddns.interfaceIdOnlyForHost"
 	ddnsLanSegmentExpected     msg.Key = "config.ddns.lanSegmentExpected"
 	ddnsNameOutsideZone        msg.Key = "config.ddns.nameOutsideZone"
-	ddnsSecretNotStored msg.Key = "config.ddns.secretNotStored"
+	ddnsSecretNotStored        msg.Key = "config.ddns.secretNotStored"
 	ddnsSecretRequired         msg.Key = "config.ddns.secretRequired"
 	ddnsSecretUnknown          msg.Key = "config.ddns.secretUnknown"
 	ddnsSegment64Expected      msg.Key = "config.ddns.segment64Expected"

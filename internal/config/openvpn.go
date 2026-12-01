@@ -25,7 +25,7 @@ const (
 	openvpnCommonNameDefault           msg.Key = "config.openvpn.commonNameDefault"
 	openvpnCommonNameInvalid           msg.Key = "config.openvpn.commonNameInvalid"
 	openvpnCommonNameTaken             msg.Key = "config.openvpn.commonNameTaken"
-	openvpnPasswordNotStored msg.Key = "config.openvpn.passwordNotStored"
+	openvpnPasswordNotStored           msg.Key = "config.openvpn.passwordNotStored"
 	openvpnPoolExhausted               msg.Key = "config.openvpn.poolExhausted"
 	openvpnPortTaken                   msg.Key = "config.openvpn.portTaken"
 	openvpnPrefixNeedsTunnel6          msg.Key = "config.openvpn.prefixNeedsTunnel6"

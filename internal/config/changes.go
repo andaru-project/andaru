@@ -61,7 +61,6 @@ const (
 	changesOrderIncomplete             msg.Key = "config.changes.orderIncomplete"
 	changesPrivateKeyRequired          msg.Key = "config.changes.privateKeyRequired"
 	changesPrivateKeyUnresolved        msg.Key = "config.changes.privateKeyUnresolved"
-	changesRefused msg.Key = "config.changes.refused"
 	changesSavedVersionInvalid         msg.Key = "config.changes.savedVersionInvalid"
 	changesSchemaUnavailable           msg.Key = "config.changes.schemaUnavailable"
 	changesSecretMissing               msg.Key = "config.changes.secretMissing"
@@ -127,14 +126,6 @@ func fieldError(path string, m *msg.Error) FieldError {
 	return FieldError{Path: path, Message: m.Log, Key: string(m.Key), Params: m.Params}
 }
 
-// refusal is the fault for e, a *msg.Error from a check that also returns other errors.
-func refusal(code, path string, e error) *Fault {
-	var m *msg.Error
-	if !errors.As(e, &m) {
-		m = msg.Wrap(changesRefused, e)
-	}
-	return fault(code, path, m)
-}
 func boundaryFault(e error) *Fault {
 	if errors.Is(e, errTooLarge) {
 		return fault("REQUEST_TOO_LARGE", "", msg.New(changesInputTooLarge, "Input exceeds its size limit."))
@@ -747,24 +738,24 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		}
 		if op.Collection == "vpn.wireguard" {
 			if path, e := prepareWireGuard(value, before[key], op.Op == "create"); path != "" {
-				return empty, refusal("VALIDATION_FAILED", input.path(i, path, true), e)
+				return empty, fault("VALIDATION_FAILED", input.path(i, path, true), e.(*msg.Error)) // a path comes with a *msg.Error
 			} else if e != nil {
 				return empty, fault("STORE_UNAVAILABLE", "", msg.New(changesIDAllocationFailed, "Identity allocation failed."))
 			}
 		}
 		if op.Collection == "vpn.ipsec" {
 			if path, e := prepareIPsec(value, before[key]); path != "" {
-				return empty, refusal("VALIDATION_FAILED", input.path(i, path, true), e)
+				return empty, fault("VALIDATION_FAILED", input.path(i, path, true), e.(*msg.Error)) // a path comes with a *msg.Error
 			}
 		}
 		if op.Collection == "vpn.openvpn" {
 			if path, e := prepareOpenVPN(value, before[key]); path != "" {
-				return empty, refusal("VALIDATION_FAILED", input.path(i, path, true), e)
+				return empty, fault("VALIDATION_FAILED", input.path(i, path, true), e.(*msg.Error)) // a path comes with a *msg.Error
 			}
 		}
 		if op.Collection == "ddns" {
 			if path, e := prepareDDNS(value, before[key]); path != "" {
-				return empty, refusal("VALIDATION_FAILED", input.path(i, path, true), e)
+				return empty, fault("VALIDATION_FAILED", input.path(i, path, true), e.(*msg.Error)) // a path comes with a *msg.Error
 			}
 		}
 		for _, f := range secretFields(op.Collection, value) {

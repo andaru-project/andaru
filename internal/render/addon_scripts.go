@@ -16,7 +16,7 @@ import (
 
 // Message keys of add-on script findings.
 const (
-	addonsScriptFailed msg.Key = "render.addons.scriptFailed"
+	addonsScriptFailed  msg.Key = "render.addons.scriptFailed"
 	addonsScriptMessage msg.Key = "render.addons.scriptMessage"
 )
 

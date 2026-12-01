@@ -18,5 +18,6 @@ Every text a person reads is translatable ([design](docs/superpowers/specs/2026-
   (`writeMessage`, `invalidMessage`, `failure`, `fault`, `find`); text from elsewhere (an error from a library, a
   remote service or an add-on) travels as the `{detail}` of a keyed message (`msg.Wrap`). The web UI renders the key,
   and the `Log` only for a key it does not know. Logs are not localized. `internal/catalogcheck` refuses a key that is
-  not a constant, a constant missing from the catalog, an `engine.` catalog entry no constant names, and a literal
-  params map missing a placeholder of its text.
+  not a constant, a constant missing from the catalog, an `engine.` catalog entry no constant names, a literal params
+  map missing a placeholder of its text, and a message (any struct with `Key`, `Message` and `Params`) built without
+  its key.

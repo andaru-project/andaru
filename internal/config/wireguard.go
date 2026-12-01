@@ -36,7 +36,6 @@ const (
 	wireguardPeerOwnKey              msg.Key = "config.wireguard.peerOwnKey"
 	wireguardPresharedKeyInvalid     msg.Key = "config.wireguard.presharedKeyInvalid"
 	wireguardPrivateKeyInvalid       msg.Key = "config.wireguard.privateKeyInvalid"
-	wireguardPrivateKeyRequired msg.Key = "config.wireguard.privateKeyRequired"
 	wireguardPublicKeyInvalid        msg.Key = "config.wireguard.publicKeyInvalid"
 	wireguardPublicKeyMismatch       msg.Key = "config.wireguard.publicKeyMismatch"
 	wireguardSecretUnresolved        msg.Key = "config.wireguard.secretUnresolved"
@@ -122,7 +121,7 @@ func prepareWireGuard(value map[string]any, old any, create bool) (string, error
 	keptPrivate := false
 	if empty(value["privateKeyRef"]) {
 		if create || before == nil {
-			return "/privateKeyRef", msg.New(wireguardPrivateKeyRequired, "A private key is required.")
+			return "/privateKeyRef", msg.New(changesPrivateKeyRequired, "A private key is required.")
 		}
 		value["privateKeyRef"] = secretRefMap(&before.PrivateKeyRef)
 		keptPrivate = true
