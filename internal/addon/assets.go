@@ -224,9 +224,10 @@ func checkTexts(m *Manifest, locales map[string]map[string]string) error {
 		strs := locales[locale]
 		for _, k := range slices.Sorted(maps.Keys(strs)) {
 			v := strs[k]
-			// The UI fills a translation with the arguments its English names, so it may name no others.
+			// The UI fills a script message's translation with the arguments its English names, so it may name no
+			// others. The manifest's texts are filled with nothing, so any braces in them are prose.
 			for _, p := range placeholder.FindAllStringSubmatch(v, -1) {
-				if english, ok := en[k]; locale != DefaultLocale && ok && !strings.Contains(english, p[0]) {
+				if english, ok := en[k]; strings.HasPrefix(k, MessagesPrefix) && locale != DefaultLocale && ok && !strings.Contains(english, p[0]) {
 					return fmt.Errorf("%s/%s.json: %q: %s is not in its English", i18nDir, locale, k, p[0])
 				}
 			}

@@ -17,8 +17,14 @@ export function pickLocale(stored: string | null, languages: readonly string[], 
   const pick = stored ? exact(stored) : undefined;
   if (pick) return pick;
   for (const language of languages) {
-    // An exact tag first, then the same base language either way: de-AT finds de, and pt finds pt-BR.
-    const match = exact(language) ?? available.find((l) => base(l) === base(language));
+    // An exact tag first, then the tag less its last subtags (zh-Hant-TW finds zh-Hant before zh-Hans), then the same
+    // base language either way: de-AT finds de, and pt finds pt-BR.
+    let match = exact(language);
+    for (let tag = language; !match && tag.includes('-');) {
+      tag = tag.slice(0, tag.lastIndexOf('-'));
+      match = exact(tag);
+    }
+    match ??= available.find((l) => base(l) === base(language));
     if (match) return match;
   }
   return 'en';
@@ -90,7 +96,8 @@ function fill(text: string, args: Record<string, string>): string | undefined {
   return text.replace(placeholder, (_, name: string) => args[name]);
 }
 
-const isMap = (v: unknown): v is Record<string, string> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isMap = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isStrings = (v: unknown): v is Record<string, string> => isMap(v) && Object.values(v).every((s) => typeof s === 'string');
 
 /**
  * addonTexts is value with every add-on text in it, {"i18n": key}, in the page's language: from the nearest i18n
@@ -103,7 +110,7 @@ export function addonTexts<T>(value: T, catalogs?: AddonCatalogs): T {
   const entries = Object.entries(value as Record<string, unknown>);
   if (entries.length === 1 && typeof value.i18n === 'string') {
     const key = value.i18n;
-    const text = catalogs && inLocale(Object.fromEntries(Object.entries(catalogs).flatMap(([l, c]) => (Object.hasOwn(c, key) ? [[l, c[key]]] : []))));
+    const text = catalogs && inLocale(Object.fromEntries(Object.entries(catalogs).flatMap(([l, c]) => (isMap(c) && typeof c[key] === 'string' && Object.hasOwn(c, key) ? [[l, c[key]]] : []))));
     return (text ?? key) as T;
   }
   const near = isMap(value.i18n) ? (value.i18n as unknown as AddonCatalogs) : catalogs;
@@ -119,7 +126,7 @@ export function engineText(m: EngineMessage): string {
   if (!m.key) return m.message;
   // An add-on's message: its text in each locale it ships, and the script's arguments, filled here.
   const { texts, args: addonArgs } = m.params ?? {};
-  if (isMap(texts) && isMap(addonArgs)) {
+  if (isStrings(texts) && isStrings(addonArgs)) {
     const text = inLocale(texts);
     return (text !== undefined && fill(text, addonArgs)) || m.message;
   }

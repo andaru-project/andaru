@@ -600,7 +600,6 @@ func (a *addonsAPI) buildSummary(
 		Slug:               m.Slug,
 		Name:               m.Name,
 		Description:        m.Description,
-		I18n:               descriptionTexts(m),
 		Version:            m.Version,
 		Application:        m.Application,
 		CatalogImage:       m.Runtime.Image,
@@ -616,6 +615,10 @@ func (a *addonsAPI) buildSummary(
 		UnreviewedBusCount: countUnreviewedBusGrants(m, saved, installed),
 		Staged:             a.buildStaged(ctx, m, snap.state, snap.err, snap.staging[addon.StagedKeyOf(m)], snap.stageErr[addon.StagedKeyOf(m)]),
 		Runtime:            a.buildRuntime(ctx, m, appliedImages, safeMode),
+	}
+	// The detail page resolves the description from the manifest's own catalogs.
+	if !detail {
+		s.I18n = descriptionTexts(m)
 	}
 	if canReadConfig && present {
 		copyEntry := saved

@@ -159,6 +159,13 @@ func TestLoadCatalogI18n(t *testing.T) {
 		if _, err := LoadCatalog(dir); err == nil || !strings.Contains(err.Error(), "{max} is not in its English") {
 			t.Fatalf("err = %v, want {max} refused", err)
 		}
+		// A manifest text is filled with nothing: its braces are prose, translated freely.
+		writeFile(t, filepath.Join(dir, "tailscale", "manifest.json"), i18nDesc)
+		writeFile(t, filepath.Join(dir, "tailscale", "i18n", "en.json"), `{"perm.configure": "C", "desc": "Serves https://{host}/."}`)
+		writeFile(t, filepath.Join(dir, "tailscale", "i18n", "de.json"), `{"desc": "Dient https://{Rechner}/."}`)
+		if _, err := LoadCatalog(dir); err != nil {
+			t.Fatal(err)
+		}
 	})
 }
 

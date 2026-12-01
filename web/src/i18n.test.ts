@@ -52,6 +52,8 @@ describe('pickLocale', () => {
     expect(pickLocale('EN', [])).toBe('en');
     const shipped = ['en', 'de', 'pt-BR'];
     expect(pickLocale('DE', ['pt'], shipped)).toBe('de');
+    expect(pickLocale(null, ['zh-Hant-TW'], ['en', 'zh-Hans', 'zh-Hant'])).toBe('zh-Hant');
+    expect(pickLocale(null, ['sr-Latn-RS'], ['en', 'sr-Cyrl', 'sr-Latn'])).toBe('sr-Latn');
     expect(pickLocale('xx', ['fr', 'de-AT', 'pt'], shipped)).toBe('de');
     expect(pickLocale(null, ['pt'], shipped)).toBe('pt-BR');
     expect(pickLocale(null, ['pt-br'], shipped)).toBe('pt-BR');
