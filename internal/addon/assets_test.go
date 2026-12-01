@@ -1,6 +1,7 @@
 package addon
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,6 +75,36 @@ func TestLoadCatalogI18n(t *testing.T) {
 		writeFile(t, filepath.Join(dir, "tailscale", "i18n", "pt-BR.json"), `{"desc": "`+strings.Repeat("x", 201)+`"}`)
 		if _, err := LoadCatalog(dir); err == nil || !strings.Contains(err.Error(), "pt-BR.json") {
 			t.Fatalf("err = %v, want pt-BR description error", err)
+		}
+	})
+
+	i18nReason := strings.Replace(validTailscaleManifest, `"Creates the tailscale0 interface."]`, `{"i18n": "reason"}]`, 1)
+	t.Run("translated reason checked in every locale", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, "tailscale", "manifest.json"), i18nReason)
+		writeFile(t, filepath.Join(dir, "tailscale", "i18n", "en.json"), `{"perm.configure": "C", "reason": "Create the tailscale0 network interface"}`)
+		writeFile(t, filepath.Join(dir, "tailscale", "i18n", "pt-BR.json"), `{"reason": "`+strings.Repeat("x", 201)+`"}`)
+		if _, err := LoadCatalog(dir); err == nil || !strings.Contains(err.Error(), "pt-BR.json") || !strings.Contains(err.Error(), "systemAccess reason") {
+			t.Fatalf("err = %v, want the pt-BR reason refused", err)
+		}
+	})
+
+	t.Run("translated reason resolves to English", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, "tailscale", "manifest.json"), i18nReason)
+		writeFile(t, filepath.Join(dir, "tailscale", "i18n", "en.json"), `{"perm.configure": "C", "reason": "Create the tailscale0 network interface"}`)
+		cat, err := LoadCatalog(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, _ := cat.BySlug("tailscale")
+		if m.SystemAccess.Reasons[0] != (Text{Literal: "Create the tailscale0 network interface"}) {
+			t.Fatalf("not resolved: %+v", m.SystemAccess.Reasons)
+		}
+		// The page gets the reason as text, as it gets any other.
+		raw, _ := json.Marshal(m.SystemAccess)
+		if string(raw) != `{"reasons":["Create the tailscale0 network interface"]}` {
+			t.Fatalf("json = %s", raw)
 		}
 	})
 

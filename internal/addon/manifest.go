@@ -238,9 +238,18 @@ type Scripts struct {
 }
 
 // SystemAccess is why an add-on needs more than a rootless container: one reason per thing it does with that access,
-// which the add-on's details page lists.
+// which the add-on's details page lists. Each is literal English or an i18n reference, as any manifest text.
 type SystemAccess struct {
-	Reasons []string `json:"reasons"`
+	Reasons []Text `json:"reasons"`
+}
+
+// checkReason is what a systemAccess reason, literal or translated, must be: 1 to 200 characters with no control
+// characters. It is checked as written, since it is kept as written.
+func checkReason(s string) string {
+	if hasControlChar(s) || utf8.RuneCountInString(s) > 200 || strings.TrimSpace(s) == "" {
+		return "a systemAccess reason must be 1 to 200 characters with no control characters"
+	}
+	return ""
 }
 
 // unprivilegedPort is the lowest port a rootless add-on, with no capabilities, can bind itself.
@@ -1214,13 +1223,13 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(string, st
 		if n := len(m.SystemAccess.Reasons); n == 0 || n > 8 {
 			bad("/systemAccess/reasons", "systemAccess needs 1 to 8 reasons")
 		}
-		seenReason := map[string]bool{}
+		// A translated reason is checked in each locale when the catalog loads (resolveTexts).
+		seenReason := map[Text]bool{}
 		for i, r := range m.SystemAccess.Reasons {
 			p := fmt.Sprintf("/systemAccess/reasons/%d", i)
-			// The reason is kept as written, so it is checked as written.
-			if hasControlChar(r) || utf8.RuneCountInString(r) > 200 || strings.TrimSpace(r) == "" {
-				bad(p, "a systemAccess reason must be 1 to 200 characters with no control characters")
-			} else if r = strings.TrimSpace(r); seenReason[r] {
+			if msg := checkReason(r.Literal); r.I18n == "" && msg != "" {
+				bad(p, msg)
+			} else if r.Literal = strings.TrimSpace(r.Literal); seenReason[r] {
 				bad(p, "duplicate systemAccess reason")
 			}
 			seenReason[r] = true
