@@ -1,7 +1,8 @@
 import { Alert, Code, Paper, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useRef, useState, type FormEvent } from 'react';
 import { apiErrorMessage } from '../api';
-import { t } from '../i18n';
+import { chooseLocale, t } from '../i18n';
+import { LanguageSelect } from './LanguageSelect';
 import type { Session } from '../types';
 import { SignInCard } from './SignInCard';
 
@@ -75,6 +76,7 @@ export function LoginScreen({ setupRequired, notice, onLogin }: LoginScreenProps
         value={password}
         onChange={(event) => setPassword(event.currentTarget.value)}
       />
+      <LanguageSelect onChange={(tag) => chooseLocale(tag)} />
     </SignInCard>
   );
 }

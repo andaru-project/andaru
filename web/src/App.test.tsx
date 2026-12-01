@@ -3,6 +3,9 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { fetchQueue, fetchRoutes, jsonResponse } from './test/fetch';
 import { render, screen, within } from './test/render';
 import { App } from './App';
+import { chooseLocale } from './i18n';
+
+vi.mock('./i18n', async (importOriginal) => ({ ...await importOriginal<typeof import('./i18n')>(), chooseLocale: vi.fn() }));
 
 const account = { id: '0657cce4-d4f9-4d1e-9cae-53a99855bb10', login: 'admin', displayName: 'Administrator' };
 const session = (capabilities: string[]) => ({ account, capabilities, csrfToken: 'csrf', expiresAt: '2026-11-16T12:00:00Z', idleTimeoutSeconds: 1800 });
@@ -24,6 +27,16 @@ it('shows a session-expiry state instead of leaving stale privileged controls', 
 
   expect(await screen.findByRole('alert')).toHaveTextContent('Your session expired');
   expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+});
+
+it("applies the account's language once signed in", async () => {
+  fetchRoutes({
+    '/api/v1/session': session([]),
+    '/api/v1/session/preferences': { language: 'de' },
+  });
+  render(<App />);
+
+  await vi.waitFor(() => expect(chooseLocale).toHaveBeenCalledWith('de'));
 });
 
 it('offers a bounded retry when the web service is disconnected', async () => {

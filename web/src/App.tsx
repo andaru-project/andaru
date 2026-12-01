@@ -2,7 +2,7 @@ import { Alert, Button, Container, Loader, Stack, Text } from '@mantine/core';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BrowserRouter } from 'react-router';
 import { ApiClient, ApiError, apiErrorMessage } from './api';
-import { t } from './i18n';
+import { chooseLocale, t } from './i18n';
 import { LoginScreen } from './screens/LoginScreen';
 import { SetupBootstrapScreen } from './screens/SetupBootstrapScreen';
 import { Shell } from './Shell';
@@ -46,6 +46,12 @@ export function App() {
   // The fetch result is external state. The rule treats the request's setState as derived state.
   // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount, not derived state
   useEffect(() => { void connect(); }, [connect]);
+
+  // The account's language, when its user picked one, wins over this browser's: it reloads the page in it.
+  useEffect(() => {
+    if (!session) return;
+    api.preferences().then(({ language }) => { if (typeof language === 'string') chooseLocale(language); }, () => {});
+  }, [api, session]);
 
   const sessionLost = useCallback(() => {
     api.clearSession();

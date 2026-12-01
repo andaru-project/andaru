@@ -175,7 +175,7 @@ export interface LinkStatus {
 // know belong to another version and are kept as they are.
 // columns holds the arrangements made by hand, by column count; order is the last one read across, for any other.
 export interface DashboardLayout { order?: string[]; hidden?: string[]; columns?: Record<string, string[][]> }
-export interface Preferences { dashboard?: DashboardLayout; [key: string]: unknown }
+export interface Preferences { dashboard?: DashboardLayout; language?: string; [key: string]: unknown }
 
 // How hard the box is working, as GET /api/v1/status/usage serves it. The processor counters are cumulative.
 export interface Usage {

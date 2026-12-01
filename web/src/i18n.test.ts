@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { engineText, pickLocale, t } from './i18n';
+import { describe, expect, it, vi } from 'vitest';
+import { chooseLocale, engineText, pickLocale, t } from './i18n';
 import en from './locales/en.json';
 
 describe('t', () => {
@@ -64,5 +64,14 @@ describe('engineText', () => {
     expect(engineText({ message: 'English', key: 'openvpn.notRunning' })).toBe(en['engine.openvpn.notRunning']);
     expect(engineText({ message: 'From a newer engine', key: 'no.such.key' })).toBe('From a newer engine');
     expect(engineText({ message: 'Unkeyed' })).toBe('Unkeyed');
+  });
+});
+
+describe('chooseLocale', () => {
+  it('reloads only for a shipped locale other than the current one', () => {
+    const reload = vi.fn();
+    chooseLocale('en', reload);
+    chooseLocale('xx', reload);
+    expect(reload).not.toHaveBeenCalled();
   });
 });
