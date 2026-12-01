@@ -590,11 +590,19 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
                 {pendingApply ? (
                   <Alert color="orange" role="status" title={t('setup.pending.title')}>
                     <Stack gap="sm">
-                      <Text size="sm">
-                        {t('setup.pending.before', { id: pendingApply.id })}{' '}
-                        <strong>{pendingApply.deadline ? formatTime(pendingApply.deadline, selectedZone) : t('setup.pending.timer')}</strong>
-                        {t('setup.pending.after')}
-                      </Text>
+                      {pendingApply.deadline ? (
+                        <Text size="sm">
+                          {t('setup.pending.deadline.before', { id: pendingApply.id })}{' '}
+                          <strong>{formatTime(pendingApply.deadline, selectedZone)}</strong>
+                          {t('setup.pending.deadline.after')}
+                        </Text>
+                      ) : (
+                        <Text size="sm">
+                          {t('setup.pending.timer.before', { id: pendingApply.id })}{' '}
+                          <strong>{t('setup.pending.timer.expires')}</strong>
+                          {t('setup.pending.timer.after')}
+                        </Text>
+                      )}
                       <Group>
                         <Button color="green" loading={confirmBusy} onClick={() => void finishApply('confirmation')}>{t('setup.pending.confirm')}</Button>
                         <Button color="red" variant="light" loading={confirmBusy} onClick={() => void finishApply('rollback')}>{t('setup.pending.rollback')}</Button>
@@ -609,7 +617,7 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
                       <Row label={t('setup.review.management')}>
                         {draft.mgmtName} (<Text span ff="monospace" inherit>{draft.mgmtMac}</Text>) ·{' '}
                         {draft.mgmtIpv4Mode === 'static' ? draft.mgmtIpv4Address : DHCP}
-                        {resolvedMgmtIpv6 !== 'none' ? ` · ${t('setup.review.ipv6', { value: resolvedMgmtIpv6 === 'static' ? draft.mgmtIpv6Address : t('setup.review.delegated') })}` : ''}
+                        {resolvedMgmtIpv6 !== 'none' ? ` · ${(resolvedMgmtIpv6 === 'static' ? t('setup.review.ipv6', { value: draft.mgmtIpv6Address }) : t('setup.review.ipv6Delegated'))}` : ''}
                       </Row>
                       <Row label={t('setup.review.services')}>
                         {draft.mgmtIpv4Mode === 'static'

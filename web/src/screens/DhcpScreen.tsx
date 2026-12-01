@@ -413,9 +413,8 @@ export function DhcpScreen({ api, session, onSaved, onSessionLost }: DhcpScreenP
                                       ))}
                                       {entry.prefixDelegation && (
                                         <Text size="xs" ff="monospace">
-                                          {t('dhcp.pd.label')}{' '}
                                           {entry.prefixDelegation.prefix
-                                            ? `${entry.prefixDelegation.prefix} → /${entry.prefixDelegation.delegatedLength}`
+                                            ? t('dhcp.pd.prefix', { prefix: entry.prefixDelegation.prefix, delegatedLength: entry.prefixDelegation.delegatedLength })
                                             : t('dhcp.pd.subnet', { subnet: entry.prefixDelegation.subnetId ?? '', length: entry.prefixDelegation.length ?? '', delegatedLength: entry.prefixDelegation.delegatedLength })}
                                         </Text>
                                       )}

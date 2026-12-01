@@ -234,9 +234,9 @@ export function InterfacesScreen({ api, session, onSaved, onSessionLost }: Inter
 
   // What a link is, said only when it is not a plain Ethernet port.
   const kindLine = (link: SavedLink) => {
-    if (link.kind === 'vlan') return t('interfaces.kind.vlan', { id: link.vlanId ?? '', parent: link.parent ? linkName(link.parent) : t('interfaces.kind.itsParent') });
+    if (link.kind === 'vlan') return link.parent ? t('interfaces.kind.vlan', { id: link.vlanId ?? '', parent: linkName(link.parent) }) : t('interfaces.kind.vlanOwnParent', { id: link.vlanId ?? '' });
     if (link.kind === 'pppoe') {
-      const base = t('interfaces.kind.pppoe', { parent: link.parent ? linkName(link.parent) : t('interfaces.kind.itsParent') });
+      const base = link.parent ? t('interfaces.kind.pppoe', { parent: linkName(link.parent) }) : t('interfaces.kind.pppoeOwnParent');
       return link.password?.unresolved ? `${base} · ${t('interfaces.kind.passwordUnresolved')}` : base;
     }
     if (link.kind === 'bridge') {
