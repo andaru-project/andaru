@@ -315,7 +315,7 @@ it('sends expectedVersion "0" for unconfigured secrets and invokes onSessionLost
 
   const secretInput = await screen.findByLabelText('Auth Key');
   await userEvent.type(secretInput, 'brand-new-secret');
-  await userEvent.click(screen.getByRole('button', { name: 'Install and save' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Install' }));
 
   expect(createBodies).toHaveLength(1);
   expect(createBodies[0]).toMatchObject({
@@ -575,6 +575,7 @@ function renderDetail(onSaved = () => {}, permissions = ['addons.read', 'configu
             />
           }
         />
+        <Route path="/changes" element={<p>Changes page</p>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -708,10 +709,11 @@ it('installs an add-on again from its kept settings, showing the ones the manife
   renderDetail();
 
   expect(await screen.findByDisplayValue('sample.lan')).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Install and save' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Install' }));
   expect(await screen.findByText('Expected a CIDR prefix the manifest accepts.')).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Install and save' }));
-  expect(await screen.findByText(/Add-on added to saved configuration/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Install' }));
+  // Installing is saving the add-on and applying it: the page moves on to Changes.
+  expect(await screen.findByText('Changes page')).toBeInTheDocument();
   expect(bodies).toHaveLength(2);
   expect(bodies[0]).toMatchObject({ id: 'org.andaru.sample', enabled: true, settings: { uiHost: 'sample.lan', authKey: { secret: 'authKey' } } });
   expect(bodies[0]).not.toHaveProperty('installed');
@@ -726,7 +728,7 @@ it('takes the installed state from the saved entry when it changed while the pag
     '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
   });
   renderDetail();
-  expect(await screen.findByRole('button', { name: 'Install and save' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Install' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Save settings' })).not.toBeInTheDocument();
 });
 
@@ -764,7 +766,7 @@ it('gives the reason for system access and asks to confirm it before installing'
   expect(await screen.findByText('Creates the sample0 interface.')).toBeInTheDocument();
   expect(screen.getByText('Privileged')).toBeInTheDocument();
   await userEvent.type(screen.getByLabelText('Auth Key'), 'new-secret');
-  await userEvent.click(screen.getByRole('button', { name: 'Install and save' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Install' }));
   const dialog = await screen.findByRole('dialog', { name: 'Install Sample Add-on' });
   expect(within(dialog).getByText('Privileged')).toBeInTheDocument();
   expect(within(dialog).queryByText('Creates the sample0 interface.')).not.toBeInTheDocument();
@@ -772,8 +774,8 @@ it('gives the reason for system access and asks to confirm it before installing'
 
   await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
   expect(createBodies).toHaveLength(0);
-  await userEvent.click(screen.getByRole('button', { name: 'Install and save' }));
-  await userEvent.click(within(await screen.findByRole('dialog', { name: 'Install Sample Add-on' })).getByRole('button', { name: 'Install and save' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Install' }));
+  await userEvent.click(within(await screen.findByRole('dialog', { name: 'Install Sample Add-on' })).getByRole('button', { name: 'Install' }));
   expect(createBodies).toHaveLength(1);
 });
 
@@ -802,14 +804,17 @@ it('saves an add-on without system access with no confirmation and no mark', asy
             />
           }
         />
+        <Route path="/changes" element={<p>Changes page</p>} />
       </Routes>
     </MemoryRouter>,
   );
   await userEvent.type(await screen.findByLabelText('Auth Key'), 'new-secret');
-  await userEvent.click(screen.getByRole('button', { name: 'Install and save' }));
-  expect(createBodies).toHaveLength(1);
   expect(screen.queryByText('Privileged')).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Install' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(createBodies).toHaveLength(1);
+  // A first install also moves on to Changes, where it is applied.
+  expect(await screen.findByText('Changes page')).toBeInTheDocument();
 });
 
 it('asks to confirm an update to a version that newly runs with system access', async () => {

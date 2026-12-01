@@ -33,7 +33,7 @@ export function ConfirmSystemAccessModal({ opened, name, update, onClose, onConf
         </Text>
         <Group justify="flex-end" gap="xs">
           <Button variant="default" onClick={onClose}>Cancel</Button>
-          <Button onClick={onConfirm}>{update ? 'Install update' : 'Install and save'}</Button>
+          <Button onClick={onConfirm}>{update ? 'Install update' : 'Install'}</Button>
         </Group>
       </Stack>
     </Modal>

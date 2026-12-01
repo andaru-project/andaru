@@ -168,6 +168,8 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
 
   async function checkCatalog() {
     setCatalogError('');
+    // The list is read again now as well: a check that fails, or finds nothing new, would not reload it.
+    void resource.reload();
     try {
       await api.refreshAddonCatalog();
     } catch (err) {
@@ -188,17 +190,16 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
           {catalogStatus && (
             <Group gap="xs" mt={4}>
               <Text size="xs" c="dimmed" className="tabular">{catalogLine(catalogStatus, timeZone, now)}</Text>
-              {canManage && (
-                <Button size="compact-xs" variant="subtle" loading={catalogRunning} onClick={() => void checkCatalog()}>
-                  Check for updates
-                </Button>
-              )}
             </Group>
           )}
         </div>
-        <Button size="xs" variant="default" loading={resource.loading && resource.data !== undefined} onClick={() => void resource.reload()}>
-          Refresh
-        </Button>
+        {/* Refresh downloads the catalog, which brings any updates; the list follows when the check ends. Only someone
+            who manages add-ons can check the catalog, so only they get the button. */}
+        {canManage && (
+          <Button size="xs" variant="default" loading={catalogRunning || (resource.loading && resource.data !== undefined)} onClick={() => void checkCatalog()}>
+            Refresh
+          </Button>
+        )}
       </Group>
 
       {safeMode?.active && (() => {

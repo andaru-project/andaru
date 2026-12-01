@@ -321,21 +321,18 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
       if (loaded?.savedObject) {
         await api.replaceAddonConfig(manifest.id, entry, loaded.savedObject.version, reviewing ? update?.manifestDigest : undefined);
         // A kept entry saved again is installed again, starting from its kept settings.
-        if (reviewing) {
-          // Installing an update is saving it and applying it: Changes is where the apply happens.
-          setReviewingUpdate(false);
-          initializedKey.current = '';
-          onSaved();
-          void navigate('/changes');
-          return;
-        }
-        setSaveNotice(loaded.detail.installed ? 'Saved add-on configuration.' : 'Add-on added to saved configuration.');
       } else {
         await api.createAddonConfig(entry);
-        setSaveNotice('Add-on added to saved configuration.');
       }
       initializedKey.current = '';
       onSaved();
+      // Installing, an add-on or its update, is saving it and applying it: Changes is where the apply happens.
+      if (reviewing || !loaded?.detail.installed) {
+        setReviewingUpdate(false);
+        void navigate('/changes');
+        return;
+      }
+      setSaveNotice('Saved add-on configuration.');
       await resource.reload();
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -764,7 +761,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                     {canWriteConfig && (
                       <Group justify="flex-end" gap="xs">
                         <Button type="submit" loading={saving} disabled={reviewing && !update?.staged.present} title={reviewing && !update?.staged.present ? (canManage ? 'Download the update first' : 'Someone who manages add-ons must download the update first') : undefined}>
-                          {reviewing ? 'Install update' : detail.installed ? 'Save settings' : 'Install and save'}
+                          {reviewing ? 'Install update' : detail.installed ? 'Save settings' : 'Install'}
                         </Button>
                       </Group>
                     )}
