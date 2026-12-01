@@ -734,7 +734,7 @@ it('takes the installed state from the saved entry when it changed while the pag
 
 it('gives the reason for system access and asks to confirm it before installing', async () => {
   const base = makeDetail({ installed: false, saved: undefined });
-  const detail = { ...base, systemAccess: true, manifest: { ...base.manifest, systemAccess: { reason: 'Creates the sample0 interface.' } } };
+  const detail = { ...base, systemAccess: true, manifest: { ...base.manifest, systemAccess: { reasons: ['Creates the sample0 interface.', 'Routes traffic through it.'] } } };
   const createBodies: unknown[] = [];
   fetchRoutes({
     '/api/v1/addons/sample': detail,
@@ -763,7 +763,9 @@ it('gives the reason for system access and asks to confirm it before installing'
     </MemoryRouter>,
   );
 
-  expect(await screen.findByText('Creates the sample0 interface.')).toBeInTheDocument();
+  // The reasons are a list, in a note of their own.
+  const note = await screen.findByRole('note');
+  expect(within(note).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Creates the sample0 interface.', 'Routes traffic through it.']);
   expect(screen.getByText('Privileged')).toBeInTheDocument();
   await userEvent.type(screen.getByLabelText('Auth Key'), 'new-secret');
   await userEvent.click(screen.getByRole('button', { name: 'Install' }));
@@ -830,7 +832,7 @@ it('asks to confirm an update to a version that newly runs with system access', 
     image: sampleDigest,
     imageTag: 'v3.0.0',
     staged: { present: true, staging: false, digest: sampleDigest },
-    manifest: { ...detail.manifest, version: '2.0.0', systemAccess: { reason: 'Creates the sample0 interface.' } },
+    manifest: { ...detail.manifest, version: '2.0.0', systemAccess: { reasons: ['Creates the sample0 interface.'] } },
   };
   const calls: string[] = [];
   fetchRoutes({
@@ -886,7 +888,7 @@ it.each([
     imageTag: 'v3.0.0',
     // Staging keeps the page polling, which is how a newer catalog entry can arrive while the dialog is open.
     staged: { present: true, staging: true, digest: sampleDigest },
-    manifest: { ...detail.manifest, version: '2.0.0', systemAccess: { reason: 'Creates the sample0 interface.' } },
+    manifest: { ...detail.manifest, version: '2.0.0', systemAccess: { reasons: ['Creates the sample0 interface.'] } },
   });
   let reads = 0;
   const calls: string[] = [];

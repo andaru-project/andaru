@@ -236,9 +236,10 @@ type Scripts struct {
 	Reload string            `json:"reload,omitempty"`
 }
 
-// SystemAccess is why an add-on needs more than a rootless container, which the add-on's details page shows.
+// SystemAccess is why an add-on needs more than a rootless container: one reason per thing it does with that access,
+// which the add-on's details page lists.
 type SystemAccess struct {
-	Reason string `json:"reason"`
+	Reasons []string `json:"reasons"`
 }
 
 // unprivilegedPort is the lowest port a rootless add-on, with no capabilities, can bind itself.
@@ -740,7 +741,7 @@ func checkUnknownFields(raw []byte) []FieldError {
 	checkArr(rt["hostAccess"], "/runtime/hostAccess", func(item any, p string) {
 		checkObj(item, p, "protocol", "port")
 	})
-	checkObj(m["systemAccess"], "/systemAccess", "reason")
+	checkObj(m["systemAccess"], "/systemAccess", "reasons")
 	checkArr(m["interfaces"], "/interfaces", func(item any, p string) {
 		checkObj(item, p, "name", "title", "zoneRequired")
 	})
@@ -1209,8 +1210,13 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(string, st
 			bad("/health/healthCmd", "only an add-on with systemAccess may declare healthCmd; use an internal HTTP endpoint")
 		}
 	} else {
-		if r := strings.TrimSpace(m.SystemAccess.Reason); r == "" || len(r) > 300 || hasControlChar(r) {
-			bad("/systemAccess/reason", "systemAccess reason must be 1 to 300 characters with no control characters")
+		if n := len(m.SystemAccess.Reasons); n == 0 || n > 8 {
+			bad("/systemAccess/reasons", "systemAccess needs 1 to 8 reasons")
+		}
+		for i, r := range m.SystemAccess.Reasons {
+			if r = strings.TrimSpace(r); r == "" || len(r) > 200 || hasControlChar(r) {
+				bad(fmt.Sprintf("/systemAccess/reasons/%d", i), "a systemAccess reason must be 1 to 200 characters with no control characters")
+			}
 		}
 		// The unprivileged profile may bind ports below 1024 and nothing more.
 		allowedCaps := []string{"NET_ADMIN", "NET_RAW"}

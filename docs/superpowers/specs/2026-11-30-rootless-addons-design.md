@@ -204,11 +204,11 @@ allow it.
 
 ### Add-ons that run with system access
 
-`systemAccess: {"reason": "…"}` in the manifest keeps today's runtime: a rootful system Quadlet with host networking and
+`systemAccess: {"reasons": ["…"]}` in the manifest, one to eight reasons of up to 200 characters, keeps today's runtime: a rootful system Quadlet with host networking and
 the allowlisted capabilities. The `network-interface` profile and its allowlist move under it.
 
 - **UI:** the catalog listing and the install dialog show the **Privileged** mark. Only the add-on's details
-  page explains it, with the manifest's reason. Install asks the administrator to confirm.
+  page explains it, listing the manifest's reasons in an informative panel. Install asks the administrator to confirm.
 - **Validation:** an add-on without `systemAccess` may not request capabilities or devices.
 - **Tailscale** declares it (owner, 2026-11-30). Its reason: "Creates the tailscale0 interface so the firewall can filter
   tailnet traffic by zone, and routes your tailnet through it." That needs `NET_ADMIN` and `/dev/net/tun` on the host.

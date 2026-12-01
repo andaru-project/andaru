@@ -36,7 +36,7 @@ const validTailscaleManifest = `{
       "TS_EXTRA_ARGS": "--netfilter-mode=off"
     }
   },
-  "systemAccess": { "reason": "Creates the tailscale0 interface." },
+  "systemAccess": { "reasons": ["Creates the tailscale0 interface."] },
   "interfaces": [
     { "name": "tailscale0", "title": "Tailscale tunnel", "zoneRequired": true }
   ],
@@ -331,12 +331,17 @@ func TestParseManifestRejections(t *testing.T) {
 		},
 		{
 			name:    "systemAccess needs a reason",
-			mutate:  func(s string) string { return strings.Replace(s, `"Creates the tailscale0 interface."`, `" "`, 1) },
-			wantErr: "/systemAccess/reason",
+			mutate:  func(s string) string { return strings.Replace(s, `["Creates the tailscale0 interface."]`, `[]`, 1) },
+			wantErr: "/systemAccess/reasons",
 		},
 		{
-			name:    "systemAccess takes only a reason",
-			mutate:  func(s string) string { return strings.Replace(s, `"reason": `, `"root": true, "reason": `, 1) },
+			name:    "a systemAccess reason is not blank",
+			mutate:  func(s string) string { return strings.Replace(s, `"Creates the tailscale0 interface."]`, `"Creates the tailscale0 interface.", " "]`, 1) },
+			wantErr: "/systemAccess/reasons/1",
+		},
+		{
+			name:    "systemAccess takes only reasons",
+			mutate:  func(s string) string { return strings.Replace(s, `"reasons": `, `"root": true, "reasons": `, 1) },
 			wantErr: "/systemAccess/root",
 		},
 		{
@@ -615,7 +620,7 @@ func TestCertificateReferenceManifestAndSettings(t *testing.T) {
 
 // dropSystemAccess removes the systemAccess object from the valid manifest.
 func dropSystemAccess(s string) string {
-	return strings.Replace(s, `"systemAccess": { "reason": "Creates the tailscale0 interface." },`, ``, 1)
+	return strings.Replace(s, `"systemAccess": { "reasons": ["Creates the tailscale0 interface."] },`, ``, 1)
 }
 
 // withHostAccess gives the valid manifest's runtime a hostAccess list.
@@ -648,7 +653,7 @@ func TestRootlessManifest(t *testing.T) {
 		t.Fatalf("rootless healthCmd: %v", err)
 	}
 	full, err := ParseManifest([]byte(validTailscaleManifest))
-	if err != nil || full.SystemAccess == nil || full.SystemAccess.Reason != "Creates the tailscale0 interface." {
+	if err != nil || full.SystemAccess == nil || len(full.SystemAccess.Reasons) != 1 || full.SystemAccess.Reasons[0] != "Creates the tailscale0 interface." {
 		t.Fatalf("systemAccess = %+v, %v", full.SystemAccess, err)
 	}
 }

@@ -706,7 +706,7 @@ func TestAddonSummaryMarksSystemAccess(t *testing.T) {
   "id": "org.andaru.net", "slug": "net", "name": "Net", "description": "Net.", "version": "1.0.0",
   "application": {"name": "Net", "version": "1"}, "permissions": [{"name": "view", "title": "View"}],
   "runtime": {"image": "` + testAPIAddonDigest + `", "imageTag": "v1", "network": "host", "profile": "network-interface", "capabilities": ["NET_ADMIN"]},
-  "systemAccess": {"reason": "Creates an interface."}}`
+  "systemAccess": {"reasons": ["Creates an interface."]}}`
 	if err := os.WriteFile(filepath.Join(dir, "net", "manifest.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -727,7 +727,7 @@ func TestAddonSummaryMarksSystemAccess(t *testing.T) {
 	}{{cat, ts, true}, {sample, plain, false}} {
 		s := api.buildSummary(t.Context(), tc.m, tc.cat, false, false, false, nil, stagedSnapshot{}, nil, generation.SafeModeStatus{})
 		raw, _ := json.Marshal(s)
-		if s.SystemAccess != tc.want || strings.Contains(string(raw), "reason") {
+		if s.SystemAccess != tc.want || strings.Contains(string(raw), "reasons") {
 			t.Fatalf("%s summary = %s", tc.m.Slug, raw)
 		}
 	}

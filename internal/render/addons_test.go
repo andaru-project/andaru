@@ -33,7 +33,7 @@ const renderTestTailscaleManifest = `{
     "settingsActivation": "recreate",
     "stopTimeoutSeconds": 5
   },
-  "systemAccess": { "reason": "Creates the tailscale0 interface." },
+  "systemAccess": { "reasons": ["Creates the tailscale0 interface."] },
   "interfaces": [
     { "name": "tailscale0", "title": "Tailscale tunnel", "zoneRequired": true }
   ],
@@ -452,7 +452,7 @@ func TestRenderAddonHardeningNewlineLiteralEnvEntrypointAndHealthCmd(t *testing.
 	    "env": {"APP_FLAGS": "--a --b", "EMPTY_VAR": ""}
 	  },
 	  "health": {"healthCmd": ["/usr/bin/app", "health", "--quiet"]},
-	  "systemAccess": {"reason": "Test."},
+	  "systemAccess": {"reasons": ["Test."]},
 	  "properties": [
 	    {"name":"APP_MODE","type":"string","default":"prod","title":"Mode","binding":{"type":"environment"}}
 	  ]

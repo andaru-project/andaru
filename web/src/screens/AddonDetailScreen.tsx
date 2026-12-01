@@ -7,6 +7,7 @@ import {
   Card,
   Divider,
   Group,
+  List,
   Select,
   Stack,
   Switch,
@@ -440,10 +441,11 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
               </Group>
               {detail.description && <AddonMarkdown source={detail.description} />}
               {manifest.systemAccess && (
-                <Stack gap={4} mt="xs" align="flex-start">
-                  <SystemAccessBadge />
-                  <Text size="sm">{manifest.systemAccess.reason}</Text>
-                </Stack>
+                <Alert color="blue" variant="light" mt="sm" role="note" title={<Group gap="xs"><SystemAccessBadge /><span>Why it needs this</span></Group>}>
+                  <List size="sm" spacing={2}>
+                    {manifest.systemAccess.reasons.map((reason) => <List.Item key={reason}>{reason}</List.Item>)}
+                  </List>
+                </Alert>
               )}
             </div>
 
