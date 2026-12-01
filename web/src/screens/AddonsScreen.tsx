@@ -188,15 +188,17 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
           {catalogStatus && (
             <Group gap="xs" mt={4}>
               <Text size="xs" c="dimmed" className="tabular">{catalogLine(catalogStatus, timeZone, now)}</Text>
-              {canManage && (
-                <Button size="compact-xs" variant="subtle" loading={catalogRunning} onClick={() => void checkCatalog()}>
-                  Check for updates
-                </Button>
-              )}
             </Group>
           )}
         </div>
-        <Button size="xs" variant="default" loading={resource.loading && resource.data !== undefined} onClick={() => void resource.reload()}>
+        {/* Refresh downloads the catalog, which brings any updates; the list follows when the check ends. Someone who
+            cannot check the catalog gets the list read again. */}
+        <Button
+          size="xs"
+          variant="default"
+          loading={canManage ? catalogRunning : resource.loading && resource.data !== undefined}
+          onClick={() => void (canManage ? checkCatalog() : resource.reload())}
+        >
           Refresh
         </Button>
       </Group>

@@ -289,15 +289,16 @@ it('shows the catalog serial, starts a check and polls until it ends', async () 
 
   expect(await screen.findByText(/^Catalog 2025-11-29 · checked 5 minutes ago$/)).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+  // Refresh downloads the catalog.
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
   expect(await screen.findByText('catalog.json: signature does not verify', {}, { timeout: 5_000 })).toBeInTheDocument();
   expect(refreshes).toBe(1);
   // The check's new checkedAt reloads the list, which may offer new add-ons and updates.
   await vi.waitFor(() => expect(lists).toBe(2));
 });
 
-it('hides the catalog check from read-only users', async () => {
-  fetchRoutes({
+it('refreshes only the list for users who cannot check the catalog', async () => {
+  const fetchMock = fetchRoutes({
     '/api/v1/addons': listFixture,
     '/api/v1/addons/catalog': { serial: 0, checkedAt: null, error: null, running: false },
   });
@@ -307,7 +308,9 @@ it('hides the catalog check from read-only users', async () => {
     </MemoryRouter>,
   );
   expect(await screen.findByText('No catalog downloaded yet')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Check for updates' })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  await vi.waitFor(() => expect(fetchMock.mock.calls.filter(([input]) => String(input) === '/api/v1/addons')).toHaveLength(2));
+  expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/catalog/refresh'))).toBe(false);
 });
 
 it('marks an add-on that runs with system access, and leaves the others unmarked', async () => {
