@@ -23,7 +23,7 @@ type renderer struct {
 }
 
 func (r *renderer) find(severity, code, path, message string) {
-	r.result.Findings = append(r.result.Findings, Finding{severity, code, path, message})
+	r.result.Findings = append(r.result.Findings, Finding{Severity: severity, Code: code, Path: path, Message: message})
 }
 func linkPath(i int, field string) string {
 	if field == "" {

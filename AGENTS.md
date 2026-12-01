@@ -12,5 +12,7 @@ Every text a person reads is translatable ([design](docs/superpowers/specs/2026-
   refuses `eslint-disable` comments for the rule.
 - **Add-ons:** manifest texts are `{"i18n": "key"}` and script messages are `messages.*` keys with arguments;
   `andaru-addon-lint` refuses English.
-- **Engine messages:** carry a stable `code` (and, as the design's last step lands, `params`) beside their English
-  `message`, so the UI can render them with `t("engine." + code, params)`.
+- **Engine messages:** an error, field error or finding carries its English `message` and a catalog `key` with
+  `params` (`writeKeyedError`, `invalidKeyedField`, `FieldError{Key: …}`, `Finding{Key: …}`); the UI shows
+  `engine.<key>` from `web/src/locales/en.json`. Keys are string literals, and `internal/catalogcheck` refuses a key
+  missing from the catalog or a placeholder without its param. The error `code` stays for clients to branch on.

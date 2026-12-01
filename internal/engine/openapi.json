@@ -9638,7 +9638,9 @@
           },
           "message": {
             "type": "string"
-          }
+          },
+          "key": {"type": "string", "description": "The message's key in the web UI's catalog: engine.<key>."},
+          "params": {"type": "object", "description": "Values for the placeholders of the message's catalog text.", "additionalProperties": {"type": ["string", "number", "boolean"]}}
         }
       },
       "WebPreferences": {
@@ -9722,6 +9724,8 @@
               "message": {
                 "type": "string"
               },
+              "key": {"type": "string", "description": "The message's key in the web UI's catalog: engine.<key>."},
+              "params": {"type": "object", "description": "Values for the placeholders of the message's catalog text.", "additionalProperties": {"type": ["string", "number", "boolean"]}},
               "details": {
                 "type": "array",
                 "description": "Safe field errors with request-relative JSON Pointers; empty for non-field failures.",
@@ -10302,7 +10306,9 @@
           },
           "message": {
             "type": "string"
-          }
+          },
+          "key": {"type": "string", "description": "The message's key in the web UI's catalog: engine.<key>."},
+          "params": {"type": "object", "description": "Values for the placeholders of the message's catalog text.", "additionalProperties": {"type": ["string", "number", "boolean"]}}
         }
       },
       "PreviewResponse": {
@@ -10591,7 +10597,9 @@
           },
           "message": {
             "type": "string"
-          }
+          },
+          "key": {"type": "string", "description": "The message's key in the web UI's catalog: engine.<key>."},
+          "params": {"type": "object", "description": "Values for the placeholders of the message's catalog text.", "additionalProperties": {"type": ["string", "number", "boolean"]}}
         }
       },
       "CapabilityPage": {

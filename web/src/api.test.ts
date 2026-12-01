@@ -11,6 +11,19 @@ const session = {
 };
 
 describe('ApiClient', () => {
+  it('shows keyed engine messages from the catalog, keeping the English of unkeyed ones', async () => {
+    fetchQueue(jsonResponse(409, { error: {
+      code: 'OPENVPN_NOT_RUNNING', message: 'engine English', key: 'openvpn.notRunning',
+      details: [{ path: '/a', message: 'detail English', key: 'openvpn.remoteHostInvalid' }, { path: '/b', message: 'unkeyed detail' }],
+    } }));
+    const error = await new ApiClient('csrf').openvpnStatus().catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      code: 'OPENVPN_NOT_RUNNING',
+      message: 'The instance is not running; apply it first.',
+      details: [{ message: 'Expected the host name or address clients reach the server at.' }, { message: 'unkeyed detail' }],
+    });
+  });
+
   it('uses same-origin cookies and the rotated CSRF token only for state changes', async () => {
     const fetchMock = fetchQueue(
       jsonResponse(200, session),

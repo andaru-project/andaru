@@ -113,6 +113,8 @@ export interface Applies {
 export interface ErrorDetail {
   path?: string;
   message: string;
+  key?: string;
+  params?: Record<string, string | number | boolean>;
 }
 
 export interface VersionInfo {
@@ -143,6 +145,8 @@ export interface Finding {
   code: string;
   path: string;
   message: string;
+  key?: string;
+  params?: Record<string, string | number | boolean>;
 }
 
 export interface Preview {

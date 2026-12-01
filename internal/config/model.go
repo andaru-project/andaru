@@ -37,6 +37,10 @@ func ParseVersion(s string) (Version, error) {
 type FieldError struct {
 	Path    string `json:"path"`
 	Message string `json:"message"`
+	// Key names the message in the web UI's catalog (engine.<key> in web/src/locales/en.json), and Params fill its
+	// placeholders; Message stays the English, for the CLI, logs and clients without the catalog.
+	Key    string         `json:"key,omitempty"`
+	Params map[string]any `json:"params,omitempty"`
 }
 type validationError []FieldError
 

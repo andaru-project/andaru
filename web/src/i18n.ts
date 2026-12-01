@@ -44,6 +44,28 @@ function own(catalog: Record<string, string> | undefined, key: string): string |
   return catalog && Object.hasOwn(catalog, key) ? catalog[key] : undefined;
 }
 
+/** EngineMessage is a message the engine sends: its English, and the catalog key and values to show it in the locale. */
+export interface EngineMessage {
+  message: string;
+  key?: string;
+  params?: Record<string, string | number | boolean>;
+}
+
+/**
+ * engineText is an engine message in the chosen locale: the catalog's engine.<key> filled from its params, or the
+ * English it came with when it carries no key the catalog knows, as an engine newer than this page may send.
+ */
+export function engineText(m: EngineMessage): string {
+  if (!m.key || own(catalogs.en, `engine.${m.key}`) === undefined) return m.message;
+  const args = Object.fromEntries(Object.entries(m.params ?? {}).map(([k, v]) => [k, typeof v === 'boolean' ? String(v) : v]));
+  return t(`engine.${m.key}`, args);
+}
+
+/** localized is an engine message with its text in the chosen locale. */
+export function localized<T extends EngineMessage>(m: T): T {
+  return { ...m, message: engineText(m) };
+}
+
 /**
  * t is the text of key in the chosen locale, its {name} placeholders filled from args. With a numeric count, it takes
  * the plural form key.one, key.few and so on that the locale's rules pick, falling back to key.other. A key missing

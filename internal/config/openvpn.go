@@ -88,7 +88,7 @@ func validateOpenVPN(d *declaration) []FieldError {
 	var out []FieldError
 	bad := func(path, msg string) {
 		if len(out) < 100 {
-			out = append(out, FieldError{path, msg})
+			out = append(out, FieldError{Path: path, Message: msg})
 		}
 	}
 	zones := map[string]bool{}
@@ -424,7 +424,7 @@ func checkOpenVPNSecrets(d *declaration, secrets secretDocument, written map[obj
 			v := secrets.Scopes["core"][s.ref.Secret].Value
 			// OpenVPN reads the password as the file's second line.
 			if !s.ref.Unresolved && (v == "" || strings.ContainsAny(v, "\r\n")) {
-				out = append(out, FieldError{fmt.Sprintf("/vpn/openvpn/%d%s", i, s.path), "Expected a non-empty secret on one line."})
+				out = append(out, FieldError{Path: fmt.Sprintf("/vpn/openvpn/%d%s", i, s.path), Message: "Expected a non-empty secret on one line."})
 			}
 		}
 	}
@@ -444,14 +444,14 @@ func unresolvedOpenVPN(d *declaration) []FieldError {
 		p := fmt.Sprintf("/vpn/openvpn/%d", i)
 		for _, s := range o.secrets() {
 			if s.ref.Unresolved {
-				out = append(out, FieldError{p + s.path, "Secret " + s.ref.Secret + " is unresolved; explicitly bind or set it before applying."})
+				out = append(out, FieldError{Path: p + s.path, Message: "Secret " + s.ref.Secret + " is unresolved; explicitly bind or set it before applying."})
 			}
 		}
 		if x := certs[o.CertID]; x != nil && x.KeyRef.Unresolved {
-			out = append(out, FieldError{p + "/certId", "The private key of certificate " + x.Name + " is unresolved; set it before applying."})
+			out = append(out, FieldError{Path: p + "/certId", Message: "The private key of certificate " + x.Name + " is unresolved; set it before applying."})
 		}
 		if j := slices.IndexFunc(d.PKI.TLSCryptKeys, func(k tlsCryptKey) bool { return k.ID == o.TLSCryptKeyID }); j >= 0 && d.PKI.TLSCryptKeys[j].KeyRef.Unresolved {
-			out = append(out, FieldError{p + "/tlsCryptKeyId", "The tls-crypt key " + d.PKI.TLSCryptKeys[j].Name + " is unresolved; set it before applying."})
+			out = append(out, FieldError{Path: p + "/tlsCryptKeyId", Message: "The tls-crypt key " + d.PKI.TLSCryptKeys[j].Name + " is unresolved; set it before applying."})
 		}
 	}
 	return out

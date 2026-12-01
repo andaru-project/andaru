@@ -23,7 +23,7 @@ func validateNAT(d *declaration) []FieldError {
 	proxies := proxied(d)
 	bad := func(path, msg string) {
 		if len(out) < 100 {
-			out = append(out, FieldError{path, msg})
+			out = append(out, FieldError{Path: path, Message: msg})
 		}
 	}
 	zones := map[string]bool{}

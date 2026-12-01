@@ -48,7 +48,7 @@ func validateUPnP(d *declaration) []FieldError {
 	var out []FieldError
 	bad := func(path, msg string) {
 		if len(out) < 100 {
-			out = append(out, FieldError{path, msg})
+			out = append(out, FieldError{Path: path, Message: msg})
 		}
 	}
 	u := d.UPnP

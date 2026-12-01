@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -397,8 +398,8 @@ func TestDNSNotAppliedFinding(t *testing.T) {
 	in := fixture(t, "static-dns")
 	in.Facts.ResolvedInCharge = false
 	result := render(t, in)
-	want := Finding{"warning", "DNS_NOT_APPLIED", "/segments/0/addressing/dns", "This host's /etc/resolv.conf is not managed by systemd-resolved, so these servers are saved but not used."}
-	if !slices.Equal(result.Findings, []Finding{want}) || !result.Realizable {
+	want := Finding{Severity: "warning", Code: "DNS_NOT_APPLIED", Path: "/segments/0/addressing/dns", Message: "This host's /etc/resolv.conf is not managed by systemd-resolved, so these servers are saved but not used."}
+	if !reflect.DeepEqual(result.Findings, []Finding{want}) || !result.Realizable {
 		t.Fatalf("findings = %+v, realizable = %v", result.Findings, result.Realizable)
 	}
 	if got := render(t, fixture(t, "static-dns")).Findings; len(got) != 0 {

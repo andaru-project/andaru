@@ -324,6 +324,9 @@ type apiFailure struct {
 	status        int
 	code, message string
 	details       []errorDetail
+	// key and params name message in the web UI's catalog, as errorBody's do.
+	key    string
+	params map[string]any
 }
 
 func (f *apiFailure) write(w http.ResponseWriter, r *http.Request) {
@@ -331,11 +334,18 @@ func (f *apiFailure) write(w http.ResponseWriter, r *http.Request) {
 	if details == nil {
 		details = []errorDetail{}
 	}
-	writeJSON(w, r, f.status, errorResponse{Error: errorBody{Code: f.code, Message: f.message, Details: details}})
+	writeJSON(w, r, f.status, errorResponse{Error: errorBody{Code: f.code, Message: f.message, Key: f.key, Params: f.params, Details: details}})
 }
 
 func invalidField(path, message string) *apiFailure {
-	return &apiFailure{status: http.StatusUnprocessableEntity, code: "VALIDATION_FAILED", message: "The request is not valid.", details: []errorDetail{{Path: path, Message: message}}}
+	return &apiFailure{status: http.StatusUnprocessableEntity, code: "VALIDATION_FAILED", message: "The request is not valid.", key: "common.requestInvalid", details: []errorDetail{{Path: path, Message: message}}}
+}
+
+// invalidKeyedField is invalidField with the field message's catalog key and the values its placeholders take.
+func invalidKeyedField(path, key, message string, params map[string]any) *apiFailure {
+	f := invalidField(path, message)
+	f.details[0].Key, f.details[0].Params = key, params
+	return f
 }
 
 func (a *pkiAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {

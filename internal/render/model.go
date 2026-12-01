@@ -17,26 +17,26 @@ type secretRef struct {
 }
 
 type link struct {
-	ID                 string   `json:"id"`
-	Kind               string   `json:"kind"`
-	MTU                int      `json:"mtu"`
-	Enabled            bool     `json:"enabled"`
-	PermanentMac       string   `json:"permanentMac"`
-	Parent             string   `json:"parent"`
-	VLANID             *int     `json:"vlanId"`
-	Members            []string `json:"members"`
-	Mode               string   `json:"mode"`
-	STP                *bool    `json:"stp"`
-	STPPriority        *int     `json:"stpPriority"`
-	ForwardDelay       *int     `json:"forwardDelay"`
-	HelloTime          *int     `json:"helloTime"`
-	MaxAge             *int     `json:"maxAge"`
-	MulticastSnooping  *bool    `json:"multicastSnooping"`
-	LACPRate           string   `json:"lacpRate"`
-	MIIMonitorMs       *int     `json:"miiMonitorMs"`
-	TransmitHashPolicy string   `json:"transmitHashPolicy"`
-	LLDP               string   `json:"lldp"`
-	EmitLLDP           string   `json:"emitLldp"`
+	ID                 string     `json:"id"`
+	Kind               string     `json:"kind"`
+	MTU                int        `json:"mtu"`
+	Enabled            bool       `json:"enabled"`
+	PermanentMac       string     `json:"permanentMac"`
+	Parent             string     `json:"parent"`
+	VLANID             *int       `json:"vlanId"`
+	Members            []string   `json:"members"`
+	Mode               string     `json:"mode"`
+	STP                *bool      `json:"stp"`
+	STPPriority        *int       `json:"stpPriority"`
+	ForwardDelay       *int       `json:"forwardDelay"`
+	HelloTime          *int       `json:"helloTime"`
+	MaxAge             *int       `json:"maxAge"`
+	MulticastSnooping  *bool      `json:"multicastSnooping"`
+	LACPRate           string     `json:"lacpRate"`
+	MIIMonitorMs       *int       `json:"miiMonitorMs"`
+	TransmitHashPolicy string     `json:"transmitHashPolicy"`
+	LLDP               string     `json:"lldp"`
+	EmitLLDP           string     `json:"emitLldp"`
 	Username           string     `json:"username"`
 	Password           *secretRef `json:"password"`
 	// Offloads holds only the offloads the operator set; the device default stands for the rest.
@@ -334,6 +334,9 @@ type Finding struct {
 	Code     string `json:"code"`
 	Path     string `json:"path"`
 	Message  string `json:"message"`
+	// Key and Params name the message in the web UI's catalog, as config.FieldError's do.
+	Key    string         `json:"key,omitempty"`
+	Params map[string]any `json:"params,omitempty"`
 }
 type Resolution struct {
 	Link      string `json:"link"`
