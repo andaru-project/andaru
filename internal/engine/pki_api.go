@@ -23,6 +23,7 @@ import (
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pki"
 	"github.com/andaru-project/andaru/internal/render"
 )
@@ -338,7 +339,19 @@ func (f *apiFailure) write(w http.ResponseWriter, r *http.Request) {
 }
 
 func invalidField(path, message string) *apiFailure {
-	return &apiFailure{status: http.StatusUnprocessableEntity, code: "VALIDATION_FAILED", message: "The request is not valid.", key: "common.requestInvalid", details: []errorDetail{{Path: path, Message: message}}}
+	return &apiFailure{status: http.StatusUnprocessableEntity, code: "VALIDATION_FAILED", message: "The request is not valid.", key: string(msg.RequestInvalid), details: []errorDetail{{Path: path, Message: message}}}
+}
+
+// invalidMessage is a refused request whose field at path carries m.
+func invalidMessage(path string, m *msg.Error) *apiFailure {
+	f := invalidField(path, m.Log)
+	f.details[0].Key, f.details[0].Params = string(m.Key), m.Params
+	return f
+}
+
+// failure is a refused request with m, answered with status and code.
+func failure(status int, code string, m *msg.Error) *apiFailure {
+	return &apiFailure{status: status, code: code, key: string(m.Key), message: m.Log, params: m.Params}
 }
 
 // invalidKeyedField is invalidField with the field message's catalog key and the values its placeholders take.

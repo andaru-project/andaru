@@ -1,0 +1,34 @@
+// Package msg is the engine's message for a user: a catalog key and its arguments, which the presentation layer turns
+// into text, and an English sentence for logs and operators.
+package msg
+
+// Key names a message in the presentation layer's catalog: engine.<key> in web/src/locales/en.json.
+type Key string
+
+// Keys shared by the engine's packages.
+const (
+	ActorRequired    Key = "common.actorRequired"
+	AuditUnavailable Key = "common.auditUnavailable"
+	MethodNotAllowed Key = "common.methodNotAllowed"
+	NotFound         Key = "common.notFound"
+	RequestInvalid   Key = "common.requestInvalid"
+)
+
+// Error is a message for the user: its key and arguments, and an English sentence for logs.
+type Error struct {
+	Key    Key
+	Params map[string]any // string, number or bool values: the catalog text's {placeholders}
+	Log    string         // English for logs, the CLI and operators; the web UI shows the catalog's text
+}
+
+func (e *Error) Error() string { return e.Log }
+
+// New is the message key, logged as log.
+func New(key Key, log string) *Error { return &Error{Key: key, Log: log} }
+
+// With is a copy of e with params filling its catalog text's placeholders.
+func (e *Error) With(params map[string]any) *Error {
+	c := *e
+	c.Params = params
+	return &c
+}

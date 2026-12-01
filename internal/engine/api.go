@@ -14,6 +14,7 @@ import (
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/render"
 )
 
@@ -349,6 +350,12 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 
 func writeError(w http.ResponseWriter, r *http.Request, status int, code, message string) {
 	writeJSON(w, r, status, errorResponse{Error: errorBody{Code: code, Message: message, Details: []errorDetail{}}})
+}
+
+// writeMessage writes m as the response's error: code for clients to branch on, m's key and params for the UI, and its
+// Log as the English message.
+func writeMessage(w http.ResponseWriter, r *http.Request, status int, code string, m *msg.Error) {
+	writeJSON(w, r, status, errorResponse{Error: errorBody{Code: code, Message: m.Log, Key: string(m.Key), Params: m.Params, Details: []errorDetail{}}})
 }
 
 // writeKeyedError is writeError with the message's catalog key, engine.<key> in web/src/locales/en.json, and the
