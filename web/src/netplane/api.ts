@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { ApiError } from '../api';
-import { engineText, t, type EngineMessage } from '../i18n';
+import { engineText, localized, t, type EngineMessage } from '../i18n';
 import { apiBasePath } from './routing';
 
 export interface SensorReading {
@@ -362,7 +362,7 @@ export interface VLANFlowVLAN {
   clients: number;
 }
 
-export interface VLANFlowFinding {
+export interface VLANFlowFinding extends EngineMessage {
   kind: FindingKind;
   severity: 'crit' | 'warn';
   vlans: number[];
@@ -371,7 +371,6 @@ export interface VLANFlowFinding {
   link: string;
   peer_id: string;
   peer_link: string;
-  message: string;
   stranded: string[];
 }
 
@@ -599,7 +598,10 @@ export const api = {
   getState: (opts?: FetchOptions) => fetchJSON<NetworkState>('/state', undefined, opts),
   getDevice: (id: string, opts?: FetchOptions) => fetchJSON<DeviceDetail>(`/devices/${encodeURIComponent(id)}`, undefined, opts),
   getTopology: (opts?: FetchOptions) => fetchJSON<TopologyGraph>('/topology', undefined, opts),
-  getVLANFlow: (opts?: FetchOptions) => fetchJSON<VLANFlow>('/vlans/flow', undefined, opts),
+  getVLANFlow: async (opts?: FetchOptions) => {
+    const flow = await fetchJSON<VLANFlow>('/vlans/flow', undefined, opts);
+    return { ...flow, findings: flow.findings.map(localized) };
+  },
   listTargets: (opts?: FetchOptions) => fetchJSON<{ items: TargetConfig[] }>('/targets', undefined, opts).then((r) => r.items),
   pollTarget: (id: string) => fetchJSON<unknown>(`/targets/${encodeURIComponent(id)}/poll`, { method: 'POST' }),
   listDiagnostics: (limit = 30, opts?: FetchOptions) =>
