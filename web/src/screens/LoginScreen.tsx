@@ -56,9 +56,8 @@ export function LoginScreen({ setupRequired, notice, onLogin }: LoginScreenProps
   }
 
   return (
-    <SignInCard title="Andaru" description={t('login.description')} notice={notice} error={error} busy={busy} onSubmit={submit}>
-      {/* First, so that the reload a pick makes loses nothing typed. */}
-      <LanguageSelect disabled={busy} onChange={(tag) => chooseLocale(tag)} />
+    <SignInCard title="Andaru" description={t('login.description')} notice={notice} error={error} busy={busy} onSubmit={submit}
+      corner={<LanguageSelect compact disabled={busy} onChange={(tag) => chooseLocale(tag)} />}>
       <TextInput
         autoComplete="username"
         autoFocus
