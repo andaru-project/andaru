@@ -30,7 +30,7 @@ import {
   type AddonPropertyDraft,
 } from '../addons';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
-import { t } from '../i18n';
+import { engineText, t } from '../i18n';
 import { formatSafeModeReasons } from './SystemWidget';
 import { AddonPropertyForm } from './AddonPropertyForm';
 import { buildPortsPayload, initialPortDrafts, listenChoices, portErrorPointer, withoutRow, type PortChoiceGroup, type PortDraft } from '../addonPorts';
@@ -376,7 +376,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     if (webui.originConflict) {
       return {
         suppressed: true,
-        reason: webui.conflictReason || t('addons.detail.webui.originConflict'),
+        reason: webui.conflict ? engineText(webui.conflict) : t('addons.detail.webui.originConflict'),
         title,
         url: null,
       };

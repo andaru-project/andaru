@@ -62,6 +62,9 @@ const (
 	addonsStopFailed                msg.Key = "api.addons.stopFailed"
 	addonsUnstageFailed             msg.Key = "api.addons.unstageFailed"
 	addonsUpdateStale               msg.Key = "api.addons.updateStale"
+	addonsWebUIHostnameInvalid      msg.Key = "api.addons.webuiHostnameInvalid"
+	addonsWebUIManagementHost       msg.Key = "api.addons.webuiManagementHost"
+	addonsWebUIURLInvalid           msg.Key = "api.addons.webuiURLInvalid"
 )
 
 const (
@@ -174,7 +177,19 @@ type addonWebUIView struct {
 	Hostname       string     `json:"hostname,omitempty"`
 	URL            string     `json:"url,omitempty"`
 	OriginConflict bool       `json:"originConflict"`
-	ConflictReason string     `json:"conflictReason,omitempty"`
+	// Conflict says why the link is hidden, when OriginConflict is set.
+	Conflict *engineMessage `json:"conflict,omitempty"`
+}
+
+// engineMessage is a message the web UI shows: its catalog key and params, and the English, for any other client.
+type engineMessage struct {
+	Message string         `json:"message"`
+	Key     string         `json:"key"`
+	Params  map[string]any `json:"params,omitempty"`
+}
+
+func newEngineMessage(m *msg.Error) *engineMessage {
+	return &engineMessage{Message: m.Log, Key: string(m.Key), Params: m.Params}
 }
 
 type addonSummary struct {
@@ -677,12 +692,12 @@ func (a *addonsAPI) buildWebUI(m *addon.Manifest, saved addonSavedEntry, install
 	view.Hostname = hostname
 	if !addon.ValidHostname(hostname) {
 		view.OriginConflict = true
-		view.ConflictReason = "Configured WebUI hostname is invalid and was suppressed."
+		view.Conflict = newEngineMessage(msg.New(addonsWebUIHostnameInvalid, "Configured WebUI hostname is invalid and was suppressed."))
 		return view
 	}
 	if config.MatchesManagementOrigin(a.origins, snapRaw, hostname) {
 		view.OriginConflict = true
-		view.ConflictReason = "Configured WebUI hostname matches an Andaru management host and was suppressed to protect your session."
+		view.Conflict = newEngineMessage(msg.New(addonsWebUIManagementHost, "Configured WebUI hostname matches an Andaru management host and was suppressed to protect your session."))
 		return view
 	}
 	idx := slices.IndexFunc(m.Endpoints, func(ep addon.EndpointSpec) bool { return ep.Name == m.WebUI.Endpoint })
@@ -705,12 +720,12 @@ func (a *addonsAPI) buildWebUI(m *addon.Manifest, saved addonSavedEntry, install
 	parsed, err := url.Parse(assembled)
 	if err != nil || parsed.User != nil || parsed.Hostname() == "" {
 		view.OriginConflict = true
-		view.ConflictReason = "Configured WebUI URL is invalid and was suppressed."
+		view.Conflict = newEngineMessage(msg.New(addonsWebUIURLInvalid, "Configured WebUI URL is invalid and was suppressed."))
 		return view
 	}
 	if config.MatchesManagementOrigin(a.origins, snapRaw, parsed.Hostname()) {
 		view.OriginConflict = true
-		view.ConflictReason = "Configured WebUI hostname matches an Andaru management host and was suppressed to protect your session."
+		view.Conflict = newEngineMessage(msg.New(addonsWebUIManagementHost, "Configured WebUI hostname matches an Andaru management host and was suppressed to protect your session."))
 		return view
 	}
 	view.URL = parsed.String()

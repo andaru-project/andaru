@@ -206,7 +206,7 @@ it('suppresses WebUI link on server multi-origin conflict', async () => {
       path: '/app',
       hostname: 'admin.corp',
       originConflict: true,
-      conflictReason: 'Configured hostname matches a configured Andaru management origin.',
+      conflict: { message: 'Configured WebUI hostname matches an Andaru management host and was suppressed to protect your session.', key: 'api.addons.webuiManagementHost' },
     },
   });
 
@@ -234,6 +234,8 @@ it('suppresses WebUI link on server multi-origin conflict', async () => {
   );
 
   expect(await screen.findByText('Separate origin required')).toBeInTheDocument();
+  // The engine's reason, from the catalog by its key, not its English.
+  expect(screen.getByText(/is an Andaru management host, so its link is hidden/)).toBeInTheDocument();
   expect(screen.queryByRole('link', { name: /Open Sample Admin/ })).not.toBeInTheDocument();
 });
 
