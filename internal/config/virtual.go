@@ -454,7 +454,7 @@ func vipStillTargeted(old, d *declaration, input Changes) *Fault {
 		}
 		for j, op := range input.Operations {
 			if op.Collection == "virtualAddresses" && op.ID == v.ID {
-				f := fault("VALIDATION_FAILED", "", "")
+				f := plainFault("VALIDATION_FAILED", "", "")
 				f.Details = []FieldError{{Path: input.path(j, "/id", false), Message: fmt.Sprintf("Port forward %q targets this address; change or delete it first.", d.NAT.PortForwards[i].Name)}}
 				return f
 			}

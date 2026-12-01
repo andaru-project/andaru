@@ -78,7 +78,7 @@ func restoreRequests(decoded decodedBackup) []objectKey {
 // the head's own again.
 func heldRestore(current *savedState, decoded decodedBackup) error {
 	if decoded.needsDecisions {
-		return fault("VALIDATION_FAILED", "/configuration", "This backup needs decisions to read in this Andaru, and restoring such a backup is not offered yet.")
+		return fault("VALIDATION_FAILED", "/configuration", "config.restore.needsDecisions", "This backup needs decisions to read in this Andaru, and restoring such a backup is not offered yet.", nil)
 	}
 	if decoded.configuration == nil && len(current.questions) > 0 {
 		return ErrUpgradePending
@@ -111,10 +111,10 @@ func (s *Store) PreviewRestore(ctx context.Context, input RestoreDocuments) (res
 func (s *Store) prepareRestore(ctx context.Context, actor authz.Actor, expected Version, decoded decodedBackup) (*pendingSave, RestorePreview, error) {
 	var empty RestorePreview
 	if expected == "" {
-		return nil, empty, fault("PRECONDITION_REQUIRED", "/expectedSavedVersion", "Expected saved version is required.")
+		return nil, empty, fault("PRECONDITION_REQUIRED", "/expectedSavedVersion", "config.upgrade.savedVersionRequired", "Expected saved version is required.", nil)
 	}
 	if _, err := ParseVersion(string(expected)); err != nil {
-		return nil, empty, fault("INVALID_REQUEST", "/expectedSavedVersion", "Invalid saved version.")
+		return nil, empty, fault("INVALID_REQUEST", "/expectedSavedVersion", "config.changes.savedVersionInvalid", "Invalid saved version.", nil)
 	}
 	if decoded.needsDecisions {
 		return nil, empty, heldRestore(&savedState{}, decoded) // said before a stale version is
@@ -130,7 +130,7 @@ func (s *Store) prepareRestore(ctx context.Context, actor authz.Actor, expected 
 		}
 	}()
 	if current.Version != expected {
-		return nil, empty, fault("PRECONDITION_FAILED", "/expectedSavedVersion", "The saved configuration changed since restore was previewed.")
+		return nil, empty, fault("PRECONDITION_FAILED", "/expectedSavedVersion", "config.restore.changedSincePreview", "The saved configuration changed since restore was previewed.", nil)
 	}
 	if err = heldRestore(&current, decoded); err != nil {
 		return nil, empty, err
@@ -140,7 +140,7 @@ func (s *Store) prepareRestore(ctx context.Context, actor authz.Actor, expected 
 		return nil, empty, err
 	}
 	if len(preview.BlockingSecrets) != 0 {
-		return nil, empty, fault("VALIDATION_FAILED", "/configurationSecrets", "Restoration would leave bound references without their secret, or holding a secret of another kind (a link's password, a channel's notification secret); edit or rename the references, or select a paired restore.")
+		return nil, empty, fault("VALIDATION_FAILED", "/configurationSecrets", "config.restore.secretsUnbound", "Restoration would leave bound references without their secret, or holding a secret of another kind (a link's password, a channel's notification secret); edit or rename the references, or select a paired restore.", nil)
 	}
 	if ctx.Err() != nil {
 		return nil, empty, unavailable()

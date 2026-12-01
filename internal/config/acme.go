@@ -464,26 +464,26 @@ func acmeCertificateChanges(state *savedState, orderID, certID, accountID, certP
 	var changes Changes
 	info, _, err := pki.Inspect([]byte(certPEM))
 	if err != nil {
-		return changes, fault("VALIDATION_FAILED", "/certPem", "Expected one PEM certificate.")
+		return changes, fault("VALIDATION_FAILED", "/certPem", "config.acme.onePemCertificate", "Expected one PEM certificate.", nil)
 	}
 	d := &state.Config
 	i := slices.IndexFunc(d.ACME.Orders, func(o acmeOrder) bool { return o.ID == orderID })
 	if i < 0 {
-		return changes, fault("NOT_FOUND", "", "Object does not exist.")
+		return changes, fault("NOT_FOUND", "", "config.changes.objectNotFound", "Object does not exist.", nil)
 	}
 	order := d.ACME.Orders[i]
 	if accountID != "" && order.AccountID != accountID {
-		return changes, fault("VALIDATION_FAILED", "/accountId", "The order's account changed while the certificate was being issued.")
+		return changes, fault("VALIDATION_FAILED", "/accountId", "config.acme.orderAccountChanged", "The order's account changed while the certificate was being issued.", nil)
 	}
 	if order.KeyAlgorithm != "" && info.KeyAlgorithm != order.KeyAlgorithm {
-		return changes, fault("VALIDATION_FAILED", "/keyAlgorithm", "The order's key algorithm changed while the certificate was being issued.")
+		return changes, fault("VALIDATION_FAILED", "/keyAlgorithm", "config.acme.orderKeyAlgorithmChanged", "The order's key algorithm changed while the certificate was being issued.", nil)
 	}
 	wantDomains := slices.Clone(order.Domains)
 	gotDomains := slices.Clone(info.SANs)
 	slices.Sort(wantDomains)
 	slices.Sort(gotDomains)
 	if !slices.Equal(gotDomains, wantDomains) {
-		return changes, fault("VALIDATION_FAILED", "/domains", "The order's domains changed while the certificate was being issued.")
+		return changes, fault("VALIDATION_FAILED", "/domains", "config.acme.orderDomainsChanged", "The order's domains changed while the certificate was being issued.", nil)
 	}
 	head := state.Version
 	changes.ExpectedSavedVersion = &head
@@ -500,7 +500,7 @@ func acmeCertificateChanges(state *savedState, orderID, certID, accountID, certP
 	} else {
 		c := certificateIndex(d)[certID]
 		if order.CertificateID != certID || c == nil {
-			return changes, fault("PRECONDITION_FAILED", "/certificateId", "The order renews another certificate.")
+			return changes, fault("PRECONDITION_FAILED", "/certificateId", "config.acme.orderRenewsAnother", "The order renews another certificate.", nil)
 		}
 		value["name"] = c.Name
 		if c.Description != "" {
