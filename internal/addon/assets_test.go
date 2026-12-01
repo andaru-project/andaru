@@ -131,6 +131,9 @@ func TestLoadCatalogI18n(t *testing.T) {
 		if got, err := m.Message("messages.short", map[string]string{"name": "web", "min": "3"}); err != nil || got != "web is shorter than 3" {
 			t.Fatalf("message = %q, %v", got, err)
 		}
+		if _, err := m.Message("messages.short", map[string]string{"name": strings.Repeat("x", 70<<10), "min": "3"}); err == nil {
+			t.Fatal("a message past its bound was resolved")
+		}
 	})
 
 	t.Run("resolves to English", func(t *testing.T) {

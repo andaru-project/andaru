@@ -275,19 +275,31 @@ func (m *Manifest) Message(key string, args map[string]string) (string, error) {
 		return "", fmt.Errorf("message %q is not in %s/%s.json", key, i18nDir, DefaultLocale)
 	}
 	var missing string
+	// A placeholder repeated with a long argument could grow the text without end: count before writing.
+	size, over := len(text), false
 	out := placeholder.ReplaceAllStringFunc(text, func(p string) string {
 		name := p[1 : len(p)-1]
 		v, ok := args[name]
 		if !ok {
 			missing = name
 		}
+		if size += len(v); size > maxMessage {
+			over = true
+			return ""
+		}
 		return v
 	})
-	if missing != "" {
+	switch {
+	case missing != "":
 		return "", fmt.Errorf("message %q has no argument %q", key, missing)
+	case over:
+		return "", fmt.Errorf("message %q is longer than %d bytes with its arguments", key, maxMessage)
 	}
 	return out, nil
 }
+
+// maxMessage bounds a message with its arguments: a finding is a sentence, not a file.
+const maxMessage = 64 << 10
 
 // eachText calls fn on every Text reachable from v, which must be addressable.
 func eachText(v reflect.Value, fn func(*Text)) {

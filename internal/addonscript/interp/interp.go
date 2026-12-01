@@ -368,6 +368,9 @@ func check(a addonscript.Answer) error {
 	}
 	for _, e := range a.Errors {
 		texts = append(texts, e.Path, e.Message)
+		for name, v := range e.Args {
+			texts = append(texts, name, v)
+		}
 	}
 	for _, x := range a.Actions {
 		texts = append(texts, x.Action, x.Name, x.Data, x.Contains, x.Message)

@@ -80,6 +80,8 @@ func TestRefusals(t *testing.T) {
 		"control in path":    {addonscript.JobRender, `def render(ctx): return {"errors": [{"path": "/a\nb", "message": {"i18n": "messages.m"}}]}`, "JSON Pointer"},
 		"bad escape":         {addonscript.JobRender, `def render(ctx): return {"errors": [{"path": "/a~2", "message": {"i18n": "messages.m"}}]}`, "JSON Pointer"},
 		"not UTF-8":          {addonscript.JobRender, `def render(ctx): return {"files": {"a": "é"[:1]}}`, "not UTF-8"},
+		"argument not UTF-8": {addonscript.JobRender, `def render(ctx): return {"errors": [{"path": "/a", "message": {"i18n": "messages.m", "args": {"v": "é"[:1]}}}]}`, "not UTF-8"},
+		"arguments count":    {addonscript.JobRender, `def render(ctx): return {"errors": [{"path": "/a", "message": {"i18n": "messages.m", "args": {"v": "x" * (17 << 20)}}}]}`, "more than"},
 		"restarts count":     {addonscript.JobReload, `def reload(ctx): return [restart()] * 300000`, "more than"},
 		"forged action":      {addonscript.JobReload, `def reload(ctx): return [{"action": "socket"}]`, "not an action"},
 		"fail":               {addonscript.JobReload, `def reload(ctx): fail("broken")`, "broken"},
