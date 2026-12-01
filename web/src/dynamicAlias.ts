@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { plural } from './format';
+import { t } from './i18n';
 import { isDynamicAddressAlias, type AliasSearchItem } from './types';
 
 export const minAliasRefreshSeconds = 60;
@@ -17,34 +17,32 @@ export function isInsecureHttpUrl(raw: string): boolean {
   return /^http:\/\//i.test(raw.trim());
 }
 
-const invalidAliasUrlMsg = 'Expected an https:// or http:// URL with a host, a valid port if any, no credentials, and no spaces or invisible characters.';
-
 // Matches internal/config.aliasURL: https or http, non-empty host, optional port 1..65535, no userinfo/whitespace/control/format chars.
 export function validateAliasUrl(raw: string): string | undefined {
   const trimmed = raw.trim();
-  if (!trimmed) return 'Enter a URL.';
-  if (trimmed.length > urlCharLimit) return `URL must be ${urlCharLimit} characters or fewer.`;
-  if (controlOrFormatChars.test(trimmed) || /\s/.test(trimmed)) return invalidAliasUrlMsg;
+  if (!trimmed) return t('aliases.url.required');
+  if (trimmed.length > urlCharLimit) return t('aliases.url.tooLong', { limit: urlCharLimit });
+  if (controlOrFormatChars.test(trimmed) || /\s/.test(trimmed)) return t('aliases.url.invalid');
   const match = /^https?:\/\/([^/?#\\@]+)(?:[/?#].*)?$/i.exec(trimmed);
   if (!match || match[1].endsWith(':') || /%(?![0-9a-fA-F]{2})/.test(trimmed)) {
-    return invalidAliasUrlMsg;
+    return t('aliases.url.invalid');
   }
   const authority = match[1];
   const portMatch = authority.startsWith('[')
     ? /^\[[^\]]+\](?::(\d+))?$/.exec(authority)
     : /^[^:]+(?::(\d+))?$/.exec(authority);
-  if (!portMatch) return invalidAliasUrlMsg;
+  if (!portMatch) return t('aliases.url.invalid');
   if (portMatch[1] !== undefined) {
     const port = Number(portMatch[1]);
-    if (port < 1 || port > 65535) return invalidAliasUrlMsg;
+    if (port < 1 || port > 65535) return t('aliases.url.invalid');
   }
   try {
     const parsed = new URL(trimmed);
     if (!parsed.hostname || /^\.+$/.test(parsed.hostname) || parsed.hostname.includes('..')) {
-      return invalidAliasUrlMsg;
+      return t('aliases.url.invalid');
     }
   } catch {
-    return invalidAliasUrlMsg;
+    return t('aliases.url.invalid');
   }
   return undefined;
 }
@@ -59,15 +57,15 @@ function isNumericResolverLabel(label: string): boolean {
 // and last label is not a decimal or 0x-prefixed hex integer (such as 127.1 or 0x7f.1).
 export function validateAliasHostname(raw: string): string | undefined {
   const trimmed = raw.trim();
-  if (!trimmed) return 'Expected a host name, such as vpn.example.com, not an address.';
-  if (trimmed.length > hostnameCharLimit) return `Host name must be ${hostnameCharLimit} characters or fewer.`;
+  if (!trimmed) return t('aliases.hostname.invalid');
+  if (trimmed.length > hostnameCharLimit) return t('aliases.hostname.tooLong', { limit: hostnameCharLimit });
   const lower = trimmed.toLowerCase();
   if (!dnsHostnamePattern.test(lower)) {
-    return 'Expected a host name, such as vpn.example.com, not an address.';
+    return t('aliases.hostname.invalid');
   }
   const labels = lower.split('.');
   if (isNumericResolverLabel(labels[labels.length - 1])) {
-    return 'Expected a host name, such as vpn.example.com, not an address.';
+    return t('aliases.hostname.invalid');
   }
   return undefined;
 }
@@ -87,14 +85,14 @@ export function normalizeAliasHostnames(raw: string[]): string[] {
 
 export function validateAliasHostnames(raw: string[]): string | undefined {
   const trimmed = raw.map((item) => item.trim()).filter(Boolean);
-  if (trimmed.length === 0) return 'Enter at least one host name.';
-  if (trimmed.length > maxAliasHostnames) return `At most ${maxAliasHostnames} host names can be configured.`;
+  if (trimmed.length === 0) return t('aliases.hostnames.required');
+  if (trimmed.length > maxAliasHostnames) return t('aliases.hostnames.tooMany', { limit: maxAliasHostnames });
   const seen = new Set<string>();
   for (const name of trimmed) {
     const err = validateAliasHostname(name);
     if (err) return err;
     const key = name.toLowerCase();
-    if (seen.has(key)) return 'Each host name can only be listed once.';
+    if (seen.has(key)) return t('aliases.hostnames.duplicate');
     seen.add(key);
   }
   return undefined;
@@ -103,11 +101,11 @@ export function validateAliasHostnames(raw: string[]): string | undefined {
 export function validateAliasRefreshSeconds(raw: string): string | undefined {
   const trimmed = raw.trim();
   if (!trimmed || !/^\d+$/.test(trimmed)) {
-    return `Expected a refresh interval from ${minAliasRefreshSeconds} to ${maxAliasRefreshSeconds} seconds.`;
+    return t('aliases.refresh.invalid', { min: minAliasRefreshSeconds, max: maxAliasRefreshSeconds });
   }
   const value = Number(trimmed);
   if (value < minAliasRefreshSeconds || value > maxAliasRefreshSeconds) {
-    return `Expected a refresh interval from ${minAliasRefreshSeconds} to ${maxAliasRefreshSeconds} seconds.`;
+    return t('aliases.refresh.invalid', { min: minAliasRefreshSeconds, max: maxAliasRefreshSeconds });
   }
   return undefined;
 }
@@ -119,10 +117,10 @@ export function formatRefreshInterval(seconds: number): string {
   const minutes = Math.floor((seconds % 3600) / 60);
   const secs = seconds % 60;
   const parts: string[] = [];
-  if (days > 0) parts.push(plural(days, 'day'));
-  if (hours > 0) parts.push(plural(hours, 'hour'));
-  if (minutes > 0) parts.push(plural(minutes, 'minute'));
-  if (secs > 0 || parts.length === 0) parts.push(plural(secs, 'second'));
+  if (days > 0) parts.push(t('aliases.refresh.days', { count: days }));
+  if (hours > 0) parts.push(t('aliases.refresh.hours', { count: hours }));
+  if (minutes > 0) parts.push(t('aliases.refresh.minutes', { count: minutes }));
+  if (secs > 0 || parts.length === 0) parts.push(t('aliases.refresh.seconds', { count: secs }));
   return parts.join(' ');
 }
 

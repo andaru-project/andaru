@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { ApiError, apiErrorMessage, reportError, type ApiClient } from '../api';
 import { formatRefreshInterval, isInsecureHttpUrl } from '../dynamicAlias';
-import { formatAddressAlias, formatPortAlias, plural } from '../format';
+import { formatAddressAlias, formatPortAlias } from '../format';
+import { t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import { isDynamicAddressAlias, type AddressAlias, type AliasKinds, type DynamicAliasStatus, type PortAlias, type SavedObject, type Session, type Snapshot } from '../types';
 import { useResource } from '../useResource';
@@ -17,34 +18,28 @@ type Kind = keyof AliasKinds;
 // One row of the page: an alias of either kind, with the version that guards it.
 export type Row = { kind: 'addresses'; item: SavedObject<AddressAlias> } | { kind: 'ports'; item: SavedObject<PortAlias> };
 
-const kinds: Record<AddressAlias['kind'], string> = {
-  host: 'Host',
-  network: 'Network',
-  range: 'Range',
-  group: 'Address group',
-  url: 'URL list',
-  hostnames: 'Host names',
-};
-const kindLabel = (row: Row) => (row.kind === 'addresses' ? kinds[row.item.value.kind] : row.item.value.protocol === 'group' ? 'Port group' : 'Port');
-const formatEntryCount = (count: number) => (count === 1 ? '1 entry' : `${count} entries`);
+const kindLabel = (row: Row) => t(row.kind === 'addresses' ? `aliases.kind.${row.item.value.kind}` : row.item.value.protocol === 'group' ? 'aliases.kind.portGroup' : 'aliases.kind.port');
+const formatEntryCount = (count: number) => t('aliases.status.entries', { count });
 
 function DynamicStatus({ status, timeZone }: { status: DynamicAliasStatus; timeZone: string }) {
   const cleanError = (status.lastError ?? '').trim().replace(/\.+$/, '').trim();
   const hasFailure = Boolean(cleanError) || status.failures > 0;
   const summary = status.lastSuccess
-    ? `${formatEntryCount(status.entries)} · Last updated ${formatTimestamp(status.lastSuccess, timeZone)}`
+    ? t('aliases.status.updated', { entries: formatEntryCount(status.entries), time: formatTimestamp(status.lastSuccess, timeZone) })
     : status.lastAttempt
-      ? `${formatEntryCount(status.entries)} · ${hasFailure ? 'Last attempt' : 'Fetch requested'} ${formatTimestamp(status.lastAttempt, timeZone)} — matches nothing until its first fetch.`
-      : 'Not fetched yet — matches nothing until its first fetch.';
+      ? t(hasFailure ? 'aliases.status.attempted' : 'aliases.status.requested', { entries: formatEntryCount(status.entries), time: formatTimestamp(status.lastAttempt, timeZone) })
+      : t('aliases.status.notFetched');
 
   let failureLine = '';
   if (hasFailure) {
-    const whenFailed = status.lastSuccess && status.lastAttempt ? ` at ${formatTimestamp(status.lastAttempt, timeZone)}` : '';
-    const streak = status.failures > 0 ? ` (${plural(status.failures, 'failure')} in a row)` : '';
+    // Each part wraps the sentence so far, so a translation can order them as its language needs.
+    let failure = status.lastSuccess && status.lastAttempt
+      ? t('aliases.status.failedAt', { time: formatTimestamp(status.lastAttempt, timeZone) })
+      : t('aliases.status.failed');
+    if (status.failures > 0) failure = t('aliases.status.streak', { failure, count: status.failures });
     const punctuated = cleanError ? (/[!?]$/.test(cleanError) ? cleanError : `${cleanError}.`) : '';
-    const detail = punctuated ? `: ${punctuated}` : '.';
-    const kept = status.lastSuccess ? ' Keeping the last good list.' : '';
-    failureLine = `Last refresh failed${whenFailed}${streak}${detail}${kept}`;
+    failure = punctuated ? t('aliases.status.failedDetail', { failure, error: punctuated }) : t('aliases.status.failedEnd', { failure });
+    failureLine = status.lastSuccess ? t('aliases.status.kept', { failure }) : failure;
   }
 
   const nameEntries = Array.isArray(status.names) ? status.names : [];
@@ -61,7 +56,9 @@ function DynamicStatus({ status, timeZone }: { status: DynamicAliasStatus; timeZ
         <details>
           <summary>
             <Text component="span" size="xs" className={failedCount > 0 ? 'warning-text' : undefined}>
-              Resolved names ({resolvedCount}/{nameEntries.length}{failedCount > 0 ? `, ${plural(failedCount, 'error')}` : ''})
+              {failedCount > 0
+                ? t('aliases.status.resolvedErrors', { resolved: resolvedCount, total: nameEntries.length, count: failedCount })
+                : t('aliases.status.resolved', { resolved: resolvedCount, total: nameEntries.length })}
             </Text>
           </summary>
           <ul className="fixed-rules">
@@ -78,7 +75,7 @@ function DynamicStatus({ status, timeZone }: { status: DynamicAliasStatus; timeZ
                   {entryError && (
                     <span className="error-text">{addresses.length > 0 ? ` (${entryError})` : entryError}</span>
                   )}
-                  {addresses.length === 0 && !entryError && 'Not resolved yet'}
+                  {addresses.length === 0 && !entryError && t('aliases.status.notResolved')}
                   {entry.resolvedAt && (
                     <span className="tabular"> · {formatTimestamp(entry.resolvedAt, timeZone)}</span>
                   )}
@@ -98,16 +95,16 @@ function Holds({ row, names, status, timeZone }: { row: Row; names: Map<string, 
     const alias = row.item.value;
     if (alias.kind === 'host' && alias.address) return <Address value={alias.address} />;
     if (alias.kind === 'network' && alias.prefix) return <Address value={alias.prefix} />;
-    if (alias.kind === 'range' && alias.first && alias.last) return <Group gap={4} wrap="wrap"><Address value={alias.first} />{' '}<Text size="sm">to</Text>{' '}<Address value={alias.last} /></Group>;
+    if (alias.kind === 'range' && alias.first && alias.last) return <Group gap={4} wrap="wrap"><Address value={alias.first} />{' '}<Text size="sm">{t('aliases.holds.rangeTo')}</Text>{' '}<Address value={alias.last} /></Group>;
     if (alias.kind === 'url') {
       return (
         <Stack gap={2} align="flex-start">
           {alias.url && <Text size="sm" className="channel-target">{alias.url}</Text>}
           {alias.refreshSeconds !== undefined && (
-            <Text size="xs" c="dimmed">Refreshes every {formatRefreshInterval(alias.refreshSeconds)}</Text>
+            <Text size="xs" c="dimmed">{t('aliases.holds.refreshes', { interval: formatRefreshInterval(alias.refreshSeconds) })}</Text>
           )}
           {alias.url && isInsecureHttpUrl(alias.url) && (
-            <Text size="xs" className="warning-text">Not secure: anyone on the path can change the list.</Text>
+            <Text size="xs" className="warning-text">{t('aliases.holds.insecure')}</Text>
           )}
           {status && <DynamicStatus status={status} timeZone={timeZone} />}
         </Stack>
@@ -118,7 +115,7 @@ function Holds({ row, names, status, timeZone }: { row: Row; names: Map<string, 
         <Stack gap={2} align="flex-start">
           <Text size="sm" className="channel-target">{(alias.names ?? []).join(', ')}</Text>
           {alias.refreshSeconds !== undefined && (
-            <Text size="xs" c="dimmed">Refreshes every {formatRefreshInterval(alias.refreshSeconds)}</Text>
+            <Text size="xs" c="dimmed">{t('aliases.holds.refreshes', { interval: formatRefreshInterval(alias.refreshSeconds) })}</Text>
           )}
           {status && <DynamicStatus status={status} timeZone={timeZone} />}
         </Stack>
@@ -140,12 +137,12 @@ interface Usage { label: string; to?: string }
 function uses(id: string, rows: Row[], snapshot: Snapshot): Usage[] {
   const found: Usage[] = [];
   (snapshot.value.rules ?? []).forEach((rule, index) => {
-    if ([...rule.from.addresses, ...rule.to.addresses, ...rule.ports].includes(id)) found.push({ label: `Rule ${index + 1}, ${rule.name}`, to: '/firewall/rules' });
+    if ([...rule.from.addresses, ...rule.to.addresses, ...rule.ports].includes(id)) found.push({ label: t('aliases.use.rule', { position: index + 1, name: rule.name }), to: '/firewall/rules' });
   });
-  for (const row of rows) if (row.item.value.members?.includes(id)) found.push({ label: `Alias ${row.item.value.name}` });
-  if (snapshot.value.management?.allowedSources?.includes(id)) found.push({ label: 'The management segment\'s allowed sources', to: '/network/interfaces' });
-  for (const forward of snapshot.value.nat?.portForwards ?? []) if (forward.from?.includes(id) || forward.to?.address === id) found.push({ label: `Port forward ${forward.name}` });
-  for (const entry of snapshot.value.nat?.oneToOne ?? []) if (entry.destination?.includes(id)) found.push({ label: `One-to-one NAT ${entry.name}` });
+  for (const row of rows) if (row.item.value.members?.includes(id)) found.push({ label: t('aliases.use.alias', { name: row.item.value.name }) });
+  if (snapshot.value.management?.allowedSources?.includes(id)) found.push({ label: t('aliases.use.management'), to: '/network/interfaces' });
+  for (const forward of snapshot.value.nat?.portForwards ?? []) if (forward.from?.includes(id) || forward.to?.address === id) found.push({ label: t('aliases.use.portForward', { name: forward.name }) });
+  for (const entry of snapshot.value.nat?.oneToOne ?? []) if (entry.destination?.includes(id)) found.push({ label: t('aliases.use.oneToOne', { name: entry.name }) });
   return found;
 }
 
@@ -183,8 +180,8 @@ export function AliasesScreen({ api, session, onSaved, onSessionLost }: AliasesS
   const [reloadingStatus, setReloadingStatus] = useState(false);
   const [error, setError] = useState<{ title: string; message: string }>();
   const [notice, setNotice] = useState('');
-  const setAliasError = (message: string) => { setNotice(''); setError({ title: 'The aliases were not changed', message }); };
-  const setRefreshError = (message: string) => { setNotice(''); setError({ title: 'Could not refresh alias', message }); };
+  const setAliasError = (message: string) => { setNotice(''); setError({ title: t('aliases.notChanged'), message }); };
+  const setRefreshError = (message: string) => { setNotice(''); setError({ title: t('aliases.refreshFailed'), message }); };
   const actionInFlight = useRef(false);
   const reloadInFlight = useRef(false);
   const mounted = useRef(true);
@@ -209,10 +206,10 @@ export function AliasesScreen({ api, session, onSaved, onSessionLost }: AliasesS
           return;
         }
         if (!mounted.current) return;
-        if (requestError instanceof ApiError && requestError.status === 412) setAliasError('The alias was changed by someone else. The list now shows what is saved; nothing was deleted.');
+        if (requestError instanceof ApiError && requestError.status === 412) setAliasError(t('aliases.delete.conflict'));
         // Refused as in use: something began to name it after this page read the configuration.
-        else if (requestError instanceof ApiError && requestError.status === 422) setAliasError('Something began to name this alias, so it was not deleted. The list now shows what names it.');
-        else if (requestError instanceof ApiError && requestError.status === 404) setAliasError('The alias was already deleted by someone else.');
+        else if (requestError instanceof ApiError && requestError.status === 422) setAliasError(t('aliases.delete.inUse'));
+        else if (requestError instanceof ApiError && requestError.status === 404) setAliasError(t('aliases.delete.gone'));
         else reportError(requestError, onSessionLost, setAliasError);
       }
       if (!mounted.current) return;
@@ -235,7 +232,7 @@ export function AliasesScreen({ api, session, onSaved, onSessionLost }: AliasesS
     try {
       await api.refreshDynamicAlias(row.item.value.id);
       if (!mounted.current) return;
-      setNotice(`Refresh requested for ${row.item.value.name}. Its status updates once the fetch finishes.`);
+      setNotice(t('aliases.refresh.requested', { name: row.item.value.name }));
       await resource.reload();
     } catch (requestError) {
       if (requestError instanceof ApiError && requestError.status === 401) {
@@ -244,7 +241,7 @@ export function AliasesScreen({ api, session, onSaved, onSessionLost }: AliasesS
       }
       if (!mounted.current) return;
       if (requestError instanceof ApiError && requestError.status === 404) {
-        setRefreshError('This alias was deleted or is no longer fed from a URL or host names.');
+        setRefreshError(t('aliases.refresh.gone'));
         await resource.reload();
       } else {
         reportError(requestError, onSessionLost, setRefreshError);
@@ -275,24 +272,24 @@ export function AliasesScreen({ api, session, onSaved, onSessionLost }: AliasesS
   return (
     <Stack>
       <Group justify="space-between" align="flex-end">
-        <div><Title order={2}>Aliases</Title><Text c="dimmed">Names for addresses and for ports, which rules and NAT refer to. Change an alias and everything that names it follows.</Text></div>
+        <div><Title order={2}>{t('aliases.title')}</Title><Text c="dimmed">{t('aliases.intro')}</Text></div>
         {resource.data && (hasDynamic || canWrite) && (
           <Group gap="xs">
             {hasDynamic && (
-              <Button size="xs" variant="default" loading={reloadingStatus} disabled={actionBusy} onClick={() => void reloadStatus()}>Reload status</Button>
+              <Button size="xs" variant="default" loading={reloadingStatus} disabled={actionBusy} onClick={() => void reloadStatus()}>{t('aliases.reloadStatus')}</Button>
             )}
             {canWrite && (
               <>
-                <Button size="xs" onClick={() => setEditing('addresses')}>Add address alias</Button>
-                <Button size="xs" onClick={() => setEditing('ports')}>Add port alias</Button>
+                <Button size="xs" onClick={() => setEditing('addresses')}>{t('aliases.addAddresses')}</Button>
+                <Button size="xs" onClick={() => setEditing('ports')}>{t('aliases.addPorts')}</Button>
               </>
             )}
           </Group>
         )}
       </Group>
-      {error && <Alert color="red" role="alert" title={error.title} withCloseButton closeButtonLabel="Dismiss error" onClose={() => setError(undefined)}>{error.message}</Alert>}
-      {notice && <Alert color="blue" role="status" title="Refresh requested" withCloseButton closeButtonLabel="Dismiss refresh notice" onClose={() => setNotice('')}>{notice}</Alert>}
-      <Loaded resource={resource} what="aliases">
+      {error && <Alert color="red" role="alert" title={error.title} withCloseButton closeButtonLabel={t('aliases.dismissError')} onClose={() => setError(undefined)}>{error.message}</Alert>}
+      {notice && <Alert color="blue" role="status" title={t('aliases.refresh.requestedTitle')} withCloseButton closeButtonLabel={t('aliases.dismissNotice')} onClose={() => setNotice('')}>{notice}</Alert>}
+      <Loaded resource={resource} what={t('aliases.what')}>
         {({ addresses, ports, snapshot, statusById, statusError }) => {
           const rows: Row[] = [
             ...addresses.items.map((item): Row => ({ kind: 'addresses', item })),
@@ -316,23 +313,22 @@ export function AliasesScreen({ api, session, onSaved, onSessionLost }: AliasesS
           const shown = rows.filter((row) => (show === 'all' || row.kind === show) && matches(row));
           const usedBy = (row: Row) => uses(row.item.value.id, rows, snapshot);
           const blockers = deleting ? usedBy(deleting) : [];
-          const noun = (row: Row) => (row.kind === 'addresses' ? 'address alias' : 'port alias');
-          return (
+                    return (
             <Stack>
               {statusError && (
-                <Alert color="orange" role="alert" title="Dynamic alias status unavailable">{statusError}</Alert>
+                <Alert color="orange" role="alert" title={t('aliases.statusUnavailable')}>{statusError}</Alert>
               )}
               {rows.length > 0 && (
                 <Group align="flex-end" gap="sm">
-                  <TextInput className="grow" label="Filter aliases" placeholder="A name, address or port" value={filter} onChange={(event) => setFilter(event.currentTarget.value)} />
-                  <SegmentedControl aria-label="Kind of alias" value={show} onChange={(next) => setShow(next as typeof show)}
-                    data={[{ value: 'all', label: 'All' }, { value: 'addresses', label: 'Addresses' }, { value: 'ports', label: 'Ports' }]} />
+                  <TextInput className="grow" label={t('aliases.filter.label')} placeholder={t('aliases.filter.placeholder')} value={filter} onChange={(event) => setFilter(event.currentTarget.value)} />
+                  <SegmentedControl aria-label={t('aliases.filter.kind')} value={show} onChange={(next) => setShow(next as typeof show)}
+                    data={[{ value: 'all', label: t('aliases.filter.all') }, { value: 'addresses', label: t('aliases.filter.addresses') }, { value: 'ports', label: t('aliases.filter.ports') }]} />
                 </Group>
               )}
-              {shown.length === 0 ? <Alert role="status" title="No aliases">{rows.length === 0 ? 'None is saved yet. A rule can name zones without any; an alias is for naming hosts, networks and ports.' : words.length > 0 ? 'No alias matches the filter.' : 'None of this kind is saved.'}</Alert> : (
+              {shown.length === 0 ? <Alert role="status" title={t('aliases.empty.title')}>{t(rows.length === 0 ? 'aliases.empty.none' : words.length > 0 ? 'aliases.empty.noMatch' : 'aliases.empty.kind')}</Alert> : (
                 <ScrollArea>
                   <Table className="data-table aliases" verticalSpacing="xs">
-                    <Table.Thead><Table.Tr><Table.Th>Name</Table.Th><Table.Th>Kind</Table.Th><Table.Th>Holds</Table.Th><Table.Th>Used by</Table.Th>{canWrite && <Table.Th>Actions</Table.Th>}</Table.Tr></Table.Thead>
+                    <Table.Thead><Table.Tr><Table.Th>{t('aliases.column.name')}</Table.Th><Table.Th>{t('aliases.column.kind')}</Table.Th><Table.Th>{t('aliases.column.holds')}</Table.Th><Table.Th>{t('aliases.column.usedBy')}</Table.Th>{canWrite && <Table.Th>{t('common.actions')}</Table.Th>}</Table.Tr></Table.Thead>
                     <Table.Tbody>
                       {shown.map((row) => {
                         const alias = row.item.value;
@@ -341,22 +337,22 @@ export function AliasesScreen({ api, session, onSaved, onSessionLost }: AliasesS
                         const status = statusFor(row);
                         return (
                           <Table.Tr key={alias.id}>
-                            <Table.Td data-label="Name"><Text size="sm" fw={600}>{alias.name}</Text>{alias.description && <Text size="sm" c="dimmed">{alias.description}</Text>}</Table.Td>
-                            <Table.Td data-label="Kind"><Badge variant={row.kind === 'addresses' ? 'default' : 'light'} color="gray" className="alias">{kindLabel(row)}</Badge></Table.Td>
-                            <Table.Td data-label="Holds"><Holds row={row} names={names} status={status} timeZone={timeZone} /></Table.Td>
-                            <Table.Td data-label="Used by">
-                              {used.length === 0 ? <Text size="sm" c="dimmed">nothing</Text> : (
-                                <details><summary>{used.length === 1 ? '1 use' : `${used.length} uses`}</summary><ul className="fixed-rules">{used.map((use) => <li key={use.label}>{use.to ? <Anchor component={Link} to={use.to} size="sm">{use.label}</Anchor> : use.label}</li>)}</ul></details>
+                            <Table.Td data-label={t('aliases.column.name')}><Text size="sm" fw={600}>{alias.name}</Text>{alias.description && <Text size="sm" c="dimmed">{alias.description}</Text>}</Table.Td>
+                            <Table.Td data-label={t('aliases.column.kind')} data-column="kind"><Badge variant={row.kind === 'addresses' ? 'default' : 'light'} color="gray" className="alias">{kindLabel(row)}</Badge></Table.Td>
+                            <Table.Td data-label={t('aliases.column.holds')}><Holds row={row} names={names} status={status} timeZone={timeZone} /></Table.Td>
+                            <Table.Td data-label={t('aliases.column.usedBy')}>
+                              {used.length === 0 ? <Text size="sm" c="dimmed">{t('aliases.usedBy.nothing')}</Text> : (
+                                <details><summary>{t('aliases.usedBy.count', { count: used.length })}</summary><ul className="fixed-rules">{used.map((use) => <li key={use.label}>{use.to ? <Anchor component={Link} to={use.to} size="sm">{use.label}</Anchor> : use.label}</li>)}</ul></details>
                               )}
                             </Table.Td>
                             {canWrite && (
                               <Table.Td>
                                 <Group gap="xs" wrap="wrap">
                                   {dynamic && (
-                                    <Button size="compact-xs" variant="default" loading={refreshingId === alias.id} disabled={actionBusy} aria-label={`Refresh ${noun(row)} ${alias.name}`} onClick={() => void refresh(row)}>Refresh</Button>
+                                    <Button size="compact-xs" variant="default" loading={refreshingId === alias.id} disabled={actionBusy} aria-label={t(`aliases.row.refresh.${row.kind}`, { name: alias.name })} onClick={() => void refresh(row)}>{t('common.refresh')}</Button>
                                   )}
-                                  <Button size="compact-xs" variant="default" disabled={actionBusy} aria-label={`Edit ${noun(row)} ${alias.name}`} onClick={() => setEditing(row)}>Edit</Button>
-                                  <Button size="compact-xs" variant="subtle" color="red" disabled={actionBusy} aria-label={`Delete ${noun(row)} ${alias.name}`} onClick={() => setDeleting(row)}>Delete</Button>
+                                  <Button size="compact-xs" variant="default" disabled={actionBusy} aria-label={t(`aliases.row.edit.${row.kind}`, { name: alias.name })} onClick={() => setEditing(row)}>{t('common.edit')}</Button>
+                                  <Button size="compact-xs" variant="subtle" color="red" disabled={actionBusy} aria-label={t(`aliases.row.delete.${row.kind}`, { name: alias.name })} onClick={() => setDeleting(row)}>{t('common.delete')}</Button>
                                 </Group>
                               </Table.Td>
                             )}
@@ -386,19 +382,19 @@ export function AliasesScreen({ api, session, onSaved, onSessionLost }: AliasesS
                     await resource.reload();
                   }} />
               )}
-              <Modal opened={Boolean(deleting)} onClose={() => setDeleting(undefined)} title="Delete alias" centered lockScroll={false} closeButtonProps={{ 'aria-label': 'Close' }}>
+              <Modal opened={Boolean(deleting)} onClose={() => setDeleting(undefined)} title={t('aliases.delete.title')} centered lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close') }}>
                 {deleting && (blockers.length > 0 ? (
                   <Stack>
-                    <Text><strong>{deleting.item.value.name}</strong> cannot be deleted while these name it. Take it out of them first:</Text>
+                    <Text><strong>{deleting.item.value.name}</strong> {t('aliases.delete.blocked')}</Text>
                     <ul className="fixed-rules">{blockers.map((use) => <li key={use.label}>{use.to ? <Anchor component={Link} to={use.to} size="sm" onClick={() => setDeleting(undefined)}>{use.label}</Anchor> : use.label}</li>)}</ul>
-                    <Group justify="flex-end"><Button variant="default" onClick={() => setDeleting(undefined)}>Keep it</Button></Group>
+                    <Group justify="flex-end"><Button variant="default" onClick={() => setDeleting(undefined)}>{t('aliases.delete.keep')}</Button></Group>
                   </Stack>
                 ) : (
                   <Stack>
-                    <Text>Delete the alias <strong>{deleting.item.value.name}</strong>? Nothing names it.</Text>
+                    <Text>{t('aliases.delete.before')} <strong>{deleting.item.value.name}</strong>{t('aliases.delete.after')}</Text>
                     <Group justify="flex-end">
-                      <Button variant="default" onClick={() => setDeleting(undefined)}>Cancel</Button>
-                      <Button color="red" loading={busy} onClick={() => void remove(deleting)}>Delete alias</Button>
+                      <Button variant="default" onClick={() => setDeleting(undefined)}>{t('common.cancel')}</Button>
+                      <Button color="red" loading={busy} onClick={() => void remove(deleting)}>{t('aliases.delete.title')}</Button>
                     </Group>
                   </Stack>
                 ))}

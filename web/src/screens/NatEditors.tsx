@@ -2,6 +2,7 @@ import { Alert, Button, Drawer, Fieldset, Group, MultiSelect, SegmentedControl, 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { useDynamicAliasTracker } from '../dynamicAlias';
+import { t } from '../i18n';
 import {
   addressAliasesForFamily, checkOneToOne, checkPortForward, oneToOneDraftOf, oneToOneErrors, oneToOnePayload, portForwardDraftOf, portForwardErrors, portForwardPayload, type OneToOneDraft, type PortForwardDraft,
 } from '../natEdit';
@@ -19,7 +20,7 @@ interface Option {
 
 function withMissingOptions(options: Option[], selected: string[]): Option[] {
   const known = new Set(options.map((o) => o.value));
-  const missing = [...new Set(selected)].filter((id) => id && !known.has(id)).map((id) => ({ value: id, label: `${id} (missing)` }));
+  const missing = [...new Set(selected)].filter((id) => id && !known.has(id)).map((id) => ({ value: id, label: t('nat.editor.missing', { id }) }));
   return missing.length > 0 ? [...options, ...missing] : options;
 }
 
@@ -116,7 +117,7 @@ function withSelectedLabels(
 export function PortForwardEditor({ api, entry, snapshot, onClose, onSessionLost, onAbandoned, onSave }: PortForwardEditorProps) {
   const wanZone = snapshot.value.zones.find((z) => z.name.toLowerCase() === 'wan')?.id ?? snapshot.value.zones[0]?.id;
   const [draft, setDraft] = useState<PortForwardDraft>(() => portForwardDraftOf(entry, wanZone));
-  const { errors, failure, busy, failureRef, formRef, runSubmit } = useDrawerForm({ noun: 'port forward', onClose, onSessionLost, onAbandoned });
+  const { errors, failure, busy, failureRef, formRef, runSubmit } = useDrawerForm({ noun: t('nat.forward.noun'), onClose, onSessionLost, onAbandoned });
 
   const patch = (next: Partial<PortForwardDraft>) => setDraft((prev) => ({ ...prev, ...next }));
   const baseZones = snapshot.value.zones.map((z) => ({ value: z.id, label: z.name }));
@@ -140,19 +141,19 @@ export function PortForwardEditor({ api, entry, snapshot, onClose, onSessionLost
   }
 
   return (
-    <Drawer opened onClose={onClose} position="right" size="lg" title={entry ? `Edit port forward: ${entry.name}` : 'Add port forward'} lockScroll={false} closeButtonProps={{ 'aria-label': 'Close' }}>
+    <Drawer opened onClose={onClose} position="right" size="lg" title={entry ? t('nat.forward.editTitle', { name: entry.name }) : t('nat.forward.add')} lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close') }}>
       <form ref={formRef} onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert ref={failureRef} tabIndex={-1} color="red" role="alert" title="The port forward was not saved">{failure}</Alert>}
+          {failure && <Alert ref={failureRef} tabIndex={-1} color="red" role="alert" title={t('nat.forward.notSaved')}>{failure}</Alert>}
           <Fieldset variant="unstyled" disabled={busy}>
             <Stack>
-              <TextInput data-autofocus label="Name" maxLength={128} required value={draft.name} error={errors.get('name')} onChange={(e) => patch({ name: e.currentTarget.value })} />
-              <Textarea label="Description" maxLength={512} autosize minRows={2} value={draft.description} error={errors.get('description')} onChange={(e) => patch({ description: e.currentTarget.value })} />
+              <TextInput data-autofocus label={t('nat.column.name')} maxLength={128} required value={draft.name} error={errors.get('name')} onChange={(e) => patch({ name: e.currentTarget.value })} />
+              <Textarea label={t('common.description')} maxLength={512} autosize minRows={2} value={draft.description} error={errors.get('description')} onChange={(e) => patch({ description: e.currentTarget.value })} />
               <Group justify="space-between" align="center" wrap="wrap">
-                <Switch label="Enabled" checked={draft.enabled} onChange={(e) => patch({ enabled: e.currentTarget.checked })} />
+                <Switch label={t('nat.column.enabled')} checked={draft.enabled} onChange={(e) => patch({ enabled: e.currentTarget.checked })} />
                 <SegmentedControl
                   size="xs"
-                  aria-label="Address family"
+                  aria-label={t('nat.editor.family')}
                   value={draft.family}
                   onChange={(value) => {
                     const family = value as 'ipv4' | 'ipv6';
@@ -163,49 +164,49 @@ export function PortForwardEditor({ api, entry, snapshot, onClose, onSessionLost
                     });
                   }}
                   data={[
-                    { value: 'ipv4', label: 'IPv4' },
-                    { value: 'ipv6', label: 'IPv6' },
+                    { value: 'ipv4', label: t('common.family.ipv4') },
+                    { value: 'ipv6', label: t('common.family.ipv6') },
                   ]}
                 />
               </Group>
               {draft.family === 'ipv6' && (
-                <Text size="xs" c="dimmed">IPv6 port forwards redirect to this firewall itself (or its static/virtual IPv6 addresses) and do not support NAT reflection.</Text>
+                <Text size="xs" c="dimmed">{t('nat.forward.ipv6Note')}</Text>
               )}
 
-              <Fieldset legend="Match">
+              <Fieldset legend={t('nat.column.match')}>
                 <Stack gap="xs">
                   <MultiSelect
-                    label="Ingress zones"
-                    placeholder="Choose zones"
+                    label={t('nat.forward.ingressZones')}
+                    placeholder={t('nat.forward.chooseZones')}
                     required
                     searchable
                     data={zones}
                     value={draft.ingressZones}
                     error={errors.get('ingressZones')}
-                    renderOption={({ option }) => (option.label.endsWith(' (missing)') ? <Text size="sm" c="red">{option.label}</Text> : <ZonePill name={option.label} color={zoneColors.get(option.value)} />)}
+                    renderOption={({ option }) => (option.label === t('nat.editor.missing', { id: option.value }) ? <Text size="sm" c="red">{option.label}</Text> : <ZonePill name={option.label} color={zoneColors.get(option.value)} />)}
                     renderPill={(input) => <ZoneSelectionPill {...input} colors={zoneColors} />}
                     onChange={(ingressZones) => patch({ ingressZones })}
                   />
                   <Group align="flex-start" gap="xs" wrap="wrap">
                     <Stack gap={4}>
-                      <Text size="sm" fw={500}>Protocol</Text>
+                      <Text size="sm" fw={500}>{t('nat.forward.protocol')}</Text>
                       <SegmentedControl
                         size="xs"
-                        aria-label="Protocol"
+                        aria-label={t('nat.forward.protocol')}
                         value={draft.protocol}
                         onChange={(value) => patch({ protocol: value as PortForward['protocol'] })}
                         data={[
-                          { value: 'tcp', label: 'TCP' },
-                          { value: 'udp', label: 'UDP' },
-                          { value: 'tcp-udp', label: 'TCP/UDP' },
+                          { value: 'tcp', label: t('common.protocol.tcp') },
+                          { value: 'udp', label: t('common.protocol.udp') },
+                          { value: 'tcp-udp', label: t('common.protocol.tcpUdp') },
                         ]}
                       />
                     </Stack>
                     <TextInput
                       className="grow"
                       classNames={mono}
-                      label="Destination port(s)"
-                      placeholder="443 or 8000-8080"
+                      label={t('nat.forward.ports')}
+                      placeholder={t('nat.forward.ports.placeholder')}
                       maxLength={11}
                       required
                       value={draft.ports}
@@ -218,8 +219,8 @@ export function PortForwardEditor({ api, entry, snapshot, onClose, onSessionLost
                     aliasType="addresses"
                     family={draft.family}
                     excludeDynamic={draft.fromNegated}
-                    label="Source addresses (optional)"
-                    placeholder="Any source (alias or IP/CIDR)"
+                    label={t('nat.forward.sources')}
+                    placeholder={t('nat.forward.sources.placeholder')}
                     initialOptions={draft.fromNegated ? withSelectedLabels(staticAddresses, draft.from, addressById) : baseAddresses}
                     value={draft.from}
                     error={errors.get('from')}
@@ -230,18 +231,18 @@ export function PortForwardEditor({ api, entry, snapshot, onClose, onSessionLost
                   {draft.from.length > 0 && (
                     <Switch
                       size="xs"
-                      label="Invert source match (not these addresses)"
-                      description={fromHasDynamic ? 'URL and host-name aliases cannot be inverted yet.' : undefined}
+                      label={t('nat.forward.invertSource')}
+                      description={fromHasDynamic ? t('nat.editor.cannotInvert') : undefined}
                       checked={draft.fromNegated}
                       disabled={fromHasDynamic && !draft.fromNegated}
                       onChange={(e) => patch({ fromNegated: e.currentTarget.checked })}
                     />
                   )}
                   <Stack gap={4}>
-                    <Text size="sm" fw={500}>Destination address</Text>
+                    <Text size="sm" fw={500}>{t('nat.forward.destination')}</Text>
                     <SegmentedControl
                       size="xs"
-                      aria-label="Destination address mode"
+                      aria-label={t('nat.forward.destinationMode')}
                       value={draft.toKind}
                       onChange={(value) => {
                         const nextKind = value as 'self' | 'address';
@@ -253,8 +254,8 @@ export function PortForwardEditor({ api, entry, snapshot, onClose, onSessionLost
                         });
                       }}
                       data={[
-                        { value: 'self', label: 'This firewall' },
-                        { value: 'address', label: 'Address or alias' },
+                        { value: 'self', label: t('common.thisFirewall') },
+                        { value: 'address', label: t('nat.forward.addressOrAlias') },
                       ]}
                     />
                   </Stack>
@@ -264,8 +265,8 @@ export function PortForwardEditor({ api, entry, snapshot, onClose, onSessionLost
                       aliasType="addresses"
                       family={draft.family}
                       excludeDynamic={draft.toNegated}
-                      label="Destination address or alias"
-                      placeholder="Choose an alias or type IP/CIDR"
+                      label={t('nat.forward.destinationAlias')}
+                      placeholder={t('nat.forward.destinationAlias.placeholder')}
                       initialOptions={draft.toNegated ? withSelectedLabels(staticAddresses, draft.toAddress ? [draft.toAddress] : [], addressById) : baseAddresses}
                       value={draft.toAddress || null}
                       error={errors.get('to')}
@@ -276,8 +277,8 @@ export function PortForwardEditor({ api, entry, snapshot, onClose, onSessionLost
                   )}
                   <Switch
                     size="xs"
-                    label="Invert destination match (not this destination)"
-                    description={toIsDynamic ? 'URL and host-name aliases cannot be inverted yet.' : undefined}
+                    label={t('nat.forward.invertDestination')}
+                    description={toIsDynamic ? t('nat.editor.cannotInvert') : undefined}
                     checked={draft.toNegated}
                     disabled={toIsDynamic && !draft.toNegated}
                     onChange={(e) => {
@@ -292,33 +293,33 @@ export function PortForwardEditor({ api, entry, snapshot, onClose, onSessionLost
                 </Stack>
               </Fieldset>
 
-              <Fieldset legend="Translation">
+              <Fieldset legend={t('nat.forward.translation')}>
                 <Stack gap="xs">
                   <Switch
-                    label="No redirect (exclude matching traffic from later port forwards)"
+                    label={t('nat.forward.noRedirect.label')}
                     checked={draft.noRedirect}
                     onChange={(e) => patch({ noRedirect: e.currentTarget.checked })}
                   />
                   {!draft.noRedirect && (
                     <>
                       <Stack gap={4}>
-                        <Text size="sm" fw={500}>Redirect target</Text>
+                        <Text size="sm" fw={500}>{t('nat.forward.target')}</Text>
                         <SegmentedControl
                           size="xs"
-                          aria-label="Redirect target mode"
+                          aria-label={t('nat.forward.targetMode')}
                           value={draft.targetKind}
                           onChange={(value) => patch({ targetKind: value as 'address' | 'self' })}
                           data={[
-                            { value: 'address', label: 'IP address' },
-                            { value: 'self', label: 'This firewall' },
+                            { value: 'address', label: t('nat.forward.ipAddress') },
+                            { value: 'self', label: t('common.thisFirewall') },
                           ]}
                         />
                       </Stack>
                       {draft.targetKind === 'address' && (
                         <TextInput
                           classNames={mono}
-                          label={draft.family === 'ipv6' ? 'Firewall IPv6 target address' : 'Target IPv4 address'}
-                          placeholder={draft.family === 'ipv6' ? 'fd00:1::1' : '192.168.1.50'}
+                          label={t(draft.family === 'ipv6' ? 'nat.forward.targetIpv6' : 'nat.forward.targetIpv4')}
+                          placeholder={t(draft.family === 'ipv6' ? 'nat.forward.targetIpv6.placeholder' : 'nat.forward.targetIpv4.placeholder')}
                           required
                           value={draft.targetAddress}
                           error={errors.get('target')}
@@ -331,8 +332,8 @@ export function PortForwardEditor({ api, entry, snapshot, onClose, onSessionLost
                       <TextInput
                         w="12rem"
                         classNames={mono}
-                        label="Target port (optional)"
-                        description="Leave blank to keep the matched port(s)."
+                        label={t('nat.forward.targetPort')}
+                        description={t('nat.forward.targetPort.description')}
                         placeholder="8443"
                         inputMode="numeric"
                         value={draft.targetPort}
@@ -340,36 +341,36 @@ export function PortForwardEditor({ api, entry, snapshot, onClose, onSessionLost
                         onChange={(e) => patch({ targetPort: e.currentTarget.value })}
                       />
                       <Stack gap={4}>
-                        <Text size="sm" fw={500}>Firewall rule</Text>
+                        <Text size="sm" fw={500}>{t('nat.forward.filterRule')}</Text>
                         <SegmentedControl
                           size="xs"
-                          aria-label="Firewall rule"
+                          aria-label={t('nat.forward.filterRule')}
                           value={draft.filterRule}
                           onChange={(value) => patch({ filterRule: value as 'auto' | 'none' })}
                           data={[
-                            { value: 'auto', label: 'Auto-allow matched traffic' },
-                            { value: 'none', label: 'None (use Rules page)' },
+                            { value: 'auto', label: t('nat.forward.filterRule.auto') },
+                            { value: 'none', label: t('nat.forward.filterRule.none') },
                           ]}
                         />
                       </Stack>
                       {draft.family !== 'ipv6' && !draft.toNegated && (
                         <Switch
-                          label="NAT reflection (allow internal clients via the outside address)"
+                          label={t('nat.forward.reflection')}
                           checked={draft.reflection}
                           onChange={(e) => patch({ reflection: e.currentTarget.checked })}
                         />
                       )}
                     </>
                   )}
-                  <Switch label="Log matched packets" checked={draft.log} onChange={(e) => patch({ log: e.currentTarget.checked })} />
+                  <Switch label={t('nat.forward.log')} checked={draft.log} onChange={(e) => patch({ log: e.currentTarget.checked })} />
                 </Stack>
               </Fieldset>
             </Stack>
           </Fieldset>
 
           <Group justify="flex-end" gap="xs" className="drawer-actions">
-            <Button variant="default" disabled={busy} onClick={onClose}>Cancel</Button>
-            <Button type="submit" loading={busy}>{entry ? 'Save' : 'Add port forward'}</Button>
+            <Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
+            <Button type="submit" loading={busy}>{entry ? t('common.save') : t('nat.forward.add')}</Button>
           </Group>
         </Stack>
       </form>
@@ -390,7 +391,7 @@ interface OneToOneEditorProps {
 export function OneToOneEditor({ api, entry, snapshot, onClose, onSessionLost, onAbandoned, onSave }: OneToOneEditorProps) {
   const wanZone = snapshot.value.zones.find((z) => z.name.toLowerCase() === 'wan')?.id ?? snapshot.value.zones[0]?.id;
   const [draft, setDraft] = useState<OneToOneDraft>(() => oneToOneDraftOf(entry, wanZone));
-  const { errors, failure, busy, failureRef, formRef, runSubmit } = useDrawerForm({ noun: '1:1 NAT entry', onClose, onSessionLost, onAbandoned });
+  const { errors, failure, busy, failureRef, formRef, runSubmit } = useDrawerForm({ noun: t('nat.oneToOne.noun'), onClose, onSessionLost, onAbandoned });
 
   const patch = (next: Partial<OneToOneDraft>) => setDraft((prev) => ({ ...prev, ...next }));
   const baseZones = snapshot.value.zones.map((z) => ({ value: z.id, label: z.name }));
@@ -413,35 +414,35 @@ export function OneToOneEditor({ api, entry, snapshot, onClose, onSessionLost, o
   }
 
   return (
-    <Drawer opened onClose={onClose} position="right" size="lg" title={entry ? `Edit 1:1 NAT: ${entry.name}` : 'Add 1:1 NAT entry'} lockScroll={false} closeButtonProps={{ 'aria-label': 'Close' }}>
+    <Drawer opened onClose={onClose} position="right" size="lg" title={entry ? t('nat.oneToOne.editTitle', { name: entry.name }) : t('nat.oneToOne.addTitle')} lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close') }}>
       <form ref={formRef} onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert ref={failureRef} tabIndex={-1} color="red" role="alert" title="The 1:1 NAT entry was not saved">{failure}</Alert>}
+          {failure && <Alert ref={failureRef} tabIndex={-1} color="red" role="alert" title={t('nat.oneToOne.notSaved')}>{failure}</Alert>}
           <Fieldset variant="unstyled" disabled={busy}>
             <Stack>
-              <TextInput data-autofocus label="Name" maxLength={128} required value={draft.name} error={errors.get('name')} onChange={(e) => patch({ name: e.currentTarget.value })} />
-              <Textarea label="Description" maxLength={512} autosize minRows={2} value={draft.description} error={errors.get('description')} onChange={(e) => patch({ description: e.currentTarget.value })} />
-              <Switch label="Enabled" checked={draft.enabled} onChange={(e) => patch({ enabled: e.currentTarget.checked })} />
+              <TextInput data-autofocus label={t('nat.column.name')} maxLength={128} required value={draft.name} error={errors.get('name')} onChange={(e) => patch({ name: e.currentTarget.value })} />
+              <Textarea label={t('common.description')} maxLength={512} autosize minRows={2} value={draft.description} error={errors.get('description')} onChange={(e) => patch({ description: e.currentTarget.value })} />
+              <Switch label={t('nat.column.enabled')} checked={draft.enabled} onChange={(e) => patch({ enabled: e.currentTarget.checked })} />
               <Select
-                label="Zone"
-                placeholder="Choose a zone"
+                label={t('nat.column.zone')}
+                placeholder={t('nat.oneToOne.chooseZone')}
                 required
                 searchable
                 data={zones}
                 value={draft.zone || null}
                 error={errors.get('zone')}
-                renderOption={({ option }) => (option.label.endsWith(' (missing)') ? <Text size="sm" c="red">{option.label}</Text> : <ZonePill name={option.label} color={zoneColors.get(option.value)} />)}
+                renderOption={({ option }) => (option.label === t('nat.editor.missing', { id: option.value }) ? <Text size="sm" c="red">{option.label}</Text> : <ZonePill name={option.label} color={zoneColors.get(option.value)} />)}
                 onChange={(value) => patch({ zone: value ?? '' })}
               />
               <Switch
-                label="Exclude from 1:1 NAT (no binat)"
+                label={t('nat.oneToOne.noBinat.label')}
                 checked={draft.noBinat}
                 onChange={(e) => patch({ noBinat: e.currentTarget.checked })}
               />
               <TextInput
                 classNames={mono}
-                label="Internal IPv4 address or prefix"
-                placeholder="192.168.1.50 or 192.168.1.16/28"
+                label={t('nat.oneToOne.internal')}
+                placeholder={t('nat.oneToOne.internal.placeholder')}
                 maxLength={18}
                 required
                 value={draft.internal}
@@ -452,9 +453,9 @@ export function OneToOneEditor({ api, entry, snapshot, onClose, onSessionLost, o
                 <>
                   <TextInput
                     classNames={mono}
-                    label="External IPv4 address or prefix"
-                    description="Must have the same prefix length as the internal address or prefix."
-                    placeholder="203.0.113.50 or 203.0.113.16/28"
+                    label={t('nat.oneToOne.external')}
+                    description={t('nat.oneToOne.external.description')}
+                    placeholder={t('nat.oneToOne.external.placeholder')}
                     maxLength={18}
                     required
                     value={draft.external}
@@ -466,8 +467,8 @@ export function OneToOneEditor({ api, entry, snapshot, onClose, onSessionLost, o
                     aliasType="addresses"
                     family="ipv4"
                     excludeDynamic={draft.destinationNegated}
-                    label="Destination addresses (optional)"
-                    placeholder="Any destination (alias or IPv4/CIDR)"
+                    label={t('nat.oneToOne.destinations')}
+                    placeholder={t('nat.oneToOne.destinations.placeholder')}
                     initialOptions={draft.destinationNegated ? withSelectedLabels(staticAddresses, draft.destination, addressById) : baseAddresses}
                     value={draft.destination}
                     error={errors.get('destination')}
@@ -478,8 +479,8 @@ export function OneToOneEditor({ api, entry, snapshot, onClose, onSessionLost, o
                   {draft.destination.length > 0 && (
                     <Switch
                       size="xs"
-                      label="Invert destination match (not these addresses)"
-                      description={destHasDynamic ? 'URL and host-name aliases cannot be inverted yet.' : undefined}
+                      label={t('nat.oneToOne.invertDestination')}
+                      description={destHasDynamic ? t('nat.editor.cannotInvert') : undefined}
                       checked={draft.destinationNegated}
                       disabled={destHasDynamic && !draft.destinationNegated}
                       error={errors.get('destinationNegated')}
@@ -487,7 +488,7 @@ export function OneToOneEditor({ api, entry, snapshot, onClose, onSessionLost, o
                     />
                   )}
                   <Switch
-                    label="NAT reflection"
+                    label={t('nat.oneToOne.reflection')}
                     checked={draft.reflection}
                     onChange={(e) => patch({ reflection: e.currentTarget.checked })}
                   />
@@ -497,8 +498,8 @@ export function OneToOneEditor({ api, entry, snapshot, onClose, onSessionLost, o
           </Fieldset>
 
           <Group justify="flex-end" gap="xs" className="drawer-actions">
-            <Button variant="default" disabled={busy} onClick={onClose}>Cancel</Button>
-            <Button type="submit" loading={busy}>{entry ? 'Save' : 'Add 1:1 entry'}</Button>
+            <Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
+            <Button type="submit" loading={busy}>{entry ? t('common.save') : t('nat.oneToOne.add')}</Button>
           </Group>
         </Stack>
       </form>

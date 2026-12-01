@@ -2,6 +2,7 @@ import { Loader, MultiSelect, Select, Text, type ComboboxItem, type ComboboxPars
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { isAliasLiteral, parseAliasLiterals, type LiteralOption } from '../aliasLiteral';
 import { ApiClient, ApiError } from '../api';
+import { t } from '../i18n';
 import { isDynamicAddressAlias, type AliasKinds, type AliasSearchItem, type TextSegment } from '../types';
 
 export interface AliasOption {
@@ -45,9 +46,7 @@ function truncateCodePoints(text: string, maxChars: number): string {
 }
 
 function defaultNothingFound(aliasType: keyof AliasKinds): string {
-  return aliasType === 'addresses'
-    ? 'No matching alias. Enter an IPv4/IPv6 address, CIDR, or range.'
-    : 'No matching alias. Enter a port or protocol/port (e.g. 443, tcp/8080, icmp/echo-request).';
+  return t(`aliases.picker.nothingFound.${aliasType}`);
 }
 
 function Highlighted({ segments }: { segments: TextSegment[] }) {
@@ -66,7 +65,7 @@ function labelForValue(
   initialById: Map<string, string>,
   knownLabels: Record<string, string>,
 ): string {
-  return initialById.get(id) ?? knownLabels[id] ?? (isAliasLiteral(aliasType, id) ? id : `${id} (missing)`);
+  return initialById.get(id) ?? knownLabels[id] ?? (isAliasLiteral(aliasType, id) ? id : t('aliases.picker.missing', { id }));
 }
 
 function useAliasSearch({
@@ -235,7 +234,7 @@ function useAliasSearch({
         }
         setRemote({ query: trimmed, items: [] });
         setLoading(false);
-        setSearchError('Could not search aliases.');
+        setSearchError(t('aliases.picker.searchFailed'));
       });
     }, debounceMs);
   }
@@ -317,7 +316,7 @@ function useAliasSearch({
         </div>
       );
     }
-    if (option.label.endsWith(' (missing)')) {
+    if (option.label === t('aliases.picker.missing', { id: option.value })) {
       return <Text size="sm" className="error-text">{option.label}</Text>;
     }
     return option.label;
@@ -359,7 +358,7 @@ function useAliasSearch({
     }
   }
 
-  const emptyMessage = searchError || (loading ? 'Searching aliases…' : nothingFoundMessage);
+  const emptyMessage = searchError || (loading ? t('aliases.picker.searching') : nothingFoundMessage);
 
   return {
     data,
