@@ -604,6 +604,19 @@ it.each([
   }
 });
 
+it('lets someone who manages add-ons but cannot review an update download it', async () => {
+  const base = makeDetail();
+  fetchRoutes({
+    '/api/v1/addons/sample': makeDetail({
+      update: { manifestDigest: 'd'.repeat(64), version: '1.0.1', application: base.application, image: sampleDigest, imageTag: 'v2.0.0', staged: { present: false, staging: false, digest: sampleDigest }, manifest: base.manifest },
+    }),
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+  });
+  renderDetail(() => {}, ['addons.read', 'addons.manage']);
+  expect(await screen.findByRole('button', { name: 'Download update' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Review update' })).not.toBeInTheDocument();
+});
+
 it('shows no download state for an installed add-on already downloaded', async () => {
   const base = makeDetail();
   fetchRoutes({

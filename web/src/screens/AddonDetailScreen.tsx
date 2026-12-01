@@ -138,7 +138,9 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   const reviewing = reviewingUpdate && Boolean(update?.manifest);
   const manifest = reviewing ? update?.manifest : detail?.manifest;
 
-  useVisiblePoll(resource.refresh, 2_000, Boolean(detail?.staged.staging || detail?.update?.staged.staging));
+  // A download, or a unit between states, changes what the page offers: follow it until it settles.
+  const settling = ['activating', 'deactivating', 'reloading'].includes(detail?.runtime.activeState ?? '');
+  useVisiblePoll(resource.refresh, 2_000, Boolean(detail?.staged.staging || detail?.update?.staged.staging || settling));
 
   const [enabled, setEnabled] = useState(true);
   const [propDraft, setPropDraft] = useState<AddonPropertyDraft>(() => initialPropertyDraft([], undefined));
@@ -512,7 +514,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                         {!reviewing && canReadConfig && canWriteConfig && (
                           <Button size="xs" color="yellow" variant="light" onClick={() => setReviewingUpdate(true)}>Review update</Button>
                         )}
-                        {reviewing && canManage && !update.staged.present && (
+                        {/* Someone who cannot review the update can still download it for someone who can. */}
+                        {(reviewing || !canWriteConfig) && canManage && !update.staged.present && (
                           <Button
                             size="xs"
                             loading={lifecycleBusy === 'stage-update' || update.staged.staging}

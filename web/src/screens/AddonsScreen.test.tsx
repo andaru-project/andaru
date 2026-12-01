@@ -217,6 +217,23 @@ it('shows read-only catalog without hitting /api/v1/config for addons.read-only 
   expect(calledUrls.some((url) => url.startsWith('/api/v1/config'))).toBe(false);
 });
 
+it('says when a downloaded add-on is ready to install, and nothing once it is installed', async () => {
+  fetchRoutes({
+    '/api/v1/addons': {
+      ...listFixture,
+      items: listFixture.items.map((item) => ({ ...item, saved: undefined, staged: { ...item.staged, present: true } })),
+    },
+  });
+  render(
+    <MemoryRouter initialEntries={['/system/addons']}>
+      <AddonsScreen api={new ApiClient('csrf-tok')} session={session(['addons.read'])} onSaved={() => {}} onSessionLost={noopSessionLost} />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText('Tailscale')).toBeInTheDocument();
+  // Tailscale is not installed; Sample DNS is.
+  expect(screen.getAllByText('Ready to install')).toHaveLength(1);
+});
+
 it('shows catalog icons and fetches release notes only when asked', async () => {
   const fetchMock = fetchRoutes({
     '/api/v1/addons': listFixture,

@@ -268,6 +268,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                           </Badge>
                         )}
                         {hasManifest && item.staged.staging && <Badge color="blue" variant="dot">Downloading…</Badge>}
+                        {hasManifest && !item.installed && item.staged.present && !item.staged.staging && <Badge color="teal" variant="dot">Ready to install</Badge>}
                       </Group>
                     </Group>
 
