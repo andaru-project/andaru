@@ -65,11 +65,19 @@ func (r *renderer) addonScripts(basePath string, m *addon.Manifest, a addonEntry
 		if err != nil {
 			return failed(err)
 		}
+		resolved := 0 // the messages, resolved, stay within what the answer itself may hold
 		for _, e := range answer.Errors {
 			if !addonscript.JSONPointer.MatchString(e.Path) {
 				return failed(fmt.Errorf("it returned an error at %q, which is not a JSON Pointer", e.Path))
 			}
-			r.find("error", "ADDON_SCRIPT_ERROR", basePath+"/settings"+e.Path, e.Message)
+			text, err := m.Message(e.Message, e.Args)
+			if err != nil {
+				return failed(err)
+			}
+			if resolved += len(text); resolved > addonscript.MaxOutput {
+				return failed(fmt.Errorf("its messages come to more than %d bytes", addonscript.MaxOutput))
+			}
+			r.find("error", "ADDON_SCRIPT_ERROR", basePath+"/settings"+e.Path, text)
 		}
 		used := map[string]bool{}
 		for _, f := range taken {

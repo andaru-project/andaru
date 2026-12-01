@@ -29,12 +29,12 @@ func TestRender(t *testing.T) {
 	a, err := run(t, addonscript.JobRender, `
 load("lib.star", "line")
 def render(ctx):
-    return {"files": {"app.cfg": line(ctx["settings"]["name"]) + data("words.txt")}, "errors": [{"path": "/name", "message": "too short"}]}
+    return {"files": {"app.cfg": line(ctx["settings"]["name"]) + data("words.txt")}, "errors": [{"path": "/name", "message": {"i18n": "messages.short", "args": {"min": 3, "name": "web"}}}]}
 `, map[string]string{"scripts/lib.star": `def line(s): return "name " + s + "\n"`, "data/words.txt": "w\n"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := addonscript.Answer{Files: map[string]string{"app.cfg": "name web\nw\n"}, Errors: []addonscript.FieldError{{Path: "/name", Message: "too short"}}}
+	want := addonscript.Answer{Files: map[string]string{"app.cfg": "name web\nw\n"}, Errors: []addonscript.FieldError{{Path: "/name", Message: "messages.short", Args: map[string]string{"min": "3", "name": "web"}}}}
 	if !reflect.DeepEqual(a, want) {
 		t.Fatalf("got %+v", a)
 	}
@@ -73,10 +73,15 @@ func TestRefusals(t *testing.T) {
 		"no function":        {addonscript.JobReload, `x = 1`, "defines no function reload"},
 		"bad render":         {addonscript.JobRender, `def render(ctx): return []`, "not a dict"},
 		"bad file name":      {addonscript.JobRender, `def render(ctx): return {"files": {"../x": ""}}`, `file name "../x"`},
-		"bad error":          {addonscript.JobRender, `def render(ctx): return {"errors": [{"path": "x", "message": "m"}]}`, "JSON Pointer"},
-		"control in path":    {addonscript.JobRender, `def render(ctx): return {"errors": [{"path": "/a\nb", "message": "m"}]}`, "JSON Pointer"},
-		"bad escape":         {addonscript.JobRender, `def render(ctx): return {"errors": [{"path": "/a~2", "message": "m"}]}`, "JSON Pointer"},
+		"bad error":          {addonscript.JobRender, `def render(ctx): return {"errors": [{"path": "x", "message": {"i18n": "messages.m"}}]}`, "JSON Pointer"},
+		"english message":    {addonscript.JobRender, `def render(ctx): return {"errors": [{"path": "/a", "message": "too short"}]}`, `not {"i18n"`},
+		"key elsewhere":      {addonscript.JobRender, `def render(ctx): return {"errors": [{"path": "/a", "message": {"i18n": "title"}}]}`, `starting with "messages."`},
+		"list argument":      {addonscript.JobRender, `def render(ctx): return {"errors": [{"path": "/a", "message": {"i18n": "messages.m", "args": {"v": []}}}]}`, "not a string or an integer"},
+		"control in path":    {addonscript.JobRender, `def render(ctx): return {"errors": [{"path": "/a\nb", "message": {"i18n": "messages.m"}}]}`, "JSON Pointer"},
+		"bad escape":         {addonscript.JobRender, `def render(ctx): return {"errors": [{"path": "/a~2", "message": {"i18n": "messages.m"}}]}`, "JSON Pointer"},
 		"not UTF-8":          {addonscript.JobRender, `def render(ctx): return {"files": {"a": "é"[:1]}}`, "not UTF-8"},
+		"argument not UTF-8": {addonscript.JobRender, `def render(ctx): return {"errors": [{"path": "/a", "message": {"i18n": "messages.m", "args": {"v": "é"[:1]}}}]}`, "not UTF-8"},
+		"arguments count":    {addonscript.JobRender, `def render(ctx): return {"errors": [{"path": "/a", "message": {"i18n": "messages.m", "args": {"v": "x" * (17 << 20)}}}]}`, "more than"},
 		"restarts count":     {addonscript.JobReload, `def reload(ctx): return [restart()] * 300000`, "more than"},
 		"forged action":      {addonscript.JobReload, `def reload(ctx): return [{"action": "socket"}]`, "not an action"},
 		"fail":               {addonscript.JobReload, `def reload(ctx): fail("broken")`, "broken"},

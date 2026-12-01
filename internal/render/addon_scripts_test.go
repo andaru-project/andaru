@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -39,7 +40,7 @@ func scriptFixture(t *testing.T, script func(string, addonscript.Request) (addon
 func scriptFixtureWith(t *testing.T, settings string, script func(string, addonscript.Request) (addonscript.Answer, error)) Result {
 	t.Helper()
 	dir := t.TempDir()
-	for name, body := range maps.All(map[string]string{"manifest.json": scriptManifest, "scripts/proxy.star": scriptFiles["scripts/proxy.star"], "data/words.txt": scriptFiles["data/words.txt"]}) {
+	for name, body := range maps.All(map[string]string{"manifest.json": scriptManifest, "i18n/en.json": scriptMessages, "scripts/proxy.star": scriptFiles["scripts/proxy.star"], "data/words.txt": scriptFiles["data/words.txt"]}) {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, "proxy", name)), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -130,6 +131,9 @@ func TestRenderAddonScript(t *testing.T) {
 	}
 }
 
+// scriptMessages are the fixture's script messages, which its tests return.
+const scriptMessages = `{"messages.unknownSite": "No site {site}.", "messages.noFrontends": "No frontends."}`
+
 func TestRenderAddonScriptFindings(t *testing.T) {
 	for name, tc := range map[string]struct {
 		answer addonscript.Answer
@@ -137,13 +141,15 @@ func TestRenderAddonScriptFindings(t *testing.T) {
 		code   string
 		path   string
 	}{
-		"error":       {answer: addonscript.Answer{Errors: []addonscript.FieldError{{Path: "/site", Message: "unknown site"}}}, code: "ADDON_SCRIPT_ERROR", path: "/addons/0/settings/site"},
+		"error":       {answer: addonscript.Answer{Errors: []addonscript.FieldError{{Path: "/site", Message: "messages.unknownSite", Args: map[string]string{"site": "x"}}}}, code: "ADDON_SCRIPT_ERROR", path: "/addons/0/settings/site"},
+		"unknown key": {answer: addonscript.Answer{Errors: []addonscript.FieldError{{Path: "/site", Message: "messages.nope"}}}, code: "ADDON_SCRIPT_FAILED", path: "/addons/0"},
+		"no argument": {answer: addonscript.Answer{Errors: []addonscript.FieldError{{Path: "/site", Message: "messages.unknownSite"}}}, code: "ADDON_SCRIPT_FAILED", path: "/addons/0"},
 		"failure":     {err: &addonscript.Error{Msg: "scripts/proxy.star:1:5: boom"}, code: "ADDON_SCRIPT_FAILED", path: "/addons/0"},
 		"sandbox":     {err: errors.New("systemd-run: no such file"), code: "ADDON_SCRIPT_FAILED", path: "/addons/0"},
 		"ports.json":  {answer: addonscript.Answer{Files: map[string]string{"ports.json": "[]"}}, code: "ADDON_SCRIPT_FAILED", path: "/addons/0"},
 		"bad name":    {answer: addonscript.Answer{Files: map[string]string{"../x": ""}}, code: "ADDON_SCRIPT_FAILED", path: "/addons/0"},
 		"bad pointer": {answer: addonscript.Answer{Errors: []addonscript.FieldError{{Path: "/a\nb", Message: "m"}}}, code: "ADDON_SCRIPT_FAILED", path: "/addons/0"},
-		"no settings": {answer: addonscript.Answer{Errors: []addonscript.FieldError{{Message: "no frontends"}}}, code: "ADDON_SCRIPT_ERROR", path: "/addons/0/settings"},
+		"no settings": {answer: addonscript.Answer{Errors: []addonscript.FieldError{{Message: "messages.noFrontends"}}}, code: "ADDON_SCRIPT_ERROR", path: "/addons/0/settings"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			res := scriptFixture(t, func(string, addonscript.Request) (addonscript.Answer, error) { return tc.answer, tc.err })
@@ -152,7 +158,24 @@ func TestRenderAddonScriptFindings(t *testing.T) {
 			}
 		})
 	}
-	res := scriptFixture(t, nil)
+	// Messages that resolve past the answer's own bound fail the script.
+	many := make([]addonscript.FieldError, 300)
+	for i := range many {
+		many[i] = addonscript.FieldError{Path: "/site", Message: "messages.unknownSite", Args: map[string]string{"site": strings.Repeat("x", 60<<10)}}
+	}
+	if res := scriptFixture(t, func(string, addonscript.Request) (addonscript.Answer, error) {
+		return addonscript.Answer{Errors: many}, nil
+	}); !hasFinding(res, "error", "ADDON_SCRIPT_FAILED", "/addons/0") {
+		t.Fatalf("messages past the bound: %+v", res.Findings)
+	}
+	// The finding reads the message in English, its placeholders filled.
+	res := scriptFixture(t, func(string, addonscript.Request) (addonscript.Answer, error) {
+		return addonscript.Answer{Errors: []addonscript.FieldError{{Path: "/site", Message: "messages.unknownSite", Args: map[string]string{"site": "x"}}}}, nil
+	})
+	if !slices.ContainsFunc(res.Findings, func(f Finding) bool { return f.Message == "No site x." }) {
+		t.Fatalf("message: %+v", res.Findings)
+	}
+	res = scriptFixture(t, nil)
 	if res.Realizable || !hasFinding(res, "error", "ADDON_SCRIPT_FAILED", "/addons/0") {
 		t.Fatalf("no script runner: %+v", res.Findings)
 	}

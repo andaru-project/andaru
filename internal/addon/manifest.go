@@ -191,6 +191,7 @@ type Manifest struct {
 	digest          string        // entryDigest of dir: what pins and generations name the manifest by
 	scriptFiles     map[string]string
 	literalTexts    []string // texts written in English rather than as i18n keys, before resolveTexts
+	messages        map[string]string // the English of the scripts' messages, by key
 	Application     Application   `json:"application"`
 	Requires        []Requirement `json:"requires"`
 	Permissions     []Permission  `json:"permissions"`

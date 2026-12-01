@@ -48,8 +48,10 @@ type Request struct {
 
 // FieldError is a render error at a settings path, a JSON Pointer below the add-on's settings.
 type FieldError struct {
-	Path    string `json:"path"`
-	Message string `json:"message"`
+	Path string `json:"path"`
+	// Message is an i18n key of the add-on's messages (MessagesPrefix), with Args its placeholders' values.
+	Message string            `json:"message"`
+	Args    map[string]string `json:"args,omitempty"`
 }
 
 // Action is one step a handler asks Andaru to carry out on the add-on's own runtime.

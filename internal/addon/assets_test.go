@@ -46,14 +46,15 @@ func TestLoadCatalogI18n(t *testing.T) {
 		files map[string]string
 		want  string
 	}{
-		"missing en":      {map[string]string{"i18n/de.json": `{"perm.configure": "Konfigurieren"}`}, "i18n/en.json is required"},
-		"missing key":     {map[string]string{"i18n/en.json": `{}`}, `missing key "perm.configure"`},
-		"unused key":      {map[string]string{"i18n/en.json": `{"perm.configure": "C", "stale": "x"}`}, `"stale" is not used`},
-		"bad locale name": {map[string]string{"i18n/en.json": `{"perm.configure": "C"}`, "i18n/english.json": `{}`}, "BCP 47"},
-		"non-string":      {map[string]string{"i18n/en.json": `{"perm.configure": 1}`}, "key to string"},
-		"empty string":    {map[string]string{"i18n/en.json": `{"perm.configure": " "}`}, "non-empty string"},
-		"duplicate key":   {map[string]string{"i18n/en.json": `{"perm.configure": "a", "perm.configure": "b"}`}, "duplicate"},
-		"null locale":     {map[string]string{"i18n/en.json": `null`}, "null"},
+		"missing en":              {map[string]string{"i18n/de.json": `{"perm.configure": "Konfigurieren"}`}, "i18n/en.json is required"},
+		"missing key":             {map[string]string{"i18n/en.json": `{}`}, `missing key "perm.configure"`},
+		"unused key":              {map[string]string{"i18n/en.json": `{"perm.configure": "C", "stale": "x"}`}, `"stale" is not used`},
+		"bad locale name":         {map[string]string{"i18n/en.json": `{"perm.configure": "C"}`, "i18n/english.json": `{}`}, "BCP 47"},
+		"non-string":              {map[string]string{"i18n/en.json": `{"perm.configure": 1}`}, "key to string"},
+		"empty string":            {map[string]string{"i18n/en.json": `{"perm.configure": " "}`}, "non-empty string"},
+		"duplicate key":           {map[string]string{"i18n/en.json": `{"perm.configure": "a", "perm.configure": "b"}`}, "duplicate"},
+		"null locale":             {map[string]string{"i18n/en.json": `null`}, "null"},
+		"message only translated": {map[string]string{"i18n/en.json": `{"perm.configure": "C"}`, "i18n/de.json": `{"messages.short": "Zu kurz"}`}, `"messages.short" is not in en.json`},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -105,6 +106,33 @@ func TestLoadCatalogI18n(t *testing.T) {
 		raw, _ := json.Marshal(m.SystemAccess)
 		if string(raw) != `{"reasons":["Create the tailscale0 network interface"]}` {
 			t.Fatalf("json = %s", raw)
+		}
+	})
+
+	t.Run("a manifest text under messages. is still checked", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, "tailscale", "manifest.json"), strings.Replace(validTailscaleManifest, `"Test add-on."`, `{"i18n": "messages.desc"}`, 1))
+		writeFile(t, filepath.Join(dir, "tailscale", "i18n", "en.json"), `{"perm.configure": "C", "messages.desc": "`+strings.Repeat("x", 201)+`"}`)
+		if _, err := LoadCatalog(dir); err == nil || !strings.Contains(err.Error(), "description") {
+			t.Fatalf("err = %v, want the long description refused", err)
+		}
+	})
+
+	t.Run("keeps the scripts' messages", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, "tailscale", "manifest.json"), validTailscaleManifest)
+		// The manifest uses no messages key, and en.json may hold them all the same.
+		writeFile(t, filepath.Join(dir, "tailscale", "i18n", "en.json"), `{"perm.configure": "C", "messages.short": "{name} is shorter than {min}"}`)
+		cat, err := LoadCatalog(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, _ := cat.BySlug("tailscale")
+		if got, err := m.Message("messages.short", map[string]string{"name": "web", "min": "3"}); err != nil || got != "web is shorter than 3" {
+			t.Fatalf("message = %q, %v", got, err)
+		}
+		if _, err := m.Message("messages.short", map[string]string{"name": strings.Repeat("x", 70<<10), "min": "3"}); err == nil {
+			t.Fatal("a message past its bound was resolved")
 		}
 	})
 
