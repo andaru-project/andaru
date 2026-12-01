@@ -1,6 +1,16 @@
 [
   "src/AppFrame.tsx",
   "src/Shell.tsx",
+  "src/addonMarkdown.tsx",
+  "src/addonPorts.ts",
+  "src/addons.ts",
+  "src/screens/AddonDetailScreen.tsx",
+  "src/screens/AddonObjectList.tsx",
+  "src/screens/AddonPorts.tsx",
+  "src/screens/AddonPropertyForm.tsx",
+  "src/screens/AddonReleaseNotes.tsx",
+  "src/screens/AddonsScreen.tsx",
   "src/screens/LoginScreen.tsx",
-  "src/screens/SignInCard.tsx"
+  "src/screens/SignInCard.tsx",
+  "src/screens/UninstallAddonModal.tsx"
 ]

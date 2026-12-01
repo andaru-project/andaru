@@ -30,6 +30,7 @@ import {
   type AddonPropertyDraft,
 } from '../addons';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
+import { t } from '../i18n';
 import { formatSafeModeReasons } from './SystemWidget';
 import { AddonPropertyForm } from './AddonPropertyForm';
 import { buildPortsPayload, initialPortDrafts, listenChoices, portErrorPointer, withoutRow, type PortChoiceGroup, type PortDraft } from '../addonPorts';
@@ -71,24 +72,19 @@ interface LoadedAddonDetail {
 }
 
 const busGrantOptions = [
-  { value: 'unreviewed', label: 'Unreviewed (denied)' },
-  { value: 'granted', label: 'Granted' },
-  { value: 'denied', label: 'Denied' },
+  { value: 'unreviewed', label: t('addons.detail.bus.unreviewed') },
+  { value: 'granted', label: t('addons.detail.bus.granted') },
+  { value: 'denied', label: t('addons.detail.bus.denied') },
 ];
 
-const logLineOptions = [
-  { value: '50', label: '50 lines' },
-  { value: '200', label: '200 lines' },
-  { value: '500', label: '500 lines' },
-  { value: '1000', label: '1000 lines' },
-];
+const logLineOptions = [50, 200, 500, 1000].map((count) => ({ value: String(count), label: t('addons.detail.logs.lines', { count }) }));
 
 // Each action is offered only in the unit states where it does something: start a unit that is not running, stop
 // or restart one that is (or is trying to be). A unit whose state could not be read offers all three.
-const lifecycleActions: Array<{ action: 'start' | 'stop' | 'restart'; label: string; mark: typeof PlayMark; states: string[] }> = [
-  { action: 'start', label: 'Start', mark: PlayMark, states: ['inactive', 'failed', 'unknown'] },
-  { action: 'stop', label: 'Stop', mark: StopMark, states: ['active', 'activating', 'reloading', 'unknown'] },
-  { action: 'restart', label: 'Restart', mark: RestartMark, states: ['active', 'activating', 'reloading', 'unknown'] },
+const lifecycleActions: Array<{ action: 'start' | 'stop' | 'restart'; label: string; done: string; mark: typeof PlayMark; states: string[] }> = [
+  { action: 'start', label: t('addons.detail.start'), done: t('addons.detail.start.done'), mark: PlayMark, states: ['inactive', 'failed', 'unknown'] },
+  { action: 'stop', label: t('addons.detail.stop'), done: t('addons.detail.stop.done'), mark: StopMark, states: ['active', 'activating', 'reloading', 'unknown'] },
+  { action: 'restart', label: t('addons.detail.restart'), done: t('addons.detail.restart.done'), mark: RestartMark, states: ['active', 'activating', 'reloading', 'unknown'] },
 ];
 
 export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: AddonDetailScreenProps) {
@@ -267,7 +263,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     if (!detail || !manifest || !canWriteConfig) return;
     // A poll may have brought a newer update while the dialog was open: only the one confirmed is saved.
     if (confirmed !== undefined && confirmed !== '' && !(reviewing && update?.manifestDigest === confirmed)) {
-      setSaveError('The update changed while you confirmed it. Review it again.');
+      setSaveError(t('addons.detail.updateChanged'));
       return;
     }
     setSaveError('');
@@ -278,7 +274,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     portErrors.forEach((message, key) => clientErrors.set(key, message));
     if (clientErrors.size > 0) {
       setPropErrors(clientErrors);
-      setSaveError('Some of the fields below need attention.');
+      setSaveError(t('addons.detail.fieldsNeedAttention'));
       return;
     }
 
@@ -333,7 +329,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
         void navigate('/changes');
         return;
       }
-      setSaveNotice('Saved add-on configuration.');
+      setSaveNotice(t('addons.detail.saved'));
       await resource.reload();
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -344,7 +340,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
       const mapped = fieldErrors(err, (path) => settingsErrorPointer(path) || portErrorPointer(path, rows));
       setPropErrors(mapped);
       if (err instanceof ApiError && err.status === 412) {
-        setSaveError('This add-on was changed by someone else while it was open here. Refresh this page to load the latest saved settings, then make your change again.');
+        setSaveError(t('addons.detail.conflict'));
       } else {
         setSaveError(saveFailure(err, mapped, 'add-on'));
       }
@@ -362,7 +358,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
       await api.deleteAddonConfig(manifest.id, loaded.savedObject.version, settings);
       setUninstallOpen(false);
       initializedKey.current = '';
-      setSaveNotice(`Uninstalled the add-on and ${settings === 'keep' ? 'kept' : 'deleted'} its settings. Open Review and apply to stop and remove it.`);
+      setSaveNotice(settings === 'keep' ? t('addons.detail.uninstalled.kept') : t('addons.detail.uninstalled.deleted'));
       onSaved();
       await resource.reload();
     } catch (err) {
@@ -376,11 +372,11 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   const webuiState = useMemo(() => {
     const webui = detail?.webui;
     if (!webui) return null;
-    const title = webui.title || 'Web interface';
+    const title = webui.title || t('addons.detail.webui');
     if (webui.originConflict) {
       return {
         suppressed: true,
-        reason: webui.conflictReason || 'The configured add-on web interface hostname matches an Andaru management origin. Configure a separate hostname to open it.',
+        reason: webui.conflictReason || t('addons.detail.webui.originConflict'),
         title,
         url: null,
       };
@@ -394,7 +390,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     if (targetHost && currentHost && targetHost === currentHost) {
       return {
         suppressed: true,
-        reason: 'This add-on web interface shares the current Andaru management hostname and has been suppressed for browser origin isolation.',
+        reason: t('addons.detail.webui.sameHost'),
         title,
         url: null,
       };
@@ -410,18 +406,18 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   const savedSettings = loaded?.savedObject?.value.settings ?? detail?.saved?.settings;
 
   const busSections = [
-    { key: 'pub', label: 'Publish', color: 'blue', specs: manifest?.bus?.publish ?? [], grants: pubGrants, setGrants: setPubGrants },
-    { key: 'sub', label: 'Subscribe', color: 'grape', specs: manifest?.bus?.subscribe ?? [], grants: subGrants, setGrants: setSubGrants },
+    { key: 'pub', label: t('addons.detail.bus.publish'), permission: (topic: string) => t('addons.detail.bus.publish.permission', { topic }), color: 'blue', specs: manifest?.bus?.publish ?? [], grants: pubGrants, setGrants: setPubGrants },
+    { key: 'sub', label: t('addons.detail.bus.subscribe'), permission: (topic: string) => t('addons.detail.bus.subscribe.permission', { topic }), color: 'grape', specs: manifest?.bus?.subscribe ?? [], grants: subGrants, setGrants: setSubGrants },
   ];
 
   return (
     <Stack>
       <Group justify="space-between" align="center" wrap="wrap">
         <Anchor component={Link} to="/system/addons" size="sm">
-          ← Back to Add-ons
+          {t('addons.detail.back')}
         </Anchor>
         <Button size="xs" variant="default" loading={resource.loading && detail !== undefined} onClick={() => void resource.reload()}>
-          Refresh
+          {t('addons.refresh')}
         </Button>
       </Group>
 
@@ -433,7 +429,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                 <AddonIcon item={detail} size="md" />
                 <Title order={2}>{detail.name}</Title>
                 <Text size="sm" c="dimmed" className="tabular">
-                  {detail.pinUnavailable ? 'Installed version unavailable' : versionLabel(detail.name, detail.application, detail.version)}
+                  {detail.pinUnavailable ? t('addons.versionUnavailable') : versionLabel(detail.name, detail.application, detail.version)}
                 </Text>
                 {detail.hasChangelog && (
                   <AddonReleaseNotes key={detail.slug} api={api} slug={detail.slug} name={detail.name} onSessionLost={onSessionLost} />
@@ -441,7 +437,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
               </Group>
               {detail.description && <AddonMarkdown source={detail.description} />}
               {manifest.systemAccess && (
-                <Alert color="blue" variant="light" mt="sm" role="note" icon={<ShieldMark />} title="Privileged mode">
+                <Alert color="blue" variant="light" mt="sm" role="note" icon={<ShieldMark />} title={t('addons.detail.privileged')}>
                   <List size="sm" spacing={2}>
                     {/* Reasons are distinct as declared, not necessarily once translated: keyed by position. */}
                     {manifest.systemAccess.reasons.map((reason, i) => <List.Item key={i}>{reason}</List.Item>)}
@@ -453,8 +449,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
             {detail.safeMode.active && (() => {
               const reasons = formatSafeModeReasons(detail.safeMode);
               return (
-                <Alert color="orange" role="status" title="Safe mode active">
-                  Add-on containers are held disabled{reasons ? ` (${reasons})` : ''}. Runtime controls are unavailable until safe mode clears.
+                <Alert color="orange" role="status" title={t('addons.safeMode.title')}>
+                  {reasons ? t('addons.safeMode.detail.reasons', { reasons }) : t('addons.safeMode.detail')}
                 </Alert>
               );
             })()}
@@ -462,60 +458,65 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
             <Card withBorder padding="md">
               <Stack gap="sm">
                 <Group justify="space-between" align="center" wrap="wrap">
-                  <Title order={3} size="h4">Runtime</Title>
+                  <Title order={3} size="h4">{t('addons.detail.runtime')}</Title>
                   <Group gap="xs" wrap="wrap">
                     <Badge color={healthBadgeColor[detail.runtime.health] ?? 'gray'} variant="light">
                       {healthLabel(detail.runtime.health)}
                     </Badge>
                     <Badge color="gray" variant="outline">
-                      unit: {detail.runtime.activeState}{detail.runtime.subState ? ` (${detail.runtime.subState})` : ''}
+                      {detail.runtime.subState
+                        ? t('addons.detail.unit.sub', { state: detail.runtime.activeState, sub: detail.runtime.subState })
+                        : t('addons.detail.unit', { state: detail.runtime.activeState })}
                     </Badge>
                     {(detail.staged.staging || !detail.staged.present || !detail.installed) && !detail.pinUnavailable && (
                       <Badge color={detail.staged.staging ? 'blue' : detail.staged.present ? 'teal' : 'gray'} variant="dot">
-                        {detail.staged.staging ? 'Downloading…' : detail.staged.present ? 'Ready to install' : 'Not downloaded'}
+                        {detail.staged.staging ? t('addons.downloading') : detail.staged.present ? t('addons.readyToInstall') : t('addons.detail.notDownloaded')}
                       </Badge>
                     )}
                     {detail.runtime.updateAvailable && (
-                      <Badge color="yellow" variant="filled">Update available</Badge>
+                      <Badge color="yellow" variant="filled">{t('addons.updateAvailable')}</Badge>
                     )}
                   </Group>
                 </Group>
 
                 <Text size="xs" c="dimmed" className="addon-digest-line">
-                  Catalog image: {detail.catalogImage}
+                  {t('addons.detail.catalogImage', { image: detail.catalogImage })}
                 </Text>
                 {detail.runtime.appliedImage && (
                   <Text size="xs" c="dimmed" className="addon-digest-line">
-                    Applied image: {detail.runtime.appliedImage}
+                    {t('addons.detail.appliedImage', { image: detail.runtime.appliedImage })}
                   </Text>
                 )}
 
                 {detail.staged.error && (
-                  <Alert color="red" role="alert" title="Download failed">{detail.staged.error}</Alert>
+                  <Alert color="red" role="alert" title={t('addons.detail.downloadFailed')}>{detail.staged.error}</Alert>
                 )}
 
                 {update && (
-                  <Alert color="yellow" role="status" title={`Version ${update.version} available in the catalog`}>
+                  <Alert color="yellow" role="status" title={t('addons.detail.update.title', { version: update.version })}>
                     <Stack gap="xs">
                       <Text size="sm">
                         {reviewing
                           ? update.staged.present
-                            ? <>The settings below are version {update.version}'s. Installing the update saves them and opens Changes to apply it.</>
+                            ? t('addons.detail.update.ready', { version: update.version })
                             : canManage
-                              ? <>The settings below are version {update.version}'s. Download the update, then install it.</>
-                              : <>The settings below are version {update.version}'s. Someone who manages add-ons must download the update before you can install it.</>
+                              ? t('addons.detail.update.download', { version: update.version })
+                              : t('addons.detail.update.needsManager', { version: update.version })
                           : detail.pinUnavailable
-                            ? <>The installed version of this add-on no longer loads. Review and save the update before applying changes to it.</>
-                            : <>This add-on keeps running version {detail.version} until you review and save the update.</>}
+                            ? t('addons.detail.update.pinUnavailable')
+                            : t('addons.detail.update.pending', { version: detail.version })}
                       </Text>
                       <Text size="xs" c="dimmed" className="addon-digest-line">
-                        {versionLabel(detail.name, update.application, update.version)} · {update.image}
-                        {update.staged.present ? ' · ready to install' : update.staged.staging ? ' · downloading…' : ''}
+                        {(() => {
+                          const args = { version: versionLabel(detail.name, update.application, update.version), image: update.image };
+                          if (update.staged.present) return t('addons.detail.update.line.ready', args);
+                          return update.staged.staging ? t('addons.detail.update.line.downloading', args) : t('addons.detail.update.line', args);
+                        })()}
                       </Text>
                       {update.staged.error && <Text size="xs" c="red">{update.staged.error}</Text>}
                       <Group gap="xs" wrap="wrap">
                         {!reviewing && canReadConfig && canWriteConfig && (
-                          <Button size="xs" color="yellow" variant="light" onClick={() => setReviewingUpdate(true)}>Review update</Button>
+                          <Button size="xs" color="yellow" variant="light" onClick={() => setReviewingUpdate(true)}>{t('addons.reviewUpdate')}</Button>
                         )}
                         {/* Someone who cannot review the update can still download it for someone who can. */}
                         {(reviewing || !(canReadConfig && canWriteConfig)) && canManage && !update.staged.present && (
@@ -523,23 +524,23 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                             size="xs"
                             loading={lifecycleBusy === 'stage-update' || update.staged.staging}
                             disabled={lifecycleBusy !== null || update.staged.staging}
-                            onClick={() => void runLifecycle('stage-update', () => api.stageAddon(slug, update.manifestDigest), 'Download started.')}
+                            onClick={() => void runLifecycle('stage-update', () => api.stageAddon(slug, update.manifestDigest), t('addons.detail.downloadStarted'))}
                           >
-                            Download update
+                            {t('addons.detail.downloadUpdate')}
                           </Button>
                         )}
                         {reviewing && update.staged.present && (
-                          <Button size="xs" type="submit" form="addon-config" loading={saving}>Install update</Button>
+                          <Button size="xs" type="submit" form="addon-config" loading={saving}>{t('addons.detail.installUpdate')}</Button>
                         )}
                         {reviewing && !detail.pinUnavailable && (
-                          <Button size="xs" variant="default" onClick={() => setReviewingUpdate(false)}>Keep version {detail.version}</Button>
+                          <Button size="xs" variant="default" onClick={() => setReviewingUpdate(false)}>{t('addons.detail.keepVersion', { version: detail.version })}</Button>
                         )}
                       </Group>
                     </Stack>
                   </Alert>
                 )}
 
-                {lifecycleError && <Alert color="red" role="alert" title="Lifecycle action failed">{lifecycleError}</Alert>}
+                {lifecycleError && <Alert color="red" role="alert" title={t('addons.detail.lifecycleFailed')}>{lifecycleError}</Alert>}
                 {lifecycleNotice && <Alert role="status">{lifecycleNotice}</Alert>}
 
                 {canManage && (
@@ -549,9 +550,9 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                         size="xs"
                         loading={lifecycleBusy === 'stage' || detail.staged.staging}
                         disabled={lifecycleBusy !== null || detail.staged.staging}
-                        onClick={() => void runLifecycle('stage', () => api.stageAddon(slug), 'Download started.')}
+                        onClick={() => void runLifecycle('stage', () => api.stageAddon(slug), t('addons.detail.downloadStarted'))}
                       >
-                        {detail.staged.staging ? 'Downloading…' : 'Download'}
+                        {detail.staged.staging ? t('addons.downloading') : t('addons.download')}
                       </Button>
                     )}
                     {!detail.installed && !detail.runtime.applied && detail.staged.present && !detail.staged.staging && (
@@ -560,12 +561,12 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                         variant="default"
                         loading={lifecycleBusy === 'unstage'}
                         disabled={lifecycleBusy !== null}
-                        onClick={() => void runLifecycle('unstage', () => api.unstageAddon(slug), 'Download removed.')}
+                        onClick={() => void runLifecycle('unstage', () => api.unstageAddon(slug), t('addons.detail.downloadRemoved'))}
                       >
-                        Remove download
+                        {t('addons.removeDownload')}
                       </Button>
                     )}
-                    {lifecycleActions.map(({ action, label, mark: Mark, states }) => (
+                    {lifecycleActions.map(({ action, label, done, mark: Mark, states }) => (
                       <ActionIcon
                         key={action}
                         size="lg"
@@ -574,7 +575,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                         title={label}
                         loading={lifecycleBusy === action}
                         disabled={!detail.runtime.applied || detail.safeMode.active || lifecycleBusy !== null || !states.includes(detail.runtime.activeState)}
-                        onClick={() => void runLifecycle(action, () => api.controlAddon(slug, action), `Add-on ${action} completed.`)}
+                        onClick={() => void runLifecycle(action, () => api.controlAddon(slug, action), done)}
                       >
                         <Mark />
                       </ActionIcon>
@@ -589,23 +590,23 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                 <Stack gap="xs">
                   <Title order={3} size="h4">{webuiState.title}</Title>
                   {webuiState.suppressed ? (
-                    <Alert color="orange" role="alert" title="Separate origin required">
+                    <Alert color="orange" role="alert" title={t('addons.detail.webui.separateOrigin')}>
                       {webuiState.reason}
                     </Alert>
                   ) : webuiState.url ? (
                     <Stack gap={4}>
                       <Group gap="xs" wrap="wrap">
                         <Anchor href={webuiState.url} target="_blank" rel="noopener noreferrer">
-                          Open {webuiState.title} ({webuiState.url})
+                          {t('addons.detail.webui.open', { title: webuiState.title, url: webuiState.url })}
                         </Anchor>
                       </Group>
                       <Text size="xs" c="dimmed">
-                        Opens in a new tab on a separate origin with this add-on&apos;s own authentication.
+                        {t('addons.detail.webui.newTab')}
                       </Text>
                     </Stack>
                   ) : (
                     <Text size="sm" c="dimmed">
-                      Configure this add-on&apos;s web interface hostname and save to enable the external link.
+                      {t('addons.detail.webui.configure')}
                     </Text>
                   )}
                 </Stack>
@@ -617,44 +618,44 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                 <form id="addon-config" onSubmit={handleSave}>
                   <Stack gap="md">
                     <Group justify="space-between" align="center" wrap="wrap">
-                      <Title order={3} size="h4">Configuration</Title>
+                      <Title order={3} size="h4">{t('addons.detail.configuration')}</Title>
                       {detail.installed && canWriteConfig && (
                         <Button size="xs" variant="subtle" color="red" type="button" onClick={() => setUninstallOpen(true)}>
-                          Uninstall
+                          {t('addons.uninstall')}
                         </Button>
                       )}
                     </Group>
 
                     {!detail.staged.present && !detail.staged.staging && !detail.installed && (
-                      <Alert color="blue" role="status" title="Not downloaded yet">
-                        Download the add-on before applying, so the download does not count against the apply's rollback window.
+                      <Alert color="blue" role="status" title={t('addons.detail.notDownloadedYet')}>
+                        {t('addons.detail.notDownloadedYet.body')}
                       </Alert>
                     )}
 
-                    {saveError && <Alert color="red" role="alert" title="Save failed">{saveError}</Alert>}
-                    {updateChanged && <Alert color="orange" role="alert">The update changed while you confirmed it. Review it again.</Alert>}
+                    {saveError && <Alert color="red" role="alert" title={t('addons.detail.saveFailed')}>{saveError}</Alert>}
+                    {updateChanged && <Alert color="orange" role="alert">{t('addons.detail.updateChanged')}</Alert>}
                     {saveNotice && (
                       <Alert role="status">
-                        {saveNotice} <Anchor component={Link} to="/changes">Review and apply</Anchor>
+                        {saveNotice} <Anchor component={Link} to="/changes">{t('nav.changes')}</Anchor>
                       </Alert>
                     )}
 
                     <Switch
-                      label="Enable add-on"
-                      description="Enabled add-ons are realized as systemd containers when you apply changes."
+                      label={t('addons.detail.enable')}
+                      description={t('addons.detail.enable.description')}
                       checked={enabled}
                       disabled={!canWriteConfig || saving}
                       onChange={(event) => setEnabled(event.currentTarget.checked)}
                     />
 
                     {!reviewing && (detail.deprecations?.length ?? 0) > 0 && (
-                      <Alert color="yellow" role="status" title="Deprecated settings in use">
+                      <Alert color="yellow" role="status" title={t('addons.detail.deprecations')}>
                         <Stack gap={4}>
                           {(detail.deprecations ?? []).map((item) => (
                             <div key={item.path}>
                               <Text size="sm" fw={600}>{deprecationLabel(manifest.properties ?? [], savedSettings, item.path)}</Text>
                               {item.note && <AddonMarkdown source={item.note} />}
-                              {item.replacement && <AddonMarkdown source={`Use instead: ${item.replacement}`} />}
+                              {item.replacement && <AddonMarkdown source={t('addons.deprecated.useInstead', { replacement: item.replacement })} />}
                             </div>
                           ))}
                         </Stack>
@@ -663,7 +664,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
 
                     {(manifest.properties?.length ?? 0) > 0 && (
                       <>
-                        <Divider label="Settings" labelPosition="left" />
+                        <Divider label={t('addons.settings')} labelPosition="left" />
                         <AddonPropertyForm
                           properties={manifest.properties ?? []}
                           pages={manifest.pages}
@@ -680,20 +681,20 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
 
                     {(manifest.interfaces?.length ?? 0) > 0 && (
                       <>
-                        <Divider label="Interfaces" labelPosition="left" />
+                        <Divider label={t('addons.detail.interfaces')} labelPosition="left" />
                         <Stack gap="sm">
                           {(manifest.interfaces ?? []).map((spec) => (
                             <Select
                               key={spec.name}
                               label={`${spec.title || spec.name} (${spec.name})`}
-                              description={spec.zoneRequired ? 'A firewall zone is required before enabling this add-on.' : 'Optional firewall zone assignment.'}
+                              description={spec.zoneRequired ? t('addons.detail.interfaces.zoneRequired') : t('addons.detail.interfaces.zoneOptional')}
                               required={Boolean(spec.zoneRequired && enabled)}
                               disabled={!canWriteConfig || saving}
                               data={zoneOptions}
                               value={ifaceZones[spec.name] || null}
                               clearable={!spec.zoneRequired}
                               allowDeselect={!spec.zoneRequired}
-                              placeholder={zoneOptions.length > 0 ? 'Select a zone' : 'No zones configured'}
+                              placeholder={zoneOptions.length > 0 ? t('addons.detail.interfaces.zone') : t('addons.form.zone.none')}
                               onChange={(val) => setIfaceZones((prev) => ({ ...prev, [spec.name]: val ?? '' }))}
                             />
                           ))}
@@ -703,7 +704,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
 
                     {manifest.ports && (
                       <>
-                        <Divider label="Ports" labelPosition="left" />
+                        <Divider label={t('addons.detail.ports')} labelPosition="left" />
                         <AddonPortsEditor
                           spec={manifest.ports}
                           drafts={portDrafts}
@@ -722,9 +723,9 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
 
                     {busSections.some((s) => s.specs.length > 0) && (
                       <>
-                        <Divider label="Event bus permissions" labelPosition="left" />
+                        <Divider label={t('addons.detail.bus')} labelPosition="left" />
                         <Text size="xs" c="dimmed">
-                          Unreviewed topics are denied by default. Grant or deny each requested topic explicitly.
+                          {t('addons.detail.bus.hint')}
                         </Text>
                         <Stack gap="sm">
                           {busSections.flatMap((section) =>
@@ -740,12 +741,12 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                                         <Text size="xs" c="dimmed" className="tabular">{spec.topic}</Text>
                                       </Group>
                                       {decision === 'unreviewed' && (
-                                        <Badge size="xs" color="orange" variant="light">Needs review</Badge>
+                                        <Badge size="xs" color="orange" variant="light">{t('addons.detail.bus.needsReview')}</Badge>
                                       )}
                                     </Group>
                                     {spec.description && <AddonMarkdown source={spec.description} />}
                                     <Select
-                                      aria-label={`${section.label} permission for ${spec.topic}`}
+                                      aria-label={section.permission(spec.topic)}
                                       disabled={!canWriteConfig || saving}
                                       data={busGrantOptions}
                                       value={decision}
@@ -763,8 +764,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
 
                     {canWriteConfig && (
                       <Group justify="flex-end" gap="xs">
-                        <Button type="submit" loading={saving} disabled={reviewing && !update?.staged.present} title={reviewing && !update?.staged.present ? (canManage ? 'Download the update first' : 'Someone who manages add-ons must download the update first') : undefined}>
-                          {reviewing ? 'Install update' : detail.installed ? 'Save settings' : 'Install'}
+                        <Button type="submit" loading={saving} disabled={reviewing && !update?.staged.present} title={reviewing && !update?.staged.present ? (canManage ? t('addons.detail.downloadFirst') : t('addons.detail.downloadFirst.needsManager')) : undefined}>
+                          {reviewing ? t('addons.detail.installUpdate') : detail.installed ? t('addons.detail.saveSettings') : t('addons.install')}
                         </Button>
                       </Group>
                     )}
@@ -777,10 +778,10 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
               <Card withBorder padding="md">
                 <Stack gap="sm">
                   <Group justify="space-between" align="flex-end" wrap="wrap" gap="xs">
-                    <Title order={3} size="h4">Logs</Title>
+                    <Title order={3} size="h4">{t('addons.detail.logs')}</Title>
                     <Group gap="xs" wrap="wrap">
                       <Select
-                        aria-label="Log stream"
+                        aria-label={t('addons.detail.logs.stream')}
                         size="xs"
                         data={(manifest.logs ?? []).map((l) => ({ value: l.name, label: l.title || l.name }))}
                         value={activeLog || null}
@@ -788,7 +789,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                         onChange={(val) => { if (val) setSelectedLog(val); }}
                       />
                       <Select
-                        aria-label="Log lines"
+                        aria-label={t('addons.detail.logs.lineCount')}
                         size="xs"
                         data={logLineOptions}
                         value={logLinesCount}
@@ -796,21 +797,21 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                         onChange={(val) => { if (val) setLogLinesCount(val); }}
                       />
                       <Button size="xs" variant="default" loading={logsResource.loading} onClick={() => void logsResource.reload()}>
-                        Refresh logs
+                        {t('addons.detail.logs.refresh')}
                       </Button>
                     </Group>
                   </Group>
 
-                  {logsResource.error && <Alert color="red" role="alert" title="Could not load logs">{logsResource.error}</Alert>}
+                  {logsResource.error && <Alert color="red" role="alert" title={t('addons.detail.logs.failed')}>{logsResource.error}</Alert>}
                   {currentLogs?.truncated && (
-                    <Text size="xs" c="dimmed">Showing the most recent bounded log output.</Text>
+                    <Text size="xs" c="dimmed">{t('addons.detail.logs.truncated')}</Text>
                   )}
                   <pre className="addon-log-view">
                     {currentLogs && currentLogs.lines.length > 0
                       ? currentLogs.lines.join('\n')
                       : logsResource.loading
-                        ? 'Loading logs…'
-                        : 'No log entries.'}
+                        ? t('addons.detail.logs.loading')
+                        : t('addons.detail.logs.empty')}
                   </pre>
                 </Stack>
               </Card>

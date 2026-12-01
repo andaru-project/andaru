@@ -1,11 +1,10 @@
 import { Badge, Button, Card, Group, MultiSelect, NumberInput, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
 import { newPortDraft, type PortChoiceGroup, type PortDraft } from '../addonPorts';
+import { t } from '../i18n';
 import type { AddonPortsSpec } from '../types';
 
-const protocolOptions = [
-  { value: 'tcp', label: 'TCP' },
-  { value: 'udp', label: 'UDP' },
-];
+// Protocol names read the same in every language.
+const protocolOptions = ['tcp', 'udp'].map((value) => ({ value, label: value.toUpperCase() }));
 
 function portLabel(d: PortDraft) {
   const range = d.lastPort !== '' ? `${d.port}–${d.lastPort}` : `${d.port}`;
@@ -34,11 +33,11 @@ export function AddonPortsEditor({ spec, drafts, choices, errors, readOnly, onCh
   return (
     <Stack gap="sm">
       {errors.get('ports') && <Text size="sm" className="error-text" role="alert">{errors.get('ports')}</Text>}
-      {drafts.length === 0 && <Text size="sm" c="dimmed">No ports.</Text>}
+      {drafts.length === 0 && <Text size="sm" c="dimmed">{t('addons.ports.none')}</Text>}
       {drafts.map((d, i) => {
         const title = d.name || String(i + 1);
         return (
-          <Card key={d.key} withBorder padding="sm" aria-label={`Port ${title}`} component="section">
+          <Card key={d.key} withBorder padding="sm" aria-label={t('addons.ports.port.label', { title })} component="section">
             <Stack gap="xs">
               {d.fixed ? (
                 <Group gap="xs" wrap="wrap">
@@ -49,14 +48,14 @@ export function AddonPortsEditor({ spec, drafts, choices, errors, readOnly, onCh
               ) : (
                 <SimpleGrid cols={{ base: 1, xs: 2, sm: 4 }} spacing="xs">
                   <TextInput
-                    label="Name"
+                    label={t('addons.ports.name')}
                     value={d.name}
                     disabled={readOnly}
                     error={errors.get(`ports/${i}/name`)}
                     onChange={(e) => update(i, { name: e.currentTarget.value })}
                   />
                   <Select
-                    label="Protocol"
+                    label={t('addons.ports.protocol')}
                     data={protocolOptions}
                     value={d.protocol}
                     allowDeselect={false}
@@ -65,7 +64,7 @@ export function AddonPortsEditor({ spec, drafts, choices, errors, readOnly, onCh
                     onChange={(v) => update(i, { protocol: v === 'udp' ? 'udp' : 'tcp' })}
                   />
                   <NumberInput
-                    label="Port"
+                    label={t('addons.ports.port')}
                     min={1}
                     max={65535}
                     allowDecimal={false}
@@ -75,8 +74,8 @@ export function AddonPortsEditor({ spec, drafts, choices, errors, readOnly, onCh
                     onChange={(v) => update(i, { port: typeof v === 'number' ? v : '' })}
                   />
                   <NumberInput
-                    label="Last port"
-                    description="For a range"
+                    label={t('addons.ports.lastPort')}
+                    description={t('addons.ports.lastPort.description')}
                     min={1}
                     max={65535}
                     allowDecimal={false}
@@ -88,7 +87,7 @@ export function AddonPortsEditor({ spec, drafts, choices, errors, readOnly, onCh
                 </SimpleGrid>
               )}
               <MultiSelect
-                label="Listens on"
+                label={t('addons.ports.listensOn')}
                 required
                 searchable
                 data={choices}
@@ -100,8 +99,8 @@ export function AddonPortsEditor({ spec, drafts, choices, errors, readOnly, onCh
               {errors.get(`ports/${i}`) && <Text size="xs" className="error-text">{errors.get(`ports/${i}`)}</Text>}
               {!d.fixed && !readOnly && (
                 <Group justify="flex-end">
-                  <Button size="compact-xs" variant="subtle" color="red" aria-label={`Remove port ${title}`} onClick={() => onChange(drafts.filter((_, idx) => idx !== i))}>
-                    Remove
+                  <Button size="compact-xs" variant="subtle" color="red" aria-label={t('addons.ports.remove.label', { title })} onClick={() => onChange(drafts.filter((_, idx) => idx !== i))}>
+                    {t('addons.ports.remove')}
                   </Button>
                 </Group>
               )}
@@ -112,7 +111,7 @@ export function AddonPortsEditor({ spec, drafts, choices, errors, readOnly, onCh
       {spec.userDefined && !readOnly && (
         <Group>
           <Button size="xs" variant="default" leftSection={<span aria-hidden="true">+</span>} onClick={() => onChange([...drafts, newPortDraft()])}>
-            Add port
+            {t('addons.ports.add')}
           </Button>
         </Group>
       )}

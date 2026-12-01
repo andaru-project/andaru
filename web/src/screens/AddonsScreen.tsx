@@ -13,7 +13,8 @@ import { Link, useNavigate } from 'react-router';
 import { AddonMarkdown } from '../addonMarkdown';
 import { healthBadgeColor, healthLabel, versionLabel } from '../addons';
 import { ApiClient, reportError } from '../api';
-import { duration, plural } from '../format';
+import { duration } from '../format';
+import { t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import { formatSafeModeReasons } from './SystemWidget';
 import { AddonIcon } from './AddonIcon';
@@ -33,10 +34,10 @@ interface AddonsScreenProps {
 
 // catalogLine reads "Catalog 2026-11-29 · checked 5 minutes ago": the serial is the catalog's publication time.
 function catalogLine(status: AddonCatalogStatus, timeZone: string, now: number): string {
-  const published = status.serial > 0 ? `Catalog ${formatTimestamp(status.serial * 1000, timeZone).split(' ')[0]}` : 'No catalog downloaded yet';
-  if (!status.checkedAt) return published;
-  const seconds = Math.max(0, (now - Date.parse(status.checkedAt)) / 1000);
-  return `${published} · checked ${duration(seconds)} ago`;
+  const date = status.serial > 0 ? formatTimestamp(status.serial * 1000, timeZone).split(' ')[0] : '';
+  if (!status.checkedAt) return date ? t('addons.catalog', { date }) : t('addons.catalog.none');
+  const ago = duration(Math.max(0, (now - Date.parse(status.checkedAt)) / 1000));
+  return date ? t('addons.catalog.checked', { date, duration: ago }) : t('addons.catalog.none.checked', { duration: ago });
 }
 
 interface PendingUninstall {
@@ -115,7 +116,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
     setBusy(item.id, true);
     try {
       await api.unstageAddon(item.slug);
-      setActionNotice(`Removed the download of ${item.name}.`);
+      setActionNotice(t('addons.notice.downloadRemoved', { name: item.name }));
       await resource.reload();
     } catch (err) {
       reportError(err, onSessionLost, setActionError);
@@ -132,7 +133,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
       const saved = await api.addonConfig(item.id);
       // Someone installed or uninstalled it since the list loaded: the dialog would act on what is no longer shown.
       if ((saved.value.installed === false) !== Boolean(item.settingsKept)) {
-        setActionNotice(`${item.name} changed since this page loaded. Review it again.`);
+        setActionNotice(t('addons.notice.changed', { name: item.name }));
         await resource.reload();
         return;
       }
@@ -154,8 +155,10 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
       const removedName = uninstallTarget.item.name;
       setUninstallTarget(null);
       setActionNotice(uninstallTarget.item.settingsKept
-        ? `Deleted the kept settings of ${removedName}. Open Review and apply to finish.`
-        : `Uninstalled ${removedName} and ${settings === 'keep' ? 'kept' : 'deleted'} its settings. Open Review and apply to stop and remove it.`);
+        ? t('addons.notice.settingsDeleted', { name: removedName })
+        : settings === 'keep'
+          ? t('addons.notice.uninstalled.kept', { name: removedName })
+          : t('addons.notice.uninstalled.deleted', { name: removedName }));
       onSaved();
       await resource.reload();
     } catch (err) {
@@ -185,8 +188,8 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
     <Stack>
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Title order={2}>Add-ons</Title>
-          <Text c="dimmed">Curated, digest-pinned appliance add-ons from the signed Andaru add-on catalog.</Text>
+          <Title order={2}>{t('addons.title')}</Title>
+          <Text c="dimmed">{t('addons.description')}</Text>
           {catalogStatus && (
             <Group gap="xs" mt={4}>
               <Text size="xs" c="dimmed" className="tabular">{catalogLine(catalogStatus, timeZone, now)}</Text>
@@ -197,7 +200,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
             who manages add-ons can check the catalog, so only they get the button. */}
         {canManage && (
           <Button size="xs" variant="default" loading={catalogRunning || (resource.loading && resource.data !== undefined)} onClick={() => void checkCatalog()}>
-            Refresh
+            {t('addons.refresh')}
           </Button>
         )}
       </Group>
@@ -205,21 +208,21 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
       {safeMode?.active && (() => {
         const reasons = formatSafeModeReasons(safeMode);
         return (
-          <Alert color="orange" role="status" title="Safe mode active">
-            Add-on containers are held disabled{reasons ? ` (${reasons})` : ''}. Lifecycle controls are unavailable until safe mode clears.
+          <Alert color="orange" role="status" title={t('addons.safeMode.title')}>
+            {reasons ? t('addons.safeMode.list.reasons', { reasons }) : t('addons.safeMode.list')}
           </Alert>
         );
       })()}
 
       {(catalogError || catalogStatus?.error) && (
-        <Alert color="red" role="alert" title="Add-on catalog check failed">{catalogError || catalogStatus?.error}</Alert>
+        <Alert color="red" role="alert" title={t('addons.catalog.failed')}>{catalogError || catalogStatus?.error}</Alert>
       )}
-      {actionError && <Alert color="red" role="alert" title="Add-on action failed">{actionError}</Alert>}
+      {actionError && <Alert color="red" role="alert" title={t('addons.action.failed')}>{actionError}</Alert>}
       {actionNotice && <Alert role="status">{actionNotice}</Alert>}
 
       <Loaded resource={resource} what="add-ons">
         {(data) => data.items.length === 0 ? (
-          <Alert role="status">The add-on catalog holds no add-ons yet.</Alert>
+          <Alert role="status">{t('addons.empty')}</Alert>
         ) : (
           <Stack gap="sm">
             {data.items.map((item) => {
@@ -237,7 +240,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                           <Title order={3} size="h4">{item.name}</Title>
                           {hasManifest && (
                             <Text size="xs" c="dimmed" className="tabular">
-                              {item.pinUnavailable ? 'Installed version unavailable' : versionLabel(item.name, item.application, item.version)}
+                              {item.pinUnavailable ? t('addons.versionUnavailable') : versionLabel(item.name, item.application, item.version)}
                             </Text>
                           )}
                         </Group>
@@ -247,29 +250,29 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                       <Group gap="xs" wrap="wrap">
                         {item.installed ? (
                           <Badge color={enabled === false ? 'gray' : 'blue'} variant="light">
-                            {enabled === undefined ? 'Installed' : enabled ? 'Enabled' : 'Disabled'}
+                            {enabled === undefined ? t('addons.state.installed') : enabled ? t('addons.state.enabled') : t('addons.state.disabled')}
                           </Badge>
                         ) : (
-                          <Badge color="gray" variant="outline">Not installed</Badge>
+                          <Badge color="gray" variant="outline">{t('addons.state.notInstalled')}</Badge>
                         )}
-                        {item.settingsKept && <Badge color="gray" variant="light">Settings kept</Badge>}
+                        {item.settingsKept && <Badge color="gray" variant="light">{t('addons.state.settingsKept')}</Badge>}
                         {item.systemAccess && <SystemAccessBadge />}
-                        {item.notInCatalog && <Badge color="orange" variant="light">No longer in the catalog</Badge>}
+                        {item.notInCatalog && <Badge color="orange" variant="light">{t('addons.state.notInCatalog')}</Badge>}
                         {item.runtime.applied && (
                           <Badge color={healthBadgeColor[item.runtime.health] ?? 'gray'} variant="light">
                             {healthLabel(item.runtime.health)}
                           </Badge>
                         )}
                         {item.runtime.updateAvailable && (
-                          <Badge color="yellow" variant="filled">Update available</Badge>
+                          <Badge color="yellow" variant="filled">{t('addons.updateAvailable')}</Badge>
                         )}
                         {item.unreviewedBusCount > 0 && (
                           <Badge color="orange" variant="light">
-                            {plural(item.unreviewedBusCount, 'bus permission')} to review
+                            {t('addons.busToReview', { count: item.unreviewedBusCount })}
                           </Badge>
                         )}
-                        {hasManifest && item.staged.staging && <Badge color="blue" variant="dot">Downloading…</Badge>}
-                        {hasManifest && !item.installed && item.staged.present && !item.staged.staging && <Badge color="teal" variant="dot">Ready to install</Badge>}
+                        {hasManifest && item.staged.staging && <Badge color="blue" variant="dot">{t('addons.downloading')}</Badge>}
+                        {hasManifest && !item.installed && item.staged.present && !item.staged.staging && <Badge color="teal" variant="dot">{t('addons.readyToInstall')}</Badge>}
                       </Group>
                     </Group>
 
@@ -284,22 +287,22 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                                 disabled={!item.staged.present && !item.staged.staging && !canManage}
                                 onClick={() => void stageAndContinue(item)}
                               >
-                                {item.staged.present || item.staged.staging ? 'Install' : 'Download and install'}
+                                {item.staged.present || item.staged.staging ? t('addons.install') : t('addons.downloadAndInstall')}
                               </Button>
                             )}
                             {!item.installed && !(canReadConfig && canWriteConfig) && canManage && !item.staged.present && !item.staged.staging && (
                               <Button size="xs" variant="default" loading={busy} onClick={() => void stageAndContinue(item)}>
-                                Download
+                                {t('addons.download')}
                               </Button>
                             )}
                             {!item.installed && !item.runtime.applied && item.staged.present && !item.staged.staging && canManage && (
                               <Button size="xs" variant="subtle" color="gray" loading={busy} onClick={() => void unstageImage(item)}>
-                                Remove download
+                                {t('addons.removeDownload')}
                               </Button>
                             )}
                             {item.installed && item.update && canReadConfig && canWriteConfig && (
                               <Button size="xs" color="yellow" variant="light" component={Link} to={`/system/addons/${encodeURIComponent(item.slug)}`}>
-                                Review update
+                                {t('addons.reviewUpdate')}
                               </Button>
                             )}
                             <Button
@@ -308,7 +311,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                               component={Link}
                               to={`/system/addons/${encodeURIComponent(item.slug)}`}
                             >
-                              {item.installed && canReadConfig ? 'Settings' : 'Details'}
+                              {item.installed && canReadConfig ? t('addons.settings') : t('addons.details')}
                             </Button>
                             {item.hasChangelog && (
                               <AddonReleaseNotes api={api} slug={item.slug} name={item.name} onSessionLost={onSessionLost} />
@@ -323,12 +326,12 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                             loading={busy}
                             onClick={() => void openUninstall(item)}
                           >
-                            Uninstall
+                            {t('addons.uninstall')}
                           </Button>
                         )}
                         {item.settingsKept && canWriteConfig && canReadConfig && (
                           <Button size="xs" variant="subtle" color="red" loading={busy} onClick={() => void openUninstall(item)}>
-                            Delete settings
+                            {t('addons.uninstall.delete')}
                           </Button>
                         )}
                       </Group>
