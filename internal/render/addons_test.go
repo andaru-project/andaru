@@ -318,7 +318,8 @@ func TestRenderAddonBlockingFindingsAndNoBusMountWhenDenied(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.ContainsFunc(junkRes.Findings, func(f Finding) bool {
-		return f.Code == "ADDON_SETTING_INVALID" && f.Path == "/addons/0/settings/authKey/set"
+		return f.Code == "ADDON_SETTING_INVALID" && f.Path == "/addons/0/settings/authKey/set" &&
+			f.Key == "addon.settings.secretReferenceFieldUnknown" && f.Params["field"] == "set"
 	}) {
 		t.Fatalf("unknown secret field not rejected: %+v", junkRes.Findings)
 	}
