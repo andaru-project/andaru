@@ -70,8 +70,22 @@ describe('engineText', () => {
 describe('chooseLocale', () => {
   it('reloads only for a shipped locale other than the current one', () => {
     const reload = vi.fn();
-    chooseLocale('en', reload);
-    chooseLocale('xx', reload);
+    const stored = new Map<string, string>();
+    vi.stubGlobal('localStorage', { setItem: (key: string, value: string) => { stored.set(key, value); } });
+    chooseLocale('en', reload, ['en', 'de']);
+    chooseLocale('xx', reload, ['en', 'de']);
     expect(reload).not.toHaveBeenCalled();
+    chooseLocale('de', reload, ['en', 'de']);
+    expect(stored.get('andaru.locale')).toBe('de');
+    expect(reload).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+
+  it('does not reload when the browser blocks storage', () => {
+    const reload = vi.fn();
+    vi.stubGlobal('localStorage', { setItem: () => { throw new Error('blocked'); } });
+    chooseLocale('de', reload, ['en', 'de']);
+    expect(reload).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 });

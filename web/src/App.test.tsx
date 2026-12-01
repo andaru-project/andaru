@@ -20,6 +20,7 @@ beforeEach(() => {
 it('shows a session-expiry state instead of leaving stale privileged controls', async () => {
   fetchQueue(
     jsonResponse(200, session(['audit.read'])),
+    jsonResponse(200, {}),
     jsonResponse(401, { error: { code: 'SESSION_EXPIRED', message: 'Sign in again.', details: [] } }),
   );
   window.history.pushState({}, '', '/system/audit');

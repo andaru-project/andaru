@@ -45,8 +45,8 @@ export function languageName(tag: string): string {
  * chooseLocale keeps a shipped locale as this browser's pick and reloads the page in it. It does nothing for the
  * current locale, or when the browser blocks storage: the reload would come back in the same locale, and again.
  */
-export function chooseLocale(tag: string, reload = () => window.location.reload()) {
-  if (tag === locale || !locales.includes(tag)) return;
+export function chooseLocale(tag: string, reload = () => window.location.reload(), available: readonly string[] = locales) {
+  if (tag === locale || !available.includes(tag)) return;
   try {
     localStorage.setItem(localeStorageKey, tag);
   } catch {

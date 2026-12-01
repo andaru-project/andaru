@@ -57,6 +57,8 @@ export function LoginScreen({ setupRequired, notice, onLogin }: LoginScreenProps
 
   return (
     <SignInCard title="Andaru" description={t('login.description')} notice={notice} error={error} busy={busy} onSubmit={submit}>
+      {/* First, so that the reload a pick makes loses nothing typed. */}
+      <LanguageSelect onChange={(tag) => chooseLocale(tag)} />
       <TextInput
         autoComplete="username"
         autoFocus
@@ -76,7 +78,6 @@ export function LoginScreen({ setupRequired, notice, onLogin }: LoginScreenProps
         value={password}
         onChange={(event) => setPassword(event.currentTarget.value)}
       />
-      <LanguageSelect onChange={(tag) => chooseLocale(tag)} />
     </SignInCard>
   );
 }
