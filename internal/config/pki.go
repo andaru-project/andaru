@@ -153,7 +153,7 @@ func validatePKI(d *declaration) []FieldError {
 	var out []FieldError
 	bad := func(path string, m *msg.Error) {
 		if len(out) < 100 {
-			out = append(out, fieldMessage(path, m))
+			out = append(out, fieldError(path, m))
 		}
 	}
 	unique := func(p, id, name string, seen map[string]bool) {
@@ -285,9 +285,9 @@ func checkPKIKeys(d *declaration, secrets secretDocument, written map[objectKey]
 		}
 		key, err := pki.ParseKey([]byte(keyPEM))
 		if err != nil {
-			out = append(out, fieldMessage(p+"/keyRef", msg.New(pkiKeyInvalid, "Expected the secret to hold a PEM private key: "+err.Error()+".").With(map[string]any{"error": err.Error()})))
+			out = append(out, fieldError(p+"/keyRef", msg.New(pkiKeyInvalid, "Expected the secret to hold a PEM private key: "+err.Error()+".").With(map[string]any{"error": err.Error()})))
 		} else if !pki.Matches(cert, key) {
-			out = append(out, fieldMessage(p+"/keyRef", msg.New(pkiKeyMismatch, "The private key does not match the certificate.")))
+			out = append(out, fieldError(p+"/keyRef", msg.New(pkiKeyMismatch, "The private key does not match the certificate.")))
 		}
 	}
 	for i, ca := range d.PKI.CAs {
@@ -302,7 +302,7 @@ func checkPKIKeys(d *declaration, secrets secretDocument, written map[objectKey]
 	}
 	for i, k := range d.PKI.TLSCryptKeys {
 		if v, ok := value("pki.tlsCryptKeys", k.ID, &k.KeyRef); ok && !pki.ValidTLSCryptKey([]byte(v)) {
-			out = append(out, fieldMessage(fmt.Sprintf("/pki/tlsCryptKeys/%d/keyRef", i), msg.New(pkiTlsCryptKeyInvalid, "Expected the secret to hold an OpenVPN static key.")))
+			out = append(out, fieldError(fmt.Sprintf("/pki/tlsCryptKeys/%d/keyRef", i), msg.New(pkiTlsCryptKeyInvalid, "Expected the secret to hold an OpenVPN static key.")))
 		}
 	}
 	return out
@@ -320,12 +320,12 @@ type PKIObject struct {
 // PKIObject returns one object of a PKI collection of the saved head.
 func (s *Store) PKIObject(ctx context.Context, collection, id string) (result PKIObject, err error) {
 	if !slices.Contains(pkiCollections, collection) {
-		return result, fault("NOT_FOUND", "", "config.changes.objectNotFound", "Object does not exist.", nil)
+		return result, fault("NOT_FOUND", "", msg.New(changesObjectNotFound, "Object does not exist."))
 	}
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
 		v, ok := objects(&state.Config)[objectKey{collection, id}]
 		if !ok {
-			return fault("NOT_FOUND", "", "config.changes.objectNotFound", "Object does not exist.", nil)
+			return fault("NOT_FOUND", "", msg.New(changesObjectNotFound, "Object does not exist."))
 		}
 		switch x := v.(type) {
 		case *pkiCA:

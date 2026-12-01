@@ -144,7 +144,7 @@ func validateServices(d *declaration) []FieldError {
 		}
 	}
 	bad := func(path string, m *msg.Error) {
-		add(fieldMessage(path, m))
+		add(fieldError(path, m))
 	}
 	served := map[string]bool{}
 	seen := map[string]bool{}

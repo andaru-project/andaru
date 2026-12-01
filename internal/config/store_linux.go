@@ -19,8 +19,16 @@ import (
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/securefs"
 	"golang.org/x/sys/unix"
+)
+
+// Message keys of the configuration store.
+const (
+	addonsUpdateWithdrawn msg.Key = "config.addons.updateWithdrawn"
+	storeActorInvalid     msg.Key = "config.store.actorInvalid"
+	storeUnavailable      msg.Key = "config.store.unavailable"
 )
 
 const markerText = "ANDARU_CONFIGURATION_V1\n"
@@ -58,7 +66,7 @@ func (s *Store) Catalog() *addon.Catalog { return s.catalog.Current() }
 func (s *Store) StateDir() string { return s.root }
 
 func unavailable() *Fault {
-	return fault("STORE_UNAVAILABLE", "", "config.store.unavailable", "Configuration storage is unavailable; inspect the engine journal.", nil)
+	return fault("STORE_UNAVAILABLE", "", msg.New(storeUnavailable, "Configuration storage is unavailable; inspect the engine journal."))
 }
 func (s *Store) Failure() <-chan error { return s.failure }
 
@@ -353,7 +361,7 @@ func (s *Store) startSaveFrom(ctx context.Context, actor authz.Actor, from Versi
 	var empty savedState
 	actorLabel, e := actor.CanonicalLabel()
 	if e != nil {
-		return nil, empty, "", fault("INVALID_REQUEST", "", "config.store.actorInvalid", "Invalid verified actor.", nil)
+		return nil, empty, "", fault("INVALID_REQUEST", "", msg.New(storeActorInvalid, "Invalid verified actor."))
 	}
 	release, e := s.acquire(ctx)
 	if e != nil {
@@ -527,7 +535,7 @@ func (s *Store) prepareSave(ctx context.Context, actor authz.Actor, input Change
 	if input.addonUpdate != "" {
 		id := input.Operations[0].ID
 		if m, ok := p.live.ByID(id); !ok || m.Digest() != input.addonUpdate {
-			return nil, fault("PRECONDITION_FAILED", "", "config.addons.updateWithdrawn", "The add-on catalog no longer offers this update; reload the add-on and review the update again.", nil)
+			return nil, fault("PRECONDITION_FAILED", "", msg.New(addonsUpdateWithdrawn, "The add-on catalog no longer offers this update; reload the add-on and review the update again."))
 		}
 		p.update = id
 	}

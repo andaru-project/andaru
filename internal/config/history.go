@@ -17,6 +17,17 @@ import (
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of the configuration history.
+const (
+	changesVersionInvalid    msg.Key = "config.changes.versionInvalid"
+	historyCollectionUnknown msg.Key = "config.history.collectionUnknown"
+	historyCursorInvalid     msg.Key = "config.history.cursorInvalid"
+	historyLimitInvalid      msg.Key = "config.history.limitInvalid"
+	historyVersionNotFound   msg.Key = "config.history.versionNotFound"
+	historyVersionTooNew     msg.Key = "config.history.versionTooNew"
 )
 
 // Newer reports whether a saved version exists and is of a schema newer than this Andaru knows: one a downgrade set
@@ -24,7 +35,7 @@ import (
 func (s *Store) Newer(ctx context.Context, version Version) (bool, error) {
 	n, err := strconvVersion(version)
 	if err != nil {
-		return false, fault("INVALID_REQUEST", "", "config.changes.versionInvalid", "Invalid version.", nil)
+		return false, fault("INVALID_REQUEST", "", msg.New(changesVersionInvalid, "Invalid version."))
 	}
 	release, err := s.acquire(ctx)
 	if err != nil {
@@ -48,7 +59,7 @@ func (s *Store) Newer(ctx context.Context, version Version) (bool, error) {
 func (s *Store) Roles(ctx context.Context, version Version) ([]authz.Role, error) {
 	n, err := strconvVersion(version)
 	if err != nil {
-		return nil, fault("INVALID_REQUEST", "", "config.changes.versionInvalid", "Invalid version.", nil)
+		return nil, fault("INVALID_REQUEST", "", msg.New(changesVersionInvalid, "Invalid version."))
 	}
 	var body, hash []byte
 	var schema int
@@ -59,7 +70,7 @@ func (s *Store) Roles(ctx context.Context, version Version) ([]authz.Role, error
 	err = s.configDB.QueryRowContext(ctx, "SELECT d.body,v.config_sha256,v.schema_version FROM versions v JOIN documents d ON d.sha256=v.config_sha256 WHERE v.id=?", n).Scan(&body, &hash, &schema)
 	release()
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, fault("NOT_FOUND", "", "config.history.versionNotFound", "Saved version does not exist.", nil)
+		return nil, fault("NOT_FOUND", "", msg.New(historyVersionNotFound, "Saved version does not exist."))
 	}
 	if err != nil {
 		return nil, diagnostic("roles-scan", err)
@@ -96,18 +107,18 @@ func (s *Store) loadState(ctx context.Context, conn *sql.Conn, id Version, reque
 	} else {
 		n, e := strconvVersion(id)
 		if e != nil {
-			return state, info, fault("INVALID_REQUEST", "", "config.changes.versionInvalid", "Invalid version.", nil)
+			return state, info, fault("INVALID_REQUEST", "", msg.New(changesVersionInvalid, "Invalid version."))
 		}
 		row = conn.QueryRowContext(ctx, query+`WHERE v.id=?`, n)
 	}
 	if e := row.Scan(&number, &parent, &schema, &info.CreatedAt, &info.Actor, &info.ChangedObjectCount, &cb, &ch, &sh, &info.WrittenBy); e != nil {
 		if errors.Is(e, sql.ErrNoRows) && id != "" {
-			return state, info, fault("NOT_FOUND", "", "config.history.versionNotFound", "Saved version does not exist.", nil)
+			return state, info, fault("NOT_FOUND", "", msg.New(historyVersionNotFound, "Saved version does not exist."))
 		}
 		return state, info, diagnostic("load-config-scan", e)
 	}
 	if id != "" && schema > schemaVersion {
-		return state, info, fault("NOT_FOUND", "", "config.history.versionTooNew", "This version was saved by a newer Andaru, whose settings this Andaru cannot read.", nil)
+		return state, info, fault("NOT_FOUND", "", msg.New(historyVersionTooNew, "This version was saved by a newer Andaru, whose settings this Andaru cannot read."))
 	}
 	if number < 0 || schema < 1 || schema > schemaVersion || len(ch) != 32 || len(sh) != 32 || len(cb) > documentLimit {
 		return state, info, diagnostic("load-config-metadata", nil)
@@ -316,7 +327,7 @@ func (s *Store) Snapshot(ctx context.Context) (result SnapshotView, err error) {
 }
 func (s *Store) List(ctx context.Context, collection string) (result CollectionView, err error) {
 	if !validCollection(collection) {
-		return result, fault("NOT_FOUND", "", "config.history.collectionUnknown", "Unknown collection.", nil)
+		return result, fault("NOT_FOUND", "", msg.New(historyCollectionUnknown, "Unknown collection."))
 	}
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
 		result = CollectionView{State: "saved", SavedVersion: state.Version, Items: []ObjectView{}}
@@ -359,7 +370,7 @@ func (s *Store) List(ctx context.Context, collection string) (result CollectionV
 func (s *Store) Get(ctx context.Context, collection, id string) (result ObjectView, version Version, err error) {
 	key := objectKey{collection, id}
 	if !validCollection(collection) {
-		return result, "", fault("NOT_FOUND", "", "config.history.collectionUnknown", "Unknown collection.", nil)
+		return result, "", fault("NOT_FOUND", "", msg.New(historyCollectionUnknown, "Unknown collection."))
 	}
 	err = s.read(ctx, "", []objectKey{key}, func(state savedState, _ VersionInfo) error {
 		if collection == "roles" {
@@ -374,7 +385,7 @@ func (s *Store) Get(ctx context.Context, collection, id string) (result ObjectVi
 		}
 		v, ok := objects(&state.Config)[key]
 		if !ok {
-			return fault("NOT_FOUND", "", "config.changes.objectNotFound", "Object does not exist.", nil)
+			return fault("NOT_FOUND", "", msg.New(changesObjectNotFound, "Object does not exist."))
 		}
 		var e error
 		result, e = viewObject(v, state.Versions[key].Version, state.Secrets)
@@ -385,14 +396,14 @@ func (s *Store) Get(ctx context.Context, collection, id string) (result ObjectVi
 }
 func (s *Store) History(ctx context.Context, before *Version, limit int) (result HistoryView, err error) {
 	if limit < 1 || limit > 100 {
-		return result, fault("INVALID_REQUEST", "", "config.history.limitInvalid", "History limit must be 1 to 100.", nil)
+		return result, fault("INVALID_REQUEST", "", msg.New(historyLimitInvalid, "History limit must be 1 to 100."))
 	}
 	upper := int64(^uint64(0) >> 1)
 	if before != nil {
 		var e error
 		upper, e = strconvVersion(*before)
 		if e != nil {
-			return result, fault("INVALID_REQUEST", "", "config.history.cursorInvalid", "Invalid history cursor.", nil)
+			return result, fault("INVALID_REQUEST", "", msg.New(historyCursorInvalid, "Invalid history cursor."))
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -442,7 +453,7 @@ func (s *Store) History(ctx context.Context, before *Version, limit int) (result
 }
 func (s *Store) Version(ctx context.Context, id Version) (result VersionView, err error) {
 	if _, e := ParseVersion(string(id)); e != nil {
-		return result, fault("INVALID_REQUEST", "", "config.changes.versionInvalid", "Invalid version.", nil)
+		return result, fault("INVALID_REQUEST", "", msg.New(changesVersionInvalid, "Invalid version."))
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()

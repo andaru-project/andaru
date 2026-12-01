@@ -56,15 +56,15 @@ func secretPrecondition(doc secretDocument, scope string, pw map[string]any, pat
 	}
 	raw, exists := pw["expectedVersion"]
 	if !exists {
-		return fault("PRECONDITION_REQUIRED", path, "config.secrets.expectedVersionRequired", "Expected secret version is required.", nil)
+		return fault("PRECONDITION_REQUIRED", path, msg.New(secretsExpectedVersionRequired, "Expected secret version is required."))
 	}
 	text, ok := raw.(string)
 	if !ok {
-		return fault("INVALID_REQUEST", path, "config.secrets.versionInvalid", "Invalid secret version.", nil)
+		return fault("INVALID_REQUEST", path, msg.New(secretsVersionInvalid, "Invalid secret version."))
 	}
 	v, e := ParseVersion(text)
 	if e != nil {
-		return fault("INVALID_REQUEST", path, "config.secrets.versionInvalid", "Invalid secret version.", nil)
+		return fault("INVALID_REQUEST", path, msg.New(secretsVersionInvalid, "Invalid secret version."))
 	}
 	actual := Version("0")
 	if old, ok := doc.Scopes[scope][name]; ok {
@@ -94,7 +94,7 @@ func validateSecrets(doc secretDocument, head Version) error {
 		return e
 	}
 	if e = s.secret.Validate(instance); e != nil {
-		return validationError{fieldMessage("", msg.New(secretsDocumentInvalid, "Invalid secret document."))}
+		return validationError{fieldError("", msg.New(secretsDocumentInvalid, "Invalid secret document."))}
 	}
 	h, e := strconv.ParseInt(string(head), 10, 64)
 	if e != nil {
@@ -102,16 +102,16 @@ func validateSecrets(doc secretDocument, head Version) error {
 	}
 	for scope, entries := range doc.Scopes {
 		if !validSecretScope(scope) {
-			return validationError{fieldMessage("", msg.New(secretsScopeInvalid, "Invalid secret scope."))}
+			return validationError{fieldError("", msg.New(secretsScopeInvalid, "Invalid secret scope."))}
 		}
 		for name, v := range entries {
 			n, e := strconv.ParseInt(string(v.Version), 10, 64)
 			_, te := time.Parse(time.RFC3339Nano, v.UpdatedAt)
 			if !validSecretName(name) || e != nil || n <= 0 || n > h || te != nil || len(v.Value) > maxSecretBytes || strings.ContainsRune(v.Value, 0) {
-				return validationError{fieldMessage("", msg.New(secretsValueOrVersionInvalid, "Invalid secret value or version."))}
+				return validationError{fieldError("", msg.New(secretsValueOrVersionInvalid, "Invalid secret value or version."))}
 			}
 			if scope == "core" && v.Kind == "addon" || scope != "core" && v.Kind != "addon" {
-				return validationError{fieldMessage("", msg.New(secretsKindInvalid, "Invalid secret kind for scope."))}
+				return validationError{fieldError("", msg.New(secretsKindInvalid, "Invalid secret kind for scope."))}
 			}
 		}
 	}
@@ -126,7 +126,7 @@ func checkResolvedReferences(d *declaration) error {
 	certs := certificateIndex(d)
 	unresolvedCert := func(path, id string) {
 		if c, ok := certs[id]; ok && c.KeyRef.Unresolved {
-			details = append(details, fieldMessage(path, msg.New(fieldCertificateKeyUnresolved, "The private key of certificate "+id+" is unresolved; set it before applying.").With(map[string]any{"certificate": id})))
+			details = append(details, fieldError(path, msg.New(fieldCertificateKeyUnresolved, "The private key of certificate "+id+" is unresolved; set it before applying.").With(map[string]any{"certificate": id})))
 		}
 	}
 	if d.Management != nil && d.Management.Certificate != "" {
@@ -141,7 +141,7 @@ func checkResolvedReferences(d *declaration) error {
 	}
 	for i, l := range d.Links {
 		if l.Password != nil && l.Password.Unresolved {
-			details = append(details, fieldMessage("/links/"+strconv.Itoa(i)+"/password", msg.New(fieldSecretUnresolved, "Secret "+l.Password.Secret+" is unresolved; explicitly bind or set it before applying.").With(map[string]any{"secret": l.Password.Secret})))
+			details = append(details, fieldError("/links/"+strconv.Itoa(i)+"/password", msg.New(fieldSecretUnresolved, "Secret "+l.Password.Secret+" is unresolved; explicitly bind or set it before applying.").With(map[string]any{"secret": l.Password.Secret})))
 		}
 	}
 	for i := range d.Addons {
@@ -151,7 +151,7 @@ func checkResolvedReferences(d *declaration) error {
 		}
 		for _, k := range addonSettingSecretKeys(a.Settings) {
 			if ref, ok := addonSecretRef(a.Settings[k]); ok && ref.Unresolved {
-				details = append(details, fieldMessage(fmt.Sprintf("/addons/%d/settings/%s", i, escapeJSONPointer(k)), msg.New(fieldSecretUnresolved, "Secret "+ref.Secret+" is unresolved; explicitly bind or set it before applying.").With(map[string]any{"secret": ref.Secret})))
+				details = append(details, fieldError(fmt.Sprintf("/addons/%d/settings/%s", i, escapeJSONPointer(k)), msg.New(fieldSecretUnresolved, "Secret "+ref.Secret+" is unresolved; explicitly bind or set it before applying.").With(map[string]any{"secret": ref.Secret})))
 			}
 		}
 	}
