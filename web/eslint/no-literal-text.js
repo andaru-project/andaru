@@ -5,20 +5,26 @@
 const props = new Set(['label', 'title', 'placeholder', 'description', 'aria-label', 'alt', 'error', 'message', 'notice']);
 // State setters a screen shows text through: setError, setSaveNotice, setErrors, form.setFieldError and the like.
 const setter = /^set\w*(Error|Notice|Failure|Message|Warning)s?$/;
-const allowed = new Set(['Andaru', 'Netplane', '802.3ad (LACP)']);
+// Product names and protocol codes, the same in every language.
+const allowed = new Set(['Andaru', 'Netplane', '802.3ad (LACP)', 'PPP', 'SLAAC', 'UTC (+00:00)', 'URL', 'HTTPS', 'Bearer ...']);
 
-// Text without a lowercase letter is an acronym or a code (PPP, SLAAC, UTC (+00:00)), never translated.
 function prose(text) {
   const trimmed = text.trim();
-  return /\p{Ll}/u.test(trimmed) && !allowed.has(trimmed);
+  return /\p{L}/u.test(trimmed) && !allowed.has(trimmed);
 }
 
-// sentence is text that reads as words for a person: a capitalised word, then another word. Spaced data such as SVG
-// path commands (M3 3h10) or identifiers is not.
+// sentence is text that reads as words for a person: it starts with a capital, then a capitalised word and another
+// word ("Allow LAN to WAN") or at least two lowercase words ("SMTP host must be…", "A username requires…"). Spaced data
+// such as SVG path commands (M3 3h10), headers (GET /api) and a value with its unit (12 kbps) is not.
 function sentence(text) {
   const trimmed = text.trim();
-  return /^\p{Lu}\p{Ll}+\b/u.test(trimmed) && /\s\p{L}{2,}/u.test(trimmed) && !allowed.has(trimmed);
+  const words = trimmed.match(/\s\p{Ll}{2,}/gu)?.length ?? 0;
+  return /^\p{Lu}/u.test(trimmed) && (/^\p{Lu}\p{Ll}+\s+\S/u.test(trimmed) || words >= 2) && !allowed.has(trimmed);
 }
+
+// A template's values stand in as a capitalised code, so `${n} changes failed` and `Loading ${what}` read as
+// sentences while SVG paths built from values do not.
+const valueStandIn = 'X0';
 
 // notShown says a literal's place makes it something other than text for a person: a module path, a t() key, a log
 // line, a type, a non-text JSX prop such as className, or an object key.
@@ -35,7 +41,8 @@ function notShown(node) {
     case 'Property':
       return parent.key === node;
     case 'JSXAttribute':
-      return !props.has(parent.name.name);
+      // Attributes that never show text; any other one holding a sentence is shown somewhere (data-label, legends).
+      return ['className', 'style', 'href', 'to', 'src', 'id', 'key', 'type', 'd', 'viewBox', 'transform', 'points'].includes(parent.name.name);
     case 'CallExpression': {
       const callee = parent.callee;
       return (callee.type === 'Identifier' && callee.name === 't')
@@ -98,8 +105,9 @@ export default {
       },
       TemplateLiteral(node) {
         // The fixed parts read together, a stand-in for each value: `This ${what} was changed` is a sentence.
-        const text = node.quasis.map((q) => q.value.cooked).join(' value ');
-        if (sentence(text)) loose(node, text);
+        const text = node.quasis.map((q) => q.value.cooked).join(valueStandIn);
+        const capitalisedWord = /^\p{Lu}\p{Ll}+/u.test(text.trim());
+        if (sentence(text) || (node.expressions.length > 0 && capitalisedWord && /\s/.test(text.trim()))) loose(node, text);
       },
       JSXText(node) {
         if (prose(node.value)) report(node, node.value);

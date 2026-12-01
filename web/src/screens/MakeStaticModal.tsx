@@ -125,7 +125,7 @@ export function MakeStaticModal({ api, target, onClose, onSaved, onSessionLost, 
       if (open.current) onClose();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
-      if (!open.current) return onAbandoned(saveFailure(error, new Map(), 'static lease'));
+      if (!open.current) return onAbandoned(saveFailure(error, new Map(), t('dhcp.noun.staticLease')));
       const rawFields = dhcpErrors(error);
       const mapped = new Map<string, string>();
       const rowPrefix = `staticLeases/${targetIdx}`;
@@ -139,7 +139,7 @@ export function MakeStaticModal({ api, target, onClose, onSaved, onSessionLost, 
         else if (key === rowPrefix) mapped.set(entryFallback, msg);
       }
       setErrors(mapped);
-      setFailure(saveFailure(error, mapped, 'static lease'));
+      setFailure(saveFailure(error, mapped, t('dhcp.noun.staticLease')));
     } finally {
       if (open.current) setBusy(false);
     }

@@ -49,3 +49,15 @@ it('has every key the source files use', () => {
     }
   }
 });
+
+// Keys built from a template: every secret a channel form validates has its three messages.
+it('has every secret message notificationChannels.ts asks for', () => {
+  const source = readFileSync(resolve(import.meta.dirname, 'notificationChannels.ts'), 'utf8');
+  const secrets = [...source.matchAll(/validateSecretValue\([^,]+, '(\w+)'/g)].map(([, secret]) => secret);
+  expect(secrets.length).toBeGreaterThan(5);
+  for (const secret of secrets) {
+    for (const message of ['enter', 'control', 'tooLong']) {
+      expect((en as Record<string, string>)[`notificationChannels.secret.${secret}.${message}`], `${secret}.${message}`).toBeDefined();
+    }
+  }
+});

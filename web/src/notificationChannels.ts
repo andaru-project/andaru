@@ -216,35 +216,35 @@ export function nextChannelSecretName(
 
 export function validateWebhookUrl(raw: string, required: boolean): string | undefined {
   const trimmed = raw.trim();
-  if (!trimmed) return required ? t('notificationChannels.msg.enterAWebhookUrl') : undefined;
+  if (!trimmed) return required ? t('notificationChannels.webhook.urlRequired') : undefined;
   if (controlChars.test(trimmed) || /\s/.test(trimmed)) {
-    return t('notificationChannels.msg.webhookUrlCannotContainWhitespaceOr');
+    return t('notificationChannels.webhook.urlControlChars');
   }
   if (utf8ByteLength(trimmed) > secretByteLimit) {
     return t('notificationChannels.webhook.urlTooLong', { limit: secretByteLimit });
   }
   if (!/^https?:\/\/[^/?#\\]/i.test(trimmed) || /^https?:\/\/[^/?#]*\\/i.test(trimmed)) {
-    return t('notificationChannels.msg.useAnHttpOrHttpsUrl');
+    return t('notificationChannels.webhook.urlInvalid');
   }
   try {
     const parsed = new URL(trimmed);
     if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.hostname) {
-      return t('notificationChannels.msg.useAnHttpOrHttpsUrl');
+      return t('notificationChannels.webhook.urlInvalid');
     }
   } catch {
-    return t('notificationChannels.msg.useAnHttpOrHttpsUrl');
+    return t('notificationChannels.webhook.urlInvalid');
   }
   return undefined;
 }
 
-const invalidNtfyServerMsg = t('notificationChannels.msg.useAnHttpOrHttpsServer');
+const invalidNtfyServerMsg = t('notificationChannels.ntfy.serverInvalid');
 
 // ntfy server must be an http(s) URL (may include a reverse-proxy path) with no credentials, query, or fragment.
 export function validateNtfyServer(raw: string): string | undefined {
   const trimmed = raw.trim();
-  if (!trimmed) return t('notificationChannels.msg.enterAnNtfyServerUrl');
+  if (!trimmed) return t('notificationChannels.ntfy.serverRequired');
   if (controlChars.test(trimmed) || /\s/.test(trimmed)) {
-    return t('notificationChannels.msg.serverUrlCannotContainWhitespaceOr');
+    return t('notificationChannels.ntfy.serverControlChars');
   }
   if (trimmed.length > ntfyServerCharLimit) {
     return t('notificationChannels.ntfy.serverTooLong', { limit: ntfyServerCharLimit });
@@ -273,18 +273,18 @@ export function validateNtfyServer(raw: string): string | undefined {
 
 export function validateNtfyTopic(raw: string): string | undefined {
   const trimmed = raw.trim();
-  if (!trimmed) return t('notificationChannels.msg.enterAnNtfyTopic');
+  if (!trimmed) return t('notificationChannels.ntfy.topicRequired');
   if (!ntfyTopicPattern.test(trimmed)) {
-    return t('notificationChannels.msg.use1To64LettersDigits');
+    return t('notificationChannels.ntfy.topicInvalid');
   }
   return undefined;
 }
 
 export function validateTelegramChatId(raw: string): string | undefined {
   const trimmed = raw.trim();
-  if (!trimmed) return t('notificationChannels.msg.enterATelegramChatId');
+  if (!trimmed) return t('notificationChannels.telegram.chatIdRequired');
   if (!telegramChatIdPattern.test(trimmed)) {
-    return t('notificationChannels.msg.useANumericChatIdOptional');
+    return t('notificationChannels.telegram.chatIdInvalid');
   }
   return undefined;
 }
@@ -317,12 +317,12 @@ function isValidIPv6(value: string): boolean {
 
 export function validateEmailHost(raw: string): string | undefined {
   const trimmed = raw.trim();
-  if (!trimmed) return t('notificationChannels.msg.enterAnSmtpHost');
+  if (!trimmed) return t('notificationChannels.email.hostRequired');
   if (controlOrFormatChars.test(trimmed) || /\s/.test(trimmed)) {
-    return 'SMTP host cannot contain whitespace, control, or format characters.';
+    return t('notificationChannels.email.hostInvalid');
   }
   if (trimmed.length > emailHostCharLimit) {
-    return `SMTP host must be ${emailHostCharLimit} characters or fewer.`;
+    return t('notificationChannels.email.hostTooLong', { limit: emailHostCharLimit });
   }
   if (isValidIPv4(trimmed) || isValidIPv6(trimmed)) return undefined;
   const labels = trimmed.split('.');
@@ -330,16 +330,16 @@ export function validateEmailHost(raw: string): string | undefined {
   if (dnsHostnamePattern.test(trimmed) && !/^\d+$/.test(lastLabel)) {
     return undefined;
   }
-  return t('notificationChannels.msg.enterAHostNameOrIp');
+  return t('notificationChannels.email.hostFormat');
 }
 
 export function validateEmailPort(raw: string): string | undefined {
   const trimmed = raw.trim();
-  if (!trimmed) return t('notificationChannels.msg.enterAnSmtpPort');
-  if (!/^\d+$/.test(trimmed)) return t('notificationChannels.msg.portMustBeAWholeNumber');
+  if (!trimmed) return t('notificationChannels.email.portRequired');
+  if (!/^\d+$/.test(trimmed)) return t('notificationChannels.email.portInvalid');
   const port = Number(trimmed);
   if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
-    return t('notificationChannels.msg.portMustBeAWholeNumber');
+    return t('notificationChannels.email.portInvalid');
   }
   return undefined;
 }
@@ -492,7 +492,7 @@ function parseDisplayPhrase(raw: string): string | undefined {
 
 function validateDisplayName(decoded: string): string | undefined {
   if (controlOrFormatChars.test(decoded)) {
-    return t('notificationChannels.msg.controlOrFormatCharactersAreNot');
+    return t('notificationChannels.controlOrFormatChars');
   }
   if (utf8ByteLength(decoded) > emailDisplayNameByteLimit) {
     return t('notificationChannels.email.displayNameTooLong', { limit: emailDisplayNameByteLimit });
@@ -504,9 +504,9 @@ function validateDisplayName(decoded: string): string | undefined {
 // suitable for SMTP MAIL FROM / RCPT TO (no quoted local part, no control/format chars, exactly one '@').
 export function parseEmailAddress(raw: string): { address: string } | { error: string } {
   const trimmed = raw.trim();
-  if (!trimmed) return { error: t('notificationChannels.msg.enterAnEMailAddress') };
+  if (!trimmed) return { error: t('notificationChannels.email.addressRequired') };
   if (controlOrFormatChars.test(trimmed)) {
-    return { error: t('notificationChannels.msg.controlOrFormatCharactersAreNot') };
+    return { error: t('notificationChannels.controlOrFormatChars') };
   }
   if (trimmed.length < 3 || trimmed.length > emailAddressCharLimit) {
     return { error: t('notificationChannels.email.addressLength', { limit: emailAddressCharLimit }) };
@@ -514,7 +514,7 @@ export function parseEmailAddress(raw: string): { address: string } | { error: s
 
   const stripped = stripRfc5322Comments(trimmed);
   if (stripped === undefined) {
-    return { error: t('notificationChannels.msg.enterOneEMailAddressSuch') };
+    return { error: t('notificationChannels.email.addressInvalid') };
   }
   const uncommented = stripped.text;
 
@@ -522,23 +522,23 @@ export function parseEmailAddress(raw: string): { address: string } | { error: s
   if (uncommented.endsWith('>')) {
     const lt = uncommented.lastIndexOf('<');
     if (lt < 0) {
-      return { error: t('notificationChannels.msg.enterOneEMailAddressSuch') };
+      return { error: t('notificationChannels.email.addressInvalid') };
     }
     const displayName = uncommented.slice(0, lt).trim();
     if (displayName) {
       const parsed = parseDisplayPhrase(displayName);
       if (parsed === undefined) {
-        return { error: t('notificationChannels.msg.quoteDisplayNamesContainingSpecialCharacters') };
+        return { error: t('notificationChannels.email.displayNameUnquoted') };
       }
       const nameErr = validateDisplayName(parsed);
       if (nameErr) return { error: nameErr };
     }
     addr = uncommented.slice(lt + 1, -1);
   } else if (uncommented.includes('<') || uncommented.includes('>')) {
-    return { error: t('notificationChannels.msg.enterOneEMailAddressSuch') };
+    return { error: t('notificationChannels.email.addressInvalid') };
   } else if (stripped.comments.length > 0) {
     if (stripped.comments.some((c) => !c.afterText)) {
-      return { error: t('notificationChannels.msg.enterOneEMailAddressSuch') };
+      return { error: t('notificationChannels.email.addressInvalid') };
     }
     const nameErr = validateDisplayName(decodeRfc2047Words(stripped.comments[0].text));
     if (nameErr) return { error: nameErr };
@@ -560,7 +560,7 @@ export function parseEmailAddress(raw: string): { address: string } | { error: s
     || domain.endsWith('.')
     || domain.includes('..')
   ) {
-    return { error: t('notificationChannels.msg.enterOneEMailAddressWithout') };
+    return { error: t('notificationChannels.email.addressQuotedLocalPart') };
   }
   return { address: addr.toLowerCase() };
 }
@@ -603,31 +603,31 @@ export function validateChannelDraft(
   const errors = new Map<string, string>();
   const name = draft.name.trim();
   if (!name) {
-    errors.set('name', t('notificationChannels.msg.enterAChannelName'));
+    errors.set('name', t('notificationChannels.name.required'));
   } else if (controlOrFormatChars.test(name)) {
-    errors.set('name', t('notificationChannels.msg.controlOrFormatCharactersAreNot'));
+    errors.set('name', t('notificationChannels.controlOrFormatChars'));
   } else if (name.length > 128) {
-    errors.set('name', t('notificationChannels.msg.channelNameMustBe128Characters'));
+    errors.set('name', t('notificationChannels.name.tooLong'));
   } else {
     for (const existing of existingNames) {
       if (existing === name && existing !== saved?.name) {
-        errors.set('name', t('notificationChannels.msg.anotherChannelAlreadyHasThisName'));
+        errors.set('name', t('notificationChannels.name.taken'));
         break;
       }
     }
   }
 
   if (controlChars.test(draft.description)) {
-    errors.set('description', t('notificationChannels.msg.controlCharactersAreNotAllowed'));
+    errors.set('description', t('notificationChannels.controlChars'));
   } else if (draft.description.trim().length > descriptionCharLimit) {
     errors.set('description', t('notificationChannels.descriptionTooLong', { limit: descriptionCharLimit }));
   }
 
   const sources = normalizeSources(draft.sources);
   if (sources.length > 64) {
-    errors.set('sources', t('notificationChannels.msg.atMost64SourcesCanBe'));
+    errors.set('sources', t('notificationChannels.sources.tooMany'));
   } else if (sources.some((s) => s.length > 64 || controlOrFormatChars.test(s))) {
-    errors.set('sources', t('notificationChannels.msg.eachSourceMustBe1To'));
+    errors.set('sources', t('notificationChannels.sources.invalid'));
   }
 
   const sameKind = saved?.kind === draft.kind;
@@ -665,7 +665,7 @@ export function validateChannelDraft(
 
     const username = draft.emailUsername;
     if (username && controlOrFormatChars.test(username)) {
-      errors.set('emailUsername', t('notificationChannels.msg.controlOrFormatCharactersAreNot'));
+      errors.set('emailUsername', t('notificationChannels.controlOrFormatChars'));
     } else if (username.length > emailUsernameCharLimit) {
       errors.set('emailUsername', t('notificationChannels.email.usernameTooLong', { limit: emailUsernameCharLimit }));
     }
@@ -683,17 +683,17 @@ export function validateChannelDraft(
     if (username && !willSendPassword) {
       if (draft.removeEmailPassword) {
         if (!errors.has('emailUsername')) {
-          errors.set('emailUsername', t('notificationChannels.msg.clearTheUsernameOrUncheckRemove'));
+          errors.set('emailUsername', t('notificationChannels.email.usernameWithoutPassword'));
         }
       } else if (!errors.has('emailPassword')) {
-        errors.set('emailPassword', 'A username requires a password.');
+        errors.set('emailPassword', t('notificationChannels.email.passwordNeeded'));
       }
     } else if (!username && willSendPassword && !errors.has('emailUsername')) {
       errors.set(
         'emailUsername',
         keepsExistingPassword && !hasNewPassword
-          ? t('notificationChannels.msg.enterAUsernameOrCheckRemove')
-          : 'A password requires a username.',
+          ? t('notificationChannels.email.passwordWithoutUsername')
+          : t('notificationChannels.email.usernameNeeded'),
       );
     }
 
@@ -704,7 +704,7 @@ export function validateChannelDraft(
 
     const recipients = normalizeEmailRecipients(draft.emailTo);
     if (recipients.length === 0) {
-      errors.set('emailTo', t('notificationChannels.msg.enterAtLeastOneRecipientE'));
+      errors.set('emailTo', t('notificationChannels.email.recipientsRequired'));
     } else if (recipients.length > emailMaxRecipients) {
       errors.set('emailTo', t('notificationChannels.email.tooManyRecipients', { limit: emailMaxRecipients }));
     } else {
@@ -716,7 +716,7 @@ export function validateChannelDraft(
           break;
         }
         if (seen.has(parsed.address)) {
-          errors.set('emailTo', t('notificationChannels.msg.eachRecipientAddressMustBeUnique'));
+          errors.set('emailTo', t('notificationChannels.email.recipientsDuplicate'));
           break;
         }
         seen.add(parsed.address);
