@@ -28,6 +28,7 @@ import {
   type VlanHealth,
   vlanHealth,
 } from '../vlanUtils';
+import { t } from '../../i18n';
 
 const MONO = 'ui-monospace, monospace';
 const SANS = 'system-ui, sans-serif';
@@ -291,18 +292,18 @@ function PortChipSvg({ chip, vColor, C }: { chip: FlowPortChip; vColor: string; 
 
 function modePill(fromMode: VLANMode, toMode: VLANMode, linkKind: string): string {
   const m = fromMode === toMode ? modeShort(fromMode) : `${modeShort(fromMode)}→${modeShort(toMode)}`;
-  if (linkKind === 'lag') return `LAG · ${m}`;
-  if (linkKind === 'wireless_uplink') return `Wi-Fi · ${m}`;
+  if (linkKind === 'lag') return t('netplane.vlanFlow.pill.lag', { mode: m });
+  if (linkKind === 'wireless_uplink') return t('netplane.vlanFlow.pill.wifi', { mode: m });
   return m;
 }
 
 function vlanStatusMeta(health: VlanHealth, C: SvgPalette): { text: string; color: string } {
   switch (health) {
-    case 'leak': return { text: '⚠ LEAK', color: C.red };
-    case 'dead_end': return { text: '⊘ DEAD-END', color: C.amber };
-    case 'mismatch': return { text: '⇄ MISMATCH', color: C.amber };
-    case 'unverified': return { text: '? UNVERIFIED', color: C.gray };
-    case 'ok': return { text: '✓ OK', color: C.green };
+    case 'leak': return { text: t('netplane.vlanFlow.status.leak'), color: C.red };
+    case 'dead_end': return { text: t('netplane.vlanFlow.status.deadEnd'), color: C.amber };
+    case 'mismatch': return { text: t('netplane.vlanFlow.status.mismatch'), color: C.amber };
+    case 'unverified': return { text: t('netplane.vlanFlow.status.unverified'), color: C.gray };
+    case 'ok': return { text: t('netplane.vlanFlow.status.ok'), color: C.green };
   }
 }
 
@@ -353,7 +354,7 @@ export function VlanFlowCanvas({
     return (
       <div style={{ padding: 36, textAlign: 'center' }}>
         <Text c="dimmed" size="sm">
-          No VLANs discovered yet. Configure switches, routers, or APs with VLAN memberships and poll to trace flow.
+          {t('netplane.vlanFlow.empty')}
         </Text>
       </div>
     );
@@ -365,7 +366,7 @@ export function VlanFlowCanvas({
         style={{ width: '100%', minWidth: Math.min(allLayout.width, 860), height: 'auto' }}
         viewBox={`0 0 ${allLayout.width} ${allLayout.height}`}
         role="group"
-        aria-label="All VLANs propagation overview"
+        aria-label={t('netplane.vlanFlow.allLabel')}
       >
         <ColumnHeaders columns={allLayout.columns} C={C} />
 
@@ -458,9 +459,9 @@ export function VlanFlowCanvas({
                 <SvgButton label={topFinding.message} onClick={() => onSelectFinding(topFinding)} focusable={!topOnLane}>
                   {(() => {
                     const label =
-                      topFinding.kind === 'leak' ? `⚠ LEAK ${topFinding.vlans[0]}⇄${topFinding.vlans[1]}`
-                        : topFinding.kind === 'tag_mismatch' ? `⇄ V${topFinding.vlans[0]} MISMATCH`
-                          : `⊘ V${topFinding.vlans[0]} DROP`;
+                      topFinding.kind === 'leak' ? t('netplane.vlanFlow.pill.leakBetween', { from: topFinding.vlans[0], to: topFinding.vlans[1] })
+                        : topFinding.kind === 'tag_mismatch' ? t('netplane.vlanFlow.pill.mismatchOn', { vlan: topFinding.vlans[0] })
+                          : t('netplane.vlanFlow.pill.drop', { vlan: topFinding.vlans[0] });
                     return (
                       <Pill
                         x={midX} y={midY} width={Math.max(82, label.length * 6.0 + 14)} height={20}
@@ -475,7 +476,7 @@ export function VlanFlowCanvas({
                 <g>
                   <Pill
                     x={midX} y={midY} width={88} height={19} fill={C.surface} textFill={C.gray}
-                    stroke={C.gray} strokeWidth={1.2} strokeDasharray="3,2" fontSize={9} label="? UNVERIFIED"
+                    stroke={C.gray} strokeWidth={1.2} strokeDasharray="3,2" fontSize={9} label={t('netplane.vlanFlow.status.unverified')}
                   />
                 </g>
               ) : null}
@@ -499,12 +500,12 @@ export function VlanFlowCanvas({
         {allLayout.vlanCards.map((vc) => {
           const col = getVlanColor(vc.vlan.id, vlanColors, isDark);
           const gw = vc.vlan.gateways[0];
-          const addr = !gw ? 'L2 only' : gw.addresses[0] ? `${gw.addresses[0].address}/${gw.addresses[0].prefix_length}` : gw.segment_name || gw.segment_id;
+          const addr = !gw ? t('netplane.vlanFlow.l2Only') : gw.addresses[0] ? `${gw.addresses[0].address}/${gw.addresses[0].prefix_length}` : gw.segment_name || gw.segment_id;
           const zone = gw?.zone_name || gw?.zone_id;
           const status = vlanStatusMeta(vlanHealth(vc.vlan, vc.findings), C);
 
           return (
-            <SvgButton key={vc.id} transform={`translate(${vc.x}, ${vc.y})`} label={`Focus VLAN ${vc.vlan.id}`} onClick={() => onSelectVlan(vc.vlan.id)}>
+            <SvgButton key={vc.id} transform={`translate(${vc.x}, ${vc.y})`} label={t('netplane.vlanFlow.focusVlan', { vlan: vc.vlan.id })} onClick={() => onSelectVlan(vc.vlan.id)}>
               <rect width={vc.width} height={vc.height} rx={6} fill={C.surface} stroke={C.border} strokeWidth={1.2} />
               <rect width={5} height={vc.height} rx={2} fill={col} />
               <text x={14} y={23} fill={C.text} fontSize={12.5} fontWeight={700} fontFamily={SANS}>
@@ -526,18 +527,18 @@ export function VlanFlowCanvas({
           const hasWarn = dc.findings.some((f) => f.kind !== 'leak');
           const stroke = hasLeak ? C.red : hasWarn ? C.amber : C.border;
           return (
-            <SvgButton key={dc.id} transform={`translate(${dc.x}, ${dc.y})`} label={`Open device ${dName}`} onClick={() => onOpenDevice(dc.deviceId)}>
+            <SvgButton key={dc.id} transform={`translate(${dc.x}, ${dc.y})`} label={t('netplane.vlanFlow.device.open', { device: dName })} onClick={() => onOpenDevice(dc.deviceId)}>
               <rect width={dc.width} height={dc.height} rx={6} fill={C.surface} stroke={stroke} strokeWidth={hasLeak || hasWarn ? 1.6 : 1.2} />
               <DeviceCardHead width={dc.width} deviceId={dc.deviceId} dev={dev} C={C} />
               <text x={12} y={54} fill={C.dim} fontSize={10} fontFamily={MONO}>
-                {truncate(`VLANs: ${dc.vlanIds.join(', ')}`, 28)}
+                {truncate(t('netplane.vlanFlow.device.vlans', { vlans: dc.vlanIds.join(', ') }), 28)}
               </text>
               <text x={12} y={dc.height - 14} fill={hasLeak ? C.red : hasWarn ? C.amber : C.green} fontSize={10} fontWeight={700} fontFamily={MONO}>
                 {hasLeak
-                  ? `⚠ ${dc.findings.filter((f) => f.kind === 'leak').length} leak finding(s)`
+                  ? t('netplane.vlanFlow.device.leakFindings', { count: dc.findings.filter((f) => f.kind === 'leak').length })
                   : hasWarn
-                    ? `⊘ ${dc.findings.length} warning(s)`
-                    : `✓ ${dc.vlanIds.length} VLAN${dc.vlanIds.length === 1 ? '' : 's'}`}
+                    ? t('netplane.vlanFlow.device.warnings', { count: dc.findings.length })
+                    : t('netplane.vlanFlow.device.vlanCount', { count: dc.vlanIds.length })}
               </text>
             </SvgButton>
           );
@@ -547,7 +548,7 @@ export function VlanFlowCanvas({
         {allLayout.endpointCards.map((ep) => {
           const dName = deviceName(devicesById, ep.deviceId);
           return (
-            <SvgButton key={ep.id} transform={`translate(${ep.x}, ${ep.y})`} label={`Inspect endpoints on ${dName}`} onClick={() => onOpenDevice(ep.deviceId)}>
+            <SvgButton key={ep.id} transform={`translate(${ep.x}, ${ep.y})`} label={t('netplane.vlanFlow.endpoint.inspect', { device: dName })} onClick={() => onOpenDevice(ep.deviceId)}>
               <rect
                 width={ep.width} height={ep.height} rx={6} fill={C.surface}
                 stroke={ep.hasLeak ? C.red : ep.hasUnreachable ? C.amber : C.border}
@@ -555,12 +556,12 @@ export function VlanFlowCanvas({
                 strokeDasharray={ep.hasUnreachable && !ep.hasLeak ? '5,3' : undefined}
               />
               <text x={12} y={21} fill={C.text} fontSize={11.5} fontWeight={700} fontFamily={SANS}>
-                {truncate(`${dName} Endpoints`, 25)}
+                {truncate(t('netplane.vlanFlow.endpoint.title', { device: dName }), 25)}
               </text>
               {ep.entries.slice(0, 5).map((ent, idx) => {
                 const unreach = ent.unreachableAccessCount > 0 || ent.ssids.some((s) => !s.reachable);
                 const parts = [
-                  ent.accessCount > 0 ? `${ent.accessCount}p` : '',
+                  ent.accessCount > 0 ? t('netplane.vlanFlow.endpoint.ports', { count: ent.accessCount }) : '',
                   ent.ssids.length > 0 ? `${ent.ssids.length} SSID` : '',
                 ].filter(Boolean);
                 const prefix = ent.hasLeak ? '⚠ ' : unreach ? '⊘ ' : '';
@@ -576,7 +577,7 @@ export function VlanFlowCanvas({
               })}
               {ep.entries.length > 5 && (
                 <text x={12} y={41 + 5 * 18} fill={C.dim} fontSize={9.5} fontFamily={MONO}>
-                  +{ep.entries.length - 5} more VLAN(s)
+                  {t('netplane.vlanFlow.endpoint.moreVlans', { count: ep.entries.length - 5 })}
                 </text>
               )}
             </SvgButton>
@@ -689,7 +690,7 @@ export function VlanFlowCanvas({
     const handleClick = r.finding ? () => onSelectFinding(r.finding!) : undefined;
 
     if (r.kind === 'endpoint_link') {
-      const label = r.isForeignLeak ? `LEAK → ${r.foreignVlanId}` : r.state === 'stranded' ? 'STRANDED' : r.linkKind === 'wireless_uplink' ? 'Wi-Fi' : 'U';
+      const label = r.isForeignLeak ? t('netplane.vlanFlow.pill.leakTo', { vlan: String(r.foreignVlanId) }) : r.state === 'stranded' ? t('netplane.vlanFlow.pill.stranded') : r.linkKind === 'wireless_uplink' ? 'Wi-Fi' : modeShort('untagged');
       const color = r.isForeignLeak ? C.red : r.state === 'stranded' ? C.amber : vColor;
       return (
         <g key={`ov-${r.id}`} style={{ cursor: handleClick ? 'pointer' : undefined }} onClick={handleClick}>
@@ -699,9 +700,9 @@ export function VlanFlowCanvas({
     }
 
     if (r.state === 'leak') {
-      const lbl = r.finding ? `⚠ LEAK ${r.finding.vlans[0]}⇄${r.finding.vlans[1]}` : '⚠ LEAK';
+      const lbl = r.finding ? t('netplane.vlanFlow.pill.leakBetween', { from: r.finding.vlans[0], to: r.finding.vlans[1] }) : t('netplane.vlanFlow.status.leak');
       return (
-        <SvgButton key={`ov-${r.id}`} label={r.finding?.message || 'VLAN leak'} onClick={handleClick}>
+        <SvgButton key={`ov-${r.id}`} label={r.finding?.message || t('netplane.vlanFlow.ribbon.leak')} onClick={handleClick}>
           <Pill x={mx} y={my} width={Math.max(96, lbl.length * 6.2 + 16)} height={22} fill={C.red} textFill="#ffffff" stroke={C.surface} strokeWidth={1.2} fontWeight={800} label={lbl} />
         </SvgButton>
       );
@@ -709,8 +710,8 @@ export function VlanFlowCanvas({
 
     if (r.state === 'dead_end') {
       return (
-        <SvgButton key={`ov-${r.id}`} label={r.finding?.message || 'VLAN dead-end'} onClick={handleClick}>
-          <Pill x={mx} y={my - 18.5} width={88} height={19} fill={C.amber} textFill={C.amberInk} fontWeight={800} label="⊘ DEAD-END" />
+        <SvgButton key={`ov-${r.id}`} label={r.finding?.message || t('netplane.vlanFlow.ribbon.deadEnd')} onClick={handleClick}>
+          <Pill x={mx} y={my - 18.5} width={88} height={19} fill={C.amber} textFill={C.amberInk} fontWeight={800} label={t('netplane.vlanFlow.status.deadEnd')} />
         </SvgButton>
       );
     }
@@ -718,14 +719,14 @@ export function VlanFlowCanvas({
     if (r.state === 'mismatch') {
       const lbl = `⇄ ${modeShort(r.fromMode)}≠${modeShort(r.toMode)}`;
       return (
-        <SvgButton key={`ov-${r.id}`} label={r.finding?.message || 'VLAN tag mismatch'} onClick={handleClick}>
+        <SvgButton key={`ov-${r.id}`} label={r.finding?.message || t('netplane.vlanFlow.ribbon.mismatch')} onClick={handleClick}>
           <Pill x={mx} y={my} width={Math.max(76, lbl.length * 6.4 + 14)} height={20} fill={C.amber} textFill={C.amberInk} fontWeight={800} label={lbl} />
         </SvgButton>
       );
     }
 
     if (r.state === 'unverified') {
-      const lbl = r.linkKind === 'wireless_uplink' ? '? Wi-Fi' : '? UNVERIFIED';
+      const lbl = r.linkKind === 'wireless_uplink' ? '? Wi-Fi' : t('netplane.vlanFlow.status.unverified');
       return (
         <g key={`ov-${r.id}`}>
           <Pill x={mx} y={my} width={Math.max(66, lbl.length * 6.0 + 14)} height={19} fill={C.surface} textFill={C.gray} stroke={C.gray} strokeWidth={1.3} strokeDasharray="3,2" label={lbl} />
@@ -746,7 +747,7 @@ export function VlanFlowCanvas({
       style={{ width: '100%', minWidth: Math.min(singleLayout.width, 860), height: 'auto' }}
       viewBox={`0 0 ${singleLayout.width} ${singleLayout.height}`}
       role="group"
-      aria-label={`VLAN ${activeVlan.id}${activeVlan.name ? ` ${activeVlan.name}` : ''} flow diagram`}
+      aria-label={t('netplane.vlanFlow.diagramLabel', { vlan: `VLAN ${activeVlan.id}${activeVlan.name ? ` ${activeVlan.name}` : ''}` })}
     >
       <defs>
         <pattern id="np-hatch-unreach" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -772,23 +773,23 @@ export function VlanFlowCanvas({
           const fZone = sc.gateway?.zone_name || sc.gateway?.zone_id;
           const fAddr = sc.gateway?.addresses[0] ? `${sc.gateway.addresses[0].address}/${sc.gateway.addresses[0].prefix_length}` : null;
           return (
-            <SvgButton key={sc.id} transform={`translate(${sc.x}, ${sc.y})`} label={`Inspect foreign VLAN ${sc.vlanId} leak`} onClick={() => onSelectFinding(sc.finding!)}>
+            <SvgButton key={sc.id} transform={`translate(${sc.x}, ${sc.y})`} label={t('netplane.vlanFlow.foreign.inspect', { vlan: sc.vlanId })} onClick={() => onSelectFinding(sc.finding!)}>
               <rect
                 width={sc.width} height={sc.height} rx={6}
                 fill={C.isDark ? 'rgba(255,107,107,0.10)' : 'rgba(201,42,42,0.06)'}
                 stroke={C.red} strokeWidth={1.6} strokeDasharray="5,3"
               />
               <rect width={5} height={sc.height} rx={2} fill={fColor} />
-              <text x={14} y={21} fill={C.red} fontSize={9.5} fontWeight={800} fontFamily={MONO}>⚠ FOREIGN VLAN LEAKED</text>
+              <text x={14} y={21} fill={C.red} fontSize={9.5} fontWeight={800} fontFamily={MONO}>{t('netplane.vlanFlow.foreign.title')}</text>
               <text x={14} y={40} fill={C.text} fontSize={13} fontWeight={700} fontFamily={SANS}>
                 {truncate(`VLAN ${sc.vlanId}${sc.vlanName ? ` · ${sc.vlanName}` : ''}`, 24)}
               </text>
               {(fZone || fAddr) && (
                 <text x={14} y={58} fill={C.dim} fontSize={10} fontFamily={MONO}>
-                  {truncate([fZone ? `zone:${fZone}` : '', fAddr || ''].filter(Boolean).join(' · '), 28)}
+                  {truncate([fZone ? t('netplane.vlanFlow.foreign.zone', { zone: fZone }) : '', fAddr || ''].filter(Boolean).join(' · '), 28)}
                 </text>
               )}
-              <text x={14} y={78} fill={C.red} fontSize={10} fontWeight={600} fontFamily={SANS}>Cross-VLAN untagged bridge</text>
+              <text x={14} y={78} fill={C.red} fontSize={10} fontWeight={600} fontFamily={SANS}>{t('netplane.vlanFlow.foreign.bridge')}</text>
               <text x={14} y={96} fill={C.dim} fontSize={9.5} fontFamily={MONO}>
                 {truncate(portLabel(devicesById, sc.finding.device_id, sc.finding.link), 28)}
               </text>
@@ -800,11 +801,11 @@ export function VlanFlowCanvas({
         const gwDev = devicesById.get(gw.device_id);
         const zoneLabel = gw.zone_name || gw.zone_id;
         return (
-          <SvgButton key={sc.id} transform={`translate(${sc.x}, ${sc.y})`} label={`Open gateway ${gwDev?.name || gw.device_id}`} onClick={() => onOpenDevice(gw.device_id)}>
+          <SvgButton key={sc.id} transform={`translate(${sc.x}, ${sc.y})`} label={t('netplane.vlanFlow.gateway.open', { gateway: gwDev?.name || gw.device_id })} onClick={() => onOpenDevice(gw.device_id)}>
             <rect width={sc.width} height={sc.height} rx={6} fill={C.surface} stroke={vColor} strokeWidth={1.6} />
             <rect width={5} height={sc.height} rx={2} fill={vColor} />
             <text x={14} y={22} fill={vColor} fontSize={10} fontWeight={800} fontFamily={MONO}>
-              {truncate(zoneLabel ? `ZONE: ${zoneLabel.toUpperCase()}` : 'L3 SEGMENT', 26)}
+              {truncate(zoneLabel ? t('netplane.vlanFlow.gateway.zone', { zone: zoneLabel.toUpperCase() }) : t('netplane.vlanFlow.gateway.segment'), 26)}
             </text>
             <text x={14} y={41} fill={C.text} fontSize={13.5} fontWeight={700} fontFamily={SANS}>
               {truncate(`VLAN ${sc.vlanId}${sc.vlanName ? ` · ${sc.vlanName}` : ''}`, 23)}
@@ -819,12 +820,12 @@ export function VlanFlowCanvas({
               </text>
             ))}
             {gw.addresses.length === 0 && (
-              <text x={14} y={85} fill={C.dim} fontSize={10.5} fontFamily={MONO}>No L3 IP configured</text>
+              <text x={14} y={85} fill={C.dim} fontSize={10.5} fontFamily={MONO}>{t('netplane.vlanFlow.gateway.noAddress')}</text>
             )}
             {gw.is_management && (
               <g transform={`translate(14, ${sc.height - 25})`}>
                 <rect width={84} height={17} rx={3} fill={C.subtle} stroke={vColor} />
-                <text x={42} y={12} textAnchor="middle" fill={vColor} fontSize={9.5} fontWeight={700} fontFamily={MONO}>MANAGEMENT</text>
+                <text x={42} y={12} textAnchor="middle" fill={vColor} fontSize={9.5} fontWeight={700} fontFamily={MONO}>{t('netplane.vlanFlow.gateway.management')}</text>
               </g>
             )}
           </SvgButton>
@@ -841,13 +842,13 @@ export function VlanFlowCanvas({
         const unreached = dc.hasGateway && !dc.reached;
         const stroke = hasLeak ? C.red : unreached ? C.amber : C.border;
         const footerParts = [
-          dc.localAccessCount > 0 ? `${dc.localAccessCount} access` : '',
+          dc.localAccessCount > 0 ? t('netplane.vlanFlow.device.access', { count: dc.localAccessCount }) : '',
           dc.localSsidCount > 0 ? `${dc.localSsidCount} SSID` : '',
         ].filter(Boolean);
 
         return (
           <g key={dc.id}>
-            <SvgButton transform={`translate(${dc.x}, ${dc.y})`} label={`Open device ${dName}`} onClick={() => onOpenDevice(dc.deviceId)}>
+            <SvgButton transform={`translate(${dc.x}, ${dc.y})`} label={t('netplane.vlanFlow.device.open', { device: dName })} onClick={() => onOpenDevice(dc.deviceId)}>
               <rect
                 width={dc.width} height={dc.height} rx={6}
                 fill={unreached ? 'url(#np-hatch-unreach)' : C.surface}
@@ -857,12 +858,12 @@ export function VlanFlowCanvas({
               <DeviceCardHead width={dc.width} deviceId={dc.deviceId} dev={dev} C={C} />
               <text x={12} y={dc.height - 10} fill={hasLeak ? C.red : unreached ? C.amber : C.dim} fontSize={9.5} fontWeight={hasLeak || unreached ? 700 : 500} fontFamily={MONO}>
                 {hasLeak
-                  ? '⚠ CROSS-VLAN LEAK'
+                  ? t('netplane.vlanFlow.device.crossVlanLeak')
                   : unreached
-                    ? `⊘ UNREACHABLE ON V${activeVlan.id}`
+                    ? t('netplane.vlanFlow.device.unreachable', { vlan: activeVlan.id })
                     : footerParts.length > 0
                       ? footerParts.join(' · ')
-                      : dc.hasGateway ? '✓ Reaches gateway' : 'L2 transit'}
+                      : dc.hasGateway ? t('netplane.vlanFlow.device.reachesGateway') : t('netplane.vlanFlow.device.transit')}
               </text>
             </SvgButton>
             {dc.leftPorts.map((chip) => <PortChipSvg key={chip.id} chip={chip} vColor={vColor} C={C} />)}
@@ -879,7 +880,9 @@ export function VlanFlowCanvas({
           ? C.isDark ? 'rgba(255,107,107,0.10)' : 'rgba(201,42,42,0.06)'
           : ep.allUnreachable ? 'url(#np-hatch-unreach)' : C.surface;
         const stroke = ep.isForeignLeak ? C.red : ep.allUnreachable ? C.amber : vColor;
-        const title = ep.isForeignLeak ? `⚠ LEAKED V${ep.vlanId} ON ${dName}` : ep.allUnreachable ? `⊘ Stranded · ${dName}` : `${dName} Endpoints`;
+        const title = ep.isForeignLeak
+          ? t('netplane.vlanFlow.endpoint.leaked', { vlan: ep.vlanId, device: dName })
+          : ep.allUnreachable ? t('netplane.vlanFlow.endpoint.stranded', { device: dName }) : t('netplane.vlanFlow.endpoint.title', { device: dName });
 
         return (
           <SvgButton key={ep.id} transform={`translate(${ep.x}, ${ep.y})`} label={title} onClick={handleClick}>

@@ -2,6 +2,7 @@
 import { PasswordInput } from '@mantine/core';
 import { useRef, useState, type FormEvent } from 'react';
 import { apiErrorMessage } from '../../api';
+import { t } from '../../i18n';
 import { SignInCard } from '../../screens/SignInCard';
 
 interface SignInScreenProps {
@@ -32,13 +33,13 @@ export function SignInScreen({ notice, onSignIn }: SignInScreenProps) {
   }
 
   return (
-    <SignInCard title="Netplane" description="Sign in with this server's API token." notice={notice} error={error} busy={busy} onSubmit={submit}>
+    <SignInCard title="Netplane" description={t('netplane.signIn.description')} notice={notice} error={error} busy={busy} onSubmit={submit}>
       <PasswordInput
         ref={tokenRef}
         autoComplete="current-password"
         autoFocus
         error={error || undefined}
-        label="API token"
+        label={t('netplane.signIn.token')}
         required
         value={token}
         onChange={(event) => setToken(event.currentTarget.value)}

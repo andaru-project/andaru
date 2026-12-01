@@ -30,9 +30,11 @@ import {
   findHopForFinding,
   findingKey,
   getVlanColor,
+  modeShort,
   portLabel,
   vlanLabel,
 } from '../vlanUtils';
+import { t } from '../../i18n';
 
 interface Props {
   flow: VLANFlow | null;
@@ -113,19 +115,19 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
     <Stack gap="md">
       <Group justify="space-between" align="flex-end" wrap="wrap" gap="sm">
         <div>
-          <Title order={2} size="h3">VLAN Flow</Title>
+          <Title order={2} size="h3">{t('nav.network.vlans.flow')}</Title>
           <Text size="sm" c="dimmed">
-            Port-by-port VLAN propagation across trunks, LAGs, and wireless uplinks—highlighting dead-ends, mismatches, and cross-VLAN leaks.
+            {t('netplane.vlanFlow.description')}
           </Text>
         </div>
         <SegmentedControl
           size="xs"
-          aria-label="VLAN Flow mode"
+          aria-label={t('netplane.vlanFlow.mode.label')}
           value={mode}
           onChange={(v) => updateParams({ mode: v === 'all' ? 'all' : 'single', finding: selectedFindingParam })}
           data={[
-            { label: 'Single VLAN', value: 'single' },
-            { label: 'All VLANs', value: 'all' },
+            { label: t('netplane.vlanFlow.mode.single'), value: 'single' },
+            { label: t('netplane.vlanFlow.mode.all'), value: 'all' },
           ]}
         />
       </Group>
@@ -133,7 +135,7 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
       {/* VLAN Selector Pill Bar */}
       <Card withBorder radius="md" p="sm">
         <Group justify="space-between" wrap="wrap" gap="xs">
-          <Group gap={6} wrap="wrap" role="group" aria-label="Select VLAN">
+          <Group gap={6} wrap="wrap" role="group" aria-label={t('netplane.vlanFlow.selectVlan')}>
             {vlans.map((v) => {
               const isActive = mode === 'single' && activeVlanId === v.id;
               return (
@@ -155,13 +157,13 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
               );
             })}
             {vlans.length === 0 && (
-              <Text size="xs" c="dimmed">No VLANs reported yet.</Text>
+              <Text size="xs" c="dimmed">{t('netplane.vlanFlow.noVlans')}</Text>
             )}
           </Group>
 
           <FindingCounts
             findings={findings}
-            empty={vlans.length > 0 ? <Badge size="xs" variant="light" color="green">All VLANs clean</Badge> : undefined}
+            empty={vlans.length > 0 ? <Badge size="xs" variant="light" color="green">{t('netplane.vlanFlow.allClean')}</Badge> : undefined}
           />
         </Group>
       </Card>
@@ -184,26 +186,26 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
             />
           ) : (
             <div style={{ padding: 36, textAlign: 'center' }}>
-              <Text size="sm" c="dimmed">Loading VLAN flow…</Text>
+              <Text size="sm" c="dimmed">{t('netplane.vlanFlow.loading')}</Text>
             </div>
           )}
         </div>
         <div className="np-legend-bar">
-          <span className="np-legend-item"><span className="np-tag-chip t">T</span> Tagged (solid)</span>
-          <span className="np-legend-item"><span className="np-tag-chip u">U</span> Untagged / PVID (double-rail)</span>
+          <span className="np-legend-item"><span className="np-tag-chip t">{modeShort('tagged')}</span> {t('netplane.vlanFlow.legend.tagged')}</span>
+          <span className="np-legend-item"><span className="np-tag-chip u">{modeShort('untagged')}</span> {t('netplane.vlanFlow.legend.untagged')}</span>
           <span className="np-legend-item">
             <svg width="24" height="10" aria-hidden="true">
               <line x1="0" y1="3" x2="24" y2="3" stroke="var(--np-primary)" strokeWidth="2" />
               <line x1="0" y1="7" x2="24" y2="7" stroke="var(--np-primary)" strokeWidth="2" />
             </svg>
-            LAG Trunk
+            {t('netplane.vlanFlow.legend.lag')}
           </span>
           <span className="np-legend-item">
-            <span className="np-tag-chip unverified">?</span> Unverified (wireless / unreported)
+            <span className="np-tag-chip unverified">?</span> {t('netplane.vlanFlow.legend.unverified')}
           </span>
-          <span className="np-legend-item"><Badge size="xs" variant="light" color="yellow">⊘ Dead-End</Badge> Missing on peer</span>
-          <span className="np-legend-item"><Badge size="xs" variant="light" color="orange">⇄ Mismatch</Badge> Tagged vs Untagged</span>
-          <span className="np-legend-item"><Badge size="xs" variant="light" color="red">⚠ Leak</Badge> PVID mismatch</span>
+          <span className="np-legend-item"><Badge size="xs" variant="light" color="yellow">{t('netplane.vlanFlow.legend.deadEnd')}</Badge> {t('netplane.vlanFlow.legend.deadEndMeaning')}</span>
+          <span className="np-legend-item"><Badge size="xs" variant="light" color="orange">{t('netplane.vlanFlow.legend.mismatch')}</Badge> {t('netplane.vlanFlow.legend.mismatchMeaning')}</span>
+          <span className="np-legend-item"><Badge size="xs" variant="light" color="red">{t('netplane.vlanFlow.legend.leak')}</Badge> {t('netplane.vlanFlow.legend.leakMeaning')}</span>
         </div>
       </Card>
 
@@ -211,11 +213,11 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
       <div className="np-grid-2-asym">
         <Card withBorder radius="md" p={0}>
           <CardHeader>
-            <Title order={4} size="h5">Consequence Inspector</Title>
+            <Title order={4} size="h5">{t('netplane.vlanFlow.inspector.title')}</Title>
             {activeFinding ? (
               <FindingBadge finding={activeFinding} />
             ) : (
-              <Badge size="xs" variant="light" color="green">✓ Clean End-to-End</Badge>
+              <Badge size="xs" variant="light" color="green">{t('netplane.vlanFlow.inspector.clean')}</Badge>
             )}
           </CardHeader>
 
@@ -243,12 +245,12 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
                   />
                 </div>
 
-                <Stat label="Consequence" mb={2} className={`np-callout ${activeFinding.severity}`}>
+                <Stat label={t('netplane.vlanFlow.inspector.consequence')} mb={2} className={`np-callout ${activeFinding.severity}`}>
                   <Text size="xs">{activeFindingDesc.consequence}</Text>
                 </Stat>
 
                 {activeFindingDesc.affected.length > 0 && (
-                  <Stat label="Affected Devices & Endpoints" mb={4}>
+                  <Stat label={t('netplane.vlanFlow.inspector.affected')} mb={4}>
                     <ul style={{ margin: 0, paddingLeft: 18 }}>
                       {activeFindingDesc.affected.map((item) => (
                         <li key={item} className="np-mono" style={{ fontSize: 12, marginBottom: 2 }}>
@@ -259,7 +261,7 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
                   </Stat>
                 )}
 
-                <Stat label="Suggested Fix" mb={2} className="np-callout">
+                <Stat label={t('netplane.vlanFlow.inspector.fix')} mb={2} className="np-callout">
                   <Text size="xs">{activeFindingDesc.remediation}</Text>
                 </Stat>
 
@@ -268,13 +270,13 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
                     devicesById={devicesById}
                     deviceId={activeFinding.device_id}
                     link={activeFinding.link}
-                    prefix="Inspect "
+                    prefix={t('netplane.vlanFlow.inspectPrefix')}
                   />
                   <PortButton
                     devicesById={devicesById}
                     deviceId={activeFinding.peer_id}
                     link={activeFinding.peer_link}
-                    prefix="Inspect "
+                    prefix={t('netplane.vlanFlow.inspectPrefix')}
                   />
                 </Group>
               </>
@@ -282,44 +284,44 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
               <>
                 <Text fw={700} size="sm">{vlanLabel(vlansById, activeVlan.id, true)}</Text>
                 <Text size="sm" c="dimmed">
-                  No dead-ends, tag mismatches, or cross-VLAN leaks detected for VLAN {activeVlan.id}.
+                  {t('netplane.vlanFlow.inspector.noFindings', { vlan: activeVlan.id })}
                   {activeVlan.hops.some((h) => h.state === 'unverified')
-                    ? ' Some hops (such as wireless uplinks) have unverified VLAN membership.'
+                    ? ` ${t('netplane.vlanFlow.inspector.unverifiedHops')}`
                     : ''}
                 </Text>
                 <Group gap="md" wrap="wrap">
-                  <Stat label="Gateways">
+                  <Stat label={t('netplane.vlanFlow.inspector.gateways')}>
                     <Text size="xs" ff="monospace">
                       {activeVlan.gateways.length > 0
                         ? activeVlan.gateways
                             .map((g) => `${g.segment_name}${g.zone_name ? ` (${g.zone_name})` : ''}`)
                             .join(', ')
-                        : 'L2 only (no L3 gateway)'}
+                        : t('netplane.vlanFlow.inspector.noGateway')}
                     </Text>
                   </Stat>
-                  <Stat label="Devices Reached">
+                  <Stat label={t('netplane.vlanFlow.inspector.reached')}>
                     <Text size="xs" ff="monospace">
                       {activeVlan.gateways.length > 0
                         ? `${activeVlan.reached.length} / ${activeVlan.devices.length}`
-                        : `${activeVlan.devices.length} configured`}
+                        : t('netplane.vlanFlow.inspector.configured', { count: activeVlan.devices.length })}
                     </Text>
                   </Stat>
-                  <Stat label="Endpoints">
+                  <Stat label={t('netplane.vlanFlow.inspector.endpoints')}>
                     <Text size="xs" ff="monospace">
-                      {activeVlan.access_ports.length} access · {activeVlan.ssids.length} SSID · {activeVlan.clients} clients
+                      {t('netplane.vlanFlow.inspector.endpointCounts', { access: activeVlan.access_ports.length, ssids: activeVlan.ssids.length, clients: activeVlan.clients })}
                     </Text>
                   </Stat>
                 </Group>
               </>
             ) : (
-              <Text size="sm" c="dimmed">Select a VLAN or finding to inspect its propagation consequences.</Text>
+              <Text size="sm" c="dimmed">{t('netplane.vlanFlow.inspector.select')}</Text>
             )}
           </Stack>
         </Card>
 
         <Card withBorder radius="md" p={0}>
           <CardHeader>
-            <Title order={4} size="h5">All Detected Findings ({findings.length})</Title>
+            <Title order={4} size="h5">{t('netplane.vlanFlow.findings.title', { count: findings.length })}</Title>
           </CardHeader>
           <div>
             {findings.map((f) => {
@@ -344,7 +346,7 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
                       to={vlanFlowPath({ mode: 'single', vlanId: f.vlans[0], findingKey: fk })}
                       onClick={(e) => e.stopPropagation()}
                     >
-                      Focus
+                      {t('netplane.vlanFlow.findings.focus')}
                     </Button>
                   }
                 />
@@ -352,7 +354,7 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
             })}
             {findings.length === 0 && (
               <AlertRow>
-                <Text size="sm" c="dimmed">No VLAN leaks, dead-ends, or tag mismatches detected.</Text>
+                <Text size="sm" c="dimmed">{t('netplane.vlanFlow.findings.none')}</Text>
               </AlertRow>
             )}
           </div>

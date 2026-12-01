@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { t } from '../i18n';
 import { useVisiblePoll } from '../useResource';
 import {
   api,
@@ -204,7 +205,7 @@ export function useFleetData({
       const failed = enabled.filter((_, i) => results[i].status === 'rejected').map((t) => t.name || t.id);
       // Refresh anyway so targets that did poll show their new state.
       await runRefresh(false);
-      setPollErr(failed.length > 0 ? `Poll failed for: ${failed.join(', ')}` : null);
+      setPollErr(failed.length > 0 ? t('netplane.fleet.pollFailedFor', { targets: failed.join(', ') }) : null);
     } finally {
       setPollBusy(false);
     }

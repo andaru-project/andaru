@@ -2,6 +2,7 @@
 import { Container, Loader } from '@mantine/core';
 import { useCallback, useEffect, useState } from 'react';
 import { answersWithoutToken, hasAccess, hasToken, signIn, signOut } from './api';
+import { t } from '../i18n';
 import { SignInScreen } from './screens/SignInScreen';
 import { Shell } from './Shell';
 
@@ -38,7 +39,7 @@ export function App() {
     const stored = hasToken();
     signOut();
     setSignedIn(false);
-    setNotice(stored ? 'The server no longer accepts the stored token. Sign in again to continue.' : 'This Netplane server requires an API token.');
+    setNotice(t(stored ? 'netplane.app.tokenRejected' : 'netplane.app.tokenRequired'));
   }, []);
 
   async function login(token: string) {
@@ -48,8 +49,8 @@ export function App() {
     setSignedIn(true);
   }
 
-  if (signedIn === null) return <Container py="xl"><Loader aria-label="Connecting to Netplane" /></Container>;
+  if (signedIn === null) return <Container py="xl"><Loader aria-label={t('netplane.app.connecting')} /></Container>;
   if (!signedIn) return <SignInScreen notice={notice} onSignIn={login} />;
   // Signing out checks again: the sign-in page shows only if the server still asks for the token.
-  return <Shell onSignOut={tokenNeeded ? () => { signOut(); void connect('You signed out.'); } : undefined} onSessionLost={sessionLost} />;
+  return <Shell onSignOut={tokenNeeded ? () => { signOut(); void connect(t('netplane.app.signedOut')); } : undefined} onSessionLost={sessionLost} />;
 }

@@ -2,6 +2,7 @@
 import { Stack } from '@mantine/core';
 import { useState } from 'react';
 import { AppFrame, type NavGroup } from '../AppFrame';
+import { t } from '../i18n';
 import { FleetWorkspace } from './FleetWorkspace';
 
 interface ShellProps {
@@ -11,28 +12,28 @@ interface ShellProps {
 }
 
 const pageTitles: Record<string, string> = {
-  '/': 'Overview',
-  '/network/topology': 'Topology',
-  '/network/vlans': 'VLANs & Segments',
-  '/network/vlans/flow': 'VLAN Flow',
-  '/network/devices': 'Devices',
-  '/network/clients': 'Clients',
-  '/network/diagnostics': 'Diagnostics & events',
+  '/': t('netplane.shell.overview'),
+  '/network/topology': t('page.network.topology'),
+  '/network/vlans': t('page.network.vlans'),
+  '/network/vlans/flow': t('page.network.vlans.flow'),
+  '/network/devices': t('page.network.devices'),
+  '/network/clients': t('page.network.clients'),
+  '/network/diagnostics': t('page.network.diagnostics'),
 };
 
 // Andaru's network and diagnostics branches, without the pages of the box Andaru runs on.
 const groups: NavGroup[] = [
   {
-    label: 'Network',
+    label: t('nav.group.network'),
     items: [
-      { to: '/network/topology', label: 'Topology' },
-      { to: '/network/vlans', label: 'VLANs & Segments' },
-      { to: '/network/vlans/flow', label: 'VLAN Flow' },
-      { to: '/network/devices', label: 'Devices' },
-      { to: '/network/clients', label: 'Clients' },
+      { to: '/network/topology', label: t('nav.network.topology') },
+      { to: '/network/vlans', label: t('nav.network.vlans') },
+      { to: '/network/vlans/flow', label: t('nav.network.vlans.flow') },
+      { to: '/network/devices', label: t('nav.network.devices') },
+      { to: '/network/clients', label: t('nav.network.clients') },
     ],
   },
-  { label: 'Diagnostics', items: [{ to: '/network/diagnostics', label: 'Tools & events' }] },
+  { label: t('nav.group.diagnostics'), items: [{ to: '/network/diagnostics', label: t('nav.network.diagnostics') }] },
 ];
 
 export function Shell({ onSignOut, onSessionLost }: ShellProps) {
@@ -42,10 +43,10 @@ export function Shell({ onSignOut, onSessionLost }: ShellProps) {
       product="Netplane"
       pageTitles={pageTitles}
       connected={connected}
-      accountLabel="Account"
-      timeZoneNote="Used to display timestamps across Netplane in this browser."
+      accountLabel={t('netplane.shell.account')}
+      timeZoneNote={t('netplane.shell.timeZoneNote')}
       onSignOut={onSignOut}
-      homeLabel="Overview"
+      homeLabel={t('netplane.shell.overview')}
       groups={groups}
     >
       <Stack>

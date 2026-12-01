@@ -11,6 +11,7 @@ import type {
   VLANFlowVLAN,
   VLANMode,
 } from './api';
+import { t } from '../i18n';
 import { findingKey } from './vlanUtils';
 
 type FlowColumnKind = 'segments' | 'vlans' | 'devices' | 'endpoints';
@@ -281,11 +282,11 @@ function buildTopoAdj(topology?: TopologyGraph | null): Map<string, Set<string>>
 }
 
 function deviceColumnLabel(colNum: number, dist: number, hasGateways: boolean, maxDist: number): string {
-  if (hasGateways && dist === 0) return `${colNum}. GATEWAYS`;
-  if (dist === 0 || (dist === 1 && maxDist >= 2)) return `${colNum}. CORE FABRIC`;
-  if (dist === 1) return `${colNum}. SWITCHES & APs`;
-  if (dist === 2) return `${colNum}. DISTRIBUTION`;
-  return `${colNum}. HOP ${dist}`;
+  if (hasGateways && dist === 0) return t('netplane.vlanFlow.column.gateways', { column: colNum });
+  if (dist === 0 || (dist === 1 && maxDist >= 2)) return t('netplane.vlanFlow.column.coreFabric', { column: colNum });
+  if (dist === 1) return t('netplane.vlanFlow.column.switches', { column: colNum });
+  if (dist === 2) return t('netplane.vlanFlow.column.distribution', { column: colNum });
+  return t('netplane.vlanFlow.column.hop', { column: colNum, hop: dist });
 }
 
 function orderByBarycenter(
@@ -414,7 +415,7 @@ function buildFlowGrid(opts: {
 
   const endpointColIdx = opts.hasEndpointCol ? columns.length : -1;
   if (opts.hasEndpointCol) {
-    columns.push({ index: endpointColIdx, kind: 'endpoints', label: `${endpointColIdx + 1}. ENDPOINTS`, x: cursorX, width: ENDPOINT_COL_W });
+    columns.push({ index: endpointColIdx, kind: 'endpoints', label: t('netplane.vlanFlow.column.endpoints', { column: endpointColIdx + 1 }), x: cursorX, width: ENDPOINT_COL_W });
     cursorX += ENDPOINT_COL_W + PAD_X;
   } else {
     cursorX = Math.max(cursorX - COL_GAP + PAD_X, PAD_X * 2 + opts.minEmptyColW);
@@ -561,7 +562,7 @@ export function computeSingleVlanLayout(
     hopAdj,
     topology,
     devicesById,
-    leadColumn: hasSegmentCol ? { kind: 'segments', label: '1. L3 ZONES & SEGMENTS' } : null,
+    leadColumn: hasSegmentCol ? { kind: 'segments', label: t('netplane.vlanFlow.column.segments', { column: 1 }) } : null,
     hasEndpointCol,
     hasGateways: vlan.gateways.length > 0,
     firstTierCompare: (a, b) => {
@@ -669,12 +670,12 @@ export function computeSingleVlanLayout(
         // A mixed card still flags each port the gateway cannot reach.
         tone: allUnreachable ? 'dim' : hasGateway && !spec.isForeignLeak && !ap.reachable ? 'warn' : 'normal',
       })),
-      ...(spec.accessPorts.length > 4 ? [{ text: `+${spec.accessPorts.length - 4} more access port(s)`, tone: 'dim' as const }] : []),
+      ...(spec.accessPorts.length > 4 ? [{ text: t('netplane.vlanFlow.endpoint.moreAccessPorts', { count: spec.accessPorts.length - 4 }), tone: 'dim' as const }] : []),
       ...spec.ssids.slice(0, 3).map((s): FlowEndpointLine => ({
-        text: `SSID ${s.name} (${s.client_count} cl)`,
+        text: t('netplane.vlanFlow.endpoint.ssid', { name: s.name, clients: s.client_count }),
         tone: !s.reachable && hasGateway ? 'warn' : 'normal',
       })),
-      ...(spec.ssids.length > 3 ? [{ text: `+${spec.ssids.length - 3} more SSID(s)`, tone: 'dim' as const }] : []),
+      ...(spec.ssids.length > 3 ? [{ text: t('netplane.vlanFlow.endpoint.moreSsids', { count: spec.ssids.length - 3 }), tone: 'dim' as const }] : []),
     ];
     const col = grid.columns[grid.endpointColIdx];
     return {
@@ -738,8 +739,8 @@ export function computeSingleVlanLayout(
 
     const finding = findingByEdge.get(h.edge_id);
     const { sameCol, swap, leftCard, rightCard, x1, x2 } = orientEdge(cFrom, cTo);
-    const leftLink = (swap ? h.to_link : h.from_link) || (h.kind === 'wireless_uplink' ? 'mesh' : 'link');
-    const rightLink = (swap ? h.from_link : h.to_link) || (h.kind === 'wireless_uplink' ? 'mesh' : 'link');
+    const leftLink = (swap ? h.to_link : h.from_link) || (h.kind === 'wireless_uplink' ? t('netplane.vlanFlow.link.mesh') : t('netplane.vlanFlow.link.wired'));
+    const rightLink = (swap ? h.from_link : h.to_link) || (h.kind === 'wireless_uplink' ? t('netplane.vlanFlow.link.mesh') : t('netplane.vlanFlow.link.wired'));
     const leftMode: VLANMode = swap ? h.to_mode : h.from_mode;
     const rightMode: VLANMode = swap ? h.from_mode : h.to_mode;
 
@@ -891,7 +892,7 @@ export function computeAllVlansLayout(
     hopAdj,
     topology,
     devicesById,
-    leadColumn: { kind: 'vlans', label: '1. ALL VLANS & SEGMENTS' },
+    leadColumn: { kind: 'vlans', label: t('netplane.vlanFlow.column.vlans', { column: 1 }) },
     hasEndpointCol,
     hasGateways: gatewayDeviceSet.size > 0,
     firstTierCompare: (a, b) => displayName(devicesById, a).localeCompare(displayName(devicesById, b)),

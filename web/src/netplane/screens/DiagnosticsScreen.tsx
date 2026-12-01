@@ -21,6 +21,7 @@ import {
   type DiagnosticResult,
   type NetplaneEvent,
 } from '../api';
+import { t } from '../../i18n';
 import { formatTime, useTimeZone } from '../../timezone';
 
 interface Props {
@@ -82,19 +83,19 @@ export function DiagnosticsScreen({
   return (
     <Stack gap="md">
       <div>
-        <Title order={2} size="h3">Diagnostics & Events</Title>
+        <Title order={2} size="h3">{t('netplane.diagnostics.title')}</Title>
         <Text size="sm" c="dimmed">
-          Cross-vendor FDB/MAC/IP lookup, device-side ping and traceroute, and live Server-Sent Events stream.
+          {t('netplane.diagnostics.description')}
         </Text>
       </div>
 
       <div className="np-grid-2-md">
         <Card withBorder radius="md" p="md">
-          <Title order={4} size="h5" mb="sm">Run Diagnostic</Title>
+          <Title order={4} size="h5" mb="sm">{t('netplane.diagnostics.run.title')}</Title>
           <Stack gap="xs">
-            {diagError && <Alert color="red" title="Diagnostic failed">{diagError}</Alert>}
+            {diagError && <Alert color="red" title={t('netplane.diagnostics.run.failed')}>{diagError}</Alert>}
             <Select
-              label="Type"
+              label={t('netplane.diagnostics.run.type')}
               value={diagKind}
               onChange={(v) => {
                 const kind = v ?? 'fdb_lookup';
@@ -104,32 +105,32 @@ export function DiagnosticsScreen({
                 }
               }}
               data={[
-                { value: 'fdb_lookup', label: 'FDB / MAC / IP Lookup (Cross-Vendor)' },
-                { value: 'ping', label: 'Device Ping' },
-                { value: 'traceroute', label: 'Device Traceroute' },
+                { value: 'fdb_lookup', label: t('netplane.diagnostics.run.kind.fdbLookup') },
+                { value: 'ping', label: t('netplane.diagnostics.run.kind.ping') },
+                { value: 'traceroute', label: t('netplane.diagnostics.run.kind.traceroute') },
               ]}
             />
             {diagKind !== 'fdb_lookup' && (
               <Select
-                label="Device"
-                placeholder={capableDevices.length > 0 ? 'Select device' : `No devices support ${diagKind}`}
+                label={t('netplane.diagnostics.run.device')}
+                placeholder={capableDevices.length > 0 ? t('netplane.diagnostics.run.device.placeholder') : t('netplane.diagnostics.run.device.none', { kind: diagKind })}
                 value={diagDeviceId || null}
                 onChange={(v) => setDiagDeviceId(v ?? '')}
                 data={capableDevices.map((d) => ({ value: d.id, label: `${d.name} (${d.driver})` }))}
               />
             )}
             <TextInput
-              label={diagKind === 'fdb_lookup' ? 'Target (MAC, IP, or hostname)' : 'Target (IP or hostname)'}
+              label={diagKind === 'fdb_lookup' ? t('netplane.diagnostics.run.target.lookup') : t('netplane.diagnostics.run.target.device')}
               value={diagTarget}
               onChange={(e) => setDiagTarget(e.currentTarget.value)}
-              placeholder="e.g. de:ad:be:ef:00:01 or 192.0.2.55"
+              placeholder={t('netplane.diagnostics.run.target.placeholder')}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') void runDiag();
               }}
             />
             {diagKind === 'ping' && (
               <NumberInput
-                label="Probe count"
+                label={t('netplane.diagnostics.run.probeCount')}
                 min={1}
                 max={10}
                 value={pingCount}
@@ -141,11 +142,11 @@ export function DiagnosticsScreen({
               disabled={!canRun}
               onClick={() => void runDiag()}
             >
-              Run
+              {t('netplane.diagnostics.run.run')}
             </Button>
           </Stack>
 
-          <Title order={5} size="sm" mt="lg" mb="xs">Recent Runs ({diagRuns.length})</Title>
+          <Title order={5} size="sm" mt="lg" mb="xs">{t('netplane.diagnostics.runs.title', { count: diagRuns.length })}</Title>
           <Stack gap="xs">
             {diagRuns.map((r) => (
               <Paper key={r.id} withBorder p="xs" radius="sm">
@@ -155,8 +156,8 @@ export function DiagnosticsScreen({
                     {r.device_id ? ` @ ${r.device_id}` : ''}
                   </Text>
                   <Group gap={6}>
-                    <Text size="xs" c="dimmed" ff="monospace">{r.duration_ms} ms</Text>
-                    <Badge size="xs" color={r.ok ? 'green' : 'red'}>{r.ok ? 'OK' : 'FAIL'}</Badge>
+                    <Text size="xs" c="dimmed" ff="monospace">{t('netplane.diagnostics.runs.duration', { ms: r.duration_ms })}</Text>
+                    <Badge size="xs" color={r.ok ? 'green' : 'red'}>{r.ok ? t('netplane.diagnostics.runs.ok') : t('netplane.diagnostics.runs.fail')}</Badge>
                   </Group>
                 </Group>
                 <Text size="xs" mt={4}>{r.summary}</Text>
@@ -165,16 +166,16 @@ export function DiagnosticsScreen({
               </Paper>
             ))}
             {diagRuns.length === 0 && (
-              <Text size="xs" c="dimmed">No diagnostic runs recorded yet.</Text>
+              <Text size="xs" c="dimmed">{t('netplane.diagnostics.runs.empty')}</Text>
             )}
           </Stack>
         </Card>
 
         <Card withBorder radius="md" p="md">
           <Group justify="space-between" mb="sm">
-            <Title order={4} size="h5">Live Event Stream (SSE)</Title>
+            <Title order={4} size="h5">{t('netplane.diagnostics.events.title')}</Title>
             <Badge size="xs" variant="dot" color={sseConnected ? 'green' : 'gray'}>
-              {sseConnected ? 'Connected' : 'Connecting'}
+              {sseConnected ? t('netplane.diagnostics.events.connected') : t('netplane.diagnostics.events.connecting')}
             </Badge>
           </Group>
           <Stack gap="xs">
@@ -197,7 +198,7 @@ export function DiagnosticsScreen({
               </Paper>
             ))}
             {events.length === 0 && (
-              <Text c="dimmed" size="sm">Waiting for live network transitions…</Text>
+              <Text c="dimmed" size="sm">{t('netplane.diagnostics.events.waiting')}</Text>
             )}
           </Stack>
         </Card>

@@ -3,6 +3,7 @@ import './styles.css';
 import { Alert, Badge, Button, Group, Stack } from '@mantine/core';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router';
 import { consumeUserActivity } from '../api';
+import { t } from '../i18n';
 import { configureNetplaneApi } from './api';
 import { setRoutePrefix, vlanFlowPath } from './routing';
 import { ClientsScreen } from './screens/ClientsScreen';
@@ -84,7 +85,7 @@ export function FleetWorkspace({
             color={hasCrit ? 'red' : 'yellow'}
             variant="filled"
           >
-            <span aria-hidden="true">⚠</span> {findings.length} VLAN {findings.length === 1 ? 'issue' : 'issues'}
+            <span aria-hidden="true">⚠</span> {t('netplane.fleet.vlanIssues', { count: findings.length })}
           </Button>
         )}
         <Badge
@@ -92,26 +93,26 @@ export function FleetWorkspace({
           variant="dot"
           role="status"
         >
-          {fleet.sseConnected ? 'Live fleet stream' : 'Connecting'}
+          {t(fleet.sseConnected ? 'netplane.fleet.live' : 'netplane.fleet.connecting')}
         </Badge>
         <Button
           size="xs"
           variant="default"
           loading={fleet.pollBusy}
           onClick={() => void fleet.handlePollAll()}
-          title={canPollTargets ? 'Poll all enabled fleet targets now' : 'Refresh fleet state'}
+          title={t(canPollTargets ? 'netplane.fleet.pollAllTitle' : 'netplane.fleet.refreshTitle')}
         >
-          {canPollTargets ? 'Poll all' : 'Refresh'}
+          {t(canPollTargets ? 'netplane.fleet.pollAll' : 'netplane.fleet.refresh')}
         </Button>
       </Group>
 
       {fleet.errMsg && (
-        <Alert color="red" role="alert" title="Fleet API error">
+        <Alert color="red" role="alert" title={t('netplane.fleet.apiError')}>
           {fleet.errMsg}
         </Alert>
       )}
       {fleet.pollErr && (
-        <Alert color="yellow" role="alert" title="Fleet poll failed">
+        <Alert color="yellow" role="alert" title={t('netplane.fleet.pollFailed')}>
           {fleet.pollErr}
         </Alert>
       )}

@@ -17,6 +17,7 @@ import {
   type NetworkState,
   type VLANFlow,
 } from '../api';
+import { t } from '../../i18n';
 import { DriverBadge } from '../components/Badges';
 import { devicePath } from '../routing';
 import { findingsForDevice, getSfpAlerts } from '../vlanUtils';
@@ -49,18 +50,18 @@ export function DevicesScreen({ state, flow }: Props) {
     <Stack gap="md">
       <Group justify="space-between" align="flex-end" wrap="wrap" gap="sm">
         <div>
-          <Title order={2} size="h3">Devices</Title>
+          <Title order={2} size="h3">{t('page.network.devices')}</Title>
           <Text size="sm" c="dimmed">
-            Managed firewalls, switches, and access points across drivers. Select any device to inspect its port faceplate.
+            {t('netplane.devices.description')}
           </Text>
         </div>
         <TextInput
           size="xs"
           className="np-filter-input"
-          placeholder="Filter devices, driver, model, IP..."
+          placeholder={t('netplane.devices.filter.placeholder')}
           value={query}
           onChange={(e) => setQuery(e.currentTarget.value)}
-          aria-label="Filter devices"
+          aria-label={t('netplane.devices.filter.label')}
         />
       </Group>
 
@@ -69,16 +70,16 @@ export function DevicesScreen({ state, flow }: Props) {
           <Table striped highlightOnHover className="np-data-table">
             <Table.Thead>
               <Table.Tr>
-                <Table.Th>Name</Table.Th>
-                <Table.Th>Driver</Table.Th>
-                <Table.Th>Role</Table.Th>
-                <Table.Th>Model</Table.Th>
-                <Table.Th>Mgmt IP</Table.Th>
-                <Table.Th>Ports</Table.Th>
-                <Table.Th>Firmware</Table.Th>
-                <Table.Th>Uptime</Table.Th>
-                <Table.Th>Findings</Table.Th>
-                <Table.Th>Status</Table.Th>
+                <Table.Th>{t('netplane.devices.column.name')}</Table.Th>
+                <Table.Th>{t('netplane.devices.column.driver')}</Table.Th>
+                <Table.Th>{t('netplane.devices.column.role')}</Table.Th>
+                <Table.Th>{t('netplane.devices.column.model')}</Table.Th>
+                <Table.Th>{t('netplane.devices.column.mgmtIp')}</Table.Th>
+                <Table.Th>{t('netplane.devices.column.ports')}</Table.Th>
+                <Table.Th>{t('netplane.devices.column.firmware')}</Table.Th>
+                <Table.Th>{t('netplane.devices.column.uptime')}</Table.Th>
+                <Table.Th>{t('netplane.devices.column.findings')}</Table.Th>
+                <Table.Th>{t('netplane.devices.column.status')}</Table.Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -110,32 +111,32 @@ export function DevicesScreen({ state, flow }: Props) {
                     <Table.Td ff="monospace" fz="xs">
                       {d.firmware.current || '—'}
                       {hasUpdate && (
-                        <Badge size="xs" variant="light" color="blue" ml={6}>Update</Badge>
+                        <Badge size="xs" variant="light" color="blue" ml={6}>{t('netplane.devices.update')}</Badge>
                       )}
                     </Table.Td>
                     <Table.Td ff="monospace" fz="xs">{formatUptime(d.uptime_sec)}</Table.Td>
                     <Table.Td>
                       <Group gap={4} wrap="wrap">
                         {devFindings.some((f) => f.kind === 'leak') && (
-                          <Badge size="xs" variant="light" color="red">⚠ Leak</Badge>
+                          <Badge size="xs" variant="light" color="red">{t('netplane.devices.finding.leak')}</Badge>
                         )}
                         {devFindings.some((f) => f.kind === 'dead_end') && (
-                          <Badge size="xs" variant="light" color="yellow">⊘ Dead-end</Badge>
+                          <Badge size="xs" variant="light" color="yellow">{t('netplane.devices.finding.deadEnd')}</Badge>
                         )}
                         {devFindings.some((f) => f.kind === 'tag_mismatch') && (
-                          <Badge size="xs" variant="light" color="orange">⇄ Mismatch</Badge>
+                          <Badge size="xs" variant="light" color="orange">{t('netplane.devices.finding.mismatch')}</Badge>
                         )}
                         {sfpAlerts.length > 0 && (
-                          <Badge size="xs" variant="light" color="yellow">DOM</Badge>
+                          <Badge size="xs" variant="light" color="yellow">{t('netplane.devices.finding.dom')}</Badge>
                         )}
                         {devFindings.length === 0 && sfpAlerts.length === 0 && (
-                          <Text size="xs" c="dimmed">None</Text>
+                          <Text size="xs" c="dimmed">{t('netplane.devices.finding.none')}</Text>
                         )}
                       </Group>
                     </Table.Td>
                     <Table.Td>
                       <Badge size="xs" variant="dot" color={d.online ? 'green' : 'red'}>
-                        {d.online ? 'Online' : 'Offline'}
+                        {d.online ? t('netplane.devices.online') : t('netplane.devices.offline')}
                       </Badge>
                     </Table.Td>
                   </Table.Tr>
@@ -145,7 +146,7 @@ export function DevicesScreen({ state, flow }: Props) {
                 <Table.Tr>
                   <Table.Td colSpan={10}>
                     <Text size="sm" c="dimmed">
-                      {devices.length === 0 ? 'No devices polled yet.' : 'No devices match this filter.'}
+                      {devices.length === 0 ? t('netplane.devices.empty') : t('netplane.devices.noMatch')}
                     </Text>
                   </Table.Td>
                 </Table.Tr>
