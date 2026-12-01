@@ -168,6 +168,8 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
 
   async function checkCatalog() {
     setCatalogError('');
+    // The list is read again now as well: a check that fails, or finds nothing new, would not reload it.
+    void resource.reload();
     try {
       await api.refreshAddonCatalog();
     } catch (err) {
@@ -196,7 +198,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
         <Button
           size="xs"
           variant="default"
-          loading={canManage ? catalogRunning : resource.loading && resource.data !== undefined}
+          loading={(canManage && catalogRunning) || (resource.loading && resource.data !== undefined)}
           onClick={() => void (canManage ? checkCatalog() : resource.reload())}
         >
           Refresh

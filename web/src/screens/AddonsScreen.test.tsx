@@ -293,8 +293,8 @@ it('shows the catalog serial, starts a check and polls until it ends', async () 
   await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
   expect(await screen.findByText('catalog.json: signature does not verify', {}, { timeout: 5_000 })).toBeInTheDocument();
   expect(refreshes).toBe(1);
-  // The check's new checkedAt reloads the list, which may offer new add-ons and updates.
-  await vi.waitFor(() => expect(lists).toBe(2));
+  // Refresh reads the list at once, and the check's new checkedAt reads it again, with any new add-ons and updates.
+  await vi.waitFor(() => expect(lists).toBe(3));
 });
 
 it('refreshes only the list for users who cannot check the catalog', async () => {

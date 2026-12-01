@@ -804,14 +804,17 @@ it('saves an add-on without system access with no confirmation and no mark', asy
             />
           }
         />
+        <Route path="/changes" element={<p>Changes page</p>} />
       </Routes>
     </MemoryRouter>,
   );
   await userEvent.type(await screen.findByLabelText('Auth Key'), 'new-secret');
-  await userEvent.click(screen.getByRole('button', { name: 'Install' }));
-  expect(createBodies).toHaveLength(1);
   expect(screen.queryByText('Privileged')).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Install' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(createBodies).toHaveLength(1);
+  // A first install also moves on to Changes, where it is applied.
+  expect(await screen.findByText('Changes page')).toBeInTheDocument();
 });
 
 it('asks to confirm an update to a version that newly runs with system access', async () => {

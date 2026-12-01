@@ -327,7 +327,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
       initializedKey.current = '';
       onSaved();
       // Installing, an add-on or its update, is saving it and applying it: Changes is where the apply happens.
-      if (reviewing || !detail.installed) {
+      if (reviewing || !loaded?.detail.installed) {
         setReviewingUpdate(false);
         void navigate('/changes');
         return;
