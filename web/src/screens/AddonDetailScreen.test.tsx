@@ -604,7 +604,10 @@ it.each([
   }
 });
 
-it('lets someone who manages add-ons but cannot review an update download it', async () => {
+it.each([
+  [['addons.read', 'addons.manage']],
+  [['addons.read', 'addons.manage', 'configuration.write']],
+])('lets someone who manages add-ons but cannot review an update download it (%j)', async (permissions) => {
   const base = makeDetail();
   fetchRoutes({
     '/api/v1/addons/sample': makeDetail({
@@ -612,7 +615,7 @@ it('lets someone who manages add-ons but cannot review an update download it', a
     }),
     '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
   });
-  renderDetail(() => {}, ['addons.read', 'addons.manage']);
+  renderDetail(() => {}, permissions);
   expect(await screen.findByRole('button', { name: 'Download update' })).toBeEnabled();
   expect(screen.queryByRole('button', { name: 'Review update' })).not.toBeInTheDocument();
 });

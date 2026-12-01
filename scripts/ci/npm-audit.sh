@@ -1,9 +1,9 @@
 #!/bin/sh
-# npm audit at high severity, except the advisories listed in $allowed (space-separated advisory URLs, none today;
-# NPM_AUDIT_ALLOWED replaces the list, for the tests). Run it from web/.
+# npm audit at high severity, except the advisories listed in $allowed (space-separated advisory URLs, none today).
+# Run it from web/.
 set -eu
 
-allowed=${NPM_AUDIT_ALLOWED-}
+allowed=''
 
 # npm audit exits non-zero whenever it finds anything; the filter below decides.
 report=$(npm audit --json) || true

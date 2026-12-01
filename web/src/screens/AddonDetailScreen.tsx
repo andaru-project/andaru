@@ -139,7 +139,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   const manifest = reviewing ? update?.manifest : detail?.manifest;
 
   // A download, or a unit between states, changes what the page offers: follow it until it settles.
-  const settling = ['activating', 'deactivating', 'reloading'].includes(detail?.runtime.activeState ?? '');
+  // A unit restarting after a crash stays activating, so only a unit really changing state counts.
+  const settling = ['activating', 'deactivating', 'reloading'].includes(detail?.runtime.activeState ?? '') && detail?.runtime.subState !== 'auto-restart';
   useVisiblePoll(resource.refresh, 2_000, Boolean(detail?.staged.staging || detail?.update?.staged.staging || settling));
 
   const [enabled, setEnabled] = useState(true);
@@ -500,7 +501,9 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                         {reviewing
                           ? update.staged.present
                             ? <>The settings below are version {update.version}'s. Installing the update saves them and opens Changes to apply it.</>
-                            : <>The settings below are version {update.version}'s. Download the update, then install it.</>
+                            : canManage
+                              ? <>The settings below are version {update.version}'s. Download the update, then install it.</>
+                              : <>The settings below are version {update.version}'s. Someone who manages add-ons must download the update before you can install it.</>
                           : detail.pinUnavailable
                             ? <>The installed version of this add-on no longer loads. Review and save the update before applying changes to it.</>
                             : <>This add-on keeps running version {detail.version} until you review and save the update.</>}
@@ -515,7 +518,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                           <Button size="xs" color="yellow" variant="light" onClick={() => setReviewingUpdate(true)}>Review update</Button>
                         )}
                         {/* Someone who cannot review the update can still download it for someone who can. */}
-                        {(reviewing || !canWriteConfig) && canManage && !update.staged.present && (
+                        {(reviewing || !(canReadConfig && canWriteConfig)) && canManage && !update.staged.present && (
                           <Button
                             size="xs"
                             loading={lifecycleBusy === 'stage-update' || update.staged.staging}
