@@ -501,7 +501,7 @@ which the manifest reserves today. That slice adds three things:
   keys and references against it before the generator runs, and refuses line breaks in single-line fields, so the
   generator never sees settings the manifest refuses. The generator checks only what the manifest cannot express:
   HAProxy's own rules (which conditions a frontend type takes, the arguments a fetch needs), rules across fields, the
-  ports and certificates Andaru passes, and whatever could break out of its place: it writes every setting into
-  HAProxy's configuration as a quoted value, or as a line of a list file, refuses what it cannot quote safely (host
-  names, addresses, networks, values with control characters), and keeps custom text from opening a section or
-  commenting out what follows it.
+  ports and certificates Andaru passes, and whatever could break out of its place: it writes every ordinary setting into
+  HAProxy's configuration as a quoted value, or as a line of a list file, and refuses what it cannot quote safely (host
+  names, addresses, networks, values with control characters). Custom text is written as given, as the settings above
+  say, and the generator only keeps it from opening a section or commenting out what follows it.
