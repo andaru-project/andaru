@@ -36,7 +36,7 @@ func (a *ddnsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		status, err := a.ddns.status(r.Context())
 		if err != nil {
 			slog.ErrorContext(r.Context(), "dynamic DNS status unavailable", "error", err)
-			writeError(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", "The dynamic DNS status is unavailable; inspect the engine journal.")
+			writeKeyedError(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", "api.ddns.statusUnavailable", "The dynamic DNS status is unavailable; inspect the engine journal.", nil)
 			return
 		}
 		writeJSON(w, r, http.StatusOK, status)
@@ -44,7 +44,7 @@ func (a *ddnsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, ddnsAPIPrefix), "/update")
 	if !ok || id == "" || strings.Contains(id, "/") {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "Resource not found.")
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -56,17 +56,17 @@ func (a *ddnsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	actor, ok := actorFromRequest(r)
 	if !ok {
-		writeError(w, r, http.StatusForbidden, "FORBIDDEN", "A verified actor is required.")
+		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "common.actorRequired", "A verified actor is required.", nil)
 		return
 	}
 	// The audit target must be an entry's ID; anything else is no entry.
 	if !ddnsID.MatchString(id) {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "No enabled dynamic DNS entry has this ID.")
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "api.ddns.entryNotFound", "No enabled dynamic DNS entry has this ID.", nil)
 		return
 	}
 	finish, err := beginAudit(r.Context(), a.audits, actor, audit.ActionDDNSUpdate, id)
 	if err != nil {
-		writeError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "Security audit storage is unavailable.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "common.auditUnavailable", "Security audit storage is unavailable.", nil)
 		return
 	}
 	found, wait, err := a.ddns.updateNow(r.Context(), id)
@@ -74,15 +74,15 @@ func (a *ddnsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		finish(audit.ResultFailure)
 		slog.ErrorContext(r.Context(), "ask for a dynamic DNS update", "entry", id, "error", err)
-		writeError(w, r, http.StatusServiceUnavailable, "DDNS_UNAVAILABLE", "Dynamic DNS is temporarily unavailable.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "DDNS_UNAVAILABLE", "api.ddns.unavailable", "Dynamic DNS is temporarily unavailable.", nil)
 	case !found:
 		finish(audit.ResultFailure)
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "No enabled dynamic DNS entry has this ID.")
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "api.ddns.entryNotFound", "No enabled dynamic DNS entry has this ID.", nil)
 	case wait > 0:
 		finish(audit.ResultFailure)
 		seconds := strconv.Itoa(int(math.Ceil(wait.Seconds())))
 		w.Header().Set("Retry-After", seconds)
-		writeError(w, r, http.StatusTooManyRequests, "RATE_LIMITED", "An update of this entry was asked for in the last 10 seconds. Ask again in "+seconds+" s.")
+		writeKeyedError(w, r, http.StatusTooManyRequests, "RATE_LIMITED", "api.ddns.rateLimited", "An update of this entry was asked for in the last 10 seconds. Ask again in "+seconds+" s.", map[string]any{"seconds": seconds})
 	default:
 		finish(audit.ResultSuccess)
 		writeJSON(w, r, http.StatusAccepted, map[string]bool{"ok": true})

@@ -56,7 +56,7 @@ func (h aliasesAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, aliasesPath+"/"), "/refresh")
 	if !ok || id == "" || strings.Contains(id, "/") { // api.go routes only paths under aliasesPath+"/" here
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "Resource not found.")
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -69,11 +69,11 @@ func (h aliasesAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	request, found, err := h.feeds.refresh(r.Context(), id)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "ask for an alias's list", "alias", id, "error", err)
-		writeError(w, r, http.StatusServiceUnavailable, "ALIASES_UNAVAILABLE", "Aliases are temporarily unavailable.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "ALIASES_UNAVAILABLE", "api.aliases.unavailable", "Aliases are temporarily unavailable.", nil)
 		return
 	}
 	if !found {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "No address alias fed from a URL or from host names has this ID.")
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "api.aliases.feedNotFound", "No address alias fed from a URL or from host names has this ID.", nil)
 		return
 	}
 	writeJSON(w, r, http.StatusAccepted, map[string]string{"request": request})
@@ -84,7 +84,7 @@ func (h aliasesAPI) status(w http.ResponseWriter, r *http.Request) {
 	items, err := h.statusItems(r.Context())
 	if err != nil {
 		slog.ErrorContext(r.Context(), "read the saved aliases", "error", err)
-		writeError(w, r, http.StatusServiceUnavailable, "ALIASES_UNAVAILABLE", "Aliases are temporarily unavailable.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "ALIASES_UNAVAILABLE", "api.aliases.unavailable", "Aliases are temporarily unavailable.", nil)
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"items": items})

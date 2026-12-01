@@ -97,7 +97,7 @@ func (u *updateAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case updateAPIPrefix:
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
-			writeError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed.")
+			writeKeyedError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "common.methodNotAllowed", "Method not allowed.", nil)
 			return
 		}
 		u.handleStatus(w, r)
@@ -110,7 +110,7 @@ func (u *updateAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case updateAPIPrefix + "/reboot":
 		u.handleReboot(w, r)
 	default:
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "Resource not found.")
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
 	}
 }
 
@@ -163,7 +163,7 @@ func (u *updateAPI) handleStatus(w http.ResponseWriter, r *http.Request) {
 	st, err := update.ReadStatus(u.stateDir)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "update status unavailable", "error", err)
-		writeError(w, r, http.StatusServiceUnavailable, "UPDATE_UNAVAILABLE", "Software update status is unavailable; inspect the engine journal.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "UPDATE_UNAVAILABLE", "api.update.statusUnavailable", "Software update status is unavailable; inspect the engine journal.", nil)
 		return
 	}
 	st = reconcileBootedStatus(st)
@@ -221,12 +221,12 @@ func (u *updateAPI) currentStageProgress(st update.Status, stageStartedAt time.T
 func (u *updateAPI) beginOp(w http.ResponseWriter, r *http.Request, opState string, requireIdle bool) bool {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
-		writeError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed.")
+		writeKeyedError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "common.methodNotAllowed", "Method not allowed.", nil)
 		return false
 	}
 	if requireIdle && u.checkIdle != nil {
 		if err := u.checkIdle(u.stateDir); err != nil {
-			writeError(w, r, http.StatusConflict, "SYSTEM_BUSY", "A network apply is pending or active; finish or confirm it before updating.")
+			writeKeyedError(w, r, http.StatusConflict, "SYSTEM_BUSY", "api.update.applyPending", "A network apply is pending or active; finish or confirm it before updating.", nil)
 			return false
 		}
 	}
@@ -236,7 +236,7 @@ func (u *updateAPI) beginOp(w http.ResponseWriter, r *http.Request, opState stri
 	if u.busyOp != "" {
 		current := u.busyOp
 		u.mu.Unlock()
-		writeError(w, r, http.StatusConflict, "UPDATE_IN_PROGRESS", "Another software update operation ("+current+") is already running.")
+		writeKeyedError(w, r, http.StatusConflict, "UPDATE_IN_PROGRESS", "api.update.operationInProgress", "Another software update operation ("+current+") is already running.", map[string]any{"operation": current})
 		return false
 	}
 	u.busyOp = opState
@@ -253,11 +253,11 @@ func (u *updateAPI) beginOp(w http.ResponseWriter, r *http.Request, opState stri
 func writeRunnerError(w http.ResponseWriter, r *http.Request, err error) {
 	msg := err.Error()
 	if strings.Contains(msg, update.ErrLocked.Error()) {
-		writeError(w, r, http.StatusConflict, "UPDATE_IN_PROGRESS", "Another software update operation is already running.")
+		writeKeyedError(w, r, http.StatusConflict, "UPDATE_IN_PROGRESS", "api.update.inProgress", "Another software update operation is already running.", nil)
 		return
 	}
 	if strings.Contains(msg, "busy") || strings.Contains(msg, "pending") || strings.Contains(msg, "queued or running") {
-		writeError(w, r, http.StatusConflict, "SYSTEM_BUSY", "A network apply or realization job is in progress; retry once the box is idle.")
+		writeKeyedError(w, r, http.StatusConflict, "SYSTEM_BUSY", "api.update.systemBusy", "A network apply or realization job is in progress; retry once the box is idle.", nil)
 		return
 	}
 	writeError(w, r, http.StatusBadGateway, "UPDATE_FAILED", msg)
@@ -280,7 +280,7 @@ func (u *updateAPI) handleSyncAction(w http.ResponseWriter, r *http.Request, opS
 	}
 	st, err := update.ReadStatus(u.stateDir)
 	if err != nil {
-		writeError(w, r, http.StatusServiceUnavailable, "UPDATE_UNAVAILABLE", "Software update completed but its status could not be read.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "UPDATE_UNAVAILABLE", "api.update.statusUnreadable", "Software update completed but its status could not be read.", nil)
 		return
 	}
 	writeJSON(w, r, http.StatusOK, reconcileBootedStatus(st))

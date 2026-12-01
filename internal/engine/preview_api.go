@@ -49,20 +49,20 @@ func newPreviewHandler(store *config.Store, readLinks func(context.Context) ([]h
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
-			writeError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed.")
+			writeKeyedError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "common.methodNotAllowed", "Method not allowed.", nil)
 			return
 		}
 		var version *config.Version
 		// url.Values from r.URL.Query() silently drops malformed pairs; a typo must not preview the head.
 		query, err := url.ParseQuery(r.URL.RawQuery)
 		if err != nil {
-			writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Invalid preview query.")
+			writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.preview.queryInvalid", "Invalid preview query.", nil)
 			return
 		}
 		for key, values := range query {
 			parsed, err := config.ParseVersion(values[0])
 			if key != "savedVersion" || len(values) != 1 || err != nil {
-				writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Invalid preview query.")
+				writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.preview.queryInvalid", "Invalid preview query.", nil)
 				return
 			}
 			version = &parsed
@@ -80,14 +80,14 @@ func newPreviewHandler(store *config.Store, readLinks func(context.Context) ([]h
 		}
 		if err != nil {
 			slog.ErrorContext(r.Context(), "host inventory unavailable for preview", "error", err)
-			writeError(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", "Interface inventory is unavailable; inspect the engine journal.")
+			writeKeyedError(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", "api.inventory.interfacesUnavailable", "Interface inventory is unavailable; inspect the engine journal.", nil)
 			return
 		}
 		result, err := render.Network(render.Input{Declaration: input.Value, Secrets: input.Secrets, AddonSecrets: input.AddonSecrets, CertificateKeys: input.CertificateKeys, Catalog: input.Catalog, StateDir: store.StateDir(), Links: links, Facts: facts, Script: renderScripts.render})
 		if err != nil {
 			// The error describes JSON structure only; secret values are not part of the declaration.
 			slog.ErrorContext(r.Context(), "saved declaration could not be rendered", "error", err)
-			writeError(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", "Saved configuration is unavailable; inspect the engine journal.")
+			writeKeyedError(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", "api.config.savedUnavailable", "Saved configuration is unavailable; inspect the engine journal.", nil)
 			return
 		}
 		w.Header().Set("Andaru-Saved-Version", string(input.SavedVersion))

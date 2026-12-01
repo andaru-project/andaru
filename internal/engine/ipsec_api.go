@@ -39,7 +39,7 @@ func (a *ipsecAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return true
 		}
 		w.Header().Set("Allow", strings.Join(methods, ", "))
-		writeError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed.")
+		writeKeyedError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "common.methodNotAllowed", "Method not allowed.", nil)
 		return false
 	}
 	if r.URL.Path == ipsecStatusPath {
@@ -55,7 +55,7 @@ func (a *ipsecAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	writeError(w, r, http.StatusNotFound, "NOT_FOUND", "Resource not found.")
+	writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
 }
 
 type ipsecSAStatus struct {
@@ -87,7 +87,7 @@ func (a *ipsecAPI) statusView(w http.ResponseWriter, r *http.Request) {
 	runtime, err := a.runtime(r.Context())
 	if err != nil {
 		slog.ErrorContext(r.Context(), "IPsec status unavailable", "error", err)
-		writeError(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", "The IPsec status is unavailable; inspect the engine journal.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", "api.ipsec.statusUnavailable", "The IPsec status is unavailable; inspect the engine journal.", nil)
 		return
 	}
 	items := []ipsecStatus{}
@@ -125,41 +125,41 @@ func (a *ipsecAPI) act(w http.ResponseWriter, r *http.Request, id, action string
 	}
 	i := slices.IndexFunc(conns, func(c config.IPsecConnection) bool { return c.ID == id })
 	if i < 0 {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "The connection does not exist.")
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "api.ipsec.connectionNotFound", "The connection does not exist.", nil)
 		return
 	}
 	switch {
 	case !conns[i].Enabled:
-		writeError(w, r, http.StatusConflict, "IPSEC_DISABLED", "The connection is disabled.")
+		writeKeyedError(w, r, http.StatusConflict, "IPSEC_DISABLED", "api.ipsec.connectionDisabled", "The connection is disabled.", nil)
 		return
 	case action == "initiate" && conns[i].Mode == "road-warrior":
-		writeError(w, r, http.StatusConflict, "IPSEC_NOT_INITIATOR", "A road-warrior connection waits for its clients; it cannot be initiated.")
+		writeKeyedError(w, r, http.StatusConflict, "IPSEC_NOT_INITIATOR", "api.ipsec.notInitiator", "A road-warrior connection waits for its clients; it cannot be initiated.", nil)
 		return
 	}
 	runtime, err := a.runtime(r.Context())
 	if err != nil {
 		slog.ErrorContext(r.Context(), "IPsec status unavailable", "error", err)
-		writeError(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", "The IPsec status is unavailable; inspect the engine journal.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", "api.ipsec.statusUnavailable", "The IPsec status is unavailable; inspect the engine journal.", nil)
 		return
 	}
 	switch {
 	case !runtime.ServiceActive:
-		writeError(w, r, http.StatusConflict, "IPSEC_SERVICE_STOPPED", "strongSwan is not running; apply an enabled connection first.")
+		writeKeyedError(w, r, http.StatusConflict, "IPSEC_SERVICE_STOPPED", "api.ipsec.serviceStopped", "strongSwan is not running; apply an enabled connection first.", nil)
 		return
 	case !slices.Contains(runtime.Connections, id):
-		writeError(w, r, http.StatusConflict, "IPSEC_NOT_APPLIED", "The running strongSwan does not hold this connection; apply it first.")
+		writeKeyedError(w, r, http.StatusConflict, "IPSEC_NOT_APPLIED", "api.ipsec.notApplied", "The running strongSwan does not hold this connection; apply it first.", nil)
 		return
 	}
 	actor, ok := actorFromRequest(r)
 	if !ok {
-		writeError(w, r, http.StatusForbidden, "FORBIDDEN", "A verified actor is required.")
+		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "common.actorRequired", "A verified actor is required.", nil)
 		return
 	}
 	auditAction := map[string]audit.Action{"initiate": audit.ActionIPsecInitiated, "terminate": audit.ActionIPsecTerminated}[action]
 	// The intent is durable before strongSwan is told; an action audit storage cannot record does not happen.
 	finish, err := beginAudit(r.Context(), a.audits, actor, auditAction, id)
 	if err != nil {
-		writeError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "Security audit storage is unavailable.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "common.auditUnavailable", "Security audit storage is unavailable.", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), ipsecWait)
@@ -167,7 +167,11 @@ func (a *ipsecAPI) act(w http.ResponseWriter, r *http.Request, id, action string
 	if err = a.control(ctx, action, id); err != nil {
 		finish(audit.ResultFailure)
 		slog.ErrorContext(r.Context(), "IPsec "+action+" failed", "connection", id, "error", err)
-		writeError(w, r, http.StatusBadGateway, "IPSEC_CONTROL_FAILED", "strongSwan could not "+action+" the connection; inspect the journal.")
+		if action == "initiate" {
+			writeKeyedError(w, r, http.StatusBadGateway, "IPSEC_CONTROL_FAILED", "api.ipsec.initiateFailed", "strongSwan could not initiate the connection; inspect the journal.", nil)
+		} else {
+			writeKeyedError(w, r, http.StatusBadGateway, "IPSEC_CONTROL_FAILED", "api.ipsec.terminateFailed", "strongSwan could not terminate the connection; inspect the journal.", nil)
+		}
 		return
 	}
 	finish(audit.ResultSuccess)

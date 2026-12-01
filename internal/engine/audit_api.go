@@ -46,7 +46,7 @@ func newAuditAPI(coordinator *securityCoordinator) http.Handler {
 
 func (h *auditAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/api/v1/audit/events" && r.URL.Path != "/api/v1/audit/export" {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "Resource not found.")
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -67,21 +67,21 @@ func (h *auditAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "desc":
 		list = h.coordinator.audits.ListEventsBefore
 	default:
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Invalid audit order.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.audit.orderInvalid", "Invalid audit order.", nil)
 		return
 	}
 	var after uint64
 	if cursor != "" {
 		parsed, err := strconv.ParseUint(cursor, 10, 64)
 		if err != nil || strconv.FormatUint(parsed, 10) != cursor {
-			writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Invalid audit cursor.")
+			writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.audit.cursorInvalid", "Invalid audit cursor.", nil)
 			return
 		}
 		after = parsed
 	}
 	actor, ok := actorFromRequest(r)
 	if !ok {
-		writeError(w, r, http.StatusForbidden, "FORBIDDEN", "A verified actor is required.")
+		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "common.actorRequired", "A verified actor is required.", nil)
 		return
 	}
 	events, err := list(r.Context(), after, limit)
@@ -139,8 +139,8 @@ func (h *auditAPI) recordQueryFailure(r *http.Request, actor requestActor, err e
 
 func writeAuditError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, audit.ErrInvalid) {
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "The audit query is invalid.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.audit.queryInvalid", "The audit query is invalid.", nil)
 		return
 	}
-	writeError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "The audit store is unavailable; inspect the engine journal.")
+	writeKeyedError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "api.audit.storeUnavailable", "The audit store is unavailable; inspect the engine journal.", nil)
 }
