@@ -15,8 +15,8 @@ adding catalogs, with no code changes.
 
 ## Locale
 
-- **Which locale:** the account's language, a `language` field in its existing preferences (`GET` and
-  `PUT /api/v1/preferences`, the document the client owns; owner, 2026-12-01). Until one is set, the browser's
+- **Which locale:** the account's language, a `language` field in its existing preferences (`/api/v1/session/preferences`,
+  the document the client owns; owner, 2026-12-01). Until one is set, the browser's
   `navigator.languages`, matched against the locales Andaru ships, falling back to `en`.
 - **Where it applies:** the web UI resolves every text itself, its own and the engine's, so the engine stays
   locale-free. Add-on texts are the exception. The engine serves them already resolved, so it needs the locale for them:
