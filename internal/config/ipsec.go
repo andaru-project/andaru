@@ -279,9 +279,9 @@ func normalizeDN(s string) string {
 
 func validateIPsec(d *declaration) []FieldError {
 	var out []FieldError
-	bad := func(path, msg string) {
+	bad := func(path, key, msg string, params map[string]any) {
 		if len(out) < 100 {
-			out = append(out, FieldError{Path: path, Message: msg})
+			out = append(out, FieldError{Path: path, Message: msg, Key: key, Params: params})
 		}
 	}
 	zones := map[string]bool{}
@@ -305,80 +305,80 @@ func validateIPsec(d *declaration) []FieldError {
 		c := &d.VPN.IPsec[i]
 		p := fmt.Sprintf("/vpn/ipsec/%d", i)
 		if seen[c.ID] {
-			bad(p+"/id", "Duplicate object identity.")
+			bad(p+"/id", "config.field.idDuplicate", "Duplicate object identity.", nil)
 		}
 		if invalidText(c.Name, true) {
-			bad(p+"/name", "Control or format characters are not allowed.")
+			bad(p+"/name", "config.field.controlCharacters", "Control or format characters are not allowed.", nil)
 		}
 		if seen["name:"+c.Name] {
-			bad(p+"/name", "Name already exists in this collection.")
+			bad(p+"/name", "config.field.nameTaken", "Name already exists in this collection.", nil)
 		}
 		seen[c.ID], seen["name:"+c.Name] = true, true
 		if c.xfrm() {
 			if c.Ifname == "" {
-				bad(p+"/ifname", "A route-based or road-warrior connection needs an interface name.")
+				bad(p+"/ifname", "config.ipsec.ifnameRequired", "A route-based or road-warrior connection needs an interface name.", nil)
 			} else if seen["if:"+c.Ifname] {
-				bad(p+"/ifname", "Another interface has this name.")
+				bad(p+"/ifname", "config.field.ifnameTaken", "Another interface has this name.", nil)
 			}
 			if c.XFRMIfID == 0 {
-				bad(p+"/xfrmIfId", "A route-based or road-warrior connection needs an XFRM interface ID.")
+				bad(p+"/xfrmIfId", "config.ipsec.xfrmIdRequired", "A route-based or road-warrior connection needs an XFRM interface ID.", nil)
 			} else if seen[fmt.Sprintf("xfrm:%d", c.XFRMIfID)] {
-				bad(p+"/xfrmIfId", "Another connection has this XFRM interface ID.")
+				bad(p+"/xfrmIfId", "config.ipsec.xfrmIdTaken", "Another connection has this XFRM interface ID.", nil)
 			}
 			seen["if:"+c.Ifname], seen[fmt.Sprintf("xfrm:%d", c.XFRMIfID)] = true, true
 		} else {
 			if c.Ifname != "" {
-				bad(p+"/ifname", "A policy-based connection has no interface.")
+				bad(p+"/ifname", "config.ipsec.policyNoIfname", "A policy-based connection has no interface.", nil)
 			}
 			if c.XFRMIfID != 0 {
-				bad(p+"/xfrmIfId", "A policy-based connection has no XFRM interface.")
+				bad(p+"/xfrmIfId", "config.ipsec.policyNoXfrm", "A policy-based connection has no XFRM interface.", nil)
 			}
 			if len(c.TunnelAddresses) > 0 {
-				bad(p+"/tunnelAddresses", "A policy-based connection has no interface to hold addresses.")
+				bad(p+"/tunnelAddresses", "config.ipsec.policyNoAddresses", "A policy-based connection has no interface to hold addresses.", nil)
 			}
 		}
 		if c.Zone != "" && !zones[c.Zone] {
-			bad(p+"/zone", "Unknown zone.")
+			bad(p+"/zone", "config.field.zoneUnknown", "Unknown zone.", nil)
 		} else if c.Zone == "" && c.Enabled {
-			bad(p+"/zone", "An enabled connection needs a zone.")
+			bad(p+"/zone", "config.ipsec.zoneRequired", "An enabled connection needs a zone.", nil)
 		} else if c.Enabled && !c.xfrm() && slices.ContainsFunc(d.NAT.OneToOne, func(o oneToOne) bool { return o.Enabled && !o.NoBinat && o.Zone == c.Zone }) {
-			bad(p+"/zone", policyOneToOneMessage)
+			bad(p+"/zone", "config.nat.policyOneToOne", policyOneToOneMessage, nil)
 		}
 		if c.LocalSegment != "" && !segments[c.LocalSegment] {
-			bad(p+"/localSegment", "Expected a segment of this configuration.")
+			bad(p+"/localSegment", "config.field.segmentUnknown", "Expected a segment of this configuration.", nil)
 		}
 		if c.LocalAddress != "" {
 			if a, err := netip.ParseAddr(c.LocalAddress); err != nil || a.Zone() != "" || a.Is4In6() || !validUnicast(a) {
-				bad(p+"/localAddress", "Expected a unicast IPv4 or IPv6 address.")
+				bad(p+"/localAddress", "config.field.unicastAddressExpected", "Expected a unicast IPv4 or IPv6 address.", nil)
 			}
 		}
 		switch {
 		case c.Mode == "road-warrior" && (c.RemoteAddress == "" || c.RemoteAddress == "%any"):
 		case c.RemoteAddress == "":
-			bad(p+"/remoteAddress", "A site-to-site connection needs the remote gateway's address or name.")
+			bad(p+"/remoteAddress", "config.ipsec.remoteRequired", "A site-to-site connection needs the remote gateway's address or name.", nil)
 		case c.RemoteAddress == "%any":
-			bad(p+"/remoteAddress", "Only a road-warrior connection accepts any remote address.")
+			bad(p+"/remoteAddress", "config.ipsec.anyRemoteOnlyRoadWarrior", "Only a road-warrior connection accepts any remote address.", nil)
 		default:
 			if a, err := netip.ParseAddr(c.RemoteAddress); err == nil {
 				if a.Zone() != "" || a.Is4In6() || !validUnicast(a) {
-					bad(p+"/remoteAddress", "Expected a unicast IPv4 or IPv6 address.")
+					bad(p+"/remoteAddress", "config.field.unicastAddressExpected", "Expected a unicast IPv4 or IPv6 address.", nil)
 				}
 			} else if !validEndpointHost(c.RemoteAddress) {
-				bad(p+"/remoteAddress", "Expected an IPv4 or IPv6 address or a DNS name.")
+				bad(p+"/remoteAddress", "config.field.addressOrDnsNameExpected", "Expected an IPv4 or IPv6 address or a DNS name.", nil)
 			}
 		}
 		for j, prop := range c.Proposals {
 			if !validIPsecProposal(prop) {
-				bad(fmt.Sprintf("%s/proposals/%d", p, j), "Weak, deprecated, or malformed IKE proposal.")
+				bad(fmt.Sprintf("%s/proposals/%d", p, j), "config.ipsec.ikeProposalWeak", "Weak, deprecated, or malformed IKE proposal.", nil)
 			}
 		}
 		for j, prop := range c.ESPProposals {
 			if !validIPsecProposal(prop) {
-				bad(fmt.Sprintf("%s/espProposals/%d", p, j), "Weak, deprecated, or malformed ESP proposal.")
+				bad(fmt.Sprintf("%s/espProposals/%d", p, j), "config.ipsec.espProposalWeak", "Weak, deprecated, or malformed ESP proposal.", nil)
 			}
 		}
 		if c.Mode == "road-warrior" && c.StartAction != "" && c.StartAction != "none" {
-			bad(p+"/startAction", "A road-warrior connection waits for its clients: its start action is none.")
+			bad(p+"/startAction", "config.ipsec.roadWarriorStartAction", "A road-warrior connection waits for its clients: its start action is none.", nil)
 		}
 		prefixes := func(field string, list []string, host, pool bool) {
 			masked := map[netip.Prefix]bool{}
@@ -388,13 +388,13 @@ func validateIPsec(d *declaration) []FieldError {
 				m := x.Masked()
 				switch {
 				case err != nil || x.Addr().Is4In6() || x.Addr().Zone() != "":
-					bad(fp, "Expected an IPv4 or IPv6 prefix in CIDR notation.")
+					bad(fp, "config.field.prefixExpected", "Expected an IPv4 or IPv6 prefix in CIDR notation.", nil)
 					continue
 				case host && !validUnicast(x.Addr()):
-					bad(fp, "Expected a unicast IPv4 or IPv6 address with its prefix length.")
+					bad(fp, "config.ipsec.addressWithPrefixExpected", "Expected a unicast IPv4 or IPv6 address with its prefix length.", nil)
 					continue
 				case pool && overlapsReservedPool(m):
-					bad(fp, "Virtual pool must be a routable non-default unicast prefix.")
+					bad(fp, "config.ipsec.poolInvalid", "Virtual pool must be a routable non-default unicast prefix.", nil)
 					continue
 				}
 				key := m
@@ -403,7 +403,7 @@ func validateIPsec(d *declaration) []FieldError {
 				}
 				// Duplicates are refused after masking, so the stored list stays unique.
 				if masked[key] {
-					bad(fp, "Duplicate prefix.")
+					bad(fp, "config.field.prefixDuplicate", "Duplicate prefix.", nil)
 				}
 				masked[key] = true
 			}
@@ -415,35 +415,35 @@ func validateIPsec(d *declaration) []FieldError {
 		switch c.Mode {
 		case "policy-based":
 			if len(c.LocalSubnets) == 0 {
-				bad(p+"/localSubnets", "A policy-based connection needs its local subnets.")
+				bad(p+"/localSubnets", "config.ipsec.localSubnetsRequired", "A policy-based connection needs its local subnets.", nil)
 			}
 			if len(c.RemoteSubnets) == 0 {
-				bad(p+"/remoteSubnets", "A policy-based connection needs its remote subnets.")
+				bad(p+"/remoteSubnets", "config.ipsec.remoteSubnetsRequired", "A policy-based connection needs its remote subnets.", nil)
 			}
 		case "road-warrior":
 			if len(c.VirtualPool) == 0 {
-				bad(p+"/virtualPool", "A road-warrior connection needs a pool of client addresses.")
+				bad(p+"/virtualPool", "config.ipsec.poolRequired", "A road-warrior connection needs a pool of client addresses.", nil)
 			}
 			if len(c.RemoteSubnets) > 0 {
-				bad(p+"/remoteSubnets", "A road-warrior client's traffic selector is the address it is given.")
+				bad(p+"/remoteSubnets", "config.ipsec.roadWarriorRemoteSubnets", "A road-warrior client's traffic selector is the address it is given.", nil)
 			}
 		}
 		if c.Mode != "road-warrior" && len(c.VirtualPool) > 0 {
-			bad(p+"/virtualPool", "Only a road-warrior connection hands out addresses.")
+			bad(p+"/virtualPool", "config.ipsec.poolOnlyRoadWarrior", "Only a road-warrior connection hands out addresses.", nil)
 		}
 		a := &c.Auth
 		ap := p + "/auth"
 		if !swanText(a.LocalID, 255) {
-			bad(ap+"/localId", "Expected an identity without spaces, quotes, braces, # or backslashes.")
+			bad(ap+"/localId", "config.ipsec.identityInvalid", "Expected an identity without spaces, quotes, braces, # or backslashes.", nil)
 		}
 		if a.RemoteID != "" && !swanText(a.RemoteID, 255) {
-			bad(ap+"/remoteId", "Expected an identity without spaces, quotes, braces, # or backslashes.")
+			bad(ap+"/remoteId", "config.ipsec.identityInvalid", "Expected an identity without spaces, quotes, braces, # or backslashes.", nil)
 		}
 		psk := a.LocalType == "psk" || a.RemoteType == "psk"
 		if psk && a.PSKRef == nil {
-			bad(ap+"/pskRef", "Pre-shared key authentication needs a pre-shared key.")
+			bad(ap+"/pskRef", "config.ipsec.pskRequired", "Pre-shared key authentication needs a pre-shared key.", nil)
 		} else if !psk && a.PSKRef != nil {
-			bad(ap+"/pskRef", "A pre-shared key is used only with psk authentication.")
+			bad(ap+"/pskRef", "config.ipsec.pskOnlyForPsk", "A pre-shared key is used only with psk authentication.", nil)
 		} else if psk && a.LocalID != "" && a.PSKRef != nil {
 			pairKey := pskPairKey(a.LocalID, a.RemoteID)
 			if prev, exists := pskPairs[pairKey]; exists && prev != a.PSKRef.Secret {
@@ -451,48 +451,48 @@ func validateIPsec(d *declaration) []FieldError {
 				if a.RemoteID == "" {
 					field = "/localId"
 				}
-				bad(ap+field, "Another PSK connection already uses this identity pair with a different secret.")
+				bad(ap+field, "config.ipsec.pskIdentityConflict", "Another PSK connection already uses this identity pair with a different secret.", nil)
 			}
 			pskPairs[pairKey] = a.PSKRef.Secret
 		}
 		if a.LocalType == "cert" {
 			if a.LocalCertID == "" {
-				bad(ap+"/localCertId", "Certificate authentication needs the local certificate.")
+				bad(ap+"/localCertId", "config.ipsec.localCertRequired", "Certificate authentication needs the local certificate.", nil)
 			} else if certs[a.LocalCertID] == nil {
-				bad(ap+"/localCertId", "Expected a certificate of this configuration.")
+				bad(ap+"/localCertId", "config.field.certificateUnknown", "Expected a certificate of this configuration.", nil)
 			}
 		} else if a.LocalCertID != "" {
-			bad(ap+"/localCertId", "A local certificate is used only with cert authentication.")
+			bad(ap+"/localCertId", "config.ipsec.localCertOnlyForCert", "A local certificate is used only with cert authentication.", nil)
 		}
 		if a.RemoteType == "cert" {
 			if a.CAID == "" {
-				bad(ap+"/caId", "Certificate authentication needs the CA that signs the remote's certificate.")
+				bad(ap+"/caId", "config.ipsec.remoteCaRequired", "Certificate authentication needs the CA that signs the remote's certificate.", nil)
 			} else if !cas[a.CAID] {
-				bad(ap+"/caId", "Expected a certificate authority of this configuration.")
+				bad(ap+"/caId", "config.field.caUnknown", "Expected a certificate authority of this configuration.", nil)
 			}
 		} else if a.CAID != "" {
-			bad(ap+"/caId", "A CA is used only when the remote authenticates with a certificate.")
+			bad(ap+"/caId", "config.ipsec.remoteCaOnlyForCert", "A CA is used only when the remote authenticates with a certificate.", nil)
 		}
 		if a.RemoteType == "eap-mschapv2" {
 			if len(a.EAPUsers) == 0 {
-				bad(ap+"/eapUsers", "EAP-MSCHAPv2 authentication needs at least one user.")
+				bad(ap+"/eapUsers", "config.ipsec.eapUsersRequired", "EAP-MSCHAPv2 authentication needs at least one user.", nil)
 			}
 			// strongSwan's local EAP secrets cannot be scoped to one connection: a second one would admit the first's users.
 			if c.Enabled && eapConn {
-				bad(ap+"/remoteType", "Only one enabled connection may use EAP-MSCHAPv2 authentication.")
+				bad(ap+"/remoteType", "config.ipsec.eapOneConnection", "Only one enabled connection may use EAP-MSCHAPv2 authentication.", nil)
 			}
 			eapConn = eapConn || c.Enabled
 		} else if len(a.EAPUsers) > 0 {
-			bad(ap+"/eapUsers", "EAP users are used only with eap-mschapv2 authentication.")
+			bad(ap+"/eapUsers", "config.ipsec.eapUsersOnlyForEap", "EAP users are used only with eap-mschapv2 authentication.", nil)
 		}
 		for j, u := range a.EAPUsers {
 			up := fmt.Sprintf("%s/eapUsers/%d/username", ap, j)
 			if !swanText(u.Username, 64) {
-				bad(up, "Expected a user name without spaces, quotes, braces, # or backslashes.")
+				bad(up, "config.ipsec.eapUsernameInvalid", "Expected a user name without spaces, quotes, braces, # or backslashes.", nil)
 			} else if wildcardSwanIdentity(u.Username) {
-				bad(up, "A user name cannot be a wildcard or pattern identity.")
+				bad(up, "config.ipsec.eapUsernameWildcard", "A user name cannot be a wildcard or pattern identity.", nil)
 			} else if seenEAP[u.Username] {
-				bad(up, "Another EAP user already has this username.")
+				bad(up, "config.ipsec.eapUsernameTaken", "Another EAP user already has this username.", nil)
 			}
 			seenEAP[u.Username] = true
 		}
@@ -557,7 +557,7 @@ func checkIPsecSecrets(d *declaration, secrets secretDocument, written map[objec
 		}
 		for _, s := range c.secrets() {
 			if !s.ref.Unresolved && secrets.Scopes["core"][s.ref.Secret].Value == "" {
-				out = append(out, FieldError{Path: fmt.Sprintf("/vpn/ipsec/%d%s", i, s.path), Message: "Expected a non-empty secret."})
+				out = append(out, FieldError{Path: fmt.Sprintf("/vpn/ipsec/%d%s", i, s.path), Message: "Expected a non-empty secret.", Key: "config.field.secretEmpty"})
 			}
 		}
 	}
@@ -576,11 +576,11 @@ func unresolvedIPsec(d *declaration) []FieldError {
 		}
 		for _, s := range c.secrets() {
 			if s.ref.Unresolved {
-				out = append(out, FieldError{Path: fmt.Sprintf("/vpn/ipsec/%d%s", i, s.path), Message: "Secret " + s.ref.Secret + " is unresolved; explicitly bind or set it before applying."})
+				out = append(out, FieldError{Path: fmt.Sprintf("/vpn/ipsec/%d%s", i, s.path), Message: "Secret " + s.ref.Secret + " is unresolved; explicitly bind or set it before applying.", Key: "config.field.secretUnresolved", Params: map[string]any{"secret": s.ref.Secret}})
 			}
 		}
 		if x := certs[c.Auth.LocalCertID]; x != nil && x.KeyRef.Unresolved {
-			out = append(out, FieldError{Path: fmt.Sprintf("/vpn/ipsec/%d/auth/localCertId", i), Message: "The private key of certificate " + x.Name + " is unresolved; set it before applying."})
+			out = append(out, FieldError{Path: fmt.Sprintf("/vpn/ipsec/%d/auth/localCertId", i), Message: "The private key of certificate " + x.Name + " is unresolved; set it before applying.", Key: "config.field.certificateKeyUnresolved", Params: map[string]any{"certificate": x.Name}})
 		}
 	}
 	return out
