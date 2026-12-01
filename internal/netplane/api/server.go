@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/netplane/driver"
 	"github.com/andaru-project/andaru/internal/netplane/events"
 	"github.com/andaru-project/andaru/internal/netplane/model"
@@ -25,6 +26,22 @@ import (
 	"github.com/andaru-project/andaru/internal/netplane/store"
 	"github.com/andaru-project/andaru/internal/netplane/topology"
 	"github.com/andaru-project/andaru/internal/netplane/vlanflow"
+)
+
+// Message keys of the API's errors.
+const (
+	apiDeviceNotFound                msg.Key = "netplane.api.deviceNotFound"
+	apiPollerUnavailable             msg.Key = "netplane.api.pollerUnavailable"
+	apiSinceInvalid                  msg.Key = "netplane.api.sinceInvalid"
+	apiTargetDisabled                msg.Key = "netplane.api.targetDisabled"
+	apiTargetNotFound                msg.Key = "netplane.api.targetNotFound"
+	diagnosticsDeviceRequired        msg.Key = "netplane.diagnostics.deviceRequired"
+	diagnosticsDeviceTargetNotFound  msg.Key = "netplane.diagnostics.deviceTargetNotFound"
+	diagnosticsDriverNotRegistered   msg.Key = "netplane.diagnostics.driverNotRegistered"
+	diagnosticsKindAndTargetRequired msg.Key = "netplane.diagnostics.kindAndTargetRequired"
+	diagnosticsKindUnknown           msg.Key = "netplane.diagnostics.kindUnknown"
+	diagnosticsKindUnsupported       msg.Key = "netplane.diagnostics.kindUnsupported"
+	diagnosticsNotSaved              msg.Key = "netplane.diagnostics.notSaved"
 )
 
 //go:embed openapi.json
@@ -195,10 +212,9 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 	writeJSON(w, status, map[string]any{"error": apiError{Code: code, Message: msg}})
 }
 
-// writeKeyed answers with an error whose English is engine.<key> in the web UI's catalog, with params for its
-// placeholders.
-func writeKeyed(w http.ResponseWriter, status int, code, key, msg string, params map[string]any) {
-	writeJSON(w, status, map[string]any{"error": apiError{Code: code, Message: msg, Key: key, Params: params}})
+// writeKeyed answers with an error with the message m, whose key names engine.<key> in the web UI's catalog.
+func writeKeyed(w http.ResponseWriter, status int, code string, m *msg.Error) {
+	writeJSON(w, status, map[string]any{"error": apiError{Code: code, Message: m.Log, Key: string(m.Key), Params: m.Params}})
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -247,7 +263,7 @@ func (s *Server) handleGetDevice(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if found == nil {
-		writeKeyed(w, http.StatusNotFound, "NOT_FOUND", "netplane.api.deviceNotFound", fmt.Sprintf("device %q not found", id), map[string]any{"id": id})
+		writeKeyed(w, http.StatusNotFound, "NOT_FOUND", msg.New(apiDeviceNotFound, fmt.Sprintf("device %q not found", id)).With(map[string]any{"id": id}))
 		return
 	}
 
@@ -286,7 +302,7 @@ func (s *Server) handleLinkSamples(w http.ResponseWriter, r *http.Request) {
 		} else if ts, err := time.Parse(time.RFC3339, raw); err == nil {
 			since = ts.UTC()
 		} else {
-			writeKeyed(w, http.StatusBadRequest, "INVALID_PARAM", "netplane.api.sinceInvalid", "since must be a duration (e.g. 1h) or RFC3339 timestamp", nil)
+			writeKeyed(w, http.StatusBadRequest, "INVALID_PARAM", msg.New(apiSinceInvalid, "since must be a duration (e.g. 1h) or RFC3339 timestamp"))
 			return
 		}
 	}
@@ -371,16 +387,16 @@ func (s *Server) handlePollTarget(w http.ResponseWriter, r *http.Request) {
 	cfg, ok := s.targets[id]
 	s.targetsMu.RUnlock()
 	if !ok {
-		writeKeyed(w, http.StatusNotFound, "NOT_FOUND", "netplane.api.targetNotFound", fmt.Sprintf("target %q not found", id), map[string]any{"id": id})
+		writeKeyed(w, http.StatusNotFound, "NOT_FOUND", msg.New(apiTargetNotFound, fmt.Sprintf("target %q not found", id)).With(map[string]any{"id": id}))
 		return
 	}
 	if !cfg.Enabled {
 		// Startup pruned its stored state; a manual poll would bring the devices back.
-		writeKeyed(w, http.StatusConflict, "TARGET_DISABLED", "netplane.api.targetDisabled", fmt.Sprintf("target %q is disabled", id), map[string]any{"id": id})
+		writeKeyed(w, http.StatusConflict, "TARGET_DISABLED", msg.New(apiTargetDisabled, fmt.Sprintf("target %q is disabled", id)).With(map[string]any{"id": id}))
 		return
 	}
 	if s.opts.Poller == nil {
-		writeKeyed(w, http.StatusServiceUnavailable, "POLLER_UNAVAILABLE", "netplane.api.pollerUnavailable", "poller not initialized", nil)
+		writeKeyed(w, http.StatusServiceUnavailable, "POLLER_UNAVAILABLE", msg.New(apiPollerUnavailable, "poller not initialized"))
 		return
 	}
 	if err := s.opts.Poller.PollOnce(r.Context(), cfg); err != nil {
@@ -424,12 +440,11 @@ func (s *Server) handleRunDiagnostic(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = rc.SetReadDeadline(time.Time{})
 	if req.Kind == "" || strings.TrimSpace(req.Target) == "" {
-		writeKeyed(w, http.StatusBadRequest, "INVALID_REQUEST", "netplane.diagnostics.kindAndTargetRequired", "kind and target are required", nil)
+		writeKeyed(w, http.StatusBadRequest, "INVALID_REQUEST", msg.New(diagnosticsKindAndTargetRequired, "kind and target are required"))
 		return
 	}
 	if !req.Kind.Valid() {
-		writeKeyed(w, http.StatusBadRequest, "INVALID_REQUEST", "netplane.diagnostics.kindUnknown", fmt.Sprintf("unknown diagnostic kind %q", req.Kind),
-			map[string]any{"kind": string(req.Kind)})
+		writeKeyed(w, http.StatusBadRequest, "INVALID_REQUEST", msg.New(diagnosticsKindUnknown, fmt.Sprintf("unknown diagnostic kind %q", req.Kind)).With(map[string]any{"kind": string(req.Kind)}))
 		return
 	}
 
@@ -447,7 +462,7 @@ func (s *Server) handleRunDiagnostic(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.DeviceID == "" {
-		writeKeyed(w, http.StatusBadRequest, "INVALID_REQUEST", "netplane.diagnostics.deviceRequired", "device_id is required for device-side diagnostics", nil)
+		writeKeyed(w, http.StatusBadRequest, "INVALID_REQUEST", msg.New(diagnosticsDeviceRequired, "device_id is required for device-side diagnostics"))
 		return
 	}
 	dev, ok, err := s.opts.Store.GetDevice(r.Context(), req.DeviceID)
@@ -456,27 +471,24 @@ func (s *Server) handleRunDiagnostic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
-		writeKeyed(w, http.StatusNotFound, "NOT_FOUND", "netplane.api.deviceNotFound", fmt.Sprintf("device %q not found", req.DeviceID), map[string]any{"id": req.DeviceID})
+		writeKeyed(w, http.StatusNotFound, "NOT_FOUND", msg.New(apiDeviceNotFound, fmt.Sprintf("device %q not found", req.DeviceID)).With(map[string]any{"id": req.DeviceID}))
 		return
 	}
 	s.targetsMu.RLock()
 	cfg, hasTarget := s.targets[dev.TargetID]
 	s.targetsMu.RUnlock()
 	if !hasTarget {
-		writeKeyed(w, http.StatusNotFound, "NOT_FOUND", "netplane.diagnostics.deviceTargetNotFound",
-			fmt.Sprintf("target %q for device %q not found", dev.TargetID, req.DeviceID), map[string]any{"target": dev.TargetID, "device": req.DeviceID})
+		writeKeyed(w, http.StatusNotFound, "NOT_FOUND", msg.New(diagnosticsDeviceTargetNotFound, fmt.Sprintf("target %q for device %q not found", dev.TargetID, req.DeviceID)).With(map[string]any{"target": dev.TargetID, "device": req.DeviceID}))
 		return
 	}
 	drv, hasDrv := s.opts.Registry.Get(cfg.Driver)
 	if !hasDrv {
-		writeKeyed(w, http.StatusNotImplemented, "DRIVER_UNAVAILABLE", "netplane.diagnostics.driverNotRegistered", fmt.Sprintf("driver %q not registered", cfg.Driver),
-			map[string]any{"driver": cfg.Driver})
+		writeKeyed(w, http.StatusNotImplemented, "DRIVER_UNAVAILABLE", msg.New(diagnosticsDriverNotRegistered, fmt.Sprintf("driver %q not registered", cfg.Driver)).With(map[string]any{"driver": cfg.Driver}))
 		return
 	}
 	diagDrv, ok := drv.(driver.DiagnosticDriver)
 	if !ok {
-		writeKeyed(w, http.StatusNotImplemented, "UNSUPPORTED", "netplane.diagnostics.kindUnsupported", fmt.Sprintf("driver %q does not support %s", cfg.Driver, req.Kind),
-			map[string]any{"driver": cfg.Driver, "kind": string(req.Kind)})
+		writeKeyed(w, http.StatusNotImplemented, "UNSUPPORTED", msg.New(diagnosticsKindUnsupported, fmt.Sprintf("driver %q does not support %s", cfg.Driver, req.Kind)).With(map[string]any{"driver": cfg.Driver, "kind": string(req.Kind)}))
 		return
 	}
 
@@ -514,8 +526,7 @@ var bodyReadTimeout = 10 * time.Second
 // when the history write fails, so the caller sees the failure instead of an unsaved ID.
 func (s *Server) saveAndWriteDiagnostic(w http.ResponseWriter, r *http.Request, res *model.DiagnosticResult) {
 	if err := s.opts.Store.SaveDiagnosticRun(r.Context(), *res); err != nil {
-		writeKeyed(w, http.StatusInternalServerError, "STORE_ERROR", "netplane.diagnostics.notSaved", "diagnostic ran but was not saved: "+err.Error(),
-			map[string]any{"error": err.Error()})
+		writeKeyed(w, http.StatusInternalServerError, "STORE_ERROR", msg.New(diagnosticsNotSaved, "diagnostic ran but was not saved: "+err.Error()).With(map[string]any{"error": err.Error()}))
 		return
 	}
 	writeJSON(w, http.StatusOK, res)

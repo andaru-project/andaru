@@ -11,6 +11,16 @@ import (
 	"net/url"
 	"path"
 	"strings"
+
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of the ingress's errors.
+const (
+	apiIngressOnly     msg.Key = "netplane.api.ingressOnly"
+	apiTokenRequired   msg.Key = "netplane.api.tokenRequired"
+	apiUiBundleMissing msg.Key = "netplane.api.uiBundleMissing"
+	apiUnknownEndpoint msg.Key = "netplane.api.unknownEndpoint"
 )
 
 // defaultTrustedIngressCIDRs matches only the Home Assistant Supervisor ingress proxy.
@@ -122,10 +132,9 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 		}
 		if !s.authenticated(r) {
 			if s.ingressOnly() {
-				writeKeyed(w, http.StatusUnauthorized, "UNAUTHORIZED", "netplane.api.ingressOnly",
-					"this server answers only Home Assistant's ingress proxy; set an API token for direct access", nil)
+				writeKeyed(w, http.StatusUnauthorized, "UNAUTHORIZED", msg.New(apiIngressOnly, "this server answers only Home Assistant's ingress proxy; set an API token for direct access"))
 			} else {
-				writeKeyed(w, http.StatusUnauthorized, "UNAUTHORIZED", "netplane.api.tokenRequired", "valid bearer token required", nil)
+				writeKeyed(w, http.StatusUnauthorized, "UNAUTHORIZED", msg.New(apiTokenRequired, "valid bearer token required"))
 			}
 			return
 		}
@@ -174,7 +183,7 @@ func (s *Server) validToken(r *http.Request) bool {
 
 func (s *Server) handleSPA(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/api/") {
-		writeKeyed(w, http.StatusNotFound, "NOT_FOUND", "netplane.api.unknownEndpoint", "unknown API endpoint", nil)
+		writeKeyed(w, http.StatusNotFound, "NOT_FOUND", msg.New(apiUnknownEndpoint, "unknown API endpoint"))
 		return
 	}
 	if s.opts.WebFS == nil {
@@ -199,7 +208,7 @@ func (s *Server) handleSPA(w http.ResponseWriter, r *http.Request) {
 
 	indexBytes, err := fs.ReadFile(s.opts.WebFS, "index.html")
 	if err != nil {
-		writeKeyed(w, http.StatusNotFound, "NOT_FOUND", "netplane.api.uiBundleMissing", "UI bundle missing index.html", nil)
+		writeKeyed(w, http.StatusNotFound, "NOT_FOUND", msg.New(apiUiBundleMissing, "UI bundle missing index.html"))
 		return
 	}
 	// Outside Ingress, a relative base climbs from the route back to the app root, so nested routes

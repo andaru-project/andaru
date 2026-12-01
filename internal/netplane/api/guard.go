@@ -7,6 +7,14 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of the request guard's errors.
+const (
+	apiCrossOrigin    msg.Key = "netplane.api.crossOrigin"
+	apiHostNotAllowed msg.Key = "netplane.api.hostNotAllowed"
 )
 
 // privateSuffixes are name suffixes no public DNS zone can serve, so a malicious site cannot
@@ -29,12 +37,11 @@ func (s *Server) withBrowserGuards(next http.Handler) http.Handler {
 			return
 		}
 		if err := s.csrf.Check(r); err != nil {
-			writeKeyed(w, http.StatusForbidden, "CROSS_ORIGIN", "netplane.api.crossOrigin", "cross-origin request refused", nil)
+			writeKeyed(w, http.StatusForbidden, "CROSS_ORIGIN", msg.New(apiCrossOrigin, "cross-origin request refused"))
 			return
 		}
 		if s.opts.APIToken == "" && !s.allowedHost(r.Host) {
-			writeKeyed(w, http.StatusMisdirectedRequest, "HOST_NOT_ALLOWED", "netplane.api.hostNotAllowed",
-				"host name not allowed without an API token; add it to server.allowed_hosts or set a token", nil)
+			writeKeyed(w, http.StatusMisdirectedRequest, "HOST_NOT_ALLOWED", msg.New(apiHostNotAllowed, "host name not allowed without an API token; add it to server.allowed_hosts or set a token"))
 			return
 		}
 		next.ServeHTTP(w, r)

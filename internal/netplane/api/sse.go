@@ -6,16 +6,24 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of the event stream's errors.
+const (
+	eventsBusUnavailable    msg.Key = "netplane.events.busUnavailable"
+	eventsStreamUnsupported msg.Key = "netplane.events.streamUnsupported"
 )
 
 func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 	if s.opts.Bus == nil {
-		writeKeyed(w, http.StatusServiceUnavailable, "BUS_UNAVAILABLE", "netplane.events.busUnavailable", "event bus not initialized", nil)
+		writeKeyed(w, http.StatusServiceUnavailable, "BUS_UNAVAILABLE", msg.New(eventsBusUnavailable, "event bus not initialized"))
 		return
 	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		writeKeyed(w, http.StatusInternalServerError, "STREAM_UNSUPPORTED", "netplane.events.streamUnsupported", "streaming unsupported", nil)
+		writeKeyed(w, http.StatusInternalServerError, "STREAM_UNSUPPORTED", msg.New(eventsStreamUnsupported, "streaming unsupported"))
 		return
 	}
 
