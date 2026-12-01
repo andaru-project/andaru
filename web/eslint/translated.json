@@ -1,0 +1,6 @@
+[
+  "src/AppFrame.tsx",
+  "src/Shell.tsx",
+  "src/screens/LoginScreen.tsx",
+  "src/screens/SignInCard.tsx"
+]
