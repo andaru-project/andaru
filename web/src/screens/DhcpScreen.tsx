@@ -5,6 +5,7 @@ import { ApiClient, reportError } from '../api';
 import {
   formatLeaseTime, isDelegatedIpv6, leaseMatchesStatic4, leaseMatchesStatic6, raModeOf, servedIpv4, servedIpv6Static, summarizeDhcp4Extras, summarizeDhcp6Extras,
 } from '../dhcpEdit';
+import { t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Dhcp4Entry, Dhcp6Entry, Lease4, Lease6, LeaseState, LeaseView, SavedObject, Segment, Session, Snapshot } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
@@ -21,6 +22,10 @@ interface DhcpScreenProps {
   onSessionLost(): void;
 }
 
+// Address family names, not prose.
+const ipv4 = 'IPv4';
+const ipv6 = 'IPv6';
+
 const leaseStateColor: Record<LeaseState, string> = {
   active: 'green',
   declined: 'red',
@@ -30,11 +35,11 @@ const leaseStateColor: Record<LeaseState, string> = {
 };
 
 const leaseStateLabel: Record<LeaseState, string> = {
-  active: 'Active',
-  declined: 'Declined',
-  expired: 'Expired',
-  released: 'Released',
-  unknown: 'Unknown',
+  active: t('dhcp.leaseState.active'),
+  declined: t('dhcp.leaseState.declined'),
+  expired: t('dhcp.leaseState.expired'),
+  released: t('dhcp.leaseState.released'),
+  unknown: t('dhcp.leaseState.unknown'),
 };
 
 type UnifiedLease =
@@ -43,14 +48,14 @@ type UnifiedLease =
 
 function DhcpStatusCell({ serving, active, canReadStatus }: { serving: boolean; active: number; canReadStatus: boolean }) {
   return (
-    <Table.Td data-label="Status">
+    <Table.Td data-label={t('dhcp.column.status')}>
       {serving ? (
         <Group gap="xs">
-          <Badge variant="dot" color="green">Serving</Badge>
-          {canReadStatus && active > 0 && <Text size="xs" c="dimmed" className="tabular">{active} active</Text>}
+          <Badge variant="dot" color="green">{t('dhcp.status.serving')}</Badge>
+          {canReadStatus && active > 0 && <Text size="xs" c="dimmed" className="tabular">{t('dhcp.status.active', { count: active })}</Text>}
         </Group>
       ) : (
-        <Badge variant="dot" color="gray">Off</Badge>
+        <Badge variant="dot" color="gray">{t('dhcp.status.off')}</Badge>
       )}
     </Table.Td>
   );
@@ -58,11 +63,11 @@ function DhcpStatusCell({ serving, active, canReadStatus }: { serving: boolean; 
 
 function DhcpExtrasCell({ serving, extras }: { serving: boolean; extras: string[] }) {
   return (
-    <Table.Td data-label="Options & static">
+    <Table.Td data-label={t('dhcp.column.optionsStatic')}>
       {serving ? (
         extras.length > 0
           ? <Text size="sm">{extras.join(' · ')}</Text>
-          : <Text size="sm" c="dimmed">Defaults</Text>
+          : <Text size="sm" c="dimmed">{t('dhcp.extras.defaults')}</Text>
       ) : <Text c="dimmed">—</Text>}
     </Table.Td>
   );
@@ -85,10 +90,10 @@ function DhcpActionCell({
         variant={serving ? 'default' : 'light'}
         loading={opening === rowKey}
         disabled={Boolean(opening) && opening !== rowKey}
-        aria-label={serving ? `Edit ${family} on ${segmentName}` : `Enable ${family} on ${segmentName}`}
+        aria-label={t(serving ? 'dhcp.action.editLabel' : 'dhcp.action.enableLabel', { family, segment: segmentName })}
         onClick={onClick}
       >
-        {serving ? 'Edit' : 'Enable'}
+        {serving ? t('dhcp.action.edit') : t('dhcp.action.enable')}
       </Button>
     </Table.Td>
   );
@@ -155,8 +160,8 @@ export function DhcpScreen({ api, session, onSaved, onSessionLost }: DhcpScreenP
 
   if (!resource.data) {
     return resource.error
-      ? <Alert color="red" role="alert" title="DHCP request failed">{resource.error}</Alert>
-      : <Loader aria-label="Loading DHCP" />;
+      ? <Alert color="red" role="alert" title={t('dhcp.loadFailed')}>{resource.error}</Alert>
+      : <Loader aria-label={t('dhcp.loading')} />;
   }
 
   const { snapshot, leases, configError, leasesError } = resource.data;
@@ -258,23 +263,23 @@ export function DhcpScreen({ api, session, onSaved, onSessionLost }: DhcpScreenP
     <Stack>
       <Group justify="space-between" align="flex-end">
         <div>
-          <Title order={2}>DHCP</Title>
-          <Text c="dimmed">DHCPv4 and DHCPv6 servers per segment, static leases, custom options, and active leases.</Text>
+          <Title order={2}>{t('dhcp.title')}</Title>
+          <Text c="dimmed">{t('dhcp.description')}</Text>
         </div>
-        <Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>Refresh</Button>
+        <Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>{t('dhcp.refresh')}</Button>
       </Group>
 
-      {error && <Alert color="red" role="alert" title="The DHCP server could not be opened" withCloseButton onClose={() => setError('')}>{error}</Alert>}
-      {saveError && <Alert color="red" role="alert" title="The DHCP server was not saved" withCloseButton onClose={() => setSaveError('')}>{saveError}</Alert>}
-      {configError && <Alert color="red" role="alert" title="The saved configuration could not be read">{configError}</Alert>}
-      {leasesError && <Alert color="red" role="alert" title="Live leases could not be read">{leasesError}</Alert>}
+      {error && <Alert color="red" role="alert" title={t('dhcp.openFailed')} withCloseButton onClose={() => setError('')}>{error}</Alert>}
+      {saveError && <Alert color="red" role="alert" title={t('dhcp.saveFailed')} withCloseButton onClose={() => setSaveError('')}>{saveError}</Alert>}
+      {configError && <Alert color="red" role="alert" title={t('dhcp.configFailed')}>{configError}</Alert>}
+      {leasesError && <Alert color="red" role="alert" title={t('dhcp.leasesFailed')}>{leasesError}</Alert>}
 
       <Tabs value={activeTab} onChange={(next) => next && setTab(next)}>
         <Tabs.List>
-          {canReadConfig && <Tabs.Tab value="servers">Servers</Tabs.Tab>}
+          {canReadConfig && <Tabs.Tab value="servers">{t('dhcp.tab.servers')}</Tabs.Tab>}
           {canReadStatus && (
             <Tabs.Tab value="leases">
-              Leases{leases ? ` (${totalActiveLeases})` : ''}
+              {leases ? t('dhcp.tab.leasesCount', { active: totalActiveLeases }) : t('dhcp.tab.leases')}
             </Tabs.Tab>
           )}
         </Tabs.List>
@@ -282,29 +287,29 @@ export function DhcpScreen({ api, session, onSaved, onSessionLost }: DhcpScreenP
         {canReadConfig && (
           <Tabs.Panel value="servers" pt="md">
             {!snapshot ? (
-              <Alert role="status">Saved configuration is unavailable.</Alert>
+              <Alert role="status">{t('dhcp.configUnavailable')}</Alert>
             ) : v4Eligible.length === 0 && v6Eligible.length === 0 ? (
-              <Alert role="status" title="No eligible segments">
-                DHCP requires a segment with a static IPv4 address, a static IPv6 /64, or a delegated IPv6 prefix. Configure addressing on{' '}
-                <Anchor component={Link} to="/network/interfaces">Interfaces</Anchor>.
+              <Alert role="status" title={t('dhcp.noEligible.title')}>
+                {t('dhcp.noEligible.before')}{' '}
+                <Anchor component={Link} to="/network/interfaces">{t('dhcp.noEligible.link')}</Anchor>{t('dhcp.noEligible.after')}
               </Alert>
             ) : (
               <Stack gap="lg">
                 {v4Eligible.length > 0 && (
                   <Stack gap="xs">
                     <div>
-                      <Title order={3} size="h4">DHCPv4 servers</Title>
-                      <Text size="sm" c="dimmed">Segments with a static IPv4 subnet.</Text>
+                      <Title order={3} size="h4">{t('dhcp.v4.title')}</Title>
+                      <Text size="sm" c="dimmed">{t('dhcp.v4.description')}</Text>
                     </div>
                     <ScrollArea>
                       <Table verticalSpacing="sm" withTableBorder className="data-table">
                         <Table.Thead>
                           <Table.Tr>
-                            <Table.Th>Segment</Table.Th>
-                            <Table.Th>Status</Table.Th>
-                            <Table.Th>Ranges &amp; lease</Table.Th>
-                            <Table.Th>Options &amp; static</Table.Th>
-                            {editable && <Table.Th><VisuallyHidden>Actions</VisuallyHidden></Table.Th>}
+                            <Table.Th>{t('dhcp.column.segment')}</Table.Th>
+                            <Table.Th>{t('dhcp.column.status')}</Table.Th>
+                            <Table.Th>{t('dhcp.column.rangesLease')}</Table.Th>
+                            <Table.Th>{t('dhcp.column.optionsStatic')}</Table.Th>
+                            {editable && <Table.Th><VisuallyHidden>{t('dhcp.column.actions')}</VisuallyHidden></Table.Th>}
                           </Table.Tr>
                         </Table.Thead>
                         <Table.Tbody>
@@ -314,7 +319,7 @@ export function DhcpScreen({ api, session, onSaved, onSessionLost }: DhcpScreenP
                             const rowKey = `v4:${segment.id}`;
                             return (
                               <Table.Tr key={rowKey}>
-                                <Table.Td data-label="Segment">
+                                <Table.Td data-label={t('dhcp.column.segment')}>
                                   <Group gap="xs">
                                     <Text fw={600}>{segment.name}</Text>
                                     <ZoneBadge name={zones.get(segment.zone) ?? segment.zone} color={zoneColors.get(segment.zone)} />
@@ -322,7 +327,7 @@ export function DhcpScreen({ api, session, onSaved, onSessionLost }: DhcpScreenP
                                   {info && <Text size="sm" c="dimmed" ff="monospace">{info.subnet}</Text>}
                                 </Table.Td>
                                 <DhcpStatusCell serving={Boolean(entry)} active={activeCount4(segment.id)} canReadStatus={canReadStatus} />
-                                <Table.Td data-label="Ranges & lease">
+                                <Table.Td data-label={t('dhcp.column.rangesLease')}>
                                   {entry ? (
                                     <Stack gap={2}>
                                       {entry.ranges.map((r, i) => (
@@ -332,7 +337,7 @@ export function DhcpScreen({ api, session, onSaved, onSessionLost }: DhcpScreenP
                                           <Address value={r.last} />
                                         </Group>
                                       ))}
-                                      <Text size="xs" c="dimmed">Lease {formatLeaseTime(entry.leaseTime)}</Text>
+                                      <Text size="xs" c="dimmed">{t('dhcp.lease', { time: formatLeaseTime(entry.leaseTime) })}</Text>
                                     </Stack>
                                   ) : <Text c="dimmed">—</Text>}
                                 </Table.Td>
@@ -359,18 +364,18 @@ export function DhcpScreen({ api, session, onSaved, onSessionLost }: DhcpScreenP
                 {v6Eligible.length > 0 && (
                   <Stack gap="xs">
                     <div>
-                      <Title order={3} size="h4">DHCPv6 servers</Title>
-                      <Text size="sm" c="dimmed">Segments with a static IPv6 /64 or a delegated prefix.</Text>
+                      <Title order={3} size="h4">{t('dhcp.v6.title')}</Title>
+                      <Text size="sm" c="dimmed">{t('dhcp.v6.description')}</Text>
                     </div>
                     <ScrollArea>
                       <Table verticalSpacing="sm" withTableBorder className="data-table">
                         <Table.Thead>
                           <Table.Tr>
-                            <Table.Th>Segment</Table.Th>
-                            <Table.Th>Status</Table.Th>
-                            <Table.Th>Ranges &amp; delegation</Table.Th>
-                            <Table.Th>Options &amp; static</Table.Th>
-                            {editable && <Table.Th><VisuallyHidden>Actions</VisuallyHidden></Table.Th>}
+                            <Table.Th>{t('dhcp.column.segment')}</Table.Th>
+                            <Table.Th>{t('dhcp.column.status')}</Table.Th>
+                            <Table.Th>{t('dhcp.column.rangesDelegation')}</Table.Th>
+                            <Table.Th>{t('dhcp.column.optionsStatic')}</Table.Th>
+                            {editable && <Table.Th><VisuallyHidden>{t('dhcp.column.actions')}</VisuallyHidden></Table.Th>}
                           </Table.Tr>
                         </Table.Thead>
                         <Table.Tbody>
@@ -383,20 +388,20 @@ export function DhcpScreen({ api, session, onSaved, onSessionLost }: DhcpScreenP
                             const rowKey = `v6:${segment.id}`;
                             return (
                               <Table.Tr key={rowKey}>
-                                <Table.Td data-label="Segment">
+                                <Table.Td data-label={t('dhcp.column.segment')}>
                                   <Group gap="xs">
                                     <Text fw={600}>{segment.name}</Text>
                                     <ZoneBadge name={zones.get(segment.zone) ?? segment.zone} color={zoneColors.get(segment.zone)} />
                                   </Group>
                                   <Text size="sm" c="dimmed" ff="monospace">
-                                    {delegated ? `Delegated · subnet ${segment.addressing.ipv6.subnetId ?? '0'}` : static6?.prefix}
+                                    {delegated ? t('dhcp.delegatedSubnet', { subnet: segment.addressing.ipv6.subnetId ?? '0' }) : static6?.prefix}
                                   </Text>
                                   {raUnannounced && (
-                                    <Text size="xs" className="warning-text">RA mode is {raMode}; clients may not request DHCPv6 addresses.</Text>
+                                    <Text size="xs" className="warning-text">{t('dhcp.raUnannounced', { mode: raMode })}</Text>
                                   )}
                                 </Table.Td>
                                 <DhcpStatusCell serving={Boolean(entry)} active={activeCount6(segment.id)} canReadStatus={canReadStatus} />
-                                <Table.Td data-label="Ranges & delegation">
+                                <Table.Td data-label={t('dhcp.column.rangesDelegation')}>
                                   {entry ? (
                                     <Stack gap={2}>
                                       {(entry.ranges ?? []).map((r, i) => (
@@ -408,13 +413,12 @@ export function DhcpScreen({ api, session, onSaved, onSessionLost }: DhcpScreenP
                                       ))}
                                       {entry.prefixDelegation && (
                                         <Text size="xs" ff="monospace">
-                                          PD:{' '}
                                           {entry.prefixDelegation.prefix
-                                            ? `${entry.prefixDelegation.prefix} → /${entry.prefixDelegation.delegatedLength}`
-                                            : `subnet ${entry.prefixDelegation.subnetId} (/${entry.prefixDelegation.length} → /${entry.prefixDelegation.delegatedLength})`}
+                                            ? t('dhcp.pd.prefix', { prefix: entry.prefixDelegation.prefix, delegatedLength: entry.prefixDelegation.delegatedLength })
+                                            : t('dhcp.pd.subnet', { subnet: entry.prefixDelegation.subnetId ?? '', length: entry.prefixDelegation.length ?? '', delegatedLength: entry.prefixDelegation.delegatedLength })}
                                         </Text>
                                       )}
-                                      <Text size="xs" c="dimmed">Lease {formatLeaseTime(entry.leaseTime)}</Text>
+                                      <Text size="xs" c="dimmed">{t('dhcp.lease', { time: formatLeaseTime(entry.leaseTime) })}</Text>
                                     </Stack>
                                   ) : <Text c="dimmed">—</Text>}
                                 </Table.Td>
@@ -448,34 +452,34 @@ export function DhcpScreen({ api, session, onSaved, onSessionLost }: DhcpScreenP
               <Group align="flex-end" gap="sm" wrap="wrap">
                 <TextInput
                   className="grow"
-                  label="Filter leases"
-                  placeholder="Hostname, address, MAC, DUID, or segment"
+                  label={t('dhcp.filter.label')}
+                  placeholder={t('dhcp.filter.placeholder')}
                   value={search}
                   onChange={(e) => setSearch(e.currentTarget.value)}
                 />
                 <SegmentedControl
-                  aria-label="Address family"
+                  aria-label={t('dhcp.filter.family')}
                   value={familyFilter}
                   onChange={(next) => setFamilyFilter(next as typeof familyFilter)}
                   data={[
-                    { value: 'all', label: 'All' },
-                    { value: 'v4', label: 'IPv4' },
-                    { value: 'v6', label: 'IPv6' },
+                    { value: 'all', label: t('dhcp.filter.all') },
+                    { value: 'v4', label: ipv4 },
+                    { value: 'v6', label: ipv6 },
                   ]}
                 />
                 {leaseSegmentIds.length > 1 && (
                   <NativeSelect
-                    label="Segment"
+                    label={t('dhcp.column.segment')}
                     value={activeSegmentFilter}
                     onChange={(e) => setSegmentFilter(e.currentTarget.value)}
                     data={[
-                      { value: '', label: 'All segments' },
+                      { value: '', label: t('dhcp.filter.allSegments') },
                       ...leaseSegmentIds.map((id) => ({ value: id, label: segmentById.get(id)?.name ?? id })),
                     ]}
                   />
                 )}
                 <Switch
-                  label={`Show expired & released${hiddenInactiveCount > 0 && !showInactive ? ` (${hiddenInactiveCount})` : ''}`}
+                  label={hiddenInactiveCount > 0 && !showInactive ? t('dhcp.filter.showInactiveCount', { hidden: hiddenInactiveCount }) : t('dhcp.filter.showInactive')}
                   checked={showInactive}
                   onChange={(e) => setShowInactive(e.currentTarget.checked)}
                   mb={6}
@@ -483,24 +487,24 @@ export function DhcpScreen({ api, session, onSaved, onSessionLost }: DhcpScreenP
               </Group>
 
               {filteredLeases.length === 0 ? (
-                <Alert role="status" title="No matching leases">
+                <Alert role="status" title={t('dhcp.noMatches.title')}>
                   {allLeases.length === 0
-                    ? 'The DHCP servers have not reported any leases yet.'
+                    ? t('dhcp.noMatches.none')
                     : !showInactive && hiddenInactiveCount > 0 && searchTerms.length === 0 && familyFilter === 'all' && !activeSegmentFilter
-                      ? `All ${hiddenInactiveCount} reported ${hiddenInactiveCount === 1 ? 'lease is' : 'leases are'} expired or released.`
-                      : 'No lease matches the current filter.'}
+                      ? t('dhcp.noMatches.inactive', { count: hiddenInactiveCount })
+                      : t('dhcp.noMatches.filter')}
                 </Alert>
               ) : (
                 <ScrollArea>
                   <Table verticalSpacing="sm" withTableBorder className="data-table">
                     <Table.Thead>
                       <Table.Tr>
-                        <Table.Th>Client</Table.Th>
-                        <Table.Th>Address</Table.Th>
-                        <Table.Th>Segment</Table.Th>
-                        <Table.Th>State</Table.Th>
-                        <Table.Th>Expires</Table.Th>
-                        {editable && <Table.Th><VisuallyHidden>Actions</VisuallyHidden></Table.Th>}
+                        <Table.Th>{t('dhcp.column.client')}</Table.Th>
+                        <Table.Th>{t('dhcp.column.address')}</Table.Th>
+                        <Table.Th>{t('dhcp.column.segment')}</Table.Th>
+                        <Table.Th>{t('dhcp.column.state')}</Table.Th>
+                        <Table.Th>{t('dhcp.column.expires')}</Table.Th>
+                        {editable && <Table.Th><VisuallyHidden>{t('dhcp.column.actions')}</VisuallyHidden></Table.Th>}
                       </Table.Tr>
                     </Table.Thead>
                     <Table.Tbody>
@@ -515,12 +519,12 @@ export function DhcpScreen({ api, session, onSaved, onSessionLost }: DhcpScreenP
                         const canPromote = editable && !isStatic && Boolean(seg) && Boolean(serverEntry);
                         return (
                           <Table.Tr key={item.key}>
-                            <Table.Td data-label="Client">
+                            <Table.Td data-label={t('dhcp.column.client')}>
                               <Group gap="xs">
                                 <Text fw={600} c={item.lease.hostname ? undefined : 'dimmed'}>
-                                  {item.lease.hostname || 'Unnamed client'}
+                                  {item.lease.hostname || t('dhcp.unnamed')}
                                 </Text>
-                                {isStatic && <Badge size="xs" variant="light" color="blue" className="plain-badge">Static</Badge>}
+                                {isStatic && <Badge size="xs" variant="light" color="blue" className="plain-badge">{t('dhcp.badge.static')}</Badge>}
                               </Group>
                               <Text size="xs" c="dimmed" ff="monospace">
                                 {item.family === 'v4' ? item.lease.mac : item.lease.duid}
@@ -529,15 +533,15 @@ export function DhcpScreen({ api, session, onSaved, onSessionLost }: DhcpScreenP
                                 <Text size="xs" c="dimmed" ff="monospace">{item.lease.mac}</Text>
                               )}
                             </Table.Td>
-                            <Table.Td data-label="Address">
+                            <Table.Td data-label={t('dhcp.column.address')}>
                               <Group gap="xs">
                                 <Address value={item.lease.address} />
                                 {item.family === 'v6' && item.lease.type === 'prefix' && (
-                                  <Badge size="xs" variant="light" color="teal" className="plain-badge">Prefix</Badge>
+                                  <Badge size="xs" variant="light" color="teal" className="plain-badge">{t('dhcp.badge.prefix')}</Badge>
                                 )}
                               </Group>
                             </Table.Td>
-                            <Table.Td data-label="Segment">
+                            <Table.Td data-label={t('dhcp.column.segment')}>
                               {seg ? (
                                 <Group gap="xs">
                                   <Text size="sm">{seg.name}</Text>
@@ -547,14 +551,14 @@ export function DhcpScreen({ api, session, onSaved, onSessionLost }: DhcpScreenP
                                 <Text size="sm" c="dimmed">{item.lease.segment || '—'}</Text>
                               )}
                             </Table.Td>
-                            <Table.Td data-label="State">
+                            <Table.Td data-label={t('dhcp.column.state')} data-column="state">
                               <Badge variant="dot" color={leaseStateColor[item.lease.state]}>
                                 {leaseStateLabel[item.lease.state]}
                               </Badge>
                             </Table.Td>
-                            <Table.Td data-label="Expires">
+                            <Table.Td data-label={t('dhcp.column.expires')}>
                               <Text size="sm" className="tabular">
-                                {item.lease.expiresAt ? formatTimestamp(item.lease.expiresAt, timeZone) : 'Never'}
+                                {item.lease.expiresAt ? formatTimestamp(item.lease.expiresAt, timeZone) : t('dhcp.never')}
                               </Text>
                             </Table.Td>
                             {editable && (
@@ -563,14 +567,14 @@ export function DhcpScreen({ api, session, onSaved, onSessionLost }: DhcpScreenP
                                   <Button
                                     size="compact-xs"
                                     variant="light"
-                                    aria-label={`Make ${item.lease.address} static`}
+                                    aria-label={t('dhcp.makeStatic.label', { address: item.lease.address })}
                                     onClick={() => setPromoting(
                                       item.family === 'v4'
                                         ? { family: 'v4', lease: item.lease, segment: seg, entryId: serverEntry.id }
                                         : { family: 'v6', lease: item.lease, segment: seg, entryId: serverEntry.id },
                                     )}
                                   >
-                                    Make static
+                                    {t('dhcp.makeStatic.button')}
                                   </Button>
                                 )}
                               </Table.Td>

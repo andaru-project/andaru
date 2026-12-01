@@ -2,6 +2,7 @@ import { Alert, Button, Group, Modal, Stack, Text, TextInput } from '@mantine/co
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, saveFailure, type ApiClient } from '../api';
 import { dhcpErrors, ipv6SuffixOf, isDelegatedIpv6 } from '../dhcpEdit';
+import { t } from '../i18n';
 import type { Dhcp4Entry, Dhcp6Entry, Lease4, Lease6, Segment } from '../types';
 
 export type MakeStaticTarget =
@@ -18,6 +19,8 @@ interface MakeStaticModalProps {
 }
 
 const mono = { input: 'mono-input' };
+// An example name, not prose.
+const exampleHostname = 'nas';
 
 // Extract a clean single DNS label from a DHCP client hostname, if valid.
 function cleanLabel(hostname: string): string {
@@ -49,11 +52,11 @@ export function MakeStaticModal({ api, target, onClose, onSaved, onSessionLost, 
   async function submit(event: FormEvent) {
     event.preventDefault();
     const found = new Map<string, string>();
-    if (!identifier.trim()) found.set('id', isV4 ? 'Enter a MAC address.' : 'Enter a DUID.');
-    if (isV4 && !address.trim()) found.set('address', 'Enter an IPv4 address.');
-    if (!isV4 && !isPrefix6 && !address.trim()) found.set('address', delegated ? 'Enter an interface suffix.' : 'Enter an IPv6 address.');
-    if (!isV4 && isPrefix6 && !delegated && !prefix.trim()) found.set('prefix', 'Enter a delegated prefix.');
-    if (!isV4 && isPrefix6 && delegated && !prefixId.trim()) found.set('prefixId', 'Enter a hex prefix ID.');
+    if (!identifier.trim()) found.set('id', isV4 ? t('dhcp.validation.mac') : t('dhcp.validation.duid'));
+    if (isV4 && !address.trim()) found.set('address', t('dhcp.validation.ipv4Address'));
+    if (!isV4 && !isPrefix6 && !address.trim()) found.set('address', delegated ? t('dhcp.validation.suffix') : t('dhcp.validation.ipv6Address'));
+    if (!isV4 && isPrefix6 && !delegated && !prefix.trim()) found.set('prefix', t('dhcp.validation.delegatedPrefix'));
+    if (!isV4 && isPrefix6 && delegated && !prefixId.trim()) found.set('prefixId', t('dhcp.validation.prefixId'));
     if (found.size > 0) {
       setErrors(found);
       return;
@@ -143,16 +146,16 @@ export function MakeStaticModal({ api, target, onClose, onSaved, onSessionLost, 
   }
 
   return (
-    <Modal opened onClose={onClose} title={`Make static lease on ${target.segment.name}`}>
+    <Modal opened onClose={onClose} title={t('dhcp.makeStatic.title', { segment: target.segment.name })}>
       <form onSubmit={(e) => void submit(e)} noValidate>
         <Stack>
           <Text size="sm" c="dimmed">
-            Adds a static reservation to the saved {isV4 ? 'DHCPv4' : 'DHCPv6'} server. Apply changes to activate it.
+            {t('dhcp.makeStatic.intro', { family: isV4 ? 'DHCPv4' : 'DHCPv6' })}
           </Text>
-          {failure && <Alert color="red" role="alert" title="Static lease was not saved">{failure}</Alert>}
+          {failure && <Alert color="red" role="alert" title={t('dhcp.makeStatic.failed')}>{failure}</Alert>}
           <TextInput
             classNames={mono}
-            label={isV4 ? 'MAC address' : 'Client DUID'}
+            label={isV4 ? t('dhcp.field.mac') : t('dhcp.field.duid')}
             required
             value={identifier}
             error={errors.get('id')}
@@ -161,8 +164,8 @@ export function MakeStaticModal({ api, target, onClose, onSaved, onSessionLost, 
           {!isPrefix6 && (
             <TextInput
               classNames={mono}
-              label={isV4 ? 'IPv4 address' : delegated ? 'IPv6 interface suffix' : 'IPv6 address'}
-              description={!isV4 ? 'Static DHCPv6 addresses must lie outside dynamic ranges.' : undefined}
+              label={isV4 ? t('dhcp.field.ipv4') : delegated ? t('dhcp.makeStatic.suffix') : t('dhcp.field.ipv6')}
+              description={!isV4 ? t('dhcp.makeStatic.addressHint') : undefined}
               required
               value={address}
               error={errors.get('address')}
@@ -172,7 +175,7 @@ export function MakeStaticModal({ api, target, onClose, onSaved, onSessionLost, 
           {!isV4 && isPrefix6 && !delegated && (
             <TextInput
               classNames={mono}
-              label="Delegated prefix"
+              label={t('dhcp.field.delegatedPrefix')}
               required
               value={prefix}
               error={errors.get('prefix')}
@@ -182,8 +185,8 @@ export function MakeStaticModal({ api, target, onClose, onSaved, onSessionLost, 
           {!isV4 && isPrefix6 && delegated && (
             <TextInput
               classNames={mono}
-              label="Pool prefix ID (hex)"
-              description={`Current delegated prefix: ${target.lease.address}`}
+              label={t('dhcp.makeStatic.prefixId')}
+              description={t('dhcp.makeStatic.currentPrefix', { prefix: target.lease.address })}
               placeholder="1"
               required
               value={prefixId}
@@ -192,15 +195,15 @@ export function MakeStaticModal({ api, target, onClose, onSaved, onSessionLost, 
             />
           )}
           <TextInput
-            label="Hostname (optional)"
-            placeholder="nas"
+            label={t('dhcp.makeStatic.hostname')}
+            placeholder={exampleHostname}
             value={hostname}
             error={errors.get('hostname')}
             onChange={(e) => setHostname(e.currentTarget.value)}
           />
           <Group justify="flex-end" gap="xs">
-            <Button variant="default" disabled={busy} onClick={onClose}>Cancel</Button>
-            <Button type="submit" loading={busy}>Save static lease</Button>
+            <Button variant="default" disabled={busy} onClick={onClose}>{t('dhcp.cancel')}</Button>
+            <Button type="submit" loading={busy}>{t('dhcp.makeStatic.save')}</Button>
           </Group>
         </Stack>
       </form>

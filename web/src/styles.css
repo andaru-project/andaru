@@ -285,6 +285,8 @@ body {
 /* A state is a word or two, and so is what a rule names: they are never cut short to fit a column. */
 .data-table td[data-label="State"] .mantine-Badge-root,
 .data-table td[data-label="Kind"] .mantine-Badge-root,
+.data-table td[data-column="state"] .mantine-Badge-root,
+.data-table td[data-column="kind"] .mantine-Badge-root,
 .rules .mantine-Badge-root {
   min-width: max-content;
 }
@@ -539,14 +541,14 @@ path.traffic-sent {
     grid-row: 1;
   }
 
-  .interfaces td[data-label="State"] {
+  .interfaces td[data-column="state"] {
     grid-column: 2;
     grid-row: 1;
     text-align: end;
   }
 
   .interfaces td:first-child::before,
-  .interfaces td[data-label="State"]::before {
+  .interfaces td[data-column="state"]::before {
     content: none;
   }
 

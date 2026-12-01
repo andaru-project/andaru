@@ -2,6 +2,7 @@ import { Alert, Anchor, Badge, Button, Drawer, Fieldset, Group, Modal, NativeSel
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
+import { t } from '../i18n';
 import { useResource } from '../useResource';
 import type { SavedLink, SavedObject, Segment, Session, VirtualAddress, VirtualAddressKind } from '../types';
 import {
@@ -30,25 +31,28 @@ interface VirtualIpsScreenProps {
 }
 
 const mono = { input: 'mono-input' };
+// Not prose: the link that holds the addresses, and an example address.
+const vipLink = 'andaru-vip';
+const ndpExample = '2001:db8:1::50';
 const vipFieldPattern = /^(?:\/virtualAddresses\/\d+)?\/(name|kind|segment|hostSegment|address|description)(?:\/|$)/;
 
 const kindOptions: Array<{ value: VirtualAddressKind; label: string }> = [
-  { value: 'address', label: 'Held address or block (andaru-vip)' },
-  { value: 'proxyArp', label: 'Proxy ARP (IPv4)' },
-  { value: 'proxyNdp', label: 'Proxy NDP (IPv6)' },
+  { value: 'address', label: t('virtualIps.kindOption.address') },
+  { value: 'proxyArp', label: t('virtualIps.kindOption.proxyArp') },
+  { value: 'proxyNdp', label: t('virtualIps.kindOption.proxyNdp') },
 ];
 
 const ipv6ModeLabels: Record<string, string> = {
   slaac: 'SLAAC',
   dhcp6: 'DHCPv6',
-  delegated: 'delegated',
+  delegated: t('virtualIps.ipv6Mode.delegated'),
 };
 
 function ndpSegmentLabel(s: Segment): string {
   const subnets = staticIpv6Subnets(s);
-  if (subnets.length > 0) return `${s.name} (${subnets.map((sub) => sub.cidr).join(', ')})`;
+  if (subnets.length > 0) return t('virtualIps.segmentOption.detail', { name: s.name, detail: subnets.map((sub) => sub.cidr).join(', ') });
   const mode = ipv6ModeLabels[s.addressing.ipv6.mode];
-  return mode ? `${s.name} (${mode})` : s.name;
+  return mode ? t('virtualIps.segmentOption.detail', { name: s.name, detail: mode }) : s.name;
 }
 
 function VirtualIpEditor({
@@ -118,13 +122,13 @@ function VirtualIpEditor({
       const found = segments.find((s) => s.id === segment);
       items.unshift({
         value: segment,
-        label: found ? `${found.name} (no static IPv4 subnet)` : `${segment} (missing segment)`,
+        label: found ? t('virtualIps.segmentOption.noStaticIpv4', { name: found.name }) : t('virtualIps.segmentOption.missing', { id: segment }),
       });
     }
     if (!segment) {
       items.unshift({
         value: '',
-        label: eligibleSegments.length === 0 ? 'No segment with a static IPv4 subnet' : 'Choose a segment…',
+        label: eligibleSegments.length === 0 ? t('virtualIps.segmentOption.none') : t('virtualIps.segmentOption.choose'),
       });
     }
     return items;
@@ -142,7 +146,7 @@ function VirtualIpEditor({
       const found = segments.find((s) => s.id === selectedId);
       items.unshift({
         value: selectedId,
-        label: found ? `${found.name} (${ineligibleNote})` : `${selectedId} (missing segment)`,
+        label: found ? t('virtualIps.segmentOption.detail', { name: found.name, detail: ineligibleNote }) : t('virtualIps.segmentOption.missing', { id: selectedId }),
       });
     }
     if (!selectedId) {
@@ -230,7 +234,6 @@ function VirtualIpEditor({
 
   const addressLocks = uses.filter((u) => u.locksAddress);
   const usedByDns = uses.some((u) => u.key === 'dns');
-  const singleLock = addressLocks.length === 1;
   const isProxyArp = kind === 'proxyArp';
   const isProxyNdp = kind === 'proxyNdp';
   const isHeldBlockDraft = kind === 'address'
@@ -246,18 +249,18 @@ function VirtualIpEditor({
       withCloseButton={!busy}
       position="right"
       size="md"
-      title={saved ? `Edit virtual IP: ${saved.value.name}` : 'Add virtual IP'}
+      title={saved ? t('virtualIps.editor.editTitle', { name: saved.value.name }) : t('virtualIps.add')}
       lockScroll={false}
-      closeButtonProps={{ 'aria-label': 'Close' }}
+      closeButtonProps={{ 'aria-label': t('common.close') }}
     >
       <form ref={formRef} onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert ref={failureRef} tabIndex={-1} color="red" role="alert" title="The virtual IP was not saved">{failure}</Alert>}
+          {failure && <Alert ref={failureRef} tabIndex={-1} color="red" role="alert" title={t('virtualIps.editor.notSaved')}>{failure}</Alert>}
           <Fieldset variant="unstyled" disabled={busy}>
             <Stack>
               <TextInput
                 data-autofocus
-                label="Name"
+                label={t('virtualIps.field.name')}
                 maxLength={128}
                 required
                 value={name}
@@ -265,12 +268,12 @@ function VirtualIpEditor({
                 onChange={(event) => setName(event.currentTarget.value)}
               />
               <NativeSelect
-                label="Kind"
+                label={t('virtualIps.field.kind')}
                 description={isProxyArp
-                  ? 'Answered by ARP on a segment without being held on the firewall, for 1:1 NAT and port forwards.'
+                  ? t('virtualIps.field.kind.proxyArp')
                   : isProxyNdp
-                    ? 'Answered by neighbour discovery on the uplink and routed as a /128 to an inside host segment without translation.'
-                    : 'Held by the firewall on andaru-vip for services such as DNS (single address) and port forwards (single address or routed block).'}
+                    ? t('virtualIps.field.kind.proxyNdp')
+                    : t('virtualIps.field.kind.address')}
                 data={kindOptions}
                 value={kind}
                 error={errors.get('kind')}
@@ -278,8 +281,8 @@ function VirtualIpEditor({
               />
               {isProxyArp && (
                 <NativeSelect
-                  label="Segment"
-                  description="Segment whose link answers ARP. Requires a static IPv4 subnet (DHCP and PPPoE segments cannot use proxy ARP)."
+                  label={t('virtualIps.field.segment')}
+                  description={t('virtualIps.field.segment.description')}
                   required
                   data={segmentOptions}
                   value={segment}
@@ -290,19 +293,19 @@ function VirtualIpEditor({
               {isProxyNdp && (
                 <>
                   <NativeSelect
-                    label="Uplink segment"
-                    description="Non-PPPoE segment with static, SLAAC, or DHCPv6 IPv6 addressing where the firewall answers neighbour discovery."
+                    label={t('virtualIps.field.uplink')}
+                    description={t('virtualIps.field.uplink.description')}
                     required
-                    data={ndpSegmentOptions(eligibleNdpUplinks, segment, 'Choose an uplink segment…', 'No eligible uplink segment', 'ineligible uplink')}
+                    data={ndpSegmentOptions(eligibleNdpUplinks, segment, t('virtualIps.field.uplink.choose'), t('virtualIps.field.uplink.none'), t('virtualIps.field.uplink.ineligible'))}
                     value={segment}
                     error={errors.get('segment')}
                     onChange={(event) => setSegment(event.currentTarget.value)}
                   />
                   <NativeSelect
-                    label="Host segment"
-                    description="Inside segment with static or delegated IPv6 addressing where the host lives. The firewall adds a /128 on-link route there."
+                    label={t('virtualIps.field.hostSegment')}
+                    description={t('virtualIps.field.hostSegment.description')}
                     required
-                    data={ndpSegmentOptions(eligibleNdpHosts, hostSegment, 'Choose a host segment…', 'No segment with static or delegated IPv6', 'ineligible host segment')}
+                    data={ndpSegmentOptions(eligibleNdpHosts, hostSegment, t('virtualIps.field.hostSegment.choose'), t('virtualIps.field.hostSegment.none'), t('virtualIps.field.hostSegment.ineligible'))}
                     value={hostSegment}
                     error={errors.get('hostSegment')}
                     onChange={(event) => setHostSegment(event.currentTarget.value)}
@@ -311,13 +314,13 @@ function VirtualIpEditor({
               )}
               <TextInput
                 classNames={mono}
-                label={isProxyNdp ? 'Address' : 'Address or prefix'}
+                label={isProxyNdp ? t('virtualIps.field.address') : t('virtualIps.field.addressOrPrefix')}
                 description={isProxyArp
-                  ? "IPv4 address or /24–/32 prefix inside the selected segment's static IPv4 subnet (host bits zero)."
+                  ? t('virtualIps.field.address.proxyArp')
                   : isProxyNdp
-                    ? "Single global unicast IPv6 address from the uplink's prefix, without a length."
-                    : 'Unicast IPv4 (/24–/32) or IPv6 (/48–/128) address or routed block outside any configured interface subnet (host bits zero). A /32 or /128 is stored bare.'}
-                placeholder={isProxyArp ? '203.0.113.50 or 203.0.113.56/29' : isProxyNdp ? '2001:db8:1::50' : '172.16.53.53, 198.51.100.0/29, or 2001:db8:53::/64'}
+                    ? t('virtualIps.field.address.proxyNdp')
+                    : t('virtualIps.field.address.address')}
+                placeholder={isProxyArp ? t('virtualIps.field.address.placeholder.proxyArp') : isProxyNdp ? ndpExample : t('virtualIps.field.address.placeholder.address')}
                 maxLength={64}
                 required
                 value={address}
@@ -325,27 +328,27 @@ function VirtualIpEditor({
                 onChange={(event) => setAddress(event.currentTarget.value)}
               />
               {isProxyNdp && (
-                <Alert color="blue" role="note" title="Host configuration">
-                  Configure this address on the inside host as a <Text span ff="monospace" inherit>/128</Text> with its default route via the firewall (router advertisements on the host segment provide that route). Using a <Text span ff="monospace" inherit>/64</Text> would make the host look for uplink neighbours on its own link.
+                <Alert color="blue" role="note" title={t('virtualIps.hostConfig.title')}>
+                  {t('virtualIps.hostConfig.before')} <Text span ff="monospace" inherit>/128</Text> {t('virtualIps.hostConfig.middle')} <Text span ff="monospace" inherit>/64</Text> {t('virtualIps.hostConfig.after')}
                 </Alert>
               )}
               {saved && usedByDns && (isProxyArp || isProxyNdp || isHeldBlockDraft) && (
                 <Alert
                   color="yellow"
                   role="status"
-                  title="Address in use by DNS service"
+                  title={t('virtualIps.dnsInUse.title')}
                 >
                   {isProxyArp || isProxyNdp ? (
                     <>
-                      The DNS service listens on this virtual IP. Remove it from{' '}
-                      <Anchor component={Link} to="/network/dns" size="sm" onClick={onClose}>DNS service</Anchor>{' '}
-                      before switching it to {isProxyArp ? 'Proxy ARP' : 'Proxy NDP'}.
+                      {t('virtualIps.dnsInUse.kind.before')}{' '}
+                      <Anchor component={Link} to="/network/dns" size="sm" onClick={onClose}>{t('virtualIps.use.dns')}</Anchor>{' '}
+                      {t('virtualIps.dnsInUse.kind.after', { kind: virtualAddressKindLabel[isProxyArp ? 'proxyArp' : 'proxyNdp'] })}
                     </>
                   ) : (
                     <>
-                      The DNS service listens on single addresses; name one address, not a block. Remove this virtual IP from{' '}
-                      <Anchor component={Link} to="/network/dns" size="sm" onClick={onClose}>DNS service</Anchor>{' '}
-                      before changing it to a block.
+                      {t('virtualIps.dnsInUse.block.before')}{' '}
+                      <Anchor component={Link} to="/network/dns" size="sm" onClick={onClose}>{t('virtualIps.use.dns')}</Anchor>{' '}
+                      {t('virtualIps.dnsInUse.block.after')}
                     </>
                   )}
                 </Alert>
@@ -354,14 +357,14 @@ function VirtualIpEditor({
                 <Alert
                   color="yellow"
                   role="status"
-                  title={singleLock ? 'Address in use by port forward' : 'Address in use by port forwards'}
+                  title={t('virtualIps.portForwardLock.title', { count: addressLocks.length })}
                 >
-                  {addressLocks.map((u) => u.label).join(', ')} {singleLock ? 'targets' : 'target'} this virtual IP. You can still rename or describe it, or change the prefix while keeping {singleLock ? 'the targeted address' : 'the targeted addresses'} covered; moving {singleLock ? 'it' : 'them'} out of range or switching kind requires updating or removing {singleLock ? 'the port forward' : 'those port forwards'} first.
+                  {t('virtualIps.portForwardLock.body', { count: addressLocks.length, uses: addressLocks.map((u) => u.label).join(', ') })}
                 </Alert>
               )}
               <Textarea
                 autosize
-                label="Description"
+                label={t('virtualIps.field.description')}
                 maxLength={4096}
                 minRows={2}
                 maxRows={4}
@@ -372,8 +375,8 @@ function VirtualIpEditor({
             </Stack>
           </Fieldset>
           <Group justify="flex-end" className="drawer-actions">
-            <Button variant="default" disabled={busy} onClick={onClose}>Cancel</Button>
-            <Button loading={busy} type="submit">{saved ? 'Save virtual IP' : 'Add virtual IP'}</Button>
+            <Button variant="default" disabled={busy} onClick={onClose}>{t('virtualIps.cancel')}</Button>
+            <Button loading={busy} type="submit">{saved ? t('virtualIps.save') : t('virtualIps.add')}</Button>
           </Group>
         </Stack>
       </form>
@@ -420,12 +423,12 @@ export function VirtualIpsScreen({ api, session, onSaved, onSessionLost }: Virtu
         onSessionLost();
       } else if (mounted.current) {
         if (requestError instanceof ApiError && requestError.status === 412) {
-          setError(`Virtual IP ${item.value.name} changed elsewhere. The list now shows what is saved.`);
+          setError(t('virtualIps.delete.changed', { name: item.value.name }));
         } else if (requestError instanceof ApiError && requestError.status === 404) {
-          setError(`Virtual IP ${item.value.name} was already deleted elsewhere. The list now shows what is saved.`);
+          setError(t('virtualIps.delete.gone', { name: item.value.name }));
         } else if (requestError instanceof ApiError && requestError.status === 422) {
           const portForwardDetail = requestError.details.find((d) => d.path === '/id' && d.message)?.message;
-          setError(portForwardDetail ?? `Virtual IP ${item.value.name} is in use and cannot be deleted. The list now shows current references.`);
+          setError(portForwardDetail ?? t('virtualIps.delete.inUse', { name: item.value.name }));
         } else {
           reportError(requestError, onSessionLost, setError);
         }
@@ -447,20 +450,20 @@ export function VirtualIpsScreen({ api, session, onSaved, onSessionLost }: Virtu
     <Stack>
       <Group justify="space-between" align="flex-end">
         <div>
-          <Title order={2}>Virtual IPs</Title>
+          <Title order={2}>{t('virtualIps.title')}</Title>
           <Text c="dimmed">
-            Held addresses and routed blocks on <Text span ff="monospace" inherit>andaru-vip</Text> for firewall services, IPv4 proxy ARP entries, and IPv6 proxy NDP entries routed to inside hosts.
+            {t('virtualIps.intro.before')} <Text span ff="monospace" inherit>{vipLink}</Text> {t('virtualIps.intro.after')}
           </Text>
         </div>
         <Group gap="xs">
-          <Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>Refresh</Button>
+          <Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>{t('virtualIps.refresh')}</Button>
           {canWrite && (
-            <Button size="xs" disabled={!resource.data || atLimit} onClick={() => setEditing('new')}>Add virtual IP</Button>
+            <Button size="xs" disabled={!resource.data || atLimit} onClick={() => setEditing('new')}>{t('virtualIps.add')}</Button>
           )}
         </Group>
       </Group>
 
-      {error && <Alert color="red" role="alert" title="The virtual IPs were not changed" withCloseButton onClose={() => setError('')}>{error}</Alert>}
+      {error && <Alert color="red" role="alert" title={t('virtualIps.notChanged')} withCloseButton onClose={() => setError('')}>{error}</Alert>}
 
       <Loaded resource={resource} what="virtual IPs">
         {({ virtualAddresses, snapshot }) => {
@@ -510,39 +513,39 @@ export function VirtualIpsScreen({ api, session, onSaved, onSessionLost }: Virtu
           return (
             <Stack>
               {canWrite && atLimit && (
-                <Alert role="status" title="Virtual IP limit reached">
-                  All {maxVirtualAddresses} virtual IP slots are in use. Delete an unused virtual IP before adding another.
+                <Alert role="status" title={t('virtualIps.limit.title')}>
+                  {t('virtualIps.limit.body', { max: maxVirtualAddresses })}
                 </Alert>
               )}
 
               {sorted.length > 0 && (
                 <TextInput
-                  label="Filter virtual IPs"
-                  placeholder="Name, kind, segment, address, description, or use"
+                  label={t('virtualIps.filter.label')}
+                  placeholder={t('virtualIps.filter.placeholder')}
                   value={filter}
                   onChange={(event) => setFilter(event.currentTarget.value)}
                 />
               )}
 
               {shown.length === 0 ? (
-                <Alert role="status" title="No virtual IPs">
+                <Alert role="status" title={t('virtualIps.empty.title')}>
                   {sorted.length === 0
                     ? (canWrite
-                      ? 'No virtual IP is saved yet. Add a held address or block for firewall services, a proxy ARP entry for IPv4, or a proxy NDP entry to route an uplink IPv6 address to an inside host.'
-                      : 'No virtual IP is saved yet.')
-                    : 'No virtual IP matches the filter.'}
+                      ? t('virtualIps.empty.writable')
+                      : t('virtualIps.empty.readOnly'))
+                    : t('virtualIps.empty.filtered')}
                 </Alert>
               ) : (
                 <ScrollArea type="auto">
                   <Table className="data-table" verticalSpacing="xs">
                     <Table.Thead>
                       <Table.Tr>
-                        <Table.Th>Name</Table.Th>
-                        <Table.Th>Kind</Table.Th>
-                        <Table.Th>Address</Table.Th>
-                        <Table.Th>Segment</Table.Th>
-                        <Table.Th>Used by</Table.Th>
-                        {canWrite && <Table.Th><VisuallyHidden>Actions</VisuallyHidden></Table.Th>}
+                        <Table.Th>{t('virtualIps.column.name')}</Table.Th>
+                        <Table.Th>{t('virtualIps.column.kind')}</Table.Th>
+                        <Table.Th>{t('virtualIps.column.address')}</Table.Th>
+                        <Table.Th>{t('virtualIps.column.segment')}</Table.Th>
+                        <Table.Th>{t('virtualIps.column.usedBy')}</Table.Th>
+                        {canWrite && <Table.Th><VisuallyHidden>{t('virtualIps.column.actions')}</VisuallyHidden></Table.Th>}
                       </Table.Tr>
                     </Table.Thead>
                     <Table.Tbody>
@@ -553,33 +556,33 @@ export function VirtualIpsScreen({ api, session, onSaved, onSessionLost }: Virtu
                           : segmentName;
                         return (
                           <Table.Tr key={v.id}>
-                            <Table.Td data-label="Name">
+                            <Table.Td data-label={t('virtualIps.column.name')}>
                               <Stack gap={2} align="flex-start">
                                 <Text size="sm" fw={600}>{v.name}</Text>
                                 {v.description && <Text size="xs" c="dimmed">{v.description}</Text>}
                               </Stack>
                             </Table.Td>
-                            <Table.Td data-label="Kind">
+                            <Table.Td data-label={t('virtualIps.column.kind')} data-column="kind">
                               <Badge size="xs" variant="light" color={kind === 'proxyArp' ? 'teal' : kind === 'proxyNdp' ? 'indigo' : 'gray'}>
                                 {virtualAddressKindLabel[kind]}
                               </Badge>
                             </Table.Td>
-                            <Table.Td data-label="Address">
+                            <Table.Td data-label={t('virtualIps.column.address')}>
                               <Group gap="xs" wrap="wrap">
                                 <Address value={v.address} />
                                 {family && <Badge size="xs" variant="light" color={family === 'IPv6' ? 'violet' : 'blue'}>{family}</Badge>}
                               </Group>
                             </Table.Td>
-                            <Table.Td data-label="Segment">
+                            <Table.Td data-label={t('virtualIps.column.segment')}>
                               {segmentLabel ? (
                                 <Text size="sm">{segmentLabel}</Text>
                               ) : (
                                 <Text size="sm" c="dimmed">—</Text>
                               )}
                             </Table.Td>
-                            <Table.Td data-label="Used by">
+                            <Table.Td data-label={t('virtualIps.column.usedBy')}>
                               {uses.length === 0 ? (
-                                <Text size="sm" c="dimmed">Not used</Text>
+                                <Text size="sm" c="dimmed">{t('virtualIps.notUsed')}</Text>
                               ) : (
                                 <Group gap="xs" wrap="wrap">
                                   {uses.map((u) => (
@@ -591,8 +594,8 @@ export function VirtualIpsScreen({ api, session, onSaved, onSessionLost }: Virtu
                             {canWrite && (
                               <Table.Td>
                                 <Group gap="xs" justify="flex-end" wrap="nowrap">
-                                  <Button size="compact-xs" variant="subtle" aria-label={`Edit virtual IP ${v.name}`} onClick={() => setEditing(item)}>Edit</Button>
-                                  <Button size="compact-xs" variant="subtle" color="red" aria-label={`Delete virtual IP ${v.name}`} onClick={() => setDeletingId(v.id)}>Delete</Button>
+                                  <Button size="compact-xs" variant="subtle" aria-label={t('virtualIps.edit.label', { name: v.name })} onClick={() => setEditing(item)}>{t('virtualIps.edit')}</Button>
+                                  <Button size="compact-xs" variant="subtle" color="red" aria-label={t('virtualIps.delete.label', { name: v.name })} onClick={() => setDeletingId(v.id)}>{t('virtualIps.delete')}</Button>
                                 </Group>
                               </Table.Td>
                             )}
@@ -637,15 +640,15 @@ export function VirtualIpsScreen({ api, session, onSaved, onSessionLost }: Virtu
                 closeOnClickOutside={!busy}
                 closeOnEscape={!busy}
                 withCloseButton={!busy}
-                title="Delete virtual IP"
+                title={t('virtualIps.delete.title')}
                 centered
                 lockScroll={false}
-                closeButtonProps={{ 'aria-label': 'Close' }}
+                closeButtonProps={{ 'aria-label': t('common.close') }}
               >
                 {deleting && (blockers.length > 0 ? (
                   <Stack>
                     <Text>
-                      <strong>{deleting.value.name}</strong> (<Text span ff="monospace" inherit>{deleting.value.address}</Text>) cannot be deleted while these use it. Remove it from them first:
+                      <strong>{deleting.value.name}</strong> (<Text span ff="monospace" inherit>{deleting.value.address}</Text>) {t('virtualIps.delete.blocked')}
                     </Text>
                     <ul className="fixed-rules">
                       {blockers.map((use) => (
@@ -655,17 +658,17 @@ export function VirtualIpsScreen({ api, session, onSaved, onSessionLost }: Virtu
                       ))}
                     </ul>
                     <Group justify="flex-end">
-                      <Button variant="default" onClick={() => setDeletingId(undefined)}>Keep it</Button>
+                      <Button variant="default" onClick={() => setDeletingId(undefined)}>{t('virtualIps.delete.keep')}</Button>
                     </Group>
                   </Stack>
                 ) : (
                   <Stack>
                     <Text>
-                      Delete the virtual IP <strong>{deleting.value.name}</strong> (<Text span ff="monospace" inherit>{deleting.value.address}</Text>)? Nothing uses it.
+                      {t('virtualIps.delete.confirm.before')} <strong>{deleting.value.name}</strong> (<Text span ff="monospace" inherit>{deleting.value.address}</Text>){t('virtualIps.delete.confirm.after')}
                     </Text>
                     <Group justify="flex-end">
-                      <Button variant="default" disabled={busy} onClick={() => setDeletingId(undefined)}>Cancel</Button>
-                      <Button color="red" loading={busy} onClick={() => void remove(deleting)}>Delete virtual IP</Button>
+                      <Button variant="default" disabled={busy} onClick={() => setDeletingId(undefined)}>{t('virtualIps.cancel')}</Button>
+                      <Button color="red" loading={busy} onClick={() => void remove(deleting)}>{t('virtualIps.delete.title')}</Button>
                     </Group>
                   </Stack>
                 ))}

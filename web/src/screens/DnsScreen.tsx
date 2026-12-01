@@ -2,6 +2,7 @@ import { Alert, Anchor, Badge, Button, Checkbox, Fieldset, Group, Loader, Paper,
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError, saveFailure } from '../api';
+import { t } from '../i18n';
 import { newRowKey } from '../dhcpEdit';
 import {
   checkDns, dnsDraftOf, dnsErrors, dnsListenAddresses, dnsPayload, isDnsEligibleSegment, pruneDnsDraft, type DnsDraft,
@@ -20,6 +21,10 @@ interface DnsScreenProps {
 }
 
 const mono = { input: 'mono-input' };
+// Example values, not prose.
+const tlsNamePlaceholder = 'cloudflare-dns.com';
+const localDomainPlaceholder = 'home.arpa';
+const searchDomainsPlaceholder = 'home.arpa, lab.example';
 
 export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenProps) {
   const connected = useConnected();
@@ -88,7 +93,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
           setDisabling(false);
           setErrors(new Map());
           setFailure('');
-          setNotice('The DNS service was disabled elsewhere. Your unsaved edits were discarded.');
+          setNotice(t('dns.disabledElsewhere'));
         }
       }
     }
@@ -96,8 +101,8 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
 
   if (!resource.data) {
     return resource.error
-      ? <Alert color="red" role="alert" title="DNS request failed">{resource.error}</Alert>
-      : <Loader aria-label="Loading DNS" />;
+      ? <Alert color="red" role="alert" title={t('dns.requestFailed')}>{resource.error}</Alert>
+      : <Loader aria-label={t('dns.loading')} />;
   }
 
   const { snapshot } = resource.data;
@@ -264,49 +269,49 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
       <Group justify="space-between" align="flex-end" wrap="wrap" gap="sm">
         <div>
           <Group gap="xs" align="center">
-            <Title order={2}>DNS</Title>
+            <Title order={2}>{t('dns.title')}</Title>
             {dns ? (
-              <Badge variant="dot" color="green">Serving</Badge>
+              <Badge variant="dot" color="green">{t('dns.status.serving')}</Badge>
             ) : enabling ? (
-              <Badge variant="dot" color="blue">Configuring</Badge>
+              <Badge variant="dot" color="blue">{t('dns.status.configuring')}</Badge>
             ) : (
-              <Badge variant="dot" color="gray">Off</Badge>
+              <Badge variant="dot" color="gray">{t('dns.status.off')}</Badge>
             )}
           </Group>
-          <Text c="dimmed">Local DNS resolver, forwarding and DNS over TLS upstreams, served segments, and DHCP lease registration.</Text>
+          <Text c="dimmed">{t('dns.description')}</Text>
         </div>
-        <Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>Refresh</Button>
+        <Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>{t('dns.refresh')}</Button>
       </Group>
 
-      {resource.error && connected && <Alert color="red" role="alert" title="DNS request failed">{resource.error}</Alert>}
+      {resource.error && connected && <Alert color="red" role="alert" title={t('dns.requestFailed')}>{resource.error}</Alert>}
 
       {notice && (
         <Alert color="yellow" role="status" withCloseButton onClose={() => setNotice('')}>{notice}</Alert>
       )}
 
       {remoteChanged && (
-        <Alert color="yellow" role="status" title="Saved DNS configuration changed elsewhere">
-          A newer saved DNS version was loaded while you have unsaved edits. Click Reset to discard your edits and load the latest version.
+        <Alert color="yellow" role="status" title={t('dns.remoteChanged.title')}>
+          {t('dns.remoteChanged.body')}
         </Alert>
       )}
 
       {hostDnsSegments.length > 0 && (
-        <Alert color="yellow" role="status" title="Per-segment DNS servers must be moved first">
-          {hostDnsSegments.map((s) => s.name).join(', ')}{' '}
-          {hostDnsSegments.length === 1 ? 'declares' : 'declare'} static DNS servers under interface addressing. Remove them on{' '}
-          <Anchor component={Link} to="/network/interfaces">Interfaces</Anchor> before saving the DNS service, and place any upstream servers here instead.
+        <Alert color="yellow" role="status" title={t('dns.hostDns.title')}>
+          {t('dns.hostDns.before', { count: hostDnsSegments.length, names: hostDnsSegments.map((s) => s.name).join(', ') })}{' '}
+          <Anchor component={Link} to="/network/interfaces">{t('dns.interfacesLink')}</Anchor>{' '}
+          {t('dns.hostDns.after')}
         </Alert>
       )}
 
       {!showForm ? (
         <Paper component="section" withBorder p="md" aria-labelledby="dns-off">
           <Stack gap="sm" align="flex-start">
-            <Title order={3} size="h5" id="dns-off">DNS service is off</Title>
+            <Title order={3} size="h5" id="dns-off">{t('dns.off.title')}</Title>
             <Text size="sm" c="dimmed">
-              Enable the DNS service to run a recursive or forwarding resolver on selected segments, serve local hostnames, and automatically register DHCP leases.
+              {t('dns.off.body')}
             </Text>
             {canWrite && (
-              <Button onClick={startEnable}>Enable DNS service</Button>
+              <Button onClick={startEnable}>{t('dns.off.enable')}</Button>
             )}
           </Stack>
         </Paper>
@@ -315,13 +320,13 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
           <Stack>
             {!dns && (
               <Text size="sm" c="dimmed">
-                Saving enables the DNS service in the draft configuration. Nothing changes until applied.
+                {t('dns.draftNote')}
               </Text>
             )}
-            {failure && <Alert ref={failureRef} color="red" role="alert" title="The DNS service was not saved">{failure}</Alert>}
+            {failure && <Alert ref={failureRef} color="red" role="alert" title={t('dns.notSaved')}>{failure}</Alert>}
             {needsManagementForVips && (
-              <Alert color="yellow" role="status" title="Virtual addresses require a management segment">
-                Applying DNS on virtual addresses requires the packet filter, which needs a management segment configured first.
+              <Alert color="yellow" role="status" title={t('dns.vipsNeedManagement.title')}>
+                {t('dns.vipsNeedManagement.body')}
               </Alert>
             )}
 
@@ -329,35 +334,35 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
               <Stack>
                 <Paper component="section" withBorder p="md" aria-labelledby="dns-resolver-mode">
                   <Stack gap="sm">
-                    <Title order={3} size="h5" id="dns-resolver-mode">Resolver mode</Title>
+                    <Title order={3} size="h5" id="dns-resolver-mode">{t('dns.mode.label')}</Title>
                     <SegmentedControl
-                      aria-label="Resolver mode"
+                      aria-label={t('dns.mode.label')}
                       value={activeDraft.mode}
                       onChange={(value) => changeMode(value as DnsMode)}
                       data={[
-                        { value: 'recursive', label: 'Recursive' },
-                        { value: 'forward', label: 'Forward to upstreams' },
+                        { value: 'recursive', label: t('dns.mode.recursive') },
+                        { value: 'forward', label: t('dns.mode.forward') },
                       ]}
                     />
                     <Text size="xs" c="dimmed">
                       {activeDraft.mode === 'recursive'
-                        ? 'Resolves queries directly from the root DNS servers with DNSSEC validation. No external upstream resolver is used.'
-                        : 'Forwards all non-local queries to the upstream servers listed below.'}
+                        ? t('dns.mode.recursiveHelp')
+                        : t('dns.mode.forwardHelp')}
                     </Text>
 
                     {activeDraft.mode === 'forward' && (
                       <Stack gap="xs">
                         <Group justify="space-between" align="flex-end" wrap="wrap">
                           <Stack gap={4}>
-                            <Text size="sm" fw={600}>Upstream protocol</Text>
+                            <Text size="sm" fw={600}>{t('dns.protocol.label')}</Text>
                             <SegmentedControl
                               size="xs"
-                              aria-label="Upstream protocol"
+                              aria-label={t('dns.protocol.label')}
                               value={activeDraft.protocol}
                               onChange={(value) => patchDraft({ protocol: value as DnsUpstreamProtocol })}
                               data={[
-                                { value: 'do53', label: 'Plain DNS (port 53)' },
-                                { value: 'dot', label: 'DNS over TLS (port 853)' },
+                                { value: 'do53', label: t('dns.protocol.do53') },
+                                { value: 'dot', label: t('dns.protocol.dot') },
                               ]}
                             />
                           </Stack>
@@ -370,22 +375,22 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                                 upstreams: [...activeDraft.upstreams, { key: newRowKey(), address: '', tlsName: '' }],
                               })}
                             >
-                              Add upstream
+                              {t('dns.upstream.add')}
                             </Button>
                           )}
                         </Group>
                         {errors.get('upstreams') && <Text size="xs" className="error-text">{errors.get('upstreams')}</Text>}
                         {activeDraft.upstreams.length === 0 && (
-                          <Text size="xs" c="dimmed">No upstreams configured. Add at least one upstream IP address.</Text>
+                          <Text size="xs" c="dimmed">{t('dns.upstream.none')}</Text>
                         )}
                         {activeDraft.upstreams.map((upstream, i) => (
                           <Group key={upstream.key} align="flex-start" gap="xs" wrap="wrap" className="dhcp-repeat-row">
                             <TextInput
                               className="grow"
                               classNames={mono}
-                              label={i === 0 ? 'Server address' : undefined}
-                              aria-label={`Upstream ${i + 1} address`}
-                              placeholder={activeDraft.protocol === 'dot' ? '1.1.1.1 or 1.1.1.1:853' : '1.1.1.1 or [2606:4700:4700::1111]:53'}
+                              label={i === 0 ? t('dns.upstream.address') : undefined}
+                              aria-label={t('dns.upstream.addressAria', { number: i + 1 })}
+                              placeholder={activeDraft.protocol === 'dot' ? t('dns.upstream.addressPlaceholder.dot') : t('dns.upstream.addressPlaceholder.do53')}
                               required
                               value={upstream.address}
                               error={errors.get(`upstreams/${i}/address`)}
@@ -400,9 +405,9 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                               <TextInput
                                 className="grow"
                                 classNames={mono}
-                                label={i === 0 ? 'TLS server name' : undefined}
-                                aria-label={`Upstream ${i + 1} TLS server name`}
-                                placeholder="cloudflare-dns.com"
+                                label={i === 0 ? t('dns.upstream.tlsName') : undefined}
+                                aria-label={t('dns.upstream.tlsNameAria', { number: i + 1 })}
+                                placeholder={tlsNamePlaceholder}
                                 required
                                 value={upstream.tlsName}
                                 error={errors.get(`upstreams/${i}/tlsName`)}
@@ -420,12 +425,12 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                                 variant="subtle"
                                 color="red"
                                 mt={i === 0 ? 28 : 6}
-                                aria-label={`Remove upstream ${i + 1}`}
+                                aria-label={t('dns.upstream.removeAria', { number: i + 1 })}
                                 onClick={() => patchDraft({
                                   upstreams: activeDraft.upstreams.filter((_, idx) => idx !== i),
                                 })}
                               >
-                                Remove
+                                {t('dns.upstream.remove')}
                               </Button>
                             )}
                           </Group>
@@ -437,15 +442,15 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
 
                 <Paper component="section" withBorder p="md" aria-labelledby="dns-served-segments">
                   <Stack gap="xs">
-                    <Title order={3} size="h5" id="dns-served-segments">Served segments</Title>
+                    <Title order={3} size="h5" id="dns-served-segments">{t('dns.segments.title')}</Title>
                     <Text size="xs" c="dimmed">
-                      Segments where the DNS service listens on port 53. Requires a static IPv4 or static IPv6 address on the segment.
+                      {t('dns.segments.help')}
                     </Text>
                     {errors.get('segments') && <Text size="xs" className="error-text">{errors.get('segments')}</Text>}
                     {selectableSegments.length === 0 && danglingSegmentIds.length === 0 ? (
                       <Text size="sm" c="dimmed">
-                        No segments have a static IPv4 or IPv6 address. Configure addressing on{' '}
-                        <Anchor component={Link} to="/network/interfaces">Interfaces</Anchor>.
+                        {t('dns.segments.none')}{' '}
+                        <Anchor component={Link} to="/network/interfaces">{t('dns.interfacesLink')}</Anchor>{t('dns.segments.none.after')}
                       </Text>
                     ) : (
                       <Stack gap="xs">
@@ -468,9 +473,9 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                               <Group gap="xs" wrap="wrap">
                                 {addrs.length > 0
                                   ? <Text size="xs" c="dimmed" ff="monospace">{addrs.join(', ')}</Text>
-                                  : <Text size="xs" className="warning-text">No static listen address</Text>}
+                                  : <Text size="xs" className="warning-text">{t('dns.segments.noListenAddress')}</Text>}
                                 {hasDefaultDhcp && (
-                                  <Badge size="xs" variant="light" color="gray" className="plain-badge">DHCP default</Badge>
+                                  <Badge size="xs" variant="light" color="gray" className="plain-badge">{t('dns.segments.dhcpDefault')}</Badge>
                                 )}
                               </Group>
                             </Group>
@@ -483,7 +488,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                               onChange={(e) => toggleSegment(id, e.currentTarget.checked)}
                               label={<Text fw={600} size="sm" ff="monospace">{id}</Text>}
                             />
-                            <Text size="xs" className="warning-text">Missing segment</Text>
+                            <Text size="xs" className="warning-text">{t('dns.segments.missing')}</Text>
                           </Group>
                         ))}
                       </Stack>
@@ -492,10 +497,10 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                     {showVirtualAddresses ? (
                       <Stack gap="xs" mt="xs">
                         <Group justify="space-between" align="center" wrap="wrap">
-                          <Text size="sm" fw={600}>Virtual addresses</Text>
-                          <Anchor component={Link} to="/network/virtual-ips" size="xs">{canWrite ? 'Manage virtual IPs' : 'View virtual IPs'}</Anchor>
+                          <Text size="sm" fw={600}>{t('dns.vips.title')}</Text>
+                          <Anchor component={Link} to="/network/virtual-ips" size="xs">{canWrite ? t('dns.vips.manage') : t('dns.vips.view')}</Anchor>
                         </Group>
-                        <Text size="xs" c="dimmed">Optional firewall virtual addresses that the DNS service also listens on.</Text>
+                        <Text size="xs" c="dimmed">{t('dns.vips.help')}</Text>
                         {errors.get('virtualAddresses') && <Text size="xs" className="error-text">{errors.get('virtualAddresses')}</Text>}
                         {virtualAddresses.map((vip) => {
                           const kind = virtualAddressKind(vip);
@@ -509,8 +514,8 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                               <Group gap="xs" wrap="wrap">
                                 <Text size="xs" c="dimmed" ff="monospace">{vip.address}</Text>
                                 {kind !== 'address'
-                                  ? <Text size="xs" className="warning-text">{`${virtualAddressKindLabel[kind]} (cannot listen)`}</Text>
-                                  : !isSingleVirtualAddress(vip) && <Text size="xs" className="warning-text">Block (cannot listen)</Text>}
+                                  ? <Text size="xs" className="warning-text">{t('dns.vips.cannotListen', { kind: virtualAddressKindLabel[kind] })}</Text>
+                                  : !isSingleVirtualAddress(vip) && <Text size="xs" className="warning-text">{t('dns.vips.blockCannotListen')}</Text>}
                               </Group>
                             </Group>
                           );
@@ -522,13 +527,14 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                               onChange={(e) => toggleVirtualAddress(id, e.currentTarget.checked)}
                               label={<Text fw={600} size="sm" ff="monospace">{id}</Text>}
                             />
-                            <Text size="xs" className="warning-text">Missing virtual address</Text>
+                            <Text size="xs" className="warning-text">{t('dns.vips.missing')}</Text>
                           </Group>
                         ))}
                       </Stack>
                     ) : canWrite ? (
                       <Text size="xs" c="dimmed" mt="xs">
-                        Need a standalone DNS listener address? <Anchor component={Link} to="/network/virtual-ips" size="xs">Add a virtual IP</Anchor>.
+                        {t('dns.vips.needListener')}{' '}
+                        <Anchor component={Link} to="/network/virtual-ips" size="xs">{t('dns.vips.add')}</Anchor>{t('dns.vips.needListener.after')}
                       </Text>
                     ) : null}
                   </Stack>
@@ -536,27 +542,27 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
 
                 <Paper component="section" withBorder p="md" aria-labelledby="dns-local-names">
                   <Stack gap="xs">
-                    <Title order={3} size="h5" id="dns-local-names">Local names &amp; DHCP leases</Title>
+                    <Title order={3} size="h5" id="dns-local-names">{t('dns.local.title')}</Title>
                     <TextInput
-                      label="Local domain"
-                      description="Domain suffix for local hostnames and registered DHCP leases (defaults to home.arpa)."
-                      placeholder="home.arpa"
+                      label={t('dns.local.domain')}
+                      description={t('dns.local.domainHelp')}
+                      placeholder={localDomainPlaceholder}
                       maxLength={189}
                       value={activeDraft.localDomain}
                       error={errors.get('localDomain')}
                       onChange={(e) => patchDraft({ localDomain: e.currentTarget.value })}
                     />
                     <TextInput
-                      label="Search domains"
-                      description="Optional comma-separated DNS search list (up to 8 domains)."
-                      placeholder="home.arpa, lab.example"
+                      label={t('dns.local.search')}
+                      description={t('dns.local.searchHelp')}
+                      placeholder={searchDomainsPlaceholder}
                       value={activeDraft.searchDomains}
                       error={errors.get('searchDomains')}
                       onChange={(e) => patchDraft({ searchDomains: e.currentTarget.value })}
                     />
                     <Switch
-                      label="Register DHCP leases in local DNS"
-                      description="Automatically publish active DHCPv4/DHCPv6 hostnames and static leases under the local domain."
+                      label={t('dns.local.register')}
+                      description={t('dns.local.registerHelp')}
                       checked={activeDraft.registerLeases}
                       onChange={(e) => patchDraft({ registerLeases: e.currentTarget.checked })}
                     />
@@ -566,8 +572,8 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
             </Fieldset>
 
             {disabling && (
-              <Alert color="red" role="alert" title="Disable the DNS service?">
-                The firewall will stop running its local DNS resolver once applied. Clients that relied on Andaru DNS will need another DNS server configured.
+              <Alert color="red" role="alert" title={t('dns.disable.title')}>
+                {t('dns.disable.body')}
               </Alert>
             )}
 
@@ -575,10 +581,10 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
               <Group justify="space-between">
                 <div>
                   {dns && !disabling && (
-                    <Button ref={disableRef} variant="subtle" color="red" disabled={busy} onClick={() => void confirmDisable()}>Disable DNS…</Button>
+                    <Button ref={disableRef} variant="subtle" color="red" disabled={busy} onClick={() => void confirmDisable()}>{t('dns.disable.open')}</Button>
                   )}
                   {disabling && (
-                    <Button color="red" loading={busy} onClick={() => void confirmDisable()}>Disable DNS</Button>
+                    <Button color="red" loading={busy} onClick={() => void confirmDisable()}>{t('dns.disable.confirm')}</Button>
                   )}
                 </div>
                 <Group gap="xs">
@@ -600,12 +606,12 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                         }
                       }}
                     >
-                      {disabling ? 'Keep DNS' : dns ? 'Reset' : 'Cancel'}
+                      {disabling ? t('dns.disable.keep') : dns ? t('dns.reset') : t('dns.cancel')}
                     </Button>
                   )}
                   {!disabling && (
                     <Button type="submit" loading={busy} disabled={Boolean(dns) && !dirty}>
-                      {dns ? 'Save' : 'Enable DNS'}
+                      {dns ? t('dns.save') : t('dns.enable')}
                     </Button>
                   )}
                 </Group>

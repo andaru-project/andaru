@@ -1,4 +1,5 @@
 import { fieldErrors } from './api';
+import { t } from './i18n';
 import type {
   Dhcp4Entry, Dhcp6Entry, DhcpOption, DhcpOptionType, DhcpRange, Lease4, Lease6, RaConfig, RaMode, Segment, Snapshot,
 } from './types';
@@ -65,24 +66,24 @@ export interface Dhcp6Draft extends DhcpCommonDraft {
 }
 
 export const dhcpOptionTypes: Array<{ value: DhcpOptionType; label: string }> = [
-  { value: 'string', label: 'Text (string)' },
-  { value: 'ip', label: 'IP address(es)' },
-  { value: 'uint8', label: '8-bit integer' },
-  { value: 'uint16', label: '16-bit integer' },
-  { value: 'uint32', label: '32-bit integer' },
-  { value: 'boolean', label: 'Boolean' },
-  { value: 'hex', label: 'Hex bytes' },
+  { value: 'string', label: t('dhcp.optionType.string') },
+  { value: 'ip', label: t('dhcp.optionType.ip') },
+  { value: 'uint8', label: t('dhcp.optionType.uint8') },
+  { value: 'uint16', label: t('dhcp.optionType.uint16') },
+  { value: 'uint32', label: t('dhcp.optionType.uint32') },
+  { value: 'boolean', label: t('dhcp.optionType.boolean') },
+  { value: 'hex', label: t('dhcp.optionType.hex') },
 ];
 
 export function optionPlaceholder(type: DhcpOptionType, family: 'v4' | 'v6'): string {
   switch (type) {
     case 'string': return 'http://wpad.home.arpa/wpad.dat';
     case 'ip': return family === 'v6' ? 'fd00:1::10, fd00:1::11' : '192.168.1.10, 192.168.1.11';
-    case 'uint8': return '0 to 255';
-    case 'uint16': return '0 to 65535';
-    case 'uint32': return '0 to 4294967295';
-    case 'boolean': return 'true or false';
-    case 'hex': return 'aa:bb:cc or aabbcc';
+    case 'uint8': return t('dhcp.optionValue.range', { min: 0, max: 255 });
+    case 'uint16': return t('dhcp.optionValue.range', { min: 0, max: 65535 });
+    case 'uint32': return t('dhcp.optionValue.range', { min: 0, max: 4294967295 });
+    case 'boolean': return t('dhcp.optionValue.boolean');
+    case 'hex': return t('dhcp.optionValue.hex');
   }
 }
 
@@ -313,32 +314,32 @@ function buildOptions(drafts: DhcpOptionDraft[]): DhcpOption[] {
     });
 }
 
-function checkCommonDhcp(draft: DhcpCommonDraft, maxOptionCode: number, noun: string): Map<string, string> {
+function checkCommonDhcp(draft: DhcpCommonDraft, maxOptionCode: number, protocol: string): Map<string, string> {
   const found = new Map<string, string>();
-  if (!draft.name.trim()) found.set('name', `A ${noun} server needs a name.`);
+  if (!draft.name.trim()) found.set('name', t('dhcp.validation.nameRequired', { protocol }));
   const lease = parseDecimalInt(draft.leaseTime);
-  if (!Number.isInteger(lease) || lease < 300 || lease > 604800) found.set('leaseTime', 'Expected 300 to 604800 seconds.');
+  if (!Number.isInteger(lease) || lease < 300 || lease > 604800) found.set('leaseTime', t('dhcp.validation.leaseTime'));
   draft.options.forEach((o, i) => {
     if (isBlankOption(o)) return;
     const code = parseDecimalInt(o.code);
-    if (!Number.isInteger(code) || code < 1 || code > maxOptionCode) found.set(`options/${i}/code`, `Code must be 1 to ${maxOptionCode}.`);
+    if (!Number.isInteger(code) || code < 1 || code > maxOptionCode) found.set(`options/${i}/code`, t('dhcp.validation.optionCode', { max: maxOptionCode }));
     const hasData = o.type === 'string' ? o.data.length > 0 : Boolean(o.data.trim());
-    if (!hasData) found.set(`options/${i}/data`, 'Enter a value.');
+    if (!hasData) found.set(`options/${i}/data`, t('dhcp.validation.optionValue'));
   });
   return found;
 }
 
 export function checkDhcp4(draft: Dhcp4Draft): Map<string, string> {
   const found = checkCommonDhcp(draft, 254, 'DHCP');
-  if (draft.ranges.length === 0) found.set('ranges', 'Add at least one address range.');
+  if (draft.ranges.length === 0) found.set('ranges', t('dhcp.validation.rangesRequired'));
   draft.ranges.forEach((r, i) => {
-    if (!r.first.trim()) found.set(`ranges/${i}/first`, 'Enter the first address.');
-    if (!r.last.trim()) found.set(`ranges/${i}/last`, 'Enter the last address.');
+    if (!r.first.trim()) found.set(`ranges/${i}/first`, t('dhcp.validation.firstAddress'));
+    if (!r.last.trim()) found.set(`ranges/${i}/last`, t('dhcp.validation.lastAddress'));
   });
   draft.staticLeases.forEach((l, i) => {
     if (isBlankStatic4(l)) return;
-    if (!l.mac.trim()) found.set(`staticLeases/${i}/mac`, 'Enter a MAC address.');
-    if (!l.address.trim()) found.set(`staticLeases/${i}/address`, 'Enter an IPv4 address.');
+    if (!l.mac.trim()) found.set(`staticLeases/${i}/mac`, t('dhcp.validation.mac'));
+    if (!l.address.trim()) found.set(`staticLeases/${i}/address`, t('dhcp.validation.ipv4Address'));
   });
   return found;
 }
@@ -347,34 +348,34 @@ export function checkDhcp6(draft: Dhcp6Draft, delegated: boolean): Map<string, s
   const found = checkCommonDhcp(draft, 65535, 'DHCPv6');
   draft.ranges.forEach((r, i) => {
     if (isBlankRange(r)) return;
-    if (!r.first.trim()) found.set(`ranges/${i}/first`, 'Enter the first address.');
-    if (!r.last.trim()) found.set(`ranges/${i}/last`, 'Enter the last address.');
+    if (!r.first.trim()) found.set(`ranges/${i}/first`, t('dhcp.validation.firstAddress'));
+    if (!r.last.trim()) found.set(`ranges/${i}/last`, t('dhcp.validation.lastAddress'));
   });
   if (draft.pdEnabled) {
     const dlen = parseDecimalInt(draft.pdDelegatedLength);
     if (delegated) {
-      if (!draft.pdSubnetId.trim()) found.set('prefixDelegation/subnetId', 'Enter a hex subnet ID.');
+      if (!draft.pdSubnetId.trim()) found.set('prefixDelegation/subnetId', t('dhcp.validation.subnetId'));
       const len = parseDecimalInt(draft.pdLength);
       const validLen = Number.isInteger(len) && len >= 1 && len <= 64;
-      if (!validLen) found.set('prefixDelegation/length', 'Enter the pool prefix length.');
+      if (!validLen) found.set('prefixDelegation/length', t('dhcp.validation.poolLength'));
       const minDlen = validLen ? len : 1;
       if (!Number.isInteger(dlen) || dlen < minDlen || dlen > 64) {
-        found.set('prefixDelegation/delegatedLength', `Expected ${minDlen} to 64.`);
+        found.set('prefixDelegation/delegatedLength', t('dhcp.validation.between', { min: minDlen, max: 64 }));
       }
     } else {
       if (!draft.pdPrefix.trim()) {
-        found.set('prefixDelegation/prefix', 'Enter an IPv6 pool prefix, such as fd00:beef:1::/48.');
+        found.set('prefixDelegation/prefix', t('dhcp.validation.poolPrefix'));
       }
       if (!Number.isInteger(dlen) || dlen < 48 || dlen > 64) {
-        found.set('prefixDelegation/delegatedLength', 'Expected 48 to 64.');
+        found.set('prefixDelegation/delegatedLength', t('dhcp.validation.between', { min: 48, max: 64 }));
       }
     }
   }
   draft.staticLeases.forEach((l, i) => {
     if (isBlankStatic6(l)) return;
-    if (!l.duid.trim()) found.set(`staticLeases/${i}/duid`, 'Enter a client DUID.');
+    if (!l.duid.trim()) found.set(`staticLeases/${i}/duid`, t('dhcp.validation.clientDuid'));
     const hasBinding = delegated ? Boolean(l.address.trim() || l.prefixId.trim()) : Boolean(l.address.trim() || l.prefix.trim());
-    if (!hasBinding) found.set(`staticLeases/${i}`, delegated ? 'Enter a suffix address, a prefix ID, or both.' : 'Enter an address, a prefix, or both.');
+    if (!hasBinding) found.set(`staticLeases/${i}`, delegated ? t('dhcp.validation.bindingDelegated') : t('dhcp.validation.binding'));
   });
   return found;
 }
@@ -472,19 +473,19 @@ function summarizeCommonDhcpExtras(entry: {
   staticLeases?: unknown[];
 }): string[] {
   const parts: string[] = [];
-  if (entry.dnsServers?.length) parts.push(`DNS: ${entry.dnsServers.join(', ')}`);
-  if (entry.domainSearch?.length) parts.push(`Search: ${entry.domainSearch.join(', ')}`);
-  if (entry.ntpServers?.length) parts.push(`NTP: ${entry.ntpServers.join(', ')}`);
-  if (entry.options?.length) parts.push(`${entry.options.length} custom ${entry.options.length === 1 ? 'option' : 'options'}`);
-  if (entry.staticLeases?.length) parts.push(`${entry.staticLeases.length} static`);
+  if (entry.dnsServers?.length) parts.push(t('dhcp.summary.dns', { servers: entry.dnsServers.join(', ') }));
+  if (entry.domainSearch?.length) parts.push(t('dhcp.summary.search', { domains: entry.domainSearch.join(', ') }));
+  if (entry.ntpServers?.length) parts.push(t('dhcp.summary.ntp', { servers: entry.ntpServers.join(', ') }));
+  if (entry.options?.length) parts.push(t('dhcp.summary.options', { count: entry.options.length }));
+  if (entry.staticLeases?.length) parts.push(t('dhcp.summary.static', { count: entry.staticLeases.length }));
   return parts;
 }
 
 export function summarizeDhcp4Extras(entry: Dhcp4Entry): string[] {
   const parts: string[] = [];
-  if (entry.gateway) parts.push(`Gateway ${entry.gateway}`);
-  if (entry.domainName) parts.push(`Domain ${entry.domainName}`);
-  if (entry.nextServer || entry.bootFileName) parts.push('PXE boot');
+  if (entry.gateway) parts.push(t('dhcp.summary.gateway', { address: entry.gateway }));
+  if (entry.domainName) parts.push(t('dhcp.summary.domain', { domain: entry.domainName }));
+  if (entry.nextServer || entry.bootFileName) parts.push(t('dhcp.summary.pxe'));
   return [...parts, ...summarizeCommonDhcpExtras(entry)];
 }
 
