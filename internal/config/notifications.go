@@ -79,29 +79,29 @@ func webhookURL(s string) bool {
 
 // validateChannels checks the notification channels' names, sources, ntfy servers and e-mail fields. The schema checks their kinds and
 // severities, and the save their secrets.
-func validateChannels(d *declaration, bad func(string, string)) {
+func validateChannels(d *declaration, bad func(path, key, msg string, params map[string]any)) {
 	seen := map[string]bool{}
 	for i, c := range d.Notifications.Channels {
 		p := fmt.Sprintf("/notifications/channels/%d", i)
 		if seen[c.ID] {
-			bad(p+"/id", "Duplicate object identity.")
+			bad(p+"/id", "config.object.duplicateId", "Duplicate object identity.", nil)
 		}
 		if invalidText(c.Name, true) {
-			bad(p+"/name", "Control or format characters are not allowed.")
+			bad(p+"/name", "config.object.controlOrFormat", "Control or format characters are not allowed.", nil)
 		}
 		if seen["name:"+c.Name] {
-			bad(p+"/name", "Name already exists in this collection.")
+			bad(p+"/name", "config.object.nameExists", "Name already exists in this collection.", nil)
 		}
 		seen[c.ID], seen["name:"+c.Name] = true, true
 		if c.Ntfy != nil && !ntfyServer(c.Ntfy.Server) {
-			bad(p+"/ntfy/server", "Expected an http or https URL of a server, with no query, fragment or credentials.")
+			bad(p+"/ntfy/server", "config.notifications.ntfyServerInvalid", "Expected an http or https URL of a server, with no query, fragment or credentials.", nil)
 		}
 		if c.Email != nil {
 			validateEmail(c.Email, p+"/email", bad)
 		}
 		for j, source := range c.Filter.Sources {
 			if invalidText(source, true) {
-				bad(fmt.Sprintf("%s/filter/sources/%d", p, j), "Control or format characters are not allowed.")
+				bad(fmt.Sprintf("%s/filter/sources/%d", p, j), "config.object.controlOrFormat", "Control or format characters are not allowed.", nil)
 			}
 		}
 	}
@@ -116,32 +116,32 @@ func ntfyServer(s string) bool {
 
 // validateEmail checks an e-mail channel's server and addresses. No field may hold a control character, so none can
 // add a header or an SMTP command.
-func validateEmail(m *email, p string, bad func(string, string)) {
+func validateEmail(m *email, p string, bad func(path, key, msg string, params map[string]any)) {
 	labels := strings.Split(m.Host, ".")
 	_, numeric := strconv.Atoi(labels[len(labels)-1])
 	if a, e := netip.ParseAddr(m.Host); (e != nil || a.Zone() != "") && (!searchDomain.MatchString(strings.ToLower(m.Host)) || numeric == nil) {
-		bad(p+"/host", "Expected a host name or an IP address, with no scheme, port or path.")
+		bad(p+"/host", "config.notifications.smtpHostInvalid", "Expected a host name or an IP address, with no scheme, port or path.", nil)
 	}
 	if invalidText(m.Username, true) {
-		bad(p+"/username", "Control or format characters are not allowed.")
+		bad(p+"/username", "config.object.controlOrFormat", "Control or format characters are not allowed.", nil)
 	}
 	switch {
 	case m.Username != "" && m.Password == nil:
-		bad(p+"/password", "A user name needs a password.")
+		bad(p+"/password", "config.notifications.passwordRequired", "A user name needs a password.", nil)
 	case m.Username == "" && m.Password != nil:
-		bad(p+"/username", "A password needs a user name.")
+		bad(p+"/username", "config.notifications.usernameRequired", "A password needs a user name.", nil)
 	}
 	if _, ok := emailAddress(m.From); !ok {
-		bad(p+"/from", "Expected one e-mail address, such as Andaru <alerts@example.com>.")
+		bad(p+"/from", "config.notifications.fromInvalid", "Expected one e-mail address, such as Andaru <alerts@example.com>.", nil)
 	}
 	seen := map[string]bool{}
 	for i, to := range m.To {
 		a, ok := emailAddress(to)
 		switch {
 		case !ok:
-			bad(fmt.Sprintf("%s/to/%d", p, i), "Expected one e-mail address, such as ops@example.com.")
+			bad(fmt.Sprintf("%s/to/%d", p, i), "config.notifications.toInvalid", "Expected one e-mail address, such as ops@example.com.", nil)
 		case seen[strings.ToLower(a)]:
-			bad(fmt.Sprintf("%s/to/%d", p, i), "Address already listed.")
+			bad(fmt.Sprintf("%s/to/%d", p, i), "config.notifications.toDuplicate", "Address already listed.", nil)
 		}
 		seen[strings.ToLower(a)] = true
 	}

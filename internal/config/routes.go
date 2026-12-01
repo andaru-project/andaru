@@ -64,9 +64,9 @@ func routeTupleKey(r *route) string {
 
 func validateRoutes(d *declaration) []FieldError {
 	var out []FieldError
-	bad := func(path, msg string) {
+	bad := func(path, key, msg string, params map[string]any) {
 		if len(out) < 100 {
-			out = append(out, FieldError{Path: path, Message: msg})
+			out = append(out, FieldError{Path: path, Message: msg, Key: key, Params: params})
 		}
 	}
 	seen := map[string]bool{}
@@ -74,44 +74,44 @@ func validateRoutes(d *declaration) []FieldError {
 		r := &d.Routes[i]
 		p := fmt.Sprintf("/routes/%d", i)
 		if seen[r.ID] {
-			bad(p+"/id", "Duplicate object identity.")
+			bad(p+"/id", "config.object.duplicateId", "Duplicate object identity.", nil)
 		}
 		if invalidText(r.Name, true) {
-			bad(p+"/name", "Control or format characters are not allowed.")
+			bad(p+"/name", "config.object.controlOrFormat", "Control or format characters are not allowed.", nil)
 		}
 		if seen["name:"+r.Name] {
-			bad(p+"/name", "Name already exists in this collection.")
+			bad(p+"/name", "config.object.nameExists", "Name already exists in this collection.", nil)
 		}
 		seen[r.ID], seen["name:"+r.Name] = true, true
 		if found, known := routeTargets[r.Target.Kind]; !known || !found(d, r.Target.ID) {
-			bad(p+"/target/id", "Expected an existing target of this kind.")
+			bad(p+"/target/id", "config.routes.targetMissing", "Expected an existing target of this kind.", nil)
 		}
 		dest, err := netip.ParsePrefix(r.Destination)
 		if err != nil || dest.Addr().Is4In6() {
-			bad(p+"/destination", "Expected an IPv4 or IPv6 prefix in CIDR notation.")
+			bad(p+"/destination", "config.object.cidrPrefix", "Expected an IPv4 or IPv6 prefix in CIDR notation.", nil)
 			continue
 		}
 		dest = dest.Masked()
 		if dest.Addr().IsLoopback() || dest.Addr().IsMulticast() {
-			bad(p+"/destination", "Loopback and multicast destinations cannot be routed.")
+			bad(p+"/destination", "config.routes.destinationScope", "Loopback and multicast destinations cannot be routed.", nil)
 		}
 		if r.Gateway != "" {
 			gw, err := netip.ParseAddr(r.Gateway)
 			switch {
 			case pointToPoint(r.Target.Kind):
-				bad(p+"/gateway", "A route through a point-to-point interface names no gateway.")
+				bad(p+"/gateway", "config.routes.gatewayPointToPoint", "A route through a point-to-point interface names no gateway.", nil)
 			case err != nil || gw.Zone() != "" || gw.Is4In6():
-				bad(p+"/gateway", "Expected an IPv4 or IPv6 address.")
+				bad(p+"/gateway", "config.routes.gatewayInvalid", "Expected an IPv4 or IPv6 address.", nil)
 			case gw.Is4() != dest.Addr().Is4():
-				bad(p+"/gateway", "Expected a gateway of the destination's address family.")
+				bad(p+"/gateway", "config.routes.gatewayFamily", "Expected a gateway of the destination's address family.", nil)
 			case !validUnicast(gw):
-				bad(p+"/gateway", "Expected a unicast gateway address.")
+				bad(p+"/gateway", "config.routes.gatewayUnicast", "Expected a unicast gateway address.", nil)
 			}
 		}
 		// One route per destination, target and metric: the kernel would refuse the second.
 		key := routeTupleKey(r)
 		if seen[key] {
-			bad(p+"/destination", "Another route has this destination, target and metric.")
+			bad(p+"/destination", "config.routes.duplicate", "Another route has this destination, target and metric.", nil)
 		}
 		seen[key] = true
 	}

@@ -62,10 +62,13 @@ func ownAddresses(d *declaration, id string) []netip.Prefix {
 // validateServices checks the DHCP and DNS sections against each other and the topology.
 func validateServices(d *declaration) []FieldError {
 	var out []FieldError
-	bad := func(path, msg string) {
+	add := func(e FieldError) {
 		if len(out) < 100 {
-			out = append(out, FieldError{Path: path, Message: msg})
+			out = append(out, e)
 		}
+	}
+	bad := func(path, key, msg string, params map[string]any) {
+		add(FieldError{Path: path, Message: msg, Key: key, Params: params})
 	}
 	served := map[string]bool{}
 	seen := map[string]bool{}
@@ -75,22 +78,22 @@ func validateServices(d *declaration) []FieldError {
 		e := &d.DHCP[i]
 		p := fmt.Sprintf("/dhcp/%d", i)
 		if seen[e.ID] {
-			bad(p+"/id", "Duplicate object identity.")
+			bad(p+"/id", "config.object.duplicateId", "Duplicate object identity.", nil)
 		}
 		if invalidText(e.Name, true) {
-			bad(p+"/name", "Control or format characters are not allowed.")
+			bad(p+"/name", "config.object.controlOrFormat", "Control or format characters are not allowed.", nil)
 		}
 		if seen["name:"+e.Name] {
-			bad(p+"/name", "Name already exists in this collection.")
+			bad(p+"/name", "config.object.nameExists", "Name already exists in this collection.", nil)
 		}
 		seen[e.ID], seen["name:"+e.Name] = true, true
 		own, ok := servedPrefix(d, e.Segment)
 		switch {
 		case !ok:
-			bad(p+"/segment", "Expected an existing segment with a static IPv4 address.")
+			bad(p+"/segment", "config.dhcp.segmentInvalid", "Expected an existing segment with a static IPv4 address.", nil)
 			continue
 		case served[e.Segment]:
-			bad(p+"/segment", "This segment is already served by another DHCP entry.")
+			bad(p+"/segment", "config.dhcp.segmentServed", "This segment is already served by another DHCP entry.", nil)
 		}
 		served[e.Segment] = true
 		subnet := own.Masked()
@@ -105,7 +108,7 @@ func validateServices(d *declaration) []FieldError {
 			return own.Bits() <= 30 && (host == 0 || host == 1<<(32-own.Bits())-1)
 		}
 		if e.LeaseTime != 0 && (e.LeaseTime < 300 || e.LeaseTime > 604800) {
-			bad(p+"/leaseTime", "Expected 300 to 604800 seconds.")
+			bad(p+"/leaseTime", "config.dhcp.leaseTimeRange", "Expected 300 to 604800 seconds.", nil)
 		}
 		var taken [][2]netip.Addr
 		for j, r := range e.Ranges {
@@ -114,64 +117,64 @@ func validateServices(d *declaration) []FieldError {
 			last, e2 := netip.ParseAddr(r.Last)
 			switch {
 			case e1 != nil || e2 != nil || !first.Is4() || !last.Is4():
-				bad(rp, "Expected two IPv4 addresses.")
+				bad(rp, "config.dhcp.rangeAddresses", "Expected two IPv4 addresses.", nil)
 			case last.Less(first):
-				bad(rp, "The first address comes after the last.")
+				bad(rp, "config.dhcp.rangeReversed", "The first address comes after the last.", nil)
 			case !subnet.Contains(first) || !subnet.Contains(last):
-				bad(rp, "The range must lie inside the segment's subnet.")
+				bad(rp, "config.dhcp.rangeOutsideSubnet", "The range must lie inside the segment's subnet.", nil)
 			case holdsOwn(first, last):
-				bad(rp, "The range holds one of the segment's own addresses.")
+				bad(rp, "config.dhcp.rangeHoldsOwn", "The range holds one of the segment's own addresses.", nil)
 			case edge(first) || edge(last):
-				bad(rp, "The range holds the subnet's network or broadcast address.")
+				bad(rp, "config.dhcp.rangeHoldsNetwork", "The range holds the subnet's network or broadcast address.", nil)
 			case slices.ContainsFunc(taken, func(t [2]netip.Addr) bool { return !last.Less(t[0]) && !t[1].Less(first) }):
-				bad(rp, "The range overlaps another range.")
+				bad(rp, "config.dhcp.rangeOverlaps", "The range overlaps another range.", nil)
 			default:
 				taken = append(taken, [2]netip.Addr{first, last})
 			}
 		}
 		for j, raw := range e.DNSServers {
 			if a, err := netip.ParseAddr(raw); err != nil || !a.Is4() {
-				bad(fmt.Sprintf("%s/dnsServers/%d", p, j), "Expected an IPv4 address.")
+				bad(fmt.Sprintf("%s/dnsServers/%d", p, j), "config.dhcp.dnsServerInvalid", "Expected an IPv4 address.", nil)
 			}
 		}
 		if e.Gateway != "" {
 			a, err := netip.ParseAddr(e.Gateway)
 			switch {
 			case err != nil || !a.Is4() || !subnet.Contains(a) || edge(a):
-				bad(p+"/gateway", "Expected a host IPv4 address inside the segment's subnet.")
+				bad(p+"/gateway", "config.dhcp.gatewayInvalid", "Expected a host IPv4 address inside the segment's subnet.", nil)
 			case slices.ContainsFunc(taken, func(t [2]netip.Addr) bool { return !a.Less(t[0]) && !t[1].Less(a) }):
-				bad(p+"/gateway", "The gateway address is inside a dynamic range.")
+				bad(p+"/gateway", "config.dhcp.gatewayInRange", "The gateway address is inside a dynamic range.", nil)
 			}
 		}
 		if e.DomainName != "" && !searchDomain.MatchString(e.DomainName) {
-			bad(p+"/domainName", "Invalid domain name.")
+			bad(p+"/domainName", "config.dhcp.domainNameInvalid", "Invalid domain name.", nil)
 		}
 		for j, name := range e.DomainSearch {
 			if !searchDomain.MatchString(name) {
-				bad(fmt.Sprintf("%s/domainSearch/%d", p, j), "Invalid search domain.")
+				bad(fmt.Sprintf("%s/domainSearch/%d", p, j), "config.dns.searchDomainInvalid", "Invalid search domain.", nil)
 			}
 		}
 		for j, raw := range e.NTPServers {
 			if a, err := netip.ParseAddr(raw); err != nil || !validV4ServerAddr(a) {
-				bad(fmt.Sprintf("%s/ntpServers/%d", p, j), "Expected a unicast IPv4 address.")
+				bad(fmt.Sprintf("%s/ntpServers/%d", p, j), "config.dhcp.unicastIPv4", "Expected a unicast IPv4 address.", nil)
 			}
 		}
 		if e.NextServer != "" {
 			if a, err := netip.ParseAddr(e.NextServer); err != nil || !validV4ServerAddr(a) {
-				bad(p+"/nextServer", "Expected a unicast IPv4 address.")
+				bad(p+"/nextServer", "config.dhcp.unicastIPv4", "Expected a unicast IPv4 address.", nil)
 			}
 		}
 		if e.BootFileName != "" && (len(e.BootFileName) > 127 || !printableASCII(e.BootFileName)) {
-			bad(p+"/bootFileName", "Expected up to 127 printable ASCII characters.")
+			bad(p+"/bootFileName", "config.dhcp.bootFileNameInvalid", "Expected up to 127 printable ASCII characters.", nil)
 		}
 		validateDHCPOptions(e.Options, false, p, bad)
 		macs, addresses := map[string]bool{}, map[netip.Addr]bool{}
 		for j, l := range e.StaticLeases {
 			lp := fmt.Sprintf("%s/staticLeases/%d", p, j)
 			if hw, err := net.ParseMAC(l.MAC); err != nil || len(hw) != 6 {
-				bad(lp+"/mac", "Expected a MAC address.")
+				bad(lp+"/mac", "config.dhcp.macInvalid", "Expected a MAC address.", nil)
 			} else if macs[hw.String()] {
-				bad(lp+"/mac", "This MAC address already has a static lease.")
+				bad(lp+"/mac", "config.dhcp.macTaken", "This MAC address already has a static lease.", nil)
 			} else {
 				macs[hw.String()] = true
 				e.StaticLeases[j].MAC = hw.String()
@@ -179,20 +182,20 @@ func validateServices(d *declaration) []FieldError {
 			a, err := netip.ParseAddr(l.Address)
 			switch {
 			case err != nil || !a.Is4() || !subnet.Contains(a):
-				bad(lp+"/address", "Expected an IPv4 address inside the segment's subnet.")
+				bad(lp+"/address", "config.dhcp.leaseAddressOutside", "Expected an IPv4 address inside the segment's subnet.", nil)
 			case holdsOwn(a, a):
-				bad(lp+"/address", "This is one of the segment's own addresses.")
+				bad(lp+"/address", "config.dhcp.leaseIsOwn", "This is one of the segment's own addresses.", nil)
 			case edge(a):
-				bad(lp+"/address", "This is the subnet's network or broadcast address.")
+				bad(lp+"/address", "config.dhcp.leaseIsNetwork", "This is the subnet's network or broadcast address.", nil)
 			case addresses[a]:
-				bad(lp+"/address", "This address already has a static lease.")
+				bad(lp+"/address", "config.dhcp.leaseAddressTaken", "This address already has a static lease.", nil)
 			default:
 				addresses[a] = true
 			}
 			if l.Hostname != "" && !dnsLabel.MatchString(l.Hostname) {
-				bad(lp+"/hostname", "Expected one name label: letters, digits and inner hyphens.")
+				bad(lp+"/hostname", "config.dhcp.hostnameInvalid", "Expected one name label: letters, digits and inner hyphens.", nil)
 			} else if name := strings.ToLower(l.Hostname); name != "" && names[name] {
-				bad(lp+"/hostname", "Another static lease already has this name.")
+				bad(lp+"/hostname", "config.dhcp.hostnameTaken", "Another static lease already has this name.", nil)
 			} else {
 				names[name] = true
 			}
@@ -200,7 +203,7 @@ func validateServices(d *declaration) []FieldError {
 	}
 
 	validateDHCP6(d, bad)
-	validateVirtual(d, bad)
+	validateVirtual(d, bad, add)
 	validateChannels(d, bad)
 
 	s := d.DNS
@@ -210,14 +213,14 @@ func validateServices(d *declaration) []FieldError {
 	// The host's servers live in one place: the service's upstreams.
 	for i, seg := range d.Segments {
 		if seg.Addressing.DNS != nil {
-			bad(fmt.Sprintf("/segments/%d/addressing/dns", i), "The DNS service is declared: move these servers to its upstreams.")
+			bad(fmt.Sprintf("/segments/%d/addressing/dns", i), "config.dns.segmentServersMove", "The DNS service is declared: move these servers to its upstreams.", nil)
 		}
 	}
 	switch {
 	case s.Mode == "forward" && len(s.Upstreams) == 0:
-		bad("/dns/upstreams", "Forwarding needs at least one upstream.")
+		bad("/dns/upstreams", "config.dns.forwardingNeedsUpstream", "Forwarding needs at least one upstream.", nil)
 	case s.Mode == "recursive" && len(s.Upstreams) > 0:
-		bad("/dns/upstreams", "A recursive resolver asks no upstream.")
+		bad("/dns/upstreams", "config.dns.recursiveNoUpstream", "A recursive resolver asks no upstream.", nil)
 	}
 	for j, u := range s.Upstreams {
 		up := fmt.Sprintf("/dns/upstreams/%d", j)
@@ -233,36 +236,36 @@ func validateServices(d *declaration) []FieldError {
 		}
 		// A zone could carry any text into the rendered file, and an upstream needs none.
 		if err != nil || a.Zone() != "" {
-			bad(up+"/address", "Expected an IP address, optionally with a port.")
+			bad(up+"/address", "config.dns.upstreamAddressInvalid", "Expected an IP address, optionally with a port.", nil)
 		} else if port == 53 && resolvedListens(a.Unmap()) {
-			bad(up+"/address", "systemd-resolved's stub listens on this address and, with dns declared, forwards to the DNS service; it would loop.")
+			bad(up+"/address", "config.dns.upstreamResolvedLoop", "systemd-resolved's stub listens on this address and, with dns declared, forwards to the DNS service; it would loop.", nil)
 		} else if port == 53 && listensOn(d, a.Unmap()) {
-			bad(up+"/address", "The DNS service itself listens on this address; it would ask itself.")
+			bad(up+"/address", "config.dns.upstreamSelf", "The DNS service itself listens on this address; it would ask itself.", nil)
 		}
 		if u.Protocol == "dot" && !searchDomain.MatchString(u.TLSName) {
-			bad(up+"/tlsName", "DNS over TLS needs the name the upstream's certificate carries.")
+			bad(up+"/tlsName", "config.dns.tlsNameRequired", "DNS over TLS needs the name the upstream's certificate carries.", nil)
 		}
 		// Encryption is set for the whole forward zone, not per upstream.
 		if j > 0 && u.Protocol != s.Upstreams[0].Protocol {
-			bad("/dns/upstreams", "All upstreams must use the same protocol.")
+			bad("/dns/upstreams", "config.dns.upstreamProtocolMixed", "All upstreams must use the same protocol.", nil)
 		}
 	}
 	for j, id := range s.Segments {
 		if slices.Contains(s.Segments[:j], id) {
-			bad(fmt.Sprintf("/dns/segments/%d", j), "This segment is listed twice.")
+			bad(fmt.Sprintf("/dns/segments/%d", j), "config.object.segmentListedTwice", "This segment is listed twice.", nil)
 		} else if _, ok := servedPrefix(d, id); !ok {
 			if _, ok := servedV6(d, id); !ok {
-				bad(fmt.Sprintf("/dns/segments/%d", j), "Expected an existing segment with a static IPv4 or IPv6 address.")
+				bad(fmt.Sprintf("/dns/segments/%d", j), "config.dns.segmentInvalid", "Expected an existing segment with a static IPv4 or IPv6 address.", nil)
 			}
 		}
 	}
 	// A name label (up to 63 characters) and a dot go in front of it, within DNS's 253.
 	if s.LocalDomain != "" && (!searchDomain.MatchString(s.LocalDomain) || len(s.LocalDomain) > 253-64) {
-		bad("/dns/localDomain", "Invalid domain name, or too long to hold a name in front of it (189 characters at most).")
+		bad("/dns/localDomain", "config.dns.localDomainInvalid", "Invalid domain name, or too long to hold a name in front of it (189 characters at most).", nil)
 	}
 	for j, name := range s.SearchDomains {
 		if !searchDomain.MatchString(name) {
-			bad(fmt.Sprintf("/dns/searchDomains/%d", j), "Invalid search domain.")
+			bad(fmt.Sprintf("/dns/searchDomains/%d", j), "config.dns.searchDomainInvalid", "Invalid search domain.", nil)
 		}
 	}
 	return out
@@ -283,7 +286,7 @@ func servedV6Static(d *declaration, id string) (netip.Prefix, bool) {
 }
 
 // validateDHCP6 checks the DHCPv6 entries. Names are unique per family: one device may carry its name in both.
-func validateDHCP6(d *declaration, bad func(string, string)) {
+func validateDHCP6(d *declaration, bad func(path, key, msg string, params map[string]any)) {
 	served := map[string]bool{}
 	seen := map[string]bool{}
 	names := map[string]bool{}
@@ -300,18 +303,18 @@ func validateDHCP6(d *declaration, bad func(string, string)) {
 	for i, e := range d.DHCP6 {
 		p := fmt.Sprintf("/dhcp6/%d", i)
 		if seen[e.ID] {
-			bad(p+"/id", "Duplicate object identity.")
+			bad(p+"/id", "config.object.duplicateId", "Duplicate object identity.", nil)
 		}
 		if invalidText(e.Name, true) {
-			bad(p+"/name", "Control or format characters are not allowed.")
+			bad(p+"/name", "config.object.controlOrFormat", "Control or format characters are not allowed.", nil)
 		}
 		if seen["name:"+e.Name] {
-			bad(p+"/name", "Name already exists in this collection.")
+			bad(p+"/name", "config.object.nameExists", "Name already exists in this collection.", nil)
 		}
 		seen[e.ID], seen["name:"+e.Name] = true, true
 		if wan, ok := delegatedFrom(d, e.Segment); ok {
 			if served[e.Segment] {
-				bad(p+"/segment", "This segment is already served by another DHCPv6 entry.")
+				bad(p+"/segment", "config.dhcp6.segmentServed", "This segment is already served by another DHCPv6 entry.", nil)
 			}
 			served[e.Segment] = true
 			validateDelegatedDHCP6(d, wan, e, p, names, wanPools, bad)
@@ -320,10 +323,10 @@ func validateDHCP6(d *declaration, bad func(string, string)) {
 		subnet, ok := servedV6Static(d, e.Segment)
 		switch {
 		case !ok:
-			bad(p+"/segment", "Expected an existing segment with a static IPv6 /64.")
+			bad(p+"/segment", "config.dhcp6.segmentInvalid", "Expected an existing segment with a static IPv6 /64.", nil)
 			continue
 		case served[e.Segment]:
-			bad(p+"/segment", "This segment is already served by another DHCPv6 entry.")
+			bad(p+"/segment", "config.dhcp6.segmentServed", "This segment is already served by another DHCPv6 entry.", nil)
 		}
 		served[e.Segment] = true
 		mine := slices.DeleteFunc(slices.Clone(own), func(o netip.Prefix) bool { return !subnet.Contains(o.Addr()) })
@@ -331,7 +334,7 @@ func validateDHCP6(d *declaration, bad func(string, string)) {
 			return slices.ContainsFunc(mine, func(o netip.Prefix) bool { return !o.Addr().Less(first) && !last.Less(o.Addr()) })
 		}
 		if e.LeaseTime != 0 && (e.LeaseTime < 300 || e.LeaseTime > 604800) {
-			bad(p+"/leaseTime", "Expected 300 to 604800 seconds.")
+			bad(p+"/leaseTime", "config.dhcp.leaseTimeRange", "Expected 300 to 604800 seconds.", nil)
 		}
 		var taken [][2]netip.Addr
 		for j, r := range e.Ranges {
@@ -340,22 +343,22 @@ func validateDHCP6(d *declaration, bad func(string, string)) {
 			last, e2 := netip.ParseAddr(r.Last)
 			switch {
 			case e1 != nil || e2 != nil || !first.Is6() || !last.Is6() || first.Is4In6() || last.Is4In6() || first.Zone() != "" || last.Zone() != "":
-				bad(rp, "Expected two IPv6 addresses.")
+				bad(rp, "config.dhcp6.rangeAddresses", "Expected two IPv6 addresses.", nil)
 			case last.Less(first):
-				bad(rp, "The first address comes after the last.")
+				bad(rp, "config.dhcp.rangeReversed", "The first address comes after the last.", nil)
 			case !subnet.Contains(first) || !subnet.Contains(last):
-				bad(rp, "The range must lie inside the segment's /64.")
+				bad(rp, "config.dhcp6.rangeOutsideSubnet", "The range must lie inside the segment's /64.", nil)
 			case holdsOwn(first, last):
-				bad(rp, "The range holds one of the segment's own addresses.")
+				bad(rp, "config.dhcp.rangeHoldsOwn", "The range holds one of the segment's own addresses.", nil)
 			case slices.ContainsFunc(taken, func(t [2]netip.Addr) bool { return !last.Less(t[0]) && !t[1].Less(first) }):
-				bad(rp, "The range overlaps another range.")
+				bad(rp, "config.dhcp.rangeOverlaps", "The range overlaps another range.", nil)
 			default:
 				taken = append(taken, [2]netip.Addr{first, last})
 			}
 		}
 		for j, raw := range e.DNSServers {
 			if a, err := netip.ParseAddr(raw); err != nil || !a.Is6() || a.Is4In6() || a.Zone() != "" || a.IsLinkLocalUnicast() || !validUnicast(a) {
-				bad(fmt.Sprintf("%s/dnsServers/%d", p, j), "Expected a unicast IPv6 address that is not link-local.")
+				bad(fmt.Sprintf("%s/dnsServers/%d", p, j), "config.dhcp6.unicastNotLinkLocal", "Expected a unicast IPv6 address that is not link-local.", nil)
 			}
 		}
 		validateDHCP6Options(e.DomainSearch, e.NTPServers, e.Options, p, bad)
@@ -363,36 +366,36 @@ func validateDHCP6(d *declaration, bad func(string, string)) {
 		if pd := e.PrefixDelegation; pd != nil {
 			pp := p + "/prefixDelegation"
 			if pd.SubnetID != "" || pd.Length != 0 {
-				bad(pp, "A static segment's pool is a literal prefix: set prefix, not subnetId and length.")
+				bad(pp, "config.dhcp6.poolLiteralPrefix", "A static segment's pool is a literal prefix: set prefix, not subnetId and length.", nil)
 			}
 			v, err := netip.ParsePrefix(pd.Prefix)
 			switch {
 			case err != nil || !v.Addr().Is6() || v.Addr().Is4In6() || v != v.Masked() || v.Addr().IsLinkLocalUnicast():
-				bad(pp+"/prefix", "Expected an IPv6 prefix with its host bits zero.")
+				bad(pp+"/prefix", "config.dhcp6.poolPrefixInvalid", "Expected an IPv6 prefix with its host bits zero.", nil)
 			case !(netip.MustParsePrefix("fc00::/7").Contains(v.Addr()) && v.Bits() >= 16 || netip.MustParsePrefix("2000::/3").Contains(v.Addr()) && v.Bits() >= 32):
 				// The pool's unreachable route covers it all, so a wide or foreign pool blackholes real destinations.
-				bad(pp+"/prefix", "Expected a unique local prefix of /16 or longer, or a global unicast prefix of /32 or longer.")
+				bad(pp+"/prefix", "config.dhcp6.poolPrefixScope", "Expected a unique local prefix of /16 or longer, or a global unicast prefix of /32 or longer.", nil)
 			case slices.ContainsFunc(own, func(o netip.Prefix) bool { return o.Overlaps(v) }):
-				bad(pp+"/prefix", "The pool overlaps a segment's addresses.")
+				bad(pp+"/prefix", "config.dhcp6.poolOverlapsSegment", "The pool overlaps a segment's addresses.", nil)
 			case slices.ContainsFunc(d.VirtualAddresses, func(o virtualAddress) bool { x, ok := vipPrefix(o); return ok && o.held() && !x.IsSingleIP() && x.Overlaps(v) }):
 				// The held block's local route would take the delegated prefixes' traffic. Blocks only, a new form: a
 				// saved single address inside a pool must still load.
-				bad(pp+"/prefix", "The pool holds a virtual address.")
+				bad(pp+"/prefix", "config.dhcp6.poolHoldsVirtual", "The pool holds a virtual address.", nil)
 			case slices.ContainsFunc(pools, v.Overlaps):
-				bad(pp+"/prefix", "The pool overlaps another DHCPv6 entry's pool.")
+				bad(pp+"/prefix", "config.dhcp6.poolOverlapsPool", "The pool overlaps another DHCPv6 entry's pool.", nil)
 			default:
 				pool = v
 				pools = append(pools, v)
 			}
 			if pd.DelegatedLength < 48 || pd.DelegatedLength > 64 || pool.IsValid() && pd.DelegatedLength <= pool.Bits() {
-				bad(pp+"/delegatedLength", "Expected 48 to 64, longer than the pool's prefix.")
+				bad(pp+"/delegatedLength", "config.dhcp6.delegatedLengthRange", "Expected 48 to 64, longer than the pool's prefix.", nil)
 			}
 			if pd.ExcludedPrefix != "" {
 				// Kea applies it at the same place in every delegated prefix, so it is written inside the first one.
 				x, err := netip.ParsePrefix(pd.ExcludedPrefix)
 				first := netip.PrefixFrom(pool.Addr(), pd.DelegatedLength)
 				if err != nil || !pool.IsValid() || !first.Contains(x.Addr()) || x.Bits() <= pd.DelegatedLength || x != x.Masked() {
-					bad(pp+"/excludedPrefix", "Expected a prefix inside the pool's first delegated prefix, longer than the delegated length.")
+					bad(pp+"/excludedPrefix", "config.dhcp6.excludedPrefixInvalid", "Expected a prefix inside the pool's first delegated prefix, longer than the delegated length.", nil)
 				}
 			}
 		}
@@ -402,30 +405,30 @@ func validateDHCP6(d *declaration, bad func(string, string)) {
 			duid := strings.ToLower(l.DUID)
 			switch {
 			case !validDUID(duid):
-				bad(lp+"/duid", "Expected a DUID of type 1 to 4 with the length its type needs (RFC 8415).")
+				bad(lp+"/duid", "config.dhcp6.duidInvalid", "Expected a DUID of type 1 to 4 with the length its type needs (RFC 8415).", nil)
 			case duids[duid]:
-				bad(lp+"/duid", "This DUID already has a static lease.")
+				bad(lp+"/duid", "config.dhcp6.duidTaken", "This DUID already has a static lease.", nil)
 			default:
 				duids[duid] = true
 				e.StaticLeases[j].DUID = duid
 			}
 			if l.PrefixID != "" {
-				bad(lp+"/prefixId", "A static segment's static lease names its prefix: set prefix.")
+				bad(lp+"/prefixId", "config.dhcp6.leasePrefixRequired", "A static segment's static lease names its prefix: set prefix.", nil)
 			}
 			if l.Address == "" && l.Prefix == "" {
-				bad(lp, "Expected an address, a prefix or both.")
+				bad(lp, "config.dhcp6.leaseEmpty", "Expected an address, a prefix or both.", nil)
 			}
 			if l.Address != "" {
 				a, err := netip.ParseAddr(l.Address)
 				switch {
 				case err != nil || !a.Is6() || a.Is4In6() || a.Zone() != "" || !subnet.Contains(a):
-					bad(lp+"/address", "Expected an IPv6 address inside the segment's /64.")
+					bad(lp+"/address", "config.dhcp6.leaseAddressOutside", "Expected an IPv6 address inside the segment's /64.", nil)
 				case holdsOwn(a, a):
-					bad(lp+"/address", "This is one of the segment's own addresses.")
+					bad(lp+"/address", "config.dhcp.leaseIsOwn", "This is one of the segment's own addresses.", nil)
 				case slices.ContainsFunc(taken, func(t [2]netip.Addr) bool { return !a.Less(t[0]) && !t[1].Less(a) }):
-					bad(lp+"/address", "This address is inside a range; reserve one outside them.")
+					bad(lp+"/address", "config.dhcp6.leaseInRange", "This address is inside a range; reserve one outside them.", nil)
 				case addresses[a]:
-					bad(lp+"/address", "This address already has a static lease.")
+					bad(lp+"/address", "config.dhcp.leaseAddressTaken", "This address already has a static lease.", nil)
 				default:
 					addresses[a] = true
 				}
@@ -434,19 +437,19 @@ func validateDHCP6(d *declaration, bad func(string, string)) {
 				v, err := netip.ParsePrefix(l.Prefix)
 				switch {
 				case err != nil || !pool.IsValid() || !pool.Contains(v.Addr()) || v != v.Masked():
-					bad(lp+"/prefix", "Expected a prefix inside the entry's delegation pool.")
+					bad(lp+"/prefix", "config.dhcp6.leasePrefixOutsidePool", "Expected a prefix inside the entry's delegation pool.", nil)
 				case v.Bits() != e.PrefixDelegation.DelegatedLength:
-					bad(lp+"/prefix", "Expected a prefix of the pool's delegated length.")
+					bad(lp+"/prefix", "config.dhcp6.leasePrefixLength", "Expected a prefix of the pool's delegated length.", nil)
 				case prefixes[v]:
-					bad(lp+"/prefix", "This prefix already has a static lease.")
+					bad(lp+"/prefix", "config.dhcp6.leasePrefixTaken", "This prefix already has a static lease.", nil)
 				default:
 					prefixes[v] = true
 				}
 			}
 			if l.Hostname != "" && !dnsLabel.MatchString(l.Hostname) {
-				bad(lp+"/hostname", "Expected one name label: letters, digits and inner hyphens.")
+				bad(lp+"/hostname", "config.dhcp.hostnameInvalid", "Expected one name label: letters, digits and inner hyphens.", nil)
 			} else if name := strings.ToLower(l.Hostname); name != "" && names[name] {
-				bad(lp+"/hostname", "Another DHCPv6 static lease already has this name.")
+				bad(lp+"/hostname", "config.dhcp6.hostnameTaken", "Another DHCPv6 static lease already has this name.", nil)
 			} else {
 				names[name] = true
 			}
@@ -495,15 +498,15 @@ func printableASCII(s string) bool {
 	return true
 }
 
-func validateDHCP6Options(domainSearch, ntpServers []string, options []dhcpOption, p string, bad func(string, string)) {
+func validateDHCP6Options(domainSearch, ntpServers []string, options []dhcpOption, p string, bad func(path, key, msg string, params map[string]any)) {
 	for j, name := range domainSearch {
 		if !searchDomain.MatchString(name) {
-			bad(fmt.Sprintf("%s/domainSearch/%d", p, j), "Invalid search domain.")
+			bad(fmt.Sprintf("%s/domainSearch/%d", p, j), "config.dns.searchDomainInvalid", "Invalid search domain.", nil)
 		}
 	}
 	for j, raw := range ntpServers {
 		if a, err := netip.ParseAddr(raw); err != nil || !a.Is6() || a.Is4In6() || a.Zone() != "" || a.IsLinkLocalUnicast() || !validUnicast(a) {
-			bad(fmt.Sprintf("%s/ntpServers/%d", p, j), "Expected a unicast IPv6 address that is not link-local.")
+			bad(fmt.Sprintf("%s/ntpServers/%d", p, j), "config.dhcp6.unicastNotLinkLocal", "Expected a unicast IPv6 address that is not link-local.", nil)
 		}
 	}
 	validateDHCPOptions(options, true, p, bad)
@@ -516,7 +519,7 @@ var (
 
 var uintOptionBits = map[string]int{"uint8": 8, "uint16": 16, "uint32": 32}
 
-func validateDHCPOptions(options []dhcpOption, v6 bool, p string, bad func(string, string)) {
+func validateDHCPOptions(options []dhcpOption, v6 bool, p string, bad func(path, key, msg string, params map[string]any)) {
 	seen := map[int]bool{}
 	maxCode := 254
 	reserved := reservedDHCP4Codes
@@ -528,18 +531,18 @@ func validateDHCPOptions(options []dhcpOption, v6 bool, p string, bad func(strin
 		op := fmt.Sprintf("%s/options/%d", p, j)
 		switch {
 		case opt.Code < 1 || opt.Code > maxCode:
-			bad(op+"/code", fmt.Sprintf("Expected an option code between 1 and %d.", maxCode))
+			bad(op+"/code", "config.dhcpOption.codeRange", fmt.Sprintf("Expected an option code between 1 and %d.", maxCode), map[string]any{"max": maxCode})
 		case slices.Contains(reserved, opt.Code):
-			bad(op+"/code", "This option code is managed by Andaru or reserved by the DHCP protocol.")
+			bad(op+"/code", "config.dhcpOption.codeReserved", "This option code is managed by Andaru or reserved by the DHCP protocol.", nil)
 		case seen[opt.Code]:
-			bad(op+"/code", "This option code is already declared on this entry.")
+			bad(op+"/code", "config.dhcpOption.codeDuplicate", "This option code is already declared on this entry.", nil)
 		default:
 			seen[opt.Code] = true
 		}
 		switch opt.Type {
 		case "string":
 			if opt.Data == "" || invalidText(opt.Data, true) || len(opt.Data) > 255 {
-				bad(op+"/data", "Expected text up to 255 bytes without control characters.")
+				bad(op+"/data", "config.dhcpOption.textInvalid", "Expected text up to 255 bytes without control characters.", nil)
 			}
 		case "ip":
 			parts := strings.Split(opt.Data, ",")
@@ -557,25 +560,25 @@ func validateDHCPOptions(options []dhcpOption, v6 bool, p string, bad func(strin
 			}
 			if !ok {
 				if v6 {
-					bad(op+"/data", "Expected one or more IPv6 addresses separated by commas (at most 15).")
+					bad(op+"/data", "config.dhcpOption.ipv6ListInvalid", "Expected one or more IPv6 addresses separated by commas (at most 15).", nil)
 				} else {
-					bad(op+"/data", "Expected one or more IPv4 addresses separated by commas (at most 63).")
+					bad(op+"/data", "config.dhcpOption.ipv4ListInvalid", "Expected one or more IPv4 addresses separated by commas (at most 63).", nil)
 				}
 			}
 		case "uint8", "uint16", "uint32":
 			bits := uintOptionBits[opt.Type]
 			if _, err := strconv.ParseUint(opt.Data, 10, bits); err != nil {
-				bad(op+"/data", fmt.Sprintf("Expected an integer from 0 to %d.", uint64(1)<<bits-1))
+				bad(op+"/data", "config.dhcpOption.integerRange", fmt.Sprintf("Expected an integer from 0 to %d.", uint64(1)<<bits-1), map[string]any{"max": uint64(1)<<bits - 1})
 			}
 		case "boolean":
 			if opt.Data != "true" && opt.Data != "false" {
-				bad(op+"/data", "Expected true or false.")
+				bad(op+"/data", "config.dhcpOption.booleanInvalid", "Expected true or false.", nil)
 			}
 		case "hex":
 			if !dhcpHexPlain.MatchString(opt.Data) && !dhcpHexColon.MatchString(opt.Data) {
-				bad(op+"/data", "Expected an even number of hexadecimal digits, optionally separated by colons.")
+				bad(op+"/data", "config.dhcpOption.hexInvalid", "Expected an even number of hexadecimal digits, optionally separated by colons.", nil)
 			} else if clean := strings.ReplaceAll(opt.Data, ":", ""); len(clean)/2 > 255 {
-				bad(op+"/data", "Expected at most 255 bytes of hexadecimal data.")
+				bad(op+"/data", "config.dhcpOption.hexTooLong", "Expected at most 255 bytes of hexadecimal data.", nil)
 			}
 		}
 	}

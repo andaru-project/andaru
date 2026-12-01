@@ -216,20 +216,20 @@ func httpsURL(s string) bool {
 // other order may name, and its HTTP-01 segments. A wildcard domain is proved only by DNS-01.
 func validateACME(d *declaration) []FieldError {
 	var out []FieldError
-	bad := func(path, msg string) {
+	bad := func(path, key, msg string, params map[string]any) {
 		if len(out) < 100 {
-			out = append(out, FieldError{Path: path, Message: msg})
+			out = append(out, FieldError{Path: path, Message: msg, Key: key, Params: params})
 		}
 	}
 	unique := func(p, id, name string, seen map[string]bool) {
 		if seen[id] {
-			bad(p+"/id", "Duplicate object identity.")
+			bad(p+"/id", "config.object.duplicateId", "Duplicate object identity.", nil)
 		}
 		if invalidText(name, true) {
-			bad(p+"/name", "Control or format characters are not allowed.")
+			bad(p+"/name", "config.object.controlOrFormat", "Control or format characters are not allowed.", nil)
 		}
 		if seen["name:"+name] {
-			bad(p+"/name", "Name already exists in this collection.")
+			bad(p+"/name", "config.object.nameExists", "Name already exists in this collection.", nil)
 		}
 		seen[id], seen["name:"+name] = true, true
 	}
@@ -238,13 +238,13 @@ func validateACME(d *declaration) []FieldError {
 		p := fmt.Sprintf("/acme/accounts/%d", i)
 		unique(p, a.ID, a.Name, accounts)
 		if !httpsURL(a.DirectoryURL) {
-			bad(p+"/directoryUrl", "Expected an https URL with a host.")
+			bad(p+"/directoryUrl", "config.acme.httpsUrl", "Expected an https URL with a host.", nil)
 		}
 		if (a.EABKeyID == "") != (a.EABHMACRef == nil) {
-			bad(p+"/eabKeyId", "An external account binding needs both its key ID and its HMAC key.")
+			bad(p+"/eabKeyId", "config.acme.eabIncomplete", "An external account binding needs both its key ID and its HMAC key.", nil)
 		}
 		if a.AccountKeyRef == nil {
-			bad(p+"/accountKeyRef", "An account key is required.")
+			bad(p+"/accountKeyRef", "config.acme.accountKeyRequired", "An account key is required.", nil)
 		}
 	}
 	certs := certificateIndex(d)
@@ -257,14 +257,14 @@ func validateACME(d *declaration) []FieldError {
 		p := fmt.Sprintf("/acme/orders/%d", i)
 		unique(p, o.ID, o.Name, orders)
 		if !accounts[o.AccountID] {
-			bad(p+"/accountId", "Expected an ACME account of this configuration.")
+			bad(p+"/accountId", "config.acme.accountUnknown", "Expected an ACME account of this configuration.", nil)
 		}
 		if o.CertificateID != "" {
 			if certs[o.CertificateID] == nil {
-				bad(p+"/certificateId", "Expected a certificate of this configuration.")
+				bad(p+"/certificateId", "config.object.certificateUnknown", "Expected a certificate of this configuration.", nil)
 			}
 			if other, taken := bound[o.CertificateID]; taken {
-				bad(p+"/certificateId", "The certificate is already renewed by order "+other+".")
+				bad(p+"/certificateId", "config.acme.certificateRenewed", "The certificate is already renewed by order "+other+".", map[string]any{"order": other})
 			}
 			bound[o.CertificateID] = o.ID
 		}
@@ -273,11 +273,11 @@ func validateACME(d *declaration) []FieldError {
 			dp := fmt.Sprintf("%s/domains/%d", p, j)
 			switch {
 			case len(name) > 253 || !acmeDomain.MatchString(name):
-				bad(dp, "Expected a lowercase DNS name, or a wildcard *. and one.")
+				bad(dp, "config.acme.domainInvalid", "Expected a lowercase DNS name, or a wildcard *. and one.", nil)
 			case seen[name]:
-				bad(dp, "Duplicate domain.")
+				bad(dp, "config.acme.domainDuplicate", "Duplicate domain.", nil)
 			case strings.HasPrefix(name, "*.") && o.Challenge.Type != "dns-01":
-				bad(dp, "A wildcard domain can only be proved with the dns-01 challenge.")
+				bad(dp, "config.acme.wildcardNeedsDns01", "A wildcard domain can only be proved with the dns-01 challenge.", nil)
 			}
 			seen[name] = true
 		}
@@ -285,17 +285,17 @@ func validateACME(d *declaration) []FieldError {
 		switch c.Type {
 		case "http-01":
 			if c.HTTP01 == nil || c.DNS01 != nil {
-				bad(p+"/challenge", "The http-01 challenge needs http01, and no dns01.")
+				bad(p+"/challenge", "config.acme.http01Settings", "The http-01 challenge needs http01, and no dns01.", nil)
 				break
 			}
 			for j, s := range c.HTTP01.ListenSegments {
 				if !segments[s] {
-					bad(fmt.Sprintf("%s/challenge/http01/listenSegments/%d", p, j), "Expected a segment of this configuration.")
+					bad(fmt.Sprintf("%s/challenge/http01/listenSegments/%d", p, j), "config.object.segmentUnknown", "Expected a segment of this configuration.", nil)
 				}
 			}
 		case "dns-01":
 			if c.DNS01 == nil || c.HTTP01 != nil {
-				bad(p+"/challenge", "The dns-01 challenge needs dns01, and no http01.")
+				bad(p+"/challenge", "config.acme.dns01Settings", "The dns-01 challenge needs dns01, and no http01.", nil)
 				break
 			}
 			validateDNS01(p+"/challenge/dns01", c.DNS01, bad)
@@ -304,18 +304,18 @@ func validateACME(d *declaration) []FieldError {
 	return out
 }
 
-func validateDNS01(p string, d *acmeDNS01, bad func(path, msg string)) {
+func validateDNS01(p string, d *acmeDNS01, bad func(path, key, msg string, params map[string]any)) {
 	present := map[string]bool{"cloudflare": d.Cloudflare != nil, "hetzner": d.Hetzner != nil, "digitalocean": d.DigitalOcean != nil,
 		"porkbun": d.Porkbun != nil, "acme-dns": d.ACMEDNS != nil, "webhook": d.Webhook != nil}
 	for provider, has := range present {
 		if has != (provider == d.Provider) {
-			bad(p, fmt.Sprintf("Expected the settings of provider %s, and of no other.", d.Provider))
+			bad(p, "config.acme.providerSettings", fmt.Sprintf("Expected the settings of provider %s, and of no other.", d.Provider), map[string]any{"provider": d.Provider})
 			return
 		}
 	}
 	missing := func(field string, ref *secretReference) {
 		if ref == nil {
-			bad(p+"/"+acmeDNSFields[d.Provider].object+"/"+field, "This secret is required.")
+			bad(p+"/"+acmeDNSFields[d.Provider].object+"/"+field, "config.acme.secretRequired", "This secret is required.", nil)
 		}
 	}
 	switch d.Provider {
@@ -328,14 +328,14 @@ func validateDNS01(p string, d *acmeDNS01, bad func(path, msg string)) {
 	case "acme-dns":
 		missing("passwordRef", d.ACMEDNS.PasswordRef)
 		if !httpsURL(d.ACMEDNS.ServerURL) {
-			bad(p+"/acmeDns/serverUrl", "Expected an https URL with a host.")
+			bad(p+"/acmeDns/serverUrl", "config.acme.httpsUrl", "Expected an https URL with a host.", nil)
 		}
 		if f := d.ACMEDNS.FullDomain; f != "" && (strings.HasPrefix(f, "*.") || !acmeDomain.MatchString(f)) {
-			bad(p+"/acmeDns/fullDomain", "Expected a lowercase DNS name.")
+			bad(p+"/acmeDns/fullDomain", "config.acme.fullDomainInvalid", "Expected a lowercase DNS name.", nil)
 		}
 	case "webhook":
 		if !httpsURL(d.Webhook.URL) {
-			bad(p+"/webhook/url", "Expected an https URL with a host.")
+			bad(p+"/webhook/url", "config.acme.httpsUrl", "Expected an https URL with a host.", nil)
 		}
 	}
 }
