@@ -158,6 +158,23 @@ func TestRenderAddonScriptFindings(t *testing.T) {
 			}
 		})
 	}
+	// The UI gets the message's key resolved nowhere: its text in every locale the add-on ships, and the arguments.
+	keyed := scriptFixture(t, func(string, addonscript.Request) (addonscript.Answer, error) {
+		return addonscript.Answer{Errors: []addonscript.FieldError{{Path: "/site", Message: "messages.unknownSite", Args: map[string]string{"site": "x"}}}}, nil
+	})
+	found := false
+	for _, f := range keyed.Findings {
+		if f.Code == "ADDON_SCRIPT_ERROR" {
+			found = true
+			want := map[string]any{"detail": "No site x.", "texts": map[string]string{"en": "No site {site}."}, "args": map[string]string{"site": "x"}}
+			if f.Message != "No site x." || !reflect.DeepEqual(f.Params, want) {
+				t.Fatalf("finding = %+v", f)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("no script message in %+v", keyed.Findings)
+	}
 	// Messages that resolve past the answer's own bound fail the script.
 	many := make([]addonscript.FieldError, 300)
 	for i := range many {

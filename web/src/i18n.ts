@@ -66,11 +66,48 @@ function own(catalog: Record<string, string> | undefined, key: string): string |
   return catalog && Object.hasOwn(catalog, key) ? catalog[key] : undefined;
 }
 
+/** EngineParam is a value of an engine message; an add-on's message brings its texts and arguments as maps. */
+export type EngineParam = string | number | boolean | Record<string, string>;
+
 /** EngineMessage is a message the engine sends: its English, and the catalog key and values to show it in the locale. */
 export interface EngineMessage {
   message: string;
   key?: string;
-  params?: Record<string, string | number | boolean>;
+  params?: Record<string, EngineParam>;
+}
+
+/** AddonCatalogs are an add-on's i18n/<locale>.json files, by locale, as the engine ships them beside its texts. */
+export type AddonCatalogs = Record<string, Record<string, string>>;
+
+// inLocale is the text of the shipped locale closest to the page's (its tag, else its base language), else English.
+function inLocale(texts: Record<string, string>): string | undefined {
+  return own(texts, pickLocale(null, [locale], Object.keys(texts))) ?? own(texts, 'en');
+}
+
+// fill is text with each {name} replaced by its argument, or undefined when an argument it names is missing.
+function fill(text: string, args: Record<string, string>): string | undefined {
+  if ([...text.matchAll(placeholder)].some(([, name]) => !Object.hasOwn(args, name))) return undefined;
+  return text.replace(placeholder, (_, name: string) => args[name]);
+}
+
+const isMap = (v: unknown): v is Record<string, string> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * addonTexts is value with every add-on text in it, {"i18n": key}, in the page's language: from the nearest i18n
+ * catalogs the engine shipped beside it (an object's own i18n, else its parent's), else English, else the key itself.
+ * Only the engine checks the keys, when the catalog loads: the compiler cannot know an add-on's.
+ */
+export function addonTexts<T>(value: T, catalogs?: AddonCatalogs): T {
+  if (Array.isArray(value)) return value.map((v: unknown) => addonTexts(v, catalogs)) as T;
+  if (!isMap(value)) return value;
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length === 1 && typeof value.i18n === 'string') {
+    const key = value.i18n;
+    const text = catalogs && inLocale(Object.fromEntries(Object.entries(catalogs).flatMap(([l, c]) => (Object.hasOwn(c, key) ? [[l, c[key]]] : []))));
+    return (text ?? key) as T;
+  }
+  const near = isMap(value.i18n) ? (value.i18n as unknown as AddonCatalogs) : catalogs;
+  return Object.fromEntries(entries.map(([k, v]) => [k, k === 'i18n' ? v : addonTexts(v, near)])) as T;
 }
 
 /**
@@ -80,6 +117,12 @@ export interface EngineMessage {
  */
 export function engineText(m: EngineMessage): string {
   if (!m.key) return m.message;
+  // An add-on's message: its text in each locale it ships, and the script's arguments, filled here.
+  const { texts, args: addonArgs } = m.params ?? {};
+  if (isMap(texts) && isMap(addonArgs)) {
+    const text = inLocale(texts);
+    return (text !== undefined && fill(text, addonArgs)) || m.message;
+  }
   const key = `engine.${m.key}`;
   const args: Record<string, string | number> = {};
   for (const [name, value] of Object.entries(m.params ?? {})) {

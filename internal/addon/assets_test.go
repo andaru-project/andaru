@@ -90,7 +90,7 @@ func TestLoadCatalogI18n(t *testing.T) {
 		}
 	})
 
-	t.Run("translated reason resolves to English", func(t *testing.T) {
+	t.Run("a translated reason stays a key", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, filepath.Join(dir, "tailscale", "manifest.json"), i18nReason)
 		writeFile(t, filepath.Join(dir, "tailscale", "i18n", "en.json"), `{"perm.configure": "C", "reason": "Create the tailscale0 network interface"}`)
@@ -99,12 +99,9 @@ func TestLoadCatalogI18n(t *testing.T) {
 			t.Fatal(err)
 		}
 		m, _ := cat.BySlug("tailscale")
-		if m.SystemAccess.Reasons[0] != (Text{Literal: "Create the tailscale0 network interface"}) {
-			t.Fatalf("not resolved: %+v", m.SystemAccess.Reasons)
-		}
-		// The page gets the reason as text, as it gets any other.
+		// The page gets the key, and resolves it in its own language.
 		raw, _ := json.Marshal(m.SystemAccess)
-		if string(raw) != `{"reasons":["Create the tailscale0 network interface"]}` {
+		if string(raw) != `{"reasons":[{"i18n":"reason"}]}` {
 			t.Fatalf("json = %s", raw)
 		}
 	})
@@ -136,7 +133,7 @@ func TestLoadCatalogI18n(t *testing.T) {
 		}
 	})
 
-	t.Run("resolves to English", func(t *testing.T) {
+	t.Run("keeps the keys and ships every locale", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, filepath.Join(dir, "tailscale", "manifest.json"), i18nDesc)
 		writeFile(t, filepath.Join(dir, "tailscale", "i18n", "en.json"), `{"perm.configure": "Configure", "desc": "Mesh VPN."}`)
@@ -146,8 +143,21 @@ func TestLoadCatalogI18n(t *testing.T) {
 			t.Fatal(err)
 		}
 		m, _ := cat.BySlug("tailscale")
-		if *m.Description != (Text{Literal: "Mesh VPN."}) || m.Permissions[1].Title != (Text{Literal: "Configure"}) {
-			t.Fatalf("not resolved: %+v %+v", m.Description, m.Permissions[1].Title)
+		if *m.Description != (Text{I18n: "desc"}) || m.Permissions[1].Title != (Text{I18n: "perm.configure"}) {
+			t.Fatalf("resolved in Go: %+v %+v", m.Description, m.Permissions[1].Title)
+		}
+		if m.I18n["pt-BR"]["desc"] != "VPN em malha." || m.I18n["en"]["desc"] != "Mesh VPN." {
+			t.Fatalf("i18n = %v", m.I18n)
+		}
+	})
+
+	t.Run("a translation names only its English's placeholders", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, "tailscale", "manifest.json"), validTailscaleManifest)
+		writeFile(t, filepath.Join(dir, "tailscale", "i18n", "en.json"), `{"perm.configure": "C", "messages.short": "{name} is shorter than {min}"}`)
+		writeFile(t, filepath.Join(dir, "tailscale", "i18n", "de.json"), `{"messages.short": "{name} ist kürzer als {max}"}`)
+		if _, err := LoadCatalog(dir); err == nil || !strings.Contains(err.Error(), "{max} is not in its English") {
+			t.Fatalf("err = %v, want {max} refused", err)
 		}
 	})
 }

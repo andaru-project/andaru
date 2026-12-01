@@ -14,7 +14,8 @@ Every text a person reads is translatable ([design](docs/superpowers/specs/2026-
   from `web/src/catalogArgs.ts`, which `npm run catalog:types` writes from `en.json`; a test fails when it is stale,
   and another fails on a key no code uses.
 - **Add-ons:** manifest texts are `{"i18n": "key"}` and script messages are `messages.*` keys with arguments;
-  `andaru-addon-lint` refuses English.
+  `andaru-addon-lint` refuses English. The engine never resolves them: it ships each manifest's catalogs beside its
+  keys, and a script message's texts with its arguments, and the UI resolves them (`addonTexts`, `engineText`).
 - **Engine messages:** a message for the user is a `*msg.Error` (`internal/msg`): a `msg.Key` constant naming
   `engine.<key>` in `web/src/locales/en.json`, its `Params`, and a `Log` sentence in English for logs, the CLI and
   operators ([design](docs/superpowers/specs/2026-12-01-engine-message-type-design.md)). Helpers take it

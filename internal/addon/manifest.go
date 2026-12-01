@@ -425,14 +425,16 @@ type Manifest struct {
 	dir             string // the catalog entry's directory, which pins copy
 	digest          string // entryDigest of dir: what pins and generations name the manifest by
 	scriptFiles     map[string]string
-	literalTexts    []string          // texts written in English rather than as i18n keys, before resolveTexts
+	literalTexts    []string          // texts written in English rather than as i18n keys
 	messages        map[string]string // the English of the scripts' messages, by key
-	Application     Application       `json:"application"`
-	Requires        []Requirement     `json:"requires"`
-	Permissions     []Permission      `json:"permissions"`
-	Pages           []Page            `json:"pages,omitempty"`
-	Properties      []Property        `json:"properties,omitempty"`
-	Runtime         Runtime           `json:"runtime"`
+	// I18n is every i18n/<locale>.json, by locale: the UI resolves the texts, keys here, in its own language.
+	I18n        map[string]map[string]string `json:"i18n,omitempty"`
+	Application Application                  `json:"application"`
+	Requires    []Requirement                `json:"requires"`
+	Permissions []Permission                 `json:"permissions"`
+	Pages       []Page                       `json:"pages,omitempty"`
+	Properties  []Property                   `json:"properties,omitempty"`
+	Runtime     Runtime                      `json:"runtime"`
 	// SystemAccess keeps an add-on on a rootful container with the capabilities and devices its profile allows. An
 	// add-on without it runs rootless, as a host user of its own.
 	SystemAccess *SystemAccess   `json:"systemAccess,omitempty"`
@@ -1459,7 +1461,7 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(p string, 
 		if n := len(m.SystemAccess.Reasons); n == 0 || n > 8 {
 			bad("/systemAccess/reasons", msg.New(manifestSystemAccessReasonCount, "systemAccess needs 1 to 8 reasons"))
 		}
-		// A translated reason is checked in each locale when the catalog loads (resolveTexts).
+		// A translated reason is checked in each locale when the catalog loads (checkTexts).
 		seenReason := map[Text]bool{}
 		for i, r := range m.SystemAccess.Reasons {
 			p := fmt.Sprintf("/systemAccess/reasons/%d", i)
