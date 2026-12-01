@@ -1,7 +1,8 @@
 import { Alert, Code, Paper, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useRef, useState, type FormEvent } from 'react';
 import { apiErrorMessage } from '../api';
-import { t } from '../i18n';
+import { chooseLocale, t } from '../i18n';
+import { LanguageSelect } from './LanguageSelect';
 import type { Session } from '../types';
 import { SignInCard } from './SignInCard';
 
@@ -56,6 +57,8 @@ export function LoginScreen({ setupRequired, notice, onLogin }: LoginScreenProps
 
   return (
     <SignInCard title="Andaru" description={t('login.description')} notice={notice} error={error} busy={busy} onSubmit={submit}>
+      {/* First, so that the reload a pick makes loses nothing typed. */}
+      <LanguageSelect disabled={busy} onChange={(tag) => chooseLocale(tag)} />
       <TextInput
         autoComplete="username"
         autoFocus

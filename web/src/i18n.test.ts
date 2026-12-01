@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { engineText, pickLocale, t } from './i18n';
+import { describe, expect, it, vi } from 'vitest';
+import { chooseLocale, engineText, pickLocale, t } from './i18n';
 import en from './locales/en.json';
 
 describe('t', () => {
@@ -64,5 +64,28 @@ describe('engineText', () => {
     expect(engineText({ message: 'English', key: 'openvpn.notRunning' })).toBe(en['engine.openvpn.notRunning']);
     expect(engineText({ message: 'From a newer engine', key: 'no.such.key' })).toBe('From a newer engine');
     expect(engineText({ message: 'Unkeyed' })).toBe('Unkeyed');
+  });
+});
+
+describe('chooseLocale', () => {
+  it('reloads only for a shipped locale other than the current one', () => {
+    const reload = vi.fn();
+    const stored = new Map<string, string>();
+    vi.stubGlobal('localStorage', { setItem: (key: string, value: string) => { stored.set(key, value); } });
+    chooseLocale('en', reload, ['en', 'de']);
+    chooseLocale('xx', reload, ['en', 'de']);
+    expect(reload).not.toHaveBeenCalled();
+    chooseLocale('de', reload, ['en', 'de']);
+    expect(stored.get('andaru.locale')).toBe('de');
+    expect(reload).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+
+  it('does not reload when the browser blocks storage', () => {
+    const reload = vi.fn();
+    vi.stubGlobal('localStorage', { setItem: () => { throw new Error('blocked'); } });
+    chooseLocale('de', reload, ['en', 'de']);
+    expect(reload).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 });

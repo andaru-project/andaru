@@ -33,8 +33,27 @@ function storedLocale(): string | null {
 }
 
 // The locale holds for the page's life: a new pick takes effect on the next load.
-const locale = pickLocale(storedLocale(), typeof navigator === 'undefined' ? [] : navigator.languages ?? []);
+export const locale = pickLocale(storedLocale(), typeof navigator === 'undefined' ? [] : navigator.languages ?? []);
 if (typeof document !== 'undefined') document.documentElement.lang = locale;
+
+/** languageName is a locale's name in that language, as a language picker lists it: English, Deutsch. */
+export function languageName(tag: string): string {
+  return new Intl.DisplayNames([tag], { type: 'language' }).of(tag) ?? tag;
+}
+
+/**
+ * chooseLocale keeps a shipped locale as this browser's pick and reloads the page in it. It does nothing for the
+ * current locale, or when the browser blocks storage: the reload would come back in the same locale, and again.
+ */
+export function chooseLocale(tag: string, reload = () => window.location.reload(), available: readonly string[] = locales) {
+  if (tag === locale || !available.includes(tag)) return;
+  try {
+    localStorage.setItem(localeStorageKey, tag);
+  } catch {
+    return;
+  }
+  reload();
+}
 
 function forms(key: string, count: string | number | undefined, l: string): string[] {
   return typeof count === 'number' ? [`${key}.${new Intl.PluralRules(l).select(count)}`, `${key}.other`, key] : [key];

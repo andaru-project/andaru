@@ -2,7 +2,7 @@ import { Alert, Button, Container, Loader, Stack, Text } from '@mantine/core';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BrowserRouter } from 'react-router';
 import { ApiClient, ApiError, apiErrorMessage } from './api';
-import { t } from './i18n';
+import { chooseLocale, t } from './i18n';
 import { LoginScreen } from './screens/LoginScreen';
 import { SetupBootstrapScreen } from './screens/SetupBootstrapScreen';
 import { Shell } from './Shell';
@@ -17,11 +17,24 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [disconnected, setDisconnected] = useState(false);
 
+  // The account's language, when its user picked one, wins over this browser's. It is read before the shell shows,
+  // so that the reload into it never interrupts work; when it cannot be read, the browser's stands.
+  const applyAccountLanguage = useCallback(async () => {
+    try {
+      const { language } = await api.preferences();
+      if (typeof language === 'string') chooseLocale(language);
+    } catch {
+      // the shell's own requests report a lost session or a dead engine
+    }
+  }, [api]);
+
   const connect = useCallback(async () => {
     setLoading(true);
     setDisconnected(false);
     try {
-      setSession(await api.currentSession());
+      const current = await api.currentSession();
+      await applyAccountLanguage();
+      setSession(current);
       setNotice('');
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
@@ -41,7 +54,7 @@ export function App() {
     } finally {
       setLoading(false);
     }
-  }, [api]);
+  }, [api, applyAccountLanguage]);
 
   // The fetch result is external state. The rule treats the request's setState as derived state.
   // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount, not derived state
@@ -56,6 +69,7 @@ export function App() {
 
   async function login(loginName: string, password: string) {
     const current = await api.login(loginName, password);
+    await applyAccountLanguage();
     setSession(current);
     setNotice('');
     return current;

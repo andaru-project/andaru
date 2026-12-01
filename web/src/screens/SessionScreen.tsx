@@ -1,10 +1,11 @@
 import { Alert, Badge, Button, Group, Modal, Paper, ScrollArea, Stack, Table, Text, Title } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiClient, ApiError, reportError } from '../api';
-import { t } from '../i18n';
+import { chooseLocale, t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Session, WebSessionItem } from '../types';
 import { useResource } from '../useResource';
+import { LanguageSelect } from './LanguageSelect';
 import { Loaded } from './Loaded';
 
 interface SessionScreenProps {
@@ -24,6 +25,8 @@ export function SessionScreen({ api, session, onSessionLost }: SessionScreenProp
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [confirmCurrent, setConfirmCurrent] = useState<WebSessionItem | null>(null);
   const [error, setError] = useState('');
+  const [languageError, setLanguageError] = useState('');
+  const [savingLanguage, setSavingLanguage] = useState(false);
   const revokingRef = useRef(false);
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -66,6 +69,22 @@ export function SessionScreen({ api, session, onSessionLost }: SessionScreenProp
     }
   }
 
+  // The account's language follows its user to any browser; App applies it at sign-in.
+  async function saveLanguage(language: string) {
+    setSavingLanguage(true);
+    setLanguageError('');
+    try {
+      await api.savePreferences({ ...(await api.preferences()), language });
+      // Gone from this page: the pick is saved, and the next load applies it without reloading another page's form.
+      if (mountedRef.current) chooseLocale(language);
+    } catch (requestError) {
+      // A lost session is reported even after leaving the page.
+      reportError(requestError, onSessionLost, setLanguageError);
+    } finally {
+      if (mountedRef.current) setSavingLanguage(false);
+    }
+  }
+
   return (
     <Stack>
       <div>
@@ -86,6 +105,12 @@ export function SessionScreen({ api, session, onSessionLost }: SessionScreenProp
           <Text fw={600}>{t('session.minutes', { count: Math.round(session.idleTimeoutSeconds / 60) })}</Text>
         </Paper>
       </div>
+      <Paper withBorder p="md">
+        <Stack>
+          {languageError && <Alert color="red" role="alert" title={t('session.languageFailed')}>{languageError}</Alert>}
+          <LanguageSelect disabled={savingLanguage} onChange={(tag) => void saveLanguage(tag)} />
+        </Stack>
+      </Paper>
       <Paper withBorder p="md">
         <Text fw={600} mb="sm">{t('session.capabilities')}</Text>
         <Group gap="xs">

@@ -1849,6 +1849,7 @@ export interface CatalogArgs {
   "ipsec.what.connection": Record<never, never>;
   "ipsec.what.connections": Record<never, never>;
   "ipsec.what.status": Record<never, never>;
+  "language.label": Record<never, never>;
   "loaded.loading": { what: string | number };
   "login.description": Record<never, never>;
   "login.login": Record<never, never>;
@@ -3195,6 +3196,7 @@ export interface CatalogArgs {
   "session.description": Record<never, never>;
   "session.expires": Record<never, never>;
   "session.idleTimeout": Record<never, never>;
+  "session.languageFailed": Record<never, never>;
   "session.minutes": { count: number };
   "session.noCapabilities": Record<never, never>;
   "session.none": Record<never, never>;

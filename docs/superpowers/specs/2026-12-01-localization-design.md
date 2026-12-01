@@ -110,5 +110,9 @@ elsewhere.
 
 - **The account's language** is a field of its existing preferences, set only when its user picks one; until then, and
   on the login screen, it is the browser's (owner, 2026-12-01).
+- **The picker** is one selector, on the login screen and on the Session page. The login screen's keeps the pick in
+  the browser. The Session page's also saves it as the account's `language`, which sign-in applies by making it the
+  browser's pick, so the login screen then offers it too. A pick reloads the page in the new locale. Add-on texts stay
+  in `en` until an add-on ships another locale; only then does the engine need `Accept-Language`.
 - **Only `en` ships** for now, but the layer ships whole: every text goes through it, so a translation is a catalog to
   add (owner, 2026-12-01).
