@@ -9,6 +9,7 @@ import {
   requestBrowserNotificationPermission,
   setNotificationPrefs,
   severityColor,
+  severityLabel,
   showBrowserNotification,
   useBrowserNotificationSupport,
   useNotificationPrefs,
@@ -38,7 +39,7 @@ const browserSupportHint: Partial<Record<BrowserNotificationSupport, string>> = 
 };
 
 function SeverityBadge({ severity }: { severity: NotificationSeverity }) {
-  return <Badge size="sm" className="plain-badge" color={severityColor[severity]} variant={severity === 'critical' ? 'filled' : 'light'}>{t(`notifications.severity.${severity}`)}</Badge>;
+  return <Badge size="sm" className="plain-badge" color={severityColor[severity]} variant={severity === 'critical' ? 'filled' : 'light'}>{severityLabel(severity)}</Badge>;
 }
 
 function BrowserAlertsCard({ hostname }: { hostname?: string }) {
@@ -72,7 +73,7 @@ function BrowserAlertsCard({ hostname }: { hostname?: string }) {
     const item = {
       id: `test-${Date.now()}`,
       severity: 'info' as const,
-      source: t('notifications.test.source'),
+      source: 'browser', // an identifier, like the engine's sources
       subject: t('notifications.test.subject'),
       detail: t('notifications.test.detail'),
       link: '/system/notifications',

@@ -15,6 +15,7 @@ import {
   resumeHiddenNotificationToasts,
   resumeNotificationToast,
   severityColor,
+  severityLabel,
   showBrowserNotification,
   syncBrowserNotificationSupport,
   useNotificationToasts,
@@ -39,7 +40,7 @@ function isHovered(element: HTMLElement): boolean {
 }
 
 function toastAnnouncement(toast: ToastMessage): string {
-  return [t(`notifications.severity.${toast.severity}`), toast.subject, toast.detail].filter(Boolean).join(': ');
+  return [severityLabel(toast.severity), toast.subject, toast.detail].filter(Boolean).join(': ');
 }
 
 export function NotificationToaster({ notifications, hostname }: NotificationToasterProps) {
@@ -199,7 +200,7 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
                     color={severityColor[toast.severity]}
                     variant={toast.severity === 'critical' ? 'filled' : 'light'}
                   >
-                    {t(`notifications.severity.${toast.severity}`)}
+                    {severityLabel(toast.severity)}
                   </Badge>
                   {' '}
                   <Text component="span" size="sm" fw={600} className="notification-toast-subject">{toast.subject}</Text>

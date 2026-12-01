@@ -52,7 +52,7 @@ export function ResourcesView({ usage, before }: { usage: Usage; before?: Usage 
           <Text size="sm" c="dimmed">{temperature.sensor || t('dashboard.resources.sensor')}</Text>
           <Text size="sm" className={temperature.celsius >= 85 ? 'tabular error-text' : temperature.celsius >= 70 ? 'tabular warning-text' : 'tabular'}>
             {t('dashboard.resources.celsius', { value: temperature.celsius.toFixed(1) })}
-            {temperature.celsius >= 85 ? <VisuallyHidden>{t('dashboard.resources.high')}</VisuallyHidden> : temperature.celsius >= 70 ? <VisuallyHidden>{t('dashboard.resources.warm')}</VisuallyHidden> : null}
+            {temperature.celsius >= 85 ? <VisuallyHidden>{' '}{t('dashboard.resources.high')}</VisuallyHidden> : temperature.celsius >= 70 ? <VisuallyHidden>{' '}{t('dashboard.resources.warm')}</VisuallyHidden> : null}
           </Text>
         </Group>
       ))}

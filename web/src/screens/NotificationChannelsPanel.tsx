@@ -34,7 +34,7 @@ import {
   validateChannelDraft,
   type NotificationChannelDraft,
 } from '../notificationChannels';
-import { severityColor } from '../notifications';
+import { severityColor, severityLabel } from '../notifications';
 import type {
   EmailChannelSecurity,
   NotificationChannel,
@@ -104,7 +104,7 @@ const severityOptions: Array<{ value: NotificationSeverity; label: string }> = [
 function severitySummary(minSeverity: NotificationSeverity | undefined): { severity: NotificationSeverity; label: string } {
   const sev = minSeverity ?? 'info';
   if (sev === 'critical') return { severity: sev, label: t('notifications.channels.summary.critical') };
-  return { severity: sev, label: t('notifications.channels.summary.atLeast', { severity: t(`notifications.severity.${sev}`) }) };
+  return { severity: sev, label: t('notifications.channels.summary.atLeast', { severity: severityLabel(sev) }) };
 }
 
 function channelTargetSummary(ch: NotificationChannel): string | undefined {
@@ -1126,7 +1126,7 @@ export function NotificationChannelsPanel({ api, canManage, onSaved, onSessionLo
       >
         <Stack>
           <Text size="sm">
-            {t('notifications.channels.delete.before')}<Text span fw={600}>{deleting?.value.name}</Text>{t('notifications.channels.delete.after')}
+            {t('notifications.channels.delete.before')}{' '}<Text span fw={600}>{deleting?.value.name}</Text>{t('notifications.channels.delete.after')}
           </Text>
           <Group justify="flex-end" gap="xs">
             <Button variant="default" disabled={deletingBusy} onClick={() => { if (!deletingRef.current) setDeleting(null); }}>{t('common.cancel')}</Button>

@@ -3,6 +3,13 @@ import mark from './andaru-icon.svg';
 import { t } from './i18n';
 import type { Notification, NotificationSeverity } from './types';
 
+// severityLabel is a severity as the page writes it; one the catalog does not know shows as the engine sent it.
+export function severityLabel(severity: string): string {
+  const key = `notifications.severity.${severity}`;
+  const label = t(key);
+  return label === key ? severity : label;
+}
+
 const severityRank: Record<NotificationSeverity, number> = {
   info: 1,
   warning: 2,
@@ -226,7 +233,7 @@ export function showBrowserNotification(
     return null;
   }
   const title = options.hostname ? `${item.subject} — ${options.hostname}` : item.subject;
-  const severity = t(`notifications.severity.${item.severity}`);
+  const severity = severityLabel(item.severity);
   const fallbackBody = item.source ? `${severity} · ${item.source}` : severity;
   const body = item.detail?.trim() ? item.detail : fallbackBody;
   const target = isSafeAppLink(item.link) ? item.link : '/system/notifications';
