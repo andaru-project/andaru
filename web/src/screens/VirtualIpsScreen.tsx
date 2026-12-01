@@ -50,9 +50,9 @@ const ipv6ModeLabels: Record<string, string> = {
 
 function ndpSegmentLabel(s: Segment): string {
   const subnets = staticIpv6Subnets(s);
-  if (subnets.length > 0) return `${s.name} (${subnets.map((sub) => sub.cidr).join(', ')})`;
+  if (subnets.length > 0) return t('virtualIps.segmentOption.detail', { name: s.name, detail: subnets.map((sub) => sub.cidr).join(', ') });
   const mode = ipv6ModeLabels[s.addressing.ipv6.mode];
-  return mode ? `${s.name} (${mode})` : s.name;
+  return mode ? t('virtualIps.segmentOption.detail', { name: s.name, detail: mode }) : s.name;
 }
 
 function VirtualIpEditor({
@@ -146,7 +146,7 @@ function VirtualIpEditor({
       const found = segments.find((s) => s.id === selectedId);
       items.unshift({
         value: selectedId,
-        label: found ? `${found.name} (${ineligibleNote})` : t('virtualIps.segmentOption.missing', { id: selectedId }),
+        label: found ? t('virtualIps.segmentOption.detail', { name: found.name, detail: ineligibleNote }) : t('virtualIps.segmentOption.missing', { id: selectedId }),
       });
     }
     if (!selectedId) {

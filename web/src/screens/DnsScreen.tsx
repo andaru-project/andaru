@@ -450,7 +450,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                     {selectableSegments.length === 0 && danglingSegmentIds.length === 0 ? (
                       <Text size="sm" c="dimmed">
                         {t('dns.segments.none')}{' '}
-                        <Anchor component={Link} to="/network/interfaces">{t('dns.interfacesLink')}</Anchor>.
+                        <Anchor component={Link} to="/network/interfaces">{t('dns.interfacesLink')}</Anchor>{t('dns.segments.none.after')}
                       </Text>
                     ) : (
                       <Stack gap="xs">
@@ -534,7 +534,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                     ) : canWrite ? (
                       <Text size="xs" c="dimmed" mt="xs">
                         {t('dns.vips.needListener')}{' '}
-                        <Anchor component={Link} to="/network/virtual-ips" size="xs">{t('dns.vips.add')}</Anchor>.
+                        <Anchor component={Link} to="/network/virtual-ips" size="xs">{t('dns.vips.add')}</Anchor>{t('dns.vips.needListener.after')}
                       </Text>
                     ) : null}
                   </Stack>
