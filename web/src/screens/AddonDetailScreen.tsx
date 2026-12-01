@@ -1,4 +1,5 @@
 import {
+  ActionIcon,
   Alert,
   Anchor,
   Badge,
@@ -33,6 +34,7 @@ import { buildPortsPayload, initialPortDrafts, listenChoices, portErrorPointer, 
 import { AddonPortsEditor } from './AddonPorts';
 import { AddonIcon } from './AddonIcon';
 import { AddonReleaseNotes } from './AddonReleaseNotes';
+import { PlayMark, RestartMark, StopMark } from './Marks';
 import { UninstallAddonModal } from './UninstallAddonModal';
 import { ConfirmSystemAccessModal, SystemAccessBadge } from './SystemAccess';
 import type {
@@ -79,10 +81,12 @@ const logLineOptions = [
   { value: '1000', label: '1000 lines' },
 ];
 
-const lifecycleActions: Array<{ action: 'start' | 'stop' | 'restart'; label: string }> = [
-  { action: 'start', label: 'Start' },
-  { action: 'stop', label: 'Stop' },
-  { action: 'restart', label: 'Restart' },
+// Each action is offered only in the unit states where it does something: start a unit that is not running, stop
+// or restart one that is (or is trying to be).
+const lifecycleActions: Array<{ action: 'start' | 'stop' | 'restart'; label: string; mark: typeof PlayMark; when: (state: string) => boolean }> = [
+  { action: 'start', label: 'Start', mark: PlayMark, when: (state) => state === 'inactive' || state === 'failed' },
+  { action: 'stop', label: 'Stop', mark: StopMark, when: (state) => state === 'active' || state === 'activating' || state === 'reloading' },
+  { action: 'restart', label: 'Restart', mark: RestartMark, when: (state) => state === 'active' || state === 'activating' },
 ];
 
 export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: AddonDetailScreenProps) {
@@ -419,7 +423,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                 <AddonIcon item={detail} size="md" />
                 <Title order={2}>{detail.name}</Title>
                 <Text size="sm" c="dimmed" className="tabular">
-                  {detail.application.name} {detail.application.version} · manifest {detail.version}
+                  {detail.application.name} {detail.application.version}{detail.pinUnavailable ? '' : ` · manifest ${detail.version}`}
                 </Text>
                 {detail.hasChangelog && (
                   <AddonReleaseNotes key={detail.slug} api={api} slug={detail.slug} name={detail.name} onSessionLost={onSessionLost} />
@@ -427,10 +431,10 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
               </Group>
               {detail.description && <AddonMarkdown source={detail.description} />}
               {manifest.systemAccess && (
-                <Group gap="xs" mt="xs" wrap="nowrap" align="flex-start">
+                <Stack gap={4} mt="xs" align="flex-start">
                   <SystemAccessBadge />
                   <Text size="sm">{manifest.systemAccess.reason}</Text>
-                </Group>
+                </Stack>
               )}
             </div>
 
@@ -481,8 +485,12 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                     <Stack gap="xs">
                       <Text size="sm">
                         {reviewing
-                          ? <>The settings below are version {update.version}'s. Stage its image, then save to update; <Anchor component={Link} to="/changes">Review and apply</Anchor> runs it.</>
-                          : <>This add-on keeps running version {detail.version} until you review and save the update.</>}
+                          ? update.staged.present
+                            ? <>The settings below are version {update.version}'s. Save the update, then apply it on Changes.</>
+                            : <>The settings below are version {update.version}'s. Stage its image, then save the update.</>
+                          : detail.pinUnavailable
+                            ? <>The installed version of this add-on no longer loads. Review and save the update before applying changes to it.</>
+                            : <>This add-on keeps running version {detail.version} until you review and save the update.</>}
                       </Text>
                       <Text size="xs" c="dimmed" className="addon-digest-line">
                         {update.application.name} {update.application.version} · tag {update.imageTag} · {update.image}
@@ -503,7 +511,10 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                             Stage new image
                           </Button>
                         )}
-                        {reviewing && (
+                        {reviewing && update.staged.present && (
+                          <Button size="xs" type="submit" form="addon-config" loading={saving}>Save update</Button>
+                        )}
+                        {reviewing && !detail.pinUnavailable && (
                           <Button size="xs" variant="default" onClick={() => setReviewingUpdate(false)}>Keep version {detail.version}</Button>
                         )}
                       </Group>
@@ -537,17 +548,19 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                         Unstage image
                       </Button>
                     )}
-                    {lifecycleActions.map(({ action, label }) => (
-                      <Button
+                    {lifecycleActions.map(({ action, label, mark: Mark, when }) => (
+                      <ActionIcon
                         key={action}
-                        size="xs"
+                        size="lg"
                         variant="default"
+                        aria-label={label}
+                        title={label}
                         loading={lifecycleBusy === action}
-                        disabled={!detail.runtime.applied || detail.safeMode.active || lifecycleBusy !== null}
+                        disabled={!detail.runtime.applied || detail.safeMode.active || lifecycleBusy !== null || !when(detail.runtime.activeState)}
                         onClick={() => void runLifecycle(action, () => api.controlAddon(slug, action), `Add-on ${action} completed.`)}
                       >
-                        {label}
-                      </Button>
+                        <Mark />
+                      </ActionIcon>
                     ))}
                   </Group>
                 )}
@@ -584,7 +597,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
 
             {canReadConfig && (
               <Card withBorder padding="md">
-                <form onSubmit={handleSave}>
+                <form id="addon-config" onSubmit={handleSave}>
                   <Stack gap="md">
                     <Group justify="space-between" align="center" wrap="wrap">
                       <Title order={3} size="h4">Configuration</Title>

@@ -547,11 +547,11 @@ it('keeps the installed version until an update is reviewed, staged and saved wi
   await user.click(screen.getByRole('button', { name: 'Review update' }));
   await user.type(await screen.findByLabelText('Region'), 'eu');
   await user.click(screen.getByRole('button', { name: 'Stage new image' }));
-  await user.click(screen.getByRole('button', { name: 'Save update' }));
+  await user.click(screen.getAllByRole('button', { name: 'Save update' })[0]);
   await vi.waitFor(() => expect(calls).toEqual(['stage update', 'save update {"uiHost":"sample.lan","region":"eu"}']));
 });
 
-function renderDetail(onSaved = () => {}) {
+function renderDetail(onSaved = () => {}, permissions = ['addons.read', 'configuration.read', 'configuration.write']) {
   render(
     <MemoryRouter initialEntries={['/system/addons/sample']}>
       <Routes>
@@ -560,7 +560,7 @@ function renderDetail(onSaved = () => {}) {
           element={
             <AddonDetailScreen
               api={new ApiClient('csrf-tok')}
-              session={session(['addons.read', 'configuration.read', 'configuration.write'])}
+              session={session(permissions)}
               onSaved={onSaved}
               onSessionLost={noopSessionLost}
             />
@@ -570,6 +570,47 @@ function renderDetail(onSaved = () => {}) {
     </MemoryRouter>,
   );
 }
+
+it.each([
+  ['active', { Start: false, Stop: true, Restart: true }],
+  ['activating', { Start: false, Stop: true, Restart: true }],
+  ['inactive', { Start: true, Stop: false, Restart: false }],
+  ['failed', { Start: true, Stop: false, Restart: false }],
+])('offers only the unit actions that make sense for a unit %s', async (activeState, enabled) => {
+  const base = makeDetail();
+  fetchRoutes({
+    '/api/v1/addons/sample': makeDetail({ runtime: { ...base.runtime, activeState } }),
+    '/api/v1/config/zones': zonesFixture,
+    '/api/v1/config/addons/org.andaru.sample': { value: base.saved, version: '4' },
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+  });
+  renderDetail(() => {}, ['addons.read', 'addons.manage', 'configuration.read', 'configuration.write']);
+  for (const [name, on] of Object.entries(enabled)) {
+    const button = await screen.findByRole('button', { name });
+    if (on) expect(button).toBeEnabled();
+    else expect(button).toBeDisabled();
+  }
+});
+
+it('says an add-on whose installed manifest no longer loads needs its update saved', async () => {
+  const base = makeDetail();
+  fetchRoutes({
+    '/api/v1/addons/sample': makeDetail({
+      pinUnavailable: true,
+      update: { manifestDigest: 'd'.repeat(64), version: '1.0.0', application: base.application, image: sampleDigest, imageTag: 'v2.0.0', staged: base.staged, manifest: base.manifest },
+    }),
+    '/api/v1/config/zones': zonesFixture,
+    '/api/v1/config/addons/org.andaru.sample': { value: base.saved, version: '4' },
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+  });
+  renderDetail();
+  expect(await screen.findByText(/installed version of this add-on no longer loads/)).toBeInTheDocument();
+  expect(screen.queryByText(/manifest 1\.0\.0/)).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Review update' }));
+  expect(screen.getByText(/Save the update, then apply it on Changes/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Keep version/ })).not.toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: 'Save update' })).toHaveLength(2);
+});
 
 const zonesFixture = {
   items: [
@@ -773,7 +814,7 @@ it('asks to confirm an update to a version that newly runs with system access', 
     </MemoryRouter>,
   );
   await user.click(await screen.findByRole('button', { name: 'Review update' }));
-  await user.click(screen.getByRole('button', { name: 'Save update' }));
+  await user.click(screen.getAllByRole('button', { name: 'Save update' })[0]);
   const dialog = await screen.findByRole('dialog', { name: 'Update Sample Add-on' });
   expect(within(dialog).getByText('This version of Sample Add-on runs with system access.')).toBeInTheDocument();
   expect(calls).toEqual([]);
@@ -830,7 +871,7 @@ it.each([
     </MemoryRouter>,
   );
   await user.click(await screen.findByRole('button', { name: 'Review update' }));
-  await user.click(screen.getByRole('button', { name: 'Save update' }));
+  await user.click(screen.getAllByRole('button', { name: 'Save update' })[0]);
   const dialog = await screen.findByRole('dialog', { name: 'Update Sample Add-on' });
   await vi.waitFor(() => expect(reads).toBeGreaterThan(1), { timeout: 5000 });
   expect(await screen.findByText(/The update changed while you confirmed it/)).toBeInTheDocument();

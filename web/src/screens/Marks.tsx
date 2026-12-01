@@ -35,3 +35,31 @@ export function UserMark() {
     </svg>
   );
 }
+
+// Triangle for starting an add-on's unit.
+export function PlayMark() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <path d="M4.5 2.8v10.4a.6.6 0 0 0 .9.5l8.3-5.2a.6.6 0 0 0 0-1L5.4 2.3a.6.6 0 0 0-.9.5Z" />
+    </svg>
+  );
+}
+
+// Square for stopping it.
+export function StopMark() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <rect x="3.5" y="3.5" width="9" height="9" rx="1" />
+    </svg>
+  );
+}
+
+// Circular arrow for restarting it.
+export function RestartMark() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M13 8a5 5 0 1 1-1.5-3.6" />
+      <path d="M12 1.8v2.9H9.1" />
+    </svg>
+  );
+}
