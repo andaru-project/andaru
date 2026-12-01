@@ -16,8 +16,10 @@ adding catalogs, with no code changes.
 ## Locale
 
 - **Which locale:** the account's language, a `language` field in its existing preferences (`/api/v1/session/preferences`,
-  the document the client owns; owner, 2026-12-01). Until one is set, the browser's
-  `navigator.languages`, matched against the locales Andaru ships, falling back to `en`.
+  the document the client owns; owner, 2026-12-01), only when its user picked one. Otherwise, and on the login
+  screen, before anyone is signed in, the browser's `navigator.languages`, matched against the locales Andaru ships,
+  falling back to `en`. The login screen has a small language selector too, kept in the browser (`localStorage`), not
+  on any account.
 - **Where it applies:** the web UI resolves every text itself, its own and the engine's, so the engine stays
   locale-free. Add-on texts are the exception. The engine serves them already resolved, so it needs the locale for them:
   the UI sends `Accept-Language` with the chosen locale, and the engine resolves add-on keys in that locale, falling back
@@ -80,6 +82,7 @@ without a key falls back to its English `message`, so the UI keeps working while
 
 ## Decisions
 
-- **The account's language** is a field of its existing preferences (owner, 2026-12-01).
+- **The account's language** is a field of its existing preferences, set only when its user picks one; until then, and
+  on the login screen, it is the browser's (owner, 2026-12-01).
 - **Only `en` ships** for now, but the layer ships whole: every text goes through it, so a translation is a catalog to
   add (owner, 2026-12-01).
