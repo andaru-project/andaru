@@ -6,7 +6,8 @@ import type { Notification, NotificationSeverity } from './types';
 // severityLabel is a severity as the page writes it; one the catalog does not know shows as the engine sent it.
 export function severityLabel(severity: string): string {
   const key = `notifications.severity.${severity}`;
-  const label = t(key);
+  // The severity comes from the engine, which may know one this page does not: t shows such a key as itself.
+  const label = t(key as `notifications.severity.${NotificationSeverity}`);
   return label === key ? severity : label;
 }
 

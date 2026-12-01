@@ -21,7 +21,7 @@ export const bitrate = (bitsPerSecond: number) => scaled(bitsPerSecond, 1000, ['
 
 // duration writes a length of time in its two largest units: "3 days 4 hours", "5 hours 12 minutes", "40 minutes".
 export function duration(seconds: number) {
-  const parts: Array<[number, string]> = [[Math.floor(seconds / 86400), 'format.days'], [Math.floor(seconds / 3600) % 24, 'format.hours'], [Math.floor(seconds / 60) % 60, 'format.minutes']];
+  const parts: Array<[number, 'format.days' | 'format.hours' | 'format.minutes']> = [[Math.floor(seconds / 86400), 'format.days'], [Math.floor(seconds / 3600) % 24, 'format.hours'], [Math.floor(seconds / 60) % 60, 'format.minutes']];
   const first = parts.findIndex(([count]) => count > 0);
   if (first < 0) return t('format.lessThanAMinute');
   return parts.slice(first, first + 2).filter(([count]) => count > 0).map(([count, key]) => t(key, { count })).join(' ');

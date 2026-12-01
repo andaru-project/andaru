@@ -598,7 +598,7 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
 
   const server = role === 'server';
   // missing is the key of the label a saved value shows when what it names is gone.
-  const withMissing = (data: Array<{ value: string; label: string }>, value: string, missing: string) =>
+  const withMissing = (data: Array<{ value: string; label: string }>, value: string, missing: `openvpn.missing.${'ca' | 'certificate' | 'key' | 'zone'}`) =>
     value && !data.some((d) => d.value === value) ? [{ value, label: t(missing, { value }) }, ...data] : data;
   const zoneData = withMissing(zones.map((z) => ({ value: z.id, label: z.name })), zone, 'openvpn.missing.zone');
   const caData = withMissing(cas.map((c) => ({ value: c.id, label: `${c.name} (${c.subject})` })), caId, 'openvpn.missing.ca');
@@ -1104,7 +1104,7 @@ function ProfileModal({ api, instance, certificates, canExportKeys, onClose, onS
           {/* Opened from status alone, the instance's settings are unknown: it may have a tls-crypt key. */}
           {(instance.tlsCryptKeyId || instance.caId === undefined || includeKey) && (
             <Text size="xs" c="dimmed">
-              {t(`openvpn.profile.secrets.${instance.tlsCryptKeyId || includeKey ? 'holds' : 'mayHold'}.${
+              {t(!(instance.tlsCryptKeyId || includeKey) ? 'openvpn.profile.secrets.mayHold.tlsCrypt' : `openvpn.profile.secrets.holds.${
                 !includeKey ? 'tlsCrypt' : instance.tlsCryptKeyId || instance.caId === undefined ? 'both' : 'privateKey'}`)}
             </Text>
           )}

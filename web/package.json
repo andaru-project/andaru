@@ -15,7 +15,8 @@
     "lint": "eslint . --max-warnings=0",
     "test": "vitest run",
     "theme": "vitest run src/theme.test.ts -u",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "catalog:types": "node scripts/catalog-types.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "6.3.1",
