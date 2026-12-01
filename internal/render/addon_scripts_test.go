@@ -158,6 +158,14 @@ func TestRenderAddonScriptFindings(t *testing.T) {
 			}
 		})
 	}
+	// Messages that resolve past the answer's own bound fail the script.
+	many := make([]addonscript.FieldError, 300)
+	for i := range many {
+		many[i] = addonscript.FieldError{Path: "/site", Message: "messages.unknownSite", Args: map[string]string{"site": strings.Repeat("x", 60<<10)}}
+	}
+	if res := scriptFixture(t, func(string, addonscript.Request) (addonscript.Answer, error) { return addonscript.Answer{Errors: many}, nil }); !hasFinding(res, "error", "ADDON_SCRIPT_FAILED", "/addons/0") {
+		t.Fatalf("messages past the bound: %+v", res.Findings)
+	}
 	// The finding reads the message in English, its placeholders filled.
 	res := scriptFixture(t, func(string, addonscript.Request) (addonscript.Answer, error) {
 		return addonscript.Answer{Errors: []addonscript.FieldError{{Path: "/site", Message: "messages.unknownSite", Args: map[string]string{"site": "x"}}}}, nil
