@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -72,9 +73,21 @@ func TestRunRefusesEnglishText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(en, []byte(strings.Replace(string(locale), `  "properties.hostname.title": "Tailnet hostname",
-`, ``, 1)), 0o644); err != nil {
+	trimmed := strings.Replace(string(locale), `  "properties.hostname.title": "Tailnet hostname",
+`, ``, 1)
+	if trimmed == string(locale) {
+		t.Fatal("en.json holds no hostname title to drop")
+	}
+	if err := os.WriteFile(en, []byte(trimmed), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	// The catalog loads, so the English text, and nothing else, is what the lint refuses.
+	cat, err := addon.LoadCatalog(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := cat.BySlug("tailscale"); !slices.Equal(m.LiteralTexts(), []string{"Tailnet hostname"}) {
+		t.Fatalf("literal texts = %q", m.LiteralTexts())
 	}
 	if code := run([]string{dir}); code != 1 {
 		t.Fatalf("English title: exit %d", code)
