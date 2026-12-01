@@ -182,7 +182,7 @@ type addonSummary struct {
 	Slug        string      `json:"slug"`
 	Name        string      `json:"name"`
 	Description *addon.Text `json:"description,omitempty"`
-	// I18n is the manifest's catalogs, by locale, for the UI to resolve its texts, keys here, in its language.
+	// I18n holds the description's text, by locale, for the UI to resolve its key in its language.
 	I18n            map[string]map[string]string `json:"i18n,omitempty"`
 	Version         string                       `json:"version"`
 	Application     addon.Application            `json:"application"`
@@ -600,7 +600,7 @@ func (a *addonsAPI) buildSummary(
 		Slug:               m.Slug,
 		Name:               m.Name,
 		Description:        m.Description,
-		I18n:               m.I18n,
+		I18n:               descriptionTexts(m),
 		Version:            m.Version,
 		Application:        m.Application,
 		CatalogImage:       m.Runtime.Image,
@@ -637,6 +637,21 @@ func (a *addonsAPI) buildSummary(
 		s.Runtime.UpdateAvailable = true
 	}
 	return s
+}
+
+// descriptionTexts are the catalogs of a summary: only its description's key, in each locale, since the list shows no
+// other text of the add-on and the detail page has the manifest's own.
+func descriptionTexts(m *addon.Manifest) map[string]map[string]string {
+	if m.Description == nil || m.Description.I18n == "" {
+		return nil
+	}
+	texts := map[string]map[string]string{}
+	for locale, strs := range m.I18n {
+		if v, ok := strs[m.Description.I18n]; ok {
+			texts[locale] = map[string]string{m.Description.I18n: v}
+		}
+	}
+	return texts
 }
 
 func (a *addonsAPI) buildWebUI(m *addon.Manifest, saved addonSavedEntry, installed bool, snapRaw []byte) *addonWebUIView {

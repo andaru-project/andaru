@@ -869,8 +869,12 @@ export class ApiClient {
 
   async addon(slug: string) {
     const detail = await this.request<AddonDetailResponse>(`/api/v1/addons/${encodeURIComponent(slug)}`);
-    const { description, manifest, webui, update } = addonTexts({ description: detail.description, i18n: detail.i18n, manifest: detail.manifest, webui: detail.webui, update: detail.update && { manifest: detail.update.manifest } });
-    return { ...detail, description, manifest, webui, update: detail.update && { ...detail.update, manifest: update?.manifest } };
+    // The manifest's parts, by its catalogs; never the saved settings, which are the user's own values.
+    const { description, manifest, webui, deprecations, update } = addonTexts({
+      description: detail.description, i18n: detail.manifest.i18n, manifest: detail.manifest, webui: detail.webui,
+      deprecations: detail.deprecations, update: detail.update && { manifest: detail.update.manifest },
+    });
+    return { ...detail, description, manifest, webui, deprecations, update: detail.update && { ...detail.update, manifest: update?.manifest } };
   }
 
   // stageAddon stages the add-on's own manifest's image, or with manifest the catalog's newer entry's for an update.

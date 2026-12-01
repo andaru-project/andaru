@@ -175,6 +175,15 @@ func TestRenderAddonScriptFindings(t *testing.T) {
 	if !found {
 		t.Fatalf("no script message in %+v", keyed.Findings)
 	}
+	// A message with no placeholders still gets an args map, as the UI takes it.
+	bare := scriptFixture(t, func(string, addonscript.Request) (addonscript.Answer, error) {
+		return addonscript.Answer{Errors: []addonscript.FieldError{{Message: "messages.noFrontends"}}}, nil
+	})
+	for _, f := range bare.Findings {
+		if f.Code == "ADDON_SCRIPT_ERROR" && !reflect.DeepEqual(f.Params["args"], map[string]string{}) {
+			t.Fatalf("args = %#v", f.Params["args"])
+		}
+	}
 	// Messages that resolve past the answer's own bound fail the script.
 	many := make([]addonscript.FieldError, 300)
 	for i := range many {

@@ -81,12 +81,21 @@ func (r *renderer) addonScripts(basePath string, m *addon.Manifest, a addonEntry
 			if err != nil {
 				return failed(err)
 			}
-			if resolved += len(text); resolved > addonscript.MaxOutput {
+			texts := m.MessageTexts(e.Message)
+			resolved += len(text)
+			for _, v := range texts {
+				resolved += len(v)
+			}
+			if resolved > addonscript.MaxOutput {
 				return failed(fmt.Errorf("its messages come to more than %d bytes", addonscript.MaxOutput))
+			}
+			args := e.Args
+			if args == nil {
+				args = map[string]string{} // a map, as the UI takes it, for a message with no placeholders
 			}
 			// The add-on's own message: its English for logs, and its text in every locale it ships with the script's
 			// arguments, for the UI to show in its language.
-			r.find("error", "ADDON_SCRIPT_ERROR", basePath+"/settings"+e.Path, msg.New(addonsScriptMessage, text).With(map[string]any{"detail": text, "texts": m.MessageTexts(e.Message), "args": e.Args}))
+			r.find("error", "ADDON_SCRIPT_ERROR", basePath+"/settings"+e.Path, msg.New(addonsScriptMessage, text).With(map[string]any{"detail": text, "texts": texts, "args": args}))
 		}
 		used := map[string]bool{}
 		for _, f := range taken {

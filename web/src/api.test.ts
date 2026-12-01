@@ -166,6 +166,7 @@ describe('add-on texts', () => {
         slug: 'haproxy', description: { i18n: 'desc' }, i18n,
         saved: { settings: { label: { i18n: 'title' } } },
         manifest: { description: { i18n: 'desc' }, pages: [{ title: { i18n: 'title' } }], i18n },
+        deprecations: [{ path: '/old', note: { i18n: 'title' } }],
       },
       '/api/v1/addons': { items: [{ slug: 'haproxy', description: { i18n: 'desc' }, i18n, saved: { settings: { label: { i18n: 'title' } } } }] },
     });
@@ -174,6 +175,7 @@ describe('add-on texts', () => {
     expect(detail.description).toBe('A proxy.');
     expect(detail.manifest.pages?.[0].title).toBe('Sites');
     expect(detail.saved?.settings).toEqual({ label: { i18n: 'title' } });
+    expect(detail.deprecations?.[0].note).toBe('Sites');
     const list = await api.addons();
     expect(list.items[0].description).toBe('A proxy.');
     expect(list.items[0].saved?.settings).toEqual({ label: { i18n: 'title' } });
