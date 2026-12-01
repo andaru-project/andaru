@@ -11,11 +11,13 @@ import {
   type VLANFlow,
   type VLANFlowHop,
 } from '../api';
+import { t } from '../../i18n';
 import {
   findingsForDevice,
   findWirelessSignal,
   getSfpAlerts,
   isEdgeStpBlocked,
+  modeShort,
   onActivate,
   svgPalette,
 } from '../vlanUtils';
@@ -147,7 +149,7 @@ export function TopologyView({
         clientGroups.push({
           devId,
           count: cls.length,
-          label: `${cls.length} Online Client${cls.length === 1 ? '' : 's'}`,
+          label: t('netplane.topology.onlineClients', { count: cls.length }),
           sub: cls.length > 3 ? `${names} +${cls.length - 3}` : names,
         });
       }
@@ -204,7 +206,7 @@ export function TopologyView({
     return (
       <div style={{ padding: 32, textAlign: 'center' }}>
         <Text c="dimmed" size="sm">
-          No topology nodes discovered yet. Configure targets and poll to build the cross-vendor map.
+          {t('netplane.topology.empty')}
         </Text>
       </div>
     );
@@ -232,7 +234,7 @@ export function TopologyView({
       }}
       viewBox={`0 0 ${layout.svgW} ${layout.svgH}`}
       role="group"
-      aria-label="Network physical and logical topology graph"
+      aria-label={t('netplane.topology.graph')}
     >
       {/* Edges */}
       {layout.infraEdges.map((e) => {
@@ -307,27 +309,27 @@ export function TopologyView({
           } else if (hop.state === 'carried') {
             stroke = C.green;
             strokeW = e.kind === 'lag' ? 4.5 : 3;
-            const m = hop.from_mode === 'untagged' && hop.to_mode === 'untagged' ? 'U' : 'T';
+            const m = hop.from_mode === 'untagged' && hop.to_mode === 'untagged' ? modeShort('untagged') : modeShort('tagged');
             overlayBadge = `✓ ${m}`;
           } else if (hop.state === 'leak') {
             stroke = C.red;
             strokeW = 3.5;
-            overlayBadge = '⚠ LEAK';
+            overlayBadge = `⚠ ${t('netplane.topology.overlay.leak')}`;
           } else if (hop.state === 'dead_end') {
             stroke = C.amber;
             strokeW = 3;
             dash = '6,4';
-            overlayBadge = '⊘ DEAD-END';
+            overlayBadge = `⊘ ${t('netplane.topology.overlay.deadEnd')}`;
           } else if (hop.state === 'mismatch') {
             stroke = C.amber;
             strokeW = 3;
             dash = '4,3';
-            overlayBadge = '⇄ MISMATCH';
+            overlayBadge = `⇄ ${t('netplane.topology.overlay.mismatch')}`;
           } else if (hop.state === 'unverified') {
             stroke = C.gray;
             strokeW = 2.4;
             dash = '3,4';
-            overlayBadge = '? UNVERIFIED';
+            overlayBadge = `? ${t('netplane.topology.overlay.unverified')}`;
           }
         }
 
@@ -336,15 +338,15 @@ export function TopologyView({
           : null;
 
         const mainCap = stpBlocked
-          ? `STP BLK${e.speed_mbps ? ` · ${formatSpeed(e.speed_mbps)}` : ''}`
+          ? `${t('netplane.topology.edge.stpBlocked')}${e.speed_mbps ? ` · ${formatSpeed(e.speed_mbps)}` : ''}`
           : e.kind === 'lag'
             ? `LAG ${e.from_link || ''}${e.speed_mbps ? ` · ${formatSpeed(e.speed_mbps)}` : ''}`.trim()
             : e.kind === 'wireless_uplink'
-              ? `Wi-Fi${wifiSig?.band ? ` ${wifiSig.band}` : ''}${wifiSig ? ` · ${wifiSig.signal_dbm}dBm` : ''}`
+              ? `${t('netplane.wifi')}${wifiSig?.band ? ` ${wifiSig.band}` : ''}${wifiSig ? ` · ${wifiSig.signal_dbm}dBm` : ''}`
               : `${e.from_link || ''}${e.from_link && e.to_link ? '↔' : ''}${e.to_link || ''}${e.speed_mbps ? ` · ${formatSpeed(e.speed_mbps)}` : ''}`;
 
         const evTag = showEvidence && !stpBlocked
-          ? ` · ${e.evidence === 'wireless_uplink' ? 'MESH' : e.evidence.toUpperCase()}`
+          ? ` · ${e.evidence === 'wireless_uplink' ? t('netplane.topology.edge.mesh') : e.evidence.toUpperCase()}`
           : '';
         const pillText = `${overlayBadge ? `${overlayBadge} · ` : ''}${mainCap}${evTag}`;
         const pillW = Math.max(82, pillText.length * 5.8 + 14);
@@ -367,7 +369,7 @@ export function TopologyView({
             onClick={() => onSelect({ type: 'edge', id: e.id })}
             role="button"
             tabIndex={0}
-            aria-label={`Inspect link ${mainCap}`}
+            aria-label={t('netplane.topology.inspectLink', { link: mainCap })}
             onKeyDown={onActivate(() => onSelect({ type: 'edge', id: e.id }))}
           >
             <path d={pathD} fill="none" stroke="transparent" strokeWidth={16} />
@@ -484,7 +486,7 @@ export function TopologyView({
             style={{ cursor: 'pointer', outline: 'none' }}
             role="button"
             tabIndex={0}
-            aria-label={`Select ${n.label}`}
+            aria-label={t('netplane.topology.selectDevice', { device: n.label })}
             onClick={() => onSelect({ type: 'device', id: n.id })}
             onKeyDown={onActivate(() => onSelect({ type: 'device', id: n.id }))}
             onFocus={() => setFocusedId(n.id)}
@@ -509,9 +511,9 @@ export function TopologyView({
               {[dev?.driver || n.driver, dev?.mgmt_ip || n.ip].filter(Boolean).join(' · ').slice(0, 24)}
             </text>
             <text x={14} y={58} fill={C.dim} fontSize={9.5} fontFamily="ui-monospace, monospace">
-              {role.toUpperCase()}
-              {devLinks.length > 0 ? ` · ${upCount}/${devLinks.length} up` : ''}
-              {dev?.poe_budget ? ` · ${dev.poe_budget.used_watts.toFixed(1)}W` : ''}
+              {(role === 'device' ? t('netplane.topology.roleDevice') : role).toUpperCase()}
+              {devLinks.length > 0 ? ` · ${t('netplane.topology.portsUp', { up: upCount, total: devLinks.length })}` : ''}
+              {dev?.poe_budget ? ` · ${t('netplane.topology.watts', { value: dev.poe_budget.used_watts.toFixed(1) })}` : ''}
             </text>
             {(!n.online || hasLeak) ? (
               <g transform={`translate(${layout.nodeW - 22}, 10)`}>

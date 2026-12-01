@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { ApiError } from '../api';
+import { t } from '../i18n';
 import { apiBasePath } from './routing';
 
 export interface SensorReading {
@@ -515,7 +516,7 @@ export async function answersWithoutToken(): Promise<boolean> {
 /** Stores the token and checks the server accepts it; a token it refuses, or could not check, is not kept. */
 export async function signIn(token: string): Promise<void> {
   const trimmed = token.trim();
-  if (trimmed === '') throw new ApiError(400, 'VALIDATION_FAILED', 'Enter the API token.');
+  if (trimmed === '') throw new ApiError(400, 'VALIDATION_FAILED', t('netplane.api.tokenEmpty'));
   signInGen++;
   setTokenCookie(trimmed);
   // Only a plain success accepts the token: a 401 refuses it, and an error or a redirect (a proxy's login page) says
@@ -525,15 +526,15 @@ export async function signIn(token: string): Promise<void> {
     resp = await fetch(buildApiUrl('/diagnostics?limit=1', null), { credentials: 'same-origin', cache: 'no-store', signal: readSignal() });
   } catch {
     signOut();
-    throw new ApiError(0, 'DISCONNECTED', 'Could not reach the Netplane server.');
+    throw new ApiError(0, 'DISCONNECTED', t('netplane.api.unreachable'));
   }
   if (resp.status === 401) {
     signOut();
-    throw new ApiError(401, 'UNAUTHORIZED', 'The server did not accept this token.');
+    throw new ApiError(401, 'UNAUTHORIZED', t('netplane.api.tokenRefused'));
   }
   if (!resp.ok || resp.redirected) {
     signOut();
-    throw new ApiError(resp.status, 'UNAVAILABLE', `The server could not check this token (HTTP ${resp.status}${resp.redirected ? ', redirected' : ''}). Try again.`);
+    throw new ApiError(resp.status, 'UNAVAILABLE', t(resp.redirected ? 'netplane.api.tokenUncheckedRedirected' : 'netplane.api.tokenUnchecked', { status: resp.status }));
   }
 }
 
@@ -585,7 +586,7 @@ async function fetchJSON<T>(
   cfg?.onConnection?.(true);
   if (resp.status === 401 && cfg?.onUnauthorized) {
     if (sentGen === signInGen && sentToken === storedToken()) cfg.onUnauthorized();
-    throw new Error('HTTP 401: authentication required');
+    throw new Error(t('netplane.api.authRequired'));
   }
   if (!resp.ok) {
     const text = await resp.text();

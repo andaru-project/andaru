@@ -19,6 +19,7 @@ import {
   type TopologyGraph,
   type VLANFlow,
 } from '../api';
+import { t } from '../../i18n';
 import { DriverBadge, FindingBadge } from '../components/Badges';
 import { AlertRow, CardHeader, FindingCounts } from '../components/ui';
 import { devicePath, netplanePath, vlanFlowPath } from '../routing';
@@ -83,7 +84,7 @@ export function OverviewScreen({
   const hasPoeData = poeDevices.length > 0 || poeLinks.length > 0;
   // The KPI shows budget usage when any device reports a budget, else the port draw sum.
   const poeCoverage = poeTotalBudget > 0 ? poeDevices.length : new Set(poeLinks.map((l) => l.device_id)).size;
-  const poeCoverageText = `across ${poeCoverage} PoE device${poeCoverage === 1 ? '' : 's'}`;
+  const poeCoverageText = t('netplane.overview.poe.coverage', { count: poeCoverage });
   const hasWanOrPoe = primaryGw != null || hasPoeData;
 
   const generatedAt = flow?.generated_at || topology?.generated_at;
@@ -92,19 +93,19 @@ export function OverviewScreen({
     <Stack gap="md">
       <Group justify="space-between" align="flex-end" wrap="wrap" gap="sm">
         <div>
-          <Title order={2} size="h3">Overview</Title>
+          <Title order={2} size="h3">{t('netplane.overview.title')}</Title>
           <Text size="sm" c="dimmed">
-            Cross-vendor status across {devices.length} device{devices.length === 1 ? '' : 's'}
-            {drivers.length > 0 ? ` and ${drivers.length} driver${drivers.length === 1 ? '' : 's'}` : ''}
-            {generatedAt ? ` · updated ${formatTime(generatedAt, timeZone)}` : ''}
+            {t('netplane.overview.subtitle.devices', { count: devices.length })}
+            {drivers.length > 0 ? ` ${t('netplane.overview.subtitle.drivers', { count: drivers.length })}` : ''}
+            {generatedAt ? ` · ${t('netplane.overview.subtitle.updated', { time: formatTime(generatedAt, timeZone) })}` : ''}
           </Text>
         </div>
         <Group gap="xs">
           <Button size="xs" variant="default" component={Link} to={netplanePath('/topology')}>
-            Open Topology
+            {t('netplane.overview.openTopology')}
           </Button>
           <Button size="xs" component={Link} to={vlanFlowPath()}>
-            Inspect VLAN Flow{findings.length > 0 ? ` (${findings.length})` : ''}
+            {t('netplane.overview.inspectVlanFlow')}{findings.length > 0 ? ` (${findings.length})` : ''}
           </Button>
         </Group>
       </Group>
@@ -112,47 +113,47 @@ export function OverviewScreen({
       {/* Compact 4-KPI Strip */}
       <div className="np-grid-4-md">
         <button type="button" className="np-kpi-btn" onClick={() => void navigate(netplanePath('/devices'))}>
-          <Text size="xs" fw={600} c="dimmed" tt="uppercase">Devices Online</Text>
+          <Text size="xs" fw={600} c="dimmed" tt="uppercase">{t('netplane.overview.kpi.devicesOnline')}</Text>
           <Text size="xl" fw={700} ff="monospace">{onlineDevices} / {devices.length}</Text>
           <Group gap={6} wrap="wrap">
             <Badge size="xs" variant="dot" color={offlineDevices.length === 0 ? 'green' : 'red'}>
-              {offlineDevices.length === 0 ? 'All online' : `${offlineDevices.length} offline`}
+              {offlineDevices.length === 0 ? t('netplane.overview.kpi.allOnline') : t('netplane.overview.kpi.offline', { count: offlineDevices.length })}
             </Badge>
             {drivers.length > 0 && (
-              <Text size="xs" c="dimmed">{drivers.length} driver{drivers.length === 1 ? '' : 's'}</Text>
+              <Text size="xs" c="dimmed">{t('netplane.overview.kpi.drivers', { count: drivers.length })}</Text>
             )}
           </Group>
         </button>
 
         <button type="button" className="np-kpi-btn" onClick={() => void navigate(vlanFlowPath())}>
-          <Text size="xs" fw={600} c="dimmed" tt="uppercase">VLAN Health</Text>
+          <Text size="xs" fw={600} c="dimmed" tt="uppercase">{t('netplane.overview.kpi.vlanHealth')}</Text>
           <Text
             size="xl"
             fw={700}
             c={!flowLoaded ? 'dimmed' : leakCount > 0 ? 'red' : findings.length > 0 ? 'orange' : 'green'}
           >
             {!flowLoaded
-              ? 'Unavailable'
+              ? t('netplane.overview.kpi.unavailable')
               : findings.length === 0
-                ? 'Clean'
-                : `${findings.length} Issue${findings.length === 1 ? '' : 's'}`}
+                ? t('netplane.overview.kpi.clean')
+                : t('netplane.overview.kpi.issues', { count: findings.length })}
           </Text>
           <FindingCounts
             findings={findings}
             gap={4}
             empty={
               <Text size="xs" c="dimmed">
-                {flowLoaded ? `${flow.vlans.length} VLANs traced` : 'No VLAN flow report yet'}
+                {flowLoaded ? t('netplane.overview.kpi.vlansTraced', { count: flow.vlans.length }) : t('netplane.overview.kpi.noFlowReport')}
               </Text>
             }
           />
         </button>
 
         <button type="button" className="np-kpi-btn" onClick={() => void navigate(netplanePath('/clients'))}>
-          <Text size="xs" fw={600} c="dimmed" tt="uppercase">Active Clients</Text>
+          <Text size="xs" fw={600} c="dimmed" tt="uppercase">{t('netplane.overview.kpi.activeClients')}</Text>
           <Text size="xl" fw={700} ff="monospace">{onlineClients.length}</Text>
           <Text size="xs" c="dimmed">
-            {wiredClients} wired · {wifiClients} wireless
+            {t('netplane.overview.kpi.wiredWireless', { wired: wiredClients, wireless: wifiClients })}
           </Text>
         </button>
 
@@ -171,29 +172,29 @@ export function OverviewScreen({
             }
           >
             <Text size="xs" fw={600} c="dimmed" tt="uppercase">
-              {primaryGw && hasPoeData ? 'WAN & PoE' : primaryGw ? 'WAN Gateway' : 'PoE Draw'}
+              {primaryGw && hasPoeData ? t('netplane.overview.kpi.wanPoe') : primaryGw ? t('netplane.overview.kpi.wanGateway') : t('netplane.overview.kpi.poeDraw')}
             </Text>
             <Text size="xl" fw={700} ff="monospace">
               {primaryGw
                 ? primaryGw.rtt_ms != null
-                  ? `${primaryGw.rtt_ms.toFixed(1)} ms`
+                  ? t('netplane.overview.unit.ms', { value: primaryGw.rtt_ms.toFixed(1) })
                   : primaryGw.online
-                    ? 'Online'
-                    : 'Offline'
+                    ? t('netplane.overview.online')
+                    : t('netplane.overview.offline')
                 : poeTotalBudget > 0
-                  ? `${poeUsedBudget.toFixed(1)} / ${poeTotalBudget.toFixed(0)}W`
-                  : `${poeLinksWatts.toFixed(1)} W`}
+                  ? t('netplane.overview.unit.budget', { used: poeUsedBudget.toFixed(1), total: poeTotalBudget.toFixed(0) })
+                  : t('netplane.overview.unit.watts', { value: poeLinksWatts.toFixed(1) })}
             </Text>
             <Group gap={6} wrap="wrap">
               {!primaryGw && <Text size="xs" c="dimmed">{poeCoverageText}</Text>}
               {primaryGw && (
                 <Badge size="xs" variant="light" color={primaryGw.online ? 'green' : 'red'}>
-                  {primaryGw.loss_pct != null ? `${primaryGw.loss_pct.toFixed(1)}% loss` : primaryGw.name}
+                  {primaryGw.loss_pct != null ? t('netplane.overview.kpi.loss', { percent: primaryGw.loss_pct.toFixed(1) }) : primaryGw.name}
                 </Badge>
               )}
               {primaryGw && hasPoeData && (
                 <Text size="xs" c="dimmed" ff="monospace">
-                  PoE {poeTotalBudget > 0 ? `${poeUsedBudget.toFixed(1)}/${poeTotalBudget.toFixed(0)}W` : `${poeLinksWatts.toFixed(1)}W`}{' '}
+                  {t('netplane.overview.poe.label')} {poeTotalBudget > 0 ? t('netplane.overview.unit.budgetCompact', { used: poeUsedBudget.toFixed(1), total: poeTotalBudget.toFixed(0) }) : t('netplane.overview.unit.wattsCompact', { value: poeLinksWatts.toFixed(1) })}{' '}
                   {poeCoverageText}
                 </Text>
               )}
@@ -201,10 +202,10 @@ export function OverviewScreen({
           </button>
         ) : (
           <button type="button" className="np-kpi-btn" onClick={() => void navigate(netplanePath('/topology'))}>
-            <Text size="xs" fw={600} c="dimmed" tt="uppercase">Topology Links</Text>
+            <Text size="xs" fw={600} c="dimmed" tt="uppercase">{t('netplane.overview.kpi.topologyLinks')}</Text>
             <Text size="xl" fw={700} ff="monospace">{topology?.edges.length ?? 0}</Text>
             <Text size="xs" c="dimmed">
-              {topology?.nodes.filter((n) => n.kind === 'device').length ?? 0} nodes mapped
+              {t('netplane.overview.kpi.nodesMapped', { count: topology?.nodes.filter((n) => n.kind === 'device').length ?? 0 })}
             </Text>
           </button>
         )}
@@ -214,7 +215,7 @@ export function OverviewScreen({
       <Card withBorder radius="md" p={0}>
         <CardHeader>
           <Group gap="xs">
-            <Title order={4} size="h5">Attention Required</Title>
+            <Title order={4} size="h5">{t('netplane.overview.attention.title')}</Title>
             <Badge
               size="sm"
               variant="light"
@@ -225,11 +226,11 @@ export function OverviewScreen({
               }
             >
               {totalAttention > 0
-                ? `${totalAttention} Active Finding${totalAttention === 1 ? '' : 's'}`
-                : flowLoaded ? 'All Clear' : 'VLAN report pending'}
+                ? t('netplane.overview.attention.findings', { count: totalAttention })
+                : flowLoaded ? t('netplane.overview.attention.allClear') : t('netplane.overview.attention.pending')}
             </Badge>
           </Group>
-          <Text size="xs" c="dimmed">Reported by VLAN flow analysis, device polling, and SFP DOM</Text>
+          <Text size="xs" c="dimmed">{t('netplane.overview.attention.source')}</Text>
         </CardHeader>
 
         <div>
@@ -237,13 +238,13 @@ export function OverviewScreen({
             <AlertRow
               key={`offline-${d.id}`}
               severity="crit"
-              badge={<Badge size="xs" variant="light" color="red">CRIT · OFFLINE</Badge>}
-              title={<Text size="sm" fw={600}>{d.name} is unreachable</Text>}
-              subtitle={`${d.driver}${d.mgmt_ip ? ` · ${d.mgmt_ip}` : ''} · last seen ${formatTimestamp(d.last_seen, timeZone)}`}
+              badge={<Badge size="xs" variant="light" color="red">{t('netplane.overview.attention.critOffline')}</Badge>}
+              title={<Text size="sm" fw={600}>{t('netplane.overview.attention.unreachable', { device: d.name })}</Text>}
+              subtitle={`${d.driver}${d.mgmt_ip ? ` · ${d.mgmt_ip}` : ''} · ${t('netplane.overview.attention.lastSeen', { time: formatTimestamp(d.last_seen, timeZone) })}`}
               subtitleMono
               action={
                 <Button size="compact-xs" variant="default" component={Link} to={devicePath(d.id)}>
-                  Inspect Device →
+                  {t('netplane.overview.attention.inspectDevice')}
                 </Button>
               }
             />
@@ -265,7 +266,7 @@ export function OverviewScreen({
                     component={Link}
                     to={vlanFlowPath({ mode: 'single', vlanId: f.vlans[0], findingKey: findingKey(f) })}
                   >
-                    Inspect in VLAN Flow →
+                    {t('netplane.overview.attention.inspectVlanFlow')}
                   </Button>
                 }
               />
@@ -280,18 +281,18 @@ export function OverviewScreen({
                 severity={sev}
                 badge={
                   <Badge size="xs" variant="light" color={sev === 'crit' ? 'red' : 'yellow'}>
-                    {sev.toUpperCase()} · SFP DOM
+                    {t('netplane.overview.attention.sfpBadge', { severity: sev.toUpperCase() })}
                   </Badge>
                 }
                 title={
                   <Text size="sm" fw={600}>
-                    Optical DOM {l.sfp?.alert_state} on {portLabel(devicesById, l.device_id, l.if_name)}
+                    {t('netplane.overview.attention.optical', { state: l.sfp?.alert_state ?? '', port: portLabel(devicesById, l.device_id, l.if_name) })}
                   </Text>
                 }
                 subtitle={[
                   l.sfp?.rx_power_dbm != null ? `RX ${l.sfp.rx_power_dbm.toFixed(2)} dBm` : '',
                   l.sfp?.vendor ? `${l.sfp.vendor} ${l.sfp.part_number ?? ''}`.trim() : '',
-                  l.counters ? `${l.counters.rx_errors} RX err` : '',
+                  l.counters ? t('netplane.overview.attention.rxErrors', { count: l.counters.rx_errors }) : '',
                 ].filter(Boolean).join(' · ')}
                 subtitleMono
                 action={
@@ -301,7 +302,7 @@ export function OverviewScreen({
                     component={Link}
                     to={devicePath(l.device_id, l.if_name)}
                   >
-                    Inspect Port →
+                    {t('netplane.overview.attention.inspectPort')}
                   </Button>
                 }
               />
@@ -312,8 +313,8 @@ export function OverviewScreen({
             <AlertRow>
               <Text size="sm" c="dimmed">
                 {flowLoaded
-                  ? 'No VLAN leaks, dead-ends, offline devices, or optical alarms detected.'
-                  : 'No offline devices or optical alarms detected. VLAN flow analysis is not available yet.'}
+                  ? t('netplane.overview.attention.none')
+                  : t('netplane.overview.attention.noneWithoutFlow')}
               </Text>
             </AlertRow>
           )}
@@ -324,21 +325,21 @@ export function OverviewScreen({
       <div className="np-grid-2-asym">
         <Card withBorder radius="md" p={0}>
           <CardHeader>
-            <Title order={4} size="h5">Infrastructure Devices</Title>
+            <Title order={4} size="h5">{t('netplane.overview.devices.title')}</Title>
             <Button size="compact-xs" variant="subtle" component={Link} to={netplanePath('/devices')}>
-              View all →
+              {t('netplane.overview.devices.viewAll')}
             </Button>
           </CardHeader>
           <Table.ScrollContainer minWidth={0} type="native">
             <Table highlightOnHover className="np-data-table">
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th>Device</Table.Th>
-                  <Table.Th>Driver</Table.Th>
-                  <Table.Th>Role</Table.Th>
-                  <Table.Th>Mgmt IP</Table.Th>
-                  <Table.Th>Ports</Table.Th>
-                  <Table.Th>Health</Table.Th>
+                  <Table.Th>{t('netplane.overview.devices.device')}</Table.Th>
+                  <Table.Th>{t('netplane.overview.devices.driver')}</Table.Th>
+                  <Table.Th>{t('netplane.overview.devices.role')}</Table.Th>
+                  <Table.Th>{t('netplane.overview.devices.mgmtIp')}</Table.Th>
+                  <Table.Th>{t('netplane.overview.devices.ports')}</Table.Th>
+                  <Table.Th>{t('netplane.overview.devices.health')}</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
@@ -368,13 +369,13 @@ export function OverviewScreen({
                       </Table.Td>
                       <Table.Td>
                         {!dev.online ? (
-                          <Badge size="xs" color="red">Offline</Badge>
+                          <Badge size="xs" color="red">{t('netplane.overview.offline')}</Badge>
                         ) : hasLeak ? (
-                          <Badge size="xs" variant="light" color="red">⚠ Leak</Badge>
+                          <Badge size="xs" variant="light" color="red">{t('netplane.overview.devices.leak')}</Badge>
                         ) : hasWarn ? (
-                          <Badge size="xs" variant="light" color="yellow">Warn</Badge>
+                          <Badge size="xs" variant="light" color="yellow">{t('netplane.overview.devices.warn')}</Badge>
                         ) : (
-                          <Badge size="xs" variant="light" color="green">Healthy</Badge>
+                          <Badge size="xs" variant="light" color="green">{t('netplane.overview.devices.healthy')}</Badge>
                         )}
                       </Table.Td>
                     </Table.Tr>
@@ -383,7 +384,7 @@ export function OverviewScreen({
                 {devices.length === 0 && (
                   <Table.Tr>
                     <Table.Td colSpan={6}>
-                      <Text size="sm" c="dimmed">No devices polled yet.</Text>
+                      <Text size="sm" c="dimmed">{t('netplane.overview.devices.none')}</Text>
                     </Table.Td>
                   </Table.Tr>
                 )}
@@ -396,10 +397,10 @@ export function OverviewScreen({
           {(gateways.length > 0 || firewalls.length > 0) && (
             <Card withBorder radius="md" p={0}>
               <CardHeader>
-                <Title order={4} size="h5">Gateways & Firewall</Title>
+                <Title order={4} size="h5">{t('netplane.overview.gateways.title')}</Title>
                 {firewalls[0] && (
                   <Badge size="xs" variant="light" color="teal">
-                    {firewalls[0].engine}{firewalls[0].saved_version ? ` · v${firewalls[0].saved_version}` : ''}
+                    {firewalls[0].engine}{firewalls[0].saved_version ? ` · ${t('netplane.overview.gateways.version', { version: firewalls[0].saved_version })}` : ''}
                   </Badge>
                 )}
               </CardHeader>
@@ -412,15 +413,15 @@ export function OverviewScreen({
                         {g.family && <Text span size="xs" c="dimmed" ff="monospace"> ({g.family})</Text>}
                       </Text>
                       <Text size="xs" c="dimmed" ff="monospace">
-                        {g.gateway_ip}{g.monitor_ip ? ` · monitor ${g.monitor_ip}` : ''}
+                        {g.gateway_ip}{g.monitor_ip ? ` · ${t('netplane.overview.gateways.monitor', { ip: g.monitor_ip })}` : ''}
                       </Text>
                     </div>
                     <Badge size="xs" variant="light" color={g.online ? 'green' : 'red'} ff="monospace">
                       {g.online
                         ? g.rtt_ms != null
-                          ? `${g.rtt_ms.toFixed(1)} ms${g.loss_pct != null ? ` · ${g.loss_pct.toFixed(1)}%` : ''}`
-                          : 'ONLINE'
-                        : 'OFFLINE'}
+                          ? `${t('netplane.overview.unit.ms', { value: g.rtt_ms.toFixed(1) })}${g.loss_pct != null ? ` · ${g.loss_pct.toFixed(1)}%` : ''}`
+                          : t('netplane.overview.gateways.online')
+                        : t('netplane.overview.gateways.offline')}
                     </Badge>
                   </Group>
                 ))}
@@ -435,7 +436,7 @@ export function OverviewScreen({
                     {fw.states_used != null && fw.states_max != null && fw.states_max > 0 && (
                       <div>
                         <Group justify="space-between" mb={4}>
-                          <Text size="xs" c="dimmed">Conntrack States</Text>
+                          <Text size="xs" c="dimmed">{t('netplane.overview.gateways.conntrack')}</Text>
                           <Text size="xs" ff="monospace">
                             {fw.states_used.toLocaleString()} / {fw.states_max.toLocaleString()}
                           </Text>
@@ -469,13 +470,13 @@ export function OverviewScreen({
 
           <Card withBorder radius="md" p={0}>
             <CardHeader>
-              <Title order={4} size="h5">Recent Live Events (SSE)</Title>
+              <Title order={4} size="h5">{t('netplane.overview.events.title')}</Title>
               <Group gap="xs">
                 <Badge size="xs" variant="dot" color={sseConnected ? 'teal' : 'gray'}>
-                  {sseConnected ? 'Streaming' : 'Connecting'}
+                  {sseConnected ? t('netplane.overview.events.streaming') : t('netplane.overview.events.connecting')}
                 </Badge>
                 <Button size="compact-xs" variant="subtle" component={Link} to={netplanePath('/diagnostics')}>
-                  All →
+                  {t('netplane.overview.events.all')}
                 </Button>
               </Group>
             </CardHeader>
@@ -506,7 +507,7 @@ export function OverviewScreen({
               ))}
               {events.length === 0 && (
                 <AlertRow>
-                  <Text size="xs" c="dimmed">Waiting for live network transitions…</Text>
+                  <Text size="xs" c="dimmed">{t('netplane.overview.events.waiting')}</Text>
                 </AlertRow>
               )}
             </div>

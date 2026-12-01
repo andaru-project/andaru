@@ -29,7 +29,12 @@ import {
   findingKey,
   findingsForPort,
   getVlanColor,
+  modeShort,
 } from '../vlanUtils';
+import { t } from '../../i18n';
+
+const U = modeShort('untagged');
+const T = modeShort('tagged');
 
 interface Props {
   flow: VLANFlow | null;
@@ -90,34 +95,34 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
     <Stack gap="md">
       <Group justify="space-between" align="flex-end" wrap="wrap" gap="sm">
         <div>
-          <Title order={2} size="h3">VLANs & Segments</Title>
+          <Title order={2} size="h3">{t('nav.network.vlans')}</Title>
           <Text size="sm" c="dimmed">
-            Unified L3 firewall segments, security zones, SSID mappings, and cross-switch 802.1Q tagging matrix.
+            {t('netplane.vlans.description')}
           </Text>
         </div>
         <Button size="xs" component={Link} to={vlanFlowPath()}>
-          Open VLAN Flow Diagram →
+          {t('netplane.vlans.openFlow')}
         </Button>
       </Group>
 
       {/* Configured VLANs Table */}
       <Card withBorder radius="md" p={0}>
         <CardHeader>
-          <Title order={4} size="h5">Configured VLANs ({vlans.length})</Title>
-          <Text size="xs" c="dimmed">Click any row to trace its propagation in VLAN Flow</Text>
+          <Title order={4} size="h5">{t('netplane.vlans.configured.title', { count: vlans.length })}</Title>
+          <Text size="xs" c="dimmed">{t('netplane.vlans.configured.hint')}</Text>
         </CardHeader>
         <Table.ScrollContainer minWidth={0} type="native">
           <Table highlightOnHover className="np-data-table">
             <Table.Thead>
               <Table.Tr>
-                <Table.Th>VLAN</Table.Th>
-                <Table.Th>Zone</Table.Th>
-                <Table.Th>Gateway & Subnets</Table.Th>
-                <Table.Th>Devices</Table.Th>
-                <Table.Th>Ports (U / T)</Table.Th>
-                <Table.Th>SSIDs</Table.Th>
-                <Table.Th>Clients</Table.Th>
-                <Table.Th>Health</Table.Th>
+                <Table.Th>{t('netplane.vlans.column.vlan')}</Table.Th>
+                <Table.Th>{t('netplane.vlans.column.zone')}</Table.Th>
+                <Table.Th>{t('netplane.vlans.column.gateway')}</Table.Th>
+                <Table.Th>{t('netplane.vlans.column.devices')}</Table.Th>
+                <Table.Th>{t('netplane.vlans.column.ports')}</Table.Th>
+                <Table.Th>{t('netplane.vlans.column.ssids')}</Table.Th>
+                <Table.Th>{t('netplane.vlans.column.clients')}</Table.Th>
+                <Table.Th>{t('netplane.vlans.column.health')}</Table.Th>
                 <Table.Th />
               </Table.Tr>
             </Table.Thead>
@@ -150,7 +155,7 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
                           <Group gap={6} wrap="nowrap">
                             <Text size="sm" fw={700} ff="monospace">{v.id}</Text>
                             {v.name && <Text size="sm" fw={600}>{v.name}</Text>}
-                            {isMgmt && <Badge size="xs" variant="light" color="blue">Mgmt</Badge>}
+                            {isMgmt && <Badge size="xs" variant="light" color="blue">{t('netplane.vlans.management')}</Badge>}
                           </Group>
                           {v.gateways.length > 0 && (
                             <Text size="xs" c="dimmed" ff="monospace">
@@ -168,7 +173,7 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
                           ))}
                         </Group>
                       ) : (
-                        <Text size="xs" c="dimmed">{v.gateways.length === 0 ? 'L2 only' : '—'}</Text>
+                        <Text size="xs" c="dimmed">{v.gateways.length === 0 ? t('netplane.vlanFlow.l2Only') : '—'}</Text>
                       )}
                     </Table.Td>
                     <Table.Td ff="monospace" fz="xs">
@@ -183,7 +188,7 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
                     <Table.Td ff="monospace" fz="xs">
                       {v.gateways.length > 0 ? `${v.reached.length}/${v.devices.length}` : v.devices.length}
                     </Table.Td>
-                    <Table.Td ff="monospace" fz="xs">{uCount} U · {tCount} T</Table.Td>
+                    <Table.Td ff="monospace" fz="xs">{uCount} {U} · {tCount} {T}</Table.Td>
                     <Table.Td>
                       {ssidNames.length > 0 ? (
                         <Group gap={4} wrap="wrap">
@@ -205,7 +210,7 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
                         to={vlanFlowPath({ mode: 'single', vlanId: v.id })}
                         onClick={(e) => e.stopPropagation()}
                       >
-                        Trace Flow →
+                        {t('netplane.vlans.traceFlow')}
                       </Button>
                     </Table.Td>
                   </Table.Tr>
@@ -214,7 +219,7 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
               {vlans.length === 0 && (
                 <Table.Tr>
                   <Table.Td colSpan={9}>
-                    <Text size="sm" c="dimmed">No VLANs configured or discovered yet.</Text>
+                    <Text size="sm" c="dimmed">{t('netplane.vlans.configured.none')}</Text>
                   </Table.Td>
                 </Table.Tr>
               )}
@@ -227,26 +232,26 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
       <Card withBorder radius="md" p={0}>
         <CardHeader gap="sm">
           <div>
-            <Title order={4} size="h5">Cross-Device Port Tagging Matrix</Title>
+            <Title order={4} size="h5">{t('netplane.vlans.matrix.title')}</Title>
             <Text size="xs" c="dimmed">
-              Untagged (<span className="np-mono">U</span>) vs. Tagged (<span className="np-mono">T</span>) per port — flagged cells jump to VLAN Flow
+              {t('netplane.vlans.matrix.hintUntagged')} (<span className="np-mono">{U}</span>) {t('netplane.vlans.matrix.hintTagged')} (<span className="np-mono">{T}</span>) {t('netplane.vlans.matrix.hintRest')}
             </Text>
           </div>
           <Group gap="sm" wrap="wrap">
             <Select
               size="xs"
               w={190}
-              aria-label="Filter matrix by device"
+              aria-label={t('netplane.vlans.matrix.filter')}
               value={deviceFilter}
               onChange={(v) => setDeviceFilter(v ?? 'all')}
               data={[
-                { value: 'all', label: 'All Devices' },
+                { value: 'all', label: t('netplane.vlans.matrix.allDevices') },
                 ...devices.map((d) => ({ value: d.id, label: d.name })),
               ]}
             />
             <Switch
               size="xs"
-              label="Anomalies only"
+              label={t('netplane.vlans.matrix.anomaliesOnly')}
               checked={anomaliesOnly}
               onChange={(e) => setAnomaliesOnly(e.currentTarget.checked)}
             />
@@ -257,8 +262,8 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
           <Table highlightOnHover className="np-data-table">
             <Table.Thead>
               <Table.Tr>
-                <Table.Th>Device & Port</Table.Th>
-                <Table.Th>Label / State</Table.Th>
+                <Table.Th>{t('netplane.vlans.matrix.devicePort')}</Table.Th>
+                <Table.Th>{t('netplane.vlans.matrix.labelState')}</Table.Th>
                 {vlans.map((v) => (
                   <Table.Th key={v.id} ta="center">
                     <Group gap={4} justify="center" wrap="nowrap">
@@ -315,35 +320,35 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
                       if (leakHere) {
                         cell = {
                           cls: 'anom-leak',
-                          label: `⚠ ${isU ? 'U' : isT ? 'T' : '?'}`,
+                          label: `⚠ ${isU ? U : isT ? T : modeShort('unknown')}`,
                           title: leakHere.message,
                           to: vlanFlowPath({ mode: 'single', vlanId: v.id, findingKey: findingKey(leakHere) }),
                         };
                       } else if (deadHere) {
                         cell = {
                           cls: 'anom-dead',
-                          label: isT ? 'T ⊘' : isU ? 'U ⊘' : '✕ ⊘',
+                          label: `${isT ? T : isU ? U : modeShort('none')} ⊘`,
                           title: deadHere.message,
                           to: vlanFlowPath({ mode: 'single', vlanId: v.id, findingKey: findingKey(deadHere) }),
                         };
                       } else if (misHere) {
                         cell = {
                           cls: 'anom-dead',
-                          label: `⇄ ${isT ? 'T' : 'U'}`,
+                          label: `⇄ ${isT ? T : U}`,
                           title: misHere.message,
                           to: vlanFlowPath({ mode: 'single', vlanId: v.id, findingKey: findingKey(misHere) }),
                         };
                       } else if (isStrandedAccess) {
                         cell = {
                           cls: 'anom-dead',
-                          label: 'U ⊘',
-                          title: `Access port cannot reach VLAN ${v.id} gateway`,
+                          label: `${U} ⊘`,
+                          title: t('netplane.vlans.matrix.stranded', { vlan: v.id }),
                           to: vlanFlowPath({ mode: 'single', vlanId: v.id }),
                         };
                       } else if (isT) {
-                        cell = { cls: 't', label: 'T' };
+                        cell = { cls: 't', label: T };
                       } else if (isU) {
-                        cell = { cls: 'u', label: 'U' };
+                        cell = { cls: 'u', label: U };
                       }
 
                       return (
@@ -372,7 +377,7 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
                 <Table.Tr>
                   <Table.Td colSpan={Math.max(2, vlans.length + 2)}>
                     <Text size="sm" c="dimmed">
-                      {anomaliesOnly ? 'No ports with VLAN anomalies match this filter.' : 'No ports with VLAN memberships reported.'}
+                      {anomaliesOnly ? t('netplane.vlans.matrix.noAnomalies') : t('netplane.vlans.matrix.noPorts')}
                     </Text>
                   </Table.Td>
                 </Table.Tr>
@@ -386,19 +391,19 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
       {nonVlanSegments.length > 0 && (
         <Card withBorder radius="md" p={0}>
           <CardHeader>
-            <Title order={4} size="h5">Other Segments ({nonVlanSegments.length})</Title>
+            <Title order={4} size="h5">{t('netplane.vlans.segments.title', { count: nonVlanSegments.length })}</Title>
           </CardHeader>
           <Table.ScrollContainer minWidth={0} type="native">
             <Table highlightOnHover className="np-data-table">
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th>Device</Table.Th>
-                  <Table.Th>Segment</Table.Th>
-                  <Table.Th>VLAN</Table.Th>
-                  <Table.Th>Kind</Table.Th>
-                  <Table.Th>Parent Link</Table.Th>
-                  <Table.Th>Addresses</Table.Th>
-                  <Table.Th>State</Table.Th>
+                  <Table.Th>{t('netplane.vlans.segments.device')}</Table.Th>
+                  <Table.Th>{t('netplane.vlans.segments.segment')}</Table.Th>
+                  <Table.Th>{t('netplane.vlans.column.vlan')}</Table.Th>
+                  <Table.Th>{t('netplane.vlans.segments.kind')}</Table.Th>
+                  <Table.Th>{t('netplane.vlans.segments.parent')}</Table.Th>
+                  <Table.Th>{t('netplane.vlans.segments.addresses')}</Table.Th>
+                  <Table.Th>{t('netplane.vlans.segments.state')}</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>

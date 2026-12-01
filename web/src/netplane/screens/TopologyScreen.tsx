@@ -21,6 +21,7 @@ import {
   type VLANFlow,
   type VLANFlowVLAN,
 } from '../api';
+import { t } from '../../i18n';
 import { DriverBadge, VlanChip } from '../components/Badges';
 import { type TopologySelection, TopologyView } from '../components/TopologyView';
 import { FindingCallout, PortButton } from '../components/ui';
@@ -35,6 +36,9 @@ import {
   portLabel,
   vlanLabel,
 } from '../vlanUtils';
+
+// The API path the overlay comes from, shown as code.
+const flowEndpoint = '/vlans/flow';
 
 interface Props {
   graph: TopologyGraph | null;
@@ -75,17 +79,17 @@ export function TopologyScreen({ graph, state, flow, devicesById, vlansById, vla
     <Stack gap="md">
       <Group justify="space-between" align="flex-end" wrap="wrap" gap="sm">
         <div>
-          <Title order={2} size="h3">Topology</Title>
+          <Title order={2} size="h3">{t('netplane.topology.title')}</Title>
           <Text size="sm" c="dimmed">
-            Solved cross-vendor L2/L3/Wi-Fi graph with live VLAN overlay from <span className="np-mono">/vlans/flow</span>.
+            {t('netplane.topology.subtitle.before')}{' '}<span className="np-mono">{flowEndpoint}</span>{t('netplane.topology.subtitle.after')}
           </Text>
         </div>
         <Group gap="sm" wrap="wrap">
           <Select
             size="xs"
             w={200}
-            aria-label="VLAN overlay"
-            placeholder="VLAN Overlay: None"
+            aria-label={t('netplane.topology.overlay.label')}
+            placeholder={t('netplane.topology.overlay.none')}
             clearable
             value={overlayVid != null ? String(overlayVid) : null}
             onChange={(v) => setVlanOverlay(v ?? '')}
@@ -96,13 +100,13 @@ export function TopologyScreen({ graph, state, flow, devicesById, vlansById, vla
           />
           <Switch
             size="xs"
-            label="Show clients"
+            label={t('netplane.topology.showClients')}
             checked={showClients}
             onChange={(e) => setShowClients(e.currentTarget.checked)}
           />
           <Switch
             size="xs"
-            label="Show evidence"
+            label={t('netplane.topology.showEvidence')}
             checked={showEvidence}
             onChange={(e) => setShowEvidence(e.currentTarget.checked)}
           />
@@ -113,7 +117,7 @@ export function TopologyScreen({ graph, state, flow, devicesById, vlansById, vla
               component={Link}
               to={vlanFlowPath({ mode: 'single', vlanId: overlayVid })}
             >
-              Trace VLAN {overlayVid} →
+              {t('netplane.topology.traceVlan', { vlan: overlayVid })}
             </Button>
           )}
         </Group>
@@ -137,29 +141,29 @@ export function TopologyScreen({ graph, state, flow, devicesById, vlansById, vla
           <div className="np-legend-bar">
             <span className="np-legend-item">
               <svg width="24" height="8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" stroke="var(--np-primary)" strokeWidth="2.5" /></svg>
-              Ethernet
+              {t('netplane.topology.legend.ethernet')}
             </span>
             <span className="np-legend-item">
               <svg width="24" height="10" aria-hidden="true">
                 <line x1="0" y1="3" x2="24" y2="3" stroke="#1971c2" strokeWidth="2" />
                 <line x1="0" y1="7" x2="24" y2="7" stroke="#1971c2" strokeWidth="2" />
               </svg>
-              LAG Trunk
+              {t('netplane.topology.legend.lag')}
             </span>
             <span className="np-legend-item">
               <svg width="24" height="8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" stroke="#7048e8" strokeWidth="2" strokeDasharray="5,3" /></svg>
-              Wireless Uplink
+              {t('netplane.topology.legend.wireless')}
             </span>
             <span className="np-legend-item">
               <svg width="24" height="8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" stroke="var(--np-gray-muted)" strokeWidth="1.8" strokeDasharray="3,3" /></svg>
-              STP Blocking
+              {t('netplane.topology.legend.stpBlocking')}
             </span>
             {overlayVid != null && (
               <>
-                <span className="np-legend-item"><Badge size="xs" color="green" variant="light">✓ Carried</Badge></span>
-                <span className="np-legend-item"><Badge size="xs" color="yellow" variant="light">⊘ Dead-end / Mismatch</Badge></span>
-                <span className="np-legend-item"><Badge size="xs" color="red" variant="light">⚠ Leak</Badge></span>
-                <span className="np-legend-item"><Badge size="xs" color="gray" variant="outline">? Unverified</Badge></span>
+                <span className="np-legend-item"><Badge size="xs" color="green" variant="light">{t('netplane.topology.legend.carried')}</Badge></span>
+                <span className="np-legend-item"><Badge size="xs" color="yellow" variant="light">{t('netplane.topology.legend.deadEnd')}</Badge></span>
+                <span className="np-legend-item"><Badge size="xs" color="red" variant="light">{t('netplane.topology.legend.leak')}</Badge></span>
+                <span className="np-legend-item"><Badge size="xs" color="gray" variant="outline">{t('netplane.topology.legend.unverified')}</Badge></span>
               </>
             )}
           </div>
@@ -169,16 +173,16 @@ export function TopologyScreen({ graph, state, flow, devicesById, vlansById, vla
         <Card withBorder radius="md" p="md">
           {!selectedDevice && !selectedEdge && (
             <Stack gap="xs">
-              <Title order={4} size="h5">Topology Inspector</Title>
+              <Title order={4} size="h5">{t('netplane.topology.inspector.title')}</Title>
               <Text size="sm" c="dimmed">
-                Click any device or link on the topology map to inspect hardware details, discovery evidence, and carried VLANs.
+                {t('netplane.topology.inspector.hint')}
               </Text>
               <Group gap="xs" mt="xs">
                 <Badge variant="light" color="teal">
-                  {graph?.nodes.filter((n) => n.kind === 'device').length ?? 0} devices
+                  {t('netplane.topology.inspector.devices', { count: graph?.nodes.filter((n) => n.kind === 'device').length ?? 0 })}
                 </Badge>
                 <Badge variant="light" color="gray">
-                  {graph?.edges.length ?? 0} links
+                  {t('netplane.topology.inspector.links', { count: graph?.edges.length ?? 0 })}
                 </Badge>
               </Group>
             </Stack>
@@ -189,7 +193,7 @@ export function TopologyScreen({ graph, state, flow, devicesById, vlansById, vla
               <Group justify="space-between" wrap="wrap" gap="xs">
                 <Title order={4} size="h5">{selectedDevice.name}</Title>
                 <Badge size="xs" color={selectedDevice.online ? 'green' : 'red'}>
-                  {selectedDevice.online ? 'Online' : 'Offline'}
+                  {selectedDevice.online ? t('netplane.topology.online') : t('netplane.topology.offline')}
                 </Badge>
               </Group>
               <Group gap={6} wrap="wrap">
@@ -199,43 +203,45 @@ export function TopologyScreen({ graph, state, flow, devicesById, vlansById, vla
               <Stack gap={4}>
                 {selectedDevice.model && (
                   <Text size="xs">
-                    <Text span c="dimmed">Model: </Text>
+                    <Text span c="dimmed">{t('netplane.topology.inspector.model')}{' '}</Text>
                     {selectedDevice.vendor ? `${selectedDevice.vendor} ` : ''}{selectedDevice.model}
                   </Text>
                 )}
                 {selectedDevice.mgmt_ip && (
                   <Text size="xs" ff="monospace">
-                    <Text span c="dimmed" ff="sans-serif">Mgmt IP: </Text>{selectedDevice.mgmt_ip}
+                    <Text span c="dimmed" ff="sans-serif">{t('netplane.topology.inspector.mgmtIp')}{' '}</Text>{selectedDevice.mgmt_ip}
                   </Text>
                 )}
                 {selectedDevice.primary_mac && (
                   <Text size="xs" ff="monospace">
-                    <Text span c="dimmed" ff="sans-serif">MAC: </Text>{selectedDevice.primary_mac}
+                    <Text span c="dimmed" ff="sans-serif">{t('netplane.topology.inspector.mac')}{' '}</Text>{selectedDevice.primary_mac}
                   </Text>
                 )}
                 <Text size="xs" ff="monospace">
-                  <Text span c="dimmed" ff="sans-serif">Uptime: </Text>{formatUptime(selectedDevice.uptime_sec)}
+                  <Text span c="dimmed" ff="sans-serif">{t('netplane.topology.inspector.uptime')}{' '}</Text>{formatUptime(selectedDevice.uptime_sec)}
                 </Text>
                 {state && (
                   <Text size="xs" ff="monospace">
-                    <Text span c="dimmed" ff="sans-serif">Ports: </Text>
-                    {state.links.filter((l) => l.device_id === selectedDevice.id && l.link_up).length} /{' '}
-                    {state.links.filter((l) => l.device_id === selectedDevice.id).length} up
+                    <Text span c="dimmed" ff="sans-serif">{t('netplane.topology.inspector.ports')}{' '}</Text>
+                    {t('netplane.topology.inspector.portsUp', {
+                      up: state.links.filter((l) => l.device_id === selectedDevice.id && l.link_up).length,
+                      total: state.links.filter((l) => l.device_id === selectedDevice.id).length,
+                    })}
                   </Text>
                 )}
               </Stack>
 
               {flow && findingsForDevice(flow.findings, selectedDevice.id).length > 0 && (
                 <Stack gap={6}>
-                  <Text size="xs" fw={700} tt="uppercase" c="dimmed">VLAN Findings</Text>
+                  <Text size="xs" fw={700} tt="uppercase" c="dimmed">{t('netplane.topology.inspector.vlanFindings')}</Text>
                   {findingsForDevice(flow.findings, selectedDevice.id).map((f) => (
-                    <FindingCallout key={findingKey(f)} finding={f} actionLabel="Trace →" />
+                    <FindingCallout key={findingKey(f)} finding={f} actionLabel={t('netplane.topology.inspector.trace')} />
                   ))}
                 </Stack>
               )}
 
               <Button size="xs" component={Link} to={devicePath(selectedDevice.id)}>
-                Open Device & Faceplate →
+                {t('netplane.topology.inspector.openDevice')}
               </Button>
             </Stack>
           )}
@@ -243,7 +249,7 @@ export function TopologyScreen({ graph, state, flow, devicesById, vlansById, vla
           {selectedEdge && (
             <Stack gap="sm">
               <Group justify="space-between" wrap="wrap" gap="xs">
-                <Title order={4} size="h5">Link Inspector</Title>
+                <Title order={4} size="h5">{t('netplane.topology.link.title')}</Title>
                 <Badge size="xs" variant="light" color="blue">{selectedEdge.kind}</Badge>
               </Group>
 
@@ -255,28 +261,28 @@ export function TopologyScreen({ graph, state, flow, devicesById, vlansById, vla
               <Stack gap={4}>
                 {selectedEdge.speed_mbps != null && selectedEdge.speed_mbps > 0 && (
                   <Text size="xs" ff="monospace">
-                    <Text span c="dimmed" ff="sans-serif">Speed: </Text>{formatSpeed(selectedEdge.speed_mbps)}
+                    <Text span c="dimmed" ff="sans-serif">{t('netplane.topology.link.speed')}{' '}</Text>{formatSpeed(selectedEdge.speed_mbps)}
                   </Text>
                 )}
                 <Text size="xs" ff="monospace">
-                  <Text span c="dimmed" ff="sans-serif">Evidence: </Text>
+                  <Text span c="dimmed" ff="sans-serif">{t('netplane.topology.link.evidence')}{' '}</Text>
                   {selectedEdge.evidence.toUpperCase()} ({Math.round(selectedEdge.confidence * 100)}%)
                 </Text>
                 {selectedEdge.member_links.length > 0 && (
                   <Text size="xs" ff="monospace">
-                    <Text span c="dimmed" ff="sans-serif">LAG Members: </Text>
+                    <Text span c="dimmed" ff="sans-serif">{t('netplane.topology.link.lagMembers')}{' '}</Text>
                     {selectedEdge.member_links.join(', ')}
                   </Text>
                 )}
                 {state && isEdgeStpBlocked(state, selectedEdge) && (
-                  <Badge size="xs" color="yellow" variant="light" w="fit-content">STP Blocking</Badge>
+                  <Badge size="xs" color="yellow" variant="light" w="fit-content">{t('netplane.topology.legend.stpBlocking')}</Badge>
                 )}
                 {selectedEdge.kind === 'wireless_uplink' && state && (() => {
                   const sig = findWirelessSignal(state, selectedEdge.from_id, selectedEdge.to_id);
                   return sig ? (
                     <Text size="xs" ff="monospace">
-                      <Text span c="dimmed" ff="sans-serif">Wireless: </Text>
-                      {sig.band ? `${sig.band} · ` : ''}{sig.signal_dbm} dBm
+                      <Text span c="dimmed" ff="sans-serif">{t('netplane.topology.link.wireless')}{' '}</Text>
+                      {sig.band ? `${sig.band} · ` : ''}{t('netplane.topology.link.signal', { dbm: sig.signal_dbm })}
                     </Text>
                   ) : null;
                 })()}
@@ -284,16 +290,16 @@ export function TopologyScreen({ graph, state, flow, devicesById, vlansById, vla
 
               {edgeFindings.length > 0 && (
                 <Stack gap={6}>
-                  <Text size="xs" fw={700} tt="uppercase" c="dimmed">Findings on this Link</Text>
+                  <Text size="xs" fw={700} tt="uppercase" c="dimmed">{t('netplane.topology.link.findings')}</Text>
                   {edgeFindings.map((f) => (
-                    <FindingCallout key={findingKey(f)} finding={f} actionLabel="VLAN Flow →" />
+                    <FindingCallout key={findingKey(f)} finding={f} actionLabel={t('netplane.topology.link.vlanFlow')} />
                   ))}
                 </Stack>
               )}
 
               {edgeHops.length > 0 && (
                 <Stack gap={6}>
-                  <Text size="xs" fw={700} tt="uppercase" c="dimmed">VLANs on this Link</Text>
+                  <Text size="xs" fw={700} tt="uppercase" c="dimmed">{t('netplane.topology.link.vlans')}</Text>
                   {edgeHops.map(({ vlan, hop }) => (
                     <Group key={vlan.id} justify="space-between" gap="xs" wrap="nowrap">
                       <VlanChip vid={vlan.id} vlansById={vlansById} colorMap={vlanColors} />

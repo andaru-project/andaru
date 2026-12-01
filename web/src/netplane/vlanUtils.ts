@@ -13,6 +13,7 @@ import type {
   VLANFlowVLAN,
   VLANMode,
 } from './api';
+import { t } from '../i18n';
 
 export interface SvgPalette {
   isDark: boolean;
@@ -134,9 +135,9 @@ export function vlanHealth(vlan: VLANFlowVLAN, findings: VLANFlowFinding[]): Vla
 export function modeShort(mode: VLANMode): string {
   switch (mode) {
     case 'tagged':
-      return 'T';
+      return t('netplane.mode.tagged');
     case 'untagged':
-      return 'U';
+      return t('netplane.mode.untagged');
     case 'none':
       return '✕';
     case 'unknown':
@@ -255,8 +256,8 @@ export function describeFinding(
     const z0 = vlan0?.gateways[0]?.zone_name || vlan0?.gateways[0]?.zone_id;
     const z1 = vlan1?.gateways[0]?.zone_name || vlan1?.gateways[0]?.zone_id;
     const zoneNote = z0 && z1 && z0 !== z1
-      ? `Frames cross between security zone "${z0}" and zone "${z1}" at Layer 2 without traversing L3 firewall policy.`
-      : `Untagged frames cross between VLAN ${v0} and VLAN ${v1} at Layer 2 across this link.`;
+      ? t('netplane.vlans.finding.leak.zones', { from: z0, to: z1 })
+      : t('netplane.vlans.finding.leak.vlans', { from: v0, to: v1 });
 
     const affected: string[] = [];
     for (const devId of [f.device_id, f.peer_id]) {
@@ -266,18 +267,18 @@ export function describeFinding(
       );
       if (cls.length > 0) {
         const sample = cls.slice(0, 4).map((c) => c.hostname || c.mac).join(', ');
-        affected.push(`${dName}: ${cls.length} online client(s) (${sample}${cls.length > 4 ? ', …' : ''})`);
+        affected.push(t('netplane.vlans.finding.affected.onlineClients', { device: dName, count: cls.length, sample: `${sample}${cls.length > 4 ? ', …' : ''}` }));
       } else {
-        affected.push(`${dName} (VLANs ${f.vlans.join(', ')})`);
+        affected.push(t('netplane.vlans.finding.affected.vlans', { device: dName, vlans: f.vlans.join(', ') }));
       }
     }
 
     return {
-      title: `Cross-VLAN Leak: PVID ${v0} (${vlan0?.name || `VLAN ${v0}`}) ⇄ PVID ${v1} (${vlan1?.name || `VLAN ${v1}`})`,
-      shortLabel: `LEAK · PVID ${v0} ⇄ ${v1}`,
+      title: t('netplane.vlans.finding.leak.title', { from: v0, fromName: vlan0?.name || `VLAN ${v0}`, to: v1, toName: vlan1?.name || `VLAN ${v1}` }),
+      shortLabel: t('netplane.vlans.finding.leak.short', { from: v0, to: v1 }),
       consequence: zoneNote,
       affected,
-      remediation: `Configure the same native PVID on both ${portA} and ${portB}, and tag VLANs [${f.vlans.join(', ')}] symmetrically on both ends.`,
+      remediation: t('netplane.vlans.finding.leak.remediation', { portA, portB, vlans: f.vlans.join(', ') }),
     };
   }
 
@@ -286,11 +287,11 @@ export function describeFinding(
     const vlan0 = vlansById.get(v0);
     const affected = [f.device_id, f.peer_id].map((id) => `${deviceName(devicesById, id)} (${vlanLabel(vlansById, v0)})`);
     return {
-      title: `VLAN ${v0}${vlan0?.name ? ` (${vlan0.name})` : ''} Tag Mismatch on ${portA} ↔ ${portB}`,
-      shortLabel: `MISMATCH · VLAN ${v0}`,
-      consequence: `One end carries VLAN ${v0} tagged while the peer carries it untagged, causing frames to be dropped or misclassified.`,
+      title: t('netplane.vlans.finding.mismatch.title', { vlan: `VLAN ${v0}${vlan0?.name ? ` (${vlan0.name})` : ''}`, portA, portB }),
+      shortLabel: t('netplane.vlans.finding.mismatch.short', { vlan: v0 }),
+      consequence: t('netplane.vlans.finding.mismatch.consequence', { vlan: v0 }),
       affected,
-      remediation: `Align VLAN ${v0} on ${portA} and ${portB} so both ends carry it tagged (T) or both untagged (U).`,
+      remediation: t('netplane.vlans.finding.mismatch.remediation', { vlan: v0, portA, portB }),
     };
   }
 
@@ -298,7 +299,7 @@ export function describeFinding(
   const v0 = f.vlans[0];
   const vlan0 = vlansById.get(v0);
   const gwAddr = vlan0?.gateways[0]?.addresses[0];
-  const gwText = gwAddr ? `${gwAddr.address}/${gwAddr.prefix_length}` : 'its L3 gateway';
+  const gwText = gwAddr ? `${gwAddr.address}/${gwAddr.prefix_length}` : t('netplane.vlans.finding.deadEnd.gateway');
 
   const affected: string[] = [];
   for (const sDevId of f.stranded) {
@@ -307,30 +308,30 @@ export function describeFinding(
     const ssids = (vlan0?.ssids ?? []).filter((s) => s.device_id === sDevId && !s.reachable);
     const cls = (state?.clients ?? []).filter((c) => c.attached_device_id === sDevId && c.vlan === v0);
     if (ports.length > 0) {
-      affected.push(`${sName}: access port(s) ${ports.map((p) => p.link).join(', ')}`);
+      affected.push(t('netplane.vlans.finding.affected.accessPorts', { device: sName, count: ports.length, ports: ports.map((p) => p.link).join(', ') }));
     }
     if (ssids.length > 0) {
-      affected.push(`${sName}: SSID(s) ${ssids.map((s) => `"${s.name}"`).join(', ')}`);
+      affected.push(t('netplane.vlans.finding.affected.ssids', { device: sName, count: ssids.length, ssids: ssids.map((s) => `"${s.name}"`).join(', ') }));
     }
     if (cls.length > 0) {
       const names = cls.slice(0, 4).map((c) => c.hostname || c.mac).join(', ');
-      affected.push(`${sName}: ${cls.length} client(s) (${names}${cls.length > 4 ? ', …' : ''})`);
+      affected.push(t('netplane.vlans.finding.affected.clients', { device: sName, count: cls.length, sample: `${names}${cls.length > 4 ? ', …' : ''}` }));
     }
     if (ports.length === 0 && ssids.length === 0 && cls.length === 0) {
-      affected.push(`${sName} (configured for VLAN ${v0})`);
+      affected.push(t('netplane.vlans.finding.affected.configured', { device: sName, vlan: v0 }));
     }
   }
 
   const consequence = f.stranded.length > 0
-    ? `${f.stranded.length} device(s) (${f.stranded.map((id) => deviceName(devicesById, id)).join(', ')}) cannot reach ${gwText} through this link.`
+    ? t('netplane.vlans.finding.deadEnd.consequence', { count: f.stranded.length, devices: f.stranded.map((id) => deviceName(devicesById, id)).join(', '), gateway: gwText })
     : f.message;
 
   return {
-    title: `VLAN ${v0}${vlan0?.name ? ` (${vlan0.name})` : ''} Dead-End: missing on ${portB}`,
-    shortLabel: `DEAD-END · ${portB}`,
+    title: t('netplane.vlans.finding.deadEnd.title', { vlan: `VLAN ${v0}${vlan0?.name ? ` (${vlan0.name})` : ''}`, port: portB }),
+    shortLabel: t('netplane.vlans.finding.deadEnd.short', { port: portB }),
     consequence,
     affected,
-    remediation: `Add VLAN ${v0} on ${portB} (matching ${portA}), or remove unused VLAN ${v0} configuration from ${portA}.`,
+    remediation: t('netplane.vlans.finding.deadEnd.remediation', { vlan: v0, portA, portB }),
   };
 }
 

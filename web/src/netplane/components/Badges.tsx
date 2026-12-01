@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Badge, useComputedColorScheme } from '@mantine/core';
+import { t } from '../../i18n';
 import type { VLANFlowFinding, VLANFlowVLAN } from '../api';
 import { type ColorPair, getVlanColor, vlanHealth, vlanLabel } from '../vlanUtils';
 
@@ -57,12 +58,12 @@ export function VlanChip({
 
 export function FindingBadge({ finding }: { finding: Pick<VLANFlowFinding, 'kind' | 'severity'> }) {
   if (finding.kind === 'leak') {
-    return <Badge size="xs" variant="light" color="red">CRIT · LEAK</Badge>;
+    return <Badge size="xs" variant="light" color="red">{t('netplane.badge.leak')}</Badge>;
   }
   if (finding.kind === 'tag_mismatch') {
-    return <Badge size="xs" variant="light" color="orange">WARN · MISMATCH</Badge>;
+    return <Badge size="xs" variant="light" color="orange">{t('netplane.badge.mismatch')}</Badge>;
   }
-  return <Badge size="xs" variant="light" color="yellow">WARN · DEAD-END</Badge>;
+  return <Badge size="xs" variant="light" color="yellow">{t('netplane.badge.deadEnd')}</Badge>;
 }
 
 export function VlanHealthBadge({
@@ -76,14 +77,14 @@ export function VlanHealthBadge({
 }) {
   switch (vlanHealth(vlan, findings)) {
     case 'leak':
-      return <Badge size="xs" variant="light" color="red">⚠ Leak</Badge>;
+      return <Badge size="xs" variant="light" color="red">{t('netplane.health.leak')}</Badge>;
     case 'dead_end':
-      return <Badge size="xs" variant="light" color="yellow">{compact ? '⊘ Dead-end' : '⊘ Dead-End'}</Badge>;
+      return <Badge size="xs" variant="light" color="yellow">{t(compact ? 'netplane.health.deadEndShort' : 'netplane.health.deadEnd')}</Badge>;
     case 'mismatch':
-      return <Badge size="xs" variant="light" color="orange">⇄ Mismatch</Badge>;
+      return <Badge size="xs" variant="light" color="orange">{t('netplane.health.mismatch')}</Badge>;
     case 'unverified':
-      return <Badge size="xs" variant="outline" color="gray">{compact ? '?' : '? Unverified'}</Badge>;
+      return <Badge size="xs" variant="outline" color="gray">{compact ? '?' : t('netplane.health.unverified')}</Badge>;
     case 'ok':
-      return <Badge size="xs" variant="light" color="green">{compact ? '✓' : '✓ Clean'}</Badge>;
+      return <Badge size="xs" variant="light" color="green">{compact ? '✓' : t('netplane.health.clean')}</Badge>;
   }
 }

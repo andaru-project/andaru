@@ -2,6 +2,7 @@
 import { Badge, Button, Group, type MantineSpacing, Text } from '@mantine/core';
 import type { CSSProperties, ReactNode } from 'react';
 import { Link } from 'react-router';
+import { t } from '../../i18n';
 import type { Device, VLANFlowFinding, VLANMode } from '../api';
 import { devicePath, vlanFlowPath } from '../routing';
 import { findingKey, modeShort, onActivate, portLabel } from '../vlanUtils';
@@ -72,16 +73,16 @@ export function PortSide({
       <Text size="xs" fw={700} ff="monospace">{label}</Text>
       {mode && (
         <Text size="xs" ff="monospace" mt={4}>
-          VLAN {vlanId} mode: <strong>{mode} ({modeShort(mode)})</strong>
+          {t('netplane.ui.vlanMode', { vlanId })} <strong>{mode} ({modeShort(mode)})</strong>
         </Text>
       )}
       {reported && (
         <>
           <Text size="xs" ff="monospace" mt={2}>
-            PVID: <strong>{pvid ?? '—'}</strong>
+            {t('netplane.ui.pvid')} <strong>{pvid ?? '—'}</strong>
           </Text>
           <Text size="xs" ff="monospace">
-            Tagged: <strong>{tagged.length > 0 ? tagged.join(', ') : 'none'}</strong>
+            {t('netplane.ui.tagged')} <strong>{tagged.length > 0 ? tagged.join(', ') : t('netplane.ui.taggedNone')}</strong>
           </Text>
         </>
       )}
@@ -93,18 +94,20 @@ export function PortButton({
   devicesById,
   deviceId,
   link,
-  prefix = '',
+  format,
   suffix = '',
   onClick,
 }: {
   devicesById: Map<string, Device>;
   deviceId: string;
   link?: string | null;
-  prefix?: string;
+  /** Builds the label around the port's name, as a whole translated sentence. */
+  format?: (port: string) => string;
   suffix?: string;
   onClick?: () => void;
 }) {
-  const text = `${prefix}${portLabel(devicesById, deviceId, link)}${suffix} →`;
+  const port = `${portLabel(devicesById, deviceId, link)}${suffix}`;
+  const text = `${format ? format(port) : port} →`;
   if (onClick) {
     return (
       <Button size="compact-xs" variant="default" onClick={onClick}>
@@ -181,9 +184,9 @@ export function FindingCounts({
   const mismatch = findings.filter((f) => f.kind === 'tag_mismatch').length;
   return (
     <Group gap={gap} wrap="wrap">
-      {leak > 0 && <Badge size="xs" variant="light" color="red">{leak} Leak</Badge>}
-      {dead > 0 && <Badge size="xs" variant="light" color="yellow">{dead} Dead-end</Badge>}
-      {mismatch > 0 && <Badge size="xs" variant="light" color="orange">{mismatch} Mismatch</Badge>}
+      {leak > 0 && <Badge size="xs" variant="light" color="red">{t('netplane.ui.count.leak', { count: leak })}</Badge>}
+      {dead > 0 && <Badge size="xs" variant="light" color="yellow">{t('netplane.ui.count.deadEnd', { count: dead })}</Badge>}
+      {mismatch > 0 && <Badge size="xs" variant="light" color="orange">{t('netplane.ui.count.mismatch', { count: mismatch })}</Badge>}
       {findings.length === 0 && empty}
     </Group>
   );

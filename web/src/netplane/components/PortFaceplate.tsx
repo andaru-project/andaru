@@ -12,6 +12,7 @@ import {
   useComputedColorScheme,
 } from '@mantine/core';
 import { useMemo, useState } from 'react';
+import { t } from '../../i18n';
 import {
   type Device,
   formatBps,
@@ -32,6 +33,7 @@ import {
   findingsForPort,
   getVlanColor,
   isStpBlocked,
+  modeShort,
 } from '../vlanUtils';
 import { VlanChip } from './Badges';
 import { CardHeader, FindingCallout, PortButton, Stat } from './ui';
@@ -77,7 +79,7 @@ export function PortFaceplate({
     const ids = new Set<number>();
     for (const l of sortedLinks) {
       if (l.pvid != null) ids.add(l.pvid);
-      for (const t of l.tagged_vlans) ids.add(t);
+      for (const vid of l.tagged_vlans) ids.add(vid);
     }
     return Array.from(ids).sort((a, b) => a - b);
   }, [sortedLinks]);
@@ -89,7 +91,7 @@ export function PortFaceplate({
   if (sortedLinks.length === 0) {
     return (
       <Card withBorder radius="md" p="md">
-        <Text c="dimmed" size="sm">No physical links reported for this device.</Text>
+        <Text c="dimmed" size="sm">{t('netplane.port.noLinks')}</Text>
       </Card>
     );
   }
@@ -142,22 +144,22 @@ export function PortFaceplate({
             <span className="np-port-led" />
           </span>
           <span className="np-port-speed">
-            {!l.admin_up ? 'OFF' : stpBlock ? 'STP' : l.link_up ? formatSpeed(l.speed_mbps) : 'DOWN'}
+            {!l.admin_up ? t('netplane.port.off') : stpBlock ? t('netplane.port.stp') : l.link_up ? formatSpeed(l.speed_mbps) : t('netplane.port.down')}
           </span>
           <span className="np-port-tags-row">
             {vlanBadge && (
               <span className={`np-port-mini ${vlanBadge.mode === 'T' ? 'np-port-mini-t' : 'np-port-mini-u'}`}>
-                {vlanBadge.mode} {vlanBadge.vid}
+                {modeShort(vlanBadge.mode === 'T' ? 'tagged' : 'untagged')} {vlanBadge.vid}
               </span>
             )}
             {!vlanBadge && l.is_fiber && <span className="np-port-mini np-port-mini-sfp">{l.media}</span>}
             {!vlanBadge && l.poe?.enabled && (
               <span className="np-port-mini np-port-mini-poe">
-                ⚡{l.poe.watts != null ? `${l.poe.watts.toFixed(0)}W` : 'PoE'}
+                ⚡{l.poe.watts != null ? t('netplane.unit.watts', { value: l.poe.watts.toFixed(0) }) : t('netplane.port.poe')}
               </span>
             )}
-            {stpBlock && <span className="np-port-mini np-port-mini-stp">BLK</span>}
-            {hasDomWarn && <span className="np-port-mini np-port-mini-dom">DOM</span>}
+            {stpBlock && <span className="np-port-mini np-port-mini-stp">{t('netplane.port.blocked')}</span>}
+            {hasDomWarn && <span className="np-port-mini np-port-mini-dom">{t('netplane.port.dom')}</span>}
             {portAnoms.length > 0 && <span className="np-port-mini np-port-mini-anom">⚠</span>}
           </span>
         </button>
@@ -178,19 +180,19 @@ export function PortFaceplate({
     <Card withBorder radius="md" p={0}>
       <CardHeader>
         <Group gap="xs" wrap="wrap">
-          <Text fw={700} size="sm">Port Faceplate</Text>
-          <Text size="xs" c="dimmed">Click any port to inspect VLANs, peer link, counters, and DOM</Text>
+          <Text fw={700} size="sm">{t('netplane.port.title')}</Text>
+          <Text size="xs" c="dimmed">{t('netplane.port.hint')}</Text>
         </Group>
         {deviceVlans.length > 0 && (
           <Group gap={6} wrap="wrap">
-            <Text size="xs" c="dimmed">Highlight VLAN:</Text>
+            <Text size="xs" c="dimmed">{t('netplane.port.highlight')}</Text>
             <Button
               size="compact-xs"
               variant={hlVlan === null ? 'light' : 'default'}
               aria-pressed={hlVlan === null}
               onClick={() => setHlVlan(null)}
             >
-              None
+              {t('netplane.port.highlightNone')}
             </Button>
             {deviceVlans.map((vid) => (
               <Button
@@ -218,7 +220,7 @@ export function PortFaceplate({
         <div className="np-faceplate-bezel">
           <div className="np-faceplate-top-meta">
             <span>{device.name.toUpperCase()}{device.model ? ` · ${device.model}` : ''}</span>
-            <span>{upCount}/{sortedLinks.length} UP · CLICK PORT TO INSPECT</span>
+            <span>{t('netplane.port.upSummary', { up: upCount, total: sortedLinks.length })}</span>
           </div>
           <div className="np-faceplate-ports-strip">
             {copperLinks.length > 0 && (
@@ -233,7 +235,7 @@ export function PortFaceplate({
             {lagGroups.map((g) => (
               <div key={g.id} className="np-lag-bracket">
                 <span className="np-lag-bracket-label">
-                  LAG {g.name} · {formatSpeed(g.speed_mbps)} {g.mode.toUpperCase()}
+                  {t('netplane.port.lagBracket', { name: g.name, speed: formatSpeed(g.speed_mbps), mode: g.mode.toUpperCase() })}
                 </span>
                 <div className="np-lag-bracket-ports">
                   {g.member_links.map((mn) => {
@@ -263,34 +265,34 @@ export function PortFaceplate({
                   {selected.oper_state}
                 </Badge>
                 <Badge size="xs" variant="outline" color="gray" ff="monospace">{selected.media}</Badge>
-                {selected.is_fiber && <Badge size="xs" color="cyan" variant="light">Fiber / SFP Guard</Badge>}
+                {selected.is_fiber && <Badge size="xs" color="cyan" variant="light">{t('netplane.port.fiber')}</Badge>}
                 {selected.lag_group_id && (
                   <Badge size="xs" color="blue" variant="light" ff="monospace">
-                    LAG: {selected.lag_group_id}
+                    {t('netplane.port.lag', { id: selected.lag_group_id })}
                   </Badge>
                 )}
                 {selected.stp_state && (
                   <Badge size="xs" color={isStpBlocked(selected.stp_state) ? 'orange' : 'teal'} variant="light">
-                    STP: {selected.stp_state}{selected.stp_role ? ` (${selected.stp_role})` : ''}
+                    {t('netplane.port.stpState', { state: selected.stp_state })}{selected.stp_role ? ` (${selected.stp_role})` : ''}
                   </Badge>
                 )}
               </Group>
               <Text size="xs" fw={600} ff="monospace">
                 {formatSpeed(selected.speed_mbps)} {selected.duplex ?? ''}
-                {selected.mtu ? ` · MTU ${selected.mtu}` : ''}
+                {selected.mtu ? ` · ${t('netplane.port.mtu', { mtu: selected.mtu })}` : ''}
               </Text>
             </CardHeader>
 
             <Stack gap="sm" p="md">
               <div className="np-grid-4-sm">
-                <Stat label="Throughput (RX / TX)">
+                <Stat label={t('netplane.port.throughput')}>
                   <Text size="xs" ff="monospace" mt={2}>
                     {selected.rates
                       ? `${formatBps(selected.rates.rx_bps)} / ${formatBps(selected.rates.tx_bps)}`
                       : '—'}
                   </Text>
                 </Stat>
-                <Stat label="Connected Peer">
+                <Stat label={t('netplane.port.peer')}>
                   <div style={{ marginTop: 2 }}>
                     {selPeer ? (
                       <PortButton
@@ -302,26 +304,26 @@ export function PortFaceplate({
                       />
                     ) : (
                       <Text size="xs" c="dimmed" ff="monospace">
-                        {selected.label || 'Access / Endpoint'}
+                        {selected.label || t('netplane.port.endpoint')}
                       </Text>
                     )}
                   </div>
                 </Stat>
-                <Stat label="EEE / Flow Control">
+                <Stat label={t('netplane.port.eeeFc')}>
                   <Text size="xs" ff="monospace" mt={2}>
-                    EEE: {selected.eee === undefined ? '—' : selected.eee ? 'ON' : 'OFF'} · FC:{' '}
+                    {t('netplane.port.eee')} {selected.eee === undefined ? '—' : t(selected.eee ? 'netplane.port.on' : 'netplane.port.off')} · {t('netplane.port.fc')}{' '}
                     {selected.flow_control
-                      ? `${selected.flow_control.rx ? 'RX ' : ''}${selected.flow_control.tx ? 'TX' : ''}`.trim() || 'OFF'
+                      ? [selected.flow_control.rx && t('netplane.port.rx'), selected.flow_control.tx && t('netplane.port.tx')].filter(Boolean).join(' ') || t('netplane.port.off')
                       : '—'}
                   </Text>
                 </Stat>
-                <Stat label="Counters / PoE">
+                <Stat label={t('netplane.port.countersPoe')}>
                   <Text size="xs" ff="monospace" mt={2}>
                     {selected.counters
-                      ? `Err: ${selected.counters.rx_errors + selected.counters.tx_errors} · Drop: ${selected.counters.rx_dropped + selected.counters.tx_dropped}`
-                      : 'Counters: —'}
+                      ? t('netplane.port.counters', { errors: selected.counters.rx_errors + selected.counters.tx_errors, drops: selected.counters.rx_dropped + selected.counters.tx_dropped })
+                      : t('netplane.port.countersNone')}
                     {selected.poe?.supported
-                      ? ` · PoE ${selected.poe.enabled ? (selected.poe.watts != null ? `${selected.poe.watts.toFixed(1)}W` : '—') : 'OFF'}${selected.poe.class ? ` (${selected.poe.class})` : ''}`
+                      ? ` · ${t('netplane.port.poe')} ${selected.poe.enabled ? (selected.poe.watts != null ? t('netplane.unit.watts', { value: selected.poe.watts.toFixed(1) }) : '—') : t('netplane.port.off')}${selected.poe.class ? ` (${selected.poe.class})` : ''}`
                       : ''}
                   </Text>
                 </Stat>
@@ -333,20 +335,20 @@ export function PortFaceplate({
                 pt="xs"
                 style={{ borderTop: '1px solid var(--np-border)' }}
               >
-                <Text size="11px" fw={700} tt="uppercase" c="dimmed">VLANs:</Text>
+                <Text size="11px" fw={700} tt="uppercase" c="dimmed">{t('netplane.port.vlans')}</Text>
                 {selected.pvid != null ? (
                   <Group gap={6}>
-                    <span className="np-tag-chip u">U</span>
+                    <span className="np-tag-chip u">{modeShort('untagged')}</span>
                     <VlanChip vid={selected.pvid} vlansById={vlansById} colorMap={vlanColors} />
                   </Group>
                 ) : (
-                  <Text size="xs" c="dimmed">No PVID reported</Text>
+                  <Text size="xs" c="dimmed">{t('netplane.port.noPvid')}</Text>
                 )}
                 {selected.tagged_vlans.length > 0 && (
                   <>
                     <Text size="xs" c="dimmed">|</Text>
                     <Group gap={6} wrap="wrap">
-                      <span className="np-tag-chip t">T</span>
+                      <span className="np-tag-chip t">{modeShort('tagged')}</span>
                       {selected.tagged_vlans.map((vid) => (
                         <VlanChip key={vid} vid={vid} vlansById={vlansById} colorMap={vlanColors} />
                       ))}
@@ -365,7 +367,7 @@ export function PortFaceplate({
                     finding={f}
                     title={desc.title}
                     body={desc.consequence}
-                    actionLabel={f.vlans[0] != null ? 'View in VLAN Flow →' : undefined}
+                    actionLabel={f.vlans[0] != null ? t('netplane.port.viewInVlanFlow') : undefined}
                     onAction={f.vlans[0] != null ? () => onOpenVlanFlow(f.vlans[0], findingKey(f)) : undefined}
                   />
                 );
@@ -388,8 +390,8 @@ export function PortFaceplate({
                 >
                   <Group justify="space-between" mb="xs" wrap="wrap">
                     <Text size="xs" fw={700}>
-                      SFP Optical DOM — {selected.sfp.vendor ?? 'Transceiver'} {selected.sfp.part_number ?? ''}
-                      {selected.sfp.wavelength_nm != null ? ` (${selected.sfp.wavelength_nm} nm)` : ''}
+                      {t('netplane.port.sfpTitle')} {selected.sfp.vendor ?? t('netplane.port.transceiver')} {selected.sfp.part_number ?? ''}
+                      {selected.sfp.wavelength_nm != null ? ` (${t('netplane.unit.nm', { value: selected.sfp.wavelength_nm })})` : ''}
                     </Text>
                     <Badge
                       size="xs"
@@ -407,38 +409,38 @@ export function PortFaceplate({
                     </Badge>
                   </Group>
                   <div className="np-grid-4-sm-xs">
-                    <Stat label="RX Optical Power">
+                    <Stat label={t('netplane.port.rxPower')}>
                       <Text
                         size="xs"
                         ff="monospace"
                         fw={selected.sfp.alert_state !== 'ok' ? 700 : 500}
                         c={selected.sfp.alert_state === 'crit' ? 'red' : selected.sfp.alert_state === 'warn' ? 'orange' : undefined}
                       >
-                        {selected.sfp.rx_power_dbm != null ? `${selected.sfp.rx_power_dbm.toFixed(2)} dBm` : '—'}
+                        {selected.sfp.rx_power_dbm != null ? t('netplane.unit.dbm', { value: selected.sfp.rx_power_dbm.toFixed(2) }) : '—'}
                       </Text>
                     </Stat>
-                    <Stat label="TX Optical Power">
+                    <Stat label={t('netplane.port.txPower')}>
                       <Text size="xs" ff="monospace">
-                        {selected.sfp.tx_power_dbm != null ? `${selected.sfp.tx_power_dbm.toFixed(2)} dBm` : '—'}
+                        {selected.sfp.tx_power_dbm != null ? t('netplane.unit.dbm', { value: selected.sfp.tx_power_dbm.toFixed(2) }) : '—'}
                       </Text>
                     </Stat>
-                    <Stat label="Module Temp">
+                    <Stat label={t('netplane.port.temp')}>
                       <Text size="xs" ff="monospace">
-                        {selected.sfp.temp_c != null ? `${selected.sfp.temp_c.toFixed(1)} °C` : '—'}
+                        {selected.sfp.temp_c != null ? t('netplane.unit.celsius', { value: selected.sfp.temp_c.toFixed(1) }) : '—'}
                       </Text>
                     </Stat>
-                    <Stat label="Vcc / Bias">
+                    <Stat label={t('netplane.port.vccBias')}>
                       <Text size="xs" ff="monospace">
-                        {selected.sfp.voltage_v != null ? `${selected.sfp.voltage_v.toFixed(2)} V` : '—'}
-                        {selected.sfp.bias_ma != null ? ` · ${selected.sfp.bias_ma.toFixed(1)} mA` : ''}
+                        {selected.sfp.voltage_v != null ? t('netplane.unit.volts', { value: selected.sfp.voltage_v.toFixed(2) }) : '—'}
+                        {selected.sfp.bias_ma != null ? ` · ${t('netplane.unit.milliamps', { value: selected.sfp.bias_ma.toFixed(1) })}` : ''}
                       </Text>
                     </Stat>
                   </div>
                   {selected.sfp.rx_power_dbm != null && (
                     <Stack gap={4} mt="xs">
                       <Group justify="space-between">
-                        <Text size="10px" c="dimmed" ff="monospace">RX Power Range (-30 dBm → 0 dBm · warn &lt; -20 dBm)</Text>
-                        <Text size="10px" c="dimmed" ff="monospace">{selected.sfp.rx_power_dbm.toFixed(2)} dBm</Text>
+                        <Text size="10px" c="dimmed" ff="monospace">{t('netplane.port.rxRange')}</Text>
+                        <Text size="10px" c="dimmed" ff="monospace">{t('netplane.unit.dbm', { value: selected.sfp.rx_power_dbm.toFixed(2) })}</Text>
                       </Group>
                       <Progress
                         size="sm"

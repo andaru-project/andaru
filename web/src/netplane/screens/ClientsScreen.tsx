@@ -21,6 +21,7 @@ import {
   type VLANFlow,
   type VLANFlowVLAN,
 } from '../api';
+import { t } from '../../i18n';
 import { VlanChip } from '../components/Badges';
 import { devicePath, vlanFlowPath } from '../routing';
 import {
@@ -63,28 +64,28 @@ export function ClientsScreen({ clients, flow, devicesById, vlansById, vlanColor
     <Stack gap="md">
       <Group justify="space-between" align="flex-end" wrap="wrap" gap="sm">
         <div>
-          <Title order={2} size="h3">Clients</Title>
+          <Title order={2} size="h3">{t('page.network.clients')}</Title>
           <Text size="sm" c="dimmed">
-            Observed wired and wireless endpoints correlated from FDB, ARP/NDP, DHCP leases, and AP associations.
+            {t('netplane.clients.description')}
           </Text>
         </div>
         <Group gap="xs" wrap="wrap">
           <TextInput
             size="xs"
             className="np-filter-input"
-            placeholder="Search hostname, IP, MAC, SSID..."
+            placeholder={t('netplane.clients.search.placeholder')}
             value={query}
             onChange={(e) => setQuery(e.currentTarget.value)}
-            aria-label="Search clients"
+            aria-label={t('netplane.clients.search.label')}
           />
           <Select
             size="xs"
             w={165}
-            aria-label="Filter by VLAN"
+            aria-label={t('netplane.clients.vlanFilter.label')}
             value={vlanFilter}
             onChange={(v) => setVlanFilter(v ?? 'all')}
             data={[
-              { value: 'all', label: 'All VLANs' },
+              { value: 'all', label: t('netplane.clients.vlanFilter.all') },
               ...(flow?.vlans ?? []).map((v) => ({
                 value: String(v.id),
                 label: vlanLabel(vlansById, v.id, true),
@@ -93,18 +94,18 @@ export function ClientsScreen({ clients, flow, devicesById, vlansById, vlanColor
           />
           <SegmentedControl
             size="xs"
-            aria-label="Filter by connection type"
+            aria-label={t('netplane.clients.connection.label')}
             value={connType}
             onChange={setConnType}
             data={[
-              { label: 'All', value: 'all' },
-              { label: 'Wired', value: 'wired' },
-              { label: 'Wi-Fi', value: 'wireless' },
+              { label: t('netplane.clients.connection.all'), value: 'all' },
+              { label: t('netplane.clients.connection.wired'), value: 'wired' },
+              { label: t('netplane.clients.connection.wireless'), value: 'wireless' },
             ]}
           />
           <Switch
             size="xs"
-            label="Online only"
+            label={t('netplane.clients.onlineOnly')}
             checked={onlineOnly}
             onChange={(e) => setOnlineOnly(e.currentTarget.checked)}
           />
@@ -116,13 +117,13 @@ export function ClientsScreen({ clients, flow, devicesById, vlansById, vlanColor
           <Table striped highlightOnHover className="np-data-table">
             <Table.Thead>
               <Table.Tr>
-                <Table.Th>Hostname</Table.Th>
-                <Table.Th>MAC / Vendor</Table.Th>
-                <Table.Th>IP Addresses</Table.Th>
-                <Table.Th>VLAN</Table.Th>
-                <Table.Th>Attachment</Table.Th>
-                <Table.Th>Signal / Link</Table.Th>
-                <Table.Th>Status</Table.Th>
+                <Table.Th>{t('netplane.clients.column.hostname')}</Table.Th>
+                <Table.Th>{t('netplane.clients.column.macVendor')}</Table.Th>
+                <Table.Th>{t('netplane.clients.column.ips')}</Table.Th>
+                <Table.Th>{t('netplane.clients.column.vlan')}</Table.Th>
+                <Table.Th>{t('netplane.clients.column.attachment')}</Table.Th>
+                <Table.Th>{t('netplane.clients.column.signal')}</Table.Th>
+                <Table.Th>{t('netplane.clients.column.status')}</Table.Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -176,8 +177,8 @@ export function ClientsScreen({ clients, flow, devicesById, vlansById, vlanColor
                       {c.connection_type === 'wireless'
                         ? sigParts.length > 0
                           ? sigParts.join(' · ')
-                          : 'Wi-Fi'
-                        : 'Wired'}
+                          : t('netplane.clients.connection.wireless')
+                        : t('netplane.clients.connection.wired')}
                     </Table.Td>
                     <Table.Td>
                       {issue ? (
@@ -189,11 +190,11 @@ export function ClientsScreen({ clients, flow, devicesById, vlansById, vlanColor
                           color="yellow"
                           style={{ cursor: 'pointer' }}
                         >
-                          ⊘ VLAN {issue.vlanId} Unreachable
+                          {t('netplane.clients.vlanUnreachable', { vlan: issue.vlanId })}
                         </Badge>
                       ) : (
                         <Badge size="xs" variant="dot" color={c.online ? 'green' : 'gray'}>
-                          {c.online ? 'Online' : 'Offline'}
+                          {c.online ? t('netplane.clients.online') : t('netplane.clients.offline')}
                         </Badge>
                       )}
                     </Table.Td>
@@ -204,7 +205,7 @@ export function ClientsScreen({ clients, flow, devicesById, vlansById, vlanColor
                 <Table.Tr>
                   <Table.Td colSpan={7}>
                     <Text size="sm" c="dimmed">
-                      {clients.length === 0 ? 'No clients observed yet.' : 'No clients match this filter.'}
+                      {clients.length === 0 ? t('netplane.clients.empty') : t('netplane.clients.noMatch')}
                     </Text>
                   </Table.Td>
                 </Table.Tr>
