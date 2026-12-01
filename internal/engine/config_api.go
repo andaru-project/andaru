@@ -19,7 +19,37 @@ import (
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/kept"
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pki"
+)
+
+// Message keys of the configuration API.
+const (
+	configAcmeForbidden                   msg.Key = "api.config.acmeForbidden"
+	configAliasSearchEncodingInvalid      msg.Key = "api.config.aliasSearchEncodingInvalid"
+	configAliasSearchExcludeGroupsInvalid msg.Key = "api.config.aliasSearchExcludeGroupsInvalid"
+	configAliasSearchExcludeInvalid       msg.Key = "api.config.aliasSearchExcludeInvalid"
+	configAliasSearchFamilyInvalid        msg.Key = "api.config.aliasSearchFamilyInvalid"
+	configAliasSearchInvalid              msg.Key = "api.config.aliasSearchInvalid"
+	configAliasSearchKindInvalid          msg.Key = "api.config.aliasSearchKindInvalid"
+	configAliasSearchLimitInvalid         msg.Key = "api.config.aliasSearchLimitInvalid"
+	configAliasSearchQueryInvalid         msg.Key = "api.config.aliasSearchQueryInvalid"
+	configAliasSearchTypeInvalid          msg.Key = "api.config.aliasSearchTypeInvalid"
+	configBodyTooLarge                    msg.Key = "api.config.bodyTooLarge"
+	configBodyUnreadable                  msg.Key = "api.config.bodyUnreadable"
+	configChoicesExpected                 msg.Key = "api.config.choicesExpected"
+	configHistoryCursorInvalid            msg.Key = "api.config.historyCursorInvalid"
+	configHistoryLimitInvalid             msg.Key = "api.config.historyLimitInvalid"
+	configHistoryQueryInvalid             msg.Key = "api.config.historyQueryInvalid"
+	configIdentityAllocationFailed        msg.Key = "api.config.identityAllocationFailed"
+	configNotificationsForbidden          msg.Key = "api.config.notificationsForbidden"
+	configPkiForbidden                    msg.Key = "api.config.pkiForbidden"
+	configPostRequired                    msg.Key = "api.config.postRequired"
+	configRecoveryNetworkNotStored        msg.Key = "api.config.recoveryNetworkNotStored"
+	configSavedResponseUnavailable        msg.Key = "api.config.savedResponseUnavailable"
+	configSavedVersionInvalid             msg.Key = "api.config.savedVersionInvalid"
+	configStateDirectoryMissing           msg.Key = "api.config.stateDirectoryMissing"
+	configStorageUnavailable              msg.Key = "api.config.storageUnavailable"
 )
 
 func newConfigurationHandler(store *config.Store) http.Handler {
@@ -35,11 +65,11 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		switch {
 		case len(parts) == 2 && parts[0] == "kept" && parts[1] == "recovery":
 			if r.Method != http.MethodPost {
-				writeKeyedError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "api.config.postRequired", "POST is required.", nil)
+				writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(configPostRequired, "POST is required."))
 				return
 			}
 			if _, err := os.Lstat(store.Directory()); err != nil {
-				writeKeyedError(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", "api.config.stateDirectoryMissing", "The state directory is missing.", nil)
+				writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(configStateDirectoryMissing, "The state directory is missing."))
 				return
 			}
 			if err := writeRecovery(r.Context(), store); errors.Is(err, config.ErrUpgradePending) {
@@ -47,7 +77,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 				return
 			} else if err != nil {
 				slog.Error("store the recovery network", "error", err)
-				writeKeyedError(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", "api.config.recoveryNetworkNotStored", "The recovery network was not stored.", nil)
+				writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(configRecoveryNetworkNotStored, "The recovery network was not stored."))
 				return
 			}
 			w.WriteHeader(http.StatusNoContent)
@@ -152,12 +182,12 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			allowed = []string{"GET", "HEAD"}
 		}
 		if route == "" {
-			writeKeyedError(w, r, 404, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
+			writeMessage(w, r, 404, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
 			return
 		}
 		if !slices.Contains(allowed, r.Method) {
 			w.Header().Set("Allow", strings.Join(allowed, ", "))
-			writeKeyedError(w, r, 405, "METHOD_NOT_ALLOWED", "common.methodNotAllowed", "Method not allowed.", nil)
+			writeMessage(w, r, 405, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed, "Method not allowed."))
 			return
 		}
 		send := func(status int, value any, e error) {
@@ -196,7 +226,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			case "aliases-search":
 				values, parseErr := url.ParseQuery(r.URL.RawQuery)
 				if parseErr != nil {
-					writeKeyedError(w, r, 400, "INVALID_REQUEST", "api.config.aliasSearchEncodingInvalid", "Invalid alias search query encoding.", nil)
+					writeMessage(w, r, 400, "INVALID_REQUEST", msg.New(configAliasSearchEncodingInvalid, "Invalid alias search query encoding."))
 					return
 				}
 				q, failure := parseAliasSearchQuery(values)
@@ -211,14 +241,14 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 				var before *config.Version
 				for key, values := range r.URL.Query() {
 					if (key != "limit" && key != "before") || len(values) != 1 {
-						writeKeyedError(w, r, 400, "INVALID_REQUEST", "api.config.historyQueryInvalid", "Invalid history query.", nil)
+						writeMessage(w, r, 400, "INVALID_REQUEST", msg.New(configHistoryQueryInvalid, "Invalid history query."))
 						return
 					}
 				}
 				if v, ok := r.URL.Query()["limit"]; ok {
 					n, e := strconv.Atoi(v[0])
 					if e != nil {
-						writeKeyedError(w, r, 400, "INVALID_REQUEST", "api.config.historyLimitInvalid", "Invalid history limit.", nil)
+						writeMessage(w, r, 400, "INVALID_REQUEST", msg.New(configHistoryLimitInvalid, "Invalid history limit."))
 						return
 					}
 					limit = n
@@ -226,7 +256,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 				if v, ok := r.URL.Query()["before"]; ok {
 					n, e := config.ParseVersion(v[0])
 					if e != nil {
-						writeKeyedError(w, r, 400, "INVALID_REQUEST", "api.config.historyCursorInvalid", "Invalid history cursor.", nil)
+						writeMessage(w, r, 400, "INVALID_REQUEST", msg.New(configHistoryCursorInvalid, "Invalid history cursor."))
 						return
 					}
 					before = &n
@@ -236,7 +266,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			case "version":
 				version, e := config.ParseVersion(id)
 				if e != nil {
-					writeKeyedError(w, r, 400, "INVALID_REQUEST", "api.config.savedVersionInvalid", "Invalid saved version.", nil)
+					writeMessage(w, r, 400, "INVALID_REQUEST", msg.New(configSavedVersionInvalid, "Invalid saved version."))
 					return
 				}
 				v, e := store.Version(r.Context(), version)
@@ -248,9 +278,9 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		if e != nil {
 			var tooLarge *http.MaxBytesError
 			if errors.As(e, &tooLarge) {
-				writeKeyedError(w, r, 413, "REQUEST_TOO_LARGE", "api.config.bodyTooLarge", "Request body exceeds its size limit.", nil)
+				writeMessage(w, r, 413, "REQUEST_TOO_LARGE", msg.New(configBodyTooLarge, "Request body exceeds its size limit."))
 			} else {
-				writeKeyedError(w, r, 400, "INVALID_REQUEST", "api.config.bodyUnreadable", "Could not read request body.", nil)
+				writeMessage(w, r, 400, "INVALID_REQUEST", msg.New(configBodyUnreadable, "Could not read request body."))
 			}
 			return
 		}
@@ -260,7 +290,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 				ExpectedSavedVersion config.Version    `json:"expectedSavedVersion"`
 			}
 			if !strictJSON(raw, &request, "choices", "expectedSavedVersion") {
-				writeKeyedError(w, r, 400, "INVALID_REQUEST", "api.config.choicesExpected", "Expected choices and, to save them, expectedSavedVersion.", nil)
+				writeMessage(w, r, 400, "INVALID_REQUEST", msg.New(configChoicesExpected, "Expected choices and, to save them, expectedSavedVersion."))
 				return
 			}
 			if route == "upgrade-preview" {
@@ -270,7 +300,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			}
 			actor, ok := actorFromRequest(r)
 			if !ok {
-				writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "common.actorRequired", "A verified actor is required.", nil)
+				writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired, "A verified actor is required."))
 				return
 			}
 			result, e := store.Upgrade(r.Context(), actor.Actor, request.ExpectedSavedVersion, request.Choices)
@@ -318,7 +348,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		}
 		actor, ok := actorFromRequest(r)
 		if !ok {
-			writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "common.actorRequired", "A verified actor is required.", nil)
+			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired, "A verified actor is required."))
 			return
 		}
 		// The channels are the notifications' settings: whichever route carries a change to them, it takes
@@ -330,18 +360,18 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		sends := func(o config.Operation) bool { return channelOp(o) && o.Op != "delete" } // deleting one sends nothing
 		if slices.ContainsFunc(changes.Operations, channelOp) && !hasCapability(actor, authz.NotificationsManage) ||
 			slices.ContainsFunc(changes.Operations, sends) && !hasCapability(actor, authz.ConfigurationRead) {
-			writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "api.config.notificationsForbidden", "Changing notification channels requires notifications.manage, and configuration.read unless deleting.", nil)
+			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configNotificationsForbidden, "Changing notification channels requires notifications.manage, and configuration.read unless deleting."))
 			return
 		}
 		isPKICollection := func(c string) bool {
 			return c == "pki.cas" || c == "pki.certificates" || c == "pki.tlsCryptKeys"
 		}
 		if slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return isPKICollection(o.Collection) }) && !hasCapability(actor, authz.CertificatesManage) {
-			writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "api.config.pkiForbidden", "Changing PKI objects requires certificates.manage.", nil)
+			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configPkiForbidden, "Changing PKI objects requires certificates.manage."))
 			return
 		}
 		if slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return strings.HasPrefix(o.Collection, "acme.") }) && !hasCapability(actor, authz.CertificatesManage) {
-			writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "api.config.acmeForbidden", "Changing ACME accounts and orders requires certificates.manage.", nil)
+			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configAcmeForbidden, "Changing ACME accounts and orders requires certificates.manage."))
 			return
 		}
 		var pkiFinishes []func(audit.Result)
@@ -364,7 +394,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 							for _, fin := range pkiFinishes {
 								fin(audit.ResultFailure)
 							}
-							writeKeyedError(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", "api.config.identityAllocationFailed", "Identity allocation failed.", nil)
+							writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(configIdentityAllocationFailed, "Identity allocation failed."))
 							return
 						}
 						if err := changes.AssignID(i, allocated); err != nil {
@@ -457,7 +487,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 					return
 				}
 			}
-			writeKeyedError(w, r, 503, "STORE_UNAVAILABLE", "api.config.savedResponseUnavailable", "Saved response is unavailable; read current state before retrying.", nil)
+			writeMessage(w, r, 503, "STORE_UNAVAILABLE", msg.New(configSavedResponseUnavailable, "Saved response is unavailable; read current state before retrying."))
 			return
 		}
 		if r.Method == "DELETE" {
@@ -480,7 +510,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 				return
 			}
 		}
-		writeKeyedError(w, r, 503, "STORE_UNAVAILABLE", "api.config.savedResponseUnavailable", "Saved response is unavailable; read current state before retrying.", nil)
+		writeMessage(w, r, 503, "STORE_UNAVAILABLE", msg.New(configSavedResponseUnavailable, "Saved response is unavailable; read current state before retrying."))
 	})
 }
 func objectPrecondition(id string, tags []string, whole bool) (*config.Version, error) {
@@ -523,7 +553,7 @@ func objectPrecondition(id string, tags []string, whole bool) (*config.Version, 
 func writeConfigurationError(w http.ResponseWriter, r *http.Request, e error) {
 	var f *config.Fault
 	if !errors.As(e, &f) {
-		writeKeyedError(w, r, 503, "STORE_UNAVAILABLE", "api.config.storageUnavailable", "Configuration storage is unavailable; inspect the engine journal.", nil)
+		writeMessage(w, r, 503, "STORE_UNAVAILABLE", msg.New(configStorageUnavailable, "Configuration storage is unavailable; inspect the engine journal."))
 		return
 	}
 	status := 503
@@ -599,9 +629,9 @@ func writeRecovery(ctx context.Context, store *config.Store) error {
 	return keptStore.Put(ctx, "recovery", body, true)
 }
 
-// aliasSearchInvalid refuses an alias search query; key names message in the web UI's catalog.
-func aliasSearchInvalid(key, message string) *apiFailure {
-	return &apiFailure{status: http.StatusBadRequest, code: "INVALID_REQUEST", message: message, key: key}
+// aliasSearchInvalid refuses an alias search query with m.
+func aliasSearchInvalid(m *msg.Error) *apiFailure {
+	return failure(http.StatusBadRequest, "INVALID_REQUEST", m)
 }
 
 func parseAliasSearchQuery(values url.Values) (config.AliasSearchQuery, *apiFailure) {
@@ -611,7 +641,7 @@ func parseAliasSearchQuery(values url.Values) (config.AliasSearchQuery, *apiFail
 	}
 	for key, vals := range values {
 		if !allowed[key] || len(vals) != 1 {
-			return config.AliasSearchQuery{}, aliasSearchInvalid("api.config.aliasSearchInvalid", "Invalid alias search query.")
+			return config.AliasSearchQuery{}, aliasSearchInvalid(msg.New(configAliasSearchInvalid, "Invalid alias search query."))
 		}
 	}
 	out := config.AliasSearchQuery{
@@ -623,13 +653,13 @@ func parseAliasSearchQuery(values url.Values) (config.AliasSearchQuery, *apiFail
 		Limit:   20,
 	}
 	if out.Type != "addresses" && out.Type != "ports" {
-		return config.AliasSearchQuery{}, aliasSearchInvalid("api.config.aliasSearchTypeInvalid", "Alias search type must be addresses or ports.")
+		return config.AliasSearchQuery{}, aliasSearchInvalid(msg.New(configAliasSearchTypeInvalid, "Alias search type must be addresses or ports."))
 	}
 	if !utf8.ValidString(out.Query) || utf8.RuneCountInString(out.Query) > 256 {
-		return config.AliasSearchQuery{}, aliasSearchInvalid("api.config.aliasSearchQueryInvalid", "Alias search query is invalid or too long.")
+		return config.AliasSearchQuery{}, aliasSearchInvalid(msg.New(configAliasSearchQueryInvalid, "Alias search query is invalid or too long."))
 	}
 	if !utf8.ValidString(out.Exclude) || utf8.RuneCountInString(out.Exclude) > 128 {
-		return config.AliasSearchQuery{}, aliasSearchInvalid("api.config.aliasSearchExcludeInvalid", "Alias search exclude ID is invalid or too long.")
+		return config.AliasSearchQuery{}, aliasSearchInvalid(msg.New(configAliasSearchExcludeInvalid, "Alias search exclude ID is invalid or too long."))
 	}
 	if out.Kind != "" {
 		validKinds := []string{"host", "network", "range", "group", "url", "hostnames"}
@@ -637,12 +667,12 @@ func parseAliasSearchQuery(values url.Values) (config.AliasSearchQuery, *apiFail
 			validKinds = []string{"tcp", "udp", "icmp", "icmpv6", "group"}
 		}
 		if !slices.Contains(validKinds, out.Kind) {
-			return config.AliasSearchQuery{}, aliasSearchInvalid("api.config.aliasSearchKindInvalid", "Invalid alias kind for this search type.")
+			return config.AliasSearchQuery{}, aliasSearchInvalid(msg.New(configAliasSearchKindInvalid, "Invalid alias kind for this search type."))
 		}
 	}
 	if out.Family != "" {
 		if out.Type != "addresses" || (out.Family != "ipv4" && out.Family != "ipv6") {
-			return config.AliasSearchQuery{}, aliasSearchInvalid("api.config.aliasSearchFamilyInvalid", "Invalid alias family filter.")
+			return config.AliasSearchQuery{}, aliasSearchInvalid(msg.New(configAliasSearchFamilyInvalid, "Invalid alias family filter."))
 		}
 	}
 	if raw, ok := values["excludeGroups"]; ok {
@@ -652,13 +682,13 @@ func parseAliasSearchQuery(values url.Values) (config.AliasSearchQuery, *apiFail
 		case "false":
 			out.ExcludeGroups = false
 		default:
-			return config.AliasSearchQuery{}, aliasSearchInvalid("api.config.aliasSearchExcludeGroupsInvalid", "Invalid excludeGroups flag.")
+			return config.AliasSearchQuery{}, aliasSearchInvalid(msg.New(configAliasSearchExcludeGroupsInvalid, "Invalid excludeGroups flag."))
 		}
 	}
 	if raw, ok := values["limit"]; ok {
 		n, err := strconv.Atoi(raw[0])
 		if err != nil || n < 1 || n > 50 {
-			return config.AliasSearchQuery{}, aliasSearchInvalid("api.config.aliasSearchLimitInvalid", "Alias search limit must be between 1 and 50.")
+			return config.AliasSearchQuery{}, aliasSearchInvalid(msg.New(configAliasSearchLimitInvalid, "Alias search limit must be between 1 and 50."))
 		}
 		out.Limit = n
 	}
