@@ -151,7 +151,7 @@ it('renders all declarative property types, aria-describedby markdown, write-onl
   // Declarative properties + sanitized markdown + aria-describedby.
   const hostInput = await screen.findByLabelText('WebUI Hostname');
   expect(hostInput).toHaveValue('sample.lan');
-  expect(screen.getByText(/Catalog image: tag v2.0.0 · /)).toBeInTheDocument();
+  expect(screen.getByText(/Catalog image: /)).toBeInTheDocument();
   expect(hostInput).toHaveAttribute('aria-describedby', 'addon-prop-desc-uiHost');
   expect(container.querySelector('script')).toBeNull();
   expect(screen.getByText(/<script>bad\(\)<\/script>/)).toBeInTheDocument();
@@ -538,6 +538,7 @@ it('keeps the installed version until an update is reviewed, staged and saved wi
             />
           }
         />
+        <Route path="/changes" element={<p>Changes page</p>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -546,9 +547,12 @@ it('keeps the installed version until an update is reviewed, staged and saved wi
   expect(screen.queryByLabelText('Region')).not.toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Review update' }));
   await user.type(await screen.findByLabelText('Region'), 'eu');
-  await user.click(screen.getByRole('button', { name: 'Stage new image' }));
-  await user.click(screen.getAllByRole('button', { name: 'Save update' })[0]);
+  await user.click(screen.getByRole('button', { name: 'Download update' }));
+  await user.click(screen.getAllByRole('button', { name: 'Install update' })[0]);
   await vi.waitFor(() => expect(calls).toEqual(['stage update', 'save update {"uiHost":"sample.lan","region":"eu"}']));
+
+  // Installing the update is saving it and applying it: the page moves on to Changes.
+  expect(await screen.findByText('Changes page')).toBeInTheDocument();
 });
 
 function renderDetail(onSaved = () => {}, permissions = ['addons.read', 'configuration.read', 'configuration.write']) {
@@ -597,7 +601,7 @@ it('says an add-on whose installed manifest no longer loads needs its update sav
   fetchRoutes({
     '/api/v1/addons/sample': makeDetail({
       pinUnavailable: true,
-      update: { manifestDigest: 'd'.repeat(64), version: '1.0.0', application: base.application, image: sampleDigest, imageTag: 'v2.0.0', staged: base.staged, manifest: base.manifest },
+      update: { manifestDigest: 'd'.repeat(64), version: '1.0.1', application: base.application, image: sampleDigest, imageTag: 'v2.0.0', staged: base.staged, manifest: base.manifest },
     }),
     '/api/v1/config/zones': zonesFixture,
     '/api/v1/config/addons/org.andaru.sample': { value: base.saved, version: '4' },
@@ -607,9 +611,9 @@ it('says an add-on whose installed manifest no longer loads needs its update sav
   expect(await screen.findByText(/installed version of this add-on no longer loads/)).toBeInTheDocument();
   expect(screen.queryByText(/manifest 1\.0\.0/)).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Review update' }));
-  expect(screen.getByText(/Save the update, then apply it on Changes/)).toBeInTheDocument();
+  expect(screen.getByText(/Installing the update saves them and opens Changes/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Keep version/ })).not.toBeInTheDocument();
-  expect(screen.getAllByRole('button', { name: 'Save update' })).toHaveLength(2);
+  expect(screen.getAllByRole('button', { name: 'Install update' })).toHaveLength(2);
 });
 
 const zonesFixture = {
@@ -720,11 +724,11 @@ it('gives the reason for system access and asks to confirm it before installing'
   );
 
   expect(await screen.findByText('Creates the sample0 interface.')).toBeInTheDocument();
-  expect(screen.getByText('Runs with system access')).toBeInTheDocument();
+  expect(screen.getByText('Privileged')).toBeInTheDocument();
   await userEvent.type(screen.getByLabelText('Auth Key'), 'new-secret');
   await userEvent.click(screen.getByRole('button', { name: 'Install and save' }));
   const dialog = await screen.findByRole('dialog', { name: 'Install Sample Add-on' });
-  expect(within(dialog).getByText('Runs with system access')).toBeInTheDocument();
+  expect(within(dialog).getByText('Privileged')).toBeInTheDocument();
   expect(within(dialog).queryByText('Creates the sample0 interface.')).not.toBeInTheDocument();
   expect(createBodies).toHaveLength(0);
 
@@ -766,7 +770,7 @@ it('saves an add-on without system access with no confirmation and no mark', asy
   await userEvent.type(await screen.findByLabelText('Auth Key'), 'new-secret');
   await userEvent.click(screen.getByRole('button', { name: 'Install and save' }));
   expect(createBodies).toHaveLength(1);
-  expect(screen.queryByText('Runs with system access')).not.toBeInTheDocument();
+  expect(screen.queryByText('Privileged')).not.toBeInTheDocument();
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
@@ -814,11 +818,11 @@ it('asks to confirm an update to a version that newly runs with system access', 
     </MemoryRouter>,
   );
   await user.click(await screen.findByRole('button', { name: 'Review update' }));
-  await user.click(screen.getAllByRole('button', { name: 'Save update' })[0]);
+  await user.click(screen.getAllByRole('button', { name: 'Install update' })[0]);
   const dialog = await screen.findByRole('dialog', { name: 'Update Sample Add-on' });
-  expect(within(dialog).getByText('This version of Sample Add-on runs with system access.')).toBeInTheDocument();
+  expect(within(dialog).getByText('This version of Sample Add-on is privileged.')).toBeInTheDocument();
   expect(calls).toEqual([]);
-  await user.click(within(dialog).getByRole('button', { name: 'Save update' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Install update' }));
   await vi.waitFor(() => expect(calls).toEqual(['save update']));
 });
 
@@ -871,7 +875,7 @@ it.each([
     </MemoryRouter>,
   );
   await user.click(await screen.findByRole('button', { name: 'Review update' }));
-  await user.click(screen.getAllByRole('button', { name: 'Save update' })[0]);
+  await user.click(screen.getAllByRole('button', { name: 'Install update' })[0]);
   const dialog = await screen.findByRole('dialog', { name: 'Update Sample Add-on' });
   await vi.waitFor(() => expect(reads).toBeGreaterThan(1), { timeout: 5000 });
   expect(await screen.findByText(/The update changed while you confirmed it/)).toBeInTheDocument();

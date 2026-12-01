@@ -115,7 +115,7 @@ it('stages image and navigates on Install, and confirms Uninstall with optimisti
   expect(screen.getByText('Sample DNS')).toBeInTheDocument();
   expect(screen.getByText('Update available')).toBeInTheDocument();
   expect(screen.getByText('2 bus permissions to review')).toBeInTheDocument();
-  expect(screen.getByText(`Tag v1.80.0 · ${sampleDigest}`)).toBeInTheDocument();
+  expect(screen.queryByText(new RegExp(sampleDigest))).not.toBeInTheDocument();
 
   // Uninstall flow with explicit confirmation modal: the settings choice has no default.
   await userEvent.click(screen.getByRole('button', { name: 'Uninstall' }));
@@ -134,8 +134,8 @@ it('stages image and navigates on Install, and confirms Uninstall with optimisti
     .toContain('DELETE /api/v1/config/addons/org.andaru.sample?settings=keep');
   expect(onSaved).toHaveBeenCalledTimes(1);
 
-  // Stage image and continue navigates to /system/addons/tailscale.
-  await userEvent.click(screen.getByRole('button', { name: 'Stage image and continue' }));
+  // Download and install navigates to /system/addons/tailscale.
+  await userEvent.click(screen.getByRole('button', { name: 'Download and install' }));
   expect(await screen.findByTestId('location')).toHaveTextContent('/system/addons/tailscale');
   expect(stageCalls).toEqual(['csrf-tok']);
 });
@@ -159,7 +159,7 @@ it('shows an add-on uninstalled with its settings kept as not installed, offerin
   expect(screen.getByText('Settings kept')).toBeInTheDocument();
   expect(screen.getAllByText('Not installed')).toHaveLength(2);
   expect(screen.queryByRole('button', { name: 'Uninstall' })).not.toBeInTheDocument();
-  expect(screen.getAllByRole('button', { name: 'Stage image and continue' })).toHaveLength(2);
+  expect(screen.getAllByRole('button', { name: 'Download and install' })).toHaveLength(2);
 
   await userEvent.click(screen.getByRole('button', { name: 'Delete settings' }));
   const dialog = await screen.findByRole('dialog', { name: 'Delete the settings of Sample DNS' });
@@ -210,7 +210,7 @@ it('shows read-only catalog without hitting /api/v1/config for addons.read-only 
 
   expect(await screen.findByText('Safe mode active')).toBeInTheDocument();
   expect(screen.getByText('Tailscale')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Stage image and continue' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Download and install' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Uninstall' })).not.toBeInTheDocument();
 
   const calledUrls = fetchMock.mock.calls.map(([input]) => String(input));
@@ -304,8 +304,8 @@ it('marks an add-on that runs with system access, and leaves the others unmarked
   );
   const tailscale = (await screen.findByRole('heading', { name: 'Tailscale' })).closest('.addon-card') as HTMLElement;
   const sample = screen.getByRole('heading', { name: 'Sample DNS' }).closest('.addon-card') as HTMLElement;
-  expect(within(tailscale).getByText('Runs with system access')).toBeInTheDocument();
-  expect(within(sample).queryByText('Runs with system access')).not.toBeInTheDocument();
+  expect(within(tailscale).getByText('Privileged')).toBeInTheDocument();
+  expect(within(sample).queryByText('Privileged')).not.toBeInTheDocument();
 });
 
 it('lists saved add-ons the catalog no longer has, deleting the kept settings of one with no manifest left', async () => {

@@ -1,8 +1,8 @@
 import { Badge, Button, Group, Modal, Stack, Text } from '@mantine/core';
 
-// SystemAccessBadge marks an add-on that runs with system access. Only its details page gives the reason.
+// SystemAccessBadge marks an add-on that runs with system access (privileged). Only its details page gives the reason.
 export function SystemAccessBadge() {
-  return <Badge color="violet" variant="light">Runs with system access</Badge>;
+  return <Badge color="violet" variant="light">Privileged</Badge>;
 }
 
 interface ConfirmSystemAccessModalProps {
@@ -29,11 +29,11 @@ export function ConfirmSystemAccessModal({ opened, name, update, onClose, onConf
           <SystemAccessBadge />
         </Group>
         <Text size="sm">
-          {update ? `This version of ${name} runs with system access.` : `${name} runs with system access.`}
+          {update ? `This version of ${name} is privileged.` : `${name} is privileged.`}
         </Text>
         <Group justify="flex-end" gap="xs">
           <Button variant="default" onClick={onClose}>Cancel</Button>
-          <Button onClick={onConfirm}>{update ? 'Save update' : 'Install and save'}</Button>
+          <Button onClick={onConfirm}>{update ? 'Install update' : 'Install and save'}</Button>
         </Group>
       </Stack>
     </Modal>

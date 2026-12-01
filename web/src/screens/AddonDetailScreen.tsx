@@ -14,7 +14,7 @@ import {
   Title,
 } from '@mantine/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { AddonMarkdown } from '../addonMarkdown';
 import {
   buildSettingsPayload,
@@ -22,6 +22,7 @@ import {
   healthBadgeColor,
   healthLabel,
   initialPropertyDraft,
+  versionLabel,
   normalizeHostname,
   safeExternalHttpUrl,
   settingsErrorPointer,
@@ -132,6 +133,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   const detail = loaded?.detail;
   // While an update is reviewed, the form is the newer catalog entry's; saving it moves the add-on there.
   const [reviewingUpdate, setReviewingUpdate] = useState(false);
+  const navigate = useNavigate();
   const update = detail?.update;
   const reviewing = reviewingUpdate && Boolean(update?.manifest);
   const manifest = reviewing ? update?.manifest : detail?.manifest;
@@ -318,6 +320,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
         // A kept entry saved again is installed again, starting from its kept settings.
         setSaveNotice(reviewing ? `Saved the update to version ${update?.version}.` : loaded.detail.installed ? 'Saved add-on configuration.' : 'Add-on added to saved configuration.');
         setReviewingUpdate(false);
+        // Installing an update is saving it and applying it: Changes is where the apply happens.
+        if (reviewing) void navigate('/changes');
       } else {
         await api.createAddonConfig(entry);
         setSaveNotice('Add-on added to saved configuration.');
@@ -423,7 +427,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                 <AddonIcon item={detail} size="md" />
                 <Title order={2}>{detail.name}</Title>
                 <Text size="sm" c="dimmed" className="tabular">
-                  {detail.application.name} {detail.application.version}{detail.pinUnavailable ? '' : ` · manifest ${detail.version}`}
+                  {detail.pinUnavailable ? detail.application.version : versionLabel(detail.name, detail.application, detail.version)}
                 </Text>
                 {detail.hasChangelog && (
                   <AddonReleaseNotes key={detail.slug} api={api} slug={detail.slug} name={detail.name} onSessionLost={onSessionLost} />
@@ -450,7 +454,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
             <Card withBorder padding="md">
               <Stack gap="sm">
                 <Group justify="space-between" align="center" wrap="wrap">
-                  <Title order={3} size="h4">Runtime &amp; image</Title>
+                  <Title order={3} size="h4">Runtime</Title>
                   <Group gap="xs" wrap="wrap">
                     <Badge color={healthBadgeColor[detail.runtime.health] ?? 'gray'} variant="light">
                       {healthLabel(detail.runtime.health)}
@@ -458,9 +462,11 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                     <Badge color="gray" variant="outline">
                       unit: {detail.runtime.activeState}{detail.runtime.subState ? ` (${detail.runtime.subState})` : ''}
                     </Badge>
-                    <Badge color={detail.staged.staging ? 'blue' : detail.staged.present ? 'teal' : 'gray'} variant="dot">
-                      {detail.staged.staging ? 'Staging image…' : detail.staged.present ? 'Image staged' : 'Image not staged'}
-                    </Badge>
+                    {(detail.staged.staging || !detail.staged.present || !detail.installed) && (
+                      <Badge color={detail.staged.staging ? 'blue' : detail.staged.present ? 'teal' : 'gray'} variant="dot">
+                        {detail.staged.staging ? 'Downloading…' : detail.staged.present ? 'Ready to install' : 'Not downloaded'}
+                      </Badge>
+                    )}
                     {detail.runtime.updateAvailable && (
                       <Badge color="yellow" variant="filled">Update available</Badge>
                     )}
@@ -468,7 +474,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                 </Group>
 
                 <Text size="xs" c="dimmed" className="addon-digest-line">
-                  Catalog image: tag {detail.catalogImageTag} · {detail.catalogImage}
+                  Catalog image: {detail.catalogImage}
                 </Text>
                 {detail.runtime.appliedImage && (
                   <Text size="xs" c="dimmed" className="addon-digest-line">
@@ -477,7 +483,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                 )}
 
                 {detail.staged.error && (
-                  <Alert color="red" role="alert" title="Image staging error">{detail.staged.error}</Alert>
+                  <Alert color="red" role="alert" title="Download failed">{detail.staged.error}</Alert>
                 )}
 
                 {update && (
@@ -486,15 +492,15 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                       <Text size="sm">
                         {reviewing
                           ? update.staged.present
-                            ? <>The settings below are version {update.version}'s. Save the update, then apply it on Changes.</>
-                            : <>The settings below are version {update.version}'s. Stage its image, then save the update.</>
+                            ? <>The settings below are version {update.version}'s. Installing the update saves them and opens Changes to apply it.</>
+                            : <>The settings below are version {update.version}'s. Download the update, then install it.</>
                           : detail.pinUnavailable
                             ? <>The installed version of this add-on no longer loads. Review and save the update before applying changes to it.</>
                             : <>This add-on keeps running version {detail.version} until you review and save the update.</>}
                       </Text>
                       <Text size="xs" c="dimmed" className="addon-digest-line">
-                        {update.application.name} {update.application.version} · tag {update.imageTag} · {update.image}
-                        {update.staged.present ? ' · image staged' : update.staged.staging ? ' · staging image…' : ''}
+                        {versionLabel(detail.name, update.application, update.version)} · {update.image}
+                        {update.staged.present ? ' · ready to install' : update.staged.staging ? ' · downloading…' : ''}
                       </Text>
                       {update.staged.error && <Text size="xs" c="red">{update.staged.error}</Text>}
                       <Group gap="xs" wrap="wrap">
@@ -506,13 +512,13 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                             size="xs"
                             loading={lifecycleBusy === 'stage-update' || update.staged.staging}
                             disabled={lifecycleBusy !== null || update.staged.staging}
-                            onClick={() => void runLifecycle('stage-update', () => api.stageAddon(slug, update.manifestDigest), 'Image staging started.')}
+                            onClick={() => void runLifecycle('stage-update', () => api.stageAddon(slug, update.manifestDigest), 'Download started.')}
                           >
-                            Stage new image
+                            Download update
                           </Button>
                         )}
                         {reviewing && update.staged.present && (
-                          <Button size="xs" type="submit" form="addon-config" loading={saving}>Save update</Button>
+                          <Button size="xs" type="submit" form="addon-config" loading={saving}>Install update</Button>
                         )}
                         {reviewing && !detail.pinUnavailable && (
                           <Button size="xs" variant="default" onClick={() => setReviewingUpdate(false)}>Keep version {detail.version}</Button>
@@ -532,9 +538,9 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                         size="xs"
                         loading={lifecycleBusy === 'stage' || detail.staged.staging}
                         disabled={lifecycleBusy !== null || detail.staged.staging}
-                        onClick={() => void runLifecycle('stage', () => api.stageAddon(slug), 'Image staging started.')}
+                        onClick={() => void runLifecycle('stage', () => api.stageAddon(slug), 'Download started.')}
                       >
-                        {detail.staged.staging ? 'Staging image…' : 'Stage image'}
+                        {detail.staged.staging ? 'Downloading…' : 'Download'}
                       </Button>
                     )}
                     {!detail.installed && !detail.runtime.applied && detail.staged.present && !detail.staged.staging && (
@@ -543,9 +549,9 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                         variant="default"
                         loading={lifecycleBusy === 'unstage'}
                         disabled={lifecycleBusy !== null}
-                        onClick={() => void runLifecycle('unstage', () => api.unstageAddon(slug), 'Staged container image removed.')}
+                        onClick={() => void runLifecycle('unstage', () => api.unstageAddon(slug), 'Download removed.')}
                       >
-                        Unstage image
+                        Remove download
                       </Button>
                     )}
                     {lifecycleActions.map(({ action, label, mark: Mark, when }) => (
@@ -609,8 +615,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                     </Group>
 
                     {!detail.staged.present && !detail.staged.staging && !detail.installed && (
-                      <Alert color="blue" role="status" title="Image not yet staged">
-                        Stage the pinned container image before applying so image download completes outside the apply rollback window.
+                      <Alert color="blue" role="status" title="Not downloaded yet">
+                        Download the add-on before applying, so the download does not count against the apply's rollback window.
                       </Alert>
                     )}
 
@@ -747,7 +753,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                     {canWriteConfig && (
                       <Group justify="flex-end" gap="xs">
                         <Button type="submit" loading={saving}>
-                          {reviewing ? 'Save update' : detail.installed ? 'Save settings' : 'Install and save'}
+                          {reviewing ? 'Install update' : detail.installed ? 'Save settings' : 'Install and save'}
                         </Button>
                       </Group>
                     )}

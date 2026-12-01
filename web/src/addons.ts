@@ -25,6 +25,11 @@ export const healthBadgeColor: Record<string, string> = {
   unknown: 'gray',
 };
 
+// versionLabel is an add-on's two versions: its software's, named only when the add-on has another name, and its manifest's.
+export function versionLabel(name: string, application: { name: string; version: string }, version: string): string {
+  return `${application.name === name ? '' : `${application.name} `}${application.version} (manifest ${version})`;
+}
+
 export function healthLabel(health: string): string {
   switch (health) {
     case 'healthy':
