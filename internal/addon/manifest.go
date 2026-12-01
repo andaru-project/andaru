@@ -20,6 +20,231 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of the add-on manifest.
+const (
+	manifestApplicationNameRequired             msg.Key = "addon.manifest.applicationNameRequired"
+	manifestApplicationVersionRequired          msg.Key = "addon.manifest.applicationVersionRequired"
+	manifestBindingArgumentDuplicate            msg.Key = "addon.manifest.bindingArgumentDuplicate"
+	manifestBindingArgumentEncodingRequired     msg.Key = "addon.manifest.bindingArgumentEncodingRequired"
+	manifestBindingArgumentFields               msg.Key = "addon.manifest.bindingArgumentFields"
+	manifestBindingArgumentNameInvalid          msg.Key = "addon.manifest.bindingArgumentNameInvalid"
+	manifestBindingCertificateCollides          msg.Key = "addon.manifest.bindingCertificateCollides"
+	manifestBindingCertificateDuplicate         msg.Key = "addon.manifest.bindingCertificateDuplicate"
+	manifestBindingCertificateEnvFormat         msg.Key = "addon.manifest.bindingCertificateEnvFormat"
+	manifestBindingCertificateFields            msg.Key = "addon.manifest.bindingCertificateFields"
+	manifestBindingCertificateFormatInvalid     msg.Key = "addon.manifest.bindingCertificateFormatInvalid"
+	manifestBindingCertificateNameInvalid       msg.Key = "addon.manifest.bindingCertificateNameInvalid"
+	manifestBindingCertificateType              msg.Key = "addon.manifest.bindingCertificateType"
+	manifestBindingEncodingSingleValue          msg.Key = "addon.manifest.bindingEncodingSingleValue"
+	manifestBindingEnvironmentEncodingRequired  msg.Key = "addon.manifest.bindingEnvironmentEncodingRequired"
+	manifestBindingEnvironmentFields            msg.Key = "addon.manifest.bindingEnvironmentFields"
+	manifestBindingFileDuplicate                msg.Key = "addon.manifest.bindingFileDuplicate"
+	manifestBindingFileFields                   msg.Key = "addon.manifest.bindingFileFields"
+	manifestBindingFileFormatInvalid            msg.Key = "addon.manifest.bindingFileFormatInvalid"
+	manifestBindingFileNameInvalid              msg.Key = "addon.manifest.bindingFileNameInvalid"
+	manifestBindingFileNameReserved             msg.Key = "addon.manifest.bindingFileNameReserved"
+	manifestBindingFileType                     msg.Key = "addon.manifest.bindingFileType"
+	manifestBindingFlagNotBoolean               msg.Key = "addon.manifest.bindingFlagNotBoolean"
+	manifestBindingJSONFileFields               msg.Key = "addon.manifest.bindingJSONFileFields"
+	manifestBindingJSONFileFormat               msg.Key = "addon.manifest.bindingJSONFileFormat"
+	manifestBindingObjectListNotFile            msg.Key = "addon.manifest.bindingObjectListNotFile"
+	manifestBindingPrefixInvalid                msg.Key = "addon.manifest.bindingPrefixInvalid"
+	manifestBindingPrefixWithoutEnv             msg.Key = "addon.manifest.bindingPrefixWithoutEnv"
+	manifestBindingSecretArgument               msg.Key = "addon.manifest.bindingSecretArgument"
+	manifestBindingSecretEnvironment            msg.Key = "addon.manifest.bindingSecretEnvironment"
+	manifestBindingSecretFileCollides           msg.Key = "addon.manifest.bindingSecretFileCollides"
+	manifestBindingSecretFileDuplicate          msg.Key = "addon.manifest.bindingSecretFileDuplicate"
+	manifestBindingSecretFileNameInvalid        msg.Key = "addon.manifest.bindingSecretFileNameInvalid"
+	manifestBindingSeparatorControl             msg.Key = "addon.manifest.bindingSeparatorControl"
+	manifestBindingSeparatorEmpty               msg.Key = "addon.manifest.bindingSeparatorEmpty"
+	manifestBindingSeparatorInOption            msg.Key = "addon.manifest.bindingSeparatorInOption"
+	manifestBindingSeparatorNewline             msg.Key = "addon.manifest.bindingSeparatorNewline"
+	manifestBindingSeparatorNotJoin             msg.Key = "addon.manifest.bindingSeparatorNotJoin"
+	manifestBindingTypeInvalid                  msg.Key = "addon.manifest.bindingTypeInvalid"
+	manifestBusTitleRequired                    msg.Key = "addon.manifest.busTitleRequired"
+	manifestBusTopicDuplicate                   msg.Key = "addon.manifest.busTopicDuplicate"
+	manifestBusTopicForbidden                   msg.Key = "addon.manifest.busTopicForbidden"
+	manifestBusTopicInvalid                     msg.Key = "addon.manifest.busTopicInvalid"
+	manifestBusTopicWildcardFirst               msg.Key = "addon.manifest.busTopicWildcardFirst"
+	manifestConditionEmpty                      msg.Key = "addon.manifest.conditionEmpty"
+	manifestConditionPropertyConditional        msg.Key = "addon.manifest.conditionPropertyConditional"
+	manifestConditionPropertyInvalid            msg.Key = "addon.manifest.conditionPropertyInvalid"
+	manifestConditionValueDuplicate             msg.Key = "addon.manifest.conditionValueDuplicate"
+	manifestConditionValueUnknown               msg.Key = "addon.manifest.conditionValueUnknown"
+	manifestConditionValuesEmpty                msg.Key = "addon.manifest.conditionValuesEmpty"
+	manifestDescriptionRequired                 msg.Key = "addon.manifest.descriptionRequired"
+	manifestEndpointExposureInvalid             msg.Key = "addon.manifest.endpointExposureInvalid"
+	manifestEndpointNameDuplicate               msg.Key = "addon.manifest.endpointNameDuplicate"
+	manifestEndpointNameInvalid                 msg.Key = "addon.manifest.endpointNameInvalid"
+	manifestEndpointPortPrivileged              msg.Key = "addon.manifest.endpointPortPrivileged"
+	manifestEndpointProtocolUnsupported         msg.Key = "addon.manifest.endpointProtocolUnsupported"
+	manifestEndpointUndeclared                  msg.Key = "addon.manifest.endpointUndeclared"
+	manifestEnvNameDuplicate                    msg.Key = "addon.manifest.envNameDuplicate"
+	manifestEnvNameInvalid                      msg.Key = "addon.manifest.envNameInvalid"
+	manifestEnvNameReserved                     msg.Key = "addon.manifest.envNameReserved"
+	manifestHealthCheckKind                     msg.Key = "addon.manifest.healthCheckKind"
+	manifestHealthCmdArgumentInvalid            msg.Key = "addon.manifest.healthCmdArgumentInvalid"
+	manifestHealthCmdNeedsSystemAccess          msg.Key = "addon.manifest.healthCmdNeedsSystemAccess"
+	manifestHealthEndpointNotHTTP               msg.Key = "addon.manifest.healthEndpointNotHTTP"
+	manifestHealthEndpointNotInternal           msg.Key = "addon.manifest.healthEndpointNotInternal"
+	manifestHealthExpectedStatusInvalid         msg.Key = "addon.manifest.healthExpectedStatusInvalid"
+	manifestHealthExpectedStatusNotHTTP         msg.Key = "addon.manifest.healthExpectedStatusNotHTTP"
+	manifestHealthIntervalNegative              msg.Key = "addon.manifest.healthIntervalNegative"
+	manifestHealthPathInvalid                   msg.Key = "addon.manifest.healthPathInvalid"
+	manifestHealthStartPeriodOutOfRange         msg.Key = "addon.manifest.healthStartPeriodOutOfRange"
+	manifestHealthTimeoutAboveInterval          msg.Key = "addon.manifest.healthTimeoutAboveInterval"
+	manifestHealthTimeoutOutOfRange             msg.Key = "addon.manifest.healthTimeoutOutOfRange"
+	manifestIdInvalid                           msg.Key = "addon.manifest.idInvalid"
+	manifestInterfaceNameDuplicate              msg.Key = "addon.manifest.interfaceNameDuplicate"
+	manifestInterfaceNameInvalid                msg.Key = "addon.manifest.interfaceNameInvalid"
+	manifestInterfaceTitleRequired              msg.Key = "addon.manifest.interfaceTitleRequired"
+	manifestLogFormatInvalid                    msg.Key = "addon.manifest.logFormatInvalid"
+	manifestLogNameDuplicate                    msg.Key = "addon.manifest.logNameDuplicate"
+	manifestLogNameInvalid                      msg.Key = "addon.manifest.logNameInvalid"
+	manifestLogPathInvalid                      msg.Key = "addon.manifest.logPathInvalid"
+	manifestLogRuntimeSourceHasPath             msg.Key = "addon.manifest.logRuntimeSourceHasPath"
+	manifestLogSourceTypeInvalid                msg.Key = "addon.manifest.logSourceTypeInvalid"
+	manifestLogTitleRequired                    msg.Key = "addon.manifest.logTitleRequired"
+	manifestManifestVersionNotInteger           msg.Key = "addon.manifest.manifestVersionNotInteger"
+	manifestManifestVersionRequired             msg.Key = "addon.manifest.manifestVersionRequired"
+	manifestMetricEndpointNotHTTP               msg.Key = "addon.manifest.metricEndpointNotHTTP"
+	manifestMetricEndpointNotInternal           msg.Key = "addon.manifest.metricEndpointNotInternal"
+	manifestMetricFormatInvalid                 msg.Key = "addon.manifest.metricFormatInvalid"
+	manifestMetricNameDuplicate                 msg.Key = "addon.manifest.metricNameDuplicate"
+	manifestMetricNameInvalid                   msg.Key = "addon.manifest.metricNameInvalid"
+	manifestMetricPathInvalid                   msg.Key = "addon.manifest.metricPathInvalid"
+	manifestMetricTitleRequired                 msg.Key = "addon.manifest.metricTitleRequired"
+	manifestNameRequired                        msg.Key = "addon.manifest.nameRequired"
+	manifestNotObject                           msg.Key = "addon.manifest.notObject"
+	manifestPageNameDuplicate                   msg.Key = "addon.manifest.pageNameDuplicate"
+	manifestPageNameInvalid                     msg.Key = "addon.manifest.pageNameInvalid"
+	manifestPagePropertiesEmpty                 msg.Key = "addon.manifest.pagePropertiesEmpty"
+	manifestPagePropertyDuplicate               msg.Key = "addon.manifest.pagePropertyDuplicate"
+	manifestPagePropertyUndeclared              msg.Key = "addon.manifest.pagePropertyUndeclared"
+	manifestPageTitleRequired                   msg.Key = "addon.manifest.pageTitleRequired"
+	manifestPermissionNameDuplicate             msg.Key = "addon.manifest.permissionNameDuplicate"
+	manifestPermissionNameInvalid               msg.Key = "addon.manifest.permissionNameInvalid"
+	manifestPermissionTitleRequired             msg.Key = "addon.manifest.permissionTitleRequired"
+	manifestPermissionUndeclared                msg.Key = "addon.manifest.permissionUndeclared"
+	manifestPortLastPortInvalid                 msg.Key = "addon.manifest.portLastPortInvalid"
+	manifestPortNameDuplicate                   msg.Key = "addon.manifest.portNameDuplicate"
+	manifestPortNameInRange                     msg.Key = "addon.manifest.portNameInRange"
+	manifestPortNameInvalid                     msg.Key = "addon.manifest.portNameInvalid"
+	manifestPortOutOfRange                      msg.Key = "addon.manifest.portOutOfRange"
+	manifestPortProtocolInvalid                 msg.Key = "addon.manifest.portProtocolInvalid"
+	manifestPortSettingInvalid                  msg.Key = "addon.manifest.portSettingInvalid"
+	manifestPortSettingNotInteger               msg.Key = "addon.manifest.portSettingNotInteger"
+	manifestPortSettingPrivileged               msg.Key = "addon.manifest.portSettingPrivileged"
+	manifestPortSettingUnbounded                msg.Key = "addon.manifest.portSettingUnbounded"
+	manifestPortSettingUndeclared               msg.Key = "addon.manifest.portSettingUndeclared"
+	manifestPortsEmpty                          msg.Key = "addon.manifest.portsEmpty"
+	manifestPortsNeedRootless                   msg.Key = "addon.manifest.portsNeedRootless"
+	manifestPropertyBooleanBounds               msg.Key = "addon.manifest.propertyBooleanBounds"
+	manifestPropertyCertificateBindingRequired  msg.Key = "addon.manifest.propertyCertificateBindingRequired"
+	manifestPropertyCertificateDefault          msg.Key = "addon.manifest.propertyCertificateDefault"
+	manifestPropertyEnumOptionsEmpty            msg.Key = "addon.manifest.propertyEnumOptionsEmpty"
+	manifestPropertyEnumTitleRequired           msg.Key = "addon.manifest.propertyEnumTitleRequired"
+	manifestPropertyEnumValueDuplicate          msg.Key = "addon.manifest.propertyEnumValueDuplicate"
+	manifestPropertyEnumValueInvalid            msg.Key = "addon.manifest.propertyEnumValueInvalid"
+	manifestPropertyFormatUnsupported           msg.Key = "addon.manifest.propertyFormatUnsupported"
+	manifestPropertyItemBinding                 msg.Key = "addon.manifest.propertyItemBinding"
+	manifestPropertyItemFormatUnsupported       msg.Key = "addon.manifest.propertyItemFormatUnsupported"
+	manifestPropertyItemsNotObjectList          msg.Key = "addon.manifest.propertyItemsNotObjectList"
+	manifestPropertyListNotReference            msg.Key = "addon.manifest.propertyListNotReference"
+	manifestPropertyMaxItemsBelowOne            msg.Key = "addon.manifest.propertyMaxItemsBelowOne"
+	manifestPropertyMaxLengthNegative           msg.Key = "addon.manifest.propertyMaxLengthNegative"
+	manifestPropertyMinItemsAboveMax            msg.Key = "addon.manifest.propertyMinItemsAboveMax"
+	manifestPropertyMinItemsNegative            msg.Key = "addon.manifest.propertyMinItemsNegative"
+	manifestPropertyMinLengthAboveMax           msg.Key = "addon.manifest.propertyMinLengthAboveMax"
+	manifestPropertyMinLengthNegative           msg.Key = "addon.manifest.propertyMinLengthNegative"
+	manifestPropertyMinimumAboveMaximum         msg.Key = "addon.manifest.propertyMinimumAboveMaximum"
+	manifestPropertyNameDuplicate               msg.Key = "addon.manifest.propertyNameDuplicate"
+	manifestPropertyNameInvalid                 msg.Key = "addon.manifest.propertyNameInvalid"
+	manifestPropertyObjectListColumnsInvalid    msg.Key = "addon.manifest.propertyObjectListColumnsInvalid"
+	manifestPropertyObjectListDefault           msg.Key = "addon.manifest.propertyObjectListDefault"
+	manifestPropertyObjectListDepth             msg.Key = "addon.manifest.propertyObjectListDepth"
+	manifestPropertyObjectListItemsEmpty        msg.Key = "addon.manifest.propertyObjectListItemsEmpty"
+	manifestPropertyObjectListKeyInvalid        msg.Key = "addon.manifest.propertyObjectListKeyInvalid"
+	manifestPropertyPatternInvalid              msg.Key = "addon.manifest.propertyPatternInvalid"
+	manifestPropertyReferenceDefault            msg.Key = "addon.manifest.propertyReferenceDefault"
+	manifestPropertySecretDefault               msg.Key = "addon.manifest.propertySecretDefault"
+	manifestPropertySecretInObjectList          msg.Key = "addon.manifest.propertySecretInObjectList"
+	manifestPropertyTextBinding                 msg.Key = "addon.manifest.propertyTextBinding"
+	manifestPropertyTextFormat                  msg.Key = "addon.manifest.propertyTextFormat"
+	manifestPropertyTitleRequired               msg.Key = "addon.manifest.propertyTitleRequired"
+	manifestPropertyTypeNumber                  msg.Key = "addon.manifest.propertyTypeNumber"
+	manifestPropertyTypeReserved                msg.Key = "addon.manifest.propertyTypeReserved"
+	manifestPropertyTypeUnsupported             msg.Key = "addon.manifest.propertyTypeUnsupported"
+	manifestPropertyWhereNotReference           msg.Key = "addon.manifest.propertyWhereNotReference"
+	manifestPropertyZoneDefault                 msg.Key = "addon.manifest.propertyZoneDefault"
+	manifestReferenceListInvalid                msg.Key = "addon.manifest.referenceListInvalid"
+	manifestReferenceWhereInvalid               msg.Key = "addon.manifest.referenceWhereInvalid"
+	manifestRequirementDuplicate                msg.Key = "addon.manifest.requirementDuplicate"
+	manifestRequirementIncomplete               msg.Key = "addon.manifest.requirementIncomplete"
+	manifestRequiresEmpty                       msg.Key = "addon.manifest.requiresEmpty"
+	manifestRequiresRequired                    msg.Key = "addon.manifest.requiresRequired"
+	manifestRuntimeArgumentInvalid              msg.Key = "addon.manifest.runtimeArgumentInvalid"
+	manifestRuntimeCapabilitiesNeedSystemAccess msg.Key = "addon.manifest.runtimeCapabilitiesNeedSystemAccess"
+	manifestRuntimeCapabilityDuplicate          msg.Key = "addon.manifest.runtimeCapabilityDuplicate"
+	manifestRuntimeCapabilityNotAllowed         msg.Key = "addon.manifest.runtimeCapabilityNotAllowed"
+	manifestRuntimeCommandInvalid               msg.Key = "addon.manifest.runtimeCommandInvalid"
+	manifestRuntimeDeviceDuplicate              msg.Key = "addon.manifest.runtimeDeviceDuplicate"
+	manifestRuntimeDeviceNotAllowed             msg.Key = "addon.manifest.runtimeDeviceNotAllowed"
+	manifestRuntimeDevicesNeedSystemAccess      msg.Key = "addon.manifest.runtimeDevicesNeedSystemAccess"
+	manifestRuntimeDevicesUnprivileged          msg.Key = "addon.manifest.runtimeDevicesUnprivileged"
+	manifestRuntimeEnvValueInvalid              msg.Key = "addon.manifest.runtimeEnvValueInvalid"
+	manifestRuntimeHostAccessDuplicate          msg.Key = "addon.manifest.runtimeHostAccessDuplicate"
+	manifestRuntimeImageInvalid                 msg.Key = "addon.manifest.runtimeImageInvalid"
+	manifestRuntimeImageTagInvalid              msg.Key = "addon.manifest.runtimeImageTagInvalid"
+	manifestRuntimeNetworkUnsupported           msg.Key = "addon.manifest.runtimeNetworkUnsupported"
+	manifestRuntimeProfileInvalid               msg.Key = "addon.manifest.runtimeProfileInvalid"
+	manifestRuntimeProfileNeedsSystemAccess     msg.Key = "addon.manifest.runtimeProfileNeedsSystemAccess"
+	manifestRuntimeReloadNeedsRootless          msg.Key = "addon.manifest.runtimeReloadNeedsRootless"
+	manifestRuntimeSettingsActivationInvalid    msg.Key = "addon.manifest.runtimeSettingsActivationInvalid"
+	manifestRuntimeStopTimeoutOutOfRange        msg.Key = "addon.manifest.runtimeStopTimeoutOutOfRange"
+	manifestScriptEventNotSubscribed            msg.Key = "addon.manifest.scriptEventNotSubscribed"
+	manifestScriptEventsNeedRootless            msg.Key = "addon.manifest.scriptEventsNeedRootless"
+	manifestScriptIsTest                        msg.Key = "addon.manifest.scriptIsTest"
+	manifestScriptPathInvalid                   msg.Key = "addon.manifest.scriptPathInvalid"
+	manifestScriptReloadNotReloading            msg.Key = "addon.manifest.scriptReloadNotReloading"
+	manifestScriptReloadRequired                msg.Key = "addon.manifest.scriptReloadRequired"
+	manifestScriptsEmpty                        msg.Key = "addon.manifest.scriptsEmpty"
+	manifestSizeOutOfBounds                     msg.Key = "addon.manifest.sizeOutOfBounds"
+	manifestSlugInvalid                         msg.Key = "addon.manifest.slugInvalid"
+	manifestSocketNameDuplicate                 msg.Key = "addon.manifest.socketNameDuplicate"
+	manifestSocketNameInvalid                   msg.Key = "addon.manifest.socketNameInvalid"
+	manifestSocketsNeedRootless                 msg.Key = "addon.manifest.socketsNeedRootless"
+	manifestStorageMountPathDuplicate           msg.Key = "addon.manifest.storageMountPathDuplicate"
+	manifestStorageMountPathInvalid             msg.Key = "addon.manifest.storageMountPathInvalid"
+	manifestStorageMountPathReserved            msg.Key = "addon.manifest.storageMountPathReserved"
+	manifestStorageNameCollides                 msg.Key = "addon.manifest.storageNameCollides"
+	manifestStorageNameDuplicate                msg.Key = "addon.manifest.storageNameDuplicate"
+	manifestStorageNameInvalid                  msg.Key = "addon.manifest.storageNameInvalid"
+	manifestStoragePurposeUnsupported           msg.Key = "addon.manifest.storagePurposeUnsupported"
+	manifestStorageUndeclared                   msg.Key = "addon.manifest.storageUndeclared"
+	manifestSystemAccessReasonCount             msg.Key = "addon.manifest.systemAccessReasonCount"
+	manifestSystemAccessReasonDuplicate         msg.Key = "addon.manifest.systemAccessReasonDuplicate"
+	manifestSystemAccessReasonInvalid           msg.Key = "addon.manifest.systemAccessReasonInvalid"
+	manifestUnknownField                        msg.Key = "addon.manifest.unknownField"
+	manifestVersionRequired                     msg.Key = "addon.manifest.versionRequired"
+	manifestWebuiEndpointNotHTTP                msg.Key = "addon.manifest.webuiEndpointNotHTTP"
+	manifestWebuiHostnameSettingInvalid         msg.Key = "addon.manifest.webuiHostnameSettingInvalid"
+	manifestWebuiHostnameSettingNotHostname     msg.Key = "addon.manifest.webuiHostnameSettingNotHostname"
+	manifestWebuiHostnameSettingRequired        msg.Key = "addon.manifest.webuiHostnameSettingRequired"
+	manifestWebuiPathInvalid                    msg.Key = "addon.manifest.webuiPathInvalid"
+	manifestWebuiTitleRequired                  msg.Key = "addon.manifest.webuiTitleRequired"
+	settingsCidrInvalid                         msg.Key = "addon.settings.cidrInvalid"
+	settingsDateInvalid                         msg.Key = "addon.settings.dateInvalid"
+	settingsDateTimeInvalid                     msg.Key = "addon.settings.dateTimeInvalid"
+	settingsHostnameInvalid                     msg.Key = "addon.settings.hostnameInvalid"
+	settingsIpv4Invalid                         msg.Key = "addon.settings.ipv4Invalid"
+	settingsIpv6Invalid                         msg.Key = "addon.settings.ipv6Invalid"
+	settingsUriInvalid                          msg.Key = "addon.settings.uriInvalid"
+	settingsUriUserinfo                         msg.Key = "addon.settings.uriUserinfo"
 )
 
 const (
@@ -117,6 +342,11 @@ type FieldError struct {
 	// Key and Params name the message in the web UI's catalog, as config.FieldError's do.
 	Key    string         `json:"key,omitempty"`
 	Params map[string]any `json:"params,omitempty"`
+}
+
+// fieldError is m at path.
+func fieldError(path string, m *msg.Error) FieldError {
+	return FieldError{Path: path, Message: m.Log, Key: string(m.Key), Params: m.Params}
 }
 
 // ValidationError collects one or more structured field validation errors.
@@ -319,17 +549,17 @@ var portNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
 func ValidPortName(name string) bool { return portNamePattern.MatchString(name) }
 
 // validatePort checks one port's name, protocol and range; path is its JSON Pointer.
-func validatePort(p PortSpec, path string, bad func(p, key, msg string, params map[string]any)) {
+func validatePort(p PortSpec, path string, bad func(p string, m *msg.Error)) {
 	if !portNamePattern.MatchString(p.Name) {
-		bad(path+"/name", "addon.manifest.portNameInvalid", "port name must match [a-z][a-z0-9_]{0,31}", nil)
+		bad(path+"/name", msg.New(manifestPortNameInvalid, "port name must match [a-z][a-z0-9_]{0,31}"))
 	}
 	if p.Protocol != "tcp" && p.Protocol != "udp" {
-		bad(path+"/protocol", "addon.manifest.portProtocolInvalid", `protocol must be "tcp" or "udp"`, nil)
+		bad(path+"/protocol", msg.New(manifestPortProtocolInvalid, `protocol must be "tcp" or "udp"`))
 	}
 	if p.Port < 1 || p.Port > 65535 {
-		bad(path+"/port", "addon.manifest.portOutOfRange", "port must be between 1 and 65535", nil)
+		bad(path+"/port", msg.New(manifestPortOutOfRange, "port must be between 1 and 65535"))
 	} else if p.LastPort != 0 && (p.LastPort <= p.Port || p.LastPort > 65535 || p.LastPort-p.Port+1 > MaxPortRange) {
-		bad(path+"/lastPort", "addon.manifest.portLastPortInvalid", fmt.Sprintf("lastPort must be above port, at most 65535, and the range at most %d ports", MaxPortRange), map[string]any{"max": MaxPortRange})
+		bad(path+"/lastPort", msg.New(manifestPortLastPortInvalid, fmt.Sprintf("lastPort must be above port, at most 65535, and the range at most %d ports", MaxPortRange)).With(map[string]any{"max": MaxPortRange}))
 	}
 }
 
@@ -528,14 +758,14 @@ type Encoding struct {
 // ParseManifest strictly parses and validates a manifest.json payload.
 func ParseManifest(raw []byte) (*Manifest, error) {
 	if len(raw) == 0 || len(raw) > MaxManifestBytes {
-		return nil, ValidationError{{Path: "", Message: "manifest size out of bounds", Key: "addon.manifest.sizeOutOfBounds"}}
+		return nil, ValidationError{fieldError("", msg.New(manifestSizeOutOfBounds, "manifest size out of bounds"))}
 	}
 	if err := checkStrictJSON(raw); err != nil {
 		return nil, ValidationError{{Path: "", Message: err.Error()}}
 	}
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &top); err != nil || top == nil {
-		return nil, ValidationError{{Path: "", Message: "manifest must be a JSON object", Key: "addon.manifest.notObject"}}
+		return nil, ValidationError{fieldError("", msg.New(manifestNotObject, "manifest must be a JSON object"))}
 	}
 	// Validate manifestVersion and requires BEFORE detailed unknown-field checks so a manifest
 	// targeting a newer Andaru produces a compatibility error instead of reporting new fields as typos.
@@ -599,31 +829,31 @@ func checkStrictJSON(raw []byte) error {
 func checkCompatibility(top map[string]json.RawMessage) error {
 	rawVer, ok := top["manifestVersion"]
 	if !ok {
-		return ValidationError{{Path: "/manifestVersion", Message: "manifestVersion is required", Key: "addon.manifest.manifestVersionRequired"}}
+		return ValidationError{fieldError("/manifestVersion", msg.New(manifestManifestVersionRequired, "manifestVersion is required"))}
 	}
 	var ver int
 	if err := json.Unmarshal(rawVer, &ver); err != nil || string(bytes.TrimSpace(rawVer)) != fmt.Sprintf("%d", ver) {
-		return ValidationError{{Path: "/manifestVersion", Message: "manifestVersion must be an integer", Key: "addon.manifest.manifestVersionNotInteger"}}
+		return ValidationError{fieldError("/manifestVersion", msg.New(manifestManifestVersionNotInteger, "manifestVersion must be an integer"))}
 	}
 	if ver != SupportedManifestVersion {
 		return fmt.Errorf("%w: manifestVersion %d (supported: %d)", ErrUnsupportedManifestVersion, ver, SupportedManifestVersion)
 	}
 	rawReq, ok := top["requires"]
 	if !ok {
-		return ValidationError{{Path: "/requires", Message: "requires is required", Key: "addon.manifest.requiresRequired"}}
+		return ValidationError{fieldError("/requires", msg.New(manifestRequiresRequired, "requires is required"))}
 	}
 	var reqs []Requirement
 	if err := json.Unmarshal(rawReq, &reqs); err != nil || len(reqs) == 0 {
-		return ValidationError{{Path: "/requires", Message: "requires must be a non-empty array", Key: "addon.manifest.requiresEmpty"}}
+		return ValidationError{fieldError("/requires", msg.New(manifestRequiresEmpty, "requires must be a non-empty array"))}
 	}
 	seenReq := map[string]bool{}
 	for i, req := range reqs {
 		p := fmt.Sprintf("/requires/%d", i)
 		if req.Name == "" || req.Version == "" {
-			return ValidationError{{Path: p, Message: "name and version are required", Key: "addon.manifest.requirementIncomplete"}}
+			return ValidationError{fieldError(p, msg.New(manifestRequirementIncomplete, "name and version are required"))}
 		}
 		if seenReq[req.Name] {
-			return ValidationError{{Path: p + "/name", Message: "duplicate requirement", Key: "addon.manifest.requirementDuplicate"}}
+			return ValidationError{fieldError(p+"/name", msg.New(manifestRequirementDuplicate, "duplicate requirement"))}
 		}
 		seenReq[req.Name] = true
 		if req.Name != ExtensionAPIName {
@@ -721,7 +951,7 @@ func checkUnknownFields(raw []byte) []FieldError {
 		}
 		for k := range m {
 			if !slices.Contains(allowed, k) {
-				errs = append(errs, FieldError{Path: p + "/" + escapePointer(k), Message: fmt.Sprintf("unknown field %q", k), Key: "addon.manifest.unknownField", Params: map[string]any{"field": k}})
+				errs = append(errs, fieldError(p+"/"+escapePointer(k), msg.New(manifestUnknownField, fmt.Sprintf("unknown field %q", k)).With(map[string]any{"field": k})))
 			}
 		}
 		return m
@@ -828,47 +1058,45 @@ func escapePointer(s string) string {
 
 func validateManifest(m *Manifest) []FieldError {
 	var errs []FieldError
-	bad := func(p, key, msg string, params map[string]any) {
-		errs = append(errs, FieldError{Path: p, Message: msg, Key: key, Params: params})
-	}
+	add := func(fes ...FieldError) { errs = append(errs, fes...) }
+	bad := func(p string, m *msg.Error) { add(fieldError(p, m)) }
 
 	if !idPattern.MatchString(m.ID) {
-		bad("/id", "addon.manifest.idInvalid", "invalid reverse-DNS add-on id", nil)
+		bad("/id", msg.New(manifestIdInvalid, "invalid reverse-DNS add-on id"))
 	}
 	if !ValidSlug(m.Slug) {
-		bad("/slug", "addon.manifest.slugInvalid", "invalid or reserved add-on slug", nil)
+		bad("/slug", msg.New(manifestSlugInvalid, "invalid or reserved add-on slug"))
 	}
 	if strings.TrimSpace(m.Name) == "" {
-		bad("/name", "addon.manifest.nameRequired", "name is required", nil)
+		bad("/name", msg.New(manifestNameRequired, "name is required"))
 	}
 	if m.Description == nil {
-		bad("/description", "addon.manifest.descriptionRequired", "description is required", nil)
-	} else if fe := checkDescription(m.Description.Literal); fe.Message != "" {
-		fe.Path = "/description"
-		errs = append(errs, fe)
+		bad("/description", msg.New(manifestDescriptionRequired, "description is required"))
+	} else if d := checkDescription(m.Description.Literal); d != nil {
+		bad("/description", d)
 	}
 	if strings.TrimSpace(m.Version) == "" {
-		bad("/version", "addon.manifest.versionRequired", "version is required", nil)
+		bad("/version", msg.New(manifestVersionRequired, "version is required"))
 	}
 	if strings.TrimSpace(m.Application.Name) == "" {
-		bad("/application/name", "addon.manifest.applicationNameRequired", "application name is required", nil)
+		bad("/application/name", msg.New(manifestApplicationNameRequired, "application name is required"))
 	}
 	if strings.TrimSpace(m.Application.Version) == "" {
-		bad("/application/version", "addon.manifest.applicationVersionRequired", "application version is required", nil)
+		bad("/application/version", msg.New(manifestApplicationVersionRequired, "application version is required"))
 	}
 
 	perms := map[string]bool{}
 	for i, perm := range m.Permissions {
 		p := fmt.Sprintf("/permissions/%d", i)
 		if !permNamePattern.MatchString(perm.Name) {
-			bad(p+"/name", "addon.manifest.permissionNameInvalid", "invalid permission name", nil)
+			bad(p+"/name", msg.New(manifestPermissionNameInvalid, "invalid permission name"))
 		} else if perms[perm.Name] {
-			bad(p+"/name", "addon.manifest.permissionNameDuplicate", "duplicate permission name", nil)
+			bad(p+"/name", msg.New(manifestPermissionNameDuplicate, "duplicate permission name"))
 		} else {
 			perms[perm.Name] = true
 		}
 		if perm.Title.Empty() {
-			bad(p+"/title", "addon.manifest.permissionTitleRequired", "permission title is required", nil)
+			bad(p+"/title", msg.New(manifestPermissionTitleRequired, "permission title is required"))
 		}
 	}
 
@@ -881,14 +1109,14 @@ func validateManifest(m *Manifest) []FieldError {
 	for i, ifc := range m.Interfaces {
 		p := fmt.Sprintf("/interfaces/%d", i)
 		if !validAddonInterfaceName(ifc.Name) {
-			bad(p+"/name", "addon.manifest.interfaceNameInvalid", "invalid or reserved interface name", nil)
+			bad(p+"/name", msg.New(manifestInterfaceNameInvalid, "invalid or reserved interface name"))
 		} else if ifaces[ifc.Name] {
-			bad(p+"/name", "addon.manifest.interfaceNameDuplicate", "duplicate interface name", nil)
+			bad(p+"/name", msg.New(manifestInterfaceNameDuplicate, "duplicate interface name"))
 		} else {
 			ifaces[ifc.Name] = true
 		}
 		if ifc.Title.Empty() {
-			bad(p+"/title", "addon.manifest.interfaceTitleRequired", "interface title is required", nil)
+			bad(p+"/title", msg.New(manifestInterfaceTitleRequired, "interface title is required"))
 		}
 	}
 
@@ -899,24 +1127,24 @@ func validateManifest(m *Manifest) []FieldError {
 	for i, st := range m.Storage {
 		p := fmt.Sprintf("/storage/%d", i)
 		if !propNamePattern.MatchString(st.Name) {
-			bad(p+"/name", "addon.manifest.storageNameInvalid", "storage name must be a valid identifier", nil)
+			bad(p+"/name", msg.New(manifestStorageNameInvalid, "storage name must be a valid identifier"))
 		} else if storages[st.Name] {
-			bad(p+"/name", "addon.manifest.storageNameDuplicate", "duplicate storage name", nil)
+			bad(p+"/name", msg.New(manifestStorageNameDuplicate, "duplicate storage name"))
 		} else if envKey := "ANDARU_STORAGE_" + strings.ToUpper(st.Name); storageUpperEnv[envKey] != "" {
-			bad(p+"/name", "addon.manifest.storageNameCollides", fmt.Sprintf("storage name collides with %s on generated variable %s", storageUpperEnv[envKey], envKey), map[string]any{"other": storageUpperEnv[envKey], "variable": envKey})
+			bad(p+"/name", msg.New(manifestStorageNameCollides, fmt.Sprintf("storage name collides with %s on generated variable %s", storageUpperEnv[envKey], envKey)).With(map[string]any{"other": storageUpperEnv[envKey], "variable": envKey}))
 		} else {
 			storages[st.Name] = true
 			storageUpperEnv["ANDARU_STORAGE_"+strings.ToUpper(st.Name)] = p
 		}
 		if !slices.Contains([]string{"state", "data", "cache", "logs"}, st.Purpose) {
-			bad(p+"/purpose", "addon.manifest.storagePurposeUnsupported", "unsupported storage purpose", nil)
+			bad(p+"/purpose", msg.New(manifestStoragePurposeUnsupported, "unsupported storage purpose"))
 		}
 		if !validContainerPath(st.MountPath) {
-			bad(p+"/mountPath", "addon.manifest.storageMountPathInvalid", "mountPath must be a clean absolute container path", nil)
+			bad(p+"/mountPath", msg.New(manifestStorageMountPathInvalid, "mountPath must be a clean absolute container path"))
 		} else if st.MountPath == "/run/andaru" || strings.HasPrefix(st.MountPath, "/run/andaru/") {
-			bad(p+"/mountPath", "addon.manifest.storageMountPathReserved", "/run/andaru is reserved for platform secrets and bus mounts", nil)
+			bad(p+"/mountPath", msg.New(manifestStorageMountPathReserved, "/run/andaru is reserved for platform secrets and bus mounts"))
 		} else if mounts[st.MountPath] {
-			bad(p+"/mountPath", "addon.manifest.storageMountPathDuplicate", "duplicate storage mountPath", nil)
+			bad(p+"/mountPath", msg.New(manifestStorageMountPathDuplicate, "duplicate storage mountPath"))
 		} else {
 			mounts[st.MountPath] = true
 		}
@@ -927,46 +1155,46 @@ func validateManifest(m *Manifest) []FieldError {
 	for i, ep := range m.Endpoints {
 		p := fmt.Sprintf("/endpoints/%d", i)
 		if !propNamePattern.MatchString(ep.Name) {
-			bad(p+"/name", "addon.manifest.endpointNameInvalid", "invalid endpoint name", nil)
+			bad(p+"/name", msg.New(manifestEndpointNameInvalid, "invalid endpoint name"))
 		} else if _, dup := endpoints[ep.Name]; dup {
-			bad(p+"/name", "addon.manifest.endpointNameDuplicate", "duplicate endpoint name", nil)
+			bad(p+"/name", msg.New(manifestEndpointNameDuplicate, "duplicate endpoint name"))
 		} else {
 			endpoints[ep.Name] = ep
 		}
 		if !slices.Contains([]string{"http", "https", "tcp", "udp"}, ep.Protocol) {
-			bad(p+"/protocol", "addon.manifest.endpointProtocolUnsupported", "unsupported endpoint protocol", nil)
+			bad(p+"/protocol", msg.New(manifestEndpointProtocolUnsupported, "unsupported endpoint protocol"))
 		}
 		if ep.Port < 1 || ep.Port > 65535 {
-			bad(p+"/port", "addon.manifest.portOutOfRange", "port must be between 1 and 65535", nil)
+			bad(p+"/port", msg.New(manifestPortOutOfRange, "port must be between 1 and 65535"))
 		} else if ep.Port < unprivilegedPort && m.SystemAccess == nil {
-			bad(p+"/port", "addon.manifest.endpointPortPrivileged", "only an add-on with systemAccess may listen below port 1024; declare a lower port under ports", nil)
+			bad(p+"/port", msg.New(manifestEndpointPortPrivileged, "only an add-on with systemAccess may listen below port 1024; declare a lower port under ports"))
 		}
 		if ep.Exposure != "internal" && ep.Exposure != "managed" {
-			bad(p+"/exposure", "addon.manifest.endpointExposureInvalid", `exposure must be "internal" or "managed"`, nil)
+			bad(p+"/exposure", msg.New(manifestEndpointExposureInvalid, `exposure must be "internal" or "managed"`))
 		}
 	}
 
 	// Ports, which root binds for a rootless add-on.
 	if m.Ports != nil {
 		if m.SystemAccess != nil {
-			bad("/ports", "addon.manifest.portsNeedRootless", "only a rootless add-on takes ports; an add-on with systemAccess binds its own", nil)
+			bad("/ports", msg.New(manifestPortsNeedRootless, "only a rootless add-on takes ports; an add-on with systemAccess binds its own"))
 		}
 		if len(m.Ports.Fixed) == 0 && !m.Ports.UserDefined {
-			bad("/ports", "addon.manifest.portsEmpty", "a ports section needs fixed ports or userDefined", nil)
+			bad("/ports", msg.New(manifestPortsEmpty, "a ports section needs fixed ports or userDefined"))
 		}
 		names := map[string]bool{}
 		for i, port := range m.Ports.Fixed {
 			p := fmt.Sprintf("/ports/fixed/%d", i)
 			validatePort(port, p, bad)
 			if names[port.Name] {
-				bad(p+"/name", "addon.manifest.portNameDuplicate", "duplicate port name", nil)
+				bad(p+"/name", msg.New(manifestPortNameDuplicate, "duplicate port name"))
 			}
 			names[port.Name] = true
 			// ANDARU_PORT_<NAME>_<port> of a range must not be another port's ANDARU_PORT_<NAME>.
 			for _, other := range m.Ports.Fixed {
 				if rest, ok := strings.CutPrefix(port.Name, other.Name+"_"); ok && other.LastPort != 0 {
 					if n, err := strconv.Atoi(rest); err == nil && strconv.Itoa(n) == rest && n >= other.Port && n <= other.LastPort {
-						bad(p+"/name", "addon.manifest.portNameInRange", "port name is a per-port variable of range "+other.Name, map[string]any{"range": other.Name})
+						bad(p+"/name", msg.New(manifestPortNameInRange, "port name is a per-port variable of range "+other.Name).With(map[string]any{"range": other.Name}))
 					}
 				}
 			}
@@ -984,35 +1212,35 @@ func validateManifest(m *Manifest) []FieldError {
 	for i, l := range m.Logs {
 		p := fmt.Sprintf("/logs/%d", i)
 		if !propNamePattern.MatchString(l.Name) {
-			bad(p+"/name", "addon.manifest.logNameInvalid", "invalid log name", nil)
+			bad(p+"/name", msg.New(manifestLogNameInvalid, "invalid log name"))
 		} else if logNames[l.Name] {
-			bad(p+"/name", "addon.manifest.logNameDuplicate", "duplicate log name", nil)
+			bad(p+"/name", msg.New(manifestLogNameDuplicate, "duplicate log name"))
 		} else {
 			logNames[l.Name] = true
 		}
 		if l.Title.Empty() {
-			bad(p+"/title", "addon.manifest.logTitleRequired", "log title is required", nil)
+			bad(p+"/title", msg.New(manifestLogTitleRequired, "log title is required"))
 		}
 		if !perms[l.Permission] {
-			bad(p+"/permission", "addon.manifest.permissionUndeclared", "undeclared permission", nil)
+			bad(p+"/permission", msg.New(manifestPermissionUndeclared, "undeclared permission"))
 		}
 		switch l.Source.Type {
 		case "runtime":
 			if l.Source.Storage != "" || l.Source.Path != "" {
-				bad(p+"/source", "addon.manifest.logRuntimeSourceHasPath", "runtime log source must not specify storage or path", nil)
+				bad(p+"/source", msg.New(manifestLogRuntimeSourceHasPath, "runtime log source must not specify storage or path"))
 			}
 		case "file":
 			if !storages[l.Source.Storage] {
-				bad(p+"/source/storage", "addon.manifest.storageUndeclared", "undeclared storage", nil)
+				bad(p+"/source/storage", msg.New(manifestStorageUndeclared, "undeclared storage"))
 			}
 			if !validRelativePath(l.Source.Path) {
-				bad(p+"/source/path", "addon.manifest.logPathInvalid", "log file path must be a safe relative path", nil)
+				bad(p+"/source/path", msg.New(manifestLogPathInvalid, "log file path must be a safe relative path"))
 			}
 		default:
-			bad(p+"/source/type", "addon.manifest.logSourceTypeInvalid", `log source type must be "runtime" or "file"`, nil)
+			bad(p+"/source/type", msg.New(manifestLogSourceTypeInvalid, `log source type must be "runtime" or "file"`))
 		}
 		if l.Format != "" && l.Format != "text" && l.Format != "json-lines" {
-			bad(p+"/format", "addon.manifest.logFormatInvalid", `log format must be "text" or "json-lines"`, nil)
+			bad(p+"/format", msg.New(manifestLogFormatInvalid, `log format must be "text" or "json-lines"`))
 		}
 	}
 
@@ -1021,31 +1249,31 @@ func validateManifest(m *Manifest) []FieldError {
 	for i, mt := range m.Metrics {
 		p := fmt.Sprintf("/metrics/%d", i)
 		if !propNamePattern.MatchString(mt.Name) {
-			bad(p+"/name", "addon.manifest.metricNameInvalid", "invalid metric name", nil)
+			bad(p+"/name", msg.New(manifestMetricNameInvalid, "invalid metric name"))
 		} else if metricNames[mt.Name] {
-			bad(p+"/name", "addon.manifest.metricNameDuplicate", "duplicate metric name", nil)
+			bad(p+"/name", msg.New(manifestMetricNameDuplicate, "duplicate metric name"))
 		} else {
 			metricNames[mt.Name] = true
 		}
 		if mt.Title.Empty() {
-			bad(p+"/title", "addon.manifest.metricTitleRequired", "metric title is required", nil)
+			bad(p+"/title", msg.New(manifestMetricTitleRequired, "metric title is required"))
 		}
 		if !perms[mt.Permission] {
-			bad(p+"/permission", "addon.manifest.permissionUndeclared", "undeclared permission", nil)
+			bad(p+"/permission", msg.New(manifestPermissionUndeclared, "undeclared permission"))
 		}
 		ep, ok := endpoints[mt.Endpoint]
 		if !ok {
-			bad(p+"/endpoint", "addon.manifest.endpointUndeclared", "undeclared endpoint", nil)
+			bad(p+"/endpoint", msg.New(manifestEndpointUndeclared, "undeclared endpoint"))
 		} else if ep.Exposure != "internal" {
-			bad(p+"/endpoint", "addon.manifest.metricEndpointNotInternal", "metrics endpoint must have internal exposure", nil)
+			bad(p+"/endpoint", msg.New(manifestMetricEndpointNotInternal, "metrics endpoint must have internal exposure"))
 		} else if ep.Protocol != "http" && ep.Protocol != "https" {
-			bad(p+"/endpoint", "addon.manifest.metricEndpointNotHTTP", "metrics endpoint must use http or https protocol", nil)
+			bad(p+"/endpoint", msg.New(manifestMetricEndpointNotHTTP, "metrics endpoint must use http or https protocol"))
 		}
 		if !validURLPath(mt.Path) {
-			bad(p+"/path", "addon.manifest.metricPathInvalid", "metrics path must start with / and contain no whitespace or control characters", nil)
+			bad(p+"/path", msg.New(manifestMetricPathInvalid, "metrics path must start with / and contain no whitespace or control characters"))
 		}
 		if mt.Format != "prometheus" {
-			bad(p+"/format", "addon.manifest.metricFormatInvalid", `metrics format must be "prometheus"`, nil)
+			bad(p+"/format", msg.New(manifestMetricFormatInvalid, `metrics format must be "prometheus"`))
 		}
 	}
 
@@ -1054,42 +1282,42 @@ func validateManifest(m *Manifest) []FieldError {
 		hasHTTP := m.Health.Endpoint != "" || m.Health.Path != ""
 		hasCmd := len(m.Health.HealthCmd) > 0
 		if hasHTTP == hasCmd {
-			bad("/health", "addon.manifest.healthCheckKind", "health must declare either an internal HTTP endpoint or healthCmd, not both", nil)
+			bad("/health", msg.New(manifestHealthCheckKind, "health must declare either an internal HTTP endpoint or healthCmd, not both"))
 		}
 		if m.Health.IntervalSeconds < 0 {
-			bad("/health/intervalSeconds", "addon.manifest.healthIntervalNegative", "intervalSeconds must be >= 0", nil)
+			bad("/health/intervalSeconds", msg.New(manifestHealthIntervalNegative, "intervalSeconds must be >= 0"))
 		}
 		if m.Health.TimeoutSeconds < 0 || m.Health.TimeoutSeconds > 10 {
-			bad("/health/timeoutSeconds", "addon.manifest.healthTimeoutOutOfRange", "timeoutSeconds must be between 0 and 10", nil)
+			bad("/health/timeoutSeconds", msg.New(manifestHealthTimeoutOutOfRange, "timeoutSeconds must be between 0 and 10"))
 		}
 		if m.Health.StartPeriodSeconds < 0 || m.Health.StartPeriodSeconds > 25 {
-			bad("/health/startPeriodSeconds", "addon.manifest.healthStartPeriodOutOfRange", "startPeriodSeconds must be between 0 and 25", nil)
+			bad("/health/startPeriodSeconds", msg.New(manifestHealthStartPeriodOutOfRange, "startPeriodSeconds must be between 0 and 25"))
 		}
 		if m.Health.IntervalSeconds > 0 && m.Health.TimeoutSeconds > m.Health.IntervalSeconds {
-			bad("/health/timeoutSeconds", "addon.manifest.healthTimeoutAboveInterval", "timeoutSeconds must be <= intervalSeconds", nil)
+			bad("/health/timeoutSeconds", msg.New(manifestHealthTimeoutAboveInterval, "timeoutSeconds must be <= intervalSeconds"))
 		}
 		if hasHTTP {
 			ep, ok := endpoints[m.Health.Endpoint]
 			if !ok {
-				bad("/health/endpoint", "addon.manifest.endpointUndeclared", "undeclared endpoint", nil)
+				bad("/health/endpoint", msg.New(manifestEndpointUndeclared, "undeclared endpoint"))
 			} else if ep.Exposure != "internal" {
-				bad("/health/endpoint", "addon.manifest.healthEndpointNotInternal", "health endpoint must have internal exposure", nil)
+				bad("/health/endpoint", msg.New(manifestHealthEndpointNotInternal, "health endpoint must have internal exposure"))
 			} else if ep.Protocol != "http" && ep.Protocol != "https" {
-				bad("/health/endpoint", "addon.manifest.healthEndpointNotHTTP", "health endpoint must use http or https protocol", nil)
+				bad("/health/endpoint", msg.New(manifestHealthEndpointNotHTTP, "health endpoint must use http or https protocol"))
 			}
 			if !validURLPath(m.Health.Path) {
-				bad("/health/path", "addon.manifest.healthPathInvalid", "health path must start with / and contain no whitespace or control characters", nil)
+				bad("/health/path", msg.New(manifestHealthPathInvalid, "health path must start with / and contain no whitespace or control characters"))
 			}
 			if m.Health.ExpectedStatus != nil && (*m.Health.ExpectedStatus < 100 || *m.Health.ExpectedStatus > 599) {
-				bad("/health/expectedStatus", "addon.manifest.healthExpectedStatusInvalid", "expectedStatus must be a valid HTTP status code", nil)
+				bad("/health/expectedStatus", msg.New(manifestHealthExpectedStatusInvalid, "expectedStatus must be a valid HTTP status code"))
 			}
 		} else if hasCmd {
 			if m.Health.ExpectedStatus != nil {
-				bad("/health/expectedStatus", "addon.manifest.healthExpectedStatusNotHTTP", "expectedStatus is only valid for HTTP health checks", nil)
+				bad("/health/expectedStatus", msg.New(manifestHealthExpectedStatusNotHTTP, "expectedStatus is only valid for HTTP health checks"))
 			}
 			for i, arg := range m.Health.HealthCmd {
 				if arg == "" || hasControlChar(arg) {
-					bad(fmt.Sprintf("/health/healthCmd/%d", i), "addon.manifest.healthCmdArgumentInvalid", "healthCmd arguments must be non-empty and contain no control characters", nil)
+					bad(fmt.Sprintf("/health/healthCmd/%d", i), msg.New(manifestHealthCmdArgumentInvalid, "healthCmd arguments must be non-empty and contain no control characters"))
 				}
 			}
 		}
@@ -1103,13 +1331,13 @@ func validateManifest(m *Manifest) []FieldError {
 		prop := &m.Properties[i]
 		p := fmt.Sprintf("/properties/%d", i)
 		if !propNamePattern.MatchString(prop.Name) {
-			bad(p+"/name", "addon.manifest.propertyNameInvalid", "invalid property name", nil)
+			bad(p+"/name", msg.New(manifestPropertyNameInvalid, "invalid property name"))
 		} else if _, dup := propMap[prop.Name]; dup {
-			bad(p+"/name", "addon.manifest.propertyNameDuplicate", "duplicate property name", nil)
+			bad(p+"/name", msg.New(manifestPropertyNameDuplicate, "duplicate property name"))
 		} else {
 			propMap[prop.Name] = *prop
 		}
-		validateProperty(prop, p, 0, usedEnv, usedArg, usedSecretFile, bad)
+		validateProperty(prop, p, 0, usedEnv, usedArg, usedSecretFile, add)
 	}
 	validateConditions(m.Properties, "/properties", bad)
 	validateReferences(m.Properties, "/properties", propMap, bad)
@@ -1119,23 +1347,23 @@ func validateManifest(m *Manifest) []FieldError {
 	for i, pg := range m.Pages {
 		p := fmt.Sprintf("/pages/%d", i)
 		if !propNamePattern.MatchString(pg.Name) {
-			bad(p+"/name", "addon.manifest.pageNameInvalid", "invalid page name", nil)
+			bad(p+"/name", msg.New(manifestPageNameInvalid, "invalid page name"))
 		} else if pages[pg.Name] {
-			bad(p+"/name", "addon.manifest.pageNameDuplicate", "duplicate page name", nil)
+			bad(p+"/name", msg.New(manifestPageNameDuplicate, "duplicate page name"))
 		}
 		pages[pg.Name] = true
 		if pg.Title.Empty() {
-			bad(p+"/title", "addon.manifest.pageTitleRequired", "page title is required", nil)
+			bad(p+"/title", msg.New(manifestPageTitleRequired, "page title is required"))
 		}
 		if len(pg.Properties) == 0 {
-			bad(p+"/properties", "addon.manifest.pagePropertiesEmpty", "a page lists at least one property", nil)
+			bad(p+"/properties", msg.New(manifestPagePropertiesEmpty, "a page lists at least one property"))
 		}
 		for j, name := range pg.Properties {
 			pp := fmt.Sprintf("%s/properties/%d", p, j)
 			if _, ok := propMap[name]; !ok {
-				bad(pp, "addon.manifest.pagePropertyUndeclared", "page names an undeclared top-level property", nil)
+				bad(pp, msg.New(manifestPagePropertyUndeclared, "page names an undeclared top-level property"))
 			} else if paged[name] {
-				bad(pp, "addon.manifest.pagePropertyDuplicate", "property is already on another page", nil)
+				bad(pp, msg.New(manifestPagePropertyDuplicate, "property is already on another page"))
 			}
 			paged[name] = true
 		}
@@ -1149,94 +1377,94 @@ func validateManifest(m *Manifest) []FieldError {
 		p := fmt.Sprintf("/endpoints/%d/portSetting", i)
 		propName, ok := strings.CutPrefix(ep.PortSetting, "/")
 		if !ok || !propNamePattern.MatchString(propName) {
-			bad(p, "addon.manifest.portSettingInvalid", "portSetting must be a top-level JSON Pointer like /port", nil)
+			bad(p, msg.New(manifestPortSettingInvalid, "portSetting must be a top-level JSON Pointer like /port"))
 			continue
 		}
 		prop, exists := propMap[propName]
 		if !exists {
-			bad(p, "addon.manifest.portSettingUndeclared", "portSetting references an undeclared property", nil)
+			bad(p, msg.New(manifestPortSettingUndeclared, "portSetting references an undeclared property"))
 		} else if prop.Type != "integer" {
-			bad(p, "addon.manifest.portSettingNotInteger", "portSetting must reference an integer property", nil)
+			bad(p, msg.New(manifestPortSettingNotInteger, "portSetting must reference an integer property"))
 		} else if prop.Minimum == nil || *prop.Minimum < 1 || prop.Maximum == nil || *prop.Maximum > 65535 {
-			bad(p, "addon.manifest.portSettingUnbounded", "portSetting property must bound minimum >= 1 and maximum <= 65535", nil)
+			bad(p, msg.New(manifestPortSettingUnbounded, "portSetting property must bound minimum >= 1 and maximum <= 65535"))
 		} else if *prop.Minimum < unprivilegedPort && m.SystemAccess == nil {
-			bad(p, "addon.manifest.portSettingPrivileged", "only an add-on with systemAccess may listen below port 1024; bound the property's minimum at 1024", nil)
+			bad(p, msg.New(manifestPortSettingPrivileged, "only an add-on with systemAccess may listen below port 1024; bound the property's minimum at 1024"))
 		}
 	}
 
 	// WebUI link.
 	if m.WebUI != nil {
 		if m.WebUI.Title.Empty() {
-			bad("/webui/title", "addon.manifest.webuiTitleRequired", "webui title is required", nil)
+			bad("/webui/title", msg.New(manifestWebuiTitleRequired, "webui title is required"))
 		}
 		if !perms[m.WebUI.Permission] {
-			bad("/webui/permission", "addon.manifest.permissionUndeclared", "undeclared permission", nil)
+			bad("/webui/permission", msg.New(manifestPermissionUndeclared, "undeclared permission"))
 		}
 		if ep, ok := endpoints[m.WebUI.Endpoint]; !ok {
-			bad("/webui/endpoint", "addon.manifest.endpointUndeclared", "undeclared endpoint", nil)
+			bad("/webui/endpoint", msg.New(manifestEndpointUndeclared, "undeclared endpoint"))
 		} else if ep.Protocol != "http" && ep.Protocol != "https" {
-			bad("/webui/endpoint", "addon.manifest.webuiEndpointNotHTTP", "webui endpoint must use http or https protocol", nil)
+			bad("/webui/endpoint", msg.New(manifestWebuiEndpointNotHTTP, "webui endpoint must use http or https protocol"))
 		}
 		if !validURLPath(m.WebUI.Path) {
-			bad("/webui/path", "addon.manifest.webuiPathInvalid", "webui path must start with / and contain no whitespace or control characters", nil)
+			bad("/webui/path", msg.New(manifestWebuiPathInvalid, "webui path must start with / and contain no whitespace or control characters"))
 		}
 		if m.WebUI.HostnameSetting == "" {
-			bad("/webui/hostnameSetting", "addon.manifest.webuiHostnameSettingRequired", "hostnameSetting is required so the add-on WebUI uses a separate origin from Andaru", nil)
+			bad("/webui/hostnameSetting", msg.New(manifestWebuiHostnameSettingRequired, "hostnameSetting is required so the add-on WebUI uses a separate origin from Andaru"))
 		} else if !strings.HasPrefix(m.WebUI.HostnameSetting, "/") {
-			bad("/webui/hostnameSetting", "addon.manifest.webuiHostnameSettingInvalid", "hostnameSetting must be a property pointer like /hostname", nil)
+			bad("/webui/hostnameSetting", msg.New(manifestWebuiHostnameSettingInvalid, "hostnameSetting must be a property pointer like /hostname"))
 		} else if ref, ok := propMap[strings.TrimPrefix(m.WebUI.HostnameSetting, "/")]; !ok || ref.Type != "string" || ref.Format != "hostname" {
-			bad("/webui/hostnameSetting", "addon.manifest.webuiHostnameSettingNotHostname", "hostnameSetting must reference a string property with format hostname", nil)
+			bad("/webui/hostnameSetting", msg.New(manifestWebuiHostnameSettingNotHostname, "hostnameSetting must reference a string property with format hostname"))
 		}
 	}
 
 	return errs
 }
 
-func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(p, key, msg string, params map[string]any)) {
+func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(p string, m *msg.Error)) {
 	rt := m.Runtime
 	if !validDigestImage(rt.Image) {
-		bad("/runtime/image", "addon.manifest.runtimeImageInvalid", "runtime image must be a registry-qualified reference pinned by immutable @sha256 digest", nil)
+		bad("/runtime/image", msg.New(manifestRuntimeImageInvalid, "runtime image must be a registry-qualified reference pinned by immutable @sha256 digest"))
 	}
 	// The tag is display-only (pulls always use the digest): it names the upstream release the digest was
 	// taken from, and andaru-addon-lint -registry checks that it resolved to that digest when the entry was
 	// reviewed. An image without a release tag repeats its digest.
 	_, digest, _ := strings.Cut(rt.Image, "@")
 	if !imageTagPattern.MatchString(rt.ImageTag) && rt.ImageTag != digest {
-		bad("/runtime/imageTag", "addon.manifest.runtimeImageTagInvalid", "runtime imageTag must be the upstream image tag the digest was taken from, or the pinned digest itself", nil)
+		bad("/runtime/imageTag", msg.New(manifestRuntimeImageTagInvalid, "runtime imageTag must be the upstream image tag the digest was taken from, or the pinned digest itself"))
 	}
 	if rt.Network != "host" {
-		bad("/runtime/network", "addon.manifest.runtimeNetworkUnsupported", `only "host" networking is supported in Slice 6`, nil)
+		bad("/runtime/network", msg.New(manifestRuntimeNetworkUnsupported, `only "host" networking is supported in Slice 6`))
 	}
 	if rt.Profile != "unprivileged" && rt.Profile != "network-interface" {
-		bad("/runtime/profile", "addon.manifest.runtimeProfileInvalid", `profile must be "unprivileged" or "network-interface"`, nil)
+		bad("/runtime/profile", msg.New(manifestRuntimeProfileInvalid, `profile must be "unprivileged" or "network-interface"`))
 	}
 	if m.SystemAccess == nil {
 		// A rootless add-on runs with no capabilities and no devices: its ports come bound from the host.
 		if rt.Profile != "unprivileged" {
-			bad("/systemAccess", "addon.manifest.runtimeProfileNeedsSystemAccess", "the network-interface profile requires systemAccess", nil)
+			bad("/systemAccess", msg.New(manifestRuntimeProfileNeedsSystemAccess, "the network-interface profile requires systemAccess"))
 		}
 		if len(rt.Capabilities) > 0 {
-			bad("/runtime/capabilities", "addon.manifest.runtimeCapabilitiesNeedSystemAccess", "only an add-on with systemAccess may request capabilities", nil)
+			bad("/runtime/capabilities", msg.New(manifestRuntimeCapabilitiesNeedSystemAccess, "only an add-on with systemAccess may request capabilities"))
 		}
 		if len(rt.Devices) > 0 {
-			bad("/runtime/devices", "addon.manifest.runtimeDevicesNeedSystemAccess", "only an add-on with systemAccess may request devices", nil)
+			bad("/runtime/devices", msg.New(manifestRuntimeDevicesNeedSystemAccess, "only an add-on with systemAccess may request devices"))
 		}
 		// Podman runs a health command through a user manager, which a rootless add-on does not have.
 		if m.Health != nil && len(m.Health.HealthCmd) > 0 {
-			bad("/health/healthCmd", "addon.manifest.healthCmdNeedsSystemAccess", "only an add-on with systemAccess may declare healthCmd; use an internal HTTP endpoint", nil)
+			bad("/health/healthCmd", msg.New(manifestHealthCmdNeedsSystemAccess, "only an add-on with systemAccess may declare healthCmd; use an internal HTTP endpoint"))
 		}
 	} else {
 		if n := len(m.SystemAccess.Reasons); n == 0 || n > 8 {
-			bad("/systemAccess/reasons", "addon.manifest.systemAccessReasonCount", "systemAccess needs 1 to 8 reasons", nil)
+			bad("/systemAccess/reasons", msg.New(manifestSystemAccessReasonCount, "systemAccess needs 1 to 8 reasons"))
 		}
 		// A translated reason is checked in each locale when the catalog loads (resolveTexts).
 		seenReason := map[Text]bool{}
 		for i, r := range m.SystemAccess.Reasons {
 			p := fmt.Sprintf("/systemAccess/reasons/%d", i)
-			if msg := checkReason(r.Literal); r.I18n == "" && msg != "" {
-				bad(p, "addon.manifest.systemAccessReasonInvalid", msg, nil)
+			if reason := checkReason(r.Literal); r.I18n == "" && reason != "" {
+				bad(p, msg.New(manifestSystemAccessReasonInvalid, reason))
 			} else if r.Literal = strings.TrimSpace(r.Literal); seenReason[r] {
-				bad(p, "addon.manifest.systemAccessReasonDuplicate", "duplicate systemAccess reason", nil)
+				bad(p, msg.New(manifestSystemAccessReasonDuplicate, "duplicate systemAccess reason"))
 			}
 			seenReason[r] = true
 		}
@@ -1249,24 +1477,24 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(p, key, ms
 		for i, c := range rt.Capabilities {
 			p := fmt.Sprintf("/runtime/capabilities/%d", i)
 			if !slices.Contains(allowedCaps, c) {
-				bad(p, "addon.manifest.runtimeCapabilityNotAllowed", fmt.Sprintf("capability %q is not allowed for the %s profile (%s)", c, rt.Profile, strings.Join(allowedCaps, ", ")), map[string]any{"capability": c, "profile": rt.Profile, "allowed": strings.Join(allowedCaps, ", ")})
+				bad(p, msg.New(manifestRuntimeCapabilityNotAllowed, fmt.Sprintf("capability %q is not allowed for the %s profile (%s)", c, rt.Profile, strings.Join(allowedCaps, ", "))).With(map[string]any{"capability": c, "profile": rt.Profile, "allowed": strings.Join(allowedCaps, ", ")}))
 			} else if seenCap[c] {
-				bad(p, "addon.manifest.runtimeCapabilityDuplicate", "duplicate capability", nil)
+				bad(p, msg.New(manifestRuntimeCapabilityDuplicate, "duplicate capability"))
 			}
 			seenCap[c] = true
 		}
 		if rt.Profile == "unprivileged" {
 			if len(rt.Devices) > 0 {
-				bad("/runtime/devices", "addon.manifest.runtimeDevicesUnprivileged", "unprivileged profile may not request devices", nil)
+				bad("/runtime/devices", msg.New(manifestRuntimeDevicesUnprivileged, "unprivileged profile may not request devices"))
 			}
 		} else {
 			seenDev := map[string]bool{}
 			for i, d := range rt.Devices {
 				p := fmt.Sprintf("/runtime/devices/%d", i)
 				if d != "/dev/net/tun" {
-					bad(p, "addon.manifest.runtimeDeviceNotAllowed", fmt.Sprintf("device %q is not in the Slice 6 allowlist (/dev/net/tun)", d), map[string]any{"device": d})
+					bad(p, msg.New(manifestRuntimeDeviceNotAllowed, fmt.Sprintf("device %q is not in the Slice 6 allowlist (/dev/net/tun)", d)).With(map[string]any{"device": d}))
 				} else if seenDev[d] {
-					bad(p, "addon.manifest.runtimeDeviceDuplicate", "duplicate device", nil)
+					bad(p, msg.New(manifestRuntimeDeviceDuplicate, "duplicate device"))
 				}
 				seenDev[d] = true
 			}
@@ -1276,34 +1504,34 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(p, key, ms
 	for i, h := range rt.HostAccess {
 		p := fmt.Sprintf("/runtime/hostAccess/%d", i)
 		if h.Protocol != "tcp" && h.Protocol != "udp" {
-			bad(p+"/protocol", "addon.manifest.portProtocolInvalid", `protocol must be "tcp" or "udp"`, nil)
+			bad(p+"/protocol", msg.New(manifestPortProtocolInvalid, `protocol must be "tcp" or "udp"`))
 		}
 		if h.Port < 1 || h.Port > 65535 {
-			bad(p+"/port", "addon.manifest.portOutOfRange", "port must be between 1 and 65535", nil)
+			bad(p+"/port", msg.New(manifestPortOutOfRange, "port must be between 1 and 65535"))
 		}
 		if seenHost[h] {
-			bad(p, "addon.manifest.runtimeHostAccessDuplicate", "duplicate hostAccess entry", nil)
+			bad(p, msg.New(manifestRuntimeHostAccessDuplicate, "duplicate hostAccess entry"))
 		}
 		seenHost[h] = true
 	}
 	switch {
 	case rt.SettingsActivation != "recreate" && rt.SettingsActivation != "reload":
-		bad("/runtime/settingsActivation", "addon.manifest.runtimeSettingsActivationInvalid", `settingsActivation must be "recreate" or "reload"`, nil)
+		bad("/runtime/settingsActivation", msg.New(manifestRuntimeSettingsActivationInvalid, `settingsActivation must be "recreate" or "reload"`))
 	case rt.SettingsActivation == "reload" && m.SystemAccess != nil:
 		// A Quadlet has no reload: an add-on with system access is recreated.
-		bad("/runtime/settingsActivation", "addon.manifest.runtimeReloadNeedsRootless", "only a rootless add-on reloads its settings", nil)
+		bad("/runtime/settingsActivation", msg.New(manifestRuntimeReloadNeedsRootless, "only a rootless add-on reloads its settings"))
 	}
 	if rt.StopTimeoutSeconds == nil || *rt.StopTimeoutSeconds < 1 || *rt.StopTimeoutSeconds > 10 {
-		bad("/runtime/stopTimeoutSeconds", "addon.manifest.runtimeStopTimeoutOutOfRange", "stopTimeoutSeconds must be between 1 and 10", nil)
+		bad("/runtime/stopTimeoutSeconds", msg.New(manifestRuntimeStopTimeoutOutOfRange, "stopTimeoutSeconds must be between 1 and 10"))
 	}
 	for i, c := range rt.Command {
 		if c == "" || hasControlChar(c) {
-			bad(fmt.Sprintf("/runtime/command/%d", i), "addon.manifest.runtimeCommandInvalid", "command element must be non-empty and contain no control characters", nil)
+			bad(fmt.Sprintf("/runtime/command/%d", i), msg.New(manifestRuntimeCommandInvalid, "command element must be non-empty and contain no control characters"))
 		}
 	}
 	for i, a := range rt.Args {
 		if hasControlChar(a) {
-			bad(fmt.Sprintf("/runtime/args/%d", i), "addon.manifest.runtimeArgumentInvalid", "argument must not contain control characters", nil)
+			bad(fmt.Sprintf("/runtime/args/%d", i), msg.New(manifestRuntimeArgumentInvalid, "argument must not contain control characters"))
 		}
 	}
 	envKeys := make([]string, 0, len(rt.Env))
@@ -1316,7 +1544,7 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(p, key, ms
 		reserveEnv(k, p, usedEnv, bad)
 		v := rt.Env[k]
 		if strings.ContainsRune(v, 0) || strings.ContainsAny(v, "\r\n") {
-			bad(p, "addon.manifest.runtimeEnvValueInvalid", "environment value must not contain NUL bytes or newlines", nil)
+			bad(p, msg.New(manifestRuntimeEnvValueInvalid, "environment value must not contain NUL bytes or newlines"))
 		}
 	}
 }
@@ -1378,13 +1606,13 @@ func hasControlChar(s string) bool {
 	return false
 }
 
-func reserveEnv(name, path string, usedEnv map[string]string, bad func(p, key, msg string, params map[string]any)) {
+func reserveEnv(name, path string, usedEnv map[string]string, bad func(p string, m *msg.Error)) {
 	if !envNamePattern.MatchString(name) {
-		bad(path, "addon.manifest.envNameInvalid", "invalid environment variable name", nil)
+		bad(path, msg.New(manifestEnvNameInvalid, "invalid environment variable name"))
 	} else if strings.HasPrefix(name, "ANDARU_") {
-		bad(path, "addon.manifest.envNameReserved", "ANDARU_ prefix is reserved for platform-injected variables", nil)
+		bad(path, msg.New(manifestEnvNameReserved, "ANDARU_ prefix is reserved for platform-injected variables"))
 	} else if prev, dup := usedEnv[name]; dup {
-		bad(path, "addon.manifest.envNameDuplicate", fmt.Sprintf("environment variable %q already bound at %s", name, prev), map[string]any{"name": name, "other": prev})
+		bad(path, msg.New(manifestEnvNameDuplicate, fmt.Sprintf("environment variable %q already bound at %s", name, prev)).With(map[string]any{"name": name, "other": prev}))
 	} else {
 		usedEnv[name] = path
 	}
@@ -1427,27 +1655,27 @@ var (
 	}
 )
 
-func validateBus(slug string, b *BusSpec, bad func(p, key, msg string, params map[string]any)) {
+func validateBus(slug string, b *BusSpec, bad func(p string, m *msg.Error)) {
 	allowedNotify := "notification/addon." + slug
 	checkList := func(list []BusTopicSpec, basePath, dir string, forbidden []string) {
 		seen := map[string]bool{}
 		for i, item := range list {
 			p := fmt.Sprintf("%s/%d", basePath, i)
 			if item.Title.Empty() {
-				bad(p+"/title", "addon.manifest.busTitleRequired", "bus topic title is required", nil)
+				bad(p+"/title", msg.New(manifestBusTitleRequired, "bus topic title is required"))
 			}
 			if !validBusFilter(item.Topic) {
-				bad(p+"/topic", "addon.manifest.busTopicInvalid", "invalid bus topic filter", nil)
+				bad(p+"/topic", msg.New(manifestBusTopicInvalid, "invalid bus topic filter"))
 				continue
 			}
 			if seen[item.Topic] {
-				bad(p+"/topic", "addon.manifest.busTopicDuplicate", "duplicate bus topic filter", nil)
+				bad(p+"/topic", msg.New(manifestBusTopicDuplicate, "duplicate bus topic filter"))
 				continue
 			}
 			seen[item.Topic] = true
 			levels := strings.Split(item.Topic, "/")
 			if levels[0] == "#" || levels[0] == "+" {
-				bad(p+"/topic", "addon.manifest.busTopicWildcardFirst", "first topic level may not be a wildcard", nil)
+				bad(p+"/topic", msg.New(manifestBusTopicWildcardFirst, "first topic level may not be a wildcard"))
 				continue
 			}
 			if dir == "publish" && item.Topic == allowedNotify {
@@ -1455,7 +1683,7 @@ func validateBus(slug string, b *BusSpec, bad func(p, key, msg string, params ma
 			}
 			for _, fb := range forbidden {
 				if filtersOverlap(item.Topic, fb) {
-					bad(p+"/topic", "addon.manifest.busTopicForbidden", fmt.Sprintf("%s topic %q overlaps forbidden namespace %q", dir, item.Topic, fb), map[string]any{"direction": dir, "topic": item.Topic, "namespace": fb})
+					bad(p+"/topic", msg.New(manifestBusTopicForbidden, fmt.Sprintf("%s topic %q overlaps forbidden namespace %q", dir, item.Topic, fb)).With(map[string]any{"direction": dir, "topic": item.Topic, "namespace": fb}))
 					break
 				}
 			}
@@ -1507,166 +1735,163 @@ func filtersOverlap(a, b string) bool {
 	}
 }
 
-// validateProperty checks prop at p; depth is the number of object-lists it sits in.
-func validateProperty(prop *Property, p string, depth int, usedEnv, usedArg, usedSecretFile map[string]string, bad func(p, key, msg string, params map[string]any)) {
+// validateProperty checks prop at p; depth is the number of object-lists it sits in, and adds its errors.
+func validateProperty(prop *Property, p string, depth int, usedEnv, usedArg, usedSecretFile map[string]string, add func(...FieldError)) {
+	bad := func(p string, m *msg.Error) { add(fieldError(p, m)) }
 	if prop.Title.Empty() {
-		bad(p+"/title", "addon.manifest.propertyTitleRequired", "property title is required", nil)
+		bad(p+"/title", msg.New(manifestPropertyTitleRequired, "property title is required"))
 	}
 	if prop.Type != "object-list" && (prop.Items != nil || prop.Key != "" || prop.Columns != nil) {
-		bad(p, "addon.manifest.propertyItemsNotObjectList", "items, key and columns are only valid for object-list properties", nil)
+		bad(p, msg.New(manifestPropertyItemsNotObjectList, "items, key and columns are only valid for object-list properties"))
 	}
 	if prop.Type != "reference" && prop.List != "" {
-		bad(p+"/list", "addon.manifest.propertyListNotReference", "list is only valid for reference properties", nil)
+		bad(p+"/list", msg.New(manifestPropertyListNotReference, "list is only valid for reference properties"))
 	}
 	if prop.Type != "reference" && prop.Where != nil {
-		bad(p+"/where", "addon.manifest.propertyWhereNotReference", "where is only valid for reference properties", nil)
+		bad(p+"/where", msg.New(manifestPropertyWhereNotReference, "where is only valid for reference properties"))
 	}
 	if depth > 0 && prop.Binding != nil {
-		bad(p+"/binding", "addon.manifest.propertyItemBinding", "object-list items take no binding: the list is bound whole", nil)
+		bad(p+"/binding", msg.New(manifestPropertyItemBinding, "object-list items take no binding: the list is bound whole"))
 	}
 	switch prop.Type {
 	case "text":
 		if prop.Format != "" || prop.Pattern != "" || prop.ItemFormat != "" {
-			bad(p, "addon.manifest.propertyTextFormat", "format and pattern are not valid for text properties", nil)
+			bad(p, msg.New(manifestPropertyTextFormat, "format and pattern are not valid for text properties"))
 		}
 		// An env file or argument cannot carry newlines: a text reaches the container only as JSON.
 		if depth == 0 && prop.Binding != nil && (prop.Binding.Type != "file" || prop.Binding.Format != "json") {
-			bad(p+"/binding", "addon.manifest.propertyTextBinding", `text properties take only a "file" binding with format "json"`, nil)
+			bad(p+"/binding", msg.New(manifestPropertyTextBinding, `text properties take only a "file" binding with format "json"`))
 		}
 		validateLengths(prop, p, bad)
 	case "string":
 		if prop.Format != "" && !slices.Contains([]string{"hostname", "uri", "ipv4", "ipv6", "cidr", "date", "date-time"}, prop.Format) {
-			bad(p+"/format", "addon.manifest.propertyFormatUnsupported", "unsupported string format", nil)
+			bad(p+"/format", msg.New(manifestPropertyFormatUnsupported, "unsupported string format"))
 		}
 		if prop.Pattern != "" {
 			if _, err := regexp.Compile(prop.Pattern); err != nil {
-				bad(p+"/pattern", "addon.manifest.propertyPatternInvalid", "invalid regular expression", nil)
+				bad(p+"/pattern", msg.New(manifestPropertyPatternInvalid, "invalid regular expression"))
 			}
 		}
 		validateLengths(prop, p, bad)
 	case "object-list":
 		if depth > 1 {
-			bad(p+"/type", "addon.manifest.propertyObjectListDepth", "object-lists nest at most two levels", nil)
+			bad(p+"/type", msg.New(manifestPropertyObjectListDepth, "object-lists nest at most two levels"))
 			break
 		}
 		if prop.Default != nil {
-			bad(p+"/default", "addon.manifest.propertyObjectListDefault", "object-list properties may not declare a default value; their items may", nil)
+			bad(p+"/default", msg.New(manifestPropertyObjectListDefault, "object-list properties may not declare a default value; their items may"))
 		}
 		validateCardinality(prop, p, bad)
 		if len(prop.Items) == 0 {
-			bad(p+"/items", "addon.manifest.propertyObjectListItemsEmpty", "object-list requires at least one item", nil)
+			bad(p+"/items", msg.New(manifestPropertyObjectListItemsEmpty, "object-list requires at least one item"))
 		}
 		names := map[string]bool{}
 		for i := range prop.Items {
 			item := &prop.Items[i]
 			ip := fmt.Sprintf("%s/items/%d", p, i)
 			if !propNamePattern.MatchString(item.Name) {
-				bad(ip+"/name", "addon.manifest.propertyNameInvalid", "invalid property name", nil)
+				bad(ip+"/name", msg.New(manifestPropertyNameInvalid, "invalid property name"))
 			} else if names[item.Name] {
-				bad(ip+"/name", "addon.manifest.propertyNameDuplicate", "duplicate property name", nil)
+				bad(ip+"/name", msg.New(manifestPropertyNameDuplicate, "duplicate property name"))
 			}
 			names[item.Name] = true
-			validateProperty(item, ip, depth+1, usedEnv, usedArg, usedSecretFile, bad)
+			validateProperty(item, ip, depth+1, usedEnv, usedArg, usedSecretFile, add)
 		}
 		validateConditions(prop.Items, p+"/items", bad)
 		if k := slices.IndexFunc(prop.Items, func(it Property) bool { return it.Name == prop.Key }); k < 0 || prop.Items[k].Type != "string" || !prop.Items[k].Required || prop.Items[k].VisibleWhen != nil || prop.Items[k].Default != nil {
-			bad(p+"/key", "addon.manifest.propertyObjectListKeyInvalid", "key must name a required, unconditional string item without a default", nil)
+			bad(p+"/key", msg.New(manifestPropertyObjectListKeyInvalid, "key must name a required, unconditional string item without a default"))
 		}
 		seenCol := map[string]bool{}
 		for i, c := range prop.Columns {
 			if !names[c] || seenCol[c] {
-				bad(fmt.Sprintf("%s/columns/%d", p, i), "addon.manifest.propertyObjectListColumnsInvalid", "columns must name distinct items", nil)
+				bad(fmt.Sprintf("%s/columns/%d", p, i), msg.New(manifestPropertyObjectListColumnsInvalid, "columns must name distinct items"))
 			}
 			seenCol[c] = true
 		}
 	case "reference":
 		if prop.Default != nil {
-			bad(p+"/default", "addon.manifest.propertyReferenceDefault", "reference properties may not declare a default value", nil)
+			bad(p+"/default", msg.New(manifestPropertyReferenceDefault, "reference properties may not declare a default value"))
 		}
 	case "string-list":
 		if prop.ItemFormat != "" && !slices.Contains([]string{"hostname", "ipv4", "ipv6", "cidr"}, prop.ItemFormat) {
-			bad(p+"/itemFormat", "addon.manifest.propertyItemFormatUnsupported", "unsupported string-list itemFormat", nil)
+			bad(p+"/itemFormat", msg.New(manifestPropertyItemFormatUnsupported, "unsupported string-list itemFormat"))
 		}
 		validateCardinality(prop, p, bad)
 	case "boolean":
 		if prop.Minimum != nil || prop.Maximum != nil {
-			bad(p, "addon.manifest.propertyBooleanBounds", "minimum/maximum are not valid for boolean properties", nil)
+			bad(p, msg.New(manifestPropertyBooleanBounds, "minimum/maximum are not valid for boolean properties"))
 		}
 	case "integer":
 		if prop.Minimum != nil && prop.Maximum != nil && *prop.Minimum > *prop.Maximum {
-			bad(p+"/minimum", "addon.manifest.propertyMinimumAboveMaximum", "minimum must be <= maximum", nil)
+			bad(p+"/minimum", msg.New(manifestPropertyMinimumAboveMaximum, "minimum must be <= maximum"))
 		}
 	case "number":
-		bad(p+"/type", "addon.manifest.propertyTypeNumber", `property type "number" is reserved while Andaru's canonical JSON profile is integer-only; use "integer" or a patterned "string"`, nil)
+		bad(p+"/type", msg.New(manifestPropertyTypeNumber, `property type "number" is reserved while Andaru's canonical JSON profile is integer-only; use "integer" or a patterned "string"`))
 	case "enum":
 		if len(prop.Options) == 0 {
-			bad(p+"/options", "addon.manifest.propertyEnumOptionsEmpty", "enum requires at least one option", nil)
+			bad(p+"/options", msg.New(manifestPropertyEnumOptionsEmpty, "enum requires at least one option"))
 		}
 		seenOpt := map[string]bool{}
 		for i, opt := range prop.Options {
 			op := fmt.Sprintf("%s/options/%d", p, i)
 			if opt.Value == "" || hasControlChar(opt.Value) {
-				bad(op+"/value", "addon.manifest.propertyEnumValueInvalid", "enum option value must be non-empty and contain no control characters", nil)
+				bad(op+"/value", msg.New(manifestPropertyEnumValueInvalid, "enum option value must be non-empty and contain no control characters"))
 			} else if seenOpt[opt.Value] {
-				bad(op+"/value", "addon.manifest.propertyEnumValueDuplicate", "duplicate enum option value", nil)
+				bad(op+"/value", msg.New(manifestPropertyEnumValueDuplicate, "duplicate enum option value"))
 			}
 			seenOpt[opt.Value] = true
 			if opt.Title.Empty() {
-				bad(op+"/title", "addon.manifest.propertyEnumTitleRequired", "enum option title is required", nil)
+				bad(op+"/title", msg.New(manifestPropertyEnumTitleRequired, "enum option title is required"))
 			}
 		}
 		validateCardinality(prop, p, bad)
 	case "secret-reference":
 		if depth > 0 {
-			bad(p+"/type", "addon.manifest.propertySecretInObjectList", "secret-reference is not supported inside an object-list", nil)
+			bad(p+"/type", msg.New(manifestPropertySecretInObjectList, "secret-reference is not supported inside an object-list"))
 		}
 		if prop.Default != nil {
-			bad(p+"/default", "addon.manifest.propertySecretDefault", "secret-reference properties may not declare a default value", nil)
+			bad(p+"/default", msg.New(manifestPropertySecretDefault, "secret-reference properties may not declare a default value"))
 		}
 	case "zone-reference":
 		if prop.Default != nil {
-			bad(p+"/default", "addon.manifest.propertyZoneDefault", "zone-reference properties may not declare a default value", nil)
+			bad(p+"/default", msg.New(manifestPropertyZoneDefault, "zone-reference properties may not declare a default value"))
 		}
 	case "certificate-reference":
 		if prop.Default != nil {
-			bad(p+"/default", "addon.manifest.propertyCertificateDefault", "certificate-reference properties may not declare a default value", nil)
+			bad(p+"/default", msg.New(manifestPropertyCertificateDefault, "certificate-reference properties may not declare a default value"))
 		}
 		if depth == 0 && (prop.Binding == nil || prop.Binding.Type != "certificate") {
-			bad(p+"/binding", "addon.manifest.propertyCertificateBindingRequired", `certificate-reference requires a "certificate" binding`, nil)
+			bad(p+"/binding", msg.New(manifestPropertyCertificateBindingRequired, `certificate-reference requires a "certificate" binding`))
 		}
 	case "alias-reference":
-		bad(p+"/type", "addon.manifest.propertyTypeReserved", fmt.Sprintf("property type %q is reserved and not yet supported", prop.Type), map[string]any{"type": prop.Type})
+		bad(p+"/type", msg.New(manifestPropertyTypeReserved, fmt.Sprintf("property type %q is reserved and not yet supported", prop.Type)).With(map[string]any{"type": prop.Type}))
 	default:
-		bad(p+"/type", "addon.manifest.propertyTypeUnsupported", fmt.Sprintf("unsupported property type %q", prop.Type), map[string]any{"type": prop.Type})
+		bad(p+"/type", msg.New(manifestPropertyTypeUnsupported, fmt.Sprintf("unsupported property type %q", prop.Type)).With(map[string]any{"type": prop.Type}))
 	}
 
 	if prop.Default != nil {
-		if defErrs := validateValue(prop, prop.Default, p+"/default", nil, nil); len(defErrs) > 0 {
-			for _, fe := range defErrs {
-				bad(fe.Path, fe.Key, fe.Message, fe.Params)
-			}
-		}
+		add(validateValue(prop, prop.Default, p+"/default", nil, nil)...)
 	}
 	if prop.Binding != nil && depth == 0 {
 		validateBinding(prop, p+"/binding", usedEnv, usedArg, usedSecretFile, bad)
 	}
 }
 
-func validateLengths(prop *Property, p string, bad func(p, key, msg string, params map[string]any)) {
+func validateLengths(prop *Property, p string, bad func(p string, m *msg.Error)) {
 	if prop.MinLength != nil && *prop.MinLength < 0 {
-		bad(p+"/minLength", "addon.manifest.propertyMinLengthNegative", "minLength must be >= 0", nil)
+		bad(p+"/minLength", msg.New(manifestPropertyMinLengthNegative, "minLength must be >= 0"))
 	}
 	if prop.MaxLength != nil && *prop.MaxLength < 0 {
-		bad(p+"/maxLength", "addon.manifest.propertyMaxLengthNegative", "maxLength must be >= 0", nil)
+		bad(p+"/maxLength", msg.New(manifestPropertyMaxLengthNegative, "maxLength must be >= 0"))
 	}
 	if prop.MinLength != nil && prop.MaxLength != nil && *prop.MinLength > *prop.MaxLength {
-		bad(p+"/minLength", "addon.manifest.propertyMinLengthAboveMax", "minLength must be <= maxLength", nil)
+		bad(p+"/minLength", msg.New(manifestPropertyMinLengthAboveMax, "minLength must be <= maxLength"))
 	}
 }
 
 // validateConditions checks each visibleWhen among props, siblings at base: every condition names a sibling enum or
 // boolean that is not itself conditional, with values it can take.
-func validateConditions(props []Property, base string, bad func(p, key, msg string, params map[string]any)) {
+func validateConditions(props []Property, base string, bad func(p string, m *msg.Error)) {
 	for i := range props {
 		vw := props[i].VisibleWhen
 		if vw == nil {
@@ -1674,7 +1899,7 @@ func validateConditions(props []Property, base string, bad func(p, key, msg stri
 		}
 		p := fmt.Sprintf("%s/%d/visibleWhen", base, i)
 		if len(vw.All) == 0 {
-			bad(p, "addon.manifest.conditionEmpty", "visibleWhen needs at least one condition", nil)
+			bad(p, msg.New(manifestConditionEmpty, "visibleWhen needs at least one condition"))
 		}
 		for j, c := range vw.All {
 			cp := p
@@ -1683,9 +1908,9 @@ func validateConditions(props []Property, base string, bad func(p, key, msg stri
 			}
 			k := slices.IndexFunc(props, func(s Property) bool { return s.Name == c.Property })
 			if k < 0 || props[k].Type != "enum" && props[k].Type != "boolean" {
-				bad(cp+"/property", "addon.manifest.conditionPropertyInvalid", "condition must name a sibling enum or boolean property", nil)
+				bad(cp+"/property", msg.New(manifestConditionPropertyInvalid, "condition must name a sibling enum or boolean property"))
 			} else if props[k].VisibleWhen != nil {
-				bad(cp+"/property", "addon.manifest.conditionPropertyConditional", "condition may not name a property that is itself conditional", nil)
+				bad(cp+"/property", msg.New(manifestConditionPropertyConditional, "condition may not name a property that is itself conditional"))
 			} else {
 				validateConditionValues(&props[k], c.In, cp, bad)
 			}
@@ -1693,18 +1918,18 @@ func validateConditions(props []Property, base string, bad func(p, key, msg stri
 	}
 }
 
-func validateConditionValues(target *Property, in []string, p string, bad func(p, key, msg string, params map[string]any)) {
+func validateConditionValues(target *Property, in []string, p string, bad func(p string, m *msg.Error)) {
 	if len(in) == 0 {
-		bad(p+"/in", "addon.manifest.conditionValuesEmpty", "in needs at least one value", nil)
+		bad(p+"/in", msg.New(manifestConditionValuesEmpty, "in needs at least one value"))
 	}
 	seen := map[string]bool{}
 	for i, v := range in {
 		ok := target.Type == "boolean" && (v == "true" || v == "false") ||
 			target.Type == "enum" && slices.ContainsFunc(target.Options, func(o EnumOption) bool { return o.Value == v })
 		if !ok {
-			bad(fmt.Sprintf("%s/in/%d", p, i), "addon.manifest.conditionValueUnknown", fmt.Sprintf("%q is not a value of %s", v, target.Name), map[string]any{"value": v, "property": target.Name})
+			bad(fmt.Sprintf("%s/in/%d", p, i), msg.New(manifestConditionValueUnknown, fmt.Sprintf("%q is not a value of %s", v, target.Name)).With(map[string]any{"value": v, "property": target.Name}))
 		} else if seen[v] {
-			bad(fmt.Sprintf("%s/in/%d", p, i), "addon.manifest.conditionValueDuplicate", "duplicate value", nil)
+			bad(fmt.Sprintf("%s/in/%d", p, i), msg.New(manifestConditionValueDuplicate, "duplicate value"))
 		}
 		seen[v] = true
 	}
@@ -1712,7 +1937,7 @@ func validateConditionValues(target *Property, in []string, p string, bad func(p
 
 // validateReferences checks that every reference among props, at any depth, names a top-level object-list, and that
 // its where names an enum item of that list's rows.
-func validateReferences(props []Property, base string, top map[string]Property, bad func(p, key, msg string, params map[string]any)) {
+func validateReferences(props []Property, base string, top map[string]Property, bad func(p string, m *msg.Error)) {
 	for i := range props {
 		prop := &props[i]
 		p := fmt.Sprintf("%s/%d", base, i)
@@ -1725,36 +1950,36 @@ func validateReferences(props []Property, base string, top map[string]Property, 
 		name, ok := strings.CutPrefix(prop.List, "/")
 		list, exists := top[name]
 		if !ok || !exists || list.Type != "object-list" {
-			bad(p+"/list", "addon.manifest.referenceListInvalid", "list must name a top-level object-list, as a JSON Pointer like /backends", nil)
+			bad(p+"/list", msg.New(manifestReferenceListInvalid, "list must name a top-level object-list, as a JSON Pointer like /backends"))
 			continue
 		}
 		if prop.Where == nil {
 			continue
 		}
 		if k := slices.IndexFunc(list.Items, func(it Property) bool { return it.Name == prop.Where.Property }); k < 0 || list.Items[k].Type != "enum" {
-			bad(p+"/where/property", "addon.manifest.referenceWhereInvalid", "where must name an enum item of the referenced list", nil)
+			bad(p+"/where/property", msg.New(manifestReferenceWhereInvalid, "where must name an enum item of the referenced list"))
 		} else {
 			validateConditionValues(&list.Items[k], prop.Where.In, p+"/where", bad)
 		}
 	}
 }
 
-func validateCardinality(prop *Property, p string, bad func(p, key, msg string, params map[string]any)) {
+func validateCardinality(prop *Property, p string, bad func(p string, m *msg.Error)) {
 	if prop.MinItems != nil && *prop.MinItems < 0 {
-		bad(p+"/minItems", "addon.manifest.propertyMinItemsNegative", "minItems must be >= 0", nil)
+		bad(p+"/minItems", msg.New(manifestPropertyMinItemsNegative, "minItems must be >= 0"))
 	}
 	if prop.MaxItems != nil && *prop.MaxItems < 1 {
-		bad(p+"/maxItems", "addon.manifest.propertyMaxItemsBelowOne", "maxItems must be >= 1", nil)
+		bad(p+"/maxItems", msg.New(manifestPropertyMaxItemsBelowOne, "maxItems must be >= 1"))
 	}
 	if prop.MinItems != nil && prop.MaxItems != nil && *prop.MinItems > *prop.MaxItems {
-		bad(p+"/minItems", "addon.manifest.propertyMinItemsAboveMax", "minItems must be <= maxItems", nil)
+		bad(p+"/minItems", msg.New(manifestPropertyMinItemsAboveMax, "minItems must be <= maxItems"))
 	}
 }
 
-func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile map[string]string, bad func(p, key, msg string, params map[string]any)) {
+func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile map[string]string, bad func(p string, m *msg.Error)) {
 	b := prop.Binding
 	if prop.Type == "object-list" && b.Type != "file" {
-		bad(p+"/type", "addon.manifest.bindingObjectListNotFile", `object-list properties take only a "file" binding with format "json"`, nil)
+		bad(p+"/type", msg.New(manifestBindingObjectListNotFile, `object-list properties take only a "file" binding with format "json"`))
 		return
 	}
 	if prop.Type == "text" && (b.Type != "file" || b.Format != "json") {
@@ -1764,7 +1989,7 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 	switch b.Type {
 	case "environment":
 		if prop.Type == "secret-reference" {
-			bad(p+"/type", "addon.manifest.bindingSecretEnvironment", `secret-reference must use "file" binding, not plaintext "environment"`, nil)
+			bad(p+"/type", msg.New(manifestBindingSecretEnvironment, `secret-reference must use "file" binding, not plaintext "environment"`))
 			return
 		}
 		target := b.Name
@@ -1773,126 +1998,126 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 		}
 		reserveEnv(target, p+"/name", usedEnv, bad)
 		if b.Style != "" || b.Format != "" || b.Env != "" || b.Prefix != "" {
-			bad(p, "addon.manifest.bindingEnvironmentFields", "environment binding does not support style, format, env, or prefix", nil)
+			bad(p, msg.New(manifestBindingEnvironmentFields, "environment binding does not support style, format, env, or prefix"))
 		}
 		if isMulti {
 			if b.Encoding == nil || b.Encoding.Mode != "join" || b.Encoding.Separator == "" {
-				bad(p+"/encoding", "addon.manifest.bindingEnvironmentEncodingRequired", `multi-value environment binding requires encoding { "mode": "join", "separator": "..." }`, nil)
+				bad(p+"/encoding", msg.New(manifestBindingEnvironmentEncodingRequired, `multi-value environment binding requires encoding { "mode": "join", "separator": "..." }`))
 			} else if strings.ContainsRune(b.Encoding.Separator, 0) || strings.ContainsAny(b.Encoding.Separator, "\r\n") {
-				bad(p+"/encoding/separator", "addon.manifest.bindingSeparatorNewline", "join separator must not contain NUL bytes or newlines", nil)
+				bad(p+"/encoding/separator", msg.New(manifestBindingSeparatorNewline, "join separator must not contain NUL bytes or newlines"))
 			} else {
 				checkEnumJoinSeparator(prop, p, b.Encoding.Separator, bad)
 			}
 		} else if b.Encoding != nil {
-			bad(p+"/encoding", "addon.manifest.bindingEncodingSingleValue", "encoding is only valid for multi-value properties", nil)
+			bad(p+"/encoding", msg.New(manifestBindingEncodingSingleValue, "encoding is only valid for multi-value properties"))
 		}
 	case "argument":
 		if prop.Type == "secret-reference" {
-			bad(p+"/type", "addon.manifest.bindingSecretArgument", `secret-reference must use "file" binding, not CLI "argument"`, nil)
+			bad(p+"/type", msg.New(manifestBindingSecretArgument, `secret-reference must use "file" binding, not CLI "argument"`))
 			return
 		}
 		if !argNamePattern.MatchString(b.Name) {
-			bad(p+"/name", "addon.manifest.bindingArgumentNameInvalid", "invalid CLI argument name", nil)
+			bad(p+"/name", msg.New(manifestBindingArgumentNameInvalid, "invalid CLI argument name"))
 		} else if prev, dup := usedArg[b.Name]; dup {
-			bad(p+"/name", "addon.manifest.bindingArgumentDuplicate", fmt.Sprintf("CLI argument %q already bound at %s", b.Name, prev), map[string]any{"name": b.Name, "other": prev})
+			bad(p+"/name", msg.New(manifestBindingArgumentDuplicate, fmt.Sprintf("CLI argument %q already bound at %s", b.Name, prev)).With(map[string]any{"name": b.Name, "other": prev}))
 		} else {
 			usedArg[b.Name] = p
 		}
 		if b.Format != "" || b.Env != "" || b.Prefix != "" {
-			bad(p, "addon.manifest.bindingArgumentFields", "argument binding does not support format, env, or prefix", nil)
+			bad(p, msg.New(manifestBindingArgumentFields, "argument binding does not support format, env, or prefix"))
 		}
 		if b.Style != "" {
 			if b.Style != "flag" || prop.Type != "boolean" {
-				bad(p+"/style", "addon.manifest.bindingFlagNotBoolean", `style "flag" is only valid on boolean argument bindings`, nil)
+				bad(p+"/style", msg.New(manifestBindingFlagNotBoolean, `style "flag" is only valid on boolean argument bindings`))
 			}
 		}
 		if isMulti {
 			if b.Encoding == nil || (b.Encoding.Mode != "join" && b.Encoding.Mode != "repeat") {
-				bad(p+"/encoding", "addon.manifest.bindingArgumentEncodingRequired", `multi-value argument binding requires encoding mode "join" or "repeat"`, nil)
+				bad(p+"/encoding", msg.New(manifestBindingArgumentEncodingRequired, `multi-value argument binding requires encoding mode "join" or "repeat"`))
 			} else if b.Encoding.Mode == "join" {
 				if b.Encoding.Separator == "" {
-					bad(p+"/encoding/separator", "addon.manifest.bindingSeparatorEmpty", "join encoding requires a non-empty separator", nil)
+					bad(p+"/encoding/separator", msg.New(manifestBindingSeparatorEmpty, "join encoding requires a non-empty separator"))
 				} else if hasControlChar(b.Encoding.Separator) {
-					bad(p+"/encoding/separator", "addon.manifest.bindingSeparatorControl", "join separator must not contain control characters", nil)
+					bad(p+"/encoding/separator", msg.New(manifestBindingSeparatorControl, "join separator must not contain control characters"))
 				} else {
 					checkEnumJoinSeparator(prop, p, b.Encoding.Separator, bad)
 				}
 			} else if b.Encoding.Separator != "" {
-				bad(p+"/encoding/separator", "addon.manifest.bindingSeparatorNotJoin", `separator is only valid for "join" encoding`, nil)
+				bad(p+"/encoding/separator", msg.New(manifestBindingSeparatorNotJoin, `separator is only valid for "join" encoding`))
 			}
 		} else if b.Encoding != nil {
-			bad(p+"/encoding", "addon.manifest.bindingEncodingSingleValue", "encoding is only valid for multi-value properties", nil)
+			bad(p+"/encoding", msg.New(manifestBindingEncodingSingleValue, "encoding is only valid for multi-value properties"))
 		}
 	case "file":
 		if prop.Type == "object-list" || prop.Type == "text" {
 			if b.Style != "" || b.Encoding != nil || b.Env != "" || b.Prefix != "" || b.CertEnv != "" || b.KeyEnv != "" || b.BundleEnv != "" {
-				bad(p, "addon.manifest.bindingJSONFileFields", "a JSON file binding takes only name and format", nil)
+				bad(p, msg.New(manifestBindingJSONFileFields, "a JSON file binding takes only name and format"))
 			}
 			if b.Format != "json" {
-				bad(p+"/format", "addon.manifest.bindingJSONFileFormat", `an object-list or text file binding needs format "json"`, nil)
+				bad(p+"/format", msg.New(manifestBindingJSONFileFormat, `an object-list or text file binding needs format "json"`))
 			}
 			if !propNamePattern.MatchString(b.Name) {
-				bad(p+"/name", "addon.manifest.bindingFileNameInvalid", "file binding name must match [a-zA-Z][a-zA-Z0-9_]{0,63}", nil)
+				bad(p+"/name", msg.New(manifestBindingFileNameInvalid, "file binding name must match [a-zA-Z][a-zA-Z0-9_]{0,63}"))
 			} else if b.Name == "ports" {
-				bad(p+"/name", "addon.manifest.bindingFileNameReserved", "the file name ports is reserved for the add-on's ports", nil)
+				bad(p+"/name", msg.New(manifestBindingFileNameReserved, "the file name ports is reserved for the add-on's ports"))
 			} else if prev, dup := usedSecretFile[b.Name]; dup {
-				bad(p+"/name", "addon.manifest.bindingFileDuplicate", fmt.Sprintf("file %q already bound at %s", b.Name, prev), map[string]any{"name": b.Name, "other": prev})
+				bad(p+"/name", msg.New(manifestBindingFileDuplicate, fmt.Sprintf("file %q already bound at %s", b.Name, prev)).With(map[string]any{"name": b.Name, "other": prev}))
 			} else {
 				usedSecretFile[b.Name] = p
 			}
 			return
 		}
 		if prop.Type != "secret-reference" {
-			bad(p+"/type", "addon.manifest.bindingFileType", `file binding is only supported for secret-reference, object-list and text properties`, nil)
+			bad(p+"/type", msg.New(manifestBindingFileType, `file binding is only supported for secret-reference, object-list and text properties`))
 			return
 		}
 		if b.Style != "" || b.Encoding != nil {
-			bad(p, "addon.manifest.bindingFileFields", "file binding does not support style or encoding", nil)
+			bad(p, msg.New(manifestBindingFileFields, "file binding does not support style or encoding"))
 		}
 		if !propNamePattern.MatchString(b.Name) {
-			bad(p+"/name", "addon.manifest.bindingSecretFileNameInvalid", "secret file binding name must match [a-zA-Z][a-zA-Z0-9_]{0,63}", nil)
+			bad(p+"/name", msg.New(manifestBindingSecretFileNameInvalid, "secret file binding name must match [a-zA-Z][a-zA-Z0-9_]{0,63}"))
 		} else if prev, dup := usedSecretFile[b.Name]; dup {
-			bad(p+"/name", "addon.manifest.bindingSecretFileDuplicate", fmt.Sprintf("secret file %q already bound at %s", b.Name, prev), map[string]any{"name": b.Name, "other": prev})
+			bad(p+"/name", msg.New(manifestBindingSecretFileDuplicate, fmt.Sprintf("secret file %q already bound at %s", b.Name, prev)).With(map[string]any{"name": b.Name, "other": prev}))
 		} else if envKey := "ANDARU_SECRET_" + strings.ToUpper(b.Name) + "_FILE"; usedEnv[envKey] != "" {
-			bad(p+"/name", "addon.manifest.bindingSecretFileCollides", fmt.Sprintf("secret file %q collides with %s on generated variable %s", b.Name, usedEnv[envKey], envKey), map[string]any{"name": b.Name, "other": usedEnv[envKey], "variable": envKey})
+			bad(p+"/name", msg.New(manifestBindingSecretFileCollides, fmt.Sprintf("secret file %q collides with %s on generated variable %s", b.Name, usedEnv[envKey], envKey)).With(map[string]any{"name": b.Name, "other": usedEnv[envKey], "variable": envKey}))
 		} else {
 			usedSecretFile[b.Name] = p
 			usedEnv["ANDARU_SECRET_"+strings.ToUpper(b.Name)+"_FILE"] = p
 		}
 		if b.Format != "" && b.Format != "raw" && b.Format != "htpasswd" {
-			bad(p+"/format", "addon.manifest.bindingFileFormatInvalid", `file binding format must be "raw" or "htpasswd"`, nil)
+			bad(p+"/format", msg.New(manifestBindingFileFormatInvalid, `file binding format must be "raw" or "htpasswd"`))
 		}
 		if b.Env != "" {
 			reserveEnv(b.Env, p+"/env", usedEnv, bad)
 			if strings.ContainsRune(b.Prefix, 0) || strings.ContainsAny(b.Prefix, "\r\n") {
-				bad(p+"/prefix", "addon.manifest.bindingPrefixInvalid", "prefix must not contain NUL bytes or newlines", nil)
+				bad(p+"/prefix", msg.New(manifestBindingPrefixInvalid, "prefix must not contain NUL bytes or newlines"))
 			}
 		} else if b.Prefix != "" {
-			bad(p+"/prefix", "addon.manifest.bindingPrefixWithoutEnv", "prefix requires env to be set", nil)
+			bad(p+"/prefix", msg.New(manifestBindingPrefixWithoutEnv, "prefix requires env to be set"))
 		}
 	case "certificate":
 		if prop.Type != "certificate-reference" {
-			bad(p+"/type", "addon.manifest.bindingCertificateType", `certificate binding is only supported for certificate-reference properties`, nil)
+			bad(p+"/type", msg.New(manifestBindingCertificateType, `certificate binding is only supported for certificate-reference properties`))
 			return
 		}
 		if b.Style != "" || b.Encoding != nil || b.Env != "" || b.Prefix != "" {
-			bad(p, "addon.manifest.bindingCertificateFields", "certificate binding does not support style, encoding, env, or prefix", nil)
+			bad(p, msg.New(manifestBindingCertificateFields, "certificate binding does not support style, encoding, env, or prefix"))
 		}
 		upper := strings.ToUpper(b.Name)
 		generated := map[string]string{"split": "CERT KEY", "bundle": "BUNDLE"}[b.Format]
 		if generated == "" {
-			bad(p+"/format", "addon.manifest.bindingCertificateFormatInvalid", `certificate binding format must be "bundle" or "split"`, nil)
+			bad(p+"/format", msg.New(manifestBindingCertificateFormatInvalid, `certificate binding format must be "bundle" or "split"`))
 		}
 		if !propNamePattern.MatchString(b.Name) {
-			bad(p+"/name", "addon.manifest.bindingCertificateNameInvalid", "certificate binding name must match [a-zA-Z][a-zA-Z0-9_]{0,63}", nil)
+			bad(p+"/name", msg.New(manifestBindingCertificateNameInvalid, "certificate binding name must match [a-zA-Z][a-zA-Z0-9_]{0,63}"))
 		} else if prev, dup := usedSecretFile["cert:"+upper]; dup {
-			bad(p+"/name", "addon.manifest.bindingCertificateDuplicate", fmt.Sprintf("certificate %q already bound at %s", b.Name, prev), map[string]any{"name": b.Name, "other": prev})
+			bad(p+"/name", msg.New(manifestBindingCertificateDuplicate, fmt.Sprintf("certificate %q already bound at %s", b.Name, prev)).With(map[string]any{"name": b.Name, "other": prev}))
 		} else {
 			usedSecretFile["cert:"+upper] = p
 			for _, suffix := range strings.Fields(generated) {
 				envKey := "ANDARU_CERT_" + upper + "_" + suffix
 				if prev := usedEnv[envKey]; prev != "" {
-					bad(p+"/name", "addon.manifest.bindingCertificateCollides", fmt.Sprintf("certificate %q collides with %s on generated variable %s", b.Name, prev, envKey), map[string]any{"name": b.Name, "other": prev, "variable": envKey})
+					bad(p+"/name", msg.New(manifestBindingCertificateCollides, fmt.Sprintf("certificate %q collides with %s on generated variable %s", b.Name, prev, envKey)).With(map[string]any{"name": b.Name, "other": prev, "variable": envKey}))
 				}
 				usedEnv[envKey] = p
 			}
@@ -1902,88 +2127,88 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 				continue
 			}
 			if b.Format != extra.format {
-				bad(p+"/"+extra.name, "addon.manifest.bindingCertificateEnvFormat", fmt.Sprintf("%s is only valid for %q certificate bindings", extra.name, extra.format), map[string]any{"field": extra.name, "format": extra.format})
+				bad(p+"/"+extra.name, msg.New(manifestBindingCertificateEnvFormat, fmt.Sprintf("%s is only valid for %q certificate bindings", extra.name, extra.format)).With(map[string]any{"field": extra.name, "format": extra.format}))
 				continue
 			}
 			reserveEnv(extra.value, p+"/"+extra.name, usedEnv, bad)
 		}
 	default:
-		bad(p+"/type", "addon.manifest.bindingTypeInvalid", `binding type must be "environment", "argument", "file", or "certificate"`, nil)
+		bad(p+"/type", msg.New(manifestBindingTypeInvalid, `binding type must be "environment", "argument", "file", or "certificate"`))
 	}
 }
 
-func checkEnumJoinSeparator(prop *Property, p, sep string, bad func(p, key, msg string, params map[string]any)) {
+func checkEnumJoinSeparator(prop *Property, p, sep string, bad func(p string, m *msg.Error)) {
 	if prop.Type != "enum" {
 		return
 	}
 	for _, opt := range prop.Options {
 		if strings.Contains(opt.Value, sep) {
-			bad(p+"/encoding/separator", "addon.manifest.bindingSeparatorInOption", fmt.Sprintf("enum option %q contains join separator %q", opt.Value, sep), map[string]any{"option": opt.Value, "separator": sep})
+			bad(p+"/encoding/separator", msg.New(manifestBindingSeparatorInOption, fmt.Sprintf("enum option %q contains join separator %q", opt.Value, sep)).With(map[string]any{"option": opt.Value, "separator": sep}))
 			return
 		}
 	}
 }
 
-func validateFormat(format, val string) FieldError {
+func validateFormat(format, val string) *msg.Error {
 	switch format {
 	case "":
-		return FieldError{}
+		return nil
 	case "hostname":
 		if !ValidHostname(val) {
-			return FieldError{Message: "invalid hostname", Key: "addon.settings.hostnameInvalid"}
+			return msg.New(settingsHostnameInvalid, "invalid hostname")
 		}
 	case "uri":
 		u, err := url.Parse(val)
 		if err != nil || u.Scheme == "" || u.Host == "" {
-			return FieldError{Message: "invalid URI", Key: "addon.settings.uriInvalid"}
+			return msg.New(settingsUriInvalid, "invalid URI")
 		}
 		if u.User != nil {
-			return FieldError{Message: "URI userinfo is not allowed; use a secret-reference property", Key: "addon.settings.uriUserinfo"}
+			return msg.New(settingsUriUserinfo, "URI userinfo is not allowed; use a secret-reference property")
 		}
 	case "ipv4":
 		a, err := netip.ParseAddr(val)
 		if err != nil || !a.Is4() {
-			return FieldError{Message: "invalid IPv4 address", Key: "addon.settings.ipv4Invalid"}
+			return msg.New(settingsIpv4Invalid, "invalid IPv4 address")
 		}
 	case "ipv6":
 		a, err := netip.ParseAddr(val)
 		if err != nil || !a.Is6() || a.Zone() != "" || a.Is4In6() {
-			return FieldError{Message: "invalid IPv6 address", Key: "addon.settings.ipv6Invalid"}
+			return msg.New(settingsIpv6Invalid, "invalid IPv6 address")
 		}
 	case "cidr":
 		if _, err := netip.ParsePrefix(val); err != nil {
-			return FieldError{Message: "invalid CIDR prefix", Key: "addon.settings.cidrInvalid"}
+			return msg.New(settingsCidrInvalid, "invalid CIDR prefix")
 		}
 	case "date":
 		if _, err := time.Parse("2006-01-02", val); err != nil {
-			return FieldError{Message: "invalid ISO 8601 date (YYYY-MM-DD)", Key: "addon.settings.dateInvalid"}
+			return msg.New(settingsDateInvalid, "invalid ISO 8601 date (YYYY-MM-DD)")
 		}
 	case "date-time":
 		if _, err := time.Parse(time.RFC3339, val); err != nil {
-			return FieldError{Message: "invalid ISO 8601 date-time (RFC 3339)", Key: "addon.settings.dateTimeInvalid"}
+			return msg.New(settingsDateTimeInvalid, "invalid ISO 8601 date-time (RFC 3339)")
 		}
 	}
-	return FieldError{}
+	return nil
 }
 
 var socketNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
 
 // validateScripts checks the entry points' paths and jobs, and the sockets the handlers may name. The files themselves
 // are checked when the catalog entry loads.
-func validateScripts(m *Manifest, bad func(p, key, msg string, params map[string]any)) {
+func validateScripts(m *Manifest, bad func(p string, m *msg.Error)) {
 	seen := map[string]bool{}
 	for i, name := range m.Sockets {
 		p := fmt.Sprintf("/sockets/%d", i)
 		switch {
 		case !socketNamePattern.MatchString(name):
-			bad(p, "addon.manifest.socketNameInvalid", "invalid socket name", nil)
+			bad(p, msg.New(manifestSocketNameInvalid, "invalid socket name"))
 		case seen[name]:
-			bad(p, "addon.manifest.socketNameDuplicate", "duplicate socket name", nil)
+			bad(p, msg.New(manifestSocketNameDuplicate, "duplicate socket name"))
 		}
 		seen[name] = true
 	}
 	if len(m.Sockets) > 0 && m.SystemAccess != nil {
-		bad("/sockets", "addon.manifest.socketsNeedRootless", "only a rootless add-on has sockets", nil)
+		bad("/sockets", msg.New(manifestSocketsNeedRootless, "only a rootless add-on has sockets"))
 	}
 	reloads := m.Runtime.SettingsActivation == "reload"
 	sc := cmp.Or(m.Scripts, &Scripts{})
@@ -1991,32 +2216,32 @@ func validateScripts(m *Manifest, bad func(p, key, msg string, params map[string
 		name, ok := strings.CutPrefix(path, "scripts/")
 		switch {
 		case !ok || !ScriptFileName.MatchString(name):
-			bad(p, "addon.manifest.scriptPathInvalid", "a script is scripts/<name>.star", nil)
+			bad(p, msg.New(manifestScriptPathInvalid, "a script is scripts/<name>.star"))
 		case strings.HasSuffix(name, "_test.star"):
-			bad(p, "addon.manifest.scriptIsTest", "a test file is no entry point", nil)
+			bad(p, msg.New(manifestScriptIsTest, "a test file is no entry point"))
 		}
 	}
 	if m.Scripts != nil && sc.Render == "" && len(sc.Events) == 0 && sc.Reload == "" {
-		bad("/scripts", "addon.manifest.scriptsEmpty", "a scripts section names at least one script", nil)
+		bad("/scripts", msg.New(manifestScriptsEmpty, "a scripts section names at least one script"))
 	}
 	if sc.Render != "" {
 		entry("/scripts/render", sc.Render)
 	}
 	switch {
 	case sc.Reload != "" && !reloads:
-		bad("/scripts/reload", "addon.manifest.scriptReloadNotReloading", `only an add-on whose settingsActivation is "reload" has a reload handler`, nil)
+		bad("/scripts/reload", msg.New(manifestScriptReloadNotReloading, `only an add-on whose settingsActivation is "reload" has a reload handler`))
 	case sc.Reload != "":
 		entry("/scripts/reload", sc.Reload)
 	case reloads:
-		bad("/scripts/reload", "addon.manifest.scriptReloadRequired", `an add-on whose settingsActivation is "reload" needs a reload handler`, nil)
+		bad("/scripts/reload", msg.New(manifestScriptReloadRequired, `an add-on whose settingsActivation is "reload" needs a reload handler`))
 	}
 	if len(sc.Events) > 0 && m.SystemAccess != nil {
-		bad("/scripts/events", "addon.manifest.scriptEventsNeedRootless", "only a rootless add-on handles events", nil)
+		bad("/scripts/events", msg.New(manifestScriptEventsNeedRootless, "only a rootless add-on handles events"))
 	}
 	for _, topic := range slices.Sorted(maps.Keys(sc.Events)) {
 		p := "/scripts/events/" + escapePointer(topic)
 		if m.Bus == nil || !slices.ContainsFunc(m.Bus.Subscribe, func(t BusTopicSpec) bool { return t.Topic == topic }) {
-			bad(p, "addon.manifest.scriptEventNotSubscribed", "the topic is not in bus.subscribe", nil)
+			bad(p, msg.New(manifestScriptEventNotSubscribed, "the topic is not in bus.subscribe"))
 		}
 		entry(p, sc.Events[topic])
 	}
