@@ -32,7 +32,7 @@ func catalogWithImage(t *testing.T, image string) *addon.Catalog {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "tailscale"), 0o755); err != nil {
+	if err := os.CopyFS(filepath.Join(dir, "tailscale"), os.DirFS(filepath.Join(addonFixtureDir(t), "tailscale"))); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "tailscale", "manifest.json"), []byte(strings.Replace(string(raw), fixtureImage, image, 1)), 0o644); err != nil {

@@ -127,7 +127,7 @@ func TestBuildCatalogIndex(t *testing.T) {
 	for _, f := range idx.Files {
 		paths = append(paths, f.Path)
 	}
-	if got := strings.Join(paths, " "); got != "tailscale/CHANGELOG.md tailscale/icon.svg tailscale/manifest.json" {
+	if got := strings.Join(paths, " "); got != "tailscale/CHANGELOG.md tailscale/i18n/en.json tailscale/icon.svg tailscale/manifest.json" {
 		t.Fatalf("paths = %s", got)
 	}
 	if !strings.HasPrefix(string(raw), "{\n  \"formatVersion\": 1,\n  \"serial\": 1764400000,\n") || !strings.HasSuffix(string(raw), "}\n") {
@@ -507,7 +507,7 @@ func TestCatalogSkipsEntriesForNewerAndaru(t *testing.T) {
 	p := newTestPublisher(t)
 	idx := CatalogIndex{FormatVersion: CatalogFormatVersion, Serial: 100}
 	files := map[string][]byte{}
-	for _, path := range []string{"future/manifest.json", "newer-api/manifest.json", "tailscale/CHANGELOG.md", "tailscale/icon.svg", "tailscale/manifest.json"} {
+	for _, path := range []string{"future/manifest.json", "newer-api/manifest.json", "tailscale/CHANGELOG.md", "tailscale/i18n/en.json", "tailscale/icon.svg", "tailscale/manifest.json"} {
 		body, err := os.ReadFile(filepath.Join(src, path))
 		if err != nil {
 			t.Fatal(err)

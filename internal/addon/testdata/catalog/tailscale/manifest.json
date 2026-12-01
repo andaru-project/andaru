@@ -145,37 +145,37 @@
         {
           "value": "--netfilter-mode=off --accept-routes=false --advertise-exit-node=false",
           "title": {
-            "i18n": "properties.routingMode.options.--netfilter-mode=off --accept-routes=false --advertise-exit-node=false.title"
+            "i18n": "properties.routingMode.options.0.title"
           },
           "description": {
-            "i18n": "properties.routingMode.options.--netfilter-mode=off --accept-routes=false --advertise-exit-node=false.description"
+            "i18n": "properties.routingMode.options.0.description"
           }
         },
         {
           "value": "--netfilter-mode=off --accept-routes=true --advertise-exit-node=false",
           "title": {
-            "i18n": "properties.routingMode.options.--netfilter-mode=off --accept-routes=true --advertise-exit-node=false.title"
+            "i18n": "properties.routingMode.options.1.title"
           },
           "description": {
-            "i18n": "properties.routingMode.options.--netfilter-mode=off --accept-routes=true --advertise-exit-node=false.description"
+            "i18n": "properties.routingMode.options.1.description"
           }
         },
         {
           "value": "--netfilter-mode=off --accept-routes=false --advertise-exit-node=true",
           "title": {
-            "i18n": "properties.routingMode.options.--netfilter-mode=off --accept-routes=false --advertise-exit-node=true.title"
+            "i18n": "properties.routingMode.options.2.title"
           },
           "description": {
-            "i18n": "properties.routingMode.options.--netfilter-mode=off --accept-routes=false --advertise-exit-node=true.description"
+            "i18n": "properties.routingMode.options.2.description"
           }
         },
         {
           "value": "--netfilter-mode=off --accept-routes=true --advertise-exit-node=true",
           "title": {
-            "i18n": "properties.routingMode.options.--netfilter-mode=off --accept-routes=true --advertise-exit-node=true.title"
+            "i18n": "properties.routingMode.options.3.title"
           },
           "description": {
-            "i18n": "properties.routingMode.options.--netfilter-mode=off --accept-routes=true --advertise-exit-node=true.description"
+            "i18n": "properties.routingMode.options.3.description"
           }
         }
       ],
