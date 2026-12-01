@@ -10,35 +10,77 @@ permissions:
   contents: read
 
 jobs:
-  shell:
-    name: shell scripts
+  # Builds .github/ci's tools image once per hash of that directory; an unchanged hash reuses the published one (#323).
+  tools-image:
+    name: tools image
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      ref: ${{ steps.hash.outputs.ref }}
     steps:
       - name: Check out
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
 
-      - name: Install shellspec and shellcheck
+      - name: Hash the build context
+        id: hash
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Mode, blob and path of every file: COPY keeps a file's mode as well as its bytes.
+          echo "ref=ghcr.io/andaru-project/andaru-ci:$(git ls-files -s .github/ci | sha256sum | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
+
+      - name: Build and push the image when missing
         env:
-          SHELLSPEC_VERSION: 0.28.1
-          SHELLSPEC_SHA256: 350d3de04ba61505c54eda31a3c2ee912700f1758b1a80a284bc08fd8b6c5992
-          SHELLCHECK_VERSION: 0.11.0
-          SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+          REF: ${{ steps.hash.outputs.ref }}
+          TOKEN: ${{ github.token }}
+          FORK: ${{ github.event.pull_request.head.repo.fork }}
         run: |
           set -eu
-          curl -fsSLo "$RUNNER_TEMP/shellspec.tar.gz" \
-            "https://github.com/shellspec/shellspec/releases/download/$SHELLSPEC_VERSION/shellspec-dist.tar.gz"
-          echo "$SHELLSPEC_SHA256  $RUNNER_TEMP/shellspec.tar.gz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/shellspec.tar.gz" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/shellspec" >>"$GITHUB_PATH"
-          curl -fsSLo "$RUNNER_TEMP/shellcheck.tar.xz" \
-            "https://github.com/koalaman/shellcheck/releases/download/v$SHELLCHECK_VERSION/shellcheck-v$SHELLCHECK_VERSION.linux.x86_64.tar.xz"
-          echo "$SHELLCHECK_SHA256  $RUNNER_TEMP/shellcheck.tar.xz" | sha256sum -c -
-          tar -xJf "$RUNNER_TEMP/shellcheck.tar.xz" -C "$RUNNER_TEMP"
+          printf '%s\n' "$TOKEN" | podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if skopeo inspect --raw "docker://$REF" >/dev/null 2>&1; then
+            echo "::notice::$REF exists"
+            exit 0
+          fi
+          if [ "$FORK" = true ]; then
+            echo "::error::$REF does not exist and a fork cannot publish it: a maintainer must push this .github/ci change from a branch of this repository first"
+            exit 1
+          fi
+          podman build -f .github/ci/Containerfile -t "$REF" .github/ci
+          podman push "$REF"
+
+  shell:
+    name: shell scripts
+    needs: tools-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      # The specs run on the runner, which has the jq, podman and git they use; only these two come from the image.
+      - name: Install shellspec and shellcheck from the tools image
+        env:
+          REF: ${{ needs.tools-image.outputs.ref }}
+          TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          printf '%s\n' "$TOKEN" | podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          c=$(podman create "$REF" none)
+          podman cp "$c:/tools" "$RUNNER_TEMP/tools"
+          podman rm "$c"
+          echo "$RUNNER_TEMP/tools/shellspec" >>"$GITHUB_PATH"
           # Ahead of the runner's own shellcheck.
-          echo "$RUNNER_TEMP/shellcheck-v$SHELLCHECK_VERSION" >>"$GITHUB_PATH"
+          echo "$RUNNER_TEMP/tools" >>"$GITHUB_PATH"
 
       # The release gate and the lease hook are shell; their specs guard nothing unless they run.
       - name: shellcheck and shellspec
