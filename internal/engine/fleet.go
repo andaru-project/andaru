@@ -318,7 +318,7 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 	dec := json.NewDecoder(body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", fmt.Sprintf("Invalid target payload: %v", err))
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.fleet.targetPayloadInvalid", fmt.Sprintf("Invalid target payload: %v", err), map[string]any{"error": err.Error()})
 		return
 	}
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
@@ -358,7 +358,7 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 	if req.PollInterval != "" {
 		d, err := time.ParseDuration(req.PollInterval)
 		if err != nil || d < minFleetPollInterval {
-			writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", fmt.Sprintf("poll_interval must be at least %s.", minFleetPollInterval))
+			writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.fleet.pollIntervalTooShort", fmt.Sprintf("poll_interval must be at least %s.", minFleetPollInterval), map[string]any{"minimum": minFleetPollInterval.String()})
 			return
 		}
 		pollInterval = d
@@ -393,7 +393,7 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 	}
 	drv, ok := f.reg.Get(cfg.Driver)
 	if !ok {
-		writeError(w, r, http.StatusBadRequest, "UNKNOWN_DRIVER", fmt.Sprintf("Unknown driver %q.", cfg.Driver))
+		writeKeyedError(w, r, http.StatusBadRequest, "UNKNOWN_DRIVER", "api.fleet.unknownDriver", fmt.Sprintf("Unknown driver %q.", cfg.Driver), map[string]any{"driver": cfg.Driver})
 		return
 	}
 	if err := drv.ValidateConfig(cfg); err != nil {
@@ -445,7 +445,7 @@ func (f *fleetService) handleDeleteTarget(w http.ResponseWriter, r *http.Request
 	_, exists := f.targets[id]
 	f.mu.Unlock()
 	if !exists {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", fmt.Sprintf("Target %q not found.", id))
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "api.fleet.targetNotFound", fmt.Sprintf("Target %q not found.", id), map[string]any{"id": id})
 		return
 	}
 

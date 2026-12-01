@@ -199,9 +199,9 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 					writeKeyedError(w, r, 400, "INVALID_REQUEST", "api.config.aliasSearchEncodingInvalid", "Invalid alias search query encoding.", nil)
 					return
 				}
-				q, msg := parseAliasSearchQuery(values)
-				if msg != "" {
-					writeError(w, r, 400, "INVALID_REQUEST", msg)
+				q, failure := parseAliasSearchQuery(values)
+				if failure != nil {
+					failure.write(w, r)
 					return
 				}
 				v, e := store.SearchAliases(r.Context(), q)
@@ -599,14 +599,19 @@ func writeRecovery(ctx context.Context, store *config.Store) error {
 	return keptStore.Put(ctx, "recovery", body, true)
 }
 
-func parseAliasSearchQuery(values url.Values) (config.AliasSearchQuery, string) {
+// aliasSearchInvalid refuses an alias search query; key names message in the web UI's catalog.
+func aliasSearchInvalid(key, message string) *apiFailure {
+	return &apiFailure{status: http.StatusBadRequest, code: "INVALID_REQUEST", message: message, key: key}
+}
+
+func parseAliasSearchQuery(values url.Values) (config.AliasSearchQuery, *apiFailure) {
 	allowed := map[string]bool{
 		"type": true, "q": true, "kind": true, "family": true,
 		"excludeGroups": true, "exclude": true, "limit": true,
 	}
 	for key, vals := range values {
 		if !allowed[key] || len(vals) != 1 {
-			return config.AliasSearchQuery{}, "Invalid alias search query."
+			return config.AliasSearchQuery{}, aliasSearchInvalid("api.config.aliasSearchInvalid", "Invalid alias search query.")
 		}
 	}
 	out := config.AliasSearchQuery{
@@ -618,13 +623,13 @@ func parseAliasSearchQuery(values url.Values) (config.AliasSearchQuery, string) 
 		Limit:   20,
 	}
 	if out.Type != "addresses" && out.Type != "ports" {
-		return config.AliasSearchQuery{}, "Alias search type must be addresses or ports."
+		return config.AliasSearchQuery{}, aliasSearchInvalid("api.config.aliasSearchTypeInvalid", "Alias search type must be addresses or ports.")
 	}
 	if !utf8.ValidString(out.Query) || utf8.RuneCountInString(out.Query) > 256 {
-		return config.AliasSearchQuery{}, "Alias search query is invalid or too long."
+		return config.AliasSearchQuery{}, aliasSearchInvalid("api.config.aliasSearchQueryInvalid", "Alias search query is invalid or too long.")
 	}
 	if !utf8.ValidString(out.Exclude) || utf8.RuneCountInString(out.Exclude) > 128 {
-		return config.AliasSearchQuery{}, "Alias search exclude ID is invalid or too long."
+		return config.AliasSearchQuery{}, aliasSearchInvalid("api.config.aliasSearchExcludeInvalid", "Alias search exclude ID is invalid or too long.")
 	}
 	if out.Kind != "" {
 		validKinds := []string{"host", "network", "range", "group", "url", "hostnames"}
@@ -632,12 +637,12 @@ func parseAliasSearchQuery(values url.Values) (config.AliasSearchQuery, string) 
 			validKinds = []string{"tcp", "udp", "icmp", "icmpv6", "group"}
 		}
 		if !slices.Contains(validKinds, out.Kind) {
-			return config.AliasSearchQuery{}, "Invalid alias kind for this search type."
+			return config.AliasSearchQuery{}, aliasSearchInvalid("api.config.aliasSearchKindInvalid", "Invalid alias kind for this search type.")
 		}
 	}
 	if out.Family != "" {
 		if out.Type != "addresses" || (out.Family != "ipv4" && out.Family != "ipv6") {
-			return config.AliasSearchQuery{}, "Invalid alias family filter."
+			return config.AliasSearchQuery{}, aliasSearchInvalid("api.config.aliasSearchFamilyInvalid", "Invalid alias family filter.")
 		}
 	}
 	if raw, ok := values["excludeGroups"]; ok {
@@ -647,15 +652,15 @@ func parseAliasSearchQuery(values url.Values) (config.AliasSearchQuery, string) 
 		case "false":
 			out.ExcludeGroups = false
 		default:
-			return config.AliasSearchQuery{}, "Invalid excludeGroups flag."
+			return config.AliasSearchQuery{}, aliasSearchInvalid("api.config.aliasSearchExcludeGroupsInvalid", "Invalid excludeGroups flag.")
 		}
 	}
 	if raw, ok := values["limit"]; ok {
 		n, err := strconv.Atoi(raw[0])
 		if err != nil || n < 1 || n > 50 {
-			return config.AliasSearchQuery{}, "Alias search limit must be between 1 and 50."
+			return config.AliasSearchQuery{}, aliasSearchInvalid("api.config.aliasSearchLimitInvalid", "Alias search limit must be between 1 and 50.")
 		}
 		out.Limit = n
 	}
-	return out, ""
+	return out, nil
 }

@@ -611,19 +611,16 @@ func writeBackupError(w http.ResponseWriter, r *http.Request, err error) {
 		writeKeyedError(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", "api.backup.processingUnavailable", "Backup processing is unavailable.", nil)
 		return
 	}
-	status := http.StatusUnprocessableEntity
-	message := "Archive content is not supported or could not be authenticated."
-	switch archiveError.Code {
+	switch code := archiveError.Code; code {
 	case "ARCHIVE_LIMIT":
-		status, message = http.StatusRequestEntityTooLarge, "Archive exceeds its limit."
+		writeKeyedError(w, r, http.StatusRequestEntityTooLarge, code, "api.backup.archiveTooLarge", "Archive exceeds its limit.", nil)
 	case "INVALID_ARCHIVE":
-		status, message = http.StatusBadRequest, "Archive is malformed."
+		writeKeyedError(w, r, http.StatusBadRequest, code, "api.backup.archiveMalformed", "Archive is malformed.", nil)
+	case "PASSPHRASE_INVALID", "DECRYPTION_FAILED":
+		writeKeyedError(w, r, http.StatusUnprocessableEntity, code, "api.backup.passphraseInvalid", "The archive passphrase is invalid or decryption failed.", nil)
+	default:
+		writeKeyedError(w, r, http.StatusUnprocessableEntity, code, "api.backup.archiveUnsupported", "Archive content is not supported or could not be authenticated.", nil)
 	}
-	code := archiveError.Code
-	if code == "PASSPHRASE_INVALID" || code == "DECRYPTION_FAILED" {
-		message = "The archive passphrase is invalid or decryption failed."
-	}
-	writeError(w, r, status, code, message)
 }
 
 func writeRestoreError(w http.ResponseWriter, r *http.Request, err error) {

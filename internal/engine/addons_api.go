@@ -985,7 +985,14 @@ func (a *addonsAPI) handleControl(w http.ResponseWriter, r *http.Request, m *add
 			return
 		}
 		slog.WarnContext(r.Context(), "addons: lifecycle control failed", "action", action, "slug", m.Slug, "error", err)
-		writeError(w, r, http.StatusBadGateway, "ADDON_CONTROL_FAILED", "Failed to "+action+" add-on unit.")
+		switch action {
+		case "start":
+			writeKeyedError(w, r, http.StatusBadGateway, "ADDON_CONTROL_FAILED", "api.addons.startFailed", "Failed to start add-on unit.", nil)
+		case "stop":
+			writeKeyedError(w, r, http.StatusBadGateway, "ADDON_CONTROL_FAILED", "api.addons.stopFailed", "Failed to stop add-on unit.", nil)
+		default:
+			writeKeyedError(w, r, http.StatusBadGateway, "ADDON_CONTROL_FAILED", "api.addons.restartFailed", "Failed to restart add-on unit.", nil)
+		}
 		return
 	}
 	finishAudit(audit.ResultSuccess)
@@ -1014,7 +1021,7 @@ func (a *addonsAPI) handleLogs(w http.ResponseWriter, r *http.Request, m *addon.
 	if raw := q.Get("lines"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 || n > maxAddonLogLines {
-			writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", fmt.Sprintf("lines must be an integer between 1 and %d.", maxAddonLogLines))
+			writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.addons.logLinesInvalid", fmt.Sprintf("lines must be an integer between 1 and %d.", maxAddonLogLines), map[string]any{"max": maxAddonLogLines})
 			return
 		}
 		lines = n

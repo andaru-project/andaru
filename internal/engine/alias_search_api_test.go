@@ -19,14 +19,14 @@ func TestParseAliasSearchQuery(t *testing.T) {
 		"exclude":       {"adr_self"},
 		"limit":         {"15"},
 	})
-	if msg != "" {
-		t.Fatalf("unexpected error: %s", msg)
+	if msg != nil {
+		t.Fatalf("unexpected error: %s", msg.message)
 	}
 	if q.Type != "addresses" || q.Query != "web" || q.Kind != "host" || q.Family != "ipv4" || !q.ExcludeGroups || q.Exclude != "adr_self" || q.Limit != 15 {
 		t.Fatalf("unexpected parsed query: %+v", q)
 	}
-	if _, errMsg := parseAliasSearchQuery(url.Values{"type": {"addresses"}, "q": {strings.Repeat("é", 256)}}); errMsg != "" {
-		t.Fatalf("256 multibyte runes should fit maxLength 256, got: %s", errMsg)
+	if _, errMsg := parseAliasSearchQuery(url.Values{"type": {"addresses"}, "q": {strings.Repeat("é", 256)}}); errMsg != nil {
+		t.Fatalf("256 multibyte runes should fit maxLength 256, got: %s", errMsg.message)
 	}
 
 	cases := []struct {
@@ -49,7 +49,7 @@ func TestParseAliasSearchQuery(t *testing.T) {
 		{"query too long", url.Values{"type": {"addresses"}, "q": {strings.Repeat("a", 257)}}},
 	}
 	for _, tc := range cases {
-		if _, errMsg := parseAliasSearchQuery(tc.values); errMsg == "" {
+		if _, errMsg := parseAliasSearchQuery(tc.values); errMsg == nil {
 			t.Errorf("%s: expected validation error", tc.name)
 		}
 	}

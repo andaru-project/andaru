@@ -342,7 +342,7 @@ func (h *webAPI) login(w http.ResponseWriter, r *http.Request, source string) {
 	if !noQuery(w, r) || !h.requireOrigin(w, r) {
 		return
 	}
-	if h.refuseExistingCredential(w, r, "Login requests cannot carry an existing credential.") {
+	if h.refuseExistingCredential(w, r, "api.web.loginCredentialPresent", "Login requests cannot carry an existing credential.") {
 		return
 	}
 	_, request, ok := decodeIdentityBody[webLoginRequest](w, r, webLoginBodyLimit, "login", "password")
@@ -811,7 +811,7 @@ func cookieCredentialPresent(r *http.Request) bool {
 // refuseExistingCredential answers a request that would start a session while carrying a credential that still
 // works: a bearer token, several session cookies or a live one. A single cookie whose session has ended is let
 // through for the new one to replace, since the browser cannot drop an HttpOnly cookie itself.
-func (h *webAPI) refuseExistingCredential(w http.ResponseWriter, r *http.Request, message string) bool {
+func (h *webAPI) refuseExistingCredential(w http.ResponseWriter, r *http.Request, key, message string) bool {
 	cookies := len(r.CookiesNamed(webSessionCookie))
 	if cookies == 0 && len(r.Header.Values("Authorization")) == 0 {
 		return false
@@ -824,7 +824,7 @@ func (h *webAPI) refuseExistingCredential(w http.ResponseWriter, r *http.Request
 	case errors.Is(err, identity.ErrAuthentication):
 		return false
 	case err == nil || errors.Is(err, errAmbiguousCredentials):
-		writeError(w, r, http.StatusBadRequest, "AMBIGUOUS_CREDENTIALS", message)
+		writeKeyedError(w, r, http.StatusBadRequest, "AMBIGUOUS_CREDENTIALS", key, message, nil)
 	default:
 		writeKeyedError(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", "api.identity.authenticationUnavailable", "Authentication is temporarily unavailable.", nil)
 	}
