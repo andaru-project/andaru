@@ -304,7 +304,7 @@ export function ZonesScreen({ api, session, onSaved, onSessionLost }: ZonesScree
           const shown = words.length === 0 ? rows : rows.filter(({ item, uses }) => {
             const z = item.value;
             const autoLabel = colorLabel(zoneColor(z.name, z.color));
-            const haystack = [z.name, z.description ?? '', z.color ? colorLabel(z.color) : t('zones.automatic'), autoLabel, ...uses.map((u) => u.label)].join(' ').toLowerCase();
+            const haystack = [z.name, z.description ?? '', z.color ?? '', z.color ? colorLabel(z.color) : t('zones.automatic'), autoLabel, ...uses.map((u) => u.label)].join(' ').toLowerCase();
             return words.every((w) => haystack.includes(w));
           });
           const deleting = deletingId ? zones.items.find((item) => item.value.id === deletingId) : undefined;

@@ -49,6 +49,7 @@ function names(snapshot: Snapshot): Names {
 
 // A mark beside each action's word: the word says it, the mark and the colour help the eye down the column.
 // Drawn, not typed: a font may lack the character. A tick, a cross, and a barred circle for "refused, and told so".
+// Commas, not spaces, separate the path numbers, so the text guard does not take a path for a sentence.
 const actions: Record<Rule['action'], { mark: string; color: string }> = {
   accept: { mark: 'M3,8.5l3.5,3.5L13,4.5', color: 'green' },
   drop: { mark: 'M4,4l8,8M12,4l-8,8', color: 'red' },
@@ -202,7 +203,7 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
           // Every word of the filter must be somewhere in what the row shows.
           const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
           const matches = (rule: Rule) => {
-            const row = [rule.name, rule.description ?? '', t(`rules.action.${rule.action}`), rule.log ? t('rules.row.logs') : '', rule.from.not || rule.to.not ? t('common.not') : '',
+            const row = [rule.name, rule.description ?? '', rule.action, t(`rules.action.${rule.action}`), rule.log ? t('rules.row.logs') : '', rule.from.not || rule.to.not ? t('common.not') : '',
               ...[...rule.from.zones, ...rule.to.zones].map((id) => (id === firewallZone ? t('common.thisFirewall') : known.zones.get(id) ?? t('common.unknownZone'))),
               ...[...rule.from.addresses, ...rule.to.addresses].map((id) => formatAddressRef(id, known.addresses)),
               ...rule.ports.map((id) => formatPortRef(id, known.ports))].join(' ').toLowerCase();
