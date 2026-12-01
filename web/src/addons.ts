@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import type { AddonProperty, SecretView, SecretWrite } from './types';
 
 export function safeExternalHttpUrl(raw: string): string | null {
@@ -27,27 +28,28 @@ export const healthBadgeColor: Record<string, string> = {
 
 // versionLabel is an add-on's two versions: its software's, named only when the add-on has another name, and its manifest's.
 export function versionLabel(name: string, application: { name: string; version: string }, version: string): string {
-  return `${application.name === name ? '' : `${application.name} `}${application.version} (manifest ${version})`;
+  const args = { application: application.name, version: application.version, manifest: version };
+  return application.name === name ? t('addons.version', args) : t('addons.version.named', args);
 }
 
 export function healthLabel(health: string): string {
   switch (health) {
     case 'healthy':
-      return 'Healthy';
+      return t('addons.health.healthy');
     case 'running':
-      return 'Running';
+      return t('addons.health.running');
     case 'starting':
-      return 'Starting';
+      return t('addons.health.starting');
     case 'stopped':
-      return 'Stopped';
+      return t('addons.health.stopped');
     case 'held':
-      return 'Held (safe mode)';
+      return t('addons.health.held');
     case 'unhealthy':
-      return 'Unhealthy';
+      return t('addons.health.unhealthy');
     case 'none':
-      return 'Not running';
+      return t('addons.health.none');
     default:
-      return health || 'Unknown';
+      return health || t('addons.health.unknown');
   }
 }
 
@@ -337,10 +339,10 @@ function payloadValues(
           if (/^-?\d+$/.test(trimmed) && Number.isSafeInteger(parsed)) {
             settings[prop.name] = parsed;
           } else {
-            clientErrors.set(at, 'Enter a valid whole number.');
+            clientErrors.set(at, t('addons.error.wholeNumber'));
           }
         } else {
-          clientErrors.set(at, 'Enter a valid whole number.');
+          clientErrors.set(at, t('addons.error.wholeNumber'));
         }
         break;
       }

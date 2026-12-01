@@ -2,6 +2,7 @@ import { Alert, Button, Loader, Modal } from '@mantine/core';
 import { useRef, useState } from 'react';
 import { AddonMarkdown } from '../addonMarkdown';
 import { ApiClient, reportError } from '../api';
+import { t } from '../i18n';
 
 interface AddonReleaseNotesProps {
   api: ApiClient;
@@ -30,17 +31,17 @@ export function AddonReleaseNotes({ api, slug, name, onSessionLost }: AddonRelea
 
   return (
     <>
-      <Button size="xs" variant="subtle" onClick={open}>Release notes</Button>
+      <Button size="xs" variant="subtle" onClick={open}>{t('addons.releaseNotes')}</Button>
       <Modal
         opened={opened}
         onClose={() => setOpened(false)}
-        title={`${name} release notes`}
+        title={t('addons.releaseNotes.title', { name })}
         size="lg"
         lockScroll={false}
-        closeButtonProps={{ 'aria-label': 'Close' }}
+        closeButtonProps={{ 'aria-label': t('common.close') }}
       >
         {error ? <Alert color="red" role="alert">{error}</Alert>
-          : markdown === undefined ? <Loader size="sm" aria-label="Loading release notes" />
+          : markdown === undefined ? <Loader size="sm" aria-label={t('addons.releaseNotes.loading')} />
           : <AddonMarkdown source={markdown} headings />}
       </Modal>
     </>

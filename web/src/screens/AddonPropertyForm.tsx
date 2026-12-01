@@ -19,6 +19,7 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AddonMarkdown } from '../addonMarkdown';
 import { followRenamedRows, hasErrorWithin, propertyVisible, referencedList, referenceOptions, isNewErrors, type AddonPropertyDraft, type AddonRowDraft } from '../addons';
+import { t } from '../i18n';
 import type { AddonDeprecated, AddonEnumOption, AddonPage, AddonProperty, PKICertificate, Zone } from '../types';
 import { AddonObjectList } from './AddonObjectList';
 
@@ -82,20 +83,20 @@ function Deprecation({ deprecated }: { deprecated: AddonDeprecated }) {
     <Stack gap={0}>
       {deprecated.note && <AddonMarkdown source={deprecated.note} />}
       {deprecated.replacement && (
-        <AddonMarkdown source={`Use instead: ${deprecated.replacement}`} />
+        <AddonMarkdown source={t('addons.deprecated.useInstead', { replacement: deprecated.replacement })} />
       )}
     </Stack>
   );
 }
 
 function DeprecatedBadge() {
-  return <Badge size="xs" color="orange" variant="light" ml={6} className="plain-badge">Deprecated</Badge>;
+  return <Badge size="xs" color="orange" variant="light" ml={6} className="plain-badge">{t('addons.deprecated')}</Badge>;
 }
 
 // enumData lists the options, deprecated ones last, grouped by group when any option has one.
 function enumData(options: AddonEnumOption[]): ComboboxData {
   const ordered = [...options.filter((o) => !o.deprecated), ...options.filter((o) => o.deprecated)];
-  const item = (o: AddonEnumOption) => ({ value: o.value, label: `${o.title || o.value}${o.deprecated ? ' (deprecated)' : ''}` });
+  const item = (o: AddonEnumOption) => ({ value: o.value, label: o.deprecated ? t('addons.form.option.deprecated', { option: o.title || o.value }) : o.title || o.value });
   const groups = [...new Set(ordered.flatMap((o) => (o.group ? [o.group] : [])))];
   return [
     ...ordered.filter((o) => !o.group).map(item),
@@ -139,7 +140,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
   const general = properties.filter((p) => !onPage.has(p.name));
   const tabs = pages && pages.length > 0
     ? [
-        ...(general.length > 0 ? [{ name: generalPage, title: 'General', description: undefined, properties: general }] : []),
+        ...(general.length > 0 ? [{ name: generalPage, title: t('addons.form.general'), description: undefined, properties: general }] : []),
         ...pages.map((page) => ({ ...page, properties: page.properties.flatMap((name) => properties.filter((p) => p.name === name)) })),
       ]
     : undefined;
@@ -270,7 +271,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
             autosize
             minRows={2}
             maxRows={8}
-            placeholder="One entry per line"
+            placeholder={t('addons.form.stringList.placeholder')}
             value={text}
             error={fieldError}
             onChange={(event) => setValue(prop.name, event.currentTarget.value)}
@@ -372,7 +373,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
             value={chosen}
             clearable={!prop.required}
             allowDeselect={!prop.required}
-            placeholder={zoneOptions.length > 0 ? 'Select a firewall zone' : 'No zones configured'}
+            placeholder={zoneOptions.length > 0 ? t('addons.form.zone.placeholder') : t('addons.form.zone.none')}
             error={fieldError}
             onChange={(val) => setValue(prop.name, val ?? '')}
           />
@@ -381,7 +382,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
       case 'certificate-reference': {
         const selectedCertId = chosen;
         const options = selectedCertId && !certificateOptions.some((o) => o.value === selectedCertId)
-          ? [...certificateOptions, { value: selectedCertId, label: `${selectedCertId} (missing)` }]
+          ? [...certificateOptions, { value: selectedCertId, label: t('addons.form.missing', { value: selectedCertId }) }]
           : certificateOptions;
         return (
           <Select
@@ -395,7 +396,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
             value={selectedCertId}
             clearable={!prop.required}
             allowDeselect={!prop.required}
-            placeholder={options.length > 0 ? 'Select a managed certificate' : 'No certificates configured'}
+            placeholder={options.length > 0 ? t('addons.form.certificate.placeholder') : t('addons.form.certificate.none')}
             error={fieldError}
             onChange={(val) => setValue(prop.name, val ?? '')}
           />
@@ -406,7 +407,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
         const keys = referenceOptions(prop, context.root.properties, context.root.values);
         const selected = chosen;
         const options = keys.map((key) => ({ value: key, label: key }));
-        if (selected && !keys.includes(selected)) options.push({ value: selected, label: `${selected} (missing)` });
+        if (selected && !keys.includes(selected)) options.push({ value: selected, label: t('addons.form.missing', { value: selected }) });
         const listTitle = referencedList(prop, context.root.properties)?.title ?? '';
         return (
           <Select
@@ -420,7 +421,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
             value={selected}
             clearable={!prop.required}
             allowDeselect={!prop.required}
-            placeholder={options.length === 0 && listTitle ? `Add to ${listTitle} first` : undefined}
+            placeholder={options.length === 0 && listTitle ? t('addons.form.reference.empty', { list: listTitle }) : undefined}
             error={fieldError}
             onChange={(val) => setValue(prop.name, val ?? '')}
           />
@@ -452,14 +453,14 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
           : '';
         const statusHint = existing
           ? existing.unresolved
-            ? `Unresolved secret (${existing.secret}). Enter a new value to restore it.`
-            : `Stored securely (${existing.secret}). Leave blank to keep the current value.`
-          : 'Write-only secret. Values are never displayed after saving.';
+            ? t('addons.form.secret.unresolved', { secret: existing.secret })
+            : t('addons.form.secret.stored', { secret: existing.secret })
+          : t('addons.form.secret.writeOnly');
         return (
           <Stack gap={6}>
             {existing?.unresolved && !removed && (
-              <Alert color="orange" role="status" title="Unresolved secret">
-                This secret must be entered again before applying configuration changes.
+              <Alert color="orange" role="status" title={t('addons.form.secret.unresolved.title')}>
+                {t('addons.form.secret.unresolved.body')}
               </Alert>
             )}
             <PasswordInput
@@ -473,17 +474,17 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
               descriptionProps={{ component: 'div', id: descriptionId }}
               required={prop.required && !existing}
               disabled={readOnly || removed}
-              placeholder={existing && !existing.unresolved ? 'Leave blank to keep stored secret' : 'Enter secret value'}
+              placeholder={existing && !existing.unresolved ? t('addons.form.secret.keep.placeholder') : t('addons.form.secret.placeholder')}
               autoComplete="new-password"
               visibilityToggleFocusable
-              visibilityToggleButtonProps={{ 'aria-label': `Toggle ${plainTitle} visibility` }}
+              visibilityToggleButtonProps={{ 'aria-label': t('addons.form.secret.toggle', { title: plainTitle }) }}
               value={typed}
               error={fieldError}
               onChange={(event) => setSecretInput(prop.name, event.currentTarget.value)}
             />
             {existing && !prop.required && !readOnly && (
               <Checkbox
-                label={`Remove stored ${plainTitle.toLowerCase()}`}
+                label={t('addons.form.secret.remove', { title: plainTitle.toLowerCase() })}
                 checked={removed}
                 onChange={(event) => setSecretRemoved(prop.name, event.currentTarget.checked)}
               />
@@ -530,7 +531,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
             onChange={(value) => setAdvancedOpen((prev) => ({ ...prev, [section]: value === 'advanced' }))}
           >
             <Accordion.Item value="advanced">
-              <Accordion.Control>Advanced</Accordion.Control>
+              <Accordion.Control>{t('addons.form.advanced')}</Accordion.Control>
               <Accordion.Panel>
                 <Stack gap="md">{advanced.map(item)}</Stack>
               </Accordion.Panel>
@@ -556,7 +557,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
                 value={page.name}
                 data-error={failed || undefined}
                 color={failed ? 'red' : undefined}
-                rightSection={failed ? <><span className="addon-error-dot" aria-hidden="true" /><VisuallyHidden>(has errors)</VisuallyHidden></> : undefined}
+                rightSection={failed ? <><span className="addon-error-dot" aria-hidden="true" /><VisuallyHidden>{t('addons.form.tab.hasErrors')}</VisuallyHidden></> : undefined}
               >
                 {page.title}
               </Tabs.Tab>

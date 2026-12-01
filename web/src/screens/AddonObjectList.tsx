@@ -4,6 +4,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { ActionIcon, Badge, Button, Drawer, Group, Input, ScrollArea, Stack, Table, Text, VisuallyHidden } from '@mantine/core';
 import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { errorsFollowingRows, hasErrorWithin, isNewErrors, newRowDraft, propertyVisible, type AddonRowDraft } from '../addons';
+import { t } from '../i18n';
 import type { AddonProperty } from '../types';
 import { AddonFields, type AddonFormContext } from './AddonPropertyForm';
 import { EditMark, Grip } from './Marks';
@@ -25,7 +26,7 @@ function cellText(item: AddonProperty, values: Record<string, unknown>, context:
   const value = values[item.name];
   switch (item.type) {
     case 'boolean':
-      return value ? 'on' : 'off';
+      return value ? t('addons.list.on') : t('addons.list.off');
     case 'enum':
       return (Array.isArray(value) ? value : []).map((v) => item.options?.find((o) => o.value === v)?.title || String(v)).join(', ');
     case 'string-list':
@@ -61,8 +62,8 @@ function ListRow({
   return (
     <Table.Tr ref={setNodeRef} className="rule" data-error-row={failed || undefined} data-dragging={isDragging || undefined} style={{ transform: CSS.Translate.toString(transform), transition }}>
       {unlocked && (
-        <Table.Td data-label="Position">
-          <ActionIcon className="widget-grip" size="lg" variant="subtle" color="gray" ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={`Move ${name}`}>
+        <Table.Td data-label={t('addons.list.position')}>
+          <ActionIcon className="widget-grip" size="lg" variant="subtle" color="gray" ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={t('addons.list.move.label', { name })}>
             <Grip />
           </ActionIcon>
         </Table.Td>
@@ -70,18 +71,18 @@ function ListRow({
       {columns.map((item, index) => (
         <Table.Td key={item.name} data-label={item.title || item.name}>
           <Group gap={6} wrap="nowrap">
-            {index === 0 && failed && <Badge size="xs" color="red" variant="light" className="plain-badge">Error</Badge>}
+            {index === 0 && failed && <Badge size="xs" color="red" variant="light" className="plain-badge">{t('addons.list.error')}</Badge>}
             <Text size="sm" className="addon-cell">{cellText(item, row.values, context)}</Text>
           </Group>
         </Table.Td>
       ))}
       <Table.Td className="rule-actions">
         <Group gap="xs" wrap="nowrap">
-          <Button size="compact-xs" variant="default" disabled={unlocked} data-error-edit={failed || undefined} aria-label={`${context.readOnly ? 'View' : 'Edit'} ${name}`} onClick={onEdit}>
-            {context.readOnly ? 'View' : 'Edit'}
+          <Button size="compact-xs" variant="default" disabled={unlocked} data-error-edit={failed || undefined} aria-label={context.readOnly ? t('addons.list.view.label', { name }) : t('addons.list.edit.label', { name })} onClick={onEdit}>
+            {context.readOnly ? t('addons.list.view') : t('addons.list.edit')}
           </Button>
           {!context.readOnly && (
-            <Button size="compact-xs" variant="subtle" color="red" disabled={unlocked} aria-label={`Delete ${name}`} onClick={onDelete}>Delete</Button>
+            <Button size="compact-xs" variant="subtle" color="red" disabled={unlocked} aria-label={t('addons.list.delete.label', { name })} onClick={onDelete}>{t('addons.list.delete')}</Button>
           )}
         </Group>
       </Table.Td>
@@ -131,7 +132,7 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
   const listError = context.errors.get(path);
   const label = (row: AddonRowDraft, index: number) => {
     const key = prop.key ? row.values[prop.key] : undefined;
-    return typeof key === 'string' && key ? key : `${plainTitle} #${index + 1}`;
+    return typeof key === 'string' && key ? key : t('addons.list.row', { title: plainTitle, number: index + 1 });
   };
 
   // Errors name rows by index: when rows move or go, their errors go with them.
@@ -148,7 +149,13 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
   }
 
   const adding = editing !== undefined && editing.index >= rows.length;
-  const drawerTitle = adding ? `Add to ${plainTitle}` : editing ? `${context.readOnly ? 'View' : 'Edit'} ${plainTitle}: ${label(editing.row, editing.index)}` : '';
+  const drawerTitle = adding
+    ? t('addons.list.add.label', { title: plainTitle })
+    : editing
+      ? context.readOnly
+        ? t('addons.list.view.title', { title: plainTitle, row: label(editing.row, editing.index) })
+        : t('addons.list.edit.title', { title: plainTitle, row: label(editing.row, editing.index) })
+      : '';
 
   function commit(event: FormEvent) {
     // The drawer sits in a portal, but React still bubbles its submit up to the settings form.
@@ -171,17 +178,17 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
         {!context.readOnly && (
           <Group gap="xs">
             {rows.length > 1 && (
-              <Button size="xs" variant="default" leftSection={<EditMark editing={unlocked} />} aria-label={unlocked ? `Done ordering ${plainTitle}` : `Edit order of ${plainTitle}`} onClick={() => setUnlocked(!unlocked)}>
-                {unlocked ? 'Done' : 'Edit order'}
+              <Button size="xs" variant="default" leftSection={<EditMark editing={unlocked} />} aria-label={unlocked ? t('addons.list.order.done.label', { title: plainTitle }) : t('addons.list.order.edit.label', { title: plainTitle })} onClick={() => setUnlocked(!unlocked)}>
+                {unlocked ? t('common.done') : t('addons.list.order.edit')}
               </Button>
             )}
-            <Button size="xs" disabled={unlocked} aria-label={`Add to ${plainTitle}`} onClick={() => edit(rows.length, newRowDraft(items))}>Add</Button>
+            <Button size="xs" disabled={unlocked} aria-label={t('addons.list.add.label', { title: plainTitle })} onClick={() => edit(rows.length, newRowDraft(items))}>{t('addons.list.add')}</Button>
           </Group>
         )}
       </Group>
 
       {rows.length === 0 ? (
-        <Text size="sm" c="dimmed">No entries.</Text>
+        <Text size="sm" c="dimmed">{t('addons.list.empty')}</Text>
       ) : (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={drop}>
           <SortableContext items={rows.map((row) => row.id)} strategy={verticalListSortingStrategy}>
@@ -189,9 +196,9 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
               <Table className="data-table addon-rows" verticalSpacing="xs" aria-label={plainTitle}>
                 <Table.Thead>
                   <Table.Tr>
-                    {unlocked && <Table.Th><VisuallyHidden>Move</VisuallyHidden></Table.Th>}
+                    {unlocked && <Table.Th><VisuallyHidden>{t('addons.list.move')}</VisuallyHidden></Table.Th>}
                     {columns.map((item) => <Table.Th key={item.name}>{item.title || item.name}</Table.Th>)}
-                    <Table.Th><VisuallyHidden>Actions</VisuallyHidden></Table.Th>
+                    <Table.Th><VisuallyHidden>{t('addons.list.actions')}</VisuallyHidden></Table.Th>
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
@@ -214,10 +221,10 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
           </SortableContext>
         </DndContext>
       )}
-      {unlocked && <Text c="dimmed" size="sm">Drag a row by its grip to move it. Choose Done to edit rows again.</Text>}
+      {unlocked && <Text c="dimmed" size="sm">{t('addons.list.order.hint')}</Text>}
       {listError && <Text size="xs" c="red" role="alert">{listError}</Text>}
 
-      <Drawer opened={open} onClose={() => setEditing(undefined)} closeOnEscape={!nestedOpen} position="right" size="md" title={drawerTitle} lockScroll={false} closeButtonProps={{ 'aria-label': 'Close' }}>
+      <Drawer opened={open} onClose={() => setEditing(undefined)} closeOnEscape={!nestedOpen} position="right" size="md" title={drawerTitle} lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close') }}>
         {editing && (
           <NestedDrawerOpen.Provider value={setNestedOpen}>
             <form onSubmit={commit} noValidate>
@@ -231,11 +238,11 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
                 />
                 <Group justify="flex-end" gap="xs">
                   {context.readOnly ? (
-                    <Button variant="default" onClick={() => setEditing(undefined)}>Close</Button>
+                    <Button variant="default" onClick={() => setEditing(undefined)}>{t('common.close')}</Button>
                   ) : (
                     <>
-                      <Button variant="default" onClick={() => setEditing(undefined)}>Cancel</Button>
-                      <Button type="submit">{adding ? 'Add' : 'Done'}</Button>
+                      <Button variant="default" onClick={() => setEditing(undefined)}>{t('common.cancel')}</Button>
+                      <Button type="submit">{adding ? t('addons.list.add') : t('common.done')}</Button>
                     </>
                   )}
                 </Group>

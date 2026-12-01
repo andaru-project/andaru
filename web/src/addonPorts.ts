@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import type { AddonPortsSpec, AddonSavedPort, Segment, VirtualAddress, WireGuardInterface } from './types';
 
 // PortDraft is one port as the form holds it. A fixed port is the manifest's: only where it listens is the
@@ -58,8 +59,8 @@ export function buildPortsPayload(drafts: PortDraft[]): { ports: AddonSavedPort[
   const ports: AddonSavedPort[] = [];
   const rows: number[] = [];
   drafts.forEach((d, i) => {
-    if (!d.fixed && !d.name.trim()) errors.set(`ports/${i}/name`, 'Enter a name.');
-    if (d.port === '') errors.set(`ports/${i}/port`, 'Enter a port.');
+    if (!d.fixed && !d.name.trim()) errors.set(`ports/${i}/name`, t('addons.ports.error.name'));
+    if (d.port === '') errors.set(`ports/${i}/port`, t('addons.ports.error.port'));
     if (d.fixed && d.places.length === 0) return;
     rows.push(i);
     ports.push({
@@ -100,7 +101,7 @@ export function listenChoices(segments: Segment[], wireguards: WireGuardInterfac
   const interfaces: PortChoice[] = [
     ...segments.map((s) => ({ value: s.id, label: s.name })),
     // A disabled one is shown, so a saved port keeps its name, but cannot be chosen.
-    ...wireguards.map((w) => (w.enabled ? { value: w.id, label: w.name } : { value: w.id, label: `${w.name} (disabled)`, disabled: true })),
+    ...wireguards.map((w) => (w.enabled ? { value: w.id, label: w.name } : { value: w.id, label: t('addons.ports.disabled', { name: w.name }), disabled: true })),
   ];
   // Only an address the firewall holds, as one address: a block or a proxied one has no socket of its own.
   const vips = virtuals
@@ -116,8 +117,8 @@ export function listenChoices(segments: Segment[], wireguards: WireGuardInterfac
   }
   for (const w of wireguards) for (const cidr of w.addresses ?? []) add(cidr, w.name);
   return [
-    { group: 'Interfaces', items: interfaces },
-    { group: 'Virtual addresses', items: vips },
-    { group: 'Addresses', items: addresses },
+    { group: t('addons.ports.group.interfaces'), items: interfaces },
+    { group: t('addons.ports.group.virtualAddresses'), items: vips },
+    { group: t('addons.ports.group.addresses'), items: addresses },
   ].filter((g) => g.items.length > 0);
 }

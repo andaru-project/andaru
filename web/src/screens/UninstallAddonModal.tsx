@@ -1,5 +1,6 @@
 import { Button, Group, Modal, Radio, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
+import { t } from '../i18n';
 import type { AddonSettingsChoice } from '../types';
 
 interface UninstallAddonModalProps {
@@ -30,31 +31,31 @@ export function UninstallAddonModal({ opened, name, settingsKept, loading, onClo
     <Modal
       opened={opened}
       onClose={() => { if (!loading) onClose(); }}
-      title={shown.settingsKept ? `Delete the settings of ${shown.name}` : `Uninstall ${shown.name}`}
+      title={shown.settingsKept ? t('addons.uninstall.deleteSettings.title', { name: shown.name }) : t('addons.uninstall.title', { name: shown.name })}
       centered
       lockScroll={false}
-      closeButtonProps={{ 'aria-label': 'Close' }}
+      closeButtonProps={{ 'aria-label': t('common.close') }}
     >
       <Stack>
         {shown.settingsKept ? (
-          <Text size="sm">The settings and secrets kept from the earlier install are deleted.</Text>
+          <Text size="sm">{t('addons.uninstall.deleteSettings.body')}</Text>
         ) : (
           <>
             <Text size="sm" c="dimmed">
-              The running add-on stops and is removed when you apply the change in <strong>Review and apply</strong>.
+              {t('addons.uninstall.body.before')}<strong>{t('nav.changes')}</strong>{t('addons.uninstall.body.after')}
             </Text>
-            <Radio.Group label="Settings" value={settings} onChange={(value) => setSettings(value as AddonSettingsChoice)}>
+            <Radio.Group label={t('addons.uninstall.settings')} value={settings} onChange={(value) => setSettings(value as AddonSettingsChoice)}>
               <Stack gap="xs" mt="xs">
-                <Radio value="keep" disabled={loading} label="Keep settings" description="Installing it again starts from them, secrets included." />
-                <Radio value="delete" disabled={loading} label="Delete settings" description="Its settings and secrets are deleted." />
+                <Radio value="keep" disabled={loading} label={t('addons.uninstall.keep')} description={t('addons.uninstall.keep.description')} />
+                <Radio value="delete" disabled={loading} label={t('addons.uninstall.delete')} description={t('addons.uninstall.delete.description')} />
               </Stack>
             </Radio.Group>
           </>
         )}
         <Group justify="flex-end" gap="xs">
-          <Button variant="default" disabled={loading} onClick={onClose}>Cancel</Button>
+          <Button variant="default" disabled={loading} onClick={onClose}>{t('common.cancel')}</Button>
           <Button color="red" loading={loading} disabled={choice === ''} onClick={() => { if (choice) onConfirm(choice); }}>
-            {shown.settingsKept ? 'Delete settings' : 'Uninstall'}
+            {shown.settingsKept ? t('addons.uninstall.delete') : t('addons.uninstall')}
           </Button>
         </Group>
       </Stack>
