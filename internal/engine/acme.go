@@ -55,9 +55,14 @@ var (
 )
 
 // acmeNotReady is an order that cannot start: its secrets are unresolved, or its HTTP-01 segments are not applied.
-type acmeNotReady struct{ reason string }
+type acmeNotReady struct{ failure *apiFailure }
 
-func (e *acmeNotReady) Error() string { return e.reason }
+func (e *acmeNotReady) Error() string { return e.failure.message }
+
+// newNotReady is an acmeNotReady with reason's catalog key and the values its placeholders take.
+func newNotReady(key, reason string, params map[string]any) *acmeNotReady {
+	return &acmeNotReady{&apiFailure{status: http.StatusConflict, code: "ACME_ORDER_NOT_READY", message: reason, key: key, params: params}}
+}
 
 // acmeStore is what the coordinator reads and saves of the configuration.
 type acmeStore interface {
@@ -263,7 +268,7 @@ func expiryWarnAt(o config.ACMEOrder) time.Time {
 // trigger starts an order now, as a user asks.
 func (c *acmeCoordinator) trigger(ctx context.Context, orderID string, staging bool) error {
 	if !staging && generation.ReadSafeMode(c.systemRoot, c.stateDir).Active {
-		return &acmeNotReady{"Safe mode is active; renewals wait until the system returns to normal mode."}
+		return newNotReady("api.acme.safeMode", "Safe mode is active; renewals wait until the system returns to normal mode.", nil)
 	}
 	settings, err := c.store.ACME(ctx)
 	if err != nil {
@@ -332,10 +337,11 @@ func (c *acmeCoordinator) orderStateLocked(id string) *acmeOrderState {
 
 func (c *acmeCoordinator) prepare(o config.ACMEOrder, staging bool, cached *acmeAccountState) (acme.Job, *acmeRun, []string, error) {
 	if len(o.Unresolved) > 0 {
-		return acme.Job{}, nil, nil, &acmeNotReady{"The order's secrets were not restored; set them again: " + strings.Join(o.Unresolved, ", ") + "."}
+		names := strings.Join(o.Unresolved, ", ")
+		return acme.Job{}, nil, nil, newNotReady("api.acme.secretsUnresolved", "The order's secrets were not restored; set them again: "+names+".", map[string]any{"secrets": names})
 	}
 	if o.Account.Key == "" {
-		return acme.Job{}, nil, nil, &acmeNotReady{"The order's account has no key."}
+		return acme.Job{}, nil, nil, newNotReady("api.acme.accountKeyMissing", "The order's account has no key.", nil)
 	}
 	var ifaces []string
 	if o.Challenge == "http-01" {
@@ -379,7 +385,7 @@ func (c *acmeCoordinator) prepare(o config.ACMEOrder, staging bool, cached *acme
 // liveHTTP01Interfaces are the interfaces the live generation's filter redirects port 80 on for orderID, as its
 // comment names them: the order's segments as applied, never as saved.
 func liveHTTP01Interfaces(stateDir, orderID string) ([]string, error) {
-	notApplied := &acmeNotReady{"The HTTP-01 order and its segments are not applied yet; apply the configuration first."}
+	notApplied := newNotReady("api.acme.notApplied", "The HTTP-01 order and its segments are not applied yet; apply the configuration first.", nil)
 	dir := generation.Dir(stateDir)
 	p, err := generation.ReadPointers(dir)
 	if err != nil || p.Live == nil {
@@ -402,7 +408,7 @@ func liveHTTP01Interfaces(stateDir, orderID string) ([]string, error) {
 		}
 		ifaces := strings.Fields(rest)
 		if len(ifaces) == 0 || slices.ContainsFunc(ifaces, func(n string) bool { return !generation.ValidIfname(n) }) {
-			return nil, &acmeNotReady{"None of the HTTP-01 order's applied segments has a usable interface."}
+			return nil, newNotReady("api.acme.noInterface", "None of the HTTP-01 order's applied segments has a usable interface.", nil)
 		}
 		return ifaces, nil
 	}
@@ -783,7 +789,7 @@ func (a *acmeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == acmeStatusPath {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
-			writeError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed.")
+			writeKeyedError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "common.methodNotAllowed", "Method not allowed.", nil)
 			return
 		}
 		s, err := a.acme.status(r.Context())
@@ -796,30 +802,30 @@ func (a *acmeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	id, verb, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, acmeOrdersPrefix), "/")
 	if !ok || id == "" || verb != "renew" && verb != "test-staging" {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "Resource not found.")
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
 		return
 	}
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
-		writeError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed.")
+		writeKeyedError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "common.methodNotAllowed", "Method not allowed.", nil)
 		return
 	}
 	if raw, err := readRequestBody(w, r, 1<<10); err != nil || len(bytes.TrimSpace(raw)) > 0 && string(bytes.TrimSpace(raw)) != "{}" {
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "The request takes no body.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.acme.bodyNotAllowed", "The request takes no body.", nil)
 		return
 	}
 	actor, ok := actorFromRequest(r)
 	if !ok {
-		writeError(w, r, http.StatusForbidden, "FORBIDDEN", "A verified actor is required.")
+		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "common.actorRequired", "A verified actor is required.", nil)
 		return
 	}
 	if !audit.ValidTarget(audit.ActionACMEOrderTriggered, id) {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "The ACME order does not exist.")
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "api.acme.orderNotFound", "The ACME order does not exist.", nil)
 		return
 	}
 	finish, err := beginAudit(r.Context(), a.audits, actor, audit.ActionACMEOrderTriggered, id)
 	if err != nil {
-		writeError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "Security audit storage is unavailable.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "common.auditUnavailable", "Security audit storage is unavailable.", nil)
 		return
 	}
 	staging := verb == "test-staging"
@@ -837,13 +843,13 @@ func (a *acmeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var notReady *acmeNotReady
 	switch {
 	case errors.Is(err, errACMENotFound):
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "The ACME order does not exist.")
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "api.acme.orderNotFound", "The ACME order does not exist.", nil)
 	case errors.Is(err, errACMEDisabled):
-		writeError(w, r, http.StatusConflict, "ACME_ORDER_DISABLED", "The ACME order is disabled; enable it, or run a staging test.")
+		writeKeyedError(w, r, http.StatusConflict, "ACME_ORDER_DISABLED", "api.acme.orderDisabled", "The ACME order is disabled; enable it, or run a staging test.", nil)
 	case errors.Is(err, errACMERunning):
-		writeError(w, r, http.StatusConflict, "ACME_ORDER_RUNNING", "The ACME order is already running.")
+		writeKeyedError(w, r, http.StatusConflict, "ACME_ORDER_RUNNING", "api.acme.orderRunning", "The ACME order is already running.", nil)
 	case errors.As(err, &notReady):
-		writeError(w, r, http.StatusConflict, "ACME_ORDER_NOT_READY", notReady.reason)
+		notReady.failure.write(w, r)
 	default:
 		writeConfigurationError(w, r, err)
 	}
