@@ -142,7 +142,7 @@ function hasUnresolvedSecrets(conn: IPsecConnection, certsById: Map<string, PKIC
 
 function formatDurationSec(seconds: number | undefined): string {
   if (seconds === undefined || seconds < 0) return '—';
-  if (seconds < 60) return `${Math.round(seconds)}s`;
+  if (seconds < 60) return t('ipsec.card.seconds', { seconds: Math.round(seconds) });
   return duration(seconds);
 }
 
