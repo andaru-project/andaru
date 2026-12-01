@@ -106,3 +106,22 @@ it('ignores a 401 to a request sent before the latest sign-in, or with another t
   await expect(current).rejects.toThrow('HTTP 401');
   expect(onUnauthorized).toHaveBeenCalledTimes(1);
 });
+
+it('shows VLAN flow findings and errors in the locale, from their catalog keys', async () => {
+  const finding = { kind: 'dead_end', severity: 'warn', vlans: [10], edge_id: 'e', device_id: 'a', link: 'lan1', peer_id: 'b', peer_link: 'port2', stranded: [] };
+  fetchRoutes({
+    '/api/v1/vlans/flow': {
+      generated_at: '2026-12-01T00:00:00Z',
+      vlans: [],
+      findings: [
+        { ...finding, message: 'stale English', key: 'netplane.vlanflow.deadEnd', params: { vlan: 10, mode: 'tagged', device: 'sw1', link: 'lan1', peer: 'sw2', peerLink: 'port2' } },
+        { ...finding, message: 'English without a key' },
+      ],
+    },
+    '/api/v1/devices/': jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'stale English', key: 'netplane.api.deviceNotFound', params: { id: 'sw9' } } }),
+  });
+
+  const flow = await api.getVLANFlow();
+  expect(flow.findings.map((f) => f.message)).toEqual(['VLAN 10 is tagged on sw1:lan1 but missing on sw2:port2', 'English without a key']);
+  await expect(api.getDevice('sw9')).rejects.toThrow('device "sw9" not found');
+});

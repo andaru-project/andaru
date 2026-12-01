@@ -131,12 +131,12 @@ func (r *renderer) ipsec() {
 		}
 		path := fmt.Sprintf("/vpn/ipsec/%d", i)
 		if c.xfrm() && r.taken(c.Ifname, "xfrm") {
-			r.find("error", "NAME_COLLISION", path+"/ifname", "Another device already has the interface name "+c.Ifname+".")
+			r.find("error", "NAME_COLLISION", path+"/ifname", "render.devices.ifnameTaken", "Another device already has the interface name "+c.Ifname+".", map[string]any{"name": c.Ifname})
 			continue
 		}
 		if c.LocalSegment != "" {
 			if s, ok := r.segmentByID(c.LocalSegment); !ok || !r.usable[s.Link] {
-				r.find("error", "DEPENDENCY_UNAVAILABLE", path+"/localSegment", "Local segment "+c.LocalSegment+" is unavailable; enable its link or clear localSegment.")
+				r.find("error", "DEPENDENCY_UNAVAILABLE", path+"/localSegment", "render.ipsec.localSegmentUnavailable", "Local segment "+c.LocalSegment+" is unavailable; enable its link or clear localSegment.", map[string]any{"segment": c.LocalSegment})
 			}
 		}
 		if c.xfrm() {
@@ -221,7 +221,7 @@ func (r *renderer) ipsec() {
 			secret = true
 			value, ok := r.in.Secrets[ref.Secret]
 			if !ok || ref.Unresolved {
-				r.find("error", "SECRET_UNAVAILABLE", path+field, "Secret "+ref.Secret+" is not available; set it before applying.")
+				r.find("error", "SECRET_UNAVAILABLE", path+field, "render.secrets.unavailable", "Secret "+ref.Secret+" is not available; set it before applying.", map[string]any{"secret": ref.Secret})
 			}
 			// Base64, so no secret can end its value or open a section.
 			lines := append(ids, "secret = 0s"+base64.StdEncoding.EncodeToString([]byte(value)))
@@ -292,7 +292,7 @@ func (r *renderer) ipsecCertificate(id, path string, done map[string]bool) strin
 	done[file] = true
 	i := slices.IndexFunc(r.d.PKI.Certificates, func(c certificate) bool { return c.ID == id })
 	if i < 0 {
-		r.find("error", "CERTIFICATE_UNAVAILABLE", path+"/auth/localCertId", "Certificate "+id+" does not exist.")
+		r.find("error", "CERTIFICATE_UNAVAILABLE", path+"/auth/localCertId", "render.certificates.notFound", "Certificate "+id+" does not exist.", map[string]any{"id": id})
 		return file
 	}
 	c := r.d.PKI.Certificates[i]
@@ -302,7 +302,7 @@ func (r *renderer) ipsecCertificate(id, path string, done map[string]bool) strin
 	}
 	key, ok := r.in.CertificateKeys[id]
 	if !ok {
-		r.find("error", "SECRET_UNAVAILABLE", path+"/auth/localCertId", "The private key of certificate "+id+" is not available; set it before applying.")
+		r.find("error", "SECRET_UNAVAILABLE", path+"/auth/localCertId", "render.certificates.keyUnavailable", "The private key of certificate "+id+" is not available; set it before applying.", map[string]any{"id": id})
 	}
 	r.result.Files = append(r.result.Files, File{Path: IPsecDir + "private/" + id + ".key", Mode: "0400", Secret: true,
 		Content: redacted + "\n", real: strings.TrimRight(key, "\n") + "\n", Sources: []string{"/pki"}})
@@ -318,7 +318,7 @@ func (r *renderer) ipsecCA(id, path string, done map[string]bool) string {
 	done[file] = true
 	i := slices.IndexFunc(r.d.PKI.CAs, func(c certificate) bool { return c.ID == id })
 	if i < 0 {
-		r.find("error", "CERTIFICATE_UNAVAILABLE", path+"/auth/caId", "Certificate authority "+id+" does not exist.")
+		r.find("error", "CERTIFICATE_UNAVAILABLE", path+"/auth/caId", "render.certificates.caNotFound", "Certificate authority "+id+" does not exist.", map[string]any{"id": id})
 		return file
 	}
 	r.file(file, "0644", strings.TrimRight(r.d.PKI.CAs[i].CertPEM, "\n")+"\n", []string{"/pki"})

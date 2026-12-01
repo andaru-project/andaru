@@ -89,13 +89,13 @@ func (r *renderer) servedV6(id string) (string, netip.Prefix, string, bool) {
 func (r *renderer) services() {
 	d := r.d
 	if len(d.DHCP) > 0 && (!r.in.Facts.KeaTool || r.in.Facts.KeaHooks == "") {
-		r.find("error", "TOOL_MISSING", "/dhcp", "The DHCP server is not installed; install the kea and kea-hooks packages.")
+		r.find("error", "TOOL_MISSING", "/dhcp", "render.services.keaMissing", "The DHCP server is not installed; install the kea and kea-hooks packages.", nil)
 	}
 	if d.DNS != nil && !r.in.Facts.UnboundTool {
-		r.find("error", "TOOL_MISSING", "/dns", "The DNS service is not installed; install the unbound package.")
+		r.find("error", "TOOL_MISSING", "/dns", "render.services.unboundMissing", "The DNS service is not installed; install the unbound package.", nil)
 	}
 	if d.DNS != nil && !r.in.Facts.ResolvedInCharge {
-		r.find("warning", "DNS_NOT_APPLIED", "/dns", "This host's /etc/resolv.conf is not managed by systemd-resolved, so the host itself does not use the DNS service; the LAN does.")
+		r.find("warning", "DNS_NOT_APPLIED", "/dns", "render.services.dnsNotApplied", "This host's /etc/resolv.conf is not managed by systemd-resolved, so the host itself does not use the DNS service; the LAN does.", nil)
 	}
 	dnsServes := func(segment string) bool { return d.DNS != nil && slices.Contains(d.DNS.Segments, segment) }
 	register := d.DNS != nil && (d.DNS.RegisterLeases == nil || *d.DNS.RegisterLeases)
@@ -115,7 +115,7 @@ func (r *renderer) services() {
 			servers = []string{own.Addr().String()}
 		}
 		if len(servers) == 0 {
-			r.find("warning", "DHCP_WITHOUT_DNS", fmt.Sprintf("/dhcp/%d/dnsServers", i), "Clients get no DNS server: the DNS service does not serve this segment and none is listed.")
+			r.find("warning", "DHCP_WITHOUT_DNS", fmt.Sprintf("/dhcp/%d/dnsServers", i), "render.services.dhcpWithoutDns", "Clients get no DNS server: the DNS service does not serve this segment and none is listed.", nil)
 		}
 		options := []map[string]any{{"name": "routers", "data": cmp.Or(e.Gateway, own.Addr().String())}}
 		if len(servers) > 0 {
@@ -325,7 +325,7 @@ func (r *renderer) delegatedFit() {
 		base, seen := current(uplink)
 		n, _ := strconv.ParseUint(subnetHex, 16, 16)
 		if _, fits := delegation.Place(base, n, 64); ok && seen && !fits {
-			r.find("warning", "DELEGATED_PREFIX_TOO_SHORT", fmt.Sprintf("/segments/%d/addressing/ipv6/subnetId", i), fmt.Sprintf(msg, base, "subnet ID"))
+			r.find("warning", "DELEGATED_PREFIX_TOO_SHORT", fmt.Sprintf("/segments/%d/addressing/ipv6/subnetId", i), "render.services.delegatedSubnetTooShort", fmt.Sprintf(msg, base, "subnet ID"), map[string]any{"prefix": base.String()})
 		}
 	}
 	for i, e := range r.d.DHCP6 {
@@ -338,9 +338,9 @@ func (r *renderer) delegatedFit() {
 			path := fmt.Sprintf("/dhcp6/%d/prefixDelegation", i)
 			if _, fits := delegation.Place(base, n, pd.Length); !lanFits {
 				// A pool is served only with its segment's subnet.
-				r.find("warning", "DELEGATED_PREFIX_TOO_SHORT", path, fmt.Sprintf("The prefix the WAN currently receives, %s, has no room for its segment's subnet ID, so this delegation pool is not served either until a prefix with room is delegated.", base))
+				r.find("warning", "DELEGATED_PREFIX_TOO_SHORT", path, "render.services.delegatedPoolSegmentTooShort", fmt.Sprintf("The prefix the WAN currently receives, %s, has no room for its segment's subnet ID, so this delegation pool is not served either until a prefix with room is delegated.", base), map[string]any{"prefix": base.String()})
 			} else if !fits {
-				r.find("warning", "DELEGATED_PREFIX_TOO_SHORT", path, fmt.Sprintf(msg, base, "delegation pool"))
+				r.find("warning", "DELEGATED_PREFIX_TOO_SHORT", path, "render.services.delegatedPoolTooShort", fmt.Sprintf(msg, base, "delegation pool"), map[string]any{"prefix": base.String()})
 			}
 		}
 	}
@@ -368,7 +368,7 @@ func (r *renderer) dhcp6(dnsServes func(string) bool, register bool) (names []st
 		return nil
 	}
 	if !r.in.Facts.Kea6Tool || r.in.Facts.KeaHooks == "" {
-		r.find("error", "TOOL_MISSING", "/dhcp6", "The DHCPv6 server is not installed; install the kea and kea-hooks packages.")
+		r.find("error", "TOOL_MISSING", "/dhcp6", "render.services.kea6Missing", "The DHCPv6 server is not installed; install the kea and kea-hooks packages.", nil)
 	}
 	var interfaces []string
 	subnets := []map[string]any{}
@@ -385,7 +385,7 @@ func (r *renderer) dhcp6(dnsServes func(string) bool, register bool) (names []st
 		}
 		if len(e.Ranges) > 0 {
 			if mode := r.raMode(e.Segment); mode != "managed" && mode != "assisted" {
-				r.find("warning", "DHCP6_UNANNOUNCED", fmt.Sprintf("/dhcp6/%d", i), "The segment's router advertisements do not tell clients to ask for addresses, so only clients that ask on their own get one; with advertisements disabled, clients also get no default route.")
+				r.find("warning", "DHCP6_UNANNOUNCED", fmt.Sprintf("/dhcp6/%d", i), "render.services.dhcp6Unannounced", "The segment's router advertisements do not tell clients to ask for addresses, so only clients that ask on their own get one; with advertisements disabled, clients also get no default route.", nil)
 			}
 		}
 		interfaces = append(interfaces, name)
