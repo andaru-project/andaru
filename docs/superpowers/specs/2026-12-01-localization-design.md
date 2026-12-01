@@ -10,11 +10,13 @@ manifest (#311). This design covers the rest:
 2. Andaru's web UI;
 3. the messages the engine sends to the UI: validation errors, preview findings, refusals.
 
-Only English ships at first. The point is that adding a language means adding catalogs, with no code changes.
+The localization layer ships now, with English its only language (owner, 2026-12-01). Adding a language then means
+adding catalogs, with no code changes.
 
 ## Locale
 
-- **Which locale:** the account's language, a new account setting. Until one is set, the browser's
+- **Which locale:** the account's language, a `language` field in its existing preferences (`GET` and
+  `PUT /api/v1/preferences`, the document the client owns; owner, 2026-12-01). Until one is set, the browser's
   `navigator.languages`, matched against the locales Andaru ships, falling back to `en`.
 - **Where it applies:** the web UI resolves every text itself, its own and the engine's, so the engine stays
   locale-free. Add-on texts are the exception. The engine serves them already resolved, so it needs the locale for them:
@@ -73,10 +75,11 @@ without a key falls back to its English `message`, so the UI keeps working while
 1. **Script messages.** The contract, the engine's resolution and HAProxy's scripts. This is small and closes the
    add-ons.
 2. **The web UI's own strings,** by screen. The ESLint guard is on from the first PR, for the screens already moved.
-3. **Engine codes,** by package. Then the `Accept-Language` resolution of add-on texts, and the account's language
-   setting with a picker.
+3. **Engine codes,** by package. Then the `Accept-Language` resolution of add-on texts, and the language picker, which
+   offers the shipped locales: `en` alone for now.
 
-## Open questions
+## Decisions
 
-- **The account's language:** a field in the existing preferences, or its own setting?
-- **Translations:** shipping only `en` until a translator offers more is assumed here.
+- **The account's language** is a field of its existing preferences (owner, 2026-12-01).
+- **Only `en` ships** for now, but the layer ships whole: every text goes through it, so a translation is a catalog to
+  add (owner, 2026-12-01).
