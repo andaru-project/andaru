@@ -89,6 +89,16 @@ func TestLoadCatalogI18n(t *testing.T) {
 		}
 	})
 
+	t.Run("translated reason reads as another", func(t *testing.T) {
+		dir := t.TempDir()
+		twice := strings.Replace(validTailscaleManifest, `"Creates the tailscale0 interface."]`, `"Creates the tailscale0 interface.", {"i18n": "reason"}]`, 1)
+		writeFile(t, filepath.Join(dir, "tailscale", "manifest.json"), twice)
+		writeFile(t, filepath.Join(dir, "tailscale", "i18n", "en.json"), `{"perm.configure": "C", "reason": "Creates the tailscale0 interface."}`)
+		if _, err := LoadCatalog(dir); err == nil || !strings.Contains(err.Error(), "twice") {
+			t.Fatalf("err = %v, want the repeated reason refused", err)
+		}
+	})
+
 	t.Run("translated reason resolves to English", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, filepath.Join(dir, "tailscale", "manifest.json"), i18nReason)
