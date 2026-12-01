@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { formatAddressRef, isAddressLiteral } from '../aliasLiteral';
 import { ApiError, reportError, saveFailure, type ApiClient } from '../api';
+import { t } from '../i18n';
 import type { OneToOneNat, OutboundNat, OutboundNatMode, PortForward, SavedObject, Session, Snapshot } from '../types';
 import { zoneColorMap } from '../zones';
 import { useResource } from '../useResource';
@@ -22,11 +23,7 @@ interface NatScreenProps {
   onSessionLost(): void;
 }
 
-const protocolLabel: Record<PortForward['protocol'], string> = {
-  tcp: 'TCP',
-  udp: 'UDP',
-  'tcp-udp': 'TCP/UDP',
-};
+const protocolLabel = (protocol: PortForward['protocol']) => t(protocol === 'tcp-udp' ? 'common.protocol.tcpUdp' : `common.protocol.${protocol}`);
 
 function orderedEntries<T extends { id: string }>(
   items: Array<SavedObject<T>>,
@@ -65,7 +62,7 @@ function NatOrderToolbar({
             leftSection={<EditMark editing={unlocked} />}
             onClick={onToggleUnlock}
           >
-            {unlocked ? 'Done' : 'Edit order'}
+            {t(unlocked ? 'common.done' : 'nat.editOrder')}
           </Button>
           <Button size="xs" disabled={unlocked} onClick={onAdd}>{addLabel}</Button>
         </Group>
@@ -91,77 +88,77 @@ function PortForwardRow({
 }) {
   const pf = item.value;
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: pf.id, disabled: !unlocked || busy });
-  const title = `port forward ${position}, ${pf.name}`;
+  const title = t('nat.forward.rowTitle', { position, name: pf.name });
 
   return (
     <Table.Tr ref={setNodeRef} className="rule" data-disabled={!pf.enabled || undefined} data-dragging={isDragging || undefined} style={{ transform: CSS.Translate.toString(transform), transition }}>
-      <Table.Td data-label="Position">
+      <Table.Td data-label={t('nat.column.position')}>
         <Group gap="xs" wrap="nowrap">
           {unlocked && (
-            <ActionIcon className="widget-grip" size="lg" variant="subtle" color="gray" id={`grip-${pf.id}`} data-disabled={busy || undefined} ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={`Move ${title}`}>
+            <ActionIcon className="widget-grip" size="lg" variant="subtle" color="gray" id={`grip-${pf.id}`} data-disabled={busy || undefined} ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={t('nat.row.move', { title })}>
               <Grip />
             </ActionIcon>
           )}
           <Text size="sm" className="tabular">{position}</Text>
         </Group>
       </Table.Td>
-      <Table.Td data-label="Enabled">
+      <Table.Td data-label={t('nat.column.enabled')}>
         {canWrite && !unlocked
-          ? <Switch checked={pf.enabled} disabled={busy} onChange={onToggle} aria-label={`Enable ${title}`} />
-          : <Text size="sm">{pf.enabled ? 'on' : 'off'}</Text>}
+          ? <Switch checked={pf.enabled} disabled={busy} onChange={onToggle} aria-label={t('nat.row.enable', { title })} />
+          : <Text size="sm">{t(pf.enabled ? 'common.on' : 'common.off')}</Text>}
       </Table.Td>
-      <Table.Td data-label="Ingress">
+      <Table.Td data-label={t('nat.column.ingress')}>
         <Group gap={6}>
-          {pf.ingressZones.map((id) => <ZoneBadge key={id} name={zones.get(id) ?? 'unknown zone'} color={zoneColors.get(id)} />)}
+          {pf.ingressZones.map((id) => <ZoneBadge key={id} name={zones.get(id) ?? t('common.unknownZone')} color={zoneColors.get(id)} />)}
         </Group>
       </Table.Td>
-      <Table.Td data-label="Match">
+      <Table.Td data-label={t('nat.column.match')}>
         <Stack gap={2}>
           <Group gap={6} wrap="wrap">
-            <Badge size="xs" variant="light" color="gray" className="plain-badge">{protocolLabel[pf.protocol]}</Badge>
+            <Badge size="xs" variant="light" color="gray" className="plain-badge">{protocolLabel(pf.protocol)}</Badge>
             <Text size="sm" ff="monospace">{pf.ports}</Text>
-            {pf.family === 'ipv6' && <Badge size="xs" variant="light" color="teal" className="plain-badge">IPv6</Badge>}
+            {pf.family === 'ipv6' && <Badge size="xs" variant="light" color="teal" className="plain-badge">{t('common.family.ipv6')}</Badge>}
           </Group>
           <Group gap={4} wrap="wrap">
             {pf.from.length > 0 && (
               <Text size="xs" c="dimmed">
-                from {pf.fromNegated ? 'not ' : ''}{pf.from.map((id) => formatAddressRef(id, addresses)).join(', ')}
+                {t(pf.fromNegated ? 'nat.forward.fromNot' : 'nat.forward.from', { sources: pf.from.map((id) => formatAddressRef(id, addresses)).join(', ') })}
               </Text>
             )}
             <Text size="xs" c="dimmed">
-              to {pf.toNegated ? 'not ' : ''}{pf.to.self ? 'this firewall' : formatAddressRef(pf.to.address ?? '', addresses)}
+              {t(pf.toNegated ? 'nat.forward.toNot' : 'nat.forward.to', { destination: pf.to.self ? t('nat.forward.thisFirewall') : formatAddressRef(pf.to.address ?? '', addresses) })}
             </Text>
           </Group>
         </Stack>
       </Table.Td>
-      <Table.Td data-label="Target">
+      <Table.Td data-label={t('nat.column.target')}>
         {pf.noRedirect ? (
-          <Badge size="xs" variant="light" color="gray" className="plain-badge">No redirect</Badge>
+          <Badge size="xs" variant="light" color="gray" className="plain-badge">{t('nat.forward.noRedirect')}</Badge>
         ) : (
           <Stack gap={2}>
             <Group gap={4} wrap="wrap">
               {pf.target?.self
-                ? <Badge size="xs" variant="filled" color="dark" tt="none">This firewall</Badge>
+                ? <Badge size="xs" variant="filled" color="dark" tt="none">{t('common.thisFirewall')}</Badge>
                 : <Address value={pf.target?.address ?? ''} />}
               {pf.targetPort !== undefined && <Text size="xs" ff="monospace">:{pf.targetPort}</Text>}
             </Group>
             <Group gap={4} wrap="wrap">
-              {pf.filterRule === 'auto' && <Badge size="xs" variant="light" color="green" className="plain-badge">Auto rule</Badge>}
-              {pf.reflection && <Badge size="xs" variant="outline" color="gray">Reflection</Badge>}
-              {pf.log && <Badge size="xs" variant="outline" color="gray">Logs</Badge>}
+              {pf.filterRule === 'auto' && <Badge size="xs" variant="light" color="green" className="plain-badge">{t('nat.forward.autoRule')}</Badge>}
+              {pf.reflection && <Badge size="xs" variant="outline" color="gray">{t('nat.reflection')}</Badge>}
+              {pf.log && <Badge size="xs" variant="outline" color="gray">{t('nat.forward.logs')}</Badge>}
             </Group>
           </Stack>
         )}
       </Table.Td>
-      <Table.Td data-label="Name">
+      <Table.Td data-label={t('nat.column.name')}>
         <Text size="sm" fw={600}>{pf.name}</Text>
         {pf.description && <Text size="sm" c="dimmed">{pf.description}</Text>}
       </Table.Td>
       {canWrite && (
         <Table.Td className="rule-actions">
           <Group gap="xs" wrap="nowrap">
-            <Button size="compact-xs" variant="default" disabled={busy || unlocked} aria-label={`Edit ${title}`} onClick={onEdit}>Edit</Button>
-            <Button size="compact-xs" variant="subtle" color="red" disabled={busy || unlocked} aria-label={`Delete ${title}`} onClick={onDelete}>Delete</Button>
+            <Button size="compact-xs" variant="default" disabled={busy || unlocked} aria-label={t('nat.row.edit', { title })} onClick={onEdit}>{t('common.edit')}</Button>
+            <Button size="compact-xs" variant="subtle" color="red" disabled={busy || unlocked} aria-label={t('nat.row.delete', { title })} onClick={onDelete}>{t('common.delete')}</Button>
           </Group>
         </Table.Td>
       )}
@@ -186,66 +183,66 @@ function OneToOneRow({
 }) {
   const entry = item.value;
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: entry.id, disabled: !unlocked || busy });
-  const title = `1:1 entry ${position}, ${entry.name}`;
+  const title = t('nat.oneToOne.rowTitle', { position, name: entry.name });
 
   return (
     <Table.Tr ref={setNodeRef} className="rule" data-disabled={!entry.enabled || undefined} data-dragging={isDragging || undefined} style={{ transform: CSS.Translate.toString(transform), transition }}>
-      <Table.Td data-label="Position">
+      <Table.Td data-label={t('nat.column.position')}>
         <Group gap="xs" wrap="nowrap">
           {unlocked && (
-            <ActionIcon className="widget-grip" size="lg" variant="subtle" color="gray" id={`grip-${entry.id}`} data-disabled={busy || undefined} ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={`Move ${title}`}>
+            <ActionIcon className="widget-grip" size="lg" variant="subtle" color="gray" id={`grip-${entry.id}`} data-disabled={busy || undefined} ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={t('nat.row.move', { title })}>
               <Grip />
             </ActionIcon>
           )}
           <Text size="sm" className="tabular">{position}</Text>
         </Group>
       </Table.Td>
-      <Table.Td data-label="Enabled">
+      <Table.Td data-label={t('nat.column.enabled')}>
         {canWrite && !unlocked
-          ? <Switch checked={entry.enabled} disabled={busy} onChange={onToggle} aria-label={`Enable ${title}`} />
-          : <Text size="sm">{entry.enabled ? 'on' : 'off'}</Text>}
+          ? <Switch checked={entry.enabled} disabled={busy} onChange={onToggle} aria-label={t('nat.row.enable', { title })} />
+          : <Text size="sm">{t(entry.enabled ? 'common.on' : 'common.off')}</Text>}
       </Table.Td>
-      <Table.Td data-label="Zone">
-        <ZoneBadge name={zones.get(entry.zone) ?? 'unknown zone'} color={zoneColors.get(entry.zone)} />
+      <Table.Td data-label={t('nat.column.zone')}>
+        <ZoneBadge name={zones.get(entry.zone) ?? t('common.unknownZone')} color={zoneColors.get(entry.zone)} />
       </Table.Td>
-      <Table.Td data-label="External">
+      <Table.Td data-label={t('nat.column.external')}>
         {entry.noBinat
-          ? <Badge size="xs" variant="light" color="gray" className="plain-badge">No 1:1</Badge>
+          ? <Badge size="xs" variant="light" color="gray" className="plain-badge">{t('nat.oneToOne.noBinat')}</Badge>
           : <Address value={entry.external ?? ''} />}
       </Table.Td>
-      <Table.Td data-label="Internal">
+      <Table.Td data-label={t('nat.column.internal')}>
         <Address value={entry.internal} />
       </Table.Td>
-      <Table.Td data-label="Destination">
+      <Table.Td data-label={t('nat.column.destination')}>
         <Group gap={4} wrap="wrap">
           {entry.noBinat || entry.destination.length === 0 ? (
-            <Text size="sm" c="dimmed">any</Text>
+            <Text size="sm" c="dimmed">{t('nat.oneToOne.anyDestination')}</Text>
           ) : (
             <>
-              {entry.destinationNegated && <Text size="sm" fw={600}>not</Text>}
+              {entry.destinationNegated && <Text size="sm" fw={600}>{t('common.not')}</Text>}
               {entry.destination.map((id, idx) => {
                 const aliasName = addresses.get(id);
                 const literal = !aliasName && isAddressLiteral(id);
                 return (
                   <Badge key={`${id}-${idx}`} className={literal ? undefined : 'alias'} ff={literal ? 'monospace' : undefined} variant="default" tt="none">
-                    {aliasName ?? (literal ? id : 'unknown alias')}
+                    {aliasName ?? (literal ? id : t('aliases.unknown'))}
                   </Badge>
                 );
               })}
             </>
           )}
-          {entry.reflection && <Badge size="xs" variant="outline" color="gray">Reflection</Badge>}
+          {entry.reflection && <Badge size="xs" variant="outline" color="gray">{t('nat.reflection')}</Badge>}
         </Group>
       </Table.Td>
-      <Table.Td data-label="Name">
+      <Table.Td data-label={t('nat.column.name')}>
         <Text size="sm" fw={600}>{entry.name}</Text>
         {entry.description && <Text size="sm" c="dimmed">{entry.description}</Text>}
       </Table.Td>
       {canWrite && (
         <Table.Td className="rule-actions">
           <Group gap="xs" wrap="nowrap">
-            <Button size="compact-xs" variant="default" disabled={busy || unlocked} aria-label={`Edit ${title}`} onClick={onEdit}>Edit</Button>
-            <Button size="compact-xs" variant="subtle" color="red" disabled={busy || unlocked} aria-label={`Delete ${title}`} onClick={onDelete}>Delete</Button>
+            <Button size="compact-xs" variant="default" disabled={busy || unlocked} aria-label={t('nat.row.edit', { title })} onClick={onEdit}>{t('common.edit')}</Button>
+            <Button size="compact-xs" variant="subtle" color="red" disabled={busy || unlocked} aria-label={t('nat.row.delete', { title })} onClick={onDelete}>{t('common.delete')}</Button>
           </Group>
         </Table.Td>
       )}
@@ -312,7 +309,7 @@ export function NatScreen({ api, session, onSaved, onSessionLost }: NatScreenPro
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
-  async function change(send: () => Promise<unknown>, conflictNoun: string) {
+  async function change(send: () => Promise<unknown>, conflict: 'portForwards' | 'oneToOne') {
     if (busy) return;
     setBusy(true);
     setError('');
@@ -321,7 +318,7 @@ export function NatScreen({ api, session, onSaved, onSessionLost }: NatScreenPro
       onSaved();
     } catch (requestError) {
       if (requestError instanceof ApiError && requestError.status === 412) {
-        setError(`The ${conflictNoun} changed elsewhere. The list now shows what is saved; nothing of this change was.`);
+        setError(t(`nat.conflict.${conflict}`));
       } else {
         reportError(requestError, onSessionLost, setError);
       }
@@ -349,7 +346,7 @@ export function NatScreen({ api, session, onSaved, onSessionLost }: NatScreenPro
       await resource.reload();
     } catch (requestError) {
       if (requestError instanceof ApiError && requestError.status === 401) return onSessionLost();
-      if (mounted.current) setError(saveFailure(requestError, new Map(), 'outbound NAT setting'));
+      if (mounted.current) setError(saveFailure(requestError, new Map(), t('nat.outbound.noun')));
       if (requestError instanceof ApiError && requestError.status === 412) {
         await resource.reload();
       }
@@ -370,15 +367,15 @@ export function NatScreen({ api, session, onSaved, onSessionLost }: NatScreenPro
     <Stack>
       <Group justify="space-between" align="flex-end">
         <div>
-          <Title order={2}>NAT</Title>
-          <Text c="dimmed">Port forwards, 1:1 address mappings, and outbound masquerade.</Text>
+          <Title order={2}>{t('nat.title')}</Title>
+          <Text c="dimmed">{t('nat.intro')}</Text>
         </div>
-        <Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>Refresh</Button>
+        <Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>{t('common.refresh')}</Button>
       </Group>
 
-      {error && <Alert color="red" role="alert" title="NAT was not changed" withCloseButton onClose={() => setError('')}>{error}</Alert>}
+      {error && <Alert color="red" role="alert" title={t('nat.notChanged')} withCloseButton onClose={() => setError('')}>{error}</Alert>}
 
-      <Loaded resource={resource} what="NAT settings">
+      <Loaded resource={resource} what={t('nat.what')}>
         {({ forwards, oneToOne, outbound, snapshot }) => {
           const zones = new Map(snapshot.value.zones.map((z) => [z.id, z.name]));
           const zoneColors = zoneColorMap(snapshot.value.zones);
@@ -403,11 +400,11 @@ export function NatScreen({ api, session, onSaved, onSessionLost }: NatScreenPro
               const pf = item.value;
               const text = [
                 pf.name, pf.description ?? '', pf.protocol, pf.ports, pf.family ?? 'ipv4',
-                pf.target?.address ?? (pf.target?.self ? 'this firewall' : ''),
+                pf.target?.address ?? (pf.target?.self ? t('nat.forward.thisFirewall') : ''),
                 pf.targetPort !== undefined ? String(pf.targetPort) : '',
                 ...pf.ingressZones.map((id) => zones.get(id) ?? ''),
                 ...pf.from.map((id) => formatAddressRef(id, addresses, '')),
-                pf.to.address ? formatAddressRef(pf.to.address, addresses, '') : 'this firewall',
+                pf.to.address ? formatAddressRef(pf.to.address, addresses, '') : t('nat.forward.thisFirewall'),
               ].join(' ').toLowerCase();
               return words.every((w) => text.includes(w));
             });
@@ -431,28 +428,28 @@ export function NatScreen({ api, session, onSaved, onSessionLost }: NatScreenPro
             });
 
           const makeAnnouncements = (order: string[], titleOf: (id: UniqueIdentifier) => string): Announcements => {
-            const place = (id: UniqueIdentifier) => `position ${order.indexOf(String(id)) + 1} of ${order.length}`;
+            const place = (id: UniqueIdentifier) => t('common.drag.place', { position: order.indexOf(String(id)) + 1, total: order.length });
             return {
-              onDragStart: ({ active }) => `Picked up ${titleOf(active.id)}, at ${place(active.id)}.`,
-              onDragOver: ({ active, over }) => (over ? `${titleOf(active.id)} is at ${place(over.id)}.` : undefined),
-              onDragEnd: ({ active, over }) => (over ? `Dropped ${titleOf(active.id)} at ${place(over.id)}.` : `${titleOf(active.id)} was put back.`),
-              onDragCancel: ({ active }) => `${titleOf(active.id)} was put back at ${place(active.id)}.`,
+              onDragStart: ({ active }) => t('common.drag.start', { item: titleOf(active.id), place: place(active.id) }),
+              onDragOver: ({ active, over }) => (over ? t('common.drag.over', { item: titleOf(active.id), place: place(over.id) }) : undefined),
+              onDragEnd: ({ active, over }) => (over ? t('common.drag.end', { item: titleOf(active.id), place: place(over.id) }) : t('common.drag.putBack', { item: titleOf(active.id) })),
+              onDragCancel: ({ active }) => t('common.drag.cancel', { item: titleOf(active.id), place: place(active.id) }),
             };
           };
-          const instructions = { draggable: 'To move an entry, press Space or Enter on its grip, move with the arrow keys, then press Space or Enter to drop it.' };
+          const instructions = { draggable: t('nat.dragInstructions') };
 
           function handleDrop(
             tabKey: 'port-forwards' | 'one-to-one',
             order: string[],
             version: string,
-            noun: string,
+            conflict: 'portForwards' | 'oneToOne',
             saveOrder: (ids: string[], ver: string) => Promise<unknown>,
           ) {
             return ({ active, over }: DragEndEvent) => {
               if (busy || !over || active.id === over.id) return;
               const next = arrayMove(order, order.indexOf(String(active.id)), order.indexOf(String(over.id)));
               setMoved({ tab: tabKey, order: next });
-              void change(() => saveOrder(next, version), noun).then(() => {
+              void change(() => saveOrder(next, version), conflict).then(() => {
                 if (document.activeElement === document.body) document.getElementById(`grip-${active.id}`)?.focus();
               });
             };
@@ -461,52 +458,52 @@ export function NatScreen({ api, session, onSaved, onSessionLost }: NatScreenPro
           return (
             <Stack>
               {!management && (
-                <Alert color="orange" title="No management segment is set">
-                  Without one the packet filter is off, and a configuration that holds rules or NAT is refused when it is applied. The management segment is set with the{' '}
-                  <Anchor component={Link} to="/network/interfaces">interfaces</Anchor>.
+                <Alert color="orange" title={t('common.noManagement.title')}>
+                  {t('common.noManagement.text')}{' '}
+                  <Anchor component={Link} to="/network/interfaces">{t('common.noManagement.link')}</Anchor>{t('common.noManagement.end')}
                 </Alert>
               )}
 
               <Tabs value={tab} onChange={switchTab}>
                 <Tabs.List>
-                  <Tabs.Tab value="port-forwards">Port forwards ({forwards.items.length})</Tabs.Tab>
-                  <Tabs.Tab value="one-to-one">1:1 NAT ({oneToOne.items.length})</Tabs.Tab>
-                  <Tabs.Tab value="outbound">Outbound</Tabs.Tab>
+                  <Tabs.Tab value="port-forwards">{t('nat.tab.portForwards', { count: forwards.items.length })}</Tabs.Tab>
+                  <Tabs.Tab value="one-to-one">{t('nat.tab.oneToOne', { count: oneToOne.items.length })}</Tabs.Tab>
+                  <Tabs.Tab value="outbound">{t('nat.tab.outbound')}</Tabs.Tab>
                 </Tabs.List>
 
                 <Tabs.Panel value="port-forwards" pt="md">
                   <Stack>
                     <NatOrderToolbar
-                      description="Tried from the top: the first matching port forward decides."
+                      description={t('nat.forward.intro')}
                       canWrite={canWrite}
                       unlocked={unlocked}
                       filtered={pfFiltered}
                       count={forwards.items.length}
-                      addLabel="Add port forward"
+                      addLabel={t('nat.forward.add')}
                       onToggleUnlock={() => setUnlocked(!unlocked)}
                       onAdd={() => setEditingForward('new')}
                     />
 
                     {forwards.items.length === 0 ? (
-                      <Alert role="status" title="No port forwards">No port forward is saved.</Alert>
+                      <Alert role="status" title={t('nat.forward.empty.title')}>{t('nat.forward.empty.text')}</Alert>
                     ) : (
                       <>
                         <TextInput
-                          label="Filter port forwards"
-                          placeholder="Name, zone, port, target, or alias"
+                          label={t('nat.forward.filter.label')}
+                          placeholder={t('nat.forward.filter.placeholder')}
                           value={filter}
                           onChange={(e) => { setFilter(e.currentTarget.value); setUnlocked(false); }}
                         />
                         {canWrite && pfFiltered && forwards.items.length > 1 && (
-                          <Text c="dimmed" size="sm">The order is locked while the filter is in use.</Text>
+                          <Text c="dimmed" size="sm">{t('nat.filterLocked')}</Text>
                         )}
-                        {unlocked && <Text c="dimmed" size="sm">Drag an entry by its grip to move it. Choose Done to edit entries again.</Text>}
+                        {unlocked && <Text c="dimmed" size="sm">{t('nat.dragHint')}</Text>}
                         <DndContext
                           sensors={sensors}
                           collisionDetection={closestCenter}
-                          onDragEnd={handleDrop('port-forwards', pfOrder, forwards.version, 'port forwards', (ids, ver) => api.orderPortForwards(ids, ver))}
+                          onDragEnd={handleDrop('port-forwards', pfOrder, forwards.version, 'portForwards', (ids, ver) => api.orderPortForwards(ids, ver))}
                           accessibility={{
-                            announcements: makeAnnouncements(pfOrder, (id) => pfById.get(String(id))?.value.name ?? 'the port forward'),
+                            announcements: makeAnnouncements(pfOrder, (id) => pfById.get(String(id))?.value.name ?? t('nat.forward.thePortForward')),
                             screenReaderInstructions: instructions,
                           }}
                         >
@@ -516,12 +513,12 @@ export function NatScreen({ api, session, onSaved, onSessionLost }: NatScreenPro
                                 <Table.Thead>
                                   <Table.Tr>
                                     <Table.Th>#</Table.Th>
-                                    <Table.Th>On</Table.Th>
-                                    <Table.Th>Ingress</Table.Th>
-                                    <Table.Th>Match</Table.Th>
-                                    <Table.Th>Target</Table.Th>
-                                    <Table.Th>Name</Table.Th>
-                                    {canWrite && <Table.Th><VisuallyHidden>Actions</VisuallyHidden></Table.Th>}
+                                    <Table.Th>{t('nat.column.on')}</Table.Th>
+                                    <Table.Th>{t('nat.column.ingress')}</Table.Th>
+                                    <Table.Th>{t('nat.column.match')}</Table.Th>
+                                    <Table.Th>{t('nat.column.target')}</Table.Th>
+                                    <Table.Th>{t('nat.column.name')}</Table.Th>
+                                    {canWrite && <Table.Th><VisuallyHidden>{t('common.actions')}</VisuallyHidden></Table.Th>}
                                   </Table.Tr>
                                 </Table.Thead>
                                 <Table.Tbody>
@@ -539,7 +536,7 @@ export function NatScreen({ api, session, onSaved, onSessionLost }: NatScreenPro
                                       onToggle={() => {
                                         const { id: _id, ...rest } = item.value;
                                         void _id;
-                                        void change(() => api.savePortForward({ ...rest, enabled: !item.value.enabled }, item), 'port forwards');
+                                        void change(() => api.savePortForward({ ...rest, enabled: !item.value.enabled }, item), 'portForwards');
                                       }}
                                       onEdit={() => setEditingForward(item)}
                                       onDelete={() => setDeleting({ kind: 'port-forward', item, position })}
@@ -550,7 +547,7 @@ export function NatScreen({ api, session, onSaved, onSessionLost }: NatScreenPro
                             </ScrollArea>
                           </SortableContext>
                         </DndContext>
-                        {pfShown.length === 0 && <Text c="dimmed" size="sm">No port forward matches the filter.</Text>}
+                        {pfShown.length === 0 && <Text c="dimmed" size="sm">{t('nat.forward.filter.noMatch')}</Text>}
                       </>
                     )}
                   </Stack>
@@ -559,36 +556,36 @@ export function NatScreen({ api, session, onSaved, onSessionLost }: NatScreenPro
                 <Tabs.Panel value="one-to-one" pt="md">
                   <Stack>
                     <NatOrderToolbar
-                      description="Maps an external IPv4 address or prefix to an internal one in both directions, evaluated from the top."
+                      description={t('nat.oneToOne.intro')}
                       canWrite={canWrite}
                       unlocked={unlocked}
                       filtered={o2oFiltered}
                       count={oneToOne.items.length}
-                      addLabel="Add 1:1 entry"
+                      addLabel={t('nat.oneToOne.add')}
                       onToggleUnlock={() => setUnlocked(!unlocked)}
                       onAdd={() => setEditingOneToOne('new')}
                     />
 
                     {oneToOne.items.length === 0 ? (
-                      <Alert role="status" title="No 1:1 NAT entries">No 1:1 NAT mapping is saved.</Alert>
+                      <Alert role="status" title={t('nat.oneToOne.empty.title')}>{t('nat.oneToOne.empty.text')}</Alert>
                     ) : (
                       <>
                         <TextInput
-                          label="Filter 1:1 NAT"
-                          placeholder="Name, zone, external, internal, or alias"
+                          label={t('nat.oneToOne.filter.label')}
+                          placeholder={t('nat.oneToOne.filter.placeholder')}
                           value={filter}
                           onChange={(e) => { setFilter(e.currentTarget.value); setUnlocked(false); }}
                         />
                         {canWrite && o2oFiltered && oneToOne.items.length > 1 && (
-                          <Text c="dimmed" size="sm">The order is locked while the filter is in use.</Text>
+                          <Text c="dimmed" size="sm">{t('nat.filterLocked')}</Text>
                         )}
-                        {unlocked && <Text c="dimmed" size="sm">Drag an entry by its grip to move it. Choose Done to edit entries again.</Text>}
+                        {unlocked && <Text c="dimmed" size="sm">{t('nat.dragHint')}</Text>}
                         <DndContext
                           sensors={sensors}
                           collisionDetection={closestCenter}
-                          onDragEnd={handleDrop('one-to-one', o2oOrder, oneToOne.version, '1:1 NAT entries', (ids, ver) => api.orderOneToOneNats(ids, ver))}
+                          onDragEnd={handleDrop('one-to-one', o2oOrder, oneToOne.version, 'oneToOne', (ids, ver) => api.orderOneToOneNats(ids, ver))}
                           accessibility={{
-                            announcements: makeAnnouncements(o2oOrder, (id) => o2oById.get(String(id))?.value.name ?? 'the 1:1 entry'),
+                            announcements: makeAnnouncements(o2oOrder, (id) => o2oById.get(String(id))?.value.name ?? t('nat.oneToOne.theEntry')),
                             screenReaderInstructions: instructions,
                           }}
                         >
@@ -598,13 +595,13 @@ export function NatScreen({ api, session, onSaved, onSessionLost }: NatScreenPro
                                 <Table.Thead>
                                   <Table.Tr>
                                     <Table.Th>#</Table.Th>
-                                    <Table.Th>On</Table.Th>
-                                    <Table.Th>Zone</Table.Th>
-                                    <Table.Th>External</Table.Th>
-                                    <Table.Th>Internal</Table.Th>
-                                    <Table.Th>Destination</Table.Th>
-                                    <Table.Th>Name</Table.Th>
-                                    {canWrite && <Table.Th><VisuallyHidden>Actions</VisuallyHidden></Table.Th>}
+                                    <Table.Th>{t('nat.column.on')}</Table.Th>
+                                    <Table.Th>{t('nat.column.zone')}</Table.Th>
+                                    <Table.Th>{t('nat.column.external')}</Table.Th>
+                                    <Table.Th>{t('nat.column.internal')}</Table.Th>
+                                    <Table.Th>{t('nat.column.destination')}</Table.Th>
+                                    <Table.Th>{t('nat.column.name')}</Table.Th>
+                                    {canWrite && <Table.Th><VisuallyHidden>{t('common.actions')}</VisuallyHidden></Table.Th>}
                                   </Table.Tr>
                                 </Table.Thead>
                                 <Table.Tbody>
@@ -622,7 +619,7 @@ export function NatScreen({ api, session, onSaved, onSessionLost }: NatScreenPro
                                       onToggle={() => {
                                         const { id: _id, ...rest } = item.value;
                                         void _id;
-                                        void change(() => api.saveOneToOneNat({ ...rest, enabled: !item.value.enabled }, item), '1:1 NAT entries');
+                                        void change(() => api.saveOneToOneNat({ ...rest, enabled: !item.value.enabled }, item), 'oneToOne');
                                       }}
                                       onEdit={() => setEditingOneToOne(item)}
                                       onDelete={() => setDeleting({ kind: 'one-to-one', item, position })}
@@ -633,7 +630,7 @@ export function NatScreen({ api, session, onSaved, onSessionLost }: NatScreenPro
                             </ScrollArea>
                           </SortableContext>
                         </DndContext>
-                        {o2oShown.length === 0 && <Text c="dimmed" size="sm">No 1:1 NAT entry matches the filter.</Text>}
+                        {o2oShown.length === 0 && <Text c="dimmed" size="sm">{t('nat.oneToOne.filter.noMatch')}</Text>}
                       </>
                     )}
                   </Stack>
@@ -643,18 +640,18 @@ export function NatScreen({ api, session, onSaved, onSessionLost }: NatScreenPro
                   <Paper withBorder p="md" radius="sm">
                     <Stack gap="sm" align="flex-start">
                       <div>
-                        <Text fw={600}>Outbound IPv4 NAT</Text>
+                        <Text fw={600}>{t('nat.outbound.title')}</Text>
                         <Text size="sm" c="dimmed">
-                          Automatic masquerade translates forwarded IPv4 traffic leaving uplink interfaces to each uplink&apos;s address. Any matching 1:1 NAT mapping runs first.
+                          {t('nat.outbound.intro')}
                         </Text>
                       </div>
                       {outboundRemoteChanged && (
-                        <Alert color="yellow" role="status" title="Outbound NAT changed elsewhere">
-                          A newer saved outbound NAT setting was loaded. Click Reset to load the latest version before saving.
+                        <Alert color="yellow" role="status" title={t('nat.outbound.changed.title')}>
+                          {t('nat.outbound.changed.text')}
                         </Alert>
                       )}
                       <SegmentedControl
-                        aria-label="Outbound NAT mode"
+                        aria-label={t('nat.outbound.mode')}
                         disabled={!canWrite || busy}
                         value={outboundMode}
                         onChange={(value) => {
@@ -665,8 +662,8 @@ export function NatScreen({ api, session, onSaved, onSessionLost }: NatScreenPro
                           if (!dirty) setOutboundBaseVersion(outboundServerVersion);
                         }}
                         data={[
-                          { value: 'automatic', label: 'Automatic masquerade' },
-                          { value: 'none', label: 'Disabled (none)' },
+                          { value: 'automatic', label: t('nat.outbound.automatic') },
+                          { value: 'none', label: t('nat.outbound.none') },
                         ]}
                       />
                       {canWrite && (
@@ -676,7 +673,7 @@ export function NatScreen({ api, session, onSaved, onSessionLost }: NatScreenPro
                             disabled={outboundRemoteChanged || (outboundMode === savedOutboundMode && !outboundDirty)}
                             onClick={() => void saveOutbound()}
                           >
-                            Save outbound NAT
+                            {t('nat.outbound.save')}
                           </Button>
                           {outboundDirty && (
                             <Button
@@ -688,7 +685,7 @@ export function NatScreen({ api, session, onSaved, onSessionLost }: NatScreenPro
                                 setOutboundDirty(false);
                               }}
                             >
-                              Reset
+                              {t('nat.outbound.reset')}
                             </Button>
                           )}
                         </Group>
@@ -742,15 +739,15 @@ export function NatScreen({ api, session, onSaved, onSessionLost }: NatScreenPro
                 />
               )}
 
-              <Modal opened={deleting !== undefined} onClose={() => setDeleting(undefined)} title={deleting?.kind === 'port-forward' ? 'Delete port forward' : 'Delete 1:1 NAT entry'} centered>
+              <Modal opened={deleting !== undefined} onClose={() => setDeleting(undefined)} title={t(deleting?.kind === 'port-forward' ? 'nat.forward.delete.title' : 'nat.oneToOne.delete.title')} centered>
                 {deleting && (
                   <Stack>
                     <Text size="sm">
-                      Delete {deleting.kind === 'port-forward' ? `port forward ${deleting.position}` : `1:1 NAT entry ${deleting.position}`},{' '}
-                      <strong>{deleting.item.value.name}</strong>? Nothing changes on the box until applied.
+                      {t(deleting.kind === 'port-forward' ? 'nat.forward.delete.before' : 'nat.oneToOne.delete.before', { position: deleting.position })}
+                      <strong>{deleting.item.value.name}</strong>{t('nat.delete.after')}
                     </Text>
                     <Group justify="flex-end" gap="xs">
-                      <Button variant="default" disabled={busy} onClick={() => setDeleting(undefined)}>Cancel</Button>
+                      <Button variant="default" disabled={busy} onClick={() => setDeleting(undefined)}>{t('common.cancel')}</Button>
                       <Button
                         color="red"
                         loading={busy}
@@ -758,13 +755,13 @@ export function NatScreen({ api, session, onSaved, onSessionLost }: NatScreenPro
                           const target = deleting;
                           setDeleting(undefined);
                           if (target.kind === 'port-forward') {
-                            void change(() => api.deletePortForward(target.item.value.id, target.item.version), 'port forwards');
+                            void change(() => api.deletePortForward(target.item.value.id, target.item.version), 'portForwards');
                           } else {
-                            void change(() => api.deleteOneToOneNat(target.item.value.id, target.item.version), '1:1 NAT entries');
+                            void change(() => api.deleteOneToOneNat(target.item.value.id, target.item.version), 'oneToOne');
                           }
                         }}
                       >
-                        Delete
+                        {t('common.delete')}
                       </Button>
                     </Group>
                   </Stack>

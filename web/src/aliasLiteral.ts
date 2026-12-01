@@ -1,4 +1,5 @@
 import { parseIpv6Groups } from './dhcpEdit';
+import { t } from './i18n';
 import { parsePortSpan } from './natEdit';
 import type { AliasKinds } from './types';
 
@@ -208,11 +209,11 @@ export function isAliasLiteral(aliasType: keyof AliasKinds, value: string): bool
   return aliasType === 'addresses' ? isAddressLiteral(value) : isPortLiteral(value);
 }
 
-export function formatAddressRef(ref: string, names: Map<string, string>, fallback = 'unknown alias'): string {
+export function formatAddressRef(ref: string, names: Map<string, string>, fallback = t('aliases.unknown')): string {
   return names.get(ref) ?? (isAddressLiteral(ref) ? ref : fallback);
 }
 
-export function formatPortRef(ref: string, names: Map<string, string>, fallback = 'unknown alias'): string {
+export function formatPortRef(ref: string, names: Map<string, string>, fallback = t('aliases.unknown')): string {
   return names.get(ref) ?? (isPortLiteral(ref) ? ref : fallback);
 }
 
@@ -225,7 +226,7 @@ function buildPortOption(protocol: 'tcp' | 'udp', ports: string[]): LiteralOptio
   return {
     value,
     optionLabel: `${upper} ${joined}`,
-    hint: isPlural ? `${upper} ports` : `${upper} port`,
+    hint: t(isPlural ? 'aliases.literal.ports' : 'aliases.literal.port', { protocol: upper }),
   };
 }
 
@@ -239,11 +240,10 @@ export function parseAddressLiteral(
   const wantedFamily = options.family === 'ipv4' ? 4 : options.family === 'ipv6' ? 6 : undefined;
   if (wantedFamily !== undefined && parsed.family !== wantedFamily) return [];
   const famLabel = parsed.family === 4 ? 'IPv4' : 'IPv6';
-  const kindLabel = parsed.kind === 'host' ? 'address' : parsed.kind === 'network' ? 'network' : 'range';
   return [{
     value: parsed.canonical,
     optionLabel: parsed.canonical,
-    hint: `${famLabel} ${kindLabel}`,
+    hint: t(`aliases.literal.${parsed.kind}`, { family: famLabel }),
   }];
 }
 
@@ -260,8 +260,8 @@ export function parsePortLiteral(
     const label = lower === 'icmp' ? 'ICMP' : 'ICMPv6';
     return [{
       value: lower,
-      optionLabel: `${label} (any type)`,
-      hint: `${label} protocol`,
+      optionLabel: t('aliases.literal.anyType', { protocol: label }),
+      hint: t('aliases.literal.protocol', { protocol: label }),
     }];
   }
 
@@ -293,7 +293,7 @@ export function parsePortLiteral(
     return [{
       value,
       optionLabel: `${summaryPrefix} ${joined}`,
-      hint: `${summaryPrefix} ${uniqueTypes.length === 1 ? 'type' : 'types'}`,
+      hint: t('aliases.literal.icmpTypes', { protocol: summaryPrefix, count: uniqueTypes.length }),
     }];
   }
 

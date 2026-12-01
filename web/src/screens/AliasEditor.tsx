@@ -11,6 +11,7 @@ import {
   validateAliasRefreshSeconds,
   validateAliasUrl,
 } from '../dynamicAlias';
+import { t } from '../i18n';
 import { isDynamicAddressAlias, type AddressAlias, type AliasKinds, type PortAlias, type SavedObject, type Snapshot } from '../types';
 import { AliasMultiSelect } from './AliasPicker';
 import type { Row } from './AliasesScreen';
@@ -34,27 +35,27 @@ const field = /^\/(name|description|kind|protocol|address|prefix|first|last|memb
 
 function forbiddenDynamicPlacement(id: string, rows: Row[], snapshot?: Snapshot): string | undefined {
   const holder = rows.find((row) => row.item.value.members?.includes(id));
-  if (holder) return `This alias is in the group ${holder.item.value.name}, and a group cannot hold a URL or host-name alias yet.`;
+  if (holder) return t('aliases.editor.placement.group', { group: holder.item.value.name });
   if (snapshot?.value.management?.allowedSources?.includes(id)) {
-    return 'This alias is in the management segment\'s allowed sources, where URL and host-name aliases cannot be used yet.';
+    return t('aliases.editor.placement.management');
   }
   const negatedRule = (snapshot?.value.rules ?? []).find(
     (rule) => (rule.from.not && rule.from.addresses.includes(id)) || (rule.to.not && rule.to.addresses.includes(id)),
   );
   if (negatedRule) {
-    return `This alias is left out of rule ${negatedRule.name}, and URL or host-name aliases cannot be left out yet.`;
+    return t('aliases.editor.placement.rule', { rule: negatedRule.name });
   }
   const negatedForward = (snapshot?.value.nat?.portForwards ?? []).find(
     (fwd) => (fwd.fromNegated && fwd.from?.includes(id)) || (fwd.toNegated && fwd.to?.address === id),
   );
   if (negatedForward) {
-    return `This alias is inverted in port forward ${negatedForward.name}, and URL or host-name aliases cannot be inverted yet.`;
+    return t('aliases.editor.placement.portForward', { name: negatedForward.name });
   }
   const negatedOneToOne = (snapshot?.value.nat?.oneToOne ?? []).find(
     (entry) => entry.destinationNegated && entry.destination?.includes(id),
   );
   if (negatedOneToOne) {
-    return `This alias is inverted in 1:1 NAT ${negatedOneToOne.name}, and URL or host-name aliases cannot be inverted yet.`;
+    return t('aliases.editor.placement.oneToOne', { name: negatedOneToOne.name });
   }
   return undefined;
 }
@@ -66,8 +67,8 @@ export function AliasEditor({ api, editing, rows, snapshot, onClose, onSessionLo
   const savedPort = saved?.kind === 'ports' ? saved.item : undefined;
   const address = savedAddress?.value;
   const port = savedPort?.value;
-  const noun = kind === 'addresses' ? 'address alias' : 'port alias';
-  const title = saved ? `Edit ${noun}: ${saved.item.value.name}` : `Add ${noun}`;
+  const noun = t(`aliases.noun.${kind}`);
+  const title = saved ? t(`aliases.editor.editTitle.${kind}`, { name: saved.item.value.name }) : t(kind === 'addresses' ? 'aliases.addAddresses' : 'aliases.addPorts');
   const [name, setName] = useState(saved?.item.value.name ?? '');
   const [description, setDescription] = useState(saved?.item.value.description ?? '');
   const [what, setWhat] = useState<string>(address?.kind ?? port?.protocol ?? (kind === 'addresses' ? 'host' : 'tcp'));
@@ -136,22 +137,22 @@ export function AliasEditor({ api, editing, rows, snapshot, onClose, onSessionLo
     event.preventDefault();
     setFailure('');
     if (!name.trim()) {
-      setErrors(new Map([['name', 'An alias needs a name.']]));
-      setErrorFocusTick((t) => t + 1);
+      setErrors(new Map([['name', t('aliases.editor.nameRequired')]]));
+      setErrorFocusTick((n) => n + 1);
       return;
     }
     // The engine refuses a name another alias of the kind has, and may blame the other one by its ID.
     if (rows.some((row) => row.kind === kind && row.item.value.id !== saved?.item.value.id && row.item.value.name === name.trim())) {
-      setErrors(new Map([['name', `Another ${noun} has this name.`]]));
-      setErrorFocusTick((t) => t + 1);
+      setErrors(new Map([['name', t(`aliases.editor.nameTaken.${kind}`)]]));
+      setErrorFocusTick((n) => n + 1);
       onRefused();
       return;
     }
     if (saved && what === 'group') {
       const holder = rows.find((row) => row.item.value.members?.includes(saved.item.value.id));
       if (holder) {
-        setErrors(new Map([[kind === 'addresses' ? 'kind' : 'protocol', `This alias is in the group ${holder.item.value.name}, and a group cannot hold a group.`]]));
-        setErrorFocusTick((t) => t + 1);
+        setErrors(new Map([[kind === 'addresses' ? 'kind' : 'protocol', t('aliases.editor.groupInGroup', { group: holder.item.value.name })]]));
+        setErrorFocusTick((n) => n + 1);
         onRefused();
         return;
       }
@@ -160,7 +161,7 @@ export function AliasEditor({ api, editing, rows, snapshot, onClose, onSessionLo
       const placementError = forbiddenDynamicPlacement(saved.item.value.id, rows, snapshot);
       if (placementError) {
         setErrors(new Map([['kind', placementError]]));
-        setErrorFocusTick((t) => t + 1);
+        setErrorFocusTick((n) => n + 1);
         onRefused();
         return;
       }
@@ -178,7 +179,7 @@ export function AliasEditor({ api, editing, rows, snapshot, onClose, onSessionLo
       if (refreshErr) localErrors.set('refreshSeconds', refreshErr);
       if (localErrors.size > 0) {
         setErrors(localErrors);
-        setErrorFocusTick((t) => t + 1);
+        setErrorFocusTick((n) => n + 1);
         return;
       }
     }
@@ -215,7 +216,7 @@ export function AliasEditor({ api, editing, rows, snapshot, onClose, onSessionLo
       if (!open.current) return onAbandoned(saveFailure(error, new Map(), noun));
       const fields = fieldErrors(error, field);
       setErrors(fields);
-      if (fields.size > 0 && !fields.has('')) setErrorFocusTick((t) => t + 1);
+      if (fields.size > 0 && !fields.has('')) setErrorFocusTick((n) => n + 1);
       setFailure(saveFailure(error, fields, noun));
     } finally {
       setBusy(false);
@@ -223,57 +224,57 @@ export function AliasEditor({ api, editing, rows, snapshot, onClose, onSessionLo
   }
 
   return (
-    <Drawer opened onClose={onClose} position="right" size="md" title={title} lockScroll={false} closeButtonProps={{ 'aria-label': 'Close' }}>
+    <Drawer opened onClose={onClose} position="right" size="md" title={title} lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close') }}>
       <form ref={formRef} onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert ref={failureRef} color="red" role="alert" title="The alias was not saved">{failure}</Alert>}
+          {failure && <Alert ref={failureRef} color="red" role="alert" title={t('aliases.editor.notSaved')}>{failure}</Alert>}
           {/* What is sent is what the form held when Save was pressed: nothing is typed over it meanwhile. */}
           <Fieldset variant="unstyled" disabled={busy}>
             <Stack>
-          <TextInput data-autofocus label="Name" maxLength={128} required value={name} error={errors.get('name')} onChange={(event) => { setName(event.currentTarget.value); clearError('name'); }} />
-          <Textarea autosize label="Description" maxLength={4096} minRows={1} maxRows={4} value={description} error={errors.get('description')} onChange={(event) => { setDescription(event.currentTarget.value); clearError('description'); }} />
+          <TextInput data-autofocus label={t('aliases.column.name')} maxLength={128} required value={name} error={errors.get('name')} onChange={(event) => { setName(event.currentTarget.value); clearError('name'); }} />
+          <Textarea autosize label={t('common.description')} maxLength={4096} minRows={1} maxRows={4} value={description} error={errors.get('description')} onChange={(event) => { setDescription(event.currentTarget.value); clearError('description'); }} />
           {kind === 'addresses' ? (
             <>
-              <NativeSelect label="Kind" value={what} error={errors.get('kind')} onChange={(event) => change(event.currentTarget.value)}
+              <NativeSelect label={t('aliases.column.kind')} value={what} error={errors.get('kind')} onChange={(event) => change(event.currentTarget.value)}
                 data={[
-                  { value: 'host', label: 'One address' },
-                  { value: 'network', label: 'A network' },
-                  { value: 'range', label: 'A range of addresses' },
-                  { value: 'group', label: 'A group of address aliases' },
-                  { value: 'url', label: 'A list from a URL' },
-                  { value: 'hostnames', label: 'Host names (DNS)' },
+                  { value: 'host', label: t('aliases.editor.kind.host') },
+                  { value: 'network', label: t('aliases.editor.kind.network') },
+                  { value: 'range', label: t('aliases.editor.kind.range') },
+                  { value: 'group', label: t('aliases.editor.kind.group') },
+                  { value: 'url', label: t('aliases.editor.kind.url') },
+                  { value: 'hostnames', label: t('aliases.editor.kind.hostnames') },
                 ]} />
-              {what === 'host' && <TextInput label="Address" description="IPv4 or IPv6." placeholder="192.168.1.10" value={value} error={errors.get('address')} onChange={(event) => setValue(event.currentTarget.value)} />}
-              {what === 'network' && <TextInput label="Network" description="A prefix with its length." placeholder="192.168.1.0/24" value={value} error={errors.get('prefix')} onChange={(event) => setValue(event.currentTarget.value)} />}
+              {what === 'host' && <TextInput label={t('aliases.editor.address')} description={t('aliases.editor.address.description')} placeholder="192.168.1.10" value={value} error={errors.get('address')} onChange={(event) => setValue(event.currentTarget.value)} />}
+              {what === 'network' && <TextInput label={t('aliases.editor.network')} description={t('aliases.editor.network.description')} placeholder="192.168.1.0/24" value={value} error={errors.get('prefix')} onChange={(event) => setValue(event.currentTarget.value)} />}
               {what === 'range' && (
                 <>
-                  <TextInput label="First address" placeholder="192.168.1.100" value={value} error={errors.get('first')} onChange={(event) => setValue(event.currentTarget.value)} />
-                  <TextInput label="Last address" description="The same family as the first address, and not below it." placeholder="192.168.1.199" value={last} error={errors.get('last')} onChange={(event) => setLast(event.currentTarget.value)} />
+                  <TextInput label={t('aliases.editor.first')} placeholder="192.168.1.100" value={value} error={errors.get('first')} onChange={(event) => setValue(event.currentTarget.value)} />
+                  <TextInput label={t('aliases.editor.last')} description={t('aliases.editor.last.description')} placeholder="192.168.1.199" value={last} error={errors.get('last')} onChange={(event) => setLast(event.currentTarget.value)} />
                 </>
               )}
               {what === 'url' && (
                 <>
                   <TextInput
-                    label="URL"
-                    description="https:// or http:// URL returning IPv4/IPv6 addresses or prefixes, one per line (# comments and blank lines ignored)."
-                    placeholder="https://www.cloudflare.com/ips-v4"
+                    label={t('aliases.editor.url')}
+                    description={t('aliases.editor.url.description')}
+                    placeholder={t('aliases.editor.url.placeholder')}
                     required
                     value={url}
                     error={errors.get('url')}
                     onChange={(event) => { setUrl(event.currentTarget.value); clearError('url'); }}
                   />
                   {isInsecureHttpUrl(url) && (
-                    <Alert color="orange" role="status" title="HTTP is not secure">
-                      Not secure: anyone on the path can change the list, and with it what your rules allow.
+                    <Alert color="orange" role="status" title={t('aliases.editor.insecure.title')}>
+                      {t('aliases.editor.insecure.text')}
                     </Alert>
                   )}
                 </>
               )}
               {what === 'hostnames' && (
                 <TagsInput
-                  label="Host names"
-                  description="1 to 20 distinct host names resolved for A and AAAA records (not IP addresses). Press Enter after each name."
-                  placeholder="vpn.example.com"
+                  label={t('aliases.editor.hostnames')}
+                  description={t('aliases.editor.hostnames.description')}
+                  placeholder={t('aliases.editor.hostnames.placeholder')}
                   splitChars={[',', ' ', '\t', '\n', '\r']}
                   required
                   clearable
@@ -284,8 +285,8 @@ export function AliasEditor({ api, editing, rows, snapshot, onClose, onSessionLo
               )}
               {(what === 'url' || what === 'hostnames') && (
                 <TextInput
-                  label="Refresh interval (seconds)"
-                  description="From 60 to 86400 seconds (24 hours)."
+                  label={t('aliases.editor.refresh')}
+                  description={t('aliases.editor.refresh.description')}
                   placeholder={what === 'hostnames' ? String(defaultHostnamesRefreshSeconds) : String(defaultUrlRefreshSeconds)}
                   inputMode="numeric"
                   required
@@ -301,10 +302,10 @@ export function AliasEditor({ api, editing, rows, snapshot, onClose, onSessionLo
             </>
           ) : (
             <>
-              <NativeSelect label="Protocol" value={what} error={errors.get('protocol')} onChange={(event) => { change(event.currentTarget.value); setTypes([]); }}
-                data={[{ value: 'tcp', label: 'TCP' }, { value: 'udp', label: 'UDP' }, { value: 'icmp', label: 'ICMP (IPv4)' }, { value: 'icmpv6', label: 'ICMPv6' }, { value: 'group', label: 'A group of port aliases' }]} />
-              {(what === 'tcp' || what === 'udp') && <TextInput label="Ports" description="Ports and ranges, separated by commas: 80, 443, 8000-8100." value={ports} error={errors.get('ports')} onChange={(event) => setPorts(event.currentTarget.value)} />}
-              {(what === 'icmp' || what === 'icmpv6') && <MultiSelect label="Types" description="Empty is every type." data={icmpTypes[what]} value={types} error={errors.get('types')} clearable onChange={setTypes} />}
+              <NativeSelect label={t('aliases.editor.protocol')} value={what} error={errors.get('protocol')} onChange={(event) => { change(event.currentTarget.value); setTypes([]); }}
+                data={[{ value: 'tcp', label: t('common.protocol.tcp') }, { value: 'udp', label: t('common.protocol.udp') }, { value: 'icmp', label: t('common.protocol.icmp') }, { value: 'icmpv6', label: t('common.protocol.icmpv6') }, { value: 'group', label: t('aliases.editor.portGroup') }]} />
+              {(what === 'tcp' || what === 'udp') && <TextInput label={t('aliases.editor.ports')} description={t('aliases.editor.ports.description')} value={ports} error={errors.get('ports')} onChange={(event) => setPorts(event.currentTarget.value)} />}
+              {(what === 'icmp' || what === 'icmpv6') && <MultiSelect label={t('aliases.editor.types')} description={t('aliases.editor.types.description')} data={icmpTypes[what]} value={types} error={errors.get('types')} clearable onChange={setTypes} />}
             </>
           )}
           {what === 'group' && (
@@ -314,9 +315,9 @@ export function AliasEditor({ api, editing, rows, snapshot, onClose, onSessionLo
               excludeGroups
               excludeDynamic={kind === 'addresses'}
               exclude={saved?.item.value.id}
-              label="Members"
-              description={kind === 'addresses' ? 'Address aliases or literal IPs, CIDRs, or ranges (not groups, URL lists, or host-name aliases).' : 'Port aliases or literal ports (not groups).'}
-              placeholder={kind === 'addresses' ? 'Alias name, 192.168.1.50, or 10.0.0.0/24' : 'Alias name, 443, or tcp/8000-8080'}
+              label={t('aliases.editor.members')}
+              description={t(`aliases.editor.members.${kind}`)}
+              placeholder={t(`aliases.editor.members.placeholder.${kind}`)}
               initialOptions={candidates}
               value={members}
               error={errors.get('members')}
@@ -328,8 +329,8 @@ export function AliasEditor({ api, editing, rows, snapshot, onClose, onSessionLo
             </Stack>
           </Fieldset>
           <Group justify="flex-end" className="drawer-actions">
-            <Button variant="default" onClick={onClose}>Cancel</Button>
-            <Button loading={busy} type="submit">Save alias</Button>
+            <Button variant="default" onClick={onClose}>{t('common.cancel')}</Button>
+            <Button loading={busy} type="submit">{t('aliases.editor.save')}</Button>
           </Group>
         </Stack>
       </form>

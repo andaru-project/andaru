@@ -2,6 +2,7 @@ import { Alert, Anchor, Badge, Button, Card, Group, NativeSelect, Paper, Segment
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError } from '../api';
+import { t } from '../i18n';
 import { simulateTrafficFlow, validateProbe, type FlowStep, type FlowVerdict, type StepOutcome, type TrafficProbe, type TrafficProtocol } from '../trafficFlow';
 import type { Applies, Lease6, LinkStatus, PrefixView, Session, Snapshot } from '../types';
 import { useResource } from '../useResource';
@@ -16,21 +17,16 @@ interface TrafficFlowScreenProps {
 
 const mono = { input: 'mono-input' };
 
-const protocols: Array<{ value: TrafficProtocol; label: string }> = [
-  { value: 'tcp', label: 'TCP' },
-  { value: 'udp', label: 'UDP' },
-  { value: 'icmp', label: 'ICMP (IPv4)' },
-  { value: 'icmpv6', label: 'ICMPv6 (IPv6)' },
-];
+const protocols: TrafficProtocol[] = ['tcp', 'udp', 'icmp', 'icmpv6'];
 
-const outcomeStyle: Record<StepOutcome, { color: string; label: string }> = {
-  pass: { color: 'blue', label: 'Pass' },
-  transform: { color: 'violet', label: 'NAT' },
-  accept: { color: 'green', label: 'Allow' },
-  drop: { color: 'red', label: 'Drop' },
-  reject: { color: 'orange', label: 'Reject' },
-  info: { color: 'gray', label: 'No match' },
-  warn: { color: 'yellow', label: 'Warning' },
+const outcomeColor: Record<StepOutcome, string> = {
+  pass: 'blue',
+  transform: 'violet',
+  accept: 'green',
+  drop: 'red',
+  reject: 'orange',
+  info: 'gray',
+  warn: 'yellow',
 };
 
 const verdictColor: Record<FlowVerdict, string> = {
@@ -76,7 +72,8 @@ function parseOptionalPort(raw: string): number | undefined {
 }
 
 function FlowStepCard({ step, index }: { step: FlowStep; index: number }) {
-  const { color, label } = outcomeStyle[step.outcome];
+  const color = outcomeColor[step.outcome];
+  const label = t(`traffic.outcome.${step.outcome}`);
   return (
     <Paper
       withBorder
@@ -92,7 +89,7 @@ function FlowStepCard({ step, index }: { step: FlowStep; index: number }) {
           </Group>
           <Group gap={4} wrap="nowrap">
             <Badge size="xs" color={color} variant="light">{label}</Badge>
-            {step.isFirewall && <Badge size="xs" variant="filled" color="dark" tt="none">This firewall</Badge>}
+            {step.isFirewall && <Badge size="xs" variant="filled" color="dark" tt="none">{t('common.thisFirewall')}</Badge>}
             {step.zone && <ZoneBadge name={step.zone.name} color={step.zone.color} />}
           </Group>
         </Group>
@@ -100,7 +97,7 @@ function FlowStepCard({ step, index }: { step: FlowStep; index: number }) {
         {step.detail && <Text size="xs" c="dimmed" ff="monospace" className="traffic-flow-detail">{step.detail}</Text>}
         {step.decidedBy && (
           <Text size="xs" c="dimmed">
-            Decided by{' '}
+            {t('traffic.decidedBy')}{' '}
             <Anchor component={Link} to={step.decidedBy.to} size="xs">{step.decidedBy.label}</Anchor>
           </Text>
         )}
@@ -180,7 +177,7 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
     [data, effectiveSource],
   );
   const activeVersionLabel = data
-    ? (effectiveSource === 'live' && data.liveVersion ? `Live (v${data.liveVersion})` : `Saved (v${data.saved.savedVersion})`)
+    ? (effectiveSource === 'live' && data.liveVersion ? t('traffic.source.live', { version: data.liveVersion }) : t('traffic.source.saved', { version: data.saved.savedVersion }))
     : '';
 
   const { simulation, probeStaleInSource } = useMemo(() => {
@@ -205,15 +202,15 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
     <Stack>
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Title order={2}>Traffic simulator</Title>
+          <Title order={2}>{t('traffic.title')}</Title>
           <Text c="dimmed">
-            Trace what Andaru would do with a hypothetical packet across NAT, routing, and firewall rules — evaluated directly from the configuration without sending traffic.
+            {t('traffic.intro')}
           </Text>
         </div>
-        <Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>Refresh</Button>
+        <Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>{t('common.refresh')}</Button>
       </Group>
 
-      <Loaded resource={resource} what="configuration">
+      <Loaded resource={resource} what={t('traffic.what')}>
         {({ saved, liveVersion, hasUnapplied }) => {
           if (!activeConfig) return null;
           const zonesById = new Map(activeConfig.zones.map((z) => [z.id, z]));
@@ -222,12 +219,12 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
           const segmentOptions = activeConfig.segments.map((seg) => {
             const link = linksById.get(seg.link);
             const zone = zonesById.get(seg.zone);
-            const suffix = [zone?.name, link && link.name !== seg.name ? link.name : undefined, link && !link.enabled ? 'disabled' : undefined]
+            const suffix = [zone?.name, link && link.name !== seg.name ? link.name : undefined, link && !link.enabled ? t('traffic.form.disabledSuffix') : undefined]
               .filter(Boolean)
               .join(' · ');
             return {
               value: seg.id,
-              label: suffix ? `${seg.name} (${suffix})` : seg.name,
+              label: suffix ? t('traffic.form.segmentOption', { name: seg.name, suffix }) : seg.name,
             };
           });
 
@@ -251,7 +248,7 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
             setErrors(found);
             if (found.size > 0) {
               setSubmittedProbe(null);
-              setErrorFocusTick((t) => t + 1);
+              setErrorFocusTick((n) => n + 1);
               return;
             }
             setSubmittedProbe(probe);
@@ -260,17 +257,17 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
           const sourceSelector = canCompareLive ? (
             <SegmentedControl
               size="xs"
-              aria-label="Configuration to evaluate"
+              aria-label={t('traffic.source.label')}
               value={effectiveSource}
               onChange={(value) => setSourceMode(value === 'live' ? 'live' : 'saved')}
               data={[
-                { value: 'saved', label: `Saved (v${saved.savedVersion})` },
-                { value: 'live', label: `Live (v${liveVersion})` },
+                { value: 'saved', label: t('traffic.source.saved', { version: saved.savedVersion }) },
+                { value: 'live', label: t('traffic.source.live', { version: liveVersion ?? '' }) },
               ]}
             />
           ) : (
             <Badge size="sm" variant="light" color="blue">
-              {liveVersion && !hasUnapplied ? `Saved & live (v${saved.savedVersion})` : activeVersionLabel}
+              {liveVersion && !hasUnapplied ? t('traffic.source.both', { version: saved.savedVersion }) : activeVersionLabel}
             </Badge>
           );
 
@@ -278,8 +275,8 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
             return (
               <Stack>
                 <Group justify="flex-end">{sourceSelector}</Group>
-                <Alert role="status" title="No segments configured">
-                  Configure at least one interface with a segment on <Anchor component={Link} to="/network/interfaces">Interfaces</Anchor> before simulating traffic.
+                <Alert role="status" title={t('traffic.noSegments.title')}>
+                  {t('traffic.noSegments.before')} <Anchor component={Link} to="/network/interfaces">{t('traffic.noSegments.link')}</Anchor> {t('traffic.noSegments.after')}
                 </Alert>
               </Stack>
             );
@@ -291,13 +288,13 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
                 <form ref={formRef} onSubmit={submit} noValidate>
                   <Stack gap="sm">
                     <Group justify="space-between" align="center" wrap="wrap">
-                      <Title order={3} size="h5">Hypothetical packet</Title>
+                      <Title order={3} size="h5">{t('traffic.form.title')}</Title>
                       {sourceSelector}
                     </Group>
 
                     <div className="traffic-flow-grid">
                       <Select
-                        label="Ingress interface"
+                        label={t('traffic.form.ingress')}
                         required
                         allowDeselect={false}
                         data={segmentOptions}
@@ -312,15 +309,15 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
                               {zone && <ZonePill name={zone.name} color={zone.color} />}
                               <Text size="sm">{seg?.name ?? option.label}</Text>
                               {link && link.name !== seg?.name && <Text size="xs" c="dimmed" ff="monospace">{link.name}</Text>}
-                              {link && !link.enabled && <Badge size="xs" color="gray" variant="light">Disabled</Badge>}
+                              {link && !link.enabled && <Badge size="xs" color="gray" variant="light">{t('traffic.form.disabled')}</Badge>}
                             </Group>
                           );
                         }}
                         onChange={(value) => setIngressSegmentId(value ?? '')}
                       />
                       <NativeSelect
-                        label="Protocol"
-                        data={protocols}
+                        label={t('traffic.form.protocol')}
+                        data={protocols.map((value) => ({ value, label: t(`traffic.protocol.${value}`) }))}
                         value={protocol}
                         error={errors.get('protocol')}
                         onChange={(event) => {
@@ -334,8 +331,8 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
                     <div className="traffic-flow-grid">
                       <TextInput
                         classNames={mono}
-                        label="Source address"
-                        placeholder={protocol === 'icmpv6' ? 'fd00:1::50' : '192.168.1.50'}
+                        label={t('traffic.form.srcIp')}
+                        placeholder={t(protocol === 'icmpv6' ? 'traffic.form.srcIp.placeholderV6' : 'traffic.form.srcIp.placeholderV4')}
                         required
                         value={srcIp}
                         error={errors.get('srcIp')}
@@ -344,8 +341,8 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
                       {isPortProtocol ? (
                         <TextInput
                           classNames={mono}
-                          label="Source port"
-                          description="Optional (e.g. 68 for DHCPv4, 546 for DHCPv6)."
+                          label={t('traffic.form.srcPort')}
+                          description={t('traffic.form.srcPort.description')}
                           placeholder="54321"
                           inputMode="numeric"
                           value={srcPort}
@@ -355,9 +352,9 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
                       ) : (
                         <TextInput
                           classNames={mono}
-                          label={protocol === 'icmpv6' ? 'ICMPv6 type' : 'ICMP type'}
-                          description="Optional (e.g. echo-request, nd-neighbor-solicit)."
-                          placeholder="echo-request"
+                          label={t(protocol === 'icmpv6' ? 'traffic.form.icmpv6Type' : 'traffic.form.icmpType')}
+                          description={t('traffic.form.icmpType.description')}
+                          placeholder={t('traffic.form.icmpType.placeholder')}
                           value={icmpType}
                           onChange={(event) => setIcmpType(event.currentTarget.value)}
                         />
@@ -367,7 +364,7 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
                     <div className="traffic-flow-grid">
                       <TextInput
                         classNames={mono}
-                        label="Destination address"
+                        label={t('traffic.form.dstIp')}
                         placeholder={protocol === 'icmpv6' ? '2606:4700:4700::1111' : '1.1.1.1'}
                         required
                         value={dstIp}
@@ -377,7 +374,7 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
                       {isPortProtocol && (
                         <TextInput
                           classNames={mono}
-                          label="Destination port"
+                          label={t('traffic.form.dstPort')}
                           placeholder="443"
                           inputMode="numeric"
                           required
@@ -399,10 +396,10 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
                             setErrors(new Map());
                           }}
                         >
-                          Clear result
+                          {t('traffic.form.clear')}
                         </Button>
                       )}
-                      <Button type="submit" size="sm">Simulate traffic</Button>
+                      <Button type="submit" size="sm">{t('traffic.form.simulate')}</Button>
                     </Group>
                   </Stack>
                 </form>
@@ -410,8 +407,8 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
 
               <div role="status" aria-live="polite">
                 {probeStaleInSource && (
-                  <Alert color="yellow" title="Ingress interface not present in selected configuration">
-                    The simulated ingress interface does not exist in {activeVersionLabel}. Choose an interface above and click Simulate traffic.
+                  <Alert color="yellow" title={t('traffic.stale.title')}>
+                    {t('traffic.stale.text', { version: activeVersionLabel })}
                   </Alert>
                 )}
 
@@ -424,16 +421,16 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
                             <Badge size="lg" color={verdictColor[simulation.verdict]} variant="filled">
                               {simulation.verdictLabel}
                             </Badge>
-                            <Text size="sm" c="dimmed">Evaluated against {activeVersionLabel}</Text>
+                            <Text size="sm" c="dimmed">{t('traffic.result.evaluated', { version: activeVersionLabel })}</Text>
                           </Group>
                           <Text size="sm" ff="monospace">{simulation.originalTuple}</Text>
                           {simulation.finalTuple !== simulation.originalTuple && (
-                            <Text size="sm" ff="monospace" c="dimmed">Final: {simulation.finalTuple}</Text>
+                            <Text size="sm" ff="monospace" c="dimmed">{t('traffic.result.final', { tuple: simulation.finalTuple })}</Text>
                           )}
                         </Stack>
                         {simulation.decidedBy && (
                           <Text size="sm">
-                            Decided by{' '}
+                            {t('traffic.decidedBy')}{' '}
                             <Anchor component={Link} to={simulation.decidedBy.to} fw={600}>{simulation.decidedBy.label}</Anchor>
                           </Text>
                         )}
@@ -441,7 +438,7 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
                     </Paper>
 
                     {simulation.warnings.length > 0 && (
-                      <Alert color="yellow" title="Simulation notes">
+                      <Alert color="yellow" title={t('traffic.result.notes')}>
                         <Stack gap={4}>
                           {simulation.warnings.map((warning) => (
                             <Text key={warning} size="sm">{warning}</Text>
@@ -451,7 +448,7 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
                     )}
 
                     <Card withBorder radius="md" p="md" component="section" aria-labelledby="traffic-flow-diagram-heading">
-                      <Title id="traffic-flow-diagram-heading" order={3} size="h5" mb="sm">Flow diagram</Title>
+                      <Title id="traffic-flow-diagram-heading" order={3} size="h5" mb="sm">{t('traffic.result.diagram')}</Title>
                       <ol className="traffic-flow-diagram">
                         {simulation.steps.map((step, index) => (
                           <li key={step.stage} className="traffic-flow-item">
@@ -465,11 +462,11 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
                     </Card>
 
                     <Card withBorder radius="md" p="md" component="section" aria-labelledby="traffic-flow-trace-heading">
-                      <Title id="traffic-flow-trace-heading" order={3} size="h5" mb="xs">Step-by-step trace</Title>
+                      <Title id="traffic-flow-trace-heading" order={3} size="h5" mb="xs">{t('traffic.result.trace')}</Title>
                       <ol className="traffic-flow-list">
                         {simulation.steps.map((step) => (
                           <li key={step.stage}>
-                            <strong>{step.title}:</strong> {step.summary}
+                            <strong>{t('traffic.result.stepTitle', { title: step.title })}</strong> {step.summary}
                             {step.detail && <> (<Text span ff="monospace" size="xs" inherit>{step.detail}</Text>)</>}
                             {step.decidedBy && (
                               <> — <Anchor component={Link} to={step.decidedBy.to} size="sm">{step.decidedBy.label}</Anchor></>

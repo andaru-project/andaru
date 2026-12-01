@@ -2,6 +2,7 @@ import { Alert, Anchor, Button, CheckIcon, ColorSwatch, Drawer, Fieldset, Group,
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
+import { t } from '../i18n';
 import { useResource } from '../useResource';
 import type { SavedObject, Session, Snapshot, Zone, ZoneColor } from '../types';
 import { zoneColor, zoneColors } from '../zones';
@@ -21,18 +22,7 @@ interface Use {
   to?: string;
 }
 
-const colorLabel: Record<ZoneColor, string> = {
-  green: 'Green',
-  red: 'Red',
-  blue: 'Blue',
-  orange: 'Orange',
-  teal: 'Teal',
-  pink: 'Pink',
-  cyan: 'Cyan',
-  lime: 'Lime',
-  violet: 'Violet',
-  indigo: 'Indigo',
-};
+const colorLabel = (color: ZoneColor) => t(`zones.color.${color}`);
 
 const colorOptions: ReadonlyArray<ZoneColor | ''> = ['', ...zoneColors];
 
@@ -42,21 +32,21 @@ const zoneFieldPattern = /^(?:\/zones\/\d+)?\/(name|description|color)(?:\/|$)/;
 function zoneUses(id: string, snapshot: Snapshot): Use[] {
   const found: Use[] = [];
   for (const segment of snapshot.value.segments) {
-    if (segment.zone === id) found.push({ key: `seg:${segment.id}`, label: `Interface ${segment.name}`, to: '/network/interfaces' });
+    if (segment.zone === id) found.push({ key: `seg:${segment.id}`, label: t('zones.use.interface', { name: segment.name }), to: '/network/interfaces' });
   }
   (snapshot.value.rules ?? []).forEach((rule, index) => {
     if (rule.from.zones.includes(id) || rule.to.zones.includes(id)) {
-      found.push({ key: `rul:${rule.id}`, label: `Rule ${index + 1} (${rule.name})`, to: '/firewall/rules' });
+      found.push({ key: `rul:${rule.id}`, label: t('zones.use.rule', { position: index + 1, name: rule.name }), to: '/firewall/rules' });
     }
   });
   (snapshot.value.nat?.portForwards ?? []).forEach((pf, index) => {
     if (pf.ingressZones.includes(id)) {
-      found.push({ key: `pfw:${pf.id}`, label: `Port forward ${index + 1} (${pf.name})`, to: '/firewall/nat' });
+      found.push({ key: `pfw:${pf.id}`, label: t('zones.use.portForward', { position: index + 1, name: pf.name }), to: '/firewall/nat' });
     }
   });
   (snapshot.value.nat?.oneToOne ?? []).forEach((entry, index) => {
     if (entry.zone === id) {
-      found.push({ key: `o2o:${entry.id}`, label: `1:1 NAT ${index + 1} (${entry.name})`, to: '/firewall/nat' });
+      found.push({ key: `o2o:${entry.id}`, label: t('zones.use.oneToOne', { position: index + 1, name: entry.name }), to: '/firewall/nat' });
     }
   });
   return found;
@@ -116,11 +106,11 @@ function ZoneEditor({
     setFailure('');
     const trimmed = name.trim();
     if (!trimmed) {
-      setErrors(new Map([['name', 'A zone needs a name.']]));
+      setErrors(new Map([['name', t('zones.editor.nameRequired')]]));
       return;
     }
     if (existingZones.some((z) => z.value.id !== saved?.value.id && z.value.name === trimmed)) {
-      setErrors(new Map([['name', 'Another zone has this name.']]));
+      setErrors(new Map([['name', t('zones.editor.nameTaken')]]));
       onRefused();
       return;
     }
@@ -136,16 +126,16 @@ function ZoneEditor({
       if (open.current) onClose();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
-      if (!open.current) return onAbandoned(saveFailure(error, new Map(), 'zone'));
+      if (!open.current) return onAbandoned(saveFailure(error, new Map(), t('zones.noun')));
       const fields = fieldErrors(error, zoneFieldPattern);
       setErrors(fields);
-      setFailure(saveFailure(error, fields, 'zone'));
+      setFailure(saveFailure(error, fields, t('zones.noun')));
     } finally {
       if (open.current) setBusy(false);
     }
   }
 
-  const previewName = name.trim() || 'Preview';
+  const previewName = name.trim() || t('zones.editor.preview');
   const autoShade = zoneColor(previewName);
 
   return (
@@ -154,18 +144,18 @@ function ZoneEditor({
       onClose={onClose}
       position="right"
       size="md"
-      title={saved ? `Edit zone: ${saved.value.name}` : 'Add zone'}
+      title={saved ? t('zones.editor.editTitle', { name: saved.value.name }) : t('zones.add')}
       lockScroll={false}
-      closeButtonProps={{ 'aria-label': 'Close' }}
+      closeButtonProps={{ 'aria-label': t('common.close') }}
     >
       <form onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert ref={failureRef} tabIndex={-1} color="red" role="alert" title="The zone was not saved">{failure}</Alert>}
+          {failure && <Alert ref={failureRef} tabIndex={-1} color="red" role="alert" title={t('zones.editor.notSaved')}>{failure}</Alert>}
           <Fieldset variant="unstyled" disabled={busy}>
             <Stack>
               <TextInput
                 data-autofocus
-                label="Name"
+                label={t('zones.editor.name')}
                 maxLength={128}
                 required
                 value={name}
@@ -174,7 +164,7 @@ function ZoneEditor({
               />
               <Textarea
                 autosize
-                label="Description"
+                label={t('common.description')}
                 maxLength={4096}
                 minRows={2}
                 maxRows={4}
@@ -184,13 +174,13 @@ function ZoneEditor({
               />
               <Stack gap="xs">
                 <Group justify="space-between" align="center">
-                  <Text size="sm" fw={500}>Colour</Text>
+                  <Text size="sm" fw={500}>{t('zones.colour')}</Text>
                   <ZonePill name={previewName} color={color || undefined} />
                 </Group>
                 <Text size="xs" c="dimmed">
-                  Choose a badge colour for this zone across interfaces, rules, NAT, and traffic graphs, or leave on automatic ({colorLabel[autoShade]}).
+                  {t('zones.editor.colourHelp', { shade: colorLabel(autoShade) })}
                 </Text>
-                <Group gap="xs" role="radiogroup" aria-label="Zone colour" onKeyDown={onColorKeyDown}>
+                <Group gap="xs" role="radiogroup" aria-label={t('zones.editor.colourGroup')} onKeyDown={onColorKeyDown}>
                   <Button
                     ref={(el) => { radioRefs.current[0] = el; }}
                     type="button"
@@ -201,18 +191,18 @@ function ZoneEditor({
                     tabIndex={color === '' ? 0 : -1}
                     onClick={() => setColor('')}
                   >
-                    Automatic
+                    {t('zones.automatic')}
                   </Button>
                   {zoneColors.map((shade, index) => {
                     const selected = color === shade;
                     return (
-                      <Tooltip key={shade} label={colorLabel[shade]}>
+                      <Tooltip key={shade} label={colorLabel(shade)}>
                         <UnstyledButton
                           ref={(el) => { radioRefs.current[index + 1] = el; }}
                           type="button"
                           role="radio"
                           aria-checked={selected}
-                          aria-label={colorLabel[shade]}
+                          aria-label={colorLabel(shade)}
                           tabIndex={selected ? 0 : -1}
                           onClick={() => setColor(shade)}
                           style={{
@@ -235,8 +225,8 @@ function ZoneEditor({
             </Stack>
           </Fieldset>
           <Group justify="flex-end" className="drawer-actions">
-            <Button variant="default" disabled={busy} onClick={onClose}>Cancel</Button>
-            <Button loading={busy} type="submit">{saved ? 'Save zone' : 'Add zone'}</Button>
+            <Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
+            <Button loading={busy} type="submit">{t(saved ? 'zones.editor.save' : 'zones.add')}</Button>
           </Group>
         </Stack>
       </form>
@@ -278,7 +268,7 @@ export function ZonesScreen({ api, session, onSaved, onSessionLost }: ZonesScree
       onSaved();
     } catch (requestError) {
       if (requestError instanceof ApiError && requestError.status === 412) {
-        setError(`Zone ${item.value.name} changed elsewhere. The list now shows what is saved.`);
+        setError(t('zones.conflict', { name: item.value.name }));
       } else {
         reportError(requestError, onSessionLost, setError);
       }
@@ -295,26 +285,26 @@ export function ZonesScreen({ api, session, onSaved, onSessionLost }: ZonesScree
     <Stack>
       <Group justify="space-between" align="flex-end">
         <div>
-          <Title order={2}>Zones</Title>
-          <Text c="dimmed">Security boundaries grouping interfaces for firewall rules and NAT. Each zone keeps its badge colour across every screen.</Text>
+          <Title order={2}>{t('zones.title')}</Title>
+          <Text c="dimmed">{t('zones.intro')}</Text>
         </div>
         <Group gap="xs">
-          <Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>Refresh</Button>
-          {canWrite && <Button size="xs" onClick={() => setEditing('new')}>Add zone</Button>}
+          <Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>{t('common.refresh')}</Button>
+          {canWrite && <Button size="xs" onClick={() => setEditing('new')}>{t('zones.add')}</Button>}
         </Group>
       </Group>
 
-      {error && <Alert color="red" role="alert" title="The zones were not changed" withCloseButton onClose={() => setError('')}>{error}</Alert>}
+      {error && <Alert color="red" role="alert" title={t('zones.notChanged')} withCloseButton onClose={() => setError('')}>{error}</Alert>}
 
-      <Loaded resource={resource} what="zones">
+      <Loaded resource={resource} what={t('zones.what')}>
         {({ zones, snapshot }) => {
           const sorted = [...zones.items].sort((a, b) => a.value.name.localeCompare(b.value.name, undefined, { sensitivity: 'base' }));
           const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
           const rows = sorted.map((item) => ({ item, uses: zoneUses(item.value.id, snapshot) }));
           const shown = words.length === 0 ? rows : rows.filter(({ item, uses }) => {
             const z = item.value;
-            const autoLabel = colorLabel[zoneColor(z.name, z.color)];
-            const haystack = [z.name, z.description ?? '', z.color ?? 'automatic', autoLabel, ...uses.map((u) => u.label)].join(' ').toLowerCase();
+            const autoLabel = colorLabel(zoneColor(z.name, z.color));
+            const haystack = [z.name, z.description ?? '', z.color ? colorLabel(z.color) : t('zones.automatic'), autoLabel, ...uses.map((u) => u.label)].join(' ').toLowerCase();
             return words.every((w) => haystack.includes(w));
           });
           const deleting = deletingId ? zones.items.find((item) => item.value.id === deletingId) : undefined;
@@ -324,26 +314,26 @@ export function ZonesScreen({ api, session, onSaved, onSessionLost }: ZonesScree
             <Stack>
               {sorted.length > 0 && (
                 <TextInput
-                  label="Filter zones"
-                  placeholder="Name, description, colour, or interface"
+                  label={t('zones.filter.label')}
+                  placeholder={t('zones.filter.placeholder')}
                   value={filter}
                   onChange={(event) => setFilter(event.currentTarget.value)}
                 />
               )}
 
               {shown.length === 0 ? (
-                <Alert role="status" title="No zones">
-                  {sorted.length === 0 ? 'No zone is saved yet. Add one here or assign a new zone when editing an interface.' : 'No zone matches the filter.'}
+                <Alert role="status" title={t('zones.empty.title')}>
+                  {t(sorted.length === 0 ? 'zones.empty.none' : 'zones.empty.noMatch')}
                 </Alert>
               ) : (
                 <ScrollArea type="auto">
                   <Table className="data-table" verticalSpacing="xs">
                     <Table.Thead>
                       <Table.Tr>
-                        <Table.Th>Zone</Table.Th>
-                        <Table.Th>Colour</Table.Th>
-                        <Table.Th>Used by</Table.Th>
-                        {canWrite && <Table.Th><span className="sr-only">Actions</span></Table.Th>}
+                        <Table.Th>{t('zones.column.zone')}</Table.Th>
+                        <Table.Th>{t('zones.colour')}</Table.Th>
+                        <Table.Th>{t('zones.column.usedBy')}</Table.Th>
+                        {canWrite && <Table.Th><span className="sr-only">{t('common.actions')}</span></Table.Th>}
                       </Table.Tr>
                     </Table.Thead>
                     <Table.Tbody>
@@ -360,14 +350,14 @@ export function ZonesScreen({ api, session, onSaved, onSessionLost }: ZonesScree
                             </Table.Td>
                             <Table.Td>
                               {z.color ? (
-                                <Text size="sm">{colorLabel[z.color] ?? z.color}</Text>
+                                <Text size="sm">{zoneColors.includes(z.color) ? colorLabel(z.color) : z.color}</Text>
                               ) : (
-                                <Text size="sm" c="dimmed">Automatic ({colorLabel[resolved]})</Text>
+                                <Text size="sm" c="dimmed">{t('zones.automaticShade', { shade: colorLabel(resolved) })}</Text>
                               )}
                             </Table.Td>
                             <Table.Td>
                               {uses.length === 0 ? (
-                                <Text size="sm" c="dimmed">Not used</Text>
+                                <Text size="sm" c="dimmed">{t('zones.notUsed')}</Text>
                               ) : (
                                 <Group gap="xs" wrap="wrap">
                                   {uses.map((u) => (
@@ -381,8 +371,8 @@ export function ZonesScreen({ api, session, onSaved, onSessionLost }: ZonesScree
                             {canWrite && (
                               <Table.Td>
                                 <Group gap="xs" justify="flex-end" wrap="nowrap">
-                                  <Button size="compact-xs" variant="subtle" aria-label={`Edit zone ${z.name}`} onClick={() => setEditing(item)}>Edit</Button>
-                                  <Button size="compact-xs" variant="subtle" color="red" aria-label={`Delete zone ${z.name}`} onClick={() => setDeletingId(z.id)}>Delete</Button>
+                                  <Button size="compact-xs" variant="subtle" aria-label={t('zones.row.edit', { name: z.name })} onClick={() => setEditing(item)}>{t('common.edit')}</Button>
+                                  <Button size="compact-xs" variant="subtle" color="red" aria-label={t('zones.row.delete', { name: z.name })} onClick={() => setDeletingId(z.id)}>{t('common.delete')}</Button>
                                 </Group>
                               </Table.Td>
                             )}
@@ -420,14 +410,14 @@ export function ZonesScreen({ api, session, onSaved, onSessionLost }: ZonesScree
               <Modal
                 opened={Boolean(deleting)}
                 onClose={() => setDeletingId(undefined)}
-                title="Delete zone"
+                title={t('zones.delete.title')}
                 centered
                 lockScroll={false}
-                closeButtonProps={{ 'aria-label': 'Close' }}
+                closeButtonProps={{ 'aria-label': t('common.close') }}
               >
                 {deleting && (blockers.length > 0 ? (
                   <Stack>
-                    <Text><strong>{deleting.value.name}</strong> cannot be deleted while these name it. Take it out of them first:</Text>
+                    <Text><strong>{deleting.value.name}</strong> {t('zones.delete.blocked')}</Text>
                     <ul className="fixed-rules">
                       {blockers.map((use) => (
                         <li key={use.key}>
@@ -436,15 +426,15 @@ export function ZonesScreen({ api, session, onSaved, onSessionLost }: ZonesScree
                       ))}
                     </ul>
                     <Group justify="flex-end">
-                      <Button variant="default" onClick={() => setDeletingId(undefined)}>Keep it</Button>
+                      <Button variant="default" onClick={() => setDeletingId(undefined)}>{t('zones.delete.keep')}</Button>
                     </Group>
                   </Stack>
                 ) : (
                   <Stack>
-                    <Text>Delete the zone <strong>{deleting.value.name}</strong>? Nothing names it.</Text>
+                    <Text>{t('zones.delete.before')} <strong>{deleting.value.name}</strong>{t('zones.delete.after')}</Text>
                     <Group justify="flex-end">
-                      <Button variant="default" disabled={busy} onClick={() => setDeletingId(undefined)}>Cancel</Button>
-                      <Button color="red" loading={busy} onClick={() => void remove(deleting)}>Delete zone</Button>
+                      <Button variant="default" disabled={busy} onClick={() => setDeletingId(undefined)}>{t('common.cancel')}</Button>
+                      <Button color="red" loading={busy} onClick={() => void remove(deleting)}>{t('zones.delete.title')}</Button>
                     </Group>
                   </Stack>
                 ))}

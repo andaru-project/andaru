@@ -2,6 +2,7 @@ import { Alert, Anchor, Button, Drawer, Fieldset, Group, MultiSelect, SegmentedC
 import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
 import { ApiClient, ApiError, fieldErrors, saveFailure } from '../api';
 import { useDynamicAliasTracker } from '../dynamicAlias';
+import { t } from '../i18n';
 import { firewallZone, isDynamicAddressAlias, type Rule, type RuleSide, type Snapshot } from '../types';
 import { zoneColorMap } from '../zones';
 import { AliasMultiSelect } from './AliasPicker';
@@ -55,7 +56,7 @@ export function RuleEditor({ api, rule, snapshot, onClose, onSessionLost, onAban
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!name.trim()) {
-      setErrors(new Map([['name', 'A rule needs a name.']]));
+      setErrors(new Map([['name', t('rules.editor.nameRequired')]]));
       setFailure('');
       return;
     }
@@ -70,10 +71,10 @@ export function RuleEditor({ api, rule, snapshot, onClose, onSessionLost, onAban
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
       // The panel was closed while the save was out: the page says what became of it.
-      if (!open.current) return onAbandoned(saveFailure(error, new Map(), 'rule'));
+      if (!open.current) return onAbandoned(saveFailure(error, new Map(), t('rules.noun')));
       const fields = fieldErrors(error, field);
       setErrors(fields);
-      setFailure(saveFailure(error, fields, 'rule'));
+      setFailure(saveFailure(error, fields, t('rules.noun')));
     } finally {
       setBusy(false);
     }
@@ -82,21 +83,21 @@ export function RuleEditor({ api, rule, snapshot, onClose, onSessionLost, onAban
   const { onItemsResolved, isDynamicId } = useDynamicAliasTracker(addressById);
 
   // One side of the rule: where, and within that, who.
-  const sideFields = (label: string, key: 'from' | 'to', value: RuleSide, set: Dispatch<SetStateAction<RuleSide>>, zoneOptions: Array<{ value: string; label: string }>, zoneHelp: string) => {
+  const sideFields = (key: 'from' | 'to', value: RuleSide, set: Dispatch<SetStateAction<RuleSide>>, zoneOptions: Array<{ value: string; label: string }>, zoneHelp: string) => {
     const hasDynamic = value.addresses.some(isDynamicId);
     const sideInitialOptions = value.not
       ? addressAliases.filter((a) => !isDynamicAddressAlias(a) || value.addresses.includes(a.id)).map(option)
       : addresses;
     return (
-      <Fieldset legend={label}>
+      <Fieldset legend={t(`rules.column.${key}`)}>
         <Stack gap="xs">
-          <MultiSelect label={`${label}: zones`} description={zoneHelp} data={zoneOptions} value={value.zones} error={errors.get(`${key}/zones`)} searchable clearable nothingFoundMessage="No zone by that name."
+          <MultiSelect label={t(`rules.editor.${key}.zones`)} description={zoneHelp} data={zoneOptions} value={value.zones} error={errors.get(`${key}/zones`)} searchable clearable nothingFoundMessage={t('rules.editor.noZone')}
             renderPill={(input) => <ZoneSelectionPill {...input} colors={zoneColors} />} renderOption={({ option }) => option.value === firewallZone ? option.label : <ZonePill name={option.label} color={zoneColors.get(option.value)} />}
             // The firewall stands alone as a destination: choosing it leaves the other zones, and choosing another leaves it.
             onChange={(next) => set((prev) => ({ ...prev, zones: next.includes(firewallZone) && !prev.zones.includes(firewallZone) ? [firewallZone] : next.length > 1 ? next.filter((id) => id !== firewallZone) : next }))} />
-          <AliasMultiSelect api={api} aliasType="addresses" excludeDynamic={Boolean(value.not)} label={`${label}: addresses`} description="Aliases or literal IPs, CIDRs, or ranges within those zones. Empty is every address." placeholder="Alias name, 192.168.1.50, or 10.0.0.0/24" initialOptions={sideInitialOptions} value={value.addresses} error={errors.get(`${key}/addresses`)} clearable onItemsResolved={onItemsResolved} onSessionLost={onSessionLost}
+          <AliasMultiSelect api={api} aliasType="addresses" excludeDynamic={Boolean(value.not)} label={t(`rules.editor.${key}.addresses`)} description={t('rules.editor.addresses.description')} placeholder={t('rules.editor.addresses.placeholder')} initialOptions={sideInitialOptions} value={value.addresses} error={errors.get(`${key}/addresses`)} clearable onItemsResolved={onItemsResolved} onSessionLost={onSessionLost}
             onChange={(next) => set((prev) => ({ ...prev, addresses: next, ...(next.length === 0 ? { not: false } : {}) }))} />
-          <Switch label={`${label}: except these addresses`} description={hasDynamic ? 'URL and host-name aliases cannot be left out yet.' : 'Matches every other address in the chosen zones. Name an address first.'} checked={Boolean(value.not)} disabled={value.addresses.length === 0 || (hasDynamic && !value.not)} error={errors.get(`${key}/not`)}
+          <Switch label={t(`rules.editor.${key}.except`)} description={t(hasDynamic ? 'rules.editor.except.dynamic' : 'rules.editor.except.description')} checked={Boolean(value.not)} disabled={value.addresses.length === 0 || (hasDynamic && !value.not)} error={errors.get(`${key}/not`)}
             onChange={(event) => { const checked = event.currentTarget.checked; set((prev) => ({ ...prev, not: checked })); }} />
         </Stack>
       </Fieldset>
@@ -104,35 +105,35 @@ export function RuleEditor({ api, rule, snapshot, onClose, onSessionLost, onAban
   };
 
   return (
-    <Drawer opened onClose={onClose} position="right" size="md" title={rule ? `Edit rule: ${rule.name}` : 'Add rule'} lockScroll={false} closeButtonProps={{ 'aria-label': 'Close' }}>
+    <Drawer opened onClose={onClose} position="right" size="md" title={rule ? t('rules.editor.editTitle', { name: rule.name }) : t('rules.add')} lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close') }}>
       <form onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert ref={failureRef} color="red" role="alert" title="The rule was not saved">{failure}</Alert>}
-          {!rule && <Text size="sm" c="dimmed">A new rule is added at the bottom of the list. Move it with Edit order.</Text>}
+          {failure && <Alert ref={failureRef} color="red" role="alert" title={t('rules.editor.notSaved')}>{failure}</Alert>}
+          {!rule && <Text size="sm" c="dimmed">{t('rules.editor.newHint')}</Text>}
           {/* What is sent is what the form held when Save was pressed: nothing is typed over it meanwhile. */}
           <Fieldset variant="unstyled" disabled={busy}>
             <Stack>
-          <TextInput data-autofocus label="Name" maxLength={128} required value={name} error={errors.get('name')} onChange={(event) => setName(event.currentTarget.value)} />
-          <Textarea autosize label="Description" maxLength={4096} minRows={1} maxRows={4} value={description} error={errors.get('description')} onChange={(event) => setDescription(event.currentTarget.value)} />
-          <Switch label="Enabled" checked={enabled} onChange={(event) => setEnabled(event.currentTarget.checked)} />
+          <TextInput data-autofocus label={t('rules.column.name')} maxLength={128} required value={name} error={errors.get('name')} onChange={(event) => setName(event.currentTarget.value)} />
+          <Textarea autosize label={t('common.description')} maxLength={4096} minRows={1} maxRows={4} value={description} error={errors.get('description')} onChange={(event) => setDescription(event.currentTarget.value)} />
+          <Switch label={t('rules.column.enabled')} checked={enabled} onChange={(event) => setEnabled(event.currentTarget.checked)} />
           <div>
-            <Text size="sm" fw={500} id="rule-action">Action</Text>
+            <Text size="sm" fw={500} id="rule-action">{t('rules.column.action')}</Text>
             <SegmentedControl aria-labelledby="rule-action" value={action} onChange={(next) => setAction(next as Rule['action'])}
-              data={[{ value: 'accept', label: 'Accept' }, { value: 'drop', label: 'Drop' }, { value: 'reject', label: 'Reject' }]} />
-            <Text size="xs" c="dimmed">Drop says nothing to the sender. Reject tells it the traffic was refused.</Text>
+              data={[{ value: 'accept', label: t('rules.editor.action.accept') }, { value: 'drop', label: t('rules.editor.action.drop') }, { value: 'reject', label: t('rules.editor.action.reject') }]} />
+            <Text size="xs" c="dimmed">{t('rules.editor.action.help')}</Text>
             {errors.get('action') && <Text size="xs" className="error-text">{errors.get('action')}</Text>}
           </div>
-          {sideFields('From', 'from', from, setFrom, zones, 'Empty is any network.')}
-          {sideFields('To', 'to', to, setTo, [{ value: firewallZone, label: 'This firewall' }, ...zones], 'Empty is any network, never this firewall: choose This firewall for traffic to the box itself.')}
-          {toFirewall && <Text size="sm" c="dimmed">To this firewall: the rule decides what may reach the box itself, and lets nothing through it.</Text>}
-          <AliasMultiSelect api={api} aliasType="ports" label="Ports" description="Port aliases or literal ports (e.g. 443, tcp/8000-8080, udp/53). Empty is any protocol and port." placeholder="Alias name, 443, or tcp/8000-8080" initialOptions={portAliases} value={ports} error={errors.get('ports')} clearable onSessionLost={onSessionLost} onChange={setPorts} />
-          <Text size="xs" c="dimmed">Need a group or named alias? <Anchor href="/firewall/aliases" target="_blank" rel="noopener noreferrer" size="xs">Open Firewall ▸ Aliases in a new tab</Anchor> so this draft stays open.</Text>
-          <Switch label="Log what this rule matches" checked={log} onChange={(event) => setLog(event.currentTarget.checked)} />
+          {sideFields('from', from, setFrom, zones, t('rules.editor.from.help'))}
+          {sideFields('to', to, setTo, [{ value: firewallZone, label: t('common.thisFirewall') }, ...zones], t('rules.editor.to.help'))}
+          {toFirewall && <Text size="sm" c="dimmed">{t('rules.editor.toFirewall')}</Text>}
+          <AliasMultiSelect api={api} aliasType="ports" label={t('rules.column.ports')} description={t('rules.editor.ports.description')} placeholder={t('rules.editor.ports.placeholder')} initialOptions={portAliases} value={ports} error={errors.get('ports')} clearable onSessionLost={onSessionLost} onChange={setPorts} />
+          <Text size="xs" c="dimmed">{t('rules.editor.aliasesHint.before')} <Anchor href="/firewall/aliases" target="_blank" rel="noopener noreferrer" size="xs">{t('rules.editor.aliasesHint.link')}</Anchor> {t('rules.editor.aliasesHint.after')}</Text>
+          <Switch label={t('rules.editor.log')} checked={log} onChange={(event) => setLog(event.currentTarget.checked)} />
             </Stack>
           </Fieldset>
           <Group justify="flex-end" className="drawer-actions">
-            <Button variant="default" onClick={onClose}>Cancel</Button>
-            <Button loading={busy} type="submit">Save rule</Button>
+            <Button variant="default" onClick={onClose}>{t('common.cancel')}</Button>
+            <Button loading={busy} type="submit">{t('rules.editor.save')}</Button>
           </Group>
         </Stack>
       </form>

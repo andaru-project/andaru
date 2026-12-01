@@ -1,6 +1,7 @@
 import { parseAddressLiteralValue } from './aliasLiteral';
 import { fieldErrors } from './api';
 import { parseDecimalInt } from './dhcpEdit';
+import { t } from './i18n';
 import { isDynamicAddressAlias, type AddressAlias, type OneToOneNat, type PortForward } from './types';
 
 export interface PortForwardDraft {
@@ -79,25 +80,25 @@ export function portForwardDraftOf(entry?: PortForward, defaultZone?: string): P
 
 export function checkPortForward(draft: PortForwardDraft): Map<string, string> {
   const found = new Map<string, string>();
-  if (!draft.name.trim()) found.set('name', 'A port forward needs a name.');
-  if (draft.ingressZones.length === 0) found.set('ingressZones', 'Choose at least one ingress zone.');
-  else if (draft.ingressZones.length > 64) found.set('ingressZones', 'At most 64 ingress zones are allowed.');
+  if (!draft.name.trim()) found.set('name', t('nat.forward.error.name'));
+  if (draft.ingressZones.length === 0) found.set('ingressZones', t('nat.forward.error.ingressZones'));
+  else if (draft.ingressZones.length > 64) found.set('ingressZones', t('nat.forward.error.ingressZonesTooMany', { limit: 64 }));
   if (draft.fromNegated && draft.from.length > 32) {
-    found.set('from', 'A port forward leaves out at most 32 sources. Put more of them in a group.');
+    found.set('from', t('nat.forward.error.fromTooMany', { limit: 32 }));
   }
-  if (draft.toKind === 'address' && !draft.toAddress) found.set('to', 'Choose or enter a destination address or alias.');
+  if (draft.toKind === 'address' && !draft.toAddress) found.set('to', t('nat.forward.error.to'));
   const span = parsePortSpan(draft.ports);
-  if (!span) found.set('ports', 'Expected a port or a first-last range within 1-65535.');
+  if (!span) found.set('ports', t('nat.forward.error.ports'));
   if (!draft.noRedirect) {
     if (draft.targetKind === 'address' && !draft.targetAddress.trim()) {
-      found.set('target', draft.family === 'ipv6' ? 'Enter a firewall IPv6 address or switch target to This firewall.' : 'Enter a target IPv4 address.');
+      found.set('target', t(draft.family === 'ipv6' ? 'nat.forward.error.targetIpv6' : 'nat.forward.error.targetIpv4'));
     }
     if (draft.targetPort.trim()) {
       const tp = parseDecimalInt(draft.targetPort);
       if (!Number.isInteger(tp) || tp < 1 || tp > 65535) {
-        found.set('targetPort', 'Expected a port number from 1 to 65535.');
+        found.set('targetPort', t('nat.forward.error.targetPort'));
       } else if (span && tp + (span.last - span.first) > 65535) {
-        found.set('targetPort', 'The shifted range would end past port 65535.');
+        found.set('targetPort', t('nat.forward.error.targetPortShift'));
       }
     }
   }
@@ -163,15 +164,15 @@ export function oneToOneDraftOf(entry?: OneToOneNat, defaultZone?: string): OneT
 
 export function checkOneToOne(draft: OneToOneDraft): Map<string, string> {
   const found = new Map<string, string>();
-  if (!draft.name.trim()) found.set('name', 'A 1:1 NAT entry needs a name.');
-  if (!draft.zone) found.set('zone', 'Choose a zone.');
-  if (!draft.internal.trim()) found.set('internal', 'Enter an internal IPv4 address or prefix.');
+  if (!draft.name.trim()) found.set('name', t('nat.oneToOne.error.name'));
+  if (!draft.zone) found.set('zone', t('nat.oneToOne.error.zone'));
+  if (!draft.internal.trim()) found.set('internal', t('nat.oneToOne.error.internal'));
   if (!draft.noBinat) {
-    if (!draft.external.trim()) found.set('external', 'Enter an external IPv4 address or prefix.');
+    if (!draft.external.trim()) found.set('external', t('nat.oneToOne.error.external'));
     if (draft.destinationNegated && draft.destination.length === 0) {
-      found.set('destinationNegated', 'Name the destinations to leave out.');
+      found.set('destinationNegated', t('nat.oneToOne.error.destinationNegated'));
     } else if (draft.destinationNegated && draft.destination.length > 32) {
-      found.set('destination', 'A 1:1 entry leaves out at most 32 destinations. Put more of them in a group.');
+      found.set('destination', t('nat.oneToOne.error.destinationTooMany', { limit: 32 }));
     }
   }
   return found;

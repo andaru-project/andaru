@@ -7,6 +7,7 @@ import { Link } from 'react-router';
 import { formatAddressRef, formatPortRef, isAddressLiteral, isPortLiteral } from '../aliasLiteral';
 import { ApiError, reportError, type ApiClient } from '../api';
 import { formatAddressAlias, formatPortAlias } from '../format';
+import { t } from '../i18n';
 import { firewallZone, type Rule, type RuleSide, type SavedObject, type Session, type Snapshot } from '../types';
 import { zoneColorMap } from '../zones';
 import { useResource } from '../useResource';
@@ -49,9 +50,9 @@ function names(snapshot: Snapshot): Names {
 // A mark beside each action's word: the word says it, the mark and the colour help the eye down the column.
 // Drawn, not typed: a font may lack the character. A tick, a cross, and a barred circle for "refused, and told so".
 const actions: Record<Rule['action'], { mark: string; color: string }> = {
-  accept: { mark: 'M3 8.5l3.5 3.5L13 4.5', color: 'green' },
-  drop: { mark: 'M4 4l8 8M12 4l-8 8', color: 'red' },
-  reject: { mark: 'M8 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11M4.2 4.2l7.6 7.6', color: 'orange' },
+  accept: { mark: 'M3,8.5l3.5,3.5L13,4.5', color: 'green' },
+  drop: { mark: 'M4,4l8,8M12,4l-8,8', color: 'red' },
+  reject: { mark: 'M8,2.5a5.5,5.5,0,1,0,0,11a5.5,5.5,0,1,0,0-11M4.2,4.2l7.6,7.6', color: 'orange' },
 };
 function ActionMark({ action }: { action: Rule['action'] }) {
   return <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={actions[action].mark} /></svg>;
@@ -62,16 +63,16 @@ function Side({ side, names: known }: { side: RuleSide; names: Names }) {
   const toFirewall = side.zones.includes(firewallZone);
   return (
     <Group gap={6}>
-      {side.zones.length === 0 && side.addresses.length === 0 && <Text size="sm" c="dimmed">any network</Text>}
-      {toFirewall && <Badge variant="filled" color="dark" tt="none">This firewall</Badge>}
-      {side.zones.filter((id) => id !== firewallZone).map((id) => <ZoneBadge key={id} name={known.zones.get(id) ?? 'unknown zone'} color={known.zoneColors.get(id)} />)}
-      {side.not && <Text size="sm" fw={600}>not</Text>}
+      {side.zones.length === 0 && side.addresses.length === 0 && <Text size="sm" c="dimmed">{t('rules.side.anyNetwork')}</Text>}
+      {toFirewall && <Badge variant="filled" color="dark" tt="none">{t('common.thisFirewall')}</Badge>}
+      {side.zones.filter((id) => id !== firewallZone).map((id) => <ZoneBadge key={id} name={known.zones.get(id) ?? t('common.unknownZone')} color={known.zoneColors.get(id)} />)}
+      {side.not && <Text size="sm" fw={600}>{t('common.not')}</Text>}
       {side.addresses.map((id, idx) => {
         const aliasName = known.addresses.get(id);
         const literal = !aliasName && isAddressLiteral(id);
         return (
           <Badge key={`${id}-${idx}`} className={literal ? undefined : 'alias'} ff={literal ? 'monospace' : undefined} variant="default" tt="none" title={known.addressSummary.get(id)}>
-            {aliasName ?? (literal ? id : 'unknown alias')}
+            {aliasName ?? (literal ? id : t('aliases.unknown'))}
           </Badge>
         );
       })}
@@ -87,50 +88,50 @@ function Row({ item, position, names: known, canWrite, unlocked, busy, onToggle,
   const rule = item.value;
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: rule.id, disabled: !unlocked || busy });
   // Names may repeat, so a control says the rule's place as well.
-  const title = `rule ${position}, ${rule.name}`;
+  const title = t('rules.row.title', { position, name: rule.name });
   return (
     <Table.Tr ref={setNodeRef} className="rule" data-disabled={!rule.enabled || undefined} data-dragging={isDragging || undefined} style={{ transform: CSS.Translate.toString(transform), transition }}>
-      <Table.Td data-label="Position">
+      <Table.Td data-label={t('rules.column.position')}>
         <Group gap="xs" wrap="nowrap">
           {/* While a save is out the grip stays, so the keyboard keeps its place, and looks as idle as it is. */}
-          {unlocked && <ActionIcon className="widget-grip" size="lg" variant="subtle" color="gray" id={`grip-${rule.id}`} data-disabled={busy || undefined} ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={`Move ${title}`}><Grip /></ActionIcon>}
+          {unlocked && <ActionIcon className="widget-grip" size="lg" variant="subtle" color="gray" id={`grip-${rule.id}`} data-disabled={busy || undefined} ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={t('rules.row.move', { title })}><Grip /></ActionIcon>}
           <Text size="sm" className="tabular">{position}</Text>
         </Group>
       </Table.Td>
-      <Table.Td data-label="Enabled">
+      <Table.Td data-label={t('rules.column.enabled')}>
         {/* While the order is unlocked only the grips act, so a finger near one changes nothing else: the state is
             then said in words, as a disabled switch reads as off whatever it holds. */}
-        {canWrite && !unlocked ? <Switch checked={rule.enabled} disabled={busy} onChange={onToggle} aria-label={`Enable ${title}`} /> : <Text size="sm">{rule.enabled ? 'on' : 'off'}</Text>}
+        {canWrite && !unlocked ? <Switch checked={rule.enabled} disabled={busy} onChange={onToggle} aria-label={t('rules.row.enable', { title })} /> : <Text size="sm">{t(rule.enabled ? 'common.on' : 'common.off')}</Text>}
       </Table.Td>
-      <Table.Td data-label="Action">
+      <Table.Td data-label={t('rules.column.action')}>
         <Group gap={6} wrap="nowrap">
-          <Badge color={actions[rule.action].color} variant="light" leftSection={<ActionMark action={rule.action} />}>{rule.action}</Badge>
-          {rule.log && <Badge variant="outline" color="gray">logs</Badge>}
+          <Badge color={actions[rule.action].color} variant="light" leftSection={<ActionMark action={rule.action} />}>{t(`rules.action.${rule.action}`)}</Badge>
+          {rule.log && <Badge variant="outline" color="gray">{t('rules.row.logs')}</Badge>}
         </Group>
       </Table.Td>
-      <Table.Td data-label="From"><Side side={rule.from} names={known} /></Table.Td>
-      <Table.Td data-label="To"><Side side={rule.to} names={known} /></Table.Td>
-      <Table.Td data-label="Ports">
-        {rule.ports.length === 0 ? <Text size="sm" c="dimmed">any</Text> : (
+      <Table.Td data-label={t('rules.column.from')}><Side side={rule.from} names={known} /></Table.Td>
+      <Table.Td data-label={t('rules.column.to')}><Side side={rule.to} names={known} /></Table.Td>
+      <Table.Td data-label={t('rules.column.ports')}>
+        {rule.ports.length === 0 ? <Text size="sm" c="dimmed">{t('rules.row.anyPort')}</Text> : (
           <Group gap={6}>
             {rule.ports.map((id, idx) => {
               const aliasName = known.ports.get(id);
               const literal = !aliasName && isPortLiteral(id);
               return (
                 <Badge key={`${id}-${idx}`} className={literal ? undefined : 'alias'} ff={literal ? 'monospace' : undefined} variant="default" tt="none" title={known.portSummary.get(id)}>
-                  {aliasName ?? (literal ? id : 'unknown alias')}
+                  {aliasName ?? (literal ? id : t('aliases.unknown'))}
                 </Badge>
               );
             })}
           </Group>
         )}
       </Table.Td>
-      <Table.Td data-label="Name"><Text size="sm" fw={600}>{rule.name}</Text>{rule.description && <Text size="sm" c="dimmed">{rule.description}</Text>}</Table.Td>
+      <Table.Td data-label={t('rules.column.name')}><Text size="sm" fw={600}>{rule.name}</Text>{rule.description && <Text size="sm" c="dimmed">{rule.description}</Text>}</Table.Td>
       {canWrite && (
         <Table.Td className="rule-actions">
           <Group gap="xs" wrap="nowrap">
-            <Button size="compact-xs" variant="default" disabled={busy || unlocked} aria-label={`Edit ${title}`} onClick={onEdit}>Edit</Button>
-            <Button size="compact-xs" variant="subtle" color="red" disabled={busy || unlocked} aria-label={`Delete ${title}`} onClick={onDelete}>Delete</Button>
+            <Button size="compact-xs" variant="default" disabled={busy || unlocked} aria-label={t('rules.row.edit', { title })} onClick={onEdit}>{t('common.edit')}</Button>
+            <Button size="compact-xs" variant="subtle" color="red" disabled={busy || unlocked} aria-label={t('rules.row.delete', { title })} onClick={onDelete}>{t('common.delete')}</Button>
           </Group>
         </Table.Td>
       )}
@@ -166,7 +167,7 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
       await send();
       onSaved();
     } catch (requestError) {
-      if (requestError instanceof ApiError && requestError.status === 412) setError('The rules were changed by someone else. The list now shows what is saved; nothing of this change was.');
+      if (requestError instanceof ApiError && requestError.status === 412) setError(t('rules.conflict'));
       else reportError(requestError, onSessionLost, setError);
       if (requestError instanceof ApiError && requestError.status === 401) return;
     }
@@ -180,17 +181,17 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
   return (
     <Stack>
       <Group justify="space-between" align="flex-end">
-        <div><Title order={2}>Rules</Title><Text c="dimmed">What may pass between networks and reach this firewall, tried from the top: the first rule that matches decides.</Text></div>
+        <div><Title order={2}>{t('rules.title')}</Title><Text c="dimmed">{t('rules.intro')}</Text></div>
         {canWrite && resource.data && (
           <Group gap="xs">
             {/* A move among hidden rows would be a guess, so the order stays locked while the filter hides any. */}
-            <Button size="xs" variant="default" disabled={!unlocked && (filtered || resource.data.list.items.length < 2)} leftSection={<EditMark editing={unlocked} />} onClick={() => setUnlocked(!unlocked)}>{unlocked ? 'Done' : 'Edit order'}</Button>
-            <Button size="xs" disabled={unlocked} onClick={() => setEditing('new')}>Add rule</Button>
+            <Button size="xs" variant="default" disabled={!unlocked && (filtered || resource.data.list.items.length < 2)} leftSection={<EditMark editing={unlocked} />} onClick={() => setUnlocked(!unlocked)}>{t(unlocked ? 'common.done' : 'rules.editOrder')}</Button>
+            <Button size="xs" disabled={unlocked} onClick={() => setEditing('new')}>{t('rules.add')}</Button>
           </Group>
         )}
       </Group>
-      {error && <Alert color="red" role="alert" title="The rules were not changed" withCloseButton onClose={() => setError('')}>{error}</Alert>}
-      <Loaded resource={resource} what="rules">
+      {error && <Alert color="red" role="alert" title={t('rules.notChanged')} withCloseButton onClose={() => setError('')}>{error}</Alert>}
+      <Loaded resource={resource} what={t('rules.what')}>
         {({ list, snapshot }) => {
           const known = names(snapshot);
           // While a move is being saved the list shows it at once; a rule saved meanwhile comes after.
@@ -201,8 +202,8 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
           // Every word of the filter must be somewhere in what the row shows.
           const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
           const matches = (rule: Rule) => {
-            const row = [rule.name, rule.description ?? '', rule.action, rule.log ? 'logs' : '', rule.from.not || rule.to.not ? 'not' : '',
-              ...[...rule.from.zones, ...rule.to.zones].map((id) => (id === firewallZone ? 'this firewall' : known.zones.get(id) ?? 'unknown zone')),
+            const row = [rule.name, rule.description ?? '', t(`rules.action.${rule.action}`), rule.log ? t('rules.row.logs') : '', rule.from.not || rule.to.not ? t('common.not') : '',
+              ...[...rule.from.zones, ...rule.to.zones].map((id) => (id === firewallZone ? t('common.thisFirewall') : known.zones.get(id) ?? t('common.unknownZone'))),
               ...[...rule.from.addresses, ...rule.to.addresses].map((id) => formatAddressRef(id, known.addresses)),
               ...rule.ports.map((id) => formatPortRef(id, known.ports))].join(' ').toLowerCase();
             return words.every((word) => row.includes(word));
@@ -212,15 +213,15 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
           // The forwards the filter lets in by itself: enabled ones that translate and keep their own rule.
           const forwards = (snapshot.value.nat?.portForwards ?? []).filter((forward) => forward.enabled && !forward.noRedirect && forward.filterRule === 'auto').length;
 
-          const title = (id: UniqueIdentifier) => byID.get(String(id))?.value.name ?? 'the rule';
-          const place = (id: UniqueIdentifier) => `position ${order.indexOf(String(id)) + 1} of ${order.length}`;
+          const title = (id: UniqueIdentifier) => byID.get(String(id))?.value.name ?? t('rules.drag.theRule');
+          const place = (id: UniqueIdentifier) => t('common.drag.place', { position: order.indexOf(String(id)) + 1, total: order.length });
           const announcements: Announcements = {
-            onDragStart: ({ active }) => `Picked up ${title(active.id)}, at ${place(active.id)}.`,
-            onDragOver: ({ active, over }) => (over ? `${title(active.id)} is at ${place(over.id)}.` : undefined),
-            onDragEnd: ({ active, over }) => (over ? `Dropped ${title(active.id)} at ${place(over.id)}.` : `${title(active.id)} was put back.`),
-            onDragCancel: ({ active }) => `${title(active.id)} was put back at ${place(active.id)}.`,
+            onDragStart: ({ active }) => t('common.drag.start', { item: title(active.id), place: place(active.id) }),
+            onDragOver: ({ active, over }) => (over ? t('common.drag.over', { item: title(active.id), place: place(over.id) }) : undefined),
+            onDragEnd: ({ active, over }) => (over ? t('common.drag.end', { item: title(active.id), place: place(over.id) }) : t('common.drag.putBack', { item: title(active.id) })),
+            onDragCancel: ({ active }) => t('common.drag.cancel', { item: title(active.id), place: place(active.id) }),
           };
-          const instructions = { draggable: 'To move a rule, press Space or Enter on its grip, move it with the arrow keys, then press Space or Enter to drop it, or Escape to put it back.' };
+          const instructions = { draggable: t('rules.drag.instructions') };
           // A drop is a saved edit: the whole order, guarded by the list's version.
           function dropped({ active, over }: DragEndEvent) {
             if (busy || !over || active.id === over.id) return;
@@ -233,33 +234,33 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
           return (
             <Stack>
               {!management && (
-                <Alert color="orange" title="No management segment is set">
-                  Without one the packet filter is off, and a configuration that holds rules or NAT is refused when it is applied. The management segment is set with the <Anchor component={Link} to="/network/interfaces">interfaces</Anchor>.
+                <Alert color="orange" title={t('common.noManagement.title')}>
+                  {t('common.noManagement.text')} <Anchor component={Link} to="/network/interfaces">{t('common.noManagement.link')}</Anchor>{t('common.noManagement.end')}
                 </Alert>
               )}
               {management && (
                 <Paper component="section" withBorder p="md" aria-labelledby="fixed-rules">
-                  <Title order={3} size="h5" mb="xs" id="fixed-rules">Before any rule</Title>
+                  <Title order={3} size="h5" mb="xs" id="fixed-rules">{t('rules.fixed.title')}</Title>
                   <ul className="fixed-rules">
-                    <li>Traffic of a connection already allowed, and what relates to it, is accepted. Invalid packets are dropped.</li>
-                    <li>Loopback and IPv6 neighbour discovery are accepted, and DHCP requests on the segments this firewall serves.</li>
-                    <li><strong>Anti-lockout:</strong> SSH to this firewall from the management segment, {management.name}, is always accepted{snapshot.value.management?.allowedSources?.length ? ', from its allowed sources' : ''}.</li>
-                    {forwards > 0 && <li>Port forwards that let their own traffic in: {forwards}.</li>}
+                    <li>{t('rules.fixed.established')}</li>
+                    <li>{t('rules.fixed.local')}</li>
+                    <li><strong>{t('rules.fixed.antiLockout')}</strong> {t(snapshot.value.management?.allowedSources?.length ? 'rules.fixed.sshSources' : 'rules.fixed.ssh', { segment: management.name })}</li>
+                    {forwards > 0 && <li>{t('rules.fixed.forwards', { forwards })}</li>}
                   </ul>
                 </Paper>
               )}
               {list.items.length === 0 ? (
-                <Alert role="status" title="No rules">{management ? 'Traffic between networks is dropped, and so is traffic to this firewall, except what is listed above.' : 'No rule is saved.'}</Alert>
+                <Alert role="status" title={t('rules.empty.title')}>{t(management ? 'rules.empty.dropped' : 'rules.empty.none')}</Alert>
               ) : (
                 <>
-                  <TextInput label="Filter rules" placeholder="A name, zone, alias or action" value={filter} onChange={(event) => { setFilter(event.currentTarget.value); setUnlocked(false); }} />
-                  {canWrite && filtered && list.items.length > 1 && <Text c="dimmed" size="sm">The order is locked while the filter is in use: a move among hidden rules would be a guess.</Text>}
-                  {unlocked && <Text c="dimmed" size="sm">Drag a rule by its grip to move it. Choose Done to edit rules again.</Text>}
+                  <TextInput label={t('rules.filter.label')} placeholder={t('rules.filter.placeholder')} value={filter} onChange={(event) => { setFilter(event.currentTarget.value); setUnlocked(false); }} />
+                  {canWrite && filtered && list.items.length > 1 && <Text c="dimmed" size="sm">{t('rules.filter.locked')}</Text>}
+                  {unlocked && <Text c="dimmed" size="sm">{t('rules.dragHint')}</Text>}
                   <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={dropped} accessibility={{ announcements, screenReaderInstructions: instructions }}>
                     <SortableContext items={order} strategy={verticalListSortingStrategy}>
                       <ScrollArea>
                         <Table className="data-table rules" verticalSpacing="xs">
-                          <Table.Thead><Table.Tr><Table.Th>#</Table.Th><Table.Th>On</Table.Th><Table.Th>Action</Table.Th><Table.Th>From</Table.Th><Table.Th>To</Table.Th><Table.Th>Ports</Table.Th><Table.Th>Name</Table.Th>{canWrite && <Table.Th>Actions</Table.Th>}</Table.Tr></Table.Thead>
+                          <Table.Thead><Table.Tr><Table.Th>#</Table.Th><Table.Th>{t('rules.column.on')}</Table.Th><Table.Th>{t('rules.column.action')}</Table.Th><Table.Th>{t('rules.column.from')}</Table.Th><Table.Th>{t('rules.column.to')}</Table.Th><Table.Th>{t('rules.column.ports')}</Table.Th><Table.Th>{t('rules.column.name')}</Table.Th>{canWrite && <Table.Th>{t('common.actions')}</Table.Th>}</Table.Tr></Table.Thead>
                           <Table.Tbody>
                             {shown.map(({ item, position }) => (
                               <Row key={item.value.id} item={item} position={position} names={known} canWrite={canWrite} unlocked={unlocked} busy={busy}
@@ -271,8 +272,8 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
                       </ScrollArea>
                     </SortableContext>
                   </DndContext>
-                  {shown.length === 0 && <Text c="dimmed" size="sm">No rule matches the filter.</Text>}
-                  {management && <Text c="dimmed" size="sm">Everything else is dropped.</Text>}
+                  {shown.length === 0 && <Text c="dimmed" size="sm">{t('rules.filter.noMatch')}</Text>}
+                  {management && <Text c="dimmed" size="sm">{t('rules.elseDropped')}</Text>}
                 </>
               )}
               {editing && (
@@ -296,12 +297,12 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
           );
         }}
       </Loaded>
-      <Modal opened={Boolean(deleting)} onClose={() => setDeleting(undefined)} title="Delete rule" centered lockScroll={false} closeButtonProps={{ 'aria-label': 'Close' }}>
+      <Modal opened={Boolean(deleting)} onClose={() => setDeleting(undefined)} title={t('rules.delete.title')} centered lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close') }}>
         <Stack>
-          <Text>Delete rule {deleting?.position}, <strong>{deleting?.item.value.name}</strong>? What it allows or stops changes when the saved configuration is applied.</Text>
+          <Text>{t('rules.delete.before', { position: deleting?.position ?? '' })}<strong>{deleting?.item.value.name}</strong>{t('rules.delete.after')}</Text>
           <Group justify="flex-end">
-            <Button variant="default" onClick={() => setDeleting(undefined)}>Cancel</Button>
-            <Button color="red" loading={busy} onClick={() => { const { item } = deleting!; void change(() => api.deleteRule(item.value.id, item.version)).then(() => setDeleting(undefined)); }}>Delete rule</Button>
+            <Button variant="default" onClick={() => setDeleting(undefined)}>{t('common.cancel')}</Button>
+            <Button color="red" loading={busy} onClick={() => { const { item } = deleting!; void change(() => api.deleteRule(item.value.id, item.version)).then(() => setDeleting(undefined)); }}>{t('rules.delete.title')}</Button>
           </Group>
         </Stack>
       </Modal>

@@ -1,5 +1,6 @@
 import { parseAddressLiteralValue, parsePortLiteralValue } from './aliasLiteral';
 import { parseIpv6Groups } from './dhcpEdit';
+import { t } from './i18n';
 import { parsePortSpan } from './natEdit';
 import { firewallZone, type AddressAlias, type Lease6, type LinkStatus, type PortAlias, type PortForward, type PrefixView, type RuleSide, type SavedLink, type Segment, type Snapshot } from './types';
 import { kernelName } from './zones';
@@ -401,27 +402,27 @@ function matchOneToOne(
 export function validateProbe(probe: TrafficProbe, snapshot: Snapshot['value']): Map<string, string> {
   const errors = new Map<string, string>();
   if (!probe.ingressSegmentId || !snapshot.segments.some((s) => s.id === probe.ingressSegmentId)) {
-    errors.set('ingressSegmentId', 'Choose the interface/segment the packet enters on.');
+    errors.set('ingressSegmentId', t('traffic.error.ingress'));
   }
   const src = parseIp(probe.srcIp);
   const dst = parseIp(probe.dstIp);
-  if (!src) errors.set('srcIp', 'Enter a valid bare IPv4 or IPv6 source address.');
-  if (!dst) errors.set('dstIp', 'Enter a valid bare IPv4 or IPv6 destination address.');
+  if (!src) errors.set('srcIp', t('traffic.error.srcIp'));
+  if (!dst) errors.set('dstIp', t('traffic.error.dstIp'));
   if (src && dst && src.family !== dst.family) {
-    errors.set('dstIp', `Destination must be IPv${src.family} to match the source address.`);
+    errors.set('dstIp', t('traffic.error.family', { family: src.family }));
   }
   if (probe.protocol === 'icmp' && ((src && src.family !== 4) || (dst && dst.family !== 4))) {
-    errors.set('protocol', 'ICMP applies to IPv4 addresses; use ICMPv6 for IPv6.');
+    errors.set('protocol', t('traffic.error.icmp'));
   }
   if (probe.protocol === 'icmpv6' && ((src && src.family !== 6) || (dst && dst.family !== 6))) {
-    errors.set('protocol', 'ICMPv6 applies to IPv6 addresses; use ICMP for IPv4.');
+    errors.set('protocol', t('traffic.error.icmpv6'));
   }
   if (probe.protocol === 'tcp' || probe.protocol === 'udp') {
     if (probe.srcPort !== undefined && (!Number.isInteger(probe.srcPort) || probe.srcPort < 1 || probe.srcPort > 65535)) {
-      errors.set('srcPort', 'Port must be between 1 and 65535.');
+      errors.set('srcPort', t('traffic.error.srcPort'));
     }
     if (probe.dstPort === undefined || !Number.isInteger(probe.dstPort) || probe.dstPort < 1 || probe.dstPort > 65535) {
-      errors.set('dstPort', 'Enter a destination port from 1 to 65535.');
+      errors.set('dstPort', t('traffic.error.dstPort'));
     }
   }
   return errors;
@@ -473,8 +474,8 @@ function evaluateFilter(params: {
     if (chain === 'forward') {
       return {
         verdict: 'drop',
-        decidedBy: { label: 'Management segment missing', to: '/network/interfaces' },
-        summary: 'IP forwarding is disabled without a usable management segment so traffic cannot route unfiltered.',
+        decidedBy: { label: t('traffic.ref.noManagement'), to: '/network/interfaces' },
+        summary: t('traffic.filter.noManagementForward'),
         outcome: 'drop',
         logged: false,
         rejectTcpReset: false,
@@ -482,27 +483,27 @@ function evaluateFilter(params: {
     }
     return {
       verdict: 'accept',
-      decidedBy: { label: 'Management segment missing', to: '/network/interfaces' },
-      summary: 'Packet filter is not loaded without a usable management segment; local input passes unfiltered.',
+      decidedBy: { label: t('traffic.ref.noManagement'), to: '/network/interfaces' },
+      summary: t('traffic.filter.noManagementInput'),
       outcome: 'warn',
       logged: false,
       rejectTcpReset: false,
     };
   }
 
-  const fixedRulesRef: DecidingRef = { label: 'Fixed rules (Firewall)', to: '/firewall/rules' };
+  const fixedRulesRef: DecidingRef = { label: t('traffic.ref.fixedRules'), to: '/firewall/rules' };
   const ingressUsable = isLinkUsable(ingressSegment.link, linksById);
 
   // 4a: Fixed input rules (internal/render/nft.go:87-120)
   if (chain === 'input') {
     if (probe.protocol === 'icmpv6' && icmpType && ndpTypes.has(icmpType)) {
-      return { verdict: 'accept', decidedBy: fixedRulesRef, summary: `Allowed by fixed IPv6 Neighbor/Router Discovery rule (${icmpType}).`, outcome: 'accept', logged: false, rejectTcpReset: false };
+      return { verdict: 'accept', decidedBy: fixedRulesRef, summary: t('traffic.filter.ndp', { type: icmpType }), outcome: 'accept', logged: false, rejectTcpReset: false };
     }
     if (probe.protocol === 'udp' && isLinkLocalIpv6(srcIp) && srcPort === 547 && effectiveDstPort === 546) {
-      return { verdict: 'accept', decidedBy: fixedRulesRef, summary: 'Allowed by fixed DHCPv6 client reply rule (UDP 547 → 546 from link-local).', outcome: 'accept', logged: false, rejectTcpReset: false };
+      return { verdict: 'accept', decidedBy: fixedRulesRef, summary: t('traffic.filter.dhcp6Client'), outcome: 'accept', logged: false, rejectTcpReset: false };
     }
     if (probe.protocol === 'icmpv6' && isLinkLocalIpv6(srcIp) && icmpType && mldTypes.has(icmpType)) {
-      return { verdict: 'accept', decidedBy: fixedRulesRef, summary: `Allowed by fixed IPv6 Multicast Listener Discovery rule (${icmpType}).`, outcome: 'accept', logged: false, rejectTcpReset: false };
+      return { verdict: 'accept', decidedBy: fixedRulesRef, summary: t('traffic.filter.mld', { type: icmpType }), outcome: 'accept', logged: false, rejectTcpReset: false };
     }
     const servesDhcp4 = ingressUsable
       && ingressSegment.addressing.ipv4.mode === 'static'
@@ -511,8 +512,8 @@ function evaluateFilter(params: {
     if (probe.protocol === 'udp' && srcPort === 68 && effectiveDstPort === 67 && servesDhcp4) {
       return {
         verdict: 'accept',
-        decidedBy: { label: `DHCPv4 on ${ingressSegment.name}`, to: '/network/dhcp' },
-        summary: `Allowed by fixed DHCPv4 server rule on ${ingressSegment.name}.`,
+        decidedBy: { label: t('traffic.ref.dhcp4', { segment: ingressSegment.name }), to: '/network/dhcp' },
+        summary: t('traffic.filter.dhcp4', { segment: ingressSegment.name }),
         outcome: 'accept',
         logged: false,
         rejectTcpReset: false,
@@ -531,8 +532,8 @@ function evaluateFilter(params: {
     if (probe.protocol === 'udp' && isLinkLocalIpv6(srcIp) && srcPort === 546 && effectiveDstPort === 547 && servesDhcp6) {
       return {
         verdict: 'accept',
-        decidedBy: { label: `DHCPv6 on ${ingressSegment.name}`, to: '/network/dhcp' },
-        summary: `Allowed by fixed DHCPv6 server rule on ${ingressSegment.name}.`,
+        decidedBy: { label: t('traffic.ref.dhcp6', { segment: ingressSegment.name }), to: '/network/dhcp' },
+        summary: t('traffic.filter.dhcp6', { segment: ingressSegment.name }),
         outcome: 'accept',
         logged: false,
         rejectTcpReset: false,
@@ -546,8 +547,8 @@ function evaluateFilter(params: {
     ) {
       return {
         verdict: 'accept',
-        decidedBy: { label: `Management SSH (${ingressSegment.name})`, to: '/network/interfaces' },
-        summary: `Allowed by fixed management SSH rule on ${ingressSegment.name} (TCP/22).`,
+        decidedBy: { label: t('traffic.ref.ssh', { segment: ingressSegment.name }), to: '/network/interfaces' },
+        summary: t('traffic.filter.ssh', { segment: ingressSegment.name }),
         outcome: 'accept',
         logged: false,
         rejectTcpReset: false,
@@ -564,8 +565,8 @@ function evaluateFilter(params: {
   ) {
     return {
       verdict: 'accept',
-      decidedBy: { label: `Port forward #${matchedPortForward.index + 1} auto rule (${matchedPortForward.pf.name})`, to: '/firewall/nat' },
-      summary: `Allowed by automatic filter rule bound to port forward "${matchedPortForward.pf.name}".`,
+      decidedBy: { label: t('traffic.ref.portForwardAuto', { number: matchedPortForward.index + 1, name: matchedPortForward.pf.name }), to: '/firewall/nat' },
+      summary: t('traffic.filter.portForwardAuto', { name: matchedPortForward.pf.name }),
       outcome: 'accept',
       logged: false,
       rejectTcpReset: false,
@@ -587,8 +588,12 @@ function evaluateFilter(params: {
     const rejectTcpReset = rule.action === 'reject' && probe.protocol === 'tcp' && rule.ports.length > 0;
     return {
       verdict: rule.action,
-      decidedBy: { label: `Rule #${i + 1} (${rule.name})`, to: '/firewall/rules' },
-      summary: `Matched rule #${i + 1} "${rule.name}": ${rule.action}${rejectTcpReset ? ' (TCP RST)' : ''}${rule.log ? ', logged' : ''}.`,
+      decidedBy: { label: t('traffic.ref.rule', { number: i + 1, name: rule.name }), to: '/firewall/rules' },
+      summary: t(rule.log ? 'traffic.filter.ruleLogged' : 'traffic.filter.rule', {
+        number: i + 1,
+        name: rule.name,
+        action: t(rejectTcpReset ? 'traffic.ruleAction.rejectRst' : `traffic.ruleAction.${rule.action}`),
+      }),
       outcome: rule.action,
       logged: rule.log,
       rejectTcpReset,
@@ -598,8 +603,8 @@ function evaluateFilter(params: {
   // 4d: Default chain policy: drop (nft.go:165-166)
   return {
     verdict: 'drop',
-    decidedBy: { label: `Default ${chain} policy (drop)`, to: '/firewall/rules' },
-    summary: `No rule matched; dropped by default ${chain} chain policy.`,
+    decidedBy: { label: t('traffic.ref.defaultPolicy', { chain }), to: '/firewall/rules' },
+    summary: t('traffic.filter.defaultPolicy', { chain }),
     outcome: 'drop',
     logged: false,
     rejectTcpReset: false,
@@ -636,17 +641,17 @@ export function simulateTrafficFlow(
   const originalTuple = formatTuple(probe.protocol, srcIp, srcPort, origDstIp, origDstPort, icmpType);
 
   if (!ingressUsable) {
-    warnings.push(`Ingress interface ${ingressLink?.name ?? ingressSegment.name} (or its parent) is disabled in this configuration.`);
+    warnings.push(t('traffic.warning.ingressDisabled', { name: ingressLink?.name ?? ingressSegment.name }));
   }
   const mgmtSegment = snapshot.management?.segment
     ? segmentsById.get(snapshot.management.segment)
     : undefined;
   const hasManagement = Boolean(mgmtSegment && isLinkUsable(mgmtSegment.link, linksById));
   if (!hasManagement) {
-    warnings.push('No usable management segment is configured: Andaru does not load firewall rules, NAT, or IP forwarding without one.');
+    warnings.push(t('traffic.warning.noManagement'));
   }
   if (options.liveStatusVersionMismatch) {
-    warnings.push('Live configuration changed while loading interface status; live addresses, leases, and prefixes may not match the displayed live version.');
+    warnings.push(t('traffic.warning.liveChanged'));
   }
 
   // Gather usable segment prefixes and firewall-owned addresses (static + virtual + dynamic live).
@@ -665,7 +670,7 @@ export function simulateTrafficFlow(
         const p = parsePrefix(raw);
         if (!p || p.family !== 4) continue;
         usableSegmentPrefixes.push({ segment: seg, prefix: p, staticIpv4: true });
-        localOwners.push({ ip: p.ip, owner: { label: `Interface ${seg.name}`, to: '/network/interfaces', segmentId: seg.id, isVirtual: false } });
+        localOwners.push({ ip: p.ip, owner: { label: t('traffic.ref.interface', { name: seg.name }), to: '/network/interfaces', segmentId: seg.id, isVirtual: false } });
         if (!segUplink) internalOwn4.add(p.ip.value);
       }
     }
@@ -675,7 +680,7 @@ export function simulateTrafficFlow(
         if (!p || p.family !== 6) continue;
         const linkLocal = isLinkLocalIpv6(p.ip);
         if (!linkLocal) usableSegmentPrefixes.push({ segment: seg, prefix: p, staticIpv4: false });
-        localOwners.push({ ip: p.ip, owner: { label: `Interface ${seg.name}`, to: '/network/interfaces', segmentId: seg.id, isVirtual: false, linkLocal } });
+        localOwners.push({ ip: p.ip, owner: { label: t('traffic.ref.interface', { name: seg.name }), to: '/network/interfaces', segmentId: seg.id, isVirtual: false, linkLocal } });
       }
     }
 
@@ -702,14 +707,14 @@ export function simulateTrafficFlow(
       if (!localOwners.some((o) => o.ip.family === p.family && o.ip.value === p.ip.value && (!isLinkLocal || o.owner.segmentId === seg.id))) {
         localOwners.push({
           ip: p.ip,
-          owner: { label: `Interface ${seg.name} (live)`, to: '/network/interfaces', segmentId: seg.id, isVirtual: false, linkLocal: isLinkLocal },
+          owner: { label: t('traffic.ref.interfaceLive', { name: seg.name }), to: '/network/interfaces', segmentId: seg.id, isVirtual: false, linkLocal: isLinkLocal },
         });
       }
     }
   }
 
   if (usedLiveDynamic && options.evaluatingSavedDiffersFromLive) {
-    warnings.push('Dynamic DHCP/PPPoE/SLAAC addresses are read from live interfaces because saved-only dynamic leases do not exist yet.');
+    warnings.push(t('traffic.warning.liveDynamic'));
   }
 
   const localVirtualOwners: Array<{ prefix: ParsedPrefix; owner: LocalOwner }> = [];
@@ -734,7 +739,7 @@ export function simulateTrafficFlow(
       if (prefix.family === 4) proxyArpRoutes.push({ vip, prefix });
       continue;
     }
-    localVirtualOwners.push({ prefix, owner: { label: `Virtual IP ${vip.name}`, to: '/network/virtual-ips', isVirtual: true } });
+    localVirtualOwners.push({ prefix, owner: { label: t('traffic.ref.virtualIp', { name: vip.name }), to: '/network/virtual-ips', isVirtual: true } });
   }
 
   const findLocalOwner = (ip: ParsedIp): LocalOwner | undefined =>
@@ -781,11 +786,13 @@ export function simulateTrafficFlow(
   );
 
   // Stage 1: Ingress
-  const ingressRef: DecidingRef = { label: `Interface ${ingressSegment.name}`, to: '/network/interfaces' };
+  const ingressRef: DecidingRef = { label: t('traffic.ref.interface', { name: ingressSegment.name }), to: '/network/interfaces' };
   steps.push({
     stage: 'ingress',
-    title: 'Ingress',
-    summary: `Enters on ${ingressSegment.name}${ingressLink && ingressLink.name !== ingressSegment.name ? ` (${ingressLink.name})` : ''} in zone ${ingressZone?.name ?? ingressSegment.zone}.`,
+    title: t('traffic.step.ingress'),
+    summary: ingressLink && ingressLink.name !== ingressSegment.name
+      ? t('traffic.ingress.entersVia', { segment: ingressSegment.name, link: ingressLink.name, zone: ingressZone?.name ?? ingressSegment.zone })
+      : t('traffic.ingress.enters', { segment: ingressSegment.name, zone: ingressZone?.name ?? ingressSegment.zone }),
     outcome: !ingressUsable ? 'drop' : 'pass',
     decidedBy: ingressRef,
     zone: ingressZoneInfo,
@@ -795,15 +802,15 @@ export function simulateTrafficFlow(
   if (!ingressUsable) {
     steps.push({
       stage: 'verdict',
-      title: 'Verdict',
-      summary: `Ingress interface ${ingressSegment.name} is disabled; traffic cannot enter this interface.`,
+      title: t('traffic.step.verdict'),
+      summary: t('traffic.verdict.ingressDisabled', { name: ingressSegment.name }),
       outcome: 'drop',
       decidedBy: ingressRef,
       detail: originalTuple,
     });
     return {
       verdict: 'drop',
-      verdictLabel: 'Interface disabled',
+      verdictLabel: t('traffic.label.interfaceDisabled'),
       chain: 'none',
       originalTuple,
       finalTuple: originalTuple,
@@ -861,13 +868,13 @@ export function simulateTrafficFlow(
         continue;
       }
 
-      const ref: DecidingRef = { label: `Port forward #${i + 1} (${pf.name})`, to: '/firewall/nat' };
+      const ref: DecidingRef = { label: t('traffic.ref.portForward', { number: i + 1, name: pf.name }), to: '/firewall/nat' };
       if (pf.noRedirect) {
         // Matches nat.go:114-115 + nft.go:121-123: `accept` stops prerouting chain (both later forwards and 1:1 DNAT).
         steps.push({
           stage: 'prerouting',
-          title: 'Pre-routing NAT',
-          summary: `Matched no-redirect exception "${pf.name}"; destination address and port are unchanged.`,
+          title: t('traffic.step.prerouting'),
+          summary: t('traffic.prerouting.noRedirect', { name: pf.name }),
           outcome: 'pass',
           decidedBy: ref,
         });
@@ -885,22 +892,22 @@ export function simulateTrafficFlow(
           if (familyMode === 'none') {
             steps.push({
               stage: 'prerouting',
-              title: 'Pre-routing NAT',
-              summary: `Redirect "${pf.name}" dropped: ingress interface ${ingressSegment.name} has no ${familyName} address.`,
+              title: t('traffic.step.prerouting'),
+              summary: t('traffic.prerouting.redirectDropped', { name: pf.name, segment: ingressSegment.name, family: familyName }),
               outcome: 'drop',
               decidedBy: ref,
             });
             steps.push({
               stage: 'verdict',
-              title: 'Verdict',
-              summary: `Dropped by Linux netfilter redirect because ${ingressSegment.name} has no ${familyName} address.`,
+              title: t('traffic.step.verdict'),
+              summary: t('traffic.verdict.redirectDropped', { segment: ingressSegment.name, family: familyName }),
               outcome: 'drop',
               decidedBy: ref,
               detail: originalTuple,
             });
-            return { verdict: 'drop', verdictLabel: 'Dropped', chain: 'none', originalTuple, finalTuple: originalTuple, decidedBy: ref, warnings, steps };
+            return { verdict: 'drop', verdictLabel: t('traffic.label.dropped'), chain: 'none', originalTuple, finalTuple: originalTuple, decidedBy: ref, warnings, steps };
           }
-          warnings.push(`Ingress interface ${ingressSegment.name} has no known live ${familyName} address; redirect target address is dynamic.`);
+          warnings.push(t('traffic.warning.redirectDynamic', { segment: ingressSegment.name, family: familyName }));
         }
         if (ingressPrimary) effectiveDstIp = ingressPrimary;
         effectiveDstPort = newPort;
@@ -909,11 +916,14 @@ export function simulateTrafficFlow(
         didDnat = true;
         steps.push({
           stage: 'prerouting',
-          title: 'Pre-routing NAT',
-          summary: `${usedReflection ? 'Reflected and redirected' : 'Redirected'} to this firewall${ingressPrimary ? ` (${ingressPrimary.canonical})` : ' (dynamic ingress address)'}${newPort !== origDstPort ? ` on port ${newPort}` : ''}.`,
+          title: t('traffic.step.prerouting'),
+          summary: t(`traffic.prerouting.${usedReflection ? 'reflectRedirect' : 'redirect'}${newPort !== origDstPort ? 'Port' : ''}`, {
+            address: ingressPrimary ? ingressPrimary.canonical : t('traffic.prerouting.dynamicAddress'),
+            port: newPort ?? '',
+          }),
           outcome: 'transform',
           decidedBy: ref,
-          detail: ingressPrimary ? `${formatEndpoint(origDstIp, origDstPort)} → ${formatEndpoint(ingressPrimary, newPort)}` : `${formatEndpoint(origDstIp, origDstPort)} → firewall:${newPort}`,
+          detail: ingressPrimary ? `${formatEndpoint(origDstIp, origDstPort)} → ${formatEndpoint(ingressPrimary, newPort)}` : `${formatEndpoint(origDstIp, origDstPort)} → ${t('traffic.endpoint.firewall', { port: newPort ?? '' })}`,
         });
         break;
       }
@@ -928,8 +938,8 @@ export function simulateTrafficFlow(
           didDnat = true;
           steps.push({
             stage: 'prerouting',
-            title: 'Pre-routing NAT',
-            summary: `${usedReflection ? 'NAT reflection translated' : 'Translated'} destination to ${formatEndpoint(targetIp, newPort)}.`,
+            title: t('traffic.step.prerouting'),
+            summary: t(usedReflection ? 'traffic.prerouting.reflectTranslated' : 'traffic.prerouting.translated', { endpoint: formatEndpoint(targetIp, newPort) }),
             outcome: 'transform',
             decidedBy: ref,
             detail: `${formatEndpoint(origDstIp, origDstPort)} → ${formatEndpoint(targetIp, newPort)}`,
@@ -955,10 +965,10 @@ export function simulateTrafficFlow(
         didDnat = true;
         steps.push({
           stage: 'prerouting',
-          title: 'Pre-routing NAT',
-          summary: `1:1 NAT${inboundOneToOne.reflected ? ' reflection' : ''} translated destination to ${effectiveDstIp.canonical}.`,
+          title: t('traffic.step.prerouting'),
+          summary: t(inboundOneToOne.reflected ? 'traffic.prerouting.oneToOneReflect' : 'traffic.prerouting.oneToOne', { address: effectiveDstIp.canonical }),
           outcome: 'transform',
-          decidedBy: { label: `1:1 NAT #${inboundOneToOne.index + 1} (${inboundOneToOne.name})`, to: '/firewall/nat' },
+          decidedBy: { label: t('traffic.ref.oneToOne', { number: inboundOneToOne.index + 1, name: inboundOneToOne.name }), to: '/firewall/nat' },
           detail: `${origDstIp.canonical} → ${effectiveDstIp.canonical}`,
         });
       }
@@ -968,8 +978,8 @@ export function simulateTrafficFlow(
   if (!preroutingHandled) {
     steps.push({
       stage: 'prerouting',
-      title: 'Pre-routing NAT',
-      summary: hasManagement ? 'No port forward or 1:1 DNAT entry matched.' : 'Skipped (packet filter inactive).',
+      title: t('traffic.step.prerouting'),
+      summary: t(hasManagement ? 'traffic.prerouting.none' : 'traffic.prerouting.skipped'),
       outcome: 'info',
     });
   }
@@ -988,18 +998,18 @@ export function simulateTrafficFlow(
   const isLocalMulticast = isLinkLocalMulticast(effectiveDstIp);
 
   const localOwner = matchedPortForward?.toSelf
-    ? { label: `This firewall (${ingressSegment.name})`, to: '/network/interfaces', segmentId: ingressSegment.id, isVirtual: false }
+    ? { label: t('traffic.ref.thisFirewall', { segment: ingressSegment.name }), to: '/network/interfaces', segmentId: ingressSegment.id, isVirtual: false }
     : findLocalOwner(effectiveDstIp);
 
   const stopUnroutable = (
     summary: string,
     verdictSummary: string,
-    decidedBy: DecidingRef = { label: 'Routing table (Interfaces)', to: '/network/interfaces' },
+    decidedBy: DecidingRef = { label: t('traffic.ref.routingTable'), to: '/network/interfaces' },
   ): TrafficSimulation => {
     const finalTuple = formatTuple(probe.protocol, srcIp, srcPort, effectiveDstIp, effectiveDstPort, icmpType);
-    steps.push({ stage: 'routing', title: 'Routing', summary, outcome: 'drop', decidedBy });
-    steps.push({ stage: 'verdict', title: 'Verdict', summary: verdictSummary, outcome: 'drop', decidedBy, detail: finalTuple });
-    return { verdict: 'no_route', verdictLabel: 'No route', chain: 'none', originalTuple, finalTuple, decidedBy, warnings, steps };
+    steps.push({ stage: 'routing', title: t('traffic.step.routing'), summary, outcome: 'drop', decidedBy });
+    steps.push({ stage: 'verdict', title: t('traffic.step.verdict'), summary: verdictSummary, outcome: 'drop', decidedBy, detail: finalTuple });
+    return { verdict: 'no_route', verdictLabel: t('traffic.label.noRoute'), chain: 'none', originalTuple, finalTuple, decidedBy, warnings, steps };
   };
 
   if (localOwner || isIngressBroadcast || isLocalMulticast) {
@@ -1007,20 +1017,20 @@ export function simulateTrafficFlow(
     egressZoneId = firewallZone;
     const routeDecidedBy = localOwner
       ? { label: localOwner.label, to: localOwner.to }
-      : { label: `Interface ${ingressSegment.name}`, to: '/network/interfaces' };
+      : { label: t('traffic.ref.interface', { name: ingressSegment.name }), to: '/network/interfaces' };
     const routeSummary = localOwner
-      ? `Delivered locally to this firewall (${localOwner.label}).`
+      ? t('traffic.routing.local', { owner: localOwner.label })
       : isIngressBroadcast
-        ? `Local broadcast on ${ingressSegment.name}; delivered to this firewall.`
-        : `Link-local multicast on ${ingressSegment.name}; delivered to this firewall.`;
+        ? t('traffic.routing.broadcast', { segment: ingressSegment.name })
+        : t('traffic.routing.multicast', { segment: ingressSegment.name });
     steps.push({
       stage: 'routing',
-      title: 'Routing',
+      title: t('traffic.step.routing'),
       summary: routeSummary,
       outcome: 'pass',
       decidedBy: routeDecidedBy,
       isFirewall: true,
-      detail: 'Chain: input',
+      detail: t('traffic.routing.chain', { chain: 'input' }),
     });
   } else {
     let bestConnected: { segment: Segment; prefix: ParsedPrefix } | undefined;
@@ -1038,15 +1048,15 @@ export function simulateTrafficFlow(
       }
       if (bestProxyArp && bestProxyArp.prefix.bits >= (bestConnected?.prefix.bits ?? -1)) {
         const summary = didDnat
-          ? `Translated destination ${effectiveDstIp.canonical} matches proxy ARP entry "${bestProxyArp.vip.name}" (${bestProxyArp.vip.address}); routed to dummy interface andaru-vip.`
-          : `Destination ${effectiveDstIp.canonical} matches proxy ARP entry "${bestProxyArp.vip.name}" (${bestProxyArp.vip.address}) without a matching port forward or 1:1 NAT rule; routed to dummy interface andaru-vip.`;
+          ? t('traffic.routing.proxyArpTranslated', { address: effectiveDstIp.canonical, name: bestProxyArp.vip.name, entry: bestProxyArp.vip.address })
+          : t('traffic.routing.proxyArp', { address: effectiveDstIp.canonical, name: bestProxyArp.vip.name, entry: bestProxyArp.vip.address });
         const verdictSummary = didDnat
-          ? 'Traffic translated to a proxy ARP address is dropped on dummy interface andaru-vip.'
-          : 'Untranslated traffic to a proxy ARP address is dropped on dummy interface andaru-vip.';
+          ? t('traffic.verdict.proxyArpTranslated')
+          : t('traffic.verdict.proxyArp');
         return stopUnroutable(
           summary,
           verdictSummary,
-          { label: `Virtual IP ${bestProxyArp.vip.name}`, to: '/network/virtual-ips' },
+          { label: t('traffic.ref.virtualIp', { name: bestProxyArp.vip.name }), to: '/network/virtual-ips' },
         );
       }
     }
@@ -1067,7 +1077,7 @@ export function simulateTrafficFlow(
           const wanView = iface ? options.livePrefixes.wans.find((w) => w.interface === iface) : undefined;
           const held = wanView?.current?.prefix ? parsePrefix(wanView.current.prefix) : null;
           if (held && held.family === 6 && prefixContains(held, effectiveDstIp) && (!bestUnreachable || held.bits > bestUnreachable.prefix.bits)) {
-            bestUnreachable = { segment: seg, label: `Delegated prefix on ${seg.name}`, to: '/network/interfaces', prefix: held };
+            bestUnreachable = { segment: seg, label: t('traffic.ref.delegatedPrefix', { segment: seg.name }), to: '/network/interfaces', prefix: held };
           }
         }
       }
@@ -1080,7 +1090,7 @@ export function simulateTrafficFlow(
           const pool = parsePrefix(e.prefixDelegation.prefix);
           if (pool && pool.family === 6) {
             if (prefixContains(pool, effectiveDstIp) && (!bestUnreachable || pool.bits > bestUnreachable.prefix.bits)) {
-              bestUnreachable = { segment: seg, label: `DHCPv6 ${e.name}`, to: '/network/dhcp', prefix: pool };
+              bestUnreachable = { segment: seg, label: t('traffic.ref.dhcp6Pool', { name: e.name }), to: '/network/dhcp', prefix: pool };
             }
             dhcp6BySegment.set(e.segment, [...(dhcp6BySegment.get(e.segment) ?? []), { name: e.name, pool }]);
           }
@@ -1105,7 +1115,7 @@ export function simulateTrafficFlow(
         }
         const pool = placeIpv6Prefix(base, BigInt(`0x${rawSubnetId}`), poolLength);
         if (pool && prefixContains(pool, effectiveDstIp) && (!bestUnreachable || pool.bits > bestUnreachable.prefix.bits)) {
-          bestUnreachable = { segment: seg, label: `DHCPv6 ${e.name}`, to: '/network/dhcp', prefix: pool };
+          bestUnreachable = { segment: seg, label: t('traffic.ref.dhcp6Pool', { name: e.name }), to: '/network/dhcp', prefix: pool };
         }
       }
       for (const lease of options.liveLeases6 ?? []) {
@@ -1136,8 +1146,8 @@ export function simulateTrafficFlow(
     if (matchedProxyNdp) {
       if ((isLinkLocalIpv6(srcIp) || isLinkLocalIpv6(effectiveDstIp)) && matchedProxyNdp.hostSegment.id !== ingressSegment.id) {
         return stopUnroutable(
-          `IPv6 link-local traffic cannot be forwarded from ${ingressSegment.name} to ${matchedProxyNdp.hostSegment.name} (RFC 4291).`,
-          'Packet cannot be forwarded across links (link-local scope).',
+          t('traffic.routing.linkLocal', { from: ingressSegment.name, to: matchedProxyNdp.hostSegment.name }),
+          t('traffic.verdict.linkLocal'),
         );
       }
       chain = 'forward';
@@ -1146,48 +1156,53 @@ export function simulateTrafficFlow(
       const ez = zonesById.get(egressZoneId);
       steps.push({
         stage: 'routing',
-        title: 'Routing',
-        summary: `Proxy NDP route ${effectiveDstIp.canonical}/128 via ${egressSegment.name} (zone ${ez?.name ?? egressZoneId}).`,
+        title: t('traffic.step.routing'),
+        summary: t('traffic.routing.proxyNdp', { address: effectiveDstIp.canonical, segment: egressSegment.name, zone: ez?.name ?? egressZoneId }),
         outcome: 'pass',
-        decidedBy: { label: `Virtual IP ${matchedProxyNdp.vip.name}`, to: '/network/virtual-ips' },
+        decidedBy: { label: t('traffic.ref.virtualIp', { name: matchedProxyNdp.vip.name }), to: '/network/virtual-ips' },
         zone: ez ? { name: ez.name, color: ez.color } : undefined,
-        detail: 'Chain: forward',
+        detail: t('traffic.routing.chain', { chain: 'forward' }),
       });
     } else if (unreachableWins && bestUnreachable) {
       if (options.liveLeases6 === undefined && bestUnreachable.to === '/network/dhcp') {
-        warnings.push(`Active DHCPv6 prefix-delegation leases were unavailable; assuming ${effectiveDstIp.canonical} inside ${bestUnreachable.prefix.raw} is unleased.`);
+        warnings.push(t('traffic.warning.leasesUnavailable', { address: effectiveDstIp.canonical, prefix: bestUnreachable.prefix.raw }));
       }
       return stopUnroutable(
-        `Matched unreachable route ${bestUnreachable.prefix.raw} (${bestUnreachable.label} on ${bestUnreachable.segment.name}).`,
-        `Destination falls in unallocated IPv6 prefix ${bestUnreachable.prefix.raw} (unreachable route).`,
+        t('traffic.routing.unreachable', { prefix: bestUnreachable.prefix.raw, label: bestUnreachable.label, segment: bestUnreachable.segment.name }),
+        t('traffic.verdict.unreachable', { prefix: bestUnreachable.prefix.raw }),
         { label: bestUnreachable.label, to: bestUnreachable.to },
       );
     } else if (delegatedBeatsConnected && bestDelegated) {
       if ((isLinkLocalIpv6(srcIp) || isLinkLocalIpv6(effectiveDstIp)) && bestDelegated.segment.id !== ingressSegment.id) {
         return stopUnroutable(
-          `IPv6 link-local traffic cannot be forwarded from ${ingressSegment.name} to ${bestDelegated.segment.name} (RFC 4291).`,
-          'Packet cannot be forwarded across links (link-local scope).',
+          t('traffic.routing.linkLocal', { from: ingressSegment.name, to: bestDelegated.segment.name }),
+          t('traffic.verdict.linkLocal'),
         );
       }
-      warnings.push(`Delegated prefix ${bestDelegated.prefix.raw} is inferred from an active DHCPv6 lease (kernel route installation is not verified).`);
+      warnings.push(t('traffic.warning.delegatedInferred', { prefix: bestDelegated.prefix.raw }));
       chain = 'forward';
       egressSegment = bestDelegated.segment;
       egressZoneId = egressSegment.zone;
       const ez = zonesById.get(egressZoneId);
       steps.push({
         stage: 'routing',
-        title: 'Routing',
-        summary: `Delegated IPv6 prefix ${bestDelegated.prefix.raw}${bestDelegated.hostname ? ` (${bestDelegated.hostname})` : ''} via ${egressSegment.name} (zone ${ez?.name ?? egressZoneId}).`,
+        title: t('traffic.step.routing'),
+        summary: t(bestDelegated.hostname ? 'traffic.routing.delegatedHost' : 'traffic.routing.delegated', {
+          prefix: bestDelegated.prefix.raw,
+          hostname: bestDelegated.hostname,
+          segment: egressSegment.name,
+          zone: ez?.name ?? egressZoneId,
+        }),
         outcome: 'pass',
-        decidedBy: { label: `DHCPv6 PD lease (${egressSegment.name})`, to: '/network/dhcp' },
+        decidedBy: { label: t('traffic.ref.pdLease', { segment: egressSegment.name }), to: '/network/dhcp' },
         zone: ez ? { name: ez.name, color: ez.color } : undefined,
-        detail: 'Chain: forward',
+        detail: t('traffic.routing.chain', { chain: 'forward' }),
       });
     } else if (bestConnected) {
       if ((isLinkLocalIpv6(srcIp) || isLinkLocalIpv6(effectiveDstIp)) && bestConnected.segment.id !== ingressSegment.id) {
         return stopUnroutable(
-          `IPv6 link-local traffic cannot be forwarded from ${ingressSegment.name} to ${bestConnected.segment.name} (RFC 4291).`,
-          'Packet cannot be forwarded across links (link-local scope).',
+          t('traffic.routing.linkLocal', { from: ingressSegment.name, to: bestConnected.segment.name }),
+          t('traffic.verdict.linkLocal'),
         );
       }
       chain = 'forward';
@@ -1197,18 +1212,18 @@ export function simulateTrafficFlow(
       const ez = zonesById.get(egressZoneId);
       steps.push({
         stage: 'routing',
-        title: 'Routing',
-        summary: `Directly connected subnet ${bestConnected.prefix.raw} on ${egressSegment.name} (zone ${ez?.name ?? egressZoneId}).`,
+        title: t('traffic.step.routing'),
+        summary: t('traffic.routing.connected', { prefix: bestConnected.prefix.raw, segment: egressSegment.name, zone: ez?.name ?? egressZoneId }),
         outcome: 'pass',
-        decidedBy: { label: `Interface ${egressSegment.name}`, to: '/network/interfaces' },
+        decidedBy: { label: t('traffic.ref.interface', { name: egressSegment.name }), to: '/network/interfaces' },
         zone: ez ? { name: ez.name, color: ez.color } : undefined,
-        detail: 'Chain: forward',
+        detail: t('traffic.routing.chain', { chain: 'forward' }),
       });
     } else {
       if (isLinkLocalIpv6(srcIp) || isLinkLocalIpv6(effectiveDstIp)) {
         return stopUnroutable(
-          'IPv6 link-local addresses cannot be forwarded via a default route (RFC 4291).',
-          'Packet cannot be forwarded across links (link-local scope).',
+          t('traffic.routing.linkLocalDefault'),
+          t('traffic.verdict.linkLocal'),
         );
       }
       const uplinks = snapshot.segments.filter((s) => {
@@ -1224,28 +1239,28 @@ export function simulateTrafficFlow(
         if (!gw) {
           const hasLiveAddr = localOwners.some((o) => o.owner.segmentId === egressSegment!.id && !o.owner.linkLocal && o.ip.family === effectiveDstIp.family);
           if (!hasLiveAddr) {
-            warnings.push(`Uplink ${egressSegment.name} uses dynamic IPv${effectiveDstIp.family} with no observed live address; assuming its lease installs a default route.`);
+            warnings.push(t('traffic.warning.dynamicUplink', { segment: egressSegment.name, family: effectiveDstIp.family }));
           }
         }
         if (uplinks.length > 1) {
-          warnings.push(`Multiple IPv${effectiveDstIp.family} uplinks exist (${uplinks.map((u) => u.name).join(', ')}); assuming default route via ${egressSegment.name}.`);
+          warnings.push(t('traffic.warning.multipleUplinks', { family: effectiveDstIp.family, uplinks: uplinks.map((u) => u.name).join(', '), segment: egressSegment.name }));
         }
         if (hasUnresolvedDynamicPool) {
-          warnings.push('Dynamic DHCPv6 prefix-delegation pool prefixes were unavailable; unleased destinations in those pools may be unreachable.');
+          warnings.push(t('traffic.warning.poolsUnavailable'));
         }
         steps.push({
           stage: 'routing',
-          title: 'Routing',
-          summary: `Default route via ${egressSegment.name}${gw ? ` (gateway ${gw})` : ''} in zone ${ez?.name ?? egressZoneId}.`,
+          title: t('traffic.step.routing'),
+          summary: t(gw ? 'traffic.routing.defaultGateway' : 'traffic.routing.default', { segment: egressSegment.name, gateway: gw ?? '', zone: ez?.name ?? egressZoneId }),
           outcome: 'pass',
-          decidedBy: { label: `Interface ${egressSegment.name}`, to: '/network/interfaces' },
+          decidedBy: { label: t('traffic.ref.interface', { name: egressSegment.name }), to: '/network/interfaces' },
           zone: ez ? { name: ez.name, color: ez.color } : undefined,
-          detail: 'Chain: forward',
+          detail: t('traffic.routing.chain', { chain: 'forward' }),
         });
       } else {
         return stopUnroutable(
-          `No connected subnet or IPv${effectiveDstIp.family} default gateway reaches ${effectiveDstIp.canonical}.`,
-          'Packet cannot be routed (no route to host).',
+          t('traffic.routing.noRoute', { family: effectiveDstIp.family, address: effectiveDstIp.canonical }),
+          t('traffic.verdict.noRoute'),
         );
       }
     }
@@ -1271,7 +1286,7 @@ export function simulateTrafficFlow(
   });
   steps.push({
     stage: 'filter',
-    title: `Firewall (${chain})`,
+    title: t('traffic.step.filter', { chain }),
     summary: filter.summary,
     outcome: filter.outcome,
     decidedBy: filter.decidedBy,
@@ -1297,10 +1312,10 @@ export function simulateTrafficFlow(
       snatApplied = true;
       steps.push({
         stage: 'postrouting',
-        title: 'Post-routing NAT',
-        summary: `1:1 NAT translated source address to ${effectiveSrcIp.canonical}.`,
+        title: t('traffic.step.postrouting'),
+        summary: t('traffic.postrouting.oneToOne', { address: effectiveSrcIp.canonical }),
         outcome: 'transform',
-        decidedBy: { label: `1:1 NAT #${outboundOneToOne.index + 1} (${outboundOneToOne.name})`, to: '/firewall/nat' },
+        decidedBy: { label: t('traffic.ref.oneToOne', { number: outboundOneToOne.index + 1, name: outboundOneToOne.name }), to: '/firewall/nat' },
         detail: `${srcIp.canonical} → ${effectiveSrcIp.canonical}`,
       });
     }
@@ -1313,10 +1328,10 @@ export function simulateTrafficFlow(
         snatApplied = true;
         steps.push({
           stage: 'postrouting',
-          title: 'Post-routing NAT',
-          summary: `Hairpin reflection masqueraded source to ${effectiveSrcIp.canonical} on ${egressSegment.name}.`,
+          title: t('traffic.step.postrouting'),
+          summary: t('traffic.postrouting.hairpin', { address: effectiveSrcIp.canonical, segment: egressSegment.name }),
           outcome: 'transform',
-          decidedBy: { label: 'NAT reflection masquerade', to: '/firewall/nat' },
+          decidedBy: { label: t('traffic.ref.reflection'), to: '/firewall/nat' },
           detail: `${srcIp.canonical} → ${effectiveSrcIp.canonical}`,
         });
       }
@@ -1346,16 +1361,16 @@ export function simulateTrafficFlow(
       if (egressAddr) {
         effectiveSrcIp = egressAddr;
       } else {
-        snatNote = ` (masqueraded to ${egressSegment.name} IPv4)`;
+        snatNote = ` ${t('traffic.postrouting.note', { segment: egressSegment.name })}`;
       }
       steps.push({
         stage: 'postrouting',
-        title: 'Post-routing NAT',
+        title: t('traffic.step.postrouting'),
         summary: egressAddr
-          ? `Outbound NAT masqueraded source address to ${egressAddr.canonical} on ${egressSegment.name}.`
-          : `Outbound NAT masqueraded source address to ${egressSegment.name}'s dynamic IPv4 address.`,
+          ? t('traffic.postrouting.outbound', { address: egressAddr.canonical, segment: egressSegment.name })
+          : t('traffic.postrouting.outboundDynamic', { segment: egressSegment.name }),
         outcome: 'transform',
-        decidedBy: { label: 'Outbound NAT (Automatic)', to: '/firewall/nat' },
+        decidedBy: { label: t('traffic.ref.outbound'), to: '/firewall/nat' },
         detail: egressAddr ? `${srcIp.canonical} → ${egressAddr.canonical}` : `${srcIp.canonical} → ${egressSegment.name} IPv4`,
       });
     }
@@ -1363,8 +1378,8 @@ export function simulateTrafficFlow(
     if (!snatApplied) {
       steps.push({
         stage: 'postrouting',
-        title: 'Post-routing NAT',
-        summary: 'No source NAT applied; original source address is preserved.',
+        title: t('traffic.step.postrouting'),
+        summary: t('traffic.postrouting.none'),
         outcome: 'info',
       });
     }
@@ -1372,23 +1387,22 @@ export function simulateTrafficFlow(
 
   // Stage 6: Final verdict
   const finalTuple = formatTuple(probe.protocol, effectiveSrcIp, srcPort, effectiveDstIp, effectiveDstPort, icmpType) + snatNote;
-  const verdictLabel = filter.verdict === 'accept'
-    ? 'Allowed'
+  const verdictLabel = t(filter.verdict === 'accept'
+    ? 'traffic.label.allowed'
     : filter.verdict === 'reject'
-      ? (filter.rejectTcpReset ? 'Rejected (TCP RST)' : 'Rejected')
-      : 'Dropped';
+      ? (filter.rejectTcpReset ? 'traffic.label.rejectedRst' : 'traffic.label.rejected')
+      : 'traffic.label.dropped');
 
-  const verdictSummary = filter.verdict === 'accept'
-    ? (chain === 'input'
-      ? `Traffic is delivered to this firewall${filter.logged ? ' (logged)' : ''}.`
-      : `Traffic is forwarded out ${egressSegment?.name ?? ''}${filter.logged ? ' (logged)' : ''}.`)
+  const verdictKey = filter.verdict === 'accept'
+    ? (chain === 'input' ? 'delivered' : 'forwarded')
     : filter.verdict === 'reject'
-      ? `Traffic is rejected${filter.rejectTcpReset ? ' with TCP RST' : ''}${filter.logged ? ' (logged)' : ''}.`
-      : `Traffic is silently dropped${filter.logged ? ' (logged)' : ''}.`;
+      ? (filter.rejectTcpReset ? 'rejectedRst' : 'rejected')
+      : 'dropped';
+  const verdictSummary = t(`traffic.verdict.${verdictKey}${filter.logged ? 'Logged' : ''}`, { segment: egressSegment?.name ?? '' });
 
   steps.push({
     stage: 'verdict',
-    title: 'Verdict',
+    title: t('traffic.step.verdict'),
     summary: verdictSummary,
     outcome: filter.verdict,
     decidedBy: filter.decidedBy,
