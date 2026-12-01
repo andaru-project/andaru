@@ -82,7 +82,7 @@ func validateSecrets(doc secretDocument, head Version) error {
 		return e
 	}
 	if e = s.secret.Validate(instance); e != nil {
-		return validationError{{Path: "", Message: "Invalid secret document."}}
+		return validationError{{Path: "", Message: "Invalid secret document.", Key: "config.secrets.documentInvalid"}}
 	}
 	h, e := strconv.ParseInt(string(head), 10, 64)
 	if e != nil {
@@ -90,16 +90,16 @@ func validateSecrets(doc secretDocument, head Version) error {
 	}
 	for scope, entries := range doc.Scopes {
 		if !validSecretScope(scope) {
-			return validationError{{Path: "", Message: "Invalid secret scope."}}
+			return validationError{{Path: "", Message: "Invalid secret scope.", Key: "config.secrets.scopeInvalid"}}
 		}
 		for name, v := range entries {
 			n, e := strconv.ParseInt(string(v.Version), 10, 64)
 			_, te := time.Parse(time.RFC3339Nano, v.UpdatedAt)
 			if !validSecretName(name) || e != nil || n <= 0 || n > h || te != nil || len(v.Value) > maxSecretBytes || strings.ContainsRune(v.Value, 0) {
-				return validationError{{Path: "", Message: "Invalid secret value or version."}}
+				return validationError{{Path: "", Message: "Invalid secret value or version.", Key: "config.secrets.valueOrVersionInvalid"}}
 			}
 			if scope == "core" && v.Kind == "addon" || scope != "core" && v.Kind != "addon" {
-				return validationError{{Path: "", Message: "Invalid secret kind for scope."}}
+				return validationError{{Path: "", Message: "Invalid secret kind for scope.", Key: "config.secrets.kindInvalid"}}
 			}
 		}
 	}

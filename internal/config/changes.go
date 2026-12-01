@@ -940,7 +940,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 	for _, h := range held {
 		if !h.ref.Unresolved {
 			if _, ok := current.Secrets.Scopes[h.scope][h.ref.Secret]; !ok {
-				return empty, rebaseValidation(validationError{{Path: h.path, Message: "Named secret does not exist."}}, &d, origins, input)
+				return empty, rebaseValidation(validationError{{Path: h.path, Message: "Named secret does not exist.", Key: "config.changes.secretMissing"}}, &d, origins, input)
 			}
 		}
 	}
@@ -952,7 +952,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			continue
 		}
 		if _, written := writes[h.key]; written {
-			return empty, rebaseValidation(validationError{{Path: h.path, Message: "This secret belongs to another kind of object."}}, &d, origins, input)
+			return empty, rebaseValidation(validationError{{Path: h.path, Message: "This secret belongs to another kind of object.", Key: "config.changes.secretOtherKind"}}, &d, origins, input)
 		}
 		// A secret this batch creates may not take a name an unwritten object of the other kind holds unresolved.
 		setterKey := h.scope + "\x00" + h.ref.Secret
@@ -970,7 +970,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		}
 		if !webhookURL(current.Secrets.Scopes["core"][c.Webhook.URL.Secret].Value) {
 			path := fmt.Sprintf("/notifications/channels/%d/webhook/url", i)
-			return empty, rebaseValidation(validationError{{Path: path, Message: "Expected the secret to hold an http or https URL with a host."}}, &d, origins, input)
+			return empty, rebaseValidation(validationError{{Path: path, Message: "Expected the secret to hold an http or https URL with a host.", Key: "config.changes.webhookSecretNotURL"}}, &d, origins, input)
 		}
 	}
 	if keyErrs := slices.Concat(checkPKIKeys(&d, current.Secrets, writes, changedSecrets), remapWireGuardPeerPaths(checkWireGuardKeys(&d, current.Secrets, writes, changedSecrets, true), &d, writes), checkIPsecSecrets(&d, current.Secrets, writes), checkOpenVPNSecrets(&d, current.Secrets, writes), checkDDNSSecrets(&d, current.Secrets, writes, changedSecrets)); len(keyErrs) > 0 {
