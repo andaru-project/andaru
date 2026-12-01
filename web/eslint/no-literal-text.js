@@ -73,6 +73,22 @@ function written(node) {
   }
 }
 
+// messageValue is the first capitalised message among a setter's object or Map values: setErrors({ name: 'Required' })
+// or setErrors(new Map([['name', 'Required']])). Lowercase values there are codes, such as a colour.
+function messageValue(node) {
+  if (!node) return undefined;
+  let values = [];
+  if (node.type === 'ObjectExpression') values = node.properties.map((p) => p.value);
+  else if (node.type === 'NewExpression' && node.callee.type === 'Identifier' && node.callee.name === 'Map' && node.arguments[0]?.type === 'ArrayExpression') {
+    values = node.arguments[0].elements.map((e) => (e?.type === 'ArrayExpression' ? e.elements[1] : undefined));
+  }
+  for (const value of values) {
+    const text = written(value);
+    if (text !== undefined && /^\p{Lu}/u.test(text.trim())) return text;
+  }
+  return undefined;
+}
+
 function first(nodes) {
   for (const node of nodes) {
     const text = written(node);
@@ -124,7 +140,7 @@ export default {
         const callee = node.callee.type === 'MemberExpression' ? node.callee.property : node.callee;
         if (callee.type !== 'Identifier' || !setter.test(callee.name)) return;
         // form.setFieldError(field, text): the text is the last argument.
-        const text = written(node.arguments.at(-1));
+        const text = written(node.arguments.at(-1)) ?? messageValue(node.arguments.at(-1));
         if (text !== undefined) report(node, text);
       },
       // closeButtonProps={{ 'aria-label': 'Close' }}, Select data and navigation entries: { label: 'System' }.
