@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { nextPppoeSecretName } from './interfaceEdit';
 import { firewallZone, type ConfigBatchOperation } from './types';
 
@@ -165,7 +166,7 @@ export function buildSetupOperations(
       op: 'create',
       collection: 'segments',
       localId: 'mgmt_seg',
-      value: { name: 'Management LAN', link: '@mgmt_link', zone: '@lan_zone', addressing: { ipv4: mgmtIpv4, ipv6: mgmtIpv6 } },
+      value: { name: t('setup.default.managementSegment'), link: '@mgmt_link', zone: '@lan_zone', addressing: { ipv4: mgmtIpv4, ipv6: mgmtIpv6 } },
     },
     {
       op: 'replace',
@@ -180,7 +181,7 @@ export function buildSetupOperations(
       op: 'create',
       collection: 'dhcp',
       value: {
-        name: 'Management DHCP',
+        name: t('setup.default.managementDhcp'),
         segment: '@mgmt_seg',
         ranges: [{ first: draft.dhcpStart.trim(), last: draft.dhcpEnd.trim() }],
       },
@@ -220,7 +221,7 @@ export function buildSetupOperations(
       op: 'create',
       collection: 'rules',
       value: {
-        name: 'Allow WebUI on LAN',
+        name: t('setup.default.ruleWebUi'),
         enabled: true,
         action: 'accept',
         from: { zones: ['@lan_zone'], addresses: [] },
@@ -248,7 +249,7 @@ export function buildSetupOperations(
         op: 'create',
         collection: 'rules',
         value: {
-          name: 'Allow DNS on LAN',
+          name: t('setup.default.ruleDns'),
           enabled: true,
           action: 'accept',
           from: { zones: ['@lan_zone'], addresses: [] },
@@ -264,7 +265,7 @@ export function buildSetupOperations(
       op: 'create',
       collection: 'rules',
       value: {
-        name: 'Allow LAN to WAN',
+        name: t('setup.default.ruleLanToWan'),
         enabled: true,
         action: 'accept',
         from: { zones: ['@lan_zone'], addresses: [] },

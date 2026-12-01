@@ -225,7 +225,7 @@ function VirtualIpEditor({
         return field;
       });
       setErrors(fields);
-      setFailure(saveFailure(error, fields, 'virtual IP'));
+      setFailure(saveFailure(error, fields, t('virtualIps.noun')));
       if (fields.size > 0 && !fields.has('')) setErrorFocusTick((tick) => tick + 1);
     } finally {
       if (open.current) setBusy(false);

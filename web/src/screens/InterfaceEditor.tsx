@@ -309,10 +309,10 @@ export function InterfaceEditor({ api, link, segment, live, newKind, snapshot, o
       if (open.current) onClose();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
-      if (!open.current) return onAbandoned(saveFailure(error, new Map(), 'interface'));
+      if (!open.current) return onAbandoned(saveFailure(error, new Map(), t('interfaces.noun')));
       const fields = foldHiddenRaErrors(interfaceErrors(error, operations), draft);
       setErrors(fields);
-      setFailure(saveFailure(error, fields, 'interface'));
+      setFailure(saveFailure(error, fields, t('interfaces.noun')));
     } finally {
       setBusy(false);
     }

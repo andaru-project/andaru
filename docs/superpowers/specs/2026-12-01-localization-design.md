@@ -52,9 +52,12 @@ English.
   through `Intl.PluralRules`, with keys such as `addons.count.one` and `addons.count.other`. It adds no dependency. The
   UI's needs are labels, sentences with values and counts, which this covers. If a translator later needs ICU select or
   nested plurals, `@formatjs/intl` can replace it behind the same `t`.
-- **Guard:** a local ESLint rule refuses string literals as JSX text, and in `label`, `title`, `placeholder`,
-  `description` and `aria-label`, outside tests. Literals that are not prose are allowed through an explicit list: units,
-  separators, product names.
+- **Guard:** a local ESLint rule refuses written text as JSX text; in `label`, `title`, `placeholder`, `description`,
+  `aria-label`, `alt`, `error`, `message` and `notice`, as props or object keys; and as the argument of state setters
+  that show text (`setError`, `setNotice` and the like). It covers every file under `web/src` but tests, so a new
+  file is guarded from its first line; anywhere else it refuses a string that reads as a sentence. No file is exempt,
+  and a test refuses `eslint-disable` comments for the rule. Text without a lowercase letter (codes such as PPP) and
+  an explicit list of product names pass.
 - **Tests:** tests keep asserting English text, which `en.json` provides, so they still read as the page does.
 
 ## Engine messages

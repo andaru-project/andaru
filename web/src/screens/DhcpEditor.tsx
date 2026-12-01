@@ -212,7 +212,7 @@ export function DhcpEditor({
       if (open.current) onClose();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
-      const noun = isV4 ? 'DHCPv4 server' : 'DHCPv6 server';
+      const noun = isV4 ? t('dhcp.noun.v4Server') : t('dhcp.noun.v6Server');
       if (!open.current) return onAbandoned(saveFailure(error, new Map(), noun));
       const fields = dhcpErrors(error);
       showValidationErrors(fields);

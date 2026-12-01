@@ -1,4 +1,5 @@
 import { filenameFromDisposition } from './download';
+import { t } from './i18n';
 import type {
   AcmeAccount,
   AcmeAccountWrite,
@@ -123,7 +124,7 @@ export function apiErrorMessage(error: unknown): string {
     const details = error.details.map((detail) => detail.message).filter(Boolean).join(' ');
     return details ? `${error.message} ${details}` : error.message;
   }
-  return 'The request could not be completed.';
+  return t('api.requestFailed');
 }
 
 // fieldErrors sorts an engine refusal by the form field each detail is about. The engine names fields by path
@@ -144,10 +145,10 @@ export function fieldErrors(error: unknown, field: RegExp | ((path: string) => s
 // underneath keeps what was typed and says what happened; refusals beside their fields are also said once,
 // where the form begins, for whoever hears the page.
 export function saveFailure(error: unknown, fields: Map<string, string>, what: string) {
-  if (error instanceof ApiError && error.status === 412) return `This ${what} was changed by someone else while it was open here. Close the panel to see what is saved, then make the change again.`;
-  if (error instanceof ApiError && error.status === 404) return `This ${what} was deleted by someone else while it was open here. Close the panel; to keep it, add it again.`;
+  if (error instanceof ApiError && error.status === 412) return t('api.changedElsewhere', { what });
+  if (error instanceof ApiError && error.status === 404) return t('api.deletedElsewhere', { what });
   if (fields.size === 0 || fields.has('')) return fields.get('') ?? apiErrorMessage(error);
-  return 'Some of the fields below were refused.';
+  return t('api.fieldsRefused');
 }
 
 // reportError signs the session out on a 401 and shows any other error's message.
@@ -218,13 +219,13 @@ export class ApiClient {
 
   private disconnectedError() {
     this.onConnection?.(false);
-    return new ApiError(0, 'DISCONNECTED', 'Cannot reach the Andaru service. Check the connection and try again.');
+    return new ApiError(0, 'DISCONNECTED', t('api.disconnected'));
   }
 
   private toApiError(response: Response, body: unknown): ApiError {
     const envelope = body as ErrorEnvelope | undefined;
     const code = envelope?.error?.code ?? `HTTP_${response.status}`;
-    const message = envelope?.error?.message ?? 'The server refused the request.';
+    const message = envelope?.error?.message ?? t('api.refused');
     if (response.status === 401) this.clearSession();
     return new ApiError(response.status, code, message, envelope?.error?.details ?? [], envelope?.error?.findings ?? []);
   }

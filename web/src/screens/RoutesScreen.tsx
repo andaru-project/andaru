@@ -101,7 +101,7 @@ export function RoutesScreen({ api, session, onSaved, onSessionLost }: RoutesScr
       if (error instanceof ApiError && (error.status === 404 || error.status === 412)) {
         void resource.reload();
       }
-      setDeleteError(saveFailure(error, new Map(), 'route'));
+      setDeleteError(saveFailure(error, new Map(), t('routes.noun')));
     } finally {
       setDeleting(false);
     }
@@ -428,7 +428,7 @@ function RouteModal({ api, existing, segments, wireguard, ipsec, onClose, onSave
       }
       const fields = fieldErrors(error, routeFieldPattern);
       setErrors(fields);
-      setFailure(saveFailure(error, fields, 'route'));
+      setFailure(saveFailure(error, fields, t('routes.noun')));
     } finally {
       submitting.current = false;
       setBusy(false);

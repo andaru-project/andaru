@@ -1,7 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import translated from '../eslint/translated.json';
 import { pickLocale, t } from './i18n';
 import en from './locales/en.json';
 
@@ -35,12 +34,30 @@ describe('pickLocale', () => {
   });
 });
 
-// Every key the translated files ask for is in en.json, so no screen shows a key instead of its text.
-it('has every key the moved files use', () => {
+// Every key the guarded files ask for is in en.json, so no screen shows a key instead of its text.
+it('has every key the source files use', () => {
   const catalog = en as Record<string, string>;
-  for (const file of translated) {
-    for (const [, , key] of readFileSync(resolve(import.meta.dirname, '..', file), 'utf8').matchAll(/\bt\((['"])([^'"]+)\1/g)) {
+  const web = resolve(import.meta.dirname, '..');
+  // readdirSync, not globSync: CI runs Node 20.
+  const guarded = (readdirSync(resolve(web, 'src'), { recursive: true }) as string[])
+    .map((file) => `src/${file}`)
+    .filter((file) => /\.tsx?$/.test(file) && !file.includes('.test.') && !file.startsWith('src/test/'));
+  expect(guarded).toContain('src/Shell.tsx');
+  for (const file of guarded) {
+    for (const [, , key] of readFileSync(resolve(web, file), 'utf8').replace(/^\s*\/\/.*$/gm, '').matchAll(/\bt\((['"])([^'"]+)\1/g)) {
       expect(catalog[key] ?? catalog[`${key}.other`], `${file}: ${key}`).toBeDefined();
+    }
+  }
+});
+
+// Keys built from a template: every secret a channel form validates has its three messages.
+it('has every secret message notificationChannels.ts asks for', () => {
+  const source = readFileSync(resolve(import.meta.dirname, 'notificationChannels.ts'), 'utf8');
+  const secrets = [...source.matchAll(/validateSecretValue\([^,]+, '(\w+)'/g)].map(([, secret]) => secret);
+  expect(secrets.length).toBeGreaterThan(5);
+  for (const secret of secrets) {
+    for (const message of ['enter', 'control', 'tooLong']) {
+      expect((en as Record<string, string>)[`notificationChannels.secret.${secret}.${message}`], `${secret}.${message}`).toBeDefined();
     }
   }
 });
