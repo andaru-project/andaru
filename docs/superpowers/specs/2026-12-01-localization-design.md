@@ -17,9 +17,9 @@ adding catalogs, with no code changes.
 
 - **Which locale:** the account's language, a `language` field in its existing preferences (`/api/v1/session/preferences`,
   the document the client owns; owner, 2026-12-01), only when its user picked one. Otherwise, and on the login
-  screen, before anyone is signed in, the browser's `navigator.languages`, matched against the locales Andaru ships,
-  falling back to `en`. The login screen has a small language selector too, kept in the browser (`localStorage`), not
-  on any account.
+  screen, before anyone is signed in: the language picked in the login screen's small selector, kept in the browser
+  (`localStorage`) and on no account, when there is one; else the browser's `navigator.languages`, matched against the
+  locales Andaru ships, falling back to `en`.
 - **Where it applies:** the web UI resolves every text itself, its own and the engine's, so the engine stays
   locale-free. Add-on texts are the exception. The engine serves them already resolved, so it needs the locale for them:
   the UI sends `Accept-Language` with the chosen locale, and the engine resolves add-on keys in that locale, falling back
