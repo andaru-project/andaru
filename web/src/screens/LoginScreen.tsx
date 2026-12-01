@@ -1,8 +1,12 @@
 import { Alert, Code, Paper, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useRef, useState, type FormEvent } from 'react';
 import { apiErrorMessage } from '../api';
+import { t } from '../i18n';
 import type { Session } from '../types';
 import { SignInCard } from './SignInCard';
+
+// A command, typed as is in any language.
+const bootstrapCommand = 'sudo andaru ctl users bootstrap-admin';
 
 interface LoginScreenProps {
   setupRequired: boolean;
@@ -22,13 +26,13 @@ export function LoginScreen({ setupRequired, notice, onLogin }: LoginScreenProps
       <div className="login-page">
         <Paper className="login-card" component="main" withBorder p="xl">
           <Stack>
-            <Title order={1}>Setup required</Title>
-            <Alert color="yellow" role="status" title="Local root console required">
-              Initial administrator setup is intentionally unavailable in the web interface.
+            <Title order={1}>{t('login.setup.title')}</Title>
+            <Alert color="yellow" role="status" title={t('login.setup.console')}>
+              {t('login.setup.unavailable')}
             </Alert>
-            <Text>On the appliance console, run:</Text>
-            <Code block>sudo andaru ctl users bootstrap-admin</Code>
-            <Text c="dimmed" size="sm">Return here after the command completes.</Text>
+            <Text>{t('login.setup.run')}</Text>
+            <Code block>{bootstrapCommand}</Code>
+            <Text c="dimmed" size="sm">{t('login.setup.return')}</Text>
           </Stack>
         </Paper>
       </div>
@@ -51,11 +55,11 @@ export function LoginScreen({ setupRequired, notice, onLogin }: LoginScreenProps
   }
 
   return (
-    <SignInCard title="Andaru" description="Sign in with an Andaru account." notice={notice} error={error} busy={busy} onSubmit={submit}>
+    <SignInCard title="Andaru" description={t('login.description')} notice={notice} error={error} busy={busy} onSubmit={submit}>
       <TextInput
         autoComplete="username"
         autoFocus
-        label="Login"
+        label={t('login.login')}
         maxLength={64}
         required
         value={login}
@@ -65,7 +69,7 @@ export function LoginScreen({ setupRequired, notice, onLogin }: LoginScreenProps
         ref={passwordRef}
         autoComplete="current-password"
         error={error || undefined}
-        label="Password"
+        label={t('login.password')}
         maxLength={512}
         required
         value={password}

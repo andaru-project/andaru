@@ -3,6 +3,7 @@ import { useDisclosure } from '@mantine/hooks';
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
 import mark from './andaru-icon.svg';
+import { t } from './i18n';
 import { formatTimestamp, setTimeZone, timeZoneOptions, useTimeZone } from './timezone';
 import { UserMark } from './screens/Marks';
 
@@ -37,9 +38,9 @@ interface AppFrameProps {
 }
 
 const schemes: Array<{ value: MantineColorScheme; label: string }> = [
-  { value: 'auto', label: 'System' },
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
+  { value: 'auto', label: t('frame.scheme.system') },
+  { value: 'light', label: t('frame.scheme.light') },
+  { value: 'dark', label: t('frame.scheme.dark') },
 ];
 
 export function AppFrame({ product, subtitle, baseTitle = product, pageTitles, connected, headerActions, accountLabel, accountTitle, accountItems, timeZoneNote, onSignOut, homeLabel, groups, navBadges = {}, children }: AppFrameProps) {
@@ -68,9 +69,9 @@ export function AppFrame({ product, subtitle, baseTitle = product, pageTitles, c
   useEffect(() => {
     const title = pageTitles[normalizedPath]
       ?? (normalizedPath.startsWith('/network/devices/')
-        ? 'Device'
+        ? t('frame.title.device')
         : normalizedPath.startsWith('/system/addons/')
-          ? 'Add-on'
+          ? t('frame.title.addon')
           : undefined);
     document.title = [title, subtitle, product].filter(Boolean).join(' — ');
     return () => { document.title = baseTitle; };
@@ -86,14 +87,14 @@ export function AppFrame({ product, subtitle, baseTitle = product, pageTitles, c
       <AppShell.Header className="app-header">
         <Group h="100%" px="md" justify="space-between" wrap="nowrap">
           <Group className="app-brand" gap="sm" wrap="nowrap">
-            <Burger className="nav-burger" color="white" opened={opened} onClick={toggle} size="sm" aria-label={opened ? 'Close navigation' : 'Open navigation'} />
+            <Burger className="nav-burger" color="white" opened={opened} onClick={toggle} size="sm" aria-label={opened ? t('frame.navigation.close') : t('frame.navigation.open')} />
             <Image src={mark} alt="" w={28} h={28} />
             <Title className="app-title" order={1} size="h3">{product}</Title>
             {subtitle && <Text className="app-box" size="sm">{subtitle}</Text>}
           </Group>
           <Group className="app-session" gap="sm" wrap="nowrap">
             {/* Connected is the usual state and says so quietly; a lost connection is the one that shouts. */}
-            <Badge color={connected ? 'green' : 'red'} variant={connected ? 'dot' : 'filled'} className={connected ? 'quiet-badge' : undefined} role="status">{connected ? 'Connected' : 'Connection lost'}</Badge>
+            <Badge color={connected ? 'green' : 'red'} variant={connected ? 'dot' : 'filled'} className={connected ? 'quiet-badge' : undefined} role="status">{connected ? t('frame.connected') : t('frame.connectionLost')}</Badge>
             {headerActions}
             <Menu position="bottom-end" floatingStrategy="fixed" width={220} middlewares={{ flip: false, shift: true }} transitionProps={{ duration: 0 }}>
               <Menu.Target>
@@ -103,19 +104,19 @@ export function AppFrame({ product, subtitle, baseTitle = product, pageTitles, c
               </Menu.Target>
               <Menu.Dropdown className="account-menu-dropdown">
                 {accountItems && <>{accountItems}<Menu.Divider /></>}
-                <Menu.Label>Appearance</Menu.Label>
+                <Menu.Label>{t('frame.appearance')}</Menu.Label>
                 {schemes.map(({ value, label }) => (
                   <Menu.Item key={value} role="menuitemradio" rightSection={colorScheme === value ? <span aria-hidden="true">✓</span> : undefined} aria-checked={colorScheme === value} onClick={() => setColorScheme(value)}>{label}</Menu.Item>
                 ))}
                 <Menu.Divider />
-                <Menu.Item onClick={() => setTimeZoneAt(Date.now())}>Time zone…</Menu.Item>
-                {onSignOut && <><Menu.Divider /><Menu.Item onClick={onSignOut}>Sign out</Menu.Item></>}
+                <Menu.Item onClick={() => setTimeZoneAt(Date.now())}>{t('frame.timeZone.open')}</Menu.Item>
+                {onSignOut && <><Menu.Divider /><Menu.Item onClick={onSignOut}>{t('frame.signOut')}</Menu.Item></>}
               </Menu.Dropdown>
             </Menu>
           </Group>
         </Group>
       </AppShell.Header>
-      <AppShell.Navbar className="app-navbar" p="xs" component="nav" aria-label="Main navigation">
+      <AppShell.Navbar className="app-navbar" p="xs" component="nav" aria-label={t('frame.navigation.label')}>
         {pageLink('/', homeLabel)}
         {groups.map((group) => {
           const open = openBranch === group.label;
@@ -134,12 +135,12 @@ export function AppFrame({ product, subtitle, baseTitle = product, pageTitles, c
       <AppShell.Main>
         {children}
       </AppShell.Main>
-      <Modal opened={timeZoneAt !== null} onClose={() => setTimeZoneAt(null)} title="Display time zone" centered lockScroll={false} closeButtonProps={{ 'aria-label': 'Close' }}>
+      <Modal opened={timeZoneAt !== null} onClose={() => setTimeZoneAt(null)} title={t('frame.timeZone.title')} centered lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close') }}>
         <Stack>
           <Text size="sm" c="dimmed">{timeZoneNote}</Text>
-          <Select label="Time zone" data={zoneChoices} value={timeZone} searchable allowDeselect={false} onChange={(value) => { if (value) setTimeZone(value); }} />
-          {timeZoneAt !== null && <Text size="sm" className="tabular">Preview: {formatTimestamp(timeZoneAt, timeZone)}</Text>}
-          <Group justify="flex-end"><Button variant="default" onClick={() => setTimeZoneAt(null)}>Done</Button></Group>
+          <Select label={t('frame.timeZone.label')} data={zoneChoices} value={timeZone} searchable allowDeselect={false} onChange={(value) => { if (value) setTimeZone(value); }} />
+          {timeZoneAt !== null && <Text size="sm" className="tabular">{t('frame.timeZone.preview', { time: formatTimestamp(timeZoneAt, timeZone) })}</Text>}
+          <Group justify="flex-end"><Button variant="default" onClick={() => setTimeZoneAt(null)}>{t('common.done')}</Button></Group>
         </Stack>
       </Modal>
     </AppShell>

@@ -1,6 +1,7 @@
 import { Alert, Button, Group, Image, Paper, Stack, Text, Title } from '@mantine/core';
 import type { FormEvent, ReactNode } from 'react';
 import mark from '../andaru-icon.svg';
+import { t } from '../i18n';
 
 interface SignInCardProps {
   title: string;
@@ -27,9 +28,9 @@ export function SignInCard({ title, description, notice, error, busy, onSubmit, 
               </div>
             </Group>
             {notice && <Alert color="yellow" role="alert">{notice}</Alert>}
-            {error && <Alert color="red" role="alert" title="Sign-in failed">{error}</Alert>}
+            {error && <Alert color="red" role="alert" title={t('signIn.failed')}>{error}</Alert>}
             {children}
-            <Button loading={busy} type="submit">Sign in</Button>
+            <Button loading={busy} type="submit">{t('signIn.submit')}</Button>
           </Stack>
         </form>
       </Paper>

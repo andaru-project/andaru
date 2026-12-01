@@ -2,9 +2,9 @@ import { Alert, Anchor, Badge, Button, Menu, Stack, Text } from '@mantine/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router';
 import { ApiClient, reportError } from './api';
+import { t } from './i18n';
 import { AppFrame } from './AppFrame';
 import { loadChangeState, pendingNotice } from './changes';
-import { plural } from './format';
 import { highestSeverity, severityColor, useBrowserNotificationsActive } from './notifications';
 import { NotificationToaster } from './NotificationToaster';
 import { PendingNotice } from './PendingNotice';
@@ -57,50 +57,50 @@ const systemPollMilliseconds = 60_000;
 const retryMilliseconds = 15_000;
 
 const pageTitles: Record<string, string> = {
-  '/': 'Dashboard',
-  '/setup': 'Setup assistant',
-  '/network/interfaces': 'Interfaces',
-  '/network/dhcp': 'DHCP',
-  '/network/dns': 'DNS',
-  '/network/virtual-ips': 'Virtual IPs',
-  '/network/routes': 'Routes',
-  '/network/topology': 'Topology',
-  '/network/vlans': 'VLANs & Segments',
-  '/network/vlans/flow': 'VLAN Flow',
-  '/network/devices': 'Devices',
-  '/network/clients': 'Clients',
-  '/network/diagnostics': 'Diagnostics & events',
-  '/diagnostics/traffic-flow': 'Traffic simulator',
-  '/firewall/rules': 'Rules',
-  '/firewall/nat': 'NAT',
-  '/firewall/aliases': 'Aliases',
-  '/firewall/zones': 'Zones',
-  '/vpn/wireguard': 'WireGuard',
-  '/vpn/ipsec': 'IPsec',
-  '/services/ddns': 'Dynamic DNS',
-  '/services/upnp': 'UPnP & NAT-PMP',
-  '/vpn/openvpn': 'OpenVPN',
-  '/changes': 'Review and apply',
-  '/system/details': 'System details',
-  '/system/certificates': 'Certificates',
-  '/system/addons': 'Add-ons',
-  '/system/updates': 'Software updates',
-  '/system/backups': 'Backup & restore',
-  '/system/notifications': 'Notifications',
-  '/system/users': 'Users',
-  '/system/roles': 'Roles',
-  '/system/tokens': 'API tokens',
-  '/system/audit': 'Security audit',
-  '/system/upgrade': 'Finish the upgrade',
-  '/system/session': 'Current session',
+  '/': t('page.root'),
+  '/setup': t('page.setup'),
+  '/network/interfaces': t('page.network.interfaces'),
+  '/network/dhcp': t('page.network.dhcp'),
+  '/network/dns': t('page.network.dns'),
+  '/network/virtual-ips': t('page.network.virtual_ips'),
+  '/network/routes': t('page.network.routes'),
+  '/network/topology': t('page.network.topology'),
+  '/network/vlans': t('page.network.vlans'),
+  '/network/vlans/flow': t('page.network.vlans.flow'),
+  '/network/devices': t('page.network.devices'),
+  '/network/clients': t('page.network.clients'),
+  '/network/diagnostics': t('page.network.diagnostics'),
+  '/diagnostics/traffic-flow': t('page.diagnostics.traffic_flow'),
+  '/firewall/rules': t('page.firewall.rules'),
+  '/firewall/nat': t('page.firewall.nat'),
+  '/firewall/aliases': t('page.firewall.aliases'),
+  '/firewall/zones': t('page.firewall.zones'),
+  '/vpn/wireguard': t('page.vpn.wireguard'),
+  '/vpn/ipsec': t('page.vpn.ipsec'),
+  '/services/ddns': t('page.services.ddns'),
+  '/services/upnp': t('page.services.upnp'),
+  '/vpn/openvpn': t('page.vpn.openvpn'),
+  '/changes': t('page.changes'),
+  '/system/details': t('page.system.details'),
+  '/system/certificates': t('page.system.certificates'),
+  '/system/addons': t('page.system.addons'),
+  '/system/updates': t('page.system.updates'),
+  '/system/backups': t('page.system.backups'),
+  '/system/notifications': t('page.system.notifications'),
+  '/system/users': t('page.system.users'),
+  '/system/roles': t('page.system.roles'),
+  '/system/tokens': t('page.system.tokens'),
+  '/system/audit': t('page.system.audit'),
+  '/system/upgrade': t('page.system.upgrade'),
+  '/system/session': t('page.system.session'),
 };
 
 const pendingBadges: Record<NonNullable<ReturnType<typeof pendingNotice>>['kind'], { color: string; variant: 'light' | 'filled'; label: string }> = {
-  unapplied: { color: 'yellow', variant: 'light', label: 'Pending' },
-  activating: { color: 'blue', variant: 'light', label: 'Applying' },
-  awaiting: { color: 'orange', variant: 'filled', label: 'Confirm' },
-  failed: { color: 'red', variant: 'light', label: 'Failed' },
-  rolled_back: { color: 'red', variant: 'light', label: 'Rolled back' },
+  unapplied: { color: 'yellow', variant: 'light', label: t('shell.pending.unapplied') },
+  activating: { color: 'blue', variant: 'light', label: t('shell.pending.activating') },
+  awaiting: { color: 'orange', variant: 'filled', label: t('shell.pending.awaiting') },
+  failed: { color: 'red', variant: 'light', label: t('shell.pending.failed') },
+  rolled_back: { color: 'red', variant: 'light', label: t('shell.pending.rolled_back') },
 };
 
 function HeaderNotifications({ notifications }: { notifications: Resource<NotificationList | undefined> }) {
@@ -111,12 +111,12 @@ function HeaderNotifications({ notifications }: { notifications: Resource<Notifi
   const unavailable = notifications.error !== '';
   const active = !unavailable && highest !== undefined;
   const label = unavailable
-    ? 'Notifications unavailable'
+    ? t('shell.notifications.unavailable')
     : count === undefined
-      ? 'Notifications'
+      ? t('shell.notifications.label')
       : active
-        ? `${plural(count, 'notification')}, highest severity ${highest}`
-        : '0 notifications';
+        ? t('shell.notifications.count', { count, severity: t(`notifications.severity.${highest}`) })
+        : t('shell.notifications.none');
   return (
     <Button
       component={Link}
@@ -228,57 +228,57 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
 
   const groups = [
     {
-      label: 'Network',
+      label: t('nav.group.network'),
       items: [
-        { to: '/network/interfaces', label: 'Interfaces', visible: canReadStatus },
-        { to: '/network/dhcp', label: 'DHCP', visible: canReadChanges || canReadStatus },
-        { to: '/network/dns', label: 'DNS', visible: canReadChanges },
-        { to: '/network/virtual-ips', label: 'Virtual IPs', visible: canReadChanges },
-        { to: '/network/routes', label: 'Routes', visible: canReadChanges },
-        { to: '/network/topology', label: 'Topology', visible: canReadStatus },
-        { to: '/network/vlans', label: 'VLANs & Segments', visible: canReadStatus },
-        { to: '/network/vlans/flow', label: 'VLAN Flow', visible: canReadStatus },
-        { to: '/network/devices', label: 'Devices', visible: canReadStatus },
-        { to: '/network/clients', label: 'Clients', visible: canReadStatus },
+        { to: '/network/interfaces', label: t('nav.network.interfaces'), visible: canReadStatus },
+        { to: '/network/dhcp', label: t('nav.network.dhcp'), visible: canReadChanges || canReadStatus },
+        { to: '/network/dns', label: t('nav.network.dns'), visible: canReadChanges },
+        { to: '/network/virtual-ips', label: t('nav.network.virtual_ips'), visible: canReadChanges },
+        { to: '/network/routes', label: t('nav.network.routes'), visible: canReadChanges },
+        { to: '/network/topology', label: t('nav.network.topology'), visible: canReadStatus },
+        { to: '/network/vlans', label: t('nav.network.vlans'), visible: canReadStatus },
+        { to: '/network/vlans/flow', label: t('nav.network.vlans.flow'), visible: canReadStatus },
+        { to: '/network/devices', label: t('nav.network.devices'), visible: canReadStatus },
+        { to: '/network/clients', label: t('nav.network.clients'), visible: canReadStatus },
       ],
     },
-    { label: 'Firewall', items: [{ to: '/firewall/rules', label: 'Rules', visible: canReadChanges }, { to: '/firewall/nat', label: 'NAT', visible: canReadChanges }, { to: '/firewall/aliases', label: 'Aliases', visible: canReadChanges }, { to: '/firewall/zones', label: 'Zones', visible: canReadChanges }] },
+    { label: t('nav.group.firewall'), items: [{ to: '/firewall/rules', label: t('nav.firewall.rules'), visible: canReadChanges }, { to: '/firewall/nat', label: t('nav.firewall.nat'), visible: canReadChanges }, { to: '/firewall/aliases', label: t('nav.firewall.aliases'), visible: canReadChanges }, { to: '/firewall/zones', label: t('nav.firewall.zones'), visible: canReadChanges }] },
     {
-      label: 'VPN',
+      label: t('nav.group.vpn'),
       items: [
-        { to: '/vpn/wireguard', label: 'WireGuard', visible: canReadChanges || capabilities.has('vpn.read') },
-        { to: '/vpn/ipsec', label: 'IPsec', visible: canReadChanges || capabilities.has('vpn.read') },
-        { to: '/vpn/openvpn', label: 'OpenVPN', visible: canReadChanges || capabilities.has('vpn.read') },
-      ],
-    },
-    {
-      label: 'Services',
-      items: [
-        { to: '/services/ddns', label: 'Dynamic DNS', visible: canReadChanges },
-        { to: '/services/upnp', label: 'UPnP & NAT-PMP', visible: canReadChanges },
+        { to: '/vpn/wireguard', label: t('nav.vpn.wireguard'), visible: canReadChanges || capabilities.has('vpn.read') },
+        { to: '/vpn/ipsec', label: t('nav.vpn.ipsec'), visible: canReadChanges || capabilities.has('vpn.read') },
+        { to: '/vpn/openvpn', label: t('nav.vpn.openvpn'), visible: canReadChanges || capabilities.has('vpn.read') },
       ],
     },
     {
-      label: 'Diagnostics',
+      label: t('nav.group.services'),
       items: [
-        { to: '/diagnostics/traffic-flow', label: 'Traffic simulator', visible: canReadChanges },
-        { to: '/network/diagnostics', label: 'Tools & events', visible: canReadStatus },
+        { to: '/services/ddns', label: t('nav.services.ddns'), visible: canReadChanges },
+        { to: '/services/upnp', label: t('nav.services.upnp'), visible: canReadChanges },
       ],
     },
-    { label: 'Changes', items: [{ to: '/changes', label: 'Review and apply', visible: canReadChanges }] },
     {
-      label: 'System',
+      label: t('nav.group.diagnostics'),
       items: [
-        { to: '/system/details', label: 'Details', visible: canReadStatus },
-        { to: '/system/certificates', label: 'Certificates', visible: canReadChanges },
-        { to: '/system/addons', label: 'Add-ons', visible: capabilities.has('addons.read') },
-        { to: '/system/updates', label: 'Updates', visible: canReadStatus },
-        { to: '/system/backups', label: 'Backups', visible: capabilities.has('backups.create') || capabilities.has('backups.restore') },
-        { to: '/system/notifications', label: 'Notifications', visible: canReadNotifications || canReadChanges },
-        { to: '/system/users', label: 'Users', visible: capabilities.has('users.read') },
-        { to: '/system/roles', label: 'Roles', visible: capabilities.has('users.read') || canReadChanges },
-        { to: '/system/tokens', label: 'Tokens', visible: capabilities.has('tokens.manageSelf') || capabilities.has('tokens.manageAll') },
-        { to: '/system/audit', label: 'Audit', visible: capabilities.has('audit.read') },
+        { to: '/diagnostics/traffic-flow', label: t('nav.diagnostics.traffic_flow'), visible: canReadChanges },
+        { to: '/network/diagnostics', label: t('nav.network.diagnostics'), visible: canReadStatus },
+      ],
+    },
+    { label: t('nav.group.changes'), items: [{ to: '/changes', label: t('nav.changes'), visible: canReadChanges }] },
+    {
+      label: t('nav.group.system'),
+      items: [
+        { to: '/system/details', label: t('nav.system.details'), visible: canReadStatus },
+        { to: '/system/certificates', label: t('nav.system.certificates'), visible: canReadChanges },
+        { to: '/system/addons', label: t('nav.system.addons'), visible: capabilities.has('addons.read') },
+        { to: '/system/updates', label: t('nav.system.updates'), visible: canReadStatus },
+        { to: '/system/backups', label: t('nav.system.backups'), visible: capabilities.has('backups.create') || capabilities.has('backups.restore') },
+        { to: '/system/notifications', label: t('nav.system.notifications'), visible: canReadNotifications || canReadChanges },
+        { to: '/system/users', label: t('nav.system.users'), visible: capabilities.has('users.read') },
+        { to: '/system/roles', label: t('nav.system.roles'), visible: capabilities.has('users.read') || canReadChanges },
+        { to: '/system/tokens', label: t('nav.system.tokens'), visible: capabilities.has('tokens.manageSelf') || capabilities.has('tokens.manageAll') },
+        { to: '/system/audit', label: t('nav.system.audit'), visible: capabilities.has('audit.read') },
       ],
     },
   ].map((group) => ({ ...group, items: group.items.filter((item) => item.visible) })).filter((group) => group.items.length > 0);
@@ -340,11 +340,11 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
       product="Andaru"
       // The host name says which firewall this is, at every width. The version is on the dashboard and the details page.
       subtitle={hostname}
-      baseTitle="Andaru administration"
+      baseTitle={t('shell.title')}
       pageTitles={pageTitles}
       connected={connected}
       headerActions={canReadNotifications && <HeaderNotifications notifications={notifications} />}
-      accountLabel={`Account (${session.account.login})`}
+      accountLabel={t('shell.account', { login: session.account.login })}
       accountTitle={session.account.login}
       accountItems={
         <>
@@ -360,34 +360,34 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
             );
           })()}
           <Menu.Divider />
-          <Menu.Item onClick={() => void navigate('/system/session')}>Session details</Menu.Item>
-          {capabilities.has('users.read') && <Menu.Item onClick={() => void changePassword()}>Change password</Menu.Item>}
+          <Menu.Item onClick={() => void navigate('/system/session')}>{t('shell.sessionDetails')}</Menu.Item>
+          {capabilities.has('users.read') && <Menu.Item onClick={() => void changePassword()}>{t('shell.changePassword')}</Menu.Item>}
         </>
       }
-      timeZoneNote="Used to display timestamps across Andaru in this browser. The appliance clock on the dashboard stays in UTC."
+      timeZoneNote={t('shell.timeZoneNote')}
       onSignOut={onLogout}
-      homeLabel="Dashboard"
+      homeLabel={t('nav.root')}
       groups={groups}
       navBadges={navBadges}
     >
       <Stack>
-        {accountError && <Alert color="red" role="alert" title="Account request failed">{accountError}</Alert>}
+        {accountError && <Alert color="red" role="alert" title={t('shell.accountFailed')}>{accountError}</Alert>}
         {/* Review and apply owns these controls on its own page. */}
         {/* While disconnected, the header indicator already owns the offline state; only show server read failures while connected. */}
-        {connected && !onChangesPage && changes.error && <Alert color="orange" role="alert" title="Could not check pending changes">{changes.error}</Alert>}
-        {connected && upgrade.error && !onUpgradePage && <Alert color="orange" role="alert" title="Could not check upgrade status">{upgrade.error}</Alert>}
-        {upgradePending && !onUpgradePage && <Alert color="orange" role="status" title="Finish the upgrade">The saved settings need decisions before anything can be saved or applied. <Anchor component={Link} to="/system/upgrade">Answer the questions</Anchor></Alert>}
+        {connected && !onChangesPage && changes.error && <Alert color="orange" role="alert" title={t('shell.changesFailed')}>{changes.error}</Alert>}
+        {connected && upgrade.error && !onUpgradePage && <Alert color="orange" role="alert" title={t('shell.upgradeFailed')}>{upgrade.error}</Alert>}
+        {upgradePending && !onUpgradePage && <Alert color="orange" role="status" title={t('shell.upgrade.title')}>{t('shell.upgrade.text')} <Anchor component={Link} to="/system/upgrade">{t('shell.upgrade.link')}</Anchor></Alert>}
         {system.data?.info.safeMode?.active && (() => {
           const reasons = formatSafeModeReasons(system.data.info.safeMode);
           return (
-            <Alert color="orange" role="status" title="Safe mode active">
-              Add-ons are disabled{reasons ? ` (${reasons})` : ''}.
+            <Alert color="orange" role="status" title={t('shell.safeMode.title')}>
+              {reasons ? t('shell.safeMode.textReasons', { reasons }) : t('shell.safeMode.text')}
             </Alert>
           );
         })()}
         {capabilities.has('configuration.apply') && changes.data?.head === '0' && pathname !== '/setup' && (
-          <Alert color="blue" role="status" title="Initial setup">
-            This appliance has no saved network configuration yet. <Anchor component={Link} to="/setup">Open setup assistant</Anchor>
+          <Alert color="blue" role="status" title={t('shell.setup.title')}>
+            {t('shell.setup.text')} <Anchor component={Link} to="/setup">{t('shell.setup.link')}</Anchor>
           </Alert>
         )}
         {!onChangesPage && <PendingNotice api={api} session={session} state={changes.data} onChanged={() => void reloadChanges()} onSessionLost={onSessionLost} />}
