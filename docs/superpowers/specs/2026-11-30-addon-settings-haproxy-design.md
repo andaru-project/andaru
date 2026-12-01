@@ -497,6 +497,11 @@ which the manifest reserves today. That slice adds three things:
 - **Custom text:** an administrator who can write settings can write any HAProxy configuration through the custom
   fields, within the container's confinement. That is the point of them. They are marked advanced, and editing them
   needs the same `configuration.write` as any other setting.
-- **Untrusted input:** the generator writes every setting into HAProxy's configuration as a quoted value, or as a
-  line of a list file, and the manifest's patterns limit names to `[a-z0-9-]`. Host names, paths and addresses are validated twice: by the
-  manifest, then by the generator, which refuses what it cannot quote safely.
+- **Untrusted input:** the manifest validates the settings: Andaru checks names, choices, ranges, required fields,
+  keys and references against it before the generator runs, and refuses line breaks in single-line fields, so the
+  generator never sees settings the manifest refuses. The generator checks only what the manifest cannot express:
+  HAProxy's own rules (which conditions a frontend type takes, the arguments a fetch needs), rules across fields, the
+  ports and certificates Andaru passes, and whatever could break out of its place: it writes every ordinary setting into
+  HAProxy's configuration as a quoted value, or as a line of a list file, and refuses what it cannot quote safely (host
+  names, addresses, networks, values with control characters). Custom text is written as given, as the settings above
+  say, and the generator only keeps it from opening a section or commenting out what follows it.
