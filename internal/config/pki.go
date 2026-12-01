@@ -301,12 +301,12 @@ type PKIObject struct {
 // PKIObject returns one object of a PKI collection of the saved head.
 func (s *Store) PKIObject(ctx context.Context, collection, id string) (result PKIObject, err error) {
 	if !slices.Contains(pkiCollections, collection) {
-		return result, fault("NOT_FOUND", "", "Object does not exist.")
+		return result, fault("NOT_FOUND", "", "config.changes.objectNotFound", "Object does not exist.", nil)
 	}
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
 		v, ok := objects(&state.Config)[objectKey{collection, id}]
 		if !ok {
-			return fault("NOT_FOUND", "", "Object does not exist.")
+			return fault("NOT_FOUND", "", "config.changes.objectNotFound", "Object does not exist.", nil)
 		}
 		switch x := v.(type) {
 		case *pkiCA:

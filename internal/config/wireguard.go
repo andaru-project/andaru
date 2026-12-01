@@ -568,7 +568,7 @@ func (s *Store) WireGuardPeerExport(ctx context.Context, id, peerID string, incl
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
 		v, ok := objects(&state.Config)[objectKey{"vpn.wireguard", id}].(*wireguardInterface)
 		if !ok {
-			return fault("NOT_FOUND", "", "Object does not exist.")
+			return fault("NOT_FOUND", "", "config.changes.objectNotFound", "Object does not exist.", nil)
 		}
 		j := slices.IndexFunc(v.Peers, func(p wireguardPeer) bool { return p.ID == peerID })
 		if j < 0 {

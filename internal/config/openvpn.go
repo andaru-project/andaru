@@ -86,9 +86,9 @@ func prepareOpenVPN(value map[string]any, old any) (string, error) {
 
 func validateOpenVPN(d *declaration) []FieldError {
 	var out []FieldError
-	bad := func(path, msg string) {
+	bad := func(path, key, msg string, params map[string]any) {
 		if len(out) < 100 {
-			out = append(out, FieldError{Path: path, Message: msg})
+			out = append(out, FieldError{Path: path, Message: msg, Key: key, Params: params})
 		}
 	}
 	zones := map[string]bool{}
@@ -136,81 +136,83 @@ func validateOpenVPN(d *declaration) []FieldError {
 		p := fmt.Sprintf("/vpn/openvpn/%d", i)
 		server := o.Role == "server"
 		if seen[o.ID] {
-			bad(p+"/id", "Duplicate object identity.")
+			bad(p+"/id", "config.field.idDuplicate", "Duplicate object identity.", nil)
 		}
 		if invalidText(o.Name, true) {
-			bad(p+"/name", "Control or format characters are not allowed.")
+			bad(p+"/name", "config.field.controlCharacters", "Control or format characters are not allowed.", nil)
 		}
 		if seen["name:"+o.Name] {
-			bad(p+"/name", "Name already exists in this collection.")
+			bad(p+"/name", "config.field.nameTaken", "Name already exists in this collection.", nil)
 		}
 		if seen["if:"+o.Ifname] {
-			bad(p+"/ifname", "Another interface has this name.")
+			bad(p+"/ifname", "config.field.ifnameTaken", "Another interface has this name.", nil)
 		}
 		seen[o.ID], seen["name:"+o.Name], seen["if:"+o.Ifname] = true, true, true
 		if server && o.Enabled {
 			key := fmt.Sprintf("listen:%s:%d", o.Protocol, o.Port)
 			if seen[key] {
-				bad(p+"/port", "Another enabled server, a WireGuard interface, IPsec or a service of the firewall listens on this port.")
+				bad(p+"/port", "config.openvpn.portTaken", "Another enabled server, a WireGuard interface, IPsec or a service of the firewall listens on this port.", nil)
 			}
 			seen[key] = true
 		}
 		if o.Zone != "" && !zones[o.Zone] {
-			bad(p+"/zone", "Unknown zone.")
+			bad(p+"/zone", "config.field.zoneUnknown", "Unknown zone.", nil)
 		} else if o.Zone == "" && o.Enabled {
-			bad(p+"/zone", "An enabled instance needs a zone.")
+			bad(p+"/zone", "config.openvpn.zoneRequired", "An enabled instance needs a zone.", nil)
 		}
 		if !cas[o.CAID] {
-			bad(p+"/caId", "Expected a certificate authority of this configuration.")
+			bad(p+"/caId", "config.field.caUnknown", "Expected a certificate authority of this configuration.", nil)
 		}
 		if o.CertID != "" {
 			if c := certs[o.CertID]; c == nil {
-				bad(p+"/certId", "Expected a certificate of this configuration.")
+				bad(p+"/certId", "config.field.certificateUnknown", "Expected a certificate of this configuration.", nil)
 			} else if c.CAID != "" && c.CAID != o.CAID {
-				bad(p+"/certId", "The certificate is not signed by the instance's CA, which its peers verify it against.")
+				bad(p+"/certId", "config.openvpn.certificateOtherCa", "The certificate is not signed by the instance's CA, which its peers verify it against.", nil)
 			} else if want := map[bool]x509.ExtKeyUsage{true: x509.ExtKeyUsageServerAuth, false: x509.ExtKeyUsageClientAuth}[server]; !CertificateAllows(c.CertPEM, want) {
-				bad(p+"/certId", "The certificate is not for this role: peers check for server authentication on a server's and client authentication on a client's.")
+				bad(p+"/certId", "config.openvpn.certificateWrongRole", "The certificate is not for this role: peers check for server authentication on a server's and client authentication on a client's.", nil)
 			}
 		} else if server {
-			bad(p+"/certId", "A server needs its certificate.")
+			bad(p+"/certId", "config.openvpn.serverCertificateRequired", "A server needs its certificate.", nil)
 		}
 		if o.TLSCryptKeyID != "" && !keys[o.TLSCryptKeyID] {
-			bad(p+"/tlsCryptKeyId", "Expected a tls-crypt key of this configuration.")
+			bad(p+"/tlsCryptKeyId", "config.openvpn.tlsCryptKeyUnknown", "Expected a tls-crypt key of this configuration.", nil)
 		}
 		type setting struct {
 			field string
 			set   bool
 		}
-		misplaced, msg := []setting{{"/allowListenPort", o.AllowListenPort != nil}, {"/allowListenSegments", len(o.AllowListenSegments) > 0},
+		misplaced := []setting{{"/allowListenPort", o.AllowListenPort != nil}, {"/allowListenSegments", len(o.AllowListenSegments) > 0},
 			{"/tunnelNetwork4", o.TunnelNetwork4 != ""}, {"/tunnelNetwork6", o.TunnelNetwork6 != ""}, {"/pushRoutes", len(o.PushRoutes) > 0},
-			{"/pushDns", len(o.PushDNS) > 0}, {"/redirectGateway", o.RedirectGateway}, {"/clientOverrides", len(o.ClientOverrides) > 0}}, "Only a server uses this setting."
+			{"/pushDns", len(o.PushDNS) > 0}, {"/redirectGateway", o.RedirectGateway}, {"/clientOverrides", len(o.ClientOverrides) > 0}}
 		if server {
-			misplaced, msg = []setting{{"/remoteHost", o.RemoteHost != ""}, {"/uplinkNat", o.UplinkNAT}, {"/pullRoutes", o.PullRoutes},
-				{"/username", o.Username != ""}, {"/passwordRef", o.PasswordRef != nil}}, "Only a client uses this setting."
+			misplaced = []setting{{"/remoteHost", o.RemoteHost != ""}, {"/uplinkNat", o.UplinkNAT}, {"/pullRoutes", o.PullRoutes},
+				{"/username", o.Username != ""}, {"/passwordRef", o.PasswordRef != nil}}
 		}
 		for _, m := range misplaced {
-			if m.set {
-				bad(p+m.field, msg)
+			if m.set && server {
+				bad(p+m.field, "config.openvpn.clientOnly", "Only a client uses this setting.", nil)
+			} else if m.set {
+				bad(p+m.field, "config.openvpn.serverOnly", "Only a server uses this setting.", nil)
 			}
 		}
 		for j, s := range o.AllowListenSegments {
 			if !segments[s] {
-				bad(fmt.Sprintf("%s/allowListenSegments/%d", p, j), "Expected a segment of this configuration.")
+				bad(fmt.Sprintf("%s/allowListenSegments/%d", p, j), "config.field.segmentUnknown", "Expected a segment of this configuration.", nil)
 			} else if slices.Index(o.AllowListenSegments, s) != j {
-				bad(fmt.Sprintf("%s/allowListenSegments/%d", p, j), "Duplicate segment.")
+				bad(fmt.Sprintf("%s/allowListenSegments/%d", p, j), "config.openvpn.segmentDuplicate", "Duplicate segment.", nil)
 			}
 		}
 		pool4, pool6 := netip.Prefix{}, netip.Prefix{}
 		if server {
 			// OpenVPN's server directive needs a pool of at least a /29; server-ipv6 a /64 to /112.
 			if x, err := netip.ParsePrefix(o.TunnelNetwork4); err != nil || !x.Addr().Is4() || x.Bits() < 8 || x.Bits() > 29 || overlapsReservedPool(x.Masked()) {
-				bad(p+"/tunnelNetwork4", "A server needs an IPv4 tunnel network of /8 to /29 outside reserved ranges.")
+				bad(p+"/tunnelNetwork4", "config.openvpn.tunnel4Expected", "A server needs an IPv4 tunnel network of /8 to /29 outside reserved ranges.", nil)
 			} else {
 				pool4 = x.Masked()
 			}
 			if o.TunnelNetwork6 != "" {
 				if x, err := netip.ParsePrefix(o.TunnelNetwork6); err != nil || !x.Addr().Is6() || x.Addr().Is4In6() || x.Addr().Zone() != "" || x.Bits() < 64 || x.Bits() > 112 || overlapsReservedPool(x.Masked()) {
-					bad(p+"/tunnelNetwork6", "Expected an IPv6 tunnel network of /64 to /112 outside reserved ranges.")
+					bad(p+"/tunnelNetwork6", "config.openvpn.tunnel6Expected", "Expected an IPv6 tunnel network of /64 to /112 outside reserved ranges.", nil)
 				} else {
 					pool6 = x.Masked()
 				}
@@ -224,34 +226,34 @@ func validateOpenVPN(d *declaration) []FieldError {
 					field = "/tunnelNetwork4"
 				}
 				if slices.ContainsFunc(subnets, x.Overlaps) {
-					bad(p+field, "A segment's network overlaps this tunnel network.")
+					bad(p+field, "config.openvpn.tunnelOverlapsSegment", "A segment's network overlaps this tunnel network.", nil)
 				}
 				if slices.ContainsFunc(pools, x.Overlaps) {
-					bad(p+field, "Another enabled server's tunnel network overlaps this one.")
+					bad(p+field, "config.openvpn.tunnelOverlapsServer", "Another enabled server's tunnel network overlaps this one.", nil)
 				}
 				if slices.ContainsFunc(routed, x.Overlaps) {
-					bad(p+field, "A network behind another server's client overlaps this tunnel network.")
+					bad(p+field, "config.openvpn.tunnelOverlapsClientNetwork", "A network behind another server's client overlaps this tunnel network.", nil)
 				}
 				pools = append(pools, x)
 			}
 		} else if o.RemoteHost == "" {
-			bad(p+"/remoteHost", "A client needs the server's address or name.")
+			bad(p+"/remoteHost", "config.openvpn.remoteHostRequired", "A client needs the server's address or name.", nil)
 		} else if a, err := netip.ParseAddr(o.RemoteHost); err == nil {
 			if a.Zone() != "" || a.Is4In6() || !validUnicast(a) {
-				bad(p+"/remoteHost", "Expected a unicast IPv4 or IPv6 address.")
+				bad(p+"/remoteHost", "config.field.unicastAddressExpected", "Expected a unicast IPv4 or IPv6 address.", nil)
 			}
 		} else if !validEndpointHost(o.RemoteHost) {
-			bad(p+"/remoteHost", "Expected an IPv4 or IPv6 address or a DNS name.")
+			bad(p+"/remoteHost", "config.field.addressOrDnsNameExpected", "Expected an IPv4 or IPv6 address or a DNS name.", nil)
 		}
 		if !server {
 			if (o.Username == "") != (o.PasswordRef == nil) {
-				bad(p+"/username", "A user name and a password go together.")
+				bad(p+"/username", "config.openvpn.usernamePasswordPair", "A user name and a password go together.", nil)
 			}
 			if o.CertID == "" && o.Username == "" {
-				bad(p+"/certId", "A client authenticates with a certificate, a user name and password, or both.")
+				bad(p+"/certId", "config.openvpn.clientAuthRequired", "A client authenticates with a certificate, a user name and password, or both.", nil)
 			}
 			if invalidText(o.Username, true) || strings.ContainsAny(o.Username, "\n\r") {
-				bad(p+"/username", "Control or format characters are not allowed.")
+				bad(p+"/username", "config.field.controlCharacters", "Control or format characters are not allowed.", nil)
 			}
 		}
 		prefixes := func(field string, list []string, behind bool) {
@@ -262,17 +264,17 @@ func validateOpenVPN(d *declaration) []FieldError {
 				x = x.Masked()
 				switch {
 				case err != nil || x.Addr().Is4In6() || x.Addr().Zone() != "":
-					bad(fp, "Expected an IPv4 or IPv6 prefix in CIDR notation.")
+					bad(fp, "config.field.prefixExpected", "Expected an IPv4 or IPv6 prefix in CIDR notation.", nil)
 				case seen[x]:
-					bad(fp, "Duplicate prefix.")
+					bad(fp, "config.field.prefixDuplicate", "Duplicate prefix.", nil)
 				case x.Bits() == 0 || x.Addr().IsLoopback() || x.Addr().IsMulticast() || x.Addr().IsLinkLocalUnicast():
-					bad(fp, "Default, loopback, link-local and multicast prefixes cannot be routed through a tunnel.")
+					bad(fp, "config.openvpn.prefixNotRoutable", "Default, loopback, link-local and multicast prefixes cannot be routed through a tunnel.", nil)
 				case x.Addr().Is6() && !pool6.IsValid():
 					// Without server-ipv6 clients have no IPv6 tunnel address to route through.
-					bad(fp, "An IPv6 prefix needs the server's IPv6 tunnel network.")
+					bad(fp, "config.openvpn.prefixNeedsTunnel6", "An IPv6 prefix needs the server's IPv6 tunnel network.", nil)
 				case behind && o.Enabled && (slices.ContainsFunc(routed, x.Overlaps) || slices.ContainsFunc(subnets, x.Overlaps) || slices.ContainsFunc(pools, x.Overlaps)):
 					// pools holds every enabled server's so far, this one's included: a more specific route would take their clients' traffic.
-					bad(fp, "Another client's networks, a segment's network or an enabled server's tunnel network overlap this prefix.")
+					bad(fp, "config.openvpn.prefixOverlap", "Another client's networks, a segment's network or an enabled server's tunnel network overlap this prefix.", nil)
 				}
 				seen[x] = true
 				if behind && o.Enabled {
@@ -285,40 +287,40 @@ func validateOpenVPN(d *declaration) []FieldError {
 		for j, s := range o.PushDNS {
 			a, err := netip.ParseAddr(s)
 			if err != nil || a.Zone() != "" || a.Is4In6() || !validUnicast(a) {
-				bad(fmt.Sprintf("%s/pushDns/%d", p, j), "Expected a unicast IPv4 or IPv6 address.")
+				bad(fmt.Sprintf("%s/pushDns/%d", p, j), "config.field.unicastAddressExpected", "Expected a unicast IPv4 or IPv6 address.", nil)
 			} else if dns[a] {
 				// By address: canonical spelling would otherwise store it twice.
-				bad(fmt.Sprintf("%s/pushDns/%d", p, j), "Duplicate address.")
+				bad(fmt.Sprintf("%s/pushDns/%d", p, j), "config.openvpn.addressDuplicate", "Duplicate address.", nil)
 			}
 			dns[a] = true
 		}
 		for j, c := range o.DataCiphers {
 			if slices.Index(o.DataCiphers, c) != j {
-				bad(fmt.Sprintf("%s/dataCiphers/%d", p, j), "Duplicate cipher.")
+				bad(fmt.Sprintf("%s/dataCiphers/%d", p, j), "config.openvpn.cipherDuplicate", "Duplicate cipher.", nil)
 			}
 		}
 		names, addrs := map[string]bool{}, map[netip.Addr]bool{}
 		for j, c := range o.ClientOverrides {
 			cp := fmt.Sprintf("%s/clientOverrides/%d", p, j)
 			if !openvpnCommonName.MatchString(c.CommonName) {
-				bad(cp+"/commonName", "Expected a common name of letters, digits and _ . @ - that does not start with a dot.")
+				bad(cp+"/commonName", "config.openvpn.commonNameInvalid", "Expected a common name of letters, digits and _ . @ - that does not start with a dot.", nil)
 			} else if c.CommonName == "DEFAULT" {
 				// OpenVPN reads ccd/DEFAULT for every client without a file of its own.
-				bad(cp+"/commonName", "DEFAULT is OpenVPN's file for clients without an override.")
+				bad(cp+"/commonName", "config.openvpn.commonNameDefault", "DEFAULT is OpenVPN's file for clients without an override.", nil)
 			} else if names[c.CommonName] {
-				bad(cp+"/commonName", "Another override has this common name.")
+				bad(cp+"/commonName", "config.openvpn.commonNameTaken", "Another override has this common name.", nil)
 			}
 			names[c.CommonName] = true
 			if c.StaticIP4 != "" {
 				a, err := netip.ParseAddr(c.StaticIP4)
 				switch {
 				case err != nil || !a.Is4():
-					bad(cp+"/staticIp4", "Expected an IPv4 address.")
+					bad(cp+"/staticIp4", "config.openvpn.staticIp4Expected", "Expected an IPv4 address.", nil)
 				case pool4.IsValid() && (!pool4.Contains(a) || a == pool4.Addr() || a == pool4.Addr().Next() || a == lastOf(pool4)):
 					// OpenVPN's server holds the network's first host address.
-					bad(cp+"/staticIp4", "Expected a client address in the tunnel network, other than its network, server and broadcast addresses.")
+					bad(cp+"/staticIp4", "config.openvpn.staticIp4OutsideTunnel", "Expected a client address in the tunnel network, other than its network, server and broadcast addresses.", nil)
 				case addrs[a]:
-					bad(cp+"/staticIp4", "Another override has this address.")
+					bad(cp+"/staticIp4", "config.openvpn.staticIp4Taken", "Another override has this address.", nil)
 				}
 				addrs[a] = true
 			}
@@ -326,7 +328,7 @@ func validateOpenVPN(d *declaration) []FieldError {
 		}
 		// The dynamic pool starts after the highest fixed address, so they never collide; it must keep one address.
 		if highest := highestStatic(o); highest.IsValid() && pool4.IsValid() && pool4.Contains(highest) && highest.Next() == lastOf(pool4) {
-			bad(p+"/clientOverrides", "Leave an address above the highest fixed client address for clients without one.")
+			bad(p+"/clientOverrides", "config.openvpn.poolExhausted", "Leave an address above the highest fixed client address for clients without one.", nil)
 		}
 	}
 	return out
@@ -424,7 +426,7 @@ func checkOpenVPNSecrets(d *declaration, secrets secretDocument, written map[obj
 			v := secrets.Scopes["core"][s.ref.Secret].Value
 			// OpenVPN reads the password as the file's second line.
 			if !s.ref.Unresolved && (v == "" || strings.ContainsAny(v, "\r\n")) {
-				out = append(out, FieldError{Path: fmt.Sprintf("/vpn/openvpn/%d%s", i, s.path), Message: "Expected a non-empty secret on one line."})
+				out = append(out, FieldError{Path: fmt.Sprintf("/vpn/openvpn/%d%s", i, s.path), Message: "Expected a non-empty secret on one line.", Key: "config.openvpn.secretInvalid"})
 			}
 		}
 	}
@@ -444,14 +446,14 @@ func unresolvedOpenVPN(d *declaration) []FieldError {
 		p := fmt.Sprintf("/vpn/openvpn/%d", i)
 		for _, s := range o.secrets() {
 			if s.ref.Unresolved {
-				out = append(out, FieldError{Path: p + s.path, Message: "Secret " + s.ref.Secret + " is unresolved; explicitly bind or set it before applying."})
+				out = append(out, FieldError{Path: p + s.path, Message: "Secret " + s.ref.Secret + " is unresolved; explicitly bind or set it before applying.", Key: "config.field.secretUnresolved", Params: map[string]any{"secret": s.ref.Secret}})
 			}
 		}
 		if x := certs[o.CertID]; x != nil && x.KeyRef.Unresolved {
-			out = append(out, FieldError{Path: p + "/certId", Message: "The private key of certificate " + x.Name + " is unresolved; set it before applying."})
+			out = append(out, FieldError{Path: p + "/certId", Message: "The private key of certificate " + x.Name + " is unresolved; set it before applying.", Key: "config.field.certificateKeyUnresolved", Params: map[string]any{"certificate": x.Name}})
 		}
 		if j := slices.IndexFunc(d.PKI.TLSCryptKeys, func(k tlsCryptKey) bool { return k.ID == o.TLSCryptKeyID }); j >= 0 && d.PKI.TLSCryptKeys[j].KeyRef.Unresolved {
-			out = append(out, FieldError{Path: p + "/tlsCryptKeyId", Message: "The tls-crypt key " + d.PKI.TLSCryptKeys[j].Name + " is unresolved; set it before applying."})
+			out = append(out, FieldError{Path: p + "/tlsCryptKeyId", Message: "The tls-crypt key " + d.PKI.TLSCryptKeys[j].Name + " is unresolved; set it before applying.", Key: "config.openvpn.tlsCryptKeyUnresolved", Params: map[string]any{"key": d.PKI.TLSCryptKeys[j].Name}})
 		}
 	}
 	return out

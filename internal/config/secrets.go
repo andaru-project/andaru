@@ -44,22 +44,22 @@ func secretPrecondition(doc secretDocument, scope string, pw map[string]any, pat
 	}
 	raw, exists := pw["expectedVersion"]
 	if !exists {
-		return fault("PRECONDITION_REQUIRED", path, "Expected secret version is required.")
+		return fault("PRECONDITION_REQUIRED", path, "config.secrets.expectedVersionRequired", "Expected secret version is required.", nil)
 	}
 	text, ok := raw.(string)
 	if !ok {
-		return fault("INVALID_REQUEST", path, "Invalid secret version.")
+		return fault("INVALID_REQUEST", path, "config.secrets.versionInvalid", "Invalid secret version.", nil)
 	}
 	v, e := ParseVersion(text)
 	if e != nil {
-		return fault("INVALID_REQUEST", path, "Invalid secret version.")
+		return fault("INVALID_REQUEST", path, "config.secrets.versionInvalid", "Invalid secret version.", nil)
 	}
 	actual := Version("0")
 	if old, ok := doc.Scopes[scope][name]; ok {
 		actual = old.Version
 	}
 	if v != actual {
-		f := fault("PRECONDITION_FAILED", "", "")
+		f := plainFault("PRECONDITION_FAILED", "", "")
 		f.Current = &Current{Kind: "secret", Name: name, Version: actual}
 		return f
 	}
@@ -114,7 +114,7 @@ func checkResolvedReferences(d *declaration) error {
 	certs := certificateIndex(d)
 	unresolvedCert := func(path, id string) {
 		if c, ok := certs[id]; ok && c.KeyRef.Unresolved {
-			details = append(details, FieldError{Path: path, Message: "The private key of certificate " + id + " is unresolved; set it before applying."})
+			details = append(details, FieldError{Path: path, Message: "The private key of certificate " + id + " is unresolved; set it before applying.", Key: "config.field.certificateKeyUnresolved", Params: map[string]any{"certificate": id}})
 		}
 	}
 	if d.Management != nil && d.Management.Certificate != "" {
@@ -129,7 +129,7 @@ func checkResolvedReferences(d *declaration) error {
 	}
 	for i, l := range d.Links {
 		if l.Password != nil && l.Password.Unresolved {
-			details = append(details, FieldError{Path: "/links/" + strconv.Itoa(i) + "/password", Message: "Secret " + l.Password.Secret + " is unresolved; explicitly bind or set it before applying."})
+			details = append(details, FieldError{Path: "/links/" + strconv.Itoa(i) + "/password", Message: "Secret " + l.Password.Secret + " is unresolved; explicitly bind or set it before applying.", Key: "config.field.secretUnresolved", Params: map[string]any{"secret": l.Password.Secret}})
 		}
 	}
 	for i := range d.Addons {
@@ -139,7 +139,7 @@ func checkResolvedReferences(d *declaration) error {
 		}
 		for _, k := range addonSettingSecretKeys(a.Settings) {
 			if ref, ok := addonSecretRef(a.Settings[k]); ok && ref.Unresolved {
-				details = append(details, FieldError{Path: fmt.Sprintf("/addons/%d/settings/%s", i, escapeJSONPointer(k)), Message: "Secret " + ref.Secret + " is unresolved; explicitly bind or set it before applying."})
+				details = append(details, FieldError{Path: fmt.Sprintf("/addons/%d/settings/%s", i, escapeJSONPointer(k)), Message: "Secret " + ref.Secret + " is unresolved; explicitly bind or set it before applying.", Key: "config.field.secretUnresolved", Params: map[string]any{"secret": ref.Secret}})
 			}
 		}
 	}

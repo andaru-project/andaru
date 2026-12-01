@@ -102,7 +102,7 @@ func schemaErrors(err error) error {
 				return
 			}
 		}
-		details = append(details, FieldError{Path: p, Message: "Value does not satisfy the declared shape or constraint."})
+		details = append(details, FieldError{Path: p, Message: "Value does not satisfy the declared shape or constraint.", Key: "config.schema.valueInvalid"})
 	}
 	walk(ve)
 	return details

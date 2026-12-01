@@ -121,10 +121,13 @@ func ddnsInterfaceID(s string) (netip.Addr, bool) {
 // families and secrets, and its provider's settings.
 func validateDDNS(d *declaration) []FieldError {
 	var out []FieldError
-	bad := func(path, msg string) {
+	keep := func(fe FieldError) {
 		if len(out) < 100 {
-			out = append(out, FieldError{Path: path, Message: msg})
+			out = append(out, fe)
 		}
+	}
+	bad := func(path, key, msg string, params map[string]any) {
+		keep(FieldError{Path: path, Message: msg, Key: key, Params: params})
 	}
 	segments := map[string]segment{}
 	for _, s := range d.Segments {
@@ -135,23 +138,23 @@ func validateDDNS(d *declaration) []FieldError {
 		e := &d.DDNS[i]
 		p := fmt.Sprintf("/ddns/%d", i)
 		if seen[e.ID] {
-			bad(p+"/id", "Duplicate object identity.")
+			bad(p+"/id", "config.field.idDuplicate", "Duplicate object identity.", nil)
 		}
 		if invalidText(e.Name, true) {
-			bad(p+"/name", "Control or format characters are not allowed.")
+			bad(p+"/name", "config.field.controlCharacters", "Control or format characters are not allowed.", nil)
 		}
 		if seen["name:"+e.Name] {
-			bad(p+"/name", "Name already exists in this collection.")
+			bad(p+"/name", "config.field.nameTaken", "Name already exists in this collection.", nil)
 		}
 		seen[e.ID], seen["name:"+e.Name] = true, true
 		if len(e.Hostname) > 253 || !ddnsHostname.MatchString(e.Hostname) {
-			bad(p+"/hostname", "Expected a lowercase fully qualified DNS name.")
+			bad(p+"/hostname", "config.ddns.fqdnExpected", "Expected a lowercase fully qualified DNS name.", nil)
 		} else if sub, ok := strings.CutSuffix(e.Hostname, ddns.DuckDNSDomain); e.Provider == "duckdns" && (!ok || strings.Contains(sub, ".")) {
-			bad(p+"/hostname", "Expected a DuckDNS name, such as home.duckdns.org.")
+			bad(p+"/hostname", "config.ddns.duckDnsNameExpected", "Expected a DuckDNS name, such as home.duckdns.org.", nil)
 		}
 		v4, v6 := ddns.Families(e.Provider)
 		if !e.IPv4.Publish && !e.IPv6.Publish {
-			bad(p+"/ipv4/publish", "Publish IPv4, IPv6 or both.")
+			bad(p+"/ipv4/publish", "config.ddns.familyRequired", "Publish IPv4, IPv6 or both.", nil)
 		}
 		for _, f := range []struct {
 			name      string
@@ -161,7 +164,7 @@ func validateDDNS(d *declaration) []FieldError {
 			fp := p + "/" + f.name
 			if f.family.Segment != "" {
 				if _, ok := segments[f.family.Segment]; !ok {
-					bad(fp+"/segment", "Expected a segment of this configuration.")
+					bad(fp+"/segment", "config.field.segmentUnknown", "Expected a segment of this configuration.", nil)
 					continue
 				}
 			}
@@ -171,30 +174,30 @@ func validateDDNS(d *declaration) []FieldError {
 			s := segments[f.family.Segment]
 			switch {
 			case !f.supported:
-				bad(fp+"/publish", "This provider cannot update this family's records.")
+				bad(fp+"/publish", "config.ddns.familyUnsupported", "This provider cannot update this family's records.", nil)
 			case f.family.Source == "check" && f.family.Service != "" && ddns.CheckPresets[f.family.Service] == nil && !httpsURL(f.family.Service):
-				bad(fp+"/service", "Expected ipify, icanhazip, dyndns, noip, or an https URL with a host.")
+				bad(fp+"/service", "config.ddns.checkServiceExpected", "Expected ipify, icanhazip, dyndns, noip, or an https URL with a host.", nil)
 			case f.family.Source != "check" && f.family.Service != "":
-				bad(fp+"/service", "Only a check source asks a service.")
+				bad(fp+"/service", "config.ddns.serviceOnlyForCheck", "Only a check source asks a service.", nil)
 			case f.family.Source != "host" && f.family.InterfaceID != "":
-				bad(fp+"/interfaceId", "Only a host source has an interface ID.")
+				bad(fp+"/interfaceId", "config.ddns.interfaceIdOnlyForHost", "Only a host source has an interface ID.", nil)
 			case f.family.Source != "host" && f.family.ULA:
-				bad(fp+"/ula", "Only a host source publishes a segment's unique local /64.")
+				bad(fp+"/ula", "config.ddns.ulaOnlyForHost", "Only a host source publishes a segment's unique local /64.", nil)
 			case f.family.Source == "host":
 				if _, ok := ddnsInterfaceID(f.family.InterfaceID); !ok {
-					bad(fp+"/interfaceId", "Expected a 64-bit interface ID, such as ::10.")
+					bad(fp+"/interfaceId", "config.ddns.interfaceIdExpected", "Expected a 64-bit interface ID, such as ::10.", nil)
 				}
 				if anyUplink(d, s) {
-					bad(fp+"/segment", "Expected a LAN segment: a host source names a host behind the box.")
+					bad(fp+"/segment", "config.ddns.lanSegmentExpected", "Expected a LAN segment: a host source names a host behind the box.", nil)
 				} else if s.Addressing.IPv6.Mode != "delegated" && len(ddnsStatic64(s)) == 0 {
-					bad(fp+"/segment", "Expected a segment with a /64: a delegated prefix, or a static IPv6 /64.")
+					bad(fp+"/segment", "config.ddns.segment64Expected", "Expected a segment with a /64: a delegated prefix, or a static IPv6 /64.", nil)
 				} else if f.family.ULA && !slices.ContainsFunc(ddnsStatic64(s), func(p netip.Prefix) bool { return ddns.ULA.Contains(p.Addr()) }) {
-					bad(fp+"/ula", "Expected a segment with a static unique local /64, in fd00::/8.")
+					bad(fp+"/ula", "config.ddns.segmentUlaExpected", "Expected a segment with a static unique local /64, in fd00::/8.", nil)
 				}
 			case f.name == "ipv4" && !ipv4Uplink(d, s):
-				bad(fp+"/segment", "Expected an IPv4 uplink: a segment with an IPv4 gateway, DHCPv4 or a PPPoE link.")
+				bad(fp+"/segment", "config.ddns.uplink4Expected", "Expected an IPv4 uplink: a segment with an IPv4 gateway, DHCPv4 or a PPPoE link.", nil)
 			case f.name == "ipv6" && !ipv6Uplink(s):
-				bad(fp+"/segment", "Expected an IPv6 uplink: a segment with an IPv6 gateway, DHCPv6 or SLAAC.")
+				bad(fp+"/segment", "config.ddns.uplink6Expected", "Expected an IPv6 uplink: a segment with an IPv6 gateway, DHCPv6 or SLAAC.", nil)
 			}
 		}
 		names := slices.Collect(maps.Keys(e.Secrets))
@@ -204,17 +207,17 @@ func validateDDNS(d *declaration) []FieldError {
 			_ = json.Unmarshal(e.Settings, &s) // the schema checked the settings' fields and types
 			problems := ddns.CheckCustom(s, e.IPv4.Publish, e.IPv6.Publish, names)
 			for _, k := range slices.Sorted(maps.Keys(problems)) {
-				bad(p+"/settings"+k, problems[k])
+				keep(FieldError{Path: p + "/settings" + k, Message: problems[k]}) // ddns.CheckCustom's English
 			}
 		} else {
 			for _, name := range required {
 				if e.Secrets[name] == nil {
-					bad(p+"/secrets/"+name, "This secret is required.")
+					bad(p+"/secrets/"+name, "config.ddns.secretRequired", "This secret is required.", nil)
 				}
 			}
 			for _, name := range slices.Sorted(slices.Values(names)) {
 				if !slices.Contains(required, name) {
-					bad(p+"/secrets/"+name, "This provider takes no secret of this name.")
+					bad(p+"/secrets/"+name, "config.ddns.secretUnknown", "This provider takes no secret of this name.", nil)
 				}
 			}
 		}
@@ -222,16 +225,16 @@ func validateDDNS(d *declaration) []FieldError {
 			var s ddns.RFC2136Settings
 			_ = json.Unmarshal(e.Settings, &s) // the schema checked the settings' fields and types
 			if _, err := netip.ParseAddr(s.Server); err != nil && !searchDomain.MatchString(s.Server) {
-				bad(p+"/settings/server", "Expected an address or a host name.")
+				bad(p+"/settings/server", "config.ddns.serverExpected", "Expected an address or a host name.", nil)
 			}
 			zone := strings.TrimSuffix(s.Zone, ".")
 			if !searchDomain.MatchString(zone) {
-				bad(p+"/settings/zone", "Expected a lowercase DNS name.")
+				bad(p+"/settings/zone", "config.ddns.dnsNameExpected", "Expected a lowercase DNS name.", nil)
 			} else if e.Hostname != zone && !strings.HasSuffix(e.Hostname, "."+zone) {
-				bad(p+"/hostname", "Expected a name in the zone "+zone+".")
+				bad(p+"/hostname", "config.ddns.nameOutsideZone", "Expected a name in the zone "+zone+".", map[string]any{"zone": zone})
 			}
 			if !searchDomain.MatchString(strings.TrimSuffix(strings.ToLower(s.KeyName), ".")) {
-				bad(p+"/settings/keyName", "Expected the TSIG key's name.")
+				bad(p+"/settings/keyName", "config.ddns.tsigNameExpected", "Expected the TSIG key's name.", nil)
 			}
 		}
 	}
@@ -257,9 +260,9 @@ func checkDDNSSecrets(d *declaration, secrets secretDocument, written map[object
 			}
 			v, path := secrets.Scopes["core"][s.ref.Secret].Value, fmt.Sprintf("/ddns/%d%s", i, s.path)
 			if v == "" {
-				out = append(out, FieldError{Path: path, Message: "Expected a non-empty secret."})
+				out = append(out, FieldError{Path: path, Message: "Expected a non-empty secret.", Key: "config.field.secretEmpty"})
 			} else if _, err := base64.StdEncoding.DecodeString(v); e.Provider == "rfc2136" && s.path == "/secrets/tsigKey" && err != nil {
-				out = append(out, FieldError{Path: path, Message: "Expected the TSIG key in base64, as tsig-keygen prints it."})
+				out = append(out, FieldError{Path: path, Message: "Expected the TSIG key in base64, as tsig-keygen prints it.", Key: "config.ddns.tsigKeyInvalid"})
 			}
 		}
 	}

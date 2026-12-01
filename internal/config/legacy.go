@@ -57,7 +57,7 @@ func decodeSavedWith(raw []byte, answers map[string]string) (d declaration, stor
 	// An answer must name a decision; one whose question an earlier answer no longer raises is left unused.
 	for id := range answers {
 		if !slices.ContainsFunc(decisions, func(r decision) bool { return r.id == id }) {
-			return d, 0, nil, nil, fault("VALIDATION_FAILED", "/choices/"+id, fmt.Sprintf("No decision is called %q.", id))
+			return d, 0, nil, nil, fault("VALIDATION_FAILED", "/choices/"+id, "config.legacy.decisionUnknown", fmt.Sprintf("No decision is called %q.", id), map[string]any{"decision": id})
 		}
 	}
 	if head.SchemaVersion >= schemaVersion {
