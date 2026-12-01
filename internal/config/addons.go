@@ -151,8 +151,6 @@ func validateAddons(d *declaration) []FieldError {
 	bad := func(path, key, msg string, params map[string]any) {
 		keep(FieldError{Path: path, Message: msg, Key: key, Params: params})
 	}
-	// unkeyed takes the port checks' messages, which carry no catalog key yet.
-	unkeyed := func(path, msg string) { keep(FieldError{Path: path, Message: msg}) }
 	seenIDs := map[string]bool{}
 	seenIfaces := map[string]bool{}
 	for i := range d.Addons {
@@ -216,7 +214,7 @@ func validateAddons(d *declaration) []FieldError {
 				}
 			}
 		}
-		validateAddonPortShapes(d, i, unkeyed)
+		validateAddonPortShapes(d, i, bad)
 		for _, dir := range []struct {
 			name   string
 			grants map[string]string
@@ -229,7 +227,7 @@ func validateAddons(d *declaration) []FieldError {
 			}
 		}
 	}
-	validateAddonPortConflicts(d, unkeyed)
+	validateAddonPortConflicts(d, bad)
 	return out
 }
 
@@ -297,8 +295,6 @@ func validateAddonsAgainstCatalog(cat *addon.Catalog, d *declaration, written ma
 	bad := func(path, key, msg string, params map[string]any) {
 		keep(FieldError{Path: path, Message: msg, Key: key, Params: params})
 	}
-	// unkeyed takes the port checks' messages, which carry no catalog key yet.
-	unkeyed := func(path, msg string) { keep(FieldError{Path: path, Message: msg}) }
 	for i := range d.Addons {
 		a := &d.Addons[i]
 		p := fmt.Sprintf("/addons/%d", i)
@@ -377,7 +373,7 @@ func validateAddonsAgainstCatalog(cat *addon.Catalog, d *declaration, written ma
 					}
 				}
 			}
-			validateAddonPortsAgainstManifest(m, a, p, unkeyed)
+			validateAddonPortsAgainstManifest(m, a, p, bad)
 		}
 	}
 	for _, fe := range validateAddonsWebUISeparation(cat, d, managementHosts) {

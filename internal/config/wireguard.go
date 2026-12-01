@@ -201,9 +201,9 @@ func validEndpoint(s string) bool {
 
 func validateWireGuard(d *declaration) []FieldError {
 	var out []FieldError
-	bad := func(path, msg string) {
+	bad := func(path, key, msg string, params map[string]any) {
 		if len(out) < 100 {
-			out = append(out, FieldError{Path: path, Message: msg})
+			out = append(out, FieldError{Path: path, Message: msg, Key: key, Params: params})
 		}
 	}
 	zones := map[string]bool{}
@@ -219,53 +219,53 @@ func validateWireGuard(d *declaration) []FieldError {
 		w := &d.VPN.WireGuard[i]
 		p := fmt.Sprintf("/vpn/wireguard/%d", i)
 		if seen[w.ID] {
-			bad(p+"/id", "Duplicate object identity.")
+			bad(p+"/id", "config.object.duplicateId", "Duplicate object identity.", nil)
 		}
 		if invalidText(w.Name, true) {
-			bad(p+"/name", "Control or format characters are not allowed.")
+			bad(p+"/name", "config.object.controlOrFormat", "Control or format characters are not allowed.", nil)
 		}
 		if seen["name:"+w.Name] {
-			bad(p+"/name", "Name already exists in this collection.")
+			bad(p+"/name", "config.object.nameExists", "Name already exists in this collection.", nil)
 		}
 		if seen["if:"+w.Ifname] {
-			bad(p+"/ifname", "Another interface has this name.")
+			bad(p+"/ifname", "config.wireguard.ifnameTaken", "Another interface has this name.", nil)
 		}
 		if w.Enabled {
 			portKey := fmt.Sprintf("port:%d", w.ListenPort)
 			if seen[portKey] {
-				bad(p+"/listenPort", "Another enabled WireGuard interface uses this listen port.")
+				bad(p+"/listenPort", "config.wireguard.listenPortTaken", "Another enabled WireGuard interface uses this listen port.", nil)
 			}
 			seen[portKey] = true
 		}
 		seen[w.ID], seen["name:"+w.Name], seen["if:"+w.Ifname] = true, true, true
 		if w.Zone != "" && !zones[w.Zone] {
-			bad(p+"/zone", "Unknown zone.")
+			bad(p+"/zone", "config.wireguard.zoneUnknown", "Unknown zone.", nil)
 		} else if w.Zone == "" && w.Enabled {
-			bad(p+"/zone", "An enabled interface needs a zone.")
+			bad(p+"/zone", "config.wireguard.zoneRequired", "An enabled interface needs a zone.", nil)
 		}
 		for j, s := range w.AllowListenSegments {
 			if !segments[s] {
-				bad(fmt.Sprintf("%s/allowListenSegments/%d", p, j), "Expected a segment of this configuration.")
+				bad(fmt.Sprintf("%s/allowListenSegments/%d", p, j), "config.object.segmentUnknown", "Expected a segment of this configuration.", nil)
 			} else if slices.Index(w.AllowListenSegments, s) != j {
-				bad(fmt.Sprintf("%s/allowListenSegments/%d", p, j), "Duplicate segment.")
+				bad(fmt.Sprintf("%s/allowListenSegments/%d", p, j), "config.object.duplicateSegment", "Duplicate segment.", nil)
 			}
 		}
 		if len(w.Addresses) == 0 && w.Enabled {
-			bad(p+"/addresses", "An enabled interface needs an address.")
+			bad(p+"/addresses", "config.wireguard.addressRequired", "An enabled interface needs an address.", nil)
 		}
 		addresses := map[netip.Prefix]bool{}
 		for j, a := range w.Addresses {
 			x, err := netip.ParsePrefix(a)
 			switch {
 			case err != nil || x.Addr().Is4In6() || x.Addr().Zone() != "" || !validUnicast(x.Addr()):
-				bad(fmt.Sprintf("%s/addresses/%d", p, j), "Expected a unicast IPv4 or IPv6 address with its prefix length.")
+				bad(fmt.Sprintf("%s/addresses/%d", p, j), "config.wireguard.addressInvalid", "Expected a unicast IPv4 or IPv6 address with its prefix length.", nil)
 			case addresses[x]:
-				bad(fmt.Sprintf("%s/addresses/%d", p, j), "Duplicate address.")
+				bad(fmt.Sprintf("%s/addresses/%d", p, j), "config.wireguard.addressDuplicate", "Duplicate address.", nil)
 			}
 			addresses[x] = true
 		}
 		if _, ok := wireguardKey(w.PublicKey); w.PublicKey != "" && !ok {
-			bad(p+"/publicKey", "Expected a 32-byte key in base64.")
+			bad(p+"/publicKey", "config.wireguard.publicKeyInvalid", "Expected a 32-byte key in base64.", nil)
 		}
 		peerSeen := map[string]bool{}
 		routed := map[netip.Prefix]bool{}
@@ -273,29 +273,29 @@ func validateWireGuard(d *declaration) []FieldError {
 			peer := &w.Peers[j]
 			pp := fmt.Sprintf("%s/peers/%d", p, j)
 			if peerSeen[peer.ID] {
-				bad(pp+"/id", "Duplicate peer identity.")
+				bad(pp+"/id", "config.wireguard.peerDuplicateId", "Duplicate peer identity.", nil)
 			}
 			if invalidText(peer.Name, true) {
-				bad(pp+"/name", "Control or format characters are not allowed.")
+				bad(pp+"/name", "config.object.controlOrFormat", "Control or format characters are not allowed.", nil)
 			}
 			if peerSeen["name:"+peer.Name] {
-				bad(pp+"/name", "Another peer of this interface has this name.")
+				bad(pp+"/name", "config.wireguard.peerNameTaken", "Another peer of this interface has this name.", nil)
 			}
 			if _, ok := wireguardKey(peer.PublicKey); !ok {
-				bad(pp+"/publicKey", "Expected a 32-byte key in base64.")
+				bad(pp+"/publicKey", "config.wireguard.publicKeyInvalid", "Expected a 32-byte key in base64.", nil)
 			} else if peerSeen["key:"+peer.PublicKey] {
-				bad(pp+"/publicKey", "Another peer of this interface has this public key.")
+				bad(pp+"/publicKey", "config.wireguard.peerKeyTaken", "Another peer of this interface has this public key.", nil)
 			} else if peer.PublicKey == w.PublicKey {
-				bad(pp+"/publicKey", "A peer cannot have the interface's own public key.")
+				bad(pp+"/publicKey", "config.wireguard.peerOwnKey", "A peer cannot have the interface's own public key.", nil)
 			}
 			peerSeen[peer.ID], peerSeen["name:"+peer.Name], peerSeen["key:"+peer.PublicKey] = true, true, true
 			if len(peer.AllowedIPs) == 0 && peer.Enabled {
-				bad(pp+"/allowedIps", "An enabled peer needs an allowed IP prefix.")
+				bad(pp+"/allowedIps", "config.wireguard.peerAllowedIpsRequired", "An enabled peer needs an allowed IP prefix.", nil)
 			}
 			var endpointAddr netip.Addr
 			if peer.Endpoint != "" {
 				if !validEndpoint(peer.Endpoint) {
-					bad(pp+"/endpoint", "Expected host:port or [IPv6]:port with a port of 1 to 65535.")
+					bad(pp+"/endpoint", "config.wireguard.endpointInvalid", "Expected host:port or [IPv6]:port with a port of 1 to 65535.", nil)
 				} else if host, _, err := net.SplitHostPort(peer.Endpoint); err == nil {
 					if a, err := netip.ParseAddr(host); err == nil {
 						endpointAddr = a
@@ -307,21 +307,21 @@ func validateWireGuard(d *declaration) []FieldError {
 			for k, a := range peer.AllowedIPs {
 				x, err := netip.ParsePrefix(a)
 				if err != nil || x.Addr().Is4In6() || x.Addr().Zone() != "" {
-					bad(fmt.Sprintf("%s/allowedIps/%d", pp, k), "Expected an IPv4 or IPv6 prefix in CIDR notation.")
+					bad(fmt.Sprintf("%s/allowedIps/%d", pp, k), "config.object.cidrPrefix", "Expected an IPv4 or IPv6 prefix in CIDR notation.", nil)
 					continue
 				}
 				x = x.Masked()
 				if peerPrefixes[x] {
-					bad(fmt.Sprintf("%s/allowedIps/%d", pp, k), "Duplicate allowed IP prefix.")
+					bad(fmt.Sprintf("%s/allowedIps/%d", pp, k), "config.wireguard.allowedIpDuplicate", "Duplicate allowed IP prefix.", nil)
 					continue
 				}
 				peerPrefixes[x] = true
 				// WireGuard routes a prefix to one peer: a second enabled peer would silently take it over.
 				if peer.Enabled && routed[x] {
-					bad(fmt.Sprintf("%s/allowedIps/%d", pp, k), "Another enabled peer of this interface has this prefix.")
+					bad(fmt.Sprintf("%s/allowedIps/%d", pp, k), "config.wireguard.allowedIpTaken", "Another enabled peer of this interface has this prefix.", nil)
 				}
 				if peer.Enabled && routeAllowed && endpointAddr.IsValid() && x.Contains(endpointAddr) {
-					bad(fmt.Sprintf("%s/allowedIps/%d", pp, k), "Allowed IP prefix covers the peer's own endpoint while routeAllowedIps is enabled; disable routeAllowedIps or narrow allowedIps.")
+					bad(fmt.Sprintf("%s/allowedIps/%d", pp, k), "config.wireguard.allowedIpCoversEndpoint", "Allowed IP prefix covers the peer's own endpoint while routeAllowedIps is enabled; disable routeAllowedIps or narrow allowedIps.", nil)
 				}
 				if peer.Enabled {
 					routed[x] = true
@@ -390,23 +390,23 @@ func checkWireGuardKeys(d *declaration, secrets secretDocument, written map[obje
 			public, err := WireGuardPublicKey(v)
 			switch {
 			case err != nil:
-				out = append(out, FieldError{Path: p + "/privateKeyRef", Message: "Expected the secret to hold a non-zero 32-byte key in base64."})
+				out = append(out, FieldError{Path: p + "/privateKeyRef", Message: "Expected the secret to hold a non-zero 32-byte key in base64.", Key: "config.wireguard.privateKeyInvalid"})
 				continue
 			case derive:
 				w.PublicKey = public
 			case w.PublicKey != public:
-				out = append(out, FieldError{Path: p + "/publicKey", Message: "The public key is not the private key's."})
+				out = append(out, FieldError{Path: p + "/publicKey", Message: "The public key is not the private key's.", Key: "config.wireguard.publicKeyMismatch"})
 			}
 			for j := range w.Peers {
 				if w.Peers[j].PublicKey == w.PublicKey {
-					out = append(out, FieldError{Path: fmt.Sprintf("%s/peers/%d/publicKey", p, j), Message: "A peer cannot have the interface's own public key."})
+					out = append(out, FieldError{Path: fmt.Sprintf("%s/peers/%d/publicKey", p, j), Message: "A peer cannot have the interface's own public key.", Key: "config.wireguard.peerOwnKey"})
 				}
 			}
 		}
 		for j := range w.Peers {
 			if v, ok := value(w.ID, w.Peers[j].PresharedKeyRef); ok {
 				if _, valid := wireguardKey(v); !valid {
-					out = append(out, FieldError{Path: fmt.Sprintf("%s/peers/%d/presharedKeyRef", p, j), Message: "Expected the secret to hold a 32-byte key in base64."})
+					out = append(out, FieldError{Path: fmt.Sprintf("%s/peers/%d/presharedKeyRef", p, j), Message: "Expected the secret to hold a 32-byte key in base64.", Key: "config.wireguard.presharedKeyInvalid"})
 				}
 			}
 		}
@@ -483,6 +483,8 @@ func unresolvedWireGuard(d *declaration) []FieldError {
 			out = append(out, FieldError{
 				Path:    fmt.Sprintf("/vpn/wireguard/%d/privateKeyRef", i),
 				Message: "Secret " + w.PrivateKeyRef.Secret + " is unresolved; explicitly bind or set it before applying.",
+				Key:     "config.wireguard.secretUnresolved",
+				Params:  map[string]any{"secret": w.PrivateKeyRef.Secret},
 			})
 		}
 		for j := range w.Peers {
@@ -491,6 +493,8 @@ func unresolvedWireGuard(d *declaration) []FieldError {
 				out = append(out, FieldError{
 					Path:    fmt.Sprintf("/vpn/wireguard/%d/peers/%d/presharedKeyRef", i, j),
 					Message: "Secret " + p.PresharedKeyRef.Secret + " is unresolved; explicitly bind or set it before applying.",
+					Key:     "config.wireguard.secretUnresolved",
+					Params:  map[string]any{"secret": p.PresharedKeyRef.Secret},
 				})
 			}
 		}

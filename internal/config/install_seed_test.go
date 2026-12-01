@@ -88,7 +88,7 @@ func checkSeedAnswers(t *testing.T, where string, a map[string]any) {
 		}
 	}
 	if d, ok := a["dns"].(map[string]any); ok {
-		validateDNSList(where+" dns", &dns{Servers: asStrings(d["servers"]), SearchDomains: asStrings(d["searchDomains"])}, func(path, msg string) { t.Errorf("%s: %s", path, msg) })
+		validateDNSList(where+" dns", &dns{Servers: asStrings(d["servers"]), SearchDomains: asStrings(d["searchDomains"])}, func(path, _, msg string, _ map[string]any) { t.Errorf("%s: %s", path, msg) })
 	}
 }
 
