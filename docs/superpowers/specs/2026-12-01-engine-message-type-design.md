@@ -58,8 +58,10 @@ logs its `Log` with its key and arguments as attributes.
 
 One test: every `msg.Key` constant in the engine's source has an `engine.<key>` entry (or its plural forms) in
 `web/src/locales/en.json`. It parses the source for constants of type `msg.Key` and reads the catalog; it needs no
-knowledge of helpers, closures or message types, because the compiler now does that work. It also reports catalog
-entries under `engine.` that no constant names, so the catalog does not keep dead text.
+knowledge of helpers, closures or message types, because the compiler now does that work. Keys are only ever
+constants: a literal or computed `msg.Key` (in `msg.New`, a `msg.Error` literal or a conversion) fails. Where a
+message's params are a literal map (`msg.New(k, …).With(map…)`), each placeholder of its catalog text must be among
+them. Once the last package moves, it also reports catalog entries under `engine.` that no constant names.
 
 The current guard (`internal/catalogcheck`, andaru#331) is removed when the last package moves.
 
@@ -73,5 +75,5 @@ Netplane. The web UI does not change.
 ## Not in scope
 
 - Translating logs.
-- A typed check of a message's arguments against its catalog text. Go cannot see the catalog's placeholders; a
-  missing argument shows the English fallback in the UI (`engineText`), and a test may cover it later if it bites.
+- A typed check of a message's arguments against its catalog text. Go cannot see the catalog's placeholders; the
+  guard checks literal params maps, and a missing argument elsewhere shows the English fallback (`engineText`).

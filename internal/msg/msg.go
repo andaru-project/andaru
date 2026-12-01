@@ -26,8 +26,9 @@ func (e *Error) Error() string { return e.Log }
 // New is the message key, logged as log.
 func New(key Key, log string) *Error { return &Error{Key: key, Log: log} }
 
-// With is e with params filling its catalog text's placeholders.
+// With is a copy of e with params filling its catalog text's placeholders.
 func (e *Error) With(params map[string]any) *Error {
-	e.Params = params
-	return e
+	c := *e
+	c.Params = params
+	return &c
 }

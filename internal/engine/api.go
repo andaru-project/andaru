@@ -352,14 +352,14 @@ func writeError(w http.ResponseWriter, r *http.Request, status int, code, messag
 	writeJSON(w, r, status, errorResponse{Error: errorBody{Code: code, Message: message, Details: []errorDetail{}}})
 }
 
-// writeKeyedError is writeError with the message's catalog key, engine.<key> in web/src/locales/en.json, and the
-// values its placeholders take; message is its English.
 // writeMessage writes m as the response's error: code for clients to branch on, m's key and params for the UI, and its
 // Log as the English message.
 func writeMessage(w http.ResponseWriter, r *http.Request, status int, code string, m *msg.Error) {
 	writeJSON(w, r, status, errorResponse{Error: errorBody{Code: code, Message: m.Log, Key: string(m.Key), Params: m.Params, Details: []errorDetail{}}})
 }
 
+// writeKeyedError is writeError with the message's catalog key, engine.<key> in web/src/locales/en.json, and the
+// values its placeholders take; message is its English.
 func writeKeyedError(w http.ResponseWriter, r *http.Request, status int, code, key, message string, params map[string]any) {
 	writeJSON(w, r, status, errorResponse{Error: errorBody{Code: code, Message: message, Key: key, Params: params, Details: []errorDetail{}}})
 }

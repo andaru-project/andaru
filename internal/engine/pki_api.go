@@ -339,7 +339,7 @@ func (f *apiFailure) write(w http.ResponseWriter, r *http.Request) {
 }
 
 func invalidField(path, message string) *apiFailure {
-	return &apiFailure{status: http.StatusUnprocessableEntity, code: "VALIDATION_FAILED", message: "The request is not valid.", key: "common.requestInvalid", details: []errorDetail{{Path: path, Message: message}}}
+	return &apiFailure{status: http.StatusUnprocessableEntity, code: "VALIDATION_FAILED", message: "The request is not valid.", key: string(msg.RequestInvalid), details: []errorDetail{{Path: path, Message: message}}}
 }
 
 // invalidMessage is a refused request whose field at path carries m.
