@@ -36,7 +36,7 @@ const validTailscaleManifest = `{
       "TS_EXTRA_ARGS": "--netfilter-mode=off"
     }
   },
-  "systemAccess": { "reason": "Creates the tailscale0 interface." },
+  "systemAccess": { "reasons": ["Creates the tailscale0 interface."] },
   "interfaces": [
     { "name": "tailscale0", "title": "Tailscale tunnel", "zoneRequired": true }
   ],
@@ -331,12 +331,44 @@ func TestParseManifestRejections(t *testing.T) {
 		},
 		{
 			name:    "systemAccess needs a reason",
-			mutate:  func(s string) string { return strings.Replace(s, `"Creates the tailscale0 interface."`, `" "`, 1) },
-			wantErr: "/systemAccess/reason",
+			mutate:  func(s string) string { return strings.Replace(s, `["Creates the tailscale0 interface."]`, `[]`, 1) },
+			wantErr: "/systemAccess/reasons",
 		},
 		{
-			name:    "systemAccess takes only a reason",
-			mutate:  func(s string) string { return strings.Replace(s, `"reason": `, `"root": true, "reason": `, 1) },
+			name:    "a systemAccess reason is not blank",
+			mutate:  func(s string) string { return strings.Replace(s, `"Creates the tailscale0 interface."]`, `"Creates the tailscale0 interface.", " "]`, 1) },
+			wantErr: "/systemAccess/reasons/1",
+		},
+		{
+			name:    "systemAccess takes at most 8 reasons",
+			mutate:  func(s string) string { return strings.Replace(s, `["Creates the tailscale0 interface."]`, `["1", "2", "3", "4", "5", "6", "7", "8", "9"]`, 1) },
+			wantErr: "/systemAccess/reasons: systemAccess needs 1 to 8 reasons",
+		},
+		{
+			name: "a systemAccess reason is at most 200 characters",
+			mutate: func(s string) string {
+				return strings.Replace(s, `"Creates the tailscale0 interface."]`, `"Creates the tailscale0 interface.", "`+strings.Repeat("é", 201)+`"]`, 1)
+			},
+			wantErr: "/systemAccess/reasons/1",
+		},
+		{
+			name:    "a systemAccess reason has no control characters",
+			mutate:  func(s string) string { return strings.Replace(s, `"Creates the tailscale0 interface."]`, `"Creates the\ttailscale0 interface."]`, 1) },
+			wantErr: "/systemAccess/reasons/0",
+		},
+		{
+			name:    "a systemAccess reason ends in no control character either",
+			mutate:  func(s string) string { return strings.Replace(s, `"Creates the tailscale0 interface."]`, `"Creates the tailscale0 interface.\n"]`, 1) },
+			wantErr: "/systemAccess/reasons/0",
+		},
+		{
+			name:    "systemAccess reasons differ",
+			mutate:  func(s string) string { return strings.Replace(s, `"Creates the tailscale0 interface."]`, `"Creates the tailscale0 interface.", "Creates the tailscale0 interface."]`, 1) },
+			wantErr: "/systemAccess/reasons/1: duplicate",
+		},
+		{
+			name:    "systemAccess takes only reasons",
+			mutate:  func(s string) string { return strings.Replace(s, `"reasons": `, `"root": true, "reasons": `, 1) },
 			wantErr: "/systemAccess/root",
 		},
 		{
@@ -615,7 +647,7 @@ func TestCertificateReferenceManifestAndSettings(t *testing.T) {
 
 // dropSystemAccess removes the systemAccess object from the valid manifest.
 func dropSystemAccess(s string) string {
-	return strings.Replace(s, `"systemAccess": { "reason": "Creates the tailscale0 interface." },`, ``, 1)
+	return strings.Replace(s, `"systemAccess": { "reasons": ["Creates the tailscale0 interface."] },`, ``, 1)
 }
 
 // withHostAccess gives the valid manifest's runtime a hostAccess list.
@@ -648,8 +680,13 @@ func TestRootlessManifest(t *testing.T) {
 		t.Fatalf("rootless healthCmd: %v", err)
 	}
 	full, err := ParseManifest([]byte(validTailscaleManifest))
-	if err != nil || full.SystemAccess == nil || full.SystemAccess.Reason != "Creates the tailscale0 interface." {
+	if err != nil || full.SystemAccess == nil || len(full.SystemAccess.Reasons) != 1 || full.SystemAccess.Reasons[0] != "Creates the tailscale0 interface." {
 		t.Fatalf("systemAccess = %+v, %v", full.SystemAccess, err)
+	}
+	// A reason's 200 characters are characters, not bytes.
+	wide := strings.Replace(validTailscaleManifest, `"Creates the tailscale0 interface."]`, `"`+strings.Repeat("界", 200)+`"]`, 1)
+	if _, err := ParseManifest([]byte(wide)); err != nil {
+		t.Fatalf("200-character reason: %v", err)
 	}
 }
 

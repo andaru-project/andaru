@@ -8,8 +8,8 @@ released, so nothing here keeps the old runtime working alongside the new one.
 ## Owner decisions, 2026-11-30
 
 - **Rootless by default.** Every add-on runs without root, as a host user of its own.
-- **System access is the exception, and the UI says so.** An add-on that needs more declares it with a reason. The UI marks
-  it **Privileged**. Only the add-on's details page gives the reason. The UI never calls it insecure.
+- **System access is the exception, and the UI says so.** An add-on that needs more declares it with its reasons. The UI marks
+  it **Privileged**. Only the add-on's details page gives the reasons. The UI never calls it insecure.
 - **No pasta on the inbound path.** Root binds the ports, and the container receives them already open: socket activation,
   the same bind-then-hand-over pattern pfBlockerNG uses.
 - **Ports come from the manifest,** plus ports and ranges the administrator adds (a "+" button). The add-on serves only
@@ -204,14 +204,14 @@ allow it.
 
 ### Add-ons that run with system access
 
-`systemAccess: {"reason": "…"}` in the manifest keeps today's runtime: a rootful system Quadlet with host networking and
-the allowlisted capabilities. The `network-interface` profile and its allowlist move under it.
+`systemAccess: {"reasons": ["…"]}` in the manifest, one to eight distinct reasons of up to 200 characters, keeps
+today's runtime: a rootful system Quadlet with host networking and the allowlisted capabilities. The `network-interface` profile and its allowlist move under it.
 
 - **UI:** the catalog listing and the install dialog show the **Privileged** mark. Only the add-on's details
-  page explains it, with the manifest's reason. Install asks the administrator to confirm.
+  page explains it: an informative **Privileged mode** panel lists the manifest's reasons as bullets. Install asks the administrator to confirm.
 - **Validation:** an add-on without `systemAccess` may not request capabilities or devices.
-- **Tailscale** declares it (owner, 2026-11-30). Its reason: "Creates the tailscale0 interface so the firewall can filter
-  tailnet traffic by zone, and routes your tailnet through it." That needs `NET_ADMIN` and `/dev/net/tun` on the host.
+- **Tailscale** declares it (owner, 2026-11-30). Its reasons: "Create the tailscale0 network interface", "Route your tailnet
+  through tailscale0" and "Create routes to exposed subnets (if enabled)". That needs `NET_ADMIN` and `/dev/net/tun` on the host.
   Tailscale's userspace networking runs without system access, but it gives no `tailscale0`. Tailnet traffic then can't
   join a zone, and LAN hosts see the box's address instead of the tailnet client's.
 

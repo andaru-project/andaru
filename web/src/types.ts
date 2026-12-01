@@ -1744,7 +1744,7 @@ export interface AddonManifest {
   version: string;
   application: AddonApplication;
   // systemAccess marks an add-on that runs with system access, and says why.
-  systemAccess?: { reason: string };
+  systemAccess?: { reasons: string[] };
   pages?: AddonPage[];
   properties?: AddonProperty[];
   interfaces?: AddonInterfaceSpec[];

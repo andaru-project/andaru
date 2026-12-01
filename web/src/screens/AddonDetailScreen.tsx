@@ -7,6 +7,7 @@ import {
   Card,
   Divider,
   Group,
+  List,
   Select,
   Stack,
   Switch,
@@ -35,9 +36,9 @@ import { buildPortsPayload, initialPortDrafts, listenChoices, portErrorPointer, 
 import { AddonPortsEditor } from './AddonPorts';
 import { AddonIcon } from './AddonIcon';
 import { AddonReleaseNotes } from './AddonReleaseNotes';
-import { PlayMark, RestartMark, StopMark } from './Marks';
+import { PlayMark, RestartMark, ShieldMark, StopMark } from './Marks';
 import { UninstallAddonModal } from './UninstallAddonModal';
-import { ConfirmSystemAccessModal, SystemAccessBadge } from './SystemAccess';
+import { ConfirmSystemAccessModal } from './SystemAccess';
 import type {
   AddonBusGrantDecision,
   AddonDetailResponse,
@@ -440,10 +441,11 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
               </Group>
               {detail.description && <AddonMarkdown source={detail.description} />}
               {manifest.systemAccess && (
-                <Stack gap={4} mt="xs" align="flex-start">
-                  <SystemAccessBadge />
-                  <Text size="sm">{manifest.systemAccess.reason}</Text>
-                </Stack>
+                <Alert color="blue" variant="light" mt="sm" role="note" icon={<ShieldMark />} title="Privileged mode">
+                  <List size="sm" spacing={2}>
+                    {manifest.systemAccess.reasons.map((reason) => <List.Item key={reason}>{reason}</List.Item>)}
+                  </List>
+                </Alert>
               )}
             </div>
 
