@@ -219,7 +219,7 @@ func resolveTexts(m *Manifest, locales map[string]map[string]string) error {
 		for _, k := range slices.Sorted(maps.Keys(strs)) {
 			v := strs[k]
 			// A script's messages are not the manifest's: they are kept for render to resolve (Manifest.Message).
-			if strings.HasPrefix(k, MessagesPrefix) {
+			if strings.HasPrefix(k, MessagesPrefix) && !used[k] {
 				if _, ok := locales[DefaultLocale][k]; !ok {
 					return fmt.Errorf("%s/%s.json: key %q is not in %s.json", i18nDir, locale, k, DefaultLocale)
 				}
