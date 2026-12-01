@@ -2,12 +2,14 @@ import { Alert, Anchor, Badge, Button, Group, Loader, Paper, Stack, Switch, Tabs
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { ApiClient, ApiError, reportError } from '../api';
+import { t } from '../i18n';
 import {
   isSafeAppLink,
   pushNotificationToast,
   requestBrowserNotificationPermission,
   setNotificationPrefs,
   severityColor,
+  severityLabel,
   showBrowserNotification,
   useBrowserNotificationSupport,
   useNotificationPrefs,
@@ -31,13 +33,13 @@ interface NotificationsScreenProps {
 const widgetLimit = 5;
 
 const browserSupportHint: Partial<Record<BrowserNotificationSupport, string>> = {
-  insecure: 'Browser notifications require HTTPS (or localhost). In-page alerts still work here.',
-  unsupported: 'This browser does not support native notifications. In-page alerts still work here.',
-  denied: "Browser notifications are blocked for this site. Allow them in your browser's site settings to turn them on.",
+  insecure: t('notifications.browser.insecure'),
+  unsupported: t('notifications.browser.unsupported'),
+  denied: t('notifications.browser.denied'),
 };
 
 function SeverityBadge({ severity }: { severity: NotificationSeverity }) {
-  return <Badge size="sm" className="plain-badge" color={severityColor[severity]} variant={severity === 'critical' ? 'filled' : 'light'}>{severity}</Badge>;
+  return <Badge size="sm" className="plain-badge" color={severityColor[severity]} variant={severity === 'critical' ? 'filled' : 'light'}>{severityLabel(severity)}</Badge>;
 }
 
 function BrowserAlertsCard({ hostname }: { hostname?: string }) {
@@ -71,9 +73,9 @@ function BrowserAlertsCard({ hostname }: { hostname?: string }) {
     const item = {
       id: `test-${Date.now()}`,
       severity: 'info' as const,
-      source: 'browser',
-      subject: 'Test notification',
-      detail: 'Notifications are working in this browser.',
+      source: 'browser', // an identifier, like the engine's sources
+      subject: t('notifications.test.subject'),
+      detail: t('notifications.test.detail'),
       link: '/system/notifications',
     };
     if (browserEnabled) {
@@ -83,16 +85,16 @@ function BrowserAlertsCard({ hostname }: { hostname?: string }) {
       });
       if (notice) {
         if (prefs.toasts) {
-          pushNotificationToast({ ...item, detail: 'Sent a test browser notification.' });
+          pushNotificationToast({ ...item, detail: t('notifications.test.sentToast') });
         } else {
-          setTestNote('Test browser notification sent.');
+          setTestNote(t('notifications.test.sent'));
         }
         return;
       }
       setTestNote(
         prefs.toasts
-          ? 'This browser blocked native notifications here. In-page alerts will be used instead.'
-          : 'This browser blocked native notifications here. Enable in-page alerts to see notifications in this tab.',
+          ? t('notifications.test.blockedToasts')
+          : t('notifications.test.blocked'),
       );
     }
     if (prefs.toasts) {
@@ -104,20 +106,20 @@ function BrowserAlertsCard({ hostname }: { hostname?: string }) {
     <Paper withBorder p="md">
       <Stack gap="xs">
         <Group justify="space-between" align="center" wrap="wrap" gap="xs">
-          <Text fw={600} size="sm">This browser</Text>
+          <Text fw={600} size="sm">{t('notifications.browser.title')}</Text>
           <Button
             size="xs"
             variant="default"
             disabled={!prefs.toasts && !browserEnabled}
             onClick={sendTest}
           >
-            Send test
+            {t('notifications.test.send')}
           </Button>
         </Group>
         <Group gap="lg" wrap="wrap" align="flex-start">
           <Switch
-            label="In-page alerts"
-            description="Pop up new alerts while this tab is open"
+            label={t('notifications.browser.toasts')}
+            description={t('notifications.browser.toastsDescription')}
             checked={prefs.toasts}
             onChange={(event) => {
               setTestNote('');
@@ -125,8 +127,8 @@ function BrowserAlertsCard({ hostname }: { hostname?: string }) {
             }}
           />
           <Switch
-            label="Browser notifications"
-            description="Use OS alerts when this tab is in the background or idle"
+            label={t('notifications.browser.native')}
+            description={t('notifications.browser.nativeDescription')}
             checked={browserEnabled}
             disabled={requesting || hint !== undefined}
             onChange={(event) => void toggleBrowser(event.currentTarget.checked)}
@@ -175,12 +177,12 @@ export function NotificationsScreen({ api, session, notifications, hostname, onS
   const activeContent = (
     <Stack>
       <BrowserAlertsCard hostname={hostname} />
-      {showNotificationsError && <Alert color="orange" role="alert" title="The notifications could not be read">{notifications.error}</Alert>}
-      {dismissError && <Alert color="red" role="alert" title="Could not dismiss the notification">{dismissError}</Alert>}
+      {showNotificationsError && <Alert color="orange" role="alert" title={t('notifications.readFailed')}>{notifications.error}</Alert>}
+      {dismissError && <Alert color="red" role="alert" title={t('notifications.dismissFailed')}>{dismissError}</Alert>}
       {notifications.data === undefined
-        ? (!showNotificationsError && <Loader aria-label="Loading notifications" />)
+        ? (!showNotificationsError && <Loader aria-label={t('notifications.loading')} />)
         : items.length === 0
-          ? <Alert role="status">No active notifications.</Alert>
+          ? <Alert role="status">{t('notifications.none')}</Alert>
           : (
             <Stack gap="sm">
               {items.map((item) => (
@@ -197,18 +199,18 @@ export function NotificationsScreen({ api, session, notifications, hostname, onS
                           variant="default"
                           loading={dismissing === item.id}
                           disabled={dismissing !== null}
-                          aria-label={`Dismiss ${item.subject}`}
+                          aria-label={t('notifications.dismissLabel', { subject: item.subject })}
                           onClick={() => void dismiss(item)}
                         >
-                          Dismiss
+                          {t('notifications.dismiss')}
                         </Button>
                       )}
                     </Group>
                     <Group gap="xs" wrap="wrap">
                       <Text size="xs" c="dimmed" className="tabular">{formatTimestamp(item.updated, timeZone)} · {item.source}</Text>
                       {isSafeAppLink(item.link) && (
-                        <Anchor component={Link} to={item.link} size="xs" aria-label={`Open ${item.subject}`}>
-                          Open <span aria-hidden="true">→</span>
+                        <Anchor component={Link} to={item.link} size="xs" aria-label={t('notifications.openLabel', { subject: item.subject })}>
+                          {t('notifications.open')} <span aria-hidden="true">→</span>
                         </Anchor>
                       )}
                     </Group>
@@ -228,23 +230,23 @@ export function NotificationsScreen({ api, session, notifications, hostname, onS
     <Stack>
       <Group justify="space-between" align="flex-end">
         <div>
-          <Title order={2}>Notifications</Title>
+          <Title order={2}>{t('page.system.notifications')}</Title>
           <Text c="dimmed">
             {activeTab === 'channels'
-              ? 'Delivery channels configured to forward appliance alerts.'
-              : 'Active alerts and notices from the appliance, newest first.'}
+              ? t('notifications.channels.description')
+              : t('notifications.description')}
           </Text>
         </div>
         {activeTab === 'active' && (
-          <Button size="xs" variant="default" loading={notifications.loading && items.length > 0} onClick={() => { setDismissError(''); void notifications.reload(); }}>Refresh</Button>
+          <Button size="xs" variant="default" loading={notifications.loading && items.length > 0} onClick={() => { setDismissError(''); void notifications.reload(); }}>{t('notifications.refresh')}</Button>
         )}
       </Group>
 
       {showTabs ? (
         <Tabs value={tab} onChange={(value) => setTab(value === 'channels' ? 'channels' : 'active')}>
           <Tabs.List mb="md">
-            <Tabs.Tab value="active">Active</Tabs.Tab>
-            <Tabs.Tab value="channels">Channels</Tabs.Tab>
+            <Tabs.Tab value="active">{t('notifications.tab.active')}</Tabs.Tab>
+            <Tabs.Tab value="channels">{t('notifications.tab.channels')}</Tabs.Tab>
           </Tabs.List>
           <Tabs.Panel value="active">{activeContent}</Tabs.Panel>
           <Tabs.Panel value="channels">
@@ -265,11 +267,11 @@ export function NotificationsScreen({ api, session, notifications, hostname, onS
 export function NotificationsWidget({ resource }: { resource: Resource<NotificationList | undefined> }) {
   const timeZone = useTimeZone();
   return (
-    <Loaded resource={resource} what="notifications">
+    <Loaded resource={resource} what={t('notifications.what')}>
       {(list) => {
         if (!list) return null;
         const shown = list.items.slice(0, widgetLimit);
-        return shown.length === 0 ? <Text size="sm" c="dimmed">No active notifications.</Text> : (
+        return shown.length === 0 ? <Text size="sm" c="dimmed">{t('notifications.none')}</Text> : (
           <Stack gap="xs">
             {shown.map((item) => (
               <div key={item.id}>
@@ -280,7 +282,7 @@ export function NotificationsWidget({ resource }: { resource: Resource<Notificat
                 <Text size="xs" c="dimmed" className="tabular">{formatTimestamp(item.updated, timeZone)} · {item.source}</Text>
               </div>
             ))}
-            {list.items.length > widgetLimit && <Text size="xs" c="dimmed">and {list.items.length - widgetLimit} more</Text>}
+            {list.items.length > widgetLimit && <Text size="xs" c="dimmed">{t('notifications.more', { count: list.items.length - widgetLimit })}</Text>}
           </Stack>
         );
       }}

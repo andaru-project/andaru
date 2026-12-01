@@ -20,6 +20,7 @@ import {
 } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, apiErrorMessage, saveFailure } from '../api';
+import { t } from '../i18n';
 import {
   buildChannelWrite,
   channelDraftOf,
@@ -33,7 +34,7 @@ import {
   validateChannelDraft,
   type NotificationChannelDraft,
 } from '../notificationChannels';
-import { severityColor } from '../notifications';
+import { severityColor, severityLabel } from '../notifications';
 import type {
   EmailChannelSecurity,
   NotificationChannel,
@@ -62,16 +63,16 @@ interface EditorState {
 }
 
 const kindOptions: Array<{ value: NotificationChannelKind; label: string }> = [
-  { value: 'webhook', label: 'Webhook (HTTP POST)' },
-  { value: 'ntfy', label: 'ntfy' },
-  { value: 'pushover', label: 'Pushover' },
-  { value: 'telegram', label: 'Telegram' },
-  { value: 'email', label: 'E-mail (SMTP)' },
+  { value: 'webhook', label: t('notifications.channels.kind.webhook') },
+  { value: 'ntfy', label: t('notifications.channels.kind.ntfy') },
+  { value: 'pushover', label: t('notifications.channels.kind.pushover') },
+  { value: 'telegram', label: t('notifications.channels.kind.telegram') },
+  { value: 'email', label: t('notifications.channels.kind.email') },
 ];
 
 const emailSecurityOptions: Array<{ value: EmailChannelSecurity; label: string }> = [
-  { value: 'tls', label: 'Implicit TLS (port 465)' },
-  { value: 'starttls', label: 'STARTTLS (port 587)' },
+  { value: 'tls', label: t('notifications.channels.security.tls') },
+  { value: 'starttls', label: t('notifications.channels.security.starttls') },
 ];
 
 const kindSpecificErrorFields = [
@@ -95,15 +96,15 @@ const kindSpecificErrorFields = [
 ] as const;
 
 const severityOptions: Array<{ value: NotificationSeverity; label: string }> = [
-  { value: 'info', label: 'Info (all severities)' },
-  { value: 'warning', label: 'Warning and critical' },
-  { value: 'critical', label: 'Critical only' },
+  { value: 'info', label: t('notifications.channels.severity.info') },
+  { value: 'warning', label: t('notifications.channels.severity.warning') },
+  { value: 'critical', label: t('notifications.channels.severity.critical') },
 ];
 
 function severitySummary(minSeverity: NotificationSeverity | undefined): { severity: NotificationSeverity; label: string } {
   const sev = minSeverity ?? 'info';
-  if (sev === 'critical') return { severity: sev, label: 'critical only' };
-  return { severity: sev, label: `${sev}+` };
+  if (sev === 'critical') return { severity: sev, label: t('notifications.channels.summary.critical') };
+  return { severity: sev, label: t('notifications.channels.summary.atLeast', { severity: severityLabel(sev) }) };
 }
 
 function channelTargetSummary(ch: NotificationChannel): string | undefined {
@@ -162,16 +163,16 @@ function SecretField({
     const shared = sharedHolders.length > 0;
     const details = [
       existing.secret,
-      ...(existing.unresolved && optionalPrefix ? ['unresolved'] : []),
-      ...(shared ? [`shared with ${sharedHolders.join(', ')}`] : []),
+      ...(existing.unresolved && optionalPrefix ? [t('notifications.channels.secret.unresolved')] : []),
+      ...(shared ? [t('notifications.channels.secret.sharedWith', { holders: sharedHolders.join(', ') })] : []),
     ].join(', ');
-    const prefix = optionalPrefix ?? (existing.unresolved ? 'Unresolved secret' : 'Stored securely');
+    const prefix = optionalPrefix ?? (existing.unresolved ? t('notifications.channels.secret.unresolvedPrefix') : t('notifications.channels.secret.stored'));
     const action = shared
-      ? 'Entering a new value saves a separate secret for this channel so other channels are not changed.'
+      ? t('notifications.channels.secret.sharedAction')
       : existing.unresolved
         ? unresolvedHint
-        : 'Leave blank to keep the current value.';
-    description = `${prefix} (${details}). ${action}`;
+        : t('notifications.channels.secret.keepAction');
+    description = t('notifications.channels.secret.description', { prefix, details, action });
   }
 
   return (
@@ -296,7 +297,7 @@ function NotificationChannelEditor({
     const localErrors = validateChannelDraft(draft, saved?.value, existingNames);
     if (localErrors.size > 0) {
       setErrors(localErrors);
-      setErrorFocusTick((t) => t + 1);
+      setErrorFocusTick((tick) => tick + 1);
       return;
     }
 
@@ -316,13 +317,13 @@ function NotificationChannelEditor({
       if (!openRef.current) return;
       const fields = channelFieldErrors(error);
       setErrors(fields);
-      setFailure(saveFailure(error, fields, 'notification channel'));
+      setFailure(saveFailure(error, fields, t('notifications.channels.noun')));
       const fieldOnlyFailure = fields.size > 0 && !fields.has('');
       setFailureFromFields(fieldOnlyFailure);
       if (fieldOnlyFailure) {
-        setErrorFocusTick((t) => t + 1);
+        setErrorFocusTick((tick) => tick + 1);
       } else {
-        setFailureFocusTick((t) => t + 1);
+        setFailureFocusTick((tick) => tick + 1);
       }
     } finally {
       submittingRef.current = false;
@@ -338,14 +339,14 @@ function NotificationChannelEditor({
       closeOnEscape={!busy}
       position="right"
       size="md"
-      title={saved ? `Edit channel: ${saved.value.name}` : 'Add notification channel'}
+      title={saved ? t('notifications.channels.editTitle', { name: saved.value.name }) : t('notifications.channels.addTitle')}
       lockScroll={false}
-      closeButtonProps={{ 'aria-label': 'Close', disabled: busy }}
+      closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}
     >
       <form ref={formRef} onSubmit={submit} noValidate>
         <Stack>
           {failure && (
-            <Alert ref={failureRef} tabIndex={-1} color="red" role="alert" title="Notification channel was not saved">
+            <Alert ref={failureRef} tabIndex={-1} color="red" role="alert" title={t('notifications.channels.notSaved')}>
               {failure}
             </Alert>
           )}
@@ -353,8 +354,8 @@ function NotificationChannelEditor({
             <Stack>
               <TextInput
                 data-autofocus
-                label="Name"
-                placeholder="ops-alerts"
+                label={t('notifications.channels.name')}
+                placeholder={t('notifications.channels.namePlaceholder')}
                 maxLength={128}
                 required
                 value={draft.name}
@@ -365,8 +366,8 @@ function NotificationChannelEditor({
                 }}
               />
               <TextInput
-                label="Description"
-                placeholder="Optional note about where this channel delivers"
+                label={t('notifications.channels.note')}
+                placeholder={t('notifications.channels.notePlaceholder')}
                 maxLength={4096}
                 value={draft.description}
                 error={errors.get('description')}
@@ -376,14 +377,14 @@ function NotificationChannelEditor({
                 }}
               />
               <Switch
-                label="Enabled"
-                description="Disabled channels keep their settings and secrets without delivering notifications."
+                label={t('notifications.channels.enabled')}
+                description={t('notifications.channels.enabledDescription')}
                 checked={draft.enabled}
                 onChange={(event) => patch({ enabled: event.currentTarget.checked })}
               />
               <Select
-                label="Channel kind"
-                description={unknownKind ? 'This channel kind is not editable in this version of the web client. Its delivery settings will be kept unchanged.' : undefined}
+                label={t('notifications.channels.kind')}
+                description={unknownKind ? t('notifications.channels.kindUnknown') : undefined}
                 allowDeselect={false}
                 disabled={unknownKind}
                 data={selectKindOptions}
@@ -406,8 +407,8 @@ function NotificationChannelEditor({
                 }}
               />
               <Select
-                label="Minimum severity"
-                description="Send notifications at or above this severity."
+                label={t('notifications.channels.minSeverity')}
+                description={t('notifications.channels.minSeverityDescription')}
                 allowDeselect={false}
                 data={severityOptions}
                 value={draft.minSeverity}
@@ -418,9 +419,9 @@ function NotificationChannelEditor({
                 }}
               />
               <TagsInput
-                label="Sources"
-                description="Leave empty to receive notifications from all sources."
-                placeholder="All sources"
+                label={t('notifications.channels.sources')}
+                description={t('notifications.channels.sourcesDescription')}
+                placeholder={t('notifications.channels.allSources')}
                 data={knownNotificationSources}
                 value={draft.sources}
                 error={errors.get('sources')}
@@ -433,16 +434,16 @@ function NotificationChannelEditor({
               {draft.kind === 'webhook' && (
                 <>
                   <SecretField
-                    label="Webhook URL"
-                    unresolvedTitle="Webhook URL needs to be restored"
-                    unresolvedBody={`This channel's URL secret (${existingWebhookUrl?.secret ?? ''}) was left unresolved by a restore. Enter a new URL below to resolve it, or leave it blank to keep editing other fields.`}
+                    label={t('notifications.channels.webhookUrl.label')}
+                    unresolvedTitle={t('notifications.channels.webhookUrl.unresolvedTitle')}
+                    unresolvedBody={t('notifications.channels.webhookUrl.unresolvedBody', { secret: existingWebhookUrl?.secret ?? '' })}
                     existing={existingWebhookUrl}
                     sharedHolders={sharedFor(existingWebhookUrl)}
-                    freshDescription="Must be an http:// or https:// URL with a host. Stored in the secret store and never shown again."
-                    unresolvedHint="Enter an http:// or https:// URL to resolve."
-                    freshPlaceholder="https://hooks.example/services/..."
-                    keepPlaceholder="Leave blank to keep existing URL"
-                    toggleLabel="Toggle webhook URL visibility"
+                    freshDescription={t('notifications.channels.webhookUrl.freshDescription')}
+                    unresolvedHint={t('notifications.channels.webhookUrl.unresolvedHint')}
+                    freshPlaceholder={t('notifications.channels.webhookUrl.freshPlaceholder')}
+                    keepPlaceholder={t('notifications.channels.webhookUrl.keepPlaceholder')}
+                    toggleLabel={t('notifications.channels.webhookUrl.toggleLabel')}
                     required={!existingWebhookUrl}
                     value={draft.webhookUrl}
                     error={errors.get('webhookUrl')}
@@ -452,24 +453,24 @@ function NotificationChannelEditor({
                     }}
                   />
                   <SecretField
-                    label="Authorization header"
-                    unresolvedTitle="Authorization header needs to be restored"
-                    unresolvedBody={`The authorization secret (${existingWebhookAuth?.secret ?? ''}) was left unresolved by a restore. Enter a new value to resolve it, or remove it below.`}
+                    label={t('notifications.channels.webhookAuth.label')}
+                    unresolvedTitle={t('notifications.channels.webhookAuth.unresolvedTitle')}
+                    unresolvedBody={t('notifications.channels.webhookAuth.unresolvedBody', { secret: existingWebhookAuth?.secret ?? '' })}
                     existing={existingWebhookAuth}
                     sharedHolders={sharedFor(existingWebhookAuth)}
-                    freshDescription="Optional HTTP Authorization header value (for example, Bearer <token>). Stored in the secret store."
-                    optionalPrefix="Optional HTTP Authorization header"
-                    unresolvedHint="Enter a value to resolve."
-                    freshPlaceholder="Bearer ..."
-                    keepPlaceholder="Leave blank to keep existing header"
-                    toggleLabel="Toggle authorization header visibility"
+                    freshDescription={t('notifications.channels.webhookAuth.freshDescription')}
+                    optionalPrefix={t('notifications.channels.webhookAuth.optionalPrefix')}
+                    unresolvedHint={t('notifications.channels.webhookAuth.unresolvedHint')}
+                    freshPlaceholder={t('notifications.channels.webhookAuth.freshPlaceholder')}
+                    keepPlaceholder={t('notifications.channels.webhookAuth.keepPlaceholder')}
+                    toggleLabel={t('notifications.channels.webhookAuth.toggleLabel')}
                     value={draft.webhookAuth}
                     error={errors.get('webhookAuth')}
                     onChange={(value) => {
                       patch({ webhookAuth: value });
                       clearFieldError('webhookAuth');
                     }}
-                    removeLabel="Remove authorization header"
+                    removeLabel={t('notifications.channels.webhookAuth.removeLabel')}
                     removed={draft.removeWebhookAuth}
                     onRemoveChange={(checked) => {
                       patch({ removeWebhookAuth: checked, ...(checked ? { webhookAuth: '' } : {}) });
@@ -481,9 +482,9 @@ function NotificationChannelEditor({
               {draft.kind === 'ntfy' && (
                 <>
                   <TextInput
-                    label="Server URL"
-                    description="http:// or https:// ntfy server URL (may include a reverse-proxy path, with no credentials, query, or fragment)."
-                    placeholder="https://ntfy.sh"
+                    label={t('notifications.channels.ntfyServer.label')}
+                    description={t('notifications.channels.ntfyServer.description')}
+                    placeholder={t('notifications.channels.ntfyServer.placeholder')}
                     required
                     value={draft.ntfyServer}
                     error={errors.get('ntfyServer')}
@@ -493,9 +494,9 @@ function NotificationChannelEditor({
                     }}
                   />
                   <TextInput
-                    label="Topic"
-                    description="1 to 64 letters, digits, underscores, or hyphens."
-                    placeholder="andaru-alerts"
+                    label={t('notifications.channels.ntfyTopic.label')}
+                    description={t('notifications.channels.ntfyTopic.description')}
+                    placeholder={t('notifications.channels.ntfyTopic.placeholder')}
                     maxLength={64}
                     required
                     value={draft.ntfyTopic}
@@ -506,24 +507,24 @@ function NotificationChannelEditor({
                     }}
                   />
                   <SecretField
-                    label="Access token"
-                    unresolvedTitle="Access token needs to be restored"
-                    unresolvedBody={`The access token secret (${existingNtfyToken?.secret ?? ''}) was left unresolved by a restore. Enter a new token to resolve it, or remove it below.`}
+                    label={t('notifications.channels.ntfyToken.label')}
+                    unresolvedTitle={t('notifications.channels.ntfyToken.unresolvedTitle')}
+                    unresolvedBody={t('notifications.channels.ntfyToken.unresolvedBody', { secret: existingNtfyToken?.secret ?? '' })}
                     existing={existingNtfyToken}
                     sharedHolders={sharedFor(existingNtfyToken)}
-                    freshDescription="Optional ntfy access token (tk_...). Stored in the secret store and never shown again."
-                    optionalPrefix="Optional ntfy access token"
-                    unresolvedHint="Enter a token to resolve."
-                    freshPlaceholder="tk_..."
-                    keepPlaceholder="Leave blank to keep existing token"
-                    toggleLabel="Toggle ntfy access token visibility"
+                    freshDescription={t('notifications.channels.ntfyToken.freshDescription')}
+                    optionalPrefix={t('notifications.channels.ntfyToken.optionalPrefix')}
+                    unresolvedHint={t('notifications.channels.ntfyToken.unresolvedHint')}
+                    freshPlaceholder={t('notifications.channels.ntfyToken.freshPlaceholder')}
+                    keepPlaceholder={t('notifications.channels.ntfyToken.keepPlaceholder')}
+                    toggleLabel={t('notifications.channels.ntfyToken.toggleLabel')}
                     value={draft.ntfyToken}
                     error={errors.get('ntfyToken')}
                     onChange={(value) => {
                       patch({ ntfyToken: value });
                       clearFieldError('ntfyToken');
                     }}
-                    removeLabel="Remove access token"
+                    removeLabel={t('notifications.channels.ntfyToken.removeLabel')}
                     removed={draft.removeNtfyToken}
                     onRemoveChange={(checked) => {
                       patch({ removeNtfyToken: checked, ...(checked ? { ntfyToken: '' } : {}) });
@@ -535,16 +536,16 @@ function NotificationChannelEditor({
               {draft.kind === 'pushover' && (
                 <>
                   <SecretField
-                    label="Application token"
-                    unresolvedTitle="Application token needs to be restored"
-                    unresolvedBody={`The application token secret (${existingPushoverToken?.secret ?? ''}) was left unresolved by a restore. Enter a new token below to resolve it, or leave it blank to keep editing other fields.`}
+                    label={t('notifications.channels.pushoverToken.label')}
+                    unresolvedTitle={t('notifications.channels.pushoverToken.unresolvedTitle')}
+                    unresolvedBody={t('notifications.channels.pushoverToken.unresolvedBody', { secret: existingPushoverToken?.secret ?? '' })}
                     existing={existingPushoverToken}
                     sharedHolders={sharedFor(existingPushoverToken)}
-                    freshDescription="Pushover application API token. Stored in the secret store and never shown again."
-                    unresolvedHint="Enter a Pushover application token to resolve."
-                    freshPlaceholder="Application API token"
-                    keepPlaceholder="Leave blank to keep existing application token"
-                    toggleLabel="Toggle Pushover application token visibility"
+                    freshDescription={t('notifications.channels.pushoverToken.freshDescription')}
+                    unresolvedHint={t('notifications.channels.pushoverToken.unresolvedHint')}
+                    freshPlaceholder={t('notifications.channels.pushoverToken.freshPlaceholder')}
+                    keepPlaceholder={t('notifications.channels.pushoverToken.keepPlaceholder')}
+                    toggleLabel={t('notifications.channels.pushoverToken.toggleLabel')}
                     required={!existingPushoverToken}
                     value={draft.pushoverToken}
                     error={errors.get('pushoverToken')}
@@ -554,16 +555,16 @@ function NotificationChannelEditor({
                     }}
                   />
                   <SecretField
-                    label="User key"
-                    unresolvedTitle="User key needs to be restored"
-                    unresolvedBody={`The user key secret (${existingPushoverUser?.secret ?? ''}) was left unresolved by a restore. Enter a new user key below to resolve it, or leave it blank to keep editing other fields.`}
+                    label={t('notifications.channels.pushoverUser.label')}
+                    unresolvedTitle={t('notifications.channels.pushoverUser.unresolvedTitle')}
+                    unresolvedBody={t('notifications.channels.pushoverUser.unresolvedBody', { secret: existingPushoverUser?.secret ?? '' })}
                     existing={existingPushoverUser}
                     sharedHolders={sharedFor(existingPushoverUser)}
-                    freshDescription="Pushover user or group key. Stored in the secret store and never shown again."
-                    unresolvedHint="Enter a Pushover user key to resolve."
-                    freshPlaceholder="User or group key"
-                    keepPlaceholder="Leave blank to keep existing user key"
-                    toggleLabel="Toggle Pushover user key visibility"
+                    freshDescription={t('notifications.channels.pushoverUser.freshDescription')}
+                    unresolvedHint={t('notifications.channels.pushoverUser.unresolvedHint')}
+                    freshPlaceholder={t('notifications.channels.pushoverUser.freshPlaceholder')}
+                    keepPlaceholder={t('notifications.channels.pushoverUser.keepPlaceholder')}
+                    toggleLabel={t('notifications.channels.pushoverUser.toggleLabel')}
                     required={!existingPushoverUser}
                     value={draft.pushoverUser}
                     error={errors.get('pushoverUser')}
@@ -577,16 +578,16 @@ function NotificationChannelEditor({
               {draft.kind === 'telegram' && (
                 <>
                   <SecretField
-                    label="Bot token"
-                    unresolvedTitle="Bot token needs to be restored"
-                    unresolvedBody={`The bot token secret (${existingTelegramToken?.secret ?? ''}) was left unresolved by a restore. Enter a new bot token below to resolve it, or leave it blank to keep editing other fields.`}
+                    label={t('notifications.channels.telegramToken.label')}
+                    unresolvedTitle={t('notifications.channels.telegramToken.unresolvedTitle')}
+                    unresolvedBody={t('notifications.channels.telegramToken.unresolvedBody', { secret: existingTelegramToken?.secret ?? '' })}
                     existing={existingTelegramToken}
                     sharedHolders={sharedFor(existingTelegramToken)}
-                    freshDescription="Telegram bot token from @BotFather. Stored in the secret store and never shown again."
-                    unresolvedHint="Enter a Telegram bot token to resolve."
-                    freshPlaceholder="123456:ABC-DEF..."
-                    keepPlaceholder="Leave blank to keep existing bot token"
-                    toggleLabel="Toggle Telegram bot token visibility"
+                    freshDescription={t('notifications.channels.telegramToken.freshDescription')}
+                    unresolvedHint={t('notifications.channels.telegramToken.unresolvedHint')}
+                    freshPlaceholder={t('notifications.channels.telegramToken.freshPlaceholder')}
+                    keepPlaceholder={t('notifications.channels.telegramToken.keepPlaceholder')}
+                    toggleLabel={t('notifications.channels.telegramToken.toggleLabel')}
                     required={!existingTelegramToken}
                     value={draft.telegramToken}
                     error={errors.get('telegramToken')}
@@ -596,8 +597,8 @@ function NotificationChannelEditor({
                     }}
                   />
                   <TextInput
-                    label="Chat ID"
-                    description="Numeric chat ID (optional leading -) or @channelname."
+                    label={t('notifications.channels.telegramChatId.label')}
+                    description={t('notifications.channels.telegramChatId.description')}
                     placeholder="-1001234567890"
                     maxLength={64}
                     required
@@ -613,9 +614,9 @@ function NotificationChannelEditor({
               {draft.kind === 'email' && (
                 <>
                   <TextInput
-                    label="SMTP host"
-                    description="Host name or IP address, with no scheme, port, or path."
-                    placeholder="smtp.example.com"
+                    label={t('notifications.channels.emailHost.label')}
+                    description={t('notifications.channels.emailHost.description')}
+                    placeholder={t('notifications.channels.emailHost.placeholder')}
                     maxLength={253}
                     required
                     value={draft.emailHost}
@@ -626,8 +627,8 @@ function NotificationChannelEditor({
                     }}
                   />
                   <Select
-                    label="Security"
-                    description="Encrypted TLS is required (no plaintext SMTP)."
+                    label={t('notifications.channels.emailSecurity.label')}
+                    description={t('notifications.channels.emailSecurity.description')}
                     allowDeselect={false}
                     data={emailSecurityOptions}
                     value={draft.emailSecurity}
@@ -647,8 +648,8 @@ function NotificationChannelEditor({
                     }}
                   />
                   <TextInput
-                    label="SMTP port"
-                    description="Port from 1 to 65535 (465 for implicit TLS, 587 for STARTTLS)."
+                    label={t('notifications.channels.emailPort.label')}
+                    description={t('notifications.channels.emailPort.description')}
                     placeholder={draft.emailSecurity === 'tls' ? '465' : '587'}
                     inputMode="numeric"
                     required
@@ -660,9 +661,9 @@ function NotificationChannelEditor({
                     }}
                   />
                   <TextInput
-                    label="From"
-                    description="Sender e-mail address (optional display name, no quoted local part)."
-                    placeholder="Andaru <alerts@example.com>"
+                    label={t('notifications.channels.emailFrom.label')}
+                    description={t('notifications.channels.emailFrom.description')}
+                    placeholder={t('notifications.channels.emailFrom.placeholder')}
                     maxLength={512}
                     required
                     value={draft.emailFrom}
@@ -673,9 +674,9 @@ function NotificationChannelEditor({
                     }}
                   />
                   <TagsInput
-                    label="Recipients"
-                    description="1 to 20 distinct recipient e-mail addresses. Press Enter after each address."
-                    placeholder="ops@example.com"
+                    label={t('notifications.channels.emailTo.label')}
+                    description={t('notifications.channels.emailTo.description')}
+                    placeholder={t('notifications.channels.emailTo.placeholder')}
                     splitChars={[]}
                     required
                     clearable
@@ -687,9 +688,9 @@ function NotificationChannelEditor({
                     }}
                   />
                   <TextInput
-                    label="SMTP username"
-                    description="Optional. Provide both username and password, or leave both empty."
-                    placeholder="alerts@example.com"
+                    label={t('notifications.channels.emailUsername.label')}
+                    description={t('notifications.channels.emailUsername.description')}
+                    placeholder={t('notifications.channels.emailUsername.placeholder')}
                     autoComplete="off"
                     maxLength={256}
                     value={draft.emailUsername}
@@ -701,17 +702,17 @@ function NotificationChannelEditor({
                     }}
                   />
                   <SecretField
-                    label="SMTP password"
-                    unresolvedTitle="SMTP password needs to be restored"
-                    unresolvedBody={`The SMTP password secret (${existingEmailPassword?.secret ?? ''}) was left unresolved by a restore. Enter a new password to resolve it, or clear the username and remove the password below.`}
+                    label={t('notifications.channels.emailPassword.label')}
+                    unresolvedTitle={t('notifications.channels.emailPassword.unresolvedTitle')}
+                    unresolvedBody={t('notifications.channels.emailPassword.unresolvedBody', { secret: existingEmailPassword?.secret ?? '' })}
                     existing={existingEmailPassword}
                     sharedHolders={sharedFor(existingEmailPassword)}
-                    freshDescription="Optional SMTP password (required when a username is set). Stored in the secret store and never shown again."
-                    optionalPrefix="Optional SMTP password"
-                    unresolvedHint="Enter a password to resolve."
-                    freshPlaceholder="SMTP password"
-                    keepPlaceholder="Leave blank to keep existing password"
-                    toggleLabel="Toggle SMTP password visibility"
+                    freshDescription={t('notifications.channels.emailPassword.freshDescription')}
+                    optionalPrefix={t('notifications.channels.emailPassword.optionalPrefix')}
+                    unresolvedHint={t('notifications.channels.emailPassword.unresolvedHint')}
+                    freshPlaceholder={t('notifications.channels.emailPassword.freshPlaceholder')}
+                    keepPlaceholder={t('notifications.channels.emailPassword.keepPlaceholder')}
+                    toggleLabel={t('notifications.channels.emailPassword.toggleLabel')}
                     value={draft.emailPassword}
                     error={errors.get('emailPassword')}
                     onChange={(value) => {
@@ -719,7 +720,7 @@ function NotificationChannelEditor({
                       clearFieldError('emailPassword');
                       clearFieldError('emailUsername');
                     }}
-                    removeLabel="Remove password"
+                    removeLabel={t('notifications.channels.emailPassword.removeLabel')}
                     removed={draft.removeEmailPassword}
                     onRemoveChange={(checked) => {
                       patch({ removeEmailPassword: checked, ...(checked ? { emailPassword: '' } : {}) });
@@ -730,18 +731,18 @@ function NotificationChannelEditor({
                 </>
               )}
               {unknownKind && (
-                <Alert color="gray" role="status" title="Delivery settings are read-only">
-                  This channel uses a kind ({draft.kind}) that this web client cannot edit yet. You can still update its name, description, enabled state, or filter; its delivery settings and secrets will be kept unchanged.
+                <Alert color="gray" role="status" title={t('notifications.channels.readOnly.title')}>
+                  {t('notifications.channels.readOnly.text', { kind: draft.kind })}
                 </Alert>
               )}
               <Text size="xs" c="dimmed">
-                Channel changes take effect when saved, without applying network configuration.
+                {t('notifications.channels.saveNote')}
               </Text>
             </Stack>
           </Fieldset>
           <Group justify="flex-end" gap="xs" className="drawer-actions">
-            <Button variant="default" disabled={busy} onClick={() => { if (!submittingRef.current) onClose(); }}>Cancel</Button>
-            <Button type="submit" loading={busy}>{saved ? 'Save channel' : 'Add channel'}</Button>
+            <Button variant="default" disabled={busy} onClick={() => { if (!submittingRef.current) onClose(); }}>{t('common.cancel')}</Button>
+            <Button type="submit" loading={busy}>{saved ? t('notifications.channels.save') : t('notifications.channels.add')}</Button>
           </Group>
         </Stack>
       </form>
@@ -837,7 +838,7 @@ export function NotificationChannelsPanel({ api, canManage, onSaved, onSessionLo
       if (!mountedRef.current) return;
       if (error instanceof ApiError && error.status === 404) {
         void resource.reload();
-        setActionError('This notification channel was deleted elsewhere. The list has been refreshed.');
+        setActionError(t('notifications.channels.gone'));
       } else {
         setActionError(apiErrorMessage(error));
       }
@@ -856,7 +857,7 @@ export function NotificationChannelsPanel({ api, canManage, onSaved, onSessionLo
     try {
       const result = await api.testNotificationChannel(channel.id);
       if (!mountedRef.current) return;
-      setTestNotice(`Queued test notification for ${channel.name} (${result.job}). Delivery runs in the background; repeated delivery failures raise a notification.`);
+      setTestNotice(t('notifications.channels.testQueued', { name: channel.name, job: result.job }));
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         onSessionLost();
@@ -865,7 +866,7 @@ export function NotificationChannelsPanel({ api, canManage, onSaved, onSessionLo
       if (!mountedRef.current) return;
       if (error instanceof ApiError && error.status === 404) {
         void resource.reload();
-        setActionError('This notification channel was deleted elsewhere. The list has been refreshed.');
+        setActionError(t('notifications.channels.gone'));
       } else {
         if (error instanceof ApiError && error.status === 409) {
           void resource.reload();
@@ -905,8 +906,8 @@ export function NotificationChannelsPanel({ api, canManage, onSaved, onSessionLo
         setDeleting(null);
         setActionError(
           error.status === 412
-            ? 'This notification channel was changed elsewhere while the confirmation was open. Review the updated list and try again.'
-            : 'This notification channel was already deleted elsewhere. The list has been refreshed.',
+            ? t('notifications.channels.changedElsewhere')
+            : t('notifications.channels.alreadyDeleted'),
         );
         return;
       }
@@ -940,7 +941,7 @@ export function NotificationChannelsPanel({ api, canManage, onSaved, onSessionLo
     <Stack>
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <Text size="sm" c="dimmed">
-          External delivery targets for appliance notifications. Changes take effect when saved, without applying network configuration.
+          {t('notifications.channels.intro')}
         </Text>
         <Group gap="xs">
           {canManage && (
@@ -950,36 +951,36 @@ export function NotificationChannelsPanel({ api, canManage, onSaved, onSessionLo
               disabled={busy !== null && !isBusyFor('open', 'new')}
               onClick={() => void openCreate()}
             >
-              Add channel
+              {t('notifications.channels.add')}
             </Button>
           )}
           <Button size="xs" variant="default" loading={resource.loading} onClick={() => { setActionError(''); setTestNotice(''); void resource.reload(); }}>
-            Refresh
+            {t('notifications.refresh')}
           </Button>
         </Group>
       </Group>
 
       {testNotice && (
-        <Alert color="blue" role="status" title="Test notification queued" withCloseButton closeButtonLabel="Dismiss test notification notice" onClose={() => setTestNotice('')}>
+        <Alert color="blue" role="status" title={t('notifications.channels.testQueuedTitle')} withCloseButton closeButtonLabel={t('notifications.channels.testQueuedDismiss')} onClose={() => setTestNotice('')}>
           {testNotice}
         </Alert>
       )}
 
       {actionError && (
-        <Alert color="red" role="alert" title="Notification channel action failed" withCloseButton closeButtonLabel="Dismiss error" onClose={() => setActionError('')}>
+        <Alert color="red" role="alert" title={t('notifications.channels.actionFailed')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setActionError('')}>
           {actionError}
         </Alert>
       )}
 
-      <Loaded resource={resource} what="notification channels">
+      <Loaded resource={resource} what={t('notifications.channels.what')}>
         {(list) => {
           const sorted = [...list.items].sort((a, b) => a.value.name.localeCompare(b.value.name, undefined, { sensitivity: 'base' }));
           if (sorted.length === 0) {
             return (
-              <Alert role="status" title="No notification channels">
+              <Alert role="status" title={t('notifications.channels.none.title')}>
                 {canManage
-                  ? 'No delivery channels are configured yet. Add a channel to forward alerts outside the appliance.'
-                  : 'No delivery channels are configured yet.'}
+                  ? t('notifications.channels.none.manage')
+                  : t('notifications.channels.none.text')}
               </Alert>
             );
           }
@@ -989,12 +990,12 @@ export function NotificationChannelsPanel({ api, canManage, onSaved, onSessionLo
               <Table className="data-table" verticalSpacing="xs" withTableBorder>
                 <Table.Thead>
                   <Table.Tr>
-                    <Table.Th>Channel</Table.Th>
-                    <Table.Th>Kind</Table.Th>
-                    <Table.Th>Status</Table.Th>
-                    <Table.Th>Filter</Table.Th>
-                    <Table.Th>Secrets</Table.Th>
-                    {canManage && <Table.Th><VisuallyHidden>Actions</VisuallyHidden></Table.Th>}
+                    <Table.Th>{t('notifications.channels.column.channel')}</Table.Th>
+                    <Table.Th>{t('notifications.channels.column.kind')}</Table.Th>
+                    <Table.Th>{t('notifications.channels.column.status')}</Table.Th>
+                    <Table.Th>{t('notifications.channels.column.filter')}</Table.Th>
+                    <Table.Th>{t('notifications.channels.column.secrets')}</Table.Th>
+                    {canManage && <Table.Th><VisuallyHidden>{t('common.actions')}</VisuallyHidden></Table.Th>}
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
@@ -1008,42 +1009,42 @@ export function NotificationChannelsPanel({ api, canManage, onSaved, onSessionLo
                     const targetSummary = channelTargetSummary(ch);
                     return (
                       <Table.Tr key={ch.id}>
-                        <Table.Td data-label="Channel">
+                        <Table.Td data-label={t('notifications.channels.column.channel')}>
                           <Group gap="xs" wrap="wrap">
                             <Text fw={600}>{ch.name}</Text>
-                            {hasUnresolved && <Badge size="xs" color="orange" variant="light">Unresolved secret</Badge>}
+                            {hasUnresolved && <Badge size="xs" color="orange" variant="light">{t('notifications.channels.secret.unresolvedPrefix')}</Badge>}
                           </Group>
                           {ch.description && <Text size="sm" c="dimmed">{ch.description}</Text>}
                         </Table.Td>
-                        <Table.Td data-label="Kind">
+                        <Table.Td data-label={t('notifications.channels.column.kind')}>
                           <Stack gap={2} align="flex-start">
                             <Badge size="sm" variant="default" className="plain-badge">{channelKindDisplay(ch.kind)}</Badge>
                             {targetSummary && <Text size="xs" c="dimmed" className="channel-target">{targetSummary}</Text>}
                           </Stack>
                         </Table.Td>
-                        <Table.Td data-label="Status">
-                          <Badge variant="dot" color={enabled ? 'green' : 'gray'}>{enabled ? 'Enabled' : 'Disabled'}</Badge>
+                        <Table.Td data-label={t('notifications.channels.column.status')}>
+                          <Badge variant="dot" color={enabled ? 'green' : 'gray'}>{enabled ? t('notifications.channels.enabled') : t('notifications.channels.disabled')}</Badge>
                         </Table.Td>
-                        <Table.Td data-label="Filter">
+                        <Table.Td data-label={t('notifications.channels.column.filter')}>
                           <Group gap="xs" wrap="wrap">
                             <Badge size="xs" className="plain-badge" color={severityColor[sev.severity]} variant={sev.severity === 'critical' ? 'filled' : 'light'}>
                               {sev.label}
                             </Badge>
                             {sources.length === 0 ? (
-                              <Text size="sm" c="dimmed">All sources</Text>
+                              <Text size="sm" c="dimmed">{t('notifications.channels.allSources')}</Text>
                             ) : (
                               sources.map((src) => <Badge key={src} size="xs" variant="outline" className="plain-badge">{src}</Badge>)
                             )}
                           </Group>
                         </Table.Td>
-                        <Table.Td data-label="Secrets">
+                        <Table.Td data-label={t('notifications.channels.column.secrets')}>
                           {secrets.length === 0 ? (
-                            <Text size="sm" c="dimmed">None</Text>
+                            <Text size="sm" c="dimmed">{t('notifications.channels.secrets.none')}</Text>
                           ) : (
                             <Stack gap={2}>
                               {secrets.map(({ label, view, optional }) => (
                                 <Text key={`${label}:${view.secret}`} size={optional ? 'xs' : 'sm'} c={optional ? 'dimmed' : undefined}>
-                                  {label}: {view.unresolved ? <Text span inherit className="error-text">unresolved</Text> : view.isSet ? 'set' : 'missing'}
+                                  {label}: {view.unresolved ? <Text span inherit className="error-text">{t('notifications.channels.secret.unresolved')}</Text> : view.isSet ? t('notifications.channels.secret.set') : t('notifications.channels.secret.missing')}
                                 </Text>
                               ))}
                             </Stack>
@@ -1057,27 +1058,27 @@ export function NotificationChannelsPanel({ api, canManage, onSaved, onSessionLo
                                 variant="default"
                                 loading={isBusyFor('test', ch.id)}
                                 disabled={busy !== null && !isBusyFor('test', ch.id)}
-                                aria-label={`Send test to ${ch.name}`}
+                                aria-label={t('notifications.channels.testLabel', { name: ch.name })}
                                 onClick={() => void sendTest(ch)}
                               >
-                                Send test
+                                {t('notifications.test.send')}
                               </Button>
                               <Button
                                 size="xs"
                                 variant="default"
                                 loading={isBusyFor('open', ch.id)}
                                 disabled={busy !== null && !isBusyFor('open', ch.id)}
-                                aria-label={`Edit ${ch.name}`}
+                                aria-label={t('common.editItem', { name: ch.name })}
                                 onClick={() => void openEdit(ch.id)}
                               >
-                                Edit
+                                {t('common.edit')}
                               </Button>
                               <Button
                                 size="xs"
                                 variant="light"
                                 color="red"
                                 disabled={busy !== null}
-                                aria-label={`Delete ${ch.name}`}
+                                aria-label={t('common.deleteItem', { name: ch.name })}
                                 onClick={() => {
                                   if (busyRef.current || deletingRef.current) return;
                                   setActionError('');
@@ -1085,7 +1086,7 @@ export function NotificationChannelsPanel({ api, canManage, onSaved, onSessionLo
                                   setDeleting(item);
                                 }}
                               >
-                                Delete
+                                {t('common.delete')}
                               </Button>
                             </Group>
                           </Table.Td>
@@ -1119,17 +1120,17 @@ export function NotificationChannelsPanel({ api, canManage, onSaved, onSessionLo
         onClose={() => { if (!deletingRef.current) setDeleting(null); }}
         closeOnClickOutside={!deletingBusy}
         closeOnEscape={!deletingBusy}
-        closeButtonProps={{ 'aria-label': 'Close', disabled: deletingBusy }}
+        closeButtonProps={{ 'aria-label': t('common.close'), disabled: deletingBusy }}
         lockScroll={false}
-        title="Delete notification channel"
+        title={t('notifications.channels.delete.title')}
       >
         <Stack>
           <Text size="sm">
-            Delete <Text span fw={600}>{deleting?.value.name}</Text>? Notifications will no longer be delivered to this channel.
+            {t('notifications.channels.delete.before')}{' '}<Text span fw={600}>{deleting?.value.name}</Text>{t('notifications.channels.delete.after')}
           </Text>
           <Group justify="flex-end" gap="xs">
-            <Button variant="default" disabled={deletingBusy} onClick={() => { if (!deletingRef.current) setDeleting(null); }}>Cancel</Button>
-            <Button color="red" loading={deletingBusy} onClick={() => void confirmDelete()}>Delete channel</Button>
+            <Button variant="default" disabled={deletingBusy} onClick={() => { if (!deletingRef.current) setDeleting(null); }}>{t('common.cancel')}</Button>
+            <Button color="red" loading={deletingBusy} onClick={() => void confirmDelete()}>{t('notifications.channels.delete.confirm')}</Button>
           </Group>
         </Stack>
       </Modal>

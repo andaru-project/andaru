@@ -2,6 +2,7 @@ import { Button, ComboboxChevron, Group, Menu, Stack, Table, Text, VisuallyHidde
 import { useCallback, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction, type KeyboardEvent, type PointerEvent } from 'react';
 import type { ApiClient } from '../api';
 import { bitrate } from '../format';
+import { t } from '../i18n';
 import { formatTime, useTimeZone } from '../timezone';
 import { chosenLabel, figures, firstShown, hourMilliseconds, merge, newest, rates, roundUp, thin, type RatePoint } from '../traffic';
 import type { Traffic } from '../types';
@@ -102,13 +103,13 @@ function Graph({ entry, zone, color, end, intervalSeconds, live }: { entry: Traf
   const place = (rate: number): CSSProperties => ({ left: `${(x(mark!.at) / width) * 100}%`, top: `${(y(rate) / height) * 100}%` });
 
   return (
-    <section aria-label={`Traffic on ${entry.name}`} style={zone ? lineColors(zone, color) : undefined}>
+    <section aria-label={t('dashboard.traffic.section', { name: entry.name })} style={zone ? lineColors(zone, color) : undefined}>
       {/* The scale and the span are labels beside the graph, not in it, where the lines would run through them. */}
       <Group gap="xs" mb={4} justify="space-between">
         <Group gap="xs"><Text ff="monospace" fw={600}>{entry.name}</Text><ZoneBadge name={zone} color={color} /></Group>
         <Text c="dimmed" size="xs" className="tabular">0 – {bitrate(top)}</Text>
       </Group>
-      <div className="traffic-frame" tabIndex={0} role="group" aria-label={`${entry.name} over the last hour: the arrow keys read out a point`} onPointerMove={nearest} onPointerDown={nearest} onPointerCancel={() => setMarked(undefined)} onPointerLeave={(event) => { if (event.pointerType !== 'touch') setMarked(undefined); }} onKeyDown={step} onBlur={() => setMarked(undefined)}>
+      <div className="traffic-frame" tabIndex={0} role="group" aria-label={t('dashboard.traffic.graph', { name: entry.name })} onPointerMove={nearest} onPointerDown={nearest} onPointerCancel={() => setMarked(undefined)} onPointerLeave={(event) => { if (event.pointerType !== 'touch') setMarked(undefined); }} onKeyDown={step} onBlur={() => setMarked(undefined)}>
         <svg className="traffic-graph" viewBox={`0 0 ${width} ${height}`} aria-hidden="true" preserveAspectRatio="none">
           <line className="traffic-mid" x1="0" y1={height / 2} x2={width} y2={height / 2} />
           <path className="traffic-area traffic-sent" d={area(points, (point) => point.tx, x, y)} />
@@ -124,13 +125,13 @@ function Graph({ entry, zone, color, end, intervalSeconds, live }: { entry: Traf
       <Group justify="space-between" wrap="nowrap" aria-live="polite">
         {mark
           ? <Text size="xs" className="tabular">{formatTime(mark.at, timeZone)} · <span aria-hidden="true">↓</span> {shown(mark.rx)} · <span aria-hidden="true">↑</span> {shown(mark.tx)}</Text>
-          : <><Text c="dimmed" size="xs">1 hour ago</Text><Text c="dimmed" size="xs">now</Text></>}
+          : <><Text c="dimmed" size="xs">{t('dashboard.traffic.hourAgo')}</Text><Text c="dimmed" size="xs">{t('dashboard.traffic.now')}</Text></>}
       </Group>
       <Table className="traffic-figures" withRowBorders={false} verticalSpacing={2} horizontalSpacing={4}>
-        <Table.Thead><Table.Tr><Table.Td /><Table.Th>Current</Table.Th><Table.Th>Avg</Table.Th><Table.Th>Max</Table.Th></Table.Tr></Table.Thead>
+        <Table.Thead><Table.Tr><Table.Td /><Table.Th>{t('dashboard.traffic.current')}</Table.Th><Table.Th>{t('dashboard.traffic.average')}</Table.Th><Table.Th>{t('dashboard.traffic.peak')}</Table.Th></Table.Tr></Table.Thead>
         <Table.Tbody>
-          <Figures arrow="↓" name="Down" heard="Download" line="traffic-received" values={figures(every, (point) => point.rx, fresh)} />
-          <Figures arrow="↑" name="Up" heard="Upload" line="traffic-sent" values={figures(every, (point) => point.tx, fresh)} />
+          <Figures arrow="↓" name={t('dashboard.traffic.down')} heard={t('dashboard.traffic.download')} line="traffic-received" values={figures(every, (point) => point.rx, fresh)} />
+          <Figures arrow="↑" name={t('dashboard.traffic.up')} heard={t('dashboard.traffic.upload')} line="traffic-sent" values={figures(every, (point) => point.tx, fresh)} />
         </Table.Tbody>
       </Table>
     </section>
@@ -139,7 +140,7 @@ function Graph({ entry, zone, color, end, intervalSeconds, live }: { entry: Traf
 
 export function TrafficView({ traffic, zones, zoneColors, selected, live, onSelect }: { traffic: Traffic; zones: Map<string, string>; zoneColors?: Map<string, string>; selected: string[]; live: boolean; onSelect(names: string[]): void }) {
   const end = newest(traffic)?.time;
-  if (traffic.interfaces.length === 0 || end === undefined) return <Text c="dimmed">No readings yet.</Text>;
+  if (traffic.interfaces.length === 0 || end === undefined) return <Text c="dimmed">{t('dashboard.traffic.none')}</Text>;
   // With one or two interfaces all of them show and there is nothing to choose. With more, the chosen ones
   // show, in the box's order whatever order they were ticked in.
   const choosing = traffic.interfaces.length > 2;
@@ -149,7 +150,7 @@ export function TrafficView({ traffic, zones, zoneColors, selected, live, onSele
     <Stack gap="md">
       {choosing && (
         <Menu closeOnItemClick={false} position="bottom-start" withinPortal>
-          <Menu.Target><Button variant="default" size="xs" justify="space-between" rightSection={<ComboboxChevron />} aria-label={`Interfaces shown: ${label}`}>{label}</Button></Menu.Target>
+          <Menu.Target><Button variant="default" size="xs" justify="space-between" rightSection={<ComboboxChevron />} aria-label={t('dashboard.traffic.shown', { label })}>{label}</Button></Menu.Target>
           <Menu.Dropdown>
             {traffic.interfaces.map((entry) => (
               <Menu.CheckboxItem key={entry.name} checked={selected.includes(entry.name)} onChange={(checked) => onSelect(checked ? [...selected, entry.name] : selected.filter((name) => name !== entry.name))}>
@@ -189,5 +190,5 @@ export function TrafficWidget({ api, zones, zoneColors, zonesKnown, choice, onSe
   const setSelected = (names: string[]) => setChoice((held) => ({ ...held, selected: names }));
   const traffic = resource.data;
   if (traffic && traffic.interfaces.length > 2 && (!first || (!first.zoned && zonesKnown))) setChoice((held) => ({ ...held, first: { names: firstShown(traffic, zones), zoned: zonesKnown } }));
-  return <Loaded resource={resource} what="traffic">{(loaded) => <TrafficView traffic={loaded} zones={zones} zoneColors={zoneColors} selected={selected ?? first?.names ?? firstShown(loaded, zones)} live={resource.error === ''} onSelect={setSelected} />}</Loaded>;
+  return <Loaded resource={resource} what={t('dashboard.traffic.what')}>{(loaded) => <TrafficView traffic={loaded} zones={zones} zoneColors={zoneColors} selected={selected ?? first?.names ?? firstShown(loaded, zones)} live={resource.error === ''} onSelect={setSelected} />}</Loaded>;
 }

@@ -1,4 +1,5 @@
 import { formatAddressRef, formatPortRef } from './aliasLiteral';
+import { t } from './i18n';
 import type { AddressAlias, PortAlias } from './types';
 
 // scaled writes a quantity in the largest unit that keeps it readable: one decimal below ten, none from ten up.
@@ -20,15 +21,16 @@ export const bitrate = (bitsPerSecond: number) => scaled(bitsPerSecond, 1000, ['
 
 // duration writes a length of time in its two largest units: "3 days 4 hours", "5 hours 12 minutes", "40 minutes".
 export function duration(seconds: number) {
-  const parts: Array<[number, string]> = [[Math.floor(seconds / 86400), 'day'], [Math.floor(seconds / 3600) % 24, 'hour'], [Math.floor(seconds / 60) % 60, 'minute']];
+  const parts: Array<[number, string]> = [[Math.floor(seconds / 86400), 'format.days'], [Math.floor(seconds / 3600) % 24, 'format.hours'], [Math.floor(seconds / 60) % 60, 'format.minutes']];
   const first = parts.findIndex(([count]) => count > 0);
-  if (first < 0) return 'less than a minute';
-  return parts.slice(first, first + 2).filter(([count]) => count > 0).map(([count, unit]) => plural(count, unit)).join(' ');
+  if (first < 0) return t('format.lessThanAMinute');
+  return parts.slice(first, first + 2).filter(([count]) => count > 0).map(([count, key]) => t(key, { count })).join(' ');
 }
 
 // Firmware writes its date as MM/DD/YYYY (SMBIOS); dates are shown ISO. Anything else is shown as it is.
 export const firmwareDate = (value: string) => value.replace(/^(0[1-9]|1[0-2])\/(0[1-9]|[12]\d|3[01])\/(\d{4})$/, '$3-$1-$2');
 
+// plural is English only: translated screens use t() with a count and key.one/key.other instead.
 export const plural = (count: number, unit: string) => `${count} ${unit}${count === 1 ? '' : 's'}`;
 
 const protocolLabels: Record<PortAlias['protocol'], string> = { tcp: 'TCP', udp: 'UDP', icmp: 'ICMP', icmpv6: 'ICMPv6', group: 'group' };
@@ -36,7 +38,7 @@ const protocolLabels: Record<PortAlias['protocol'], string> = { tcp: 'TCP', udp:
 export function formatAddressAlias(alias: Partial<AddressAlias>, names: Map<string, string>): string | undefined {
   if (alias.kind === 'host') return alias.address;
   if (alias.kind === 'network') return alias.prefix;
-  if (alias.kind === 'range' && alias.first && alias.last) return `${alias.first} to ${alias.last}`;
+  if (alias.kind === 'range' && alias.first && alias.last) return t('format.range', { first: alias.first, last: alias.last });
   if (alias.kind === 'group') return alias.members?.length ? alias.members.map((id) => formatAddressRef(id, names)).join(', ') : '';
   if (alias.kind === 'url') return alias.url;
   if (alias.kind === 'hostnames') return alias.names?.join(', ') ?? '';
@@ -47,5 +49,5 @@ export function formatPortAlias(alias: Partial<PortAlias>, names: Map<string, st
   if (!alias.protocol) return undefined;
   if (alias.protocol === 'group') return alias.members?.length ? alias.members.map((id) => formatPortRef(id, names)).join(', ') : '';
   const items = alias.ports ?? alias.types ?? [];
-  return `${protocolLabels[alias.protocol]} ${items.length > 0 ? items.join(', ') : 'any type'}`;
+  return `${protocolLabels[alias.protocol]} ${items.length > 0 ? items.join(', ') : t('format.anyType')}`;
 }

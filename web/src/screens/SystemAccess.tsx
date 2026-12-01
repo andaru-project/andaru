@@ -1,8 +1,9 @@
 import { Badge, Button, Group, Modal, Stack, Text } from '@mantine/core';
+import { t } from '../i18n';
 
 // SystemAccessBadge marks an add-on that runs with system access (privileged). Only its details page gives the reason.
 export function SystemAccessBadge() {
-  return <Badge color="violet" variant="light">Privileged</Badge>;
+  return <Badge color="violet" variant="light">{t('addons.privileged')}</Badge>;
 }
 
 interface ConfirmSystemAccessModalProps {
@@ -19,21 +20,21 @@ export function ConfirmSystemAccessModal({ opened, name, update, onClose, onConf
     <Modal
       opened={opened}
       onClose={onClose}
-      title={update ? `Update ${name}` : `Install ${name}`}
+      title={update ? t('addons.systemAccess.updateTitle', { name }) : t('addons.systemAccess.installTitle', { name })}
       centered
       lockScroll={false}
-      closeButtonProps={{ 'aria-label': 'Close' }}
+      closeButtonProps={{ 'aria-label': t('common.close') }}
     >
       <Stack>
         <Group>
           <SystemAccessBadge />
         </Group>
         <Text size="sm">
-          {update ? `This version of ${name} is privileged.` : `${name} is privileged.`}
+          {update ? t('addons.systemAccess.updateText', { name }) : t('addons.systemAccess.installText', { name })}
         </Text>
         <Group justify="flex-end" gap="xs">
-          <Button variant="default" onClick={onClose}>Cancel</Button>
-          <Button onClick={onConfirm}>{update ? 'Install update' : 'Install'}</Button>
+          <Button variant="default" onClick={onClose}>{t('common.cancel')}</Button>
+          <Button onClick={onConfirm}>{update ? t('addons.systemAccess.installUpdate') : t('addons.systemAccess.install')}</Button>
         </Group>
       </Stack>
     </Modal>

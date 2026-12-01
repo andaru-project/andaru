@@ -1,6 +1,7 @@
 import { Alert, Badge, Button, Group, Modal, Paper, ScrollArea, Stack, Table, Text, Title } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiClient, ApiError, reportError } from '../api';
+import { t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Session, WebSessionItem } from '../types';
 import { useResource } from '../useResource';
@@ -68,29 +69,29 @@ export function SessionScreen({ api, session, onSessionLost }: SessionScreenProp
   return (
     <Stack>
       <div>
-        <Title order={2}>Current session</Title>
-        <Text c="dimmed">Permissions shown here are the live capabilities enforced by the engine.</Text>
+        <Title order={2}>{t('page.system.session')}</Title>
+        <Text c="dimmed">{t('session.description')}</Text>
       </div>
       <div className="widget-grid">
         <Paper withBorder p="md">
-          <Text c="dimmed" size="sm">Account</Text>
+          <Text c="dimmed" size="sm">{t('session.account')}</Text>
           <Text fw={600}>{session.account.login}</Text>
         </Paper>
         <Paper withBorder p="md">
-          <Text c="dimmed" size="sm">Expires</Text>
+          <Text c="dimmed" size="sm">{t('session.expires')}</Text>
           <Text fw={600} className="tabular">{formatTimestamp(session.expiresAt, timeZone)}</Text>
         </Paper>
         <Paper withBorder p="md">
-          <Text c="dimmed" size="sm">Idle timeout</Text>
-          <Text fw={600}>{Math.round(session.idleTimeoutSeconds / 60)} minutes</Text>
+          <Text c="dimmed" size="sm">{t('session.idleTimeout')}</Text>
+          <Text fw={600}>{t('session.minutes', { count: Math.round(session.idleTimeoutSeconds / 60) })}</Text>
         </Paper>
       </div>
       <Paper withBorder p="md">
-        <Text fw={600} mb="sm">Effective live capabilities</Text>
+        <Text fw={600} mb="sm">{t('session.capabilities')}</Text>
         <Group gap="xs">
           {session.capabilities.length
             ? session.capabilities.map((capability) => <Badge key={capability} variant="light">{capability}</Badge>)
-            : <Text c="dimmed">No capabilities</Text>}
+            : <Text c="dimmed">{t('session.noCapabilities')}</Text>}
         </Group>
       </Paper>
 
@@ -98,57 +99,57 @@ export function SessionScreen({ api, session, onSessionLost }: SessionScreenProp
         <Stack>
           <Group justify="space-between" align="flex-end" wrap="wrap">
             <div>
-              <Title order={3}>Active sessions</Title>
-              <Text size="sm" c="dimmed">Up to five active browser sessions for this account. Revoke any session you no longer recognize.</Text>
+              <Title order={3}>{t('session.active.title')}</Title>
+              <Text size="sm" c="dimmed">{t('session.active.description')}</Text>
             </div>
-            <Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>Refresh</Button>
+            <Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>{t('notifications.refresh')}</Button>
           </Group>
-          {error && <Alert color="red" role="alert" title="Session revoke failed">{error}</Alert>}
-          <Loaded resource={resource} what="active sessions">
+          {error && <Alert color="red" role="alert" title={t('session.revokeFailed')}>{error}</Alert>}
+          <Loaded resource={resource} what={t('session.what')}>
             {(items) => (items.length === 0 ? (
-              <Alert role="status">No active sessions were reported.</Alert>
+              <Alert role="status">{t('session.none')}</Alert>
             ) : (
               <ScrollArea>
                 <Table className="data-table" striped highlightOnHover verticalSpacing="xs">
                   <Table.Thead>
                     <Table.Tr>
-                      <Table.Th scope="col">Session</Table.Th>
-                      <Table.Th scope="col">Created</Table.Th>
-                      <Table.Th scope="col">Last seen</Table.Th>
-                      <Table.Th scope="col">Expires</Table.Th>
-                      <Table.Th scope="col">Action</Table.Th>
+                      <Table.Th scope="col">{t('session.column.session')}</Table.Th>
+                      <Table.Th scope="col">{t('session.column.created')}</Table.Th>
+                      <Table.Th scope="col">{t('session.column.lastSeen')}</Table.Th>
+                      <Table.Th scope="col">{t('session.column.expires')}</Table.Th>
+                      <Table.Th scope="col">{t('session.column.action')}</Table.Th>
                     </Table.Tr>
                   </Table.Thead>
                   <Table.Tbody>
                     {items.map((item, idx) => (
                       <Table.Tr key={item.id}>
-                        <Table.Td data-label="Session">
+                        <Table.Td data-label={t('session.column.session')}>
                           <Group gap="xs" wrap="nowrap">
                             {item.current ? (
-                              <Badge size="sm" color="green" variant="light">Current</Badge>
+                              <Badge size="sm" color="green" variant="light">{t('session.current')}</Badge>
                             ) : (
-                              <Text size="sm">Session {idx + 1}</Text>
+                              <Text size="sm">{t('session.numbered', { number: idx + 1 })}</Text>
                             )}
                             <Text size="xs" c="dimmed" ff="monospace">{shortSessionId(item.id)}</Text>
                           </Group>
                         </Table.Td>
-                        <Table.Td data-label="Created" className="tabular">{formatTimestamp(item.createdAt, timeZone)}</Table.Td>
-                        <Table.Td data-label="Last seen" className="tabular">{formatTimestamp(item.lastSeenAt, timeZone)}</Table.Td>
-                        <Table.Td data-label="Expires" className="tabular">{formatTimestamp(item.expiresAt, timeZone)}</Table.Td>
-                        <Table.Td data-label="Action">
+                        <Table.Td data-label={t('session.column.created')} className="tabular">{formatTimestamp(item.createdAt, timeZone)}</Table.Td>
+                        <Table.Td data-label={t('session.column.lastSeen')} className="tabular">{formatTimestamp(item.lastSeenAt, timeZone)}</Table.Td>
+                        <Table.Td data-label={t('session.column.expires')} className="tabular">{formatTimestamp(item.expiresAt, timeZone)}</Table.Td>
+                        <Table.Td data-label={t('session.column.action')}>
                           <Button
                             size="compact-xs"
                             variant="subtle"
                             color="red"
                             loading={revokingId === item.id}
                             disabled={revokingId !== null && revokingId !== item.id}
-                            aria-label={item.current ? 'Revoke current session' : `Revoke session ending in ${item.id.slice(-8)}`}
+                            aria-label={item.current ? t('session.revokeCurrent') : t('session.revokeOther', { suffix: item.id.slice(-8) })}
                             onClick={() => {
                               if (item.current) setConfirmCurrent(item);
                               else void revoke(item);
                             }}
                           >
-                            Revoke
+                            {t('session.revoke')}
                           </Button>
                         </Table.Td>
                       </Table.Tr>
@@ -166,16 +167,16 @@ export function SessionScreen({ api, session, onSessionLost }: SessionScreenProp
         onClose={() => { if (!revokingRef.current) setConfirmCurrent(null); }}
         closeOnClickOutside={revokingId === null}
         closeOnEscape={revokingId === null}
-        title="Revoke current session"
+        title={t('session.revokeCurrent')}
         centered
         lockScroll={false}
-        closeButtonProps={{ 'aria-label': 'Close', disabled: revokingId !== null }}
+        closeButtonProps={{ 'aria-label': t('common.close'), disabled: revokingId !== null }}
       >
         <Stack>
-          <Text size="sm">Revoking your current session signs you out of this browser immediately.</Text>
+          <Text size="sm">{t('session.revokeCurrentText')}</Text>
           <Group justify="flex-end" gap="xs">
-            <Button variant="default" disabled={revokingId !== null} onClick={() => setConfirmCurrent(null)}>Cancel</Button>
-            <Button color="red" loading={revokingId !== null} onClick={() => { if (confirmCurrent) void revoke(confirmCurrent); }}>Revoke session</Button>
+            <Button variant="default" disabled={revokingId !== null} onClick={() => setConfirmCurrent(null)}>{t('common.cancel')}</Button>
+            <Button color="red" loading={revokingId !== null} onClick={() => { if (confirmCurrent) void revoke(confirmCurrent); }}>{t('session.revokeConfirm')}</Button>
           </Group>
         </Stack>
       </Modal>

@@ -1,6 +1,7 @@
 import { Badge, Group, Stack, Text, VisuallyHidden } from '@mantine/core';
 import { useCallback } from 'react';
 import type { ApiClient } from '../api';
+import { t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import { usePolledResource } from '../useResource';
 import { Loaded } from './Loaded';
@@ -15,10 +16,10 @@ export function RecentActivityWidget({ api, onSessionLost }: { api: ApiClient; o
   const timeZone = useTimeZone();
   const resource = usePolledResource(useCallback(() => api.listAudit('', shown * 2), [api]), onSessionLost, 10_000);
   return (
-    <Loaded resource={resource} what="recent activity">
+    <Loaded resource={resource} what={t('dashboard.activity.what')}>
       {(page) => {
         const events = page.items.filter((event) => !(event.action === 'audit.queried' && event.result === 'success')).slice(0, shown);
-        return events.length === 0 ? <Text size="sm" c="dimmed">No audit events yet.</Text> : (
+        return events.length === 0 ? <Text size="sm" c="dimmed">{t('dashboard.activity.none')}</Text> : (
           <Stack gap="xs">
             {events.map((event) => (
               <div key={event.id}>
@@ -28,7 +29,7 @@ export function RecentActivityWidget({ api, onSessionLost }: { api: ApiClient; o
                 </Group>
                 <Text size="xs" c="dimmed" className="tabular">
                   {formatTimestamp(event.at, timeZone)} · {event.actor.kind}:{event.actor.id}
-                  {event.count > 1 && <> · <span aria-hidden="true">×{event.count}</span><VisuallyHidden>repeated {event.count} times</VisuallyHidden></>}
+                  {event.count > 1 && <> · <span aria-hidden="true">×{event.count}</span><VisuallyHidden>{t('dashboard.activity.repeated', { count: event.count })}</VisuallyHidden></>}
                 </Text>
               </div>
             ))}

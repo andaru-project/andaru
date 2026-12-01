@@ -2,7 +2,11 @@ import { Alert, Button, Code, Group, Image, Paper, PasswordInput, Stack, Text, T
 import { useState, type FormEvent } from 'react';
 import mark from '../andaru-icon.svg';
 import { ApiClient, ApiError, apiErrorMessage } from '../api';
+import { t } from '../i18n';
 import type { Session } from '../types';
+
+const setupCodeCommand = 'sudo andaru ctl setup-code';
+const setupCodePlaceholder = 'XXXX-XXXX-XXXX-XXXX';
 
 interface SetupBootstrapScreenProps {
   api: ApiClient;
@@ -13,7 +17,7 @@ interface SetupBootstrapScreenProps {
 export function SetupBootstrapScreen({ api, onBootstrapped, onAlreadyConfigured }: SetupBootstrapScreenProps) {
   const [setupCode, setSetupCode] = useState('');
   const [login, setLogin] = useState('admin');
-  const [displayName, setDisplayName] = useState('Administrator');
+  const [displayName, setDisplayName] = useState(() => t('setup.bootstrap.defaultDisplayName'));
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -23,11 +27,11 @@ export function SetupBootstrapScreen({ api, onBootstrapped, onAlreadyConfigured 
     event.preventDefault();
     setError('');
     if (password !== confirmPassword) {
-      setError('Passwords do not match.');
+      setError(t('setup.bootstrap.mismatch'));
       return;
     }
     if (password.length < 8) {
-      setError('Password must be at least 8 characters.');
+      setError(t('setup.bootstrap.tooShort'));
       return;
     }
     setBusy(true);
@@ -60,24 +64,24 @@ export function SetupBootstrapScreen({ api, onBootstrapped, onAlreadyConfigured 
             <Group gap="sm" wrap="nowrap">
               <Image src={mark} alt="" w={40} h={40} />
               <div>
-                <Title order={1} size="h2">Andaru setup assistant</Title>
-                <Text c="dimmed" size="sm">Create the first administrator account, then configure management and WAN networking.</Text>
+                <Title order={1} size="h2">{t('setup.bootstrap.title')}</Title>
+                <Text c="dimmed" size="sm">{t('setup.bootstrap.description')}</Text>
               </div>
             </Group>
 
-            <Alert color="blue" role="status" title="One-time setup code required">
+            <Alert color="blue" role="status" title={t('setup.bootstrap.code.required')}>
               <Stack gap="xs">
-                <Text size="sm">On the local appliance console (screen or serial), run this command to display the one-time setup code:</Text>
-                <Code block>sudo andaru ctl setup-code</Code>
+                <Text size="sm">{t('setup.bootstrap.code.run')}</Text>
+                <Code block>{setupCodeCommand}</Code>
               </Stack>
             </Alert>
 
-            {error && <Alert color="red" role="alert" title="Setup failed">{error}</Alert>}
+            {error && <Alert color="red" role="alert" title={t('setup.bootstrap.failed')}>{error}</Alert>}
 
             <TextInput
-              label="One-time setup code"
-              description="16-character code shown on the appliance console (dashes optional)."
-              placeholder="XXXX-XXXX-XXXX-XXXX"
+              label={t('setup.bootstrap.code.label')}
+              description={t('setup.bootstrap.code.description')}
+              placeholder={setupCodePlaceholder}
               required
               autoFocus
               value={setupCode}
@@ -86,7 +90,7 @@ export function SetupBootstrapScreen({ api, onBootstrapped, onAlreadyConfigured 
 
             <div className="setup-grid">
               <TextInput
-                label="Administrator login"
+                label={t('setup.bootstrap.login')}
                 autoComplete="username"
                 required
                 maxLength={64}
@@ -94,7 +98,7 @@ export function SetupBootstrapScreen({ api, onBootstrapped, onAlreadyConfigured 
                 onChange={(e) => setLogin(e.currentTarget.value)}
               />
               <TextInput
-                label="Display name"
+                label={t('setup.bootstrap.displayName')}
                 maxLength={128}
                 value={displayName}
                 onChange={(e) => setDisplayName(e.currentTarget.value)}
@@ -103,7 +107,7 @@ export function SetupBootstrapScreen({ api, onBootstrapped, onAlreadyConfigured 
 
             <div className="setup-grid">
               <PasswordInput
-                label="Password"
+                label={t('login.password')}
                 autoComplete="new-password"
                 required
                 minLength={8}
@@ -112,7 +116,7 @@ export function SetupBootstrapScreen({ api, onBootstrapped, onAlreadyConfigured 
                 onChange={(e) => setPassword(e.currentTarget.value)}
               />
               <PasswordInput
-                label="Confirm password"
+                label={t('setup.bootstrap.confirmPassword')}
                 autoComplete="new-password"
                 required
                 minLength={8}
@@ -123,7 +127,7 @@ export function SetupBootstrapScreen({ api, onBootstrapped, onAlreadyConfigured 
             </div>
 
             <Group justify="flex-end">
-              <Button type="submit" loading={busy}>Create administrator and continue</Button>
+              <Button type="submit" loading={busy}>{t('setup.bootstrap.submit')}</Button>
             </Group>
           </Stack>
         </form>

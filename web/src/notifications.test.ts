@@ -9,6 +9,7 @@ import {
   getNotificationPrefs,
   highestSeverity,
   isSafeAppLink,
+  severityLabel,
   pauseNotificationToast,
   pushNotificationToast,
   requestBrowserNotificationPermission,
@@ -95,6 +96,11 @@ afterEach(() => {
 });
 
 describe('notifications helpers', () => {
+  it('writes a known severity from the catalog and an unknown one as sent', () => {
+    expect(severityLabel('critical')).toBe('critical');
+    expect(severityLabel('emergency')).toBe('emergency');
+  });
+
   it('picks highestSeverity and validates in-app links', () => {
     expect(highestSeverity([])).toBeUndefined();
     expect(highestSeverity([item({ severity: 'info' }), item({ id: 2, severity: 'critical' }), item({ id: 3, severity: 'warning' })])).toBe('critical');

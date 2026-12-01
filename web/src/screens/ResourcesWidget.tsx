@@ -1,6 +1,7 @@
 import { Group, Progress, Stack, Text, VisuallyHidden } from '@mantine/core';
 import { useCallback, useRef } from 'react';
 import type { ApiClient } from '../api';
+import { t } from '../i18n';
 import { bytes } from '../format';
 import type { Usage } from '../types';
 import { cpuShare } from '../usage';
@@ -19,7 +20,7 @@ function Measure({ label, share, figures }: { label: string; share: number | nul
         <Text size="sm" c="dimmed">{label}</Text>
         <Text size="sm" ta="right" className="tabular">{figures}</Text>
       </Group>
-      <Progress value={filled} color={filled >= 90 ? 'red' : filled >= 75 ? 'orange' : undefined} aria-label={share === null ? `${label}: not known yet` : label} />
+      <Progress value={filled} color={filled >= 90 ? 'red' : filled >= 75 ? 'orange' : undefined} aria-label={share === null ? t('dashboard.resources.unknown', { label }) : label} />
     </div>
   );
 }
@@ -40,18 +41,18 @@ export function ResourcesView({ usage, before }: { usage: Usage; before?: Usage 
   const cpu = before ? cpuShare(before, usage, pollSeconds * 4) : null;
   return (
     <Stack gap="xs">
-      <Measure label="CPU" share={cpu} figures={percent(cpu)} />
-      {usage.load && <Group justify="space-between" gap="xs"><Text size="sm" c="dimmed">Load 1 · 5 · 15 min</Text><Text size="sm" className="tabular">{usage.load.map((value) => value.toFixed(2)).join(' · ')}</Text></Group>}
-      {memory.totalBytes > 0 && <Room label="Memory" availableBytes={memory.availableBytes} totalBytes={memory.totalBytes} />}
-      {memory.swapTotalBytes > 0 && <Room label="Swap" availableBytes={memory.swapFreeBytes} totalBytes={memory.swapTotalBytes} />}
-      {usage.fileSystems.map((fileSystem, index) => <Room key={`${fileSystem.mountPoint} ${index}`} label={`Disk ${fileSystem.mountPoint}`} availableBytes={fileSystem.availableBytes} totalBytes={fileSystem.totalBytes} />)}
-      {connections && <Measure label="Connections" share={part(connections.count, connections.limit)} figures={`${connections.count.toLocaleString('en')} / ${connections.limit.toLocaleString('en')} · ${percent(part(connections.count, connections.limit))}`} />}
+      <Measure label={t('dashboard.resources.cpu')} share={cpu} figures={percent(cpu)} />
+      {usage.load && <Group justify="space-between" gap="xs"><Text size="sm" c="dimmed">{t('dashboard.resources.load')}</Text><Text size="sm" className="tabular">{usage.load.map((value) => value.toFixed(2)).join(' · ')}</Text></Group>}
+      {memory.totalBytes > 0 && <Room label={t('dashboard.resources.memory')} availableBytes={memory.availableBytes} totalBytes={memory.totalBytes} />}
+      {memory.swapTotalBytes > 0 && <Room label={t('dashboard.resources.swap')} availableBytes={memory.swapFreeBytes} totalBytes={memory.swapTotalBytes} />}
+      {usage.fileSystems.map((fileSystem, index) => <Room key={`${fileSystem.mountPoint} ${index}`} label={t('dashboard.resources.disk', { mountPoint: fileSystem.mountPoint })} availableBytes={fileSystem.availableBytes} totalBytes={fileSystem.totalBytes} />)}
+      {connections && <Measure label={t('dashboard.resources.connections')} share={part(connections.count, connections.limit)} figures={`${connections.count.toLocaleString('en')} / ${connections.limit.toLocaleString('en')} · ${percent(part(connections.count, connections.limit))}`} />}
       {usage.temperatures.map((temperature, index) => (
         <Group key={`${temperature.sensor} ${index}`} justify="space-between" gap="xs" wrap="nowrap">
-          <Text size="sm" c="dimmed">{temperature.sensor || 'Sensor'}</Text>
+          <Text size="sm" c="dimmed">{temperature.sensor || t('dashboard.resources.sensor')}</Text>
           <Text size="sm" className={temperature.celsius >= 85 ? 'tabular error-text' : temperature.celsius >= 70 ? 'tabular warning-text' : 'tabular'}>
-            {temperature.celsius.toFixed(1)} °C
-            {temperature.celsius >= 85 ? <VisuallyHidden> (high)</VisuallyHidden> : temperature.celsius >= 70 ? <VisuallyHidden> (warm)</VisuallyHidden> : null}
+            {t('dashboard.resources.celsius', { value: temperature.celsius.toFixed(1) })}
+            {temperature.celsius >= 85 ? <VisuallyHidden>{' '}{t('dashboard.resources.high')}</VisuallyHidden> : temperature.celsius >= 70 ? <VisuallyHidden>{' '}{t('dashboard.resources.warm')}</VisuallyHidden> : null}
           </Text>
         </Group>
       ))}
@@ -68,5 +69,5 @@ export function ResourcesWidget({ api, onSessionLost }: { api: ApiClient; onSess
     last.current = usage;
     return { usage, before };
   }, [api]), onSessionLost, pollSeconds * 1000);
-  return <Loaded resource={resource} what="resource use">{({ usage, before }) => <ResourcesView usage={usage} before={before} />}</Loaded>;
+  return <Loaded resource={resource} what={t('dashboard.resources.what')}>{({ usage, before }) => <ResourcesView usage={usage} before={before} />}</Loaded>;
 }
