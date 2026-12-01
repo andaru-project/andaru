@@ -20,7 +20,8 @@ import {
 } from '@mantine/core';
 import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
-import { bytes, duration, plural } from '../format';
+import { bytes, duration } from '../format';
+import { t } from '../i18n';
 import type {
   IPsecConnection,
   IPsecConnectionWrite,
@@ -64,11 +65,8 @@ const ipsecIfnamePattern = /^ipsec([0-9]|[1-9][0-9])$/;
 const connFieldPattern =
   /^\/?(name|description|mode|ifname|xfrmIfId|zone|tunnelAddresses|localSegment|localAddress|remoteAddress|proposals|espProposals|localSubnets|remoteSubnets|virtualPool|dpdDelaySeconds|startAction|auth\/localType|auth\/remoteType|auth\/localId|auth\/remoteId|auth\/pskRef|auth\/localCertId|auth\/caId|auth\/eapUsers|auth)(?:\/|$)/;
 
-const modeLabels: Record<IPsecMode, string> = {
-  'route-based': 'Route-based (XFRM)',
-  'policy-based': 'Policy-based',
-  'road-warrior': 'Road-warrior',
-};
+// strongSwan's address that matches any peer, typed as is in any language.
+const anyAddress = '%any';
 
 const modeColors: Record<IPsecMode, string> = {
   'route-based': 'blue',
@@ -76,11 +74,7 @@ const modeColors: Record<IPsecMode, string> = {
   'road-warrior': 'teal',
 };
 
-const startActionLabels: Record<IPsecStartAction, string> = {
-  trap: 'On demand (trap)',
-  start: 'Initiate on start',
-  none: 'Responder only (none)',
-};
+const startActions: IPsecStartAction[] = ['trap', 'start', 'none'];
 
 function parseList(raw: string): string[] {
   return raw
@@ -148,7 +142,7 @@ function hasUnresolvedSecrets(conn: IPsecConnection, certsById: Map<string, PKIC
 
 function formatDurationSec(seconds: number | undefined): string {
   if (seconds === undefined || seconds < 0) return '—';
-  if (seconds < 60) return `${Math.round(seconds)}s`;
+  if (seconds < 60) return t('ipsec.card.seconds', { seconds: Math.round(seconds) });
   return duration(seconds);
 }
 
@@ -156,7 +150,7 @@ function IPsecSATable({ ikeSAs }: { ikeSAs: IPsecIkeSAStatus[] }) {
   if (ikeSAs.length === 0) {
     return (
       <Text size="xs" c="dimmed">
-        No active IKE or Child security associations.
+        {t('ipsec.sa.none')}
       </Text>
     );
   }
@@ -166,10 +160,10 @@ function IPsecSATable({ ikeSAs }: { ikeSAs: IPsecIkeSAStatus[] }) {
       <Table className="data-table" striped highlightOnHover>
         <Table.Thead>
           <Table.Tr>
-            <Table.Th>IKE SA</Table.Th>
-            <Table.Th>Endpoints</Table.Th>
-            <Table.Th>Established</Table.Th>
-            <Table.Th>Child SAs & Traffic</Table.Th>
+            <Table.Th>{t('ipsec.sa.ike')}</Table.Th>
+            <Table.Th>{t('ipsec.sa.endpoints')}</Table.Th>
+            <Table.Th>{t('ipsec.sa.established')}</Table.Th>
+            <Table.Th>{t('ipsec.sa.children')}</Table.Th>
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
@@ -177,7 +171,7 @@ function IPsecSATable({ ikeSAs }: { ikeSAs: IPsecIkeSAStatus[] }) {
             const children = ike.childSAs ?? [];
             return (
               <Table.Tr key={ike.uniqueId}>
-                <Table.Td data-label="IKE SA">
+                <Table.Td data-label={t('ipsec.sa.ike')}>
                   <Group gap="xs" wrap="nowrap">
                     <Text size="xs" ff="monospace">#{ike.uniqueId}</Text>
                     <Badge size="xs" color={saStateColor(ike.state)} variant="light">
@@ -185,19 +179,19 @@ function IPsecSATable({ ikeSAs }: { ikeSAs: IPsecIkeSAStatus[] }) {
                     </Badge>
                   </Group>
                 </Table.Td>
-                <Table.Td data-label="Endpoints">
+                <Table.Td data-label={t('ipsec.sa.endpoints')}>
                   <Text size="xs" ff="monospace">
                     {ike.localHost || '—'} ↔ {ike.remoteHost || '—'}
                   </Text>
                 </Table.Td>
-                <Table.Td data-label="Established">
+                <Table.Td data-label={t('ipsec.sa.established')}>
                   <Text size="xs" className="tabular">
                     {formatDurationSec(ike.establishedSec)}
                   </Text>
                 </Table.Td>
-                <Table.Td data-label="Child SAs & Traffic">
+                <Table.Td data-label={t('ipsec.sa.children')}>
                   {children.length === 0 ? (
-                    <Text size="xs" c="dimmed">No Child SAs</Text>
+                    <Text size="xs" c="dimmed">{t('ipsec.sa.noChildren')}</Text>
                   ) : (
                     <Stack gap={4}>
                       {children.map((child, idx) => (
@@ -210,11 +204,11 @@ function IPsecSATable({ ikeSAs }: { ikeSAs: IPsecIkeSAStatus[] }) {
                             {(child.localTs ?? []).join(', ') || '—'} ↔ {(child.remoteTs ?? []).join(', ') || '—'}
                           </Text>
                           <Text size="xs" className="tabular">
-                            RX {bytes(child.bytesIn)} / TX {bytes(child.bytesOut)}
+                            {t('ipsec.sa.traffic', { rx: bytes(child.bytesIn), tx: bytes(child.bytesOut) })}
                           </Text>
                           {child.rekeySec !== undefined && (
                             <Text size="xs" c="dimmed" className="tabular">
-                              Rekey in {formatDurationSec(child.rekeySec)}
+                              {t('ipsec.sa.rekey', { time: formatDurationSec(child.rekeySec) })}
                             </Text>
                           )}
                         </Group>
@@ -300,10 +294,10 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
     try {
       if (action === 'initiate') {
         await api.initiateIpsec(connId);
-        setNotice(`Initiated IPsec connection "${connName}".`);
+        setNotice(t('ipsec.notice.initiated', { name: connName }));
       } else {
         await api.terminateIpsec(connId);
-        setNotice(`Terminated IPsec connection "${connName}".`);
+        setNotice(t('ipsec.notice.terminated', { name: connName }));
       }
       if (canReadStatus) void statusResource.reload();
     } catch (error) {
@@ -322,7 +316,7 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
       const deletedName = deleteTarget.value.name;
       setDeleteTarget(null);
       setDeleteStale(false);
-      handleSaved(`Deleted IPsec connection "${deletedName}".`);
+      handleSaved(t('ipsec.notice.deleted', { name: deletedName }));
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         onSessionLost();
@@ -332,7 +326,7 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
         setDeleteStale(true);
         void configResource.reload();
       }
-      setDeleteError(saveFailure(error, new Map(), 'IPsec connection'));
+      setDeleteError(saveFailure(error, new Map(), t('ipsec.what.connection')));
     } finally {
       setDeleting(false);
     }
@@ -351,28 +345,28 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
           <Group gap="xs" align="center">
-            <Title order={2}>IPsec</Title>
+            <Title order={2}>{t('page.vpn.ipsec')}</Title>
             {canReadStatus && (
               statusResource.data === undefined ? (
                 statusResource.loading ? (
-                  <Badge size="sm" variant="light" color="gray">Loading…</Badge>
+                  <Badge size="sm" variant="light" color="gray">{t('common.loading')}</Badge>
                 ) : (
-                  <Badge size="sm" variant="light" color="orange">Status unavailable</Badge>
+                  <Badge size="sm" variant="light" color="orange">{t('ipsec.status.unavailable')}</Badge>
                 )
               ) : (
                 <>
                   <Badge size="sm" variant="light" color={serviceActive ? 'green' : 'gray'}>
-                    {serviceActive ? 'strongSwan Active' : 'strongSwan Stopped'}
+                    {serviceActive ? t('ipsec.service.active') : t('ipsec.service.stopped')}
                   </Badge>
                   {statusResource.error && (
-                    <Badge size="sm" variant="light" color="orange">Stale</Badge>
+                    <Badge size="sm" variant="light" color="orange">{t('ipsec.status.stale')}</Badge>
                   )}
                 </>
               )
             )}
           </Group>
           <Text size="sm" c="dimmed">
-            Configure IKEv2 route-based (XFRM), policy-based, and road-warrior IPsec VPN connections.
+            {t('ipsec.description')}
           </Text>
         </div>
         <Group gap="xs">
@@ -382,11 +376,11 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
             loading={(configResource.loading && configResource.data !== undefined) || (statusResource.loading && statusResource.data !== undefined)}
             onClick={reloadAll}
           >
-            Refresh
+            {t('common.refresh')}
           </Button>
           {canWrite && canReadConfig && (
             <Button size="sm" disabled={configResource.data === undefined || configResource.loading} onClick={() => setEditor('new')}>
-              Add connection
+              {t('ipsec.add')}
             </Button>
           )}
         </Group>
@@ -399,19 +393,19 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
       )}
 
       {actionError && (
-        <Alert color="red" role="alert" title="IPsec control failed" withCloseButton onClose={() => setActionError('')}>
+        <Alert color="red" role="alert" title={t('ipsec.control.failed')} withCloseButton onClose={() => setActionError('')}>
           {actionError}
         </Alert>
       )}
 
       {canReadStatus && statusResource.error && (
-        <Alert color="orange" role="alert" title="Live IPsec status unavailable">
+        <Alert color="orange" role="alert" title={t('ipsec.status.liveUnavailable')}>
           {statusResource.error}
         </Alert>
       )}
 
       {canReadConfig ? (
-        <Loaded resource={configResource} what="IPsec connections">
+        <Loaded resource={configResource} what={t('ipsec.what.connections')}>
           {(loaded) => {
             if (!loaded) return null;
             const { connections, zones, segments, cas, certificates } = loaded;
@@ -425,10 +419,10 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
 
             if (sorted.length === 0) {
               return (
-                <Alert role="status" title="No IPsec connections configured">
+                <Alert role="status" title={t('ipsec.empty.title')}>
                   {canWrite
-                    ? 'Add an IPsec connection to establish route-based XFRM, policy-based, or road-warrior IKEv2 tunnels.'
-                    : 'No IPsec connections are currently configured.'}
+                    ? t('ipsec.empty.canWrite')
+                    : t('ipsec.empty.readOnly')}
                 </Alert>
               );
             }
@@ -444,17 +438,17 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
                   const unresolved = hasUnresolvedSecrets(conn, certsById);
                   const canControlConn = canControl && conn.enabled && (!canReadStatus || (serviceActive && applied));
                   const localAuthDesc = conn.auth.localType === 'cert'
-                    ? `Cert (${conn.auth.localCertId ? (certsById.get(conn.auth.localCertId)?.name ?? conn.auth.localCertId) : 'unset'})`
+                    ? t('ipsec.auth.cert', { name: conn.auth.localCertId ? (certsById.get(conn.auth.localCertId)?.name ?? conn.auth.localCertId) : t('ipsec.auth.unset') })
                     : 'PSK';
                   const remoteAuthDesc = conn.auth.remoteType === 'cert'
-                    ? `Cert (CA: ${conn.auth.caId ? (casById.get(conn.auth.caId) ?? conn.auth.caId) : 'unset'})`
+                    ? t('ipsec.auth.certCa', { name: conn.auth.caId ? (casById.get(conn.auth.caId) ?? conn.auth.caId) : t('ipsec.auth.unset') })
                     : conn.auth.remoteType === 'eap-mschapv2'
-                      ? `EAP-MSCHAPv2 (${plural((conn.auth.eapUsers ?? []).length, 'user')})`
+                      ? t('ipsec.auth.eapUsers', { count: (conn.auth.eapUsers ?? []).length })
                       : 'PSK';
                   const localSegName = conn.localSegment ? (segmentsById.get(conn.localSegment) ?? conn.localSegment) : '';
                   const localEndpoint = localSegName && conn.localAddress
                     ? `${localSegName} (${conn.localAddress})`
-                    : localSegName || conn.localAddress || 'Any';
+                    : localSegName || conn.localAddress || t('ipsec.card.any');
 
                   return (
                     <Card key={conn.id} withBorder padding="md">
@@ -464,36 +458,36 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
                             <Group gap="xs" wrap="wrap">
                               <Text fw={600} size="md">{conn.name}</Text>
                               <Badge size="xs" color={modeColors[conn.mode]} variant="light">
-                                {modeLabels[conn.mode]}
+                                {t(`ipsec.mode.${conn.mode}`)}
                               </Badge>
                               <Badge size="xs" color={conn.enabled ? 'green' : 'gray'} variant="light">
-                                {conn.enabled ? 'Enabled' : 'Disabled'}
+                                {conn.enabled ? t('common.enabled') : t('common.disabled')}
                               </Badge>
                               {conn.ifname && (
                                 <Badge size="xs" variant="outline" ff="monospace">
-                                  {conn.ifname}{conn.xfrmIfId !== undefined ? ` (xfrm ${conn.xfrmIfId})` : ''}
+                                  {conn.ifname}{conn.xfrmIfId !== undefined ? ` ${t('ipsec.card.xfrmId', { id: conn.xfrmIfId })}` : ''}
                                 </Badge>
                               )}
                               {canReadStatus && conn.enabled && (
                                 statusResource.data === undefined ? (
                                   <Badge size="xs" color={statusResource.loading ? 'gray' : 'orange'} variant="light">
-                                    {statusResource.loading ? 'Loading…' : 'Status unavailable'}
+                                    {statusResource.loading ? t('common.loading') : t('ipsec.status.unavailable')}
                                   </Badge>
                                 ) : !serviceActive ? (
-                                  <Badge size="xs" color="gray" variant="light">Service stopped</Badge>
+                                  <Badge size="xs" color="gray" variant="light">{t('ipsec.status.serviceStopped')}</Badge>
                                 ) : !applied ? (
-                                  <Badge size="xs" color="yellow" variant="light">Not applied</Badge>
+                                  <Badge size="xs" color="yellow" variant="light">{t('ipsec.status.notApplied')}</Badge>
                                 ) : establishedCount > 0 ? (
                                   <Badge size="xs" color="green" variant="light">
-                                    {plural(establishedCount, 'SA')} established
+                                    {t('ipsec.status.established', { count: establishedCount })}
                                   </Badge>
                                 ) : (
-                                  <Badge size="xs" color="gray" variant="light">Idle</Badge>
+                                  <Badge size="xs" color="gray" variant="light">{t('ipsec.status.idle')}</Badge>
                                 )
                               )}
                               {unresolved && (
                                 <Badge size="xs" color="orange" variant="light">
-                                  Unresolved secret
+                                  {t('ipsec.status.unresolvedSecret')}
                                 </Badge>
                               )}
                             </Group>
@@ -509,10 +503,10 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
                                 variant="light"
                                 disabled={!canControlConn || actionBusy !== null}
                                 loading={actionBusy === `initiate:${conn.id}`}
-                                aria-label={`Initiate ${conn.name}`}
+                                aria-label={t('ipsec.action.initiateNamed', { name: conn.name })}
                                 onClick={() => void runControl(conn.id, conn.name, 'initiate')}
                               >
-                                Initiate
+                                {t('ipsec.action.initiate')}
                               </Button>
                             )}
                             {canControl && (
@@ -521,10 +515,10 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
                                 variant="default"
                                 disabled={!canControlConn || actionBusy !== null}
                                 loading={actionBusy === `terminate:${conn.id}`}
-                                aria-label={`Terminate ${conn.name}`}
+                                aria-label={t('ipsec.action.terminateNamed', { name: conn.name })}
                                 onClick={() => void runControl(conn.id, conn.name, 'terminate')}
                               >
-                                Terminate
+                                {t('ipsec.action.terminate')}
                               </Button>
                             )}
                             {canWrite && (
@@ -532,23 +526,23 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
                                 <Button
                                   size="xs"
                                   variant="default"
-                                  aria-label={`Edit IPsec connection ${conn.name}`}
+                                  aria-label={t('ipsec.action.editNamed', { name: conn.name })}
                                   onClick={() => setEditor(saved)}
                                 >
-                                  Edit
+                                  {t('common.edit')}
                                 </Button>
                                 <Button
                                   size="xs"
                                   variant="light"
                                   color="red"
-                                  aria-label={`Delete IPsec connection ${conn.name}`}
+                                  aria-label={t('ipsec.action.deleteNamed', { name: conn.name })}
                                   onClick={() => {
                                     setDeleteError('');
                                     setDeleteStale(false);
                                     setDeleteTarget(saved);
                                   }}
                                 >
-                                  Delete
+                                  {t('common.delete')}
                                 </Button>
                               </>
                             )}
@@ -557,43 +551,43 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
 
                         <Group gap="md" wrap="wrap">
                           <Text size="xs" c="dimmed">
-                            Zone: <Text span c="var(--mantine-color-text)">{conn.zone ? (zonesById.get(conn.zone) ?? conn.zone) : 'None'}</Text>
+                            {t('ipsec.card.zone')} <Text span c="var(--mantine-color-text)">{conn.zone ? (zonesById.get(conn.zone) ?? conn.zone) : t('common.none')}</Text>
                           </Text>
                           <Text size="xs" c="dimmed">
-                            Local: <Text span ff="monospace" c="var(--mantine-color-text)">{localEndpoint}</Text>
+                            {t('ipsec.card.local')} <Text span ff="monospace" c="var(--mantine-color-text)">{localEndpoint}</Text>
                           </Text>
                           <Text size="xs" c="dimmed">
-                            Remote: <Text span ff="monospace" c="var(--mantine-color-text)">{conn.remoteAddress || '%any'}</Text>
+                            {t('ipsec.card.remote')} <Text span ff="monospace" c="var(--mantine-color-text)">{conn.remoteAddress || anyAddress}</Text>
                           </Text>
                           <Text size="xs" c="dimmed">
-                            Auth: <Text span c="var(--mantine-color-text)">{localAuthDesc} / {remoteAuthDesc}</Text>
+                            {t('ipsec.card.auth')} <Text span c="var(--mantine-color-text)">{localAuthDesc} / {remoteAuthDesc}</Text>
                           </Text>
                           <Text size="xs" c="dimmed">
-                            Start: <Text span c="var(--mantine-color-text)">{startActionLabels[conn.startAction ?? 'trap']}</Text>
+                            {t('ipsec.card.start')} <Text span c="var(--mantine-color-text)">{t(`ipsec.startAction.${conn.startAction ?? 'trap'}`)}</Text>
                           </Text>
                           <Text size="xs" c="dimmed">
-                            DPD: <Text span c="var(--mantine-color-text)">{conn.dpdDelaySeconds ?? 30}s</Text>
+                            {t('ipsec.card.dpd')} <Text span c="var(--mantine-color-text)">{t('ipsec.card.seconds', { seconds: conn.dpdDelaySeconds ?? 30 })}</Text>
                           </Text>
                           <Text size="xs" c="dimmed">
-                            NAT-T: <Text span c="var(--mantine-color-text)">{(conn.natTraversal ?? true) ? 'On' : 'Off'}</Text>
+                            {t('ipsec.card.natT')} <Text span c="var(--mantine-color-text)">{(conn.natTraversal ?? true) ? t('common.state.on') : t('common.state.off')}</Text>
                           </Text>
                         </Group>
 
                         {(conn.mode === 'route-based' || conn.mode === 'road-warrior') && (conn.tunnelAddresses ?? []).length > 0 && (
                           <Text size="xs" c="dimmed">
-                            Tunnel addresses: <Text span ff="monospace" c="var(--mantine-color-text)">{(conn.tunnelAddresses ?? []).join(', ')}</Text>
+                            {t('ipsec.card.tunnelAddresses')} <Text span ff="monospace" c="var(--mantine-color-text)">{(conn.tunnelAddresses ?? []).join(', ')}</Text>
                           </Text>
                         )}
                         {(conn.mode === 'policy-based' || ((conn.localSubnets ?? []).length > 0 || (conn.remoteSubnets ?? []).length > 0)) && (
                           <Text size="xs" c="dimmed">
-                            Subnets: <Text span ff="monospace" c="var(--mantine-color-text)">
-                              {(conn.localSubnets ?? []).join(', ') || '0.0.0.0/0, ::/0'} ↔ {conn.mode === 'road-warrior' ? 'dynamic' : ((conn.remoteSubnets ?? []).join(', ') || '0.0.0.0/0, ::/0')}
+                            {t('ipsec.card.subnets')} <Text span ff="monospace" c="var(--mantine-color-text)">
+                              {(conn.localSubnets ?? []).join(', ') || '0.0.0.0/0, ::/0'} ↔ {conn.mode === 'road-warrior' ? t('ipsec.card.dynamic') : ((conn.remoteSubnets ?? []).join(', ') || '0.0.0.0/0, ::/0')}
                             </Text>
                           </Text>
                         )}
                         {conn.mode === 'road-warrior' && (
                           <Text size="xs" c="dimmed">
-                            Virtual pool: <Text span ff="monospace" c="var(--mantine-color-text)">{(conn.virtualPool ?? []).join(', ') || '—'}</Text>
+                            {t('ipsec.card.virtualPool')} <Text span ff="monospace" c="var(--mantine-color-text)">{(conn.virtualPool ?? []).join(', ') || '—'}</Text>
                           </Text>
                         )}
 
@@ -609,15 +603,15 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
           }}
         </Loaded>
       ) : canReadStatus ? (
-        <Loaded resource={statusResource} what="IPsec status">
+        <Loaded resource={statusResource} what={t('ipsec.what.status')}>
           {(status) => {
             if (!status) return null;
             if (status.items.length === 0) {
               return (
-                <Alert role="status" title="No active IPsec connections">
+                <Alert role="status" title={t('ipsec.status.emptyTitle')}>
                   {status.serviceActive
-                    ? 'strongSwan is active with no applied IPsec connections.'
-                    : 'strongSwan is currently stopped.'}
+                    ? t('ipsec.status.emptyActive')
+                    : t('ipsec.status.emptyStopped')}
                 </Alert>
               );
             }
@@ -634,17 +628,17 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
                             <Text fw={600} size="md">{item.name || item.id}</Text>
                             {item.mode && (
                               <Badge size="xs" color={modeColors[item.mode]} variant="light">
-                                {modeLabels[item.mode]}
+                                {t(`ipsec.mode.${item.mode}`)}
                               </Badge>
                             )}
                             {item.applied === false ? (
-                              <Badge size="xs" color="yellow" variant="light">Not applied</Badge>
+                              <Badge size="xs" color="yellow" variant="light">{t('ipsec.status.notApplied')}</Badge>
                             ) : establishedCount > 0 ? (
                               <Badge size="xs" color="green" variant="light">
-                                {plural(establishedCount, 'SA')} established
+                                {t('ipsec.status.established', { count: establishedCount })}
                               </Badge>
                             ) : (
-                              <Badge size="xs" color="gray" variant="light">Idle</Badge>
+                              <Badge size="xs" color="gray" variant="light">{t('ipsec.status.idle')}</Badge>
                             )}
                           </Group>
                           {canControl && (
@@ -655,10 +649,10 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
                                   variant="light"
                                   disabled={!status.serviceActive || item.applied === false || actionBusy !== null}
                                   loading={actionBusy === `initiate:${item.id}`}
-                                  aria-label={`Initiate ${item.name || item.id}`}
+                                  aria-label={t('ipsec.action.initiateNamed', { name: item.name || item.id })}
                                   onClick={() => void runControl(item.id, item.name || item.id, 'initiate')}
                                 >
-                                  Initiate
+                                  {t('ipsec.action.initiate')}
                                 </Button>
                               )}
                               <Button
@@ -666,10 +660,10 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
                                 variant="default"
                                 disabled={!status.serviceActive || item.applied === false || actionBusy !== null}
                                 loading={actionBusy === `terminate:${item.id}`}
-                                aria-label={`Terminate ${item.name || item.id}`}
+                                aria-label={t('ipsec.action.terminateNamed', { name: item.name || item.id })}
                                 onClick={() => void runControl(item.id, item.name || item.id, 'terminate')}
                               >
-                                Terminate
+                                {t('ipsec.action.terminate')}
                               </Button>
                             </Group>
                           )}
@@ -684,8 +678,8 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
           }}
         </Loaded>
       ) : (
-        <Alert color="orange" role="alert" title="Access restricted">
-          Your account does not have permission to view IPsec configuration or status.
+        <Alert color="orange" role="alert" title={t('ipsec.restricted.title')}>
+          {t('ipsec.restricted.text')}
         </Alert>
       )}
 
@@ -701,7 +695,7 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
           onClose={() => setEditor(undefined)}
           onSaved={(saved) => {
             setEditor(undefined);
-            handleSaved(`Saved IPsec connection "${saved.value.name}".`);
+            handleSaved(t('ipsec.notice.saved', { name: saved.value.name }));
           }}
           onConflict={() => void configResource.reload()}
           onSessionLost={onSessionLost}
@@ -711,23 +705,23 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
       <Modal
         opened={deleteTarget !== null}
         onClose={() => { if (!deleting) { setDeleteTarget(null); setDeleteStale(false); } }}
-        title="Delete IPsec connection"
+        title={t('ipsec.delete.title')}
         centered
         lockScroll={false}
-        closeButtonProps={{ 'aria-label': 'Close', disabled: deleting }}
+        closeButtonProps={{ 'aria-label': t('common.close'), disabled: deleting }}
       >
         <Stack>
-          {deleteError && <Alert color="red" role="alert" title="Could not delete IPsec connection">{deleteError}</Alert>}
+          {deleteError && <Alert color="red" role="alert" title={t('ipsec.delete.failed')}>{deleteError}</Alert>}
           <Text size="sm">
-            Delete IPsec connection <strong>{deleteTarget?.value.name}</strong>?
-            {deleteTarget?.value.ifname ? ` Its XFRM interface (${deleteTarget.value.ifname}) will be removed on apply.` : ''}
+            {t('ipsec.delete.confirm')}<strong>{deleteTarget?.value.name}</strong>{t('ipsec.delete.confirmEnd')}
+            {deleteTarget?.value.ifname ? ` ${t('ipsec.delete.interface', { ifname: deleteTarget.value.ifname })}` : ''}
           </Text>
           <Group justify="flex-end" gap="xs">
             <Button variant="default" disabled={deleting} onClick={() => { setDeleteTarget(null); setDeleteStale(false); }}>
-              {deleteStale ? 'Close' : 'Cancel'}
+              {deleteStale ? t('common.close') : t('common.cancel')}
             </Button>
             <Button color="red" loading={deleting} disabled={deleteStale} onClick={() => void confirmDelete()}>
-              Delete
+              {t('common.delete')}
             </Button>
           </Group>
         </Stack>
@@ -825,31 +819,31 @@ function IPsecModal({
 
   const zoneData = sortedZones.map((z) => ({ value: z.id, label: z.name }));
   if (zone && !zoneData.some((z) => z.value === zone)) {
-    zoneData.unshift({ value: zone, label: `${zone} (missing zone)` });
+    zoneData.unshift({ value: zone, label: t('ipsec.form.missingZone', { id: zone }) });
   }
   const segmentData = [
-    { value: '', label: 'None (use local address / any)' },
+    { value: '', label: t('ipsec.form.segmentNone') },
     ...sortedSegments.map((s) => ({ value: s.id, label: s.name })),
   ];
   if (localSegment && !segmentData.some((s) => s.value === localSegment)) {
-    segmentData.push({ value: localSegment, label: `${localSegment} (missing segment)` });
+    segmentData.push({ value: localSegment, label: t('ipsec.form.missingSegment', { id: localSegment }) });
   }
   const certData = sortedCerts.map((c) => ({ value: c.id, label: `${c.name} (${c.subject})` }));
   if (localCertId && !certData.some((c) => c.value === localCertId)) {
-    certData.unshift({ value: localCertId, label: `${localCertId} (missing certificate)` });
+    certData.unshift({ value: localCertId, label: t('ipsec.form.missingCertificate', { id: localCertId }) });
   }
   const caData = sortedCAs.map((c) => ({ value: c.id, label: `${c.name} (${c.subject})` }));
   if (caId && !caData.some((c) => c.value === caId)) {
-    caData.unshift({ value: caId, label: `${caId} (missing CA)` });
+    caData.unshift({ value: caId, label: t('ipsec.form.missingCa', { id: caId }) });
   }
 
   function handleModeChange(nextMode: IPsecMode) {
     setMode(nextMode);
     if (nextMode === 'road-warrior') {
-      if (!remoteAddress.trim()) setRemoteAddress('%any');
+      if (!remoteAddress.trim()) setRemoteAddress(anyAddress);
       setStartAction('none');
     } else {
-      if (remoteAddress.trim() === '%any') setRemoteAddress('');
+      if (remoteAddress.trim() === anyAddress) setRemoteAddress('');
       if (startAction === 'none') setStartAction('trap');
       if (remoteType === 'eap-mschapv2') setRemoteType('psk');
     }
@@ -875,54 +869,54 @@ function IPsecModal({
     const parsedXfrmId = xfrmIfId === '' ? NaN : Number(xfrmIfId);
     const parsedDpd = dpdDelaySeconds === '' ? 30 : Number(dpdDelaySeconds);
 
-    if (!trimmedName) nextErrors.set('name', 'Enter a connection name.');
-    if (enabled && !zone) nextErrors.set('zone', 'Select a firewall zone for an enabled connection.');
+    if (!trimmedName) nextErrors.set('name', t('ipsec.error.name'));
+    if (enabled && !zone) nextErrors.set('zone', t('ipsec.error.zone'));
     if (usesXfrm) {
       if (!ipsecIfnamePattern.test(trimmedIfname)) {
-        nextErrors.set('ifname', 'Interface name must be ipsec0 through ipsec99.');
+        nextErrors.set('ifname', t('ipsec.error.ifname'));
       }
       if (!Number.isInteger(parsedXfrmId) || parsedXfrmId < 1 || parsedXfrmId > 65535) {
-        nextErrors.set('xfrmIfId', 'XFRM interface ID must be an integer between 1 and 65535.');
+        nextErrors.set('xfrmIfId', t('ipsec.error.xfrmIfId'));
       }
     }
     if (mode !== 'road-warrior' && !remoteAddress.trim()) {
-      nextErrors.set('remoteAddress', 'Enter the remote peer IP address or hostname.');
+      nextErrors.set('remoteAddress', t('ipsec.error.remoteAddress'));
     }
     if (mode === 'policy-based') {
       if (parseList(localSubnets).length === 0) {
-        nextErrors.set('localSubnets', 'Enter at least one local subnet CIDR.');
+        nextErrors.set('localSubnets', t('ipsec.error.localSubnets'));
       }
       if (parseList(remoteSubnets).length === 0) {
-        nextErrors.set('remoteSubnets', 'Enter at least one remote subnet CIDR.');
+        nextErrors.set('remoteSubnets', t('ipsec.error.remoteSubnets'));
       }
     }
     if (mode === 'road-warrior' && parseList(virtualPool).length === 0) {
-      nextErrors.set('virtualPool', 'Enter at least one virtual IP pool CIDR for road-warrior clients.');
+      nextErrors.set('virtualPool', t('ipsec.error.virtualPool'));
     }
-    if (!trimmedLocalId) nextErrors.set('auth/localId', 'Enter a local IKE identity.');
+    if (!trimmedLocalId) nextErrors.set('auth/localId', t('ipsec.error.localId'));
     const canKeepExistingPsk = Boolean(initial?.auth.pskRef?.isSet || (!enabled && initial?.auth.pskRef?.unresolved));
     if (usesPsk && psk === '' && !canKeepExistingPsk) {
-      nextErrors.set('auth/pskRef', 'Enter a pre-shared key.');
+      nextErrors.set('auth/pskRef', t('ipsec.error.psk'));
     }
     if (localType === 'cert' && !localCertId) {
-      nextErrors.set('auth/localCertId', 'Select a local certificate.');
+      nextErrors.set('auth/localCertId', t('ipsec.error.localCert'));
     }
     if (remoteType === 'cert' && !caId) {
-      nextErrors.set('auth/caId', 'Select a CA to verify remote peer certificates.');
+      nextErrors.set('auth/caId', t('ipsec.error.ca'));
     }
     if (remoteType === 'eap-mschapv2') {
       if (eapUsers.length === 0) {
-        nextErrors.set('auth/eapUsers', 'Add at least one EAP-MSCHAPv2 user.');
+        nextErrors.set('auth/eapUsers', t('ipsec.error.eapUsers'));
       } else {
         const seenUsers = new Set<string>();
         for (const u of eapUsers) {
           const uname = u.username.trim();
           if (!uname) {
-            nextErrors.set('auth/eapUsers', 'Every EAP user must have a username.');
+            nextErrors.set('auth/eapUsers', t('ipsec.error.eapUsername'));
             break;
           }
           if (seenUsers.has(uname)) {
-            nextErrors.set('auth/eapUsers', `Duplicate EAP username "${uname}".`);
+            nextErrors.set('auth/eapUsers', t('ipsec.error.eapDuplicate', { name: uname }));
             break;
           }
           seenUsers.add(uname);
@@ -930,14 +924,14 @@ function IPsecModal({
             u.existing?.username === uname
             && Boolean(u.existing.passwordRef?.isSet || (!enabled && u.existing.passwordRef?.unresolved));
           if (u.password === '' && !canKeepExisting) {
-            nextErrors.set('auth/eapUsers', `Enter a password for EAP user "${uname}".`);
+            nextErrors.set('auth/eapUsers', t('ipsec.error.eapPassword', { name: uname }));
             break;
           }
         }
       }
     }
     if (!Number.isInteger(parsedDpd) || parsedDpd < 0 || parsedDpd > 3600) {
-      nextErrors.set('dpdDelaySeconds', 'DPD delay must be between 0 and 3600 seconds.');
+      nextErrors.set('dpdDelaySeconds', t('ipsec.error.dpd'));
     }
 
     if (nextErrors.size > 0) {
@@ -972,7 +966,7 @@ function IPsecModal({
       ...(usesXfrm && parsedTunnelAddrs.length > 0 ? { tunnelAddresses: parsedTunnelAddrs } : {}),
       ...(localSegment ? { localSegment } : {}),
       ...(localAddress.trim() ? { localAddress: localAddress.trim() } : {}),
-      remoteAddress: mode === 'road-warrior' ? (remoteAddress.trim() || '%any') : remoteAddress.trim(),
+      remoteAddress: mode === 'road-warrior' ? (remoteAddress.trim() || anyAddress) : remoteAddress.trim(),
       ikeVersion: 2,
       ...(parsedProposals.length > 0 ? { proposals: parsedProposals } : {}),
       ...(parsedEspProposals.length > 0 ? { espProposals: parsedEspProposals } : {}),
@@ -1014,7 +1008,7 @@ function IPsecModal({
       }
       const fields = fieldErrors(error, connFieldPattern);
       setErrors(fields);
-      setFailure(saveFailure(error, fields, 'IPsec connection'));
+      setFailure(saveFailure(error, fields, t('ipsec.what.connection')));
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -1022,10 +1016,10 @@ function IPsecModal({
   }
 
   const remoteAuthOptions = [
-    { value: 'psk', label: 'Pre-shared key (PSK)' },
-    { value: 'cert', label: 'Certificate (CA verified)' },
+    { value: 'psk', label: t('ipsec.form.auth.psk') },
+    { value: 'cert', label: t('ipsec.form.auth.certVerified') },
     ...(mode === 'road-warrior' || remoteType === 'eap-mschapv2'
-      ? [{ value: 'eap-mschapv2', label: 'EAP-MSCHAPv2 (username & password)' }]
+      ? [{ value: 'eap-mschapv2', label: t('ipsec.form.auth.eap') }]
       : []),
   ];
 
@@ -1033,28 +1027,28 @@ function IPsecModal({
     <Modal
       opened
       onClose={() => { if (!busy) onClose(); }}
-      title={existing ? 'Edit IPsec connection' : 'Add IPsec connection'}
+      title={existing ? t('ipsec.form.editTitle') : t('ipsec.form.addTitle')}
       size="lg"
       centered
       lockScroll={false}
-      closeButtonProps={{ 'aria-label': 'Close', disabled: busy }}
+      closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}
     >
       <form onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert color="red" role="alert" title="IPsec connection was not saved">{failure}</Alert>}
+          {failure && <Alert color="red" role="alert" title={t('ipsec.form.failed')}>{failure}</Alert>}
           <Fieldset variant="unstyled" disabled={busy || stale}>
             <Stack>
               <TextInput
-                label="Name"
-                placeholder="HQ Site-to-Site"
+                label={t('ipsec.form.name')}
+                placeholder={t('ipsec.form.namePlaceholder')}
                 required
                 value={name}
                 error={errors.get('name')}
                 onChange={(e) => setName(e.currentTarget.value)}
               />
               <Textarea
-                label="Description"
-                placeholder="Optional note"
+                label={t('ipsec.form.description')}
+                placeholder={t('ipsec.form.descriptionPlaceholder')}
                 autosize
                 minRows={1}
                 maxRows={3}
@@ -1065,13 +1059,13 @@ function IPsecModal({
 
               <Group grow align="flex-start">
                 <Select
-                  label="Connection mode"
+                  label={t('ipsec.form.mode')}
                   required
                   allowDeselect={false}
                   data={[
-                    { value: 'route-based', label: 'Route-based (XFRM)' },
-                    { value: 'policy-based', label: 'Policy-based tunnel' },
-                    { value: 'road-warrior', label: 'Road-warrior server' },
+                    { value: 'route-based', label: t('ipsec.form.mode.route-based') },
+                    { value: 'policy-based', label: t('ipsec.form.mode.policy-based') },
+                    { value: 'road-warrior', label: t('ipsec.form.mode.road-warrior') },
                   ]}
                   value={mode}
                   error={errors.get('mode')}
@@ -1082,7 +1076,7 @@ function IPsecModal({
                   }}
                 />
                 <Select
-                  label="Firewall zone"
+                  label={t('ipsec.form.zone')}
                   required={enabled}
                   searchable
                   clearable={!enabled}
@@ -1096,9 +1090,9 @@ function IPsecModal({
               {usesXfrm && (
                 <Group grow align="flex-start">
                   <TextInput
-                    label="XFRM interface name"
-                    description="ipsec0 through ipsec99."
-                    placeholder="ipsec0"
+                    label={t('ipsec.form.ifname')}
+                    description={t('ipsec.form.ifnameHelp')}
+                    placeholder={t('ipsec.form.ifnamePlaceholder')}
                     classNames={{ input: 'mono-input' }}
                     required
                     value={ifname}
@@ -1106,8 +1100,8 @@ function IPsecModal({
                     onChange={(e) => setIfname(e.currentTarget.value)}
                   />
                   <NumberInput
-                    label="XFRM interface ID"
-                    description="Unique integer (1 to 65535)."
+                    label={t('ipsec.form.xfrmIfId')}
+                    description={t('ipsec.form.xfrmIfIdHelp')}
                     allowDecimal={false}
                     min={1}
                     max={65535}
@@ -1121,7 +1115,7 @@ function IPsecModal({
 
               <Group grow align="flex-start">
                 <Select
-                  label="Local segment (optional)"
+                  label={t('ipsec.form.localSegment')}
                   searchable
                   allowDeselect={false}
                   data={segmentData}
@@ -1130,8 +1124,8 @@ function IPsecModal({
                   onChange={(val) => setLocalSegment(val ?? '')}
                 />
                 <TextInput
-                  label="Local address (optional)"
-                  placeholder="203.0.113.1"
+                  label={t('ipsec.form.localAddress')}
+                  placeholder={t('ipsec.form.localAddressPlaceholder')}
                   classNames={{ input: 'mono-input' }}
                   value={localAddress}
                   error={errors.get('localAddress')}
@@ -1140,9 +1134,9 @@ function IPsecModal({
               </Group>
 
               <TextInput
-                label={mode === 'road-warrior' ? 'Remote address (responder)' : 'Remote peer address'}
-                description={mode === 'road-warrior' ? 'Use %any to accept connections from any client IP.' : 'Remote gateway IP address or FQDN.'}
-                placeholder={mode === 'road-warrior' ? '%any' : '198.51.100.1 or vpn.example.com'}
+                label={mode === 'road-warrior' ? t('ipsec.form.remoteAddressResponder') : t('ipsec.form.remoteAddress')}
+                description={mode === 'road-warrior' ? t('ipsec.form.remoteAddressResponderHelp', { any: anyAddress }) : t('ipsec.form.remoteAddressHelp')}
+                placeholder={mode === 'road-warrior' ? anyAddress : t('ipsec.form.remoteAddressPlaceholder')}
                 classNames={{ input: 'mono-input' }}
                 required={mode !== 'road-warrior'}
                 value={remoteAddress}
@@ -1152,9 +1146,9 @@ function IPsecModal({
 
               {usesXfrm && (
                 <Textarea
-                  label="Tunnel addresses (optional)"
-                  description="IPv4 or IPv6 interface CIDRs assigned to the XFRM interface (one per line or comma-separated)."
-                  placeholder={'169.254.100.1/30\nfd00:100::1/126'}
+                  label={t('ipsec.form.tunnelAddresses')}
+                  description={t('ipsec.form.tunnelAddressesHelp')}
+                  placeholder={t('ipsec.form.tunnelAddressesPlaceholder')}
                   classNames={{ input: 'mono-input' }}
                   autosize
                   minRows={2}
@@ -1168,9 +1162,9 @@ function IPsecModal({
               {(mode === 'policy-based' || mode === 'route-based') && (
                 <Group grow align="flex-start">
                   <Textarea
-                    label={mode === 'policy-based' ? 'Local subnets' : 'Local traffic selectors (optional)'}
-                    description={mode === 'policy-based' ? 'Local CIDRs exposed through the tunnel.' : 'Leave empty for 0.0.0.0/0, ::/0.'}
-                    placeholder="10.0.0.0/24"
+                    label={mode === 'policy-based' ? t('ipsec.form.localSubnets') : t('ipsec.form.localSelectors')}
+                    description={mode === 'policy-based' ? t('ipsec.form.localSubnetsHelp') : t('ipsec.form.selectorsHelp')}
+                    placeholder={t('ipsec.form.localSubnetsPlaceholder')}
                     classNames={{ input: 'mono-input' }}
                     required={mode === 'policy-based'}
                     autosize
@@ -1181,9 +1175,9 @@ function IPsecModal({
                     onChange={(e) => setLocalSubnets(e.currentTarget.value)}
                   />
                   <Textarea
-                    label={mode === 'policy-based' ? 'Remote subnets' : 'Remote traffic selectors (optional)'}
-                    description={mode === 'policy-based' ? 'Remote CIDRs reachable through the tunnel.' : 'Leave empty for 0.0.0.0/0, ::/0.'}
-                    placeholder="10.20.0.0/24"
+                    label={mode === 'policy-based' ? t('ipsec.form.remoteSubnets') : t('ipsec.form.remoteSelectors')}
+                    description={mode === 'policy-based' ? t('ipsec.form.remoteSubnetsHelp') : t('ipsec.form.selectorsHelp')}
+                    placeholder={t('ipsec.form.remoteSubnetsPlaceholder')}
                     classNames={{ input: 'mono-input' }}
                     required={mode === 'policy-based'}
                     autosize
@@ -1199,9 +1193,9 @@ function IPsecModal({
               {mode === 'road-warrior' && (
                 <Group grow align="flex-start">
                   <Textarea
-                    label="Virtual IP pool"
-                    description="Client address pool CIDRs (IPv4 and/or IPv6)."
-                    placeholder="10.99.0.0/24"
+                    label={t('ipsec.form.virtualPool')}
+                    description={t('ipsec.form.virtualPoolHelp')}
+                    placeholder={t('ipsec.form.virtualPoolPlaceholder')}
                     classNames={{ input: 'mono-input' }}
                     required
                     autosize
@@ -1212,9 +1206,9 @@ function IPsecModal({
                     onChange={(e) => setVirtualPool(e.currentTarget.value)}
                   />
                   <Textarea
-                    label="Local traffic selectors (optional)"
-                    description="Subnets advertised to remote clients (defaults to 0.0.0.0/0, ::/0)."
-                    placeholder="10.0.0.0/24"
+                    label={t('ipsec.form.localSelectors')}
+                    description={t('ipsec.form.rwLocalSubnetsHelp')}
+                    placeholder={t('ipsec.form.localSubnetsPlaceholder')}
                     classNames={{ input: 'mono-input' }}
                     autosize
                     minRows={2}
@@ -1228,12 +1222,12 @@ function IPsecModal({
 
               <Group grow align="flex-start">
                 <Select
-                  label="Local authentication"
+                  label={t('ipsec.form.localAuth')}
                   required
                   allowDeselect={false}
                   data={[
-                    { value: 'psk', label: 'Pre-shared key (PSK)' },
-                    { value: 'cert', label: 'Certificate' },
+                    { value: 'psk', label: t('ipsec.form.auth.psk') },
+                    { value: 'cert', label: t('ipsec.form.auth.cert') },
                   ]}
                   value={localType}
                   error={errors.get('auth/localType')}
@@ -1242,7 +1236,7 @@ function IPsecModal({
                   }}
                 />
                 <Select
-                  label="Remote authentication"
+                  label={t('ipsec.form.remoteAuth')}
                   required
                   allowDeselect={false}
                   data={remoteAuthOptions}
@@ -1256,8 +1250,8 @@ function IPsecModal({
 
               <Group grow align="flex-start">
                 <TextInput
-                  label="Local IKE identity"
-                  placeholder="gw.example.com"
+                  label={t('ipsec.form.localId')}
+                  placeholder={t('ipsec.form.localIdPlaceholder')}
                   classNames={{ input: 'mono-input' }}
                   required
                   value={localId}
@@ -1265,8 +1259,8 @@ function IPsecModal({
                   onChange={(e) => setLocalId(e.currentTarget.value)}
                 />
                 <TextInput
-                  label="Remote IKE identity (optional)"
-                  placeholder="peer.example.com"
+                  label={t('ipsec.form.remoteId')}
+                  placeholder={t('ipsec.form.remoteIdPlaceholder')}
                   classNames={{ input: 'mono-input' }}
                   value={remoteId}
                   error={errors.get('auth/remoteId')}
@@ -1276,15 +1270,15 @@ function IPsecModal({
 
               {usesPsk && (
                 <PasswordInput
-                  label="Pre-shared key"
+                  label={t('ipsec.form.psk')}
                   description={
                     initial?.auth.pskRef?.unresolved
-                      ? 'Secret was excluded during restore — enter a new key to resolve.'
+                      ? t('ipsec.form.pskUnresolved')
                       : initial?.auth.pskRef?.isSet
-                        ? 'A pre-shared key is stored. Leave blank to keep the existing key.'
-                        : 'Shared IKEv2 authentication secret.'
+                        ? t('ipsec.form.pskStored')
+                        : t('ipsec.form.pskHelp')
                   }
-                  placeholder={initial?.auth.pskRef?.isSet ? 'Leave blank to keep existing' : 'Enter pre-shared key'}
+                  placeholder={initial?.auth.pskRef?.isSet ? t('ipsec.form.pskKeep') : t('ipsec.form.pskPlaceholder')}
                   required={!initial?.auth.pskRef?.isSet}
                   value={psk}
                   error={errors.get('auth/pskRef')}
@@ -1294,8 +1288,8 @@ function IPsecModal({
 
               {localType === 'cert' && (
                 <Select
-                  label="Local certificate"
-                  description="Managed PKI certificate presented by this appliance."
+                  label={t('ipsec.form.localCert')}
+                  description={t('ipsec.form.localCertHelp')}
                   required
                   searchable
                   allowDeselect={false}
@@ -1308,8 +1302,8 @@ function IPsecModal({
 
               {remoteType === 'cert' && (
                 <Select
-                  label="Trusted CA"
-                  description="CA certificate used to verify the remote peer."
+                  label={t('ipsec.form.ca')}
+                  description={t('ipsec.form.caHelp')}
                   required
                   searchable
                   allowDeselect={false}
@@ -1323,9 +1317,9 @@ function IPsecModal({
               {remoteType === 'eap-mschapv2' && (
                 <Stack gap="xs">
                   <Group justify="space-between" align="center">
-                    <Text size="sm" fw={500}>EAP-MSCHAPv2 users</Text>
+                    <Text size="sm" fw={500}>{t('ipsec.form.eap.users')}</Text>
                     <Button size="xs" variant="default" onClick={addEapUser}>
-                      Add EAP user
+                      {t('ipsec.form.eap.add')}
                     </Button>
                   </Group>
                   {errors.get('auth/eapUsers') && (
@@ -1334,9 +1328,9 @@ function IPsecModal({
                   {eapUsers.map((user, idx) => (
                     <Group key={user.key} align="flex-end" wrap="nowrap">
                       <TextInput
-                        label={idx === 0 ? 'Username' : undefined}
-                        aria-label={`EAP username ${idx + 1}`}
-                        placeholder="alice"
+                        label={idx === 0 ? t('ipsec.form.eap.username') : undefined}
+                        aria-label={t('ipsec.form.eap.usernameN', { n: idx + 1 })}
+                        placeholder={t('ipsec.form.eap.usernamePlaceholder')}
                         style={{ flex: 1 }}
                         value={user.username}
                         onChange={(e) => {
@@ -1345,12 +1339,12 @@ function IPsecModal({
                         }}
                       />
                       <PasswordInput
-                        label={idx === 0 ? 'Password' : undefined}
-                        aria-label={`EAP password ${idx + 1}`}
+                        label={idx === 0 ? t('ipsec.form.eap.password') : undefined}
+                        aria-label={t('ipsec.form.eap.passwordN', { n: idx + 1 })}
                         placeholder={
                           user.existing?.username === user.username.trim() && user.existing?.passwordRef?.isSet
-                            ? 'Leave blank to keep'
-                            : 'Password'
+                            ? t('ipsec.form.eap.passwordKeep')
+                            : t('ipsec.form.eap.password')
                         }
                         style={{ flex: 1 }}
                         value={user.password}
@@ -1363,10 +1357,10 @@ function IPsecModal({
                         size="xs"
                         variant="light"
                         color="red"
-                        aria-label={`Remove EAP user ${idx + 1}`}
+                        aria-label={t('ipsec.form.eap.removeN', { n: idx + 1 })}
                         onClick={() => setEapUsers((prev) => prev.filter((row) => row.key !== user.key))}
                       >
-                        Remove
+                        {t('common.remove')}
                       </Button>
                     </Group>
                   ))}
@@ -1375,9 +1369,9 @@ function IPsecModal({
 
               <Group grow align="flex-start">
                 <Textarea
-                  label="IKE proposals (optional)"
-                  description="Leave empty for strongSwan modern IKEv2 defaults."
-                  placeholder="aes256gcm16-prfsha384-ecp384"
+                  label={t('ipsec.form.proposals')}
+                  description={t('ipsec.form.proposalsHelp')}
+                  placeholder={t('ipsec.form.proposalsPlaceholder')}
                   classNames={{ input: 'mono-input' }}
                   autosize
                   minRows={1}
@@ -1387,9 +1381,9 @@ function IPsecModal({
                   onChange={(e) => setProposals(e.currentTarget.value)}
                 />
                 <Textarea
-                  label="ESP proposals (optional)"
-                  description="Leave empty for strongSwan modern ESP defaults."
-                  placeholder="aes256gcm16-ecp384"
+                  label={t('ipsec.form.espProposals')}
+                  description={t('ipsec.form.espProposalsHelp')}
+                  placeholder={t('ipsec.form.espProposalsPlaceholder')}
                   classNames={{ input: 'mono-input' }}
                   autosize
                   minRows={1}
@@ -1402,8 +1396,8 @@ function IPsecModal({
 
               <Group grow align="flex-start">
                 <NumberInput
-                  label="DPD delay (seconds)"
-                  description="Dead Peer Detection interval (0 disables DPD)."
+                  label={t('ipsec.form.dpd')}
+                  description={t('ipsec.form.dpdHelp')}
                   allowDecimal={false}
                   min={0}
                   max={3600}
@@ -1412,10 +1406,10 @@ function IPsecModal({
                   onChange={setDpdDelaySeconds}
                 />
                 <Select
-                  label="Start action"
+                  label={t('ipsec.form.startAction')}
                   allowDeselect={false}
                   disabled={mode === 'road-warrior'}
-                  data={(Object.entries(startActionLabels) as Array<[IPsecStartAction, string]>).map(([value, label]) => ({ value, label }))}
+                  data={startActions.map((value) => ({ value, label: t(`ipsec.startAction.${value}`) }))}
                   value={mode === 'road-warrior' ? 'none' : startAction}
                   error={errors.get('startAction')}
                   onChange={(val) => {
@@ -1426,12 +1420,12 @@ function IPsecModal({
 
               <Group gap="lg">
                 <Switch
-                  label="Enable NAT traversal (UDP 4500)"
+                  label={t('ipsec.form.natTraversal')}
                   checked={natTraversal}
                   onChange={(e) => setNatTraversal(e.currentTarget.checked)}
                 />
                 <Switch
-                  label="Enable connection"
+                  label={t('ipsec.form.enabled')}
                   checked={enabled}
                   onChange={(e) => setEnabled(e.currentTarget.checked)}
                 />
@@ -1440,10 +1434,10 @@ function IPsecModal({
           </Fieldset>
           <Group justify="flex-end" gap="xs">
             <Button variant="default" disabled={busy} onClick={onClose}>
-              {stale ? 'Close' : 'Cancel'}
+              {stale ? t('common.close') : t('common.cancel')}
             </Button>
             <Button type="submit" loading={busy} disabled={stale}>
-              {existing ? 'Save connection' : 'Add connection'}
+              {existing ? t('ipsec.form.save') : t('ipsec.add')}
             </Button>
           </Group>
         </Stack>

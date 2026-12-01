@@ -26,6 +26,7 @@ import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../a
 import { triggerDownload } from '../download';
 import { bytes } from '../format';
 import { encodeQr, qrSvgPath } from '../qr';
+import { t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type {
   SavedObject,
@@ -62,6 +63,9 @@ interface LoadedWireGuardConfig {
 const STATUS_POLL_MS = 15_000;
 const wgIfnamePattern = /^wg([0-9]|[1-9][0-9])$/;
 const ifaceFieldPattern = /^\/?(name|description|ifname|zone|listenPort|allowListenSegments|mtu|addresses|privateKeyRef)(?:\/|$)/;
+// Examples typed as is in any language.
+const ifnamePlaceholder = 'wg0';
+const peerEndpointPlaceholder = 'peer.example.com:51820';
 
 function parseList(raw: string): string[] {
   return raw
@@ -146,6 +150,10 @@ function interfaceToWrite(
     privateKeyRef: {},
     ...(peers.length > 0 ? { peers } : {}),
   };
+}
+
+function applianceEndpointPlaceholder(port: number): string {
+  return `vpn.example.com:${port}`;
 }
 
 function shortKey(key: string): string {
@@ -235,7 +243,7 @@ export function WireGuardScreen({
           setClientPrivateKeys((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => !removedKeys.has(k))));
         }
         setDeleteTarget(null);
-        handleSaved(`Deleted WireGuard interface "${iface.value.name}".`);
+        handleSaved(t('wireguard.notice.interfaceDeleted', { name: iface.value.name }));
       } else {
         const { iface, peer } = deleteTarget;
         const remaining = (iface.value.peers ?? [])
@@ -249,7 +257,7 @@ export function WireGuardScreen({
           return next;
         });
         setDeleteTarget(null);
-        handleSaved(`Removed peer "${peer.name}" from ${iface.value.ifname}.`);
+        handleSaved(t('wireguard.notice.peerRemoved', { name: peer.name, ifname: iface.value.ifname }));
       }
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
@@ -260,7 +268,7 @@ export function WireGuardScreen({
         setDeleteStale(true);
         void configResource.reload();
       }
-      setDeleteError(saveFailure(error, new Map(), deleteTarget.kind === 'interface' ? 'WireGuard interface' : 'WireGuard peer'));
+      setDeleteError(saveFailure(error, new Map(), deleteTarget.kind === 'interface' ? t('wireguard.what.interface') : t('wireguard.what.peer')));
     } finally {
       setDeleting(false);
     }
@@ -274,9 +282,9 @@ export function WireGuardScreen({
     <Stack gap="lg">
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Title order={2}>WireGuard</Title>
+          <Title order={2}>{t('wireguard.title')}</Title>
           <Text size="sm" c="dimmed">
-            Configure native WireGuard VPN interfaces, peers, and client profiles.
+            {t('wireguard.intro')}
           </Text>
         </div>
         <Group gap="xs">
@@ -286,11 +294,11 @@ export function WireGuardScreen({
             loading={(configResource.loading && configResource.data !== undefined) || (statusResource.loading && statusResource.data !== undefined)}
             onClick={reloadAll}
           >
-            Refresh
+            {t('common.refresh')}
           </Button>
           {canWrite && canReadConfig && (
             <Button size="sm" onClick={() => setIfaceEditor('new')}>
-              Add interface
+              {t('wireguard.addInterface')}
             </Button>
           )}
         </Group>
@@ -303,13 +311,13 @@ export function WireGuardScreen({
       )}
 
       {canReadStatus && statusResource.error && (
-        <Alert color="orange" role="alert" title="Live WireGuard status unavailable">
+        <Alert color="orange" role="alert" title={t('wireguard.statusUnavailable.title')}>
           {statusResource.error}
         </Alert>
       )}
 
       {canReadConfig ? (
-        <Loaded resource={configResource} what="WireGuard interfaces">
+        <Loaded resource={configResource} what={t('wireguard.what.interfaces')}>
           {(loaded) => {
             if (!loaded) return null;
             const { interfaces, zones, segments } = loaded;
@@ -321,10 +329,10 @@ export function WireGuardScreen({
 
             if (sorted.length === 0) {
               return (
-                <Alert role="status" title="No WireGuard interfaces configured">
+                <Alert role="status" title={t('wireguard.empty.title')}>
                   {canWrite
-                    ? 'Add a WireGuard interface to establish site-to-site or remote-access tunnels.'
-                    : 'No WireGuard interfaces are currently configured.'}
+                    ? t('wireguard.empty.canWrite')
+                    : t('wireguard.empty.readOnly')}
                 </Alert>
               );
             }
@@ -341,10 +349,10 @@ export function WireGuardScreen({
                   for (const lp of live?.peers ?? []) livePeersByKey.set(lp.publicKey, lp);
                   const onlineCount = peers.filter((p) => p.enabled && livePeersByKey.get(p.publicKey)?.online).length;
                   const listenScope = !allowListen
-                    ? 'Firewall rule disabled'
+                    ? t('wireguard.listen.firewallDisabled')
                     : wg.allowListenSegments && wg.allowListenSegments.length > 0
-                      ? `Allowed on ${wg.allowListenSegments.map((id) => segmentsById.get(id) ?? id).join(', ')}`
-                      : 'Allowed on uplinks';
+                      ? t('wireguard.listen.allowedOn', { segments: wg.allowListenSegments.map((id) => segmentsById.get(id) ?? id).join(', ') })
+                      : t('wireguard.listen.uplinks');
 
                   return (
                     <Card key={wg.id} withBorder padding="md">
@@ -355,35 +363,35 @@ export function WireGuardScreen({
                               <Title order={3} size="h4">{wg.name}</Title>
                               <Badge variant="outline" ff="monospace">{wg.ifname}</Badge>
                               <Badge color={wg.enabled ? 'green' : 'gray'} variant="light">
-                                {wg.enabled ? 'Enabled' : 'Disabled'}
+                                {wg.enabled ? t('common.enabled') : t('common.disabled')}
                               </Badge>
                               {wg.privateKeyRef.unresolved && (
-                                <Badge color="red" variant="filled">Key unresolved</Badge>
+                                <Badge color="red" variant="filled">{t('wireguard.keyUnresolved')}</Badge>
                               )}
                               {canReadStatus && wg.enabled && (
                                 <Badge color={onlineCount > 0 ? 'teal' : 'gray'} variant="light">
-                                  {onlineCount}/{peers.filter((p) => p.enabled).length} peers online
+                                  {t('wireguard.peersOnline', { online: onlineCount, total: peers.filter((p) => p.enabled).length })}
                                 </Badge>
                               )}
                             </Group>
                             {wg.description && <Text size="sm" c="dimmed">{wg.description}</Text>}
                             <Group gap="md" wrap="wrap">
                               <Text size="xs" c="dimmed">
-                                Zone: <Text span fw={500} c="var(--mantine-color-text)">{wg.zone ? (zonesById.get(wg.zone) ?? wg.zone) : 'Unassigned'}</Text>
+                                {t('wireguard.card.zone')} <Text span fw={500} c="var(--mantine-color-text)">{wg.zone ? (zonesById.get(wg.zone) ?? wg.zone) : t('wireguard.card.unassigned')}</Text>
                               </Text>
                               <Text size="xs" c="dimmed">
-                                Port: <Text span ff="monospace" c="var(--mantine-color-text)">UDP {wg.listenPort}</Text> ({listenScope})
+                                {t('wireguard.card.port')} <Text span ff="monospace" c="var(--mantine-color-text)">{t('wireguard.udpPort', { port: wg.listenPort })}</Text> ({listenScope})
                               </Text>
                               <Text size="xs" c="dimmed">
-                                MTU: <Text span className="tabular" c="var(--mantine-color-text)">{wg.mtu ?? 1420}</Text>
+                                {t('wireguard.card.mtu')} <Text span className="tabular" c="var(--mantine-color-text)">{wg.mtu ?? 1420}</Text>
                               </Text>
                               <Text size="xs" c="dimmed">
-                                Addresses: <Text span ff="monospace" c="var(--mantine-color-text)">{addresses.join(', ') || 'None'}</Text>
+                                {t('wireguard.card.addresses')} <Text span ff="monospace" c="var(--mantine-color-text)">{addresses.join(', ') || t('common.none')}</Text>
                               </Text>
                             </Group>
                             {wg.publicKey && (
                               <Group gap="xs" align="center">
-                                <Text size="xs" c="dimmed">Public key:</Text>
+                                <Text size="xs" c="dimmed">{t('wireguard.publicKeyLabel')}</Text>
                                 <Code fz="xs">{wg.publicKey}</Code>
                               </Group>
                             )}
@@ -394,50 +402,50 @@ export function WireGuardScreen({
                               <Button
                                 size="xs"
                                 variant="light"
-                                aria-label={`Add peer to ${wg.name}`}
+                                aria-label={t('wireguard.addPeerTo.aria', { name: wg.name })}
                                 onClick={() => setPeerEditor({ iface: saved })}
                               >
-                                Add peer
+                                {t('wireguard.addPeer')}
                               </Button>
                               <Button
                                 size="xs"
                                 variant="default"
-                                aria-label={`Edit interface ${wg.name}`}
+                                aria-label={t('wireguard.editInterface.aria', { name: wg.name })}
                                 onClick={() => setIfaceEditor(saved)}
                               >
-                                Edit
+                                {t('common.edit')}
                               </Button>
                               <Button
                                 size="xs"
                                 variant="light"
                                 color="red"
-                                aria-label={`Delete interface ${wg.name}`}
+                                aria-label={t('wireguard.deleteInterface.aria', { name: wg.name })}
                                 onClick={() => {
                                   setDeleteError('');
                                   setDeleteStale(false);
                                   setDeleteTarget({ kind: 'interface', iface: saved });
                                 }}
                               >
-                                Delete
+                                {t('common.delete')}
                               </Button>
                             </Group>
                           )}
                         </Group>
 
                         {peers.length === 0 ? (
-                          <Text size="sm" c="dimmed">No peers configured on this interface.</Text>
+                          <Text size="sm" c="dimmed">{t('wireguard.noPeers')}</Text>
                         ) : (
                           <ScrollArea>
                             <Table className="data-table" striped highlightOnHover>
                               <Table.Thead>
                                 <Table.Tr>
-                                  <Table.Th>Peer</Table.Th>
-                                  <Table.Th>Public key</Table.Th>
-                                  <Table.Th>Allowed IPs</Table.Th>
-                                  <Table.Th>Endpoint</Table.Th>
-                                  <Table.Th>PSK</Table.Th>
-                                  {canReadStatus && <Table.Th>Live status</Table.Th>}
-                                  {(canWrite || canControl) && <Table.Th>Actions</Table.Th>}
+                                  <Table.Th>{t('wireguard.col.peer')}</Table.Th>
+                                  <Table.Th>{t('wireguard.col.publicKey')}</Table.Th>
+                                  <Table.Th>{t('wireguard.col.allowedIps')}</Table.Th>
+                                  <Table.Th>{t('wireguard.col.endpoint')}</Table.Th>
+                                  <Table.Th>{t('wireguard.col.psk')}</Table.Th>
+                                  {canReadStatus && <Table.Th>{t('wireguard.col.liveStatus')}</Table.Th>}
+                                  {(canWrite || canControl) && <Table.Th>{t('wireguard.col.actions')}</Table.Th>}
                                 </Table.Tr>
                               </Table.Thead>
                               <Table.Tbody>
@@ -448,58 +456,58 @@ export function WireGuardScreen({
                                   const peerRouteAllowed = peer.routeAllowedIps ?? true;
                                   return (
                                     <Table.Tr key={peer.id}>
-                                      <Table.Td data-label="Peer">
+                                      <Table.Td data-label={t('wireguard.col.peer')}>
                                         <Group gap={6} wrap="nowrap">
                                           <Text size="sm" fw={500}>{peer.name}</Text>
                                           {!peer.enabled && (
-                                            <Badge size="xs" color="gray" variant="light">Disabled</Badge>
+                                            <Badge size="xs" color="gray" variant="light">{t('common.disabled')}</Badge>
                                           )}
                                         </Group>
                                         {peer.description && <Text size="xs" c="dimmed">{peer.description}</Text>}
                                       </Table.Td>
-                                      <Table.Td data-label="Public key">
+                                      <Table.Td data-label={t('wireguard.col.publicKey')}>
                                         <Text size="xs" ff="monospace" title={peer.publicKey}>
                                           {shortKey(peer.publicKey)}
                                         </Text>
                                       </Table.Td>
-                                      <Table.Td data-label="Allowed IPs">
-                                        <Text size="xs" ff="monospace">{peerAllowedIps.join(', ') || 'None'}</Text>
+                                      <Table.Td data-label={t('wireguard.col.allowedIps')}>
+                                        <Text size="xs" ff="monospace">{peerAllowedIps.join(', ') || t('common.none')}</Text>
                                         {!peerRouteAllowed && (
-                                          <Text size="xs" c="dimmed">Manual routes</Text>
+                                          <Text size="xs" c="dimmed">{t('wireguard.manualRoutes')}</Text>
                                         )}
                                       </Table.Td>
-                                      <Table.Td data-label="Endpoint">
+                                      <Table.Td data-label={t('wireguard.col.endpoint')}>
                                         {endpoint ? (
                                           <Text size="xs" ff="monospace">{endpoint}</Text>
                                         ) : (
-                                          <Text size="xs" c="dimmed">Dynamic</Text>
+                                          <Text size="xs" c="dimmed">{t('wireguard.dynamic')}</Text>
                                         )}
                                       </Table.Td>
-                                      <Table.Td data-label="PSK">
+                                      <Table.Td data-label={t('wireguard.col.psk')}>
                                         {peer.presharedKeyRef?.unresolved ? (
-                                          <Badge size="xs" color="red" variant="filled">Unresolved</Badge>
+                                          <Badge size="xs" color="red" variant="filled">{t('wireguard.psk.unresolved')}</Badge>
                                         ) : peer.presharedKeyRef?.isSet ? (
-                                          <Badge size="xs" color="blue" variant="light">Set</Badge>
+                                          <Badge size="xs" color="blue" variant="light">{t('wireguard.psk.set')}</Badge>
                                         ) : (
-                                          <Text size="xs" c="dimmed">None</Text>
+                                          <Text size="xs" c="dimmed">{t('common.none')}</Text>
                                         )}
                                       </Table.Td>
                                       {canReadStatus && (
-                                        <Table.Td data-label="Live status">
+                                        <Table.Td data-label={t('wireguard.col.liveStatus')}>
                                           {!wg.enabled || !peer.enabled ? (
-                                            <Badge size="xs" color="gray" variant="light">Disabled</Badge>
+                                            <Badge size="xs" color="gray" variant="light">{t('common.disabled')}</Badge>
                                           ) : !statusResource.data ? (
                                             <Text size="xs" c="dimmed">
-                                              {statusResource.error ? 'Status unavailable' : 'Loading…'}
+                                              {statusResource.error ? t('wireguard.live.unavailable') : t('wireguard.live.loading')}
                                             </Text>
                                           ) : livePeer && livePeer.applied !== false ? (
                                             <Stack gap={2}>
                                               <Group gap={6} wrap="nowrap">
                                                 <Badge size="xs" color={livePeer.online ? 'green' : 'gray'} variant="light">
-                                                  {livePeer.online ? 'Online' : 'Idle'}
+                                                  {livePeer.online ? t('wireguard.live.online') : t('wireguard.live.idle')}
                                                 </Badge>
                                                 {statusResource.error && (
-                                                  <Badge size="xs" color="orange" variant="outline">Stale</Badge>
+                                                  <Badge size="xs" color="orange" variant="outline">{t('wireguard.live.stale')}</Badge>
                                                 )}
                                                 <Text size="xs" className="tabular" c="dimmed">
                                                   ↓ {bytes(livePeer.rxBytes)} · ↑ {bytes(livePeer.txBytes)}
@@ -507,31 +515,31 @@ export function WireGuardScreen({
                                               </Group>
                                               <Text size="xs" c="dimmed">
                                                 {livePeer.latestHandshakeAt
-                                                  ? `Handshake ${formatTimestamp(livePeer.latestHandshakeAt, timeZone)}`
-                                                  : 'No handshake yet'}
+                                                  ? t('wireguard.live.handshake', { time: formatTimestamp(livePeer.latestHandshakeAt, timeZone) })
+                                                  : t('wireguard.live.noHandshake')}
                                               </Text>
                                             </Stack>
                                           ) : (
                                             <Group gap={6} wrap="nowrap">
-                                              <Text size="xs" c="dimmed">Not applied</Text>
+                                              <Text size="xs" c="dimmed">{t('wireguard.live.notApplied')}</Text>
                                               {statusResource.error && (
-                                                <Badge size="xs" color="orange" variant="outline">Stale</Badge>
+                                                <Badge size="xs" color="orange" variant="outline">{t('wireguard.live.stale')}</Badge>
                                               )}
                                             </Group>
                                           )}
                                         </Table.Td>
                                       )}
                                       {(canWrite || canControl) && (
-                                        <Table.Td data-label="Actions">
+                                        <Table.Td data-label={t('wireguard.col.actions')}>
                                           <Group gap="xs" wrap="nowrap">
                                             {canControl && (
                                               <Button
                                                 size="xs"
                                                 variant="light"
-                                                aria-label={`Export config for peer ${peer.name}`}
+                                                aria-label={t('wireguard.export.aria', { name: peer.name })}
                                                 onClick={() => setExportTarget({ iface: wg, peer })}
                                               >
-                                                Config / QR
+                                                {t('wireguard.export.button')}
                                               </Button>
                                             )}
                                             {canWrite && (
@@ -539,23 +547,23 @@ export function WireGuardScreen({
                                                 <Button
                                                   size="xs"
                                                   variant="default"
-                                                  aria-label={`Edit peer ${peer.name}`}
+                                                  aria-label={t('wireguard.editPeer.aria', { name: peer.name })}
                                                   onClick={() => setPeerEditor({ iface: saved, peer })}
                                                 >
-                                                  Edit
+                                                  {t('common.edit')}
                                                 </Button>
                                                 <Button
                                                   size="xs"
                                                   variant="light"
                                                   color="red"
-                                                  aria-label={`Delete peer ${peer.name}`}
+                                                  aria-label={t('wireguard.deletePeer.aria', { name: peer.name })}
                                                   onClick={() => {
                                                     setDeleteError('');
                                                     setDeleteStale(false);
                                                     setDeleteTarget({ kind: 'peer', iface: saved, peer });
                                                   }}
                                                 >
-                                                  Delete
+                                                  {t('common.delete')}
                                                 </Button>
                                               </>
                                             )}
@@ -578,11 +586,11 @@ export function WireGuardScreen({
           }}
         </Loaded>
       ) : (
-        <Loaded resource={statusResource} what="WireGuard status">
+        <Loaded resource={statusResource} what={t('wireguard.what.status')}>
           {(status) => {
             const items = (status?.items ?? []).filter((item) => item.active !== false);
             if (items.length === 0) {
-              return <Alert role="status" title="No active WireGuard interfaces">No WireGuard interfaces are currently active.</Alert>;
+              return <Alert role="status" title={t('wireguard.noActive.title')}>{t('wireguard.noActive.body')}</Alert>;
             }
             return (
               <Stack gap="md">
@@ -593,41 +601,41 @@ export function WireGuardScreen({
                       <Stack gap="sm">
                         <Group gap="xs">
                           <Title order={3} size="h4" ff="monospace">{wg.ifname}</Title>
-                          <Text size="xs" c="dimmed">UDP {wg.listenPort}</Text>
+                          <Text size="xs" c="dimmed">{t('wireguard.udpPort', { port: wg.listenPort })}</Text>
                           <Badge size="xs" color="teal" variant="light">
-                            {activePeers.filter((p) => p.online).length}/{activePeers.length} online
+                            {t('wireguard.onlineOf', { online: activePeers.filter((p) => p.online).length, total: activePeers.length })}
                           </Badge>
                         </Group>
                         {activePeers.length === 0 ? (
-                          <Text size="xs" c="dimmed">0 active peers</Text>
+                          <Text size="xs" c="dimmed">{t('wireguard.noActivePeers')}</Text>
                         ) : (
                           <ScrollArea>
                             <Table className="data-table" striped highlightOnHover>
                               <Table.Thead>
                                 <Table.Tr>
-                                  <Table.Th>Peer</Table.Th>
-                                  <Table.Th>Endpoint</Table.Th>
-                                  <Table.Th>Live status</Table.Th>
+                                  <Table.Th>{t('wireguard.col.peer')}</Table.Th>
+                                  <Table.Th>{t('wireguard.col.endpoint')}</Table.Th>
+                                  <Table.Th>{t('wireguard.col.liveStatus')}</Table.Th>
                                 </Table.Tr>
                               </Table.Thead>
                               <Table.Tbody>
                                 {activePeers.map((peer) => (
                                   <Table.Tr key={peer.publicKey}>
-                                    <Table.Td data-label="Peer">
+                                    <Table.Td data-label={t('wireguard.col.peer')}>
                                       <Text size="sm" fw={500}>{peer.name || shortKey(peer.publicKey)}</Text>
                                     </Table.Td>
-                                    <Table.Td data-label="Endpoint">
+                                    <Table.Td data-label={t('wireguard.col.endpoint')}>
                                       {peer.endpoint ? (
                                         <Text size="xs" ff="monospace">{peer.endpoint}</Text>
                                       ) : (
-                                        <Text size="xs" c="dimmed">Dynamic</Text>
+                                        <Text size="xs" c="dimmed">{t('wireguard.dynamic')}</Text>
                                       )}
                                     </Table.Td>
-                                    <Table.Td data-label="Live status">
+                                    <Table.Td data-label={t('wireguard.col.liveStatus')}>
                                       <Stack gap={2}>
                                         <Group gap={6} wrap="nowrap">
                                           <Badge size="xs" color={peer.online ? 'green' : 'gray'} variant="light">
-                                            {peer.online ? 'Online' : 'Idle'}
+                                            {peer.online ? t('wireguard.live.online') : t('wireguard.live.idle')}
                                           </Badge>
                                           <Text size="xs" className="tabular" c="dimmed">
                                             ↓ {bytes(peer.rxBytes)} · ↑ {bytes(peer.txBytes)}
@@ -635,8 +643,8 @@ export function WireGuardScreen({
                                         </Group>
                                         <Text size="xs" c="dimmed">
                                           {peer.latestHandshakeAt
-                                            ? `Handshake ${formatTimestamp(peer.latestHandshakeAt, timeZone)}`
-                                            : 'No handshake yet'}
+                                            ? t('wireguard.live.handshake', { time: formatTimestamp(peer.latestHandshakeAt, timeZone) })
+                                            : t('wireguard.live.noHandshake')}
                                         </Text>
                                       </Stack>
                                     </Table.Td>
@@ -668,7 +676,7 @@ export function WireGuardScreen({
           onClose={() => setIfaceEditor(undefined)}
           onSaved={(saved) => {
             setIfaceEditor(undefined);
-            handleSaved(`Saved WireGuard interface "${saved.value.name}" (${saved.value.ifname}).`);
+            handleSaved(t('wireguard.notice.interfaceSaved', { name: saved.value.name, ifname: saved.value.ifname }));
           }}
           onConflict={() => void configResource.reload()}
           onSessionLost={onSessionLost}
@@ -687,7 +695,7 @@ export function WireGuardScreen({
               setClientPrivateKeys((prev) => ({ ...prev, [peerPublicKey]: generatedClientPrivateKey }));
             }
             setPeerEditor(null);
-            handleSaved(`Saved peer "${peerName}" on ${saved.value.ifname}.`);
+            handleSaved(t('wireguard.notice.peerSaved', { name: peerName, ifname: saved.value.ifname }));
           }}
           onConflict={() => void configResource.reload()}
           onSessionLost={onSessionLost}
@@ -708,33 +716,33 @@ export function WireGuardScreen({
       <Modal
         opened={deleteTarget !== null}
         onClose={() => { if (!deleting) setDeleteTarget(null); }}
-        title={deleteTarget?.kind === 'peer' ? 'Delete WireGuard peer' : 'Delete WireGuard interface'}
+        title={deleteTarget?.kind === 'peer' ? t('wireguard.delete.peerTitle') : t('wireguard.delete.interfaceTitle')}
         centered
         lockScroll={false}
-        closeButtonProps={{ 'aria-label': 'Close', disabled: deleting }}
+        closeButtonProps={{ 'aria-label': t('common.close'), disabled: deleting }}
       >
         <Stack>
           {deleteError && (
-            <Alert color="red" role="alert" title={deleteTarget?.kind === 'peer' ? 'Could not delete peer' : 'Could not delete interface'}>
+            <Alert color="red" role="alert" title={deleteTarget?.kind === 'peer' ? t('wireguard.delete.peerFailed') : t('wireguard.delete.interfaceFailed')}>
               {deleteError}
             </Alert>
           )}
           {deleteTarget?.kind === 'interface' && (
             <Text size="sm">
-              Delete WireGuard interface <strong>{deleteTarget.iface.value.name}</strong> ({deleteTarget.iface.value.ifname}) and all of its peers?
-              Changes take effect after applying configuration.
+              {t('wireguard.delete.interface.lead')}<strong>{deleteTarget.iface.value.name}</strong>
+              {t('wireguard.delete.interface.tail', { ifname: deleteTarget.iface.value.ifname })}
             </Text>
           )}
           {deleteTarget?.kind === 'peer' && (
             <Text size="sm">
-              Remove peer <strong>{deleteTarget.peer.name}</strong> from <strong>{deleteTarget.iface.value.ifname}</strong>?
+              {t('wireguard.delete.peer.lead')}<strong>{deleteTarget.peer.name}</strong>{t('wireguard.delete.peer.middle')}<strong>{deleteTarget.iface.value.ifname}</strong>{t('wireguard.delete.peer.tail')}
             </Text>
           )}
           <Group justify="flex-end" gap="xs">
             <Button variant="default" disabled={deleting} onClick={() => setDeleteTarget(null)}>
-              {deleteStale ? 'Close' : 'Cancel'}
+              {deleteStale ? t('common.close') : t('common.cancel')}
             </Button>
-            <Button color="red" loading={deleting} disabled={deleteStale} onClick={() => void confirmDelete()}>Delete</Button>
+            <Button color="red" loading={deleting} disabled={deleteStale} onClick={() => void confirmDelete()}>{t('common.delete')}</Button>
           </Group>
         </Stack>
       </Modal>
@@ -793,7 +801,7 @@ function InterfaceModal({
 
   const zoneData = sortedZones.map((z) => ({ value: z.id, label: z.name }));
   if (zone && !zoneData.some((item) => item.value === zone)) {
-    zoneData.unshift({ value: zone, label: `${zone} (missing zone)` });
+    zoneData.unshift({ value: zone, label: t('wireguard.zone.missing', { zone }) });
   }
   const segmentData = sortedSegments.map((s) => ({ value: s.id, label: s.name }));
 
@@ -823,22 +831,22 @@ function InterfaceModal({
     const trimmedKey = privateKey.trim();
 
     const local = new Map<string, string>();
-    if (!trimmedName) local.set('name', 'Enter a name for this WireGuard interface.');
-    if (!wgIfnamePattern.test(trimmedIfname)) local.set('ifname', 'Interface name must be wg0 through wg99.');
-    if (enabled && !zone) local.set('zone', 'Select a firewall zone for an enabled interface.');
+    if (!trimmedName) local.set('name', t('wireguard.iface.error.name'));
+    if (!wgIfnamePattern.test(trimmedIfname)) local.set('ifname', t('wireguard.iface.error.ifname'));
+    if (enabled && !zone) local.set('zone', t('wireguard.iface.error.zone'));
     if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
-      local.set('listenPort', 'Listen port must be between 1 and 65535.');
+      local.set('listenPort', t('wireguard.iface.error.listenPort'));
     }
     if (mtuNum !== undefined && (!Number.isInteger(mtuNum) || mtuNum < 1280 || mtuNum > 1500)) {
-      local.set('mtu', 'MTU must be between 1280 and 1500.');
+      local.set('mtu', t('wireguard.iface.error.mtu'));
     }
     if (enabled && addresses.length === 0) {
-      local.set('addresses', 'Enter at least one CIDR address (for example 10.200.0.1/24).');
+      local.set('addresses', t('wireguard.iface.error.addressesRequired'));
     } else if (addresses.some((addr) => !addr.includes('/'))) {
-      local.set('addresses', 'Each address must be in CIDR notation (for example 10.200.0.1/24).');
+      local.set('addresses', t('wireguard.iface.error.addressesCidr'));
     }
     if (!existing && !trimmedKey) {
-      local.set('privateKeyRef', 'Generate or enter a WireGuard private key.');
+      local.set('privateKeyRef', t('wireguard.iface.error.privateKey'));
     }
 
     if (local.size > 0) {
@@ -882,7 +890,7 @@ function InterfaceModal({
       }
       const fields = fieldErrors(error, ifaceFieldPattern);
       setErrors(fields);
-      setFailure(saveFailure(error, fields, 'WireGuard interface'));
+      setFailure(saveFailure(error, fields, t('wireguard.what.interface')));
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -893,28 +901,28 @@ function InterfaceModal({
     <Modal
       opened
       onClose={() => { if (!busy && !generatingKey) onClose(); }}
-      title={existing ? `Edit WireGuard interface (${existing.value.ifname})` : 'Add WireGuard interface'}
+      title={existing ? t('wireguard.iface.editTitle', { ifname: existing.value.ifname }) : t('wireguard.iface.addTitle')}
       size="lg"
       centered
       lockScroll={false}
-      closeButtonProps={{ 'aria-label': 'Close', disabled: busy || generatingKey }}
+      closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy || generatingKey }}
     >
       <form onSubmit={(event) => void submit(event)} noValidate>
         <Fieldset disabled={busy || generatingKey || stale} variant="unstyled">
           <Stack gap="sm">
-            {failure && <Alert color="red" role="alert" title="Could not save interface">{failure}</Alert>}
+            {failure && <Alert color="red" role="alert" title={t('wireguard.iface.saveFailed')}>{failure}</Alert>}
             <Group grow align="flex-start">
               <TextInput
-                label="Name"
-                placeholder="Remote Access VPN"
+                label={t('common.name')}
+                placeholder={t('wireguard.iface.namePlaceholder')}
                 value={name}
                 onChange={(event) => setName(event.currentTarget.value)}
                 error={errors.get('name')}
                 required
               />
               <TextInput
-                label="Interface name"
-                placeholder="wg0"
+                label={t('wireguard.iface.ifname')}
+                placeholder={ifnamePlaceholder}
                 value={ifname}
                 onChange={(event) => setIfname(event.currentTarget.value)}
                 error={errors.get('ifname')}
@@ -922,15 +930,15 @@ function InterfaceModal({
               />
             </Group>
             <TextInput
-              label="Description"
-              placeholder="Optional description"
+              label={t('common.description')}
+              placeholder={t('wireguard.iface.descriptionPlaceholder')}
               value={description}
               onChange={(event) => setDescription(event.currentTarget.value)}
               error={errors.get('description')}
             />
             <Group grow align="flex-start">
               <Select
-                label="Firewall zone"
+                label={t('wireguard.iface.zone')}
                 data={zoneData}
                 value={zone}
                 onChange={setZone}
@@ -939,7 +947,7 @@ function InterfaceModal({
                 required={enabled}
               />
               <NumberInput
-                label="Listen port"
+                label={t('wireguard.iface.listenPort')}
                 min={1}
                 max={65535}
                 allowDecimal={false}
@@ -949,7 +957,7 @@ function InterfaceModal({
                 required
               />
               <NumberInput
-                label="MTU"
+                label={t('wireguard.iface.mtu')}
                 min={1280}
                 max={1500}
                 allowDecimal={false}
@@ -959,8 +967,8 @@ function InterfaceModal({
               />
             </Group>
             <Textarea
-              label="Tunnel addresses (CIDR)"
-              description="One IPv4 or IPv6 CIDR per line (for example 10.200.0.1/24)."
+              label={t('wireguard.iface.addresses')}
+              description={t('wireguard.iface.addressesHelp')}
               autosize
               minRows={2}
               value={addressesText}
@@ -972,8 +980,8 @@ function InterfaceModal({
               <Group justify="space-between" align="flex-end" wrap="nowrap">
                 <PasswordInput
                   style={{ flex: 1 }}
-                  label={existing ? 'Private key (leave blank to keep current)' : 'Private key'}
-                  placeholder={existing ? 'Stored securely on appliance' : 'Base64 32-byte X25519 key'}
+                  label={existing ? t('wireguard.iface.privateKeyKeep') : t('wireguard.iface.privateKey')}
+                  placeholder={existing ? t('wireguard.iface.privateKeyStored') : t('wireguard.iface.privateKeyPlaceholder')}
                   value={privateKey}
                   onChange={(event) => {
                     const next = event.currentTarget.value;
@@ -989,25 +997,25 @@ function InterfaceModal({
                     loading={generatingKey}
                     onClick={() => void generateKey()}
                   >
-                    Generate keypair
+                    {t('wireguard.iface.generateKeypair')}
                   </Button>
                 )}
               </Group>
               {derivedPublicKey && (
                 <Text size="xs" c="dimmed">
-                  Public key: <Code fz="xs">{derivedPublicKey}</Code>
+                  {t('wireguard.publicKeyLabel')} <Code fz="xs">{derivedPublicKey}</Code>
                 </Text>
               )}
             </Stack>
             <Switch
-              label="Allow listen port in firewall input chain"
+              label={t('wireguard.iface.allowListen')}
               checked={allowListenPort}
               onChange={(event) => setAllowListenPort(event.currentTarget.checked)}
             />
             {allowListenPort && (
               <MultiSelect
-                label="Allow listen port on segments (optional)"
-                description="Leave empty to allow incoming WireGuard UDP traffic on all uplinks."
+                label={t('wireguard.iface.allowSegments')}
+                description={t('wireguard.iface.allowSegmentsHelp')}
                 data={segmentData}
                 value={allowListenSegments}
                 onChange={setAllowListenSegments}
@@ -1016,7 +1024,7 @@ function InterfaceModal({
               />
             )}
             <Switch
-              label="Enabled"
+              label={t('common.enabled')}
               checked={enabled}
               onChange={(event) => setEnabled(event.currentTarget.checked)}
             />
@@ -1024,10 +1032,10 @@ function InterfaceModal({
         </Fieldset>
         <Group justify="flex-end" gap="xs" mt="md">
           <Button variant="default" disabled={busy || generatingKey} onClick={onClose}>
-            {stale ? 'Close' : 'Cancel'}
+            {stale ? t('common.close') : t('common.cancel')}
           </Button>
           <Button type="submit" loading={busy} disabled={generatingKey || stale}>
-            {existing ? 'Save interface' : 'Add interface'}
+            {existing ? t('wireguard.iface.save') : t('wireguard.addInterface')}
           </Button>
         </Group>
       </form>
@@ -1110,18 +1118,18 @@ function PeerModal({
     const trimmedPsk = pskValue.trim();
 
     const local = new Map<string, string>();
-    if (!trimmedName) local.set('name', 'Enter a peer name.');
-    if (!trimmedPub) local.set('publicKey', 'Enter or generate a peer public key.');
+    if (!trimmedName) local.set('name', t('wireguard.peer.error.name'));
+    if (!trimmedPub) local.set('publicKey', t('wireguard.peer.error.publicKey'));
     if (enabled && allowedIps.length === 0) {
-      local.set('allowedIps', 'Enter at least one Allowed IP prefix in CIDR notation.');
+      local.set('allowedIps', t('wireguard.peer.error.allowedIpsRequired'));
     } else if (allowedIps.some((cidr) => !cidr.includes('/'))) {
-      local.set('allowedIps', 'Each Allowed IP must be in CIDR notation.');
+      local.set('allowedIps', t('wireguard.peer.error.allowedIpsCidr'));
     }
     if (keepaliveNum !== undefined && (!Number.isInteger(keepaliveNum) || keepaliveNum < 0 || keepaliveNum > 65535)) {
-      local.set('persistentKeepalive', 'Persistent keepalive must be between 0 and 65535 seconds.');
+      local.set('persistentKeepalive', t('wireguard.peer.error.keepalive'));
     }
     if (pskMode === 'set' && !trimmedPsk) {
-      local.set('presharedKeyRef', 'Enter a preshared key or choose None.');
+      local.set('presharedKeyRef', t('wireguard.peer.error.psk'));
     }
 
     if (local.size > 0) {
@@ -1170,7 +1178,7 @@ function PeerModal({
       }
       const fields = fieldErrors(error, /^\/?(?:peers\/\d+\/)?(name|description|publicKey|presharedKeyRef|allowedIps|endpoint|persistentKeepalive)(?:\/|$)/);
       setErrors(fields);
-      setFailure(saveFailure(error, fields, 'WireGuard peer'));
+      setFailure(saveFailure(error, fields, t('wireguard.what.peer')));
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -1181,28 +1189,28 @@ function PeerModal({
     <Modal
       opened
       onClose={() => { if (!busy && !generating) onClose(); }}
-      title={existing ? `Edit peer on ${iface.value.ifname}` : `Add peer to ${iface.value.ifname}`}
+      title={existing ? t('wireguard.peer.editTitle', { ifname: iface.value.ifname }) : t('wireguard.peer.addTitle', { ifname: iface.value.ifname })}
       size="lg"
       centered
       lockScroll={false}
-      closeButtonProps={{ 'aria-label': 'Close', disabled: busy || generating }}
+      closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy || generating }}
     >
       <form onSubmit={(event) => void submit(event)} noValidate>
         <Fieldset disabled={busy || generating || stale} variant="unstyled">
           <Stack gap="sm">
-            {failure && <Alert color="red" role="alert" title="Could not save peer">{failure}</Alert>}
+            {failure && <Alert color="red" role="alert" title={t('wireguard.peer.saveFailed')}>{failure}</Alert>}
             <Group grow align="flex-start">
               <TextInput
-                label="Peer name"
-                placeholder="Laptop"
+                label={t('wireguard.peer.name')}
+                placeholder={t('wireguard.peer.namePlaceholder')}
                 value={name}
                 onChange={(event) => setName(event.currentTarget.value)}
                 error={errors.get('name')}
                 required
               />
               <TextInput
-                label="Description"
-                placeholder="Optional note"
+                label={t('common.description')}
+                placeholder={t('wireguard.peer.descriptionPlaceholder')}
                 value={description}
                 onChange={(event) => setDescription(event.currentTarget.value)}
                 error={errors.get('description')}
@@ -1211,8 +1219,8 @@ function PeerModal({
             <Group justify="space-between" align="flex-end" wrap="nowrap">
               <TextInput
                 style={{ flex: 1 }}
-                label="Peer public key"
-                placeholder="Base64 32-byte X25519 public key"
+                label={t('wireguard.peer.publicKey')}
+                placeholder={t('wireguard.peer.publicKeyPlaceholder')}
                 value={publicKey}
                 onChange={(event) => {
                   setPublicKey(event.currentTarget.value);
@@ -1223,18 +1231,18 @@ function PeerModal({
               />
               {canControl && (
                 <Button variant="light" loading={generating} onClick={() => void generateClientKeys()}>
-                  Generate client keys
+                  {t('wireguard.peer.generateClientKeys')}
                 </Button>
               )}
             </Group>
             {generatedPrivateKey && (
-              <Alert color="blue" role="status" title="Client private key kept in browser memory">
-                The generated client private key will not be sent to the appliance. After saving this peer, open Config / QR to download or scan the complete client configuration.
+              <Alert color="blue" role="status" title={t('wireguard.peer.browserKey.title')}>
+                {t('wireguard.peer.browserKey.body')}
               </Alert>
             )}
             <Textarea
-              label="Allowed IPs (CIDR)"
-              description="Tunnel address and any remote networks reachable through this peer (one per line)."
+              label={t('wireguard.peer.allowedIps')}
+              description={t('wireguard.peer.allowedIpsHelp')}
               autosize
               minRows={2}
               value={allowedIpsText}
@@ -1244,14 +1252,14 @@ function PeerModal({
             />
             <Group grow align="flex-start">
               <TextInput
-                label="Endpoint (optional)"
-                placeholder="peer.example.com:51820"
+                label={t('wireguard.peer.endpoint')}
+                placeholder={peerEndpointPlaceholder}
                 value={endpoint}
                 onChange={(event) => setEndpoint(event.currentTarget.value)}
                 error={errors.get('endpoint')}
               />
               <NumberInput
-                label="Persistent keepalive (seconds)"
+                label={t('wireguard.peer.keepalive')}
                 placeholder="25"
                 min={0}
                 max={65535}
@@ -1262,21 +1270,21 @@ function PeerModal({
               />
             </Group>
             <Select
-              label="Preshared key (PSK)"
+              label={t('wireguard.peer.psk')}
               data={[
                 ...(hasExistingPsk
-                  ? [{ value: 'keep', label: existing?.presharedKeyRef?.unresolved ? 'Keep existing preshared key (unresolved)' : 'Keep existing preshared key' }]
+                  ? [{ value: 'keep', label: existing?.presharedKeyRef?.unresolved ? t('wireguard.peer.psk.keepUnresolved') : t('wireguard.peer.psk.keep') }]
                   : []),
-                { value: 'set', label: hasExistingPsk ? 'Replace preshared key' : 'Set preshared key' },
-                { value: 'clear', label: 'None (no preshared key)' },
+                { value: 'set', label: hasExistingPsk ? t('wireguard.peer.psk.replace') : t('wireguard.peer.psk.set') },
+                { value: 'clear', label: t('wireguard.peer.psk.none') },
               ]}
               value={pskMode}
               onChange={(value) => setPskMode((value as 'keep' | 'set' | 'clear') || 'clear')}
             />
             {pskMode === 'set' && (
               <PasswordInput
-                label="Preshared key value"
-                placeholder="Base64 32-byte preshared key"
+                label={t('wireguard.peer.pskValue')}
+                placeholder={t('wireguard.peer.pskPlaceholder')}
                 value={pskValue}
                 onChange={(event) => setPskValue(event.currentTarget.value)}
                 error={errors.get('presharedKeyRef')}
@@ -1284,12 +1292,12 @@ function PeerModal({
               />
             )}
             <Switch
-              label="Automatically add routes for Allowed IPs"
+              label={t('wireguard.peer.routeAllowedIps')}
               checked={routeAllowedIps}
               onChange={(event) => setRouteAllowedIps(event.currentTarget.checked)}
             />
             <Switch
-              label="Enabled"
+              label={t('common.enabled')}
               checked={enabled}
               onChange={(event) => setEnabled(event.currentTarget.checked)}
             />
@@ -1297,10 +1305,10 @@ function PeerModal({
         </Fieldset>
         <Group justify="flex-end" gap="xs" mt="md">
           <Button variant="default" disabled={busy || generating} onClick={onClose}>
-            {stale ? 'Close' : 'Cancel'}
+            {stale ? t('common.close') : t('common.cancel')}
           </Button>
           <Button type="submit" loading={busy} disabled={generating || stale}>
-            {existing ? 'Save peer' : 'Add peer'}
+            {existing ? t('wireguard.peer.save') : t('wireguard.addPeer')}
           </Button>
         </Group>
       </form>
@@ -1351,9 +1359,9 @@ function PeerExportModal({
 
   const missingForQr = useMemo(() => {
     if (!finalConfig) return [];
-    const missing: string[] = [];
-    if (finalConfig.includes('<PRIVATE_KEY>')) missing.push('client private key');
-    if (finalConfig.includes('<ENDPOINT>')) missing.push('appliance endpoint');
+    const missing: Array<'privateKey' | 'endpoint'> = [];
+    if (finalConfig.includes('<PRIVATE_KEY>')) missing.push('privateKey');
+    if (finalConfig.includes('<ENDPOINT>')) missing.push('endpoint');
     return missing;
   }, [finalConfig]);
 
@@ -1401,14 +1409,14 @@ function PeerExportModal({
   async function handleCopy() {
     if (!finalConfig) return;
     if (!navigator.clipboard) {
-      setError('Clipboard access is unavailable in this browser.');
+      setError(t('wireguard.export.clipboardUnavailable'));
       return;
     }
     try {
       await navigator.clipboard.writeText(finalConfig);
       setCopied(true);
     } catch {
-      setError('Could not copy configuration to clipboard.');
+      setError(t('wireguard.export.copyFailed'));
     }
   }
 
@@ -1416,18 +1424,18 @@ function PeerExportModal({
     <Modal
       opened
       onClose={onClose}
-      title={`Client configuration — ${peer.name} (${iface.ifname})`}
+      title={t('wireguard.export.title', { peer: peer.name, ifname: iface.ifname })}
       size="lg"
       centered
       lockScroll={false}
-      closeButtonProps={{ 'aria-label': 'Close' }}
+      closeButtonProps={{ 'aria-label': t('common.close') }}
     >
       <Stack gap="sm">
-        {error && <Alert color="red" role="alert" title="Could not generate client config">{error}</Alert>}
+        {error && <Alert color="red" role="alert" title={t('wireguard.export.failed')}>{error}</Alert>}
         <Group grow align="flex-start">
           <TextInput
-            label="Appliance endpoint (optional)"
-            placeholder={`vpn.example.com:${iface.listenPort}`}
+            label={t('wireguard.export.endpoint')}
+            placeholder={applianceEndpointPlaceholder(iface.listenPort)}
             value={endpoint}
             onChange={(event) => {
               setEndpoint(event.currentTarget.value);
@@ -1435,7 +1443,7 @@ function PeerExportModal({
             }}
           />
           <TextInput
-            label="DNS servers (optional)"
+            label={t('wireguard.export.dns')}
             placeholder="10.200.0.1, 1.1.1.1"
             value={dnsText}
             onChange={(event) => {
@@ -1445,9 +1453,9 @@ function PeerExportModal({
           />
         </Group>
         <PasswordInput
-          label="Client private key (browser-only, optional)"
-          description="Replaces <PRIVATE_KEY> locally in your browser before download or QR rendering. Never sent to the appliance."
-          placeholder="Paste or keep freshly generated client private key"
+          label={t('wireguard.export.privateKey')}
+          description={t('wireguard.export.privateKeyHelp')}
+          placeholder={t('wireguard.export.privateKeyPlaceholder')}
           value={clientPrivateKey}
           onChange={(event) => {
             setClientPrivateKey(event.currentTarget.value);
@@ -1457,8 +1465,8 @@ function PeerExportModal({
         {hasPsk && (
           <Checkbox
             label={pskUnresolved
-              ? 'Include preshared key (unresolved after restore — re-enter peer PSK first)'
-              : 'Include preshared key (recorded in security audit log)'}
+              ? t('wireguard.export.includePskUnresolved')
+              : t('wireguard.export.includePsk')}
             disabled={pskUnresolved}
             checked={includePsk}
             onChange={(event) => {
@@ -1469,7 +1477,7 @@ function PeerExportModal({
         )}
         <Group justify="flex-end">
           <Button loading={loading} onClick={() => void generateConfig()}>
-            {generated ? 'Regenerate config' : 'Generate config'}
+            {generated ? t('wireguard.export.regenerate') : t('wireguard.export.generate')}
           </Button>
         </Group>
 
@@ -1478,13 +1486,15 @@ function PeerExportModal({
             <Code block fz="xs">{finalConfig}</Code>
             {missingForQr.length > 0 ? (
               <Text size="xs" c="dimmed">
-                Enter {missingForQr.join(' and ')} to render a scannable import QR code; you can still download or copy the template below.
+                {t('wireguard.export.missingHint', {
+                  missing: missingForQr.length > 1 ? t('wireguard.export.missing.both') : t(`wireguard.export.missing.${missingForQr[0]}`),
+                })}
               </Text>
             ) : qrSvg ? (
               <Group justify="center">
                 <svg
                   role="img"
-                  aria-label={`WireGuard QR code for ${peer.name}`}
+                  aria-label={t('wireguard.export.qrAria', { name: peer.name })}
                   width={220}
                   height={220}
                   viewBox={`0 0 ${qrSvg.viewBoxSize} ${qrSvg.viewBoxSize}`}
@@ -1496,19 +1506,19 @@ function PeerExportModal({
               </Group>
             ) : (
               <Text size="xs" c="dimmed">
-                Configuration is too large for a QR code; use Download .conf or Copy config instead.
+                {t('wireguard.export.tooLarge')}
               </Text>
             )}
             <Group justify="space-between">
               <Group gap="xs">
                 <Button size="sm" onClick={handleDownload}>
-                  {missingForQr.length > 0 ? 'Download template .conf' : 'Download .conf'}
+                  {missingForQr.length > 0 ? t('wireguard.export.downloadTemplate') : t('wireguard.export.download')}
                 </Button>
                 <Button size="sm" variant="default" onClick={() => void handleCopy()}>
-                  {copied ? 'Copied' : missingForQr.length > 0 ? 'Copy template' : 'Copy config'}
+                  {copied ? t('wireguard.export.copied') : missingForQr.length > 0 ? t('wireguard.export.copyTemplate') : t('wireguard.export.copy')}
                 </Button>
               </Group>
-              <Button size="sm" variant="default" onClick={onClose}>Done</Button>
+              <Button size="sm" variant="default" onClick={onClose}>{t('common.done')}</Button>
             </Group>
           </Stack>
         )}

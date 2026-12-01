@@ -1,6 +1,8 @@
 // Pure ISO/IEC 18004 QR Code encoder (Byte mode, Error Correction Level L, versions 1–20)
 // with zero external dependencies and strict-CSP-safe SVG path rendering.
 
+import { t } from './i18n';
+
 export interface QrMatrix {
   version: number;
   size: number;
@@ -298,7 +300,7 @@ export function encodeQr(text: string): QrMatrix {
     }
   }
   if (version === 0) {
-    throw new Error('Content is too long for QR code.');
+    throw new Error(t('qr.tooLong'));
   }
 
   const [ecLen, g1Count, g1Data, g2Count, g2Data] = LEVEL_L_SPECS[version - 1];
