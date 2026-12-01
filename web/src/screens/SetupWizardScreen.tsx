@@ -28,6 +28,7 @@ import {
 } from '../setup';
 import { formatTime, formatTimestamp, setTimeZone, timeZoneOptions, useTimeZone } from '../timezone';
 import type { Apply, LinkStatus, Session } from '../types';
+import { t } from '../i18n';
 import { useVisiblePoll } from '../useResource';
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -39,6 +40,13 @@ function Facts({ children }: { children: ReactNode }) {
 }
 
 const applyConfirmSeconds = 180;
+
+// Protocol names and example values, the same in every language.
+const DHCP = 'DHCP';
+const PPPOE = 'PPPoE';
+const DHCPV6 = 'DHCPv6';
+const SLAAC = 'SLAAC';
+const examples = { hostname: 'andaru-gw', mgmtIpv6: 'fd00:1::1/64', pppoeUser: 'user@isp.example', wanIpv6: '2001:db8::2/64', wanIpv6Gateway: '2001:db8::1' };
 const hostnamePattern = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
 interface SetupWizardScreenProps {
@@ -49,7 +57,7 @@ interface SetupWizardScreenProps {
 }
 
 function linkOptionLabel(link: LinkStatus): string {
-  const mac = link.linkAddress || 'no MAC';
+  const mac = link.linkAddress || t('setup.link.noMac');
   const ips = link.addresses.map((a) => `${a.address}/${a.prefixLength}`).join(', ');
   return `${link.name} (${mac}) · ${link.operState}${ips ? ` · ${ips}` : ''}`;
 }
@@ -170,7 +178,7 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
   const hostnameValid = normalizedHostname === '' || hostnamePattern.test(normalizedHostname);
   const mgmtOptions = links.map((l) => ({ value: l.linkAddress ?? '', label: linkOptionLabel(l) }));
   const wanOptions = [
-    { value: '', label: 'None yet (configure WAN later)' },
+    { value: '', label: t('setup.wan.interface.none') },
     ...links.filter((l) => (l.linkAddress ?? '') !== draft.mgmtMac).map((l) => ({ value: l.linkAddress ?? '', label: linkOptionLabel(l) })),
   ];
   const wanSupportsDelegation = Boolean(draft.wanMac) && draft.wanIpv6Mode === 'dhcp6';
@@ -188,7 +196,7 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
   const pppoePasswordError = draft.wanPppoePassword ? validatePppoePassword(draft.wanPppoePassword, false) : undefined;
   const pppoeVlanNum = /^[1-9]\d*$/.test(pppoeVlanRaw) ? Number(pppoeVlanRaw) : NaN;
   const pppoeVlanError = pppoeVlanRaw !== '' && !(pppoeVlanNum >= 1 && pppoeVlanNum <= 4094)
-    ? 'A VLAN ID is a whole number from 1 to 4094.'
+    ? t('setup.wan.pppoe.vlan.error')
     : undefined;
 
   const canAdvanceWan =
@@ -213,7 +221,7 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
         onComplete?.();
       } else {
         setPendingApply(null);
-        setApplyError(latest.reason || `Apply #${latest.id} ended in state "${latest.state}".`);
+        setApplyError(latest.reason || t('setup.apply.ended', { id: latest.id, state: latest.state }));
       }
     } catch {
       // Transient poll errors while network transitions are expected; keep showing confirmation controls.
@@ -250,7 +258,7 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
           onComplete?.();
           return;
         }
-        setApplyError(applied.reason || `Apply #${applied.id} did not enter confirmation (${applied.state}).`);
+        setApplyError(applied.reason || t('setup.apply.notAwaiting', { id: applied.id, state: applied.state }));
         return;
       }
       // Retain pendingApply immediately before attempting the hostname change so confirmation and
@@ -261,7 +269,7 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
           await api.setHostname(normalizedHostname);
           setInitialHostname(normalizedHostname);
         } catch (hostErr) {
-          setHostnameWarning(`Network applied, but hostname could not be updated: ${apiErrorMessage(hostErr)}`);
+          setHostnameWarning(t('setup.hostname.notUpdated', { error: apiErrorMessage(hostErr) }));
         }
       }
     } catch (error) {
@@ -293,67 +301,67 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
     <Stack className="details" gap="md">
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Title order={2}>Setup assistant</Title>
-          <Text c="dimmed">Guided initial configuration for hostname, time zone, management LAN, and WAN.</Text>
+          <Title order={2}>{t('setup.title')}</Title>
+          <Text c="dimmed">{t('setup.description')}</Text>
         </div>
         {onComplete && !pendingApply && (
-          <Button variant="subtle" onClick={onComplete}>Skip to dashboard</Button>
+          <Button variant="subtle" onClick={onComplete}>{t('setup.skip')}</Button>
         )}
       </Group>
 
       {hasExistingConfig && !pendingApply && !completed && (
-        <Alert color="yellow" role="status" title="Existing configuration detected">
-          This appliance already has saved network objects. Saving from the setup assistant adds new zones, links, and segments alongside them; review carefully before applying.
+        <Alert color="yellow" role="status" title={t('setup.existing.title')}>
+          {t('setup.existing.body')}
         </Alert>
       )}
 
       {loadError && (
-        <Alert color="red" role="alert" title="Could not read appliance hardware">
+        <Alert color="red" role="alert" title={t('setup.load.error')}>
           <Group justify="space-between" wrap="wrap">
             <Text size="sm">{loadError}</Text>
-            <Button size="xs" variant="default" onClick={() => void loadHostData()}>Retry</Button>
+            <Button size="xs" variant="default" onClick={() => void loadHostData()}>{t('setup.load.retry')}</Button>
           </Group>
         </Alert>
       )}
 
       {loadingHost ? (
-        <Loader aria-label="Loading appliance hardware" />
+        <Loader aria-label={t('setup.load.loading')} />
       ) : (
         <Paper withBorder p="lg">
           <Stepper active={step} onStepClick={(next) => { if (!applyBusy && !committedVersion && !pendingApply && next < step) setStep(next); }}>
-            <Stepper.Step label="System" description="Hostname & time zone">
+            <Stepper.Step label={t('setup.step.system')} description={t('setup.step.system.description')}>
               <Stack gap="md" mt="md">
                 <TextInput
-                  label="Appliance hostname"
-                  description="Single DNS label (lowercase letters, digits, hyphens)."
-                  placeholder="andaru-gw"
+                  label={t('setup.system.hostname')}
+                  description={t('setup.system.hostname.description')}
+                  placeholder={examples.hostname}
                   value={hostname}
-                  error={hostnameValid ? undefined : 'Use 1 to 63 lowercase letters, digits, or hyphens.'}
+                  error={hostnameValid ? undefined : t('setup.system.hostname.error')}
                   onChange={(e) => setHostname(e.currentTarget.value)}
                 />
                 <Select
-                  label="Display time zone"
-                  description="Used for timestamps across the web interface."
+                  label={t('setup.system.timeZone')}
+                  description={t('setup.system.timeZone.description')}
                   data={zoneChoices}
                   value={selectedZone}
                   searchable
                   allowDeselect={false}
                   onChange={(v) => { if (v) setSelectedZone(v); }}
                 />
-                <Text size="sm" c="dimmed" className="tabular">Preview: {formatTimestamp(previewAt, selectedZone)}</Text>
+                <Text size="sm" c="dimmed" className="tabular">{t('setup.system.timeZone.preview', { time: formatTimestamp(previewAt, selectedZone) })}</Text>
                 <Group justify="flex-end">
-                  <Button disabled={!hostnameValid} onClick={() => setStep(1)}>Next: Management LAN</Button>
+                  <Button disabled={!hostnameValid} onClick={() => setStep(1)}>{t('setup.next.management')}</Button>
                 </Group>
               </Stack>
             </Stepper.Step>
 
-            <Stepper.Step label="Management" description="LAN & services">
+            <Stepper.Step label={t('setup.step.management')} description={t('setup.step.management.description')}>
               <Stack gap="md" mt="md">
                 {links.length === 0 ? (
-                  <Alert color="yellow" role="status">No physical network interfaces with a MAC address were reported.</Alert>
+                  <Alert color="yellow" role="status">{t('setup.management.noLinks')}</Alert>
                 ) : (
                   <Select
-                    label="Management interface"
+                    label={t('setup.management.interface')}
                     data={mgmtOptions}
                     value={draft.mgmtMac}
                     allowDeselect={false}
@@ -370,25 +378,25 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
                 )}
 
                 <div>
-                  <Text size="sm" fw={500} mb={4}>IPv4 addressing</Text>
+                  <Text size="sm" fw={500} mb={4}>{t('setup.management.ipv4')}</Text>
                   <SegmentedControl
                     value={draft.mgmtIpv4Mode}
                     data={[
-                      { value: 'static', label: 'Static (recommended)' },
-                      { value: 'dhcp', label: 'DHCP client' },
+                      { value: 'static', label: t('setup.management.ipv4.static') },
+                      { value: 'dhcp', label: t('setup.management.ipv4.dhcp') },
                     ]}
                     onChange={(v) => updateDraft({ mgmtIpv4Mode: v as SetupNetworkDraft['mgmtIpv4Mode'] })}
                   />
                 </div>
 
                 {draft.mgmtIpv4Mode === 'dhcp' ? (
-                  <Alert color="yellow" role="status" title="DHCP management warning">
-                    Using DHCP on management treats it as an uplink; its IP address is not known in advance and factory reset recovery will end at the local console.
+                  <Alert color="yellow" role="status" title={t('setup.management.dhcpWarning.title')}>
+                    {t('setup.management.dhcpWarning.body')}
                   </Alert>
                 ) : (
                   <>
                     <TextInput
-                      label="Management IPv4 address (CIDR)"
+                      label={t('setup.management.ipv4.address')}
                       placeholder="192.168.1.1/24"
                       value={draft.mgmtIpv4Address}
                       onChange={(e) => {
@@ -401,18 +409,18 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
                       }}
                     />
                     <Switch
-                      label="Serve DHCP on Management LAN"
+                      label={t('setup.management.serveDhcp')}
                       checked={draft.serveDhcp}
                       onChange={(e) => updateDraft({ serveDhcp: e.currentTarget.checked })}
                     />
                     {draft.serveDhcp && (
                       <div className="setup-grid">
-                        <TextInput label="DHCP pool start" value={draft.dhcpStart} onChange={(e) => updateDraft({ dhcpStart: e.currentTarget.value })} />
-                        <TextInput label="DHCP pool end" value={draft.dhcpEnd} onChange={(e) => updateDraft({ dhcpEnd: e.currentTarget.value })} />
+                        <TextInput label={t('setup.management.dhcpStart')} value={draft.dhcpStart} onChange={(e) => updateDraft({ dhcpStart: e.currentTarget.value })} />
+                        <TextInput label={t('setup.management.dhcpEnd')} value={draft.dhcpEnd} onChange={(e) => updateDraft({ dhcpEnd: e.currentTarget.value })} />
                       </div>
                     )}
                     <Switch
-                      label="Serve DNS on Management LAN"
+                      label={t('setup.management.serveDns')}
                       checked={draft.serveDns}
                       onChange={(e) => updateDraft({ serveDns: e.currentTarget.checked })}
                     />
@@ -420,13 +428,13 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
                 )}
 
                 <div>
-                  <Text size="sm" fw={500} mb={4}>IPv6 addressing</Text>
+                  <Text size="sm" fw={500} mb={4}>{t('setup.management.ipv6')}</Text>
                   <SegmentedControl
                     value={draft.mgmtIpv6Mode}
                     data={[
-                      { value: 'none', label: 'None' },
-                      { value: 'static', label: 'Static' },
-                      { value: 'delegated', label: 'Delegated from WAN', disabled: !wanSupportsDelegation },
+                      { value: 'none', label: t('setup.mode.none') },
+                      { value: 'static', label: t('setup.mode.static') },
+                      { value: 'delegated', label: t('setup.management.ipv6.delegated'), disabled: !wanSupportsDelegation },
                     ]}
                     onChange={(v) => updateDraft({ mgmtIpv6Mode: v as SetupNetworkDraft['mgmtIpv6Mode'] })}
                   />
@@ -434,24 +442,24 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
 
                 {draft.mgmtIpv6Mode === 'static' && (
                   <TextInput
-                    label="Management IPv6 address (CIDR)"
-                    placeholder="fd00:1::1/64"
+                    label={t('setup.management.ipv6.address')}
+                    placeholder={examples.mgmtIpv6}
                     value={draft.mgmtIpv6Address}
                     onChange={(e) => updateDraft({ mgmtIpv6Address: e.currentTarget.value })}
                   />
                 )}
 
                 <Group justify="space-between">
-                  <Button variant="default" onClick={() => setStep(0)}>Back</Button>
-                  <Button disabled={!canAdvanceMgmt} onClick={() => setStep(2)}>Next: WAN</Button>
+                  <Button variant="default" onClick={() => setStep(0)}>{t('setup.back')}</Button>
+                  <Button disabled={!canAdvanceMgmt} onClick={() => setStep(2)}>{t('setup.next.wan')}</Button>
                 </Group>
               </Stack>
             </Stepper.Step>
 
-            <Stepper.Step label="WAN" description="Internet uplink">
+            <Stepper.Step label={t('setup.step.wan')} description={t('setup.step.wan.description')}>
               <Stack gap="md" mt="md">
                 <Select
-                  label="WAN interface"
+                  label={t('setup.wan.interface')}
                   data={wanOptions}
                   value={draft.wanMac}
                   allowDeselect={false}
@@ -465,14 +473,14 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
                 {draft.wanMac && (
                   <>
                     <div>
-                      <Text size="sm" fw={500} mb={4}>WAN IPv4</Text>
+                      <Text size="sm" fw={500} mb={4}>{t('setup.wan.ipv4')}</Text>
                       <SegmentedControl
                         value={draft.wanIpv4Mode}
                         data={[
-                          { value: 'dhcp', label: 'DHCP' },
-                          { value: 'pppoe', label: 'PPPoE' },
-                          { value: 'static', label: 'Static' },
-                          { value: 'none', label: 'None' },
+                          { value: 'dhcp', label: DHCP },
+                          { value: 'pppoe', label: PPPOE },
+                          { value: 'static', label: t('setup.mode.static') },
+                          { value: 'none', label: t('setup.mode.none') },
                         ]}
                         onChange={(v) => {
                           const mode = v as SetupNetworkDraft['wanIpv4Mode'];
@@ -489,16 +497,16 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
                       <>
                         <div className="setup-grid">
                           <TextInput
-                            label="PPPoE username"
+                            label={t('setup.wan.pppoe.username')}
                             autoComplete="off"
                             required
-                            placeholder="user@isp.example"
+                            placeholder={examples.pppoeUser}
                             value={draft.wanPppoeUsername}
                             error={pppoeUsernameError}
                             onChange={(e) => updateDraft({ wanPppoeUsername: e.currentTarget.value })}
                           />
                           <PasswordInput
-                            label="PPPoE password"
+                            label={t('setup.wan.pppoe.password')}
                             autoComplete="new-password"
                             required
                             value={draft.wanPppoePassword}
@@ -507,8 +515,8 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
                           />
                         </div>
                         <TextInput
-                          label="WAN VLAN ID (optional)"
-                          description="802.1Q tag (1–4094) if your ISP requires PPPoE over a VLAN. Leave empty for untagged PPPoE."
+                          label={t('setup.wan.pppoe.vlan')}
+                          description={t('setup.wan.pppoe.vlan.description')}
                           inputMode="numeric"
                           placeholder="6"
                           value={draft.wanPppoeVlanId}
@@ -520,20 +528,20 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
 
                     {draft.wanIpv4Mode === 'static' && (
                       <div className="setup-grid">
-                        <TextInput label="WAN IPv4 address (CIDR)" placeholder="203.0.113.2/30" value={draft.wanIpv4Address} onChange={(e) => updateDraft({ wanIpv4Address: e.currentTarget.value })} />
-                        <TextInput label="IPv4 gateway" placeholder="203.0.113.1" value={draft.wanIpv4Gateway} onChange={(e) => updateDraft({ wanIpv4Gateway: e.currentTarget.value })} />
+                        <TextInput label={t('setup.wan.ipv4.address')} placeholder="203.0.113.2/30" value={draft.wanIpv4Address} onChange={(e) => updateDraft({ wanIpv4Address: e.currentTarget.value })} />
+                        <TextInput label={t('setup.wan.ipv4.gateway')} placeholder="203.0.113.1" value={draft.wanIpv4Gateway} onChange={(e) => updateDraft({ wanIpv4Gateway: e.currentTarget.value })} />
                       </div>
                     )}
 
                     <div>
-                      <Text size="sm" fw={500} mb={4}>WAN IPv6</Text>
+                      <Text size="sm" fw={500} mb={4}>{t('setup.wan.ipv6')}</Text>
                       <SegmentedControl
                         value={draft.wanIpv6Mode}
                         data={[
-                          { value: 'none', label: 'None' },
-                          { value: 'dhcp6', label: 'DHCPv6' },
-                          { value: 'slaac', label: 'SLAAC' },
-                          { value: 'static', label: 'Static', disabled: draft.wanIpv4Mode === 'pppoe' },
+                          { value: 'none', label: t('setup.mode.none') },
+                          { value: 'dhcp6', label: DHCPV6 },
+                          { value: 'slaac', label: SLAAC },
+                          { value: 'static', label: t('setup.mode.static'), disabled: draft.wanIpv4Mode === 'pppoe' },
                         ]}
                         onChange={(v) => updateDraft({ wanIpv6Mode: v as SetupNetworkDraft['wanIpv6Mode'] })}
                       />
@@ -541,7 +549,7 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
 
                     {draft.wanIpv6Mode === 'dhcp6' && (
                       <TextInput
-                        label="Requested prefix delegation length (optional)"
+                        label={t('setup.wan.ipv6.prefixLength')}
                         placeholder="56"
                         value={draft.wanDhcp6PrefixLen}
                         onChange={(e) => updateDraft({ wanDhcp6PrefixLen: e.currentTarget.value })}
@@ -550,15 +558,15 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
 
                     {draft.wanIpv6Mode === 'static' && (
                       <div className="setup-grid">
-                        <TextInput label="WAN IPv6 address (CIDR)" placeholder="2001:db8::2/64" value={draft.wanIpv6Address} onChange={(e) => updateDraft({ wanIpv6Address: e.currentTarget.value })} />
-                        <TextInput label="IPv6 gateway" placeholder="2001:db8::1" value={draft.wanIpv6Gateway} onChange={(e) => updateDraft({ wanIpv6Gateway: e.currentTarget.value })} />
+                        <TextInput label={t('setup.wan.ipv6.address')} placeholder={examples.wanIpv6} value={draft.wanIpv6Address} onChange={(e) => updateDraft({ wanIpv6Address: e.currentTarget.value })} />
+                        <TextInput label={t('setup.wan.ipv6.gateway')} placeholder={examples.wanIpv6Gateway} value={draft.wanIpv6Gateway} onChange={(e) => updateDraft({ wanIpv6Gateway: e.currentTarget.value })} />
                       </div>
                     )}
 
                     {(draft.wanIpv4Mode === 'static' || draft.wanIpv6Mode === 'static') && (
                       <TextInput
-                        label="Upstream DNS servers (optional)"
-                        description="Comma- or space-separated IPv4/IPv6 addresses."
+                        label={t('setup.wan.dns')}
+                        description={t('setup.wan.dns.description')}
                         placeholder="1.1.1.1, 9.9.9.9"
                         value={draft.wanDnsServers}
                         onChange={(e) => updateDraft({ wanDnsServers: e.currentTarget.value })}
@@ -568,68 +576,68 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
                 )}
 
                 <Group justify="space-between">
-                  <Button variant="default" onClick={() => setStep(1)}>Back</Button>
-                  <Button disabled={!canAdvanceWan} onClick={() => setStep(3)}>Next: Review & Apply</Button>
+                  <Button variant="default" onClick={() => setStep(1)}>{t('setup.back')}</Button>
+                  <Button disabled={!canAdvanceWan} onClick={() => setStep(3)}>{t('setup.next.review')}</Button>
                 </Group>
               </Stack>
             </Stepper.Step>
 
-            <Stepper.Step label="Review & Apply" description="Verify & confirm">
+            <Stepper.Step label={t('setup.step.review')} description={t('setup.step.review.description')}>
               <Stack gap="md" mt="md">
-                {applyError && <Alert color="red" role="alert" title="Apply failed">{applyError}</Alert>}
-                {hostnameWarning && <Alert color="yellow" role="status" title="Hostname warning">{hostnameWarning}</Alert>}
+                {applyError && <Alert color="red" role="alert" title={t('setup.apply.failed')}>{applyError}</Alert>}
+                {hostnameWarning && <Alert color="yellow" role="status" title={t('setup.hostname.warning')}>{hostnameWarning}</Alert>}
 
                 {pendingApply ? (
-                  <Alert color="orange" role="status" title="Configuration applied — confirm connectivity">
+                  <Alert color="orange" role="status" title={t('setup.pending.title')}>
                     <Stack gap="sm">
                       <Text size="sm">
-                        Apply #{pendingApply.id} is live and awaiting confirmation. If you do not confirm before{' '}
-                        <strong>{pendingApply.deadline ? formatTime(pendingApply.deadline, selectedZone) : 'the rollback timer expires'}</strong>,
-                        Andaru will automatically roll back to the previous network state.
+                        {t('setup.pending.before', { id: pendingApply.id })}{' '}
+                        <strong>{pendingApply.deadline ? formatTime(pendingApply.deadline, selectedZone) : t('setup.pending.timer')}</strong>
+                        {t('setup.pending.after')}
                       </Text>
                       <Group>
-                        <Button color="green" loading={confirmBusy} onClick={() => void finishApply('confirmation')}>Confirm apply</Button>
-                        <Button color="red" variant="light" loading={confirmBusy} onClick={() => void finishApply('rollback')}>Roll back now</Button>
+                        <Button color="green" loading={confirmBusy} onClick={() => void finishApply('confirmation')}>{t('setup.pending.confirm')}</Button>
+                        <Button color="red" variant="light" loading={confirmBusy} onClick={() => void finishApply('rollback')}>{t('setup.pending.rollback')}</Button>
                       </Group>
                     </Stack>
                   </Alert>
                 ) : (
                   <>
                     <Facts>
-                      <Row label="Hostname">{normalizedHostname || initialHostname || 'unchanged'}</Row>
-                      <Row label="Display time zone">{selectedZone}</Row>
-                      <Row label="Management LAN">
+                      <Row label={t('setup.review.hostname')}>{normalizedHostname || initialHostname || t('setup.review.unchanged')}</Row>
+                      <Row label={t('setup.system.timeZone')}>{selectedZone}</Row>
+                      <Row label={t('setup.review.management')}>
                         {draft.mgmtName} (<Text span ff="monospace" inherit>{draft.mgmtMac}</Text>) ·{' '}
-                        {draft.mgmtIpv4Mode === 'static' ? draft.mgmtIpv4Address : 'DHCP'}
-                        {resolvedMgmtIpv6 !== 'none' ? ` · IPv6 ${resolvedMgmtIpv6 === 'static' ? draft.mgmtIpv6Address : 'delegated'}` : ''}
+                        {draft.mgmtIpv4Mode === 'static' ? draft.mgmtIpv4Address : DHCP}
+                        {resolvedMgmtIpv6 !== 'none' ? ` · ${t('setup.review.ipv6', { value: resolvedMgmtIpv6 === 'static' ? draft.mgmtIpv6Address : t('setup.review.delegated') })}` : ''}
                       </Row>
-                      <Row label="LAN services">
+                      <Row label={t('setup.review.services')}>
                         {draft.mgmtIpv4Mode === 'static'
-                          ? `${draft.serveDhcp ? `DHCP (${draft.dhcpStart}–${draft.dhcpEnd})` : 'No DHCP'} · ${draft.serveDns ? 'DNS' : 'No DNS'}`
-                          : 'None (DHCP client management)'}
+                          ? `${draft.serveDhcp ? t('setup.review.dhcp', { start: draft.dhcpStart, end: draft.dhcpEnd }) : t('setup.review.noDhcp')} · ${draft.serveDns ? t('setup.review.dns') : t('setup.review.noDns')}`
+                          : t('setup.review.dhcpClient')}
                       </Row>
-                      <Row label="WAN">
+                      <Row label={t('setup.step.wan')}>
                         {draft.wanMac ? (
                           <>
                             {draft.wanName} (<Text span ff="monospace" inherit>{draft.wanMac}</Text>)
                             {draft.wanIpv4Mode === 'pppoe'
-                              ? ` · PPPoE (${pppoeUsername}${pppoeVlanRaw ? `, VLAN ${pppoeVlanRaw}` : ''})`
-                              : ` · IPv4 ${draft.wanIpv4Mode}`}
-                            {draft.wanIpv6Mode !== 'none' ? ` · IPv6 ${draft.wanIpv6Mode}` : ''} ·{' '}
-                            <Badge size="sm" variant="light">Automatic outbound NAT</Badge>
+                              ? ` · ${pppoeVlanRaw ? t('setup.review.pppoeVlan', { username: pppoeUsername, vlan: pppoeVlanRaw }) : t('setup.review.pppoe', { username: pppoeUsername })}`
+                              : ` · ${t('setup.review.ipv4', { value: draft.wanIpv4Mode })}`}
+                            {draft.wanIpv6Mode !== 'none' ? ` · ${t('setup.review.ipv6', { value: draft.wanIpv6Mode })}` : ''} ·{' '}
+                            <Badge size="sm" variant="light">{t('setup.review.nat')}</Badge>
                           </>
                         ) : (
-                          'None yet'
+                          t('setup.review.noWan')
                         )}
                       </Row>
                     </Facts>
                     <Text size="sm" c="dimmed">
-                      Changes are saved atomically, validated against the live hardware, and applied with a {applyConfirmSeconds}-second automatic rollback timer.
+                      {t('setup.review.timer', { seconds: applyConfirmSeconds })}
                     </Text>
                     <Group justify="space-between">
-                      <Button variant="default" disabled={applyBusy || committedVersion !== null} onClick={() => setStep(2)}>Back</Button>
+                      <Button variant="default" disabled={applyBusy || committedVersion !== null} onClick={() => setStep(2)}>{t('setup.back')}</Button>
                       <Button loading={applyBusy} disabled={!draft.mgmtMac} onClick={() => void saveAndApply()}>
-                        {committedVersion ? 'Retry apply' : 'Save and apply'}
+                        {committedVersion ? t('setup.apply.retry') : t('setup.apply.save')}
                       </Button>
                     </Group>
                   </>

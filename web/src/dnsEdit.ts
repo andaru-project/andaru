@@ -1,4 +1,5 @@
 import { fieldErrors } from './api';
+import { t } from './i18n';
 import { newRowKey, parseDecimalInt, parseIpv6Groups, servedIpv4 } from './dhcpEdit';
 import type { DnsMode, DnsService, DnsUpstreamProtocol, Segment, Snapshot } from './types';
 
@@ -100,28 +101,28 @@ export function checkDns(draft: DnsDraft): Map<string, string> {
   const found = new Map<string, string>();
   if (draft.mode === 'forward') {
     if (draft.upstreams.length === 0) {
-      found.set('upstreams', 'Forwarding needs at least one upstream.');
+      found.set('upstreams', t('dns.validation.upstreamRequired'));
     } else if (draft.upstreams.length > 8) {
-      found.set('upstreams', 'At most 8 upstreams are allowed.');
+      found.set('upstreams', t('dns.validation.upstreamsMax'));
     }
     draft.upstreams.forEach((u, i) => {
-      if (!u.address.trim()) found.set(`upstreams/${i}/address`, 'Enter an IP address, optionally with a port.');
+      if (!u.address.trim()) found.set(`upstreams/${i}/address`, t('dns.validation.address'));
       if (draft.protocol === 'dot' && !u.tlsName.trim()) {
-        found.set(`upstreams/${i}/tlsName`, 'DNS over TLS needs the certificate hostname.');
+        found.set(`upstreams/${i}/tlsName`, t('dns.validation.tlsName'));
       }
     });
   }
   if (draft.segments.length > 64) {
-    found.set('segments', 'At most 64 segments can be served.');
+    found.set('segments', t('dns.validation.segmentsMax'));
   }
   if (draft.virtualAddresses.length > 64) {
-    found.set('virtualAddresses', 'At most 64 virtual addresses can be selected.');
+    found.set('virtualAddresses', t('dns.validation.virtualAddressesMax'));
   }
   if (draft.localDomain.trim().length > 189) {
-    found.set('localDomain', 'Domain name must be 189 characters or fewer.');
+    found.set('localDomain', t('dns.validation.localDomainLength'));
   }
   if (words(draft.searchDomains).length > 8) {
-    found.set('searchDomains', 'At most 8 search domains are allowed.');
+    found.set('searchDomains', t('dns.validation.searchDomainsMax'));
   }
   return found;
 }

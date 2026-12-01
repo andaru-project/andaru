@@ -1,5 +1,6 @@
 import { fieldErrors } from './api';
 import { parseIpv6Groups, raModeFrom } from './dhcpEdit';
+import { t } from './i18n';
 import type { BondMode, ConfigBatchOperation, LacpRate, LinkStatus, LldpEmitMode, LldpReceiveMode, OffloadKey, RaConfig, RaMode, RaPriority, SavedLink, SavedObject, Segment, Snapshot, TransmitHashPolicy, VirtualLinkKind } from './types';
 
 export { raModeFrom };
@@ -59,82 +60,82 @@ export interface InterfaceDraft {
 
 export const bondModes: Array<{ value: BondMode; label: string }> = [
   { value: '802.3ad', label: '802.3ad (LACP)' },
-  { value: 'active-backup', label: 'Active-backup' },
-  { value: 'balance-rr', label: 'Round-robin (balance-rr)' },
-  { value: 'balance-xor', label: 'XOR (balance-xor)' },
-  { value: 'broadcast', label: 'Broadcast' },
-  { value: 'balance-tlb', label: 'Adaptive transmit load balancing (balance-tlb)' },
-  { value: 'balance-alb', label: 'Adaptive load balancing (balance-alb)' },
+  { value: 'active-backup', label: t('interfaces.bondMode.activeBackup') },
+  { value: 'balance-rr', label: t('interfaces.bondMode.balanceRr') },
+  { value: 'balance-xor', label: t('interfaces.bondMode.balanceXor') },
+  { value: 'broadcast', label: t('interfaces.bondMode.broadcast') },
+  { value: 'balance-tlb', label: t('interfaces.bondMode.balanceTlb') },
+  { value: 'balance-alb', label: t('interfaces.bondMode.balanceAlb') },
 ];
 
 export const lacpRates: Array<{ value: '' | LacpRate; label: string }> = [
-  { value: '', label: 'Default (slow, 30s)' },
-  { value: 'slow', label: 'Slow (30s)' },
-  { value: 'fast', label: 'Fast (1s)' },
+  { value: '', label: t('interfaces.lacpRate.default') },
+  { value: 'slow', label: t('interfaces.lacpRate.slow') },
+  { value: 'fast', label: t('interfaces.lacpRate.fast') },
 ];
 
 export const transmitHashPolicies: Array<{ value: '' | TransmitHashPolicy; label: string }> = [
-  { value: '', label: 'Default (layer2)' },
-  { value: 'layer2', label: 'Layer 2 (MAC)' },
-  { value: 'layer2+3', label: 'Layer 2+3 (MAC + IP)' },
-  { value: 'layer3+4', label: 'Layer 3+4 (IP + port)' },
-  { value: 'encap2+3', label: 'Encapsulated Layer 2+3' },
-  { value: 'encap3+4', label: 'Encapsulated Layer 3+4' },
+  { value: '', label: t('interfaces.hashPolicy.default') },
+  { value: 'layer2', label: t('interfaces.hashPolicy.layer2') },
+  { value: 'layer2+3', label: t('interfaces.hashPolicy.layer23') },
+  { value: 'layer3+4', label: t('interfaces.hashPolicy.layer34') },
+  { value: 'encap2+3', label: t('interfaces.hashPolicy.encap23') },
+  { value: 'encap3+4', label: t('interfaces.hashPolicy.encap34') },
 ];
 
 export const hashPolicyModes = new Set<BondMode>(['balance-xor', '802.3ad']);
 
 export const lldpReceiveModes: Array<{ value: LldpReceiveMode; label: string }> = [
-  { value: 'off', label: 'Off' },
-  { value: 'receive', label: 'Receive all neighbors' },
-  { value: 'routers-only', label: 'Routers only' },
+  { value: 'off', label: t('interfaces.lldp.off') },
+  { value: 'receive', label: t('interfaces.lldp.receive') },
+  { value: 'routers-only', label: t('interfaces.lldp.routersOnly') },
 ];
 
 export const lldpEmitModes: Array<{ value: LldpEmitMode; label: string }> = [
-  { value: 'off', label: 'Off' },
-  { value: 'nearest-bridge', label: 'Nearest bridge' },
-  { value: 'non-tpmr-bridge', label: 'Non-TPMR bridge' },
-  { value: 'customer-bridge', label: 'Customer bridge' },
+  { value: 'off', label: t('interfaces.lldp.off') },
+  { value: 'nearest-bridge', label: t('interfaces.lldp.nearestBridge') },
+  { value: 'non-tpmr-bridge', label: t('interfaces.lldp.nonTpmrBridge') },
+  { value: 'customer-bridge', label: t('interfaces.lldp.customerBridge') },
 ];
 
 export const offloadOptions: Array<{ key: OffloadKey; label: string }> = [
-  { key: 'receiveChecksum', label: 'Receive checksum' },
-  { key: 'transmitChecksum', label: 'Transmit checksum' },
-  { key: 'tcpSegmentation', label: 'TCP segmentation (TSO)' },
-  { key: 'tcp6Segmentation', label: 'TCP segmentation over IPv6' },
-  { key: 'genericSegmentation', label: 'Generic segmentation (GSO)' },
-  { key: 'genericReceive', label: 'Generic receive (GRO)' },
-  { key: 'genericReceiveHardware', label: 'Hardware generic receive (GRO-HW)' },
-  { key: 'largeReceive', label: 'Large receive (LRO)' },
-  { key: 'vlanReceiveAcceleration', label: 'VLAN tag stripping' },
-  { key: 'vlanTransmitAcceleration', label: 'VLAN tag insertion' },
-  { key: 'vlanReceiveFilter', label: 'VLAN filter' },
-  { key: 'ntupleFilter', label: 'N-tuple filters' },
+  { key: 'receiveChecksum', label: t('interfaces.offload.receiveChecksum') },
+  { key: 'transmitChecksum', label: t('interfaces.offload.transmitChecksum') },
+  { key: 'tcpSegmentation', label: t('interfaces.offload.tcpSegmentation') },
+  { key: 'tcp6Segmentation', label: t('interfaces.offload.tcp6Segmentation') },
+  { key: 'genericSegmentation', label: t('interfaces.offload.genericSegmentation') },
+  { key: 'genericReceive', label: t('interfaces.offload.genericReceive') },
+  { key: 'genericReceiveHardware', label: t('interfaces.offload.genericReceiveHardware') },
+  { key: 'largeReceive', label: t('interfaces.offload.largeReceive') },
+  { key: 'vlanReceiveAcceleration', label: t('interfaces.offload.vlanReceiveAcceleration') },
+  { key: 'vlanTransmitAcceleration', label: t('interfaces.offload.vlanTransmitAcceleration') },
+  { key: 'vlanReceiveFilter', label: t('interfaces.offload.vlanReceiveFilter') },
+  { key: 'ntupleFilter', label: t('interfaces.offload.ntupleFilter') },
 ];
 
 export const raModes: Array<{ value: RaMode; label: string }> = [
-  { value: 'disabled', label: 'Disabled' },
-  { value: 'unmanaged', label: 'Unmanaged (SLAAC only)' },
-  { value: 'assisted', label: 'Assisted (SLAAC + DHCPv6)' },
-  { value: 'managed', label: 'Managed (DHCPv6 only)' },
-  { value: 'stateless', label: 'Stateless (SLAAC + DHCPv6 options)' },
-  { value: 'router', label: 'Router only (no prefix)' },
+  { value: 'disabled', label: t('interfaces.raMode.disabled') },
+  { value: 'unmanaged', label: t('interfaces.raMode.unmanaged') },
+  { value: 'assisted', label: t('interfaces.raMode.assisted') },
+  { value: 'managed', label: t('interfaces.raMode.managed') },
+  { value: 'stateless', label: t('interfaces.raMode.stateless') },
+  { value: 'router', label: t('interfaces.raMode.router') },
 ];
 
 export const raModeDescription: Record<RaMode, string> = {
-  disabled: 'Do not send IPv6 router advertisements on this segment.',
-  unmanaged: 'Announce /64 prefixes for SLAAC autoconfiguration without directing clients to DHCPv6.',
-  assisted: 'Announce /64 prefixes for SLAAC and direct clients to DHCPv6 for addresses and options.',
-  managed: 'Direct clients to DHCPv6 for addresses; disable SLAAC autoconfiguration on announced prefixes.',
-  stateless: 'Announce /64 prefixes for SLAAC and direct clients to DHCPv6 for DNS and other options.',
-  router: 'Advertise this firewall as an IPv6 router without announcing any prefix.',
+  disabled: t('interfaces.raMode.disabled.description'),
+  unmanaged: t('interfaces.raMode.unmanaged.description'),
+  assisted: t('interfaces.raMode.assisted.description'),
+  managed: t('interfaces.raMode.managed.description'),
+  stateless: t('interfaces.raMode.stateless.description'),
+  router: t('interfaces.raMode.router.description'),
 };
 
 export const raPriorities: Array<{ value: '' | RaPriority; label: string }> = [
-  { value: '', label: 'Default (Medium)' },
-  { value: 'low', label: 'Low' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'high', label: 'High' },
+  { value: '', label: t('interfaces.raPriority.default') },
+  { value: 'low', label: t('interfaces.raPriority.low') },
+  { value: 'medium', label: t('interfaces.raPriority.medium') },
+  { value: 'high', label: t('interfaces.raPriority.high') },
 ];
 
 const knownRaPriorities = new Set<string>(['low', 'medium', 'high']);
@@ -149,7 +150,7 @@ const isIpv4Mapped = (groups: string[]) => groups.slice(0, 5).every((g) => g ===
 export function validatePref64(raw: string): string | undefined {
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
-  const invalid = 'Expected an IPv6 prefix of length 32, 40, 48, 56, 64, or 96 (e.g. 64:ff9b::/96).';
+  const invalid = t('interfaces.validation.pref64Invalid');
   if (/\s/.test(trimmed) || trimmed.includes('%')) return invalid;
   const slash = trimmed.indexOf('/');
   if (slash <= 0 || trimmed.indexOf('/', slash + 1) !== -1) return invalid;
@@ -162,10 +163,10 @@ export function validatePref64(raw: string): string | undefined {
   for (let i = 0; i < 8; i += 1) {
     const groupStart = i * 16;
     if (groupStart >= bits) {
-      if (parseInt(groups[i], 16) !== 0) return 'Host bits in the PREF64 prefix must be zero.';
+      if (parseInt(groups[i], 16) !== 0) return t('interfaces.validation.pref64HostBits');
     } else if (groupStart + 16 > bits) {
       const mask = (1 << (groupStart + 16 - bits)) - 1;
-      if ((parseInt(groups[i], 16) & mask) !== 0) return 'Host bits in the PREF64 prefix must be zero.';
+      if ((parseInt(groups[i], 16) & mask) !== 0) return t('interfaces.validation.pref64HostBits');
     }
   }
   return undefined;
@@ -174,20 +175,20 @@ export function validatePref64(raw: string): string | undefined {
 // Validate RDNSS server list (0..8 unique bare unicast IPv6 addresses, no link-local/loopback/multicast/unspecified/IPv4-mapped).
 export function validateRaDnsServers(raw: string): string | undefined {
   const servers = words(raw);
-  if (servers.length > 8) return 'At most 8 IPv6 DNS servers.';
+  if (servers.length > 8) return t('interfaces.validation.raDnsTooMany');
   const seen = new Set<string>();
   for (const item of servers) {
-    if (item.includes('/') || item.includes('%')) return 'Router advertisements carry bare IPv6 DNS server addresses only.';
+    if (item.includes('/') || item.includes('%')) return t('interfaces.validation.raDnsBare');
     const groups = parseIpv6Groups(item);
-    if (!groups || isIpv4Mapped(groups)) return 'Router advertisements carry IPv6 DNS servers only.';
+    if (!groups || isIpv4Mapped(groups)) return t('interfaces.validation.raDnsIpv6');
     const first = parseInt(groups[0], 16);
     const isUnspecified = groups.every((g) => g === '0');
     const isLoopback = groups.slice(0, 7).every((g) => g === '0') && groups[7] === '1';
     if (isUnspecified || isLoopback || (first & 0xffc0) === 0xfe80 || (first & 0xff00) === 0xff00) {
-      return 'DNS server must be a unicast IPv6 address (not loopback, link-local, multicast, or unspecified).';
+      return t('interfaces.validation.raDnsUnicast');
     }
     const canonical = groups.join(':');
-    if (seen.has(canonical)) return 'DNS server is listed twice.';
+    if (seen.has(canonical)) return t('interfaces.validation.raDnsDuplicate');
     seen.add(canonical);
   }
   return undefined;
@@ -197,15 +198,15 @@ export const supportsRouterAdvertisements = (kind: SavedLink['kind'], ipv6Mode: 
   kind !== 'pppoe' && (ipv6Mode === 'static' || ipv6Mode === 'delegated');
 
 // How a segment gets its addresses, in the words the panel and the table use.
-export const ipv4Modes = [{ value: 'none', label: 'None' }, { value: 'dhcp', label: 'DHCP client' }, { value: 'static', label: 'Static' }, { value: 'ppp', label: 'PPP' }];
+export const ipv4Modes = [{ value: 'none', label: t('interfaces.mode.none') }, { value: 'dhcp', label: t('interfaces.mode.dhcp') }, { value: 'static', label: t('interfaces.mode.static') }, { value: 'ppp', label: 'PPP' }];
 export const ipv6Modes = [
-  { value: 'none', label: 'None' }, { value: 'slaac', label: 'SLAAC' }, { value: 'dhcp6', label: 'DHCPv6 client' },
-  { value: 'static', label: 'Static' }, { value: 'delegated', label: 'From a delegated prefix' },
+  { value: 'none', label: t('interfaces.mode.none') }, { value: 'slaac', label: 'SLAAC' }, { value: 'dhcp6', label: t('interfaces.mode.dhcp6') },
+  { value: 'static', label: t('interfaces.mode.static') }, { value: 'delegated', label: t('interfaces.mode.delegated') },
 ];
 export const modeLabel = (modes: Array<{ value: string; label: string }>, mode: string) => modes.find((item) => item.value === mode)?.label ?? mode;
 
 // The table's short words for a method; the panel uses the full ones above.
-const shortMethod: Record<string, string> = { dhcp: 'DHCP', static: 'Static', ppp: 'PPP', slaac: 'SLAAC', dhcp6: 'DHCPv6', delegated: 'Delegated' };
+const shortMethod: Record<string, string> = { dhcp: 'DHCP', static: t('interfaces.method.static'), ppp: 'PPP', slaac: 'SLAAC', dhcp6: 'DHCPv6', delegated: t('interfaces.method.delegated') };
 
 export interface AddressLine {
   family: 'IPv4' | 'IPv6';
@@ -321,16 +322,16 @@ const utf8ByteLength = (value: string) => utf8Encoder.encode(value).length;
 
 export function validatePppoeUsername(raw: string): string | undefined {
   const username = raw.trim();
-  if (!username) return 'Enter the PPPoE username.';
-  if (controlChars.test(username)) return 'Username cannot contain control characters.';
-  if (utf8ByteLength(username) > pppoeCredentialByteLimit) return `Username must be ${pppoeCredentialByteLimit} bytes or fewer.`;
+  if (!username) return t('interfaces.validation.pppoeUsernameRequired');
+  if (controlChars.test(username)) return t('interfaces.validation.usernameControl');
+  if (utf8ByteLength(username) > pppoeCredentialByteLimit) return t('interfaces.validation.usernameTooLong', { limit: pppoeCredentialByteLimit });
   return undefined;
 }
 
 export function validatePppoePassword(password: string, required: boolean): string | undefined {
-  if (required && password.length === 0) return 'Enter the PPPoE password.';
-  if (password.includes('\0')) return 'Password cannot contain null bytes.';
-  if (utf8ByteLength(password) > pppoeCredentialByteLimit) return `Password must be ${pppoeCredentialByteLimit} bytes or fewer.`;
+  if (required && password.length === 0) return t('interfaces.validation.pppoePasswordRequired');
+  if (password.includes('\0')) return t('interfaces.validation.passwordNull');
+  if (utf8ByteLength(password) > pppoeCredentialByteLimit) return t('interfaces.validation.passwordTooLong', { limit: pppoeCredentialByteLimit });
   return undefined;
 }
 

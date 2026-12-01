@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { parseIp, parsePrefix, prefixContains, type ParsedPrefix } from './trafficFlow';
 import type { SavedLink, SavedObject, Segment, Snapshot, VirtualAddress, VirtualAddressKind } from './types';
 
@@ -16,9 +17,9 @@ export interface StaticSubnet {
 export const maxVirtualAddresses = 64;
 
 export const virtualAddressKindLabel: Record<VirtualAddressKind, string> = {
-  address: 'Held address',
-  proxyArp: 'Proxy ARP',
-  proxyNdp: 'Proxy NDP',
+  address: t('virtualIps.kind.address'),
+  proxyArp: t('virtualIps.kind.proxyArp'),
+  proxyNdp: t('virtualIps.kind.proxyNdp'),
 };
 
 export function virtualAddressKind(vip: Pick<VirtualAddress, 'kind'>): VirtualAddressKind {
@@ -145,7 +146,7 @@ function isAllowedVirtualPrefix(prefix: ParsedPrefix): boolean {
 export function virtualAddressUses(vip: VirtualAddress, snapshot: Snapshot): VirtualIpUse[] {
   const found: VirtualIpUse[] = [];
   if (snapshot.value.dns?.virtualAddresses?.includes(vip.id)) {
-    found.push({ key: 'dns', label: 'DNS service', to: '/network/dns', locksAddress: false });
+    found.push({ key: 'dns', label: t('virtualIps.use.dns'), to: '/network/dns', locksAddress: false });
   }
   if (virtualAddressKind(vip) === 'address') {
     const vipPrefix = parsePrefix(vip.address);
@@ -155,7 +156,7 @@ export function virtualAddressUses(vip: VirtualAddress, snapshot: Snapshot): Vir
         if (targetIp && prefixContains(vipPrefix, targetIp)) {
           found.push({
             key: `pfw:${pf.id}`,
-            label: `Port forward ${index + 1} (${pf.name})`,
+            label: t('virtualIps.use.portForward', { number: index + 1, name: pf.name }),
             to: '/firewall/nat',
             locksAddress: true,
           });
@@ -187,9 +188,9 @@ export function checkVirtualIp(
   let stale = false;
 
   if (!trimmedName) {
-    errors.set('name', 'A virtual IP needs a name.');
+    errors.set('name', t('virtualIps.error.nameRequired'));
   } else if (existingVips.some((v) => v.value.id !== editingId && v.value.name === trimmedName)) {
-    errors.set('name', 'Another virtual IP has this name.');
+    errors.set('name', t('virtualIps.error.nameTaken'));
     duplicate = true;
     stale = true;
   }
@@ -206,53 +207,53 @@ export function checkVirtualIp(
     const chosenLink = chosenSegment && links ? links.find((l) => l.id === chosenSegment.link) : undefined;
 
     if (!segmentId) {
-      errors.set('segment', 'Choose the uplink segment that answers neighbour discovery.');
+      errors.set('segment', t('virtualIps.error.uplinkRequired'));
     } else if (segments && !chosenSegment) {
-      errors.set('segment', 'Choose an existing uplink segment.');
+      errors.set('segment', t('virtualIps.error.uplinkMissing'));
       stale = true;
     } else if (chosenLink?.kind === 'pppoe') {
-      errors.set('segment', 'Proxy NDP cannot use a PPPoE uplink.');
+      errors.set('segment', t('virtualIps.error.uplinkPppoe'));
       stale = true;
     } else if (chosenSegment && !isProxyNdpUplinkSegment(chosenSegment, links)) {
-      errors.set('segment', 'Choose an uplink segment with static, SLAAC, or DHCPv6 IPv6 addressing.');
+      errors.set('segment', t('virtualIps.error.uplinkAddressing'));
       stale = true;
     }
 
     const chosenHostLink = chosenHostSegment && links ? links.find((l) => l.id === chosenHostSegment.link) : undefined;
 
     if (!hostSegmentId) {
-      errors.set('hostSegment', 'Choose the segment where the host lives.');
+      errors.set('hostSegment', t('virtualIps.error.hostSegmentRequired'));
     } else if (segments && !chosenHostSegment) {
-      errors.set('hostSegment', 'Choose an existing host segment.');
+      errors.set('hostSegment', t('virtualIps.error.hostSegmentMissing'));
       stale = true;
     } else if (segmentId && hostSegmentId === segmentId) {
-      errors.set('hostSegment', 'Host segment must differ from the uplink segment.');
+      errors.set('hostSegment', t('virtualIps.error.hostSegmentSame'));
     } else if (chosenHostLink?.kind === 'pppoe') {
-      errors.set('hostSegment', 'Proxy NDP host segment cannot be on a PPPoE link.');
+      errors.set('hostSegment', t('virtualIps.error.hostSegmentPppoe'));
       stale = true;
     } else if (chosenHostSegment && !isProxyNdpHostSegment(chosenHostSegment, links)) {
-      errors.set('hostSegment', 'Choose a host segment with static or delegated IPv6 addressing.');
+      errors.set('hostSegment', t('virtualIps.error.hostSegmentAddressing'));
       stale = true;
     }
 
     if (!trimmedAddress) {
-      errors.set('address', 'A proxy NDP entry needs a global unicast IPv6 address.');
+      errors.set('address', t('virtualIps.error.ndpAddressRequired'));
     } else if (trimmedAddress.includes('%')) {
-      errors.set('address', 'Enter an address without an interface zone.');
+      errors.set('address', t('virtualIps.error.addressZone'));
     } else {
       const parsed = parseIp(trimmedAddress);
       if (!parsed || parsed.family !== 6 || !isGlobalUnicastIpv6(parsed.value)) {
-        errors.set('address', 'Expected one global unicast IPv6 address, without a length.');
+        errors.set('address', t('virtualIps.error.ndpAddressInvalid'));
       } else {
         const uplinkSubnets = chosenSegment ? staticIpv6Subnets(chosenSegment) : [];
         if (uplinkSubnets.length > 0 && !uplinkSubnets.some((sub) => prefixContains(sub.prefix, parsed))) {
-          errors.set('address', "Expected an address on one of the segment's static IPv6 subnets.");
+          errors.set('address', t('virtualIps.error.ndpAddressOffSubnet'));
           stale = true;
         }
         if (!errors.has('address') && segments) {
           const hitsStatic = segments.some((seg) => staticSegmentPrefixes(seg).some((sub) => sub.family === 6 && sub.ip.value === parsed.value));
           if (hitsStatic) {
-            errors.set('address', 'Proxy NDP cannot use a static address held by a segment.');
+            errors.set('address', t('virtualIps.error.ndpAddressStatic'));
             stale = true;
           }
         }
@@ -263,7 +264,7 @@ export function checkVirtualIp(
             return gw !== null && gw.family === 6 && gw.value === parsed.value;
           });
           if (hitsGateway) {
-            errors.set('address', "This address is a segment's gateway.");
+            errors.set('address', t('virtualIps.error.ndpAddressGateway'));
             stale = true;
           }
         }
@@ -273,8 +274,8 @@ export function checkVirtualIp(
             errors.set(
               'address',
               otherSeg.id === hostSegmentId
-                ? "This address is already on the host segment's subnet."
-                : "This address is on another segment's static IPv6 subnet.",
+                ? t('virtualIps.error.ndpAddressHostSubnet')
+                : t('virtualIps.error.ndpAddressOtherSubnet'),
             );
             stale = true;
           }
@@ -285,9 +286,9 @@ export function checkVirtualIp(
             if (!otherPrefix || !prefixContains(otherPrefix, parsed)) continue;
             const otherKind = virtualAddressKind(other.value);
             if (otherKind === 'proxyNdp') {
-              errors.set('address', 'Another proxy NDP entry already has this address.');
+              errors.set('address', t('virtualIps.error.ndpAddressTaken'));
             } else {
-              errors.set('address', 'This address overlaps an existing virtual IP.');
+              errors.set('address', t('virtualIps.error.ndpAddressOverlaps'));
             }
             duplicate = true;
             stale = true;
@@ -306,35 +307,35 @@ export function checkVirtualIp(
     const chosenSubnets = chosenSegment ? staticIpv4Subnets(chosenSegment).filter((sub) => sub.prefix.bits < 32) : [];
 
     if (!segmentId) {
-      errors.set('segment', 'Choose a segment with a static IPv4 subnet.');
+      errors.set('segment', t('virtualIps.error.arpSegment'));
     } else if (segments && chosenSubnets.length === 0) {
-      errors.set('segment', 'Choose a segment with a static IPv4 subnet.');
+      errors.set('segment', t('virtualIps.error.arpSegment'));
       stale = true;
     }
 
     if (!trimmedAddress) {
-      errors.set('address', 'A proxy ARP entry needs an IPv4 address or prefix.');
+      errors.set('address', t('virtualIps.error.arpAddressRequired'));
     } else if (trimmedAddress.includes('%')) {
-      errors.set('address', 'Enter an address without an interface zone.');
+      errors.set('address', t('virtualIps.error.addressZone'));
     } else {
       const parsed = parsePrefix(trimmedAddress);
       if (parsed && parsed.family === 6) {
-        errors.set('address', 'Proxy ARP is IPv4 only; use Proxy NDP for IPv6.');
+        errors.set('address', t('virtualIps.error.arpIpv6'));
       } else if (!parsed || parsed.family !== 4 || !isAllowedVirtualPrefix(parsed)) {
-        errors.set('address', 'Enter a unicast IPv4 address or a /24–/32 prefix (not loopback, link-local, multicast, or unspecified).');
+        errors.set('address', t('virtualIps.error.arpAddressInvalid'));
       } else if (parsed.bits < 24) {
-        errors.set('address', 'Proxy ARP prefixes must be between /24 and /32.');
+        errors.set('address', t('virtualIps.error.arpPrefixLength'));
       } else if (trimmedAddress.includes('/') && parsed.ip.value !== parsed.network) {
-        errors.set('address', 'Prefix host bits must be zero.');
+        errors.set('address', t('virtualIps.error.hostBits'));
       } else {
         if (chosenSubnets.length > 0 && !chosenSubnets.some((sub) => prefixContainsPrefix(sub.prefix, parsed))) {
-          errors.set('address', "Expected an address on one of the segment's static IPv4 subnets.");
+          errors.set('address', t('virtualIps.error.arpAddressOffSubnet'));
           stale = true;
         }
         if (!errors.has('address') && segments) {
           const hitsStatic = segments.some((seg) => staticIpv4Subnets(seg).some((sub) => prefixContains(parsed, sub.prefix.ip)));
           if (hitsStatic) {
-            errors.set('address', 'Proxy ARP cannot include a static address held by a segment.');
+            errors.set('address', t('virtualIps.error.arpAddressStatic'));
             stale = true;
           }
         }
@@ -345,7 +346,7 @@ export function checkVirtualIp(
             return gw !== null && gw.family === 4 && prefixContains(parsed, gw);
           });
           if (hitsGateway) {
-            errors.set('address', "This range holds a segment's gateway.");
+            errors.set('address', t('virtualIps.error.arpAddressGateway'));
             stale = true;
           }
         }
@@ -356,8 +357,8 @@ export function checkVirtualIp(
             errors.set(
               'address',
               virtualAddressKind(other.value) === 'proxyArp'
-                ? 'This address or prefix overlaps another proxy ARP entry.'
-                : 'This address or prefix overlaps an existing held virtual IP.',
+                ? t('virtualIps.error.arpOverlapsArp')
+                : t('virtualIps.error.arpOverlapsHeld'),
             );
             duplicate = true;
             stale = true;
@@ -371,22 +372,22 @@ export function checkVirtualIp(
   }
 
   if (!trimmedAddress) {
-    errors.set('address', 'A virtual IP needs an address or prefix.');
+    errors.set('address', t('virtualIps.error.addressRequired'));
   } else if (trimmedAddress.includes('%')) {
-    errors.set('address', 'Enter an address without an interface zone.');
+    errors.set('address', t('virtualIps.error.addressZone'));
   } else {
     const parsed = parsePrefix(trimmedAddress);
     if (!parsed || !isAllowedVirtualPrefix(parsed)) {
-      errors.set('address', 'Enter a unicast IPv4 (/24–/32) or IPv6 (/48–/128) address or prefix (not loopback, link-local, multicast, or unspecified).');
+      errors.set('address', t('virtualIps.error.addressInvalid'));
     } else if (parsed.family === 4 && parsed.bits < 24) {
-      errors.set('address', 'Held IPv4 prefixes must be between /24 and /32.');
+      errors.set('address', t('virtualIps.error.ipv4PrefixLength'));
     } else if (parsed.family === 6 && parsed.bits < 48) {
-      errors.set('address', 'Held IPv6 prefixes must be between /48 and /128.');
+      errors.set('address', t('virtualIps.error.ipv6PrefixLength'));
     } else if (trimmedAddress.includes('/') && parsed.ip.value !== parsed.network) {
-      errors.set('address', 'Prefix host bits must be zero.');
+      errors.set('address', t('virtualIps.error.hostBits'));
     } else {
       if (segments && segments.some((seg) => staticSegmentPrefixes(seg).some((sub) => prefixesOverlap(parsed, sub)))) {
-        errors.set('address', "This address or prefix overlaps a segment's subnet.");
+        errors.set('address', t('virtualIps.error.overlapsSegment'));
         stale = true;
       }
       if (!errors.has('address')) {
@@ -396,13 +397,13 @@ export function checkVirtualIp(
           if (!otherPrefix || !prefixesOverlap(parsed, otherPrefix)) continue;
           const otherKind = virtualAddressKind(other.value);
           if (otherKind === 'proxyArp') {
-            errors.set('address', 'This address or prefix overlaps a proxy ARP virtual IP.');
+            errors.set('address', t('virtualIps.error.overlapsArp'));
           } else if (otherKind === 'proxyNdp') {
-            errors.set('address', 'This address or prefix overlaps a proxy NDP virtual IP.');
+            errors.set('address', t('virtualIps.error.overlapsNdp'));
           } else if (parsedSingle && isSinglePrefix(otherPrefix)) {
-            errors.set('address', 'Another virtual IP already has this address.');
+            errors.set('address', t('virtualIps.error.addressTaken'));
           } else {
-            errors.set('address', 'This address or prefix overlaps another virtual IP.');
+            errors.set('address', t('virtualIps.error.overlapsOther'));
           }
           duplicate = true;
           stale = true;

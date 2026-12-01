@@ -4,6 +4,7 @@ import { ApiError, saveFailure } from '../api';
 import {
   checkDhcp4, checkDhcp6, dhcp4Payload, dhcp6Payload, dhcpErrors, dhcpOptionTypes, draft4Of, draft6Of, formatLeaseTime, isDelegatedIpv6, newRowKey, optionPlaceholder, parseDecimalInt, pruneDhcp4Draft, pruneDhcp6Draft, raModeOf, servedIpv4, servedIpv6Static, type Dhcp4Draft, type Dhcp6Draft, type DhcpCommonDraft, type DhcpOptionDraft,
 } from '../dhcpEdit';
+import { t } from '../i18n';
 import type { Dhcp4Entry, Dhcp6Entry, DhcpOptionType, SavedObject, Segment, Snapshot } from '../types';
 
 export type DhcpEditorTarget =
@@ -22,6 +23,23 @@ interface DhcpEditorProps {
 }
 
 const mono = { input: 'mono-input' };
+
+// Example values shown as placeholders: addresses and names, not prose.
+const example = {
+  rangeFirst6: 'fd00:1::1000',
+  suffixLast: '::1fff',
+  rangeLast6: 'fd00:1::1fff',
+  dns6: 'fd00:1::1',
+  search: 'home.arpa, lab.example',
+  ntp6: 'fd00:1::123',
+  poolPrefix: 'fd00:beef:1::/48',
+  excludedPrefix: 'fd00:beef:1:ff::/64',
+  duid: '00:01:00:01:aa:bb:cc:dd:ee:ff',
+  address6: 'fd00:1::10',
+  delegatedPrefix: 'fd00:beef:1:100::/56',
+  hostname: 'nas',
+  bootFile: 'pxelinux.0',
+};
 
 function hasAdvancedErrors(errors: Map<string, string>): boolean {
   for (const key of errors.keys()) {
@@ -54,9 +72,9 @@ function CustomOptionsSection({
     <Stack gap="xs">
       <Group justify="space-between" align="center">
         <div>
-          <Text size="sm" fw={600}>Custom options</Text>
+          <Text size="sm" fw={600}>{t('dhcp.editor.options.title')}</Text>
           <Text size="xs" c="dimmed">
-            {family === 'v4' ? 'Option codes 1–254 (excluding engine-managed and protocol codes).' : 'Option codes 1–65535 (excluding engine-managed and protocol codes).'}
+            {family === 'v4' ? t('dhcp.editor.options.codes4') : t('dhcp.editor.options.codes6')}
           </Text>
         </div>
         <Button
@@ -64,17 +82,17 @@ function CustomOptionsSection({
           variant="light"
           onClick={() => onChange([...options, { key: newRowKey(), code: '', type: 'string', data: '', alwaysSend: false }])}
         >
-          Add option
+          {t('dhcp.editor.options.add')}
         </Button>
       </Group>
-      {options.length === 0 && <Text size="xs" c="dimmed">No custom options configured.</Text>}
+      {options.length === 0 && <Text size="xs" c="dimmed">{t('dhcp.editor.options.none')}</Text>}
       {options.map((opt, i) => (
         <Stack key={opt.key} gap="xs" className="dhcp-repeat-row">
           <Group align="flex-start" gap="xs" wrap="wrap">
             <TextInput
               w="5.5rem"
               classNames={mono}
-              label="Code"
+              label={t('dhcp.editor.options.code')}
               inputMode="numeric"
               placeholder={family === 'v4' ? '252' : '200'}
               value={opt.code}
@@ -83,7 +101,7 @@ function CustomOptionsSection({
             />
             <NativeSelect
               w="9.5rem"
-              label="Type"
+              label={t('dhcp.editor.options.type')}
               data={dhcpOptionTypes}
               value={opt.type}
               onChange={(e) => changeType(i, e.currentTarget.value as DhcpOptionType)}
@@ -91,8 +109,8 @@ function CustomOptionsSection({
             {opt.type === 'boolean' ? (
               <NativeSelect
                 className="grow"
-                label="Value"
-                data={[{ value: 'true', label: 'true' }, { value: 'false', label: 'false' }]}
+                label={t('dhcp.editor.options.value')}
+                data={['true', 'false']}
                 value={opt.data === 'false' ? 'false' : 'true'}
                 error={errors.get(`options/${i}/data`)}
                 onChange={(e) => update(i, { data: e.currentTarget.value })}
@@ -101,7 +119,7 @@ function CustomOptionsSection({
               <TextInput
                 className="grow"
                 classNames={mono}
-                label="Value"
+                label={t('dhcp.editor.options.value')}
                 placeholder={optionPlaceholder(opt.type, family)}
                 value={opt.data}
                 error={errors.get(`options/${i}/data`)}
@@ -112,7 +130,7 @@ function CustomOptionsSection({
           <Group justify="space-between" align="center">
             <Checkbox
               size="xs"
-              label="Always send (even if client does not request it)"
+              label={t('dhcp.editor.options.alwaysSend')}
               checked={opt.alwaysSend}
               onChange={(e) => update(i, { alwaysSend: e.currentTarget.checked })}
             />
@@ -120,10 +138,10 @@ function CustomOptionsSection({
               size="compact-xs"
               variant="subtle"
               color="red"
-              aria-label={`Remove custom option ${i + 1}`}
+              aria-label={t('dhcp.editor.options.remove', { index: i + 1 })}
               onClick={() => onChange(options.filter((_, idx) => idx !== i))}
             >
-              Remove
+              {t('dhcp.editor.remove')}
             </Button>
           </Group>
         </Stack>
@@ -241,12 +259,13 @@ export function DhcpEditor({
     void runSave(() => (isV4 ? onDeleteV4(value.id, version) : onDeleteV6(value.id, version)));
   }
 
-  const title = `${isV4 ? 'DHCPv4' : 'DHCPv6'}: ${target.segment.name}`;
+  const family = isV4 ? 'DHCPv4' : 'DHCPv6';
+  const title = `${family}: ${target.segment.name}`;
   const subtitle = isV4
-    ? (v4Info ? `Subnet ${v4Info.subnet} · firewall address ${v4Info.own}` : 'Static IPv4 segment')
+    ? (v4Info ? t('dhcp.editor.subtitle.subnet', { subnet: v4Info.subnet, address: v4Info.own }) : t('dhcp.editor.subtitle.static4'))
     : delegated
-      ? `Delegated IPv6 prefix · subnet ID ${target.segment.addressing.ipv6.subnetId ?? '0'}`
-      : (v6Static ? `Static IPv6 ${v6Static.prefix}` : 'Static IPv6 segment');
+      ? t('dhcp.editor.subtitle.delegated', { subnet: target.segment.addressing.ipv6.subnetId ?? '0' })
+      : (v6Static ? t('dhcp.editor.subtitle.static6Prefix', { prefix: v6Static.prefix }) : t('dhcp.editor.subtitle.static6'));
 
   const leaseNum = parseDecimalInt(common.leaseTime);
   const leasePreview = Number.isInteger(leaseNum) && leaseNum >= 300 && leaseNum <= 604800
@@ -254,34 +273,34 @@ export function DhcpEditor({
     : '300–604800';
 
   return (
-    <Drawer opened onClose={onClose} position="right" size="lg" title={title} lockScroll={false} closeButtonProps={{ 'aria-label': 'Close' }}>
+    <Drawer opened onClose={onClose} position="right" size="lg" title={title} lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close') }}>
       <form ref={formRef} onSubmit={submit} noValidate>
         <Stack>
           <Text size="sm" c="dimmed" ff="monospace">{subtitle}</Text>
-          {failure && <Alert ref={failureRef} color="red" role="alert" title={`The ${isV4 ? 'DHCPv4' : 'DHCPv6'} server was not saved`}>{failure}</Alert>}
+          {failure && <Alert ref={failureRef} color="red" role="alert" title={t('dhcp.editor.saveFailed', { family })}>{failure}</Alert>}
           {!target.saved && (
-            <Text size="sm" c="dimmed">Saving enables this server in the draft configuration. Nothing changes on the box until applied.</Text>
+            <Text size="sm" c="dimmed">{t('dhcp.editor.draftNote')}</Text>
           )}
           {showNoDnsWarning && (
-            <Alert color="yellow" title="No DNS server configured">
-              Andaru DNS does not serve this segment and no DNS servers are listed below, so clients will receive no DNS server.
+            <Alert color="yellow" title={t('dhcp.editor.noDns.title')}>
+              {t('dhcp.editor.noDns.text')}
             </Alert>
           )}
           {showRaWarning && (
-            <Alert color="yellow" title="Router advertisements do not request DHCPv6">
-              This segment&apos;s router advertisement mode is &ldquo;{raMode}&rdquo;. Clients only ask for DHCPv6 addresses automatically when RA mode is managed or assisted.
+            <Alert color="yellow" title={t('dhcp.editor.ra.title')}>
+              {t('dhcp.editor.ra.text', { mode: raMode })}
             </Alert>
           )}
 
           <Fieldset variant="unstyled" disabled={busy || disabling}>
             <Stack>
-              <Fieldset legend="Server & address pool">
+              <Fieldset legend={t('dhcp.editor.pool.legend')}>
                 <Stack gap="xs">
                   <Group align="flex-start" wrap="wrap">
                     <TextInput
                       className="grow"
                       data-autofocus
-                      label="Name"
+                      label={t('dhcp.editor.pool.name')}
                       maxLength={128}
                       required
                       value={common.name}
@@ -291,7 +310,7 @@ export function DhcpEditor({
                     <TextInput
                       w="10rem"
                       classNames={mono}
-                      label="Lease time (s)"
+                      label={t('dhcp.editor.pool.leaseTime')}
                       description={leasePreview}
                       inputMode="numeric"
                       required
@@ -303,20 +322,20 @@ export function DhcpEditor({
 
                   <Group justify="space-between" align="center" mt={4}>
                     <div>
-                      <Text size="sm" fw={600}>{delegated ? 'Address suffix ranges' : 'Dynamic address ranges'}</Text>
-                      {delegated && <Text size="xs" c="dimmed">Interface suffixes with leading 64 bits zero, e.g. ::1000 to ::1fff.</Text>}
+                      <Text size="sm" fw={600}>{delegated ? t('dhcp.editor.pool.suffixRanges') : t('dhcp.editor.pool.dynamicRanges')}</Text>
+                      {delegated && <Text size="xs" c="dimmed">{t('dhcp.editor.pool.suffixHint')}</Text>}
                     </div>
                     <Button
                       size="compact-xs"
                       variant="light"
                       onClick={() => updateCommon((d) => ({ ranges: [...d.ranges, { key: newRowKey(), first: '', last: '' }] }))}
                     >
-                      Add range
+                      {t('dhcp.editor.pool.addRange')}
                     </Button>
                   </Group>
                   {errors.get('ranges') && <Text size="xs" className="error-text">{errors.get('ranges')}</Text>}
                   {common.ranges.length === 0 && !isV4 && (
-                    <Text size="xs" c="dimmed">No dynamic ranges. DHCPv6 will serve stateless options or prefix delegation only.</Text>
+                    <Text size="xs" c="dimmed">{t('dhcp.editor.pool.noRanges6')}</Text>
                   )}
                   {common.ranges.map((rg, i) => (
                     <Stack key={rg.key} gap={4}>
@@ -324,9 +343,9 @@ export function DhcpEditor({
                         <TextInput
                           className="grow"
                           classNames={mono}
-                          label={i === 0 ? 'First address' : undefined}
-                          aria-label={`Range ${i + 1} first address`}
-                          placeholder={isV4 ? '192.168.1.100' : delegated ? '::1000' : 'fd00:1::1000'}
+                          label={i === 0 ? t('dhcp.editor.pool.first') : undefined}
+                          aria-label={t('dhcp.editor.pool.rangeFirst', { index: i + 1 })}
+                          placeholder={isV4 ? '192.168.1.100' : delegated ? '::1000' : example.rangeFirst6}
                           value={rg.first}
                           error={errors.get(`ranges/${i}/first`) ?? (errors.get(`ranges/${i}`) ? ' ' : undefined)}
                           onChange={(e) => {
@@ -337,9 +356,9 @@ export function DhcpEditor({
                         <TextInput
                           className="grow"
                           classNames={mono}
-                          label={i === 0 ? 'Last address' : undefined}
-                          aria-label={`Range ${i + 1} last address`}
-                          placeholder={isV4 ? '192.168.1.254' : delegated ? '::1fff' : 'fd00:1::1fff'}
+                          label={i === 0 ? t('dhcp.editor.pool.last') : undefined}
+                          aria-label={t('dhcp.editor.pool.rangeLast', { index: i + 1 })}
+                          placeholder={isV4 ? '192.168.1.254' : delegated ? example.suffixLast : example.rangeLast6}
                           value={rg.last}
                           error={errors.get(`ranges/${i}/last`) ?? (errors.get(`ranges/${i}`) ? ' ' : undefined)}
                           onChange={(e) => {
@@ -353,10 +372,10 @@ export function DhcpEditor({
                             variant="subtle"
                             color="red"
                             mt={i === 0 ? 28 : 6}
-                            aria-label={`Remove range ${i + 1}`}
+                            aria-label={t('dhcp.editor.pool.removeRange', { index: i + 1 })}
                             onClick={() => updateCommon((d) => ({ ranges: d.ranges.filter((_, idx) => idx !== i) }))}
                           >
-                            Remove
+                            {t('dhcp.editor.remove')}
                           </Button>
                         )}
                       </Group>
@@ -366,13 +385,13 @@ export function DhcpEditor({
                 </Stack>
               </Fieldset>
 
-              <Fieldset legend="Network options">
+              <Fieldset legend={t('dhcp.editor.network.legend')}>
                 <Stack gap="xs">
                   {isV4 && (
                     <TextInput
                       classNames={mono}
-                      label="Gateway override"
-                      description={`Leave blank to hand out this segment's own address${v4Info ? ` (${v4Info.own})` : ''}.`}
+                      label={t('dhcp.editor.network.gateway')}
+                      description={v4Info ? t('dhcp.editor.network.gatewayHintAddress', { address: v4Info.own }) : t('dhcp.editor.network.gatewayHint')}
                       placeholder={v4Info?.own ?? '192.168.1.1'}
                       value={draft4.gateway}
                       error={errors.get('gateway')}
@@ -381,19 +400,19 @@ export function DhcpEditor({
                   )}
                   <TextInput
                     classNames={mono}
-                    label="DNS servers"
+                    label={t('dhcp.editor.network.dns')}
                     description={dnsServes
-                      ? 'Leave blank to hand out Andaru DNS on this segment. Separate multiple addresses with commas.'
-                      : 'Comma-separated IP addresses.'}
-                    placeholder={isV4 ? (dnsServes && v4Info ? v4Info.own : '192.168.1.1, 1.1.1.1') : (dnsServes && v6Static ? v6Static.own : 'fd00:1::1')}
+                      ? t('dhcp.editor.network.dnsHintServed')
+                      : t('dhcp.editor.network.dnsHint')}
+                    placeholder={isV4 ? (dnsServes && v4Info ? v4Info.own : '192.168.1.1, 1.1.1.1') : (dnsServes && v6Static ? v6Static.own : example.dns6)}
                     value={common.dnsServers}
                     error={errors.get('dnsServers')}
                     onChange={(e) => setCommon({ dnsServers: e.currentTarget.value })}
                   />
                   {isV4 && (
                     <TextInput
-                      label="Domain name override"
-                      description={snapshot.value.dns ? `Leave blank to use DNS local domain (${localDomain}).` : 'Optional DHCP option 15 domain name.'}
+                      label={t('dhcp.editor.network.domainName')}
+                      description={snapshot.value.dns ? t('dhcp.editor.network.domainHintLocal', { domain: localDomain }) : t('dhcp.editor.network.domainHint')}
                       placeholder={localDomain}
                       value={draft4.domainName}
                       error={errors.get('domainName')}
@@ -401,20 +420,20 @@ export function DhcpEditor({
                     />
                   )}
                   <TextInput
-                    label="Search domains"
+                    label={t('dhcp.editor.network.search')}
                     description={isV4
-                      ? 'Optional DHCP option 119 DNS search list, comma-separated.'
-                      : `Leave blank to use ${localDomain} and global DNS search domains.`}
-                    placeholder="home.arpa, lab.example"
+                      ? t('dhcp.editor.network.searchHint4')
+                      : t('dhcp.editor.network.searchHint6', { domain: localDomain })}
+                    placeholder={example.search}
                     value={common.domainSearch}
                     error={errors.get('domainSearch')}
                     onChange={(e) => setCommon({ domainSearch: e.currentTarget.value })}
                   />
                   <TextInput
                     classNames={mono}
-                    label={isV4 ? 'NTP servers' : 'SNTP servers'}
-                    description="Optional comma-separated time server addresses."
-                    placeholder={isV4 ? '192.168.1.1, 192.168.1.2' : 'fd00:1::123'}
+                    label={isV4 ? t('dhcp.editor.network.ntp') : t('dhcp.editor.network.sntp')}
+                    description={t('dhcp.editor.network.ntpHint')}
+                    placeholder={isV4 ? '192.168.1.1, 192.168.1.2' : example.ntp6}
                     value={common.ntpServers}
                     error={errors.get('ntpServers')}
                     onChange={(e) => setCommon({ ntpServers: e.currentTarget.value })}
@@ -423,10 +442,10 @@ export function DhcpEditor({
               </Fieldset>
 
               {!isV4 && (
-                <Fieldset legend="Prefix delegation">
+                <Fieldset legend={t('dhcp.editor.pd.legend')}>
                   <Stack gap="xs">
                     <Switch
-                      label="Delegate IPv6 prefixes to downstream routers"
+                      label={t('dhcp.editor.pd.enable')}
                       checked={draft6.pdEnabled}
                       onChange={(e) => set6({ pdEnabled: e.currentTarget.checked })}
                     />
@@ -436,7 +455,7 @@ export function DhcpEditor({
                           <TextInput
                             w="8rem"
                             classNames={mono}
-                            label="Subnet ID (hex)"
+                            label={t('dhcp.editor.pd.subnetId')}
                             placeholder="8"
                             required
                             value={draft6.pdSubnetId}
@@ -446,7 +465,7 @@ export function DhcpEditor({
                           <TextInput
                             w="8rem"
                             classNames={mono}
-                            label="Pool length"
+                            label={t('dhcp.editor.pd.poolLength')}
                             inputMode="numeric"
                             placeholder="60"
                             required
@@ -457,7 +476,7 @@ export function DhcpEditor({
                           <TextInput
                             w="9rem"
                             classNames={mono}
-                            label="Delegated length"
+                            label={t('dhcp.editor.pd.delegatedLength')}
                             inputMode="numeric"
                             placeholder="64"
                             required
@@ -472,8 +491,8 @@ export function DhcpEditor({
                             <TextInput
                               className="grow"
                               classNames={mono}
-                              label="Pool prefix"
-                              placeholder="fd00:beef:1::/48"
+                              label={t('dhcp.editor.pd.poolPrefix')}
+                              placeholder={example.poolPrefix}
                               required
                               value={draft6.pdPrefix}
                               error={errors.get('prefixDelegation/prefix')}
@@ -482,7 +501,7 @@ export function DhcpEditor({
                             <TextInput
                               w="9rem"
                               classNames={mono}
-                              label="Delegated length"
+                              label={t('dhcp.editor.pd.delegatedLength')}
                               inputMode="numeric"
                               placeholder="56"
                               required
@@ -493,8 +512,8 @@ export function DhcpEditor({
                           </Group>
                           <TextInput
                             classNames={mono}
-                            label="Excluded prefix (optional)"
-                            placeholder="fd00:beef:1:ff::/64"
+                            label={t('dhcp.editor.pd.excluded')}
+                            placeholder={example.excludedPrefix}
                             value={draft6.pdExcludedPrefix}
                             error={errors.get('prefixDelegation/excludedPrefix')}
                             onChange={(e) => set6({ pdExcludedPrefix: e.currentTarget.value })}
@@ -507,15 +526,15 @@ export function DhcpEditor({
                 </Fieldset>
               )}
 
-              <Fieldset legend="Static leases">
+              <Fieldset legend={t('dhcp.editor.static.legend')}>
                 <Stack gap="xs">
                   <Group justify="space-between" align="center">
                     <Text size="xs" c="dimmed">
                       {isV4
-                        ? 'Reserve a fixed IPv4 address (and optional DNS hostname) for a MAC address.'
+                        ? t('dhcp.editor.static.hint4')
                         : delegated
-                          ? 'Reserve an interface suffix (::10) and/or pool prefix ID for a client DUID.'
-                          : 'Reserve a fixed IPv6 address (outside dynamic ranges) and/or prefix for a client DUID.'}
+                          ? t('dhcp.editor.static.hintDelegated')
+                          : t('dhcp.editor.static.hint6')}
                     </Text>
                     <Button
                       size="compact-xs"
@@ -524,11 +543,11 @@ export function DhcpEditor({
                         ? setDraft4((d) => ({ ...d, staticLeases: [...d.staticLeases, { key: newRowKey(), mac: '', address: '', hostname: '' }] }))
                         : setDraft6((d) => ({ ...d, staticLeases: [...d.staticLeases, { key: newRowKey(), duid: '', address: '', prefix: '', prefixId: '', hostname: '' }] })))}
                     >
-                      Add static lease
+                      {t('dhcp.editor.static.add')}
                     </Button>
                   </Group>
                   {(isV4 ? draft4.staticLeases : draft6.staticLeases).length === 0 && (
-                    <Text size="xs" c="dimmed">No static leases configured.</Text>
+                    <Text size="xs" c="dimmed">{t('dhcp.editor.static.none')}</Text>
                   )}
                   {isV4
                     ? draft4.staticLeases.map((lease, i) => (
@@ -536,7 +555,7 @@ export function DhcpEditor({
                         <TextInput
                           className="grow"
                           classNames={mono}
-                          label="MAC address"
+                          label={t('dhcp.field.mac')}
                           placeholder="02:00:00:00:00:10"
                           value={lease.mac}
                           error={errors.get(`staticLeases/${i}/mac`)}
@@ -548,7 +567,7 @@ export function DhcpEditor({
                         <TextInput
                           className="grow"
                           classNames={mono}
-                          label="IPv4 address"
+                          label={t('dhcp.field.ipv4')}
                           placeholder="192.168.1.10"
                           value={lease.address}
                           error={errors.get(`staticLeases/${i}/address`)}
@@ -559,8 +578,8 @@ export function DhcpEditor({
                         />
                         <TextInput
                           w="9rem"
-                          label="Hostname"
-                          placeholder="nas"
+                          label={t('dhcp.field.hostname')}
+                          placeholder={example.hostname}
                           value={lease.hostname}
                           error={errors.get(`staticLeases/${i}/hostname`)}
                           onChange={(e) => {
@@ -573,10 +592,10 @@ export function DhcpEditor({
                           variant="subtle"
                           color="red"
                           mt={28}
-                          aria-label={`Remove static lease ${i + 1}`}
+                          aria-label={t('dhcp.editor.static.remove', { index: i + 1 })}
                           onClick={() => setDraft4((d) => ({ ...d, staticLeases: d.staticLeases.filter((_, idx) => idx !== i) }))}
                         >
-                          Remove
+                          {t('dhcp.editor.remove')}
                         </Button>
                       </Group>
                     ))
@@ -584,8 +603,8 @@ export function DhcpEditor({
                       <Stack key={lease.key} gap="xs" className="dhcp-repeat-row">
                         <TextInput
                           classNames={mono}
-                          label="Client DUID"
-                          placeholder="00:01:00:01:aa:bb:cc:dd:ee:ff"
+                          label={t('dhcp.field.duid')}
+                          placeholder={example.duid}
                           value={lease.duid}
                           error={errors.get(`staticLeases/${i}/duid`)}
                           onChange={(e) => {
@@ -597,8 +616,8 @@ export function DhcpEditor({
                           <TextInput
                             className="grow"
                             classNames={mono}
-                            label={delegated ? 'Address suffix' : 'IPv6 address'}
-                            placeholder={delegated ? '::10' : 'fd00:1::10'}
+                            label={delegated ? t('dhcp.editor.static.suffix') : t('dhcp.field.ipv6')}
+                            placeholder={delegated ? '::10' : example.address6}
                             value={lease.address}
                             error={errors.get(`staticLeases/${i}/address`)}
                             onChange={(e) => {
@@ -610,7 +629,7 @@ export function DhcpEditor({
                             <TextInput
                               w="7.5rem"
                               classNames={mono}
-                              label="Prefix ID"
+                              label={t('dhcp.editor.static.prefixId')}
                               placeholder="1"
                               value={lease.prefixId}
                               error={errors.get(`staticLeases/${i}/prefixId`)}
@@ -623,8 +642,8 @@ export function DhcpEditor({
                             <TextInput
                               className="grow"
                               classNames={mono}
-                              label="Delegated prefix"
-                              placeholder="fd00:beef:1:100::/56"
+                              label={t('dhcp.field.delegatedPrefix')}
+                              placeholder={example.delegatedPrefix}
                               value={lease.prefix}
                               error={errors.get(`staticLeases/${i}/prefix`)}
                               onChange={(e) => {
@@ -635,8 +654,8 @@ export function DhcpEditor({
                           )}
                           <TextInput
                             w="8.5rem"
-                            label="Hostname"
-                            placeholder="nas"
+                            label={t('dhcp.field.hostname')}
+                            placeholder={example.hostname}
                             value={lease.hostname}
                             error={errors.get(`staticLeases/${i}/hostname`)}
                             onChange={(e) => {
@@ -651,10 +670,10 @@ export function DhcpEditor({
                             size="compact-xs"
                             variant="subtle"
                             color="red"
-                            aria-label={`Remove static lease ${i + 1}`}
+                            aria-label={t('dhcp.editor.static.remove', { index: i + 1 })}
                             onClick={() => setDraft6((d) => ({ ...d, staticLeases: d.staticLeases.filter((_, idx) => idx !== i) }))}
                           >
-                            Remove
+                            {t('dhcp.editor.remove')}
                           </Button>
                         </Group>
                       </Stack>
@@ -664,7 +683,7 @@ export function DhcpEditor({
 
               <details className="dhcp-disclosure" open={advancedOpen}>
                 <summary onClick={(e) => { e.preventDefault(); setAdvancedOpen((v) => !v); }}>
-                  {isV4 ? 'Boot / PXE & custom options' : 'Custom DHCPv6 options'}
+                  {isV4 ? t('dhcp.editor.advanced.v4') : t('dhcp.editor.advanced.v6')}
                 </summary>
                 <Stack gap="sm" mt="xs">
                   {isV4 && (
@@ -672,7 +691,7 @@ export function DhcpEditor({
                       <TextInput
                         className="grow"
                         classNames={mono}
-                        label="Next server (TFTP / PXE)"
+                        label={t('dhcp.editor.advanced.nextServer')}
                         placeholder="192.168.1.10"
                         value={draft4.nextServer}
                         error={errors.get('nextServer')}
@@ -681,9 +700,9 @@ export function DhcpEditor({
                       <TextInput
                         className="grow"
                         classNames={mono}
-                        label="Boot file name"
+                        label={t('dhcp.editor.advanced.bootFile')}
                         maxLength={127}
-                        placeholder="pxelinux.0"
+                        placeholder={example.bootFile}
                         value={draft4.bootFileName}
                         error={errors.get('bootFileName')}
                         onChange={(e) => set4({ bootFileName: e.currentTarget.value })}
@@ -702,27 +721,27 @@ export function DhcpEditor({
           </Fieldset>
 
           {disabling && (
-            <Alert color="red" role="alert" title={`Disable ${isV4 ? 'DHCPv4' : 'DHCPv6'} on ${target.segment.name}?`}>
-              Clients on this segment will stop receiving new leases once applied. Its saved ranges, static leases, and custom options will be removed.
+            <Alert color="red" role="alert" title={t('dhcp.editor.disable.title', { family, segment: target.segment.name })}>
+              {t('dhcp.editor.disable.text')}
             </Alert>
           )}
 
           <Group justify="space-between" className="drawer-actions">
             <div>
               {target.saved && !disabling && (
-                <Button variant="subtle" color="red" disabled={busy} onClick={confirmDisable}>Disable server…</Button>
+                <Button variant="subtle" color="red" disabled={busy} onClick={confirmDisable}>{t('dhcp.editor.disable.open')}</Button>
               )}
               {disabling && (
-                <Button color="red" loading={busy} onClick={confirmDisable}>Disable server</Button>
+                <Button color="red" loading={busy} onClick={confirmDisable}>{t('dhcp.editor.disable.confirm')}</Button>
               )}
             </div>
             <Group gap="xs">
               <Button ref={keepRef} variant="default" disabled={busy} onClick={() => (disabling ? setDisabling(false) : onClose())}>
-                {disabling ? 'Keep server' : 'Cancel'}
+                {disabling ? t('dhcp.editor.keep') : t('dhcp.cancel')}
               </Button>
               {!disabling && (
                 <Button type="submit" loading={busy}>
-                  {target.saved ? 'Save' : `Enable ${isV4 ? 'DHCPv4' : 'DHCPv6'}`}
+                  {target.saved ? t('dhcp.editor.save') : t('dhcp.editor.enable', { family })}
                 </Button>
               )}
             </Group>

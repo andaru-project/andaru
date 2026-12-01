@@ -18,6 +18,7 @@ import {
 } from '@mantine/core';
 import { useCallback, useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, fieldErrors, saveFailure } from '../api';
+import { t } from '../i18n';
 import type { IPsecConnection, RouteTargetKind, SavedObject, Segment, Session, StaticRoute, WireGuardInterface } from '../types';
 import { useResource } from '../useResource';
 import { Loaded } from './Loaded';
@@ -40,7 +41,7 @@ const MAX_METRIC = 4_294_967_295;
 const routeFieldPattern = /^\/?(name|description|destination|target\/id|target|gateway|metric)(?:\/|$)/;
 
 const targetKindLabels: Record<RouteTargetKind, string> = {
-  segment: 'Segment',
+  segment: t('routes.kind.segment'),
   wireguard: 'WireGuard',
   ipsec: 'IPsec',
   openvpn: 'OpenVPN',
@@ -91,7 +92,7 @@ export function RoutesScreen({ api, session, onSaved, onSessionLost }: RoutesScr
       await api.deleteRoute(deleteTarget.value.id, deleteTarget.version);
       const deletedName = deleteTarget.value.name;
       setDeleteTarget(null);
-      handleSaved(`Deleted route "${deletedName}".`);
+      handleSaved(t('routes.deleted', { name: deletedName }));
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         onSessionLost();
@@ -110,9 +111,9 @@ export function RoutesScreen({ api, session, onSaved, onSessionLost }: RoutesScr
     <Stack gap="lg">
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Title order={2}>Static Routes</Title>
+          <Title order={2}>{t('routes.title')}</Title>
           <Text size="sm" c="dimmed">
-            Route IPv4 and IPv6 prefixes through configured network segments or VPN tunnel interfaces.
+            {t('routes.description')}
           </Text>
         </div>
         <Group gap="xs">
@@ -122,11 +123,11 @@ export function RoutesScreen({ api, session, onSaved, onSessionLost }: RoutesScr
             loading={resource.loading && resource.data !== undefined}
             onClick={() => void resource.reload()}
           >
-            Refresh
+            {t('routes.refresh')}
           </Button>
           {canWrite && (
             <Button size="sm" disabled={!hasTargets} onClick={() => setEditor('new')}>
-              Add route
+              {t('routes.add')}
             </Button>
           )}
         </Group>
@@ -149,12 +150,12 @@ export function RoutesScreen({ api, session, onSaved, onSessionLost }: RoutesScr
 
           if (sortedRoutes.length === 0) {
             return (
-              <Alert role="status" title="No static routes configured">
+              <Alert role="status" title={t('routes.empty.title')}>
                 {!canWrite
-                  ? 'No static routes are currently configured.'
+                  ? t('routes.empty.readOnly')
                   : loadedSegments.length === 0 && loadedWireguard.length === 0 && loadedIpsec.length === 0
-                    ? 'Configure at least one network segment or VPN interface before adding static routes.'
-                    : 'Add a static route to direct traffic for a specific IPv4 or IPv6 prefix to a segment or VPN interface.'}
+                    ? t('routes.empty.noTargets')
+                    : t('routes.empty.add')}
               </Alert>
             );
           }
@@ -164,13 +165,13 @@ export function RoutesScreen({ api, session, onSaved, onSessionLost }: RoutesScr
               <Table className="data-table" striped highlightOnHover>
                 <Table.Thead>
                   <Table.Tr>
-                    <Table.Th>Name</Table.Th>
-                    <Table.Th>Destination</Table.Th>
-                    <Table.Th>Target</Table.Th>
-                    <Table.Th>Gateway</Table.Th>
-                    <Table.Th>Metric</Table.Th>
-                    <Table.Th>Status</Table.Th>
-                    {canWrite && <Table.Th>Actions</Table.Th>}
+                    <Table.Th>{t('routes.column.name')}</Table.Th>
+                    <Table.Th>{t('routes.column.destination')}</Table.Th>
+                    <Table.Th>{t('routes.column.target')}</Table.Th>
+                    <Table.Th>{t('routes.column.gateway')}</Table.Th>
+                    <Table.Th>{t('routes.column.metric')}</Table.Th>
+                    <Table.Th>{t('routes.column.status')}</Table.Th>
+                    {canWrite && <Table.Th>{t('routes.column.actions')}</Table.Th>}
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
@@ -178,16 +179,16 @@ export function RoutesScreen({ api, session, onSaved, onSessionLost }: RoutesScr
                     const r = saved.value;
                     return (
                       <Table.Tr key={r.id}>
-                        <Table.Td data-label="Name">
+                        <Table.Td data-label={t('routes.column.name')}>
                           <Stack gap={2}>
                             <Text fw={600} size="sm">{r.name}</Text>
                             {r.description && <Text size="xs" c="dimmed">{r.description}</Text>}
                           </Stack>
                         </Table.Td>
-                        <Table.Td data-label="Destination">
+                        <Table.Td data-label={t('routes.column.destination')}>
                           <Text size="sm" ff="monospace">{r.destination}</Text>
                         </Table.Td>
-                        <Table.Td data-label="Target">
+                        <Table.Td data-label={t('routes.column.target')}>
                           <Group gap="xs" wrap="nowrap">
                             <Badge size="xs" variant="light">{targetKindLabels[r.target.kind]}</Badge>
                             <Text size="sm">
@@ -199,47 +200,47 @@ export function RoutesScreen({ api, session, onSaved, onSessionLost }: RoutesScr
                             </Text>
                           </Group>
                         </Table.Td>
-                        <Table.Td data-label="Gateway">
+                        <Table.Td data-label={t('routes.column.gateway')}>
                           {r.gateway ? (
                             <Text size="sm" ff="monospace">{r.gateway}</Text>
                           ) : (
-                            <Text size="xs" c="dimmed">Direct / interface</Text>
+                            <Text size="xs" c="dimmed">{t('routes.gateway.direct')}</Text>
                           )}
                         </Table.Td>
-                        <Table.Td data-label="Metric">
+                        <Table.Td data-label={t('routes.column.metric')}>
                           {r.metric !== undefined ? (
                             <Text size="sm" className="tabular">{r.metric}</Text>
                           ) : (
-                            <Text size="xs" c="dimmed">Default</Text>
+                            <Text size="xs" c="dimmed">{t('routes.metric.default')}</Text>
                           )}
                         </Table.Td>
-                        <Table.Td data-label="Status">
+                        <Table.Td data-label={t('routes.column.status')}>
                           <Badge size="sm" color={r.enabled ? 'green' : 'gray'} variant="light">
-                            {r.enabled ? 'Enabled' : 'Disabled'}
+                            {r.enabled ? t('routes.status.enabled') : t('routes.status.disabled')}
                           </Badge>
                         </Table.Td>
                         {canWrite && (
-                          <Table.Td data-label="Actions">
+                          <Table.Td data-label={t('routes.column.actions')}>
                             <Group gap="xs" wrap="nowrap">
                               <Button
                                 size="xs"
                                 variant="default"
-                                aria-label={`Edit route ${r.name}`}
+                                aria-label={t('routes.editAria', { name: r.name })}
                                 onClick={() => setEditor(saved)}
                               >
-                                Edit
+                                {t('routes.edit')}
                               </Button>
                               <Button
                                 size="xs"
                                 variant="light"
                                 color="red"
-                                aria-label={`Delete route ${r.name}`}
+                                aria-label={t('routes.deleteAria', { name: r.name })}
                                 onClick={() => {
                                   setDeleteError('');
                                   setDeleteTarget(saved);
                                 }}
                               >
-                                Delete
+                                {t('routes.delete')}
                               </Button>
                             </Group>
                           </Table.Td>
@@ -264,7 +265,7 @@ export function RoutesScreen({ api, session, onSaved, onSessionLost }: RoutesScr
           onClose={() => setEditor(undefined)}
           onSaved={(saved) => {
             setEditor(undefined);
-            handleSaved(`Saved route "${saved.value.name}".`);
+            handleSaved(t('routes.saved', { name: saved.value.name }));
           }}
           onConflict={() => void resource.reload()}
           onSessionLost={onSessionLost}
@@ -274,20 +275,21 @@ export function RoutesScreen({ api, session, onSaved, onSessionLost }: RoutesScr
       <Modal
         opened={deleteTarget !== null}
         onClose={() => { if (!deleting) setDeleteTarget(null); }}
-        title="Delete static route"
+        title={t('routes.deleteModal.title')}
         centered
         lockScroll={false}
-        closeButtonProps={{ 'aria-label': 'Close', disabled: deleting }}
+        closeButtonProps={{ 'aria-label': t('common.close'), disabled: deleting }}
       >
         <Stack>
-          {deleteError && <Alert color="red" role="alert" title="Could not delete route">{deleteError}</Alert>}
+          {deleteError && <Alert color="red" role="alert" title={t('routes.deleteModal.failed')}>{deleteError}</Alert>}
           <Text size="sm">
-            Delete static route <strong>{deleteTarget?.value.name}</strong> ({deleteTarget?.value.destination})?
-            Changes take effect after applying configuration.
+            {t('routes.deleteModal.before')}{' '}
+            <strong>{deleteTarget?.value.name}</strong>{' '}
+            {t('routes.deleteModal.after', { destination: deleteTarget?.value.destination ?? '' })}
           </Text>
           <Group justify="flex-end" gap="xs">
-            <Button variant="default" disabled={deleting} onClick={() => setDeleteTarget(null)}>Cancel</Button>
-            <Button color="red" loading={deleting} onClick={() => void confirmDelete()}>Delete</Button>
+            <Button variant="default" disabled={deleting} onClick={() => setDeleteTarget(null)}>{t('routes.cancel')}</Button>
+            <Button color="red" loading={deleting} onClick={() => void confirmDelete()}>{t('routes.delete')}</Button>
           </Group>
         </Stack>
       </Modal>
@@ -336,9 +338,9 @@ function RouteModal({ api, existing, segments, wireguard, ipsec, onClose, onSave
 
   const isPointToPoint = targetKind === 'wireguard' || targetKind === 'ipsec';
   const kindOptions = [
-    ...(sortedSegments.length > 0 || targetKind === 'segment' ? [{ value: 'segment', label: 'Segment' }] : []),
-    ...(sortedWireguard.length > 0 || targetKind === 'wireguard' ? [{ value: 'wireguard', label: 'WireGuard' }] : []),
-    ...(sortedIpsec.length > 0 || targetKind === 'ipsec' ? [{ value: 'ipsec', label: 'IPsec' }] : []),
+    ...(sortedSegments.length > 0 || targetKind === 'segment' ? [{ value: 'segment', label: targetKindLabels.segment }] : []),
+    ...(sortedWireguard.length > 0 || targetKind === 'wireguard' ? [{ value: 'wireguard', label: targetKindLabels.wireguard }] : []),
+    ...(sortedIpsec.length > 0 || targetKind === 'ipsec' ? [{ value: 'ipsec', label: targetKindLabels.ipsec }] : []),
   ];
 
   const targetData = targetKind === 'wireguard'
@@ -347,7 +349,7 @@ function RouteModal({ api, existing, segments, wireguard, ipsec, onClose, onSave
       ? sortedIpsec.map((c) => ({ value: c.id, label: `${c.name} (${c.ifname})` }))
       : sortedSegments.map((s) => ({ value: s.id, label: s.name }));
   if (targetId && !targetData.some((i) => i.value === targetId)) {
-    targetData.unshift({ value: targetId, label: `${targetId} (missing ${targetKind})` });
+    targetData.unshift({ value: targetId, label: t('routes.field.targetMissing', { id: targetId, kind: targetKind }) });
   }
 
   function handleTargetKindChange(nextKind: RouteTargetKind) {
@@ -368,18 +370,18 @@ function RouteModal({ api, existing, segments, wireguard, ipsec, onClose, onSave
     if (submitting.current) return;
 
     const nextErrors = new Map<string, string>();
-    if (!name.trim()) nextErrors.set('name', 'Enter a route name.');
+    if (!name.trim()) nextErrors.set('name', t('routes.validation.name'));
     if (!destination.trim() || !destination.includes('/')) {
-      nextErrors.set('destination', 'Enter an IPv4 or IPv6 destination in CIDR notation.');
+      nextErrors.set('destination', t('routes.validation.destination'));
     }
     if (!targetId.trim()) {
       nextErrors.set(
         'target/id',
         targetKind === 'wireguard'
-          ? 'Select a WireGuard interface.'
+          ? t('routes.validation.wireguard')
           : targetKind === 'ipsec'
-            ? 'Select an IPsec interface.'
-            : 'Select a target segment.',
+            ? t('routes.validation.ipsec')
+            : t('routes.validation.segment'),
       );
     }
 
@@ -387,7 +389,7 @@ function RouteModal({ api, existing, segments, wireguard, ipsec, onClose, onSave
     if (metric !== '') {
       const m = Number(metric);
       if (!Number.isInteger(m) || m < 1 || m > MAX_METRIC) {
-        nextErrors.set('metric', `Metric must be an integer between 1 and ${MAX_METRIC}.`);
+        nextErrors.set('metric', t('routes.validation.metric', { max: MAX_METRIC }));
       } else {
         parsedMetric = m;
       }
@@ -437,27 +439,27 @@ function RouteModal({ api, existing, segments, wireguard, ipsec, onClose, onSave
     <Modal
       opened
       onClose={() => { if (!busy) onClose(); }}
-      title={existing ? 'Edit static route' : 'Add static route'}
+      title={existing ? t('routes.modal.edit') : t('routes.modal.add')}
       centered
       lockScroll={false}
-      closeButtonProps={{ 'aria-label': 'Close', disabled: busy }}
+      closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}
     >
       <form onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert color="red" role="alert" title="Static route was not saved">{failure}</Alert>}
+          {failure && <Alert color="red" role="alert" title={t('routes.modal.failed')}>{failure}</Alert>}
           <Fieldset variant="unstyled" disabled={busy}>
             <Stack>
               <TextInput
-                label="Name"
-                placeholder="Branch office LAN"
+                label={t('routes.field.name')}
+                placeholder={t('routes.field.namePlaceholder')}
                 required
                 value={name}
                 error={errors.get('name')}
                 onChange={(e) => setName(e.currentTarget.value)}
               />
               <Textarea
-                label="Description"
-                placeholder="Optional note"
+                label={t('routes.field.description')}
+                placeholder={t('routes.field.descriptionPlaceholder')}
                 autosize
                 minRows={1}
                 maxRows={3}
@@ -466,9 +468,9 @@ function RouteModal({ api, existing, segments, wireguard, ipsec, onClose, onSave
                 onChange={(e) => setDescription(e.currentTarget.value)}
               />
               <TextInput
-                label="Destination CIDR"
-                description="IPv4 or IPv6 prefix (canonicalized to network address on save)."
-                placeholder="10.20.0.0/24 or 2001:db8:2::/48"
+                label={t('routes.field.destination')}
+                description={t('routes.field.destinationHelp')}
+                placeholder={t('routes.field.destinationPlaceholder')}
                 classNames={{ input: 'mono-input' }}
                 required
                 value={destination}
@@ -477,7 +479,7 @@ function RouteModal({ api, existing, segments, wireguard, ipsec, onClose, onSave
               />
               {kindOptions.length > 1 && (
                 <Select
-                  label="Target kind"
+                  label={t('routes.field.targetKind')}
                   required
                   allowDeselect={false}
                   data={kindOptions}
@@ -490,10 +492,10 @@ function RouteModal({ api, existing, segments, wireguard, ipsec, onClose, onSave
               <Select
                 label={
                   targetKind === 'wireguard'
-                    ? 'Target WireGuard interface'
+                    ? t('routes.field.target.wireguard')
                     : targetKind === 'ipsec'
-                      ? 'Target IPsec interface'
-                      : 'Target segment'
+                      ? t('routes.field.target.ipsec')
+                      : t('routes.field.target.segment')
                 }
                 required
                 searchable
@@ -505,9 +507,9 @@ function RouteModal({ api, existing, segments, wireguard, ipsec, onClose, onSave
               />
               {!isPointToPoint && (
                 <TextInput
-                  label="Gateway (optional)"
-                  description="Optional next-hop IPv4 or IPv6 address matching the destination family."
-                  placeholder="192.0.2.1 or fe80::1"
+                  label={t('routes.field.gateway')}
+                  description={t('routes.field.gatewayHelp')}
+                  placeholder={t('routes.field.gatewayPlaceholder')}
                   classNames={{ input: 'mono-input' }}
                   value={gateway}
                   error={errors.get('gateway')}
@@ -515,9 +517,9 @@ function RouteModal({ api, existing, segments, wireguard, ipsec, onClose, onSave
                 />
               )}
               <NumberInput
-                label="Metric (optional)"
-                description="Route priority (1 to 4294967295). Lower metrics are preferred."
-                placeholder="Default"
+                label={t('routes.field.metric')}
+                description={t('routes.field.metricHelp')}
+                placeholder={t('routes.metric.default')}
                 allowDecimal={false}
                 min={1}
                 max={MAX_METRIC}
@@ -526,15 +528,15 @@ function RouteModal({ api, existing, segments, wireguard, ipsec, onClose, onSave
                 onChange={setMetric}
               />
               <Switch
-                label="Enable route"
+                label={t('routes.field.enable')}
                 checked={enabled}
                 onChange={(e) => setEnabled(e.currentTarget.checked)}
               />
             </Stack>
           </Fieldset>
           <Group justify="flex-end" gap="xs">
-            <Button variant="default" disabled={busy} onClick={onClose}>Cancel</Button>
-            <Button type="submit" loading={busy}>{existing ? 'Save route' : 'Add route'}</Button>
+            <Button variant="default" disabled={busy} onClick={onClose}>{t('routes.cancel')}</Button>
+            <Button type="submit" loading={busy}>{existing ? t('routes.saveRoute') : t('routes.add')}</Button>
           </Group>
         </Stack>
       </form>
