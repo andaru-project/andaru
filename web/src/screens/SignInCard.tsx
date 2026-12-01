@@ -10,13 +10,16 @@ interface SignInCardProps {
   error: string;
   busy: boolean;
   onSubmit(event: FormEvent): void;
+  // Shown in the page's top corner, outside the form.
+  corner?: ReactNode;
   children: ReactNode;
 }
 
 // The sign-in page Andaru and standalone Netplane share; each brings its own fields.
-export function SignInCard({ title, description, notice, error, busy, onSubmit, children }: SignInCardProps) {
+export function SignInCard({ title, description, notice, error, busy, onSubmit, corner, children }: SignInCardProps) {
   return (
     <div className="login-page">
+      {corner && <header className="login-corner">{corner}</header>}
       <Paper className="login-card" component="main" withBorder p="xl">
         <form onSubmit={onSubmit}>
           <Stack>
