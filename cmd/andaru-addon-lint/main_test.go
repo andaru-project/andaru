@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -42,6 +43,54 @@ func TestRun(t *testing.T) {
 	}
 	if code := run([]string{"-x", fixture}); code != 2 {
 		t.Fatalf("unknown flag: exit %d", code)
+	}
+}
+
+// TestRunRefusesEnglishText: a published catalog writes every user-facing text as an i18n key, so it can be
+// translated.
+func TestRunRefusesEnglishText(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(filepath.Join(dir, "tailscale"), os.DirFS(filepath.Join("..", "..", "internal", "addon", "testdata", "catalog", "tailscale"))); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "tailscale", "manifest.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	english := strings.Replace(string(raw), `{
+        "i18n": "properties.hostname.title"
+      }`, `"Tailnet hostname"`, 1)
+	if english == string(raw) {
+		t.Fatal("the fixture's hostname title is not an i18n key")
+	}
+	if err := os.WriteFile(path, []byte(english), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// en.json may not hold a key the manifest no longer uses.
+	en := filepath.Join(dir, "tailscale", "i18n", "en.json")
+	locale, err := os.ReadFile(en)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trimmed := strings.Replace(string(locale), `  "properties.hostname.title": "Tailnet hostname",
+`, ``, 1)
+	if trimmed == string(locale) {
+		t.Fatal("en.json holds no hostname title to drop")
+	}
+	if err := os.WriteFile(en, []byte(trimmed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The catalog loads, so the English text, and nothing else, is what the lint refuses.
+	cat, err := addon.LoadCatalog(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := cat.BySlug("tailscale"); !slices.Equal(m.LiteralTexts(), []string{"Tailnet hostname"}) {
+		t.Fatalf("literal texts = %q", m.LiteralTexts())
+	}
+	if code := run([]string{dir}); code != 1 {
+		t.Fatalf("English title: exit %d", code)
 	}
 }
 
@@ -188,12 +237,16 @@ func TestRunIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest, err := os.ReadFile(filepath.Join(fixture, "tailscale", "manifest.json"))
-	if err != nil {
-		t.Fatal(err)
+	var entries []string
+	for _, path := range []string{"tailscale/i18n/en.json", "tailscale/manifest.json"} {
+		body, err := os.ReadFile(filepath.Join(fixture, filepath.FromSlash(path)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(body)
+		entries = append(entries, fmt.Sprintf("    {\n      \"path\": \"%s\",\n      \"size\": %d,\n      \"sha256\": \"%s\"\n    }", path, len(body), hex.EncodeToString(sum[:])))
 	}
-	sum := sha256.Sum256(manifest)
-	want := fmt.Sprintf("{\n  \"formatVersion\": 1,\n  \"serial\": 1764400000,\n  \"files\": [\n    {\n      \"path\": \"tailscale/manifest.json\",\n      \"size\": %d,\n      \"sha256\": \"%s\"\n    }\n  ]\n}\n", len(manifest), hex.EncodeToString(sum[:]))
+	want := "{\n  \"formatVersion\": 1,\n  \"serial\": 1764400000,\n  \"files\": [\n" + strings.Join(entries, ",\n") + "\n  ]\n}\n"
 	if string(raw) != want {
 		t.Fatalf("index:\n%s\nwant:\n%s", raw, want)
 	}

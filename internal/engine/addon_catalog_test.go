@@ -98,11 +98,12 @@ func (f *catalogFixture) publish(serial int64) {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	manifest, _ := os.ReadFile(filepath.Join(addonFixtureDir(f.t), "tailscale", "manifest.json"))
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.files[addon.CatalogIndexFile], f.files[addon.CatalogSignatureFile] = raw, ed25519.Sign(f.priv, raw)
-	f.files["tailscale/manifest.json"] = manifest
+	for _, path := range []string{"tailscale/manifest.json", "tailscale/i18n/en.json"} {
+		f.files[path], _ = os.ReadFile(filepath.Join(addonFixtureDir(f.t), filepath.FromSlash(path)))
+	}
 }
 
 // do serves one request; a refresh it starts has finished when do returns.
