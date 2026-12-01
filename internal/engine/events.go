@@ -226,7 +226,7 @@ func (h *webAPI) eventStream(w http.ResponseWriter, r *http.Request, source stri
 		stop, err := h.events.Subscribe(filter, deliver)
 		if err != nil {
 			slog.ErrorContext(r.Context(), "subscribe to events", "error", err)
-			writeError(w, r, http.StatusServiceUnavailable, "EVENTS_UNAVAILABLE", "Events are temporarily unavailable.")
+			writeKeyedError(w, r, http.StatusServiceUnavailable, "EVENTS_UNAVAILABLE", "api.events.unavailable", "Events are temporarily unavailable.", nil)
 			return
 		}
 		defer stop()

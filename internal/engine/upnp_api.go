@@ -35,20 +35,20 @@ func (a *upnpAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		status, err := a.runtime(r.Context())
 		if err != nil {
 			slog.ErrorContext(r.Context(), "UPnP status unavailable", "error", err)
-			writeError(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", "The UPnP status is unavailable; inspect the engine journal.")
+			writeKeyedError(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", "api.upnp.statusUnavailable", "The UPnP status is unavailable; inspect the engine journal.", nil)
 			return
 		}
 		writeJSON(w, r, http.StatusOK, status)
 	case r.URL.Path == upnpStatusPath:
 		w.Header().Set("Allow", "GET, HEAD")
-		writeError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed.")
+		writeKeyedError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "common.methodNotAllowed", "Method not allowed.", nil)
 	case r.URL.Path == upnpClearPath && r.Method == http.MethodPost:
 		a.clearMappings(w, r)
 	case r.URL.Path == upnpClearPath:
 		w.Header().Set("Allow", "POST")
-		writeError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed.")
+		writeKeyedError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "common.methodNotAllowed", "Method not allowed.", nil)
 	default:
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "Resource not found.")
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
 	}
 }
 
@@ -57,18 +57,18 @@ func (a *upnpAPI) clearMappings(w http.ResponseWriter, r *http.Request) {
 	// An unreadable mapping list is no reason not to restart: the restart rebuilds miniupnpd's table, and the verb
 	// checks again that miniupnpd runs.
 	if status, err := a.runtime(r.Context()); err == nil && !status.ServiceActive {
-		writeError(w, r, http.StatusConflict, "UPNP_NOT_RUNNING", "miniupnpd is not running; apply an enabled UPnP service first.")
+		writeKeyedError(w, r, http.StatusConflict, "UPNP_NOT_RUNNING", "api.upnp.notRunning", "miniupnpd is not running; apply an enabled UPnP service first.", nil)
 		return
 	}
 	actor, ok := actorFromRequest(r)
 	if !ok {
-		writeError(w, r, http.StatusForbidden, "FORBIDDEN", "A verified actor is required.")
+		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "common.actorRequired", "A verified actor is required.", nil)
 		return
 	}
 	// The intent is durable before miniupnpd restarts; an action audit storage cannot record does not happen.
 	finish, err := beginAudit(r.Context(), a.audits, actor, audit.ActionUPnPMappingsCleared, "")
 	if err != nil {
-		writeError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "Security audit storage is unavailable.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "common.auditUnavailable", "Security audit storage is unavailable.", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), upnpWait)
@@ -76,7 +76,7 @@ func (a *upnpAPI) clearMappings(w http.ResponseWriter, r *http.Request) {
 	if err = a.clear(ctx); err != nil {
 		finish(audit.ResultFailure)
 		slog.ErrorContext(r.Context(), "UPnP clear failed", "error", err)
-		writeError(w, r, http.StatusBadGateway, "UPNP_CONTROL_FAILED", "miniupnpd could not be restarted; inspect the journal.")
+		writeKeyedError(w, r, http.StatusBadGateway, "UPNP_CONTROL_FAILED", "api.upnp.restartFailed", "miniupnpd could not be restarted; inspect the journal.", nil)
 		return
 	}
 	finish(audit.ResultSuccess)

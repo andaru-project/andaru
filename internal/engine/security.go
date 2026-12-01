@@ -430,7 +430,7 @@ func capabilitiesFor(actor requestActor) []authz.Capability {
 func authorizeRequest(w http.ResponseWriter, r *http.Request) (requestActor, bool) {
 	actor, ok := actorFromRequest(r)
 	if !ok {
-		writeError(w, r, http.StatusForbidden, "FORBIDDEN", "A verified root, session, or token identity is required.")
+		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "api.security.identityRequired", "A verified root, session, or token identity is required.", nil)
 		return requestActor{}, false
 	}
 	route, ok := routeForRequest(r.Method, r.URL.Path)
@@ -438,11 +438,11 @@ func authorizeRequest(w http.ResponseWriter, r *http.Request) (requestActor, boo
 		if actor.Root {
 			return actor, true
 		}
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "Resource not found.")
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
 		return requestActor{}, false
 	}
 	if !hasCapability(actor, route.Capability) && !ownPasswordChange(actor, r.Method, r.URL.Path) {
-		writeError(w, r, http.StatusForbidden, "FORBIDDEN", "The verified actor lacks the required capability.")
+		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "api.security.capabilityMissing", "The verified actor lacks the required capability.", nil)
 		return requestActor{}, false
 	}
 	return actor, true

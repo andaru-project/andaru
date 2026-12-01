@@ -226,7 +226,7 @@ func (c *addonCatalogRefresher) ServeHTTP(w http.ResponseWriter, r *http.Request
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
-		writeError(w, r, http.StatusServiceUnavailable, "ADDON_CATALOG_UNAVAILABLE", "The engine is stopping.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "ADDON_CATALOG_UNAVAILABLE", "api.addonCatalog.stopping", "The engine is stopping.", nil)
 		return
 	}
 	if c.running == 0 {
