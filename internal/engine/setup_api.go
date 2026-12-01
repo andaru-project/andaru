@@ -218,7 +218,7 @@ func newSetupCodeHandler(identities identity.Store, codes *setupCodeStore) http.
 			return
 		}
 		if !actor.Root {
-			writeError(w, r, http.StatusForbidden, "FORBIDDEN", "The setup code is available only on the local root console.")
+			writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "api.setup.codeRootOnly", "The setup code is available only on the local root console.", nil)
 			return
 		}
 		if !noQuery(w, r) || !requireNoBody(w, r) {
@@ -226,7 +226,7 @@ func newSetupCodeHandler(identities identity.Store, codes *setupCodeStore) http.
 		}
 		revision, err := identities.Revision(r.Context())
 		if err != nil {
-			writeError(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", "Identity status is unavailable.")
+			writeKeyedError(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", "api.web.identityStatusUnavailable", "Identity status is unavailable.", nil)
 			return
 		}
 		switch r.Method {
@@ -239,20 +239,20 @@ func newSetupCodeHandler(identities identity.Store, codes *setupCodeStore) http.
 			code, err := codes.Current()
 			if err != nil {
 				slog.ErrorContext(r.Context(), "setup code unavailable", "error", err)
-				writeError(w, r, http.StatusServiceUnavailable, "SETUP_UNAVAILABLE", "The setup code could not be prepared.")
+				writeKeyedError(w, r, http.StatusServiceUnavailable, "SETUP_UNAVAILABLE", "api.setup.codePrepareFailed", "The setup code could not be prepared.", nil)
 				return
 			}
 			writeJSON(w, r, http.StatusOK, setupCodeResponse{SetupRequired: true, SetupCode: code})
 		case http.MethodPost:
 			if revision > 0 {
 				codes.Clear()
-				writeError(w, r, http.StatusConflict, "ALREADY_CONFIGURED", "An administrator account already exists.")
+				writeKeyedError(w, r, http.StatusConflict, "ALREADY_CONFIGURED", "api.setup.alreadyConfigured", "An administrator account already exists.", nil)
 				return
 			}
 			code, err := codes.Rotate()
 			if err != nil {
 				slog.ErrorContext(r.Context(), "setup code rotation failed", "error", err)
-				writeError(w, r, http.StatusServiceUnavailable, "SETUP_UNAVAILABLE", "The setup code could not be rotated.")
+				writeKeyedError(w, r, http.StatusServiceUnavailable, "SETUP_UNAVAILABLE", "api.setup.codeRotateFailed", "The setup code could not be rotated.", nil)
 				return
 			}
 			writeJSON(w, r, http.StatusOK, setupCodeResponse{SetupRequired: true, SetupCode: code})
@@ -290,12 +290,12 @@ func (h *webAPI) setupBootstrap(w http.ResponseWriter, r *http.Request, source s
 	}
 	revision, err := h.identities.Revision(r.Context())
 	if err != nil {
-		writeError(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", "Identity status is unavailable.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", "api.web.identityStatusUnavailable", "Identity status is unavailable.", nil)
 		return
 	}
 	if revision > 0 {
 		h.setupCodes.Clear()
-		writeError(w, r, http.StatusConflict, "ALREADY_CONFIGURED", "An administrator account already exists.")
+		writeKeyedError(w, r, http.StatusConflict, "ALREADY_CONFIGURED", "api.setup.alreadyConfigured", "An administrator account already exists.", nil)
 		return
 	}
 	raw, request, ok := decodeIdentityBody[webSetupBootstrapRequest](w, r, setupBootstrapLimit, "setupCode", "login", "displayName", "password")
@@ -304,12 +304,12 @@ func (h *webAPI) setupBootstrap(w http.ResponseWriter, r *http.Request, source s
 	}
 	defer clear(raw)
 	if strings.TrimSpace(request.SetupCode) == "" || strings.TrimSpace(request.Login) == "" || request.Password == "" || len(request.Password) > 512 {
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Setup code, login, and password are required.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.setup.fieldsRequired", "Setup code, login, and password are required.", nil)
 		return
 	}
 	if err := h.setupCodes.Verify(source, request.SetupCode); err != nil {
 		if errors.Is(err, errSetupCodeConsumed) {
-			writeError(w, r, http.StatusConflict, "ALREADY_CONFIGURED", "An administrator account already exists.")
+			writeKeyedError(w, r, http.StatusConflict, "ALREADY_CONFIGURED", "api.setup.alreadyConfigured", "An administrator account already exists.", nil)
 			return
 		}
 		if errors.Is(err, errSetupCodeRateLimited) {
@@ -318,10 +318,10 @@ func (h *webAPI) setupBootstrap(w http.ResponseWriter, r *http.Request, source s
 				Result: audit.ResultFailure, Category: audit.CategoryGeneral,
 				Metadata: map[string]string{audit.MetadataReasonCode: audit.ReasonRateLimited},
 			}); auditErr != nil {
-				writeError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "Setup verification is temporarily unavailable.")
+				writeKeyedError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "api.setup.verificationUnavailable", "Setup verification is temporarily unavailable.", nil)
 				return
 			}
-			writeError(w, r, http.StatusTooManyRequests, "RATE_LIMITED", "Too many failed setup code attempts; wait or rotate the code on the console.")
+			writeKeyedError(w, r, http.StatusTooManyRequests, "RATE_LIMITED", "api.setup.rateLimited", "Too many failed setup code attempts; wait or rotate the code on the console.", nil)
 			return
 		}
 		if errors.Is(err, errSetupCodeInvalid) {
@@ -330,26 +330,26 @@ func (h *webAPI) setupBootstrap(w http.ResponseWriter, r *http.Request, source s
 				Result: audit.ResultFailure, Category: audit.CategoryGeneral,
 				Metadata: map[string]string{audit.MetadataReasonCode: audit.ReasonInvalidCredentials},
 			}); auditErr != nil {
-				writeError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "Setup verification is temporarily unavailable.")
+				writeKeyedError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "api.setup.verificationUnavailable", "Setup verification is temporarily unavailable.", nil)
 				return
 			}
-			writeError(w, r, http.StatusUnauthorized, "INVALID_SETUP_CODE", "The setup code does not match the code shown on the appliance console.")
+			writeKeyedError(w, r, http.StatusUnauthorized, "INVALID_SETUP_CODE", "api.setup.codeMismatch", "The setup code does not match the code shown on the appliance console.", nil)
 			return
 		}
-		writeError(w, r, http.StatusServiceUnavailable, "SETUP_UNAVAILABLE", "Setup verification is temporarily unavailable.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "SETUP_UNAVAILABLE", "api.setup.verificationUnavailable", "Setup verification is temporarily unavailable.", nil)
 		return
 	}
 
 	// Verify live authorization is readable before creating the administrator so bootstrap never
 	// creates an account that cannot immediately sign in.
 	if _, _, err := h.readLiveAuthorization(r.Context()); err != nil {
-		writeError(w, r, http.StatusServiceUnavailable, "SETUP_UNAVAILABLE", "Live authorization is not ready yet; retry once the engine finishes starting.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "SETUP_UNAVAILABLE", "api.setup.authorizationNotReady", "Live authorization is not ready yet; retry once the engine finishes starting.", nil)
 		return
 	}
 
 	opID, err := randomOperationID()
 	if err != nil {
-		writeError(w, r, http.StatusServiceUnavailable, "SETUP_UNAVAILABLE", "Setup verification is temporarily unavailable.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "SETUP_UNAVAILABLE", "api.setup.verificationUnavailable", "Setup verification is temporarily unavailable.", nil)
 		return
 	}
 	actor := requestActor{
@@ -364,13 +364,13 @@ func (h *webAPI) setupBootstrap(w http.ResponseWriter, r *http.Request, source s
 	})
 	if execErr != nil {
 		slog.ErrorContext(r.Context(), "web setup bootstrap audit/lock failed", "error", execErr)
-		writeError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "Administrator creation is temporarily unavailable.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "api.setup.creationUnavailable", "Administrator creation is temporarily unavailable.", nil)
 		return
 	}
 	if execution.MutationErr != nil {
 		if errors.Is(execution.MutationErr, identity.ErrConflict) || errors.Is(execution.MutationErr, identity.ErrDuplicate) {
 			h.setupCodes.Clear()
-			writeError(w, r, http.StatusConflict, "ALREADY_CONFIGURED", "An administrator account already exists.")
+			writeKeyedError(w, r, http.StatusConflict, "ALREADY_CONFIGURED", "api.setup.alreadyConfigured", "An administrator account already exists.", nil)
 			return
 		}
 		if errors.Is(execution.MutationErr, identity.ErrPasswordPolicy) || errors.Is(execution.MutationErr, identity.ErrInvalid) {
@@ -378,7 +378,7 @@ func (h *webAPI) setupBootstrap(w http.ResponseWriter, r *http.Request, source s
 			return
 		}
 		slog.ErrorContext(r.Context(), "web setup bootstrap failed", "error", execution.MutationErr)
-		writeError(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", "Administrator creation failed.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", "api.setup.creationFailed", "Administrator creation failed.", nil)
 		return
 	}
 
@@ -449,7 +449,7 @@ func newHostnameHandler(setHostname func(ctx context.Context, hostname string) e
 		mu.Unlock()
 		if err != nil {
 			slog.WarnContext(r.Context(), "set hostname failed", "hostname", normalized, "error", err)
-			writeError(w, r, http.StatusBadGateway, "HOSTNAME_FAILED", "Could not apply the new hostname.")
+			writeKeyedError(w, r, http.StatusBadGateway, "HOSTNAME_FAILED", "api.setup.hostnameFailed", "Could not apply the new hostname.", nil)
 			return
 		}
 		writeJSON(w, r, http.StatusOK, map[string]string{"hostname": normalized})

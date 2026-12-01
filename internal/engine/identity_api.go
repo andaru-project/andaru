@@ -146,7 +146,7 @@ func (h *identityAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.revokeToken(w, r)
 		return
 	}
-	writeError(w, r, http.StatusNotFound, "NOT_FOUND", "Resource not found.")
+	writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
 }
 
 func (h *identityAPI) capabilities(w http.ResponseWriter, r *http.Request) {
@@ -166,7 +166,7 @@ func (h *identityAPI) capabilities(w http.ResponseWriter, r *http.Request) {
 	if cursor != "" {
 		index := slices.Index(capabilities, authz.Capability(cursor))
 		if index < 0 {
-			writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Invalid pagination cursor.")
+			writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.identity.cursorInvalid", "Invalid pagination cursor.", nil)
 			return
 		}
 		start = index + 1
@@ -200,7 +200,7 @@ func (h *identityAPI) roles(w http.ResponseWriter, r *http.Request) {
 	}
 	start := sortAfterRole(roles, cursor)
 	if cursor != "" && start == 0 {
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Invalid pagination cursor.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.identity.cursorInvalid", "Invalid pagination cursor.", nil)
 		return
 	}
 	end := min(start+limit, len(roles))
@@ -237,7 +237,7 @@ func (h *identityAPI) users(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !strings.HasPrefix(rest, "/") {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "Resource not found.")
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
 		return
 	}
 	parts := strings.Split(strings.TrimPrefix(rest, "/"), "/")
@@ -262,7 +262,7 @@ func (h *identityAPI) users(w http.ResponseWriter, r *http.Request) {
 		h.changePassword(w, r, parts[0])
 		return
 	}
-	writeError(w, r, http.StatusNotFound, "NOT_FOUND", "Resource not found.")
+	writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
 }
 
 func (h *identityAPI) bootstrapAdmin(w http.ResponseWriter, r *http.Request) {
@@ -274,7 +274,7 @@ func (h *identityAPI) bootstrapAdmin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !actor.Root {
-		writeError(w, r, http.StatusForbidden, "FORBIDDEN", "Administrator bootstrap is available only to the verified root console.")
+		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "api.identity.bootstrapRootOnly", "Administrator bootstrap is available only to the verified root console.", nil)
 		return
 	}
 	raw, request, ok := decodeIdentityBody[bootstrapAdminRequest](w, r, 4096, "login", "displayName", "password")
@@ -283,7 +283,7 @@ func (h *identityAPI) bootstrapAdmin(w http.ResponseWriter, r *http.Request) {
 	}
 	defer clear(raw)
 	if request.Login == "" || request.Password == "" || len(request.Password) > 512 {
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Invalid administrator bootstrap request.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.identity.bootstrapInvalid", "Invalid administrator bootstrap request.", nil)
 		return
 	}
 	operationID, ok := idempotencyKey(w, r)
@@ -334,7 +334,7 @@ func (h *identityAPI) listUsers(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !stable {
-		writeError(w, r, http.StatusServiceUnavailable, "STORE_BUSY", "The identity store changed during the read; retry the request.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "STORE_BUSY", "api.identity.storeChanged", "The identity store changed during the read; retry the request.", nil)
 		return
 	}
 	items := make([]userView, 0, len(page.Items))
@@ -376,7 +376,7 @@ func (h *identityAPI) getUser(w http.ResponseWriter, r *http.Request, id string)
 		}
 	}
 	if !stable {
-		writeError(w, r, http.StatusServiceUnavailable, "STORE_BUSY", "The identity store changed during the read; retry the request.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "STORE_BUSY", "api.identity.storeChanged", "The identity store changed during the read; retry the request.", nil)
 		return
 	}
 	writeJSON(w, r, http.StatusOK, viewUser(account, revision))
@@ -391,7 +391,7 @@ func (h *identityAPI) createUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if request.ExpectedRevision == nil || *request.ExpectedRevision < 0 || request.Enabled == nil || request.Login == "" || request.Kind != identity.Human && request.Kind != identity.Service {
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Invalid user creation request.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.identity.userCreateInvalid", "Invalid user creation request.", nil)
 		return
 	}
 	actor, ok := mutationActor(w, r)
@@ -425,7 +425,7 @@ func (h *identityAPI) updateUser(w http.ResponseWriter, r *http.Request, id stri
 		return
 	}
 	if request.ExpectedRevision == nil || *request.ExpectedRevision < 0 || request.Login == nil && request.DisplayName == nil && request.Kind == nil && request.Enabled == nil && request.RoleIDs == nil {
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Invalid user update request.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.identity.userUpdateInvalid", "Invalid user update request.", nil)
 		return
 	}
 	actor, ok := mutationActor(w, r)
@@ -498,7 +498,7 @@ func (h *identityAPI) changePassword(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 	if request.ExpectedRevision == nil || *request.ExpectedRevision < 0 || request.NewPassword == "" {
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Invalid password change request.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.identity.passwordChangeInvalid", "Invalid password change request.", nil)
 		return
 	}
 	actor, ok := mutationActor(w, r)
@@ -512,25 +512,25 @@ func (h *identityAPI) changePassword(w http.ResponseWriter, r *http.Request, id 
 	}
 	self := actor.Actor.Kind == authz.ActorAccount && actor.AccountID == id
 	if slices.Contains(target.RoleIDs, authz.AdministratorRoleID) && !actor.Root && !self {
-		writeError(w, r, http.StatusForbidden, "FORBIDDEN", "Built-in administrator passwords can only be reset from the root console.")
+		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "api.identity.builtinPasswordRootOnly", "Built-in administrator passwords can only be reset from the root console.", nil)
 		return
 	}
 	if !actor.Root && !self && !hasCapability(actor, authz.UsersManage) {
-		writeError(w, r, http.StatusForbidden, "FORBIDDEN", "Changing another account password requires users.manage.")
+		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "api.identity.passwordNeedsUsersManage", "Changing another account password requires users.manage.", nil)
 		return
 	}
 	if actor.Root {
 		if request.CurrentPassword != "" {
-			writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Root password resets do not accept a current password.")
+			writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.identity.rootResetNoCurrentPassword", "Root password resets do not accept a current password.", nil)
 			return
 		}
 	} else {
 		if actor.Actor.Kind != authz.ActorAccount {
-			writeError(w, r, http.StatusForbidden, "FORBIDDEN", "Password reauthentication requires a human browser session.")
+			writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "api.identity.reauthNeedsBrowserSession", "Password reauthentication requires a human browser session.", nil)
 			return
 		}
 		if request.CurrentPassword == "" {
-			writeError(w, r, http.StatusUnauthorized, "AUTHENTICATION_FAILED", "Password authentication failed.")
+			writeKeyedError(w, r, http.StatusUnauthorized, "AUTHENTICATION_FAILED", "api.identity.passwordAuthFailed", "Password authentication failed.", nil)
 			return
 		}
 		currentPassword := []byte(request.CurrentPassword)
@@ -541,7 +541,7 @@ func (h *identityAPI) changePassword(w http.ResponseWriter, r *http.Request, id 
 			return
 		}
 		if !valid {
-			writeError(w, r, http.StatusUnauthorized, "AUTHENTICATION_FAILED", "Password authentication failed.")
+			writeKeyedError(w, r, http.StatusUnauthorized, "AUTHENTICATION_FAILED", "api.identity.passwordAuthFailed", "Password authentication failed.", nil)
 			return
 		}
 	}
@@ -581,16 +581,16 @@ func (h *identityAPI) listTokens(w http.ResponseWriter, r *http.Request) {
 	}
 	accountIDs := values["accountId"]
 	if len(accountIDs) != 1 || !validAccountActorID(accountIDs[0]) {
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "A valid accountId is required.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.identity.accountIdRequired", "A valid accountId is required.", nil)
 		return
 	}
 	actor, ok := actorFromRequest(r)
 	if !ok {
-		writeError(w, r, http.StatusForbidden, "FORBIDDEN", "A verified actor is required.")
+		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "common.actorRequired", "A verified actor is required.", nil)
 		return
 	}
 	if !hasCapability(actor, authz.TokensManageAll) && actor.AccountID != accountIDs[0] {
-		writeError(w, r, http.StatusForbidden, "FORBIDDEN", "Tokens may only be listed for the acting account.")
+		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "api.identity.tokensListOwnOnly", "Tokens may only be listed for the acting account.", nil)
 		return
 	}
 	page, err := h.identities.ListTokensPage(r.Context(), accountIDs[0], cursor, limit)
@@ -614,7 +614,7 @@ func (h *identityAPI) createToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !validAccountActorID(request.AccountID) || request.Name == "" || request.Scope == nil || request.NoExpiry && request.ExpiresAt != nil {
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Invalid token request.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.identity.tokenRequestInvalid", "Invalid token request.", nil)
 		return
 	}
 	actor, ok := mutationActor(w, r)
@@ -698,7 +698,7 @@ func (h *identityAPI) revokeToken(w http.ResponseWriter, r *http.Request) {
 	}
 	selector := strings.TrimPrefix(r.URL.Path, "/api/v1/tokens/")
 	if selector == "" || strings.Contains(selector, "/") {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "Resource not found.")
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
 		return
 	}
 	if !noQuery(w, r) {
@@ -717,7 +717,7 @@ func (h *identityAPI) revokeToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !hasCapability(actor, authz.TokensManageAll) && actor.AccountID != token.AccountID {
-		writeError(w, r, http.StatusForbidden, "FORBIDDEN", "Tokens may only be revoked by their owner.")
+		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "api.identity.tokensRevokeOwnOnly", "Tokens may only be revoked by their owner.", nil)
 		return
 	}
 	operationID, ok := idempotencyKey(w, r)
@@ -785,7 +785,7 @@ func operationResult(execution operationExecution, fallbackTarget string) operat
 func mutationActor(w http.ResponseWriter, r *http.Request) (requestActor, bool) {
 	actor, ok := actorFromRequest(r)
 	if !ok {
-		writeError(w, r, http.StatusForbidden, "FORBIDDEN", "A verified actor is required.")
+		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "common.actorRequired", "A verified actor is required.", nil)
 		return requestActor{}, false
 	}
 	return actor, true
@@ -794,7 +794,7 @@ func mutationActor(w http.ResponseWriter, r *http.Request) (requestActor, bool) 
 func idempotencyKey(w http.ResponseWriter, r *http.Request) (string, bool) {
 	values := r.Header.Values("Idempotency-Key")
 	if len(values) != 1 || !idempotencyKeyPattern.MatchString(values[0]) {
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "A valid Idempotency-Key is required.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.identity.idempotencyKeyRequired", "A valid Idempotency-Key is required.", nil)
 		return "", false
 	}
 	return values[0], true
@@ -803,16 +803,16 @@ func idempotencyKey(w http.ResponseWriter, r *http.Request) (string, bool) {
 func decodeIdentityBody[T any](w http.ResponseWriter, r *http.Request, limit int, fields ...string) ([]byte, T, bool) {
 	var request T
 	if !jsonContentType(r.Header.Get("Content-Type")) {
-		writeError(w, r, http.StatusUnsupportedMediaType, "UNSUPPORTED_CONTENT", "Content-Type must be application/json.")
+		writeKeyedError(w, r, http.StatusUnsupportedMediaType, "UNSUPPORTED_CONTENT", "api.identity.contentTypeJson", "Content-Type must be application/json.", nil)
 		return nil, request, false
 	}
 	raw, err := readRequestBody(w, r, limit)
 	if err != nil {
-		writeError(w, r, http.StatusRequestEntityTooLarge, "REQUEST_TOO_LARGE", "Request body exceeds its limit.")
+		writeKeyedError(w, r, http.StatusRequestEntityTooLarge, "REQUEST_TOO_LARGE", "api.identity.bodyTooLarge", "Request body exceeds its limit.", nil)
 		return nil, request, false
 	}
 	if !strictJSON(raw, &request, fields...) {
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Invalid request body.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.identity.bodyInvalid", "Invalid request body.", nil)
 		return nil, request, false
 	}
 	return raw, request, true
@@ -821,27 +821,27 @@ func decodeIdentityBody[T any](w http.ResponseWriter, r *http.Request, limit int
 func parsePageQuery(w http.ResponseWriter, r *http.Request, maximum int, additional ...string) (string, int, url.Values, bool) {
 	values, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Invalid query parameters.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.identity.queryInvalid", "Invalid query parameters.", nil)
 		return "", 0, nil, false
 	}
 	allowed := []string{"cursor", "limit"}
 	allowed = append(allowed, additional...)
 	for key, items := range values {
 		if !slices.Contains(allowed, key) || len(items) != 1 || items[0] == "" {
-			writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Unknown, empty, or repeated query parameter.")
+			writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.identity.queryParameterInvalid", "Unknown, empty, or repeated query parameter.", nil)
 			return "", 0, nil, false
 		}
 	}
 	cursor := values.Get("cursor")
 	if len(cursor) > 128 {
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Invalid pagination cursor.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.identity.cursorInvalid", "Invalid pagination cursor.", nil)
 		return "", 0, nil, false
 	}
 	limit := min(50, maximum)
 	if raw := values.Get("limit"); raw != "" {
 		parsed, parseErr := strconv.Atoi(raw)
 		if parseErr != nil || parsed < 1 || parsed > maximum || strconv.Itoa(parsed) != raw {
-			writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Invalid page size.")
+			writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.identity.pageSizeInvalid", "Invalid page size.", nil)
 			return "", 0, nil, false
 		}
 		limit = parsed
@@ -852,17 +852,17 @@ func parsePageQuery(w http.ResponseWriter, r *http.Request, maximum int, additio
 func requiredIfMatch(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	values := r.Header.Values("If-Match")
 	if len(values) != 1 {
-		writeError(w, r, http.StatusPreconditionRequired, "PRECONDITION_REQUIRED", "If-Match with the current identity revision is required.")
+		writeKeyedError(w, r, http.StatusPreconditionRequired, "PRECONDITION_REQUIRED", "api.identity.ifMatchRequired", "If-Match with the current identity revision is required.", nil)
 		return 0, false
 	}
 	tag := values[0]
 	if len(tag) < 3 || tag[0] != '"' || tag[len(tag)-1] != '"' {
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Invalid If-Match revision.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.identity.ifMatchInvalid", "Invalid If-Match revision.", nil)
 		return 0, false
 	}
 	revision, err := strconv.ParseInt(tag[1:len(tag)-1], 10, 64)
 	if err != nil || revision < 0 || strconv.FormatInt(revision, 10) != tag[1:len(tag)-1] {
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Invalid If-Match revision.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.identity.ifMatchInvalid", "Invalid If-Match revision.", nil)
 		return 0, false
 	}
 	return revision, true
@@ -872,7 +872,7 @@ func noQuery(w http.ResponseWriter, r *http.Request) bool {
 	if r.URL.RawQuery == "" {
 		return true
 	}
-	writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Query parameters are not supported for this operation.")
+	writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.identity.queryNotSupported", "Query parameters are not supported for this operation.", nil)
 	return false
 }
 func requireNoBody(w http.ResponseWriter, r *http.Request) bool {
@@ -881,7 +881,7 @@ func requireNoBody(w http.ResponseWriter, r *http.Request) bool {
 	}
 	body, err := readRequestBody(w, r, 1)
 	if err != nil || len(body) != 0 {
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Request bodies are not accepted for this operation.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.identity.bodyNotAccepted", "Request bodies are not accepted for this operation.", nil)
 		return false
 	}
 	return true
@@ -889,7 +889,7 @@ func requireNoBody(w http.ResponseWriter, r *http.Request) bool {
 
 func methodNotAllowed(w http.ResponseWriter, r *http.Request, allow string) {
 	w.Header().Set("Allow", allow)
-	writeError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed.")
+	writeKeyedError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "common.methodNotAllowed", "Method not allowed.", nil)
 }
 
 func (h *identityAPI) listRoles(ctx context.Context, allowBeforeLive bool) ([]authz.Role, error) {
@@ -984,37 +984,37 @@ func cloneStringMap(input map[string]string) map[string]string {
 func writeSecurityError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, audit.ErrOperationConflict):
-		writeError(w, r, http.StatusConflict, "IDEMPOTENCY_CONFLICT", "Idempotency-Key conflicts with a different recorded request.")
+		writeKeyedError(w, r, http.StatusConflict, "IDEMPOTENCY_CONFLICT", "api.identity.idempotencyConflict", "Idempotency-Key conflicts with a different recorded request.", nil)
 	case errors.Is(err, audit.ErrOperationInFlight):
-		writeError(w, r, http.StatusConflict, "OPERATION_IN_FLIGHT", "This operation is still being resolved.")
+		writeKeyedError(w, r, http.StatusConflict, "OPERATION_IN_FLIGHT", "api.identity.operationInFlight", "This operation is still being resolved.", nil)
 	case errors.Is(err, audit.ErrGeneralSaturated), errors.Is(err, audit.ErrProtectedSaturated), errors.Is(err, audit.ErrStorage), errors.Is(err, audit.ErrIntegrity), errors.Is(err, audit.ErrReconciliationRequired):
-		writeError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "The audit store cannot safely admit this operation.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "api.identity.auditUnavailable", "The audit store cannot safely admit this operation.", nil)
 	default:
-		writeError(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", "The requested operation could not be safely completed.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", "api.identity.operationUnavailable", "The requested operation could not be safely completed.", nil)
 	}
 }
 
 func writeIdentityError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, identity.ErrInvalid):
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "The identity request is invalid.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.identity.requestInvalid", "The identity request is invalid.", nil)
 	case errors.Is(err, identity.ErrNotFound):
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "The requested identity does not exist.")
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "api.identity.notFound", "The requested identity does not exist.", nil)
 	case errors.Is(err, identity.ErrConflict):
-		writeError(w, r, http.StatusPreconditionFailed, "PRECONDITION_FAILED", "The identity revision has changed.")
+		writeKeyedError(w, r, http.StatusPreconditionFailed, "PRECONDITION_FAILED", "api.identity.revisionChanged", "The identity revision has changed.", nil)
 	case errors.Is(err, identity.ErrDuplicate):
-		writeError(w, r, http.StatusConflict, "ALREADY_EXISTS", "The requested identity already exists.")
+		writeKeyedError(w, r, http.StatusConflict, "ALREADY_EXISTS", "api.identity.alreadyExists", "The requested identity already exists.", nil)
 	case errors.Is(err, identity.ErrInvariant):
-		writeError(w, r, http.StatusConflict, "ADMINISTRATOR_REQUIRED", "The operation would remove the last enabled password-capable built-in administrator.")
+		writeKeyedError(w, r, http.StatusConflict, "ADMINISTRATOR_REQUIRED", "api.identity.lastAdministrator", "The operation would remove the last enabled password-capable built-in administrator.", nil)
 	case errors.Is(err, identity.ErrAccountLimit), errors.Is(err, identity.ErrTokenLimit):
-		writeError(w, r, http.StatusConflict, "IDENTITY_LIMIT", "The identity store limit has been reached.")
+		writeKeyedError(w, r, http.StatusConflict, "IDENTITY_LIMIT", "api.identity.limitReached", "The identity store limit has been reached.", nil)
 	case errors.Is(err, identity.ErrAuthentication):
-		writeError(w, r, http.StatusUnauthorized, "AUTHENTICATION_FAILED", "Password authentication failed.")
+		writeKeyedError(w, r, http.StatusUnauthorized, "AUTHENTICATION_FAILED", "api.identity.passwordAuthFailed", "Password authentication failed.", nil)
 	case errors.Is(err, identity.ErrUnauthorized):
-		writeError(w, r, http.StatusForbidden, "FORBIDDEN", "The verified actor is not authorized for this identity operation.")
+		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "api.identity.forbidden", "The verified actor is not authorized for this identity operation.", nil)
 	case errors.Is(err, identity.ErrRateLimited):
-		writeError(w, r, http.StatusTooManyRequests, "AUTHENTICATION_BUSY", "Authentication is temporarily unavailable.")
+		writeKeyedError(w, r, http.StatusTooManyRequests, "AUTHENTICATION_BUSY", "api.identity.authenticationUnavailable", "Authentication is temporarily unavailable.", nil)
 	default:
-		writeError(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", "The identity store is unavailable; inspect the engine journal.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", "api.identity.storeUnavailable", "The identity store is unavailable; inspect the engine journal.", nil)
 	}
 }

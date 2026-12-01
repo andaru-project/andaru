@@ -42,7 +42,7 @@ var validFleetTargetID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 // so a corrupt fleet DB or secrets file never prevents the core firewall engine from starting.
 func fleetUnavailableHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, r, http.StatusServiceUnavailable, "FLEET_UNAVAILABLE", "Fleet service is unavailable; inspect the engine journal.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "FLEET_UNAVAILABLE", "api.fleet.unavailable", "Fleet service is unavailable; inspect the engine journal.", nil)
 	})
 }
 
@@ -265,7 +265,7 @@ func (f *fleetService) refreshLocal(ctx context.Context) error {
 func (f *fleetService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rel := strings.TrimPrefix(r.URL.Path, fleetAPIPrefix)
 	if rel == r.URL.Path || rel == "" {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "Resource not found.")
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
 		return
 	}
 
@@ -276,7 +276,7 @@ func (f *fleetService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(rel, "/targets/") && r.Method == http.MethodDelete:
 		id := strings.TrimPrefix(rel, "/targets/")
 		if id == "" || strings.Contains(id, "/") {
-			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "Resource not found.")
+			writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
 			return
 		}
 		f.handleDeleteTarget(w, r, id)
@@ -322,7 +322,7 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Unexpected trailing data in target payload.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.fleet.targetTrailingData", "Unexpected trailing data in target payload.", nil)
 		return
 	}
 
@@ -331,26 +331,26 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 	req.Driver = strings.TrimSpace(req.Driver)
 	req.Endpoint = strings.TrimSpace(req.Endpoint)
 	if !validFleetTargetID.MatchString(req.ID) || req.ID == fleetLocalTargetID {
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Target id must match [A-Za-z0-9._-]{1,64} and not be 'local'.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.fleet.targetIdInvalid", "Target id must match [A-Za-z0-9._-]{1,64} and not be 'local'.", nil)
 		return
 	}
 	if len(req.Name) > maxFleetTargetName {
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Target name exceeds 128 characters.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.fleet.targetNameTooLong", "Target name exceeds 128 characters.", nil)
 		return
 	}
 	if req.Driver == "" || req.Endpoint == "" {
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Target driver and endpoint are required.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.fleet.targetDriverRequired", "Target driver and endpoint are required.", nil)
 		return
 	}
 	// Reject unix:// endpoints in engine-hosted mode: the engine runs as root and the local Andaru
 	// host is already built in as target "local".
 	if strings.HasPrefix(strings.ToLower(req.Endpoint), "unix://") {
-		writeError(w, r, http.StatusBadRequest, "INVALID_TARGET", "Unix socket endpoints are not permitted for engine-hosted fleet targets.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_TARGET", "api.fleet.unixSocketForbidden", "Unix socket endpoints are not permitted for engine-hosted fleet targets.", nil)
 		return
 	}
 	// local:// is the built-in target's, which runs diagnostics in process.
 	if strings.HasPrefix(strings.ToLower(req.Endpoint), "local://") {
-		writeError(w, r, http.StatusBadRequest, "INVALID_TARGET", "Local endpoints are reserved for the built-in local Andaru host.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_TARGET", "api.fleet.localEndpointReserved", "Local endpoints are reserved for the built-in local Andaru host.", nil)
 		return
 	}
 
@@ -404,20 +404,20 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 	opCtx := context.WithoutCancel(r.Context())
 	if err := f.store.UpsertTarget(opCtx, cfg); err != nil {
 		f.logger.ErrorContext(r.Context(), "persist fleet target failed", "target", cfg.ID, "error", err)
-		writeError(w, r, http.StatusInternalServerError, "STORE_ERROR", "Failed to persist target.")
+		writeKeyedError(w, r, http.StatusInternalServerError, "STORE_ERROR", "api.fleet.targetPersistFailed", "Failed to persist target.", nil)
 		return
 	}
 	if !cfg.Enabled {
 		if err := f.store.ClearTargetState(opCtx, cfg.ID); err != nil {
 			f.logger.ErrorContext(r.Context(), "clear disabled fleet target state failed", "target", cfg.ID, "error", err)
-			writeError(w, r, http.StatusInternalServerError, "STORE_ERROR", "Failed to clear disabled target state.")
+			writeKeyedError(w, r, http.StatusInternalServerError, "STORE_ERROR", "api.fleet.disabledStateClearFailed", "Failed to clear disabled target state.", nil)
 			return
 		}
 	}
 	if req.Secrets != nil {
 		if err := f.secrets.Set(cfg.ID, resolvedSecrets); err != nil {
 			f.logger.ErrorContext(r.Context(), "persist fleet target secrets failed", "target", cfg.ID, "error", err)
-			writeError(w, r, http.StatusInternalServerError, "SECRET_STORE_ERROR", "Failed to store target credentials.")
+			writeKeyedError(w, r, http.StatusInternalServerError, "SECRET_STORE_ERROR", "api.fleet.credentialsStoreFailed", "Failed to store target credentials.", nil)
 			return
 		}
 	}
@@ -434,7 +434,7 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 
 func (f *fleetService) handleDeleteTarget(w http.ResponseWriter, r *http.Request, id string) {
 	if id == fleetLocalTargetID {
-		writeError(w, r, http.StatusConflict, "TARGET_PROTECTED", "The built-in local Andaru host target cannot be deleted.")
+		writeKeyedError(w, r, http.StatusConflict, "TARGET_PROTECTED", "api.fleet.localTargetProtected", "The built-in local Andaru host target cannot be deleted.", nil)
 		return
 	}
 
@@ -454,7 +454,7 @@ func (f *fleetService) handleDeleteTarget(w http.ResponseWriter, r *http.Request
 	opCtx := context.WithoutCancel(r.Context())
 	if err := f.store.DeleteTarget(opCtx, id); err != nil {
 		f.logger.ErrorContext(r.Context(), "delete fleet target failed", "target", id, "error", err)
-		writeError(w, r, http.StatusInternalServerError, "STORE_ERROR", "Failed to remove target state.")
+		writeKeyedError(w, r, http.StatusInternalServerError, "STORE_ERROR", "api.fleet.targetStateRemoveFailed", "Failed to remove target state.", nil)
 		return
 	}
 	if err := f.secrets.Delete(id); err != nil {

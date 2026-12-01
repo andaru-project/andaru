@@ -221,7 +221,7 @@ func (a *addonsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		pinned, err := a.store.AddonCatalogAt(r.Context(), "")
 		if err != nil {
 			slog.WarnContext(r.Context(), "addons: read the installed add-ons' manifests", "error", err)
-			writeError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "Add-on configuration state is temporarily unavailable.")
+			writeKeyedError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "api.addons.stateUnavailable", "Add-on configuration state is temporarily unavailable.", nil)
 			return
 		}
 		if pinned != nil {
@@ -241,13 +241,13 @@ func (a *addonsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	rest, ok := strings.CutPrefix(r.URL.Path, addonsAPIPrefix+"/")
 	if !ok || rest == "" {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "Resource not found.")
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
 		return
 	}
 	parts := strings.Split(rest, "/")
 	slug := parts[0]
 	if !addon.ValidSlug(slug) {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "Resource not found.")
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
 		return
 	}
 	switch {
@@ -331,18 +331,18 @@ func (a *addonsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		a.handleLogs(w, r, m, parts[2])
 	default:
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "Resource not found.")
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
 	}
 }
 
 func (a *addonsAPI) lookupManifest(w http.ResponseWriter, r *http.Request, cat *addon.Catalog, slug string) (*addon.Manifest, bool) {
 	if cat == nil {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "Resource not found.")
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
 		return nil, false
 	}
 	m, ok := cat.BySlug(slug)
 	if !ok {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "Resource not found.")
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
 		return nil, false
 	}
 	return m, true
@@ -672,7 +672,7 @@ func (a *addonsAPI) handleList(w http.ResponseWriter, r *http.Request, cat, live
 	savedMap, _, err := a.readSavedMap(r.Context())
 	if err != nil && !errors.Is(err, config.ErrUpgradePending) {
 		slog.WarnContext(r.Context(), "addons: read saved snapshot", "error", err)
-		writeError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "Add-on configuration state is temporarily unavailable.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "api.addons.stateUnavailable", "Add-on configuration state is temporarily unavailable.", nil)
 		return
 	}
 	snap := a.readStagedSnapshot()
@@ -715,7 +715,7 @@ func (a *addonsAPI) handleDetail(w http.ResponseWriter, r *http.Request, m *addo
 	savedMap, snapRaw, err := a.readSavedMap(r.Context())
 	if err != nil && !errors.Is(err, config.ErrUpgradePending) {
 		slog.WarnContext(r.Context(), "addons: read saved snapshot", "error", err)
-		writeError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "Add-on configuration state is temporarily unavailable.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "api.addons.stateUnavailable", "Add-on configuration state is temporarily unavailable.", nil)
 		return
 	}
 	snap := a.readStagedSnapshot()
@@ -741,13 +741,13 @@ type addonChangelogResponse struct {
 
 func (a *addonsAPI) handleChangelog(w http.ResponseWriter, r *http.Request, m *addon.Manifest) {
 	if !m.HasChangelog() {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "This add-on ships no release notes.")
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "api.addons.noReleaseNotes", "This add-on ships no release notes.", nil)
 		return
 	}
 	raw, err := m.Changelog()
 	if err != nil {
 		slog.WarnContext(r.Context(), "addons: read changelog", "slug", m.Slug, "error", err)
-		writeError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "Release notes are temporarily unavailable.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "api.addons.releaseNotesUnavailable", "Release notes are temporarily unavailable.", nil)
 		return
 	}
 	writeJSON(w, r, http.StatusOK, addonChangelogResponse{Markdown: string(raw)})
@@ -756,7 +756,7 @@ func (a *addonsAPI) handleChangelog(w http.ResponseWriter, r *http.Request, m *a
 func handleIcon(w http.ResponseWriter, r *http.Request, m *addon.Manifest) {
 	icon := m.Icon()
 	if icon == nil {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "This add-on ships no icon.")
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "api.addons.noIcon", "This add-on ships no icon.", nil)
 		return
 	}
 	// The catalog validated the SVG; this policy keeps it inert even when opened directly.
@@ -803,12 +803,12 @@ func (a *addonsAPI) beginAddonAudit(w http.ResponseWriter, r *http.Request, acti
 	}
 	actor, hasActor := actorFromRequest(r)
 	if !hasActor {
-		writeError(w, r, http.StatusForbidden, "FORBIDDEN", "A verified actor is required.")
+		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "common.actorRequired", "A verified actor is required.", nil)
 		return nil, false
 	}
 	var rnd [16]byte
 	if _, err := rand.Read(rnd[:]); err != nil {
-		writeError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "Security audit storage is unavailable.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "common.auditUnavailable", "Security audit storage is unavailable.", nil)
 		return nil, false
 	}
 	opID := "addon-" + hex.EncodeToString(rnd[:])
@@ -823,7 +823,7 @@ func (a *addonsAPI) beginAddonAudit(w http.ResponseWriter, r *http.Request, acti
 		Category:    audit.CategoryGeneral,
 	}); err != nil {
 		slog.WarnContext(r.Context(), "addons: begin audit intent", "action", action, "slug", slug, "error", err)
-		writeError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "Security audit storage is unavailable.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "common.auditUnavailable", "Security audit storage is unavailable.", nil)
 		return nil, false
 	}
 	return func(result audit.Result) {
@@ -844,25 +844,25 @@ func (a *addonsAPI) beginAddonAudit(w http.ResponseWriter, r *http.Request, acti
 // an update. The verb loads exactly that manifest.
 func (a *addonsAPI) handleStage(w http.ResponseWriter, r *http.Request, m *addon.Manifest, live *addon.Catalog) {
 	if a.runner == nil {
-		writeError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "Add-on image staging is unavailable.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "api.addons.stagingUnavailable", "Add-on image staging is unavailable.", nil)
 		return
 	}
 	q := r.URL.Query()
 	if len(q) > 1 || len(q) == 1 && len(q["manifest"]) != 1 {
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Unsupported query parameter.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.addons.queryParameterUnsupported", "Unsupported query parameter.", nil)
 		return
 	}
 	if digest := q.Get("manifest"); digest != "" && digest != m.Digest() {
 		newer, ok := live.ByID(m.ID)
 		if !ok || newer.Digest() != digest {
-			writeError(w, r, http.StatusConflict, "ADDON_UPDATE_STALE", "The add-on catalog no longer offers this entry; reload the add-on.")
+			writeKeyedError(w, r, http.StatusConflict, "ADDON_UPDATE_STALE", "api.addons.updateStale", "The add-on catalog no longer offers this entry; reload the add-on.", nil)
 			return
 		}
 		m = newer
 	}
 	release, ok := a.claimStage(addon.StagedKeyOf(m))
 	if !ok {
-		writeError(w, r, http.StatusConflict, "STAGE_IN_PROGRESS", "Image staging is already running for this add-on.")
+		writeKeyedError(w, r, http.StatusConflict, "STAGE_IN_PROGRESS", "api.addons.stageInProgress", "Image staging is already running for this add-on.", nil)
 		return
 	}
 	finishAudit, ok := a.beginAddonAudit(w, r, audit.ActionAddonStaged, m.Slug)
@@ -888,12 +888,12 @@ func (a *addonsAPI) handleStage(w http.ResponseWriter, r *http.Request, m *addon
 
 func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, cat *addon.Catalog, m *addon.Manifest) {
 	if a.runner == nil {
-		writeError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "Add-on image staging is unavailable.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "api.addons.stagingUnavailable", "Add-on image staging is unavailable.", nil)
 		return
 	}
 	release, ok := a.claimStage(addon.StagedKeyOf(m))
 	if !ok {
-		writeError(w, r, http.StatusConflict, "STAGE_IN_PROGRESS", "Image staging is already running for this add-on.")
+		writeKeyedError(w, r, http.StatusConflict, "STAGE_IN_PROGRESS", "api.addons.stageInProgress", "Image staging is already running for this add-on.", nil)
 		return
 	}
 	defer release("")
@@ -903,26 +903,26 @@ func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, cat *a
 	savedMap, _, err := a.readSavedMap(r.Context())
 	if err != nil {
 		if errors.Is(err, config.ErrUpgradePending) {
-			writeError(w, r, http.StatusConflict, "ADDON_IMAGE_IN_USE", "Saved configuration awaits upgrade decisions; staged images cannot be removed yet.")
+			writeKeyedError(w, r, http.StatusConflict, "ADDON_IMAGE_IN_USE", "api.addons.imageAwaitsUpgrade", "Saved configuration awaits upgrade decisions; staged images cannot be removed yet.", nil)
 			return
 		}
 		slog.WarnContext(r.Context(), "addons: read saved snapshot for unstage", "error", err)
-		writeError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "Could not verify saved add-on configuration.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "api.addons.savedConfigUnverified", "Could not verify saved add-on configuration.", nil)
 		return
 	}
 	if _, installed := savedInstalled(savedMap, m.ID); installed {
-		writeError(w, r, http.StatusConflict, "ADDON_IMAGE_IN_USE", "This add-on image is still referenced by the saved configuration.")
+		writeKeyedError(w, r, http.StatusConflict, "ADDON_IMAGE_IN_USE", "api.addons.imageInSavedConfig", "This add-on image is still referenced by the saved configuration.", nil)
 		return
 	}
 	if a.stateDir != "" {
 		refs, err := generation.ReferencedAddonImages(a.stateDir)
 		if err != nil {
 			slog.WarnContext(r.Context(), "addons: read referenced images", "error", err)
-			writeError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "Could not verify generation image references.")
+			writeKeyedError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "api.addons.generationsUnverified", "Could not verify generation image references.", nil)
 			return
 		}
 		if refs[addon.StagedKeyOf(m)] {
-			writeError(w, r, http.StatusConflict, "ADDON_IMAGE_IN_USE", "This add-on image is still referenced by a retained generation.")
+			writeKeyedError(w, r, http.StatusConflict, "ADDON_IMAGE_IN_USE", "api.addons.imageInGeneration", "This add-on image is still referenced by a retained generation.", nil)
 			return
 		}
 	}
@@ -936,11 +936,11 @@ func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, cat *a
 	if err := a.runner.Realize(ctx, "addon-unstage", 0, m.Slug, addon.Storage(m), m.Runtime.Image); err != nil {
 		finishAudit(audit.ResultFailure)
 		if imageReferenced(err) {
-			writeError(w, r, http.StatusConflict, "ADDON_IMAGE_IN_USE", "This add-on image is still referenced by a retained generation.")
+			writeKeyedError(w, r, http.StatusConflict, "ADDON_IMAGE_IN_USE", "api.addons.imageInGeneration", "This add-on image is still referenced by a retained generation.", nil)
 			return
 		}
 		slog.WarnContext(r.Context(), "addons: unstage image failed", "slug", m.Slug, "error", err)
-		writeError(w, r, http.StatusBadGateway, "ADDON_UNSTAGE_FAILED", "Failed to remove the staged add-on container image.")
+		writeKeyedError(w, r, http.StatusBadGateway, "ADDON_UNSTAGE_FAILED", "api.addons.unstageFailed", "Failed to remove the staged add-on container image.", nil)
 		return
 	}
 	finishAudit(audit.ResultSuccess)
@@ -949,17 +949,17 @@ func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, cat *a
 
 func (a *addonsAPI) handleControl(w http.ResponseWriter, r *http.Request, m *addon.Manifest, action string) {
 	if a.runner == nil {
-		writeError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "Add-on lifecycle control is unavailable.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "ADDON_UNAVAILABLE", "api.addons.controlUnavailable", "Add-on lifecycle control is unavailable.", nil)
 		return
 	}
 	safeMode := generation.ReadSafeMode(a.systemRoot, a.stateDir)
 	if safeMode.Active {
-		writeError(w, r, http.StatusConflict, "SAFE_MODE_ACTIVE", "Add-ons cannot be controlled while safe mode or settings hold is active.")
+		writeKeyedError(w, r, http.StatusConflict, "SAFE_MODE_ACTIVE", "api.addons.safeModeActive", "Add-ons cannot be controlled while safe mode or settings hold is active.", nil)
 		return
 	}
 	appliedImages := a.readLiveAppliedImages()
 	if _, applied := appliedImages[m.Slug]; !applied {
-		writeError(w, r, http.StatusConflict, "ADDON_NOT_APPLIED", "This add-on is not enabled in the applied generation.")
+		writeKeyedError(w, r, http.StatusConflict, "ADDON_NOT_APPLIED", "api.addons.notApplied", "This add-on is not enabled in the applied generation.", nil)
 		return
 	}
 	auditAction := map[string]audit.Action{
@@ -977,11 +977,11 @@ func (a *addonsAPI) handleControl(w http.ResponseWriter, r *http.Request, m *add
 	if err := a.runner.Realize(ctx, "addon-ctl", 0, action, m.Slug); err != nil {
 		finishAudit(audit.ResultFailure)
 		if strings.Contains(err.Error(), "SAFE_MODE_ACTIVE") {
-			writeError(w, r, http.StatusConflict, "SAFE_MODE_ACTIVE", "Add-ons cannot be controlled while safe mode or settings hold is active.")
+			writeKeyedError(w, r, http.StatusConflict, "SAFE_MODE_ACTIVE", "api.addons.safeModeActive", "Add-ons cannot be controlled while safe mode or settings hold is active.", nil)
 			return
 		}
 		if strings.Contains(err.Error(), "not enabled in the applied generation") {
-			writeError(w, r, http.StatusConflict, "ADDON_NOT_APPLIED", "This add-on is not enabled in the applied generation.")
+			writeKeyedError(w, r, http.StatusConflict, "ADDON_NOT_APPLIED", "api.addons.notApplied", "This add-on is not enabled in the applied generation.", nil)
 			return
 		}
 		slog.WarnContext(r.Context(), "addons: lifecycle control failed", "action", action, "slug", m.Slug, "error", err)
@@ -995,18 +995,18 @@ func (a *addonsAPI) handleControl(w http.ResponseWriter, r *http.Request, m *add
 func (a *addonsAPI) handleLogs(w http.ResponseWriter, r *http.Request, m *addon.Manifest, logName string) {
 	idx := slices.IndexFunc(m.Logs, func(l addon.LogSpec) bool { return l.Name == logName })
 	if idx < 0 {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "Resource not found.")
+		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
 		return
 	}
 	spec := m.Logs[idx]
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Malformed query string.")
+		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.addons.queryMalformed", "Malformed query string.", nil)
 		return
 	}
 	for k, vals := range q {
 		if (k != "lines" && k != "cursor") || len(vals) > 1 {
-			writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Unsupported query parameter.")
+			writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.addons.queryParameterUnsupported", "Unsupported query parameter.", nil)
 			return
 		}
 	}
@@ -1022,7 +1022,7 @@ func (a *addonsAPI) handleLogs(w http.ResponseWriter, r *http.Request, m *addon.
 	cursor := q.Get("cursor")
 	if cursor != "" {
 		if spec.Source.Type != "runtime" || !addonLogCursorPattern.MatchString(cursor) {
-			writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "Invalid log cursor.")
+			writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.addons.logCursorInvalid", "Invalid log cursor.", nil)
 			return
 		}
 	}
@@ -1041,7 +1041,7 @@ func (a *addonsAPI) handleLogs(w http.ResponseWriter, r *http.Request, m *addon.
 		cancel()
 		if err != nil {
 			slog.WarnContext(r.Context(), "addons: read runtime journal", "slug", m.Slug, "log", logName, "error", err)
-			writeError(w, r, http.StatusServiceUnavailable, "LOGS_UNAVAILABLE", "Add-on logs are temporarily unavailable.")
+			writeKeyedError(w, r, http.StatusServiceUnavailable, "LOGS_UNAVAILABLE", "api.addons.logsUnavailable", "Add-on logs are temporarily unavailable.", nil)
 			return
 		}
 		if entries == nil {
@@ -1058,7 +1058,7 @@ func (a *addonsAPI) handleLogs(w http.ResponseWriter, r *http.Request, m *addon.
 		entries, truncated, err := a.readFileLog(r.Context(), m, spec, lines)
 		if err != nil {
 			slog.WarnContext(r.Context(), "addons: read file log", "slug", m.Slug, "log", logName, "error", err)
-			writeError(w, r, http.StatusServiceUnavailable, "LOGS_UNAVAILABLE", "Add-on log file is unavailable.")
+			writeKeyedError(w, r, http.StatusServiceUnavailable, "LOGS_UNAVAILABLE", "api.addons.logFileUnavailable", "Add-on log file is unavailable.", nil)
 			return
 		}
 		writeJSON(w, r, http.StatusOK, addonLogsResponse{
@@ -1068,7 +1068,7 @@ func (a *addonsAPI) handleLogs(w http.ResponseWriter, r *http.Request, m *addon.
 			Truncated: truncated,
 		})
 	default:
-		writeError(w, r, http.StatusServiceUnavailable, "LOGS_UNAVAILABLE", "Unsupported log source type.")
+		writeKeyedError(w, r, http.StatusServiceUnavailable, "LOGS_UNAVAILABLE", "api.addons.logSourceUnsupported", "Unsupported log source type.", nil)
 	}
 }
 
