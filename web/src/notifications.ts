@@ -3,11 +3,13 @@ import mark from './andaru-icon.svg';
 import { t } from './i18n';
 import type { Notification, NotificationSeverity } from './types';
 
-// severityLabel is a severity as the page writes it; one the catalog does not know shows as the engine sent it.
+// severityLabel is a severity as the page writes it; one this page does not know (a newer engine's) shows as sent.
 export function severityLabel(severity: string): string {
-  const key = `notifications.severity.${severity}`;
-  const label = t(key);
-  return label === key ? severity : label;
+  return isSeverity(severity) ? t(`notifications.severity.${severity}`) : severity;
+}
+
+function isSeverity(severity: string): severity is NotificationSeverity {
+  return Object.hasOwn(severityRank, severity);
 }
 
 const severityRank: Record<NotificationSeverity, number> = {

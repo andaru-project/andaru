@@ -144,7 +144,7 @@ function UpdateProgressPanel({ progress }: { progress?: UpdateProgress }) {
     detail = parts.join(' · ');
   } else if (stepsTotal > 1) {
     pct = clampPercent(stepsDone, stepsTotal);
-    detail = t('updates.progress.steps', { done: stepsDone, total: stepsTotal, count: stepsTotal });
+    detail = t('updates.progress.steps', { done: stepsDone, total: stepsTotal });
   }
 
   return (

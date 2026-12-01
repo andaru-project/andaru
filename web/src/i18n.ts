@@ -1,3 +1,4 @@
+import type { CatalogArgs } from './catalogArgs';
 import en from './locales/en.json';
 
 // The catalogs Andaru ships, by locale. en holds every key; another locale may lack some, which fall back to en.
@@ -68,7 +69,7 @@ export function engineText(m: EngineMessage): string {
   }
   const english = forms(key, args.count, 'en').map((form) => own(catalogs.en, form)).find((v) => v !== undefined);
   if (english === undefined || [...english.matchAll(placeholder)].some(([, name]) => !Object.hasOwn(args, name))) return m.message;
-  return t(key, args);
+  return lookup(key, args);
 }
 
 /** localized is an engine message with its text in the chosen locale. */
@@ -76,12 +77,30 @@ export function localized<T extends EngineMessage>(m: T): T {
   return { ...m, message: engineText(m) };
 }
 
+/** CatalogKey is a key of en.json, or the base of a plural family such as x for x.one and x.other. */
+type CatalogKey = keyof CatalogArgs;
+
+// HasArgs is true when K, or any key of a union K, has placeholders.
+type HasArgs<K extends CatalogKey> = K extends CatalogKey ? ([keyof CatalogArgs[K]] extends [never] ? never : true) : never;
+
+// A key whose text has no placeholder takes no arguments. A union of keys, as a ternary builds, must be given arguments
+// when any of them has placeholders, and is checked against any one key's: requiring every one's (an intersection) made
+// the type check four times slower.
+type Args<K extends CatalogKey> = [HasArgs<K>] extends [never] ? [args?: Record<string, never>] : [args: CatalogArgs[K]];
+
 /**
  * t is the text of key in the chosen locale, its {name} placeholders filled from args. With a numeric count, it takes
- * the plural form key.one, key.few and so on that the locale's rules pick, falling back to key.other. A key missing
- * everywhere renders as itself, so a gap shows on the page instead of an empty space.
+ * the plural form key.one, key.few and so on that the locale's rules pick, falling back to key.other. The compiler
+ * holds key to the catalog and args to its placeholders, from catalogArgs.ts that scripts/catalog-types.mjs writes.
  */
-export function t(key: string, args: Record<string, string | number> = {}): string {
+export function t<K extends CatalogKey>(key: K, ...args: Args<K>): string;
+export function t(key: CatalogKey, args?: Record<string, string | number>): string {
+  return lookup(key, args);
+}
+
+// lookup is t for a key known only at runtime, such as an engine message's. A key missing everywhere renders as itself,
+// so a gap shows on the page instead of an empty space.
+function lookup(key: string, args: Record<string, string | number> = {}): string {
   // Each catalog is read whole, with its own language's plural rules, before en's: a count never mixes languages.
   const text = [locale, 'en'].flatMap((l) => forms(key, args.count, l).map((form) => own(catalogs[l], form))).find((v) => v !== undefined);
   if (text === undefined) return key;

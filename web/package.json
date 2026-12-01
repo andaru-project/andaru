@@ -8,6 +8,7 @@
     "node": ">=20.19.0"
   },
   "scripts": {
+    "prebuild": "npm run catalog:types",
     "build": "tsc --noEmit && vite build",
     "build:netplane": "tsc --noEmit && vite build --config vite.netplane.config.ts",
     "dev": "vite",
@@ -15,7 +16,9 @@
     "lint": "eslint . --max-warnings=0",
     "test": "vitest run",
     "theme": "vitest run src/theme.test.ts -u",
-    "typecheck": "tsc --noEmit"
+    "pretypecheck": "npm run catalog:types",
+    "typecheck": "tsc --noEmit",
+    "catalog:types": "node scripts/catalog-types.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "6.3.1",

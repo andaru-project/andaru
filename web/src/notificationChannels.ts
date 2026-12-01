@@ -571,7 +571,7 @@ const normalizeEmailRecipients = (raw: string[]) => raw.map((item) => item.trim(
 // sentences, so each language words them its own way.
 function validateSecretValue(
   raw: string,
-  secret: string,
+  secret: 'accessToken' | 'appToken' | 'authorization' | 'botToken' | 'password' | 'userKey',
   required: boolean,
   preserveWhitespace = false,
 ): string | undefined {

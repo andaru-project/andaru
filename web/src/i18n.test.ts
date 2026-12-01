@@ -1,5 +1,3 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { engineText, pickLocale, t } from './i18n';
 import en from './locales/en.json';
@@ -12,10 +10,37 @@ describe('t', () => {
   });
 
   it('shows a missing key or argument as itself', () => {
+    // @ts-expect-error the compiler refuses a key en.json lacks
     expect(t('no.such.key')).toBe('no.such.key');
+    // @ts-expect-error even one of Object.prototype's
     expect(t('toString')).toBe('toString');
+    // @ts-expect-error and a missing argument
     expect(t('frame.timeZone.preview')).toBe('Preview: {time}');
+    // @ts-expect-error or an empty one
     expect(t('frame.timeZone.preview', {})).not.toContain('function');
+  });
+
+  it('holds arguments to the placeholders of the text', () => {
+    // @ts-expect-error a misspelt name
+    t('frame.timeZone.preview', { tme: '12:00' });
+    // @ts-expect-error an extra name
+    t('frame.timeZone.preview', { time: '12:00', zone: 'UTC' });
+    // @ts-expect-error any name for a text without placeholders
+    t('common.save', { time: '12:00' });
+    // @ts-expect-error a plural family without its count
+    t('shell.notifications.count', { severity: 'warning' });
+    // @ts-expect-error a plural form by its own key
+    t('shell.notifications.count.one', { count: 1, severity: 'warning' });
+    // @ts-expect-error a count that is not a number
+    t('shell.notifications.count', { count: '1', severity: 'warning' });
+    const wide: string = 'common.save';
+    // @ts-expect-error a key the compiler cannot see
+    t(wide);
+    const c = Math.random() > 1;
+    // @ts-expect-error a union of keys, one with placeholders, without arguments
+    t(c ? 'common.save' : 'frame.timeZone.preview');
+    expect(t('interfaces.lldp.capability.other')).toBe('Other'); // a lone .other is no plural family
+    expect(t('common.save', {})).toBe(t('common.save'));
   });
 });
 
@@ -34,37 +59,9 @@ describe('pickLocale', () => {
   });
 });
 
-// Every key the guarded files ask for is in en.json, so no screen shows a key instead of its text.
-it('has every key the source files use', () => {
-  const catalog = en as Record<string, string>;
-  const web = resolve(import.meta.dirname, '..');
-  // readdirSync, not globSync: CI runs Node 20.
-  const guarded = (readdirSync(resolve(web, 'src'), { recursive: true }) as string[])
-    .map((file) => `src/${file}`)
-    .filter((file) => /\.tsx?$/.test(file) && !file.includes('.test.') && !file.startsWith('src/test/'));
-  expect(guarded).toContain('src/Shell.tsx');
-  for (const file of guarded) {
-    for (const [, , key] of readFileSync(resolve(web, file), 'utf8').replace(/^\s*\/\/.*$/gm, '').matchAll(/\bt\((['"])([^'"]+)\1/g)) {
-      expect(catalog[key] ?? catalog[`${key}.other`], `${file}: ${key}`).toBeDefined();
-    }
-  }
-});
-
-// Keys built from a template: every secret a channel form validates has its three messages.
-it('has every secret message notificationChannels.ts asks for', () => {
-  const source = readFileSync(resolve(import.meta.dirname, 'notificationChannels.ts'), 'utf8');
-  const secrets = [...source.matchAll(/validateSecretValue\([^,]+, '(\w+)'/g)].map(([, secret]) => secret);
-  expect(secrets.length).toBeGreaterThan(5);
-  for (const secret of secrets) {
-    for (const message of ['enter', 'control', 'tooLong']) {
-      expect((en as Record<string, string>)[`notificationChannels.secret.${secret}.${message}`], `${secret}.${message}`).toBeDefined();
-    }
-  }
-});
-
 describe('engineText', () => {
   it('shows a keyed engine message from the catalog, and its English otherwise', () => {
-    expect(engineText({ message: 'English', key: 'openvpn.notRunning' })).toBe(t('engine.openvpn.notRunning'));
+    expect(engineText({ message: 'English', key: 'openvpn.notRunning' })).toBe(en['engine.openvpn.notRunning']);
     expect(engineText({ message: 'From a newer engine', key: 'no.such.key' })).toBe('From a newer engine');
     expect(engineText({ message: 'Unkeyed' })).toBe('Unkeyed');
   });

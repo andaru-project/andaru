@@ -10,6 +10,9 @@ Every text a person reads is translatable ([design](docs/superpowers/specs/2026-
   `description`, `aria-label`, `alt`, `error`, `message`, `notice`) and in setters such as `setError` and `setNotice`,
   and any string that reads as a sentence, in every file under `web/src` but tests. No file is exempt, and a test
   refuses `eslint-disable` comments for the rule.
+  The compiler holds every `t()` call to the catalog: its key (a plural family by its base) and its arguments come
+  from `web/src/catalogArgs.ts`, which `npm run catalog:types` writes from `en.json`; a test fails when it is stale,
+  and another fails on a key no code uses.
 - **Add-ons:** manifest texts are `{"i18n": "key"}` and script messages are `messages.*` keys with arguments;
   `andaru-addon-lint` refuses English.
 - **Engine messages:** a message for the user is a `*msg.Error` (`internal/msg`): a `msg.Key` constant naming
