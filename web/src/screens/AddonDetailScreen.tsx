@@ -441,7 +441,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
               </Group>
               {detail.description && <AddonMarkdown source={detail.description} />}
               {manifest.systemAccess && (
-                <Alert color="blue" variant="light" mt="sm" role="note" title={<Group gap="xs"><SystemAccessBadge /><span>Why it needs this</span></Group>}>
+                <Alert color="blue" variant="light" mt="sm" role="note" title={<Group component="span" gap="xs"><SystemAccessBadge /><span>Why it needs this</span></Group>}>
                   <List size="sm" spacing={2}>
                     {manifest.systemAccess.reasons.map((reason) => <List.Item key={reason}>{reason}</List.Item>)}
                   </List>
