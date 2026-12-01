@@ -2,7 +2,7 @@
 # scripts/ci/npm-audit.sh fails on high or critical npm advisories except the ones it lists.
 
 Describe 'npm audit with listed exceptions'
-  script="${SHELLSPEC_PROJECT_ROOT:-$PWD}/scripts/ci/npm-audit.sh"
+  source="${SHELLSPEC_PROJECT_ROOT:-$PWD}/scripts/ci/npm-audit.sh"
   setup() {
     bin=$(mktemp -d)
     # A stand-in npm that prints the report in $REPORT, as `npm audit --json` does.
@@ -11,6 +11,10 @@ Describe 'npm audit with listed exceptions'
     chmod +x "$bin/npm"
     REPORT="$bin/report.json"
     export REPORT
+    # The script as shipped, with one listed exception.
+    script="$bin/npm-audit.sh"
+    sed "s|^allowed=''$|allowed='https://github.com/advisories/GHSA-1111-1111-1111'|" "$source" >"$script"
+    grep -q GHSA-1111 "$script"
   }
   cleanup() { rm -rf "$bin"; }
   BeforeEach 'setup'
@@ -21,7 +25,7 @@ Describe 'npm audit with listed exceptions'
   }
 
   It 'passes when the only high advisory is listed'
-    advisory https://github.com/advisories/GHSA-fc5q-39xc-vjpf high
+    advisory https://github.com/advisories/GHSA-1111-1111-1111 high
     When run env PATH="$bin:$PATH" sh "$script"
     The status should equal 0
     The output should include 'allowed'

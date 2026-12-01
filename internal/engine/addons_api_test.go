@@ -587,15 +587,15 @@ func TestAddonsAPIPinnedManifests(t *testing.T) {
 	// A pin that does not load: the catalog's entry is offered as the update, to pin it again.
 	broken := addon.ComposeCatalog(nil, map[string]bool{pm.ID: true}, newer)
 	api = newAddonsAPI(addon.NewCatalogSource(newer), fakeSnapshotStore{raw: saved, pinned: broken}, t.TempDir(), t.TempDir(), nil, runner, nil)
-	if d := get(api, "/api/v1/addons/sample"); d.Update == nil || d.Update.ManifestDigest != nm.Digest() {
-		t.Fatalf("broken pin: %+v", d.Update)
+	if d := get(api, "/api/v1/addons/sample"); d.Update == nil || d.Update.ManifestDigest != nm.Digest() || !d.PinUnavailable {
+		t.Fatalf("broken pin: %+v", d.addonSummary)
 	}
 
 	// A newer catalog entry: offered as an update, staged only when asked by its digest.
 	stateDir := t.TempDir()
 	api = newAddonsAPI(addon.NewCatalogSource(newer), fakeSnapshotStore{raw: saved, pinned: composed}, stateDir, t.TempDir(), nil, runner, nil)
 	d := get(api, "/api/v1/addons/sample")
-	if d.Version != pm.Version || d.Update == nil || d.Update.ManifestDigest != nm.Digest() || d.Update.Manifest == nil || !d.Runtime.UpdateAvailable {
+	if d.Version != pm.Version || d.PinUnavailable || d.Update == nil || d.Update.ManifestDigest != nm.Digest() || d.Update.Manifest == nil || !d.Runtime.UpdateAvailable {
 		t.Fatalf("update offer: %+v", d.addonSummary)
 	}
 	stage := func(query string) int {

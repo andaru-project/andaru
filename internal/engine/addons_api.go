@@ -163,7 +163,10 @@ type addonSummary struct {
 	// NotInCatalog is a saved add-on the live catalog no longer lists. An installed one lists with its pinned
 	// manifest. A saved add-on with no manifest to list (kept settings, or a pin that does not load) lists, marked or
 	// not, with only its ID, as name, and no slug.
-	NotInCatalog       bool             `json:"notInCatalog,omitempty"`
+	NotInCatalog bool `json:"notInCatalog,omitempty"`
+	// PinUnavailable is an installed add-on whose pinned manifest no longer loads: it lists with the catalog's
+	// entry, so its version is not the installed one, and only saving its update lets it be applied again.
+	PinUnavailable     bool             `json:"pinUnavailable,omitempty"`
 	HasWebUI           bool             `json:"hasWebUI"`
 	HasChangelog       bool             `json:"hasChangelog"`
 	HasIcon            bool             `json:"hasIcon"`
@@ -572,6 +575,7 @@ func (a *addonsAPI) buildSummary(
 		SystemAccess:       m.SystemAccess != nil,
 		SettingsKept:       present && !installed,
 		NotInCatalog:       !listed,
+		PinUnavailable:     installed && pinUnavailable,
 		HasWebUI:           m.WebUI != nil,
 		HasChangelog:       m.HasChangelog(),
 		HasIcon:            m.Icon() != nil,
@@ -584,7 +588,7 @@ func (a *addonsAPI) buildSummary(
 		s.Saved = &copyEntry
 	}
 	// An add-on whose pin does not load is offered the catalog's entry too, so an update pins it again.
-	if newer, ok := live.ByID(m.ID); installed && ok && (newer.Digest() != m.Digest() || pinUnavailable) {
+	if newer, ok := live.ByID(m.ID); installed && ok && (newer.Digest() != m.Digest() || s.PinUnavailable) {
 		s.Update = &addonUpdateView{
 			ManifestDigest: newer.Digest(),
 			Version:        newer.Version,

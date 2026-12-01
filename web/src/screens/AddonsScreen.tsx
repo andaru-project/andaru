@@ -11,7 +11,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { AddonMarkdown } from '../addonMarkdown';
-import { healthBadgeColor, healthLabel } from '../addons';
+import { healthBadgeColor, healthLabel, versionLabel } from '../addons';
 import { ApiClient, reportError } from '../api';
 import { duration, plural } from '../format';
 import { formatTimestamp, useTimeZone } from '../timezone';
@@ -115,7 +115,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
     setBusy(item.id, true);
     try {
       await api.unstageAddon(item.slug);
-      setActionNotice(`Removed staged image for ${item.name}.`);
+      setActionNotice(`Removed the download of ${item.name}.`);
       await resource.reload();
     } catch (err) {
       reportError(err, onSessionLost, setActionError);
@@ -236,7 +236,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                           <Title order={3} size="h4">{item.name}</Title>
                           {hasManifest && (
                             <Text size="xs" c="dimmed" className="tabular">
-                              {item.application.name} {item.application.version} (manifest {item.version})
+                              {item.pinUnavailable ? 'Installed version unavailable' : versionLabel(item.name, item.application, item.version)}
                             </Text>
                           )}
                         </Group>
@@ -267,21 +267,12 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                             {plural(item.unreviewedBusCount, 'bus permission')} to review
                           </Badge>
                         )}
-                        {hasManifest && (
-                          <Badge color={item.staged.staging ? 'blue' : item.staged.present ? 'teal' : 'gray'} variant="dot">
-                            {item.staged.staging ? 'Staging image…' : item.staged.present ? 'Image staged' : 'Not staged'}
-                          </Badge>
-                        )}
+                        {hasManifest && item.staged.staging && <Badge color="blue" variant="dot">Downloading…</Badge>}
+                        {hasManifest && !item.installed && item.staged.present && !item.staged.staging && <Badge color="teal" variant="dot">Ready to install</Badge>}
                       </Group>
                     </Group>
 
                     <Group justify="space-between" align="center" wrap="wrap" gap="xs">
-                      {hasManifest && (
-                        <Text size="xs" c="dimmed" className="addon-digest-line">
-                          Tag {item.catalogImageTag} · {item.catalogImage}
-                        </Text>
-                      )}
-
                       <Group gap="xs" wrap="wrap">
                         {hasManifest && (
                           <>
@@ -292,17 +283,17 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                                 disabled={!item.staged.present && !item.staged.staging && !canManage}
                                 onClick={() => void stageAndContinue(item)}
                               >
-                                {item.staged.present || item.staged.staging ? 'Install' : 'Stage image and continue'}
+                                {item.staged.present || item.staged.staging ? 'Install' : 'Download and install'}
                               </Button>
                             )}
                             {!item.installed && !(canReadConfig && canWriteConfig) && canManage && !item.staged.present && !item.staged.staging && (
                               <Button size="xs" variant="default" loading={busy} onClick={() => void stageAndContinue(item)}>
-                                Stage image
+                                Download
                               </Button>
                             )}
                             {!item.installed && !item.runtime.applied && item.staged.present && !item.staged.staging && canManage && (
                               <Button size="xs" variant="subtle" color="gray" loading={busy} onClick={() => void unstageImage(item)}>
-                                Unstage image
+                                Remove download
                               </Button>
                             )}
                             {item.installed && item.update && canReadConfig && canWriteConfig && (

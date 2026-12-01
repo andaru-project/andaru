@@ -1839,6 +1839,8 @@ export interface AddonSummary {
   installed: boolean;
   // systemAccess marks an add-on that runs with system access; only its details page says why.
   systemAccess?: boolean;
+  // pinUnavailable: the installed manifest no longer loads, so version is the catalog's, not the installed one.
+  pinUnavailable?: boolean;
   // settingsKept is an add-on uninstalled with its settings kept: installing it again starts from them.
   settingsKept?: boolean;
   // notInCatalog is a saved add-on the catalog no longer lists. A saved add-on with no manifest to list has no slug:
