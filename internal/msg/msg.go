@@ -17,7 +17,7 @@ const (
 // Error is a message for the user: its key and arguments, and an English sentence for logs.
 type Error struct {
 	Key    Key
-	Params map[string]any // string, number or bool values: the catalog text's {placeholders}
+	Params map[string]any // string, number or bool values: the catalog text's {placeholders}; an add-on's message adds its texts and args maps
 	Log    string         // English for logs, the CLI and operators; the web UI shows the catalog's text
 }
 

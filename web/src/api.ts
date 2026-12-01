@@ -1,5 +1,5 @@
 import { filenameFromDisposition } from './download';
-import { engineText, localized, t } from './i18n';
+import { addonTexts, engineText, type EngineParam, localized, t } from './i18n';
 import type {
   AcmeAccount,
   AcmeAccountWrite,
@@ -102,7 +102,7 @@ import type {
 } from './types';
 
 interface ErrorEnvelope {
-  error?: { code?: string; message?: string; key?: string; params?: Record<string, string | number | boolean>; details?: ErrorDetail[]; findings?: Finding[] };
+  error?: { code?: string; message?: string; key?: string; params?: Record<string, EngineParam>; details?: ErrorDetail[]; findings?: Finding[] };
 }
 
 export class ApiError extends Error {
@@ -852,8 +852,11 @@ export class ApiClient {
     return this.request<void>(`/api/v1/notifications/${id}/dismiss`, { method: 'POST' }, true);
   }
 
-  addons() {
-    return this.request<AddonListResponse>('/api/v1/addons');
+  // Add-on texts arrive as keys, with the catalogs to resolve them: each list item's and manifest's own.
+  async addons() {
+    const list = await this.request<AddonListResponse>('/api/v1/addons');
+    // Only the description: saved settings are the user's own values, whatever their shape.
+    return { ...list, items: list.items.map((item) => ({ ...item, description: addonTexts(item.description, item.i18n) })) };
   }
 
   addonCatalog() {
@@ -864,8 +867,14 @@ export class ApiClient {
     return this.request<AddonCatalogStatus>('/api/v1/addons/catalog/refresh', { method: 'POST' }, true);
   }
 
-  addon(slug: string) {
-    return this.request<AddonDetailResponse>(`/api/v1/addons/${encodeURIComponent(slug)}`);
+  async addon(slug: string) {
+    const detail = await this.request<AddonDetailResponse>(`/api/v1/addons/${encodeURIComponent(slug)}`);
+    // The manifest's parts, by its catalogs; never the saved settings, which are the user's own values.
+    const { description, manifest, webui, deprecations, update } = addonTexts({
+      description: detail.description, i18n: detail.manifest.i18n, manifest: detail.manifest, webui: detail.webui,
+      deprecations: detail.deprecations, update: detail.update && { manifest: detail.update.manifest },
+    });
+    return { ...detail, description, manifest, webui, deprecations, update: detail.update && { ...detail.update, manifest: update?.manifest } };
   }
 
   // stageAddon stages the add-on's own manifest's image, or with manifest the catalog's newer entry's for an update.

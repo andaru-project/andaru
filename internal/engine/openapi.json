@@ -10308,7 +10308,7 @@
             "type": "string"
           },
           "key": {"type": "string", "description": "The message's key in the web UI's catalog: engine.<key>."},
-          "params": {"type": "object", "description": "Values for the placeholders of the message's catalog text.", "additionalProperties": {"type": ["string", "number", "boolean"]}}
+          "params": {"type": "object", "description": "Values for the placeholders of the message's catalog text. An add-on script's message (ADDON_SCRIPT_ERROR) adds texts, its text by locale, and args, the script's arguments, for the UI to fill.", "additionalProperties": {"oneOf": [{"type": ["string", "number", "boolean"]}, {"type": "object", "additionalProperties": {"type": "string"}}]}}
         }
       },
       "PreviewResponse": {

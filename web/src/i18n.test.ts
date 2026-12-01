@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { chooseLocale, engineText, pickLocale, t } from './i18n';
+import { addonTexts, chooseLocale, engineText, pickLocale, t } from './i18n';
 import en from './locales/en.json';
 
 describe('t', () => {
@@ -52,6 +52,8 @@ describe('pickLocale', () => {
     expect(pickLocale('EN', [])).toBe('en');
     const shipped = ['en', 'de', 'pt-BR'];
     expect(pickLocale('DE', ['pt'], shipped)).toBe('de');
+    expect(pickLocale(null, ['zh-Hant-TW'], ['en', 'zh-Hans', 'zh-Hant'])).toBe('zh-Hant');
+    expect(pickLocale(null, ['sr-Latn-RS'], ['en', 'sr-Cyrl', 'sr-Latn'])).toBe('sr-Latn');
     expect(pickLocale('xx', ['fr', 'de-AT', 'pt'], shipped)).toBe('de');
     expect(pickLocale(null, ['pt'], shipped)).toBe('pt-BR');
     expect(pickLocale(null, ['pt-br'], shipped)).toBe('pt-BR');
@@ -87,5 +89,33 @@ describe('chooseLocale', () => {
     chooseLocale('de', reload, ['en', 'de']);
     expect(reload).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
+  });
+});
+
+describe('addonTexts', () => {
+  it('resolves each key from the nearest catalogs the engine shipped, and leaves everything else', () => {
+    const manifest = {
+      title: { i18n: 'title' },
+      pages: [{ title: { i18n: 'page' }, note: 'as is', count: 2 }],
+      i18n: { en: { title: 'Proxy', page: 'Sites' }, de: { title: 'Proxy (de)' } },
+      update: { i18n: { en: { title: 'Proxy 2' } }, title: { i18n: 'title' } },
+    };
+    expect(addonTexts(manifest)).toEqual({
+      title: 'Proxy',
+      pages: [{ title: 'Sites', note: 'as is', count: 2 }],
+      i18n: manifest.i18n,
+      update: { i18n: { en: { title: 'Proxy 2' } }, title: 'Proxy 2' },
+    });
+  });
+
+  it('shows the key when no catalog holds it, and keeps an object that is more than a key', () => {
+    expect(addonTexts({ a: { i18n: 'missing' }, b: { i18n: 'x', other: 1 } }, { en: {} })).toEqual({ a: 'missing', b: { i18n: 'x', other: 1 } });
+  });
+});
+
+describe('engineText for an add-on message', () => {
+  it('fills the text of the closest locale with the script arguments', () => {
+    expect(engineText({ message: 'No site x.', key: 'render.addons.scriptMessage', params: { detail: 'No site x.', texts: { en: 'Site {site} is unknown' }, args: { site: 'x' } } })).toBe('Site x is unknown');
+    expect(engineText({ message: 'English', key: 'render.addons.scriptMessage', params: { detail: 'English', texts: { en: 'Site {site} on {port}' }, args: { site: 'x' } } })).toBe('English');
   });
 });

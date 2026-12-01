@@ -178,15 +178,17 @@ type addonWebUIView struct {
 }
 
 type addonSummary struct {
-	ID              string            `json:"id"`
-	Slug            string            `json:"slug"`
-	Name            string            `json:"name"`
-	Description     *addon.Text       `json:"description,omitempty"`
-	Version         string            `json:"version"`
-	Application     addon.Application `json:"application"`
-	CatalogImage    string            `json:"catalogImage"`
-	CatalogImageTag string            `json:"catalogImageTag"`
-	Installed       bool              `json:"installed"`
+	ID          string      `json:"id"`
+	Slug        string      `json:"slug"`
+	Name        string      `json:"name"`
+	Description *addon.Text `json:"description,omitempty"`
+	// I18n holds the description's text, by locale, for the UI to resolve its key in its language.
+	I18n            map[string]map[string]string `json:"i18n,omitempty"`
+	Version         string                       `json:"version"`
+	Application     addon.Application            `json:"application"`
+	CatalogImage    string                       `json:"catalogImage"`
+	CatalogImageTag string                       `json:"catalogImageTag"`
+	Installed       bool                         `json:"installed"`
 	// SystemAccess marks an add-on that runs with system access; only its details page says why (the manifest).
 	SystemAccess bool `json:"systemAccess,omitempty"`
 	// SettingsKept is an add-on uninstalled with its settings kept: installing it again starts from them.
@@ -614,6 +616,10 @@ func (a *addonsAPI) buildSummary(
 		Staged:             a.buildStaged(ctx, m, snap.state, snap.err, snap.staging[addon.StagedKeyOf(m)], snap.stageErr[addon.StagedKeyOf(m)]),
 		Runtime:            a.buildRuntime(ctx, m, appliedImages, safeMode),
 	}
+	// The detail page resolves the description from the manifest's own catalogs.
+	if !detail {
+		s.I18n = descriptionTexts(m)
+	}
 	if canReadConfig && present {
 		copyEntry := saved
 		s.Saved = &copyEntry
@@ -634,6 +640,21 @@ func (a *addonsAPI) buildSummary(
 		s.Runtime.UpdateAvailable = true
 	}
 	return s
+}
+
+// descriptionTexts are the catalogs of a summary: only its description's key, in each locale, since the list shows no
+// other text of the add-on and the detail page has the manifest's own.
+func descriptionTexts(m *addon.Manifest) map[string]map[string]string {
+	if m.Description == nil || m.Description.I18n == "" {
+		return nil
+	}
+	texts := map[string]map[string]string{}
+	for locale, strs := range m.I18n {
+		if v, ok := strs[m.Description.I18n]; ok {
+			texts[locale] = map[string]string{m.Description.I18n: v}
+		}
+	}
+	return texts
 }
 
 func (a *addonsAPI) buildWebUI(m *addon.Manifest, saved addonSavedEntry, installed bool, snapRaw []byte) *addonWebUIView {

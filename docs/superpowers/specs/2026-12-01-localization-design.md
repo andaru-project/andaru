@@ -20,10 +20,10 @@ adding catalogs, with no code changes.
   screen, before anyone is signed in: the language picked in the login screen's small selector, kept in the browser
   (`localStorage`) and on no account, when there is one; else the browser's `navigator.languages`, matched against the
   locales Andaru ships, falling back to `en`.
-- **Where it applies:** the web UI resolves every text itself, its own and the engine's, so the engine stays
-  locale-free. Add-on texts are the exception. The engine serves them already resolved, so it needs the locale for them:
-  the UI sends `Accept-Language` with the chosen locale, and the engine resolves add-on keys in that locale, falling back
-  to `en`.
+- **Where it applies:** the web UI resolves every text itself, its own, the engine's and the add-ons', so the engine
+  stays locale-free and never needs the user's language (owner, 2026-12-01). The engine sends an add-on's texts as the
+  keys the manifest wrote, `{"i18n": key}`, with the add-on's catalogs beside them (`i18n`, by locale); the UI resolves
+  each key in the closest locale the add-on ships, falling back to `en` (`addonTexts` in `web/src/i18n.ts`).
 - **Formats:** dates, numbers and byte counts go through `Intl` with the chosen locale. Most of that is already in
   `web/src/format.ts`.
 
@@ -40,7 +40,8 @@ English.
 - **Refusals:** the engine refuses a plain-string message, as it does any malformed answer. A key the add-on's `en.json`
   lacks, or a placeholder with no argument, fails the script (`ADDON_SCRIPT_FAILED`): the script is wrong, not the
   settings.
-- **Resolution:** the engine resolves the message in the request's locale, like the manifest's texts.
+- **Resolution:** the finding carries the message's text in every locale the add-on ships (`texts`) and the script's
+  arguments (`args`); the UI fills the closest locale's. The engine fills the English only for its `Log`.
 - **`log` actions:** these write to the add-on's journal and stay English, like every log line. Logs are records for
   diagnosis, not texts shown to explain something.
 
@@ -100,11 +101,11 @@ elsewhere.
 
 ## Order
 
-1. **Script messages.** The contract, the engine's resolution and HAProxy's scripts. This is small and closes the
+1. **Script messages.** The contract, the engine's checks and HAProxy's scripts. This is small and closes the
    add-ons.
 2. **The web UI's own strings,** by screen. The ESLint guard is on from the first PR, for the screens already moved.
-3. **Engine codes,** by package. Then the `Accept-Language` resolution of add-on texts, and the language picker, which
-   offers the shipped locales: `en` alone for now.
+3. **Engine codes,** by package. Then add-on texts resolved in the UI, and the language picker, which offers the
+   shipped locales: `en` alone for now.
 
 ## Decisions
 
@@ -112,7 +113,9 @@ elsewhere.
   on the login screen, it is the browser's (owner, 2026-12-01).
 - **The picker** is one selector, on the login screen and on the Session page. The login screen's keeps the pick in
   the browser. The Session page's also saves it as the account's `language`, which sign-in applies by making it the
-  browser's pick, so the login screen then offers it too. A pick reloads the page in the new locale. Add-on texts stay
-  in `en` until an add-on ships another locale; only then does the engine need `Accept-Language`.
+  browser's pick, so the login screen then offers it too. A pick reloads the page in the new locale.
+- **Add-on keys** cannot be checked by the compiler, as the UI's own are: the engine checks them when the catalog
+  loads (every key in `en.json`, every locale's keys in `en.json`, a translation naming only its English's
+  placeholders), and `andaru-addon-lint` refuses a text written in English instead of a key (owner, 2026-12-01).
 - **Only `en` ships** for now, but the layer ships whole: every text goes through it, so a translation is a catalog to
   add (owner, 2026-12-01).

@@ -157,3 +157,32 @@ it('handles createBackup binary streaming, 401 session clear, and mid-stream blo
   expect(new Headers(fetchMock.mock.calls[2]?.[1]?.headers).has('X-Andaru-CSRF')).toBe(false);
   vi.restoreAllMocks();
 });
+
+describe('add-on texts', () => {
+  it('resolves the manifest and description keys, never the saved settings', async () => {
+    const i18n = { en: { desc: 'A proxy.', title: 'Sites' } };
+    fetchRoutes({
+      '/api/v1/addons/haproxy': {
+        slug: 'haproxy', description: { i18n: 'desc' }, i18n,
+        saved: { settings: { label: { i18n: 'title' } } },
+        manifest: { description: { i18n: 'desc' }, pages: [{ title: { i18n: 'title' } }], i18n },
+        deprecations: [{ path: '/old', note: { i18n: 'title' }, replacement: { i18n: 'desc' } }],
+        webui: { title: { i18n: 'title' } },
+        update: { version: '2', manifest: { description: { i18n: 'desc' }, i18n: { en: { desc: 'A newer proxy.' } } } },
+      },
+      '/api/v1/addons': { items: [{ slug: 'haproxy', description: { i18n: 'desc' }, i18n, saved: { settings: { label: { i18n: 'title' } } } }] },
+    });
+    const api = new ApiClient('');
+    const detail = await api.addon('haproxy');
+    expect(detail.description).toBe('A proxy.');
+    expect(detail.manifest.pages?.[0].title).toBe('Sites');
+    expect(detail.saved?.settings).toEqual({ label: { i18n: 'title' } });
+    expect(detail.deprecations?.[0].note).toBe('Sites');
+    expect(detail.deprecations?.[0].replacement).toBe('A proxy.');
+    expect(detail.webui?.title).toBe('Sites');
+    expect(detail.update?.manifest?.description).toBe('A newer proxy.');
+    const list = await api.addons();
+    expect(list.items[0].description).toBe('A proxy.');
+    expect(list.items[0].saved?.settings).toEqual({ label: { i18n: 'title' } });
+  });
+});

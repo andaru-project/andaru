@@ -72,7 +72,7 @@ func (m *Manifest) Changelog() ([]byte, error) {
 // Icon returns the add-on's validated SVG icon, or nil when it ships none.
 func (m *Manifest) Icon() []byte { return m.icon }
 
-// loadAssets validates the files beside manifest.json, resolves i18n texts to DefaultLocale, and records
+// loadAssets validates the files beside manifest.json, checks its i18n texts against them, and records
 // the changelog and icon on m.
 func loadAssets(dir string, m *Manifest) error {
 	entries, err := os.ReadDir(dir)
@@ -116,7 +116,7 @@ func loadAssets(dir string, m *Manifest) error {
 	if err != nil {
 		return err
 	}
-	return resolveTexts(m, locales)
+	return checkTexts(m, locales)
 }
 
 // loadScripts reads the files of scripts/ and data/ into m, and checks that the manifest's entry points are among them.
@@ -204,17 +204,14 @@ func loadLocales(dir string) (map[string]map[string]string, error) {
 	return locales, nil
 }
 
-// resolveTexts checks every locale against the keys m uses and replaces each i18n text with its
-// DefaultLocale string.
-// shortcut: the UI has no locale selection yet, so other locales are validated but not served; serve them
-// once the UI sends Accept-Language.
-func resolveTexts(m *Manifest, locales map[string]map[string]string) error {
+// checkTexts checks every locale against the keys m uses, then keeps the locales on m for the UI, which resolves
+// each text in its own language: the engine resolves none. A text written in English, not as a key, is recorded for
+// andaru-addon-lint to refuse.
+func checkTexts(m *Manifest, locales map[string]map[string]string) error {
 	used := map[string]bool{}
-	var texts []*Text
 	eachText(reflect.ValueOf(m).Elem(), func(t *Text) {
 		if t.I18n != "" {
 			used[t.I18n] = true
-			texts = append(texts, t)
 		} else {
 			m.literalTexts = append(m.literalTexts, t.Literal)
 		}
@@ -222,10 +219,18 @@ func resolveTexts(m *Manifest, locales map[string]map[string]string) error {
 	if len(used) > 0 && locales[DefaultLocale] == nil {
 		return fmt.Errorf("%s/%s.json is required when the manifest uses i18n texts", i18nDir, DefaultLocale)
 	}
+	en := locales[DefaultLocale]
 	for _, locale := range slices.Sorted(maps.Keys(locales)) {
 		strs := locales[locale]
 		for _, k := range slices.Sorted(maps.Keys(strs)) {
 			v := strs[k]
+			// The UI fills a script message's translation with the arguments its English names, so it may name no
+			// others. The manifest's texts, under messages. too, are filled with nothing: any braces in them are prose.
+			for _, p := range placeholder.FindAllStringSubmatch(v, -1) {
+				if english, ok := en[k]; strings.HasPrefix(k, MessagesPrefix) && !used[k] && locale != DefaultLocale && ok && !strings.Contains(english, p[0]) {
+					return fmt.Errorf("%s/%s.json: %q: %s is not in its English", i18nDir, locale, k, p[0])
+				}
+			}
 			// A script's messages are not the manifest's: they are kept for render to resolve (Manifest.Message).
 			if strings.HasPrefix(k, MessagesPrefix) && !used[k] {
 				if _, ok := locales[DefaultLocale][k]; !ok {
@@ -248,15 +253,12 @@ func resolveTexts(m *Manifest, locales map[string]map[string]string) error {
 			}
 		}
 	}
-	en := locales[DefaultLocale]
 	for _, k := range slices.Sorted(maps.Keys(used)) {
 		if _, ok := en[k]; !ok {
 			return fmt.Errorf("%s/%s.json: missing key %q", i18nDir, DefaultLocale, k)
 		}
 	}
-	for _, t := range texts {
-		*t = Text{Literal: en[t.I18n]}
-	}
+	m.I18n = locales
 	for k, v := range en {
 		if strings.HasPrefix(k, MessagesPrefix) {
 			if m.messages == nil {
@@ -274,9 +276,9 @@ const MessagesPrefix = "messages."
 // placeholder is a {name} in a message.
 var placeholder = regexp.MustCompile(`\{([A-Za-z][A-Za-z0-9_]*)\}`)
 
-// Message is the add-on's message key in English, each {name} replaced by its argument. A key the add-on's en.json
-// lacks, or a placeholder with no argument, is refused: the script is wrong, not the settings.
-// shortcut: English only, as for the manifest's texts; take the request's locale once the UI sends one.
+// Message is the add-on's message key in English, each {name} replaced by its argument, for logs and the CLI: the UI
+// shows MessageTexts in its own language. A key the add-on's en.json lacks, or a placeholder with no argument, is
+// refused: the script is wrong, not the settings.
 func (m *Manifest) Message(key string, args map[string]string) (string, error) {
 	text, ok := m.messages[key]
 	if !ok {
@@ -304,6 +306,17 @@ func (m *Manifest) Message(key string, args map[string]string) (string, error) {
 		return "", fmt.Errorf("message %q is longer than %d bytes with its arguments", key, maxMessage)
 	}
 	return out, nil
+}
+
+// MessageTexts are the message key's text in each locale the add-on ships, for the UI to fill with its arguments.
+func (m *Manifest) MessageTexts(key string) map[string]string {
+	texts := map[string]string{}
+	for locale, strs := range m.I18n {
+		if v, ok := strs[key]; ok {
+			texts[locale] = v
+		}
+	}
+	return texts
 }
 
 // maxMessage bounds a message with its arguments: a finding is a sentence, not a file.

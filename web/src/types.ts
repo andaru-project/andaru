@@ -1,3 +1,4 @@
+import type { AddonCatalogs, EngineParam } from './i18n';
 export interface Session {
   account: { id: string; login: string; displayName: string };
   capabilities: string[];
@@ -114,7 +115,7 @@ export interface ErrorDetail {
   path?: string;
   message: string;
   key?: string;
-  params?: Record<string, string | number | boolean>;
+  params?: Record<string, EngineParam>;
 }
 
 export interface VersionInfo {
@@ -146,7 +147,7 @@ export interface Finding {
   path: string;
   message: string;
   key?: string;
-  params?: Record<string, string | number | boolean>;
+  params?: Record<string, EngineParam>;
 }
 
 export interface Preview {
@@ -1585,7 +1586,7 @@ export interface HardwareFinding {
   path: string;
   message: string;
   key?: string;
-  params?: Record<string, string | number | boolean>;
+  params?: Record<string, EngineParam>;
 }
 
 export interface RecoveryAdministrator {
@@ -1747,6 +1748,7 @@ export interface AddonManifest {
   slug: string;
   name: string;
   description?: string;
+  i18n?: AddonCatalogs;
   version: string;
   application: AddonApplication;
   // systemAccess marks an add-on that runs with system access, and says why.
@@ -1838,6 +1840,7 @@ export interface AddonSummary {
   slug: string;
   name: string;
   description?: string;
+  i18n?: AddonCatalogs;
   version: string;
   application: AddonApplication;
   catalogImage: string;
