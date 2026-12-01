@@ -14,6 +14,19 @@ import (
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of the IPsec API.
+const (
+	ipsecConnectionDisabled msg.Key = "api.ipsec.connectionDisabled"
+	ipsecConnectionNotFound msg.Key = "api.ipsec.connectionNotFound"
+	ipsecInitiateFailed     msg.Key = "api.ipsec.initiateFailed"
+	ipsecNotApplied         msg.Key = "api.ipsec.notApplied"
+	ipsecNotInitiator       msg.Key = "api.ipsec.notInitiator"
+	ipsecServiceStopped     msg.Key = "api.ipsec.serviceStopped"
+	ipsecStatusUnavailable  msg.Key = "api.ipsec.statusUnavailable"
+	ipsecTerminateFailed    msg.Key = "api.ipsec.terminateFailed"
 )
 
 const (
@@ -39,7 +52,7 @@ func (a *ipsecAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return true
 		}
 		w.Header().Set("Allow", strings.Join(methods, ", "))
-		writeKeyedError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "common.methodNotAllowed", "Method not allowed.", nil)
+		writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed, "Method not allowed."))
 		return false
 	}
 	if r.URL.Path == ipsecStatusPath {
@@ -55,7 +68,7 @@ func (a *ipsecAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
+	writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
 }
 
 type ipsecSAStatus struct {
@@ -87,7 +100,7 @@ func (a *ipsecAPI) statusView(w http.ResponseWriter, r *http.Request) {
 	runtime, err := a.runtime(r.Context())
 	if err != nil {
 		slog.ErrorContext(r.Context(), "IPsec status unavailable", "error", err)
-		writeKeyedError(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", "api.ipsec.statusUnavailable", "The IPsec status is unavailable; inspect the engine journal.", nil)
+		writeMessage(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", msg.New(ipsecStatusUnavailable, "The IPsec status is unavailable; inspect the engine journal."))
 		return
 	}
 	items := []ipsecStatus{}
@@ -125,41 +138,41 @@ func (a *ipsecAPI) act(w http.ResponseWriter, r *http.Request, id, action string
 	}
 	i := slices.IndexFunc(conns, func(c config.IPsecConnection) bool { return c.ID == id })
 	if i < 0 {
-		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "api.ipsec.connectionNotFound", "The connection does not exist.", nil)
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(ipsecConnectionNotFound, "The connection does not exist."))
 		return
 	}
 	switch {
 	case !conns[i].Enabled:
-		writeKeyedError(w, r, http.StatusConflict, "IPSEC_DISABLED", "api.ipsec.connectionDisabled", "The connection is disabled.", nil)
+		writeMessage(w, r, http.StatusConflict, "IPSEC_DISABLED", msg.New(ipsecConnectionDisabled, "The connection is disabled."))
 		return
 	case action == "initiate" && conns[i].Mode == "road-warrior":
-		writeKeyedError(w, r, http.StatusConflict, "IPSEC_NOT_INITIATOR", "api.ipsec.notInitiator", "A road-warrior connection waits for its clients; it cannot be initiated.", nil)
+		writeMessage(w, r, http.StatusConflict, "IPSEC_NOT_INITIATOR", msg.New(ipsecNotInitiator, "A road-warrior connection waits for its clients; it cannot be initiated."))
 		return
 	}
 	runtime, err := a.runtime(r.Context())
 	if err != nil {
 		slog.ErrorContext(r.Context(), "IPsec status unavailable", "error", err)
-		writeKeyedError(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", "api.ipsec.statusUnavailable", "The IPsec status is unavailable; inspect the engine journal.", nil)
+		writeMessage(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", msg.New(ipsecStatusUnavailable, "The IPsec status is unavailable; inspect the engine journal."))
 		return
 	}
 	switch {
 	case !runtime.ServiceActive:
-		writeKeyedError(w, r, http.StatusConflict, "IPSEC_SERVICE_STOPPED", "api.ipsec.serviceStopped", "strongSwan is not running; apply an enabled connection first.", nil)
+		writeMessage(w, r, http.StatusConflict, "IPSEC_SERVICE_STOPPED", msg.New(ipsecServiceStopped, "strongSwan is not running; apply an enabled connection first."))
 		return
 	case !slices.Contains(runtime.Connections, id):
-		writeKeyedError(w, r, http.StatusConflict, "IPSEC_NOT_APPLIED", "api.ipsec.notApplied", "The running strongSwan does not hold this connection; apply it first.", nil)
+		writeMessage(w, r, http.StatusConflict, "IPSEC_NOT_APPLIED", msg.New(ipsecNotApplied, "The running strongSwan does not hold this connection; apply it first."))
 		return
 	}
 	actor, ok := actorFromRequest(r)
 	if !ok {
-		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "common.actorRequired", "A verified actor is required.", nil)
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired, "A verified actor is required."))
 		return
 	}
 	auditAction := map[string]audit.Action{"initiate": audit.ActionIPsecInitiated, "terminate": audit.ActionIPsecTerminated}[action]
 	// The intent is durable before strongSwan is told; an action audit storage cannot record does not happen.
 	finish, err := beginAudit(r.Context(), a.audits, actor, auditAction, id)
 	if err != nil {
-		writeKeyedError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "common.auditUnavailable", "Security audit storage is unavailable.", nil)
+		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(msg.AuditUnavailable, "Security audit storage is unavailable."))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), ipsecWait)
@@ -168,9 +181,9 @@ func (a *ipsecAPI) act(w http.ResponseWriter, r *http.Request, id, action string
 		finish(audit.ResultFailure)
 		slog.ErrorContext(r.Context(), "IPsec "+action+" failed", "connection", id, "error", err)
 		if action == "initiate" {
-			writeKeyedError(w, r, http.StatusBadGateway, "IPSEC_CONTROL_FAILED", "api.ipsec.initiateFailed", "strongSwan could not initiate the connection; inspect the journal.", nil)
+			writeMessage(w, r, http.StatusBadGateway, "IPSEC_CONTROL_FAILED", msg.New(ipsecInitiateFailed, "strongSwan could not initiate the connection; inspect the journal."))
 		} else {
-			writeKeyedError(w, r, http.StatusBadGateway, "IPSEC_CONTROL_FAILED", "api.ipsec.terminateFailed", "strongSwan could not terminate the connection; inspect the journal.", nil)
+			writeMessage(w, r, http.StatusBadGateway, "IPSEC_CONTROL_FAILED", msg.New(ipsecTerminateFailed, "strongSwan could not terminate the connection; inspect the journal."))
 		}
 		return
 	}

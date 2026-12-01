@@ -8,6 +8,15 @@ import (
 
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of the audit API.
+const (
+	auditCursorInvalid    msg.Key = "api.audit.cursorInvalid"
+	auditOrderInvalid     msg.Key = "api.audit.orderInvalid"
+	auditQueryInvalid     msg.Key = "api.audit.queryInvalid"
+	auditStoreUnavailable msg.Key = "api.audit.storeUnavailable"
 )
 
 type auditAPI struct {
@@ -46,7 +55,7 @@ func newAuditAPI(coordinator *securityCoordinator) http.Handler {
 
 func (h *auditAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/api/v1/audit/events" && r.URL.Path != "/api/v1/audit/export" {
-		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -67,21 +76,21 @@ func (h *auditAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "desc":
 		list = h.coordinator.audits.ListEventsBefore
 	default:
-		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.audit.orderInvalid", "Invalid audit order.", nil)
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(auditOrderInvalid, "Invalid audit order."))
 		return
 	}
 	var after uint64
 	if cursor != "" {
 		parsed, err := strconv.ParseUint(cursor, 10, 64)
 		if err != nil || strconv.FormatUint(parsed, 10) != cursor {
-			writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.audit.cursorInvalid", "Invalid audit cursor.", nil)
+			writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(auditCursorInvalid, "Invalid audit cursor."))
 			return
 		}
 		after = parsed
 	}
 	actor, ok := actorFromRequest(r)
 	if !ok {
-		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "common.actorRequired", "A verified actor is required.", nil)
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired, "A verified actor is required."))
 		return
 	}
 	events, err := list(r.Context(), after, limit)
@@ -139,8 +148,8 @@ func (h *auditAPI) recordQueryFailure(r *http.Request, actor requestActor, err e
 
 func writeAuditError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, audit.ErrInvalid) {
-		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.audit.queryInvalid", "The audit query is invalid.", nil)
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(auditQueryInvalid, "The audit query is invalid."))
 		return
 	}
-	writeKeyedError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "api.audit.storeUnavailable", "The audit store is unavailable; inspect the engine journal.", nil)
+	writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(auditStoreUnavailable, "The audit store is unavailable; inspect the engine journal."))
 }

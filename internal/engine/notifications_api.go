@@ -11,7 +11,14 @@ import (
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/config"
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
+)
+
+// Message keys of the notifications API.
+const (
+	notificationsSecretsUnresolved msg.Key = "api.notifications.secretsUnresolved"
+	notificationsUnavailable       msg.Key = "api.notifications.unavailable"
 )
 
 const notificationsPath = "/api/v1/notifications"
@@ -28,7 +35,7 @@ type notificationsAPI struct {
 func (h notificationsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	actor, ok := actorFromRequest(r)
 	if !ok {
-		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "common.actorRequired", "A verified actor is required.", nil)
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired, "A verified actor is required."))
 		return
 	}
 	if !noQuery(w, r) {
@@ -70,7 +77,7 @@ func (h notificationsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	idText, dismiss := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, notificationsPath+"/"), "/dismiss")
 	id, err := strconv.ParseInt(idText, 10, 64)
 	if !dismiss || err != nil || id < 1 || strconv.FormatInt(id, 10) != idText {
-		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -95,7 +102,7 @@ func (h notificationsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !found {
-		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -106,7 +113,7 @@ func (h notificationsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h notificationsAPI) test(w http.ResponseWriter, r *http.Request, path string) {
 	id, ok := strings.CutSuffix(path, "/test")
 	if !ok || id == "" || strings.Contains(id, "/") {
-		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -128,12 +135,12 @@ func (h notificationsAPI) test(w http.ResponseWriter, r *http.Request, path stri
 	}
 	i := slices.IndexFunc(list, func(c config.NotificationChannel) bool { return c.ID == id })
 	if i < 0 {
-		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
 		return
 	}
 	c := list[i]
 	if c.Unresolved {
-		writeKeyedError(w, r, http.StatusConflict, "CHANNEL_SECRETS_UNRESOLVED", "api.notifications.secretsUnresolved", "The channel's secrets have no value, as after a restore without secrets; set them, then send a test.", nil)
+		writeMessage(w, r, http.StatusConflict, "CHANNEL_SECRETS_UNRESOLVED", msg.New(notificationsSecretsUnresolved, "The channel's secrets have no value, as after a restore without secrets; set them, then send a test."))
 		return
 	}
 	raise := notify.Raise{Key: "test", Severity: notify.Info, Subject: "Test notification from Andaru",
@@ -156,5 +163,5 @@ func (h notificationsAPI) test(w http.ResponseWriter, r *http.Request, path stri
 }
 
 func (notificationsAPI) unavailable(w http.ResponseWriter, r *http.Request) {
-	writeKeyedError(w, r, http.StatusServiceUnavailable, "NOTIFICATIONS_UNAVAILABLE", "api.notifications.unavailable", "Notifications are temporarily unavailable.", nil)
+	writeMessage(w, r, http.StatusServiceUnavailable, "NOTIFICATIONS_UNAVAILABLE", msg.New(notificationsUnavailable, "Notifications are temporarily unavailable."))
 }

@@ -28,9 +28,23 @@ import (
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
 	"github.com/andaru-project/andaru/internal/pki"
 	"github.com/andaru-project/andaru/internal/render"
+)
+
+// Message keys of the ACME coordinator and its API.
+const (
+	acmeAccountKeyMissing msg.Key = "api.acme.accountKeyMissing"
+	acmeBodyNotAllowed    msg.Key = "api.acme.bodyNotAllowed"
+	acmeNoInterface       msg.Key = "api.acme.noInterface"
+	acmeNotApplied        msg.Key = "api.acme.notApplied"
+	acmeOrderDisabled     msg.Key = "api.acme.orderDisabled"
+	acmeOrderNotFound     msg.Key = "api.acme.orderNotFound"
+	acmeOrderRunning      msg.Key = "api.acme.orderRunning"
+	acmeSafeMode          msg.Key = "api.acme.safeMode"
+	acmeSecretsUnresolved msg.Key = "api.acme.secretsUnresolved"
 )
 
 const (
@@ -59,9 +73,9 @@ type acmeNotReady struct{ failure *apiFailure }
 
 func (e *acmeNotReady) Error() string { return e.failure.message }
 
-// newNotReady is an acmeNotReady with reason's catalog key and the values its placeholders take.
-func newNotReady(key, reason string, params map[string]any) *acmeNotReady {
-	return &acmeNotReady{&apiFailure{status: http.StatusConflict, code: "ACME_ORDER_NOT_READY", message: reason, key: key, params: params}}
+// newNotReady is an acmeNotReady with reason.
+func newNotReady(reason *msg.Error) *acmeNotReady {
+	return &acmeNotReady{failure(http.StatusConflict, "ACME_ORDER_NOT_READY", reason)}
 }
 
 // acmeStore is what the coordinator reads and saves of the configuration.
@@ -268,7 +282,7 @@ func expiryWarnAt(o config.ACMEOrder) time.Time {
 // trigger starts an order now, as a user asks.
 func (c *acmeCoordinator) trigger(ctx context.Context, orderID string, staging bool) error {
 	if !staging && generation.ReadSafeMode(c.systemRoot, c.stateDir).Active {
-		return newNotReady("api.acme.safeMode", "Safe mode is active; renewals wait until the system returns to normal mode.", nil)
+		return newNotReady(msg.New(acmeSafeMode, "Safe mode is active; renewals wait until the system returns to normal mode."))
 	}
 	settings, err := c.store.ACME(ctx)
 	if err != nil {
@@ -338,10 +352,10 @@ func (c *acmeCoordinator) orderStateLocked(id string) *acmeOrderState {
 func (c *acmeCoordinator) prepare(o config.ACMEOrder, staging bool, cached *acmeAccountState) (acme.Job, *acmeRun, []string, error) {
 	if len(o.Unresolved) > 0 {
 		names := strings.Join(o.Unresolved, ", ")
-		return acme.Job{}, nil, nil, newNotReady("api.acme.secretsUnresolved", "The order's secrets were not restored; set them again: "+names+".", map[string]any{"secrets": names})
+		return acme.Job{}, nil, nil, newNotReady(msg.New(acmeSecretsUnresolved, "The order's secrets were not restored; set them again: "+names+".").With(map[string]any{"secrets": names}))
 	}
 	if o.Account.Key == "" {
-		return acme.Job{}, nil, nil, newNotReady("api.acme.accountKeyMissing", "The order's account has no key.", nil)
+		return acme.Job{}, nil, nil, newNotReady(msg.New(acmeAccountKeyMissing, "The order's account has no key."))
 	}
 	var ifaces []string
 	if o.Challenge == "http-01" {
@@ -385,7 +399,7 @@ func (c *acmeCoordinator) prepare(o config.ACMEOrder, staging bool, cached *acme
 // liveHTTP01Interfaces are the interfaces the live generation's filter redirects port 80 on for orderID, as its
 // comment names them: the order's segments as applied, never as saved.
 func liveHTTP01Interfaces(stateDir, orderID string) ([]string, error) {
-	notApplied := newNotReady("api.acme.notApplied", "The HTTP-01 order and its segments are not applied yet; apply the configuration first.", nil)
+	notApplied := newNotReady(msg.New(acmeNotApplied, "The HTTP-01 order and its segments are not applied yet; apply the configuration first."))
 	dir := generation.Dir(stateDir)
 	p, err := generation.ReadPointers(dir)
 	if err != nil || p.Live == nil {
@@ -408,7 +422,7 @@ func liveHTTP01Interfaces(stateDir, orderID string) ([]string, error) {
 		}
 		ifaces := strings.Fields(rest)
 		if len(ifaces) == 0 || slices.ContainsFunc(ifaces, func(n string) bool { return !generation.ValidIfname(n) }) {
-			return nil, newNotReady("api.acme.noInterface", "None of the HTTP-01 order's applied segments has a usable interface.", nil)
+			return nil, newNotReady(msg.New(acmeNoInterface, "None of the HTTP-01 order's applied segments has a usable interface."))
 		}
 		return ifaces, nil
 	}
@@ -789,7 +803,7 @@ func (a *acmeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == acmeStatusPath {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
-			writeKeyedError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "common.methodNotAllowed", "Method not allowed.", nil)
+			writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed, "Method not allowed."))
 			return
 		}
 		s, err := a.acme.status(r.Context())
@@ -802,30 +816,30 @@ func (a *acmeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	id, verb, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, acmeOrdersPrefix), "/")
 	if !ok || id == "" || verb != "renew" && verb != "test-staging" {
-		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
 		return
 	}
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
-		writeKeyedError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "common.methodNotAllowed", "Method not allowed.", nil)
+		writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed, "Method not allowed."))
 		return
 	}
 	if raw, err := readRequestBody(w, r, 1<<10); err != nil || len(bytes.TrimSpace(raw)) > 0 && string(bytes.TrimSpace(raw)) != "{}" {
-		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.acme.bodyNotAllowed", "The request takes no body.", nil)
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(acmeBodyNotAllowed, "The request takes no body."))
 		return
 	}
 	actor, ok := actorFromRequest(r)
 	if !ok {
-		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "common.actorRequired", "A verified actor is required.", nil)
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired, "A verified actor is required."))
 		return
 	}
 	if !audit.ValidTarget(audit.ActionACMEOrderTriggered, id) {
-		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "api.acme.orderNotFound", "The ACME order does not exist.", nil)
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(acmeOrderNotFound, "The ACME order does not exist."))
 		return
 	}
 	finish, err := beginAudit(r.Context(), a.audits, actor, audit.ActionACMEOrderTriggered, id)
 	if err != nil {
-		writeKeyedError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "common.auditUnavailable", "Security audit storage is unavailable.", nil)
+		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(msg.AuditUnavailable, "Security audit storage is unavailable."))
 		return
 	}
 	staging := verb == "test-staging"
@@ -843,11 +857,11 @@ func (a *acmeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var notReady *acmeNotReady
 	switch {
 	case errors.Is(err, errACMENotFound):
-		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "api.acme.orderNotFound", "The ACME order does not exist.", nil)
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(acmeOrderNotFound, "The ACME order does not exist."))
 	case errors.Is(err, errACMEDisabled):
-		writeKeyedError(w, r, http.StatusConflict, "ACME_ORDER_DISABLED", "api.acme.orderDisabled", "The ACME order is disabled; enable it, or run a staging test.", nil)
+		writeMessage(w, r, http.StatusConflict, "ACME_ORDER_DISABLED", msg.New(acmeOrderDisabled, "The ACME order is disabled; enable it, or run a staging test."))
 	case errors.Is(err, errACMERunning):
-		writeKeyedError(w, r, http.StatusConflict, "ACME_ORDER_RUNNING", "api.acme.orderRunning", "The ACME order is already running.", nil)
+		writeMessage(w, r, http.StatusConflict, "ACME_ORDER_RUNNING", msg.New(acmeOrderRunning, "The ACME order is already running."))
 	case errors.As(err, &notReady):
 		notReady.failure.write(w, r)
 	default:

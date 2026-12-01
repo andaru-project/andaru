@@ -14,6 +14,12 @@ import (
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/config"
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of the add-on catalog.
+const (
+	addonCatalogStopping msg.Key = "api.addonCatalog.stopping"
 )
 
 const (
@@ -226,7 +232,7 @@ func (c *addonCatalogRefresher) ServeHTTP(w http.ResponseWriter, r *http.Request
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
-		writeKeyedError(w, r, http.StatusServiceUnavailable, "ADDON_CATALOG_UNAVAILABLE", "api.addonCatalog.stopping", "The engine is stopping.", nil)
+		writeMessage(w, r, http.StatusServiceUnavailable, "ADDON_CATALOG_UNAVAILABLE", msg.New(addonCatalogStopping, "The engine is stopping."))
 		return
 	}
 	if c.running == 0 {

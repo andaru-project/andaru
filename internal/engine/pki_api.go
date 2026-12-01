@@ -28,6 +28,22 @@ import (
 	"github.com/andaru-project/andaru/internal/render"
 )
 
+// Message keys of the PKI API.
+const (
+	pkiCaKeyMissing             msg.Key = "api.pki.caKeyMissing"
+	pkiCaKeyUnavailable         msg.Key = "api.pki.caKeyUnavailable"
+	pkiCaUnknown                msg.Key = "api.pki.caUnknown"
+	pkiEncodeFailed             msg.Key = "api.pki.encodeFailed"
+	pkiIdAllocationFailed       msg.Key = "api.pki.idAllocationFailed"
+	pkiKeyAlgorithmInvalid      msg.Key = "api.pki.keyAlgorithmInvalid"
+	pkiKeyGenerationFailed      msg.Key = "api.pki.keyGenerationFailed"
+	pkiNameInvalid              msg.Key = "api.pki.nameInvalid"
+	pkiRequestInvalidJSON       msg.Key = "api.pki.requestInvalidJSON"
+	pkiRequestTooLarge          msg.Key = "api.pki.requestTooLarge"
+	pkiSavedResponseUnavailable msg.Key = "api.pki.savedResponseUnavailable"
+	pkiStoreUnavailable         msg.Key = "api.pki.storeUnavailable"
+)
+
 const (
 	pkiAPIPrefix       = "/api/v1/pki"
 	pkiConfigPrefix    = "/api/v1/config/pki/"
@@ -368,19 +384,19 @@ func (a *pkiAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		len(parts) == 2 && parts[0] == "certificates" && parts[1] == "import":
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")
-			writeKeyedError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "common.methodNotAllowed", "Method not allowed.", nil)
+			writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed, "Method not allowed."))
 			return
 		}
 		a.create(w, r, parts[0], parts[1])
 	case len(parts) == 3 && (parts[0] == "cas" || parts[0] == "certificates") && parts[1] != "" && parts[2] == "pem":
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
-			writeKeyedError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "common.methodNotAllowed", "Method not allowed.", nil)
+			writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed, "Method not allowed."))
 			return
 		}
 		a.pem(w, r, pkiKinds[parts[0]], parts[1])
 	default:
-		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
 	}
 }
 
@@ -409,7 +425,7 @@ type renewal struct {
 func (a *pkiAPI) create(w http.ResponseWriter, r *http.Request, kind, verb string) {
 	raw, err := readRequestBody(w, r, 1<<20)
 	if err != nil {
-		writeKeyedError(w, r, http.StatusRequestEntityTooLarge, "REQUEST_TOO_LARGE", "api.pki.requestTooLarge", "Request body exceeds its size limit.", nil)
+		writeMessage(w, r, http.StatusRequestEntityTooLarge, "REQUEST_TOO_LARGE", msg.New(pkiRequestTooLarge, "Request body exceeds its size limit."))
 		return
 	}
 	collection := pkiKinds[kind]
@@ -430,17 +446,17 @@ func (a *pkiAPI) create(w http.ResponseWriter, r *http.Request, kind, verb strin
 		build = generateTLSCryptKey(raw)
 	}
 	if build == nil {
-		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.pki.requestInvalidJSON", "Invalid JSON or unknown request fields.", nil)
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(pkiRequestInvalidJSON, "Invalid JSON or unknown request fields."))
 		return
 	}
 	actor, ok := actorFromRequest(r)
 	if !ok {
-		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "common.actorRequired", "A verified actor is required.", nil)
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired, "A verified actor is required."))
 		return
 	}
 	id, err := config.NewID(collection)
 	if err != nil {
-		writeKeyedError(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", "api.pki.idAllocationFailed", "Identity allocation failed.", nil)
+		writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(pkiIdAllocationFailed, "Identity allocation failed."))
 		return
 	}
 	finish, ok := a.beginAudit(w, r, actor, action, id)
@@ -456,7 +472,7 @@ func (a *pkiAPI) create(w http.ResponseWriter, r *http.Request, kind, verb strin
 	body, err := json.Marshal(value)
 	if err != nil {
 		finish(audit.ResultFailure)
-		writeKeyedError(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", "api.pki.encodeFailed", "The object could not be encoded.", nil)
+		writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(pkiEncodeFailed, "The object could not be encoded."))
 		return
 	}
 	changes, err := config.ObjectCreateWithID(collection, id, body)
@@ -481,7 +497,7 @@ func (a *pkiAPI) create(w http.ResponseWriter, r *http.Request, kind, verb strin
 			return
 		}
 	}
-	writeKeyedError(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", "api.pki.savedResponseUnavailable", "Saved response is unavailable; read current state before retrying.", nil)
+	writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(pkiSavedResponseUnavailable, "Saved response is unavailable; read current state before retrying."))
 }
 
 // certFields are the recorded fields of a certificate's PEM, as the store checks them.
@@ -496,7 +512,7 @@ func keyWrite(id string, key []byte) map[string]any {
 
 func validName(name string) *apiFailure {
 	if name == "" || len(name) > 128 {
-		return invalidKeyedField("/name", "api.pki.nameInvalid", "Expected a name of 1 to 128 characters.", nil)
+		return invalidMessage("/name", msg.New(pkiNameInvalid, "Expected a name of 1 to 128 characters."))
 	}
 	return nil
 }
@@ -506,15 +522,16 @@ func (a *pkiAPI) issuer(ctx context.Context, path, id string) (pki.Issuer, *apiF
 	ca, err := a.store.PKIObject(ctx, "pki.cas", id)
 	var fault *config.Fault
 	if errors.As(err, &fault) && fault.Code == "NOT_FOUND" {
-		return pki.Issuer{}, invalidKeyedField(path, "api.pki.caUnknown", "Expected a certificate authority of this configuration.", nil)
+		return pki.Issuer{}, invalidMessage(path, msg.New(pkiCaUnknown, "Expected a certificate authority of this configuration."))
 	}
 	if err != nil {
-		return pki.Issuer{}, &apiFailure{status: http.StatusServiceUnavailable, code: "STORE_UNAVAILABLE", key: "api.pki.storeUnavailable", message: "Configuration storage is unavailable."}
+		return pki.Issuer{}, failure(http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(pkiStoreUnavailable, "Configuration storage is unavailable."))
 	}
 	if ca.Key == "" {
-		return pki.Issuer{}, &apiFailure{status: http.StatusConflict, code: "CA_KEY_UNAVAILABLE", key: "api.pki.caKeyUnavailable",
-			message: "The certificate authority has no private key to sign with; set it again after a restore without secrets.",
-			details: []config.FieldError{{Path: path, Key: "api.pki.caKeyMissing", Message: "The CA's private key is unavailable."}}}
+		f := failure(http.StatusConflict, "CA_KEY_UNAVAILABLE", msg.New(pkiCaKeyUnavailable, "The certificate authority has no private key to sign with; set it again after a restore without secrets."))
+		missing := msg.New(pkiCaKeyMissing, "The CA's private key is unavailable.")
+		f.details = []errorDetail{{Path: path, Key: string(missing.Key), Message: missing.Log}}
+		return pki.Issuer{}, f
 	}
 	issuer, err := pki.ParseIssuer([]byte(ca.CertPEM), []byte(ca.Key))
 	if err != nil {
@@ -540,7 +557,7 @@ func (a *pkiAPI) generateCA(raw []byte) func(context.Context, string) (map[strin
 			return nil, nil, f
 		}
 		if !slices.Contains(pki.Algorithms, req.KeyAlgorithm) {
-			return nil, nil, invalidKeyedField("/keyAlgorithm", "api.pki.keyAlgorithmInvalid", `Expected "ecdsa-p256", "ecdsa-p384", "rsa-2048" or "rsa-4096".`, nil)
+			return nil, nil, invalidMessage("/keyAlgorithm", msg.New(pkiKeyAlgorithmInvalid, `Expected "ecdsa-p256", "ecdsa-p384", "rsa-2048" or "rsa-4096".`))
 		}
 		var parent *pki.Issuer
 		if req.ParentCAID != "" {
@@ -581,7 +598,7 @@ func (a *pkiAPI) generateCertificate(raw []byte) func(context.Context, string) (
 			return nil, nil, f
 		}
 		if !slices.Contains(pki.Algorithms, req.KeyAlgorithm) {
-			return nil, nil, invalidKeyedField("/keyAlgorithm", "api.pki.keyAlgorithmInvalid", `Expected "ecdsa-p256", "ecdsa-p384", "rsa-2048" or "rsa-4096".`, nil)
+			return nil, nil, invalidMessage("/keyAlgorithm", msg.New(pkiKeyAlgorithmInvalid, `Expected "ecdsa-p256", "ecdsa-p384", "rsa-2048" or "rsa-4096".`))
 		}
 		issuer, f := a.issuer(ctx, "/caId", req.CAID)
 		if f != nil {
@@ -595,7 +612,7 @@ func (a *pkiAPI) generateCertificate(raw []byte) func(context.Context, string) (
 		value["caId"], value["sans"], value["keyAlgorithm"], value["keyRef"] = req.CAID, issued.Info.SANs, issued.Info.KeyAlgorithm, keyWrite(id, issued.KeyPEM)
 		chain, err := a.chain(ctx, issuer.Cert)
 		if err != nil {
-			return nil, nil, &apiFailure{status: http.StatusServiceUnavailable, code: "STORE_UNAVAILABLE", key: "api.pki.storeUnavailable", message: "Configuration storage is unavailable."}
+			return nil, nil, failure(http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(pkiStoreUnavailable, "Configuration storage is unavailable."))
 		}
 		if len(chain) > 0 {
 			value["chainPem"] = string(chain)
@@ -674,7 +691,7 @@ func generateTLSCryptKey(raw []byte) func(context.Context, string) (map[string]a
 		}
 		key, err := pki.TLSCryptKey()
 		if err != nil {
-			return nil, nil, &apiFailure{status: http.StatusServiceUnavailable, code: "STORE_UNAVAILABLE", key: "api.pki.keyGenerationFailed", message: "No key could be generated."}
+			return nil, nil, failure(http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(pkiKeyGenerationFailed, "No key could be generated."))
 		}
 		return map[string]any{"name": req.Name, "keyRef": keyWrite(id, key)}, nil, nil
 	}
@@ -706,7 +723,7 @@ func (a *pkiAPI) beginAudit(w http.ResponseWriter, r *http.Request, actor reques
 	}
 	finish, err := beginAudit(r.Context(), audits, actor, action, target)
 	if err != nil {
-		writeKeyedError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "common.auditUnavailable", "Security audit storage is unavailable.", nil)
+		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(msg.AuditUnavailable, "Security audit storage is unavailable."))
 		return nil, false
 	}
 	return finish, true
