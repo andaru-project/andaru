@@ -55,9 +55,9 @@ English.
 - **Guard:** a local ESLint rule refuses written text as JSX text; in `label`, `title`, `placeholder`, `description`,
   `aria-label`, `alt`, `error`, `message` and `notice`, as props or object keys; and as the argument of state setters
   that show text (`setError`, `setNotice` and the like). It covers every file under `web/src` but tests, so a new
-  file is guarded from its first line. The files written before the rule are listed in `web/eslint/untranslated.json`
-  until they move; a test drops each one that no longer has text, and CI refuses a pull request that adds to it.
-  Literals that are not prose are allowed through an explicit list: product names.
+  file is guarded from its first line; anywhere else it refuses a string that reads as a sentence. No file is exempt,
+  and a test refuses `eslint-disable` comments for the rule. Text without a lowercase letter (codes such as PPP) and
+  an explicit list of product names pass.
 - **Tests:** tests keep asserting English text, which `en.json` provides, so they still read as the page does.
 
 ## Engine messages

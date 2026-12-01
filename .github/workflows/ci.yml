@@ -78,22 +78,6 @@ jobs:
         working-directory: web
         run: npm ci --ignore-scripts --no-audit --no-fund
 
-      # Text a person reads goes through t(); the files written before that rule may only leave the exception list.
-      - name: Refuse new exceptions to the translation guard
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          git fetch --no-tags --depth=1 origin "$BASE_REF"
-          # Before the list existed there is nothing to compare: the PR creating it passes. Any other failure fails.
-          git cat-file -e "FETCH_HEAD:web/eslint/untranslated.json" 2>/dev/null || exit 0
-          git show "FETCH_HEAD:web/eslint/untranslated.json" > /tmp/base-untranslated.json
-          node -e '
-            const base = new Set(require("/tmp/base-untranslated.json"));
-            const added = require("./web/eslint/untranslated.json").filter((f) => !base.has(f));
-            if (added.length) { console.error("Translate these instead of exempting them:", added.join(", ")); process.exit(1); }
-          '
-
       - name: Lint, type-check, test and build local assets
         working-directory: web
         run: |

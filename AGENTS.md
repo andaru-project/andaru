@@ -8,8 +8,8 @@ Every text a person reads is translatable ([design](docs/superpowers/specs/2026-
   (flat, keys sorted, named by screen and purpose). Counts use plural keys (`key.one`, `key.other`), never `s` suffixes.
   `npm run lint` refuses written text in JSX, in text props and object keys (`label`, `title`, `placeholder`,
   `description`, `aria-label`, `alt`, `error`, `message`, `notice`) and in setters such as `setError` and `setNotice`,
-  in every file under `web/src`. `web/eslint/untranslated.json` lists the files written before the rule: it only
-  shrinks, and CI refuses a pull request that adds to it.
+  and any string that reads as a sentence, in every file under `web/src` but tests. No file is exempt, and a test
+  refuses `eslint-disable` comments for the rule.
 - **Add-ons:** manifest texts are `{"i18n": "key"}` and script messages are `messages.*` keys with arguments;
   `andaru-addon-lint` refuses English.
 - **Engine messages:** carry a stable `code` (and, as the design's last step lands, `params`) beside their English

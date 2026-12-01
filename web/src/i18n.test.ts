@@ -1,7 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import untranslated from '../eslint/untranslated.json';
 import { pickLocale, t } from './i18n';
 import en from './locales/en.json';
 
@@ -36,13 +35,13 @@ describe('pickLocale', () => {
 });
 
 // Every key the guarded files ask for is in en.json, so no screen shows a key instead of its text.
-it('has every key the moved files use', () => {
+it('has every key the source files use', () => {
   const catalog = en as Record<string, string>;
   const web = resolve(import.meta.dirname, '..');
   // readdirSync, not globSync: CI runs Node 20.
   const guarded = (readdirSync(resolve(web, 'src'), { recursive: true }) as string[])
     .map((file) => `src/${file}`)
-    .filter((file) => /\.tsx?$/.test(file) && !file.includes('.test.') && !file.startsWith('src/test/') && !(untranslated as string[]).includes(file));
+    .filter((file) => /\.tsx?$/.test(file) && !file.includes('.test.') && !file.startsWith('src/test/'));
   expect(guarded).toContain('src/Shell.tsx');
   for (const file of guarded) {
     for (const [, , key] of readFileSync(resolve(web, file), 'utf8').replace(/^\s*\/\/.*$/gm, '').matchAll(/\bt\((['"])([^'"]+)\1/g)) {
