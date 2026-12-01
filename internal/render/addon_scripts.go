@@ -11,6 +11,12 @@ import (
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/addonscript"
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of add-on script findings.
+const (
+	addonsScriptFailed msg.Key = "render.addons.scriptFailed"
 )
 
 // addonScriptContext is what an add-on's scripts get as ctx: its settings, its ports with their descriptors, the
@@ -50,7 +56,7 @@ func addonScriptContext(m *addon.Manifest, a addonEntry, settings map[string]any
 func (r *renderer) addonScripts(basePath string, m *addon.Manifest, a addonEntry, settings map[string]any, env map[string]string,
 	certPaths map[string]map[string]string, taken []renderedAddonSecret) (files []renderedAddonSecret, bundle []byte, ok bool) {
 	failed := func(err error) ([]renderedAddonSecret, []byte, bool) {
-		r.find("error", "ADDON_SCRIPT_FAILED", basePath, "render.addons.scriptFailed", fmt.Sprintf("Add-on %q's render script failed: %v", m.Name, err), map[string]any{"name": m.Name, "error": err.Error()})
+		r.find("error", "ADDON_SCRIPT_FAILED", basePath, msg.New(addonsScriptFailed, fmt.Sprintf("Add-on %q's render script failed: %v", m.Name, err)).With(map[string]any{"name": m.Name, "error": err.Error()}))
 		return nil, nil, false
 	}
 	ctx, err := addonScriptContext(m, a, settings, env, certPaths)
