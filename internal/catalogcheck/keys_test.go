@@ -437,14 +437,16 @@ func name(scope string) string {
 	return scope[strings.LastIndexAny(scope, "./")+1:]
 }
 
-// writesText says whether a message's English is written here: it holds a non-empty string literal, other than an
-// argument of a strings function (a separator or a suffix to trim).
+// writesText says whether a message's English is written here: it holds a non-empty string literal, other than a
+// strings function's argument after the text (a separator or a suffix to trim).
 func writesText(e ast.Expr) bool {
 	found := false
 	ast.Inspect(e, func(n ast.Node) bool {
 		if c, ok := n.(*ast.CallExpr); ok {
 			if sel, ok := c.Fun.(*ast.SelectorExpr); ok {
 				if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == "strings" {
+					// Its first argument is the text; the others are separators, prefixes and suffixes.
+					found = len(c.Args) > 0 && writesText(c.Args[0])
 					return false
 				}
 			}
