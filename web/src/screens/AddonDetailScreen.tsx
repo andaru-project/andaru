@@ -320,6 +320,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
         // A kept entry saved again is installed again, starting from its kept settings.
         if (reviewing) {
           // Installing an update is saving it and applying it: Changes is where the apply happens.
+          setReviewingUpdate(false);
+          initializedKey.current = '';
           onSaved();
           void navigate('/changes');
           return;
@@ -465,7 +467,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                     <Badge color="gray" variant="outline">
                       unit: {detail.runtime.activeState}{detail.runtime.subState ? ` (${detail.runtime.subState})` : ''}
                     </Badge>
-                    {(detail.staged.staging || !detail.staged.present || !detail.installed) && (
+                    {(detail.staged.staging || !detail.staged.present || !detail.installed) && !detail.pinUnavailable && (
                       <Badge color={detail.staged.staging ? 'blue' : detail.staged.present ? 'teal' : 'gray'} variant="dot">
                         {detail.staged.staging ? 'Downloading…' : detail.staged.present ? 'Ready to install' : 'Not downloaded'}
                       </Badge>
@@ -755,7 +757,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
 
                     {canWriteConfig && (
                       <Group justify="flex-end" gap="xs">
-                        <Button type="submit" loading={saving} disabled={reviewing && !update?.staged.present} title={reviewing && !update?.staged.present ? 'Download the update first' : undefined}>
+                        <Button type="submit" loading={saving} disabled={reviewing && !update?.staged.present} title={reviewing && !update?.staged.present ? (canManage ? 'Download the update first' : 'Someone who manages add-ons must download the update first') : undefined}>
                           {reviewing ? 'Install update' : detail.installed ? 'Save settings' : 'Install and save'}
                         </Button>
                       </Group>
