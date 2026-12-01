@@ -1,0 +1,82 @@
+# Localization
+
+Every text Andaru shows a person can be translated. Product names stay plain: the add-on's `name`, its software's
+`application.name`, and Andaru's own.
+
+Add-on manifests are done: every text field takes `{"i18n": "key"}`, and `andaru-addon-lint` refuses English written in a
+manifest (#311). This design covers the rest:
+
+1. messages from add-on scripts;
+2. Andaru's web UI;
+3. the messages the engine sends to the UI: validation errors, preview findings, refusals.
+
+Only English ships at first. The point is that adding a language means adding catalogs, with no code changes.
+
+## Locale
+
+- **Which locale:** the account's language, a new account setting. Until one is set, the browser's
+  `navigator.languages`, matched against the locales Andaru ships, falling back to `en`.
+- **Where it applies:** the web UI resolves every text itself, its own and the engine's, so the engine stays
+  locale-free. Add-on texts are the exception. The engine serves them already resolved, so it needs the locale for them:
+  the UI sends `Accept-Language` with the chosen locale, and the engine resolves add-on keys in that locale, falling back
+  to `en`.
+- **Formats:** dates, numbers and byte counts go through `Intl` with the chosen locale. Most of that is already in
+  `web/src/format.ts`.
+
+## Add-on script messages
+
+Today a render script reports a refusal as `{"path": …, "message": "integers/0: \"x\" is not a whole number"}`, in
+English.
+
+- **The shape:** a message becomes a text with arguments: `"message": {"i18n": "errors.notWholeNumber", "args": {"value":
+  "x"}}`. The add-on's `i18n/<locale>.json` holds `"errors.notWholeNumber": "{value} is not a whole number"`.
+- **Placeholders:** `{name}` is replaced with the argument as given. Arguments are values, never texts, so they are not
+  translated.
+- **Refusals:** the engine refuses a plain-string message (`ADDON_SCRIPT_ERROR`, as for any malformed answer). It also
+  refuses a key the add-on's `en.json` lacks, and a placeholder with no argument.
+- **Resolution:** the engine resolves the message in the request's locale, like the manifest's texts.
+- **Tests:** `andaru-addon-lint test` runs script tests with the same resolution, so a test that triggers an error proves
+  its key exists.
+- **`log` actions:** these write to the add-on's journal and stay English, like every log line. Logs are records for
+  diagnosis, not texts shown to explain something.
+
+## Andaru's web UI
+
+- **Catalogs:** `web/src/locales/<locale>.json` are flat key-to-string maps, like the add-ons' files. `en.json` holds
+  every key. Keys are named by screen and purpose: `addons.update.install`, `common.save`.
+- **Translation function:** `t(key, args)` from a small module of our own. It does `{name}` placeholders and plurals
+  through `Intl.PluralRules`, with keys such as `addons.count.one` and `addons.count.other`. It adds no dependency. The
+  UI's needs are labels, sentences with values and counts, which this covers. If a translator later needs ICU select or
+  nested plurals, `@formatjs/intl` can replace it behind the same `t`.
+- **Guard:** a local ESLint rule refuses string literals as JSX text, and in `label`, `title`, `placeholder`,
+  `description` and `aria-label`, outside tests. Literals that are not prose are allowed through an explicit list: units,
+  separators, product names.
+- **Tests:** tests keep asserting English text, which `en.json` provides, so they still read as the page does.
+
+## Engine messages
+
+These include field errors, preview findings, refusals and lifecycle errors. They already carry a stable `code` (such as
+`ADDON_IMAGE_NOT_STAGED`), or a `path` for field errors, but their meaning is in the English `message`.
+
+- **The shape:** each gains `params`, the values the message names. The UI renders it as
+  `t("engine." + code, params)`.
+- **Codes:** field errors get codes too (`VALUE_REQUIRED`, `NOT_A_CIDR` and so on).
+- **The English message stays:** it is the English rendering, for the CLI, logs and older clients. Nothing parses it.
+- **A guard:** a Go test checks that every code the engine can emit has an `engine.<code>` key in `web/src/locales/en.json`.
+  The codes are constants, so the test can list them.
+
+This is the largest part: about 700 messages, mostly in `internal/config`. It moves by package, one PR each. A message
+without a key falls back to its English `message`, so the UI keeps working while it moves.
+
+## Order
+
+1. **Script messages.** The contract, the engine's resolution and HAProxy's scripts. This is small and closes the
+   add-ons.
+2. **The web UI's own strings,** by screen. The ESLint guard is on from the first PR, for the screens already moved.
+3. **Engine codes,** by package. Then the `Accept-Language` resolution of add-on texts, and the account's language
+   setting with a picker.
+
+## Open questions
+
+- **The account's language:** a field in the existing preferences, or its own setting?
+- **Translations:** shipping only `en` until a translator offers more is assumed here.
