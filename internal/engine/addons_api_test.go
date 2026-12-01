@@ -204,6 +204,9 @@ func TestAddonsAPICapabilityGatingWebUIOriginAndLogs(t *testing.T) {
 	if detail.WebUI == nil || !detail.WebUI.OriginConflict || detail.WebUI.URL != "" {
 		t.Fatalf("expected multi-origin conflict suppression for admin.corp, got %+v", detail.WebUI)
 	}
+	if c := detail.WebUI.Conflict; c == nil || c.Key != string(addonsWebUIManagementHost) || c.Message == "" {
+		t.Fatalf("conflict = %+v, want the management host key", c)
+	}
 
 	// 1b. GET /api/v1/addons list endpoint respects capability gating.
 	rec = httptest.NewRecorder()
@@ -228,6 +231,10 @@ func TestAddonsAPICapabilityGatingWebUIOriginAndLogs(t *testing.T) {
 		if evilDetail.WebUI == nil || !evilDetail.WebUI.OriginConflict || evilDetail.WebUI.URL != "" {
 			t.Fatalf("host %q was not suppressed: %+v", evilHost, evilDetail.WebUI)
 		}
+		if c := evilDetail.WebUI.Conflict; c == nil || c.Message == "" ||
+			(c.Key != string(addonsWebUIHostnameInvalid) && c.Key != string(addonsWebUIManagementHost) && c.Key != string(addonsWebUIURLInvalid)) {
+			t.Fatalf("host %q: conflict = %+v, want a keyed reason", evilHost, c)
+		}
 	}
 
 	// 2. With distinct WebUI hostname and configuration.read: saved IS included and WebUI URL is populated.
@@ -247,7 +254,7 @@ func TestAddonsAPICapabilityGatingWebUIOriginAndLogs(t *testing.T) {
 	if d := detail.Deprecations; len(d) != 1 || d[0].Path != "/uiHost" || d[0].Replacement.Literal != "Use the add-on's own address." {
 		t.Fatalf("deprecations = %+v", d)
 	}
-	if detail.WebUI == nil || detail.WebUI.OriginConflict || detail.WebUI.URL != "https://sample.lan:8080/app" {
+	if detail.WebUI == nil || detail.WebUI.OriginConflict || detail.WebUI.Conflict != nil || detail.WebUI.URL != "https://sample.lan:8080/app" {
 		t.Fatalf("unexpected WebUI view: %+v", detail.WebUI)
 	}
 
