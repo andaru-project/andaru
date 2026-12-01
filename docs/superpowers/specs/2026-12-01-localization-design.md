@@ -58,6 +58,15 @@ English.
   file is guarded from its first line; anywhere else it refuses a string that reads as a sentence. No file is exempt,
   and a test refuses `eslint-disable` comments for the rule. Text without a lowercase letter (codes such as PPP) and
   an explicit list of product names pass.
+- **Typed keys:** `t()` takes only a key of `en.json`, or the base of a plural family (`x` for `x.one` and
+  `x.other`), with exactly the arguments its text names, and `count: number` for a family. The types come from
+  `web/src/catalogArgs.ts`, which `web/scripts/catalog-types.mjs` (`npm run catalog:types`) writes from `en.json`; a
+  test regenerates it in memory and fails when the checked-in file is stale. A key built at runtime is a template
+  whose varying part has a union type, so the compiler still checks every key it can build; `engineText` resolves the
+  engine's keys through an untyped lookup.
+- **Unused keys:** a test fails on an `en.json` entry no code uses: one whose text is no string in `web/src`, matches
+  no template there that starts as a key does (each `${…}` matching anything), and is no plural form of a used base.
+  `engine.*` keys are the engine's, which `internal/catalogcheck` guards.
 - **Tests:** tests keep asserting English text, which `en.json` provides, so they still read as the page does.
 
 ## Engine messages
