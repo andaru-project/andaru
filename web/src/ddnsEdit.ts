@@ -1,4 +1,5 @@
 import { fieldErrors } from './api';
+import { t } from './i18n';
 import { newRowKey } from './dhcpEdit';
 import { newSecretName } from './secrets';
 import { isIpv6Uplink } from './trafficFlow';
@@ -8,13 +9,13 @@ import { ipv4Network, isUpnpExternal } from './upnpEdit';
 type Links = Pick<SavedLink, 'id' | 'kind'>[];
 
 export const ddnsProviders: Array<{ value: DdnsProvider; label: string }> = [
-  { value: 'cloudflare', label: 'Cloudflare' },
-  { value: 'hetzner', label: 'Hetzner DNS' },
-  { value: 'digitalocean', label: 'DigitalOcean' },
-  { value: 'porkbun', label: 'Porkbun' },
-  { value: 'duckdns', label: 'DuckDNS' },
-  { value: 'rfc2136', label: 'RFC 2136 (DNS UPDATE)' },
-  { value: 'custom', label: 'Custom' },
+  { value: 'cloudflare', label: t('ddns.provider.cloudflare') },
+  { value: 'hetzner', label: t('ddns.provider.hetzner') },
+  { value: 'digitalocean', label: t('ddns.provider.digitalocean') },
+  { value: 'porkbun', label: t('ddns.provider.porkbun') },
+  { value: 'duckdns', label: t('ddns.provider.duckdns') },
+  { value: 'rfc2136', label: t('ddns.provider.rfc2136') },
+  { value: 'custom', label: t('ddns.provider.custom') },
 ];
 
 export const ddnsProviderLabel = (provider: string) => ddnsProviders.find((p) => p.value === provider)?.label ?? provider;
@@ -25,7 +26,8 @@ const fixedSecrets: Record<Exclude<DdnsProvider, 'custom'>, string[]> = {
 };
 
 export const ddnsSecretLabels: Record<string, string> = {
-  apiToken: 'API token', apiKey: 'API key', secretKey: 'Secret API key', token: 'Token', tsigKey: 'TSIG key', password: 'Password',
+  apiToken: t('ddns.secret.apiToken'), apiKey: t('ddns.secret.apiKey'), secretKey: t('ddns.secret.secretKey'), token: t('ddns.secret.token'),
+  tsigKey: t('ddns.secret.tsigKey'), password: t('ddns.secret.password'),
 };
 
 // A check service: a named preset (ipify, the default, and icanhazip over https; dyndns and noip over plain http), or
@@ -254,40 +256,40 @@ const integer = (s: string, min: number, max: number) => /^\d+$/.test(s.trim()) 
 // checkDdns catches what the browser can before the engine judges the rest.
 export function checkDdns(d: DdnsDraft, saved?: DdnsEntry): Map<string, string> {
   const found = new Map<string, string>();
-  if (!d.name.trim()) found.set('name', 'Enter a name.');
-  if (!d.hostname.trim()) found.set('hostname', 'Enter the host name to update.');
-  if (!d.ipv4.publish && !d.ipv6.publish) found.set('ipv4/publish', 'Publish IPv4, IPv6 or both.');
+  if (!d.name.trim()) found.set('name', t('ddns.check.name'));
+  if (!d.hostname.trim()) found.set('hostname', t('ddns.check.hostname'));
+  if (!d.ipv4.publish && !d.ipv6.publish) found.set('ipv4/publish', t('ddns.check.publish'));
   for (const family of ['ipv4', 'ipv6'] as const) {
     const f = d[family];
     if (!f.publish) continue;
-    if (!f.segment) found.set(`${family}/segment`, 'Choose a segment.');
-    if (f.source === 'check' && f.check === 'url' && !f.checkUrl.trim()) found.set(`${family}/service`, 'Enter the service URL.');
-    if (f.source === 'host' && !f.interfaceId.trim()) found.set(`${family}/interfaceId`, 'Enter the host\'s interface ID.');
+    if (!f.segment) found.set(`${family}/segment`, t('ddns.check.segment'));
+    if (f.source === 'check' && f.check === 'url' && !f.checkUrl.trim()) found.set(`${family}/service`, t('ddns.check.service'));
+    if (f.source === 'host' && !f.interfaceId.trim()) found.set(`${family}/interfaceId`, t('ddns.check.interfaceId'));
   }
-  if (d.forceAfter.trim() && !integer(d.forceAfter, 1, 90)) found.set('forceAfter', 'Enter 1 to 90 days.');
+  if (d.forceAfter.trim() && !integer(d.forceAfter, 1, 90)) found.set('forceAfter', t('ddns.check.forceAfter'));
   const ttlMin = ddnsTtlMin[d.provider];
   if (ttlMin !== undefined && d.ttl.trim() && !integer(d.ttl, ttlMin, 86400) && !(d.provider === 'cloudflare' && d.ttl.trim() === '1')) {
-    found.set('settings/ttl', `Enter ${ttlMin} to 86400 seconds.`);
+    found.set('settings/ttl', t('ddns.check.ttl', { min: ttlMin }));
   }
   if (d.provider === 'rfc2136') {
-    if (!d.server.trim()) found.set('settings/server', 'Enter the DNS server.');
-    if (!d.zone.trim()) found.set('settings/zone', 'Enter the zone.');
-    if (!d.keyName.trim()) found.set('settings/keyName', 'Enter the TSIG key name.');
-    if (d.port.trim() && !integer(d.port, 1, 65535)) found.set('settings/port', 'Enter a port from 1 to 65535.');
+    if (!d.server.trim()) found.set('settings/server', t('ddns.check.server'));
+    if (!d.zone.trim()) found.set('settings/zone', t('ddns.check.zone'));
+    if (!d.keyName.trim()) found.set('settings/keyName', t('ddns.check.keyName'));
+    if (d.port.trim() && !integer(d.port, 1, 65535)) found.set('settings/port', t('ddns.check.port'));
   }
   if (d.provider === 'custom') {
-    if (!d.url.trim()) found.set('settings/url', 'Enter the update URL.');
-    if (d.successMode !== 'any' && !d.success) found.set('settings/success', 'Enter the text to match.');
+    if (!d.url.trim()) found.set('settings/url', t('ddns.check.url'));
+    if (d.successMode !== 'any' && !d.success) found.set('settings/success', t('ddns.check.success'));
     const seen = new Set<string>();
     d.headers.forEach((h, i) => {
       const name = h.name.trim().toLowerCase();
-      if (name && seen.has(name)) found.set(`headers/${i}`, 'Each header name once.');
+      if (name && seen.has(name)) found.set(`headers/${i}`, t('ddns.check.headers'));
       seen.add(name);
     });
   }
   const stored = storedSecrets(d, saved);
   for (const name of ddnsSecretNames(d)) {
-    if (!own(d.secrets, name)?.trim() && !own(stored, name)) found.set(`secrets/${name}`, 'Enter this secret.');
+    if (!own(d.secrets, name)?.trim() && !own(stored, name)) found.set(`secrets/${name}`, t('ddns.check.secret'));
   }
   return found;
 }

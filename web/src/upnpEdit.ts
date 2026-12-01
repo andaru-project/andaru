@@ -1,4 +1,5 @@
 import { fieldErrors } from './api';
+import { t } from './i18n';
 import { newRowKey } from './dhcpEdit';
 import { isIpv6Uplink } from './trafficFlow';
 import type { SavedLink, Segment, UpnpRule, UpnpService } from './types';
@@ -113,16 +114,16 @@ const integer = (s: string, min: number, max: number) => /^\d+$/.test(s.trim()) 
 // checkUpnp catches what the browser can before the engine judges the rest.
 export function checkUpnp(draft: UpnpDraft): Map<string, string> {
   const found = new Map<string, string>();
-  if (!draft.externalSegment) found.set('externalSegment', 'Choose the uplink clients open ports on.');
-  if (draft.enabled && draft.listenSegments.length === 0) found.set('listenSegments', 'Choose at least one LAN segment to listen on.');
-  if (draft.enabled && !draft.upnp && !draft.natpmp) found.set('upnp', 'Turn on UPnP IGD, NAT-PMP/PCP or both.');
-  if (draft.addressMode === 'override' && !draft.externalAddress.trim()) found.set('externalAddress', 'Enter the public IPv4 address.');
+  if (!draft.externalSegment) found.set('externalSegment', t('upnp.check.externalSegment'));
+  if (draft.enabled && draft.listenSegments.length === 0) found.set('listenSegments', t('upnp.check.listenSegments'));
+  if (draft.enabled && !draft.upnp && !draft.natpmp) found.set('upnp', t('upnp.check.protocols'));
+  if (draft.addressMode === 'override' && !draft.externalAddress.trim()) found.set('externalAddress', t('upnp.check.externalAddress'));
   for (const field of ['downloadKbps', 'uploadKbps'] as const) {
-    if (draft[field].trim() && !integer(draft[field], 1, 100_000_000)) found.set(field, 'Enter a whole number of kbit/s.');
+    if (draft[field].trim() && !integer(draft[field], 1, 100_000_000)) found.set(field, t('upnp.check.kbps'));
   }
   draft.acl.forEach((rule, i) => {
-    if (!rule.address.trim()) found.set(`acl/${i}/address`, 'Enter an IPv4 network.');
-    if (!rule.ports.trim()) found.set(`acl/${i}/ports`, 'Enter a port or a range.');
+    if (!rule.address.trim()) found.set(`acl/${i}/address`, t('upnp.check.address'));
+    if (!rule.ports.trim()) found.set(`acl/${i}/ports`, t('upnp.check.ports'));
   });
   return found;
 }

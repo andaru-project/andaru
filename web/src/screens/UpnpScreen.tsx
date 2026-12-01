@@ -4,7 +4,8 @@ import {
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError, apiErrorMessage, saveFailure } from '../api';
-import { bytes, plural } from '../format';
+import { bytes } from '../format';
+import { t } from '../i18n';
 import type { LeaseView, SavedObject, Segment, Session, Snapshot, UpnpService, UpnpStatus } from '../types';
 import {
   checkUpnp, isUpnpExternal, isUpnpListener, newUpnpRule, upnpDraftOf, upnpErrors, upnpPayload, type UpnpAddressMode, type UpnpDraft, type UpnpRuleDraft,
@@ -22,6 +23,8 @@ interface UpnpScreenProps {
 
 const mono = { input: 'mono-input' };
 const statusPollMilliseconds = 15_000;
+// Example values, typed as is in any language.
+const examples = { publicAddress: '203.0.113.10', network: '192.168.1.0/24', ports: '1024-65535' };
 
 export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenProps) {
   const connected = useConnected();
@@ -97,8 +100,8 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
 
   if (!resource.data) {
     return resource.error
-      ? <Alert color="red" role="alert" title="UPnP request failed"><Stack gap="xs"><Text size="sm">{resource.error}</Text><Group><Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>Reload</Button></Group></Stack></Alert>
-      : <Loader aria-label="Loading UPnP" />;
+      ? <Alert color="red" role="alert" title={t('upnp.requestFailed')}><Stack gap="xs"><Text size="sm">{resource.error}</Text><Group><Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>{t('common.reload')}</Button></Group></Stack></Alert>
+      : <Loader aria-label={t('upnp.loading')} />;
   }
 
   const { snapshot } = resource.data;
@@ -169,7 +172,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
       const fields = upnpErrors(error);
       setErrors(fields);
       if (fields.size > 0) setErrorFocusTick((n) => n + 1);
-      setFailure(saveFailure(error, fields, 'UPnP service'));
+      setFailure(saveFailure(error, fields, t('upnp.what')));
     } finally {
       if (mounted.current) setBusy(false);
     }
@@ -185,7 +188,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
     try {
       await api.clearUpnpMappings();
       if (!mounted.current) return;
-      setClearMessage({ color: 'green', text: 'Every mapping was cleared. Clients that still need theirs will ask again.' });
+      setClearMessage({ color: 'green', text: t('upnp.clear.done') });
       void statusResource.reload();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
@@ -208,59 +211,56 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
       <Group justify="space-between" align="flex-end" wrap="wrap" gap="sm">
         <div>
           <Group gap="xs" align="center">
-            <Title order={2}>UPnP &amp; NAT-PMP</Title>
-            {current?.value.enabled ? <Badge variant="dot" color="green">Enabled</Badge>
-              : current ? <Badge variant="dot" color="gray">Disabled</Badge>
-                : configuring ? <Badge variant="dot" color="blue">Configuring</Badge>
-                  : <Badge variant="dot" color="gray">Off</Badge>}
+            <Title order={2}>{t('upnp.title')}</Title>
+            {current?.value.enabled ? <Badge variant="dot" color="green">{t('upnp.state.enabled')}</Badge>
+              : current ? <Badge variant="dot" color="gray">{t('upnp.state.disabled')}</Badge>
+                : configuring ? <Badge variant="dot" color="blue">{t('upnp.state.configuring')}</Badge>
+                  : <Badge variant="dot" color="gray">{t('upnp.state.off')}</Badge>}
           </Group>
-          <Text c="dimmed">Let LAN clients open their own IPv4 port forwards on one uplink, within the access rules below.</Text>
+          <Text c="dimmed">{t('upnp.intro')}</Text>
         </div>
-        <Button size="xs" variant="default" loading={resource.loading} onClick={() => { void resource.reload(); void statusResource.reload(); }}>Refresh</Button>
+        <Button size="xs" variant="default" loading={resource.loading} onClick={() => { void resource.reload(); void statusResource.reload(); }}>{t('common.refresh')}</Button>
       </Group>
 
-      {resource.error && connected && <Alert color="red" role="alert" title="UPnP request failed">{resource.error}</Alert>}
+      {resource.error && connected && <Alert color="red" role="alert" title={t('upnp.requestFailed')}>{resource.error}</Alert>}
       {remoteChanged && (
-        <Alert color="yellow" role="status" title="Saved UPnP settings changed elsewhere">
-          {current ? 'A newer saved version exists while you have unsaved edits. Click Reset to load it.'
-            : 'The saved service was deleted while you have unsaved edits. Click Cancel to discard them.'}
+        <Alert color="yellow" role="status" title={t('upnp.remote.title')}>
+          {current ? t('upnp.remote.newer') : t('upnp.remote.deleted')}
         </Alert>
       )}
 
       {!showForm ? (
         <Paper component="section" withBorder p="md" aria-labelledby="upnp-off">
           <Stack gap="sm" align="flex-start">
-            <Title order={3} size="h5" id="upnp-off">UPnP and NAT-PMP are off</Title>
-            <Text size="sm" c="dimmed">
-              Games, consoles and peer-to-peer applications ask the firewall to forward ports to them. Only the clients and ports you allow get a mapping.
-            </Text>
-            {canWrite && <Button onClick={() => { setConfiguring(true); setDraft(upnpDraftOf(null, segments, links)); setBaseVersion(serverVersion); setDirty(true); }}>Set up UPnP &amp; NAT-PMP</Button>}
+            <Title order={3} size="h5" id="upnp-off">{t('upnp.off.title')}</Title>
+            <Text size="sm" c="dimmed">{t('upnp.off.description')}</Text>
+            {canWrite && <Button onClick={() => { setConfiguring(true); setDraft(upnpDraftOf(null, segments, links)); setBaseVersion(serverVersion); setDirty(true); }}>{t('upnp.off.setUp')}</Button>}
           </Stack>
         </Paper>
       ) : (
         <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate>
           <Stack>
-            {!current && <Text size="sm" c="dimmed">Saving adds the service to the draft configuration. Nothing changes until applied.</Text>}
-            {failure && <Alert ref={failureRef} color="red" role="alert" title="The UPnP service was not saved">{failure}</Alert>}
+            {!current && <Text size="sm" c="dimmed">{t('upnp.draftNote')}</Text>}
+            {failure && <Alert ref={failureRef} color="red" role="alert" title={t('upnp.saveFailed')}>{failure}</Alert>}
             {noManagement && active.enabled && (
-              <Alert color="yellow" role="status" title="A management segment is required">
-                UPnP and NAT-PMP need the packet filter, which runs once a management segment is set.
+              <Alert color="yellow" role="status" title={t('upnp.management.title')}>
+                {t('upnp.management.body')}
               </Alert>
             )}
             <Fieldset variant="unstyled" disabled={!canWrite || busy}>
               <Stack>
                 <Paper component="section" withBorder p="md" aria-labelledby="upnp-service">
                   <Stack gap="sm">
-                    <Title order={3} size="h5" id="upnp-service">Service</Title>
-                    <Switch label="Enable UPnP & NAT-PMP" checked={active.enabled} onChange={(e) => patch({ enabled: e.currentTarget.checked })} />
+                    <Title order={3} size="h5" id="upnp-service">{t('upnp.service.title')}</Title>
+                    <Switch label={t('upnp.service.enable')} checked={active.enabled} onChange={(e) => patch({ enabled: e.currentTarget.checked })} />
                     <Group gap="lg" wrap="wrap">
-                      <Switch label="UPnP IGD" description="SSDP discovery and port mapping (Windows, consoles, most games)" checked={active.upnp} onChange={(e) => patch({ upnp: e.currentTarget.checked })} />
-                      <Switch label="NAT-PMP and PCP" description="Apple devices and many BitTorrent clients" checked={active.natpmp} onChange={(e) => patch({ natpmp: e.currentTarget.checked })} />
+                      <Switch label={t('upnp.service.igd')} description={t('upnp.service.igdHelp')} checked={active.upnp} onChange={(e) => patch({ upnp: e.currentTarget.checked })} />
+                      <Switch label={t('upnp.service.natpmp')} description={t('upnp.service.natpmpHelp')} checked={active.natpmp} onChange={(e) => patch({ natpmp: e.currentTarget.checked })} />
                     </Group>
                     {errors.get('upnp') && <Text size="xs" className="error-text" role="alert">{errors.get('upnp')}</Text>}
                     <Switch
-                      label="Secure mode"
-                      description="A client may map ports only to its own address. Turn off only if clients map ports for other hosts."
+                      label={t('upnp.service.secure')}
+                      description={t('upnp.service.secureHelp')}
                       checked={active.secureMode}
                       onChange={(e) => patch({ secureMode: e.currentTarget.checked })}
                     />
@@ -269,11 +269,11 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
 
                 <Paper component="section" withBorder p="md" aria-labelledby="upnp-interfaces">
                   <Stack gap="sm">
-                    <Title order={3} size="h5" id="upnp-interfaces">Interfaces</Title>
+                    <Title order={3} size="h5" id="upnp-interfaces">{t('upnp.interfaces.title')}</Title>
                     <Select
-                      label="External uplink"
-                      description="Ports are opened on this uplink. Only IPv4 uplinks (static gateway, DHCP or PPPoE) are listed."
-                      placeholder={externals.length === 0 ? 'No IPv4 uplink' : 'Choose an uplink'}
+                      label={t('upnp.interfaces.external')}
+                      description={t('upnp.interfaces.externalHelp')}
+                      placeholder={externals.length === 0 ? t('upnp.interfaces.noUplink') : t('upnp.interfaces.chooseUplink')}
                       data={externals.map((s) => ({ value: s.id, label: segmentLabel(s) }))}
                       value={active.externalSegment || null}
                       error={errors.get('externalSegment')}
@@ -281,15 +281,15 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
                       allowDeselect={false}
                     />
                     <Checkbox.Group
-                      label="Listen on"
-                      description="LAN segments whose clients may ask. Each needs a static IPv4 address; uplinks are never offered."
+                      label={t('upnp.interfaces.listen')}
+                      description={t('upnp.interfaces.listenHelp')}
                       value={active.listenSegments}
                       onChange={(listenSegments) => patch({ listenSegments })}
                       error={errors.get('listenSegments')}
                     >
                       <Stack gap="xs" mt="xs">
                         {listeners.length === 0 && (
-                          <Text size="sm" c="dimmed">No LAN segment has a static IPv4 address. Configure one on <Anchor component={Link} to="/network/interfaces">Interfaces</Anchor>.</Text>
+                          <Text size="sm" c="dimmed">{t('upnp.interfaces.noListener.before')}<Anchor component={Link} to="/network/interfaces">{t('upnp.interfaces.title')}</Anchor>{t('upnp.interfaces.noListener.after')}</Text>
                         )}
                         {listeners.map((s) => (
                           <Checkbox
@@ -312,28 +312,26 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
 
                 <Paper component="section" withBorder p="md" aria-labelledby="upnp-external">
                   <Stack gap="sm">
-                    <Title order={3} size="h5" id="upnp-external">External address and bandwidth</Title>
+                    <Title order={3} size="h5" id="upnp-external">{t('upnp.external.title')}</Title>
                     <SegmentedControl
-                      aria-label="External address"
+                      aria-label={t('upnp.external.address')}
                       value={active.addressMode}
                       onChange={(value) => patch({ addressMode: value as UpnpAddressMode })}
                       data={[
-                        { value: 'interface', label: "Uplink's own" },
-                        { value: 'override', label: 'Override' },
+                        { value: 'interface', label: t('upnp.external.interface') },
+                        { value: 'override', label: t('upnp.external.override') },
                       ]}
                     />
-                    <Text size="xs" c="dimmed">
-                      miniupnpd maps no port while the uplink holds a private address. Behind another router, give the public address.
-                    </Text>
+                    <Text size="xs" c="dimmed">{t('upnp.external.help')}</Text>
                     {errors.get('externalAddress') && active.addressMode !== 'override' && <Text size="xs" className="error-text" role="alert">{errors.get('externalAddress')}</Text>}
                     {active.addressMode === 'override' && (
-                      <TextInput label="Public IPv4 address" classNames={mono} placeholder="203.0.113.10" value={active.externalAddress}
+                      <TextInput label={t('upnp.external.public')} classNames={mono} placeholder={examples.publicAddress} value={active.externalAddress}
                         error={errors.get('externalAddress')} onChange={(e) => patch({ externalAddress: e.currentTarget.value })} />
                     )}
                     <Group align="flex-start" wrap="wrap">
-                      <TextInput className="grow" label="Download (kbit/s)" description="Reported to clients; shapes nothing" classNames={mono} inputMode="numeric"
+                      <TextInput className="grow" label={t('upnp.external.download')} description={t('upnp.external.bandwidthHelp')} classNames={mono} inputMode="numeric"
                         value={active.downloadKbps} error={errors.get('downloadKbps')} onChange={(e) => patch({ downloadKbps: e.currentTarget.value })} />
-                      <TextInput className="grow" label="Upload (kbit/s)" description="Reported to clients; shapes nothing" classNames={mono} inputMode="numeric"
+                      <TextInput className="grow" label={t('upnp.external.upload')} description={t('upnp.external.bandwidthHelp')} classNames={mono} inputMode="numeric"
                         value={active.uploadKbps} error={errors.get('uploadKbps')} onChange={(e) => patch({ uploadKbps: e.currentTarget.value })} />
                     </Group>
                   </Stack>
@@ -343,38 +341,38 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
                   <Stack gap="sm">
                     <Group justify="space-between" align="flex-end" wrap="wrap">
                       <div>
-                        <Title order={3} size="h5" id="upnp-acl">Access rules</Title>
-                        <Text size="xs" c="dimmed">First match wins; anything no rule allows is denied. Allowed mappings use external ports 1024-65535 only.</Text>
+                        <Title order={3} size="h5" id="upnp-acl">{t('upnp.acl.title')}</Title>
+                        <Text size="xs" c="dimmed">{t('upnp.acl.help')}</Text>
                       </div>
                       {canWrite && (
                         <Button size="compact-xs" variant="light" disabled={active.acl.length >= 64}
                           onClick={() => patch({ acl: [...active.acl, newUpnpRule()] })}>
-                          Add rule
+                          {t('upnp.acl.add')}
                         </Button>
                       )}
                     </Group>
                     {errors.get('acl') && <Text size="xs" className="error-text" role="alert">{errors.get('acl')}</Text>}
-                    {active.acl.length === 0 && <Text size="sm" c="dimmed">No rules: every request is denied.</Text>}
+                    {active.acl.length === 0 && <Text size="sm" c="dimmed">{t('upnp.acl.empty')}</Text>}
                     {active.acl.map((rule, i) => (
                       <Group key={rule.key} align="flex-start" gap="xs" wrap="wrap" className="dhcp-repeat-row">
-                        <SegmentedControl size="xs" mt={24} aria-label={`Rule ${i + 1} action`} value={rule.action}
+                        <SegmentedControl size="xs" mt={24} aria-label={t('upnp.acl.ruleAction', { number: i + 1 })} value={rule.action}
                           onChange={(value) => patchRule(i, { action: value as 'allow' | 'deny' })}
-                          data={[{ value: 'allow', label: 'Allow' }, { value: 'deny', label: 'Deny' }]} />
-                        <TextInput className="grow" classNames={mono} label="Internal network" aria-label={`Rule ${i + 1} internal network`}
-                          placeholder="192.168.1.0/24" value={rule.address} error={errors.get(`acl/${i}/address`)}
+                          data={[{ value: 'allow', label: t('upnp.acl.allow') }, { value: 'deny', label: t('upnp.acl.deny') }]} />
+                        <TextInput className="grow" classNames={mono} label={t('upnp.acl.network')} aria-label={t('upnp.acl.ruleNetwork', { number: i + 1 })}
+                          placeholder={examples.network} value={rule.address} error={errors.get(`acl/${i}/address`)}
                           onChange={(e) => patchRule(i, { address: e.currentTarget.value })} />
-                        <TextInput classNames={mono} label="Internal ports" aria-label={`Rule ${i + 1} internal ports`}
-                          placeholder="1024-65535" value={rule.ports} error={errors.get(`acl/${i}/ports`)}
+                        <TextInput classNames={mono} label={t('upnp.acl.ports')} aria-label={t('upnp.acl.rulePorts', { number: i + 1 })}
+                          placeholder={examples.ports} value={rule.ports} error={errors.get(`acl/${i}/ports`)}
                           onChange={(e) => patchRule(i, { ports: e.currentTarget.value })} />
-                        <TextInput className="grow" label="Description" placeholder="Optional" aria-label={`Rule ${i + 1} description`}
+                        <TextInput className="grow" label={t('upnp.acl.description')} placeholder={t('upnp.acl.optional')} aria-label={t('upnp.acl.ruleDescription', { number: i + 1 })}
                           value={rule.description ?? ''} error={errors.get(`acl/${i}/description`)}
                           onChange={(e) => patchRule(i, { description: e.currentTarget.value })} />
                         {canWrite && (
                           <Group gap={4} mt={28}>
-                            <Button size="compact-xs" variant="subtle" aria-label={`Move rule ${i + 1} up`} disabled={i === 0} onClick={() => moveRule(i, -1)}>Up</Button>
-                            <Button size="compact-xs" variant="subtle" aria-label={`Move rule ${i + 1} down`} disabled={i === active.acl.length - 1} onClick={() => moveRule(i, 1)}>Down</Button>
-                            <Button size="compact-xs" variant="subtle" color="red" aria-label={`Remove rule ${i + 1}`}
-                              onClick={() => reorderRules(active.acl.filter((_, j) => j !== i))}>Remove</Button>
+                            <Button size="compact-xs" variant="subtle" aria-label={t('upnp.acl.moveUp', { number: i + 1 })} disabled={i === 0} onClick={() => moveRule(i, -1)}>{t('upnp.acl.up')}</Button>
+                            <Button size="compact-xs" variant="subtle" aria-label={t('upnp.acl.moveDown', { number: i + 1 })} disabled={i === active.acl.length - 1} onClick={() => moveRule(i, 1)}>{t('upnp.acl.down')}</Button>
+                            <Button size="compact-xs" variant="subtle" color="red" aria-label={t('upnp.acl.remove', { number: i + 1 })}
+                              onClick={() => reorderRules(active.acl.filter((_, j) => j !== i))}>{t('common.remove')}</Button>
                           </Group>
                         )}
                       </Group>
@@ -385,8 +383,8 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
             </Fieldset>
             {canWrite && (
               <Group justify="flex-end" gap="xs">
-                {(dirty || !current) && <Button variant="default" disabled={busy} onClick={reset}>{current ? 'Reset' : 'Cancel'}</Button>}
-                <Button type="submit" loading={busy} disabled={Boolean(current) && !dirty}>Save</Button>
+                {(dirty || !current) && <Button variant="default" disabled={busy} onClick={reset}>{current ? t('common.reset') : t('common.cancel')}</Button>}
+                <Button type="submit" loading={busy} disabled={Boolean(current) && !dirty}>{t('common.save')}</Button>
               </Group>
             )}
           </Stack>
@@ -398,63 +396,63 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
           <Stack gap="sm">
             <Group justify="space-between" align="center" wrap="wrap">
               <Group gap="xs">
-                <Title order={3} size="h5" id="upnp-mappings">Active mappings</Title>
+                <Title order={3} size="h5" id="upnp-mappings">{t('upnp.mappings.title')}</Title>
                 {status && (status.serviceActive
-                  ? <Badge size="sm" variant="light" color="green">Running</Badge>
+                  ? <Badge size="sm" variant="light" color="green">{t('upnp.mappings.running')}</Badge>
                   : status.waiting
-                    ? <Badge size="sm" variant="light" color="yellow">Waiting</Badge>
-                    : <Badge size="sm" variant="light" color="gray">Stopped</Badge>)}
+                    ? <Badge size="sm" variant="light" color="yellow">{t('upnp.mappings.waiting')}</Badge>
+                    : <Badge size="sm" variant="light" color="gray">{t('upnp.mappings.stopped')}</Badge>)}
               </Group>
               {canClear && status?.serviceActive && (
                 <Group gap="xs">
                   {confirmClear && (
                     <Button ref={keepRef} size="xs" variant="default" disabled={clearing} onClick={() => { restoreClearFocus.current = true; setConfirmClear(false); }}>
-                      Keep mappings
+                      {t('upnp.clear.keep')}
                     </Button>
                   )}
                   <Button ref={clearRef} size="xs" color="red" variant={confirmClear ? 'filled' : 'light'} loading={clearing} onClick={() => void clearMappings()}>
-                    {confirmClear ? 'Clear every mapping' : 'Clear all mappings…'}
+                    {confirmClear ? t('upnp.clear.confirm') : t('upnp.clear.ask')}
                   </Button>
                 </Group>
               )}
             </Group>
-            {confirmClear && <Text size="sm" role="alert">miniupnpd restarts and drops every mapping. A single mapping cannot be removed on its own; clients that still need theirs ask again.</Text>}
+            {confirmClear && <Text size="sm" role="alert">{t('upnp.clear.warning')}</Text>}
             {clearMessage && <Alert color={clearMessage.color} role={clearMessage.color === 'red' ? 'alert' : 'status'} withCloseButton onClose={() => setClearMessage(null)}>{clearMessage.text}</Alert>}
-            {statusResource.error && (connected || !status) && <Alert color="red" role="alert" title="Mappings unavailable">{statusResource.error}</Alert>}
+            {statusResource.error && (connected || !status) && <Alert color="red" role="alert" title={t('upnp.mappings.unavailable')}>{statusResource.error}</Alert>}
             {!status ? (
-              !statusResource.error && <Loader size="sm" aria-label="Loading mappings" />
+              !statusResource.error && <Loader size="sm" aria-label={t('upnp.mappings.loading')} />
             ) : !status.serviceActive && status.waiting ? (
-              <Alert color="yellow" role="status" title="Waiting for listen addresses">
-                {status.waiting}. miniupnpd starts once each listen segment has its configured addresses.
+              <Alert color="yellow" role="status" title={t('upnp.mappings.waitingTitle')}>
+                {t('upnp.mappings.waitingBody', { reason: status.waiting })}
               </Alert>
             ) : !status.serviceActive ? (
-              <Text size="sm" c="dimmed">miniupnpd is not running. It starts once an enabled UPnP service is applied.</Text>
+              <Text size="sm" c="dimmed">{t('upnp.mappings.notRunning')}</Text>
             ) : status.mappings.length === 0 ? (
-              <Text size="sm" c="dimmed">No client holds a mapping.</Text>
+              <Text size="sm" c="dimmed">{t('upnp.mappings.empty')}</Text>
             ) : (
-              <Table className="data-table" striped aria-label="Active mappings">
+              <Table className="data-table" striped aria-label={t('upnp.mappings.title')}>
                 <Table.Thead>
                   <Table.Tr>
-                    <Table.Th>Protocol</Table.Th>
-                    <Table.Th>External port</Table.Th>
-                    <Table.Th>Client</Table.Th>
-                    <Table.Th>Internal port</Table.Th>
-                    <Table.Th>Description</Table.Th>
-                    <Table.Th>Traffic</Table.Th>
+                    <Table.Th>{t('upnp.mappings.protocol')}</Table.Th>
+                    <Table.Th>{t('upnp.mappings.externalPort')}</Table.Th>
+                    <Table.Th>{t('upnp.mappings.client')}</Table.Th>
+                    <Table.Th>{t('upnp.mappings.internalPort')}</Table.Th>
+                    <Table.Th>{t('upnp.mappings.description')}</Table.Th>
+                    <Table.Th>{t('upnp.mappings.traffic')}</Table.Th>
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
                   {status.mappings.map((m) => (
                     <Table.Tr key={`${m.protocol}/${m.externalPort}`}>
-                      <Table.Td data-label="Protocol">{m.protocol.toUpperCase()}</Table.Td>
-                      <Table.Td data-label="External port" className="tabular">{m.externalPort}</Table.Td>
-                      <Table.Td data-label="Client">
+                      <Table.Td data-label={t('upnp.mappings.protocol')}>{m.protocol.toUpperCase()}</Table.Td>
+                      <Table.Td data-label={t('upnp.mappings.externalPort')} className="tabular">{m.externalPort}</Table.Td>
+                      <Table.Td data-label={t('upnp.mappings.client')}>
                         <Text size="sm" ff="monospace">{m.internalAddress}</Text>
                         {hostnames.get(m.internalAddress) && <Text size="xs" c="dimmed">{hostnames.get(m.internalAddress)}</Text>}
                       </Table.Td>
-                      <Table.Td data-label="Internal port" className="tabular">{m.internalPort}</Table.Td>
-                      <Table.Td data-label="Description">{m.description || <Text span size="sm" c="dimmed">None</Text>}</Table.Td>
-                      <Table.Td data-label="Traffic" className="tabular">{`${plural(m.packets, 'packet')}, ${bytes(m.bytes)}`}</Table.Td>
+                      <Table.Td data-label={t('upnp.mappings.internalPort')} className="tabular">{m.internalPort}</Table.Td>
+                      <Table.Td data-label={t('upnp.mappings.description')}>{m.description || <Text span size="sm" c="dimmed">{t('upnp.mappings.none')}</Text>}</Table.Td>
+                      <Table.Td data-label={t('upnp.mappings.traffic')} className="tabular">{t('upnp.mappings.trafficValue', { count: m.packets, bytes: bytes(m.bytes) })}</Table.Td>
                     </Table.Tr>
                   ))}
                 </Table.Tbody>

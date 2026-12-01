@@ -23,7 +23,8 @@ import {
 import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
 import { triggerDownload } from '../download';
-import { bytes, plural } from '../format';
+import { bytes } from '../format';
+import { t } from '../i18n';
 import type {
   OpenVPNCipher,
   OpenVPNClientOverride,
@@ -68,6 +69,9 @@ const fieldPattern =
   /^\/?(name|description|role|ifname|zone|protocol|port|dco|caId|certId|tlsCryptKeyId|dataCiphers|allowListenPort|allowListenSegments|tunnelNetwork4|tunnelNetwork6|pushRoutes|pushDns|redirectGateway|clientOverrides\/\d+\/(?:commonName|staticIp4|remoteSubnets)|clientOverrides|remoteHost|uplinkNat|pullRoutes|username|passwordRef)(?:\/|$)/;
 const ciphers: OpenVPNCipher[] = ['AES-256-GCM', 'AES-128-GCM', 'CHACHA20-POLY1305'];
 const defaultCiphers: OpenVPNCipher[] = ['AES-256-GCM', 'CHACHA20-POLY1305'];
+const protocols: OpenVPNProtocol[] = ['udp', 'tcp'];
+// An address, written the same in any language.
+const ipv6Example = 'fd00:8::/64';
 
 function parseList(raw: string): string[] {
   return raw
@@ -100,16 +104,16 @@ function buildSecretWrite(typed: string, existing: SecretView | undefined): Secr
 }
 
 function stateBadge(item: OpenVPNStatusItem | undefined, loaded: boolean, loading: boolean): { color: string; label: string } {
-  if (!loaded) return loading ? { color: 'gray', label: 'Loading…' } : { color: 'orange', label: 'Status unavailable' };
-  if (!item?.applied) return { color: 'yellow', label: 'Not applied' };
+  if (!loaded) return loading ? { color: 'gray', label: t('common.loading') } : { color: 'orange', label: t('openvpn.state.unavailable') };
+  if (!item?.applied) return { color: 'yellow', label: t('openvpn.state.notApplied') };
   // A client is activating until it connects: its connection state says why it has not yet.
   // Without a state the daemon did not answer: it is restarting after a failure, not connecting.
   const connecting = item.role === 'client' && item.activeState === 'activating' && Boolean(item.state);
-  if (item.activeState !== 'active' && !connecting) return { color: item.activeState === 'failed' ? 'red' : 'gray', label: `Service ${item.activeState}` };
+  if (item.activeState !== 'active' && !connecting) return { color: item.activeState === 'failed' ? 'red' : 'gray', label: t('openvpn.state.service', { state: item.activeState }) };
   if (item.role === 'client') {
-    return item.state === 'CONNECTED' ? { color: 'green', label: 'Connected' } : { color: 'blue', label: item.state ? item.state.toLowerCase().replaceAll('_', ' ') : 'Connecting' };
+    return item.state === 'CONNECTED' ? { color: 'green', label: t('openvpn.state.connected') } : { color: 'blue', label: item.state ? item.state.toLowerCase().replaceAll('_', ' ') : t('openvpn.state.connecting') };
   }
-  return { color: 'green', label: `${plural(item.clients.length, 'client')} connected` };
+  return { color: 'green', label: t('openvpn.state.clients', { count: item.clients.length }) };
 }
 
 function ClientsTable({
@@ -125,41 +129,41 @@ function ClientsTable({
 }) {
   const timeZone = useTimeZone();
   if (item.clients.length === 0) {
-    return <Text size="xs" c="dimmed">No clients connected.</Text>;
+    return <Text size="xs" c="dimmed">{t('openvpn.clients.none')}</Text>;
   }
   return (
     <ScrollArea>
       <Table className="data-table" striped withTableBorder fz="xs">
         <Table.Thead>
           <Table.Tr>
-            <Table.Th>Common name</Table.Th>
-            <Table.Th>Real address</Table.Th>
-            <Table.Th>Tunnel address</Table.Th>
-            <Table.Th>Received / sent</Table.Th>
-            <Table.Th>Since</Table.Th>
-            {canControl && <Table.Th aria-label="Actions" />}
+            <Table.Th>{t('openvpn.clients.commonName')}</Table.Th>
+            <Table.Th>{t('openvpn.clients.realAddress')}</Table.Th>
+            <Table.Th>{t('openvpn.clients.tunnelAddress')}</Table.Th>
+            <Table.Th>{t('openvpn.clients.traffic')}</Table.Th>
+            <Table.Th>{t('openvpn.clients.since')}</Table.Th>
+            {canControl && <Table.Th aria-label={t('common.actions')} />}
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
           {item.clients.map((client) => (
             <Table.Tr key={client.cid}>
-              <Table.Td data-label="Common name">{client.commonName}</Table.Td>
-              <Table.Td data-label="Real address" ff="monospace">{client.realAddress}</Table.Td>
-              <Table.Td data-label="Tunnel address" ff="monospace">{[client.virtualAddress, client.virtualAddress6].filter(Boolean).join(', ') || '—'}</Table.Td>
-              <Table.Td data-label="Received / sent" className="tabular">{bytes(client.bytesReceived)} / {bytes(client.bytesSent)}</Table.Td>
-              <Table.Td data-label="Since" className="tabular">{client.connectedSince > 0 ? formatTimestamp(client.connectedSince * 1000, timeZone) : '—'}</Table.Td>
+              <Table.Td data-label={t('openvpn.clients.commonName')}>{client.commonName}</Table.Td>
+              <Table.Td data-label={t('openvpn.clients.realAddress')} ff="monospace">{client.realAddress}</Table.Td>
+              <Table.Td data-label={t('openvpn.clients.tunnelAddress')} ff="monospace">{[client.virtualAddress, client.virtualAddress6].filter(Boolean).join(', ') || '—'}</Table.Td>
+              <Table.Td data-label={t('openvpn.clients.traffic')} className="tabular">{bytes(client.bytesReceived)} / {bytes(client.bytesSent)}</Table.Td>
+              <Table.Td data-label={t('openvpn.clients.since')} className="tabular">{client.connectedSince > 0 ? formatTimestamp(client.connectedSince * 1000, timeZone) : '—'}</Table.Td>
               {canControl && (
-                <Table.Td data-label="Actions">
+                <Table.Td data-label={t('common.actions')}>
                   <Button
                     size="compact-xs"
                     variant="light"
                     color="red"
                     disabled={busy !== null}
                     loading={busy === `${item.id}:${client.cid}`}
-                    aria-label={`Disconnect ${client.commonName}`}
+                    aria-label={t('openvpn.clients.disconnectLabel', { name: client.commonName })}
                     onClick={() => onDisconnect(client.cid, client.commonName)}
                   >
-                    Disconnect
+                    {t('openvpn.clients.disconnect')}
                   </Button>
                 </Table.Td>
               )}
@@ -238,7 +242,7 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
     setActionError('');
     try {
       await api.disconnectOpenvpnClient(id, cid);
-      setNotice(`Disconnected OpenVPN client "${commonName}".`);
+      setNotice(t('openvpn.notice.disconnected', { name: commonName }));
       void statusResource.reload();
     } catch (error) {
       reportError(error, onSessionLost, setActionError);
@@ -257,7 +261,7 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
       const name = deleteTarget.value.name;
       setDeleteTarget(null);
       setDeleteStale(false);
-      handleSaved(`Deleted OpenVPN instance "${name}".`);
+      handleSaved(t('openvpn.notice.deleted', { name }));
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         onSessionLost();
@@ -267,7 +271,7 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
         setDeleteStale(true);
         void configResource.reload();
       }
-      setDeleteError(saveFailure(error, new Map(), 'OpenVPN instance'));
+      setDeleteError(saveFailure(error, new Map(), t('openvpn.instance')));
     } finally {
       setDeleting(false);
     }
@@ -279,9 +283,9 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
     <Stack gap="lg">
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Title order={2}>OpenVPN</Title>
+          <Title order={2}>{t('page.vpn.openvpn')}</Title>
           <Text size="sm" c="dimmed">
-            Run OpenVPN servers for remote users and sites, and connect to other OpenVPN servers as a client.
+            {t('openvpn.intro')}
           </Text>
         </div>
         <Group gap="xs">
@@ -291,11 +295,11 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
             loading={(configResource.loading && loaded !== undefined) || (statusResource.loading && statusResource.data !== undefined)}
             onClick={reloadAll}
           >
-            Refresh
+            {t('common.refresh')}
           </Button>
           {canWrite && canReadConfig && (
             <Button size="sm" disabled={loaded === undefined || configResource.loading} onClick={() => setEditor('new')}>
-              Add instance
+              {t('openvpn.add')}
             </Button>
           )}
         </Group>
@@ -307,18 +311,18 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
         </Alert>
       )}
       {actionError && (
-        <Alert color="red" role="alert" title="OpenVPN action failed" withCloseButton onClose={() => setActionError('')}>
+        <Alert color="red" role="alert" title={t('openvpn.actionFailed')} withCloseButton onClose={() => setActionError('')}>
           {actionError}
         </Alert>
       )}
       {canReadStatus && statusResource.error && (
-        <Alert color="orange" role="alert" title="Live OpenVPN status unavailable">
+        <Alert color="orange" role="alert" title={t('openvpn.statusUnavailable')}>
           {statusResource.error}
         </Alert>
       )}
 
       {canReadConfig ? (
-        <Loaded resource={configResource} what="OpenVPN instances">
+        <Loaded resource={configResource} what={t('openvpn.loaded.instances')}>
           {(config) => {
             if (!config) return null;
             const zonesById = new Map(config.zones.map((z) => [z.id, z.name]));
@@ -329,10 +333,10 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
               a.value.name.localeCompare(b.value.name, undefined, { sensitivity: 'base' }) || a.value.id.localeCompare(b.value.id));
             if (sorted.length === 0) {
               return (
-                <Alert role="status" title="No OpenVPN instances configured">
+                <Alert role="status" title={t('openvpn.empty.title')}>
                   {canWrite
-                    ? 'Add a server for remote users or sites, or a client that connects to another OpenVPN server.'
-                    : 'No OpenVPN instances are currently configured.'}
+                    ? t('openvpn.empty.canWrite')
+                    : t('openvpn.empty.readOnly')}
                 </Alert>
               );
             }
@@ -354,41 +358,41 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
                             <Group gap="xs" wrap="wrap">
                               <Text fw={600} size="md">{o.name}</Text>
                               <Badge size="xs" variant="light" color={o.role === 'server' ? 'teal' : 'blue'}>
-                                {o.role === 'server' ? 'Server' : 'Client'}
+                                {o.role === 'server' ? t('openvpn.role.server') : t('openvpn.role.client')}
                               </Badge>
                               <Badge size="xs" variant="light" color={o.enabled ? 'green' : 'gray'}>
-                                {o.enabled ? 'Enabled' : 'Disabled'}
+                                {o.enabled ? t('common.enabled') : t('common.disabled')}
                               </Badge>
                               <Badge size="xs" variant="outline" ff="monospace">{o.ifname}</Badge>
-                              <Badge size="xs" variant="light" color={dco ? 'grape' : 'gray'}>{dco ? 'DCO' : 'No DCO'}</Badge>
+                              <Badge size="xs" variant="light" color={dco ? 'grape' : 'gray'}>{dco ? t('openvpn.dco.on') : t('openvpn.dco.off')}</Badge>
                               {canReadStatus && o.enabled && <Badge size="xs" variant="light" color={state.color}>{state.label}</Badge>}
-                              {unresolved && <Badge size="xs" variant="light" color="orange">Unresolved secret</Badge>}
+                              {unresolved && <Badge size="xs" variant="light" color="orange">{t('openvpn.unresolved')}</Badge>}
                             </Group>
                             {o.description && <Text size="xs" c="dimmed">{o.description}</Text>}
                           </Stack>
                           <Group gap="xs" wrap="wrap">
                             {canControl && o.role === 'server' && (
-                              <Button size="xs" variant="light" aria-label={`Client profile for ${o.name}`} onClick={() => setProfileFor(o)}>
-                                Client profile
+                              <Button size="xs" variant="light" aria-label={t('openvpn.profile.open', { name: o.name })} onClick={() => setProfileFor(o)}>
+                                {t('openvpn.profile.button')}
                               </Button>
                             )}
                             {canWrite && (
                               <>
-                                <Button size="xs" variant="default" aria-label={`Edit OpenVPN instance ${o.name}`} onClick={() => setEditor(saved)}>
-                                  Edit
+                                <Button size="xs" variant="default" aria-label={t('openvpn.editLabel', { name: o.name })} onClick={() => setEditor(saved)}>
+                                  {t('common.edit')}
                                 </Button>
                                 <Button
                                   size="xs"
                                   variant="light"
                                   color="red"
-                                  aria-label={`Delete OpenVPN instance ${o.name}`}
+                                  aria-label={t('openvpn.deleteLabel', { name: o.name })}
                                   onClick={() => {
                                     setDeleteError('');
                                     setDeleteStale(false);
                                     setDeleteTarget(saved);
                                   }}
                                 >
-                                  Delete
+                                  {t('common.delete')}
                                 </Button>
                               </>
                             )}
@@ -396,26 +400,26 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
                         </Group>
                         <Group gap="md" wrap="wrap">
                           <Text size="xs" c="dimmed">
-                            Zone: <Text span c="var(--mantine-color-text)">{o.zone ? (zonesById.get(o.zone) ?? o.zone) : 'None'}</Text>
+                            {t('openvpn.card.zone')} <Text span c="var(--mantine-color-text)">{o.zone ? (zonesById.get(o.zone) ?? o.zone) : t('openvpn.card.noZone')}</Text>
                           </Text>
                           <Text size="xs" c="dimmed">
-                            {o.role === 'server' ? 'Listens on' : 'Server'}:{' '}
+                            {o.role === 'server' ? t('openvpn.card.listensOn') : t('openvpn.card.server')}{' '}
                             <Text span ff="monospace" c="var(--mantine-color-text)">
                               {o.role === 'server' ? '' : `${o.remoteHost} `}{o.protocol.toUpperCase()} {o.port}
                             </Text>
                           </Text>
                           {o.role === 'server' && (
                             <Text size="xs" c="dimmed">
-                              Tunnel: <Text span ff="monospace" c="var(--mantine-color-text)">{[o.tunnelNetwork4, o.tunnelNetwork6].filter(Boolean).join(', ')}</Text>
+                              {t('openvpn.card.tunnel')} <Text span ff="monospace" c="var(--mantine-color-text)">{[o.tunnelNetwork4, o.tunnelNetwork6].filter(Boolean).join(', ')}</Text>
                             </Text>
                           )}
                           <Text size="xs" c="dimmed">
-                            CA: <Text span c="var(--mantine-color-text)">{casById.get(o.caId) ?? o.caId}</Text>
+                            {t('openvpn.card.ca')} <Text span c="var(--mantine-color-text)">{casById.get(o.caId) ?? o.caId}</Text>
                           </Text>
-                          {o.role === 'client' && o.uplinkNat && <Badge size="xs" variant="light">Uplink with NAT</Badge>}
+                          {o.role === 'client' && o.uplinkNat && <Badge size="xs" variant="light">{t('openvpn.card.uplinkNat')}</Badge>}
                           {live?.state && o.role === 'client' && live.localAddress && (
                             <Text size="xs" c="dimmed">
-                              Address: <Text span ff="monospace" c="var(--mantine-color-text)">{live.localAddress}</Text>
+                              {t('openvpn.card.address')} <Text span ff="monospace" c="var(--mantine-color-text)">{live.localAddress}</Text>
                             </Text>
                           )}
                         </Group>
@@ -431,11 +435,11 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
           }}
         </Loaded>
       ) : canReadStatus ? (
-        <Loaded resource={statusResource} what="OpenVPN status">
+        <Loaded resource={statusResource} what={t('openvpn.loaded.status')}>
           {(status) => {
             if (!status) return null;
             if (status.items.length === 0) {
-              return <Alert role="status" title="No OpenVPN instances">No OpenVPN instances are configured.</Alert>;
+              return <Alert role="status" title={t('openvpn.statusOnly.emptyTitle')}>{t('openvpn.statusOnly.empty')}</Alert>;
             }
             return (
               <Stack gap="md">
@@ -448,14 +452,14 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
                           <Group gap="xs">
                             <Text fw={600}>{item.name}</Text>
                             <Badge size="xs" variant="light" color={item.role === 'server' ? 'teal' : 'blue'}>
-                              {item.role === 'server' ? 'Server' : 'Client'}
+                              {item.role === 'server' ? t('openvpn.role.server') : t('openvpn.role.client')}
                             </Badge>
                             <Badge size="xs" variant="outline" ff="monospace">{item.ifname}</Badge>
                             <Badge size="xs" variant="light" color={state.color}>{state.label}</Badge>
                           </Group>
                           {canControl && item.role === 'server' && (
-                            <Button size="xs" variant="light" aria-label={`Client profile for ${item.name}`} onClick={() => setProfileFor({ id: item.id, name: item.name, ifname: item.ifname })}>
-                              Client profile
+                            <Button size="xs" variant="light" aria-label={t('openvpn.profile.open', { name: item.name })} onClick={() => setProfileFor({ id: item.id, name: item.name, ifname: item.ifname })}>
+                              {t('openvpn.profile.button')}
                             </Button>
                           )}
                         </Group>
@@ -471,8 +475,8 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
           }}
         </Loaded>
       ) : (
-        <Alert color="orange" role="alert" title="Access restricted">
-          Your account does not have permission to view OpenVPN configuration or status.
+        <Alert color="orange" role="alert" title={t('openvpn.restricted.title')}>
+          {t('openvpn.restricted.body')}
         </Alert>
       )}
 
@@ -484,7 +488,7 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
           onClose={() => setEditor(undefined)}
           onSaved={(saved) => {
             setEditor(undefined);
-            handleSaved(`Saved OpenVPN instance "${saved.value.name}".`);
+            handleSaved(t('openvpn.notice.saved', { name: saved.value.name }));
           }}
           onConflict={() => void configResource.reload()}
           onSessionLost={onSessionLost}
@@ -505,22 +509,22 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
       <Modal
         opened={deleteTarget !== null}
         onClose={() => { if (!deleting) { setDeleteTarget(null); setDeleteStale(false); } }}
-        title="Delete OpenVPN instance"
+        title={t('openvpn.delete.title')}
         centered
         lockScroll={false}
-        closeButtonProps={{ 'aria-label': 'Close', disabled: deleting }}
+        closeButtonProps={{ 'aria-label': t('common.close'), disabled: deleting }}
       >
         <Stack>
-          {deleteError && <Alert color="red" role="alert" title="Could not delete OpenVPN instance">{deleteError}</Alert>}
+          {deleteError && <Alert color="red" role="alert" title={t('openvpn.delete.failed')}>{deleteError}</Alert>}
           <Text size="sm">
-            Delete OpenVPN instance <strong>{deleteTarget?.value.name}</strong>? Its interface ({deleteTarget?.value.ifname}) goes away on apply.
+            {t('openvpn.delete.confirm')} <strong>{deleteTarget?.value.name}</strong>{t('openvpn.delete.confirmAfter', { ifname: deleteTarget?.value.ifname ?? '' })}
           </Text>
           <Group justify="flex-end" gap="xs">
             <Button variant="default" disabled={deleting} onClick={() => { setDeleteTarget(null); setDeleteStale(false); }}>
-              {deleteStale ? 'Close' : 'Cancel'}
+              {deleteStale ? t('common.close') : t('common.cancel')}
             </Button>
             <Button color="red" loading={deleting} disabled={deleteStale} onClick={() => void confirmDelete()}>
-              Delete
+              {t('common.delete')}
             </Button>
           </Group>
         </Stack>
@@ -593,16 +597,17 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
   const nextKey = useRef(overrides.length);
 
   const server = role === 'server';
-  const withMissing = (data: Array<{ value: string; label: string }>, value: string, what: string) =>
-    value && !data.some((d) => d.value === value) ? [{ value, label: `${value} (missing ${what})` }, ...data] : data;
-  const zoneData = withMissing(zones.map((z) => ({ value: z.id, label: z.name })), zone, 'zone');
-  const caData = withMissing(cas.map((c) => ({ value: c.id, label: `${c.name} (${c.subject})` })), caId, 'CA');
+  // missing is the key of the label a saved value shows when what it names is gone.
+  const withMissing = (data: Array<{ value: string; label: string }>, value: string, missing: string) =>
+    value && !data.some((d) => d.value === value) ? [{ value, label: t(missing, { value }) }, ...data] : data;
+  const zoneData = withMissing(zones.map((z) => ({ value: z.id, label: z.name })), zone, 'openvpn.missing.zone');
+  const caData = withMissing(cas.map((c) => ({ value: c.id, label: `${c.name} (${c.subject})` })), caId, 'openvpn.missing.ca');
   const certData = withMissing(
     byName(config.certificates.filter((c) => !caId || !c.caId || c.caId === caId)).map((c) => ({ value: c.id, label: `${c.name} (${c.subject})` })),
     certId,
-    'certificate',
+    'openvpn.missing.certificate',
   );
-  const keyData = withMissing(byName(config.tlsCryptKeys).map((k) => ({ value: k.id, label: k.name })), tlsCryptKeyId, 'key');
+  const keyData = withMissing(byName(config.tlsCryptKeys).map((k) => ({ value: k.id, label: k.name })), tlsCryptKeyId, 'openvpn.missing.key');
   const segmentData = byName(config.segments).map((s) => ({ value: s.id, label: s.name }));
 
   function updateOverride(key: number, change: Partial<OverrideDraft>) {
@@ -615,21 +620,21 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
     const next = new Map<string, string>();
     const parsedPort = port === '' ? NaN : Number(port);
     const canKeepPassword = Boolean(initial?.passwordRef?.isSet || (!enabled && initial?.passwordRef?.unresolved));
-    if (!name.trim()) next.set('name', 'Enter an instance name.');
-    if (!ifnamePattern.test(ifname.trim())) next.set('ifname', 'Interface name must be ovpn0 through ovpn99.');
-    if (enabled && !zone) next.set('zone', 'Select a firewall zone for an enabled instance.');
-    if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) next.set('port', 'Port must be between 1 and 65535.');
-    if (!caId) next.set('caId', 'Select the CA that signs peer certificates.');
-    if (dataCiphers.length === 0) next.set('dataCiphers', 'Select at least one data cipher.');
+    if (!name.trim()) next.set('name', t('openvpn.error.name'));
+    if (!ifnamePattern.test(ifname.trim())) next.set('ifname', t('openvpn.error.ifname'));
+    if (enabled && !zone) next.set('zone', t('openvpn.error.zone'));
+    if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) next.set('port', t('openvpn.error.port'));
+    if (!caId) next.set('caId', t('openvpn.error.ca'));
+    if (dataCiphers.length === 0) next.set('dataCiphers', t('openvpn.error.dataCiphers'));
     if (server) {
-      if (!certId) next.set('certId', 'Select the certificate the server presents.');
-      if (!tunnelNetwork4.trim()) next.set('tunnelNetwork4', 'Enter the IPv4 network clients get addresses from.');
-      if (overrides.some((o) => !o.commonName.trim())) next.set('clientOverrides', 'Every client override needs a common name.');
+      if (!certId) next.set('certId', t('openvpn.error.serverCert'));
+      if (!tunnelNetwork4.trim()) next.set('tunnelNetwork4', t('openvpn.error.tunnelNetwork4'));
+      if (overrides.some((o) => !o.commonName.trim())) next.set('clientOverrides', t('openvpn.error.overrideCommonName'));
     } else {
-      if (!remoteHost.trim()) next.set('remoteHost', 'Enter the server address or host name.');
-      if (username.trim() && password === '' && !canKeepPassword) next.set('passwordRef', 'Enter the password.');
-      if (!username.trim() && password !== '') next.set('username', 'Enter the user name the password belongs to.');
-      if (!certId && !username.trim()) next.set('certId', 'Select a certificate, or enter a user name and password.');
+      if (!remoteHost.trim()) next.set('remoteHost', t('openvpn.error.remoteHost'));
+      if (username.trim() && password === '' && !canKeepPassword) next.set('passwordRef', t('openvpn.error.password'));
+      if (!username.trim() && password !== '') next.set('username', t('openvpn.error.username'));
+      if (!certId && !username.trim()) next.set('certId', t('openvpn.error.clientCredentials'));
     }
     if (next.size > 0) {
       setFailure('');
@@ -695,7 +700,7 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
       }
       const fields = fieldErrors(error, fieldPattern);
       setErrors(fields);
-      setFailure(saveFailure(error, fields, 'OpenVPN instance'));
+      setFailure(saveFailure(error, fields, t('openvpn.instance')));
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -706,20 +711,20 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
     <Modal
       opened
       onClose={() => { if (!busy) onClose(); }}
-      title={existing ? 'Edit OpenVPN instance' : 'Add OpenVPN instance'}
+      title={existing ? t('openvpn.editor.editTitle') : t('openvpn.editor.addTitle')}
       size="lg"
       centered
       lockScroll={false}
-      closeButtonProps={{ 'aria-label': 'Close', disabled: busy }}
+      closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}
     >
       <form onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert color="red" role="alert" title="OpenVPN instance was not saved">{failure}</Alert>}
+          {failure && <Alert color="red" role="alert" title={t('openvpn.editor.notSaved')}>{failure}</Alert>}
           <Fieldset variant="unstyled" disabled={busy || stale}>
             <Stack>
-              <TextInput label="Name" required value={name} error={errors.get('name')} onChange={(e) => setName(e.currentTarget.value)} />
+              <TextInput label={t('common.name')} required value={name} error={errors.get('name')} onChange={(e) => setName(e.currentTarget.value)} />
               <Textarea
-                label="Description"
+                label={t('common.description')}
                 autosize
                 minRows={1}
                 maxRows={3}
@@ -729,16 +734,16 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
               />
               <Group grow align="flex-start">
                 <Select
-                  label="Role"
+                  label={t('openvpn.field.role')}
                   required
                   allowDeselect={false}
-                  data={[{ value: 'server', label: 'Server' }, { value: 'client', label: 'Client' }]}
+                  data={[{ value: 'server', label: t('openvpn.role.server') }, { value: 'client', label: t('openvpn.role.client') }]}
                   value={role}
                   error={errors.get('role')}
                   onChange={(v) => { if (v === 'server' || v === 'client') setRole(v); }}
                 />
                 <Select
-                  label="Firewall zone"
+                  label={t('openvpn.field.zone')}
                   required={enabled}
                   clearable={!enabled}
                   data={zoneData}
@@ -749,23 +754,23 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
               </Group>
               <Group grow align="flex-start">
                 <TextInput
-                  label="Interface"
-                  description="ovpn0 through ovpn99."
+                  label={t('openvpn.field.ifname')}
+                  description={t('openvpn.field.ifnameDescription')}
                   required
                   value={ifname}
                   error={errors.get('ifname')}
                   onChange={(e) => setIfname(e.currentTarget.value)}
                 />
                 <Select
-                  label="Protocol"
+                  label={t('openvpn.field.protocol')}
                   allowDeselect={false}
-                  data={[{ value: 'udp', label: 'UDP' }, { value: 'tcp', label: 'TCP' }]}
+                  data={protocols.map((p) => ({ value: p, label: p.toUpperCase() }))}
                   value={protocol}
                   error={errors.get('protocol')}
                   onChange={(v) => { if (v === 'udp' || v === 'tcp') setProtocol(v); }}
                 />
                 <NumberInput
-                  label={server ? 'Listen port' : 'Server port'}
+                  label={server ? t('openvpn.field.listenPort') : t('openvpn.field.serverPort')}
                   required
                   min={1}
                   max={65535}
@@ -777,8 +782,8 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
               </Group>
               {!server && (
                 <TextInput
-                  label="Server address"
-                  description="The address or host name of the OpenVPN server."
+                  label={t('openvpn.field.serverAddress')}
+                  description={t('openvpn.field.serverAddressDescription')}
                   required
                   value={remoteHost}
                   error={errors.get('remoteHost')}
@@ -786,8 +791,8 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
                 />
               )}
               <Select
-                label="Certificate authority"
-                description={server ? 'Client certificates must be signed by this CA.' : "The server's certificate must be signed by this CA."}
+                label={t('openvpn.field.ca')}
+                description={server ? t('openvpn.field.caServer') : t('openvpn.field.caClient')}
                 required
                 data={caData}
                 value={caId || null}
@@ -800,7 +805,7 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
               />
               <Group grow align="flex-start">
                 <Select
-                  label={server ? 'Server certificate' : 'Client certificate'}
+                  label={server ? t('openvpn.field.serverCert') : t('openvpn.field.clientCert')}
                   required={server}
                   clearable={!server}
                   data={certData}
@@ -809,7 +814,7 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
                   onChange={(v) => setCertId(v ?? '')}
                 />
                 <Select
-                  label="tls-crypt key"
+                  label={t('openvpn.field.tlsCryptKey')}
                   clearable
                   data={keyData}
                   value={tlsCryptKeyId || null}
@@ -819,11 +824,11 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
               </Group>
               {!server && (
                 <Group grow align="flex-start">
-                  <TextInput label="User name" value={username} error={errors.get('username')} onChange={(e) => setUsername(e.currentTarget.value)} />
+                  <TextInput label={t('openvpn.field.username')} value={username} error={errors.get('username')} onChange={(e) => setUsername(e.currentTarget.value)} />
                   <PasswordInput
-                    label="Password"
-                    placeholder={initial?.passwordRef?.isSet ? 'Leave empty to keep the stored password' : ''}
-                    description={initial?.passwordRef?.unresolved ? 'Restored without its secret: enter the password.' : undefined}
+                    label={t('common.password')}
+                    placeholder={initial?.passwordRef?.isSet ? t('openvpn.field.passwordKeep') : ''}
+                    description={initial?.passwordRef?.unresolved ? t('openvpn.field.passwordUnresolved') : undefined}
                     value={password}
                     error={errors.get('passwordRef')}
                     onChange={(e) => setPassword(e.currentTarget.value)}
@@ -834,7 +839,7 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
                 <>
                   <Group grow align="flex-start">
                     <TextInput
-                      label="IPv4 tunnel network"
+                      label={t('openvpn.field.tunnelNetwork4')}
                       required
                       placeholder="10.8.0.0/24"
                       value={tunnelNetwork4}
@@ -842,8 +847,8 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
                       onChange={(e) => setTunnelNetwork4(e.currentTarget.value)}
                     />
                     <TextInput
-                      label="IPv6 tunnel network"
-                      placeholder="fd00:8::/64"
+                      label={t('openvpn.field.tunnelNetwork6')}
+                      placeholder={ipv6Example}
                       value={tunnelNetwork6}
                       error={errors.get('tunnelNetwork6')}
                       onChange={(e) => setTunnelNetwork6(e.currentTarget.value)}
@@ -851,8 +856,8 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
                   </Group>
                   <Group grow align="flex-start">
                     <Textarea
-                      label="Routes pushed to clients"
-                      description="One prefix per line."
+                      label={t('openvpn.field.pushRoutes')}
+                      description={t('openvpn.field.pushRoutesDescription')}
                       autosize
                       minRows={2}
                       value={pushRoutes}
@@ -860,8 +865,8 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
                       onChange={(e) => setPushRoutes(e.currentTarget.value)}
                     />
                     <Textarea
-                      label="DNS servers pushed to clients"
-                      description="One address per line."
+                      label={t('openvpn.field.pushDns')}
+                      description={t('openvpn.field.pushDnsDescription')}
                       autosize
                       minRows={2}
                       value={pushDns}
@@ -870,52 +875,52 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
                     />
                   </Group>
                   <Switch
-                    label="Send all client traffic through the tunnel"
+                    label={t('openvpn.field.redirectGateway')}
                     checked={redirectGateway}
                     onChange={(e) => setRedirectGateway(e.currentTarget.checked)}
                   />
                   <Switch
-                    label="Open the listen port in the firewall"
+                    label={t('openvpn.field.allowListenPort')}
                     checked={allowListenPort}
                     onChange={(e) => setAllowListenPort(e.currentTarget.checked)}
                   />
                   {allowListenPort && (
                     <MultiSelect
-                      label="Accept clients on"
-                      description="Leave empty to accept them on every uplink."
+                      label={t('openvpn.field.allowListenSegments')}
+                      description={t('openvpn.field.allowListenSegmentsDescription')}
                       data={segmentData}
                       value={allowListenSegments}
                       error={errors.get('allowListenSegments')}
                       onChange={setAllowListenSegments}
                     />
                   )}
-                  <Fieldset legend="Client overrides">
+                  <Fieldset legend={t('openvpn.overrides.title')}>
                     <Stack gap="xs">
                       <Text size="xs" c="dimmed">
-                        By client certificate common name: a fixed tunnel address, and the networks behind that client.
+                        {t('openvpn.overrides.description')}
                       </Text>
                       {errors.get('clientOverrides') && <Text size="xs" c="red">{errors.get('clientOverrides')}</Text>}
                       {overrides.map((o, i) => (
                         <Group key={o.key} align="flex-end" wrap="nowrap">
                           <TextInput
-                            label={i === 0 ? 'Common name' : undefined}
-                            aria-label={`Common name ${i + 1}`}
+                            label={i === 0 ? t('openvpn.clients.commonName') : undefined}
+                            aria-label={t('openvpn.overrides.commonNameRow', { row: i + 1 })}
                             style={{ flex: 1 }}
                             value={o.commonName}
                             error={errors.get(`clientOverrides/${i}/commonName`)}
                             onChange={(e) => updateOverride(o.key, { commonName: e.currentTarget.value })}
                           />
                           <TextInput
-                            label={i === 0 ? 'Tunnel address' : undefined}
-                            aria-label={`Tunnel address ${i + 1}`}
+                            label={i === 0 ? t('openvpn.clients.tunnelAddress') : undefined}
+                            aria-label={t('openvpn.overrides.tunnelAddressRow', { row: i + 1 })}
                             style={{ flex: 1 }}
                             value={o.staticIp4}
                             error={errors.get(`clientOverrides/${i}/staticIp4`)}
                             onChange={(e) => updateOverride(o.key, { staticIp4: e.currentTarget.value })}
                           />
                           <TextInput
-                            label={i === 0 ? 'Networks behind it' : undefined}
-                            aria-label={`Networks behind it ${i + 1}`}
+                            label={i === 0 ? t('openvpn.overrides.networks') : undefined}
+                            aria-label={t('openvpn.overrides.networksRow', { row: i + 1 })}
                             style={{ flex: 1 }}
                             value={o.remoteSubnets}
                             error={errors.get(`clientOverrides/${i}/remoteSubnets`)}
@@ -924,10 +929,10 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
                           <Button
                             variant="subtle"
                             color="red"
-                            aria-label={`Remove override ${o.commonName || i + 1}`}
+                            aria-label={t('openvpn.overrides.removeLabel', { name: o.commonName || i + 1 })}
                             onClick={() => setOverrides((prev) => prev.filter((x) => x.key !== o.key))}
                           >
-                            Remove
+                            {t('common.remove')}
                           </Button>
                         </Group>
                       ))}
@@ -940,7 +945,7 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
                             setOverrides((prev) => [...prev, { key: nextKey.current, commonName: '', staticIp4: '', remoteSubnets: '' }]);
                           }}
                         >
-                          Add override
+                          {t('openvpn.overrides.add')}
                         </Button>
                       </Group>
                     </Stack>
@@ -949,32 +954,32 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
               ) : (
                 <>
                   <Switch
-                    label="Use as an uplink, masquerading traffic that leaves through it"
+                    label={t('openvpn.field.uplinkNat')}
                     checked={uplinkNat}
                     onChange={(e) => setUplinkNat(e.currentTarget.checked)}
                   />
                   <Switch
-                    label="Accept routes the server pushes"
+                    label={t('openvpn.field.pullRoutes')}
                     checked={pullRoutes}
                     onChange={(e) => setPullRoutes(e.currentTarget.checked)}
                   />
                 </>
               )}
               <MultiSelect
-                label="Data ciphers"
+                label={t('openvpn.field.dataCiphers')}
                 required
                 data={ciphers}
                 value={dataCiphers}
                 error={errors.get('dataCiphers')}
                 onChange={setDataCiphers}
               />
-              <Switch label="Kernel data-channel offload (DCO)" checked={dco} onChange={(e) => setDco(e.currentTarget.checked)} />
-              <Switch label="Enabled" checked={enabled} onChange={(e) => setEnabled(e.currentTarget.checked)} />
+              <Switch label={t('openvpn.field.dco')} checked={dco} onChange={(e) => setDco(e.currentTarget.checked)} />
+              <Switch label={t('common.enabled')} checked={enabled} onChange={(e) => setEnabled(e.currentTarget.checked)} />
             </Stack>
           </Fieldset>
           <Group justify="flex-end" gap="xs">
-            <Button variant="default" disabled={busy} onClick={onClose}>{stale ? 'Close' : 'Cancel'}</Button>
-            <Button type="submit" loading={busy} disabled={stale}>Save</Button>
+            <Button variant="default" disabled={busy} onClick={onClose}>{stale ? t('common.close') : t('common.cancel')}</Button>
+            <Button type="submit" loading={busy} disabled={stale}>{t('common.save')}</Button>
           </Group>
         </Stack>
       </form>
@@ -1022,7 +1027,7 @@ function ProfileModal({ api, instance, certificates, canExportKeys, onClose, onS
     event.preventDefault();
     if (loading) return;
     if (!remoteHost.trim()) {
-      setError('Enter the address or host name clients reach the server at.');
+      setError(t('openvpn.profile.remoteHostRequired'));
       return;
     }
     const seq = ++requestSeq.current;
@@ -1049,7 +1054,7 @@ function ProfileModal({ api, instance, certificates, canExportKeys, onClose, onS
       await navigator.clipboard.writeText(profile.text);
       setCopied(true);
     } catch {
-      setError('Could not copy the profile to the clipboard.');
+      setError(t('openvpn.profile.copyFailed'));
     }
   }
 
@@ -1058,11 +1063,11 @@ function ProfileModal({ api, instance, certificates, canExportKeys, onClose, onS
     <Modal
       opened
       onClose={() => { if (!loading) onClose(); }}
-      title={`Client profile — ${instance.name} (${instance.ifname})`}
+      title={t('openvpn.profile.title', { name: instance.name, ifname: instance.ifname })}
       size="lg"
       centered
       lockScroll={false}
-      closeButtonProps={{ 'aria-label': 'Close', disabled: loading }}
+      closeButtonProps={{ 'aria-label': t('common.close'), disabled: loading }}
     >
       <form onSubmit={generate} noValidate>
         <Stack>
@@ -1070,16 +1075,16 @@ function ProfileModal({ api, instance, certificates, canExportKeys, onClose, onS
           <Fieldset variant="unstyled" disabled={loading}>
             <Stack>
               <TextInput
-                label="Server address"
-                description="The address or host name clients connect to."
+                label={t('openvpn.field.serverAddress')}
+                description={t('openvpn.profile.remoteHostDescription')}
                 required
                 value={remoteHost}
                 onChange={(e) => { setRemoteHost(e.currentTarget.value); changed(); }}
               />
               {certOptions.length > 0 && (
                 <Select
-                  label="Client certificate"
-                  description="Optional: a certificate from the server's CA to put in the profile."
+                  label={t('openvpn.field.clientCert')}
+                  description={t('openvpn.profile.certDescription')}
                   clearable
                   data={certOptions}
                   value={certId || null}
@@ -1088,7 +1093,7 @@ function ProfileModal({ api, instance, certificates, canExportKeys, onClose, onS
               )}
               {canExportKeys && certOptions.length > 0 && (
                 <Checkbox
-                  label="Include the certificate's private key"
+                  label={t('openvpn.profile.includeKey')}
                   disabled={!certId}
                   checked={includeKey}
                   onChange={(e) => { setIncludeKey(e.currentTarget.checked); changed(); }}
@@ -1099,24 +1104,24 @@ function ProfileModal({ api, instance, certificates, canExportKeys, onClose, onS
           {/* Opened from status alone, the instance's settings are unknown: it may have a tls-crypt key. */}
           {(instance.tlsCryptKeyId || instance.caId === undefined || includeKey) && (
             <Text size="xs" c="dimmed">
-              The profile {instance.tlsCryptKeyId || includeKey ? 'holds' : 'may hold'}{' '}
-              {[(instance.tlsCryptKeyId || instance.caId === undefined) && "the server's tls-crypt key", includeKey && 'the private key'].filter(Boolean).join(' and ')}; share it only with the client.
+              {t(`openvpn.profile.secrets.${instance.tlsCryptKeyId || includeKey ? 'holds' : 'mayHold'}.${
+                !includeKey ? 'tlsCrypt' : instance.tlsCryptKeyId || instance.caId === undefined ? 'both' : 'privateKey'}`)}
             </Text>
           )}
           <Group justify="flex-end">
-            <Button variant="default" disabled={loading} onClick={onClose}>Close</Button>
-            <Button type="submit" loading={loading}>Generate</Button>
+            <Button variant="default" disabled={loading} onClick={onClose}>{t('common.close')}</Button>
+            <Button type="submit" loading={loading}>{t('openvpn.profile.generate')}</Button>
           </Group>
           {profile && (
             <>
-              <Textarea label="Profile" readOnly autosize minRows={6} maxRows={14} ff="monospace" value={profile.text} />
+              <Textarea label={t('openvpn.profile.label')} readOnly autosize minRows={6} maxRows={14} ff="monospace" value={profile.text} />
               <Group justify="flex-end">
-                <Button variant="default" onClick={() => void copy()}>{copied ? 'Copied' : 'Copy'}</Button>
+                <Button variant="default" onClick={() => void copy()}>{copied ? t('common.copied') : t('common.copy')}</Button>
                 <Button
                   variant="default"
                   onClick={() => triggerDownload(new Blob([profile.text], { type: 'text/plain;charset=utf-8' }), profile.filename)}
                 >
-                  Download
+                  {t('common.download')}
                 </Button>
               </Group>
             </>
