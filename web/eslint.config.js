@@ -3,8 +3,9 @@ import reactRefresh from 'eslint-plugin-react-refresh';
 import tseslint from 'typescript-eslint';
 import noLiteralText from './eslint/no-literal-text.js';
 
-// The files whose text has moved to src/locales; each screen joins as it moves.
-import translated from './eslint/translated.json' with { type: 'json' };
+// Every source file's text goes through t() and src/locales. untranslated.json lists the files written before that
+// rule; it only shrinks (src/i18n.test.ts holds it to that), and a new file is guarded from its first line.
+import untranslated from './eslint/untranslated.json' with { type: 'json' };
 
 export default tseslint.config(
   { ignores: ['dist', 'dist-netplane'] },
@@ -19,7 +20,8 @@ export default tseslint.config(
 		},
 	},
 	{
-		files: translated,
+		files: ['src/**/*.{ts,tsx}'],
+		ignores: ['src/test/**', 'src/**/*.test.{ts,tsx}', ...untranslated],
 		plugins: { andaru: { rules: { 'no-literal-text': noLiteralText } } },
 		rules: { 'andaru/no-literal-text': 'error' },
 	},

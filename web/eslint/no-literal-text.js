@@ -1,7 +1,9 @@
 // A string literal a person reads belongs in a locale catalog: this refuses it as JSX text and in the props that show
 // text, so a moved screen stays translatable. Text without a letter (separators, punctuation, numbers) and the names
 // in allowed (products, units) pass.
-const props = new Set(['label', 'title', 'placeholder', 'description', 'aria-label', 'alt', 'error']);
+const props = new Set(['label', 'title', 'placeholder', 'description', 'aria-label', 'alt', 'error', 'message', 'notice']);
+// State setters a screen shows text through: setError, setSaveNotice, setStatusMessage and the like.
+const setter = /^set\w*(Error|Notice|Failure|Message|Status|Warning)$/;
 const allowed = new Set(['Andaru', 'Netplane']);
 
 function prose(text) {
@@ -57,6 +59,11 @@ export default {
       JSXAttribute(node) {
         const text = written(node.value);
         if (props.has(node.name.name) && text !== undefined) report(node, text);
+      },
+      CallExpression(node) {
+        if (node.callee.type !== 'Identifier' || !setter.test(node.callee.name)) return;
+        const text = written(node.arguments[0]);
+        if (text !== undefined) report(node, text);
       },
       // closeButtonProps={{ 'aria-label': 'Close' }}, Select data and navigation entries: { label: 'System' }.
       Property(node) {

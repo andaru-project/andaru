@@ -15,6 +15,8 @@ new RuleTester({ languageOptions: { parser: tseslint.parser, parserOptions: { ec
     '<Text>{`${a} · ${b}`}</Text>',
     '<Image alt="" />',
     '<Comp props={{ [label]: "Hello" }} />',
+    'setError("")',
+    'setSelected("Interfaces")',
     '<Title>{flag ? "Andaru" : "Netplane"}</Title>',
     '<Title>Andaru</Title>',
     '<Select data={["x"]} value="dark" />',
@@ -35,5 +37,8 @@ new RuleTester({ languageOptions: { parser: tseslint.parser, parserOptions: { ec
     { code: '<Image alt="Logo" />', errors: 1 },
     { code: '<TextInput error="Required" />', errors: 1 },
     { code: 'const schemes = [{ value: "auto", label: "System" }];', errors: 1 },
+    { code: 'setSaveError("Could not save.")', errors: 1 },
+    { code: 'setNotice(`Saved ${name}.`)', errors: 1 },
+    { code: 'notifications.show({ message: "Done" })', errors: 1 },
   ],
 });
