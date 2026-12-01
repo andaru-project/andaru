@@ -9,29 +9,32 @@ function prose(text) {
   return /\p{L}/u.test(trimmed) && !allowed.has(trimmed);
 }
 
-// literal is the text written into a value: its strings, the branches of ?: and && or ||, and a template's fixed
-// parts, joined; undefined when nothing in it is written text.
-function literal(node) {
+// written is the first prose written into a value: its strings, a template's fixed parts and the values in it, and
+// the branches of ?: and && or ||, each on its own, so 'Andaru' in one branch passes; undefined when there is none.
+function written(node) {
   if (!node) return undefined;
   switch (node.type) {
     case 'Literal':
-      return typeof node.value === 'string' ? node.value : undefined;
+      return typeof node.value === 'string' && prose(node.value) ? node.value : undefined;
     case 'TemplateLiteral':
-      return node.quasis.map((q) => q.value.cooked).join(' ');
+      return node.quasis.map((q) => q.value.cooked).find(prose) ?? first(node.expressions);
     case 'JSXExpressionContainer':
-      return literal(node.expression);
+      return written(node.expression);
     case 'ConditionalExpression':
-      return join(literal(node.consequent), literal(node.alternate));
+      return first([node.consequent, node.alternate]);
     case 'LogicalExpression':
-      return join(literal(node.left), literal(node.right));
+      return first([node.left, node.right]);
     default:
       return undefined;
   }
 }
 
-function join(...texts) {
-  const found = texts.filter((text) => text !== undefined);
-  return found.length > 0 ? found.join(' ') : undefined;
+function first(nodes) {
+  for (const node of nodes) {
+    const text = written(node);
+    if (text !== undefined) return text;
+  }
+  return undefined;
 }
 
 export default {
@@ -48,19 +51,19 @@ export default {
         if (prose(node.value)) report(node, node.value);
       },
       JSXExpressionContainer(node) {
-        const text = literal(node.expression);
-        if (node.parent.type !== 'JSXAttribute' && text !== undefined && prose(text)) report(node, text);
+        const text = written(node.expression);
+        if (node.parent.type !== 'JSXAttribute' && text !== undefined) report(node, text);
       },
       JSXAttribute(node) {
-        const text = literal(node.value);
-        if (props.has(node.name.name) && text !== undefined && prose(text)) report(node, text);
+        const text = written(node.value);
+        if (props.has(node.name.name) && text !== undefined) report(node, text);
       },
       // closeButtonProps={{ 'aria-label': 'Close' }}, Select data and navigation entries: { label: 'System' }.
       Property(node) {
         if (node.computed && node.key.type !== 'Literal') return; // { [name]: 'x' } is not a label
         const key = node.key.type === 'Literal' ? node.key.value : node.key.name;
-        const text = literal(node.value);
-        if (props.has(key) && text !== undefined && prose(text)) report(node, text);
+        const text = written(node.value);
+        if (props.has(key) && text !== undefined) report(node, text);
       },
     };
   },
