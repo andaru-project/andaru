@@ -190,6 +190,7 @@ type Manifest struct {
 	dir             string        // the catalog entry's directory, which pins copy
 	digest          string        // entryDigest of dir: what pins and generations name the manifest by
 	scriptFiles     map[string]string
+	literalTexts    []string // texts written in English rather than as i18n keys, before resolveTexts
 	Application     Application   `json:"application"`
 	Requires        []Requirement `json:"requires"`
 	Permissions     []Permission  `json:"permissions"`
@@ -2019,3 +2020,7 @@ func validateScripts(m *Manifest, bad func(string, string)) {
 // ScriptFiles names every file the add-on's scripts may read: the entry points and what they load, under scripts/,
 // and data/. Each is the path in its catalog entry.
 func (m *Manifest) ScriptFiles() map[string]string { return m.scriptFiles }
+
+// LiteralTexts are the manifest's user-facing texts written as English rather than as i18n keys. A published
+// catalog has none: andaru-addon-lint refuses them, so every text can be translated.
+func (m *Manifest) LiteralTexts() []string { return m.literalTexts }

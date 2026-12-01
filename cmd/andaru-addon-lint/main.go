@@ -74,6 +74,11 @@ func run(args []string) int {
 			fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s: %v\n", m.Slug, err)
 			code, failed[m.Slug] = 1, true
 		}
+		// Every user-facing text is translatable: the catalog writes it as an i18n key, with its English in en.json.
+		for _, text := range m.LiteralTexts() {
+			fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s: %q is English, not an i18n key: move it to i18n/en.json\n", m.Slug, text)
+			code, failed[m.Slug] = 1, true
+		}
 	}
 	for _, m := range check {
 		if failed[m.Slug] {

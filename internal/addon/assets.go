@@ -207,6 +207,8 @@ func resolveTexts(m *Manifest, locales map[string]map[string]string) error {
 		if t.I18n != "" {
 			used[t.I18n] = true
 			texts = append(texts, t)
+		} else {
+			m.literalTexts = append(m.literalTexts, t.Literal)
 		}
 	})
 	if len(used) > 0 && locales[DefaultLocale] == nil {
