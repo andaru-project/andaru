@@ -11,6 +11,14 @@ import (
 
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of the UPnP API.
+const (
+	upnpNotRunning        msg.Key = "api.upnp.notRunning"
+	upnpRestartFailed     msg.Key = "api.upnp.restartFailed"
+	upnpStatusUnavailable msg.Key = "api.upnp.statusUnavailable"
 )
 
 const (
@@ -35,20 +43,20 @@ func (a *upnpAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		status, err := a.runtime(r.Context())
 		if err != nil {
 			slog.ErrorContext(r.Context(), "UPnP status unavailable", "error", err)
-			writeKeyedError(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", "api.upnp.statusUnavailable", "The UPnP status is unavailable; inspect the engine journal.", nil)
+			writeMessage(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", msg.New(upnpStatusUnavailable, "The UPnP status is unavailable; inspect the engine journal."))
 			return
 		}
 		writeJSON(w, r, http.StatusOK, status)
 	case r.URL.Path == upnpStatusPath:
 		w.Header().Set("Allow", "GET, HEAD")
-		writeKeyedError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "common.methodNotAllowed", "Method not allowed.", nil)
+		writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed, "Method not allowed."))
 	case r.URL.Path == upnpClearPath && r.Method == http.MethodPost:
 		a.clearMappings(w, r)
 	case r.URL.Path == upnpClearPath:
 		w.Header().Set("Allow", "POST")
-		writeKeyedError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "common.methodNotAllowed", "Method not allowed.", nil)
+		writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed, "Method not allowed."))
 	default:
-		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
 	}
 }
 
@@ -57,18 +65,18 @@ func (a *upnpAPI) clearMappings(w http.ResponseWriter, r *http.Request) {
 	// An unreadable mapping list is no reason not to restart: the restart rebuilds miniupnpd's table, and the verb
 	// checks again that miniupnpd runs.
 	if status, err := a.runtime(r.Context()); err == nil && !status.ServiceActive {
-		writeKeyedError(w, r, http.StatusConflict, "UPNP_NOT_RUNNING", "api.upnp.notRunning", "miniupnpd is not running; apply an enabled UPnP service first.", nil)
+		writeMessage(w, r, http.StatusConflict, "UPNP_NOT_RUNNING", msg.New(upnpNotRunning, "miniupnpd is not running; apply an enabled UPnP service first."))
 		return
 	}
 	actor, ok := actorFromRequest(r)
 	if !ok {
-		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "common.actorRequired", "A verified actor is required.", nil)
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired, "A verified actor is required."))
 		return
 	}
 	// The intent is durable before miniupnpd restarts; an action audit storage cannot record does not happen.
 	finish, err := beginAudit(r.Context(), a.audits, actor, audit.ActionUPnPMappingsCleared, "")
 	if err != nil {
-		writeKeyedError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "common.auditUnavailable", "Security audit storage is unavailable.", nil)
+		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(msg.AuditUnavailable, "Security audit storage is unavailable."))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), upnpWait)
@@ -76,7 +84,7 @@ func (a *upnpAPI) clearMappings(w http.ResponseWriter, r *http.Request) {
 	if err = a.clear(ctx); err != nil {
 		finish(audit.ResultFailure)
 		slog.ErrorContext(r.Context(), "UPnP clear failed", "error", err)
-		writeKeyedError(w, r, http.StatusBadGateway, "UPNP_CONTROL_FAILED", "api.upnp.restartFailed", "miniupnpd could not be restarted; inspect the journal.", nil)
+		writeMessage(w, r, http.StatusBadGateway, "UPNP_CONTROL_FAILED", msg.New(upnpRestartFailed, "miniupnpd could not be restarted; inspect the journal."))
 		return
 	}
 	finish(audit.ResultSuccess)

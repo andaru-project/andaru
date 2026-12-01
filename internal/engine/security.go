@@ -14,6 +14,13 @@ import (
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/identity"
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of the API's access checks.
+const (
+	securityCapabilityMissing msg.Key = "api.security.capabilityMissing"
+	securityIdentityRequired  msg.Key = "api.security.identityRequired"
 )
 
 type routeCapability struct {
@@ -430,7 +437,7 @@ func capabilitiesFor(actor requestActor) []authz.Capability {
 func authorizeRequest(w http.ResponseWriter, r *http.Request) (requestActor, bool) {
 	actor, ok := actorFromRequest(r)
 	if !ok {
-		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "api.security.identityRequired", "A verified root, session, or token identity is required.", nil)
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(securityIdentityRequired, "A verified root, session, or token identity is required."))
 		return requestActor{}, false
 	}
 	route, ok := routeForRequest(r.Method, r.URL.Path)
@@ -438,11 +445,11 @@ func authorizeRequest(w http.ResponseWriter, r *http.Request) (requestActor, boo
 		if actor.Root {
 			return actor, true
 		}
-		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
 		return requestActor{}, false
 	}
 	if !hasCapability(actor, route.Capability) && !ownPasswordChange(actor, r.Method, r.URL.Path) {
-		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "api.security.capabilityMissing", "The verified actor lacks the required capability.", nil)
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(securityCapabilityMissing, "The verified actor lacks the required capability."))
 		return requestActor{}, false
 	}
 	return actor, true

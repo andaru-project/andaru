@@ -10,8 +10,19 @@ import (
 	"sync"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/reset"
 	"github.com/andaru-project/andaru/internal/update"
+)
+
+// Message keys of the software update API.
+const (
+	updateApplyPending        msg.Key = "api.update.applyPending"
+	updateInProgress          msg.Key = "api.update.inProgress"
+	updateOperationInProgress msg.Key = "api.update.operationInProgress"
+	updateStatusUnavailable   msg.Key = "api.update.statusUnavailable"
+	updateStatusUnreadable    msg.Key = "api.update.statusUnreadable"
+	updateSystemBusy          msg.Key = "api.update.systemBusy"
 )
 
 const (
@@ -97,7 +108,7 @@ func (u *updateAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case updateAPIPrefix:
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
-			writeKeyedError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "common.methodNotAllowed", "Method not allowed.", nil)
+			writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed, "Method not allowed."))
 			return
 		}
 		u.handleStatus(w, r)
@@ -110,7 +121,7 @@ func (u *updateAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case updateAPIPrefix + "/reboot":
 		u.handleReboot(w, r)
 	default:
-		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
 	}
 }
 
@@ -163,7 +174,7 @@ func (u *updateAPI) handleStatus(w http.ResponseWriter, r *http.Request) {
 	st, err := update.ReadStatus(u.stateDir)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "update status unavailable", "error", err)
-		writeKeyedError(w, r, http.StatusServiceUnavailable, "UPDATE_UNAVAILABLE", "api.update.statusUnavailable", "Software update status is unavailable; inspect the engine journal.", nil)
+		writeMessage(w, r, http.StatusServiceUnavailable, "UPDATE_UNAVAILABLE", msg.New(updateStatusUnavailable, "Software update status is unavailable; inspect the engine journal."))
 		return
 	}
 	st = reconcileBootedStatus(st)
@@ -221,12 +232,12 @@ func (u *updateAPI) currentStageProgress(st update.Status, stageStartedAt time.T
 func (u *updateAPI) beginOp(w http.ResponseWriter, r *http.Request, opState string, requireIdle bool) bool {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
-		writeKeyedError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "common.methodNotAllowed", "Method not allowed.", nil)
+		writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed, "Method not allowed."))
 		return false
 	}
 	if requireIdle && u.checkIdle != nil {
 		if err := u.checkIdle(u.stateDir); err != nil {
-			writeKeyedError(w, r, http.StatusConflict, "SYSTEM_BUSY", "api.update.applyPending", "A network apply is pending or active; finish or confirm it before updating.", nil)
+			writeMessage(w, r, http.StatusConflict, "SYSTEM_BUSY", msg.New(updateApplyPending, "A network apply is pending or active; finish or confirm it before updating."))
 			return false
 		}
 	}
@@ -236,7 +247,7 @@ func (u *updateAPI) beginOp(w http.ResponseWriter, r *http.Request, opState stri
 	if u.busyOp != "" {
 		current := u.busyOp
 		u.mu.Unlock()
-		writeKeyedError(w, r, http.StatusConflict, "UPDATE_IN_PROGRESS", "api.update.operationInProgress", "Another software update operation ("+current+") is already running.", map[string]any{"operation": current})
+		writeMessage(w, r, http.StatusConflict, "UPDATE_IN_PROGRESS", msg.New(updateOperationInProgress, "Another software update operation ("+current+") is already running.").With(map[string]any{"operation": current}))
 		return false
 	}
 	u.busyOp = opState
@@ -251,16 +262,16 @@ func (u *updateAPI) beginOp(w http.ResponseWriter, r *http.Request, opState stri
 }
 
 func writeRunnerError(w http.ResponseWriter, r *http.Request, err error) {
-	msg := err.Error()
-	if strings.Contains(msg, update.ErrLocked.Error()) {
-		writeKeyedError(w, r, http.StatusConflict, "UPDATE_IN_PROGRESS", "api.update.inProgress", "Another software update operation is already running.", nil)
+	text := err.Error()
+	if strings.Contains(text, update.ErrLocked.Error()) {
+		writeMessage(w, r, http.StatusConflict, "UPDATE_IN_PROGRESS", msg.New(updateInProgress, "Another software update operation is already running."))
 		return
 	}
-	if strings.Contains(msg, "busy") || strings.Contains(msg, "pending") || strings.Contains(msg, "queued or running") {
-		writeKeyedError(w, r, http.StatusConflict, "SYSTEM_BUSY", "api.update.systemBusy", "A network apply or realization job is in progress; retry once the box is idle.", nil)
+	if strings.Contains(text, "busy") || strings.Contains(text, "pending") || strings.Contains(text, "queued or running") {
+		writeMessage(w, r, http.StatusConflict, "SYSTEM_BUSY", msg.New(updateSystemBusy, "A network apply or realization job is in progress; retry once the box is idle."))
 		return
 	}
-	writeError(w, r, http.StatusBadGateway, "UPDATE_FAILED", msg)
+	writeError(w, r, http.StatusBadGateway, "UPDATE_FAILED", text)
 }
 
 func (u *updateAPI) handleSyncAction(w http.ResponseWriter, r *http.Request, opState, verb string, requireIdle bool) {
@@ -280,7 +291,7 @@ func (u *updateAPI) handleSyncAction(w http.ResponseWriter, r *http.Request, opS
 	}
 	st, err := update.ReadStatus(u.stateDir)
 	if err != nil {
-		writeKeyedError(w, r, http.StatusServiceUnavailable, "UPDATE_UNAVAILABLE", "api.update.statusUnreadable", "Software update completed but its status could not be read.", nil)
+		writeMessage(w, r, http.StatusServiceUnavailable, "UPDATE_UNAVAILABLE", msg.New(updateStatusUnreadable, "Software update completed but its status could not be read."))
 		return
 	}
 	writeJSON(w, r, http.StatusOK, reconcileBootedStatus(st))

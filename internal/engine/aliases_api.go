@@ -8,6 +8,13 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/aliasfeed"
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of the aliases API.
+const (
+	aliasesFeedNotFound msg.Key = "api.aliases.feedNotFound"
+	aliasesUnavailable  msg.Key = "api.aliases.unavailable"
 )
 
 const aliasesPath = "/api/v1/aliases/addresses"
@@ -56,7 +63,7 @@ func (h aliasesAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, aliasesPath+"/"), "/refresh")
 	if !ok || id == "" || strings.Contains(id, "/") { // api.go routes only paths under aliasesPath+"/" here
-		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -69,11 +76,11 @@ func (h aliasesAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	request, found, err := h.feeds.refresh(r.Context(), id)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "ask for an alias's list", "alias", id, "error", err)
-		writeKeyedError(w, r, http.StatusServiceUnavailable, "ALIASES_UNAVAILABLE", "api.aliases.unavailable", "Aliases are temporarily unavailable.", nil)
+		writeMessage(w, r, http.StatusServiceUnavailable, "ALIASES_UNAVAILABLE", msg.New(aliasesUnavailable, "Aliases are temporarily unavailable."))
 		return
 	}
 	if !found {
-		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "api.aliases.feedNotFound", "No address alias fed from a URL or from host names has this ID.", nil)
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(aliasesFeedNotFound, "No address alias fed from a URL or from host names has this ID."))
 		return
 	}
 	writeJSON(w, r, http.StatusAccepted, map[string]string{"request": request})
@@ -84,7 +91,7 @@ func (h aliasesAPI) status(w http.ResponseWriter, r *http.Request) {
 	items, err := h.statusItems(r.Context())
 	if err != nil {
 		slog.ErrorContext(r.Context(), "read the saved aliases", "error", err)
-		writeKeyedError(w, r, http.StatusServiceUnavailable, "ALIASES_UNAVAILABLE", "api.aliases.unavailable", "Aliases are temporarily unavailable.", nil)
+		writeMessage(w, r, http.StatusServiceUnavailable, "ALIASES_UNAVAILABLE", msg.New(aliasesUnavailable, "Aliases are temporarily unavailable."))
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"items": items})

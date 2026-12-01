@@ -24,6 +24,20 @@ import (
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of the WireGuard API.
+const (
+	wireguardDnsAddressInvalid       msg.Key = "api.wireguard.dnsAddressInvalid"
+	wireguardDnsTooMany              msg.Key = "api.wireguard.dnsTooMany"
+	wireguardEndpointInvalid         msg.Key = "api.wireguard.endpointInvalid"
+	wireguardKeyGenerationFailed     msg.Key = "api.wireguard.keyGenerationFailed"
+	wireguardKeyUnresolved           msg.Key = "api.wireguard.keyUnresolved"
+	wireguardPeerNotFound            msg.Key = "api.wireguard.peerNotFound"
+	wireguardPresharedKeyUnavailable msg.Key = "api.wireguard.presharedKeyUnavailable"
+	wireguardRequestInvalid          msg.Key = "api.wireguard.requestInvalid"
+	wireguardStatusUnavailable       msg.Key = "api.wireguard.statusUnavailable"
 )
 
 const (
@@ -47,7 +61,7 @@ func (a *wireguardAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return true
 		}
 		w.Header().Set("Allow", strings.Join(methods, ", "))
-		writeKeyedError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "common.methodNotAllowed", "Method not allowed.", nil)
+		writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed, "Method not allowed."))
 		return false
 	}
 	if r.URL.Path == wireguardStatusPath {
@@ -67,7 +81,7 @@ func (a *wireguardAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			a.peerConfig(w, r, parts[0], parts[2])
 		}
 	default:
-		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
 	}
 }
 
@@ -86,7 +100,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 		}
 	}
 	if err != nil {
-		writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.wireguard.requestInvalid", "Expected a JSON object with the documented fields.", nil)
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(wireguardRequestInvalid, "Expected a JSON object with the documented fields."))
 		return false
 	}
 	return true
@@ -117,7 +131,7 @@ func (a *wireguardAPI) keypair(w http.ResponseWriter, r *http.Request) {
 		_, err = rand.Read(psk[:])
 	}
 	if err != nil {
-		writeKeyedError(w, r, http.StatusServiceUnavailable, "KEY_GENERATION_FAILED", "api.wireguard.keyGenerationFailed", "Key generation failed.", nil)
+		writeMessage(w, r, http.StatusServiceUnavailable, "KEY_GENERATION_FAILED", msg.New(wireguardKeyGenerationFailed, "Key generation failed."))
 		return
 	}
 	out := map[string]string{"privateKey": base64.StdEncoding.EncodeToString(key.Bytes()), "publicKey": base64.StdEncoding.EncodeToString(key.PublicKey().Bytes())}
@@ -205,16 +219,16 @@ func (a *wireguardAPI) peerConfig(w http.ResponseWriter, r *http.Request, id, pe
 		return
 	}
 	if _, ok := formatClientEndpoint(req.Endpoint, 51820); !ok {
-		invalidKeyedField("/endpoint", "api.wireguard.endpointInvalid", "Expected a host name or address, with a valid port (1 to 65535) or without.", nil).write(w, r)
+		invalidMessage("/endpoint", msg.New(wireguardEndpointInvalid, "Expected a host name or address, with a valid port (1 to 65535) or without.")).write(w, r)
 		return
 	}
 	if len(req.DNS) > 8 {
-		invalidKeyedField("/dns", "api.wireguard.dnsTooMany", "Expected at most 8 DNS server addresses.", nil).write(w, r)
+		invalidMessage("/dns", msg.New(wireguardDnsTooMany, "Expected at most 8 DNS server addresses.")).write(w, r)
 		return
 	}
 	for i, s := range req.DNS {
 		if a, err := netip.ParseAddr(s); err != nil || a.Zone() != "" || a.Is4In6() {
-			invalidKeyedField(fmt.Sprintf("/dns/%d", i), "api.wireguard.dnsAddressInvalid", "Expected an IPv4 or IPv6 address.", nil).write(w, r)
+			invalidMessage(fmt.Sprintf("/dns/%d", i), msg.New(wireguardDnsAddressInvalid, "Expected an IPv4 or IPv6 address.")).write(w, r)
 			return
 		}
 	}
@@ -227,13 +241,13 @@ func (a *wireguardAPI) peerConfig(w http.ResponseWriter, r *http.Request, id, pe
 	if req.IncludePSK {
 		actor, ok := actorFromRequest(r)
 		if !ok {
-			writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "common.actorRequired", "A verified actor is required.", nil)
+			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired, "A verified actor is required."))
 			return
 		}
 		// The intent is durable before the key is read; an export audit storage cannot record does not happen.
 		finish, aerr := beginAudit(r.Context(), a.audits, actor, audit.ActionWireGuardPSKExported, id)
 		if aerr != nil {
-			writeKeyedError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "common.auditUnavailable", "Security audit storage is unavailable.", nil)
+			writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(msg.AuditUnavailable, "Security audit storage is unavailable."))
 			return
 		}
 		iface, peer, psk, err = a.store.WireGuardPeerExport(r.Context(), id, peerID, true)
@@ -248,11 +262,11 @@ func (a *wireguardAPI) peerConfig(w http.ResponseWriter, r *http.Request, id, pe
 	if err != nil {
 		switch {
 		case errors.Is(err, config.ErrPeerNotFound):
-			writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "api.wireguard.peerNotFound", "The peer does not exist.", nil)
+			writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(wireguardPeerNotFound, "The peer does not exist."))
 		case errors.Is(err, config.ErrWireGuardKeyUnresolved):
-			writeKeyedError(w, r, http.StatusConflict, "WIREGUARD_KEY_UNRESOLVED", "api.wireguard.keyUnresolved", "The interface's private key is unresolved; set it first.", nil)
+			writeMessage(w, r, http.StatusConflict, "WIREGUARD_KEY_UNRESOLVED", msg.New(wireguardKeyUnresolved, "The interface's private key is unresolved; set it first."))
 		case errors.Is(err, config.ErrPresharedKeyUnavailable):
-			writeKeyedError(w, r, http.StatusConflict, "PRESHARED_KEY_UNAVAILABLE", "api.wireguard.presharedKeyUnavailable", "The peer has no pre-shared key, or it is unresolved.", nil)
+			writeMessage(w, r, http.StatusConflict, "PRESHARED_KEY_UNAVAILABLE", msg.New(wireguardPresharedKeyUnavailable, "The peer has no pre-shared key, or it is unresolved."))
 		default:
 			writeConfigurationError(w, r, err)
 		}
@@ -339,7 +353,7 @@ func (a *wireguardAPI) statusView(w http.ResponseWriter, r *http.Request) {
 	runtime, err := a.runtime(r.Context())
 	if err != nil {
 		slog.ErrorContext(r.Context(), "WireGuard status unavailable", "error", err)
-		writeKeyedError(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", "api.wireguard.statusUnavailable", "The WireGuard status is unavailable; inspect the engine journal.", nil)
+		writeMessage(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", msg.New(wireguardStatusUnavailable, "The WireGuard status is unavailable; inspect the engine journal."))
 		return
 	}
 	items := []wireguardStatus{}

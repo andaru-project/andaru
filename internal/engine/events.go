@@ -18,7 +18,13 @@ import (
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/config"
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
+)
+
+// Message keys of the events stream.
+const (
+	eventsUnavailable msg.Key = "api.events.unavailable"
 )
 
 const eventsPath = "/api/v1/events"
@@ -226,7 +232,7 @@ func (h *webAPI) eventStream(w http.ResponseWriter, r *http.Request, source stri
 		stop, err := h.events.Subscribe(filter, deliver)
 		if err != nil {
 			slog.ErrorContext(r.Context(), "subscribe to events", "error", err)
-			writeKeyedError(w, r, http.StatusServiceUnavailable, "EVENTS_UNAVAILABLE", "api.events.unavailable", "Events are temporarily unavailable.", nil)
+			writeMessage(w, r, http.StatusServiceUnavailable, "EVENTS_UNAVAILABLE", msg.New(eventsUnavailable, "Events are temporarily unavailable."))
 			return
 		}
 		defer stop()

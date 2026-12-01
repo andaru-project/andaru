@@ -18,6 +18,18 @@ import (
 	"github.com/andaru-project/andaru/internal/render"
 )
 
+// Message keys of the inventory API.
+const (
+	inventoryInterfacesUnavailable msg.Key = "api.inventory.interfacesUnavailable"
+	inventoryLeasesUnavailable     msg.Key = "api.inventory.leasesUnavailable"
+	inventoryLldpUnavailable       msg.Key = "api.inventory.lldpUnavailable"
+	inventoryOffloadsUnavailable   msg.Key = "api.inventory.offloadsUnavailable"
+	inventoryPrefixesUnavailable   msg.Key = "api.inventory.prefixesUnavailable"
+	inventorySystemUnavailable     msg.Key = "api.inventory.systemUnavailable"
+	inventoryUsageQueryInvalid     msg.Key = "api.inventory.usageQueryInvalid"
+	inventoryUsageUnavailable      msg.Key = "api.inventory.usageUnavailable"
+)
+
 //go:embed openapi.json
 var openAPIDocument []byte
 
@@ -227,12 +239,12 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 		switch r.URL.Path {
 		case "/api/v1/status/links", "/api/v1/status/prefixes", "/api/v1/status/leases", "/api/v1/status/lldp", "/api/v1/status/offloads", "/api/v1/status/system", "/api/v1/status/usage", "/api/v1/status/traffic", "/api/v1/openapi.json":
 		default:
-			writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
+			writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
-			writeKeyedError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "common.methodNotAllowed", "Method not allowed.", nil)
+			writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed, "Method not allowed."))
 			return
 		}
 		if r.URL.Path == "/api/v1/openapi.json" {
@@ -246,7 +258,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 			view, err := generation.ReadPrefixView(prefixesRoot)
 			if err != nil {
 				slog.ErrorContext(r.Context(), "delegated prefixes unavailable", "error", err)
-				writeKeyedError(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", "api.inventory.prefixesUnavailable", "The delegated prefixes are unavailable; inspect the engine journal.", nil)
+				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventoryPrefixesUnavailable, "The delegated prefixes are unavailable; inspect the engine journal."))
 				return
 			}
 			writeJSON(w, r, http.StatusOK, view)
@@ -256,7 +268,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 			view, err := generation.ReadLeaseView(leasesRoot, leasesNow())
 			if err != nil {
 				slog.ErrorContext(r.Context(), "DHCP leases unavailable", "error", err)
-				writeKeyedError(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", "api.inventory.leasesUnavailable", "The DHCP leases are unavailable; inspect the engine journal.", nil)
+				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventoryLeasesUnavailable, "The DHCP leases are unavailable; inspect the engine journal."))
 				return
 			}
 			writeJSON(w, r, http.StatusOK, view)
@@ -268,7 +280,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 				if r.Context().Err() == nil {
 					slog.ErrorContext(r.Context(), "LLDP neighbors unavailable", "error", err)
 				}
-				writeKeyedError(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", "api.inventory.lldpUnavailable", "LLDP neighbors are unavailable; inspect the engine journal.", nil)
+				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventoryLldpUnavailable, "LLDP neighbors are unavailable; inspect the engine journal."))
 				return
 			}
 			if neighbors == nil {
@@ -283,7 +295,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 				if r.Context().Err() == nil {
 					slog.ErrorContext(r.Context(), "device offloads unavailable", "error", err)
 				}
-				writeKeyedError(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", "api.inventory.offloadsUnavailable", "Device offloads are unavailable; inspect the engine journal.", nil)
+				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventoryOffloadsUnavailable, "Device offloads are unavailable; inspect the engine journal."))
 				return
 			}
 			if devices == nil {
@@ -309,7 +321,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 				delete(query, "since")
 			}
 			if err != nil || len(query) != 0 {
-				writeKeyedError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.inventory.usageQueryInvalid", "Only since is supported, once, as a time in the form the readings carry.", nil)
+				writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(inventoryUsageQueryInvalid, "Only since is supported, once, as a time in the form the readings carry."))
 				return
 			}
 			writeJSON(w, r, http.StatusOK, traffic.view(since))
@@ -319,7 +331,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 			usage, err := host.ReadUsage(systemRoot, time.Now())
 			if err != nil {
 				slog.ErrorContext(r.Context(), "system usage unavailable", "error", err)
-				writeKeyedError(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", "api.inventory.usageUnavailable", "The system's usage is unavailable; inspect the engine journal.", nil)
+				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventoryUsageUnavailable, "The system's usage is unavailable; inspect the engine journal."))
 				return
 			}
 			writeJSON(w, r, http.StatusOK, usage)
@@ -329,7 +341,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 			info, err := host.ReadSystemInfo(systemRoot, time.Now())
 			if err != nil {
 				slog.ErrorContext(r.Context(), "system description unavailable", "error", err)
-				writeKeyedError(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", "api.inventory.systemUnavailable", "The system description is unavailable; inspect the engine journal.", nil)
+				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventorySystemUnavailable, "The system description is unavailable; inspect the engine journal."))
 				return
 			}
 			writeJSON(w, r, http.StatusOK, systemResponse{Version: buildVersion, SafeMode: generation.ReadSafeMode(systemRoot, stateDir), SystemInfo: info})
@@ -338,7 +350,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 		links, err := readLinks(r.Context())
 		if err != nil {
 			slog.ErrorContext(r.Context(), "interface inventory unavailable", "error", err)
-			writeKeyedError(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", "api.inventory.interfacesUnavailable", "Interface inventory is unavailable; inspect the engine journal.", nil)
+			writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventoryInterfacesUnavailable, "Interface inventory is unavailable; inspect the engine journal."))
 			return
 		}
 		if links == nil {
