@@ -12,6 +12,20 @@ import (
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/aliasfeed"
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of firewall findings.
+const (
+	addonsInterfaceZoneConflict       msg.Key = "render.addons.interfaceZoneConflict"
+	filterForeignFilter               msg.Key = "render.filter.foreignFilter"
+	filterManagementRequiredIpsec     msg.Key = "render.filter.managementRequiredIpsec"
+	filterManagementRequiredOpenvpn   msg.Key = "render.filter.managementRequiredOpenvpn"
+	filterManagementRequiredRules     msg.Key = "render.filter.managementRequiredRules"
+	filterManagementRequiredUpnp      msg.Key = "render.filter.managementRequiredUpnp"
+	filterManagementRequiredWireGuard msg.Key = "render.filter.managementRequiredWireGuard"
+	filterManagementUnavailable       msg.Key = "render.filter.managementUnavailable"
+	filterNftMissing                  msg.Key = "render.filter.nftMissing"
 )
 
 // nftPath labels the packet filter in a generation; it is loaded with nft, never written to /run.
@@ -65,28 +79,28 @@ func (r *renderer) filterChains() {
 	d := r.d
 	if !d.filtered() {
 		if len(d.Rules) > 0 || d.NAT.Outbound.Mode == "automatic" || len(d.NAT.PortForwards)+len(d.NAT.OneToOne) > 0 {
-			r.find("error", "MANAGEMENT_REQUIRED", "/management", "render.filter.managementRequiredRules", "Rules and NAT take effect only with a management segment, which keeps SSH reachable whatever the rules say. Set management.segment.", nil)
+			r.find("error", "MANAGEMENT_REQUIRED", "/management", msg.New(filterManagementRequiredRules, "Rules and NAT take effect only with a management segment, which keeps SSH reachable whatever the rules say. Set management.segment."))
 		}
 		// A tunnel forwards, and only the packet filter keeps forwarding in its zone.
 		if slices.ContainsFunc(d.VPN.WireGuard, func(w wireguardInterface) bool { return w.Enabled }) {
-			r.find("error", "MANAGEMENT_REQUIRED", "/management", "render.filter.managementRequiredWireGuard", "WireGuard interfaces take effect only with a management segment, which switches the packet filter on. Set management.segment.", nil)
+			r.find("error", "MANAGEMENT_REQUIRED", "/management", msg.New(filterManagementRequiredWireGuard, "WireGuard interfaces take effect only with a management segment, which switches the packet filter on. Set management.segment."))
 		}
 		if slices.ContainsFunc(d.VPN.IPsec, func(c ipsecConnection) bool { return c.Enabled }) {
-			r.find("error", "MANAGEMENT_REQUIRED", "/management", "render.filter.managementRequiredIpsec", "IPsec connections take effect only with a management segment, which switches the packet filter on. Set management.segment.", nil)
+			r.find("error", "MANAGEMENT_REQUIRED", "/management", msg.New(filterManagementRequiredIpsec, "IPsec connections take effect only with a management segment, which switches the packet filter on. Set management.segment."))
 		}
 		if d.UPnP != nil && d.UPnP.Enabled {
-			r.find("error", "MANAGEMENT_REQUIRED", "/management", "render.filter.managementRequiredUpnp", "UPnP and NAT-PMP take effect only with a management segment, which switches the packet filter on. Set management.segment.", nil)
+			r.find("error", "MANAGEMENT_REQUIRED", "/management", msg.New(filterManagementRequiredUpnp, "UPnP and NAT-PMP take effect only with a management segment, which switches the packet filter on. Set management.segment."))
 		}
 		if slices.ContainsFunc(d.VPN.OpenVPN, func(o openvpnInstance) bool { return o.Enabled }) {
-			r.find("error", "MANAGEMENT_REQUIRED", "/management", "render.filter.managementRequiredOpenvpn", "OpenVPN instances take effect only with a management segment, which switches the packet filter on. Set management.segment.", nil)
+			r.find("error", "MANAGEMENT_REQUIRED", "/management", msg.New(filterManagementRequiredOpenvpn, "OpenVPN instances take effect only with a management segment, which switches the packet filter on. Set management.segment."))
 		}
 		return
 	}
 	if !r.in.Facts.NftTool {
-		r.find("error", "TOOL_MISSING", "", "render.filter.nftMissing", "nft is not installed, so the packet filter cannot be loaded; install the nftables package.", nil)
+		r.find("error", "TOOL_MISSING", "", msg.New(filterNftMissing, "nft is not installed, so the packet filter cannot be loaded; install the nftables package."))
 	}
 	for _, unit := range r.in.Facts.FilterUnits {
-		r.find("error", "FOREIGN_FILTER", unit, "render.filter.foreignFilter", unit+" is enabled and would replace or override Andaru's packet filter at boot. Disable it.", map[string]any{"unit": unit})
+		r.find("error", "FOREIGN_FILTER", unit, msg.New(filterForeignFilter, unit+" is enabled and would replace or override Andaru's packet filter at boot. Disable it.").With(map[string]any{"unit": unit}))
 	}
 	f := &filter{r: r, families: map[string]map[family][]string{}, services: map[string]service{}}
 	for _, s := range d.Aliases.Ports {
@@ -153,7 +167,7 @@ func (r *renderer) filterChains() {
 			}
 			if existingZone, conflict := segmentZone[ifc.Name]; conflict {
 				if existingZone != ifc.Zone {
-					r.find("error", "ADDON_INTERFACE_CONFLICT", fmt.Sprintf("/addons/%d/interfaces/%d/name", i, j), "render.addons.interfaceZoneConflict", fmt.Sprintf("Add-on interface %q conflicts with an interface already assigned to another zone.", ifc.Name), map[string]any{"name": ifc.Name})
+					r.find("error", "ADDON_INTERFACE_CONFLICT", fmt.Sprintf("/addons/%d/interfaces/%d/name", i, j), msg.New(addonsInterfaceZoneConflict, fmt.Sprintf("Add-on interface %q conflicts with an interface already assigned to another zone.", ifc.Name)).With(map[string]any{"name": ifc.Name}))
 				}
 				continue
 			}
@@ -174,7 +188,7 @@ func (r *renderer) filterChains() {
 		}
 	}
 	if mgmt == "" {
-		r.find("error", "MANAGEMENT_REQUIRED", "/management/segment", "render.filter.managementUnavailable", "The management segment's interface is unavailable, so SSH would not be reachable.", nil)
+		r.find("error", "MANAGEMENT_REQUIRED", "/management/segment", msg.New(filterManagementUnavailable, "The management segment's interface is unavailable, so SSH would not be reachable."))
 		return
 	}
 	allowed := map[family][]string{}

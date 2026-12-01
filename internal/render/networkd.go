@@ -11,6 +11,20 @@ import (
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of networkd findings.
+const (
+	segmentsDnsNotApplied               msg.Key = "render.segments.dnsNotApplied"
+	segmentsRaDnsUnavailable            msg.Key = "render.segments.raDnsUnavailable"
+	segmentsRaOnUpstream                msg.Key = "render.segments.raOnUpstream"
+	segmentsRaPrefixNot64               msg.Key = "render.segments.raPrefixNot64"
+	segmentsUpstreamUnavailable         msg.Key = "render.segments.upstreamUnavailable"
+	virtualAddressesBlockOverlapsSubnet msg.Key = "render.virtualAddresses.blockOverlapsSubnet"
+	virtualAddressesHeldOnLearnedSubnet msg.Key = "render.virtualAddresses.heldOnLearnedSubnet"
+	virtualAddressesProxyNdpHeld        msg.Key = "render.virtualAddresses.proxyNdpHeld"
+	virtualAddressesProxyNdpOffSubnet   msg.Key = "render.virtualAddresses.proxyNdpOffSubnet"
 )
 
 const networkDir = "/run/systemd/network/50-andaru-"
@@ -76,7 +90,7 @@ func (r *renderer) addressing(id string, ppp bool) (sections []section, sources 
 	if v6.Mode == "delegated" {
 		up, found := r.segmentByID(v6.From)
 		if !found || !r.usable[up.Link] {
-			r.find("warning", "DEPENDENCY_UNAVAILABLE", base+"/from", "render.segments.upstreamUnavailable", "IPv6 left out: the upstream segment is unavailable.", nil)
+			r.find("warning", "DEPENDENCY_UNAVAILABLE", base+"/from", msg.New(segmentsUpstreamUnavailable, "IPv6 left out: the upstream segment is unavailable."))
 			v6 = ipv6{Mode: "none"}
 		}
 	}
@@ -97,7 +111,7 @@ func (r *renderer) addressing(id string, ppp bool) (sections []section, sources 
 	useDNS := yesNo(r.d.DNS == nil)
 	if dns := s.Addressing.DNS; dns != nil {
 		if !r.in.Facts.ResolvedInCharge {
-			r.find("warning", "DNS_NOT_APPLIED", fmt.Sprintf("/segments/%d/addressing/dns", si), "render.segments.dnsNotApplied", "This host's /etc/resolv.conf is not managed by systemd-resolved, so these servers are saved but not used.", nil)
+			r.find("warning", "DNS_NOT_APPLIED", fmt.Sprintf("/segments/%d/addressing/dns", si), msg.New(segmentsDnsNotApplied, "This host's /etc/resolv.conf is not managed by systemd-resolved, so these servers are saved but not used."))
 		}
 		// Declared order is the order servers are tried in.
 		for _, server := range dns.Servers {
@@ -137,7 +151,7 @@ func (r *renderer) addressing(id string, ppp bool) (sections []section, sources 
 	case "static":
 		network = append(network, "IPv6AcceptRA=no")
 		if !announce(v6.Addresses) && sendRA && mode != "router" {
-			r.find("warning", "RA_PREFIX_UNSUPPORTED", base+"/ra", "render.segments.raPrefixNot64", "Only /64 subnets can be announced for address autoconfiguration.", nil)
+			r.find("warning", "RA_PREFIX_UNSUPPORTED", base+"/ra", msg.New(segmentsRaPrefixNot64, "Only /64 subnets can be announced for address autoconfiguration."))
 		}
 	case "slaac", "dhcp6":
 		network = append(network, "IPv6AcceptRA=yes")
@@ -167,7 +181,7 @@ func (r *renderer) addressing(id string, ppp bool) (sections []section, sources 
 			dhcp6 = append(dhcp6, "SendRelease="+yesNo(v6.SendRelease))
 		}
 		if sendRA {
-			r.find("warning", "RA_PREFIX_UNSUPPORTED", base+"/ra", "render.segments.raOnUpstream", "Router advertisements are not sent on an upstream-facing segment.", nil)
+			r.find("warning", "RA_PREFIX_UNSUPPORTED", base+"/ra", msg.New(segmentsRaOnUpstream, "Router advertisements are not sent on an upstream-facing segment."))
 			sendRA = false
 		}
 	case "delegated":
@@ -203,7 +217,7 @@ func (r *renderer) addressing(id string, ppp bool) (sections []section, sources 
 			if _, own, _, ok := r.servedV6(s.ID); ok {
 				servers = []string{own.Addr().String()}
 			} else {
-				r.find("warning", "RA_DNS_UNAVAILABLE", base+"/addresses", "render.segments.raDnsUnavailable", "Add a static unique local address so clients can reach the DNS service over IPv6.", nil)
+				r.find("warning", "RA_DNS_UNAVAILABLE", base+"/addresses", msg.New(segmentsRaDnsUnavailable, "Add a static unique local address so clients can reach the DNS service over IPv6."))
 			}
 			domains = append([]string{r.d.DNS.LocalDomain}, r.d.DNS.SearchDomains...)
 		}
@@ -485,9 +499,9 @@ func (r *renderer) heldOnLearned() {
 		switch {
 		case j < 0:
 		case x.IsSingleIP():
-			r.find("warning", "HELD_ADDRESS_ON_LEARNED_SUBNET", fmt.Sprintf("/virtualAddresses/%d/address", i), "render.virtualAddresses.heldOnLearnedSubnet", "This address is on "+pool[j].String()+", a subnet of one of the firewall's interfaces, so the firewall answers for it there and cannot reach a host that has it. Choose an address on no subnet the firewall is on.", map[string]any{"subnet": pool[j].String()})
+			r.find("warning", "HELD_ADDRESS_ON_LEARNED_SUBNET", fmt.Sprintf("/virtualAddresses/%d/address", i), msg.New(virtualAddressesHeldOnLearnedSubnet, "This address is on "+pool[j].String()+", a subnet of one of the firewall's interfaces, so the firewall answers for it there and cannot reach a host that has it. Choose an address on no subnet the firewall is on.").With(map[string]any{"subnet": pool[j].String()}))
 		default:
-			r.find("warning", "HELD_ADDRESS_ON_LEARNED_SUBNET", fmt.Sprintf("/virtualAddresses/%d/address", i), "render.virtualAddresses.blockOverlapsSubnet", "This block overlaps "+pool[j].String()+", a subnet of one of the firewall's interfaces or a prefix delegated to it, so its local route takes traffic for that subnet, the gateway's included. Name a block the provider routes to the firewall.", map[string]any{"subnet": pool[j].String()})
+			r.find("warning", "HELD_ADDRESS_ON_LEARNED_SUBNET", fmt.Sprintf("/virtualAddresses/%d/address", i), msg.New(virtualAddressesBlockOverlapsSubnet, "This block overlaps "+pool[j].String()+", a subnet of one of the firewall's interfaces or a prefix delegated to it, so its local route takes traffic for that subnet, the gateway's included. Name a block the provider routes to the firewall.").With(map[string]any{"subnet": pool[j].String()}))
 		}
 	}
 }
@@ -515,7 +529,7 @@ func (r *renderer) proxyNDPOnLink() {
 			for _, x := range l.Addresses {
 				if y, e := netip.ParseAddr(x.Address); e == nil {
 					if y == a { // given to the firewall by DHCPv6 or SLAAC, which validation could not see
-						r.find("warning", "PROXY_NDP_ADDRESS_HELD", fmt.Sprintf("/virtualAddresses/%d/address", i), "render.virtualAddresses.proxyNdpHeld", "The uplink's link holds this address itself, so the firewall answers for it as its own and the inside host cannot have it. Name another address of the uplink's prefix.", nil)
+						r.find("warning", "PROXY_NDP_ADDRESS_HELD", fmt.Sprintf("/virtualAddresses/%d/address", i), msg.New(virtualAddressesProxyNdpHeld, "The uplink's link holds this address itself, so the firewall answers for it as its own and the inside host cannot have it. Name another address of the uplink's prefix."))
 					}
 					subnets = append(subnets, netip.PrefixFrom(y, x.PrefixLength))
 					// Only a global prefix tells the provider's: every link has its fe80::/64, and a ULA says nothing either.
@@ -524,7 +538,7 @@ func (r *renderer) proxyNDPOnLink() {
 			}
 		}
 		if known && !slices.ContainsFunc(subnets, func(p netip.Prefix) bool { return p.Contains(a) }) {
-			r.find("warning", "PROXY_NDP_OFF_SUBNET", fmt.Sprintf("/virtualAddresses/%d/address", i), "render.virtualAddresses.proxyNdpOffSubnet", "This address is on no subnet the segment's link has, so nothing there asks for it. Name an address of the uplink's prefix, or check that the link has its address.", nil)
+			r.find("warning", "PROXY_NDP_OFF_SUBNET", fmt.Sprintf("/virtualAddresses/%d/address", i), msg.New(virtualAddressesProxyNdpOffSubnet, "This address is on no subnet the segment's link has, so nothing there asks for it. Name an address of the uplink's prefix, or check that the link has its address."))
 		}
 	}
 }

@@ -5,6 +5,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of the renderer's findings.
+const (
+	filesForeignConfiguration msg.Key = "render.files.foreignConfiguration"
+	pppoeDevPppMissing        msg.Key = "render.pppoe.devPppMissing"
+	pppoePppdMissing          msg.Key = "render.pppoe.pppdMissing"
+	segmentsLinkUnavailable   msg.Key = "render.segments.linkUnavailable"
 )
 
 // Network renders the declaration for this host. It fails only when the
@@ -31,7 +41,7 @@ func Network(in Input) (Result, error) {
 	}
 	for i, s := range r.d.Segments {
 		if !r.usable[s.Link] {
-			r.find("warning", "DEPENDENCY_UNAVAILABLE", fmt.Sprintf("/segments/%d/link", i), "render.segments.linkUnavailable", "Not rendered: the segment's link is unavailable.", nil)
+			r.find("warning", "DEPENDENCY_UNAVAILABLE", fmt.Sprintf("/segments/%d/link", i), msg.New(segmentsLinkUnavailable, "Not rendered: the segment's link is unavailable."))
 		}
 	}
 	sessions := 0
@@ -47,10 +57,10 @@ func Network(in Input) (Result, error) {
 		}
 	}
 	if sessions > 0 && (!in.Facts.PPPDaemon || !in.Facts.PPPoEPlugin) {
-		r.find("error", "TOOL_MISSING", "", "render.pppoe.pppdMissing", "pppd or its pppoe.so plugin is not installed; install the ppp package.", nil)
+		r.find("error", "TOOL_MISSING", "", msg.New(pppoePppdMissing, "pppd or its pppoe.so plugin is not installed; install the ppp package."))
 	}
 	if sessions > 0 && !in.Facts.PPPDevice {
-		r.find("error", "KERNEL_SUPPORT_MISSING", "", "render.pppoe.devPppMissing", "/dev/ppp is absent, so pppd cannot start. Try `modprobe ppp_generic`; if the module does not exist (Debian cloud kernels omit it), install the standard linux-image package.", nil)
+		r.find("error", "KERNEL_SUPPORT_MISSING", "", msg.New(pppoeDevPppMissing, "/dev/ppp is absent, so pppd cannot start. Try `modprobe ppp_generic`; if the module does not exist (Debian cloud kernels omit it), install the standard linux-image package."))
 	}
 	r.wireguard()
 	r.ipsec()
@@ -62,7 +72,7 @@ func Network(in Input) (Result, error) {
 	r.addons()
 	r.file(UnclassifiedPath, "0644", Unclassified, []string{})
 	for _, path := range in.Facts.ForeignFiles {
-		r.find("error", "FOREIGN_CONFIGURATION", "", "render.files.foreignConfiguration", "A network configuration file not written by Andaru would override or conflict with it: "+path, map[string]any{"path": path})
+		r.find("error", "FOREIGN_CONFIGURATION", "", msg.New(filesForeignConfiguration, "A network configuration file not written by Andaru would override or conflict with it: "+path).With(map[string]any{"path": path}))
 	}
 	slices.SortFunc(r.result.Files, func(a, b File) int { return cmp.Compare(a.Path, b.Path) })
 	slices.SortFunc(r.result.Resolved, func(a, b Resolution) int { return cmp.Compare(a.Link, b.Link) })

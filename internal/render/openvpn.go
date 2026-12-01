@@ -6,6 +6,14 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of OpenVPN findings.
+const (
+	openvpnTlsCryptKeyNotFound    msg.Key = "render.openvpn.tlsCryptKeyNotFound"
+	openvpnTlsCryptKeyUnavailable msg.Key = "render.openvpn.tlsCryptKeyUnavailable"
 )
 
 // OpenVPNDir holds each instance's openvpn.conf and credentials in a directory named after its interface, and the
@@ -100,7 +108,7 @@ func (r *renderer) openvpn() {
 		}
 		path := fmt.Sprintf("/vpn/openvpn/%d", i)
 		if r.taken(o.Ifname, "tun", "ovpn") {
-			r.find("error", "NAME_COLLISION", path+"/ifname", "render.devices.ifnameTaken", "Another device already has the interface name "+o.Ifname+".", map[string]any{"name": o.Ifname})
+			r.find("error", "NAME_COLLISION", path+"/ifname", msg.New(devicesIfnameTaken, "Another device already has the interface name "+o.Ifname+".").With(map[string]any{"name": o.Ifname}))
 			continue
 		}
 		dir := OpenVPNDir + o.Ifname + "/"
@@ -115,7 +123,7 @@ func (r *renderer) openvpn() {
 		if i := slices.IndexFunc(r.d.PKI.CAs, func(c certificate) bool { return c.ID == o.CAID }); i >= 0 {
 			r.file(dir+"ca.crt", "0644", OpenVPNPEM(r.d.PKI.CAs[i].CertPEM), sources)
 		} else {
-			r.find("error", "CERTIFICATE_UNAVAILABLE", path+"/caId", "render.certificates.caNotFound", "Certificate authority "+o.CAID+" does not exist.", map[string]any{"id": o.CAID})
+			r.find("error", "CERTIFICATE_UNAVAILABLE", path+"/caId", msg.New(certificatesCaNotFound, "Certificate authority "+o.CAID+" does not exist.").With(map[string]any{"id": o.CAID}))
 		}
 		conf = append(conf, "ca "+dir+"ca.crt")
 		if o.CertID != "" {
@@ -123,11 +131,11 @@ func (r *renderer) openvpn() {
 				c := r.d.PKI.Certificates[i]
 				r.file(dir+"cert.crt", "0644", OpenVPNCertificate(c.CertPEM, c.ChainPEM), sources)
 			} else {
-				r.find("error", "CERTIFICATE_UNAVAILABLE", path+"/certId", "render.certificates.notFound", "Certificate "+o.CertID+" does not exist.", map[string]any{"id": o.CertID})
+				r.find("error", "CERTIFICATE_UNAVAILABLE", path+"/certId", msg.New(certificatesNotFound, "Certificate "+o.CertID+" does not exist.").With(map[string]any{"id": o.CertID}))
 			}
 			key, ok := r.in.CertificateKeys[o.CertID]
 			if !ok {
-				r.find("error", "SECRET_UNAVAILABLE", path+"/certId", "render.certificates.keyUnavailable", "The private key of certificate "+o.CertID+" is not available; set it before applying.", map[string]any{"id": o.CertID})
+				r.find("error", "SECRET_UNAVAILABLE", path+"/certId", msg.New(certificatesKeyUnavailable, "The private key of certificate "+o.CertID+" is not available; set it before applying.").With(map[string]any{"id": o.CertID}))
 			}
 			r.secret(dir+"cert.key", key, sources)
 			conf = append(conf, "cert "+dir+"cert.crt", "key "+dir+"cert.key")
@@ -137,11 +145,11 @@ func (r *renderer) openvpn() {
 			if i := slices.IndexFunc(r.d.PKI.TLSCryptKeys, func(k tlsCryptKey) bool { return k.ID == o.TLSCryptKeyID }); i >= 0 {
 				v, ok := r.in.Secrets[r.d.PKI.TLSCryptKeys[i].KeyRef.Secret]
 				if !ok {
-					r.find("error", "SECRET_UNAVAILABLE", path+"/tlsCryptKeyId", "render.openvpn.tlsCryptKeyUnavailable", "The tls-crypt key "+o.TLSCryptKeyID+" is not available; set it before applying.", map[string]any{"id": o.TLSCryptKeyID})
+					r.find("error", "SECRET_UNAVAILABLE", path+"/tlsCryptKeyId", msg.New(openvpnTlsCryptKeyUnavailable, "The tls-crypt key "+o.TLSCryptKeyID+" is not available; set it before applying.").With(map[string]any{"id": o.TLSCryptKeyID}))
 				}
 				value = v
 			} else {
-				r.find("error", "CERTIFICATE_UNAVAILABLE", path+"/tlsCryptKeyId", "render.openvpn.tlsCryptKeyNotFound", "The tls-crypt key "+o.TLSCryptKeyID+" does not exist.", map[string]any{"id": o.TLSCryptKeyID})
+				r.find("error", "CERTIFICATE_UNAVAILABLE", path+"/tlsCryptKeyId", msg.New(openvpnTlsCryptKeyNotFound, "The tls-crypt key "+o.TLSCryptKeyID+" does not exist.").With(map[string]any{"id": o.TLSCryptKeyID}))
 			}
 			r.secret(dir+"tls-crypt.key", value, sources)
 			conf = append(conf, "tls-crypt "+dir+"tls-crypt.key")
@@ -159,7 +167,7 @@ func (r *renderer) openvpn() {
 			if o.PasswordRef != nil {
 				password, ok := r.in.Secrets[o.PasswordRef.Secret]
 				if !ok || o.PasswordRef.Unresolved {
-					r.find("error", "SECRET_UNAVAILABLE", path+"/passwordRef", "render.secrets.unavailable", "Secret "+o.PasswordRef.Secret+" is not available; set it before applying.", map[string]any{"secret": o.PasswordRef.Secret})
+					r.find("error", "SECRET_UNAVAILABLE", path+"/passwordRef", msg.New(secretsUnavailable, "Secret "+o.PasswordRef.Secret+" is not available; set it before applying.").With(map[string]any{"secret": o.PasswordRef.Secret}))
 				}
 				r.result.Files = append(r.result.Files, File{Path: dir + "auth.txt", Mode: "0400", Secret: true,
 					Content: o.Username + "\n" + redacted + "\n", real: o.Username + "\n" + password + "\n", Sources: []string{path}})
