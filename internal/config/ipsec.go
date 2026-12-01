@@ -2,7 +2,6 @@ package config
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -23,6 +22,7 @@ const (
 	fieldUnicastAddressExpected    msg.Key = "config.field.unicastAddressExpected"
 	ipsecAddressWithPrefixExpected msg.Key = "config.ipsec.addressWithPrefixExpected"
 	ipsecAnyRemoteOnlyRoadWarrior  msg.Key = "config.ipsec.anyRemoteOnlyRoadWarrior"
+	ipsecEAPPasswordNotStored msg.Key = "config.ipsec.eapPasswordNotStored"
 	ipsecEapOneConnection          msg.Key = "config.ipsec.eapOneConnection"
 	ipsecEapUsernameInvalid        msg.Key = "config.ipsec.eapUsernameInvalid"
 	ipsecEapUsernameTaken          msg.Key = "config.ipsec.eapUsernameTaken"
@@ -36,6 +36,7 @@ const (
 	ipsecLocalCertOnlyForCert      msg.Key = "config.ipsec.localCertOnlyForCert"
 	ipsecLocalCertRequired         msg.Key = "config.ipsec.localCertRequired"
 	ipsecLocalSubnetsRequired      msg.Key = "config.ipsec.localSubnetsRequired"
+	ipsecPSKNotStored msg.Key = "config.ipsec.pskNotStored"
 	ipsecPolicyNoAddresses         msg.Key = "config.ipsec.policyNoAddresses"
 	ipsecPolicyNoIfname            msg.Key = "config.ipsec.policyNoIfname"
 	ipsecPolicyNoXfrm              msg.Key = "config.ipsec.policyNoXfrm"
@@ -147,7 +148,7 @@ func prepareIPsec(value map[string]any, old any) (string, error) {
 		if before != nil && before.Auth.PSKRef != nil {
 			auth["pskRef"] = secretRefMap(before.Auth.PSKRef)
 		} else {
-			return "/auth/pskRef", errors.New("No pre-shared key is stored to keep; set one.")
+			return "/auth/pskRef", msg.New(ipsecPSKNotStored, "No pre-shared key is stored to keep; set one.")
 		}
 	}
 	users, _ := auth["eapUsers"].([]any)
@@ -162,7 +163,7 @@ func prepareIPsec(value map[string]any, old any) (string, error) {
 			j = slices.IndexFunc(before.Auth.EAPUsers, func(e ipsecEAPUser) bool { return e.Username == user["username"] })
 		}
 		if j < 0 {
-			return fmt.Sprintf("/auth/eapUsers/%d/passwordRef", i), errors.New("No password is stored for this user to keep; set one.")
+			return fmt.Sprintf("/auth/eapUsers/%d/passwordRef", i), msg.New(ipsecEAPPasswordNotStored, "No password is stored for this user to keep; set one.")
 		}
 		user["passwordRef"] = secretRefMap(&before.Auth.EAPUsers[j].PasswordRef)
 	}

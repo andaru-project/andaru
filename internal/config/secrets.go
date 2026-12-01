@@ -71,7 +71,7 @@ func secretPrecondition(doc secretDocument, scope string, pw map[string]any, pat
 		actual = old.Version
 	}
 	if v != actual {
-		f := plainFault("PRECONDITION_FAILED", "", "")
+		f := &Fault{Code: "PRECONDITION_FAILED", Details: []FieldError{}}
 		f.Current = &Current{Kind: "secret", Name: name, Version: actual}
 		return f
 	}

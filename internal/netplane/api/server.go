@@ -31,8 +31,15 @@ import (
 // Message keys of the API's errors.
 const (
 	apiDeviceNotFound                msg.Key = "netplane.api.deviceNotFound"
+	apiDiagnosticBusy                msg.Key = "netplane.api.diagnosticBusy"
+	apiDiagnosticFailed              msg.Key = "netplane.api.diagnosticFailed"
+	apiDiagnosticInvalid             msg.Key = "netplane.api.diagnosticInvalid"
+	apiDiagnosticUnsupported         msg.Key = "netplane.api.diagnosticUnsupported"
+	apiJSONInvalid                   msg.Key = "netplane.api.jsonInvalid"
+	apiPollFailed                    msg.Key = "netplane.api.pollFailed"
 	apiPollerUnavailable             msg.Key = "netplane.api.pollerUnavailable"
 	apiSinceInvalid                  msg.Key = "netplane.api.sinceInvalid"
+	apiStoreFailed                   msg.Key = "netplane.api.storeFailed"
 	apiTargetDisabled                msg.Key = "netplane.api.targetDisabled"
 	apiTargetNotFound                msg.Key = "netplane.api.targetNotFound"
 	diagnosticsDeviceRequired        msg.Key = "netplane.diagnostics.deviceRequired"
@@ -207,11 +214,6 @@ type apiError struct {
 	Params  map[string]any `json:"params,omitempty"`
 }
 
-// writeError answers with an error whose English comes from elsewhere (an error's text), so the catalog has no key.
-func writeError(w http.ResponseWriter, status int, code, msg string) {
-	writeJSON(w, status, map[string]any{"error": apiError{Code: code, Message: msg}})
-}
-
 // writeKeyed answers with an error with the message m, whose key names engine.<key> in the web UI's catalog.
 func writeKeyed(w http.ResponseWriter, status int, code string, m *msg.Error) {
 	writeJSON(w, status, map[string]any{"error": apiError{Code: code, Message: m.Log, Key: string(m.Key), Params: m.Params}})
@@ -233,7 +235,7 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	state, err := s.opts.Store.LoadState(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		writeKeyed(w, http.StatusInternalServerError, "STORE_ERROR", msg.Wrap(apiStoreFailed, err))
 		return
 	}
 	writeJSON(w, http.StatusOK, state)
@@ -242,7 +244,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
 	state, err := s.opts.Store.LoadState(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		writeKeyed(w, http.StatusInternalServerError, "STORE_ERROR", msg.Wrap(apiStoreFailed, err))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": state.Devices})
@@ -252,7 +254,7 @@ func (s *Server) handleGetDevice(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	state, err := s.opts.Store.LoadState(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		writeKeyed(w, http.StatusInternalServerError, "STORE_ERROR", msg.Wrap(apiStoreFailed, err))
 		return
 	}
 	var found *model.Device
@@ -309,7 +311,7 @@ func (s *Server) handleLinkSamples(w http.ResponseWriter, r *http.Request) {
 
 	samples, err := s.opts.Store.QueryLinkSamples(r.Context(), deviceID, ifName, since)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		writeKeyed(w, http.StatusInternalServerError, "STORE_ERROR", msg.Wrap(apiStoreFailed, err))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": samples})
@@ -322,7 +324,7 @@ func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 	}
 	state, err := s.opts.Store.LoadState(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		writeKeyed(w, http.StatusInternalServerError, "STORE_ERROR", msg.Wrap(apiStoreFailed, err))
 		return
 	}
 	writeJSON(w, http.StatusOK, topology.Solve(state, time.Now().UTC()))
@@ -331,7 +333,7 @@ func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleVLANFlow(w http.ResponseWriter, r *http.Request) {
 	state, err := s.opts.Store.LoadState(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		writeKeyed(w, http.StatusInternalServerError, "STORE_ERROR", msg.Wrap(apiStoreFailed, err))
 		return
 	}
 	writeJSON(w, http.StatusOK, vlanflow.Analyze(state, topology.Solve(state, time.Now().UTC())))
@@ -340,7 +342,7 @@ func (s *Server) handleVLANFlow(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleClients(w http.ResponseWriter, r *http.Request) {
 	state, err := s.opts.Store.LoadState(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		writeKeyed(w, http.StatusInternalServerError, "STORE_ERROR", msg.Wrap(apiStoreFailed, err))
 		return
 	}
 	onlineOnly := r.URL.Query().Get("online") == "true"
@@ -400,7 +402,7 @@ func (s *Server) handlePollTarget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.opts.Poller.PollOnce(r.Context(), cfg); err != nil {
-		writeError(w, http.StatusBadGateway, "POLL_FAILED", err.Error())
+		writeKeyed(w, http.StatusBadGateway, "POLL_FAILED", msg.Wrap(apiPollFailed, err))
 		return
 	}
 	writeJSON(w, http.StatusOK, s.opts.Poller.Status()[id])
@@ -416,7 +418,7 @@ func (s *Server) handleListDiagnostics(w http.ResponseWriter, r *http.Request) {
 	}
 	runs, err := s.opts.Store.ListDiagnosticRuns(r.Context(), deviceID, limit)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		writeKeyed(w, http.StatusInternalServerError, "STORE_ERROR", msg.Wrap(apiStoreFailed, err))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": runs})
@@ -435,7 +437,7 @@ func (s *Server) handleRunDiagnostic(w http.ResponseWriter, r *http.Request) {
 		_, err = io.Copy(io.Discard, body)
 	}
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_JSON", err.Error())
+		writeKeyed(w, http.StatusBadRequest, "INVALID_JSON", msg.Wrap(apiJSONInvalid, err))
 		return
 	}
 	_ = rc.SetReadDeadline(time.Time{})
@@ -454,7 +456,7 @@ func (s *Server) handleRunDiagnostic(w http.ResponseWriter, r *http.Request) {
 	if req.Kind == model.DiagFdbLookup {
 		res, err := s.runFdbLookup(r.Context(), req, started)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "DIAG_ERROR", err.Error())
+			writeKeyed(w, http.StatusInternalServerError, "DIAG_ERROR", msg.Wrap(apiDiagnosticFailed, err))
 			return
 		}
 		s.saveAndWriteDiagnostic(w, r, res)
@@ -467,7 +469,7 @@ func (s *Server) handleRunDiagnostic(w http.ResponseWriter, r *http.Request) {
 	}
 	dev, ok, err := s.opts.Store.GetDevice(r.Context(), req.DeviceID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		writeKeyed(w, http.StatusInternalServerError, "STORE_ERROR", msg.Wrap(apiStoreFailed, err))
 		return
 	}
 	if !ok {
@@ -495,16 +497,16 @@ func (s *Server) handleRunDiagnostic(w http.ResponseWriter, r *http.Request) {
 	res, err := diagDrv.RunDiagnostic(r.Context(), cfg, req)
 	switch {
 	case errors.Is(err, driver.ErrDiagnosticRequest):
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+		writeKeyed(w, http.StatusBadRequest, "INVALID_REQUEST", msg.Wrap(apiDiagnosticInvalid, err))
 		return
 	case errors.Is(err, driver.ErrDiagnosticUnsupported):
-		writeError(w, http.StatusNotImplemented, "UNSUPPORTED", err.Error())
+		writeKeyed(w, http.StatusNotImplemented, "UNSUPPORTED", msg.Wrap(apiDiagnosticUnsupported, err))
 		return
 	case errors.Is(err, driver.ErrDiagnosticBusy):
-		writeError(w, http.StatusServiceUnavailable, "DIAG_BUSY", err.Error())
+		writeKeyed(w, http.StatusServiceUnavailable, "DIAG_BUSY", msg.Wrap(apiDiagnosticBusy, err))
 		return
 	case err != nil:
-		writeError(w, http.StatusBadGateway, "DIAG_FAILED", err.Error())
+		writeKeyed(w, http.StatusBadGateway, "DIAG_FAILED", msg.Wrap(apiDiagnosticFailed, err))
 		return
 	}
 	if res.ID == "" {

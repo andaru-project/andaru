@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/pem"
-	"errors"
 	"fmt"
 	"net/netip"
 	"regexp"
@@ -26,6 +25,7 @@ const (
 	openvpnCommonNameDefault           msg.Key = "config.openvpn.commonNameDefault"
 	openvpnCommonNameInvalid           msg.Key = "config.openvpn.commonNameInvalid"
 	openvpnCommonNameTaken             msg.Key = "config.openvpn.commonNameTaken"
+	openvpnPasswordNotStored msg.Key = "config.openvpn.passwordNotStored"
 	openvpnPoolExhausted               msg.Key = "config.openvpn.poolExhausted"
 	openvpnPortTaken                   msg.Key = "config.openvpn.portTaken"
 	openvpnPrefixNeedsTunnel6          msg.Key = "config.openvpn.prefixNeedsTunnel6"
@@ -116,7 +116,7 @@ func prepareOpenVPN(value map[string]any, old any) (string, error) {
 	}
 	before, _ := old.(*openvpnInstance)
 	if before == nil || before.PasswordRef == nil {
-		return "/passwordRef", errors.New("No password is stored to keep; set one.")
+		return "/passwordRef", msg.New(openvpnPasswordNotStored, "No password is stored to keep; set one.")
 	}
 	value["passwordRef"] = secretRefMap(before.PasswordRef)
 	return "", nil

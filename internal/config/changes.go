@@ -61,6 +61,7 @@ const (
 	changesOrderIncomplete             msg.Key = "config.changes.orderIncomplete"
 	changesPrivateKeyRequired          msg.Key = "config.changes.privateKeyRequired"
 	changesPrivateKeyUnresolved        msg.Key = "config.changes.privateKeyUnresolved"
+	changesRefused msg.Key = "config.changes.refused"
 	changesSavedVersionInvalid         msg.Key = "config.changes.savedVersionInvalid"
 	changesSchemaUnavailable           msg.Key = "config.changes.schemaUnavailable"
 	changesSecretMissing               msg.Key = "config.changes.secretMissing"
@@ -126,13 +127,13 @@ func fieldError(path string, m *msg.Error) FieldError {
 	return FieldError{Path: path, Message: m.Log, Key: string(m.Key), Params: m.Params}
 }
 
-// plainFault carries English passed through from elsewhere (an error's text), or no message at all when msg is "".
-func plainFault(code, path, msg string) *Fault {
-	f := &Fault{Code: code, Details: []FieldError{}}
-	if msg != "" {
-		f.Details = append(f.Details, FieldError{Path: path, Message: msg})
+// refusal is the fault for e, a *msg.Error from a check that also returns other errors.
+func refusal(code, path string, e error) *Fault {
+	var m *msg.Error
+	if !errors.As(e, &m) {
+		m = msg.Wrap(changesRefused, e)
 	}
-	return f
+	return fault(code, path, m)
 }
 func boundaryFault(e error) *Fault {
 	if errors.Is(e, errTooLarge) {
@@ -512,7 +513,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			} else if v := versionOf(current, key); op.Op == "delete" && (v.Version == "0" || v.Deleted) {
 				pick(fault("NOT_FOUND", input.path(i, "", false), msg.New(changesNothingToDelete, "Nothing is set to delete.")), i)
 			} else if have := map[bool]Version{true: "0", false: v.Version}[v.Deleted]; have != *op.ExpectedVersion {
-				f := plainFault("PRECONDITION_FAILED", "", "")
+				f := &Fault{Code: "PRECONDITION_FAILED", Details: []FieldError{}}
 				f.Current = &Current{Kind: "object", Collection: key.Collection, ID: key.ID, Version: v.Version, Deleted: v.Deleted}
 				pick(f, i)
 			}
@@ -550,7 +551,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			} else if v, ok := current.Versions[key]; !ok {
 				pick(fault("NOT_FOUND", input.path(i, "/id", false), msg.New(changesObjectNotFound, "Object does not exist.")), i)
 			} else if v.Deleted || v.Version != *op.ExpectedVersion {
-				f := plainFault("PRECONDITION_FAILED", "", "")
+				f := &Fault{Code: "PRECONDITION_FAILED", Details: []FieldError{}}
 				f.Current = &Current{Kind: "object", Collection: key.Collection, ID: key.ID, Version: v.Version, Deleted: v.Deleted}
 				if !v.Deleted {
 					if view, e := viewObject(before[key], v.Version, current.Secrets); e == nil {
@@ -746,24 +747,24 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		}
 		if op.Collection == "vpn.wireguard" {
 			if path, e := prepareWireGuard(value, before[key], op.Op == "create"); path != "" {
-				return empty, plainFault("VALIDATION_FAILED", input.path(i, path, true), e.Error())
+				return empty, refusal("VALIDATION_FAILED", input.path(i, path, true), e)
 			} else if e != nil {
 				return empty, fault("STORE_UNAVAILABLE", "", msg.New(changesIDAllocationFailed, "Identity allocation failed."))
 			}
 		}
 		if op.Collection == "vpn.ipsec" {
 			if path, e := prepareIPsec(value, before[key]); path != "" {
-				return empty, plainFault("VALIDATION_FAILED", input.path(i, path, true), e.Error())
+				return empty, refusal("VALIDATION_FAILED", input.path(i, path, true), e)
 			}
 		}
 		if op.Collection == "vpn.openvpn" {
 			if path, e := prepareOpenVPN(value, before[key]); path != "" {
-				return empty, plainFault("VALIDATION_FAILED", input.path(i, path, true), e.Error())
+				return empty, refusal("VALIDATION_FAILED", input.path(i, path, true), e)
 			}
 		}
 		if op.Collection == "ddns" {
 			if path, e := prepareDDNS(value, before[key]); path != "" {
-				return empty, plainFault("VALIDATION_FAILED", input.path(i, path, true), e.Error())
+				return empty, refusal("VALIDATION_FAILED", input.path(i, path, true), e)
 			}
 		}
 		for _, f := range secretFields(op.Collection, value) {
@@ -1366,7 +1367,7 @@ func owner(d *declaration, path string) (objectKey, string) {
 	return objectKey{p[0], id}, rest(2)
 }
 func rebaseValidation(details validationError, d *declaration, origins map[objectKey]int, input Changes) *Fault {
-	f := plainFault("VALIDATION_FAILED", "", "")
+	f := &Fault{Code: "VALIDATION_FAILED", Details: []FieldError{}}
 	bestOp := len(input.Operations)
 	index := objects(d)
 	nameOf := func(v any) string {

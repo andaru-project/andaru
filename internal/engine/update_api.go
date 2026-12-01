@@ -18,6 +18,7 @@ import (
 // Message keys of the software update API.
 const (
 	updateApplyPending        msg.Key = "api.update.applyPending"
+	updateFailed              msg.Key = "api.update.failed"
 	updateInProgress          msg.Key = "api.update.inProgress"
 	updateOperationInProgress msg.Key = "api.update.operationInProgress"
 	updateStatusUnavailable   msg.Key = "api.update.statusUnavailable"
@@ -271,7 +272,7 @@ func writeRunnerError(w http.ResponseWriter, r *http.Request, err error) {
 		writeMessage(w, r, http.StatusConflict, "SYSTEM_BUSY", msg.New(updateSystemBusy, "A network apply or realization job is in progress; retry once the box is idle."))
 		return
 	}
-	writeError(w, r, http.StatusBadGateway, "UPDATE_FAILED", text)
+	writeMessage(w, r, http.StatusBadGateway, "UPDATE_FAILED", msg.Wrap(updateFailed, err))
 }
 
 func (u *updateAPI) handleSyncAction(w http.ResponseWriter, r *http.Request, opState, verb string, requireIdle bool) {

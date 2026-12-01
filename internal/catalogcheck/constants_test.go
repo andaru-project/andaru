@@ -8,14 +8,15 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 )
 
 // Every msg.Key constant names an entry of the web UI's catalog: engine.<key> in web/src/locales/en.json, or its
-// plural forms. Keys are only ever such constants, and a message whose params are a literal map gives every
-// placeholder of its catalog text.
+// plural forms, and every engine. entry is named by one. Keys are only ever such constants, and a message whose params
+// are a literal map gives every placeholder of its catalog text.
 func TestKeyConstantsAreInTheCatalog(t *testing.T) {
 	raw, err := os.ReadFile("../../web/src/locales/en.json")
 	if err != nil {
@@ -158,7 +159,7 @@ func TestKeyConstantsAreInTheCatalog(t *testing.T) {
 				switch sel.Sel.Name {
 				case "Key":
 					t.Errorf("%s: a message key is a msg.Key constant, not a conversion", fset.Position(x.Pos()))
-				case "New":
+				case "New", "Wrap":
 					if len(x.Args) == 0 {
 						return true
 					}
@@ -167,7 +168,11 @@ func TestKeyConstantsAreInTheCatalog(t *testing.T) {
 						t.Errorf("%s: a message key is a msg.Key constant", fset.Position(x.Pos()))
 						return true
 					}
-					placeholders(x.Pos(), key, withParams[x])
+					params := withParams[x]
+					if sel.Sel.Name == "Wrap" {
+						params = &ast.CompositeLit{Elts: []ast.Expr{&ast.KeyValueExpr{Key: &ast.BasicLit{Kind: token.STRING, Value: `"detail"`}}}}
+					}
+					placeholders(x.Pos(), key, params)
 				}
 			case *ast.CompositeLit:
 				sel, ok := x.Type.(*ast.SelectorExpr)
@@ -198,7 +203,39 @@ func TestKeyConstantsAreInTheCatalog(t *testing.T) {
 			return true
 		})
 	}
+	// No catalog entry under engine. outlives its constant.
+	named := map[string]bool{}
+	for _, names := range consts {
+		for _, key := range names {
+			named["engine."+key] = true
+		}
+	}
+	for entry := range catalog {
+		base := entry
+		for _, form := range []string{".zero", ".one", ".two", ".few", ".many", ".other"} {
+			base = strings.TrimSuffix(base, form)
+		}
+		if strings.HasPrefix(entry, "engine.") && !named[entry] && !named[base] {
+			t.Errorf("%s in web/src/locales/en.json names no msg.Key constant; remove it", entry)
+		}
+	}
 	t.Logf("%d message key constants", found)
+}
+
+var placeholder = regexp.MustCompile(`\{([A-Za-z][A-Za-z0-9_]*)\}`)
+
+// forms is the catalog English of key: the text itself, or its plural forms.
+func forms(catalog map[string]string, key string) []string {
+	if text, ok := catalog[key]; ok {
+		return []string{text}
+	}
+	var out []string
+	for _, form := range []string{"zero", "one", "two", "few", "many", "other"} {
+		if text, ok := catalog[key+"."+form]; ok {
+			out = append(out, text)
+		}
+	}
+	return out
 }
 
 // isKeyType says whether e is msg.Key, or Key inside package msg.

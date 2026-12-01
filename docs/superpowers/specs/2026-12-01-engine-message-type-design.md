@@ -40,7 +40,8 @@ func (e *Error) Error() string { return e.Log }
 - **Helpers take a `*msg.Error`.** `bad`, `fault`, `writeError`, `find` and their siblings take the message, not a key
   and a string. There is no helper that takes bare English for the user, so none can be called with it.
 - **English from elsewhere** (a remote service's reply, an add-on's text, a parser's error) is an argument of a keyed
-  message: `{Key: ddnsUpdateRefused, Params: {"detail": reply}}`, and the catalog decides where it goes.
+  message: `msg.Wrap(fleetPollFailed, err)` makes the error's text its `Log` and its `{detail}`, and the catalog
+  decides where it goes.
 
 ## On the wire
 
@@ -61,9 +62,10 @@ One test: every `msg.Key` constant in the engine's source has an `engine.<key>` 
 knowledge of helpers, closures or message types, because the compiler now does that work. Keys are only ever
 constants: a literal or computed `msg.Key` (in `msg.New`, a `msg.Error` literal or a conversion) fails. Where a
 message's params are a literal map (`msg.New(k, …).With(map…)`), each placeholder of its catalog text must be among
-them. Once the last package moves, it also reports catalog entries under `engine.` that no constant names.
+them. It also refuses catalog entries under `engine.` that no constant names, so the catalog keeps no dead text.
 
-The current guard (`internal/catalogcheck`, andaru#331) is removed when the last package moves.
+The earlier source-parsing guard (andaru#331) went when the last package moved, with the helpers that took bare
+English (`writeError`, `writeKeyedError`, `plainFault`, `findText`).
 
 ## Order
 

@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"net/netip"
@@ -30,6 +29,7 @@ const (
 	ddnsInterfaceIdOnlyForHost msg.Key = "config.ddns.interfaceIdOnlyForHost"
 	ddnsLanSegmentExpected     msg.Key = "config.ddns.lanSegmentExpected"
 	ddnsNameOutsideZone        msg.Key = "config.ddns.nameOutsideZone"
+	ddnsSecretNotStored msg.Key = "config.ddns.secretNotStored"
 	ddnsSecretRequired         msg.Key = "config.ddns.secretRequired"
 	ddnsSecretUnknown          msg.Key = "config.ddns.secretUnknown"
 	ddnsSegment64Expected      msg.Key = "config.ddns.segment64Expected"
@@ -107,7 +107,7 @@ func prepareDDNS(value map[string]any, old any) (string, error) {
 			continue
 		}
 		if before == nil || before.Secrets[name] == nil {
-			return "/secrets/" + name, errors.New("No secret is stored to keep; set one.")
+			return "/secrets/" + name, msg.New(ddnsSecretNotStored, "No secret is stored to keep; set one.")
 		}
 		secrets[name] = secretRefMap(before.Secrets[name])
 	}

@@ -41,10 +41,6 @@ func finding(severity, code, path string, m *msg.Error) Finding {
 	return Finding{Severity: severity, Code: code, Path: path, Message: m.Log, Key: string(m.Key), Params: m.Params}
 }
 
-// findText adds a finding whose English comes from an add-on, which the catalog does not hold.
-func (r *renderer) findText(severity, code, path, message string) {
-	r.result.Findings = append(r.result.Findings, Finding{Severity: severity, Code: code, Path: path, Message: message})
-}
 func linkPath(i int, field string) string {
 	if field == "" {
 		return fmt.Sprintf("/links/%d", i)
