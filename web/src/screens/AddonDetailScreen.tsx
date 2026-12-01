@@ -443,7 +443,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
               {manifest.systemAccess && (
                 <Alert color="blue" variant="light" mt="sm" role="note" icon={<ShieldMark />} title="Privileged mode">
                   <List size="sm" spacing={2}>
-                    {manifest.systemAccess.reasons.map((reason) => <List.Item key={reason}>{reason}</List.Item>)}
+                    {/* Reasons are distinct as declared, not necessarily once translated: keyed by position. */}
+                    {manifest.systemAccess.reasons.map((reason, i) => <List.Item key={i}>{reason}</List.Item>)}
                   </List>
                 </Alert>
               )}

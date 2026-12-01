@@ -224,6 +224,11 @@ func resolveTexts(m *Manifest, locales map[string]map[string]string) error {
 					return fmt.Errorf("%s/%s.json: %q: %s", i18nDir, locale, k, msg)
 				}
 			}
+			if m.SystemAccess != nil && slices.Contains(m.SystemAccess.Reasons, Text{I18n: k}) {
+				if msg := checkReason(v); msg != "" {
+					return fmt.Errorf("%s/%s.json: %q: %s", i18nDir, locale, k, msg)
+				}
+			}
 		}
 	}
 	en := locales[DefaultLocale]

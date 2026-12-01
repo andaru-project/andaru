@@ -204,8 +204,9 @@ allow it.
 
 ### Add-ons that run with system access
 
-`systemAccess: {"reasons": ["…"]}` in the manifest, one to eight distinct reasons of up to 200 characters, keeps
-today's runtime: a rootful system Quadlet with host networking and the allowlisted capabilities. The `network-interface` profile and its allowlist move under it.
+`systemAccess: {"reasons": ["…"]}` in the manifest, one to eight distinct reasons of up to 200 characters, each
+literal or `{"i18n": "key"}`, keeps today's runtime: a rootful system Quadlet with host networking and the allowlisted
+capabilities. The `network-interface` profile and its allowlist move under it.
 
 - **UI:** the catalog listing and the install dialog show the **Privileged** mark. Only the add-on's details
   page explains it: an informative **Privileged mode** panel lists the manifest's reasons as bullets. Install asks the administrator to confirm.

@@ -337,7 +337,7 @@ func TestParseManifestRejections(t *testing.T) {
 		{
 			name:    "a systemAccess reason is not blank",
 			mutate:  func(s string) string { return strings.Replace(s, `"Creates the tailscale0 interface."]`, `"Creates the tailscale0 interface.", " "]`, 1) },
-			wantErr: "/systemAccess/reasons/1",
+			wantErr: "text must not be empty",
 		},
 		{
 			name:    "systemAccess takes at most 8 reasons",
@@ -360,6 +360,11 @@ func TestParseManifestRejections(t *testing.T) {
 			name:    "a systemAccess reason ends in no control character either",
 			mutate:  func(s string) string { return strings.Replace(s, `"Creates the tailscale0 interface."]`, `"Creates the tailscale0 interface.\n"]`, 1) },
 			wantErr: "/systemAccess/reasons/0",
+		},
+		{
+			name:    "systemAccess reasons name different translations",
+			mutate:  func(s string) string { return strings.Replace(s, `["Creates the tailscale0 interface."]`, `[{"i18n": "r"}, {"i18n": "r"}]`, 1) },
+			wantErr: "/systemAccess/reasons/1: duplicate",
 		},
 		{
 			name:    "systemAccess reasons differ",
@@ -680,7 +685,7 @@ func TestRootlessManifest(t *testing.T) {
 		t.Fatalf("rootless healthCmd: %v", err)
 	}
 	full, err := ParseManifest([]byte(validTailscaleManifest))
-	if err != nil || full.SystemAccess == nil || len(full.SystemAccess.Reasons) != 1 || full.SystemAccess.Reasons[0] != "Creates the tailscale0 interface." {
+	if err != nil || full.SystemAccess == nil || len(full.SystemAccess.Reasons) != 1 || full.SystemAccess.Reasons[0] != (Text{Literal: "Creates the tailscale0 interface."}) {
 		t.Fatalf("systemAccess = %+v, %v", full.SystemAccess, err)
 	}
 	// A reason's 200 characters are characters, not bytes.
