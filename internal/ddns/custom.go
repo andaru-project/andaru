@@ -44,45 +44,56 @@ var placeholder = regexp.MustCompile(`\{(ip|ipv4|ipv6|hostname|secret\.[A-Za-z][
 // secretLike is anything written as a secret placeholder, so one whose name the schema refuses is reported.
 var secretLike = regexp.MustCompile(`\{secret\.[^{}]*\}`)
 
+// Problem is what is wrong with a Custom setting: its English, and its key and values in the web UI's catalog.
+type Problem struct {
+	Key     string
+	Message string
+	Params  map[string]any
+}
+
 // CheckCustom returns the problems of Custom settings for an entry publishing the families v4 and v6 with the named
 // secrets, each with the JSON pointer of its field below the settings.
-func CheckCustom(s CustomSettings, v4, v6 bool, secrets []string) map[string]string {
-	out := map[string]string{}
+func CheckCustom(s CustomSettings, v4, v6 bool, secrets []string) map[string]Problem {
+	out := map[string]Problem{}
+	problem := func(path, key, msg string, params map[string]any) {
+		out[path] = Problem{Key: key, Message: msg, Params: params}
+	}
 	combined := s.Requests == "combined"
 	check := func(path, template string) {
 		for _, m := range placeholder.FindAllStringSubmatch(pfsense(template), -1) {
 			switch name := m[1]; {
 			case name == "ip" && combined:
-				out[path] = "{ip} names the family of one request; a combined request uses {ipv4} and {ipv6}."
+				// The catalog's placeholders are filled with the template's own, written as they are.
+				problem(path, "ddns.custom.ipInCombined", "{ip} names the family of one request; a combined request uses {ipv4} and {ipv6}.", map[string]any{"ip": "{ip}", "ipv4": "{ipv4}", "ipv6": "{ipv6}"})
 			case name == "ipv4" && !v4, name == "ipv6" && !v6:
-				out[path] = "{" + name + "} names a family the entry does not publish."
+				problem(path, "ddns.custom.familyUnpublished", "{"+name+"} names a family the entry does not publish.", map[string]any{"placeholder": "{" + name + "}"})
 			case strings.HasPrefix(name, "secret.") && !slices.Contains(secrets, strings.TrimPrefix(name, "secret.")):
-				out[path] = "{" + name + "} names a secret the entry does not have."
+				problem(path, "ddns.custom.secretMissing", "{"+name+"} names a secret the entry does not have.", map[string]any{"placeholder": "{" + name + "}"})
 			}
 		}
 		for _, m := range secretLike.FindAllString(pfsense(template), -1) {
 			if !placeholder.MatchString(m) {
-				out[path] = m + " is no secret placeholder: a secret's name is a letter, then up to 31 letters and digits."
+				problem(path, "ddns.custom.secretPlaceholderInvalid", m+" is no secret placeholder: a secret's name is a letter, then up to 31 letters and digits.", map[string]any{"placeholder": m})
 			}
 		}
 	}
 	u, err := url.Parse(pfsense(s.URL))
 	switch {
 	case err != nil || u.Host == "" || u.User != nil || u.Fragment != "":
-		out["/url"] = "Expected an https URL with a host."
+		problem("/url", "ddns.custom.urlInvalid", "Expected an https URL with a host.", nil)
 	case u.Scheme == "http" && !s.AllowInsecureHTTP:
-		out["/url"] = "An http URL sends the credentials in the clear: it needs allowInsecureHttp."
+		problem("/url", "ddns.custom.httpNeedsInsecure", "An http URL sends the credentials in the clear: it needs allowInsecureHttp.", nil)
 	case u.Scheme != "https" && u.Scheme != "http":
-		out["/url"] = "Expected an https URL with a host."
+		problem("/url", "ddns.custom.urlInvalid", "Expected an https URL with a host.", nil)
 	}
-	if out["/url"] == "" {
+	if _, refused := out["/url"]; !refused {
 		check("/url", s.URL)
 	}
 	for name, v := range s.Headers {
 		check("/headers/"+name, v)
 	}
 	if s.Body != "" && (s.Method == "" || s.Method == http.MethodGet) {
-		out["/body"] = "A GET request has no body."
+		problem("/body", "ddns.custom.getHasNoBody", "A GET request has no body.", nil)
 	}
 	check("/body", s.Body)
 	if s.Success != nil {
@@ -90,16 +101,16 @@ func CheckCustom(s CustomSettings, v4, v6 bool, secrets []string) map[string]str
 		check("/success/regex", s.Success.Regex)
 		if s.Success.Regex != "" {
 			if _, err := regexp.Compile(placeholder.ReplaceAllString(pfsense(s.Success.Regex), "x")); err != nil {
-				out["/success/regex"] = "Expected a regular expression."
+				problem("/success/regex", "ddns.custom.regexInvalid", "Expected a regular expression.", nil)
 			}
 		}
 	}
 	if named := s.families(""); combined && len(named) > 0 && (v4 && !slices.Contains(named, IPv4) || v6 && !slices.Contains(named, IPv6)) {
-		out["/requests"] = "A combined request names the address of every family the entry publishes, or of none."
+		problem("/requests", "ddns.custom.combinedFamilies", "A combined request names the address of every family the entry publishes, or of none.", nil)
 	}
 	need := map[string]string{"basic": "password", "bearer": "token"}[s.Auth]
 	if need != "" && !slices.Contains(secrets, need) {
-		out["/auth"] = fmt.Sprintf("%s authentication needs the secret %q.", s.Auth, need)
+		problem("/auth", "ddns.custom.authNeedsSecret", fmt.Sprintf("%s authentication needs the secret %q.", s.Auth, need), map[string]any{"auth": s.Auth, "secret": need})
 	}
 	return out
 }

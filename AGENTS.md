@@ -15,4 +15,5 @@ Every text a person reads is translatable ([design](docs/superpowers/specs/2026-
 - **Engine messages:** an error, field error or finding carries its English `message` and a catalog `key` with
   `params` (`writeKeyedError`, `invalidKeyedField`, `FieldError{Key: …}`, `Finding{Key: …}`); the UI shows
   `engine.<key>` from `web/src/locales/en.json`. Keys are string literals, and `internal/catalogcheck` refuses a key
-  missing from the catalog or a placeholder without its param. The error `code` stays for clients to branch on.
+  missing from the catalog, a placeholder without its param, and a message without a key that writes its own English
+  (only English from elsewhere, such as `err.Error()`, may go unkeyed). The error `code` stays for clients to branch on.

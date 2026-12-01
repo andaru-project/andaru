@@ -74,12 +74,18 @@ These include field errors, preview findings, refusals and lifecycle errors. The
   A message without a key, or with one an older UI does not know, shows its English.
 - **The UI translates at its boundary:** `ApiClient` renders the message of an error, its field errors and the
   preview's findings as they arrive, so screens keep showing `.message`.
-- **A guard:** a Go test (`internal/catalogcheck`) parses the engine's source and checks that every key it sends is a
-  string literal with an `engine.<key>` entry in `web/src/locales/en.json`, and that every placeholder of that English
-  is among the message's params.
+- **A guard:** a Go test (`internal/catalogcheck`) parses the engine's source. A message type is any struct with
+  `Key`, `Message` and `Params` fields, so a new one is checked without being listed. Every key is a string literal
+  with an `engine.<key>` entry in `web/src/locales/en.json` (or its plural forms), every placeholder of that English is
+  among the message's params, and a literal English message matches the catalog. A message without a key may carry
+  only English from elsewhere (an error's text, a remote service, an add-on): one that writes a string literal fails.
+  Helpers are followed to their callers, closures within their own function, so a new helper needs no list either.
 
-This is the largest part: about 700 messages, mostly in `internal/config`. It moves by package, one PR each. A message
-without a key falls back to its English `message`, so the UI keeps working while it moves.
+This was the largest part: about 1,500 messages, moved by package (andaru#324 to andaru#330, then the guard's
+refusal of unkeyed text). A message without a key falls back to its English `message`. The guard follows written
+English into a local variable and through a `fmt.Sprintf` format a helper takes; its limit is English held further
+away, in an error (`errors.New("…")` sent as `err.Error()`) or a table read by index, which passes as English from
+elsewhere.
 
 ## Order
 

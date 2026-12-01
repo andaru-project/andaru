@@ -116,7 +116,11 @@ func TestCheckCustom(t *testing.T) {
 		{"combined naming none", CustomSettings{URL: "https://x.example/?h={hostname}", Requests: "combined"}, true, true, map[string]string{}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got := CheckCustom(c.s, c.v4, c.v6, []string{"k", "token"}); !maps.Equal(got, c.want) {
+			got := map[string]string{}
+			for path, p := range CheckCustom(c.s, c.v4, c.v6, []string{"k", "token"}) {
+				got[path] = p.Message
+			}
+			if !maps.Equal(got, c.want) {
 				t.Fatalf("got %v, want %v", got, c.want)
 			}
 		})
