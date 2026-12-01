@@ -70,7 +70,7 @@ func (x listenIndex) bind(place string) (portBind, bool) {
 }
 
 // validateAddonPortShapes checks add-on i's ports on their own: name, protocol, range, and places.
-func validateAddonPortShapes(d *declaration, i int, bad func(string, string)) {
+func validateAddonPortShapes(d *declaration, i int, bad func(path, key, msg string, params map[string]any)) {
 	a := &d.Addons[i]
 	if len(a.Ports) == 0 {
 		return
@@ -80,29 +80,29 @@ func validateAddonPortShapes(d *declaration, i int, bad func(string, string)) {
 	for j, port := range a.Ports {
 		p := fmt.Sprintf("/addons/%d/ports/%d", i, j)
 		if !addon.ValidPortName(port.Name) {
-			bad(p+"/name", "A port name is 1 to 32 lowercase letters, digits and underscores, starting with a letter.")
+			bad(p+"/name", "config.addonPorts.nameInvalid", "A port name is 1 to 32 lowercase letters, digits and underscores, starting with a letter.", nil)
 		} else if names[port.Name] {
-			bad(p+"/name", "Another port of this add-on has this name.")
+			bad(p+"/name", "config.addonPorts.nameTaken", "Another port of this add-on has this name.", nil)
 		}
 		names[port.Name] = true
 		// ANDARU_PORT_<NAME>_<port> of a range must not be another port's ANDARU_PORT_<NAME>.
 		for _, other := range a.Ports {
 			if rest, ok := strings.CutPrefix(port.Name, other.Name+"_"); ok && other.LastPort != 0 {
 				if n, err := strconv.Atoi(rest); err == nil && strconv.Itoa(n) == rest && n >= other.Port && n <= other.last() {
-					bad(p+"/name", "Port "+other.Name+"'s range already uses this name; choose another.")
+					bad(p+"/name", "config.addonPorts.nameInRange", "Port "+other.Name+"'s range already uses this name; choose another.", map[string]any{"port": other.Name})
 				}
 			}
 		}
 		if port.Protocol != "tcp" && port.Protocol != "udp" {
-			bad(p+"/protocol", "Expected tcp or udp.")
+			bad(p+"/protocol", "config.addonPorts.protocolInvalid", "Expected tcp or udp.", nil)
 		}
 		if port.Port < 1 || port.Port > 65535 {
-			bad(p+"/port", "Expected a port from 1 to 65535.")
+			bad(p+"/port", "config.addonPorts.portRange", "Expected a port from 1 to 65535.", nil)
 		} else if port.LastPort != 0 && (port.LastPort <= port.Port || port.LastPort > 65535 || port.LastPort-port.Port+1 > addon.MaxPortRange) {
-			bad(p+"/lastPort", fmt.Sprintf("The last port must be above the first, at most 65535, with at most %d ports in the range.", addon.MaxPortRange))
+			bad(p+"/lastPort", "config.addonPorts.lastPortRange", fmt.Sprintf("The last port must be above the first, at most 65535, with at most %d ports in the range.", addon.MaxPortRange), map[string]any{"count": addon.MaxPortRange})
 		}
 		if len(port.Listen) == 0 {
-			bad(p, "Choose where this port listens.")
+			bad(p, "config.addonPorts.listenRequired", "Choose where this port listens.", nil)
 		}
 		var binds []portBind
 		for k, place := range port.Listen {
@@ -110,11 +110,11 @@ func validateAddonPortShapes(d *declaration, i int, bad func(string, string)) {
 			b, ok := places.bind(place)
 			switch {
 			case !ok:
-				bad(lp, "Expected a segment, a WireGuard interface, a virtual address or an address of this firewall.")
+				bad(lp, "config.addonPorts.placeInvalid", "Expected a segment, a WireGuard interface, a virtual address or an address of this firewall.", nil)
 			case places.down[place] && a.Enabled: // a disabled add-on may keep it
-				bad(lp, "This WireGuard interface is disabled.")
+				bad(lp, "config.addonPorts.wireguardDisabled", "This WireGuard interface is disabled.", nil)
 			case slices.Contains(binds, b):
-				bad(lp, "This place is listed twice.")
+				bad(lp, "config.addonPorts.placeDuplicate", "This place is listed twice.", nil)
 			default:
 				binds = append(binds, b)
 			}
@@ -124,7 +124,7 @@ func validateAddonPortShapes(d *declaration, i int, bad func(string, string)) {
 		}
 	}
 	if sockets > maxAddonSockets {
-		bad(fmt.Sprintf("/addons/%d/ports", i), fmt.Sprintf("An add-on listens on at most %d sockets.", maxAddonSockets))
+		bad(fmt.Sprintf("/addons/%d/ports", i), "config.addonPorts.socketLimit", fmt.Sprintf("An add-on listens on at most %d sockets.", maxAddonSockets), map[string]any{"count": maxAddonSockets})
 	}
 }
 
@@ -136,13 +136,19 @@ type hostListener struct {
 	addrs    []netip.Addr
 }
 
+// The listeners named in English words; the others are named by their protocol's name.
+const (
+	webListener  = "the web interface"
+	acmeListener = "the ACME HTTP-01 responder"
+)
+
 // hostListeners are the ports the firewall's own services take. Like OpenVPN's check, the services that listen on
 // every address count as taking the port everywhere.
 func hostListeners(d *declaration) []hostListener {
 	every := func(protocol string, port int, what string) hostListener { return hostListener{protocol, port, what, nil} }
 	out := []hostListener{every("tcp", 22, "SSH"), every("tcp", 53, "DNS"), every("udp", 53, "DNS"), every("udp", 67, "DHCP"), every("udp", 547, "DHCPv6")}
 	// The web interface listens on the management segment's addresses only, or everywhere when it has none.
-	web := hostListener{"tcp", 8443, "the web interface", nil}
+	web := hostListener{"tcp", 8443, webListener, nil}
 	if d.Management != nil {
 		for _, s := range d.Segments {
 			if s.ID == d.Management.Segment {
@@ -173,15 +179,15 @@ func hostListeners(d *declaration) []hostListener {
 		}
 	}
 	if slices.ContainsFunc(d.ACME.Orders, func(o acmeOrder) bool { return o.Challenge.HTTP01 != nil }) {
-		out = append(out, every("tcp", 8480, "the ACME HTTP-01 responder"))
+		out = append(out, every("tcp", 8480, acmeListener))
 	}
 	return out
 }
 
-// hostConflict is the firewall's own service a port collides with, or "". A socket bound to an interface takes the
-// port on every address, so it collides with any of them; one on an address, with a service on every address or on
-// that one.
-func hostConflict(listeners []hostListener, port addonPort, places listenIndex) string {
+// hostConflict is the firewall's own service a port collides with, and whether there is one. A socket bound to an
+// interface takes the port on every address, so it collides with any of them; one on an address, with a service on
+// every address or on that one.
+func hostConflict(listeners []hostListener, port addonPort, places listenIndex) (hostListener, bool) {
 	for _, l := range listeners {
 		if l.protocol != port.Protocol || l.port < port.Port || l.port > port.last() {
 			continue
@@ -190,10 +196,10 @@ func hostConflict(listeners []hostListener, port addonPort, places listenIndex) 
 			b, ok := places.bind(place)
 			return ok && (b.iface != "" || slices.Contains(l.addrs, b.addr))
 		}) {
-			return fmt.Sprintf("Port %d/%s is taken by %s.", l.port, port.Protocol, l.what)
+			return l, true
 		}
 	}
-	return ""
+	return hostListener{}, false
 }
 
 // collides reports whether two sockets on one port and protocol take the same place: a socket bound to an interface
@@ -211,7 +217,7 @@ func (b portBind) collides(o portBind) bool {
 // validateAddonPortConflicts refuses a port of an enabled add-on that the firewall's own services take. TCP ports of
 // add-ons that clash are the kernel's to refuse: the socket unit fails, and with it the apply. UDP ports are not: two
 // sockets systemd opened both bind one place (SO_REUSEADDR) and split its datagrams, so those are refused here.
-func validateAddonPortConflicts(d *declaration, bad func(string, string)) {
+func validateAddonPortConflicts(d *declaration, bad func(path, key, msg string, params map[string]any)) {
 	type held struct {
 		addon, index int
 		port         addonPort
@@ -226,8 +232,16 @@ func validateAddonPortConflicts(d *declaration, bad func(string, string)) {
 		}
 		for j, port := range a.Ports {
 			path := fmt.Sprintf("/addons/%d/ports/%d/port", i, j)
-			if msg := hostConflict(listeners, port, places); msg != "" {
-				bad(path, msg)
+			if l, ok := hostConflict(listeners, port, places); ok {
+				msg := fmt.Sprintf("Port %d/%s is taken by %s.", l.port, port.Protocol, l.what)
+				switch l.what {
+				case webListener:
+					bad(path, "config.addonPorts.portTakenByWeb", msg, map[string]any{"port": l.port, "protocol": port.Protocol})
+				case acmeListener:
+					bad(path, "config.addonPorts.portTakenByACME", msg, map[string]any{"port": l.port, "protocol": port.Protocol})
+				default:
+					bad(path, "config.addonPorts.portTakenByService", msg, map[string]any{"port": l.port, "protocol": port.Protocol, "service": l.what})
+				}
 				continue
 			}
 			if port.Protocol != "udp" {
@@ -246,14 +260,16 @@ func validateAddonPortConflicts(d *declaration, bad func(string, string)) {
 				}
 				// Both hear of it, so whichever entry is saved shows it.
 				takenBy := func(a, b held) {
-					owner := "of " + d.Addons[b.addon].ID
-					if a.addon == b.addon {
-						owner = "of this add-on"
-					}
 					at := fmt.Sprintf("/addons/%d/ports/%d/port", a.addon, a.index)
-					if !reported[at] {
-						reported[at] = true
-						bad(at, fmt.Sprintf("Port %d/udp is taken by port %s %s.", max(a.port.Port, b.port.Port), b.port.Name, owner))
+					if reported[at] {
+						return
+					}
+					reported[at] = true
+					port := max(a.port.Port, b.port.Port)
+					if a.addon == b.addon {
+						bad(at, "config.addonPorts.udpTakenOwn", fmt.Sprintf("Port %d/udp is taken by port %s of this add-on.", port, b.port.Name), map[string]any{"port": port, "name": b.port.Name})
+					} else {
+						bad(at, "config.addonPorts.udpTakenOther", fmt.Sprintf("Port %d/udp is taken by port %s of %s.", port, b.port.Name, d.Addons[b.addon].ID), map[string]any{"port": port, "name": b.port.Name, "addon": d.Addons[b.addon].ID})
 					}
 				}
 				takenBy(cur, h)
@@ -266,7 +282,7 @@ func validateAddonPortConflicts(d *declaration, bad func(string, string)) {
 
 // validateAddonPortsAgainstManifest checks an add-on's ports against its manifest: an enabled add-on places every port
 // the manifest fixes, as the manifest declares it, and has ports of its administrator's only when the manifest lets it.
-func validateAddonPortsAgainstManifest(m *addon.Manifest, a *addonConfig, p string, bad func(string, string)) {
+func validateAddonPortsAgainstManifest(m *addon.Manifest, a *addonConfig, p string, bad func(path, key, msg string, params map[string]any)) {
 	var fixed []addon.PortSpec
 	userDefined := false
 	if m.Ports != nil {
@@ -280,9 +296,9 @@ func validateAddonPortsAgainstManifest(m *addon.Manifest, a *addonConfig, p stri
 			if fixed[k].LastPort != 0 {
 				want += fmt.Sprintf("-%d", fixed[k].LastPort)
 			}
-			bad(fmt.Sprintf("%s/ports/%d/port", p, j), fmt.Sprintf("Port %s is %s/%s.", port.Name, want, fixed[k].Protocol))
+			bad(fmt.Sprintf("%s/ports/%d/port", p, j), "config.addonPorts.fixedMismatch", fmt.Sprintf("Port %s is %s/%s.", port.Name, want, fixed[k].Protocol), map[string]any{"name": port.Name, "ports": want, "protocol": fixed[k].Protocol})
 		case k < 0 && !userDefined:
-			bad(fmt.Sprintf("%s/ports/%d/name", p, j), "This add-on takes no ports of your own.")
+			bad(fmt.Sprintf("%s/ports/%d/name", p, j), "config.addonPorts.noUserPorts", "This add-on takes no ports of your own.", nil)
 		}
 	}
 	if !a.Enabled {
@@ -297,8 +313,8 @@ func validateAddonPortsAgainstManifest(m *addon.Manifest, a *addonConfig, p stri
 	switch len(missing) {
 	case 0:
 	case 1:
-		bad(p+"/ports", fmt.Sprintf("Choose where port %s listens.", missing[0]))
+		bad(p+"/ports", "config.addonPorts.placesMissing", fmt.Sprintf("Choose where port %s listens.", missing[0]), map[string]any{"count": 1, "ports": missing[0]})
 	default:
-		bad(p+"/ports", fmt.Sprintf("Choose where ports %s listen.", strings.Join(missing, ", ")))
+		bad(p+"/ports", "config.addonPorts.placesMissing", fmt.Sprintf("Choose where ports %s listen.", strings.Join(missing, ", ")), map[string]any{"count": len(missing), "ports": strings.Join(missing, ", ")})
 	}
 }
