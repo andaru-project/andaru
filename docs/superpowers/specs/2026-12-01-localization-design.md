@@ -82,8 +82,10 @@ These include field errors, preview findings, refusals and lifecycle errors. The
   Helpers are followed to their callers, closures within their own function, so a new helper needs no list either.
 
 This was the largest part: about 1,500 messages, moved by package (andaru#324 to andaru#330, then the guard's
-refusal of unkeyed text). A message without a key falls back to its English `message`. The guard's limit: English
-built away from the message (`errors.New("…")` returned and sent as `err.Error()`) passes as English from elsewhere.
+refusal of unkeyed text). A message without a key falls back to its English `message`. The guard follows written
+English into a local variable and through a `fmt.Sprintf` format a helper takes; its limit is English held further
+away, in an error (`errors.New("…")` sent as `err.Error()`) or a table read by index, which passes as English from
+elsewhere.
 
 ## Order
 

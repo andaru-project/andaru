@@ -843,8 +843,9 @@ func validateManifest(m *Manifest) []FieldError {
 	}
 	if m.Description == nil {
 		bad("/description", "addon.manifest.descriptionRequired", "description is required", nil)
-	} else if msg := checkDescription(m.Description.Literal); msg != "" {
-		errs = append(errs, FieldError{Path: "/description", Message: msg})
+	} else if fe := checkDescription(m.Description.Literal); fe.Message != "" {
+		fe.Path = "/description"
+		errs = append(errs, fe)
 	}
 	if strings.TrimSpace(m.Version) == "" {
 		bad("/version", "addon.manifest.versionRequired", "version is required", nil)

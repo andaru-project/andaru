@@ -41,15 +41,15 @@ const (
 
 var localePattern = regexp.MustCompile(`^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?$`)
 
-// checkDescription returns why a catalog description is unusable, or "".
-func checkDescription(s string) string {
+// checkDescription returns why a catalog description is unusable, with no Message when it is usable.
+func checkDescription(s string) FieldError {
 	if utf8.RuneCountInString(s) > MaxDescriptionRunes {
-		return fmt.Sprintf("description exceeds %d characters", MaxDescriptionRunes)
+		return FieldError{Key: "addon.manifest.descriptionTooLong", Message: fmt.Sprintf("description exceeds %d characters", MaxDescriptionRunes), Params: map[string]any{"max": MaxDescriptionRunes}}
 	}
 	if strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' }) {
-		return "description must be a single line without control characters"
+		return FieldError{Key: "addon.manifest.descriptionNotOneLine", Message: "description must be a single line without control characters"}
 	}
-	return ""
+	return FieldError{}
 }
 
 // HasChangelog reports whether the add-on ships release notes.
@@ -229,8 +229,8 @@ func resolveTexts(m *Manifest, locales map[string]map[string]string) error {
 				return fmt.Errorf("%s/%s.json: key %q is not used by the manifest", i18nDir, locale, k)
 			}
 			if m.Description != nil && k == m.Description.I18n {
-				if msg := checkDescription(v); msg != "" {
-					return fmt.Errorf("%s/%s.json: %q: %s", i18nDir, locale, k, msg)
+				if fe := checkDescription(v); fe.Message != "" {
+					return fmt.Errorf("%s/%s.json: %q: %s", i18nDir, locale, k, fe.Message)
 				}
 			}
 			if m.SystemAccess != nil && slices.Contains(m.SystemAccess.Reasons, Text{I18n: k}) {

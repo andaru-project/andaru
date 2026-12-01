@@ -31,6 +31,7 @@ var placeholder = regexp.MustCompile(`\{([A-Za-z][A-Za-z0-9_]*)\}`)
 type fn struct {
 	scope   string
 	args    []string
+	body    ast.Node
 	funcArg map[string]*ast.FuncType
 }
 
@@ -82,15 +83,9 @@ func TestEngineKeysAreInTheCatalog(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	types, slices := messageTypes(files[0].file)
-	for _, p := range files[1:] {
-		ty, sl := messageTypes(p.file)
-		for k := range ty {
-			types[k] = true
-		}
-		for k := range sl {
-			slices[k] = true
-		}
+	types, slices := map[string]map[string]bool{}, map[string]map[string]string{}
+	for _, p := range files {
+		messageTypes(p.dir, p.file, types, slices)
 	}
 	if len(types) == 0 {
 		t.Fatal("no message types found: no struct has Key, Message and Params fields")
@@ -132,11 +127,12 @@ func TestEngineKeysAreInTheCatalog(t *testing.T) {
 			if _, seeded := seeds[name(s.in.scope)]; seeded {
 				continue
 			}
-			k, m := paramIndex(s.in.args, key), paramIndex(s.in.args, message)
+			k, m := paramIndex(s.in.args, key), messageParam(s.in.args, message)
 			if keyed && k < 0 || !keyed && m < 0 {
 				continue
 			}
-			if _, seen := forwarders[s.in.scope]; !seen {
+			// A helper that sends messages with and without a key is a keyed one: its callers' keys are checked.
+			if old, seen := forwarders[s.in.scope]; !seen || old.key < 0 && keyed {
 				p := paramIndex(s.in.args, params)
 				if id, isIdent := params.(*ast.Ident); p < 0 && params != nil && !(isIdent && id.Name == "nil") {
 					p = unknown // the forwarder builds its params itself
@@ -158,7 +154,7 @@ func TestEngineKeysAreInTheCatalog(t *testing.T) {
 		}
 		where := fset.Position(s.at).String()
 		if !keyed {
-			if paramIndex(s.in.args, message) < 0 && writesText(message) {
+			if messageParam(s.in.args, message) < 0 && (writesText(message) || assignsText(s.in.body, message)) {
 				t.Errorf("%s: this engine message writes English without a catalog key; give it a key (see AGENTS.md)", where)
 			}
 			continue
@@ -220,10 +216,9 @@ func TestEngineKeysAreInTheCatalog(t *testing.T) {
 	t.Logf("%d keyed messages", found)
 }
 
-// messageTypes returns the file's structs with Key, Message and Params fields, and its named slices of any struct
-// (filtered against the message types by the caller's use).
-func messageTypes(f *ast.File) (types, slices map[string]bool) {
-	types, slices = map[string]bool{}, map[string]bool{}
+// messageTypes adds the file's structs with Key, Message and Params fields to types (name to directories), and its
+// named slice types to slices (directory and name to element type).
+func messageTypes(dir string, f *ast.File, types map[string]map[string]bool, slices map[string]map[string]string) {
 	for _, decl := range f.Decls {
 		g, ok := decl.(*ast.GenDecl)
 		if !ok {
@@ -243,29 +238,50 @@ func messageTypes(f *ast.File) (types, slices map[string]bool) {
 					}
 				}
 				if fields["key"] && fields["message"] && fields["params"] {
-					types[ts.Name.Name] = true
+					if types[ts.Name.Name] == nil {
+						types[ts.Name.Name] = map[string]bool{}
+					}
+					types[ts.Name.Name][dir] = true
 				}
 			case *ast.ArrayType:
-				slices[ts.Name.Name+"\x00"+typeName(x.Elt)] = true
+				if slices[dir] == nil {
+					slices[dir] = map[string]string{}
+				}
+				slices[dir][ts.Name.Name] = typeName(x.Elt)
 			}
 		}
 	}
-	return types, slices
+}
+
+// isType says whether e, a type written in dir, is one of types: a name of dir's package, or pkg.Name of a package
+// whose directory is named pkg.
+func isType(types map[string]map[string]bool, dir string, e ast.Expr) bool {
+	if star, ok := e.(*ast.StarExpr); ok {
+		e = star.X
+	}
+	switch x := e.(type) {
+	case *ast.Ident:
+		return types[x.Name][dir]
+	case *ast.SelectorExpr:
+		if pkg, ok := x.X.(*ast.Ident); ok {
+			for d := range types[x.Sel.Name] {
+				if filepath.Base(d) == pkg.Name {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // collect returns the file's message literals and calls, each with the function it sits in.
-func collect(t *testing.T, fset *token.FileSet, dir string, f *ast.File, types, slices map[string]bool) []site {
+func collect(t *testing.T, fset *token.FileSet, dir string, f *ast.File, types map[string]map[string]bool, slices map[string]map[string]string) []site {
 	keyedSlice := func(e ast.Expr) bool {
 		if a, ok := e.(*ast.ArrayType); ok {
-			return types[typeName(a.Elt)]
+			return isType(types, dir, a.Elt)
 		}
-		for k := range slices {
-			named, elem, _ := strings.Cut(k, "\x00")
-			if named == typeName(e) && types[elem] {
-				return true
-			}
-		}
-		return false
+		id, ok := e.(*ast.Ident)
+		return ok && slices[dir][id.Name] != "" && types[slices[dir][id.Name]][dir]
 	}
 	var out []site
 	var stack []ast.Node
@@ -283,7 +299,7 @@ func collect(t *testing.T, fset *token.FileSet, dir string, f *ast.File, types, 
 					elided = keyedSlice(outer.Type)
 				}
 			}
-			if types[typeName(x.Type)] || elided {
+			if isType(types, dir, x.Type) || elided {
 				s := site{at: x.Pos(), dir: dir, top: top, in: in}
 				for _, e := range x.Elts {
 					kv, ok := e.(*ast.KeyValueExpr)
@@ -327,11 +343,12 @@ func enclosing(dir string, stack []ast.Node) (string, fn) {
 	}
 	for i := len(stack) - 1; i >= 0; i-- {
 		var ft *ast.FuncType
+		var body ast.Node
 		switch x := stack[i].(type) {
 		case *ast.FuncDecl:
-			ft = x.Type
+			ft, body = x.Type, x.Body
 		case *ast.FuncLit:
-			ft = x.Type
+			ft, body = x.Type, x.Body
 		}
 		if ft == nil {
 			continue
@@ -348,12 +365,14 @@ func enclosing(dir string, stack []ast.Node) (string, fn) {
 		if in.args != nil || in.scope != "" {
 			continue
 		}
-		in.args = params(ft)
+		in.args, in.body = params(ft), body
 		switch x := stack[i].(type) {
 		case *ast.FuncDecl:
 			in.scope = declScope(dir, x.Name.Name)
 		case *ast.FuncLit:
-			if name := closureName(stack, i); name != "" {
+			if name := closureName(stack, i); name != "" && top == "" {
+				in.scope = declScope(dir, name) // a package-level closure is the package's function
+			} else if name != "" {
 				in.scope = dir + "/" + top + "/" + name
 			}
 		}
@@ -396,7 +415,7 @@ func lookup(forwarders map[string]forwarder, s site) (forwarder, bool) {
 		if ft, ok := s.in.funcArg[name]; ok {
 			args := params(ft)
 			fw := forwarder{indexOf(args, "key"), max(indexOf(args, "msg"), indexOf(args, "message")), indexOf(args, "params")}
-			return fw, fw.message >= 0
+			return fw, fw.message >= 0 && (fw.key >= 0 || indexOf(args, "path") >= 0)
 		}
 	}
 	if fw, ok := forwarders[declScope(s.dir, name)]; ok {
@@ -418,16 +437,59 @@ func name(scope string) string {
 	return scope[strings.LastIndexAny(scope, "./")+1:]
 }
 
-// writesText says whether a message's English is written here: it holds a non-empty string literal.
+// writesText says whether a message's English is written here: it holds a non-empty string literal, other than an
+// argument of a strings function (a separator or a suffix to trim).
 func writesText(e ast.Expr) bool {
 	found := false
 	ast.Inspect(e, func(n ast.Node) bool {
+		if c, ok := n.(*ast.CallExpr); ok {
+			if sel, ok := c.Fun.(*ast.SelectorExpr); ok {
+				if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == "strings" {
+					return false
+				}
+			}
+		}
 		if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING && lit.Value != `""` && lit.Value != "``" {
 			found = true
 		}
 		return !found
 	})
 	return found
+}
+
+// assignsText says whether message is a variable that body assigns written English to.
+func assignsText(body ast.Node, message ast.Expr) bool {
+	id, ok := message.(*ast.Ident)
+	if !ok || body == nil {
+		return false
+	}
+	found := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.AssignStmt:
+			for i, l := range x.Lhs {
+				if lid, ok := l.(*ast.Ident); ok && lid.Name == id.Name && i < len(x.Rhs) && writesText(x.Rhs[i]) {
+					found = true
+				}
+			}
+		case *ast.ValueSpec:
+			for i, n := range x.Names {
+				if n.Name == id.Name && i < len(x.Values) && writesText(x.Values[i]) {
+					found = true
+				}
+			}
+		}
+		return !found
+	})
+	return found
+}
+
+// messageParam is the parameter a message's English comes from: the parameter itself, or the format of fmt.Sprintf.
+func messageParam(args []string, message ast.Expr) int {
+	if c, ok := message.(*ast.CallExpr); ok && calleeName(c) == "Sprintf" && len(c.Args) > 0 {
+		return paramIndex(args, c.Args[0])
+	}
+	return paramIndex(args, message)
 }
 
 func params(ft *ast.FuncType) []string {
