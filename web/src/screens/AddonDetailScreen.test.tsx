@@ -516,6 +516,7 @@ it('keeps the installed version until an update is reviewed, staged and saved wi
     },
     'POST /api/v1/addons/sample/stage?manifest=': () => {
       calls.push('stage update');
+      detail.update!.staged = { present: true, staging: false, digest: newerDigest };
       return jsonResponse(202, { present: false, staging: true, digest: newerDigest });
     },
     'PUT /api/v1/config/addons/org.andaru.sample?manifest=': (init) => {
@@ -550,6 +551,8 @@ it('keeps the installed version until an update is reviewed, staged and saved wi
   // The update cannot be installed before it is downloaded.
   expect(screen.getByRole('button', { name: 'Install update' })).toBeDisabled();
   await user.click(screen.getByRole('button', { name: 'Download update' }));
+  // Downloaded, it can be installed from the banner as well as from the form.
+  await vi.waitFor(() => expect(screen.getAllByRole('button', { name: 'Install update' })).toHaveLength(2));
   await user.click(screen.getAllByRole('button', { name: 'Install update' })[0]);
   await vi.waitFor(() => expect(calls).toEqual(['stage update', 'save update {"uiHost":"sample.lan","region":"eu"}']));
 
@@ -583,6 +586,8 @@ it.each([
   ['inactive', { Start: true, Stop: false, Restart: false }],
   ['failed', { Start: true, Stop: false, Restart: false }],
   ['unknown', { Start: true, Stop: true, Restart: true }],
+  ['reloading', { Start: false, Stop: true, Restart: true }],
+  ['deactivating', { Start: false, Stop: false, Restart: false }],
 ])('offers only the unit actions that make sense for a unit %s', async (activeState, enabled) => {
   const base = makeDetail();
   fetchRoutes({
@@ -597,6 +602,19 @@ it.each([
     if (on) expect(button).toBeEnabled();
     else expect(button).toBeDisabled();
   }
+});
+
+it('shows no download state for an installed add-on already downloaded', async () => {
+  const base = makeDetail();
+  fetchRoutes({
+    '/api/v1/addons/sample': base,
+    '/api/v1/config/zones': zonesFixture,
+    '/api/v1/config/addons/org.andaru.sample': { value: base.saved, version: '4' },
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+  });
+  renderDetail();
+  expect(await screen.findByText('Sample Add-on')).toBeInTheDocument();
+  expect(screen.queryByText(/Ready to install|Not downloaded/)).not.toBeInTheDocument();
 });
 
 it('says an add-on whose installed manifest no longer loads needs its update saved', async () => {

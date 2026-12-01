@@ -283,7 +283,7 @@ func (r Realizer) ensureAddonDirs(set []placed) error {
 		if addonService.MatchString(f.path) {
 			u, found, err := addon.LookupUser(r.Root, slug)
 			if err != nil || !found {
-				return errors.Join(fmt.Errorf("add-on %s has no host user; stage its image again", slug), err)
+				return errors.Join(fmt.Errorf("add-on %s has no host user; download it again", slug), err)
 			}
 			owner = &u
 		}

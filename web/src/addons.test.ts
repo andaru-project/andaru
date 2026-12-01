@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import {
   buildSettingsPayload,
+  versionLabel,
   deprecationLabel,
   errorsFollowingRows,
   followRenamedRows,
@@ -183,4 +184,9 @@ it('leaves references alone when the old key stays on another row, the new key i
   const cleared = { ...before, backends: [{ ...backends[0], values: { ...backends[0].values, name: '' } }, backends[1]] };
   expect(defaultBackend(followRenamedRows(listProperties, before, cleared))).toBe('app');
   expect(followRenamedRows(listProperties, before, before)).toBe(before);
+});
+
+it('names the software in an add-on version only when the add-on has another name', () => {
+  expect(versionLabel('HAProxy', { name: 'HAProxy', version: '3.2.28' }, '0.1.1')).toBe('3.2.28 (manifest 0.1.1)');
+  expect(versionLabel('Sample Add-on', { name: 'SampleApp', version: '2.0.0' }, '1.0.0')).toBe('SampleApp 2.0.0 (manifest 1.0.0)');
 });

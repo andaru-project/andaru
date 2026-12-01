@@ -87,7 +87,7 @@ const logLineOptions = [
 const lifecycleActions: Array<{ action: 'start' | 'stop' | 'restart'; label: string; mark: typeof PlayMark; states: string[] }> = [
   { action: 'start', label: 'Start', mark: PlayMark, states: ['inactive', 'failed', 'unknown'] },
   { action: 'stop', label: 'Stop', mark: StopMark, states: ['active', 'activating', 'reloading', 'unknown'] },
-  { action: 'restart', label: 'Restart', mark: RestartMark, states: ['active', 'activating', 'unknown'] },
+  { action: 'restart', label: 'Restart', mark: RestartMark, states: ['active', 'activating', 'reloading', 'unknown'] },
 ];
 
 export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: AddonDetailScreenProps) {

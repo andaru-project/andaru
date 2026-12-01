@@ -176,10 +176,10 @@ func (r *renderer) addons() {
 		if r.in.Facts.StagedImagesErr != "" {
 			r.find("error", "ADDON_STAGED_STATE_UNREADABLE", basePath, fmt.Sprintf("Staged add-on image index is unreadable: %s", r.in.Facts.StagedImagesErr))
 		} else if !slices.Contains(r.in.Facts.StagedImages, addon.StagedKeyOf(m)) {
-			r.find("error", "ADDON_IMAGE_NOT_STAGED", basePath, fmt.Sprintf("Add-on %q image %s is not staged locally; stage the image before applying.", m.Name, m.Runtime.Image))
+			r.find("error", "ADDON_IMAGE_NOT_STAGED", basePath, fmt.Sprintf("Add-on %q is not downloaded; download it on its page before applying.", m.Name))
 		} else if _, ok := r.in.Facts.AddonUsers[m.Slug]; !ok && m.SystemAccess == nil {
 			// Staging creates the user, so this is a user removed by hand or left without its subordinate IDs.
-			r.find("error", "ADDON_USER_MISSING", basePath, fmt.Sprintf("Add-on %q has no host user of its own; stage its image again.", m.Name))
+			r.find("error", "ADDON_USER_MISSING", basePath, fmt.Sprintf("Add-on %q has no host user of its own; download it again on its page.", m.Name))
 		}
 		r.renderAddon(i, a, m, &emittedMgmtRequired)
 	}
