@@ -214,7 +214,7 @@ func validateAddons(d *declaration) []FieldError {
 				}
 			}
 		}
-		validateAddonPortShapes(d, i, bad)
+		validateAddonPortShapes(d, i, keyedBad(bad))
 		for _, dir := range []struct {
 			name   string
 			grants map[string]string
@@ -227,7 +227,7 @@ func validateAddons(d *declaration) []FieldError {
 			}
 		}
 	}
-	validateAddonPortConflicts(d, bad)
+	validateAddonPortConflicts(d, keyedBad(bad))
 	return out
 }
 
@@ -373,7 +373,7 @@ func validateAddonsAgainstCatalog(cat *addon.Catalog, d *declaration, written ma
 					}
 				}
 			}
-			validateAddonPortsAgainstManifest(m, a, p, bad)
+			validateAddonPortsAgainstManifest(m, a, p, keyedBad(bad))
 		}
 	}
 	for _, fe := range validateAddonsWebUISeparation(cat, d, managementHosts) {

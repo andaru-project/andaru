@@ -8,6 +8,24 @@ import (
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/delegation"
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of delegated DHCPv6.
+const (
+	dhcp6DelegatedDelegatedLength msg.Key = "config.dhcp6.delegatedDelegatedLength"
+	dhcp6DelegatedLeaseEmpty      msg.Key = "config.dhcp6.delegatedLeaseEmpty"
+	dhcp6DelegatedLeasePrefix     msg.Key = "config.dhcp6.delegatedLeasePrefix"
+	dhcp6DelegatedNeedsRequest    msg.Key = "config.dhcp6.delegatedNeedsRequest"
+	dhcp6DelegatedNoExcluded      msg.Key = "config.dhcp6.delegatedNoExcluded"
+	dhcp6DelegatedPoolLength      msg.Key = "config.dhcp6.delegatedPoolLength"
+	dhcp6DelegatedPoolPosition    msg.Key = "config.dhcp6.delegatedPoolPosition"
+	dhcp6NotSuffix                msg.Key = "config.dhcp6.notSuffix"
+	dhcp6PoolOverlapsDelegated    msg.Key = "config.dhcp6.poolOverlapsDelegated"
+	dhcp6PrefixIdNoPool           msg.Key = "config.dhcp6.prefixIdNoPool"
+	dhcp6PrefixIdRange            msg.Key = "config.dhcp6.prefixIdRange"
+	dhcp6PrefixIdTaken            msg.Key = "config.dhcp6.prefixIdTaken"
+	dhcp6SubnetIdBits             msg.Key = "config.dhcp6.subnetIdBits"
 )
 
 // subnetBits is how many bits a DHCPv6 segment's requested prefix leaves for subnet IDs; false without a request.
@@ -46,7 +64,7 @@ func suffix(raw string) (netip.Addr, bool) {
 
 // validateDelegatedDHCP6 checks an entry on a delegated segment. Positions are judged under the WAN's requested
 // length, the only size known before the provider answers; the prefix actually delegated is judged at apply.
-func validateDelegatedDHCP6(d *declaration, wan segment, e dhcp6Entry, p string, names map[string]bool, wanPools map[string][]netip.Prefix, bad func(path, key, msg string, params map[string]any)) {
+func validateDelegatedDHCP6(d *declaration, wan segment, e dhcp6Entry, p string, names map[string]bool, wanPools map[string][]netip.Prefix, bad func(string, *msg.Error)) {
 	hint := 64
 	if l := wan.Addressing.IPv6.RequestPrefixLength; l != nil {
 		hint = *l
@@ -64,7 +82,7 @@ func validateDelegatedDHCP6(d *declaration, wan segment, e dhcp6Entry, p string,
 		}
 	}
 	if e.LeaseTime != 0 && (e.LeaseTime < 300 || e.LeaseTime > 604800) {
-		bad(p+"/leaseTime", "config.dhcp.leaseTimeRange", "Expected 300 to 604800 seconds.", nil)
+		bad(p+"/leaseTime", msg.New(dhcpLeaseTimeRange, "Expected 300 to 604800 seconds."))
 	}
 	const notSuffix = "Expected a suffix: an IPv6 address whose first 64 bits are zero."
 	var taken [][2]netip.Addr
@@ -74,20 +92,20 @@ func validateDelegatedDHCP6(d *declaration, wan segment, e dhcp6Entry, p string,
 		last, ok2 := suffix(r.Last)
 		switch {
 		case !ok1:
-			bad(rp+"/first", "config.dhcp6.notSuffix", notSuffix, nil)
+			bad(rp+"/first", msg.New(dhcp6NotSuffix, notSuffix))
 		case !ok2:
-			bad(rp+"/last", "config.dhcp6.notSuffix", notSuffix, nil)
+			bad(rp+"/last", msg.New(dhcp6NotSuffix, notSuffix))
 		case last.Less(first):
-			bad(rp, "config.dhcp.rangeReversed", "The first address comes after the last.", nil)
+			bad(rp, msg.New(dhcpRangeReversed, "The first address comes after the last."))
 		case slices.ContainsFunc(taken, func(t [2]netip.Addr) bool { return !last.Less(t[0]) && !t[1].Less(first) }):
-			bad(rp, "config.dhcp.rangeOverlaps", "The range overlaps another range.", nil)
+			bad(rp, msg.New(dhcpRangeOverlaps, "The range overlaps another range."))
 		default:
 			taken = append(taken, [2]netip.Addr{first, last})
 		}
 	}
 	for j, raw := range e.DNSServers {
 		if a, err := netip.ParseAddr(raw); err != nil || !a.Is6() || a.Is4In6() || a.Zone() != "" || a.IsLinkLocalUnicast() || !validUnicast(a) {
-			bad(fmt.Sprintf("%s/dnsServers/%d", p, j), "config.dhcp6.unicastNotLinkLocal", "Expected a unicast IPv6 address that is not link-local.", nil)
+			bad(fmt.Sprintf("%s/dnsServers/%d", p, j), msg.New(dhcp6UnicastNotLinkLocal, "Expected a unicast IPv6 address that is not link-local."))
 		}
 	}
 	validateDHCP6Options(e.DomainSearch, e.NTPServers, e.Options, p, bad)
@@ -95,28 +113,28 @@ func validateDelegatedDHCP6(d *declaration, wan segment, e dhcp6Entry, p string,
 	if pd := e.PrefixDelegation; pd != nil {
 		pp := p + "/prefixDelegation"
 		if pd.Prefix != "" {
-			bad(pp+"/prefix", "config.dhcp6.delegatedPoolPosition", "A delegated segment's pool is a position in the WAN's prefix: set subnetId and length.", nil)
+			bad(pp+"/prefix", msg.New(dhcp6DelegatedPoolPosition, "A delegated segment's pool is a position in the WAN's prefix: set subnetId and length."))
 		}
 		if pd.ExcludedPrefix != "" {
-			bad(pp+"/excludedPrefix", "config.dhcp6.delegatedNoExcluded", "An excluded prefix is not offered on a delegated segment.", nil)
+			bad(pp+"/excludedPrefix", msg.New(dhcp6DelegatedNoExcluded, "An excluded prefix is not offered on a delegated segment."))
 		}
 		switch {
 		case hint >= 64:
-			bad(pp+"/length", "config.dhcp6.delegatedNeedsRequest", "A pool needs the WAN to request a prefix of 63 or shorter (requestPrefixLength).", nil)
+			bad(pp+"/length", msg.New(dhcp6DelegatedNeedsRequest, "A pool needs the WAN to request a prefix of 63 or shorter (requestPrefixLength)."))
 		case pd.Length <= hint || pd.Length > 64:
-			bad(pp+"/length", "config.dhcp6.delegatedPoolLength", fmt.Sprintf("Expected %d to 64: longer than the WAN's /%d request.", hint+1, hint), map[string]any{"min": hint + 1, "request": hint})
+			bad(pp+"/length", msg.New(dhcp6DelegatedPoolLength, fmt.Sprintf("Expected %d to 64: longer than the WAN's /%d request.", hint+1, hint)).With(map[string]any{"min": hint + 1, "request": hint}))
 		case pd.DelegatedLength < pd.Length || pd.DelegatedLength > 64:
-			bad(pp+"/delegatedLength", "config.dhcp6.delegatedDelegatedLength", fmt.Sprintf("Expected %d to 64: the pool's length or longer.", pd.Length), map[string]any{"min": pd.Length})
+			bad(pp+"/delegatedLength", msg.New(dhcp6DelegatedDelegatedLength, fmt.Sprintf("Expected %d to 64: the pool's length or longer.", pd.Length)).With(map[string]any{"min": pd.Length}))
 		default:
 			n, err := strconv.ParseUint(pd.SubnetID, 16, 16)
 			pool, ok := delegation.Place(base, n, pd.Length)
 			switch {
 			case err != nil || !ok:
-				bad(pp+"/subnetId", "config.dhcp6.subnetIdBits", fmt.Sprintf("Expected a hexadecimal position of %d bits.", pd.Length-hint), map[string]any{"bits": pd.Length - hint})
+				bad(pp+"/subnetId", msg.New(dhcp6SubnetIdBits, fmt.Sprintf("Expected a hexadecimal position of %d bits.", pd.Length-hint)).With(map[string]any{"bits": pd.Length - hint}))
 			case slices.ContainsFunc(lans, pool.Overlaps):
-				bad(pp+"/subnetId", "config.dhcp6.poolOverlapsDelegated", "The pool overlaps a delegated segment's /64.", nil)
+				bad(pp+"/subnetId", msg.New(dhcp6PoolOverlapsDelegated, "The pool overlaps a delegated segment's /64."))
 			case slices.ContainsFunc(wanPools[wan.ID], pool.Overlaps):
-				bad(pp+"/subnetId", "config.dhcp6.poolOverlapsPool", "The pool overlaps another DHCPv6 entry's pool.", nil)
+				bad(pp+"/subnetId", msg.New(dhcp6PoolOverlapsPool, "The pool overlaps another DHCPv6 entry's pool."))
 			default:
 				wanPools[wan.ID] = append(wanPools[wan.ID], pool)
 				idBits = pd.DelegatedLength - pd.Length
@@ -130,28 +148,28 @@ func validateDelegatedDHCP6(d *declaration, wan segment, e dhcp6Entry, p string,
 		duid := strings.ToLower(l.DUID)
 		switch {
 		case !validDUID(duid):
-			bad(lp+"/duid", "config.dhcp6.duidInvalid", "Expected a DUID of type 1 to 4 with the length its type needs (RFC 8415).", nil)
+			bad(lp+"/duid", msg.New(dhcp6DuidInvalid, "Expected a DUID of type 1 to 4 with the length its type needs (RFC 8415)."))
 		case duids[duid]:
-			bad(lp+"/duid", "config.dhcp6.duidTaken", "This DUID already has a static lease.", nil)
+			bad(lp+"/duid", msg.New(dhcp6DuidTaken, "This DUID already has a static lease."))
 		default:
 			duids[duid] = true
 			e.StaticLeases[j].DUID = duid
 		}
 		if l.Prefix != "" {
-			bad(lp+"/prefix", "config.dhcp6.delegatedLeasePrefix", "A delegated segment's prefix changes with the provider's; name a position in the pool with prefixId.", nil)
+			bad(lp+"/prefix", msg.New(dhcp6DelegatedLeasePrefix, "A delegated segment's prefix changes with the provider's; name a position in the pool with prefixId."))
 		}
 		if l.Address == "" && l.PrefixID == "" {
-			bad(lp, "config.dhcp6.delegatedLeaseEmpty", "Expected an address, a prefixId or both.", nil)
+			bad(lp, msg.New(dhcp6DelegatedLeaseEmpty, "Expected an address, a prefixId or both."))
 		}
 		if l.Address != "" {
 			a, ok := suffix(l.Address)
 			switch {
 			case !ok:
-				bad(lp+"/address", "config.dhcp6.notSuffix", notSuffix, nil)
+				bad(lp+"/address", msg.New(dhcp6NotSuffix, notSuffix))
 			case slices.ContainsFunc(taken, func(t [2]netip.Addr) bool { return !a.Less(t[0]) && !t[1].Less(a) }):
-				bad(lp+"/address", "config.dhcp6.leaseInRange", "This address is inside a range; reserve one outside them.", nil)
+				bad(lp+"/address", msg.New(dhcp6LeaseInRange, "This address is inside a range; reserve one outside them."))
 			case addresses[a]:
-				bad(lp+"/address", "config.dhcp.leaseAddressTaken", "This address already has a static lease.", nil)
+				bad(lp+"/address", msg.New(dhcpLeaseAddressTaken, "This address already has a static lease."))
 			default:
 				addresses[a] = true
 			}
@@ -160,20 +178,20 @@ func validateDelegatedDHCP6(d *declaration, wan segment, e dhcp6Entry, p string,
 			n, err := strconv.ParseUint(l.PrefixID, 16, 16)
 			switch {
 			case idBits < 0:
-				bad(lp+"/prefixId", "config.dhcp6.prefixIdNoPool", "Expected a pool on this entry (prefixDelegation).", nil)
+				bad(lp+"/prefixId", msg.New(dhcp6PrefixIdNoPool, "Expected a pool on this entry (prefixDelegation)."))
 			case err != nil || (idBits < 16 && n>>idBits != 0):
-				bad(lp+"/prefixId", "config.dhcp6.prefixIdRange", fmt.Sprintf("Expected 0 to %x: a position in the pool.", uint64(1)<<idBits-1), map[string]any{"max": fmt.Sprintf("%x", uint64(1)<<idBits-1)})
+				bad(lp+"/prefixId", msg.New(dhcp6PrefixIdRange, fmt.Sprintf("Expected 0 to %x: a position in the pool.", uint64(1)<<idBits-1)).With(map[string]any{"max": fmt.Sprintf("%x", uint64(1)<<idBits-1)}))
 			case ids[n]:
-				bad(lp+"/prefixId", "config.dhcp6.prefixIdTaken", "This position already has a static lease.", nil)
+				bad(lp+"/prefixId", msg.New(dhcp6PrefixIdTaken, "This position already has a static lease."))
 			default:
 				ids[n] = true
 				e.StaticLeases[j].PrefixID = strconv.FormatUint(n, 16)
 			}
 		}
 		if l.Hostname != "" && !dnsLabel.MatchString(l.Hostname) {
-			bad(lp+"/hostname", "config.dhcp.hostnameInvalid", "Expected one name label: letters, digits and inner hyphens.", nil)
+			bad(lp+"/hostname", msg.New(dhcpHostnameInvalid, "Expected one name label: letters, digits and inner hyphens."))
 		} else if name := strings.ToLower(l.Hostname); name != "" && names[name] {
-			bad(lp+"/hostname", "config.dhcp6.hostnameTaken", "Another DHCPv6 static lease already has this name.", nil)
+			bad(lp+"/hostname", msg.New(dhcp6HostnameTaken, "Another DHCPv6 static lease already has this name."))
 		} else {
 			names[name] = true
 		}
