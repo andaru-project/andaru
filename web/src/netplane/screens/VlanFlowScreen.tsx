@@ -270,13 +270,13 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
                     devicesById={devicesById}
                     deviceId={activeFinding.device_id}
                     link={activeFinding.link}
-                    prefix={t('netplane.vlanFlow.inspectPrefix')}
+                    format={(port) => t('netplane.vlanFlow.inspect', { port })}
                   />
                   <PortButton
                     devicesById={devicesById}
                     deviceId={activeFinding.peer_id}
                     link={activeFinding.peer_link}
-                    prefix={t('netplane.vlanFlow.inspectPrefix')}
+                    format={(port) => t('netplane.vlanFlow.inspect', { port })}
                   />
                 </Group>
               </>

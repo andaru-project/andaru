@@ -2506,7 +2506,7 @@
   "netplane.vlanFlow.gateway.open": "Open gateway {gateway}",
   "netplane.vlanFlow.gateway.segment": "L3 SEGMENT",
   "netplane.vlanFlow.gateway.zone": "ZONE: {zone}",
-  "netplane.vlanFlow.inspectPrefix": "Inspect ",
+  "netplane.vlanFlow.inspect": "Inspect {port}",
   "netplane.vlanFlow.inspector.affected": "Affected Devices & Endpoints",
   "netplane.vlanFlow.inspector.clean": "✓ Clean End-to-End",
   "netplane.vlanFlow.inspector.configured": "{count} configured",

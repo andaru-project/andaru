@@ -94,18 +94,20 @@ export function PortButton({
   devicesById,
   deviceId,
   link,
-  prefix = '',
+  format,
   suffix = '',
   onClick,
 }: {
   devicesById: Map<string, Device>;
   deviceId: string;
   link?: string | null;
-  prefix?: string;
+  /** Builds the label around the port's name, as a whole translated sentence. */
+  format?: (port: string) => string;
   suffix?: string;
   onClick?: () => void;
 }) {
-  const text = `${prefix}${portLabel(devicesById, deviceId, link)}${suffix} →`;
+  const port = `${portLabel(devicesById, deviceId, link)}${suffix}`;
+  const text = `${format ? format(port) : port} →`;
   if (onClick) {
     return (
       <Button size="compact-xs" variant="default" onClick={onClick}>
