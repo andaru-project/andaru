@@ -34,10 +34,10 @@ interface AddonsScreenProps {
 
 // catalogLine reads "Catalog 2026-11-29 · checked 5 minutes ago": the serial is the catalog's publication time.
 function catalogLine(status: AddonCatalogStatus, timeZone: string, now: number): string {
-  const published = status.serial > 0 ? t('addons.catalog', { date: formatTimestamp(status.serial * 1000, timeZone).split(' ')[0] }) : t('addons.catalog.none');
-  if (!status.checkedAt) return published;
-  const seconds = Math.max(0, (now - Date.parse(status.checkedAt)) / 1000);
-  return t('addons.catalog.checked', { catalog: published, duration: duration(seconds) });
+  const date = status.serial > 0 ? formatTimestamp(status.serial * 1000, timeZone).split(' ')[0] : '';
+  if (!status.checkedAt) return date ? t('addons.catalog', { date }) : t('addons.catalog.none');
+  const ago = duration(Math.max(0, (now - Date.parse(status.checkedAt)) / 1000));
+  return date ? t('addons.catalog.checked', { date, duration: ago }) : t('addons.catalog.none.checked', { duration: ago });
 }
 
 interface PendingUninstall {

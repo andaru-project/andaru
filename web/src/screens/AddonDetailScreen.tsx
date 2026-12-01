@@ -507,8 +507,11 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                             : t('addons.detail.update.pending', { version: detail.version })}
                       </Text>
                       <Text size="xs" c="dimmed" className="addon-digest-line">
-                        {versionLabel(detail.name, update.application, update.version)} · {update.image}
-                        {update.staged.present ? ` · ${t('addons.detail.update.readyToInstall')}` : update.staged.staging ? ` · ${t('addons.detail.update.downloading')}` : ''}
+                        {(() => {
+                          const args = { version: versionLabel(detail.name, update.application, update.version), image: update.image };
+                          if (update.staged.present) return t('addons.detail.update.line.ready', args);
+                          return update.staged.staging ? t('addons.detail.update.line.downloading', args) : t('addons.detail.update.line', args);
+                        })()}
                       </Text>
                       {update.staged.error && <Text size="xs" c="red">{update.staged.error}</Text>}
                       <Group gap="xs" wrap="wrap">
