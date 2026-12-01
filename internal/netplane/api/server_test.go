@@ -368,6 +368,22 @@ func TestDiagnosticsFdbLookupAndDeviceRPC(t *testing.T) {
 			t.Errorf("%s %s = %d, want %d (body: %s)", tc.method, tc.path, w.Code, tc.want, w.Body.String())
 		}
 	}
+
+	// An error names its message in the web UI's catalog; one whose English comes from elsewhere has no key.
+	for _, tc := range []struct{ method, path, body, want string }{
+		{"GET", "/api/v1/devices/missing", "",
+			`{"error":{"code":"NOT_FOUND","message":"device \"missing\" not found","key":"netplane.api.deviceNotFound","params":{"id":"missing"}}}`},
+		{"POST", "/api/v1/diagnostics", `{"kind":"ping","target":"1.1.1.1"}`,
+			`{"error":{"code":"INVALID_REQUEST","message":"device_id is required for device-side diagnostics","key":"netplane.diagnostics.deviceRequired"}}`},
+		{"POST", "/api/v1/diagnostics", `{bad json`,
+			`{"error":{"code":"INVALID_JSON","message":"invalid character 'b' looking for beginning of object key string"}}`},
+	} {
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body)))
+		if got := strings.TrimSpace(w.Body.String()); got != tc.want {
+			t.Errorf("%s %s body = %s, want %s", tc.method, tc.path, got, tc.want)
+		}
+	}
 }
 
 func TestSSEEventStream(t *testing.T) {

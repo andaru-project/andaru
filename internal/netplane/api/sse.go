@@ -10,12 +10,12 @@ import (
 
 func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 	if s.opts.Bus == nil {
-		writeError(w, http.StatusServiceUnavailable, "BUS_UNAVAILABLE", "event bus not initialized")
+		writeKeyed(w, http.StatusServiceUnavailable, "BUS_UNAVAILABLE", "netplane.events.busUnavailable", "event bus not initialized", nil)
 		return
 	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		writeError(w, http.StatusInternalServerError, "STREAM_UNSUPPORTED", "streaming unsupported")
+		writeKeyed(w, http.StatusInternalServerError, "STREAM_UNSUPPORTED", "netplane.events.streamUnsupported", "streaming unsupported", nil)
 		return
 	}
 

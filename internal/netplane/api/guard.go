@@ -29,12 +29,12 @@ func (s *Server) withBrowserGuards(next http.Handler) http.Handler {
 			return
 		}
 		if err := s.csrf.Check(r); err != nil {
-			writeError(w, http.StatusForbidden, "CROSS_ORIGIN", "cross-origin request refused")
+			writeKeyed(w, http.StatusForbidden, "CROSS_ORIGIN", "netplane.api.crossOrigin", "cross-origin request refused", nil)
 			return
 		}
 		if s.opts.APIToken == "" && !s.allowedHost(r.Host) {
-			writeError(w, http.StatusMisdirectedRequest, "HOST_NOT_ALLOWED",
-				"host name not allowed without an API token; add it to server.allowed_hosts or set a token")
+			writeKeyed(w, http.StatusMisdirectedRequest, "HOST_NOT_ALLOWED", "netplane.api.hostNotAllowed",
+				"host name not allowed without an API token; add it to server.allowed_hosts or set a token", nil)
 			return
 		}
 		next.ServeHTTP(w, r)

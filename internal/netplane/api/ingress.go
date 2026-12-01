@@ -121,11 +121,12 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 			return
 		}
 		if !s.authenticated(r) {
-			msg := "valid bearer token required"
 			if s.ingressOnly() {
-				msg = "this server answers only Home Assistant's ingress proxy; set an API token for direct access"
+				writeKeyed(w, http.StatusUnauthorized, "UNAUTHORIZED", "netplane.api.ingressOnly",
+					"this server answers only Home Assistant's ingress proxy; set an API token for direct access", nil)
+			} else {
+				writeKeyed(w, http.StatusUnauthorized, "UNAUTHORIZED", "netplane.api.tokenRequired", "valid bearer token required", nil)
 			}
-			writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", msg)
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -173,7 +174,7 @@ func (s *Server) validToken(r *http.Request) bool {
 
 func (s *Server) handleSPA(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/api/") {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "unknown API endpoint")
+		writeKeyed(w, http.StatusNotFound, "NOT_FOUND", "netplane.api.unknownEndpoint", "unknown API endpoint", nil)
 		return
 	}
 	if s.opts.WebFS == nil {
@@ -198,7 +199,7 @@ func (s *Server) handleSPA(w http.ResponseWriter, r *http.Request) {
 
 	indexBytes, err := fs.ReadFile(s.opts.WebFS, "index.html")
 	if err != nil {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "UI bundle missing index.html")
+		writeKeyed(w, http.StatusNotFound, "NOT_FOUND", "netplane.api.uiBundleMissing", "UI bundle missing index.html", nil)
 		return
 	}
 	// Outside Ingress, a relative base climbs from the route back to the app root, so nested routes

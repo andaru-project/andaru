@@ -17,7 +17,7 @@ import (
 
 // keyedTypes are the structs whose Key field names a message in the catalog; keyedSlices are named slices of them.
 var (
-	keyedTypes  = map[string]bool{"FieldError": true, "Finding": true, "errorBody": true, "apiFailure": true}
+	keyedTypes  = map[string]bool{"FieldError": true, "Finding": true, "errorBody": true, "apiFailure": true, "apiError": true}
 	keyedSlices = map[string]bool{"validationError": true, "ValidationError": true}
 )
 
