@@ -1,6 +1,7 @@
 import { Alert, Badge, Button, Group, Loader, Modal, ScrollArea, Stack, Table, Text, Title } from '@mantine/core';
 import { useCallback, useEffect, useState } from 'react';
 import { ApiClient, ApiError, apiErrorMessage } from '../api';
+import { t } from '../i18n';
 import type { Role, Session, User } from '../types';
 import { PasswordDialog } from './PasswordDialog';
 import { UserDialog } from './UserDialog';
@@ -77,31 +78,31 @@ export function UsersScreen({ api, session, onSessionLost }: UsersScreenProps) {
   return (
     <Stack>
       <Group justify="space-between" align="flex-end">
-        <div><Title order={2}>Users</Title><Text c="dimmed">Human accounts sign in here; service accounts use API tokens only.</Text></div>
-        {canManage && <Button onClick={() => setEditing('new')}>Create user</Button>}
+        <div><Title order={2}>{t('users.title')}</Title><Text c="dimmed">{t('users.description')}</Text></div>
+        {canManage && <Button onClick={() => setEditing('new')}>{t('users.create')}</Button>}
       </Group>
-      {error && <Alert color="red" role="alert" title="User request failed">{error}</Alert>}
-      {loading ? <Loader aria-label="Loading users" /> : users.length === 0 ? <Alert role="status">No users are visible.</Alert> : (
+      {error && <Alert color="red" role="alert" title={t('users.failed')}>{error}</Alert>}
+      {loading ? <Loader aria-label={t('users.loading')} /> : users.length === 0 ? <Alert role="status">{t('users.empty')}</Alert> : (
         <ScrollArea>
           <Table className="data-table" striped highlightOnHover>
-            <Table.Thead><Table.Tr><Table.Th>Account</Table.Th><Table.Th>Kind</Table.Th><Table.Th>Status</Table.Th><Table.Th>Roles</Table.Th>{(canManage || users.some((user) => user.id === session.account.id)) && <Table.Th>Actions</Table.Th>}</Table.Tr></Table.Thead>
+            <Table.Thead><Table.Tr><Table.Th>{t('users.column.account')}</Table.Th><Table.Th>{t('users.column.kind')}</Table.Th><Table.Th>{t('users.column.status')}</Table.Th><Table.Th>{t('users.column.roles')}</Table.Th>{(canManage || users.some((user) => user.id === session.account.id)) && <Table.Th>{t('common.actions')}</Table.Th>}</Table.Tr></Table.Thead>
             <Table.Tbody>{users.map((user) => (
               <Table.Tr key={user.id}>
-                <Table.Td data-label="Account"><Text fw={600}>{user.displayName || user.login}</Text><Text c="dimmed" size="sm">{user.login}</Text></Table.Td>
-                <Table.Td data-label="Kind">{user.kind === 'service' ? 'Service' : 'Human'}</Table.Td>
-                <Table.Td data-label="Status"><Badge color={user.enabled ? 'green' : 'gray'}>{user.enabled ? 'Enabled' : 'Disabled'}</Badge></Table.Td>
-                <Table.Td data-label="Roles">{user.roleIds.map((id) => roles.find((role) => role.id === id)?.name ?? `${id} (missing)`).join(', ') || 'None'}</Table.Td>
-                {(canManage || user.id === session.account.id) && <Table.Td data-label="Actions"><Group gap="xs" wrap="nowrap">{canManage && <Button aria-label={`Edit ${user.login}`} size="xs" variant="default" onClick={() => setEditing(user)}>Edit</Button>}{user.kind === 'human' && <Button aria-label={`Reset password for ${user.login}`} size="xs" variant="default" onClick={() => setPasswordUser(user)}>Password</Button>}{canManage && <Button aria-label={`Delete ${user.login}`} color="red" size="xs" variant="subtle" onClick={() => setDeleting(user)}>Delete</Button>}</Group></Table.Td>}
+                <Table.Td data-label={t('users.column.account')}><Text fw={600}>{user.displayName || user.login}</Text><Text c="dimmed" size="sm">{user.login}</Text></Table.Td>
+                <Table.Td data-label={t('users.column.kind')}>{user.kind === 'service' ? t('users.kind.service') : t('users.kind.human')}</Table.Td>
+                <Table.Td data-label={t('users.column.status')}><Badge color={user.enabled ? 'green' : 'gray'}>{user.enabled ? t('common.enabled') : t('common.disabled')}</Badge></Table.Td>
+                <Table.Td data-label={t('users.column.roles')}>{user.roleIds.map((id) => roles.find((role) => role.id === id)?.name ?? t('users.missingRole', { id })).join(', ') || t('common.none')}</Table.Td>
+                {(canManage || user.id === session.account.id) && <Table.Td data-label={t('common.actions')}><Group gap="xs" wrap="nowrap">{canManage && <Button aria-label={t('users.editLabel', { login: user.login })} size="xs" variant="default" onClick={() => setEditing(user)}>{t('common.edit')}</Button>}{user.kind === 'human' && <Button aria-label={t('users.password.title', { login: user.login })} size="xs" variant="default" onClick={() => setPasswordUser(user)}>{t('users.password.button')}</Button>}{canManage && <Button aria-label={t('users.deleteLabel', { login: user.login })} color="red" size="xs" variant="subtle" onClick={() => setDeleting(user)}>{t('common.delete')}</Button>}</Group></Table.Td>}
               </Table.Tr>
             ))}</Table.Tbody>
           </Table>
         </ScrollArea>
       )}
-      {nextCursor && <Button variant="default" onClick={() => void loadMore()}>Load more users</Button>}
+      {nextCursor && <Button variant="default" onClick={() => void loadMore()}>{t('users.loadMore')}</Button>}
       {editing && <UserDialog key={editing === 'new' ? 'new' : editing.id} user={editing === 'new' ? undefined : editing} revision={editing === 'new' ? revision : editing.revision} roles={roles} onClose={() => setEditing(null)} onSessionLost={onSessionLost} onSave={saveUser} />}
       {passwordUser && <PasswordDialog user={passwordUser} selfAccountId={session.account.id} onClose={() => setPasswordUser(null)} onSessionLost={onSessionLost} onSave={async (currentPassword, newPassword) => { await api.changePassword(passwordUser.id, { currentPassword, newPassword, expectedRevision: passwordUser.revision }); await load(); }} />}
-      <Modal opened={Boolean(deleting)} onClose={() => setDeleting(null)} title="Delete user" centered>
-        <Stack><Text>Delete <strong>{deleting?.login}</strong>? The account’s sessions and tokens will stop working. The server will refuse removal of the final recovery administrator.</Text><Group justify="flex-end"><Button variant="default" onClick={() => setDeleting(null)}>Cancel</Button><Button color="red" onClick={() => void deleteUser()}>Delete user</Button></Group></Stack>
+      <Modal opened={Boolean(deleting)} onClose={() => setDeleting(null)} title={t('users.delete.title')} centered>
+        <Stack><Text>{t('users.delete.before')}<strong>{deleting?.login}</strong>{t('users.delete.after')}</Text><Group justify="flex-end"><Button variant="default" onClick={() => setDeleting(null)}>{t('common.cancel')}</Button><Button color="red" onClick={() => void deleteUser()}>{t('users.delete.title')}</Button></Group></Stack>
       </Modal>
     </Stack>
   );

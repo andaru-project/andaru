@@ -1,6 +1,7 @@
 import { Alert, Button, Checkbox, Group, Modal, ScrollArea, Stack, TextInput } from '@mantine/core';
 import { useState, type FormEvent } from 'react';
 import { apiErrorMessage } from '../api';
+import { t } from '../i18n';
 import type { TokenIssueResponse, User } from '../types';
 
 interface TokenDialogProps {
@@ -39,11 +40,11 @@ export function TokenDialog({ account, capabilities, onClose, onSessionLost, onS
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!name.trim()) {
-      setError('Token name is required.');
+      setError(t('tokens.dialog.nameRequired'));
       return;
     }
     if (!noExpiry && !expiry) {
-      setError('Choose an expiration date or explicitly select no expiry.');
+      setError(t('tokens.dialog.expiryRequired'));
       return;
     }
     setBusy(true);
@@ -68,19 +69,19 @@ export function TokenDialog({ account, capabilities, onClose, onSessionLost, onS
   }
 
   return (
-    <Modal opened onClose={onClose} title={`Create token for ${account.login}`} centered size="lg">
+    <Modal opened onClose={onClose} title={t('tokens.dialog.title', { login: account.login })} centered size="lg">
       <form onSubmit={submit}>
         <Stack>
           {error && <Alert color="red" role="alert">{error}</Alert>}
-          <TextInput data-autofocus error={error || undefined} label="Token name" maxLength={128} required value={name} onChange={(event) => setName(event.currentTarget.value)} />
-          <Checkbox.Group label="Capability scope" value={scope} onChange={setScope}>
+          <TextInput data-autofocus error={error || undefined} label={t('tokens.dialog.name')} maxLength={128} required value={name} onChange={(event) => setName(event.currentTarget.value)} />
+          <Checkbox.Group label={t('tokens.dialog.scope')} value={scope} onChange={setScope}>
             <ScrollArea.Autosize mah={220} mt="xs"><Stack gap="xs">{capabilities.map((capability) => <Checkbox key={capability} label={capability} value={capability} />)}</Stack></ScrollArea.Autosize>
           </Checkbox.Group>
-					<TextInput disabled={noExpiry} label="Expiration date" max={limits.max} min={limits.min} required={!noExpiry} type="date" value={expiry} onChange={(event) => setExpiry(event.currentTarget.value)} />
-          <Checkbox checked={noExpiry} label="Token never expires" onChange={(event) => setNoExpiry(event.currentTarget.checked)} />
-          {noExpiry && <Alert color="yellow" role="alert">A token without an expiration remains valid until it is revoked. Choose this only for automation that cannot rotate credentials.</Alert>}
-          {account.kind === 'human' && <Checkbox checked={revokeOnPasswordChange} label="Revoke when this user’s password changes" onChange={(event) => setRevokeOnPasswordChange(event.currentTarget.checked)} />}
-          <Group justify="flex-end"><Button variant="default" onClick={onClose}>Cancel</Button><Button loading={busy} type="submit">Create token</Button></Group>
+					<TextInput disabled={noExpiry} label={t('tokens.dialog.expiry')} max={limits.max} min={limits.min} required={!noExpiry} type="date" value={expiry} onChange={(event) => setExpiry(event.currentTarget.value)} />
+          <Checkbox checked={noExpiry} label={t('tokens.dialog.noExpiry')} onChange={(event) => setNoExpiry(event.currentTarget.checked)} />
+          {noExpiry && <Alert color="yellow" role="alert">{t('tokens.dialog.noExpiryWarning')}</Alert>}
+          {account.kind === 'human' && <Checkbox checked={revokeOnPasswordChange} label={t('tokens.dialog.revokeOnPasswordChange')} onChange={(event) => setRevokeOnPasswordChange(event.currentTarget.checked)} />}
+          <Group justify="flex-end"><Button variant="default" onClick={onClose}>{t('common.cancel')}</Button><Button loading={busy} type="submit">{t('tokens.create')}</Button></Group>
         </Stack>
       </form>
     </Modal>

@@ -21,6 +21,7 @@ import {
 } from '@mantine/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
+import { t } from '../i18n';
 import { newSecretName } from '../secrets';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type {
@@ -65,44 +66,55 @@ const LETS_ENCRYPT_PROD = 'https://acme-v02.api.letsencrypt.org/directory';
 const LETS_ENCRYPT_STAGING = 'https://acme-staging-v02.api.letsencrypt.org/directory';
 
 const directoryPresets = [
-  { value: LETS_ENCRYPT_PROD, label: "Let's Encrypt Production" },
-  { value: LETS_ENCRYPT_STAGING, label: "Let's Encrypt Staging (testing)" },
-  { value: 'custom', label: 'Custom ACME v2 URL' },
+  { value: LETS_ENCRYPT_PROD, label: t('acme.directory.production') },
+  { value: LETS_ENCRYPT_STAGING, label: t('acme.directory.stagingTesting') },
+  { value: 'custom', label: t('acme.directory.custom') },
 ];
 
+// Algorithm names are not translated.
+const p384 = 'ECDSA P-384';
+const rsa2048 = 'RSA 2048';
 const acmeAlgorithms: Array<{ value: AcmeKeyAlgorithm; label: string }> = [
-  { value: 'ecdsa-p256', label: 'ECDSA P-256 (recommended)' },
-  { value: 'ecdsa-p384', label: 'ECDSA P-384' },
-  { value: 'rsa-2048', label: 'RSA 2048' },
+  { value: 'ecdsa-p256', label: t('certificates.algorithm.recommended', { name: 'ECDSA P-256' }) },
+  { value: 'ecdsa-p384', label: p384 },
+  { value: 'rsa-2048', label: rsa2048 },
 ];
 
 const dnsProviders: Array<{ value: AcmeDnsProvider; label: string }> = [
-  { value: 'cloudflare', label: 'Cloudflare (API Token)' },
-  { value: 'hetzner', label: 'Hetzner DNS (API Token)' },
-  { value: 'digitalocean', label: 'DigitalOcean DNS (API Token)' },
-  { value: 'porkbun', label: 'Porkbun (API Key + Secret)' },
-  { value: 'acme-dns', label: 'acme-dns (CNAME delegation)' },
-  { value: 'webhook', label: 'Webhook (Custom DNS bridge)' },
+  { value: 'cloudflare', label: t('acme.provider.cloudflare') },
+  { value: 'hetzner', label: t('acme.provider.hetzner') },
+  { value: 'digitalocean', label: t('acme.provider.digitalocean') },
+  { value: 'porkbun', label: t('acme.provider.porkbun') },
+  { value: 'acme-dns', label: t('acme.provider.acmeDns') },
+  { value: 'webhook', label: t('acme.provider.webhook') },
 ];
+
+// Example values shown as placeholders are not prose.
+const eab = 'EAB';
+const directoryUrlExample = 'https://acme.example.com/directory';
+const emailExample = 'admin@example.com';
+const domainsExample = 'fw.example.com\n*.example.com';
+const webhookUrlExample = 'https://dns-bridge.example.com/acme';
+const authorizationExample = 'Bearer ...';
 
 const acmeFieldPattern = /^\/?(name|directoryUrl|email|eabKeyId|eabHmacRef|accountId|domains|keyAlgorithm|renewBeforeDays|challenge)(?:\/|$)/;
 
 function directoryLabel(url: string): string {
-  if (url === LETS_ENCRYPT_PROD) return "Let's Encrypt Production";
-  if (url === LETS_ENCRYPT_STAGING) return "Let's Encrypt Staging";
+  if (url === LETS_ENCRYPT_PROD) return t('acme.directory.production');
+  if (url === LETS_ENCRYPT_STAGING) return t('acme.directory.staging');
   return url;
 }
 
 function orderStateBadge(state?: string): { color: string; label: string } {
   switch (state) {
     case 'running':
-      return { color: 'blue', label: 'Running' };
+      return { color: 'blue', label: t('acme.state.running') };
     case 'succeeded':
-      return { color: 'green', label: 'Succeeded' };
+      return { color: 'green', label: t('acme.state.succeeded') };
     case 'failed':
-      return { color: 'red', label: 'Failed' };
+      return { color: 'red', label: t('acme.state.failed') };
     default:
-      return { color: 'gray', label: 'Idle' };
+      return { color: 'gray', label: t('acme.state.idle') };
   }
 }
 
@@ -214,10 +226,10 @@ export function AcmePanel({
     try {
       if (staging) {
         await api.testStagingAcmeOrder(id);
-        setNotice('Started Let\'s Encrypt staging dry-run test. The live certificate will not be modified.');
+        setNotice(t('acme.stagingStarted'));
       } else {
         await api.renewAcmeOrder(id);
-        setNotice('Triggered certificate issuance / renewal.');
+        setNotice(t('acme.renewTriggered'));
       }
       void resource.refresh();
     } catch (error) {
@@ -239,7 +251,7 @@ export function AcmePanel({
       }
       const deletedName = deleteTarget.item.value.name;
       setDeleteTarget(null);
-      setNotice(`Deleted "${deletedName}".`);
+      setNotice(t('certificates.deleted', { name: deletedName }));
       onSaved();
       void resource.reload();
     } catch (error) {
@@ -250,7 +262,7 @@ export function AcmePanel({
       if (error instanceof ApiError && error.status === 412) {
         void resource.reload();
       }
-      setDeleteError(saveFailure(error, new Map(), 'ACME resource'));
+      setDeleteError(saveFailure(error, new Map(), t('acme.what.resource')));
     } finally {
       setDeleting(false);
     }
@@ -271,44 +283,44 @@ export function AcmePanel({
         </Alert>
       )}
       {actionError && (
-        <Alert color="red" role="alert" title="ACME action failed" withCloseButton onClose={() => setActionError('')}>
+        <Alert color="red" role="alert" title={t('acme.actionFailed')} withCloseButton onClose={() => setActionError('')}>
           {actionError}
         </Alert>
       )}
 
-      <Loaded resource={resource} what="ACME configuration">
+      <Loaded resource={resource} what={t('acme.what.configuration')}>
         {() => (
           <Stack gap="lg">
             {/* ACME Accounts */}
             <Stack gap="sm">
               <Group justify="space-between" align="flex-end" wrap="wrap">
                 <div>
-                  <Title order={3} size="h4">ACME Accounts</Title>
+                  <Title order={3} size="h4">{t('acme.accounts.title')}</Title>
                   <Text size="sm" c="dimmed">
-                    Let&apos;s Encrypt or custom RFC 8555 ACME v2 accounts used to issue and renew certificates.
+                    {t('acme.accounts.description')}
                   </Text>
                 </div>
                 {canManageCerts && (
                   <Button size="xs" onClick={() => setAccountModal({ mode: 'create' })}>
-                    Add ACME account
+                    {t('acme.accounts.add')}
                   </Button>
                 )}
               </Group>
 
               {accounts.length === 0 ? (
-                <Alert role="status" title="No ACME accounts configured">
-                  Add a Let&apos;s Encrypt Production, Staging, or custom ACME v2 account to start issuing automated certificates.
+                <Alert role="status" title={t('acme.accounts.empty.title')}>
+                  {t('acme.accounts.empty.text')}
                 </Alert>
               ) : (
                 <ScrollArea>
                   <Table className="data-table" striped highlightOnHover>
                     <Table.Thead>
                       <Table.Tr>
-                        <Table.Th>Name</Table.Th>
-                        <Table.Th>Directory</Table.Th>
-                        <Table.Th>Email</Table.Th>
-                        <Table.Th>Registration</Table.Th>
-                        <Table.Th>Actions</Table.Th>
+                        <Table.Th>{t('certificates.column.name')}</Table.Th>
+                        <Table.Th>{t('acme.column.directory')}</Table.Th>
+                        <Table.Th>{t('acme.column.email')}</Table.Th>
+                        <Table.Th>{t('acme.column.registration')}</Table.Th>
+                        <Table.Th>{t('common.actions')}</Table.Th>
                       </Table.Tr>
                     </Table.Thead>
                     <Table.Tbody>
@@ -317,28 +329,28 @@ export function AcmePanel({
                         const accSt = accountStatusById.get(acc.id);
                         return (
                           <Table.Tr key={acc.id}>
-                            <Table.Td data-label="Name">
+                            <Table.Td data-label={t('certificates.column.name')}>
                               <Group gap="xs">
                                 <Text fw={600} size="sm">{acc.name}</Text>
-                                {acc.eabKeyId && <Badge size="xs" variant="light">EAB</Badge>}
+                                {acc.eabKeyId && <Badge size="xs" variant="light">{eab}</Badge>}
                               </Group>
                             </Table.Td>
-                            <Table.Td data-label="Directory">
+                            <Table.Td data-label={t('acme.column.directory')}>
                               <Text size="sm">{directoryLabel(acc.directoryUrl)}</Text>
                             </Table.Td>
-                            <Table.Td data-label="Email">
+                            <Table.Td data-label={t('acme.column.email')}>
                               <Text size="sm" ff="monospace">{acc.email}</Text>
                             </Table.Td>
-                            <Table.Td data-label="Registration">
+                            <Table.Td data-label={t('acme.column.registration')}>
                               <Badge size="sm" color={accSt?.status === 'valid' ? 'green' : 'gray'} variant="light">
-                                {accSt?.status === 'valid' ? 'Registered' : 'Pending first order'}
+                                {accSt?.status === 'valid' ? t('acme.registration.registered') : t('acme.registration.pending')}
                               </Badge>
                             </Table.Td>
-                            <Table.Td data-label="Actions">
+                            <Table.Td data-label={t('common.actions')}>
                               {canManageCerts && (
                                 <Group gap="xs" wrap="nowrap">
                                   <Button size="xs" variant="default" onClick={() => setAccountModal({ mode: 'edit', item: saved })}>
-                                    Edit
+                                    {t('common.edit')}
                                   </Button>
                                   <Button
                                     size="xs"
@@ -349,7 +361,7 @@ export function AcmePanel({
                                       setDeleteTarget({ kind: 'account', item: saved });
                                     }}
                                   >
-                                    Delete
+                                    {t('common.delete')}
                                   </Button>
                                 </Group>
                               )}
@@ -369,9 +381,9 @@ export function AcmePanel({
             <Stack gap="sm">
               <Group justify="space-between" align="flex-end" wrap="wrap">
                 <div>
-                  <Title order={3} size="h4">ACME Certificate Orders</Title>
+                  <Title order={3} size="h4">{t('acme.orders.title')}</Title>
                   <Text size="sm" c="dimmed">
-                    Automated issuance and renewal via HTTP-01 or DNS-01 challenges. Renewed certificates notify core services and subscribed add-ons automatically.
+                    {t('acme.orders.description')}
                   </Text>
                 </div>
                 {canManageCerts && (
@@ -380,28 +392,28 @@ export function AcmePanel({
                     disabled={accounts.length === 0}
                     onClick={() => setOrderModal({ mode: 'create' })}
                   >
-                    Add ACME order
+                    {t('acme.orders.add')}
                   </Button>
                 )}
               </Group>
 
               {orders.length === 0 ? (
-                <Alert role="status" title="No ACME orders configured">
+                <Alert role="status" title={t('acme.orders.empty.title')}>
                   {accounts.length === 0
-                    ? 'Create an ACME account above before adding a certificate order.'
-                    : 'Add an ACME order to issue and automatically renew a certificate.'}
+                    ? t('acme.orders.empty.noAccount')
+                    : t('acme.orders.empty.text')}
                 </Alert>
               ) : (
                 <ScrollArea>
                   <Table className="data-table" striped highlightOnHover>
                     <Table.Thead>
                       <Table.Tr>
-                        <Table.Th>Name</Table.Th>
-                        <Table.Th>Domains</Table.Th>
-                        <Table.Th>Challenge</Table.Th>
-                        <Table.Th>Certificate</Table.Th>
-                        <Table.Th>Status</Table.Th>
-                        <Table.Th>Actions</Table.Th>
+                        <Table.Th>{t('certificates.column.name')}</Table.Th>
+                        <Table.Th>{t('acme.column.domains')}</Table.Th>
+                        <Table.Th>{t('acme.column.challenge')}</Table.Th>
+                        <Table.Th>{t('acme.column.certificate')}</Table.Th>
+                        <Table.Th>{t('acme.column.status')}</Table.Th>
+                        <Table.Th>{t('common.actions')}</Table.Th>
                       </Table.Tr>
                     </Table.Thead>
                     <Table.Tbody>
@@ -412,37 +424,37 @@ export function AcmePanel({
                         const linkedCert = order.certificateId ? certsById.get(order.certificateId) : undefined;
                         const account = accountsById.get(order.accountId);
                         const challengeSummary = order.challenge.type === 'http-01'
-                          ? `HTTP-01 (${(order.challenge.http01?.listenSegments ?? []).map((id) => segmentsById.get(id) ?? id).join(', ') || 'none'})`
-                          : `DNS-01 (${order.challenge.dns01?.provider ?? 'unknown'})`;
+                          ? t('acme.challenge.http', { segments: (order.challenge.http01?.listenSegments ?? []).map((id) => segmentsById.get(id) ?? id).join(', ') || t('acme.challenge.none') })
+                          : t('acme.challenge.dns', { provider: order.challenge.dns01?.provider ?? t('acme.challenge.unknown') });
                         const isRunning = st?.state === 'running' || busyOrderId === order.id;
 
                         return (
                           <Table.Tr key={order.id}>
-                            <Table.Td data-label="Name">
+                            <Table.Td data-label={t('certificates.column.name')}>
                               <Stack gap={2}>
                                 <Group gap="xs">
                                   <Text fw={600} size="sm">{order.name}</Text>
-                                  {!order.enabled && <Badge size="xs" color="gray" variant="light">Disabled</Badge>}
+                                  {!order.enabled && <Badge size="xs" color="gray" variant="light">{t('common.disabled')}</Badge>}
                                 </Group>
                                 <Text size="xs" c="dimmed">{account?.name ?? order.accountId}</Text>
                               </Stack>
                             </Table.Td>
-                            <Table.Td data-label="Domains">
+                            <Table.Td data-label={t('acme.column.domains')}>
                               <Text size="sm" ff="monospace">{order.domains.join(', ')}</Text>
                             </Table.Td>
-                            <Table.Td data-label="Challenge">
+                            <Table.Td data-label={t('acme.column.challenge')}>
                               <Text size="sm">{challengeSummary}</Text>
                             </Table.Td>
-                            <Table.Td data-label="Certificate">
+                            <Table.Td data-label={t('acme.column.certificate')}>
                               {linkedCert ? (
                                 <Text size="sm" fw={500}>{linkedCert.name}</Text>
                               ) : order.certificateId ? (
                                 <Text size="sm" ff="monospace">{order.certificateId}</Text>
                               ) : (
-                                <Text size="xs" c="dimmed">Created on first issuance</Text>
+                                <Text size="xs" c="dimmed">{t('acme.certificate.pending')}</Text>
                               )}
                             </Table.Td>
-                            <Table.Td data-label="Status">
+                            <Table.Td data-label={t('acme.column.status')}>
                               <Stack gap={2}>
                                 <Badge size="sm" color={badge.color} variant="light">{badge.label}</Badge>
                                 {st?.lastError && (
@@ -450,12 +462,12 @@ export function AcmePanel({
                                 )}
                                 {st?.nextRenewAt && (
                                   <Text size="xs" c="dimmed" className="tabular">
-                                    Next: {formatTimestamp(st.nextRenewAt, timeZone)}
+                                    {t('acme.next', { time: formatTimestamp(st.nextRenewAt, timeZone) })}
                                   </Text>
                                 )}
                               </Stack>
                             </Table.Td>
-                            <Table.Td data-label="Actions">
+                            <Table.Td data-label={t('common.actions')}>
                               {canManageCerts && (
                                 <Group gap="xs" wrap="nowrap">
                                   <Button
@@ -465,19 +477,19 @@ export function AcmePanel({
                                     loading={isRunning}
                                     onClick={() => void triggerOrder(order.id, false)}
                                   >
-                                    Renew now
+                                    {t('acme.renewNow')}
                                   </Button>
                                   <Button
                                     size="xs"
                                     variant="subtle"
                                     disabled={isRunning || (!order.enabled && order.challenge.type === 'http-01')}
-                                    title={!order.enabled && order.challenge.type === 'http-01' ? 'Enable and apply this HTTP-01 order before running a staging test' : undefined}
+                                    title={!order.enabled && order.challenge.type === 'http-01' ? t('acme.testStagingDisabled') : undefined}
                                     onClick={() => void triggerOrder(order.id, true)}
                                   >
-                                    Test staging
+                                    {t('acme.testStaging')}
                                   </Button>
                                   <Button size="xs" variant="default" onClick={() => setOrderModal({ mode: 'edit', item: saved })}>
-                                    Edit
+                                    {t('common.edit')}
                                   </Button>
                                   <Button
                                     size="xs"
@@ -488,7 +500,7 @@ export function AcmePanel({
                                       setDeleteTarget({ kind: 'order', item: saved });
                                     }}
                                   >
-                                    Delete
+                                    {t('common.delete')}
                                   </Button>
                                 </Group>
                               )}
@@ -512,7 +524,7 @@ export function AcmePanel({
           onClose={() => setAccountModal(null)}
           onSaved={(saved) => {
             setAccountModal(null);
-            handleSaved(`Saved ACME account "${saved.value.name}".`);
+            handleSaved(t('acme.account.saved', { name: saved.value.name }));
           }}
           onSessionLost={onSessionLost}
         />
@@ -527,7 +539,7 @@ export function AcmePanel({
           onClose={() => setOrderModal(null)}
           onSaved={(saved) => {
             setOrderModal(null);
-            handleSaved(`Saved ACME order "${saved.value.name}".`);
+            handleSaved(t('acme.order.saved', { name: saved.value.name }));
           }}
           onSessionLost={onSessionLost}
         />
@@ -536,22 +548,22 @@ export function AcmePanel({
       <Modal
         opened={deleteTarget !== null}
         onClose={() => { if (!deleting) setDeleteTarget(null); }}
-        title={deleteTarget?.kind === 'account' ? 'Delete ACME account' : 'Delete ACME order'}
+        title={deleteTarget?.kind === 'account' ? t('acme.delete.accountTitle') : t('acme.delete.orderTitle')}
         centered
         lockScroll={false}
-        closeButtonProps={{ 'aria-label': 'Close', disabled: deleting }}
+        closeButtonProps={{ 'aria-label': t('common.close'), disabled: deleting }}
       >
         <Stack>
-          {deleteError && <Alert color="red" role="alert" title="Could not delete">{deleteError}</Alert>}
+          {deleteError && <Alert color="red" role="alert" title={t('certificates.delete.failed')}>{deleteError}</Alert>}
           <Text size="sm">
-            Delete <strong>{deleteTarget?.item.value.name}</strong>?
+            {t('certificates.delete.before')}<strong>{deleteTarget?.item.value.name}</strong>
             {deleteTarget?.kind === 'account'
-              ? ' Accounts still referenced by an ACME order cannot be deleted.'
-              : ' Previously issued certificates in System -> Certificates remain stored.'}
+              ? t('acme.delete.accountAfter')
+              : t('acme.delete.orderAfter')}
           </Text>
           <Group justify="flex-end" gap="xs">
-            <Button variant="default" disabled={deleting} onClick={() => setDeleteTarget(null)}>Cancel</Button>
-            <Button color="red" loading={deleting} onClick={() => void confirmDelete()}>Delete</Button>
+            <Button variant="default" disabled={deleting} onClick={() => setDeleteTarget(null)}>{t('common.cancel')}</Button>
+            <Button color="red" loading={deleting} onClick={() => void confirmDelete()}>{t('common.delete')}</Button>
           </Group>
         </Stack>
       </Modal>
@@ -587,11 +599,11 @@ function AcmeAccountModal({ api, existing, onClose, onSaved, onSessionLost }: Ac
     if (submitting.current) return;
     const directoryUrl = preset === 'custom' ? customUrl.trim() : preset;
     const nextErrors = new Map<string, string>();
-    if (!name.trim()) nextErrors.set('name', 'Enter an account name.');
-    if (!directoryUrl.startsWith('https://')) nextErrors.set('directoryUrl', 'Enter an https:// ACME directory URL.');
-    if (!email.trim() || !email.includes('@')) nextErrors.set('email', 'Enter a valid contact email.');
+    if (!name.trim()) nextErrors.set('name', t('acme.error.accountName'));
+    if (!directoryUrl.startsWith('https://')) nextErrors.set('directoryUrl', t('acme.error.directoryUrl'));
+    if (!email.trim() || !email.includes('@')) nextErrors.set('email', t('acme.error.email'));
     if (eabKeyId.trim() && !eabHmac.trim() && !existing?.value.eabHmacRef?.isSet) {
-      nextErrors.set('eabHmacRef', 'Enter the EAB HMAC key.');
+      nextErrors.set('eabHmacRef', t('acme.error.eabHmac'));
     }
     if (nextErrors.size > 0) {
       setErrors(nextErrors);
@@ -622,7 +634,7 @@ function AcmeAccountModal({ api, existing, onClose, onSaved, onSessionLost }: Ac
       }
       const fields = fieldErrors(error, acmeFieldPattern);
       setErrors(fields);
-      setFailure(saveFailure(error, fields, 'ACME account'));
+      setFailure(saveFailure(error, fields, t('acme.what.account')));
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -633,17 +645,17 @@ function AcmeAccountModal({ api, existing, onClose, onSaved, onSessionLost }: Ac
     <Modal
       opened
       onClose={() => { if (!busy) onClose(); }}
-      title={existing ? 'Edit ACME account' : 'Add ACME account'}
+      title={existing ? t('acme.account.edit') : t('acme.accounts.add')}
       centered
       lockScroll={false}
-      closeButtonProps={{ 'aria-label': 'Close', disabled: busy }}
+      closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}
     >
       <form onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert color="red" role="alert" title="ACME account was not saved">{failure}</Alert>}
+          {failure && <Alert color="red" role="alert" title={t('acme.account.failed')}>{failure}</Alert>}
           <TextInput
-            label="Name"
-            placeholder="Let's Encrypt Production"
+            label={t('certificates.field.name')}
+            placeholder={t('acme.directory.production')}
             required
             disabled={busy}
             value={name}
@@ -651,7 +663,7 @@ function AcmeAccountModal({ api, existing, onClose, onSaved, onSessionLost }: Ac
             onChange={(e) => setName(e.currentTarget.value)}
           />
           <Select
-            label="ACME directory"
+            label={t('acme.account.directory')}
             allowDeselect={false}
             disabled={busy}
             data={directoryPresets}
@@ -660,8 +672,8 @@ function AcmeAccountModal({ api, existing, onClose, onSaved, onSessionLost }: Ac
           />
           {preset === 'custom' && (
             <TextInput
-              label="Custom directory URL"
-              placeholder="https://acme.example.com/directory"
+              label={t('acme.account.customUrl')}
+              placeholder={directoryUrlExample}
               required
               disabled={busy}
               value={customUrl}
@@ -670,26 +682,26 @@ function AcmeAccountModal({ api, existing, onClose, onSaved, onSessionLost }: Ac
             />
           )}
           <TextInput
-            label="Contact email"
-            placeholder="admin@example.com"
+            label={t('acme.account.email')}
+            placeholder={emailExample}
             required
             disabled={busy}
             value={email}
             error={errors.get('email')}
             onChange={(e) => setEmail(e.currentTarget.value)}
           />
-          <Divider label="External Account Binding (optional)" labelPosition="left" />
+          <Divider label={t('acme.account.eab')} labelPosition="left" />
           <TextInput
-            label="EAB Key ID (kid)"
-            placeholder="Optional — required by ZeroSSL / Google Trust Services"
+            label={t('acme.account.eabKeyId')}
+            placeholder={t('acme.account.eabKeyIdPlaceholder')}
             disabled={busy}
             value={eabKeyId}
             error={errors.get('eabKeyId')}
             onChange={(e) => setEabKeyId(e.currentTarget.value)}
           />
           <PasswordInput
-            label="EAB HMAC Key (base64url)"
-            placeholder={existing?.value.eabHmacRef?.isSet ? 'Leave blank to keep stored HMAC key' : 'Optional write-only secret'}
+            label={t('acme.account.eabHmac')}
+            placeholder={existing?.value.eabHmacRef?.isSet ? t('acme.account.eabHmacKeep') : t('acme.account.eabHmacPlaceholder')}
             autoComplete="new-password"
             disabled={busy}
             value={eabHmac}
@@ -697,8 +709,8 @@ function AcmeAccountModal({ api, existing, onClose, onSaved, onSessionLost }: Ac
             onChange={(e) => setEabHmac(e.currentTarget.value)}
           />
           <Group justify="flex-end" gap="xs">
-            <Button variant="default" disabled={busy} onClick={onClose}>Cancel</Button>
-            <Button type="submit" loading={busy}>{existing ? 'Save account' : 'Add account'}</Button>
+            <Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
+            <Button type="submit" loading={busy}>{existing ? t('acme.account.save') : t('acme.account.add')}</Button>
           </Group>
         </Stack>
       </form>
@@ -760,22 +772,22 @@ function AcmeOrderModal({ api, existing, accounts, segments, onClose, onSaved, o
     const parsedDomains = parseDomains(domainsInput);
     const hasWildcard = parsedDomains.some((d) => d.startsWith('*.'));
     const nextErrors = new Map<string, string>();
-    if (!name.trim()) nextErrors.set('name', 'Enter an order name.');
-    if (!accountId) nextErrors.set('accountId', 'Select an ACME account.');
-    if (parsedDomains.length === 0) nextErrors.set('domains', 'Enter at least one domain name.');
+    if (!name.trim()) nextErrors.set('name', t('acme.error.orderName'));
+    if (!accountId) nextErrors.set('accountId', t('acme.error.accountId'));
+    if (parsedDomains.length === 0) nextErrors.set('domains', t('acme.error.domains'));
     if (challengeType === 'http-01' && hasWildcard) {
-      nextErrors.set('domains', 'Wildcard domains require DNS-01 validation.');
+      nextErrors.set('domains', t('acme.error.wildcard'));
     }
     if (challengeType === 'http-01' && listenSegments.length === 0) {
-      nextErrors.set('challenge', 'Select at least one listening segment for HTTP-01.');
+      nextErrors.set('challenge', t('acme.error.segments'));
     }
     const renewDays = typeof renewBeforeDays === 'number' ? renewBeforeDays : Number(renewBeforeDays);
     if (!Number.isInteger(renewDays) || renewDays < 1 || renewDays > 60) {
-      nextErrors.set('renewBeforeDays', 'Must be between 1 and 60 days.');
+      nextErrors.set('renewBeforeDays', t('acme.error.renewBefore'));
     }
     const propSecs = typeof propagationTimeout === 'number' ? propagationTimeout : Number(propagationTimeout);
     if (challengeType === 'dns-01' && (!Number.isInteger(propSecs) || propSecs < 10 || propSecs > 600)) {
-      nextErrors.set('challenge', 'Propagation timeout must be between 10 and 600 seconds.');
+      nextErrors.set('challenge', t('acme.error.propagation'));
     }
     if (nextErrors.size > 0) {
       setErrors(nextErrors);
@@ -851,7 +863,7 @@ function AcmeOrderModal({ api, existing, accounts, segments, onClose, onSaved, o
       }
       const fields = fieldErrors(error, acmeFieldPattern);
       setErrors(fields);
-      setFailure(saveFailure(error, fields, 'ACME order'));
+      setFailure(saveFailure(error, fields, t('acme.what.order')));
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -862,18 +874,18 @@ function AcmeOrderModal({ api, existing, accounts, segments, onClose, onSaved, o
     <Modal
       opened
       onClose={() => { if (!busy) onClose(); }}
-      title={existing ? 'Edit ACME order' : 'Add ACME order'}
+      title={existing ? t('acme.order.edit') : t('acme.orders.add')}
       size="lg"
       centered
       lockScroll={false}
-      closeButtonProps={{ 'aria-label': 'Close', disabled: busy }}
+      closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}
     >
       <form onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert color="red" role="alert" title="ACME order was not saved">{failure}</Alert>}
+          {failure && <Alert color="red" role="alert" title={t('acme.order.failed')}>{failure}</Alert>}
           <TextInput
-            label="Name"
-            placeholder="Edge HTTPS Certificate"
+            label={t('certificates.field.name')}
+            placeholder={t('acme.order.namePlaceholder')}
             required
             disabled={busy}
             value={name}
@@ -881,7 +893,7 @@ function AcmeOrderModal({ api, existing, accounts, segments, onClose, onSaved, o
             onChange={(e) => setName(e.currentTarget.value)}
           />
           <Select
-            label="ACME account"
+            label={t('acme.order.account')}
             required
             searchable
             allowDeselect={false}
@@ -892,9 +904,9 @@ function AcmeOrderModal({ api, existing, accounts, segments, onClose, onSaved, o
             onChange={(val) => setAccountId(val ?? '')}
           />
           <Textarea
-            label="Domains"
-            description="DNS names separated by commas or new lines. Wildcards (*.example.com) require DNS-01."
-            placeholder={'fw.example.com\n*.example.com'}
+            label={t('acme.column.domains')}
+            description={t('acme.order.domainsDescription')}
+            placeholder={domainsExample}
             required
             autosize
             minRows={2}
@@ -906,7 +918,7 @@ function AcmeOrderModal({ api, existing, accounts, segments, onClose, onSaved, o
           />
           <Group grow>
             <Select
-              label="Key algorithm"
+              label={t('certificates.field.keyAlgorithm')}
               allowDeselect={false}
               disabled={busy}
               data={acmeAlgorithms}
@@ -914,7 +926,7 @@ function AcmeOrderModal({ api, existing, accounts, segments, onClose, onSaved, o
               onChange={(val) => { if (val) setKeyAlgorithm(val as AcmeKeyAlgorithm); }}
             />
             <NumberInput
-              label="Renew before expiry (days)"
+              label={t('acme.order.renewBefore')}
               required
               disabled={busy}
               allowDecimal={false}
@@ -926,20 +938,20 @@ function AcmeOrderModal({ api, existing, accounts, segments, onClose, onSaved, o
             />
           </Group>
           <Switch
-            label="Enable automatic issuance and renewal"
+            label={t('acme.order.enable')}
             checked={enabled}
             disabled={busy}
             onChange={(e) => setEnabled(e.currentTarget.checked)}
           />
 
-          <Divider label="Challenge validation" labelPosition="left" />
+          <Divider label={t('acme.order.challenge')} labelPosition="left" />
           <SegmentedControl
             disabled={busy}
             value={challengeType}
             onChange={(val) => setChallengeType(val as 'http-01' | 'dns-01')}
             data={[
-              { value: 'dns-01', label: 'DNS-01 (supports wildcards)' },
-              { value: 'http-01', label: 'HTTP-01 (port 80)' },
+              { value: 'dns-01', label: t('acme.challenge.dnsOption') },
+              { value: 'http-01', label: t('acme.challenge.httpOption') },
             ]}
           />
           {errors.get('challenge') && (
@@ -949,9 +961,9 @@ function AcmeOrderModal({ api, existing, accounts, segments, onClose, onSaved, o
           {challengeType === 'http-01' ? (
             <Stack gap="xs">
               <MultiSelect
-                label="Listening segments"
-                description="Port 80 is redirected to the temporary ACME responder ONLY while a challenge is actively running."
-                placeholder="Select WAN or ingress segments"
+                label={t('acme.order.segments')}
+                description={t('acme.order.segmentsDescription')}
+                placeholder={t('acme.order.segmentsPlaceholder')}
                 required
                 searchable
                 disabled={busy}
@@ -960,14 +972,14 @@ function AcmeOrderModal({ api, existing, accounts, segments, onClose, onSaved, o
                 onChange={setListenSegments}
               />
               <Alert color="blue" role="status">
-                Enabling HTTP-01 or changing listening segments updates the firewall ruleset and requires Apply before issuing.
+                {t('acme.order.httpApply')}
               </Alert>
             </Stack>
           ) : (
             <Stack gap="sm">
               <Group grow>
                 <Select
-                  label="DNS provider"
+                  label={t('acme.order.provider')}
                   allowDeselect={false}
                   disabled={busy}
                   data={dnsProviders}
@@ -975,7 +987,7 @@ function AcmeOrderModal({ api, existing, accounts, segments, onClose, onSaved, o
                   onChange={(val) => { if (val) setProvider(val as AcmeDnsProvider); }}
                 />
                 <NumberInput
-                  label="Propagation timeout (seconds)"
+                  label={t('acme.order.propagation')}
                   disabled={busy}
                   allowDecimal={false}
                   min={10}
@@ -987,9 +999,9 @@ function AcmeOrderModal({ api, existing, accounts, segments, onClose, onSaved, o
 
               {(provider === 'cloudflare' || provider === 'hetzner' || provider === 'digitalocean') && (
                 <PasswordInput
-                  label="API Token"
+                  label={t('acme.order.apiToken')}
                   required={!sameProvider}
-                  placeholder={sameProvider ? 'Leave blank to keep stored API token' : 'Enter write-only API token'}
+                  placeholder={sameProvider ? t('acme.order.apiTokenKeep') : t('acme.order.apiTokenEnter')}
                   autoComplete="new-password"
                   disabled={busy}
                   value={apiToken}
@@ -1000,18 +1012,18 @@ function AcmeOrderModal({ api, existing, accounts, segments, onClose, onSaved, o
               {provider === 'porkbun' && (
                 <>
                   <PasswordInput
-                    label="Porkbun API Key"
+                    label={t('acme.order.porkbunApiKey')}
                     required={!sameProvider}
-                    placeholder={sameProvider ? 'Leave blank to keep stored API key' : 'Enter write-only API key'}
+                    placeholder={sameProvider ? t('acme.order.apiKeyKeep') : t('acme.order.apiKeyEnter')}
                     autoComplete="new-password"
                     disabled={busy}
                     value={porkbunApiKey}
                     onChange={(e) => setPorkbunApiKey(e.currentTarget.value)}
                   />
                   <PasswordInput
-                    label="Porkbun Secret API Key"
+                    label={t('acme.order.porkbunSecretKey')}
                     required={!sameProvider}
-                    placeholder={sameProvider ? 'Leave blank to keep stored secret key' : 'Enter write-only secret key'}
+                    placeholder={sameProvider ? t('acme.order.secretKeyKeep') : t('acme.order.secretKeyEnter')}
                     autoComplete="new-password"
                     disabled={busy}
                     value={porkbunSecretKey}
@@ -1023,7 +1035,7 @@ function AcmeOrderModal({ api, existing, accounts, segments, onClose, onSaved, o
               {provider === 'acme-dns' && (
                 <>
                   <TextInput
-                    label="acme-dns Server URL"
+                    label={t('acme.order.acmeDnsServer')}
                     required
                     disabled={busy}
                     value={acmeDnsServerUrl}
@@ -1031,14 +1043,14 @@ function AcmeOrderModal({ api, existing, accounts, segments, onClose, onSaved, o
                   />
                   <Group grow>
                     <TextInput
-                      label="Username"
+                      label={t('acme.order.username')}
                       required
                       disabled={busy}
                       value={acmeDnsUsername}
                       onChange={(e) => setAcmeDnsUsername(e.currentTarget.value)}
                     />
                     <TextInput
-                      label="Subdomain"
+                      label={t('acme.order.subdomain')}
                       required
                       disabled={busy}
                       value={acmeDnsSubdomain}
@@ -1046,17 +1058,17 @@ function AcmeOrderModal({ api, existing, accounts, segments, onClose, onSaved, o
                     />
                   </Group>
                   <PasswordInput
-                    label="Password / API Key"
+                    label={t('acme.order.password')}
                     required={!sameProvider}
-                    placeholder={sameProvider ? 'Leave blank to keep stored password' : 'Enter write-only password'}
+                    placeholder={sameProvider ? t('acme.order.passwordKeep') : t('acme.order.passwordEnter')}
                     autoComplete="new-password"
                     disabled={busy}
                     value={acmeDnsPassword}
                     onChange={(e) => setAcmeDnsPassword(e.currentTarget.value)}
                   />
                   <TextInput
-                    label="Full delegated domain (optional)"
-                    placeholder="Optional — used for propagation lookup"
+                    label={t('acme.order.fullDomain')}
+                    placeholder={t('acme.order.fullDomainPlaceholder')}
                     disabled={busy}
                     value={acmeDnsFullDomain}
                     onChange={(e) => setAcmeDnsFullDomain(e.currentTarget.value)}
@@ -1067,24 +1079,24 @@ function AcmeOrderModal({ api, existing, accounts, segments, onClose, onSaved, o
               {provider === 'webhook' && (
                 <>
                   <TextInput
-                    label="Webhook URL"
-                    placeholder="https://dns-bridge.example.com/acme"
+                    label={t('acme.order.webhookUrl')}
+                    placeholder={webhookUrlExample}
                     required
                     disabled={busy}
                     value={webhookUrl}
                     onChange={(e) => setWebhookUrl(e.currentTarget.value)}
                   />
                   <PasswordInput
-                    label="Authorization header (optional)"
-                    placeholder={initDns?.webhook?.authorizationRef?.isSet ? 'Leave blank to keep stored header' : 'Bearer ...'}
+                    label={t('acme.order.authorization')}
+                    placeholder={initDns?.webhook?.authorizationRef?.isSet ? t('acme.order.authorizationKeep') : authorizationExample}
                     autoComplete="new-password"
                     disabled={busy}
                     value={webhookAuth}
                     onChange={(e) => setWebhookAuth(e.currentTarget.value)}
                   />
                   <Switch
-                    label="Allow private / LAN IP targets"
-                    description="Disabled by default to prevent SSRF; enable only for a trusted internal DNS bridge."
+                    label={t('acme.order.allowPrivateIp')}
+                    description={t('acme.order.allowPrivateIpDescription')}
                     checked={webhookAllowPrivateIp}
                     disabled={busy}
                     onChange={(e) => setWebhookAllowPrivateIp(e.currentTarget.checked)}
@@ -1095,8 +1107,8 @@ function AcmeOrderModal({ api, existing, accounts, segments, onClose, onSaved, o
           )}
 
           <Group justify="flex-end" gap="xs">
-            <Button variant="default" disabled={busy} onClick={onClose}>Cancel</Button>
-            <Button type="submit" loading={busy}>{existing ? 'Save order' : 'Add order'}</Button>
+            <Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
+            <Button type="submit" loading={busy}>{existing ? t('acme.order.save') : t('acme.order.add')}</Button>
           </Group>
         </Stack>
       </form>

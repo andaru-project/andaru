@@ -27,10 +27,12 @@ import {
   backupStores,
   maxBackupUploadBytes,
   maxBackupUploadLabel,
+  maxPassphraseBytes,
   restoreBlockers,
   validateBackupPassphrase,
 } from '../backup';
 import { bytes } from '../format';
+import { t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type {
   BackupManifest,
@@ -49,11 +51,13 @@ interface BackupScreenProps {
 }
 
 const mono = { input: 'mono-input' };
+const zipExtension = '.zip';
+const exportSecretsCapability = 'backups.exportSecrets';
 
 function archiveFileError(file: File | null): string | undefined {
-  if (!file) return 'Choose a backup archive file first.';
-  if (file.size === 0) return 'The selected archive file is empty.';
-  if (file.size > maxBackupUploadBytes) return `Archive exceeds the ${maxBackupUploadLabel} upload limit.`;
+  if (!file) return t('backups.archive.missing');
+  if (file.size === 0) return t('backups.archive.empty');
+  if (file.size > maxBackupUploadBytes) return t('backups.archive.tooLarge', { limit: maxBackupUploadLabel });
   return undefined;
 }
 
@@ -102,7 +106,7 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
   const sensitiveExport = canExportSecrets && (includeSecrets || includeCredentials);
   const exportPassphraseErr = sensitiveExport && exportPassphrase ? validateBackupPassphrase(exportPassphrase) : undefined;
   const exportConfirmErr = sensitiveExport && exportPassphraseConfirm && exportPassphraseConfirm !== exportPassphrase
-    ? 'Passphrases do not match.'
+    ? t('backups.passphrase.mismatch')
     : undefined;
 
   function clearPreview() {
@@ -146,11 +150,11 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
         return;
       }
       if (exportPassphrase !== exportPassphraseConfirm) {
-        setCreateError('Passphrases do not match.');
+        setCreateError(t('backups.passphrase.mismatch'));
         return;
       }
       if (!accountPassword) {
-        setCreateError('Enter your current account password to export secrets or credentials.');
+        setCreateError(t('backups.create.passwordRequired'));
         return;
       }
     }
@@ -207,7 +211,7 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
     if (restoreFlowBusy) return;
     const fileErr = archiveFileError(archiveFile);
     if (fileErr || !archiveFile) {
-      setInspectError(fileErr ?? 'Choose a backup archive file first.');
+      setInspectError(fileErr ?? t('backups.archive.missing'));
       return;
     }
     if (restorePassphrase) {
@@ -239,7 +243,7 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
 
   function reportRestoreFailure(error: unknown, setMessage: (msg: string) => void) {
     if (error instanceof ApiError && error.code === 'SETTINGS_UPGRADE_PENDING') {
-      setMessage('Saved settings require upgrade decisions before restoring. Open Finish the upgrade first.');
+      setMessage(t('backups.restore.upgradePending'));
       return;
     }
     reportError(error, onSessionLost, setMessage);
@@ -289,12 +293,12 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
     } catch (error) {
       if (error instanceof ApiError && error.status === 412) {
         clearPreview();
-        setRestoreError('The appliance changed after this restore was previewed. Run Preview restore again before confirming.');
+        setRestoreError(t('backups.restore.stale'));
         return;
       }
       if (error instanceof ApiError && (error.code === 'RESTORE_ABANDONED' || error.code === 'IDEMPOTENCY_CONFLICT')) {
         clearPreview();
-        setRestoreError(`${error.message} Run Preview restore to start a fresh restore.`);
+        setRestoreError(`${error.message} ${t('backups.restore.startFresh')}`);
         return;
       }
       setConfirming(false);
@@ -311,26 +315,26 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
   return (
     <Stack className="details" gap="md">
       <div>
-        <Title order={2}>Backup &amp; restore</Title>
-        <Text c="dimmed">Export logical backups of Andaru&apos;s configuration and accounts, or preview and restore an archive.</Text>
+        <Title order={2}>{t('page.system.backups')}</Title>
+        <Text c="dimmed">{t('backups.intro')}</Text>
       </div>
 
       {canCreate && (
         <Paper withBorder p="lg">
           <form onSubmit={(event) => void handleCreateBackup(event)} noValidate>
             <Stack gap="sm">
-              <Title order={3} size="h4">Create backup</Title>
+              <Title order={3} size="h4">{t('backups.create.title')}</Title>
               <Text size="sm" c="dimmed">
-                A standard backup downloads a plain <Text span ff="monospace" inherit>.zip</Text> archive containing the saved configuration and user accounts, without secret values or password hashes.
+                {t('backups.create.standard.before')}{' '}<Text span ff="monospace" inherit>{zipExtension}</Text>{' '}{t('backups.create.standard.after')}
               </Text>
 
-              {createError && <Alert color="red" role="alert" title="Backup failed">{createError}</Alert>}
+              {createError && <Alert color="red" role="alert" title={t('backups.create.failed')}>{createError}</Alert>}
               {createSuccess && (
-                <Alert color="green" role="status" title="Backup downloaded">
-                  Saved <Text span ff="monospace" inherit>{createSuccess.filename}</Text> ({bytes(createSuccess.size)},{' '}
-                  {createSuccess.encrypted ? 'encrypted age archive' : 'plain ZIP'})
-                  {createSuccess.savedVersion ? ` · config v${createSuccess.savedVersion}` : ''}
-                  {createSuccess.identityRevision ? ` · identity rev ${createSuccess.identityRevision}` : ''}
+                <Alert color="green" role="status" title={t('backups.create.downloaded')}>
+                  {t('backups.create.saved')}{' '}<Text span ff="monospace" inherit>{createSuccess.filename}</Text> ({bytes(createSuccess.size)},{' '}
+                  {createSuccess.encrypted ? t('backups.create.encrypted') : t('backups.create.plain')})
+                  {createSuccess.savedVersion ? ` · ${t('backups.create.configVersion', { version: createSuccess.savedVersion })}` : ''}
+                  {createSuccess.identityRevision ? ` · ${t('backups.create.identityRevision', { revision: createSuccess.identityRevision })}` : ''}
                   {createSuccess.capturedAt ? ` · ${formatTimestamp(createSuccess.capturedAt, timeZone)}` : ''}.
                 </Alert>
               )}
@@ -338,15 +342,15 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
               {canExportSecrets ? (
                 <Stack gap="xs">
                   <Switch
-                    label="Include configuration secrets"
-                    description="Includes secret values such as PPPoE passwords. Encrypts the archive with a passphrase."
+                    label={t('backups.create.includeSecrets.label')}
+                    description={t('backups.create.includeSecrets.description')}
                     checked={includeSecrets}
                     disabled={createBusy}
                     onChange={(event) => toggleSensitive('secrets', event.currentTarget.checked)}
                   />
                   <Switch
-                    label="Include user credentials"
-                    description="Includes account password hashes and API token hashes. Encrypts the archive with a passphrase."
+                    label={t('backups.create.includeCredentials.label')}
+                    description={t('backups.create.includeCredentials.description')}
                     checked={includeCredentials}
                     disabled={createBusy}
                     onChange={(event) => toggleSensitive('credentials', event.currentTarget.checked)}
@@ -354,19 +358,19 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
                 </Stack>
               ) : (
                 <Text size="sm" c="dimmed">
-                  Your account does not have the <Text span ff="monospace" inherit>backups.exportSecrets</Text> capability; configuration secrets and user credentials will not be included.
+                  {t('backups.create.noExportSecrets.before')}{' '}<Text span ff="monospace" inherit>{exportSecretsCapability}</Text>{' '}{t('backups.create.noExportSecrets.after')}
                 </Text>
               )}
 
               {sensitiveExport && (
                 <Stack gap="xs">
-                  <Alert color="yellow" role="status" title="Encrypted secret export">
-                    The archive will be encrypted with age (scrypt) using the passphrase below. Store the passphrase separately; Andaru cannot recover it. This export is recorded in the protected audit log.
+                  <Alert color="yellow" role="status" title={t('backups.create.encryptedExport.title')}>
+                    {t('backups.create.encryptedExport.text')}
                   </Alert>
                   <PasswordInput
                     classNames={mono}
-                    label="Archive passphrase"
-                    description="Used to encrypt and later decrypt this backup (up to 1024 bytes)."
+                    label={t('backups.create.passphrase.label')}
+                    description={t('backups.create.passphrase.description', { max: maxPassphraseBytes })}
                     autoComplete="new-password"
                     required
                     disabled={createBusy}
@@ -376,7 +380,7 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
                   />
                   <PasswordInput
                     classNames={mono}
-                    label="Confirm passphrase"
+                    label={t('backups.create.passphraseConfirm')}
                     autoComplete="new-password"
                     required
                     disabled={createBusy}
@@ -385,8 +389,8 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
                     onChange={(event) => setExportPassphraseConfirm(event.currentTarget.value)}
                   />
                   <PasswordInput
-                    label="Your current password"
-                    description="Re-authentication is required to export secrets or user credentials."
+                    label={t('backups.create.password.label')}
+                    description={t('backups.create.password.description')}
                     autoComplete="current-password"
                     required
                     disabled={createBusy}
@@ -398,7 +402,7 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
 
               <Group>
                 <Button type="submit" loading={createBusy}>
-                  {sensitiveExport ? 'Download encrypted backup' : 'Download backup'}
+                  {sensitiveExport ? t('backups.create.downloadEncrypted') : t('backups.create.download')}
                 </Button>
               </Group>
             </Stack>
@@ -410,33 +414,33 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
         <Paper withBorder p="lg">
           <Stack gap="md">
             <div>
-              <Title order={3} size="h4">Restore from backup</Title>
+              <Title order={3} size="h4">{t('backups.restore.title')}</Title>
               <Text size="sm" c="dimmed">
-                Inspect an archive, choose which stores to restore, and review the full impact before writing to the saved store.
+                {t('backups.restore.intro')}
               </Text>
             </div>
 
             {restoreResult && (
-              <Alert color="green" role="status" title={restoreResult.response.replayed ? 'Restore already completed (replayed)' : 'Backup restored'}>
+              <Alert color="green" role="status" title={restoreResult.response.replayed ? t('backups.restore.replayed') : t('backups.restore.done')}>
                 <Stack gap="xs">
                   <Text size="sm">
-                    Restored {restoreResult.restoredStores.map((store) => backupStores[store].label).join(', ')}.
-                    {restoreResult.response.savedVersion ? ` Saved configuration version: ${restoreResult.response.savedVersion}.` : ''}
-                    {restoreResult.response.identityRevision !== undefined ? ` Identity revision: ${restoreResult.response.identityRevision}.` : ''}
+                    {t('backups.restore.restored', { stores: restoreResult.restoredStores.map((store) => backupStores[store].label).join(', ') })}
+                    {restoreResult.response.savedVersion ? ` ${t('backups.restore.savedVersion', { version: restoreResult.response.savedVersion })}` : ''}
+                    {restoreResult.response.identityRevision !== undefined ? ` ${t('backups.restore.identityRevision', { revision: restoreResult.response.identityRevision })}` : ''}
                   </Text>
                   {(restoreResult.restoredStores.includes('configuration') || restoreResult.restoredStores.includes('configurationSecrets')) && (
                     <Text size="sm">
-                      Network changes are saved but not yet applied.{' '}
+                      {t('backups.restore.notApplied')}{' '}
                       {canReadConfig
-                        ? <><Anchor component={Link} to="/changes">Open Review and apply</Anchor> to activate them.</>
-                        : 'An operator with configuration access must review and apply them.'}
+                        ? <><Anchor component={Link} to="/changes">{t('backups.restore.openChanges')}</Anchor>{' '}{t('backups.restore.toActivate')}</>
+                        : t('backups.restore.needsOperator')}
                     </Text>
                   )}
                   {restoreResult.response.unresolvedSecrets.length > 0 && (
                     <Text size="sm">
-                      Unresolved secrets must be re-entered before applying:{' '}
+                      {t('backups.restore.unresolved')}{' '}
                       <Text span ff="monospace" inherit>{restoreResult.response.unresolvedSecrets.join(', ')}</Text>.
-                      {canReadStatus && <> <Anchor component={Link} to="/network/interfaces">Open Interfaces</Anchor></>}
+                      {canReadStatus && <> <Anchor component={Link} to="/network/interfaces">{t('backups.restore.openInterfaces')}</Anchor></>}
                     </Text>
                   )}
                 </Stack>
@@ -446,29 +450,29 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
             <form onSubmit={(event) => void handleInspect(event)} noValidate>
               <Stack gap="xs">
                 <FileInput
-                  label="Backup archive"
-                  description={`Select a .zip or encrypted .age backup file (up to ${maxBackupUploadLabel}).`}
-                  placeholder="Choose a backup file…"
+                  label={t('backups.archive.label')}
+                  description={t('backups.archive.description', { limit: maxBackupUploadLabel })}
+                  placeholder={t('backups.archive.placeholder')}
                   accept=".zip,.age,application/zip,application/octet-stream"
                   clearable
-                  clearButtonProps={{ 'aria-label': 'Clear selected file' }}
+                  clearButtonProps={{ 'aria-label': t('backups.archive.clear') }}
                   disabled={restoreFlowBusy}
                   value={archiveFile}
                   onChange={handleFileChange}
                 />
                 <PasswordInput
                   classNames={mono}
-                  label="Archive passphrase (encrypted backups)"
-                  description="Leave empty for plain .zip backups; required for encrypted .age backups."
+                  label={t('backups.archive.passphrase.label')}
+                  description={t('backups.archive.passphrase.description')}
                   autoComplete="off"
                   disabled={restoreFlowBusy}
                   value={restorePassphrase}
                   onChange={(event) => handleRestorePassphraseChange(event.currentTarget.value)}
                 />
-                {inspectError && <Alert color="red" role="alert" title="Could not inspect archive">{inspectError}</Alert>}
+                {inspectError && <Alert color="red" role="alert" title={t('backups.archive.inspectFailed')}>{inspectError}</Alert>}
                 <Group>
                   <Button type="submit" variant="default" loading={restoreBusy === 'inspect'} disabled={!archiveFile || restoreFlowBusy}>
-                    Inspect archive
+                    {t('backups.archive.inspect')}
                   </Button>
                 </Group>
               </Stack>
@@ -478,15 +482,15 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
               <>
                 <Divider />
                 <Stack gap="sm">
-                  <Title order={4} size="h5">Archive details</Title>
-                  <Table className="facts" withRowBorders={false} verticalSpacing={2} horizontalSpacing={0} aria-label="Archive manifest">
+                  <Title order={4} size="h5">{t('backups.manifest.title')}</Title>
+                  <Table className="facts" withRowBorders={false} verticalSpacing={2} horizontalSpacing={0} aria-label={t('backups.manifest.label')}>
                     <Table.Tbody>
-                      <Table.Tr><Table.Th scope="row">Backup ID</Table.Th><Table.Td><Text ff="monospace" size="sm" style={{ overflowWrap: 'anywhere' }}>{manifest.backupId}</Text></Table.Td></Table.Tr>
-                      <Table.Tr><Table.Th scope="row">Captured</Table.Th><Table.Td>{formatTimestamp(manifest.createdAt, timeZone)}</Table.Td></Table.Tr>
-                      <Table.Tr><Table.Th scope="row">Andaru version</Table.Th><Table.Td><Text ff="monospace" size="sm">{manifest.andaruVersion}</Text></Table.Td></Table.Tr>
-                      <Table.Tr><Table.Th scope="row">Saved version</Table.Th><Table.Td><Text ff="monospace" size="sm">{manifest.savedVersion}</Text></Table.Td></Table.Tr>
+                      <Table.Tr><Table.Th scope="row">{t('backups.manifest.backupId')}</Table.Th><Table.Td><Text ff="monospace" size="sm" style={{ overflowWrap: 'anywhere' }}>{manifest.backupId}</Text></Table.Td></Table.Tr>
+                      <Table.Tr><Table.Th scope="row">{t('backups.manifest.captured')}</Table.Th><Table.Td>{formatTimestamp(manifest.createdAt, timeZone)}</Table.Td></Table.Tr>
+                      <Table.Tr><Table.Th scope="row">{t('backups.manifest.andaruVersion')}</Table.Th><Table.Td><Text ff="monospace" size="sm">{manifest.andaruVersion}</Text></Table.Td></Table.Tr>
+                      <Table.Tr><Table.Th scope="row">{t('backups.manifest.savedVersion')}</Table.Th><Table.Td><Text ff="monospace" size="sm">{manifest.savedVersion}</Text></Table.Td></Table.Tr>
                       <Table.Tr>
-                        <Table.Th scope="row">Included stores</Table.Th>
+                        <Table.Th scope="row">{t('backups.manifest.stores')}</Table.Th>
                         <Table.Td>
                           <Group gap={6}>
                             {availableStores.map((store) => <Badge key={store} size="sm" variant="light">{backupStores[store].label}</Badge>)}
@@ -497,12 +501,12 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
                   </Table>
 
                   {manifest.savedButUnappliedAreas.length > 0 && (
-                    <Alert color="yellow" role="status" title="Backup contained unapplied changes">
-                      When this backup was captured, the following areas had saved changes that were not live: {manifest.savedButUnappliedAreas.join(', ')}.
+                    <Alert color="yellow" role="status" title={t('backups.manifest.unapplied.title')}>
+                      {t('backups.manifest.unapplied.text', { areas: manifest.savedButUnappliedAreas.join(', ') })}
                     </Alert>
                   )}
 
-                  <Checkbox.Group label="Stores to restore" value={selectedStores} onChange={handleStoresChange}>
+                  <Checkbox.Group label={t('backups.restore.stores')} value={selectedStores} onChange={handleStoresChange}>
                     <Stack gap="xs" mt={4}>
                       {availableStores.map((store) => (
                         <Checkbox
@@ -516,15 +520,15 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
                     </Stack>
                   </Checkbox.Group>
 
-                  {previewError && <Alert color="red" role="alert" title="Could not preview restore">{previewError}</Alert>}
-                  {restoreError && !preview && <Alert color="red" role="alert" title="Restore failed">{restoreError}</Alert>}
+                  {previewError && <Alert color="red" role="alert" title={t('backups.restore.previewFailed')}>{previewError}</Alert>}
+                  {restoreError && !preview && <Alert color="red" role="alert" title={t('backups.restore.failed')}>{restoreError}</Alert>}
                   <Group>
                     <Button
                       loading={restoreBusy === 'preview'}
                       disabled={selectedStores.length === 0 || restoreFlowBusy}
                       onClick={() => void handlePreviewRestore()}
                     >
-                      Preview restore
+                      {t('backups.restore.preview')}
                     </Button>
                   </Group>
                 </Stack>
@@ -535,14 +539,14 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
               <>
                 <Divider />
                 <Stack gap="sm">
-                  <Title order={4} size="h5">Restore preview</Title>
-                  <Table withTableBorder verticalSpacing="xs" className="data-table" aria-label="Restore change summary">
+                  <Title order={4} size="h5">{t('backups.preview.title')}</Title>
+                  <Table withTableBorder verticalSpacing="xs" className="data-table" aria-label={t('backups.preview.label')}>
                     <Table.Thead>
                       <Table.Tr>
-                        <Table.Th scope="col">Store</Table.Th>
-                        <Table.Th scope="col">Created</Table.Th>
-                        <Table.Th scope="col">Updated</Table.Th>
-                        <Table.Th scope="col">Deleted</Table.Th>
+                        <Table.Th scope="col">{t('backups.preview.store')}</Table.Th>
+                        <Table.Th scope="col">{t('backups.preview.created')}</Table.Th>
+                        <Table.Th scope="col">{t('backups.preview.updated')}</Table.Th>
+                        <Table.Th scope="col">{t('backups.preview.deleted')}</Table.Th>
                       </Table.Tr>
                     </Table.Thead>
                     <Table.Tbody>
@@ -550,10 +554,10 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
                         const counts = preview[backupStores[store].changes];
                         return (
                           <Table.Tr key={store}>
-                            <Table.Td data-label="Store">{backupStores[store].label}</Table.Td>
-                            <Table.Td data-label="Created" className="tabular">{counts.created}</Table.Td>
-                            <Table.Td data-label="Updated" className="tabular">{counts.updated}</Table.Td>
-                            <Table.Td data-label="Deleted" className="tabular">{counts.deleted}</Table.Td>
+                            <Table.Td data-label={t('backups.preview.store')}>{backupStores[store].label}</Table.Td>
+                            <Table.Td data-label={t('backups.preview.created')} className="tabular">{counts.created}</Table.Td>
+                            <Table.Td data-label={t('backups.preview.updated')} className="tabular">{counts.updated}</Table.Td>
+                            <Table.Td data-label={t('backups.preview.deleted')} className="tabular">{counts.deleted}</Table.Td>
                           </Table.Tr>
                         );
                       })}
@@ -561,9 +565,9 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
                   </Table>
 
                   {preview.hardwareFindings.length > 0 && (
-                    <Alert color="yellow" role="status" title="Hardware differences detected">
+                    <Alert color="yellow" role="status" title={t('backups.preview.hardware.title')}>
                       <Stack gap={4}>
-                        <Text size="sm">You can still restore, then rebind or update interfaces before applying.</Text>
+                        <Text size="sm">{t('backups.preview.hardware.text')}</Text>
                         <List size="sm">
                           {preview.hardwareFindings.map((finding, idx) => (
                             <List.Item key={`${finding.code}-${finding.path}-${idx}`}>
@@ -576,31 +580,31 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
                   )}
 
                   {preview.unresolvedSecrets.length > 0 && (
-                    <Alert color="yellow" role="status" title="Secrets will be marked unresolved">
-                      The following secrets are not included in this restore and must be re-entered before applying:{' '}
+                    <Alert color="yellow" role="status" title={t('backups.preview.unresolved.title')}>
+                      {t('backups.preview.unresolved.text')}{' '}
                       <Text span ff="monospace" inherit>{preview.unresolvedSecrets.join(', ')}</Text>.
                     </Alert>
                   )}
 
                   {blockers.length > 0 && (
-                    <Alert color="red" role="alert" title="Restore cannot proceed">
+                    <Alert color="red" role="alert" title={t('backups.preview.blocked')}>
                       <List size="sm">
                         {blockers.map((blocker) => <List.Item key={blocker}>{blocker}</List.Item>)}
                       </List>
                     </Alert>
                   )}
 
-                  {restoreError && <Alert color="red" role="alert" title="Restore failed">{restoreError}</Alert>}
+                  {restoreError && <Alert color="red" role="alert" title={t('backups.restore.failed')}>{restoreError}</Alert>}
 
                   {blockers.length === 0 && (
                     <>
                       <Text size="sm" c="dimmed">
-                        Restoring writes to the saved store without immediately applying network changes.
-                        {includesIdentity ? ' Restoring users or credentials may sign out active sessions.' : ''}
+                        {t('backups.preview.writes')}
+                        {includesIdentity ? ` ${t('backups.signOutWarning')}` : ''}
                       </Text>
                       <Group>
                         <Button color="red" variant="light" disabled={restoreFlowBusy} onClick={() => setConfirming(true)}>
-                          Restore selected data…
+                          {t('backups.preview.restore')}
                         </Button>
                       </Group>
                     </>
@@ -617,18 +621,18 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
         onClose={() => { if (!restoreFlowBusy) setConfirming(false); }}
         closeOnClickOutside={!restoreFlowBusy}
         closeOnEscape={!restoreFlowBusy}
-        title="Confirm backup restore"
+        title={t('backups.confirm.title')}
         centered
-        closeButtonProps={{ 'aria-label': 'Close', disabled: restoreFlowBusy }}
+        closeButtonProps={{ 'aria-label': t('common.close'), disabled: restoreFlowBusy }}
       >
         <Stack>
           <Text size="sm">
-            This overwrites the selected saved stores ({selectedStores.map((store) => backupStores[store].label).join(', ')}) on this appliance.
-            {includesIdentity ? ' Restoring users or credentials may sign out active sessions.' : ''}
+            {t('backups.confirm.text', { stores: selectedStores.map((store) => backupStores[store].label).join(', ') })}
+            {includesIdentity ? ` ${t('backups.signOutWarning')}` : ''}
           </Text>
           <Group justify="flex-end">
-            <Button variant="default" disabled={restoreFlowBusy} onClick={() => setConfirming(false)}>Cancel</Button>
-            <Button color="red" loading={restoreBusy === 'restore'} disabled={restoreFlowBusy} onClick={() => void handleExecuteRestore()}>Confirm restore</Button>
+            <Button variant="default" disabled={restoreFlowBusy} onClick={() => setConfirming(false)}>{t('common.cancel')}</Button>
+            <Button color="red" loading={restoreBusy === 'restore'} disabled={restoreFlowBusy} onClick={() => void handleExecuteRestore()}>{t('backups.confirm.restore')}</Button>
           </Group>
         </Stack>
       </Modal>
