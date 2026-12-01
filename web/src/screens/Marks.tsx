@@ -63,3 +63,12 @@ export function RestartMark() {
     </svg>
   );
 }
+
+// Shield for an add-on that runs privileged.
+export function ShieldMark() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M8 1.8 2.8 3.8v3.9c0 3.2 2.2 5.6 5.2 6.5 3-.9 5.2-3.3 5.2-6.5V3.8Z" />
+    </svg>
+  );
+}

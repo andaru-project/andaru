@@ -42,8 +42,9 @@
   },
   "systemAccess": {
     "reasons": [
-      "Creates the tailscale0 interface, so the firewall can filter tailnet traffic by zone.",
-      "Routes your tailnet through tailscale0."
+      "Create the tailscale0 network interface",
+      "Route your tailnet through tailscale0",
+      "Create routes to exposed subnets (if enabled)"
     ]
   },
   "interfaces": [

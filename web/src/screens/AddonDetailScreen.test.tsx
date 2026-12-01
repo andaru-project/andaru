@@ -766,7 +766,7 @@ it('gives the reason for system access and asks to confirm it before installing'
   // The reasons are a list, in a note of their own.
   const note = await screen.findByRole('note');
   expect(within(note).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Creates the sample0 interface.', 'Routes traffic through it.']);
-  expect(screen.getByText('Privileged')).toBeInTheDocument();
+  expect(within(note).getByText('Privileged mode')).toBeInTheDocument();
   await userEvent.type(screen.getByLabelText('Auth Key'), 'new-secret');
   await userEvent.click(screen.getByRole('button', { name: 'Install' }));
   const dialog = await screen.findByRole('dialog', { name: 'Install Sample Add-on' });

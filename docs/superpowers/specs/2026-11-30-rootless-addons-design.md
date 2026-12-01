@@ -208,10 +208,10 @@ allow it.
 today's runtime: a rootful system Quadlet with host networking and the allowlisted capabilities. The `network-interface` profile and its allowlist move under it.
 
 - **UI:** the catalog listing and the install dialog show the **Privileged** mark. Only the add-on's details
-  page explains it, listing the manifest's reasons in an informative panel. Install asks the administrator to confirm.
+  page explains it: an informative **Privileged mode** panel lists the manifest's reasons as bullets. Install asks the administrator to confirm.
 - **Validation:** an add-on without `systemAccess` may not request capabilities or devices.
-- **Tailscale** declares it (owner, 2026-11-30). Its reasons: "Creates the tailscale0 interface, so the firewall can filter
-  tailnet traffic by zone." and "Routes your tailnet through tailscale0." That needs `NET_ADMIN` and `/dev/net/tun` on the host.
+- **Tailscale** declares it (owner, 2026-11-30). Its reasons: "Create the tailscale0 network interface", "Route your tailnet
+  through tailscale0" and "Create routes to exposed subnets (if enabled)". That needs `NET_ADMIN` and `/dev/net/tun` on the host.
   Tailscale's userspace networking runs without system access, but it gives no `tailscale0`. Tailnet traffic then can't
   join a zone, and LAN hosts see the box's address instead of the tailnet client's.
 
