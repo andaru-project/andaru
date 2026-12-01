@@ -8,8 +8,8 @@ released, so nothing here keeps the old runtime working alongside the new one.
 ## Owner decisions, 2026-11-30
 
 - **Rootless by default.** Every add-on runs without root, as a host user of its own.
-- **System access is the exception, and the UI says so.** An add-on that needs more declares it with a reason. The UI marks
-  it **Privileged**. Only the add-on's details page gives the reason. The UI never calls it insecure.
+- **System access is the exception, and the UI says so.** An add-on that needs more declares it with its reasons. The UI marks
+  it **Privileged**. Only the add-on's details page gives the reasons. The UI never calls it insecure.
 - **No pasta on the inbound path.** Root binds the ports, and the container receives them already open: socket activation,
   the same bind-then-hand-over pattern pfBlockerNG uses.
 - **Ports come from the manifest,** plus ports and ranges the administrator adds (a "+" button). The add-on serves only
@@ -210,8 +210,8 @@ the allowlisted capabilities. The `network-interface` profile and its allowlist 
 - **UI:** the catalog listing and the install dialog show the **Privileged** mark. Only the add-on's details
   page explains it, listing the manifest's reasons in an informative panel. Install asks the administrator to confirm.
 - **Validation:** an add-on without `systemAccess` may not request capabilities or devices.
-- **Tailscale** declares it (owner, 2026-11-30). Its reason: "Creates the tailscale0 interface so the firewall can filter
-  tailnet traffic by zone, and routes your tailnet through it." That needs `NET_ADMIN` and `/dev/net/tun` on the host.
+- **Tailscale** declares it (owner, 2026-11-30). Its reasons: "Creates the tailscale0 interface, so the firewall can filter
+  tailnet traffic by zone." and "Routes your tailnet through tailscale0." That needs `NET_ADMIN` and `/dev/net/tun` on the host.
   Tailscale's userspace networking runs without system access, but it gives no `tailscale0`. Tailnet traffic then can't
   join a zone, and LAN hosts see the box's address instead of the tailnet client's.
 

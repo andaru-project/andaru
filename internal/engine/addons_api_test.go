@@ -727,7 +727,7 @@ func TestAddonSummaryMarksSystemAccess(t *testing.T) {
 	}{{cat, ts, true}, {sample, plain, false}} {
 		s := api.buildSummary(t.Context(), tc.m, tc.cat, false, false, false, nil, stagedSnapshot{}, nil, generation.SafeModeStatus{})
 		raw, _ := json.Marshal(s)
-		if s.SystemAccess != tc.want || strings.Contains(string(raw), "reasons") {
+		if s.SystemAccess != tc.want || strings.Contains(string(raw), "reason") {
 			t.Fatalf("%s summary = %s", tc.m.Slug, raw)
 		}
 	}

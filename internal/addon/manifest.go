@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 	"time"
 )
 
@@ -1213,10 +1214,15 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(string, st
 		if n := len(m.SystemAccess.Reasons); n == 0 || n > 8 {
 			bad("/systemAccess/reasons", "systemAccess needs 1 to 8 reasons")
 		}
+		seenReason := map[string]bool{}
 		for i, r := range m.SystemAccess.Reasons {
-			if r = strings.TrimSpace(r); r == "" || len(r) > 200 || hasControlChar(r) {
-				bad(fmt.Sprintf("/systemAccess/reasons/%d", i), "a systemAccess reason must be 1 to 200 characters with no control characters")
+			p := fmt.Sprintf("/systemAccess/reasons/%d", i)
+			if r = strings.TrimSpace(r); r == "" || utf8.RuneCountInString(r) > 200 || hasControlChar(r) {
+				bad(p, "a systemAccess reason must be 1 to 200 characters with no control characters")
+			} else if seenReason[r] {
+				bad(p, "duplicate systemAccess reason")
 			}
+			seenReason[r] = true
 		}
 		// The unprivileged profile may bind ports below 1024 and nothing more.
 		allowedCaps := []string{"NET_ADMIN", "NET_RAW"}

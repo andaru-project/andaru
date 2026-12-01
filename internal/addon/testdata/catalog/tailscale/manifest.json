@@ -43,7 +43,7 @@
   "systemAccess": {
     "reasons": [
       "Creates the tailscale0 interface, so the firewall can filter tailnet traffic by zone.",
-      "Routes your tailnet through it."
+      "Routes your tailnet through tailscale0."
     ]
   },
   "interfaces": [
