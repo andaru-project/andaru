@@ -216,17 +216,10 @@ func (a *openvpnAPI) profile(w http.ResponseWriter, r *http.Request, id string) 
 		writeKeyedError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "common.auditUnavailable", "Security audit storage is unavailable.", nil)
 		return
 	}
-	body, code, message := a.render(r.Context(), o, req.CertID, req.IncludePrivateKey, req.RemoteHost)
-	if code != "" {
+	body, failure := a.render(r.Context(), o, req.CertID, req.IncludePrivateKey, req.RemoteHost)
+	if failure != nil {
 		finish(audit.ResultFailure)
-		switch code {
-		case "STORE_UNAVAILABLE":
-			writeError(w, r, http.StatusServiceUnavailable, code, message)
-		case "INVALID_FIELD":
-			invalidField("/certId", message).write(w, r)
-		default:
-			writeError(w, r, http.StatusConflict, code, message)
-		}
+		failure.write(w, r)
 		return
 	}
 	finish(audit.ResultSuccess)
@@ -238,13 +231,13 @@ func (a *openvpnAPI) profile(w http.ResponseWriter, r *http.Request, id string) 
 }
 
 // render builds a profile, or says why it cannot: an error code and its message.
-func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certID string, withKey bool, host string) (string, string, string) {
+func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certID string, withKey bool, host string) (string, *apiFailure) {
 	inline := func(tag, pem string) string {
 		return "<" + tag + ">\n" + strings.TrimRight(pem, "\n") + "\n</" + tag + ">\n"
 	}
 	ca, err := a.store.PKIObject(ctx, "pki.cas", o.CAID)
 	if err != nil {
-		return "", "STORE_UNAVAILABLE", "The instance's CA cannot be read."
+		return "", &apiFailure{status: http.StatusServiceUnavailable, code: "STORE_UNAVAILABLE", key: "openvpn.caUnreadable", message: "The instance's CA cannot be read."}
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "client\ndev tun\nproto %s\nremote %s %d\nresolv-retry infinite\nnobind\npersist-tun\nremote-cert-tls server\ndata-ciphers %s\nverb 3\n",
@@ -253,29 +246,29 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 	// Any server certificate of the CA would pass remote-cert-tls alone: the client also checks the name.
 	server, err := a.store.PKIObject(ctx, "pki.certificates", o.CertID)
 	if err != nil {
-		return "", "STORE_UNAVAILABLE", "The server's certificate cannot be read."
+		return "", &apiFailure{status: http.StatusServiceUnavailable, code: "STORE_UNAVAILABLE", key: "openvpn.serverCertificateUnreadable", message: "The server's certificate cannot be read."}
 	}
 	// A certificate without a common name (SAN only) cannot be pinned by name; remote-cert-tls still applies.
 	switch cn := certificateCN(server.CertPEM); {
 	case profileCN.MatchString(cn):
 		fmt.Fprintf(&b, "verify-x509-name %q name\n", cn)
 	case cn != "":
-		return "", "SERVER_NAME_UNSUPPORTED", "The server certificate's common name has characters other than printable ASCII, which a profile cannot pin."
+		return "", &apiFailure{status: http.StatusConflict, code: "SERVER_NAME_UNSUPPORTED", key: "openvpn.serverNameUnsupported", message: "The server certificate's common name has characters other than printable ASCII, which a profile cannot pin."}
 	}
 	if certID != "" {
 		cert, err := a.store.PKIObject(ctx, "pki.certificates", certID)
 		switch {
 		case err != nil:
-			return "", "INVALID_FIELD", "Expected a certificate of this configuration."
+			return "", invalidKeyedField("/certId", "openvpn.certificateUnknown", "Expected a certificate of this configuration.", nil)
 		case cert.CAID != o.CAID:
-			return "", "INVALID_FIELD", "Expected a certificate signed by the instance's CA."
+			return "", invalidKeyedField("/certId", "openvpn.certificateWrongCA", "Expected a certificate signed by the instance's CA.", nil)
 		case !config.CertificateAllows(cert.CertPEM, x509.ExtKeyUsageClientAuth):
-			return "", "INVALID_FIELD", "Expected a certificate for client authentication."
+			return "", invalidKeyedField("/certId", "openvpn.certificateNotClient", "Expected a certificate for client authentication.", nil)
 		}
 		b.WriteString(inline("cert", strings.TrimRight(cert.CertPEM, "\n")+"\n"+cert.ChainPEM))
 		if withKey {
 			if cert.Unresolved || cert.Key == "" {
-				return "", "CERTIFICATE_KEY_UNAVAILABLE", "The certificate's private key is unresolved; set it first."
+				return "", &apiFailure{status: http.StatusConflict, code: "CERTIFICATE_KEY_UNAVAILABLE", key: "openvpn.certificateKeyUnresolved", message: "The certificate's private key is unresolved; set it first."}
 			}
 			b.WriteString(inline("key", cert.Key))
 		} else {
@@ -285,14 +278,14 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 	if o.TLSCryptKeyID != "" {
 		key, err := a.store.PKIObject(ctx, "pki.tlsCryptKeys", o.TLSCryptKeyID)
 		if err != nil {
-			return "", "STORE_UNAVAILABLE", "The instance's tls-crypt key cannot be read."
+			return "", &apiFailure{status: http.StatusServiceUnavailable, code: "STORE_UNAVAILABLE", key: "openvpn.tlsCryptKeyUnreadable", message: "The instance's tls-crypt key cannot be read."}
 		}
 		if key.Unresolved || key.Key == "" {
-			return "", "CERTIFICATE_KEY_UNAVAILABLE", "The tls-crypt key is unresolved; set it first."
+			return "", &apiFailure{status: http.StatusConflict, code: "CERTIFICATE_KEY_UNAVAILABLE", key: "openvpn.tlsCryptKeyUnresolved", message: "The tls-crypt key is unresolved; set it first."}
 		}
 		b.WriteString(inline("tls-crypt", key.Key))
 	}
-	return b.String(), "", ""
+	return b.String(), nil
 }
 
 // profileCN is a common name verify-x509-name takes quoted: printable ASCII, where %q escapes only " and \ as
