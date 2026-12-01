@@ -297,8 +297,8 @@ it('shows the catalog serial, starts a check and polls until it ends', async () 
   await vi.waitFor(() => expect(lists).toBe(3));
 });
 
-it('refreshes only the list for users who cannot check the catalog', async () => {
-  const fetchMock = fetchRoutes({
+it('offers Refresh only to users who can check the catalog', async () => {
+  fetchRoutes({
     '/api/v1/addons': listFixture,
     '/api/v1/addons/catalog': { serial: 0, checkedAt: null, error: null, running: false },
   });
@@ -308,9 +308,7 @@ it('refreshes only the list for users who cannot check the catalog', async () =>
     </MemoryRouter>,
   );
   expect(await screen.findByText('No catalog downloaded yet')).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-  await vi.waitFor(() => expect(fetchMock.mock.calls.filter(([input]) => String(input) === '/api/v1/addons')).toHaveLength(2));
-  expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/catalog/refresh'))).toBe(false);
+  expect(screen.queryByRole('button', { name: 'Refresh' })).not.toBeInTheDocument();
 });
 
 it('marks an add-on that runs with system access, and leaves the others unmarked', async () => {

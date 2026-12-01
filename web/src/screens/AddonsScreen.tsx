@@ -193,16 +193,13 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
             </Group>
           )}
         </div>
-        {/* Refresh downloads the catalog, which brings any updates; the list follows when the check ends. Someone who
-            cannot check the catalog gets the list read again. */}
-        <Button
-          size="xs"
-          variant="default"
-          loading={(canManage && catalogRunning) || (resource.loading && resource.data !== undefined)}
-          onClick={() => void (canManage ? checkCatalog() : resource.reload())}
-        >
-          Refresh
-        </Button>
+        {/* Refresh downloads the catalog, which brings any updates; the list follows when the check ends. Only someone
+            who manages add-ons can check the catalog, so only they get the button. */}
+        {canManage && (
+          <Button size="xs" variant="default" loading={catalogRunning || (resource.loading && resource.data !== undefined)} onClick={() => void checkCatalog()}>
+            Refresh
+          </Button>
+        )}
       </Group>
 
       {safeMode?.active && (() => {
