@@ -1,12 +1,8 @@
 #!/bin/sh
 # npm audit at high severity, except the advisories listed in $allowed. Run it from web/.
-#
-# shortcut: GHSA-fc5q-39xc-vjpf (picomatch ReDoS) has no fixed release (<= 4.0.7 is affected) and
-# reaches only the build and test tools, not the shipped assets. Remove it once a fixed picomatch
-# is in web/package-lock.json; the audit warns when it no longer applies.
 set -eu
 
-allowed='https://github.com/advisories/GHSA-fc5q-39xc-vjpf'
+allowed=''
 
 # npm audit exits non-zero whenever it finds anything; the filter below decides.
 report=$(npm audit --json) || true
