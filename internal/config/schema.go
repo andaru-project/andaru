@@ -10,7 +10,14 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/santhosh-tekuri/jsonschema/v6"
+)
+
+// Message keys of the schema check.
+const (
+	schemaIntegerFieldsInvalid msg.Key = "config.schema.integerFieldsInvalid"
+	schemaValueInvalid         msg.Key = "config.schema.valueInvalid"
 )
 
 //go:embed schema.json
@@ -102,7 +109,7 @@ func schemaErrors(err error) error {
 				return
 			}
 		}
-		details = append(details, FieldError{Path: p, Message: "Value does not satisfy the declared shape or constraint.", Key: "config.schema.valueInvalid"})
+		details = append(details, fieldMessage(p, msg.New(schemaValueInvalid, "Value does not satisfy the declared shape or constraint.")))
 	}
 	walk(ve)
 	return details
@@ -136,7 +143,7 @@ func decodeDeclaration(raw []byte) (declaration, error) {
 		return d, schemaErrors(e)
 	}
 	if e = json.Unmarshal(raw, &d); e != nil {
-		return d, validationError{{Path: "", Message: "Expected bounded integer fields.", Key: "config.schema.integerFieldsInvalid"}}
+		return d, validationError{fieldMessage("", msg.New(schemaIntegerFieldsInvalid, "Expected bounded integer fields."))}
 	}
 	if details := slices.Concat(validateRoles(&d), validateTopology(&d), validatePolicy(&d, 100), validateNAT(&d), validateServices(&d), validateAddons(&d), validatePKI(&d), validateACME(&d), validateRoutes(&d), validateWireGuard(&d), validateIPsec(&d), validateUPnP(&d), validateOpenVPN(&d), validateDDNS(&d)); len(details) > 0 {
 		return declaration{}, validationError(details)

@@ -8,6 +8,20 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of notifications.
+const (
+	notificationsFromInvalid       msg.Key = "config.notifications.fromInvalid"
+	notificationsNtfyServerInvalid msg.Key = "config.notifications.ntfyServerInvalid"
+	notificationsPasswordRequired  msg.Key = "config.notifications.passwordRequired"
+	notificationsSmtpHostInvalid   msg.Key = "config.notifications.smtpHostInvalid"
+	notificationsToDuplicate       msg.Key = "config.notifications.toDuplicate"
+	notificationsToInvalid         msg.Key = "config.notifications.toInvalid"
+	notificationsUsernameRequired  msg.Key = "config.notifications.usernameRequired"
+	objectControlOrFormat          msg.Key = "config.object.controlOrFormat"
 )
 
 // NotificationChannel is a saved channel with its secrets' values, for sending.
@@ -79,29 +93,29 @@ func webhookURL(s string) bool {
 
 // validateChannels checks the notification channels' names, sources, ntfy servers and e-mail fields. The schema checks their kinds and
 // severities, and the save their secrets.
-func validateChannels(d *declaration, bad func(path, key, msg string, params map[string]any)) {
+func validateChannels(d *declaration, bad func(string, *msg.Error)) {
 	seen := map[string]bool{}
 	for i, c := range d.Notifications.Channels {
 		p := fmt.Sprintf("/notifications/channels/%d", i)
 		if seen[c.ID] {
-			bad(p+"/id", "config.object.duplicateId", "Duplicate object identity.", nil)
+			bad(p+"/id", msg.New(objectDuplicateId, "Duplicate object identity."))
 		}
 		if invalidText(c.Name, true) {
-			bad(p+"/name", "config.object.controlOrFormat", "Control or format characters are not allowed.", nil)
+			bad(p+"/name", msg.New(objectControlOrFormat, "Control or format characters are not allowed."))
 		}
 		if seen["name:"+c.Name] {
-			bad(p+"/name", "config.object.nameExists", "Name already exists in this collection.", nil)
+			bad(p+"/name", msg.New(objectNameExists, "Name already exists in this collection."))
 		}
 		seen[c.ID], seen["name:"+c.Name] = true, true
 		if c.Ntfy != nil && !ntfyServer(c.Ntfy.Server) {
-			bad(p+"/ntfy/server", "config.notifications.ntfyServerInvalid", "Expected an http or https URL of a server, with no query, fragment or credentials.", nil)
+			bad(p+"/ntfy/server", msg.New(notificationsNtfyServerInvalid, "Expected an http or https URL of a server, with no query, fragment or credentials."))
 		}
 		if c.Email != nil {
 			validateEmail(c.Email, p+"/email", bad)
 		}
 		for j, source := range c.Filter.Sources {
 			if invalidText(source, true) {
-				bad(fmt.Sprintf("%s/filter/sources/%d", p, j), "config.object.controlOrFormat", "Control or format characters are not allowed.", nil)
+				bad(fmt.Sprintf("%s/filter/sources/%d", p, j), msg.New(objectControlOrFormat, "Control or format characters are not allowed."))
 			}
 		}
 	}
@@ -116,32 +130,32 @@ func ntfyServer(s string) bool {
 
 // validateEmail checks an e-mail channel's server and addresses. No field may hold a control character, so none can
 // add a header or an SMTP command.
-func validateEmail(m *email, p string, bad func(path, key, msg string, params map[string]any)) {
+func validateEmail(m *email, p string, bad func(string, *msg.Error)) {
 	labels := strings.Split(m.Host, ".")
 	_, numeric := strconv.Atoi(labels[len(labels)-1])
 	if a, e := netip.ParseAddr(m.Host); (e != nil || a.Zone() != "") && (!searchDomain.MatchString(strings.ToLower(m.Host)) || numeric == nil) {
-		bad(p+"/host", "config.notifications.smtpHostInvalid", "Expected a host name or an IP address, with no scheme, port or path.", nil)
+		bad(p+"/host", msg.New(notificationsSmtpHostInvalid, "Expected a host name or an IP address, with no scheme, port or path."))
 	}
 	if invalidText(m.Username, true) {
-		bad(p+"/username", "config.object.controlOrFormat", "Control or format characters are not allowed.", nil)
+		bad(p+"/username", msg.New(objectControlOrFormat, "Control or format characters are not allowed."))
 	}
 	switch {
 	case m.Username != "" && m.Password == nil:
-		bad(p+"/password", "config.notifications.passwordRequired", "A user name needs a password.", nil)
+		bad(p+"/password", msg.New(notificationsPasswordRequired, "A user name needs a password."))
 	case m.Username == "" && m.Password != nil:
-		bad(p+"/username", "config.notifications.usernameRequired", "A password needs a user name.", nil)
+		bad(p+"/username", msg.New(notificationsUsernameRequired, "A password needs a user name."))
 	}
 	if _, ok := emailAddress(m.From); !ok {
-		bad(p+"/from", "config.notifications.fromInvalid", "Expected one e-mail address, such as Andaru <alerts@example.com>.", nil)
+		bad(p+"/from", msg.New(notificationsFromInvalid, "Expected one e-mail address, such as Andaru <alerts@example.com>."))
 	}
 	seen := map[string]bool{}
 	for i, to := range m.To {
 		a, ok := emailAddress(to)
 		switch {
 		case !ok:
-			bad(fmt.Sprintf("%s/to/%d", p, i), "config.notifications.toInvalid", "Expected one e-mail address, such as ops@example.com.", nil)
+			bad(fmt.Sprintf("%s/to/%d", p, i), msg.New(notificationsToInvalid, "Expected one e-mail address, such as ops@example.com."))
 		case seen[strings.ToLower(a)]:
-			bad(fmt.Sprintf("%s/to/%d", p, i), "config.notifications.toDuplicate", "Address already listed.", nil)
+			bad(fmt.Sprintf("%s/to/%d", p, i), msg.New(notificationsToDuplicate, "Address already listed."))
 		}
 		seen[strings.ToLower(a)] = true
 	}

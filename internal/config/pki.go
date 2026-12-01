@@ -10,7 +10,26 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pki"
+)
+
+// Message keys of the PKI.
+const (
+	objectCertificateUnknown msg.Key = "config.object.certificateUnknown"
+	pkiCaUnknown             msg.Key = "config.pki.caUnknown"
+	pkiCertInfoMismatch      msg.Key = "config.pki.certInfoMismatch"
+	pkiCertPemInvalid        msg.Key = "config.pki.certPemInvalid"
+	pkiChainPemInvalid       msg.Key = "config.pki.chainPemInvalid"
+	pkiKeyAlgorithmMismatch  msg.Key = "config.pki.keyAlgorithmMismatch"
+	pkiKeyInvalid            msg.Key = "config.pki.keyInvalid"
+	pkiKeyMismatch           msg.Key = "config.pki.keyMismatch"
+	pkiNotCA                 msg.Key = "config.pki.notCA"
+	pkiNotLeaf               msg.Key = "config.pki.notLeaf"
+	pkiNotSignedByCA         msg.Key = "config.pki.notSignedByCA"
+	pkiParentUnknown         msg.Key = "config.pki.parentUnknown"
+	pkiSansMismatch          msg.Key = "config.pki.sansMismatch"
+	pkiTlsCryptKeyInvalid    msg.Key = "config.pki.tlsCryptKeyInvalid"
 )
 
 // pkiSettings are the certificate authorities, certificates and OpenVPN static keys Andaru manages. They take effect
@@ -132,26 +151,26 @@ func certificateIndex(d *declaration) map[string]*pkiCertificate {
 // to them: a certificate's CA, management.certificate and add-on certificate settings, enabled or not.
 func validatePKI(d *declaration) []FieldError {
 	var out []FieldError
-	bad := func(path, key, msg string, params map[string]any) {
+	bad := func(path string, m *msg.Error) {
 		if len(out) < 100 {
-			out = append(out, FieldError{Path: path, Message: msg, Key: key, Params: params})
+			out = append(out, fieldMessage(path, m))
 		}
 	}
 	unique := func(p, id, name string, seen map[string]bool) {
 		if seen[id] {
-			bad(p+"/id", "config.object.duplicateId", "Duplicate object identity.", nil)
+			bad(p+"/id", msg.New(objectDuplicateId, "Duplicate object identity."))
 		}
 		if invalidText(name, true) {
-			bad(p+"/name", "config.object.controlOrFormat", "Control or format characters are not allowed.", nil)
+			bad(p+"/name", msg.New(objectControlOrFormat, "Control or format characters are not allowed."))
 		}
 		if seen["name:"+name] {
-			bad(p+"/name", "config.object.nameExists", "Name already exists in this collection.", nil)
+			bad(p+"/name", msg.New(objectNameExists, "Name already exists in this collection."))
 		}
 		seen[id], seen["name:"+name] = true, true
 	}
 	matches := func(p string, info pki.Info, c pkiCertInfo) {
 		if info.Subject != c.Subject || info.Serial != c.Serial || info.FingerprintSHA256 != c.FingerprintSHA256 || info.NotBefore != c.NotBefore || info.NotAfter != c.NotAfter {
-			bad(p+"/certPem", "config.pki.certInfoMismatch", "The subject, serial, fingerprint and validity must be those of the certificate.", nil)
+			bad(p+"/certPem", msg.New(pkiCertInfoMismatch, "The subject, serial, fingerprint and validity must be those of the certificate."))
 		}
 	}
 	cas := map[string]bool{}
@@ -162,9 +181,9 @@ func validatePKI(d *declaration) []FieldError {
 		info, cert, err := pki.Inspect([]byte(ca.CertPEM))
 		switch {
 		case err != nil:
-			bad(p+"/certPem", "config.pki.certPemInvalid", "Expected one PEM certificate: "+err.Error()+".", map[string]any{"error": err.Error()})
+			bad(p+"/certPem", msg.New(pkiCertPemInvalid, "Expected one PEM certificate: "+err.Error()+".").With(map[string]any{"error": err.Error()}))
 		case !info.IsCA:
-			bad(p+"/certPem", "config.pki.notCA", "The certificate is not a CA certificate.", nil)
+			bad(p+"/certPem", msg.New(pkiNotCA, "The certificate is not a CA certificate."))
 		default:
 			matches(p, info, ca.pkiCertInfo)
 			caCerts[ca.ID] = cert
@@ -172,7 +191,7 @@ func validatePKI(d *declaration) []FieldError {
 	}
 	for i, ca := range d.PKI.CAs {
 		if ca.ParentCAID != "" && (!cas[ca.ParentCAID] || ca.ParentCAID == ca.ID) {
-			bad(fmt.Sprintf("/pki/cas/%d/parentCaId", i), "config.pki.parentUnknown", "Expected another certificate authority of this configuration.", nil)
+			bad(fmt.Sprintf("/pki/cas/%d/parentCaId", i), msg.New(pkiParentUnknown, "Expected another certificate authority of this configuration."))
 		}
 	}
 	seen := map[string]bool{}
@@ -180,33 +199,33 @@ func validatePKI(d *declaration) []FieldError {
 		p := fmt.Sprintf("/pki/certificates/%d", i)
 		unique(p, c.ID, c.Name, seen)
 		if c.CAID != "" && !cas[c.CAID] {
-			bad(p+"/caId", "config.pki.caUnknown", "Expected a certificate authority of this configuration.", nil)
+			bad(p+"/caId", msg.New(pkiCaUnknown, "Expected a certificate authority of this configuration."))
 		}
 		info, cert, err := pki.Inspect([]byte(c.CertPEM))
 		if err != nil {
-			bad(p+"/certPem", "config.pki.certPemInvalid", "Expected one PEM certificate: "+err.Error()+".", map[string]any{"error": err.Error()})
+			bad(p+"/certPem", msg.New(pkiCertPemInvalid, "Expected one PEM certificate: "+err.Error()+".").With(map[string]any{"error": err.Error()}))
 			continue
 		}
 		if info.IsCA {
-			bad(p+"/certPem", "config.pki.notLeaf", "Expected a leaf certificate, not a CA certificate.", nil)
+			bad(p+"/certPem", msg.New(pkiNotLeaf, "Expected a leaf certificate, not a CA certificate."))
 		}
 		if c.CAID != "" {
 			if issuerCert := caCerts[c.CAID]; issuerCert != nil {
 				if err := cert.CheckSignatureFrom(issuerCert); err != nil {
-					bad(p+"/caId", "config.pki.notSignedByCA", "The certificate was not signed by the named certificate authority.", nil)
+					bad(p+"/caId", msg.New(pkiNotSignedByCA, "The certificate was not signed by the named certificate authority."))
 				}
 			}
 		}
 		matches(p, info, c.pkiCertInfo)
 		if !slices.Equal(info.SANs, c.SANs) {
-			bad(p+"/sans", "config.pki.sansMismatch", "The subject alternative names must be those of the certificate.", nil)
+			bad(p+"/sans", msg.New(pkiSansMismatch, "The subject alternative names must be those of the certificate."))
 		}
 		if info.KeyAlgorithm != c.KeyAlgorithm {
-			bad(p+"/keyAlgorithm", "config.pki.keyAlgorithmMismatch", "The key algorithm must be that of the certificate.", nil)
+			bad(p+"/keyAlgorithm", msg.New(pkiKeyAlgorithmMismatch, "The key algorithm must be that of the certificate."))
 		}
 		if c.ChainPEM != "" {
 			if _, err := pki.Certificates([]byte(c.ChainPEM)); err != nil {
-				bad(p+"/chainPem", "config.pki.chainPemInvalid", "Expected PEM certificates: "+err.Error()+".", map[string]any{"error": err.Error()})
+				bad(p+"/chainPem", msg.New(pkiChainPemInvalid, "Expected PEM certificates: "+err.Error()+".").With(map[string]any{"error": err.Error()}))
 			}
 		}
 	}
@@ -215,7 +234,7 @@ func validatePKI(d *declaration) []FieldError {
 		unique(fmt.Sprintf("/pki/tlsCryptKeys/%d", i), k.ID, k.Name, keys)
 	}
 	if d.Management != nil && d.Management.Certificate != "" && !seen[d.Management.Certificate] {
-		bad("/management/certificate", "config.object.certificateUnknown", "Expected a certificate of this configuration.", nil)
+		bad("/management/certificate", msg.New(objectCertificateUnknown, "Expected a certificate of this configuration."))
 	}
 	for i := range d.Addons {
 		if !d.Addons[i].installed() {
@@ -223,7 +242,7 @@ func validatePKI(d *declaration) []FieldError {
 		}
 		addonSettingStrings(d.Addons[i].Settings, fmt.Sprintf("/addons/%d/settings", i), func(path, id string) {
 			if certificateIDPattern.MatchString(id) && !seen[id] {
-				bad(path, "config.object.certificateUnknown", "Expected a certificate of this configuration.", nil)
+				bad(path, msg.New(objectCertificateUnknown, "Expected a certificate of this configuration."))
 			}
 		})
 	}
@@ -266,9 +285,9 @@ func checkPKIKeys(d *declaration, secrets secretDocument, written map[objectKey]
 		}
 		key, err := pki.ParseKey([]byte(keyPEM))
 		if err != nil {
-			out = append(out, FieldError{Path: p + "/keyRef", Message: "Expected the secret to hold a PEM private key: " + err.Error() + ".", Key: "config.pki.keyInvalid", Params: map[string]any{"error": err.Error()}})
+			out = append(out, fieldMessage(p+"/keyRef", msg.New(pkiKeyInvalid, "Expected the secret to hold a PEM private key: "+err.Error()+".").With(map[string]any{"error": err.Error()})))
 		} else if !pki.Matches(cert, key) {
-			out = append(out, FieldError{Path: p + "/keyRef", Message: "The private key does not match the certificate.", Key: "config.pki.keyMismatch"})
+			out = append(out, fieldMessage(p+"/keyRef", msg.New(pkiKeyMismatch, "The private key does not match the certificate.")))
 		}
 	}
 	for i, ca := range d.PKI.CAs {
@@ -283,7 +302,7 @@ func checkPKIKeys(d *declaration, secrets secretDocument, written map[objectKey]
 	}
 	for i, k := range d.PKI.TLSCryptKeys {
 		if v, ok := value("pki.tlsCryptKeys", k.ID, &k.KeyRef); ok && !pki.ValidTLSCryptKey([]byte(v)) {
-			out = append(out, FieldError{Path: fmt.Sprintf("/pki/tlsCryptKeys/%d/keyRef", i), Message: "Expected the secret to hold an OpenVPN static key.", Key: "config.pki.tlsCryptKeyInvalid"})
+			out = append(out, fieldMessage(fmt.Sprintf("/pki/tlsCryptKeys/%d/keyRef", i), msg.New(pkiTlsCryptKeyInvalid, "Expected the secret to hold an OpenVPN static key.")))
 		}
 	}
 	return out

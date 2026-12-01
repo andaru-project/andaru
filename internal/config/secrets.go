@@ -7,6 +7,18 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of secrets.
+const (
+	fieldCertificateKeyUnresolved msg.Key = "config.field.certificateKeyUnresolved"
+	fieldSecretUnresolved         msg.Key = "config.field.secretUnresolved"
+	secretsDocumentInvalid        msg.Key = "config.secrets.documentInvalid"
+	secretsKindInvalid            msg.Key = "config.secrets.kindInvalid"
+	secretsScopeInvalid           msg.Key = "config.secrets.scopeInvalid"
+	secretsValueOrVersionInvalid  msg.Key = "config.secrets.valueOrVersionInvalid"
 )
 
 // maxSecretBytes bounds one secret's value: an RSA-4096 PKCS #8 private key in PEM fits with room to spare.
@@ -82,7 +94,7 @@ func validateSecrets(doc secretDocument, head Version) error {
 		return e
 	}
 	if e = s.secret.Validate(instance); e != nil {
-		return validationError{{Path: "", Message: "Invalid secret document.", Key: "config.secrets.documentInvalid"}}
+		return validationError{fieldMessage("", msg.New(secretsDocumentInvalid, "Invalid secret document."))}
 	}
 	h, e := strconv.ParseInt(string(head), 10, 64)
 	if e != nil {
@@ -90,16 +102,16 @@ func validateSecrets(doc secretDocument, head Version) error {
 	}
 	for scope, entries := range doc.Scopes {
 		if !validSecretScope(scope) {
-			return validationError{{Path: "", Message: "Invalid secret scope.", Key: "config.secrets.scopeInvalid"}}
+			return validationError{fieldMessage("", msg.New(secretsScopeInvalid, "Invalid secret scope."))}
 		}
 		for name, v := range entries {
 			n, e := strconv.ParseInt(string(v.Version), 10, 64)
 			_, te := time.Parse(time.RFC3339Nano, v.UpdatedAt)
 			if !validSecretName(name) || e != nil || n <= 0 || n > h || te != nil || len(v.Value) > maxSecretBytes || strings.ContainsRune(v.Value, 0) {
-				return validationError{{Path: "", Message: "Invalid secret value or version.", Key: "config.secrets.valueOrVersionInvalid"}}
+				return validationError{fieldMessage("", msg.New(secretsValueOrVersionInvalid, "Invalid secret value or version."))}
 			}
 			if scope == "core" && v.Kind == "addon" || scope != "core" && v.Kind != "addon" {
-				return validationError{{Path: "", Message: "Invalid secret kind for scope.", Key: "config.secrets.kindInvalid"}}
+				return validationError{fieldMessage("", msg.New(secretsKindInvalid, "Invalid secret kind for scope."))}
 			}
 		}
 	}
@@ -114,7 +126,7 @@ func checkResolvedReferences(d *declaration) error {
 	certs := certificateIndex(d)
 	unresolvedCert := func(path, id string) {
 		if c, ok := certs[id]; ok && c.KeyRef.Unresolved {
-			details = append(details, FieldError{Path: path, Message: "The private key of certificate " + id + " is unresolved; set it before applying.", Key: "config.field.certificateKeyUnresolved", Params: map[string]any{"certificate": id}})
+			details = append(details, fieldMessage(path, msg.New(fieldCertificateKeyUnresolved, "The private key of certificate "+id+" is unresolved; set it before applying.").With(map[string]any{"certificate": id})))
 		}
 	}
 	if d.Management != nil && d.Management.Certificate != "" {
@@ -129,7 +141,7 @@ func checkResolvedReferences(d *declaration) error {
 	}
 	for i, l := range d.Links {
 		if l.Password != nil && l.Password.Unresolved {
-			details = append(details, FieldError{Path: "/links/" + strconv.Itoa(i) + "/password", Message: "Secret " + l.Password.Secret + " is unresolved; explicitly bind or set it before applying.", Key: "config.field.secretUnresolved", Params: map[string]any{"secret": l.Password.Secret}})
+			details = append(details, fieldMessage("/links/"+strconv.Itoa(i)+"/password", msg.New(fieldSecretUnresolved, "Secret "+l.Password.Secret+" is unresolved; explicitly bind or set it before applying.").With(map[string]any{"secret": l.Password.Secret})))
 		}
 	}
 	for i := range d.Addons {
@@ -139,7 +151,7 @@ func checkResolvedReferences(d *declaration) error {
 		}
 		for _, k := range addonSettingSecretKeys(a.Settings) {
 			if ref, ok := addonSecretRef(a.Settings[k]); ok && ref.Unresolved {
-				details = append(details, FieldError{Path: fmt.Sprintf("/addons/%d/settings/%s", i, escapeJSONPointer(k)), Message: "Secret " + ref.Secret + " is unresolved; explicitly bind or set it before applying.", Key: "config.field.secretUnresolved", Params: map[string]any{"secret": ref.Secret}})
+				details = append(details, fieldMessage(fmt.Sprintf("/addons/%d/settings/%s", i, escapeJSONPointer(k)), msg.New(fieldSecretUnresolved, "Secret "+ref.Secret+" is unresolved; explicitly bind or set it before applying.").With(map[string]any{"secret": ref.Secret})))
 			}
 		}
 	}
