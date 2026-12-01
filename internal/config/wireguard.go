@@ -231,7 +231,7 @@ func validateWireGuard(d *declaration) []FieldError {
 	var out []FieldError
 	bad := func(path string, m *msg.Error) {
 		if len(out) < 100 {
-			out = append(out, fieldMessage(path, m))
+			out = append(out, fieldError(path, m))
 		}
 	}
 	zones := map[string]bool{}
@@ -418,23 +418,23 @@ func checkWireGuardKeys(d *declaration, secrets secretDocument, written map[obje
 			public, err := WireGuardPublicKey(v)
 			switch {
 			case err != nil:
-				out = append(out, fieldMessage(p+"/privateKeyRef", msg.New(wireguardPrivateKeyInvalid, "Expected the secret to hold a non-zero 32-byte key in base64.")))
+				out = append(out, fieldError(p+"/privateKeyRef", msg.New(wireguardPrivateKeyInvalid, "Expected the secret to hold a non-zero 32-byte key in base64.")))
 				continue
 			case derive:
 				w.PublicKey = public
 			case w.PublicKey != public:
-				out = append(out, fieldMessage(p+"/publicKey", msg.New(wireguardPublicKeyMismatch, "The public key is not the private key's.")))
+				out = append(out, fieldError(p+"/publicKey", msg.New(wireguardPublicKeyMismatch, "The public key is not the private key's.")))
 			}
 			for j := range w.Peers {
 				if w.Peers[j].PublicKey == w.PublicKey {
-					out = append(out, fieldMessage(fmt.Sprintf("%s/peers/%d/publicKey", p, j), msg.New(wireguardPeerOwnKey, "A peer cannot have the interface's own public key.")))
+					out = append(out, fieldError(fmt.Sprintf("%s/peers/%d/publicKey", p, j), msg.New(wireguardPeerOwnKey, "A peer cannot have the interface's own public key.")))
 				}
 			}
 		}
 		for j := range w.Peers {
 			if v, ok := value(w.ID, w.Peers[j].PresharedKeyRef); ok {
 				if _, valid := wireguardKey(v); !valid {
-					out = append(out, fieldMessage(fmt.Sprintf("%s/peers/%d/presharedKeyRef", p, j), msg.New(wireguardPresharedKeyInvalid, "Expected the secret to hold a 32-byte key in base64.")))
+					out = append(out, fieldError(fmt.Sprintf("%s/peers/%d/presharedKeyRef", p, j), msg.New(wireguardPresharedKeyInvalid, "Expected the secret to hold a 32-byte key in base64.")))
 				}
 			}
 		}
@@ -508,12 +508,12 @@ func unresolvedWireGuard(d *declaration) []FieldError {
 			continue
 		}
 		if w.PrivateKeyRef.Unresolved {
-			out = append(out, fieldMessage(fmt.Sprintf("/vpn/wireguard/%d/privateKeyRef", i), msg.New(wireguardSecretUnresolved, "Secret "+w.PrivateKeyRef.Secret+" is unresolved; explicitly bind or set it before applying.").With(map[string]any{"secret": w.PrivateKeyRef.Secret})))
+			out = append(out, fieldError(fmt.Sprintf("/vpn/wireguard/%d/privateKeyRef", i), msg.New(wireguardSecretUnresolved, "Secret "+w.PrivateKeyRef.Secret+" is unresolved; explicitly bind or set it before applying.").With(map[string]any{"secret": w.PrivateKeyRef.Secret})))
 		}
 		for j := range w.Peers {
 			p := &w.Peers[j]
 			if p.Enabled && p.PresharedKeyRef != nil && p.PresharedKeyRef.Unresolved {
-				out = append(out, fieldMessage(fmt.Sprintf("/vpn/wireguard/%d/peers/%d/presharedKeyRef", i, j), msg.New(wireguardSecretUnresolved, "Secret "+p.PresharedKeyRef.Secret+" is unresolved; explicitly bind or set it before applying.").With(map[string]any{"secret": p.PresharedKeyRef.Secret})))
+				out = append(out, fieldError(fmt.Sprintf("/vpn/wireguard/%d/peers/%d/presharedKeyRef", i, j), msg.New(wireguardSecretUnresolved, "Secret "+p.PresharedKeyRef.Secret+" is unresolved; explicitly bind or set it before applying.").With(map[string]any{"secret": p.PresharedKeyRef.Secret})))
 			}
 		}
 	}
@@ -590,7 +590,7 @@ func (s *Store) WireGuardPeerExport(ctx context.Context, id, peerID string, incl
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
 		v, ok := objects(&state.Config)[objectKey{"vpn.wireguard", id}].(*wireguardInterface)
 		if !ok {
-			return fault("NOT_FOUND", "", "config.changes.objectNotFound", "Object does not exist.", nil)
+			return fault("NOT_FOUND", "", msg.New(changesObjectNotFound, "Object does not exist."))
 		}
 		j := slices.IndexFunc(v.Peers, func(p wireguardPeer) bool { return p.ID == peerID })
 		if j < 0 {

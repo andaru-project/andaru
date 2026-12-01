@@ -13,6 +13,69 @@ import (
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of configuration changes.
+const (
+	acmeOnePemCertificate              msg.Key = "config.acme.onePemCertificate"
+	acmeOrderAccountChanged            msg.Key = "config.acme.orderAccountChanged"
+	acmeOrderDomainsChanged            msg.Key = "config.acme.orderDomainsChanged"
+	acmeOrderKeyAlgorithmChanged       msg.Key = "config.acme.orderKeyAlgorithmChanged"
+	acmeOrderRenewsAnother             msg.Key = "config.acme.orderRenewsAnother"
+	addonsAlreadyConfigured            msg.Key = "config.addons.alreadyConfigured"
+	addonsCreateNeedsCatalogId         msg.Key = "config.addons.createNeedsCatalogId"
+	addonsCreatedInstalled             msg.Key = "config.addons.createdInstalled"
+	changesAccountKeyFailed            msg.Key = "config.changes.accountKeyFailed"
+	changesAcmeSecretUnresolved        msg.Key = "config.changes.acmeSecretUnresolved"
+	changesAddonSecretUnresolved       msg.Key = "config.changes.addonSecretUnresolved"
+	changesAssignIdNeedsCreate         msg.Key = "config.changes.assignIdNeedsCreate"
+	changesBeforeOnlyForRuleCreate     msg.Key = "config.changes.beforeOnlyForRuleCreate"
+	changesChannelSecretUnresolved     msg.Key = "config.changes.channelSecretUnresolved"
+	changesCreateIdAssigned            msg.Key = "config.changes.createIdAssigned"
+	changesDdnsSecretUnresolved        msg.Key = "config.changes.ddnsSecretUnresolved"
+	changesDeleteHasBody               msg.Key = "config.changes.deleteHasBody"
+	changesDeleteObjectBody            msg.Key = "config.changes.deleteObjectBody"
+	changesDeleteSingletonBody         msg.Key = "config.changes.deleteSingletonBody"
+	changesExpectedVersionRequired     msg.Key = "config.changes.expectedVersionRequired"
+	changesHeadChanged                 msg.Key = "config.changes.headChanged"
+	changesIDAllocationFailed          msg.Key = "config.changes.idAllocationFailed"
+	changesInputTooLarge               msg.Key = "config.changes.inputTooLarge"
+	changesIpsecSecretUnresolved       msg.Key = "config.changes.ipsecSecretUnresolved"
+	changesJSONInvalid                 msg.Key = "config.changes.jsonInvalid"
+	changesLocalLabelInvalid           msg.Key = "config.changes.localLabelInvalid"
+	changesManifestOnlyForAddonReplace msg.Key = "config.changes.manifestOnlyForAddonReplace"
+	changesNothingToDelete             msg.Key = "config.changes.nothingToDelete"
+	changesObjectExists                msg.Key = "config.changes.objectExists"
+	changesObjectExpected              msg.Key = "config.changes.objectExpected"
+	changesObjectIdFixed               msg.Key = "config.changes.objectIdFixed"
+	changesObjectIdInvalid             msg.Key = "config.changes.objectIdInvalid"
+	changesObjectIdRequired            msg.Key = "config.changes.objectIdRequired"
+	changesObjectNotFound              msg.Key = "config.changes.objectNotFound"
+	changesOpenVpnPasswordUnresolved   msg.Key = "config.changes.openVpnPasswordUnresolved"
+	changesOperationCount              msg.Key = "config.changes.operationCount"
+	changesOperationInvalid            msg.Key = "config.changes.operationInvalid"
+	changesOperationUnknown            msg.Key = "config.changes.operationUnknown"
+	changesOrderEntryForeign           msg.Key = "config.changes.orderEntryForeign"
+	changesOrderExpected               msg.Key = "config.changes.orderExpected"
+	changesOrderIncomplete             msg.Key = "config.changes.orderIncomplete"
+	changesPrivateKeyRequired          msg.Key = "config.changes.privateKeyRequired"
+	changesPrivateKeyUnresolved        msg.Key = "config.changes.privateKeyUnresolved"
+	changesSavedVersionInvalid         msg.Key = "config.changes.savedVersionInvalid"
+	changesSchemaUnavailable           msg.Key = "config.changes.schemaUnavailable"
+	changesSecretMissing               msg.Key = "config.changes.secretMissing"
+	changesSecretNameTaken             msg.Key = "config.changes.secretNameTaken"
+	changesSecretOtherKind             msg.Key = "config.changes.secretOtherKind"
+	changesSecretSetDuplicate          msg.Key = "config.changes.secretSetDuplicate"
+	changesSettingNotSecret            msg.Key = "config.changes.settingNotSecret"
+	changesSettingsOnlyForUninstall    msg.Key = "config.changes.settingsOnlyForUninstall"
+	changesTargetDuplicate             msg.Key = "config.changes.targetDuplicate"
+	changesTypedObjectInvalid          msg.Key = "config.changes.typedObjectInvalid"
+	changesUninstallSettingsChoice     msg.Key = "config.changes.uninstallSettingsChoice"
+	changesWebhookSecretNotURL         msg.Key = "config.changes.webhookSecretNotURL"
+	changesWireGuardKeyUnresolved      msg.Key = "config.changes.wireGuardKeyUnresolved"
+	secretsExpectedVersionRequired     msg.Key = "config.secrets.expectedVersionRequired"
+	secretsVersionInvalid              msg.Key = "config.secrets.versionInvalid"
 )
 
 type Operation struct {
@@ -54,8 +117,13 @@ type Fault struct {
 }
 
 func (f *Fault) Error() string { return f.Code }
-func fault(code, path, key, msg string, params map[string]any) *Fault {
-	return &Fault{Code: code, Details: []FieldError{{Path: path, Message: msg, Key: key, Params: params}}}
+func fault(code, path string, m *msg.Error) *Fault {
+	return &Fault{Code: code, Details: []FieldError{fieldError(path, m)}}
+}
+
+// fieldError is m as the message of the field at path.
+func fieldError(path string, m *msg.Error) FieldError {
+	return FieldError{Path: path, Message: m.Log, Key: string(m.Key), Params: m.Params}
 }
 
 // plainFault carries English passed through from elsewhere (an error's text), or no message at all when msg is "".
@@ -68,13 +136,13 @@ func plainFault(code, path, msg string) *Fault {
 }
 func boundaryFault(e error) *Fault {
 	if errors.Is(e, errTooLarge) {
-		return fault("REQUEST_TOO_LARGE", "", "config.changes.inputTooLarge", "Input exceeds its size limit.", nil)
+		return fault("REQUEST_TOO_LARGE", "", msg.New(changesInputTooLarge, "Input exceeds its size limit."))
 	}
 	var v validationError
 	if errors.As(e, &v) {
 		return &Fault{Code: "VALIDATION_FAILED", Details: []FieldError(v)}
 	}
-	return fault("INVALID_REQUEST", "", "config.changes.jsonInvalid", "Invalid JSON or integer profile.", nil)
+	return fault("INVALID_REQUEST", "", msg.New(changesJSONInvalid, "Invalid JSON or integer profile."))
 }
 func DecodeChanges(data []byte) (Changes, error) {
 	instance, e := decodeStrict(data)
@@ -83,7 +151,7 @@ func DecodeChanges(data []byte) (Changes, error) {
 	}
 	var c Changes
 	if e = json.Unmarshal(data, &c); e != nil {
-		return c, fault("INVALID_REQUEST", "", "config.changes.operationInvalid", "Invalid operation or version representation.", nil)
+		return c, fault("INVALID_REQUEST", "", msg.New(changesOperationInvalid, "Invalid operation or version representation."))
 	}
 	c.wire = instance
 	return c, nil
@@ -95,7 +163,7 @@ func ObjectChange(op, collection, id string, expected *Version, body []byte) (Ch
 	}
 	if op == "delete" {
 		if len(strings.TrimSpace(string(body))) != 0 {
-			return c, fault("INVALID_REQUEST", "", "config.changes.deleteHasBody", "Delete has no body.", nil)
+			return c, fault("INVALID_REQUEST", "", msg.New(changesDeleteHasBody, "Delete has no body."))
 		}
 		return c, nil
 	}
@@ -124,11 +192,11 @@ func ObjectCreateWithID(collection, id string, body []byte) (Changes, error) {
 // AssignID binds a pre-allocated ID to the create operation at opIndex so audited creates use the exact ID recorded in audit.
 func (c *Changes) AssignID(opIndex int, id string) error {
 	if opIndex < 0 || opIndex >= len(c.Operations) || c.Operations[opIndex].Op != "create" {
-		return fault("INVALID_REQUEST", "", "config.changes.assignIdNeedsCreate", "AssignID requires a create operation.", nil)
+		return fault("INVALID_REQUEST", "", msg.New(changesAssignIdNeedsCreate, "AssignID requires a create operation."))
 	}
 	collection := c.Operations[opIndex].Collection
 	if prefix, _, _ := strings.Cut(id, "_"); prefix != idPrefixes[collection] || len(id) != len(prefix)+37 {
-		return fault("INVALID_REQUEST", "", "config.changes.objectIdInvalid", "Invalid object ID.", nil)
+		return fault("INVALID_REQUEST", "", msg.New(changesObjectIdInvalid, "Invalid object ID."))
 	}
 	if c.assigned == nil {
 		c.assigned = map[int]string{}
@@ -140,7 +208,7 @@ func (c *Changes) AssignID(opIndex int, id string) error {
 // Before places the single created rule of c ahead of the rule id.
 func (c Changes) Before(id string) (Changes, error) {
 	if len(c.Operations) != 1 || c.Operations[0].Op != "create" || id == "" {
-		return c, fault("INVALID_REQUEST", "", "config.changes.beforeOnlyForRuleCreate", "before applies to creating one rule.", nil)
+		return c, fault("INVALID_REQUEST", "", msg.New(changesBeforeOnlyForRuleCreate, "before applies to creating one rule."))
 	}
 	c.Operations[0].Before = id
 	return c, nil
@@ -151,7 +219,7 @@ func (c Changes) Before(id string) (Changes, error) {
 // catalog's entry for the add-on.
 func (c Changes) UpdateAddon(digest string) (Changes, error) {
 	if len(c.Operations) != 1 || c.Operations[0].Op != "replace" || c.Operations[0].Collection != "addons" || !addon.ValidDigest(digest) {
-		return c, fault("INVALID_REQUEST", "", "config.changes.manifestOnlyForAddonReplace", "manifest applies to replacing one add-on with a catalog entry's digest.", nil)
+		return c, fault("INVALID_REQUEST", "", msg.New(changesManifestOnlyForAddonReplace, "manifest applies to replacing one add-on with a catalog entry's digest."))
 	}
 	c.addonUpdate = digest
 	return c, nil
@@ -161,10 +229,10 @@ func (c Changes) UpdateAddon(digest string) (Changes, error) {
 // its addon:<id> secret scope; "keep" keeps both, the entry not installed and disabled. There is no default.
 func (c Changes) UninstallAddon(settings string) (Changes, error) {
 	if len(c.Operations) != 1 || c.Operations[0].Op != "delete" || c.Operations[0].Collection != "addons" {
-		return c, fault("INVALID_REQUEST", "", "config.changes.settingsOnlyForUninstall", "settings applies to uninstalling one add-on.", nil)
+		return c, fault("INVALID_REQUEST", "", msg.New(changesSettingsOnlyForUninstall, "settings applies to uninstalling one add-on."))
 	}
 	if settings != "keep" && settings != "delete" {
-		return c, fault("INVALID_REQUEST", "", "config.changes.uninstallSettingsChoice", "Choose settings=keep to keep the add-on's settings, or settings=delete to delete them.", nil)
+		return c, fault("INVALID_REQUEST", "", msg.New(changesUninstallSettingsChoice, "Choose settings=keep to keep the add-on's settings, or settings=delete to delete them."))
 	}
 	c.keepAddon = settings == "keep"
 	return c, nil
@@ -371,14 +439,14 @@ func prepareChanges(current *savedState, input Changes, next Version, now time.T
 func prepareChangesWithCatalog(current *savedState, input Changes, next Version, now time.Time, catalog *addon.Catalog, managementHosts []string) (preparedChange, error) {
 	var empty preparedChange
 	if len(input.Operations) == 0 || len(input.Operations) > 100 {
-		return empty, fault("VALIDATION_FAILED", "/operations", "config.changes.operationCount", "Expected 1 to 100 operations.", nil)
+		return empty, fault("VALIDATION_FAILED", "/operations", msg.New(changesOperationCount, "Expected 1 to 100 operations."))
 	}
 	if v := input.ExpectedSavedVersion; v != nil {
 		if _, e := ParseVersion(string(*v)); e != nil {
-			return empty, fault("VALIDATION_FAILED", "/expectedSavedVersion", "config.changes.savedVersionInvalid", "Invalid saved version.", nil)
+			return empty, fault("VALIDATION_FAILED", "/expectedSavedVersion", msg.New(changesSavedVersionInvalid, "Invalid saved version."))
 		}
 		if *v != current.Version {
-			return empty, fault("PRECONDITION_FAILED", "/expectedSavedVersion", "config.changes.headChanged", "The saved configuration changed since this batch was built.", nil)
+			return empty, fault("PRECONDITION_FAILED", "/expectedSavedVersion", msg.New(changesHeadChanged, "The saved configuration changed since this batch was built."))
 		}
 	}
 	if current.configBody == nil {
@@ -424,7 +492,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 	}
 	schema, e := schemas()
 	if e != nil {
-		return empty, fault("STORE_UNAVAILABLE", "", "config.changes.schemaUnavailable", "Configuration schema unavailable.", nil)
+		return empty, fault("STORE_UNAVAILABLE", "", msg.New(changesSchemaUnavailable, "Configuration schema unavailable."))
 	}
 	orders := map[int][]string{}
 	for i, op := range input.Operations {
@@ -432,7 +500,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		known := op.Op == "create" || op.Op == "replace" || op.Op == "delete" || op.Op == "order"
 		misplaced := op.Op == "order" && !ordered || single && op.Op == "create" || op.Before != "" && (op.Op != "create" || !ordered)
 		if !validCollection(op.Collection) || !known || misplaced {
-			pick(fault("VALIDATION_FAILED", input.path(i, "", false), "config.changes.operationUnknown", "Unknown operation or collection.", nil), i)
+			pick(fault("VALIDATION_FAILED", input.path(i, "", false), msg.New(changesOperationUnknown, "Unknown operation or collection.")), i)
 			continue
 		}
 		key := objectKey{op.Collection, op.ID}
@@ -440,30 +508,30 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			// A singleton or a list order has no ID of its own; its version is the collection's.
 			key = listKey(op.Collection)
 			if op.ExpectedVersion == nil {
-				pick(fault("PRECONDITION_REQUIRED", input.path(i, "/expectedVersion", false), "config.changes.expectedVersionRequired", "Expected version is required.", nil), i)
+				pick(fault("PRECONDITION_REQUIRED", input.path(i, "/expectedVersion", false), msg.New(changesExpectedVersionRequired, "Expected version is required.")), i)
 			} else if v := versionOf(current, key); op.Op == "delete" && (v.Version == "0" || v.Deleted) {
-				pick(fault("NOT_FOUND", input.path(i, "", false), "config.changes.nothingToDelete", "Nothing is set to delete.", nil), i)
+				pick(fault("NOT_FOUND", input.path(i, "", false), msg.New(changesNothingToDelete, "Nothing is set to delete.")), i)
 			} else if have := map[bool]Version{true: "0", false: v.Version}[v.Deleted]; have != *op.ExpectedVersion {
 				f := plainFault("PRECONDITION_FAILED", "", "")
 				f.Current = &Current{Kind: "object", Collection: key.Collection, ID: key.ID, Version: v.Version, Deleted: v.Deleted}
 				pick(f, i)
 			}
 			if duplicates[key] {
-				pick(fault("VALIDATION_FAILED", input.path(i, "", false), "config.changes.targetDuplicate", "Duplicate operation target.", nil), i)
+				pick(fault("VALIDATION_FAILED", input.path(i, "", false), msg.New(changesTargetDuplicate, "Duplicate operation target.")), i)
 			}
 			duplicates[key] = true
 			keys[i] = key
 			if op.Op == "order" {
 				var ids []string
 				if e := json.Unmarshal(op.Value, &ids); e != nil {
-					pick(fault("VALIDATION_FAILED", input.path(i, "", true), "config.changes.orderExpected", "Expected the list's rule IDs in their new order.", nil), i)
+					pick(fault("VALIDATION_FAILED", input.path(i, "", true), msg.New(changesOrderExpected, "Expected the list's rule IDs in their new order.")), i)
 				}
 				orders[i] = ids
 				continue
 			}
 			if op.Op == "delete" {
 				if len(op.Value) > 0 {
-					pick(fault("VALIDATION_FAILED", input.path(i, "", false), "config.changes.deleteSingletonBody", "Delete accepts only the expected version.", nil), i)
+					pick(fault("VALIDATION_FAILED", input.path(i, "", false), msg.New(changesDeleteSingletonBody, "Delete accepts only the expected version.")), i)
 				}
 				continue
 			}
@@ -471,16 +539,16 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		keys[i] = key
 		if op.ExpectedVersion != nil {
 			if _, e := ParseVersion(string(*op.ExpectedVersion)); e != nil {
-				pick(fault("INVALID_REQUEST", input.path(i, "/expectedVersion", false), "config.changes.versionInvalid", "Invalid version.", nil), i)
+				pick(fault("INVALID_REQUEST", input.path(i, "/expectedVersion", false), msg.New(changesVersionInvalid, "Invalid version.")), i)
 			}
 		}
 		if op.Op != "create" && !single {
 			if op.ID == "" {
-				pick(fault("VALIDATION_FAILED", input.path(i, "/id", false), "config.changes.objectIdRequired", "Object ID is required.", nil), i)
+				pick(fault("VALIDATION_FAILED", input.path(i, "/id", false), msg.New(changesObjectIdRequired, "Object ID is required.")), i)
 			} else if op.ExpectedVersion == nil {
-				pick(fault("PRECONDITION_REQUIRED", input.path(i, "/expectedVersion", false), "config.changes.expectedVersionRequired", "Expected version is required.", nil), i)
+				pick(fault("PRECONDITION_REQUIRED", input.path(i, "/expectedVersion", false), msg.New(changesExpectedVersionRequired, "Expected version is required.")), i)
 			} else if v, ok := current.Versions[key]; !ok {
-				pick(fault("NOT_FOUND", input.path(i, "/id", false), "config.changes.objectNotFound", "Object does not exist.", nil), i)
+				pick(fault("NOT_FOUND", input.path(i, "/id", false), msg.New(changesObjectNotFound, "Object does not exist.")), i)
 			} else if v.Deleted || v.Version != *op.ExpectedVersion {
 				f := plainFault("PRECONDITION_FAILED", "", "")
 				f.Current = &Current{Kind: "object", Collection: key.Collection, ID: key.ID, Version: v.Version, Deleted: v.Deleted}
@@ -492,13 +560,13 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 				pick(f, i)
 			}
 			if duplicates[key] {
-				pick(fault("VALIDATION_FAILED", input.path(i, "/id", false), "config.changes.targetDuplicate", "Duplicate operation target.", nil), i)
+				pick(fault("VALIDATION_FAILED", input.path(i, "/id", false), msg.New(changesTargetDuplicate, "Duplicate operation target.")), i)
 			}
 			duplicates[key] = true
 		}
 		if op.Op == "delete" {
 			if len(op.Value) > 0 || op.LocalID != "" {
-				pick(fault("VALIDATION_FAILED", input.path(i, "", false), "config.changes.deleteObjectBody", "Delete accepts only identity and expected version.", nil), i)
+				pick(fault("VALIDATION_FAILED", input.path(i, "", false), msg.New(changesDeleteObjectBody, "Delete accepts only identity and expected version.")), i)
 			}
 			continue
 		}
@@ -509,7 +577,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		}
 		value, ok := instance.(map[string]any)
 		if !ok {
-			pick(fault("VALIDATION_FAILED", input.path(i, "", true), "config.changes.objectExpected", "Expected an object.", nil), i)
+			pick(fault("VALIDATION_FAILED", input.path(i, "", true), msg.New(changesObjectExpected, "Expected an object.")), i)
 			continue
 		}
 		values[i] = value
@@ -525,7 +593,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 				if op.Collection == "addons" {
 					// Kept settings are checked against a manifest only when installed again.
 					if known, isSec := addonPropIsSecretRef(catalog, scopeID, f.name); known && !isSec && value["installed"] != false {
-						pick(fault("VALIDATION_FAILED", input.path(i, f.path, true), "config.changes.settingNotSecret", "Setting is not a secret-reference property.", nil), i)
+						pick(fault("VALIDATION_FAILED", input.path(i, f.path, true), msg.New(changesSettingNotSecret, "Setting is not a secret-reference property.")), i)
 						continue
 					}
 					if fe := validateAddonSecretWrite(pw, input.path(i, f.path, true)); fe != nil {
@@ -572,23 +640,23 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			if op.Collection == "addons" {
 				id, ok := value["id"].(string)
 				if !ok || !addon.ValidID(id) {
-					pick(fault("VALIDATION_FAILED", input.path(i, "/id", true), "config.addons.createNeedsCatalogId", "Add-on create requires a valid catalog id.", nil), i)
+					pick(fault("VALIDATION_FAILED", input.path(i, "/id", true), msg.New(addonsCreateNeedsCatalogId, "Add-on create requires a valid catalog id.")), i)
 					continue
 				}
 				if value["installed"] == false {
-					pick(fault("VALIDATION_FAILED", input.path(i, "/installed", true), "config.addons.createdInstalled", "An add-on is created installed.", nil), i)
+					pick(fault("VALIDATION_FAILED", input.path(i, "/installed", true), msg.New(addonsCreatedInstalled, "An add-on is created installed.")), i)
 					continue
 				}
 				key := objectKey{op.Collection, id}
 				if _, exists := before[key]; exists || duplicates[key] {
-					pick(fault("VALIDATION_FAILED", input.path(i, "/id", true), "config.addons.alreadyConfigured", "Add-on is already configured.", nil), i)
+					pick(fault("VALIDATION_FAILED", input.path(i, "/id", true), msg.New(addonsAlreadyConfigured, "Add-on is already configured.")), i)
 					continue
 				}
 				duplicates[key] = true
 				keys[i] = key
 				if op.LocalID != "" {
 					if !localLabel(op.LocalID) || labels[op.LocalID] != "" {
-						pick(fault("VALIDATION_FAILED", input.path(i, "/localId", false), "config.changes.localLabelInvalid", "Invalid or duplicate local label.", nil), i)
+						pick(fault("VALIDATION_FAILED", input.path(i, "/localId", false), msg.New(changesLocalLabelInvalid, "Invalid or duplicate local label.")), i)
 					} else {
 						labels[op.LocalID] = id
 						created[op.LocalID] = id
@@ -597,16 +665,16 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 				continue
 			}
 			if _, exists := value["id"]; exists {
-				pick(fault("VALIDATION_FAILED", input.path(i, "/id", true), "config.changes.createIdAssigned", "Creation IDs are assigned by the engine.", nil), i)
+				pick(fault("VALIDATION_FAILED", input.path(i, "/id", true), msg.New(changesCreateIdAssigned, "Creation IDs are assigned by the engine.")), i)
 				continue
 			}
 			id, e := newID(op.Collection)
 			if e != nil {
-				return empty, fault("STORE_UNAVAILABLE", "", "config.changes.idAllocationFailed", "Identity allocation failed.", nil)
+				return empty, fault("STORE_UNAVAILABLE", "", msg.New(changesIDAllocationFailed, "Identity allocation failed."))
 			}
 			if assigned := input.assigned[i]; assigned != "" {
 				if _, exists := before[objectKey{op.Collection, assigned}]; exists {
-					pick(fault("VALIDATION_FAILED", input.path(i, "/id", true), "config.changes.objectExists", "Object already exists.", nil), i)
+					pick(fault("VALIDATION_FAILED", input.path(i, "/id", true), msg.New(changesObjectExists, "Object already exists.")), i)
 					continue
 				}
 				id = assigned
@@ -615,14 +683,14 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			value["id"] = id
 			if op.LocalID != "" {
 				if !localLabel(op.LocalID) || labels[op.LocalID] != "" {
-					pick(fault("VALIDATION_FAILED", input.path(i, "/localId", false), "config.changes.localLabelInvalid", "Invalid or duplicate local label.", nil), i)
+					pick(fault("VALIDATION_FAILED", input.path(i, "/localId", false), msg.New(changesLocalLabelInvalid, "Invalid or duplicate local label.")), i)
 				} else {
 					labels[op.LocalID] = id
 					created[op.LocalID] = id
 				}
 			}
 		} else if supplied, ok := value["id"]; ok && supplied != op.ID {
-			pick(fault("VALIDATION_FAILED", input.path(i, "/id", true), "config.changes.objectIdFixed", "Object identity cannot change.", nil), i)
+			pick(fault("VALIDATION_FAILED", input.path(i, "/id", true), msg.New(changesObjectIdFixed, "Object identity cannot change.")), i)
 		} else {
 			value["id"] = op.ID
 		}
@@ -672,7 +740,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			// An account created without a key is given one: it never leaves secrets.db but for andaru-outbound.
 			pemKey, e := newACMEAccountKey()
 			if e != nil {
-				return empty, fault("STORE_UNAVAILABLE", "", "config.changes.accountKeyFailed", "Account key generation failed.", nil)
+				return empty, fault("STORE_UNAVAILABLE", "", msg.New(changesAccountKeyFailed, "Account key generation failed."))
 			}
 			value["accountKeyRef"] = map[string]any{"secret": ACMESecretName(key.ID, "key"), "set": pemKey}
 		}
@@ -680,7 +748,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			if path, e := prepareWireGuard(value, before[key], op.Op == "create"); path != "" {
 				return empty, plainFault("VALIDATION_FAILED", input.path(i, path, true), e.Error())
 			} else if e != nil {
-				return empty, fault("STORE_UNAVAILABLE", "", "config.changes.idAllocationFailed", "Identity allocation failed.", nil)
+				return empty, fault("STORE_UNAVAILABLE", "", msg.New(changesIDAllocationFailed, "Identity allocation failed."))
 			}
 		}
 		if op.Collection == "vpn.ipsec" {
@@ -705,7 +773,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 				setterKey := scope + "\x00" + name
 				if setting {
 					if _, dup := setters[setterKey]; dup {
-						return empty, fault("VALIDATION_FAILED", input.path(i, f.path, true), "config.changes.secretSetDuplicate", "Duplicate secret set command.", nil)
+						return empty, fault("VALIDATION_FAILED", input.path(i, f.path, true), msg.New(changesSecretSetDuplicate, "Duplicate secret set command."))
 					}
 					setters[setterKey] = heldSecret{key: key, scope: scope, path: f.path}
 					if current.Secrets.Scopes[scope] == nil {
@@ -713,7 +781,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 					}
 					old, exists := current.Secrets.Scopes[scope][name]
 					if exists && old.Kind != secretKind(op.Collection) {
-						return empty, fault("VALIDATION_FAILED", input.path(i, f.path, true), "config.changes.secretOtherKind", "This secret belongs to another kind of object.", nil)
+						return empty, fault("VALIDATION_FAILED", input.path(i, f.path, true), msg.New(changesSecretOtherKind, "This secret belongs to another kind of object."))
 					}
 					if !exists || old.Value != set {
 						current.Secrets.Scopes[scope][name] = secretEntry{Kind: secretKind(op.Collection), Value: set, UpdatedAt: now.UTC().Format(time.RFC3339Nano), Version: next}
@@ -742,7 +810,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			} else if ref := keyRefOf(before[key]); ref != nil && op.Op == "replace" {
 				value["keyRef"] = ref // a replace that leaves the key out keeps it: a CA never loses its key by a rename
 			} else if op.Op == "create" && (op.Collection == "pki.certificates" || op.Collection == "pki.tlsCryptKeys") {
-				return empty, fault("VALIDATION_FAILED", input.path(i, "/keyRef", true), "config.changes.privateKeyRequired", "A private key is required.", nil)
+				return empty, fault("VALIDATION_FAILED", input.path(i, "/keyRef", true), msg.New(changesPrivateKeyRequired, "A private key is required."))
 			}
 		}
 		raw, e := json.Marshal(value)
@@ -865,7 +933,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 	} else if raw, ok := writes[listKey("management")]; ok {
 		var m management
 		if e := json.Unmarshal(raw, &m); e != nil {
-			return empty, fault("VALIDATION_FAILED", "", "config.changes.typedObjectInvalid", "Invalid typed object.", nil)
+			return empty, fault("VALIDATION_FAILED", "", msg.New(changesTypedObjectInvalid, "Invalid typed object."))
 		}
 		d.Management = &m
 	}
@@ -873,7 +941,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		d.NAT.Outbound = outbound{}
 	} else if raw, ok := writes[listKey("nat.outbound")]; ok {
 		if e := json.Unmarshal(raw, &d.NAT.Outbound); e != nil {
-			return empty, fault("VALIDATION_FAILED", "", "config.changes.typedObjectInvalid", "Invalid typed object.", nil)
+			return empty, fault("VALIDATION_FAILED", "", msg.New(changesTypedObjectInvalid, "Invalid typed object."))
 		}
 	}
 	if deleted[listKey("dns")] {
@@ -881,7 +949,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 	} else if raw, ok := writes[listKey("dns")]; ok {
 		var s dnsService
 		if e := json.Unmarshal(raw, &s); e != nil {
-			return empty, fault("VALIDATION_FAILED", "", "config.changes.typedObjectInvalid", "Invalid typed object.", nil)
+			return empty, fault("VALIDATION_FAILED", "", msg.New(changesTypedObjectInvalid, "Invalid typed object."))
 		}
 		d.DNS = &s
 	}
@@ -890,7 +958,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 	} else if raw, ok := writes[listKey("upnp")]; ok {
 		var s upnpService
 		if e := json.Unmarshal(raw, &s); e != nil {
-			return empty, fault("VALIDATION_FAILED", "", "config.changes.typedObjectInvalid", "Invalid typed object.", nil)
+			return empty, fault("VALIDATION_FAILED", "", msg.New(changesTypedObjectInvalid, "Invalid typed object."))
 		}
 		d.UPnP = &s
 	}
@@ -940,7 +1008,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 	for _, h := range held {
 		if !h.ref.Unresolved {
 			if _, ok := current.Secrets.Scopes[h.scope][h.ref.Secret]; !ok {
-				return empty, rebaseValidation(validationError{{Path: h.path, Message: "Named secret does not exist.", Key: "config.changes.secretMissing"}}, &d, origins, input)
+				return empty, rebaseValidation(validationError{fieldError(h.path, msg.New(changesSecretMissing, "Named secret does not exist."))}, &d, origins, input)
 			}
 		}
 	}
@@ -952,12 +1020,12 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			continue
 		}
 		if _, written := writes[h.key]; written {
-			return empty, rebaseValidation(validationError{{Path: h.path, Message: "This secret belongs to another kind of object.", Key: "config.changes.secretOtherKind"}}, &d, origins, input)
+			return empty, rebaseValidation(validationError{fieldError(h.path, msg.New(changesSecretOtherKind, "This secret belongs to another kind of object."))}, &d, origins, input)
 		}
 		// A secret this batch creates may not take a name an unwritten object of the other kind holds unresolved.
 		setterKey := h.scope + "\x00" + h.ref.Secret
 		if setter, set := setters[setterKey]; set && changedSecrets[setterKey] {
-			return empty, fault("VALIDATION_FAILED", input.path(origins[setter.key], setter.path, true), "config.changes.secretNameTaken", "Another kind of object holds this secret's name.", nil)
+			return empty, fault("VALIDATION_FAILED", input.path(origins[setter.key], setter.path, true), msg.New(changesSecretNameTaken, "Another kind of object holds this secret's name."))
 		}
 	}
 	// A webhook URL is checked where its value is known: for the channels this batch writes, or whose URL it sets.
@@ -970,7 +1038,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		}
 		if !webhookURL(current.Secrets.Scopes["core"][c.Webhook.URL.Secret].Value) {
 			path := fmt.Sprintf("/notifications/channels/%d/webhook/url", i)
-			return empty, rebaseValidation(validationError{{Path: path, Message: "Expected the secret to hold an http or https URL with a host.", Key: "config.changes.webhookSecretNotURL"}}, &d, origins, input)
+			return empty, rebaseValidation(validationError{fieldError(path, msg.New(changesWebhookSecretNotURL, "Expected the secret to hold an http or https URL with a host."))}, &d, origins, input)
 		}
 	}
 	if keyErrs := slices.Concat(checkPKIKeys(&d, current.Secrets, writes, changedSecrets), remapWireGuardPeerPaths(checkWireGuardKeys(&d, current.Secrets, writes, changedSecrets, true), &d, writes), checkIPsecSecrets(&d, current.Secrets, writes), checkOpenVPNSecrets(&d, current.Secrets, writes), checkDDNSSecrets(&d, current.Secrets, writes, changedSecrets)); len(keyErrs) > 0 {
@@ -1080,7 +1148,7 @@ func rewrite[T any](old []T, col string, writes map[objectKey][]byte, deleted ma
 	appendRaw := func(raw []byte) error {
 		var v T
 		if e := json.Unmarshal(raw, &v); e != nil {
-			return fault("VALIDATION_FAILED", "", "config.changes.typedObjectInvalid", "Invalid typed object.", nil)
+			return fault("VALIDATION_FAILED", "", msg.New(changesTypedObjectInvalid, "Invalid typed object."))
 		}
 		out = append(out, v)
 		return nil
@@ -1520,21 +1588,21 @@ func heldUnresolved(old any, path, name string) bool {
 func unresolvedSecret(collection, path string) *Fault {
 	switch {
 	case collection == "notifications.channels":
-		return fault("VALIDATION_FAILED", path, "config.changes.channelSecretUnresolved", "A notification channel's secret must be set or exist.", nil)
+		return fault("VALIDATION_FAILED", path, msg.New(changesChannelSecretUnresolved, "A notification channel's secret must be set or exist."))
 	case collection == "addons":
-		return fault("VALIDATION_FAILED", path, "config.changes.addonSecretUnresolved", "An add-on secret must be set or exist.", nil)
+		return fault("VALIDATION_FAILED", path, msg.New(changesAddonSecretUnresolved, "An add-on secret must be set or exist."))
 	case collection == "vpn.wireguard":
-		return fault("VALIDATION_FAILED", path, "config.changes.wireGuardKeyUnresolved", "A WireGuard key must be set or exist.", nil)
+		return fault("VALIDATION_FAILED", path, msg.New(changesWireGuardKeyUnresolved, "A WireGuard key must be set or exist."))
 	case collection == "vpn.ipsec":
-		return fault("VALIDATION_FAILED", path, "config.changes.ipsecSecretUnresolved", "An IPsec secret must be set or exist.", nil)
+		return fault("VALIDATION_FAILED", path, msg.New(changesIpsecSecretUnresolved, "An IPsec secret must be set or exist."))
 	case collection == "vpn.openvpn":
-		return fault("VALIDATION_FAILED", path, "config.changes.openVpnPasswordUnresolved", "An OpenVPN password must be set or exist.", nil)
+		return fault("VALIDATION_FAILED", path, msg.New(changesOpenVpnPasswordUnresolved, "An OpenVPN password must be set or exist."))
 	case collection == "ddns":
-		return fault("VALIDATION_FAILED", path, "config.changes.ddnsSecretUnresolved", "A dynamic DNS secret must be set or exist.", nil)
+		return fault("VALIDATION_FAILED", path, msg.New(changesDdnsSecretUnresolved, "A dynamic DNS secret must be set or exist."))
 	case slices.Contains(pkiCollections, collection):
-		return fault("VALIDATION_FAILED", path, "config.changes.privateKeyUnresolved", "A private key must be set or exist.", nil)
+		return fault("VALIDATION_FAILED", path, msg.New(changesPrivateKeyUnresolved, "A private key must be set or exist."))
 	case slices.Contains(acmeCollections, collection):
-		return fault("VALIDATION_FAILED", path, "config.changes.acmeSecretUnresolved", "An ACME secret must be set or exist.", nil)
+		return fault("VALIDATION_FAILED", path, msg.New(changesAcmeSecretUnresolved, "An ACME secret must be set or exist."))
 	}
 	return nil
 }
@@ -1579,7 +1647,7 @@ func rewriteOrdered[T any](list *[]T, col string, idOf func(T) string, input Cha
 		if errors.As(e, &f) {
 			return f
 		}
-		return fault("VALIDATION_FAILED", "", "config.changes.typedObjectInvalid", "Invalid typed object.", nil)
+		return fault("VALIDATION_FAILED", "", msg.New(changesTypedObjectInvalid, "Invalid typed object."))
 	}
 	for i, op := range input.Operations {
 		if op.Collection != col {
@@ -1590,20 +1658,20 @@ func rewriteOrdered[T any](list *[]T, col string, idOf func(T) string, input Cha
 			at := slices.IndexFunc(*list, func(r T) bool { return idOf(r) == op.Before })
 			from := slices.IndexFunc(*list, func(r T) bool { return idOf(r) == keys[i].ID })
 			if at < 0 {
-				return fault("VALIDATION_FAILED", input.path(i, "/before", false), "config.changes.orderEntryForeign", "Expected an entry of the same list.", nil)
+				return fault("VALIDATION_FAILED", input.path(i, "/before", false), msg.New(changesOrderEntryForeign, "Expected an entry of the same list."))
 			}
 			r := (*list)[from]
 			*list = slices.Insert(slices.Delete(*list, from, from+1), at, r)
 		case op.Op == "order":
 			ids := orders[i]
 			if len(ids) != len(*list) {
-				return fault("VALIDATION_FAILED", input.path(i, "", true), "config.changes.orderIncomplete", "The order must name every entry of the list exactly once.", nil)
+				return fault("VALIDATION_FAILED", input.path(i, "", true), msg.New(changesOrderIncomplete, "The order must name every entry of the list exactly once."))
 			}
 			placed := make([]T, 0, len(ids))
 			for _, id := range ids {
 				j := slices.IndexFunc(*list, func(r T) bool { return idOf(r) == id })
 				if j < 0 || slices.ContainsFunc(placed, func(r T) bool { return idOf(r) == id }) {
-					return fault("VALIDATION_FAILED", input.path(i, "", true), "config.changes.orderIncomplete", "The order must name every entry of the list exactly once.", nil)
+					return fault("VALIDATION_FAILED", input.path(i, "", true), msg.New(changesOrderIncomplete, "The order must name every entry of the list exactly once."))
 				}
 				placed = append(placed, (*list)[j])
 			}

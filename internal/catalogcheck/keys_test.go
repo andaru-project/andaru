@@ -213,9 +213,8 @@ func TestEngineKeysAreInTheCatalog(t *testing.T) {
 			}
 		}
 	}
-	if found == 0 {
-		t.Fatal("no keyed messages found: the walk or the helper names no longer match the engine")
-	}
+	// Every message has moved to msg.Key constants (TestKeyConstantsAreInTheCatalog), so found is 0; this test now
+	// guards only that messages without a key write no English.
 	t.Logf("%d keyed messages", found)
 }
 

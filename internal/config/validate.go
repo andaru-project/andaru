@@ -67,14 +67,9 @@ const (
 	topologyZoneMissing          msg.Key = "config.topology.zoneMissing"
 )
 
-// fieldMessage is m as the refusal of the field at path.
-func fieldMessage(path string, m *msg.Error) FieldError {
-	return FieldError{Path: path, Message: m.Log, Key: string(m.Key), Params: m.Params}
-}
-
 func validateRoles(d *declaration) []FieldError {
 	if err := authz.ValidateRoles(d.Roles); err != nil {
-		return []FieldError{fieldMessage("/roles", msg.New(rolesInvalid, "Invalid custom role declaration."))}
+		return []FieldError{fieldError("/roles", msg.New(rolesInvalid, "Invalid custom role declaration."))}
 	}
 	return nil
 }
@@ -97,7 +92,7 @@ func validateTopology(d *declaration) []FieldError {
 	var out []FieldError
 	bad := func(path string, m *msg.Error) {
 		if len(out) < 100 {
-			out = append(out, fieldMessage(path, m))
+			out = append(out, fieldError(path, m))
 		}
 	}
 	if len(d.Links)+len(d.Segments)+len(d.Zones) > objectLimit {

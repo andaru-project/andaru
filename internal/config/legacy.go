@@ -8,6 +8,13 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of legacy settings.
+const (
+	legacyDecisionUnknown msg.Key = "config.legacy.decisionUnknown"
 )
 
 // The schema of the forms saved before schema 4, kept as it was so that their versions still load.
@@ -57,7 +64,7 @@ func decodeSavedWith(raw []byte, answers map[string]string) (d declaration, stor
 	// An answer must name a decision; one whose question an earlier answer no longer raises is left unused.
 	for id := range answers {
 		if !slices.ContainsFunc(decisions, func(r decision) bool { return r.id == id }) {
-			return d, 0, nil, nil, fault("VALIDATION_FAILED", "/choices/"+id, "config.legacy.decisionUnknown", fmt.Sprintf("No decision is called %q.", id), map[string]any{"decision": id})
+			return d, 0, nil, nil, fault("VALIDATION_FAILED", "/choices/"+id, msg.New(legacyDecisionUnknown, fmt.Sprintf("No decision is called %q.", id)).With(map[string]any{"decision": id}))
 		}
 	}
 	if head.SchemaVersion >= schemaVersion {

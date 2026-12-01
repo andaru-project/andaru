@@ -237,7 +237,7 @@ func validateACME(d *declaration) []FieldError {
 	var out []FieldError
 	bad := func(path string, m *msg.Error) {
 		if len(out) < 100 {
-			out = append(out, fieldMessage(path, m))
+			out = append(out, fieldError(path, m))
 		}
 	}
 	unique := func(p, id, name string, seen map[string]bool) {
@@ -483,26 +483,26 @@ func acmeCertificateChanges(state *savedState, orderID, certID, accountID, certP
 	var changes Changes
 	info, _, err := pki.Inspect([]byte(certPEM))
 	if err != nil {
-		return changes, fault("VALIDATION_FAILED", "/certPem", "config.acme.onePemCertificate", "Expected one PEM certificate.", nil)
+		return changes, fault("VALIDATION_FAILED", "/certPem", msg.New(acmeOnePemCertificate, "Expected one PEM certificate."))
 	}
 	d := &state.Config
 	i := slices.IndexFunc(d.ACME.Orders, func(o acmeOrder) bool { return o.ID == orderID })
 	if i < 0 {
-		return changes, fault("NOT_FOUND", "", "config.changes.objectNotFound", "Object does not exist.", nil)
+		return changes, fault("NOT_FOUND", "", msg.New(changesObjectNotFound, "Object does not exist."))
 	}
 	order := d.ACME.Orders[i]
 	if accountID != "" && order.AccountID != accountID {
-		return changes, fault("VALIDATION_FAILED", "/accountId", "config.acme.orderAccountChanged", "The order's account changed while the certificate was being issued.", nil)
+		return changes, fault("VALIDATION_FAILED", "/accountId", msg.New(acmeOrderAccountChanged, "The order's account changed while the certificate was being issued."))
 	}
 	if order.KeyAlgorithm != "" && info.KeyAlgorithm != order.KeyAlgorithm {
-		return changes, fault("VALIDATION_FAILED", "/keyAlgorithm", "config.acme.orderKeyAlgorithmChanged", "The order's key algorithm changed while the certificate was being issued.", nil)
+		return changes, fault("VALIDATION_FAILED", "/keyAlgorithm", msg.New(acmeOrderKeyAlgorithmChanged, "The order's key algorithm changed while the certificate was being issued."))
 	}
 	wantDomains := slices.Clone(order.Domains)
 	gotDomains := slices.Clone(info.SANs)
 	slices.Sort(wantDomains)
 	slices.Sort(gotDomains)
 	if !slices.Equal(gotDomains, wantDomains) {
-		return changes, fault("VALIDATION_FAILED", "/domains", "config.acme.orderDomainsChanged", "The order's domains changed while the certificate was being issued.", nil)
+		return changes, fault("VALIDATION_FAILED", "/domains", msg.New(acmeOrderDomainsChanged, "The order's domains changed while the certificate was being issued."))
 	}
 	head := state.Version
 	changes.ExpectedSavedVersion = &head
@@ -519,7 +519,7 @@ func acmeCertificateChanges(state *savedState, orderID, certID, accountID, certP
 	} else {
 		c := certificateIndex(d)[certID]
 		if order.CertificateID != certID || c == nil {
-			return changes, fault("PRECONDITION_FAILED", "/certificateId", "config.acme.orderRenewsAnother", "The order renews another certificate.", nil)
+			return changes, fault("PRECONDITION_FAILED", "/certificateId", msg.New(acmeOrderRenewsAnother, "The order renews another certificate."))
 		}
 		value["name"] = c.Name
 		if c.Description != "" {

@@ -80,7 +80,7 @@ func validateRoutes(d *declaration) []FieldError {
 	var out []FieldError
 	bad := func(path string, m *msg.Error) {
 		if len(out) < 100 {
-			out = append(out, fieldMessage(path, m))
+			out = append(out, fieldError(path, m))
 		}
 	}
 	seen := map[string]bool{}

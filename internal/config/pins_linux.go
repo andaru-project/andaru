@@ -8,6 +8,7 @@ import (
 	"log/slog"
 
 	"github.com/andaru-project/andaru/internal/addon"
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 // loadPins reads the pins of saved version (pinDDL).
@@ -68,11 +69,11 @@ func versionNumber(ctx context.Context, conn *sql.Conn, version Version) (int64,
 	}
 	n, err := strconvVersion(version)
 	if err != nil {
-		return 0, fault("INVALID_REQUEST", "", "config.changes.versionInvalid", "Invalid version.", nil)
+		return 0, fault("INVALID_REQUEST", "", msg.New(changesVersionInvalid, "Invalid version."))
 	}
 	var one int
 	if err := conn.QueryRowContext(ctx, "SELECT 1 FROM versions WHERE id=?", n).Scan(&one); errors.Is(err, sql.ErrNoRows) {
-		return 0, fault("NOT_FOUND", "", "config.history.versionNotFound", "Saved version does not exist.", nil)
+		return 0, fault("NOT_FOUND", "", msg.New(historyVersionNotFound, "Saved version does not exist."))
 	} else if err != nil {
 		return 0, diagnostic("read-pins-version", err)
 	}

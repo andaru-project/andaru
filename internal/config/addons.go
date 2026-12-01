@@ -13,6 +13,34 @@ import (
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/addon"
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of add-ons.
+const (
+	addonsBusGrantInvalid             msg.Key = "config.addons.busGrantInvalid"
+	addonsEnabledNotInstalled         msg.Key = "config.addons.enabledNotInstalled"
+	addonsIDDuplicate                 msg.Key = "config.addons.idDuplicate"
+	addonsIDInvalid                   msg.Key = "config.addons.idInvalid"
+	addonsInterfaceDuplicate          msg.Key = "config.addons.interfaceDuplicate"
+	addonsInterfaceNameInvalid        msg.Key = "config.addons.interfaceNameInvalid"
+	addonsInterfaceNeedsZone          msg.Key = "config.addons.interfaceNeedsZone"
+	addonsInterfaceUndeclared         msg.Key = "config.addons.interfaceUndeclared"
+	addonsNotInCatalog                msg.Key = "config.addons.notInCatalog"
+	addonsPinnedManifestBroken        msg.Key = "config.addons.pinnedManifestBroken"
+	addonsPublishTopicNotRequested    msg.Key = "config.addons.publishTopicNotRequested"
+	addonsSettingNull                 msg.Key = "config.addons.settingNull"
+	addonsStoredReferenceFieldUnknown msg.Key = "config.addons.storedReferenceFieldUnknown"
+	addonsStoredReferenceNeedsSecret  msg.Key = "config.addons.storedReferenceNeedsSecret"
+	addonsSubscribeTopicNotRequested  msg.Key = "config.addons.subscribeTopicNotRequested"
+	addonsWebUiHostnameIsManagement   msg.Key = "config.addons.webUiHostnameIsManagement"
+	fieldZoneUnknown                  msg.Key = "config.field.zoneUnknown"
+	secretsExpectedVersionNeedsSet    msg.Key = "config.secrets.expectedVersionNeedsSet"
+	secretsNameInvalid                msg.Key = "config.secrets.nameInvalid"
+	secretsReferenceFieldUnknown      msg.Key = "config.secrets.referenceFieldUnknown"
+	secretsUnresolvedNotBoolean       msg.Key = "config.secrets.unresolvedNotBoolean"
+	secretsUnresolvedWithSet          msg.Key = "config.secrets.unresolvedWithSet"
+	secretsValueInvalid               msg.Key = "config.secrets.valueInvalid"
 )
 
 // AddonBusGrant holds one configured add-on's identity, enabled state, and declared bus grant decisions
@@ -83,36 +111,36 @@ func validateAddonSecretWrite(pw map[string]any, path string) *Fault {
 		switch k {
 		case "secret", "set", "expectedVersion", "unresolved":
 		default:
-			return fault("VALIDATION_FAILED", path+"/"+escapeJSONPointer(k), "config.secrets.referenceFieldUnknown", "Unknown field in secret reference.", nil)
+			return fault("VALIDATION_FAILED", path+"/"+escapeJSONPointer(k), msg.New(secretsReferenceFieldUnknown, "Unknown field in secret reference."))
 		}
 	}
 	name, ok := pw["secret"].(string)
 	if !ok || !secretNamePattern.MatchString(name) {
-		return fault("VALIDATION_FAILED", path+"/secret", "config.secrets.nameInvalid", "Invalid secret name.", nil)
+		return fault("VALIDATION_FAILED", path+"/secret", msg.New(secretsNameInvalid, "Invalid secret name."))
 	}
 	rawSet, hasSet := pw["set"]
 	if hasSet {
 		s, ok := rawSet.(string)
 		if !ok || len(s) > maxSecretBytes || strings.ContainsRune(s, 0) {
-			return fault("VALIDATION_FAILED", path+"/set", "config.secrets.valueInvalid", "Secret value must be a valid string within size limits.", nil)
+			return fault("VALIDATION_FAILED", path+"/set", msg.New(secretsValueInvalid, "Secret value must be a valid string within size limits."))
 		}
 	}
 	if rawExp, hasExp := pw["expectedVersion"]; hasExp {
 		if !hasSet {
-			return fault("VALIDATION_FAILED", path+"/expectedVersion", "config.secrets.expectedVersionNeedsSet", "expectedVersion requires set.", nil)
+			return fault("VALIDATION_FAILED", path+"/expectedVersion", msg.New(secretsExpectedVersionNeedsSet, "expectedVersion requires set."))
 		}
 		if text, ok := rawExp.(string); !ok {
-			return fault("INVALID_REQUEST", path+"/expectedVersion", "config.secrets.versionInvalid", "Invalid secret version.", nil)
+			return fault("INVALID_REQUEST", path+"/expectedVersion", msg.New(secretsVersionInvalid, "Invalid secret version."))
 		} else if _, err := ParseVersion(text); err != nil {
-			return fault("INVALID_REQUEST", path+"/expectedVersion", "config.secrets.versionInvalid", "Invalid secret version.", nil)
+			return fault("INVALID_REQUEST", path+"/expectedVersion", msg.New(secretsVersionInvalid, "Invalid secret version."))
 		}
 	}
 	if rawUnresolved, hasUnresolved := pw["unresolved"]; hasUnresolved {
 		if hasSet {
-			return fault("VALIDATION_FAILED", path+"/unresolved", "config.secrets.unresolvedWithSet", "unresolved cannot be combined with set.", nil)
+			return fault("VALIDATION_FAILED", path+"/unresolved", msg.New(secretsUnresolvedWithSet, "unresolved cannot be combined with set."))
 		}
 		if _, ok := rawUnresolved.(bool); !ok {
-			return fault("VALIDATION_FAILED", path+"/unresolved", "config.secrets.unresolvedNotBoolean", "unresolved must be a boolean.", nil)
+			return fault("VALIDATION_FAILED", path+"/unresolved", msg.New(secretsUnresolvedNotBoolean, "unresolved must be a boolean."))
 		}
 	}
 	return nil
@@ -148,37 +176,35 @@ func validateAddons(d *declaration) []FieldError {
 			out = append(out, fe)
 		}
 	}
-	bad := func(path, key, msg string, params map[string]any) {
-		keep(FieldError{Path: path, Message: msg, Key: key, Params: params})
-	}
+	bad := func(path string, m *msg.Error) { keep(fieldError(path, m)) }
 	seenIDs := map[string]bool{}
 	seenIfaces := map[string]bool{}
 	for i := range d.Addons {
 		a := &d.Addons[i]
 		p := fmt.Sprintf("/addons/%d", i)
 		if !addon.ValidID(a.ID) {
-			bad(p+"/id", "config.addons.idInvalid", "Invalid add-on identity.", nil)
+			bad(p+"/id", msg.New(addonsIDInvalid, "Invalid add-on identity."))
 		} else if seenIDs[a.ID] {
-			bad(p+"/id", "config.addons.idDuplicate", "Duplicate add-on identity.", nil)
+			bad(p+"/id", msg.New(addonsIDDuplicate, "Duplicate add-on identity."))
 		}
 		seenIDs[a.ID] = true
 		if !a.installed() {
 			// Kept settings refer to nothing until an install validates them again against its manifest.
 			if a.Enabled {
-				bad(p+"/enabled", "config.addons.enabledNotInstalled", "An add-on that is not installed cannot be enabled.", nil)
+				bad(p+"/enabled", msg.New(addonsEnabledNotInstalled, "An add-on that is not installed cannot be enabled."))
 			}
 			continue
 		}
 		for j, ifc := range a.Interfaces {
 			ip := fmt.Sprintf("%s/interfaces/%d", p, j)
 			if !addon.ValidInterfaceName(ifc.Name) {
-				bad(ip+"/name", "config.addons.interfaceNameInvalid", "Invalid or reserved add-on interface name.", nil)
+				bad(ip+"/name", msg.New(addonsInterfaceNameInvalid, "Invalid or reserved add-on interface name."))
 			} else if seenIfaces[ifc.Name] {
-				bad(ip+"/name", "config.addons.interfaceDuplicate", "Add-on interface is already declared.", nil)
+				bad(ip+"/name", msg.New(addonsInterfaceDuplicate, "Add-on interface is already declared."))
 			}
 			seenIfaces[ifc.Name] = true
 			if ifc.Zone != "" && !zones[ifc.Zone] {
-				bad(ip+"/zone", "config.field.zoneUnknown", "Unknown zone.", nil)
+				bad(ip+"/zone", msg.New(fieldZoneUnknown, "Unknown zone."))
 			}
 		}
 		// Reject dangling zone references and null values in settings for both enabled and disabled add-ons.
@@ -187,11 +213,11 @@ func validateAddons(d *declaration) []FieldError {
 			sp := p + "/settings/" + escapeJSONPointer(k)
 			addonSettingStrings(v, sp, func(path, s string) {
 				if zoneIDPattern.MatchString(s) && !zones[s] {
-					bad(path, "config.field.zoneUnknown", "Unknown zone.", nil)
+					bad(path, msg.New(fieldZoneUnknown, "Unknown zone."))
 				}
 			})
 			if v == nil {
-				bad(sp, "config.addons.settingNull", "Null setting values are not allowed.", nil)
+				bad(sp, msg.New(addonsSettingNull, "Null setting values are not allowed."))
 			}
 			if obj, ok := v.(map[string]any); ok {
 				for _, fk := range slices.Sorted(maps.Keys(obj)) {
@@ -199,22 +225,22 @@ func validateAddons(d *declaration) []FieldError {
 					switch fk {
 					case "secret":
 						if name, ok := fv.(string); !ok || !secretNamePattern.MatchString(name) {
-							bad(sp+"/secret", "config.secrets.nameInvalid", "Invalid secret name.", nil)
+							bad(sp+"/secret", msg.New(secretsNameInvalid, "Invalid secret name."))
 						}
 					case "unresolved":
 						if _, ok := fv.(bool); !ok {
-							bad(sp+"/unresolved", "config.secrets.unresolvedNotBoolean", "unresolved must be a boolean.", nil)
+							bad(sp+"/unresolved", msg.New(secretsUnresolvedNotBoolean, "unresolved must be a boolean."))
 						}
 					default:
-						bad(sp+"/"+escapeJSONPointer(fk), "config.addons.storedReferenceFieldUnknown", "Unknown field in stored secret reference.", nil)
+						bad(sp+"/"+escapeJSONPointer(fk), msg.New(addonsStoredReferenceFieldUnknown, "Unknown field in stored secret reference."))
 					}
 				}
 				if _, hasSecret := obj["secret"]; !hasSecret {
-					bad(sp+"/secret", "config.addons.storedReferenceNeedsSecret", "Stored secret reference requires secret.", nil)
+					bad(sp+"/secret", msg.New(addonsStoredReferenceNeedsSecret, "Stored secret reference requires secret."))
 				}
 			}
 		}
-		validateAddonPortShapes(d, i, keyedBad(bad))
+		validateAddonPortShapes(d, i, bad)
 		for _, dir := range []struct {
 			name   string
 			grants map[string]string
@@ -222,12 +248,12 @@ func validateAddons(d *declaration) []FieldError {
 			for _, topic := range slices.Sorted(maps.Keys(dir.grants)) {
 				state := dir.grants[topic]
 				if state != "granted" && state != "denied" {
-					bad(p+"/busGrants/"+dir.name+"/"+escapeJSONPointer(topic), "config.addons.busGrantInvalid", "Invalid bus grant state.", nil)
+					bad(p+"/busGrants/"+dir.name+"/"+escapeJSONPointer(topic), msg.New(addonsBusGrantInvalid, "Invalid bus grant state."))
 				}
 			}
 		}
 	}
-	validateAddonPortConflicts(d, keyedBad(bad))
+	validateAddonPortConflicts(d, bad)
 	return out
 }
 
@@ -250,7 +276,7 @@ func checkUnavailablePins(cat *addon.Catalog, before, after *declaration, writte
 			after.Addons[i].Enabled = false
 			continue
 		}
-		out = append(out, FieldError{Path: fmt.Sprintf("/addons/%d/id", i), Message: fmt.Sprintf("The pinned manifest of add-on %q does not load; review its update on System, Add-ons, and save it, or disable the add-on.", a.ID), Key: "config.addons.pinnedManifestBroken", Params: map[string]any{"addon": a.ID}})
+		out = append(out, fieldError(fmt.Sprintf("/addons/%d/id", i), msg.New(addonsPinnedManifestBroken, fmt.Sprintf("The pinned manifest of add-on %q does not load; review its update on System, Add-ons, and save it, or disable the add-on.", a.ID)).With(map[string]any{"addon": a.ID})))
 	}
 	return out
 }
@@ -292,9 +318,7 @@ func validateAddonsAgainstCatalog(cat *addon.Catalog, d *declaration, written ma
 			out = append(out, fe)
 		}
 	}
-	bad := func(path, key, msg string, params map[string]any) {
-		keep(FieldError{Path: path, Message: msg, Key: key, Params: params})
-	}
+	bad := func(path string, m *msg.Error) { keep(fieldError(path, m)) }
 	for i := range d.Addons {
 		a := &d.Addons[i]
 		p := fmt.Sprintf("/addons/%d", i)
@@ -307,7 +331,7 @@ func validateAddonsAgainstCatalog(cat *addon.Catalog, d *declaration, written ma
 				continue
 			}
 			if !ok {
-				bad(p+"/id", "config.addons.notInCatalog", fmt.Sprintf("Add-on %q is not in the catalog.", a.ID), map[string]any{"addon": a.ID})
+				bad(p+"/id", msg.New(addonsNotInCatalog, fmt.Sprintf("Add-on %q is not in the catalog.", a.ID)).With(map[string]any{"addon": a.ID}))
 				continue
 			}
 			// Validate settings and materialize defaults.
@@ -331,7 +355,7 @@ func validateAddonsAgainstCatalog(cat *addon.Catalog, d *declaration, written ma
 			for j, ifc := range a.Interfaces {
 				ip := fmt.Sprintf("%s/interfaces/%d", p, j)
 				if _, ok := allowedIfaces[ifc.Name]; !ok {
-					bad(ip+"/name", "config.addons.interfaceUndeclared", fmt.Sprintf("Interface %q is not declared by %s.", ifc.Name, m.ID), map[string]any{"interface": ifc.Name, "addon": m.ID})
+					bad(ip+"/name", msg.New(addonsInterfaceUndeclared, fmt.Sprintf("Interface %q is not declared by %s.", ifc.Name, m.ID)).With(map[string]any{"interface": ifc.Name, "addon": m.ID}))
 					continue
 				}
 				bound[ifc.Name] = ifc.Zone
@@ -339,7 +363,7 @@ func validateAddonsAgainstCatalog(cat *addon.Catalog, d *declaration, written ma
 			if a.Enabled {
 				for _, spec := range m.Interfaces {
 					if spec.ZoneRequired && bound[spec.Name] == "" {
-						bad(p+"/interfaces", "config.addons.interfaceNeedsZone", fmt.Sprintf("Interface %q requires a zone when enabled.", spec.Name), map[string]any{"interface": spec.Name})
+						bad(p+"/interfaces", msg.New(addonsInterfaceNeedsZone, fmt.Sprintf("Interface %q requires a zone when enabled.", spec.Name)).With(map[string]any{"interface": spec.Name}))
 					}
 				}
 			}
@@ -366,14 +390,14 @@ func validateAddonsAgainstCatalog(cat *addon.Catalog, d *declaration, written ma
 					if !dir.allowed[topic] {
 						path, params := p+"/busGrants/"+dir.name+"/"+escapeJSONPointer(topic), map[string]any{"topic": topic, "addon": m.ID}
 						if dir.name == "publish" {
-							bad(path, "config.addons.publishTopicNotRequested", fmt.Sprintf("Publish topic %q is not requested by %s.", topic, m.ID), params)
+							bad(path, msg.New(addonsPublishTopicNotRequested, fmt.Sprintf("Publish topic %q is not requested by %s.", topic, m.ID)).With(params))
 						} else {
-							bad(path, "config.addons.subscribeTopicNotRequested", fmt.Sprintf("Subscribe topic %q is not requested by %s.", topic, m.ID), params)
+							bad(path, msg.New(addonsSubscribeTopicNotRequested, fmt.Sprintf("Subscribe topic %q is not requested by %s.", topic, m.ID)).With(params))
 						}
 					}
 				}
 			}
-			validateAddonPortsAgainstManifest(m, a, p, keyedBad(bad))
+			validateAddonPortsAgainstManifest(m, a, p, bad)
 		}
 	}
 	for _, fe := range validateAddonsWebUISeparation(cat, d, managementHosts) {
@@ -419,10 +443,7 @@ func validateAddonsWebUISeparation(cat *addon.Catalog, d *declaration, managemen
 		if rawHost, exists := a.Settings[propName].(string); exists && rawHost != "" {
 			if matchesManagementHost(d, managementHosts, rawHost) {
 				if len(out) < 100 {
-					out = append(out, FieldError{
-						Path:    fmt.Sprintf("/addons/%d/settings/%s", i, escapeJSONPointer(propName)),
-						Message: "Add-on WebUI hostname must not match Andaru's management hostname or IP address.", Key: "config.addons.webUiHostnameIsManagement",
-					})
+					out = append(out, fieldError(fmt.Sprintf("/addons/%d/settings/%s", i, escapeJSONPointer(propName)), msg.New(addonsWebUiHostnameIsManagement, "Add-on WebUI hostname must not match Andaru's management hostname or IP address.")))
 				}
 			}
 		}

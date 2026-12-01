@@ -93,12 +93,6 @@ func (x listenIndex) bind(place string) (portBind, bool) {
 	return portBind{}, false
 }
 
-// keyedBad adapts a bad that still takes a key, its English and params to the port checks, until addons.go moves to
-// *msg.Error too.
-func keyedBad(bad func(path, key, text string, params map[string]any)) func(string, *msg.Error) {
-	return func(path string, m *msg.Error) { bad(path, string(m.Key), m.Log, m.Params) }
-}
-
 // validateAddonPortShapes checks add-on i's ports on their own: name, protocol, range, and places.
 func validateAddonPortShapes(d *declaration, i int, bad func(string, *msg.Error)) {
 	a := &d.Addons[i]
