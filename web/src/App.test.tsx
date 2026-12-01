@@ -11,6 +11,7 @@ const account = { id: '0657cce4-d4f9-4d1e-9cae-53a99855bb10', login: 'admin', di
 const session = (capabilities: string[]) => ({ account, capabilities, csrfToken: 'csrf', expiresAt: '2026-11-16T12:00:00Z', idleTimeoutSeconds: 1800 });
 
 beforeEach(() => {
+  vi.mocked(chooseLocale).mockClear();
   window.history.pushState({}, '', '/');
   // jsdom here has no storage; the shell must work without one, and one test needs it to remember.
   const stored = new Map<string, string>();

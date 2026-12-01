@@ -75,9 +75,11 @@ export function SessionScreen({ api, session, onSessionLost }: SessionScreenProp
     setLanguageError('');
     try {
       await api.savePreferences({ ...(await api.preferences()), language });
-      chooseLocale(language);
+      // Gone from this page: the pick is saved, and the next load applies it without reloading another page's form.
+      if (mountedRef.current) chooseLocale(language);
     } catch (requestError) {
-      if (mountedRef.current) reportError(requestError, onSessionLost, setLanguageError);
+      // A lost session is reported even after leaving the page.
+      reportError(requestError, onSessionLost, setLanguageError);
     } finally {
       if (mountedRef.current) setSavingLanguage(false);
     }

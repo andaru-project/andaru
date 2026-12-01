@@ -15,6 +15,9 @@ export function LanguageSelect({ disabled, onChange }: LanguageSelectProps) {
       value={locale}
       allowDeselect={false}
       disabled={disabled}
+      maw={320}
+      // Each name is in its own language, so a screen reader reads it in that language's voice.
+      renderOption={({ option }) => <span lang={option.value}>{option.label}</span>}
       onChange={(tag) => { if (tag) onChange(tag); }}
     />
   );
