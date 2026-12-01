@@ -5,17 +5,19 @@
 const props = new Set(['label', 'title', 'placeholder', 'description', 'aria-label', 'alt', 'error', 'message', 'notice']);
 // State setters a screen shows text through: setError, setSaveNotice, setErrors, form.setFieldError and the like.
 const setter = /^set\w*(Error|Notice|Failure|Message|Warning)s?$/;
-const allowed = new Set(['Andaru', 'Netplane']);
+const allowed = new Set(['Andaru', 'Netplane', '802.3ad (LACP)']);
 
+// Text without a lowercase letter is an acronym or a code (PPP, SLAAC, UTC (+00:00)), never translated.
 function prose(text) {
   const trimmed = text.trim();
-  return /\p{L}/u.test(trimmed) && !allowed.has(trimmed);
+  return /\p{Ll}/u.test(trimmed) && !allowed.has(trimmed);
 }
 
-// sentence is text that reads as words for a person: a capital, then lowercase letters and a space.
+// sentence is text that reads as words for a person: a capitalised word, then another word. Spaced data such as SVG
+// path commands (M3 3h10) or identifiers is not.
 function sentence(text) {
   const trimmed = text.trim();
-  return /^\p{Lu}/u.test(trimmed) && /\p{Ll}/u.test(trimmed) && /\s/.test(trimmed) && !allowed.has(trimmed);
+  return /^\p{Lu}\p{Ll}+\b/u.test(trimmed) && /\s\p{L}{2,}/u.test(trimmed) && !allowed.has(trimmed);
 }
 
 // notShown says a literal's place makes it something other than text for a person: a module path, a t() key, a log
@@ -95,8 +97,9 @@ export default {
         if (typeof node.value === 'string') loose(node, node.value);
       },
       TemplateLiteral(node) {
-        const text = node.quasis.map((q) => q.value.cooked).find(sentence);
-        if (text !== undefined) loose(node, text);
+        // The fixed parts read together, a stand-in for each value: `This ${what} was changed` is a sentence.
+        const text = node.quasis.map((q) => q.value.cooked).join(' value ');
+        if (sentence(text)) loose(node, text);
       },
       JSXText(node) {
         if (prose(node.value)) report(node, node.value);

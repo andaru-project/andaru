@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { fieldErrors } from './api';
 import type {
   EmailChannelSecurity,
@@ -42,11 +43,11 @@ export interface NotificationChannelDraft {
 export const knownNotificationSources = ['engine', 'apply', 'upgrade', 'disk', 'delivery', 'notifications', 'alias'];
 
 export const channelKindLabel: Record<KnownNotificationChannelKind, string> = {
-  webhook: 'Webhook',
+  webhook: t('notificationChannels.kind.webhook'),
   ntfy: 'ntfy',
   pushover: 'Pushover',
   telegram: 'Telegram',
-  email: 'E-mail',
+  email: t('notificationChannels.kind.email'),
 };
 
 export function isKnownChannelKind(kind: string): kind is KnownNotificationChannelKind {
@@ -90,7 +91,7 @@ function isSecretView(value: unknown): value is SecretView {
 
 function collectUnknownSecrets(value: unknown, prefix: string, out: ChannelSecretEntry[]) {
   if (isSecretView(value)) {
-    out.push({ label: prefix || 'secret', view: value });
+    out.push({ label: prefix || t('notificationChannels.secretLabel.secret'), view: value });
     return;
   }
   if (Array.isArray(value)) {
@@ -109,23 +110,23 @@ export function channelSecretsOf(channel: NotificationChannel): ChannelSecretEnt
   if (channel.kind === 'webhook') {
     const out: ChannelSecretEntry[] = [];
     if (channel.webhook?.url) out.push({ label: 'URL', view: channel.webhook.url });
-    if (channel.webhook?.authorization) out.push({ label: 'Authorization', view: channel.webhook.authorization, optional: true });
+    if (channel.webhook?.authorization) out.push({ label: t('notificationChannels.secretLabel.authorization'), view: channel.webhook.authorization, optional: true });
     return out;
   }
   if (channel.kind === 'ntfy') {
-    return channel.ntfy?.token ? [{ label: 'Token', view: channel.ntfy.token, optional: true }] : [];
+    return channel.ntfy?.token ? [{ label: t('notificationChannels.secretLabel.token'), view: channel.ntfy.token, optional: true }] : [];
   }
   if (channel.kind === 'pushover') {
     const out: ChannelSecretEntry[] = [];
-    if (channel.pushover?.token) out.push({ label: 'App token', view: channel.pushover.token });
-    if (channel.pushover?.user) out.push({ label: 'User key', view: channel.pushover.user });
+    if (channel.pushover?.token) out.push({ label: t('notificationChannels.secretLabel.appToken'), view: channel.pushover.token });
+    if (channel.pushover?.user) out.push({ label: t('notificationChannels.secretLabel.userKey'), view: channel.pushover.user });
     return out;
   }
   if (channel.kind === 'telegram') {
-    return channel.telegram?.token ? [{ label: 'Bot token', view: channel.telegram.token }] : [];
+    return channel.telegram?.token ? [{ label: t('notificationChannels.secretLabel.botToken'), view: channel.telegram.token }] : [];
   }
   if (channel.kind === 'email') {
-    return channel.email?.password ? [{ label: 'Password', view: channel.email.password, optional: true }] : [];
+    return channel.email?.password ? [{ label: t('notificationChannels.secretLabel.password'), view: channel.email.password, optional: true }] : [];
   }
   // Forward-compatible recursive scan of unknown kind sub-objects.
   const out: ChannelSecretEntry[] = [];
@@ -215,38 +216,38 @@ export function nextChannelSecretName(
 
 export function validateWebhookUrl(raw: string, required: boolean): string | undefined {
   const trimmed = raw.trim();
-  if (!trimmed) return required ? 'Enter a webhook URL.' : undefined;
+  if (!trimmed) return required ? t('notificationChannels.msg.enterAWebhookUrl') : undefined;
   if (controlChars.test(trimmed) || /\s/.test(trimmed)) {
-    return 'Webhook URL cannot contain whitespace or control characters.';
+    return t('notificationChannels.msg.webhookUrlCannotContainWhitespaceOr');
   }
   if (utf8ByteLength(trimmed) > secretByteLimit) {
-    return `Webhook URL must be ${secretByteLimit} bytes or fewer.`;
+    return t('notificationChannels.webhook.urlTooLong', { limit: secretByteLimit });
   }
   if (!/^https?:\/\/[^/?#\\]/i.test(trimmed) || /^https?:\/\/[^/?#]*\\/i.test(trimmed)) {
-    return 'Use an http:// or https:// URL with a host.';
+    return t('notificationChannels.msg.useAnHttpOrHttpsUrl');
   }
   try {
     const parsed = new URL(trimmed);
     if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.hostname) {
-      return 'Use an http:// or https:// URL with a host.';
+      return t('notificationChannels.msg.useAnHttpOrHttpsUrl');
     }
   } catch {
-    return 'Use an http:// or https:// URL with a host.';
+    return t('notificationChannels.msg.useAnHttpOrHttpsUrl');
   }
   return undefined;
 }
 
-const invalidNtfyServerMsg = 'Use an http:// or https:// server URL (optional proxy path, with no credentials, query, or fragment).';
+const invalidNtfyServerMsg = t('notificationChannels.msg.useAnHttpOrHttpsServer');
 
 // ntfy server must be an http(s) URL (may include a reverse-proxy path) with no credentials, query, or fragment.
 export function validateNtfyServer(raw: string): string | undefined {
   const trimmed = raw.trim();
-  if (!trimmed) return 'Enter an ntfy server URL.';
+  if (!trimmed) return t('notificationChannels.msg.enterAnNtfyServerUrl');
   if (controlChars.test(trimmed) || /\s/.test(trimmed)) {
-    return 'Server URL cannot contain whitespace or control characters.';
+    return t('notificationChannels.msg.serverUrlCannotContainWhitespaceOr');
   }
   if (trimmed.length > ntfyServerCharLimit) {
-    return `Server URL must be ${ntfyServerCharLimit} characters or fewer.`;
+    return t('notificationChannels.ntfy.serverTooLong', { limit: ntfyServerCharLimit });
   }
   // Authority must be non-empty without userinfo (@), backslash, query (?), or fragment (#), and no empty trailing port (:).
   const match = /^https?:\/\/([^/?#\\@]+)(?:\/[^?#\\]*)?$/i.exec(trimmed);
@@ -272,18 +273,18 @@ export function validateNtfyServer(raw: string): string | undefined {
 
 export function validateNtfyTopic(raw: string): string | undefined {
   const trimmed = raw.trim();
-  if (!trimmed) return 'Enter an ntfy topic.';
+  if (!trimmed) return t('notificationChannels.msg.enterAnNtfyTopic');
   if (!ntfyTopicPattern.test(trimmed)) {
-    return 'Use 1 to 64 letters, digits, underscores, or hyphens.';
+    return t('notificationChannels.msg.use1To64LettersDigits');
   }
   return undefined;
 }
 
 export function validateTelegramChatId(raw: string): string | undefined {
   const trimmed = raw.trim();
-  if (!trimmed) return 'Enter a Telegram chat ID.';
+  if (!trimmed) return t('notificationChannels.msg.enterATelegramChatId');
   if (!telegramChatIdPattern.test(trimmed)) {
-    return 'Use a numeric chat ID (optional leading -) or @channelname (up to 64 characters).';
+    return t('notificationChannels.msg.useANumericChatIdOptional');
   }
   return undefined;
 }
@@ -316,7 +317,7 @@ function isValidIPv6(value: string): boolean {
 
 export function validateEmailHost(raw: string): string | undefined {
   const trimmed = raw.trim();
-  if (!trimmed) return 'Enter an SMTP host.';
+  if (!trimmed) return t('notificationChannels.msg.enterAnSmtpHost');
   if (controlOrFormatChars.test(trimmed) || /\s/.test(trimmed)) {
     return 'SMTP host cannot contain whitespace, control, or format characters.';
   }
@@ -329,16 +330,16 @@ export function validateEmailHost(raw: string): string | undefined {
   if (dnsHostnamePattern.test(trimmed) && !/^\d+$/.test(lastLabel)) {
     return undefined;
   }
-  return 'Enter a host name or IP address, with no scheme, port, or path.';
+  return t('notificationChannels.msg.enterAHostNameOrIp');
 }
 
 export function validateEmailPort(raw: string): string | undefined {
   const trimmed = raw.trim();
-  if (!trimmed) return 'Enter an SMTP port.';
-  if (!/^\d+$/.test(trimmed)) return 'Port must be a whole number from 1 to 65535.';
+  if (!trimmed) return t('notificationChannels.msg.enterAnSmtpPort');
+  if (!/^\d+$/.test(trimmed)) return t('notificationChannels.msg.portMustBeAWholeNumber');
   const port = Number(trimmed);
   if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
-    return 'Port must be a whole number from 1 to 65535.';
+    return t('notificationChannels.msg.portMustBeAWholeNumber');
   }
   return undefined;
 }
@@ -491,10 +492,10 @@ function parseDisplayPhrase(raw: string): string | undefined {
 
 function validateDisplayName(decoded: string): string | undefined {
   if (controlOrFormatChars.test(decoded)) {
-    return 'Control or format characters are not allowed.';
+    return t('notificationChannels.msg.controlOrFormatCharactersAreNot');
   }
   if (utf8ByteLength(decoded) > emailDisplayNameByteLimit) {
-    return `Display name must be ${emailDisplayNameByteLimit} bytes or fewer.`;
+    return t('notificationChannels.email.displayNameTooLong', { limit: emailDisplayNameByteLimit });
   }
   return undefined;
 }
@@ -503,17 +504,17 @@ function validateDisplayName(decoded: string): string | undefined {
 // suitable for SMTP MAIL FROM / RCPT TO (no quoted local part, no control/format chars, exactly one '@').
 export function parseEmailAddress(raw: string): { address: string } | { error: string } {
   const trimmed = raw.trim();
-  if (!trimmed) return { error: 'Enter an e-mail address.' };
+  if (!trimmed) return { error: t('notificationChannels.msg.enterAnEMailAddress') };
   if (controlOrFormatChars.test(trimmed)) {
-    return { error: 'Control or format characters are not allowed.' };
+    return { error: t('notificationChannels.msg.controlOrFormatCharactersAreNot') };
   }
   if (trimmed.length < 3 || trimmed.length > emailAddressCharLimit) {
-    return { error: `E-mail address must be 3 to ${emailAddressCharLimit} characters.` };
+    return { error: t('notificationChannels.email.addressLength', { limit: emailAddressCharLimit }) };
   }
 
   const stripped = stripRfc5322Comments(trimmed);
   if (stripped === undefined) {
-    return { error: 'Enter one e-mail address, such as Andaru <alerts@example.com>.' };
+    return { error: t('notificationChannels.msg.enterOneEMailAddressSuch') };
   }
   const uncommented = stripped.text;
 
@@ -521,23 +522,23 @@ export function parseEmailAddress(raw: string): { address: string } | { error: s
   if (uncommented.endsWith('>')) {
     const lt = uncommented.lastIndexOf('<');
     if (lt < 0) {
-      return { error: 'Enter one e-mail address, such as Andaru <alerts@example.com>.' };
+      return { error: t('notificationChannels.msg.enterOneEMailAddressSuch') };
     }
     const displayName = uncommented.slice(0, lt).trim();
     if (displayName) {
       const parsed = parseDisplayPhrase(displayName);
       if (parsed === undefined) {
-        return { error: 'Quote display names containing special characters, or use a plain address.' };
+        return { error: t('notificationChannels.msg.quoteDisplayNamesContainingSpecialCharacters') };
       }
       const nameErr = validateDisplayName(parsed);
       if (nameErr) return { error: nameErr };
     }
     addr = uncommented.slice(lt + 1, -1);
   } else if (uncommented.includes('<') || uncommented.includes('>')) {
-    return { error: 'Enter one e-mail address, such as Andaru <alerts@example.com>.' };
+    return { error: t('notificationChannels.msg.enterOneEMailAddressSuch') };
   } else if (stripped.comments.length > 0) {
     if (stripped.comments.some((c) => !c.afterText)) {
-      return { error: 'Enter one e-mail address, such as Andaru <alerts@example.com>.' };
+      return { error: t('notificationChannels.msg.enterOneEMailAddressSuch') };
     }
     const nameErr = validateDisplayName(decodeRfc2047Words(stripped.comments[0].text));
     if (nameErr) return { error: nameErr };
@@ -559,27 +560,28 @@ export function parseEmailAddress(raw: string): { address: string } | { error: s
     || domain.endsWith('.')
     || domain.includes('..')
   ) {
-    return { error: 'Enter one e-mail address without a quoted local part, such as ops@example.com.' };
+    return { error: t('notificationChannels.msg.enterOneEMailAddressWithout') };
   }
   return { address: addr.toLowerCase() };
 }
 
 const normalizeEmailRecipients = (raw: string[]) => raw.map((item) => item.trim()).filter(Boolean);
 
+// secret names one secret's messages: notificationChannels.secret.<secret>.enter, .control and .tooLong, whole
+// sentences, so each language words them its own way.
 function validateSecretValue(
   raw: string,
-  articleLabel: string,
-  fieldLabel: string,
+  secret: string,
   required: boolean,
   preserveWhitespace = false,
 ): string | undefined {
   const value = preserveWhitespace ? raw : raw.trim();
-  if (!value) return required ? `Enter ${articleLabel}.` : undefined;
+  if (!value) return required ? t(`notificationChannels.secret.${secret}.enter`) : undefined;
   if (controlChars.test(value)) {
-    return `${fieldLabel} cannot contain control characters or line breaks.`;
+    return t(`notificationChannels.secret.${secret}.control`);
   }
   if (utf8ByteLength(value) > secretByteLimit) {
-    return `${fieldLabel} must be ${secretByteLimit} bytes or fewer.`;
+    return t(`notificationChannels.secret.${secret}.tooLong`, { limit: secretByteLimit });
   }
   return undefined;
 }
@@ -601,31 +603,31 @@ export function validateChannelDraft(
   const errors = new Map<string, string>();
   const name = draft.name.trim();
   if (!name) {
-    errors.set('name', 'Enter a channel name.');
+    errors.set('name', t('notificationChannels.msg.enterAChannelName'));
   } else if (controlOrFormatChars.test(name)) {
-    errors.set('name', 'Control or format characters are not allowed.');
+    errors.set('name', t('notificationChannels.msg.controlOrFormatCharactersAreNot'));
   } else if (name.length > 128) {
-    errors.set('name', 'Channel name must be 128 characters or fewer.');
+    errors.set('name', t('notificationChannels.msg.channelNameMustBe128Characters'));
   } else {
     for (const existing of existingNames) {
       if (existing === name && existing !== saved?.name) {
-        errors.set('name', 'Another channel already has this name.');
+        errors.set('name', t('notificationChannels.msg.anotherChannelAlreadyHasThisName'));
         break;
       }
     }
   }
 
   if (controlChars.test(draft.description)) {
-    errors.set('description', 'Control characters are not allowed.');
+    errors.set('description', t('notificationChannels.msg.controlCharactersAreNotAllowed'));
   } else if (draft.description.trim().length > descriptionCharLimit) {
-    errors.set('description', `Description must be ${descriptionCharLimit} characters or fewer.`);
+    errors.set('description', t('notificationChannels.descriptionTooLong', { limit: descriptionCharLimit }));
   }
 
   const sources = normalizeSources(draft.sources);
   if (sources.length > 64) {
-    errors.set('sources', 'At most 64 sources can be selected.');
+    errors.set('sources', t('notificationChannels.msg.atMost64SourcesCanBe'));
   } else if (sources.some((s) => s.length > 64 || controlOrFormatChars.test(s))) {
-    errors.set('sources', 'Each source must be 1 to 64 characters without control or format characters.');
+    errors.set('sources', t('notificationChannels.msg.eachSourceMustBe1To'));
   }
 
   const sameKind = saved?.kind === draft.kind;
@@ -633,7 +635,7 @@ export function validateChannelDraft(
     const urlErr = validateWebhookUrl(draft.webhookUrl, !(sameKind && saved?.webhook?.url));
     if (urlErr) errors.set('webhookUrl', urlErr);
     if (!draft.removeWebhookAuth) {
-      const authErr = validateSecretValue(draft.webhookAuth, 'an authorization header', 'Authorization header', false);
+      const authErr = validateSecretValue(draft.webhookAuth, 'authorization', false);
       if (authErr) errors.set('webhookAuth', authErr);
     }
   } else if (draft.kind === 'ntfy') {
@@ -642,16 +644,16 @@ export function validateChannelDraft(
     const topicErr = validateNtfyTopic(draft.ntfyTopic);
     if (topicErr) errors.set('ntfyTopic', topicErr);
     if (!draft.removeNtfyToken) {
-      const tokErr = validateSecretValue(draft.ntfyToken, 'an access token', 'Access token', false);
+      const tokErr = validateSecretValue(draft.ntfyToken, 'accessToken', false);
       if (tokErr) errors.set('ntfyToken', tokErr);
     }
   } else if (draft.kind === 'pushover') {
-    const tokErr = validateSecretValue(draft.pushoverToken, 'an application token', 'Application token', !(sameKind && saved?.pushover?.token));
+    const tokErr = validateSecretValue(draft.pushoverToken, 'appToken', !(sameKind && saved?.pushover?.token));
     if (tokErr) errors.set('pushoverToken', tokErr);
-    const userErr = validateSecretValue(draft.pushoverUser, 'a user key', 'User key', !(sameKind && saved?.pushover?.user));
+    const userErr = validateSecretValue(draft.pushoverUser, 'userKey', !(sameKind && saved?.pushover?.user));
     if (userErr) errors.set('pushoverUser', userErr);
   } else if (draft.kind === 'telegram') {
-    const tokErr = validateSecretValue(draft.telegramToken, 'a bot token', 'Bot token', !(sameKind && saved?.telegram?.token));
+    const tokErr = validateSecretValue(draft.telegramToken, 'botToken', !(sameKind && saved?.telegram?.token));
     if (tokErr) errors.set('telegramToken', tokErr);
     const chatErr = validateTelegramChatId(draft.telegramChatId);
     if (chatErr) errors.set('telegramChatId', chatErr);
@@ -663,9 +665,9 @@ export function validateChannelDraft(
 
     const username = draft.emailUsername;
     if (username && controlOrFormatChars.test(username)) {
-      errors.set('emailUsername', 'Control or format characters are not allowed.');
+      errors.set('emailUsername', t('notificationChannels.msg.controlOrFormatCharactersAreNot'));
     } else if (username.length > emailUsernameCharLimit) {
-      errors.set('emailUsername', `Username must be ${emailUsernameCharLimit} characters or fewer.`);
+      errors.set('emailUsername', t('notificationChannels.email.usernameTooLong', { limit: emailUsernameCharLimit }));
     }
 
     const existingPassword = sameKind ? saved?.email?.password : undefined;
@@ -674,14 +676,14 @@ export function validateChannelDraft(
     const willSendPassword = hasNewPassword || keepsExistingPassword;
 
     if (!draft.removeEmailPassword) {
-      const pwErr = validateSecretValue(draft.emailPassword, 'a password', 'Password', false, true);
+      const pwErr = validateSecretValue(draft.emailPassword, 'password', false, true);
       if (pwErr) errors.set('emailPassword', pwErr);
     }
 
     if (username && !willSendPassword) {
       if (draft.removeEmailPassword) {
         if (!errors.has('emailUsername')) {
-          errors.set('emailUsername', 'Clear the username, or uncheck "Remove password" to keep SMTP authentication.');
+          errors.set('emailUsername', t('notificationChannels.msg.clearTheUsernameOrUncheckRemove'));
         }
       } else if (!errors.has('emailPassword')) {
         errors.set('emailPassword', 'A username requires a password.');
@@ -690,7 +692,7 @@ export function validateChannelDraft(
       errors.set(
         'emailUsername',
         keepsExistingPassword && !hasNewPassword
-          ? 'Enter a username, or check "Remove password" to disable SMTP authentication.'
+          ? t('notificationChannels.msg.enterAUsernameOrCheckRemove')
           : 'A password requires a username.',
       );
     }
@@ -702,9 +704,9 @@ export function validateChannelDraft(
 
     const recipients = normalizeEmailRecipients(draft.emailTo);
     if (recipients.length === 0) {
-      errors.set('emailTo', 'Enter at least one recipient e-mail address.');
+      errors.set('emailTo', t('notificationChannels.msg.enterAtLeastOneRecipientE'));
     } else if (recipients.length > emailMaxRecipients) {
-      errors.set('emailTo', `At most ${emailMaxRecipients} recipients can be configured.`);
+      errors.set('emailTo', t('notificationChannels.email.tooManyRecipients', { limit: emailMaxRecipients }));
     } else {
       const seen = new Set<string>();
       for (const recipient of recipients) {
@@ -714,7 +716,7 @@ export function validateChannelDraft(
           break;
         }
         if (seen.has(parsed.address)) {
-          errors.set('emailTo', 'Each recipient address must be unique.');
+          errors.set('emailTo', t('notificationChannels.msg.eachRecipientAddressMustBeUnique'));
           break;
         }
         seen.add(parsed.address);

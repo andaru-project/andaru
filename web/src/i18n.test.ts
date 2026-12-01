@@ -42,7 +42,7 @@ it('has every key the moved files use', () => {
   // readdirSync, not globSync: CI runs Node 20.
   const guarded = (readdirSync(resolve(web, 'src'), { recursive: true }) as string[])
     .map((file) => `src/${file}`)
-    .filter((file) => /\.tsx?$/.test(file) && !file.includes('.test.') && !file.startsWith('src/test/') && !untranslated.includes(file));
+    .filter((file) => /\.tsx?$/.test(file) && !file.includes('.test.') && !file.startsWith('src/test/') && !(untranslated as string[]).includes(file));
   expect(guarded).toContain('src/Shell.tsx');
   for (const file of guarded) {
     for (const [, , key] of readFileSync(resolve(web, file), 'utf8').replace(/^\s*\/\/.*$/gm, '').matchAll(/\bt\((['"])([^'"]+)\1/g)) {
