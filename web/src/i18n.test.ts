@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { engineText, pickLocale, t } from './i18n';
+import en from './locales/en.json';
 
 describe('t', () => {
   it('fills placeholders and picks plural forms', () => {
@@ -30,6 +31,15 @@ describe('t', () => {
     t('shell.notifications.count', { severity: 'warning' });
     // @ts-expect-error a plural form by its own key
     t('shell.notifications.count.one', { count: 1, severity: 'warning' });
+    // @ts-expect-error a count that is not a number
+    t('shell.notifications.count', { count: '1', severity: 'warning' });
+    const wide: string = 'common.save';
+    // @ts-expect-error a key the compiler cannot see
+    t(wide);
+    const c = Math.random() > 1;
+    // @ts-expect-error a union of keys, one with placeholders, without arguments
+    t(c ? 'common.save' : 'frame.timeZone.preview');
+    expect(t('interfaces.lldp.capability.other')).toBe('Other'); // a lone .other is no plural family
     expect(t('common.save', {})).toBe(t('common.save'));
   });
 });
@@ -51,7 +61,7 @@ describe('pickLocale', () => {
 
 describe('engineText', () => {
   it('shows a keyed engine message from the catalog, and its English otherwise', () => {
-    expect(engineText({ message: 'English', key: 'openvpn.notRunning' })).toBe(t('engine.openvpn.notRunning'));
+    expect(engineText({ message: 'English', key: 'openvpn.notRunning' })).toBe(en['engine.openvpn.notRunning']);
     expect(engineText({ message: 'From a newer engine', key: 'no.such.key' })).toBe('From a newer engine');
     expect(engineText({ message: 'Unkeyed' })).toBe('Unkeyed');
   });

@@ -14,13 +14,13 @@ it('has catalogArgs.ts as scripts/catalog-types.mjs writes it', () => {
 });
 
 // literals are the strings a source file writes, and as patterns its templates that start as a key does (area.…), each
-// ${…} matching anything; a template such as `${name}.one` would match every key.
+// ${…} matching within one dotted segment; a template such as `${name}.one` would match every key.
 function literals(file: string, strings: Set<string>, patterns: RegExp[]) {
   const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const visit = (node: ts.Node) => {
     if (ts.isStringLiteralLike(node)) strings.add(node.text);
     else if (ts.isTemplateExpression(node) && /^[a-z][A-Za-z0-9]*\./.test(node.head.text)) {
-      patterns.push(new RegExp(`^${[node.head.text, ...node.templateSpans.map((span) => span.literal.text)].map(escape).join('.*')}$`));
+      patterns.push(new RegExp(`^${[node.head.text, ...node.templateSpans.map((span) => span.literal.text)].map(escape).join('[^.]*')}$`));
     }
     ts.forEachChild(node, visit);
   };
@@ -35,9 +35,13 @@ it('has no key the web UI does not use', () => {
   const patterns: RegExp[] = [];
   // readdirSync, not globSync: CI runs Node 20. catalogArgs.ts names every key, so it proves no use.
   for (const file of readdirSync(import.meta.dirname, { recursive: true }) as string[]) {
-    if (/\.tsx?$/.test(file) && file !== 'catalogArgs.ts') literals(resolve(import.meta.dirname, file), strings, patterns);
+    // Tests and their helpers prove no use: a key only a test names is still dead on the page.
+    if (/\.tsx?$/.test(file) && file !== 'catalogArgs.ts' && !/\.test\.tsx?$/.test(file) && !file.startsWith('test/')) literals(resolve(import.meta.dirname, file), strings, patterns);
   }
   const used = (key: string) => strings.has(key) || patterns.some((pattern) => pattern.test(key));
-  const unused = Object.keys(en).filter((key) => !key.startsWith('engine.') && !used(key) && !used(key.replace(/\.(zero|one|two|few|many|other)$/, '')));
+  const plural = /\.(zero|one|two|few|many|other)$/;
+  // A family has both forms en always has; a lone x.other (a label "Other") is a key of its own.
+  const family = (key: string) => plural.test(key) && Object.hasOwn(en, key.replace(plural, '.one')) && Object.hasOwn(en, key.replace(plural, '.other'));
+  const unused = Object.keys(en).filter((key) => !key.startsWith('engine.') && !used(key) && !(family(key) && used(key.replace(plural, ''))));
   expect(unused).toEqual([]);
 });

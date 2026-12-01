@@ -80,11 +80,13 @@ export function localized<T extends EngineMessage>(m: T): T {
 /** CatalogKey is a key of en.json, or the base of a plural family such as x for x.one and x.other. */
 type CatalogKey = keyof CatalogArgs;
 
-// A key whose text has no placeholder takes no arguments. A union of keys, as a ternary builds, takes the arguments of
-// any one of them: requiring every one's (an intersection) made the type check four times slower.
-type Args<K extends CatalogKey> = K extends CatalogKey
-  ? [keyof CatalogArgs[K]] extends [never] ? [args?: Record<string, never>] : [args: CatalogArgs[K]]
-  : never;
+// HasArgs is true when K, or any key of a union K, has placeholders.
+type HasArgs<K extends CatalogKey> = K extends CatalogKey ? ([keyof CatalogArgs[K]] extends [never] ? never : true) : never;
+
+// A key whose text has no placeholder takes no arguments. A union of keys, as a ternary builds, must be given arguments
+// when any of them has placeholders, and is checked against any one key's: requiring every one's (an intersection) made
+// the type check four times slower.
+type Args<K extends CatalogKey> = [HasArgs<K>] extends [never] ? [args?: Record<string, never>] : [args: CatalogArgs[K]];
 
 /**
  * t is the text of key in the chosen locale, its {name} placeholders filled from args. With a numeric count, it takes

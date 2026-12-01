@@ -59,12 +59,14 @@ English.
   and a test refuses `eslint-disable` comments for the rule. Text without a lowercase letter (codes such as PPP) and
   an explicit list of product names pass.
 - **Typed keys:** `t()` takes only a key of `en.json`, or the base of a plural family (`x` for `x.one` and
-  `x.other`), with exactly the arguments its text names, and `count: number` for a family. The types come from
+  `x.other`), with exactly the arguments its text names, and `count: number` for a family. A union of keys, as a
+  ternary builds, must be given arguments when any of them has placeholders, and is checked against any one key's. The types come from
   `web/src/catalogArgs.ts`, which `web/scripts/catalog-types.mjs` (`npm run catalog:types`) writes from `en.json`; a
-  test regenerates it in memory and fails when the checked-in file is stale. A key built at runtime is a template
+  test regenerates it in memory and fails when the checked-in file is stale, and `npm run typecheck` and `npm run build`
+  regenerate it first. A key built at runtime is a template
   whose varying part has a union type, so the compiler still checks every key it can build; `engineText` resolves the
   engine's keys through an untyped lookup.
-- **Unused keys:** a test fails on an `en.json` entry no code uses: one whose text is no string in `web/src`, matches
+- **Unused keys:** a test fails on an `en.json` entry no code uses: one whose key is no string in `web/src` outside tests, matches
   no template there that starts as a key does (each `${…}` matching anything), and is no plural form of a used base.
   `engine.*` keys are the engine's, which `internal/catalogcheck` guards.
 - **Tests:** tests keep asserting English text, which `en.json` provides, so they still read as the page does.
@@ -75,7 +77,7 @@ These include field errors, preview findings, refusals and lifecycle errors. The
 `ADDON_IMAGE_NOT_STAGED`), or a `path` for field errors, but their meaning is in the English `message`.
 
 - **The shape:** each message gains `key`, its name in the catalog, and `params`, the values it names. The UI renders it
-  as `t("engine." + key, params)`. The `key` is separate from the error `code`: a code is part of the API contract that
+  with `engineText({ key, params, message })`, which looks up `engine.<key>`. The `key` is separate from the error `code`: a code is part of the API contract that
   clients branch on (`NOT_FOUND`), and one code carries many messages ("The instance does not exist.", "The client is
   not connected."), so each message gets its own key while the code stays as it is. Field errors and findings carry
   `key` and `params` the same way.

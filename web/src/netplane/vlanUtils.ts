@@ -308,10 +308,10 @@ export function describeFinding(
     const ssids = (vlan0?.ssids ?? []).filter((s) => s.device_id === sDevId && !s.reachable);
     const cls = (state?.clients ?? []).filter((c) => c.attached_device_id === sDevId && c.vlan === v0);
     if (ports.length > 0) {
-      affected.push(t('netplane.vlans.finding.affected.accessPorts', { device: sName, ports: ports.map((p) => p.link).join(', ') }));
+      affected.push(t('netplane.vlans.finding.affected.accessPorts', { device: sName, count: ports.length, ports: ports.map((p) => p.link).join(', ') }));
     }
     if (ssids.length > 0) {
-      affected.push(t('netplane.vlans.finding.affected.ssids', { device: sName, ssids: ssids.map((s) => `"${s.name}"`).join(', ') }));
+      affected.push(t('netplane.vlans.finding.affected.ssids', { device: sName, count: ssids.length, ssids: ssids.map((s) => `"${s.name}"`).join(', ') }));
     }
     if (cls.length > 0) {
       const names = cls.slice(0, 4).map((c) => c.hostname || c.mac).join(', ');
