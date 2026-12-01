@@ -12,8 +12,10 @@ Every text a person reads is translatable ([design](docs/superpowers/specs/2026-
   refuses `eslint-disable` comments for the rule.
 - **Add-ons:** manifest texts are `{"i18n": "key"}` and script messages are `messages.*` keys with arguments;
   `andaru-addon-lint` refuses English.
-- **Engine messages:** an error, field error or finding carries its English `message` and a catalog `key` with
-  `params` (`writeKeyedError`, `invalidKeyedField`, `FieldError{Key: …}`, `Finding{Key: …}`); the UI shows
-  `engine.<key>` from `web/src/locales/en.json`. Keys are string literals, and `internal/catalogcheck` refuses a key
-  missing from the catalog, a placeholder without its param, and a message without a key that writes its own English
-  (only English from elsewhere, such as `err.Error()`, may go unkeyed). The error `code` stays for clients to branch on.
+- **Engine messages:** a message for the user is a `*msg.Error` (`internal/msg`): a `msg.Key` constant naming
+  `engine.<key>` in `web/src/locales/en.json`, its `Params`, and a `Log` sentence in English for logs, the CLI and
+  operators ([design](docs/superpowers/specs/2026-12-01-engine-message-type-design.md)). Helpers take it
+  (`writeMessage`, `invalidMessage`, `failure`); the web UI renders the key, and the `Log` only for a key it does not
+  know. Logs are not localized. `internal/catalogcheck` refuses a constant missing from the catalog. Code not yet
+  moved still sends string keys (`writeKeyedError`, `FieldError{Key: …}`), checked as before; it moves package by
+  package.

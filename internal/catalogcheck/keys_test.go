@@ -162,6 +162,9 @@ func TestEngineKeysAreInTheCatalog(t *testing.T) {
 		if paramIndex(s.in.args, key) >= 0 {
 			continue // a forwarder's own body: its callers are checked
 		}
+		if conv, ok := key.(*ast.CallExpr); ok && calleeName(conv) == "string" && len(conv.Args) == 1 {
+			key = conv.Args[0] // string(m.Key): a msg.Error's key, checked by TestKeyConstantsAreInTheCatalog
+		}
 		if sel, ok := key.(*ast.SelectorExpr); ok && (s.call == nil || sel.Sel.Name == "Key") {
 			continue // a key carried over from a message checked where it was made
 		}

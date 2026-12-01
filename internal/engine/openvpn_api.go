@@ -20,6 +20,31 @@ import (
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of the OpenVPN API.
+const (
+	openvpnCaUnreadable                msg.Key = "openvpn.caUnreadable"
+	openvpnCertificateKeyUnresolved    msg.Key = "openvpn.certificateKeyUnresolved"
+	openvpnCertificateNotClient        msg.Key = "openvpn.certificateNotClient"
+	openvpnCertificateUnknown          msg.Key = "openvpn.certificateUnknown"
+	openvpnCertificateWrongCA          msg.Key = "openvpn.certificateWrongCA"
+	openvpnClientNotConnected          msg.Key = "openvpn.clientNotConnected"
+	openvpnDisconnectFailed            msg.Key = "openvpn.disconnectFailed"
+	openvpnDisconnectNotServer         msg.Key = "openvpn.disconnectNotServer"
+	openvpnInstanceNotFound            msg.Key = "openvpn.instanceNotFound"
+	openvpnInstanceOrClientNotFound    msg.Key = "openvpn.instanceOrClientNotFound"
+	openvpnNotRunning                  msg.Key = "openvpn.notRunning"
+	openvpnPrivateKeyForbidden         msg.Key = "openvpn.privateKeyForbidden"
+	openvpnPrivateKeyNeedsCert         msg.Key = "openvpn.privateKeyNeedsCert"
+	openvpnProfileNotServer            msg.Key = "openvpn.profileNotServer"
+	openvpnRemoteHostInvalid           msg.Key = "openvpn.remoteHostInvalid"
+	openvpnServerCertificateUnreadable msg.Key = "openvpn.serverCertificateUnreadable"
+	openvpnServerNameUnsupported       msg.Key = "openvpn.serverNameUnsupported"
+	openvpnStatusUnavailable           msg.Key = "openvpn.statusUnavailable"
+	openvpnTlsCryptKeyUnreadable       msg.Key = "openvpn.tlsCryptKeyUnreadable"
+	openvpnTlsCryptKeyUnresolved       msg.Key = "openvpn.tlsCryptKeyUnresolved"
 )
 
 const (
@@ -45,7 +70,7 @@ func (a *openvpnAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return true
 		}
 		w.Header().Set("Allow", strings.Join(methods, ", "))
-		writeKeyedError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "common.methodNotAllowed", "Method not allowed.", nil)
+		writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed, "Method not allowed."))
 		return false
 	}
 	if r.URL.Path == openvpnStatusPath {
@@ -65,7 +90,7 @@ func (a *openvpnAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			a.kick(w, r, parts[0], parts[2])
 		}
 	default:
-		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
 	}
 }
 
@@ -93,7 +118,7 @@ func (a *openvpnAPI) statusView(w http.ResponseWriter, r *http.Request) {
 	runtime, err := a.runtime(r.Context())
 	if err != nil {
 		slog.ErrorContext(r.Context(), "OpenVPN status unavailable", "error", err)
-		writeKeyedError(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", "openvpn.statusUnavailable", "The OpenVPN status is unavailable; inspect the engine journal.", nil)
+		writeMessage(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", msg.New(openvpnStatusUnavailable, "The OpenVPN status is unavailable; inspect the engine journal."))
 		return
 	}
 	items := []openvpnStatus{}
@@ -121,38 +146,38 @@ func (a *openvpnAPI) kick(w http.ResponseWriter, r *http.Request, id, cid string
 	}
 	i := slices.IndexFunc(instances, func(o config.OpenVPNInstance) bool { return o.ID == id })
 	if i < 0 || !generation.ValidOpenVPNClientID(cid) {
-		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "openvpn.instanceOrClientNotFound", "The instance or client does not exist.", nil)
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(openvpnInstanceOrClientNotFound, "The instance or client does not exist."))
 		return
 	}
 	o := instances[i]
 	if o.Role != "server" {
-		writeKeyedError(w, r, http.StatusConflict, "OPENVPN_NOT_SERVER", "openvpn.disconnectNotServer", "Only a server has clients to disconnect.", nil)
+		writeMessage(w, r, http.StatusConflict, "OPENVPN_NOT_SERVER", msg.New(openvpnDisconnectNotServer, "Only a server has clients to disconnect."))
 		return
 	}
 	runtime, err := a.runtime(r.Context())
 	if err != nil {
 		slog.ErrorContext(r.Context(), "OpenVPN status unavailable", "error", err)
-		writeKeyedError(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", "openvpn.statusUnavailable", "The OpenVPN status is unavailable; inspect the engine journal.", nil)
+		writeMessage(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", msg.New(openvpnStatusUnavailable, "The OpenVPN status is unavailable; inspect the engine journal."))
 		return
 	}
 	j := slices.IndexFunc(runtime.Instances, func(s generation.OpenVPNInstanceStatus) bool { return s.ID == o.ID })
 	if j < 0 || runtime.Instances[j].ActiveState != "active" {
-		writeKeyedError(w, r, http.StatusConflict, "OPENVPN_NOT_RUNNING", "openvpn.notRunning", "The instance is not running; apply it first.", nil)
+		writeMessage(w, r, http.StatusConflict, "OPENVPN_NOT_RUNNING", msg.New(openvpnNotRunning, "The instance is not running; apply it first."))
 		return
 	}
 	if !slices.ContainsFunc(runtime.Instances[j].Clients, func(c generation.OpenVPNClient) bool { return c.ID == cid }) {
-		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "openvpn.clientNotConnected", "The client is not connected.", nil)
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(openvpnClientNotConnected, "The client is not connected."))
 		return
 	}
 	actor, ok := actorFromRequest(r)
 	if !ok {
-		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "common.actorRequired", "A verified actor is required.", nil)
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired, "A verified actor is required."))
 		return
 	}
 	// The intent is durable before OpenVPN is told; an action audit storage cannot record does not happen.
 	finish, err := beginAudit(r.Context(), a.audits, actor, audit.ActionOpenVPNDisconnected, id)
 	if err != nil {
-		writeKeyedError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "common.auditUnavailable", "Security audit storage is unavailable.", nil)
+		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(msg.AuditUnavailable, "Security audit storage is unavailable."))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), openvpnWait)
@@ -160,7 +185,7 @@ func (a *openvpnAPI) kick(w http.ResponseWriter, r *http.Request, id, cid string
 	if err = a.disconnect(ctx, runtime.Instances[j].Ifname, cid); err != nil {
 		finish(audit.ResultFailure)
 		slog.ErrorContext(r.Context(), "OpenVPN disconnect failed", "instance", id, "client", cid, "error", err)
-		writeKeyedError(w, r, http.StatusBadGateway, "OPENVPN_CONTROL_FAILED", "openvpn.disconnectFailed", "OpenVPN could not disconnect the client; inspect the journal.", nil)
+		writeMessage(w, r, http.StatusBadGateway, "OPENVPN_CONTROL_FAILED", msg.New(openvpnDisconnectFailed, "OpenVPN could not disconnect the client; inspect the journal."))
 		return
 	}
 	finish(audit.ResultSuccess)
@@ -179,20 +204,20 @@ func (a *openvpnAPI) profile(w http.ResponseWriter, r *http.Request, id string) 
 		return
 	}
 	if !validProfileHost(req.RemoteHost) {
-		invalidKeyedField("/remoteHost", "openvpn.remoteHostInvalid", "Expected the host name or address clients reach the server at.", nil).write(w, r)
+		invalidMessage("/remoteHost", msg.New(openvpnRemoteHostInvalid, "Expected the host name or address clients reach the server at.")).write(w, r)
 		return
 	}
 	if req.IncludePrivateKey && req.CertID == "" {
-		invalidKeyedField("/includePrivateKey", "openvpn.privateKeyNeedsCert", "A private key goes with a certificate; name one in certId.", nil).write(w, r)
+		invalidMessage("/includePrivateKey", msg.New(openvpnPrivateKeyNeedsCert, "A private key goes with a certificate; name one in certId.")).write(w, r)
 		return
 	}
 	actor, ok := actorFromRequest(r)
 	if !ok {
-		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "common.actorRequired", "A verified actor is required.", nil)
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired, "A verified actor is required."))
 		return
 	}
 	if req.IncludePrivateKey && !hasCapability(actor, authz.CertificatesManage) {
-		writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "openvpn.privateKeyForbidden", "Exporting a private key needs the certificates.manage capability.", nil)
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(openvpnPrivateKeyForbidden, "Exporting a private key needs the certificates.manage capability."))
 		return
 	}
 	instances, err := a.store.OpenVPNInstances(r.Context())
@@ -202,18 +227,18 @@ func (a *openvpnAPI) profile(w http.ResponseWriter, r *http.Request, id string) 
 	}
 	i := slices.IndexFunc(instances, func(o config.OpenVPNInstance) bool { return o.ID == id })
 	if i < 0 {
-		writeKeyedError(w, r, http.StatusNotFound, "NOT_FOUND", "openvpn.instanceNotFound", "The instance does not exist.", nil)
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(openvpnInstanceNotFound, "The instance does not exist."))
 		return
 	}
 	o := instances[i]
 	if o.Role != "server" {
-		writeKeyedError(w, r, http.StatusConflict, "OPENVPN_NOT_SERVER", "openvpn.profileNotServer", "Only a server has client profiles.", nil)
+		writeMessage(w, r, http.StatusConflict, "OPENVPN_NOT_SERVER", msg.New(openvpnProfileNotServer, "Only a server has client profiles."))
 		return
 	}
 	// The intent is durable before any key is read; an export audit storage cannot record does not happen.
 	finish, err := beginAudit(r.Context(), a.audits, actor, audit.ActionOpenVPNProfileExported, id)
 	if err != nil {
-		writeKeyedError(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", "common.auditUnavailable", "Security audit storage is unavailable.", nil)
+		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(msg.AuditUnavailable, "Security audit storage is unavailable."))
 		return
 	}
 	body, failure := a.render(r.Context(), o, req.CertID, req.IncludePrivateKey, req.RemoteHost)
@@ -237,7 +262,7 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 	}
 	ca, err := a.store.PKIObject(ctx, "pki.cas", o.CAID)
 	if err != nil {
-		return "", &apiFailure{status: http.StatusServiceUnavailable, code: "STORE_UNAVAILABLE", key: "openvpn.caUnreadable", message: "The instance's CA cannot be read."}
+		return "", failure(http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(openvpnCaUnreadable, "The instance's CA cannot be read."))
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "client\ndev tun\nproto %s\nremote %s %d\nresolv-retry infinite\nnobind\npersist-tun\nremote-cert-tls server\ndata-ciphers %s\nverb 3\n",
@@ -246,29 +271,29 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 	// Any server certificate of the CA would pass remote-cert-tls alone: the client also checks the name.
 	server, err := a.store.PKIObject(ctx, "pki.certificates", o.CertID)
 	if err != nil {
-		return "", &apiFailure{status: http.StatusServiceUnavailable, code: "STORE_UNAVAILABLE", key: "openvpn.serverCertificateUnreadable", message: "The server's certificate cannot be read."}
+		return "", failure(http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(openvpnServerCertificateUnreadable, "The server's certificate cannot be read."))
 	}
 	// A certificate without a common name (SAN only) cannot be pinned by name; remote-cert-tls still applies.
 	switch cn := certificateCN(server.CertPEM); {
 	case profileCN.MatchString(cn):
 		fmt.Fprintf(&b, "verify-x509-name %q name\n", cn)
 	case cn != "":
-		return "", &apiFailure{status: http.StatusConflict, code: "SERVER_NAME_UNSUPPORTED", key: "openvpn.serverNameUnsupported", message: "The server certificate's common name has characters other than printable ASCII, which a profile cannot pin."}
+		return "", failure(http.StatusConflict, "SERVER_NAME_UNSUPPORTED", msg.New(openvpnServerNameUnsupported, "The server certificate's common name has characters other than printable ASCII, which a profile cannot pin."))
 	}
 	if certID != "" {
 		cert, err := a.store.PKIObject(ctx, "pki.certificates", certID)
 		switch {
 		case err != nil:
-			return "", invalidKeyedField("/certId", "openvpn.certificateUnknown", "Expected a certificate of this configuration.", nil)
+			return "", invalidMessage("/certId", msg.New(openvpnCertificateUnknown, "Expected a certificate of this configuration."))
 		case cert.CAID != o.CAID:
-			return "", invalidKeyedField("/certId", "openvpn.certificateWrongCA", "Expected a certificate signed by the instance's CA.", nil)
+			return "", invalidMessage("/certId", msg.New(openvpnCertificateWrongCA, "Expected a certificate signed by the instance's CA."))
 		case !config.CertificateAllows(cert.CertPEM, x509.ExtKeyUsageClientAuth):
-			return "", invalidKeyedField("/certId", "openvpn.certificateNotClient", "Expected a certificate for client authentication.", nil)
+			return "", invalidMessage("/certId", msg.New(openvpnCertificateNotClient, "Expected a certificate for client authentication."))
 		}
 		b.WriteString(inline("cert", strings.TrimRight(cert.CertPEM, "\n")+"\n"+cert.ChainPEM))
 		if withKey {
 			if cert.Unresolved || cert.Key == "" {
-				return "", &apiFailure{status: http.StatusConflict, code: "CERTIFICATE_KEY_UNAVAILABLE", key: "openvpn.certificateKeyUnresolved", message: "The certificate's private key is unresolved; set it first."}
+				return "", failure(http.StatusConflict, "CERTIFICATE_KEY_UNAVAILABLE", msg.New(openvpnCertificateKeyUnresolved, "The certificate's private key is unresolved; set it first."))
 			}
 			b.WriteString(inline("key", cert.Key))
 		} else {
@@ -278,10 +303,10 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 	if o.TLSCryptKeyID != "" {
 		key, err := a.store.PKIObject(ctx, "pki.tlsCryptKeys", o.TLSCryptKeyID)
 		if err != nil {
-			return "", &apiFailure{status: http.StatusServiceUnavailable, code: "STORE_UNAVAILABLE", key: "openvpn.tlsCryptKeyUnreadable", message: "The instance's tls-crypt key cannot be read."}
+			return "", failure(http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(openvpnTlsCryptKeyUnreadable, "The instance's tls-crypt key cannot be read."))
 		}
 		if key.Unresolved || key.Key == "" {
-			return "", &apiFailure{status: http.StatusConflict, code: "CERTIFICATE_KEY_UNAVAILABLE", key: "openvpn.tlsCryptKeyUnresolved", message: "The tls-crypt key is unresolved; set it first."}
+			return "", failure(http.StatusConflict, "CERTIFICATE_KEY_UNAVAILABLE", msg.New(openvpnTlsCryptKeyUnresolved, "The tls-crypt key is unresolved; set it first."))
 		}
 		b.WriteString(inline("tls-crypt", key.Key))
 	}
