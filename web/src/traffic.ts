@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import type { Traffic, TrafficSample } from './types';
 
 export const hourMilliseconds = 3_600_000;
@@ -110,4 +111,4 @@ export function firstShown(traffic: Traffic, zones: Map<string, string>) {
 
 // chosenLabel is the names when they fit the button, and their number when they do not.
 const longestLabel = 24;
-export const chosenLabel = (names: string[]) => (names.length === 0 ? 'None selected' : names.join(', ').length <= longestLabel ? names.join(', ') : `${names.length} selected`);
+export const chosenLabel = (names: string[]) => (names.length === 0 ? t('dashboard.traffic.noneSelected') : names.join(', ').length <= longestLabel ? names.join(', ') : t('dashboard.traffic.selected', { count: names.length }));

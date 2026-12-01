@@ -1,5 +1,6 @@
 import { useCallback, useRef, useSyncExternalStore } from 'react';
 import type { ApiClient } from './api';
+import { t } from './i18n';
 import { formatTime } from './timezone';
 import { firewallZone, type Applies, type Apply } from './types';
 
@@ -40,16 +41,17 @@ export function pendingNotice({ applies, head }: ChangeState): Notice {
 }
 
 export const stateLabels: Record<Apply['state'], string> = {
-  activating: 'Activating',
-  awaiting_confirmation: 'Awaiting confirmation',
-  confirmed: 'Confirmed',
-  rolled_back: 'Rolled back',
-  failed: 'Failed',
+  activating: t('changes.state.activating'),
+  awaiting_confirmation: t('changes.state.awaiting_confirmation'),
+  confirmed: t('changes.state.confirmed'),
+  rolled_back: t('changes.state.rolled_back'),
+  failed: t('changes.state.failed'),
 };
 
 // describe is the server's answer about one apply, as the page reports it.
 export function describe(result: Apply) {
-  return `Apply ${result.id}: ${stateLabels[result.state]}.${result.reason ? ` ${result.reason}` : ''}`;
+  const text = t('changes.applyResult', { id: result.id, state: stateLabels[result.state] });
+  return result.reason ? `${text} ${result.reason}` : text;
 }
 
 export function clock(iso: string, timeZone?: string) {
@@ -92,7 +94,7 @@ export function differences(live: Declaration, head: Declaration, changes: Array
     const after = objectAt(head, collection, id);
     if (JSON.stringify(before) === JSON.stringify(after)) continue;
     const named = (after ?? before) as { name?: unknown } | undefined;
-    const label = id === collection ? (Array.isArray(after ?? before) ? `${collection} order` : collection) : typeof named?.name === 'string' ? named.name : id;
+    const label = id === collection ? (Array.isArray(after ?? before) ? t('changes.collectionOrder', { collection }) : collection) : typeof named?.name === 'string' ? named.name : id;
     result.push({ collection, id, label, kind: before === undefined ? 'created' : after === undefined ? 'deleted' : 'changed', before, after });
   }
   return result;
@@ -158,7 +160,7 @@ function collectionItems(declaration: Declaration, path: string): Array<{ id?: u
 // referenceNames maps internal object IDs from live and saved declarations to human-readable names for diff display.
 // Head names win over live names when an object was renamed; if two distinct IDs share a name, each keeps its ID suffix.
 export function referenceNames(live: Declaration, head: Declaration): Map<string, string> {
-  const names = new Map<string, string>([[firewallZone, 'This firewall']]);
+  const names = new Map<string, string>([[firewallZone, t('common.thisFirewall')]]);
   for (const source of [live, head]) {
     for (const path of namedCollections) {
       for (const item of collectionItems(source, path)) {

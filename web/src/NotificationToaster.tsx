@@ -1,6 +1,7 @@
 import { Badge, CloseButton, Group, Text, VisuallyHidden } from '@mantine/core';
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
+import { t } from './i18n';
 import {
   clearNotificationToasts,
   diffNotifications,
@@ -38,7 +39,7 @@ function isHovered(element: HTMLElement): boolean {
 }
 
 function toastAnnouncement(toast: ToastMessage): string {
-  return [toast.severity, toast.subject, toast.detail].filter(Boolean).join(': ');
+  return [t(`notifications.severity.${toast.severity}`), toast.subject, toast.detail].filter(Boolean).join(': ');
 }
 
 export function NotificationToaster({ notifications, hostname }: NotificationToasterProps) {
@@ -167,7 +168,7 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
         {assertiveToasts.map((toast) => <div key={toast.id}>{toastAnnouncement(toast)}</div>)}
       </VisuallyHidden>
       {toasts.length > 0 && (
-        <section className="notification-toast-stack" aria-label="Live notifications">
+        <section className="notification-toast-stack" aria-label={t('notifications.toasts.label')}>
           {toasts.map((toast) => (
             <div
               key={toast.id}
@@ -198,7 +199,7 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
                     color={severityColor[toast.severity]}
                     variant={toast.severity === 'critical' ? 'filled' : 'light'}
                   >
-                    {toast.severity}
+                    {t(`notifications.severity.${toast.severity}`)}
                   </Badge>
                   {' '}
                   <Text component="span" size="sm" fw={600} className="notification-toast-subject">{toast.subject}</Text>
@@ -219,7 +220,7 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
               <CloseButton
                 size="sm"
                 className="notification-toast-close"
-                aria-label={`Close notification: ${toast.subject}`}
+                aria-label={t('notifications.toasts.close', { subject: toast.subject })}
                 onClick={() => dismissNotificationToast(toast.id)}
               />
             </div>

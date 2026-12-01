@@ -2,6 +2,7 @@ import { Alert, Button, Container, Loader, Stack, Text } from '@mantine/core';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BrowserRouter } from 'react-router';
 import { ApiClient, ApiError, apiErrorMessage } from './api';
+import { t } from './i18n';
 import { LoginScreen } from './screens/LoginScreen';
 import { SetupBootstrapScreen } from './screens/SetupBootstrapScreen';
 import { Shell } from './Shell';
@@ -50,7 +51,7 @@ export function App() {
     api.clearSession();
     setSession(null);
     setSetupRequired(false);
-    setNotice('Your session expired or was revoked. Sign in again to continue.');
+    setNotice(t('app.sessionLost'));
   }, [api]);
 
   async function login(loginName: string, password: string) {
@@ -63,7 +64,7 @@ export function App() {
   async function logout() {
     try {
       await api.logout();
-      setNotice('You signed out.');
+      setNotice(t('app.signedOut'));
     } catch (error) {
       setNotice(apiErrorMessage(error));
     } finally {
@@ -71,8 +72,8 @@ export function App() {
     }
   }
 
-  if (loading) return <Container py="xl"><Loader aria-label="Connecting to Andaru" /></Container>;
-  if (disconnected) return <Container size="sm" py="xl"><Alert color="red" role="alert" title="Cannot reach the Andaru service"><Stack><Text>The management service is disconnected. No change was sent.</Text><Button onClick={() => void connect()}>Retry connection</Button></Stack></Alert></Container>;
+  if (loading) return <Container py="xl"><Loader aria-label={t('app.connecting')} /></Container>;
+  if (disconnected) return <Container size="sm" py="xl"><Alert color="red" role="alert" title={t('app.disconnected.title')}><Stack><Text>{t('app.disconnected.text')}</Text><Button onClick={() => void connect()}>{t('app.disconnected.retry')}</Button></Stack></Alert></Container>;
   if (!session && setupRequired) {
     return (
       <SetupBootstrapScreen

@@ -1,6 +1,7 @@
 import { Alert, Badge, Button, Group, Paper, Radio, Stack, Text, Title } from '@mantine/core';
 import { useCallback, useState } from 'react';
 import { ApiClient, ApiError, reportError } from '../api';
+import { t } from '../i18n';
 import type { Session, UpgradeView } from '../types';
 import { useResource } from '../useResource';
 import { Loaded } from './Loaded';
@@ -54,29 +55,29 @@ export function UpgradeScreen({ api, session, onFinished, onSessionLost }: Upgra
   return (
     <Stack>
       <div>
-        <Title order={2}>Finish the upgrade</Title>
-        <Text c="dimmed">This Andaru reads the saved settings with the choices marked as current until someone answers. Until then, nothing can be saved or applied; the network keeps running as it was.</Text>
+        <Title order={2}>{t('page.system.upgrade')}</Title>
+        <Text c="dimmed">{t('upgrade.description')}</Text>
       </div>
-      {saved && <Alert color="green" role="status" title={`Saved as version ${saved}`}>Review and apply the saved settings to put them on the network.</Alert>}
-      {restarted && !saved && <Alert color="yellow" role="status" title="The saved settings changed">Their questions were read again; answer them anew.</Alert>}
-      {!saved && view.error && <Group><Button variant="default" onClick={() => void view.reload()}>Try again</Button></Group>}
-      {!saved && <Loaded resource={view} what="the questions">
+      {saved && <Alert color="green" role="status" title={t('upgrade.saved.title', { version: saved })}>{t('upgrade.saved.text')}</Alert>}
+      {restarted && !saved && <Alert color="yellow" role="status" title={t('upgrade.restarted.title')}>{t('upgrade.restarted.text')}</Alert>}
+      {!saved && view.error && <Group><Button variant="default" onClick={() => void view.reload()}>{t('upgrade.retry')}</Button></Group>}
+      {!saved && <Loaded resource={view} what={t('upgrade.what')}>
         {(current) => {
-          if (current.questions.length === 0) return <Text>The saved settings wait for no decision.</Text>;
+          if (current.questions.length === 0) return <Text>{t('upgrade.none')}</Text>;
           const open = current.questions.filter((question) => !question.answered);
-          const openText = open.length === 1 ? 'One question is still open.' : `${open.length} questions are still open.`;
+          const openText = t('upgrade.open', { count: open.length });
           return (
             <Stack>
               {current.questions.map((question) => (
                 <Paper key={question.id} withBorder p="md">
                   <Stack gap="xs">
-                    <Radio.Group label={question.question} description={question.objects.length > 0 ? `About: ${question.objects.join(', ')}` : undefined} value={choices[question.id] ?? ''} onChange={(choice) => setChoices((given) => ({ ...given, [question.id]: choice }))}>
+                    <Radio.Group label={question.question} description={question.objects.length > 0 ? t('upgrade.about', { objects: question.objects.join(', ') }) : undefined} value={choices[question.id] ?? ''} onChange={(choice) => setChoices((given) => ({ ...given, [question.id]: choice }))}>
                       <Stack gap="xs">
                         {question.choices.map((choice) => (
                           <Radio key={choice.id} value={choice.id} disabled={!canWrite || busy} label={
                             <Group gap="xs">
                               <span>{choice.label}</span>
-                              {choice.id === question.provisional && <Badge variant="light">Current reading</Badge>}
+                              {choice.id === question.provisional && <Badge variant="light">{t('upgrade.current')}</Badge>}
                             </Group>
                           } description={choice.description} />
                         ))}
@@ -89,10 +90,10 @@ export function UpgradeScreen({ api, session, onFinished, onSessionLost }: Upgra
               {canWrite ? (
                 <Group>
                   {/* While the questions for the latest choice load, the answers on screen may not be the ones asked. */}
-                  <Button disabled={open.length > 0 || busy || view.loading || view.error !== ''} loading={busy} onClick={() => void finish(current)}>Save the answers</Button>
+                  <Button disabled={open.length > 0 || busy || view.loading || view.error !== ''} loading={busy} onClick={() => void finish(current)}>{t('upgrade.save')}</Button>
                   {open.length > 0 && <Text size="sm" c="dimmed">{openText}</Text>}
                 </Group>
-              ) : <Text c="dimmed">Answering needs permission to change the configuration.</Text>}
+              ) : <Text c="dimmed">{t('upgrade.readOnly')}</Text>}
             </Stack>
           );
         }}

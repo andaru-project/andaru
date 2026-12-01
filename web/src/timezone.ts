@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { t } from './i18n';
 
 const storageKey = 'andaru.timezone';
 const listeners = new Set<() => void>();
@@ -145,7 +146,7 @@ export function timeZoneOptions(active = current): Array<{ value: string; label:
   const zones = [...new Set(supported.filter((zone) => zone !== 'UTC'))];
   if (active !== 'local' && active !== 'UTC' && isValidTimeZone(active) && !zones.includes(active)) zones.unshift(active);
   return [
-    { value: 'local', label: `Browser local (${local})` },
+    { value: 'local', label: t('timeZone.browserLocal', { zone: local }) },
     { value: 'UTC', label: 'UTC (+00:00)' },
     ...zones.map((zone) => ({ value: zone, label: zone })),
   ];

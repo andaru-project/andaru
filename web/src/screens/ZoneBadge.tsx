@@ -1,5 +1,6 @@
 import { Badge, Pill, VisuallyHidden, type ComboboxRenderPillInput } from '@mantine/core';
 import type { ReactNode } from 'react';
+import { t } from '../i18n';
 import { firewallZone } from '../types';
 import { zoneColor } from '../zones';
 
@@ -7,7 +8,7 @@ import { zoneColor } from '../zones';
 // the page's own text colour so it reads on any tint, and "zone" before it is for whoever hears the page and
 // not the pill's shape.
 export function ZoneBadge({ name, color }: { name: string | undefined; color?: string }) {
-  return name ? <ZonePill name={name} color={color}><VisuallyHidden>zone {name}</VisuallyHidden><span aria-hidden="true">{name}</span></ZonePill> : null;
+  return name ? <ZonePill name={name} color={color}><VisuallyHidden>{t('zones.badge', { name })}</VisuallyHidden><span aria-hidden="true">{name}</span></ZonePill> : null;
 }
 
 // ZonePill is the zone's look alone, for a list of zones to choose from, where the name says all.
@@ -25,7 +26,7 @@ export function ZoneSelectionPill({ option, value, onRemove, disabled, colors }:
     <Pill
       withRemoveButton={!disabled && !option?.disabled}
       onRemove={onRemove}
-      removeButtonProps={{ 'aria-label': `Remove ${label}` }}
+      removeButtonProps={{ 'aria-label': t('common.removeItem', { label }) }}
       style={shade ? { background: `var(--mantine-color-${shade}-light)`, boxShadow: `inset 0 0 0 1px var(--mantine-color-${shade}-outline)` } : undefined}
     >
       {label}

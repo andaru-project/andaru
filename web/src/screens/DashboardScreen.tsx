@@ -6,6 +6,7 @@ import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { useElementSize } from '@mantine/hooks';
 import { Link } from 'react-router';
 import { reportError, type ApiClient } from '../api';
+import { t } from '../i18n';
 import { arrange, columnsFor, dropAt, readAcross, withHidden, withShown } from '../dashboardLayout';
 import { zonesByInterface } from '../zones';
 import { stateColor, stateLabel, type DashboardLayout, type NotificationList, type Preferences, type Session, type SystemInfo, type UpdateStatus } from '../types';
@@ -63,8 +64,8 @@ function Widget({ id, title, to, more, unlocked, onHide, children }: { id: strin
         <Title order={3} size="h5" id={`widget-${id}`}>{title}</Title>
         <Group gap="xs" wrap="nowrap">
           {to && more && <Anchor component={Link} to={to} size="sm" aria-label={`${title}: ${more}`}>{more} <span aria-hidden="true">→</span></Anchor>}
-          {unlocked && <Button size="compact-xs" variant="default" aria-label={`Hide ${title}`} onClick={onHide}>Hide</Button>}
-          {unlocked && <ActionIcon className="widget-grip" size="xl" variant="subtle" color="gray" ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={`Move ${title}`}><Grip /></ActionIcon>}
+          {unlocked && <Button size="compact-xs" variant="default" aria-label={t('dashboard.widget.hideLabel', { title })} onClick={onHide}>{t('dashboard.widget.hide')}</Button>}
+          {unlocked && <ActionIcon className="widget-grip" size="xl" variant="subtle" color="gray" ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={t('dashboard.widget.move', { title })}><Grip /></ActionIcon>}
         </Group>
       </Group>
       {children}
@@ -75,10 +76,10 @@ function Widget({ id, title, to, more, unlocked, onHide, children }: { id: strin
 function InterfacesWidget({ api, zones, zoneColors, onSessionLost }: WidgetProps) {
   const resource = usePolledResource(useCallback(() => api.links(), [api]), onSessionLost, pollMilliseconds);
   return (
-    <Loaded resource={resource} what="interfaces">
+    <Loaded resource={resource} what={t('dashboard.interfaces.what')}>
       {({ items }) => {
         const links = items.filter((link) => link.linkType !== 'loopback');
-        if (links.length === 0) return <Text c="dimmed">The box reports no network links.</Text>;
+        if (links.length === 0) return <Text c="dimmed">{t('dashboard.interfaces.none')}</Text>;
         return (
           <ul className="plain-list">
             {links.map((link) => {
@@ -103,7 +104,7 @@ function PrefixLine({ name, zone, color, note, prefix }: { name: string; zone: s
   return (
     <div>
       <Group gap="xs"><Text ff="monospace" fw={600}>{name}</Text><ZoneBadge name={zone} color={color} />{note && <Text size="sm" c="dimmed">{note}</Text>}</Group>
-      {prefix ? <Address value={prefix} size="xs" /> : <Text className="error-text" size="sm">no prefix held</Text>}
+      {prefix ? <Address value={prefix} size="xs" /> : <Text className="error-text" size="sm">{t('dashboard.prefixes.noPrefix')}</Text>}
     </div>
   );
 }
@@ -111,16 +112,16 @@ function PrefixLine({ name, zone, color, note, prefix }: { name: string; zone: s
 function PrefixesWidget({ api, zones, zoneColors, onSessionLost }: WidgetProps) {
   const resource = usePolledResource(useCallback(() => api.prefixes(), [api]), onSessionLost, pollMilliseconds);
   return (
-    <Loaded resource={resource} what="IPv6 prefixes">
+    <Loaded resource={resource} what={t('dashboard.prefixes.what')}>
       {({ wans }) => {
-        if (wans.length === 0) return <Text c="dimmed">No uplink asks for a delegated prefix.</Text>;
+        if (wans.length === 0) return <Text c="dimmed">{t('dashboard.prefixes.none')}</Text>;
         return (
           <ul className="plain-list">
             {wans.map((wan) => {
               const wanZone = zones.get(wan.interface);
               return (
                 <li key={wan.interface}>
-                  <PrefixLine name={wan.interface} zone={wanZone} color={wanZone ? zoneColors?.get(wanZone) : undefined} note="delegated" prefix={wan.current?.prefix} />
+                  <PrefixLine name={wan.interface} zone={wanZone} color={wanZone ? zoneColors?.get(wanZone) : undefined} note={t('dashboard.prefixes.delegated')} prefix={wan.current?.prefix} />
                   {/* A segment's subnet ID and a pool's are separate number spaces, so the prefix is the key. */}
                   <ul className="plain-list prefix-parts">
                     {wan.segments.filter((place) => place.prefix).map((place) => {
@@ -129,10 +130,10 @@ function PrefixesWidget({ api, zones, zoneColors, onSessionLost }: WidgetProps) 
                     })}
                     {wan.pools.filter((place) => place.prefix).map((place) => {
                       const z = zones.get(place.interface);
-                      return <li key={place.prefix}><PrefixLine name={place.interface} zone={z} color={z ? zoneColors?.get(z) : undefined} note="pool" prefix={place.prefix} /></li>;
+                      return <li key={place.prefix}><PrefixLine name={place.interface} zone={z} color={z ? zoneColors?.get(z) : undefined} note={t('dashboard.prefixes.pool')} prefix={place.prefix} /></li>;
                     })}
                   </ul>
-                  {wan.notFitting.length > 0 && <Text className="error-text" size="sm">No room for: {wan.notFitting.join(', ')}</Text>}
+                  {wan.notFitting.length > 0 && <Text className="error-text" size="sm">{t('dashboard.prefixes.noRoom', { names: wan.notFitting.join(', ') })}</Text>}
                 </li>
               );
             })}
@@ -164,13 +165,13 @@ export function DashboardScreen({ api, session, system, notifications, update, o
   const zonesKnown = zoneMap.data !== undefined;
   const trafficChoice = useState<TrafficChoice>({});
   const all: Array<{ id: string; title: string; to?: string; more?: string; capability: string; body: ReactNode }> = [
-    { id: 'system', title: 'System', to: '/system/details', more: 'Details', capability: 'status.read', body: <Loaded resource={system} what="the system description">{(loaded) => loaded && <SystemWidget info={loaded.info} loadedAt={loaded.loadedAt} update={update} />}</Loaded> },
-    { id: 'interfaces', title: 'Interfaces', to: '/network/interfaces', more: 'Manage', capability: 'status.read', body: <InterfacesWidget api={api} zones={zones} zoneColors={zoneColors} onSessionLost={onSessionLost} /> },
-    { id: 'resources', title: 'Resources', capability: 'status.read', body: <ResourcesWidget api={api} onSessionLost={onSessionLost} /> },
-    { id: 'traffic', title: 'Network activity', capability: 'status.read', body: <TrafficWidget api={api} zones={zones} zoneColors={zoneColors} zonesKnown={zonesKnown} choice={trafficChoice} onSessionLost={onSessionLost} /> },
-    { id: 'prefixes', title: 'IPv6 prefixes', capability: 'status.read', body: <PrefixesWidget api={api} zones={zones} zoneColors={zoneColors} onSessionLost={onSessionLost} /> },
-    { id: 'activity', title: 'Recent activity', to: '/system/audit', more: 'All events', capability: 'audit.read', body: <RecentActivityWidget api={api} onSessionLost={onSessionLost} /> },
-    { id: 'notifications', title: 'Notifications', to: '/system/notifications', more: 'All notifications', capability: 'notifications.read', body: <NotificationsWidget resource={notifications} /> },
+    { id: 'system', title: t('dashboard.system.title'), to: '/system/details', more: t('dashboard.system.more'), capability: 'status.read', body: <Loaded resource={system} what={t('system.what')}>{(loaded) => loaded && <SystemWidget info={loaded.info} loadedAt={loaded.loadedAt} update={update} />}</Loaded> },
+    { id: 'interfaces', title: t('dashboard.interfaces.title'), to: '/network/interfaces', more: t('dashboard.interfaces.more'), capability: 'status.read', body: <InterfacesWidget api={api} zones={zones} zoneColors={zoneColors} onSessionLost={onSessionLost} /> },
+    { id: 'resources', title: t('dashboard.resources.title'), capability: 'status.read', body: <ResourcesWidget api={api} onSessionLost={onSessionLost} /> },
+    { id: 'traffic', title: t('dashboard.traffic.title'), capability: 'status.read', body: <TrafficWidget api={api} zones={zones} zoneColors={zoneColors} zonesKnown={zonesKnown} choice={trafficChoice} onSessionLost={onSessionLost} /> },
+    { id: 'prefixes', title: t('dashboard.prefixes.title'), capability: 'status.read', body: <PrefixesWidget api={api} zones={zones} zoneColors={zoneColors} onSessionLost={onSessionLost} /> },
+    { id: 'activity', title: t('dashboard.activity.title'), to: '/system/audit', more: t('dashboard.activity.more'), capability: 'audit.read', body: <RecentActivityWidget api={api} onSessionLost={onSessionLost} /> },
+    { id: 'notifications', title: t('dashboard.notifications.title'), to: '/system/notifications', more: t('dashboard.notifications.more'), capability: 'notifications.read', body: <NotificationsWidget resource={notifications} /> },
   ];
   const allowed = all.filter((widget) => session.capabilities.includes(widget.capability));
 
@@ -226,20 +227,20 @@ export function DashboardScreen({ api, session, system, notifications, update, o
   // What a screen reader hears while a widget moves: its title and its place, not the library's identifiers.
   const name = (id: UniqueIdentifier) => all.find((widget) => widget.id === id)?.title ?? String(id);
   const place = (id: UniqueIdentifier) => {
-    if (String(id).startsWith(columnEnd)) return columnCount > 1 ? `the end of column ${Number(String(id).slice(columnEnd.length)) + 1}` : 'the end';
+    if (String(id).startsWith(columnEnd)) return columnCount > 1 ? t('dashboard.drag.columnEnd', { column: Number(String(id).slice(columnEnd.length)) + 1 }) : t('dashboard.drag.end');
     const column = columnIds.findIndex((items) => items.includes(String(id)));
     // A widget that left the page while it was carried has no place to name.
-    if (column < 0) return 'a place no longer shown';
-    const at = `position ${columnIds[column].indexOf(String(id)) + 1} of ${columnIds[column].length}`;
-    return columnCount > 1 ? `${at} in column ${column + 1}` : at;
+    if (column < 0) return t('dashboard.drag.gone');
+    const position = { position: columnIds[column].indexOf(String(id)) + 1, total: columnIds[column].length };
+    return columnCount > 1 ? t('dashboard.drag.positionInColumn', { ...position, column: column + 1 }) : t('dashboard.drag.position', position);
   };
   const announcements: Announcements = {
-    onDragStart: ({ active }) => `Picked up ${name(active.id)}, at ${place(active.id)}.`,
-    onDragOver: ({ active, over }) => (over ? `${name(active.id)} is at ${place(over.id)}.` : undefined),
-    onDragEnd: ({ active, over }) => (over ? `Dropped ${name(active.id)} at ${place(over.id)}.` : `${name(active.id)} was put back.`),
-    onDragCancel: ({ active }) => `${name(active.id)} was put back at ${place(active.id)}.`,
+    onDragStart: ({ active }) => t('dashboard.drag.start', { name: name(active.id), place: place(active.id) }),
+    onDragOver: ({ active, over }) => (over ? t('dashboard.drag.over', { name: name(active.id), place: place(over.id) }) : undefined),
+    onDragEnd: ({ active, over }) => (over ? t('dashboard.drag.drop', { name: name(active.id), place: place(over.id) }) : t('dashboard.drag.putBack', { name: name(active.id) })),
+    onDragCancel: ({ active }) => t('dashboard.drag.cancel', { name: name(active.id), place: place(active.id) }),
   };
-  const instructions = { draggable: 'To move a widget, press Space or Enter on its grip, move it with the arrow keys, then press Space or Enter to drop it, or Escape to put it back.' };
+  const instructions = { draggable: t('dashboard.drag.instructions') };
 
   // A drop lands on a widget, or on the room below a column's last one. What is saved is the columns as they now
   // are, for this column count beside those made at others, and the same read across for a count not arranged.
@@ -256,21 +257,21 @@ export function DashboardScreen({ api, session, system, notifications, update, o
     save({ ...layout, order: withShown(layout.order, shownIds, readAcross(shownNext)), columns: { ...layout.columns, [columnCount]: next } });
   }
 
-  if (allowed.length === 0) return <Stack><Title order={2}>Dashboard</Title><Alert role="status">Your account can see none of the dashboard's widgets.</Alert></Stack>;
+  if (allowed.length === 0) return <Stack><Title order={2}>{t('page.root')}</Title><Alert role="status">{t('dashboard.noWidgets')}</Alert></Stack>;
 
   return (
     <Stack>
       <Group justify="space-between">
-        <Title order={2}>Dashboard</Title>
+        <Title order={2}>{t('page.root')}</Title>
         <Group gap="xs">
-          {unlocked && <Button size="xs" variant="default" onClick={() => save({})}>Reset layout</Button>}
+          {unlocked && <Button size="xs" variant="default" onClick={() => save({})}>{t('dashboard.layout.reset')}</Button>}
           {/* The name says what a press does, so it is not also a pressed button. */}
-          <Button ref={editButton} size="xs" variant="default" disabled={!preferences.data} leftSection={<EditMark editing={unlocked} />} onClick={() => setUnlocked(!unlocked)}>{unlocked ? 'Done' : 'Edit layout'}</Button>
+          <Button ref={editButton} size="xs" variant="default" disabled={!preferences.data} leftSection={<EditMark editing={unlocked} />} onClick={() => setUnlocked(!unlocked)}>{unlocked ? t('common.done') : t('dashboard.layout.edit')}</Button>
         </Group>
       </Group>
-      {preferences.error && !preferences.data && <Text c="dimmed" size="sm">The layout cannot be changed now: {preferences.error}</Text>}
-      {saveError && <Alert color="red" role="alert" title="The layout was not saved">{saveError}</Alert>}
-      {!preferences.data && !preferences.error ? <Loader aria-label="Loading the layout" /> : (
+      {preferences.error && !preferences.data && <Text c="dimmed" size="sm">{t('dashboard.layout.unavailable', { error: preferences.error })}</Text>}
+      {saveError && <Alert color="red" role="alert" title={t('dashboard.layout.notSaved')}>{saveError}</Alert>}
+      {!preferences.data && !preferences.error ? <Loader aria-label={t('dashboard.layout.loading')} /> : (
         <DndContext sensors={sensors} collisionDetection={underPointer} onDragEnd={dropped} accessibility={{ announcements, screenReaderInstructions: instructions }}>
           <div className="widget-columns" ref={gridRef} data-unlocked={unlocked || undefined}>
             {columns.map((column, index) => (
@@ -284,12 +285,12 @@ export function DashboardScreen({ api, session, system, notifications, update, o
           </div>
         </DndContext>
       )}
-      {shown.length === 0 && <Alert role="status">Every widget is hidden.{!unlocked && ' Edit the layout to show them again.'}</Alert>}
+      {shown.length === 0 && <Alert role="status">{unlocked ? t('dashboard.allHidden') : t('dashboard.allHiddenLocked')}</Alert>}
       {unlocked && hidden.length > 0 && (
         <Paper component="section" withBorder p="md" aria-labelledby="hidden-widgets">
-          <Title order={3} size="h5" mb="sm" id="hidden-widgets">Hidden widgets</Title>
+          <Title order={3} size="h5" mb="sm" id="hidden-widgets">{t('dashboard.hidden')}</Title>
           <ul className="plain-list">
-            {hidden.map(({ id, title }) => <li key={id}><Group justify="space-between"><Text>{title}</Text><Button size="compact-xs" variant="default" aria-label={`Show ${title}`} onClick={() => toggle(id)}>Show</Button></Group></li>)}
+            {hidden.map(({ id, title }) => <li key={id}><Group justify="space-between"><Text>{title}</Text><Button size="compact-xs" variant="default" aria-label={t('dashboard.widget.showLabel', { title })} onClick={() => toggle(id)}>{t('dashboard.widget.show')}</Button></Group></li>)}
           </ul>
         </Paper>
       )}

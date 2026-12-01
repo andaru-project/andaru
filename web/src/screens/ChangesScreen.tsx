@@ -1,6 +1,7 @@
 import { Alert, Badge, Button, Code, Group, List, Loader, Paper, Radio, ScrollArea, Stack, Table, Text, Title } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiClient, ApiError, reportError } from '../api';
+import { t } from '../i18n';
 import { clock, describe, differences, fieldChanges, liveApply, newer, referenceNames, resolveReferences, stateLabels, useCountdown, type ChangeState } from '../changes';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Finding, Session, VersionInfo } from '../types';
@@ -98,10 +99,10 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       void reloadReview();
     } catch (error) {
       if (error instanceof ApiError && error.status === 412 && error.code === 'PRECONDITION_FAILED') {
-        setMessage('The saved configuration changed since this review. The review was reloaded: check it again before applying.');
+        setMessage(t('changes.reviewOutdated'));
         void reloadReview();
       } else if (error instanceof ApiError && error.status === 0) {
-        setMessage('Connection lost during the apply. Its state is unknown until the box answers again.');
+        setMessage(t('changes.applyConnectionLost'));
       } else {
         reportError(error, onSessionLost, setMessage);
         if (error instanceof ApiError) setRefused(error.findings);
@@ -127,70 +128,70 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
     }
   }
 
-  if (!state) return stateError ? <Alert color="red" role="alert" title="Changes request failed">{stateError}</Alert> : <Loader aria-label="Loading changes" />;
+  if (!state) return stateError ? <Alert color="red" role="alert" title={t('changes.requestFailed')}>{stateError}</Alert> : <Loader aria-label={t('changes.loading')} />;
 
   const detail = review.data;
   const changes = detail?.changes;
   // Stale only when the shell has seen something newer than the review; a review newer than the
   // shell's last read (another session applied meanwhile) is not stale.
-  const stale = !detail ? '' : newer(state.head, detail.reviewed) ? `Saved version ${state.head} arrived since this review.` : state.applies.unapplied && !detail.unapplied ? `Saved version ${state.head} has unapplied changes since this review.` : newer(latest?.id ?? '0', detail.lastApply) ? 'The live configuration changed since this review.' : '';
+  const stale = !detail ? '' : newer(state.head, detail.reviewed) ? t('changes.stale.newVersion', { version: state.head }) : state.applies.unapplied && !detail.unapplied ? t('changes.stale.unapplied', { version: state.head }) : newer(latest?.id ?? '0', detail.lastApply) ? t('changes.stale.live') : '';
   const changed = changes ? differences(changes.baseline.value, changes.versions[0].value, changes.versions.flatMap((version) => version.changes)) : [];
   const names = changes ? referenceNames(changes.baseline.value, changes.versions[0].value) : new Map<string, string>();
   const errors = changes?.preview.findings.filter((finding) => finding.severity === 'error') ?? [];
   const warnings = changes?.preview.findings.filter((finding) => finding.severity === 'warning') ?? [];
   const inFlight = latest?.state === 'awaiting_confirmation' || latest?.state === 'activating';
-  const deadline = latest?.deadline ? clock(latest.deadline, timeZone) : 'its deadline';
+  const deadline = latest?.deadline ? clock(latest.deadline, timeZone) : t('changes.itsDeadline');
 
   return (
     <Stack>
-      <div><Title order={2}>Review and apply</Title><Text c="dimmed">Saved changes take effect only when applied, and stay only when confirmed.</Text></div>
-      {stateError && connected && <Alert color="red" role="alert" title="Changes request failed">{stateError}</Alert>}
-      {review.error && (connected || !detail) && <Alert color="red" role="alert" title="Review request failed"><Stack gap="xs"><Text size="sm">{review.error}</Text><Group><Button size="xs" variant="default" loading={review.loading} onClick={reload}>Reload</Button></Group></Stack></Alert>}
-      {stale && !review.error && <Alert color="yellow" role="status" title={stale}><Button size="xs" variant="default" loading={review.loading} onClick={reload}>Reload</Button></Alert>}
+      <div><Title order={2}>{t('page.changes')}</Title><Text c="dimmed">{t('changes.description')}</Text></div>
+      {stateError && connected && <Alert color="red" role="alert" title={t('changes.requestFailed')}>{stateError}</Alert>}
+      {review.error && (connected || !detail) && <Alert color="red" role="alert" title={t('changes.reviewFailed')}><Stack gap="xs"><Text size="sm">{review.error}</Text><Group><Button size="xs" variant="default" loading={review.loading} onClick={reload}>{t('changes.reload')}</Button></Group></Stack></Alert>}
+      {stale && !review.error && <Alert color="yellow" role="status" title={stale}><Button size="xs" variant="default" loading={review.loading} onClick={reload}>{t('changes.reload')}</Button></Alert>}
       {message && <Alert color="blue" role="status">{message}</Alert>}
-      {refused.length > 0 && <Alert color="red" title="The engine refused the apply"><FindingsList findings={refused} /></Alert>}
-      {!canApply && <Alert color="gray" role="status">Your account can review changes but not apply them.</Alert>}
+      {refused.length > 0 && <Alert color="red" title={t('changes.refused')}><FindingsList findings={refused} /></Alert>}
+      {!canApply && <Alert color="gray" role="status">{t('changes.reviewOnly')}</Alert>}
 
-      {busy === 'apply' && <Alert color="blue" role="status" title="Applying"><Group><Loader size="sm" /><Text size="sm">Applying saved version {detail?.reviewed}. The box may drop this connection while its network changes.</Text></Group></Alert>}
+      {busy === 'apply' && <Alert color="blue" role="status" title={t('changes.applying.title')}><Group><Loader size="sm" /><Text size="sm">{t('changes.applying.text', { version: detail?.reviewed ?? '' })}</Text></Group></Alert>}
       {latest?.state === 'awaiting_confirmation' && (
-        <Alert color={connected ? 'orange' : 'red'} title={connected ? 'Awaiting confirmation' : 'Connection lost'}>
+        <Alert color={connected ? 'orange' : 'red'} title={connected ? t('changes.state.awaiting_confirmation') : t('changes.connectionLost')}>
           <Stack gap="xs">
             <Text size="sm">{connected
-              ? `Apply ${latest.id} of saved version ${latest.savedVersion} is live. The box rolls back at ${deadline}${remaining && ` (${remaining} left)`} unless it is confirmed.`
-              : `Connection lost: the box will roll back at ${deadline} unless this apply is confirmed. Its state is unknown until the box answers again.`}</Text>
+              ? t('changes.awaiting.live', { id: latest.id, version: latest.savedVersion, deadline: remaining ? t('changes.awaiting.deadlineLeft', { deadline, remaining }) : deadline })
+              : t('changes.awaiting.lost', { deadline })}</Text>
             <Group>
-              {canConfirm && <Button size="xs" loading={busy === 'confirmation'} disabled={Boolean(busy)} onClick={() => void finish(latest.id, 'confirmation')}>Confirm</Button>}
-              {canApply && <Button size="xs" color="red" variant="default" loading={busy === 'rollback'} disabled={Boolean(busy)} onClick={() => void finish(latest.id, 'rollback')}>Roll back</Button>}
+              {canConfirm && <Button size="xs" loading={busy === 'confirmation'} disabled={Boolean(busy)} onClick={() => void finish(latest.id, 'confirmation')}>{t('pending.confirm')}</Button>}
+              {canApply && <Button size="xs" color="red" variant="default" loading={busy === 'rollback'} disabled={Boolean(busy)} onClick={() => void finish(latest.id, 'rollback')}>{t('pending.rollBack')}</Button>}
             </Group>
           </Stack>
         </Alert>
       )}
-      {latest?.state === 'activating' && <Alert color="blue" role="status" title="Activating">Applying saved version {latest.savedVersion}…{latest.reason && ` ${latest.reason}`}</Alert>}
-      {(latest?.state === 'failed' || latest?.state === 'rolled_back') && <Alert color="red" role="status" title={latest.state === 'failed' ? 'The last apply failed' : 'The last apply was rolled back'}>Apply {latest.id} of saved version {latest.savedVersion}.{latest.reason && ` ${latest.reason}`}</Alert>}
-      {latest?.state === 'confirmed' && latest.id === live?.id && !state.applies.unapplied && <Alert color="green" role="status" title="Confirmed">Apply {latest.id} of saved version {latest.savedVersion} is confirmed.</Alert>}
+      {latest?.state === 'activating' && <Alert color="blue" role="status" title={t('changes.state.activating')}>{t('changes.activating', { version: latest.savedVersion })}{latest.reason && ` ${latest.reason}`}</Alert>}
+      {(latest?.state === 'failed' || latest?.state === 'rolled_back') && <Alert color="red" role="status" title={latest.state === 'failed' ? t('pending.failed') : t('pending.rolledBack')}>{t('changes.applyOf', { id: latest.id, version: latest.savedVersion })}{latest.reason && ` ${latest.reason}`}</Alert>}
+      {latest?.state === 'confirmed' && latest.id === live?.id && !state.applies.unapplied && <Alert color="green" role="status" title={t('changes.state.confirmed')}>{t('changes.confirmedText', { id: latest.id, version: latest.savedVersion })}</Alert>}
 
       <Paper withBorder p="md">
-        <Title order={3} size="h4">What is live</Title>
-        {live ? <Text>Apply {live.id}, saved version {live.savedVersion}: {stateLabels[live.state]}.</Text> : <Text>Nothing has been applied; the box runs its factory network.</Text>}
+        <Title order={3} size="h4">{t('changes.live.title')}</Title>
+        {live ? <Text>{t('changes.live.text', { id: live.id, version: live.savedVersion, state: stateLabels[live.state] })}</Text> : <Text>{t('changes.live.none')}</Text>}
       </Paper>
 
       {(detail || review.loading) && (
         <Paper withBorder p="md">
           <Stack>
-            <Title order={3} size="h4">What would change</Title>
-            {!detail ? <Loader aria-label="Loading the review" /> : !changes ? (!(review.error && connected) && <Text role="status">Nothing to apply: every saved change is live.</Text>) : (
+            <Title order={3} size="h4">{t('changes.review.title')}</Title>
+            {!detail ? <Loader aria-label={t('changes.review.loading')} /> : !changes ? (!(review.error && connected) && <Text role="status">{t('changes.review.nothing')}</Text>) : (
               <>
-                <Stack gap="xs">{changes.versions.map((version) => <div key={version.id}><Text fw={600} className="tabular">Saved version {version.id} by {version.actor} at {formatTimestamp(version.createdAt, timeZone)}</Text><Text size="sm" c="dimmed">{version.changes.length === 1 ? '1 changed object' : `${version.changes.length} changed objects`}</Text></div>)}</Stack>
-                {changed.length === 0 ? <Text role="status">The saved versions end where the live one started.</Text> : changed.map((item) => (
-                  <div key={`${item.collection} ${item.id}`} aria-label={`${item.label} ${item.kind}`}>
-                    <Group gap="xs"><Badge color={item.kind === 'created' ? 'green' : item.kind === 'deleted' ? 'red' : 'yellow'}>{item.kind}</Badge><Text fw={600}>{item.label}</Text><Text size="sm" c="dimmed">{item.collection}</Text></Group>
+                <Stack gap="xs">{changes.versions.map((version) => <div key={version.id}><Text fw={600} className="tabular">{t('changes.review.version', { version: version.id, actor: version.actor, time: formatTimestamp(version.createdAt, timeZone) })}</Text><Text size="sm" c="dimmed">{t('changes.review.objects', { count: version.changes.length })}</Text></div>)}</Stack>
+                {changed.length === 0 ? <Text role="status">{t('changes.review.noDifference')}</Text> : changed.map((item) => (
+                  <div key={`${item.collection} ${item.id}`} aria-label={t(`changes.kind.label.${item.kind}`, { label: item.label })}>
+                    <Group gap="xs"><Badge color={item.kind === 'created' ? 'green' : item.kind === 'deleted' ? 'red' : 'yellow'}>{t(`changes.kind.${item.kind}`)}</Badge><Text fw={600}>{item.label}</Text><Text size="sm" c="dimmed">{item.collection}</Text></Group>
                     {item.kind === 'changed' ? (
-                      <ScrollArea><Table withTableBorder className="data-table"><Table.Thead><Table.Tr><Table.Th>Field</Table.Th><Table.Th>Live</Table.Th><Table.Th>Saved</Table.Th></Table.Tr></Table.Thead><Table.Tbody>
+                      <ScrollArea><Table withTableBorder className="data-table"><Table.Thead><Table.Tr><Table.Th>{t('changes.column.field')}</Table.Th><Table.Th>{t('changes.column.live')}</Table.Th><Table.Th>{t('changes.column.saved')}</Table.Th></Table.Tr></Table.Thead><Table.Tbody>
                         {fieldChanges(item.before, item.after).map((change) => (
                           <Table.Tr key={change.field}>
-                            <Table.Td data-label="Field"><Text ff="monospace" size="sm">{change.field || 'value'}</Text></Table.Td>
-                            <Table.Td data-label="Live">{change.before === undefined ? <Text c="dimmed" size="sm">Not set</Text> : <Code className="diff-old">{compact(resolveReferences(change.before, names, item.collection, change.field))}</Code>}</Table.Td>
-                            <Table.Td data-label="Saved">{change.after === undefined ? <Text c="dimmed" size="sm">Not set</Text> : <Code className="diff-new">{compact(resolveReferences(change.after, names, item.collection, change.field))}</Code>}</Table.Td>
+                            <Table.Td data-label={t('changes.column.field')}><Text ff="monospace" size="sm">{change.field || t('changes.wholeValue')}</Text></Table.Td>
+                            <Table.Td data-label={t('changes.column.live')}>{change.before === undefined ? <Text c="dimmed" size="sm">{t('changes.notSet')}</Text> : <Code className="diff-old">{compact(resolveReferences(change.before, names, item.collection, change.field))}</Code>}</Table.Td>
+                            <Table.Td data-label={t('changes.column.saved')}>{change.after === undefined ? <Text c="dimmed" size="sm">{t('changes.notSet')}</Text> : <Code className="diff-new">{compact(resolveReferences(change.after, names, item.collection, change.field))}</Code>}</Table.Td>
                           </Table.Tr>
                         ))}
                       </Table.Tbody></Table></ScrollArea>
@@ -206,16 +207,16 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       {detail && changes && (
         <Paper withBorder p="md">
           <Stack>
-            <Title order={3} size="h4">Network preview</Title>
-            {changes.preview.findings.length === 0 && <Text>The network preview of saved version {detail.reviewed} found nothing to report.</Text>}
-            {errors.length > 0 && <Alert color="red" role="alert" title="These problems block the apply"><FindingsList findings={errors} /></Alert>}
-            {warnings.length > 0 && <Alert color="yellow" title="Warnings"><FindingsList findings={warnings} /></Alert>}
+            <Title order={3} size="h4">{t('changes.preview.title')}</Title>
+            {changes.preview.findings.length === 0 && <Text>{t('changes.preview.clean', { version: detail.reviewed })}</Text>}
+            {errors.length > 0 && <Alert color="red" role="alert" title={t('changes.preview.errors')}><FindingsList findings={errors} /></Alert>}
+            {warnings.length > 0 && <Alert color="yellow" title={t('changes.preview.warnings')}><FindingsList findings={warnings} /></Alert>}
             {canApply && (
               <Group align="flex-end">
-                <Radio.Group label="Confirmation window" value={confirmWindow} onChange={setConfirmWindow}>
-                  <Group mt="xs">{['60', '120', '300'].map((seconds) => <Radio key={seconds} value={seconds} label={`${seconds} seconds`} />)}</Group>
+                <Radio.Group label={t('changes.confirmWindow')} value={confirmWindow} onChange={setConfirmWindow}>
+                  <Group mt="xs">{['60', '120', '300'].map((seconds) => <Radio key={seconds} value={seconds} label={t('changes.seconds', { count: Number(seconds) })} />)}</Group>
                 </Radio.Group>
-                <Button disabled={!changes.preview.realizable || inFlight || Boolean(busy) || review.loading || Boolean(stale) || Boolean(review.error)} onClick={() => void apply(detail.reviewed)}>Apply saved version {detail.reviewed}</Button>
+                <Button disabled={!changes.preview.realizable || inFlight || Boolean(busy) || review.loading || Boolean(stale) || Boolean(review.error)} onClick={() => void apply(detail.reviewed)}>{t('changes.apply', { version: detail.reviewed })}</Button>
               </Group>
             )}
           </Stack>
@@ -223,10 +224,10 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       )}
 
       <Paper withBorder p="md">
-        <Title order={3} size="h4" mb="sm">History</Title>
-        {state.applies.items.length === 0 ? <Text>No apply yet.</Text> : (
-          <ScrollArea><Table className="data-table" striped aria-label="Apply history"><Table.Thead><Table.Tr><Table.Th>Apply</Table.Th><Table.Th>State</Table.Th><Table.Th>Saved version</Table.Th><Table.Th>Time</Table.Th><Table.Th>Reason</Table.Th></Table.Tr></Table.Thead><Table.Tbody>
-            {state.applies.items.slice(0, 20).map((item) => <Table.Tr key={item.id}><Table.Td data-label="Apply" className="tabular">{item.id}</Table.Td><Table.Td data-label="State">{stateLabels[item.state]}</Table.Td><Table.Td data-label="Saved version" className="tabular">{item.savedVersion}</Table.Td><Table.Td data-label="Time" className="tabular">{formatTimestamp(item.createdAt, timeZone)}</Table.Td><Table.Td data-label="Reason">{item.reason || '—'}</Table.Td></Table.Tr>)}
+        <Title order={3} size="h4" mb="sm">{t('changes.history.title')}</Title>
+        {state.applies.items.length === 0 ? <Text>{t('changes.history.none')}</Text> : (
+          <ScrollArea><Table className="data-table" striped aria-label={t('changes.history.label')}><Table.Thead><Table.Tr><Table.Th>{t('changes.history.apply')}</Table.Th><Table.Th>{t('changes.history.state')}</Table.Th><Table.Th>{t('changes.history.savedVersion')}</Table.Th><Table.Th>{t('changes.history.time')}</Table.Th><Table.Th>{t('changes.history.reason')}</Table.Th></Table.Tr></Table.Thead><Table.Tbody>
+            {state.applies.items.slice(0, 20).map((item) => <Table.Tr key={item.id}><Table.Td data-label={t('changes.history.apply')} className="tabular">{item.id}</Table.Td><Table.Td data-label={t('changes.history.state')}>{stateLabels[item.state]}</Table.Td><Table.Td data-label={t('changes.history.savedVersion')} className="tabular">{item.savedVersion}</Table.Td><Table.Td data-label={t('changes.history.time')} className="tabular">{formatTimestamp(item.createdAt, timeZone)}</Table.Td><Table.Td data-label={t('changes.history.reason')}>{item.reason || '—'}</Table.Td></Table.Tr>)}
           </Table.Tbody></Table></ScrollArea>
         )}
       </Paper>

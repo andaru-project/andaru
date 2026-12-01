@@ -2,13 +2,14 @@ import { Alert, Badge, Button, Group, Modal, Paper, Stack, Table, Text, TextInpu
 import { useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, apiErrorMessage, reportError } from '../api';
-import { bytes, duration, firmwareDate, plural } from '../format';
+import { bytes, duration, firmwareDate } from '../format';
+import { t } from '../i18n';
 import type { SafeModeReason, SafeModeStatus, SystemInfo, UpdateStatus } from '../types';
 import { useVisiblePoll, type Resource } from '../useResource';
 import { Loaded } from './Loaded';
 
 const hostnamePattern = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
-const hostnameError = 'Use 1 to 63 lowercase letters, digits, or hyphens; cannot start or end with a hyphen.';
+const hostnameError = t('system.hostname.invalid');
 
 type System = Resource<{ info: SystemInfo; loadedAt: number } | undefined>;
 
@@ -20,7 +21,7 @@ function Facts({ children }: { children: ReactNode }) {
   return <Table className="facts" withRowBorders={false} verticalSpacing={2} horizontalSpacing={0}><Table.Tbody>{children}</Table.Tbody></Table>;
 }
 
-const list = (names: string[]) => (names.length > 0 ? names.join(', ') : 'none');
+const list = (names: string[]) => (names.length > 0 ? names.join(', ') : t('system.none'));
 const words = (...parts: string[]) => parts.filter(Boolean).join(' ');
 
 // loadedAt is the browser's clock when the description arrived. The box's clock may differ from the browser's, so
@@ -34,8 +35,8 @@ function useBoxClock(info: SystemInfo, loadedAt: number) {
   return (
     <>
       {/* The box's own clock, in UTC so it reads the same from anywhere: a firewall with a wrong clock misjudges certificates and logs. */}
-      {Number.isFinite(clock) && <Row label="Clock">{new Date(clock).toISOString().slice(0, 16).replace('T', ' ')} UTC</Row>}
-      {Number.isFinite(uptime) && uptime >= 0 && <Row label="Uptime">{duration(uptime)}</Row>}
+      {Number.isFinite(clock) && <Row label={t('system.clock')}>{t('system.clockUtc', { time: new Date(clock).toISOString().slice(0, 16).replace('T', ' ') })}</Row>}
+      {Number.isFinite(uptime) && uptime >= 0 && <Row label={t('system.uptime')}>{duration(uptime)}</Row>}
     </>
   );
 }
@@ -51,30 +52,30 @@ export interface UpdateNotice {
 export function updateNotice(update?: UpdateStatus): UpdateNotice | null {
   if (!update || !update.supported) return null;
   if (update.rebootNeeded) {
-    const version = update.staged?.version || (update.rollbackQueued ? update.rollback?.version : undefined) || 'update';
-    return { color: 'teal', variant: 'filled', pillLabel: `Reboot to apply ${version}`, navLabel: 'Reboot' };
+    const version = update.staged?.version || (update.rollbackQueued ? update.rollback?.version : undefined) || t('system.update.fallbackName');
+    return { color: 'teal', variant: 'filled', pillLabel: t('system.update.reboot', { version }), navLabel: t('system.update.rebootNav') };
   }
   if (update.state === 'available') {
     return {
       color: 'orange',
       variant: 'filled',
-      pillLabel: `Update available: ${update.available?.version || 'new version'}`,
-      navLabel: 'Update',
+      pillLabel: t('system.update.available', { version: update.available?.version || t('system.update.newVersion') }),
+      navLabel: t('system.update.availableNav'),
     };
   }
   if (update.state === 'up_to_date') {
-    return { color: 'green', variant: 'light', pillLabel: 'Up to date' };
+    return { color: 'green', variant: 'light', pillLabel: t('system.update.upToDate') };
   }
   if (update.state === 'error') {
-    return { color: 'red', variant: 'light', pillLabel: 'Update check failed' };
+    return { color: 'red', variant: 'light', pillLabel: t('system.update.failed') };
   }
   return null;
 }
 
 const safeModeReasonLabel: Record<SafeModeReason, string> = {
-  boot: 'one-boot safe mode',
-  kernelArg: 'kernel argument (andaru.safe=1)',
-  settingsHold: 'pending settings upgrade decisions',
+  boot: t('system.safeMode.boot'),
+  kernelArg: t('system.safeMode.kernelArg'),
+  settingsHold: t('system.safeMode.settingsHold'),
 };
 
 // eslint-disable-next-line react-refresh/only-export-components -- shared helper for SystemWidget and Shell
@@ -98,19 +99,19 @@ function UpdatePill({ update }: { update?: UpdateStatus }) {
 export function SystemWidget({ info, loadedAt, update }: { info: SystemInfo; loadedAt: number; update?: UpdateStatus }) {
   const running = useBoxClock(info, loadedAt);
   // A guest that names no machine is still said to be one.
-  const machine = words(info.hardware.vendor, info.hardware.product) || (info.guest ? 'virtual machine' : '');
+  const machine = words(info.hardware.vendor, info.hardware.product) || (info.guest ? t('system.virtualMachine') : '');
   return (
     <Facts>
-      <Row label="Version">
+      <Row label={t('system.version')}>
         <Group gap="xs" wrap="wrap">
           <span>{info.version}</span>
-          {info.safeMode?.active && <Badge size="xs" variant="filled" color="orange">Safe mode</Badge>}
+          {info.safeMode?.active && <Badge size="xs" variant="filled" color="orange">{t('system.safeMode')}</Badge>}
           <UpdatePill update={update} />
         </Group>
       </Row>
       {running}
-      {machine && <Row label="Machine">{machine}</Row>}
-      <Row label="CPU">{info.cpu.model || info.architecture}, {plural(info.cpu.cores, 'core')}</Row>
+      {machine && <Row label={t('system.machine')}>{machine}</Row>}
+      <Row label={t('system.cpu')}>{info.cpu.model || info.architecture}, {t('system.cores', { count: info.cpu.cores })}</Row>
     </Facts>
   );
 }
@@ -133,36 +134,36 @@ export function SystemFacts({ info, loadedAt }: { info: SystemInfo; loadedAt: nu
   const firmware = words(hardware.biosVendor, hardware.biosVersion, firmwareDate(hardware.biosDate));
   return (
     <Stack className="details">
-      <Card title="Software">
-        <Row label="Hostname">{info.hostname || '—'}</Row>
-        <Row label="Version">{info.version}</Row>
+      <Card title={t('system.card.software')}>
+        <Row label={t('system.hostname')}>{info.hostname || '—'}</Row>
+        <Row label={t('system.version')}>{info.version}</Row>
         {info.safeMode?.active && (() => {
           const reasons = formatSafeModeReasons(info.safeMode);
-          return <Row label="Safe mode">Active{reasons ? ` (${reasons})` : ''}</Row>;
+          return <Row label={t('system.safeMode')}>{reasons ? t('system.safeMode.activeReasons', { reasons }) : t('system.safeMode.active')}</Row>;
         })()}
-        <Row label="Kernel">{info.kernel}</Row>
+        <Row label={t('system.kernel')}>{info.kernel}</Row>
         {running}
       </Card>
-      <Card title="Hardware">
-        <Row label="Machine">{[machine, info.guest && `virtual machine${info.guest !== 'unknown' ? ` (${info.guest})` : ''}`].filter(Boolean).join(' · ') || '—'}</Row>
-        {board && board !== machine && <Row label="Board">{board}</Row>}
-        {hardware.serial && <Row label="Serial">{hardware.serial}</Row>}
-        {firmware && <Row label="BIOS">{firmware}</Row>}
-        {info.memoryBytes > 0 && <Row label="Memory">{bytes(info.memoryBytes)}</Row>}
+      <Card title={t('system.card.hardware')}>
+        <Row label={t('system.machine')}>{[machine, info.guest && (info.guest !== 'unknown' ? t('system.virtualMachineKind', { kind: info.guest }) : t('system.virtualMachine'))].filter(Boolean).join(' · ') || '—'}</Row>
+        {board && board !== machine && <Row label={t('system.board')}>{board}</Row>}
+        {hardware.serial && <Row label={t('system.serial')}>{hardware.serial}</Row>}
+        {firmware && <Row label={t('system.bios')}>{firmware}</Row>}
+        {info.memoryBytes > 0 && <Row label={t('system.memory')}>{bytes(info.memoryBytes)}</Row>}
       </Card>
-      <Card title="Processor">
-        <Row label="CPU">{cpu.model || info.architecture}, {plural(cpu.cores, 'core')}{cpu.threads !== cpu.cores && `, ${plural(cpu.threads, 'thread')}`}</Row>
-        {cpu.level && <Row label="Level">{cpu.level}</Row>}
-        {cpu.microcode && <Row label="Microcode">{cpu.microcode}</Row>}
-        <Row label="Hardware crypto">{list(cpu.features.cryptography)}</Row>
-        <Row label="CPU security">{list(cpu.features.security)}</Row>
-        <Row label="Virtualisation">{list([...cpu.features.virtualization, ...(info.iommu ? ['IOMMU active'] : [])])}</Row>
-        <Row label="CPU vulnerabilities">
-          {cpu.vulnerabilities.length === 0 ? 'no report' : !vulnerable && !unknown ? 'all mitigated' : (
+      <Card title={t('system.card.processor')}>
+        <Row label={t('system.cpu')}>{cpu.model || info.architecture}, {t('system.cores', { count: cpu.cores })}{cpu.threads !== cpu.cores && `, ${t('system.threads', { count: cpu.threads })}`}</Row>
+        {cpu.level && <Row label={t('system.level')}>{cpu.level}</Row>}
+        {cpu.microcode && <Row label={t('system.microcode')}>{cpu.microcode}</Row>}
+        <Row label={t('system.crypto')}>{list(cpu.features.cryptography)}</Row>
+        <Row label={t('system.cpuSecurity')}>{list(cpu.features.security)}</Row>
+        <Row label={t('system.virtualisation')}>{list([...cpu.features.virtualization, ...(info.iommu ? [t('system.iommuActive')] : [])])}</Row>
+        <Row label={t('system.vulnerabilities')}>
+          {cpu.vulnerabilities.length === 0 ? t('system.vulnerabilities.noReport') : !vulnerable && !unknown ? t('system.vulnerabilities.allMitigated') : (
             <>
-              {vulnerable && <Text span inherit className="error-text">not mitigated: {vulnerable}</Text>}
+              {vulnerable && <Text span inherit className="error-text">{t('system.vulnerabilities.notMitigated', { names: vulnerable })}</Text>}
               {vulnerable && unknown && '; '}
-              {unknown && <>unknown: {unknown}</>}
+              {unknown && t('system.vulnerabilities.unknown', { names: unknown })}
             </>
           )}
         </Row>
@@ -218,7 +219,7 @@ export function SystemDetailsScreen({
       return;
     }
     if (normalizedDraft === currentHostname) {
-      setFieldError('Enter a different hostname.');
+      setFieldError(t('system.hostname.unchanged'));
       return;
     }
     submittingRef.current = true;
@@ -229,7 +230,7 @@ export function SystemDetailsScreen({
       const updated = await api.setHostname(normalizedDraft);
       void system.reload();
       setEditing(false);
-      setNotice(`Hostname updated to ${updated.hostname}.`);
+      setNotice(t('system.hostname.updated', { hostname: updated.hostname }));
     } catch (error) {
       if (onSessionLost) reportError(error, onSessionLost, setSubmitError);
       else setSubmitError(apiErrorMessage(error));
@@ -243,31 +244,31 @@ export function SystemDetailsScreen({
     <Stack className="details">
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Title order={2}>System details</Title>
-          <Text c="dimmed">What the box is made of and what it runs.</Text>
+          <Title order={2}>{t('page.system.details')}</Title>
+          <Text c="dimmed">{t('system.description')}</Text>
         </div>
         {api && canRename && system.data && (
-          <Button size="xs" variant="default" onClick={openRename}>Change hostname</Button>
+          <Button size="xs" variant="default" onClick={openRename}>{t('system.hostname.change')}</Button>
         )}
       </Group>
       {notice && <Alert color="green" role="status">{notice}</Alert>}
-      <Loaded resource={system} what="the system description">{(loaded) => loaded && <SystemFacts info={loaded.info} loadedAt={loaded.loadedAt} />}</Loaded>
+      <Loaded resource={system} what={t('system.what')}>{(loaded) => loaded && <SystemFacts info={loaded.info} loadedAt={loaded.loadedAt} />}</Loaded>
       <Modal
         opened={editing}
         onClose={closeRename}
         closeOnClickOutside={!busy}
         closeOnEscape={!busy}
-        closeButtonProps={{ 'aria-label': 'Close', disabled: busy }}
+        closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}
         lockScroll={false}
-        title="Change hostname"
+        title={t('system.hostname.change')}
       >
         <form onSubmit={saveHostname} noValidate>
           <Stack>
-            {submitError && <Alert color="red" role="alert" title="Hostname was not changed">{submitError}</Alert>}
+            {submitError && <Alert color="red" role="alert" title={t('system.hostname.notChanged')}>{submitError}</Alert>}
             <TextInput
               data-autofocus
-              label="Hostname"
-              description="1 to 63 lowercase letters, digits, or hyphens. Applied immediately to the appliance."
+              label={t('system.hostname')}
+              description={t('system.hostname.description')}
               value={draft}
               disabled={busy}
               required
@@ -279,8 +280,8 @@ export function SystemDetailsScreen({
               }}
             />
             <Group justify="flex-end" gap="xs">
-              <Button variant="default" disabled={busy} onClick={closeRename}>Cancel</Button>
-              <Button type="submit" loading={busy} disabled={unchanged}>Save hostname</Button>
+              <Button variant="default" disabled={busy} onClick={closeRename}>{t('common.cancel')}</Button>
+              <Button type="submit" loading={busy} disabled={unchanged}>{t('system.hostname.save')}</Button>
             </Group>
           </Stack>
         </form>

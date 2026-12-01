@@ -2,6 +2,7 @@ import { Alert, Anchor, Button, Group, Text } from '@mantine/core';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, reportError } from './api';
+import { t } from './i18n';
 import { clock, pendingNotice, useCountdown, type ChangeState } from './changes';
 import { useTimeZone } from './timezone';
 import type { Session } from './types';
@@ -36,19 +37,19 @@ export function PendingNotice({ api, session, state, onChanged, onSessionLost }:
   }
 
   if (!notice) return null;
-  if (notice.kind === 'unapplied') return <Alert color="yellow" role="status" title="Saved changes are not applied yet"><Anchor component={Link} to="/changes">Review and apply</Anchor></Alert>;
-  if (notice.kind === 'activating') return <Alert color="blue" role="status" title={`Applying saved version ${notice.apply.savedVersion}…`} />;
+  if (notice.kind === 'unapplied') return <Alert color="yellow" role="status" title={t('pending.unapplied')}><Anchor component={Link} to="/changes">{t('pending.review')}</Anchor></Alert>;
+  if (notice.kind === 'activating') return <Alert color="blue" role="status" title={t('pending.activating', { version: notice.apply.savedVersion })} />;
   if (notice.kind === 'failed' || notice.kind === 'rolled_back') {
-    return <Alert color="red" role="status" title={notice.kind === 'failed' ? 'The last apply failed' : 'The last apply was rolled back'}><Anchor component={Link} to="/changes">See its details</Anchor></Alert>;
+    return <Alert color="red" role="status" title={notice.kind === 'failed' ? t('pending.failed') : t('pending.rolledBack')}><Anchor component={Link} to="/changes">{t('pending.details')}</Anchor></Alert>;
   }
   const { apply } = notice;
   return (
-    <Alert color="orange" role="status" title={`Applied, awaiting confirmation: rolls back at ${apply.deadline ? clock(apply.deadline, timeZone) : 'an unknown time'}`}>
+    <Alert color="orange" role="status" title={t('pending.awaiting', { time: apply.deadline ? clock(apply.deadline, timeZone) : t('pending.unknownTime') })}>
       <Group>
-        {remaining && <Text size="sm" className="tabular">{remaining} left</Text>}
-        {session.capabilities.includes('configuration.confirm') && <Button size="xs" disabled={busy} onClick={() => void finish(apply.id, 'confirmation')}>Confirm</Button>}
-        {session.capabilities.includes('configuration.apply') && <Button size="xs" color="red" variant="default" disabled={busy} onClick={() => void finish(apply.id, 'rollback')}>Roll back</Button>}
-        <Anchor component={Link} to="/changes">Review and apply</Anchor>
+        {remaining && <Text size="sm" className="tabular">{t('pending.remaining', { remaining })}</Text>}
+        {session.capabilities.includes('configuration.confirm') && <Button size="xs" disabled={busy} onClick={() => void finish(apply.id, 'confirmation')}>{t('pending.confirm')}</Button>}
+        {session.capabilities.includes('configuration.apply') && <Button size="xs" color="red" variant="default" disabled={busy} onClick={() => void finish(apply.id, 'rollback')}>{t('pending.rollBack')}</Button>}
+        <Anchor component={Link} to="/changes">{t('pending.review')}</Anchor>
       </Group>
       {error.apply === apply.id && <Text className="error-text" size="sm" role="alert" mt="xs">{error.message}</Text>}
     </Alert>

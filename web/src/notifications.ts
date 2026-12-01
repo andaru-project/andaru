@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import mark from './andaru-icon.svg';
+import { t } from './i18n';
 import type { Notification, NotificationSeverity } from './types';
 
 const severityRank: Record<NotificationSeverity, number> = {
@@ -225,7 +226,8 @@ export function showBrowserNotification(
     return null;
   }
   const title = options.hostname ? `${item.subject} — ${options.hostname}` : item.subject;
-  const fallbackBody = item.source ? `${item.severity} · ${item.source}` : item.severity;
+  const severity = t(`notifications.severity.${item.severity}`);
+  const fallbackBody = item.source ? `${severity} · ${item.source}` : severity;
   const body = item.detail?.trim() ? item.detail : fallbackBody;
   const target = isSafeAppLink(item.link) ? item.link : '/system/notifications';
   try {
