@@ -588,7 +588,7 @@ func (a *addonsAPI) buildSummary(
 		s.Saved = &copyEntry
 	}
 	// An add-on whose pin does not load is offered the catalog's entry too, so an update pins it again.
-	if newer, ok := live.ByID(m.ID); installed && ok && (newer.Digest() != m.Digest() || pinUnavailable) {
+	if newer, ok := live.ByID(m.ID); installed && ok && (newer.Digest() != m.Digest() || s.PinUnavailable) {
 		s.Update = &addonUpdateView{
 			ManifestDigest: newer.Digest(),
 			Version:        newer.Version,

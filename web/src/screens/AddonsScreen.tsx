@@ -236,7 +236,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                           <Title order={3} size="h4">{item.name}</Title>
                           {hasManifest && (
                             <Text size="xs" c="dimmed" className="tabular">
-                              {versionLabel(item.name, item.application, item.version)}
+                              {item.pinUnavailable ? 'Installed version unavailable' : versionLabel(item.name, item.application, item.version)}
                             </Text>
                           )}
                         </Group>

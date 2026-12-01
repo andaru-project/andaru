@@ -547,6 +547,8 @@ it('keeps the installed version until an update is reviewed, staged and saved wi
   expect(screen.queryByLabelText('Region')).not.toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Review update' }));
   await user.type(await screen.findByLabelText('Region'), 'eu');
+  // The update cannot be installed before it is downloaded.
+  expect(screen.getByRole('button', { name: 'Install update' })).toBeDisabled();
   await user.click(screen.getByRole('button', { name: 'Download update' }));
   await user.click(screen.getAllByRole('button', { name: 'Install update' })[0]);
   await vi.waitFor(() => expect(calls).toEqual(['stage update', 'save update {"uiHost":"sample.lan","region":"eu"}']));
@@ -580,6 +582,7 @@ it.each([
   ['activating', { Start: false, Stop: true, Restart: true }],
   ['inactive', { Start: true, Stop: false, Restart: false }],
   ['failed', { Start: true, Stop: false, Restart: false }],
+  ['unknown', { Start: true, Stop: true, Restart: true }],
 ])('offers only the unit actions that make sense for a unit %s', async (activeState, enabled) => {
   const base = makeDetail();
   fetchRoutes({
@@ -609,6 +612,7 @@ it('says an add-on whose installed manifest no longer loads needs its update sav
   });
   renderDetail();
   expect(await screen.findByText(/installed version of this add-on no longer loads/)).toBeInTheDocument();
+  expect(screen.getByText('Installed version unavailable')).toBeInTheDocument();
   expect(screen.queryByText(/manifest 1\.0\.0/)).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Review update' }));
   expect(screen.getByText(/Installing the update saves them and opens Changes/)).toBeInTheDocument();

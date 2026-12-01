@@ -83,11 +83,11 @@ const logLineOptions = [
 ];
 
 // Each action is offered only in the unit states where it does something: start a unit that is not running, stop
-// or restart one that is (or is trying to be).
-const lifecycleActions: Array<{ action: 'start' | 'stop' | 'restart'; label: string; mark: typeof PlayMark; when: (state: string) => boolean }> = [
-  { action: 'start', label: 'Start', mark: PlayMark, when: (state) => state === 'inactive' || state === 'failed' },
-  { action: 'stop', label: 'Stop', mark: StopMark, when: (state) => state === 'active' || state === 'activating' || state === 'reloading' },
-  { action: 'restart', label: 'Restart', mark: RestartMark, when: (state) => state === 'active' || state === 'activating' },
+// or restart one that is (or is trying to be). A unit whose state could not be read offers all three.
+const lifecycleActions: Array<{ action: 'start' | 'stop' | 'restart'; label: string; mark: typeof PlayMark; states: string[] }> = [
+  { action: 'start', label: 'Start', mark: PlayMark, states: ['inactive', 'failed', 'unknown'] },
+  { action: 'stop', label: 'Stop', mark: StopMark, states: ['active', 'activating', 'reloading', 'unknown'] },
+  { action: 'restart', label: 'Restart', mark: RestartMark, states: ['active', 'activating', 'unknown'] },
 ];
 
 export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: AddonDetailScreenProps) {
@@ -318,10 +318,13 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
       if (loaded?.savedObject) {
         await api.replaceAddonConfig(manifest.id, entry, loaded.savedObject.version, reviewing ? update?.manifestDigest : undefined);
         // A kept entry saved again is installed again, starting from its kept settings.
-        setSaveNotice(reviewing ? `Saved the update to version ${update?.version}.` : loaded.detail.installed ? 'Saved add-on configuration.' : 'Add-on added to saved configuration.');
-        setReviewingUpdate(false);
-        // Installing an update is saving it and applying it: Changes is where the apply happens.
-        if (reviewing) void navigate('/changes');
+        if (reviewing) {
+          // Installing an update is saving it and applying it: Changes is where the apply happens.
+          onSaved();
+          void navigate('/changes');
+          return;
+        }
+        setSaveNotice(loaded.detail.installed ? 'Saved add-on configuration.' : 'Add-on added to saved configuration.');
       } else {
         await api.createAddonConfig(entry);
         setSaveNotice('Add-on added to saved configuration.');
@@ -427,7 +430,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                 <AddonIcon item={detail} size="md" />
                 <Title order={2}>{detail.name}</Title>
                 <Text size="sm" c="dimmed" className="tabular">
-                  {detail.pinUnavailable ? detail.application.version : versionLabel(detail.name, detail.application, detail.version)}
+                  {detail.pinUnavailable ? 'Installed version unavailable' : versionLabel(detail.name, detail.application, detail.version)}
                 </Text>
                 {detail.hasChangelog && (
                   <AddonReleaseNotes key={detail.slug} api={api} slug={detail.slug} name={detail.name} onSessionLost={onSessionLost} />
@@ -533,7 +536,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
 
                 {canManage && (
                   <Group gap="xs" wrap="wrap">
-                    {!detail.staged.present && (
+                    {!detail.staged.present && !detail.pinUnavailable && (
                       <Button
                         size="xs"
                         loading={lifecycleBusy === 'stage' || detail.staged.staging}
@@ -554,7 +557,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                         Remove download
                       </Button>
                     )}
-                    {lifecycleActions.map(({ action, label, mark: Mark, when }) => (
+                    {lifecycleActions.map(({ action, label, mark: Mark, states }) => (
                       <ActionIcon
                         key={action}
                         size="lg"
@@ -562,7 +565,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                         aria-label={label}
                         title={label}
                         loading={lifecycleBusy === action}
-                        disabled={!detail.runtime.applied || detail.safeMode.active || lifecycleBusy !== null || !when(detail.runtime.activeState)}
+                        disabled={!detail.runtime.applied || detail.safeMode.active || lifecycleBusy !== null || !states.includes(detail.runtime.activeState)}
                         onClick={() => void runLifecycle(action, () => api.controlAddon(slug, action), `Add-on ${action} completed.`)}
                       >
                         <Mark />
@@ -752,7 +755,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
 
                     {canWriteConfig && (
                       <Group justify="flex-end" gap="xs">
-                        <Button type="submit" loading={saving}>
+                        <Button type="submit" loading={saving} disabled={reviewing && !update?.staged.present} title={reviewing && !update?.staged.present ? 'Download the update first' : undefined}>
                           {reviewing ? 'Install update' : detail.installed ? 'Save settings' : 'Install and save'}
                         </Button>
                       </Group>
