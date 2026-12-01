@@ -157,6 +157,8 @@ func TestShippedTailscaleCatalogConfigValidation(t *testing.T) {
 	}
 	if errs := validateAddonsAgainstCatalog(cat, dBadCIDR, nil, nil); len(errs) == 0 {
 		t.Fatal("expected rejection for invalid advertiseRoutes CIDR")
+	} else if errs[0].Key != "addon.settings.cidrInvalid" {
+		t.Fatalf("CIDR error key = %q, want the add-on's catalog key", errs[0].Key)
 	}
 
 	// Backup restoration must validate cataloged enabled add-ons fail-closed without mutating input,

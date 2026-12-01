@@ -226,7 +226,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	settings, valErrs := addon.ValidateSettings(m, raw, zones, valid)
 	if len(valErrs) > 0 {
 		for _, fe := range valErrs {
-			r.find("error", "ADDON_SETTING_INVALID", basePath+"/settings"+fe.Path, fe.Message)
+			r.result.Findings = append(r.result.Findings, Finding{Severity: "error", Code: "ADDON_SETTING_INVALID", Path: basePath + "/settings" + fe.Path, Message: fe.Message, Key: fe.Key, Params: fe.Params})
 		}
 		unsafe = true
 	}

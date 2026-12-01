@@ -18,7 +18,7 @@ import (
 // keyedTypes are the structs whose Key field names a message in the catalog; keyedSlices are named slices of them.
 var (
 	keyedTypes  = map[string]bool{"FieldError": true, "Finding": true, "errorBody": true, "apiFailure": true}
-	keyedSlices = map[string]bool{"validationError": true}
+	keyedSlices = map[string]bool{"validationError": true, "ValidationError": true}
 )
 
 // forwarder is where a function takes a message's key, English and params among its arguments; -1 when it does not,
@@ -136,7 +136,7 @@ func TestEngineKeysAreInTheCatalog(t *testing.T) {
 		if paramIndex(s.args, key) >= 0 {
 			continue // a forwarder's own body: its callers are checked
 		}
-		if _, ok := key.(*ast.SelectorExpr); ok && s.call == nil {
+		if sel, ok := key.(*ast.SelectorExpr); ok && (s.call == nil || sel.Sel.Name == "Key") {
 			continue // a key carried over from a message checked where it was made
 		}
 		lit, ok := key.(*ast.BasicLit)
