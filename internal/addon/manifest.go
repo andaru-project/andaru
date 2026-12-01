@@ -1217,9 +1217,10 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(string, st
 		seenReason := map[string]bool{}
 		for i, r := range m.SystemAccess.Reasons {
 			p := fmt.Sprintf("/systemAccess/reasons/%d", i)
-			if r = strings.TrimSpace(r); r == "" || utf8.RuneCountInString(r) > 200 || hasControlChar(r) {
+			// The reason is kept as written, so it is checked as written.
+			if hasControlChar(r) || utf8.RuneCountInString(r) > 200 || strings.TrimSpace(r) == "" {
 				bad(p, "a systemAccess reason must be 1 to 200 characters with no control characters")
-			} else if seenReason[r] {
+			} else if r = strings.TrimSpace(r); seenReason[r] {
 				bad(p, "duplicate systemAccess reason")
 			}
 			seenReason[r] = true

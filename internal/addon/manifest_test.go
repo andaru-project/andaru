@@ -357,6 +357,11 @@ func TestParseManifestRejections(t *testing.T) {
 			wantErr: "/systemAccess/reasons/0",
 		},
 		{
+			name:    "a systemAccess reason ends in no control character either",
+			mutate:  func(s string) string { return strings.Replace(s, `"Creates the tailscale0 interface."]`, `"Creates the tailscale0 interface.\n"]`, 1) },
+			wantErr: "/systemAccess/reasons/0",
+		},
+		{
 			name:    "systemAccess reasons differ",
 			mutate:  func(s string) string { return strings.Replace(s, `"Creates the tailscale0 interface."]`, `"Creates the tailscale0 interface.", "Creates the tailscale0 interface."]`, 1) },
 			wantErr: "/systemAccess/reasons/1: duplicate",
