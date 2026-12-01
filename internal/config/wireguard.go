@@ -203,7 +203,7 @@ func validateWireGuard(d *declaration) []FieldError {
 	var out []FieldError
 	bad := func(path, msg string) {
 		if len(out) < 100 {
-			out = append(out, FieldError{path, msg})
+			out = append(out, FieldError{Path: path, Message: msg})
 		}
 	}
 	zones := map[string]bool{}
@@ -390,23 +390,23 @@ func checkWireGuardKeys(d *declaration, secrets secretDocument, written map[obje
 			public, err := WireGuardPublicKey(v)
 			switch {
 			case err != nil:
-				out = append(out, FieldError{p + "/privateKeyRef", "Expected the secret to hold a non-zero 32-byte key in base64."})
+				out = append(out, FieldError{Path: p + "/privateKeyRef", Message: "Expected the secret to hold a non-zero 32-byte key in base64."})
 				continue
 			case derive:
 				w.PublicKey = public
 			case w.PublicKey != public:
-				out = append(out, FieldError{p + "/publicKey", "The public key is not the private key's."})
+				out = append(out, FieldError{Path: p + "/publicKey", Message: "The public key is not the private key's."})
 			}
 			for j := range w.Peers {
 				if w.Peers[j].PublicKey == w.PublicKey {
-					out = append(out, FieldError{fmt.Sprintf("%s/peers/%d/publicKey", p, j), "A peer cannot have the interface's own public key."})
+					out = append(out, FieldError{Path: fmt.Sprintf("%s/peers/%d/publicKey", p, j), Message: "A peer cannot have the interface's own public key."})
 				}
 			}
 		}
 		for j := range w.Peers {
 			if v, ok := value(w.ID, w.Peers[j].PresharedKeyRef); ok {
 				if _, valid := wireguardKey(v); !valid {
-					out = append(out, FieldError{fmt.Sprintf("%s/peers/%d/presharedKeyRef", p, j), "Expected the secret to hold a 32-byte key in base64."})
+					out = append(out, FieldError{Path: fmt.Sprintf("%s/peers/%d/presharedKeyRef", p, j), Message: "Expected the secret to hold a 32-byte key in base64."})
 				}
 			}
 		}

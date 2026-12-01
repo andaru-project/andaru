@@ -65,7 +65,7 @@ func TestDNSValidation(t *testing.T) {
 			tc.change(d)
 			_, e := decodeMap(t, d)
 			ve, _ := e.(validationError)
-			if !slices.Contains(ve, FieldError{Path: tc.path, Message: tc.message}) {
+			if !slices.ContainsFunc(ve, func(f FieldError) bool { return f.Path == tc.path && f.Message == tc.message }) {
 				t.Fatalf("error %v; fields %+v; want %s %q", e, ve, tc.path, tc.message)
 			}
 		})
@@ -106,7 +106,9 @@ func TestSecondDNSDeclarerBlamesBoth(t *testing.T) {
 	_, e := decodeMap(t, d)
 	ve, _ := e.(validationError)
 	for _, path := range []string{"/segments/0/addressing/dns", "/segments/1/addressing/dns"} {
-		if !slices.Contains(ve, FieldError{Path: path, Message: "Only one segment may declare DNS servers."}) {
+		if !slices.ContainsFunc(ve, func(f FieldError) bool {
+			return f.Path == path && f.Message == "Only one segment may declare DNS servers."
+		}) {
 			t.Fatalf("no error at %s: %+v", path, ve)
 		}
 	}

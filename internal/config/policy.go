@@ -41,7 +41,7 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 	var out []FieldError
 	bad := func(path, msg string) {
 		if len(out) < limit {
-			out = append(out, FieldError{path, msg})
+			out = append(out, FieldError{Path: path, Message: msg})
 		}
 	}
 	unique := func(prefix string, i int, v identity, seen map[string]bool) {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { ApiError } from '../api';
-import { t } from '../i18n';
+import { engineText, t, type EngineMessage } from '../i18n';
 import { apiBasePath } from './routing';
 
 export interface SensorReading {
@@ -440,9 +440,9 @@ function formatErrorMessage(status: number, text: string): string {
   const trimmed = text.trim();
   if (trimmed) {
     try {
-      const parsed = JSON.parse(trimmed) as { error?: { message?: unknown }; message?: unknown };
+      const parsed = JSON.parse(trimmed) as { error?: { message?: unknown; key?: string; params?: EngineMessage['params'] }; message?: unknown };
       if (typeof parsed.error?.message === 'string' && parsed.error.message) {
-        return parsed.error.message;
+        return engineText({ message: parsed.error.message, key: parsed.error.key, params: parsed.error.params });
       }
       if (typeof parsed.message === 'string' && parsed.message) {
         return parsed.message;

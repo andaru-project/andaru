@@ -39,9 +39,41 @@ function forms(key: string, count: string | number | undefined, l: string): stri
   return typeof count === 'number' ? [`${key}.${new Intl.PluralRules(l).select(count)}`, `${key}.other`, key] : [key];
 }
 
+const placeholder = /\{([A-Za-z][A-Za-z0-9_]*)\}/g;
+
 // own is a catalog's own entry: a key such as toString is never Object.prototype's.
 function own(catalog: Record<string, string> | undefined, key: string): string | undefined {
   return catalog && Object.hasOwn(catalog, key) ? catalog[key] : undefined;
+}
+
+/** EngineMessage is a message the engine sends: its English, and the catalog key and values to show it in the locale. */
+export interface EngineMessage {
+  message: string;
+  key?: string;
+  params?: Record<string, string | number | boolean>;
+}
+
+/**
+ * engineText is an engine message in the chosen locale: the catalog's engine.<key> filled from its params, or the
+ * English it came with when the catalog lacks the key or the message lacks a value its text names, as an engine newer
+ * than this page may send.
+ */
+export function engineText(m: EngineMessage): string {
+  if (!m.key) return m.message;
+  const key = `engine.${m.key}`;
+  const args: Record<string, string | number> = {};
+  for (const [name, value] of Object.entries(m.params ?? {})) {
+    if (typeof value === 'string' || typeof value === 'number') args[name] = value;
+    else if (typeof value === 'boolean') args[name] = String(value);
+  }
+  const english = forms(key, args.count, 'en').map((form) => own(catalogs.en, form)).find((v) => v !== undefined);
+  if (english === undefined || [...english.matchAll(placeholder)].some(([, name]) => !Object.hasOwn(args, name))) return m.message;
+  return t(key, args);
+}
+
+/** localized is an engine message with its text in the chosen locale. */
+export function localized<T extends EngineMessage>(m: T): T {
+  return { ...m, message: engineText(m) };
 }
 
 /**
@@ -53,5 +85,5 @@ export function t(key: string, args: Record<string, string | number> = {}): stri
   // Each catalog is read whole, with its own language's plural rules, before en's: a count never mixes languages.
   const text = [locale, 'en'].flatMap((l) => forms(key, args.count, l).map((form) => own(catalogs[l], form))).find((v) => v !== undefined);
   if (text === undefined) return key;
-  return text.replace(/\{([A-Za-z][A-Za-z0-9_]*)\}/g, (placeholder, name: string) => (Object.hasOwn(args, name) ? String(args[name]) : placeholder));
+  return text.replace(placeholder, (written, name: string) => (Object.hasOwn(args, name) ? String(args[name]) : written));
 }

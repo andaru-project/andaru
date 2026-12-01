@@ -1,5 +1,5 @@
 import { filenameFromDisposition } from './download';
-import { t } from './i18n';
+import { engineText, localized, t } from './i18n';
 import type {
   AcmeAccount,
   AcmeAccountWrite,
@@ -102,7 +102,7 @@ import type {
 } from './types';
 
 interface ErrorEnvelope {
-  error?: { code?: string; message?: string; details?: ErrorDetail[]; findings?: Finding[] };
+  error?: { code?: string; message?: string; key?: string; params?: Record<string, string | number | boolean>; details?: ErrorDetail[]; findings?: Finding[] };
 }
 
 export class ApiError extends Error {
@@ -225,9 +225,9 @@ export class ApiClient {
   private toApiError(response: Response, body: unknown): ApiError {
     const envelope = body as ErrorEnvelope | undefined;
     const code = envelope?.error?.code ?? `HTTP_${response.status}`;
-    const message = envelope?.error?.message ?? t('api.refused');
+    const message = engineText({ message: envelope?.error?.message ?? t('api.refused'), key: envelope?.error?.key, params: envelope?.error?.params });
     if (response.status === 401) this.clearSession();
-    return new ApiError(response.status, code, message, envelope?.error?.details ?? [], envelope?.error?.findings ?? []);
+    return new ApiError(response.status, code, message, (envelope?.error?.details ?? []).map(localized), (envelope?.error?.findings ?? []).map(localized));
   }
 
   private async send(
@@ -459,9 +459,10 @@ export class ApiClient {
     return this.request<VersionDetail>(`/api/v1/versions/${encodeURIComponent(id)}`);
   }
 
-  previewNetwork(savedVersion = '') {
+  async previewNetwork(savedVersion = '') {
     const query = savedVersion ? `?${new URLSearchParams({ savedVersion })}` : '';
-    return this.request<Preview>(`/api/v1/preview/network${query}`);
+    const preview = await this.request<Preview>(`/api/v1/preview/network${query}`);
+    return { ...preview, findings: preview.findings.map(localized) };
   }
 
   links() {
@@ -1267,8 +1268,9 @@ export class ApiClient {
     return this.postRestoreForm<BackupInspectionResponse>('/api/v1/restores/preview', archive, passphrase ? { passphrase } : {});
   }
 
-  previewRestore(archive: Blob, options: { passphrase?: string; stores: BackupStore[] }) {
-    return this.postRestoreForm<RestorePreviewResponse>('/api/v1/restores/preview', archive, options);
+  async previewRestore(archive: Blob, options: { passphrase?: string; stores: BackupStore[] }) {
+    const preview = await this.postRestoreForm<RestorePreviewResponse>('/api/v1/restores/preview', archive, options);
+    return { ...preview, hardwareFindings: preview.hardwareFindings.map(localized) };
   }
 
   executeRestore(

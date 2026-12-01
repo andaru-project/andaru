@@ -71,9 +71,11 @@ type restoreCounts struct {
 }
 
 type hardwareFinding struct {
-	Code    string `json:"code"`
-	Path    string `json:"path"`
-	Message string `json:"message"`
+	Code    string         `json:"code"`
+	Path    string         `json:"path"`
+	Message string         `json:"message"`
+	Key     string         `json:"key,omitempty"`
+	Params  map[string]any `json:"params,omitempty"`
 }
 
 type restorePreviewResponse struct {
@@ -476,7 +478,7 @@ func (h *backupHandler) hardware(ctx context.Context, declaration json.RawMessag
 	}
 	out := make([]hardwareFinding, 0, len(findings))
 	for _, finding := range findings {
-		out = append(out, hardwareFinding{Code: finding.Code, Path: finding.Path, Message: finding.Message})
+		out = append(out, hardwareFinding{Code: finding.Code, Path: finding.Path, Message: finding.Message, Key: finding.Key, Params: finding.Params})
 	}
 	return out, nil
 }

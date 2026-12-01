@@ -266,9 +266,9 @@ func checkPKIKeys(d *declaration, secrets secretDocument, written map[objectKey]
 		}
 		key, err := pki.ParseKey([]byte(keyPEM))
 		if err != nil {
-			out = append(out, FieldError{p + "/keyRef", "Expected the secret to hold a PEM private key: " + err.Error() + "."})
+			out = append(out, FieldError{Path: p + "/keyRef", Message: "Expected the secret to hold a PEM private key: " + err.Error() + "."})
 		} else if !pki.Matches(cert, key) {
-			out = append(out, FieldError{p + "/keyRef", "The private key does not match the certificate."})
+			out = append(out, FieldError{Path: p + "/keyRef", Message: "The private key does not match the certificate."})
 		}
 	}
 	for i, ca := range d.PKI.CAs {
@@ -283,7 +283,7 @@ func checkPKIKeys(d *declaration, secrets secretDocument, written map[objectKey]
 	}
 	for i, k := range d.PKI.TLSCryptKeys {
 		if v, ok := value("pki.tlsCryptKeys", k.ID, &k.KeyRef); ok && !pki.ValidTLSCryptKey([]byte(v)) {
-			out = append(out, FieldError{fmt.Sprintf("/pki/tlsCryptKeys/%d/keyRef", i), "Expected the secret to hold an OpenVPN static key."})
+			out = append(out, FieldError{Path: fmt.Sprintf("/pki/tlsCryptKeys/%d/keyRef", i), Message: "Expected the secret to hold an OpenVPN static key."})
 		}
 	}
 	return out

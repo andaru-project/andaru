@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { pickLocale, t } from './i18n';
+import { engineText, pickLocale, t } from './i18n';
 import en from './locales/en.json';
 
 describe('t', () => {
@@ -60,4 +60,12 @@ it('has every secret message notificationChannels.ts asks for', () => {
       expect((en as Record<string, string>)[`notificationChannels.secret.${secret}.${message}`], `${secret}.${message}`).toBeDefined();
     }
   }
+});
+
+describe('engineText', () => {
+  it('shows a keyed engine message from the catalog, and its English otherwise', () => {
+    expect(engineText({ message: 'English', key: 'openvpn.notRunning' })).toBe(t('engine.openvpn.notRunning'));
+    expect(engineText({ message: 'From a newer engine', key: 'no.such.key' })).toBe('From a newer engine');
+    expect(engineText({ message: 'Unkeyed' })).toBe('Unkeyed');
+  });
 });

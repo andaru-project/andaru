@@ -65,12 +65,18 @@ English.
 These include field errors, preview findings, refusals and lifecycle errors. They already carry a stable `code` (such as
 `ADDON_IMAGE_NOT_STAGED`), or a `path` for field errors, but their meaning is in the English `message`.
 
-- **The shape:** each gains `params`, the values the message names. The UI renders it as
-  `t("engine." + code, params)`.
-- **Codes:** field errors get codes too (`VALUE_REQUIRED`, `NOT_A_CIDR` and so on).
+- **The shape:** each message gains `key`, its name in the catalog, and `params`, the values it names. The UI renders it
+  as `t("engine." + key, params)`. The `key` is separate from the error `code`: a code is part of the API contract that
+  clients branch on (`NOT_FOUND`), and one code carries many messages ("The instance does not exist.", "The client is
+  not connected."), so each message gets its own key while the code stays as it is. Field errors and findings carry
+  `key` and `params` the same way.
 - **The English message stays:** it is the English rendering, for the CLI, logs and older clients. Nothing parses it.
-- **A guard:** a Go test checks that every code the engine can emit has an `engine.<code>` key in `web/src/locales/en.json`.
-  The codes are constants, so the test can list them.
+  A message without a key, or with one an older UI does not know, shows its English.
+- **The UI translates at its boundary:** `ApiClient` renders the message of an error, its field errors and the
+  preview's findings as they arrive, so screens keep showing `.message`.
+- **A guard:** a Go test (`internal/catalogcheck`) parses the engine's source and checks that every key it sends is a
+  string literal with an `engine.<key>` entry in `web/src/locales/en.json`, and that every placeholder of that English
+  is among the message's params.
 
 This is the largest part: about 700 messages, mostly in `internal/config`. It moves by package, one PR each. A message
 without a key falls back to its English `message`, so the UI keeps working while it moves.

@@ -281,7 +281,7 @@ func validateIPsec(d *declaration) []FieldError {
 	var out []FieldError
 	bad := func(path, msg string) {
 		if len(out) < 100 {
-			out = append(out, FieldError{path, msg})
+			out = append(out, FieldError{Path: path, Message: msg})
 		}
 	}
 	zones := map[string]bool{}
@@ -557,7 +557,7 @@ func checkIPsecSecrets(d *declaration, secrets secretDocument, written map[objec
 		}
 		for _, s := range c.secrets() {
 			if !s.ref.Unresolved && secrets.Scopes["core"][s.ref.Secret].Value == "" {
-				out = append(out, FieldError{fmt.Sprintf("/vpn/ipsec/%d%s", i, s.path), "Expected a non-empty secret."})
+				out = append(out, FieldError{Path: fmt.Sprintf("/vpn/ipsec/%d%s", i, s.path), Message: "Expected a non-empty secret."})
 			}
 		}
 	}
@@ -576,11 +576,11 @@ func unresolvedIPsec(d *declaration) []FieldError {
 		}
 		for _, s := range c.secrets() {
 			if s.ref.Unresolved {
-				out = append(out, FieldError{fmt.Sprintf("/vpn/ipsec/%d%s", i, s.path), "Secret " + s.ref.Secret + " is unresolved; explicitly bind or set it before applying."})
+				out = append(out, FieldError{Path: fmt.Sprintf("/vpn/ipsec/%d%s", i, s.path), Message: "Secret " + s.ref.Secret + " is unresolved; explicitly bind or set it before applying."})
 			}
 		}
 		if x := certs[c.Auth.LocalCertID]; x != nil && x.KeyRef.Unresolved {
-			out = append(out, FieldError{fmt.Sprintf("/vpn/ipsec/%d/auth/localCertId", i), "The private key of certificate " + x.Name + " is unresolved; set it before applying."})
+			out = append(out, FieldError{Path: fmt.Sprintf("/vpn/ipsec/%d/auth/localCertId", i), Message: "The private key of certificate " + x.Name + " is unresolved; set it before applying."})
 		}
 	}
 	return out

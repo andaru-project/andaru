@@ -11,6 +11,33 @@ const session = {
 };
 
 describe('ApiClient', () => {
+  it('shows keyed engine messages from the catalog, keeping the English of unkeyed ones', async () => {
+    fetchQueue(jsonResponse(409, { error: {
+      code: 'OPENVPN_NOT_RUNNING', message: 'engine English', key: 'openvpn.notRunning',
+      details: [{ path: '/a', message: 'detail English', key: 'openvpn.remoteHostInvalid' }, { path: '/b', message: 'unkeyed detail' }],
+    } }));
+    const error = await new ApiClient('csrf').openvpnStatus().catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      code: 'OPENVPN_NOT_RUNNING',
+      message: 'The instance is not running; apply it first.',
+      details: [{ message: 'Expected the host name or address clients reach the server at.' }, { message: 'unkeyed detail' }],
+    });
+    fetchQueue(jsonResponse(422, { error: {
+      code: 'X', message: 'newer engine English', key: 'no.such.key', details: [], findings: [{ severity: 'error', code: 'Y', path: '/c', message: 'f', key: 'openvpn.notRunning' }],
+    } }));
+    expect(await new ApiClient('csrf').openvpnStatus().catch((e: unknown) => e)).toMatchObject({
+      message: 'newer engine English', findings: [{ message: 'The instance is not running; apply it first.' }],
+    });
+  });
+
+  it('shows keyed restore hardware findings from the catalog', async () => {
+    fetchQueue(jsonResponse(200, { hardwareFindings: [
+      { code: 'X', path: '/a', message: 'finding English', key: 'openvpn.notRunning' }, { code: 'Y', path: '/b', message: 'unkeyed finding' },
+    ] }));
+    const preview = await new ApiClient('csrf').previewRestore(new Blob(), { stores: [] });
+    expect(preview.hardwareFindings.map((f) => f.message)).toEqual(['The instance is not running; apply it first.', 'unkeyed finding']);
+  });
+
   it('uses same-origin cookies and the rotated CSRF token only for state changes', async () => {
     const fetchMock = fetchQueue(
       jsonResponse(200, session),

@@ -257,9 +257,9 @@ func checkDDNSSecrets(d *declaration, secrets secretDocument, written map[object
 			}
 			v, path := secrets.Scopes["core"][s.ref.Secret].Value, fmt.Sprintf("/ddns/%d%s", i, s.path)
 			if v == "" {
-				out = append(out, FieldError{path, "Expected a non-empty secret."})
+				out = append(out, FieldError{Path: path, Message: "Expected a non-empty secret."})
 			} else if _, err := base64.StdEncoding.DecodeString(v); e.Provider == "rfc2136" && s.path == "/secrets/tsigKey" && err != nil {
-				out = append(out, FieldError{path, "Expected the TSIG key in base64, as tsig-keygen prints it."})
+				out = append(out, FieldError{Path: path, Message: "Expected the TSIG key in base64, as tsig-keygen prints it."})
 			}
 		}
 	}
