@@ -672,7 +672,7 @@ export function computeSingleVlanLayout(
       })),
       ...(spec.accessPorts.length > 4 ? [{ text: t('netplane.vlanFlow.endpoint.moreAccessPorts', { count: spec.accessPorts.length - 4 }), tone: 'dim' as const }] : []),
       ...spec.ssids.slice(0, 3).map((s): FlowEndpointLine => ({
-        text: t('netplane.vlanFlow.endpoint.ssid', { name: s.name, clients: s.client_count }),
+        text: t('netplane.vlanFlow.endpoint.ssid', { name: s.name, count: s.client_count }),
         tone: !s.reachable && hasGateway ? 'warn' : 'normal',
       })),
       ...(spec.ssids.length > 3 ? [{ text: t('netplane.vlanFlow.endpoint.moreSsids', { count: spec.ssids.length - 3 }), tone: 'dim' as const }] : []),

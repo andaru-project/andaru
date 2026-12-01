@@ -59,7 +59,7 @@ export function useFleetLookups(
   );
   const vlanColors = useMemo(() => buildVlanColorMap(vlans), [vlans]);
   const hasCrit = findings.some((f) => f.severity === 'crit');
-  const enabledTargets = useMemo(() => targets.filter((t) => t.enabled), [targets]);
+  const enabledTargets = useMemo(() => targets.filter((target) => target.enabled), [targets]);
 
   return {
     devices,
@@ -188,8 +188,8 @@ export function useFleetData({
         // Ignore non-JSON SSE keepalive/frames.
       }
     };
-    for (const t of SSE_EVENT_TYPES) {
-      es.addEventListener(t, onEvent as EventListener);
+    for (const type of SSE_EVENT_TYPES) {
+      es.addEventListener(type, onEvent as EventListener);
     }
     return () => {
       window.clearTimeout(retry);
@@ -200,9 +200,9 @@ export function useFleetData({
   const handlePollAll = useCallback(async () => {
     setPollBusy(true);
     try {
-      const enabled = canPoll ? targets.filter((t) => t.enabled) : [];
-      const results = await Promise.allSettled(enabled.map((t) => api.pollTarget(t.id)));
-      const failed = enabled.filter((_, i) => results[i].status === 'rejected').map((t) => t.name || t.id);
+      const enabled = canPoll ? targets.filter((target) => target.enabled) : [];
+      const results = await Promise.allSettled(enabled.map((target) => api.pollTarget(target.id)));
+      const failed = enabled.filter((_, i) => results[i].status === 'rejected').map((target) => target.name || target.id);
       // Refresh anyway so targets that did poll show their new state.
       await runRefresh(false);
       setPollErr(failed.length > 0 ? t('netplane.fleet.pollFailedFor', { targets: failed.join(', ') }) : null);

@@ -135,9 +135,9 @@ export function vlanHealth(vlan: VLANFlowVLAN, findings: VLANFlowFinding[]): Vla
 export function modeShort(mode: VLANMode): string {
   switch (mode) {
     case 'tagged':
-      return 'T';
+      return t('netplane.mode.tagged');
     case 'untagged':
-      return 'U';
+      return t('netplane.mode.untagged');
     case 'none':
       return '✕';
     case 'unknown':

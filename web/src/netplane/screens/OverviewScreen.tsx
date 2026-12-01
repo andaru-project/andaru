@@ -143,7 +143,7 @@ export function OverviewScreen({
             gap={4}
             empty={
               <Text size="xs" c="dimmed">
-                {flowLoaded ? t('netplane.overview.kpi.vlansTraced', { vlans: flow.vlans.length }) : t('netplane.overview.kpi.noFlowReport')}
+                {flowLoaded ? t('netplane.overview.kpi.vlansTraced', { count: flow.vlans.length }) : t('netplane.overview.kpi.noFlowReport')}
               </Text>
             }
           />
@@ -205,7 +205,7 @@ export function OverviewScreen({
             <Text size="xs" fw={600} c="dimmed" tt="uppercase">{t('netplane.overview.kpi.topologyLinks')}</Text>
             <Text size="xl" fw={700} ff="monospace">{topology?.edges.length ?? 0}</Text>
             <Text size="xs" c="dimmed">
-              {t('netplane.overview.kpi.nodesMapped', { nodes: topology?.nodes.filter((n) => n.kind === 'device').length ?? 0 })}
+              {t('netplane.overview.kpi.nodesMapped', { count: topology?.nodes.filter((n) => n.kind === 'device').length ?? 0 })}
             </Text>
           </button>
         )}
@@ -292,7 +292,7 @@ export function OverviewScreen({
                 subtitle={[
                   l.sfp?.rx_power_dbm != null ? `RX ${l.sfp.rx_power_dbm.toFixed(2)} dBm` : '',
                   l.sfp?.vendor ? `${l.sfp.vendor} ${l.sfp.part_number ?? ''}`.trim() : '',
-                  l.counters ? t('netplane.overview.attention.rxErrors', { errors: l.counters.rx_errors }) : '',
+                  l.counters ? t('netplane.overview.attention.rxErrors', { count: l.counters.rx_errors }) : '',
                 ].filter(Boolean).join(' · ')}
                 subtitleMono
                 action={

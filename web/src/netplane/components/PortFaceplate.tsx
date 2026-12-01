@@ -33,6 +33,7 @@ import {
   findingsForPort,
   getVlanColor,
   isStpBlocked,
+  modeShort,
 } from '../vlanUtils';
 import { VlanChip } from './Badges';
 import { CardHeader, FindingCallout, PortButton, Stat } from './ui';
@@ -148,7 +149,7 @@ export function PortFaceplate({
           <span className="np-port-tags-row">
             {vlanBadge && (
               <span className={`np-port-mini ${vlanBadge.mode === 'T' ? 'np-port-mini-t' : 'np-port-mini-u'}`}>
-                {t(vlanBadge.mode === 'T' ? 'netplane.port.taggedShort' : 'netplane.port.untaggedShort')} {vlanBadge.vid}
+                {modeShort(vlanBadge.mode === 'T' ? 'tagged' : 'untagged')} {vlanBadge.vid}
               </span>
             )}
             {!vlanBadge && l.is_fiber && <span className="np-port-mini np-port-mini-sfp">{l.media}</span>}
@@ -337,7 +338,7 @@ export function PortFaceplate({
                 <Text size="11px" fw={700} tt="uppercase" c="dimmed">{t('netplane.port.vlans')}</Text>
                 {selected.pvid != null ? (
                   <Group gap={6}>
-                    <span className="np-tag-chip u">{t('netplane.port.untaggedShort')}</span>
+                    <span className="np-tag-chip u">{modeShort('untagged')}</span>
                     <VlanChip vid={selected.pvid} vlansById={vlansById} colorMap={vlanColors} />
                   </Group>
                 ) : (
@@ -347,7 +348,7 @@ export function PortFaceplate({
                   <>
                     <Text size="xs" c="dimmed">|</Text>
                     <Group gap={6} wrap="wrap">
-                      <span className="np-tag-chip t">{t('netplane.port.taggedShort')}</span>
+                      <span className="np-tag-chip t">{modeShort('tagged')}</span>
                       {selected.tagged_vlans.map((vid) => (
                         <VlanChip key={vid} vid={vid} vlansById={vlansById} colorMap={vlanColors} />
                       ))}
