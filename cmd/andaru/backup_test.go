@@ -49,7 +49,8 @@ func TestBackupCommandParsingIsExact(t *testing.T) {
 
 func TestBackupErrorEnvelopeMustBeStructured(t *testing.T) {
 	valid, _ := json.Marshal(map[string]any{"error": map[string]any{"code": "INVALID_ARCHIVE", "message": "The archive is invalid.", "details": []any{}}})
-	if !validAPIError(valid) {
+	keyed, _ := json.Marshal(map[string]any{"error": map[string]any{"code": "NOT_FOUND", "message": "Not found.", "key": "common.notFound", "params": map[string]any{"id": "x"}, "details": []any{}}})
+	if !validAPIError(valid) || !validAPIError(keyed) {
 		t.Fatal("rejected contract error envelope")
 	}
 	for _, raw := range [][]byte{

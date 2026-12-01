@@ -35,11 +35,11 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		switch {
 		case len(parts) == 2 && parts[0] == "kept" && parts[1] == "recovery":
 			if r.Method != http.MethodPost {
-				writeError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "POST is required.")
+				writeKeyedError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "api.config.postRequired", "POST is required.", nil)
 				return
 			}
 			if _, err := os.Lstat(store.Directory()); err != nil {
-				writeError(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", "The state directory is missing.")
+				writeKeyedError(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", "api.config.stateDirectoryMissing", "The state directory is missing.", nil)
 				return
 			}
 			if err := writeRecovery(r.Context(), store); errors.Is(err, config.ErrUpgradePending) {
@@ -47,7 +47,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 				return
 			} else if err != nil {
 				slog.Error("store the recovery network", "error", err)
-				writeError(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", "The recovery network was not stored.")
+				writeKeyedError(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", "api.config.recoveryNetworkNotStored", "The recovery network was not stored.", nil)
 				return
 			}
 			w.WriteHeader(http.StatusNoContent)
@@ -152,12 +152,12 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			allowed = []string{"GET", "HEAD"}
 		}
 		if route == "" {
-			writeError(w, r, 404, "NOT_FOUND", "Resource not found.")
+			writeKeyedError(w, r, 404, "NOT_FOUND", "common.notFound", "Resource not found.", nil)
 			return
 		}
 		if !slices.Contains(allowed, r.Method) {
 			w.Header().Set("Allow", strings.Join(allowed, ", "))
-			writeError(w, r, 405, "METHOD_NOT_ALLOWED", "Method not allowed.")
+			writeKeyedError(w, r, 405, "METHOD_NOT_ALLOWED", "common.methodNotAllowed", "Method not allowed.", nil)
 			return
 		}
 		send := func(status int, value any, e error) {
@@ -196,12 +196,12 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			case "aliases-search":
 				values, parseErr := url.ParseQuery(r.URL.RawQuery)
 				if parseErr != nil {
-					writeError(w, r, 400, "INVALID_REQUEST", "Invalid alias search query encoding.")
+					writeKeyedError(w, r, 400, "INVALID_REQUEST", "api.config.aliasSearchEncodingInvalid", "Invalid alias search query encoding.", nil)
 					return
 				}
-				q, msg := parseAliasSearchQuery(values)
-				if msg != "" {
-					writeError(w, r, 400, "INVALID_REQUEST", msg)
+				q, failure := parseAliasSearchQuery(values)
+				if failure != nil {
+					failure.write(w, r)
 					return
 				}
 				v, e := store.SearchAliases(r.Context(), q)
@@ -211,14 +211,14 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 				var before *config.Version
 				for key, values := range r.URL.Query() {
 					if (key != "limit" && key != "before") || len(values) != 1 {
-						writeError(w, r, 400, "INVALID_REQUEST", "Invalid history query.")
+						writeKeyedError(w, r, 400, "INVALID_REQUEST", "api.config.historyQueryInvalid", "Invalid history query.", nil)
 						return
 					}
 				}
 				if v, ok := r.URL.Query()["limit"]; ok {
 					n, e := strconv.Atoi(v[0])
 					if e != nil {
-						writeError(w, r, 400, "INVALID_REQUEST", "Invalid history limit.")
+						writeKeyedError(w, r, 400, "INVALID_REQUEST", "api.config.historyLimitInvalid", "Invalid history limit.", nil)
 						return
 					}
 					limit = n
@@ -226,7 +226,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 				if v, ok := r.URL.Query()["before"]; ok {
 					n, e := config.ParseVersion(v[0])
 					if e != nil {
-						writeError(w, r, 400, "INVALID_REQUEST", "Invalid history cursor.")
+						writeKeyedError(w, r, 400, "INVALID_REQUEST", "api.config.historyCursorInvalid", "Invalid history cursor.", nil)
 						return
 					}
 					before = &n
@@ -236,7 +236,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			case "version":
 				version, e := config.ParseVersion(id)
 				if e != nil {
-					writeError(w, r, 400, "INVALID_REQUEST", "Invalid saved version.")
+					writeKeyedError(w, r, 400, "INVALID_REQUEST", "api.config.savedVersionInvalid", "Invalid saved version.", nil)
 					return
 				}
 				v, e := store.Version(r.Context(), version)
@@ -248,9 +248,9 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		if e != nil {
 			var tooLarge *http.MaxBytesError
 			if errors.As(e, &tooLarge) {
-				writeError(w, r, 413, "REQUEST_TOO_LARGE", "Request body exceeds its size limit.")
+				writeKeyedError(w, r, 413, "REQUEST_TOO_LARGE", "api.config.bodyTooLarge", "Request body exceeds its size limit.", nil)
 			} else {
-				writeError(w, r, 400, "INVALID_REQUEST", "Could not read request body.")
+				writeKeyedError(w, r, 400, "INVALID_REQUEST", "api.config.bodyUnreadable", "Could not read request body.", nil)
 			}
 			return
 		}
@@ -260,7 +260,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 				ExpectedSavedVersion config.Version    `json:"expectedSavedVersion"`
 			}
 			if !strictJSON(raw, &request, "choices", "expectedSavedVersion") {
-				writeError(w, r, 400, "INVALID_REQUEST", "Expected choices and, to save them, expectedSavedVersion.")
+				writeKeyedError(w, r, 400, "INVALID_REQUEST", "api.config.choicesExpected", "Expected choices and, to save them, expectedSavedVersion.", nil)
 				return
 			}
 			if route == "upgrade-preview" {
@@ -270,7 +270,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			}
 			actor, ok := actorFromRequest(r)
 			if !ok {
-				writeError(w, r, http.StatusForbidden, "FORBIDDEN", "A verified actor is required.")
+				writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "common.actorRequired", "A verified actor is required.", nil)
 				return
 			}
 			result, e := store.Upgrade(r.Context(), actor.Actor, request.ExpectedSavedVersion, request.Choices)
@@ -318,7 +318,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		}
 		actor, ok := actorFromRequest(r)
 		if !ok {
-			writeError(w, r, http.StatusForbidden, "FORBIDDEN", "A verified actor is required.")
+			writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "common.actorRequired", "A verified actor is required.", nil)
 			return
 		}
 		// The channels are the notifications' settings: whichever route carries a change to them, it takes
@@ -330,18 +330,18 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		sends := func(o config.Operation) bool { return channelOp(o) && o.Op != "delete" } // deleting one sends nothing
 		if slices.ContainsFunc(changes.Operations, channelOp) && !hasCapability(actor, authz.NotificationsManage) ||
 			slices.ContainsFunc(changes.Operations, sends) && !hasCapability(actor, authz.ConfigurationRead) {
-			writeError(w, r, http.StatusForbidden, "FORBIDDEN", "Changing notification channels requires notifications.manage, and configuration.read unless deleting.")
+			writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "api.config.notificationsForbidden", "Changing notification channels requires notifications.manage, and configuration.read unless deleting.", nil)
 			return
 		}
 		isPKICollection := func(c string) bool {
 			return c == "pki.cas" || c == "pki.certificates" || c == "pki.tlsCryptKeys"
 		}
 		if slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return isPKICollection(o.Collection) }) && !hasCapability(actor, authz.CertificatesManage) {
-			writeError(w, r, http.StatusForbidden, "FORBIDDEN", "Changing PKI objects requires certificates.manage.")
+			writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "api.config.pkiForbidden", "Changing PKI objects requires certificates.manage.", nil)
 			return
 		}
 		if slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return strings.HasPrefix(o.Collection, "acme.") }) && !hasCapability(actor, authz.CertificatesManage) {
-			writeError(w, r, http.StatusForbidden, "FORBIDDEN", "Changing ACME accounts and orders requires certificates.manage.")
+			writeKeyedError(w, r, http.StatusForbidden, "FORBIDDEN", "api.config.acmeForbidden", "Changing ACME accounts and orders requires certificates.manage.", nil)
 			return
 		}
 		var pkiFinishes []func(audit.Result)
@@ -364,7 +364,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 							for _, fin := range pkiFinishes {
 								fin(audit.ResultFailure)
 							}
-							writeError(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", "Identity allocation failed.")
+							writeKeyedError(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", "api.config.identityAllocationFailed", "Identity allocation failed.", nil)
 							return
 						}
 						if err := changes.AssignID(i, allocated); err != nil {
@@ -457,7 +457,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 					return
 				}
 			}
-			writeError(w, r, 503, "STORE_UNAVAILABLE", "Saved response is unavailable; read current state before retrying.")
+			writeKeyedError(w, r, 503, "STORE_UNAVAILABLE", "api.config.savedResponseUnavailable", "Saved response is unavailable; read current state before retrying.", nil)
 			return
 		}
 		if r.Method == "DELETE" {
@@ -480,7 +480,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 				return
 			}
 		}
-		writeError(w, r, 503, "STORE_UNAVAILABLE", "Saved response is unavailable; read current state before retrying.")
+		writeKeyedError(w, r, 503, "STORE_UNAVAILABLE", "api.config.savedResponseUnavailable", "Saved response is unavailable; read current state before retrying.", nil)
 	})
 }
 func objectPrecondition(id string, tags []string, whole bool) (*config.Version, error) {
@@ -523,7 +523,7 @@ func objectPrecondition(id string, tags []string, whole bool) (*config.Version, 
 func writeConfigurationError(w http.ResponseWriter, r *http.Request, e error) {
 	var f *config.Fault
 	if !errors.As(e, &f) {
-		writeError(w, r, 503, "STORE_UNAVAILABLE", "Configuration storage is unavailable; inspect the engine journal.")
+		writeKeyedError(w, r, 503, "STORE_UNAVAILABLE", "api.config.storageUnavailable", "Configuration storage is unavailable; inspect the engine journal.", nil)
 		return
 	}
 	status := 503
@@ -599,14 +599,19 @@ func writeRecovery(ctx context.Context, store *config.Store) error {
 	return keptStore.Put(ctx, "recovery", body, true)
 }
 
-func parseAliasSearchQuery(values url.Values) (config.AliasSearchQuery, string) {
+// aliasSearchInvalid refuses an alias search query; key names message in the web UI's catalog.
+func aliasSearchInvalid(key, message string) *apiFailure {
+	return &apiFailure{status: http.StatusBadRequest, code: "INVALID_REQUEST", message: message, key: key}
+}
+
+func parseAliasSearchQuery(values url.Values) (config.AliasSearchQuery, *apiFailure) {
 	allowed := map[string]bool{
 		"type": true, "q": true, "kind": true, "family": true,
 		"excludeGroups": true, "exclude": true, "limit": true,
 	}
 	for key, vals := range values {
 		if !allowed[key] || len(vals) != 1 {
-			return config.AliasSearchQuery{}, "Invalid alias search query."
+			return config.AliasSearchQuery{}, aliasSearchInvalid("api.config.aliasSearchInvalid", "Invalid alias search query.")
 		}
 	}
 	out := config.AliasSearchQuery{
@@ -618,13 +623,13 @@ func parseAliasSearchQuery(values url.Values) (config.AliasSearchQuery, string) 
 		Limit:   20,
 	}
 	if out.Type != "addresses" && out.Type != "ports" {
-		return config.AliasSearchQuery{}, "Alias search type must be addresses or ports."
+		return config.AliasSearchQuery{}, aliasSearchInvalid("api.config.aliasSearchTypeInvalid", "Alias search type must be addresses or ports.")
 	}
 	if !utf8.ValidString(out.Query) || utf8.RuneCountInString(out.Query) > 256 {
-		return config.AliasSearchQuery{}, "Alias search query is invalid or too long."
+		return config.AliasSearchQuery{}, aliasSearchInvalid("api.config.aliasSearchQueryInvalid", "Alias search query is invalid or too long.")
 	}
 	if !utf8.ValidString(out.Exclude) || utf8.RuneCountInString(out.Exclude) > 128 {
-		return config.AliasSearchQuery{}, "Alias search exclude ID is invalid or too long."
+		return config.AliasSearchQuery{}, aliasSearchInvalid("api.config.aliasSearchExcludeInvalid", "Alias search exclude ID is invalid or too long.")
 	}
 	if out.Kind != "" {
 		validKinds := []string{"host", "network", "range", "group", "url", "hostnames"}
@@ -632,12 +637,12 @@ func parseAliasSearchQuery(values url.Values) (config.AliasSearchQuery, string) 
 			validKinds = []string{"tcp", "udp", "icmp", "icmpv6", "group"}
 		}
 		if !slices.Contains(validKinds, out.Kind) {
-			return config.AliasSearchQuery{}, "Invalid alias kind for this search type."
+			return config.AliasSearchQuery{}, aliasSearchInvalid("api.config.aliasSearchKindInvalid", "Invalid alias kind for this search type.")
 		}
 	}
 	if out.Family != "" {
 		if out.Type != "addresses" || (out.Family != "ipv4" && out.Family != "ipv6") {
-			return config.AliasSearchQuery{}, "Invalid alias family filter."
+			return config.AliasSearchQuery{}, aliasSearchInvalid("api.config.aliasSearchFamilyInvalid", "Invalid alias family filter.")
 		}
 	}
 	if raw, ok := values["excludeGroups"]; ok {
@@ -647,15 +652,15 @@ func parseAliasSearchQuery(values url.Values) (config.AliasSearchQuery, string) 
 		case "false":
 			out.ExcludeGroups = false
 		default:
-			return config.AliasSearchQuery{}, "Invalid excludeGroups flag."
+			return config.AliasSearchQuery{}, aliasSearchInvalid("api.config.aliasSearchExcludeGroupsInvalid", "Invalid excludeGroups flag.")
 		}
 	}
 	if raw, ok := values["limit"]; ok {
 		n, err := strconv.Atoi(raw[0])
 		if err != nil || n < 1 || n > 50 {
-			return config.AliasSearchQuery{}, "Alias search limit must be between 1 and 50."
+			return config.AliasSearchQuery{}, aliasSearchInvalid("api.config.aliasSearchLimitInvalid", "Alias search limit must be between 1 and 50.")
 		}
 		out.Limit = n
 	}
-	return out, ""
+	return out, nil
 }

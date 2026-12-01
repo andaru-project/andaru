@@ -86,6 +86,9 @@ type backupErrorEnvelope struct {
 		Code    string             `json:"code"`
 		Message string             `json:"message"`
 		Details *[]json.RawMessage `json:"details"`
+		// The web UI's catalog key and its values; the CLI prints the English message.
+		Key    string          `json:"key"`
+		Params json.RawMessage `json:"params"`
 	} `json:"error"`
 }
 
