@@ -31,12 +31,12 @@ type gateInput struct {
 // applyFindings returns the findings that refuse this apply; none means it may proceed.
 func applyFindings(in gateInput) []render.Finding {
 	var out []render.Finding
-	refuse := func(code, path, message string) {
-		out = append(out, render.Finding{Severity: "error", Code: code, Path: path, Message: message})
+	refuse := func(code, path, key, message string) {
+		out = append(out, render.Finding{Severity: "error", Code: code, Path: path, Key: key, Message: message})
 	}
 	if !in.BootUnit {
 		// Without it a confirmed generation is not restored at boot.
-		refuse("BOOT_UNIT_DISABLED", "andaru-network-boot.service", "Enable andaru-network-boot.service first: it restores the confirmed network configuration at every boot.")
+		refuse("BOOT_UNIT_DISABLED", "andaru-network-boot.service", "api.apply.bootUnitDisabled", "Enable andaru-network-boot.service first: it restores the confirmed network configuration at every boot.")
 	}
 	for _, f := range in.Result.Findings {
 		if f.Severity == "error" {
@@ -73,13 +73,13 @@ func applyFindings(in gateInput) []render.Finding {
 		advertised := ra != nil && ra.Mode != "disabled" && (ra.Mode != "" || ra.Enabled)
 		served := slices.IndexFunc(declared.DHCP6, func(e dhcp6Gate) bool { return e.Segment == s.ID }) >= 0
 		if ra != nil && !served && (slices.Contains([]string{"managed", "assisted", "stateless"}, ra.Mode) || ra.Mode == "" && ra.Enabled && (ra.Managed || ra.OtherInfo)) {
-			refuse("APPLY_UNSUPPORTED", fmt.Sprintf("/segments/%d/addressing/ipv6/ra/mode", i), "This router advertisement mode sends clients to a DHCPv6 server: it needs a DHCPv6 entry for this segment.")
+			refuse("APPLY_UNSUPPORTED", fmt.Sprintf("/segments/%d/addressing/ipv6/ra/mode", i), "api.apply.raNeedsDHCP6", "This router advertisement mode sends clients to a DHCPv6 server: it needs a DHCPv6 entry for this segment.")
 		} else if declared.Management.Segment == "" && advertised {
 			// IPv6 forwarding stays off without the filter: clients would send everything to a router that drops it.
-			refuse("APPLY_UNSUPPORTED", fmt.Sprintf("/segments/%d/addressing/ipv6/ra/mode", i), "Router advertisements need the packet filter, which needs a management segment. Set management.segment.")
+			refuse("APPLY_UNSUPPORTED", fmt.Sprintf("/segments/%d/addressing/ipv6/ra/mode", i), "api.apply.raNeedsFilter", "Router advertisements need the packet filter, which needs a management segment. Set management.segment.")
 		}
 		if declared.Management.Segment == "" && s.Addressing.IPv6.Mode == "delegated" && !advertised {
-			refuse("APPLY_UNSUPPORTED", fmt.Sprintf("/segments/%d/addressing/ipv6/mode", i), "A delegated prefix is routed, which needs the packet filter and so a management segment. Set management.segment.")
+			refuse("APPLY_UNSUPPORTED", fmt.Sprintf("/segments/%d/addressing/ipv6/mode", i), "api.apply.delegatedPrefixNeedsFilter", "A delegated prefix is routed, which needs the packet filter and so a management segment. Set management.segment.")
 		}
 	}
 
@@ -89,21 +89,21 @@ func applyFindings(in gateInput) []render.Finding {
 	_ = json.Unmarshal(declared.DNS, &dns)
 	if declared.Management.Segment == "" && len(dns.VirtualAddresses) > 0 {
 		// A virtual address is on no segment: only the filter decides who may ask the DNS service there.
-		refuse("APPLY_UNSUPPORTED", "/dns/virtualAddresses", "The DNS service on virtual addresses needs the packet filter, which needs a management segment. Set management.segment.")
+		refuse("APPLY_UNSUPPORTED", "/dns/virtualAddresses", "api.apply.dnsVirtualAddressesNeedFilter", "The DNS service on virtual addresses needs the packet filter, which needs a management segment. Set management.segment.")
 	}
 	for i, v := range declared.VirtualAddresses {
 		if declared.Management.Segment == "" && v.Kind == "proxyArp" {
 			// The kernel proxies ARP only for routes it forwards to, and forwarding stays off without the filter.
-			refuse("APPLY_UNSUPPORTED", fmt.Sprintf("/virtualAddresses/%d/kind", i), "Proxy ARP entries need the packet filter, which needs a management segment. Set management.segment.")
+			refuse("APPLY_UNSUPPORTED", fmt.Sprintf("/virtualAddresses/%d/kind", i), "api.apply.proxyARPNeedsFilter", "Proxy ARP entries need the packet filter, which needs a management segment. Set management.segment.")
 		}
 		if declared.Management.Segment == "" && v.Kind == "proxyNdp" {
 			// The routes to the hosts' segments need forwarding, which stays off without the filter.
-			refuse("APPLY_UNSUPPORTED", fmt.Sprintf("/virtualAddresses/%d/kind", i), "Proxy NDP entries need the packet filter, which needs a management segment. Set management.segment.")
+			refuse("APPLY_UNSUPPORTED", fmt.Sprintf("/virtualAddresses/%d/kind", i), "api.apply.proxyNDPNeedsFilter", "Proxy NDP entries need the packet filter, which needs a management segment. Set management.segment.")
 		}
 	}
 	for i, e := range declared.DHCP6 {
 		if declared.Management.Segment == "" && len(e.PrefixDelegation) > 0 && string(e.PrefixDelegation) != "null" {
-			refuse("APPLY_UNSUPPORTED", fmt.Sprintf("/dhcp6/%d/prefixDelegation", i), "Delegated prefixes are routed, which needs the packet filter and so a management segment. Set management.segment.")
+			refuse("APPLY_UNSUPPORTED", fmt.Sprintf("/dhcp6/%d/prefixDelegation", i), "api.apply.prefixDelegationNeedsFilter", "Delegated prefixes are routed, which needs the packet filter and so a management segment. Set management.segment.")
 		}
 	}
 
@@ -122,13 +122,13 @@ func applyFindings(in gateInput) []render.Finding {
 		}
 		connected := slices.ContainsFunc(in.Links[i].Addresses, func(a host.AddressStatus) bool { return a.Scope == "global" })
 		if _, ok := rendered(networkDir + "50-andaru-" + m.Name + ".network"); connected && !ok {
-			refuse("WOULD_UNCONFIGURE", m.Name, "This interface has an address now and the saved configuration does not configure it; applying could cut off your session. Declare it as an enabled Ethernet link with a segment.")
+			refuse("WOULD_UNCONFIGURE", m.Name, "api.apply.wouldUnconfigure", "This interface has an address now and the saved configuration does not configure it; applying could cut off your session. Declare it as an enabled Ethernet link with a segment.")
 		}
 	}
 	for _, path := range slices.Sorted(maps.Keys(in.LiveFiles)) {
 		f, ok := rendered(path)
 		if ok && strings.HasSuffix(path, ".netdev") && f.Real() != string(in.LiveFiles[path]) {
-			refuse("NETDEV_CHANGE_UNSUPPORTED", path, "This device already exists and systemd-networkd does not change an existing device; changing it cannot be applied yet. Remove it in one apply and add it again in the next.")
+			refuse("NETDEV_CHANGE_UNSUPPORTED", path, "api.apply.netdevChangeUnsupported", "This device already exists and systemd-networkd does not change an existing device; changing it cannot be applied yet. Remove it in one apply and add it again in the next.")
 		}
 	}
 	return out
