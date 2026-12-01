@@ -1,4 +1,4 @@
-import { globSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import untranslated from '../eslint/untranslated.json';
@@ -39,10 +39,13 @@ describe('pickLocale', () => {
 it('has every key the moved files use', () => {
   const catalog = en as Record<string, string>;
   const web = resolve(import.meta.dirname, '..');
-  const guarded = globSync('src/**/*.{ts,tsx}', { cwd: web }).filter((file) => !file.includes('.test.') && !file.startsWith('src/test/') && !untranslated.includes(file));
-  expect(guarded.length).toBeGreaterThan(30);
+  // readdirSync, not globSync: CI runs Node 20.
+  const guarded = (readdirSync(resolve(web, 'src'), { recursive: true }) as string[])
+    .map((file) => `src/${file}`)
+    .filter((file) => /\.tsx?$/.test(file) && !file.includes('.test.') && !file.startsWith('src/test/') && !untranslated.includes(file));
+  expect(guarded).toContain('src/Shell.tsx');
   for (const file of guarded) {
-    for (const [, , key] of readFileSync(resolve(web, file), 'utf8').matchAll(/\bt\((['"])([^'"]+)\1/g)) {
+    for (const [, , key] of readFileSync(resolve(web, file), 'utf8').replace(/^\s*\/\/.*$/gm, '').matchAll(/\bt\((['"])([^'"]+)\1/g)) {
       expect(catalog[key] ?? catalog[`${key}.other`], `${file}: ${key}`).toBeDefined();
     }
   }

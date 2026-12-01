@@ -85,8 +85,9 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           git fetch --no-tags --depth=1 origin "$BASE_REF"
-          # Before the list existed there is nothing to compare: the PR creating it passes.
-          git show "FETCH_HEAD:web/eslint/untranslated.json" > /tmp/base-untranslated.json 2>/dev/null || exit 0
+          # Before the list existed there is nothing to compare: the PR creating it passes. Any other failure fails.
+          git cat-file -e "FETCH_HEAD:web/eslint/untranslated.json" 2>/dev/null || exit 0
+          git show "FETCH_HEAD:web/eslint/untranslated.json" > /tmp/base-untranslated.json
           node -e '
             const base = new Set(require("/tmp/base-untranslated.json"));
             const added = require("./web/eslint/untranslated.json").filter((f) => !base.has(f));

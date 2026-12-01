@@ -1,14 +1,47 @@
-// A string literal a person reads belongs in a locale catalog: this refuses it as JSX text and in the props that show
-// text, so a moved screen stays translatable. Text without a letter (separators, punctuation, numbers) and the names
-// in allowed (products, units) pass.
+// Text a person reads belongs in a locale catalog. This refuses it where it is shown: as JSX text, in the props and
+// object keys that hold text, and passed to the setters screens show text through. Anywhere else, it refuses a string
+// that reads as a sentence, so a message returned from a helper is caught too. Text without a letter (separators,
+// punctuation, numbers) and the product names in allowed pass.
 const props = new Set(['label', 'title', 'placeholder', 'description', 'aria-label', 'alt', 'error', 'message', 'notice']);
-// State setters a screen shows text through: setError, setSaveNotice, setStatusMessage and the like.
-const setter = /^set\w*(Error|Notice|Failure|Message|Status|Warning)$/;
+// State setters a screen shows text through: setError, setSaveNotice, setErrors, form.setFieldError and the like.
+const setter = /^set\w*(Error|Notice|Failure|Message|Warning)s?$/;
 const allowed = new Set(['Andaru', 'Netplane']);
 
 function prose(text) {
   const trimmed = text.trim();
   return /\p{L}/u.test(trimmed) && !allowed.has(trimmed);
+}
+
+// sentence is text that reads as words for a person: a capital, then lowercase letters and a space.
+function sentence(text) {
+  const trimmed = text.trim();
+  return /^\p{Lu}/u.test(trimmed) && /\p{Ll}/u.test(trimmed) && /\s/.test(trimmed) && !allowed.has(trimmed);
+}
+
+// notShown says a literal's place makes it something other than text for a person: a module path, a t() key, a log
+// line, a type, a non-text JSX prop such as className, or an object key.
+function notShown(node) {
+  const parent = node.parent;
+  switch (parent.type) {
+    case 'ImportDeclaration':
+    case 'ExportNamedDeclaration':
+    case 'ExportAllDeclaration':
+    case 'ImportExpression':
+    case 'TSLiteralType':
+    case 'TSExternalModuleReference':
+      return true;
+    case 'Property':
+      return parent.key === node;
+    case 'JSXAttribute':
+      return !props.has(parent.name.name);
+    case 'CallExpression': {
+      const callee = parent.callee;
+      return (callee.type === 'Identifier' && callee.name === 't')
+        || (callee.type === 'MemberExpression' && callee.object.type === 'Identifier' && callee.object.name === 'console');
+    }
+    default:
+      return false;
+  }
 }
 
 // written is the first prose written into a value: its strings, a template's fixed parts and the values in it, and
@@ -42,13 +75,29 @@ function first(nodes) {
 export default {
   meta: {
     type: 'problem',
-    docs: { description: 'Refuse untranslated text in JSX' },
+    docs: { description: 'Refuse text a person reads that does not come from t()' },
     messages: { text: 'Put "{{text}}" in web/src/locales/en.json and show it with t().' },
     schema: [],
   },
   create(context) {
-    const report = (node, text) => context.report({ node, messageId: 'text', data: { text: text.trim().slice(0, 40) } });
+    // A literal inside a value already reported is not reported again.
+    const reported = [];
+    const report = (node, text) => {
+      reported.push(node.range);
+      context.report({ node, messageId: 'text', data: { text: text.trim().slice(0, 40) } });
+    };
+    const inReported = (node) => reported.some(([start, end]) => node.range[0] >= start && node.range[1] <= end);
+    const loose = (node, text) => {
+      if (!inReported(node) && !notShown(node) && sentence(text)) report(node, text);
+    };
     return {
+      Literal(node) {
+        if (typeof node.value === 'string') loose(node, node.value);
+      },
+      TemplateLiteral(node) {
+        const text = node.quasis.map((q) => q.value.cooked).find(sentence);
+        if (text !== undefined) loose(node, text);
+      },
       JSXText(node) {
         if (prose(node.value)) report(node, node.value);
       },
@@ -61,8 +110,10 @@ export default {
         if (props.has(node.name.name) && text !== undefined) report(node, text);
       },
       CallExpression(node) {
-        if (node.callee.type !== 'Identifier' || !setter.test(node.callee.name)) return;
-        const text = written(node.arguments[0]);
+        const callee = node.callee.type === 'MemberExpression' ? node.callee.property : node.callee;
+        if (callee.type !== 'Identifier' || !setter.test(callee.name)) return;
+        // form.setFieldError(field, text): the text is the last argument.
+        const text = written(node.arguments.at(-1));
         if (text !== undefined) report(node, text);
       },
       // closeButtonProps={{ 'aria-label': 'Close' }}, Select data and navigation entries: { label: 'System' }.
