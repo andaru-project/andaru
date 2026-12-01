@@ -1,5 +1,5 @@
 import { filenameFromDisposition } from './download';
-import { localized, t } from './i18n';
+import { engineText, localized, t } from './i18n';
 import type {
   AcmeAccount,
   AcmeAccountWrite,
@@ -225,7 +225,7 @@ export class ApiClient {
   private toApiError(response: Response, body: unknown): ApiError {
     const envelope = body as ErrorEnvelope | undefined;
     const code = envelope?.error?.code ?? `HTTP_${response.status}`;
-    const message = localized({ message: envelope?.error?.message ?? t('api.refused'), key: envelope?.error?.key, params: envelope?.error?.params }).message;
+    const message = engineText({ message: envelope?.error?.message ?? t('api.refused'), key: envelope?.error?.key, params: envelope?.error?.params });
     if (response.status === 401) this.clearSession();
     return new ApiError(response.status, code, message, (envelope?.error?.details ?? []).map(localized), (envelope?.error?.findings ?? []).map(localized));
   }
@@ -1268,8 +1268,9 @@ export class ApiClient {
     return this.postRestoreForm<BackupInspectionResponse>('/api/v1/restores/preview', archive, passphrase ? { passphrase } : {});
   }
 
-  previewRestore(archive: Blob, options: { passphrase?: string; stores: BackupStore[] }) {
-    return this.postRestoreForm<RestorePreviewResponse>('/api/v1/restores/preview', archive, options);
+  async previewRestore(archive: Blob, options: { passphrase?: string; stores: BackupStore[] }) {
+    const preview = await this.postRestoreForm<RestorePreviewResponse>('/api/v1/restores/preview', archive, options);
+    return { ...preview, hardwareFindings: preview.hardwareFindings.map(localized) };
   }
 
   executeRestore(

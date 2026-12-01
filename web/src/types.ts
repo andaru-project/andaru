@@ -1584,6 +1584,8 @@ export interface HardwareFinding {
   code: string;
   path: string;
   message: string;
+  key?: string;
+  params?: Record<string, string | number | boolean>;
 }
 
 export interface RecoveryAdministrator {

@@ -22,6 +22,20 @@ describe('ApiClient', () => {
       message: 'The instance is not running; apply it first.',
       details: [{ message: 'Expected the host name or address clients reach the server at.' }, { message: 'unkeyed detail' }],
     });
+    fetchQueue(jsonResponse(422, { error: {
+      code: 'X', message: 'newer engine English', key: 'no.such.key', details: [], findings: [{ severity: 'error', code: 'Y', path: '/c', message: 'f', key: 'openvpn.notRunning' }],
+    } }));
+    expect(await new ApiClient('csrf').openvpnStatus().catch((e: unknown) => e)).toMatchObject({
+      message: 'newer engine English', findings: [{ message: 'The instance is not running; apply it first.' }],
+    });
+  });
+
+  it('shows keyed restore hardware findings from the catalog', async () => {
+    fetchQueue(jsonResponse(200, { hardwareFindings: [
+      { code: 'X', path: '/a', message: 'finding English', key: 'openvpn.notRunning' }, { code: 'Y', path: '/b', message: 'unkeyed finding' },
+    ] }));
+    const preview = await new ApiClient('csrf').previewRestore(new Blob(), { stores: [] });
+    expect(preview.hardwareFindings.map((f) => f.message)).toEqual(['The instance is not running; apply it first.', 'unkeyed finding']);
   });
 
   it('uses same-origin cookies and the rotated CSRF token only for state changes', async () => {

@@ -376,7 +376,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	if len(a.Ports) > 0 {
 		units, problems := r.addonSocketUnits(idx, a, m)
 		for _, f := range problems {
-			r.find(f.Severity, f.Code, f.Path, f.Message)
+			r.result.Findings = append(r.result.Findings, f)
 			unsafe = true
 		}
 		socketUnits = units

@@ -106,7 +106,9 @@ func TestSecondDNSDeclarerBlamesBoth(t *testing.T) {
 	_, e := decodeMap(t, d)
 	ve, _ := e.(validationError)
 	for _, path := range []string{"/segments/0/addressing/dns", "/segments/1/addressing/dns"} {
-		if !slices.ContainsFunc(ve, func(f FieldError) bool { return f.Path == path && f.Message == "Only one segment may declare DNS servers." }) {
+		if !slices.ContainsFunc(ve, func(f FieldError) bool {
+			return f.Path == path && f.Message == "Only one segment may declare DNS servers."
+		}) {
 			t.Fatalf("no error at %s: %+v", path, ve)
 		}
 	}

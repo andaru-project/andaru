@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -352,5 +353,23 @@ func TestExpectedSavedVersion(t *testing.T) {
 	bad, _ := DecodeChanges([]byte(`{"expectedSavedVersion":"07","operations":[{"op":"create","collection":"zones","value":{"name":"x"}}]}`))
 	if _, e := prepareChanges(&s, bad, "8", fixedTime); e == nil {
 		t.Fatal("a malformed expectedSavedVersion was accepted")
+	}
+}
+
+// A rebased validation error keeps the catalog key and params the UI renders it with, and drops them where its English
+// is replaced.
+func TestRebaseValidationKeepsMessageKey(t *testing.T) {
+	d, e := decodeMap(t, fixtureMap(t))
+	if e != nil {
+		t.Fatal(e)
+	}
+	params := map[string]any{"name": "lan"}
+	kept := rebaseValidation(validationError{{Path: "/hostname", Message: "English.", Key: "config.example", Params: params}}, &d, nil, Changes{})
+	if len(kept.Details) != 1 || kept.Details[0].Key != "config.example" || !reflect.DeepEqual(kept.Details[0].Params, params) {
+		t.Fatalf("kept = %+v", kept.Details)
+	}
+	replaced := rebaseValidation(validationError{{Path: "/segments/1/name", Message: "English.", Key: "config.example", Params: params}}, &d, nil, Changes{})
+	if len(replaced.Details) != 1 || replaced.Details[0].Key != "" || replaced.Details[0].Params != nil || replaced.Details[0].Message == "English." {
+		t.Fatalf("replaced = %+v", replaced.Details)
 	}
 }

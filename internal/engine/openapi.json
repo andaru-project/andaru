@@ -8557,7 +8557,7 @@
       },
       "HardwareFinding": {
         "type": "object", "additionalProperties": false, "required": ["code", "path", "message"],
-        "properties": {"code": {"type": "string"}, "path": {"type": "string"}, "message": {"type": "string"}}
+        "properties": {"code": {"type": "string"}, "path": {"type": "string"}, "message": {"type": "string"}, "key": {"type": "string", "description": "The message's key in the web UI's catalog: engine.<key>."}, "params": {"type": "object", "description": "Values for the placeholders of the message's catalog text.", "additionalProperties": {"type": ["string", "number", "boolean"]}}}
       },
       "RecoveryAdministrator": {
         "type": "object", "additionalProperties": false, "required": ["id", "login"],

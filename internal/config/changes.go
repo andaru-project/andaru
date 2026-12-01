@@ -1464,7 +1464,7 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 				}
 			}
 			if key.ID != "" {
-				detail.Message = "Object " + key.ID + " remains referenced or invalid."
+				detail.Message, detail.Key, detail.Params = "Object "+key.ID+" remains referenced or invalid.", "", nil
 			}
 		}
 		if i < 0 {
@@ -1475,7 +1475,8 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 			bestOp = i
 		}
 		if i == bestOp && len(f.Details) < 100 {
-			f.Details = append(f.Details, FieldError{Path: path, Message: detail.Message})
+			detail.Path = path
+			f.Details = append(f.Details, detail)
 		}
 	}
 	return f
