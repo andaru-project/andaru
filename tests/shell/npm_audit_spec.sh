@@ -10,7 +10,8 @@ Describe 'npm audit with listed exceptions'
     printf '#!/bin/sh\ncat "$REPORT"\nexit 1\n' >"$bin/npm"
     chmod +x "$bin/npm"
     REPORT="$bin/report.json"
-    export REPORT
+    NPM_AUDIT_ALLOWED=https://github.com/advisories/GHSA-1111-1111-1111
+    export REPORT NPM_AUDIT_ALLOWED
   }
   cleanup() { rm -rf "$bin"; }
   BeforeEach 'setup'
@@ -21,7 +22,7 @@ Describe 'npm audit with listed exceptions'
   }
 
   It 'passes when the only high advisory is listed'
-    advisory https://github.com/advisories/GHSA-fc5q-39xc-vjpf high
+    advisory https://github.com/advisories/GHSA-1111-1111-1111 high
     When run env PATH="$bin:$PATH" sh "$script"
     The status should equal 0
     The output should include 'allowed'
