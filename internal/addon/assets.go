@@ -240,17 +240,6 @@ func resolveTexts(m *Manifest, locales map[string]map[string]string) error {
 	for _, t := range texts {
 		*t = Text{Literal: en[t.I18n]}
 	}
-	// Distinct as written may still read the same once translated.
-	if m.SystemAccess != nil {
-		seen := map[string]bool{}
-		for _, r := range m.SystemAccess.Reasons {
-			s := strings.TrimSpace(r.Literal)
-			if seen[s] {
-				return fmt.Errorf("%s/%s.json: systemAccess reason %q twice", i18nDir, DefaultLocale, s)
-			}
-			seen[s] = true
-		}
-	}
 	return nil
 }
 
