@@ -146,15 +146,16 @@ const outboundUsage = "usage: andaru outbound [--bus-socket PATH] [--cache-dir P
 const outboundHelp = `Run andaru-outbound, the unprivileged service that talks to the outside world
 for the engine: it reads delivery jobs from the event bus and sends them,
 fetches the lists of the address aliases fed from a URL or from host names,
-sends dynamic DNS updates, and runs ACME orders, answering HTTP-01 challenges on
-port 8480 while one is open.
+sends dynamic DNS updates, runs ACME orders, answering HTTP-01 challenges on
+port 8480 while one is open, and pushes the settings repository.
 Its systemd unit runs it as the andaru-outbound user.
 
 ` + outboundUsage + `
 Options:
   --bus-socket PATH  the bus socket for Andaru's services
                      (default /run/andaru-services/bus.sock)
-  --cache-dir PATH   where sent job IDs and jobs waiting for a retry are kept
+  --cache-dir PATH   where sent job IDs, jobs waiting for a retry and the
+                     settings repository's clone are kept
                      (default $CACHE_DIRECTORY, else /var/cache/andaru-outbound)
 `
 
