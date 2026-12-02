@@ -2620,6 +2620,7 @@
   "engine.ddns.outcome.rfc2136NotSigned": "The server's answer is not signed.",
   "engine.ddns.outcome.rfc2136Rcode": "The server answered {rcode}.",
   "engine.ddns.outcome.rfc2136WrongKey": "The server's answer is not signed with the key: {detail}.",
+  "engine.ddns.outcome.secretsUnavailable": "The credentials are not available yet.",
   "engine.ddns.outcome.settingsUnreadable": "The settings are unreadable.",
   "engine.ddns.outcome.status": "The provider answered with status {status}.",
   "engine.ddns.outcome.statusAnswer": "The provider answered with status {status}: {detail}.",

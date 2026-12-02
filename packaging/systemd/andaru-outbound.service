@@ -16,8 +16,8 @@ UMask=0077
 Restart=always
 RestartSec=5s
 # The network, and nothing else: no capabilities and no secret store. Of the secrets it reads only
-# /run/andaru-outbound/secrets.json, the values of those notification channels reference, which the engine writes
-# for its group. Its cache holds sent job IDs and the jobs waiting for a retry, which name their secrets, 0600 in
+# /run/andaru-outbound/secrets.json, the values of those notification channels and dynamic DNS entries reference,
+# which the engine writes for its group. Its cache holds sent job IDs and the jobs waiting for a retry, which name their secrets, 0600 in
 # this 0700 directory.
 NoNewPrivileges=yes
 CapabilityBoundingSet=

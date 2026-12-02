@@ -193,8 +193,8 @@ func TestLayerDeliversToChannels(t *testing.T) {
 func TestTestChannel(t *testing.T) {
 	events, ch := jobBus(t)
 	// A secrets file that cannot be written holds up no test, as it holds up no delivery.
-	unwritable := &secretsFile{path: filepath.Join(t.TempDir(), "missing", "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, map[string]string, error) {
-		return nil, nil, nil
+	unwritable := &secretsFile{path: filepath.Join(t.TempDir(), "missing", "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]string, error) {
+		return nil, nil, nil, nil
 	}}
 	h := newHandlerWithAllServices(nil, http.NotFoundHandler(), nil, nil, nil, nil, nil, nil, notificationsAPI{channels: someChannels, secrets: unwritable, events: events}, nil)
 	call := func(method, path string, capabilities ...authz.Capability) *httptest.ResponseRecorder {
@@ -333,8 +333,8 @@ func TestJobsNameSecretsNotValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer events.Close()
-	file := &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, map[string]string, error) {
-		return []config.NotificationChannel{opsChannel, lostChannel}, map[string]string{"OPS_URL": "https://hooks.example/T0K3N", "OPS_AUTH": "Bearer X"}, nil
+	file := &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]string, error) {
+		return []config.NotificationChannel{opsChannel, lostChannel}, nil, map[string]string{"OPS_URL": "https://hooks.example/T0K3N", "OPS_AUTH": "Bearer X"}, nil
 	}}
 	payloads := make(chan []byte, 4)
 	if _, err := events.Subscribe(delivery.Filter, func(_ string, payload []byte) {
@@ -395,8 +395,8 @@ func TestSavedDestinationIsTheJobs(t *testing.T) {
 func TestSecretsFileGoesWhenItCannotBeWritten(t *testing.T) {
 	values := map[string]string{"OPS_URL": "https://old.example/hook"}
 	var failed error
-	file := &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, map[string]string, error) {
-		return []config.NotificationChannel{opsChannel}, values, failed
+	file := &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]string, error) {
+		return []config.NotificationChannel{opsChannel}, nil, values, failed
 	}}
 	if err := file.write(context.Background()); err != nil {
 		t.Fatal(err)
@@ -424,8 +424,8 @@ func TestJobsPublishWhenTheSecretsFileFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer events.Close()
-	file := &secretsFile{path: filepath.Join(t.TempDir(), "missing", "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, map[string]string, error) {
-		return nil, nil, nil
+	file := &secretsFile{path: filepath.Join(t.TempDir(), "missing", "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]string, error) {
+		return nil, nil, nil, nil
 	}}
 	payloads := make(chan []byte, 4)
 	if _, err := events.Subscribe(delivery.Filter, func(_ string, payload []byte) { payloads <- payload }); err != nil {
