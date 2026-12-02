@@ -46,6 +46,9 @@ func TestCheckIdleFencesUpdateUnitsAndApplyIdleFencesRealizers(t *testing.T) {
 
 // An apply's reason is a message now and was plain English before: either reads as a finished apply.
 func TestIdleApplicationsReadsEitherReason(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("reads only root-owned state files")
+	}
 	for _, reason := range []string{`"requested"`, `{"message":"The apply was rolled back on request.","key":"generation.requested"}`} {
 		dir := filepath.Join(t.TempDir(), "generations", "1")
 		if err := os.MkdirAll(dir, 0o700); err != nil {

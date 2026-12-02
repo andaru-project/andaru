@@ -667,18 +667,17 @@ func asksIPv4(data []byte) bool {
 
 // Why an activation failed. A verification reason is shown once the wait for the network is over.
 const (
-	activateFailed             msg.Key = "generation.activateFailed"
-	nothingToRestore           msg.Key = "generation.nothingToRestore"
-	verifyNotObserved          msg.Key = "generation.verify.notObserved"
-	verifyObserveFailed        msg.Key = "generation.verify.observeFailed"
-	verifyUnbound              msg.Key = "generation.verify.unbound"
-	verifyLinkState            msg.Key = "generation.verify.linkState"
-	verifyAddressMissing       msg.Key = "generation.verify.addressMissing"
-	verifyDNS                  msg.Key = "generation.verify.dns"
-	verifyLostIPv4             msg.Key = "generation.verify.lostIPv4"
-	verifyRouteGone            msg.Key = "generation.verify.routeGone"
-	verifyRouteGoneSessionDown msg.Key = "generation.verify.routeGoneSessionDown"
-	verifyRouteGoneSessionNoIP msg.Key = "generation.verify.routeGoneSessionNoAddress"
+	activateFailed          msg.Key = "generation.activateFailed"
+	nothingToRestore        msg.Key = "generation.nothingToRestore"
+	verifyNotObserved       msg.Key = "generation.verify.notObserved"
+	verifyObserveFailed     msg.Key = "generation.verify.observeFailed"
+	verifyUnbound           msg.Key = "generation.verify.unbound"
+	verifyLinkState         msg.Key = "generation.verify.linkState"
+	verifyAddressMissing    msg.Key = "generation.verify.addressMissing"
+	verifyDNS               msg.Key = "generation.verify.dns"
+	verifyLostIPv4          msg.Key = "generation.verify.lostIPv4"
+	verifyRouteGone         msg.Key = "generation.verify.routeGone"
+	verifyRouteGoneSessions msg.Key = "generation.verify.routeGoneSessions"
 )
 
 // addrList is addresses as text: a, b.
@@ -731,13 +730,15 @@ func (o observation) unmet(set []placed, names []string, route bool) *msg.Error 
 		}
 	}
 	if route && o.route == "" {
-		// The first PPPoE session that is down says why.
+		// The PPPoE sessions that are down say why.
+		var down []string
 		for _, name := range pppSessions(set) {
-			if l, ok := o.link(name); !ok {
-				return msg.New(verifyRouteGoneSessionDown).With(map[string]any{"session": name})
-			} else if !globalIPv4(l) {
-				return msg.New(verifyRouteGoneSessionNoIP).With(map[string]any{"session": name})
+			if l, ok := o.link(name); !ok || !globalIPv4(l) {
+				down = append(down, name)
 			}
+		}
+		if len(down) > 0 {
+			return msg.New(verifyRouteGoneSessions).With(map[string]any{"sessions": strings.Join(down, ", ")})
 		}
 		return msg.New(verifyRouteGone)
 	}

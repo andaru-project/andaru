@@ -117,7 +117,7 @@ describe('SetupBootstrapScreen & SetupWizardScreen', () => {
       'POST /api/v1/applies': () => {
         applyCount++;
         if (applyCount === 1) {
-          return new Response(JSON.stringify({ id: '1', state: 'failed', savedVersion: '1', reason: { message: 'The apply failed: nftables syntax error.', key: 'generation.activateFailed', params: { detail: 'nftables syntax error' } } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          return new Response(JSON.stringify({ id: '1', state: 'failed', savedVersion: '1', reason: { message: 'fallback', key: 'generation.activateFailed', params: { detail: 'nftables syntax error' } } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
         }
         return new Response(JSON.stringify({ id: '2', state: 'awaiting_confirmation', savedVersion: '1', deadline: '2026-11-24T17:03:00Z' }), { status: 201, headers: { 'Content-Type': 'application/json' } });
       },

@@ -399,7 +399,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
                 <Title order={3} size="h5" id="upnp-mappings">{t('upnp.mappings.title')}</Title>
                 {status && (status.serviceActive
                   ? <Badge size="sm" variant="light" color="green">{t('upnp.mappings.running')}</Badge>
-                  : status.waiting
+                  : status.waiting?.length
                     ? <Badge size="sm" variant="light" color="yellow">{t('upnp.mappings.waiting')}</Badge>
                     : <Badge size="sm" variant="light" color="gray">{t('upnp.mappings.stopped')}</Badge>)}
               </Group>
@@ -421,7 +421,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
             {statusResource.error && (connected || !status) && <Alert color="red" role="alert" title={t('upnp.mappings.unavailable')}>{statusResource.error}</Alert>}
             {!status ? (
               !statusResource.error && <Loader size="sm" aria-label={t('upnp.mappings.loading')} />
-            ) : !status.serviceActive && status.waiting ? (
+            ) : !status.serviceActive && status.waiting?.length ? (
               <Alert color="yellow" role="status" title={t('upnp.mappings.waitingTitle')}>
                 {t('upnp.mappings.waitingBody', { reason: status.waiting.map(engineText).join(' ') })}
               </Alert>

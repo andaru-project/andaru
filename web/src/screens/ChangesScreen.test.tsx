@@ -201,7 +201,7 @@ it('confirms an apply awaiting confirmation and reports the server answer', asyn
 });
 
 it('rolls back an apply awaiting confirmation', async () => {
-  const fetchMock = routes({ '/api/v1/applies': awaitingApplies, 'POST /api/v1/applies/2/rollback': apply({ id: '2', savedVersion: '5', state: 'rolled_back', reason: { message: 'The apply was rolled back on request.', key: 'generation.requested' } }) });
+  const fetchMock = routes({ '/api/v1/applies': awaitingApplies, 'POST /api/v1/applies/2/rollback': apply({ id: '2', savedVersion: '5', state: 'rolled_back', reason: { message: 'fallback', key: 'generation.requested' } }) });
   show(awaiting);
 
   await userEvent.click(screen.getByRole('button', { name: 'Roll back' }));

@@ -365,8 +365,8 @@ func TestCtlApplyUsageErrors(t *testing.T) {
 }
 
 func TestCtlApplyAndApplies(t *testing.T) {
-	const awaiting = `{"id":"3","savedVersion":"7","state":"awaiting_confirmation","previous":null,"deadline":"2026-11-11T12:02:00Z","reason":"","createdAt":"2026-11-11T12:00:00Z","confirmTimeoutSeconds":60,"files":[]}`
-	const failed = `{"id":"3","savedVersion":"7","state":"failed","previous":null,"reason":"eth0 lost its IPv4 address","createdAt":"2026-11-11T12:00:00Z","confirmTimeoutSeconds":60,"files":[]}`
+	const awaiting = `{"id":"3","savedVersion":"7","state":"awaiting_confirmation","previous":null,"deadline":"2026-11-11T12:02:00Z","createdAt":"2026-11-11T12:00:00Z","confirmTimeoutSeconds":60,"files":[]}`
+	const failed = `{"id":"3","savedVersion":"7","state":"failed","previous":null,"reason":{"message":"The network was not verified in time: eth0 lost its IPv4 address.","key":"generation.verify.lostIPv4","params":{"interface":"eth0"}},"createdAt":"2026-11-11T12:00:00Z","confirmTimeoutSeconds":60,"files":[]}`
 	const pending = `{"id":"3","savedVersion":"7","state":"confirmed","previous":null,"reason":"confirmed; completes at the next boot","createdAt":"2026-11-11T12:00:00Z","confirmTimeoutSeconds":60,"files":[]}`
 	const list = `{"pointers":{"confirmed":null,"lastKnownGood":null,"pending":"3","live":"3"},"items":[]}`
 	for _, row := range []struct {
@@ -385,12 +385,14 @@ func TestCtlApplyAndApplies(t *testing.T) {
 		{"apply defaults", []string{"apply", "network", "--saved-version", "7"}, awaiting,
 			"POST", "/api/v1/applies", `{"savedVersion":"7","confirmTimeoutSeconds":120}`, 0, true, "applies confirm 3"},
 		{"apply failed", []string{"apply", "network", "--saved-version", "7"}, failed,
-			"POST", "/api/v1/applies", `{"savedVersion":"7","confirmTimeoutSeconds":120}`, 1, true, "apply failed: eth0 lost its IPv4 address\n"},
+			"POST", "/api/v1/applies", `{"savedVersion":"7","confirmTimeoutSeconds":120}`, 1, true, "apply failed: The network was not verified in time: eth0 lost its IPv4 address.\n"},
 		{"confirm", []string{"applies", "confirm", "3"}, strings.Replace(awaiting, "awaiting_confirmation", "confirmed", 1), "POST", "/api/v1/applies/3/confirmation", "", 0, true, ""},
 		{"confirm not yet permanent", []string{"applies", "confirm", "3"}, pending, "POST", "/api/v1/applies/3/confirmation", "", 0, true, "completes at the next boot"},
 		{"rollback", []string{"applies", "rollback", "3"}, strings.Replace(awaiting, "awaiting_confirmation", "rolled_back", 1), "POST", "/api/v1/applies/3/rollback", "", 0, true, ""},
 		{"get", []string{"applies", "get", "3"}, awaiting, "GET", "/api/v1/applies/3", "", 0, true, ""},
 		{"list", []string{"applies", "list"}, list, "GET", "/api/v1/applies", "", 0, true, ""},
+		{"list with a keyed reason", []string{"applies", "list"}, strings.Replace(list, `"items":[]`, `"items":[`+failed+`]`, 1), "GET", "/api/v1/applies", "", 0, true, ""},
+		{"get with a keyed reason", []string{"applies", "get", "3"}, failed, "GET", "/api/v1/applies/3", "", 0, true, ""},
 		{"list with null items", []string{"applies", "list"}, `{"pointers":{},"items":null}`, "GET", "/api/v1/applies", "", 1, false, "invalid"},
 		{"apply without a state", []string{"applies", "get", "3"}, `{"id":"3","files":[]}`, "GET", "/api/v1/applies/3", "", 1, false, "invalid"},
 		{"apply with null files", []string{"applies", "get", "3"}, strings.Replace(awaiting, `"files":[]`, `"files":null`, 1), "GET", "/api/v1/applies/3", "", 1, false, "invalid"},

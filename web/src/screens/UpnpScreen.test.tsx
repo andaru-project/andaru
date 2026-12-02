@@ -217,14 +217,30 @@ describe('UpnpScreen', () => {
     fetchRoutes({
       '/api/v1/config': snapshot,
       '/api/v1/config/upnp': { state: 'saved', savedVersion: '8', version: '3', value: existing },
-      '/api/v1/status/upnp': { serviceActive: false, mappings: [], waiting: [{ message: 'Interface ens19 has 192.0.2.5/24 (expected 192.0.2.1/24).', key: 'generation.upnp.otherAddresses', params: { interface: 'ens19', addresses: '192.0.2.5/24', expected: '192.0.2.1/24' } }] },
+      '/api/v1/status/upnp': { serviceActive: false, mappings: [], waiting: [
+        { message: 'fallback', key: 'generation.upnp.otherAddresses', params: { interface: 'ens19', addresses: '192.0.2.5/24', expected: '192.0.2.1/24' } },
+        { message: 'fallback', key: 'generation.upnp.missing', params: { interface: 'ens20', expected: '198.51.100.1/24' } },
+      ] },
       '/api/v1/status/leases': { v4: [], v6: [] },
     });
     renderUpnp();
     expect(await screen.findByText('Waiting for listen addresses')).toBeInTheDocument();
-    expect(screen.getByText('Interface ens19 has 192.0.2.5/24 (expected 192.0.2.1/24). miniupnpd starts once each listen segment has its configured addresses.')).toBeInTheDocument();
+    expect(screen.getByText('Interface ens19 has 192.0.2.5/24 (expected 192.0.2.1/24). Interface ens20 is missing (expected 198.51.100.1/24). miniupnpd starts once each listen segment has its configured addresses.')).toBeInTheDocument();
     expect(screen.getByText('Waiting')).toBeInTheDocument();
     expect(screen.queryByText('Stopped')).not.toBeInTheDocument();
+  });
+
+  it('shows a stopped miniupnpd with an empty wait list as stopped, not waiting', async () => {
+    fetchRoutes({
+      '/api/v1/config': snapshot,
+      '/api/v1/config/upnp': { state: 'saved', savedVersion: '8', version: '3', value: existing },
+      '/api/v1/status/upnp': { serviceActive: false, mappings: [], waiting: [] },
+      '/api/v1/status/leases': { v4: [], v6: [] },
+    });
+    renderUpnp();
+    expect(await screen.findByText('Stopped')).toBeInTheDocument();
+    expect(screen.queryByText('Waiting')).not.toBeInTheDocument();
+    expect(screen.queryByText('Waiting for listen addresses')).not.toBeInTheDocument();
   });
 
   it('keeps unsaved edits on screen when another session deletes the service', async () => {
