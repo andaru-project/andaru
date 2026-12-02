@@ -25,3 +25,12 @@ Every text a person reads is translatable ([design](docs/superpowers/specs/2026-
   not a constant, a constant missing from the catalog, an `engine.` catalog entry no constant names, a literal params
   map missing a placeholder of its text, and a message (any struct with `Key`, `Message` and `Params`) built without
   its key.
+
+## Secrets
+
+- **Notifications never carry a secret.** No notification (its title, its message, its params, or a `{detail}` taken
+  from a library, remote-service or add-on error) may contain a secret's value, whole or in part, on any channel or in
+  the UI. A secret here is any value held in the secret store, and any credential a request carries (a URL with a
+  token, an `Authorization` header, a password). Errors from requests that carry credentials are redacted before they
+  become a notification's detail (`redact` in `internal/outbound`, `redact` in `internal/ddns`); text that cannot be
+  shown to be free of secrets is left out rather than passed on.
