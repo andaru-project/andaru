@@ -18,6 +18,9 @@ disable andaru-web.service
 disable strongswan.service
 # Fedora's own miniupnpd unit runs /etc/miniupnpd scripts; Andaru runs miniupnpd through andaru-upnp.service.
 disable miniupnpd.service
+# Started by andaru realize only while a generation holds node_exporter's arguments; the listener likewise has no
+# [Install] section.
+disable prometheus-node-exporter.service
 disable sshd.service
 disable zincati.service
 disable NetworkManager.service
