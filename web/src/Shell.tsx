@@ -24,6 +24,7 @@ import { DdnsScreen } from './screens/DdnsScreen';
 import { InterfacesScreen } from './screens/InterfacesScreen';
 import { IPsecScreen } from './screens/IPsecScreen';
 import { Bell } from './screens/Marks';
+import { MetricsScreen } from './screens/MetricsScreen';
 import { NatScreen } from './screens/NatScreen';
 import { OpenVPNScreen } from './screens/OpenVPNScreen';
 import { NotificationsScreen } from './screens/NotificationsScreen';
@@ -86,6 +87,7 @@ const pageTitles: Record<string, string> = {
   '/system/addons': t('page.system.addons'),
   '/system/updates': t('page.system.updates'),
   '/system/backups': t('page.system.backups'),
+  '/system/metrics': t('page.system.metrics'),
   '/system/notifications': t('page.system.notifications'),
   '/system/users': t('page.system.users'),
   '/system/roles': t('page.system.roles'),
@@ -274,6 +276,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
         { to: '/system/addons', label: t('nav.system.addons'), visible: capabilities.has('addons.read') },
         { to: '/system/updates', label: t('nav.system.updates'), visible: canReadStatus },
         { to: '/system/backups', label: t('nav.system.backups'), visible: capabilities.has('backups.create') || capabilities.has('backups.restore') },
+        { to: '/system/metrics', label: t('nav.system.metrics'), visible: canReadChanges },
         { to: '/system/notifications', label: t('nav.system.notifications'), visible: canReadNotifications || canReadChanges },
         { to: '/system/users', label: t('nav.system.users'), visible: capabilities.has('users.read') },
         { to: '/system/roles', label: t('nav.system.roles'), visible: capabilities.has('users.read') || canReadChanges },
@@ -328,6 +331,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
     ['/system/addons', <AddonsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/system/updates', <UpdatesScreen api={api} session={session} update={update} onSessionLost={onSessionLost} />],
     ['/system/backups', <BackupScreen api={api} session={session} hostname={hostname} onRestored={() => { void reloadChanges(); void reloadNotifications(); void system.reload(); }} onSessionLost={onSessionLost} />],
+    ['/system/metrics', <MetricsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/system/notifications', <NotificationsScreen api={api} session={session} notifications={notifications} hostname={hostname} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/system/users', <UsersScreen api={api} session={session} onSessionLost={onSessionLost} />],
     ['/system/roles', <RolesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],

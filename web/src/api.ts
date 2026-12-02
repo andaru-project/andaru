@@ -32,6 +32,8 @@ import type {
   Dhcp4Entry,
   Dhcp6Entry,
   DnsService,
+  MetricsService,
+  MetricsServiceWrite,
   UpnpService,
   UpnpStatus,
   DdnsEntry,
@@ -743,6 +745,21 @@ export class ApiClient {
   saveUpnp(value: UpnpService, version: string) {
     return this.request<SavedObject<UpnpService>>('/api/v1/config/upnp', {
       method: 'PUT', headers: { 'If-Match': `"upnp.${version}"` }, body: JSON.stringify(value),
+    }, true);
+  }
+
+  async metrics(): Promise<SavedObject<MetricsService> | null> {
+    try {
+      return await this.request<SavedObject<MetricsService>>('/api/v1/config/metrics');
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
+  saveMetrics(value: MetricsServiceWrite, version: string) {
+    return this.request<SavedObject<MetricsService>>('/api/v1/config/metrics', {
+      method: 'PUT', headers: { 'If-Match': `"metrics.${version}"` }, body: JSON.stringify(value),
     }, true);
   }
 
