@@ -48,7 +48,7 @@ const validTailscaleManifest = `{
       { "topic": "notification/addon.tailscale", "title": "Tailscale alerts" }
     ],
     "subscribe": [
-      { "topic": "config/head", "title": "Configuration saves" }
+      { "topic": "certificate/renewed", "title": "Certificate renewals" }
     ]
   },
   "logs": [
@@ -209,20 +209,20 @@ func TestParseManifestRejections(t *testing.T) {
 		},
 		{
 			name:    "bus subscribe wildcard bypass rejected",
-			mutate:  func(s string) string { return strings.Replace(s, `"config/head"`, `"#"`, 1) },
-			wantErr: "first topic level",
+			mutate:  func(s string) string { return strings.Replace(s, `"certificate/renewed"`, `"#"`, 1) },
+			wantErr: "not one add-ons may use",
 		},
 		{
 			name:    "bus subscribe notification/# rejected",
-			mutate:  func(s string) string { return strings.Replace(s, `"config/head"`, `"notification/+"`, 1) },
-			wantErr: "forbidden namespace",
+			mutate:  func(s string) string { return strings.Replace(s, `"certificate/renewed"`, `"notification/+"`, 1) },
+			wantErr: "not one add-ons may use",
 		},
 		{
 			name: "bus publish forged notification source rejected",
 			mutate: func(s string) string {
 				return strings.Replace(s, `"notification/addon.tailscale"`, `"notification/engine"`, 1)
 			},
-			wantErr: "forbidden namespace",
+			wantErr: "not one add-ons may use",
 		},
 		{
 			name:    "reserved interface en* rejected",
@@ -281,14 +281,35 @@ func TestParseManifestRejections(t *testing.T) {
 			mutate: func(s string) string {
 				return strings.Replace(s, `"topic": "notification/addon.tailscale"`, `"topic": "certificate/renewed"`, 1)
 			},
-			wantErr: "certificate/#",
+			wantErr: `publish topic "certificate/renewed" is not one add-ons may use`,
 		},
 		{
 			name: "add-on cannot subscribe to ACME orders",
 			mutate: func(s string) string {
-				return strings.Replace(s, `"topic": "config/head"`, `"topic": "acme-order/+"`, 1)
+				return strings.Replace(s, `"topic": "certificate/renewed"`, `"topic": "acme-order/+"`, 1)
 			},
-			wantErr: "acme-order/#",
+			wantErr: `subscribe topic "acme-order/+" is not one add-ons may use`,
+		},
+		{
+			name: "add-on cannot publish another add-on's notifications",
+			mutate: func(s string) string {
+				return strings.Replace(s, `"notification/addon.tailscale"`, `"notification/addon.other"`, 1)
+			},
+			wantErr: `publish topic "notification/addon.other" is not one add-ons may use`,
+		},
+		{
+			name: "add-on cannot subscribe to dynamic DNS jobs",
+			mutate: func(s string) string {
+				return strings.Replace(s, `"topic": "certificate/renewed"`, `"topic": "ddns-update/#"`, 1)
+			},
+			wantErr: `subscribe topic "ddns-update/#" is not one add-ons may use`,
+		},
+		{
+			name: "add-on cannot subscribe to a topic not allowed for add-ons",
+			mutate: func(s string) string {
+				return strings.Replace(s, `"topic": "certificate/renewed"`, `"topic": "certificate/+"`, 1)
+			},
+			wantErr: `subscribe topic "certificate/+" is not one add-ons may use`,
 		},
 		{
 			name:    "add-on cannot claim a WireGuard interface name",
@@ -629,7 +650,6 @@ func TestCertificateReferenceManifestAndSettings(t *testing.T) {
       "binding": { "type": "file", "name": "auth_key", "format": "raw", "env": "TS_AUTHKEY", "prefix": "file:" }`, `"type": "certificate-reference",
       "title": "Certificate",
       "binding": { "type": "certificate", "name": "web", "format": "split", "certEnv": "TLS_CERT", "keyEnv": "TLS_KEY" }`, 1)
-	raw = strings.Replace(raw, `"topic": "config/head"`, `"topic": "certificate/renewed"`, 1)
 	m, err := ParseManifest([]byte(raw))
 	if err != nil {
 		t.Fatalf("ParseManifest: %v", err)
@@ -764,11 +784,11 @@ func withScripts(s, scripts string) string {
 func TestManifestScripts(t *testing.T) {
 	reload := strings.Replace(rootlessManifest(), `"network": "host",`, `"network": "host", "settingsActivation": "reload",`, 1)
 	sockets := strings.Replace(reload, `"interfaces": [`, `"sockets": ["admin", "master"], "interfaces": [`, 1)
-	m, err := ParseManifest([]byte(withScripts(sockets, `{ "render": "scripts/main.star", "events": { "config/head": "scripts/events.star" }, "reload": "scripts/main.star" }`)))
+	m, err := ParseManifest([]byte(withScripts(sockets, `{ "render": "scripts/main.star", "events": { "certificate/renewed": "scripts/events.star" }, "reload": "scripts/main.star" }`)))
 	if err != nil {
 		t.Fatalf("ParseManifest: %v", err)
 	}
-	want := Scripts{Render: "scripts/main.star", Events: map[string]string{"config/head": "scripts/events.star"}, Reload: "scripts/main.star"}
+	want := Scripts{Render: "scripts/main.star", Events: map[string]string{"certificate/renewed": "scripts/events.star"}, Reload: "scripts/main.star"}
 	if m.Scripts == nil || !reflect.DeepEqual(*m.Scripts, want) || !slices.Equal(m.Sockets, []string{"admin", "master"}) {
 		t.Fatalf("scripts = %+v, sockets = %v", m.Scripts, m.Sockets)
 	}
@@ -784,7 +804,7 @@ func TestManifestScripts(t *testing.T) {
 		{strings.Replace(rootlessManifest(), `"interfaces": [`, `"sockets": ["Admin"], "interfaces": [`, 1), "/sockets/0: invalid socket name"},
 		{strings.Replace(rootlessManifest(), `"interfaces": [`, `"sockets": ["a", "a"], "interfaces": [`, 1), "/sockets/1: duplicate socket name"},
 		{strings.Replace(validTailscaleManifest, `"interfaces": [`, `"sockets": ["admin"], "interfaces": [`, 1), "/sockets: only a rootless add-on has sockets"},
-		{withScripts(validTailscaleManifest, `{ "events": { "config/head": "scripts/main.star" } }`), "/scripts/events: only a rootless add-on handles events"},
+		{withScripts(validTailscaleManifest, `{ "events": { "certificate/renewed": "scripts/main.star" } }`), "/scripts/events: only a rootless add-on handles events"},
 	} {
 		if _, err := ParseManifest([]byte(tc.manifest)); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("error %v, want %s", err, tc.want)

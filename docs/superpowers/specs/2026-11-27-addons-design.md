@@ -125,8 +125,7 @@ Retains the owner-approved structure from [traefik-manifest-example.md](../../re
    - `storage` (optional array): named subdirectories under `/var/lib/andaru-addons/<slug>/<name>` with `name` matching `^[a-zA-Z][a-zA-Z0-9_]{0,63}$`, `purpose` (`state`, `data`, `cache`, `logs`), `mountPath` (absolute container path), `readOnly` (default `false`), and `backup` (`bool`). Host paths are never author-supplied.
    - `endpoints` (optional array): `{ name, protocol, port, exposure }` (`exposure`: `"internal"` loopback-only or `"managed"`). Declaring an endpoint requests metadata for health/metrics/WebUI; it opens no firewall port automatically.
    - `bus` (optional object): `{ "publish": [...], "subscribe": [...] }`, each entry `{ "topic": "<filter>", "title": ..., "description": ... }`.
-     - Validation rejects any `publish` or `subscribe` filter whose first level is `#` or `+`, and runs topic-overlap checks against all forbidden namespaces (`notification/#`, `delivery/#`, `alias-fetch/#`, `alias-result/#`, `config/#`, `apply/#`, `notifications/#` for `publish`; `notification/#`, `delivery/#`, `alias-fetch/#` for `subscribe`).
-     - As the single exception to `notification/#` on `publish`, an add-on may request the exact topic `notification/addon.<slug>`.
+     - Topics are allowed, never denied: an add-on may publish only `notification/addon.<slug>`, and subscribe only to the topics `internal/addon` lists for add-ons (today `certificate/renewed`), each exactly as written. Validation, `andaru-addon-lint` and the bus refuse every other topic, and any filter that covers one, so a topic added later stays closed to add-ons until it is listed. A topic is listed only once it is known to carry nothing secret.
    - `scripts` (optional object) and `sockets` (optional array): the add-on's Starlark entry points and the Unix sockets its
      handlers may write to ([add-on scripts](2026-11-30-addon-scripts-design.md)).
    - `logs` (optional array): `runtime` (container journal stream via `journalctl` for `andaru-addon-<slug>.service`) or `file` (relative path under a declared `storage` entry, no `..`, opened with `O_NOFOLLOW` / `openat2`).
@@ -168,7 +167,7 @@ Retains the owner-approved structure from [traefik-manifest-example.md](../../re
        ],
        "busGrants": {
          "publish": { "notification/addon.tailscale": "granted" },
-         "subscribe": { "config/head": "denied" }
+         "subscribe": { "certificate/renewed": "denied" }
        }
      }
      ```

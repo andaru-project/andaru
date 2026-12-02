@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/andaru-project/andaru/internal/addon"
 )
 
 type listenerKind uint8
@@ -21,39 +23,16 @@ type dynamicClient struct {
 	grants Grants
 }
 
-var (
-	addonSlugPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
-
-	// Defense-in-depth mirror of internal/addon manifest bus rules: because leading wildcards (+, #)
-	// are forbidden, comparing the first topic level is exact for every <root>/# forbidden namespace.
-	forbiddenAddonPublishRoots = []string{
-		"notification", "delivery", "alias-fetch", "alias-result",
-		"config", "apply", "notifications",
-		"certificate", "acme-order", "acme-result", "ddns-update", "ddns-result",
-	}
-	forbiddenAddonSubscribeRoots = []string{
-		"notification", "delivery", "alias-fetch",
-		"acme-order", "acme-result", "ddns-update", "ddns-result",
-	}
-)
+var addonSlugPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 func validAddonUser(user string) bool {
 	slug, ok := strings.CutPrefix(user, "addon.")
 	return ok && slug != "bus-socket" && addonSlugPattern.MatchString(slug)
 }
 
+// validAddonFilter is the add-on manifest rule again, in depth: an add-on is granted only the topics add-ons may use.
 func validAddonFilter(user, filter string, publish bool) bool {
-	if !validFilter(filter) || len(filter) > MaxTopic {
-		return false
-	}
-	first, _, _ := strings.Cut(filter, "/")
-	if first == "+" || first == "#" {
-		return false
-	}
-	if publish {
-		return filter == "notification/"+user || !slices.Contains(forbiddenAddonPublishRoots, first)
-	}
-	return !slices.Contains(forbiddenAddonSubscribeRoots, first)
+	return addon.BusTopicAllowed(strings.TrimPrefix(user, "addon."), filter, publish)
 }
 
 // SetClient registers or updates a dynamic token-authenticated add-on client ("addon.<slug>") on TokenListeners,

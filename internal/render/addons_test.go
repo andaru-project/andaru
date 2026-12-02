@@ -52,7 +52,7 @@ const renderTestTailscaleManifest = `{
   },
   "bus": {
     "publish": [{ "topic": "notification/addon.tailscale", "title": "Alerts" }],
-    "subscribe": [{ "topic": "config/head", "title": "Config" }]
+    "subscribe": [{ "topic": "certificate/renewed", "title": "Certificate renewals" }]
   },
   "properties": [
     {
@@ -142,7 +142,7 @@ func TestRenderAddonQuadletEnvSecretsAndNFTZone(t *testing.T) {
 			"interfaces": [{"name":"tailscale0","zone":"zon_vpn"}],
 			"busGrants": {
 				"publish": {"notification/addon.tailscale":"granted"},
-				"subscribe": {"config/head":"denied"}
+				"subscribe": {"certificate/renewed":"denied"}
 			}
 		}]
 	}`)

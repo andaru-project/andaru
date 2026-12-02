@@ -43,7 +43,7 @@ func TestAddonEventHandlers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer events.Close()
-	grants := []config.AddonBusGrant{{ID: "org.andaru.sample", Enabled: true, Subscribe: map[string]string{"apply/+": "denied", "config/head": "granted"}}}
+	grants := []config.AddonBusGrant{{ID: "org.andaru.sample", Enabled: true, Subscribe: map[string]string{"apply/+": "denied", "certificate/renewed": "granted"}}}
 	s := newAddonBusSync(t.TempDir(), stateDir, "", staticCatalog(testBusAddonCatalog(t)), events,
 		func(context.Context, config.Version) ([]config.AddonBusGrant, error) { return grants, nil },
 		func(context.Context, string) error { return nil })
@@ -59,19 +59,19 @@ func TestAddonEventHandlers(t *testing.T) {
 	}
 	s.runtimeDir = t.TempDir()
 
-	seedBundleGeneration(t, stateDir, 1, `{"scripts":{"events":{"config/head":"scripts/s.star","apply/+":"scripts/s.star"}},"files":{"scripts/s.star":""},"context":{"site":"a"}}`)
+	seedBundleGeneration(t, stateDir, 1, `{"scripts":{"events":{"certificate/renewed":"scripts/s.star","apply/+":"scripts/s.star"}},"files":{"scripts/s.star":""},"context":{"site":"a"}}`)
 	if s.sync(t.Context()) {
 		t.Fatal("sync asked for a retry")
 	}
 	if err := events.Publish("apply/started", []byte(`{}`), false); err != nil {
 		t.Fatal(err)
 	}
-	if err := events.Publish("config/head", []byte(`{"version":"2"}`), false); err != nil {
+	if err := events.Publish("certificate/renewed", []byte(`{"version":"2"}`), false); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case ev := <-handled:
-		if ev.Slug != "sample" || ev.Filter != "config/head" || ev.Topic != "config/head" || string(ev.Event) != `{"version":"2"}` {
+		if ev.Slug != "sample" || ev.Filter != "certificate/renewed" || ev.Topic != "certificate/renewed" || string(ev.Event) != `{"version":"2"}` {
 			t.Fatalf("event = %+v", ev)
 		}
 	case <-time.After(5 * time.Second):
@@ -83,7 +83,7 @@ func TestAddonEventHandlers(t *testing.T) {
 	if s.sync(t.Context()) {
 		t.Fatal("sync asked for a retry")
 	}
-	if err := events.Publish("config/head", []byte(`{}`), false); err != nil {
+	if err := events.Publish("certificate/renewed", []byte(`{}`), false); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -135,7 +135,7 @@ func TestAddonEventHandlersInOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer events.Close()
-	grants := []config.AddonBusGrant{{ID: "org.andaru.sample", Enabled: true, Subscribe: map[string]string{"config/head": "granted"}}}
+	grants := []config.AddonBusGrant{{ID: "org.andaru.sample", Enabled: true, Subscribe: map[string]string{"certificate/renewed": "granted"}}}
 	s := newAddonBusSync(t.TempDir(), stateDir, t.TempDir(), staticCatalog(testBusAddonCatalog(t)), events,
 		func(context.Context, config.Version) ([]config.AddonBusGrant, error) { return grants, nil },
 		func(context.Context, string) error { return nil })
@@ -146,14 +146,14 @@ func TestAddonEventHandlersInOrder(t *testing.T) {
 		<-release
 		return nil
 	}
-	const bundle = `{"scripts":{"events":{"config/head":"scripts/s.star"}},"files":{"scripts/s.star":""},"context":{}}`
+	const bundle = `{"scripts":{"events":{"certificate/renewed":"scripts/s.star"}},"files":{"scripts/s.star":""},"context":{}}`
 	seedBundleGeneration(t, stateDir, 1, bundle)
 	s.sync(t.Context())
-	_ = events.Publish("config/head", []byte(`{"n":1}`), false)
+	_ = events.Publish("certificate/renewed", []byte(`{"n":1}`), false)
 	<-started
 	seedBundleGeneration(t, stateDir, 2, bundle)
 	s.sync(t.Context())
-	_ = events.Publish("config/head", []byte(`{"n":2}`), false)
+	_ = events.Publish("certificate/renewed", []byte(`{"n":2}`), false)
 	select {
 	case ev := <-started:
 		t.Fatalf("the new handler ran beside the old one: %s", ev)

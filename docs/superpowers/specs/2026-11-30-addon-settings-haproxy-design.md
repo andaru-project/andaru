@@ -43,8 +43,8 @@ The administrator's choice is the grant: an add-on sees only the certificates it
 
 **Change notification.** After cert-sync places the renewed files, the engine publishes `certificate.renewed.v1` on
 `certificate/renewed` (`internal/engine/pki_api.go:656`). The event is published after the files are written
-(`certSync.sync`), so the add-on reads the new files. An add-on may subscribe to `certificate/#`: that root is not
-in `forbiddenAddonSubscribeRoots`. A manifest asks for the topic in `bus.subscribe`, and the administrator grants it,
+(`certSync.sync`), so the add-on reads the new files. An add-on may subscribe to `certificate/renewed`, exactly: it is on
+the add-on allowlist in `internal/addon/manifest.go`. A manifest asks for the topic in `bus.subscribe`, and the administrator grants it,
 Android-style, as with any other topic. The event carries the certificate's ID, name, fingerprint, serial and
 validity, never key material. The add-on acts on that event itself. Nothing in the platform changes for this.
 

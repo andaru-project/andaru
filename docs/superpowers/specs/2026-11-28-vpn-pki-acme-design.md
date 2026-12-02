@@ -140,7 +140,7 @@ When restoring a secrets-excluded backup (`unresolved: true`):
     4. Affected add-ons' `/run/andaru-addons/<slug>/certs/` preserving `:Z`/`:U` labels/ownership.
   - `andaru-engine` runs `cert-sync` on **startup** (after `addons-release-hold`, matching `addonBus.sync`), after every **`Activate`/`Rollback`**, and after every **certificate renewal/replacement**, ensuring a reboot or unrelated rollback never leaves daemons or add-ons on stale/expired pre-renewal certs. For every trigger (startup, `Activate`, `Rollback`, and renewal/replacement), `andaru-engine` builds the staged `cert-sync` payload strictly from the **live generation's declaration (`Pointers.Live`)** for consumer bindings (`management.certificate`, IPsec, OpenVPN, add-on `certificate-reference`), substituting the latest committed cert/key bytes for each referenced `certificateId` — so newly activated certificates are testable during the rollback window, reverted cleanly on rollback, and pending unapplied saved edits never deploy before `Apply`.
 - **Certificate renewal event (`certificate/renewed`):**
-  - Add `"certificate/#"`, `"acme-order/#"`, and `"acme-result/#"` to `forbiddenBusPublish` and `"acme-order/#"`, `"acme-result/#"` to `forbiddenBusSubscribe` in `internal/addon/manifest.go`. Add-ons **may** subscribe to `"certificate/renewed"` or `"certificate/+"`.
+  - Add-ons may subscribe to `"certificate/renewed"` exactly, the one certificate topic on the add-on allowlist in `internal/addon/manifest.go`; they may publish none.
   - Published once on Andaru's single `*bus.Bus` instance (reaching both internal and subscribed add-on consumers) wrapped in standard `bus.Event` (`type: "certificate.renewed.v1"`, `durable: true`, non-secret payload):
     ```json
     {

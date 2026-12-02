@@ -42,7 +42,7 @@ const testTailscaleCatalogManifest = `{
   ],
   "bus": {
     "publish": [{ "topic": "notification/addon.tailscale", "title": "Alerts" }],
-    "subscribe": [{ "topic": "config/head", "title": "Config saves" }]
+    "subscribe": [{ "topic": "certificate/renewed", "title": "Certificate renewals" }]
   },
   "properties": [
     {
@@ -132,7 +132,7 @@ func TestAddonConfigSecretsZonesBackupAndUninstall(t *testing.T) {
 	}
 
 	// Create add-on with scoped secret, zone binding, bus grant, and defaultable acceptRoutes.
-	createBody := `{"id":"org.andaru.tailscale","enabled":true,"settings":{"hostname":"gw","fallbackZone":"` + fbZone + `","authKey":{"secret":"auth_key","set":"tskey-auth-SECRET-1","expectedVersion":"0"}},"interfaces":[{"name":"tailscale0","zone":"` + tsZone + `"}],"busGrants":{"publish":{"notification/addon.tailscale":"granted"},"subscribe":{"config/head":"denied"}}}`
+	createBody := `{"id":"org.andaru.tailscale","enabled":true,"settings":{"hostname":"gw","fallbackZone":"` + fbZone + `","authKey":{"secret":"auth_key","set":"tskey-auth-SECRET-1","expectedVersion":"0"}},"interfaces":[{"name":"tailscale0","zone":"` + tsZone + `"}],"busGrants":{"publish":{"notification/addon.tailscale":"granted"},"subscribe":{"certificate/renewed":"denied"}}}`
 	res, err := store.Save(ctx, actor, Changes{Operations: []Operation{{
 		Op:         "create",
 		Collection: "addons",
@@ -220,14 +220,14 @@ func TestAddonConfigSecretsZonesBackupAndUninstall(t *testing.T) {
 	}
 	if len(grantsV1) != 1 || grantsV1[0].ID != "org.andaru.tailscale" || !grantsV1[0].Enabled ||
 		grantsV1[0].Publish["notification/addon.tailscale"] != "granted" ||
-		grantsV1[0].Subscribe["config/head"] != "denied" {
+		grantsV1[0].Subscribe["certificate/renewed"] != "denied" {
 		t.Fatalf("grantsV1 = %+v", grantsV1)
 	}
 	grantsV2, err := store.AddonBusGrantsAt(ctx, res2.SavedVersion)
 	if err != nil {
 		t.Fatalf("AddonBusGrantsAt(v2): %v", err)
 	}
-	if len(grantsV2) != 1 || grantsV2[0].Subscribe["config/head"] != "" {
+	if len(grantsV2) != 1 || grantsV2[0].Subscribe["certificate/renewed"] != "" {
 		t.Fatalf("grantsV2 = %+v", grantsV2)
 	}
 
