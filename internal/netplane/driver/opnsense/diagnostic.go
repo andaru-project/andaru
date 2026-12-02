@@ -76,9 +76,9 @@ func (d *Driver) RunDiagnostic(ctx context.Context, cfg driver.TargetConfig, req
 		// Always remove the job, even after a timeout: it would otherwise ping for a day.
 		if rerr := removeJob(ctx, a, set.UUID); rerr != nil {
 			if res != nil {
-				// The job left running outranks the ping's own error, kept when it is the device's text.
-				if res.Error != nil && res.Error.Key == msg.Detail {
-					rerr = msg.New(diagnosticJobLeftRunningAfterError).With(map[string]any{"job": set.UUID, "detail": rerr.Params["detail"], "error": res.Error.Params["detail"]})
+				// The job left running outranks the ping's own error, which stays beside it.
+				if res.Error != nil {
+					rerr = msg.New(diagnosticJobLeftRunningAfterError).With(map[string]any{"job": set.UUID, "detail": rerr.Params["detail"], "error": res.Error})
 				}
 				res.Error = rerr
 			} else if err == nil {

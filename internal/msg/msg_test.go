@@ -37,6 +37,11 @@ func TestJSON(t *testing.T) {
 	if out.A.Key != NotFound || out.A.Params["count"] != 2.0 || out.B.Key != Detail || out.B.Error() != "old text" {
 		t.Fatalf("A %+v, B %+v", out.A, out.B)
 	}
+	// A key this catalog lacks, from a newer Andaru, keeps the English it came with.
+	var newer Error
+	if err := json.Unmarshal([]byte(`{"key":"common.fromTheFuture","message":"Newer words."}`), &newer); err != nil || newer.Error() != "Newer words." {
+		t.Fatalf("newer %+v, %v", newer, err)
+	}
 }
 
 // Keep finds a message in err's chain, else wraps err's text.

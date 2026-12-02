@@ -85,6 +85,11 @@ func (e *Error) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, &w); err != nil {
 		return err
 	}
+	if w.Message != "" && !locales.Known("engine."+string(w.Key), w.Params) {
+		// A key this engine's catalog lacks, from a newer Andaru: its English is all there is to show.
+		*e = Error{Key: Detail, Params: map[string]any{"detail": w.Message}}
+		return nil
+	}
 	*e = Error{Key: w.Key, Params: w.Params}
 	return nil
 }

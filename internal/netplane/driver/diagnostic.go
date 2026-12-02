@@ -100,7 +100,12 @@ func parsePing(out string) (stats PingStats, ok bool) {
 		stats.LossPct = 100 * float64(stats.Transmitted-stats.Received) / float64(stats.Transmitted)
 	}
 	if r := pingRTTRE.FindStringSubmatch(out); r != nil {
-		f := func(s string) *float64 { v, _ := strconv.ParseFloat(s, 64); return &v }
+		f := func(s string) *float64 { // nil for what is no finite number, which JSON cannot carry
+			if v, err := strconv.ParseFloat(s, 64); err == nil && !math.IsInf(v, 0) {
+				return &v
+			}
+			return nil
+		}
 		stats.RTTMinMs, stats.RTTAvgMs, stats.RTTMaxMs = f(r[1]), f(r[2]), f(r[3])
 	}
 	return stats, true

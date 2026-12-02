@@ -88,7 +88,7 @@ func Text(locale, key string, params map[string]any) string {
 					case map[string]any:
 						// A message decoded from JSON: its key's text when the catalog knows it, else the English it came with.
 						p, _ := v["params"].(map[string]any)
-						if k, ok := v["key"].(string); ok && k != "" && known("engine."+k, p) {
+						if k, ok := v["key"].(string); ok && k != "" && Known("engine."+k, p) {
 							return Text(locale, "engine."+k, p)
 						}
 						if m, ok := v["message"].(string); ok && m != "" {
@@ -105,8 +105,8 @@ func Text(locale, key string, params map[string]any) string {
 	return key
 }
 
-// known reports whether the English catalog has key, in the form its params pick.
-func known(key string, params map[string]any) bool {
+// Known reports whether the English catalog has key, in the form its params pick.
+func Known(key string, params map[string]any) bool {
 	for _, form := range forms(key, params, "en") {
 		if _, ok := Catalogs()["en"][form]; ok {
 			return true
