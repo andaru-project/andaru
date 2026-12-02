@@ -6,7 +6,10 @@
 //
 // It does not see a value that reaches a plain string or the output without any of these: %p, whose bad-verb text fmt
 // prints past Format; a value boxed in an interface implicitly and kept in an unexported field; reflect and unsafe;
-// a constant given the type implicitly (var v secret.SecretValue = "x"); and fmt.Sscan into one.
+// a constant given the type implicitly (var v secret.SecretValue = "x"); fmt.Sscan into one; and generic code
+// written around the type (a Reveal through an interface type parameter, a map or field typed by a type parameter
+// instantiated with SecretValue, a SecretValue built through a ~string type parameter): of generics it sees only a
+// SecretValue passed as a ~string type argument. Those are evasions, which review catches, not the slips it is for.
 package secretcheck
 
 import (
