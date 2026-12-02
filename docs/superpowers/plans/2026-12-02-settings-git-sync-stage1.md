@@ -110,7 +110,9 @@ Each PR gets its own review round. PR 1 and PR 2 can be built in parallel.
         `git status` shows a change.
      5. Commit settings: signed (`gpg.format=ssh`, `user.signingKey`), with the author `Andaru <node>`.
      6. An identity change with no new saved version makes a commit with the same trailer.
-     7. After committing, publish a non-durable `sync-push` nudge.
+     7. After committing, publish a non-durable `sync-push` job naming the local HEAD. The engine republishes it
+        every minute until a `sync-result` reports that commit (or a later one) `pushed`, `unreachable` or
+        `rejected`, so a job lost while outbound is stopped or reconnecting is sent again.
    - **Commit message:**
      - built from `Store.Version(id).Changes` (collection and object name);
      - English from the catalog (`engine.sync.commitMessage`, plural keys), as engine messages are for logs;
@@ -166,6 +168,8 @@ Each PR gets its own review round. PR 1 and PR 2 can be built in parallel.
        time. `retry.go` is typed to delivery jobs and gives up after an hour.
      - A newer nudge replaces a waiting one.
      - Report `pushed`, `unreachable` or `rejected`.
+   - **Unit:** `andaru-outbound.service` gains `ReadWritePaths=-/var/lib/andaru-sync/in`, without which
+     `ProtectSystem=strict` keeps the inbox read-only for restore's fetch.
    - **Image:** `git-core` is added to the `dnf -y install` line of `image/Containerfile`. The same PR checks that
      `ssh-keyscan` and `ssh-keygen` are in the base image.
    - **Tests:**
