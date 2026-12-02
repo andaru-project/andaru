@@ -243,7 +243,8 @@ saves.
   proxy ARP or proxy NDP), and the method's secret set. `port` is not 9199
   (node_exporter) nor a TCP port the box's own services take (`hostListeners`: SSH, DNS, the web interface's 8443,
   UPnP's 2869, the ACME responder's 8480). The listener joins `hostListeners` on every address, so an enabled
-  add-on's port on it is refused as for the other services.
+  add-on's port on it is refused as for the other services. With node_exporter on, 9199 joins them on loopback, and
+  no other service may take it.
 - Rendering needs the packet filter: an enabled listener without a management segment is `MANAGEMENT_REQUIRED`.
 - A secret that does not resolve is `SECRET_UNRESOLVED` at render, as for PPPoE.
 
