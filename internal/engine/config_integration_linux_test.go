@@ -182,6 +182,9 @@ func TestConfigurationHTTPContract(t *testing.T) {
 		"/api/v1/status/vpn/openvpn": {"get", "head"}, "/api/v1/vpn/openvpn/{id}/client-profile": {"post"}, "/api/v1/vpn/openvpn/{id}/clients/{cid}/disconnect": {"post"},
 		"/api/v1/config/ddns": {"get", "head", "post"}, "/api/v1/config/ddns/{id}": {"get", "head", "put", "delete"},
 		"/api/v1/status/ddns": {"get", "head"}, "/api/v1/ddns/{id}/update": {"post"},
+		"/api/v1/sync": {"get", "head"}, "/api/v1/sync/settings": {"put"}, "/api/v1/sync/probe": {"post"},
+		"/api/v1/sync/identity": {"post"}, "/api/v1/sync/identity/export": {"post"},
+		"/api/v1/sync/enable": {"post"}, "/api/v1/sync/disable": {"post"},
 	}
 	if len(document.Paths) != len(expected) {
 		t.Fatalf("unimplemented or missing contract paths: %d", len(document.Paths))
