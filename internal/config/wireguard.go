@@ -482,7 +482,7 @@ func wireguardPrivateKeys(d *declaration) map[string]bool {
 }
 
 // wireguardPresharedKey is the value of a peer's pre-shared key. It hands out a WireGuard secret no interface holds
-// as its private key, even from a configuration saved before checkWireGuardKeys refused that.
+// as its private key, even from a configuration saved or restored without checkWireGuardSecretRoles.
 func wireguardPresharedKey(d *declaration, secrets secretDocument, p *wireguardPeer) (string, error) {
 	ref := p.PresharedKeyRef
 	if ref == nil || ref.Unresolved {
@@ -495,7 +495,7 @@ func wireguardPresharedKey(d *declaration, secrets secretDocument, p *wireguardP
 	return entry.Value, nil
 }
 
-// remapWireGuardPeerPaths translates sorted peer indices in checkWireGuardKeys errors back to each peer's submitted order.
+// remapWireGuardPeerPaths translates sorted peer indices in WireGuard check errors back to each peer's submitted order.
 func remapWireGuardPeerPaths(errs []FieldError, d *declaration, writes map[objectKey][]byte) []FieldError {
 	if len(errs) == 0 {
 		return errs
