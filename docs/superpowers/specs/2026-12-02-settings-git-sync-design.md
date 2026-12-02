@@ -104,6 +104,7 @@ validated as a whole, as today.
 | IPsec connections' `localAddress` | the rest of `vpn` (WireGuard, IPsec, OpenVPN) |
 | `upnp.externalAddress` | the rest of `upnp` |
 | add-on ports with a literal listen address | other add-on ports, and each add-on's `id`, `enabled`, `interfaces`, `busGrants` |
+| each add-on's `installed` | |
 | add-on properties declared `node`, and undeclared ones | add-on properties declared `shared` |
 | | `notifications`, users and their credentials |
 
@@ -150,8 +151,9 @@ dependency), to the sync identity's X25519 recipient. No other cryptography is a
 "wan-pppoe": { "kind": "password", "value": "ENC[age:YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBh...]" }
 ```
 
-- The encrypted plaintext is `{"scope": "<shared | nodes/name>", "name": "...", "kind": "...", "value": "..."}`, and
-  reading checks scope, name and kind against where the value was found. This catches a value pasted into the wrong
+- The encrypted plaintext is `{"scope": "<shared | nodes/name>", "store": "...", "name": "...", "kind": "...",
+  "value": "..."}`, where `store` is `core`, `addon:<id>` or, for a user's password hash, `identity`. Reading checks
+  scope, store, name and kind against where the value was found. This catches a value pasted into the wrong
   place by hand; it authenticates nothing, since the recipient is public. Signed commits protect the values.
 - An unchanged secret keeps its ciphertext, so a commit shows only the secrets that changed. Before writing, the node
   decrypts the value already committed for that secret and reuses it when the plaintext is equal.

@@ -54,17 +54,19 @@ Each PR gets its own review round. PR 1 and PR 2 can be built in parallel.
      warnings. It is not an error.
    - `GET /api/v1/addons/{slug}` serves the field as it is.
 
-2. **Git form (PR 2), new `internal/config/sync.go` and `internal/identity/sync_linux.go`.**
-   - `config.SplitForSync(BackupDocuments, *addon.Catalog) (SyncTree, error)` and
-     `config.JoinFromSync(SyncTree, *addon.Catalog) (RestoreDocuments, error)`. The spec's table becomes one explicit
+2. **Git form (PR 2), new `internal/config/sync_linux.go` and `internal/identity/sync_linux.go`.**
+   - `config.SplitForSync(BackupDocuments, *addon.Catalog, node) (SyncTree, error)` and
+     `config.JoinFromSync(SyncTree, *addon.Catalog, node) (RestoreDocuments, error)`, with the catalog the declaration
+     reads with (pinned over live), not `Store.Catalog()`. The spec's table becomes one explicit
      field list, not a heuristic:
      - shared: segment `id`, `name`, `description`, `zone`;
      - node: segment `link` and `addressing`, `links`, `management`, IPsec `localAddress`, `upnp.externalAddress`;
      - an add-on port goes to the node side when any listen place parses as an address;
      - an add-on property goes by its manifest's `sync`; undeclared or unknown properties go to the node side.
    - **Secrets** go to the side of the objects that hold them (`heldSecrets`, `internal/config/secrets.go:167`):
-     - shared when any shared object holds the secret, or nothing does;
-     - otherwise node.
+     - shared when any shared object holds the secret;
+     - otherwise node, including a secret nothing holds: a leftover stays private, and two nodes' leftovers never
+       collide.
    - `SyncTree` holds `shared/{manifest,config,secrets,users,user-credentials}.json` and
      `nodes/<node>/{manifest,config,secrets}.json` as bytes.
    - **Determinism and readable diffs:**
@@ -80,8 +82,9 @@ Each PR gets its own review round. PR 1 and PR 2 can be built in parallel.
      - `DecryptSecrets` refuses a mismatch.
    - **Identity documents:**
      - `identity.SyncDocuments` drops `identityRevision` and `tokens`; password hashes become secret values;
-     - `identity.FromSyncDocuments(docs, revision)` puts the receiving store's revision back before
-       `PrepareRestore`.
+     - `identity.FromSyncDocuments(docs, current)`, with `current` the receiving store's export with credentials, puts
+       its revision back before `PrepareRestore` and keeps its API tokens of accounts the import keeps, except those
+       revoked by a password the import changes or drops.
    - Tests:
      - split and join round-trip every section of the existing backup fixtures;
      - two writes of one declaration are byte-identical;
@@ -89,7 +92,7 @@ Each PR gets its own review round. PR 1 and PR 2 can be built in parallel.
      - an unchanged secret keeps its ciphertext;
      - a ciphertext moved between names, folders or stores is refused;
      - an undeclared add-on property lands in the node folder;
-     - a secret held only by a link lands in the node folder.
+     - a secret held only by a link, or by nothing, lands in the node folder.
 
 3. **Engine (PR 3), new `internal/engine/sync.go`, `sync_api.go`.**
    - **State** under `<stateDir>/sync/` (`0700`):
