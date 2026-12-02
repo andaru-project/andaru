@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"slices"
@@ -20,27 +21,49 @@ import (
 // channelReader reads the saved notification channels, which name their secrets: the store's NotificationChannels.
 type channelReader func(context.Context) ([]config.NotificationChannel, error)
 
-// secretsFile keeps delivery.SecretsFile current: the values of the secrets the saved channels reference, which
-// andaru-outbound reads when it sends a job. Its directory is setgid andaru-outbound, so the file, 0640, is that
-// group's to read and no one else's.
+// secretsFile keeps delivery.SecretsFile current: each saved channel's destination and the values of the secrets it
+// references, which andaru-outbound reads when it sends a job. Its directory is setgid andaru-outbound, so the file,
+// 0640, is that group's to read and no one else's.
 type secretsFile struct {
 	path string
-	read func(context.Context) (map[string]string, error) // the store's NotificationSecrets
+	read func(context.Context) ([]config.NotificationChannel, map[string]string, error) // the store's NotificationSecrets
 	mu   sync.Mutex
 }
 
-// write replaces the file with the saved head's values. A nil secretsFile writes nothing.
+// write replaces the file with the saved head's channels. When it cannot, it removes the file, so no job reads a
+// value the head no longer holds: andaru-outbound retries until a write succeeds. A nil secretsFile writes nothing.
 func (f *secretsFile) write(ctx context.Context) error {
 	if f == nil {
 		return nil
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	values, err := f.read(ctx)
+	err := f.replace(ctx)
+	if err != nil {
+		if e := os.Remove(f.path); e != nil && !errors.Is(e, fs.ErrNotExist) {
+			err = errors.Join(err, e)
+		}
+	}
+	return err
+}
+
+func (f *secretsFile) replace(ctx context.Context) error {
+	channels, values, err := f.read(ctx)
 	if err != nil {
 		return fmt.Errorf("read the notification secrets: %w", err)
 	}
-	raw, err := json.Marshal(values)
+	file := delivery.Secrets{}
+	for _, c := range channels {
+		if c.Unresolved {
+			continue
+		}
+		entry := delivery.ChannelSecrets{Destination: channelJob(c).Destination(), Values: map[string]string{}}
+		for _, name := range c.Secrets {
+			entry.Values[name] = values[name]
+		}
+		file[c.ID] = entry
+	}
+	raw, err := json.Marshal(file)
 	if err != nil {
 		return err
 	}
@@ -107,9 +130,24 @@ func passes(c config.NotificationChannel, source, severity string) bool {
 // publishJob publishes, durably, the job sending r to c. event is the notification's own event. The job names c's
 // secrets; their values are in the secrets file, which the caller has written.
 func publishJob(events *bus.Bus, c config.NotificationChannel, origin, id, source string, raised time.Time, r notify.Raise, event []byte) error {
-	job := delivery.Job{ID: id, Origin: origin, Channel: c.ID, Name: c.Name, Kind: c.Kind, Event: event, Language: c.Language,
-		Message: delivery.Message{Source: source, Key: r.Key, Severity: r.Severity, Subject: r.Subject, Detail: r.Detail,
-			Lines: r.Lines, Link: r.Link, Raised: raised}, Secrets: c.Secrets}
+	job := channelJob(c)
+	job.ID, job.Origin, job.Name, job.Event, job.Language = id, origin, c.Name, event, c.Language
+	job.Message = delivery.Message{Source: source, Key: r.Key, Severity: r.Severity, Subject: r.Subject, Detail: r.Detail,
+		Lines: r.Lines, Link: r.Link, Raised: raised}
+	payload, err := bus.NewEvent(delivery.JobType, "notifications", job)
+	if err == nil {
+		err = events.Publish(delivery.Topic(c.ID), payload, true)
+	}
+	if err != nil {
+		return fmt.Errorf("publish the delivery job %s: %w", id, err)
+	}
+	return nil
+}
+
+// channelJob is the part of c's jobs that says where they go: its kind, its targets without their credentials, and
+// the names of its secrets.
+func channelJob(c config.NotificationChannel) delivery.Job {
+	job := delivery.Job{Channel: c.ID, Kind: c.Kind, Secrets: c.Secrets}
 	switch c.Kind {
 	case delivery.Webhook:
 		job.Webhook = &delivery.WebhookTarget{}
@@ -123,12 +161,5 @@ func publishJob(events *bus.Bus, c config.NotificationChannel, origin, id, sourc
 		job.Email = &delivery.EmailTarget{Host: c.Host, Port: c.Port, Security: c.Security, Username: c.Username,
 			From: c.From, To: c.To}
 	}
-	payload, err := bus.NewEvent(delivery.JobType, "notifications", job)
-	if err == nil {
-		err = events.Publish(delivery.Topic(c.ID), payload, true)
-	}
-	if err != nil {
-		return fmt.Errorf("publish the delivery job %s: %w", id, err)
-	}
-	return nil
+	return job
 }

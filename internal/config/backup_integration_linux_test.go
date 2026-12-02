@@ -29,7 +29,7 @@ func TestBackupExportScopes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if values, err := s.NotificationSecrets(ctx); err != nil || len(values) != 0 {
+	if _, values, err := s.NotificationSecrets(ctx); err != nil || len(values) != 0 {
 		t.Fatalf("secrets no channel references reach andaru-outbound: %v %v", values, err)
 	}
 	remove, err := ObjectChange("delete", "links", made.Created["object"], &made.SavedVersion, nil)
@@ -142,7 +142,7 @@ func TestNotificationChannelsPersistAndBackUp(t *testing.T) {
 	if got, err := bare.NotificationChannels(ctx); err != nil || len(got) != 1 || !got[0].Unresolved {
 		t.Fatalf("restored without secrets, channels %+v %v", got, err)
 	}
-	if values, err := bare.NotificationSecrets(ctx); err != nil || len(values) != 0 {
+	if _, values, err := bare.NotificationSecrets(ctx); err != nil || len(values) != 0 {
 		t.Fatalf("restored without secrets, notification secrets %v %v", values, err)
 	}
 
@@ -205,7 +205,7 @@ func TestNotificationChannelsPersistAndBackUp(t *testing.T) {
 		}
 	}
 	// andaru-outbound is given the values of the secrets channels reference, and no other secret.
-	if values, err := s.NotificationSecrets(ctx); err != nil || !maps.Equal(values, map[string]string{
+	if channels, values, err := s.NotificationSecrets(ctx); err != nil || len(channels) != 6 || !maps.Equal(values, map[string]string{
 		"OPS_URL": "https://hooks.example/CHANNEL_SECRET_TOKEN", "OPS_AUTH": "Bearer CHANNEL_SECRET_AUTH",
 		"N_TOKEN": "tk", "P_APP": "app", "P_USER": "usr", "T_BOT": "1:bot", "E_PASS": "pw"}) {
 		t.Fatalf("notification secrets %v %v", values, err)

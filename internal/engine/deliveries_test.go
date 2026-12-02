@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -12,8 +13,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
-	"testing"
 	"syscall"
+	"testing"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
@@ -191,7 +192,11 @@ func TestLayerDeliversToChannels(t *testing.T) {
 
 func TestTestChannel(t *testing.T) {
 	events, ch := jobBus(t)
-	h := newHandlerWithAllServices(nil, http.NotFoundHandler(), nil, nil, nil, nil, nil, nil, notificationsAPI{channels: someChannels, events: events}, nil)
+	// A secrets file that cannot be written holds up no test, as it holds up no delivery.
+	unwritable := &secretsFile{path: filepath.Join(t.TempDir(), "missing", "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, map[string]string, error) {
+		return nil, nil, nil
+	}}
+	h := newHandlerWithAllServices(nil, http.NotFoundHandler(), nil, nil, nil, nil, nil, nil, notificationsAPI{channels: someChannels, secrets: unwritable, events: events}, nil)
 	call := func(method, path string, capabilities ...authz.Capability) *httptest.ResponseRecorder {
 		t.Helper()
 		actor := requestActor{Actor: authz.Actor{Kind: authz.ActorAccount, ID: "00000000-0000-4000-8000-000000000001"},
@@ -328,8 +333,8 @@ func TestJobsNameSecretsNotValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer events.Close()
-	file := &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) (map[string]string, error) {
-		return map[string]string{"OPS_URL": "https://hooks.example/T0K3N", "OPS_AUTH": "Bearer X"}, nil
+	file := &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, map[string]string, error) {
+		return []config.NotificationChannel{opsChannel, lostChannel}, map[string]string{"OPS_URL": "https://hooks.example/T0K3N", "OPS_AUTH": "Bearer X"}, nil
 	}}
 	payloads := make(chan []byte, 4)
 	if _, err := events.Subscribe(delivery.Filter, func(_ string, payload []byte) {
@@ -362,6 +367,30 @@ func TestJobsNameSecretsNotValues(t *testing.T) {
 	if info, err := os.Stat(file.path); err != nil || info.Mode().Perm() != 0o640 {
 		t.Fatalf("secrets file %v %v", info, err)
 	}
+	var saved delivery.Secrets
+	if raw, err := os.ReadFile(file.path); err != nil || json.Unmarshal(raw, &saved) != nil || !reflect.DeepEqual(saved, delivery.Secrets{
+		"ntf_ops": {Destination: channelJob(opsChannel).Destination(), Values: map[string]string{"OPS_URL": "https://hooks.example/T0K3N", "OPS_AUTH": "Bearer X"}}}) {
+		t.Fatalf("secrets file %s %v", raw, err)
+	}
+}
+
+// A file the engine cannot rewrite is removed, so no job reads a value the saved channels no longer hold.
+func TestSecretsFileGoesWhenItCannotBeWritten(t *testing.T) {
+	values := map[string]string{"OPS_URL": "https://old.example/hook"}
+	var failed error
+	file := &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, map[string]string, error) {
+		return []config.NotificationChannel{opsChannel}, values, failed
+	}}
+	if err := file.write(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	failed = errors.New("the store is unavailable")
+	if err := file.write(context.Background()); err == nil {
+		t.Fatal("a failed read wrote the file")
+	}
+	if _, err := os.Stat(file.path); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the old file stayed: %v", err)
+	}
 }
 
 // A secrets file that cannot be written holds up no job: andaru-outbound retries one whose secrets it lacks.
@@ -371,8 +400,8 @@ func TestJobsPublishWhenTheSecretsFileFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer events.Close()
-	file := &secretsFile{path: filepath.Join(t.TempDir(), "missing", "secrets.json"), read: func(context.Context) (map[string]string, error) {
-		return map[string]string{}, nil
+	file := &secretsFile{path: filepath.Join(t.TempDir(), "missing", "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, map[string]string, error) {
+		return nil, nil, nil
 	}}
 	payloads := make(chan []byte, 4)
 	if _, err := events.Subscribe(delivery.Filter, func(_ string, payload []byte) { payloads <- payload }); err != nil {
