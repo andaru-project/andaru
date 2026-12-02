@@ -170,15 +170,16 @@ func sshHost(repository string) (host, port string, err error) {
 	return host, port, nil
 }
 
-// handleSyncPush queues a push from the bus; the push loop runs it. A push it cannot take but can name comes back as
-// its rejected result, for the engine to record rather than ask again.
+// handleSyncPush queues a push from the bus; the push loop runs it. A push it reads but cannot take comes back as its
+// rejected result, for the engine to record rather than ask again.
 func (s *Service) handleSyncPush(m bus.Message) *gitsync.Result {
 	var job gitsync.Push
 	e := bus.Event{Data: &job}
 	err := json.Unmarshal(m.Payload, &e)
+	readable := err == nil && e.Type == gitsync.PushType
 	switch {
 	case err != nil:
-	case e.Type != gitsync.PushType:
+	case !readable:
 		err = fmt.Errorf("type %q", e.Type)
 	default:
 		err = validSyncPush(job)
@@ -188,8 +189,8 @@ func (s *Service) handleSyncPush(m bus.Message) *gitsync.Result {
 		return nil
 	}
 	s.Log.Error("settings repository push unreadable; skipped", "error", err) // never the payload: it holds the deploy key
-	if job.ID == "" {
-		return nil
+	if !readable || job.ID == "" {
+		return nil // not a push this outbound reads: one from a newer engine is no rejection
 	}
 	return &gitsync.Result{ID: job.ID, Commit: cut(job.Commit, 100), State: gitsync.StateRejected, Error: msg.Wrap(syncPushInvalid, err)}
 }

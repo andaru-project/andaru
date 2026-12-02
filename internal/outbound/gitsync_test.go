@@ -650,6 +650,16 @@ func TestSyncInvalidPushIsRejected(t *testing.T) {
 	if r := b.result(); r.ID != "a" || r.Commit != commit || r.State != gitsync.StateRejected || r.Error == nil || r.Error.Key != syncPushInvalid {
 		t.Fatalf("result = %+v", r)
 	}
+	// Another type, or a payload that does not decode, is not answered.
+	b.ask(gitsync.PushTopic, "sync.push.v2", gitsync.Push{ID: "b", Commit: commit})
+	if err := b.bus.Publish(gitsync.PushTopic, []byte(`{"type":"sync.push.v1","data":{"id":"c","commit":7}}`), false); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case r := <-b.results:
+		t.Fatalf("answered: %+v", r)
+	case <-time.After(300 * time.Millisecond):
+	}
 }
 
 // A push replaced while it runs stays replaced, whatever the attempt's outcome.
