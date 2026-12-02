@@ -490,16 +490,19 @@ export async function installAddon(api: ApiClient, addon: AddonDetailResponse, c
   }
   const ports = (saved.value.ports ?? []).filter((port) => manifest.ports?.userDefined || manifest.ports?.fixed?.some((spec) => spec.name === port.name));
   if (ports.length > 0) entry.ports = ports;
-  try {
-    await api.replaceAddonConfig(addon.id, entry, saved.version);
-    return false;
-  } catch (err) {
-    if (!(err instanceof ApiError && err.code === 'VALIDATION_FAILED' && err.details.some((d) => d.path))) throw err;
-    // Kept settings that no longer fit, such as a zone deleted meanwhile, are left out: the form cannot show them
-    // before the add-on is installed, and the user configures them again once it is.
-    for (const detail of err.details) leaveOut(entry, detail.path ?? '');
-    await api.replaceAddonConfig(addon.id, entry, saved.version);
-    return true;
+  // Kept settings that no longer fit, such as a zone deleted meanwhile, are left out: the form cannot show them before
+  // the add-on is installed, and the user configures them again once it is. Leaving one out can refuse another that
+  // refers to it, so it goes on while each try leaves something out.
+  for (let leftOut = false; ; leftOut = true) {
+    try {
+      await api.replaceAddonConfig(addon.id, entry, saved.version);
+      return leftOut;
+    } catch (err) {
+      if (!(err instanceof ApiError && err.code === 'VALIDATION_FAILED')) throw err;
+      const before = JSON.stringify(entry);
+      for (const detail of err.details) leaveOut(entry, detail.path ?? '');
+      if (JSON.stringify(entry) === before) throw err;
+    }
   }
 }
 

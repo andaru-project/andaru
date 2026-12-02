@@ -205,6 +205,9 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     setPropErrors(new Map());
   }
 
+  // draftVersion is the saved version the form was filled from: a save that a newer one, read in the same load as a
+  // finished download, has not refilled yet is refused as a conflict rather than overwriting it.
+  const [draftVersion, setDraftVersion] = useState<string>();
   const initializedKey = useRef('');
   useEffect(() => {
     if (!loaded || !manifest) return;
@@ -215,6 +218,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
 
     setEnabled(Boolean(saved?.enabled));
     setPropDraft(initialPropertyDraft(manifest.properties, saved?.settings));
+    setDraftVersion(loaded.savedObject?.version);
 
     const nextIfaces: Record<string, string> = {};
     for (const spec of manifest.interfaces ?? []) {
@@ -312,7 +316,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
       // one did. An install it already ended stays ended.
       setInstallAfterDownload((current) => (current?.digest === digest ? { digest } : current));
     } catch (err) {
-      setInstallAfterDownload(null);
+      // A download of another update, started meanwhile, is not this one's to stop.
+      setInstallAfterDownload((current) => (current?.digest === digest ? null : current));
       reportError(err, onSessionLost, setSaveError);
     }
   }
@@ -397,7 +402,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
 
     try {
       if (loaded?.savedObject) {
-        await api.replaceAddonConfig(manifest.id, entry, loaded.savedObject.version, reviewing ? update?.manifestDigest : undefined);
+        await api.replaceAddonConfig(manifest.id, entry, draftVersion ?? loaded.savedObject.version, reviewing ? update?.manifestDigest : undefined);
         // A kept entry saved again is installed again, starting from its kept settings.
       } else {
         await api.createAddonConfig(entry);

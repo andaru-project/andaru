@@ -233,3 +233,26 @@ it('reinstalls kept settings without a refused row field, or a list one of whose
   expect(await installAddon(api, addon, false)).toBe(true);
   expect(puts[1]).toEqual({ peers: [{ name: 'a' }], host: 'h' });
 });
+
+it('reinstalls kept settings without a reference to a row left out, and gives up when a try leaves nothing out', async () => {
+  const properties = [
+    { name: 'pools', type: 'object-list' as const, title: 'Pools', key: 'name', items: [{ name: 'name', type: 'string' as const, title: 'Name' }] },
+    { name: 'pool', type: 'reference' as const, list: '/pools', title: 'Pool' },
+  ];
+  const refusals = [['/settings/pools/0/name'], ['/settings/pool'], ['/settings/unknown']];
+  const puts: Array<Record<string, unknown> | undefined> = [];
+  const api = {
+    addonConfig: async () => ({ value: { id: 'org.example.a', enabled: false, installed: false, settings: { pools: [{ name: 'Bad Name' }], pool: 'Bad Name' } }, version: '3' }),
+    replaceAddonConfig: async (_id: string, entry: { settings?: Record<string, unknown> }) => {
+      puts.push(structuredClone(entry.settings));
+      const paths = refusals[puts.length - 1];
+      if (puts.length < 3 || paths[0] === '/settings/unknown') {
+        throw new ApiError(422, 'VALIDATION_FAILED', 'Invalid.', paths.map((path) => ({ path, message: 'refused' })));
+      }
+      return { value: entry, version: '4' };
+    },
+  } as unknown as ApiClient;
+  const addon = { id: 'org.example.a', slug: 'a', settingsKept: true, staged: { present: true, staging: false }, manifest: { properties } } as unknown as AddonDetailResponse;
+  await expect(installAddon(api, addon, false)).rejects.toThrow(ApiError);
+  expect(puts).toEqual([{ pools: [{ name: 'Bad Name' }], pool: 'Bad Name' }, { pools: [{}], pool: 'Bad Name' }, { pools: [{}] }]);
+});
