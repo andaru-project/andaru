@@ -120,7 +120,7 @@ func CheckService(family, service string) string {
 // and which secret fills each credential. Its secrets are read only for the destination saved with them.
 func (j Job) Destination() string {
 	raw, _ := json.Marshal([]any{j.Provider, j.Hostname, j.Settings, j.SecretNames})
-	return string(raw) // empty for settings that are not JSON, which matches no saved destination
+	return string(raw) // settings are JSON on both sides: the store keeps them so, and the bus decodes them so
 }
 
 // SecretsUnavailable is the result of a job whose secrets andaru-outbound cannot read: a failure, which the engine
