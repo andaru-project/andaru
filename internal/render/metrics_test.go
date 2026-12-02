@@ -43,7 +43,7 @@ func TestMetricsFiles(t *testing.T) {
 	}
 	conf := fileOf(t, r, MetricsConf)
 	// sha256("s3cret"), never the password itself, and redacted where it is shown.
-	if want := `{"port":9100,"tls":false,"nodeExporter":true,"auth":{"method":"basic","username":"prometheus","digest":"1ec1c26b50d5d3c58d9583181af8076655fe00756bf7285940ba3670f99fcba0"}}`+"\n"; conf.Real() != want {
+	if want := `{"port":9100,"tls":false,"nodeExporter":true,"auth":{"method":"basic","username":"prometheus","digest":"1ec1c26b50d5d3c58d9583181af8076655fe00756bf7285940ba3670f99fcba0"}}` + "\n"; conf.Real() != want {
 		t.Fatalf("metrics.json %s", conf.Real())
 	}
 	if conf.Mode != "0600" || !conf.Secret || !strings.Contains(conf.Content, `"digest":"<redacted>"`) {
