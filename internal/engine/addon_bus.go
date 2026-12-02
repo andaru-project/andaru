@@ -463,7 +463,7 @@ func liveManifest(ctx context.Context, stateDir string, catalog catalogAt, slug 
 	}
 	version := config.Version(g.SavedVersion)
 	c, err := catalog(ctx, version)
-	if fault := (*config.Fault)(nil); errors.As(err, &fault) && (fault.Code == "NOT_FOUND" || fault.Code == "INVALID_REQUEST") {
+	if versionGone(err) {
 		return nil, "", nil
 	}
 	if err != nil {
@@ -473,4 +473,10 @@ func liveManifest(ctx context.Context, stateDir string, catalog catalogAt, slug 
 		return m, version, nil
 	}
 	return nil, "", nil
+}
+
+// versionGone reports whether err is the store no longer reading a saved version, which leaves nothing running there.
+func versionGone(err error) bool {
+	fault := (*config.Fault)(nil)
+	return errors.As(err, &fault) && (fault.Code == "NOT_FOUND" || fault.Code == "INVALID_REQUEST")
 }
