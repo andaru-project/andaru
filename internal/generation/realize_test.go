@@ -73,6 +73,8 @@ type fakeNetworkd struct {
 	sasErr     error // fails swanctl --list-sas
 	// upnp says andaru-upnp.service runs.
 	upnp bool
+	// metrics says which of andaru-metrics.service and prometheus-node-exporter.service run.
+	metrics map[string]bool
 }
 
 func (f *fakeNetworkd) netFiles() map[string]string {
@@ -215,6 +217,21 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 		f.upnp = true
 	case command == "systemctl stop andaru-upnp.service":
 		f.upnp = false
+	case len(args) >= 2 && (args[len(args)-1] == metricsUnit || args[len(args)-1] == nodeExporterUnit):
+		unit := args[len(args)-1]
+		if f.metrics == nil {
+			f.metrics = map[string]bool{}
+		}
+		switch args[0] {
+		case "is-active":
+			if !f.metrics[unit] {
+				return nil, errors.New("inactive")
+			}
+		case "start", "restart":
+			f.metrics[unit] = true
+		case "stop":
+			f.metrics[unit] = false
+		}
 	case command == "swanctl --list-sas --pretty":
 		return []byte(f.sas), f.sasErr
 	case command == "systemctl is-active --quiet systemd-networkd.service":
