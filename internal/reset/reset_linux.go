@@ -260,6 +260,9 @@ func (e Env) fresh(ctx context.Context, op Operation) error {
 	if err := e.Realizer.WriteOwnership(op.Ownership); err != nil {
 		return err
 	}
+	// The stores refuse database files other than 0600, and the SQLite driver creates -wal and -shm with the umask's
+	// mode, not the database's. The engine runs with UMask=0077; a reset may run from a shell.
+	defer syscall.Umask(syscall.Umask(0o077))
 	cs, err := config.Open(ctx, e.StateDir)
 	if err != nil {
 		return err

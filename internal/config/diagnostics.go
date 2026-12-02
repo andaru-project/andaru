@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log/slog"
 	"syscall"
+
+	"github.com/ncruces/go-sqlite3"
 )
 
 // diagnostic journals why storage is unavailable without ever logging cause.Error(),
@@ -12,9 +14,10 @@ import (
 // trusted literal; cause is reduced to a numeric SQLite code, errno and context class.
 func diagnostic(stage string, cause error) *Fault {
 	attrs := []any{"stage", stage}
-	var sqliteErr interface{ Code() int }
-	if errors.As(cause, &sqliteErr) {
-		attrs = append(attrs, "sqlite_code", sqliteErr.Code())
+	// The driver returns a *sqlite3.Error, or a bare code when SQLite gives no message: As takes both.
+	var code sqlite3.ExtendedErrorCode
+	if errors.As(cause, &code) {
+		attrs = append(attrs, "sqlite_code", int(code))
 	}
 	var errno syscall.Errno
 	if errors.As(cause, &errno) {

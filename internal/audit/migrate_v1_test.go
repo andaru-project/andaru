@@ -26,7 +26,7 @@ func TestAuditV1MigratesToV2AndAcceptsAddonActions(t *testing.T) {
 	if err := os.WriteFile(dbPath, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("sqlite", databaseURI(dbPath, false))
+	db, err := sql.Open("sqlite3", databaseURI(dbPath, false))
 	if err != nil {
 		t.Fatal(err)
 	}

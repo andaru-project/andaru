@@ -360,8 +360,10 @@ func TestOldRecordsArePruned(t *testing.T) {
 	b := newBench(t)
 	old := time.Now().Add(-historyAge - time.Hour).UnixMilli()
 	plant := func() {
-		if _, err := b.layer.db.Exec(`INSERT INTO history (source, key, severity, subject, raised, ended, dismissed_by) VALUES ('disk', 'old', 'info', 's', ?1, ?1, '');
-			INSERT INTO seen (source, event, time) VALUES ('disk', 'old', ?1)`, old); err != nil {
+		if _, err := b.layer.db.Exec(`INSERT INTO history (source, key, severity, subject, raised, ended, dismissed_by) VALUES ('disk', 'old', 'info', 's', ?1, ?1, '')`, old); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.layer.db.Exec(`INSERT INTO seen (source, event, time) VALUES ('disk', 'old', ?1)`, old); err != nil {
 			t.Fatal(err)
 		}
 	}

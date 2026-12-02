@@ -204,7 +204,7 @@ func TestACMEInitialIssuanceBindsCertificate(t *testing.T) {
 	if b.jobs[1].AccountURI != "https://ca.example/acct/1" || len(b.store.saved) != 2 || b.store.saved[1].certID != saved.certID {
 		t.Fatalf("renewal job %+v saved %+v", b.jobs[1], b.store.saved)
 	}
-	db, err := sql.Open("sqlite", filepath.Join(b.dir, "bus.db"))
+	db, err := sql.Open("sqlite3", filepath.Join(b.dir, "bus.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

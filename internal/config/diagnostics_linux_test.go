@@ -3,21 +3,22 @@ package config
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/ncruces/go-sqlite3"
 )
 
 type hostileError struct {
 	msg   string
-	code  int
 	cause error
 }
 
 func (h hostileError) Error() string { return h.msg }
-func (h hostileError) Code() int     { return h.code }
 func (h hostileError) Unwrap() error { return h.cause }
 
 func captureLog(t *testing.T) *bytes.Buffer {
@@ -32,7 +33,7 @@ func captureLog(t *testing.T) *bytes.Buffer {
 func TestDiagnosticLogsOnlySafeCauseFields(t *testing.T) {
 	const sentinel = "SENTINEL-password-hunter2-/secret/path"
 	buf := captureLog(t)
-	f := diagnostic("load-config-scan", fmt.Errorf("wrap %s: %w", sentinel, hostileError{sentinel, 13, syscall.ENOSPC}))
+	f := diagnostic("load-config-scan", fmt.Errorf("wrap %s: %w", sentinel, hostileError{sentinel, errors.Join(sqlite3.FULL, syscall.ENOSPC)}))
 	if f.Code != "STORE_UNAVAILABLE" {
 		t.Fatalf("fault = %q", f.Code)
 	}
