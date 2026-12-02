@@ -128,6 +128,9 @@ func operation(info *types.Info, n ast.Node) string {
 	case *ast.StructType: // fmt reads an unexported field by reflection; it calls an exported one's methods
 		for _, f := range n.Fields.List {
 			unexported := slices.ContainsFunc(f.Names, func(n *ast.Ident) bool { return !n.IsExported() })
+			if len(f.Names) == 0 { // embedded: the field is named after its type
+				unexported = !ast.IsExported(embeddedName(f.Type))
+			}
 			if unexported && keeps(info.TypeOf(f.Type)) {
 				return opKeep
 			}
@@ -170,6 +173,26 @@ func operation(info *types.Info, n ast.Node) string {
 		}
 	}
 	return ""
+}
+
+// embeddedName is the name an embedded field takes: its type's, without a pointer, package or type arguments.
+func embeddedName(e ast.Expr) string {
+	for {
+		switch x := e.(type) {
+		case *ast.StarExpr:
+			e = x.X
+		case *ast.SelectorExpr:
+			return x.Sel.Name
+		case *ast.IndexExpr:
+			e = x.X
+		case *ast.IndexListExpr:
+			e = x.X
+		case *ast.Ident:
+			return x.Name
+		default:
+			return ""
+		}
+	}
 }
 
 // keeps reports whether t holds the value: is it, or (deep, through defined types too) has it in an element or a

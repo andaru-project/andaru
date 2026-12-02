@@ -111,6 +111,20 @@ type attempt struct { // want `a SecretValue in an unexported field or a map key
 
 type Attempt struct{ Job Job } // exported all the way, so its values print through their methods
 
+type credentials map[string]secret.SecretValue
+
+type embeds struct { // want `a SecretValue in an unexported field or a map key in internal/refused,`
+	credentials
+}
+
+type embedsPointer struct { // want `a SecretValue in an unexported field or a map key in internal/refused,`
+	*credentials
+}
+
+type Credentials map[string]secret.SecretValue
+
+type EmbedsExported struct{ Credentials } // an exported embedded field's values print through their methods
+
 type channel struct { // want `a SecretValue in an unexported field or a map key in internal/refused,`
 	ch chan secret.SecretValue
 }
