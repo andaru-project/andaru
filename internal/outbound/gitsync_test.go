@@ -491,3 +491,14 @@ func TestSyncRefusal(t *testing.T) {
 		t.Error("no output is a refusal")
 	}
 }
+
+// A probe of a remote that does not answer says so, naming where it looked.
+func TestSyncProbeOfASilentRemote(t *testing.T) {
+	b := newSyncBench(t)
+	gone := unreachable(t, newSSHRemote(t))
+	b.start()
+	p := b.probe(gone, "")
+	if p.Error == nil || p.Error.Key != syncNoHostKey || p.Error.Params["address"] != gone.addr || p.HostKey != "" || p.Empty != nil {
+		t.Fatalf("probe = %+v", p)
+	}
+}

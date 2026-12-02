@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
@@ -328,11 +329,12 @@ func (s *Service) handleSyncProbe(ctx context.Context, c *bus.Client, m bus.Mess
 	}
 }
 
-// hostKey is the remote's ed25519 host key, an authorized_keys line.
+// hostKey is the remote's ed25519 host key, an authorized_keys line. ssh-keyscan fails the same way when the remote
+// does not answer and when it offers no such key, so both are one message.
 func (s *Service) hostKey(ctx context.Context, host, port string) (string, error) {
 	out, err := s.run(ctx, nil, "ssh-keyscan", keyscanArgs(host, port))
 	if err != nil {
-		return "", err
+		s.Log.Warn("ssh-keyscan failed", "error", err)
 	}
 	for line := range strings.Lines(out) {
 		fields := strings.Fields(line)
@@ -344,7 +346,7 @@ func (s *Service) hostKey(ctx context.Context, host, port string) (string, error
 			return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))), nil
 		}
 	}
-	return "", msg.New(syncNoHostKey)
+	return "", msg.New(syncNoHostKey).With(map[string]any{"address": net.JoinHostPort(host, port)})
 }
 
 // withRemote runs f with GIT_SSH_COMMAND set to reach the remote: the deploy key and the pinned host key, written
