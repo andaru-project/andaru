@@ -13,7 +13,7 @@ import (
 	"github.com/andaru-project/andaru/internal/netplane/model"
 )
 
-const diagnosticPingNoOutput msg.Key = "netplane.diagnostic.pingNoOutput"
+const diagnosticPingNoOutput msg.Key = "netplane.diagnostics.pingNoOutput"
 
 // RunDiagnostic runs ping through POST /api/v2/diagnostics/ping (REST API package v2.7.0 or
 // later). The API key needs the api-v2-diagnostics-ping-post privilege. The REST API has no

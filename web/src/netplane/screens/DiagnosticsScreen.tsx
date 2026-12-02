@@ -149,8 +149,8 @@ export function DiagnosticsScreen({
           <Title order={5} size="sm" mt="lg" mb="xs">{t('netplane.diagnostics.runs.title', { count: diagRuns.length })}</Title>
           <Stack gap="xs">
             {diagRuns.map((r) => {
-              const summary = r.summary ? engineText(r.summary) : '';
-              const error = r.error ? engineText(r.error) : '';
+              const summary = r.summary ? engineText(r.summary).trim() : '';
+              const error = r.error ? engineText(r.error).trim() : '';
               return (
                 <Paper key={r.id} withBorder p="xs" radius="sm">
                   <Group justify="space-between" wrap="wrap" gap="xs">
@@ -184,7 +184,7 @@ export function DiagnosticsScreen({
           </Group>
           <Stack gap="xs">
             {events.map((ev) => {
-              const summary = ev.summary ? engineText(ev.summary) : '';
+              const summary = ev.summary ? engineText(ev.summary).trim() : '';
               return (
                 <Paper key={ev.id} withBorder p="xs" radius="sm">
                   <Group justify="space-between" wrap="wrap" gap="xs">

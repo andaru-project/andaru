@@ -74,7 +74,7 @@ func TestPingResult(t *testing.T) {
 			true, "3/3 replies from 192.0.2.1 (0% loss), avg 0.2 ms"},
 		"no replies": {"--- 192.0.2.1 ping statistics ---\n3 packets transmitted, 0 packets received, 100% packet loss",
 			false, "0/3 replies from 192.0.2.1 (100% loss)"},
-		"bad address": {"ping: bad address 'nope.lan'\n", false, "ping 192.0.2.1 failed"},
+		"bad address": {"ping: bad address 'nope.lan'\n", false, "Ping 192.0.2.1 failed"},
 	} {
 		res := PingResult(model.DiagnosticRequest{Kind: model.DiagPing, DeviceID: "d1"}, "192.0.2.1", tc.out)
 		if res.OK != tc.ok || text(res.Summary) != tc.summary || res.DeviceID != "d1" || res.RawOutput != tc.out {
@@ -91,7 +91,7 @@ func TestPingResult(t *testing.T) {
 	}
 	for out, want := range map[string]string{
 		"ping: sendto: Network unreachable\n3 packets transmitted, 0 packets received, 100% packet loss": "ping: sendto: Network unreachable",
-		"3 packets transmitted, 0 packets received, 100% packet loss":                                    "no replies",
+		"3 packets transmitted, 0 packets received, 100% packet loss":                                    "No replies",
 		"3 packets transmitted, 1 packets received, 66% packet loss":                                     "",
 	} {
 		if res := PingResult(model.DiagnosticRequest{}, "x", out); text(res.Error) != want {

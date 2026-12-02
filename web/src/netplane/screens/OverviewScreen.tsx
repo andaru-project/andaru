@@ -482,7 +482,7 @@ export function OverviewScreen({
             </CardHeader>
             <div>
               {events.slice(0, 6).map((ev) => {
-                const summary = ev.summary ? engineText(ev.summary) : '';
+                const summary = ev.summary ? engineText(ev.summary).trim() : '';
                 return (
                   <AlertRow
                     key={ev.id}
@@ -490,7 +490,7 @@ export function OverviewScreen({
                     style={{ padding: '9px 14px' }}
                   >
                     <div>
-                      <Group gap={6} mb={2}>
+                      <Group gap={6}>
                         <Badge
                           size="xs"
                           variant="light"
@@ -503,7 +503,7 @@ export function OverviewScreen({
                           {formatTime(ev.timestamp, timeZone)}
                         </Text>
                       </Group>
-                      {summary && <Text size="xs">{summary}</Text>}
+                      {summary && <Text size="xs" mt={2}>{summary}</Text>}
                     </div>
                   </AlertRow>
                 );

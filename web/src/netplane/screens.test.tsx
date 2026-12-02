@@ -44,6 +44,12 @@ describe('OverviewScreen', () => {
     expect(screen.getByText('Link sw1/lan1 went down')).toBeInTheDocument();
   });
 
+  it('renders no summary for an event whose text is empty', () => {
+    const silent = { ...linkDown, type: 'link.up', summary: { message: '  ' } };
+    wrap(<OverviewScreen state={emptyState} topology={null} flow={null} events={[silent]} sseConnected devicesById={new Map()} />);
+    expect([...document.querySelectorAll('p')].filter((p) => !p.textContent?.trim())).toHaveLength(0);
+  });
+
   it('reports a loaded report without findings as clean', () => {
     wrap(
       <OverviewScreen
@@ -78,15 +84,18 @@ describe('DiagnosticsScreen', () => {
       ok: false,
       started_at: '2026-01-01T00:00:00Z',
       duration_ms: 5,
-      summary: { message: 'fallback', key: 'netplane.diagnostic.tracerouteNotReached', params: { host: 'example.com', destination: '192.0.2.1', count: 1 } },
+      summary: { message: 'fallback', key: 'netplane.diagnostics.tracerouteNotReached', params: { host: 'example.com', destination: '192.0.2.1', count: 1 } },
       error: { message: 'fallback', key: 'common.detail', params: { detail: 'traceroute: sendto: Network unreachable' } },
     };
-    const silent = { ...linkDown, id: 'e2', summary: { message: '' } };
-    wrap(<DiagnosticsScreen devices={[]} diagRuns={[run]} events={[linkDown, silent]} sseConnected onDiagnosticCompleted={() => {}} />);
+    const blank: DiagnosticResult = { ...run, id: 'r2', kind: 'ping', summary: { message: '   ' }, error: { message: 'x', key: 'common.detail', params: { detail: '  ' } } };
+    const silent = { ...linkDown, id: 'e2', type: 'link.up', summary: { message: '  ' } };
+    wrap(<DiagnosticsScreen devices={[]} diagRuns={[run, blank]} events={[linkDown, silent]} sseConnected onDiagnosticCompleted={() => {}} />);
     expect(screen.getByText('example.com (192.0.2.1) not reached within 1 hop')).toBeInTheDocument();
     expect(screen.getByText('traceroute: sendto: Network unreachable')).toBeInTheDocument();
     expect(screen.getByText('Link sw1/lan1 went down')).toBeInTheDocument();
     expect(screen.queryByText('fallback')).not.toBeInTheDocument();
+    // An empty text renders no element: the blank run's card holds only its header, the silent event's its time.
+    expect([...document.querySelectorAll('p')].filter((p) => !p.textContent?.trim())).toHaveLength(0);
   });
 });
 

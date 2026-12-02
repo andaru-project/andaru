@@ -81,7 +81,7 @@ func TestPfSensePingFailures(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || res.OK || res.Error.Error() != "ping exited with status 68 and no output" {
+			if err != nil || res.OK || res.Error.Error() != "Ping exited with status 68 and no output" {
 				t.Fatalf("res=%+v err=%v", res, err)
 			}
 		})

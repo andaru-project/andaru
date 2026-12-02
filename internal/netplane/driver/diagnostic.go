@@ -15,13 +15,13 @@ import (
 )
 
 const (
-	diagnosticNoReplies            msg.Key = "netplane.diagnostic.noReplies"
-	diagnosticPingFailed           msg.Key = "netplane.diagnostic.pingFailed"
-	diagnosticPingReplies          msg.Key = "netplane.diagnostic.pingReplies"
-	diagnosticPingRepliesAvg       msg.Key = "netplane.diagnostic.pingRepliesAvg"
-	diagnosticTracerouteFailed     msg.Key = "netplane.diagnostic.tracerouteFailed"
-	diagnosticTracerouteNotReached msg.Key = "netplane.diagnostic.tracerouteNotReached"
-	diagnosticTracerouteReached    msg.Key = "netplane.diagnostic.tracerouteReached"
+	diagnosticNoReplies            msg.Key = "netplane.diagnostics.noReplies"
+	diagnosticPingFailed           msg.Key = "netplane.diagnostics.pingFailed"
+	diagnosticPingReplies          msg.Key = "netplane.diagnostics.pingReplies"
+	diagnosticPingRepliesAvg       msg.Key = "netplane.diagnostics.pingRepliesAvg"
+	diagnosticTracerouteFailed     msg.Key = "netplane.diagnostics.tracerouteFailed"
+	diagnosticTracerouteNotReached msg.Key = "netplane.diagnostics.tracerouteNotReached"
+	diagnosticTracerouteReached    msg.Key = "netplane.diagnostics.tracerouteReached"
 )
 
 var (

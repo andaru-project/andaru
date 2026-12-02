@@ -15,8 +15,8 @@ import (
 )
 
 const (
-	diagnosticJobLeftRunning           msg.Key = "netplane.diagnostic.jobLeftRunning"
-	diagnosticJobLeftRunningAfterError msg.Key = "netplane.diagnostic.jobLeftRunningAfterError"
+	diagnosticJobLeftRunning           msg.Key = "netplane.diagnostics.jobLeftRunning"
+	diagnosticJobLeftRunningAfterError msg.Key = "netplane.diagnostics.jobLeftRunningAfterError"
 )
 
 // pingPoll is how often a running ping job's counters are read.
