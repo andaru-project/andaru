@@ -95,7 +95,8 @@ func (s Secret) Reveal(store Store) (SecretValue, bool) {
 }
 
 // SecretValue is a secret's value. Helpers take it rather than a string, and only the final call into a library
-// converts it, string(v), which gives the value. It prints, logs and serializes as ***, whatever the value's length.
+// converts it, string(v), which gives the value. It prints, logs and serializes as ***, whatever the value's length,
+// for every fmt verb but %p, whose bad-verb text fmt prints past Format.
 // fmt reaches a string in an unexported field by reflection, past these methods, so the value is kept there only
 // as the checker allows.
 type SecretValue string

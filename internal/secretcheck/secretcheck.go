@@ -3,6 +3,10 @@
 // It also refuses keeping a SecretValue in an unexported struct field or as a map key, where fmt and json read the
 // string past its methods. Every place a secret becomes a plain string is then on one reviewed list, allowed below.
 // TestModule runs it over the module's code (not its tests, which build and read secrets freely).
+//
+// It does not see a value that reaches a plain string or the output without any of these: %p, whose bad-verb text fmt
+// prints past Format; a value boxed in an interface implicitly and kept in an unexported field; reflect and unsafe;
+// a constant given the type implicitly (var v secret.SecretValue = "x"); and fmt.Sscan into one.
 package secretcheck
 
 import (
@@ -157,7 +161,7 @@ func operation(info *types.Info, n ast.Node) string {
 		if len(n.Args) != 1 || !info.Types[n.Fun].IsType() {
 			return ""
 		}
-		to, from := isValue(info.TypeOf(n.Fun)), isValue(info.TypeOf(n.Args[0]))
+		to, from := valueOrPointer(info.TypeOf(n.Fun)), valueOrPointer(info.TypeOf(n.Args[0]))
 		switch {
 		case from && !to:
 			return opConvert
@@ -204,6 +208,15 @@ func identOf(e ast.Expr) *ast.Ident {
 }
 
 func inSecret(o types.Object) bool { return o.Pkg() != nil && o.Pkg().Path() == secretPkg }
+
+// valueOrPointer reports whether t is the value or a pointer to it, which converts to a *string as the value does to
+// a string.
+func valueOrPointer(t types.Type) bool {
+	if p, ok := types.Unalias(t).(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	return isValue(t)
+}
 
 // isValue reports whether t is secret.SecretValue.
 func isValue(t types.Type) bool {

@@ -65,6 +65,9 @@ func bypasses(v secret.SecretValue, store secret.Store, b []byte) {
 	_ = keep(v)
 	var g getter
 	_ = g.Get()
+	_ = *(*string)(&v) // want `conversion of a SecretValue in internal/refused.bypasses`
+	s := "x"
+	_ = *(*secret.SecretValue)(&s) // want `building a SecretValue from a plain string in internal/refused.bypasses`
 }
 
 func _() {
@@ -107,3 +110,11 @@ type attempt struct { // want `a SecretValue in an unexported field or a map key
 }
 
 type Attempt struct{ Job Job } // exported all the way, so its values print through their methods
+
+type channel struct { // want `a SecretValue in an unexported field or a map key in internal/refused,`
+	ch chan secret.SecretValue
+}
+
+type pointer struct { // want `a SecretValue in an unexported field or a map key in internal/refused,`
+	p *secret.SecretValue
+}
