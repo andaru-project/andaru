@@ -1,0 +1,47 @@
+# Installed as /usr/lib/systemd/system/andaru-metrics.service. andaru realize starts, restarts and stops it with the
+# generation's metrics.json; it has no [Install] section, so nothing else starts it.
+[Unit]
+Description=Andaru metrics listener: node_exporter and add-on metrics for scrapers
+After=andaru-network-boot.service systemd-networkd.service
+ConditionPathExists=/run/andaru-metrics/listener/metrics.json
+
+[Service]
+Type=exec
+# A static user from sysusers.d: the engine knows the listener by it.
+User=andaru-metrics
+Group=andaru-metrics
+# The generation's files are root's: systemd hands them over as credentials (metrics_metrics.json and, with HTTPS,
+# metrics_metrics.crt and metrics_metrics.key).
+LoadCredential=metrics:/run/andaru-metrics/listener
+ExecStart=/usr/bin/andaru metrics
+UMask=0077
+Restart=always
+RestartSec=5s
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=andaru-metrics

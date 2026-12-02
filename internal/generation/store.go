@@ -167,7 +167,8 @@ func isAddonSecret(path string) bool {
 func allowed(path string) bool {
 	return ownPath.MatchString(path) || wireguardKey.MatchString(path) || pppOptions.MatchString(path) || pppUnit.MatchString(path) ||
 		addonContainer.MatchString(path) || addonService.MatchString(path) || addonSocket.MatchString(path) || addonDeviceDropIn.MatchString(path) || isAddonEnv(path) || isAddonSecret(path) || addonCert.MatchString(path) || addonSettings.MatchString(path) || addonBundle.MatchString(path) || isIPsecFile(path) || openvpnFile.MatchString(path) || openvpnUnit.MatchString(path) ||
-		path == catchAllPath || path == filterEntry || path == keaFile || path == kea6File || path == kea6Template || path == unboundFile || path == resolvedFile || path == upnpConf
+		path == catchAllPath || path == filterEntry || path == keaFile || path == kea6File || path == kea6Template || path == unboundFile || path == resolvedFile || path == upnpConf ||
+		path == metricsConf || path == metricsCert || path == metricsKey || path == nodeExporterEnv
 }
 
 // modeFor is the one mode a generation file may have: secrets are 0400; pppd options, Quadlets and add-on env files are
@@ -177,9 +178,9 @@ func modeFor(path string) string {
 	switch {
 	case wireguardKey.MatchString(path):
 		return "0640"
-	case isAddonSecret(path), addonCert.MatchString(path), addonSettings.MatchString(path), ipsecKey(path), openvpnSecret(path):
+	case isAddonSecret(path), addonCert.MatchString(path), addonSettings.MatchString(path), ipsecKey(path), openvpnSecret(path), path == metricsKey:
 		return "0400"
-	case pppOptions.MatchString(path), addonContainer.MatchString(path), isAddonEnv(path), addonBundle.MatchString(path), path == ipsecConf:
+	case pppOptions.MatchString(path), addonContainer.MatchString(path), isAddonEnv(path), addonBundle.MatchString(path), path == ipsecConf, path == metricsConf:
 		return "0600"
 	default:
 		return "0644"

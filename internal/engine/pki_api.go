@@ -283,6 +283,10 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 		switch consumer.Kind {
 		case "management":
 			payload.Web = &generation.CertPair{Cert: joinPEM(m.CertPEM, m.ChainPEM), Key: m.Key}
+		case "metrics":
+			if slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { return f.Path == render.MetricsCertificate }) {
+				payload.Metrics = &generation.CertPair{Cert: render.OpenVPNCertificate(m.CertPEM, m.ChainPEM), Key: render.OpenVPNPEM(m.Key)}
+			}
 		case "ipsec":
 			cert, key := "x509/"+consumer.CertificateID+".pem", "private/"+consumer.CertificateID+".key"
 			if !slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { return f.Path == render.IPsecDir+cert }) {
