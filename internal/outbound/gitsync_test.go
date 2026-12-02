@@ -485,18 +485,25 @@ func TestSyncRemoteFailureIsRetried(t *testing.T) {
 func TestSyncRefusal(t *testing.T) {
 	c := strings.Repeat("a", 40)
 	for why, refused := range map[string]bool{
-		"[rejected] (non-fast-forward)":                      true,
-		"[rejected] (fetch first)":                           true,
-		"[remote rejected] (pre-receive hook declined)":      true,
-		"[remote rejected] (protected branch hook declined)": true,
-		"[remote rejected] (permission denied)":              true,
-		"[remote rejected] (non-fast-forward)":               true,
-		"[remote rejected] (unpacker error)":                 false,
-		"[remote rejected] (n/a (unpacker error))":           false,
-		"[remote rejected] (failed to lock)":                 false,
-		"[remote rejected] (failed to update ref)":           false,
-		"[remote rejected] (Internal Server Error)":          false,
-		"[remote failure] (remote failed to report status)":  false,
+		"[rejected] (non-fast-forward)":                                       true,
+		"[rejected] (fetch first)":                                            true,
+		"[remote rejected] (pre-receive hook declined)":                       true,
+		"[remote rejected] (protected branch hook declined)":                  true,
+		"[remote rejected] (permission denied)":                               true,
+		"[remote rejected] (push declined due to repository rule violations)": true,
+		"[remote rejected] (prohibited by Gerrit: not permitted: update)":     true,
+		"[remote rejected] (deny updating a hidden ref)":                      true,
+		"[remote rejected] (shallow update not allowed)":                      true,
+		"[remote rejected] (branch is currently checked out)":                 true,
+		"[remote rejected] (unpacker error)":                                  false,
+		"[remote rejected] (n/a (unpacker error))":                            false,
+		"[remote rejected] (failed to lock)":                                  false,
+		"[remote rejected] (failed to update ref)":                            false,
+		"[remote rejected] (failed to write object)":                          false,
+		"[remote rejected] (Internal Server Error)":                           false,
+		"[remote rejected] (operation timed out)":                             false,
+		"[remote rejected] (temporarily unavailable, try again later)":        false,
+		"[remote failure] (remote failed to report status)":                   false,
 	} {
 		out := "To ssh://x/y\n!\t" + c + ":refs/heads/main\t" + why + "\nDone\n"
 		if got, ok := refusal(out, c); ok != refused || got != why {
