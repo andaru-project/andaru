@@ -515,12 +515,14 @@ func receiveSent(t *testing.T, ch <-chan sent) sent {
 func TestPlainRowsLoad(t *testing.T) {
 	b := newBench(t)
 	if _, err := b.layer.db.Exec(`INSERT INTO active (source, key, severity, subject, detail, link, requires, raised, updated)
-		VALUES ('disk', 'var', 'warning', 'The disk is filling up', '91% used', '', '', 1, 1), ('disk', 'bare', 'info', '{not json', '', '', '', 1, 1)`); err != nil {
+		VALUES ('disk', 'var', 'warning', 'The disk is filling up', '91% used', '', '', 1, 1), ('disk', 'bare', 'info', '{not json', '', '', '', 1, 1),
+		('disk', 'json', 'info', '{"error":"x"}', '{"error":"disk full"}', '', '', 1, 1)`); err != nil {
 		t.Fatal(err)
 	}
 	got := b.active()
-	if len(got) != 2 || !reflect.DeepEqual(got[0].Subject, plain("{not json")) || got[0].Detail != nil ||
-		!reflect.DeepEqual(got[1].Subject, plain("The disk is filling up")) || !reflect.DeepEqual(got[1].Detail, plain("91% used")) {
+	if len(got) != 3 || !reflect.DeepEqual(got[0].Subject, plain(`{"error":"x"}`)) || !reflect.DeepEqual(got[0].Detail, plain(`{"error":"disk full"}`)) ||
+		!reflect.DeepEqual(got[1].Subject, plain("{not json")) || got[1].Detail != nil ||
+		!reflect.DeepEqual(got[2].Subject, plain("The disk is filling up")) || !reflect.DeepEqual(got[2].Detail, plain("91% used")) {
 		t.Fatalf("active %+v", got)
 	}
 }

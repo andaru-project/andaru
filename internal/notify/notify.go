@@ -457,7 +457,7 @@ func load(subject, detail string) (s, d *msg.Error, lines []*msg.Error) {
 		return strings.HasPrefix(text, "{") && json.Unmarshal([]byte(text), into) == nil
 	}
 	plain := func(text string) *msg.Error { return msg.New(msg.Detail).With(map[string]any{"detail": text}) }
-	if !read(subject, &s) {
+	if !read(subject, &s) || s == nil || s.Key == "" { // plain text that only looks like JSON stays text
 		s = plain(subject)
 	}
 	var sd struct {
@@ -465,7 +465,7 @@ func load(subject, detail string) (s, d *msg.Error, lines []*msg.Error) {
 		Lines  []*msg.Error `json:"lines"`
 	}
 	switch {
-	case read(detail, &sd):
+	case read(detail, &sd) && (sd.Detail != nil && sd.Detail.Key != "" || len(sd.Lines) > 0):
 		return s, sd.Detail, sd.Lines
 	case detail != "":
 		return s, plain(detail), nil
