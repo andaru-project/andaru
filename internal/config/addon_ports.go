@@ -25,6 +25,7 @@ const (
 	addonPortsPlacesMissing      msg.Key = "config.addonPorts.placesMissing"
 	addonPortsPortRange          msg.Key = "config.addonPorts.portRange"
 	addonPortsPortTakenByACME    msg.Key = "config.addonPorts.portTakenByACME"
+	addonPortsPortTakenByMetrics msg.Key = "config.addonPorts.portTakenByMetrics"
 	addonPortsPortTakenByService msg.Key = "config.addonPorts.portTakenByService"
 	addonPortsPortTakenByWeb     msg.Key = "config.addonPorts.portTakenByWeb"
 	addonPortsProtocolInvalid    msg.Key = "config.addonPorts.protocolInvalid"
@@ -169,7 +170,9 @@ const (
 // hostListeners are the ports the firewall's own services take. Like OpenVPN's check, the services that listen on
 // every address count as taking the port everywhere.
 func hostListeners(d *declaration) []hostListener {
-	every := func(protocol string, port int, what string) hostListener { return hostListener{protocol, port, what, nil} }
+	every := func(protocol string, port int, what string) hostListener {
+		return hostListener{protocol, port, what, nil}
+	}
 	out := []hostListener{every("tcp", 22, "SSH"), every("tcp", 53, "DNS"), every("udp", 53, "DNS"), every("udp", 67, "DHCP"), every("udp", 547, "DHCPv6")}
 	// The web interface listens on the management segment's addresses only, or everywhere when it has none.
 	web := hostListener{"tcp", 8443, webListener, nil}
@@ -201,6 +204,9 @@ func hostListeners(d *declaration) []hostListener {
 		if d.UPnP.NATPMP {
 			out = append(out, every("udp", 5351, "NAT-PMP"))
 		}
+	}
+	if d.Metrics != nil && d.Metrics.Enabled {
+		out = append(out, every("tcp", d.Metrics.Port, metricsListener))
 	}
 	if slices.ContainsFunc(d.ACME.Orders, func(o acmeOrder) bool { return o.Challenge.HTTP01 != nil }) {
 		out = append(out, every("tcp", 8480, acmeListener))
@@ -262,6 +268,8 @@ func validateAddonPortConflicts(d *declaration, bad func(string, *msg.Error)) {
 					bad(path, msg.New(addonPortsPortTakenByWeb).With(map[string]any{"port": l.port, "protocol": port.Protocol}))
 				case acmeListener:
 					bad(path, msg.New(addonPortsPortTakenByACME).With(map[string]any{"port": l.port, "protocol": port.Protocol}))
+				case metricsListener:
+					bad(path, msg.New(addonPortsPortTakenByMetrics).With(map[string]any{"port": l.port, "protocol": port.Protocol}))
 				default:
 					bad(path, msg.New(addonPortsPortTakenByService).With(map[string]any{"port": l.port, "protocol": port.Protocol, "service": l.what}))
 				}
