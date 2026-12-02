@@ -205,6 +205,10 @@ func hostListeners(d *declaration) []hostListener {
 	}
 	if d.Metrics != nil && d.Metrics.Enabled {
 		out = append(out, every("tcp", d.Metrics.Port, metricsListener))
+		if d.Metrics.NodeExporter {
+			// On loopback, which a socket bound to an interface's wildcard address still collides with.
+			out = append(out, every("tcp", MetricsNodeExporterPort, "node_exporter"))
+		}
 	}
 	if slices.ContainsFunc(d.ACME.Orders, func(o acmeOrder) bool { return o.Challenge.HTTP01 != nil }) {
 		out = append(out, every("tcp", 8480, acmeListener))

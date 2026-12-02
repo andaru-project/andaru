@@ -57,6 +57,12 @@ func TestMetricsLifecycle(t *testing.T) {
 	if touched(metricsUnit) || touched(nodeExporterUnit) {
 		t.Fatalf("unchanged files touched a unit: %q", b.net.argv)
 	}
+	// A listener that died is started again by the next apply, even with its files unchanged.
+	b.net.metrics[metricsUnit] = false
+	step(files(`{"port":9100}`, "ARGS=a", ""))
+	if b.net.ran("systemctl restart --no-block "+metricsUnit) != 1 || touched(nodeExporterUnit) {
+		t.Fatalf("an inactive listener: %q", b.net.argv)
+	}
 	step(files(`{"port":9100}`, "ARGS=a", "CERT"))
 	if b.net.ran("systemctl restart --no-block "+metricsUnit) != 1 || touched(nodeExporterUnit) {
 		t.Fatalf("a new certificate: %q", b.net.argv)
@@ -68,6 +74,20 @@ func TestMetricsLifecycle(t *testing.T) {
 	step(one)
 	if b.net.ran("systemctl stop "+metricsUnit) != 1 || b.exists(metricsConf[1:]) || b.exists(metricsKey[1:]) {
 		t.Fatalf("listener not stopped: %q", b.net.argv)
+	}
+}
+
+// Boot queues both units behind the boot that placed their files.
+func TestMetricsBoot(t *testing.T) {
+	b := newBench(t)
+	b.live(map[string]string{"50-andaru-eth0.network": uplinkDHCP, metricsConf: `{"port":9100}`, nodeExporterEnv: "ARGS=a"})
+	b.reboot()
+	b.net.argv = nil
+	if err := b.r.Boot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if b.net.ran("systemctl start --no-block "+metricsUnit) != 1 || b.net.ran("systemctl start --no-block "+nodeExporterUnit) != 1 {
+		t.Fatalf("not queued: %q", b.net.argv)
 	}
 }
 

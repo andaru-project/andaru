@@ -372,7 +372,10 @@ func (r *renderer) filterChains() {
 		nftSources = append(nftSources, "/upnp")
 	}
 	if len(metricsInput) > 0 {
-		nftSources = append(nftSources, "/metrics", "/virtualAddresses")
+		nftSources = append(nftSources, "/metrics")
+		if len(r.d.Metrics.VirtualAddresses) > 0 {
+			nftSources = append(nftSources, "/virtualAddresses")
+		}
 	}
 	r.file(nftPath, "0644", script, nftSources)
 }
