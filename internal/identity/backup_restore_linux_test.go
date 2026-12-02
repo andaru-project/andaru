@@ -5,8 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
 )
@@ -173,8 +176,16 @@ func TestRestoresTokenWithoutExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	read := []authz.Capability{authz.ConfigurationRead}
-	if _, err = source.IssueToken(ctx, authz.Actor{Kind: authz.ActorSystem, ID: "root"}, read, read, TokenIssue{AccountID: admin.ID, Name: "ci", Scope: read}); err != nil {
-		t.Fatal(err)
+	expiry := time.Now().Add(time.Hour).Truncate(time.Second)
+	// Several tokens on one account: their selectors are random, so the export's order is checked too.
+	for i := range 8 {
+		issue := TokenIssue{AccountID: admin.ID, Name: fmt.Sprintf("ci-%d", i), Scope: read, NoExpiry: true}
+		if i%2 == 1 {
+			issue.ExpiresAt, issue.NoExpiry = &expiry, false
+		}
+		if _, err = source.IssueToken(ctx, authz.Actor{Kind: authz.ActorSystem, ID: "root"}, read, read, issue); err != nil {
+			t.Fatal(err)
+		}
 	}
 	documents, err := source.ExportBackup(ctx, true)
 	if err != nil {
@@ -189,7 +200,22 @@ func TestRestoresTokenWithoutExpiry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("restore of a token without expiry: %v", err)
 	}
-	if err = prepared.Close(); err != nil {
+	_, err = prepared.Publish(ctx)
+	if closeErr := prepared.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
 		t.Fatal(err)
+	}
+	restored, err := destination.ExportBackup(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want, got credentialsBackupDocument
+	if json.Unmarshal(documents.UserCredentials, &want) != nil || json.Unmarshal(restored.UserCredentials, &got) != nil {
+		t.Fatal("credentials unreadable")
+	}
+	if !reflect.DeepEqual(want.Tokens, got.Tokens) {
+		t.Fatalf("tokens changed in the round trip:\n%+v\n%+v", want.Tokens, got.Tokens)
 	}
 }
