@@ -198,8 +198,11 @@ and serves them in Prometheus text format, labelled `addon="<slug>"`:
 | `pids.current`, `pids.max` | `andaru_addon_tasks`, `andaru_addon_tasks_max` (absent for `max`) |
 | systemd's `IPIngressBytes`, `IPEgressBytes`, `IPIngressPackets`, `IPEgressPackets` | `andaru_addon_network_receive_bytes_total`, `_transmit_bytes_total`, `_receive_packets_total`, `_transmit_packets_total` |
 
-Add-on units get `IPAccounting=yes`; most add-ons use the host network, so this is the only per-add-on network figure.
-The engine reads the four properties with one `systemctl show` for all add-on units. An add-on whose unit is not
+Add-on units get `IPAccounting=yes`; add-ons use the host network, so this is the only per-add-on network figure. It
+includes loopback traffic. The socket units that open a rootless add-on's ports get it too, since systemd counts a
+socket unit's traffic to that unit, never to the service it hands the sockets to; an add-on's figure is the sum of its
+service's and its socket units'. The engine reads the four properties with one `systemctl show` for all add-on units,
+bounded by its own short deadline so a slow systemd costs only these series. An add-on whose unit is not
 running has no cgroup and contributes only `andaru_addon_up{addon="<slug>"} 0`; a running one has `1`. A file that
 cannot be read omits its series, never the whole answer.
 
