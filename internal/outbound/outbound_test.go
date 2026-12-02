@@ -330,6 +330,7 @@ func TestDeliveryReadsSecretsWhenItSends(t *testing.T) {
 	b.run(&Service{})
 	j := job("e1:ch", "ch", url)
 	b.publishNaming(j, false)
+	b.waitQueued(1) // tried without its secrets, it waits for a retry
 	b.secrets["e1:ch/webhook/url"], b.secrets["e1:ch/webhook/authorization"] = url, "Bearer t"
 	b.writeSecrets()
 	h.wait(t, 1)
