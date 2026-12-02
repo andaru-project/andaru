@@ -211,7 +211,7 @@ func TestNotificationChannelsPersistAndBackUp(t *testing.T) {
 		t.Fatalf("notification secrets %v %v", values, err)
 	}
 	// The notifications layer is given every secret's value, to keep them all out of what it records and sends.
-	if values, err := s.SecretValues(ctx); err != nil || values["OPS_URL"] != "https://hooks.example/CHANNEL_SECRET_TOKEN" || values["E_PASS"] != "pw" {
+	if values, err := s.SecretValues(ctx); err != nil || !slices.Contains(values, "https://hooks.example/CHANNEL_SECRET_TOKEN") || !slices.Contains(values, "pw") {
 		t.Fatalf("secret values %v %v", values, err)
 	}
 }

@@ -203,7 +203,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	}
 	var active []notify.Notification
 	notifications := slog.Default().With("component", "notifications")
-	if layer, err := notify.Open(filepath.Join(stateDir, "notifications.db"), events, notifications, deliverNotifications(events, store.NotificationChannels, secrets, origin, notifications), liveAddons(ctx, stateDir, store.AddonCatalogAt), func() (map[string]string, error) { return store.SecretValues(ctx) }); err != nil {
+	if layer, err := notify.Open(filepath.Join(stateDir, "notifications.db"), events, notifications, deliverNotifications(events, store.NotificationChannels, secrets, origin, notifications), liveAddons(ctx, stateDir, store.AddonCatalogAt), func() ([]string, error) { return store.SecretValues(ctx) }); err != nil {
 		slog.Error("notifications unavailable", "error", err)
 	} else {
 		defer func() {

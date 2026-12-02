@@ -23,21 +23,22 @@ const ellipsis = "…"
 // the name.
 const minSecret = 6
 
-// Secrets are the values of every secret in the secret store, by the name Scrub shows in their place. An error is one
-// to try again for: the notification waits rather than pass on text that may hold one.
-type Secrets func() (map[string]string, error)
+// Secrets are the values of every secret in the secret store. An error is one to try again for: the notification
+// waits rather than pass on text that may hold one.
+type Secrets func() ([]string, error)
 
-// form is a secret's value as text may carry it, and the secret's name.
-type form struct{ text, name string }
+// Redacted is what Scrub puts where a secret was, whatever its length.
+const Redacted = "***"
 
 // Scrub replaces in r's subject, detail and lines, their params and any message or text within them, each secret in
-// values, as it is and in the forms text takes it in (secretForms), with [secrets.<name>]; so does the start of a form
-// that ends where a text was cut short, before an ellipsis. Overlapping secrets become one name each, in their order. Every
+// values, as it is and in the forms text takes it in (secretForms), with Redacted; so does the start of a form that
+// ends where a text was cut short, before an ellipsis. A run that secrets cover, overlapping or side by side, becomes
+// one Redacted. Every
 // notification the layer records and hands on to its channels passes here, whatever its source did about its own
-// secrets. A name is no secret: it says which secret was there, not what it holds.
+// secrets.
 // It reports false, and changes nothing, when r's key holds one: the key is the notification's identity, which a
 // scrub would change from one raise to the next, so such a raise is refused rather than recorded.
-func Scrub(r *Raise, values map[string]string) bool {
+func Scrub(r *Raise, values []string) bool {
 	forms := secretForms(values)
 	if len(forms) == 0 {
 		return true
@@ -57,13 +58,13 @@ func Scrub(r *Raise, values map[string]string) bool {
 // not, slashes escaped or not), query- and path-escaped, a URL's parts an error may show alone (its host, in Unicode
 // and in punycode, when it has a dot or is an IPv6 address; its path; its password; itself with the password masked, as url and net/http mask it), and in
 // base64, whole and at each alignment within a longer encoding (a Basic credential, SMTP's PLAIN), less the edges
-// the bytes around it change; longest first, and once each, under the first name in order.
-func secretForms(values map[string]string) []form {
-	var forms []form
-	for name, value := range values {
+// the bytes around it change; longest first, and once each.
+func secretForms(values []string) []string {
+	var forms []string
+	for _, value := range values {
 		addAt := func(f string, floor int) {
 			if len(f) >= floor {
-				forms = append(forms, form{f, name})
+				forms = append(forms, f)
 			}
 		}
 		add := func(f string) { addAt(f, minSecret) }
@@ -110,10 +111,8 @@ func secretForms(values map[string]string) []form {
 			}
 		}
 	}
-	slices.SortFunc(forms, func(a, b form) int {
-		return cmp.Or(cmp.Compare(len(b.text), len(a.text)), strings.Compare(a.text, b.text), strings.Compare(a.name, b.name))
-	})
-	return slices.CompactFunc(forms, func(a, b form) bool { return a.text == b.text })
+	slices.SortFunc(forms, func(a, b string) int { return cmp.Or(cmp.Compare(len(b), len(a)), strings.Compare(a, b)) })
+	return slices.Compact(forms)
 }
 
 // jsonQuote is v as a JSON string, its <, > and & escaped as Go does by default, or written as they are.
@@ -125,7 +124,7 @@ func jsonQuote(v string, html bool) string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-func scrubMessage(m *msg.Error, forms []form) *msg.Error {
+func scrubMessage(m *msg.Error, forms []string) *msg.Error {
 	if m == nil || m.Params == nil {
 		return m
 	}
@@ -135,7 +134,7 @@ func scrubMessage(m *msg.Error, forms []form) *msg.Error {
 // scrubMap is m with its texts scrubbed, but its key when it is a message as JSON decodes it (decoded), which names
 // it in the catalog. A map within params is such a message, unless it is an add-on's texts or arguments, or the
 // message's own params.
-func scrubMap(m map[string]any, forms []form, decoded bool) map[string]any {
+func scrubMap(m map[string]any, forms []string, decoded bool) map[string]any {
 	c := make(map[string]any, len(m))
 	for k, v := range m {
 		switch v := v.(type) {
@@ -155,7 +154,7 @@ func scrubMap(m map[string]any, forms []form, decoded bool) map[string]any {
 }
 
 // scrubValue is v with its texts scrubbed: a param, or a message, an add-on's texts or arguments within one.
-func scrubValue(v any, forms []form) any {
+func scrubValue(v any, forms []string) any {
 	switch v := v.(type) {
 	case string:
 		return scrubText(v, forms)
@@ -173,18 +172,16 @@ func scrubValue(v any, forms []form) any {
 	return v
 }
 
-// scrubText replaces each run of s that one of forms covers, or one's start ends where s was cut short, with its
-// name; a byte two cover is the longer one's.
-func scrubText(s string, forms []form) string {
-	var hide []string
-	mark := func(from, to int, name string) {
+// scrubText replaces each run of s that forms cover, or that a form's start ends where s was cut short, with
+// Redacted.
+func scrubText(s string, forms []string) string {
+	var hide []bool
+	mark := func(from, to int) {
 		if hide == nil {
-			hide = make([]string, len(s))
+			hide = make([]bool, len(s))
 		}
 		for i := from; i < to; i++ {
-			if hide[i] == "" {
-				hide[i] = name
-			}
+			hide[i] = true
 		}
 	}
 	var ends []int // where s was cut short: before each ellipsis
@@ -198,18 +195,18 @@ func scrubText(s string, forms []form) string {
 	}
 	for _, f := range forms {
 		for i := 0; ; i++ {
-			j := strings.Index(s[i:], f.text)
+			j := strings.Index(s[i:], f)
 			if j < 0 {
 				break
 			}
 			i += j
-			mark(i, i+len(f.text), f.name)
+			mark(i, i+len(f))
 		}
 		// A form a cut ended: the longest of its starts s holds before the cut.
 		for _, end := range ends {
-			for p := max(0, end-len(f.text)+1); p <= end-minSecret; p++ {
-				if strings.HasPrefix(f.text, s[p:end]) {
-					mark(p, end, f.name)
+			for p := max(0, end-len(f)+1); p <= end-minSecret; p++ {
+				if strings.HasPrefix(f, s[p:end]) {
+					mark(p, end)
 					break
 				}
 			}
@@ -221,10 +218,10 @@ func scrubText(s string, forms []form) string {
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
 		switch {
-		case hide[i] == "":
+		case !hide[i]:
 			b.WriteByte(s[i])
-		case i == 0 || hide[i-1] != hide[i]:
-			b.WriteString("[secrets." + hide[i] + "]")
+		case i == 0 || !hide[i-1]:
+			b.WriteString(Redacted)
 		}
 	}
 	return b.String()

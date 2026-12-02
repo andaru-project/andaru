@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,7 +18,7 @@ import (
 	"github.com/andaru-project/andaru/internal/msg"
 )
 
-// testSecrets are a secret store's values, by name.
+// testSecrets are a secret store's values, by a name that says what each is for.
 var testSecrets = map[string]string{
 	"hookURL":   "https://hooks.example/T0KEN/abc?x=1&y=2",
 	"apiToken":  "s3cr3t-T0ken+/=",
@@ -26,7 +28,7 @@ var testSecrets = map[string]string{
 	"overlapA":  "abcdefgh",
 	"overlapB":  "efghijkl",
 	"tlsKey":    "-----BEGIN KEY-----\nMIIBVQIBADANBgkqhkiG9w0BAQEFAASC\n-----END KEY-----",
-	"sameValue": "hunter2!x", // the same value under another name: shown under the first name
+	"sameValue": "hunter2!x", // the same value under another name
 	"html":      `p"ss<w0rd&x/y`,
 	"userURL":   "https://bob:pw-secret@hooks.example/T0KEN-abcdef",
 	"lanURL":    "http://webhook:9000/hook-path",
@@ -36,33 +38,35 @@ var testSecrets = map[string]string{
 	"crlfKey":   "-----BEGIN KEY-----\r\nZZBVQIBADANBgkqhkiG9w0BAQEFAAZZ\r\n-----END KEY-----",
 }
 
+var testValues = slices.Collect(maps.Values(testSecrets))
+
 func TestScrubText(t *testing.T) {
-	forms := secretForms(testSecrets)
+	forms := secretForms(testValues)
 	for _, c := range []struct{ in, want string }{
-		{`Post "https://hooks.example/T0KEN/abc?x=1&y=2": dial tcp: refused`, `Post "[secrets.hookURL]": dial tcp: refused`},
-		{"token=" + url.QueryEscape("s3cr3t-T0ken+/=") + "&a=b", "token=[secrets.apiToken]&a=b"},
-		{"/bot" + url.PathEscape("s3cr3t-T0ken+/=") + "/send", "/bot[secrets.apiToken]/send"},
-		{`{"password":"pa\"ss\\word"}`, `{"password":"[secrets.quoted]"}`},
-		{"auth " + base64.StdEncoding.EncodeToString([]byte("hunter2!x")), "auth [secrets.password]"},
-		{"failed: https://hooks.example/T0K…", "failed: [secrets.hookURL]…"},           // cut short
-		{"failed: https://hooks.example/T0K", "failed: https://[secrets.hookURL]/T0K"}, // not cut: only its host is found
-		{"no secret here, hunter…", "no secret here, [secrets.password]…"},
-		{"xxabcdefghijklyy", "xx[secrets.overlapA][secrets.overlapB]yy"},
+		{`Post "https://hooks.example/T0KEN/abc?x=1&y=2": dial tcp: refused`, `Post "***": dial tcp: refused`},
+		{"token=" + url.QueryEscape("s3cr3t-T0ken+/=") + "&a=b", "token=***&a=b"},
+		{"/bot" + url.PathEscape("s3cr3t-T0ken+/=") + "/send", "/bot***/send"},
+		{`{"password":"pa\"ss\\word"}`, `{"password":"***"}`},
+		{"auth " + base64.StdEncoding.EncodeToString([]byte("hunter2!x")), "auth ***"},
+		{"failed: https://hooks.example/T0K…", "failed: ***…"},           // cut short
+		{"failed: https://hooks.example/T0K", "failed: https://***/T0K"}, // not cut: only its host is found
+		{"no secret here, hunter…", "no secret here, ***…"},
+		{"xxabcdefghijklyy", "xx***yy"},
 		{"pin 12345 in 12345 items", "pin 12345 in 12345 items"}, // too short: left as it is
 		{"no secret here, hunter", "no secret here, hunter"},
 		{"ends in https", "ends in https"}, // a start shorter than minSecret
-		{"bad line MIIBVQIBADANBgkqhkiG9w0BAQEFAASC in key", "bad line [secrets.tlsKey] in key"},
-		{"dial tcp: lookup hooks.example: no such host", "dial tcp: lookup [secrets.hookURL]: no such host"},
-		{fmt.Sprintf("bad password %q", `p"ss<w0rd&x/y`), "bad password \"[secrets.html]\""},
-		{`{"p":"p\"ss<w0rd&x\/y"}`, `{"p":"[secrets.html]"}`}, // JSON without HTML escaping, slashes escaped
-		{`{"p":"p\"ss\u003cw0rd\u0026x/y"}`, `{"p":"[secrets.html]"}`},
-		{"Post https://bob:***@hooks.example/T0KEN-abcdef: EOF", "Post [secrets.userURL]: EOF"},
-		{"GET /T0KEN-abcdef failed", "GET [secrets.userURL] failed"},
+		{"bad line MIIBVQIBADANBgkqhkiG9w0BAQEFAASC in key", "bad line *** in key"},
+		{"dial tcp: lookup hooks.example: no such host", "dial tcp: lookup ***: no such host"},
+		{fmt.Sprintf("bad password %q", `p"ss<w0rd&x/y`), "bad password \"***\""},
+		{`{"p":"p\"ss<w0rd&x\/y"}`, `{"p":"***"}`}, // JSON without HTML escaping, slashes escaped
+		{`{"p":"p\"ss\u003cw0rd\u0026x/y"}`, `{"p":"***"}`},
+		{"Post https://bob:***@hooks.example/T0KEN-abcdef: EOF", "Post ***: EOF"},
+		{"GET /T0KEN-abcdef failed", "GET *** failed"},
 		{"the webhook answered 503", "the webhook answered 503"}, // a lone host name is not looked for alone
-		{"lookup xn--bcher-kva.example: no such host", "lookup [secrets.idnURL]: no such host"},
-		{"token=s3cr3t-T0k… (HTTP 400)", "token=[secrets.apiToken]… (HTTP 400)"},
-		{"key abc defgh", "key [secrets.tabbed]"}, // as Clip leaves a tab
-		{"line ZZBVQIBADANBgkqhkiG9w0BAQEFAAZZ", "line [secrets.crlfKey]"},
+		{"lookup xn--bcher-kva.example: no such host", "lookup ***: no such host"},
+		{"token=s3cr3t-T0k… (HTTP 400)", "token=***… (HTTP 400)"},
+		{"key abc defgh", "key ***"}, // as Clip leaves a tab
+		{"line ZZBVQIBADANBgkqhkiG9w0BAQEFAAZZ", "line ***"},
 		{"", ""},
 	} {
 		if got := scrubText(c.in, forms); got != c.want {
@@ -75,11 +79,11 @@ func TestScrubText(t *testing.T) {
 // than the groups it shares with the bytes around it, two bytes of it at each end at most.
 func TestScrubBasicCredentials(t *testing.T) {
 	for _, password := range []string{"correct-horse-battery", "hunter", "hunter7"} { // short ones share most groups
-		forms := secretForms(map[string]string{"password": password})
+		forms := secretForms([]string{password})
 		for _, user := range []string{"u", "us", "use", "user", "\x00admin\x00"} {
 			enc := base64.StdEncoding.EncodeToString([]byte(user + ":" + password))
 			got := scrubText("Authorization: Basic "+enc, forms)
-			before, after, found := strings.Cut(strings.TrimPrefix(got, "Authorization: Basic "), "[secrets.password]")
+			before, after, found := strings.Cut(strings.TrimPrefix(got, "Authorization: Basic "), "***")
 			if !found || len(before) > len(user)/3*4+4 || len(after) > 4 {
 				t.Errorf("%q after user %q: %q", password, user, got)
 			}
@@ -98,9 +102,9 @@ func TestScrubRaise(t *testing.T) {
 			msg.New(msg.Detail).With(map[string]any{"detail": msg.New(msg.Detail).With(map[string]any{"detail": "x hunter2!x"})}),
 			msg.New("notify.missed.subject"),
 		}}
-	Scrub(&r, testSecrets)
+	Scrub(&r, testValues)
 	b, _ := json.Marshal(r)
-	if s := string(b); strings.Contains(s, "hunter2") || strings.Contains(s, "sk-live") || strings.Contains(s, "s3cr3t") || !strings.Contains(s, "[secrets.password]") {
+	if s := string(b); strings.Contains(s, "hunter2") || strings.Contains(s, "sk-live") || strings.Contains(s, "s3cr3t") || !strings.Contains(s, "***") {
 		t.Fatalf("scrubbed %s", s)
 	}
 	if r.Detail.Params["detail"].(map[string]any)["key"] != "aliases.fetchFailed" {
@@ -109,7 +113,7 @@ func TestScrubRaise(t *testing.T) {
 	if r.Lines[3].Params != nil {
 		t.Errorf("a message without params got %v", r.Lines[3].Params)
 	}
-	Scrub(&Raise{}, testSecrets) // nothing to scrub
+	Scrub(&Raise{}, testValues) // nothing to scrub
 	r = Raise{Subject: plain("hunter2!x")}
 	if Scrub(&r, nil); r.Subject.Error() != "hunter2!x" {
 		t.Errorf("no secrets changed %q", r.Subject.Error())
@@ -120,7 +124,7 @@ func TestScrubRaise(t *testing.T) {
 func TestNoSecretReachesANotification(t *testing.T) {
 	const token = "s3cr3t-T0ken+/="
 	m := textsAddon(t)
-	b := &bench{t: t, dir: t.TempDir(), changes: make(chan struct{}, 64), sent: make(chan sent, 64), secrets: testSecrets}
+	b := &bench{t: t, dir: t.TempDir(), changes: make(chan struct{}, 64), sent: make(chan sent, 64), secrets: testValues}
 	b.addons = func(slug string) (*addon.Manifest, error) { return m, nil }
 	b.open(false)
 	t.Cleanup(b.close)
@@ -149,7 +153,7 @@ func TestNoSecretReachesANotification(t *testing.T) {
 		b.publishData(p.source, p.raise)
 		got := receiveSent(t, b.sent)
 		if strings.Contains(got.payload, "T0KEN") || strings.Contains(got.payload, "T0ken") || strings.Contains(got.payload, "hunter2") ||
-			strings.Contains(got.payload, "MIIB") || strings.Contains(got.payload, `ss\\\\word`) || !strings.Contains(got.payload, "[secrets.") {
+			strings.Contains(got.payload, "MIIB") || strings.Contains(got.payload, `ss\\\\word`) || !strings.Contains(got.payload, "***") {
 			t.Errorf("%s: sent %s", p.name, got.payload)
 		}
 	}
@@ -179,7 +183,7 @@ func TestUnreadSecretsSkipTheEvent(t *testing.T) {
 	addonTries = 2
 	b := newBench(t)
 	layer, err := Open(filepath.Join(b.dir, "other.db"), b.events, slog.New(slog.DiscardHandler), nil, nil,
-		func() (map[string]string, error) { return nil, errors.New("store locked") })
+		func() ([]string, error) { return nil, errors.New("store locked") })
 	if err != nil {
 		t.Fatal(err)
 	}
