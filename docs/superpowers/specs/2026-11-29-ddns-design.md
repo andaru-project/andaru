@@ -169,9 +169,14 @@ The engine decides when to update. andaru-outbound sends the requests, as it doe
 2. **Deciding.** An entry is due when an address it publishes differs from the last one the provider accepted, when
    its `forceAfter` has passed, or on **Update now**. The last accepted address and time per family live in the
    engine's state, so a restart sends nothing that is already up to date.
-3. **Sending.** The engine publishes a job, `ddns-update/<id>`, with the resolved secrets. It is not durable, as
-   ACME orders are not, so no copy of the credentials stays in `bus.db`. andaru-outbound runs it through the provider
-   and answers on `ddns-result/<id>`. The bus grants gain both topics, and add-ons may use neither.
+3. **Sending.** The engine publishes a job, `ddns-update/<id>`, that names the entry's secrets and holds none of
+   their values. andaru-outbound reads the values from `/run/andaru-outbound/secrets.json`, as for notification
+   deliveries: the engine writes there the values of the secrets entries and channels reference, each with its
+   entry's destination (provider, hostname, settings and which secret fills each credential), before it publishes a
+   job and after each save. A job whose destination is not the one saved with its secrets is answered as a failure,
+   which the engine retries. The job is not durable: one lost is asked again once it expires. andaru-outbound runs it
+   through the provider and answers on `ddns-result/<id>`. The bus grants gain both topics, and add-ons may use
+   neither.
 4. **Retrying.** The engine retries, not andaru-outbound. A job expires after 3 minutes; one that expires unanswered
    counts as a failure and sends its families again. A failed update is retried with outbound's backoff, doubling
    from 5 seconds to 5 minutes. After 3 failures in a row, or at once on a stop answer, the engine raises

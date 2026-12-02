@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 )
@@ -137,22 +138,26 @@ func TestDDNSSecrets(t *testing.T) {
 		t.Fatalf("snapshot %s %v", snap.Value, err)
 	}
 	entries := ddnsEntriesOf(&s)
-	if len(entries) != 1 || entries[0].Secrets["apiToken"] != "cf-token" || entries[0].Hash == "" {
+	if len(entries) != 1 || entries[0].Secrets["apiToken"] != "ddns_cf" || entries[0].Hash == "" {
 		t.Fatalf("entries %+v", entries)
 	}
 	hash := entries[0].Hash
+	// andaru-outbound is given the values of the secrets entries reference, by name.
+	if _, got, values := outboundSecretsOf(&s); len(got) != 1 || !maps.Equal(values, map[string]string{"ddns_cf": "cf-token"}) {
+		t.Fatalf("outbound secrets %+v %v", got, values)
+	}
 	s, err = acmeReplace(t, s, "ddns", id, body(map[string]any{"apiToken": map[string]any{}}), "9")
 	if err != nil {
 		t.Fatalf("replace keeping the secret: %s", faultText(err))
 	}
-	if got := ddnsEntriesOf(&s)[0]; got.Secrets["apiToken"] != "cf-token" || got.Hash != hash {
+	if got := ddnsEntriesOf(&s)[0]; got.Secrets["apiToken"] != "ddns_cf" || s.Secrets.Scopes["core"]["ddns_cf"].Value != "cf-token" || got.Hash != hash {
 		t.Fatalf("kept: %+v (hash %s)", got, hash)
 	}
 	s, err = acmeReplace(t, s, "ddns", id, body(map[string]any{"apiToken": map[string]any{"secret": "ddns_cf", "set": "new-token", "expectedVersion": "8"}}), "10")
 	if err != nil {
 		t.Fatalf("replace setting the secret: %s", faultText(err))
 	}
-	if got := ddnsEntriesOf(&s)[0]; got.Secrets["apiToken"] != "new-token" || got.Hash == hash {
+	if got := ddnsEntriesOf(&s)[0]; got.Secrets["apiToken"] != "ddns_cf" || s.Secrets.Scopes["core"]["ddns_cf"].Value != "new-token" || got.Hash == hash {
 		t.Fatalf("set: %+v", got)
 	}
 	if _, err = acmeReplace(t, s, "ddns", id, body(nil), "11"); !strings.Contains(faultText(err), "/secrets/apiToken") {

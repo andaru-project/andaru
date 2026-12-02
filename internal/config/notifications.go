@@ -26,7 +26,7 @@ const (
 )
 
 // NotificationChannel is a saved channel, for sending. It names its secrets, never their values: andaru-outbound
-// reads the values from NotificationSecrets when it sends.
+// reads the values from OutboundSecrets when it sends.
 type NotificationChannel struct {
 	ID          string
 	Name        string
@@ -84,24 +84,34 @@ func notificationChannels(state savedState) (result []NotificationChannel) {
 	return
 }
 
-// NotificationSecrets returns the channels of the saved head and, by name, the values of the secrets they reference:
-// what andaru-outbound may read, and no other secret. Both come from one read, so the values are those of the
-// channels returned.
-func (s *Store) NotificationSecrets(ctx context.Context) (channels []NotificationChannel, result map[string]string, err error) {
+// OutboundSecrets returns the notification channels and the dynamic DNS entries of the saved head and, by name, the
+// values of the secrets they reference: what andaru-outbound may read, and no other secret. All come from one read,
+// so the values are those of the channels and entries returned.
+func (s *Store) OutboundSecrets(ctx context.Context) (channels []NotificationChannel, entries []DDNSEntry, result map[string]string, err error) {
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
-		channels, result = notificationChannels(state), map[string]string{}
-		for _, c := range state.Config.Notifications.Channels {
-			for _, s := range c.secrets() {
-				if s.ref == nil || s.ref.Unresolved {
-					continue
-				}
-				if entry, ok := state.Secrets.Scopes["core"][s.ref.Secret]; ok {
-					result[s.ref.Secret] = entry.Value
-				}
-			}
-		}
+		channels, entries, result = outboundSecretsOf(&state)
 		return nil
 	})
+	return
+}
+
+func outboundSecretsOf(state *savedState) (channels []NotificationChannel, entries []DDNSEntry, result map[string]string) {
+	channels, entries, result = notificationChannels(*state), ddnsEntriesOf(state), map[string]string{}
+	var refs []channelSecret
+	for _, c := range state.Config.Notifications.Channels {
+		refs = append(refs, c.secrets()...)
+	}
+	for _, e := range state.Config.DDNS {
+		refs = append(refs, e.secrets()...)
+	}
+	for _, s := range refs {
+		if s.ref == nil || s.ref.Unresolved {
+			continue
+		}
+		if entry, ok := state.Secrets.Scopes["core"][s.ref.Secret]; ok {
+			result[s.ref.Secret] = entry.Value
+		}
+	}
 	return
 }
 

@@ -851,10 +851,14 @@ func TestDDNSJobs(t *testing.T) {
 		t.Helper()
 		job.Entry, job.Provider = entry, "custom"
 		job.Settings, _ = json.Marshal(ddns.CustomSettings{URL: srv.URL + "/u?k={secret.k}&ip={ip}"})
-		job.Secrets = map[string]string{"k": "k3y-value"}
+		job.SecretNames = map[string]string{"k": "DDNS_K"}
+		if _, saved := b.secrets[entry]; !saved {
+			b.secrets[entry] = delivery.SavedSecrets{Destination: job.Destination(), Values: map[string]string{"DDNS_K": "k3y-value"}}
+			b.writeSecrets()
+		}
 		payload, err := bus.NewEvent(ddns.JobType, "engine", job)
-		if err != nil {
-			t.Fatal(err)
+		if err != nil || strings.Contains(string(payload), "k3y-value") {
+			t.Fatalf("job %s %v", payload, err)
 		}
 		if err := b.bus.Publish(ddns.Topic(entry), payload, false); err != nil {
 			t.Fatal(err)
@@ -892,6 +896,22 @@ func TestDDNSJobs(t *testing.T) {
 	mu.Lock()
 	if want := []string{"/u?k=k3y-value&ip=8.8.8.8", "/u?k=k3y-value&ip=8.8.4.4"}; !slices.Equal(got, want) {
 		t.Fatalf("requests %q, want %q", got, want)
+	}
+	mu.Unlock()
+	// An entry whose secrets were saved for another destination, here only another URL, is not sent them: it fails,
+	// and the engine retries.
+	elsewhere := ddns.Job{Provider: "custom", SecretNames: map[string]string{"k": "DDNS_K"}}
+	elsewhere.Settings, _ = json.Marshal(ddns.CustomSettings{URL: "https://elsewhere.example/u?k={secret.k}&ip={ip}"})
+	b.secrets["ddn_c"] = delivery.SavedSecrets{Destination: elsewhere.Destination(), Values: map[string]string{"DDNS_K": "k3y-value"}}
+	b.writeSecrets()
+	send("ddn_c", ddns.Job{ID: "j4", Expires: later, IPv4: &ddns.Target{Address: "8.8.8.8", Due: true}})
+	topic, r = next()
+	if topic != ddns.ResultTopic("ddn_c") || r.IPv4 == nil || r.IPv4.OK || r.IPv4.Stop || r.IPv4.Error.Key != "ddns.outcome.secretsUnavailable" {
+		t.Fatalf("%s: %+v", topic, r.IPv4)
+	}
+	mu.Lock()
+	if len(got) != 2 {
+		t.Fatalf("requests %q", got)
 	}
 	mu.Unlock()
 	none := func() {

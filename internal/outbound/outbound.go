@@ -68,7 +68,7 @@ type Service struct {
 	ACME *acme.Issuer
 	// DDNS is how dynamic DNS jobs reach the providers; nil is ddnsClient's.
 	DDNS *ddns.Net
-	// SecretsFile is where a delivery job's secrets are read, by name; empty is delivery.SecretsFile.
+	// SecretsFile is where a delivery or dynamic DNS job's secrets are read, by name; empty is delivery.SecretsFile.
 	SecretsFile string
 
 	feeds        feeds
@@ -549,6 +549,33 @@ func sleep(ctx context.Context, d time.Duration) bool {
 	}
 }
 
+// secrets reads the values of names, by their place, for the channel or dynamic DNS entry id, from the secrets file.
+// A value is read only for the destination it was saved with: a job from before its channel or entry changed fails,
+// rather than send the new value where it no longer goes.
+func (s *Service) secrets(id, destination string, names map[string]string) (map[string]string, error) {
+	raw, err := os.ReadFile(cmp.Or(s.SecretsFile, delivery.SecretsFile))
+	var file delivery.Secrets
+	if err == nil {
+		err = json.Unmarshal(raw, &file)
+	}
+	if err != nil {
+		return nil, msg.Wrap(secretsUnreadable, err)
+	}
+	saved, ok := file[id]
+	if !ok || saved.Destination != destination {
+		return nil, msg.New(secretsElsewhere)
+	}
+	values := map[string]string{}
+	for place, name := range names {
+		v, ok := saved.Values[name]
+		if !ok {
+			return nil, msg.New(secretsMissing)
+		}
+		values[place] = v
+	}
+	return values, nil
+}
+
 // resolve fills a copy of job's targets with the values of the secrets it names, read from the secrets file at each
 // attempt: the job, and the retry queue's copy of it, hold names only. A name the file lacks, or a destination
 // other than the file's for the job's channel, is retried, as the engine may not have written the file yet; a job
@@ -558,47 +585,30 @@ func (s *Service) resolve(job delivery.Job) (delivery.Job, error) {
 	if len(job.Secrets) == 0 {
 		return job, nil
 	}
-	raw, err := os.ReadFile(cmp.Or(s.SecretsFile, delivery.SecretsFile))
-	var file delivery.Secrets
-	if err == nil {
-		err = json.Unmarshal(raw, &file)
-	}
+	values, err := s.secrets(job.Channel, job.Destination(), job.Secrets)
 	if err != nil {
-		return job, msg.Wrap(secretsUnreadable, err)
+		return job, err
 	}
-	// A value is sent only to the destination it was saved with: a job from before the channel changed waits, and
-	// is given up, rather than send the new value where the channel no longer sends.
-	saved, ok := file[job.Channel]
-	if !ok || saved.Destination != job.Destination() {
-		return job, msg.New(secretsElsewhere)
-	}
-	values := saved.Values
-	for _, name := range job.Secrets {
-		if _, ok := values[name]; !ok {
-			return job, msg.New(secretsMissing)
-		}
-	}
-	value := func(path string) string { return values[job.Secrets[path]] }
 	switch {
 	case job.Webhook != nil:
-		t := delivery.WebhookTarget{URL: value("/webhook/url")}
-		if a := value("/webhook/authorization"); a != "" {
+		t := delivery.WebhookTarget{URL: values["/webhook/url"]}
+		if a := values["/webhook/authorization"]; a != "" {
 			t.Headers = map[string]string{"Authorization": a}
 		}
 		job.Webhook = &t
 	case job.Ntfy != nil:
 		t := *job.Ntfy
-		t.Token = value("/ntfy/token")
+		t.Token = values["/ntfy/token"]
 		job.Ntfy = &t
 	case job.Pushover != nil:
-		job.Pushover = &delivery.PushoverTarget{Token: value("/pushover/token"), User: value("/pushover/user")}
+		job.Pushover = &delivery.PushoverTarget{Token: values["/pushover/token"], User: values["/pushover/user"]}
 	case job.Telegram != nil:
 		t := *job.Telegram
-		t.Token = value("/telegram/token")
+		t.Token = values["/telegram/token"]
 		job.Telegram = &t
 	case job.Email != nil:
 		t := *job.Email
-		t.Password = value("/email/password")
+		t.Password = values["/email/password"]
 		job.Email = &t
 	}
 	return job, nil

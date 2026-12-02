@@ -71,6 +71,7 @@ const (
 	outcomeRFC2136NotSigned     msg.Key = "ddns.outcome.rfc2136NotSigned"
 	outcomeRFC2136Rcode         msg.Key = "ddns.outcome.rfc2136Rcode"
 	outcomeRFC2136WrongKey      msg.Key = "ddns.outcome.rfc2136WrongKey"
+	outcomeSecretsUnavailable   msg.Key = "ddns.outcome.secretsUnavailable"
 	outcomeSettingsUnreadable   msg.Key = "ddns.outcome.settingsUnreadable"
 	outcomeStatus               msg.Key = "ddns.outcome.status"
 	outcomeStatusAnswer         msg.Key = "ddns.outcome.statusAnswer"
@@ -115,19 +116,46 @@ func CheckService(family, service string) string {
 	return service
 }
 
+// Destination is where the job sends, as far as it says without its secrets: its provider, hostname and settings,
+// and which secret fills each credential. Its secrets are read only for the destination saved with them.
+func (j Job) Destination() string {
+	raw, _ := json.Marshal([]any{j.Provider, j.Hostname, j.Settings, j.SecretNames})
+	return string(raw) // settings are JSON on both sides: the store keeps them so, and the bus decodes them so
+}
+
+// SecretsUnavailable is the result of a job whose secrets andaru-outbound cannot read: a failure, which the engine
+// retries, for each family the job would send or check. A family it carries only as its last address keeps its state,
+// as Run leaves it.
+func SecretsUnavailable(job Job) Result {
+	r := Result{Request: job.ID, At: time.Now().UTC()}
+	asks := func(t *Target) *Outcome {
+		if t == nil || !t.Due && t.Check == "" {
+			return nil
+		}
+		return &Outcome{Error: msg.New(outcomeSecretsUnavailable)}
+	}
+	r.IPv4, r.IPv6 = asks(job.IPv4), asks(job.IPv6)
+	return r
+}
+
 // Topic is where an entry's jobs are published; ResultTopic is where their results are.
 func Topic(entry string) string       { return "ddns-update/" + entry }
 func ResultTopic(entry string) string { return "ddns-result/" + entry }
 
-// Job asks for one update of an entry's records. It carries the entry's credentials: it must never be logged.
+// Job asks for one update of an entry's records. It names the entry's secrets and carries none of their values:
+// andaru-outbound reads them from delivery.SecretsFile into Secrets, which no job on the bus holds.
 type Job struct {
 	// ID is the job's own, which its result carries.
-	ID       string            `json:"id"`
-	Entry    string            `json:"entry"`
-	Hostname string            `json:"hostname"`
-	Provider string            `json:"provider"`
-	Settings json.RawMessage   `json:"settings,omitempty"`
-	Secrets  map[string]string `json:"secrets,omitempty"`
+	ID       string          `json:"id"`
+	Entry    string          `json:"entry"`
+	Hostname string          `json:"hostname"`
+	Provider string          `json:"provider"`
+	Settings json.RawMessage `json:"settings,omitempty"`
+	// SecretNames names the secret of each credential, by the name the provider (or a Custom template) knows it by.
+	SecretNames map[string]string `json:"secrets,omitempty"`
+	// Secrets are the credentials' values, by the same names, once andaru-outbound has read them. They must never be
+	// logged.
+	Secrets map[string]string `json:"-"`
 	// IPv4 and IPv6 are the families the entry publishes that have an address, or a check to find it.
 	IPv4 *Target `json:"ipv4,omitempty"`
 	IPv6 *Target `json:"ipv6,omitempty"`
