@@ -105,12 +105,13 @@ type Layer struct {
 	log     *slog.Logger
 	deliver Deliver
 	addons  Addons
-	// tried counts the tries of the event at seq whose add-on catalogs could not be read (addonTries).
+	secrets Secrets
+	// tried counts the tries of the event at seq whose add-on catalogs or secrets could not be read (addonTries).
 	seq   int64
-	tried int
+	tried map[string]int // by stage
 }
 
-// addonTries bounds the tries of an event whose add-on catalogs cannot be read, about 50 seconds of the bus's pauses:
+// addonTries bounds the tries of an event whose add-on catalogs or secrets cannot be read, about 50 seconds of the bus's pauses:
 // the bus hands events on in order, so retrying it for ever would hold up every notification after it.
 var addonTries = 10
 
@@ -120,9 +121,10 @@ var addonTries = 10
 type Deliver func(e bus.Event, r Raise, payload []byte) error
 
 // Open opens the store at path and starts reading notifications from events, handing each raise to deliver, if not
-// nil. The messages an add-on's notifications name are read from its catalogs, as addons gives them. It attaches its
-// consumer before it returns, so a list read after Open never misses a notification published after it.
-func Open(path string, events *bus.Bus, log *slog.Logger, deliver Deliver, addons Addons) (*Layer, error) {
+// nil. The messages an add-on's notifications name are read from its catalogs, as addons gives them. Every raise is
+// scrubbed of the values secrets gives (Scrub) before it is recorded or handed on. It attaches its consumer before it
+// returns, so a list read after Open never misses a notification published after it.
+func Open(path string, events *bus.Bus, log *slog.Logger, deliver Deliver, addons Addons, secrets Secrets) (*Layer, error) {
 	db, err := sql.Open("sqlite3", "file:"+(&url.URL{Path: path}).EscapedPath()+"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=busy_timeout(5000)&_txlock=deferred")
 	if err != nil {
 		return nil, err
@@ -146,7 +148,7 @@ func Open(path string, events *bus.Bus, log *slog.Logger, deliver Deliver, addon
 		db.Close()
 		return nil, err
 	}
-	l := &Layer{db: db, events: events, log: log, deliver: deliver, addons: addons}
+	l := &Layer{db: db, events: events, log: log, deliver: deliver, addons: addons, secrets: secrets}
 	if l.stop, err = events.Consume(consumer, Filter, l.handle); err != nil {
 		db.Close()
 		return nil, err
@@ -302,13 +304,10 @@ func (l *Layer) apply(tx *sql.Tx, m bus.Message, e *bus.Event) (change, send boo
 		if err = json.Unmarshal(m.Payload, &data); err == nil {
 			var retry error
 			if err, retry = addonTexts(data.Data, slug, l.addons, r); retry != nil {
-				if l.seq != m.Seq {
-					l.seq, l.tried = m.Seq, 0
-				}
-				if l.tried++; l.tried < addonTries {
+				if l.again(m.Seq, "catalogs") {
 					return false, false, retry
 				}
-				err = fmt.Errorf("add-on catalogs unread after %d tries: %w", l.tried, retry)
+				err = fmt.Errorf("add-on catalogs unread after %d tries: %w", l.tried["catalogs"], retry)
 			}
 		}
 	}
@@ -320,6 +319,21 @@ func (l *Layer) apply(tx *sql.Tx, m bus.Message, e *bus.Event) (change, send boo
 		return false, false, nil
 	}
 	raised := e.Type == RaisedType
+	if raised && l.secrets != nil {
+		// Before anything is recorded or sent: an event seen before is sent again, as it reads now.
+		values, err := l.secrets()
+		if err != nil && l.again(m.Seq, "secrets") {
+			return false, false, fmt.Errorf("read the secrets to keep out of a notification: %w", err)
+		} else if err != nil {
+			// Skipped, not passed on: its texts may hold a secret.
+			l.log.Error("notification skipped: secrets unread", "topic", m.Topic, "seq", m.Seq, "tries", l.tried["secrets"], "error", err)
+			return false, false, nil
+		}
+		if !Scrub(r, values) {
+			l.log.Error("notification skipped: its key holds a secret", "topic", m.Topic, "seq", m.Seq)
+			return false, false, nil
+		}
+	}
 	// An event seen before is one delivered again after a crash: it changes nothing twice.
 	res, err := tx.Exec(`INSERT INTO seen (source, event, time) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, e.Source, e.ID, time.Now().UnixMilli())
 	if err != nil {
@@ -347,6 +361,16 @@ func (l *Layer) apply(tx *sql.Tx, m bus.Message, e *bus.Event) (change, send boo
 	return change, change, err
 }
 
+// again counts a try of the event at seq that could not read what it needs (stage), and says whether to try it again.
+// Each stage has its own tries, kept until the next event.
+func (l *Layer) again(seq int64, stage string) bool {
+	if l.seq != seq || l.tried == nil {
+		l.seq, l.tried = seq, map[string]int{}
+	}
+	l.tried[stage]++
+	return l.tried[stage] < addonTries
+}
+
 // text is valid UTF-8 of at most max bytes with no control character but the line breaks lines allows, and no
 // invisible one that hides, reorders or breaks what is shown: format characters (bidi controls, zero-width spaces,
 // tags) and the line and paragraph separators. The zero-width joiner and non-joiner stay: emoji and many scripts
@@ -363,7 +387,7 @@ func banned(c rune, lines bool) bool {
 }
 
 // Detail makes s, such as an error a tool wrote, a detail the layer accepts: what text may not hold becomes a space,
-// and it is cut to the detail's limit.
+// and it is cut to the detail's limit, ending in an ellipsis that says so (Scrub looks there for a secret cut short).
 func Detail(s string) string { return clean(s, detailMax, true) }
 
 // Subject makes s a subject the layer accepts, as Detail does a detail: one line of at most 256 bytes.
@@ -377,7 +401,7 @@ func clean(s string, max int, lines bool) string {
 		return c
 	}, strings.ToValidUTF8(s, "\uFFFD"))
 	if len(s) > max {
-		s = strings.ToValidUTF8(s[:max], "") // drops a character the cut split
+		s = strings.ToValidUTF8(s[:max-len(ellipsis)], "") + ellipsis // drops a character the cut split
 	}
 	return s
 }

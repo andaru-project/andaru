@@ -40,7 +40,7 @@ func TestAddonNotificationEndToEndAndEnforcement(t *testing.T) {
 	if _, err := events.Subscribe(ChangedTopic, func(string, []byte) { changes <- struct{}{} }); err != nil {
 		t.Fatal(err)
 	}
-	layer, err := Open(filepath.Join(dir, "notifications.db"), events, slog.New(slog.DiscardHandler), nil, nil)
+	layer, err := Open(filepath.Join(dir, "notifications.db"), events, slog.New(slog.DiscardHandler), nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

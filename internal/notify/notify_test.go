@@ -27,6 +27,7 @@ type bench struct {
 	changes chan struct{}
 	sent    chan sent
 	addons  Addons
+	secrets []string // the secret store's values
 }
 
 // sent is a raise the layer handed on to the channels.
@@ -54,7 +55,7 @@ func (b *bench) open(lost bool) {
 	if b.layer, err = Open(filepath.Join(b.dir, "notifications.db"), b.events, slog.New(slog.DiscardHandler), func(e bus.Event, r Raise, payload []byte) error {
 		b.sent <- sent{e, r, string(payload)}
 		return nil
-	}, b.addons); err != nil {
+	}, b.addons, func() ([]string, error) { return b.secrets, nil }); err != nil {
 		b.t.Fatal(err)
 	}
 }
@@ -471,7 +472,7 @@ func TestDeliveryFailureHoldsNothingUp(t *testing.T) {
 		}
 		b.sent <- sent{e, r, string(payload)}
 		return nil
-	}, nil)
+	}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

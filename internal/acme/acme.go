@@ -421,7 +421,7 @@ func caParams(err error, params map[string]any) map[string]any {
 		detail = err.Error()
 	}
 	if len(detail) > 512 {
-		detail = strings.ToValidUTF8(detail[:512], "")
+		detail = strings.ToValidUTF8(detail[:512], "") + "…" // marks the cut, where notify.Scrub looks for a secret it split
 	}
 	p := map[string]any{"detail": detail}
 	maps.Copy(p, params)

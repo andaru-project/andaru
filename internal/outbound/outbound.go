@@ -558,6 +558,10 @@ func (s *Service) secrets(id, destination string, names map[string]string) (map[
 	if err == nil {
 		err = json.Unmarshal(raw, &file)
 	}
+	var se *json.SyntaxError
+	if errors.As(err, &se) {
+		err = fmt.Errorf("invalid JSON at byte %d", se.Offset) // its text quotes a character, which may be a secret's
+	}
 	if err != nil {
 		return nil, msg.Wrap(secretsUnreadable, err)
 	}
