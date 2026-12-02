@@ -26,17 +26,21 @@ import (
 // The production argument lists, as data.
 func TestSyncArgumentLists(t *testing.T) {
 	bin := t.TempDir() // a git that prints its arguments
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\"\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nprintf '%s\\n' \"$GIT_CEILING_DIRECTORIES\" \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
-	s := &Service{CacheDir: t.TempDir(), syncq: &syncQueue{dir: t.TempDir()}}
-	want := []string{"-c", "core.hooksPath=/dev/null", "-c", "transfer.fsckObjects=true", "-c", "protocol.file.allow=never",
+	s := &Service{CacheDir: t.TempDir()}
+	s.syncq = &syncQueue{dir: SyncCache(s.CacheDir)}
+	if err := os.Mkdir(s.syncq.dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{s.CacheDir, "-c", "core.hooksPath=/dev/null", "-c", "transfer.fsckObjects=true", "-c", "protocol.file.allow=never",
 		"-c", "submodule.recurse=false", "push", "--porcelain"}
 	if got, err := s.git(t.Context(), nil, false, "push", "--porcelain"); err != nil || !slices.Equal(strings.Fields(got), want) {
 		t.Errorf("remote git = %q: %v", got, err)
 	}
-	want[5] = "protocol.file.allow=always"
+	want[6] = "protocol.file.allow=always"
 	if got, err := s.git(t.Context(), nil, true, "push", "--porcelain"); err != nil || !slices.Equal(strings.Fields(got), want) {
 		t.Errorf("local git = %q: %v", got, err)
 	}

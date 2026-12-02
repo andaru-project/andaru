@@ -425,7 +425,8 @@ func (s *Service) git(ctx context.Context, env []string, local bool, args ...str
 		"-c", "protocol.file.allow=" + file, "-c", "submodule.recurse=false"}, args...))
 }
 
-// run runs name with HOME in the cache directory, no system configuration and no prompt. Its output comes back with
+// run runs name in the sync cache with HOME in the cache directory, no repository found above it, no system
+// configuration and no prompt. Its output comes back with
 // its error too.
 func (s *Service) run(ctx context.Context, env []string, name string, args []string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, syncGitTimeout)
@@ -433,7 +434,10 @@ func (s *Service) run(ctx context.Context, env []string, name string, args []str
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.WaitDelay = syncWaitDelay
 	cmd.Dir = s.syncq.dir
-	cmd.Env = append([]string{"HOME=" + s.CacheDir, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C",
+	// The ceiling is the cache, a proper ancestor of every place git starts in: ls-remote, which takes no -C, never
+	// reads a repository around the cache, nor its url.*.insteadOf.
+	cmd.Env = append([]string{"HOME=" + s.CacheDir, "GIT_CONFIG_NOSYSTEM=1", "GIT_CEILING_DIRECTORIES=" + s.CacheDir,
+		"GIT_TERMINAL_PROMPT=0", "LC_ALL=C",
 		"PATH=" + cmp.Or(os.Getenv("PATH"), "/usr/bin:/bin")}, env...)
 	stdout, stderr := capped{max: syncOutputMax}, capped{max: syncOutputMax}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
