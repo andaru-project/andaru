@@ -114,6 +114,7 @@ const (
 	manifestMetricEndpointNotHTTP               msg.Key = "addon.manifest.metricEndpointNotHTTP"
 	manifestMetricEndpointNotInternal           msg.Key = "addon.manifest.metricEndpointNotInternal"
 	manifestMetricFormatInvalid                 msg.Key = "addon.manifest.metricFormatInvalid"
+	manifestMetricDefaultDuplicate              msg.Key = "addon.manifest.metricDefaultDuplicate"
 	manifestMetricNameDuplicate                 msg.Key = "addon.manifest.metricNameDuplicate"
 	manifestMetricNameInvalid                   msg.Key = "addon.manifest.metricNameInvalid"
 	manifestMetricPathInvalid                   msg.Key = "addon.manifest.metricPathInvalid"
@@ -631,6 +632,9 @@ type LogSource struct {
 	Storage string `json:"storage,omitempty"`
 	Path    string `json:"path,omitempty"`
 }
+
+// DefaultMetric is the reserved metric name of an add-on's default metric, served without a name.
+const DefaultMetric = "/"
 
 type MetricSpec struct {
 	Name       string `json:"name"`
@@ -1260,11 +1264,14 @@ func validateManifest(m *Manifest) []FieldError {
 	metricNames := map[string]bool{}
 	for i, mt := range m.Metrics {
 		p := fmt.Sprintf("/metrics/%d", i)
-		if !propNamePattern.MatchString(mt.Name) {
+		switch {
+		case mt.Name != DefaultMetric && !propNamePattern.MatchString(mt.Name):
 			bad(p+"/name", msg.New(manifestMetricNameInvalid))
-		} else if metricNames[mt.Name] {
+		case mt.Name == DefaultMetric && metricNames[mt.Name]:
+			bad(p+"/name", msg.New(manifestMetricDefaultDuplicate))
+		case metricNames[mt.Name]:
 			bad(p+"/name", msg.New(manifestMetricNameDuplicate))
-		} else {
+		default:
 			metricNames[mt.Name] = true
 		}
 		if mt.Title.Empty() {

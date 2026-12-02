@@ -129,7 +129,7 @@ Retains the owner-approved structure from [traefik-manifest-example.md](../../re
    - `scripts` (optional object) and `sockets` (optional array): the add-on's Starlark entry points and the Unix sockets its
      handlers may write to ([add-on scripts](2026-11-30-addon-scripts-design.md)).
    - `logs` (optional array): `runtime` (container journal stream via `journalctl` for `andaru-addon-<slug>.service`) or `file` (relative path under a declared `storage` entry, no `..`, opened with `O_NOFOLLOW` / `openat2`).
-   - `metrics` (optional array): Prometheus scrape target on an `"internal"` endpoint.
+   - `metrics` (optional array): Prometheus scrape target on an `"internal"` endpoint. The reserved name `/` marks the add-on's default metric, which the metrics listener serves at `/addons/<slug>/metrics`; at most one per add-on (`addon.manifest.metricDefaultDuplicate`).
    - `health` (optional object): HTTP probe on an `"internal"` endpoint (`endpoint`, `path`, `expectedStatus`, `intervalSeconds`, `timeoutSeconds`, `startPeriodSeconds`) or container `healthCmd` argument vector (must avoid shell form; per [podman-compose-spike.md](../../research/podman-compose-spike.md), exec-form args without embedded shell parsing).
    - `webui` (optional object): `{ title, permission, endpoint, hostnameSetting, path }` for a separate external link. `hostnameSetting` is required and must reference a `string` property with `format: "hostname"` so an add-on WebUI always lives on a distinct hostname rather than sharing Andaru's management host on another port (browsers scope `__Host-andaru_session` cookies by hostname regardless of port).
 3. **Property types, grammar, and wire serialization.**
