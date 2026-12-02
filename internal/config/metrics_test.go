@@ -67,15 +67,16 @@ func TestMetricsValidation(t *testing.T) {
 	}
 }
 
-// The listener takes its port on every address, so an add-on may not take it.
+// The listener takes its port on every address, and node_exporter 9199 on loopback, so an add-on may take neither.
 func TestMetricsPortIsAHostListener(t *testing.T) {
 	d := metricsFixture(t, nil)
 	listeners := hostListeners(func() *declaration { got := accepted(t, d); return &got }())
-	found := false
+	found, exporter := false, false
 	for _, l := range listeners {
 		found = found || l.what == metricsListener && l.port == 9100 && l.protocol == "tcp" && l.addrs == nil
+		exporter = exporter || l.what == "node_exporter" && l.port == MetricsNodeExporterPort && l.protocol == "tcp"
 	}
-	if !found {
+	if !found || !exporter {
 		t.Fatalf("listeners %+v", listeners)
 	}
 }
@@ -155,5 +156,27 @@ func TestMetricsVirtualAddressHeld(t *testing.T) {
 	d.Metrics.Enabled = false
 	if got := validateMetrics(d); len(got) != 0 {
 		t.Fatalf("disabled: %+v", got)
+	}
+}
+
+// The recovery copy is stored from the public view, which shows the listener's password with its state and names a
+// certificate the copy does not hold; it drops the listener, as it drops notification channels.
+func TestKeptRecoveryDropsMetrics(t *testing.T) {
+	d := metricsFixture(t, map[string]any{"certificate": "crt_00000000-0000-4000-8000-0000000000ff",
+		"auth": map[string]any{"method": "basic", "username": "prometheus", "password": map[string]any{"secret": "metrics_pw", "isSet": true}}})
+	d["roles"] = []any{} // the public view always lists roles, the built-in ones at least
+	raw, err := json.Marshal(map[string]any{"declaration": d, "secrets": map[string]string{"WAN_PASSWORD": "TEST_ONLY_SECRET"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs, err := KeptDeclaration(raw)
+	if err != nil {
+		t.Fatal(faultText(err))
+	}
+	if err = ValidateBackupDocuments(docs); err != nil {
+		t.Fatalf("%s: %s", faultText(err), docs.Configuration)
+	}
+	if bytes.Contains(docs.Configuration, []byte("metrics_pw")) {
+		t.Fatalf("the listener is kept: %s", docs.Configuration)
 	}
 }
