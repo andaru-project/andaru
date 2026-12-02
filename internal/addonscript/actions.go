@@ -218,7 +218,7 @@ func journalEntry(fields map[string]string) []byte {
 func excerpt(s string) string {
 	s = strings.TrimSpace(s)
 	if len(s) > 200 {
-		s = s[:200] + "…"
+		s = strings.ToValidUTF8(s[:200], "") + "…" // a split character would hide what the cut left of a secret from notify.Scrub
 	}
 	return fmt.Sprintf("%q", s)
 }

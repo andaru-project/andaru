@@ -91,7 +91,7 @@ func TestScrubRaise(t *testing.T) {
 		Detail: msg.New("outbound.channel.detail").With(map[string]any{"count": 3, "detail": map[string]any{
 			"key": "aliases.fetchFailed", "message": "s3cr3t-T0ken+/=", "params": map[string]any{"detail": "s3cr3t-T0ken+/="}}}),
 		Lines: []*msg.Error{
-			msg.New(msg.Detail).With(map[string]any{"detail": "-", "list": []any{"hunter2!x", 3}, "args": map[string]any{"key": "sk-live-abcdef123"}}),
+			msg.New(msg.Detail).With(map[string]any{"detail": "-", "list": []any{"hunter2!x", 3}, "args": map[string]any{"key": "sk-live-abcdef123", "message": "401"}}),
 			msg.New(msg.Detail).With(map[string]any{"detail": "hunter2!x", "texts": map[string]any{"en": "{name}"}, "args": map[string]any{"name": "hunter2!x"}}),
 			msg.New(msg.Detail).With(map[string]any{"detail": msg.New(msg.Detail).With(map[string]any{"detail": "x hunter2!x"})}),
 			msg.New("notify.missed.subject"),
@@ -186,5 +186,18 @@ func TestUnreadSecretsSkipTheEvent(t *testing.T) {
 	}
 	if list, err := layer.Active(); err != nil || len(list) != 0 {
 		t.Fatalf("active %v %v", list, err)
+	}
+}
+
+// Tries alternating between stages still run out: each stage keeps its count until the next event.
+func TestTriesCountPerStage(t *testing.T) {
+	defer func(n int) { addonTries = n }(addonTries)
+	addonTries = 2
+	l := &Layer{}
+	if !l.again(1, "catalogs") || !l.again(1, "secrets") || l.again(1, "catalogs") || l.again(1, "secrets") {
+		t.Fatal("alternating stages kept trying")
+	}
+	if !l.again(2, "catalogs") {
+		t.Fatal("the next event starts its tries again")
 	}
 }

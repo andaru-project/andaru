@@ -108,8 +108,7 @@ type Layer struct {
 	secrets Secrets
 	// tried counts the tries of the event at seq whose add-on catalogs or secrets could not be read (addonTries).
 	seq   int64
-	stage string
-	tried int
+	tried map[string]int // by stage
 }
 
 // addonTries bounds the tries of an event whose add-on catalogs or secrets cannot be read, about 50 seconds of the bus's pauses:
@@ -308,7 +307,7 @@ func (l *Layer) apply(tx *sql.Tx, m bus.Message, e *bus.Event) (change, send boo
 				if l.again(m.Seq, "catalogs") {
 					return false, false, retry
 				}
-				err = fmt.Errorf("add-on catalogs unread after %d tries: %w", l.tried, retry)
+				err = fmt.Errorf("add-on catalogs unread after %d tries: %w", l.tried["catalogs"], retry)
 			}
 		}
 	}
@@ -327,7 +326,7 @@ func (l *Layer) apply(tx *sql.Tx, m bus.Message, e *bus.Event) (change, send boo
 			return false, false, fmt.Errorf("read the secrets to keep out of a notification: %w", err)
 		} else if err != nil {
 			// Skipped, not passed on: its texts may hold a secret.
-			l.log.Error("notification skipped: secrets unread", "topic", m.Topic, "seq", m.Seq, "tries", l.tried, "error", err)
+			l.log.Error("notification skipped: secrets unread", "topic", m.Topic, "seq", m.Seq, "tries", l.tried["secrets"], "error", err)
 			return false, false, nil
 		}
 		Scrub(r, values)
@@ -360,13 +359,13 @@ func (l *Layer) apply(tx *sql.Tx, m bus.Message, e *bus.Event) (change, send boo
 }
 
 // again counts a try of the event at seq that could not read what it needs (stage), and says whether to try it again.
-// Each stage has its own tries.
+// Each stage has its own tries, kept until the next event.
 func (l *Layer) again(seq int64, stage string) bool {
-	if l.seq != seq || l.stage != stage {
-		l.seq, l.stage, l.tried = seq, stage, 0
+	if l.seq != seq || l.tried == nil {
+		l.seq, l.tried = seq, map[string]int{}
 	}
-	l.tried++
-	return l.tried < addonTries
+	l.tried[stage]++
+	return l.tried[stage] < addonTries
 }
 
 // text is valid UTF-8 of at most max bytes with no control character but the line breaks lines allows, and no

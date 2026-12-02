@@ -123,21 +123,27 @@ func scrubMessage(m *msg.Error, forms []form) *msg.Error {
 	if m == nil || m.Params == nil {
 		return m
 	}
-	return m.With(scrubMap(m.Params, forms))
+	return m.With(scrubMap(m.Params, forms, false))
 }
 
-// scrubMap is params with their texts scrubbed, but the key of a message as JSON decodes it, which names it in the
-// catalog.
-func scrubMap(params map[string]any, forms []form) map[string]any {
-	_, hasParams := params["params"]
-	_, hasMessage := params["message"]
-	c := make(map[string]any, len(params))
-	for k, v := range params {
-		if _, isKey := v.(string); k == "key" && isKey && (hasParams || hasMessage) {
-			c[k] = v
-			continue
+// scrubMap is m with its texts scrubbed, but its key when it is a message as JSON decodes it (decoded), which names
+// it in the catalog. A map within params is such a message, unless it is an add-on's texts or arguments, or the
+// message's own params.
+func scrubMap(m map[string]any, forms []form, decoded bool) map[string]any {
+	c := make(map[string]any, len(m))
+	for k, v := range m {
+		switch v := v.(type) {
+		case string:
+			if decoded && k == "key" {
+				c[k] = v
+			} else {
+				c[k] = scrubText(v, forms)
+			}
+		case map[string]any:
+			c[k] = scrubMap(v, forms, k != "texts" && k != "args" && k != "params")
+		default:
+			c[k] = scrubValue(v, forms)
 		}
-		c[k] = scrubValue(v, forms)
 	}
 	return c
 }
@@ -150,7 +156,7 @@ func scrubValue(v any, forms []form) any {
 	case *msg.Error:
 		return scrubMessage(v, forms)
 	case map[string]any:
-		return scrubMap(v, forms)
+		return scrubMap(v, forms, false)
 	case []any:
 		c := make([]any, len(v))
 		for i, x := range v {
