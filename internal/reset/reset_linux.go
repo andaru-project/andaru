@@ -48,9 +48,6 @@ var root = authz.Actor{Kind: authz.ActorSystem, ID: "root"}
 
 // Plan checks that a reset may start, then writes the marker and the planned journal. It stops and deletes nothing.
 func Plan(ctx context.Context, e Env, verifier []byte, backup, reboot bool) (Operation, error) {
-	// The stores' databases take this umask for any -wal or -shm made after an open, as under the unit's UMask=0077: a
-	// reset may run from a shell.
-	defer syscall.Umask(syscall.Umask(0o077))
 	if len(verifier) == 0 {
 		return Operation{}, errors.New("the reset needs the new administrator's verifier")
 	}
@@ -122,9 +119,6 @@ func drop(e Env) error {
 
 // Resume runs the journaled reset from its phase to the end. The reset unit calls it, at the start and after a boot.
 func Resume(ctx context.Context, e Env) (Operation, error) {
-	// The stores' databases take this umask for any -wal or -shm made after an open, as under the unit's UMask=0077: a
-	// reset may run from a shell.
-	defer syscall.Umask(syscall.Umask(0o077))
 	if err := privateDir(e.Dir); err != nil {
 		return Operation{}, err
 	}
@@ -266,6 +260,9 @@ func (e Env) fresh(ctx context.Context, op Operation) error {
 	if err := e.Realizer.WriteOwnership(op.Ownership); err != nil {
 		return err
 	}
+	// The stores refuse -wal and -shm other than 0600, and their connections make them with the umask's mode. A reset
+	// may run from a shell, so the steps that use a store run under the unit's UMask=0077, and no others do.
+	defer syscall.Umask(syscall.Umask(0o077))
 	cs, err := config.Open(ctx, e.StateDir)
 	if err != nil {
 		return err
@@ -349,16 +346,19 @@ func (e Env) applyCopy(ctx context.Context, name kept.Name) bool {
 		if _, err = e.Run(ctx, "systemctl", "stop", "andaru-engine.service"); err != nil {
 			return err
 		}
-		cs, err := config.Open(ctx, e.StateDir)
-		if err != nil {
-			return err
-		}
-		head, err := cs.Export(ctx, "", false)
 		var saved config.RestoreResult
-		if err == nil {
-			saved, err = cs.Restore(ctx, root, head.SavedVersion, docs)
-		}
-		if err = errors.Join(err, cs.Close()); err != nil {
+		if err = func() error {
+			defer syscall.Umask(syscall.Umask(0o077)) // as in fresh
+			cs, err := config.Open(ctx, e.StateDir)
+			if err != nil {
+				return err
+			}
+			head, err := cs.Export(ctx, "", false)
+			if err == nil {
+				saved, err = cs.Restore(ctx, root, head.SavedVersion, docs)
+			}
+			return errors.Join(err, cs.Close())
+		}(); err != nil {
 			return err
 		}
 		if err = e.startEngine(ctx); err != nil {
