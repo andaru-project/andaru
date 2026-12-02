@@ -142,6 +142,9 @@ func TestNotificationChannelsPersistAndBackUp(t *testing.T) {
 	if got, err := bare.NotificationChannels(ctx); err != nil || len(got) != 1 || !got[0].Unresolved {
 		t.Fatalf("restored without secrets, channels %+v %v", got, err)
 	}
+	if values, err := bare.NotificationSecrets(ctx); err != nil || len(values) != 0 {
+		t.Fatalf("restored without secrets, notification secrets %v %v", values, err)
+	}
 
 	// The engine reads the channels with their secrets, and the defaults saved.
 	off, err := ObjectChange("create", "notifications.channels", "", nil, []byte(`{"name":"off","enabled":false,"kind":"webhook","webhook":{"url":{"secret":"OPS_URL"}}}`))

@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"syscall"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
@@ -321,6 +322,7 @@ func TestJobCarriesTheOrigin(t *testing.T) {
 // A job names its channel's secrets and carries none of their values; the secrets file holds the values, for
 // andaru-outbound alone, and is written before the job is published.
 func TestJobsNameSecretsNotValues(t *testing.T) {
+	defer syscall.Umask(syscall.Umask(0o077)) // the engine's, which takes the group's read from a new file
 	events, err := bus.Open(bus.Options{Path: filepath.Join(t.TempDir(), "bus.db")})
 	if err != nil {
 		t.Fatal(err)
