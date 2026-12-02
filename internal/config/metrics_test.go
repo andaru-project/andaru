@@ -74,10 +74,16 @@ func TestMetricsPortIsAHostListener(t *testing.T) {
 	found, exporter := false, false
 	for _, l := range listeners {
 		found = found || l.what == metricsListener && l.port == 9100 && l.protocol == "tcp" && l.addrs == nil
-		exporter = exporter || l.what == "node_exporter" && l.port == MetricsNodeExporterPort && l.protocol == "tcp"
+		exporter = exporter || l.what == nodeExporterListener && l.port == MetricsNodeExporterPort && l.protocol == "tcp"
 	}
 	if !found || !exporter {
 		t.Fatalf("listeners %+v", listeners)
+	}
+	off := accepted(t, metricsFixture(t, map[string]any{"nodeExporter": false}))
+	for _, l := range hostListeners(&off) {
+		if l.what == nodeExporterListener {
+			t.Fatalf("node_exporter off, yet %+v", l)
+		}
 	}
 }
 
@@ -179,4 +185,13 @@ func TestKeptRecoveryDropsMetrics(t *testing.T) {
 	if bytes.Contains(docs.Configuration, []byte("metrics_pw")) {
 		t.Fatalf("the listener is kept: %s", docs.Configuration)
 	}
+}
+
+// node_exporter's port is held against the box's other services too: an OpenVPN server on it is refused.
+func TestMetricsNodeExporterPortTaken(t *testing.T) {
+	d := openvpnFixture(t, ovpnServer(map[string]any{"protocol": "tcp", "port": MetricsNodeExporterPort}))
+	d["metrics"] = metricsMap(nil)
+	refusedAt(t, d, "/metrics/nodeExporter")
+	d["metrics"] = metricsMap(map[string]any{"nodeExporter": false})
+	accepted(t, d)
 }

@@ -1,6 +1,7 @@
 package render
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -57,6 +58,9 @@ func TestMetricsFiles(t *testing.T) {
 	if !strings.Contains(f.Content, `iifname { "ens19" } tcp dport 9100 accept comment "metrics"`) {
 		t.Fatalf("no input rule:\n%s", f.Content)
 	}
+	if !slices.Contains(f.Sources, "/metrics") || slices.Contains(f.Sources, "/virtualAddresses") {
+		t.Fatalf("sources %q", f.Sources)
+	}
 	for _, p := range []string{MetricsCertificate, metricsKey} {
 		if strings.Contains(golden(r), p) {
 			t.Fatalf("%s without HTTPS", p)
@@ -98,6 +102,9 @@ func TestMetricsVirtualAddresses(t *testing.T) {
 		if !strings.Contains(f.Content, line) {
 			t.Errorf("no %s:\n%s", line, f.Content)
 		}
+	}
+	if !slices.Contains(f.Sources, "/virtualAddresses") {
+		t.Errorf("sources %q", f.Sources)
 	}
 	if strings.Contains(f.Content, `iifname { } tcp dport 9100`) {
 		t.Errorf("an empty interface set:\n%s", f.Content)
