@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router';
 import { ApiClient, ApiError, apiErrorMessage, saveFailure } from '../api';
 import { bytes } from '../format';
-import { t } from '../i18n';
+import { engineText, t } from '../i18n';
 import type { LeaseView, SavedObject, Segment, Session, Snapshot, UpnpService, UpnpStatus } from '../types';
 import {
   checkUpnp, isUpnpExternal, isUpnpListener, newUpnpRule, upnpDraftOf, upnpErrors, upnpPayload, type UpnpAddressMode, type UpnpDraft, type UpnpRuleDraft,
@@ -203,6 +203,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
   }
 
   const status = statusResource.data?.status;
+  const waits = (status?.waiting ?? []).map(engineText).filter(Boolean);
   const hostnames = new Map((statusResource.data?.leases.v4 ?? []).filter((l) => l.hostname).map((l) => [l.address, l.hostname]));
   const segmentLabel = (s: Segment) => `${s.name} (${zoneName.get(s.zone) ?? s.zone})`;
 
@@ -399,7 +400,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
                 <Title order={3} size="h5" id="upnp-mappings">{t('upnp.mappings.title')}</Title>
                 {status && (status.serviceActive
                   ? <Badge size="sm" variant="light" color="green">{t('upnp.mappings.running')}</Badge>
-                  : status.waiting
+                  : waits.length
                     ? <Badge size="sm" variant="light" color="yellow">{t('upnp.mappings.waiting')}</Badge>
                     : <Badge size="sm" variant="light" color="gray">{t('upnp.mappings.stopped')}</Badge>)}
               </Group>
@@ -421,9 +422,9 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
             {statusResource.error && (connected || !status) && <Alert color="red" role="alert" title={t('upnp.mappings.unavailable')}>{statusResource.error}</Alert>}
             {!status ? (
               !statusResource.error && <Loader size="sm" aria-label={t('upnp.mappings.loading')} />
-            ) : !status.serviceActive && status.waiting ? (
+            ) : !status.serviceActive && waits.length ? (
               <Alert color="yellow" role="status" title={t('upnp.mappings.waitingTitle')}>
-                {t('upnp.mappings.waitingBody', { reason: status.waiting })}
+                {t('upnp.mappings.waitingBody', { reason: waits.join(' ') })}
               </Alert>
             ) : !status.serviceActive ? (
               <Text size="sm" c="dimmed">{t('upnp.mappings.notRunning')}</Text>

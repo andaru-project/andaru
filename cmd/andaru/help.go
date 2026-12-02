@@ -59,7 +59,7 @@ Options:
 `
 
 const realizeUsage = `usage: andaru realize [OPTIONS] activate|confirm N
-       andaru realize [OPTIONS] rollback N REASON
+       andaru realize [OPTIONS] rollback N deadline|requested|factory-reset
        andaru realize [OPTIONS] boot|leases|prefixes|aliases|factory-reset
        andaru realize [OPTIONS] addons-release-hold
        andaru realize [OPTIONS] addon-stage SLUG DIGEST
@@ -87,7 +87,8 @@ Andaru's own units and timers run the rest; they are not meant to be typed.
 ` + realizeUsage + `
 Verbs:
   activate N           Make generation N live
-  rollback N REASON    Roll generation N back to the previous one
+  rollback N REASON    Roll generation N back to the previous one; REASON is
+                       deadline, requested or factory-reset
   confirm N            Keep generation N as the confirmed one boot uses
   boot                 Copy the confirmed generation into /run at boot
   leases               Publish DHCP lease names and route delegated prefixes

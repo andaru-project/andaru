@@ -4,6 +4,8 @@ package reset
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 )
@@ -39,5 +41,24 @@ func TestCheckIdleFencesUpdateUnitsAndApplyIdleFencesRealizers(t *testing.T) {
 	}
 	if len(seen) != 2 || !slices.Contains(seen[0], "andaru-leases.service") || !slices.Contains(seen[0], "andaru-prefixes.service") {
 		t.Fatalf("CheckApplyIdle must query realize/leases/prefixes, got %v", seen)
+	}
+}
+
+// An apply's reason is a message now and was plain English before: either reads as a finished apply.
+func TestIdleApplicationsReadsEitherReason(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("reads only root-owned state files")
+	}
+	for _, reason := range []string{`"requested"`, `{"message":"The apply was rolled back on request.","key":"generation.requested"}`} {
+		dir := filepath.Join(t.TempDir(), "generations", "1")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte(`{"state":"rolled_back","previous":null,"reason":`+reason+`}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := CheckPendingApply(filepath.Dir(filepath.Dir(dir))); err != nil {
+			t.Fatalf("%s: %v", reason, err)
+		}
 	}
 }

@@ -1,7 +1,7 @@
 import { Alert, Badge, Button, Code, Group, List, Loader, Paper, Radio, ScrollArea, Stack, Table, Text, Title } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiClient, ApiError, reportError } from '../api';
-import { t } from '../i18n';
+import { engineText, t } from '../i18n';
 import { clock, describe, differences, fieldChanges, liveApply, newer, referenceNames, resolveReferences, stateLabels, useCountdown, type ChangeState } from '../changes';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Finding, Session, VersionInfo } from '../types';
@@ -140,6 +140,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   const errors = changes?.preview.findings.filter((finding) => finding.severity === 'error') ?? [];
   const warnings = changes?.preview.findings.filter((finding) => finding.severity === 'warning') ?? [];
   const inFlight = latest?.state === 'awaiting_confirmation' || latest?.state === 'activating';
+  const latestReason = latest?.reason ? engineText(latest.reason) : '';
   const deadline = latest?.deadline ? clock(latest.deadline, timeZone) : t('changes.itsDeadline');
 
   return (
@@ -166,8 +167,8 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
           </Stack>
         </Alert>
       )}
-      {latest?.state === 'activating' && <Alert color="blue" role="status" title={t('changes.state.activating')}>{t('changes.activating', { version: latest.savedVersion })}{latest.reason && ` ${latest.reason}`}</Alert>}
-      {(latest?.state === 'failed' || latest?.state === 'rolled_back') && <Alert color="red" role="status" title={latest.state === 'failed' ? t('pending.failed') : t('pending.rolledBack')}>{t('changes.applyOf', { id: latest.id, version: latest.savedVersion })}{latest.reason && ` ${latest.reason}`}</Alert>}
+      {latest?.state === 'activating' && <Alert color="blue" role="status" title={t('changes.state.activating')}>{t('changes.activating', { version: latest.savedVersion })}{latestReason && ` ${latestReason}`}</Alert>}
+      {(latest?.state === 'failed' || latest?.state === 'rolled_back') && <Alert color="red" role="status" title={latest.state === 'failed' ? t('pending.failed') : t('pending.rolledBack')}>{t('changes.applyOf', { id: latest.id, version: latest.savedVersion })}{latestReason && ` ${latestReason}`}</Alert>}
       {latest?.state === 'confirmed' && latest.id === live?.id && !state.applies.unapplied && <Alert color="green" role="status" title={t('changes.state.confirmed')}>{t('changes.confirmedText', { id: latest.id, version: latest.savedVersion })}</Alert>}
 
       <Paper withBorder p="md">
@@ -227,7 +228,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
         <Title order={3} size="h4" mb="sm">{t('changes.history.title')}</Title>
         {state.applies.items.length === 0 ? <Text>{t('changes.history.none')}</Text> : (
           <ScrollArea><Table className="data-table" striped aria-label={t('changes.history.label')}><Table.Thead><Table.Tr><Table.Th>{t('changes.history.apply')}</Table.Th><Table.Th>{t('changes.history.state')}</Table.Th><Table.Th>{t('changes.history.savedVersion')}</Table.Th><Table.Th>{t('changes.history.time')}</Table.Th><Table.Th>{t('changes.history.reason')}</Table.Th></Table.Tr></Table.Thead><Table.Tbody>
-            {state.applies.items.slice(0, 20).map((item) => <Table.Tr key={item.id}><Table.Td data-label={t('changes.history.apply')} className="tabular">{item.id}</Table.Td><Table.Td data-label={t('changes.history.state')}>{stateLabels[item.state]}</Table.Td><Table.Td data-label={t('changes.history.savedVersion')} className="tabular">{item.savedVersion}</Table.Td><Table.Td data-label={t('changes.history.time')} className="tabular">{formatTimestamp(item.createdAt, timeZone)}</Table.Td><Table.Td data-label={t('changes.history.reason')}>{item.reason || '—'}</Table.Td></Table.Tr>)}
+            {state.applies.items.slice(0, 20).map((item) => <Table.Tr key={item.id}><Table.Td data-label={t('changes.history.apply')} className="tabular">{item.id}</Table.Td><Table.Td data-label={t('changes.history.state')}>{stateLabels[item.state]}</Table.Td><Table.Td data-label={t('changes.history.savedVersion')} className="tabular">{item.savedVersion}</Table.Td><Table.Td data-label={t('changes.history.time')} className="tabular">{formatTimestamp(item.createdAt, timeZone)}</Table.Td><Table.Td data-label={t('changes.history.reason')}>{(item.reason && engineText(item.reason)) || '—'}</Table.Td></Table.Tr>)}
           </Table.Tbody></Table></ScrollArea>
         )}
       </Paper>

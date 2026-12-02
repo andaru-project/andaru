@@ -21,6 +21,7 @@ import (
 	"github.com/andaru-project/andaru/internal/addonscript"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 // ErrWrongState means the pointers do not name this generation for this verb; nothing was done.
@@ -664,8 +665,32 @@ func asksIPv4(data []byte) bool {
 	return false
 }
 
-// unmet says why the host does not yet run the generation; "" means it does.
-func (o observation) unmet(set []placed, names []string, route bool) string {
+// Why an activation failed. A verification reason is shown once the wait for the network is over.
+const (
+	activateFailed          msg.Key = "generation.activateFailed"
+	nothingToRestore        msg.Key = "generation.nothingToRestore"
+	verifyNotObserved       msg.Key = "generation.verify.notObserved"
+	verifyObserveFailed     msg.Key = "generation.verify.observeFailed"
+	verifyUnbound           msg.Key = "generation.verify.unbound"
+	verifyLinkState         msg.Key = "generation.verify.linkState"
+	verifyAddressMissing    msg.Key = "generation.verify.addressMissing"
+	verifyDNS               msg.Key = "generation.verify.dns"
+	verifyLostIPv4          msg.Key = "generation.verify.lostIPv4"
+	verifyRouteGone         msg.Key = "generation.verify.routeGone"
+	verifyRouteGoneSessions msg.Key = "generation.verify.routeGoneSessions"
+)
+
+// addrList is addresses as text: a, b.
+func addrList(as []netip.Addr) string {
+	out := make([]string, len(as))
+	for i, a := range as {
+		out[i] = a.String()
+	}
+	return strings.Join(out, ", ")
+}
+
+// unmet says why the host does not yet run the generation; nil means it does.
+func (o observation) unmet(set []placed, names []string, route bool) *msg.Error {
 	for _, f := range set {
 		// The catch-all binds only links no generation names, and there may be none. A PPPoE interface exists only while its session is up; connected decides whether it had to be.
 		// An OpenVPN interface exists once openvpn makes it, a client's only once connected.
@@ -674,11 +699,11 @@ func (o observation) unmet(set []placed, names []string, route bool) string {
 		}
 		i := slices.IndexFunc(o.managed, func(m host.Managed) bool { return m.NetworkFile == f.path })
 		if i < 0 {
-			return f.path + " is not bound to any interface"
+			return msg.New(verifyUnbound).With(map[string]any{"file": f.path})
 		}
 		m := o.managed[i]
 		if m.State != "configured" {
-			return m.Name + " is " + m.State
+			return msg.New(verifyLinkState).With(map[string]any{"interface": m.Name, "state": m.State})
 		}
 		l, _ := o.link(m.Name)
 		// The path alone cannot tell a rewritten file from the old one; its static addresses can.
@@ -691,31 +716,33 @@ func (o observation) unmet(set []placed, names []string, route bool) string {
 			if !slices.ContainsFunc(l.Addresses, func(a host.AddressStatus) bool {
 				return a.Address == want.Addr().String() && a.PrefixLength == want.Bits()
 			}) {
-				return m.Name + " does not have " + value
+				return msg.New(verifyAddressMissing).With(map[string]any{"interface": m.Name, "address": value})
 			}
 		}
 		// Exactly the declared servers, in order: leftover offered ones mean the change did not take effect.
 		if want := DeclaredDNS(f.data); o.dns != nil && len(want) > 0 && !slices.Equal(o.dns[m.Name], want) {
-			return fmt.Sprintf("%s resolves through %v, not the declared %v", m.Name, o.dns[m.Name], want)
+			return msg.New(verifyDNS).With(map[string]any{"interface": m.Name, "servers": addrList(o.dns[m.Name]), "declared": addrList(want)})
 		}
 	}
 	for _, name := range names {
 		if l, ok := o.link(name); !ok || !globalIPv4(l) {
-			return name + " lost its IPv4 address"
+			return msg.New(verifyLostIPv4).With(map[string]any{"interface": name})
 		}
 	}
 	if route && o.route == "" {
-		why := "the IPv4 default route is gone"
+		// The PPPoE sessions that are down say why.
+		var down []string
 		for _, name := range pppSessions(set) {
-			if l, ok := o.link(name); !ok {
-				why += "; PPPoE session " + name + " is not up"
-			} else if !globalIPv4(l) {
-				why += "; PPPoE session " + name + " has no IPv4 address"
+			if l, ok := o.link(name); !ok || !globalIPv4(l) {
+				down = append(down, name)
 			}
 		}
-		return why
+		if len(down) > 0 {
+			return msg.New(verifyRouteGoneSessions).With(map[string]any{"sessions": strings.Join(down, ", ")})
+		}
+		return msg.New(verifyRouteGone)
 	}
-	return ""
+	return nil
 }
 
 // Activate makes a stored generation live and leaves it awaiting confirmation,
@@ -802,16 +829,16 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 
 	r.noteOffloadDefaults(ctx)
 	// The filter goes in before anything forwards or listens on the new files; the reason is why it did not.
-	var reason string
+	var reason *msg.Error
 	if err := r.toward(ctx, &g, func() error {
-		if why := r.swapAndVerify(ctx, previous, next, names, route); why != "" {
-			return errors.New(why)
+		if why := r.swapAndVerify(ctx, previous, next, names, route); why != nil {
+			return why
 		}
 		return nil
-	}); err != nil {
-		reason = err.Error()
+	}); err != nil && !errors.As(err, &reason) {
+		reason = msg.Wrap(activateFailed, err)
 	}
-	if reason == "" {
+	if reason == nil {
 		deadline := r.Now().Add(time.Duration(g.ConfirmTimeoutSeconds) * time.Second)
 		if err := r.writeState("activate:state-awaiting", id, State{State: Awaiting, Previous: p.Live, Deadline: &deadline}); err != nil {
 			return err
@@ -856,7 +883,7 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 }
 
 // failed records an activation that was undone.
-func (r Realizer) failed(id int, p Pointers, reason string) error {
+func (r Realizer) failed(id int, p Pointers, reason *msg.Error) error {
 	live := p.Live
 	p.Pending = nil
 	if err := r.writePointers("activate:pointers-failed", p); err != nil {
@@ -898,30 +925,30 @@ func DeclaredDNS(data []byte) []netip.Addr {
 	return servers
 }
 
-func (r Realizer) swapAndVerify(ctx context.Context, previous, next []placed, names []string, route bool) string {
+func (r Realizer) swapAndVerify(ctx context.Context, previous, next []placed, names []string, route bool) *msg.Error {
 	recreateWG := r.changedWireGuard(previous, next)
 	if err := r.place(previous, next); err != nil {
-		return err.Error()
+		return msg.Wrap(activateFailed, err)
 	}
 	if err := r.settle(ctx, previous, next, recreateWG); err != nil {
-		return err.Error()
+		return msg.Wrap(activateFailed, err)
 	}
 	// networkd hands DNS servers to systemd-resolved only; where resolved does not manage resolv.conf there is nothing to check.
 	withDNS := host.ResolvedInCharge(r.Root) && slices.ContainsFunc(next, func(f placed) bool { return len(DeclaredDNS(f.data)) > 0 })
 	verify, cancel := context.WithTimeout(ctx, r.VerifyWait)
 	defer cancel()
-	reason := "networkd was not observed"
+	reason := msg.New(verifyNotObserved)
 	for {
 		if o, err := r.observe(verify, withDNS); err != nil {
-			reason = err.Error()
-		} else if reason = o.unmet(next, names, route); reason == "" {
+			reason = msg.Wrap(verifyObserveFailed, err)
+		} else if reason = o.unmet(next, names, route); reason == nil {
 			// Pass the outer activate ctx so slow networkd convergence does not starve add-on readiness;
 			// verifyAddons applies its own bounded timeout within ctx.
 			return r.verifyAddons(ctx, next)
 		}
 		select {
 		case <-verify.Done():
-			return "not verified in time: " + reason
+			return reason
 		case <-time.After(r.Poll):
 		}
 	}
@@ -930,6 +957,9 @@ func (r Realizer) swapAndVerify(ctx context.Context, previous, next []placed, na
 // Rollback restores what ran before a pending generation. It acts only while
 // the pointers name that generation, so a timer firing late does nothing.
 func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result error) {
+	if rollbackReasons[reason] == nil {
+		return fmt.Errorf("roll back %d: unknown reason %q", id, reason)
+	}
 	unlock, err := r.lock()
 	if err != nil {
 		return err
@@ -985,7 +1015,7 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 		if e := r.writePointers("rollback:pointers", p); e != nil {
 			return e
 		}
-		if e := r.writeState("rollback:state", id, State{State: Failed, Previous: g.Previous, Reason: reason + ": nothing to restore: " + err.Error()}); e != nil {
+		if e := r.writeState("rollback:state", id, State{State: Failed, Previous: g.Previous, Reason: msg.Wrap(nothingToRestore, err)}); e != nil {
 			return e
 		}
 		return fmt.Errorf("roll back %d: nothing to restore: %w", id, err)
@@ -1024,9 +1054,6 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 	if err != nil {
 		return fmt.Errorf("roll back %d: %w", id, err)
 	}
-	if what != "" {
-		reason += " (restored " + what + ")"
-	}
 	targetDigest, err := generationAuthorizationDigest(dir, p, live)
 	if err != nil {
 		return err
@@ -1039,7 +1066,7 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 		restoreErr := advanceAuthorization(authorization, currentDigest)
 		return errors.Join(err, restoreErr)
 	}
-	return r.writeState("rollback:state", id, State{State: RolledBack, Previous: g.Previous, Reason: reason})
+	return r.writeState("rollback:state", id, State{State: RolledBack, Previous: g.Previous, Reason: rollbackReasons[reason][what]})
 }
 
 // fallback picks what to restore: the previous generation, else last-known-good, else the bare set.

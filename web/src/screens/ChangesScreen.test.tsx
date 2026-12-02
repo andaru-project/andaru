@@ -201,12 +201,12 @@ it('confirms an apply awaiting confirmation and reports the server answer', asyn
 });
 
 it('rolls back an apply awaiting confirmation', async () => {
-  const fetchMock = routes({ '/api/v1/applies': awaitingApplies, 'POST /api/v1/applies/2/rollback': apply({ id: '2', savedVersion: '5', state: 'rolled_back', reason: 'Rolled back by admin.' }) });
+  const fetchMock = routes({ '/api/v1/applies': awaitingApplies, 'POST /api/v1/applies/2/rollback': apply({ id: '2', savedVersion: '5', state: 'rolled_back', reason: { message: 'fallback', key: 'generation.requested' } }) });
   show(awaiting);
 
   await userEvent.click(screen.getByRole('button', { name: 'Roll back' }));
   expect(fetchMock).toHaveBeenCalledWith('/api/v1/applies/2/rollback', expect.objectContaining({ method: 'POST' }));
-  expect(await screen.findByText('Apply 2: Rolled back. Rolled back by admin.')).toBeInTheDocument();
+  expect(await screen.findByText('Apply 2: Rolled back. The apply was rolled back on request.')).toBeInTheDocument();
 });
 
 it('says the state is unknown when the connection is lost while awaiting confirmation, and still offers the actions', async () => {
@@ -317,4 +317,13 @@ it('treats immediate-effect saves (unapplied: false) as already live and skips p
   expect(await screen.findByText('Nothing to apply: every saved change is live.')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Apply saved version/ })).not.toBeInTheDocument();
   expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/v1/preview/network'))).toBe(false);
+});
+
+it('shows nothing for a reason whose text is empty', async () => {
+  routes();
+  const empty = { message: '', key: 'common.detail', params: { detail: '' } };
+  show({ applies: { ...live, items: [apply({ id: '2', savedVersion: '3', state: 'failed', reason: empty }), apply({})] }, head: '5' });
+  expect(screen.getByRole('status', { name: 'The last apply failed' }).textContent).toMatch(/Apply 2 of saved version 3\.$/);
+  const history = screen.getByRole('table', { name: 'Apply history' });
+  expect(within(history).getAllByRole('row')[1]).toHaveTextContent('—');
 });

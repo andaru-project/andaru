@@ -204,7 +204,7 @@ func TestRollbackOfFirstApply(t *testing.T) {
 			t.Fatal(err)
 		}
 		b.net.argv = nil
-		if err := b.r.Rollback(t.Context(), id, "operator"); err != nil {
+		if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
 			t.Fatal(err)
 		}
 		b.wantBare(setUp)
@@ -244,7 +244,7 @@ func TestRollbackToUnfilteredGenerationKeepsNoTable(t *testing.T) {
 	if err := b.r.Activate(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.r.Rollback(context.Background(), id, "operator"); err != nil {
+	if err := b.r.Rollback(context.Background(), id, "requested"); err != nil {
 		t.Fatal(err)
 	}
 	if b.net.table != "" {

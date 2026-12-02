@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
 )
 
@@ -36,8 +37,9 @@ func newNoticeBench(t *testing.T) *noticeBench {
 	return b
 }
 
-// generation writes generation id in state with reason, and the confirmed pointer.
-func (b *noticeBench) generation(t *testing.T, id int, state, reason string, confirmed string) {
+// generation writes generation id in state with reason, a message or the plain English of before messages had keys,
+// and the confirmed pointer.
+func (b *noticeBench) generation(t *testing.T, id int, state string, reason any, confirmed string) {
 	t.Helper()
 	own := filepath.Join(generation.Dir(b.dir), fmt.Sprint(id))
 	if err := os.MkdirAll(own, 0o700); err != nil {
@@ -50,7 +52,11 @@ func (b *noticeBench) generation(t *testing.T, id int, state, reason string, con
 	}
 	write(filepath.Join(own, "manifest.json"), fmt.Sprintf(`{"id":%d,"files":[]}`, id))
 	if state != "" {
-		body, err := json.Marshal(generation.State{State: state, Reason: reason})
+		record := map[string]any{"state": state, "previous": nil}
+		if reason != "" {
+			record["reason"] = reason
+		}
+		body, err := json.Marshal(record)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -96,10 +102,11 @@ func TestNoticesApplies(t *testing.T) {
 	}
 	// Each later apply stands for the ones before it.
 	for _, step := range []struct {
-		id            int
-		state, reason string
-		want          string
-	}{{4, generation.RolledBack, "deadline", notify.Critical}, {5, generation.RolledBack, "requested", notify.Warning}, {6, generation.Awaiting, "", ""}} {
+		id     int
+		state  string
+		reason any
+		want   string
+	}{{4, generation.RolledBack, msg.New(generation.ReasonDeadline), notify.Critical}, {5, generation.RolledBack, "requested", notify.Warning}, {6, generation.Awaiting, "", ""}} {
 		b.generation(t, step.id, step.state, step.reason, "1")
 		if step.state == generation.Awaiting {
 			b.pending(t, step.id)
@@ -206,7 +213,7 @@ func TestNoticesUPnPWait(t *testing.T) {
 	b := newNoticeBench(t)
 	b.clock = time.Unix(1000, 0)
 	b.run(true)
-	b.upnp = "ens19 has 192.0.2.5/24, expected 192.0.2.1/24"
+	b.upnp = "ens19 has 192.0.2.5/24, expected 192.0.2.1/24."
 	// An apply leaves networkd a moment: a wait is raised only once it lasts.
 	if said := b.run(false); len(said) != 0 {
 		t.Fatalf("raised at once: %v", said)

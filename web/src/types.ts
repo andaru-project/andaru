@@ -99,7 +99,8 @@ export interface Apply {
   state: 'activating' | 'awaiting_confirmation' | 'confirmed' | 'rolled_back' | 'failed';
   previous: string | null;
   deadline?: string;
-  reason: string;
+  /** Why the apply failed or was rolled back. */
+  reason?: EngineMessage;
   createdAt: string;
   confirmTimeoutSeconds: number;
   files: Array<{ path: string; mode: string }>;
@@ -393,8 +394,8 @@ export interface UpnpMapping {
 export interface UpnpStatus {
   serviceActive: boolean;
   mappings: UpnpMapping[];
-  /** What keeps a stopped miniupnpd from starting: a listen interface without its addresses. */
-  waiting?: string;
+  /** What keeps a stopped miniupnpd from starting: each listen interface without its addresses. */
+  waiting?: EngineMessage[];
 }
 
 export type DdnsProvider = 'custom' | 'rfc2136' | 'duckdns' | 'cloudflare' | 'hetzner' | 'digitalocean' | 'porkbun';

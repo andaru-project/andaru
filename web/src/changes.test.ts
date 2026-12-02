@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { differences, fieldChanges, objectAt, referenceNames, resolveReferences } from './changes';
+import { describe as describeApply, differences, fieldChanges, objectAt, referenceNames, resolveReferences } from './changes';
+import { apply } from './test/fixtures';
 
 const rule = (id: string, name: string) => ({ id, name, enabled: true, action: 'accept' });
 
@@ -80,5 +81,13 @@ describe('referenceNames and resolveReferences', () => {
     )).toEqual({
       id: 'vip_2', name: 'Host v6', kind: 'proxyNdp', segment: 'WAN', hostSegment: 'LAN', address: '2001:db8:1::50',
     });
+  });
+});
+
+describe('describe', () => {
+  it('adds a reason only when its text is not empty', () => {
+    const empty = apply({ id: '2', state: 'failed', reason: { message: '', key: 'common.detail', params: { detail: '' } } });
+    expect(describeApply(empty)).toBe('Apply 2: Failed.');
+    expect(describeApply({ ...empty, reason: { message: 'fallback', key: 'generation.requested' } })).toBe('Apply 2: Failed. The apply was rolled back on request.');
   });
 });

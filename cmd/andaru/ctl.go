@@ -20,6 +20,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/config"
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 type ctlRequest struct {
@@ -36,7 +37,7 @@ type applyReply struct {
 	ID       string
 	State    string
 	Deadline string
-	Reason   string
+	Reason   *msg.Error
 	Files    []json.RawMessage
 }
 
@@ -509,8 +510,8 @@ func runCtl(ctx context.Context, socket string, args []string, stdin io.Reader, 
 	case spec.apply == "apply":
 		fmt.Fprintf(stderr, "apply failed: %s\n", reply.Reason)
 		return 1
-	case reply.Reason != "" && spec.apply == "confirm":
-		fmt.Fprintln(stderr, reply.Reason)
+	case reply.Reason != nil && spec.apply == "confirm":
+		fmt.Fprintln(stderr, reply.Reason.Error())
 	}
 	return 0
 }

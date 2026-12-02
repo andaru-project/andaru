@@ -22,6 +22,7 @@ import (
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/identity"
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 const uplinkDeclaration = `{"schemaVersion":4,"links":[{"id":"lnk_00000001-0000-4000-8000-000000000001","name":"wan0","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"52:54:00:aa:bb:01"}],
@@ -237,7 +238,7 @@ type applyReply struct {
 	State                 string     `json:"state"`
 	Previous              *string    `json:"previous"`
 	Deadline              *time.Time `json:"deadline"`
-	Reason                string     `json:"reason"`
+	Reason                *msg.Error `json:"reason"`
 	ConfirmTimeoutSeconds int        `json:"confirmTimeoutSeconds"`
 	Files                 []struct {
 		Path, Mode string
@@ -445,7 +446,7 @@ func TestApplyWhenRealizeCannotRun(t *testing.T) {
 	if !slices.Equal(b.calls, []string{"arm 1 180"}) {
 		t.Fatalf("calls = %q; nothing may change without a timer", b.calls)
 	}
-	if got := b.decode(b.call(http.MethodGet, "/api/v1/applies/1", ""), 200); got.State != generation.Failed || got.Reason != "never started" {
+	if got := b.decode(b.call(http.MethodGet, "/api/v1/applies/1", ""), 200); got.State != generation.Failed || (got.Reason == nil || got.Reason.Key != generation.ReasonNeverStarted) {
 		t.Fatalf("apply = %+v", got)
 	}
 
@@ -468,7 +469,7 @@ func TestApplyFailedActivationDisarms(t *testing.T) {
 	// The gates read the host before the change; only afterwards does networkd fail to bind.
 	b.beforeVerb = func() { b.unbound = true }
 	got := b.apply(applyBody)
-	if got.State != generation.Failed || got.Reason == "" || got.Deadline != nil {
+	if got.State != generation.Failed || got.Reason == nil || got.Deadline != nil {
 		t.Fatalf("apply = %+v", got)
 	}
 	if !slices.Equal(b.calls, []string{"arm 1 180", "activate 1", "disarm 1"}) {
@@ -511,7 +512,7 @@ func TestConfirmAndLateTimer(t *testing.T) {
 	b := newApplyBench(t)
 	b.apply(applyBody)
 	got := b.decode(b.call(http.MethodPost, "/api/v1/applies/1/confirmation", ""), 200)
-	if got.State != generation.Confirmed || got.Reason != "" {
+	if got.State != generation.Confirmed || got.Reason != nil {
 		t.Fatalf("apply = %+v", got)
 	}
 	if !slices.Equal(b.calls[2:], []string{"confirm 1", "disarm 1"}) {
@@ -538,7 +539,7 @@ func TestEarlyRollback(t *testing.T) {
 	b := newApplyBench(t)
 	b.apply(applyBody)
 	got := b.decode(b.call(http.MethodPost, "/api/v1/applies/1/rollback", ""), 200)
-	if got.State != generation.RolledBack || got.Reason != "requested" {
+	if got.State != generation.RolledBack || (got.Reason == nil || got.Reason.Key != generation.ReasonRequested) {
 		t.Fatalf("apply = %+v", got)
 	}
 	if !slices.Equal(b.calls[2:], []string{"rollback 1 requested", "disarm 1"}) {

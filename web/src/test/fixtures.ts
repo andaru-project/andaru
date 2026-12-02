@@ -6,7 +6,7 @@ export const session = (capabilities: string[]): Session => ({
 });
 
 export const apply = (fields: Partial<Apply>): Apply => ({
-  id: '1', savedVersion: '3', state: 'confirmed', previous: null, reason: '', createdAt: '2026-11-21T10:00:00Z', confirmTimeoutSeconds: 120, files: [], ...fields,
+  id: '1', savedVersion: '3', state: 'confirmed', previous: null, createdAt: '2026-11-21T10:00:00Z', confirmTimeoutSeconds: 120, files: [], ...fields,
 });
 
 export const pointers = { confirmed: null, lastKnownGood: null, pending: null, live: null };

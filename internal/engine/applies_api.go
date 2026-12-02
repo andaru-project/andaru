@@ -118,7 +118,7 @@ type applyView struct {
 	State                 string      `json:"state"`
 	Previous              *string     `json:"previous"`
 	Deadline              *time.Time  `json:"deadline,omitempty"`
-	Reason                string      `json:"reason"`
+	Reason                *msg.Error  `json:"reason,omitempty"`
 	CreatedAt             time.Time   `json:"createdAt"`
 	ConfirmTimeoutSeconds int         `json:"confirmTimeoutSeconds"`
 	Files                 []applyFile `json:"files"`
@@ -538,7 +538,7 @@ func (h *appliesHandler) create(w http.ResponseWriter, r *http.Request) {
 	}
 	h.stored(id)
 	g, err := generation.Read(h.dir, id)
-	if err != nil || (g.State.State == generation.Failed && g.Reason == "never started") {
+	if err != nil || (g.State.State == generation.Failed && g.ReasonIs(generation.ReasonNeverStarted)) {
 		// Whether the unit ran is unknown, so the timer stays armed: it does nothing when there is nothing to undo.
 		h.unavailable(w, r, "activate generation", errors.Join(runErr, err))
 		return

@@ -42,7 +42,7 @@ func TestConfirmMovesPointers(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.wantPointers(1, 0, 0, 1)
-	if g := b.read(id); g.State.State != Confirmed || g.Reason != "" {
+	if g := b.read(id); g.State.State != Confirmed || g.Reason != nil {
 		t.Fatalf("state = %+v", g.State)
 	}
 	// A later apply confirmed on top keeps the first as last-known-good.
@@ -206,7 +206,7 @@ func TestBootBeforeAnyConfirmation(t *testing.T) {
 	}
 	b.wantDisk(map[string]string{})
 	b.wantPointers(0, 0, 0, 0)
-	if g := b.read(id); g.State.State != RolledBack || g.Reason != "reboot" {
+	if g := b.read(id); g.State.State != RolledBack || !g.ReasonIs(ReasonReboot) {
 		t.Fatalf("state = %+v", g.State)
 	}
 }

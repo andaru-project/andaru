@@ -25,6 +25,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/addonscript"
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 const (
@@ -538,9 +539,9 @@ func (r Realizer) probeHealthURL(ctx context.Context, rawURL string, timeout tim
 
 // verifyAddons checks that every enabled add-on in next reaches active/healthy state within a bounded budget.
 // Skipped when safe mode or settings hold is active so recovery applies succeed while add-ons are held off.
-func (r Realizer) verifyAddons(ctx context.Context, next []placed) string {
+func (r Realizer) verifyAddons(ctx context.Context, next []placed) *msg.Error {
 	if ReadSafeMode(r.Root, r.StateDir).Active {
-		return ""
+		return nil
 	}
 	bySlug := map[string]addonHealthSpec{}
 	for _, f := range next {
@@ -549,7 +550,7 @@ func (r Realizer) verifyAddons(ctx context.Context, next []placed) string {
 		}
 	}
 	if len(bySlug) == 0 {
-		return ""
+		return nil
 	}
 	for _, f := range next {
 		if m := addonSocket.FindStringSubmatch(f.path); len(m) >= 2 {
@@ -585,7 +586,7 @@ func (r Realizer) verifyAddons(ctx context.Context, next []placed) string {
 		poll = 200 * time.Millisecond
 	}
 	slugs := slices.Sorted(maps.Keys(bySlug))
-	reasons := make([]string, len(slugs))
+	reasons := make([]*msg.Error, len(slugs))
 	var wg sync.WaitGroup
 	for i, slug := range slugs {
 		spec := bySlug[slug]
@@ -595,67 +596,87 @@ func (r Realizer) verifyAddons(ctx context.Context, next []placed) string {
 	}
 	wg.Wait()
 	for _, reason := range reasons {
-		if reason != "" {
+		if reason != nil {
 			return reason
 		}
 	}
-	return ""
+	return nil
 }
 
-func (r Realizer) waitAddonReady(ctx context.Context, spec addonHealthSpec, poll time.Duration) string {
+// Why an add-on failed its verification. A last reason is shown once the wait for it is over.
+const (
+	addonNotReady          msg.Key = "generation.addon.notReady"
+	addonStatusFailed      msg.Key = "generation.addon.statusFailed"
+	addonFailedToStart     msg.Key = "generation.addon.failedToStart"
+	addonHealthCheckFailed msg.Key = "generation.addon.healthCheckFailed"
+	addonHealthCheckStatus msg.Key = "generation.addon.healthCheckStatus"
+	addonInspectFailed     msg.Key = "generation.addon.inspectFailed"
+	addonUnhealthy         msg.Key = "generation.addon.unhealthy"
+	addonStarting          msg.Key = "generation.addon.unhealthyStarting"
+	addonHealthStatus      msg.Key = "generation.addon.healthStatus"
+	addonState             msg.Key = "generation.addon.state"
+	addonCannotListen      msg.Key = "generation.addon.cannotListen"
+	addonSocketFailed      msg.Key = "generation.addon.socketFailed"
+)
+
+func (r Realizer) waitAddonReady(ctx context.Context, spec addonHealthSpec, poll time.Duration) *msg.Error {
 	unit := addonUnitName(spec.slug)
 	startedAt := time.Now()
-	lastReason := "add-on " + spec.slug + " did not become ready"
+	addon := map[string]any{"addon": spec.slug}
+	with := func(k string, v any) map[string]any { return map[string]any{"addon": spec.slug, k: v} }
+	lastReason := msg.New(addonNotReady).With(addon)
 	// downSince is when its last good polls first found it down with one of its interfaces: a PPPoE session not up
 	// yet. A poll that could not ask (the deadline killed the query) changes nothing.
 	var downSince time.Time
 	for {
 		out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "-p", "ActiveState", "--value", unit)
 		if err != nil {
-			lastReason = fmt.Sprintf("add-on %s unit status failed: %v", spec.slug, err)
+			lastReason = msg.New(addonStatusFailed).With(with("detail", err.Error()))
 		} else {
 			state := strings.TrimSpace(string(out))
 			switch state {
 			case "failed":
-				return fmt.Sprintf("add-on %s failed to start", spec.slug)
+				return msg.New(addonFailedToStart).With(addon)
 			case "active":
 				downSince = time.Time{} // its interfaces are up: it must pass like any other
 				switch {
 				case spec.url != "":
 					code, herr := r.probeHealthURL(ctx, spec.url, spec.timeout)
 					if herr == nil && code == spec.expectedStatus {
-						return ""
+						return nil
 					}
 					if herr != nil {
-						lastReason = fmt.Sprintf("add-on %s health check failed: %v", spec.slug, herr)
+						lastReason = msg.New(addonHealthCheckFailed).With(with("detail", herr.Error()))
 					} else {
-						lastReason = fmt.Sprintf("add-on %s health check returned HTTP %d (want %d)", spec.slug, code, spec.expectedStatus)
+						lastReason = msg.New(addonHealthCheckStatus).With(map[string]any{"addon": spec.slug, "code": code, "want": spec.expectedStatus})
 					}
 				case spec.hasHealthCmd:
 					hout, herr := r.Run(ctx, "/usr/bin/podman", "inspect", "--format", "{{if .State.Health}}{{.State.Health.Status}}{{end}}", addonContainerName(spec.slug))
 					if herr != nil {
-						lastReason = fmt.Sprintf("add-on %s health inspection failed: %v", spec.slug, herr)
+						lastReason = msg.New(addonInspectFailed).With(with("detail", herr.Error()))
 					} else {
 						switch status := strings.TrimSpace(string(hout)); status {
 						case "healthy":
-							return ""
+							return nil
 						case "unhealthy":
 							if spec.startPeriod == 0 || time.Since(startedAt) >= spec.startPeriod {
-								return fmt.Sprintf("add-on %s reported unhealthy", spec.slug)
+								return msg.New(addonUnhealthy).With(addon)
 							}
-							lastReason = fmt.Sprintf("add-on %s health status is unhealthy (within start period)", spec.slug)
+							lastReason = msg.New(addonStarting).With(addon)
 						default:
-							lastReason = fmt.Sprintf("add-on %s health status is %q", spec.slug, status)
+							lastReason = msg.New(addonHealthStatus).With(with("status", status))
 						}
 					}
 				default:
-					return ""
+					return nil
 				}
 			default:
-				lastReason = fmt.Sprintf("add-on %s is %s", spec.slug, state)
+				lastReason = msg.New(addonState).With(with("state", state))
 				// A port the kernel would not bind (another add-on holds it) fails its socket unit; the service waits.
-				if failed := r.failedSocket(ctx, spec.sockets); failed != "" {
-					return fmt.Sprintf("add-on %s could not listen: %s", spec.slug, failed)
+				if socket, why := r.failedSocket(ctx, spec.sockets); why != "" {
+					return msg.New(addonCannotListen).With(with("detail", why))
+				} else if socket != "" {
+					return msg.New(addonSocketFailed).With(with("unit", socket))
 				}
 				// One of its interfaces may be down, as a PPPoE session may be: it starts when the interface comes up
 				// (the device's drop-in wants it). One still down when verification ends does not refuse the apply.
@@ -672,16 +693,16 @@ func (r Realizer) waitAddonReady(ctx context.Context, spec addonHealthSpec, poll
 				case downSince.IsZero():
 					downSince = time.Now()
 				case time.Since(downSince) >= addonInterfaceGrace:
-					return ""
+					return nil
 				}
 			}
 		}
 		select {
 		case <-ctx.Done():
 			if !downSince.IsZero() {
-				return ""
+				return nil
 			}
-			return "not verified in time: " + lastReason
+			return lastReason
 		case <-time.After(poll):
 		}
 	}
@@ -699,8 +720,8 @@ func addonSocketUnits(slug string, set []placed) []string {
 	return out
 }
 
-// failedSocket is what the journal says of the first of sockets that failed, or "" when none did.
-func (r Realizer) failedSocket(ctx context.Context, sockets []string) string {
+// failedSocket is the first of sockets that failed, "" when none did, and what the journal says of why.
+func (r Realizer) failedSocket(ctx context.Context, sockets []string) (unit, why string) {
 	for _, unit := range sockets {
 		out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "-p", "ActiveState", "--value", unit)
 		if err != nil || strings.TrimSpace(string(out)) != "failed" {
@@ -711,12 +732,12 @@ func (r Realizer) failedSocket(ctx context.Context, sockets []string) string {
 		for _, line := range slices.Backward(lines) {
 			// The newest: systemd says which address and why, e.g. "Failed to create listening socket (192.0.2.1:443): Address already in use".
 			if strings.Contains(line, "Failed to create listening socket") {
-				return strings.TrimSpace(line)
+				return unit, strings.TrimSpace(line)
 			}
 		}
-		return unit + " failed"
+		return unit, ""
 	}
-	return ""
+	return "", ""
 }
 
 // startLiveAddonsLocked starts enabled add-on units of the live generation after boot hold clears.

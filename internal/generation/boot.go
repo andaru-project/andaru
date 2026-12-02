@@ -13,6 +13,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/kept"
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 // Confirm makes a pending generation the one boot uses.
@@ -147,7 +148,7 @@ func (r Realizer) Boot(ctx context.Context) (result error) {
 			return e
 		}
 		if err == nil {
-			err = r.writeState("boot:state", id, State{State: RolledBack, Previous: g.Previous, Reason: "reboot"})
+			err = r.writeState("boot:state", id, State{State: RolledBack, Previous: g.Previous, Reason: msg.New(ReasonReboot)})
 		}
 		if err != nil {
 			slog.Error("record the unconfirmed generation as rolled back", "generation", id, "error", err)

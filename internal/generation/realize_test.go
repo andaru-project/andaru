@@ -567,7 +567,7 @@ func TestActivateFailsVerificationAndRestores(t *testing.T) {
 				return
 			}
 			b.wantPointers(1, 0, 0, 1)
-			if g := b.read(id); g.State.State != Failed || g.Reason == "" {
+			if g := b.read(id); g.State.State != Failed || g.Reason == nil {
 				t.Fatalf("state = %+v", g.State)
 			}
 		})
@@ -618,7 +618,7 @@ func TestRollbackRestoresPreviousAndDeletesDevices(t *testing.T) {
 	}
 	b.wantDisk(one)
 	b.wantPointers(1, 0, 0, 1)
-	if g := b.read(id); g.State.State != RolledBack || g.Reason != "deadline" {
+	if g := b.read(id); g.State.State != RolledBack || !g.ReasonIs(ReasonDeadline) {
 		t.Fatalf("state = %+v", g.State)
 	}
 	if b.net.ran("networkctl delete vl0") != 1 || b.net.ran("networkctl delete eth0") != 0 {
@@ -695,7 +695,7 @@ func TestRollbackFallsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.wantDisk(map[string]string{"50-andaru-eth0.network": uplinkStatic})
-	if g := b.read(id); g.State.State != RolledBack || !strings.HasSuffix(g.Reason, "(restored last-known-good)") {
+	if g := b.read(id); g.State.State != RolledBack || !g.ReasonIs(ReasonDeadlineLastKnownGood) {
 		t.Fatalf("state = %+v", g.State)
 	}
 	if p := b.pointers(); deref(p.Live) != lkg || p.Pending != nil {

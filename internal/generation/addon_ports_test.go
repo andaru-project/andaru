@@ -196,7 +196,7 @@ func TestVerifyAddonInterfaceBackUp(t *testing.T) {
 			return []byte("active\n"), nil
 		},
 	}
-	if reason := r.verifyAddons(t.Context(), next); reason == "" {
+	if reason := r.verifyAddons(t.Context(), next); reason == nil {
 		t.Fatal("an unhealthy add-on passed because its interface had been down")
 	}
 }
@@ -225,7 +225,7 @@ func TestVerifyAddonWaitingForItsInterface(t *testing.T) {
 				return []byte("inactive\n"), nil
 			},
 		}
-		if reason := r.verifyAddons(t.Context(), next); (reason == "") != tc.want {
+		if reason := r.verifyAddons(t.Context(), next); (reason == nil) != tc.want {
 			t.Errorf("device %s: reason %q", tc.device, reason)
 		}
 	}
@@ -254,7 +254,7 @@ func TestVerifyAddonReportsTheSocketThatCouldNotBind(t *testing.T) {
 	}
 	start := time.Now()
 	reason := r.verifyAddons(t.Context(), next)
-	if !strings.Contains(reason, "andaru-addon-proxy.socket: Failed to create listening socket (192.168.1.1:443): Address already in use") || time.Since(start) > 2*time.Second {
+	if reason == nil || !strings.Contains(reason.Error(), "andaru-addon-proxy.socket: Failed to create listening socket (192.168.1.1:443): Address already in use") || time.Since(start) > 2*time.Second {
 		t.Fatalf("reason %q after %s", reason, time.Since(start))
 	}
 }
