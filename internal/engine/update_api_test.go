@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/update"
 )
 
@@ -239,7 +241,7 @@ func TestUpdateAPIRebootCooldownAndBusyError(t *testing.T) {
 	}
 
 	// Lock refusal (update.ErrLocked) inside the reboot unit clears busyOp and maps to 409 UPDATE_IN_PROGRESS.
-	nextErr = errors.New("/usr/bin/systemd-run: exit status 1: " + update.ErrLocked.Error())
+	nextErr = fmt.Errorf("%w: /usr/bin/systemd-run: exit status %d", update.ErrLocked, update.ExitLocked)
 	rec := httptest.NewRecorder()
 	uapi.ServeHTTP(rec, rootRequest(http.MethodPost, "/api/v1/system/update/reboot"))
 	if rec.Code != http.StatusConflict {
@@ -317,7 +319,7 @@ func TestUpdateAPIClearsStaleStageErrorAfterNewerCheck(t *testing.T) {
 		stateDir:  dir,
 		runner:    stubUpdateRunner{},
 		now:       func() time.Time { return errTime },
-		lastErr:   "registry timeout",
+		lastErr:   msg.Wrap(updateFailed, errors.New("registry timeout")),
 		lastErrAt: errTime,
 	}
 
@@ -330,7 +332,7 @@ func TestUpdateAPIClearsStaleStageErrorAfterNewerCheck(t *testing.T) {
 	uapi.ServeHTTP(rec, rootRequest(http.MethodGet, "/api/v1/system/update"))
 	var st update.Status
 	_ = json.Unmarshal(rec.Body.Bytes(), &st)
-	if st.State != update.StateError || st.Error != "registry timeout" {
+	if st.State != update.StateError || st.Error == nil || st.Error.Key != updateFailed || st.Error.Params["detail"] != "registry timeout" {
 		t.Fatalf("expected stage error with older check, got %+v", st)
 	}
 
@@ -343,7 +345,7 @@ func TestUpdateAPIClearsStaleStageErrorAfterNewerCheck(t *testing.T) {
 	uapi.ServeHTTP(rec, rootRequest(http.MethodGet, "/api/v1/system/update"))
 	st = update.Status{}
 	_ = json.Unmarshal(rec.Body.Bytes(), &st)
-	if st.State != update.StateAvailable || st.Error != "" {
+	if st.State != update.StateAvailable || st.Error != nil {
 		t.Fatalf("expected stale stage error cleared by newer check, got %+v", st)
 	}
 }
@@ -467,5 +469,15 @@ func TestUpdateAPIStageProgressLifecycle(t *testing.T) {
 	}
 	if p, err := update.ReadProgress(dir); err != nil || p != nil {
 		t.Fatalf("expected progress.json removed on disk after completion, got p=%+v err=%v", p, err)
+	}
+}
+
+// A refusal crosses systemd-run as the verb's exit status and is answered with 409; another failure with 502.
+func TestUpdateRunnerRefusal(t *testing.T) {
+	for code, want := range map[int]string{update.ExitLocked: "UPDATE_IN_PROGRESS", update.ExitBusy: "SYSTEM_BUSY", 1: "UPDATE_FAILED"} {
+		err := runUpdateCommand(t.Context(), "/bin/sh", "-c", fmt.Sprintf("echo refused; exit %d", code))
+		if status, got, _ := runnerError(err); got != want || (status == http.StatusConflict) != (code != 1) {
+			t.Errorf("exit %d: %d %s (%v), want %s", code, status, got, err, want)
+		}
 	}
 }

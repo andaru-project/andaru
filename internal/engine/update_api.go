@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -42,16 +43,24 @@ type systemdUpdateRunner struct {
 }
 
 func newSystemdUpdateRunner(stateDir string) updateRunner {
-	return systemdUpdateRunner{
-		stateDir: stateDir,
-		exec: func(ctx context.Context, name string, args ...string) error {
-			out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
-			if err != nil {
-				return fmt.Errorf("%s: %w: %s", name, err, strings.TrimSpace(string(out)))
-			}
-			return nil
-		},
+	return systemdUpdateRunner{stateDir: stateDir, exec: runUpdateCommand}
+}
+
+// runUpdateCommand runs systemd-run --wait, which exits with the verb's status: one naming a refusal is that error,
+// which the engine answers with 409.
+func runUpdateCommand(ctx context.Context, name string, args ...string) error {
+	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
+	if err == nil {
+		return nil
 	}
+	err = fmt.Errorf("%s: %w: %s", name, err, strings.TrimSpace(string(out)))
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		if refused := update.ExitError(exit.ExitCode()); refused != nil {
+			return fmt.Errorf("%w: %w", refused, err)
+		}
+	}
+	return err
 }
 
 // RunVerb starts a transient systemd unit named andaru-update-run-<suffix> so it never clashes
@@ -81,7 +90,7 @@ type updateAPI struct {
 	stageStartedAt time.Time
 	lastProgress   *update.Progress
 	rebootingUntil time.Time
-	lastErr        string
+	lastErr        *msg.Error
 	lastErrAt      time.Time
 }
 
@@ -147,7 +156,7 @@ func reconcileBootedStatus(st update.Status) update.Status {
 		st.RollbackQueued = false
 		st.RebootNeeded = false
 		st.State = update.StateUpToDate
-		st.Error = ""
+		st.Error = nil
 		return st
 	}
 	if st.RollbackQueued && st.Rollback != nil && st.Rollback.Version == buildVersion {
@@ -159,7 +168,7 @@ func reconcileBootedStatus(st update.Status) update.Status {
 		st.RollbackQueued = false
 		st.RebootNeeded = false
 		st.State = update.StateUpToDate
-		st.Error = ""
+		st.Error = nil
 	}
 	return st
 }
@@ -187,19 +196,19 @@ func (u *updateAPI) handleStatus(w http.ResponseWriter, r *http.Request) {
 	lastProgress := u.lastProgress
 	lastErr := u.lastErr
 	lastErrAt := u.lastErrAt
-	if lastErr != "" && st.Error == "" && st.CheckedAt != nil && st.CheckedAt.After(lastErrAt) {
-		u.lastErr = ""
+	if lastErr != nil && st.Error == nil && st.CheckedAt != nil && st.CheckedAt.After(lastErrAt) {
+		u.lastErr = nil
 		u.lastErrAt = time.Time{}
-		lastErr = ""
+		lastErr = nil
 	}
 	u.mu.Unlock()
 	if busy != "" && busy != "rebooting" {
 		st.State = busy
-		st.Error = ""
+		st.Error = nil
 		if busy == update.StateStaging {
 			st.Progress = u.currentStageProgress(st, stageStartedAt, lastProgress)
 		}
-	} else if lastErr != "" && st.Error == "" {
+	} else if lastErr != nil && st.Error == nil {
 		st.State = update.StateError
 		st.Error = lastErr
 	}
@@ -256,23 +265,26 @@ func (u *updateAPI) beginOp(w http.ResponseWriter, r *http.Request, opState stri
 		u.stageStartedAt = now.UTC()
 		u.lastProgress = nil
 	}
-	u.lastErr = ""
+	u.lastErr = nil
 	u.lastErrAt = time.Time{}
 	u.mu.Unlock()
 	return true
 }
 
+// runnerError is the answer to a failed update verb: 409 for a refusal, else 502 with err's text as the detail.
+func runnerError(err error) (int, string, *msg.Error) {
+	switch {
+	case errors.Is(err, update.ErrLocked):
+		return http.StatusConflict, "UPDATE_IN_PROGRESS", msg.New(updateInProgress)
+	case errors.Is(err, update.ErrBusy):
+		return http.StatusConflict, "SYSTEM_BUSY", msg.New(updateSystemBusy)
+	}
+	return http.StatusBadGateway, "UPDATE_FAILED", msg.Wrap(updateFailed, err)
+}
+
 func writeRunnerError(w http.ResponseWriter, r *http.Request, err error) {
-	text := err.Error()
-	if strings.Contains(text, update.ErrLocked.Error()) {
-		writeMessage(w, r, http.StatusConflict, "UPDATE_IN_PROGRESS", msg.New(updateInProgress))
-		return
-	}
-	if strings.Contains(text, "busy") || strings.Contains(text, "pending") || strings.Contains(text, "queued or running") {
-		writeMessage(w, r, http.StatusConflict, "SYSTEM_BUSY", msg.New(updateSystemBusy))
-		return
-	}
-	writeMessage(w, r, http.StatusBadGateway, "UPDATE_FAILED", msg.Wrap(updateFailed, err))
+	status, code, m := runnerError(err)
+	writeMessage(w, r, status, code, m)
 }
 
 func (u *updateAPI) handleSyncAction(w http.ResponseWriter, r *http.Request, opState, verb string, requireIdle bool) {
@@ -314,7 +326,7 @@ func (u *updateAPI) handleStage(w http.ResponseWriter, r *http.Request) {
 	}
 	st = reconcileBootedStatus(st)
 	st.State = update.StateStaging
-	st.Error = ""
+	st.Error = nil
 	starting := update.StartingProgress(startedAt)
 	st.Progress = &starting
 
@@ -328,7 +340,7 @@ func (u *updateAPI) handleStage(w http.ResponseWriter, r *http.Request) {
 		u.lastProgress = nil
 		if err != nil {
 			slog.Warn("software update stage failed", "error", err)
-			u.lastErr = err.Error()
+			_, _, u.lastErr = runnerError(err)
 			u.lastErrAt = u.clock()
 		}
 		u.mu.Unlock()

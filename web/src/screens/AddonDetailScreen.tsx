@@ -489,7 +489,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                 )}
 
                 {detail.staged.error && (
-                  <Alert color="red" role="alert" title={t('addons.detail.downloadFailed')}>{detail.staged.error}</Alert>
+                  <Alert color="red" role="alert" title={t('addons.detail.downloadFailed')}>{engineText(detail.staged.error)}</Alert>
                 )}
 
                 {update && (
@@ -513,7 +513,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                           return update.staged.staging ? t('addons.detail.update.line.downloading', args) : t('addons.detail.update.line', args);
                         })()}
                       </Text>
-                      {update.staged.error && <Text size="xs" c="red">{update.staged.error}</Text>}
+                      {update.staged.error && <Text size="xs" c="red">{engineText(update.staged.error)}</Text>}
                       <Group gap="xs" wrap="wrap">
                         {!reviewing && canReadConfig && canWriteConfig && (
                           <Button size="xs" color="yellow" variant="light" onClick={() => setReviewingUpdate(true)}>{t('addons.reviewUpdate')}</Button>

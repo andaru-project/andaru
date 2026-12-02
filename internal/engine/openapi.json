@@ -7951,7 +7951,7 @@
         "operationId": "getSystemUpdateStatus",
         "summary": "Read cached bootc software update status",
         "responses": {
-          "200": { "description": "Software update status" },
+          "200": { "description": "Software update status", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateStatus" } } } },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "405": { "description": "Method not allowed" },
           "503": { "description": "Update status unavailable" }
@@ -7972,7 +7972,7 @@
         "operationId": "checkSystemUpdate",
         "summary": "Run bootc upgrade --check and refresh cached update status",
         "responses": {
-          "200": { "description": "Updated software update status" },
+          "200": { "description": "Updated software update status", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateStatus" } } } },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "405": { "description": "Method not allowed" },
           "409": { "description": "Another update operation is already running" },
@@ -7986,7 +7986,7 @@
         "operationId": "stageSystemUpdate",
         "summary": "Start downloading and staging the next signed appliance image asynchronously",
         "responses": {
-          "202": { "description": "Staging started" },
+          "202": { "description": "Staging started", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateStatus" } } } },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "405": { "description": "Method not allowed" },
           "409": { "description": "System is busy or another update operation is running" }
@@ -7998,7 +7998,7 @@
         "operationId": "rollbackSystemUpdate",
         "summary": "Queue rollback to the previous bootc deployment",
         "responses": {
-          "200": { "description": "Rollback queued" },
+          "200": { "description": "Rollback queued", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateStatus" } } } },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "405": { "description": "Method not allowed" },
           "409": { "description": "System is busy or another update operation is running" },
@@ -8040,7 +8040,7 @@
         "x-required-capability": "addons.read",
         "summary": "List catalog add-ons with staged image, runtime, health, and optional saved config state",
         "responses": {
-          "200": { "description": "Add-on catalog and runtime list" },
+          "200": { "description": "Add-on catalog and runtime list; each add-on's staged, and its update's staged, is an AddonStaged" },
           "403": { "$ref": "#/components/responses/Forbidden" }
         }
       },
@@ -8071,7 +8071,7 @@
                   "properties": {
                     "serial": { "type": "integer", "format": "int64", "minimum": 0 },
                     "checkedAt": { "type": ["string", "null"], "format": "date-time" },
-                    "error": { "type": ["string", "null"] },
+                    "error": { "anyOf": [{ "$ref": "#/components/schemas/EngineMessage" }, { "type": "null" }] },
                     "running": { "type": "boolean" }
                   }
                 }
@@ -8113,7 +8113,7 @@
         "x-required-capability": "addons.read",
         "summary": "Read one catalog add-on's manifest, runtime state, WebUI link, and optional saved config",
         "responses": {
-          "200": { "description": "Add-on detail" },
+          "200": { "description": "Add-on detail; staged, and update.staged, are AddonStaged" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "description": "Add-on not found" }
         }
@@ -8140,7 +8140,7 @@
           { "name": "manifest", "in": "query", "required": false, "schema": { "type": "string", "pattern": "^[0-9a-f]{64}$" } }
         ],
         "responses": {
-          "202": { "description": "Add-on image staging started" },
+          "202": { "description": "Add-on image staging started", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AddonStaged" } } } },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "description": "Add-on not found" },
           "409": { "description": "Image staging already in progress, or ADDON_UPDATE_STALE: the catalog no longer offers the manifest asked for" },
@@ -9625,6 +9625,19 @@
           }
         ]
       },
+      "AddonStaged": {
+        "type": "object",
+        "description": "An add-on image's staging: whether it is present, being pulled, and why the last pull failed.",
+        "additionalProperties": false,
+        "required": ["present", "staging", "digest"],
+        "properties": {
+          "present": { "type": "boolean" },
+          "staging": { "type": "boolean" },
+          "digest": { "type": "string" },
+          "stagedAt": { "type": "string", "format": "date-time" },
+          "error": { "$ref": "#/components/schemas/EngineMessage" }
+        }
+      },
       "EngineMessage": {
         "type": "object",
         "description": "A message for the user. The web UI renders key with params in the user's language; message is its English, for other clients.",
@@ -9645,6 +9658,25 @@
             "type": "object",
             "description": "Values for the placeholders of the message's catalog text."
           }
+        }
+      },
+      "UpdateStatus": {
+        "type": "object",
+        "description": "The software update state. error is why the last check, download or rollback failed; progress is bootc's own, in English.",
+        "required": ["supported", "state", "rebootNeeded"],
+        "properties": {
+          "supported": { "type": "boolean" },
+          "state": { "enum": ["unchecked", "unsupported", "up_to_date", "available", "staged", "checking", "staging", "rolling_back", "error"] },
+          "booted": { "type": "object" },
+          "available": { "type": "object" },
+          "download": { "type": "object" },
+          "progress": { "type": "object" },
+          "staged": { "type": "object" },
+          "rollback": { "type": "object" },
+          "rollbackQueued": { "type": "boolean" },
+          "checkedAt": { "type": "string", "format": "date-time" },
+          "error": { "$ref": "#/components/schemas/EngineMessage" },
+          "rebootNeeded": { "type": "boolean" }
         }
       },
       "ErrorDetail": {

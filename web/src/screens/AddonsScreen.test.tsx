@@ -5,6 +5,7 @@ import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render, screen, within } from '../test/render';
+import type { EngineMessage } from '../i18n';
 import type { AddonListResponse } from '../types';
 import { AddonsScreen } from './AddonsScreen';
 
@@ -260,7 +261,7 @@ it('shows catalog icons and fetches release notes only when asked', async () => 
 
 it('shows the catalog serial, starts a check and polls until it ends', async () => {
   const checkedAt = new Date(Date.now() - 5 * 60_000).toISOString();
-  let status = { serial: 1764417600, checkedAt, error: null as string | null, running: false };
+  let status = { serial: 1764417600, checkedAt, error: null as EngineMessage | null, running: false };
   let refreshes = 0;
   let lists = 0;
   fetchRoutes({
@@ -271,7 +272,7 @@ it('shows the catalog serial, starts a check and polls until it ends', async () 
     '/api/v1/addons/catalog': () => {
       const body = jsonResponse(200, status);
       // The check ends after the screen has seen it running once.
-      if (status.running) status = { ...status, running: false, checkedAt: new Date().toISOString(), error: 'catalog.json: signature does not verify' };
+      if (status.running) status = { ...status, running: false, checkedAt: new Date().toISOString(), error: { message: 'catalog.json: signature does not verify', key: 'addon.catalog.signatureInvalid', params: { file: 'catalog.json' } } };
       return body;
     },
     'POST /api/v1/addons/catalog/refresh': () => {
@@ -291,7 +292,7 @@ it('shows the catalog serial, starts a check and polls until it ends', async () 
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   // Refresh downloads the catalog.
   await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-  expect(await screen.findByText('catalog.json: signature does not verify', {}, { timeout: 5_000 })).toBeInTheDocument();
+  expect(await screen.findByText('The signature of catalog.json does not verify.', {}, { timeout: 5_000 })).toBeInTheDocument();
   expect(refreshes).toBe(1);
   // Refresh reads the list at once, and the check's new checkedAt reads it again, with any new add-ons and updates.
   await vi.waitFor(() => expect(lists).toBe(3));

@@ -14,7 +14,7 @@ import { AddonMarkdown } from '../addonMarkdown';
 import { healthBadgeColor, healthLabel, versionLabel } from '../addons';
 import { ApiClient, reportError } from '../api';
 import { duration } from '../format';
-import { t } from '../i18n';
+import { engineText, t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import { formatSafeModeReasons } from './SystemWidget';
 import { AddonIcon } from './AddonIcon';
@@ -215,7 +215,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
       })()}
 
       {(catalogError || catalogStatus?.error) && (
-        <Alert color="red" role="alert" title={t('addons.catalog.failed')}>{catalogError || catalogStatus?.error}</Alert>
+        <Alert color="red" role="alert" title={t('addons.catalog.failed')}>{catalogError || (catalogStatus?.error && engineText(catalogStatus.error))}</Alert>
       )}
       {actionError && <Alert color="red" role="alert" title={t('addons.action.failed')}>{actionError}</Alert>}
       {actionNotice && <Alert role="status">{actionNotice}</Alert>}

@@ -22,6 +22,18 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of the remote catalog's download.
+const (
+	catalogFetchFailed      msg.Key = "addon.catalog.fetchFailed"
+	catalogFileMismatch     msg.Key = "addon.catalog.fileMismatch"
+	catalogFileStatus       msg.Key = "addon.catalog.fileStatus"
+	catalogSerialOlder      msg.Key = "addon.catalog.serialOlder"
+	catalogSignatureInvalid msg.Key = "addon.catalog.signatureInvalid"
+	catalogURLInvalid       msg.Key = "addon.catalog.urlInvalid"
 )
 
 // The signed remote catalog: catalog.json lists every file with its size and SHA-256, and catalog.json.sig is a
@@ -59,8 +71,17 @@ type CatalogFile struct {
 // CatalogFetchResult is what the fetch verb reports: the serial it downloaded (0 when the held one is current),
 // or why it failed.
 type CatalogFetchResult struct {
-	Serial int64  `json:"serial"`
-	Error  string `json:"error,omitempty"`
+	Serial int64      `json:"serial"`
+	Error  *msg.Error `json:"error,omitempty"`
+}
+
+// CatalogFetchError is err as the fetch verb reports it: its own message, else its text as the detail of a failed
+// download.
+func CatalogFetchError(err error) *msg.Error {
+	if m, ok := err.(*msg.Error); ok {
+		return m
+	}
+	return msg.Wrap(catalogFetchFailed, err)
 }
 
 var sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -170,7 +191,7 @@ func VerifyCatalogIndex(pub ed25519.PublicKey, raw, sig []byte) (*CatalogIndex, 
 		return nil, fmt.Errorf("%s exceeds %d bytes", CatalogIndexFile, MaxCatalogIndexBytes)
 	}
 	if len(sig) != ed25519.SignatureSize || !ed25519.Verify(pub, raw, sig) {
-		return nil, fmt.Errorf("%s: signature does not verify", CatalogIndexFile)
+		return nil, msg.New(catalogSignatureInvalid).With(map[string]any{"file": CatalogIndexFile})
 	}
 	return parseCatalogIndex(raw)
 }
@@ -243,7 +264,7 @@ func BuildCatalogIndex(dir string, cat *Catalog, serial int64) ([]byte, error) {
 func DownloadCatalog(ctx context.Context, client *http.Client, baseURL string, pub ed25519.PublicKey, cacheRoot string, floor, current int64) (int64, error) {
 	base, err := url.Parse(baseURL)
 	if err != nil || base.Scheme != "https" || base.Host == "" || !strings.HasSuffix(base.Path, "/") || base.RawQuery != "" {
-		return 0, fmt.Errorf("add-on catalog URL %q must be an https URL ending in /", baseURL)
+		return 0, msg.New(catalogURLInvalid).With(map[string]any{"url": baseURL})
 	}
 	c := *client
 	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
@@ -269,7 +290,7 @@ func DownloadCatalog(ctx context.Context, client *http.Client, baseURL string, p
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
-			return nil, fmt.Errorf("%s: status %d", name, resp.StatusCode)
+			return nil, msg.New(catalogFileStatus).With(map[string]any{"file": name, "status": resp.StatusCode})
 		}
 		body, err := readBounded(resp.Body, maxBytes)
 		if err != nil {
@@ -291,7 +312,7 @@ func DownloadCatalog(ctx context.Context, client *http.Client, baseURL string, p
 	}
 	switch {
 	case idx.Serial < floor:
-		return 0, fmt.Errorf("published catalog serial %d is older than the held %d", idx.Serial, floor)
+		return 0, msg.New(catalogSerialOlder).With(map[string]any{"serial": idx.Serial, "held": floor})
 	case idx.Serial == current:
 		return 0, nil
 	}
@@ -314,7 +335,7 @@ func DownloadCatalog(ctx context.Context, client *http.Client, baseURL string, p
 			return 0, err
 		}
 		if !f.matches(body) {
-			return 0, fmt.Errorf("%s does not match %s", f.Path, CatalogIndexFile)
+			return 0, msg.New(catalogFileMismatch).With(map[string]any{"file": f.Path, "index": CatalogIndexFile})
 		}
 		if err := writeSynced(filepath.Join(tmp, filepath.FromSlash(f.Path)), body); err != nil {
 			return 0, err

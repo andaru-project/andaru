@@ -210,13 +210,13 @@ func TestManagerCheckStageRollbackAndIdleFence(t *testing.T) {
 	calls = nil
 	busy := mgr
 	busy.CheckIdle = func(context.Context) error { return errors.New("apply pending") }
-	if _, err := busy.Stage(context.Background()); err == nil || !strings.Contains(err.Error(), "busy") {
+	if _, err := busy.Stage(context.Background()); !errors.Is(err, ErrBusy) || ExitCode(err) != ExitBusy {
 		t.Fatalf("expected busy error on Stage, got %v", err)
 	}
-	if _, err := busy.Rollback(context.Background()); err == nil || !strings.Contains(err.Error(), "busy") {
+	if _, err := busy.Rollback(context.Background()); !errors.Is(err, ErrBusy) || ExitCode(err) != ExitBusy {
 		t.Fatalf("expected busy error on Rollback, got %v", err)
 	}
-	if err := busy.Reboot(context.Background()); err == nil || !strings.Contains(err.Error(), "busy") {
+	if err := busy.Reboot(context.Background()); !errors.Is(err, ErrBusy) || ExitCode(err) != ExitBusy {
 		t.Fatalf("expected busy error on Reboot, got %v", err)
 	}
 	if len(calls) != 0 {
@@ -250,5 +250,33 @@ func TestManagerCheckStageRollbackAndIdleFence(t *testing.T) {
 	unsup, err := noBootc.Check(context.Background())
 	if err != nil || unsup.Supported || unsup.State != StateUnsupported {
 		t.Fatalf("expected unsupported without error, got err=%v st=%+v", err, unsup)
+	}
+}
+
+// A failure is kept as a message: bootc's text is the detail of the operation's key, and a status file written
+// before messages had keys still loads.
+func TestStatusErrorMessage(t *testing.T) {
+	dir := t.TempDir()
+	mgr := Manager{StateDir: dir, Run: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		if args[0] == "status" {
+			return []byte(sampleAvailableJSON), nil
+		}
+		return nil, errors.New("registry timeout")
+	}}
+	if _, err := mgr.Stage(context.Background()); err == nil {
+		t.Fatal("Stage succeeded")
+	}
+	st, err := ReadStatus(dir)
+	if err != nil || st.Error == nil || st.Error.Key != stageFailed || st.Error.Params["detail"] != "registry timeout" {
+		t.Fatalf("stage failure: %v %+v", err, st.Error)
+	}
+	if ExitCode(errors.New("bootc failed")) != 1 || ExitCode(ErrLocked) != ExitLocked || ExitError(ExitLocked) != ErrLocked || ExitError(1) != nil {
+		t.Fatal("exit codes")
+	}
+	if err := os.WriteFile(StatusPath(dir), []byte(`{"supported":true,"state":"error","error":"bootc upgrade: exit status 1"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := ReadStatus(dir); err != nil || st.Error == nil || st.Error.Error() != "bootc upgrade: exit status 1" {
+		t.Fatalf("legacy status: %v %+v", err, st.Error)
 	}
 }

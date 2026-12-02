@@ -55,7 +55,9 @@ const (
 	addonsRestartFailed             msg.Key = "api.addons.restartFailed"
 	addonsSafeModeActive            msg.Key = "api.addons.safeModeActive"
 	addonsSavedConfigUnverified     msg.Key = "api.addons.savedConfigUnverified"
+	addonsStageFailed               msg.Key = "api.addons.stageFailed"
 	addonsStageInProgress           msg.Key = "api.addons.stageInProgress"
+	addonsStagedStateUnavailable    msg.Key = "api.addons.stagedStateUnavailable"
 	addonsStagingUnavailable        msg.Key = "api.addons.stagingUnavailable"
 	addonsStartFailed               msg.Key = "api.addons.startFailed"
 	addonsStateUnavailable          msg.Key = "api.addons.stateUnavailable"
@@ -101,7 +103,7 @@ type addonsAPI struct {
 
 	mu       sync.Mutex
 	staging  map[string]bool
-	stageErr map[string]string
+	stageErr map[string]*msg.Error
 	stageSeq uint64
 }
 
@@ -121,7 +123,7 @@ func newAddonsAPI(catalog *addon.CatalogSource, store addonSnapshotReader, state
 		readUnit:    defaultReadSystemdUnit,
 		readJournal: defaultReadSystemdJournal,
 		staging:     map[string]bool{},
-		stageErr:    map[string]string{},
+		stageErr:    map[string]*msg.Error{},
 	}
 }
 
@@ -155,11 +157,11 @@ type addonSavedBusGrants struct {
 }
 
 type addonStagedView struct {
-	Present  bool   `json:"present"`
-	Staging  bool   `json:"staging"`
-	Digest   string `json:"digest"`
-	StagedAt string `json:"stagedAt,omitempty"`
-	Error    string `json:"error,omitempty"`
+	Present  bool       `json:"present"`
+	Staging  bool       `json:"staging"`
+	Digest   string     `json:"digest"`
+	StagedAt string     `json:"stagedAt,omitempty"`
+	Error    *msg.Error `json:"error,omitempty"`
 }
 
 type addonRuntimeView struct {
@@ -445,14 +447,14 @@ func (a *addonsAPI) readLiveAppliedImages() map[string]string {
 	return out
 }
 
-func (a *addonsAPI) buildStaged(ctx context.Context, m *addon.Manifest, st addon.StagedState, stErr error, staging bool, lastErr string) addonStagedView {
+func (a *addonsAPI) buildStaged(ctx context.Context, m *addon.Manifest, st addon.StagedState, stErr error, staging bool, lastErr *msg.Error) addonStagedView {
 	v := addonStagedView{
 		Digest:  m.Runtime.Image,
 		Staging: staging,
 	}
 	if stErr != nil {
 		slog.WarnContext(ctx, "addons: read staged state", "slug", m.Slug, "error", stErr)
-		v.Error = "Staged image state is unavailable."
+		v.Error = msg.New(addonsStagedStateUnavailable)
 		return v
 	}
 	if rec, ok := st.Images[addon.StagedKeyOf(m)]; ok {
@@ -461,7 +463,7 @@ func (a *addonsAPI) buildStaged(ctx context.Context, m *addon.Manifest, st addon
 			v.StagedAt = rec.StagedAt.UTC().Format(time.RFC3339)
 		}
 	}
-	if !staging && !v.Present && lastErr != "" {
+	if !staging && !v.Present && lastErr != nil {
 		v.Error = lastErr
 	}
 	return v
@@ -471,7 +473,7 @@ type stagedSnapshot struct {
 	state    addon.StagedState
 	err      error
 	staging  map[string]bool
-	stageErr map[string]string
+	stageErr map[string]*msg.Error
 }
 
 // readStagedSnapshot reads staged.json and the in-memory staging map consistently: if a background
@@ -492,7 +494,7 @@ func (a *addonsAPI) readStagedSnapshot() stagedSnapshot {
 				state:    st,
 				err:      stErr,
 				staging:  make(map[string]bool, len(a.staging)),
-				stageErr: make(map[string]string, len(a.stageErr)),
+				stageErr: make(map[string]*msg.Error, len(a.stageErr)),
 			}
 			for k, v := range a.staging {
 				snap.staging[k] = v
@@ -511,7 +513,7 @@ func (a *addonsAPI) readStagedSnapshot() stagedSnapshot {
 		state:    st,
 		err:      stErr,
 		staging:  make(map[string]bool, len(a.staging)),
-		stageErr: make(map[string]string, len(a.stageErr)),
+		stageErr: make(map[string]*msg.Error, len(a.stageErr)),
 	}
 	for k, v := range a.staging {
 		snap.staging[k] = v
@@ -828,7 +830,7 @@ func handleIcon(w http.ResponseWriter, r *http.Request, m *addon.Manifest) {
 // claimStage marks one add-on's copy of an image (an addon.StagedKey) as staging or unstaging. Staging state is by
 // add-on and image, so staging an update's image leaves the installed one's state alone, and another add-on's copy of
 // the same image is its own.
-func (a *addonsAPI) claimStage(image string) (release func(stageErrMsg string), ok bool) {
+func (a *addonsAPI) claimStage(image string) (release func(stageErr *msg.Error), ok bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.staging[image] {
@@ -837,11 +839,11 @@ func (a *addonsAPI) claimStage(image string) (release func(stageErrMsg string), 
 	a.staging[image] = true
 	delete(a.stageErr, image)
 	a.stageSeq++
-	return func(stageErrMsg string) {
+	return func(stageErr *msg.Error) {
 		a.mu.Lock()
 		delete(a.staging, image)
-		if stageErrMsg != "" {
-			a.stageErr[image] = stageErrMsg
+		if stageErr != nil {
+			a.stageErr[image] = stageErr
 		} else {
 			delete(a.stageErr, image)
 		}
@@ -923,7 +925,7 @@ func (a *addonsAPI) handleStage(w http.ResponseWriter, r *http.Request, m *addon
 	}
 	finishAudit, ok := a.beginAddonAudit(w, r, audit.ActionAddonStaged, m.Slug)
 	if !ok {
-		release("")
+		release(nil)
 		return
 	}
 	go func() {
@@ -932,11 +934,11 @@ func (a *addonsAPI) handleStage(w http.ResponseWriter, r *http.Request, m *addon
 		if err := a.runner.Realize(stageCtx, "addon-stage", 0, m.Slug, m.Digest()); err != nil {
 			finishAudit(audit.ResultFailure)
 			slog.Warn("addons: stage image failed", "slug", m.Slug, "error", err)
-			release("Failed to pull and verify the add-on container image.")
+			release(msg.New(addonsStageFailed))
 			return
 		}
 		finishAudit(audit.ResultSuccess)
-		release("")
+		release(nil)
 	}()
 	snap := a.readStagedSnapshot()
 	writeJSON(w, r, http.StatusAccepted, a.buildStaged(r.Context(), m, snap.state, snap.err, snap.staging[addon.StagedKeyOf(m)], snap.stageErr[addon.StagedKeyOf(m)]))
@@ -952,7 +954,7 @@ func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, cat *a
 		writeMessage(w, r, http.StatusConflict, "STAGE_IN_PROGRESS", msg.New(addonsStageInProgress))
 		return
 	}
-	defer release("")
+	defer release(nil)
 
 	// Fail closed if saved configuration cannot be verified, and block removing this add-on's copy while the saved
 	// configuration installs it or a retained generation runs it. Other add-ons' copies of the image are their own.

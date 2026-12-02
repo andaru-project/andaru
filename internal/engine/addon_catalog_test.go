@@ -81,7 +81,7 @@ func newCatalogFixture(t *testing.T) (*catalogFixture, *addonCatalogRefresher) {
 			var err error
 			res.Serial, err = addon.DownloadCatalog(ctx, f.srv.Client(), f.srv.URL+"/", f.pub, f.cacheRoot, floor, current)
 			if err != nil {
-				res.Error = err.Error()
+				res.Error = addon.CatalogFetchError(err)
 			}
 			raw, _ := json.Marshal(res)
 			if wErr := os.WriteFile(out, raw, 0o600); wErr != nil {
@@ -128,7 +128,7 @@ func TestAddonCatalogRefresher(t *testing.T) {
 	}
 
 	// Nothing published: the error is reported and the catalog stays empty.
-	if code, st, _ := do(t, c, http.MethodPost, addonCatalogRefreshPath); code != http.StatusAccepted || st.Error == nil || !strings.Contains(*st.Error, "status 404") || st.CheckedAt == nil {
+	if code, st, _ := do(t, c, http.MethodPost, addonCatalogRefreshPath); code != http.StatusAccepted || st.Error == nil || st.Error.Key != "addon.catalog.fileStatus" || !strings.Contains(st.Error.Error(), "status 404") || st.CheckedAt == nil {
 		t.Fatalf("unpublished: %d %+v", code, st)
 	}
 
@@ -146,7 +146,7 @@ func TestAddonCatalogRefresher(t *testing.T) {
 
 	// An older catalog is refused and the one in use kept.
 	f.publish(50)
-	if _, st, _ := do(t, c, http.MethodPost, addonCatalogRefreshPath); st.Error == nil || !strings.Contains(*st.Error, "older") || st.Serial != 100 {
+	if _, st, _ := do(t, c, http.MethodPost, addonCatalogRefreshPath); st.Error == nil || st.Error.Key != "addon.catalog.serialOlder" || !strings.Contains(st.Error.Error(), "older") || st.Serial != 100 {
 		t.Fatalf("rollback: %+v", st)
 	}
 
