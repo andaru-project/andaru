@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -88,9 +89,9 @@ func TestPasses(t *testing.T) {
 
 var (
 	opsChannel = config.NotificationChannel{ID: "ntf_ops", Name: "ops", Enabled: true, Language: "de", Kind: delivery.Webhook, MinSeverity: notify.Warning,
-		URL: "https://hooks.example/T0K3N", Authorization: "Bearer X"}
-	plainChannel = config.NotificationChannel{ID: "ntf_plain", Name: "plain", Enabled: true, Kind: delivery.Webhook, URL: "https://hooks.example/plain"}
-	offChannel   = config.NotificationChannel{ID: "ntf_off", Name: "off", Kind: delivery.Webhook, URL: "https://hooks.example/off"}
+		Secrets: map[string]string{"/webhook/url": "OPS_URL", "/webhook/authorization": "OPS_AUTH"}}
+	plainChannel = config.NotificationChannel{ID: "ntf_plain", Name: "plain", Enabled: true, Kind: delivery.Webhook, Secrets: map[string]string{"/webhook/url": "PLAIN_URL"}}
+	offChannel   = config.NotificationChannel{ID: "ntf_off", Name: "off", Kind: delivery.Webhook, Secrets: map[string]string{"/webhook/url": "OFF_URL"}}
 	lostChannel  = config.NotificationChannel{ID: "ntf_lost", Name: "lost", Enabled: true, Kind: delivery.Webhook, Unresolved: true}
 )
 
@@ -102,7 +103,7 @@ func someChannels(context.Context) ([]config.NotificationChannel, error) {
 // makes again.
 func TestDeliverNotifications(t *testing.T) {
 	events, ch := jobBus(t)
-	deliver := deliverNotifications(events, someChannels, "", slog.New(slog.DiscardHandler))
+	deliver := deliverNotifications(events, someChannels, nil, "", slog.New(slog.DiscardHandler))
 	r := notify.Raise{Key: "apply/3", Severity: notify.Warning, Subject: plainMsg("Apply 3 failed"), Detail: plainMsg("why"), Link: "/applies/3"}
 	payload, _ := bus.NewEvent(notify.RaisedType, "engine", r)
 	var e bus.Event
@@ -125,7 +126,7 @@ func TestDeliverNotifications(t *testing.T) {
 	want := delivery.Message{Source: "engine", Key: r.Key, Severity: r.Severity, Subject: r.Subject, Detail: r.Detail, Link: r.Link, Raised: e.Time}
 	if ops.topic != "delivery/ntf_ops" || ops.job.ID != e.ID+":ntf_ops" || ops.job.Name != "ops" || ops.job.Kind != delivery.Webhook ||
 		!reflect.DeepEqual(ops.job.Message, want) || ops.job.Language != "de" || plain.job.Language != "" || string(ops.job.Event) != string(payload) ||
-		ops.job.Webhook.URL != opsChannel.URL || len(ops.job.Webhook.Headers) != 1 || ops.job.Webhook.Headers["Authorization"] != "Bearer X" {
+		ops.job.Webhook == nil || !reflect.DeepEqual(ops.job.Secrets, opsChannel.Secrets) {
 		t.Fatalf("ops job %+v", ops)
 	}
 	if plain.topic != "delivery/ntf_plain" || plain.job.ID != e.ID+":ntf_plain" || plain.job.Webhook.Headers != nil {
@@ -145,7 +146,7 @@ func TestDeliverNotifications(t *testing.T) {
 // A channel's own failure is sent to every other channel but not to it.
 func TestChannelFailureNotSentToIt(t *testing.T) {
 	events, ch := jobBus(t)
-	deliver := deliverNotifications(events, someChannels, "", slog.New(slog.DiscardHandler))
+	deliver := deliverNotifications(events, someChannels, nil, "", slog.New(slog.DiscardHandler))
 	r := notify.Raise{Key: "channel/ntf_ops", Severity: notify.Warning, Subject: plainMsg("Channel ops is failing")}
 	payload, _ := bus.NewEvent(notify.RaisedType, delivery.Source, r)
 	var e bus.Event
@@ -161,7 +162,7 @@ func TestChannelFailureNotSentToIt(t *testing.T) {
 // A channel list that cannot be read retries the raise.
 func TestDeliverRetriesUnreadChannels(t *testing.T) {
 	events, _ := jobBus(t)
-	deliver := deliverNotifications(events, func(context.Context) ([]config.NotificationChannel, error) { return nil, errors.New("busy") }, "", slog.New(slog.DiscardHandler))
+	deliver := deliverNotifications(events, func(context.Context) ([]config.NotificationChannel, error) { return nil, errors.New("busy") }, nil, "", slog.New(slog.DiscardHandler))
 	if err := deliver(bus.Event{ID: "x", Source: "s"}, notify.Raise{Severity: notify.Info}, nil); err == nil {
 		t.Fatal("no error")
 	}
@@ -171,7 +172,7 @@ func TestDeliverRetriesUnreadChannels(t *testing.T) {
 func TestLayerDeliversToChannels(t *testing.T) {
 	events, ch := jobBus(t)
 	layer, err := notify.Open(filepath.Join(t.TempDir(), "notifications.db"), events, slog.New(slog.DiscardHandler),
-		deliverNotifications(events, someChannels, "", slog.New(slog.DiscardHandler)), nil)
+		deliverNotifications(events, someChannels, nil, "", slog.New(slog.DiscardHandler)), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +216,7 @@ func TestTestChannel(t *testing.T) {
 	}
 	j := got[0]
 	var e bus.Event
-	if j.topic != "delivery/ntf_off" || j.job.ID != body.Job || j.job.Name != "off" || j.job.Webhook.URL != offChannel.URL ||
+	if j.topic != "delivery/ntf_off" || j.job.ID != body.Job || j.job.Name != "off" || !reflect.DeepEqual(j.job.Secrets, offChannel.Secrets) ||
 		j.job.Message.Source != "notifications" || j.job.Message.Key != "test" || j.job.Message.Severity != notify.Info ||
 		j.job.Message.Subject.Error() != "Test notification from Andaru" || j.job.Message.Detail.Error() != "A test of the notification channel off." ||
 		json.Unmarshal(j.job.Event, &e) != nil || e.Type != notify.RaisedType || e.Source != "notifications" || body.Job != "test:"+e.ID+":ntf_off" {
@@ -253,7 +254,7 @@ func TestOneChannelFailureKeepsTheOthers(t *testing.T) {
 	if err := json.Unmarshal(payload, &e); err != nil {
 		t.Fatal(err)
 	}
-	if err := deliverNotifications(events, list, "", slog.New(slog.DiscardHandler))(e, r, payload); err == nil {
+	if err := deliverNotifications(events, list, nil, "", slog.New(slog.DiscardHandler))(e, r, payload); err == nil {
 		t.Fatal("the broken channel's failure was not reported")
 	}
 	if got := jobs(t, ch); len(got) != 1 || got[0].job.Channel != opsChannel.ID {
@@ -268,18 +269,18 @@ func TestPublishJobTargetsEachKind(t *testing.T) {
 		c    config.NotificationChannel
 		want delivery.Job
 	}{
-		{config.NotificationChannel{Kind: delivery.Webhook, URL: "https://hook.example/T", Authorization: "Bearer A"},
-			delivery.Job{Webhook: &delivery.WebhookTarget{URL: "https://hook.example/T", Headers: map[string]string{"Authorization": "Bearer A"}}}},
-		{config.NotificationChannel{Kind: delivery.Ntfy, Server: "https://ntfy.sh", Topic: "alerts", Token: "tk"},
-			delivery.Job{Ntfy: &delivery.NtfyTarget{Server: "https://ntfy.sh", Topic: "alerts", Token: "tk"}}},
-		{config.NotificationChannel{Kind: delivery.Pushover, Token: "app", User: "usr"},
-			delivery.Job{Pushover: &delivery.PushoverTarget{Token: "app", User: "usr"}}},
-		{config.NotificationChannel{Kind: delivery.Telegram, Token: "1:bot", ChatID: "-100"},
-			delivery.Job{Telegram: &delivery.TelegramTarget{Token: "1:bot", ChatID: "-100"}}},
+		{config.NotificationChannel{Kind: delivery.Webhook, Secrets: map[string]string{"/webhook/url": "U", "/webhook/authorization": "A"}},
+			delivery.Job{Webhook: &delivery.WebhookTarget{}}},
+		{config.NotificationChannel{Kind: delivery.Ntfy, Server: "https://ntfy.sh", Topic: "alerts", Secrets: map[string]string{"/ntfy/token": "T"}},
+			delivery.Job{Ntfy: &delivery.NtfyTarget{Server: "https://ntfy.sh", Topic: "alerts"}}},
+		{config.NotificationChannel{Kind: delivery.Pushover, Secrets: map[string]string{"/pushover/token": "T", "/pushover/user": "U"}},
+			delivery.Job{Pushover: &delivery.PushoverTarget{}}},
+		{config.NotificationChannel{Kind: delivery.Telegram, ChatID: "-100", Secrets: map[string]string{"/telegram/token": "T"}},
+			delivery.Job{Telegram: &delivery.TelegramTarget{ChatID: "-100"}}},
 		{config.NotificationChannel{Kind: delivery.Email, Host: "smtp.example.com", Port: 587, Security: "starttls", Username: "u",
-			Password: "pw", From: "a@example.com", To: []string{"ops@example.com"}},
+			From: "a@example.com", To: []string{"ops@example.com"}, Secrets: map[string]string{"/email/password": "P"}},
 			delivery.Job{Email: &delivery.EmailTarget{Host: "smtp.example.com", Port: 587, Security: "starttls", Username: "u",
-				Password: "pw", From: "a@example.com", To: []string{"ops@example.com"}}}},
+				From: "a@example.com", To: []string{"ops@example.com"}}}},
 	} {
 		row.c.ID = "ntf_" + row.c.Kind
 		if err := publishJob(events, row.c, "", "e:"+row.c.ID, "apply", time.Unix(1, 0), notify.Raise{Key: "k", Severity: notify.Info, Subject: plainMsg("s")}, []byte(`{}`)); err != nil {
@@ -290,7 +291,8 @@ func TestPublishJobTargetsEachKind(t *testing.T) {
 			t.Fatalf("%s: jobs %+v", row.c.Kind, got)
 		}
 		j := got[0].job
-		if j.Kind != row.c.Kind || fmt.Sprint(j.Webhook, j.Ntfy, j.Pushover, j.Telegram, j.Email) != fmt.Sprint(row.want.Webhook, row.want.Ntfy, row.want.Pushover, row.want.Telegram, row.want.Email) {
+		if j.Kind != row.c.Kind || fmt.Sprint(j.Webhook, j.Ntfy, j.Pushover, j.Telegram, j.Email) != fmt.Sprint(row.want.Webhook, row.want.Ntfy, row.want.Pushover, row.want.Telegram, row.want.Email) ||
+			!reflect.DeepEqual(j.Secrets, row.c.Secrets) {
 			t.Errorf("%s: job %+v", row.c.Kind, j)
 		}
 	}
@@ -308,10 +310,51 @@ func TestJobCarriesTheOrigin(t *testing.T) {
 	if err := json.Unmarshal(payload, &e); err != nil {
 		t.Fatal(err)
 	}
-	if err := deliverNotifications(events, list, "https://fw.example", slog.New(slog.DiscardHandler))(e, r, payload); err != nil {
+	if err := deliverNotifications(events, list, nil, "https://fw.example", slog.New(slog.DiscardHandler))(e, r, payload); err != nil {
 		t.Fatal(err)
 	}
 	if got := jobs(t, ch); len(got) != 1 || got[0].job.Origin != "https://fw.example" {
 		t.Fatalf("jobs %+v", got)
+	}
+}
+
+// A job names its channel's secrets and carries none of their values; the secrets file holds the values, for
+// andaru-outbound alone, and is written before the job is published.
+func TestJobsNameSecretsNotValues(t *testing.T) {
+	events, err := bus.Open(bus.Options{Path: filepath.Join(t.TempDir(), "bus.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer events.Close()
+	file := &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) (map[string]string, error) {
+		return map[string]string{"OPS_URL": "https://hooks.example/T0K3N", "OPS_AUTH": "Bearer X"}, nil
+	}}
+	payloads := make(chan []byte, 4)
+	if _, err := events.Subscribe(delivery.Filter, func(_ string, payload []byte) {
+		if raw, err := os.ReadFile(file.path); err != nil || !strings.Contains(string(raw), "T0K3N") {
+			t.Errorf("the secrets file was not written before the job: %s %v", raw, err)
+		}
+		payloads <- payload
+	}); err != nil {
+		t.Fatal(err)
+	}
+	list := func(context.Context) ([]config.NotificationChannel, error) {
+		return []config.NotificationChannel{opsChannel}, nil
+	}
+	r := notify.Raise{Key: "k", Severity: notify.Critical, Subject: plainMsg("s")}
+	payload, _ := bus.NewEvent(notify.RaisedType, "engine", r)
+	var e bus.Event
+	if err := json.Unmarshal(payload, &e); err != nil {
+		t.Fatal(err)
+	}
+	if err := deliverNotifications(events, list, file, "", slog.New(slog.DiscardHandler))(e, r, payload); err != nil {
+		t.Fatal(err)
+	}
+	got := <-payloads
+	if strings.Contains(string(got), "T0K3N") || strings.Contains(string(got), "Bearer X") || !strings.Contains(string(got), `"secrets":{"/webhook/authorization":"OPS_AUTH","/webhook/url":"OPS_URL"}`) {
+		t.Fatalf("job %s", got)
+	}
+	if info, err := os.Stat(file.path); err != nil || info.Mode().Perm() != 0o640 {
+		t.Fatalf("secrets file %v %v", info, err)
 	}
 }
