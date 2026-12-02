@@ -341,6 +341,9 @@ func TestJobsNameSecretsNotValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	list := func(context.Context) ([]config.NotificationChannel, error) {
+		if _, err := os.Stat(file.path); err != nil {
+			t.Error("the channels were read before the secrets file was written")
+		}
 		return []config.NotificationChannel{opsChannel}, nil
 	}
 	r := notify.Raise{Key: "k", Severity: notify.Critical, Subject: plainMsg("s")}
@@ -387,7 +390,12 @@ func TestJobsPublishWhenTheSecretsFileFails(t *testing.T) {
 	if err := deliverNotifications(events, list, file, "", slog.New(slog.DiscardHandler))(e, r, payload); err != nil {
 		t.Fatal(err)
 	}
-	if got := <-payloads; !strings.Contains(string(got), `"secrets":{`) {
-		t.Fatalf("job %s", got)
+	select {
+	case got := <-payloads:
+		if !strings.Contains(string(got), `"secrets":{`) {
+			t.Fatalf("job %s", got)
+		}
+	case <-time.After(5 * time.Second): // a failsafe: the bus hands the job on as it is published
+		t.Fatal("no job was published")
 	}
 }
