@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/netplane/driver"
 	"github.com/andaru-project/andaru/internal/netplane/model"
 )
@@ -18,7 +19,7 @@ func TestBusPublishAndSlowSubscriberDrop(t *testing.T) {
 
 	// Publish 3 events without reading slowCh -> slowCh buffers 1, drops 2, never blocks.
 	for i := 0; i < 3; i++ {
-		bus.Publish(Event{Type: TopologyUpdated, Severity: SeverityInfo, Summary: "updated"})
+		bus.Publish(Event{Type: TopologyUpdated, Severity: SeverityInfo, Summary: msg.New(msg.Detail)})
 	}
 
 	if bus.DroppedCount() != 2 {
@@ -56,7 +57,7 @@ func TestDiffSnapshots(t *testing.T) {
 		Gateways: []model.GatewayStatus{{DeviceID: "fw1", Name: "WAN_DHCP", Online: true}},
 	}
 	evs0 := DiffSnapshots(nil, first)
-	if len(evs0) != 1 || evs0[0].Type != SfpAlert || evs0[0].Severity != SeverityWarn {
+	if len(evs0) != 1 || evs0[0].Type != SfpAlert || evs0[0].Severity != SeverityWarn || evs0[0].Summary.Key != eventsSfpAlert || evs0[0].Summary.Params["link"] != "sfp9" {
 		t.Fatalf("unexpected initial diff events: %+v", evs0)
 	}
 

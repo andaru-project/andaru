@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/netplane/driver"
 	"github.com/andaru-project/andaru/internal/netplane/model"
 )
@@ -231,7 +232,7 @@ func TestStoreTopologyAndDiagnostics(t *testing.T) {
 		OK:         true,
 		StartedAt:  now,
 		DurationMs: 14,
-		Summary:    "3/3 packets received",
+		Summary:    msg.New(msg.Detail).With(map[string]any{"detail": "3/3 packets received"}),
 	}
 	if err := st.SaveDiagnosticRun(ctx, run); err != nil {
 		t.Fatalf("SaveDiagnosticRun: %v", err)
@@ -243,6 +244,16 @@ func TestStoreTopologyAndDiagnostics(t *testing.T) {
 	allRuns, err := st.ListDiagnosticRuns(ctx, "", 10)
 	if err != nil || len(allRuns) != 1 {
 		t.Fatalf("ListDiagnosticRuns(all) = (%+v, %v)", allRuns, err)
+	}
+
+	// A run saved before messages had keys holds plain strings: they read as details.
+	if _, err := st.db.ExecContext(ctx, `INSERT INTO diagnostic_runs (id, kind, device_id, target, ok, started_at, duration_ms, result_json) VALUES ('diag-0', 'ping', 'd0', 'x', 0, 0, 1, ?)`,
+		`{"id":"diag-0","kind":"ping","summary":"ping x failed","error":"ping: bad address 'x'"}`); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := st.ListDiagnosticRuns(ctx, "d0", 10)
+	if err != nil || len(legacy) != 1 || legacy[0].Summary.Key != msg.Detail || legacy[0].Summary.Error() != "ping x failed" || legacy[0].Error.Error() != "ping: bad address 'x'" {
+		t.Fatalf("legacy run = (%+v, %v)", legacy, err)
 	}
 }
 

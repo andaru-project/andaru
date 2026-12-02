@@ -6,6 +6,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 // Type identifies a netplane state transition event matching andaru-project/netplane-ha's schema/event.schema.json.
@@ -45,7 +47,7 @@ type Event struct {
 	TargetID  string         `json:"target_id,omitempty"`
 	DeviceID  string         `json:"device_id,omitempty"`
 	LinkName  string         `json:"link_name,omitempty"`
-	Summary   string         `json:"summary"`
+	Summary   *msg.Error     `json:"summary"`
 	Details   map[string]any `json:"details,omitempty"`
 }
 

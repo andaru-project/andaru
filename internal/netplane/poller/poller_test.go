@@ -120,7 +120,7 @@ func TestSchedulerConcurrentIsolationAndShutdown(t *testing.T) {
 	if statuses["t-good"].ConsecutiveFailures != 0 || statuses["t-good"].LastSuccess.IsZero() {
 		t.Fatalf("unexpected good status: %+v", statuses["t-good"])
 	}
-	if statuses["t-bad"].ConsecutiveFailures == 0 || statuses["t-bad"].LastError == "" {
+	if statuses["t-bad"].ConsecutiveFailures == 0 || statuses["t-bad"].LastError == nil || statuses["t-bad"].LastError.Key != pollerPollFailed {
 		t.Fatalf("expected error recorded on bad target: %+v", statuses["t-bad"])
 	}
 	if _, ok := statuses["t-disabled"]; ok {

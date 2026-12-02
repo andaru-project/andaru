@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/netplane/driver"
 	"github.com/andaru-project/andaru/internal/netplane/events"
 	"github.com/andaru-project/andaru/internal/netplane/store"
@@ -17,13 +18,18 @@ import (
 
 // TargetStatus captures runtime health for one polled target.
 type TargetStatus struct {
-	TargetID            string    `json:"target_id"`
-	Driver              string    `json:"driver"`
-	LastAttempt         time.Time `json:"last_attempt,omitempty"`
-	LastSuccess         time.Time `json:"last_success,omitempty"`
-	LastError           string    `json:"last_error,omitempty"`
-	ConsecutiveFailures int       `json:"consecutive_failures"`
+	TargetID            string     `json:"target_id"`
+	Driver              string     `json:"driver"`
+	LastAttempt         time.Time  `json:"last_attempt,omitempty"`
+	LastSuccess         time.Time  `json:"last_success,omitempty"`
+	LastError           *msg.Error `json:"last_error,omitempty"`
+	ConsecutiveFailures int        `json:"consecutive_failures"`
 }
+
+const (
+	pollerPollFailed      msg.Key = "netplane.poller.pollFailed"
+	pollerTopologyUpdated msg.Key = "netplane.poller.topologyUpdated"
+)
 
 // Scheduler runs concurrent isolated polling loops for configured targets.
 type Scheduler struct {
@@ -241,7 +247,7 @@ func (s *Scheduler) recomputeTopology(ctx context.Context, targetID string) {
 			Severity:  events.SeverityInfo,
 			Timestamp: now,
 			TargetID:  targetID,
-			Summary:   fmt.Sprintf("Topology updated (%d nodes, %d edges)", len(graph.Nodes), len(graph.Edges)),
+			Summary:   msg.New(pollerTopologyUpdated).With(map[string]any{"nodes": len(graph.Nodes), "edges": len(graph.Edges)}),
 		})
 	}
 }
@@ -317,7 +323,6 @@ func (s *Scheduler) recordSuccess(cfg driver.TargetConfig, at time.Time) {
 		Driver:              cfg.Driver,
 		LastAttempt:         at,
 		LastSuccess:         at,
-		LastError:           "",
 		ConsecutiveFailures: 0,
 	}
 }
@@ -330,7 +335,7 @@ func (s *Scheduler) recordError(cfg driver.TargetConfig, at time.Time, err error
 	st.TargetID = cfg.ID
 	st.Driver = cfg.Driver
 	st.LastAttempt = at
-	st.LastError = err.Error()
+	st.LastError = msg.Wrap(pollerPollFailed, err)
 	st.ConsecutiveFailures++
 	s.status[cfg.ID] = st
 	return st.ConsecutiveFailures

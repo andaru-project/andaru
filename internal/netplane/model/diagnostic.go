@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package model
 
-import "time"
+import (
+	"time"
+
+	"github.com/andaru-project/andaru/internal/msg"
+)
 
 // DiagnosticKind identifies an on-demand diagnostic operation.
 type DiagnosticKind string
@@ -39,8 +43,8 @@ type DiagnosticResult struct {
 	OK         bool           `json:"ok"`
 	StartedAt  time.Time      `json:"started_at"`
 	DurationMs int64          `json:"duration_ms"`
-	Summary    string         `json:"summary"`
+	Summary    *msg.Error     `json:"summary"`
 	Structured any            `json:"structured,omitempty"`
 	RawOutput  string         `json:"raw_output,omitempty"`
-	Error      string         `json:"error,omitempty"`
+	Error      *msg.Error     `json:"error,omitempty"`
 }

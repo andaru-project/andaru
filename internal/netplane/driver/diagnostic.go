@@ -4,12 +4,24 @@ package driver
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
 
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/netplane/model"
+)
+
+const (
+	diagnosticNoReplies            msg.Key = "netplane.diagnostic.noReplies"
+	diagnosticPingFailed           msg.Key = "netplane.diagnostic.pingFailed"
+	diagnosticPingReplies          msg.Key = "netplane.diagnostic.pingReplies"
+	diagnosticPingRepliesAvg       msg.Key = "netplane.diagnostic.pingRepliesAvg"
+	diagnosticTracerouteFailed     msg.Key = "netplane.diagnostic.tracerouteFailed"
+	diagnosticTracerouteNotReached msg.Key = "netplane.diagnostic.tracerouteNotReached"
+	diagnosticTracerouteReached    msg.Key = "netplane.diagnostic.tracerouteReached"
 )
 
 var (
@@ -99,38 +111,59 @@ func PingResult(req model.DiagnosticRequest, host, output string) *model.Diagnos
 	stats, ok := parsePing(output)
 	if !ok {
 		res := &model.DiagnosticResult{Kind: req.Kind, DeviceID: req.DeviceID, Target: host, RawOutput: output}
-		res.Summary = fmt.Sprintf("ping %s failed", host)
-		res.Error = LastLine(output)
+		res.Summary = PingFailed(host)
+		res.Error = DeviceText(LastLine(output))
 		return res
 	}
-	return PingStatsResult(req, host, stats, output, toolError(output, "no replies"))
+	return PingStatsResult(req, host, stats, output, toolError(output))
+}
+
+// PingFailed is the summary of a ping that sent nothing.
+func PingFailed(host string) *msg.Error {
+	return msg.New(diagnosticPingFailed).With(map[string]any{"host": host})
+}
+
+// NoReplies is the error of a ping that got no reply and printed no reason.
+func NoReplies() *msg.Error { return msg.New(diagnosticNoReplies) }
+
+// DeviceText is text a device printed, as a message; nil when it printed nothing.
+func DeviceText(text string) *msg.Error {
+	if text == "" {
+		return nil
+	}
+	return msg.New(msg.Detail).With(map[string]any{"detail": text})
 }
 
 // PingStatsResult builds the result of a ping run from its statistics; noReplies is the
 // error reported when no reply came back.
-func PingStatsResult(req model.DiagnosticRequest, host string, stats PingStats, output, noReplies string) *model.DiagnosticResult {
+func PingStatsResult(req model.DiagnosticRequest, host string, stats PingStats, output string, noReplies *msg.Error) *model.DiagnosticResult {
 	res := &model.DiagnosticResult{Kind: req.Kind, DeviceID: req.DeviceID, Target: host, RawOutput: output, Structured: stats}
 	res.OK = stats.Received > 0
 	if !res.OK {
 		res.Error = noReplies
 	}
-	res.Summary = fmt.Sprintf("%d/%d replies from %s (%.0f%% loss)", stats.Received, stats.Transmitted, host, stats.LossPct)
+	params := map[string]any{"received": stats.Received, "transmitted": stats.Transmitted, "host": host, "loss": int(math.Round(stats.LossPct))}
+	res.Summary = msg.New(diagnosticPingReplies).With(params)
 	if stats.RTTAvgMs != nil {
-		res.Summary += fmt.Sprintf(", avg %.1f ms", *stats.RTTAvgMs)
+		params["avg"] = math.Round(*stats.RTTAvgMs*10) / 10
+		res.Summary = msg.New(diagnosticPingRepliesAvg).With(params)
 	}
 	return res
 }
 
 // toolError returns the last line ping printed about itself ("ping: sendto: Network
-// unreachable"), or fallback when it printed none.
-func toolError(output, fallback string) string {
-	msg := fallback
+// unreachable"), or NoReplies when it printed none.
+func toolError(output string) *msg.Error {
+	text := ""
 	for line := range strings.SplitSeq(output, "\n") {
 		if strings.HasPrefix(line, "ping: ") {
-			msg = strings.TrimSpace(line)
+			text = strings.TrimSpace(line)
 		}
 	}
-	return msg
+	if text == "" {
+		return NoReplies()
+	}
+	return DeviceText(text)
 }
 
 // LastLine returns the last non-empty line of a tool's output, usually its error message.
@@ -178,16 +211,16 @@ func TracerouteResult(req model.DiagnosticRequest, host string, code int, output
 		hops = append(hops, hop)
 	}
 	if dest == "" || code != 0 {
-		res.Summary = fmt.Sprintf("traceroute %s failed", host)
-		res.Error = LastLine(output)
+		res.Summary = msg.New(diagnosticTracerouteFailed).With(map[string]any{"host": host})
+		res.Error = DeviceText(LastLine(output))
 		return res
 	}
 	res.Structured = map[string]any{"destination": dest, "hops": hops}
 	res.OK = len(hops) > 0 && hops[len(hops)-1].Address == dest
+	params := map[string]any{"host": host, "destination": dest, "count": len(hops)}
+	res.Summary = msg.New(diagnosticTracerouteNotReached).With(params)
 	if res.OK {
-		res.Summary = fmt.Sprintf("%s (%s) reached in %d hops", host, dest, len(hops))
-	} else {
-		res.Summary = fmt.Sprintf("%s (%s) not reached within %d hops", host, dest, len(hops))
+		res.Summary = msg.New(diagnosticTracerouteReached).With(params)
 	}
 	return res
 }

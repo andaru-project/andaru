@@ -33,7 +33,7 @@ func TestPfSensePing(t *testing.T) {
 	cfg := driver.TargetConfig{ID: "pf", Endpoint: srv.URL, Settings: map[string]any{"allow_insecure_http": true}, ResolvedSecrets: map[string]string{"api_key": "k"}}
 	d := New()
 	res, err := d.RunDiagnostic(context.Background(), cfg, model.DiagnosticRequest{Kind: model.DiagPing, Target: "192.0.2.1"})
-	if err != nil || !res.OK || res.Summary != "3/3 replies from 192.0.2.1 (0% loss), avg 0.3 ms" {
+	if err != nil || !res.OK || res.Summary.Error() != "3/3 replies from 192.0.2.1 (0% loss), avg 0.3 ms" {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
 	if _, err := d.RunDiagnostic(context.Background(), cfg, model.DiagnosticRequest{Kind: model.DiagTraceroute, Target: "192.0.2.1"}); !errors.Is(err, driver.ErrDiagnosticUnsupported) {
@@ -81,7 +81,7 @@ func TestPfSensePingFailures(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || res.OK || res.Error != "ping exited with status 68 and no output" {
+			if err != nil || res.OK || res.Error.Error() != "ping exited with status 68 and no output" {
 				t.Fatalf("res=%+v err=%v", res, err)
 			}
 		})

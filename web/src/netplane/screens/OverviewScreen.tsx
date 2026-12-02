@@ -19,7 +19,7 @@ import {
   type TopologyGraph,
   type VLANFlow,
 } from '../api';
-import { t } from '../../i18n';
+import { engineText, t } from '../../i18n';
 import { DriverBadge, FindingBadge } from '../components/Badges';
 import { AlertRow, CardHeader, FindingCounts } from '../components/ui';
 import { devicePath, netplanePath, vlanFlowPath } from '../routing';
@@ -481,30 +481,33 @@ export function OverviewScreen({
               </Group>
             </CardHeader>
             <div>
-              {events.slice(0, 6).map((ev) => (
-                <AlertRow
-                  key={ev.id}
-                  severity={ev.severity === 'crit' ? 'crit' : ev.severity === 'warn' ? 'warn' : undefined}
-                  style={{ padding: '9px 14px' }}
-                >
-                  <div>
-                    <Group gap={6} mb={2}>
-                      <Badge
-                        size="xs"
-                        variant="light"
-                        ff="monospace"
-                        color={ev.severity === 'crit' ? 'red' : ev.severity === 'warn' ? 'yellow' : 'blue'}
-                      >
-                        {ev.type}
-                      </Badge>
-                      <Text size="xs" c="dimmed" ff="monospace">
-                        {formatTime(ev.timestamp, timeZone)}
-                      </Text>
-                    </Group>
-                    <Text size="xs">{ev.summary}</Text>
-                  </div>
-                </AlertRow>
-              ))}
+              {events.slice(0, 6).map((ev) => {
+                const summary = ev.summary ? engineText(ev.summary) : '';
+                return (
+                  <AlertRow
+                    key={ev.id}
+                    severity={ev.severity === 'crit' ? 'crit' : ev.severity === 'warn' ? 'warn' : undefined}
+                    style={{ padding: '9px 14px' }}
+                  >
+                    <div>
+                      <Group gap={6} mb={2}>
+                        <Badge
+                          size="xs"
+                          variant="light"
+                          ff="monospace"
+                          color={ev.severity === 'crit' ? 'red' : ev.severity === 'warn' ? 'yellow' : 'blue'}
+                        >
+                          {ev.type}
+                        </Badge>
+                        <Text size="xs" c="dimmed" ff="monospace">
+                          {formatTime(ev.timestamp, timeZone)}
+                        </Text>
+                      </Group>
+                      {summary && <Text size="xs">{summary}</Text>}
+                    </div>
+                  </AlertRow>
+                );
+              })}
               {events.length === 0 && (
                 <AlertRow>
                   <Text size="xs" c="dimmed">{t('netplane.overview.events.waiting')}</Text>

@@ -2,17 +2,21 @@
 package opnsense
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"net/http"
 	"net/netip"
 	"slices"
-	"strings"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/netplane/driver"
 	"github.com/andaru-project/andaru/internal/netplane/model"
+)
+
+const (
+	diagnosticJobLeftRunning           msg.Key = "netplane.diagnostic.jobLeftRunning"
+	diagnosticJobLeftRunningAfterError msg.Key = "netplane.diagnostic.jobLeftRunningAfterError"
 )
 
 // pingPoll is how often a running ping job's counters are read.
@@ -72,7 +76,11 @@ func (d *Driver) RunDiagnostic(ctx context.Context, cfg driver.TargetConfig, req
 		// Always remove the job, even after a timeout: it would otherwise ping for a day.
 		if rerr := removeJob(ctx, a, set.UUID); rerr != nil {
 			if res != nil {
-				res.Error = strings.TrimPrefix(res.Error+"; "+rerr.Error(), "; ")
+				// The job left running outranks the ping's own error, kept when it is the device's text.
+				if res.Error != nil && res.Error.Key == msg.Detail {
+					rerr = msg.New(diagnosticJobLeftRunningAfterError).With(map[string]any{"job": set.UUID, "detail": rerr.Params["detail"], "error": res.Error.Params["detail"]})
+				}
+				res.Error = rerr
 			} else if err == nil {
 				err = rerr
 			}
@@ -132,16 +140,20 @@ func (d *Driver) RunDiagnostic(ctx context.Context, cfg driver.TargetConfig, req
 	if stats.Received > 0 {
 		stats.RTTMinMs, stats.RTTAvgMs, stats.RTTMaxMs = job.Min, job.Avg, job.Max
 	}
-	res = driver.PingStatsResult(req, host, stats, "", cmp.Or(job.LastError, "no replies"))
+	noReplies := driver.NoReplies()
+	if job.LastError != "" {
+		noReplies = driver.DeviceText(job.LastError)
+	}
+	res = driver.PingStatsResult(req, host, stats, "", noReplies)
 	if sent == 0 {
-		res.Summary, res.Structured = fmt.Sprintf("ping %s failed", host), nil
+		res.Summary, res.Structured = driver.PingFailed(host), nil
 	}
 	return res, nil
 }
 
 // removeJob removes a ping job, retrying once, without the caller's cancellation. The job
 // would otherwise keep pinging for a day, so a failure is reported, naming the job.
-func removeJob(ctx context.Context, a *api, id string) error {
+func removeJob(ctx context.Context, a *api, id string) *msg.Error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	var err error
@@ -156,7 +168,7 @@ func removeJob(ctx context.Context, a *api, id string) error {
 			err = fmt.Errorf("status %q", out.Status)
 		}
 	}
-	return fmt.Errorf("opnsense ping job %s may still be running (remove it under Diagnostics: Ping): %w", id, err)
+	return msg.New(diagnosticJobLeftRunning).With(map[string]any{"job": id, "detail": err.Error()})
 }
 
 // pingError explains a refused ping call: a 400 is a bad request, a 403 a missing privilege.

@@ -42,6 +42,8 @@ const (
 	apiStoreFailed                   msg.Key = "netplane.api.storeFailed"
 	apiTargetDisabled                msg.Key = "netplane.api.targetDisabled"
 	apiTargetNotFound                msg.Key = "netplane.api.targetNotFound"
+	diagnosticFdbMatched             msg.Key = "netplane.diagnostic.fdbMatched"
+	diagnosticFdbNoMatch             msg.Key = "netplane.diagnostic.fdbNoMatch"
 	diagnosticsDeviceRequired        msg.Key = "netplane.diagnostics.deviceRequired"
 	diagnosticsDeviceTargetNotFound  msg.Key = "netplane.diagnostics.deviceTargetNotFound"
 	diagnosticsDriverNotRegistered   msg.Key = "netplane.diagnostics.driverNotRegistered"
@@ -608,9 +610,9 @@ func (s *Server) runFdbLookup(ctx context.Context, req model.DiagnosticRequest, 
 	}
 
 	found := targetMAC != "" && (len(fdbHits) > 0 || len(clientHits) > 0)
-	summary := fmt.Sprintf("No FDB/client match found for %q", query)
+	summary := msg.New(diagnosticFdbNoMatch).With(map[string]any{"query": query})
 	if found {
-		summary = fmt.Sprintf("MAC %s matched %d FDB entries and %d client records", targetMAC, len(fdbHits), len(clientHits))
+		summary = msg.New(diagnosticFdbMatched).With(map[string]any{"mac": targetMAC, "fdb": len(fdbHits), "clients": len(clientHits)})
 	}
 
 	return &model.DiagnosticResult{
