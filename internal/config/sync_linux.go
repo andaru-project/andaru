@@ -662,7 +662,11 @@ func EncryptSecrets(tree SyncTree, identity *age.X25519Identity, previous SyncTr
 		if err = w.Close(); err != nil {
 			return "", err
 		}
-		return "ENC[age:" + base64.StdEncoding.EncodeToString(sealed.Bytes()) + "]", nil
+		value := "ENC[age:" + base64.StdEncoding.EncodeToString(sealed.Bytes()) + "]"
+		if len(value) > syncMaxCiphertext {
+			return "", errSyncCiphertext
+		}
+		return value, nil
 	})
 }
 
@@ -680,7 +684,8 @@ func DecryptSecrets(tree SyncTree, identity *age.X25519Identity) (SyncTree, erro
 		var found syncSecret
 		decoder := json.NewDecoder(bytes.NewReader(plaintext))
 		decoder.DisallowUnknownFields()
-		if decoder.Decode(&found) != nil {
+		var present struct{ Value *string }
+		if decoder.Decode(&found) != nil || json.Unmarshal(plaintext, &present) != nil || present.Value == nil {
 			return "", syncUnreadable(p)
 		}
 		value := found.Value

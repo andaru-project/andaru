@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -161,6 +162,9 @@ func TestSyncSecretHeldByBothSidesIsShared(t *testing.T) {
 	if got := secretNames(t, tree, "nodes/fw1/secrets.json"); slices.Contains(got, "core/WAN_PASSWORD") {
 		t.Errorf("node secrets %v", got)
 	}
+	if got := secretNames(t, tree, "shared/secrets.json"); !slices.Contains(got, "core/WAN_PASSWORD") {
+		t.Errorf("shared secrets %v", got)
+	}
 }
 
 func TestSyncRoundTrip(t *testing.T) {
@@ -304,6 +308,8 @@ func TestSyncSecretsEncryptOneByOne(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		tree["shared/user-credentials.json"] = credentials
+		tree["shared/users.json"] = []byte(`{"schemaVersion":1,"accounts":[],"tombstones":[]}`)
 		tree["shared/secrets.json"] = bytes.Replace(tree["shared/secrets.json"], []byte(`"value": "ddns"`), []byte(`"value": "ddns2"`), 1)
 		if changed, err = EncryptSecrets(tree, identity, first); err != nil {
 			t.Fatal(err)
@@ -311,13 +317,18 @@ func TestSyncSecretsEncryptOneByOne(t *testing.T) {
 	}
 	a, b := lines(first["shared/secrets.json"]), lines(changed["shared/secrets.json"])
 	differ := 0
-	for i := range a {
+	for i := range min(len(a), len(b)) {
 		if a[i] != b[i] {
 			differ++
 		}
 	}
-	if len(a) != len(b) || differ != 1 || !bytes.Equal(first["nodes/fw1/secrets.json"], changed["nodes/fw1/secrets.json"]) {
-		t.Errorf("%d lines changed", differ)
+	if len(a) != len(b) || differ != 1 {
+		t.Errorf("%d of %d lines changed, %d lines now", differ, len(a), len(b))
+	}
+	for p := range first {
+		if p != "shared/secrets.json" && !bytes.Equal(first[p], changed[p]) {
+			t.Errorf("%s changed", p)
+		}
 	}
 	// Decrypting gives the plain tree back, which joins to the backup.
 	plain, err := DecryptSecrets(first, identity)
@@ -345,6 +356,13 @@ func TestSyncSecretsEncryptOneByOne(t *testing.T) {
 		}),
 		"kind": editDoc(t, first, "shared/secrets.json", func(d map[string]any) {
 			d["secrets"].(map[string]any)["core"].(map[string]any)["DDNS_TOKEN"].(map[string]any)["kind"] = "password"
+		}),
+		"no value": editDoc(t, first, "shared/secrets.json", func(d map[string]any) {
+			var sealed bytes.Buffer
+			w, _ := age.Encrypt(&sealed, identity.Recipient())
+			_, _ = w.Write([]byte(`{"scope":"shared","store":"core","name":"DDNS_TOKEN","kind":"ddns"}`))
+			_ = w.Close()
+			d["secrets"].(map[string]any)["core"].(map[string]any)["DDNS_TOKEN"].(map[string]any)["value"] = "ENC[age:" + base64.StdEncoding.EncodeToString(sealed.Bytes()) + "]"
 		}),
 		"plain": editDoc(t, first, "shared/secrets.json", func(d map[string]any) {
 			d["secrets"].(map[string]any)["core"].(map[string]any)["DDNS_TOKEN"].(map[string]any)["value"] = "ddns"
@@ -390,12 +408,8 @@ func TestSyncCiphertextBound(t *testing.T) {
 	tree = editDoc(t, tree, "nodes/fw1/secrets.json", func(d map[string]any) {
 		d["secrets"].(map[string]any)["core"].(map[string]any)["UNUSED"].(map[string]any)["value"] = strings.Repeat("a", 80<<10)
 	})
-	sealed, err := EncryptSecrets(tree, identity, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = DecryptSecrets(sealed, identity); err == nil {
-		t.Fatal("decrypted a ciphertext above the bound")
+	if _, err = EncryptSecrets(tree, identity, nil); err == nil {
+		t.Fatal("wrote a ciphertext above the bound")
 	}
 }
 
