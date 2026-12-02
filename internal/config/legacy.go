@@ -64,7 +64,7 @@ func decodeSavedWith(raw []byte, answers map[string]string) (d declaration, stor
 	// An answer must name a decision; one whose question an earlier answer no longer raises is left unused.
 	for id := range answers {
 		if !slices.ContainsFunc(decisions, func(r decision) bool { return r.id == id }) {
-			return d, 0, nil, nil, fault("VALIDATION_FAILED", "/choices/"+id, msg.New(legacyDecisionUnknown, fmt.Sprintf("No decision is called %q.", id)).With(map[string]any{"decision": id}))
+			return d, 0, nil, nil, fault("VALIDATION_FAILED", "/choices/"+id, msg.New(legacyDecisionUnknown).With(map[string]any{"decision": id}))
 		}
 	}
 	if head.SchemaVersion >= schemaVersion {
@@ -117,7 +117,7 @@ func dropNeverMatching(m map[string]any, origin map[string]string, upgraded []by
 	drop := map[string]bool{}
 	for _, detail := range validatePolicy(&d, len(d.Rules)*2+100) {
 		var n int
-		if detail.Message != neverAddresses && detail.Message != neverPorts {
+		if detail.Key != string(policyNeverAddresses) && detail.Key != string(policyNeverPorts) {
 			continue
 		}
 		if _, e := fmt.Sscanf(detail.Path, "/rules/%d/", &n); e == nil && n < len(d.Rules) && origin[d.Rules[n].ID] != "" {

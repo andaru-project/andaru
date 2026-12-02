@@ -61,21 +61,11 @@ const maxRuleLines = 4096
 // TestLeftOutCapLoads (render, integration) loads that line at this cap: change both together.
 const maxLeftOut = 40
 
-// What a rule that can never match is told. A legacy rule split by upgradeLegacy may be such a rule.
-const (
-	neverAddresses = "The source and destination addresses are of different families, so this rule can never match."
-	neverPorts     = "No port alias is of the family of the rule's addresses, so this rule can never match."
-)
-
 // ICMP types a port alias may name; nft knows them by these names.
 var icmpTypes = map[string][]string{
 	"icmp":   {"echo-request", "echo-reply", "destination-unreachable", "time-exceeded", "parameter-problem", "timestamp-request", "timestamp-reply"},
 	"icmpv6": {"echo-request", "echo-reply", "destination-unreachable", "packet-too-big", "time-exceeded", "parameter-problem"},
 }
-
-// negatedDynamic refuses a URL or host-name alias on a side that leaves it out: its set is empty until its list is
-// fetched, and leaving out an empty set lets every address through.
-const negatedDynamic = "An alias fed from a URL or from host names cannot be left out yet: until its list is fetched it is empty, and leaving it out would let every address through."
 
 // validatePolicy checks the aliases, the rules and the management section against each other and the topology.
 // It reports limit errors at most.
@@ -88,13 +78,13 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 	}
 	unique := func(prefix string, i int, v identity, seen map[string]bool) {
 		if seen[v.ID] {
-			bad(fmt.Sprintf("%s/%d/id", prefix, i), msg.New(fieldIDDuplicate, "Duplicate object identity."))
+			bad(fmt.Sprintf("%s/%d/id", prefix, i), msg.New(fieldIDDuplicate))
 		}
 		if invalidText(v.Name, true) {
-			bad(fmt.Sprintf("%s/%d/name", prefix, i), msg.New(fieldControlCharacters, "Control or format characters are not allowed."))
+			bad(fmt.Sprintf("%s/%d/name", prefix, i), msg.New(fieldControlCharacters))
 		}
 		if seen["name:"+v.Name] {
-			bad(fmt.Sprintf("%s/%d/name", prefix, i), msg.New(fieldNameTaken, "Name already exists in this collection."))
+			bad(fmt.Sprintf("%s/%d/name", prefix, i), msg.New(fieldNameTaken))
 		}
 		seen[v.ID], seen["name:"+v.Name] = true, true
 	}
@@ -118,21 +108,21 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 			"url": {"url", "refreshSeconds"}, "hostnames": {"names", "refreshSeconds"}}[a.Kind]
 		for field, set := range fields {
 			if set && !slices.Contains(want, field) {
-				bad(p+"/"+field, msg.New(policyAddressFieldUnused, "Not used by this kind of address."))
+				bad(p+"/"+field, msg.New(policyAddressFieldUnused))
 			}
 		}
 		switch a.Kind {
 		case "host":
 			v, e := netip.ParseAddr(a.Address)
 			if e != nil || v.Zone() != "" || v.Is4In6() || !v.IsValid() {
-				bad(p+"/address", msg.New(policyHostExpected, "Expected one IPv4 or IPv6 address."))
+				bad(p+"/address", msg.New(policyHostExpected))
 			} else {
 				f[familyOf(v)] = true
 			}
 		case "network":
 			v, e := netip.ParsePrefix(a.Prefix)
 			if e != nil || v.Addr().Is4In6() || v != v.Masked() {
-				bad(p+"/prefix", msg.New(policyNetworkExpected, "Expected a network prefix with its host bits zero."))
+				bad(p+"/prefix", msg.New(policyNetworkExpected))
 			} else {
 				f[familyOf(v.Addr())] = true
 			}
@@ -141,30 +131,30 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 			last, e2 := netip.ParseAddr(a.Last)
 			switch {
 			case e1 != nil || first.Zone() != "":
-				bad(p+"/first", msg.New(policyAddressExpected, "Expected an IPv4 or IPv6 address."))
+				bad(p+"/first", msg.New(policyAddressExpected))
 			case e2 != nil || last.Zone() != "" || first.Is4() != last.Is4() || last.Less(first):
-				bad(p+"/last", msg.New(policyRangeEndInvalid, "Expected an address of the same family, not before the first."))
+				bad(p+"/last", msg.New(policyRangeEndInvalid))
 			default:
 				f[familyOf(first)] = true
 			}
 		case "group":
 			if len(a.Members) == 0 {
-				bad(p+"/members", msg.New(policyGroupEmpty, "A group needs at least one member."))
+				bad(p+"/members", msg.New(policyGroupEmpty))
 			}
 			for j, m := range a.Members {
 				if member, ok := addresses[m]; ok {
 					if member.Kind == "group" {
-						bad(fmt.Sprintf("%s/members/%d", p, j), msg.New(policyAddressMemberInvalid, "Members must be existing address aliases that are not groups."))
+						bad(fmt.Sprintf("%s/members/%d", p, j), msg.New(policyAddressMemberInvalid))
 					} else if member.dynamic() {
-						bad(fmt.Sprintf("%s/members/%d", p, j), msg.New(policyDynamicMember, "An alias fed from a URL or from host names cannot be a group's member yet."))
+						bad(fmt.Sprintf("%s/members/%d", p, j), msg.New(policyDynamicMember))
 					}
 				} else if _, ok := parseAddressLiteral(m); !ok {
-					bad(fmt.Sprintf("%s/members/%d", p, j), msg.New(policyAddressMemberOrLiteralInvalid, "Members must be existing non-group address aliases or literal IP addresses, network prefixes, or ranges."))
+					bad(fmt.Sprintf("%s/members/%d", p, j), msg.New(policyAddressMemberOrLiteralInvalid))
 				}
 			}
 		case "url":
 			if !aliasURL(a.URL) {
-				bad(p+"/url", msg.New(policyURLInvalid, "Expected an https or http URL with a host, a valid port if any, no user name or password, and no spaces or invisible characters."))
+				bad(p+"/url", msg.New(policyURLInvalid))
 			}
 		case "hostnames":
 			for j, name := range a.Names {
@@ -177,18 +167,18 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 					_, numeric = strconv.ParseUint(hex, 16, 64)
 				}
 				if _, e := netip.ParseAddr(name); e == nil || !searchDomain.MatchString(lower) || numeric == nil {
-					bad(fmt.Sprintf("%s/names/%d", p, j), msg.New(policyHostNameExpected, "Expected a host name, such as vpn.example.com, not an address."))
+					bad(fmt.Sprintf("%s/names/%d", p, j), msg.New(policyHostNameExpected))
 				} else if slices.ContainsFunc(a.Names[:j], func(n string) bool { return strings.EqualFold(n, name) }) {
-					bad(fmt.Sprintf("%s/names/%d", p, j), msg.New(policyHostNameDuplicate, "Host name is listed twice."))
+					bad(fmt.Sprintf("%s/names/%d", p, j), msg.New(policyHostNameDuplicate))
 				}
 			}
 		}
 		if a.dynamic() {
 			if a.RefreshSeconds < 60 || a.RefreshSeconds > 86400 {
-				bad(p+"/refreshSeconds", msg.New(policyRefreshInvalid, "Expected a refresh interval from 60 to 86400 seconds."))
+				bad(p+"/refreshSeconds", msg.New(policyRefreshInvalid))
 			}
 			if a.Kind == "hostnames" && len(a.Names) == 0 {
-				bad(p+"/names", msg.New(policyHostNamesRequired, "Expected at least one host name."))
+				bad(p+"/names", msg.New(policyHostNamesRequired))
 			}
 			// Its members are known only once fetched or resolved.
 			f[4], f[6] = true, true
@@ -221,16 +211,16 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 		p := fmt.Sprintf("/aliases/ports/%d", i)
 		ports, types, members := s.Protocol == "tcp" || s.Protocol == "udp", icmpTypes[s.Protocol] != nil, s.Protocol == "group"
 		if !ports && s.Ports != nil {
-			bad(p+"/ports", msg.New(policyPortsOnlyTcpUdp, "Only tcp and udp port aliases have ports."))
+			bad(p+"/ports", msg.New(policyPortsOnlyTcpUdp))
 		}
 		if !types && s.Types != nil {
-			bad(p+"/types", msg.New(policyTypesOnlyIcmp, "Only icmp and icmpv6 port aliases have types."))
+			bad(p+"/types", msg.New(policyTypesOnlyIcmp))
 		}
 		if !members && s.Members != nil {
-			bad(p+"/members", msg.New(policyMembersOnlyGroups, "Only groups have members."))
+			bad(p+"/members", msg.New(policyMembersOnlyGroups))
 		}
 		if ports && len(s.Ports) == 0 {
-			bad(p+"/ports", msg.New(policyPortsRequired, "A tcp or udp port alias needs at least one port."))
+			bad(p+"/ports", msg.New(policyPortsRequired))
 		}
 		for j, raw := range s.Ports {
 			lo, hi, isRange := strings.Cut(raw, "-")
@@ -240,24 +230,24 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 			a, e1 := strconv.Atoi(lo)
 			b, e2 := strconv.Atoi(hi)
 			if e1 != nil || e2 != nil || a < 1 || b > 65535 || a > b || strconv.Itoa(a) != lo || strconv.Itoa(b) != hi {
-				bad(fmt.Sprintf("%s/ports/%d", p, j), msg.New(fieldPortRangeExpected, "Expected a port or a first-last range within 1-65535."))
+				bad(fmt.Sprintf("%s/ports/%d", p, j), msg.New(fieldPortRangeExpected))
 			}
 		}
 		for j, t := range s.Types {
 			if !slices.Contains(icmpTypes[s.Protocol], t) {
-				bad(fmt.Sprintf("%s/types/%d", p, j), msg.New(policyIcmpTypeUnknown, "Unknown "+s.Protocol+" type.").With(map[string]any{"protocol": s.Protocol}))
+				bad(fmt.Sprintf("%s/types/%d", p, j), msg.New(policyIcmpTypeUnknown).With(map[string]any{"protocol": s.Protocol}))
 			}
 		}
 		if members && len(s.Members) == 0 {
-			bad(p+"/members", msg.New(policyGroupEmpty, "A group needs at least one member."))
+			bad(p+"/members", msg.New(policyGroupEmpty))
 		}
 		for j, m := range s.Members {
 			if member, ok := services[m]; ok {
 				if member.Protocol == "group" {
-					bad(fmt.Sprintf("%s/members/%d", p, j), msg.New(policyPortMemberInvalid, "Members must be existing port aliases that are not groups."))
+					bad(fmt.Sprintf("%s/members/%d", p, j), msg.New(policyPortMemberInvalid))
 				}
 			} else if _, _, ok := parsePortLiteral(m); !ok {
-				bad(fmt.Sprintf("%s/members/%d", p, j), msg.New(policyPortMemberOrLiteralInvalid, "Members must be existing non-group port aliases or literal ports (such as tcp/443, udp/53, or icmp/echo-request)."))
+				bad(fmt.Sprintf("%s/members/%d", p, j), msg.New(policyPortMemberOrLiteralInvalid))
 			}
 		}
 	}
@@ -271,20 +261,20 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 		p := fmt.Sprintf("/rules/%d", i)
 		// A rule's name says what it is for and need not be the only one: its place in the list tells rules apart.
 		if ruleIDs[r.ID] {
-			bad(p+"/id", msg.New(fieldIDDuplicate, "Duplicate object identity."))
+			bad(p+"/id", msg.New(fieldIDDuplicate))
 		}
 		ruleIDs[r.ID] = true
 		if invalidText(r.Name, true) {
-			bad(p+"/name", msg.New(fieldControlCharacters, "Control or format characters are not allowed."))
+			bad(p+"/name", msg.New(fieldControlCharacters))
 		}
 		if !slices.Contains([]string{"accept", "drop", "reject"}, r.Action) {
-			bad(p+"/action", msg.New(policyActionInvalid, "Expected accept, drop or reject."))
+			bad(p+"/action", msg.New(policyActionInvalid))
 		}
 		// side checks one side and returns the families its addresses hold; none means it matches both.
 		side := func(field string, s ruleSide) map[int]bool {
 			for j, ref := range s.Zones {
 				if ref != firewallZone && !zones[ref] {
-					bad(fmt.Sprintf("%s/%s/zones/%d", p, field, j), msg.New(fieldZoneMissing, "Expected an existing zone."))
+					bad(fmt.Sprintf("%s/%s/zones/%d", p, field, j), msg.New(fieldZoneMissing))
 				}
 			}
 			f := map[int]bool{}
@@ -296,20 +286,20 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 				} else if lit, ok := parseAddressLiteral(ref); ok {
 					f[lit.family] = true
 				} else {
-					bad(fmt.Sprintf("%s/%s/addresses/%d", p, field, j), msg.New(fieldAddressExpected, "Expected an existing address alias or a literal IP address, network prefix, or range."))
+					bad(fmt.Sprintf("%s/%s/addresses/%d", p, field, j), msg.New(fieldAddressExpected))
 				}
 			}
 			if s.Not {
 				if len(s.Addresses) == 0 {
-					bad(fmt.Sprintf("%s/%s/not", p, field), msg.New(policyLeftOutRequired, "Name the addresses to leave out."))
+					bad(fmt.Sprintf("%s/%s/not", p, field), msg.New(policyLeftOutRequired))
 				}
 				for j, ref := range s.Addresses {
 					if a := addresses[ref]; a != nil && a.dynamic() {
-						bad(fmt.Sprintf("%s/%s/addresses/%d", p, field, j), msg.New(fieldNegatedDynamic, negatedDynamic))
+						bad(fmt.Sprintf("%s/%s/addresses/%d", p, field, j), msg.New(fieldNegatedDynamic))
 					}
 				}
 				if len(s.Addresses) > maxLeftOut {
-					bad(fmt.Sprintf("%s/%s/addresses", p, field), msg.New(policySideLeftOutLimit, fmt.Sprintf("A side leaves out at most %d aliases. Put more of them in a group.", maxLeftOut)).With(map[string]any{"count": maxLeftOut}))
+					bad(fmt.Sprintf("%s/%s/addresses", p, field), msg.New(policySideLeftOutLimit).With(map[string]any{"count": maxLeftOut}))
 				}
 				// Every address but the named ones: either family can match.
 				return map[int]bool{}
@@ -318,16 +308,16 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 		}
 		from, to := side("from", r.From), side("to", r.To)
 		if j := slices.Index(r.From.Zones, firewallZone); j >= 0 {
-			bad(fmt.Sprintf("%s/from/zones/%d", p, j), msg.New(policyFirewallSource, "The firewall is a destination only: there are no rules yet for what the firewall itself sends."))
+			bad(fmt.Sprintf("%s/from/zones/%d", p, j), msg.New(policyFirewallSource))
 		}
 		if r.From.Not && r.To.Not && len(r.From.Addresses) <= maxLeftOut && len(r.To.Addresses) <= maxLeftOut && len(r.From.Addresses)+len(r.To.Addresses) > maxLeftOut {
-			bad(p+"/to/addresses", msg.New(policyRuleLeftOutLimit, fmt.Sprintf("A rule leaves out at most %d aliases on its two sides together. Put more of them in a group.", maxLeftOut)).With(map[string]any{"count": maxLeftOut}))
+			bad(p+"/to/addresses", msg.New(policyRuleLeftOutLimit).With(map[string]any{"count": maxLeftOut}))
 		}
 		if r.toFirewall() && len(r.To.Zones) > 1 {
-			bad(p+"/to/zones", msg.New(policyFirewallWithZones, "The firewall stands alone as a destination. Reaching it and other zones takes two rules."))
+			bad(p+"/to/zones", msg.New(policyFirewallWithZones))
 		}
 		if len(from) > 0 && len(to) > 0 && !(from[4] && to[4]) && !(from[6] && to[6]) {
-			bad(p+"/to/addresses", msg.New(policyNeverAddresses, neverAddresses))
+			bad(p+"/to/addresses", msg.New(policyNeverAddresses))
 		}
 		// The families a port alias or literal can match: icmp only IPv4, icmpv6 only IPv6, ports both.
 		offered, leaves := map[int]bool{}, 0
@@ -363,12 +353,12 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 				continue
 			}
 			if !recordLeaf(ref) {
-				bad(fmt.Sprintf("%s/ports/%d", p, j), msg.New(policyPortExpected, "Expected an existing port alias or a literal port (such as tcp/443, udp/53, or icmp/echo-request)."))
+				bad(fmt.Sprintf("%s/ports/%d", p, j), msg.New(policyPortExpected))
 			}
 		}
 		meets := func(f int) bool { return (len(from) == 0 || from[f]) && (len(to) == 0 || to[f]) && offered[f] }
 		if len(offered) > 0 && !meets(4) && !meets(6) {
-			bad(p+"/ports", msg.New(policyNeverPorts, neverPorts))
+			bad(p+"/ports", msg.New(policyNeverPorts))
 		}
 		// Each zone x address x port alias combination of the two sides is one nft line; a runaway rule would
 		// exhaust the host's filter. Times two: an alias holding both families renders one line per family.
@@ -380,26 +370,26 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 			return max(1, len(s.Zones)) * max(1, len(s.Addresses))
 		}
 		if 2*lines(r.From)*lines(r.To)*max(1, leaves) > maxRuleLines {
-			bad(p, msg.New(policyRuleTooLarge, "This rule expands to too many filter lines. Use address groups or fewer port aliases."))
+			bad(p, msg.New(policyRuleTooLarge))
 		}
 	}
 
 	if m := d.Management; m != nil {
 		if !slices.ContainsFunc(d.Segments, func(s segment) bool { return s.ID == m.Segment }) {
-			bad("/management/segment", msg.New(policySegmentMissing, "Expected an existing segment."))
+			bad("/management/segment", msg.New(policySegmentMissing))
 		}
 		for j, ref := range m.AllowedSources {
 			if a := addresses[ref]; a != nil {
 				if a.dynamic() {
-					bad(fmt.Sprintf("/management/allowedSources/%d", j), msg.New(policyDynamicManagementSource, "An alias fed from a URL or from host names cannot be a management source yet."))
+					bad(fmt.Sprintf("/management/allowedSources/%d", j), msg.New(policyDynamicManagementSource))
 				}
 			} else if _, ok := parseAddressLiteral(ref); !ok {
-				bad(fmt.Sprintf("/management/allowedSources/%d", j), msg.New(fieldAddressExpected, "Expected an existing address alias or a literal IP address, network prefix, or range."))
+				bad(fmt.Sprintf("/management/allowedSources/%d", j), msg.New(fieldAddressExpected))
 			}
 		}
 	}
 	if mode := d.NAT.Outbound.Mode; mode != "" && mode != "none" && mode != "automatic" {
-		bad("/nat/outbound/mode", msg.New(policyManagementRuleInvalid, "Expected none or automatic."))
+		bad("/nat/outbound/mode", msg.New(policyManagementRuleInvalid))
 	}
 	return out
 }

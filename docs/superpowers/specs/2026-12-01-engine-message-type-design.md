@@ -21,15 +21,19 @@ A package `internal/msg`:
 // Key names a message in the presentation layer's catalog (web/src/locales/en.json, under engine.).
 type Key string
 
-// Error is a message for the user: its key and arguments, and an English sentence for logs.
+// Error is a message for the user: its key and arguments.
 type Error struct {
 	Key    Key
 	Params map[string]any // string, number or bool values only
-	Log    string         // English for logs and operators; never shown by the web UI
 }
 
-func (e *Error) Error() string { return e.Log }
+// Error is the message in English, for logs and operators: the catalog's own text, filled from Params.
+func (e *Error) Error() string { return locales.Text("en", "engine."+string(e.Key), e.Params) }
 ```
+
+- **One English.** Go embeds the web UI's catalog files (package `web/src/locales`) and renders the English from
+  them, so no sentence is written twice. Messages first carried a hand-written `Log` beside the key; 1,318 of 1,326
+  copied the catalog word for word.
 
 - **Keys are constants,** declared in the package that uses them: `const natPortMissing msg.Key =
   "config.nat.portMissing"`. The key's text is written once; a misspelt constant name does not compile, and the guard
@@ -40,20 +44,20 @@ func (e *Error) Error() string { return e.Log }
 - **Helpers take a `*msg.Error`.** `bad`, `fault`, `writeError`, `find` and their siblings take the message, not a key
   and a string. There is no helper that takes bare English for the user, so none can be called with it.
 - **English from elsewhere** (a remote service's reply, an add-on's text, a parser's error) is an argument of a keyed
-  message: `msg.Wrap(fleetPollFailed, err)` makes the error's text its `Log` and its `{detail}`, and the catalog
+  message: `msg.Wrap(fleetPollFailed, err)` makes the error's text its `{detail}`, and the catalog
   decides where it goes.
 
 ## On the wire
 
 Unchanged in shape: an error, field error or finding carries `code` (what clients branch on), `key`, `params`, and
-`message`, which now holds `Log`. The web UI renders `engine.<key>`, showing `message` only for a key it does not
+`message`, which holds the catalog's English. The web UI renders `engine.<key>`, showing `message` only for a key it does not
 know (an engine newer than the page); the CLI prints
 `message`, the English an operator reads at a shell. `key` becomes required in the OpenAPI document.
 
 ## Logs
 
 Not localized. A log line is the engine's English: `slog` calls write their own text, and a logged `*msg.Error`
-logs its `Log` with its key and arguments as attributes.
+logs its English with its key and arguments as attributes.
 
 ## The guard
 

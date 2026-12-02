@@ -57,7 +57,7 @@ func addonScriptContext(m *addon.Manifest, a addonEntry, settings map[string]any
 func (r *renderer) addonScripts(basePath string, m *addon.Manifest, a addonEntry, settings map[string]any, env map[string]string,
 	certPaths map[string]map[string]string, taken []renderedAddonSecret) (files []renderedAddonSecret, bundle []byte, ok bool) {
 	failed := func(err error) ([]renderedAddonSecret, []byte, bool) {
-		r.find("error", "ADDON_SCRIPT_FAILED", basePath, msg.New(addonsScriptFailed, fmt.Sprintf("Add-on %q's render script failed: %v", m.Name, err)).With(map[string]any{"name": m.Name, "error": err.Error()}))
+		r.find("error", "ADDON_SCRIPT_FAILED", basePath, msg.New(addonsScriptFailed).With(map[string]any{"name": m.Name, "error": err.Error()}))
 		return nil, nil, false
 	}
 	ctx, err := addonScriptContext(m, a, settings, env, certPaths)
@@ -95,7 +95,7 @@ func (r *renderer) addonScripts(basePath string, m *addon.Manifest, a addonEntry
 			}
 			// The add-on's own message: its English for logs, and its text in every locale it ships with the script's
 			// arguments, for the UI to show in its language.
-			r.find("error", "ADDON_SCRIPT_ERROR", basePath+"/settings"+e.Path, msg.New(addonsScriptMessage, text).With(map[string]any{"detail": text, "texts": texts, "args": args}))
+			r.find("error", "ADDON_SCRIPT_ERROR", basePath+"/settings"+e.Path, msg.New(addonsScriptMessage).With(map[string]any{"detail": text, "texts": texts, "args": args}))
 		}
 		used := map[string]bool{}
 		for _, f := range taken {

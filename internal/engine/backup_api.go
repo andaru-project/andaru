@@ -160,16 +160,16 @@ func isBackupPath(path string) bool {
 
 func (h *backupHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !isBackupPath(r.URL.Path) {
-		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
 		return
 	}
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
-		writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed, "Method not allowed."))
+		writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed))
 		return
 	}
 	if r.URL.RawQuery != "" {
-		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(backupQueryNotSupported, "Query parameters are not supported."))
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(backupQueryNotSupported))
 		return
 	}
 	if r.URL.Path == backupPath {
@@ -181,49 +181,49 @@ func (h *backupHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (h *backupHandler) create(w http.ResponseWriter, r *http.Request) {
 	if !jsonContentType(r.Header.Get("Content-Type")) {
-		writeMessage(w, r, http.StatusUnsupportedMediaType, "UNSUPPORTED_CONTENT", msg.New(identityContentTypeJson, "Content-Type must be application/json."))
+		writeMessage(w, r, http.StatusUnsupportedMediaType, "UNSUPPORTED_CONTENT", msg.New(identityContentTypeJson))
 		return
 	}
 	raw, err := readRequestBody(w, r, backupOptionsMax)
 	if err != nil {
-		writeMessage(w, r, http.StatusRequestEntityTooLarge, "REQUEST_TOO_LARGE", msg.New(backupOptionsTooLarge, "Backup options exceed 64 KiB."))
+		writeMessage(w, r, http.StatusRequestEntityTooLarge, "REQUEST_TOO_LARGE", msg.New(backupOptionsTooLarge))
 		return
 	}
 	var options backupCreateOptions
 	if !strictJSON(raw, &options, "includeSecrets", "includeCredentials", "passphrase", "password") || options.IncludeSecrets == nil {
-		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(backupOptionsInvalid, "Invalid backup options."))
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(backupOptionsInvalid))
 		return
 	}
 	includeCredentials := options.IncludeCredentials != nil && *options.IncludeCredentials
 	sensitive := *options.IncludeSecrets || includeCredentials
 	if sensitive && backup.ValidatePassphrase(options.Passphrase) != nil || !sensitive && (options.Passphrase != "" || options.Password != "") {
-		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(backupPassphraseMismatch, "A valid passphrase is required only when secrets or credentials are included."))
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(backupPassphraseMismatch))
 		return
 	}
 	if !h.expensive.TryLock() {
-		writeMessage(w, r, http.StatusConflict, "BACKUP_BUSY", msg.New(backupBusy, "Another backup or restore operation is running."))
+		writeMessage(w, r, http.StatusConflict, "BACKUP_BUSY", msg.New(backupBusy))
 		return
 	}
 	defer h.expensive.Unlock()
 	actor, ok := actorFromRequest(r)
 	if !ok {
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSessionRequired, "A verified root or human session is required."))
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSessionRequired))
 		return
 	}
 	if sensitive && !actor.Root && (actor.Actor.Kind != "account" || !hasCapability(actor, "backups.exportSecrets") || options.Password == "") {
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden, "Secret export requires a human session, export capability, and password reauthentication."))
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden))
 		return
 	}
 	var exportIntent audit.Intent
 	if sensitive {
 		var operationID [16]byte
 		if _, err = rand.Read(operationID[:]); err != nil {
-			writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(backupSecretExportAuditFailed, "Secret export could not create an audit operation."))
+			writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(backupSecretExportAuditFailed))
 			return
 		}
 		requestHash, hashErr := h.identities.HashRequest(r.Context(), raw)
 		if hashErr != nil {
-			writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(backupSecretExportAuditFailed, "Secret export could not create an audit operation."))
+			writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(backupSecretExportAuditFailed))
 			return
 		}
 		exportIntent = audit.Intent{OperationID: hex.EncodeToString(operationID[:]), Actor: actor.Actor, Source: actor.Source, Action: audit.ActionSecretExported, RequestHash: requestHash, Category: audit.CategoryProtected}
@@ -269,14 +269,14 @@ func (h *backupHandler) create(w http.ResponseWriter, r *http.Request) {
 		})
 	})
 	if errors.Is(err, identity.ErrAuthentication) {
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden, "Secret export requires a human session, export capability, and password reauthentication."))
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden))
 		return
 	}
 	if err != nil {
 		if errors.Is(err, audit.ErrOperationConflict) || errors.Is(err, audit.ErrOperationInFlight) || errors.Is(err, audit.ErrGeneralSaturated) || errors.Is(err, audit.ErrProtectedSaturated) || errors.Is(err, audit.ErrStorage) || errors.Is(err, audit.ErrIntegrity) || errors.Is(err, audit.ErrReconciliationRequired) {
 			writeSecurityError(w, r, err)
 		} else {
-			writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(backupCaptureUnavailable, "Backup capture is unavailable; inspect the engine journal."))
+			writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(backupCaptureUnavailable))
 		}
 		return
 	}
@@ -319,7 +319,7 @@ func (h *backupHandler) create(w http.ResponseWriter, r *http.Request) {
 func (h *backupHandler) restore(w http.ResponseWriter, r *http.Request, preview bool) {
 	mediaType, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "multipart/form-data" || params["boundary"] == "" {
-		writeMessage(w, r, http.StatusUnsupportedMediaType, "UNSUPPORTED_CONTENT", msg.New(backupContentTypeMultipart, "Content-Type must be multipart/form-data."))
+		writeMessage(w, r, http.StatusUnsupportedMediaType, "UNSUPPORTED_CONTENT", msg.New(backupContentTypeMultipart))
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, restoreBodyMax)
@@ -331,23 +331,23 @@ func (h *backupHandler) restore(w http.ResponseWriter, r *http.Request, preview 
 			if errors.Is(err, errArchiveLimit) {
 				code = "ARCHIVE_LIMIT"
 			}
-			writeMessage(w, r, http.StatusRequestEntityTooLarge, code, msg.New(backupRestoreTooLarge, "Restore request exceeds its limit."))
+			writeMessage(w, r, http.StatusRequestEntityTooLarge, code, msg.New(backupRestoreTooLarge))
 			return
 		}
-		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(backupRestoreBodyInvalid, "Invalid restore multipart body."))
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(backupRestoreBodyInvalid))
 		return
 	}
 	var options restoreOptions
 	if !strictJSON(optionsBytes, &options, "passphrase", "stores", "operationId", "expectedSavedVersion", "expectedIdentityRevision", "rootAdministrator") {
-		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(backupRestoreOptionsInvalid, "Invalid restore options."))
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(backupRestoreOptionsInvalid))
 		return
 	}
 	if !validStores(options.Stores, preview) || preview && options.RootAdministrator != nil {
-		writeMessage(w, r, http.StatusUnprocessableEntity, "INVALID_RESTORE", msg.New(backupRestoreStoresInvalid, "Restore store selection must be nonempty, unique, and supported."))
+		writeMessage(w, r, http.StatusUnprocessableEntity, "INVALID_RESTORE", msg.New(backupRestoreStoresInvalid))
 		return
 	}
 	if !h.expensive.TryLock() {
-		writeMessage(w, r, http.StatusConflict, "BACKUP_BUSY", msg.New(backupBusy, "Another backup or restore operation is running."))
+		writeMessage(w, r, http.StatusConflict, "BACKUP_BUSY", msg.New(backupBusy))
 		return
 	}
 	defer h.expensive.Unlock()
@@ -372,7 +372,7 @@ func (h *backupHandler) restore(w http.ResponseWriter, r *http.Request, preview 
 	}
 	selected, ok := selectDocuments(archive.Documents, options.Stores)
 	if !ok {
-		writeMessage(w, r, http.StatusUnprocessableEntity, "UNSUPPORTED_SCOPE", msg.New(backupStoreNotInArchive, "A selected store is not present in the archive."))
+		writeMessage(w, r, http.StatusUnprocessableEntity, "UNSUPPORTED_SCOPE", msg.New(backupStoreNotInArchive))
 		return
 	}
 	configInput := config.RestoreDocuments{Configuration: selected.Configuration, ConfigurationSecrets: selected.ConfigurationSecrets}
@@ -390,7 +390,7 @@ func (h *backupHandler) restore(w http.ResponseWriter, r *http.Request, preview 
 			response.UnresolvedSecrets, response.BlockingSecrets = nonNil(plan.UnresolvedSecrets), nonNil(plan.BlockingSecrets)
 			response.HardwareFindings, err = h.hardware(r.Context(), plan.Configuration)
 			if err != nil {
-				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(backupInventoryUnavailable, "Interface inventory is unavailable; inspect the engine journal."))
+				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(backupInventoryUnavailable))
 				return
 			}
 		}
@@ -415,18 +415,18 @@ func (h *backupHandler) restore(w http.ResponseWriter, r *http.Request, preview 
 		return
 	}
 	if options.OperationID == "" || (configInput.Configuration != nil || configInput.ConfigurationSecrets != nil) && options.ExpectedSavedVersion == "" || (identityInput.Users != nil || identityInput.UserCredentials != nil) && options.ExpectedIdentityRevision == nil {
-		writeMessage(w, r, http.StatusPreconditionRequired, "PRECONDITION_REQUIRED", msg.New(backupRestorePreconditionRequired, "Operation ID and selected-store revisions are required."))
+		writeMessage(w, r, http.StatusPreconditionRequired, "PRECONDITION_REQUIRED", msg.New(backupRestorePreconditionRequired))
 		return
 	}
 	actor, ok := actorFromRequest(r)
 	if !ok {
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired, "A verified actor is required."))
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired))
 		return
 	}
 	var rootAdministrator *identity.RootAdministrator
 	if options.RootAdministrator != nil {
 		if !actor.Root {
-			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupRecoveryAdminRootOnly, "Only the local root console may create a recovery administrator during restore."))
+			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupRecoveryAdminRootOnly))
 			return
 		}
 		password := []byte(options.RootAdministrator.Password)
@@ -640,31 +640,31 @@ func readRequestBody(w http.ResponseWriter, r *http.Request, limit int) ([]byte,
 func writeBackupError(w http.ResponseWriter, r *http.Request, err error) {
 	var archiveError *backup.Error
 	if !errors.As(err, &archiveError) {
-		writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(backupProcessingUnavailable, "Backup processing is unavailable."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(backupProcessingUnavailable))
 		return
 	}
 	switch code := archiveError.Code; code {
 	case "ARCHIVE_LIMIT":
-		writeMessage(w, r, http.StatusRequestEntityTooLarge, code, msg.New(backupArchiveTooLarge, "Archive exceeds its limit."))
+		writeMessage(w, r, http.StatusRequestEntityTooLarge, code, msg.New(backupArchiveTooLarge))
 	case "INVALID_ARCHIVE":
-		writeMessage(w, r, http.StatusBadRequest, code, msg.New(backupArchiveMalformed, "Archive is malformed."))
+		writeMessage(w, r, http.StatusBadRequest, code, msg.New(backupArchiveMalformed))
 	case "PASSPHRASE_INVALID", "DECRYPTION_FAILED":
-		writeMessage(w, r, http.StatusUnprocessableEntity, code, msg.New(backupPassphraseInvalid, "The archive passphrase is invalid or decryption failed."))
+		writeMessage(w, r, http.StatusUnprocessableEntity, code, msg.New(backupPassphraseInvalid))
 	default:
-		writeMessage(w, r, http.StatusUnprocessableEntity, code, msg.New(backupArchiveUnsupported, "Archive content is not supported or could not be authenticated."))
+		writeMessage(w, r, http.StatusUnprocessableEntity, code, msg.New(backupArchiveUnsupported))
 	}
 }
 
 func writeRestoreError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, errRestoreOperationConflict):
-		writeMessage(w, r, http.StatusConflict, "IDEMPOTENCY_CONFLICT", msg.New(backupRestoreConflict, "Operation ID conflicts with a different recorded restore."))
+		writeMessage(w, r, http.StatusConflict, "IDEMPOTENCY_CONFLICT", msg.New(backupRestoreConflict))
 	case errors.Is(err, errJournalNewer):
-		writeMessage(w, r, http.StatusConflict, "IDEMPOTENCY_CONFLICT", msg.New(backupRestoreNewer, "Operation ID belongs to a restore a newer Andaru recorded."))
+		writeMessage(w, r, http.StatusConflict, "IDEMPOTENCY_CONFLICT", msg.New(backupRestoreNewer))
 	case errors.Is(err, errRestoreAbandoned):
-		writeMessage(w, r, http.StatusConflict, "RESTORE_ABANDONED", msg.New(backupRestoreAbandoned, "This restore never settled and was set aside; start a new one."))
+		writeMessage(w, r, http.StatusConflict, "RESTORE_ABANDONED", msg.New(backupRestoreAbandoned))
 	case errors.Is(err, errRestoreStateConflict):
-		writeMessage(w, r, http.StatusServiceUnavailable, "RESTORE_RECONCILIATION_REQUIRED", msg.New(backupRestoreReconciliationRequired, "The restore outcome cannot be reconciled safely."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "RESTORE_RECONCILIATION_REQUIRED", msg.New(backupRestoreReconciliationRequired))
 	case errors.Is(err, audit.ErrOperationConflict), errors.Is(err, audit.ErrOperationInFlight), errors.Is(err, audit.ErrGeneralSaturated), errors.Is(err, audit.ErrProtectedSaturated), errors.Is(err, audit.ErrStorage), errors.Is(err, audit.ErrIntegrity), errors.Is(err, audit.ErrReconciliationRequired):
 		writeSecurityError(w, r, err)
 	case errors.Is(err, identity.ErrInvalid), errors.Is(err, identity.ErrNotFound), errors.Is(err, identity.ErrConflict), errors.Is(err, identity.ErrDuplicate), errors.Is(err, identity.ErrInvariant), errors.Is(err, identity.ErrAccountLimit), errors.Is(err, identity.ErrTokenLimit):

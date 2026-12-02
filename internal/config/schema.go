@@ -109,7 +109,7 @@ func schemaErrors(err error) error {
 				return
 			}
 		}
-		details = append(details, fieldError(p, msg.New(schemaValueInvalid, "Value does not satisfy the declared shape or constraint.")))
+		details = append(details, fieldError(p, msg.New(schemaValueInvalid)))
 	}
 	walk(ve)
 	return details
@@ -143,7 +143,7 @@ func decodeDeclaration(raw []byte) (declaration, error) {
 		return d, schemaErrors(e)
 	}
 	if e = json.Unmarshal(raw, &d); e != nil {
-		return d, validationError{fieldError("", msg.New(schemaIntegerFieldsInvalid, "Expected bounded integer fields."))}
+		return d, validationError{fieldError("", msg.New(schemaIntegerFieldsInvalid))}
 	}
 	if details := slices.Concat(validateRoles(&d), validateTopology(&d), validatePolicy(&d, 100), validateNAT(&d), validateServices(&d), validateAddons(&d), validatePKI(&d), validateACME(&d), validateRoutes(&d), validateWireGuard(&d), validateIPsec(&d), validateUPnP(&d), validateOpenVPN(&d), validateDDNS(&d)); len(details) > 0 {
 		return declaration{}, validationError(details)

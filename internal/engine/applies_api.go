@@ -199,7 +199,7 @@ func (h *appliesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		w.Header().Set("Allow", strings.Join(methods, ", "))
-		writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed, "Method not allowed."))
+		writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed))
 		return false
 	}
 	if rest == "" {
@@ -215,7 +215,7 @@ func (h *appliesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	parts := strings.Split(strings.TrimPrefix(rest, "/"), "/")
 	if !strings.HasPrefix(rest, "/") || !applyID.MatchString(parts[0]) || len(parts) > 2 || (len(parts) == 2 && parts[1] != "confirmation" && parts[1] != "rollback") {
-		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
 		return
 	}
 	id, _ := strconv.Atoi(parts[0])
@@ -232,7 +232,7 @@ func (h *appliesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (h *appliesHandler) unavailable(w http.ResponseWriter, r *http.Request, what string, err error) {
 	slog.ErrorContext(r.Context(), what, "error", err)
-	writeMessage(w, r, http.StatusServiceUnavailable, "REALIZE_UNAVAILABLE", msg.New(applyRealizeUnavailable, "The apply machinery is unavailable; inspect the engine journal."))
+	writeMessage(w, r, http.StatusServiceUnavailable, "REALIZE_UNAVAILABLE", msg.New(applyRealizeUnavailable))
 }
 
 func (h *appliesHandler) list(w http.ResponseWriter, r *http.Request) {
@@ -287,7 +287,7 @@ func realizes(ctx context.Context, read func(context.Context, *config.Version) (
 func (h *appliesHandler) show(w http.ResponseWriter, r *http.Request, id int) {
 	g, err := generation.Read(h.dir, id)
 	if errors.Is(err, fs.ErrNotExist) {
-		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
 		return
 	}
 	if err != nil {
@@ -363,7 +363,7 @@ func (h *appliesHandler) create(w http.ResponseWriter, r *http.Request) {
 		version, err = config.ParseVersion(*request.SavedVersion)
 	}
 	if err != nil || request.SavedVersion == nil || decoder.More() || timeout < 30 || timeout > 600 {
-		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(applyRequestInvalid, "An apply needs savedVersion and may set confirmTimeoutSeconds (30 to 600)."))
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(applyRequestInvalid))
 		return
 	}
 	// The change must not die with the connection that asked for it: that connection is what the change may cut.
@@ -378,7 +378,7 @@ func (h *appliesHandler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.SavedVersion != version {
-		writeMessage(w, r, http.StatusPreconditionFailed, "PRECONDITION_FAILED", msg.New(applyNotSavedHead, "Only the saved head can be applied; it is version "+string(input.SavedVersion)+". Preview it, then apply that version.").With(map[string]any{"version": string(input.SavedVersion)}))
+		writeMessage(w, r, http.StatusPreconditionFailed, "PRECONDITION_FAILED", msg.New(applyNotSavedHead).With(map[string]any{"version": string(input.SavedVersion)}))
 		return
 	}
 	pointers, _, err := generation.List(h.dir)
@@ -387,27 +387,27 @@ func (h *appliesHandler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if pointers.Pending != nil {
-		writeMessage(w, r, http.StatusConflict, "APPLY_IN_PROGRESS", msg.New(applyAwaitingConfirmation, "Apply "+strconv.Itoa(*pointers.Pending)+" is awaiting confirmation; confirm it or roll it back first.").With(map[string]any{"id": *pointers.Pending}))
+		writeMessage(w, r, http.StatusConflict, "APPLY_IN_PROGRESS", msg.New(applyAwaitingConfirmation).With(map[string]any{"id": *pointers.Pending}))
 		return
 	}
 	gate, err := gatherGate(ctx, h.read, h.dir, pointers, input.Value, input.Secrets, input.AddonSecrets, input.CertificateKeys, input.Catalog)
 	switch {
 	case errors.Is(err, errInventory):
 		slog.ErrorContext(ctx, "host inventory unavailable for apply", "error", err)
-		writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventoryInterfacesUnavailable, "Interface inventory is unavailable; inspect the engine journal."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventoryInterfacesUnavailable))
 		return
 	case errors.Is(err, errRender):
 		slog.ErrorContext(ctx, "saved declaration could not be rendered", "error", err)
-		writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(configSavedUnavailable, "Saved configuration is unavailable; inspect the engine journal."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(configSavedUnavailable))
 		return
 	case err != nil:
 		h.unavailable(w, r, "read the live generation", err)
 		return
 	}
 	if findings := applyFindings(gate); len(findings) > 0 {
-		refused := msg.New(applyRefused, "This configuration cannot be applied to this host as it stands.")
+		refused := msg.New(applyRefused)
 		writeJSON(w, r, http.StatusUnprocessableEntity, errorResponse{Error: errorBody{
-			Code: "APPLY_REFUSED", Key: string(refused.Key), Message: refused.Log, Details: []errorDetail{}, Findings: findings,
+			Code: "APPLY_REFUSED", Key: string(refused.Key), Message: refused.Error(), Details: []errorDetail{}, Findings: findings,
 		}})
 		return
 	}
@@ -487,7 +487,7 @@ func (h *appliesHandler) create(w http.ResponseWriter, r *http.Request) {
 		err = generation.Observe(ctx, h.dir, store)
 	}
 	if errors.Is(err, authz.ErrTransitionInProgress) {
-		writeMessage(w, r, http.StatusConflict, "APPLY_IN_PROGRESS", msg.New(applyStateChanged, "The live generation or authorization state changed while this apply was prepared; retry it."))
+		writeMessage(w, r, http.StatusConflict, "APPLY_IN_PROGRESS", msg.New(applyStateChanged))
 		return
 	}
 	if err != nil {
@@ -526,7 +526,7 @@ func (h *appliesHandler) create(w http.ResponseWriter, r *http.Request) {
 			finishAddonBus(ctx)
 		}
 		if errors.Is(err, identity.ErrConflict) {
-			writeMessage(w, r, http.StatusPreconditionFailed, "IDENTITY_REVISION_CHANGED", msg.New(applyIdentityChanged, "Identity changed after this apply candidate was created; retry the apply."))
+			writeMessage(w, r, http.StatusPreconditionFailed, "IDENTITY_REVISION_CHANGED", msg.New(applyIdentityChanged))
 			return
 		}
 		h.unavailable(w, r, "authorize generation activation", err)
@@ -557,7 +557,7 @@ func (h *appliesHandler) create(w http.ResponseWriter, r *http.Request) {
 func (h *appliesHandler) finish(w http.ResponseWriter, r *http.Request, id int, action string) {
 	actor, verified := actorFromRequest(r)
 	if !verified {
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired, "A verified actor is required."))
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired))
 		return
 	}
 	h.mu.Lock()
@@ -567,7 +567,7 @@ func (h *appliesHandler) finish(w http.ResponseWriter, r *http.Request, id int, 
 	defer cancel()
 	before, err := generation.Read(h.dir, id)
 	if errors.Is(err, fs.ErrNotExist) {
-		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
 		return
 	}
 	if err != nil {
@@ -579,7 +579,7 @@ func (h *appliesHandler) finish(w http.ResponseWriter, r *http.Request, id int, 
 		verb, want, extra = "rollback", generation.RolledBack, []string{"requested"}
 	}
 	if err == nil && before.State.State != generation.Awaiting && before.State.State != generation.Activating {
-		writeMessage(w, r, http.StatusConflict, "APPLY_NOT_AWAITING", msg.New(applyNotChangeable, "Apply "+strconv.Itoa(id)+" is "+before.State.State+" and can no longer be changed.").With(map[string]any{"id": id, "state": before.State.State}))
+		writeMessage(w, r, http.StatusConflict, "APPLY_NOT_AWAITING", msg.New(applyNotChangeable).With(map[string]any{"id": id, "state": before.State.State}))
 		return
 	}
 	if err == nil && action == "confirmation" {
@@ -614,7 +614,7 @@ func (h *appliesHandler) finish(w http.ResponseWriter, r *http.Request, id int, 
 				return nil
 			})
 			if errors.Is(err, errNewAdminSessionRequired) {
-				writeMessage(w, r, http.StatusForbidden, "NEW_ADMIN_SESSION_REQUIRED", msg.New(applyNewAdminSessionRequired, "Authorization changes require confirmation by root or a newly authenticated human administrator."))
+				writeMessage(w, r, http.StatusForbidden, "NEW_ADMIN_SESSION_REQUIRED", msg.New(applyNewAdminSessionRequired))
 				return
 			}
 			if err != nil {
@@ -653,7 +653,7 @@ func (h *appliesHandler) finish(w http.ResponseWriter, r *http.Request, id int, 
 		slog.WarnContext(ctx, verb+" did not finish cleanly", "generation", id, "error", runErr)
 	}
 	if g.State.State != want {
-		writeMessage(w, r, http.StatusConflict, "APPLY_NOT_AWAITING", msg.New(applyNotChanged, "Apply "+strconv.Itoa(id)+" is "+g.State.State+"; it was not changed.").With(map[string]any{"id": id, "state": g.State.State}))
+		writeMessage(w, r, http.StatusConflict, "APPLY_NOT_AWAITING", msg.New(applyNotChanged).With(map[string]any{"id": id, "state": g.State.State}))
 		return
 	}
 	h.runner.Disarm(ctx, id)

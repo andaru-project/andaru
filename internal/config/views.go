@@ -132,7 +132,7 @@ func viewSecretInScope(ref *secretReference, scope string, secrets secretDocumen
 	}
 	meta, ok := secrets.Scopes[scope][ref.Secret]
 	if !ok && !ref.Unresolved {
-		return nil, fault("STORE_UNAVAILABLE", "", msg.New(viewsSecretReferenceUnavailable, "Secret reference is unavailable."))
+		return nil, fault("STORE_UNAVAILABLE", "", msg.New(viewsSecretReferenceUnavailable))
 	}
 	if !ok {
 		meta.Version = "0"
@@ -230,7 +230,7 @@ func viewObject(v any, version Version, secrets secretDocument) (ObjectView, err
 		v = view
 	}
 	if v == nil {
-		return ObjectView{}, fault("NOT_FOUND", "", msg.New(changesObjectNotFound, "Object does not exist."))
+		return ObjectView{}, fault("NOT_FOUND", "", msg.New(changesObjectNotFound))
 	}
 	raw, e := json.Marshal(v)
 	if e != nil {

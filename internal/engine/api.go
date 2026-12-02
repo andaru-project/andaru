@@ -239,12 +239,12 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 		switch r.URL.Path {
 		case "/api/v1/status/links", "/api/v1/status/prefixes", "/api/v1/status/leases", "/api/v1/status/lldp", "/api/v1/status/offloads", "/api/v1/status/system", "/api/v1/status/usage", "/api/v1/status/traffic", "/api/v1/openapi.json":
 		default:
-			writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
+			writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
-			writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed, "Method not allowed."))
+			writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed))
 			return
 		}
 		if r.URL.Path == "/api/v1/openapi.json" {
@@ -258,7 +258,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 			view, err := generation.ReadPrefixView(prefixesRoot)
 			if err != nil {
 				slog.ErrorContext(r.Context(), "delegated prefixes unavailable", "error", err)
-				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventoryPrefixesUnavailable, "The delegated prefixes are unavailable; inspect the engine journal."))
+				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventoryPrefixesUnavailable))
 				return
 			}
 			writeJSON(w, r, http.StatusOK, view)
@@ -268,7 +268,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 			view, err := generation.ReadLeaseView(leasesRoot, leasesNow())
 			if err != nil {
 				slog.ErrorContext(r.Context(), "DHCP leases unavailable", "error", err)
-				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventoryLeasesUnavailable, "The DHCP leases are unavailable; inspect the engine journal."))
+				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventoryLeasesUnavailable))
 				return
 			}
 			writeJSON(w, r, http.StatusOK, view)
@@ -280,7 +280,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 				if r.Context().Err() == nil {
 					slog.ErrorContext(r.Context(), "LLDP neighbors unavailable", "error", err)
 				}
-				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventoryLldpUnavailable, "LLDP neighbors are unavailable; inspect the engine journal."))
+				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventoryLldpUnavailable))
 				return
 			}
 			if neighbors == nil {
@@ -295,7 +295,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 				if r.Context().Err() == nil {
 					slog.ErrorContext(r.Context(), "device offloads unavailable", "error", err)
 				}
-				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventoryOffloadsUnavailable, "Device offloads are unavailable; inspect the engine journal."))
+				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventoryOffloadsUnavailable))
 				return
 			}
 			if devices == nil {
@@ -321,7 +321,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 				delete(query, "since")
 			}
 			if err != nil || len(query) != 0 {
-				writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(inventoryUsageQueryInvalid, "Only since is supported, once, as a time in the form the readings carry."))
+				writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(inventoryUsageQueryInvalid))
 				return
 			}
 			writeJSON(w, r, http.StatusOK, traffic.view(since))
@@ -331,7 +331,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 			usage, err := host.ReadUsage(systemRoot, time.Now())
 			if err != nil {
 				slog.ErrorContext(r.Context(), "system usage unavailable", "error", err)
-				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventoryUsageUnavailable, "The system's usage is unavailable; inspect the engine journal."))
+				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventoryUsageUnavailable))
 				return
 			}
 			writeJSON(w, r, http.StatusOK, usage)
@@ -341,7 +341,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 			info, err := host.ReadSystemInfo(systemRoot, time.Now())
 			if err != nil {
 				slog.ErrorContext(r.Context(), "system description unavailable", "error", err)
-				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventorySystemUnavailable, "The system description is unavailable; inspect the engine journal."))
+				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventorySystemUnavailable))
 				return
 			}
 			writeJSON(w, r, http.StatusOK, systemResponse{Version: buildVersion, SafeMode: generation.ReadSafeMode(systemRoot, stateDir), SystemInfo: info})
@@ -350,7 +350,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 		links, err := readLinks(r.Context())
 		if err != nil {
 			slog.ErrorContext(r.Context(), "interface inventory unavailable", "error", err)
-			writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventoryInterfacesUnavailable, "Interface inventory is unavailable; inspect the engine journal."))
+			writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventoryInterfacesUnavailable))
 			return
 		}
 		if links == nil {
@@ -363,7 +363,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 // writeMessage writes m as the response's error: code for clients to branch on, m's key and params for the UI, and its
 // Log as the English message.
 func writeMessage(w http.ResponseWriter, r *http.Request, status int, code string, m *msg.Error) {
-	writeJSON(w, r, status, errorResponse{Error: errorBody{Code: code, Message: m.Log, Key: string(m.Key), Params: m.Params, Details: []errorDetail{}}})
+	writeJSON(w, r, status, errorResponse{Error: errorBody{Code: code, Message: m.Error(), Key: string(m.Key), Params: m.Params, Details: []errorDetail{}}})
 }
 
 func writeJSON(w http.ResponseWriter, r *http.Request, status int, body any) {

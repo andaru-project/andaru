@@ -1,31 +1,24 @@
 package catalogcheck
 
 import (
-	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/andaru-project/andaru/web/src/locales"
 )
 
 // Every msg.Key constant names an entry of the web UI's catalog: engine.<key> in web/src/locales/en.json, or its
 // plural forms, and every engine. entry is named by one. Keys are only ever such constants, and a message whose params
 // are a literal map gives every placeholder of its catalog text.
 func TestKeyConstantsAreInTheCatalog(t *testing.T) {
-	raw, err := os.ReadFile("../../web/src/locales/en.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var catalog map[string]string
-	if err := json.Unmarshal(raw, &catalog); err != nil {
-		t.Fatal(err)
-	}
+	catalog := locales.Catalogs["en"]
 	fset := token.NewFileSet()
 	type parsed struct {
 		dir  string

@@ -286,18 +286,18 @@ func (h *webAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	peer, ok := r.Context().Value(peerKey{}).(peerIdentity)
 	if !ok || !peer.verified || !peer.web {
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(webPeerUnverified, "The web peer is not verified."))
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(webPeerUnverified))
 		return
 	}
 	sourceValues := r.Header.Values(WebSourceHeader)
 	if len(sourceValues) != 1 || !validSource(sourceValues[0]) || strings.HasPrefix(sourceValues[0], "unix") || sourceValues[0] == "local" {
-		writeMessage(w, r, http.StatusBadRequest, "INVALID_SOURCE", msg.New(webSourceRequired, "Verified client source metadata is required."))
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_SOURCE", msg.New(webSourceRequired))
 		return
 	}
 	source := sourceValues[0]
 	r.Header.Del(WebSourceHeader)
 	if _, ok = h.hosts[r.Host]; !ok {
-		writeMessage(w, r, http.StatusMisdirectedRequest, "INVALID_HOST", msg.New(webHostInvalid, "The request Host is not configured for management."))
+		writeMessage(w, r, http.StatusMisdirectedRequest, "INVALID_HOST", msg.New(webHostInvalid))
 		return
 	}
 	if r.URL.Path == "/api/v1/startup-status" {
@@ -309,7 +309,7 @@ func (h *webAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/api/v1/setup/code" {
-		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
 		return
 	}
 	if r.URL.Path == "/api/v1/session" {
@@ -329,7 +329,7 @@ func (h *webAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.Contains(r.URL.Path, "/bootstrap") {
-		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
 		return
 	}
 	h.protected(w, r, source)
@@ -345,7 +345,7 @@ func (h *webAPI) startupStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	revision, err := h.identities.Revision(r.Context())
 	if err != nil {
-		writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", msg.New(webIdentityStatusUnavailable, "Identity status is unavailable."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", msg.New(webIdentityStatusUnavailable))
 		return
 	}
 	if revision > 0 && h.setupCodes != nil {
@@ -371,7 +371,7 @@ func (h *webAPI) login(w http.ResponseWriter, r *http.Request, source string) {
 	if !noQuery(w, r) || !h.requireOrigin(w, r) {
 		return
 	}
-	if h.refuseExistingCredential(w, r, msg.New(webLoginCredentialPresent, "Login requests cannot carry an existing credential.")) {
+	if h.refuseExistingCredential(w, r, msg.New(webLoginCredentialPresent)) {
 		return
 	}
 	_, request, ok := decodeIdentityBody[webLoginRequest](w, r, webLoginBodyLimit, "login", "password")
@@ -422,14 +422,14 @@ func (h *webAPI) authenticateAndStartSession(w http.ResponseWriter, r *http.Requ
 
 func (h *webAPI) loginError(w http.ResponseWriter, r *http.Request, source string, loginErr error) {
 	if errors.Is(loginErr, errWebAuditUnavailable) {
-		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(webLoginUnavailable, "Login is temporarily unavailable."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(webLoginUnavailable))
 		return
 	}
 	action, reason, status := audit.ActionLoginFailure, audit.ReasonInvalidCredentials, http.StatusUnauthorized
 	if errors.Is(loginErr, identity.ErrRateLimited) {
 		action, reason, status = audit.ActionLoginBackoff, audit.ReasonRateLimited, http.StatusTooManyRequests
 	} else if !errors.Is(loginErr, identity.ErrAuthentication) {
-		writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", msg.New(webLoginUnavailable, "Login is temporarily unavailable."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", msg.New(webLoginUnavailable))
 		return
 	}
 	if _, err := h.coordinator.audits.Append(r.Context(), audit.Event{
@@ -437,10 +437,10 @@ func (h *webAPI) loginError(w http.ResponseWriter, r *http.Request, source strin
 		Result: audit.ResultFailure, Category: audit.CategoryGeneral,
 		Metadata: map[string]string{audit.MetadataReasonCode: reason},
 	}); err != nil {
-		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(webLoginUnavailable, "Login is temporarily unavailable."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(webLoginUnavailable))
 		return
 	}
-	writeMessage(w, r, status, "AUTHENTICATION_FAILED", msg.New(webLoginFailed, "The login or password is invalid, or login is temporarily unavailable."))
+	writeMessage(w, r, status, "AUTHENTICATION_FAILED", msg.New(webLoginFailed))
 }
 
 func (h *webAPI) currentSession(w http.ResponseWriter, r *http.Request, source string) {
@@ -456,7 +456,7 @@ func (h *webAPI) currentSession(w http.ResponseWriter, r *http.Request, source s
 		if errors.Is(err, identity.ErrAuthentication) {
 			writeAuthenticationFailure(w, r)
 		} else {
-			writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", msg.New(webSessionRefreshUnavailable, "Session refresh is temporarily unavailable."))
+			writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", msg.New(webSessionRefreshUnavailable))
 		}
 		return
 	}
@@ -469,7 +469,7 @@ func (h *webAPI) currentSession(w http.ResponseWriter, r *http.Request, source s
 func (h *webAPI) preferences(w http.ResponseWriter, r *http.Request, source string) {
 	unavailable := func(err error) {
 		slog.ErrorContext(r.Context(), "preferences unavailable", "error", err)
-		writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(webPreferencesUnavailable, "Preferences are temporarily unavailable."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(webPreferencesUnavailable))
 	}
 	var document []byte
 	switch r.Method {
@@ -495,22 +495,22 @@ func (h *webAPI) preferences(w http.ResponseWriter, r *http.Request, source stri
 			return
 		}
 		if !jsonContentType(r.Header.Get("Content-Type")) {
-			writeMessage(w, r, http.StatusUnsupportedMediaType, "UNSUPPORTED_CONTENT", msg.New(webPreferencesContentType, "Preferences must be application/json."))
+			writeMessage(w, r, http.StatusUnsupportedMediaType, "UNSUPPORTED_CONTENT", msg.New(webPreferencesContentType))
 			return
 		}
 		var err error
 		document, err = readRequestBody(w, r, maxPreferencesBytes)
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeMessage(w, r, http.StatusRequestEntityTooLarge, "REQUEST_TOO_LARGE", msg.New(webPreferencesTooLarge, "Preferences exceed 16 KiB."))
+			writeMessage(w, r, http.StatusRequestEntityTooLarge, "REQUEST_TOO_LARGE", msg.New(webPreferencesTooLarge))
 			return
 		}
 		if err != nil {
-			writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(webBodyUnreadable, "The request body could not be read."))
+			writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(webBodyUnreadable))
 			return
 		}
 		if err = writePreferences(h.stateDir, principal.Account.ID, document); errors.Is(err, errInvalidPreferences) {
-			writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(webPreferencesNotObject, "Preferences must be one JSON object."))
+			writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(webPreferencesNotObject))
 			return
 		} else if err != nil {
 			unavailable(err)
@@ -536,11 +536,11 @@ func (h *webAPI) logout(w http.ResponseWriter, r *http.Request, source string) {
 		return
 	}
 	if errors.Is(err, errAmbiguousCredentials) {
-		writeMessage(w, r, http.StatusBadRequest, "AMBIGUOUS_CREDENTIALS", msg.New(webAmbiguousCredentials, "Cookie and bearer credentials cannot be combined."))
+		writeMessage(w, r, http.StatusBadRequest, "AMBIGUOUS_CREDENTIALS", msg.New(webAmbiguousCredentials))
 		return
 	}
 	if err != nil {
-		writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", msg.New(identityAuthenticationUnavailable, "Authentication is temporarily unavailable."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", msg.New(identityAuthenticationUnavailable))
 		return
 	}
 	if !h.validateCSRF(w, r, selector, secret) {
@@ -557,11 +557,11 @@ func (h *webAPI) logout(w http.ResponseWriter, r *http.Request, source string) {
 		return nil
 	})
 	if errors.Is(err, errWebAuditUnavailable) {
-		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(webLogoutUnavailable, "Logout is temporarily unavailable."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(webLogoutUnavailable))
 		return
 	}
 	if err != nil {
-		writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", msg.New(webLogoutUnavailable, "Logout is temporarily unavailable."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", msg.New(webLogoutUnavailable))
 		return
 	}
 	clearSessionCookie(w)
@@ -583,7 +583,7 @@ func (h *webAPI) sessions(w http.ResponseWriter, r *http.Request, source string)
 		}
 		items, err := h.identities.ListSessions(r.Context(), principal.Account.ID, epoch)
 		if err != nil {
-			writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", msg.New(webSessionsUnavailable, "Sessions are temporarily unavailable."))
+			writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", msg.New(webSessionsUnavailable))
 			return
 		}
 		views := make([]webSessionView, 0, len(items))
@@ -602,7 +602,7 @@ func (h *webAPI) sessions(w http.ResponseWriter, r *http.Request, source string)
 	}
 	target := strings.TrimPrefix(r.URL.Path, "/api/v1/sessions/")
 	if target == "" || strings.Contains(target, "/") {
-		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
 		return
 	}
 	principal, selector, secret, _, _, ok := h.cookiePrincipal(w, r, source)
@@ -620,14 +620,14 @@ func (h *webAPI) sessions(w http.ResponseWriter, r *http.Request, source string)
 		return nil
 	})
 	if errors.Is(err, errWebAuditUnavailable) {
-		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(webSessionRevokeUnavailable, "Session revocation is temporarily unavailable."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(webSessionRevokeUnavailable))
 		return
 	}
 	if err != nil {
 		if errors.Is(err, identity.ErrNotFound) {
-			writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(webSessionNotFound, "Session not found."))
+			writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(webSessionNotFound))
 		} else {
-			writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", msg.New(webSessionRevokeUnavailable, "Session revocation is temporarily unavailable."))
+			writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", msg.New(webSessionRevokeUnavailable))
 		}
 		return
 	}
@@ -640,13 +640,13 @@ func (h *webAPI) sessions(w http.ResponseWriter, r *http.Request, source string)
 func (h *webAPI) protected(w http.ResponseWriter, r *http.Request, source string) {
 	route, found := routeForRequest(r.Method, r.URL.Path)
 	if !found {
-		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
 		return
 	}
 	cookiePresent := cookieCredentialPresent(r)
 	authorizations := r.Header.Values("Authorization")
 	if cookiePresent && len(authorizations) != 0 {
-		writeMessage(w, r, http.StatusBadRequest, "AMBIGUOUS_CREDENTIALS", msg.New(webAmbiguousCredentials, "Cookie and bearer credentials cannot be combined."))
+		writeMessage(w, r, http.StatusBadRequest, "AMBIGUOUS_CREDENTIALS", msg.New(webAmbiguousCredentials))
 		return
 	}
 	var principal identity.Principal
@@ -678,7 +678,7 @@ func (h *webAPI) protected(w http.ResponseWriter, r *http.Request, source string
 			if errors.Is(err, identity.ErrAuthentication) {
 				writeAuthenticationFailure(w, r)
 			} else {
-				writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", msg.New(identityAuthenticationUnavailable, "Authentication is temporarily unavailable."))
+				writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", msg.New(identityAuthenticationUnavailable))
 			}
 			return
 		}
@@ -697,16 +697,16 @@ func (h *webAPI) deny(w http.ResponseWriter, r *http.Request, actor requestActor
 		Actor: actor.Actor, Source: actor.Source, Action: audit.ActionPermissionDenied, Result: audit.ResultDenied,
 		Category: audit.CategoryGeneral, Metadata: map[string]string{audit.MetadataReasonCode: audit.ReasonPermissionDenied},
 	}); err != nil {
-		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(webAuthorizationUnavailable, "Authorization is temporarily unavailable."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(webAuthorizationUnavailable))
 		return
 	}
-	writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(webCapabilityMissing, "The verified actor lacks the required capability."))
+	writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(webCapabilityMissing))
 }
 
 func (h *webAPI) cookiePrincipal(w http.ResponseWriter, r *http.Request, _ string) (identity.Principal, string, string, authz.Snapshot, uint64, bool) {
 	principal, selector, secret, snapshot, epoch, err := h.readCookiePrincipal(r, userActivity(r))
 	if errors.Is(err, errAmbiguousCredentials) {
-		writeMessage(w, r, http.StatusBadRequest, "AMBIGUOUS_CREDENTIALS", msg.New(webAmbiguousCredentials, "Cookie and bearer credentials cannot be combined."))
+		writeMessage(w, r, http.StatusBadRequest, "AMBIGUOUS_CREDENTIALS", msg.New(webAmbiguousCredentials))
 		return identity.Principal{}, "", "", authz.Snapshot{}, 0, false
 	}
 	if errors.Is(err, identity.ErrAuthentication) {
@@ -714,7 +714,7 @@ func (h *webAPI) cookiePrincipal(w http.ResponseWriter, r *http.Request, _ strin
 		return identity.Principal{}, "", "", authz.Snapshot{}, 0, false
 	}
 	if err != nil {
-		writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", msg.New(identityAuthenticationUnavailable, "Authentication is temporarily unavailable."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", msg.New(identityAuthenticationUnavailable))
 		return identity.Principal{}, "", "", authz.Snapshot{}, 0, false
 	}
 	return principal, selector, secret, snapshot, epoch, true
@@ -792,21 +792,21 @@ func (h *webAPI) readLiveAuthorization(ctx context.Context) (authz.Snapshot, uin
 func (h *webAPI) validateCSRF(w http.ResponseWriter, r *http.Request, sessionSelector, sessionSecret string) bool {
 	values := r.Header.Values(webCSRFHeader)
 	if len(values) != 1 {
-		writeMessage(w, r, http.StatusForbidden, "CSRF_FAILED", msg.New(webCsrfRequired, "A valid session CSRF token is required."))
+		writeMessage(w, r, http.StatusForbidden, "CSRF_FAILED", msg.New(webCsrfRequired))
 		return false
 	}
 	selector, secret, ok := splitCredential(values[0])
 	if !ok {
-		writeMessage(w, r, http.StatusForbidden, "CSRF_FAILED", msg.New(webCsrfRequired, "A valid session CSRF token is required."))
+		writeMessage(w, r, http.StatusForbidden, "CSRF_FAILED", msg.New(webCsrfRequired))
 		return false
 	}
 	err := h.identities.ValidateCSRF(r.Context(), sessionSelector, sessionSecret, selector, secret)
 	if errors.Is(err, identity.ErrAuthentication) {
-		writeMessage(w, r, http.StatusForbidden, "CSRF_FAILED", msg.New(webCsrfRequired, "A valid session CSRF token is required."))
+		writeMessage(w, r, http.StatusForbidden, "CSRF_FAILED", msg.New(webCsrfRequired))
 		return false
 	}
 	if err != nil {
-		writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", msg.New(webCsrfUnavailable, "CSRF validation is temporarily unavailable."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", msg.New(webCsrfUnavailable))
 		return false
 	}
 	return true
@@ -815,11 +815,11 @@ func (h *webAPI) validateCSRF(w http.ResponseWriter, r *http.Request, sessionSel
 func (h *webAPI) requireOrigin(w http.ResponseWriter, r *http.Request) bool {
 	values := r.Header.Values("Origin")
 	if len(values) != 1 {
-		writeMessage(w, r, http.StatusForbidden, "ORIGIN_FAILED", msg.New(webOriginUntrusted, "The request Origin is not trusted."))
+		writeMessage(w, r, http.StatusForbidden, "ORIGIN_FAILED", msg.New(webOriginUntrusted))
 		return false
 	}
 	if _, ok := h.origins[values[0]]; !ok {
-		writeMessage(w, r, http.StatusForbidden, "ORIGIN_FAILED", msg.New(webOriginUntrusted, "The request Origin is not trusted."))
+		writeMessage(w, r, http.StatusForbidden, "ORIGIN_FAILED", msg.New(webOriginUntrusted))
 		return false
 	}
 	return true
@@ -855,7 +855,7 @@ func (h *webAPI) refuseExistingCredential(w http.ResponseWriter, r *http.Request
 	case err == nil || errors.Is(err, errAmbiguousCredentials):
 		writeMessage(w, r, http.StatusBadRequest, "AMBIGUOUS_CREDENTIALS", m)
 	default:
-		writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", msg.New(identityAuthenticationUnavailable, "Authentication is temporarily unavailable."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", msg.New(identityAuthenticationUnavailable))
 	}
 	return true
 }
@@ -907,7 +907,7 @@ func clearSessionCookie(w http.ResponseWriter) {
 }
 
 func writeAuthenticationFailure(w http.ResponseWriter, r *http.Request) {
-	writeMessage(w, r, http.StatusUnauthorized, "AUTHENTICATION_FAILED", msg.New(webCredentialRequired, "A valid session or bearer token is required."))
+	writeMessage(w, r, http.StatusUnauthorized, "AUTHENTICATION_FAILED", msg.New(webCredentialRequired))
 }
 
 func requestChangesState(method string) bool {

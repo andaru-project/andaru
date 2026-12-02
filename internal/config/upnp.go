@@ -84,14 +84,14 @@ func validateUPnP(d *declaration) []FieldError {
 	ext, extOK := segmentByID(u.ExternalSegment)
 	switch {
 	case !extOK:
-		bad("/upnp/externalSegment", msg.New(objectSegmentMissing, "Expected an existing segment."))
+		bad("/upnp/externalSegment", msg.New(objectSegmentMissing))
 	case !u.Enabled:
 	case !ipv4Uplink(d, ext):
-		bad("/upnp/externalSegment", msg.New(upnpExternalNotUplink, "Expected an IPv4 uplink: a segment with an IPv4 gateway, DHCPv4 or a PPPoE link."))
+		bad("/upnp/externalSegment", msg.New(upnpExternalNotUplink))
 	case u.ExternalAddress == "":
 		// miniupnpd turns port mapping off on a private external address; a dynamic one is only known at runtime.
 		if own := ownAddresses(d, ext.ID); len(own) > 0 && !slices.ContainsFunc(own, func(p netip.Prefix) bool { return publicIPv4(p.Addr()) }) {
-			bad("/upnp/externalSegment", msg.New(upnpExternalPrivate, "This uplink's address is private, on which miniupnpd maps no port. Set the public address it is reached on."))
+			bad("/upnp/externalSegment", msg.New(upnpExternalPrivate))
 		}
 	}
 	var listen []netip.Prefix
@@ -101,22 +101,22 @@ func validateUPnP(d *declaration) []FieldError {
 		own := ownAddresses(d, id)
 		switch {
 		case slices.Contains(u.ListenSegments[:j], id):
-			bad(p, msg.New(objectSegmentListedTwice, "This segment is listed twice."))
+			bad(p, msg.New(objectSegmentListedTwice))
 		case !ok:
-			bad(p, msg.New(objectSegmentMissing, "Expected an existing segment."))
+			bad(p, msg.New(objectSegmentMissing))
 		case !u.Enabled:
 		case id == u.ExternalSegment:
-			bad(p, msg.New(upnpListenExternal, "The external segment cannot also listen: clients ask from the LAN side."))
+			bad(p, msg.New(upnpListenExternal))
 		case anyUplink(d, s):
-			bad(p, msg.New(upnpListenUplink, "An uplink cannot listen: UPnP and NAT-PMP answer the LAN side only."))
+			bad(p, msg.New(upnpListenUplink))
 		case len(own) == 0:
-			bad(p, msg.New(upnpListenNotStatic, "Expected a segment with a static IPv4 address, which miniupnpd listens on."))
+			bad(p, msg.New(upnpListenNotStatic))
 		case slices.ContainsFunc(own, func(a netip.Prefix) bool { return publicIPv4(a.Addr()) }):
 			// miniupnpd takes one of the interface's addresses, which Andaru does not choose, and refuses a public one.
-			bad(p, msg.New(upnpListenPublic, "A segment with a public IPv4 address cannot listen: miniupnpd refuses to."))
+			bad(p, msg.New(upnpListenPublic))
 		case slices.ContainsFunc(own, func(a netip.Prefix) bool { return a.Masked() != own[0].Masked() }):
 			// miniupnpd serves only the network of the one address it takes on the interface.
-			bad(p, msg.New(upnpListenOneNetwork, "Expected a segment with one IPv4 network: miniupnpd serves only one per interface."))
+			bad(p, msg.New(upnpListenOneNetwork))
 		default:
 			for _, a := range own {
 				listen = append(listen, a.Masked())
@@ -125,7 +125,7 @@ func validateUPnP(d *declaration) []FieldError {
 	}
 	if u.ExternalAddress != "" {
 		if a, err := netip.ParseAddr(u.ExternalAddress); err != nil || !publicIPv4(a) {
-			bad("/upnp/externalAddress", msg.New(upnpExternalAddressPrivate, "Expected a public IPv4 address: miniupnpd maps no port on a private one."))
+			bad("/upnp/externalAddress", msg.New(upnpExternalAddressPrivate))
 		}
 	}
 	allows := false
@@ -133,28 +133,28 @@ func validateUPnP(d *declaration) []FieldError {
 		p := fmt.Sprintf("/upnp/acl/%d", j)
 		prefix, err := netip.ParsePrefix(r.Address)
 		if err != nil || !prefix.Addr().Is4() || prefix != prefix.Masked() {
-			bad(p+"/address", msg.New(upnpAclAddressInvalid, "Expected an IPv4 network in CIDR notation, such as 192.168.1.0/24."))
+			bad(p+"/address", msg.New(upnpAclAddressInvalid))
 		} else if r.Action == "allow" && slices.ContainsFunc(listen, prefix.Overlaps) {
 			allows = true
 		}
 		if _, _, ok := portSpan(r.Ports); !ok {
-			bad(p+"/ports", msg.New(upnpAclPortsInvalid, "Expected a port or a range, such as 1024-65535."))
+			bad(p+"/ports", msg.New(upnpAclPortsInvalid))
 		}
 		if invalidText(r.Description, true) {
-			bad(p+"/description", msg.New(objectControlOrFormat, "Control or format characters are not allowed."))
+			bad(p+"/description", msg.New(objectControlOrFormat))
 		}
 	}
 	if !u.Enabled {
 		return out
 	}
 	if len(u.ListenSegments) == 0 {
-		bad("/upnp/listenSegments", msg.New(upnpListenRequired, "Name at least one LAN segment to listen on."))
+		bad("/upnp/listenSegments", msg.New(upnpListenRequired))
 	}
 	if !u.UPnP && !u.NATPMP {
-		bad("/upnp/upnp", msg.New(upnpProtocolRequired, "Turn on UPnP IGD, NAT-PMP/PCP or both."))
+		bad("/upnp/upnp", msg.New(upnpProtocolRequired))
 	}
 	if !allows && len(listen) > 0 {
-		bad("/upnp/acl", msg.New(upnpAclAllowRequired, "Add an allow rule for a network on a listen segment: anything the ACL does not allow is denied."))
+		bad("/upnp/acl", msg.New(upnpAclAllowRequired))
 	}
 	return out
 }

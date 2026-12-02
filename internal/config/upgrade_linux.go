@@ -2,7 +2,6 @@ package config
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
@@ -26,7 +25,7 @@ type UpgradeView struct {
 }
 
 // ErrUpgradePending refuses what would make a provisional choice permanent while the head waits for decisions.
-var ErrUpgradePending error = &Fault{Code: "SETTINGS_UPGRADE_PENDING", Details: []FieldError{fieldError("", msg.New(upgradePending, "The settings wait for decisions after an upgrade. Answer them first."))}}
+var ErrUpgradePending error = &Fault{Code: "SETTINGS_UPGRADE_PENDING", Details: []FieldError{fieldError("", msg.New(upgradePending))}}
 
 // UpgradePreview works out the head's questions with the choices given so far (settings safe mode). With none
 // given, it says whether the settings wait for decisions at all.
@@ -47,10 +46,10 @@ func (s *Store) UpgradePreview(ctx context.Context, answers map[string]string) (
 // schema; the actor answered and this Andaru is its writer. The objects the answers change are recorded as changed.
 func (s *Store) Upgrade(ctx context.Context, actor authz.Actor, expected Version, answers map[string]string) (SaveResult, error) {
 	if expected == "" {
-		return SaveResult{}, fault("PRECONDITION_REQUIRED", "/expectedSavedVersion", msg.New(upgradeSavedVersionRequired, "Expected saved version is required."))
+		return SaveResult{}, fault("PRECONDITION_REQUIRED", "/expectedSavedVersion", msg.New(upgradeSavedVersionRequired))
 	}
 	if _, err := ParseVersion(string(expected)); err != nil {
-		return SaveResult{}, fault("INVALID_REQUEST", "/expectedSavedVersion", msg.New(changesSavedVersionInvalid, "Invalid saved version."))
+		return SaveResult{}, fault("INVALID_REQUEST", "/expectedSavedVersion", msg.New(changesSavedVersionInvalid))
 	}
 	// The objects the answers create or delete need their versions, so the answered document is read first.
 	var requested []objectKey
@@ -67,10 +66,10 @@ func (s *Store) Upgrade(ctx context.Context, actor authz.Actor, expected Version
 	}
 	defer p.Close()
 	if current.Version != expected {
-		return SaveResult{}, fault("PRECONDITION_FAILED", "/expectedSavedVersion", msg.New(upgradeChangedSinceQuestions, "The saved configuration changed since its questions were read."))
+		return SaveResult{}, fault("PRECONDITION_FAILED", "/expectedSavedVersion", msg.New(upgradeChangedSinceQuestions))
 	}
 	if len(current.questions) == 0 {
-		return SaveResult{}, fault("PRECONDITION_FAILED", "/expectedSavedVersion", msg.New(upgradeNothingPending, "The saved configuration waits for no decision."))
+		return SaveResult{}, fault("PRECONDITION_FAILED", "/expectedSavedVersion", msg.New(upgradeNothingPending))
 	}
 	answered, _, _, questions, err := decodeSavedWith(current.storedBody, answers)
 	if err != nil {
@@ -79,7 +78,7 @@ func (s *Store) Upgrade(ctx context.Context, actor authz.Actor, expected Version
 	var missing []FieldError
 	for _, q := range questions {
 		if !q.Answered {
-			missing = append(missing, fieldError("/choices/"+q.ID, msg.New(upgradeChoiceMissing, fmt.Sprintf("Expected a choice for question %q.", q.ID)).With(map[string]any{"question": q.ID})))
+			missing = append(missing, fieldError("/choices/"+q.ID, msg.New(upgradeChoiceMissing).With(map[string]any{"question": q.ID})))
 		}
 	}
 	if len(missing) > 0 {
@@ -90,7 +89,7 @@ func (s *Store) Upgrade(ctx context.Context, actor authz.Actor, expected Version
 		return SaveResult{}, err
 	}
 	if len(preview.BlockingSecrets) != 0 {
-		return SaveResult{}, fault("VALIDATION_FAILED", "/choices", msg.New(upgradeSecretUnheld, "The answered settings name a secret the store does not hold, or one of another kind."))
+		return SaveResult{}, fault("VALIDATION_FAILED", "/choices", msg.New(upgradeSecretUnheld))
 	}
 	saved, err := p.publish(ctx)
 	if err == nil {

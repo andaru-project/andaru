@@ -376,7 +376,7 @@ func TestDiagnosticsFdbLookupAndDeviceRPC(t *testing.T) {
 		{"POST", "/api/v1/diagnostics", `{"kind":"ping","target":"1.1.1.1"}`,
 			`{"error":{"code":"INVALID_REQUEST","message":"device_id is required for device-side diagnostics","key":"netplane.diagnostics.deviceRequired"}}`},
 		{"POST", "/api/v1/diagnostics", `{bad json`,
-			`{"error":{"code":"INVALID_JSON","message":"invalid character 'b' looking for beginning of object key string","key":"netplane.api.jsonInvalid","params":{"detail":"invalid character 'b' looking for beginning of object key string"}}}`},
+			`{"error":{"code":"INVALID_JSON","message":"The request is not valid JSON: invalid character 'b' looking for beginning of object key string","key":"netplane.api.jsonInvalid","params":{"detail":"invalid character 'b' looking for beginning of object key string"}}}`},
 	} {
 		w := httptest.NewRecorder()
 		srv.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body)))

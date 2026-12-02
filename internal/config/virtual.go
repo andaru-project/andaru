@@ -86,17 +86,17 @@ func validateVirtual(d *declaration, bad func(string, *msg.Error)) {
 	for i, v := range d.VirtualAddresses {
 		p := fmt.Sprintf("/virtualAddresses/%d", i)
 		if seen[v.ID] {
-			bad(p+"/id", msg.New(objectDuplicateId, "Duplicate object identity."))
+			bad(p+"/id", msg.New(objectDuplicateId))
 		}
 		if invalidText(v.Name, true) {
-			bad(p+"/name", msg.New(objectControlOrFormat, "Control or format characters are not allowed."))
+			bad(p+"/name", msg.New(objectControlOrFormat))
 		}
 		if seen["name:"+v.Name] {
-			bad(p+"/name", msg.New(objectNameExists, "Name already exists in this collection."))
+			bad(p+"/name", msg.New(objectNameExists))
 		}
 		seen[v.ID], seen["name:"+v.Name] = true, true
 		if v.HostSegment != "" && !v.proxyNDP() {
-			bad(p+"/hostSegment", msg.New(virtualHostSegmentNdpOnly, "Only a proxy NDP entry names a host segment."))
+			bad(p+"/hostSegment", msg.New(virtualHostSegmentNdpOnly))
 		}
 		if v.proxyNDP() {
 			validateProxyNDP(d, i, p, subnets, taken, bad)
@@ -109,7 +109,7 @@ func validateVirtual(d *declaration, bad func(string, *msg.Error)) {
 			continue
 		}
 		if v.Segment != "" {
-			bad(p+"/segment", msg.New(virtualSegmentProxyOnly, "Only a proxy ARP or proxy NDP entry names a segment."))
+			bad(p+"/segment", msg.New(virtualSegmentProxyOnly))
 		}
 		// An address inside a proxy ARP entry is on its segment's subnet, so the subnet rule below refuses it too.
 		x, ok := vipPrefix(v)
@@ -127,22 +127,22 @@ func validateVirtual(d *declaration, bad func(string, *msg.Error)) {
 		}
 		switch {
 		case !ok || !blockShape(x, minBits):
-			bad(p+"/address", msg.New(virtualAddressInvalid, "Expected one unicast IPv4 or IPv6 address, or a block: an IPv4 prefix of length 24 to 32 or an IPv6 prefix of length 48 to 128, with its host bits zero; not loopback or link-local."))
+			bad(p+"/address", msg.New(virtualAddressInvalid))
 		case other >= 0:
 			o := d.VirtualAddresses[held[other]]
 			switch y, _ := vipPrefix(o); {
 			case y == x:
-				bad(p+"/address", msg.New(virtualAddressTaken, "Another virtual address already has this address."))
+				bad(p+"/address", msg.New(virtualAddressTaken))
 			case !block:
-				bad(p+"/address", msg.New(virtualAddressInside, fmt.Sprintf("This address is inside virtual address %q.", o.Name)).With(map[string]any{"name": o.Name}))
+				bad(p+"/address", msg.New(virtualAddressInside).With(map[string]any{"name": o.Name}))
 			default:
-				bad(p+"/address", msg.New(virtualRangeOverlaps, fmt.Sprintf("This range overlaps virtual address %q.", o.Name)).With(map[string]any{"name": o.Name}))
+				bad(p+"/address", msg.New(virtualRangeOverlaps).With(map[string]any{"name": o.Name}))
 			}
 		case block && slices.ContainsFunc(subnets, x.Overlaps):
-			bad(p+"/address", msg.New(virtualBlockOverlapsSubnet, "This block overlaps a segment's subnet."))
+			bad(p+"/address", msg.New(virtualBlockOverlapsSubnet))
 		case slices.ContainsFunc(subnets, func(s netip.Prefix) bool { return s.Contains(a) }):
 			// Linux answers for a local address on every interface, so it would work there by accident.
-			bad(p+"/address", msg.New(virtualAddressOnSubnet, "This address is on a segment's subnet: add it to the segment's addresses instead."))
+			bad(p+"/address", msg.New(virtualAddressOnSubnet))
 		case claimed >= 0:
 			// The local route would take the host's traffic, replies to it included.
 			bad(p+"/address", taken[claimed].msg)
@@ -153,15 +153,15 @@ func validateVirtual(d *declaration, bad func(string, *msg.Error)) {
 	if d.DNS != nil {
 		for j, id := range d.DNS.VirtualAddresses {
 			if slices.Contains(d.DNS.VirtualAddresses[:j], id) {
-				bad(fmt.Sprintf("/dns/virtualAddresses/%d", j), msg.New(virtualDnsListedTwice, "This virtual address is listed twice."))
+				bad(fmt.Sprintf("/dns/virtualAddresses/%d", j), msg.New(virtualDnsListedTwice))
 			} else if i := slices.IndexFunc(d.VirtualAddresses, func(v virtualAddress) bool { return v.ID == id }); i < 0 {
-				bad(fmt.Sprintf("/dns/virtualAddresses/%d", j), msg.New(virtualDnsMissing, "Expected an existing virtual address."))
+				bad(fmt.Sprintf("/dns/virtualAddresses/%d", j), msg.New(virtualDnsMissing))
 			} else if d.VirtualAddresses[i].proxied() {
-				bad(fmt.Sprintf("/dns/virtualAddresses/%d", j), msg.New(virtualDnsProxyArp, "The firewall does not hold an address answered by proxy ARP, so the DNS service cannot listen on it."))
+				bad(fmt.Sprintf("/dns/virtualAddresses/%d", j), msg.New(virtualDnsProxyArp))
 			} else if !d.VirtualAddresses[i].held() {
-				bad(fmt.Sprintf("/dns/virtualAddresses/%d", j), msg.New(virtualDnsProxyNdp, "The firewall does not hold an address answered by proxy NDP, so the DNS service cannot listen on it."))
+				bad(fmt.Sprintf("/dns/virtualAddresses/%d", j), msg.New(virtualDnsProxyNdp))
 			} else if x, ok := vipPrefix(d.VirtualAddresses[i]); ok && !x.IsSingleIP() {
-				bad(fmt.Sprintf("/dns/virtualAddresses/%d", j), msg.New(virtualDnsBlock, "The DNS service listens on single addresses; name one address, not a block."))
+				bad(fmt.Sprintf("/dns/virtualAddresses/%d", j), msg.New(virtualDnsBlock))
 			}
 		}
 	}
@@ -235,8 +235,8 @@ func (c claim) overlaps(first, last netip.Addr) bool {
 
 // The claims a proxy NDP entry may not take either.
 var (
-	gatewayClaim = msg.New(virtualClaimGateway, "This range holds a segment's gateway.")
-	poolClaim    = msg.New(virtualClaimPool, "This range overlaps a DHCPv6 prefix delegation pool.")
+	gatewayClaim = msg.New(virtualClaimGateway)
+	poolClaim    = msg.New(virtualClaimPool)
 )
 
 // claims are the addresses the declaration names for hosts other than the firewall: a proxy ARP entry's route to
@@ -264,7 +264,7 @@ func claims(d *declaration) []claim {
 		one(s.Addressing.IPv6.Gateway, gatewayClaim)
 		if s.Addressing.DNS != nil {
 			for _, raw := range s.Addressing.DNS.Servers {
-				server(raw, msg.New(virtualClaimSegmentDNS, "This range holds a segment's DNS server."))
+				server(raw, msg.New(virtualClaimSegmentDNS))
 			}
 		}
 		if s.Addressing.IPv4.Mode != "static" {
@@ -272,9 +272,9 @@ func claims(d *declaration) []claim {
 		}
 		for _, raw := range s.Addressing.IPv4.Addresses {
 			if p, e := netip.ParsePrefix(raw); e == nil && p.Addr().Is4() && p.Bits() < 31 {
-				out = append(out, claim{p.Masked().Addr(), p.Masked().Addr(), msg.New(virtualClaimNetwork, "This range holds its subnet's network address."), false, false})
+				out = append(out, claim{p.Masked().Addr(), p.Masked().Addr(), msg.New(virtualClaimNetwork), false, false})
 				b := lastOf(p.Masked())
-				out = append(out, claim{b, b, msg.New(virtualClaimBroadcast, "This range holds its subnet's broadcast address."), false, false})
+				out = append(out, claim{b, b, msg.New(virtualClaimBroadcast), false, false})
 			}
 		}
 	}
@@ -283,20 +283,20 @@ func claims(d *declaration) []claim {
 			first, e1 := netip.ParseAddr(r.First)
 			last, e2 := netip.ParseAddr(r.Last)
 			if e1 == nil && e2 == nil && first.Is4() && last.Is4() {
-				out = append(out, claim{first, last, msg.New(virtualClaimDHCPRange, "This range overlaps a DHCP range."), false, false})
+				out = append(out, claim{first, last, msg.New(virtualClaimDHCPRange), false, false})
 			}
 		}
 		for _, l := range e.StaticLeases {
-			one(l.Address, msg.New(virtualClaimStaticLease, "This range holds a DHCP static lease."))
+			one(l.Address, msg.New(virtualClaimStaticLease))
 		}
-		server(e.Gateway, msg.New(virtualClaimDHCPGateway, "This range holds a DHCP entry's gateway."))
+		server(e.Gateway, msg.New(virtualClaimDHCPGateway))
 		for _, raw := range e.DNSServers {
-			server(raw, msg.New(virtualClaimDHCPDNS, "This range holds a DHCP entry's DNS server."))
+			server(raw, msg.New(virtualClaimDHCPDNS))
 		}
 		for _, raw := range e.NTPServers {
-			server(raw, msg.New(virtualClaimDHCPNTP, "This range holds a DHCP entry's NTP server."))
+			server(raw, msg.New(virtualClaimDHCPNTP))
 		}
-		server(e.NextServer, msg.New(virtualClaimNextServer, "This range holds a DHCP entry's next server."))
+		server(e.NextServer, msg.New(virtualClaimNextServer))
 	}
 	// A delegated segment's pool is under a prefix learned at run time; the renderer warns about that one.
 	for _, e := range d.DHCP6 {
@@ -308,7 +308,7 @@ func claims(d *declaration) []claim {
 	}
 	if d.DNS != nil {
 		for _, u := range d.DNS.Upstreams {
-			server(u.Address, msg.New(virtualClaimUpstream, "This range holds a DNS upstream."))
+			server(u.Address, msg.New(virtualClaimUpstream))
 		}
 	}
 	if d.Management != nil {
@@ -317,7 +317,7 @@ func claims(d *declaration) []claim {
 			byID[a.ID] = a
 		}
 		seen := map[string]bool{}
-		message := msg.New(virtualClaimManagementSource, "This range holds a management source address.")
+		message := msg.New(virtualClaimManagementSource)
 		for pending := slices.Clone(d.Management.AllowedSources); len(pending) > 0; pending = pending[1:] {
 			entry := pending[0]
 			if a, ok := byID[entry]; ok {
@@ -372,7 +372,7 @@ func lastOf(p netip.Prefix) netip.Addr {
 func validateProxy(d *declaration, v virtualAddress, p string, own []netip.Prefix, taken []claim, before []virtualAddress, bad func(string, *msg.Error)) bool {
 	seg := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == v.Segment })
 	if seg < 0 {
-		bad(p+"/segment", msg.New(objectSegmentMissing, "Expected an existing segment."))
+		bad(p+"/segment", msg.New(objectSegmentMissing))
 	}
 	x, ok := vipPrefix(v)
 	a := x.Addr()
@@ -380,20 +380,20 @@ func validateProxy(d *declaration, v virtualAddress, p string, own []netip.Prefi
 	overlap := slices.IndexFunc(before, func(o virtualAddress) bool { y, _ := vipPrefix(o); return y.Overlaps(x) })
 	switch {
 	case ok && a.Is6() && !a.Is4In6():
-		bad(p+"/address", msg.New(virtualProxyArpIPv6, "Expected an IPv4 address; for an IPv6 host on the uplink's prefix, use a proxyNdp entry."))
+		bad(p+"/address", msg.New(virtualProxyArpIPv6))
 	case !ok || !a.Is4() || !blockShape(x, 24):
-		bad(p+"/address", msg.New(virtualProxyArpAddressInvalid, "Expected an IPv4 address, or a prefix of length 24 to 32 with its host bits zero; not loopback or link-local."))
+		bad(p+"/address", msg.New(virtualProxyArpAddressInvalid))
 	case seg < 0:
 	case d.Segments[seg].Addressing.IPv4.Mode != "static":
-		bad(p+"/segment", msg.New(virtualProxyArpSegmentNotStatic, "Expected a segment with static IPv4 addresses: one addressed by DHCP or PPPoE has no known subnet."))
+		bad(p+"/segment", msg.New(virtualProxyArpSegmentNotStatic))
 	case !slices.ContainsFunc(staticPrefixes(d.Segments[seg]), func(s netip.Prefix) bool { return s.Addr().Is4() && s.Bits() <= x.Bits() && s.Contains(a) }):
-		bad(p+"/address", msg.New(virtualProxyArpOffSubnet, "Expected an address on one of the segment's static IPv4 subnets."))
+		bad(p+"/address", msg.New(virtualProxyArpOffSubnet))
 	case slices.ContainsFunc(own, func(s netip.Prefix) bool { return x.Contains(s.Addr()) }):
-		bad(p+"/address", msg.New(virtualProxyArpHoldsOwn, "This range holds one of the firewall's own addresses."))
+		bad(p+"/address", msg.New(virtualProxyArpHoldsOwn))
 	case claimed >= 0:
 		bad(p+"/address", taken[claimed].msg)
 	case overlap >= 0:
-		bad(p+"/address", msg.New(virtualProxyArpOverlaps, fmt.Sprintf("This range overlaps proxy ARP entry %q.", before[overlap].Name)).With(map[string]any{"name": before[overlap].Name}))
+		bad(p+"/address", msg.New(virtualProxyArpOverlaps).With(map[string]any{"name": before[overlap].Name}))
 	default:
 		return true
 	}
@@ -403,8 +403,8 @@ func validateProxy(d *declaration, v virtualAddress, p string, own []netip.Prefi
 // ndpClaims are the claims a proxy NDP entry may not take, in its words: its route would take the gateway's traffic,
 // or a delegated prefix's. Other named hosts are the inside host itself, which the route leads to.
 var ndpClaims = map[msg.Key]*msg.Error{
-	gatewayClaim.Key: msg.New(virtualNdpClaimGateway, "This address is a segment's gateway."),
-	poolClaim.Key:    msg.New(virtualNdpClaimPool, "This address is in a DHCPv6 prefix delegation pool."),
+	gatewayClaim.Key: msg.New(virtualNdpClaimGateway),
+	poolClaim.Key:    msg.New(virtualNdpClaimPool),
 }
 
 // validateProxyNDP checks the proxy NDP entry at index i against its two segments, the firewall's static addresses
@@ -415,26 +415,26 @@ func validateProxyNDP(d *declaration, i int, p string, own []netip.Prefix, taken
 	seg, host := byID(v.Segment), byID(v.HostSegment)
 	switch {
 	case seg < 0:
-		bad(p+"/segment", msg.New(objectSegmentMissing, "Expected an existing segment."))
+		bad(p+"/segment", msg.New(objectSegmentMissing))
 	case slices.ContainsFunc(d.Links, func(l link) bool { return l.ID == d.Segments[seg].Link && l.Kind == "pppoe" }):
 		// A point-to-point link has no neighbours to answer; the provider routes whatever it gives the firewall there.
-		bad(p+"/segment", msg.New(virtualNdpSegmentLink, "Expected a segment on an Ethernet, VLAN, bridge or bond link: a PPPoE link has no neighbours to answer. For a prefix the provider routes over it, use a held block."))
+		bad(p+"/segment", msg.New(virtualNdpSegmentLink))
 	case d.Segments[seg].Addressing.IPv6.Mode == "none":
-		bad(p+"/segment", msg.New(virtualNdpSegmentNoIPv6, "Expected a segment with IPv6: without it the link has no address to answer neighbour discovery from."))
+		bad(p+"/segment", msg.New(virtualNdpSegmentNoIPv6))
 	case d.Segments[seg].Addressing.IPv6.Mode == "delegated":
-		bad(p+"/segment", msg.New(virtualNdpSegmentDelegated, "Expected a segment other than a delegated one: a delegated segment is inside, with no provider to ask for the address."))
+		bad(p+"/segment", msg.New(virtualNdpSegmentDelegated))
 	}
 	switch {
 	case host < 0:
-		bad(p+"/hostSegment", msg.New(objectSegmentMissing, "Expected an existing segment."))
+		bad(p+"/hostSegment", msg.New(objectSegmentMissing))
 	case v.HostSegment == v.Segment:
-		bad(p+"/hostSegment", msg.New(virtualNdpHostSegmentSame, "Expected a segment other than the one the firewall answers on."))
+		bad(p+"/hostSegment", msg.New(virtualNdpHostSegmentSame))
 	case slices.ContainsFunc(d.Links, func(l link) bool { return l.ID == d.Segments[host].Link && l.Kind == "pppoe" }):
 		// PPPoE links are not networkd's, so the host route would not be rendered; and a PPP peer is the provider.
-		bad(p+"/hostSegment", msg.New(virtualNdpHostSegmentLink, "Expected a segment on an Ethernet, VLAN, bridge or bond link: the host is on an inside link, not a PPPoE one."))
+		bad(p+"/hostSegment", msg.New(virtualNdpHostSegmentLink))
 	case d.Segments[host].Addressing.IPv6.Mode != "static" && d.Segments[host].Addressing.IPv6.Mode != "delegated":
 		// SLAAC and DHCPv6 segments face upstream: the firewall sends no router advertisements there.
-		bad(p+"/hostSegment", msg.New(virtualNdpHostSegmentInside, "Expected an inside segment with static or delegated IPv6: the host routes back by the firewall's link-local address, which the firewall's router advertisements there give it."))
+		bad(p+"/hostSegment", msg.New(virtualNdpHostSegmentInside))
 	}
 	a, e := netip.ParseAddr(v.Address)
 	// Before i, every kind; after it, all but proxy NDP entries, which refuse the overlap themselves.
@@ -452,18 +452,18 @@ func validateProxyNDP(d *declaration, i int, p string, own []netip.Prefix, taken
 	switch {
 	// The kernel's proxy table holds single addresses, and the address is a host's on the uplink's prefix.
 	case e != nil || a.Zone() != "" || !a.Is6() || a.Is4In6() || !a.IsGlobalUnicast() || a.IsPrivate():
-		bad(p+"/address", msg.New(virtualNdpAddressInvalid, "Expected one global unicast IPv6 address, without a length."))
+		bad(p+"/address", msg.New(virtualNdpAddressInvalid))
 	case seg >= 0 && d.Segments[seg].Addressing.IPv6.Mode == "static" && !slices.ContainsFunc(v6(seg), func(x netip.Prefix) bool { return x.Contains(a) }):
-		bad(p+"/address", msg.New(virtualNdpOffSubnet, "Expected an address on one of the segment's static IPv6 subnets."))
+		bad(p+"/address", msg.New(virtualNdpOffSubnet))
 	case slices.ContainsFunc(own, func(x netip.Prefix) bool { return x.Addr() == a }):
-		bad(p+"/address", msg.New(virtualNdpOwnAddress, "This address is one of the firewall's own addresses."))
+		bad(p+"/address", msg.New(virtualNdpOwnAddress))
 	case other >= 0:
-		bad(p+"/address", msg.New(virtualNdpOverlaps, fmt.Sprintf("This address overlaps virtual address %q.", d.VirtualAddresses[other].Name)).With(map[string]any{"name": d.VirtualAddresses[other].Name}))
+		bad(p+"/address", msg.New(virtualNdpOverlaps).With(map[string]any{"name": d.VirtualAddresses[other].Name}))
 	case slices.ContainsFunc(d.Segments, func(s segment) bool {
 		return s.ID != v.Segment && slices.ContainsFunc(staticPrefixes(s), func(x netip.Prefix) bool { return x.Contains(a) })
 	}):
 		// A host there already has a route, which this one would take to the host segment.
-		bad(p+"/address", msg.New(virtualNdpOtherSubnet, "This address is on another segment's subnet, where a host already has a route."))
+		bad(p+"/address", msg.New(virtualNdpOtherSubnet))
 	case claimed >= 0:
 		bad(p+"/address", ndpClaims[taken[claimed].msg.Key])
 	}
@@ -508,7 +508,7 @@ func vipStillTargeted(old, d *declaration, input Changes) *Fault {
 		for j, op := range input.Operations {
 			if op.Collection == "virtualAddresses" && op.ID == v.ID {
 				f := &Fault{Code: "VALIDATION_FAILED", Details: []FieldError{}}
-				f.Details = []FieldError{fieldError(input.path(j, "/id", false), msg.New(virtualPortForwardTargets, fmt.Sprintf("Port forward %q targets this address; change or delete it first.", d.NAT.PortForwards[i].Name)).With(map[string]any{"name": d.NAT.PortForwards[i].Name}))}
+				f.Details = []FieldError{fieldError(input.path(j, "/id", false), msg.New(virtualPortForwardTargets).With(map[string]any{"name": d.NAT.PortForwards[i].Name}))}
 				return f
 			}
 		}

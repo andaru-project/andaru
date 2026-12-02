@@ -132,9 +132,9 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 		}
 		if !s.authenticated(r) {
 			if s.ingressOnly() {
-				writeKeyed(w, http.StatusUnauthorized, "UNAUTHORIZED", msg.New(apiIngressOnly, "this server answers only Home Assistant's ingress proxy; set an API token for direct access"))
+				writeKeyed(w, http.StatusUnauthorized, "UNAUTHORIZED", msg.New(apiIngressOnly))
 			} else {
-				writeKeyed(w, http.StatusUnauthorized, "UNAUTHORIZED", msg.New(apiTokenRequired, "valid bearer token required"))
+				writeKeyed(w, http.StatusUnauthorized, "UNAUTHORIZED", msg.New(apiTokenRequired))
 			}
 			return
 		}
@@ -183,7 +183,7 @@ func (s *Server) validToken(r *http.Request) bool {
 
 func (s *Server) handleSPA(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/api/") {
-		writeKeyed(w, http.StatusNotFound, "NOT_FOUND", msg.New(apiUnknownEndpoint, "unknown API endpoint"))
+		writeKeyed(w, http.StatusNotFound, "NOT_FOUND", msg.New(apiUnknownEndpoint))
 		return
 	}
 	if s.opts.WebFS == nil {
@@ -208,7 +208,7 @@ func (s *Server) handleSPA(w http.ResponseWriter, r *http.Request) {
 
 	indexBytes, err := fs.ReadFile(s.opts.WebFS, "index.html")
 	if err != nil {
-		writeKeyed(w, http.StatusNotFound, "NOT_FOUND", msg.New(apiUiBundleMissing, "UI bundle missing index.html"))
+		writeKeyed(w, http.StatusNotFound, "NOT_FOUND", msg.New(apiUiBundleMissing))
 		return
 	}
 	// Outside Ingress, a relative base climbs from the route back to the app root, so nested routes

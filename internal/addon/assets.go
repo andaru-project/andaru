@@ -52,10 +52,10 @@ var localePattern = regexp.MustCompile(`^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|
 // checkDescription returns why a catalog description is unusable, nil when it is usable.
 func checkDescription(s string) *msg.Error {
 	if utf8.RuneCountInString(s) > MaxDescriptionRunes {
-		return msg.New(manifestDescriptionTooLong, fmt.Sprintf("description exceeds %d characters", MaxDescriptionRunes)).With(map[string]any{"max": MaxDescriptionRunes})
+		return msg.New(manifestDescriptionTooLong).With(map[string]any{"max": MaxDescriptionRunes})
 	}
 	if strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' }) {
-		return msg.New(manifestDescriptionNotOneLine, "description must be a single line without control characters")
+		return msg.New(manifestDescriptionNotOneLine)
 	}
 	return nil
 }
@@ -243,7 +243,7 @@ func checkTexts(m *Manifest, locales map[string]map[string]string) error {
 			}
 			if m.Description != nil && k == m.Description.I18n {
 				if d := checkDescription(v); d != nil {
-					return fmt.Errorf("%s/%s.json: %q: %s", i18nDir, locale, k, d.Log)
+					return fmt.Errorf("%s/%s.json: %q: %s", i18nDir, locale, k, d.Error())
 				}
 			}
 			if m.SystemAccess != nil && slices.Contains(m.SystemAccess.Reasons, Text{I18n: k}) {

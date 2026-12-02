@@ -35,7 +35,7 @@ type notificationsAPI struct {
 func (h notificationsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	actor, ok := actorFromRequest(r)
 	if !ok {
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired, "A verified actor is required."))
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired))
 		return
 	}
 	if !noQuery(w, r) {
@@ -77,7 +77,7 @@ func (h notificationsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	idText, dismiss := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, notificationsPath+"/"), "/dismiss")
 	id, err := strconv.ParseInt(idText, 10, 64)
 	if !dismiss || err != nil || id < 1 || strconv.FormatInt(id, 10) != idText {
-		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -102,7 +102,7 @@ func (h notificationsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !found {
-		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -113,7 +113,7 @@ func (h notificationsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h notificationsAPI) test(w http.ResponseWriter, r *http.Request, path string) {
 	id, ok := strings.CutSuffix(path, "/test")
 	if !ok || id == "" || strings.Contains(id, "/") {
-		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -135,12 +135,12 @@ func (h notificationsAPI) test(w http.ResponseWriter, r *http.Request, path stri
 	}
 	i := slices.IndexFunc(list, func(c config.NotificationChannel) bool { return c.ID == id })
 	if i < 0 {
-		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
 		return
 	}
 	c := list[i]
 	if c.Unresolved {
-		writeMessage(w, r, http.StatusConflict, "CHANNEL_SECRETS_UNRESOLVED", msg.New(notificationsSecretsUnresolved, "The channel's secrets have no value, as after a restore without secrets; set them, then send a test."))
+		writeMessage(w, r, http.StatusConflict, "CHANNEL_SECRETS_UNRESOLVED", msg.New(notificationsSecretsUnresolved))
 		return
 	}
 	raise := notify.Raise{Key: "test", Severity: notify.Info, Subject: "Test notification from Andaru",
@@ -163,5 +163,5 @@ func (h notificationsAPI) test(w http.ResponseWriter, r *http.Request, path stri
 }
 
 func (notificationsAPI) unavailable(w http.ResponseWriter, r *http.Request) {
-	writeMessage(w, r, http.StatusServiceUnavailable, "NOTIFICATIONS_UNAVAILABLE", msg.New(notificationsUnavailable, "Notifications are temporarily unavailable."))
+	writeMessage(w, r, http.StatusServiceUnavailable, "NOTIFICATIONS_UNAVAILABLE", msg.New(notificationsUnavailable))
 }

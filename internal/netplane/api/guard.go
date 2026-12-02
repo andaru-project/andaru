@@ -37,11 +37,11 @@ func (s *Server) withBrowserGuards(next http.Handler) http.Handler {
 			return
 		}
 		if err := s.csrf.Check(r); err != nil {
-			writeKeyed(w, http.StatusForbidden, "CROSS_ORIGIN", msg.New(apiCrossOrigin, "cross-origin request refused"))
+			writeKeyed(w, http.StatusForbidden, "CROSS_ORIGIN", msg.New(apiCrossOrigin))
 			return
 		}
 		if s.opts.APIToken == "" && !s.allowedHost(r.Host) {
-			writeKeyed(w, http.StatusMisdirectedRequest, "HOST_NOT_ALLOWED", msg.New(apiHostNotAllowed, "host name not allowed without an API token; add it to server.allowed_hosts or set a token"))
+			writeKeyed(w, http.StatusMisdirectedRequest, "HOST_NOT_ALLOWED", msg.New(apiHostNotAllowed))
 			return
 		}
 		next.ServeHTTP(w, r)

@@ -19,6 +19,7 @@ RUN go mod download
 COPY cmd/ cmd/
 COPY internal/ internal/
 COPY web/embed_netplane.go web/
+COPY web/src/locales/ web/src/locales/
 COPY --from=web /src/web/dist-netplane/ web/dist-netplane/
 RUN CGO_ENABLED=0 go build -tags embedui -trimpath -buildvcs=false \
         -ldflags "-s -w -X main.Version=${VERSION}" -o /out/netplane ./cmd/netplane && \

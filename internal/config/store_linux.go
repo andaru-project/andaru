@@ -66,7 +66,7 @@ func (s *Store) Catalog() *addon.Catalog { return s.catalog.Current() }
 func (s *Store) StateDir() string { return s.root }
 
 func unavailable() *Fault {
-	return fault("STORE_UNAVAILABLE", "", msg.New(storeUnavailable, "Configuration storage is unavailable; inspect the engine journal."))
+	return fault("STORE_UNAVAILABLE", "", msg.New(storeUnavailable))
 }
 func (s *Store) Failure() <-chan error { return s.failure }
 
@@ -361,7 +361,7 @@ func (s *Store) startSaveFrom(ctx context.Context, actor authz.Actor, from Versi
 	var empty savedState
 	actorLabel, e := actor.CanonicalLabel()
 	if e != nil {
-		return nil, empty, "", fault("INVALID_REQUEST", "", msg.New(storeActorInvalid, "Invalid verified actor."))
+		return nil, empty, "", fault("INVALID_REQUEST", "", msg.New(storeActorInvalid))
 	}
 	release, e := s.acquire(ctx)
 	if e != nil {
@@ -535,7 +535,7 @@ func (s *Store) prepareSave(ctx context.Context, actor authz.Actor, input Change
 	if input.addonUpdate != "" {
 		id := input.Operations[0].ID
 		if m, ok := p.live.ByID(id); !ok || m.Digest() != input.addonUpdate {
-			return nil, fault("PRECONDITION_FAILED", "", msg.New(addonsUpdateWithdrawn, "The add-on catalog no longer offers this update; reload the add-on and review the update again."))
+			return nil, fault("PRECONDITION_FAILED", "", msg.New(addonsUpdateWithdrawn))
 		}
 		p.update = id
 	}

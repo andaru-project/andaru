@@ -242,13 +242,13 @@ func validateACME(d *declaration) []FieldError {
 	}
 	unique := func(p, id, name string, seen map[string]bool) {
 		if seen[id] {
-			bad(p+"/id", msg.New(objectDuplicateId, "Duplicate object identity."))
+			bad(p+"/id", msg.New(objectDuplicateId))
 		}
 		if invalidText(name, true) {
-			bad(p+"/name", msg.New(objectControlOrFormat, "Control or format characters are not allowed."))
+			bad(p+"/name", msg.New(objectControlOrFormat))
 		}
 		if seen["name:"+name] {
-			bad(p+"/name", msg.New(objectNameExists, "Name already exists in this collection."))
+			bad(p+"/name", msg.New(objectNameExists))
 		}
 		seen[id], seen["name:"+name] = true, true
 	}
@@ -257,13 +257,13 @@ func validateACME(d *declaration) []FieldError {
 		p := fmt.Sprintf("/acme/accounts/%d", i)
 		unique(p, a.ID, a.Name, accounts)
 		if !httpsURL(a.DirectoryURL) {
-			bad(p+"/directoryUrl", msg.New(acmeHttpsUrl, "Expected an https URL with a host."))
+			bad(p+"/directoryUrl", msg.New(acmeHttpsUrl))
 		}
 		if (a.EABKeyID == "") != (a.EABHMACRef == nil) {
-			bad(p+"/eabKeyId", msg.New(acmeEabIncomplete, "An external account binding needs both its key ID and its HMAC key."))
+			bad(p+"/eabKeyId", msg.New(acmeEabIncomplete))
 		}
 		if a.AccountKeyRef == nil {
-			bad(p+"/accountKeyRef", msg.New(acmeAccountKeyRequired, "An account key is required."))
+			bad(p+"/accountKeyRef", msg.New(acmeAccountKeyRequired))
 		}
 	}
 	certs := certificateIndex(d)
@@ -276,14 +276,14 @@ func validateACME(d *declaration) []FieldError {
 		p := fmt.Sprintf("/acme/orders/%d", i)
 		unique(p, o.ID, o.Name, orders)
 		if !accounts[o.AccountID] {
-			bad(p+"/accountId", msg.New(acmeAccountUnknown, "Expected an ACME account of this configuration."))
+			bad(p+"/accountId", msg.New(acmeAccountUnknown))
 		}
 		if o.CertificateID != "" {
 			if certs[o.CertificateID] == nil {
-				bad(p+"/certificateId", msg.New(objectCertificateUnknown, "Expected a certificate of this configuration."))
+				bad(p+"/certificateId", msg.New(objectCertificateUnknown))
 			}
 			if other, taken := bound[o.CertificateID]; taken {
-				bad(p+"/certificateId", msg.New(acmeCertificateRenewed, "The certificate is already renewed by order "+other+".").With(map[string]any{"order": other}))
+				bad(p+"/certificateId", msg.New(acmeCertificateRenewed).With(map[string]any{"order": other}))
 			}
 			bound[o.CertificateID] = o.ID
 		}
@@ -292,11 +292,11 @@ func validateACME(d *declaration) []FieldError {
 			dp := fmt.Sprintf("%s/domains/%d", p, j)
 			switch {
 			case len(name) > 253 || !acmeDomain.MatchString(name):
-				bad(dp, msg.New(acmeDomainInvalid, "Expected a lowercase DNS name, or a wildcard *. and one."))
+				bad(dp, msg.New(acmeDomainInvalid))
 			case seen[name]:
-				bad(dp, msg.New(acmeDomainDuplicate, "Duplicate domain."))
+				bad(dp, msg.New(acmeDomainDuplicate))
 			case strings.HasPrefix(name, "*.") && o.Challenge.Type != "dns-01":
-				bad(dp, msg.New(acmeWildcardNeedsDns01, "A wildcard domain can only be proved with the dns-01 challenge."))
+				bad(dp, msg.New(acmeWildcardNeedsDns01))
 			}
 			seen[name] = true
 		}
@@ -304,17 +304,17 @@ func validateACME(d *declaration) []FieldError {
 		switch c.Type {
 		case "http-01":
 			if c.HTTP01 == nil || c.DNS01 != nil {
-				bad(p+"/challenge", msg.New(acmeHttp01Settings, "The http-01 challenge needs http01, and no dns01."))
+				bad(p+"/challenge", msg.New(acmeHttp01Settings))
 				break
 			}
 			for j, s := range c.HTTP01.ListenSegments {
 				if !segments[s] {
-					bad(fmt.Sprintf("%s/challenge/http01/listenSegments/%d", p, j), msg.New(objectSegmentUnknown, "Expected a segment of this configuration."))
+					bad(fmt.Sprintf("%s/challenge/http01/listenSegments/%d", p, j), msg.New(objectSegmentUnknown))
 				}
 			}
 		case "dns-01":
 			if c.DNS01 == nil || c.HTTP01 != nil {
-				bad(p+"/challenge", msg.New(acmeDns01Settings, "The dns-01 challenge needs dns01, and no http01."))
+				bad(p+"/challenge", msg.New(acmeDns01Settings))
 				break
 			}
 			validateDNS01(p+"/challenge/dns01", c.DNS01, bad)
@@ -328,13 +328,13 @@ func validateDNS01(p string, d *acmeDNS01, bad func(string, *msg.Error)) {
 		"porkbun": d.Porkbun != nil, "acme-dns": d.ACMEDNS != nil, "webhook": d.Webhook != nil}
 	for provider, has := range present {
 		if has != (provider == d.Provider) {
-			bad(p, msg.New(acmeProviderSettings, fmt.Sprintf("Expected the settings of provider %s, and of no other.", d.Provider)).With(map[string]any{"provider": d.Provider}))
+			bad(p, msg.New(acmeProviderSettings).With(map[string]any{"provider": d.Provider}))
 			return
 		}
 	}
 	missing := func(field string, ref *secretReference) {
 		if ref == nil {
-			bad(p+"/"+acmeDNSFields[d.Provider].object+"/"+field, msg.New(acmeSecretRequired, "This secret is required."))
+			bad(p+"/"+acmeDNSFields[d.Provider].object+"/"+field, msg.New(acmeSecretRequired))
 		}
 	}
 	switch d.Provider {
@@ -347,14 +347,14 @@ func validateDNS01(p string, d *acmeDNS01, bad func(string, *msg.Error)) {
 	case "acme-dns":
 		missing("passwordRef", d.ACMEDNS.PasswordRef)
 		if !httpsURL(d.ACMEDNS.ServerURL) {
-			bad(p+"/acmeDns/serverUrl", msg.New(acmeHttpsUrl, "Expected an https URL with a host."))
+			bad(p+"/acmeDns/serverUrl", msg.New(acmeHttpsUrl))
 		}
 		if f := d.ACMEDNS.FullDomain; f != "" && (strings.HasPrefix(f, "*.") || !acmeDomain.MatchString(f)) {
-			bad(p+"/acmeDns/fullDomain", msg.New(acmeFullDomainInvalid, "Expected a lowercase DNS name."))
+			bad(p+"/acmeDns/fullDomain", msg.New(acmeFullDomainInvalid))
 		}
 	case "webhook":
 		if !httpsURL(d.Webhook.URL) {
-			bad(p+"/webhook/url", msg.New(acmeHttpsUrl, "Expected an https URL with a host."))
+			bad(p+"/webhook/url", msg.New(acmeHttpsUrl))
 		}
 	}
 }
@@ -483,26 +483,26 @@ func acmeCertificateChanges(state *savedState, orderID, certID, accountID, certP
 	var changes Changes
 	info, _, err := pki.Inspect([]byte(certPEM))
 	if err != nil {
-		return changes, fault("VALIDATION_FAILED", "/certPem", msg.New(acmeOnePemCertificate, "Expected one PEM certificate."))
+		return changes, fault("VALIDATION_FAILED", "/certPem", msg.New(acmeOnePemCertificate))
 	}
 	d := &state.Config
 	i := slices.IndexFunc(d.ACME.Orders, func(o acmeOrder) bool { return o.ID == orderID })
 	if i < 0 {
-		return changes, fault("NOT_FOUND", "", msg.New(changesObjectNotFound, "Object does not exist."))
+		return changes, fault("NOT_FOUND", "", msg.New(changesObjectNotFound))
 	}
 	order := d.ACME.Orders[i]
 	if accountID != "" && order.AccountID != accountID {
-		return changes, fault("VALIDATION_FAILED", "/accountId", msg.New(acmeOrderAccountChanged, "The order's account changed while the certificate was being issued."))
+		return changes, fault("VALIDATION_FAILED", "/accountId", msg.New(acmeOrderAccountChanged))
 	}
 	if order.KeyAlgorithm != "" && info.KeyAlgorithm != order.KeyAlgorithm {
-		return changes, fault("VALIDATION_FAILED", "/keyAlgorithm", msg.New(acmeOrderKeyAlgorithmChanged, "The order's key algorithm changed while the certificate was being issued."))
+		return changes, fault("VALIDATION_FAILED", "/keyAlgorithm", msg.New(acmeOrderKeyAlgorithmChanged))
 	}
 	wantDomains := slices.Clone(order.Domains)
 	gotDomains := slices.Clone(info.SANs)
 	slices.Sort(wantDomains)
 	slices.Sort(gotDomains)
 	if !slices.Equal(gotDomains, wantDomains) {
-		return changes, fault("VALIDATION_FAILED", "/domains", msg.New(acmeOrderDomainsChanged, "The order's domains changed while the certificate was being issued."))
+		return changes, fault("VALIDATION_FAILED", "/domains", msg.New(acmeOrderDomainsChanged))
 	}
 	head := state.Version
 	changes.ExpectedSavedVersion = &head
@@ -519,7 +519,7 @@ func acmeCertificateChanges(state *savedState, orderID, certID, accountID, certP
 	} else {
 		c := certificateIndex(d)[certID]
 		if order.CertificateID != certID || c == nil {
-			return changes, fault("PRECONDITION_FAILED", "/certificateId", msg.New(acmeOrderRenewsAnother, "The order renews another certificate."))
+			return changes, fault("PRECONDITION_FAILED", "/certificateId", msg.New(acmeOrderRenewsAnother))
 		}
 		value["name"] = c.Name
 		if c.Description != "" {

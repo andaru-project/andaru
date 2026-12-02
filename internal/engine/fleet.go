@@ -65,7 +65,7 @@ var validFleetTargetID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 // so a corrupt fleet DB or secrets file never prevents the core firewall engine from starting.
 func fleetUnavailableHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeMessage(w, r, http.StatusServiceUnavailable, "FLEET_UNAVAILABLE", msg.New(fleetUnavailable, "Fleet service is unavailable; inspect the engine journal."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "FLEET_UNAVAILABLE", msg.New(fleetUnavailable))
 	})
 }
 
@@ -288,7 +288,7 @@ func (f *fleetService) refreshLocal(ctx context.Context) error {
 func (f *fleetService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rel := strings.TrimPrefix(r.URL.Path, fleetAPIPrefix)
 	if rel == r.URL.Path || rel == "" {
-		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
 		return
 	}
 
@@ -299,7 +299,7 @@ func (f *fleetService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(rel, "/targets/") && r.Method == http.MethodDelete:
 		id := strings.TrimPrefix(rel, "/targets/")
 		if id == "" || strings.Contains(id, "/") {
-			writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
+			writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
 			return
 		}
 		f.handleDeleteTarget(w, r, id)
@@ -341,11 +341,11 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 	dec := json.NewDecoder(body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
-		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(fleetTargetPayloadInvalid, fmt.Sprintf("Invalid target payload: %v", err)).With(map[string]any{"error": err.Error()}))
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(fleetTargetPayloadInvalid).With(map[string]any{"error": err.Error()}))
 		return
 	}
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
-		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(fleetTargetTrailingData, "Unexpected trailing data in target payload."))
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(fleetTargetTrailingData))
 		return
 	}
 
@@ -354,26 +354,26 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 	req.Driver = strings.TrimSpace(req.Driver)
 	req.Endpoint = strings.TrimSpace(req.Endpoint)
 	if !validFleetTargetID.MatchString(req.ID) || req.ID == fleetLocalTargetID {
-		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(fleetTargetIdInvalid, "Target id must match [A-Za-z0-9._-]{1,64} and not be 'local'."))
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(fleetTargetIdInvalid))
 		return
 	}
 	if len(req.Name) > maxFleetTargetName {
-		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(fleetTargetNameTooLong, "Target name exceeds 128 characters."))
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(fleetTargetNameTooLong))
 		return
 	}
 	if req.Driver == "" || req.Endpoint == "" {
-		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(fleetTargetDriverRequired, "Target driver and endpoint are required."))
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(fleetTargetDriverRequired))
 		return
 	}
 	// Reject unix:// endpoints in engine-hosted mode: the engine runs as root and the local Andaru
 	// host is already built in as target "local".
 	if strings.HasPrefix(strings.ToLower(req.Endpoint), "unix://") {
-		writeMessage(w, r, http.StatusBadRequest, "INVALID_TARGET", msg.New(fleetUnixSocketForbidden, "Unix socket endpoints are not permitted for engine-hosted fleet targets."))
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_TARGET", msg.New(fleetUnixSocketForbidden))
 		return
 	}
 	// local:// is the built-in target's, which runs diagnostics in process.
 	if strings.HasPrefix(strings.ToLower(req.Endpoint), "local://") {
-		writeMessage(w, r, http.StatusBadRequest, "INVALID_TARGET", msg.New(fleetLocalEndpointReserved, "Local endpoints are reserved for the built-in local Andaru host."))
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_TARGET", msg.New(fleetLocalEndpointReserved))
 		return
 	}
 
@@ -381,7 +381,7 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 	if req.PollInterval != "" {
 		d, err := time.ParseDuration(req.PollInterval)
 		if err != nil || d < minFleetPollInterval {
-			writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(fleetPollIntervalTooShort, fmt.Sprintf("poll_interval must be at least %s.", minFleetPollInterval)).With(map[string]any{"minimum": minFleetPollInterval.String()}))
+			writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(fleetPollIntervalTooShort).With(map[string]any{"minimum": minFleetPollInterval.String()}))
 			return
 		}
 		pollInterval = d
@@ -416,7 +416,7 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 	}
 	drv, ok := f.reg.Get(cfg.Driver)
 	if !ok {
-		writeMessage(w, r, http.StatusBadRequest, "UNKNOWN_DRIVER", msg.New(fleetUnknownDriver, fmt.Sprintf("Unknown driver %q.", cfg.Driver)).With(map[string]any{"driver": cfg.Driver}))
+		writeMessage(w, r, http.StatusBadRequest, "UNKNOWN_DRIVER", msg.New(fleetUnknownDriver).With(map[string]any{"driver": cfg.Driver}))
 		return
 	}
 	if err := drv.ValidateConfig(cfg); err != nil {
@@ -427,20 +427,20 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 	opCtx := context.WithoutCancel(r.Context())
 	if err := f.store.UpsertTarget(opCtx, cfg); err != nil {
 		f.logger.ErrorContext(r.Context(), "persist fleet target failed", "target", cfg.ID, "error", err)
-		writeMessage(w, r, http.StatusInternalServerError, "STORE_ERROR", msg.New(fleetTargetPersistFailed, "Failed to persist target."))
+		writeMessage(w, r, http.StatusInternalServerError, "STORE_ERROR", msg.New(fleetTargetPersistFailed))
 		return
 	}
 	if !cfg.Enabled {
 		if err := f.store.ClearTargetState(opCtx, cfg.ID); err != nil {
 			f.logger.ErrorContext(r.Context(), "clear disabled fleet target state failed", "target", cfg.ID, "error", err)
-			writeMessage(w, r, http.StatusInternalServerError, "STORE_ERROR", msg.New(fleetDisabledStateClearFailed, "Failed to clear disabled target state."))
+			writeMessage(w, r, http.StatusInternalServerError, "STORE_ERROR", msg.New(fleetDisabledStateClearFailed))
 			return
 		}
 	}
 	if req.Secrets != nil {
 		if err := f.secrets.Set(cfg.ID, resolvedSecrets); err != nil {
 			f.logger.ErrorContext(r.Context(), "persist fleet target secrets failed", "target", cfg.ID, "error", err)
-			writeMessage(w, r, http.StatusInternalServerError, "SECRET_STORE_ERROR", msg.New(fleetCredentialsStoreFailed, "Failed to store target credentials."))
+			writeMessage(w, r, http.StatusInternalServerError, "SECRET_STORE_ERROR", msg.New(fleetCredentialsStoreFailed))
 			return
 		}
 	}
@@ -457,7 +457,7 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 
 func (f *fleetService) handleDeleteTarget(w http.ResponseWriter, r *http.Request, id string) {
 	if id == fleetLocalTargetID {
-		writeMessage(w, r, http.StatusConflict, "TARGET_PROTECTED", msg.New(fleetLocalTargetProtected, "The built-in local Andaru host target cannot be deleted."))
+		writeMessage(w, r, http.StatusConflict, "TARGET_PROTECTED", msg.New(fleetLocalTargetProtected))
 		return
 	}
 
@@ -468,7 +468,7 @@ func (f *fleetService) handleDeleteTarget(w http.ResponseWriter, r *http.Request
 	_, exists := f.targets[id]
 	f.mu.Unlock()
 	if !exists {
-		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(fleetTargetNotFound, fmt.Sprintf("Target %q not found.", id)).With(map[string]any{"id": id}))
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(fleetTargetNotFound).With(map[string]any{"id": id}))
 		return
 	}
 
@@ -477,7 +477,7 @@ func (f *fleetService) handleDeleteTarget(w http.ResponseWriter, r *http.Request
 	opCtx := context.WithoutCancel(r.Context())
 	if err := f.store.DeleteTarget(opCtx, id); err != nil {
 		f.logger.ErrorContext(r.Context(), "delete fleet target failed", "target", id, "error", err)
-		writeMessage(w, r, http.StatusInternalServerError, "STORE_ERROR", msg.New(fleetTargetStateRemoveFailed, "Failed to remove target state."))
+		writeMessage(w, r, http.StatusInternalServerError, "STORE_ERROR", msg.New(fleetTargetStateRemoveFailed))
 		return
 	}
 	if err := f.secrets.Delete(id); err != nil {
