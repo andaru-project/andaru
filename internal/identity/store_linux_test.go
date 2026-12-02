@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/ncruces/go-sqlite3"
 )
 
 func TestOpenRestartAndSchema(t *testing.T) {
@@ -243,5 +244,17 @@ func TestOnChangeFollowsRevisions(t *testing.T) {
 	}
 	if err = s.RevokeToken(ctx, token.Selector); err != nil || changes != 2 {
 		t.Fatalf("tokens: changes=%d err=%v", changes, err)
+	}
+}
+
+// A write a UNIQUE or PRIMARY KEY constraint refuses is a duplicate; any other error passes through.
+func TestAccountWriteErrorNamesDuplicates(t *testing.T) {
+	for _, code := range []error{sqlite3.CONSTRAINT_UNIQUE, sqlite3.CONSTRAINT_PRIMARYKEY} {
+		if err := accountWriteError(fmt.Errorf("insert: %w", code)); !errors.Is(err, ErrDuplicate) {
+			t.Errorf("accountWriteError(%v) = %v", code, err)
+		}
+	}
+	if err := accountWriteError(sqlite3.CONSTRAINT_CHECK); errors.Is(err, ErrDuplicate) {
+		t.Error("a CHECK failure became a duplicate")
 	}
 }

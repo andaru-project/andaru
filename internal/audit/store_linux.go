@@ -15,6 +15,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/securefs"
+	"github.com/ncruces/go-sqlite3"
 	"golang.org/x/sys/unix"
 )
 
@@ -988,6 +989,10 @@ func (s *Store) storageError(ctx context.Context, err error) error {
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
+	}
+	// The driver reports a statement or lock wait the context ended as INTERRUPT or BUSY, not as ctx.Err().
+	if ctx.Err() != nil && (errors.Is(err, sqlite3.INTERRUPT) || errors.Is(err, sqlite3.BUSY)) {
+		return ctx.Err()
 	}
 	s.storageFailure.Store(true)
 	s.markStorageFailure(ctx)

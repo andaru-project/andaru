@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/ncruces/go-sqlite3"
 )
 
 func openTestStore(t *testing.T) (*Store, string) {
@@ -612,6 +613,21 @@ func TestStorageErrorLatchesWhenContextAlsoCancels(t *testing.T) {
 	}
 	if !s.storageFailure.Load() {
 		t.Fatal("storage failure was not latched")
+	}
+}
+
+// The driver reports a statement the context ended as INTERRUPT, or a lock wait it ended as BUSY: a cancellation.
+func TestInterruptedStatementDoesNotLatchStorageFailure(t *testing.T) {
+	s, _ := openTestStore(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, err := range []error{sqlite3.INTERRUPT, sqlite3.BUSY} {
+		if got := s.storageError(ctx, err); !errors.Is(got, context.Canceled) {
+			t.Fatalf("storageError(%v) = %v", err, got)
+		}
+	}
+	if s.storageFailure.Load() {
+		t.Fatal("interrupted statement latched storage failure")
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/ncruces/go-sqlite3"
 )
 
 const (
@@ -106,6 +107,9 @@ func (s *store) AuthenticatePasswordWithIntent(ctx context.Context, login, passw
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return LoginResult{}, err
 		}
+		if interrupted(ctx, err) {
+			return LoginResult{}, ctx.Err()
+		}
 		return LoginResult{}, ErrRateLimited
 	}
 	canonical, canonicalErr := canonicalLogin(login)
@@ -154,6 +158,9 @@ func (s *store) AuthenticatePasswordWithIntent(ctx context.Context, login, passw
 		if err = s.recordLoginFailure(ctx, loginHash, sources, sourceCount, time.Now().Unix()); err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				return LoginResult{}, err
+			}
+			if interrupted(ctx, err) {
+				return LoginResult{}, ctx.Err()
 			}
 			return LoginResult{}, ErrRateLimited
 		}
@@ -547,4 +554,10 @@ func (s *store) RevokeAllSessions(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+// interrupted reports whether err is a statement or lock wait that ctx ended: the driver reports those as INTERRUPT or
+// BUSY, not as ctx.Err().
+func interrupted(ctx context.Context, err error) bool {
+	return ctx.Err() != nil && (errors.Is(err, sqlite3.INTERRUPT) || errors.Is(err, sqlite3.BUSY))
 }
