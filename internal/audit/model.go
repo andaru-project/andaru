@@ -355,7 +355,7 @@ func validTarget(action Action, target string) bool {
 	case ActionACMEOrderTriggered:
 		return objectTarget(target, "aco_")
 	case ActionWireGuardPSKExported:
-		return objectTarget(target, "wgp_", "wg_") // the peer; records written before named its interface
+		return objectTarget(target, "wgp_") // the peer whose key is handed out
 	case ActionIPsecInitiated, ActionIPsecTerminated:
 		return objectTarget(target, "ips_")
 	case ActionOpenVPNDisconnected, ActionOpenVPNProfileExported:

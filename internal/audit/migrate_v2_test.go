@@ -113,7 +113,7 @@ func TestCertificateActionTargets(t *testing.T) {
 		{ActionCertificateDeleted, "aco_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", false},
 		{ActionCertificateCreated, "", false},
 		{ActionACMEOrderTriggered, "aco_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", true},
-		{ActionWireGuardPSKExported, "wg_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", true},
+		{ActionWireGuardPSKExported, "wg_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", false},
 		{ActionWireGuardPSKExported, "wgp_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", true},
 		{ActionIPsecInitiated, "ips_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", true},
 		{ActionOpenVPNProfileExported, "ovp_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", true},

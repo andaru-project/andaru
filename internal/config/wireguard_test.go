@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -146,10 +146,16 @@ func TestWireGuardValidation(t *testing.T) {
 	refusedWith(t, wgFixture(t, two(nil, merge(other, map[string]any{"allowedIps": []any{"10.200.0.2/32"}}))), p+"/peers/1/allowedIps/0", "Another enabled peer")
 	refusedWith(t, wgFixture(t, two(map[string]any{"allowedIps": []any{"10.30.0.0/24"}}, merge(other, map[string]any{"allowedIps": []any{"10.30.0.7/24"}}))), p+"/peers/1/allowedIps/0", "Another enabled peer")
 	accepted(t, wgFixture(t, two(nil, merge(other, map[string]any{"enabled": false, "allowedIps": []any{"10.200.0.2/32"}}))))
-	second := wgIface(map[string]any{"id": wgB, "name": "site"})
+	second := wgIface(map[string]any{"id": wgB, "name": "site", "peers": []any{wgPeer(map[string]any{"id": wgpB})}})
 	refusedWith(t, wgFixture(t, wgIface(nil), second), "/vpn/wireguard/1/ifname", "Another interface")
 	refusedWith(t, wgFixture(t, wgIface(nil), merge(second, map[string]any{"ifname": "wg1", "name": "road"})), "/vpn/wireguard/1/name", "Name already exists")
 	accepted(t, wgFixture(t, wgIface(nil), merge(second, map[string]any{"ifname": "wg1", "listenPort": 51821})))
+	// A peer ID names one peer across every interface.
+	withPeer := func(peer map[string]any) map[string]any {
+		return merge(second, map[string]any{"ifname": "wg1", "name": "site", "listenPort": 51821, "peers": []any{wgPeer(peer)}})
+	}
+	refusedWith(t, wgFixture(t, wgIface(nil), withPeer(map[string]any{"publicKey": wgKey(7), "allowedIps": []any{"10.40.0.2/32"}})), "/vpn/wireguard/1/peers/0/id", "another interface")
+	accepted(t, wgFixture(t, wgIface(nil), withPeer(map[string]any{"id": wgpB, "publicKey": wgKey(7), "allowedIps": []any{"10.40.0.2/32"}})))
 }
 
 func merge(a, b map[string]any) map[string]any {
@@ -401,7 +407,7 @@ func TestWireGuardReviewRegressions(t *testing.T) {
 	refusedWith(t, dupPort, "/vpn/wireguard/1/listenPort", "Another enabled WireGuard interface uses this listen port.")
 	disabledPort := wgFixture(t,
 		wgIface(map[string]any{"id": wgA, "name": "a", "ifname": "wg0", "listenPort": 51820}),
-		wgIface(map[string]any{"id": wgB, "name": "b", "ifname": "wg1", "listenPort": 51820, "enabled": false}),
+		wgIface(map[string]any{"id": wgB, "name": "b", "ifname": "wg1", "listenPort": 51820, "enabled": false, "peers": []any{wgPeer(map[string]any{"id": wgpB})}}),
 	)
 	accepted(t, disabledPort)
 
@@ -496,7 +502,7 @@ func TestWireGuardReviewRegressions(t *testing.T) {
 }
 
 // A secret is a private key or a pre-shared key, never both: the clash is refused where the batch wrote it, across
-// interfaces too, and an export hands out only a pre-shared key, even from a configuration saved before that.
+// interfaces too, and by a restore.
 func TestWireGuardSecretRoles(t *testing.T) {
 	psk := func(name string) []wireguardPeer {
 		return []wireguardPeer{{PresharedKeyRef: &secretReference{Secret: name}}}
@@ -515,27 +521,8 @@ func TestWireGuardSecretRoles(t *testing.T) {
 			t.Fatalf("written %s: %+v", written, errs)
 		}
 	}
-	secrets := secretDocument{Scopes: map[string]map[string]secretEntry{"core": {
-		"B_KEY": {Kind: "wireguard", Value: wgKey(1)}, "PSK": {Kind: "wireguard", Value: wgKey(2)}, "PW": {Kind: "password", Value: "pw"},
-	}}}
-	// A restore checks keys, not roles: a backup saved before the check restores.
-	if errs := checkAllWireGuardKeys(&d, secrets); len(errs) != 0 {
+	// A restore checks roles as a save does.
+	if errs := checkAllWireGuardKeys(&d, secretDocument{}); !slices.ContainsFunc(errs, func(e FieldError) bool { return e.Key == string(wireguardSecretRoleShared) }) {
 		t.Fatalf("restore: %+v", errs)
-	}
-	for name, c := range map[string]struct {
-		peer wireguardPeer
-		want string
-	}{
-		"pre-shared key": {psk("PSK")[0], wgKey(2)},
-		"a private key":  {psk("B_KEY")[0], ""},
-		"another kind":   {psk("PW")[0], ""},
-		"missing":        {psk("GONE")[0], ""},
-		"unresolved":     {wireguardPeer{PresharedKeyRef: &secretReference{Secret: "PSK", Unresolved: true}}, ""},
-		"no pre-shared":  {wireguardPeer{}, ""},
-	} {
-		got, err := wireguardPresharedKey(&d, secrets, &c.peer)
-		if got != c.want || (c.want == "") != errors.Is(err, ErrPresharedKeyUnavailable) {
-			t.Fatalf("%s: %q %v", name, got, err)
-		}
 	}
 }
