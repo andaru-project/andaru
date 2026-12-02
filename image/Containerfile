@@ -52,7 +52,7 @@ RUN --mount=type=tmpfs,target=/run --mount=type=tmpfs,target=/tmp \
     rm /etc/dnf/versionlock.toml && \
     # Cleaned in this step, or this layer would still carry what a later step deletes.
     rm -rf /var/cache/* /var/lib/dnf \
-        /var/lib/kea/* /var/lib/openvpn /var/lib/unbound /var/log/* && \
+        /var/lib/kea/* /var/lib/openvpn /var/lib/prometheus /var/lib/unbound /var/log/* && \
     # Left by that tmpfiles run, with no tmpfiles entry of their own.
     rm -rf /var/lib/containers /var/lib/nfs /var/lib/tpm2-tss /var/lib/systemd/random-seed /var/lib/systemd/catalog/database
 
