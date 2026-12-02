@@ -1,6 +1,7 @@
 // Package secretcheck holds the places a secret's value leaves its types to an allowlist: where a secret is revealed,
 // where its value is taken, where that value becomes something else (a string, bytes, another type), and where one is
-// built from a plain string. Every place a secret becomes a plain string is then on one reviewed list, allowed below.
+// built from a plain string. It also refuses keeping a RevealedSecretValue in a struct field or as a map key, where
+// fmt and json read the string past its methods. Every place a secret becomes a plain string is then on one reviewed list, allowed below.
 // TestModule runs it over the module's code (not its tests, which build and read secrets freely).
 package secretcheck
 
@@ -58,7 +59,7 @@ var allowed = map[string][]string{
 // Analyzer reports each operation outside its allowlist.
 var Analyzer = &analysis.Analyzer{
 	Name: "secretcheck",
-	Doc:  "holds revealing a secret, taking its value, converting the value and building one from a plain string to an allowlist",
+	Doc:  "holds revealing a secret, taking its value, converting the value and building one from a plain string to an allowlist, and refuses keeping the value in a struct field or map key",
 	Run:  run,
 }
 
@@ -146,8 +147,7 @@ func operation(info *types.Info, n ast.Node) string {
 	case *ast.CallExpr:
 		if b, ok := info.Uses[identOf(n.Fun)].(*types.Builtin); ok {
 			// copy(dst, v) and append(dst, v...) take its bytes.
-			last := n.Args[len(n.Args)-1]
-			if (b.Name() == "copy" || b.Name() == "append" && n.Ellipsis.IsValid()) && isNamed(info.TypeOf(last), "RevealedSecretValue") {
+			if (b.Name() == "copy" || b.Name() == "append" && n.Ellipsis.IsValid()) && isNamed(info.TypeOf(n.Args[len(n.Args)-1]), "RevealedSecretValue") {
 				return opConvert
 			}
 			return ""
@@ -166,27 +166,34 @@ func operation(info *types.Info, n ast.Node) string {
 	return ""
 }
 
-// keeps reports whether t holds the value: is it, or (deep) has it as an element. A key is only the value itself.
+// keeps reports whether t holds the value: is it, or (deep, through defined types too) has it as an element. A key is
+// only the value itself.
 func keeps(t types.Type, key bool) bool {
-	if isNamed(t, "RevealedSecretValue") {
-		return true
-	}
-	if key {
+	seen := map[types.Type]bool{}
+	var holds func(t types.Type) bool
+	holds = func(t types.Type) bool {
+		if isNamed(t, "RevealedSecretValue") {
+			return true
+		}
+		if key || seen[t] {
+			return false
+		}
+		seen[t] = true
+		switch u := t.Underlying().(type) {
+		case *types.Slice:
+			return holds(u.Elem())
+		case *types.Array:
+			return holds(u.Elem())
+		case *types.Map:
+			return holds(u.Elem())
+		case *types.Chan:
+			return holds(u.Elem())
+		case *types.Pointer:
+			return holds(u.Elem())
+		}
 		return false
 	}
-	switch u := types.Unalias(t).(type) {
-	case *types.Slice:
-		return keeps(u.Elem(), false)
-	case *types.Array:
-		return keeps(u.Elem(), false)
-	case *types.Map:
-		return keeps(u.Elem(), false)
-	case *types.Chan:
-		return keeps(u.Elem(), false)
-	case *types.Pointer:
-		return keeps(u.Elem(), false)
-	}
-	return false
+	return holds(t)
 }
 
 func identOf(e ast.Expr) *ast.Ident {

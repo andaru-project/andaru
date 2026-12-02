@@ -50,17 +50,20 @@ func (s Secret) LogValue() slog.Value         { return slog.StringValue(s.String
 func (s Secret) MarshalJSON() ([]byte, error) { return json.Marshal(reference{s.name, s.isSet}) }
 
 // UnmarshalJSON reads a reference as configuration and the API write it, {"secret":"<name>"} with any other field
-// (isSet among them) beside it; null leaves s as it is.
+// (isSet among them) beside it but a value; null leaves s as it is.
 func (s *Secret) UnmarshalJSON(raw []byte) error {
 	if string(raw) == "null" {
 		return nil
 	}
-	var r reference
+	var r struct {
+		reference
+		Value json.RawMessage `json:"value"`
+	}
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return err
 	}
-	if !ValidName(r.Secret) {
-		return errors.New("secret: invalid secret name")
+	if !ValidName(r.Secret) || r.Value != nil {
+		return errors.New("secret: a reference is a valid secret name, without its value")
 	}
 	*s = Secret{r.Secret, r.IsSet}
 	return nil

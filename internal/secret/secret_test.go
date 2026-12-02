@@ -98,7 +98,7 @@ func TestReferenceJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(`null`), &s); err != nil || s != Ref("A", false) {
 		t.Errorf("UnmarshalJSON(null) = %v %v", s, err)
 	}
-	for _, bad := range []string{`{"secret":""}`, `{}`, `{"secret":"1A"}`, `"A"`, `{"secret":"A b"}`, `{"secret":"A","isSet":"yes"}`} {
+	for _, bad := range []string{`{"secret":""}`, `{}`, `{"secret":"1A"}`, `"A"`, `{"secret":"A b"}`, `{"secret":"A","isSet":"yes"}`, `{"secret":"A","value":"hunter2"}`} {
 		if err := json.Unmarshal([]byte(bad), &s); err == nil {
 			t.Errorf("UnmarshalJSON(%s) took it", bad)
 		}

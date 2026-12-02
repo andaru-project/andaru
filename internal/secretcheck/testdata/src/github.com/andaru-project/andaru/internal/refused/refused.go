@@ -80,3 +80,15 @@ var byValue map[secret.RevealedSecretValue]int // want `a RevealedSecretValue in
 var values map[string]secret.RevealedSecretValue // a map's values print through their methods
 
 func params(v secret.RevealedSecretValue) (w secret.RevealedSecretValue) { return v } // parameters are not kept
+
+type vals []secret.RevealedSecretValue
+
+type named struct { // want `a RevealedSecretValue in a struct field or map key in internal/refused,`
+	v vals
+}
+
+type loop []loop
+
+type looped struct{ l loop }
+
+func recovers() { _ = recover() }
