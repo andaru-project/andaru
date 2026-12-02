@@ -147,9 +147,9 @@ func (b *bench) publishNaming(job delivery.Job, write bool) {
 	}
 	for path, v := range creds {
 		if v != "" {
-			job.Secrets[path] = job.ID + path
+			job.Secrets[path] = job.Channel + path // a channel's secrets, as the engine names them
 			if write {
-				saved.Values[job.ID+path] = v
+				saved.Values[job.Channel+path] = v
 			}
 		}
 	}
@@ -337,7 +337,7 @@ func TestDeliveryReadsSecretsWhenItSends(t *testing.T) {
 	j := job("e1:ch", "ch", url)
 	b.publishNaming(j, false)
 	b.waitQueued(1) // tried without its secrets, it waits for a retry
-	b.secrets["ch"].Values["e1:ch/webhook/url"], b.secrets["ch"].Values["e1:ch/webhook/authorization"] = url, "Bearer t"
+	b.secrets["ch"].Values["ch/webhook/url"], b.secrets["ch"].Values["ch/webhook/authorization"] = url, "Bearer t"
 	b.writeSecrets()
 	h.wait(t, 1)
 	if h.headers[0] != "Bearer t" {
@@ -383,6 +383,12 @@ func TestResolveFillsEachKind(t *testing.T) {
 	}
 	if _, err := s.resolve(delivery.Job{Channel: "other", Ntfy: ntfy.Ntfy, Secrets: ntfy.Secrets}); err == nil {
 		t.Error("resolved the secrets of another channel")
+	}
+	// A webhook whose secrets changed places: an old job does not send one in the other's place.
+	hook := delivery.Job{Channel: "ch", Webhook: &delivery.WebhookTarget{}, Secrets: map[string]string{"/webhook/url": "A", "/webhook/authorization": "B"}}
+	save(delivery.Job{Webhook: hook.Webhook, Secrets: map[string]string{"/webhook/url": "B", "/webhook/authorization": "A"}}.Destination())
+	if _, err := s.resolve(hook); err == nil {
+		t.Error("resolved a secret saved for another place")
 	}
 	// The channel now sends elsewhere: a job for its old server is not given the value saved for the new one.
 	save(delivery.Job{Ntfy: &delivery.NtfyTarget{Server: "https://new.example"}}.Destination())
@@ -504,7 +510,7 @@ func TestUnusableJobIsGivenUpAtOnce(t *testing.T) {
 	b := newBench(t)
 	h, url := newHook(t)
 	b.run(&Service{RetryFor: time.Hour})
-	b.publish(job("e1:ch", "ch", "ftp://example.invalid/"))
+	b.publish(job("e1:bad", "bad", "ftp://example.invalid/")) // its own channel: a channel has one URL
 	b.publish(job("e2:ch", "ch", url))
 	b.waitSent("e2:ch")
 	time.Sleep(20 * time.Millisecond)

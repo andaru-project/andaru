@@ -163,7 +163,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	certs.events = events
 	secrets := &secretsFile{path: delivery.SecretsFile, read: store.NotificationSecrets}
 	writeSecrets := func() {
-		if err := secrets.write(ctx); err != nil {
+		if err := secrets.rewrite(ctx); err != nil {
 			slog.Error("notification deliveries wait for their secrets", "error", err)
 		}
 	}
