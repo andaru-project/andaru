@@ -25,6 +25,10 @@ type syncCredentialsDocument struct {
 // API tokens.
 func SyncDocuments(docs BackupDocuments) (RestoreDocuments, error) {
 	var out RestoreDocuments
+	// The repository holds users with their passwords or neither: one without the other cannot be read back.
+	if (docs.Users == nil) != (docs.UserCredentials == nil) {
+		return out, ErrInvalid
+	}
 	if docs.Users != nil {
 		var users usersBackupDocument
 		if err := json.Unmarshal(docs.Users, &users); err != nil {

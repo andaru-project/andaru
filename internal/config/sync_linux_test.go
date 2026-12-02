@@ -605,6 +605,9 @@ func TestSyncPasswordHashBinding(t *testing.T) {
 		"secrets.json": editDoc(t, sealed, "shared/secrets.json", func(d map[string]any) {
 			d["secrets"].(map[string]any)["core"].(map[string]any)["DDNS_TOKEN"].(map[string]any)["value"] = hash
 		}),
+		"secrets.json identity store": editDoc(t, sealed, "shared/secrets.json", func(d map[string]any) {
+			d["secrets"].(map[string]any)["identity"] = map[string]any{"a1": map[string]any{"kind": "passwordHash", "value": hash}}
+		}),
 		"manifest alone": func() SyncTree {
 			e := maps.Clone(sealed)
 			e["nodes/fw2/manifest.json"] = sealed["nodes/fw1/manifest.json"]

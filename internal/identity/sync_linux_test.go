@@ -18,6 +18,11 @@ func TestSyncDocumentsLeaveOutRevisionAndTokens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, lone := range []BackupDocuments{{Users: users}, {UserCredentials: credentials}} {
+		if _, err = SyncDocuments(lone); err == nil {
+			t.Fatal("users and credentials synced apart")
+		}
+	}
 	for _, doc := range [][]byte{synced.Users, synced.UserCredentials} {
 		if bytes.Contains(doc, []byte("identityRevision")) || bytes.Contains(doc, []byte("tokens")) {
 			t.Fatalf("synced %s", doc)

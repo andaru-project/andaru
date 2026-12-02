@@ -43,6 +43,8 @@ const (
 	// syncReadLimit bounds a document as the repository holds it: indented, and with its secret values encrypted,
 	// a declaration that fits documentLimit grows. The joined declaration is held to documentLimit again.
 	syncReadLimit = 4 * documentLimit
+	// syncIdentityStore is the store a password hash is bound to, in user-credentials.json.
+	syncIdentityStore = "identity"
 )
 
 // The documents of the shared folder and of a node's.
@@ -566,7 +568,8 @@ func eachSyncSecret(p string, doc any, fn func(place syncSecret) (string, error)
 		}
 		for store, entries := range stores {
 			named, ok := entries.(map[string]any)
-			if !ok {
+			// The identity store's values live in user-credentials.json only.
+			if !ok || store == syncIdentityStore {
 				return syncInvalid(p)
 			}
 			for name, item := range named {
@@ -591,7 +594,7 @@ func eachSyncSecret(p string, doc any, fn func(place syncSecret) (string, error)
 			if !ok {
 				return syncInvalid(p)
 			}
-			if err := replace(entry, "hash", syncSecret{Store: "identity", Name: account, Kind: "passwordHash"}); err != nil {
+			if err := replace(entry, "hash", syncSecret{Store: syncIdentityStore, Name: account, Kind: "passwordHash"}); err != nil {
 				return err
 			}
 		}
