@@ -79,6 +79,10 @@ func run(args []string) int {
 			fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s: %q is English, not an i18n key: move it to i18n/en.json\n", m.Slug, text)
 			code, failed[m.Slug] = 1, true
 		}
+		// A warning, not a failure: manifests written before settings sync stay valid.
+		for _, name := range m.UndeclaredSync() {
+			fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s: warning: property %q declares no sync: it is backed up but never shared\n", m.Slug, name)
+		}
 	}
 	for _, m := range check {
 		if failed[m.Slug] {

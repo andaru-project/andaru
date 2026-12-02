@@ -3,6 +3,7 @@ package addon
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -159,6 +160,8 @@ func TestListsManifestRejections(t *testing.T) {
 		{"rootless capability", `"network": "host" },`, `"network": "host", "capabilities": ["NET_BIND_SERVICE"] },`, "/runtime/capabilities: only an add-on with systemAccess"},
 		{"unprivileged extra capability", `"network": "host" },`, `"network": "host", "capabilities": ["NET_BIND_SERVICE", "NET_ADMIN"] }, "systemAccess": { "reasons": ["Test."] },`, "/runtime/capabilities/1"},
 		{"unprivileged duplicate capability", `"network": "host" },`, `"network": "host", "capabilities": ["NET_BIND_SERVICE", "NET_BIND_SERVICE"] }, "systemAccess": { "reasons": ["Test."] },`, "/runtime/capabilities/1"},
+		{"unknown sync", `"title": "Backends", "key": "name"`, `"title": "Backends", "sync": "everywhere", "key": "name"`, "/properties/0/sync"},
+		{"sync on an item", `"title": "Extra lines", "advanced": true`, `"title": "Extra lines", "advanced": true, "sync": "shared"`, "/properties/1/items/6/sync"},
 		{"network-interface stays NET_ADMIN and NET_RAW", `"network": "host" },`, `"network": "host", "profile": "network-interface", "capabilities": ["NET_BIND_SERVICE"] }, "systemAccess": { "reasons": ["Test."] },`, "/runtime/capabilities/0"},
 	}
 	for _, tc := range cases {
@@ -172,6 +175,21 @@ func TestListsManifestRejections(t *testing.T) {
 				t.Fatalf("error %v, want path %s", err, tc.want)
 			}
 		})
+	}
+}
+
+// A property's sync is parsed and served; the lint warns about the top-level properties that declare none.
+func TestPropertySync(t *testing.T) {
+	raw := strings.Replace(listsManifest, `"title": "Backends", "key": "name"`, `"title": "Backends", "sync": "shared", "key": "name"`, 1)
+	m, err := ParseManifest([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Properties[0].Sync != "shared" {
+		t.Fatalf("sync = %q", m.Properties[0].Sync)
+	}
+	if got := m.UndeclaredSync(); slices.Contains(got, "backends") || !slices.Contains(got, "frontends") {
+		t.Fatalf("undeclared = %q", got)
 	}
 }
 
