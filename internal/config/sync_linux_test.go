@@ -402,3 +402,22 @@ func TestSyncAddonPropertiesFollowTheirManifest(t *testing.T) {
 		t.Error("joined shared properties of an add-on the catalog does not know")
 	}
 }
+
+// Whether an add-on is installed is the node's; empty settings and ports stay where they are.
+func TestSyncAddonInstalledAndEmptyLists(t *testing.T) {
+	backup := syncBackup(t, func(d map[string]any) {
+		d["addons"] = append(d["addons"].([]any), map[string]any{"id": "add_kept", "enabled": false, "installed": false, "settings": map[string]any{}, "ports": []any{}})
+	})
+	tree, err := SplitForSync(backup, nil, "fw1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shared, own := string(tree["shared/config.json"]), string(tree["nodes/fw1/config.json"]); strings.Contains(shared, `"installed"`) || !strings.Contains(own, `"installed": false`) ||
+		!strings.Contains(shared, `"settings": {}`) || !strings.Contains(shared, `"ports": []`) {
+		t.Fatalf("shared:\n%s\nnode:\n%s", shared, own)
+	}
+	joined, err := JoinFromSync(tree, nil)
+	if err != nil || !bytes.Equal(joined.Configuration, backup.Configuration) {
+		t.Fatalf("round trip %v\n%s", err, joined.Configuration)
+	}
+}

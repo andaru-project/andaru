@@ -191,7 +191,12 @@ func splitDeclaration(whole map[string]any, catalog *addon.Catalog) (shared, own
 			continue
 		}
 		id, _ := a["id"].(string)
+		// Whether an add-on is installed is each node's own state.
 		entry := map[string]any{}
+		if v, ok := a["installed"]; ok {
+			entry["installed"] = v
+			delete(a, "installed")
+		}
 		if settings, ok := a["settings"].(map[string]any); ok {
 			manifest, _ := catalog.ByID(id)
 			ownSettings := map[string]any{}
@@ -201,11 +206,12 @@ func splitDeclaration(whole map[string]any, catalog *addon.Catalog) (shared, own
 					delete(settings, name)
 				}
 			}
+			// Settings moved out whole leave no key; empty ones stay.
 			if len(ownSettings) > 0 {
 				entry["settings"] = ownSettings
-			}
-			if len(settings) == 0 {
-				delete(a, "settings")
+				if len(settings) == 0 {
+					delete(a, "settings")
+				}
 			}
 		}
 		if ports, ok := a["ports"].([]any); ok {
@@ -219,9 +225,9 @@ func splitDeclaration(whole map[string]any, catalog *addon.Catalog) (shared, own
 			}
 			if len(ownPorts) > 0 {
 				entry["ports"] = ownPorts
-			}
-			if a["ports"] = sharedPorts; len(sharedPorts) == 0 {
-				delete(a, "ports")
+				if a["ports"] = sharedPorts; len(sharedPorts) == 0 {
+					delete(a, "ports")
+				}
 			}
 		}
 		if len(entry) > 0 {
