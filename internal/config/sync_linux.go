@@ -5,7 +5,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/json/jsontext"
+	"errors"
 	"io"
+	"maps"
 	"net/netip"
 	"path"
 	"slices"
@@ -38,13 +40,35 @@ const (
 	syncCredentials   = "user-credentials.json"
 	// syncMaxCiphertext bounds one encrypted secret value as written: a value's JSON with room for escaping.
 	syncMaxCiphertext = 96 << 10
+	// syncReadLimit bounds a document as the repository holds it: indented, and with its secret values encrypted,
+	// a declaration that fits documentLimit grows. The joined declaration is held to documentLimit again.
+	syncReadLimit = 4 * documentLimit
 )
+
+// The documents of the shared folder and of a node's.
+var (
+	syncSharedFiles = []string{syncManifest, syncConfig, syncSecrets, syncUsers, syncCredentials}
+	syncNodeFiles   = []string{syncManifest, syncConfig, syncSecrets}
+)
+
+var errSyncCiphertext = errors.New("not an ENC[age:...] value")
+
+// syncPaths are the shared configuration, the node's configuration, the shared secrets and the node's secrets, for
+// the node folder own.
+func syncPaths(own string) [4]string {
+	return [4]string{syncShared + "/" + syncConfig, own + "/" + syncConfig, syncShared + "/" + syncSecrets, own + "/" + syncSecrets}
+}
 
 func syncInvalid(document string) *Fault {
 	return fault("VALIDATION_FAILED", "", msg.New(syncDocumentInvalid).With(map[string]any{"document": document}))
 }
 
-// validSyncNode reports whether node is a hostname label, so it names one folder.
+func syncUnreadable(document string) *Fault {
+	return fault("VALIDATION_FAILED", "", msg.New(syncSecretUnreadable).With(map[string]any{"document": document}))
+}
+
+// validSyncNode reports whether node is a hostname label, so it names one folder: the rule of
+// engine.ValidateHostname, on a name already lowercase.
 func validSyncNode(node string) bool {
 	if len(node) < 1 || len(node) > 63 || node[0] == '-' || node[len(node)-1] == '-' {
 		return false
@@ -69,13 +93,19 @@ func addonPropertyShared(manifest *addon.Manifest, name string) bool {
 
 // syncFormat writes v as the repository holds it: canonical, then one value per line, so one change is one line.
 func syncFormat(v any) ([]byte, error) {
-	raw, err := canonical(v)
+	raw, err := json.Marshal(v)
 	if err != nil {
 		return nil, err
 	}
-	value := jsontext.Value(raw[:len(raw)-1])
+	value := jsontext.Value(raw)
+	if err = value.Canonicalize(jsontext.CanonicalizeRawInts(false)); err != nil {
+		return nil, err
+	}
 	if err = value.Indent(jsontext.WithIndent("  ")); err != nil {
 		return nil, err
+	}
+	if len(value) >= syncReadLimit {
+		return nil, errTooLarge
 	}
 	return append(value, '\n'), nil
 }
@@ -86,13 +116,13 @@ func SplitForSync(docs BackupDocuments, catalog *addon.Catalog, node string) (Sy
 	if !validSyncNode(node) {
 		return nil, syncInvalid("nodes/" + node)
 	}
-	parts, err := splitSync(docs.Configuration, docs.ConfigurationSecrets, catalog)
+	paths := syncPaths("nodes/" + node)
+	parts, err := splitSync(paths, docs.Configuration, docs.ConfigurationSecrets, catalog)
 	if err != nil {
 		return nil, err
 	}
 	tree := SyncTree{}
-	own := "nodes/" + node
-	for i, p := range []string{syncShared + "/" + syncConfig, own + "/" + syncConfig, syncShared + "/" + syncSecrets, own + "/" + syncSecrets} {
+	for i, p := range paths {
 		if parts[i] == nil {
 			continue
 		}
@@ -104,13 +134,13 @@ func SplitForSync(docs BackupDocuments, catalog *addon.Catalog, node string) (Sy
 }
 
 // splitSync splits a configuration and its secrets: shared configuration, node configuration, shared secrets and
-// node secrets. The secrets are nil when secrets is.
-func splitSync(configuration, secrets []byte, catalog *addon.Catalog) ([4]any, error) {
+// node secrets, written to paths. The secrets are nil when secrets is.
+func splitSync(paths [4]string, configuration, secrets []byte, catalog *addon.Catalog) ([4]any, error) {
 	var parts [4]any
 	instance, err := decodeStrictLimit(configuration, documentLimit)
 	whole, ok := instance.(map[string]any)
 	if err != nil || !ok {
-		return parts, syncInvalid(syncConfig)
+		return parts, syncInvalid(paths[0])
 	}
 	parts[0], parts[1] = splitDeclaration(whole, catalog)
 	if secrets == nil {
@@ -119,10 +149,10 @@ func splitSync(configuration, secrets []byte, catalog *addon.Catalog) ([4]any, e
 	var d declaration
 	var doc backupSecretDocument
 	if json.Unmarshal(configuration, &d) != nil {
-		return parts, syncInvalid(syncConfig)
+		return parts, syncInvalid(paths[0])
 	}
 	if json.Unmarshal(secrets, &doc) != nil {
-		return parts, syncInvalid(syncSecrets)
+		return parts, syncInvalid(paths[2])
 	}
 	held := map[[2]string]bool{} // by store and name: whether a shared object holds it
 	for _, h := range heldSecrets(&d) {
@@ -293,27 +323,22 @@ func JoinFromSync(tree SyncTree, catalog *addon.Catalog) (RestoreDocuments, erro
 	for p := range tree {
 		dir, file := path.Split(p)
 		dir = strings.TrimSuffix(dir, "/")
-		known := dir == syncShared && slices.Contains([]string{syncManifest, syncConfig, syncSecrets, syncUsers, syncCredentials}, file) ||
-			strings.HasPrefix(dir, "nodes/") && validSyncNode(strings.TrimPrefix(dir, "nodes/")) && slices.Contains([]string{syncManifest, syncConfig, syncSecrets}, file)
-		if !known || dir != syncShared && own != "" && dir != own {
-			return RestoreDocuments{}, syncInvalid(p)
-		}
-		if dir != syncShared {
+		node, inNodes := strings.CutPrefix(dir, "nodes/")
+		switch {
+		case dir == syncShared && slices.Contains(syncSharedFiles, file):
+		case inNodes && validSyncNode(node) && slices.Contains(syncNodeFiles, file) && (own == "" || own == dir):
 			own = dir
+		default:
+			return RestoreDocuments{}, syncInvalid(p)
 		}
 	}
 	if own == "" {
 		return RestoreDocuments{}, syncInvalid("nodes")
 	}
-	for _, dir := range []string{syncShared, own} {
-		var manifest struct {
-			FormatVersion int `json:"formatVersion"`
-		}
-		if json.Unmarshal(tree[dir+"/"+syncManifest], &manifest) != nil || manifest.FormatVersion != syncFormatVersion {
-			return RestoreDocuments{}, syncInvalid(dir + "/" + syncManifest)
-		}
+	if err := checkManifests(tree); err != nil {
+		return RestoreDocuments{}, err
 	}
-	paths := []string{syncShared + "/" + syncConfig, own + "/" + syncConfig, syncShared + "/" + syncSecrets, own + "/" + syncSecrets}
+	paths := syncPaths(own)
 	var read [4]map[string]any
 	var written [4][]byte // as read, before merging changes it
 	for i, p := range paths {
@@ -321,7 +346,7 @@ func JoinFromSync(tree SyncTree, catalog *addon.Catalog) (RestoreDocuments, erro
 		if !ok && i >= 2 {
 			continue
 		}
-		instance, err := decodeStrictLimit(raw, documentLimit)
+		instance, err := decodeStrictLimit(raw, syncReadLimit)
 		if read[i], _ = instance.(map[string]any); err != nil || read[i] == nil {
 			return RestoreDocuments{}, syncInvalid(p)
 		}
@@ -343,7 +368,7 @@ func JoinFromSync(tree SyncTree, catalog *addon.Catalog) (RestoreDocuments, erro
 		}
 	}
 	// What was read must be what writing the joined documents writes.
-	again, err := splitSync(configuration, secrets, catalog)
+	again, err := splitSync(paths, configuration, secrets, catalog)
 	if err != nil {
 		return RestoreDocuments{}, err
 	}
@@ -382,9 +407,9 @@ func mergeSync(a, b any) any {
 	items:
 		for _, item := range y {
 			if obj, ok := item.(map[string]any); ok {
-				id, ok := obj["id"].(string)
+				id, hasID := obj["id"].(string)
 				for i, old := range x {
-					if o, isObj := old.(map[string]any); ok && isObj && o["id"] == id {
+					if o, isObj := old.(map[string]any); hasID && isObj && o["id"] == id {
 						x[i] = mergeSync(o, obj)
 						continue items
 					}
@@ -397,31 +422,66 @@ func mergeSync(a, b any) any {
 	return b
 }
 
-// writeManifests writes each folder's manifest: the form's version and each document's schema version.
-func (t SyncTree) writeManifests() error {
+// manifests are each folder's manifest, by path, as the folder's documents call for: the form's version and each
+// document's schema version.
+func (t SyncTree) manifests() (map[string][]byte, error) {
 	versions := map[string]map[string]any{}
 	for p, raw := range t {
 		dir, file := path.Split(p)
 		if file == syncManifest {
 			continue
 		}
-		var doc struct {
-			SchemaVersion json.Number `json:"schemaVersion"`
-		}
-		if json.Unmarshal(raw, &doc) != nil {
-			return syncInvalid(p)
+		instance, err := decodeStrictLimit(raw, syncReadLimit)
+		doc, ok := instance.(map[string]any)
+		if err != nil || !ok {
+			return nil, syncInvalid(p)
 		}
 		if versions[dir] == nil {
 			versions[dir] = map[string]any{}
 		}
-		versions[dir][file] = doc.SchemaVersion
+		versions[dir][file] = doc["schemaVersion"]
 	}
+	out := map[string][]byte{}
 	for dir, documents := range versions {
 		raw, err := syncFormat(map[string]any{"formatVersion": syncFormatVersion, "schemaVersions": documents})
 		if err != nil {
-			return err
+			return nil, err
 		}
-		t[dir+syncManifest] = raw
+		out[dir+syncManifest] = raw
+	}
+	return out, nil
+}
+
+// writeManifests writes each folder's manifest.
+func (t SyncTree) writeManifests() error {
+	m, err := t.manifests()
+	maps.Copy(t, m)
+	return err
+}
+
+// checkManifests refuses a tree whose manifests are not what its documents call for: another form's version, a
+// schema version that is not its document's, a document missing or extra.
+func checkManifests(t SyncTree) error {
+	want, err := t.manifests()
+	if err != nil {
+		return err
+	}
+	for p := range t {
+		if path.Base(p) != syncManifest {
+			continue
+		}
+		if _, ok := want[p]; !ok {
+			return syncInvalid(p)
+		}
+	}
+	for p, w := range want {
+		instance, err := decodeStrictLimit(t[p], syncReadLimit)
+		if err != nil {
+			return syncInvalid(p)
+		}
+		if got, err := syncFormat(instance); err != nil || !bytes.Equal(got, w) {
+			return syncInvalid(p)
+		}
 	}
 	return nil
 }
@@ -438,7 +498,7 @@ type syncSecret struct {
 
 // eachSyncSecret calls fn with the place and value of each secret value of the document at p, replacing the value
 // with fn's result: the secrets documents' values and the password hashes of user-credentials.json.
-func eachSyncSecret(p string, doc any, fn func(place syncSecret, key string) (string, error)) error {
+func eachSyncSecret(p string, doc any, fn func(place syncSecret) (string, error)) error {
 	dir, file := path.Split(p)
 	scope := strings.TrimSuffix(dir, "/")
 	obj, _ := doc.(map[string]any)
@@ -448,7 +508,7 @@ func eachSyncSecret(p string, doc any, fn func(place syncSecret, key string) (st
 			return syncInvalid(p)
 		}
 		place.Scope, place.Value = scope, value
-		out, err := fn(place, place.Store+"\x00"+place.Name)
+		out, err := fn(place)
 		entry[field] = out
 		return err
 	}
@@ -494,17 +554,17 @@ func eachSyncSecret(p string, doc any, fn func(place syncSecret, key string) (st
 }
 
 // mapSyncSecrets rewrites every document of tree with fn applied to its secret values, and its manifests.
-func mapSyncSecrets(tree SyncTree, fn func(p string, place syncSecret, key string) (string, error)) (SyncTree, error) {
+func mapSyncSecrets(tree SyncTree, fn func(p string, place syncSecret) (string, error)) (SyncTree, error) {
 	out := SyncTree{}
 	for p, raw := range tree {
 		if path.Base(p) == syncManifest {
 			continue
 		}
-		doc, err := decodeStrictLimit(raw, documentLimit)
+		doc, err := decodeStrictLimit(raw, syncReadLimit)
 		if err != nil {
 			return nil, syncInvalid(p)
 		}
-		if err = eachSyncSecret(p, doc, func(place syncSecret, key string) (string, error) { return fn(p, place, key) }); err != nil {
+		if err = eachSyncSecret(p, doc, func(place syncSecret) (string, error) { return fn(p, place) }); err != nil {
 			return nil, err
 		}
 		if out[p], err = syncFormat(doc); err != nil {
@@ -517,24 +577,27 @@ func mapSyncSecrets(tree SyncTree, fn func(p string, place syncSecret, key strin
 // EncryptSecrets encrypts each secret value of tree to identity's recipient, keeping the value previous holds for
 // the same place when it decrypts to the same plaintext, so a commit shows only the secrets that changed.
 func EncryptSecrets(tree SyncTree, identity *age.X25519Identity, previous SyncTree) (SyncTree, error) {
-	kept := map[string]map[string]string{} // by path, then store and name
+	kept := map[syncSecret]string{} // by place, its Value empty
 	for p, raw := range previous {
-		doc, err := decodeStrictLimit(raw, documentLimit)
+		doc, err := decodeStrictLimit(raw, syncReadLimit)
 		if err != nil {
 			continue
 		}
-		kept[p] = map[string]string{}
-		_ = eachSyncSecret(p, doc, func(place syncSecret, key string) (string, error) {
-			kept[p][key] = place.Value
-			return place.Value, nil
+		_ = eachSyncSecret(p, doc, func(place syncSecret) (string, error) {
+			value := place.Value
+			place.Value = ""
+			kept[place] = value
+			return value, nil
 		})
 	}
-	return mapSyncSecrets(tree, func(p string, place syncSecret, key string) (string, error) {
+	return mapSyncSecrets(tree, func(_ string, place syncSecret) (string, error) {
 		plaintext, err := json.Marshal(place)
 		if err != nil {
 			return "", err
 		}
-		if old, ok := kept[p][key]; ok {
+		key := place
+		key.Value = ""
+		if old, ok := kept[key]; ok {
 			if was, err := openSyncSecret(old, identity); err == nil && bytes.Equal(was, plaintext) {
 				return old, nil
 			}
@@ -554,19 +617,22 @@ func EncryptSecrets(tree SyncTree, identity *age.X25519Identity, previous SyncTr
 	})
 }
 
-// DecryptSecrets decrypts each secret value of tree, refusing a value written for another place.
+// DecryptSecrets decrypts each secret value of tree, refusing a value written for another place. It checks the
+// manifests it reads, since the tree it returns has its own.
 func DecryptSecrets(tree SyncTree, identity *age.X25519Identity) (SyncTree, error) {
-	return mapSyncSecrets(tree, func(p string, place syncSecret, _ string) (string, error) {
-		unreadable := fault("VALIDATION_FAILED", "", msg.New(syncSecretUnreadable).With(map[string]any{"document": p}))
+	if err := checkManifests(tree); err != nil {
+		return nil, err
+	}
+	return mapSyncSecrets(tree, func(p string, place syncSecret) (string, error) {
 		plaintext, err := openSyncSecret(place.Value, identity)
 		if err != nil {
-			return "", unreadable
+			return "", syncUnreadable(p)
 		}
 		var found syncSecret
 		decoder := json.NewDecoder(bytes.NewReader(plaintext))
 		decoder.DisallowUnknownFields()
 		if decoder.Decode(&found) != nil {
-			return "", unreadable
+			return "", syncUnreadable(p)
 		}
 		value := found.Value
 		if found.Value = place.Value; found != place {
@@ -581,7 +647,7 @@ func openSyncSecret(value string, identity *age.X25519Identity) ([]byte, error) 
 	inner, ok := strings.CutPrefix(value, "ENC[age:")
 	encoded, closed := strings.CutSuffix(inner, "]")
 	if !ok || !closed || len(value) > syncMaxCiphertext {
-		return nil, errInvalidJSON
+		return nil, errSyncCiphertext
 	}
 	sealed, err := base64.StdEncoding.Strict().DecodeString(encoded)
 	if err != nil {

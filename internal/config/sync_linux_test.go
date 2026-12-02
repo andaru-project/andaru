@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -212,9 +213,23 @@ func TestSyncJoinRefusesMisplacedContent(t *testing.T) {
 		"unknown file": func() SyncTree { e := maps.Clone(tree); e["shared/other.json"] = []byte("{}"); return e }(),
 		"two nodes": func() SyncTree {
 			e := maps.Clone(tree)
-			e["nodes/fw2/config.json"] = tree["nodes/fw1/config.json"]
+			for _, file := range syncNodeFiles {
+				e["nodes/fw2/"+file] = tree["nodes/fw1/"+file]
+			}
 			return e
 		}(),
+		// One of the two secrets documents, with manifests that agree.
+		"one secrets document": func() SyncTree {
+			e := maps.Clone(tree)
+			delete(e, "nodes/fw1/secrets.json")
+			if err := e.writeManifests(); err != nil {
+				t.Fatal(err)
+			}
+			return e
+		}(),
+		"schema versions": editDoc(t, tree, "nodes/fw1/manifest.json", func(d map[string]any) {
+			d["schemaVersions"].(map[string]any)["config.json"] = 5
+		}),
 	} {
 		if _, err := JoinFromSync(edited, nil); err == nil {
 			t.Errorf("%s: joined", name)
@@ -297,36 +312,121 @@ func TestSyncSecretsEncryptOneByOne(t *testing.T) {
 	if err != nil || !bytes.Equal(joined.ConfigurationSecrets, syncBackup(t, nil).ConfigurationSecrets) {
 		t.Fatalf("join %v", err)
 	}
-	// A ciphertext moved to another name, folder or store is refused, as is one for another identity.
-	ciphertext := func(p, name string) string {
-		for _, entries := range syncDoc(t, first, p)["secrets"].(map[string]any) {
-			if e, ok := entries.(map[string]any)[name]; ok {
-				return e.(map[string]any)["value"].(string)
-			}
-		}
-		t.Fatalf("no %s", name)
-		return ""
+	// A value bound to another place, by one field at a time, is refused, as is one for another identity.
+	renamed := SyncTree{}
+	for p, raw := range first {
+		renamed[strings.Replace(p, "nodes/fw1/", "nodes/fw2/", 1)] = raw
 	}
-	ddns, wan, api := ciphertext("shared/secrets.json", "DDNS_TOKEN"), ciphertext("nodes/fw1/secrets.json", "WAN_PASSWORD"), ciphertext("nodes/fw1/secrets.json", "API_KEY")
-	moved := func(p, from, to string) SyncTree {
-		e := maps.Clone(first)
-		e[p] = bytes.Replace(e[p], []byte(from), []byte(to), 1)
-		return e
-	}
+	wan := syncDoc(t, first, "nodes/fw1/secrets.json")["secrets"].(map[string]any)["core"].(map[string]any)["WAN_PASSWORD"]
 	other, _ := age.GenerateX25519Identity()
 	for name, tree := range map[string]SyncTree{
-		"name":   moved("shared/secrets.json", ciphertext("shared/secrets.json", "ACME_KEY"), ddns),
-		"folder": moved("shared/secrets.json", ciphertext("shared/secrets.json", "UNUSED"), wan),
-		"store":  moved("nodes/fw1/secrets.json", wan, api),
-		"plain":  moved("shared/secrets.json", ddns, "ddns"),
+		"scope": renamed,
+		"store": editDoc(t, first, "nodes/fw1/secrets.json", func(d map[string]any) {
+			d["secrets"].(map[string]any)["addon:x"] = map[string]any{"WAN_PASSWORD": wan}
+		}),
+		"kind": editDoc(t, first, "shared/secrets.json", func(d map[string]any) {
+			d["secrets"].(map[string]any)["core"].(map[string]any)["DDNS_TOKEN"].(map[string]any)["kind"] = "password"
+		}),
+		"plain": editDoc(t, first, "shared/secrets.json", func(d map[string]any) {
+			d["secrets"].(map[string]any)["core"].(map[string]any)["DDNS_TOKEN"].(map[string]any)["value"] = "ddns"
+		}),
 	} {
 		if _, err := DecryptSecrets(tree, identity); err == nil {
-			t.Errorf("moved %s: decrypted", name)
+			t.Errorf("%s: decrypted", name)
 		}
 	}
 	if _, err := DecryptSecrets(first, other); err == nil {
 		t.Error("decrypted with another identity")
 	}
+	// A value whose base64 sets the padding's bits is not the one written.
+	loose := editDoc(t, first, "shared/secrets.json", func(d map[string]any) {
+		for _, e := range d["secrets"].(map[string]any)["core"].(map[string]any) {
+			e := e.(map[string]any)
+			v := e["value"].(string)
+			if i := strings.Index(v, "=]"); i > 0 {
+				i = strings.LastIndexFunc(v[:i], func(r rune) bool { return r != '=' })
+				const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+				e["value"] = v[:i] + string(alphabet[strings.IndexByte(alphabet, v[i])+1]) + v[i+1:]
+				return
+			}
+		}
+		t.Fatal("no padded ciphertext")
+	})
+	if _, err := DecryptSecrets(loose, identity); err == nil {
+		t.Error("decrypted non-strict base64")
+	}
+	// A manifest of another form's version is refused before decrypting gives the tree new manifests.
+	if _, err := DecryptSecrets(editDoc(t, first, "shared/manifest.json", func(d map[string]any) { d["formatVersion"] = 2 }), identity); err == nil {
+		t.Error("decrypted another format version")
+	}
+}
+
+// A ciphertext above the bound is refused, though it decrypts.
+func TestSyncCiphertextBound(t *testing.T) {
+	identity, _ := age.GenerateX25519Identity()
+	tree, err := SplitForSync(syncBackup(t, nil), nil, "fw1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree = editDoc(t, tree, "shared/secrets.json", func(d map[string]any) {
+		d["secrets"].(map[string]any)["core"].(map[string]any)["UNUSED"].(map[string]any)["value"] = strings.Repeat("a", 80<<10)
+	})
+	sealed, err := EncryptSecrets(tree, identity, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = DecryptSecrets(sealed, identity); err == nil {
+		t.Fatal("decrypted a ciphertext above the bound")
+	}
+}
+
+// A declaration that fits documentLimit is written and read back, though its written form is larger.
+func TestSyncLargeDeclaration(t *testing.T) {
+	backup := syncBackup(t, func(d map[string]any) {
+		var aliases []any
+		for a := range 15 {
+			members := make([]any, 10000)
+			for i := range members {
+				members[i] = fmt.Sprintf("2001:db8:%x:%x::/64", a, i)
+			}
+			aliases = append(aliases, map[string]any{"id": fmt.Sprintf("ali_%02d", a), "name": "big", "kind": "group", "members": members})
+		}
+		d["aliases"] = map[string]any{"addresses": aliases}
+	})
+	identity, _ := age.GenerateX25519Identity()
+	tree, err := SplitForSync(backup, nil, "fw1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(backup.Configuration) >= documentLimit || len(tree["shared/config.json"]) <= documentLimit {
+		t.Fatalf("declaration %d bytes, written %d", len(backup.Configuration), len(tree["shared/config.json"]))
+	}
+	sealed, err := EncryptSecrets(tree, identity, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := DecryptSecrets(sealed, identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined, err := JoinFromSync(plain, nil)
+	if err != nil || !bytes.Equal(joined.Configuration, backup.Configuration) {
+		t.Fatalf("read back: %v", err)
+	}
+}
+
+// editDoc is tree with the document at p edited by fn.
+func editDoc(t *testing.T, tree SyncTree, p string, fn func(d map[string]any)) SyncTree {
+	t.Helper()
+	d := syncDoc(t, tree, p)
+	fn(d)
+	raw, err := syncFormat(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := maps.Clone(tree)
+	e[p] = raw
+	return e
 }
 
 // syncCatalog is a catalog of one add-on, org.example.proxy, with a shared property and a secret one, a node property
