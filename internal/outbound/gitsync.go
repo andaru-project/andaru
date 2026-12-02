@@ -424,7 +424,7 @@ func (s *Service) run(ctx context.Context, env []string, name string, args []str
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = s.syncq.dir
-	cmd.Env = append([]string{"HOME=" + s.CacheDir, "GIT_CONFIG_NOSYSTEM=1", "GIT_CEILING_DIRECTORIES=" + s.syncq.dir, "GIT_TERMINAL_PROMPT=0", "LC_ALL=C",
+	cmd.Env = append([]string{"HOME=" + s.CacheDir, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C",
 		"PATH=" + cmp.Or(os.Getenv("PATH"), "/usr/bin:/bin")}, env...)
 	stdout, stderr := capped{max: syncOutputMax}, capped{max: syncOutputMax}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
