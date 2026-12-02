@@ -3,6 +3,7 @@ package identity
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/authz"
@@ -73,6 +74,14 @@ func TestSyncDocumentsLeaveOutRevisionAndTokens(t *testing.T) {
 	}
 	if got := selectors(synced, 9); !bytes.Equal(got, []byte{3}) {
 		t.Errorf("changed password: tokens %v", got)
+	}
+	// Indentation does not count against the backup limit.
+	var indented bytes.Buffer
+	if err = json.Indent(&indented, synced.Users, "", strings.Repeat(" ", maxBackupDocumentSize/8)); err != nil || indented.Len() <= maxBackupDocumentSize {
+		t.Fatalf("indent %d %v", indented.Len(), err)
+	}
+	if got := selectors(RestoreDocuments{Users: indented.Bytes(), UserCredentials: synced.UserCredentials}, 2); !bytes.Equal(got, []byte{3, 5}) {
+		t.Errorf("indented: tokens %v", got)
 	}
 	none := RestoreDocuments{Users: synced.Users, UserCredentials: []byte(`{"schemaVersion":1,"passwords":[]}`)}
 	if got := selectors(none, 2); !bytes.Equal(got, []byte{3}) {

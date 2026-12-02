@@ -61,6 +61,13 @@ func SyncDocuments(docs BackupDocuments) (RestoreDocuments, error) {
 func FromSyncDocuments(docs RestoreDocuments, current BackupDocuments) (RestoreDocuments, error) {
 	var users syncUsersDocument
 	var credentials syncCredentialsDocument
+	// The repository indents its documents; the backup limit holds for them compact.
+	for _, doc := range []*json.RawMessage{&docs.Users, &docs.UserCredentials} {
+		var compact bytes.Buffer
+		if *doc != nil && json.Compact(&compact, *doc) == nil {
+			*doc = compact.Bytes()
+		}
+	}
 	if docs.Users == nil || docs.UserCredentials == nil || decodeBackupJSON(docs.Users, &users) != nil || decodeBackupJSON(docs.UserCredentials, &credentials) != nil {
 		return RestoreDocuments{}, ErrInvalid
 	}
