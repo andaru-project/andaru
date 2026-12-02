@@ -53,6 +53,7 @@ const notificationsPath = "/api/v1/notifications"
 type notificationsAPI struct {
 	layer    *notify.Layer
 	channels channelReader
+	secrets  *secretsFile
 	events   *bus.Bus
 	origin   string // the management origin a notification's link is sent from
 }
@@ -176,6 +177,9 @@ func (h notificationsAPI) test(w http.ResponseWriter, r *http.Request, path stri
 		err = json.Unmarshal(payload, &e)
 	}
 	job := "test:" + e.ID + ":" + c.ID
+	if err == nil {
+		err = h.secrets.write(r.Context())
+	}
 	if err == nil {
 		err = publishJob(h.events, c, h.origin, job, e.Source, e.Time, raise, payload)
 	}

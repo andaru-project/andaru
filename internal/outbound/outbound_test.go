@@ -37,6 +37,7 @@ type bench struct {
 	raised  chan raised // what andaru-outbound publishes about itself
 	cancel  context.CancelFunc
 	stopped chan struct{}
+	secrets map[string]string // the secrets file's values, by name
 }
 
 func newBench(t *testing.T) *bench {
@@ -45,7 +46,7 @@ func newBench(t *testing.T) *bench {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	b := &bench{t: t, dir: dir, cache: filepath.Join(dir, "cache"), raised: make(chan raised, 256)}
+	b := &bench{t: t, dir: dir, cache: filepath.Join(dir, "cache"), raised: make(chan raised, 256), secrets: map[string]string{}}
 	if err := os.Mkdir(b.cache, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +89,7 @@ func (b *bench) open(lost bool) {
 func (b *bench) run(s *Service) {
 	ctx, cancel := context.WithCancel(context.Background())
 	b.cancel, b.stopped = cancel, make(chan struct{})
-	s.Socket, s.CacheDir = b.socket, b.cache
+	s.Socket, s.CacheDir, s.SecretsFile = b.socket, b.cache, filepath.Join(b.dir, "secrets.json")
 	if s.Backoff == nil {
 		s.Backoff = func(int) time.Duration { return time.Millisecond }
 	}
@@ -124,11 +125,48 @@ func (b *bench) stop() {
 
 func (b *bench) publish(job delivery.Job) {
 	b.t.Helper()
+	b.publishNaming(job, true)
+}
+
+// publishNaming publishes job as the engine does: the credentials its targets hold go to the secrets file (unless
+// write is false), and the job names them, so the bus carries no value.
+func (b *bench) publishNaming(job delivery.Job, write bool) {
+	b.t.Helper()
+	creds := map[string]string{}
+	if t := job.Webhook; t != nil {
+		creds["/webhook/url"], creds["/webhook/authorization"] = t.URL, t.Headers["Authorization"]
+	}
+	if t := job.Email; t != nil {
+		creds["/email/password"] = t.Password
+	}
+	job.Secrets = map[string]string{}
+	for path, v := range creds {
+		if v != "" {
+			job.Secrets[path] = job.ID + path
+			if write {
+				b.secrets[job.ID+path] = v
+			}
+		}
+	}
+	b.writeSecrets()
 	payload, err := bus.NewEvent(delivery.JobType, "notifications", job)
 	if err != nil {
 		b.t.Fatal(err)
 	}
 	if err := b.bus.Publish(delivery.Topic(job.Channel), payload, true); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+// writeSecrets replaces the secrets file, as the engine does, with b.secrets.
+func (b *bench) writeSecrets() {
+	b.t.Helper()
+	raw, _ := json.Marshal(b.secrets)
+	file := filepath.Join(b.dir, "secrets.json")
+	if err := os.WriteFile(file+".tmp", raw, 0o600); err != nil {
+		b.t.Fatal(err)
+	}
+	if err := os.Rename(file+".tmp", file); err != nil {
 		b.t.Fatal(err)
 	}
 }
@@ -280,6 +318,22 @@ func TestWebhookJobIsSentOnce(t *testing.T) {
 	b.waitSent("e2:ch")
 	if got := h.sent(); !slices.Equal(got, []string{"subject e1:ch", "subject e2:ch"}) || h.headers[0] != "Bearer t" {
 		t.Fatalf("sent %q with %q", got, h.headers)
+	}
+}
+
+// A job names its secrets; their values are read from the secrets file when it is sent, so a job published before
+// the file holds them is sent once it does.
+func TestDeliveryReadsSecretsWhenItSends(t *testing.T) {
+	b := newBench(t)
+	h, url := newHook(t)
+	b.run(&Service{})
+	j := job("e1:ch", "ch", url)
+	b.publishNaming(j, false)
+	b.secrets["e1:ch/webhook/url"], b.secrets["e1:ch/webhook/authorization"] = url, "Bearer t"
+	b.writeSecrets()
+	h.wait(t, 1)
+	if h.headers[0] != "Bearer t" {
+		t.Fatalf("headers %q", h.headers)
 	}
 }
 
