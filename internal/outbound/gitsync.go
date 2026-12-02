@@ -61,18 +61,23 @@ type syncPush struct {
 // syncQueue holds the one push waiting or running. A push with another ID replaces it; the engine asking again for
 // the same one renews its lease and changes nothing else.
 type syncQueue struct {
-	mu    sync.Mutex
-	dir   string // <cache>/sync
-	lease time.Duration
-	push  *syncPush
-	wake  chan struct{}
+	mu      sync.Mutex
+	dir     string // <cache>/sync
+	lease   time.Duration
+	backoff func(n int) time.Duration // the wait before the nth retry
+	push    *syncPush
+	wake    chan struct{}
 }
 
 // SyncCache is the settings repository's part of the cache directory: the clone, and each run's credentials.
 func SyncCache(cache string) string { return filepath.Join(cache, "sync") }
 
-func openSyncQueue(cache string, lease time.Duration) (*syncQueue, error) {
-	q := &syncQueue{dir: SyncCache(cache), lease: lease, wake: make(chan struct{}, 1)}
+// openSyncQueue makes the sync cache and sweeps it; a nil backoff is syncBackoff.
+func openSyncQueue(cache string, lease time.Duration, backoff func(int) time.Duration) (*syncQueue, error) {
+	if backoff == nil {
+		backoff = syncBackoff
+	}
+	q := &syncQueue{dir: SyncCache(cache), lease: lease, backoff: backoff, wake: make(chan struct{}, 1)}
 	if err := os.MkdirAll(q.dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -116,14 +121,14 @@ func (q *syncQueue) current() *syncPush {
 	return &p
 }
 
-// done records an attempt at p: kept for another one after wait, or dropped. A push that replaced p stays.
-func (q *syncQueue) done(p *syncPush, again bool, wait func(int) time.Duration) {
+// done records an attempt at p: kept for another one after its backoff, or dropped. A push that replaced p stays.
+func (q *syncQueue) done(p *syncPush, again bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	switch {
 	case q.push == nil || !same(q.push.job, p.job):
 	case again:
-		q.push.next = time.Now().Add(wait(q.push.attempts))
+		q.push.next = time.Now().Add(q.backoff(q.push.attempts))
 		q.push.attempts++
 	default:
 		q.push = nil
@@ -228,15 +233,15 @@ func (s *Service) syncOnce(ctx context.Context, c *bus.Client, p *syncPush) {
 	} else {
 		s.Log.Warn("settings repository not pushed", "commit", r.Commit, "state", r.State, "error", r.Error)
 	}
-	err := s.publishSync(ctx, gitsync.ResultTopic, gitsync.ResultType, c, r)
+	err := s.publishSync(ctx, c, gitsync.ResultTopic, gitsync.ResultType, r)
 	if err != nil {
 		s.Log.Warn("settings repository result not published; the push runs again", "error", err)
 	}
-	s.syncq.done(p, r.State == gitsync.StateUnreachable || err != nil, s.syncBackoff)
+	s.syncq.done(p, r.State == gitsync.StateUnreachable || err != nil)
 }
 
 // publishSync publishes a result, never durable, as the job was not.
-func (s *Service) publishSync(ctx context.Context, topic, typ string, c *bus.Client, data any) error {
+func (s *Service) publishSync(ctx context.Context, c *bus.Client, topic, typ string, data any) error {
 	ctx, cancel := context.WithTimeout(ctx, publishTimeout)
 	defer cancel()
 	payload, err := bus.NewEvent(typ, User, data)
@@ -251,11 +256,10 @@ func (s *Service) publishSync(ctx context.Context, topic, typ string, c *bus.Cli
 func (s *Service) push(ctx context.Context, job gitsync.Push) gitsync.Result {
 	r := gitsync.Result{ID: job.ID, Commit: job.Commit, State: gitsync.StatePushed}
 	clone := filepath.Join(s.syncq.dir, "repo")
-	out, err := "", s.fetchLocal(ctx, clone, job.Commit)
+	var out string
+	err := s.fetchLocal(ctx, clone, job.Commit)
 	if err == nil {
-		out, err = s.withRemote(ctx, job.Remote, func(env []string) (string, error) {
-			return s.git(ctx, env, syncGit(false, "-C", clone, "push", "--porcelain", job.Repository, job.Commit+":"+syncBranch))
-		})
+		out, err = s.remoteGit(ctx, job.Remote, "-C", clone, "push", "--porcelain", job.Repository, job.Commit+":"+syncBranch)
 	}
 	why, refused := refusal(out, job.Commit)
 	switch {
@@ -292,18 +296,18 @@ func (s *Service) fetchLocal(ctx context.Context, clone, commit string) error {
 	_, err := os.Stat(filepath.Join(clone, "HEAD"))
 	if err != nil {
 		if err = os.RemoveAll(clone); err == nil {
-			_, err = s.git(ctx, nil, syncGit(false, "init", "-q", "--bare", clone))
+			_, err = s.git(ctx, nil, false, "init", "-q", "--bare", clone)
 		}
 	}
 	local := cmp.Or(s.syncLocal, gitsync.LocalRepository)
 	if err == nil {
 		// The local repository is the engine's: upload-pack runs in it with only what --upload-pack passes, so its
 		// ownership is accepted there.
-		_, err = s.git(ctx, nil, syncGit(true, "-C", clone, "fetch", "-q", "--no-tags",
-			"--upload-pack=git -c "+shellQuote("safe.directory="+filepath.Join(local, ".git"))+" upload-pack", local, "+"+syncBranch+":"+syncBranch))
+		_, err = s.git(ctx, nil, true, "-C", clone, "fetch", "-q", "--no-tags",
+			"--upload-pack=git -c "+shellQuote("safe.directory="+filepath.Join(local, ".git"))+" upload-pack", local, "+"+syncBranch+":"+syncBranch)
 	}
 	if err == nil {
-		_, err = s.git(ctx, nil, syncGit(false, "-C", clone, "cat-file", "-e", commit+"^{commit}"))
+		_, err = s.git(ctx, nil, false, "-C", clone, "cat-file", "-e", commit+"^{commit}")
 	}
 	if err != nil {
 		_ = os.RemoveAll(clone)
@@ -333,9 +337,7 @@ func (s *Service) handleSyncProbe(ctx context.Context, c *bus.Client, m bus.Mess
 	r.HostKey, err = s.hostKey(ctx, host, port)
 	if err == nil && job.HostKey != "" {
 		var out string
-		out, err = s.withRemote(ctx, job.Remote, func(env []string) (string, error) {
-			return s.git(ctx, env, syncGit(false, "ls-remote", job.Repository))
-		})
+		out, err = s.remoteGit(ctx, job.Remote, "ls-remote", job.Repository)
 		if err == nil {
 			empty := strings.TrimSpace(out) == ""
 			r.Empty = &empty
@@ -348,7 +350,7 @@ func (s *Service) handleSyncProbe(ctx context.Context, c *bus.Client, m bus.Mess
 	if ctx.Err() != nil {
 		return
 	}
-	if err := s.publishSync(ctx, gitsync.ProbeResultTopic, gitsync.ProbeResultType, c, r); err != nil {
+	if err := s.publishSync(ctx, c, gitsync.ProbeResultTopic, gitsync.ProbeResultType, r); err != nil {
 		s.Log.Warn("settings repository probe result not published", "error", err)
 	}
 }
@@ -373,9 +375,9 @@ func (s *Service) hostKey(ctx context.Context, host, port string) (string, error
 	return "", msg.New(syncNoHostKey).With(map[string]any{"address": net.JoinHostPort(host, port)})
 }
 
-// withRemote runs f with GIT_SSH_COMMAND set to reach the remote: the deploy key and the pinned host key, written
+// remoteGit runs git with GIT_SSH_COMMAND set to reach the remote: the deploy key and the pinned host key, written
 // 0600 for the run only.
-func (s *Service) withRemote(ctx context.Context, remote gitsync.Remote, f func(env []string) (string, error)) (string, error) {
+func (s *Service) remoteGit(ctx context.Context, remote gitsync.Remote, args ...string) (string, error) {
 	dir, err := os.MkdirTemp(s.syncq.dir, "ssh-")
 	if err != nil {
 		return "", err
@@ -390,18 +392,7 @@ func (s *Service) withRemote(ctx context.Context, remote gitsync.Remote, f func(
 	if err != nil {
 		return "", err
 	}
-	return f([]string{"GIT_SSH_COMMAND=" + sshCommand(key, hosts)})
-}
-
-// syncGit is git's argument list: no hooks, objects checked, no submodules, and the file protocol only for the fetch
-// from the local repository.
-func syncGit(local bool, args ...string) []string {
-	file := "never"
-	if local {
-		file = "always"
-	}
-	return append([]string{"-c", "core.hooksPath=/dev/null", "-c", "transfer.fsckObjects=true",
-		"-c", "protocol.file.allow=" + file, "-c", "submodule.recurse=false"}, args...)
+	return s.git(ctx, []string{"GIT_SSH_COMMAND=" + sshCommand(key, hosts)}, false, args...)
 }
 
 // sshCommand is GIT_SSH_COMMAND, which git runs through sh. Its paths are under the operator-set --cache-dir, which
@@ -419,8 +410,15 @@ func keyscanArgs(host, port string) []string {
 	return []string{"-T", "10", "-t", "ed25519", "-p", port, "--", host}
 }
 
-func (s *Service) git(ctx context.Context, env, args []string) (string, error) {
-	return s.run(ctx, env, "git", args)
+// git runs git: no hooks, objects checked, no submodules, and the file protocol only when local, for the fetch from
+// the local repository.
+func (s *Service) git(ctx context.Context, env []string, local bool, args ...string) (string, error) {
+	file := "never"
+	if local {
+		file = "always"
+	}
+	return s.run(ctx, env, "git", append([]string{"-c", "core.hooksPath=/dev/null", "-c", "transfer.fsckObjects=true",
+		"-c", "protocol.file.allow=" + file, "-c", "submodule.recurse=false"}, args...))
 }
 
 // run runs name with HOME in the cache directory, no system configuration and no prompt. Its output comes back with

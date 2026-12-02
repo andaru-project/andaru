@@ -126,10 +126,7 @@ func (s *Service) Run(ctx context.Context) error {
 	if s.retries, err = openRetries(s.CacheDir); err != nil {
 		return fmt.Errorf("read the jobs waiting for a retry: %w", err)
 	}
-	if s.syncBackoff == nil {
-		s.syncBackoff = syncBackoff
-	}
-	if s.syncq, err = openSyncQueue(s.CacheDir, cmp.Or(s.syncLease, 30*time.Minute)); err != nil {
+	if s.syncq, err = openSyncQueue(s.CacheDir, cmp.Or(s.syncLease, 30*time.Minute), s.syncBackoff); err != nil {
 		return fmt.Errorf("make the settings repository's cache: %w", err)
 	}
 	s.failures, s.lastErr, s.sending, s.channelRaised = map[string]int{}, map[string]error{}, map[string]struct{}{}, map[string]bool{}
@@ -249,7 +246,7 @@ func (s *Service) session(ctx context.Context) error {
 					running.Add(1)
 					go func() {
 						defer running.Done()
-						if err := s.publishSync(ctx, gitsync.ResultTopic, gitsync.ResultType, c, r); err != nil {
+						if err := s.publishSync(ctx, c, gitsync.ResultTopic, gitsync.ResultType, r); err != nil {
 							s.Log.Warn("settings repository result not published", "error", err)
 						}
 					}()

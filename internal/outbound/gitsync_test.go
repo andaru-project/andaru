@@ -25,14 +25,20 @@ import (
 
 // The production argument lists, as data.
 func TestSyncArgumentLists(t *testing.T) {
+	bin := t.TempDir() // a git that prints its arguments
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	s := &Service{CacheDir: t.TempDir(), syncq: &syncQueue{dir: t.TempDir()}}
 	want := []string{"-c", "core.hooksPath=/dev/null", "-c", "transfer.fsckObjects=true", "-c", "protocol.file.allow=never",
 		"-c", "submodule.recurse=false", "push", "--porcelain"}
-	if got := syncGit(false, "push", "--porcelain"); !slices.Equal(got, want) {
-		t.Errorf("remote git = %q", got)
+	if got, err := s.git(t.Context(), nil, false, "push", "--porcelain"); err != nil || !slices.Equal(strings.Fields(got), want) {
+		t.Errorf("remote git = %q: %v", got, err)
 	}
 	want[5] = "protocol.file.allow=always"
-	if got := syncGit(true, "push", "--porcelain"); !slices.Equal(got, want) {
-		t.Errorf("local git = %q", got)
+	if got, err := s.git(t.Context(), nil, true, "push", "--porcelain"); err != nil || !slices.Equal(strings.Fields(got), want) {
+		t.Errorf("local git = %q: %v", got, err)
 	}
 	if got := sshCommand("/c/sync/ssh-1/deploy", "/c/sync/ssh-1/known_hosts"); got != "ssh -F /dev/null -i '/c/sync/ssh-1/deploy' "+
 		`-o IdentitiesOnly=yes -o 'UserKnownHostsFile=/c/sync/ssh-1/known_hosts' -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes`+
@@ -425,10 +431,10 @@ func TestSyncPushEndsWithItsLease(t *testing.T) {
 
 // The engine asking again for the push held renews its lease and keeps its backoff; another ID starts over.
 func TestSyncQueueSameAskKeepsTheBackoff(t *testing.T) {
-	q := &syncQueue{lease: time.Hour, wake: make(chan struct{}, 1)}
+	q := &syncQueue{lease: time.Hour, backoff: func(int) time.Duration { return time.Minute }, wake: make(chan struct{}, 1)}
 	job := gitsync.Push{ID: "a", Commit: strings.Repeat("a", 40)}
 	q.offer(job)
-	q.done(q.current(), true, func(int) time.Duration { return time.Minute })
+	q.done(q.current(), true)
 	held := q.current()
 	q.push.asked = time.Now().Add(-time.Minute)
 	q.offer(job)
@@ -626,9 +632,7 @@ func TestSyncSilentRemoteDoesNotHang(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, err = s.withRemote(ctx, gitsync.Remote{HostKey: remote.hostKey, DeployKey: remote.deploy}, func(env []string) (string, error) {
-		return s.git(ctx, env, syncGit(false, "ls-remote", "ssh://git@"+l.Addr().String()+"/x.git"))
-	})
+	_, err = s.remoteGit(ctx, gitsync.Remote{HostKey: remote.hostKey, DeployKey: remote.deploy}, "ls-remote", "ssh://git@"+l.Addr().String()+"/x.git")
 	if took := time.Since(start); err == nil || took > 5*time.Second {
 		t.Fatalf("took %v: %v", took, err)
 	}
