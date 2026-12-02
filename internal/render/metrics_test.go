@@ -94,7 +94,7 @@ func TestMetricsVirtualAddresses(t *testing.T) {
 	r := render(t, metricsInput(t, "virtual", map[string]any{"segments": []any{},
 		"virtualAddresses": []any{"vip_00000001-0000-4000-8000-000000000001", "vip_00000002-0000-4000-8000-000000000002"}}))
 	f, _ := nftFile(t, r)
-	for _, line := range []string{`ip daddr 172.16.53.53/32 tcp dport 9100 accept comment "metrics"`, `ip6 daddr fd00:53:53:53:53:53:53:53/128 tcp dport 9100 accept comment "metrics"`} {
+	for _, line := range []string{`iifname != @uplinks ip daddr 172.16.53.53/32 tcp dport 9100 accept comment "metrics"`, `iifname != @uplinks ip6 daddr fd00:53:53:53:53:53:53:53/128 tcp dport 9100 accept comment "metrics"`} {
 		if !strings.Contains(f.Content, line) {
 			t.Errorf("no %s:\n%s", line, f.Content)
 		}

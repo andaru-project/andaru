@@ -69,17 +69,14 @@ func (r *renderer) metricsListen() (ifaces []string, addrs []netip.Prefix, ok bo
 		if i < 0 || !r.d.VirtualAddresses[i].held() {
 			continue
 		}
-		a := r.d.VirtualAddresses[i].Address
-		if p, err := netip.ParsePrefix(a); err == nil {
-			addrs = append(addrs, p.Masked())
-		} else if x, err := netip.ParseAddr(a); err == nil {
-			addrs = append(addrs, netip.PrefixFrom(x, x.BitLen()))
+		if p := prefixOf(r.d.VirtualAddresses[i].Address); p.IsValid() {
+			addrs = append(addrs, netip.PrefixFrom(p.Addr(), p.Addr().BitLen()))
 		}
 	}
 	return ifaces, addrs, len(ifaces)+len(addrs) > 0
 }
 
-// metricsFilter opens the listener's port on its interfaces and to its virtual addresses.
+// metricsFilter opens the listener's port on its interfaces, and to its virtual addresses from anywhere but an uplink.
 func (r *renderer) metricsFilter() []string {
 	ifaces, addrs, ok := r.metricsListen()
 	if !ok {
@@ -91,7 +88,7 @@ func (r *renderer) metricsFilter() []string {
 		out = append(out, fmt.Sprintf("iifname { %s } tcp dport %d accept comment \"metrics\"", strings.Join(quoted(ifaces), ", "), port))
 	}
 	for _, p := range addrs {
-		out = append(out, fmt.Sprintf("%s daddr %s tcp dport %d accept comment \"metrics\"", map[bool]string{true: "ip", false: "ip6"}[p.Addr().Is4()], p, port))
+		out = append(out, fmt.Sprintf("iifname != @uplinks %s daddr %s tcp dport %d accept comment \"metrics\"", ipKey(familyOf(p.Addr())), p, port))
 	}
 	return out
 }
@@ -123,8 +120,11 @@ func (r *renderer) metrics() {
 	sources := []string{"/metrics"}
 	c := metricsConfig{Port: m.Port, TLS: m.Certificate != "", NodeExporter: m.NodeExporter}
 	c.Auth.Method, c.Auth.Username = m.Auth.Method, m.Auth.Username
-	if ref := cmpRef(m.Auth.Password, m.Auth.Token); ref != nil {
-		path := "/metrics/auth/" + map[bool]string{true: "password", false: "token"}[m.Auth.Password != nil]
+	ref, path := m.Auth.Password, "/metrics/auth/password"
+	if ref == nil {
+		ref, path = m.Auth.Token, "/metrics/auth/token"
+	}
+	if ref != nil {
 		value, ok := r.in.Secrets[ref.Secret]
 		if ref.Unresolved || !ok || value == "" {
 			r.find("error", "SECRET_UNRESOLVED", path, msg.New(metricsSecretUnresolved))
@@ -161,14 +161,4 @@ func (r *renderer) metrics() {
 	if m.NodeExporter {
 		r.file(NodeExporterEnv, "0644", "# Rendered by Andaru from the metrics settings. prometheus-node-exporter.service runs on this file.\nARGS="+nodeExporterArgs+"\n", sources)
 	}
-}
-
-// cmpRef is the first reference that is set.
-func cmpRef(refs ...*secretRef) *secretRef {
-	for _, ref := range refs {
-		if ref != nil {
-			return ref
-		}
-	}
-	return nil
 }

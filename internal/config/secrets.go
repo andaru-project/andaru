@@ -160,7 +160,7 @@ func checkResolvedReferences(d *declaration) error {
 			unresolvedCert("/metrics/certificate", m.Certificate)
 		}
 		for _, s := range m.secrets() {
-			if s.ref != nil && s.ref.Unresolved {
+			if s.ref.Unresolved {
 				details = append(details, fieldError("/metrics"+s.path, msg.New(fieldSecretUnresolved).With(map[string]any{"secret": s.ref.Secret})))
 			}
 		}
@@ -262,9 +262,7 @@ func heldSecrets(d *declaration) []heldSecret {
 	}
 	if m := d.Metrics; m != nil {
 		for _, s := range m.secrets() {
-			if s.ref != nil {
-				out = append(out, heldSecret{key: listKey("metrics"), scope: "core", path: "/metrics" + s.path, ref: s.ref})
-			}
+			out = append(out, heldSecret{key: listKey("metrics"), scope: "core", path: "/metrics" + s.path, ref: s.ref})
 		}
 	}
 	for i := range d.Addons {

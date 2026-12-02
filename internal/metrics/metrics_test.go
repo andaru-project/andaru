@@ -121,8 +121,10 @@ func TestBasicAuth(t *testing.T) {
 
 func TestBearerAuth(t *testing.T) {
 	h := Handler(Config{Auth: Auth{Method: "bearer", Digest: digest("tok")}}, "", quiet)
-	if w := get(t, h, "GET", "/", http.Header{"Authorization": {"Bearer tok"}}); w.Code != 200 {
-		t.Fatalf("right token: %d", w.Code)
+	for _, value := range []string{"Bearer tok", "Bearer   tok"} {
+		if w := get(t, h, "GET", "/", http.Header{"Authorization": {value}}); w.Code != 200 {
+			t.Fatalf("%q: %d", value, w.Code)
+		}
 	}
 	for _, header := range []http.Header{{"Authorization": {"Bearer bad"}}, {"Authorization": {"Bearer"}}, nil, basic("tok", "tok")} {
 		w := get(t, h, "GET", "/", header)
