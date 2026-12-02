@@ -46,11 +46,14 @@ func upnpClearVerb(ctx context.Context, stderr io.Writer) int {
 func upnpReadyVerb(stderr io.Writer) int {
 	wait, err := generation.UPnPListenWait()
 	if err != nil {
-		wait = err.Error()
+		fmt.Fprintln(stderr, "miniupnpd waits: "+err.Error())
+		return 1
 	}
-	if wait == "" {
+	for _, w := range wait {
+		fmt.Fprintln(stderr, "miniupnpd waits: "+w.Error())
+	}
+	if len(wait) == 0 {
 		return 0
 	}
-	fmt.Fprintln(stderr, "miniupnpd waits: "+wait)
 	return 1
 }

@@ -173,7 +173,7 @@ func TestDHCPUplinkMovesToPPPoE(t *testing.T) {
 	}{
 		{"up", "one", "", false},
 		{"up from the factory file", "one", "", true},
-		{"never up", "wrong", "the IPv4 default route is gone; PPPoE session pp0 is not up", false},
+		{"never up", "wrong", "the IPv4 default route is gone, and PPPoE session pp0 is not up", false},
 		// A parent that also takes a lease of its own must still get one.
 		{"parent keeps DHCP", "one", "eth0 lost its IPv4 address", false},
 	} {

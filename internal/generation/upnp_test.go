@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 func withUPnP(conf string) map[string]string {
@@ -192,6 +194,15 @@ func TestReadUPnPStatusAndClear(t *testing.T) {
 	}
 }
 
+// english is what miniupnpd waits for in English, each wait a sentence.
+func english(waits []*msg.Error) string {
+	texts := make([]string, len(waits))
+	for i, w := range waits {
+		texts[i] = w.Error()
+	}
+	return strings.Join(texts, " ")
+}
+
 func TestUPnPListenWait(t *testing.T) {
 	conf := []byte("ext_ifname=ens18\nlistening_ip=ens19\nlistening_ip=ens20\n# ens19 serves 192.0.2.1/24 192.0.2.9/24\n" +
 		"# ens20 serves 198.51.100.1/24\nenable_upnp=yes\n# ens21 serves 203.0.113.1/24\n")
@@ -204,36 +215,36 @@ func TestUPnPListenWait(t *testing.T) {
 	}{
 		{"ready, in any order", map[string][]netip.Prefix{"ens19": {p("192.0.2.9/24"), p("192.0.2.1/24")}, "ens20": {p("198.51.100.1/24")}}, ""},
 		{"no address yet", map[string][]netip.Prefix{"ens19": ens19, "ens20": nil},
-			"Interface ens20 has no IPv4 address (expected 198.51.100.1/24)"},
+			"Interface ens20 has no IPv4 address (expected 198.51.100.1/24)."},
 		{"old address still there", map[string][]netip.Prefix{"ens19": ens19, "ens20": {p("198.51.100.7/24"), p("198.51.100.1/24")}},
-			"Interface ens20 has 198.51.100.7/24, 198.51.100.1/24 (expected 198.51.100.1/24)"},
+			"Interface ens20 has 198.51.100.7/24, 198.51.100.1/24 (expected 198.51.100.1/24)."},
 		{"prefix length differs, two wait", map[string][]netip.Prefix{"ens19": {p("192.0.2.1/25"), p("192.0.2.9/24")}, "ens20": nil},
-			"Interface ens19 has 192.0.2.1/25, 192.0.2.9/24 (expected 192.0.2.1/24, 192.0.2.9/24). Interface ens20 has no IPv4 address (expected 198.51.100.1/24)"},
+			"Interface ens19 has 192.0.2.1/25, 192.0.2.9/24 (expected 192.0.2.1/24, 192.0.2.9/24). Interface ens20 has no IPv4 address (expected 198.51.100.1/24)."},
 		{"interface missing", map[string][]netip.Prefix{"ens19": ens19},
-			"Interface ens20 is missing (expected 198.51.100.1/24)"},
+			"Interface ens20 is missing (expected 198.51.100.1/24)."},
 	} {
-		got := upnpListenWait(conf, func(name string) ([]netip.Prefix, error) {
+		got := english(upnpListenWait(conf, func(name string) ([]netip.Prefix, error) {
 			if a, ok := tc.have[name]; ok {
 				return a, nil
 			}
 			return nil, errNoInterface
-		})
+		}))
 		if got != tc.want {
 			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
 		}
 	}
 	have := func(string) ([]netip.Prefix, error) { return nil, errors.New("netlink: busy") }
-	if got := upnpListenWait([]byte("# br0 serves 10.0.0.1/24\n"), have); got != "Interface br0's addresses cannot be read (netlink: busy)" {
+	if got := english(upnpListenWait([]byte("# br0 serves 10.0.0.1/24\n"), have)); got != "Interface br0's addresses cannot be read (netlink: busy)." {
 		t.Errorf("unreadable: got %q", got)
 	}
 	// A line the parser cannot read keeps miniupnpd stopped, and says so.
 	for _, line := range []string{"# br0 serves garbage\n", "# br0 serves 10.0.0.1/24 x\n", "# br0 serves \n"} {
-		if got := upnpListenWait([]byte(line), func(string) ([]netip.Prefix, error) { return []netip.Prefix{p("10.0.0.1/24")}, nil }); got != "miniupnpd's file names no valid address for interface br0" {
+		if got := english(upnpListenWait([]byte(line), func(string) ([]netip.Prefix, error) { return []netip.Prefix{p("10.0.0.1/24")}, nil })); got != "miniupnpd's file names no valid address for interface br0." {
 			t.Errorf("%q: got %q", line, got)
 		}
 	}
 	for _, conf := range []string{"# Rendered by Andaru\nenable_upnp=yes\n", "#ens19 serves 192.0.2.1/24\n"} {
-		if got := upnpListenWait([]byte(conf), nil); got != "" {
+		if got := upnpListenWait([]byte(conf), nil); got != nil {
 			t.Errorf("%q: got %q", conf, got)
 		}
 	}
@@ -243,7 +254,7 @@ func TestUPnPListenWait(t *testing.T) {
 func TestUPnPListenWaitOnHost(t *testing.T) {
 	upnpConfFile = filepath.Join(t.TempDir(), "miniupnpd.conf")
 	t.Cleanup(func() { upnpConfFile = upnpConf })
-	if wait, err := UPnPListenWait(); wait != "" || err != nil {
+	if wait, err := UPnPListenWait(); wait != nil || err != nil {
 		t.Fatalf("no file: %q %v", wait, err)
 	}
 	write := func(conf string) {
@@ -252,12 +263,12 @@ func TestUPnPListenWaitOnHost(t *testing.T) {
 		}
 	}
 	write("listening_ip=lo\n# lo serves 127.0.0.1/8\nenable_upnp=yes\n")
-	if wait, err := UPnPListenWait(); wait != "" || err != nil {
+	if wait, err := UPnPListenWait(); wait != nil || err != nil {
 		t.Fatalf("lo ready: %q %v", wait, err)
 	}
 	write("listening_ip=lo\n# lo serves 192.0.2.1/24\n# andaru-none0 serves 192.0.2.2/24\nenable_upnp=yes\n")
-	const want = "Interface lo has 127.0.0.1/8 (expected 192.0.2.1/24). Interface andaru-none0 is missing (expected 192.0.2.2/24)"
-	if wait, err := UPnPListenWait(); wait != want || err != nil {
+	const want = "Interface lo has 127.0.0.1/8 (expected 192.0.2.1/24). Interface andaru-none0 is missing (expected 192.0.2.2/24)."
+	if wait, err := UPnPListenWait(); english(wait) != want || err != nil {
 		t.Fatalf("lo waiting: %q %v", wait, err)
 	}
 	active, restart := false, errors.New("exit status 1")
@@ -271,13 +282,13 @@ func TestUPnPListenWaitOnHost(t *testing.T) {
 		}
 		return nil, nil
 	}
-	if s, err := ReadUPnPStatus(t.Context(), run); err != nil || s.Waiting != want {
+	if s, err := ReadUPnPStatus(t.Context(), run); err != nil || english(s.Waiting) != want {
 		t.Fatalf("stopped status: %+v %v", s, err)
 	}
-	if wait, err := UPnPWaiting(t.Context(), run); wait != want || err != nil {
+	if wait, err := UPnPWaiting(t.Context(), run); english(wait) != want || err != nil {
 		t.Fatalf("stopped: %q %v", wait, err)
 	}
-	asked := func() (wait string, err error) {
+	asked := func() (wait []*msg.Error, err error) {
 		return UPnPWaiting(t.Context(), func(context.Context, string, ...string) ([]byte, error) {
 			return nil, errors.New("systemd was asked")
 		})
@@ -286,7 +297,7 @@ func TestUPnPListenWaitOnHost(t *testing.T) {
 		t.Fatal("a wait not checked against systemd")
 	}
 	active = true
-	if wait, err := UPnPWaiting(t.Context(), run); wait != "" || err != nil {
+	if wait, err := UPnPWaiting(t.Context(), run); wait != nil || err != nil {
 		t.Fatalf("running: %q %v", wait, err)
 	}
 	// A restart the unit holds back for the addresses still dropped the mappings.
@@ -295,7 +306,7 @@ func TestUPnPListenWaitOnHost(t *testing.T) {
 	}
 	write("listening_ip=lo\n# lo serves 127.0.0.1/8\nenable_upnp=yes\n")
 	// Nothing waits: systemd is not asked.
-	if wait, err := asked(); wait != "" || err != nil {
+	if wait, err := asked(); wait != nil || err != nil {
 		t.Fatalf("ready: %q %v", wait, err)
 	}
 	if err := ClearUPnP(t.Context(), run); err == nil {

@@ -119,7 +119,7 @@ func TestVerifyChecksTableComment(t *testing.T) {
 	b := newBench(t)
 	b.net.tableComment = "sha256:something-else"
 	id := b.gen(filtered(one, "aa"))
-	if err := b.r.Activate(t.Context(), id); err == nil || !strings.Contains(b.read(id).State.Reason, "filter") {
+	if err := b.r.Activate(t.Context(), id); err == nil || !strings.Contains(b.read(id).State.Reason.Error(), "filter") {
 		t.Fatalf("a foreign table passed verification: %v %+v", err, b.read(id).State)
 	}
 }
@@ -131,7 +131,7 @@ func TestRollbackOfFirstApplyStopsForwarding(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.net.argv = nil
-	if err := b.r.Rollback(t.Context(), id, "operator"); err != nil {
+	if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
 		t.Fatal(err)
 	}
 	// networkd leaves IPv4Forwarding= as it was when a file omits it, so nothing would stop routing unfiltered.
@@ -160,7 +160,7 @@ func TestRollbackToGenerationLoadsItsFilterFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.net.argv = nil
-	if err := b.r.Rollback(t.Context(), second, "operator"); err != nil {
+	if err := b.r.Rollback(t.Context(), second, "requested"); err != nil {
 		t.Fatal(err)
 	}
 	if load, reload := b.index("nft -f"), b.index("networkctl reload"); load < 0 || load > reload || !strings.Contains(b.net.argv[load], filepath.Join("1", "files")) {
@@ -246,7 +246,7 @@ func TestFilterWithoutIPv6(t *testing.T) {
 	if err := b.r.Activate(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.r.Rollback(t.Context(), id, "operator"); err != nil || b.net.table != "andaru factory" {
+	if err := b.r.Rollback(t.Context(), id, "requested"); err != nil || b.net.table != "andaru factory" {
 		t.Fatalf("rollback %v, table %q", err, b.net.table)
 	}
 }
@@ -260,7 +260,7 @@ func TestRollbackKeepsPendingWhenTableListFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.net.fail = "nft -j list"
-	if err := b.r.Rollback(t.Context(), id, "operator"); err == nil || b.net.table != "sha256:aa" || b.pointers().Pending == nil {
+	if err := b.r.Rollback(t.Context(), id, "requested"); err == nil || b.net.table != "sha256:aa" || b.pointers().Pending == nil {
 		t.Fatalf("rollback %v, table %q, pointers %+v", err, b.net.table, b.pointers())
 	}
 }

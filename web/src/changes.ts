@@ -1,6 +1,6 @@
 import { useCallback, useRef, useSyncExternalStore } from 'react';
 import type { ApiClient } from './api';
-import { t } from './i18n';
+import { engineText, t } from './i18n';
 import { formatTime } from './timezone';
 import { firewallZone, type Applies, type Apply } from './types';
 
@@ -51,7 +51,7 @@ export const stateLabels: Record<Apply['state'], string> = {
 // describe is the server's answer about one apply, as the page reports it.
 export function describe(result: Apply) {
   const text = t('changes.applyResult', { id: result.id, state: stateLabels[result.state] });
-  return result.reason ? `${text} ${result.reason}` : text;
+  return result.reason ? `${text} ${engineText(result.reason)}` : text;
 }
 
 export function clock(iso: string, timeZone?: string) {

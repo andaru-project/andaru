@@ -28,7 +28,7 @@ import {
 } from '../setup';
 import { formatTime, formatTimestamp, setTimeZone, timeZoneOptions, useTimeZone } from '../timezone';
 import type { Apply, LinkStatus, Session } from '../types';
-import { t } from '../i18n';
+import { engineText, t } from '../i18n';
 import { useVisiblePoll } from '../useResource';
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -221,7 +221,7 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
         onComplete?.();
       } else {
         setPendingApply(null);
-        setApplyError(latest.reason || t('setup.apply.ended', { id: latest.id, state: latest.state }));
+        setApplyError(latest.reason ? engineText(latest.reason) : t('setup.apply.ended', { id: latest.id, state: latest.state }));
       }
     } catch {
       // Transient poll errors while network transitions are expected; keep showing confirmation controls.
@@ -258,7 +258,7 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
           onComplete?.();
           return;
         }
-        setApplyError(applied.reason || t('setup.apply.notAwaiting', { id: applied.id, state: applied.state }));
+        setApplyError(applied.reason ? engineText(applied.reason) : t('setup.apply.notAwaiting', { id: applied.id, state: applied.state }));
         return;
       }
       // Retain pendingApply immediately before attempting the hostname change so confirmation and

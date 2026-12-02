@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router';
 import { ApiClient, ApiError, apiErrorMessage, saveFailure } from '../api';
 import { bytes } from '../format';
-import { t } from '../i18n';
+import { engineText, t } from '../i18n';
 import type { LeaseView, SavedObject, Segment, Session, Snapshot, UpnpService, UpnpStatus } from '../types';
 import {
   checkUpnp, isUpnpExternal, isUpnpListener, newUpnpRule, upnpDraftOf, upnpErrors, upnpPayload, type UpnpAddressMode, type UpnpDraft, type UpnpRuleDraft,
@@ -423,7 +423,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
               !statusResource.error && <Loader size="sm" aria-label={t('upnp.mappings.loading')} />
             ) : !status.serviceActive && status.waiting ? (
               <Alert color="yellow" role="status" title={t('upnp.mappings.waitingTitle')}>
-                {t('upnp.mappings.waitingBody', { reason: status.waiting })}
+                {t('upnp.mappings.waitingBody', { reason: status.waiting.map(engineText).join(' ') })}
               </Alert>
             ) : !status.serviceActive ? (
               <Text size="sm" c="dimmed">{t('upnp.mappings.notRunning')}</Text>

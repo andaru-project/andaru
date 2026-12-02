@@ -243,7 +243,7 @@ func TestRollbackOnResetHostWithNothingUsableRestoresTheBareSet(t *testing.T) {
 	if err := b.timerFires(second); err != nil {
 		t.Fatal(err)
 	}
-	if g := b.read(second); g.State.State != RolledBack || !strings.HasSuffix(g.Reason, "(restored baseline)") {
+	if g := b.read(second); g.State.State != RolledBack || !g.ReasonIs(ReasonDeadlineBaseline) {
 		t.Fatalf("state = %+v", g.State)
 	}
 	if b.pointers().Live != nil || b.net.table != denyAllComment {

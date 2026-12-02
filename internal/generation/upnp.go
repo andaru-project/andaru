@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 const (
@@ -64,7 +66,7 @@ type UPnPStatus struct {
 	ServiceActive bool          `json:"serviceActive"`
 	Mappings      []UPnPMapping `json:"mappings"`
 	// Waiting is what keeps a stopped miniupnpd from starting, from UPnPListenWait.
-	Waiting string `json:"waiting,omitempty"`
+	Waiting []*msg.Error `json:"waiting,omitempty"`
 }
 
 // UPnPMapping is one mapping: an external port on the uplink translated to an internal client.
@@ -254,7 +256,7 @@ func ClearUPnP(ctx context.Context, run func(ctx context.Context, name string, a
 		return errors.New("miniupnpd is not running")
 	}
 	if _, err := run(ctx, "/usr/bin/systemctl", "restart", upnpUnit); err != nil {
-		if wait, werr := UPnPListenWait(); werr == nil && wait != "" {
+		if wait, werr := UPnPListenWait(); werr == nil && len(wait) > 0 {
 			return nil
 		}
 		return fmt.Errorf("restart miniupnpd: %w", err)
@@ -265,36 +267,45 @@ func ClearUPnP(ctx context.Context, run func(ctx context.Context, name string, a
 // upnpConfFile is the file UPnPListenWait reads; tests point it elsewhere.
 var upnpConfFile = upnpConf
 
-// UPnPListenWait says what miniupnpd waits for before it may start, or "" when nothing, also when no file is placed:
+// UPnPListenWait says what miniupnpd waits for before it may start, or nothing, also when no file is placed:
 // each listen interface must have exactly the IPv4 addresses its "# <ifname> serves <addresses>" line names. miniupnpd
 // reads an interface's address once, as it starts, so one started too early keeps serving an address that is gone.
-func UPnPListenWait() (string, error) {
+func UPnPListenWait() ([]*msg.Error, error) {
 	conf, err := os.ReadFile(upnpConfFile)
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", nil
+		return nil, nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("read miniupnpd's file: %w", err)
+		return nil, fmt.Errorf("read miniupnpd's file: %w", err)
 	}
 	return upnpListenWait(conf, interfaceIPv4), nil
 }
 
-// UPnPWaiting is UPnPListenWait while miniupnpd is stopped, and "" while it runs; systemd is asked only when it waits.
-func UPnPWaiting(ctx context.Context, run func(ctx context.Context, name string, args ...string) ([]byte, error)) (string, error) {
+// UPnPWaiting is UPnPListenWait while miniupnpd is stopped, and nothing while it runs; systemd is asked only when it waits.
+func UPnPWaiting(ctx context.Context, run func(ctx context.Context, name string, args ...string) ([]byte, error)) ([]*msg.Error, error) {
 	wait, err := UPnPListenWait()
-	if err != nil || wait == "" {
-		return "", err
+	if err != nil || len(wait) == 0 {
+		return nil, err
 	}
 	if active, err := upnpActive(ctx, run); err != nil || active {
-		return "", err
+		return nil, err
 	}
 	return wait, nil
 }
 
 var errNoInterface = errors.New("no such interface")
 
-func upnpListenWait(conf []byte, have func(name string) ([]netip.Prefix, error)) string {
-	var waits []string
+// What miniupnpd waits for, by interface.
+const (
+	upnpNoValidAddress msg.Key = "generation.upnp.noValidAddress"
+	upnpMissing        msg.Key = "generation.upnp.missing"
+	upnpUnreadable     msg.Key = "generation.upnp.unreadable"
+	upnpNoAddress      msg.Key = "generation.upnp.noAddress"
+	upnpOtherAddresses msg.Key = "generation.upnp.otherAddresses"
+)
+
+func upnpListenWait(conf []byte, have func(name string) ([]netip.Prefix, error)) []*msg.Error {
+	var waits []*msg.Error
 	for line := range strings.SplitSeq(string(conf), "\n") {
 		// The serves lines follow the listening_ip ones; the comments of the ACL, which a user writes, come later.
 		if strings.HasPrefix(line, "enable_upnp=") {
@@ -320,18 +331,18 @@ func upnpListenWait(conf []byte, have func(name string) ([]netip.Prefix, error))
 		got, err := have(name)
 		switch {
 		case len(want) == 0:
-			waits = append(waits, fmt.Sprintf("miniupnpd's file names no valid address for interface %s", name))
+			waits = append(waits, msg.New(upnpNoValidAddress).With(map[string]any{"interface": name}))
 		case errors.Is(err, errNoInterface):
-			waits = append(waits, fmt.Sprintf("Interface %s is missing (expected %s)", name, prefixList(want)))
+			waits = append(waits, msg.New(upnpMissing).With(map[string]any{"interface": name, "expected": prefixList(want)}))
 		case err != nil:
-			waits = append(waits, fmt.Sprintf("Interface %s's addresses cannot be read (%v)", name, err))
+			waits = append(waits, msg.New(upnpUnreadable).With(map[string]any{"interface": name, "detail": err.Error()}))
 		case len(got) == 0:
-			waits = append(waits, fmt.Sprintf("Interface %s has no IPv4 address (expected %s)", name, prefixList(want)))
+			waits = append(waits, msg.New(upnpNoAddress).With(map[string]any{"interface": name, "expected": prefixList(want)}))
 		case !slices.Equal(slices.SortedFunc(slices.Values(got), netip.Prefix.Compare), slices.SortedFunc(slices.Values(want), netip.Prefix.Compare)):
-			waits = append(waits, fmt.Sprintf("Interface %s has %s (expected %s)", name, prefixList(got), prefixList(want)))
+			waits = append(waits, msg.New(upnpOtherAddresses).With(map[string]any{"interface": name, "addresses": prefixList(got), "expected": prefixList(want)}))
 		}
 	}
-	return strings.Join(waits, ". ")
+	return waits
 }
 
 // interfaceIPv4 lists the IPv4 addresses an interface has, with their prefix lengths.

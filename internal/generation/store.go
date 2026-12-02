@@ -16,10 +16,12 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/addonscript"
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 const (
@@ -56,7 +58,54 @@ type State struct {
 	// Previous is what was live when this generation was activated; nil is no generation.
 	Previous *int       `json:"previous"`
 	Deadline *time.Time `json:"deadline,omitempty"`
-	Reason   string     `json:"reason,omitempty"`
+	Reason   *msg.Error `json:"reason,omitempty"`
+}
+
+// Why a generation is not running, as its Reason's key; the engine decides by these.
+const (
+	ReasonNeverStarted msg.Key = "generation.neverStarted"
+	ReasonInterrupted  msg.Key = "generation.interrupted"
+	ReasonReboot       msg.Key = "generation.reboot"
+	// A rollback by its code, and by what it restored when not the generation's previous one.
+	ReasonDeadline                  msg.Key = "generation.deadline"
+	ReasonDeadlineLastKnownGood     msg.Key = "generation.deadlineLastKnownGood"
+	ReasonDeadlineBaseline          msg.Key = "generation.deadlineBaseline"
+	ReasonRequested                 msg.Key = "generation.requested"
+	ReasonRequestedLastKnownGood    msg.Key = "generation.requestedLastKnownGood"
+	ReasonRequestedBaseline         msg.Key = "generation.requestedBaseline"
+	ReasonFactoryReset              msg.Key = "generation.factoryReset"
+	ReasonFactoryResetLastKnownGood msg.Key = "generation.factoryResetLastKnownGood"
+	ReasonFactoryResetBaseline      msg.Key = "generation.factoryResetBaseline"
+)
+
+// rollbackReasons are a rollback's reasons by its code, then by what it restored: the previous generation,
+// last-known-good or the baseline.
+var rollbackReasons = map[string]map[string]*msg.Error{
+	"deadline":      {"": msg.New(ReasonDeadline), "last-known-good": msg.New(ReasonDeadlineLastKnownGood), "baseline": msg.New(ReasonDeadlineBaseline)},
+	"requested":     {"": msg.New(ReasonRequested), "last-known-good": msg.New(ReasonRequestedLastKnownGood), "baseline": msg.New(ReasonRequestedBaseline)},
+	"factory-reset": {"": msg.New(ReasonFactoryReset), "last-known-good": msg.New(ReasonFactoryResetLastKnownGood), "baseline": msg.New(ReasonFactoryResetBaseline)},
+}
+
+// ReasonIs says whether the reason's key is one of keys.
+func (s State) ReasonIs(keys ...msg.Key) bool {
+	return s.Reason != nil && slices.Contains(keys, s.Reason.Key)
+}
+
+// legacyReason is the keyed reason for one saved as plain English before reasons had keys, when it was a rollback's
+// code ("requested (restored last-known-good)"), which the engine decides by; any other stays as written.
+func legacyReason(r *msg.Error) *msg.Error {
+	if r == nil || r.Key != msg.Detail {
+		return r
+	}
+	text, _ := r.Params["detail"].(string)
+	if text == "reboot" {
+		return msg.New(ReasonReboot)
+	}
+	code, what, _ := strings.Cut(text, " (restored ")
+	if reason, ok := rollbackReasons[code][strings.TrimSuffix(what, ")")]; ok {
+		return reason
+	}
+	return r
 }
 
 // Pointers is the single commit point. A nil Live means no generation is in /run.
@@ -89,8 +138,8 @@ var (
 	addonSocket = regexp.MustCompile(`^` + addonServicePrefix + `([a-z][a-z0-9-]{0,31})(@[A-Za-z0-9_][A-Za-z0-9_.-]{0,14})?\.socket$`)
 	// The drop-in by which an interface's device starts the add-on that listens on it.
 	addonDeviceDropIn = regexp.MustCompile(`^/run/systemd/system/sys-subsystem-net-devices-[A-Za-z0-9_.\\]{1,60}\.device\.d/andaru-addon-([a-z][a-z0-9-]{0,31})\.conf$`)
-	addonEnv     = regexp.MustCompile(`^` + addonRuntimeDir + `([a-z][a-z0-9-]{0,31})/andaru-addon-([a-z][a-z0-9-]{0,31})\.env$`)
-	addonSecret  = regexp.MustCompile(`^` + addonRuntimeDir + `([a-z][a-z0-9-]{0,31})/secrets/andaru-addon-([a-z][a-z0-9-]{0,31})-[A-Za-z][A-Za-z0-9_]{0,63}\.secret$`)
+	addonEnv          = regexp.MustCompile(`^` + addonRuntimeDir + `([a-z][a-z0-9-]{0,31})/andaru-addon-([a-z][a-z0-9-]{0,31})\.env$`)
+	addonSecret       = regexp.MustCompile(`^` + addonRuntimeDir + `([a-z][a-z0-9-]{0,31})/secrets/andaru-addon-([a-z][a-z0-9-]{0,31})-[A-Za-z][A-Za-z0-9_]{0,63}\.secret$`)
 	// An add-on's certificate-reference files: PEM certificate, key or bundle under its certs directory, named after
 	// the binding or, for a certificate a settings list names, cert-<id>.
 	addonCert = regexp.MustCompile(`^` + addonRuntimeDir + `([a-z][a-z0-9-]{0,31})/certs/([A-Za-z][A-Za-z0-9_]{0,63}|cert-crt_[0-9a-f-]{36})\.(crt|key|pem)$`)
@@ -99,7 +148,7 @@ var (
 	addonSettings = regexp.MustCompile(`^` + addonRuntimeDir + `([a-z][a-z0-9-]{0,31})/settings/[A-Za-z0-9][A-Za-z0-9_.-]{0,68}$`)
 	// An add-on's scripts and the context of its last render, which its event and reload handlers run on.
 	addonBundle = regexp.MustCompile(`^` + addonscript.BundleDir + `([a-z][a-z0-9-]{0,31})\.json$`)
-	idName        = regexp.MustCompile(`^[1-9][0-9]{0,8}$`)
+	idName      = regexp.MustCompile(`^[1-9][0-9]{0,8}$`)
 )
 
 // Dir is where generations live under the engine's state directory.
@@ -337,14 +386,15 @@ func read(dir string, id int, p Pointers) (Generation, error) {
 	if err != nil {
 		return g, err
 	}
+	g.Reason = legacyReason(g.Reason)
 	switch {
 	case !found:
-		g.State = State{State: Failed, Reason: "never started"}
+		g.State = State{State: Failed, Reason: msg.New(ReasonNeverStarted)}
 	case is(p.Confirmed, id):
 		// A kill between confirm's two writes leaves the record behind the pointer.
 		g.State.State = Confirmed
 	case (g.State.State == Activating || g.State.State == Awaiting) && !is(p.Pending, id):
-		g.State.State, g.Reason = RolledBack, "interrupted"
+		g.State.State, g.Reason = RolledBack, msg.New(ReasonInterrupted)
 	}
 	return g, nil
 }

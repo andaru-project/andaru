@@ -360,7 +360,7 @@ func (e Env) confirmedLive() bool {
 func (e Env) rollbackPending(ctx context.Context) error {
 	p, _, err := generation.List(generation.Dir(e.StateDir))
 	if err == nil && p.Pending != nil {
-		err = e.Realizer.Rollback(ctx, *p.Pending, "factory reset: the copy did not come up")
+		err = e.Realizer.Rollback(ctx, *p.Pending, "factory-reset")
 	}
 	if err != nil {
 		return fmt.Errorf("roll back the unconfirmed apply: %w", err)

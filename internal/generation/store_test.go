@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 const netDir = "/run/systemd/network/"
@@ -80,7 +82,7 @@ func TestCreateNumbersAndReadsBack(t *testing.T) {
 	if g.ID != 1 || g.SavedVersion != "7" || g.IdentityRevision != 9 || len(g.AuthorizationDigest) != 64 || len(g.Files) != 1 || g.Files[0].SHA256 != hex.EncodeToString(sum[:]) {
 		t.Fatalf("manifest = %+v", g.Manifest)
 	}
-	if g.State.State != Failed || g.Reason != "never started" {
+	if g.State.State != Failed || !g.ReasonIs(ReasonNeverStarted) {
 		t.Fatalf("state = %+v", g.State)
 	}
 	if err := g.verify(dir); err != nil {
@@ -198,7 +200,7 @@ func TestReadReconcilesWithPointers(t *testing.T) {
 	for _, state := range []string{Awaiting, Activating} {
 		writeFile(t, filepath.Join(dir, "1", "state.json"), `{"state":"`+state+`","previous":null}`)
 		writeFile(t, filepath.Join(dir, "pointers.json"), `{"confirmed":null,"lastKnownGood":null,"pending":null,"live":null}`)
-		if g, err := Read(dir, 1); err != nil || g.State.State != RolledBack || g.Reason != "interrupted" {
+		if g, err := Read(dir, 1); err != nil || g.State.State != RolledBack || !g.ReasonIs(ReasonInterrupted) {
 			t.Fatalf("%s without pending = %+v, %v", state, g.State, err)
 		}
 		writeFile(t, filepath.Join(dir, "pointers.json"), `{"confirmed":null,"lastKnownGood":null,"pending":1,"live":1}`)
@@ -209,6 +211,31 @@ func TestReadReconcilesWithPointers(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "pointers.json"), `{"confirmed":1,"lastKnownGood":null,"pending":null,"live":1}`)
 	if g, _ := Read(dir, 1); g.State.State != Confirmed {
 		t.Fatalf("confirmed pointer = %+v", g.State)
+	}
+}
+
+// A reason saved as plain English before reasons had keys still loads: a rollback's code as its key, which the engine
+// decides by, and any other as its text.
+func TestReadLegacyReason(t *testing.T) {
+	dir := Dir(t.TempDir())
+	create(t, dir, Manifest{}, nil)
+	writeFile(t, filepath.Join(dir, "pointers.json"), `{"confirmed":null,"lastKnownGood":null,"pending":null,"live":null}`)
+	for reason, want := range map[string]msg.Key{
+		`"reboot"`: ReasonReboot, `"requested"`: ReasonRequested, `"deadline (restored last-known-good)"`: ReasonDeadlineLastKnownGood,
+		`"requested (restored baseline)"`: ReasonRequestedBaseline, `"not verified in time: eth0 is degraded"`: msg.Detail,
+		`{"message":"x","key":"generation.verify.linkState","params":{"interface":"eth0","state":"degraded"}}`: verifyLinkState,
+	} {
+		writeFile(t, filepath.Join(dir, "1", "state.json"), `{"state":"rolled_back","previous":null,"reason":`+reason+`}`)
+		g, err := Read(dir, 1)
+		if err != nil || !g.ReasonIs(want) {
+			t.Fatalf("%s: %+v, %v", reason, g.Reason, err)
+		}
+		if want == msg.Detail && g.Reason.Error() != "not verified in time: eth0 is degraded" {
+			t.Fatalf("legacy text = %q", g.Reason.Error())
+		}
+	}
+	if err := (Realizer{}).Rollback(t.Context(), 1, "operator"); err == nil || !strings.Contains(err.Error(), "unknown reason") {
+		t.Fatalf("an unknown rollback code = %v", err)
 	}
 }
 

@@ -217,7 +217,7 @@ describe('UpnpScreen', () => {
     fetchRoutes({
       '/api/v1/config': snapshot,
       '/api/v1/config/upnp': { state: 'saved', savedVersion: '8', version: '3', value: existing },
-      '/api/v1/status/upnp': { serviceActive: false, mappings: [], waiting: 'Interface ens19 has 192.0.2.5/24 (expected 192.0.2.1/24)' },
+      '/api/v1/status/upnp': { serviceActive: false, mappings: [], waiting: [{ message: 'Interface ens19 has 192.0.2.5/24 (expected 192.0.2.1/24).', key: 'generation.upnp.otherAddresses', params: { interface: 'ens19', addresses: '192.0.2.5/24', expected: '192.0.2.1/24' } }] },
       '/api/v1/status/leases': { v4: [], v6: [] },
     });
     renderUpnp();

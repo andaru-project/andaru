@@ -117,7 +117,7 @@ func TestRollbackOfFirstApplyStopsServices(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.net.argv = nil
-	if err := b.r.Rollback(t.Context(), id, "operator"); err != nil {
+	if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{keaFile, unboundFile, resolvedFile} {

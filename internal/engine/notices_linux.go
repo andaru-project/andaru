@@ -74,9 +74,14 @@ func newNotices(events *bus.Bus, stateDir string, upgrade func(context.Context) 
 			// A stalled systemd holds up no other notification for long.
 			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
-			return generation.UPnPWaiting(ctx, func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			wait, err := generation.UPnPWaiting(ctx, func(ctx context.Context, name string, args ...string) ([]byte, error) {
 				return exec.CommandContext(ctx, name, args...).Output()
 			})
+			texts := make([]string, len(wait))
+			for i, w := range wait {
+				texts[i] = w.Error()
+			}
+			return strings.Join(texts, " "), err
 		},
 		now:     time.Now,
 		sent:    map[string]notify.Raise{},
@@ -173,7 +178,7 @@ func (n *notices) state(ctx context.Context) {
 			if now.Sub(n.upnpSince) >= upnpPatience {
 				want[upnpKey] = notify.Raise{Key: upnpKey, Severity: notify.Warning,
 					Subject: "UPnP and NAT-PMP wait for their listen addresses",
-					Detail:  notify.Detail(wait + ". miniupnpd starts once each listen segment has its configured addresses."),
+					Detail:  notify.Detail(wait + " miniupnpd starts once each listen segment has its configured addresses."),
 					Link:    "/services/upnp", Requires: string(authz.ConfigurationRead)}
 			}
 		}
@@ -210,17 +215,17 @@ func (n *notices) applies(want map[string]notify.Raise) ([]string, error) {
 	last, interrupted := true, ""
 	for _, g := range gens { // the newest first
 		// One never started is also one whose apply is starting now, and one that could not start said so to its caller.
-		if g.Reason == "never started" {
+		if g.ReasonIs(generation.ReasonNeverStarted) {
 			continue
 		}
-		r := notify.Raise{Key: fmt.Sprintf("apply/%d", g.ID), Detail: notify.Detail(g.Reason), Link: "/changes", Requires: string(authz.ConfigurationRead)}
+		r := notify.Raise{Key: fmt.Sprintf("apply/%d", g.ID), Detail: notify.Detail(reasonText(g.State)), Link: "/changes", Requires: string(authz.ConfigurationRead)}
 		switch g.State.State {
 		case generation.Failed:
 			r.Severity, r.Subject = notify.Warning, fmt.Sprintf("Apply %d failed", g.ID)
 		case generation.RolledBack:
 			// A rollback nobody asked for means the network did not come up as applied, or nobody confirmed it.
 			r.Severity, r.Subject = notify.Critical, fmt.Sprintf("Apply %d was rolled back", g.ID)
-			if strings.HasPrefix(g.Reason, "requested") {
+			if g.ReasonIs(generation.ReasonRequested, generation.ReasonRequestedLastKnownGood, generation.ReasonRequestedBaseline) {
 				r.Severity = notify.Warning
 			}
 		}
@@ -228,7 +233,7 @@ func (n *notices) applies(want map[string]notify.Raise) ([]string, error) {
 		case r.Severity == "":
 		case !last || p.Confirmed != nil && g.ID <= *p.Confirmed:
 			ended = append(ended, r.Key)
-		case g.Reason == "interrupted" && n.interrupted != r.Key && n.sent[r.Key].Severity == "":
+		case g.ReasonIs(generation.ReasonInterrupted) && n.interrupted != r.Key && n.sent[r.Key].Severity == "":
 			interrupted = r.Key
 		default:
 			want[r.Key] = r
@@ -237,6 +242,14 @@ func (n *notices) applies(want map[string]notify.Raise) ([]string, error) {
 	}
 	n.interrupted = interrupted
 	return ended, nil
+}
+
+// reasonText is the English of why s is not running, or "" when nothing says.
+func reasonText(s generation.State) string {
+	if s.Reason == nil {
+		return ""
+	}
+	return s.Reason.Error()
 }
 
 // diskNotice is the disk notification for used, the share of the file system in use, given the severity it has now.
