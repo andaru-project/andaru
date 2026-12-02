@@ -2,12 +2,12 @@ package ddns
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"strings"
+
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 // DuckDNSDomain is the domain DuckDNS's names are in.
@@ -39,18 +39,18 @@ func (duckdns) Update(ctx context.Context, n *Net, job Job, _, all map[string]ne
 func duckdnsSend(ctx context.Context, client *http.Client, target string) Outcome {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return failed(errors.New("duckdns: invalid URL"), false)
+		return failed(msg.New(outcomeURLInvalid), false)
 	}
 	status, answer, err := send(client, req, 1024)
 	switch {
 	case err != nil:
-		return failed(fmt.Errorf("duckdns: %w", err), false)
+		return failed(msg.Wrap(outcomeRequestFailed, err), false)
 	case status != http.StatusOK:
-		return failed(fmt.Errorf("duckdns: status %d", status), false)
+		return failed(msg.New(outcomeStatus).With(map[string]any{"status": status}), false)
 	case answer == "OK":
 		return Outcome{OK: true}
 	case answer == "KO":
-		return failed(errors.New("duckdns: refused (KO): the token or the domain is not valid"), true)
+		return failed(msg.New(outcomeDuckDNSRefused), true)
 	}
-	return failed(fmt.Errorf("duckdns: unexpected answer %q", snippet(answer)), false)
+	return failed(msg.New(outcomeUnexpectedAnswer).With(map[string]any{"detail": snippet(answer)}), false)
 }

@@ -59,7 +59,7 @@ func TestCloudflareStopsOnABadToken(t *testing.T) {
 		answer: `{"success":false,"errors":[{"code":9109,"message":"Invalid access token"}]}`})
 	n, _ := f.net("cloudflare")
 	r := Run(context.Background(), n, Job{Provider: "cloudflare", Hostname: "example.com", IPv4: &Target{Address: "8.8.8.8", Due: true}})
-	if o := outcome(t, r, IPv4); o.OK || !o.Stop || o.Error != "cloudflare: find the zone: status 403" {
+	if o := outcome(t, r, IPv4); o.OK || !o.Stop || text(o.Error) != "The zone lookup failed: cloudflare: find the zone: status 403." {
 		t.Fatalf("outcome %+v", o)
 	}
 }
@@ -71,7 +71,7 @@ func TestCloudflareStopsOnAnUnknownZone(t *testing.T) {
 	)
 	n, _ := f.net("cloudflare")
 	r := Run(context.Background(), n, Job{Provider: "cloudflare", Hostname: "a.example.com", IPv4: &Target{Address: "8.8.8.8", Due: true}})
-	if o := outcome(t, r, IPv4); o.OK || !o.Stop || o.Error != "cloudflare: no zone holds a.example.com" {
+	if o := outcome(t, r, IPv4); o.OK || !o.Stop || text(o.Error) != "No zone holds a.example.com." {
 		t.Fatalf("outcome %+v", o)
 	}
 }
@@ -122,7 +122,7 @@ func TestHetznerFailsAFailedAction(t *testing.T) {
 	hetznerPoll = time.Millisecond
 	n, _ := f.net("hetzner")
 	r := Run(context.Background(), n, Job{Provider: "hetzner", Hostname: "example.com", IPv4: &Target{Address: "8.8.8.8", Due: true}})
-	if o := outcome(t, r, IPv4); o.OK || o.Stop || o.Error != "hetzner: update the record: the action failed: zone is locked" {
+	if o := outcome(t, r, IPv4); o.OK || o.Stop || text(o.Error) != "Hetzner's change failed: zone is locked." {
 		t.Fatalf("outcome %+v", o)
 	}
 }
@@ -151,7 +151,7 @@ func TestHetznerKeepsTheOtherRecords(t *testing.T) {
 	)
 	n, _ := f.net("hetzner")
 	r := Run(context.Background(), n, Job{Provider: "hetzner", Hostname: "example.com", IPv4: &Target{Address: "8.8.8.8", Due: true}})
-	if o := outcome(t, r, IPv4); !o.OK || o.Unchanged || o.Message != "1 other A record left as it is" {
+	if o := outcome(t, r, IPv4); !o.OK || o.Unchanged || text(o.Message) != "1 other A record left as it is." {
 		t.Fatalf("outcome %+v", o)
 	}
 }
@@ -163,7 +163,7 @@ func TestHetznerLeavesASetHoldingTheAddress(t *testing.T) {
 	)
 	n, _ := f.net("hetzner")
 	r := Run(context.Background(), n, Job{Provider: "hetzner", Hostname: "example.com", IPv4: &Target{Address: "8.8.8.8", Due: true}})
-	if o := outcome(t, r, IPv4); !o.OK || !o.Unchanged || o.Message != "1 other A record left as it is" {
+	if o := outcome(t, r, IPv4); !o.OK || !o.Unchanged || text(o.Message) != "1 other A record left as it is." {
 		t.Fatalf("outcome %+v", o)
 	}
 }
@@ -199,7 +199,7 @@ func TestSeveralRecordsUpdateTheFirst(t *testing.T) {
 			f := newFake(t, false, c.want...)
 			n, _ := f.net(c.provider)
 			r := Run(context.Background(), n, Job{Provider: c.provider, Hostname: "example.com", Secrets: c.secrets, IPv4: &Target{Address: "8.8.8.8", Due: true}})
-			if o := outcome(t, r, IPv4); !o.OK || o.Unchanged || o.Message != "2 other A records left as they are" {
+			if o := outcome(t, r, IPv4); !o.OK || o.Unchanged || text(o.Message) != "2 other A records left as they are." {
 				t.Fatalf("outcome %+v", o)
 			}
 		})
@@ -285,7 +285,7 @@ func TestPorkbunStopsWhenNoDomainAnswers(t *testing.T) {
 	n, _ := f.net("porkbun")
 	r := Run(context.Background(), n, Job{Provider: "porkbun", Hostname: "example.com", Secrets: map[string]string{"apiKey": "pk1_a", "secretKey": "sk1_b"},
 		IPv4: &Target{Address: "8.8.8.8", Due: true}})
-	if o := outcome(t, r, IPv4); o.OK || !o.Stop || !strings.Contains(o.Error, "no domain holds example.com") {
+	if o := outcome(t, r, IPv4); o.OK || !o.Stop || !strings.Contains(text(o.Error), "No Porkbun domain holds example.com") {
 		t.Fatalf("outcome %+v", o)
 	}
 }
@@ -309,7 +309,7 @@ func TestDuckDNSIPv6AloneSendsNoIPv4(t *testing.T) {
 	n, _ := f.net("duckdns")
 	r := Run(context.Background(), n, Job{Provider: "duckdns", Hostname: "home.duckdns.org", Secrets: map[string]string{"token": "a7c4d0ad-1"},
 		IPv6: &Target{Address: "2001:4860::8", Due: true}})
-	if o := outcome(t, r, IPv6); o.OK || !o.Stop || strings.Contains(o.Error, "a7c4d0ad-1") {
+	if o := outcome(t, r, IPv6); o.OK || !o.Stop || strings.Contains(text(o.Error), "a7c4d0ad-1") {
 		t.Fatalf("outcome %+v", o)
 	}
 	if r.IPv4 != nil {

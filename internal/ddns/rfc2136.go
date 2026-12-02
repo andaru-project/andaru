@@ -5,13 +5,14 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net"
 	"net/netip"
 	"strconv"
 	"time"
 
 	"github.com/miekg/dns"
+
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 // RFC2136Settings are the settings of a DNS UPDATE (RFC 2136) server, signed with TSIG under the secret "tsigKey".
@@ -39,7 +40,7 @@ func (rfc2136) Families() (bool, bool) { return true, true }
 func (rfc2136) Update(ctx context.Context, _ *Net, job Job, due, _ map[string]netip.Addr) map[string]Outcome {
 	var s RFC2136Settings
 	if err := json.Unmarshal(job.Settings, &s); err != nil {
-		return each(due, func(string, netip.Addr) Outcome { return failed(errors.New("rfc2136: unreadable settings"), false) })
+		return each(due, func(string, netip.Addr) Outcome { return failed(msg.New(outcomeSettingsUnreadable), false) })
 	}
 	return each(due, func(family string, a netip.Addr) Outcome { return rfc2136Send(ctx, s, job, family, a) })
 }
@@ -50,7 +51,7 @@ func rfc2136Send(ctx context.Context, s RFC2136Settings, job Job, family string,
 		alg = dns.HmacSHA256
 	}
 	if alg == "" {
-		return failed(fmt.Errorf("rfc2136: unknown algorithm %q", s.Algorithm), true)
+		return failed(msg.New(outcomeRFC2136Algorithm).With(map[string]any{"algorithm": s.Algorithm}), true)
 	}
 	port, ttl := s.Port, s.TTL
 	if port == 0 {
@@ -61,7 +62,7 @@ func rfc2136Send(ctx context.Context, s RFC2136Settings, job Job, family string,
 	}
 	secret := job.Secrets["tsigKey"]
 	if _, err := base64.StdEncoding.DecodeString(secret); err != nil {
-		return failed(errors.New("rfc2136: the TSIG key is not in base64"), true)
+		return failed(msg.New(outcomeRFC2136KeyNotBase64), true)
 	}
 	// The reply's TSIG names the key in lowercase, as the library looks it up.
 	name, key := dns.Fqdn(job.Hostname), dns.CanonicalName(s.KeyName)
@@ -94,20 +95,20 @@ func rfc2136Send(ctx context.Context, s RFC2136Settings, job Job, family string,
 	switch {
 	case errors.Is(err, dns.ErrTime):
 		// The box's clock may be off until NTP sets it: a retry may succeed.
-		return failed(fmt.Errorf("rfc2136: the server's answer is signed at another time; check the clock: %w", err), false)
+		return failed(msg.Wrap(outcomeRFC2136Clock, err), false)
 	case errors.Is(err, dns.ErrSig), errors.Is(err, dns.ErrSecret), errors.Is(err, dns.ErrKeyAlg):
-		return failed(fmt.Errorf("rfc2136: the server's answer is not signed with the key: %w", err), true)
+		return failed(msg.Wrap(outcomeRFC2136WrongKey, err), true)
 	case err != nil:
-		return failed(fmt.Errorf("rfc2136: %w", err), false)
+		return failed(msg.Wrap(outcomeRFC2136Failed, err), false)
 	case reply.Rcode == dns.RcodeSuccess && reply.IsTsig() == nil:
 		// The library verifies a reply's TSIG only when it has one: an unsigned success proves nothing. A refusal
 		// is unsigned when the server cannot verify the key.
-		return failed(errors.New("rfc2136: the server's answer is not signed"), false)
+		return failed(msg.New(outcomeRFC2136NotSigned), false)
 	case reply.Rcode == dns.RcodeSuccess:
 		return Outcome{OK: true}
 	}
 	// NOTAUTH is a key the server does not take, REFUSED one it does not allow this name, NOTZONE a name outside the
 	// zone: no retry changes any of them.
 	stop := reply.Rcode == dns.RcodeNotAuth || reply.Rcode == dns.RcodeRefused || reply.Rcode == dns.RcodeNotZone
-	return failed(fmt.Errorf("rfc2136: the server answered %s", dns.RcodeToString[reply.Rcode]), stop)
+	return failed(msg.New(outcomeRFC2136Rcode).With(map[string]any{"rcode": dns.RcodeToString[reply.Rcode]}), stop)
 }

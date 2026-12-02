@@ -8,7 +8,7 @@ import {
   checkDdns, ddnsDraftOf, ddnsErrors, ddnsPayload, ddnsProviderLabel, ddnsProviders, ddnsSecretLabels, ddnsSecretNames, ddnsTtlMin, hasUla64, isHostSegment, isIpv4Uplink,
   isPrivateIPv4, newDdnsHeader, own, type DdnsCheck, type DdnsDraft, type DdnsFamilyDraft,
 } from '../ddnsEdit';
-import { t } from '../i18n';
+import { engineText, t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import { findLiveLink, isIpv6Uplink } from '../trafficFlow';
 import type { DdnsEntry, DdnsEntryStatus, DdnsFamilyStatus, DdnsProvider, DdnsSource, LinkStatus, SavedObject, Segment, Session, Snapshot } from '../types';
@@ -53,7 +53,8 @@ function PrivateUplinkWarning() {
 function FamilyCell({ name, publish, status, entry, timeZone }: { name: string; publish: boolean; status: DdnsFamilyStatus | null | undefined; entry?: DdnsEntryStatus; timeZone: string }) {
   const badge = familyBadge(publish, entry, status);
   const address = status?.published ?? status?.current;
-  const note = status?.error ?? status?.waiting ?? status?.message;
+  const noteMessage = status?.error ?? status?.waiting ?? status?.message;
+  const note = noteMessage && engineText(noteMessage);
   return (
     <Stack gap={2}>
       <Group gap="xs" wrap="wrap">

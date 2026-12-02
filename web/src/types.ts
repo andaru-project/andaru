@@ -455,12 +455,12 @@ export interface DdnsEntryWrite extends Omit<DdnsEntry, 'id' | 'secrets'> {
 export interface DdnsFamilyStatus {
   source: DdnsSource;
   current?: string;
-  waiting?: string;
+  waiting?: EngineMessage;
   published?: string;
   publishedAt?: string;
   result?: 'published' | 'unchanged' | 'waiting' | 'failed';
-  error?: string;
-  message?: string;
+  error?: EngineMessage;
+  message?: EngineMessage;
   at?: string;
 }
 
