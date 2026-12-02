@@ -356,8 +356,8 @@ func TestExpectedSavedVersion(t *testing.T) {
 	}
 }
 
-// A rebased validation error keeps the catalog key and params the UI renders it with, and drops them where its English
-// is replaced.
+// A rebased validation error keeps the catalog key and params the UI renders it with, or, where an object stays
+// referenced, says so with its own key.
 func TestRebaseValidationKeepsMessageKey(t *testing.T) {
 	d, e := decodeMap(t, fixtureMap(t))
 	if e != nil {
@@ -369,7 +369,7 @@ func TestRebaseValidationKeepsMessageKey(t *testing.T) {
 		t.Fatalf("kept = %+v", kept.Details)
 	}
 	replaced := rebaseValidation(validationError{{Path: "/segments/1/name", Message: "English.", Key: "config.example", Params: params}}, &d, nil, Changes{})
-	if len(replaced.Details) != 1 || replaced.Details[0].Key != "" || replaced.Details[0].Params != nil || replaced.Details[0].Message == "English." {
+	if len(replaced.Details) != 1 || replaced.Details[0].Key != string(changesObjectStillReferenced) || replaced.Details[0].Params["id"] == nil {
 		t.Fatalf("replaced = %+v", replaced.Details)
 	}
 }
