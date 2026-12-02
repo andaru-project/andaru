@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { ApiClient, ApiError } from '../api';
@@ -51,6 +51,8 @@ function renderMetrics(caps = allCaps, onSaved = vi.fn()) {
 }
 
 describe('metricsEdit', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it('round-trips a stored listener, keeping its secret as {}', () => {
     expect(metricsPayload(metricsDraftOf(stored), stored)).toEqual({
       enabled: true, nodeExporter: true, segments: ['seg_lan', 'seg_wan'], virtualAddresses: ['vip_mon'], port: 9100, auth: { method: 'bearer', token: {} },
@@ -67,7 +69,6 @@ describe('metricsEdit', () => {
     const basic = { ...metricsDraftOf(stored), method: 'basic' as const, username: ' prom ', password: 'pw', token: 'stale' };
     expect(metricsPayload(basic, stored).auth).toEqual({ method: 'basic', username: 'prom', password: { secret: 'metrics_password_000000000000', set: 'pw', expectedVersion: '0' } });
     expect(metricsPayload({ ...basic, method: 'none' }, stored).auth).toEqual({ method: 'none' });
-    vi.restoreAllMocks();
   });
 
   it('checks listen places, the port, and each method before saving', () => {
@@ -122,6 +123,18 @@ describe('metricsEdit', () => {
     // Addresses under a dynamic mode are leftovers, not where the listener answers.
     expect(segmentHosts(seg({ mode: 'dhcp', addresses: ['10.0.0.1/24'] }, { mode: 'dhcp6' }))).toEqual({ addresses: [], dynamic: true });
     expect(segmentHosts(seg({ mode: 'static', addresses: [] }, { mode: 'static', addresses: ['fe80::1/64', 'FEBF::1/64', 'fec0::1/64'] })).addresses).toEqual(['fec0::1/64']);
+  });
+
+  it('lists the fixed addresses beside a delegated prefix and counts the segment as run-time', () => {
+    const delegated: Segment = { ...lan, id: 'seg_pd', addressing: { ipv4: { mode: 'none' }, ipv6: { mode: 'delegated', addresses: ['fd00::1/64'] } } };
+    expect(segmentHosts(delegated)).toEqual({ addresses: ['fd00::1/64'], dynamic: true });
+    const value = { ...stored, segments: ['seg_pd'], virtualAddresses: [] };
+    expect(metricsUrls(value, [delegated], [])).toEqual(['http://[fd00::1]:9100/metrics']);
+    expect(runtimeSegments(value, [delegated]).map((s) => s.id)).toEqual(['seg_pd']);
+  });
+
+  it('counts only listen segments as run-time', () => {
+    expect(runtimeSegments({ segments: ['seg_lan'] }, [wan, lan])).toEqual([]);
   });
 
   it('builds scrape URLs from static addresses and virtual addresses', () => {
@@ -202,7 +215,8 @@ describe('MetricsScreen', () => {
     expect(screen.getByRole('radio', { name: 'Basic' })).toBeChecked();
     expect(screen.getByText('Credentials travel in cleartext')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Manage virtual IPs' })).toHaveAttribute('href', '/network/virtual-ips');
-    expect(screen.getByRole('link', { name: 'System ▸ Certificates' })).toHaveAttribute('href', '/system/certificates');
+    expect(screen.getByRole('link', { name: 'Manage certificates' })).toHaveAttribute('href', '/system/certificates');
+    expect(screen.getByRole('group', { name: 'Listen on' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'lan (lan)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -302,6 +316,59 @@ describe('MetricsScreen', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Enable' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(putBody).toMatchObject({ enabled: false, auth: { method: 'bearer', token: {} } }));
+
+    // Whitespace is no token; a typed one replaces the lost secret.
+    fireEvent.change(screen.getByLabelText('Token'), { target: { value: '   ' } });
+    expect(screen.getByText('Stored secret cannot be resolved')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy token' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Token'), { target: { value: 'fresh' } });
+    expect(screen.queryByText('Stored secret cannot be resolved')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy token' })).toBeInTheDocument();
+  });
+
+  it('moves focus into the listen group when it is the only refused field', async () => {
+    fetchRoutes({ '/api/v1/config': snapshot, '/api/v1/config/metrics': notFound });
+    renderMetrics();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up metrics export' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'lan (lan)' }));
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'prom' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'pw' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const group = screen.getByRole('group', { name: 'Listen on' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose at least one segment or virtual address to listen on.');
+    await waitFor(() => expect(document.activeElement).toBe(within(group).getAllByRole('checkbox')[0]));
+  });
+
+  it('shows a refused virtual address on its group and focuses it', async () => {
+    fetchRoutes({
+      '/api/v1/config': snapshot,
+      '/api/v1/config/metrics': { state: 'saved', savedVersion: '8', version: '3', value: stored },
+      'PUT /api/v1/config/metrics': () => jsonResponse(422, {
+        error: { code: 'VALIDATION_FAILED', message: 'Validation failed.', details: [{ path: '/metrics/virtualAddresses/0', message: 'Not held.' }] },
+      }),
+    });
+    renderMetrics();
+
+    fireEvent.change(await screen.findByLabelText('Port'), { target: { value: '9101' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const group = await screen.findByRole('group', { name: 'Virtual addresses' });
+    await waitFor(() => expect(group).toHaveAccessibleDescription(/Not held\./));
+    expect(screen.getByText('Not held.')).toHaveAttribute('role', 'alert');
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: 'monitor (192.168.10.5/32)' })));
+  });
+
+  it('hides the run-time list while node metrics are off', async () => {
+    fetchRoutes({
+      '/api/v1/config': snapshot,
+      '/api/v1/config/metrics': { state: 'saved', savedVersion: '8', version: '3', value: { ...stored, nodeExporter: false } },
+    });
+    renderMetrics();
+
+    expect(await screen.findByText('Node metrics are off: no metrics are served.')).toBeInTheDocument();
+    expect(screen.queryByText('This segment answers on the addresses it takes at run time:')).not.toBeInTheDocument();
+    expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
   });
 
   it('lists deleted ids as missing so they can be unticked', async () => {
@@ -359,5 +426,35 @@ describe('MetricsScreen', () => {
     // No method is read as Basic, never as None.
     expect(screen.getByRole('radio', { name: 'Basic' })).toBeChecked();
     expect(screen.getByText('No segment or virtual address has a fixed address, so no URL can be listed.')).toBeInTheDocument();
+  });
+
+  it('describes stored secrets to read-only users without edit instructions', async () => {
+    fetchRoutes({
+      '/api/v1/config': snapshot,
+      '/api/v1/config/metrics': { state: 'saved', savedVersion: '8', version: '3', value: stored },
+    });
+    renderMetrics(['configuration.read']);
+
+    expect(await screen.findByText('A token is stored.')).toBeInTheDocument();
+    expect(screen.queryByText('Leave blank to keep the stored one.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/not shown again/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Generate' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View virtual IPs' })).toHaveAttribute('href', '/network/virtual-ips');
+    expect(screen.getByRole('link', { name: 'View certificates' })).toHaveAttribute('href', '/system/certificates');
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Basic' }));
+    expect(screen.queryByText('A password is stored.')).not.toBeInTheDocument();
+  });
+
+  it('warns of a saved virtual address that is a block', async () => {
+    const block: VirtualAddress = { id: 'vip_net', name: 'net', address: '192.168.10.0/28', segment: 'seg_lan' };
+    fetchRoutes({
+      '/api/v1/config': { ...snapshot, value: { ...snapshot.value, virtualAddresses: [...vips, block] } },
+      '/api/v1/config/metrics': { state: 'saved', savedVersion: '8', version: '3', value: { ...stored, virtualAddresses: ['vip_mon', 'vip_net'] } },
+    });
+    renderMetrics();
+
+    expect(await screen.findByText('Block: not a single address, so it cannot listen.')).toBeInTheDocument();
+    expect(screen.getByText('192.168.10.0/28')).toHaveClass('metrics-url');
   });
 });

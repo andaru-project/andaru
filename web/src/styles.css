@@ -1106,3 +1106,8 @@ path.traffic-sent {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* A button beside a field or a long URL keeps its size. */
+.no-shrink {
+  flex-shrink: 0;
+}
