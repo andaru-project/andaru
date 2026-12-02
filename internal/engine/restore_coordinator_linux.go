@@ -306,7 +306,7 @@ func (c *restoreCoordinator) reconcileLocked(ctx context.Context, journal *resto
 			if expectedNewer || !restorable {
 				return c.abandon(journal)
 			}
-			current, err := c.configuration.Export(ctx, true)
+			current, err := c.configuration.Export(ctx, "", true)
 			if err != nil {
 				return err
 			}

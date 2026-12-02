@@ -35,7 +35,7 @@ func TestBackupExportScopes(t *testing.T) {
 	if _, err = s.Save(ctx, systemRootActor, remove); err != nil {
 		t.Fatal(err)
 	}
-	ordinary, err := s.Export(ctx, false)
+	ordinary, err := s.Export(ctx, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestBackupExportScopes(t *testing.T) {
 			t.Fatalf("declaration export included %s", forbidden)
 		}
 	}
-	exported, err := s.Export(ctx, true)
+	exported, err := s.Export(ctx, "", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestNotificationChannelsPersistAndBackUp(t *testing.T) {
 	if err != nil || len(list.Items) != 1 || !bytes.Contains(list.Items[0].Value, []byte(`"url":{"secret":"OPS_URL","isSet":true`)) {
 		t.Fatalf("reopened list %+v %v", list, err)
 	}
-	exported, err := s.Export(ctx, true)
+	exported, err := s.Export(ctx, "", true)
 	if err != nil {
 		t.Fatal(err)
 	}

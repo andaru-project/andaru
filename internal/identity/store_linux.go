@@ -25,6 +25,7 @@ import (
 type store struct {
 	db         *sql.DB
 	limiterKey [32]byte
+	onChange   func()
 }
 
 func Open(ctx context.Context, stateDir string) (*store, error) {
@@ -402,7 +403,7 @@ func (s *store) bootstrap(ctx context.Context, login, displayName string, encode
 		return Account{}, 0, err
 	}
 	setOperationTarget(ctx, account.ID)
-	revision, err = finishMutation(ctx, tx)
+	revision, err = s.finishMutation(ctx, tx)
 	if err != nil {
 		return Account{}, 0, err
 	}
@@ -450,7 +451,7 @@ func (s *store) CreateAccount(ctx context.Context, input CreateAccountInput, exp
 	}
 	setOperationTarget(ctx, account.ID)
 
-	revision, err := finishMutation(ctx, tx)
+	revision, err := s.finishMutation(ctx, tx)
 	if err != nil {
 		return Account{}, 0, err
 	}
@@ -528,7 +529,7 @@ func (s *store) UpdateAccount(ctx context.Context, id string, expectedRevision i
 			return Account{}, 0, err
 		}
 	}
-	revision, err := finishMutation(ctx, tx)
+	revision, err := s.finishMutation(ctx, tx)
 	if err != nil {
 		return Account{}, 0, err
 	}
@@ -578,7 +579,7 @@ func (s *store) SetPassword(ctx context.Context, id string, expectedRevision int
 	if err = revokeAccountAuth(ctx, tx, id, now, true); err != nil {
 		return 0, err
 	}
-	return finishMutation(ctx, tx)
+	return s.finishMutation(ctx, tx)
 }
 
 func (s *store) GetAccount(ctx context.Context, id string) (Account, error) {
@@ -682,7 +683,7 @@ func (s *store) DeleteAccount(ctx context.Context, id string, expectedRevision i
 	if _, err = tx.ExecContext(ctx, "DELETE FROM accounts WHERE id=?", id); err != nil {
 		return err
 	}
-	_, err = finishMutation(ctx, tx)
+	_, err = s.finishMutation(ctx, tx)
 	return err
 }
 
@@ -761,7 +762,7 @@ func (s *store) rehashCredential(ctx context.Context, id string, oldSalt, oldHas
 	if err != nil || n != 1 {
 		return
 	}
-	_, _ = finishMutation(ctx, tx)
+	_, _ = s.finishMutation(ctx, tx)
 }
 
 var dummyPasswordHash = []byte("$argon2id$v=19$m=65536,t=3,p=1$MDEyMzQ1Njc4OWFiY2RlZg$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
@@ -925,7 +926,17 @@ func (s *store) ValidateAdministratorInvariant(ctx context.Context) error {
 	return validateAdministratorInvariant(ctx, s.db)
 }
 
-func finishMutation(ctx context.Context, tx *sql.Tx) (int64, error) {
+// finishMutation commits a change of the accounts or their credentials, and tells OnChange.
+func (s *store) finishMutation(ctx context.Context, tx *sql.Tx) (int64, error) {
+	revision, err := finishTokenMutation(ctx, tx)
+	if err == nil {
+		s.changed()
+	}
+	return revision, err
+}
+
+// finishTokenMutation commits a change of the API tokens alone, which the settings repository leaves out.
+func finishTokenMutation(ctx context.Context, tx *sql.Tx) (int64, error) {
 	if err := validateAdministratorInvariant(ctx, tx); err != nil {
 		return 0, err
 	}
@@ -946,6 +957,16 @@ func finishMutation(ctx context.Context, tx *sql.Tx) (int64, error) {
 		return 0, err
 	}
 	return revision, nil
+}
+
+// OnChange calls fn after each commit that changes the accounts or their credentials, not API tokens alone. fn must
+// not block. It is set before the store is shared.
+func (s *store) OnChange(fn func()) { s.onChange = fn }
+
+func (s *store) changed() {
+	if s.onChange != nil {
+		s.onChange()
+	}
 }
 
 func insertCredential(ctx context.Context, tx *sql.Tx, id string, encoded []byte, now int64) error {

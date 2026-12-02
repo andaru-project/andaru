@@ -66,6 +66,13 @@ func buildEngineRoutes() []routeCapability {
 	add(authz.BackupsCreate, "/api/v1/backups", http.MethodPost)
 	add(authz.BackupsRestore, "/api/v1/restores/preview", http.MethodPost)
 	add(authz.BackupsRestore, "/api/v1/restores", http.MethodPost)
+	for action, method := range syncActions {
+		methods := []string{method}
+		if method == http.MethodGet {
+			methods = read
+		}
+		add(authz.BackupsCreate, strings.TrimSuffix(syncAPIPath+"/"+action, "/"), methods...)
+	}
 	add(authz.ConfigurationRead, "/api/v1/schema", read...)
 	add(authz.ConfigurationRead, "/api/v1/config", read...)
 	add(authz.ConfigurationRead, "/api/v1/config/{collection}", read...)

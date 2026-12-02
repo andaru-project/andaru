@@ -110,7 +110,7 @@ func TestLegacyStoreReadsAndThenSavesInTheCurrentForm(t *testing.T) {
 	if err != nil || result.SavedVersion != "3" {
 		t.Fatalf("reordering a legacy head: %+v %v", result, err)
 	}
-	exported, err := s.Export(ctx, false)
+	exported, err := s.Export(ctx, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestLegacyStoreIsLeftAsItWasUntilASave(t *testing.T) {
 func TestRestoreOntoALegacyHead(t *testing.T) {
 	ctx := context.Background()
 	s, root := legacyStore(t)
-	before, err := s.Export(ctx, true)
+	before, err := s.Export(ctx, "", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -414,7 +414,7 @@ func TestHeldHeadWaitsForItsAnswers(t *testing.T) {
 		t.Fatalf("a preview during the hold: %v", err)
 	}
 	// A backup taken now carries the document as saved, questions and all; it can be inspected, not restored.
-	backup, err := s.Export(ctx, false)
+	backup, err := s.Export(ctx, "", false)
 	if err != nil || string(backup.Configuration) != string(legacyDocument(t)) {
 		t.Fatalf("export during the hold: %v", err)
 	}
@@ -489,7 +489,7 @@ func TestRestoreDuringTheHold(t *testing.T) {
 		t.Fatalf("a backup needing decisions: %v", err)
 	}
 	// A restore of the secrets alone would save the head's provisional reading with them.
-	secrets, err := s.Export(ctx, true)
+	secrets, err := s.Export(ctx, "", true)
 	if err != nil {
 		t.Fatal(err)
 	}

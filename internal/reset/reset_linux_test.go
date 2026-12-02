@@ -279,7 +279,7 @@ func (b *box) head() map[string]any {
 		b.t.Fatal(err)
 	}
 	defer cs.Close()
-	docs, err := cs.Export(context.Background(), false)
+	docs, err := cs.Export(context.Background(), "", false)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -381,6 +381,34 @@ func TestNoRecovery(t *testing.T) {
 		t.Fatalf("phase %s, applied %v: %v", op.Phase, b.applied, err)
 	}
 	b.wantDone(false)
+}
+
+// A reset empties the settings repository's local repository and inbox, and keeps their directories.
+func TestResetEmptiesSyncTree(t *testing.T) {
+	b := newBox(t)
+	b.env.SyncDir = filepath.Join(t.TempDir(), "andaru-sync")
+	for _, p := range []string{"repo/.git/objects/ab/cdef", "repo/shared/config.json", "in/config.json"} {
+		file := filepath.Join(b.env.SyncDir, p)
+		if err := os.MkdirAll(filepath.Dir(file), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte("old"), 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.plan("")
+	if op, err := Resume(context.Background(), b.env); err != nil || op.Phase != Up {
+		t.Fatalf("phase %s: %v", op.Phase, err)
+	}
+	for _, dir := range []string{"repo", "in"} {
+		if left, err := os.ReadDir(filepath.Join(b.env.SyncDir, dir)); err != nil || len(left) != 0 {
+			t.Errorf("%s after the reset: %v %v", dir, left, err)
+		}
+	}
+	// Outbound reads the local repository and writes the inbox: it stops before the wipe and starts after it.
+	if !b.ran("systemctl stop andaru-outbound.service") || !b.ran("systemctl start andaru-outbound.service") {
+		t.Errorf("andaru-outbound was not stopped and started again: %v", b.commands)
+	}
 }
 
 func TestConsoleRequired(t *testing.T) {

@@ -23,7 +23,8 @@ const outputLimit = 1024 * 1024
 type commandRunner func(context.Context, string, ...string) ([]byte, error)
 
 // preparationUnits are the units that write Andaru's state, in the order a reset starts them again.
-var preparationUnits = []string{"andaru-leases.path", "andaru-prefixes.path", "andaru-prefixes.timer", "andaru-engine.service"}
+var preparationUnits = []string{"andaru-leases.path", "andaru-prefixes.path", "andaru-prefixes.timer", "andaru-engine.service",
+	"andaru-outbound.service"}
 
 // realizationUnits are the realizers the path and timer units start; a reset waits for them, it never kills them.
 var realizationUnits = []string{"andaru-leases.service", "andaru-prefixes.service"}

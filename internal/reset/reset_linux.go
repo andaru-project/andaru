@@ -26,6 +26,9 @@ type Env struct {
 	StateDir string // /var/lib/andaru, the wiped tree
 	Dir      string // the journal directory, Dir in production
 	KeptRoot string // "" uses kept.Root
+	// SyncDir is the settings repository's tree, /var/lib/andaru-sync: its repo/ and in/ are emptied with the state
+	// and kept as tmpfiles.d made them. "" has none.
+	SyncDir  string
 	Realizer generation.Realizer
 	Run      func(ctx context.Context, name string, args ...string) ([]byte, error)
 	// Apply applies a saved version through the engine and confirms it; true when it came up and was confirmed.
@@ -200,6 +203,9 @@ func Resume(ctx context.Context, e Env) (Operation, error) {
 				err = wipe(e.StateDir, MarkerName, func() error { return e.at("wipe:entry") })
 			}
 			if err == nil {
+				err = e.wipeSync()
+			}
+			if err == nil {
 				err = advance(Wiped)
 			}
 		case Wiped:
@@ -290,6 +296,19 @@ func (e Env) fresh(ctx context.Context, op Operation) error {
 	return audits.Close()
 }
 
+// wipeSync empties the settings repository's local repository and inbox: their commits are the old settings.
+func (e Env) wipeSync() error {
+	if e.SyncDir == "" {
+		return nil
+	}
+	for _, dir := range []string{"repo", "in"} {
+		if err := wipe(filepath.Join(e.SyncDir, dir), "", nil); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
 func (e Env) kept() (*kept.Store, error) {
 	if e.KeptRoot == "" {
 		return kept.Open(e.StateDir)
@@ -328,7 +347,7 @@ func (e Env) applyCopy(ctx context.Context, name kept.Name) bool {
 		if err != nil {
 			return err
 		}
-		head, err := cs.Export(ctx, false)
+		head, err := cs.Export(ctx, "", false)
 		var saved config.RestoreResult
 		if err == nil {
 			saved, err = cs.Restore(ctx, root, head.SavedVersion, docs)

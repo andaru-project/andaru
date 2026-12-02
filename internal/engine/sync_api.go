@@ -1,0 +1,323 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/andaru-project/andaru/internal/audit"
+	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/backup"
+	"github.com/andaru-project/andaru/internal/identity"
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of the settings repository's API.
+const (
+	syncEnabled             msg.Key = "api.sync.enabled"
+	syncHostKeyInvalid      msg.Key = "api.sync.hostKeyInvalid"
+	syncHostKeyRequired     msg.Key = "api.sync.hostKeyRequired"
+	syncIdentityInUse       msg.Key = "api.sync.identityInUse"
+	syncIdentityNotExported msg.Key = "api.sync.identityNotExported"
+	syncIdentityRequired    msg.Key = "api.sync.identityRequired"
+	syncNodeInUse           msg.Key = "api.sync.nodeInUse"
+	syncPassphraseInvalid   msg.Key = "api.sync.passphraseInvalid"
+	syncRepositoryInvalid   msg.Key = "api.sync.repositoryInvalid"
+	syncSettingsRequired    msg.Key = "api.sync.settingsRequired"
+	syncUnavailable         msg.Key = "api.sync.unavailable"
+)
+
+const (
+	syncAPIPath = "/api/v1/sync"
+	syncBodyMax = 16 << 10
+	// syncIdentityTarget is the audit target of the identity's export.
+	syncIdentityTarget = "sync-identity"
+)
+
+// syncActions are the API's paths under syncAPIPath, by the method each takes; every one needs backups.create.
+var syncActions = map[string]string{"": http.MethodGet, "settings": http.MethodPut, "probe": http.MethodPost, "identity": http.MethodPost,
+	"identity/export": http.MethodPost, "enable": http.MethodPost, "disable": http.MethodPost}
+
+// syncAPI sets up the settings repository: its settings, the probe of the remote, the identity, enable and disable.
+// The identity, its export and enabling take the account's password and backups.exportSecrets, as a backup with
+// secrets does; root over the socket needs neither.
+type syncAPI struct {
+	sync   *syncCoordinator
+	audits *audit.Store
+	verify func(ctx context.Context, accountID string, password []byte) (bool, error)
+	// locked runs fn holding the authorization lock, so the capability checked is the one in force.
+	locked func(ctx context.Context, fn func() error) error
+}
+
+// syncStatus is GET /api/v1/sync's answer. It holds no secret: the keys are the public halves.
+type syncStatus struct {
+	Enabled            bool            `json:"enabled"`
+	RepositoryURL      string          `json:"repositoryUrl"`
+	HostKey            string          `json:"hostKey"`
+	HostKeyFingerprint string          `json:"hostKeyFingerprint"`
+	NodeName           string          `json:"nodeName"`
+	Identity           bool            `json:"identity"`
+	IdentityExported   bool            `json:"identityExported"`
+	DeployKey          string          `json:"deployKey"`
+	SigningKey         string          `json:"signingKey"`
+	Head               string          `json:"head"`
+	SavedVersion       string          `json:"savedVersion"`
+	CommitError        *msg.Error      `json:"commitError,omitempty"`
+	LastPush           *syncPushState  `json:"lastPush,omitempty"`
+	Probe              *syncProbeState `json:"probe,omitempty"`
+}
+
+func (c *syncCoordinator) status(ctx context.Context) (syncStatus, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st, err := c.load()
+	if err != nil {
+		return syncStatus{}, err
+	}
+	id, err := c.identity()
+	if err != nil {
+		return syncStatus{}, err
+	}
+	commitErr := c.commitErr
+	head, err := c.head(ctx)
+	if err != nil {
+		commitErr = msg.Keep(syncCommitFailed, err)
+	}
+	out := syncStatus{Enabled: st.Enabled, RepositoryURL: st.RepositoryURL, HostKey: st.HostKey, NodeName: st.NodeName,
+		Identity: id != nil, IdentityExported: st.IdentityExported, DeployKey: c.publicKey("deploy"), SigningKey: c.publicKey("signing"),
+		Head: head, CommitError: commitErr, LastPush: st.LastPush, Probe: c.probe}
+	if key, err := parseHostKey(st.HostKey); err == nil {
+		out.HostKeyFingerprint = ssh.FingerprintSHA256(key)
+	}
+	if v, ok, err := c.headVersion(ctx, head); err == nil && ok {
+		out.SavedVersion = strconv.FormatInt(v, 10)
+	}
+	return out, nil
+}
+
+func (a *syncAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !noQuery(w, r) {
+		return
+	}
+	actor, ok := actorFromRequest(r)
+	if !ok {
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired))
+		return
+	}
+	action := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, syncAPIPath), "/")
+	allow, known := syncActions[action]
+	if allow == http.MethodGet {
+		allow = "GET, HEAD"
+	}
+	switch {
+	case !known:
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
+		return
+	case !slices.Contains(strings.Split(allow, ", "), r.Method):
+		methodNotAllowed(w, r, allow)
+		return
+	}
+	switch action {
+	case "":
+		a.writeStatus(w, r)
+	case "settings":
+		a.settings(w, r, actor)
+	case "probe":
+		if !requireNoBody(w, r) {
+			return
+		}
+		id, err := a.sync.askProbe()
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		writeJSON(w, r, http.StatusAccepted, map[string]string{"id": id})
+	case "disable":
+		if requireNoBody(w, r) && a.audited(w, r, actor, audit.ActionSyncDisabled, "", func() error { return a.sync.setEnabled(false) }) {
+			a.writeStatus(w, r)
+		}
+	default:
+		a.secret(w, r, actor, action)
+	}
+}
+
+func (a *syncAPI) writeStatus(w http.ResponseWriter, r *http.Request) {
+	status, err := a.sync.status(r.Context())
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, status)
+}
+
+func (a *syncAPI) settings(w http.ResponseWriter, r *http.Request, actor requestActor) {
+	_, in, ok := decodeIdentityBody[struct {
+		RepositoryURL string `json:"repositoryUrl"`
+		NodeName      string `json:"nodeName"`
+		HostKey       string `json:"hostKey"`
+	}](w, r, syncBodyMax, "repositoryUrl", "nodeName", "hostKey")
+	if !ok {
+		return
+	}
+	if !validRepositoryURL(in.RepositoryURL) {
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(syncRepositoryInvalid))
+		return
+	}
+	node, invalid := ValidateHostname(in.NodeName)
+	if invalid != nil {
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", invalid)
+		return
+	}
+	if in.HostKey != "" {
+		key, err := parseHostKey(in.HostKey)
+		if err != nil {
+			writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(syncHostKeyInvalid))
+			return
+		}
+		in.HostKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
+	}
+	if a.audited(w, r, actor, audit.ActionSyncSettingsChanged, "", func() error {
+		return a.sync.configure(r.Context(), in.RepositoryURL, in.HostKey, node)
+	}) {
+		a.writeStatus(w, r)
+	}
+}
+
+// secret serves the actions that take the password: generating the identity, exporting it, and enabling.
+func (a *syncAPI) secret(w http.ResponseWriter, r *http.Request, actor requestActor, action string) {
+	export := action == "identity/export"
+	fields := []string{"password"}
+	if export {
+		fields = append(fields, "passphrase")
+	}
+	_, in, ok := decodeIdentityBody[struct {
+		Password   string `json:"password"`
+		Passphrase string `json:"passphrase"`
+	}](w, r, syncBodyMax, fields...)
+	if !ok {
+		return
+	}
+	password := []byte(in.Password)
+	defer clear(password)
+	if export && backup.ValidatePassphrase(in.Passphrase) != nil {
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(syncPassphraseInvalid))
+		return
+	}
+	if !mayExportSecrets(actor, password) {
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden))
+		return
+	}
+	var run func() error
+	var respond func()
+	var auditAction audit.Action
+	target := ""
+	switch action {
+	case "identity":
+		var recipient string
+		auditAction = audit.ActionSyncIdentityGenerated
+		run = func() (err error) { recipient, err = a.sync.generateIdentity(r.Context()); return err }
+		respond = func() { writeJSON(w, r, http.StatusOK, map[string]string{"recipient": recipient}) }
+	case "identity/export":
+		var sealed []byte
+		auditAction, target = audit.ActionSecretExported, syncIdentityTarget
+		run = func() (err error) { sealed, err = a.sync.exportIdentity(r.Context(), in.Passphrase); return err }
+		respond = func() {
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("Content-Disposition", `attachment; filename="andaru-sync-identity.age"`)
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(sealed)
+		}
+	default:
+		auditAction = audit.ActionSyncEnabled
+		run = func() error { return a.sync.setEnabled(true) }
+		respond = func() { a.writeStatus(w, r) }
+	}
+	if a.audited(w, r, actor, auditAction, target, func() error {
+		return a.locked(r.Context(), func() error {
+			if err := verifyExportPassword(r.Context(), a.verify, actor, password); err != nil {
+				return err
+			}
+			return run()
+		})
+	}) {
+		respond()
+	}
+}
+
+// audited runs a change audited as action on target; false when it failed, which it answered.
+func (a *syncAPI) audited(w http.ResponseWriter, r *http.Request, actor requestActor, action audit.Action, target string, fn func() error) bool {
+	finish, err := beginAudit(r.Context(), a.audits, actor, action, target)
+	if err != nil {
+		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(msg.AuditUnavailable))
+		return false
+	}
+	if err = fn(); err != nil {
+		finish(audit.ResultFailure)
+		a.fail(w, r, err)
+		return false
+	}
+	finish(audit.ResultSuccess)
+	return true
+}
+
+// syncRefusals are the changes refused for the state the settings repository is in.
+var syncRefusals = map[error]*msg.Error{
+	errSyncEnabled:             msg.New(syncEnabled),
+	errSyncSettingsRequired:    msg.New(syncSettingsRequired),
+	errSyncHostKeyRequired:     msg.New(syncHostKeyRequired),
+	errSyncIdentityRequired:    msg.New(syncIdentityRequired),
+	errSyncIdentityNotExported: msg.New(syncIdentityNotExported),
+	errSyncIdentityInUse:       msg.New(syncIdentityInUse),
+	errSyncNodeInUse:           msg.New(syncNodeInUse),
+}
+
+// fail answers a refused or failed change.
+func (a *syncAPI) fail(w http.ResponseWriter, r *http.Request, err error) {
+	if refusal, ok := syncRefusals[err]; ok {
+		writeMessage(w, r, http.StatusConflict, "SYNC_NOT_READY", refusal)
+		return
+	}
+	switch {
+	case errors.Is(err, identity.ErrAuthentication):
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden))
+	case errors.Is(err, authz.ErrTransitionInProgress):
+		writeSecurityError(w, r, err)
+	default:
+		slog.ErrorContext(r.Context(), "settings sync", "path", r.URL.Path, "error", err)
+		writeMessage(w, r, http.StatusServiceUnavailable, "SYNC_UNAVAILABLE", msg.New(syncUnavailable))
+	}
+}
+
+// validRepositoryURL reports whether s is an SSH repository: ssh://[user@]host[:port]/path or user@host:path. No part
+// may read as an option to ssh or git.
+func validRepositoryURL(s string) bool {
+	if s == "" || len(s) > 2048 || strings.HasPrefix(s, "-") || strings.ContainsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return false
+	}
+	if u, err := url.Parse(s); err == nil && u.Scheme != "" {
+		if u.Scheme != "ssh" || u.Hostname() == "" || strings.HasPrefix(u.Hostname(), "-") || strings.Trim(u.Path, "/") == "" || u.RawQuery != "" || u.Fragment != "" {
+			return false
+		}
+		if u.User != nil {
+			if _, hasPassword := u.User.Password(); hasPassword || strings.HasPrefix(u.User.Username(), "-") {
+				return false
+			}
+		}
+		if p := u.Port(); p != "" {
+			n, err := strconv.Atoi(p)
+			return err == nil && n >= 1 && n <= 65535
+		}
+		return true
+	}
+	user, rest, ok := strings.Cut(s, "@")
+	host, path, scp := strings.Cut(rest, ":")
+	return ok && scp && user != "" && host != "" && path != "" && !strings.ContainsAny(user+host, "/:") && !strings.HasPrefix(host, "-") && !strings.HasPrefix(path, "-")
+}

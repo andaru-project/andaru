@@ -171,6 +171,8 @@ Each PR gets its own review round. PR 1 and PR 2 can be built in parallel.
        time. `retry.go` is typed to delivery jobs and gives up after an hour.
      - A newer nudge replaces a waiting one.
      - Report `pushed`, `unreachable` or `rejected`.
+   - **Factory reset:** the reset stops outbound with the engine and empties `/var/lib/andaru-sync`'s `repo/` and
+     `in/`; outbound must also empty its cache clone and retry cache, so it never pushes the old settings again.
    - **Unit:** `andaru-outbound.service` gains `ReadWritePaths=-/var/lib/andaru-sync/in`, without which
      `ProtectSystem=strict` keeps the inbox read-only for restore's fetch.
    - **Image:** `git-core` is added to the `dnf -y install` line of `image/Containerfile`. The same PR checks that

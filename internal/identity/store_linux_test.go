@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/andaru-project/andaru/internal/authz"
 )
 
 func TestOpenRestartAndSchema(t *testing.T) {
@@ -172,5 +174,39 @@ func TestOpenRefusesWrongApplication(t *testing.T) {
 	s.Close()
 	if _, err = Open(context.Background(), dir); err == nil {
 		t.Fatal("accepted database for another application")
+	}
+}
+
+// OnChange is called once per commit that changes the accounts or their passwords, not for a refused mutation nor for
+// API tokens, which the settings repository leaves out.
+func TestOnChangeFollowsRevisions(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires root")
+	}
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	changes := 0
+	s.OnChange(func() { changes++ })
+	admin, revision, err := s.BootstrapAdmin(ctx, "operator", "Operator", []byte("unique-admin-password-41"))
+	if err != nil || changes != 1 {
+		t.Fatalf("bootstrap: changes=%d err=%v", changes, err)
+	}
+	if _, err = s.SetPassword(ctx, admin.ID, revision-1, []byte("another-unique-password-42")); err == nil || changes != 1 {
+		t.Fatalf("stale revision: changes=%d err=%v", changes, err)
+	}
+	if _, err = s.SetPassword(ctx, admin.ID, revision, []byte("another-unique-password-42")); err != nil || changes != 2 {
+		t.Fatalf("set password: changes=%d err=%v", changes, err)
+	}
+	read := []authz.Capability{authz.StatusRead}
+	token, err := s.IssueToken(ctx, authz.Actor{Kind: authz.ActorSystem, ID: "root"}, read, read, TokenIssue{AccountID: admin.ID, Name: "t", Scope: read})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RevokeToken(ctx, token.Selector); err != nil || changes != 2 {
+		t.Fatalf("tokens: changes=%d err=%v", changes, err)
 	}
 }

@@ -46,9 +46,10 @@ type decodedBackup struct {
 	needsDecisions bool
 }
 
-// Export captures logical documents from one saved pair, never public views or SQL rows.
-func (s *Store) Export(ctx context.Context, includeSecrets bool) (result BackupDocuments, err error) {
-	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
+// Export captures logical documents from one saved pair, never public views or SQL rows: version's, "" the saved
+// head's.
+func (s *Store) Export(ctx context.Context, version Version, includeSecrets bool) (result BackupDocuments, err error) {
+	err = s.read(ctx, version, nil, func(state savedState, _ VersionInfo) error {
 		result.SavedVersion = state.Version
 		result.Configuration = state.configBody
 		// A head that waits for decisions is exported as saved, so a restore of the backup still asks them.

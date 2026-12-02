@@ -232,11 +232,11 @@ func TestAddonConfigSecretsZonesBackupAndUninstall(t *testing.T) {
 	}
 
 	// Backup & restore with secrets preserves scoped addon secret; without secrets marks it unresolved and blocks apply.
-	withSecrets, err := store.Export(ctx, true)
+	withSecrets, err := store.Export(ctx, "", true)
 	if err != nil {
 		t.Fatalf("export with secrets: %v", err)
 	}
-	withoutSecrets, err := store.Export(ctx, false)
+	withoutSecrets, err := store.Export(ctx, "", false)
 	if err != nil {
 		t.Fatalf("export without secrets: %v", err)
 	}
@@ -276,7 +276,7 @@ func TestAddonConfigSecretsZonesBackupAndUninstall(t *testing.T) {
 	}}}); err != nil {
 		t.Fatalf("delete addon: %v", err)
 	}
-	afterDel, err := store.Export(ctx, true)
+	afterDel, err := store.Export(ctx, "", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,7 +432,7 @@ func TestAddonRecoveryDisabledZoneMalformedSecretAndReinstall(t *testing.T) {
 
 	// Config-only restore without the add-on prunes its orphaned addon:<id> secret scope.
 	emptyStore := openAddonTestStore(t)
-	emptyExport, err := emptyStore.Export(ctx, false)
+	emptyExport, err := emptyStore.Export(ctx, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,7 +443,7 @@ func TestAddonRecoveryDisabledZoneMalformedSecretAndReinstall(t *testing.T) {
 	if _, err := store.Restore(ctx, actor, headSnap.SavedVersion, RestoreDocuments{Configuration: emptyExport.Configuration}); err != nil {
 		t.Fatalf("config-only restore: %v", err)
 	}
-	afterRestore, err := store.Export(ctx, true)
+	afterRestore, err := store.Export(ctx, "", true)
 	if err != nil {
 		t.Fatal(err)
 	}

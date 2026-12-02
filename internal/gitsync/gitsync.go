@@ -1,0 +1,64 @@
+// Package gitsync is what the engine and andaru-outbound tell each other about the settings repository: the jobs the
+// engine publishes and the results outbound answers with. Jobs carry the deploy key, so every topic is published
+// non-durable and never reaches the bus's log.
+package gitsync
+
+import "github.com/andaru-project/andaru/internal/msg"
+
+// The topics, from the engine to outbound and back.
+const (
+	PushTopic        = "sync-push"
+	ProbeTopic       = "sync-probe"
+	FetchTopic       = "sync-fetch"
+	ResultTopic      = "sync-result"
+	ProbeResultTopic = "sync-probe-result"
+	FetchResultTopic = "sync-fetch-result"
+	PushType         = "sync.push.v1"
+	ProbeType        = "sync.probe.v1"
+	ResultType       = "sync.result.v1"
+	ProbeResultType  = "sync.probe.result.v1"
+	LocalRepository  = "/var/lib/andaru-sync/repo"
+	StatePushed      = "pushed"
+	StateUnreachable = "unreachable"
+	StateRejected    = "rejected"
+)
+
+// Remote is the repository and what reaching it takes: the remote's URL, its pinned ed25519 host key as an
+// authorized_keys line (empty before it is pinned), and the deploy key, an OpenSSH private key.
+type Remote struct {
+	Repository string `json:"repository"`
+	HostKey    string `json:"hostKey,omitempty"`
+	DeployKey  string `json:"deployKey"`
+}
+
+// Push asks outbound to fetch Commit from the local repository and push it, fast-forward only. ID names the ask; the
+// engine keeps it while the commit and the remote stay the same.
+type Push struct {
+	Remote
+	ID     string `json:"id"`
+	Commit string `json:"commit"`
+}
+
+// Result is a push's outcome: StatePushed, StateUnreachable or StateRejected, with the error of the last two. ID
+// echoes the Push's, so the engine drops a result of an ask it replaced.
+type Result struct {
+	ID     string     `json:"id"`
+	Commit string     `json:"commit"`
+	State  string     `json:"state"`
+	Error  *msg.Error `json:"error,omitempty"`
+}
+
+// Probe asks outbound for the remote's host key and, once it is pinned, whether the repository is empty.
+type Probe struct {
+	Remote
+	ID string `json:"id"`
+}
+
+// ProbeResult is a probe's answer: the host key the remote offered, and Empty once a pinned key let outbound list
+// the repository; Error when it could not.
+type ProbeResult struct {
+	ID      string     `json:"id"`
+	HostKey string     `json:"hostKey,omitempty"`
+	Empty   *bool      `json:"empty,omitempty"`
+	Error   *msg.Error `json:"error,omitempty"`
+}

@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	LayoutVersion        = 5
+	LayoutVersion        = 6
 	generalBudget        = 80_000
 	protectedBudget      = 20_000
 	maxEvents            = generalBudget + protectedBudget
@@ -101,6 +101,10 @@ const (
 	ActionOpenVPNProfileExported Action = "vpn.openvpn.profile_exported"
 	ActionUPnPMappingsCleared    Action = "upnp.mappings_cleared"
 	ActionDDNSUpdate             Action = "ddns.update"
+	ActionSyncSettingsChanged    Action = "sync.settings_changed"
+	ActionSyncIdentityGenerated  Action = "sync.identity_generated"
+	ActionSyncEnabled            Action = "sync.enabled"
+	ActionSyncDisabled           Action = "sync.disabled"
 )
 
 const (
@@ -284,6 +288,10 @@ var actionRules = map[Action]actionRule{
 	ActionOpenVPNProfileExported: {category: CategoryProtected},
 	ActionUPnPMappingsCleared:    {category: CategoryGeneral},
 	ActionDDNSUpdate:             {category: CategoryGeneral},
+	ActionSyncSettingsChanged:    {category: CategoryProtected},
+	ActionSyncIdentityGenerated:  {category: CategoryProtected},
+	ActionSyncEnabled:            {category: CategoryProtected},
+	ActionSyncDisabled:           {category: CategoryProtected},
 }
 
 // CategoryOf is the category an action is recorded in.
@@ -329,7 +337,8 @@ func validTarget(action Action, target string) bool {
 	if target == "" {
 		switch action {
 		case ActionLoginFailure, ActionLoginBackoff, ActionPermissionDenied, ActionSecretExported,
-			ActionSetupCompleted, ActionRecoveryCompleted, ActionAuditQueried, ActionAuditHealth, ActionAuditRetentionPruned, ActionUPnPMappingsCleared:
+			ActionSetupCompleted, ActionRecoveryCompleted, ActionAuditQueried, ActionAuditHealth, ActionAuditRetentionPruned, ActionUPnPMappingsCleared,
+			ActionSyncSettingsChanged, ActionSyncIdentityGenerated, ActionSyncEnabled, ActionSyncDisabled:
 			return true
 		default:
 			return false
@@ -362,6 +371,8 @@ func validTarget(action Action, target string) bool {
 		return objectTarget(target, "ovp_")
 	case ActionDDNSUpdate:
 		return objectTarget(target, "ddn_")
+	case ActionSecretExported:
+		return target == "sync-identity"
 	default:
 		return false
 	}

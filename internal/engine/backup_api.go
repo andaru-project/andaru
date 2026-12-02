@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/audit"
+	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/backup"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
@@ -210,7 +211,9 @@ func (h *backupHandler) create(w http.ResponseWriter, r *http.Request) {
 		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSessionRequired))
 		return
 	}
-	if sensitive && !actor.Root && (actor.Actor.Kind != "account" || !hasCapability(actor, "backups.exportSecrets") || options.Password == "") {
+	password := []byte(options.Password)
+	defer clear(password)
+	if sensitive && !mayExportSecrets(actor, password) {
 		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden))
 		return
 	}
@@ -233,8 +236,6 @@ func (h *backupHandler) create(w http.ResponseWriter, r *http.Request) {
 	var identityDocuments identity.BackupDocuments
 	var observed generation.Observation
 	captured := time.Time{}
-	password := []byte(options.Password)
-	defer clear(password)
 	auditStarted, auditFinished := false, false
 	defer func() {
 		if auditStarted && !auditFinished {
@@ -244,23 +245,17 @@ func (h *backupHandler) create(w http.ResponseWriter, r *http.Request) {
 	err = generation.Observe(r.Context(), generation.Dir(h.stateDir), func(value generation.Observation) error {
 		observed = value
 		return h.security.withAuthorizationLock(r.Context(), func() error {
-			if sensitive && !actor.Root {
-				valid, verifyErr := h.identities.VerifyPassword(r.Context(), actor.AccountID, password)
-				if verifyErr != nil {
-					return verifyErr
-				}
-				if !valid {
-					return identity.ErrAuthentication
-				}
-			}
 			if sensitive {
-				if _, beginErr := h.security.audits.Begin(r.Context(), exportIntent); beginErr != nil {
-					return beginErr
+				if err := verifyExportPassword(r.Context(), h.identities.VerifyPassword, actor, password); err != nil {
+					return err
+				}
+				if _, err := h.security.audits.Begin(r.Context(), exportIntent); err != nil {
+					return err
 				}
 				auditStarted = true
 			}
 			var exportErr error
-			documents, exportErr = h.store.Export(r.Context(), *options.IncludeSecrets)
+			documents, exportErr = h.store.Export(r.Context(), "", *options.IncludeSecrets)
 			if exportErr == nil {
 				identityDocuments, exportErr = h.identities.ExportBackup(r.Context(), includeCredentials)
 			}
@@ -607,6 +602,25 @@ func nonNil(values []string) []string {
 		return []string{}
 	}
 	return values
+}
+
+// mayExportSecrets reports whether actor may export secrets: root over the socket, or an account with
+// backups.exportSecrets that gave its password, which verifyExportPassword then checks.
+func mayExportSecrets(actor requestActor, password []byte) bool {
+	return actor.Root || actor.Actor.Kind == authz.ActorAccount && hasCapability(actor, authz.BackupsExportSecrets) && len(password) > 0
+}
+
+// verifyExportPassword checks the password of an account exporting secrets; root needs none. A wrong one is
+// identity.ErrAuthentication.
+func verifyExportPassword(ctx context.Context, verify func(context.Context, string, []byte) (bool, error), actor requestActor, password []byte) error {
+	if actor.Root {
+		return nil
+	}
+	valid, err := verify(ctx, actor.AccountID, password)
+	if err == nil && !valid {
+		err = identity.ErrAuthentication
+	}
+	return err
 }
 
 func strictJSON(raw []byte, target any, allowed ...string) bool {
