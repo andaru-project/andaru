@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 const sampleAvailableJSON = `{
@@ -278,5 +279,20 @@ func TestStatusErrorMessage(t *testing.T) {
 	}
 	if st, err := ReadStatus(dir); err != nil || st.Error == nil || st.Error.Error() != "bootc upgrade: exit status 1" {
 		t.Fatalf("legacy status: %v %+v", err, st.Error)
+	}
+}
+
+// A failure carries the end of the command's output, from a line start, so status.json and the API stay small.
+func TestOutputTail(t *testing.T) {
+	if got := outputTail([]byte("  short\n")); got != "short" {
+		t.Fatalf("short: %q", got)
+	}
+	long := strings.Repeat("progress line\n", 400) + "error: registry timeout\n"
+	got := outputTail([]byte(long))
+	if len(got) > maxOutputBytes+len("…\n") || !strings.HasPrefix(got, "…\nprogress line\n") || !strings.HasSuffix(got, "error: registry timeout") {
+		t.Fatalf("long: %d bytes, %q…%q", len(got), got[:20], got[len(got)-30:])
+	}
+	if got := outputTail([]byte(strings.Repeat("é", 2000))); !utf8.ValidString(got) || len(got) > maxOutputBytes+len("…\n") {
+		t.Fatalf("one line: %d bytes, valid %v", len(got), utf8.ValidString(got))
 	}
 }

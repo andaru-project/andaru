@@ -472,7 +472,9 @@ func TestUpdateAPIStageProgressLifecycle(t *testing.T) {
 	}
 }
 
-// A refusal crosses systemd-run as the verb's exit status and is answered with 409; another failure with 502.
+// A refusal crosses systemd-run as the verb's exit status and is answered with 409; another failure with 502. The test
+// runs /bin/sh in systemd-run's place: that systemd-run --wait exits with the unit's status rests on its man page
+// (EXIT STATUS), not on this test.
 func TestUpdateRunnerRefusal(t *testing.T) {
 	for code, want := range map[int]string{update.ExitLocked: "UPDATE_IN_PROGRESS", update.ExitBusy: "SYSTEM_BUSY", 1: "UPDATE_FAILED"} {
 		err := runUpdateCommand(t.Context(), "/bin/sh", "-c", fmt.Sprintf("echo refused; exit %d", code))

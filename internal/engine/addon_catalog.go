@@ -115,10 +115,7 @@ func (c *addonCatalogRefresher) refresh(ctx context.Context) error {
 	c.checkedAt = c.now().UTC()
 	c.lastErr = nil
 	if err != nil {
-		var ok bool
-		if c.lastErr, ok = err.(*msg.Error); !ok {
-			c.lastErr = msg.Wrap(addonCatalogRefreshFailed, err)
-		}
+		c.lastErr = msg.Keep(addonCatalogRefreshFailed, err)
 	}
 	return err
 }

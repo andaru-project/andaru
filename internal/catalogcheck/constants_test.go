@@ -245,7 +245,7 @@ func TestKeyConstantsAreInTheCatalog(t *testing.T) {
 				switch sel.Sel.Name {
 				case "Key":
 					t.Errorf("%s: a message key is a msg.Key constant, not a conversion", fset.Position(x.Pos()))
-				case "New", "Wrap":
+				case "New", "Wrap", "Keep":
 					if len(x.Args) == 0 {
 						return true
 					}
@@ -255,8 +255,14 @@ func TestKeyConstantsAreInTheCatalog(t *testing.T) {
 						return true
 					}
 					params := withParams[x]
-					if sel.Sel.Name == "Wrap" && params == nil {
+					if sel.Sel.Name != "New" && params == nil {
 						params = &ast.CompositeLit{Elts: []ast.Expr{&ast.KeyValueExpr{Key: &ast.BasicLit{Kind: token.STRING, Value: `"detail"`}}}}
+						// Wrap and Keep fill {detail}: a text without it would drop the text from elsewhere.
+						for _, text := range forms(catalog, "engine."+key) {
+							if !strings.Contains(text, "{detail}") {
+								t.Errorf("%s: engine.%s has no {detail} for msg.%s", fset.Position(x.Pos()), key, sel.Sel.Name)
+							}
+						}
 					}
 					placeholders(x.Pos(), key, params)
 				}

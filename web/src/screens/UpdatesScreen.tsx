@@ -343,12 +343,13 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
           const pendingDeployment = status.staged ?? (status.rollbackQueued ? status.rollback : undefined);
           const showAvailableCard = Boolean(status.available && !status.staged && !status.rollbackQueued);
           const stageBadge = phaseMeta(status.progress).badge;
+          const errorText = status.state === 'error' && status.error ? engineText(status.error) : '';
 
           return (
             <Stack>
-              {status.state === 'error' && status.error && (
+              {errorText && (
                 <Alert color="orange" role="alert" title={t('updates.checkError')}>
-                  {engineText(status.error)}
+                  {errorText}
                 </Alert>
               )}
 

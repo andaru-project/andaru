@@ -78,10 +78,7 @@ type CatalogFetchResult struct {
 // CatalogFetchError is err as the fetch verb reports it: its own message, else its text as the detail of a failed
 // download.
 func CatalogFetchError(err error) *msg.Error {
-	if m, ok := err.(*msg.Error); ok {
-		return m
-	}
-	return msg.Wrap(catalogFetchFailed, err)
+	return msg.Keep(catalogFetchFailed, err)
 }
 
 var sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)

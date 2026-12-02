@@ -108,9 +108,26 @@ type Manager struct {
 func DefaultCommandRunner(ctx context.Context, name string, args ...string) ([]byte, error) {
 	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
 	if err != nil {
-		return out, fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+		return out, fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, outputTail(out))
 	}
 	return out, nil
+}
+
+// maxOutputBytes bounds the command output a failure carries into status.json and the API.
+const maxOutputBytes = 2 << 10
+
+// outputTail is the end of a command's output, where bootc says what failed: its last maxOutputBytes, from a line
+// start when one falls within them.
+func outputTail(out []byte) string {
+	s := strings.TrimSpace(string(out))
+	if len(s) <= maxOutputBytes {
+		return s
+	}
+	s = s[len(s)-maxOutputBytes:]
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[i+1:]
+	}
+	return "…\n" + strings.ToValidUTF8(s, "")
 }
 
 // StatusPath returns the canonical status cache path inside stateDir.
@@ -316,14 +333,6 @@ func (m Manager) readLiveBootc(ctx context.Context) (Status, error) {
 	return ParseBootcStatus(raw)
 }
 
-// failure is err as a status keeps it: its own message, else wrapped, the operation's with err's text as the detail.
-func failure(err error, wrapped *msg.Error) *msg.Error {
-	if m, ok := err.(*msg.Error); ok {
-		return m
-	}
-	return wrapped
-}
-
 func (m Manager) recordFailure(prev Status, why *msg.Error, checkedAt *time.Time) Status {
 	failed := prev
 	if failed.Booted == nil && !failed.Supported {
@@ -361,13 +370,13 @@ func (m Manager) Check(ctx context.Context) (Status, error) {
 		if checkErr != nil {
 			errToRecord = checkErr
 		}
-		return m.recordFailure(prev, failure(errToRecord, msg.Wrap(checkFailed, errToRecord)), &now), errToRecord
+		return m.recordFailure(prev, msg.Keep(checkFailed, errToRecord), &now), errToRecord
 	}
 
 	st.CheckedAt = &now
 	if checkErr != nil {
 		st.State = StateError
-		st.Error = failure(checkErr, msg.Wrap(checkFailed, checkErr))
+		st.Error = msg.Keep(checkFailed, checkErr)
 		_ = WriteStatus(m.StateDir, st)
 		return st, checkErr
 	}
@@ -437,12 +446,12 @@ func (m Manager) Stage(ctx context.Context) (Status, error) {
 	}
 
 	if _, err := m.runStageWithProgress(ctx, onLine); err != nil {
-		return m.recordFailure(prev, failure(err, msg.Wrap(stageFailed, err)), nil), err
+		return m.recordFailure(prev, msg.Keep(stageFailed, err), nil), err
 	}
 
 	st, err := m.readLiveBootc(ctx)
 	if err != nil {
-		return m.recordFailure(prev, failure(err, msg.Wrap(stageFailed, err)), nil), err
+		return m.recordFailure(prev, msg.Keep(stageFailed, err), nil), err
 	}
 	if prev.CheckedAt != nil {
 		st.CheckedAt = prev.CheckedAt
@@ -465,12 +474,12 @@ func (m Manager) Rollback(ctx context.Context) (Status, error) {
 	prev, _ := ReadStatus(m.StateDir)
 
 	if _, err := m.run(ctx, bootcBinary, "rollback"); err != nil {
-		return m.recordFailure(prev, failure(err, msg.Wrap(rollbackFailed, err)), nil), err
+		return m.recordFailure(prev, msg.Keep(rollbackFailed, err), nil), err
 	}
 
 	st, err := m.readLiveBootc(ctx)
 	if err != nil {
-		return m.recordFailure(prev, failure(err, msg.Wrap(rollbackFailed, err)), nil), err
+		return m.recordFailure(prev, msg.Keep(rollbackFailed, err), nil), err
 	}
 	if prev.CheckedAt != nil {
 		st.CheckedAt = prev.CheckedAt

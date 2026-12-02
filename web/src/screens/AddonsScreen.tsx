@@ -183,6 +183,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
 
   const safeMode = resource.data?.safeMode;
   const catalogStatus = catalog.data;
+  const catalogFailure = catalogError || (catalogStatus?.error ? engineText(catalogStatus.error) : '');
 
   return (
     <Stack>
@@ -214,8 +215,8 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
         );
       })()}
 
-      {(catalogError || catalogStatus?.error) && (
-        <Alert color="red" role="alert" title={t('addons.catalog.failed')}>{catalogError || (catalogStatus?.error && engineText(catalogStatus.error))}</Alert>
+      {catalogFailure && (
+        <Alert color="red" role="alert" title={t('addons.catalog.failed')}>{catalogFailure}</Alert>
       )}
       {actionError && <Alert color="red" role="alert" title={t('addons.action.failed')}>{actionError}</Alert>}
       {actionNotice && <Alert role="status">{actionNotice}</Alert>}

@@ -3,6 +3,7 @@ package msg
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 )
 
@@ -35,5 +36,16 @@ func TestJSON(t *testing.T) {
 	}
 	if out.A.Key != NotFound || out.A.Params["count"] != 2.0 || out.B.Key != Detail || out.B.Error() != "old text" {
 		t.Fatalf("A %+v, B %+v", out.A, out.B)
+	}
+}
+
+// Keep finds a message in err's chain, else wraps err's text.
+func TestKeep(t *testing.T) {
+	inner := New(NotFound)
+	if m := Keep(Detail, fmt.Errorf("context: %w", inner)); m != inner {
+		t.Fatalf("kept %+v", m)
+	}
+	if m := Keep(Detail, errors.New("remote says no")); m.Key != Detail || m.Params["detail"] != "remote says no" {
+		t.Fatalf("wrapped %+v", m)
 	}
 }
