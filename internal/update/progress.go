@@ -130,7 +130,7 @@ func DefaultProgressRunner(ctx context.Context, onLine func([]byte), name string
 	}
 
 	if waitErr != nil {
-		return out.Bytes(), fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), waitErr, strings.TrimSpace(out.String()))
+		return out.Bytes(), fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), waitErr, outputTail(out.Bytes()))
 	}
 	return out.Bytes(), nil
 }

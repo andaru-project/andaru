@@ -38,7 +38,7 @@ func updateVerb(ctx context.Context, verb, stateDir string, stderr io.Writer) in
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, err)
-		return 1
+		return update.ExitCode(err)
 	}
 	return 0
 }

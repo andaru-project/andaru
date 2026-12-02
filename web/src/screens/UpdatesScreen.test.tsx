@@ -337,3 +337,36 @@ it('shows download size beforehand and renders live pulling, importing, and stag
   expect(within(progressSection).getByRole('status')).toHaveTextContent('Staging deployment for next boot');
   expect(within(progressSection).getByRole('progressbar')).not.toHaveAttribute('aria-valuenow');
 });
+
+it('shows why the update failed in the page language', () => {
+  const failed: UpdateStatus = {
+    ...availableStatus,
+    state: 'error',
+    error: { message: 'stale English', key: 'update.checkFailed', params: { detail: 'registry timeout' } },
+  };
+  render(
+    <UpdatesScreen
+      api={new ApiClient('csrf-tok')}
+      session={session(['status.read'])}
+      update={{ data: failed, loading: false, error: '', refresh: () => Promise.resolve(), reload: () => Promise.resolve() }}
+      onSessionLost={noopSessionLost}
+    />,
+  );
+  expect(screen.getByRole('alert')).toHaveTextContent('The update check failed: registry timeout');
+  expect(screen.queryByText('stale English')).not.toBeInTheDocument();
+});
+
+it.each([
+  ['without a message', undefined],
+  ['with an empty message', { message: '' }],
+])('shows no failure alert for an error state %s', (_, error) => {
+  render(
+    <UpdatesScreen
+      api={new ApiClient('csrf-tok')}
+      session={session(['status.read'])}
+      update={{ data: { ...availableStatus, state: 'error', error }, loading: false, error: '', refresh: () => Promise.resolve(), reload: () => Promise.resolve() }}
+      onSessionLost={noopSessionLost}
+    />,
+  );
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});

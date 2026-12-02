@@ -133,6 +133,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   const navigate = useNavigate();
   const update = detail?.update;
   const reviewing = reviewingUpdate && Boolean(update?.manifest);
+  const stagedError = detail?.staged.error ? engineText(detail.staged.error) : '';
+  const updateStagedError = update?.staged.error ? engineText(update.staged.error) : '';
   const manifest = reviewing ? update?.manifest : detail?.manifest;
 
   // A download, or a unit between states, changes what the page offers: follow it until it settles.
@@ -488,8 +490,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                   </Text>
                 )}
 
-                {detail.staged.error && (
-                  <Alert color="red" role="alert" title={t('addons.detail.downloadFailed')}>{detail.staged.error}</Alert>
+                {stagedError && (
+                  <Alert color="red" role="alert" title={t('addons.detail.downloadFailed')}>{stagedError}</Alert>
                 )}
 
                 {update && (
@@ -513,7 +515,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                           return update.staged.staging ? t('addons.detail.update.line.downloading', args) : t('addons.detail.update.line', args);
                         })()}
                       </Text>
-                      {update.staged.error && <Text size="xs" c="red">{update.staged.error}</Text>}
+                      {updateStagedError && <Text size="xs" c="red">{updateStagedError}</Text>}
                       <Group gap="xs" wrap="wrap">
                         {!reviewing && canReadConfig && canWriteConfig && (
                           <Button size="xs" color="yellow" variant="light" onClick={() => setReviewingUpdate(true)}>{t('addons.reviewUpdate')}</Button>

@@ -230,12 +230,12 @@ func addonCatalogFetchVerb(ctx context.Context, stateDir string, floor, current 
 			result.Serial, err = addon.DownloadCatalog(ctx, &http.Client{}, addon.CatalogURL, pub, addon.CatalogCacheDir(stateDir), floor, current)
 		}
 		if err != nil {
-			result.Error = err.Error()
+			result.Error = addon.CatalogFetchError(err)
 		}
 		return result, nil
 	})
-	if err == nil && result.Error != "" {
-		err = errors.New(result.Error)
+	if err == nil && result.Error != nil {
+		err = result.Error
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, err)

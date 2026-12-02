@@ -1049,3 +1049,35 @@ it('asks for a name and a port before saving a port of the administrator', async
   expect(within(added).getByText('Enter a port.')).toBeInTheDocument();
   expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
 });
+
+it('shows why the image download failed in the page language', async () => {
+  const base = makeDetail({ saved: undefined });
+  fetchRoutes({
+    '/api/v1/addons/sample': {
+      ...base,
+      staged: { ...base.staged, present: false, error: { message: 'pull failed', key: 'api.addons.stageFailed' } },
+    },
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+  });
+  renderDetail(() => {}, ['addons.read']);
+  expect(await screen.findByText('Failed to pull and verify the add-on container image.')).toBeInTheDocument();
+  expect(screen.queryByText('pull failed')).not.toBeInTheDocument();
+});
+
+it('shows why the update image download failed in the page language', async () => {
+  const base = makeDetail({ saved: undefined });
+  fetchRoutes({
+    '/api/v1/addons/sample': {
+      ...base,
+      update: {
+        manifestDigest: 'd'.repeat(64), version: '1.0.1', application: base.application, image: sampleDigest, imageTag: 'v2.0.0',
+        staged: { present: false, staging: false, digest: sampleDigest, error: { message: 'pull failed', key: 'api.addons.stageFailed' } },
+        manifest: base.manifest,
+      },
+    },
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+  });
+  renderDetail(() => {}, ['addons.read']);
+  expect(await screen.findByText('Failed to pull and verify the add-on container image.')).toBeInTheDocument();
+  expect(screen.queryByText('pull failed')).not.toBeInTheDocument();
+});

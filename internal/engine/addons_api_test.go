@@ -632,8 +632,8 @@ func TestAddonsAPIPinnedManifests(t *testing.T) {
 		t.Fatalf("stage update: %d", code)
 	}
 	wait()
-	if d := get(api, "/api/v1/addons/sample"); d.Update.Staged.Error == "" || d.Staged.Error != "" {
-		t.Fatalf("staging errors: installed %q, update %q", d.Staged.Error, d.Update.Staged.Error)
+	if d := get(api, "/api/v1/addons/sample"); d.Update.Staged.Error == nil || d.Update.Staged.Error.Key != addonsStageFailed || d.Staged.Error != nil {
+		t.Fatalf("staging errors: installed %v, update %v", d.Staged.Error, d.Update.Staged.Error)
 	}
 	runner.err = nil
 	runner.calls = nil

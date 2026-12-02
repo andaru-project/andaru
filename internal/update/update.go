@@ -10,7 +10,48 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/andaru-project/andaru/internal/msg"
 )
+
+// Message keys of the software update.
+const (
+	bootcStatusInvalid msg.Key = "update.bootcStatusInvalid"
+	checkFailed        msg.Key = "update.checkFailed"
+	rollbackFailed     msg.Key = "update.rollbackFailed"
+	stageFailed        msg.Key = "update.stageFailed"
+)
+
+// ErrBusy is returned when the engine is applying configuration or realizing, so the box is not idle.
+var ErrBusy = errors.New("the system is busy")
+
+// The realize verb's exit statuses for ErrLocked and ErrBusy, which systemd-run --wait passes on to the engine.
+const (
+	ExitLocked = 75
+	ExitBusy   = 76
+)
+
+// ExitCode is the realize verb's exit status for err.
+func ExitCode(err error) int {
+	switch {
+	case errors.Is(err, ErrLocked):
+		return ExitLocked
+	case errors.Is(err, ErrBusy):
+		return ExitBusy
+	}
+	return 1
+}
+
+// ExitError is the error the realize verb's exit status code stands for, or nil for a failure of another kind.
+func ExitError(code int) error {
+	switch code {
+	case ExitLocked:
+		return ErrLocked
+	case ExitBusy:
+		return ErrBusy
+	}
+	return nil
+}
 
 const (
 	bootcBinary = "/usr/bin/bootc"
@@ -47,7 +88,7 @@ type Status struct {
 	Rollback       *Deployment       `json:"rollback,omitempty"`
 	RollbackQueued bool              `json:"rollbackQueued,omitempty"`
 	CheckedAt      *time.Time        `json:"checkedAt,omitempty"`
-	Error          string            `json:"error,omitempty"`
+	Error          *msg.Error        `json:"error,omitempty"`
 	RebootNeeded   bool              `json:"rebootNeeded"`
 }
 
@@ -67,9 +108,26 @@ type Manager struct {
 func DefaultCommandRunner(ctx context.Context, name string, args ...string) ([]byte, error) {
 	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
 	if err != nil {
-		return out, fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+		return out, fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, outputTail(out))
 	}
 	return out, nil
+}
+
+// maxOutputBytes bounds the command output a failure carries into status.json and the API.
+const maxOutputBytes = 2 << 10
+
+// outputTail is the end of a command's output, where bootc says what failed: its last maxOutputBytes, from a line
+// start when one falls within them.
+func outputTail(out []byte) string {
+	s := strings.TrimSpace(string(out))
+	if len(s) <= maxOutputBytes {
+		return s
+	}
+	s = s[len(s)-maxOutputBytes:]
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[i+1:]
+	}
+	return "…\n" + strings.ToValidUTF8(s, "")
 }
 
 // StatusPath returns the canonical status cache path inside stateDir.
@@ -203,7 +261,7 @@ func toDeployment(img *bootcImageStatus) *Deployment {
 func ParseBootcStatus(raw []byte) (Status, error) {
 	var doc bootcStatusDoc
 	if err := json.Unmarshal(raw, &doc); err != nil {
-		return Status{}, fmt.Errorf("parse bootc status: %w", err)
+		return Status{}, msg.Wrap(bootcStatusInvalid, err)
 	}
 	if doc.Status.Booted == nil || doc.Status.Booted.Image == nil {
 		return Status{Supported: false, State: StateUnsupported}, nil
@@ -259,7 +317,7 @@ func (m Manager) ensureIdle(ctx context.Context, action string) error {
 		return nil
 	}
 	if err := m.CheckIdle(ctx); err != nil {
-		return fmt.Errorf("cannot %s while system is busy: %w", action, err)
+		return fmt.Errorf("%w: cannot %s: %w", ErrBusy, action, err)
 	}
 	return nil
 }
@@ -275,13 +333,13 @@ func (m Manager) readLiveBootc(ctx context.Context) (Status, error) {
 	return ParseBootcStatus(raw)
 }
 
-func (m Manager) recordFailure(prev Status, err error, checkedAt *time.Time) Status {
+func (m Manager) recordFailure(prev Status, why *msg.Error, checkedAt *time.Time) Status {
 	failed := prev
 	if failed.Booted == nil && !failed.Supported {
 		failed = Status{Supported: false}
 	}
 	failed.State = StateError
-	failed.Error = err.Error()
+	failed.Error = why
 	if checkedAt != nil {
 		failed.CheckedAt = checkedAt
 	}
@@ -312,13 +370,13 @@ func (m Manager) Check(ctx context.Context) (Status, error) {
 		if checkErr != nil {
 			errToRecord = checkErr
 		}
-		return m.recordFailure(prev, errToRecord, &now), errToRecord
+		return m.recordFailure(prev, msg.Keep(checkFailed, errToRecord), &now), errToRecord
 	}
 
 	st.CheckedAt = &now
 	if checkErr != nil {
 		st.State = StateError
-		st.Error = checkErr.Error()
+		st.Error = msg.Keep(checkFailed, checkErr)
 		_ = WriteStatus(m.StateDir, st)
 		return st, checkErr
 	}
@@ -388,12 +446,12 @@ func (m Manager) Stage(ctx context.Context) (Status, error) {
 	}
 
 	if _, err := m.runStageWithProgress(ctx, onLine); err != nil {
-		return m.recordFailure(prev, err, nil), err
+		return m.recordFailure(prev, msg.Keep(stageFailed, err), nil), err
 	}
 
 	st, err := m.readLiveBootc(ctx)
 	if err != nil {
-		return m.recordFailure(prev, err, nil), err
+		return m.recordFailure(prev, msg.Keep(stageFailed, err), nil), err
 	}
 	if prev.CheckedAt != nil {
 		st.CheckedAt = prev.CheckedAt
@@ -416,12 +474,12 @@ func (m Manager) Rollback(ctx context.Context) (Status, error) {
 	prev, _ := ReadStatus(m.StateDir)
 
 	if _, err := m.run(ctx, bootcBinary, "rollback"); err != nil {
-		return m.recordFailure(prev, err, nil), err
+		return m.recordFailure(prev, msg.Keep(rollbackFailed, err), nil), err
 	}
 
 	st, err := m.readLiveBootc(ctx)
 	if err != nil {
-		return m.recordFailure(prev, err, nil), err
+		return m.recordFailure(prev, msg.Keep(rollbackFailed, err), nil), err
 	}
 	if prev.CheckedAt != nil {
 		st.CheckedAt = prev.CheckedAt

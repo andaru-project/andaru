@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
@@ -19,7 +18,12 @@ import (
 
 // Message keys of the add-on catalog.
 const (
-	addonCatalogStopping msg.Key = "api.addonCatalog.stopping"
+	addonCatalogActivateFailed msg.Key = "api.addonCatalog.activateFailed"
+	addonCatalogFetchNoResult  msg.Key = "api.addonCatalog.fetchNoResult"
+	addonCatalogFetchNotRun    msg.Key = "api.addonCatalog.fetchNotRun"
+	addonCatalogKeyMissing     msg.Key = "api.addonCatalog.keyMissing"
+	addonCatalogRefreshFailed  msg.Key = "api.addonCatalog.refreshFailed"
+	addonCatalogStopping       msg.Key = "api.addonCatalog.stopping"
 )
 
 const (
@@ -63,13 +67,13 @@ type addonCatalogRefresher struct {
 	running   int
 	closed    bool
 	checkedAt time.Time
-	lastErr   string
+	lastErr   *msg.Error
 }
 
 type addonCatalogStatus struct {
 	Serial    int64      `json:"serial"`
 	CheckedAt *time.Time `json:"checkedAt"`
-	Error     *string    `json:"error"`
+	Error     *msg.Error `json:"error"`
 	Running   bool       `json:"running"`
 }
 
@@ -109,9 +113,9 @@ func (c *addonCatalogRefresher) refresh(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.checkedAt = c.now().UTC()
-	c.lastErr = ""
+	c.lastErr = nil
 	if err != nil {
-		c.lastErr = err.Error()
+		c.lastErr = msg.Keep(addonCatalogRefreshFailed, err)
 	}
 	return err
 }
@@ -119,7 +123,7 @@ func (c *addonCatalogRefresher) refresh(ctx context.Context) error {
 func (c *addonCatalogRefresher) swap(serial int64) error {
 	cat, err := addon.ActivateCatalog(c.cacheRoot, c.pub, serial)
 	if err != nil {
-		return err
+		return msg.Wrap(addonCatalogActivateFailed, err)
 	}
 	c.source.Store(cat)
 	c.mu.Lock()
@@ -135,7 +139,7 @@ func (c *addonCatalogRefresher) swap(serial int64) error {
 // check runs the fetch verb and returns the serial it downloaded, or 0 when current is the published one.
 func (c *addonCatalogRefresher) check(ctx context.Context, floor, current int64) (int64, error) {
 	if c.pub == nil {
-		return 0, errors.New("the image holds no add-on catalog key")
+		return 0, msg.New(addonCatalogKeyMissing)
 	}
 	tmp, err := os.CreateTemp(c.stateDir, "addon-catalog-fetch-*.json")
 	if err != nil {
@@ -151,17 +155,17 @@ func (c *addonCatalogRefresher) check(ctx context.Context, floor, current int64)
 	var result addon.CatalogFetchResult
 	if err == nil {
 		if len(raw) == 0 {
-			err = errors.New("the add-on catalog fetch left no result")
+			err = msg.New(addonCatalogFetchNoResult)
 		} else {
 			err = json.Unmarshal(raw, &result)
 		}
 	}
 	switch {
-	case err == nil && result.Error != "":
-		return 0, errors.New(result.Error)
+	case err == nil && result.Error != nil:
+		return 0, result.Error
 	case runErr != nil:
 		slog.Warn("add-on catalog fetch failed", "error", runErr)
-		return 0, errors.New("the add-on catalog fetch did not run")
+		return 0, msg.New(addonCatalogFetchNotRun)
 	case err != nil:
 		return 0, err
 	}
@@ -201,10 +205,7 @@ func (c *addonCatalogRefresher) status() addonCatalogStatus {
 		t := c.checkedAt
 		st.CheckedAt = &t
 	}
-	if c.lastErr != "" {
-		e := c.lastErr
-		st.Error = &e
-	}
+	st.Error = c.lastErr
 	return st
 }
 

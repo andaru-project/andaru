@@ -1395,7 +1395,7 @@ export interface UpdateStatus {
   rollback?: UpdateDeployment;
   rollbackQueued?: boolean;
   checkedAt?: string;
-  error?: string;
+  error?: EngineMessage;
   rebootNeeded: boolean;
 }
 
@@ -1818,7 +1818,7 @@ export interface AddonStagedView {
   staging: boolean;
   digest: string;
   stagedAt?: string;
-  error?: string;
+  error?: EngineMessage;
 }
 
 export interface AddonRuntimeView {
@@ -1889,7 +1889,7 @@ export interface AddonListResponse {
 export interface AddonCatalogStatus {
   serial: number;
   checkedAt: string | null;
-  error: string | null;
+  error: EngineMessage | null;
   running: boolean;
 }
 

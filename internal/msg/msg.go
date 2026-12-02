@@ -4,6 +4,7 @@ package msg
 
 import (
 	"encoding/json"
+	"errors"
 
 	"github.com/andaru-project/andaru/web/src/locales"
 )
@@ -38,6 +39,14 @@ func New(key Key) *Error { return &Error{Key: key} }
 // catalog text's {detail}.
 func Wrap(key Key, err error) *Error {
 	return &Error{Key: key, Params: map[string]any{"detail": err.Error()}}
+}
+
+// Keep is the message err holds, kept with errors.As, else err's text as the detail of key, as Wrap makes it.
+func Keep(key Key, err error) *Error {
+	if m, ok := errors.AsType[*Error](err); ok {
+		return m
+	}
+	return Wrap(key, err)
 }
 
 // With is a copy of e with params filling its catalog text's placeholders.

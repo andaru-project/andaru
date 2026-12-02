@@ -2,7 +2,7 @@ import { AccordionChevron, Alert, Badge, Box, Button, Collapse, Group, Modal, Pa
 import { useState, type ReactNode } from 'react';
 import { reportError, type ApiClient } from '../api';
 import { bytes } from '../format';
-import { t } from '../i18n';
+import { engineText, t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Session, UpdateDeployment, UpdateDownloadEstimate, UpdateProgress, UpdateStatus } from '../types';
 import { useVisiblePoll, type Resource } from '../useResource';
@@ -343,12 +343,13 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
           const pendingDeployment = status.staged ?? (status.rollbackQueued ? status.rollback : undefined);
           const showAvailableCard = Boolean(status.available && !status.staged && !status.rollbackQueued);
           const stageBadge = phaseMeta(status.progress).badge;
+          const errorText = status.state === 'error' && status.error ? engineText(status.error) : '';
 
           return (
             <Stack>
-              {status.state === 'error' && status.error && (
+              {errorText && (
                 <Alert color="orange" role="alert" title={t('updates.checkError')}>
-                  {status.error}
+                  {errorText}
                 </Alert>
               )}
 
