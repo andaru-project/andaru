@@ -160,7 +160,7 @@ func (h notificationsAPI) test(w http.ResponseWriter, r *http.Request, path stri
 		list, err = h.channels(r.Context())
 	}
 	if err != nil {
-		slog.ErrorContext(r.Context(), "read notification channels", "error", err)
+		slog.ErrorContext(r.Context(), "read the notification channels and their secrets", "error", err)
 		h.unavailable(w, r)
 		return
 	}
