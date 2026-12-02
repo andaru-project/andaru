@@ -134,7 +134,8 @@ func TestBearerAuth(t *testing.T) {
 	}
 }
 
-const addonsLine = "/addons/SLUG/metrics[/NAME]  a running add-on's metrics, its default one without NAME\n"
+const addonsLine = "/addons/SLUG/metrics[/NAME]  a running add-on's metrics, its default one without NAME\n" +
+	"/addons/metrics  every add-on's CPU, memory, I/O, pressure, task and network figures\n"
 
 func TestMethodsPathsAndIndex(t *testing.T) {
 	h := Handler(Config{Auth: Auth{Method: "none"}}, "", addonStub{}, quiet)
@@ -148,7 +149,7 @@ func TestMethodsPathsAndIndex(t *testing.T) {
 	if w := get(t, h, "POST", "/", nil); w.Code != 405 || w.Header().Get("Allow") != "GET, HEAD" {
 		t.Fatalf("POST /: %d %q", w.Code, w.Header())
 	}
-	for _, path := range []string{"/metrics", "/nothing", "/addons/metrics"} {
+	for _, path := range []string{"/metrics", "/nothing", "/addons"} {
 		if w := get(t, h, "GET", path, nil); w.Code != 404 {
 			t.Fatalf("%s: %d", path, w.Code)
 		}

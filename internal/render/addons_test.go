@@ -197,6 +197,7 @@ func TestRenderAddonQuadletEnvSecretsAndNFTZone(t *testing.T) {
 		"EnvironmentFile=/run/andaru-addons/tailscale/andaru-addon-tailscale.env",
 		`Exec="--accept-routes" "--tag" "tag:edge" "--tag" "tag:$$100%% \"quoted\""`,
 		"TimeoutStopSec=15",
+		"IPAccounting=yes",
 	} {
 		if !strings.Contains(ctr.Content, want) {
 			t.Errorf("container missing %q\nfull:\n%s", want, ctr.Content)

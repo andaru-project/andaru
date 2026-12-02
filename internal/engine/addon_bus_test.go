@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -59,17 +62,28 @@ func testBusAddonCatalog(t *testing.T) *addon.Catalog {
 
 func seedLiveGeneration(t *testing.T, stateDir string, id int, savedVersion string, slugs ...string) {
 	t.Helper()
-	dir := generation.Dir(stateDir)
-	files := []generation.FileEntry{}
 	contents := map[string][]byte{}
 	for _, slug := range slugs {
-		p := "/run/containers/systemd/andaru-addon-" + slug + ".container"
-		files = append(files, generation.FileEntry{Path: p, Mode: "0600"})
-		contents[p] = []byte("[Container]\nImage=ghcr.io/example/" + slug + "@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n")
+		contents["/run/containers/systemd/andaru-addon-"+slug+".container"] = []byte("[Container]\nImage=ghcr.io/example/" + slug + "@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n")
+	}
+	seedLiveFiles(t, stateDir, id, savedVersion, contents)
+}
+
+// seedLiveFiles makes generation id, holding contents, the live one.
+func seedLiveFiles(t *testing.T, stateDir string, id int, savedVersion string, contents map[string][]byte) {
+	t.Helper()
+	dir := generation.Dir(stateDir)
+	files := []generation.FileEntry{}
+	for _, p := range slices.Sorted(maps.Keys(contents)) {
+		mode := "0644" // the systemd units'
+		if strings.HasSuffix(p, ".container") {
+			mode = "0600"
+		}
+		files = append(files, generation.FileEntry{Path: p, Mode: mode})
 	}
 	gotID, err := generation.Create(dir, generation.Manifest{
 		SavedVersion:          savedVersion,
-		CreatedAt:             time.Now().UTC(),
+		CreatedAt:             time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC),
 		ConfirmTimeoutSeconds: 120,
 		Files:                 files,
 	}, contents)

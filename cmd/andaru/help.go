@@ -160,13 +160,14 @@ Options:
 
 const metricsUsage = "usage: andaru metrics [--credentials DIR]\n"
 
-const metricsHelp = `Run andaru-metrics, the unprivileged listener that serves the box's metrics
-to scrapers such as Prometheus: GET / lists the paths that answer, /metrics
-is node_exporter's, proxied, and /addons/SLUG/metrics[/NAME] a running
-add-on's metric, proxied to its loopback endpoint where the engine says it
-answers. It reads its configuration, and its certificate and key for HTTPS,
-from its systemd credentials. Its systemd unit runs it as the andaru-metrics
-user.
+const metricsHelp = `Run andaru-metrics, the unprivileged listener that serves the box's metrics to
+scrapers such as Prometheus: GET / lists the paths that answer, /metrics is
+node_exporter's, proxied, /addons/SLUG/metrics[/NAME] a running add-on's
+metric, proxied to its loopback endpoint where the engine says it answers, and
+/addons/metrics every add-on's CPU, memory, I/O, pressure, task and network
+figures, which the engine reads from its unit. It reads its configuration, and
+its certificate and key for HTTPS, from its systemd credentials. Its systemd
+unit runs it as the andaru-metrics user.
 
 ` + metricsUsage + `
 Options:

@@ -14,3 +14,4 @@ BindIPv6Only=both
 BindToDevice=enp2s0
 FileDescriptorName=if-enp2s0
 Service=andaru-addon-proxy.service
+IPAccounting=yes

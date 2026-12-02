@@ -79,6 +79,8 @@ func Handler(config Config, nodeExporter string, engine Engine, log *slog.Logger
 	mux.Handle("GET /addons/{slug}/metrics", addons)
 	mux.Handle("GET /addons/{slug}/metrics/{name}", addons)
 	index += "/addons/SLUG/metrics[/NAME]  a running add-on's metrics, its default one without NAME\n"
+	mux.Handle("GET /addons/metrics", addonResources(engine, log))
+	index += "/addons/metrics  every add-on's CPU, memory, I/O, pressure, task and network figures\n"
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte(index))
