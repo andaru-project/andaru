@@ -129,11 +129,11 @@ func TestSyncSplitPlacesEachField(t *testing.T) {
 			t.Errorf("%s is not shared", s)
 		}
 	}
-	// A secret held only by a link, or only by an undeclared add-on property, is the node's; one nothing holds is shared.
-	if got := secretNames(t, tree, "nodes/fw1/secrets.json"); !slices.Equal(got, []string{"addon:add_demo/API_KEY", "core/WAN_PASSWORD"}) {
+	// A secret held only by a link, only by an undeclared add-on property, or by nothing is the node's.
+	if got := secretNames(t, tree, "nodes/fw1/secrets.json"); !slices.Equal(got, []string{"addon:add_demo/API_KEY", "core/UNUSED", "core/WAN_PASSWORD"}) {
 		t.Errorf("node secrets %v", got)
 	}
-	if got := secretNames(t, tree, "shared/secrets.json"); len(got) != 8 || !slices.Contains(got, "core/UNUSED") {
+	if got := secretNames(t, tree, "shared/secrets.json"); len(got) != 7 || slices.Contains(got, "core/UNUSED") {
 		t.Errorf("shared secrets %v", got)
 	}
 	manifest := syncDoc(t, tree, "nodes/fw1/manifest.json")
@@ -209,8 +209,10 @@ func TestSyncJoinRefusesMisplacedContent(t *testing.T) {
 		// The node's folder sets a shared field.
 		"node zone": edit("nodes/fw1/config.json", `"link":`, `"zone": "zon_x", "link":`),
 		// A shared secret written in the node's folder.
-		"node secret":  edit("nodes/fw1/secrets.json", `"WAN_PASSWORD"`, `"UNUSED2": {"kind": "password", "value": "u"}, "WAN_PASSWORD"`),
-		"unknown file": func() SyncTree { e := maps.Clone(tree); e["shared/other.json"] = []byte("{}"); return e }(),
+		"node secret": edit("nodes/fw1/secrets.json", `"WAN_PASSWORD"`, `"OPS_URL": {"kind": "notification", "value": "u"}, "WAN_PASSWORD"`),
+		// A secret nothing holds, written in the shared folder.
+		"shared leftover": edit("shared/secrets.json", `"OPS_URL"`, `"LEFTOVER": {"kind": "password", "value": "u"}, "OPS_URL"`),
+		"unknown file":    func() SyncTree { e := maps.Clone(tree); e["shared/other.json"] = []byte("{}"); return e }(),
 		"two nodes": func() SyncTree {
 			e := maps.Clone(tree)
 			for _, file := range syncNodeFiles {
@@ -371,7 +373,7 @@ func TestSyncCiphertextBound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tree = editDoc(t, tree, "shared/secrets.json", func(d map[string]any) {
+	tree = editDoc(t, tree, "nodes/fw1/secrets.json", func(d map[string]any) {
 		d["secrets"].(map[string]any)["core"].(map[string]any)["UNUSED"].(map[string]any)["value"] = strings.Repeat("a", 80<<10)
 	})
 	sealed, err := EncryptSecrets(tree, identity, nil)

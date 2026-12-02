@@ -175,9 +175,10 @@ func splitSync(paths [4]string, configuration, secrets []byte, sides addonSides)
 	own := backupSecretDocument{SchemaVersion: doc.SchemaVersion, Scopes: map[string]map[string]backupSecretEntry{"core": {}}}
 	for store, entries := range doc.Scopes {
 		for name, entry := range entries {
-			side := shared
-			if isShared, isHeld := held[[2]string{store, name}]; isHeld && !isShared {
-				side = own
+			// One no object holds is the node's: a leftover stays private, and two nodes' leftovers never collide.
+			side := own
+			if held[[2]string{store, name}] {
+				side = shared
 			}
 			if side.Scopes[store] == nil {
 				side.Scopes[store] = map[string]backupSecretEntry{}

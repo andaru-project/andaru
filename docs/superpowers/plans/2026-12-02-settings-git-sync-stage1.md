@@ -63,8 +63,9 @@ Each PR gets its own review round. PR 1 and PR 2 can be built in parallel.
      - an add-on port goes to the node side when any listen place parses as an address;
      - an add-on property goes by its manifest's `sync`; undeclared or unknown properties go to the node side.
    - **Secrets** go to the side of the objects that hold them (`heldSecrets`, `internal/config/secrets.go:167`):
-     - shared when any shared object holds the secret, or nothing does;
-     - otherwise node.
+     - shared when any shared object holds the secret;
+     - otherwise node, including a secret nothing holds: a leftover stays private, and two nodes' leftovers never
+       collide.
    - `SyncTree` holds `shared/{manifest,config,secrets,users,user-credentials}.json` and
      `nodes/<node>/{manifest,config,secrets}.json` as bytes.
    - **Determinism and readable diffs:**
@@ -89,7 +90,7 @@ Each PR gets its own review round. PR 1 and PR 2 can be built in parallel.
      - an unchanged secret keeps its ciphertext;
      - a ciphertext moved between names, folders or stores is refused;
      - an undeclared add-on property lands in the node folder;
-     - a secret held only by a link lands in the node folder.
+     - a secret held only by a link, or by nothing, lands in the node folder.
 
 3. **Engine (PR 3), new `internal/engine/sync.go`, `sync_api.go`.**
    - **State** under `<stateDir>/sync/` (`0700`):
