@@ -28,7 +28,7 @@ func Run(ctx context.Context, config Config, log *slog.Logger) error {
 		return err
 	}
 	log.Info("andaru-metrics: listening", "port", config.Port, "tls", config.TLS, "auth", config.Auth.Method, "nodeExporter", config.NodeExporter)
-	return serve(ctx, listener, config, Handler(config, NodeExporter, log))
+	return serve(ctx, listener, config, Handler(config, NodeExporter, NewEngineClient(EngineSocket), log))
 }
 
 func serve(ctx context.Context, listener net.Listener, config Config, handler http.Handler) error {
@@ -65,44 +65,56 @@ func serve(ctx context.Context, listener net.Listener, config Config, handler ht
 	return err
 }
 
-// Handler answers GET and HEAD on / and, with node metrics on, /metrics, proxied to nodeExporter (host:port);
-// every path asks for the configured credential.
-func Handler(config Config, nodeExporter string, log *slog.Logger) http.Handler {
+// Handler answers GET and HEAD on /; with node metrics on, /metrics, proxied to nodeExporter (host:port); and the
+// running add-ons' metrics, which engine names on each request. Every path asks for the configured credential.
+func Handler(config Config, nodeExporter string, engine Engine, log *slog.Logger) http.Handler {
+	// A GET pattern also answers HEAD; other methods get 405 with Allow.
 	mux := http.NewServeMux()
-	var index strings.Builder
-	index.WriteString("Andaru metrics\n")
-	route := func(path, description string, handler http.Handler) {
-		// A GET pattern also answers HEAD; other methods get 405 with Allow.
-		mux.Handle("GET "+path, handler)
-		index.WriteString(path + "  " + description + "\n")
-	}
+	index := "Andaru metrics\n"
 	if config.NodeExporter {
-		route("/metrics", "the host's metrics, from node_exporter", nodeProxy(nodeExporter, log))
+		mux.Handle("GET /metrics", nodeProxy(nodeExporter, log))
+		index += "/metrics  the host's metrics, from node_exporter\n"
 	}
-	body := index.String()
+	addons := addonProxy(engine, log)
+	mux.Handle("GET /addons/{slug}/metrics", addons)
+	mux.Handle("GET /addons/{slug}/metrics/{name}", addons)
+	index += "/addons/SLUG/metrics[/NAME]  a running add-on's metrics, its default one without NAME\n"
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_, _ = w.Write([]byte(body))
+		_, _ = w.Write([]byte(index))
 	})
 	return authenticate(config.Auth, mux)
 }
 
+// nodeProxy proxies to node_exporter at address, keeping the request's query (collect[] filters).
 func nodeProxy(address string, log *slog.Logger) http.Handler {
+	transport := proxyTransport()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		target := &url.URL{Scheme: "http", Host: address, Path: "/metrics", RawQuery: r.URL.RawQuery}
+		proxy(target, transport, "node_exporter", log).ServeHTTP(w, r)
+	})
+}
+
+func proxyTransport() *http.Transport {
+	return &http.Transport{
+		DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+		ResponseHeaderTimeout: 30 * time.Second,
+	}
+}
+
+// proxy streams target's answer, without the scraper's credential; 502 when who does not answer.
+func proxy(target *url.URL, transport http.RoundTripper, who string, log *slog.Logger) http.Handler {
 	return &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
-			r.Out.URL = &url.URL{Scheme: "http", Host: address, Path: "/metrics", RawQuery: r.In.URL.RawQuery}
-			r.Out.Host = ""
+			r.Out.URL, r.Out.Host = target, ""
 			r.Out.Header.Del("Authorization")
 			r.Out.Header.Del("Cookie")
 		},
-		Transport: &http.Transport{
-			DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
-			ResponseHeaderTimeout: 30 * time.Second,
-		},
+		Transport:     transport,
 		FlushInterval: -1,
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
-			log.Warn("andaru-metrics: node_exporter did not answer", "error", err)
-			http.Error(w, "node_exporter did not answer", http.StatusBadGateway)
+			log.Warn("andaru-metrics: "+who+" did not answer", "url", target.Redacted(), "error", err)
+			http.Error(w, who+" did not answer", http.StatusBadGateway)
 		},
 	}
 }

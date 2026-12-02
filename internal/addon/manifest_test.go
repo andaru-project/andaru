@@ -849,3 +849,27 @@ func TestValidateDisabledSettingsAllowsMissingRequired(t *testing.T) {
 		t.Fatalf("enabled list: %+v", errs)
 	}
 }
+
+// A metric named "/" is the add-on's default; a second one is refused with its own message.
+func TestManifestDefaultMetric(t *testing.T) {
+	with := func(metrics string) string {
+		return strings.Replace(validTailscaleManifest, `"logs": [`, `"endpoints": [{ "name": "stats", "protocol": "http", "port": 9100, "exposure": "internal" }], "metrics": [`+metrics+`], "logs": [`, 1)
+	}
+	metric := func(name string) string {
+		return `{ "name": "` + name + `", "title": "M", "permission": "view", "endpoint": "stats", "path": "/metrics", "format": "prometheus" }`
+	}
+	m, err := ParseManifest([]byte(with(metric("/") + "," + metric("dns"))))
+	if err != nil || len(m.Metrics) != 2 || m.Metrics[0].Name != DefaultMetric {
+		t.Fatalf("default metric: %v %+v", err, m)
+	}
+	for body, key := range map[string]string{
+		metric("/") + "," + metric("/"):     "addon.manifest.metricDefaultDuplicate",
+		metric("dns") + "," + metric("dns"): "addon.manifest.metricNameDuplicate",
+		metric("a/b"):                       "addon.manifest.metricNameInvalid",
+	} {
+		var v ValidationError
+		if _, err := ParseManifest([]byte(with(body))); !errors.As(err, &v) || len(v) != 1 || v[0].Key != key || !strings.HasPrefix(v[0].Path, "/metrics/") {
+			t.Errorf("%s: %v", body, err)
+		}
+	}
+}

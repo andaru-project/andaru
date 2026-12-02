@@ -441,28 +441,42 @@ func hasStaleAddonBusTokens(root string) bool {
 // lists add-ons that are not installed too.
 func liveAddons(ctx context.Context, stateDir string, catalog catalogAt) func(slug string) (*addon.Manifest, error) {
 	return func(slug string) (*addon.Manifest, error) {
-		dir := generation.Dir(stateDir)
-		p, err := generation.ReadPointers(dir)
-		if err != nil || p.Live == nil {
-			return nil, err
-		}
-		g, err := generation.Read(dir, *p.Live)
-		if err != nil || g.SavedVersion == "" {
-			return nil, err
-		}
-		if !slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { s, ok := generation.AddonUnit(f.Path); return ok && s == slug }) {
-			return nil, nil
-		}
-		c, err := catalog(ctx, config.Version(g.SavedVersion))
-		if fault := (*config.Fault)(nil); errors.As(err, &fault) && (fault.Code == "NOT_FOUND" || fault.Code == "INVALID_REQUEST") {
-			return nil, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		if m, ok := c.BySlug(slug); ok && !c.PinUnavailable(m.ID) {
-			return m, nil
-		}
-		return nil, nil
+		m, _, err := liveManifest(ctx, stateDir, catalog, slug)
+		return m, err
 	}
+}
+
+// liveManifest is the manifest of add-on slug as the live generation's saved version pinned it, and that version; nil
+// when the generation does not run it.
+func liveManifest(ctx context.Context, stateDir string, catalog catalogAt, slug string) (*addon.Manifest, config.Version, error) {
+	dir := generation.Dir(stateDir)
+	p, err := generation.ReadPointers(dir)
+	if err != nil || p.Live == nil {
+		return nil, "", err
+	}
+	g, err := generation.Read(dir, *p.Live)
+	if err != nil || g.SavedVersion == "" {
+		return nil, "", err
+	}
+	if !slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { s, ok := generation.AddonUnit(f.Path); return ok && s == slug }) {
+		return nil, "", nil
+	}
+	version := config.Version(g.SavedVersion)
+	c, err := catalog(ctx, version)
+	if versionGone(err) {
+		return nil, "", nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	if m, ok := c.BySlug(slug); ok && !c.PinUnavailable(m.ID) {
+		return m, version, nil
+	}
+	return nil, "", nil
+}
+
+// versionGone reports whether err is the store no longer reading a saved version, which leaves nothing running there.
+func versionGone(err error) bool {
+	fault := (*config.Fault)(nil)
+	return errors.As(err, &fault) && (fault.Code == "NOT_FOUND" || fault.Code == "INVALID_REQUEST")
 }

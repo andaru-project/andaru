@@ -1503,6 +1503,7 @@
   "engine.addon.manifest.logTitleRequired": "log title is required",
   "engine.addon.manifest.manifestVersionNotInteger": "manifestVersion must be an integer",
   "engine.addon.manifest.manifestVersionRequired": "manifestVersion is required",
+  "engine.addon.manifest.metricDefaultDuplicate": "only one metric may be the default (\"/\")",
   "engine.addon.manifest.metricEndpointNotHTTP": "metrics endpoint must use http or https protocol",
   "engine.addon.manifest.metricEndpointNotInternal": "metrics endpoint must have internal exposure",
   "engine.addon.manifest.metricFormatInvalid": "metrics format must be \"prometheus\"",

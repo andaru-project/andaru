@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strconv"
 	"syscall"
@@ -25,6 +26,7 @@ import (
 	"github.com/andaru-project/andaru/internal/gitsync"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/identity"
+	"github.com/andaru-project/andaru/internal/metrics"
 	"github.com/andaru-project/andaru/internal/notify"
 	"github.com/andaru-project/andaru/internal/securefs"
 )
@@ -399,6 +401,21 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 			}},
 		stateDir: stateDir,
 	})
+	// The metrics listener's lookups: an engine without the listener's user (run outside its image) serves none.
+	metricsDone := make(chan struct{})
+	metricsContext, stopMetrics := context.WithCancel(lifetime)
+	go func() {
+		defer close(metricsDone)
+		u, err := user.Lookup(metricsUser)
+		if err == nil {
+			err = serveMetricsUnix(metricsContext, metrics.EngineSocket, u, addonMetric(stateDir, store.AddonCatalogAt, store.AddonSettingsAt))
+		}
+		// Add-on metrics answer 502 until the engine restarts; its directory comes from tmpfiles.d at boot.
+		if err != nil {
+			slog.Error("no socket for the metrics listener", "socket", metrics.EngineSocket, "error", err)
+		}
+	}()
+	defer func() { stopMetrics(); <-metricsDone }()
 	if web == nil {
 		err = serveUnix(lifetime, socketPath, rootAPI)
 	} else {
@@ -572,6 +589,24 @@ func serveWebUnix(ctx context.Context, web WebSocketOptions, handler http.Handle
 		}
 		return context.WithValue(ctx, peerKey{}, peerIdentity{uid: peer.uid, verified: true, web: true})
 	})
+}
+
+// serveMetricsUnix serves handler on socket to user u alone, the metrics listener's; the socket takes u's group.
+func serveMetricsUnix(ctx context.Context, socket string, u *user.User, handler http.Handler) (result error) {
+	uid, err := strconv.ParseUint(u.Uid, 10, 32)
+	if err != nil {
+		return err
+	}
+	gid, err := strconv.ParseUint(u.Gid, 10, 32)
+	if err != nil {
+		return err
+	}
+	listener, closeListener, err := listenGroupSocket(socket, uint32(gid), metricsUser, "metrics")
+	if err != nil {
+		return err
+	}
+	defer func() { result = errors.Join(result, closeListener()) }()
+	return serveHTTP(ctx, &webPeerListener{UnixListener: listener, uid: uint32(uid)}, handler, nil)
 }
 
 type webPeerListener struct {

@@ -8,7 +8,7 @@ andaru\-metrics \- the listener that serves Andaru\(aqs metrics to scrapers
 andaru metrics [\-\-credentials DIR]
 .fi
 .SH DESCRIPTION
-Run andaru\-metrics, the unprivileged listener that serves the box\(aqs metrics to scrapers such as Prometheus: GET / lists the paths that answer, and /metrics is node_exporter\(aqs, proxied. It reads its configuration, and its certificate and key for HTTPS, from its systemd credentials. Its systemd unit runs it as the andaru\-metrics user.
+Run andaru\-metrics, the unprivileged listener that serves the box\(aqs metrics to scrapers such as Prometheus: GET / lists the paths that answer, /metrics is node_exporter\(aqs, proxied, and /addons/SLUG/metrics[/NAME] a running add\-on\(aqs metric, proxied to its loopback endpoint where the engine says it answers. It reads its configuration, and its certificate and key for HTTPS, from its systemd credentials. Its systemd unit runs it as the andaru\-metrics user.
 .SH OPTIONS
 .nf
 .in 0
