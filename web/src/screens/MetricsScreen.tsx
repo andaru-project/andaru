@@ -1,15 +1,15 @@
 import {
-  Alert, Anchor, Badge, Button, Checkbox, CopyButton, Fieldset, Group, Loader, Paper, PasswordInput, SegmentedControl, Select, Stack, Switch, Text,
-  TextInput, Title,
+  Alert, Anchor, Badge, Button, Checkbox, CopyButton, Fieldset, Group, List, Loader, Paper, PasswordInput, SegmentedControl, Select, Stack, Switch,
+  Text, TextInput, Title,
 } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
 import {
-  checkMetrics, metricsDraftOf, metricsErrors, metricsHosts, metricsPayload, metricsUrls, newMetricsToken, storedSecret, type MetricsDraft,
+  checkMetrics, metricsDraftOf, metricsErrors, metricsPayload, metricsUrls, newMetricsToken, runtimeSegments, segmentHosts, storedSecret, type MetricsDraft,
 } from '../metricsEdit';
-import type { MetricsAuthMethod, MetricsService, SavedObject, Segment, Session, Snapshot } from '../types';
+import type { MetricsAuthMethod, MetricsService, SavedObject, Session, Snapshot } from '../types';
 import { useConnected, useResource } from '../useResource';
 import { isSingleVirtualAddress, virtualAddressKind, virtualAddressKindLabel } from '../virtualIps';
 import { zoneColorMap } from '../zones';
@@ -43,8 +43,6 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
   const [baseVersion, setBaseVersion] = useState('0');
   const [dirty, setDirty] = useState(false);
   const [configuring, setConfiguring] = useState(false);
-  // A stored secret the user chose to replace shows its field.
-  const [replacing, setReplacing] = useState(false);
   const [errors, setErrors] = useState(new Map<string, string>());
   const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
@@ -83,45 +81,46 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
   const saved = current?.value;
   const serverVersion = current?.version ?? '0';
   const remoteChanged = dirty && serverVersion !== baseVersion;
-  const segments = snapshot.value.segments ?? [];
+  const { segments, zones } = snapshot.value;
   const allVips = snapshot.value.virtualAddresses ?? [];
   const certificates = snapshot.value.pki?.certificates ?? [];
-  const zoneName = new Map((snapshot.value.zones ?? []).map((z) => [z.id, z.name]));
-  const zoneColors = zoneColorMap(snapshot.value.zones ?? []);
+  const zoneName = new Map(zones.map((z) => [z.id, z.name]));
+  const zoneColors = zoneColorMap(zones);
+  const managementSegment = snapshot.value.management?.segment ?? '';
   const active = draft ?? metricsDraftOf(saved);
   // Unsaved edits stay reachable when another session deletes the listener.
   const showForm = Boolean(current) || configuring || dirty;
-  const noManagement = !snapshot.value.management?.segment;
+  const noManagement = !managementSegment;
   const stored = storedSecret(saved, active.method);
-  const secretField = active.method === 'basic' ? 'password' : 'token';
-  const showSecret = !stored || replacing || Boolean(active[secretField]);
+  const typedSecret = active.method === 'basic' ? active.password : active.token;
 
-  const segmentById = new Map(segments.map((s) => [s.id, s]));
-  const danglingSegments = active.segments.filter((id) => !segmentById.has(id));
-  const vipById = new Map(allVips.map((v) => [v.id, v]));
+  // Saved and ticked ids both stay listed, so a deleted one can be unticked.
+  const listed = (field: 'segments' | 'virtualAddresses') => [...new Set([...(saved?.[field] ?? []), ...active[field]])];
+  const segmentIds = new Set(segments.map((s) => s.id));
+  const danglingSegments = listed('segments').filter((id) => !segmentIds.has(id));
+  const vipIds = new Set(allVips.map((v) => v.id));
   const vips = allVips.filter((v) => isSingleVirtualAddress(v) || active.virtualAddresses.includes(v.id));
-  const danglingVips = active.virtualAddresses.filter((id) => !vipById.has(id));
+  const danglingVips = listed('virtualAddresses').filter((id) => !vipIds.has(id));
 
   const certificateOptions = certificates.map((c) => ({ value: c.id, label: c.subject ? `${c.name} (${c.subject})` : c.name }));
   if (active.certificate && !certificateOptions.some((o) => o.value === active.certificate)) {
     certificateOptions.push({ value: active.certificate, label: t('metrics.missing', { id: active.certificate }) });
   }
+  const certificateKeyLost = Boolean(certificates.find((c) => c.id === active.certificate)?.keyRef?.unresolved);
 
+  const serving = Boolean(saved?.enabled && saved.nodeExporter);
   const urls = metricsUrls(saved, segments, allVips);
-  const dynamicSegments = saved?.enabled ? (saved.segments ?? []).filter((id) => metricsHosts({ segments: [id] }, segments, allVips).length === 0) : [];
+  const dynamicSegments = serving && saved ? runtimeSegments(saved, segments) : [];
 
   const patch = (change: Partial<MetricsDraft>) => {
     setDraft({ ...active, ...change });
     setDirty(true);
   };
-  const toggle = (field: 'segments' | 'virtualAddresses', id: string, checked: boolean) =>
-    patch({ [field]: checked ? [...new Set([...active[field], id])] : active[field].filter((x) => x !== id) });
 
   function reset() {
     setDraft(metricsDraftOf(saved));
     setBaseVersion(serverVersion);
     setDirty(false);
-    setReplacing(false);
     setErrors(new Map());
     setFailure('');
     if (!current) setConfiguring(false);
@@ -147,7 +146,6 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
       setDraft(metricsDraftOf(result.value));
       setBaseVersion(result.version);
       setDirty(false);
-      setReplacing(false);
       setConfiguring(false);
       onSaved();
       await resource.reload();
@@ -162,8 +160,6 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
       if (mounted.current) setBusy(false);
     }
   }
-
-  const segmentAddresses = (s: Segment) => [...(s.addressing?.ipv4?.addresses ?? []), ...(s.addressing?.ipv6?.addresses ?? [])].join(', ');
 
   return (
     <Stack className="details">
@@ -193,7 +189,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
           <Stack gap="sm" align="flex-start">
             <Title order={3} size="h5" id="metrics-off">{t('metrics.off.title')}</Title>
             <Text size="sm" c="dimmed">{t('metrics.off.description')}</Text>
-            {canWrite && <Button onClick={() => { setConfiguring(true); setDraft(metricsDraftOf(null)); setBaseVersion(serverVersion); setDirty(true); }}>{t('metrics.off.setUp')}</Button>}
+            {canWrite && <Button onClick={() => { setConfiguring(true); setDraft(metricsDraftOf(null, managementSegment)); setBaseVersion(serverVersion); setDirty(true); }}>{t('metrics.off.setUp')}</Button>}
           </Stack>
         </Paper>
       ) : (
@@ -211,76 +207,80 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                 <Paper component="section" withBorder p="md" aria-labelledby="metrics-service">
                   <Stack gap="sm">
                     <Title order={3} size="h5" id="metrics-service">{t('metrics.service.title')}</Title>
-                    <Switch label={t('metrics.service.enable')} checked={active.enabled} onChange={(e) => patch({ enabled: e.currentTarget.checked })} />
+                    <Switch label={t('metrics.service.enable')} checked={active.enabled} error={errors.get('enabled')}
+                      onChange={(e) => patch({ enabled: e.currentTarget.checked })} />
                     <Switch label={t('metrics.service.node')} description={t('metrics.service.nodeHelp')} checked={active.nodeExporter}
                       error={errors.get('nodeExporter')} onChange={(e) => patch({ nodeExporter: e.currentTarget.checked })} />
-                    {errors.get('enabled') && <Text size="xs" className="error-text" role="alert">{errors.get('enabled')}</Text>}
                   </Stack>
                 </Paper>
 
                 <Paper component="section" withBorder p="md" aria-labelledby="metrics-listen">
                   <Stack gap="xs">
                     <Title order={3} size="h5" id="metrics-listen">{t('metrics.listen.title')}</Title>
-                    <Text size="xs" c="dimmed">{t('metrics.listen.help')}</Text>
-                    {errors.get('segments') && <Text size="xs" className="error-text" role="alert">{errors.get('segments')}</Text>}
-                    {segments.length === 0 && danglingSegments.length === 0 && (
-                      <Text size="sm" c="dimmed">{t('metrics.listen.noSegment.before')}<Anchor component={Link} to="/network/interfaces">{t('nav.network.interfaces')}</Anchor>{t('metrics.listen.noSegment.after')}</Text>
-                    )}
-                    {segments.map((s) => (
-                      <Group key={s.id} justify="space-between" align="center" wrap="wrap" className="dhcp-repeat-row">
-                        <Checkbox
-                          checked={active.segments.includes(s.id)}
-                          aria-label={`${s.name} (${zoneName.get(s.zone) ?? s.zone})`}
-                          onChange={(e) => toggle('segments', s.id, e.currentTarget.checked)}
-                          label={
-                            <Group gap="xs" wrap="wrap">
-                              <Text fw={600} size="sm">{s.name}</Text>
-                              <ZoneBadge name={zoneName.get(s.zone) ?? s.zone} color={zoneColors.get(s.zone)} />
-                            </Group>
-                          }
-                        />
-                        <Text size="xs" c="dimmed" ff="monospace">{segmentAddresses(s) || t('metrics.listen.dynamic')}</Text>
-                      </Group>
-                    ))}
-                    {danglingSegments.map((id) => (
-                      <Group key={id} justify="space-between" align="center" wrap="wrap" className="dhcp-repeat-row">
-                        <Checkbox checked onChange={(e) => toggle('segments', id, e.currentTarget.checked)} label={<Text fw={600} size="sm" ff="monospace">{id}</Text>} />
-                        <Text size="xs" className="warning-text">{t('metrics.listen.missing')}</Text>
-                      </Group>
-                    ))}
-                    {(vips.length > 0 || danglingVips.length > 0) && (
+                    <Checkbox.Group description={t('metrics.listen.help')} value={active.segments} error={errors.get('segments')}
+                      onChange={(ids) => patch({ segments: ids })}>
                       <Stack gap="xs" mt="xs">
-                        <Text size="sm" fw={600}>{t('metrics.vips.title')}</Text>
-                        <Text size="xs" c="dimmed">{t('metrics.vips.help')}</Text>
-                        {errors.get('virtualAddresses') && <Text size="xs" className="error-text" role="alert">{errors.get('virtualAddresses')}</Text>}
-                        {vips.map((vip) => {
-                          const kind = virtualAddressKind(vip);
+                        {segments.length === 0 && danglingSegments.length === 0 && (
+                          <Text size="sm" c="dimmed">{t('metrics.listen.noSegment.before')}<Anchor component={Link} to="/network/interfaces">{t('nav.network.interfaces')}</Anchor>{t('metrics.listen.noSegment.after')}</Text>
+                        )}
+                        {segments.map((s) => {
+                          const { addresses, dynamic } = segmentHosts(s);
                           return (
-                            <Group key={vip.id} justify="space-between" align="center" wrap="wrap" className="dhcp-repeat-row">
-                              <Checkbox checked={active.virtualAddresses.includes(vip.id)} onChange={(e) => toggle('virtualAddresses', vip.id, e.currentTarget.checked)}
-                                label={<Text fw={600} size="sm">{vip.name}</Text>} />
-                              <Group gap="xs" wrap="wrap">
-                                <Text size="xs" c="dimmed" ff="monospace">{vip.address}</Text>
-                                {kind !== 'address' && <Text size="xs" className="warning-text">{t('metrics.vips.cannotListen', { kind: virtualAddressKindLabel[kind] })}</Text>}
-                              </Group>
+                            <Group key={s.id} justify="space-between" align="center" wrap="wrap" className="dhcp-repeat-row">
+                              <Checkbox
+                                value={s.id}
+                                aria-label={`${s.name} (${zoneName.get(s.zone) ?? s.zone})`}
+                                label={
+                                  <Group gap="xs" wrap="wrap">
+                                    <Text fw={600} size="sm">{s.name}</Text>
+                                    <ZoneBadge name={zoneName.get(s.zone) ?? s.zone} color={zoneColors.get(s.zone)} />
+                                  </Group>
+                                }
+                              />
+                              <Text size="xs" c="dimmed" ff="monospace" className="metrics-url">
+                                {[...addresses, ...(dynamic ? [t('metrics.listen.dynamic')] : [])].join(', ')}
+                              </Text>
                             </Group>
                           );
                         })}
-                        {danglingVips.map((id) => (
-                          <Group key={id} justify="space-between" align="center" wrap="wrap" className="dhcp-repeat-row">
-                            <Checkbox checked onChange={(e) => toggle('virtualAddresses', id, e.currentTarget.checked)} label={<Text fw={600} size="sm" ff="monospace">{id}</Text>} />
-                            <Text size="xs" className="warning-text">{t('metrics.vips.missing')}</Text>
-                          </Group>
-                        ))}
+                        {danglingSegments.map((id) => <Checkbox key={id} value={id} label={t('metrics.missing', { id })} />)}
                       </Stack>
+                    </Checkbox.Group>
+                    {(vips.length > 0 || danglingVips.length > 0) && (
+                      <Checkbox.Group
+                        mt="xs"
+                        label={t('metrics.vips.title')}
+                        description={t('metrics.vips.help')}
+                        value={active.virtualAddresses}
+                        error={errors.get('virtualAddresses')}
+                        onChange={(ids) => patch({ virtualAddresses: ids })}
+                      >
+                        <Stack gap="xs" mt="xs">
+                          {vips.map((vip) => {
+                            const kind = virtualAddressKind(vip);
+                            return (
+                              <Group key={vip.id} justify="space-between" align="center" wrap="wrap" className="dhcp-repeat-row">
+                                <Checkbox value={vip.id} aria-label={t('metrics.vips.option', { name: vip.name, address: vip.address })}
+                                  label={<Text fw={600} size="sm">{vip.name}</Text>} />
+                                <Group gap="xs" wrap="wrap">
+                                  <Text size="xs" c="dimmed" ff="monospace">{vip.address}</Text>
+                                  {kind !== 'address' && <Text size="xs" className="warning-text">{t('metrics.vips.cannotListen', { kind: virtualAddressKindLabel[kind] })}</Text>}
+                                </Group>
+                              </Group>
+                            );
+                          })}
+                          {danglingVips.map((id) => <Checkbox key={id} value={id} label={t('metrics.missing', { id })} />)}
+                        </Stack>
+                      </Checkbox.Group>
                     )}
+                    <Anchor component={Link} to="/network/virtual-ips" size="xs">{canWrite ? t('metrics.vips.manage') : t('metrics.vips.view')}</Anchor>
                   </Stack>
                 </Paper>
 
                 <Paper component="section" withBorder p="md" aria-labelledby="metrics-http">
                   <Stack gap="sm">
                     <Title order={3} size="h5" id="metrics-http">{t('metrics.http.title')}</Title>
-                    <TextInput label={t('metrics.http.port')} classNames={mono} inputMode="numeric" w={160} value={active.port} error={errors.get('port')}
+                    <TextInput label={t('metrics.http.port')} classNames={mono} inputMode="numeric" w="12rem" value={active.port} error={errors.get('port')}
                       onChange={(e) => patch({ port: e.currentTarget.value })} />
                     <Select
                       label={t('metrics.http.certificate')}
@@ -288,11 +288,19 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                       placeholder={t('metrics.http.plain')}
                       searchable
                       clearable
+                      nothingFoundMessage={t('metrics.http.noCertificate')}
                       data={certificateOptions}
                       value={active.certificate || null}
                       error={errors.get('certificate')}
                       onChange={(value) => patch({ certificate: value ?? '' })}
                     />
+                    {certificateKeyLost && (
+                      <Alert color="orange" role="status" title={t('metrics.http.keyUnresolvedTitle')}>{t('metrics.http.keyUnresolvedBody')}</Alert>
+                    )}
+                    <Text size="xs" c="dimmed">
+                      {t('management.certificate.manageUnder')}{' '}
+                      <Anchor component={Link} to="/system/certificates" size="xs">{t('management.certificate.manageLink')}</Anchor>
+                    </Text>
                   </Stack>
                 </Paper>
 
@@ -302,7 +310,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                     <SegmentedControl
                       aria-label={t('metrics.auth.title')}
                       value={active.method}
-                      onChange={(value) => { setReplacing(false); patch({ method: value as MetricsAuthMethod }); }}
+                      onChange={(value) => patch({ method: value as MetricsAuthMethod })}
                       data={[
                         { value: 'basic', label: t('metrics.auth.basic') },
                         { value: 'bearer', label: t('metrics.auth.bearer') },
@@ -311,30 +319,35 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                     />
                     {errors.get('method') && <Text size="xs" className="error-text" role="alert">{errors.get('method')}</Text>}
                     {active.method === 'basic' && (
-                      <TextInput label={t('metrics.auth.username')} classNames={mono} autoComplete="off" value={active.username} error={errors.get('username')}
+                      <TextInput label={t('metrics.auth.username')} classNames={mono} autoComplete="off" maxLength={64} value={active.username} error={errors.get('username')}
                         onChange={(e) => patch({ username: e.currentTarget.value })} />
                     )}
-                    {active.method !== 'none' && stored && !showSecret && (
-                      <Group gap="xs" align="center">
-                        <Badge variant="light" color="green">{active.method === 'basic' ? t('metrics.auth.passwordSet') : t('metrics.auth.tokenSet')}</Badge>
-                        {canWrite && <Button size="compact-xs" variant="subtle" onClick={() => setReplacing(true)}>{t('metrics.auth.replace')}</Button>}
-                      </Group>
+                    {stored === 'unresolved' && !typedSecret && (
+                      <Alert color="orange" role="status" title={t('metrics.auth.unresolvedTitle')}>
+                        {active.method === 'basic' ? t('metrics.auth.unresolvedPassword') : t('metrics.auth.unresolvedToken')}
+                      </Alert>
                     )}
-                    {active.method === 'basic' && showSecret && (
+                    {active.method === 'basic' && (
                       <PasswordInput label={t('common.password')} autoComplete="new-password" value={active.password} error={errors.get('password')}
-                        description={stored ? t('metrics.auth.keepHelp') : undefined} onChange={(e) => patch({ password: e.currentTarget.value })} />
+                        description={stored === 'set' ? t('metrics.auth.keepHelp') : undefined} onChange={(e) => patch({ password: e.currentTarget.value })} />
                     )}
-                    {active.method === 'bearer' && showSecret && (
+                    {active.method === 'bearer' && (
                       <Group align="flex-end" gap="xs" wrap="wrap">
                         <TextInput className="grow" label={t('metrics.auth.token')} classNames={mono} autoComplete="off" value={active.token} error={errors.get('token')}
-                          description={stored ? t('metrics.auth.keepHelp') : t('metrics.auth.tokenHelp')} onChange={(e) => patch({ token: e.currentTarget.value })} />
+                          description={stored === 'set' && !active.token ? t('metrics.auth.keepHelp') : t('metrics.auth.tokenHelp')}
+                          onChange={(e) => patch({ token: e.currentTarget.value })} />
                         {canWrite && <Button variant="default" onClick={() => patch({ token: newMetricsToken() })}>{t('metrics.auth.generate')}</Button>}
                         {active.token && (
                           <CopyButton value={active.token}>
-                            {({ copied, copy }) => <Button variant="default" onClick={copy}>{copied ? t('common.copied') : t('common.copy')}</Button>}
+                            {({ copied, copy }) => (
+                              <Button variant="default" aria-label={t('metrics.auth.copyToken')} onClick={copy}>{copied ? t('common.copied') : t('common.copy')}</Button>
+                            )}
                           </CopyButton>
                         )}
                       </Group>
+                    )}
+                    {active.method !== 'none' && !active.certificate && (
+                      <Alert color="yellow" role="status" title={t('metrics.auth.cleartextTitle')}>{t('metrics.auth.cleartextBody')}</Alert>
                     )}
                     {active.method === 'none' && (
                       <Alert color="yellow" role="status" title={t('metrics.auth.noneTitle')}>{t('metrics.auth.noneBody')}</Alert>
@@ -359,19 +372,25 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
             <Title order={3} size="h5" id="metrics-urls">{t('metrics.urls.title')}</Title>
             <Text size="xs" c="dimmed">{t('metrics.urls.help')}</Text>
             {!saved?.enabled ? <Text size="sm" c="dimmed">{t('metrics.urls.disabled')}</Text>
-              : !saved.nodeExporter ? <Text size="sm" c="dimmed">{t('metrics.urls.nothing')}</Text>
-                : urls.map((url) => (
-                  <Group key={url} gap="xs" wrap="nowrap">
-                    <Text size="sm" ff="monospace" className="grow">{url}</Text>
-                    <CopyButton value={url}>
-                      {({ copied, copy }) => (
-                        <Button size="compact-xs" variant="subtle" aria-label={t('metrics.urls.copy', { url })} onClick={copy}>{copied ? t('common.copied') : t('common.copy')}</Button>
-                      )}
-                    </CopyButton>
-                  </Group>
-                ))}
-            {saved?.enabled && saved.nodeExporter && dynamicSegments.length > 0 && (
-              <Text size="xs" c="dimmed">{t('metrics.urls.dynamic', { segments: dynamicSegments.map((id) => segmentById.get(id)?.name ?? id).join(', ') })}</Text>
+              : !serving ? <Text size="sm" c="dimmed">{t('metrics.urls.nothing')}</Text>
+                : urls.length === 0 ? <Text size="sm" c="dimmed">{t('metrics.urls.none')}</Text>
+                  : urls.map((url) => (
+                    <Group key={url} gap="xs" wrap="nowrap">
+                      <Text size="sm" ff="monospace" className="grow metrics-url">{url}</Text>
+                      <CopyButton value={url}>
+                        {({ copied, copy }) => (
+                          <Button size="compact-xs" variant="subtle" aria-label={t('metrics.urls.copy', { url })} onClick={copy}>{copied ? t('common.copied') : t('common.copy')}</Button>
+                        )}
+                      </CopyButton>
+                    </Group>
+                  ))}
+            {dynamicSegments.length > 0 && (
+              <>
+                <Text size="xs" c="dimmed">{t('metrics.urls.dynamic', { count: dynamicSegments.length })}</Text>
+                <List size="xs" c="dimmed">
+                  {dynamicSegments.map((s) => <List.Item key={s.id}>{s.name}</List.Item>)}
+                </List>
+              </>
             )}
           </Stack>
         </Paper>

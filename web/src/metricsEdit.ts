@@ -1,7 +1,8 @@
 import { fieldErrors } from './api';
 import { t } from './i18n';
-import { newSecretName } from './secrets';
+import { newSecretName, randomHex } from './secrets';
 import type { MetricsAuthMethod, MetricsService, MetricsServiceWrite, Segment, SecretWrite, VirtualAddress } from './types';
+import { isSingleVirtualAddress } from './virtualIps';
 
 // node_exporter's own port, on loopback: the listener may not take it.
 export const nodeExporterPort = 9199;
@@ -23,11 +24,12 @@ export interface MetricsDraft {
 
 const methods: MetricsAuthMethod[] = ['basic', 'bearer', 'none'];
 
-export function metricsDraftOf(value: MetricsService | null | undefined): MetricsDraft {
+// metricsDraftOf is the form for a saved listener, or for a new one listening on the management segment.
+export function metricsDraftOf(value: MetricsService | null | undefined, managementSegment = ''): MetricsDraft {
   if (!value) {
     return {
-      enabled: true, nodeExporter: true, segments: [], virtualAddresses: [], port: String(defaultMetricsPort), certificate: '',
-      method: 'bearer', username: '', password: '', token: '',
+      enabled: true, nodeExporter: true, segments: managementSegment ? [managementSegment] : [], virtualAddresses: [],
+      port: String(defaultMetricsPort), certificate: '', method: 'basic', username: '', password: '', token: '',
     };
   }
   const method = value.auth?.method;
@@ -38,19 +40,21 @@ export function metricsDraftOf(value: MetricsService | null | undefined): Metric
     virtualAddresses: [...(value.virtualAddresses ?? [])],
     port: value.port ? String(value.port) : '',
     certificate: value.certificate ?? '',
-    method: method && methods.includes(method) ? method : 'none',
+    // An unknown method fails closed: Basic, which asks for a credential.
+    method: method && methods.includes(method) ? method : 'basic',
     username: value.auth?.username ?? '',
     password: '',
     token: '',
   };
 }
 
-// storedSecret says whether the saved listener holds the method's secret, which a blank field keeps.
-export function storedSecret(saved: MetricsService | null | undefined, method: MetricsAuthMethod): boolean {
-  if (saved?.auth?.method !== method) return false;
-  if (method === 'basic') return Boolean(saved.auth.password?.isSet);
-  if (method === 'bearer') return Boolean(saved.auth.token?.isSet);
-  return false;
+// storedSecret is the saved listener's secret for the method, which a blank field keeps: set, unresolved (named
+// but its value lost, as after a restore), or absent.
+export function storedSecret(saved: MetricsService | null | undefined, method: MetricsAuthMethod): 'set' | 'unresolved' | undefined {
+  if (saved?.auth?.method !== method || method === 'none') return undefined;
+  const ref = method === 'basic' ? saved.auth.password : saved.auth.token;
+  if (!ref?.secret) return undefined;
+  return ref.isSet && !ref.unresolved ? 'set' : 'unresolved';
 }
 
 function secretPayload(typed: string, saved: MetricsService | null | undefined, field: 'password' | 'token'): SecretWrite | Record<string, never> {
@@ -84,13 +88,15 @@ export function checkMetrics(draft: MetricsDraft, saved?: MetricsService | null)
   if (draft.enabled && draft.segments.length + draft.virtualAddresses.length === 0) found.set('segments', t('metrics.check.listen'));
   const port = draft.port.trim();
   if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535) found.set('port', t('metrics.check.port'));
-  else if (Number(port) === nodeExporterPort) found.set('port', t('metrics.check.portNodeExporter', { port: nodeExporterPort }));
+  else if (draft.enabled && Number(port) === nodeExporterPort) found.set('port', t('metrics.check.portNodeExporter', { port: nodeExporterPort }));
+  // A disabled listener may keep an unresolved secret; an enabled one needs it entered again.
   const stored = storedSecret(saved, draft.method);
+  const kept = stored === 'set' || (stored === 'unresolved' && !draft.enabled);
   if (draft.method === 'basic') {
     if (!/^[!-9;-~]{1,64}$/.test(draft.username.trim())) found.set('username', t('metrics.check.username'));
-    if (!draft.password && !stored) found.set('password', t('metrics.check.password'));
+    if (!draft.password && !kept) found.set('password', t('metrics.check.password'));
   }
-  if (draft.method === 'bearer' && !draft.token.trim() && !stored) found.set('token', t('metrics.check.token'));
+  if (draft.method === 'bearer' && !draft.token.trim() && !kept) found.set('token', t('metrics.check.token'));
   return found;
 }
 
@@ -108,9 +114,7 @@ export function metricsErrors(error: unknown): Map<string, string> {
 
 // newMetricsToken is a random bearer token: 32 bytes as hex.
 export function newMetricsToken(): string {
-  const bytes = new Uint8Array(32);
-  globalThis.crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return randomHex(32);
 }
 
 const host = (cidr: string) => {
@@ -118,21 +122,39 @@ const host = (cidr: string) => {
   return address.includes(':') ? `[${address}]` : address;
 };
 
+// A link-local address (fe80::/10) answers only on its own link, so it makes no scrape URL.
+const linkLocal = (cidr: string) => /^fe[89ab][0-9a-f]:/i.test(cidr);
+
+// segmentHosts are a segment's static addresses the listener answers on, and whether it also takes addresses at run
+// time (any mode but static and none: DHCP, PPP, SLAAC, DHCPv6, a delegated prefix).
+export function segmentHosts(segment: Segment): { addresses: string[]; dynamic: boolean } {
+  const addresses: string[] = [];
+  let dynamic = false;
+  for (const family of [segment.addressing?.ipv4, segment.addressing?.ipv6]) {
+    if (family?.mode === 'static') addresses.push(...(family.addresses ?? []).filter((a) => !linkLocal(a)));
+    else if (family?.mode && family.mode !== 'none') dynamic = true;
+  }
+  return { addresses, dynamic };
+}
+
 // metricsHosts are the fixed addresses the listener answers on: each listen segment's static addresses and each
-// virtual address. A segment on DHCP or SLAAC answers too, on an address only known at run time.
+// single virtual address. Deleted segments and addresses answer nowhere.
 export function metricsHosts(value: Pick<MetricsService, 'segments' | 'virtualAddresses'>, segments: Segment[], vips: VirtualAddress[]): string[] {
   const out: string[] = [];
   for (const id of value.segments ?? []) {
     const segment = segments.find((s) => s.id === id);
-    const { ipv4, ipv6 } = segment?.addressing ?? {};
-    if (ipv4?.mode === 'static') out.push(...(ipv4.addresses ?? []).map(host));
-    if (ipv6?.mode === 'static') out.push(...(ipv6.addresses ?? []).map(host));
+    if (segment) out.push(...segmentHosts(segment).addresses.map(host));
   }
   for (const id of value.virtualAddresses ?? []) {
     const vip = vips.find((v) => v.id === id);
-    if (vip?.address) out.push(host(vip.address));
+    if (vip && isSingleVirtualAddress(vip)) out.push(host(vip.address));
   }
   return [...new Set(out)];
+}
+
+// runtimeSegments are the listen segments that also answer on addresses only known at run time.
+export function runtimeSegments(value: Pick<MetricsService, 'segments'>, segments: Segment[]): Segment[] {
+  return segments.filter((s) => (value.segments ?? []).includes(s.id) && segmentHosts(s).dynamic);
 }
 
 // metricsUrls are the scrape URLs that answer for a saved listener: only node metrics' /metrics for now.

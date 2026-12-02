@@ -1100,3 +1100,9 @@ path.traffic-sent {
 .addon-cell {
   overflow-wrap: anywhere;
 }
+
+/* A scrape URL or an address list is one long word: wrap it anywhere rather than widen the page. */
+.metrics-url {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

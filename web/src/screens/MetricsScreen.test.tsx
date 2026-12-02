@@ -2,7 +2,9 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { ApiClient, ApiError } from '../api';
-import { checkMetrics, metricsDraftOf, metricsErrors, metricsPayload, metricsUrls } from '../metricsEdit';
+import {
+  checkMetrics, metricsDraftOf, metricsErrors, metricsPayload, metricsUrls, runtimeSegments, segmentHosts, storedSecret,
+} from '../metricsEdit';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render } from '../test/render';
@@ -70,17 +72,56 @@ describe('metricsEdit', () => {
 
   it('checks listen places, the port, and each method before saving', () => {
     const fresh = metricsDraftOf(null);
-    expect(fresh.port).toBe('9100');
-    expect([...checkMetrics(fresh).keys()].sort()).toEqual(['segments', 'token']);
-    expect(checkMetrics({ ...fresh, enabled: false, token: 'x' }).size).toBe(0);
-    const ok = { ...fresh, segments: ['seg_lan'], token: 'x' };
+    expect(fresh).toMatchObject({ port: '9100', method: 'basic', segments: [] });
+    expect(metricsDraftOf(null, 'seg_lan').segments).toEqual(['seg_lan']);
+    expect([...checkMetrics(fresh).keys()].sort()).toEqual(['password', 'segments', 'username']);
+    const ok = { ...fresh, segments: ['seg_lan'], username: 'prom', password: 'pw' };
     expect(checkMetrics(ok).size).toBe(0);
+    expect(checkMetrics({ ...ok, enabled: false, segments: [] }).size).toBe(0);
     for (const port of ['0', '65536', 'x', '']) expect(checkMetrics({ ...ok, port }).has('port')).toBe(true);
+    // node_exporter's port matters only to a listener that runs.
     expect(checkMetrics({ ...ok, port: '9199' }).get('port')).toMatch(/9199/);
-    expect([...checkMetrics({ ...ok, method: 'basic', username: 'a:b' }).keys()].sort()).toEqual(['password', 'username']);
+    expect(checkMetrics({ ...ok, enabled: false, port: '9199' }).size).toBe(0);
+    expect([...checkMetrics({ ...ok, username: 'a:b', password: '' }).keys()].sort()).toEqual(['password', 'username']);
+    expect(checkMetrics({ ...ok, method: 'bearer' }).has('token')).toBe(true);
     // A stored secret satisfies its method; another method's does not.
-    expect(checkMetrics({ ...ok, token: '' }, stored).size).toBe(0);
-    expect(checkMetrics({ ...ok, method: 'basic', username: 'prom' }, stored).has('password')).toBe(true);
+    expect(checkMetrics({ ...ok, method: 'bearer' }, stored).size).toBe(0);
+    expect(checkMetrics({ ...ok, password: '' }, stored).has('password')).toBe(true);
+  });
+
+  it('keeps a stored basic password when its field is left blank', () => {
+    const basic: MetricsService = { ...stored, auth: { method: 'basic', username: 'prom', password: { secret: 'metrics_password_abc', isSet: true, version: '2' } } };
+    const draft = metricsDraftOf(basic);
+    expect(storedSecret(basic, 'basic')).toBe('set');
+    expect(checkMetrics(draft, basic).size).toBe(0);
+    expect(metricsPayload(draft, basic).auth).toEqual({ method: 'basic', username: 'prom', password: {} });
+  });
+
+  it('asks for an unresolved secret again only while the listener is enabled', () => {
+    const lost: MetricsService = { ...stored, auth: { method: 'bearer', token: { secret: 'metrics_token_abc', isSet: false, version: '4', unresolved: true } } };
+    expect(storedSecret(lost, 'bearer')).toBe('unresolved');
+    expect(checkMetrics(metricsDraftOf(lost), lost).get('token')).toBe('Enter a token or generate one.');
+    expect(checkMetrics({ ...metricsDraftOf(lost), enabled: false }, lost).size).toBe(0);
+    expect(storedSecret({ ...lost, auth: { method: 'bearer', token: { secret: 'metrics_token_abc', isSet: false, version: '4' } } }, 'bearer')).toBe('unresolved');
+  });
+
+  it('fails closed to basic on a missing or unknown method', () => {
+    for (const auth of [undefined, { method: 'digest' }]) {
+      const odd = { ...stored, auth } as unknown as MetricsService;
+      const draft = metricsDraftOf(odd);
+      expect(draft.method).toBe('basic');
+      expect([...checkMetrics(draft, odd).keys()].sort()).toEqual(['password', 'username']);
+    }
+  });
+
+  it('reads static addresses per family and flags the ones taken at run time', () => {
+    const seg = (ipv4: Segment['addressing']['ipv4'], ipv6: Segment['addressing']['ipv6']): Segment => ({ ...lan, addressing: { ipv4, ipv6 } });
+    expect(segmentHosts(lan)).toEqual({ addresses: ['192.168.10.1/24', 'fd00::1/64'], dynamic: false });
+    expect(segmentHosts(seg({ mode: 'none' }, { mode: 'none' }))).toEqual({ addresses: [], dynamic: false });
+    expect(segmentHosts(seg({ mode: 'static', addresses: ['10.0.0.1/24'] }, { mode: 'slaac' }))).toEqual({ addresses: ['10.0.0.1/24'], dynamic: true });
+    // Addresses under a dynamic mode are leftovers, not where the listener answers.
+    expect(segmentHosts(seg({ mode: 'dhcp', addresses: ['10.0.0.1/24'] }, { mode: 'dhcp6' }))).toEqual({ addresses: [], dynamic: true });
+    expect(segmentHosts(seg({ mode: 'static', addresses: [] }, { mode: 'static', addresses: ['fe80::1/64', 'FEBF::1/64', 'fec0::1/64'] })).addresses).toEqual(['fec0::1/64']);
   });
 
   it('builds scrape URLs from static addresses and virtual addresses', () => {
@@ -90,6 +131,22 @@ describe('metricsEdit', () => {
     expect(metricsUrls({ ...stored, certificate: 'crt_1', port: 9443 }, snapshot.value.segments, vips)[0]).toBe('https://192.168.10.1:9443/metrics');
     expect(metricsUrls({ ...stored, nodeExporter: false }, snapshot.value.segments, vips)).toEqual([]);
     expect(metricsUrls({ ...stored, enabled: false }, snapshot.value.segments, vips)).toEqual([]);
+  });
+
+  it('skips run-time, link-local, non-single and duplicate addresses in URLs', () => {
+    const dhcp: Segment = { ...wan, id: 'seg_dhcp', addressing: { ipv4: { mode: 'dhcp', addresses: ['10.9.0.2/24'] }, ipv6: { mode: 'none' } } };
+    const mixed: Segment = {
+      ...lan, id: 'seg_mixed', name: 'mixed',
+      addressing: { ipv4: { mode: 'static', addresses: ['10.1.0.1/24', '192.168.10.1/24'] }, ipv6: { mode: 'slaac', addresses: ['fe80::1/64'] } },
+    };
+    const linkLocal: Segment = { ...lan, id: 'seg_ll', addressing: { ipv4: { mode: 'none' }, ipv6: { mode: 'static', addresses: ['fe80::1/64'] } } };
+    const wide: VirtualAddress = { id: 'vip_net', name: 'net', address: '192.168.10.0/28', segment: 'seg_lan' };
+    const all = [lan, dhcp, mixed, linkLocal];
+    const value = { ...stored, segments: ['seg_lan', 'seg_dhcp', 'seg_mixed', 'seg_ll', 'seg_gone'], virtualAddresses: ['vip_mon', 'vip_net', 'vip_arp', 'vip_gone'] };
+    expect(metricsUrls(value, all, [...vips, wide])).toEqual([
+      'http://192.168.10.1:9100/metrics', 'http://[fd00::1]:9100/metrics', 'http://10.1.0.1:9100/metrics', 'http://192.168.10.5:9100/metrics',
+    ]);
+    expect(runtimeSegments(value, all).map((s) => s.id)).toEqual(['seg_dhcp', 'seg_mixed']);
   });
 
   it('maps engine paths onto fields', () => {
@@ -108,24 +165,28 @@ describe('metricsEdit', () => {
 
   it('reads an odd view without crashing', () => {
     const odd = { enabled: true, port: 0 } as unknown as MetricsService;
-    expect(metricsDraftOf(odd)).toMatchObject({ segments: [], virtualAddresses: [], method: 'none', port: '' });
+    expect(metricsDraftOf(odd)).toMatchObject({ segments: [], virtualAddresses: [], method: 'basic', port: '' });
     expect(metricsUrls(odd, [], [])).toEqual([]);
   });
 });
 
+const notFound = () => jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'Not set.', details: [] } });
+
 describe('MetricsScreen', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('sets the listener up with a generated token and saves it with If-Match metrics.0', async () => {
+  it('sets the listener up on the management segment, saves it with If-Match metrics.0, and shows it after the reload', async () => {
     let putBody: unknown;
     let putHeaders: HeadersInit | undefined;
+    let current: object | null = null;
     fetchRoutes({
       '/api/v1/config': snapshot,
-      '/api/v1/config/metrics': jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'Not set.', details: [] } }),
+      '/api/v1/config/metrics': () => (current ? jsonResponse(200, current) : notFound()),
       'PUT /api/v1/config/metrics': (init) => {
         putHeaders = init?.headers;
         putBody = JSON.parse(String(init?.body));
-        return jsonResponse(200, { state: 'saved', savedVersion: '9', version: '1', value: stored });
+        current = { state: 'saved', savedVersion: '9', version: '1', value: stored };
+        return jsonResponse(200, current);
       },
     });
     vi.spyOn(globalThis.crypto, 'getRandomValues').mockImplementation((a) => {
@@ -137,17 +198,26 @@ describe('MetricsScreen', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Set up metrics export' }));
     expect(screen.getByLabelText('Port')).toHaveValue('9100');
+    expect(screen.getByRole('checkbox', { name: 'lan (lan)' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Basic' })).toBeChecked();
+    expect(screen.getByText('Credentials travel in cleartext')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Manage virtual IPs' })).toHaveAttribute('href', '/network/virtual-ips');
+    expect(screen.getByRole('link', { name: 'System ▸ Certificates' })).toHaveAttribute('href', '/system/certificates');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'lan (lan)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Choose at least one segment or virtual address to listen on.')).toBeInTheDocument();
-    expect(screen.getByText('Enter a token or generate one.')).toBeInTheDocument();
+    expect(screen.getByText('Enter a password.')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'lan (lan)' }));
     // A proxy ARP address cannot listen: it is not offered.
     expect(screen.queryByText('proxied')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'monitor' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'monitor (192.168.10.5/32)' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Bearer token' }));
     fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
     expect(screen.getByLabelText('Token')).toHaveValue('ab'.repeat(32));
-    expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument();
+    expect(screen.getByText("Copy it into the scraper's configuration before saving: it is not shown again.")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy token' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
@@ -156,14 +226,19 @@ describe('MetricsScreen', () => {
       enabled: true, nodeExporter: true, segments: ['seg_lan'], virtualAddresses: ['vip_mon'], port: 9100,
       auth: { method: 'bearer', token: { secret: 'metrics_token_abababababab', set: 'ab'.repeat(32), expectedVersion: '0' } },
     });
+    expect(await screen.findByText('http://192.168.10.1:9100/metrics')).toBeInTheDocument();
+    expect(screen.getByText('Enabled')).toBeInTheDocument();
+    expect(screen.getByLabelText('Token')).toHaveValue('');
   });
 
-  it('shows a stored token as set, keeps it, lists scrape URLs, and maps refused fields', async () => {
+  it('keeps a stored token, saves with the stored version, lists scrape URLs, and maps refused fields', async () => {
     let putBody: { auth?: unknown } = {};
+    let putHeaders: HeadersInit | undefined;
     fetchRoutes({
       '/api/v1/config': snapshot,
       '/api/v1/config/metrics': { state: 'saved', savedVersion: '8', version: '3', value: stored },
       'PUT /api/v1/config/metrics': (init) => {
+        putHeaders = init?.headers;
         putBody = JSON.parse(String(init?.body));
         return jsonResponse(422, {
           error: { code: 'VALIDATION_FAILED', message: 'Validation failed.', details: [{ path: '/metrics/port', message: 'Port 9100 is taken by SSH.' }] },
@@ -172,22 +247,82 @@ describe('MetricsScreen', () => {
     });
     renderMetrics();
 
-    expect(await screen.findByText('Token set')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Token')).not.toBeInTheDocument();
+    expect(await screen.findByLabelText('Token')).toHaveValue('');
+    expect(screen.getByText('Leave blank to keep the stored one.')).toBeInTheDocument();
     expect(screen.getByText('http://192.168.10.1:9100/metrics')).toBeInTheDocument();
     expect(screen.getByText('http://[fd00::1]:9100/metrics')).toBeInTheDocument();
     expect(screen.getByText('http://192.168.10.5:9100/metrics')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy http://192.168.10.1:9100/metrics' })).toBeInTheDocument();
-    expect(screen.getByText('Also on the addresses wan take at run time.')).toBeInTheDocument();
+    expect(screen.getByText('The listener also answers on the addresses 1 segment takes at run time:')).toBeInTheDocument();
+    expect(screen.getByRole('listitem')).toHaveTextContent('wan');
     expect(screen.queryByText(/addons/)).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Port'), { target: { value: '9101' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Port 9100 is taken by SSH.')).toBeInTheDocument();
+    expect(new Headers(putHeaders).get('If-Match')).toBe('"metrics.3"');
     expect(putBody.auth).toEqual({ method: 'bearer', token: {} });
+  });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
-    expect(screen.getByLabelText('Token')).toHaveValue('');
+  it('warns when the saved listener changed or was deleted elsewhere', async () => {
+    let answer: () => Response = () => jsonResponse(200, { state: 'saved', savedVersion: '8', version: '3', value: stored });
+    fetchRoutes({ '/api/v1/config': snapshot, '/api/v1/config/metrics': () => answer() });
+    renderMetrics();
+
+    fireEvent.change(await screen.findByLabelText('Port'), { target: { value: '9101' } });
+    answer = () => jsonResponse(200, { state: 'saved', savedVersion: '9', version: '4', value: stored });
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText(/Saving will be refused: click Reset to load the current settings/)).toBeInTheDocument();
+
+    answer = notFound;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText(/deleted the listener .* click Cancel/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+  });
+
+  it('warns of an unresolved secret, saves it disabled and asks for it enabled', async () => {
+    const lost: MetricsService = { ...stored, auth: { method: 'bearer', token: { secret: 'metrics_token_abc', isSet: false, version: '4', unresolved: true } } };
+    let putBody: unknown;
+    fetchRoutes({
+      '/api/v1/config': snapshot,
+      '/api/v1/config/metrics': { state: 'saved', savedVersion: '8', version: '3', value: lost },
+      'PUT /api/v1/config/metrics': (init) => {
+        putBody = JSON.parse(String(init?.body));
+        return jsonResponse(200, { state: 'saved', savedVersion: '9', version: '4', value: { ...lost, enabled: false } });
+      },
+    });
+    renderMetrics();
+
+    expect(await screen.findByText('Stored secret cannot be resolved')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Port'), { target: { value: '9101' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Enter a token or generate one.')).toBeInTheDocument();
+    expect(putBody).toBeUndefined();
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Enable' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(putBody).toMatchObject({ enabled: false, auth: { method: 'bearer', token: {} } }));
+  });
+
+  it('lists deleted ids as missing so they can be unticked', async () => {
+    const certs = { cas: [], certificates: [{ id: 'crt_lost', name: 'old', subject: 'CN=old', serial: '1', fingerprintSha256: '', notBefore: '', notAfter: '', certPem: '', keyAlgorithm: 'ecdsa-p256', keyRef: { secret: 'k', isSet: false, version: '1', unresolved: true } }] };
+    fetchRoutes({
+      '/api/v1/config': { ...snapshot, value: { ...snapshot.value, pki: certs } },
+      '/api/v1/config/metrics': {
+        state: 'saved', savedVersion: '8', version: '3',
+        value: { ...stored, segments: ['seg_lan', 'seg_gone'], virtualAddresses: ['vip_gone'], certificate: 'crt_lost' },
+      },
+    });
+    renderMetrics();
+
+    const gone = await screen.findByRole('checkbox', { name: 'seg_gone (missing)' });
+    expect(gone).toBeChecked();
+    fireEvent.click(gone);
+    // Unticked, it stays listed so it can be ticked back.
+    expect(screen.getByRole('checkbox', { name: 'seg_gone (missing)' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'vip_gone (missing)' })).toBeChecked();
+    expect(screen.getByText('Certificate key cannot be resolved')).toBeInTheDocument();
+    expect(screen.queryByText('Credentials travel in cleartext')).not.toBeInTheDocument();
   });
 
   it('asks for basic credentials and warns under None', async () => {
@@ -199,7 +334,7 @@ describe('MetricsScreen', () => {
 
     expect(await screen.findByText('A management segment is required')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: 'Basic' }));
-    expect(screen.getByLabelText('Username')).toBeInTheDocument();
+    expect(screen.getByLabelText('Username')).toHaveAttribute('maxlength', '64');
     expect(screen.getByLabelText('Password')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'a:b' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -208,6 +343,7 @@ describe('MetricsScreen', () => {
 
     fireEvent.click(screen.getByRole('radio', { name: 'None' }));
     expect(screen.getByText('Anyone who can reach the port reads every metric.')).toBeInTheDocument();
+    expect(screen.queryByText('Credentials travel in cleartext')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Username')).not.toBeInTheDocument();
   });
 
@@ -220,6 +356,8 @@ describe('MetricsScreen', () => {
 
     expect(await screen.findByRole('switch', { name: 'Enable' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
-    expect(screen.getByText('Anyone who can reach the port reads every metric.')).toBeInTheDocument();
+    // No method is read as Basic, never as None.
+    expect(screen.getByRole('radio', { name: 'Basic' })).toBeChecked();
+    expect(screen.getByText('No segment or virtual address has a fixed address: no URL can be listed.')).toBeInTheDocument();
   });
 });
