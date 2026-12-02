@@ -246,13 +246,11 @@ func (h *backupHandler) create(w http.ResponseWriter, r *http.Request) {
 		observed = value
 		return h.security.withAuthorizationLock(r.Context(), func() error {
 			if sensitive {
-				if verifyErr := verifyExportPassword(r.Context(), h.identities.VerifyPassword, actor, password); verifyErr != nil {
-					return verifyErr
+				if err := verifyExportPassword(r.Context(), h.identities.VerifyPassword, actor, password); err != nil {
+					return err
 				}
-			}
-			if sensitive {
-				if _, beginErr := h.security.audits.Begin(r.Context(), exportIntent); beginErr != nil {
-					return beginErr
+				if _, err := h.security.audits.Begin(r.Context(), exportIntent); err != nil {
+					return err
 				}
 				auditStarted = true
 			}
