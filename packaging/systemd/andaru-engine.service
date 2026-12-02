@@ -26,6 +26,8 @@ CapabilityBoundingSet=
 # and the add-on event bus socket in /run/andaru-addons/bus-socket.
 SupplementaryGroups=andaru-web andaru-services
 ReadWritePaths=-/run/andaru-web -/run/andaru-services -/run/andaru-addons/bus-socket
+# The settings repository's local repository and restore inbox, from tmpfiles.d.
+ReadWritePaths=-/var/lib/andaru-sync
 AmbientCapabilities=
 ProtectSystem=strict
 ProtectHome=yes
