@@ -488,7 +488,7 @@ describe('MetricsScreen', () => {
     });
     renderMetrics();
 
-    expect(await screen.findByText('Block: the listener answers on its first address only, so no URL is listed.')).toBeInTheDocument();
+    expect(await screen.findByText('Block: the listener listens on single addresses only; untick it to enable the listener.')).toBeInTheDocument();
     expect(screen.getByText('192.168.10.0/28')).toHaveClass('metrics-url');
     // Unticked, a saved address that the picker would not offer stays listed, so it can be ticked again.
     const net = screen.getByRole('checkbox', { name: 'net (192.168.10.0/28)' });
