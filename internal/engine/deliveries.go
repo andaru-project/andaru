@@ -45,13 +45,14 @@ func (f *secretsFile) write(ctx context.Context) error {
 		return err
 	}
 	tmp := f.path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o640); err != nil {
-		return fmt.Errorf("write the notification secrets: %w", err)
+	err = os.WriteFile(tmp, raw, 0o640)
+	if err == nil {
+		err = os.Chmod(tmp, 0o640) // the umask may have taken the group's read
 	}
-	if err := os.Chmod(tmp, 0o640); err != nil { // the umask may have taken the group's read
-		return fmt.Errorf("write the notification secrets: %w", err)
+	if err == nil {
+		err = os.Rename(tmp, f.path)
 	}
-	if err := os.Rename(tmp, f.path); err != nil {
+	if err != nil {
 		return fmt.Errorf("write the notification secrets: %w", err)
 	}
 	return nil
@@ -64,13 +65,15 @@ func deliverNotifications(events *bus.Bus, channels channelReader, secrets *secr
 	return func(e bus.Event, r notify.Raise, payload []byte) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
+		// The values a job names are in the file before the job is published. It is written before the channels are
+		// read, so a save between the two rewrites it with what they name. Jobs are published even when it fails:
+		// andaru-outbound retries a job whose secrets it does not find, and a channel without secrets needs none.
+		if err := secrets.write(ctx); err != nil {
+			log.Error("notification deliveries wait for their secrets", "error", err)
+		}
 		list, err := channels(ctx)
 		if err != nil {
 			return fmt.Errorf("read the notification channels: %w", err)
-		}
-		// The values a job names are in the file before the job is published.
-		if err := secrets.write(ctx); err != nil {
-			return err
 		}
 		var failed error
 		for _, c := range list {
