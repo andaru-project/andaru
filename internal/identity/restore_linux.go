@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"slices"
@@ -248,7 +249,7 @@ func validateCredentialsBackup(document credentialsBackupDocument) error {
 	last, perAccount := "", make(map[string]int)
 	catalog := authz.Catalog()
 	for _, token := range document.Tokens {
-		key := token.AccountID + "\x00" + base64.RawURLEncoding.EncodeToString(token.Selector)
+		key := token.AccountID + "\x00" + hex.EncodeToString(token.Selector) // hex keeps byte order, as the export sorts selectors
 		canonical, err := canonicalCapabilities(token.Scopes)
 		if key <= last || len(token.Selector) != tokenSelectorBytes || len(token.SecretHash) != sha256.Size || token.Scopes == nil || !utf8.ValidString(token.Name) || len(token.Name) < 1 || len(token.Name) > 128 || strings.IndexByte(token.Name, 0) >= 0 || err != nil || !slices.Equal(canonical, token.Scopes) || token.CreatedAt < 0 || invalidOptionalTime(token.ExpiresAt) || invalidOptionalTime(token.RevokedAt) || invalidOptionalTime(token.LastUsedAt) {
 			return ErrInvalid

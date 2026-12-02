@@ -5,8 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
 )
@@ -160,5 +163,63 @@ func TestIdentityBackupDocumentsRejectUnknownFields(t *testing.T) {
 func TestRestoredTokenScopeRemainsBounded(t *testing.T) {
 	if !slices.Contains(authz.Catalog(), authz.StatusRead) {
 		t.Fatal("test capability missing")
+	}
+}
+
+// TestRestoresTokenWithoutExpiry: a token that never expires, was never revoked and was never used has no such
+// times; its backup must still restore.
+func TestRestoresTokenWithoutExpiry(t *testing.T) {
+	ctx := context.Background()
+	source, _ := openTestStore(t)
+	admin, _, err := source.BootstrapAdmin(ctx, "sourceadmin", "Source administrator", []byte("source-admin-password-2026"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := []authz.Capability{authz.ConfigurationRead}
+	expiry := time.Now().Add(time.Hour).Truncate(time.Second)
+	// Several tokens on one account: their selectors are random, so the export's order is checked too.
+	for i := range 8 {
+		issue := TokenIssue{AccountID: admin.ID, Name: fmt.Sprintf("ci-%d", i), Scope: read, NoExpiry: true}
+		if i%2 == 1 {
+			issue.ExpiresAt, issue.NoExpiry = &expiry, false
+		}
+		if _, err = source.IssueToken(ctx, authz.Actor{Kind: authz.ActorSystem, ID: "root"}, read, read, issue); err != nil {
+			t.Fatal(err)
+		}
+	}
+	documents, err := source.ExportBackup(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The archive (internal/backup) refuses null as the restore does.
+	if bytes.Contains(documents.UserCredentials, []byte("null")) {
+		t.Fatalf("credentials hold null: %s", documents.UserCredentials)
+	}
+	destination, _ := openTestStore(t)
+	_, revision, err := destination.BootstrapAdmin(ctx, "destinationadmin", "Destination administrator", []byte("destination-admin-password-2026"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := destination.PrepareRestore(ctx, revision, RestoreDocuments{Users: documents.Users, UserCredentials: documents.UserCredentials}, nil)
+	if err != nil {
+		t.Fatalf("restore of a token without expiry: %v", err)
+	}
+	_, err = prepared.Publish(ctx)
+	if closeErr := prepared.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, err := destination.ExportBackup(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want, got credentialsBackupDocument
+	if json.Unmarshal(documents.UserCredentials, &want) != nil || json.Unmarshal(restored.UserCredentials, &got) != nil {
+		t.Fatal("credentials unreadable")
+	}
+	if !reflect.DeepEqual(want.Tokens, got.Tokens) {
+		t.Fatalf("tokens changed in the round trip:\n%+v\n%+v", want.Tokens, got.Tokens)
 	}
 }

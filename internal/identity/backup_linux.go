@@ -33,12 +33,12 @@ type RecoveryAdministrator struct {
 }
 
 type RestorePreview struct {
-	ExpectedIdentityRevision int64
-	UserChanges              RestoreCounts
-	CredentialChanges        RestoreCounts
-	MissingRoleIDs           []string
+	ExpectedIdentityRevision  int64
+	UserChanges               RestoreCounts
+	CredentialChanges         RestoreCounts
+	MissingRoleIDs            []string
 	RequiresRootAdministrator bool
-	RecoveryAdministrators   []RecoveryAdministrator
+	RecoveryAdministrators    []RecoveryAdministrator
 }
 
 type RestoreResult struct {
@@ -46,10 +46,10 @@ type RestoreResult struct {
 }
 
 type RootAdministrator struct {
-	AccountID  string
-	Login      string
+	AccountID   string
+	Login       string
 	DisplayName string
-	Password   []byte
+	Password    []byte
 }
 
 type BackupStore interface {
@@ -82,14 +82,14 @@ type usersBackupDocument struct {
 }
 
 type backupPassword struct {
-	AccountID       string `json:"accountId"`
-	Salt            []byte `json:"salt"`
-	Hash            []byte `json:"hash"`
+	AccountID        string `json:"accountId"`
+	Salt             []byte `json:"salt"`
+	Hash             []byte `json:"hash"`
 	AlgorithmVersion int    `json:"algorithmVersion"`
-	MemoryKiB       int     `json:"memoryKiB"`
-	TimeCost        int     `json:"timeCost"`
-	Parallelism     int     `json:"parallelism"`
-	UpdatedAt       int64   `json:"updatedAt"`
+	MemoryKiB        int    `json:"memoryKiB"`
+	TimeCost         int    `json:"timeCost"`
+	Parallelism      int    `json:"parallelism"`
+	UpdatedAt        int64  `json:"updatedAt"`
 }
 
 type backupToken struct {
@@ -99,9 +99,9 @@ type backupToken struct {
 	Name                   string             `json:"name"`
 	Scopes                 []authz.Capability `json:"scopes"`
 	CreatedAt              int64              `json:"createdAt"`
-	ExpiresAt              *int64             `json:"expiresAt"`
-	RevokedAt              *int64             `json:"revokedAt"`
-	LastUsedAt             *int64             `json:"lastUsedAt"`
+	ExpiresAt              *int64             `json:"expiresAt,omitempty"`
+	RevokedAt              *int64             `json:"revokedAt,omitempty"`
+	LastUsedAt             *int64             `json:"lastUsedAt,omitempty"`
 	RevokeOnPasswordChange bool               `json:"revokeOnPasswordChange"`
 }
 
@@ -263,7 +263,6 @@ func nullableInt(value sql.NullInt64) *int64 {
 	result := value.Int64
 	return &result
 }
-
 
 func missingRoles(document usersBackupDocument, known []string) []string {
 	missing := make(map[string]bool)
