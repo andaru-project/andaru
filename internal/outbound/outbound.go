@@ -127,7 +127,7 @@ func (s *Service) Run(ctx context.Context) error {
 		return fmt.Errorf("read the jobs waiting for a retry: %w", err)
 	}
 	if s.syncBackoff == nil {
-		s.syncBackoff = func(n int) time.Duration { return min(5*time.Second<<min(n, 8), 15*time.Minute) }
+		s.syncBackoff = syncBackoff
 	}
 	if s.syncq, err = openSyncQueue(s.CacheDir, cmp.Or(s.syncLease, 30*time.Minute)); err != nil {
 		return fmt.Errorf("make the settings repository's cache: %w", err)

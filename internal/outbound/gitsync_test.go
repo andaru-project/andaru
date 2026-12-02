@@ -558,3 +558,55 @@ func TestSyncRefusedResultDropsThePush(t *testing.T) {
 		t.Fatalf("pushed %d times", n)
 	}
 }
+
+func TestSyncBackoff(t *testing.T) {
+	for n, want := range map[int]time.Duration{0: 5 * time.Second, 1: 10 * time.Second, 7: 640 * time.Second,
+		8: 15 * time.Minute, 100: 15 * time.Minute} {
+		if got := syncBackoff(n); got != want {
+			t.Errorf("syncBackoff(%d) = %v, want %v", n, got, want)
+		}
+	}
+}
+
+// Credentials a crash left in the cache go at the start.
+func TestSyncStartSweepsCredentials(t *testing.T) {
+	b := newSyncBench(t)
+	stale := filepath.Join(b.cache, "sync", "ssh-123", "deploy")
+	if err := os.MkdirAll(filepath.Dir(stale), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stale, []byte("key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.start()
+	if _, err := os.Stat(filepath.Dir(stale)); !os.IsNotExist(err) {
+		t.Fatalf("left: %v", err)
+	}
+}
+
+func TestSyncValidPush(t *testing.T) {
+	good := gitsync.Push{ID: "a", Commit: strings.Repeat("0f", 20), Remote: gitsync.Remote{Repository: "git@git.example:a.git"}}
+	if err := validSyncPush(good); err != nil {
+		t.Fatal(err)
+	}
+	sha256 := good
+	sha256.Commit = strings.Repeat("0f", 32)
+	if err := validSyncPush(sha256); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*gitsync.Push){
+		"no ID":          func(p *gitsync.Push) { p.ID = "" },
+		"short commit":   func(p *gitsync.Push) { p.Commit = p.Commit[:12] },
+		"named commit":   func(p *gitsync.Push) { p.Commit = "main" },
+		"upper case":     func(p *gitsync.Push) { p.Commit = strings.ToUpper(p.Commit) },
+		"option":         func(p *gitsync.Push) { p.Repository = "--upload-pack=x" },
+		"not SSH":        func(p *gitsync.Push) { p.Repository = "https://git.example/a.git" },
+		"option as host": func(p *gitsync.Push) { p.Repository = "ssh://-oProxyCommand=x/a" },
+	} {
+		p := good
+		change(&p)
+		if validSyncPush(p) == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

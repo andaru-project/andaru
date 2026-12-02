@@ -79,6 +79,9 @@ func openSyncQueue(cache string, lease time.Duration) (*syncQueue, error) {
 	return q, nil
 }
 
+// syncBackoff is the wait before a push's nth retry: doubling from 5 s up to 15 minutes.
+func syncBackoff(n int) time.Duration { return min(5*time.Second<<min(n, 8), 15*time.Minute) }
+
 func same(a, b gitsync.Push) bool { return a.ID == b.ID && a.Commit == b.Commit }
 
 // offer takes job, or renews the lease of the push held when it is the same.
