@@ -441,28 +441,38 @@ func hasStaleAddonBusTokens(root string) bool {
 // lists add-ons that are not installed too.
 func liveAddons(ctx context.Context, stateDir string, catalog catalogAt) func(slug string) (*addon.Manifest, error) {
 	return func(slug string) (*addon.Manifest, error) {
-		dir := generation.Dir(stateDir)
-		p, err := generation.ReadPointers(dir)
-		if err != nil || p.Live == nil {
-			return nil, err
-		}
-		g, err := generation.Read(dir, *p.Live)
-		if err != nil || g.SavedVersion == "" {
-			return nil, err
-		}
-		if !slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { s, ok := generation.AddonUnit(f.Path); return ok && s == slug }) {
-			return nil, nil
-		}
-		c, err := catalog(ctx, config.Version(g.SavedVersion))
-		if fault := (*config.Fault)(nil); errors.As(err, &fault) && (fault.Code == "NOT_FOUND" || fault.Code == "INVALID_REQUEST") {
-			return nil, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		if m, ok := c.BySlug(slug); ok && !c.PinUnavailable(m.ID) {
-			return m, nil
-		}
-		return nil, nil
+		manifests, _, err := liveManifests(ctx, stateDir, catalog)
+		return manifests[slug], err
 	}
+}
+
+// liveManifests are the manifests of the add-ons the live generation runs, by slug, as its saved version pinned them,
+// and that version. A version the store no longer reads runs none.
+func liveManifests(ctx context.Context, stateDir string, catalog catalogAt) (map[string]*addon.Manifest, config.Version, error) {
+	dir := generation.Dir(stateDir)
+	p, err := generation.ReadPointers(dir)
+	if err != nil || p.Live == nil {
+		return nil, "", err
+	}
+	g, err := generation.Read(dir, *p.Live)
+	if err != nil || g.SavedVersion == "" {
+		return nil, "", err
+	}
+	version := config.Version(g.SavedVersion)
+	c, err := catalog(ctx, version)
+	if fault := (*config.Fault)(nil); errors.As(err, &fault) && (fault.Code == "NOT_FOUND" || fault.Code == "INVALID_REQUEST") {
+		return nil, version, nil
+	}
+	if err != nil {
+		return nil, version, err
+	}
+	out := map[string]*addon.Manifest{}
+	for _, f := range g.Files {
+		if slug, ok := generation.AddonUnit(f.Path); ok {
+			if m, found := c.BySlug(slug); found && !c.PinUnavailable(m.ID) {
+				out[slug] = m
+			}
+		}
+	}
+	return out, version, nil
 }

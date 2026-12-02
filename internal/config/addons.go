@@ -68,6 +68,19 @@ func (s *Store) AddonBusGrantsAt(ctx context.Context, version Version) (result [
 	return
 }
 
+// AddonSettingsAt returns the settings of add-on id at a saved version, and whether that version configures it.
+func (s *Store) AddonSettingsAt(ctx context.Context, version Version, id string) (settings map[string]any, found bool, err error) {
+	err = s.read(ctx, version, nil, func(state savedState, _ VersionInfo) error {
+		for _, a := range state.Config.Addons {
+			if a.ID == id {
+				settings, found = maps.Clone(a.Settings), true
+			}
+		}
+		return nil
+	})
+	return
+}
+
 var (
 	zoneIDPattern     = regexp.MustCompile(`^zon_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 	secretNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)

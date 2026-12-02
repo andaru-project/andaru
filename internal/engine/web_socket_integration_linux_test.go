@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -304,4 +305,34 @@ func TestWebSocketReplacesOnlyADeadLeftover(t *testing.T) {
 		}
 		refused(t, path, "root-owned 0600 regular file")
 	})
+}
+
+// The metrics listener's socket answers its user alone.
+func TestMetricsSocketChecksPeer(t *testing.T) {
+	requireRoot(t)
+	for _, c := range []struct {
+		uid    string
+		served bool
+	}{{"0", true}, {"65534", false}} {
+		path := filepath.Join(shortPrivateDir(t), "andaru-metrics", "engine.sock")
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() {
+			done <- serveMetricsUnix(ctx, path, &user.User{Uid: c.uid, Gid: "0"}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusNoContent)
+			}))
+		}()
+		waitForUnixSocket(t, path)
+		response, err := unixTestClient(path).Get("http://unix/addon-metrics")
+		if served := err == nil && response.StatusCode == http.StatusNoContent; served != c.served {
+			t.Errorf("uid %s: response=%v err=%v", c.uid, response, err)
+		}
+		if err == nil {
+			response.Body.Close()
+		}
+		cancel()
+		if err = <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
 }
