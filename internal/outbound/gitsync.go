@@ -138,8 +138,8 @@ func validSyncPush(job gitsync.Push) error {
 	return err
 }
 
-// sshHost is the host and port of an SSH repository: ssh://[user@]host[:port]/path or user@host:path, as the engine
-// accepts them. No part may read as an option.
+// sshHost is the host and port of an SSH repository: ssh://[user@]host[:port]/path or user@host:path, with an IPv6
+// host in brackets. No part may read as an option.
 func sshHost(repository string) (host, port string, err error) {
 	if strings.HasPrefix(repository, "-") {
 		return "", "", errors.New("not an SSH repository")
@@ -151,6 +151,12 @@ func sshHost(repository string) (host, port string, err error) {
 		}
 	} else if _, rest, ok := strings.Cut(repository, "@"); ok {
 		host, _, _ = strings.Cut(rest, ":")
+		if inner, after, ok := strings.Cut(strings.TrimPrefix(rest, "["), "]"); strings.HasPrefix(rest, "[") {
+			host = "" // an IPv6 address, in brackets
+			if ok && strings.HasPrefix(after, ":") {
+				host = inner
+			}
+		}
 		port = "22"
 	}
 	if host == "" || strings.HasPrefix(host, "-") || strings.ContainsAny(host, "/ ") {
