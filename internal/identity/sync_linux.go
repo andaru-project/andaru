@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
 )
@@ -50,46 +51,45 @@ func SyncDocuments(docs BackupDocuments) (RestoreDocuments, error) {
 }
 
 // FromSyncDocuments reads the repository's users documents, decrypted, back as a backup's for PrepareRestore, with
-// current, the receiving store's export with credentials: its identity revision, and its API tokens whose account
-// the imported users keep, since a restore deletes every token its documents leave out.
+// current, the receiving store's export with credentials. The two documents come as a pair. They take current's
+// identity revision, and its API tokens whose account the import keeps, since a restore deletes every token its
+// documents leave out; a token revoked on a password change goes when the import changes or drops that password.
 func FromSyncDocuments(docs RestoreDocuments, current BackupDocuments) (RestoreDocuments, error) {
+	var users syncUsersDocument
+	var credentials syncCredentialsDocument
+	if docs.Users == nil || docs.UserCredentials == nil || decodeBackupJSON(docs.Users, &users) != nil || decodeBackupJSON(docs.UserCredentials, &credentials) != nil {
+		return RestoreDocuments{}, ErrInvalid
+	}
+	var own credentialsBackupDocument
+	if err := json.Unmarshal(current.UserCredentials, &own); err != nil {
+		return RestoreDocuments{}, err
+	}
+	tokens := []backupToken{}
+	for _, token := range own.Tokens {
+		if !slices.ContainsFunc(users.Accounts, func(a backupAccount) bool { return a.ID == token.AccountID }) {
+			continue
+		}
+		if token.RevokeOnPasswordChange && !bytes.Equal(passwordHash(credentials.Passwords, token.AccountID), passwordHash(own.Passwords, token.AccountID)) {
+			continue
+		}
+		tokens = append(tokens, token)
+	}
 	var out RestoreDocuments
-	var held usersBackupDocument
-	if err := json.Unmarshal(current.Users, &held); err != nil {
-		return out, err
+	var err error
+	if out.Users, err = json.Marshal(usersBackupDocument{users.SchemaVersion, current.IdentityRevision, users.Accounts, users.Tombstones}); err != nil {
+		return RestoreDocuments{}, err
 	}
-	if docs.Users != nil {
-		var users syncUsersDocument
-		if err := decodeBackupJSON(docs.Users, &users); err != nil {
-			return out, ErrInvalid
-		}
-		held.Accounts = users.Accounts
-		raw, err := json.Marshal(usersBackupDocument{users.SchemaVersion, current.IdentityRevision, users.Accounts, users.Tombstones})
-		if err != nil {
-			return out, err
-		}
-		out.Users = raw
-	}
-	if docs.UserCredentials != nil {
-		var credentials syncCredentialsDocument
-		if err := decodeBackupJSON(docs.UserCredentials, &credentials); err != nil {
-			return out, ErrInvalid
-		}
-		var own credentialsBackupDocument
-		if err := json.Unmarshal(current.UserCredentials, &own); err != nil {
-			return out, err
-		}
-		tokens := []backupToken{}
-		for _, token := range own.Tokens {
-			if slices.ContainsFunc(held.Accounts, func(a backupAccount) bool { return a.ID == token.AccountID }) {
-				tokens = append(tokens, token)
-			}
-		}
-		raw, err := json.Marshal(credentialsBackupDocument{credentials.SchemaVersion, current.IdentityRevision, credentials.Passwords, tokens})
-		if err != nil {
-			return out, err
-		}
-		out.UserCredentials = raw
+	if out.UserCredentials, err = json.Marshal(credentialsBackupDocument{credentials.SchemaVersion, current.IdentityRevision, credentials.Passwords, tokens}); err != nil {
+		return RestoreDocuments{}, err
 	}
 	return out, nil
+}
+
+// passwordHash is account's password hash in passwords; nil when it has none, which no hash equals.
+func passwordHash(passwords []backupPassword, account string) []byte {
+	i := slices.IndexFunc(passwords, func(p backupPassword) bool { return p.AccountID == account })
+	if i < 0 {
+		return nil
+	}
+	return passwords[i].Hash
 }

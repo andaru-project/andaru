@@ -229,6 +229,15 @@ func TestSyncJoinRefusesMisplacedContent(t *testing.T) {
 			}
 			return e
 		}(),
+		// users.json without user-credentials.json, with manifests that agree.
+		"users alone": func() SyncTree {
+			e := maps.Clone(tree)
+			e["shared/users.json"] = []byte(`{"schemaVersion":1,"accounts":[],"tombstones":[]}`)
+			if err := e.writeManifests(); err != nil {
+				t.Fatal(err)
+			}
+			return e
+		}(),
 		"schema versions": editDoc(t, tree, "nodes/fw1/manifest.json", func(d map[string]any) {
 			d["schemaVersions"].(map[string]any)["config.json"] = 5
 		}),
