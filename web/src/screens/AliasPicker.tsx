@@ -69,6 +69,9 @@ function Summary({ item }: { item: AliasSearchItem }) {
   return after === undefined ? before : <>{before}{data}{after}</>;
 }
 
+// summaryText is the summary as it reads, to tell whether there is any.
+const summaryText = (item: AliasSearchItem) => (item.summaryMessage ? engineText(item.summaryMessage) : item.summary).trim();
+
 function labelForValue(
   aliasType: keyof AliasKinds,
   id: string,
@@ -318,7 +321,7 @@ function useAliasSearch({
       return (
         <div>
           <Text size="sm" component="div"><Highlighted segments={item.highlights} /></Text>
-          {(item.summary || item.summaryMessage) && (
+          {summaryText(item) && (
             <Text size="xs" c="dimmed" component="div"><Summary item={item} /></Text>
           )}
         </div>

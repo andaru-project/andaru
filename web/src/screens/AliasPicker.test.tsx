@@ -130,6 +130,15 @@ describe('AliasPicker', () => {
             score: 100,
             highlights: [{ text: 'ws', match: true }, { text: '-big', match: false }],
           },
+          {
+            id: 'adr_wsnone',
+            name: 'ws-none',
+            kind: 'group',
+            summary: '',
+            summaryMessage: { message: '' },
+            score: 50,
+            highlights: [{ text: 'ws', match: true }, { text: '-none', match: false }],
+          },
         ],
       }),
     });
@@ -144,7 +153,7 @@ describe('AliasPicker', () => {
 
     const options = await waitFor(() => {
       const found = screen.getAllByRole('option', { hidden: true });
-      expect(found.length).toBe(5);
+      expect(found.length).toBe(6);
       return found;
     });
 
@@ -171,6 +180,9 @@ describe('AliasPicker', () => {
     // Text after the highlighted summary renders, and a message with no {summary} renders alone.
     expect(options[3].textContent).toContain('ICMP (any type)');
     expect(options[4].textContent).toContain('Group (4 aliases)');
+    // A message that reads empty mounts no empty summary line.
+    expect(options[5].textContent).toBe('ws-none');
+    expect(Array.from(options[5].querySelectorAll('div')).filter((el) => el.textContent === '')).toHaveLength(0);
     expect(options.map((o) => o.textContent).join(' ')).not.toContain('Fallback');
 
     // Picking an item not in initialOptions preserves its name in the selected pill.

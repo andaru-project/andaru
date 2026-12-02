@@ -421,6 +421,7 @@ export function AcmePanel({
                         const order = saved.value;
                         const st = orderStatusById.get(order.id);
                         const badge = orderStateBadge(st?.state);
+                        const lastError = st?.lastError ? engineText(st.lastError).trim() : '';
                         const linkedCert = order.certificateId ? certsById.get(order.certificateId) : undefined;
                         const account = accountsById.get(order.accountId);
                         const challengeSummary = order.challenge.type === 'http-01'
@@ -457,8 +458,8 @@ export function AcmePanel({
                             <Table.Td data-label={t('acme.column.status')}>
                               <Stack gap={2}>
                                 <Badge size="sm" color={badge.color} variant="light">{badge.label}</Badge>
-                                {st?.lastError && (
-                                  <Text size="xs" c="red" lineClamp={2} title={engineText(st.lastError)}>{engineText(st.lastError)}</Text>
+                                {lastError && (
+                                  <Text size="xs" c="red" lineClamp={2} title={lastError}>{lastError}</Text>
                                 )}
                                 {st?.nextRenewAt && (
                                   <Text size="xs" c="dimmed" className="tabular">
