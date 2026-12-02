@@ -621,7 +621,8 @@ func TestMessagesAreChecked(t *testing.T) {
 func TestClipMakesAnyMessageValid(t *testing.T) {
 	var none *msg.Error
 	deep := msg.New(missedDetail).With(map[string]any{"reason": msg.New(missedDetail).With(map[string]any{"reason": plain("why")}),
-		"list": []string{"a", "b"}, "none": none, "count": 2})
+		"list": []string{"a", "b"}, "none": none, "count": 2,
+		"decoded": map[string]any{"key": "notify.missed.detail", "params": map[string]any{"reason": map[string]any{"key": "common.detail", "params": map[string]any{"detail": "how"}}}}})
 	b, err := json.Marshal(Clip(deep))
 	if err != nil {
 		t.Fatal(err)
@@ -630,7 +631,8 @@ func TestClipMakesAnyMessageValid(t *testing.T) {
 	if err := json.Unmarshal(b, &got); err != nil || !message(&got, true) {
 		t.Fatalf("%s: %v", b, err)
 	}
-	if inner := got.Params["reason"].(map[string]any)["params"].(map[string]any); inner["reason"] != "why" || got.Params["list"] != "[a b]" || got.Params["none"] != "" {
+	if inner := got.Params["reason"].(map[string]any)["params"].(map[string]any); inner["reason"] != "why" || got.Params["list"] != "[a b]" || got.Params["none"] != "" ||
+		got.Params["decoded"].(map[string]any)["params"].(map[string]any)["reason"] != "how" {
 		t.Fatalf("%s", b)
 	}
 }

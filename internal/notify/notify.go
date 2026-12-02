@@ -389,6 +389,16 @@ func clip(m *msg.Error, nest bool) *msg.Error {
 	}
 	p := maps.Clone(m.Params)
 	for k, v := range p {
+		if j, ok := v.(map[string]any); ok { // a message, as JSON decodes it
+			key, _ := j["key"].(string)
+			params, _ := j["params"].(map[string]any)
+			if text, _ := j["message"].(string); key == "" {
+				v = text
+			} else {
+				v = &msg.Error{Key: msg.Key(key), Params: params}
+			}
+			p[k] = v
+		}
 		switch v := v.(type) {
 		case string:
 			if k == "detail" {
