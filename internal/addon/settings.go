@@ -63,15 +63,26 @@ const (
 // same in each row of an object-list, drops properties whose visibleWhen does not hold without validating them, and
 // once everything else checks out, checks each reference against the rows of its list.
 func ValidateSettings(m *Manifest, raw map[string]any, validZones, validCerts map[string]bool) (map[string]any, []FieldError) {
-	out, errs := validateObject(m.Properties, raw, "", validZones, validCerts)
+	return validateSettings(m, raw, validZones, validCerts, true)
+}
+
+// ValidateDisabledSettings validates the settings of a disabled add-on as ValidateSettings does, except that a required
+// setting may still be missing: an add-on is installed disabled, then configured, and enabled once it is complete.
+func ValidateDisabledSettings(m *Manifest, raw map[string]any, validZones, validCerts map[string]bool) (map[string]any, []FieldError) {
+	return validateSettings(m, raw, validZones, validCerts, false)
+}
+
+func validateSettings(m *Manifest, raw map[string]any, validZones, validCerts map[string]bool, complete bool) (map[string]any, []FieldError) {
+	out, errs := validateObject(m.Properties, raw, "", validZones, validCerts, complete)
 	if len(errs) == 0 {
 		errs = checkReferences(m.Properties, out, "", m.Properties, out)
 	}
 	return out, errs
 }
 
-// validateObject validates raw, the settings or one row of a list, against props; base is its JSON Pointer.
-func validateObject(props []Property, raw map[string]any, base string, validZones, validCerts map[string]bool) (map[string]any, []FieldError) {
+// validateObject validates raw, the settings or one row of a list, against props; base is its JSON Pointer. A required
+// property may be missing unless complete.
+func validateObject(props []Property, raw map[string]any, base string, validZones, validCerts map[string]bool, complete bool) (map[string]any, []FieldError) {
 	var errs []FieldError
 	for _, k := range slices.Sorted(maps.Keys(raw)) {
 		if !slices.ContainsFunc(props, func(p Property) bool { return p.Name == k }) {
@@ -94,14 +105,14 @@ func validateObject(props []Property, raw map[string]any, base string, validZone
 		} else if prop.Default != nil {
 			val = cloneDefault(prop.Default)
 		} else {
-			if prop.Required {
+			if prop.Required && complete {
 				errs = append(errs, fieldError(p, msg.New(settingsRequired)))
 			}
 			continue
 		}
 		var verrs []FieldError
 		if prop.Type == "object-list" {
-			val, verrs = validateRows(prop, val, p, validZones, validCerts)
+			val, verrs = validateRows(prop, val, p, validZones, validCerts, complete)
 		} else {
 			verrs = validateValue(prop, val, p, validZones, validCerts)
 		}
@@ -149,7 +160,7 @@ func conditionHolds(v any, in []string) bool {
 }
 
 // validateRows validates an object-list's rows and returns them with their defaults; keys must be unique.
-func validateRows(prop *Property, val any, p string, validZones, validCerts map[string]bool) ([]any, []FieldError) {
+func validateRows(prop *Property, val any, p string, validZones, validCerts map[string]bool, complete bool) ([]any, []FieldError) {
 	items, ok := val.([]any)
 	if !ok {
 		return nil, []FieldError{fieldError(p, msg.New(settingsExpectedObjectArray))}
@@ -170,7 +181,7 @@ func validateRows(prop *Property, val any, p string, validZones, validCerts map[
 			errs = append(errs, fieldError(ip, msg.New(settingsExpectedObject)))
 			continue
 		}
-		r, rerrs := validateObject(prop.Items, row, ip, validZones, validCerts)
+		r, rerrs := validateObject(prop.Items, row, ip, validZones, validCerts, complete)
 		errs = append(errs, rerrs...)
 		if k, ok := r[prop.Key].(string); ok {
 			if k == "" {

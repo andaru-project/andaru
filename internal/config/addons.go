@@ -335,7 +335,11 @@ func validateAddonsAgainstCatalog(cat *addon.Catalog, d *declaration, written ma
 				continue
 			}
 			// Validate settings and materialize defaults.
-			materialized, sErrs := addon.ValidateSettings(m, a.Settings, zones, certs)
+			validate := addon.ValidateSettings
+			if !a.Enabled {
+				validate = addon.ValidateDisabledSettings
+			}
+			materialized, sErrs := validate(m, a.Settings, zones, certs)
 			for _, fe := range sErrs {
 				keep(FieldError{Path: p + "/settings" + fe.Path, Message: fe.Message, Key: fe.Key, Params: fe.Params})
 			}

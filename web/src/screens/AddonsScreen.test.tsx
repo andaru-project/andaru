@@ -6,7 +6,7 @@ import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render, screen, within } from '../test/render';
 import type { EngineMessage } from '../i18n';
-import type { AddonListResponse } from '../types';
+import type { AddonDetailResponse, AddonListResponse } from '../types';
 import { AddonsScreen } from './AddonsScreen';
 
 const noopSessionLost = () => {};
@@ -69,20 +69,12 @@ const listFixture: AddonListResponse = {
   ],
 };
 
-it('stages image and navigates on Install, and confirms Uninstall with optimistic locking', async () => {
+it('confirms Uninstall with optimistic locking', async () => {
   const onSaved = vi.fn();
-  const stageCalls: string[] = [];
   const deleteHeaders: Array<string | null> = [];
 
   const fetchMock = fetchRoutes({
     '/api/v1/addons': listFixture,
-    'POST /api/v1/addons/tailscale/stage': (init) => {
-      stageCalls.push(new Headers(init?.headers).get('X-Andaru-CSRF') ?? '');
-      return new Response(JSON.stringify({ present: false, staging: true, digest: sampleDigest }), {
-        status: 202,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    },
     '/api/v1/config/addons/org.andaru.sample': {
       value: { id: 'org.andaru.sample', enabled: true },
       version: '7',
@@ -134,11 +126,144 @@ it('stages image and navigates on Install, and confirms Uninstall with optimisti
   expect(fetchMock.mock.calls.map(([input, init]) => `${init?.method ?? 'GET'} ${String(input)}`))
     .toContain('DELETE /api/v1/config/addons/org.andaru.sample?settings=keep');
   expect(onSaved).toHaveBeenCalledTimes(1);
+});
 
-  // Download and install navigates to /system/addons/tailscale.
-  await userEvent.click(screen.getByRole('button', { name: 'Download and install' }));
+const [tailscaleItem] = listFixture.items;
+const tailscaleDetail: AddonDetailResponse = {
+  ...tailscaleItem,
+  safeMode: { active: false, reasons: [] },
+  manifest: {
+    manifestVersion: 1,
+    id: tailscaleItem.id,
+    slug: 'tailscale',
+    name: 'Tailscale',
+    version: '1.0.0',
+    application: tailscaleItem.application,
+    systemAccess: { reasons: ['Creates the tailscale0 interface.'] },
+    properties: [{ name: 'authKey', type: 'secret-reference', title: 'Auth Key' }],
+    interfaces: [{ name: 'tailscale0', title: 'Tailnet' }],
+    ports: { fixed: [{ name: 'wireguard', protocol: 'udp', port: 41641 }] },
+    bus: {
+      publish: [{ topic: 'notification/addon.tailscale', title: 'Alerts' }],
+      subscribe: [{ topic: 'system/status', title: 'System Status' }],
+    },
+  },
+};
+
+function renderList(onSaved = () => {}, permissions = ['addons.read', 'addons.manage', 'configuration.read', 'configuration.write']) {
+  render(
+    <MemoryRouter initialEntries={['/system/addons']}>
+      <Routes>
+        <Route
+          path="/system/addons"
+          element={<AddonsScreen api={new ApiClient('csrf-tok')} session={session(permissions)} onSaved={onSaved} onSessionLost={noopSessionLost} />}
+        />
+        <Route path="/system/addons/:slug" element={<LocationDisplay />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+function tailscaleCard() {
+  return screen.getByRole('heading', { name: 'Tailscale' }).closest<HTMLElement>('.addon-card')!;
+}
+
+it('installs an add-on disabled from a dialog that says what it asks for, downloading it first', async () => {
+  const onSaved = vi.fn();
+  const calls: string[] = [];
+  fetchRoutes({
+    '/api/v1/addons': listFixture,
+    '/api/v1/addons/tailscale': tailscaleDetail,
+    'POST /api/v1/addons/tailscale/stage': () => {
+      calls.push('download');
+      return jsonResponse(202, { present: false, staging: true, digest: sampleDigest });
+    },
+    'POST /api/v1/config/addons': (init) => {
+      calls.push(`install ${String(init?.body)}`);
+      return jsonResponse(201, { value: { id: tailscaleItem.id, enabled: false }, version: '1' });
+    },
+  });
+  renderList(onSaved);
+
+  await screen.findByRole('heading', { name: 'Tailscale' });
+  await userEvent.click(within(tailscaleCard()).getByRole('button', { name: 'Install' }));
+  let dialog = await screen.findByRole('dialog', { name: 'Install Tailscale' });
+  expect(within(dialog).getByText(/Andaru downloads Tailscale 1\.80\.0 \(manifest 1\.0\.0\), checks it and installs it disabled/)).toBeInTheDocument();
+  expect(within(dialog).getByText('Creates the tailscale0 interface.')).toBeInTheDocument();
+  expect(within(dialog).getByText('Sends Alerts')).toBeInTheDocument();
+  expect(within(dialog).getByText('Receives System Status')).toBeInTheDocument();
+  expect(within(dialog).getByText('Tailnet')).toBeInTheDocument();
+  expect(within(dialog).getByText('wireguard: UDP 41641')).toBeInTheDocument();
+
+  // Cancel does nothing.
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(calls).toEqual([]);
+
+  await userEvent.click(within(tailscaleCard()).getByRole('button', { name: 'Install' }));
+  dialog = await screen.findByRole('dialog', { name: 'Install Tailscale' });
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Install' }));
   expect(await screen.findByTestId('location')).toHaveTextContent('/system/addons/tailscale');
-  expect(stageCalls).toEqual(['csrf-tok']);
+  expect(calls).toEqual(['download', 'install {"id":"org.andaru.tailscale","enabled":false}']);
+  expect(onSaved).toHaveBeenCalledTimes(1);
+});
+
+it('installs a downloaded add-on without downloading it again', async () => {
+  const staged = { ...tailscaleItem.staged, present: true };
+  const fetchMock = fetchRoutes({
+    '/api/v1/addons': { ...listFixture, items: [{ ...tailscaleItem, staged }] },
+    '/api/v1/addons/tailscale': { ...tailscaleDetail, staged },
+    'POST /api/v1/config/addons': jsonResponse(201, { value: { id: tailscaleItem.id, enabled: false }, version: '1' }),
+  });
+  renderList();
+  await screen.findByRole('heading', { name: 'Tailscale' });
+  await userEvent.click(within(tailscaleCard()).getByRole('button', { name: 'Install' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Install Tailscale' });
+  expect(within(dialog).getByText(/^Andaru installs Tailscale/)).toBeInTheDocument();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Install' }));
+  expect(await screen.findByTestId('location')).toHaveTextContent('/system/addons/tailscale');
+  const calls = fetchMock.mock.calls.map(([input, init]) => `${init?.method ?? 'GET'} ${String(input)}`);
+  expect(calls.some((call) => call.includes('/stage'))).toBe(false);
+  expect(calls).toContain('POST /api/v1/config/addons');
+});
+
+it('installs an add-on again from its kept settings, disabled', async () => {
+  const staged = { ...tailscaleItem.staged, present: true };
+  const kept = {
+    id: tailscaleItem.id, enabled: true, installed: false,
+    settings: { authKey: { secret: 'authKey', isSet: true, version: '2' } },
+    interfaces: [{ name: 'tailscale0', zone: 'zone-vpn' }],
+  };
+  const puts: Array<{ ifMatch: string | null; body: unknown }> = [];
+  fetchRoutes({
+    '/api/v1/addons': { ...listFixture, items: [{ ...tailscaleItem, staged, settingsKept: true }] },
+    '/api/v1/addons/tailscale': { ...tailscaleDetail, staged, settingsKept: true },
+    '/api/v1/config/addons/org.andaru.tailscale': { value: kept, version: '6' },
+    'PUT /api/v1/config/addons/org.andaru.tailscale': (init) => {
+      puts.push({ ifMatch: new Headers(init?.headers).get('If-Match'), body: JSON.parse(String(init?.body)) });
+      return jsonResponse(200, { value: { ...kept, installed: undefined, enabled: false }, version: '7' });
+    },
+  });
+  renderList();
+  await screen.findByRole('heading', { name: 'Tailscale' });
+  await userEvent.click(within(tailscaleCard()).getByRole('button', { name: 'Install' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Install Tailscale' });
+  expect(within(dialog).getByText(/starts from the settings kept/)).toBeInTheDocument();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Install' }));
+  expect(await screen.findByTestId('location')).toHaveTextContent('/system/addons/tailscale');
+  expect(puts).toEqual([{
+    ifMatch: '"org.andaru.tailscale.6"',
+    body: { id: tailscaleItem.id, enabled: false, settings: { authKey: { secret: 'authKey' } }, interfaces: [{ name: 'tailscale0', zone: 'zone-vpn' }] },
+  }]);
+});
+
+it('lets only someone who manages add-ons install one not downloaded yet', async () => {
+  fetchRoutes({ '/api/v1/addons': listFixture });
+  renderList(() => {}, ['addons.read', 'configuration.read', 'configuration.write']);
+  await screen.findByRole('heading', { name: 'Tailscale' });
+  const install = within(tailscaleCard()).getByRole('button', { name: 'Install' });
+  expect(install).toBeDisabled();
+  expect(install).toHaveAccessibleDescription('Someone who manages add-ons must download it first.');
 });
 
 it('shows an add-on uninstalled with its settings kept as not installed, offering Install or deleting them', async () => {
@@ -160,7 +285,7 @@ it('shows an add-on uninstalled with its settings kept as not installed, offerin
   expect(screen.getByText('Settings kept')).toBeInTheDocument();
   expect(screen.getAllByText('Not installed')).toHaveLength(2);
   expect(screen.queryByRole('button', { name: 'Uninstall' })).not.toBeInTheDocument();
-  expect(screen.getAllByRole('button', { name: 'Download and install' })).toHaveLength(2);
+  expect(screen.getAllByRole('button', { name: 'Install' })).toHaveLength(2);
 
   await userEvent.click(screen.getByRole('button', { name: 'Delete settings' }));
   const dialog = await screen.findByRole('dialog', { name: 'Delete the settings of Sample DNS' });
@@ -211,14 +336,14 @@ it('shows read-only catalog without hitting /api/v1/config for addons.read-only 
 
   expect(await screen.findByText('Safe mode active')).toBeInTheDocument();
   expect(screen.getByText('Tailscale')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Download and install' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Install' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Uninstall' })).not.toBeInTheDocument();
 
   const calledUrls = fetchMock.mock.calls.map(([input]) => String(input));
   expect(calledUrls.some((url) => url.startsWith('/api/v1/config'))).toBe(false);
 });
 
-it('says when a downloaded add-on is ready to install, and nothing once it is installed', async () => {
+it('says when an add-on not installed is downloaded, and nothing once it is installed', async () => {
   fetchRoutes({
     '/api/v1/addons': {
       ...listFixture,
@@ -232,7 +357,7 @@ it('says when a downloaded add-on is ready to install, and nothing once it is in
   );
   expect(await screen.findByText('Tailscale')).toBeInTheDocument();
   // Tailscale is not installed; Sample DNS is.
-  expect(screen.getAllByText('Ready to install')).toHaveLength(1);
+  expect(screen.getAllByText('Downloaded')).toHaveLength(1);
 });
 
 it('shows catalog icons and fetches release notes only when asked', async () => {

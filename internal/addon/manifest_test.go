@@ -795,3 +795,37 @@ func TestManifestScripts(t *testing.T) {
 		t.Fatalf("system access render: %v", err)
 	}
 }
+
+// A disabled add-on may still lack a required setting: it is installed disabled, then configured. Any other error
+// stays an error.
+func TestValidateDisabledSettingsAllowsMissingRequired(t *testing.T) {
+	m, err := ParseManifest([]byte(validTailscaleManifest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Properties = append(m.Properties, Property{Name: "authKey", Type: "string", Required: true})
+	if _, errs := ValidateSettings(m, map[string]any{}, nil, nil); len(errs) != 1 || errs[0].Key != string(settingsRequired) {
+		t.Fatalf("enabled: %+v", errs)
+	}
+	if _, errs := ValidateDisabledSettings(m, map[string]any{}, nil, nil); len(errs) != 0 {
+		t.Fatalf("disabled: %+v", errs)
+	}
+	if _, errs := ValidateDisabledSettings(m, map[string]any{"unknown": 1}, nil, nil); len(errs) == 0 {
+		t.Fatal("disabled accepted an unknown setting")
+	}
+	// A row missing a required item keeps its list: the list is not dropped as if invalid.
+	m.Properties = append(m.Properties, Property{Name: "peers", Type: "object-list", Key: "name", Items: []Property{
+		{Name: "name", Type: "string", Required: true},
+		{Name: "port", Type: "integer", Required: true},
+	}})
+	rows := []any{map[string]any{"name": "a", "port": 1.0}, map[string]any{"name": "b"}}
+	out, errs := ValidateDisabledSettings(m, map[string]any{"peers": rows}, nil, nil)
+	if got, _ := out["peers"].([]any); len(errs) != 0 || len(got) != 2 {
+		t.Fatalf("disabled list: errs %+v, peers %+v", errs, out["peers"])
+	}
+	if _, errs := ValidateSettings(m, map[string]any{"peers": rows}, nil, nil); !slices.ContainsFunc(errs, func(fe FieldError) bool {
+		return fe.Path == "/peers/1/port" && fe.Key == string(settingsRequired)
+	}) {
+		t.Fatalf("enabled list: %+v", errs)
+	}
+}
