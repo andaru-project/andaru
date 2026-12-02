@@ -64,8 +64,8 @@ const (
 
 // Raise is what a source says about one of its notifications: data of a notification.raised.v1 event. Subject and
 // Detail are messages the web UI renders in the user's language, and a channel with no web UI in its own; Lines add
-// one message each after the detail, such as each name's reason an alias failed. A source that sends plain text, as
-// an add-on does, has it read as the {detail} of common.detail.
+// one message each after the detail, such as each name's reason an alias failed. A source that sends plain text has it
+// read as the {detail} of common.detail. An add-on sends plain text or its own messages (addonTexts).
 type Raise struct {
 	Key      string       `json:"key"`
 	Severity string       `json:"severity"`
@@ -104,6 +104,7 @@ type Layer struct {
 	stop    func()
 	log     *slog.Logger
 	deliver Deliver
+	addons  Addons
 }
 
 // Deliver hands a raise on to the channels that send it: e is its event, and payload that event as the bus carried
@@ -112,9 +113,9 @@ type Layer struct {
 type Deliver func(e bus.Event, r Raise, payload []byte) error
 
 // Open opens the store at path and starts reading notifications from events, handing each raise to deliver, if not
-// nil. It attaches its consumer before it returns, so a list read after Open never misses a notification published
-// after it.
-func Open(path string, events *bus.Bus, log *slog.Logger, deliver Deliver) (*Layer, error) {
+// nil. The messages an add-on's notifications name are read from its catalogs, as addons gives them. It attaches its
+// consumer before it returns, so a list read after Open never misses a notification published after it.
+func Open(path string, events *bus.Bus, log *slog.Logger, deliver Deliver, addons Addons) (*Layer, error) {
 	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=busy_timeout(5000)")
 	if err != nil {
 		return nil, err
@@ -138,7 +139,7 @@ func Open(path string, events *bus.Bus, log *slog.Logger, deliver Deliver) (*Lay
 		db.Close()
 		return nil, err
 	}
-	l := &Layer{db: db, events: events, log: log, deliver: deliver}
+	l := &Layer{db: db, events: events, log: log, deliver: deliver, addons: addons}
 	if l.stop, err = events.Consume(consumer, Filter, l.handle); err != nil {
 		db.Close()
 		return nil, err
@@ -280,6 +281,16 @@ func (l *Layer) apply(tx *sql.Tx, m bus.Message, e *bus.Event) (change, send boo
 	if r.Detail != nil && r.Detail.Key == msg.Detail && r.Detail.Error() == "" {
 		r.Detail = nil // plain text's empty detail is none
 	}
+	if slug, isAddon := strings.CutPrefix(e.Source, "addon."); err == nil && isAddon && e.Type == RaisedType && addon.ValidSlug(slug) {
+		// An add-on's texts are its own: plain, or its catalogs' messages, never the engine's keys.
+		var data struct{ Data json.RawMessage }
+		if err = json.Unmarshal(m.Payload, &data); err == nil {
+			var retry error
+			if err, retry = addonTexts(data.Data, slug, l.addons, r); retry != nil {
+				return false, false, retry
+			}
+		}
+	}
 	if err == nil {
 		err = validate(m.Topic, *e, *r)
 	}
@@ -352,13 +363,31 @@ func clean(s string, max int, lines bool) string {
 
 // message reports whether m is a message the layer accepts: a key, and params that are numbers, booleans, text as a
 // subject holds, or a message such as the reason in "{name}: {reason}" (once, not within another). In a detail
-// (lines), its {detail}, text from elsewhere, may be as long as a detail and break lines.
+// (lines), its {detail}, text from elsewhere, may be as long as a detail and break lines. An add-on's message holds
+// its texts by locale and its arguments, each as its {detail} may be, and renders in each locale as its English may.
 func message(m *msg.Error, lines bool) bool {
-	return m.Key != "" && text(string(m.Key), 256, false) && text(m.Error(), 2*detailMax, lines) && params(m.Params, lines, true)
+	if m.Key == "" || !text(string(m.Key), 256, false) || !text(m.Error(), 2*detailMax, lines) || !params(m.Params, lines, true) {
+		return false
+	}
+	texts, _ := m.Params["texts"].(map[string]any)
+	for l := range texts {
+		if !text(m.In(l), 2*detailMax, lines) {
+			return false
+		}
+	}
+	return true
 }
 
 func params(p map[string]any, lines, nest bool) bool {
 	for k, v := range p {
+		if strs, ok := v.(map[string]any); ok && nest && (k == "texts" || k == "args") { // an add-on's message
+			for _, s := range strs {
+				if s, ok := s.(string); !ok || lines && !text(s, detailMax, true) || !lines && !text(s, 256, false) {
+					return false
+				}
+			}
+			continue
+		}
 		switch v := v.(type) {
 		case string:
 			if long := lines && k == "detail"; long && !text(v, detailMax, true) || !long && !text(v, 256, false) {
@@ -435,10 +464,12 @@ func keep(m *msg.Error) *stored {
 		switch v := v.(type) {
 		case *msg.Error:
 			p[k] = keep(v)
-		case map[string]any: // a message as JSON decodes it
-			v = maps.Clone(v)
-			delete(v, "message")
-			p[k] = v
+		case map[string]any: // a message as JSON decodes it, or an add-on message's texts or arguments, kept whole
+			if k != "texts" && k != "args" {
+				v = maps.Clone(v)
+				delete(v, "message")
+				p[k] = v
+			}
 		}
 	}
 	return &stored{m.Key, p}
@@ -513,9 +544,8 @@ func validate(topic string, e bus.Event, r Raise) error {
 		return errors.New("invalid subject")
 	case r.Detail != nil && !message(r.Detail, true) || len(r.Lines) > linesMax || slices.ContainsFunc(r.Lines, func(m *msg.Error) bool { return m == nil || !message(m, true) }):
 		return errors.New("invalid detail")
-	case isAddon && (r.Subject.Key != msg.Detail || r.Detail != nil && r.Detail.Key != msg.Detail || len(r.Lines) > 0):
-		// shortcut: an add-on's texts are plain, read as common.detail; key them from its catalogs as script messages are when one needs it.
-		return errors.New("an add-on notification is plain text")
+	case isAddon && slices.ContainsFunc(append([]*msg.Error{r.Subject, r.Detail}, r.Lines...), func(m *msg.Error) bool { return m != nil && m.Key != msg.Detail }):
+		return errors.New("an add-on's texts are plain text or its own messages") // as addonTexts reads them
 	case r.Link != "" && !path(r.Link):
 		return errors.New("a link must be a path in the web UI")
 	case r.Requires != "" && !slices.Contains(authz.Catalog(), authz.Capability(r.Requires)):

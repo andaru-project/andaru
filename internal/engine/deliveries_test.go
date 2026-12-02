@@ -171,7 +171,7 @@ func TestDeliverRetriesUnreadChannels(t *testing.T) {
 func TestLayerDeliversToChannels(t *testing.T) {
 	events, ch := jobBus(t)
 	layer, err := notify.Open(filepath.Join(t.TempDir(), "notifications.db"), events, slog.New(slog.DiscardHandler),
-		deliverNotifications(events, someChannels, "", slog.New(slog.DiscardHandler)))
+		deliverNotifications(events, someChannels, "", slog.New(slog.DiscardHandler)), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

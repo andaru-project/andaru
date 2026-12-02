@@ -427,3 +427,30 @@ func TestAddonBusSyncRollbackAfterFailedSyncAndPrepareRevert(t *testing.T) {
 		t.Fatal("prepared gen 2 client not disconnected on revert")
 	}
 }
+
+// The notifications layer reads an add-on's messages from the manifest the live generation's version pinned.
+func TestLiveAddons(t *testing.T) {
+	stateDir, cat := t.TempDir(), testBusAddonCatalog(t)
+	var asked config.Version
+	lookup := liveAddons(context.Background(), stateDir, func(_ context.Context, v config.Version) (*addon.Catalog, error) {
+		asked = v
+		if v == "gone" {
+			return nil, &config.Fault{Code: "NOT_FOUND"}
+		}
+		return cat, nil
+	})
+	if m, err := lookup("sample"); m != nil || err != nil { // no live generation
+		t.Fatalf("got %v, %v", m, err)
+	}
+	seedLiveGeneration(t, stateDir, 1, "7", "sample")
+	if m, err := lookup("sample"); err != nil || m == nil || m.Slug != "sample" || asked != "7" {
+		t.Fatalf("got %v, %v, asked %q", m, err, asked)
+	}
+	if m, err := lookup("other"); m != nil || err != nil {
+		t.Fatalf("other: %v, %v", m, err)
+	}
+	seedLiveGeneration(t, stateDir, 2, "gone", "sample")
+	if m, err := lookup("sample"); m != nil || err != nil {
+		t.Fatalf("gone: %v, %v", m, err)
+	}
+}

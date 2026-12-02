@@ -40,7 +40,7 @@ func TestAddonNotificationEndToEndAndEnforcement(t *testing.T) {
 	if _, err := events.Subscribe(ChangedTopic, func(string, []byte) { changes <- struct{}{} }); err != nil {
 		t.Fatal(err)
 	}
-	layer, err := Open(filepath.Join(dir, "notifications.db"), events, slog.New(slog.DiscardHandler), nil)
+	layer, err := Open(filepath.Join(dir, "notifications.db"), events, slog.New(slog.DiscardHandler), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,6 @@ func TestAddonNotificationEndToEndAndEnforcement(t *testing.T) {
 		{Key: "core-link", Severity: Warning, Subject: plain("Core link"), Link: "/system/updates", Requires: string(authz.AddonsRead)},
 		{Key: "engine-key", Severity: Warning, Subject: msg.New(missedSubject), Requires: string(authz.AddonsRead)},
 		{Key: "engine-detail", Severity: Warning, Subject: plain("s"), Detail: msg.New(missedDetail), Requires: string(authz.AddonsRead)},
-		{Key: "lines", Severity: Warning, Subject: plain("s"), Lines: []*msg.Error{plain("l")}, Requires: string(authz.AddonsRead)},
 	} {
 		topic, payload, err := Event("addon.sample", bad)
 		if err != nil {
@@ -98,6 +97,7 @@ func TestAddonNotificationEndToEndAndEnforcement(t *testing.T) {
 		{Key: "k1", Severity: Warning, Subject: plain("Auth expired"), Detail: plain("Re-login"), Link: "/system/addons/sample", Requires: string(authz.AddonsRead)},
 		{Key: "k2", Severity: Info, Subject: plain("General"), Link: "/system/addons", Requires: string(authz.AddonsRead)},
 		{Key: "k3", Severity: Critical, Subject: plain("No link"), Requires: string(authz.AddonsRead)},
+		{Key: "k4", Severity: Info, Subject: plain("Lines"), Lines: []*msg.Error{plain("l")}, Requires: string(authz.AddonsRead)},
 	}
 	for _, r := range valid {
 		topic, payload, err := Event("addon.sample", r)
@@ -118,8 +118,8 @@ func TestAddonNotificationEndToEndAndEnforcement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(active) != 3 {
-		t.Fatalf("active notifications = %d (%+v), want 3", len(active), active)
+	if len(active) != 4 {
+		t.Fatalf("active notifications = %d (%+v), want 4", len(active), active)
 	}
 
 	// Clear works for valid add-on source.
@@ -139,8 +139,8 @@ func TestAddonNotificationEndToEndAndEnforcement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(active) != 2 {
-		t.Fatalf("active notifications after clear = %d, want 2", len(active))
+	if len(active) != 3 {
+		t.Fatalf("active notifications after clear = %d, want 3", len(active))
 	}
 }
 
