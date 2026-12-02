@@ -28,7 +28,7 @@ func Run(ctx context.Context, config Config, log *slog.Logger) error {
 		return err
 	}
 	log.Info("andaru-metrics: listening", "port", config.Port, "tls", config.TLS, "auth", config.Auth.Method, "nodeExporter", config.NodeExporter)
-	return serve(ctx, listener, config, Handler(config, NodeExporter, log))
+	return serve(ctx, listener, config, Handler(config, NodeExporter, NewEngineClient(EngineSocket), log))
 }
 
 func serve(ctx context.Context, listener net.Listener, config Config, handler http.Handler) error {
@@ -65,22 +65,33 @@ func serve(ctx context.Context, listener net.Listener, config Config, handler ht
 	return err
 }
 
-// Handler answers GET and HEAD on / and, with node metrics on, /metrics, proxied to nodeExporter (host:port);
-// every path asks for the configured credential.
-func Handler(config Config, nodeExporter string, log *slog.Logger) http.Handler {
+// Handler answers GET and HEAD on /; with node metrics on, /metrics, proxied to nodeExporter (host:port); and the
+// running add-ons' metrics, which engine names on each request. Every path asks for the configured credential.
+func Handler(config Config, nodeExporter string, engine Engine, log *slog.Logger) http.Handler {
+	// A GET pattern also answers HEAD; other methods get 405 with Allow.
 	mux := http.NewServeMux()
-	var index strings.Builder
-	index.WriteString("Andaru metrics\n")
-	route := func(path, description string, handler http.Handler) {
-		// A GET pattern also answers HEAD; other methods get 405 with Allow.
-		mux.Handle("GET "+path, handler)
-		index.WriteString(path + "  " + description + "\n")
-	}
+	index := "Andaru metrics\n"
 	if config.NodeExporter {
-		route("/metrics", "the host's metrics, from node_exporter", nodeProxy(nodeExporter, log))
+		mux.Handle("GET /metrics", nodeProxy(nodeExporter, log))
+		index += "/metrics  the host's metrics, from node_exporter\n"
 	}
-	body := index.String()
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
+	addons := addonProxy(engine, log)
+	mux.Handle("GET /addons/{slug}/metrics", addons)
+	mux.Handle("GET /addons/{slug}/metrics/{name}", addons)
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		body := index
+		// The add-ons that run now; without the engine, the index lists the rest.
+		if found, err := engine.Metrics(r.Context()); err == nil {
+			for _, m := range found {
+				what := "metric " + m.Name
+				if m.Name == defaultMetric {
+					what = "the default metric"
+				}
+				body += addonPath(m) + "  " + what + " of add-on " + m.Addon + "\n"
+			}
+		} else {
+			log.Warn("andaru-metrics: engine lookup failed", "error", err)
+		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte(body))
 	})

@@ -102,7 +102,7 @@ func basic(user, password string) http.Header {
 }
 
 func TestBasicAuth(t *testing.T) {
-	h := Handler(Config{Auth: Auth{Method: "basic", Username: "prom", Digest: digest("pw")}}, "", quiet)
+	h := Handler(Config{Auth: Auth{Method: "basic", Username: "prom", Digest: digest("pw")}}, "", addonStub{}, quiet)
 	if w := get(t, h, "GET", "/", basic("prom", "pw")); w.Code != 200 {
 		t.Fatalf("right credential: %d", w.Code)
 	}
@@ -120,7 +120,7 @@ func TestBasicAuth(t *testing.T) {
 }
 
 func TestBearerAuth(t *testing.T) {
-	h := Handler(Config{Auth: Auth{Method: "bearer", Digest: digest("tok")}}, "", quiet)
+	h := Handler(Config{Auth: Auth{Method: "bearer", Digest: digest("tok")}}, "", addonStub{}, quiet)
 	for _, value := range []string{"Bearer tok", "Bearer   tok"} {
 		if w := get(t, h, "GET", "/", http.Header{"Authorization": {value}}); w.Code != 200 {
 			t.Fatalf("%q: %d", value, w.Code)
@@ -135,7 +135,7 @@ func TestBearerAuth(t *testing.T) {
 }
 
 func TestMethodsPathsAndIndex(t *testing.T) {
-	h := Handler(Config{Auth: Auth{Method: "none"}}, "", quiet)
+	h := Handler(Config{Auth: Auth{Method: "none"}}, "", addonStub{}, quiet)
 	w := get(t, h, "GET", "/", nil)
 	if w.Code != 200 || w.Body.String() != "Andaru metrics\n" || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain") {
 		t.Fatalf("index without node metrics: %d %q", w.Code, w.Body)
@@ -151,7 +151,7 @@ func TestMethodsPathsAndIndex(t *testing.T) {
 			t.Fatalf("%s: %d", path, w.Code)
 		}
 	}
-	h = Handler(Config{NodeExporter: true, Auth: Auth{Method: "none"}}, "", quiet)
+	h = Handler(Config{NodeExporter: true, Auth: Auth{Method: "none"}}, "", addonStub{}, quiet)
 	if w := get(t, h, "GET", "/", nil); w.Body.String() != "Andaru metrics\n/metrics  the host's metrics, from node_exporter\n" {
 		t.Fatalf("index with node metrics: %q", w.Body)
 	}
@@ -169,7 +169,7 @@ func TestNodeMetricsAreProxied(t *testing.T) {
 		_, _ = io.WriteString(w, "node_load1 0.5\n")
 	}))
 	defer upstream.Close()
-	h := Handler(Config{NodeExporter: true, Auth: Auth{Method: "basic", Username: "prom", Digest: digest("pw")}}, upstream.Listener.Addr().String(), quiet)
+	h := Handler(Config{NodeExporter: true, Auth: Auth{Method: "basic", Username: "prom", Digest: digest("pw")}}, upstream.Listener.Addr().String(), addonStub{}, quiet)
 	header := basic("prom", "pw")
 	header.Set("Cookie", "a=b")
 	w := get(t, h, "GET", "/metrics?collect[]=cpu", header)
@@ -188,7 +188,7 @@ func TestNodeExporterDownIs502(t *testing.T) {
 	}
 	address := closed.Addr().String()
 	closed.Close()
-	h := Handler(Config{NodeExporter: true, Auth: Auth{Method: "none"}}, address, quiet)
+	h := Handler(Config{NodeExporter: true, Auth: Auth{Method: "none"}}, address, addonStub{}, quiet)
 	if w := get(t, h, "GET", "/metrics", nil); w.Code != 502 || w.Body.String() != "node_exporter did not answer\n" {
 		t.Fatalf("%d %q", w.Code, w.Body)
 	}
@@ -207,7 +207,7 @@ func TestServeTLS(t *testing.T) {
 	config := Config{TLS: true, Certificate: &pair, Auth: Auth{Method: "none"}}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, listener, config, Handler(config, "", quiet)) }()
+	go func() { done <- serve(ctx, listener, config, Handler(config, "", addonStub{}, quiet)) }()
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(certPEM)
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{
