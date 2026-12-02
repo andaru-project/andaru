@@ -206,7 +206,8 @@ giving the new node's key that node's principal and removing the old key.
 
 ## Git operations
 
-The engine runs the system `git` binary, which the Andaru package adds to its dependencies, with a fixed argument
+`andaru-outbound`, which holds the network for the engine, runs the system `git` binary, which the appliance image
+installs, with a fixed argument
 list, its own `GIT_SSH_COMMAND`, `HOME` and configuration, no hooks, `transfer.fsckObjects=true`,
 `protocol.file.allow=never` and no submodules. go-git is not added.
 
