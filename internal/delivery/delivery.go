@@ -19,9 +19,28 @@ const (
 	Source = "delivery"
 )
 
-// SecretsFile holds, by name, the values of the secrets the saved notification channels reference, and no other
-// secret. The engine writes it, readable by andaru-outbound alone, before it publishes a job and on each save.
+// SecretsFile holds a Secrets: the values of the secrets the saved notification channels reference, and no other
+// secret. The engine writes it, readable by andaru-outbound alone, before it publishes a job and on each save, and
+// removes it when it cannot.
 const SecretsFile = "/run/andaru-outbound/secrets.json"
+
+// Secrets is SecretsFile's content, by channel ID: each channel's saved destination and the values of its secrets,
+// by name. A job's secrets are read only while its destination is the one saved with them, so a value is never sent
+// to a destination it was not saved for.
+type Secrets map[string]ChannelSecrets
+
+// ChannelSecrets is one channel's entry in Secrets.
+type ChannelSecrets struct {
+	Destination string            `json:"destination"` // its jobs' Destination
+	Values      map[string]string `json:"values"`
+}
+
+// Destination is where the job sends, as far as it says without its secrets: its kind and its targets' fields but
+// the credentials. A webhook's URL is a secret, so its destination is its kind alone.
+func (j Job) Destination() string {
+	raw, _ := json.Marshal([]any{j.Kind, j.Webhook, j.Ntfy, j.Pushover, j.Telegram, j.Email}) // cannot fail
+	return string(raw)
+}
 
 // Topic is where the jobs for a channel are published.
 func Topic(channel string) string { return "delivery/" + channel }

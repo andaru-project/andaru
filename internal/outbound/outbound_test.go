@@ -38,7 +38,7 @@ type bench struct {
 	raised  chan raised // what andaru-outbound publishes about itself
 	cancel  context.CancelFunc
 	stopped chan struct{}
-	secrets map[string]string // the secrets file's values, by name
+	secrets delivery.Secrets // the secrets file, by channel
 }
 
 func newBench(t *testing.T) *bench {
@@ -47,7 +47,7 @@ func newBench(t *testing.T) *bench {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	b := &bench{t: t, dir: dir, cache: filepath.Join(dir, "cache"), raised: make(chan raised, 256), secrets: map[string]string{}}
+	b := &bench{t: t, dir: dir, cache: filepath.Join(dir, "cache"), raised: make(chan raised, 256), secrets: delivery.Secrets{}}
 	if err := os.Mkdir(b.cache, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -141,14 +141,20 @@ func (b *bench) publishNaming(job delivery.Job, write bool) {
 		creds["/email/password"] = t.Password
 	}
 	job.Secrets = map[string]string{}
+	saved := b.secrets[job.Channel]
+	if saved.Values == nil {
+		saved.Values = map[string]string{}
+	}
 	for path, v := range creds {
 		if v != "" {
 			job.Secrets[path] = job.ID + path
 			if write {
-				b.secrets[job.ID+path] = v
+				saved.Values[job.ID+path] = v
 			}
 		}
 	}
+	saved.Destination = job.Destination()
+	b.secrets[job.Channel] = saved
 	b.writeSecrets()
 	payload, err := bus.NewEvent(delivery.JobType, "notifications", job)
 	if err != nil {
@@ -331,7 +337,7 @@ func TestDeliveryReadsSecretsWhenItSends(t *testing.T) {
 	j := job("e1:ch", "ch", url)
 	b.publishNaming(j, false)
 	b.waitQueued(1) // tried without its secrets, it waits for a retry
-	b.secrets["e1:ch/webhook/url"], b.secrets["e1:ch/webhook/authorization"] = url, "Bearer t"
+	b.secrets["ch"].Values["e1:ch/webhook/url"], b.secrets["ch"].Values["e1:ch/webhook/authorization"] = url, "Bearer t"
 	b.writeSecrets()
 	h.wait(t, 1)
 	if h.headers[0] != "Bearer t" {
@@ -339,13 +345,16 @@ func TestDeliveryReadsSecretsWhenItSends(t *testing.T) {
 	}
 }
 
-// Each kind's credentials are filled from the secret its path names.
+// Each kind's credentials are filled from the secret its path names, while the job's destination is its channel's.
 func TestResolveFillsEachKind(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "secrets.json")
-	if err := os.WriteFile(file, []byte(`{"A":"a","B":"b"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	s := &Service{SecretsFile: file}
+	save := func(destination string) {
+		raw, _ := json.Marshal(delivery.Secrets{"ch": {Destination: destination, Values: map[string]string{"A": "a", "B": "b"}}})
+		if err := os.WriteFile(file, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, c := range []struct {
 		job  delivery.Job
 		want delivery.Job
@@ -361,13 +370,24 @@ func TestResolveFillsEachKind(t *testing.T) {
 		{delivery.Job{Email: &delivery.EmailTarget{Host: "h"}, Secrets: map[string]string{"/email/password": "B"}},
 			delivery.Job{Email: &delivery.EmailTarget{Host: "h", Password: "b"}}},
 	} {
-		got, err := s.resolve(c.job)
-		if c.want.Secrets = c.job.Secrets; err != nil || !reflect.DeepEqual(got, c.want) {
+		c.job.Channel, c.want.Channel, c.want.Secrets = "ch", "ch", c.job.Secrets
+		save(c.job.Destination())
+		if got, err := s.resolve(c.job); err != nil || !reflect.DeepEqual(got, c.want) {
 			t.Errorf("resolve %+v: %+v %v", c.job.Secrets, got, err)
 		}
 	}
-	if _, err := s.resolve(delivery.Job{Ntfy: &delivery.NtfyTarget{}, Secrets: map[string]string{"/ntfy/token": "C"}}); err == nil {
+	ntfy := delivery.Job{Channel: "ch", Ntfy: &delivery.NtfyTarget{Server: "https://old.example"}, Secrets: map[string]string{"/ntfy/token": "A"}}
+	save(ntfy.Destination())
+	if _, err := s.resolve(delivery.Job{Channel: "ch", Ntfy: ntfy.Ntfy, Secrets: map[string]string{"/ntfy/token": "C"}}); err == nil {
 		t.Error("resolved a secret the file lacks")
+	}
+	if _, err := s.resolve(delivery.Job{Channel: "other", Ntfy: ntfy.Ntfy, Secrets: ntfy.Secrets}); err == nil {
+		t.Error("resolved the secrets of another channel")
+	}
+	// The channel now sends elsewhere: a job for its old server is not given the value saved for the new one.
+	save(delivery.Job{Ntfy: &delivery.NtfyTarget{Server: "https://new.example"}}.Destination())
+	if _, err := s.resolve(ntfy); err == nil {
+		t.Error("resolved a value saved for another destination")
 	}
 }
 

@@ -52,38 +52,44 @@ type NotificationChannel struct {
 // NotificationChannels returns the channels of the saved head, enabled or not.
 func (s *Store) NotificationChannels(ctx context.Context) (result []NotificationChannel, err error) {
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
-		for _, c := range state.Config.Notifications.Channels {
-			n := NotificationChannel{ID: c.ID, Name: c.Name, Enabled: c.Enabled == nil || *c.Enabled, Kind: c.Kind,
-				Language: cmp.Or(c.Language, "en"), MinSeverity: c.Filter.MinSeverity, Sources: c.Filter.Sources,
-				Secrets: map[string]string{}}
-			for _, s := range c.secrets() {
-				if s.ref == nil {
-					continue
-				}
-				_, ok := state.Secrets.Scopes["core"][s.ref.Secret]
-				n.Secrets[s.path], n.Unresolved = s.ref.Secret, n.Unresolved || s.ref.Unresolved || !ok
-			}
-			switch {
-			case c.Ntfy != nil:
-				n.Server, n.Topic = c.Ntfy.Server, c.Ntfy.Topic
-			case c.Telegram != nil:
-				n.ChatID = c.Telegram.ChatID
-			case c.Email != nil:
-				m := c.Email
-				n.Host, n.Port, n.Security, n.Username, n.From, n.To = m.Host, m.Port, m.Security, m.Username, m.From, m.To
-			}
-			result = append(result, n)
-		}
+		result = notificationChannels(state)
 		return nil
 	})
 	return
 }
 
-// NotificationSecrets returns the values of the secrets the saved head's channels reference, by name: what
-// andaru-outbound may read, and no other secret.
-func (s *Store) NotificationSecrets(ctx context.Context) (result map[string]string, err error) {
+func notificationChannels(state savedState) (result []NotificationChannel) {
+	for _, c := range state.Config.Notifications.Channels {
+		n := NotificationChannel{ID: c.ID, Name: c.Name, Enabled: c.Enabled == nil || *c.Enabled, Kind: c.Kind,
+			Language: cmp.Or(c.Language, "en"), MinSeverity: c.Filter.MinSeverity, Sources: c.Filter.Sources,
+			Secrets: map[string]string{}}
+		for _, s := range c.secrets() {
+			if s.ref == nil {
+				continue
+			}
+			_, ok := state.Secrets.Scopes["core"][s.ref.Secret]
+			n.Secrets[s.path], n.Unresolved = s.ref.Secret, n.Unresolved || s.ref.Unresolved || !ok
+		}
+		switch {
+		case c.Ntfy != nil:
+			n.Server, n.Topic = c.Ntfy.Server, c.Ntfy.Topic
+		case c.Telegram != nil:
+			n.ChatID = c.Telegram.ChatID
+		case c.Email != nil:
+			m := c.Email
+			n.Host, n.Port, n.Security, n.Username, n.From, n.To = m.Host, m.Port, m.Security, m.Username, m.From, m.To
+		}
+		result = append(result, n)
+	}
+	return
+}
+
+// NotificationSecrets returns the channels of the saved head and, by name, the values of the secrets they reference:
+// what andaru-outbound may read, and no other secret. Both come from one read, so the values are those of the
+// channels returned.
+func (s *Store) NotificationSecrets(ctx context.Context) (channels []NotificationChannel, result map[string]string, err error) {
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
-		result = map[string]string{}
+		channels, result = notificationChannels(state), map[string]string{}
 		for _, c := range state.Config.Notifications.Channels {
 			for _, s := range c.secrets() {
 				if s.ref == nil || s.ref.Unresolved {

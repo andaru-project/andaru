@@ -537,21 +537,29 @@ func sleep(ctx context.Context, d time.Duration) bool {
 }
 
 // resolve fills a copy of job's targets with the values of the secrets it names, read from the secrets file at each
-// attempt: the job, and the retry queue's copy of it, hold names only. A name the file lacks is retried, as the
-// engine may not have written the file yet; a job whose channel no longer names that secret fails each attempt and
-// is given up an hour after its first, as any failing job is.
+// attempt: the job, and the retry queue's copy of it, hold names only. A name the file lacks, or a destination
+// other than the file's for the job's channel, is retried, as the engine may not have written the file yet; a job
+// whose channel no longer names that secret, or sends elsewhere, fails each attempt and is given up an hour after its
+// first, as any failing job is.
 func (s *Service) resolve(job delivery.Job) (delivery.Job, error) {
 	if len(job.Secrets) == 0 {
 		return job, nil
 	}
 	raw, err := os.ReadFile(cmp.Or(s.SecretsFile, delivery.SecretsFile))
-	var values map[string]string
+	var file delivery.Secrets
 	if err == nil {
-		err = json.Unmarshal(raw, &values)
+		err = json.Unmarshal(raw, &file)
 	}
 	if err != nil {
 		return job, fmt.Errorf("read the notification secrets: %w", err)
 	}
+	// A value is sent only to the destination it was saved with: a job from before the channel changed waits, and
+	// is given up, rather than send the new value where the channel no longer sends.
+	saved, ok := file[job.Channel]
+	if !ok || saved.Destination != job.Destination() {
+		return job, errors.New("the notification secrets are not those of the job's destination")
+	}
+	values := saved.Values
 	for path, name := range job.Secrets {
 		if _, ok := values[name]; !ok {
 			return job, fmt.Errorf("the secret of %s is not in the notification secrets", path)
