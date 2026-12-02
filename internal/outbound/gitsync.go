@@ -217,11 +217,7 @@ func (s *Service) syncOnce(ctx context.Context, c *bus.Client, p *syncPush) {
 		s.Log.Warn("settings repository not pushed", "commit", r.Commit, "state", r.State, "error", r.Error)
 	}
 	err := s.publishSync(ctx, gitsync.ResultTopic, gitsync.ResultType, c, r)
-	if refused := (*bus.RefusedError)(nil); errors.As(err, &refused) {
-		// The bus would refuse it again; the engine asks again.
-		s.Log.Error("settings repository result refused by the bus; the push is dropped", "error", err)
-		err = nil
-	} else if err != nil {
+	if err != nil {
 		s.Log.Warn("settings repository result not published; the push runs again", "error", err)
 	}
 	s.syncq.done(p, r.State == gitsync.StateUnreachable || err != nil, s.syncBackoff)
@@ -273,7 +269,7 @@ func refusal(out, commit string) (string, bool) {
 		notFastForward := strings.HasPrefix(why, "[rejected]")
 		declined := strings.HasPrefix(why, "[remote rejected]") && slices.ContainsFunc(
 			[]string{"non-fast-forward", "hook declined", "denied"}, func(r string) bool { return strings.Contains(why, r) })
-		return why, notFastForward || declined
+		return cut(why, 300), notFastForward || declined // a result stays within the bus's payload limit
 	}
 	return "", false
 }
