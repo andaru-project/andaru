@@ -678,3 +678,19 @@ func TestSyncOddCacheDirIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// A push waiting for its next attempt is let go when its lease ends, not at that attempt.
+func TestSyncWaitingPushLeavesWithItsLease(t *testing.T) {
+	b := newSyncBench(t)
+	s := &Service{syncLocal: b.local, syncBackoff: func(int) time.Duration { return time.Hour }, syncLease: 300 * time.Millisecond}
+	b.run(s)
+	b.push(unreachable(t, newSSHRemote(t)), "a", b.commit("one"))
+	b.result()
+	time.Sleep(600 * time.Millisecond)
+	s.syncq.mu.Lock()
+	held := s.syncq.push
+	s.syncq.mu.Unlock()
+	if held != nil {
+		t.Fatalf("still held after its lease: %+v", held.job.ID)
+	}
+}

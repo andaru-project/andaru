@@ -211,7 +211,8 @@ func (s *Service) syncLoop(ctx context.Context, c *bus.Client) {
 				}
 				continue
 			}
-			wait = time.Until(p.next)
+			// Woken when the lease ends too, so the job, deploy key included, leaves memory then.
+			wait = min(time.Until(p.next), time.Until(p.asked.Add(s.syncq.lease)))
 		}
 		t := time.NewTimer(wait)
 		select {
