@@ -201,8 +201,8 @@ func databaseURI(path, mode string, secret bool) string {
 }
 func openDatabase(ctx context.Context, path, mode string, secret bool) (*sql.DB, error) {
 	// The driver creates -wal and -shm with the umask's mode, not the database's, and the store refuses any but 0600.
-	// Where the umask is not already 0077, as the units set it, an open racing this restore can still create them wider;
-	// the next open refuses them.
+	// Where the umask is not already 0077, as the units set it, an open racing this restore can still create them wider,
+	// inside the store's 0700 directory.
 	defer syscall.Umask(syscall.Umask(0o077))
 	db, e := sql.Open("sqlite3", databaseURI(path, mode, secret))
 	if e != nil {
