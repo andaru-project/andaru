@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -32,6 +33,8 @@ type Target struct {
 type Engine interface {
 	// Metric is where add-on's metric name answers, or errNotFound.
 	Metric(ctx context.Context, addon, name string) (*url.URL, error)
+	// Resources is the running add-ons' resource metrics, in Prometheus text format.
+	Resources(ctx context.Context) ([]byte, error)
 }
 
 // EngineClient asks the engine over its Unix socket.
@@ -69,6 +72,37 @@ func (e EngineClient) Metric(ctx context.Context, addon, name string) (*url.URL,
 		return nil, errNotFound
 	}
 	return nil, fmt.Errorf("engine answered %s", response.Status)
+}
+
+// Resources asks the engine for the add-ons' resource metrics.
+func (e EngineClient) Resources(ctx context.Context) ([]byte, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://engine/addon-resources", nil)
+	if err != nil {
+		return nil, err
+	}
+	response, err := e.client.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("engine answered %s", response.Status)
+	}
+	return io.ReadAll(response.Body)
+}
+
+// addonResources serves the engine's figures of the running add-ons' resources; 502 when it does not answer.
+func addonResources(engine Engine, log *slog.Logger) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := engine.Resources(r.Context())
+		if err != nil {
+			log.Warn("andaru-metrics: engine lookup failed", "path", r.URL.Path, "error", err)
+			http.Error(w, "the engine did not answer", http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+		_, _ = w.Write(body)
+	})
 }
 
 // addonProxy proxies an add-on's metric to the endpoint the engine names for it, looked up for each request.
