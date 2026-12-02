@@ -3,6 +3,7 @@ package outbound
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -27,7 +28,7 @@ import (
 	"github.com/andaru-project/andaru/web/src/locales"
 )
 
-type raised struct{ typ, key, detail string }
+type raised struct{ typ, key, detail, payload string }
 
 type bench struct {
 	t       *testing.T
@@ -81,7 +82,7 @@ func (b *bench) open(lost bool) {
 			Data notify.Raise
 		}
 		_ = json.Unmarshal(payload, &e)
-		b.raised <- raised{e.Type, e.Data.Key, e.Data.Body("en")}
+		b.raised <- raised{e.Type, e.Data.Key, e.Data.Body("en"), string(payload)}
 	}); err != nil {
 		b.t.Fatal(err)
 	}
@@ -345,6 +346,12 @@ func TestDeliveryReadsSecretsWhenItSends(t *testing.T) {
 	}
 }
 
+// isMessage says whether err is the message key.
+func isMessage(err error, key msg.Key) bool {
+	m, ok := errors.AsType[*msg.Error](err)
+	return ok && m.Key == key
+}
+
 // Each kind's credentials are filled from the secret its path names, while the job's destination is its channel's.
 func TestResolveFillsEachKind(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "secrets.json")
@@ -381,8 +388,11 @@ func TestResolveFillsEachKind(t *testing.T) {
 	if _, err := s.resolve(delivery.Job{Channel: "ch", Ntfy: ntfy.Ntfy, Secrets: map[string]string{"/ntfy/token": "C"}}); err == nil {
 		t.Error("resolved a secret the file lacks")
 	}
-	if _, err := s.resolve(delivery.Job{Channel: "other", Ntfy: ntfy.Ntfy, Secrets: ntfy.Secrets}); err == nil {
-		t.Error("resolved the secrets of another channel")
+	if _, err := s.resolve(delivery.Job{Channel: "other", Ntfy: ntfy.Ntfy, Secrets: ntfy.Secrets}); !isMessage(err, "outbound.secrets.otherDestination") {
+		t.Errorf("resolved the secrets of another channel: %v", err)
+	}
+	if _, err := (&Service{SecretsFile: file + ".missing"}).resolve(ntfy); !isMessage(err, "outbound.secrets.unreadable") {
+		t.Errorf("no secrets file: %v", err)
 	}
 	// A webhook whose secrets changed places: an old job does not send one in the other's place.
 	hook := delivery.Job{Channel: "ch", Webhook: &delivery.WebhookTarget{}, Secrets: map[string]string{"/webhook/url": "A", "/webhook/authorization": "B"}}
@@ -505,6 +515,22 @@ func TestFailingChannelRaisesItsNotification(t *testing.T) {
 	b.publish(job("e4:ch", "ch", url))
 	h.wait(t, 1)
 	b.wantRaised(notify.ClearedType, "channel/ch")
+}
+
+// A job whose secrets cannot be read is given up with a message the web UI renders in the user's language: the
+// channel's notification carries its key, not English.
+func TestSecretsFailureReachesTheChannelNoticeAsAMessage(t *testing.T) {
+	b := newBench(t)
+	b.run(&Service{RetryFor: 100 * time.Millisecond, Backoff: func(int) time.Duration { return 20 * time.Millisecond }})
+	for _, id := range []string{"e1", "e2", "e3"} {
+		b.publishNaming(job(id+":ch", "ch", "https://hooks.example/"), false)
+		b.waitQueued(1)
+		b.waitQueued(0)
+	}
+	r := b.wantRaised(notify.RaisedType, "channel/ch")
+	if !strings.Contains(r.payload, `"key":"outbound.secrets.missing","params":{"place":"/webhook/authorization"}`) {
+		t.Fatalf("notification %s", r.payload)
+	}
 }
 
 // After a restart nothing remembers the channel's notification: its first success clears it anyway.
