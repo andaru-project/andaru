@@ -104,6 +104,10 @@ func TestAddonMetricLookup(t *testing.T) {
 	if _, err := lookup("stats", "dns"); err == nil || strings.Contains(err.Error(), "no such") {
 		t.Errorf("settings unreadable: %v", err)
 	}
+	settingsErr = &config.Fault{Code: "NOT_FOUND"} // the version went between the two reads
+	if _, err := lookup("stats", "dns"); err == nil || !strings.Contains(err.Error(), "no such") {
+		t.Errorf("version gone: %v", err)
+	}
 	settingsErr, catalogErr = nil, errors.New("store broken")
 	if _, err := lookup("stats", "dns"); err == nil || strings.Contains(err.Error(), "no such") {
 		t.Errorf("catalog unreadable: %v", err)

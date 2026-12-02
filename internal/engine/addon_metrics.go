@@ -41,6 +41,10 @@ func addonMetric(stateDir string, catalog catalogAt, settings func(context.Conte
 			return
 		}
 		values, err := settings(r.Context(), version, m.ID)
+		if versionGone(err) {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		if err != nil {
 			slog.ErrorContext(r.Context(), "metrics lookup", "addon", slug, "error", err)
 			w.WriteHeader(http.StatusInternalServerError)

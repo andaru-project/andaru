@@ -47,7 +47,7 @@ func TestAddonMetricsAreProxied(t *testing.T) {
 	h := Handler(Config{Auth: Auth{Method: "basic", Username: "prom", Digest: digest("pw")}}, "", engine, quiet)
 	header := basic("prom", "pw")
 	header.Set("Cookie", "a=b")
-	for path, want := range map[string]string{"/addons/stats/metrics": "/metrics?", "/addons/stats/metrics/dns?y=2": "/dns?x=1&y=2"} {
+	for path, want := range map[string]string{"/addons/stats/metrics": "/metrics?", "/addons/stats/metrics/dns?y=2": "/dns?x=1&y=2", "/addons/stats/metrics?y=2": "/metrics?y=2"} {
 		w := get(t, h, "GET", path, header)
 		if w.Code != 200 || w.Body.String() != "up 1\n" || w.Header().Get("Content-Type") != "text/plain; version=0.0.4" {
 			t.Fatalf("%s: %d %q", path, w.Code, w.Body)
