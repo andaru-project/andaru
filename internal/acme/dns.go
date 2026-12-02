@@ -3,7 +3,6 @@ package acme
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/netip"
@@ -14,6 +13,19 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/dnsapi"
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Why a DNS-01 challenge failed.
+const (
+	dnsProviderFailed      msg.Key = "acme.dnsProviderFailed"
+	dnsProviderUnsupported msg.Key = "acme.dnsProviderUnsupported"
+	dnsRecordFailed        msg.Key = "acme.dnsRecordFailed"
+	dnsRecordNoID          msg.Key = "acme.dnsRecordNoID"
+	dnsRecordRefused       msg.Key = "acme.dnsRecordRefused"
+	dnsRecordNotVisible    msg.Key = "acme.dnsRecordNotVisible"
+	dnsWebhookFailed       msg.Key = "acme.dnsWebhookFailed"
+	dnsZoneMissing         msg.Key = "acme.dnsZoneMissing"
 )
 
 const (
@@ -43,7 +55,7 @@ func (is *Issuer) publishDNS(ctx context.Context, p DNS01, domain, value string)
 		err = webhook(ctx, client, p, "present", domain, fqdn, value)
 		cleanup = func(ctx context.Context) error { return webhook(ctx, client, p, "cleanup", domain, fqdn, value) }
 	default:
-		return nil, fmt.Errorf("unsupported DNS provider %q", p.Provider)
+		return nil, msg.New(dnsProviderUnsupported).With(map[string]any{"provider": p.Provider})
 	}
 	var done func()
 	if cleanup != nil {
@@ -92,7 +104,7 @@ func (is *Issuer) propagated(ctx context.Context, p DNS01, fqdn string, values [
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return fmt.Errorf("the TXT record of %s was not visible within %s", fqdn, limit)
+			return msg.New(dnsRecordNotVisible).With(map[string]any{"name": fqdn, "count": int(limit / time.Second)})
 		case <-ticker.C:
 		}
 	}
@@ -130,10 +142,10 @@ func (is *Issuer) cloudflare(ctx context.Context, client *http.Client, p DNS01, 
 	base, auth := is.endpoint("cloudflare"), dnsapi.Bearer(p.APIToken)
 	zoneID, err := dnsapi.CloudflareZone(ctx, client, base, p.APIToken, zones(fqdn))
 	if err != nil {
-		return nil, err
+		return nil, msg.New(dnsProviderFailed).With(map[string]any{"provider": "cloudflare", "detail": err.Error()})
 	}
 	if zoneID == "" {
-		return nil, fmt.Errorf("cloudflare: no zone holds %s", fqdn)
+		return nil, msg.New(dnsZoneMissing).With(map[string]any{"provider": "cloudflare", "name": fqdn})
 	}
 	var created struct {
 		Success bool `json:"success"`
@@ -143,10 +155,10 @@ func (is *Issuer) cloudflare(ctx context.Context, client *http.Client, p DNS01, 
 	}
 	if _, err := call(ctx, client, http.MethodPost, base+"/zones/"+url.PathEscape(zoneID)+"/dns_records", auth,
 		map[string]any{"type": "TXT", "name": fqdn, "content": value, "ttl": txtTTL}, &created); err != nil {
-		return nil, fmt.Errorf("cloudflare: create the TXT record: %w", err)
+		return nil, msg.New(dnsRecordFailed).With(map[string]any{"provider": "cloudflare", "detail": err.Error()})
 	}
 	if !created.Success || created.Result.ID == "" {
-		return nil, errors.New("cloudflare: create the TXT record: missing record ID")
+		return nil, msg.New(dnsRecordNoID).With(map[string]any{"provider": "cloudflare"})
 	}
 	return func(ctx context.Context) error {
 		_, err := call(ctx, client, http.MethodDelete, base+"/zones/"+url.PathEscape(zoneID)+"/dns_records/"+url.PathEscape(created.Result.ID), auth, nil, nil)
@@ -158,17 +170,17 @@ func (is *Issuer) hetzner(ctx context.Context, client *http.Client, p DNS01, fqd
 	base, auth := is.endpoint("hetzner"), dnsapi.Bearer(p.APIToken)
 	zoneID, zoneName, err := dnsapi.HetznerZone(ctx, client, base, p.APIToken, zones(fqdn))
 	if err != nil {
-		return nil, err
+		return nil, msg.New(dnsProviderFailed).With(map[string]any{"provider": "hetzner", "detail": err.Error()})
 	}
 	if zoneID == 0 {
-		return nil, fmt.Errorf("hetzner: no zone holds %s", fqdn)
+		return nil, msg.New(dnsZoneMissing).With(map[string]any{"provider": "hetzner", "name": fqdn})
 	}
 	rrName := relative(fqdn, zoneName)
 	quotedValue := strconv.Quote(value)
 	rrBase := fmt.Sprintf("%s/zones/%d/rrsets/%s/TXT/actions", base, zoneID, url.PathEscape(rrName))
 	if _, err := call(ctx, client, http.MethodPost, rrBase+"/add_records", auth,
 		map[string]any{"ttl": txtTTL, "records": []map[string]string{{"value": quotedValue}}}, nil); err != nil {
-		return nil, fmt.Errorf("hetzner: create the TXT record: %w", err)
+		return nil, msg.New(dnsRecordFailed).With(map[string]any{"provider": "hetzner", "detail": err.Error()})
 	}
 	return func(ctx context.Context) error {
 		_, err := call(ctx, client, http.MethodPost, rrBase+"/remove_records", auth,
@@ -181,10 +193,10 @@ func (is *Issuer) digitalocean(ctx context.Context, client *http.Client, p DNS01
 	base, auth := is.endpoint("digitalocean"), dnsapi.Bearer(p.APIToken)
 	domain, err := dnsapi.DigitalOceanDomain(ctx, client, base, p.APIToken, zones(fqdn))
 	if err != nil {
-		return nil, err
+		return nil, msg.New(dnsProviderFailed).With(map[string]any{"provider": "digitalocean", "detail": err.Error()})
 	}
 	if domain == "" {
-		return nil, fmt.Errorf("digitalocean: no domain holds %s", fqdn)
+		return nil, msg.New(dnsZoneMissing).With(map[string]any{"provider": "digitalocean", "name": fqdn})
 	}
 	var created struct {
 		Record struct {
@@ -193,10 +205,10 @@ func (is *Issuer) digitalocean(ctx context.Context, client *http.Client, p DNS01
 	}
 	if _, err := call(ctx, client, http.MethodPost, base+"/domains/"+url.PathEscape(domain)+"/records", auth,
 		map[string]any{"type": "TXT", "name": relative(fqdn, domain), "data": value, "ttl": txtTTL}, &created); err != nil {
-		return nil, fmt.Errorf("digitalocean: create the TXT record: %w", err)
+		return nil, msg.New(dnsRecordFailed).With(map[string]any{"provider": "digitalocean", "detail": err.Error()})
 	}
 	if created.Record.ID == 0 {
-		return nil, errors.New("digitalocean: create the TXT record: missing record ID")
+		return nil, msg.New(dnsRecordNoID).With(map[string]any{"provider": "digitalocean"})
 	}
 	return func(ctx context.Context) error {
 		_, err := call(ctx, client, http.MethodDelete, fmt.Sprintf("%s/domains/%s/records/%d", base, url.PathEscape(domain), created.Record.ID), auth, nil, nil)
@@ -213,22 +225,22 @@ func (is *Issuer) porkbun(ctx context.Context, client *http.Client, p DNS01, fqd
 	}
 	domain, err := dnsapi.PorkbunDomain(ctx, client, base, p.APIKey, p.SecretKey, zones(fqdn))
 	if err != nil {
-		return nil, err
+		return nil, msg.New(dnsProviderFailed).With(map[string]any{"provider": "porkbun", "detail": err.Error()})
 	}
 	if domain == "" {
-		return nil, fmt.Errorf("porkbun: no domain holds %s", fqdn)
+		return nil, msg.New(dnsZoneMissing).With(map[string]any{"provider": "porkbun", "name": fqdn})
 	}
 	var created answer
 	if _, err := call(ctx, client, http.MethodPost, base+"/dns/create/"+url.PathEscape(domain), nil,
 		keys(map[string]any{"name": relative(fqdn, domain), "type": "TXT", "content": value, "ttl": "600"}), &created); err != nil || created.Status != "SUCCESS" {
 		if err == nil {
-			err = errors.New("refused")
+			return nil, msg.New(dnsRecordRefused).With(map[string]any{"provider": "porkbun"})
 		}
-		return nil, fmt.Errorf("porkbun: create the TXT record: %w", err)
+		return nil, msg.New(dnsRecordFailed).With(map[string]any{"provider": "porkbun", "detail": err.Error()})
 	}
 	id := strings.Trim(string(created.ID), `"`)
 	if id == "" || id == "null" {
-		return nil, errors.New("porkbun: create the TXT record: missing record ID")
+		return nil, msg.New(dnsRecordNoID).With(map[string]any{"provider": "porkbun"})
 	}
 	return func(ctx context.Context) error {
 		_, err := call(ctx, client, http.MethodPost, base+"/dns/delete/"+url.PathEscape(domain)+"/"+url.PathEscape(id), nil, keys(nil), nil)
@@ -239,7 +251,7 @@ func (is *Issuer) porkbun(ctx context.Context, client *http.Client, p DNS01, fqd
 func acmeDNS(ctx context.Context, client *http.Client, p DNS01, value string) error {
 	if _, err := call(ctx, client, http.MethodPost, strings.TrimRight(p.ServerURL, "/")+"/update",
 		map[string]string{"X-Api-User": p.Username, "X-Api-Key": p.Password}, map[string]string{"subdomain": p.Subdomain, "txt": value}, nil); err != nil {
-		return fmt.Errorf("acme-dns: update the TXT record: %w", err)
+		return msg.New(dnsRecordFailed).With(map[string]any{"provider": "acme-dns", "detail": err.Error()})
 	}
 	return nil
 }
@@ -250,7 +262,7 @@ func webhook(ctx context.Context, client *http.Client, p DNS01, action, domain, 
 		header = map[string]string{"Authorization": p.Authorization}
 	}
 	if _, err := call(ctx, client, http.MethodPost, p.URL, header, map[string]string{"action": action, "domain": domain, "fqdn": fqdn, "value": value}, nil); err != nil {
-		return fmt.Errorf("webhook: %s: %w", action, err)
+		return msg.New(dnsWebhookFailed).With(map[string]any{"action": action, "detail": err.Error()})
 	}
 	return nil
 }

@@ -1,6 +1,7 @@
 package aliasfeed
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 func TestMembers(t *testing.T) {
@@ -105,5 +108,27 @@ func TestLoadSaysWhenTheStateStays(t *testing.T) {
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("the state moved: %v", err)
+	}
+}
+
+// A state file and a result written before messages had keys still read: each plain error is a message's detail.
+func TestLegacyPlainErrors(t *testing.T) {
+	dir := t.TempDir()
+	path := Path(dir, "adr_1", "0123456789abcdef")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	legacy := `{"members":[],"lastError":"a.example: no addresses","failures":1,"names":[{"name":"a.example","addresses":[],"error":"no addresses"}]}`
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Read(dir, "adr_1", "0123456789abcdef")
+	if err != nil || s.LastError == nil || s.LastError.Error() != "a.example: no addresses" || s.Names[0].Error == nil || s.Names[0].Error.Error() != "no addresses" {
+		t.Fatalf("state %+v %v", s, err)
+	}
+	var r Result
+	if err := json.Unmarshal([]byte(`{"request":"r","hash":"h","ok":false,"error":"status 503","names":{"a.example":{"error":"no such host"}}}`), &r); err != nil ||
+		r.Error == nil || r.Error.Key != msg.Detail || r.Error.Error() != "status 503" || r.Names["a.example"].Error.Error() != "no such host" {
+		t.Fatalf("result %+v %v", r, err)
 	}
 }

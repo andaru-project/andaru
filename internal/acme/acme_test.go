@@ -113,10 +113,10 @@ func TestIssueRefusedWithoutEAB(t *testing.T) {
 	ca.eabKID, ca.eabKey = "kid-1", []byte("secret")
 	job, _ := newJob(t, keyPEM, ca.url("/directory"), []string{"edge.example.com"}, Challenge{Type: "http-01"})
 	res := (&Issuer{HTTP01Addr: freeAddr(t)}).Issue(context.Background(), job)
-	if res.OK || !strings.Contains(res.Error, "externalAccountRequired") {
+	if res.OK || !strings.Contains(res.Error.Error(), "externalAccountRequired") {
 		t.Fatalf("got %+v", res)
 	}
-	if strings.Contains(res.Error, "secret") {
+	if strings.Contains(res.Error.Error(), "secret") {
 		t.Fatal("error leaks a credential")
 	}
 }
@@ -358,20 +358,20 @@ func TestWebhookRefusesPrivateAddresses(t *testing.T) {
 	p := DNS01{Provider: "webhook", URL: api.URL + "/hook", Authorization: "Bearer secret-webhook-token"}
 	job, _ := newJob(t, keyPEM, ca.url("/directory"), []string{"edge.example.com"}, Challenge{Type: "dns-01", DNS01: &p})
 	res := (&Issuer{LookupTXT: dns.lookup, Poll: 10 * time.Millisecond}).Issue(context.Background(), job)
-	if res.OK || !strings.Contains(res.Error, "not a public address") {
+	if res.OK || !strings.Contains(res.Error.Error(), "not a public address") {
 		t.Fatalf("got %+v", res)
 	}
 	if len(dns.headers) != 0 {
 		t.Fatal("the webhook was reached")
 	}
-	if strings.Contains(res.Error, "secret-webhook-token") || strings.Contains(res.Error, "Bearer") {
+	if strings.Contains(res.Error.Error(), "secret-webhook-token") || strings.Contains(res.Error.Error(), "Bearer") {
 		t.Fatal("error leaks the authorization")
 	}
 	// acme-dns also refuses private/loopback addresses.
 	p2 := DNS01{Provider: "acme-dns", ServerURL: api.URL + "/acmedns", Username: "user", Password: "secret-password", Subdomain: "sub"}
 	job2, _ := newJob(t, keyPEM, ca.url("/directory"), []string{"example.com"}, Challenge{Type: "dns-01", DNS01: &p2})
 	res2 := (&Issuer{LookupTXT: dns.lookup, Poll: 10 * time.Millisecond}).Issue(context.Background(), job2)
-	if res2.OK || !strings.Contains(res2.Error, "not a public address") || strings.Contains(res2.Error, "secret-password") {
+	if res2.OK || !strings.Contains(res2.Error.Error(), "not a public address") || strings.Contains(res2.Error.Error(), "secret-password") {
 		t.Fatalf("acme-dns private IP: %+v", res2)
 	}
 }
@@ -399,7 +399,7 @@ func TestRejectsUnrequestedAuthzDomain(t *testing.T) {
 	p := DNS01{Provider: "cloudflare", APIToken: "cf"}
 	job, _ := newJob(t, keyPEM, ca.url("/directory"), []string{"edge.example.com"}, Challenge{Type: "dns-01", DNS01: &p})
 	res := (&Issuer{LookupTXT: dns.lookup, Poll: 10 * time.Millisecond, Endpoints: map[string]string{"cloudflare": api.URL + "/cf"}}).Issue(context.Background(), job)
-	if res.OK || !strings.Contains(res.Error, "unrequested domain") {
+	if res.OK || !strings.Contains(res.Error.Error(), "unrequested domain, ") {
 		t.Fatalf("expected unrequested domain rejection, got %+v", res)
 	}
 	if len(dns.headers) != 0 {
@@ -429,7 +429,7 @@ func TestPropagationTimeoutStillCleansUp(t *testing.T) {
 	never := func(context.Context, string) ([]string, error) { return nil, nil }
 	start := time.Now()
 	res := (&Issuer{LookupTXT: never, Poll: 50 * time.Millisecond, Endpoints: map[string]string{"cloudflare": api.URL + "/cf"}}).Issue(context.Background(), job)
-	if res.OK || !strings.Contains(res.Error, "not visible within 1s") {
+	if res.OK || !strings.Contains(res.Error.Error(), "not visible within 1 second.") {
 		t.Fatalf("got %+v", res)
 	}
 	if time.Since(start) > 5*time.Second {

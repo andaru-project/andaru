@@ -1,6 +1,7 @@
 package config
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -181,5 +182,35 @@ func TestAliasSearchFiltersAndEmptyQuery(t *testing.T) {
 	ranges := searchAliasesInDeclaration(d, "2", AliasSearchQuery{Type: "addresses", Kind: "range"})
 	if len(ranges.Items) != 1 || ranges.Items[0].ID != "adr_dmzweb" {
 		t.Fatalf("kind=range = %+v, want adr_dmzweb", ranges.Items)
+	}
+}
+
+// The engine's words around a summary are a keyed message; the summary, which the highlights split, is only data.
+func TestAliasSearchSummaryMessage(t *testing.T) {
+	d := sampleAliasDeclaration()
+	d.Aliases.Ports = append(d.Aliases.Ports,
+		portAlias{identity: identity{ID: "svc_icmp", Name: "AnyICMP"}, Protocol: "icmpv6"},
+		portAlias{identity: identity{ID: "svc_empty", Name: "Nothing"}, Protocol: "group"},
+		portAlias{identity: identity{ID: "svc_big", Name: "Big"}, Protocol: "group", Members: []string{"svc_http", "svc_https", "svc_dns", "svc_ping"}})
+	got := searchAliasesInDeclaration(d, "1", AliasSearchQuery{Type: "ports", Limit: 50})
+	for id, want := range map[string]struct{ summary, message string }{
+		"svc_webgrp": {"HTTP, HTTPS", "Group: HTTP, HTTPS"},
+		"svc_icmp":   {"ICMPv6", "ICMPv6 (any type)"},
+		"svc_empty":  {"", "Empty group"},
+		"svc_big":    {"", "Group (4 aliases)"},
+		"svc_https":  {"TCP 443", ""},
+	} {
+		i := slices.IndexFunc(got.Items, func(it AliasSearchItem) bool { return it.ID == id })
+		if i < 0 {
+			t.Fatalf("%s missing", id)
+		}
+		it := got.Items[i]
+		message := ""
+		if it.SummaryMessage != nil {
+			message = it.SummaryMessage.Error()
+		}
+		if it.Summary != want.summary || message != want.message || joinSegments(it.SummaryHighlights) != want.summary {
+			t.Errorf("%s: summary %q, message %q, highlights %+v", id, it.Summary, message, it.SummaryHighlights)
+		}
 	}
 }

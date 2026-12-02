@@ -19,6 +19,18 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Why a list or a name's answer is not taken.
+const (
+	// NoAddresses is a name that resolved to no address.
+	NoAddresses msg.Key = "aliases.noAddresses"
+	// NoNameResolved is a host-name alias none of whose names resolved; each name says why.
+	NoNameResolved msg.Key = "aliases.noNameResolved"
+	memberInvalid  msg.Key = "aliases.memberInvalid"
+	tooManyMembers msg.Key = "aliases.tooManyMembers"
 )
 
 const (
@@ -53,11 +65,11 @@ type Request struct {
 
 // Result is the outcome of a request. OK with no members is an empty list; not OK keeps the last good list.
 type Result struct {
-	Request string   `json:"request"`
-	Hash    string   `json:"hash"` // the request's
-	OK      bool     `json:"ok"`
-	Members []string `json:"members,omitempty"` // addresses and networks, for a URL alias
-	Error   string   `json:"error,omitempty"`
+	Request string     `json:"request"`
+	Hash    string     `json:"hash"` // the request's
+	OK      bool       `json:"ok"`
+	Members []string   `json:"members,omitempty"` // addresses and networks, for a URL alias
+	Error   *msg.Error `json:"error,omitempty"`
 	// Names is each name's outcome, for a host-name alias.
 	Names     map[string]NameResult `json:"names,omitempty"`
 	FetchedAt time.Time             `json:"fetchedAt"`
@@ -65,30 +77,30 @@ type Result struct {
 
 // NameResult is what one host name resolved to, or why it did not.
 type NameResult struct {
-	Addresses []string `json:"addresses,omitempty"`
-	Error     string   `json:"error,omitempty"`
+	Addresses []string   `json:"addresses,omitempty"`
+	Error     *msg.Error `json:"error,omitempty"`
 }
 
 // State is what the engine keeps of one source of an alias, in Path(stateDir, alias, hash): a changed URL or set of
 // names is a new source, with a state of its own that starts empty.
 type State struct {
 	// Members is the last good list: for a host-name alias, every name's last good addresses.
-	Members     []string  `json:"members"`
-	LastSuccess time.Time `json:"lastSuccess,omitzero"`
-	LastAttempt time.Time `json:"lastAttempt,omitzero"`
-	LastError   string    `json:"lastError,omitempty"`
-	Failures    int       `json:"failures"`
-	Names       []Name    `json:"names,omitempty"`
+	Members     []string   `json:"members"`
+	LastSuccess time.Time  `json:"lastSuccess,omitzero"`
+	LastAttempt time.Time  `json:"lastAttempt,omitzero"`
+	LastError   *msg.Error `json:"lastError,omitempty"`
+	Failures    int        `json:"failures"`
+	Names       []Name     `json:"names,omitempty"`
 	// Pending are the requests sent for this source and not yet answered, oldest first.
 	Pending []string `json:"pending,omitempty"`
 }
 
 // Name is a host-name alias's name, with its last good addresses and its last outcome.
 type Name struct {
-	Name       string    `json:"name"`
-	Addresses  []string  `json:"addresses"`
-	Error      string    `json:"error,omitempty"`
-	ResolvedAt time.Time `json:"resolvedAt,omitzero"`
+	Name       string     `json:"name"`
+	Addresses  []string   `json:"addresses"`
+	Error      *msg.Error `json:"error,omitempty"`
+	ResolvedAt time.Time  `json:"resolvedAt,omitzero"`
 }
 
 // Hash names a source: the kind and the URL, or the kind and the names, sorted and lower-cased. The filter carries
@@ -176,7 +188,7 @@ const Corrupt = ".corrupt-"
 // MaxMembers.
 func Members(in []string) ([]string, error) {
 	if len(in) > MaxMembers {
-		return nil, fmt.Errorf("%d entries, more than %d", len(in), MaxMembers)
+		return nil, msg.New(tooManyMembers).With(map[string]any{"count": len(in), "max": MaxMembers})
 	}
 	out := make([]string, 0, len(in))
 	for _, s := range in {
@@ -186,7 +198,7 @@ func Members(in []string) ([]string, error) {
 		}
 		p, err := netip.ParsePrefix(s)
 		if err != nil || p.Addr().Is4In6() {
-			return nil, fmt.Errorf("%q is not an address or a network", s)
+			return nil, msg.New(memberInvalid).With(map[string]any{"value": s})
 		}
 		out = append(out, p.Masked().String())
 	}

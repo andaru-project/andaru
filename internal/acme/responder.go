@@ -2,13 +2,14 @@ package acme
 
 import (
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 // challengePath is the only path the HTTP-01 responder serves.
@@ -27,7 +28,7 @@ type responder struct {
 func startResponder(addr string) (*responder, error) {
 	l, err := net.Listen("tcp", addr)
 	if err != nil {
-		return nil, fmt.Errorf("listen for HTTP-01 on %s: %w", addr, err)
+		return nil, msg.New(listenFailed).With(map[string]any{"address": addr, "detail": err.Error()})
 	}
 	r := &responder{answers: map[string]string{}}
 	r.srv = &http.Server{Handler: r, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, MaxHeaderBytes: 8 << 10}

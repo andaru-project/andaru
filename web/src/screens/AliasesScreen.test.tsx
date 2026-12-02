@@ -539,7 +539,7 @@ it('shows dynamic alias fetch status, failure streaks, per-name resolutions, fil
             lastSuccess: '2026-11-26T20:00:00Z',
             lastAttempt: '2026-11-26T21:00:00Z',
             entries: 14,
-            lastError: 'upstream HTTP 503',
+            lastError: { message: 'upstream HTTP 503' },
             failures: 3,
           },
           {
@@ -551,8 +551,8 @@ it('shows dynamic alias fetch status, failure streaks, per-name resolutions, fil
             entries: 1,
             failures: 0,
             names: [
-              { name: 'vpn.example.com', addresses: ['203.0.113.10'], error: 'stale AAAA', resolvedAt: '2026-11-26T20:30:00Z' },
-              { name: 'dead.example.com', addresses: null, error: 'NXDOMAIN', resolvedAt: null },
+              { name: 'vpn.example.com', addresses: ['203.0.113.10'], error: { message: 'stale AAAA' }, resolvedAt: '2026-11-26T20:30:00Z' },
+              { name: 'dead.example.com', addresses: null, error: { message: 'NXDOMAIN' }, resolvedAt: null },
               { name: 'pending.example.com', addresses: [], resolvedAt: null },
             ],
           },
@@ -563,7 +563,7 @@ it('shows dynamic alias fetch status, failure streaks, per-name resolutions, fil
             lastSuccess: null,
             lastAttempt: '2026-11-26T21:15:00Z',
             entries: 0,
-            lastError: 'timeout! ',
+            lastError: { message: 'timeout! ' },
             failures: 1,
           },
           {
@@ -583,7 +583,7 @@ it('shows dynamic alias fetch status, failure streaks, per-name resolutions, fil
             lastSuccess: null,
             lastAttempt: null,
             entries: 0,
-            lastError: 'stale-mismatch-error',
+            lastError: { message: 'stale-mismatch-error' },
             failures: 5,
           },
           {
@@ -593,7 +593,7 @@ it('shows dynamic alias fetch status, failure streaks, per-name resolutions, fil
             lastSuccess: '2026-11-26T20:00:00Z',
             lastAttempt: '2026-11-26T20:00:00Z',
             entries: 2,
-            lastError: 'stale-dynamic-kind-error',
+            lastError: { message: 'stale-dynamic-kind-error' },
             failures: 2,
             names: [{ name: 'old.example.com', addresses: ['198.51.100.9'], resolvedAt: '2026-11-26T20:00:00Z' }],
           },

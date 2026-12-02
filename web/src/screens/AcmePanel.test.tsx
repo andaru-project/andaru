@@ -182,7 +182,7 @@ describe('AcmePanel', () => {
       '/api/v1/config/acme/orders': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [sampleOrder] }),
       '/api/v1/config/segments': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [sampleSegment] }),
       '/api/v1/status/acme': () => jsonResponse(200, {
-        items: [{ orderId: 'aco_edge', accountId: 'aca_le_prod', state: 'failed', lastError: 'DNS timeout' }],
+        items: [{ orderId: 'aco_edge', accountId: 'aca_le_prod', state: 'failed', lastError: { message: 'Engine says no.', key: 'acme.dnsRecordNotVisible', params: { name: '_acme-challenge.example.com', count: 120 } } }],
         accounts: [],
       }),
     });
@@ -199,7 +199,7 @@ describe('AcmePanel', () => {
       />,
     );
 
-    expect(await screen.findByText('DNS timeout')).toBeInTheDocument();
+    expect(await screen.findByText('The TXT record of _acme-challenge.example.com was not visible within 120 seconds.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Add ACME order' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add ACME order' });
     fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: 'Bad HTTP Wildcard' } });

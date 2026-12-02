@@ -101,6 +101,16 @@ describe('AliasPicker', () => {
               { text: '-proxy', match: false },
             ],
           },
+          {
+            id: 'adr_wsgroup',
+            name: 'all-ws',
+            kind: 'group',
+            summary: 'ws-a, lan',
+            summaryMessage: { message: 'Group: ws-a, lan', key: 'aliasSearch.group', params: { summary: 'ws-a, lan' } },
+            score: 300,
+            highlights: [{ text: 'all-', match: false }, { text: 'ws', match: true }],
+            summaryHighlights: [{ text: 'ws', match: true }, { text: '-a, lan', match: false }],
+          },
         ],
       }),
     });
@@ -115,7 +125,7 @@ describe('AliasPicker', () => {
 
     const options = await waitFor(() => {
       const found = screen.getAllByRole('option', { hidden: true });
-      expect(found.length).toBe(2);
+      expect(found.length).toBe(3);
       return found;
     });
 
@@ -136,6 +146,9 @@ describe('AliasPicker', () => {
     // Matching segments are bolded with <strong>.
     const strongs = Array.from(options[0].querySelectorAll('strong')).map((el) => el.textContent);
     expect(strongs).toEqual(['w', 's']);
+    // The engine's words around a summary are rendered from its key, the summary highlighted inside them.
+    expect(options[2].textContent).toContain('Group: ws-a, lan');
+    expect(Array.from(options[2].querySelectorAll('strong')).map((el) => el.textContent)).toEqual(['ws', 'ws']);
 
     // Picking an item not in initialOptions preserves its name in the selected pill.
     await user.click(options[0]);

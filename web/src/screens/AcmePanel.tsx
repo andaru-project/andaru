@@ -21,7 +21,7 @@ import {
 } from '@mantine/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
-import { t } from '../i18n';
+import { engineText, t } from '../i18n';
 import { newSecretName } from '../secrets';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type {
@@ -458,7 +458,7 @@ export function AcmePanel({
                               <Stack gap={2}>
                                 <Badge size="sm" color={badge.color} variant="light">{badge.label}</Badge>
                                 {st?.lastError && (
-                                  <Text size="xs" c="red" lineClamp={2} title={st.lastError}>{st.lastError}</Text>
+                                  <Text size="xs" c="red" lineClamp={2} title={engineText(st.lastError)}>{engineText(st.lastError)}</Text>
                                 )}
                                 {st?.nextRenewAt && (
                                   <Text size="xs" c="dimmed" className="tabular">

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -21,6 +22,7 @@ import (
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
 )
 
@@ -212,15 +214,15 @@ func TestAliasResultsKeepTheLastGoodList(t *testing.T) {
 	for n, r := range []aliasfeed.Result{
 		{OK: true, Members: []string{"192.0.2.1", "<html>"}},
 		{OK: true, Members: many},
-		{OK: false, Error: "status 503"},
+		{OK: false, Error: plainMsg("status 503")},
 	} {
 		r.Request = b.ask(urlAlias)
 		s = b.answer(urlAlias, r)
-		if !slices.Equal(s.Members, good) || s.Failures != n+1 || s.LastError == "" || b.realized != 1 {
+		if !slices.Equal(s.Members, good) || s.Failures != n+1 || s.LastError == nil || b.realized != 1 {
 			t.Fatalf("failure %d: state %+v", n, s)
 		}
-		if n < 2 && !strings.HasPrefix(s.LastError, "result not valid") {
-			t.Fatalf("failure %d: %q", n, s.LastError)
+		if want := []string{"aliases.memberInvalid", "aliases.tooManyMembers", "common.detail"}[n]; string(s.LastError.Key) != want {
+			t.Fatalf("failure %d: %+v, want %s", n, s.LastError, want)
 		}
 		// The third in a row raises the notification.
 		if got := b.notices(); n < 2 && len(got) != 0 || n == 2 && !slices.Equal(got, []string{"alias/" + urlAlias + " warning"}) {
@@ -233,7 +235,7 @@ func TestAliasResultsKeepTheLastGoodList(t *testing.T) {
 	}
 	// An empty list is a list: it replaces the last, and the success clears the notification.
 	s = b.answer(urlAlias, aliasfeed.Result{Request: b.ask(urlAlias), OK: true})
-	if s.Members == nil || len(s.Members) != 0 || s.Failures != 0 || s.LastError != "" || b.realized != 2 {
+	if s.Members == nil || len(s.Members) != 0 || s.Failures != 0 || s.LastError != nil || b.realized != 2 {
 		t.Fatalf("state %+v realized %d", s, b.realized)
 	}
 	if got := b.notices(); !slices.Equal(got, []string{"alias/" + urlAlias + " "}) {
@@ -251,22 +253,22 @@ func TestHostNameResultsKeepEachName(t *testing.T) {
 	// A failed name keeps what it last resolved to and shows its error; the other's answer is taken, and the alias,
 	// with one name answered, has not failed.
 	s = b.answer(hostAlias, aliasfeed.Result{Request: b.ask(hostAlias), Names: map[string]aliasfeed.NameResult{
-		"a.example": {Addresses: []string{"192.0.2.9"}}, "b.example": {Error: "NXDOMAIN"}}})
-	if !slices.Equal(s.Members, []string{"192.0.2.2", "192.0.2.9"}) || s.Failures != 0 || s.LastError != "" || !s.LastSuccess.Equal(b.now) ||
-		s.Names[1].Error != "NXDOMAIN" || !slices.Equal(s.Names[1].Addresses, []string{"192.0.2.2"}) {
+		"a.example": {Addresses: []string{"192.0.2.9"}}, "b.example": {Error: plainMsg("NXDOMAIN")}}})
+	if !slices.Equal(s.Members, []string{"192.0.2.2", "192.0.2.9"}) || s.Failures != 0 || s.LastError != nil || !s.LastSuccess.Equal(b.now) ||
+		s.Names[1].Error.Error() != "NXDOMAIN" || !slices.Equal(s.Names[1].Addresses, []string{"192.0.2.2"}) {
 		t.Fatalf("state %+v", s)
 	}
 	// Every name failing fails the alias; a name answered with no addresses, and none an error, failed.
 	s = b.answer(hostAlias, aliasfeed.Result{Request: b.ask(hostAlias), OK: true, Names: map[string]aliasfeed.NameResult{
-		"a.example": {}, "b.example": {Error: "SERVFAIL"}}})
-	if !slices.Equal(s.Members, []string{"192.0.2.2", "192.0.2.9"}) || s.Failures != 1 || s.LastError != "a.example: no addresses; b.example: SERVFAIL" ||
-		s.Names[0].Error != "no addresses" {
+		"a.example": {}, "b.example": {Error: plainMsg("SERVFAIL")}}})
+	if !slices.Equal(s.Members, []string{"192.0.2.2", "192.0.2.9"}) || s.Failures != 1 || s.LastError.Key != aliasNoNameResolved ||
+		s.Names[0].Error.Key != aliasNoAddresses || s.Names[1].Error.Error() != "SERVFAIL" {
 		t.Fatalf("state %+v", s)
 	}
 	// A network for a name is not valid, and replaces nothing.
 	s = b.answer(hostAlias, aliasfeed.Result{Request: b.ask(hostAlias), OK: true, Names: map[string]aliasfeed.NameResult{
 		"a.example": {Addresses: []string{"192.0.2.0/24"}}, "b.example": {Addresses: []string{"192.0.2.3"}}}})
-	if !slices.Equal(s.Members, []string{"192.0.2.2", "192.0.2.9"}) || s.Failures != 2 || !strings.HasPrefix(s.LastError, "result not valid") {
+	if !slices.Equal(s.Members, []string{"192.0.2.2", "192.0.2.9"}) || s.Failures != 2 || s.LastError.Key != aliasNameNetwork {
 		t.Fatalf("state %+v", s)
 	}
 }
@@ -292,8 +294,8 @@ func TestAliasResultsMatchTheirRequest(t *testing.T) {
 	}
 	// The same answer twice is taken once.
 	first := b.answer(urlAlias, aliasfeed.Result{Request: req, OK: true, Members: []string{"192.0.2.1"}})
-	again := b.answer(urlAlias, aliasfeed.Result{Request: req, OK: false, Error: "late"})
-	if !slices.Equal(first.Members, []string{"192.0.2.1"}) || again.Failures != 0 || again.LastError != "" {
+	again := b.answer(urlAlias, aliasfeed.Result{Request: req, OK: false, Error: plainMsg("late")})
+	if !slices.Equal(first.Members, []string{"192.0.2.1"}) || again.Failures != 0 || again.LastError != nil {
 		t.Fatalf("state %+v then %+v", first, again)
 	}
 	// The requests a source waits for are bounded: the oldest are pushed out, and their answers dropped.
@@ -359,7 +361,7 @@ func TestSavedChangesKeepTheLiveSource(t *testing.T) {
 func TestUnwantedSourcesAreRemovedByAge(t *testing.T) {
 	b := newFeedBench(t)
 	for range aliasFailures {
-		b.answer(urlAlias, aliasfeed.Result{Request: b.ask(urlAlias), Error: "timeout"})
+		b.answer(urlAlias, aliasfeed.Result{Request: b.ask(urlAlias), Error: plainMsg("timeout")})
 	}
 	b.noticesFor(urlAlias)
 	gone := b.src(0)
@@ -515,7 +517,7 @@ func TestAliasesAPI(t *testing.T) {
 		}
 	}
 	b.answer(hostAlias, aliasfeed.Result{Request: b.ask(hostAlias), Names: map[string]aliasfeed.NameResult{
-		"a.example": {Addresses: []string{"192.0.2.1"}}, "b.example": {Error: "NXDOMAIN"}}, FetchedAt: b.now})
+		"a.example": {Addresses: []string{"192.0.2.1"}}, "b.example": {Error: plainMsg("NXDOMAIN")}}, FetchedAt: b.now})
 	if w := call(http.MethodGet, aliasesPath+"/status", authz.StatusRead); w.Code != http.StatusForbidden {
 		t.Fatalf("without configuration.read: %d", w.Code)
 	}
@@ -528,7 +530,7 @@ func TestAliasesAPI(t *testing.T) {
 	want := []string{
 		`{"id":"` + urlAlias + `","name":"cloudflare","kind":"url","lastSuccess":null,"lastAttempt":"` + first + `","entries":0,"failures":0}`,
 		`{"id":"` + hostAlias + `","name":"vpn","kind":"hostnames","lastSuccess":"` + at + `","lastAttempt":"` + at + `","entries":1,"failures":0,` +
-			`"names":[{"name":"a.example","addresses":["192.0.2.1"],"resolvedAt":"` + at + `"},{"name":"b.example","addresses":[],"error":"NXDOMAIN","resolvedAt":null}]}`,
+			`"names":[{"name":"a.example","addresses":["192.0.2.1"],"resolvedAt":"` + at + `"},{"name":"b.example","addresses":[],"error":{"message":"NXDOMAIN","key":"common.detail","params":{"detail":"NXDOMAIN"}},"resolvedAt":null}]}`,
 	}
 	for i, item := range status.Items {
 		if string(item) != want[i] {
@@ -568,8 +570,8 @@ func TestAliasLoadIsRetried(t *testing.T) {
 	b.f.realize = func(context.Context) error { b.realized++; return fmt.Errorf("lock held") }
 	b.answer(urlAlias, aliasfeed.Result{Request: b.ask(urlAlias), OK: true, Members: []string{"192.0.2.1"}})
 	b.f.realize = func(context.Context) error { b.realized++; return nil }
-	b.answer(urlAlias, aliasfeed.Result{Request: b.ask(urlAlias), OK: false, Error: "timeout"})
-	b.answer(urlAlias, aliasfeed.Result{Request: b.ask(urlAlias), OK: false, Error: "timeout"})
+	b.answer(urlAlias, aliasfeed.Result{Request: b.ask(urlAlias), OK: false, Error: plainMsg("timeout")})
+	b.answer(urlAlias, aliasfeed.Result{Request: b.ask(urlAlias), OK: false, Error: plainMsg("timeout")})
 	if b.realized != 2 {
 		t.Fatalf("realized %d times", b.realized)
 	}
@@ -668,7 +670,7 @@ func TestAliasNotificationFollowsTheAlias(t *testing.T) {
 	b := newFeedBench(t)
 	warn, clear := []string{"alias/" + urlAlias + " warning"}, []string{"alias/" + urlAlias + " "}
 	for range aliasFailures {
-		b.answer(urlAlias, aliasfeed.Result{Request: b.ask(urlAlias), Error: "status 404"})
+		b.answer(urlAlias, aliasfeed.Result{Request: b.ask(urlAlias), Error: plainMsg("status 404")})
 	}
 	if got := b.noticesFor(urlAlias); !slices.Equal(got, warn) {
 		t.Fatalf("notices %q", got)
@@ -690,7 +692,7 @@ func TestAliasNotificationFollowsTheAlias(t *testing.T) {
 	}
 	// The new source fails in turn, then answers: raised, then cleared.
 	for range aliasFailures {
-		b.answer(urlAlias, aliasfeed.Result{Request: b.ask(urlAlias), Error: "timeout"})
+		b.answer(urlAlias, aliasfeed.Result{Request: b.ask(urlAlias), Error: plainMsg("timeout")})
 	}
 	b.answer(urlAlias, aliasfeed.Result{Request: b.ask(urlAlias), OK: true})
 	if got := b.noticesFor(urlAlias); !slices.Equal(got, append(warn, clear...)) {
@@ -735,7 +737,7 @@ func TestHostNamesMatchWhateverTheirCase(t *testing.T) {
 	b.list[1].Names = []string{"a.example", "B.example"}
 	b.live = slices.Clone(b.list)
 	s = b.answer(hostAlias, aliasfeed.Result{Request: b.ask(hostAlias), Names: map[string]aliasfeed.NameResult{
-		"a.example": {Error: "NXDOMAIN"}, "b.example": {Addresses: []string{"192.0.2.3"}}}})
+		"a.example": {Error: plainMsg("NXDOMAIN")}, "b.example": {Addresses: []string{"192.0.2.3"}}}})
 	if !slices.Equal(s.Members, []string{"192.0.2.1", "192.0.2.3"}) || s.Names[0].Name != "a.example" || s.Names[1].Name != "B.example" {
 		t.Fatalf("state %+v", s)
 	}
@@ -743,7 +745,7 @@ func TestHostNamesMatchWhateverTheirCase(t *testing.T) {
 	b.list[1].Names = []string{"A.EXAMPLE", "b.example"}
 	w := httptest.NewRecorder()
 	aliasesAPI{feeds: b.f}.status(w, httptest.NewRequest(http.MethodGet, aliasesPath+"/status", nil))
-	if !strings.Contains(w.Body.String(), `{"name":"A.EXAMPLE","addresses":["192.0.2.1"],"error":"NXDOMAIN"`) {
+	if !strings.Contains(w.Body.String(), `{"name":"A.EXAMPLE","addresses":["192.0.2.1"],"error":{"message":"NXDOMAIN","key":"common.detail","params":{"detail":"NXDOMAIN"}}`) {
 		t.Fatalf("status %s", w.Body)
 	}
 }
@@ -851,7 +853,7 @@ func TestTheLiveFilterKeepsItsWarning(t *testing.T) {
 	b := newFeedBench(t)
 	old := b.src(0)
 	for range aliasFailures {
-		b.answer(urlAlias, aliasfeed.Result{Request: b.ask(urlAlias), Error: "status 404"})
+		b.answer(urlAlias, aliasfeed.Result{Request: b.ask(urlAlias), Error: plainMsg("status 404")})
 	}
 	b.goLive(urlAlias, old.hash)
 	b.list[0].URL = "https://lists.example/v4"
@@ -869,7 +871,7 @@ func TestTheLiveFilterKeepsItsWarning(t *testing.T) {
 func TestAnUnsentClearIsSentAgain(t *testing.T) {
 	b := newFeedBench(t)
 	for range aliasFailures {
-		b.answer(urlAlias, aliasfeed.Result{Request: b.ask(urlAlias), Error: "status 404"})
+		b.answer(urlAlias, aliasfeed.Result{Request: b.ask(urlAlias), Error: plainMsg("status 404")})
 	}
 	b.noticesFor(urlAlias)
 	publish := b.f.publish
@@ -942,3 +944,6 @@ func TestEachStartClearsAWellAlias(t *testing.T) {
 		t.Fatalf("cleared twice in one start: %q", got)
 	}
 }
+
+// plainMsg is a message as andaru-outbound sent text before messages had keys.
+func plainMsg(s string) *msg.Error { return msg.Wrap(msg.Detail, errors.New(s)) }

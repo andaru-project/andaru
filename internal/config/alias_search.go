@@ -3,11 +3,20 @@ package config
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"net/netip"
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// The engine's words around an alias's summary: {summary} is the summary itself, which the UI highlights.
+const (
+	aliasSearchAnyType    msg.Key = "aliasSearch.anyType"
+	aliasSearchEmptyGroup msg.Key = "aliasSearch.emptyGroup"
+	aliasSearchGroup      msg.Key = "aliasSearch.group"
+	aliasSearchGroupSize  msg.Key = "aliasSearch.groupSize"
 )
 
 // AliasSearchQuery describes a similarity search over saved address or port aliases.
@@ -29,12 +38,15 @@ type TextSegment struct {
 
 // AliasSearchItem is one ranked alias match returned by SearchAliases.
 type AliasSearchItem struct {
-	ID                string        `json:"id"`
-	Name              string        `json:"name"`
-	Description       string        `json:"description,omitempty"`
-	Kind              string        `json:"kind,omitempty"`
-	Protocol          string        `json:"protocol,omitempty"`
-	Summary           string        `json:"summary"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Kind        string `json:"kind,omitempty"`
+	Protocol    string `json:"protocol,omitempty"`
+	// Summary is the alias's content, only data: addresses, ports, member names. SummaryHighlights split it.
+	Summary string `json:"summary"`
+	// SummaryMessage, when set, is the summary as shown: the engine's words around it, keyed, its {summary} Summary.
+	SummaryMessage    *msg.Error    `json:"summaryMessage,omitempty"`
 	Score             int           `json:"score"`
 	Highlights        []TextSegment `json:"highlights"`
 	SummaryHighlights []TextSegment `json:"summaryHighlights,omitempty"`
@@ -105,8 +117,8 @@ func searchAliasesInSet(ctx context.Context, set *aliasSet, savedVersion Version
 			if query.Family != "" && !addressMatchesFamily(byID, a.ID, query.Family == "ipv6", false) {
 				continue
 			}
-			summary := addressSummary(a, byID)
-			item, ok := matchAlias(a.ID, a.Name, a.Description, a.Kind, "", summary, qRunes)
+			summary, framed := addressSummary(a, byID)
+			item, ok := matchAlias(a.ID, a.Name, a.Description, a.Kind, "", summary, framed, qRunes)
 			if ok {
 				items = append(items, item)
 			}
@@ -129,8 +141,8 @@ func searchAliasesInSet(ctx context.Context, set *aliasSet, savedVersion Version
 			if query.Kind != "" && p.Protocol != query.Kind {
 				continue
 			}
-			summary := portSummary(p, byID)
-			item, ok := matchAlias(p.ID, p.Name, p.Description, "", p.Protocol, summary, qRunes)
+			summary, framed := portSummary(p, byID)
+			item, ok := matchAlias(p.ID, p.Name, p.Description, "", p.Protocol, summary, framed, qRunes)
 			if ok {
 				items = append(items, item)
 			}
@@ -190,18 +202,19 @@ func addressMatchesFamily(byID map[string]address, id string, six, nested bool) 
 	return err == nil && ((six && v.Is6() && !v.Is4In6()) || (!six && v.Is4()))
 }
 
-func addressSummary(a address, byID map[string]address) string {
+// addressSummary is an address alias's summary, and the message around it, if any.
+func addressSummary(a address, byID map[string]address) (string, *msg.Error) {
 	switch a.Kind {
 	case "host":
-		return a.Address
+		return a.Address, nil
 	case "network":
-		return a.Prefix
+		return a.Prefix, nil
 	case "range":
-		return a.First + "–" + a.Last
+		return a.First + "–" + a.Last, nil
 	case "url":
-		return a.URL
+		return a.URL, nil
 	case "hostnames":
-		return strings.Join(a.Names, ", ")
+		return strings.Join(a.Names, ", "), nil
 	case "group":
 		return groupMemberSummary(a.Members, func(id string) string {
 			if m, ok := byID[id]; ok {
@@ -210,24 +223,21 @@ func addressSummary(a address, byID map[string]address) string {
 			return id
 		})
 	default:
-		return ""
+		return "", nil
 	}
 }
 
-func portSummary(p portAlias, byID map[string]portAlias) string {
+// portSummary is a port alias's summary, and the message around it, if any.
+func portSummary(p portAlias, byID map[string]portAlias) (string, *msg.Error) {
 	switch p.Protocol {
 	case "tcp", "udp":
-		return strings.ToUpper(p.Protocol) + " " + strings.Join(p.Ports, ", ")
-	case "icmp":
+		return strings.ToUpper(p.Protocol) + " " + strings.Join(p.Ports, ", "), nil
+	case "icmp", "icmpv6":
+		name := map[string]string{"icmp": "ICMP", "icmpv6": "ICMPv6"}[p.Protocol]
 		if len(p.Types) == 0 {
-			return "ICMP (any type)"
+			return name, msg.New(aliasSearchAnyType).With(map[string]any{"summary": name})
 		}
-		return "ICMP " + strings.Join(p.Types, ", ")
-	case "icmpv6":
-		if len(p.Types) == 0 {
-			return "ICMPv6 (any type)"
-		}
-		return "ICMPv6 " + strings.Join(p.Types, ", ")
+		return name + " " + strings.Join(p.Types, ", "), nil
 	case "group":
 		return groupMemberSummary(p.Members, func(id string) string {
 			if m, ok := byID[id]; ok {
@@ -236,32 +246,34 @@ func portSummary(p portAlias, byID map[string]portAlias) string {
 			return id
 		})
 	default:
-		return ""
+		return "", nil
 	}
 }
 
-func groupMemberSummary(members []string, nameOf func(string) string) string {
+func groupMemberSummary(members []string, nameOf func(string) string) (string, *msg.Error) {
 	if len(members) == 0 {
-		return "Empty group"
+		return "", msg.New(aliasSearchEmptyGroup)
 	}
 	if len(members) <= 3 {
 		names := make([]string, len(members))
 		for i, id := range members {
 			names[i] = nameOf(id)
 		}
-		return "Group: " + strings.Join(names, ", ")
+		summary := strings.Join(names, ", ")
+		return summary, msg.New(aliasSearchGroup).With(map[string]any{"summary": summary})
 	}
-	return fmt.Sprintf("Group (%d aliases)", len(members))
+	return "", msg.New(aliasSearchGroupSize).With(map[string]any{"count": len(members)})
 }
 
-func matchAlias(id, name, description, kind, protocol, summary string, qRunes []rune) (AliasSearchItem, bool) {
+func matchAlias(id, name, description, kind, protocol, summary string, framed *msg.Error, qRunes []rune) (AliasSearchItem, bool) {
 	item := AliasSearchItem{
-		ID:          id,
-		Name:        name,
-		Description: description,
-		Kind:        kind,
-		Protocol:    protocol,
-		Summary:     summary,
+		ID:             id,
+		Name:           name,
+		Description:    description,
+		Kind:           kind,
+		Protocol:       protocol,
+		Summary:        summary,
+		SummaryMessage: framed,
 	}
 	if len(qRunes) == 0 {
 		item.Highlights = []TextSegment{{Text: name, Match: false}}

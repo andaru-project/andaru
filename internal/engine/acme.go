@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -45,6 +46,18 @@ const (
 	acmeOrderRunning      msg.Key = "api.acme.orderRunning"
 	acmeSafeMode          msg.Key = "api.acme.safeMode"
 	acmeSecretsUnresolved msg.Key = "api.acme.secretsUnresolved"
+	// Why a run failed in the engine.
+	acmeRunCertificateMissing msg.Key = "acme.run.certificateMissing"
+	acmeRunCertificateRefused msg.Key = "acme.run.certificateRefused"
+	acmeRunCertificateUnsaved msg.Key = "acme.run.certificateUnsaved"
+	acmeRunEngineStopped      msg.Key = "acme.run.engineStopped"
+	acmeRunNoAnswer           msg.Key = "acme.run.noAnswer"
+	acmeRunNoBus              msg.Key = "acme.run.noBus"
+	acmeRunNoRealizer         msg.Key = "acme.run.noRealizer"
+	acmeRunPrepareFailed      msg.Key = "acme.run.prepareFailed"
+	acmeRunRedirectFailed     msg.Key = "acme.run.redirectFailed"
+	acmeRunResponderLate      msg.Key = "acme.run.responderLate"
+	acmeRunSendFailed         msg.Key = "acme.run.sendFailed"
 )
 
 const (
@@ -69,13 +82,29 @@ var (
 )
 
 // acmeNotReady is an order that cannot start: its secrets are unresolved, or its HTTP-01 segments are not applied.
-type acmeNotReady struct{ failure *apiFailure }
+type acmeNotReady struct {
+	failure *apiFailure
+	reason  *msg.Error
+}
 
 func (e *acmeNotReady) Error() string { return e.failure.message }
 
 // newNotReady is an acmeNotReady with reason.
 func newNotReady(reason *msg.Error) *acmeNotReady {
-	return &acmeNotReady{failure(http.StatusConflict, "ACME_ORDER_NOT_READY", reason)}
+	return &acmeNotReady{failure(http.StatusConflict, "ACME_ORDER_NOT_READY", reason), reason}
+}
+
+// acmeRunError is why preparing or running an order failed: an order not ready says its reason.
+func acmeRunError(err error) *msg.Error {
+	var notReady *acmeNotReady
+	var m *msg.Error
+	switch {
+	case errors.As(err, &notReady):
+		return notReady.reason
+	case errors.As(err, &m):
+		return m
+	}
+	return msg.Wrap(acmeRunPrepareFailed, err)
 }
 
 // acmeStore is what the coordinator reads and saves of the configuration.
@@ -90,7 +119,7 @@ type acmeOrderState struct {
 	State           string     `json:"state"`
 	LastAttemptAt   *time.Time `json:"lastAttemptAt,omitempty"`
 	LastSucceededAt *time.Time `json:"lastSucceededAt,omitempty"`
-	LastError       string     `json:"lastError,omitempty"`
+	LastError       *msg.Error `json:"lastError,omitempty"`
 }
 
 type acmeAccountState struct {
@@ -174,7 +203,7 @@ func (c *acmeCoordinator) load() acmeState {
 	}
 	for _, o := range s.Orders {
 		if o.State == "running" {
-			o.State, o.LastError = "failed", "The engine stopped while the order ran."
+			o.State, o.LastError = "failed", msg.New(acmeRunEngineStopped)
 		}
 	}
 	return s
@@ -316,7 +345,7 @@ func (c *acmeCoordinator) start(o config.ACMEOrder, staging bool) error {
 
 	job, run, ifaces, err := c.prepare(o, staging, cached)
 	if err != nil {
-		res := acme.Result{Error: err.Error()}
+		res := acme.Result{Error: acmeRunError(err)}
 		c.mu.Lock()
 		delete(c.runs, o.ID)
 		c.recordLocked(o, staging, res)
@@ -432,12 +461,12 @@ func liveHTTP01Interfaces(stateDir, orderID string) ([]string, error) {
 // execute sends the job, opens the HTTP-01 redirect only once andaru-outbound reports the responder listening,
 // and waits for the result.
 func (c *acmeCoordinator) execute(ctx context.Context, run *acmeRun, job acme.Job, ifaces []string) acme.Result {
-	failed := func(err error) acme.Result {
-		return acme.Result{JobID: run.jobID, OrderID: job.OrderID, Error: err.Error()}
+	failed := func(m *msg.Error) acme.Result {
+		return acme.Result{JobID: run.jobID, OrderID: job.OrderID, Error: m}
 	}
 	if len(ifaces) > 0 {
 		if c.realize == nil {
-			return failed(errors.New("no realizer"))
+			return failed(msg.New(acmeRunNoRealizer))
 		}
 		// Serialize HTTP-01 runs so concurrent orders never flush each other's active nftables redirect set.
 		c.http01Mu.Lock()
@@ -445,16 +474,15 @@ func (c *acmeCoordinator) execute(ctx context.Context, run *acmeRun, job acme.Jo
 	}
 	deadline := c.now().Add(c.timeout).UTC()
 	job.Deadline = &deadline
+	if c.publish == nil {
+		return failed(msg.New(acmeRunNoBus))
+	}
 	payload, err := bus.NewEvent(acme.JobType, "engine", job)
 	if err == nil {
-		if c.publish == nil {
-			err = errors.New("no event bus")
-		} else {
-			err = c.publish(acme.OrderTopic(job.OrderID), payload)
-		}
+		err = c.publish(acme.OrderTopic(job.OrderID), payload)
 	}
 	if err != nil {
-		return failed(fmt.Errorf("send the order to andaru-outbound: %w", err))
+		return failed(msg.Wrap(acmeRunSendFailed, err))
 	}
 	timer := time.NewTimer(c.timeout)
 	defer timer.Stop()
@@ -468,16 +496,16 @@ func (c *acmeCoordinator) execute(ctx context.Context, run *acmeRun, job acme.Jo
 			readyTimer.Stop()
 			return res
 		case <-readyTimer.C:
-			return failed(errors.New("andaru-outbound did not start the HTTP-01 responder in time; is it running?"))
+			return failed(msg.New(acmeRunResponderLate))
 		case <-timer.C:
-			return failed(errors.New("andaru-outbound did not answer in time; is it running?"))
+			return failed(msg.New(acmeRunNoAnswer))
 		case <-ctx.Done():
-			return failed(errors.New("the engine stopped"))
+			return failed(msg.New(acmeRunEngineStopped))
 		}
 		// Re-read the live generation's interfaces right before opening in case an apply happened while waiting.
 		liveIfaces, liveErr := liveHTTP01Interfaces(c.stateDir, job.OrderID)
 		if liveErr != nil {
-			return failed(liveErr)
+			return failed(acmeRunError(liveErr))
 		}
 		c.nftMu.Lock()
 		rctx, cancel := context.WithTimeout(ctx, acmeRealizeLimit)
@@ -500,16 +528,16 @@ func (c *acmeCoordinator) execute(ctx context.Context, run *acmeRun, job acme.Jo
 			c.nftMu.Unlock()
 		}()
 		if openErr != nil {
-			return failed(fmt.Errorf("open the HTTP-01 redirect: %w", openErr))
+			return failed(msg.Wrap(acmeRunRedirectFailed, openErr))
 		}
 	}
 	select {
 	case res := <-run.results:
 		return res
 	case <-timer.C:
-		return failed(errors.New("andaru-outbound did not answer in time; is it running?"))
+		return failed(msg.New(acmeRunNoAnswer))
 	case <-ctx.Done():
-		return failed(errors.New("the engine stopped"))
+		return failed(msg.New(acmeRunEngineStopped))
 	}
 }
 
@@ -605,15 +633,17 @@ func (c *acmeCoordinator) finish(life context.Context, run *acmeRun, res acme.Re
 	if res.OK {
 		var err error
 		if imported, err = pki.Import([]byte(res.CertPEM), []byte(res.ChainPEM), []byte(run.keyPEM)); err != nil {
-			res.OK, res.Error = false, "The issued certificate was refused: "+err.Error()+"."
+			res.OK, res.Error = false, msg.Wrap(acmeRunCertificateRefused, err)
 		} else if missing := slices.DeleteFunc(slices.Clone(o.Domains), func(d string) bool { return slices.Contains(imported.Info.SANs, d) }); len(missing) > 0 {
-			res.OK, res.Error = false, "The issued certificate does not cover "+strings.Join(missing, ", ")+"."
+			res.OK, res.Error = false, msg.New(acmeRunCertificateMissing).With(map[string]any{"domains": strings.Join(missing, ", ")})
 		}
 	}
 	certID := o.CertificateID
 	if res.OK && !run.staging {
 		if err := c.save(ctx, o, &certID, imported); err != nil {
-			res.OK, res.Error = false, "The issued certificate was not saved: "+err.Error()
+			if res.OK = false; !errors.As(err, &res.Error) { // a keyed reason says what failed
+				res.Error = msg.Wrap(acmeRunCertificateUnsaved, err)
+			}
 		}
 	}
 	c.mu.Lock()
@@ -651,7 +681,7 @@ func (c *acmeCoordinator) save(ctx context.Context, o config.ACMEOrder, certID *
 	}
 	finish, err := beginAudit(ctx, c.audits, requestActor{Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "local"}, audit.ActionCertificateRenewed, *certID)
 	if err != nil {
-		return errors.New("security audit storage is unavailable")
+		return msg.New(msg.AuditUnavailable)
 	}
 	var saved config.SaveResult
 	var fault *config.Fault
@@ -701,12 +731,12 @@ func (c *acmeCoordinator) recordLocked(o config.ACMEOrder, staging bool, res acm
 	st := c.orderStateLocked(o.ID)
 	st.LastAttemptAt = &now
 	if res.OK {
-		st.State, st.LastError = "succeeded", ""
+		st.State, st.LastError = "succeeded", nil
 		if !staging {
 			st.LastSucceededAt = &now
 		}
 	} else {
-		st.State, st.LastError = "failed", notify.Detail(res.Error)
+		st.State, st.LastError = "failed", clippedDetail(res.Error)
 	}
 	c.saveLocked()
 }
@@ -718,8 +748,26 @@ func (c *acmeCoordinator) notifyRun(o config.ACMEOrder, staging bool, res acme.R
 	case res.OK:
 		c.clear(o)
 	default:
-		c.raise(o, notify.Warning, "ACME order "+o.Name+" failed", res.Error)
+		detail := ""
+		if res.Error != nil {
+			detail = res.Error.Error()
+		}
+		c.raise(o, notify.Warning, "ACME order "+o.Name+" failed", detail)
 	}
+}
+
+// clippedDetail is m with its {detail}, text from elsewhere, clipped as a notification's detail is.
+func clippedDetail(m *msg.Error) *msg.Error {
+	if m == nil {
+		return nil
+	}
+	d, ok := m.Params["detail"].(string)
+	if !ok {
+		return m
+	}
+	p := maps.Clone(m.Params)
+	p["detail"] = notify.Detail(d)
+	return m.With(p)
 }
 
 func (c *acmeCoordinator) raise(o config.ACMEOrder, severity, subject, detail string) {
@@ -748,7 +796,7 @@ type acmeStatusItem struct {
 	State           string     `json:"state"`
 	LastAttemptAt   *time.Time `json:"lastAttemptAt,omitempty"`
 	LastSucceededAt *time.Time `json:"lastSucceededAt,omitempty"`
-	LastError       string     `json:"lastError,omitempty"`
+	LastError       *msg.Error `json:"lastError,omitempty"`
 	NextRenewAt     *time.Time `json:"nextRenewAt,omitempty"`
 }
 
