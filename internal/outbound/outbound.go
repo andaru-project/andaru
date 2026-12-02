@@ -245,7 +245,15 @@ func (s *Service) session(ctx context.Context) error {
 					}
 				}(d.Message)
 			case d.Consumer == "" && d.Topic == gitsync.PushTopic:
-				s.handleSyncPush(d.Message)
+				if r := s.handleSyncPush(d.Message); r != nil {
+					running.Add(1)
+					go func() {
+						defer running.Done()
+						if err := s.publishSync(ctx, gitsync.ResultTopic, gitsync.ResultType, c, r); err != nil {
+							s.Log.Warn("settings repository result not published", "error", err)
+						}
+					}()
+				}
 			case d.Consumer == "" && d.Topic == gitsync.ProbeTopic:
 				running.Add(1)
 				go func(m bus.Message) {

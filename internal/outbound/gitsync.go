@@ -31,6 +31,7 @@ const (
 	syncPushRejected msg.Key = "outbound.sync.pushRejected"
 	syncProbeFailed  msg.Key = "outbound.sync.probeFailed"
 	syncNoHostKey    msg.Key = "outbound.sync.noHostKey"
+	syncPushInvalid  msg.Key = "outbound.sync.pushInvalid"
 )
 
 const (
@@ -165,8 +166,9 @@ func sshHost(repository string) (host, port string, err error) {
 	return host, port, nil
 }
 
-// handleSyncPush queues a push from the bus; the push loop runs it.
-func (s *Service) handleSyncPush(m bus.Message) {
+// handleSyncPush queues a push from the bus; the push loop runs it. A push it cannot take but can name comes back as
+// its rejected result, for the engine to record rather than ask again.
+func (s *Service) handleSyncPush(m bus.Message) *gitsync.Result {
 	var job gitsync.Push
 	e := bus.Event{Data: &job}
 	err := json.Unmarshal(m.Payload, &e)
@@ -177,11 +179,15 @@ func (s *Service) handleSyncPush(m bus.Message) {
 	default:
 		err = validSyncPush(job)
 	}
-	if err != nil {
-		s.Log.Error("settings repository push unreadable; skipped", "error", err) // never the payload: it holds the deploy key
-		return
+	if err == nil {
+		s.syncq.offer(job)
+		return nil
 	}
-	s.syncq.offer(job)
+	s.Log.Error("settings repository push unreadable; skipped", "error", err) // never the payload: it holds the deploy key
+	if job.ID == "" {
+		return nil
+	}
+	return &gitsync.Result{ID: job.ID, Commit: cut(job.Commit, 100), State: gitsync.StateRejected, Error: msg.Wrap(syncPushInvalid, err)}
 }
 
 // syncLoop runs the waiting push, one at a time, and reports each attempt. An unreachable remote is tried again with

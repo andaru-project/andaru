@@ -633,3 +633,14 @@ func TestSyncSilentRemoteDoesNotHang(t *testing.T) {
 		t.Fatalf("took %v: %v", took, err)
 	}
 }
+
+// A push outbound cannot take but can name is answered rejected, so the engine records it instead of asking again.
+func TestSyncInvalidPushIsRejected(t *testing.T) {
+	b := newSyncBench(t)
+	b.start()
+	commit := b.commit("one")
+	b.ask(gitsync.PushTopic, gitsync.PushType, gitsync.Push{Remote: gitsync.Remote{Repository: "https://git.example/a.git"}, ID: "a", Commit: commit})
+	if r := b.result(); r.ID != "a" || r.Commit != commit || r.State != gitsync.StateRejected || r.Error == nil || r.Error.Key != syncPushInvalid {
+		t.Fatalf("result = %+v", r)
+	}
+}

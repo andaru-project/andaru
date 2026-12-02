@@ -2823,6 +2823,7 @@
   "engine.outbound.sync.noHostKey": "{address} offered no ed25519 host key, or did not answer.",
   "engine.outbound.sync.probeFailed": "The repository could not be reached: {detail}",
   "engine.outbound.sync.pushFailed": "The push failed: {detail}",
+  "engine.outbound.sync.pushInvalid": "The push asked for cannot be run: {detail}",
   "engine.outbound.sync.pushRejected": "The repository refused the push: {detail}",
   "engine.render.addons.argumentUnsafe": "Add-on argument contains unsafe control characters.",
   "engine.render.addons.catalogUnavailable": "Add-on \"{id}\" cannot be realized because the catalog is unavailable.",
