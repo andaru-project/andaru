@@ -367,9 +367,8 @@ func ddnsEntriesOf(state *savedState) []DDNSEntry {
 				r.Unresolved = append(r.Unresolved, "/ddns/"+e.ID+s.path)
 				continue
 			}
-			v := core[s.ref.Secret]
 			r.Secrets[strings.TrimPrefix(s.path, "/secrets/")] = s.ref.Secret
-			fmt.Fprintf(h, "\x00%s\x00%s", s.ref.Secret, v.Version) // the version, never the value, names a change
+			fmt.Fprintf(h, "\x00%s\x00%s", s.ref.Secret, core[s.ref.Secret].Version) // the version, never the value, names a change
 		}
 		r.Hash = hex.EncodeToString(h.Sum(nil)[:8])
 		out = append(out, r)

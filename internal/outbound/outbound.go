@@ -589,27 +589,26 @@ func (s *Service) resolve(job delivery.Job) (delivery.Job, error) {
 	if err != nil {
 		return job, err
 	}
-	value := func(path string) string { return values[path] }
 	switch {
 	case job.Webhook != nil:
-		t := delivery.WebhookTarget{URL: value("/webhook/url")}
-		if a := value("/webhook/authorization"); a != "" {
+		t := delivery.WebhookTarget{URL: values["/webhook/url"]}
+		if a := values["/webhook/authorization"]; a != "" {
 			t.Headers = map[string]string{"Authorization": a}
 		}
 		job.Webhook = &t
 	case job.Ntfy != nil:
 		t := *job.Ntfy
-		t.Token = value("/ntfy/token")
+		t.Token = values["/ntfy/token"]
 		job.Ntfy = &t
 	case job.Pushover != nil:
-		job.Pushover = &delivery.PushoverTarget{Token: value("/pushover/token"), User: value("/pushover/user")}
+		job.Pushover = &delivery.PushoverTarget{Token: values["/pushover/token"], User: values["/pushover/user"]}
 	case job.Telegram != nil:
 		t := *job.Telegram
-		t.Token = value("/telegram/token")
+		t.Token = values["/telegram/token"]
 		job.Telegram = &t
 	case job.Email != nil:
 		t := *job.Email
-		t.Password = value("/email/password")
+		t.Password = values["/email/password"]
 		job.Email = &t
 	}
 	return job, nil

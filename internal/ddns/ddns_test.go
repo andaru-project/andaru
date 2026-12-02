@@ -302,3 +302,46 @@ func TestRunTellsAnUnreadableAddress(t *testing.T) {
 		t.Fatalf("ipv6 %+v", o)
 	}
 }
+
+// A job on the bus names its secrets and holds none of their values.
+func TestJobCarriesNoSecretValue(t *testing.T) {
+	raw, err := json.Marshal(Job{SecretNames: map[string]string{"apiToken": "CF"}, Secrets: map[string]string{"apiToken": "T0K3N"}})
+	if err != nil || strings.Contains(string(raw), "T0K3N") || !strings.Contains(string(raw), `"secrets":{"apiToken":"CF"}`) {
+		t.Fatalf("job %s %v", raw, err)
+	}
+}
+
+// Each of the provider, hostname, settings and secret names is part of where a job sends.
+func TestDestinationNamesWhereAJobSends(t *testing.T) {
+	job := Job{Provider: "custom", Hostname: "home.example.com", Settings: json.RawMessage(`{"url":"https://a.example/u"}`),
+		SecretNames: map[string]string{"k": "K"}}
+	for name, other := range map[string]Job{
+		"provider": {Provider: "duckdns", Hostname: job.Hostname, Settings: job.Settings, SecretNames: job.SecretNames},
+		"hostname": {Provider: job.Provider, Hostname: "other.example.com", Settings: job.Settings, SecretNames: job.SecretNames},
+		"settings": {Provider: job.Provider, Hostname: job.Hostname, Settings: json.RawMessage(`{"url":"https://b.example/u"}`), SecretNames: job.SecretNames},
+		"names":    {Provider: job.Provider, Hostname: job.Hostname, Settings: job.Settings, SecretNames: map[string]string{"k": "L"}},
+	} {
+		if other.Destination() == job.Destination() {
+			t.Errorf("%s: a change keeps the destination", name)
+		}
+	}
+	// What the bus does to a job keeps its destination: a round trip, and the settings' spacing.
+	spaced := job
+	spaced.Settings = json.RawMessage(`{ "url": "https://a.example/u" }`)
+	raw, _ := json.Marshal(spaced)
+	var back Job
+	if err := json.Unmarshal(raw, &back); err != nil || back.Destination() != job.Destination() {
+		t.Fatalf("round trip %s %v", back.Destination(), err)
+	}
+}
+
+// A job without its secrets fails only the families it would send or check: an unchanged family keeps its state.
+func TestSecretsUnavailableFailsOnlyWhatTheJobAsks(t *testing.T) {
+	r := SecretsUnavailable(Job{ID: "j", IPv4: &Target{Address: "8.8.8.8", Due: true}, IPv6: &Target{Address: "2001:db8::1"}})
+	if r.Request != "j" || r.IPv4 == nil || r.IPv4.OK || r.IPv4.Stop || r.IPv4.Error == nil || r.IPv6 != nil {
+		t.Fatalf("result %+v", r)
+	}
+	if r := SecretsUnavailable(Job{IPv6: &Target{Check: "https://api6.ipify.org"}}); r.IPv6 == nil || r.IPv6.OK {
+		t.Fatalf("a check: %+v", r)
+	}
+}

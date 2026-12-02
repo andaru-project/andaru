@@ -452,3 +452,22 @@ func TestJobsPublishWhenTheSecretsFileFails(t *testing.T) {
 		t.Fatal("no job was published")
 	}
 }
+
+// The file holds what can be sent: no disabled dynamic DNS entry, and no secret the store lacks, which would go out
+// empty.
+func TestSecretsFileHoldsOnlyWhatIsSent(t *testing.T) {
+	on := config.DDNSEntry{ID: "ddn_on", Enabled: true, Provider: "duckdns", Hostname: "a.duckdns.org", Secrets: map[string]string{"token": "D_TOKEN"}}
+	off := config.DDNSEntry{ID: "ddn_off", Provider: "duckdns", Hostname: "b.duckdns.org", Secrets: map[string]string{"token": "D_OFF"}}
+	file := &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]string, error) {
+		return []config.NotificationChannel{opsChannel}, []config.DDNSEntry{on, off}, map[string]string{"OPS_URL": "u", "D_TOKEN": "d", "D_OFF": "x"}, nil
+	}}
+	if err := file.write(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var saved delivery.Secrets
+	if raw, err := os.ReadFile(file.path); err != nil || json.Unmarshal(raw, &saved) != nil || !reflect.DeepEqual(saved, delivery.Secrets{
+		"ntf_ops": {Destination: channelJob(opsChannel).Destination(), Values: map[string]string{"OPS_URL": "u"}},
+		"ddn_on":  {Destination: entryJob(on).Destination(), Values: map[string]string{"D_TOKEN": "d"}}}) {
+		t.Fatalf("secrets file %s %v", raw, err)
+	}
+}

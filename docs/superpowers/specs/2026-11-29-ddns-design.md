@@ -174,8 +174,9 @@ The engine decides when to update. andaru-outbound sends the requests, as it doe
    deliveries: the engine writes there the values of the secrets entries and channels reference, each with its
    entry's destination (provider, hostname, settings and which secret fills each credential), before it publishes a
    job and after each save. A job whose destination is not the one saved with its secrets is answered as a failure,
-   which the engine retries. The job is not durable: one lost is asked again once it expires. andaru-outbound runs it through the provider
-   and answers on `ddns-result/<id>`. The bus grants gain both topics, and add-ons may use neither.
+   which the engine retries. The job is not durable: one lost is asked again once it expires. andaru-outbound runs it
+   through the provider and answers on `ddns-result/<id>`. The bus grants gain both topics, and add-ons may use
+   neither.
 4. **Retrying.** The engine retries, not andaru-outbound. A job expires after 3 minutes; one that expires unanswered
    counts as a failure and sends its families again. A failed update is retried with outbound's backoff, doubling
    from 5 seconds to 5 minutes. After 3 failures in a row, or at once on a stop answer, the engine raises

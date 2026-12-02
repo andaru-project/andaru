@@ -119,20 +119,22 @@ func CheckService(family, service string) string {
 // Destination is where the job sends, as far as it says without its secrets: its provider, hostname and settings,
 // and which secret fills each credential. Its secrets are read only for the destination saved with them.
 func (j Job) Destination() string {
-	raw, _ := json.Marshal([]any{j.Provider, j.Hostname, j.Settings, j.SecretNames}) // cannot fail
-	return string(raw)
+	raw, _ := json.Marshal([]any{j.Provider, j.Hostname, j.Settings, j.SecretNames})
+	return string(raw) // empty for settings that are not JSON, which matches no saved destination
 }
 
-// SecretsUnavailable is the result of a job whose secrets andaru-outbound cannot read: a failure for each family it
-// asks for, which the engine retries.
+// SecretsUnavailable is the result of a job whose secrets andaru-outbound cannot read: a failure, which the engine
+// retries, for each family the job would send or check. A family it carries only as its last address keeps its state,
+// as Run leaves it.
 func SecretsUnavailable(job Job) Result {
-	r := Result{Request: job.ID}
-	if job.IPv4 != nil {
-		r.IPv4 = &Outcome{Error: msg.New(outcomeSecretsUnavailable)}
+	r := Result{Request: job.ID, At: time.Now().UTC()}
+	asks := func(t *Target) *Outcome {
+		if t == nil || !t.Due && t.Check == "" {
+			return nil
+		}
+		return &Outcome{Error: msg.New(outcomeSecretsUnavailable)}
 	}
-	if job.IPv6 != nil {
-		r.IPv6 = &Outcome{Error: msg.New(outcomeSecretsUnavailable)}
-	}
+	r.IPv4, r.IPv6 = asks(job.IPv4), asks(job.IPv6)
 	return r
 }
 
