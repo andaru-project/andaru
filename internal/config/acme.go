@@ -172,6 +172,8 @@ func acmeSecrets(v any) []channelSecret {
 		return x.secrets()
 	case *ddnsEntry:
 		return x.secrets()
+	case *metricsService:
+		return x.secrets()
 	}
 	return nil
 }
