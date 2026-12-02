@@ -181,14 +181,15 @@ func TestListsManifestRejections(t *testing.T) {
 // A property's sync is parsed and served; the lint warns about the top-level properties that declare none.
 func TestPropertySync(t *testing.T) {
 	raw := strings.Replace(listsManifest, `"title": "Backends", "key": "name"`, `"title": "Backends", "sync": "shared", "key": "name"`, 1)
+	raw = strings.Replace(raw, `"title": "Frontends", "key": "name"`, `"title": "Frontends", "sync": "node", "key": "name"`, 1)
 	m, err := ParseManifest([]byte(raw))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Properties[0].Sync != "shared" {
-		t.Fatalf("sync = %q", m.Properties[0].Sync)
+	if m.Properties[0].Sync != "shared" || m.Properties[1].Sync != "node" {
+		t.Fatalf("sync = %q, %q", m.Properties[0].Sync, m.Properties[1].Sync)
 	}
-	if got := m.UndeclaredSync(); slices.Contains(got, "backends") || !slices.Contains(got, "frontends") {
+	if got := m.UndeclaredSync(); slices.Contains(got, "backends") || slices.Contains(got, "frontends") || !slices.Contains(got, "defaultBackend") {
 		t.Fatalf("undeclared = %q", got)
 	}
 }
