@@ -260,8 +260,9 @@ func (s *Service) push(ctx context.Context, job gitsync.Push) gitsync.Result {
 	return r
 }
 
-// refusal is why the remote refused the ref in push's porcelain output: not fast-forward, or a hook or rule declined
-// it. A failure of the remote itself (it could not unpack, lock or update the ref) is not a refusal: it is retried.
+// refusal is why the remote refused the ref in push's porcelain output, and whether it refused it by policy: not
+// fast-forward, a hook declined it, or access was denied. A server's reason is its own text, so any other one (it
+// could not unpack, lock or update the ref, or failed) is taken for a failure of the remote, and retried.
 func refusal(out, commit string) (string, bool) {
 	for line := range strings.Lines(out) {
 		if !strings.HasPrefix(line, "!") {
@@ -269,11 +270,10 @@ func refusal(out, commit string) (string, bool) {
 		}
 		_, why, _ := strings.Cut(strings.TrimSpace(line), "\t"+commit+":"+syncBranch+"\t")
 		why = cmp.Or(why, strings.TrimSpace(line))
-		transient := strings.HasPrefix(why, "[remote failure]") || strings.HasPrefix(why, "[remote rejected]") &&
-			slices.ContainsFunc([]string{"(unpacker error)", "(failed to lock)", "(failed to update ref)"}, func(r string) bool {
-				return strings.HasSuffix(why, r)
-			})
-		return why, !transient
+		notFastForward := strings.HasPrefix(why, "[rejected]")
+		declined := strings.HasPrefix(why, "[remote rejected]") && slices.ContainsFunc(
+			[]string{"non-fast-forward", "hook declined", "denied"}, func(r string) bool { return strings.Contains(why, r) })
+		return why, notFastForward || declined
 	}
 	return "", false
 }
