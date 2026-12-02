@@ -524,3 +524,12 @@ func TestSyncOddPaths(t *testing.T) {
 		t.Fatalf("result = %+v", r)
 	}
 }
+
+// What a run prints is kept up to syncOutputMax only.
+func TestSyncRunOutputIsCapped(t *testing.T) {
+	s := &Service{CacheDir: t.TempDir(), syncq: &syncQueue{dir: t.TempDir()}}
+	out, err := s.run(t.Context(), nil, "head", []string{"-c", "3000000", "/dev/zero"})
+	if err != nil || len(out) != syncOutputMax {
+		t.Fatalf("kept %d bytes: %v", len(out), err)
+	}
+}

@@ -36,6 +36,8 @@ const (
 const (
 	// syncBranch is the local repository's branch, and the remote's.
 	syncBranch = "refs/heads/main"
+	// syncOutputMax bounds what is kept of a git or ssh-keyscan run's output: a remote's listing is its own.
+	syncOutputMax = 1 << 20
 	// syncGitTimeout bounds one git or ssh-keyscan run.
 	syncGitTimeout = 5 * time.Minute
 	// syncPublishTimeout bounds the publish of a result.
@@ -414,7 +416,7 @@ func (s *Service) run(ctx context.Context, env []string, name string, args []str
 	cmd.Dir = s.syncq.dir
 	cmd.Env = append([]string{"HOME=" + s.CacheDir, "GIT_CONFIG_NOSYSTEM=1", "GIT_CEILING_DIRECTORIES=" + s.syncq.dir, "GIT_TERMINAL_PROMPT=0", "LC_ALL=C",
 		"PATH=" + cmp.Or(os.Getenv("PATH"), "/usr/bin:/bin")}, env...)
-	var stdout, stderr bytes.Buffer
+	stdout, stderr := capped{max: syncOutputMax}, capped{max: syncOutputMax}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
 		// Why is git's first line, or, when ssh failed, ssh's last, just before git's advice.
@@ -427,3 +429,19 @@ func (s *Service) run(ctx context.Context, env []string, name string, args []str
 	}
 	return stdout.String(), nil
 }
+
+// capped keeps the first max bytes written to it and drops the rest. It embeds no bytes.Buffer, whose ReadFrom
+// io.Copy would use instead of Write.
+type capped struct {
+	buf bytes.Buffer
+	max int
+}
+
+func (c *capped) Write(p []byte) (int, error) {
+	if room := c.max - c.buf.Len(); room > 0 {
+		c.buf.Write(p[:min(len(p), room)])
+	}
+	return len(p), nil
+}
+
+func (c *capped) String() string { return c.buf.String() }
