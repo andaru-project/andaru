@@ -15,8 +15,8 @@ import (
 	"github.com/andaru-project/andaru/internal/msg"
 )
 
-// cuts end a text a sender cut short: Clip's and dynamic DNS's ellipsis, and the three dots others write.
-var cuts = []string{"…", "..."}
+// ellipsis marks where a sender cut a text short: Clip's, dynamic DNS's and add-on scripts' excerpts'.
+const ellipsis = "…"
 
 // minSecret is the shortest text, in bytes, Scrub looks for: a value, a form of it, or what is left of one in a text
 // cut short. A shorter one would match ordinary words and numbers all through a message, and is no secret worth
@@ -32,7 +32,7 @@ type form struct{ text, name string }
 
 // Scrub replaces in r's subject, detail and lines, their params and any message or text within them, each secret in
 // values, as it is and in the forms text takes it in (secretForms), with [secrets.<name>]; so does the start of a form
-// that ends where a text was cut short (cuts). Overlapping secrets become one name each, in their order. Every
+// that ends where a text was cut short, before an ellipsis. Overlapping secrets become one name each, in their order. Every
 // notification the layer records and hands on to its channels passes here, whatever its source did about its own
 // secrets. A name is no secret: it says which secret was there, not what it holds.
 func Scrub(r *Raise, values map[string]string) {
@@ -49,7 +49,7 @@ func Scrub(r *Raise, values map[string]string) {
 // secretForms are values as text may carry them, each at least minSecret long: as they are, each line of one that
 // has several (a PEM key), with what Clip makes a space a space, quoted as Go and JSON quote them (HTML-escaped or
 // not, slashes escaped or not), query- and path-escaped, a URL's parts an error may show alone (its host, in Unicode
-// and in punycode, when it has a dot or a port; its path; its password; itself with the password masked, as url and net/http mask it), and in
+// and in punycode, when it has a dot or is an IPv6 address; its path; its password; itself with the password masked, as url and net/http mask it), and in
 // base64, whole and at each alignment within a longer encoding (a Basic credential, SMTP's PLAIN), less the edges
 // the bytes around it change; longest first, and once each, under the first name in order.
 func secretForms(values map[string]string) []form {
@@ -80,7 +80,7 @@ func secretForms(values map[string]string) []form {
 			if u, err := url.Parse(v); err == nil && u.Host != "" {
 				if host := u.Hostname(); strings.ContainsAny(host, ".:") { // a lone name is a word in a message
 					add(host)
-					if a, err := idna.ToASCII(host); err == nil {
+					if a, err := idna.Lookup.ToASCII(host); err == nil { // as net/http dials it
 						add(a)
 					}
 				}
@@ -126,11 +126,14 @@ func scrubMessage(m *msg.Error, forms []form) *msg.Error {
 	return m.With(scrubMap(m.Params, forms))
 }
 
-// scrubMap is params with their texts scrubbed, but a message's key, which names it in the catalog.
+// scrubMap is params with their texts scrubbed, but the key of a message as JSON decodes it, which names it in the
+// catalog.
 func scrubMap(params map[string]any, forms []form) map[string]any {
+	_, hasParams := params["params"]
+	_, hasMessage := params["message"]
 	c := make(map[string]any, len(params))
 	for k, v := range params {
-		if _, isKey := v.(string); k == "key" && isKey {
+		if _, isKey := v.(string); k == "key" && isKey && (hasParams || hasMessage) {
 			c[k] = v
 			continue
 		}
@@ -172,16 +175,14 @@ func scrubText(s string, forms []form) string {
 			}
 		}
 	}
-	var ends []int // where s was cut short: before each mark of a cut
-	for _, c := range cuts {
-		for i := 0; ; {
-			j := strings.Index(s[i:], c)
-			if j < 0 {
-				break
-			}
-			ends = append(ends, i+j)
-			i += j + len(c)
+	var ends []int // where s was cut short: before each ellipsis
+	for i := 0; ; {
+		j := strings.Index(s[i:], ellipsis)
+		if j < 0 {
+			break
 		}
+		ends = append(ends, i+j)
+		i += j + len(ellipsis)
 	}
 	for _, f := range forms {
 		for i := 0; ; i++ {

@@ -30,7 +30,8 @@ var testSecrets = map[string]string{
 	"html":      `p"ss<w0rd&x/y`,
 	"userURL":   "https://bob:pw-secret@hooks.example/T0KEN-abcdef",
 	"lanURL":    "http://webhook:9000/hook-path",
-	"idnURL":    "https://bücher.example/hook",
+	"idnURL":    "https://Bücher.example/hook",
+	"argKey":    "sk-live-abcdef123",
 	"tabbed":    "abc\tdefgh",
 	"crlfKey":   "-----BEGIN KEY-----\r\nZZBVQIBADANBgkqhkiG9w0BAQEFAAZZ\r\n-----END KEY-----",
 }
@@ -60,7 +61,6 @@ func TestScrubText(t *testing.T) {
 		{"the webhook answered 503", "the webhook answered 503"}, // a lone host name is not looked for alone
 		{"lookup xn--bcher-kva.example: no such host", "lookup [secrets.idnURL]: no such host"},
 		{"token=s3cr3t-T0k… (HTTP 400)", "token=[secrets.apiToken]… (HTTP 400)"},
-		{`said "s3cr3t-T0k..."`, `said "[secrets.apiToken]..."`},
 		{"key abc defgh", "key [secrets.tabbed]"}, // as Clip leaves a tab
 		{"line ZZBVQIBADANBgkqhkiG9w0BAQEFAAZZ", "line [secrets.crlfKey]"},
 		{"", ""},
@@ -91,21 +91,21 @@ func TestScrubRaise(t *testing.T) {
 		Detail: msg.New("outbound.channel.detail").With(map[string]any{"count": 3, "detail": map[string]any{
 			"key": "aliases.fetchFailed", "message": "s3cr3t-T0ken+/=", "params": map[string]any{"detail": "s3cr3t-T0ken+/="}}}),
 		Lines: []*msg.Error{
-			msg.New(msg.Detail).With(map[string]any{"detail": "-", "list": []any{"hunter2!x", 3}}),
+			msg.New(msg.Detail).With(map[string]any{"detail": "-", "list": []any{"hunter2!x", 3}, "args": map[string]any{"key": "sk-live-abcdef123"}}),
 			msg.New(msg.Detail).With(map[string]any{"detail": "hunter2!x", "texts": map[string]any{"en": "{name}"}, "args": map[string]any{"name": "hunter2!x"}}),
 			msg.New(msg.Detail).With(map[string]any{"detail": msg.New(msg.Detail).With(map[string]any{"detail": "x hunter2!x"})}),
 			msg.New("notify.missed.subject"),
 		}}
 	Scrub(&r, testSecrets)
 	b, _ := json.Marshal(r)
-	if s := string(b); strings.Contains(s, "hunter2") || strings.Contains(s, "s3cr3t") || !strings.Contains(s, "[secrets.password]") {
+	if s := string(b); strings.Contains(s, "hunter2") || strings.Contains(s, "sk-live") || strings.Contains(s, "s3cr3t") || !strings.Contains(s, "[secrets.password]") {
 		t.Fatalf("scrubbed %s", s)
 	}
 	if r.Detail.Params["detail"].(map[string]any)["key"] != "aliases.fetchFailed" {
 		t.Errorf("a nested message's key changed: %v", r.Detail.Params)
 	}
 	if r.Lines[3].Params != nil {
-		t.Errorf("a message without params got %v", r.Lines[2].Params)
+		t.Errorf("a message without params got %v", r.Lines[3].Params)
 	}
 	Scrub(&Raise{}, testSecrets) // nothing to scrub
 	r = Raise{Subject: plain("hunter2!x")}

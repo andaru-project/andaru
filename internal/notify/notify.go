@@ -108,6 +108,7 @@ type Layer struct {
 	secrets Secrets
 	// tried counts the tries of the event at seq whose add-on catalogs or secrets could not be read (addonTries).
 	seq   int64
+	stage string
 	tried int
 }
 
@@ -304,7 +305,7 @@ func (l *Layer) apply(tx *sql.Tx, m bus.Message, e *bus.Event) (change, send boo
 		if err = json.Unmarshal(m.Payload, &data); err == nil {
 			var retry error
 			if err, retry = addonTexts(data.Data, slug, l.addons, r); retry != nil {
-				if l.again(m.Seq) {
+				if l.again(m.Seq, "catalogs") {
 					return false, false, retry
 				}
 				err = fmt.Errorf("add-on catalogs unread after %d tries: %w", l.tried, retry)
@@ -322,7 +323,7 @@ func (l *Layer) apply(tx *sql.Tx, m bus.Message, e *bus.Event) (change, send boo
 	if raised && l.secrets != nil {
 		// Before anything is recorded or sent: an event seen before is sent again, as it reads now.
 		values, err := l.secrets()
-		if err != nil && l.again(m.Seq) {
+		if err != nil && l.again(m.Seq, "secrets") {
 			return false, false, fmt.Errorf("read the secrets to keep out of a notification: %w", err)
 		} else if err != nil {
 			// Skipped, not passed on: its texts may hold a secret.
@@ -358,10 +359,11 @@ func (l *Layer) apply(tx *sql.Tx, m bus.Message, e *bus.Event) (change, send boo
 	return change, change, err
 }
 
-// again counts a try of the event at seq that could not read what it needs, and says whether to try it again.
-func (l *Layer) again(seq int64) bool {
-	if l.seq != seq {
-		l.seq, l.tried = seq, 0
+// again counts a try of the event at seq that could not read what it needs (stage), and says whether to try it again.
+// Each stage has its own tries.
+func (l *Layer) again(seq int64, stage string) bool {
+	if l.seq != seq || l.stage != stage {
+		l.seq, l.stage, l.tried = seq, stage, 0
 	}
 	l.tried++
 	return l.tried < addonTries
@@ -397,7 +399,7 @@ func clean(s string, max int, lines bool) string {
 		return c
 	}, strings.ToValidUTF8(s, "\uFFFD"))
 	if len(s) > max {
-		s = strings.ToValidUTF8(s[:max-len(cuts[0])], "") + cuts[0] // drops a character the cut split
+		s = strings.ToValidUTF8(s[:max-len(ellipsis)], "") + ellipsis // drops a character the cut split
 	}
 	return s
 }

@@ -42,7 +42,7 @@ func sendWebhook(ctx context.Context, client *http.Client, job delivery.Job) err
 	// A lone name, with no dot, is a word in the error's own text, and stays.
 	if h := u.Hostname(); err != nil && !isPermanent(err) && strings.ContainsAny(h, ".:") {
 		text := err.Error()
-		if a, e := idna.ToASCII(h); e == nil {
+		if a, e := idna.Lookup.ToASCII(h); e == nil { // as net/http dials it
 			text = strings.ReplaceAll(text, a, "the webhook's host")
 		}
 		err = errors.New(strings.ReplaceAll(text, h, "the webhook's host"))

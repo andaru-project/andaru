@@ -1061,7 +1061,7 @@ func TestWebhookErrorHidesTheHost(t *testing.T) {
 	})}
 	for target, hidden := range map[string]string{
 		"https://hook-secret.example/T0KEN": "hook-secret",
-		"https://bücher.example/T0KEN":      "bcher", // dialled, and named, in punycode
+		"https://Bücher.example/T0KEN":      "cher", // dialled, and named, in lower-case punycode
 	} {
 		err := sendWebhook(context.Background(), client, delivery.Job{Event: []byte(`{}`), Webhook: &delivery.WebhookTarget{URL: target}})
 		if err == nil || strings.Contains(err.Error(), hidden) || strings.Contains(err.Error(), "T0KEN") || isPermanent(err) {
