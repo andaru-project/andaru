@@ -352,7 +352,7 @@ func TestSyncPushResults(t *testing.T) {
 		t.Fatalf("notification = %+v", raised)
 	}
 	pushes := f.pushes()
-	if wait := f.sync.cycle(t.Context()); wait != syncIdle || f.pushes() != pushes {
+	if wait := f.sync.cycle(t.Context()); wait <= syncUnreachableEvery-time.Second || wait > syncUnreachableEvery || f.pushes() != pushes {
 		t.Fatalf("a reported head was asked for again: wait %v", wait)
 	}
 	result(gitsync.StatePushed)
@@ -421,7 +421,7 @@ func TestSyncRejectedPush(t *testing.T) {
 		t.Fatalf("notification = %+v", last)
 	}
 	pushes := f.pushes()
-	f.sync.askedAt = f.sync.askedAt.Add(-time.Hour)
+	f.sync.askedAt = f.sync.askedAt.Add(-2 * syncUnreachableEvery)
 	if wait := f.sync.cycle(t.Context()); wait != syncIdle || f.pushes() != pushes {
 		t.Fatalf("a rejected head was asked for again: wait %v", wait)
 	}
@@ -431,30 +431,21 @@ func TestSyncRejectedPush(t *testing.T) {
 	}
 }
 
-// A push outbound reported unreachable is left to outbound's retries; after a restart the engine asks for it once
-// more, under the same ID, so outbound's later result is taken.
-func TestSyncUnreachableIsAskedOnceAfterARestart(t *testing.T) {
+// A push outbound reported unreachable is asked for again every syncUnreachableEvery.
+func TestSyncRepublishesUnreachable(t *testing.T) {
 	f := newSyncFixture(t)
 	f.enable(t)
 	f.sync.cycle(t.Context())
-	head, id := f.head(t), f.sync.askID
-	f.result(t, head, gitsync.StateUnreachable)
+	f.result(t, f.head(t), gitsync.StateUnreachable)
 	pushes := f.pushes()
-	f.sync.askedAt = f.sync.askedAt.Add(-time.Hour)
 	f.sync.cycle(t.Context())
 	if f.pushes() != pushes {
-		t.Fatal("an unreachable push was asked for again")
+		t.Fatal("asked again before syncUnreachableEvery")
 	}
-	f.sync.asked, f.sync.askID = "", "" // the engine restarted
+	f.sync.askedAt = f.sync.askedAt.Add(-syncUnreachableEvery - time.Minute)
 	f.sync.cycle(t.Context())
-	f.sync.askedAt = f.sync.askedAt.Add(-time.Hour)
-	f.sync.cycle(t.Context())
-	if f.pushes() != pushes+1 || f.sync.askID != id {
-		t.Fatalf("pushes = %d, want %d; ID %q, want %q", f.pushes(), pushes+1, f.sync.askID, id)
-	}
-	f.result(t, head, gitsync.StatePushed)
-	if st, _ := f.sync.load(); st.LastPush == nil || st.LastPush.State != gitsync.StatePushed {
-		t.Fatalf("last push = %+v", st.LastPush)
+	if f.pushes() != pushes+1 {
+		t.Fatalf("pushes = %d, want %d", f.pushes(), pushes+1)
 	}
 }
 
