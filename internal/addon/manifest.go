@@ -154,6 +154,7 @@ const (
 	manifestPropertyFormatUnsupported           msg.Key = "addon.manifest.propertyFormatUnsupported"
 	manifestPropertyItemBinding                 msg.Key = "addon.manifest.propertyItemBinding"
 	manifestPropertyItemFormatUnsupported       msg.Key = "addon.manifest.propertyItemFormatUnsupported"
+	manifestPropertyItemSync                    msg.Key = "addon.manifest.propertyItemSync"
 	manifestPropertyItemsNotObjectList          msg.Key = "addon.manifest.propertyItemsNotObjectList"
 	manifestPropertyListNotReference            msg.Key = "addon.manifest.propertyListNotReference"
 	manifestPropertyMaxItemsBelowOne            msg.Key = "addon.manifest.propertyMaxItemsBelowOne"
@@ -174,6 +175,7 @@ const (
 	manifestPropertyReferenceDefault            msg.Key = "addon.manifest.propertyReferenceDefault"
 	manifestPropertySecretDefault               msg.Key = "addon.manifest.propertySecretDefault"
 	manifestPropertySecretInObjectList          msg.Key = "addon.manifest.propertySecretInObjectList"
+	manifestPropertySyncInvalid                 msg.Key = "addon.manifest.propertySyncInvalid"
 	manifestPropertyTextBinding                 msg.Key = "addon.manifest.propertyTextBinding"
 	manifestPropertyTextFormat                  msg.Key = "addon.manifest.propertyTextFormat"
 	manifestPropertyTitleRequired               msg.Key = "addon.manifest.propertyTitleRequired"
@@ -730,6 +732,9 @@ type Property struct {
 	VisibleWhen *Conditions `json:"visibleWhen,omitempty"`
 	Deprecated  *Deprecated `json:"deprecated,omitempty"`
 	Advanced    bool        `json:"advanced,omitempty"`
+	// Sync is where settings sync writes a top-level property's value: "shared" with every node, or "node" for
+	// this node alone. Absent means node: backed up, never shared.
+	Sync string `json:"sync,omitempty"`
 }
 
 type EnumOption struct {
@@ -1032,10 +1037,14 @@ func checkUnknownFields(raw []byte) []FieldError {
 			"name", "type", "format", "itemFormat", "pattern", "minLength", "maxLength",
 			"minimum", "maximum", "minItems", "maxItems", "options", "required", "default",
 			"title", "description", "binding", "items", "key", "columns", "list", "where", "visibleWhen",
-			"deprecated", "advanced",
+			"deprecated", "advanced", "sync",
 		)
 		if prop == nil {
 			return
+		}
+		// A declared but empty sync would read as absent; an author who writes it means a side.
+		if s, ok := prop["sync"].(string); ok && s == "" {
+			errs = append(errs, fieldError(p+"/sync", msg.New(manifestPropertySyncInvalid)))
 		}
 		checkArr(prop["options"], p+"/options", func(opt any, op string) {
 			if o := checkObj(opt, op, "value", "title", "description", "group", "deprecated"); o != nil {
@@ -1757,6 +1766,11 @@ func validateProperty(prop *Property, p string, depth int, usedEnv, usedArg, use
 	if depth > 0 && prop.Binding != nil {
 		bad(p+"/binding", msg.New(manifestPropertyItemBinding))
 	}
+	if prop.Sync != "" && prop.Sync != "shared" && prop.Sync != "node" {
+		bad(p+"/sync", msg.New(manifestPropertySyncInvalid))
+	} else if depth > 0 && prop.Sync != "" {
+		bad(p+"/sync", msg.New(manifestPropertyItemSync))
+	}
 	switch prop.Type {
 	case "text":
 		if prop.Format != "" || prop.Pattern != "" || prop.ItemFormat != "" {
@@ -2258,3 +2272,14 @@ func (m *Manifest) ScriptFiles() map[string]string { return m.scriptFiles }
 // LiteralTexts are the manifest's user-facing texts written as English rather than as i18n keys. A published
 // catalog has none: andaru-addon-lint refuses them, so every text can be translated.
 func (m *Manifest) LiteralTexts() []string { return m.literalTexts }
+
+// UndeclaredSync names the top-level properties that declare no sync, which settings sync keeps on the node.
+func (m *Manifest) UndeclaredSync() []string {
+	var names []string
+	for _, prop := range m.Properties {
+		if prop.Sync == "" {
+			names = append(names, prop.Name)
+		}
+	}
+	return names
+}

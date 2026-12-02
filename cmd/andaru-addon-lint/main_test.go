@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -337,5 +338,25 @@ func TestRunScripts(t *testing.T) {
 	}
 	if code := run([]string{"test", scriptCatalog(t, render, strings.Replace(test, `"x"}}:`, `"y"}}:`, 1))}); code != 1 {
 		t.Fatal("a failing test passed")
+	}
+}
+
+// TestRunWarnsUndeclaredSync: a property with no sync is a warning on stderr, never a failure.
+func TestRunWarnsUndeclaredSync(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr := os.Stderr
+	os.Stderr = w
+	code := run([]string{filepath.Join("..", "..", "internal", "addon", "testdata", "catalog")})
+	os.Stderr = stderr
+	w.Close()
+	out, _ := io.ReadAll(r)
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if !strings.Contains(string(out), `tailscale: warning: property "hostname" declares no sync`) {
+		t.Fatalf("stderr = %s", out)
 	}
 }

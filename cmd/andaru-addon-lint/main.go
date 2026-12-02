@@ -84,6 +84,10 @@ func run(args []string) int {
 		if failed[m.Slug] {
 			continue
 		}
+		// A warning, not a failure: manifests written before settings sync stay valid.
+		for _, name := range m.UndeclaredSync() {
+			fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s: warning: property %q declares no sync: it is backed up but never shared\n", m.Slug, name)
+		}
 		if *registry {
 			if err := checkImageTag(client, m); err != nil {
 				fmt.Fprintf(os.Stderr, "andaru-addon-lint: %s: %v\n", m.Slug, err)
