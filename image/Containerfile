@@ -38,7 +38,9 @@ LABEL org.opencontainers.image.title="Andaru" \
 # Add Andaru's services, Fedora's firewall packages, node_exporter (run by the metrics settings) and traceroute (the
 # base has ping but not traceroute, which the fleet's diagnostics run on the box), ethtool, which reads and sets device
 # offloads, and man-db for Andaru's man pages (man only: the whatis index goes with /var/cache below, so apropos finds
-# no page on the box); drop Docker, whose own firewall rules Andaru cannot own.
+# no page on the box), git-core and openssh-clients for the settings repository (the engine commits and signs with git
+# and ssh-keygen; andaru-outbound pushes with git and ssh and probes with ssh-keyscan; the base ships openssh-clients,
+# named so it stays); drop Docker, whose own firewall rules Andaru cannot own.
 # /run and /tmp are tmpfs here: since Fedora 45, the transaction runs systemd-tmpfiles --create, which fills them.
 # systemd and the boot stack stay at the base's versions: Fedora CoreOS removes or patches their files when composing
 # the base (fedora-coreos-config's manifests), and an upgrade would undo that, as systemd-gpt-auto-generator's return
@@ -46,7 +48,7 @@ LABEL org.opencontainers.image.title="Andaru" \
 # stays too: its os-release carries the Fedora CoreOS build and stream (OSTREE_VERSION, RELEASE_TYPE) the ISO build reads.
 RUN --mount=type=tmpfs,target=/run --mount=type=tmpfs,target=/tmp \
     dnf -y versionlock add $(rpm -qa --qf '%{NAME}\n' | grep -E '^(systemd|grub2|shim|dracut|kernel|fedora-release)') && \
-    dnf -y install systemd-networkd kea kea-hooks unbound ppp openvpn wireguard-tools strongswan miniupnpd node-exporter qemu-guest-agent traceroute ethtool man-db && \
+    dnf -y install systemd-networkd kea kea-hooks unbound ppp openvpn wireguard-tools strongswan miniupnpd node-exporter qemu-guest-agent traceroute ethtool man-db git-core openssh-clients && \
     dnf -y remove moby-engine containerd && \
     dnf clean all && \
     rm /etc/dnf/versionlock.toml && \
