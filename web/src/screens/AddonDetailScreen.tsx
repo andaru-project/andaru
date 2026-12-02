@@ -136,7 +136,9 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   const loaded = resource.data;
   const detail = loaded?.detail;
   // While an update is reviewed, the form is the newer catalog entry's; saving it moves the add-on there.
-  const [reviewingUpdate, setReviewingUpdate] = useState(false);
+  const location = useLocation();
+  // Review update on the add-ons list lands here reviewing it.
+  const [reviewingUpdate, setReviewingUpdate] = useState(() => Boolean((location.state as { reviewUpdate?: boolean } | null)?.reviewUpdate));
   const navigate = useNavigate();
   const update = detail?.update;
   const reviewing = reviewingUpdate && Boolean(update?.manifest);
@@ -158,7 +160,6 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
-  const location = useLocation();
   // An install from the add-ons list that left out kept settings says so here, where they are configured again.
   const [saveNotice, setSaveNotice] = useState(() => ((location.state as { keptLeftOut?: boolean } | null)?.keptLeftOut ? t('addons.install.keptLeftOut') : ''));
   const [propErrors, setPropErrors] = useState<Map<string, string>>(() => new Map());

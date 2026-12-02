@@ -484,6 +484,48 @@ it('shows the catalog icon and release notes, retrying after a failed fetch and 
   expect(changelogCalls).toBe(2);
 });
 
+it('lands reviewing the update when Review update on the add-ons list opened it', async () => {
+  const detail = makeDetail();
+  detail.manifest.properties = [{ name: 'uiHost', type: 'string', title: 'WebUI Hostname' }];
+  detail.saved = { id: 'org.andaru.sample', enabled: true, settings: { uiHost: 'sample.lan' } };
+  detail.runtime.updateAvailable = true;
+  detail.update = {
+    manifestDigest: 'c'.repeat(64),
+    version: '2.0.0',
+    application: { name: 'SampleApp', version: '3.0.0' },
+    image: sampleDigest,
+    imageTag: 'v3.0.0',
+    staged: { present: true, staging: false, digest: sampleDigest },
+    manifest: { ...detail.manifest, version: '2.0.0', properties: [{ name: 'region', type: 'string', title: 'Region' }] },
+  };
+  fetchRoutes({
+    '/api/v1/addons/sample': detail,
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+    '/api/v1/config/zones': { state: 'saved', savedVersion: '1', items: [] },
+    '/api/v1/config/addons/org.andaru.sample': { state: 'saved', savedVersion: '1', version: '3', value: detail.saved },
+  });
+  render(
+    <MemoryRouter initialEntries={[{ pathname: '/system/addons/sample', state: { reviewUpdate: true } }]}>
+      <Routes>
+        <Route
+          path="/system/addons/:slug"
+          element={
+            <AddonDetailScreen
+              api={new ApiClient('csrf-tok')}
+              session={session(['addons.read', 'configuration.read', 'configuration.write'])}
+              onSaved={() => {}}
+              onSessionLost={noopSessionLost}
+            />
+          }
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+  expect(await screen.findByLabelText('Region')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Review update' })).not.toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: 'Install update' }).length).toBeGreaterThan(0);
+});
+
 it('keeps the installed version until an update is reviewed, then downloads and installs it in one action, again after failed downloads', async () => {
   const user = userEvent.setup();
   const newerDigest = 'ghcr.io/example/sample@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';

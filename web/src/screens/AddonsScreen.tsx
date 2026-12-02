@@ -340,7 +340,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                               </Button>
                             )}
                             {item.installed && item.update && canReadConfig && canWriteConfig && (
-                              <Button size="xs" color="yellow" variant="light" component={Link} to={`/system/addons/${encodeURIComponent(item.slug)}`}>
+                              <Button size="xs" color="yellow" variant="light" component={Link} to={`/system/addons/${encodeURIComponent(item.slug)}`} state={{ reviewUpdate: true }}>
                                 {t('addons.reviewUpdate')}
                               </Button>
                             )}
