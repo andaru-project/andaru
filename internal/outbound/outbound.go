@@ -101,6 +101,9 @@ func (s *Service) Run(ctx context.Context) error {
 	if s.Log == nil {
 		s.Log = slog.Default()
 	}
+	if !plainPath.MatchString(s.CacheDir) {
+		return fmt.Errorf("the cache directory %q may hold only letters, digits and / . _ + -: ssh reads paths in it", s.CacheDir)
+	}
 	if s.HTTP == nil {
 		// A redirect would send the job's headers to another host, and could turn the POST into a GET that answers 2xx.
 		s.HTTP = &http.Client{Timeout: 15 * time.Second,

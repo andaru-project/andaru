@@ -530,16 +530,11 @@ func TestSyncProbeOfASilentRemote(t *testing.T) {
 	}
 }
 
-// Paths with characters sh reads reach ssh and upload-pack whole: any in the local repository's, which only sh reads,
-// and in the cache's those ssh takes as they are.
+// A local repository's path with characters sh reads reaches upload-pack whole.
 func TestSyncOddPaths(t *testing.T) {
 	b := newSyncBench(t)
 	remote := newSSHRemote(t)
-	b.cache = filepath.Join(b.dir, "cache;&(x)*$y")
 	b.local = filepath.Join(t.TempDir(), `repo 'o"\ ;$x`)
-	if err := os.Mkdir(b.cache, 0o700); err != nil {
-		t.Fatal(err)
-	}
 	testGit(t, filepath.Dir(b.local), "init", "-q", "-b", "main", b.local)
 	commit := b.commit("one")
 	b.start()
@@ -667,6 +662,15 @@ func TestSyncQueueReplacedWhileRunning(t *testing.T) {
 		q.done(p, again)
 		if held := q.current(); held == nil || held.job.ID != "b" || held.attempts != 0 || !held.next.IsZero() {
 			t.Fatalf("again %v: held %+v", again, held)
+		}
+	}
+}
+
+// A cache directory holding what sh or ssh would parse is refused at the start, not at each push.
+func TestSyncOddCacheDirIsRefused(t *testing.T) {
+	for _, dir := range []string{"/var/cache/a b", "/var/cache/a%b", "/var/cache/a${b}", `/var/cache/a"b`, "/var/cache/a'b"} {
+		if err := (&Service{CacheDir: dir}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "may hold only") {
+			t.Errorf("%q: %v", dir, err)
 		}
 	}
 }

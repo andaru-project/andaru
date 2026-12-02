@@ -69,6 +69,9 @@ type syncQueue struct {
 	wake    chan struct{}
 }
 
+// plainPath holds only characters neither sh nor ssh parse in a path.
+var plainPath = regexp.MustCompile(`^[A-Za-z0-9/._+-]+$`)
+
 // SyncCache is the settings repository's part of the cache directory: the clone, and each run's credentials.
 func SyncCache(cache string) string { return filepath.Join(cache, "sync") }
 
@@ -396,8 +399,8 @@ func (s *Service) remoteGit(ctx context.Context, remote gitsync.Remote, args ...
 	return s.git(ctx, []string{"GIT_SSH_COMMAND=" + sshCommand(key, hosts)}, false, args...)
 }
 
-// sshCommand is GIT_SSH_COMMAND, which git runs through sh. Its paths are under the operator-set --cache-dir, which
-// ssh reads too: whitespace, quotes, backslashes, % or ${ in it break every remote run.
+// sshCommand is GIT_SSH_COMMAND, which git runs through sh. Its paths are under the cache directory, which ssh reads
+// too: Run refuses one holding anything ssh or sh would parse.
 func sshCommand(key, knownHosts string) string {
 	return "ssh -F /dev/null -i " + shellQuote(key) + " -o IdentitiesOnly=yes -o " + shellQuote("UserKnownHostsFile="+knownHosts) +
 		" -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes" +
