@@ -9,8 +9,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/metrics"
 )
 
 func writeCgroup(t *testing.T, dir string, files map[string]string) {
@@ -65,7 +67,7 @@ func TestAddonResources(t *testing.T) {
 	var showErr error
 	show := func(_ context.Context, units []string) ([]byte, error) {
 		asked = units
-		// A socket unit counts its sockets' traffic, added to its add-on's; one systemd has no figure for counts nothing.
+		// A socket unit counts its sockets' traffic, a series of its own; a counter systemd has no figure for has none.
 		return []byte("Id=andaru-addon-busy.service\nIPIngressBytes=1000\nIPEgressBytes=2000\nIPIngressPackets=10\nIPEgressPackets=20\n\n" +
 			"IPIngressBytes=500\nIPEgressBytes=[no data]\nIPIngressPackets=5\nIPEgressPackets=5\nId=andaru-addon-busy@addresses.socket\n\n" +
 			"Id=andaru-addon-lean.service\nIPIngressBytes=[no data]\nIPEgressBytes=[no data]\nIPIngressPackets=3\nIPEgressPackets=[no data]\n"), showErr
@@ -169,17 +171,20 @@ andaru_addon_tasks_max{addon="busy"} 100
 `
 	const network = `# HELP andaru_addon_network_receive_bytes_total IP bytes the add-on received, loopback included.
 # TYPE andaru_addon_network_receive_bytes_total counter
-andaru_addon_network_receive_bytes_total{addon="busy"} 1500
+andaru_addon_network_receive_bytes_total{addon="busy",unit="andaru-addon-busy.service"} 1000
+andaru_addon_network_receive_bytes_total{addon="busy",unit="andaru-addon-busy@addresses.socket"} 500
 # HELP andaru_addon_network_transmit_bytes_total IP bytes the add-on sent, loopback included.
 # TYPE andaru_addon_network_transmit_bytes_total counter
-andaru_addon_network_transmit_bytes_total{addon="busy"} 2000
+andaru_addon_network_transmit_bytes_total{addon="busy",unit="andaru-addon-busy.service"} 2000
 # HELP andaru_addon_network_receive_packets_total IP packets the add-on received, loopback included.
 # TYPE andaru_addon_network_receive_packets_total counter
-andaru_addon_network_receive_packets_total{addon="busy"} 15
-andaru_addon_network_receive_packets_total{addon="lean"} 3
+andaru_addon_network_receive_packets_total{addon="busy",unit="andaru-addon-busy.service"} 10
+andaru_addon_network_receive_packets_total{addon="busy",unit="andaru-addon-busy@addresses.socket"} 5
+andaru_addon_network_receive_packets_total{addon="lean",unit="andaru-addon-lean.service"} 3
 # HELP andaru_addon_network_transmit_packets_total IP packets the add-on sent, loopback included.
 # TYPE andaru_addon_network_transmit_packets_total counter
-andaru_addon_network_transmit_packets_total{addon="busy"} 25
+andaru_addon_network_transmit_packets_total{addon="busy",unit="andaru-addon-busy.service"} 20
+andaru_addon_network_transmit_packets_total{addon="busy",unit="andaru-addon-busy@addresses.socket"} 5
 `
 	if got := serve(); got != local+network {
 		t.Errorf("served:\n%s", got)
@@ -233,7 +238,9 @@ func TestAddonResourcesShowDeadline(t *testing.T) {
 	writeCgroup(t, filepath.Join(cgroups, "andaru-addon-busy.service"), map[string]string{"pids.current": "1\n"})
 	var deadline bool
 	h := addonResources(stateDir, cgroups, func(ctx context.Context, _ []string) ([]byte, error) {
-		_, deadline = ctx.Deadline()
+		var at time.Time
+		at, deadline = ctx.Deadline()
+		deadline = deadline && time.Until(at) < metrics.EngineWait
 		return nil, context.DeadlineExceeded
 	})
 	w := httptest.NewRecorder()

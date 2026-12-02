@@ -561,15 +561,15 @@ func (r Realizer) verifyAddons(ctx context.Context, next []placed) *msg.Error {
 		return nil
 	}
 	for _, f := range next {
-		if m := addonSocket.FindStringSubmatch(f.path); len(m) >= 2 {
-			if spec, ok := bySlug[m[1]]; ok {
+		if slug, ok := AddonSocketUnit(f.path); ok {
+			if spec, ok := bySlug[slug]; ok {
 				spec.sockets = append(spec.sockets, filepath.Base(f.path))
 				for line := range strings.SplitSeq(string(f.data), "\n") {
 					if dev, ok := strings.CutPrefix(line, "BindsTo="); ok {
 						spec.devices = append(spec.devices, dev)
 					}
 				}
-				bySlug[m[1]] = spec
+				bySlug[slug] = spec
 			}
 		}
 	}
@@ -720,7 +720,7 @@ func (r Realizer) waitAddonReady(ctx context.Context, spec addonHealthSpec, poll
 func addonSocketUnits(slug string, set []placed) []string {
 	var out []string
 	for _, f := range set {
-		if m := addonSocket.FindStringSubmatch(f.path); len(m) >= 2 && m[1] == slug {
+		if s, ok := AddonSocketUnit(f.path); ok && s == slug {
 			out = append(out, filepath.Base(f.path))
 		}
 	}
