@@ -383,6 +383,30 @@ func TestNoRecovery(t *testing.T) {
 	b.wantDone(false)
 }
 
+// A reset empties the settings repository's local repository and inbox, and keeps their directories.
+func TestResetEmptiesSyncTree(t *testing.T) {
+	b := newBox(t)
+	b.env.SyncDir = filepath.Join(t.TempDir(), "andaru-sync")
+	for _, p := range []string{"repo/.git/objects/ab/cdef", "repo/shared/config.json", "in/config.json"} {
+		file := filepath.Join(b.env.SyncDir, p)
+		if err := os.MkdirAll(filepath.Dir(file), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte("old"), 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.plan("")
+	if op, err := Resume(context.Background(), b.env); err != nil || op.Phase != Up {
+		t.Fatalf("phase %s: %v", op.Phase, err)
+	}
+	for _, dir := range []string{"repo", "in"} {
+		if left, err := os.ReadDir(filepath.Join(b.env.SyncDir, dir)); err != nil || len(left) != 0 {
+			t.Errorf("%s after the reset: %v %v", dir, left, err)
+		}
+	}
+}
+
 func TestConsoleRequired(t *testing.T) {
 	b := newBox(t)
 	b.storeRecovery()
