@@ -398,21 +398,20 @@ func canonicalizeWireGuard(w *wireguardInterface) {
 	}
 }
 
-// checkWireGuardKeys checks the keys an interface written in this batch, or whose secret it changed, holds; it
-// derives publicKey from the private key. derive false only checks the stored publicKey, as a restore does.
-func checkWireGuardKeys(d *declaration, secrets secretDocument, written map[objectKey][]byte, changed map[string]bool, derive bool) []FieldError {
+// checkWireGuardSecretRoles refuses a secret held as both a private key and a peer's pre-shared key by the interfaces
+// this batch wrote. Both share the kind wireguard, and an export hands a pre-shared key out. Each clash is reported
+// once: at the peer when an interface it wrote names it, else at the private key it wrote. A restore does not run it:
+// a backup saved before it restores, and the export refuses such a key.
+func checkWireGuardSecretRoles(d *declaration, written map[objectKey][]byte) []FieldError {
 	var out []FieldError
-	// Private keys and pre-shared keys share the kind wireguard, so a secret holds one role only: else a peer's
-	// pre-shared key, which an export hands out, could name an interface's private key.
-	// Each clash is reported once: at the peer when its interface holds both, else where this batch wrote it.
 	private := wireguardPrivateKeys(d)
 	for i := range d.VPN.WireGuard {
 		w := &d.VPN.WireGuard[i]
 		if _, ok := written[objectKey{"vpn.wireguard", w.ID}]; !ok {
 			continue
 		}
-		for k, o := range d.VPN.WireGuard {
-			if k != i && slices.ContainsFunc(o.Peers, func(p wireguardPeer) bool {
+		for _, o := range d.VPN.WireGuard {
+			if _, ow := written[objectKey{"vpn.wireguard", o.ID}]; !ow && slices.ContainsFunc(o.Peers, func(p wireguardPeer) bool {
 				return p.PresharedKeyRef != nil && p.PresharedKeyRef.Secret == w.PrivateKeyRef.Secret
 			}) {
 				out = append(out, fieldError(fmt.Sprintf("/vpn/wireguard/%d/privateKeyRef", i), msg.New(wireguardSecretRoleShared)))
@@ -425,6 +424,13 @@ func checkWireGuardKeys(d *declaration, secrets secretDocument, written map[obje
 			}
 		}
 	}
+	return out
+}
+
+// checkWireGuardKeys checks the keys an interface written in this batch, or whose secret it changed, holds; it
+// derives publicKey from the private key. derive false only checks the stored publicKey, as a restore does.
+func checkWireGuardKeys(d *declaration, secrets secretDocument, written map[objectKey][]byte, changed map[string]bool, derive bool) []FieldError {
+	var out []FieldError
 	value := func(id string, ref *secretReference) (string, bool) {
 		if ref == nil || ref.Unresolved {
 			return "", false
@@ -604,7 +610,8 @@ type WireGuardPeer struct {
 	PresharedKey, Unresolved      bool
 }
 
-// ErrPresharedKeyUnavailable means the peer has no pre-shared key, or one a restore left unresolved.
+// ErrPresharedKeyUnavailable means the peer has no pre-shared key, one a restore left unresolved, or a secret that
+// is not a pre-shared key.
 var ErrPresharedKeyUnavailable = errors.New("the peer's pre-shared key is not set")
 
 // WireGuardInterfaces returns the saved head's WireGuard interfaces, keys left out.

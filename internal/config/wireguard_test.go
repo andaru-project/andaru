@@ -505,15 +505,23 @@ func TestWireGuardSecretRoles(t *testing.T) {
 		{identity: identity{ID: "a"}, PrivateKeyRef: secretReference{Secret: "A_KEY", Unresolved: true}, Peers: psk("B_KEY")},
 		{identity: identity{ID: "b"}, PrivateKeyRef: secretReference{Secret: "B_KEY", Unresolved: true}, Peers: psk("PSK")},
 	}}}
-	for written, want := range map[string]string{"a": "/vpn/wireguard/0/peers/0/presharedKeyRef", "b": "/vpn/wireguard/1/privateKeyRef"} {
-		errs := checkWireGuardKeys(&d, secretDocument{}, map[objectKey][]byte{{"vpn.wireguard", written}: nil}, nil, true)
-		if len(errs) == 0 || errs[0].Path != want || errs[0].Key != string(wireguardSecretRoleShared) {
+	for written, want := range map[string]string{"a": "/vpn/wireguard/0/peers/0/presharedKeyRef", "b": "/vpn/wireguard/1/privateKeyRef", "a b": "/vpn/wireguard/0/peers/0/presharedKeyRef"} {
+		keys := map[objectKey][]byte{}
+		for id := range strings.FieldsSeq(written) {
+			keys[objectKey{"vpn.wireguard", id}] = nil
+		}
+		errs := checkWireGuardSecretRoles(&d, keys)
+		if len(errs) != 1 || errs[0].Path != want || errs[0].Key != string(wireguardSecretRoleShared) {
 			t.Fatalf("written %s: %+v", written, errs)
 		}
 	}
 	secrets := secretDocument{Scopes: map[string]map[string]secretEntry{"core": {
 		"B_KEY": {Kind: "wireguard", Value: wgKey(1)}, "PSK": {Kind: "wireguard", Value: wgKey(2)}, "PW": {Kind: "password", Value: "pw"},
 	}}}
+	// A restore checks keys, not roles: a backup saved before the check restores.
+	if errs := checkAllWireGuardKeys(&d, secrets); len(errs) != 0 {
+		t.Fatalf("restore: %+v", errs)
+	}
 	for name, c := range map[string]struct {
 		peer wireguardPeer
 		want string

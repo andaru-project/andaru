@@ -1999,7 +1999,7 @@
   "engine.api.wireguard.keyGenerationFailed": "Key generation failed.",
   "engine.api.wireguard.keyUnresolved": "The interface's private key is unresolved; set it first.",
   "engine.api.wireguard.peerNotFound": "The peer does not exist.",
-  "engine.api.wireguard.presharedKeyUnavailable": "The peer has no pre-shared key, or it is unresolved.",
+  "engine.api.wireguard.presharedKeyUnavailable": "The peer has no pre-shared key, it is unresolved, or its secret is not a pre-shared key.",
   "engine.api.wireguard.requestInvalid": "Expected a JSON object with the documented fields.",
   "engine.api.wireguard.statusUnavailable": "The WireGuard status is unavailable; inspect the engine journal.",
   "engine.common.actorRequired": "A verified actor is required.",
