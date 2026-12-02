@@ -165,8 +165,16 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	// Each saved version, and each change of the users, becomes a commit of the settings repository.
 	settingsRepository := newSyncCoordinator(stateDir, store, identities, events.Publish)
 	identities.OnChange(settingsRepository.nudge)
+	secrets := &secretsFile{path: delivery.SecretsFile, read: store.NotificationSecrets}
+	writeSecrets := func() {
+		if err := secrets.rewrite(ctx); err != nil {
+			slog.Error("notification deliveries wait for their secrets", "error", err)
+		}
+	}
+	writeSecrets()
 	store.OnSave(func(v config.Version) {
 		head(v)
+		go writeSecrets() // a secret a channel no longer references leaves the file
 		sources.nudge()
 		feeds.nudge()
 		dynamicDNS.nudge()
@@ -182,7 +190,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	if web != nil && len(web.Origins) > 0 { // an engine without a web socket has no origin
 		origin = web.Origins[0]
 	}
-	notificationsHandler := notificationsAPI{channels: store.NotificationChannels, events: events, origin: origin}
+	notificationsHandler := notificationsAPI{channels: store.NotificationChannels, secrets: secrets, events: events, origin: origin}
 	// andaru-outbound's consumer exists before the first job, which it would otherwise start after.
 	if err := events.Declare(outboundUser, delivery.Consumer, delivery.Filter); err != nil {
 		slog.Error("notification deliveries may be missed until andaru-outbound attaches", "error", err)
@@ -192,7 +200,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	}
 	var active []notify.Notification
 	notifications := slog.Default().With("component", "notifications")
-	if layer, err := notify.Open(filepath.Join(stateDir, "notifications.db"), events, notifications, deliverNotifications(events, store.NotificationChannels, origin, notifications), liveAddons(ctx, stateDir, store.AddonCatalogAt)); err != nil {
+	if layer, err := notify.Open(filepath.Join(stateDir, "notifications.db"), events, notifications, deliverNotifications(events, store.NotificationChannels, secrets, origin, notifications), liveAddons(ctx, stateDir, store.AddonCatalogAt)); err != nil {
 		slog.Error("notifications unavailable", "error", err)
 	} else {
 		defer func() {

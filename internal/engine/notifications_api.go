@@ -53,6 +53,7 @@ const notificationsPath = "/api/v1/notifications"
 type notificationsAPI struct {
 	layer    *notify.Layer
 	channels channelReader
+	secrets  *secretsFile
 	events   *bus.Bus
 	origin   string // the management origin a notification's link is sent from
 }
@@ -151,6 +152,11 @@ func (h notificationsAPI) test(w http.ResponseWriter, r *http.Request, path stri
 	if h.channels == nil || h.events == nil {
 		h.unavailable(w, r)
 		return
+	}
+	// The file is written before the channels are read: a save between the two rewrites it with what they name. A
+	// failed write holds up no job, as for any delivery: andaru-outbound retries one whose secrets it does not find.
+	if err := h.secrets.write(r.Context()); err != nil {
+		slog.ErrorContext(r.Context(), "notification deliveries wait for their secrets", "error", err)
 	}
 	list, err := h.channels(r.Context())
 	if err != nil {

@@ -19,6 +19,30 @@ const (
 	Source = "delivery"
 )
 
+// SecretsFile holds a Secrets: the values of the secrets the saved notification channels reference, and no other
+// secret. The engine writes it, readable by andaru-outbound alone, before it publishes a job and on each save, and
+// removes it when it cannot.
+const SecretsFile = "/run/andaru-outbound/secrets.json"
+
+// Secrets is SecretsFile's content, by channel ID: each channel's saved destination and the values of its secrets,
+// by name. A job's secrets are read only while its destination is the one saved with them, so a value is never sent
+// to a destination it was not saved for.
+type Secrets map[string]ChannelSecrets
+
+// ChannelSecrets is one channel's entry in Secrets.
+type ChannelSecrets struct {
+	Destination string            `json:"destination"` // its jobs' Destination
+	Values      map[string]string `json:"values"`
+}
+
+// Destination is where the job sends, as far as it says without its secrets: its kind, its targets' fields but the
+// credentials, and which secret fills each credential. A webhook's URL is a secret, so its destination is its kind
+// and the names of its secrets.
+func (j Job) Destination() string {
+	raw, _ := json.Marshal([]any{j.Kind, j.Webhook, j.Ntfy, j.Pushover, j.Telegram, j.Email, j.Secrets}) // cannot fail
+	return string(raw)
+}
+
 // Topic is where the jobs for a channel are published.
 func Topic(channel string) string { return "delivery/" + channel }
 
@@ -31,7 +55,9 @@ const (
 	Email    = "email"
 )
 
-// Job is one notification for one channel, with what the channel needs to send it, credentials included.
+// Job is one notification for one channel, with what the channel needs to send it. It names the channel's secrets,
+// never their values: andaru-outbound reads those from SecretsFile into the targets' credential fields, which no
+// JSON carries.
 type Job struct {
 	// ID is the notification event's ID and the channel's: a job published again keeps it.
 	ID      string  `json:"id"`
@@ -53,6 +79,9 @@ type Job struct {
 	Pushover *PushoverTarget `json:"pushover,omitempty"`
 	Telegram *TelegramTarget `json:"telegram,omitempty"`
 	Email    *EmailTarget    `json:"email,omitempty"`
+	// Secrets names the secret of each credential, by its place in the channel, such as /webhook/url
+	// (config.NotificationChannel's Secrets).
+	Secrets map[string]string `json:"secrets,omitempty"`
 }
 
 // Message is the notification a job sends: its subject, detail and lines are messages, which a job from before they
@@ -70,26 +99,26 @@ type Message struct {
 
 // WebhookTarget is an HTTP POST of the message's JSON.
 type WebhookTarget struct {
-	URL     string            `json:"url"`
-	Headers map[string]string `json:"headers,omitempty"`
+	URL     string            `json:"-"`
+	Headers map[string]string `json:"-"`
 }
 
 // NtfyTarget is a topic on an ntfy server; Token, when set, is sent as a bearer token.
 type NtfyTarget struct {
 	Server string `json:"server"`
 	Topic  string `json:"topic"`
-	Token  string `json:"token,omitempty"`
+	Token  string `json:"-"`
 }
 
 // PushoverTarget is a Pushover application's token and the user key it sends to.
 type PushoverTarget struct {
-	Token string `json:"token"`
-	User  string `json:"user"`
+	Token string `json:"-"`
+	User  string `json:"-"`
 }
 
 // TelegramTarget is a Telegram bot's token and the chat it sends to.
 type TelegramTarget struct {
-	Token  string `json:"token"`
+	Token  string `json:"-"`
 	ChatID string `json:"chatId"`
 }
 
@@ -100,7 +129,7 @@ type EmailTarget struct {
 	Port     int      `json:"port"`
 	Security string   `json:"security"`
 	Username string   `json:"username,omitempty"`
-	Password string   `json:"password,omitempty"`
+	Password string   `json:"-"`
 	From     string   `json:"from"`
 	To       []string `json:"to"`
 }

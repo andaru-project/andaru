@@ -15,8 +15,8 @@ import (
 )
 
 // retry is a job whose first send failed: it waits in the cache directory, so the bus's cursor need not, and one dead
-// channel holds up no other. The file holds the job's credentials, as the bus's log does; it is 0600 in a 0700
-// directory and goes once the job is sent or given up.
+// channel holds up no other. The file names the job's secrets, as the bus's log does, and holds none of their
+// values; it is 0600 in a 0700 directory and goes once the job is sent or given up.
 type retry struct {
 	Job      delivery.Job `json:"job"`
 	First    time.Time    `json:"first"` // the first attempt: a job is given up an hour after it, restarts or not

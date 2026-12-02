@@ -25,7 +25,8 @@ const (
 	objectControlOrFormat          msg.Key = "config.object.controlOrFormat"
 )
 
-// NotificationChannel is a saved channel with its secrets' values, for sending.
+// NotificationChannel is a saved channel, for sending. It names its secrets, never their values: andaru-outbound
+// reads the values from NotificationSecrets when it sends.
 type NotificationChannel struct {
 	ID          string
 	Name        string
@@ -34,16 +35,16 @@ type NotificationChannel struct {
 	Language    string // a locale web/src/locales ships, en when the channel names none
 	MinSeverity string
 	Sources     []string
-	// URL and Authorization are the webhook's; Authorization is empty when the channel sends none.
-	URL, Authorization string
-	// Server and Topic are ntfy's; Token is ntfy's (empty when it sends none), Pushover's application token or
-	// Telegram's bot token; User is Pushover's user key and ChatID Telegram's chat.
-	Server, Topic, Token, User, ChatID string
-	// Host, Port, Security, Username, Password, From and To are e-mail's; Username and Password are empty when the
-	// server is sent no credentials.
-	Host, Security, Username, Password, From string
-	Port                                     int
-	To                                       []string
+	// Secrets names the secret of each credential the channel holds, by its place in the channel: /webhook/url,
+	// /webhook/authorization, /ntfy/token, /pushover/token, /pushover/user, /telegram/token or /email/password.
+	Secrets map[string]string
+	// Server and Topic are ntfy's; ChatID is Telegram's chat.
+	Server, Topic, ChatID string
+	// Host, Port, Security, Username, From and To are e-mail's; Username is empty when the server is sent no
+	// credentials.
+	Host, Security, Username, From string
+	Port                           int
+	To                             []string
 	// Unresolved says a secret it references has no value, as after a restore without secrets: it cannot send.
 	Unresolved bool
 }
@@ -51,36 +52,53 @@ type NotificationChannel struct {
 // NotificationChannels returns the channels of the saved head, enabled or not.
 func (s *Store) NotificationChannels(ctx context.Context) (result []NotificationChannel, err error) {
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
-		value := func(ref *secretReference) (string, bool) {
-			if ref == nil {
-				return "", true
+		result = notificationChannels(state)
+		return nil
+	})
+	return
+}
+
+func notificationChannels(state savedState) (result []NotificationChannel) {
+	for _, c := range state.Config.Notifications.Channels {
+		n := NotificationChannel{ID: c.ID, Name: c.Name, Enabled: c.Enabled == nil || *c.Enabled, Kind: c.Kind,
+			Language: cmp.Or(c.Language, "en"), MinSeverity: c.Filter.MinSeverity, Sources: c.Filter.Sources,
+			Secrets: map[string]string{}}
+		for _, s := range c.secrets() {
+			if s.ref == nil {
+				continue
 			}
-			entry, ok := state.Secrets.Scopes["core"][ref.Secret]
-			return entry.Value, ok && !ref.Unresolved
+			_, ok := state.Secrets.Scopes["core"][s.ref.Secret]
+			n.Secrets[s.path], n.Unresolved = s.ref.Secret, n.Unresolved || s.ref.Unresolved || !ok
 		}
+		switch {
+		case c.Ntfy != nil:
+			n.Server, n.Topic = c.Ntfy.Server, c.Ntfy.Topic
+		case c.Telegram != nil:
+			n.ChatID = c.Telegram.ChatID
+		case c.Email != nil:
+			m := c.Email
+			n.Host, n.Port, n.Security, n.Username, n.From, n.To = m.Host, m.Port, m.Security, m.Username, m.From, m.To
+		}
+		result = append(result, n)
+	}
+	return
+}
+
+// NotificationSecrets returns the channels of the saved head and, by name, the values of the secrets they reference:
+// what andaru-outbound may read, and no other secret. Both come from one read, so the values are those of the
+// channels returned.
+func (s *Store) NotificationSecrets(ctx context.Context) (channels []NotificationChannel, result map[string]string, err error) {
+	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
+		channels, result = notificationChannels(state), map[string]string{}
 		for _, c := range state.Config.Notifications.Channels {
-			n := NotificationChannel{ID: c.ID, Name: c.Name, Enabled: c.Enabled == nil || *c.Enabled, Kind: c.Kind,
-				Language: cmp.Or(c.Language, "en"), MinSeverity: c.Filter.MinSeverity, Sources: c.Filter.Sources}
-			values := map[string]string{}
 			for _, s := range c.secrets() {
-				v, ok := value(s.ref)
-				values[s.path], n.Unresolved = v, n.Unresolved || !ok
+				if s.ref == nil || s.ref.Unresolved {
+					continue
+				}
+				if entry, ok := state.Secrets.Scopes["core"][s.ref.Secret]; ok {
+					result[s.ref.Secret] = entry.Value
+				}
 			}
-			switch {
-			case c.Webhook != nil:
-				n.URL, n.Authorization = values["/webhook/url"], values["/webhook/authorization"]
-			case c.Ntfy != nil:
-				n.Server, n.Topic, n.Token = c.Ntfy.Server, c.Ntfy.Topic, values["/ntfy/token"]
-			case c.Pushover != nil:
-				n.Token, n.User = values["/pushover/token"], values["/pushover/user"]
-			case c.Telegram != nil:
-				n.Token, n.ChatID = values["/telegram/token"], c.Telegram.ChatID
-			case c.Email != nil:
-				m := c.Email
-				n.Host, n.Port, n.Security, n.Username, n.Password, n.From, n.To = m.Host, m.Port, m.Security, m.Username,
-					values["/email/password"], m.From, m.To
-			}
-			result = append(result, n)
 		}
 		return nil
 	})

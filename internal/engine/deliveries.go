@@ -2,10 +2,14 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
+	"os"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/bus"
@@ -14,16 +18,89 @@ import (
 	"github.com/andaru-project/andaru/internal/notify"
 )
 
-// channelReader reads the saved notification channels with their secrets: the store's NotificationChannels.
+// channelReader reads the saved notification channels, which name their secrets: the store's NotificationChannels.
 type channelReader func(context.Context) ([]config.NotificationChannel, error)
+
+// secretsFile keeps delivery.SecretsFile current: each saved channel's destination and the values of the secrets it
+// references, which andaru-outbound reads when it sends a job. Its directory is setgid andaru-outbound, so the file,
+// 0640, is that group's to read and no one else's.
+type secretsFile struct {
+	path string
+	read func(context.Context) ([]config.NotificationChannel, map[string]string, error) // the store's NotificationSecrets
+	mu   sync.Mutex
+}
+
+// write replaces the file with the saved head's channels. A nil secretsFile writes nothing.
+func (f *secretsFile) write(ctx context.Context) error {
+	if f == nil {
+		return nil
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.replace(ctx)
+}
+
+// rewrite is write after a save: when it cannot write, it removes the file, which may hold values the head no
+// longer does, so no job reads them; andaru-outbound retries until a write succeeds.
+func (f *secretsFile) rewrite(ctx context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	err := f.replace(ctx)
+	if err != nil {
+		if e := os.Remove(f.path); e != nil && !errors.Is(e, fs.ErrNotExist) {
+			err = errors.Join(err, e)
+		}
+	}
+	return err
+}
+
+func (f *secretsFile) replace(ctx context.Context) error {
+	channels, values, err := f.read(ctx)
+	if err != nil {
+		return fmt.Errorf("read the notification secrets: %w", err)
+	}
+	file := delivery.Secrets{}
+	for _, c := range channels {
+		if c.Unresolved {
+			continue
+		}
+		entry := delivery.ChannelSecrets{Destination: channelJob(c).Destination(), Values: map[string]string{}}
+		for _, name := range c.Secrets {
+			entry.Values[name] = values[name]
+		}
+		file[c.ID] = entry
+	}
+	raw, err := json.Marshal(file)
+	if err != nil {
+		return err
+	}
+	tmp := f.path + ".tmp"
+	err = os.WriteFile(tmp, raw, 0o640)
+	if err == nil {
+		err = os.Chmod(tmp, 0o640) // the umask may have taken the group's read
+	}
+	if err == nil {
+		err = os.Rename(tmp, f.path)
+	}
+	if err != nil {
+		return fmt.Errorf("write the notification secrets: %w", err)
+	}
+	return nil
+}
 
 // deliverNotifications publishes a delivery job for each raise to each enabled channel whose filter passes it. A
 // job's ID is the event's and the channel's, so a raise handed on again makes the same jobs, which andaru-outbound
 // sends once.
-func deliverNotifications(events *bus.Bus, channels channelReader, origin string, log *slog.Logger) notify.Deliver {
+func deliverNotifications(events *bus.Bus, channels channelReader, secrets *secretsFile, origin string, log *slog.Logger) notify.Deliver {
 	return func(e bus.Event, r notify.Raise, payload []byte) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
+		// The values a job names are in the file before the job is published. It is written before the channels are
+		// read, so a save between the two rewrites it with what they name. Jobs are published even when it fails:
+		// andaru-outbound retries a job whose secrets it does not find, and a channel without secrets needs none.
+		if err := secrets.write(ctx); err != nil {
+			log.Error("notification deliveries wait for their secrets", "error", err)
+		}
 		list, err := channels(ctx)
 		if err != nil {
 			return fmt.Errorf("read the notification channels: %w", err)
@@ -57,27 +134,13 @@ func passes(c config.NotificationChannel, source, severity string) bool {
 	return severityRank[severity] >= severityRank[c.MinSeverity] && (len(c.Sources) == 0 || slices.Contains(c.Sources, source))
 }
 
-// publishJob publishes, durably, the job sending r to c. event is the notification's own event.
+// publishJob publishes, durably, the job sending r to c. event is the notification's own event. The job names c's
+// secrets; their values are in the secrets file, which the caller has written.
 func publishJob(events *bus.Bus, c config.NotificationChannel, origin, id, source string, raised time.Time, r notify.Raise, event []byte) error {
-	job := delivery.Job{ID: id, Origin: origin, Channel: c.ID, Name: c.Name, Kind: c.Kind, Event: event, Language: c.Language,
-		Message: delivery.Message{Source: source, Key: r.Key, Severity: r.Severity, Subject: r.Subject, Detail: r.Detail,
-			Lines: r.Lines, Link: r.Link, Raised: raised}}
-	switch c.Kind {
-	case delivery.Webhook:
-		job.Webhook = &delivery.WebhookTarget{URL: c.URL}
-		if c.Authorization != "" {
-			job.Webhook.Headers = map[string]string{"Authorization": c.Authorization}
-		}
-	case delivery.Ntfy:
-		job.Ntfy = &delivery.NtfyTarget{Server: c.Server, Topic: c.Topic, Token: c.Token}
-	case delivery.Pushover:
-		job.Pushover = &delivery.PushoverTarget{Token: c.Token, User: c.User}
-	case delivery.Telegram:
-		job.Telegram = &delivery.TelegramTarget{Token: c.Token, ChatID: c.ChatID}
-	case delivery.Email:
-		job.Email = &delivery.EmailTarget{Host: c.Host, Port: c.Port, Security: c.Security, Username: c.Username,
-			Password: c.Password, From: c.From, To: c.To}
-	}
+	job := channelJob(c)
+	job.ID, job.Origin, job.Name, job.Event, job.Language = id, origin, c.Name, event, c.Language
+	job.Message = delivery.Message{Source: source, Key: r.Key, Severity: r.Severity, Subject: r.Subject, Detail: r.Detail,
+		Lines: r.Lines, Link: r.Link, Raised: raised}
 	payload, err := bus.NewEvent(delivery.JobType, "notifications", job)
 	if err == nil {
 		err = events.Publish(delivery.Topic(c.ID), payload, true)
@@ -86,4 +149,24 @@ func publishJob(events *bus.Bus, c config.NotificationChannel, origin, id, sourc
 		return fmt.Errorf("publish the delivery job %s: %w", id, err)
 	}
 	return nil
+}
+
+// channelJob is the part of c's jobs that says where they go: its kind, its targets without their credentials, and
+// the names of its secrets.
+func channelJob(c config.NotificationChannel) delivery.Job {
+	job := delivery.Job{Channel: c.ID, Kind: c.Kind, Secrets: c.Secrets}
+	switch c.Kind {
+	case delivery.Webhook:
+		job.Webhook = &delivery.WebhookTarget{}
+	case delivery.Ntfy:
+		job.Ntfy = &delivery.NtfyTarget{Server: c.Server, Topic: c.Topic}
+	case delivery.Pushover:
+		job.Pushover = &delivery.PushoverTarget{}
+	case delivery.Telegram:
+		job.Telegram = &delivery.TelegramTarget{ChatID: c.ChatID}
+	case delivery.Email:
+		job.Email = &delivery.EmailTarget{Host: c.Host, Port: c.Port, Security: c.Security, Username: c.Username,
+			From: c.From, To: c.To}
+	}
+	return job
 }

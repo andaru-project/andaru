@@ -74,7 +74,7 @@ func writeFile(path string, data []byte) error {
 		err = os.Rename(tmp, path)
 	}
 	if err != nil {
-		_ = os.Remove(tmp) // it may hold a job's credentials
+		_ = os.Remove(tmp) // a partial file
 		return err
 	}
 	return syncDir(filepath.Dir(path))

@@ -3,6 +3,7 @@ package outbound
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"net/mail"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -26,7 +28,7 @@ import (
 	"github.com/andaru-project/andaru/web/src/locales"
 )
 
-type raised struct{ typ, key, detail string }
+type raised struct{ typ, key, detail, payload string }
 
 type bench struct {
 	t       *testing.T
@@ -37,6 +39,7 @@ type bench struct {
 	raised  chan raised // what andaru-outbound publishes about itself
 	cancel  context.CancelFunc
 	stopped chan struct{}
+	secrets delivery.Secrets // the secrets file, by channel
 }
 
 func newBench(t *testing.T) *bench {
@@ -45,7 +48,7 @@ func newBench(t *testing.T) *bench {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	b := &bench{t: t, dir: dir, cache: filepath.Join(dir, "cache"), raised: make(chan raised, 256)}
+	b := &bench{t: t, dir: dir, cache: filepath.Join(dir, "cache"), raised: make(chan raised, 256), secrets: delivery.Secrets{}}
 	if err := os.Mkdir(b.cache, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +82,7 @@ func (b *bench) open(lost bool) {
 			Data notify.Raise
 		}
 		_ = json.Unmarshal(payload, &e)
-		b.raised <- raised{e.Type, e.Data.Key, e.Data.Body("en")}
+		b.raised <- raised{e.Type, e.Data.Key, e.Data.Body("en"), string(payload)}
 	}); err != nil {
 		b.t.Fatal(err)
 	}
@@ -88,7 +91,7 @@ func (b *bench) open(lost bool) {
 func (b *bench) run(s *Service) {
 	ctx, cancel := context.WithCancel(context.Background())
 	b.cancel, b.stopped = cancel, make(chan struct{})
-	s.Socket, s.CacheDir = b.socket, b.cache
+	s.Socket, s.CacheDir, s.SecretsFile = b.socket, b.cache, filepath.Join(b.dir, "secrets.json")
 	if s.Backoff == nil {
 		s.Backoff = func(int) time.Duration { return time.Millisecond }
 	}
@@ -124,11 +127,54 @@ func (b *bench) stop() {
 
 func (b *bench) publish(job delivery.Job) {
 	b.t.Helper()
+	b.publishNaming(job, true)
+}
+
+// publishNaming publishes job as the engine does: the credentials its targets hold go to the secrets file (unless
+// write is false), and the job names them, so the bus carries no value.
+func (b *bench) publishNaming(job delivery.Job, write bool) {
+	b.t.Helper()
+	creds := map[string]string{}
+	if t := job.Webhook; t != nil {
+		creds["/webhook/url"], creds["/webhook/authorization"] = t.URL, t.Headers["Authorization"]
+	}
+	if t := job.Email; t != nil {
+		creds["/email/password"] = t.Password
+	}
+	job.Secrets = map[string]string{}
+	saved := b.secrets[job.Channel]
+	if saved.Values == nil {
+		saved.Values = map[string]string{}
+	}
+	for path, v := range creds {
+		if v != "" {
+			job.Secrets[path] = job.Channel + path // a channel's secrets, as the engine names them
+			if write {
+				saved.Values[job.Channel+path] = v
+			}
+		}
+	}
+	saved.Destination = job.Destination()
+	b.secrets[job.Channel] = saved
+	b.writeSecrets()
 	payload, err := bus.NewEvent(delivery.JobType, "notifications", job)
 	if err != nil {
 		b.t.Fatal(err)
 	}
 	if err := b.bus.Publish(delivery.Topic(job.Channel), payload, true); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+// writeSecrets replaces the secrets file, as the engine does, with b.secrets.
+func (b *bench) writeSecrets() {
+	b.t.Helper()
+	raw, _ := json.Marshal(b.secrets)
+	file := filepath.Join(b.dir, "secrets.json")
+	if err := os.WriteFile(file+".tmp", raw, 0o600); err != nil {
+		b.t.Fatal(err)
+	}
+	if err := os.Rename(file+".tmp", file); err != nil {
 		b.t.Fatal(err)
 	}
 }
@@ -283,6 +329,97 @@ func TestWebhookJobIsSentOnce(t *testing.T) {
 	}
 }
 
+// A job names its secrets; their values are read from the secrets file when it is sent, so a job published before
+// the file holds them is sent once it does.
+func TestDeliveryReadsSecretsWhenItSends(t *testing.T) {
+	b := newBench(t)
+	h, url := newHook(t)
+	b.run(&Service{})
+	j := job("e1:ch", "ch", url)
+	b.publishNaming(j, false)
+	b.waitQueued(1) // tried without its secrets, it waits for a retry
+	b.secrets["ch"].Values["ch/webhook/url"], b.secrets["ch"].Values["ch/webhook/authorization"] = url, "Bearer t"
+	b.writeSecrets()
+	h.wait(t, 1)
+	if h.headers[0] != "Bearer t" {
+		t.Fatalf("headers %q", h.headers)
+	}
+}
+
+// isMessage says whether err is the message key.
+func isMessage(err error, key msg.Key) bool {
+	m, ok := errors.AsType[*msg.Error](err)
+	return ok && m.Key == key
+}
+
+// Each kind's credentials are filled from the secret its path names, while the job's destination is its channel's.
+func TestResolveFillsEachKind(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "secrets.json")
+	s := &Service{SecretsFile: file}
+	save := func(destination string) {
+		raw, _ := json.Marshal(delivery.Secrets{"ch": {Destination: destination, Values: map[string]string{"A": "a", "B": "b"}}})
+		if err := os.WriteFile(file, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		job  delivery.Job
+		want delivery.Job
+	}{
+		{delivery.Job{Webhook: &delivery.WebhookTarget{}, Secrets: map[string]string{"/webhook/url": "A", "/webhook/authorization": "B"}},
+			delivery.Job{Webhook: &delivery.WebhookTarget{URL: "a", Headers: map[string]string{"Authorization": "b"}}}},
+		{delivery.Job{Ntfy: &delivery.NtfyTarget{Topic: "t"}, Secrets: map[string]string{"/ntfy/token": "A"}},
+			delivery.Job{Ntfy: &delivery.NtfyTarget{Topic: "t", Token: "a"}}},
+		{delivery.Job{Pushover: &delivery.PushoverTarget{}, Secrets: map[string]string{"/pushover/token": "A", "/pushover/user": "B"}},
+			delivery.Job{Pushover: &delivery.PushoverTarget{Token: "a", User: "b"}}},
+		{delivery.Job{Telegram: &delivery.TelegramTarget{ChatID: "1"}, Secrets: map[string]string{"/telegram/token": "A"}},
+			delivery.Job{Telegram: &delivery.TelegramTarget{ChatID: "1", Token: "a"}}},
+		{delivery.Job{Email: &delivery.EmailTarget{Host: "h"}, Secrets: map[string]string{"/email/password": "B"}},
+			delivery.Job{Email: &delivery.EmailTarget{Host: "h", Password: "b"}}},
+	} {
+		c.job.Channel, c.want.Channel, c.want.Secrets = "ch", "ch", c.job.Secrets
+		save(c.job.Destination())
+		if got, err := s.resolve(c.job); err != nil || !reflect.DeepEqual(got, c.want) {
+			t.Errorf("resolve %+v: %+v %v", c.job.Secrets, got, err)
+		}
+	}
+	ntfy := delivery.Job{Channel: "ch", Ntfy: &delivery.NtfyTarget{Server: "https://old.example"}, Secrets: map[string]string{"/ntfy/token": "A"}}
+	save(ntfy.Destination())
+	lacking := delivery.Job{Channel: "ch", Ntfy: ntfy.Ntfy, Secrets: map[string]string{"/ntfy/token": "C"}}
+	save(lacking.Destination())
+	if _, err := s.resolve(lacking); !isMessage(err, "outbound.secrets.missing") {
+		t.Errorf("resolved a secret the file lacks: %v", err)
+	}
+	save(ntfy.Destination())
+	if _, err := s.resolve(delivery.Job{Channel: "other", Ntfy: ntfy.Ntfy, Secrets: ntfy.Secrets}); !isMessage(err, "outbound.secrets.otherDestination") {
+		t.Errorf("resolved the secrets of another channel: %v", err)
+	}
+	if _, err := (&Service{SecretsFile: file + ".missing"}).resolve(ntfy); !isMessage(err, "outbound.secrets.unreadable") {
+		t.Errorf("no secrets file: %v", err)
+	}
+	// A webhook whose secrets changed places: an old job does not send one in the other's place.
+	hook := delivery.Job{Channel: "ch", Webhook: &delivery.WebhookTarget{}, Secrets: map[string]string{"/webhook/url": "A", "/webhook/authorization": "B"}}
+	save(delivery.Job{Webhook: hook.Webhook, Secrets: map[string]string{"/webhook/url": "B", "/webhook/authorization": "A"}}.Destination())
+	if _, err := s.resolve(hook); err == nil {
+		t.Error("resolved a secret saved for another place")
+	}
+	// The channel now sends elsewhere, its secrets the same: a job for its old server or SMTP host is not given the
+	// value saved for the new one.
+	moved := func(old, saved delivery.Job) {
+		t.Helper()
+		save(saved.Destination())
+		if _, err := s.resolve(old); err == nil {
+			t.Errorf("resolved a value saved for %s", saved.Destination())
+		}
+	}
+	moved(ntfy, delivery.Job{Ntfy: &delivery.NtfyTarget{Server: "https://new.example"}, Secrets: ntfy.Secrets})
+	mail := delivery.Job{Channel: "ch", Email: &delivery.EmailTarget{Host: "old.example", Port: 465, Security: "tls", To: []string{"a@example.com"}},
+		Secrets: map[string]string{"/email/password": "A"}}
+	newHost := *mail.Email
+	newHost.Host = "new.example"
+	moved(mail, delivery.Job{Email: &newHost, Secrets: mail.Secrets})
+}
+
 func TestSentJobsSurviveARestart(t *testing.T) {
 	b := newBench(t)
 	h, url := newHook(t)
@@ -383,6 +520,22 @@ func TestFailingChannelRaisesItsNotification(t *testing.T) {
 	b.wantRaised(notify.ClearedType, "channel/ch")
 }
 
+// A job whose secrets cannot be read is given up with a message the web UI renders in the user's language: the
+// channel's notification carries its key, not English.
+func TestSecretsFailureReachesTheChannelNoticeAsAMessage(t *testing.T) {
+	b := newBench(t)
+	b.run(&Service{RetryFor: 100 * time.Millisecond, Backoff: func(int) time.Duration { return 20 * time.Millisecond }})
+	for _, id := range []string{"e1", "e2", "e3"} {
+		b.publishNaming(job(id+":ch", "ch", "https://hooks.example/"), false)
+		b.waitQueued(1)
+		b.waitQueued(0)
+	}
+	r := b.wantRaised(notify.RaisedType, "channel/ch")
+	if !strings.Contains(r.payload, `"key":"outbound.secrets.missing"`) {
+		t.Fatalf("notification %s", r.payload)
+	}
+}
+
 // After a restart nothing remembers the channel's notification: its first success clears it anyway.
 func TestFirstSuccessClearsAChannelNotification(t *testing.T) {
 	b := newBench(t)
@@ -396,7 +549,7 @@ func TestUnusableJobIsGivenUpAtOnce(t *testing.T) {
 	b := newBench(t)
 	h, url := newHook(t)
 	b.run(&Service{RetryFor: time.Hour})
-	b.publish(job("e1:ch", "ch", "ftp://example.invalid/"))
+	b.publish(job("e1:bad", "bad", "ftp://example.invalid/")) // its own channel: a channel has one URL
 	b.publish(job("e2:ch", "ch", url))
 	b.waitSent("e2:ch")
 	time.Sleep(20 * time.Millisecond)
@@ -632,13 +785,19 @@ func TestExpiredQueuedJobIsGivenUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := q.save(&retry{Job: job("e1:ch", "ch", srv.URL), First: time.Now().Add(-2 * time.Hour), Attempts: 3}); err != nil {
-		t.Fatal(err)
+	for _, id := range []string{"e1:ch", "e2:ch", "e3:ch"} {
+		if err := q.save(&retry{Job: job(id, "ch", srv.URL), First: time.Now().Add(-2 * time.Hour), Attempts: 3}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	b.run(&Service{RetryFor: time.Hour})
 	b.waitQueued(0)
 	if n := calls.Load(); n != 0 || b.sentHas("e1:ch") {
 		t.Fatalf("sent %d times", n)
+	}
+	// The channel's notification says why, as a message the web UI renders in the user's language.
+	if r := b.wantRaised(notify.RaisedType, "channel/ch"); !strings.Contains(r.payload, `"key":"outbound.retryWindowOver"`) {
+		t.Fatalf("notification %s", r.payload)
 	}
 }
 

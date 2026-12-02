@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -38,6 +39,10 @@ const (
 	notifyChannelSubject msg.Key = "outbound.channel.subject"
 	notifyChannelDetail  msg.Key = "outbound.channel.detail"
 	sentBy               msg.Key = "outbound.sentBy"
+	secretsUnreadable    msg.Key = "outbound.secrets.unreadable"
+	secretsElsewhere     msg.Key = "outbound.secrets.otherDestination"
+	secretsMissing       msg.Key = "outbound.secrets.missing"
+	retryWindowOver      msg.Key = "outbound.retryWindowOver"
 )
 
 // failuresToRaise is how many jobs in a row a channel gives up before it raises a notification of its own.
@@ -63,6 +68,8 @@ type Service struct {
 	ACME *acme.Issuer
 	// DDNS is how dynamic DNS jobs reach the providers; nil is ddnsClient's.
 	DDNS *ddns.Net
+	// SecretsFile is where a delivery job's secrets are read, by name; empty is delivery.SecretsFile.
+	SecretsFile string
 
 	feeds        feeds
 	sent         *sent
@@ -350,7 +357,7 @@ func (s *Service) retryOnce(ctx context.Context, c *bus.Client, item *retry) {
 		return
 	}
 	if item.restored && time.Since(item.First) > s.RetryFor { // its hour ran out while the service was down
-		s.giveUp(ctx, c, item.Job, item.Attempts, errors.New("the retry window ran out before the service was back"))
+		s.giveUp(ctx, c, item.Job, item.Attempts, msg.New(retryWindowOver))
 		if err := s.retries.remove(item.Job.ID); err != nil {
 			s.Log.Warn("remove a finished retry", "job", item.Job.ID, "error", err)
 		}
@@ -409,6 +416,10 @@ func (s *Service) queueNotice(ctx context.Context, c *bus.Client) {
 }
 
 func (s *Service) send(ctx context.Context, job delivery.Job) error {
+	job, err := s.resolve(job)
+	if err != nil {
+		return err
+	}
 	switch job.Kind {
 	case delivery.Webhook:
 		return sendWebhook(ctx, s.HTTP, job)
@@ -460,6 +471,15 @@ func (s *Service) giveUp(ctx context.Context, c *bus.Client, job delivery.Job, a
 	s.channelNotice(ctx, c, job)
 }
 
+// detail is err as a notification's {detail}: its message, which the web UI renders in the user's language, or else
+// its text.
+func detail(err error) any {
+	if m, ok := errors.AsType[*msg.Error](err); ok {
+		return m
+	}
+	return err.Error()
+}
+
 // channelNotice makes the channel's notification match its failures: raised from the third job given up in a row
 // until a job is sent. Like queueNotice it holds noticeMu across the publish and reads the count there, so a success
 // and a failure cannot publish out of order; and it starts unknown, so the first call after a start clears a
@@ -481,7 +501,7 @@ func (s *Service) channelNotice(ctx context.Context, c *bus.Client, job delivery
 	if want {
 		r = notify.Raise{Key: r.Key, Severity: notify.Warning, Link: "/system/notifications",
 			Subject: notify.Clip(msg.New(notifyChannelSubject).With(map[string]any{"channel": cmp.Or(job.Name, job.Channel)})),
-			Detail:  notify.Clip(msg.New(notifyChannelDetail).With(map[string]any{"count": n, "detail": err.Error()}))}
+			Detail:  notify.Clip(msg.New(notifyChannelDetail).With(map[string]any{"count": n, "detail": detail(err)}))}
 	}
 	if s.raise(ctx, c, r) {
 		s.channelRaised[job.Channel] = want
@@ -527,4 +547,59 @@ func sleep(ctx context.Context, d time.Duration) bool {
 	case <-ctx.Done():
 		return false
 	}
+}
+
+// resolve fills a copy of job's targets with the values of the secrets it names, read from the secrets file at each
+// attempt: the job, and the retry queue's copy of it, hold names only. A name the file lacks, or a destination
+// other than the file's for the job's channel, is retried, as the engine may not have written the file yet; a job
+// whose channel no longer names that secret, or sends elsewhere, fails each attempt and is given up an hour after its
+// first, as any failing job is.
+func (s *Service) resolve(job delivery.Job) (delivery.Job, error) {
+	if len(job.Secrets) == 0 {
+		return job, nil
+	}
+	raw, err := os.ReadFile(cmp.Or(s.SecretsFile, delivery.SecretsFile))
+	var file delivery.Secrets
+	if err == nil {
+		err = json.Unmarshal(raw, &file)
+	}
+	if err != nil {
+		return job, msg.Wrap(secretsUnreadable, err)
+	}
+	// A value is sent only to the destination it was saved with: a job from before the channel changed waits, and
+	// is given up, rather than send the new value where the channel no longer sends.
+	saved, ok := file[job.Channel]
+	if !ok || saved.Destination != job.Destination() {
+		return job, msg.New(secretsElsewhere)
+	}
+	values := saved.Values
+	for _, name := range job.Secrets {
+		if _, ok := values[name]; !ok {
+			return job, msg.New(secretsMissing)
+		}
+	}
+	value := func(path string) string { return values[job.Secrets[path]] }
+	switch {
+	case job.Webhook != nil:
+		t := delivery.WebhookTarget{URL: value("/webhook/url")}
+		if a := value("/webhook/authorization"); a != "" {
+			t.Headers = map[string]string{"Authorization": a}
+		}
+		job.Webhook = &t
+	case job.Ntfy != nil:
+		t := *job.Ntfy
+		t.Token = value("/ntfy/token")
+		job.Ntfy = &t
+	case job.Pushover != nil:
+		job.Pushover = &delivery.PushoverTarget{Token: value("/pushover/token"), User: value("/pushover/user")}
+	case job.Telegram != nil:
+		t := *job.Telegram
+		t.Token = value("/telegram/token")
+		job.Telegram = &t
+	case job.Email != nil:
+		t := *job.Email
+		t.Password = value("/email/password")
+		job.Email = &t
+	}
+	return job, nil
 }
