@@ -5,7 +5,7 @@ Issue: [#364](https://github.com/andaru-project/andaru/issues/364).
 Parent spec: [2026-11-18-appliance-image-design.md](2026-11-18-appliance-image-design.md).
 Sibling slices: [2026-11-28-upnp-natpmp-design.md](2026-11-28-upnp-natpmp-design.md), whose service, unit and
 firewall conventions this follows, and [2026-11-28-vpn-pki-acme-design.md](2026-11-28-vpn-pki-acme-design.md), whose
-certificate binding and hot reload it reuses.
+certificate binding it reuses.
 
 ---
 
@@ -78,13 +78,16 @@ The rendered arguments are fixed:
 
 ## Listener
 
-`andaru-metrics.service` runs `andaru metrics --config /run/andaru-metrics/listener.json` as the static user
-`andaru-metrics` (from `sysusers.d`), hardened like `andaru-web.service`. The realizer starts, restarts and stops it
-on `listener.json` as above.
+`andaru-metrics.service` runs `andaru metrics` as the static user `andaru-metrics` (from `sysusers.d`), hardened like
+`andaru-web.service`. The realizer starts, restarts and stops it on `/run/andaru-metrics/listener.json` as above.
+
+Generation files belong to root, so the unit hands the listener its files with `LoadCredential=` (`listener.json`, and
+`tls.crt` and `tls.key` for HTTPS): systemd reads them as root and the listener reads them from
+`$CREDENTIALS_DIRECTORY`. No file needs another owner.
 
 The engine cannot run it: it has no IP sockets (`RestrictAddressFamilies=AF_UNIX AF_NETLINK`), and a network-facing
 parser belongs in an unprivileged process, as the web interface's does. The listener holds no secret but its own
-credential's digest and certificate.
+credential's digest and its certificate's key.
 
 ### Listening
 
@@ -101,9 +104,10 @@ ports their manifests declare.
 ### Transport
 
 Without `certificate`, the listener speaks plain HTTP. With one, it speaks HTTPS only, with a PKI or ACME certificate.
-`andaru realize cert-sync` places it at `/run/andaru-metrics/tls.crt` and `tls.key`, owned by `andaru-metrics`, beside
-the web interface's, and reloads the listener (`SIGHUP`) when it changes, so it follows ACME renewals as the web
-interface does. Until the certificate is there, the listener does not start, and the unit tries again.
+It follows OpenVPN's pattern: the render places the certificate and its key in the generation as
+`/run/andaru-metrics/tls.crt` and `tls.key`, and `andaru realize cert-sync` rewrites them when the certificate is
+renewed and restarts the listener (`try-restart`), which loads them again as credentials. A scrape that lands during
+the restart fails and the next one succeeds.
 
 ### Authentication
 
@@ -115,7 +119,7 @@ interface does. Until the certificate is there, the listener does not start, and
 - `bearer`: `token`, a secret, sent as `Authorization: Bearer <token>`.
 - `none`: a deliberate choice on the page, never the default.
 
-`listener.json` is a secret file (`0640 root:andaru-metrics`) holding the SHA-256 of the password or token, never the
+`listener.json` is a secret file (`0600 root`) holding the SHA-256 of the password or token, never the
 secret itself; the listener hashes what a request sends and compares the digests in constant time, and compares the
 username the same way. A failed check answers `401` with `WWW-Authenticate: Basic realm="Andaru metrics"` (or
 `Bearer`), and the same answer for a wrong username or password.
@@ -221,6 +225,9 @@ metrics: {
 }
 ```
 
+It is the first singleton with a secret: its view shows each secret as a `secretView`, as the collections with
+secrets do, and its secrets are of a new kind, `metrics`, in the store, backups and settings sync.
+
 ### Validation (rejected at save, restore and apply)
 
 A disabled listener renders nothing, so it keeps only its references and its own syntax, and never blocks other
@@ -240,9 +247,10 @@ saves.
 
 | File | Owner, mode | Content |
 | --- | --- | --- |
-| `/run/andaru-metrics/listener.json` | `root:andaru-metrics 0640`, secret | Port, TLS on or off, auth method, username and digest, node metrics on or off. |
+| `/run/andaru-metrics/` | `root:andaru-metrics 0710` | From `tmpfiles.d`; the listener's user may reach the socket only. |
+| `/run/andaru-metrics/listener.json` | `root 0600`, secret | Port, TLS on or off, auth method, username and digest, node metrics on or off. |
 | `/run/andaru-metrics/node-exporter.env` | `root 0644` | `ARGS=` as above, while node metrics are on. |
-| `/run/andaru-metrics/tls.crt`, `tls.key` | `andaru-metrics 0600` | From cert-sync. |
+| `/run/andaru-metrics/tls.crt`, `tls.key` | `root 0644`, `root 0400` | From the generation, rewritten by cert-sync. |
 | `/run/andaru-metrics/engine.sock` | `root:andaru-metrics 0660` | The engine's lookup socket. |
 | `/run/andaru-textfile/` | `root 0755` | node_exporter's textfile directory. |
 
@@ -266,9 +274,9 @@ scrape URLs that will answer, ready to copy. Add-on metrics are listed in a coll
 - `internal/render`: golden `listener.json`, `node-exporter.env` and firewall lines; `MANAGEMENT_REQUIRED`;
   unresolved secret.
 - `internal/generation`: start, unchanged-content no-op, restart on change, stop on removal, for both units;
-  cert-sync of the listener's certificate.
+  cert-sync of the listener's certificate and its restart.
 - `internal/metrics` (the listener): authentication (basic, bearer, none, wrong user, wrong password), method and path
-  handling, proxying with a stub upstream (pass-through, 404, 502), the index, TLS reload.
+  handling, proxying with a stub upstream (pass-through, 404, 502), the index, TLS.
 - `internal/engine`: the lookup socket's peer check and answers; `/addons/metrics` from a fixture cgroup tree and a
   stub `systemctl show`.
 - `web`: Vitest for the form, the auth modes and the scrape URLs.
