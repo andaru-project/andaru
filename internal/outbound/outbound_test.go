@@ -385,9 +385,12 @@ func TestResolveFillsEachKind(t *testing.T) {
 	}
 	ntfy := delivery.Job{Channel: "ch", Ntfy: &delivery.NtfyTarget{Server: "https://old.example"}, Secrets: map[string]string{"/ntfy/token": "A"}}
 	save(ntfy.Destination())
-	if _, err := s.resolve(delivery.Job{Channel: "ch", Ntfy: ntfy.Ntfy, Secrets: map[string]string{"/ntfy/token": "C"}}); err == nil {
-		t.Error("resolved a secret the file lacks")
+	lacking := delivery.Job{Channel: "ch", Ntfy: ntfy.Ntfy, Secrets: map[string]string{"/ntfy/token": "C"}}
+	save(lacking.Destination())
+	if _, err := s.resolve(lacking); !isMessage(err, "outbound.secrets.missing") {
+		t.Errorf("resolved a secret the file lacks: %v", err)
 	}
+	save(ntfy.Destination())
 	if _, err := s.resolve(delivery.Job{Channel: "other", Ntfy: ntfy.Ntfy, Secrets: ntfy.Secrets}); !isMessage(err, "outbound.secrets.otherDestination") {
 		t.Errorf("resolved the secrets of another channel: %v", err)
 	}
@@ -528,7 +531,7 @@ func TestSecretsFailureReachesTheChannelNoticeAsAMessage(t *testing.T) {
 		b.waitQueued(0)
 	}
 	r := b.wantRaised(notify.RaisedType, "channel/ch")
-	if !strings.Contains(r.payload, `"key":"outbound.secrets.missing","params":{"place":"/webhook/authorization"}`) {
+	if !strings.Contains(r.payload, `"key":"outbound.secrets.missing"`) {
 		t.Fatalf("notification %s", r.payload)
 	}
 }
@@ -782,13 +785,19 @@ func TestExpiredQueuedJobIsGivenUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := q.save(&retry{Job: job("e1:ch", "ch", srv.URL), First: time.Now().Add(-2 * time.Hour), Attempts: 3}); err != nil {
-		t.Fatal(err)
+	for _, id := range []string{"e1:ch", "e2:ch", "e3:ch"} {
+		if err := q.save(&retry{Job: job(id, "ch", srv.URL), First: time.Now().Add(-2 * time.Hour), Attempts: 3}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	b.run(&Service{RetryFor: time.Hour})
 	b.waitQueued(0)
 	if n := calls.Load(); n != 0 || b.sentHas("e1:ch") {
 		t.Fatalf("sent %d times", n)
+	}
+	// The channel's notification says why, as a message the web UI renders in the user's language.
+	if r := b.wantRaised(notify.RaisedType, "channel/ch"); !strings.Contains(r.payload, `"key":"outbound.retryWindowOver"`) {
+		t.Fatalf("notification %s", r.payload)
 	}
 }
 

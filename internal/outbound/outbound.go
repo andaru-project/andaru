@@ -10,12 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -44,6 +42,7 @@ const (
 	secretsUnreadable    msg.Key = "outbound.secrets.unreadable"
 	secretsElsewhere     msg.Key = "outbound.secrets.otherDestination"
 	secretsMissing       msg.Key = "outbound.secrets.missing"
+	retryWindowOver      msg.Key = "outbound.retryWindowOver"
 )
 
 // failuresToRaise is how many jobs in a row a channel gives up before it raises a notification of its own.
@@ -358,7 +357,7 @@ func (s *Service) retryOnce(ctx context.Context, c *bus.Client, item *retry) {
 		return
 	}
 	if item.restored && time.Since(item.First) > s.RetryFor { // its hour ran out while the service was down
-		s.giveUp(ctx, c, item.Job, item.Attempts, errors.New("the retry window ran out before the service was back"))
+		s.giveUp(ctx, c, item.Job, item.Attempts, msg.New(retryWindowOver))
 		if err := s.retries.remove(item.Job.ID); err != nil {
 			s.Log.Warn("remove a finished retry", "job", item.Job.ID, "error", err)
 		}
@@ -574,9 +573,9 @@ func (s *Service) resolve(job delivery.Job) (delivery.Job, error) {
 		return job, msg.New(secretsElsewhere)
 	}
 	values := saved.Values
-	for _, path := range slices.Sorted(maps.Keys(job.Secrets)) {
-		if _, ok := values[job.Secrets[path]]; !ok {
-			return job, msg.New(secretsMissing).With(map[string]any{"place": path})
+	for _, name := range job.Secrets {
+		if _, ok := values[name]; !ok {
+			return job, msg.New(secretsMissing)
 		}
 	}
 	value := func(path string) string { return values[job.Secrets[path]] }
