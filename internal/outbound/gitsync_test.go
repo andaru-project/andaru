@@ -435,3 +435,24 @@ func TestSyncQueueSameAskKeepsTheBackoff(t *testing.T) {
 		t.Fatalf("after another ask: %+v", p)
 	}
 }
+
+// A damaged clone is removed after the attempt it failed, and the next attempt rebuilds it.
+func TestSyncDamagedCloneIsRebuilt(t *testing.T) {
+	b := newSyncBench(t)
+	remote := newSSHRemote(t)
+	if err := os.MkdirAll(filepath.Join(b.cache, "sync", "repo", "objects"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(b.cache, "sync", "repo", "HEAD"), []byte("damaged\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	commit := b.commit("one")
+	b.start()
+	b.push(remote, "a", commit)
+	if r := b.result(); r.State != gitsync.StateUnreachable || r.Error == nil || r.Error.Key != syncPushFailed {
+		t.Fatalf("first result = %+v", r)
+	}
+	if r := b.result(); r.State != gitsync.StatePushed || testGit(t, remote.repo, "rev-parse", "main") != commit {
+		t.Fatalf("second result = %+v", r)
+	}
+}

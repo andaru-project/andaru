@@ -225,46 +225,59 @@ func (s *Service) publishSync(ctx context.Context, topic, typ string, c *bus.Cli
 // push fetches the commit from the local repository into the cache clone, then pushes it to the remote's branch,
 // fast-forward only.
 func (s *Service) push(ctx context.Context, job gitsync.Push) gitsync.Result {
-	r := gitsync.Result{ID: job.ID, Commit: job.Commit, State: gitsync.StateUnreachable}
+	r := gitsync.Result{ID: job.ID, Commit: job.Commit, State: gitsync.StatePushed}
 	clone := filepath.Join(s.syncq.dir, "repo")
-	if _, err := os.Stat(filepath.Join(clone, "HEAD")); err != nil {
-		// Lost or never made: rebuilt from the local repository.
+	out, err := "", s.fetchLocal(ctx, clone, job.Commit)
+	if err == nil {
+		out, err = s.withRemote(ctx, job.Remote, func(env []string) (string, error) {
+			return s.git(ctx, env, syncGit(false, "-C", clone, "push", "--porcelain", job.Repository, job.Commit+":"+syncBranch))
+		})
+	}
+	why, refused := refusal(out, job.Commit)
+	switch {
+	case err == nil:
+	case refused:
+		r.State, r.Error = gitsync.StateRejected, msg.Wrap(syncPushRejected, errors.New(why))
+	default:
+		r.State, r.Error = gitsync.StateUnreachable, msg.Wrap(syncPushFailed, err)
+	}
+	return r
+}
+
+// refusal is why the remote refused the ref in push's porcelain output: not fast-forward, or a hook declined it.
+func refusal(out, commit string) (string, bool) {
+	for line := range strings.Lines(out) {
+		if strings.HasPrefix(line, "!") {
+			_, why, _ := strings.Cut(strings.TrimSpace(line), "\t"+commit+":"+syncBranch+"\t")
+			return cmp.Or(why, strings.TrimSpace(line)), true
+		}
+	}
+	return "", false
+}
+
+// fetchLocal brings commit from the local repository into the clone, made first when it is missing. A clone that
+// fails is removed, so the next attempt rebuilds it.
+func (s *Service) fetchLocal(ctx context.Context, clone, commit string) error {
+	_, err := os.Stat(filepath.Join(clone, "HEAD"))
+	if err != nil {
 		if err = os.RemoveAll(clone); err == nil {
 			_, err = s.git(ctx, nil, syncGit(false, "init", "-q", "--bare", clone))
 		}
-		if err != nil {
-			r.Error = msg.Wrap(syncPushFailed, err)
-			return r
-		}
 	}
 	local := cmp.Or(s.syncLocal, gitsync.LocalRepository)
-	// The local repository is the engine's: upload-pack runs in it with only what --upload-pack passes, so its
-	// ownership is accepted there.
-	_, err := s.git(ctx, nil, syncGit(true, "-C", clone, "fetch", "-q", "--no-tags",
-		"--upload-pack=git -c safe.directory="+filepath.Join(local, ".git")+" upload-pack", local, "+"+syncBranch+":"+syncBranch))
 	if err == nil {
-		_, err = s.git(ctx, nil, syncGit(false, "-C", clone, "cat-file", "-e", job.Commit+"^{commit}"))
+		// The local repository is the engine's: upload-pack runs in it with only what --upload-pack passes, so its
+		// ownership is accepted there.
+		_, err = s.git(ctx, nil, syncGit(true, "-C", clone, "fetch", "-q", "--no-tags",
+			"--upload-pack=git -c safe.directory="+filepath.Join(local, ".git")+" upload-pack", local, "+"+syncBranch+":"+syncBranch))
+	}
+	if err == nil {
+		_, err = s.git(ctx, nil, syncGit(false, "-C", clone, "cat-file", "-e", commit+"^{commit}"))
 	}
 	if err != nil {
-		r.Error = msg.Wrap(syncPushFailed, err)
-		return r
+		_ = os.RemoveAll(clone)
 	}
-	out, err := s.withRemote(ctx, job.Remote, func(env []string) (string, error) {
-		return s.git(ctx, env, syncGit(false, "-C", clone, "push", "--porcelain", job.Repository, job.Commit+":"+syncBranch))
-	})
-	if err == nil {
-		r.State = gitsync.StatePushed
-		return r
-	}
-	for line := range strings.Lines(out) {
-		if strings.HasPrefix(line, "!") { // the remote refused the ref: not fast-forward, or a hook declined it
-			_, why, _ := strings.Cut(strings.TrimSpace(line), "\t"+job.Commit+":"+syncBranch+"\t")
-			r.State, r.Error = gitsync.StateRejected, msg.Wrap(syncPushRejected, errors.New(cmp.Or(why, strings.TrimSpace(line))))
-			return r
-		}
-	}
-	r.Error = msg.Wrap(syncPushFailed, err)
-	return r
+	return err
 }
 
 // handleSyncProbe answers a probe: the remote's ed25519 host key, and, once one is pinned, whether the repository
@@ -379,7 +392,7 @@ func (s *Service) run(ctx context.Context, env []string, name string, args []str
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = s.syncq.dir
-	cmd.Env = append([]string{"HOME=" + s.CacheDir, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C",
+	cmd.Env = append([]string{"HOME=" + s.CacheDir, "GIT_CONFIG_NOSYSTEM=1", "GIT_CEILING_DIRECTORIES=" + s.syncq.dir, "GIT_TERMINAL_PROMPT=0", "LC_ALL=C",
 		"PATH=" + cmp.Or(os.Getenv("PATH"), "/usr/bin:/bin")}, env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
