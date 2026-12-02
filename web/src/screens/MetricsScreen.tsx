@@ -1,6 +1,6 @@
 import {
   Alert, Anchor, Badge, Button, Checkbox, CopyButton, Fieldset, Group, List, Loader, Paper, PasswordInput, SegmentedControl, Select, Stack, Switch,
-  Text, TextInput, Title, VisuallyHidden,
+  Text, TextInput, Title,
 } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
@@ -225,7 +225,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                 <Paper component="section" withBorder p="md" aria-labelledby="metrics-listen">
                   <Stack gap="xs">
                     <Title order={3} size="h5" id="metrics-listen">{t('metrics.listen.title')}</Title>
-                    <Checkbox.Group label={<VisuallyHidden>{t('metrics.listen.title')}</VisuallyHidden>} description={t('metrics.listen.help')} value={active.segments}
+                    <Checkbox.Group label={t('metrics.listen.title')} labelProps={{ className: 'visually-hidden' }} description={t('metrics.listen.help')} value={active.segments}
                       error={errors.get('segments')} errorProps={{ role: 'alert' }} onChange={(ids) => patch({ segments: ids })}>
                       <Stack gap="xs" mt="xs">
                         {segments.length === 0 && danglingSegments.length === 0 && (
@@ -368,7 +368,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                             {token && (
                               <CopyButton value={token}>
                                 {({ copied, copy }) => (
-                                  <Button variant="default" className="no-shrink" aria-label={copied ? t('common.copied') : t('metrics.auth.copyToken')} onClick={copy}>
+                                  <Button variant="default" className="no-shrink" aria-label={copied ? undefined : t('metrics.auth.copyToken')} onClick={copy}>
                                     {copied ? t('common.copied') : t('common.copy')}
                                   </Button>
                                 )}
@@ -410,7 +410,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                       <Text size="sm" ff="monospace" className="grow metrics-url">{url}</Text>
                       <CopyButton value={url}>
                         {({ copied, copy }) => (
-                          <Button size="compact-xs" variant="subtle" className="no-shrink" aria-label={copied ? t('common.copied') : t('metrics.urls.copy', { url })} onClick={copy}>{copied ? t('common.copied') : t('common.copy')}</Button>
+                          <Button size="compact-xs" variant="subtle" className="no-shrink" aria-label={copied ? undefined : t('metrics.urls.copy', { url })} onClick={copy}>{copied ? t('common.copied') : t('common.copy')}</Button>
                         )}
                       </CopyButton>
                     </Group>
