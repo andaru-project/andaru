@@ -34,7 +34,7 @@ func TestLocalDiagnosticsRealTools(t *testing.T) {
 		}
 	}
 	res, err := d.Run(context.Background(), npmodel.DiagnosticRequest{Kind: npmodel.DiagTraceroute, Target: "name.invalid"})
-	if err != nil || res.OK || res.Error == "" {
+	if err != nil || res.OK || res.Error == nil {
 		t.Errorf("unresolvable name: %+v %v", res, err)
 	}
 }

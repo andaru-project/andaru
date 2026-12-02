@@ -5,12 +5,13 @@ import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { api } from './api';
-import type { Device, Link, TopologyEdge, VLANFlow, VLANFlowFinding, VLANFlowHop } from './api';
+import type { Device, DiagnosticResult, Link, NetplaneEvent, TopologyEdge, VLANFlow, VLANFlowFinding, VLANFlowHop } from './api';
 import { App } from './App';
 import { PortFaceplate } from './components/PortFaceplate';
 import { TopologyView } from './components/TopologyView';
 import { VlanFlowCanvas } from './components/VlanFlowCanvas';
 import { FindingCallout } from './components/ui';
+import { DiagnosticsScreen } from './screens/DiagnosticsScreen';
 import { OverviewScreen } from './screens/OverviewScreen';
 import { VlanFlowScreen } from './screens/VlanFlowScreen';
 import { vlanFlowPath } from './routing';
@@ -38,6 +39,17 @@ describe('OverviewScreen', () => {
     expect(screen.queryByText('All Clear')).not.toBeInTheDocument();
   });
 
+  it('renders the keyed summary of an event', () => {
+    wrap(<OverviewScreen state={emptyState} topology={null} flow={null} events={[linkDown]} sseConnected devicesById={new Map()} />);
+    expect(screen.getByText('Link sw1/lan1 went down')).toBeInTheDocument();
+  });
+
+  it('renders no summary for an event whose text is empty', () => {
+    const silent = { ...linkDown, type: 'link.up', summary: { message: '  ' } };
+    wrap(<OverviewScreen state={emptyState} topology={null} flow={null} events={[silent]} sseConnected devicesById={new Map()} />);
+    expect([...document.querySelectorAll('p')].filter((p) => !p.textContent?.trim())).toHaveLength(0);
+  });
+
   it('reports a loaded report without findings as clean', () => {
     wrap(
       <OverviewScreen
@@ -51,6 +63,39 @@ describe('OverviewScreen', () => {
     );
     expect(screen.getByText('Clean')).toBeInTheDocument();
     expect(screen.getByText('All Clear')).toBeInTheDocument();
+  });
+});
+
+// Keyed texts: each fallback message differs from the catalog's English, so the test sees the key rendered.
+const linkDown: NetplaneEvent = {
+  id: 'e1',
+  type: 'link.down',
+  severity: 'warn',
+  timestamp: '2026-01-01T00:00:00Z',
+  summary: { message: 'fallback', key: 'netplane.events.linkDown', params: { device: 'sw1', link: 'lan1' } },
+};
+
+describe('DiagnosticsScreen', () => {
+  it('renders keyed run and event texts, and nothing for an empty one', () => {
+    const run: DiagnosticResult = {
+      id: 'r1',
+      kind: 'traceroute',
+      target: 'example.com',
+      ok: false,
+      started_at: '2026-01-01T00:00:00Z',
+      duration_ms: 5,
+      summary: { message: 'fallback', key: 'netplane.diagnostics.tracerouteNotReached', params: { host: 'example.com', destination: '192.0.2.1', count: 1 } },
+      error: { message: 'fallback', key: 'common.detail', params: { detail: 'traceroute: sendto: Network unreachable' } },
+    };
+    const blank: DiagnosticResult = { ...run, id: 'r2', kind: 'ping', summary: { message: '   ' }, error: { message: 'x', key: 'common.detail', params: { detail: '  ' } } };
+    const silent = { ...linkDown, id: 'e2', type: 'link.up', summary: { message: '  ' } };
+    wrap(<DiagnosticsScreen devices={[]} diagRuns={[run, blank]} events={[linkDown, silent]} sseConnected onDiagnosticCompleted={() => {}} />);
+    expect(screen.getByText('example.com (192.0.2.1) not reached within 1 hop')).toBeInTheDocument();
+    expect(screen.getByText('traceroute: sendto: Network unreachable')).toBeInTheDocument();
+    expect(screen.getByText('Link sw1/lan1 went down')).toBeInTheDocument();
+    expect(screen.queryByText('fallback')).not.toBeInTheDocument();
+    // An empty text renders no element: the blank run's card holds only its header, the silent event's its time.
+    expect([...document.querySelectorAll('p')].filter((p) => !p.textContent?.trim())).toHaveLength(0);
   });
 });
 

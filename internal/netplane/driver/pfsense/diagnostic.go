@@ -8,9 +8,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/netplane/driver"
 	"github.com/andaru-project/andaru/internal/netplane/model"
 )
+
+const diagnosticPingNoOutput msg.Key = "netplane.diagnostics.pingNoOutput"
 
 // RunDiagnostic runs ping through POST /api/v2/diagnostics/ping (REST API package v2.7.0 or
 // later). The API key needs the api-v2-diagnostics-ping-post privilege. The REST API has no
@@ -50,8 +53,8 @@ func (d *Driver) RunDiagnostic(ctx context.Context, cfg driver.TargetConfig, req
 		return nil, fmt.Errorf("pfsense diagnostics/ping: %w", err)
 	}
 	res := driver.PingResult(req, host, strings.TrimSpace(resp.Data.Output))
-	if !res.OK && res.Error == "" {
-		res.Error = fmt.Sprintf("ping exited with status %d and no output", resp.Data.ResultCode)
+	if !res.OK && res.Error == nil {
+		res.Error = msg.New(diagnosticPingNoOutput).With(map[string]any{"status": resp.Data.ResultCode})
 	}
 	return res, nil
 }

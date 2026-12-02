@@ -21,7 +21,7 @@ import {
   type DiagnosticResult,
   type NetplaneEvent,
 } from '../api';
-import { t } from '../../i18n';
+import { engineText, t } from '../../i18n';
 import { formatTime, useTimeZone } from '../../timezone';
 
 interface Props {
@@ -148,23 +148,27 @@ export function DiagnosticsScreen({
 
           <Title order={5} size="sm" mt="lg" mb="xs">{t('netplane.diagnostics.runs.title', { count: diagRuns.length })}</Title>
           <Stack gap="xs">
-            {diagRuns.map((r) => (
-              <Paper key={r.id} withBorder p="xs" radius="sm">
-                <Group justify="space-between" wrap="wrap" gap="xs">
-                  <Text size="xs" fw={700} ff="monospace">
-                    {r.kind} · {r.target}
-                    {r.device_id ? ` @ ${r.device_id}` : ''}
-                  </Text>
-                  <Group gap={6}>
-                    <Text size="xs" c="dimmed" ff="monospace">{t('netplane.diagnostics.runs.duration', { ms: r.duration_ms })}</Text>
-                    <Badge size="xs" color={r.ok ? 'green' : 'red'}>{r.ok ? t('netplane.diagnostics.runs.ok') : t('netplane.diagnostics.runs.fail')}</Badge>
+            {diagRuns.map((r) => {
+              const summary = r.summary ? engineText(r.summary).trim() : '';
+              const error = r.error ? engineText(r.error).trim() : '';
+              return (
+                <Paper key={r.id} withBorder p="xs" radius="sm">
+                  <Group justify="space-between" wrap="wrap" gap="xs">
+                    <Text size="xs" fw={700} ff="monospace">
+                      {r.kind} · {r.target}
+                      {r.device_id ? ` @ ${r.device_id}` : ''}
+                    </Text>
+                    <Group gap={6}>
+                      <Text size="xs" c="dimmed" ff="monospace">{t('netplane.diagnostics.runs.duration', { ms: r.duration_ms })}</Text>
+                      <Badge size="xs" color={r.ok ? 'green' : 'red'}>{r.ok ? t('netplane.diagnostics.runs.ok') : t('netplane.diagnostics.runs.fail')}</Badge>
+                    </Group>
                   </Group>
-                </Group>
-                <Text size="xs" mt={4}>{r.summary}</Text>
-                {r.error && <Text size="xs" c="red" mt={2}>{r.error}</Text>}
-                {r.raw_output && <Code block mt={6} fz="xs">{r.raw_output}</Code>}
-              </Paper>
-            ))}
+                  {summary && <Text size="xs" mt={4}>{summary}</Text>}
+                  {error && <Text size="xs" c="red" mt={2}>{error}</Text>}
+                  {r.raw_output && <Code block mt={6} fz="xs">{r.raw_output}</Code>}
+                </Paper>
+              );
+            })}
             {diagRuns.length === 0 && (
               <Text size="xs" c="dimmed">{t('netplane.diagnostics.runs.empty')}</Text>
             )}
@@ -179,24 +183,27 @@ export function DiagnosticsScreen({
             </Badge>
           </Group>
           <Stack gap="xs">
-            {events.map((ev) => (
-              <Paper key={ev.id} withBorder p="xs" radius="sm">
-                <Group justify="space-between" wrap="wrap" gap="xs">
-                  <Badge
-                    size="xs"
-                    variant="light"
-                    ff="monospace"
-                    color={ev.severity === 'crit' ? 'red' : ev.severity === 'warn' ? 'yellow' : 'blue'}
-                  >
-                    {ev.type}
-                  </Badge>
-                  <Text size="xs" c="dimmed" ff="monospace">
-                    {formatTime(ev.timestamp, timeZone)}
-                  </Text>
-                </Group>
-                <Text size="xs" mt={4}>{ev.summary}</Text>
-              </Paper>
-            ))}
+            {events.map((ev) => {
+              const summary = ev.summary ? engineText(ev.summary).trim() : '';
+              return (
+                <Paper key={ev.id} withBorder p="xs" radius="sm">
+                  <Group justify="space-between" wrap="wrap" gap="xs">
+                    <Badge
+                      size="xs"
+                      variant="light"
+                      ff="monospace"
+                      color={ev.severity === 'crit' ? 'red' : ev.severity === 'warn' ? 'yellow' : 'blue'}
+                    >
+                      {ev.type}
+                    </Badge>
+                    <Text size="xs" c="dimmed" ff="monospace">
+                      {formatTime(ev.timestamp, timeZone)}
+                    </Text>
+                  </Group>
+                  {summary && <Text size="xs" mt={4}>{summary}</Text>}
+                </Paper>
+              );
+            })}
             {events.length === 0 && (
               <Text c="dimmed" size="sm">{t('netplane.diagnostics.events.waiting')}</Text>
             )}

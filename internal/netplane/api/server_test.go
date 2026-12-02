@@ -19,6 +19,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/netplane/driver"
 	"github.com/andaru-project/andaru/internal/netplane/events"
 	"github.com/andaru-project/andaru/internal/netplane/model"
@@ -77,7 +78,7 @@ func (apiMockDriver) RunDiagnostic(_ context.Context, _ driver.TargetConfig, req
 		Target:     req.Target,
 		OK:         true,
 		DurationMs: 7,
-		Summary:    "3/3 received",
+		Summary:    msg.New(msg.Detail).With(map[string]any{"detail": "3/3 received"}),
 	}, nil
 }
 
@@ -316,7 +317,7 @@ func TestDiagnosticsFdbLookupAndDeviceRPC(t *testing.T) {
 		t.Fatalf("fdb_lookup = %d %s", rec.Code, rec.Body.String())
 	}
 	var res model.DiagnosticResult
-	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil || !res.OK {
+	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil || !res.OK || res.Summary.Key != diagnosticFdbMatched {
 		t.Fatalf("expected OK fdb_lookup result, got (%+v, %v)", res, err)
 	}
 
@@ -409,7 +410,7 @@ func TestSSEEventStream(t *testing.T) {
 	}
 
 	// Publish an event and verify it streams through.
-	bus.Publish(events.Event{Type: events.LinkDown, Severity: events.SeverityWarn, Summary: "lan1 down"})
+	bus.Publish(events.Event{Type: events.LinkDown, Severity: events.SeverityWarn, Summary: msg.New(msg.Detail).With(map[string]any{"detail": "lan1 down"})})
 
 	gotEvent := false
 	for i := 0; i < 6; i++ {

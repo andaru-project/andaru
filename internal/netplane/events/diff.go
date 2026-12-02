@@ -2,10 +2,24 @@
 package events
 
 import (
-	"fmt"
-
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/netplane/driver"
 	"github.com/andaru-project/andaru/internal/netplane/model"
+)
+
+const (
+	eventsClientJoined  msg.Key = "netplane.events.clientJoined"
+	eventsClientLeft    msg.Key = "netplane.events.clientLeft"
+	eventsDeviceOffline msg.Key = "netplane.events.deviceOffline"
+	eventsDeviceOnline  msg.Key = "netplane.events.deviceOnline"
+	eventsGatewayDown   msg.Key = "netplane.events.gatewayDown"
+	eventsGatewayUp     msg.Key = "netplane.events.gatewayUp"
+	eventsLinkDown      msg.Key = "netplane.events.linkDown"
+	eventsLinkUp        msg.Key = "netplane.events.linkUp"
+	eventsSfpAlert      msg.Key = "netplane.events.sfpAlert"
+	eventsStpChanged    msg.Key = "netplane.events.stpChanged"
+	eventsVpnDown       msg.Key = "netplane.events.vpnDown"
+	eventsVpnUp         msg.Key = "netplane.events.vpnUp"
 )
 
 // DiffSnapshots compares prev and curr snapshots for the same target and returns
@@ -18,13 +32,13 @@ func DiffSnapshots(prev, curr *driver.Snapshot) []Event {
 	ts := curr.CollectedAt.UTC()
 	var out []Event
 	// emit appends an event and returns it; the pointer is valid only until the next emit.
-	emit := func(typ Type, sev Severity, devID, link, summary string) *Event {
+	emit := func(typ Type, sev Severity, devID, link string, summary *msg.Error) *Event {
 		out = append(out, Event{Type: typ, Severity: sev, Timestamp: ts, TargetID: curr.TargetID, DeviceID: devID, LinkName: link, Summary: summary})
 		return &out[len(out)-1]
 	}
 	sfpAlert := func(l model.Link, alert model.AlertState) {
 		if sev, ok := sfpSeverity(alert); ok {
-			emit(SfpAlert, sev, l.DeviceID, l.IfName, fmt.Sprintf("SFP optical alert (%s) on %s/%s", alert, l.DeviceID, l.IfName))
+			emit(SfpAlert, sev, l.DeviceID, l.IfName, msg.New(eventsSfpAlert).With(map[string]any{"alert": string(alert), "device": l.DeviceID, "link": l.IfName}))
 		}
 	}
 
@@ -46,9 +60,9 @@ func DiffSnapshots(prev, curr *driver.Snapshot) []Event {
 		pd, ok := prevDevs[d.ID]
 		switch {
 		case d.Online && (!ok || !pd.Online):
-			emit(DeviceOnline, SeverityInfo, d.ID, "", fmt.Sprintf("Device %s came online", d.Name))
+			emit(DeviceOnline, SeverityInfo, d.ID, "", msg.New(eventsDeviceOnline).With(map[string]any{"name": d.Name}))
 		case !d.Online && ok && pd.Online:
-			emit(DeviceOffline, SeverityCrit, d.ID, "", fmt.Sprintf("Device %s went offline", d.Name))
+			emit(DeviceOffline, SeverityCrit, d.ID, "", msg.New(eventsDeviceOffline).With(map[string]any{"name": d.Name}))
 		}
 	}
 
@@ -58,7 +72,7 @@ func DiffSnapshots(prev, curr *driver.Snapshot) []Event {
 	}
 	for _, pd := range prev.Devices {
 		if pd.Online && !currDevs[pd.ID] {
-			emit(DeviceOffline, SeverityCrit, pd.ID, "", fmt.Sprintf("Device %s went offline", pd.Name))
+			emit(DeviceOffline, SeverityCrit, pd.ID, "", msg.New(eventsDeviceOffline).With(map[string]any{"name": pd.Name}))
 		}
 	}
 
@@ -77,9 +91,9 @@ func DiffSnapshots(prev, curr *driver.Snapshot) []Event {
 		}
 		if pl.LinkUp != l.LinkUp {
 			if l.LinkUp {
-				emit(LinkUp, SeverityInfo, l.DeviceID, l.IfName, fmt.Sprintf("Link %s/%s is up (%d Mbps)", l.DeviceID, l.IfName, l.SpeedMbps))
+				emit(LinkUp, SeverityInfo, l.DeviceID, l.IfName, msg.New(eventsLinkUp).With(map[string]any{"device": l.DeviceID, "link": l.IfName, "speed": l.SpeedMbps}))
 			} else {
-				emit(LinkDown, SeverityWarn, l.DeviceID, l.IfName, fmt.Sprintf("Link %s/%s went down", l.DeviceID, l.IfName))
+				emit(LinkDown, SeverityWarn, l.DeviceID, l.IfName, msg.New(eventsLinkDown).With(map[string]any{"device": l.DeviceID, "link": l.IfName}))
 			}
 		}
 		if pl.StpState != l.StpState && l.StpState != "" {
@@ -87,7 +101,7 @@ func DiffSnapshots(prev, curr *driver.Snapshot) []Event {
 			if l.StpState == model.StpBlocking || l.StpState == model.StpDiscarding {
 				sev = SeverityWarn
 			}
-			emit(LinkStpChanged, sev, l.DeviceID, l.IfName, fmt.Sprintf("STP state changed on %s/%s: %s -> %s", l.DeviceID, l.IfName, pl.StpState, l.StpState)).Details = map[string]any{"old": pl.StpState, "new": l.StpState}
+			emit(LinkStpChanged, sev, l.DeviceID, l.IfName, msg.New(eventsStpChanged).With(map[string]any{"device": l.DeviceID, "link": l.IfName, "old": string(pl.StpState), "new": string(l.StpState)})).Details = map[string]any{"old": pl.StpState, "new": l.StpState}
 		}
 		prevAlert := model.AlertOK
 		if pl.SFP != nil {
@@ -114,9 +128,9 @@ func DiffSnapshots(prev, curr *driver.Snapshot) []Event {
 			continue
 		}
 		if v.Up {
-			emit(VpnUp, SeverityInfo, v.DeviceID, "", fmt.Sprintf("VPN tunnel %s came up", v.Name))
+			emit(VpnUp, SeverityInfo, v.DeviceID, "", msg.New(eventsVpnUp).With(map[string]any{"name": v.Name}))
 		} else {
-			emit(VpnDown, SeverityWarn, v.DeviceID, "", fmt.Sprintf("VPN tunnel %s went down", v.Name))
+			emit(VpnDown, SeverityWarn, v.DeviceID, "", msg.New(eventsVpnDown).With(map[string]any{"name": v.Name}))
 		}
 	}
 
@@ -131,9 +145,9 @@ func DiffSnapshots(prev, curr *driver.Snapshot) []Event {
 			continue
 		}
 		if g.Online {
-			emit(GatewayUp, SeverityInfo, g.DeviceID, "", fmt.Sprintf("Gateway %s is back online", g.Name))
+			emit(GatewayUp, SeverityInfo, g.DeviceID, "", msg.New(eventsGatewayUp).With(map[string]any{"name": g.Name}))
 		} else {
-			emit(GatewayDown, SeverityCrit, g.DeviceID, "", fmt.Sprintf("Gateway %s went offline", g.Name))
+			emit(GatewayDown, SeverityCrit, g.DeviceID, "", msg.New(eventsGatewayDown).With(map[string]any{"name": g.Name}))
 		}
 	}
 
@@ -151,14 +165,14 @@ func DiffSnapshots(prev, curr *driver.Snapshot) []Event {
 	for _, c := range curr.Clients {
 		if c.Online && !prevOnline[c.MAC] {
 			prevOnline[c.MAC] = true // emit once per MAC
-			emit(ClientJoined, SeverityInfo, c.AttachedDeviceID, "", fmt.Sprintf("Client %s joined", clientLabel(c)))
+			emit(ClientJoined, SeverityInfo, c.AttachedDeviceID, "", msg.New(eventsClientJoined).With(map[string]any{"client": clientLabel(c)}))
 		}
 	}
 	left := map[string]bool{}
 	for _, c := range prev.Clients {
 		if _, ok := currOnline[c.MAC]; c.Online && !ok && !left[c.MAC] {
 			left[c.MAC] = true
-			emit(ClientLeft, SeverityInfo, c.AttachedDeviceID, "", fmt.Sprintf("Client %s left", clientLabel(c)))
+			emit(ClientLeft, SeverityInfo, c.AttachedDeviceID, "", msg.New(eventsClientLeft).With(map[string]any{"client": clientLabel(c)}))
 		}
 	}
 

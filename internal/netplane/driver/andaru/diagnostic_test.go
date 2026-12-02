@@ -33,7 +33,7 @@ func TestAndaruRemoteDiagnostic(t *testing.T) {
 	cfg := driver.TargetConfig{ID: "fw2", Driver: "andaru", Endpoint: srv.URL, ResolvedSecrets: map[string]string{"api_token": "tok"}}
 	cfg.Settings = map[string]any{"allow_insecure_http": true}
 	res, err := New().RunDiagnostic(context.Background(), cfg, model.DiagnosticRequest{Kind: model.DiagPing, DeviceID: "andaru:fw2", Target: " 192.0.2.1", Params: map[string]string{"count": "2"}})
-	if err != nil || !res.OK || res.ID != "" || res.DeviceID != "andaru:fw2" || res.Kind != model.DiagPing || res.Target != "192.0.2.1" || len(res.RawOutput) != driver.DiagnosticMaxOutput || res.DurationMs != 1004 || res.Summary != "2/2 replies from 192.0.2.1 (0% loss)" {
+	if err != nil || !res.OK || res.ID != "" || res.DeviceID != "andaru:fw2" || res.Kind != model.DiagPing || res.Target != "192.0.2.1" || len(res.RawOutput) != driver.DiagnosticMaxOutput || res.DurationMs != 1004 || res.Summary.Error() != "2/2 replies from 192.0.2.1 (0% loss)" {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
 }

@@ -86,7 +86,7 @@ func TestOpenWrtPingFallsBackToUsrBin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.OK || res.Summary != "2/2 replies from 192.0.2.1 (0% loss), avg 1.5 ms" || !slices.Equal(tried, []string{"/bin/ping", "/usr/bin/ping"}) {
+	if !res.OK || res.Summary.Error() != "2/2 replies from 192.0.2.1 (0% loss), avg 1.5 ms" || !slices.Equal(tried, []string{"/bin/ping", "/usr/bin/ping"}) {
 		t.Fatalf("res=%+v tried=%v", res, tried)
 	}
 }
@@ -137,7 +137,7 @@ func TestOpenWrtTraceroute(t *testing.T) {
 		t.Fatal(err)
 	}
 	hops := res.Structured.(map[string]any)["hops"].([]driver.TracerouteHop)
-	if !res.OK || res.Summary != "example.com (93.184.215.14) reached in 3 hops" || len(hops) != 3 || hops[1].Address != "" || *hops[2].RTTMs != 9.871 {
+	if !res.OK || res.Summary.Error() != "example.com (93.184.215.14) reached in 3 hops" || len(hops) != 3 || hops[1].Address != "" || *hops[2].RTTMs != 9.871 {
 		t.Fatalf("res=%+v hops=%+v", res, hops)
 	}
 }

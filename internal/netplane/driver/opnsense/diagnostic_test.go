@@ -87,7 +87,7 @@ func TestOpnsensePing(t *testing.T) {
 		t.Fatal(err)
 	}
 	st, _ := res.Structured.(driver.PingStats)
-	if !res.OK || st.Transmitted != 2 || st.Received != 2 || st.RTTAvgMs == nil || *st.RTTAvgMs != 2.5 || !strings.HasPrefix(res.Summary, "2/2 replies from 2001:db8::1") {
+	if !res.OK || st.Transmitted != 2 || st.Received != 2 || st.RTTAvgMs == nil || *st.RTTAvgMs != 2.5 || !strings.HasPrefix(res.Summary.Error(), "2/2 replies from 2001:db8::1") {
 		t.Fatalf("result = %+v", res)
 	}
 	settings := p.setBody["ping"].(map[string]any)["settings"].(map[string]any)
@@ -102,7 +102,7 @@ func TestOpnsensePing(t *testing.T) {
 	p = &pingServer{removeOK: true, setReply: `{"result":"ok","uuid":"job1"}`, received: func(int) int { return 0 }}
 	res, err = runPing(t, p, "192.0.2.99", "1")
 	st, _ = res.Structured.(driver.PingStats)
-	if err != nil || res.OK || res.Error != "ping: sendto: No route to host" || st.Transmitted != 1 || st.LossPct != 100 || st.RTTAvgMs != nil {
+	if err != nil || res.OK || res.Error.Error() != "ping: sendto: No route to host" || st.Transmitted != 1 || st.LossPct != 100 || st.RTTAvgMs != nil {
 		t.Fatalf("result = %+v, err = %v", res, err)
 	}
 
@@ -117,14 +117,21 @@ func TestOpnsensePing(t *testing.T) {
 	// A failed removal is reported after one retry, naming the job.
 	p = &pingServer{setReply: `{"result":"ok","uuid":"job1"}`, received: func(s int) int { return s }}
 	res, err = runPing(t, p, "192.0.2.1", "1")
-	if err != nil || !strings.Contains(res.Error, "job1 may still be running") || strings.Count(strings.Join(p.calls, ","), "remove/job1") != 2 {
+	if err != nil || res.Error.Key != diagnosticJobLeftRunning || !strings.Contains(res.Error.Error(), "job1 may still be running") || strings.Count(strings.Join(p.calls, ","), "remove/job1") != 2 {
 		t.Fatalf("failed removal: result = %+v, err = %v, calls = %v", res, err, p.calls)
+	}
+
+	// A failed removal after no replies keeps the job's own error.
+	p = &pingServer{setReply: `{"result":"ok","uuid":"job1"}`, received: func(int) int { return 0 }}
+	res, err = runPing(t, p, "192.0.2.99", "1")
+	if err != nil || res.Error.Key != diagnosticJobLeftRunningAfterError || !strings.HasPrefix(res.Error.Error(), "ping: sendto: No route to host; OPNsense ping job job1 may still be running") {
+		t.Fatalf("failed removal after an error: result = %+v, err = %v", res, err)
 	}
 
 	// The ping exits before sending (unresolvable name): failed, with no statistics.
 	p = &pingServer{removeOK: true, setReply: `{"result":"ok","uuid":"job1"}`, received: func(int) int { return 0 }, exits: true}
 	res, err = runPing(t, p, "nowhere.invalid", "3")
-	if err != nil || res.OK || res.Structured != nil || !strings.HasPrefix(res.Summary, "ping nowhere.invalid failed") {
+	if err != nil || res.OK || res.Structured != nil || !strings.HasPrefix(res.Summary.Error(), "Ping nowhere.invalid failed") {
 		t.Fatalf("exited job: result = %+v, err = %v", res, err)
 	}
 }

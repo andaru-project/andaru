@@ -235,10 +235,10 @@ export interface DiagnosticResult {
   ok: boolean;
   started_at: string;
   duration_ms: number;
-  summary: string;
+  summary: EngineMessage;
   structured?: Record<string, unknown>;
   raw_output?: string;
-  error?: string;
+  error?: EngineMessage;
 }
 
 export interface DeviceDetail {
@@ -396,7 +396,7 @@ export interface NetplaneEvent {
   timestamp: string;
   device_id?: string;
   link_name?: string;
-  summary: string;
+  summary: EngineMessage;
 }
 
 export interface NetplaneApiConfig {

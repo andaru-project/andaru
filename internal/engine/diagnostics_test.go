@@ -98,7 +98,7 @@ func TestLocalDiagnosticsRun(t *testing.T) {
 		return 0, nil
 	})
 	res, err := d.Run(context.Background(), npmodel.DiagnosticRequest{Kind: npmodel.DiagPing, DeviceID: fleetLocalDeviceID, Target: " 192.0.2.1 ", Params: map[string]string{"count": "2"}})
-	if err != nil || !res.OK || res.Summary != "2/2 replies from 192.0.2.1 (0% loss), avg 0.4 ms" || res.DeviceID != fleetLocalDeviceID {
+	if err != nil || !res.OK || res.Summary.Error() != "2/2 replies from 192.0.2.1 (0% loss), avg 0.4 ms" || res.DeviceID != fleetLocalDeviceID {
 		t.Fatalf("ping: %+v %v", res, err)
 	}
 	// Each run is its own unit, and only what its tool printed is read back.
@@ -141,7 +141,7 @@ func TestLocalDiagnosticsRun(t *testing.T) {
 		t.Fatalf("argv = %q\nwant %q", got, want)
 	}
 	res, err = d.Run(context.Background(), npmodel.DiagnosticRequest{Kind: npmodel.DiagTraceroute, Target: "example.com"})
-	if err != nil || !res.OK || res.Summary != "example.com (93.184.215.14) reached in 3 hops" {
+	if err != nil || !res.OK || res.Summary.Error() != "example.com (93.184.215.14) reached in 3 hops" {
 		t.Fatalf("traceroute: %+v %v", res, err)
 	}
 }
@@ -158,7 +158,7 @@ func TestLocalDiagnosticsFailures(t *testing.T) {
 		}
 		return 0, nil
 	})
-	if res, err := d.Run(context.Background(), ping); err != nil || res.OK || res.Error != "ping: connect: Network is unreachable" {
+	if res, err := d.Run(context.Background(), ping); err != nil || res.OK || res.Error.Error() != "ping: connect: Network is unreachable" {
 		t.Errorf("unreachable: %+v %v", res, err)
 	}
 	waits := fakeDiagnostics(func(ctx context.Context, _ []string, _ io.Writer) (int, error) {
