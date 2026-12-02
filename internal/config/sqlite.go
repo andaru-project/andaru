@@ -210,7 +210,8 @@ func openDatabase(ctx context.Context, path, mode string, secret bool) (*sql.DB,
 	}
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
-	if e = db.PingContext(ctx); e != nil {
+	// A connection maps -shm at its first read: read here, under the umask.
+	if e = db.QueryRowContext(ctx, "PRAGMA schema_version").Scan(new(int)); e != nil {
 		db.Close()
 		return nil, e
 	}
