@@ -191,6 +191,10 @@ func TestRestoresTokenWithoutExpiry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The archive (internal/backup) refuses null as the restore does.
+	if bytes.Contains(documents.UserCredentials, []byte("null")) {
+		t.Fatalf("credentials hold null: %s", documents.UserCredentials)
+	}
 	destination, _ := openTestStore(t)
 	_, revision, err := destination.BootstrapAdmin(ctx, "destinationadmin", "Destination administrator", []byte("destination-admin-password-2026"))
 	if err != nil {
