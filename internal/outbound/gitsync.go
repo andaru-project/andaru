@@ -244,13 +244,20 @@ func (s *Service) push(ctx context.Context, job gitsync.Push) gitsync.Result {
 	return r
 }
 
-// refusal is why the remote refused the ref in push's porcelain output: not fast-forward, or a hook declined it.
+// refusal is why the remote refused the ref in push's porcelain output: not fast-forward, or a hook or rule declined
+// it. A failure of the remote itself (it could not unpack, lock or update the ref) is not a refusal: it is retried.
 func refusal(out, commit string) (string, bool) {
 	for line := range strings.Lines(out) {
-		if strings.HasPrefix(line, "!") {
-			_, why, _ := strings.Cut(strings.TrimSpace(line), "\t"+commit+":"+syncBranch+"\t")
-			return cmp.Or(why, strings.TrimSpace(line)), true
+		if !strings.HasPrefix(line, "!") {
+			continue
 		}
+		_, why, _ := strings.Cut(strings.TrimSpace(line), "\t"+commit+":"+syncBranch+"\t")
+		why = cmp.Or(why, strings.TrimSpace(line))
+		transient := strings.HasPrefix(why, "[remote failure]") || strings.HasPrefix(why, "[remote rejected]") &&
+			slices.ContainsFunc([]string{"(unpacker error)", "(failed to lock)", "(failed to update ref)"}, func(r string) bool {
+				return strings.HasSuffix(why, r)
+			})
+		return why, !transient
 	}
 	return "", false
 }

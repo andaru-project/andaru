@@ -456,3 +456,38 @@ func TestSyncDamagedCloneIsRebuilt(t *testing.T) {
 		t.Fatalf("second result = %+v", r)
 	}
 }
+
+// A remote that fails to take the push, here because the pack is too large for it, is tried again, not rejected.
+func TestSyncRemoteFailureIsRetried(t *testing.T) {
+	b := newSyncBench(t)
+	remote := newSSHRemote(t)
+	testGit(t, remote.repo, "config", "receive.maxInputSize", "1")
+	b.start()
+	b.push(remote, "a", b.commit("one"))
+	for range 2 {
+		if r := b.result(); r.State != gitsync.StateUnreachable || r.Error == nil || r.Error.Key != syncPushFailed {
+			t.Fatalf("result = %+v", r)
+		}
+	}
+}
+
+func TestSyncRefusal(t *testing.T) {
+	c := strings.Repeat("a", 40)
+	for why, refused := range map[string]bool{
+		"[rejected] (non-fast-forward)":                     true,
+		"[rejected] (fetch first)":                          true,
+		"[remote rejected] (pre-receive hook declined)":     true,
+		"[remote rejected] (unpacker error)":                false,
+		"[remote rejected] (failed to lock)":                false,
+		"[remote rejected] (failed to update ref)":          false,
+		"[remote failure] (remote failed to report status)": false,
+	} {
+		out := "To ssh://x/y\n!\t" + c + ":refs/heads/main\t" + why + "\nDone\n"
+		if got, ok := refusal(out, c); ok != refused || got != why {
+			t.Errorf("refusal(%q) = %q, %v", why, got, ok)
+		}
+	}
+	if _, ok := refusal("", c); ok {
+		t.Error("no output is a refusal")
+	}
+}
