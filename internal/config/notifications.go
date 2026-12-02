@@ -105,11 +105,12 @@ func outboundSecretsOf(state *savedState) (channels []NotificationChannel, entri
 	for _, e := range state.Config.DDNS {
 		refs = append(refs, e.secrets()...)
 	}
+	core := scopeStore(state.Secrets.Scopes["core"])
 	for _, s := range refs {
 		if s.ref == nil || s.ref.Unresolved {
 			continue
 		}
-		if r, ok := secret.Ref(s.ref.Secret, true).Reveal(scopeStore(state.Secrets.Scopes["core"])); ok {
+		if r, ok := secret.Ref(s.ref.Secret, true).Reveal(core); ok {
 			result[s.ref.Secret] = r
 		}
 	}

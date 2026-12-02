@@ -21,6 +21,11 @@ func leaks(t *testing.T, x any, want, wantJSON string) {
 	}
 	out = append(out, fmt.Sprint(x), fmt.Sprintln(x), fmt.Sprintf("%v", []any{x}), fmt.Sprintf("%+v", struct{ X any }{x}),
 		fmt.Sprintf("%v", map[string]any{"k": x}))
+	// A bad verb and an unexported field print by reflection, past the methods; RevealedSecretValue, a string, cannot
+	// hide from it, and so is never kept in a struct.
+	if _, ok := x.(RevealedSecretValue); !ok {
+		out = append(out, fmt.Sprintf("%p", x), fmt.Sprintf("%+v", struct{ x any }{x}))
+	}
 	if s, ok := x.(fmt.Stringer); ok {
 		out = append(out, s.String())
 	}
@@ -61,6 +66,11 @@ func TestNothingPrintsTheValue(t *testing.T) {
 	leaks(t, Labelled("bearer", value), "[secret:bearer]", "[secret:bearer]")
 	leaks(t, RevealedSecret{}, "[secret]", "[secret]")
 	leaks(t, map[string]RevealedSecret{"tsigKey": r}, "[secrets.WAN_PASSWORD]", "[secrets.WAN_PASSWORD]")
+	// Reached by reflection, in an unexported field, a revealed secret shows no value either.
+	hidden := struct{ secrets map[string]RevealedSecret }{map[string]RevealedSecret{"k": r}}
+	if s := fmt.Sprintf("%v %+v %#v", hidden, hidden, hidden); strings.Contains(s, value) {
+		t.Errorf("an unexported field leaks its value: %s", s)
+	}
 	if text, _ := r.Value().MarshalText(); string(text) != "[secret]" {
 		t.Errorf("MarshalText = %s", text)
 	}
@@ -81,10 +91,14 @@ func TestReferenceJSON(t *testing.T) {
 	if err := json.Unmarshal(raw, &s); err != nil || s != Ref("DDNS_TOKEN", true) {
 		t.Fatalf("UnmarshalJSON = %v %v", s, err)
 	}
-	if err := json.Unmarshal([]byte(`{"secret":"A"}`), &s); err != nil || s != Ref("A", false) {
-		t.Errorf("UnmarshalJSON without isSet = %v %v", s, err)
+	// As configuration and the API write a reference: other fields beside it are not its to refuse.
+	if err := json.Unmarshal([]byte(`{"secret":"A","unresolved":true,"version":"3"}`), &s); err != nil || s != Ref("A", false) {
+		t.Errorf("UnmarshalJSON of a declaration's reference = %v %v", s, err)
 	}
-	for _, bad := range []string{`{"secret":""}`, `{"secret":"1A"}`, `{"secret":"A","value":"x"}`, `"A"`, `{"secret":"A b"}`} {
+	if err := json.Unmarshal([]byte(`null`), &s); err != nil || s != Ref("A", false) {
+		t.Errorf("UnmarshalJSON(null) = %v %v", s, err)
+	}
+	for _, bad := range []string{`{"secret":""}`, `{}`, `{"secret":"1A"}`, `"A"`, `{"secret":"A b"}`, `{"secret":"A","isSet":"yes"}`} {
 		if err := json.Unmarshal([]byte(bad), &s); err == nil {
 			t.Errorf("UnmarshalJSON(%s) took it", bad)
 		}

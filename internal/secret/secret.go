@@ -5,7 +5,6 @@
 package secret
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,25 +42,21 @@ func (s Secret) Name() string { return s.name }
 // IsSet reports whether the secret has a value.
 func (s Secret) IsSet() bool { return s.isSet }
 
-func (s Secret) String() string                  { return "[secrets." + s.name + "]" }
-func (s Secret) GoString() string                { return s.String() }
-func (s Secret) Format(f fmt.State, _ rune)      { _, _ = io.WriteString(f, s.String()) }
-func (s Secret) MarshalText() ([]byte, error)    { return []byte(s.String()), nil }
-func (s Secret) LogValue() slog.Value            { return slog.StringValue(s.String()) }
-func (s Secret) MarshalJSON() ([]byte, error)    { return json.Marshal(reference{s.name, s.isSet}) }
-func (s *Secret) UnmarshalJSON(raw []byte) error { return s.unmarshal(raw) }
+func (s Secret) String() string               { return "[secrets." + s.name + "]" }
+func (s Secret) GoString() string             { return s.String() }
+func (s Secret) Format(f fmt.State, _ rune)   { _, _ = io.WriteString(f, s.String()) }
+func (s Secret) MarshalText() ([]byte, error) { return []byte(s.String()), nil }
+func (s Secret) LogValue() slog.Value         { return slog.StringValue(s.String()) }
+func (s Secret) MarshalJSON() ([]byte, error) { return json.Marshal(reference{s.name, s.isSet}) }
 
-// reference is a Secret's JSON: the shape the API shows a secret field in.
-type reference struct {
-	Secret string `json:"secret"`
-	IsSet  bool   `json:"isSet"`
-}
-
-func (s *Secret) unmarshal(raw []byte) error {
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
+// UnmarshalJSON reads a reference as configuration and the API write it, {"secret":"<name>"} with any other field
+// (isSet among them) beside it; null leaves s as it is.
+func (s *Secret) UnmarshalJSON(raw []byte) error {
+	if string(raw) == "null" {
+		return nil
+	}
 	var r reference
-	if err := d.Decode(&r); err != nil {
+	if err := json.Unmarshal(raw, &r); err != nil {
 		return err
 	}
 	if !ValidName(r.Secret) {
@@ -69,6 +64,12 @@ func (s *Secret) unmarshal(raw []byte) error {
 	}
 	*s = Secret{r.Secret, r.IsSet}
 	return nil
+}
+
+// reference is a Secret's JSON: the shape the API shows a secret field in.
+type reference struct {
+	Secret string `json:"secret"`
+	IsSet  bool   `json:"isSet"`
 }
 
 // Store gives a stored secret's value by its name.
@@ -90,24 +91,33 @@ func (s Secret) Reveal(store Store) (RevealedSecret, bool) {
 	if !ok {
 		return RevealedSecret{}, false
 	}
-	return RevealedSecret{s.String(), RevealedSecretValue(v)}, true
+	value := RevealedSecretValue(v)
+	return RevealedSecret{s.String(), &value}, true
 }
 
 // RevealedSecret is a loaded secret: its value and the marker it prints as, [secrets.<name>] for a stored secret and
 // [secret:<label>] for a credential with no stored name.
 type RevealedSecret struct {
 	marker string
-	value  RevealedSecretValue
+	// value is behind a pointer: fmt prints a value it reaches by reflection (in an unexported field, or for a bad
+	// verb such as %p) without calling its methods, but a nested pointer only as its address.
+	value *RevealedSecretValue
 }
 
 // Labelled is a credential with no stored name, such as a token made for one request, which prints as
 // [secret:<label>].
 func Labelled(label, value string) RevealedSecret {
-	return RevealedSecret{"[secret:" + label + "]", RevealedSecretValue(value)}
+	v := RevealedSecretValue(value)
+	return RevealedSecret{"[secret:" + label + "]", &v}
 }
 
 // Value is the secret's value, still typed.
-func (r RevealedSecret) Value() RevealedSecretValue { return r.value }
+func (r RevealedSecret) Value() RevealedSecretValue {
+	if r.value == nil {
+		return ""
+	}
+	return *r.value
+}
 
 func (r RevealedSecret) String() string {
 	if r.marker == "" {
@@ -124,7 +134,9 @@ func (r *RevealedSecret) UnmarshalText(_ []byte) error { return errDecode }
 func (r *RevealedSecret) UnmarshalJSON(_ []byte) error { return errDecode }
 
 // RevealedSecretValue is a secret's value. Helpers take it rather than a string, and only the final call into a
-// library converts it, string(v). It prints as [secret].
+// library converts it, string(v). It prints as [secret]. It lives in locals and arguments only: fmt prints a string
+// it reaches by reflection, such as in an unexported field, without calling its methods, so a struct keeps a
+// RevealedSecret instead.
 type RevealedSecretValue string
 
 const valueMarker = "[secret]"

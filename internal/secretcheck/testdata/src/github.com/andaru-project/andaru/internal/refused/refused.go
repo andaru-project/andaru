@@ -36,3 +36,29 @@ func Allowed(r secret.RevealedSecret, raw string) string {
 	_ = secret.RevealedSecretValue(raw) // want `building a revealed secret from a plain value in internal/refused.Allowed`
 	return string(r.Value())
 }
+
+type valuer interface {
+	Value() secret.RevealedSecretValue
+}
+
+func plain[S ~string](s S) string { return string(s) }
+
+// bypasses reads the value's bytes without a conversion.
+func bypasses(r secret.RevealedSecret, b []byte) {
+	v := r.Value()                                // want `RevealedSecret.Value in internal/refused.bypasses`
+	var x valuer = r                              //
+	_ = x.Value()                                 // want `RevealedSecret.Value in internal/refused.bypasses`
+	copy(b, v)                                    // want `conversion of a RevealedSecretValue in internal/refused.bypasses`
+	_ = append(b, v...)                           // want `conversion of a RevealedSecretValue in internal/refused.bypasses`
+	_ = append([]secret.RevealedSecretValue{}, v) // still typed
+	_ = v[0]                                      // want `conversion of a RevealedSecretValue in internal/refused.bypasses`
+	for range v {                                 // want `conversion of a RevealedSecretValue in internal/refused.bypasses`
+	}
+	_ = plain(v)    // want `conversion of a RevealedSecretValue in internal/refused.bypasses`
+	_ = v[1:] + "x" // still typed
+	_ = len(v)
+}
+
+func _() {
+	_ = secret.Labelled("x", "y") // want `building a revealed secret from a plain value in internal/refused._`
+}

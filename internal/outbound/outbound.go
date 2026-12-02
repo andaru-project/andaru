@@ -566,9 +566,9 @@ func (s *Service) secrets(id, destination string, names map[string]string) (map[
 	if !ok || saved.Destination != destination {
 		return nil, msg.New(secretsElsewhere)
 	}
-	values := map[string]secret.RevealedSecret{}
+	values, store := map[string]secret.RevealedSecret{}, secret.Map(saved.Values)
 	for place, name := range names {
-		r, ok := secret.Ref(name, true).Reveal(secret.Map(saved.Values))
+		r, ok := secret.Ref(name, true).Reveal(store)
 		if !ok {
 			return nil, msg.New(secretsMissing)
 		}

@@ -26,24 +26,30 @@ const (
 	opBuild   = "building a revealed secret from a plain value" // RevealedSecretValue(s), secret.Labelled
 )
 
-// allowed lists, for each operation, where it may happen: a package (its path below the module), or a function in one
-// ("internal/x.Func", "internal/x.Type.Method"; "internal/x.Type" allows its methods). A function literal belongs to the function it is written in.
-// internal/secret itself is free of the check.
+// ddnsSenders are where the dynamic DNS sender's providers take their credentials into the requests they send, and
+// where Run takes them to redact its answers.
+var ddnsSenders = []string{
+	"internal/ddns.cloudflare.Update", "internal/ddns.hetzner.Update", "internal/ddns.digitalocean.Update",
+	"internal/ddns.porkbun.Update", "internal/ddns.duckdns.Update", "internal/ddns.customSend",
+	"internal/ddns.rfc2136Send", "internal/ddns.secretForms",
+}
+
+// allowed lists, for each operation, where it may happen: a package (its path below the module), or a function in
+// one ("internal/x.Func", "internal/x.Type.Method"; "internal/x.Type" allows its methods). A function literal belongs
+// to the function it is written in. internal/secret itself is free of the check.
 var allowed = map[string][]string{
 	opReveal: {
 		"internal/config.outboundSecretsOf", // the secret store, reading what andaru-outbound may send
 		"internal/outbound.Service.secrets", // andaru-outbound, reading the secrets file
 	},
-	opValue: {
-		"internal/ddns",                       // the dynamic DNS sender
+	opValue: append([]string{
 		"internal/outbound.Service.resolve",   // notification senders, until each takes the typed value
 		"internal/engine.secretsFile.replace", // writes the secrets file andaru-outbound reads
-	},
-	opConvert: {
-		"internal/ddns",
+	}, ddnsSenders...),
+	opConvert: append([]string{
 		"internal/outbound.Service.resolve",
 		"internal/engine.secretsFile.replace",
-	},
+	}, ddnsSenders...),
 	opBuild: {},
 }
 
@@ -58,11 +64,15 @@ func run(pass *analysis.Pass) (any, error) {
 	if pass.Pkg.Path() == secretPkg {
 		return nil, nil
 	}
+	pkg := strings.TrimPrefix(pass.Pkg.Path(), module)
 	for _, file := range pass.Files {
 		for _, decl := range file.Decls {
-			where := strings.TrimPrefix(pass.Pkg.Path(), module)
+			where := pkg
 			if fn, ok := decl.(*ast.FuncDecl); ok {
-				where += "." + funcName(fn)
+				where += "." + fn.Name.Name // a blank function has no object
+				if obj, ok := pass.TypesInfo.Defs[fn.Name].(*types.Func); ok {
+					where = pkg + "." + funcName(obj)
+				}
 			}
 			ast.Inspect(decl, func(n ast.Node) bool {
 				if op := operation(pass.TypesInfo, n); op != "" && !allows(op, where) {
@@ -80,28 +90,60 @@ func operation(info *types.Info, n ast.Node) string {
 	switch n := n.(type) {
 	case *ast.SelectorExpr: // a call, a method value or a method expression
 		fn, ok := info.Uses[n.Sel].(*types.Func)
-		if !ok || fn.Pkg() == nil || fn.Pkg().Path() != secretPkg {
+		if !ok {
 			return ""
 		}
-		recv := ""
-		if r := fn.Signature().Recv(); r != nil {
-			if named, ok := types.Unalias(derefType(r.Type())).(*types.Named); ok {
-				recv = named.Obj().Name()
+		if inSecret(fn) {
+			switch funcName(fn) {
+			case "Secret.Reveal":
+				return opReveal
+			case "RevealedSecret.Value":
+				return opValue
+			case "Labelled":
+				return opBuild
+			}
+			return ""
+		}
+		// An interface's method that RevealedSecret or Secret satisfies.
+		if recv := fn.Signature().Recv(); recv != nil && types.IsInterface(recv.Type()) {
+			for v := range fn.Signature().Results().Variables() {
+				switch {
+				case isNamed(v.Type(), "RevealedSecretValue"):
+					return opValue
+				case isNamed(v.Type(), "RevealedSecret"):
+					return opReveal
+				}
 			}
 		}
-		switch recv + "." + fn.Name() {
-		case "Secret.Reveal":
-			return opReveal
-		case "RevealedSecret.Value":
-			return opValue
-		case ".Labelled":
-			return opBuild
+	case *ast.Ident: // a generic function or type instantiated with the value, which may convert it inside
+		if inst, ok := info.Instances[n]; ok {
+			for t := range inst.TypeArgs.Types() {
+				if isNamed(t, "RevealedSecretValue") {
+					return opConvert
+				}
+			}
+		}
+	case *ast.IndexExpr: // a byte of the value
+		if isNamed(info.TypeOf(n.X), "RevealedSecretValue") {
+			return opConvert
+		}
+	case *ast.RangeStmt: // its bytes or runes
+		if isNamed(info.TypeOf(n.X), "RevealedSecretValue") {
+			return opConvert
 		}
 	case *ast.CallExpr:
+		if b, ok := info.Uses[identOf(n.Fun)].(*types.Builtin); ok {
+			// copy(dst, v) and append(dst, v...) take its bytes.
+			last := n.Args[len(n.Args)-1]
+			if (b.Name() == "copy" || b.Name() == "append" && n.Ellipsis.IsValid()) && isNamed(info.TypeOf(last), "RevealedSecretValue") {
+				return opConvert
+			}
+			return ""
+		}
 		if len(n.Args) != 1 || !info.Types[n.Fun].IsType() {
 			return ""
 		}
-		to, from := isValue(info.TypeOf(n.Fun)), isValue(info.TypeOf(n.Args[0]))
+		to, from := isNamed(info.TypeOf(n.Fun), "RevealedSecretValue"), isNamed(info.TypeOf(n.Args[0]), "RevealedSecretValue")
 		switch {
 		case from && !to:
 			return opConvert
@@ -112,45 +154,36 @@ func operation(info *types.Info, n ast.Node) string {
 	return ""
 }
 
-func isValue(t types.Type) bool {
-	named, ok := types.Unalias(t).(*types.Named)
-	return ok && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == secretPkg && named.Obj().Name() == "RevealedSecretValue"
+func identOf(e ast.Expr) *ast.Ident {
+	id, _ := ast.Unparen(e).(*ast.Ident)
+	return id
 }
 
-func derefType(t types.Type) types.Type {
-	if p, ok := t.(*types.Pointer); ok {
-		return p.Elem()
-	}
-	return t
+func inSecret(o types.Object) bool { return o.Pkg() != nil && o.Pkg().Path() == secretPkg }
+
+// isNamed reports whether t is internal/secret's type name.
+func isNamed(t types.Type, name string) bool {
+	named, ok := types.Unalias(t).(*types.Named)
+	return ok && inSecret(named.Obj()) && named.Obj().Name() == name
 }
 
 // funcName is fn's name, Type.Method for a method.
-func funcName(fn *ast.FuncDecl) string {
-	if fn.Recv == nil || len(fn.Recv.List) == 0 {
-		return fn.Name.Name
+func funcName(fn *types.Func) string {
+	recv := fn.Signature().Recv()
+	if recv == nil {
+		return fn.Name()
 	}
-	t := fn.Recv.List[0].Type
-	for {
-		switch x := t.(type) {
-		case *ast.StarExpr:
-			t = x.X
-			continue
-		case *ast.IndexExpr:
-			t = x.X
-			continue
-		case *ast.IndexListExpr:
-			t = x.X
-			continue
-		case *ast.Ident:
-			return x.Name + "." + fn.Name.Name
-		}
-		return fn.Name.Name
+	t := recv.Type()
+	if p, ok := t.(*types.Pointer); ok {
+		t = p.Elem()
 	}
+	if named, ok := types.Unalias(t).(*types.Named); ok {
+		return named.Obj().Name() + "." + fn.Name()
+	}
+	return fn.Name()
 }
 
 // allows reports whether where, a package or a function in one, may do op.
 func allows(op, where string) bool {
-	return slices.ContainsFunc(allowed[op], func(a string) bool {
-		return where == a || strings.HasPrefix(where, a+".")
-	})
+	return slices.ContainsFunc(allowed[op], func(a string) bool { return where == a || strings.HasPrefix(where, a+".") })
 }
