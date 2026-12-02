@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -135,6 +136,10 @@ func TestSyncSplitPlacesEachField(t *testing.T) {
 	}
 	if got := secretNames(t, tree, "shared/secrets.json"); len(got) != 7 || slices.Contains(got, "core/UNUSED") {
 		t.Errorf("shared secrets %v", got)
+	}
+	// An add-on whose settings all moved to the node has none in the shared folder.
+	if a := syncDoc(t, tree, "shared/config.json")["addons"].([]any)[0].(map[string]any); a["id"] != "add_demo" || a["settings"] != nil {
+		t.Errorf("shared add-on %v", a)
 	}
 	manifest := syncDoc(t, tree, "nodes/fw1/manifest.json")
 	if len(manifest) != 2 || manifest["formatVersion"] != 1.0 || len(manifest["schemaVersions"].(map[string]any)) != 2 {
@@ -555,5 +560,115 @@ func TestSyncAddonInstalledAndEmptyLists(t *testing.T) {
 	joined, err := JoinFromSync(tree, nil, "fw1")
 	if err != nil || !bytes.Equal(joined.Configuration, backup.Configuration) {
 		t.Fatalf("round trip %v\n%s", err, joined.Configuration)
+	}
+}
+
+// Encrypting a document past what the repository reads is refused.
+func TestSyncWriteBound(t *testing.T) {
+	identity, _ := age.GenerateX25519Identity()
+	tree, err := SplitForSync(syncBackup(t, nil), nil, "fw1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree = editDoc(t, tree, "nodes/fw1/secrets.json", func(d map[string]any) {
+		core := d["secrets"].(map[string]any)["core"].(map[string]any)
+		for i := range 200 {
+			core[fmt.Sprintf("BIG_%03d", i)] = map[string]any{"kind": "password", "value": strings.Repeat("a", 64<<10)}
+		}
+	})
+	if _, err = EncryptSecrets(tree, identity, nil); !errors.Is(err, errTooLarge) {
+		t.Fatalf("encrypted past the bound: %v", err)
+	}
+}
+
+// A password hash is bound to its account and its document; a manifest needs its folder's documents.
+func TestSyncPasswordHashBinding(t *testing.T) {
+	identity, _ := age.GenerateX25519Identity()
+	tree, err := SplitForSync(syncBackup(t, nil), nil, "fw1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree["shared/users.json"] = []byte(`{"schemaVersion":1,"accounts":[],"tombstones":[]}`)
+	tree["shared/user-credentials.json"] = []byte(`{"schemaVersion":1,"passwords":[{"accountId":"a1","hash":"aGFzaDE="},{"accountId":"a2","hash":"aGFzaDI="}]}`)
+	sealed, err := EncryptSecrets(tree, identity, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = DecryptSecrets(sealed, identity); err != nil {
+		t.Fatal(err)
+	}
+	hash := syncDoc(t, sealed, "shared/user-credentials.json")["passwords"].([]any)[0].(map[string]any)["hash"]
+	for name, tree := range map[string]SyncTree{
+		"other account": editDoc(t, sealed, "shared/user-credentials.json", func(d map[string]any) {
+			d["passwords"].([]any)[1].(map[string]any)["hash"] = hash
+		}),
+		"secrets.json": editDoc(t, sealed, "shared/secrets.json", func(d map[string]any) {
+			d["secrets"].(map[string]any)["core"].(map[string]any)["DDNS_TOKEN"].(map[string]any)["value"] = hash
+		}),
+		"manifest alone": func() SyncTree {
+			e := maps.Clone(sealed)
+			e["nodes/fw2/manifest.json"] = sealed["nodes/fw1/manifest.json"]
+			return e
+		}(),
+	} {
+		if _, err := DecryptSecrets(tree, identity); err == nil {
+			t.Errorf("%s: decrypted", name)
+		}
+	}
+}
+
+// A secret a shared add-on property holds stays shared when a node property of the same add-on holds it too.
+func TestSyncSecretHeldBySharedThenNodeProperty(t *testing.T) {
+	backup := syncBackup(t, func(d map[string]any) {
+		syncProxy(d)
+		settings := proxyOf(d)
+		// mode is shared and region the node's, held in that order.
+		settings["mode"], settings["region"] = map[string]any{"secret": "PROXY_TOKEN"}, map[string]any{"secret": "PROXY_TOKEN"}
+		delete(settings, "token")
+	})
+	var secrets map[string]any
+	_ = json.Unmarshal(backup.ConfigurationSecrets, &secrets)
+	secrets["secrets"].(map[string]any)["addon:org.example.proxy"] = map[string]any{"PROXY_TOKEN": map[string]any{"kind": "addon", "value": "t"}}
+	backup.ConfigurationSecrets, _ = canonical(secrets)
+	tree, err := SplitForSync(backup, syncCatalog(t), "fw1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := secretNames(t, tree, "shared/secrets.json"); !slices.Contains(got, "addon:org.example.proxy/PROXY_TOKEN") {
+		t.Errorf("shared secrets %v", got)
+	}
+}
+
+func TestValidSyncNode(t *testing.T) {
+	for node, want := range map[string]bool{
+		strings.Repeat("a", 63): true, strings.Repeat("a", 64): false, "": false,
+		"-fw": false, "fw-": false, "fw-1": true, "Fw1": false, "fw.1": false,
+	} {
+		if validSyncNode(node) != want {
+			t.Errorf("validSyncNode(%q) = %v", node, !want)
+		}
+	}
+}
+
+// Join puts an add-on's shared ports before its node ports.
+func TestSyncJoinPortOrder(t *testing.T) {
+	backup := syncBackup(t, func(d map[string]any) {
+		a := d["addons"].([]any)[0].(map[string]any)
+		ports := a["ports"].([]any)
+		a["ports"] = []any{ports[1], ports[0]} // admin, on an address, then web
+	})
+	tree, err := SplitForSync(backup, nil, "fw1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined, err := JoinFromSync(tree, nil, "fw1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d struct {
+		Addons []struct{ Ports []struct{ Name string } }
+	}
+	if err = json.Unmarshal(joined.Configuration, &d); err != nil || len(d.Addons[0].Ports) != 2 || d.Addons[0].Ports[0].Name != "web" || d.Addons[0].Ports[1].Name != "admin" {
+		t.Fatalf("ports %+v %v", d, err)
 	}
 }

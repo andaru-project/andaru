@@ -614,7 +614,7 @@ func mapSyncSecrets(tree SyncTree, fn func(p string, place syncSecret) (string, 
 			return nil, err
 		}
 		if out[p], err = syncFormat(doc); err != nil {
-			return nil, syncInvalid(p)
+			return nil, err
 		}
 	}
 	return out, out.writeManifests()
@@ -703,5 +703,5 @@ func openSyncSecret(value string, identity *age.X25519Identity) ([]byte, error) 
 	if err != nil {
 		return nil, err
 	}
-	return io.ReadAll(io.LimitReader(r, syncMaxCiphertext))
+	return io.ReadAll(r) // the ciphertext's bound bounds it
 }
