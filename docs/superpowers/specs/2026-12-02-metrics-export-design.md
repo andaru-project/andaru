@@ -196,15 +196,17 @@ and serves them in Prometheus text format, labelled `addon="<slug>"`:
 | `io.stat` | `andaru_addon_io_read_bytes_total`, `_write_bytes_total`, `_read_ops_total`, `_write_ops_total`, labelled `device="<major:minor>"` |
 | `cpu.pressure`, `memory.pressure`, `io.pressure` | `andaru_addon_pressure_waiting_seconds_total` and `andaru_addon_pressure_stalled_seconds_total`, labelled `resource` |
 | `pids.current`, `pids.max` | `andaru_addon_tasks`, `andaru_addon_tasks_max` (absent for `max`) |
-| systemd's `IPIngressBytes`, `IPEgressBytes`, `IPIngressPackets`, `IPEgressPackets` | `andaru_addon_network_receive_bytes_total`, `_transmit_bytes_total`, `_receive_packets_total`, `_transmit_packets_total` |
+| systemd's `IPIngressBytes`, `IPEgressBytes`, `IPIngressPackets`, `IPEgressPackets` | `andaru_addon_network_receive_bytes_total`, `_transmit_bytes_total`, `_receive_packets_total`, `_transmit_packets_total`, one series per unit, labelled `unit="<unit name>"` besides `addon` |
 
 Add-on units get `IPAccounting=yes`; add-ons use the host network, so this is the only per-add-on network figure. It
 includes loopback traffic. The socket units that open a rootless add-on's ports get it too, since systemd counts a
-socket unit's traffic to that unit, never to the service it hands the sockets to; an add-on's figure is the sum of its
-service's and its socket units'. The engine reads the four properties with one `systemctl show` for all add-on units,
-bounded by its own short deadline so a slow systemd costs only these series. An add-on whose unit is not
-running has no cgroup and contributes only `andaru_addon_up{addon="<slug>"} 0`; a running one has `1`. A file that
-cannot be read omits its series, never the whole answer.
+socket unit's traffic to that unit, never to the service it hands the sockets to. Each unit is its own series, never
+summed in the engine: the units start and stop apart (a service restarts while its sockets stay open), and a sum of
+counters that restart apart would drop, which `rate()` reads as a reset. A scraper sums the rates instead: `sum by
+(addon) (rate(andaru_addon_network_receive_bytes_total[5m]))`. The engine reads the four properties with one `systemctl
+show` for all add-on units, bounded by its own short deadline so a slow systemd costs only these series. An add-on whose
+unit is not running has no cgroup and contributes only `andaru_addon_up{addon="<slug>"} 0`; a running one has `1`. A
+file that cannot be read omits its series, never the whole answer.
 
 cAdvisor and `systemd_exporter` were considered and rejected: with host networking cAdvisor's per-container network
 figures are the host's, each rootless add-on has its own Podman instance and storage, and reading the host cgroup tree
