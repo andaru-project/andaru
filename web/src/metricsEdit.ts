@@ -125,14 +125,15 @@ const host = (cidr: string) => {
 // A link-local address (fe80::/10) answers only on its own link, so it makes no scrape URL.
 const linkLocal = (cidr: string) => /^fe[89ab][0-9a-f]:/i.test(cidr);
 
-// segmentHosts are a segment's static addresses the listener answers on, and whether it also takes addresses at run
-// time (any mode but static and none: DHCP, PPP, SLAAC, DHCPv6, a delegated prefix).
+// segmentHosts are a segment's fixed addresses the listener answers on (a static family's, and those set beside a
+// delegated prefix), and whether it also takes addresses at run time (any mode but static and none: DHCP, PPP, SLAAC,
+// DHCPv6, a delegated prefix).
 export function segmentHosts(segment: Segment): { addresses: string[]; dynamic: boolean } {
   const addresses: string[] = [];
   let dynamic = false;
   for (const family of [segment.addressing?.ipv4, segment.addressing?.ipv6]) {
-    if (family?.mode === 'static') addresses.push(...(family.addresses ?? []).filter((a) => !linkLocal(a)));
-    else if (family?.mode && family.mode !== 'none') dynamic = true;
+    if (family?.mode === 'static' || family?.mode === 'delegated') addresses.push(...(family.addresses ?? []).filter((a) => !linkLocal(a)));
+    if (family?.mode && family.mode !== 'static' && family.mode !== 'none') dynamic = true;
   }
   return { addresses, dynamic };
 }

@@ -253,7 +253,7 @@ describe('MetricsScreen', () => {
     expect(screen.getByText('http://[fd00::1]:9100/metrics')).toBeInTheDocument();
     expect(screen.getByText('http://192.168.10.5:9100/metrics')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy http://192.168.10.1:9100/metrics' })).toBeInTheDocument();
-    expect(screen.getByText('The listener also answers on the addresses 1 segment takes at run time:')).toBeInTheDocument();
+    expect(screen.getByText('This segment answers on the addresses it takes at run time:')).toBeInTheDocument();
     expect(screen.getByRole('listitem')).toHaveTextContent('wan');
     expect(screen.queryByText(/addons/)).not.toBeInTheDocument();
 
@@ -358,6 +358,6 @@ describe('MetricsScreen', () => {
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
     // No method is read as Basic, never as None.
     expect(screen.getByRole('radio', { name: 'Basic' })).toBeChecked();
-    expect(screen.getByText('No segment or virtual address has a fixed address: no URL can be listed.')).toBeInTheDocument();
+    expect(screen.getByText('No segment or virtual address has a fixed address, so no URL can be listed.')).toBeInTheDocument();
   });
 });

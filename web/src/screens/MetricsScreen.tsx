@@ -81,7 +81,8 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
   const saved = current?.value;
   const serverVersion = current?.version ?? '0';
   const remoteChanged = dirty && serverVersion !== baseVersion;
-  const { segments, zones } = snapshot.value;
+  const segments = snapshot.value.segments ?? [];
+  const zones = snapshot.value.zones ?? [];
   const allVips = snapshot.value.virtualAddresses ?? [];
   const certificates = snapshot.value.pki?.certificates ?? [];
   const zoneName = new Map(zones.map((z) => [z.id, z.name]));
@@ -99,7 +100,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
   const segmentIds = new Set(segments.map((s) => s.id));
   const danglingSegments = listed('segments').filter((id) => !segmentIds.has(id));
   const vipIds = new Set(allVips.map((v) => v.id));
-  const vips = allVips.filter((v) => isSingleVirtualAddress(v) || active.virtualAddresses.includes(v.id));
+  const vips = allVips.filter((v) => isSingleVirtualAddress(v) || listed('virtualAddresses').includes(v.id));
   const danglingVips = listed('virtualAddresses').filter((id) => !vipIds.has(id));
 
   const certificateOptions = certificates.map((c) => ({ value: c.id, label: c.subject ? `${c.name} (${c.subject})` : c.name }));
@@ -217,7 +218,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                 <Paper component="section" withBorder p="md" aria-labelledby="metrics-listen">
                   <Stack gap="xs">
                     <Title order={3} size="h5" id="metrics-listen">{t('metrics.listen.title')}</Title>
-                    <Checkbox.Group description={t('metrics.listen.help')} value={active.segments} error={errors.get('segments')}
+                    <Checkbox.Group aria-labelledby="metrics-listen" description={t('metrics.listen.help')} value={active.segments} error={errors.get('segments')}
                       onChange={(ids) => patch({ segments: ids })}>
                       <Stack gap="xs" mt="xs">
                         {segments.length === 0 && danglingSegments.length === 0 && (
