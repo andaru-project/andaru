@@ -424,6 +424,7 @@ type channel struct {
 	identity
 	Enabled  *bool         `json:"enabled,omitempty"`
 	Kind     string        `json:"kind"`
+	Language string        `json:"language,omitempty"` // what a channel with no web UI is sent in; absent is English
 	Filter   channelFilter `json:"filter"`
 	Webhook  *webhook      `json:"webhook,omitempty"`
 	Ntfy     *ntfy         `json:"ntfy,omitempty"`

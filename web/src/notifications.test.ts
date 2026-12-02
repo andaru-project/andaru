@@ -16,10 +16,13 @@ import {
   resumeHiddenNotificationToasts,
   resumeNotificationToast,
   setNotificationPrefs,
+  notificationTexts,
+  notificationToast,
   showBrowserNotification,
   useNotificationPrefs,
   useNotificationToasts,
 } from './notifications';
+import { plain } from './test/fixtures';
 import { act, render, screen } from './test/render';
 import type { Notification } from './types';
 
@@ -31,8 +34,8 @@ const item = (overrides: Partial<Notification> = {}): Notification => ({
   source: 'applies',
   key: 'apply/1',
   severity: 'warning',
-  subject: 'Apply awaiting confirmation',
-  detail: 'Confirm within 60 seconds.',
+  subject: plain('Apply awaiting confirmation'),
+  detail: plain('Confirm within 60 seconds.'),
   link: '/changes',
   raised: '2026-11-27T08:00:00Z',
   updated: '2026-11-27T08:00:00Z',
@@ -113,6 +116,31 @@ describe('notifications helpers', () => {
     expect(isSafeAppLink(`//${window.location.host}/changes`)).toBe(false);
     expect(isSafeAppLink('/\\evil.example')).toBe(false);
     expect(isSafeAppLink('/\t/evil.example')).toBe(false);
+  });
+
+  it('renders a notification in the user\'s language: subject, then the detail and each line, empty ones left out', () => {
+    const keyed = item({
+      subject: { message: 'English fallback', key: 'notify.upnp.subject' },
+      detail: { message: 'English fallback', key: 'notify.upnp.detail' },
+      lines: [
+        { message: 'English fallback', key: 'notify.alias.name', params: { name: 'a.example', reason: { key: 'common.detail', params: { detail: 'SERVFAIL' } } } },
+        plain(''),
+      ],
+    });
+    expect(notificationTexts(keyed)).toEqual({
+      subject: 'UPnP and NAT-PMP wait for their listen addresses',
+      detail: 'miniupnpd starts once each listen segment has its configured addresses.\na.example: SERVFAIL',
+    });
+    const empty = notificationToast(item({ subject: plain(''), detail: plain('') }));
+    expect(empty.subject).toBe('');
+    expect(empty.detail).toBeUndefined();
+    const missing = notificationTexts(item({ subject: undefined as never }));
+    expect(missing.subject).toBe('');
+  });
+
+  it('trims the texts, leaves out blank ones, and reads malformed lines and messages as no text', () => {
+    expect(notificationTexts(item({ subject: plain('  Disk full \n'), detail: plain('   '), lines: [plain(' one '), plain('\t'), 7 as never] }))).toEqual({ subject: 'Disk full', detail: 'one' });
+    expect(notificationTexts(item({ subject: { message: 9 as never }, detail: plain('Sent detail'), lines: 'not a list' as never }))).toEqual({ subject: '', detail: 'Sent detail' });
   });
 
   it('diffs newly raised and updated notifications against a previous snapshot', () => {
@@ -197,10 +225,10 @@ describe('notifications helpers', () => {
     const onOpen = vi.fn();
 
     stubNotification({ permission: 'default' });
-    expect(showBrowserNotification(item(), { hostname: 'gw01', onOpen })).toBeNull();
+    expect(showBrowserNotification(notificationToast(item()), { hostname: 'gw01', onOpen })).toBeNull();
 
     const granted = stubNotification({ permission: 'granted' });
-    const notice = showBrowserNotification(item({ detail: undefined, link: '//evil.example' }), { hostname: 'gw01', onOpen });
+    const notice = showBrowserNotification(notificationToast(item({ detail: undefined, link: '//evil.example' })), { hostname: 'gw01', onOpen });
     expect(notice).not.toBeNull();
     expect(granted.instances).toHaveLength(1);
     expect(granted.instances[0].title).toBe('Apply awaiting confirmation — gw01');
@@ -212,8 +240,13 @@ describe('notifications helpers', () => {
     expect(focusSpy).toHaveBeenCalledTimes(1);
     expect(onOpen).toHaveBeenCalledWith('/system/notifications');
 
+    // A blank subject takes the severity, so that the title is never blank.
+    showBrowserNotification({ id: 2, severity: 'critical', subject: '  ', detail: ' ' }, { hostname: 'gw01' });
+    expect(granted.instances[1].title).toBe('critical — gw01');
+    expect(granted.instances[1].options?.body).toBe('critical');
+
     stubNotification({ permission: 'granted', throws: true });
-    expect(showBrowserNotification(item(), { onOpen })).toBeNull();
+    expect(showBrowserNotification(notificationToast(item()), { onOpen })).toBeNull();
     focusSpy.mockRestore();
   });
 

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -190,7 +191,7 @@ func TestDDNSBacksOffAndRaisesTheNotice(t *testing.T) {
 		b.now = b.now.Add(wait)
 	}
 	if len(b.notices) != 1 || b.notices[0].Key != "ddns/ddn_a" || b.notices[0].Link != ddnsPage || b.notices[0].Requires != "configuration.read" ||
-		!strings.Contains(b.notices[0].Detail, "status 500") {
+		!strings.Contains(b.notices[0].Detail.Error(), "status 500") {
 		t.Fatalf("notices %+v", b.notices)
 	}
 	c.schedule(context.Background())
@@ -205,7 +206,7 @@ func TestDDNSStopAnswerHoldsUntilTheEntryChanges(t *testing.T) {
 	c := b.coordinator()
 	c.schedule(context.Background())
 	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: ddnsText("cloudflare: find the zone: status 403"), Stop: true})
-	if len(b.notices) != 1 || !strings.Contains(b.notices[0].Detail, "not tried again") {
+	if len(b.notices) != 1 || !strings.Contains(b.notices[0].Detail.Error(), "not tried again") {
 		t.Fatalf("notices %+v", b.notices)
 	}
 	b.now = b.now.Add(time.Hour)
@@ -432,7 +433,7 @@ func TestDDNSNoticeStaysTheSame(t *testing.T) {
 		b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: ddnsText("cloudflare: update the record: status 500")})
 		b.now = b.now.Add(time.Hour)
 	}
-	if len(b.notices) != 2 || b.notices[0] != b.notices[1] {
+	if len(b.notices) != 2 || !reflect.DeepEqual(b.notices[0], b.notices[1]) {
 		t.Fatalf("notices %+v", b.notices)
 	}
 }

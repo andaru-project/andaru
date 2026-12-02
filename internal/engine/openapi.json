@@ -4361,7 +4361,7 @@
             }
           }
         },
-        "description": "Notification channels: where notifications are sent, and which. They take effect when saved, without an apply."
+        "description": "Notification channels: where notifications are sent, and which. They take effect when saved, without an apply. A channel's language, a locale the web UI ships (en when absent), is what e-mail, Telegram, ntfy and Pushover messages are written in; a webhook gets each text as a message: its English, key and params."
       },
       "head": {
         "operationId": "headListNotificationChannels",
@@ -10748,8 +10748,9 @@
           "source": {"type": "string", "description": "What raised it: applies, upgrade, disk, notifications, an add-on"},
           "key": {"type": "string", "description": "What it is about, unique within its source, such as apply/12"},
           "severity": {"type": "string", "enum": ["info", "warning", "critical"]},
-          "subject": {"type": "string"},
-          "detail": {"type": "string", "description": "A few lines of plain text"},
+          "subject": {"$ref": "#/components/schemas/EngineMessage"},
+          "detail": {"$ref": "#/components/schemas/EngineMessage", "description": "A few lines; a param may be a message of its own, rendered in its place"},
+          "lines": {"type": "array", "items": {"$ref": "#/components/schemas/EngineMessage"}, "description": "One line each after the detail, such as each name's reason an alias failed"},
           "link": {"type": "string", "description": "A path in the web UI where it can be acted on, such as /changes"},
           "requires": {"type": "string", "description": "The capability, besides notifications.read, needed to see it"},
           "raised": {"type": "string", "format": "date-time"},

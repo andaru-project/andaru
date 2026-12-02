@@ -9,6 +9,7 @@ import {
   setNotificationPrefs,
   useBrowserNotificationsActive,
 } from './notifications';
+import { plain } from './test/fixtures';
 import { act, fireEvent, render, screen, within } from './test/render';
 import type { Notification, NotificationList } from './types';
 
@@ -23,8 +24,8 @@ const sample = (overrides: Partial<Notification> = {}): Notification => ({
   source: 'disk',
   key: 'disk/var',
   severity: 'warning',
-  subject: 'Disk /var is 90% full',
-  detail: 'Free space dropped below 10%.',
+  subject: plain('Disk /var is 90% full'),
+  detail: plain('Free space dropped below 10%.'),
   link: '/system/details',
   raised: '2026-11-27T08:00:00Z',
   updated: '2026-11-27T08:00:00Z',
@@ -105,7 +106,7 @@ afterEach(() => {
 
 it('seeds existing notifications silently, keeps pre-mounted live regions outside CloseButton, and renders valid button HTML', async () => {
   const user = userEvent.setup();
-  const initial = sample({ id: 1, subject: 'Existing alert' });
+  const initial = sample({ id: 1, subject: plain('Existing alert') });
   const view = mountToaster(undefined);
 
   // Persistent polite and assertive live regions are mounted before any toast arrives; no empty region landmark exists.
@@ -117,7 +118,7 @@ it('seeds existing notifications silently, keeps pre-mounted live regions outsid
   expect(screen.queryByRole('region', { name: 'Live notifications' })).not.toBeInTheDocument();
 
   // New critical notification announces in the assertive live region and renders in the visible stack.
-  const critical = sample({ id: 2, severity: 'critical', subject: 'Apply 9 rolled back', link: '/changes' });
+  const critical = sample({ id: 2, severity: 'critical', subject: plain('Apply 9 rolled back'), link: '/changes' });
   view.update({ items: [critical, initial] });
   const region = screen.getByRole('region', { name: 'Live notifications' });
   expect(region).toHaveTextContent('Apply 9 rolled back');
@@ -134,7 +135,7 @@ it('seeds existing notifications silently, keeps pre-mounted live regions outsid
   expect(screen.queryByRole('region', { name: 'Live notifications' })).not.toBeInTheDocument();
 
   // Updating an existing notification's timestamp announces politely; unsafe links fall back to /system/notifications.
-  view.update({ items: [critical, sample({ id: 1, subject: 'Existing alert escalated', link: '//evil.example', updated: '2026-11-27T08:05:00Z' })] });
+  view.update({ items: [critical, sample({ id: 1, subject: plain('Existing alert escalated'), link: '//evil.example', updated: '2026-11-27T08:05:00Z' })] });
   expect(document.querySelector('[aria-live="polite"]')).toHaveTextContent('warning: Existing alert escalated');
   await user.click(screen.getByRole('button', { name: /^warning Existing alert escalated/ }));
   expect(screen.getByTestId('location')).toHaveTextContent('/system/notifications');
@@ -144,7 +145,7 @@ it('dismisses toasts via close button, auto-dismiss timeout (pausing on hover/fo
   vi.useFakeTimers();
   const view = mountToaster({ items: [] });
 
-  view.update({ items: [sample({ id: 10, severity: 'info', subject: 'Update ready' })] });
+  view.update({ items: [sample({ id: 10, severity: 'info', subject: plain('Update ready') })] });
   const region = screen.getByRole('region', { name: 'Live notifications' });
   const toastCard = region.querySelector('.notification-toast') as HTMLElement;
   expect(toastCard).toHaveTextContent('Update ready');
@@ -167,7 +168,7 @@ it('dismisses toasts via close button, auto-dismiss timeout (pausing on hover/fo
   expect(screen.queryByRole('region', { name: 'Live notifications' })).not.toBeInTheDocument();
 
   // A notification cleared from the backend list immediately closes its open toast.
-  view.update({ items: [sample({ id: 11, severity: 'warning', subject: 'Link down' })] });
+  view.update({ items: [sample({ id: 11, severity: 'warning', subject: plain('Link down') })] });
   expect(screen.getByRole('region', { name: 'Live notifications' })).toHaveTextContent('Link down');
   view.update({ items: [] });
   expect(screen.queryByRole('region', { name: 'Live notifications' })).not.toBeInTheDocument();
@@ -177,11 +178,18 @@ it('dismisses toasts via close button, auto-dismiss timeout (pausing on hover/fo
   fireEvent.click(screen.getByRole('button', { name: 'Close notification: Manual close test' }));
   expect(screen.queryByRole('region', { name: 'Live notifications' })).not.toBeInTheDocument();
   expect(screen.getByTestId('location')).toHaveTextContent('/');
+
+  // A blank subject names the toast by its severity.
+  act(() => { pushNotificationToast({ id: 'test-2', severity: 'warning', subject: ' \n ', detail: '  ' }); });
+  expect(document.querySelector('.notification-toast-subject')).toBeNull();
+  expect(document.querySelector('.notification-toast-detail')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Close notification: warning' }));
+  expect(screen.queryByRole('region', { name: 'Live notifications' })).not.toBeInTheDocument();
 });
 
 it('caps bursts to 4 visible toasts and stays silent when in-page toasts are disabled', () => {
   const view = mountToaster({ items: [] });
-  const burst = [6, 5, 4, 3, 2, 1].map((id) => sample({ id, subject: `Burst ${id}` }));
+  const burst = [6, 5, 4, 3, 2, 1].map((id) => sample({ id, subject: plain(`Burst ${id}`) }));
   view.update({ items: burst });
   const region = screen.getByRole('region', { name: 'Live notifications' });
   const cards = region.querySelectorAll('.notification-toast');
@@ -197,7 +205,7 @@ it('caps bursts to 4 visible toasts and stays silent when in-page toasts are dis
     clearNotificationToasts();
     setNotificationPrefs({ toasts: false });
   });
-  view.update({ items: [sample({ id: 99, subject: 'Muted alert' }), ...burst] });
+  view.update({ items: [sample({ id: 99, subject: plain('Muted alert') }), ...burst] });
   expect(screen.queryByRole('region', { name: 'Live notifications' })).not.toBeInTheDocument();
 });
 
@@ -211,19 +219,19 @@ it('routes background/idle alerts to native notifications, caps bursts at 3, syn
   expect(screen.getByTestId('browser-active')).toHaveTextContent('true');
 
   // Active visible tab still gets an in-page toast instead of an OS notification.
-  view.update({ items: [sample({ id: 1, subject: 'Active tab alert' })] });
+  view.update({ items: [sample({ id: 1, subject: plain('Active tab alert') })] });
   expect(stub.instances).toHaveLength(0);
   expect(screen.getByRole('region', { name: 'Live notifications' })).toHaveTextContent('Active tab alert');
 
   // Updating alert 1 while hidden delivers a native notification and dismisses its earlier stale in-page toast.
   visibility = 'hidden';
-  view.update({ items: [sample({ id: 1, subject: 'Active tab alert escalated', updated: '2026-11-27T08:02:00Z' })] });
+  view.update({ items: [sample({ id: 1, subject: plain('Active tab alert escalated'), updated: '2026-11-27T08:02:00Z' })] });
   expect(stub.instances).toHaveLength(1);
   expect(stub.instances[0].title).toBe('Active tab alert escalated — edge-gw');
   expect(screen.queryByRole('region', { name: 'Live notifications' })).not.toBeInTheDocument();
 
   // Another hidden-tab alert routes to a native browser notification; clicking it focuses and navigates.
-  view.update({ items: [sample({ id: 2, subject: 'Background alert', link: '/changes' }), sample({ id: 1, subject: 'Active tab alert escalated', updated: '2026-11-27T08:02:00Z' })] });
+  view.update({ items: [sample({ id: 2, subject: plain('Background alert'), link: '/changes' }), sample({ id: 1, subject: plain('Active tab alert escalated'), updated: '2026-11-27T08:02:00Z' })] });
   expect(stub.instances).toHaveLength(2);
   expect(stub.instances[1].title).toBe('Background alert — edge-gw');
   expect(screen.queryByRole('region', { name: 'Live notifications' })).not.toBeInTheDocument();
@@ -235,21 +243,21 @@ it('routes background/idle alerts to native notifications, caps bursts at 3, syn
   // Updating alert 2 once back in the active tab closes its old native handle before popping a toast.
   visibility = 'visible';
   act(() => { document.dispatchEvent(new Event('visibilitychange')); });
-  view.update({ items: [sample({ id: 2, subject: 'Background alert updated', updated: '2026-11-27T08:05:00Z' }), sample({ id: 1, subject: 'Active tab alert escalated', updated: '2026-11-27T08:02:00Z' })] });
+  view.update({ items: [sample({ id: 2, subject: plain('Background alert updated'), updated: '2026-11-27T08:05:00Z' }), sample({ id: 1, subject: plain('Active tab alert escalated'), updated: '2026-11-27T08:02:00Z' })] });
   expect(stub.instances[1].close).toHaveBeenCalledTimes(2);
   expect(screen.getByRole('region', { name: 'Live notifications' })).toHaveTextContent('Background alert updated');
   act(() => { clearNotificationToasts(); });
 
   // Visible but idle (> 3 min without interaction) caps native bursts at 3.
   act(() => { vi.advanceTimersByTime(3 * 60_000 + 1_000); });
-  const idleBurst = [10, 11, 12, 13].map((id) => sample({ id, subject: `Idle ${id}` }));
-  view.update({ items: [...idleBurst, sample({ id: 2, subject: 'Background alert updated', updated: '2026-11-27T08:05:00Z' }), sample({ id: 1, subject: 'Active tab alert escalated', updated: '2026-11-27T08:02:00Z' })] });
+  const idleBurst = [10, 11, 12, 13].map((id) => sample({ id, subject: plain(`Idle ${id}`) }));
+  view.update({ items: [...idleBurst, sample({ id: 2, subject: plain('Background alert updated'), updated: '2026-11-27T08:05:00Z' }), sample({ id: 1, subject: plain('Active tab alert escalated'), updated: '2026-11-27T08:02:00Z' })] });
   expect(stub.instances).toHaveLength(5); // 2 earlier + 3 capped
 
   // Revoking permission while hidden immediately syncs useBrowserNotificationsActive() to false and queues a fallback toast.
   visibility = 'hidden';
   stub.setPermission('denied');
-  view.update({ items: [sample({ id: 20, severity: 'info', subject: 'Hidden fallback alert' }), ...idleBurst] });
+  view.update({ items: [sample({ id: 20, severity: 'info', subject: plain('Hidden fallback alert') }), ...idleBurst] });
   expect(screen.getByTestId('browser-active')).toHaveTextContent('false');
   act(() => { vi.advanceTimersByTime(20_000); });
   expect(screen.getByRole('region', { name: 'Live notifications' })).toHaveTextContent('Hidden fallback alert');

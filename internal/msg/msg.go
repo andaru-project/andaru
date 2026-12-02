@@ -30,7 +30,15 @@ type Error struct {
 }
 
 // Error is the message in English, for logs, the CLI and operators; the web UI renders it in the user's language.
-func (e *Error) Error() string { return locales.Text("en", "engine."+string(e.Key), e.Params) }
+func (e *Error) Error() string { return e.In("en") }
+
+// In is the message in locale, else in English: for a channel with no web UI to render it, such as e-mail.
+func (e *Error) In(locale string) string {
+	if e == nil {
+		return ""
+	}
+	return locales.Text(locale, "engine."+string(e.Key), e.Params)
+}
 
 // New is the message key.
 func New(key Key) *Error { return &Error{Key: key} }

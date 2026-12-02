@@ -1,3 +1,4 @@
+import type { EngineMessage } from '../i18n';
 import type { Apply, Session } from '../types';
 
 export const session = (capabilities: string[]): Session => ({
@@ -10,3 +11,7 @@ export const apply = (fields: Partial<Apply>): Apply => ({
 });
 
 export const pointers = { confirmed: null, lastKnownGood: null, pending: null, live: null };
+
+// plain is text as the engine sends it from elsewhere: common.detail, its English a fallback the page must not show, so
+// a test proves the catalog lookup.
+export const plain = (text: string): EngineMessage => ({ message: 'English fallback', key: 'common.detail', params: { detail: text } });

@@ -74,13 +74,27 @@ func forms(key string, params map[string]any, locale string) []string {
 }
 
 // Text is key in locale, else in English, its {name} placeholders filled from params; a placeholder without a value
-// stays as written, and a key missing everywhere renders as itself.
+// stays as written, and a key missing everywhere renders as itself. A param that is an engine message, as a value
+// with In(locale) or as its JSON ({key, params}), is its text in locale; JSON with a key the catalog lacks is its message.
 func Text(locale, key string, params map[string]any) string {
 	for _, l := range []string{locale, "en"} {
 		for _, form := range forms(key, params, l) {
 			if text, ok := Catalogs()[l][form]; ok {
 				return placeholder.ReplaceAllStringFunc(text, func(written string) string {
-					if v, ok := params[written[1:len(written)-1]]; ok {
+					switch v := params[written[1:len(written)-1]].(type) {
+					case nil:
+					case interface{ In(string) string }:
+						return v.In(locale)
+					case map[string]any:
+						// A message decoded from JSON: its key's text when the catalog knows it, else the English it came with.
+						p, _ := v["params"].(map[string]any)
+						if k, ok := v["key"].(string); ok && k != "" && known("engine."+k, p) {
+							return Text(locale, "engine."+k, p)
+						}
+						if m, ok := v["message"].(string); ok && m != "" {
+							return m
+						}
+					default:
 						return fmt.Sprint(v)
 					}
 					return written
@@ -89,4 +103,14 @@ func Text(locale, key string, params map[string]any) string {
 		}
 	}
 	return key
+}
+
+// known reports whether the English catalog has key, in the form its params pick.
+func known(key string, params map[string]any) bool {
+	for _, form := range forms(key, params, "en") {
+		if _, ok := Catalogs()["en"][form]; ok {
+			return true
+		}
+	}
+	return false
 }

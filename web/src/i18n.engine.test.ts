@@ -25,6 +25,13 @@ describe('engineText with params', () => {
     expect(engineText({ message: 'English', key: 'toString' })).toBe('English');
   });
 
+  it('renders a message held in a param, or keeps the English when it cannot', () => {
+    const reason = { key: 'x.rules', params: { count: 2 } };
+    expect(engineText({ message: 'English', key: 'x.named', params: { name: 'lan', state: reason } })).toBe('Object lan is 2 rules.');
+    expect(engineText({ message: 'English', key: 'x.named', params: { name: 'lan', state: { key: 'x.none' } } })).toBe('English');
+    expect(engineText({ message: 'English', key: 'x.named', params: { name: 'lan', state: { key: 'x.none', message: 'gone' } } })).toBe('Object lan is gone.');
+  });
+
   it('localizes a copy, keeping its other fields', () => {
     const finding = { message: 'English', key: 'x.rules', params: { count: 2 }, path: '/a' };
     expect(localized(finding)).toEqual({ ...finding, message: '2 rules' });

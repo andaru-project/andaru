@@ -162,7 +162,7 @@ func (f *fakeSMTP) serve(conn net.Conn, config *tls.Config) {
 
 func emailJob(security string) delivery.Job {
 	return delivery.Job{ID: "evt_1:ntf_2", Kind: delivery.Email, Origin: "https://fw.example",
-		Message: delivery.Message{Subject: "Disk é full\r\nBcc: evil@example.com", Detail: "Only 1% left.", Link: "/system"},
+		Message: delivery.Message{Subject: plainMsg("Disk é full\r\nBcc: evil@example.com"), Detail: plainMsg("Only 1% left."), Link: "/system"},
 		Email: &delivery.EmailTarget{Host: "mail.test", Port: 465, Security: security, Username: "alerts@example.com",
 			Password: "hunter2-SECRET", From: "Andaru <alerts@example.com>", To: []string{"ops@example.com", "Two <two@example.com>"}}}
 }
@@ -344,7 +344,7 @@ func TestRefusedRecipientRaisesTheChannelNotification(t *testing.T) {
 	for _, id := range []string{"e1", "e2", "e3"} {
 		j := emailJob("tls")
 		j.ID, j.Channel = id+":ch", "ch"
-		event, _ := bus.NewEvent(notify.RaisedType, "apply", notify.Raise{Key: "k", Severity: notify.Warning, Subject: "s"})
+		event, _ := bus.NewEvent(notify.RaisedType, "apply", notify.Raise{Key: "k", Severity: notify.Warning, Subject: plainMsg("s")})
 		j.Event = event
 		b.publish(j)
 		b.waitSent(j.ID)

@@ -491,8 +491,11 @@ describe('NotificationChannelsPanel', () => {
     // Create an ntfy channel with a reverse-proxy path and optional token.
     await user.click(screen.getByRole('button', { name: 'Add channel' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add notification channel' });
+    // A webhook is sent every language; an ntfy channel is written in the one it picks, English by default.
+    expect(within(dialog).queryByLabelText(/^Language/, { selector: 'input' })).not.toBeInTheDocument();
     await user.click(within(dialog).getByLabelText(/^Channel kind/, { selector: 'input' }));
     await user.click(await screen.findByRole('option', { name: 'ntfy' }));
+    expect(within(dialog).getByLabelText(/^Language/, { selector: 'input' })).toHaveValue('English');
     await pasteInto(within(dialog).getByLabelText(/^Name/, { selector: 'input' }), 'ops-ntfy-2');
     const serverInput = within(dialog).getByLabelText(/^Server URL/, { selector: 'input' });
     await user.clear(serverInput);

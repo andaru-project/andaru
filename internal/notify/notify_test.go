@@ -7,12 +7,17 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/bus"
+	"github.com/andaru-project/andaru/internal/msg"
 )
+
+// plain is text as a source with no catalog of its own sends it.
+func plain(s string) *msg.Error { return msg.New(msg.Detail).With(map[string]any{"detail": s}) }
 
 type bench struct {
 	t       *testing.T
@@ -106,22 +111,22 @@ func (b *bench) history() int {
 
 func all(string) bool { return true }
 
-var full = Raise{Key: "var", Severity: Warning, Subject: "The disk is filling up", Detail: "91% used", Link: "/system", Requires: "status.read"}
+var full = Raise{Key: "var", Severity: Warning, Subject: plain("The disk is filling up"), Detail: plain("91% used"), Link: "/system", Requires: "status.read"}
 
 func TestRaiseUpdateClear(t *testing.T) {
 	b := newBench(t)
 	b.publish("disk", full)
 	b.changed()
-	if got := b.active(); len(got) != 1 || got[0].Source != "disk" || got[0].Raise != full {
+	if got := b.active(); len(got) != 1 || got[0].Source != "disk" || !reflect.DeepEqual(got[0].Raise, full) {
 		t.Fatalf("active %+v", got)
 	}
 	b.publish("disk", full) // the same again, as at each start
 	b.settled()
 	worse := full
-	worse.Severity, worse.Detail = Critical, "98% used"
+	worse.Severity, worse.Detail = Critical, plain("98% used")
 	b.publish("disk", worse)
 	b.changed()
-	if got := b.active(); len(got) != 1 || got[0].Raise != worse {
+	if got := b.active(); len(got) != 1 || !reflect.DeepEqual(got[0].Raise, worse) {
 		t.Fatalf("active %+v", got)
 	}
 	b.publish("disk", Raise{Key: "var"})
@@ -188,37 +193,37 @@ func TestRefusedEventsAreSkipped(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, r := range []Raise{
-		{Key: "x", Severity: "loud", Subject: "s"},
-		{Key: "x", Severity: Info, Subject: ""},
-		{Key: "x", Severity: Info, Subject: "s", Link: "https://example.com"},
-		{Key: "x", Severity: Info, Subject: "s", Link: "//example.com"},
-		{Key: "x", Severity: Info, Subject: "s", Requires: "everything"},
-		{Key: "", Severity: Info, Subject: "s"},
-		{Key: "x", Severity: Info, Subject: "s", Link: "/\\evil.example"},
-		{Key: "x", Severity: Info, Subject: "s", Link: "/\x7f"},
-		{Key: "x", Severity: Info, Subject: "ok\u202egnp.exe"},
-		{Key: "x", Severity: Info, Subject: "two\u2028lines"},
-		{Key: "x", Severity: Info, Subject: "s", Detail: "a\u0085b"},
-		{Key: "x\ny", Severity: Info, Subject: "s"},
-		{Key: "x", Severity: Info, Subject: "\ufeffs"},
-		{Key: "x\u200b", Severity: Info, Subject: "s"},
-		{Key: "x", Severity: Info, Subject: "tag\U000e0041"},
+		{Key: "x", Severity: "loud", Subject: plain("s")},
+		{Key: "x", Severity: Info, Subject: plain("")},
+		{Key: "x", Severity: Info, Subject: plain("s"), Link: "https://example.com"},
+		{Key: "x", Severity: Info, Subject: plain("s"), Link: "//example.com"},
+		{Key: "x", Severity: Info, Subject: plain("s"), Requires: "everything"},
+		{Key: "", Severity: Info, Subject: plain("s")},
+		{Key: "x", Severity: Info, Subject: plain("s"), Link: "/\\evil.example"},
+		{Key: "x", Severity: Info, Subject: plain("s"), Link: "/\x7f"},
+		{Key: "x", Severity: Info, Subject: plain("ok\u202egnp.exe")},
+		{Key: "x", Severity: Info, Subject: plain("two\u2028lines")},
+		{Key: "x", Severity: Info, Subject: plain("s"), Detail: plain("a\u0085b")},
+		{Key: "x\ny", Severity: Info, Subject: plain("s")},
+		{Key: "x", Severity: Info, Subject: plain("\ufeffs")},
+		{Key: "x\u200b", Severity: Info, Subject: plain("s")},
+		{Key: "x", Severity: Info, Subject: plain("tag\U000e0041")},
 	} {
 		b.publish("disk", r)
 	}
 	for i, at := range []time.Time{{}, time.Date(0, 1, 1, 0, 0, 0, 0, time.FixedZone("", 3600))} {
-		timeless, _ := json.Marshal(bus.Event{ID: fmt.Sprint("e", i), Type: RaisedType, Time: at, Source: "disk", Data: Raise{Key: "timeless", Severity: Info, Subject: "s"}})
+		timeless, _ := json.Marshal(bus.Event{ID: fmt.Sprint("e", i), Type: RaisedType, Time: at, Source: "disk", Data: Raise{Key: "timeless", Severity: Info, Subject: plain("s")}})
 		if err := b.events.Publish("notification/disk", timeless, true); err != nil {
 			t.Fatal(err)
 		}
 	}
-	joined := Raise{Key: "joined", Severity: Info, Subject: "Backup 👨\u200d👩\u200d👧 done", Detail: "می\u200cخواهم"} // joiners are text
+	joined := Raise{Key: "joined", Severity: Info, Subject: plain("Backup 👨\u200d👩\u200d👧 done"), Detail: plain("می\u200cخواهم")} // joiners are text
 	b.publish("disk", joined)
 	b.changed()
 	b.publish("disk", full) // read past them
 	b.changed()
 	b.settled()
-	if got := b.active(); len(got) != 2 || got[0].Source != "disk" || got[0].Raise != full || got[1].Raise != joined {
+	if got := b.active(); len(got) != 2 || got[0].Source != "disk" || !reflect.DeepEqual(got[0].Raise, full) || !reflect.DeepEqual(got[1].Raise, joined) {
 		t.Fatalf("active %+v", got)
 	}
 }
@@ -229,7 +234,7 @@ func TestListSurvivesRestart(t *testing.T) {
 	b.changed()
 	b.close()
 	b.open(false)
-	if got := b.active(); len(got) != 1 || got[0].Raise != full {
+	if got := b.active(); len(got) != 1 || !reflect.DeepEqual(got[0].Raise, full) {
 		t.Fatalf("active %+v", got)
 	}
 	b.settled() // the event was done with: it is not read again
@@ -324,13 +329,13 @@ func TestUpdatedNeverGoesBack(t *testing.T) {
 	b.changed()
 	first := b.active()[0].Updated
 	changed := full
-	changed.Detail = "92% used"
+	changed.Detail = plain("92% used")
 	payload, _ := json.Marshal(bus.Event{ID: "back", Type: RaisedType, Time: first.Add(-time.Hour), Source: "disk", Data: changed})
 	if err := b.events.Publish("notification/disk", payload, true); err != nil {
 		t.Fatal(err)
 	}
 	b.changed()
-	if got := b.active()[0]; got.Detail != changed.Detail || got.Updated.Before(first) {
+	if got := b.active()[0]; !reflect.DeepEqual(got.Detail, changed.Detail) || got.Updated.Before(first) {
 		t.Fatalf("%+v, updated before %v", got, first)
 	}
 }
@@ -392,7 +397,7 @@ func TestChangeSortsFirst(t *testing.T) {
 	b.changed()
 	time.Sleep(5 * time.Millisecond)
 	changed := full
-	changed.Detail = "92% used"
+	changed.Detail = plain("92% used")
 	b.publish("disk", changed)
 	b.changed()
 	if got := b.active(); got[0].Key != full.Key {
@@ -427,12 +432,12 @@ func TestRaisesAreDelivered(t *testing.T) {
 	if err = json.Unmarshal(payload, &published); err != nil {
 		t.Fatal(err)
 	}
-	if got.payload != string(payload) || got.raise != full || got.event.ID != published.ID || got.event.Source != "disk" || !got.event.Time.Equal(published.Time) {
+	if got.payload != string(payload) || !reflect.DeepEqual(got.raise, full) || got.event.ID != published.ID || got.event.Source != "disk" || !got.event.Time.Equal(published.Time) {
 		t.Fatalf("sent %+v", got)
 	}
 	b.publish("disk", full) // changes nothing
 	b.publish("disk", Raise{Key: "var"})
-	b.publish("disk", Raise{Key: "other", Severity: Info, Subject: "s"})
+	b.publish("disk", Raise{Key: "other", Severity: Info, Subject: plain("s")})
 	if got := receiveSent(t, b.sent); got.raise.Key != "other" {
 		t.Fatalf("sent %+v, want only the new raise", got)
 	}
@@ -468,9 +473,9 @@ func TestDeliveryFailureHoldsNothingUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.publish("disk", full)
-	next := Raise{Key: "temp", Severity: Critical, Subject: "The CPU is hot"}
+	next := Raise{Key: "temp", Severity: Critical, Subject: plain("The CPU is hot")}
 	b.publish("sensors", next)
-	if got := receiveSent(t, b.sent); got.raise != next {
+	if got := receiveSent(t, b.sent); !reflect.DeepEqual(got.raise, next) {
 		t.Fatalf("sent %+v", got)
 	}
 	if got := b.active(); len(got) != 2 {
@@ -503,4 +508,141 @@ func receiveSent(t *testing.T, ch <-chan sent) sent {
 		t.Fatal("nothing sent")
 	}
 	return sent{}
+}
+
+// A store written before notifications had keys holds plain text: it loads as common.detail, and a raise of the same
+// keyed notification replaces it.
+func TestPlainRowsLoad(t *testing.T) {
+	b := newBench(t)
+	if _, err := b.layer.db.Exec(`INSERT INTO active (source, key, severity, subject, detail, link, requires, raised, updated)
+		VALUES ('disk', 'var', 'warning', 'The disk is filling up', '91% used', '', '', 1, 1), ('disk', 'bare', 'info', '{not json', '', '', '', 1, 1),
+		('disk', 'json', 'info', '{"error":"x"}', '{"error":"disk full"}', '', '', 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	got := b.active()
+	if len(got) != 3 || !reflect.DeepEqual(got[0].Subject, plain(`{"error":"x"}`)) || !reflect.DeepEqual(got[0].Detail, plain(`{"error":"disk full"}`)) ||
+		!reflect.DeepEqual(got[1].Subject, plain("{not json")) || got[1].Detail != nil ||
+		!reflect.DeepEqual(got[2].Subject, plain("The disk is filling up")) || !reflect.DeepEqual(got[2].Detail, plain("91% used")) {
+		t.Fatalf("active %+v", got)
+	}
+}
+
+// A row from before notifications had keys, whose English the same raise renders, is rewritten keyed and not told
+// as a change, so no channel sends it again after an upgrade.
+func TestPlainRowIsNotSentAgain(t *testing.T) {
+	b := newBench(t)
+	r := Raise{Key: "var", Severity: Warning, Subject: msg.New(missedSubject), Detail: plain("91% used")}
+	if _, err := b.layer.db.Exec(`INSERT INTO active (source, key, severity, subject, detail, link, requires, raised, updated)
+		VALUES ('disk', 'var', 'warning', ?, '91% used', '', '', 1, 1)`, r.Subject.Error()); err != nil {
+		t.Fatal(err)
+	}
+	b.publish("disk", r)
+	b.publish("disk", Raise{Key: "other", Severity: Info, Subject: plain("other")})
+	b.changed() // the other raise's, the only one
+	b.settled()
+	var subject string
+	if err := b.layer.db.QueryRow(`SELECT subject FROM active WHERE key = 'var'`).Scan(&subject); err != nil || subject != `{"key":"notify.missed.subject"}` {
+		t.Fatalf("stored %q, %v", subject, err)
+	}
+}
+
+// The store keeps a message's key and params, not its English: a raise that changes neither changes nothing, one
+// that changes a param is a change.
+func TestMessagesAreStoredByKey(t *testing.T) {
+	b := newBench(t)
+	r := Raise{Key: "missed", Severity: Warning, Subject: msg.New(missedSubject), Detail: plain("one"),
+		Lines: []*msg.Error{plain("a"), msg.New(missedDetail).With(map[string]any{"reason": plain("why"), "count": 2})}}
+	b.publish("disk", r)
+	b.changed()
+	var subject, detail string
+	if err := b.layer.db.QueryRow(`SELECT subject, detail FROM active`).Scan(&subject, &detail); err != nil {
+		t.Fatal(err)
+	}
+	if subject != `{"key":"notify.missed.subject"}` || strings.Contains(detail, "message") {
+		t.Fatalf("stored %s, %s", subject, detail)
+	}
+	got := b.active()[0]
+	if !reflect.DeepEqual(got.Subject, r.Subject) || !reflect.DeepEqual(got.Detail, r.Detail) || len(got.Lines) != 2 ||
+		got.Lines[1].Params["count"] != 2.0 {
+		t.Fatalf("active %+v", got)
+	}
+	b.publish("disk", r)
+	b.settled()
+	r.Lines = r.Lines[:1]
+	b.publish("disk", r)
+	b.changed()
+}
+
+// A bus event from before notifications had keys, its texts plain, is read as common.detail, and handed on to the
+// channels as messages.
+func TestPlainEventIsRead(t *testing.T) {
+	b := newBench(t)
+	payload := `{"id":"old","type":"notification.raised.v1","time":"2026-01-02T03:04:05Z","source":"disk",
+		"data":{"key":"var","severity":"warning","subject":"The disk is filling up","detail":"91% used"}}`
+	if err := b.events.Publish("notification/disk", []byte(payload), true); err != nil {
+		t.Fatal(err)
+	}
+	got := receiveSent(t, b.sent)
+	if !reflect.DeepEqual(got.raise.Subject, plain("The disk is filling up")) || !reflect.DeepEqual(got.raise.Detail, plain("91% used")) ||
+		!strings.Contains(got.payload, `"subject":{"message":"The disk is filling up","key":"common.detail","params":{"detail":"The disk is filling up"}}`) {
+		t.Fatalf("sent %+v", got)
+	}
+}
+
+func TestMessagesAreChecked(t *testing.T) {
+	nested := func(p map[string]any) *msg.Error { return msg.New(missedDetail).With(p) }
+	for _, c := range []struct {
+		m     *msg.Error
+		lines bool
+		ok    bool
+	}{
+		{plain("one line"), false, true},
+		{plain("two\nlines"), false, false},
+		{plain("two\nlines"), true, true},
+		{plain(strings.Repeat("x", 300)), false, false},
+		{plain(strings.Repeat("x", 300)), true, true},
+		{nested(map[string]any{"name": strings.Repeat("x", 300)}), true, false},
+		{nested(map[string]any{"count": 2.0, "on": true}), true, true},
+		{nested(map[string]any{"list": []any{"a"}}), true, false},
+		{nested(map[string]any{"reason": map[string]any{"key": "common.detail", "params": map[string]any{"detail": "why"}}}), true, true},
+		{nested(map[string]any{"reason": map[string]any{"params": map[string]any{}}}), true, false},
+		{nested(map[string]any{"reason": map[string]any{"key": "k", "params": "p"}}), true, false},
+		{nested(map[string]any{"reason": map[string]any{"key": "k", "params": map[string]any{"in": map[string]any{"key": "k"}}}}), true, false},
+		{&msg.Error{}, true, false},
+	} {
+		if got := message(c.m, c.lines); got != c.ok {
+			t.Errorf("message(%+v, %v) = %v", c.m, c.lines, got)
+		}
+	}
+}
+
+// Clip makes any message the layer accepts: a message within a message, a param that is no text, number, boolean or
+// message, and a nil message become their English.
+func TestClipMakesAnyMessageValid(t *testing.T) {
+	var none *msg.Error
+	deep := msg.New(missedDetail).With(map[string]any{"reason": msg.New(missedDetail).With(map[string]any{"reason": plain("why")}),
+		"list": []string{"a", "b"}, "none": none, "count": 2,
+		"decoded": map[string]any{"key": "notify.missed.detail", "params": map[string]any{"reason": map[string]any{"key": "common.detail", "params": map[string]any{"detail": "how"}}}}})
+	b, err := json.Marshal(Clip(deep))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got msg.Error
+	if err := json.Unmarshal(b, &got); err != nil || !message(&got, true) {
+		t.Fatalf("%s: %v", b, err)
+	}
+	if inner := got.Params["reason"].(map[string]any)["params"].(map[string]any); inner["reason"] != "why" || got.Params["list"] != "[a b]" || got.Params["none"] != "" ||
+		got.Params["decoded"].(map[string]any)["params"].(map[string]any)["reason"] != "how" {
+		t.Fatalf("%s", b)
+	}
+}
+
+func TestBody(t *testing.T) {
+	r := Raise{Detail: msg.New(missedDetail), Lines: []*msg.Error{plain("a"), plain("b")}}
+	if got := r.Body("en"); got != msg.New(missedDetail).Error()+"\na\nb" {
+		t.Fatalf("body %q", got)
+	}
+	if got := (Raise{Lines: []*msg.Error{plain("a")}}).Body("en"); got != "a" {
+		t.Fatalf("body %q", got)
+	}
 }

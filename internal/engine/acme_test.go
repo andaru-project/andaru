@@ -393,7 +393,7 @@ func TestACMESchedulerRenewsDueOrders(t *testing.T) {
 	if len(b.jobs) != 1 || b.jobs[0].OrderID != testOrderID {
 		t.Fatalf("jobs %+v", b.jobs)
 	}
-	if len(b.notices) != 2 || !strings.Contains(b.notices[0].Subject, "expires") || !strings.Contains(b.notices[1].Detail, "rate limited") {
+	if len(b.notices) != 2 || !strings.Contains(b.notices[0].Subject.Error(), "expires") || !strings.Contains(b.notices[1].Detail.Error(), "rate limited") {
 		t.Fatalf("notices %+v", b.notices)
 	}
 	// Unresolved secrets, left by a restore without secrets, fail the order instead of sending it.
@@ -509,14 +509,14 @@ func TestACMEStateLegacyLastError(t *testing.T) {
 // Every string param of a run's error, text from the CA, is clipped before it is kept and shown.
 func TestACMEClipsEveryParam(t *testing.T) {
 	huge := strings.Repeat("x", 100<<10)
-	m := clipped(msg.New(msg.Detail).With(map[string]any{"detail": huge, "domain": huge, "count": 3}))
+	m := notify.Clip(msg.New(msg.Detail).With(map[string]any{"detail": huge, "domain": huge, "count": 3}))
 	if d, _ := m.Params["detail"].(string); len(d) > 4096 {
 		t.Fatalf("detail %d bytes", len(d))
 	}
 	if d, _ := m.Params["domain"].(string); len(d) > 256 || m.Params["count"] != 3 {
 		t.Fatalf("params %d bytes, count %v", len(d), m.Params["count"])
 	}
-	if clipped(nil) != nil {
+	if notify.Clip(nil) != nil {
 		t.Fatal("nil")
 	}
 }

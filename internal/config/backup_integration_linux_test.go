@@ -155,7 +155,7 @@ func TestNotificationChannelsPersistAndBackUp(t *testing.T) {
 	if ops.Name != "ops" {
 		ops, second = second, ops
 	}
-	if ops.Name != "ops" || !ops.Enabled || ops.Kind != "webhook" || ops.MinSeverity != "warning" || !slices.Equal(ops.Sources, []string{"apply", "upgrade"}) ||
+	if ops.Name != "ops" || !ops.Enabled || ops.Kind != "webhook" || ops.Language != "en" || ops.MinSeverity != "warning" || !slices.Equal(ops.Sources, []string{"apply", "upgrade"}) ||
 		ops.URL != "https://hooks.example/CHANNEL_SECRET_TOKEN" || ops.Authorization != "Bearer CHANNEL_SECRET_AUTH" || ops.Unresolved || ops.ID == "" {
 		t.Fatalf("ops %+v", ops)
 	}
@@ -167,7 +167,7 @@ func TestNotificationChannelsPersistAndBackUp(t *testing.T) {
 	for _, body := range []string{
 		`{"name":"n","kind":"ntfy","ntfy":{"server":"https://ntfy.example","topic":"alerts","token":{"secret":"N_TOKEN","set":"tk","expectedVersion":"0"}}}`,
 		`{"name":"p","kind":"pushover","pushover":{"token":{"secret":"P_APP","set":"app","expectedVersion":"0"},"user":{"secret":"P_USER","set":"usr","expectedVersion":"0"}}}`,
-		`{"name":"t","kind":"telegram","telegram":{"token":{"secret":"T_BOT","set":"1:bot","expectedVersion":"0"},"chatId":"-100"}}`,
+		`{"name":"t","kind":"telegram","language":"en","telegram":{"token":{"secret":"T_BOT","set":"1:bot","expectedVersion":"0"},"chatId":"-100"}}`,
 		`{"name":"e","kind":"email","email":{"host":"smtp.example","port":465,"security":"tls","username":"u","password":{"secret":"E_PASS","set":"pw","expectedVersion":"0"},"from":"a@example.com","to":["ops@example.com"]}}`,
 	} {
 		c, err := ObjectChange("create", "notifications.channels", "", nil, []byte(body))
@@ -187,10 +187,10 @@ func TestNotificationChannelsPersistAndBackUp(t *testing.T) {
 		byName[c.Name] = c
 	}
 	for name, want := range map[string]NotificationChannel{
-		"n": {Name: "n", Enabled: true, Kind: "ntfy", MinSeverity: "info", Server: "https://ntfy.example", Topic: "alerts", Token: "tk"},
-		"p": {Name: "p", Enabled: true, Kind: "pushover", MinSeverity: "info", Token: "app", User: "usr"},
-		"t": {Name: "t", Enabled: true, Kind: "telegram", MinSeverity: "info", Token: "1:bot", ChatID: "-100"},
-		"e": {Name: "e", Enabled: true, Kind: "email", MinSeverity: "info", Host: "smtp.example", Port: 465, Security: "tls",
+		"n": {Name: "n", Enabled: true, Kind: "ntfy", Language: "en", MinSeverity: "info", Server: "https://ntfy.example", Topic: "alerts", Token: "tk"},
+		"p": {Name: "p", Enabled: true, Kind: "pushover", Language: "en", MinSeverity: "info", Token: "app", User: "usr"},
+		"t": {Name: "t", Enabled: true, Kind: "telegram", Language: "en", MinSeverity: "info", Token: "1:bot", ChatID: "-100"},
+		"e": {Name: "e", Enabled: true, Kind: "email", Language: "en", MinSeverity: "info", Host: "smtp.example", Port: 465, Security: "tls",
 			Username: "u", Password: "pw", From: "a@example.com", To: []string{"ops@example.com"}},
 	} {
 		if !reflect.DeepEqual(byName[name], want) {

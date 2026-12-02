@@ -5,6 +5,7 @@ import { ApiClient, ApiError, reportError } from '../api';
 import { t } from '../i18n';
 import {
   isSafeAppLink,
+  notificationTexts,
   pushNotificationToast,
   requestBrowserNotificationPermission,
   setNotificationPrefs,
@@ -185,13 +186,16 @@ export function NotificationsScreen({ api, session, notifications, hostname, onS
           ? <Alert role="status">{t('notifications.none')}</Alert>
           : (
             <Stack gap="sm">
-              {items.map((item) => (
+              {items.map((item) => {
+                const { subject, detail } = notificationTexts(item);
+                const name = subject || severityLabel(item.severity);
+                return (
                 <Paper key={item.id} component="article" withBorder p="md">
                   <Stack gap="xs">
                     <Group justify="space-between" align="flex-start" wrap="nowrap">
                       <Group gap="xs" wrap="wrap">
                         <SeverityBadge severity={item.severity} />
-                        <Text fw={600}>{item.subject}</Text>
+                        {subject && <Text fw={600}>{subject}</Text>}
                       </Group>
                       {canManage && (
                         <Button
@@ -199,7 +203,7 @@ export function NotificationsScreen({ api, session, notifications, hostname, onS
                           variant="default"
                           loading={dismissing === item.id}
                           disabled={dismissing !== null}
-                          aria-label={t('notifications.dismissLabel', { subject: item.subject })}
+                          aria-label={t('notifications.dismissLabel', { subject: name })}
                           onClick={() => void dismiss(item)}
                         >
                           {t('notifications.dismiss')}
@@ -209,15 +213,16 @@ export function NotificationsScreen({ api, session, notifications, hostname, onS
                     <Group gap="xs" wrap="wrap">
                       <Text size="xs" c="dimmed" className="tabular">{formatTimestamp(item.updated, timeZone)} · {item.source}</Text>
                       {isSafeAppLink(item.link) && (
-                        <Anchor component={Link} to={item.link} size="xs" aria-label={t('notifications.openLabel', { subject: item.subject })}>
+                        <Anchor component={Link} to={item.link} size="xs" aria-label={t('notifications.openLabel', { subject: name })}>
                           {t('notifications.open')} <span aria-hidden="true">→</span>
                         </Anchor>
                       )}
                     </Group>
-                    {item.detail && <Text size="sm" className="notification-detail">{item.detail}</Text>}
+                    {detail && <Text size="sm" className="notification-detail">{detail}</Text>}
                   </Stack>
                 </Paper>
-              ))}
+                );
+              })}
             </Stack>
           )}
     </Stack>
@@ -273,15 +278,18 @@ export function NotificationsWidget({ resource }: { resource: Resource<Notificat
         const shown = list.items.slice(0, widgetLimit);
         return shown.length === 0 ? <Text size="sm" c="dimmed">{t('notifications.none')}</Text> : (
           <Stack gap="xs">
-            {shown.map((item) => (
-              <div key={item.id}>
-                <Group justify="space-between" gap="xs" wrap="nowrap" align="flex-start">
-                  <Text size="sm" fw={600}>{item.subject}</Text>
-                  <SeverityBadge severity={item.severity} />
-                </Group>
-                <Text size="xs" c="dimmed" className="tabular">{formatTimestamp(item.updated, timeZone)} · {item.source}</Text>
-              </div>
-            ))}
+            {shown.map((item) => {
+              const { subject } = notificationTexts(item);
+              return (
+                <div key={item.id}>
+                  <Group justify="space-between" gap="xs" wrap="nowrap" align="flex-start">
+                    {subject && <Text size="sm" fw={600}>{subject}</Text>}
+                    <SeverityBadge severity={item.severity} />
+                  </Group>
+                  <Text size="xs" c="dimmed" className="tabular">{formatTimestamp(item.updated, timeZone)} · {item.source}</Text>
+                </div>
+              );
+            })}
             {list.items.length > widgetLimit && <Text size="xs" c="dimmed">{t('notifications.more', { count: list.items.length - widgetLimit })}</Text>}
           </Stack>
         );

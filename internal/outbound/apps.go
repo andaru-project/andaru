@@ -2,6 +2,7 @@ package outbound
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,7 +34,7 @@ func sendNtfy(ctx context.Context, client *http.Client, job delivery.Job) error 
 		return permanent(errors.New("the ntfy server is not an http or https URL, or the topic is empty"))
 	}
 	m := job.Message
-	message := map[string]any{"topic": t.Topic, "title": m.Subject, "message": text(m), "priority": ntfyPriority(m.Severity),
+	message := map[string]any{"topic": t.Topic, "title": subject(job), "message": cut(text(job), 4096), "priority": ntfyPriority(m.Severity),
 		"tags": []string{"andaru"}}
 	if l := link(job); l != "" {
 		message["click"] = l
@@ -65,7 +66,7 @@ func sendPushover(ctx context.Context, client *http.Client, job delivery.Job) er
 	}
 	m := job.Message
 	// Pushover's limits are 250 characters for a title, 1024 for a message and 512 for a URL.
-	form := url.Values{"token": {t.Token}, "user": {t.User}, "title": {cut(m.Subject, 250)}, "message": {cut(text(m), 1024)},
+	form := url.Values{"token": {t.Token}, "user": {t.User}, "title": {cut(subject(job), 250)}, "message": {cut(text(job), 1024)},
 		"priority": {strconv.Itoa(pushoverPriority(m.Severity))}}
 	if l := link(job); l != "" && len(l) <= 512 {
 		form.Set("url", l)
@@ -95,7 +96,7 @@ func sendTelegram(ctx context.Context, client *http.Client, job delivery.Job) er
 	if l == "" {
 		l = job.Message.Link // a path in the web UI still says where to look
 	}
-	body, err := json.Marshal(map[string]any{"chat_id": t.ChatID, "text": telegramText(job.Message, l), "parse_mode": "HTML",
+	body, err := json.Marshal(map[string]any{"chat_id": t.ChatID, "text": telegramText(job, l), "parse_mode": "HTML",
 		"disable_web_page_preview": true})
 	if err != nil {
 		return permanent(err)
@@ -133,9 +134,9 @@ func pushoverPriority(severity string) int {
 
 // telegramText is the message as Telegram HTML: the subject in bold, then the detail and the link. The detail is cut
 // to 2048 bytes, which keeps the whole within Telegram's 4096 characters.
-func telegramText(m delivery.Message, link string) string {
-	s := "<b>" + html.EscapeString(m.Subject) + "</b>"
-	for _, part := range []string{cut(m.Detail, 2048), link} {
+func telegramText(job delivery.Job, link string) string {
+	s := "<b>" + html.EscapeString(subject(job)) + "</b>"
+	for _, part := range []string{cut(details(job), 2048), link} {
 		if part != "" {
 			s += "\n\n" + html.EscapeString(part)
 		}
@@ -143,13 +144,21 @@ func telegramText(m delivery.Message, link string) string {
 	return s
 }
 
-// text is the message's body: its detail, or its subject when it has none.
-func text(m delivery.Message) string {
-	if m.Detail != "" {
-		return m.Detail
+// subject is the message's subject in the channel's language.
+func subject(job delivery.Job) string {
+	if job.Message.Subject == nil {
+		return ""
 	}
-	return m.Subject
+	return job.Message.Subject.In(job.Language)
 }
+
+// details is the message's detail and lines in the channel's language, one per line.
+func details(job delivery.Job) string {
+	return notify.Raise{Detail: job.Message.Detail, Lines: job.Message.Lines}.Body(job.Language)
+}
+
+// text is the message's body, or its subject when it has none.
+func text(job delivery.Job) string { return cmp.Or(details(job), subject(job)) }
 
 // link is the message's link as a full URL, or empty when it has none or the web UI's origin is not known.
 func link(job delivery.Job) string {

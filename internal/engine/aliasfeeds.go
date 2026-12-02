@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"maps"
 	"os"
@@ -559,14 +558,14 @@ func (f *aliasFeeds) tell(a config.DynamicAlias, s aliasfeed.State) {
 	r := notify.Raise{Key: "alias/" + a.ID}
 	if s.Failures >= aliasFailures {
 		r.Severity, r.Link, r.Requires = notify.Warning, aliasesPage, string(authz.ConfigurationRead)
-		r.Subject = notify.Subject(fmt.Sprintf("The alias %s failed to refresh %d times in a row", a.Name, s.Failures))
-		detail := s.LastError.Error()
+		r.Subject = notify.Clip(msg.New(noticeAliasSubject).With(map[string]any{"name": a.Name, "count": s.Failures}))
+		r.Detail = notify.Clip(s.LastError)
 		for _, n := range s.Names { // each name's own reason, so the notification says why
 			if n.Error != nil {
-				detail += "\n" + n.Name + ": " + n.Error.Error()
+				r.Lines = append(r.Lines, notify.Clip(msg.New(noticeAliasName).With(map[string]any{"name": n.Name, "reason": n.Error})))
 			}
 		}
-		r.Detail = notify.Detail(detail + "\nThe last good list stays in use.")
+		r.Lines = append(r.Lines, msg.New(noticeAliasKept))
 	}
 	topic, payload, err := notify.Event(aliasSource, r)
 	if err == nil {

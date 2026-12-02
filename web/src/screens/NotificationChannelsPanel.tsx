@@ -47,6 +47,7 @@ import type {
 } from '../types';
 import { useResource } from '../useResource';
 import { Loaded } from './Loaded';
+import { LanguageSelect } from './LanguageSelect';
 
 interface NotificationChannelsPanelProps {
   api: ApiClient;
@@ -93,6 +94,7 @@ const kindSpecificErrorFields = [
   'emailPassword',
   'emailFrom',
   'emailTo',
+  'language',
 ] as const;
 
 const severityOptions: Array<{ value: NotificationSeverity; label: string }> = [
@@ -418,6 +420,17 @@ function NotificationChannelEditor({
                   clearFieldError('minSeverity');
                 }}
               />
+              {draft.kind !== 'webhook' && !unknownKind && (
+                <LanguageSelect
+                  value={draft.language}
+                  description={t('notifications.channels.languageDescription')}
+                  error={errors.get('language')}
+                  onChange={(language) => {
+                    patch({ language });
+                    clearFieldError('language');
+                  }}
+                />
+              )}
               <TagsInput
                 label={t('notifications.channels.sources')}
                 description={t('notifications.channels.sourcesDescription')}

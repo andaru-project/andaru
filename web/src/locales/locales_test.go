@@ -21,9 +21,20 @@ func TestText(t *testing.T) {
 		{"xx", "engine.common.notFound", nil, "Resource not found."}, // falls back to English
 		{"en", "aliases.literal.icmpTypes.one", nil, "{protocol} type"},
 		{"en", "no.such.key", nil, "no.such.key"},
+		{"xx", "k", map[string]any{"a": map[string]any{"key": "common.notFound", "message": "ignored"}}, "x Resource not found."},
+		{"xx", "k", map[string]any{"a": inLocale{}}, "x in xx"},
+		{"xx", "k", map[string]any{"a": map[string]any{"key": "no.such.key", "message": "fallback english"}}, "x fallback english"},
+		{"xx", "k", map[string]any{"a": map[string]any{"key": "", "message": "fallback english"}}, "x fallback english"},
+		{"xx", "k", map[string]any{"a": map[string]any{"key": 7, "message": "fallback english"}}, "x fallback english"},
+		{"xx", "k", map[string]any{"a": map[string]any{"key": "no.such.key"}}, "x {a}"},
+		{"xx", "k", map[string]any{"a": map[string]any{}}, "x {a}"},
 	} {
 		if got := Text(c.locale, c.key, c.params); got != c.want {
 			t.Errorf("Text(%q, %q, %v) = %q, want %q", c.locale, c.key, c.params, got, c.want)
 		}
 	}
 }
+
+type inLocale struct{}
+
+func (inLocale) In(locale string) string { return "in " + locale }

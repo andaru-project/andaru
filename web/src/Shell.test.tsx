@@ -9,7 +9,7 @@ import { clearNotificationToasts, defaultNotificationPrefs, setNotificationPrefs
 import { openStreams } from './test/events';
 import { setTimeZone } from './timezone';
 import { fetchRoutes, jsonResponse } from './test/fetch';
-import { apply, pointers, session } from './test/fixtures';
+import { apply, plain, pointers, session } from './test/fixtures';
 import { act, render, screen, waitFor, within } from './test/render';
 import userEvent from '@testing-library/user-event';
 
@@ -652,7 +652,7 @@ const notification = (id: number, severity: 'info' | 'warning' | 'critical', sub
   source: 'disk',
   key: `disk/${id}`,
   severity,
-  subject,
+  subject: plain(subject),
   raised: '2026-11-23T10:00:00Z',
   updated: '2026-11-23T10:00:00Z',
 });

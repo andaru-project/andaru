@@ -1427,8 +1427,10 @@ export interface Notification {
   source: string;
   key: string;
   severity: NotificationSeverity;
-  subject: string;
-  detail?: string;
+  subject: EngineMessage;
+  detail?: EngineMessage;
+  // lines follow the detail, one each, such as each name's reason an alias failed.
+  lines?: EngineMessage[];
   link?: string;
   requires?: string;
   raised: string;
@@ -1485,6 +1487,8 @@ export interface NotificationChannel {
   description?: string;
   enabled?: boolean;
   kind: NotificationChannelKind;
+  // language is the locale e-mail, Telegram, ntfy and Pushover messages are written in; absent is English.
+  language?: string;
   filter?: NotificationChannelFilter;
   webhook?: WebhookChannelConfig;
   ntfy?: NtfyChannelConfig;
@@ -1506,6 +1510,7 @@ export interface NotificationChannelWrite {
   description?: string;
   enabled?: boolean;
   kind: NotificationChannelKind;
+  language?: string;
   filter?: NotificationChannelFilter;
   webhook?: {
     url: SecretWrite;

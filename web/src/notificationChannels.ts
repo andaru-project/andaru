@@ -1,4 +1,4 @@
-import { t } from './i18n';
+import { locale, t } from './i18n';
 import { fieldErrors } from './api';
 import type {
   EmailChannelSecurity,
@@ -17,6 +17,7 @@ export interface NotificationChannelDraft {
   description: string;
   enabled: boolean;
   kind: NotificationChannelKind;
+  language: string;
   minSeverity: NotificationSeverity;
   sources: string[];
   webhookUrl: string;
@@ -68,7 +69,7 @@ const ntfyServerCharLimit = 2048;
 const descriptionCharLimit = 4096;
 const utf8ByteLength = (value: string) => utf8Encoder.encode(value).length;
 
-const topLevelChannelKeys = new Set(['id', 'name', 'description', 'enabled', 'kind', 'filter']);
+const topLevelChannelKeys = new Set(['id', 'name', 'description', 'enabled', 'kind', 'language', 'filter']);
 const forbiddenObjectKeys = new Set(['__proto__', 'constructor', 'prototype']);
 const secretViewKeys = new Set(['secret', 'isSet', 'updatedAt', 'version', 'unresolved']);
 
@@ -158,6 +159,7 @@ export function channelDraftOf(channel?: NotificationChannel): NotificationChann
     description: channel?.description ?? '',
     enabled: channel?.enabled ?? true,
     kind: channel?.kind ?? 'webhook',
+    language: channel ? (channel.language || 'en') : locale,
     minSeverity: channel?.filter?.minSeverity ?? 'info',
     sources: [...(channel?.filter?.sources ?? [])],
     webhookUrl: '',
@@ -800,6 +802,8 @@ export function buildChannelWrite(
     ...(description ? { description } : {}),
     enabled: draft.enabled,
     kind: draft.kind,
+    // English is the default, written as none; a webhook is sent every language.
+    ...(draft.language !== 'en' && draft.kind !== 'webhook' ? { language: draft.language } : {}),
     filter: {
       minSeverity: draft.minSeverity,
       ...(sources.length > 0 ? { sources } : {}),
@@ -899,6 +903,7 @@ export function channelFieldErrors(error: unknown): Map<string, string> {
     if (clean === '/name') return 'name';
     if (clean === '/description') return 'description';
     if (clean === '/kind') return 'kind';
+    if (clean === '/language') return 'language';
     if (clean === '/filter/minSeverity') return 'minSeverity';
     if (clean === '/filter/sources' || clean.startsWith('/filter/sources/')) return 'sources';
     if (clean === '/webhook/url' || clean.startsWith('/webhook/url/')) return 'webhookUrl';

@@ -2721,6 +2721,7 @@ export interface CatalogArgs {
   "notifications.channels.kind.telegram": Record<never, never>;
   "notifications.channels.kind.webhook": Record<never, never>;
   "notifications.channels.kindUnknown": Record<never, never>;
+  "notifications.channels.languageDescription": Record<never, never>;
   "notifications.channels.minSeverity": Record<never, never>;
   "notifications.channels.minSeverityDescription": Record<never, never>;
   "notifications.channels.name": Record<never, never>;

@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/netip"
 	"os"
@@ -383,7 +382,7 @@ func (c *ddnsCoordinator) schedule(ctx context.Context) time.Duration {
 			c.state.Entries[e.ID] = st
 		}
 		if !e.Enabled {
-			c.tell(e, st, false)
+			c.tell(e, st, false, nil)
 			continue
 		}
 		c.observe(e, st, addrs)
@@ -421,7 +420,7 @@ func (c *ddnsCoordinator) schedule(ctx context.Context) time.Duration {
 			continue
 		}
 		// Deleted: its records stay as they are. Its state goes once its notification is cleared.
-		c.tell(config.DDNSEntry{ID: id}, &ddnsEntryState{}, false)
+		c.tell(config.DDNSEntry{ID: id}, &ddnsEntryState{}, false, nil)
 		if _, cleared := c.told[id]; cleared {
 			delete(c.state.Entries, id)
 			delete(c.told, id)
@@ -488,7 +487,7 @@ func (c *ddnsCoordinator) due(e config.DDNSEntry, st *ddnsEntryState, now time.T
 				fs.Result, fs.Error, fs.At, fs.Due = "failed", reason, now, false
 			}
 		}
-		c.failed(e, st, now, reason.Error(), false)
+		c.failed(e, st, now, reason, false)
 	}
 	force := c.forced[e.ID]
 	switch {
@@ -615,13 +614,13 @@ func (c *ddnsCoordinator) handle(m bus.Message) error {
 	st.IPv4.Due, st.IPv6.Due = false, false
 	switch {
 	case failure != nil:
-		c.failed(e, st, now, failure.Error(), stop)
+		c.failed(e, st, now, failure, stop)
 	case !sent:
 		// Every family waits: nothing reached the provider, so failures and the notice stay as they are.
 	default:
 		st.Failures, st.NextTry, st.Held = 0, time.Time{}, false
 		c.log.Info("dynamic DNS updated", "entry", e.ID, "name", e.Name)
-		c.tell(e, st, false)
+		c.tell(e, st, false, nil)
 	}
 	if waiting && failure == nil {
 		// Asked again in a minute, not at once, and a check with it: what it saw is not published yet.
@@ -634,31 +633,30 @@ func (c *ddnsCoordinator) handle(m bus.Message) error {
 
 // failed counts a failure: the next try backs off, a stop answer holds the entry, and the notification is raised from
 // the third failure in a row, or at once for a stop answer.
-func (c *ddnsCoordinator) failed(e config.DDNSEntry, st *ddnsEntryState, now time.Time, reason string, stop bool) {
+func (c *ddnsCoordinator) failed(e config.DDNSEntry, st *ddnsEntryState, now time.Time, reason *msg.Error, stop bool) {
 	st.Failures++
 	st.NextTry = now.Add(ddnsBackoff(st.Failures))
 	st.Held = st.Held || stop
-	c.log.Warn("dynamic DNS not updated", "entry", e.ID, "name", e.Name, "failures", st.Failures, "held", st.Held, "reason", reason)
+	c.log.Warn("dynamic DNS not updated", "entry", e.ID, "name", e.Name, "failures", st.Failures, "held", st.Held, "reason", reason.Error())
 	if st.Failures >= ddnsFailures || st.Held {
 		c.tell(e, st, true, reason)
 	}
 }
 
 // tell raises or clears an entry's notification, unless this run already published that.
-func (c *ddnsCoordinator) tell(e config.DDNSEntry, st *ddnsEntryState, raise bool, reason ...string) {
+func (c *ddnsCoordinator) tell(e config.DDNSEntry, st *ddnsEntryState, raise bool, reason *msg.Error) {
 	if was, ok := c.told[e.ID]; ok && was == raise && !raise {
 		return
 	}
 	r := notify.Raise{Key: "ddns/" + e.ID}
 	if raise {
 		r.Severity, r.Link, r.Requires = notify.Warning, ddnsPage, string(authz.ConfigurationRead)
-		r.Subject = notify.Subject(fmt.Sprintf("Dynamic DNS for %s is failing", cmp.Or(e.Hostname, e.Name, e.ID)))
+		r.Subject = notify.Clip(msg.New(noticeDDNSSubject).With(map[string]any{"name": cmp.Or(e.Hostname, e.Name, e.ID)}))
 		// No count: a changed detail is a new notice, which every channel would send again at each failure.
-		detail := "The updates keep failing. The last error: " + strings.Join(reason, "")
+		r.Detail = notify.Clip(msg.New(noticeDDNSFailing).With(map[string]any{"reason": reason}))
 		if st.Held {
-			detail = "The provider refused the update, so it is not tried again until the entry changes. The answer: " + strings.Join(reason, "")
+			r.Detail = notify.Clip(msg.New(noticeDDNSHeld).With(map[string]any{"reason": reason}))
 		}
-		r.Detail = notify.Detail(detail)
 	}
 	topic, payload, err := notify.Event(ddnsSource, r)
 	if err == nil {
