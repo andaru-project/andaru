@@ -108,7 +108,7 @@ export function SessionScreen({ api, session, onSessionLost }: SessionScreenProp
       <Paper withBorder p="md">
         <Stack>
           {languageError && <Alert color="red" role="alert" title={t('session.languageFailed')}>{languageError}</Alert>}
-          <LanguageSelect disabled={savingLanguage} onChange={(tag) => void saveLanguage(tag)} />
+          <LanguageSelect disabled={savingLanguage} maw={320} onChange={(tag) => void saveLanguage(tag)} />
         </Stack>
       </Paper>
       <Paper withBorder p="md">

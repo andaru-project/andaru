@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { addonTexts, chooseLocale, engineText, pickLocale, t } from './i18n';
+import { addonTexts, chooseLocale, engineText, languageName, pickLocale, t } from './i18n';
 import en from './locales/en.json';
 
 describe('t', () => {
@@ -66,6 +66,21 @@ describe('engineText', () => {
     expect(engineText({ message: 'English', key: 'openvpn.notRunning' })).toBe(en['engine.openvpn.notRunning']);
     expect(engineText({ message: 'From a newer engine', key: 'no.such.key' })).toBe('From a newer engine');
     expect(engineText({ message: 'Unkeyed' })).toBe('Unkeyed');
+  });
+
+  it('gives no text, rather than throwing, for a message the engine sent malformed', () => {
+    expect(engineText(null as never)).toBe('');
+    expect(engineText('text' as never)).toBe('');
+    expect(engineText({ message: 7 as never })).toBe('');
+    expect(engineText({ message: 7 as never, key: 'no.such.key' })).toBe('');
+    expect(engineText({ message: 'Sent English', key: 'openvpn.notRunning', params: [] as never })).toBe(en['engine.openvpn.notRunning']);
+    expect(engineText({ message: 'Sent English', key: 'common.detail', params: 'detail' as never })).toBe('Sent English');
+  });
+});
+
+describe('languageName', () => {
+  it('names a tag it cannot read as the tag itself', () => {
+    expect(languageName('not a tag!')).toBe('not a tag!');
   });
 });
 

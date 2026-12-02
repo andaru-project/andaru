@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from './api';
 import {
   buildChannelWrite,
@@ -562,7 +562,19 @@ describe('notificationChannels', () => {
     expect(buildChannelWrite(draft, ntfy).language).toBe('de');
     expect(buildChannelWrite({ ...draft, language: 'en' }, ntfy)).not.toHaveProperty('language');
     expect(buildChannelWrite({ ...draft, kind: 'webhook', webhookUrl: 'https://h.example/' }, ntfy)).not.toHaveProperty('language');
-    expect(channelDraftOf().language).toBe('en');
+    expect(channelDraftOf({ ...ntfy, language: undefined }).language).toBe('en');
+  });
+
+  it('starts a new channel in the page language', async () => {
+    vi.resetModules();
+    vi.doMock('./i18n', async (importOriginal) => ({ ...await importOriginal<typeof import('./i18n')>(), locale: 'de' }));
+    try {
+      const { channelDraftOf: draftOf } = await import('./notificationChannels');
+      expect(draftOf().language).toBe('de');
+    } finally {
+      vi.doUnmock('./i18n');
+      vi.resetModules();
+    }
   });
 
   it('maps 422 validation pointer paths (direct and collection-prefixed) to form fields', () => {

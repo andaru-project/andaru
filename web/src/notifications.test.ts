@@ -138,6 +138,11 @@ describe('notifications helpers', () => {
     expect(missing.subject).toBe('');
   });
 
+  it('trims the texts, leaves out blank ones, and reads malformed lines and messages as no text', () => {
+    expect(notificationTexts(item({ subject: plain('  Disk full \n'), detail: plain('   '), lines: [plain(' one '), plain('\t'), 7 as never] }))).toEqual({ subject: 'Disk full', detail: 'one' });
+    expect(notificationTexts(item({ subject: { message: 9 as never }, detail: plain('Sent detail'), lines: 'not a list' as never }))).toEqual({ subject: '', detail: 'Sent detail' });
+  });
+
   it('diffs newly raised and updated notifications against a previous snapshot', () => {
     const previous = new Map<number, string>([
       [1, '2026-11-27T08:00:00Z'],
@@ -234,6 +239,11 @@ describe('notifications helpers', () => {
     expect(granted.instances[0].close).toHaveBeenCalledTimes(1);
     expect(focusSpy).toHaveBeenCalledTimes(1);
     expect(onOpen).toHaveBeenCalledWith('/system/notifications');
+
+    // A blank subject takes the severity, so that the title is never blank.
+    showBrowserNotification({ id: 2, severity: 'critical', subject: '  ', detail: ' ' }, { hostname: 'gw01' });
+    expect(granted.instances[1].title).toBe('critical — gw01');
+    expect(granted.instances[1].options?.body).toBe('critical');
 
     stubNotification({ permission: 'granted', throws: true });
     expect(showBrowserNotification(notificationToast(item()), { onOpen })).toBeNull();

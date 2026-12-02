@@ -94,6 +94,7 @@ const kindSpecificErrorFields = [
   'emailPassword',
   'emailFrom',
   'emailTo',
+  'language',
 ] as const;
 
 const severityOptions: Array<{ value: NotificationSeverity; label: string }> = [
@@ -419,7 +420,7 @@ function NotificationChannelEditor({
                   clearFieldError('minSeverity');
                 }}
               />
-              {draft.kind !== 'webhook' && (
+              {draft.kind !== 'webhook' && !unknownKind && (
                 <LanguageSelect
                   value={draft.language}
                   description={t('notifications.channels.languageDescription')}

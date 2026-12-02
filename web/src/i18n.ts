@@ -44,7 +44,11 @@ if (typeof document !== 'undefined') document.documentElement.lang = locale;
 
 /** languageName is a locale's name in that language, as a language picker lists it: English, Deutsch. */
 export function languageName(tag: string): string {
-  return new Intl.DisplayNames([tag], { type: 'language' }).of(tag) ?? tag;
+  try {
+    return new Intl.DisplayNames([tag], { type: 'language' }).of(tag) ?? tag;
+  } catch {
+    return tag; // not a well-formed tag, such as one a newer engine saved
+  }
 }
 
 /**
@@ -126,16 +130,20 @@ export function addonTexts<T>(value: T, catalogs?: AddonCatalogs): T {
  * than this page may send.
  */
 export function engineText(m: EngineMessage): string {
-  if (!m.key) return m.message;
+  // The engine's JSON is not trusted to match the type: a message that is not one is no text.
+  if (!isMap(m)) return '';
+  const message = typeof m.message === 'string' ? m.message : '';
+  const params = isMap(m.params) ? m.params : undefined;
+  if (!m.key || typeof m.key !== 'string') return message;
   // An add-on's message: its text in each locale it ships, and the script's arguments, filled here.
-  const { texts, args: addonArgs } = m.params ?? {};
+  const { texts, args: addonArgs } = params ?? {};
   if (isStrings(texts) && isStrings(addonArgs)) {
     const text = inLocale(texts);
-    return (text !== undefined && fill(text, addonArgs)) || m.message;
+    return (text !== undefined && fill(text, addonArgs)) || message;
   }
   const key = `engine.${m.key}`;
   const args: Record<string, string | number> = {};
-  for (const [name, value] of Object.entries(m.params ?? {})) {
+  for (const [name, value] of Object.entries(params ?? {})) {
     if (typeof value === 'string' || typeof value === 'number') args[name] = value;
     else if (typeof value === 'boolean') args[name] = String(value);
     else if (isMap(value) && typeof value.key === 'string') {
@@ -144,7 +152,7 @@ export function engineText(m: EngineMessage): string {
     }
   }
   const english = forms(key, args.count, 'en').map((form) => own(catalogs.en, form)).find((v) => v !== undefined);
-  if (english === undefined || [...english.matchAll(placeholder)].some(([, name]) => !Object.hasOwn(args, name))) return m.message;
+  if (english === undefined || [...english.matchAll(placeholder)].some(([, name]) => !Object.hasOwn(args, name))) return message;
   return lookup(key, args);
 }
 

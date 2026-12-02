@@ -5,6 +5,7 @@ import { chooseLocale } from '../i18n';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render, screen, waitFor } from '../test/render';
+import { LanguageSelect } from './LanguageSelect';
 import { LoginScreen } from './LoginScreen';
 import { SessionScreen } from './SessionScreen';
 
@@ -42,6 +43,11 @@ describe('LanguageSelect', () => {
     await waitFor(() => expect(chooseLocale).toHaveBeenCalledWith('de'));
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT');
     expect(JSON.parse(String(put?.[1]?.body))).toEqual({ dashboard: { hidden: ['interfaces'] }, language: 'de' });
+  });
+
+  it('shows a saved language this page does not ship, by its name', () => {
+    render(<LanguageSelect value="fr" onChange={vi.fn()} />);
+    expect(screen.getByLabelText('Language', { selector: 'input' })).toHaveValue('français');
   });
 
   it('keeps the page language when the account language is not saved', async () => {

@@ -41,7 +41,7 @@ function isHovered(element: HTMLElement): boolean {
 }
 
 function toastAnnouncement(toast: ToastMessage): string {
-  return [severityLabel(toast.severity), toast.subject, toast.detail].filter(Boolean).join(': ');
+  return [severityLabel(toast.severity), toast.subject.trim(), toast.detail?.trim()].filter(Boolean).join(': ');
 }
 
 export function NotificationToaster({ notifications, hostname }: NotificationToasterProps) {
@@ -204,14 +204,14 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
                   >
                     {severityLabel(toast.severity)}
                   </Badge>
-                  {toast.subject && (
+                  {toast.subject.trim() && (
                     <>
                       {' '}
                       <Text component="span" size="sm" fw={600} className="notification-toast-subject">{toast.subject}</Text>
                     </>
                   )}
                 </Group>
-                {toast.detail && (
+                {toast.detail?.trim() && (
                   <>
                     {' '}
                     <Text component="span" size="xs" c="dimmed" className="notification-toast-detail">{toast.detail}</Text>
@@ -227,7 +227,7 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
               <CloseButton
                 size="sm"
                 className="notification-toast-close"
-                aria-label={t('notifications.toasts.close', { subject: toast.subject || severityLabel(toast.severity) })}
+                aria-label={t('notifications.toasts.close', { subject: toast.subject.trim() || severityLabel(toast.severity) })}
                 onClick={() => dismissNotificationToast(toast.id)}
               />
             </div>

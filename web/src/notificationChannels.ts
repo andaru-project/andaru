@@ -1,4 +1,4 @@
-import { t } from './i18n';
+import { locale, t } from './i18n';
 import { fieldErrors } from './api';
 import type {
   EmailChannelSecurity,
@@ -159,7 +159,7 @@ export function channelDraftOf(channel?: NotificationChannel): NotificationChann
     description: channel?.description ?? '',
     enabled: channel?.enabled ?? true,
     kind: channel?.kind ?? 'webhook',
-    language: channel?.language || 'en',
+    language: channel ? (channel.language || 'en') : locale,
     minSeverity: channel?.filter?.minSeverity ?? 'info',
     sources: [...(channel?.filter?.sources ?? [])],
     webhookUrl: '',

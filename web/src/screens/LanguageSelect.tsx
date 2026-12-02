@@ -9,11 +9,13 @@ interface LanguageSelectProps {
   value?: string;
   description?: string;
   error?: string;
+  // maw caps the width; without it the selector spans its column like the fields beside it.
+  maw?: number;
   onChange(tag: string): void;
 }
 
 // The shipped locales, each named in its own language so that anyone can find theirs.
-export function LanguageSelect({ disabled, compact, value = locale, description, error, onChange }: LanguageSelectProps) {
+export function LanguageSelect({ disabled, compact, value = locale, description, error, maw, onChange }: LanguageSelectProps) {
   return (
     <Select
       label={compact ? undefined : t('language.label')}
@@ -21,13 +23,14 @@ export function LanguageSelect({ disabled, compact, value = locale, description,
       size={compact ? 'xs' : undefined}
       w={compact ? '11rem' : undefined}
       comboboxProps={compact ? { width: 'max-content', position: 'bottom-end' } : undefined}
-      data={locales.map((tag) => ({ value: tag, label: languageName(tag) }))}
+      // A saved language this page does not ship still shows, by its name, rather than an empty field.
+      data={(locales.includes(value) ? locales : [...locales, value]).map((tag) => ({ value: tag, label: languageName(tag) }))}
       value={value}
       description={description}
       error={error}
       allowDeselect={false}
       disabled={disabled}
-      maw={320}
+      maw={maw}
       // Each name is in its own language, so a screen reader reads it in that language's voice.
       renderOption={({ option }) => <span lang={option.value}>{option.label}</span>}
       onChange={(tag) => { if (tag) onChange(tag); }}

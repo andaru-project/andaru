@@ -49,8 +49,8 @@ export function isSafeAppLink(link: string | undefined): link is string {
 // notificationTexts is a notification's subject, and its detail and lines one per line, in the user's language; each
 // may be empty, and the page shows only what is not.
 export function notificationTexts(item: Notification): { subject: string; detail: string } {
-  const detail = [item.detail, ...(item.lines ?? [])].flatMap((m) => (m ? [engineText(m)] : [])).filter(Boolean);
-  return { subject: item.subject ? engineText(item.subject) : '', detail: detail.join('\n') };
+  const detail = [item.detail, ...(Array.isArray(item.lines) ? item.lines : [])].flatMap((m) => (m ? [engineText(m).trim()] : [])).filter(Boolean);
+  return { subject: item.subject ? engineText(item.subject).trim() : '', detail: detail.join('\n') };
 }
 
 // notificationToast is a notification as a toast or a browser notification shows it.
@@ -248,7 +248,7 @@ export function showBrowserNotification(
     return null;
   }
   const severity = severityLabel(item.severity);
-  const subject = item.subject || severity;
+  const subject = item.subject?.trim() || severity;
   const title = options.hostname ? `${subject} — ${options.hostname}` : subject;
   const fallbackBody = item.source ? `${severity} · ${item.source}` : severity;
   const body = item.detail?.trim() ? item.detail : fallbackBody;

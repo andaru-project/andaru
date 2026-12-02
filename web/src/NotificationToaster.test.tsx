@@ -178,6 +178,13 @@ it('dismisses toasts via close button, auto-dismiss timeout (pausing on hover/fo
   fireEvent.click(screen.getByRole('button', { name: 'Close notification: Manual close test' }));
   expect(screen.queryByRole('region', { name: 'Live notifications' })).not.toBeInTheDocument();
   expect(screen.getByTestId('location')).toHaveTextContent('/');
+
+  // A blank subject names the toast by its severity.
+  act(() => { pushNotificationToast({ id: 'test-2', severity: 'warning', subject: ' \n ', detail: '  ' }); });
+  expect(document.querySelector('.notification-toast-subject')).toBeNull();
+  expect(document.querySelector('.notification-toast-detail')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Close notification: warning' }));
+  expect(screen.queryByRole('region', { name: 'Live notifications' })).not.toBeInTheDocument();
 });
 
 it('caps bursts to 4 visible toasts and stays silent when in-page toasts are disabled', () => {
