@@ -13,7 +13,8 @@ import (
 )
 
 // A LayoutVersion 2 audit database migrates to LayoutVersion, keeping its events and accepting the Slice 7
-// certificate, ACME and VPN actions, the UPnP mappings clear and dynamic DNS's Update now.
+// certificate, ACME and VPN actions, the UPnP mappings clear, dynamic DNS's Update now and the settings repository's
+// actions.
 func TestAuditV2MigratesAndAcceptsLaterActions(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("audit store requires root")
@@ -33,7 +34,7 @@ func TestAuditV2MigratesAndAcceptsLaterActions(t *testing.T) {
 	}
 	v2Events := layoutDDL("events")
 	cut := strings.Index(v2Events, ",'certificate.created'")
-	end := strings.Index(v2Events, "'ddns.update'") + len("'ddns.update'")
+	end := strings.Index(v2Events, "'sync.disabled'") + len("'sync.disabled'")
 	if cut < 0 || end < cut {
 		t.Fatal("events DDL lacks the v3 actions")
 	}
@@ -81,6 +82,9 @@ func TestAuditV2MigratesAndAcceptsLaterActions(t *testing.T) {
 	if _, err := s.Append(ctx, Event{Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "local", Action: ActionDDNSUpdate, Target: "ddn_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", Result: ResultSuccess, Category: CategoryGeneral}); err != nil {
 		t.Fatalf("Append ddns.update after migration: %v", err)
 	}
+	if _, err := s.Append(ctx, Event{Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "local", Action: ActionSyncEnabled, Result: ResultSuccess, Category: CategoryProtected}); err != nil {
+		t.Fatalf("Append sync.enabled after migration: %v", err)
+	}
 	appended, err := s.Append(ctx, Event{
 		Actor:    authz.Actor{Kind: authz.ActorSystem, ID: "root"},
 		Source:   "local",
@@ -92,12 +96,12 @@ func TestAuditV2MigratesAndAcceptsLaterActions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Append certificate.created after migration: %v", err)
 	}
-	if appended.ID != 10 {
-		t.Fatalf("next event id = %d, want 10", appended.ID)
+	if appended.ID != 11 {
+		t.Fatalf("next event id = %d, want 11", appended.ID)
 	}
 	items, err := s.ListEvents(ctx, 0, 10)
-	if err != nil || len(items) != 4 {
-		t.Fatalf("events after migration = %d, %v; want 4", len(items), err)
+	if err != nil || len(items) != 5 {
+		t.Fatalf("events after migration = %d, %v; want 5", len(items), err)
 	}
 }
 
@@ -147,7 +151,7 @@ func TestAuditV4Migrates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stmts := []string{strings.Replace(layoutDDL("events"), ",'ddns.update'", "", 1)}
+	stmts := []string{strings.Replace(layoutDDL("events"), ",'ddns.update','sync.settings_changed','sync.identity_generated','sync.enabled','sync.disabled'", "", 1)}
 	for _, obj := range layoutObjects[1:] {
 		stmts = append(stmts, obj.ddl)
 	}
@@ -168,5 +172,8 @@ func TestAuditV4Migrates(t *testing.T) {
 	}
 	if _, err := s.Append(ctx, Event{Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "local", Action: ActionDDNSUpdate, Target: "ddn_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", Result: ResultSuccess, Category: CategoryGeneral}); err != nil {
 		t.Fatalf("Append ddns.update after migration: %v", err)
+	}
+	if _, err := s.Append(ctx, Event{Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "local", Action: ActionSyncEnabled, Result: ResultSuccess, Category: CategoryProtected}); err != nil {
+		t.Fatalf("Append sync.enabled after migration: %v", err)
 	}
 }
