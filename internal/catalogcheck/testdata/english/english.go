@@ -91,3 +91,11 @@ func unrelated() {
 	var n note
 	n.Error = fmt.Sprint("broken")
 }
+
+func converted(n int) {
+	text := label(fmt.Sprint(n, " done"))
+	_ = Result{Summary: string(text)} // want Summary
+}
+
+// label is a named string type: a conversion to it keeps its text English.
+type label string

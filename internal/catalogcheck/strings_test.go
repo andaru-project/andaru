@@ -47,8 +47,9 @@ const module = "github.com/andaru-project/andaru/"
 // without a key beside it.
 //
 // shortcut: the Linux build only (the engine's *_other.go files are not read); English is followed through one call's
-// arguments, not through a function's results, deeper calls, closures' parameters or multi-value assignments; follow
-// those if English ever slips past.
+// arguments, not through a function's results, deeper calls, closures' parameters, variadic arguments past the first,
+// range variables, index expressions, multi-value assignments, wrappers outside package strings (strconv,
+// strings.Builder), or the text fields of local and anonymous struct types; follow those if English ever slips past.
 func TestTextFieldsAreNotEnglish(t *testing.T) {
 	fset, pkgs, info := loadPackages(t, "./internal/...", "./cmd/...")
 	seen := map[string]bool{}
@@ -100,6 +101,7 @@ func TestEnglishFixture(t *testing.T) {
 			}
 		}
 	}
+	sort.Strings(got)
 	sort.Strings(want)
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("refused\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -115,6 +117,8 @@ type pkg struct {
 func loadPackages(t *testing.T, patterns ...string) (*token.FileSet, []pkg, *types.Info) {
 	cmd := exec.Command("go", append([]string{"list", "-export", "-deps", "-json=ImportPath,Dir,GoFiles,Export,DepOnly"}, patterns...)...)
 	cmd.Dir = "../.."
+	// The engine's build, whatever the host: it runs on Linux, and a host's tags or platform would read other files.
+	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0", "GOFLAGS=")
 	cmd.Stderr = os.Stderr
 	out, err := cmd.Output()
 	if err != nil {
@@ -409,15 +413,17 @@ func english(info *types.Info, defs map[*types.Var][]ast.Expr, params map[*types
 		if params[v] {
 			return false, []*types.Var{v}
 		}
-		if v.Parent() == v.Pkg().Scope() {
-			return false, nil // a package variable: not one function's text
-		}
 		return either(defs[v]...)
 	case *ast.BinaryExpr:
 		if x.Op == token.ADD {
 			return either(x.X, x.Y)
 		}
 	case *ast.CompositeLit:
+		switch info.TypeOf(x).Underlying().(type) {
+		case *types.Slice, *types.Array: // a list of texts, as strings.Join reads; a struct's fields are its own
+		default:
+			return false, nil
+		}
 		var es []ast.Expr
 		for _, e := range x.Elts {
 			if kv, ok := e.(*ast.KeyValueExpr); ok {
