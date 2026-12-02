@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"syscall"
 	"time"
 
 	_ "github.com/ncruces/go-sqlite3/driver"
@@ -199,6 +200,10 @@ func databaseURI(path, mode string, secret bool) string {
 	return (&url.URL{Scheme: "file", Path: path, RawQuery: q.Encode()}).String()
 }
 func openDatabase(ctx context.Context, path, mode string, secret bool) (*sql.DB, error) {
+	// The driver creates -wal and -shm with the umask's mode, not the database's, and the store refuses any but 0600.
+	// Restoring it races another open only where the umask is not already 0077, as the units set it; that open fails
+	// closed.
+	defer syscall.Umask(syscall.Umask(0o077))
 	db, e := sql.Open("sqlite3", databaseURI(path, mode, secret))
 	if e != nil {
 		return nil, e

@@ -167,7 +167,7 @@ func databaseURI(path string, readOnly bool) string {
 	if readOnly {
 		mode = "ro"
 		// Without a busy_timeout the driver waits a minute.
-		pragmas = pragmas[:1]
+		pragmas = []string{"busy_timeout(2000)"}
 	}
 	query := url.Values{"mode": {mode}, "_txlock": {"deferred"}}
 	for _, pragma := range pragmas {
