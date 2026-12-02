@@ -358,3 +358,34 @@ func TestJobsNameSecretsNotValues(t *testing.T) {
 		t.Fatalf("secrets file %v %v", info, err)
 	}
 }
+
+// A secrets file that cannot be written holds up no job: andaru-outbound retries one whose secrets it lacks.
+func TestJobsPublishWhenTheSecretsFileFails(t *testing.T) {
+	events, err := bus.Open(bus.Options{Path: filepath.Join(t.TempDir(), "bus.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer events.Close()
+	file := &secretsFile{path: filepath.Join(t.TempDir(), "missing", "secrets.json"), read: func(context.Context) (map[string]string, error) {
+		return map[string]string{}, nil
+	}}
+	payloads := make(chan []byte, 4)
+	if _, err := events.Subscribe(delivery.Filter, func(_ string, payload []byte) { payloads <- payload }); err != nil {
+		t.Fatal(err)
+	}
+	list := func(context.Context) ([]config.NotificationChannel, error) {
+		return []config.NotificationChannel{opsChannel}, nil
+	}
+	r := notify.Raise{Key: "k", Severity: notify.Critical, Subject: plainMsg("s")}
+	payload, _ := bus.NewEvent(notify.RaisedType, "engine", r)
+	var e bus.Event
+	if err := json.Unmarshal(payload, &e); err != nil {
+		t.Fatal(err)
+	}
+	if err := deliverNotifications(events, list, file, "", slog.New(slog.DiscardHandler))(e, r, payload); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-payloads; !strings.Contains(string(got), `"secrets":{`) {
+		t.Fatalf("job %s", got)
+	}
+}

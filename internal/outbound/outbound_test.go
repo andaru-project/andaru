@@ -10,6 +10,7 @@ import (
 	"net/mail"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -334,6 +335,38 @@ func TestDeliveryReadsSecretsWhenItSends(t *testing.T) {
 	h.wait(t, 1)
 	if h.headers[0] != "Bearer t" {
 		t.Fatalf("headers %q", h.headers)
+	}
+}
+
+// Each kind's credentials are filled from the secret its path names.
+func TestResolveFillsEachKind(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "secrets.json")
+	if err := os.WriteFile(file, []byte(`{"A":"a","B":"b"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := &Service{SecretsFile: file}
+	for _, c := range []struct {
+		job  delivery.Job
+		want delivery.Job
+	}{
+		{delivery.Job{Webhook: &delivery.WebhookTarget{}, Secrets: map[string]string{"/webhook/url": "A", "/webhook/authorization": "B"}},
+			delivery.Job{Webhook: &delivery.WebhookTarget{URL: "a", Headers: map[string]string{"Authorization": "b"}}}},
+		{delivery.Job{Ntfy: &delivery.NtfyTarget{Topic: "t"}, Secrets: map[string]string{"/ntfy/token": "A"}},
+			delivery.Job{Ntfy: &delivery.NtfyTarget{Topic: "t", Token: "a"}}},
+		{delivery.Job{Pushover: &delivery.PushoverTarget{}, Secrets: map[string]string{"/pushover/token": "A", "/pushover/user": "B"}},
+			delivery.Job{Pushover: &delivery.PushoverTarget{Token: "a", User: "b"}}},
+		{delivery.Job{Telegram: &delivery.TelegramTarget{ChatID: "1"}, Secrets: map[string]string{"/telegram/token": "A"}},
+			delivery.Job{Telegram: &delivery.TelegramTarget{ChatID: "1", Token: "a"}}},
+		{delivery.Job{Email: &delivery.EmailTarget{Host: "h"}, Secrets: map[string]string{"/email/password": "B"}},
+			delivery.Job{Email: &delivery.EmailTarget{Host: "h", Password: "b"}}},
+	} {
+		got, err := s.resolve(c.job)
+		if c.want.Secrets = c.job.Secrets; err != nil || !reflect.DeepEqual(got, c.want) {
+			t.Errorf("resolve %+v: %+v %v", c.job.Secrets, got, err)
+		}
+	}
+	if _, err := s.resolve(delivery.Job{Ntfy: &delivery.NtfyTarget{}, Secrets: map[string]string{"/ntfy/token": "C"}}); err == nil {
+		t.Error("resolved a secret the file lacks")
 	}
 }
 

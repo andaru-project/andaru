@@ -153,7 +153,12 @@ func (h notificationsAPI) test(w http.ResponseWriter, r *http.Request, path stri
 		h.unavailable(w, r)
 		return
 	}
-	list, err := h.channels(r.Context())
+	// The file is written before the channels are read: a save between the two rewrites it with what they name.
+	err := h.secrets.write(r.Context())
+	var list []config.NotificationChannel
+	if err == nil {
+		list, err = h.channels(r.Context())
+	}
 	if err != nil {
 		slog.ErrorContext(r.Context(), "read notification channels", "error", err)
 		h.unavailable(w, r)
@@ -177,9 +182,6 @@ func (h notificationsAPI) test(w http.ResponseWriter, r *http.Request, path stri
 		err = json.Unmarshal(payload, &e)
 	}
 	job := "test:" + e.ID + ":" + c.ID
-	if err == nil {
-		err = h.secrets.write(r.Context())
-	}
 	if err == nil {
 		err = publishJob(h.events, c, h.origin, job, e.Source, e.Time, raise, payload)
 	}
