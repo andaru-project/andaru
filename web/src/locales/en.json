@@ -259,6 +259,7 @@
   "addons.install.events.publish": "Sends {title}",
   "addons.install.events.subscribe": "Receives {title}",
   "addons.install.interfaces": "Network interfaces it attaches to",
+  "addons.install.keptLeftOut": "Some kept settings no longer fit, such as a zone deleted since they were kept, and were left out. Configure them again.",
   "addons.install.needsManager": "Someone who manages add-ons must download it first.",
   "addons.install.port": "{name}: {protocol} {port}",
   "addons.install.port.range": "{name}: {protocol} {port}–{lastPort}",

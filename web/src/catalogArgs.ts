@@ -260,6 +260,7 @@ export interface CatalogArgs {
   "addons.install.events.publish": { title: string | number };
   "addons.install.events.subscribe": { title: string | number };
   "addons.install.interfaces": Record<never, never>;
+  "addons.install.keptLeftOut": Record<never, never>;
   "addons.install.needsManager": Record<never, never>;
   "addons.install.port": { name: string | number; port: string | number; protocol: string | number };
   "addons.install.port.range": { lastPort: string | number; name: string | number; port: string | number; protocol: string | number };

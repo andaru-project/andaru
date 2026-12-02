@@ -1,4 +1,6 @@
 import { expect, it } from 'vitest';
+import { ApiError, type ApiClient } from './api';
+import type { AddonDetailResponse } from './types';
 import {
   buildSettingsPayload,
   versionLabel,
@@ -7,6 +9,7 @@ import {
   followRenamedRows,
   isNewErrors,
   initialPropertyDraft,
+  installAddon,
   newRowDraft,
   propertyVisible,
   referenceOptions,
@@ -200,4 +203,33 @@ it('leaves references alone when the old key stays on another row, the new key i
 it('names the software in an add-on version only when the add-on has another name', () => {
   expect(versionLabel('HAProxy', { name: 'HAProxy', version: '3.2.28' }, '0.1.1')).toBe('3.2.28 (manifest 0.1.1)');
   expect(versionLabel('Sample Add-on', { name: 'SampleApp', version: '2.0.0' }, '1.0.0')).toBe('SampleApp 2.0.0 (manifest 1.0.0)');
+});
+
+it('reinstalls kept settings without a refused row field, or a list one of whose values is refused', async () => {
+  const properties = [
+    { name: 'peers', type: 'object-list' as const, title: 'Peers', key: 'name', items: [
+      { name: 'name', type: 'string' as const, title: 'Name' },
+      { name: 'zone', type: 'zone-reference' as const, title: 'Zone' },
+    ] },
+    { name: 'routes', type: 'string-list' as const, title: 'Routes' },
+    { name: 'host', type: 'string' as const, title: 'Host' },
+  ];
+  const kept = { peers: [{ name: 'a', zone: 'z1' }], routes: ['x', 'y'], host: 'h' };
+  const puts: Array<Record<string, unknown> | undefined> = [];
+  const api = {
+    addonConfig: async () => ({ value: { id: 'org.example.a', enabled: false, installed: false, settings: kept }, version: '3' }),
+    replaceAddonConfig: async (_id: string, entry: { settings?: Record<string, unknown> }) => {
+      puts.push(entry.settings);
+      if (puts.length === 1) {
+        throw new ApiError(422, 'VALIDATION_FAILED', 'Invalid.', [
+          { path: '/settings/peers/0/zone', message: 'unknown zone' },
+          { path: '/settings/routes/1', message: 'bad route' },
+        ]);
+      }
+      return { value: entry, version: '4' };
+    },
+  } as unknown as ApiClient;
+  const addon = { id: 'org.example.a', slug: 'a', settingsKept: true, staged: { present: true, staging: false }, manifest: { properties } } as unknown as AddonDetailResponse;
+  expect(await installAddon(api, addon, false)).toBe(true);
+  expect(puts[1]).toEqual({ peers: [{ name: 'a' }], host: 'h' });
 });

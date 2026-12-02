@@ -19,7 +19,7 @@ import {
   UnstyledButton,
 } from '@mantine/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { AddonMarkdown } from '../addonMarkdown';
 import {
   buildSettingsPayload,
@@ -158,7 +158,9 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
-  const [saveNotice, setSaveNotice] = useState('');
+  const location = useLocation();
+  // An install from the add-ons list that left out kept settings says so here, where they are configured again.
+  const [saveNotice, setSaveNotice] = useState(() => ((location.state as { keptLeftOut?: boolean } | null)?.keptLeftOut ? t('addons.install.keptLeftOut') : ''));
   const [propErrors, setPropErrors] = useState<Map<string, string>>(() => new Map());
 
   const [lifecycleBusy, setLifecycleBusy] = useState<string | null>(null);
@@ -173,8 +175,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   // The update digest the confirmation is for, or null while no confirmation is open.
   const [confirmSystemAccess, setConfirmSystemAccess] = useState<string | null>(null);
   // Install update on an update not downloaded yet downloads it, then installs it: the update being downloaded, and
-  // the error of an earlier download (as JSON: a poll reads it anew), which the page shows until it reads the new
-  // download's state.
+  // the error of an earlier download (as JSON: a poll reads it anew), which the page shows until the new download has
+  // started.
   const [installAfterDownload, setInstallAfterDownload] = useState<{ digest: string; earlierError?: string } | null>(null);
   // Another update, leaving the review, or a failed download stops it.
   if (installAfterDownload && !(reviewing && update?.manifestDigest === installAfterDownload.digest
@@ -304,7 +306,11 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     setSaveError('');
     setInstallAfterDownload({ digest, earlierError: staged.error && JSON.stringify(staged.error) });
     try {
-      if (!staged.staging) await api.stageAddon(slug, digest);
+      if (!staged.staging) {
+        await api.stageAddon(slug, digest);
+        // This download has started: an error from now on is its own, even one that reads as the earlier one did.
+        setInstallAfterDownload({ digest });
+      }
       await resource.reload();
     } catch (err) {
       setInstallAfterDownload(null);
@@ -318,11 +324,12 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     setSaveError('');
     setSaveNotice('');
     try {
-      await installAddon(api, detail, canManage);
+      const keptLeftOut = await installAddon(api, detail, canManage);
       setInstallOpen(false);
       initializedKey.current = '';
       onSaved();
       await resource.reload();
+      if (keptLeftOut) setSaveNotice(t('addons.install.keptLeftOut'));
     } catch (err) {
       setInstallOpen(false);
       reportError(err, onSessionLost, setSaveError);

@@ -128,9 +128,9 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
     if (!installTarget) return;
     setInstalling(true);
     try {
-      await installAddon(api, installTarget, canManage);
+      const keptLeftOut = await installAddon(api, installTarget, canManage);
       onSaved();
-      void navigate(`/system/addons/${encodeURIComponent(installTarget.slug)}`);
+      void navigate(`/system/addons/${encodeURIComponent(installTarget.slug)}`, { state: { keptLeftOut } });
     } catch (err) {
       setInstallTarget(null);
       reportError(err, onSessionLost, setActionError);

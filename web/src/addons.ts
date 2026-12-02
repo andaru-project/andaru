@@ -454,8 +454,8 @@ export function buildSettingsPayload(
 
 // installAddon installs an add-on disabled: it is downloaded first when it is not yet (and the user may download it),
 // and an add-on uninstalled with its settings kept starts from what of them its manifest still declares. Nothing is
-// applied: the saved entry is a change.
-export async function installAddon(api: ApiClient, addon: AddonDetailResponse, canManage: boolean): Promise<void> {
+// applied: the saved entry is a change. It says whether kept settings that no longer fit were left out.
+export async function installAddon(api: ApiClient, addon: AddonDetailResponse, canManage: boolean): Promise<boolean> {
   if (!addon.staged.present && !addon.staged.staging && canManage) {
     try {
       await api.stageAddon(addon.slug);
@@ -466,11 +466,11 @@ export async function installAddon(api: ApiClient, addon: AddonDetailResponse, c
   }
   if (!addon.settingsKept) {
     await api.createAddonConfig({ id: addon.id, enabled: false });
-    return;
+    return false;
   }
   const saved = await api.addonConfig(addon.id);
   // Someone installed it meanwhile: it is installed.
-  if (saved.value.installed !== false) return;
+  if (saved.value.installed !== false) return false;
   const { manifest } = addon;
   const entry: AddonSavedEntry = { id: addon.id, enabled: false };
   // Kept secrets are read as views; they are written back as references to the stored ones.
@@ -490,5 +490,36 @@ export async function installAddon(api: ApiClient, addon: AddonDetailResponse, c
   }
   const ports = (saved.value.ports ?? []).filter((port) => manifest.ports?.userDefined || manifest.ports?.fixed?.some((spec) => spec.name === port.name));
   if (ports.length > 0) entry.ports = ports;
-  await api.replaceAddonConfig(addon.id, entry, saved.version);
+  try {
+    await api.replaceAddonConfig(addon.id, entry, saved.version);
+    return false;
+  } catch (err) {
+    if (!(err instanceof ApiError && err.code === 'VALIDATION_FAILED' && err.details.some((d) => d.path))) throw err;
+    // Kept settings that no longer fit, such as a zone deleted meanwhile, are left out: the form cannot show them
+    // before the add-on is installed, and the user configures them again once it is.
+    for (const detail of err.details) leaveOut(entry, detail.path ?? '');
+    await api.replaceAddonConfig(addon.id, entry, saved.version);
+    return true;
+  }
+}
+
+// leaveOut removes what a JSON Pointer from a refused save names: a setting, a field of a list's row, or a whole list
+// one of whose items is refused; anything else under the entry, such as an interface, takes its whole collection.
+function leaveOut(entry: AddonSavedEntry, path: string) {
+  const [top, ...rest] = path.split('/').slice(1);
+  if (top !== 'settings' || rest.length === 0) {
+    if (top && top !== 'id' && top !== 'enabled') delete (entry as unknown as Record<string, unknown>)[top];
+    return;
+  }
+  let owner = entry.settings;
+  let key = rest[0];
+  for (let i = 1; i < rest.length; i += 2) {
+    const value = owner?.[key];
+    const row: unknown = Array.isArray(value) ? value[Number(rest[i])] : undefined;
+    // A whole row, an item of a list of values, or part of a value: what holds it goes.
+    if (i + 1 >= rest.length || !row || typeof row !== 'object' || Array.isArray(row)) break;
+    owner = row as Record<string, unknown>;
+    key = rest[i + 1];
+  }
+  if (owner) delete owner[key];
 }

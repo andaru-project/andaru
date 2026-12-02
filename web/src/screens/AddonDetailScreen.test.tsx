@@ -484,7 +484,7 @@ it('shows the catalog icon and release notes, retrying after a failed fetch and 
   expect(changelogCalls).toBe(2);
 });
 
-it('keeps the installed version until an update is reviewed, then downloads and installs it in one action, again after a failed download', async () => {
+it('keeps the installed version until an update is reviewed, then downloads and installs it in one action, again after failed downloads', async () => {
   const user = userEvent.setup();
   const newerDigest = 'ghcr.io/example/sample@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
   const detail = makeDetail();
@@ -508,16 +508,15 @@ it('keeps the installed version until an update is reviewed, then downloads and 
     },
   };
   const calls: string[] = [];
-  // The download runs while the page reads the add-on once more: it ends at the read after. The first one fails.
+  // The download runs while the page reads the add-on once more: it ends at the read after. The first two fail alike.
   let readsLeft = -1;
-  let failed = false;
+  let failures = 2;
   fetchRoutes({
     '/api/v1/addons/sample': () => {
       if (readsLeft > 0 && --readsLeft === 0) {
-        detail.update!.staged = failed
+        detail.update!.staged = failures-- <= 0
           ? { present: true, staging: false, digest: newerDigest }
           : { present: false, staging: false, digest: newerDigest, error: { message: 'pull failed', key: 'api.addons.stageFailed' } };
-        failed = true;
       }
       return jsonResponse(200, detail);
     },
@@ -574,9 +573,15 @@ it('keeps the installed version until an update is reviewed, then downloads and 
   expect(screen.getAllByRole('button', { name: 'Install update' })[0]).toBeEnabled();
   expect(calls).toEqual(['stage update']);
 
+  // A retry that fails with the same error gives Install update back too.
   await user.click(screen.getAllByRole('button', { name: 'Install update' })[0]);
   expect(await screen.findAllByRole('button', { name: 'Downloading update…' })).toHaveLength(2);
-  await vi.waitFor(() => { poll(); expect(calls).toEqual(['stage update', 'stage update', 'save update {"uiHost":"sample.lan","region":"eu"}']); });
+  await vi.waitFor(() => { poll(); expect(screen.getAllByRole('button', { name: 'Install update' })[0]).toBeEnabled(); });
+  expect(calls).toEqual(['stage update', 'stage update']);
+
+  await user.click(screen.getAllByRole('button', { name: 'Install update' })[0]);
+  expect(await screen.findAllByRole('button', { name: 'Downloading update…' })).toHaveLength(2);
+  await vi.waitFor(() => { poll(); expect(calls).toEqual(['stage update', 'stage update', 'stage update', 'save update {"uiHost":"sample.lan","region":"eu"}']); });
 
   // Installing the update is saving it and applying it: the page moves on to Changes.
   expect(await screen.findByText('Changes page')).toBeInTheDocument();
@@ -762,6 +767,37 @@ it('installs an add-on again from its kept settings before showing them, disable
   expect(puts[0].body).not.toHaveProperty('installed');
   expect(puts[0].body.interfaces).toEqual([{ name: 'sample0', zone: 'zone-vpn' }]);
   expect(puts[0].body.busGrants).toEqual({ publish: { 'notification/addon.sample': 'granted' } });
+});
+
+it('leaves out kept settings that no longer fit, such as a deleted zone, and says so', async () => {
+  const kept = { ...makeDetail().saved!, enabled: false, installed: false };
+  let installed = false;
+  const puts: Array<Record<string, unknown>> = [];
+  fetchRoutes({
+    '/api/v1/addons/sample': () => jsonResponse(200, installed
+      ? makeDetail({ saved: { ...kept, installed: undefined } })
+      : makeDetail({ installed: false, settingsKept: true, saved: kept })),
+    '/api/v1/config/zones': zonesFixture,
+    '/api/v1/config/addons/org.andaru.sample': () => jsonResponse(200, { value: installed ? { ...kept, installed: undefined } : kept, version: '9' }),
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+    'PUT /api/v1/config/addons/org.andaru.sample': (init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      puts.push(body);
+      if ((body.settings as Record<string, unknown>).lanZone !== undefined) {
+        return jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Invalid.', details: [{ path: '/settings/lanZone', message: 'unknown zone' }] } });
+      }
+      installed = true;
+      return jsonResponse(200, { value: body, version: '10' });
+    },
+  });
+  renderDetail();
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Install' }));
+  await userEvent.click(within(await screen.findByRole('dialog', { name: 'Install Sample Add-on' })).getByRole('button', { name: 'Install' }));
+  expect(await screen.findByText(/Some kept settings no longer fit/)).toBeInTheDocument();
+  expect(puts).toHaveLength(2);
+  expect(puts[1].settings).not.toHaveProperty('lanZone');
+  expect(puts[1].settings).toMatchObject({ uiHost: 'sample.lan', routes: ['10.10.0.0/24'] });
 });
 
 it('takes the installed state from the saved entry when it changed while the page loaded', async () => {
