@@ -10,10 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -39,6 +41,9 @@ const (
 	notifyChannelSubject msg.Key = "outbound.channel.subject"
 	notifyChannelDetail  msg.Key = "outbound.channel.detail"
 	sentBy               msg.Key = "outbound.sentBy"
+	secretsUnreadable    msg.Key = "outbound.secrets.unreadable"
+	secretsElsewhere     msg.Key = "outbound.secrets.otherDestination"
+	secretsMissing       msg.Key = "outbound.secrets.missing"
 )
 
 // failuresToRaise is how many jobs in a row a channel gives up before it raises a notification of its own.
@@ -467,6 +472,15 @@ func (s *Service) giveUp(ctx context.Context, c *bus.Client, job delivery.Job, a
 	s.channelNotice(ctx, c, job)
 }
 
+// detail is err as a notification's {detail}: its message, which the web UI renders in the user's language, or else
+// its text.
+func detail(err error) any {
+	if m, ok := errors.AsType[*msg.Error](err); ok {
+		return m
+	}
+	return err.Error()
+}
+
 // channelNotice makes the channel's notification match its failures: raised from the third job given up in a row
 // until a job is sent. Like queueNotice it holds noticeMu across the publish and reads the count there, so a success
 // and a failure cannot publish out of order; and it starts unknown, so the first call after a start clears a
@@ -488,7 +502,7 @@ func (s *Service) channelNotice(ctx context.Context, c *bus.Client, job delivery
 	if want {
 		r = notify.Raise{Key: r.Key, Severity: notify.Warning, Link: "/system/notifications",
 			Subject: notify.Clip(msg.New(notifyChannelSubject).With(map[string]any{"channel": cmp.Or(job.Name, job.Channel)})),
-			Detail:  notify.Clip(msg.New(notifyChannelDetail).With(map[string]any{"count": n, "detail": err.Error()}))}
+			Detail:  notify.Clip(msg.New(notifyChannelDetail).With(map[string]any{"count": n, "detail": detail(err)}))}
 	}
 	if s.raise(ctx, c, r) {
 		s.channelRaised[job.Channel] = want
@@ -551,18 +565,18 @@ func (s *Service) resolve(job delivery.Job) (delivery.Job, error) {
 		err = json.Unmarshal(raw, &file)
 	}
 	if err != nil {
-		return job, fmt.Errorf("read the notification secrets: %w", err)
+		return job, msg.Wrap(secretsUnreadable, err)
 	}
 	// A value is sent only to the destination it was saved with: a job from before the channel changed waits, and
 	// is given up, rather than send the new value where the channel no longer sends.
 	saved, ok := file[job.Channel]
 	if !ok || saved.Destination != job.Destination() {
-		return job, errors.New("the notification secrets are not those of the job's destination")
+		return job, msg.New(secretsElsewhere)
 	}
 	values := saved.Values
-	for path, name := range job.Secrets {
-		if _, ok := values[name]; !ok {
-			return job, fmt.Errorf("the secret of %s is not in the notification secrets", path)
+	for _, path := range slices.Sorted(maps.Keys(job.Secrets)) {
+		if _, ok := values[job.Secrets[path]]; !ok {
+			return job, msg.New(secretsMissing).With(map[string]any{"place": path})
 		}
 	}
 	value := func(path string) string { return values[job.Secrets[path]] }
