@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -63,6 +64,8 @@ type Service struct {
 	ACME *acme.Issuer
 	// DDNS is how dynamic DNS jobs reach the providers; nil is ddnsClient's.
 	DDNS *ddns.Net
+	// SecretsFile is where a delivery job's secrets are read, by name; empty is delivery.SecretsFile.
+	SecretsFile string
 
 	feeds        feeds
 	sent         *sent
@@ -409,6 +412,10 @@ func (s *Service) queueNotice(ctx context.Context, c *bus.Client) {
 }
 
 func (s *Service) send(ctx context.Context, job delivery.Job) error {
+	job, err := s.resolve(job)
+	if err != nil {
+		return err
+	}
 	switch job.Kind {
 	case delivery.Webhook:
 		return sendWebhook(ctx, s.HTTP, job)
@@ -527,4 +534,50 @@ func sleep(ctx context.Context, d time.Duration) bool {
 	case <-ctx.Done():
 		return false
 	}
+}
+
+// resolve fills a copy of job's targets with the values of the secrets it names, read from the secrets file at each
+// attempt: the job, and the retry queue's copy of it, hold names only. A name the file lacks is retried, as the
+// engine may not have rewritten the file yet; a job whose channel is gone is given up as any failing job is.
+func (s *Service) resolve(job delivery.Job) (delivery.Job, error) {
+	if len(job.Secrets) == 0 {
+		return job, nil
+	}
+	raw, err := os.ReadFile(cmp.Or(s.SecretsFile, delivery.SecretsFile))
+	var values map[string]string
+	if err == nil {
+		err = json.Unmarshal(raw, &values)
+	}
+	if err != nil {
+		return job, fmt.Errorf("read the notification secrets: %w", err)
+	}
+	for path, name := range job.Secrets {
+		if _, ok := values[name]; !ok {
+			return job, fmt.Errorf("the secret of %s is not in the notification secrets", path)
+		}
+	}
+	value := func(path string) string { return values[job.Secrets[path]] }
+	switch {
+	case job.Webhook != nil:
+		t := delivery.WebhookTarget{URL: value("/webhook/url")}
+		if a := value("/webhook/authorization"); a != "" {
+			t.Headers = map[string]string{"Authorization": a}
+		}
+		job.Webhook = &t
+	case job.Ntfy != nil:
+		t := *job.Ntfy
+		t.Token = value("/ntfy/token")
+		job.Ntfy = &t
+	case job.Pushover != nil:
+		job.Pushover = &delivery.PushoverTarget{Token: value("/pushover/token"), User: value("/pushover/user")}
+	case job.Telegram != nil:
+		t := *job.Telegram
+		t.Token = value("/telegram/token")
+		job.Telegram = &t
+	case job.Email != nil:
+		t := *job.Email
+		t.Password = value("/email/password")
+		job.Email = &t
+	}
+	return job, nil
 }

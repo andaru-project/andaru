@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"testing"
@@ -27,6 +28,9 @@ func TestBackupExportScopes(t *testing.T) {
 	made, err := s.Save(ctx, systemRootActor, create)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if values, err := s.NotificationSecrets(ctx); err != nil || len(values) != 0 {
+		t.Fatalf("secrets no channel references reach andaru-outbound: %v %v", values, err)
 	}
 	remove, err := ObjectChange("delete", "links", made.Created["object"], &made.SavedVersion, nil)
 	if err != nil {
@@ -156,10 +160,10 @@ func TestNotificationChannelsPersistAndBackUp(t *testing.T) {
 		ops, second = second, ops
 	}
 	if ops.Name != "ops" || !ops.Enabled || ops.Kind != "webhook" || ops.Language != "en" || ops.MinSeverity != "warning" || !slices.Equal(ops.Sources, []string{"apply", "upgrade"}) ||
-		ops.URL != "https://hooks.example/CHANNEL_SECRET_TOKEN" || ops.Authorization != "Bearer CHANNEL_SECRET_AUTH" || ops.Unresolved || ops.ID == "" {
+		!maps.Equal(ops.Secrets, map[string]string{"/webhook/url": "OPS_URL", "/webhook/authorization": "OPS_AUTH"}) || ops.Unresolved || ops.ID == "" {
 		t.Fatalf("ops %+v", ops)
 	}
-	if second.Name != "off" || second.Enabled || second.MinSeverity != "info" || second.URL != ops.URL || second.Authorization != "" || second.Unresolved {
+	if second.Name != "off" || second.Enabled || second.MinSeverity != "info" || !maps.Equal(second.Secrets, map[string]string{"/webhook/url": "OPS_URL"}) || second.Unresolved {
 		t.Fatalf("off %+v", second)
 	}
 
@@ -187,14 +191,20 @@ func TestNotificationChannelsPersistAndBackUp(t *testing.T) {
 		byName[c.Name] = c
 	}
 	for name, want := range map[string]NotificationChannel{
-		"n": {Name: "n", Enabled: true, Kind: "ntfy", Language: "en", MinSeverity: "info", Server: "https://ntfy.example", Topic: "alerts", Token: "tk"},
-		"p": {Name: "p", Enabled: true, Kind: "pushover", Language: "en", MinSeverity: "info", Token: "app", User: "usr"},
-		"t": {Name: "t", Enabled: true, Kind: "telegram", Language: "en", MinSeverity: "info", Token: "1:bot", ChatID: "-100"},
+		"n": {Name: "n", Enabled: true, Kind: "ntfy", Language: "en", MinSeverity: "info", Server: "https://ntfy.example", Topic: "alerts", Secrets: map[string]string{"/ntfy/token": "N_TOKEN"}},
+		"p": {Name: "p", Enabled: true, Kind: "pushover", Language: "en", MinSeverity: "info", Secrets: map[string]string{"/pushover/token": "P_APP", "/pushover/user": "P_USER"}},
+		"t": {Name: "t", Enabled: true, Kind: "telegram", Language: "en", MinSeverity: "info", Secrets: map[string]string{"/telegram/token": "T_BOT"}, ChatID: "-100"},
 		"e": {Name: "e", Enabled: true, Kind: "email", Language: "en", MinSeverity: "info", Host: "smtp.example", Port: 465, Security: "tls",
-			Username: "u", Password: "pw", From: "a@example.com", To: []string{"ops@example.com"}},
+			Username: "u", Secrets: map[string]string{"/email/password": "E_PASS"}, From: "a@example.com", To: []string{"ops@example.com"}},
 	} {
 		if !reflect.DeepEqual(byName[name], want) {
 			t.Errorf("%s: %+v", name, byName[name])
 		}
+	}
+	// andaru-outbound is given the values of the secrets channels reference, and no other secret.
+	if values, err := s.NotificationSecrets(ctx); err != nil || !maps.Equal(values, map[string]string{
+		"OPS_URL": "https://hooks.example/CHANNEL_SECRET_TOKEN", "OPS_AUTH": "Bearer CHANNEL_SECRET_AUTH",
+		"N_TOKEN": "tk", "P_APP": "app", "P_USER": "usr", "T_BOT": "1:bot", "E_PASS": "pw"}) {
+		t.Fatalf("notification secrets %v %v", values, err)
 	}
 }
