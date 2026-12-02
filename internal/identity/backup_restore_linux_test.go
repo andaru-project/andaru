@@ -162,3 +162,34 @@ func TestRestoredTokenScopeRemainsBounded(t *testing.T) {
 		t.Fatal("test capability missing")
 	}
 }
+
+// TestRestoresTokenWithoutExpiry: a token that never expires, was never revoked and was never used has no such
+// times; its backup must still restore.
+func TestRestoresTokenWithoutExpiry(t *testing.T) {
+	ctx := context.Background()
+	source, _ := openTestStore(t)
+	admin, _, err := source.BootstrapAdmin(ctx, "sourceadmin", "Source administrator", []byte("source-admin-password-2026"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := []authz.Capability{authz.ConfigurationRead}
+	if _, err = source.IssueToken(ctx, authz.Actor{Kind: authz.ActorSystem, ID: "root"}, read, read, TokenIssue{AccountID: admin.ID, Name: "ci", Scope: read}); err != nil {
+		t.Fatal(err)
+	}
+	documents, err := source.ExportBackup(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	destination, _ := openTestStore(t)
+	_, revision, err := destination.BootstrapAdmin(ctx, "destinationadmin", "Destination administrator", []byte("destination-admin-password-2026"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := destination.PrepareRestore(ctx, revision, RestoreDocuments{Users: documents.Users, UserCredentials: documents.UserCredentials}, nil)
+	if err != nil {
+		t.Fatalf("restore of a token without expiry: %v", err)
+	}
+	if err = prepared.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
