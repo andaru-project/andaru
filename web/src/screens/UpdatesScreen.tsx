@@ -1,4 +1,4 @@
-import { AccordionChevron, Alert, Badge, Button, Collapse, Group, Modal, Paper, Progress, Stack, Table, Text, Title, UnstyledButton } from '@mantine/core';
+import { AccordionChevron, Alert, Badge, Box, Button, Collapse, Group, Modal, Paper, Progress, Stack, Table, Text, Title, UnstyledButton } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
 import { reportError, type ApiClient } from '../api';
 import { bytes } from '../format';
@@ -196,14 +196,12 @@ function DeploymentSection({
   const content = <DeploymentContent deployment={deployment} extraRows={extraRows} extra={extra} note={note} action={action} />;
   return (
     <Paper component="section" withBorder p="md" aria-labelledby={id}>
-      <Group justify="space-between" mb={open ? 'sm' : 0}>
+      <Group justify="space-between" mb={collapsible ? 0 : 'sm'}>
         <Title order={3} size="h5" id={id}>
           {collapsible ? (
-            <UnstyledButton aria-expanded={open} aria-controls={body} onClick={() => setOpen((o) => !o)} fw="inherit" fz="inherit">
-              <Group gap={6} wrap="nowrap">
-                <AccordionChevron style={{ transform: open ? undefined : 'rotate(-90deg)' }} />
-                {title}
-              </Group>
+            <UnstyledButton className="section-toggle" aria-expanded={open} aria-controls={body} onClick={() => setOpen((o) => !o)}>
+              <AccordionChevron aria-hidden />
+              <span>{title}</span>
             </UnstyledButton>
           ) : (
             title
@@ -211,7 +209,13 @@ function DeploymentSection({
         </Title>
         <Badge color={badgeColor} variant={badgeVariant}>{badgeLabel}</Badge>
       </Group>
-      {collapsible ? <Collapse expanded={open} id={body}>{content}</Collapse> : content}
+      {collapsible ? (
+        <Collapse expanded={open} id={body}>
+          <Box pt="sm">{content}</Box>
+        </Collapse>
+      ) : (
+        content
+      )}
     </Paper>
   );
 }
@@ -431,6 +435,8 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
 
               {status.rollback && (
                 <DeploymentSection
+                  // A new previous image, after a reboot, starts collapsed again.
+                  key={status.rollback.digest ?? status.rollback.version}
                   id="updates-rollback"
                   collapsible
                   title={t('updates.rollback.title')}
