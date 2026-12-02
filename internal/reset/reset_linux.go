@@ -48,6 +48,9 @@ var root = authz.Actor{Kind: authz.ActorSystem, ID: "root"}
 
 // Plan checks that a reset may start, then writes the marker and the planned journal. It stops and deletes nothing.
 func Plan(ctx context.Context, e Env, verifier []byte, backup, reboot bool) (Operation, error) {
+	// The stores' databases take this umask for any -wal or -shm made after an open, as under the unit's UMask=0077: a
+	// reset may run from a shell.
+	defer syscall.Umask(syscall.Umask(0o077))
 	if len(verifier) == 0 {
 		return Operation{}, errors.New("the reset needs the new administrator's verifier")
 	}
@@ -119,6 +122,9 @@ func drop(e Env) error {
 
 // Resume runs the journaled reset from its phase to the end. The reset unit calls it, at the start and after a boot.
 func Resume(ctx context.Context, e Env) (Operation, error) {
+	// The stores' databases take this umask for any -wal or -shm made after an open, as under the unit's UMask=0077: a
+	// reset may run from a shell.
+	defer syscall.Umask(syscall.Umask(0o077))
 	if err := privateDir(e.Dir); err != nil {
 		return Operation{}, err
 	}
