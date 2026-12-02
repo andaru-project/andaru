@@ -173,7 +173,7 @@ func TestSyncRoundTrip(t *testing.T) {
 			t.Errorf("%s differs between two writes", p)
 		}
 	}
-	joined, err := JoinFromSync(tree, nil)
+	joined, err := JoinFromSync(tree, nil, "fw1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestSyncRoundTrip(t *testing.T) {
 	if err != nil || plain["shared/secrets.json"] != nil {
 		t.Fatalf("%v %v", slices.Sorted(maps.Keys(plain)), err)
 	}
-	if joined, err = JoinFromSync(plain, nil); err != nil || joined.ConfigurationSecrets != nil || !bytes.Equal(joined.Configuration, backup.Configuration) {
+	if joined, err = JoinFromSync(plain, nil, "fw1"); err != nil || joined.ConfigurationSecrets != nil || !bytes.Equal(joined.Configuration, backup.Configuration) {
 		t.Fatal(err)
 	}
 }
@@ -204,8 +204,8 @@ func TestSyncJoinRefusesMisplacedContent(t *testing.T) {
 		return edited
 	}
 	for name, edited := range map[string]SyncTree{
-		// The shared folder sets an undeclared add-on property.
-		"shared property": edit("shared/config.json", `"enabled": true,`, `"enabled": true, "settings": {"other": 1},`),
+		// The shared folder sets a property the node's folder sets too, of an add-on the catalog does not know.
+		"both sides": edit("shared/config.json", `"enabled": true,`, `"enabled": true, "settings": {"mode": "slow"},`),
 		// The node's folder sets a shared field.
 		"node zone": edit("nodes/fw1/config.json", `"link":`, `"zone": "zon_x", "link":`),
 		// A shared secret written in the node's folder.
@@ -231,9 +231,12 @@ func TestSyncJoinRefusesMisplacedContent(t *testing.T) {
 			d["schemaVersions"].(map[string]any)["config.json"] = 5
 		}),
 	} {
-		if _, err := JoinFromSync(edited, nil); err == nil {
+		if _, err := JoinFromSync(edited, nil, "fw1"); err == nil {
 			t.Errorf("%s: joined", name)
 		}
+	}
+	if _, err := JoinFromSync(tree, nil, "fw2"); err == nil {
+		t.Error("joined another node's folder")
 	}
 	if _, err := SplitForSync(syncBackup(t, nil), nil, "../x"); err == nil {
 		t.Error("split to a folder that is no node name")
@@ -308,7 +311,7 @@ func TestSyncSecretsEncryptOneByOne(t *testing.T) {
 	if !bytes.Contains(plain["shared/user-credentials.json"], []byte(`"hash": "aGFzaA=="`)) {
 		t.Errorf("credentials %s", plain["shared/user-credentials.json"])
 	}
-	joined, err := JoinFromSync(plain, nil)
+	joined, err := JoinFromSync(plain, nil, "fw1")
 	if err != nil || !bytes.Equal(joined.ConfigurationSecrets, syncBackup(t, nil).ConfigurationSecrets) {
 		t.Fatalf("join %v", err)
 	}
@@ -409,7 +412,7 @@ func TestSyncLargeDeclaration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	joined, err := JoinFromSync(plain, nil)
+	joined, err := JoinFromSync(plain, nil, "fw1")
 	if err != nil || !bytes.Equal(joined.Configuration, backup.Configuration) {
 		t.Fatalf("read back: %v", err)
 	}
@@ -493,14 +496,36 @@ func TestSyncAddonPropertiesFollowTheirManifest(t *testing.T) {
 	if got := secretNames(t, tree, "shared/secrets.json"); !slices.Contains(got, "addon:org.example.proxy/PROXY_TOKEN") {
 		t.Errorf("shared secrets %v", got)
 	}
-	joined, err := JoinFromSync(tree, cat)
+	joined, err := JoinFromSync(tree, cat, "fw1")
 	if err != nil || !bytes.Equal(joined.Configuration, backup.Configuration) {
 		t.Fatalf("round trip %v", err)
 	}
-	// A receiving node whose catalog lacks the add-on keeps none of its properties shared, so it refuses the tree.
-	if _, err = JoinFromSync(tree, nil); err == nil {
-		t.Error("joined shared properties of an add-on the catalog does not know")
+	// A node being restored may not know the add-on yet: its properties stay where they were read.
+	if joined, err = JoinFromSync(tree, addon.EmptyCatalog(), "fw1"); err != nil || !bytes.Equal(joined.Configuration, backup.Configuration) {
+		t.Fatalf("join without the add-on %v", err)
 	}
+	// A catalog that knows the add-on holds each property to its side: one declared node, or undeclared, read in the
+	// shared folder is refused.
+	for _, name := range []string{"region", "extra"} {
+		moved := editDoc(t, tree, "nodes/fw1/config.json", func(d map[string]any) { delete(proxyOf(d), name) })
+		moved = editDoc(t, moved, "shared/config.json", func(d map[string]any) { proxyOf(d)[name] = "x" })
+		if _, err = JoinFromSync(moved, cat, "fw1"); err == nil {
+			t.Errorf("joined %s from the shared folder", name)
+		}
+		if _, err = JoinFromSync(moved, addon.EmptyCatalog(), "fw1"); err != nil {
+			t.Errorf("%s from the shared folder of an add-on not known: %v", name, err)
+		}
+	}
+}
+
+// proxyOf is the settings of org.example.proxy in a configuration document.
+func proxyOf(d map[string]any) map[string]any {
+	for _, a := range d["addons"].([]any) {
+		if a := a.(map[string]any); a["id"] == "org.example.proxy" {
+			return a["settings"].(map[string]any)
+		}
+	}
+	return nil
 }
 
 // Whether an add-on is installed is the node's; empty settings and ports stay where they are.
@@ -516,7 +541,7 @@ func TestSyncAddonInstalledAndEmptyLists(t *testing.T) {
 		!strings.Contains(shared, `"settings": {}`) || !strings.Contains(shared, `"ports": []`) {
 		t.Fatalf("shared:\n%s\nnode:\n%s", shared, own)
 	}
-	joined, err := JoinFromSync(tree, nil)
+	joined, err := JoinFromSync(tree, nil, "fw1")
 	if err != nil || !bytes.Equal(joined.Configuration, backup.Configuration) {
 		t.Fatalf("round trip %v\n%s", err, joined.Configuration)
 	}

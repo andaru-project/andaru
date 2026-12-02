@@ -91,6 +91,17 @@ func addonPropertyShared(manifest *addon.Manifest, name string) bool {
 	return i >= 0 && manifest.Properties[i].Sync == "shared"
 }
 
+// addonSides reports whether an add-on's top-level property is written to the shared folder.
+type addonSides func(addonID, property string) bool
+
+// catalogSides places each property by its manifest in catalog.
+func catalogSides(catalog *addon.Catalog) addonSides {
+	return func(id, name string) bool {
+		manifest, _ := catalog.ByID(id)
+		return addonPropertyShared(manifest, name)
+	}
+}
+
 // syncFormat writes v as the repository holds it: canonical, then one value per line, so one change is one line.
 func syncFormat(v any) ([]byte, error) {
 	raw, err := json.Marshal(v)
@@ -111,13 +122,14 @@ func syncFormat(v any) ([]byte, error) {
 }
 
 // SplitForSync writes a backup's documents in the repository's form, split between the shared folder and node's.
-// The users documents are the caller's to add (identity.SyncDocuments) before EncryptSecrets.
+// The users documents are the caller's to add (identity.SyncDocuments) before EncryptSecrets. catalog is the one the
+// declaration reads with, pinned manifests over the live catalog (catalogWith/catalogAt), not Store.Catalog().
 func SplitForSync(docs BackupDocuments, catalog *addon.Catalog, node string) (SyncTree, error) {
 	if !validSyncNode(node) {
 		return nil, syncInvalid("nodes/" + node)
 	}
 	paths := syncPaths("nodes/" + node)
-	parts, err := splitSync(paths, docs.Configuration, docs.ConfigurationSecrets, catalog)
+	parts, err := splitSync(paths, docs.Configuration, docs.ConfigurationSecrets, catalogSides(catalog))
 	if err != nil {
 		return nil, err
 	}
@@ -135,14 +147,14 @@ func SplitForSync(docs BackupDocuments, catalog *addon.Catalog, node string) (Sy
 
 // splitSync splits a configuration and its secrets: shared configuration, node configuration, shared secrets and
 // node secrets, written to paths. The secrets are nil when secrets is.
-func splitSync(paths [4]string, configuration, secrets []byte, catalog *addon.Catalog) ([4]any, error) {
+func splitSync(paths [4]string, configuration, secrets []byte, sides addonSides) ([4]any, error) {
 	var parts [4]any
 	instance, err := decodeStrictLimit(configuration, documentLimit)
 	whole, ok := instance.(map[string]any)
 	if err != nil || !ok {
 		return parts, syncInvalid(paths[0])
 	}
-	parts[0], parts[1] = splitDeclaration(whole, catalog)
+	parts[0], parts[1] = splitDeclaration(whole, sides)
 	if secrets == nil {
 		return parts, nil
 	}
@@ -157,7 +169,7 @@ func splitSync(paths [4]string, configuration, secrets []byte, catalog *addon.Ca
 	held := map[[2]string]bool{} // by store and name: whether a shared object holds it
 	for _, h := range heldSecrets(&d) {
 		key := [2]string{h.scope, h.ref.Secret}
-		held[key] = held[key] || syncSecretShared(h, catalog)
+		held[key] = held[key] || syncSecretShared(h, sides)
 	}
 	shared := backupSecretDocument{SchemaVersion: doc.SchemaVersion, Scopes: map[string]map[string]backupSecretEntry{"core": {}}}
 	own := backupSecretDocument{SchemaVersion: doc.SchemaVersion, Scopes: map[string]map[string]backupSecretEntry{"core": {}}}
@@ -179,20 +191,19 @@ func splitSync(paths [4]string, configuration, secrets []byte, catalog *addon.Ca
 
 // syncSecretShared reports whether the object holding h is shared: a link's is the node's, an add-on property's
 // follows the property.
-func syncSecretShared(h heldSecret, catalog *addon.Catalog) bool {
+func syncSecretShared(h heldSecret, sides addonSides) bool {
 	switch h.key.Collection {
 	case "links":
 		return false
 	case "addons":
-		manifest, _ := catalog.ByID(h.key.ID)
-		return addonPropertyShared(manifest, h.property)
+		return sides(h.key.ID, h.property)
 	}
 	return true
 }
 
 // splitDeclaration moves the node's objects and fields out of whole, which is left the shared part, into the node's
 // part. Each node object keeps the id of the shared object it belongs to.
-func splitDeclaration(whole map[string]any, catalog *addon.Catalog) (shared, own map[string]any) {
+func splitDeclaration(whole map[string]any, sides addonSides) (shared, own map[string]any) {
 	own = map[string]any{"schemaVersion": whole["schemaVersion"]}
 	for _, key := range []string{"links", "management"} {
 		if v, ok := whole[key]; ok {
@@ -228,10 +239,9 @@ func splitDeclaration(whole map[string]any, catalog *addon.Catalog) (shared, own
 			delete(a, "installed")
 		}
 		if settings, ok := a["settings"].(map[string]any); ok {
-			manifest, _ := catalog.ByID(id)
 			ownSettings := map[string]any{}
 			for name, value := range settings {
-				if !addonPropertyShared(manifest, name) {
+				if !sides(id, name) {
 					ownSettings[name] = value
 					delete(settings, name)
 				}
@@ -314,26 +324,29 @@ func moveFields(obj map[string]any, fields ...string) map[string]any {
 	return moved
 }
 
-// JoinFromSync reads a node's documents back from the repository's form, decrypted (DecryptSecrets): the shared
-// folder and the one node folder joined into one declaration and one secrets document. Each side must hold exactly
-// what writing it would, judged with this node's add-on catalog, so the shared folder cannot set a node's own
-// fields, nor the node's folder shared ones. An add-on's ports come back with its shared ports first.
-func JoinFromSync(tree SyncTree, catalog *addon.Catalog) (RestoreDocuments, error) {
-	own := ""
+// JoinFromSync reads node's documents back from the repository's form, decrypted (DecryptSecrets): the shared
+// folder and node's folder, the only one the tree may hold, joined into one declaration and one secrets document.
+// Each side must hold exactly what writing it would, so the shared folder cannot set a node's own fields, nor the
+// node's folder shared ones. Add-on properties are placed by catalog, pinned manifests over the live catalog
+// (catalogWith/catalogAt), not Store.Catalog(); those of an add-on it does not know, as on a node being restored,
+// stay on the side they were read from, and one read on both sides is refused. An add-on's ports come back with its
+// shared ports first.
+func JoinFromSync(tree SyncTree, catalog *addon.Catalog, node string) (RestoreDocuments, error) {
+	own := "nodes/" + node
+	if !validSyncNode(node) {
+		return RestoreDocuments{}, syncInvalid(own)
+	}
 	for p := range tree {
 		dir, file := path.Split(p)
 		dir = strings.TrimSuffix(dir, "/")
-		node, inNodes := strings.CutPrefix(dir, "nodes/")
-		switch {
-		case dir == syncShared && slices.Contains(syncSharedFiles, file):
-		case inNodes && validSyncNode(node) && slices.Contains(syncNodeFiles, file) && (own == "" || own == dir):
-			own = dir
-		default:
+		if !(dir == syncShared && slices.Contains(syncSharedFiles, file) || dir == own && slices.Contains(syncNodeFiles, file)) {
 			return RestoreDocuments{}, syncInvalid(p)
 		}
 	}
-	if own == "" {
-		return RestoreDocuments{}, syncInvalid("nodes")
+	// The users documents come as a pair.
+	_, users := tree[syncShared+"/"+syncUsers]
+	if _, credentials := tree[syncShared+"/"+syncCredentials]; users != credentials {
+		return RestoreDocuments{}, syncInvalid(syncShared + "/" + syncUsers)
 	}
 	if err := checkManifests(tree); err != nil {
 		return RestoreDocuments{}, err
@@ -357,6 +370,20 @@ func JoinFromSync(tree SyncTree, catalog *addon.Catalog) (RestoreDocuments, erro
 	if (read[2] == nil) != (read[3] == nil) {
 		return RestoreDocuments{}, syncInvalid(paths[2])
 	}
+	readShared, readOwn := addonSettingNames(read[0]), addonSettingNames(read[1])
+	for id, names := range readOwn {
+		for name := range names {
+			if readShared[id][name] {
+				return RestoreDocuments{}, syncInvalid(paths[1])
+			}
+		}
+	}
+	sides := func(id, name string) bool {
+		if manifest, known := catalog.ByID(id); known {
+			return addonPropertyShared(manifest, name)
+		}
+		return readShared[id][name]
+	}
 	configuration, err := canonical(mergeSync(read[0], read[1]))
 	if err != nil {
 		return RestoreDocuments{}, syncInvalid(paths[0])
@@ -368,7 +395,7 @@ func JoinFromSync(tree SyncTree, catalog *addon.Catalog) (RestoreDocuments, erro
 		}
 	}
 	// What was read must be what writing the joined documents writes.
-	again, err := splitSync(paths, configuration, secrets, catalog)
+	again, err := splitSync(paths, configuration, secrets, sides)
 	if err != nil {
 		return RestoreDocuments{}, err
 	}
@@ -381,6 +408,24 @@ func JoinFromSync(tree SyncTree, catalog *addon.Catalog) (RestoreDocuments, erro
 		}
 	}
 	return RestoreDocuments{Configuration: configuration, ConfigurationSecrets: secrets}, nil
+}
+
+// addonSettingNames are the names of each add-on's settings in a configuration document, by add-on ID.
+func addonSettingNames(doc map[string]any) map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	addons, _ := doc["addons"].([]any)
+	for _, item := range addons {
+		a, _ := item.(map[string]any)
+		id, _ := a["id"].(string)
+		settings, _ := a["settings"].(map[string]any)
+		for name := range settings {
+			if out[id] == nil {
+				out[id] = map[string]bool{}
+			}
+			out[id][name] = true
+		}
+	}
+	return out
 }
 
 // mergeSync merges b into a: objects by name, lists of objects by id (unmatched items appended); b wins otherwise.
