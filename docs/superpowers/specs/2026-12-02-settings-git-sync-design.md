@@ -206,9 +206,12 @@ giving the new node's key that node's principal and removing the old key.
 
 ## Git operations
 
-The engine runs the system `git` binary, which the Andaru package adds to its dependencies, with a fixed argument
-list, its own `GIT_SSH_COMMAND`, `HOME` and configuration, no hooks, `transfer.fsckObjects=true`,
-`protocol.file.allow=never` and no submodules. go-git is not added.
+The engine has no network. It commits and signs in a local repository, and its signing key never leaves it.
+`andaru-outbound`, which holds the network for the engine, fetches from that local repository and talks to the
+remote. Both run the system `git` binary, which the appliance image installs, with a fixed argument list, their own
+`GIT_SSH_COMMAND`, `HOME` and configuration, no hooks, `transfer.fsckObjects=true` and no submodules; only
+outbound's fetch from the local repository allows the file protocol. go-git is not added. Fetched remote content is
+parsed and verified by outbound, never by the root engine, which re-validates the documents it receives.
 
 - **Reading:** documents are read with `git cat-file` from the verified commit, at known paths, as regular blobs,
   within the parent spec's size limits. No working-copy file is read, so a symlink in the repository reads nothing.
