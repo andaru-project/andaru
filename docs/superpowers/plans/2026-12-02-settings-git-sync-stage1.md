@@ -177,8 +177,6 @@ Each PR gets its own review round. PR 1 and PR 2 can be built in parallel.
      - Report `pushed`, `unreachable` or `rejected`.
    - **Factory reset:** the reset stops outbound with the engine and empties `/var/lib/andaru-sync`'s `repo/` and
      `in/`, and outbound's cache clone, so it never pushes the old settings again.
-   - **Unit:** `andaru-outbound.service` gains `ReadWritePaths=-/var/lib/andaru-sync/in`, without which
-     `ProtectSystem=strict` keeps the inbox read-only for restore's fetch.
    - **Image:** `git-core` is added to the `dnf -y install` line of `image/Containerfile`. The same PR checks that
      `ssh-keyscan` and `ssh-keygen` are in the base image.
    - **Tests:**
@@ -210,6 +208,8 @@ Each PR gets its own review round. PR 1 and PR 2 can be built in parallel.
      - the account password.
    - The form needs `backups.restore` and `backups.exportSecrets`, and is audited. The allowed signers are saved when
      the restore completes.
+   - **Unit:** `andaru-outbound.service` gains `ReadWritePaths=-/var/lib/andaru-sync/in`, without which
+     `ProtectSystem=strict` keeps the inbox read-only for the fetch.
    - **`sync-fetch` (outbound):**
      - clone;
      - verify that the head commit is signed by an allowed signer;
