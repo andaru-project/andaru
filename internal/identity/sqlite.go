@@ -1,6 +1,6 @@
 package identity
 
-import _ "modernc.org/sqlite"
+import _ "github.com/ncruces/go-sqlite3/driver"
 
 const applicationID = 0x414e4449
 

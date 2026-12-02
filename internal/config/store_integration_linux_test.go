@@ -334,7 +334,7 @@ func TestStoreInitializationAndPaths(t *testing.T) {
 		v := openTestStore(t, p)
 		v.Close()
 		file := filepath.Join(p, "configuration/config.db")
-		db, e := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: file, RawQuery: "mode=rw"}).String())
+		db, e := sql.Open("sqlite3", (&url.URL{Scheme: "file", Path: file, RawQuery: "mode=rw"}).String())
 		if e != nil {
 			t.Fatal(e)
 		}
