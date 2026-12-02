@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes } from '../test/fetch';
 import { session } from '../test/fixtures';
-import { render, screen, within } from '../test/render';
+import { render, screen, waitFor, within } from '../test/render';
 import type { UpdateStatus } from '../types';
 import { useResource } from '../useResource';
 import { UpdatesScreen } from './UpdatesScreen';
@@ -74,8 +74,20 @@ it('shows available update, stages it, and confirms reboot with CSRF header', as
 
   expect(await screen.findByText('0.5.0-a.4')).toBeInTheDocument();
   expect(screen.getByText('0.5.0-a.5')).toBeInTheDocument();
-  expect(screen.getByText('0.5.0-a.3')).toBeInTheDocument();
+  // The previous image starts collapsed: its title and state show, its details and action do not.
+  const previous = screen.getByRole('button', { name: 'Previous image (rollback)' });
+  expect(previous).toHaveAttribute('aria-expanded', 'false');
+  expect(document.getElementById(previous.getAttribute('aria-controls') ?? '')).not.toBeNull();
+  expect(screen.getByText('Retained')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Roll back to previous version' })).not.toBeInTheDocument();
+  await userEvent.click(previous);
+  expect(previous).toHaveAttribute('aria-expanded', 'true');
+  await waitFor(() => expect(screen.getByText('0.5.0-a.3')).toBeVisible());
+  expect(screen.getByRole('button', { name: 'Roll back to previous version' })).toBeVisible();
   expect(screen.getAllByText('Verified')).toHaveLength(3);
+  await userEvent.click(previous);
+  expect(previous).toHaveAttribute('aria-expanded', 'false');
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Roll back to previous version' })).not.toBeInTheDocument());
   expect(screen.queryByText(/cosign/i)).not.toBeInTheDocument();
 
   const runningSection = screen.getByRole('region', { name: 'Running image' });
@@ -108,6 +120,7 @@ it('queues rollback after confirmation and offers Reboot to apply even when stag
   });
 
   render(<Harness api={new ApiClient('csrf-tok')} capabilities={['status.read', 'configuration.apply']} />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Previous image (rollback)' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Roll back to previous version' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Queue rollback' }));
 

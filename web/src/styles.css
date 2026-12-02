@@ -435,6 +435,24 @@ path.traffic-sent {
   display: none;
 }
 
+/* A section title that opens and closes its section. */
+.section-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.section-toggle svg {
+  flex-shrink: 0;
+  transition: transform 200ms ease;
+}
+
+.section-toggle[aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+
 /* Below 900px fingers do the pointing: every control is at least 44px tall. */
 @media (max-width: 56.24375em) {
   .mantine-ActionIcon-root,
@@ -443,7 +461,8 @@ path.traffic-sent {
   .mantine-NavLink-root,
   .mantine-Burger-root,
   .mantine-Input-input,
-  .mantine-Menu-item {
+  .mantine-Menu-item,
+  .section-toggle {
     min-height: 2.75rem;
   }
 
