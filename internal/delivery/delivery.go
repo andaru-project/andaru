@@ -35,10 +35,11 @@ type ChannelSecrets struct {
 	Values      map[string]string `json:"values"`
 }
 
-// Destination is where the job sends, as far as it says without its secrets: its kind and its targets' fields but
-// the credentials. A webhook's URL is a secret, so its destination is its kind alone.
+// Destination is where the job sends, as far as it says without its secrets: its kind, its targets' fields but the
+// credentials, and which secret fills each credential. A webhook's URL is a secret, so its destination is its kind
+// and the names of its secrets.
 func (j Job) Destination() string {
-	raw, _ := json.Marshal([]any{j.Kind, j.Webhook, j.Ntfy, j.Pushover, j.Telegram, j.Email}) // cannot fail
+	raw, _ := json.Marshal([]any{j.Kind, j.Webhook, j.Ntfy, j.Pushover, j.Telegram, j.Email, j.Secrets}) // cannot fail
 	return string(raw)
 }
 

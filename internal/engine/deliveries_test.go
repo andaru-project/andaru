@@ -374,6 +374,23 @@ func TestJobsNameSecretsNotValues(t *testing.T) {
 	}
 }
 
+// The destination the engine saves a channel's secrets with is the one its jobs carry, as andaru-outbound decodes them.
+func TestSavedDestinationIsTheJobs(t *testing.T) {
+	events, ch := jobBus(t)
+	email := config.NotificationChannel{ID: "ntf_mail", Name: "mail", Enabled: true, Kind: delivery.Email, Host: "smtp.example",
+		Port: 465, Security: "tls", Username: "u", From: "a@example.com", To: []string{"ops@example.com"}, Secrets: map[string]string{"/email/password": "E_PASS"}}
+	ntfy := config.NotificationChannel{ID: "ntf_ntfy", Name: "n", Enabled: true, Kind: delivery.Ntfy, Server: "https://ntfy.example", Topic: "alerts"}
+	for _, c := range []config.NotificationChannel{email, ntfy} {
+		if err := publishJob(events, c, "", "e:"+c.ID, "engine", time.Time{}, notify.Raise{Key: "k", Severity: notify.Info, Subject: plainMsg("s")}, nil); err != nil {
+			t.Fatal(err)
+		}
+		got := jobs(t, ch)
+		if len(got) != 1 || got[0].job.Destination() != channelJob(c).Destination() {
+			t.Errorf("%s: job %+v, saved %s", c.ID, got, channelJob(c).Destination())
+		}
+	}
+}
+
 // A file the engine cannot rewrite is removed, so no job reads a value the saved channels no longer hold.
 func TestSecretsFileGoesWhenItCannotBeWritten(t *testing.T) {
 	values := map[string]string{"OPS_URL": "https://old.example/hook"}
@@ -385,7 +402,14 @@ func TestSecretsFileGoesWhenItCannotBeWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	failed = errors.New("the store is unavailable")
+	// A delivery or a test send changed nothing: the file holds the head still.
 	if err := file.write(context.Background()); err == nil {
+		t.Fatal("a failed read wrote the file")
+	}
+	if _, err := os.Stat(file.path); err != nil {
+		t.Fatalf("a failed write outside a save removed the file: %v", err)
+	}
+	if err := file.rewrite(context.Background()); err == nil {
 		t.Fatal("a failed read wrote the file")
 	}
 	if _, err := os.Stat(file.path); !errors.Is(err, fs.ErrNotExist) {

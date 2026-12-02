@@ -30,12 +30,19 @@ type secretsFile struct {
 	mu   sync.Mutex
 }
 
-// write replaces the file with the saved head's channels. When it cannot, it removes the file, so no job reads a
-// value the head no longer holds: andaru-outbound retries until a write succeeds. A nil secretsFile writes nothing.
+// write replaces the file with the saved head's channels. A nil secretsFile writes nothing.
 func (f *secretsFile) write(ctx context.Context) error {
 	if f == nil {
 		return nil
 	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.replace(ctx)
+}
+
+// rewrite is write after a save: when it cannot write, it removes the file, which may hold values the head no
+// longer does, so no job reads them; andaru-outbound retries until a write succeeds.
+func (f *secretsFile) rewrite(ctx context.Context) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	err := f.replace(ctx)
