@@ -381,6 +381,24 @@ export interface UpnpService {
   acl?: UpnpRule[];
 }
 
+export type MetricsAuthMethod = 'basic' | 'bearer' | 'none';
+
+// The metrics listener as the engine shows it: its secrets as views, never their values.
+export interface MetricsService {
+  enabled: boolean;
+  nodeExporter: boolean;
+  segments: string[];
+  virtualAddresses?: string[];
+  port: number;
+  certificate?: string;
+  auth: { method: MetricsAuthMethod; username?: string; password?: SecretView; token?: SecretView };
+}
+
+// A secret written as {} keeps the stored one.
+export interface MetricsServiceWrite extends Omit<MetricsService, 'auth'> {
+  auth: { method: MetricsAuthMethod; username?: string; password?: SecretWrite | Record<string, never>; token?: SecretWrite | Record<string, never> };
+}
+
 export interface UpnpMapping {
   protocol: 'tcp' | 'udp';
   externalPort: number;
