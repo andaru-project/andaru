@@ -328,7 +328,7 @@ func (e Env) applyCopy(ctx context.Context, name kept.Name) bool {
 		if err != nil {
 			return err
 		}
-		head, err := cs.Export(ctx, false)
+		head, err := cs.Export(ctx, "", false)
 		var saved config.RestoreResult
 		if err == nil {
 			saved, err = cs.Restore(ctx, root, head.SavedVersion, docs)

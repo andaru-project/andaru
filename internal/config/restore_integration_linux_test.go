@@ -24,7 +24,7 @@ func TestRestoreIndependentStores(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source, err := sourceStore.Export(ctx, true)
+	source, err := sourceStore.Export(ctx, "", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestRestoreIndependentStores(t *testing.T) {
 	if _, err = destination.Save(ctx, systemRootActor, change); err != nil {
 		t.Fatal(err)
 	}
-	before, err := destination.Export(ctx, true)
+	before, err := destination.Export(ctx, "", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestRestoreIndependentStores(t *testing.T) {
 	if err != nil || result.SavedVersion != "3" {
 		t.Fatal("configuration restore did not publish one local version", err)
 	}
-	after, err := destination.Export(ctx, true)
+	after, err := destination.Export(ctx, "", true)
 	if err != nil || !bytes.Equal(after.ConfigurationSecrets, before.ConfigurationSecrets) {
 		t.Fatal("unselected local secrets changed", err)
 	}
@@ -98,7 +98,7 @@ func TestRestoreIndependentStores(t *testing.T) {
 	if err != nil || realized.Secrets["WAN_PASSWORD"] != "TEST_ONLY_LOCAL" {
 		t.Fatal("explicit binding failed to retain local value", err)
 	}
-	current, err := destination.Export(ctx, true)
+	current, err := destination.Export(ctx, "", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestRestoreSavesTheCurrentSchema(t *testing.T) {
 	}
 	restore := func(destination *Store, input RestoreDocuments, wantSchema int, wantVersion Version) RestoreResult {
 		t.Helper()
-		before, err := destination.Export(ctx, true)
+		before, err := destination.Export(ctx, "", true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -148,7 +148,7 @@ func TestRestoreSavesTheCurrentSchema(t *testing.T) {
 		if err != nil || result.SavedVersion != wantVersion {
 			t.Fatal("restore saved the wrong version", err)
 		}
-		after, err := destination.Export(ctx, true)
+		after, err := destination.Export(ctx, "", true)
 		if err != nil || after.SavedVersion != result.SavedVersion || schemaVersion(after.Configuration) != wantSchema {
 			t.Fatal("restore saved the wrong declaration schema or version", err)
 		}
@@ -159,7 +159,7 @@ func TestRestoreSavesTheCurrentSchema(t *testing.T) {
 	if _, err := plainSource.Save(ctx, systemRootActor, createZone("portable")); err != nil {
 		t.Fatal(err)
 	}
-	plain, err := plainSource.Export(ctx, true)
+	plain, err := plainSource.Export(ctx, "", true)
 	if err != nil || schemaVersion(plain.Configuration) != 4 {
 		t.Fatal("wrong compatible schema fixture", err)
 	}
@@ -171,7 +171,7 @@ func TestRestoreSavesTheCurrentSchema(t *testing.T) {
 	if _, err = credentialSource.Save(ctx, systemRootActor, networkInput(t)); err != nil {
 		t.Fatal(err)
 	}
-	withCredentials, err := credentialSource.Export(ctx, true)
+	withCredentials, err := credentialSource.Export(ctx, "", true)
 	if err != nil || schemaVersion(withCredentials.Configuration) != 4 {
 		t.Fatal("wrong credential schema fixture", err)
 	}
@@ -187,7 +187,7 @@ func TestRestoreSavesTheCurrentSchema(t *testing.T) {
 	if !slices.Equal(unresolved.UnresolvedSecrets, []string{"WAN_PASSWORD"}) {
 		t.Fatal("configuration-only restore did not report its unresolved credential")
 	}
-	unresolvedExport, err := unresolvedDestination.Export(ctx, false)
+	unresolvedExport, err := unresolvedDestination.Export(ctx, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func TestSecretsOnlyMissingBoundKeyRefused(t *testing.T) {
 	if _, err := s.Save(ctx, systemRootActor, networkInput(t)); err != nil {
 		t.Fatal(err)
 	}
-	before, err := s.Export(ctx, true)
+	before, err := s.Export(ctx, "", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +230,7 @@ func TestSecretsOnlyMissingBoundKeyRefused(t *testing.T) {
 	}
 	_, err = s.Restore(ctx, rootRestoreActor, before.SavedVersion, input)
 	requireFault(t, err, "VALIDATION_FAILED")
-	after, err := s.Export(ctx, true)
+	after, err := s.Export(ctx, "", true)
 	if err != nil || after.SavedVersion != before.SavedVersion || !bytes.Equal(after.Configuration, before.Configuration) || !bytes.Equal(after.ConfigurationSecrets, before.ConfigurationSecrets) {
 		t.Fatal("refused secrets replacement changed state", err)
 	}
@@ -244,7 +244,7 @@ func TestSecretsOnlyPreservesDeclarationSchema(t *testing.T) {
 		if _, err := s.Save(ctx, systemRootActor, createZone("retained")); err != nil {
 			t.Fatal(err)
 		}
-		before, err := s.Export(ctx, true)
+		before, err := s.Export(ctx, "", true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -256,7 +256,7 @@ func TestSecretsOnlyPreservesDeclarationSchema(t *testing.T) {
 		if err != nil || result.SavedVersion == before.SavedVersion {
 			t.Fatal("secrets restore did not advance local version", err)
 		}
-		after, err := s.Export(ctx, true)
+		after, err := s.Export(ctx, "", true)
 		if err != nil || !bytes.Equal(after.Configuration, before.Configuration) {
 			t.Fatal("secrets-only restore changed declaration or schema", err)
 		}
@@ -264,7 +264,7 @@ func TestSecretsOnlyPreservesDeclarationSchema(t *testing.T) {
 			t.Fatal(err)
 		}
 		s = openTestStore(t, root)
-		reopened, err := s.Export(ctx, true)
+		reopened, err := s.Export(ctx, "", true)
 		if err != nil || !bytes.Equal(reopened.Configuration, before.Configuration) {
 			t.Fatal("schema metadata did not survive restart", err)
 		}
@@ -279,7 +279,7 @@ func TestRestoreRetainsIdentityAndHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := zone.Items[0].ID
-	archived, err := s.Export(ctx, true)
+	archived, err := s.Export(ctx, "", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +327,7 @@ func TestRestoreReplay(t *testing.T) {
 	if _, err := s.Save(ctx, systemRootActor, createZone("once")); err != nil {
 		t.Fatal(err)
 	}
-	exported, err := s.Export(ctx, true)
+	exported, err := s.Export(ctx, "", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +337,7 @@ func TestRestoreReplay(t *testing.T) {
 	}
 	_, err = s.Restore(ctx, rootRestoreActor, "1", input)
 	requireFault(t, err, "PRECONDITION_FAILED")
-	after, err := s.Export(ctx, true)
+	after, err := s.Export(ctx, "", true)
 	if err != nil || after.SavedVersion != "2" {
 		t.Fatal("replay published twice", err)
 	}
@@ -356,7 +356,7 @@ func TestRestoreConcurrentSavePrecondition(t *testing.T) {
 	if _, err := s.Save(ctx, systemRootActor, createZone("original")); err != nil {
 		t.Fatal(err)
 	}
-	exported, err := s.Export(ctx, true)
+	exported, err := s.Export(ctx, "", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +397,7 @@ func TestRestoreKeepsSecretKinds(t *testing.T) {
 	if _, err := s.Save(ctx, systemRootActor, networkInput(t)); err != nil {
 		t.Fatal(err)
 	}
-	before, err := s.Export(ctx, true)
+	before, err := s.Export(ctx, "", true)
 	if err != nil {
 		t.Fatal(err)
 	}

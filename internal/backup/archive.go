@@ -220,7 +220,7 @@ func Encode(ctx context.Context, source Source, docs Documents, passphrase strin
 	if !secret {
 		return buffer.Bytes(), nil
 	}
-	return encrypt(ctx, buffer.Bytes(), passphrase)
+	return Encrypt(ctx, buffer.Bytes(), passphrase)
 }
 
 func exactObject(raw []byte, names ...string) (map[string]json.RawMessage, bool) {

@@ -46,7 +46,7 @@ func init() {
 			panic(err)
 		}
 		defer source.Close()
-		configurationDocuments, err := configuration.Export(ctx, true)
+		configurationDocuments, err := configuration.Export(ctx, "", true)
 		if err != nil {
 			panic(err)
 		}

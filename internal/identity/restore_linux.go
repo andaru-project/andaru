@@ -26,6 +26,7 @@ type PreparedRestore struct {
 	target    BackupDocuments
 	closed    bool
 	committed bool
+	changed   func()
 }
 
 func (p *PreparedRestore) Preview() RestorePreview          { return p.preview }
@@ -39,6 +40,7 @@ func (p *PreparedRestore) Publish(ctx context.Context) (RestoreResult, error) {
 		return RestoreResult{}, err
 	}
 	p.committed = true
+	p.changed()
 	return p.result, nil
 }
 
@@ -95,7 +97,7 @@ func (s *store) PrepareRestore(ctx context.Context, expectedRevision int64, inpu
 	if err != nil {
 		return nil, err
 	}
-	prepared := &PreparedRestore{tx: tx}
+	prepared := &PreparedRestore{tx: tx, changed: s.changed}
 	success := false
 	defer func() {
 		if !success {

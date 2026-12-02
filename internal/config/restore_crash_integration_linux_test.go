@@ -60,7 +60,7 @@ func TestRestoreCrashPublicationPair(t *testing.T) {
 			if _, err := s.Save(ctx, systemRootActor, createZone("original")); err != nil {
 				t.Fatal(err)
 			}
-			before, err := s.Export(ctx, true)
+			before, err := s.Export(ctx, "", true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -74,7 +74,7 @@ func TestRestoreCrashPublicationPair(t *testing.T) {
 				t.Fatalf("crash fixture failed: %v %s", err, output)
 			}
 			s = openTestStore(t, root)
-			after, err := s.Export(ctx, true)
+			after, err := s.Export(ctx, "", true)
 			if err != nil {
 				t.Fatal("crash left an unreadable pair", err)
 			}

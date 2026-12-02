@@ -33,7 +33,9 @@ func (r contextReader) Read(p []byte) (int, error) {
 	return r.reader.Read(p)
 }
 
-func encrypt(ctx context.Context, raw []byte, passphrase string) ([]byte, error) {
+// Encrypt is raw encrypted to passphrase with age's scrypt recipient at the archives' work factor: an encrypted
+// archive, or another file the same passphrase rules protect, such as the settings repository's identity file.
+func Encrypt(ctx context.Context, raw []byte, passphrase string) ([]byte, error) {
 	recipient, err := age.NewScryptRecipient(passphrase)
 	if err != nil {
 		return nil, &Error{Code: "PASSPHRASE_INVALID"}

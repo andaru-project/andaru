@@ -260,7 +260,7 @@ func (h *backupHandler) create(w http.ResponseWriter, r *http.Request) {
 				auditStarted = true
 			}
 			var exportErr error
-			documents, exportErr = h.store.Export(r.Context(), *options.IncludeSecrets)
+			documents, exportErr = h.store.Export(r.Context(), "", *options.IncludeSecrets)
 			if exportErr == nil {
 				identityDocuments, exportErr = h.identities.ExportBackup(r.Context(), includeCredentials)
 			}

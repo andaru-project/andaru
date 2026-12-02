@@ -279,7 +279,7 @@ func (b *box) head() map[string]any {
 		b.t.Fatal(err)
 	}
 	defer cs.Close()
-	docs, err := cs.Export(context.Background(), false)
+	docs, err := cs.Export(context.Background(), "", false)
 	if err != nil {
 		b.t.Fatal(err)
 	}
