@@ -648,3 +648,18 @@ func TestSyncInvalidPushIsRejected(t *testing.T) {
 		t.Fatalf("result = %+v", r)
 	}
 }
+
+// A push replaced while it runs stays replaced, whatever the attempt's outcome.
+func TestSyncQueueReplacedWhileRunning(t *testing.T) {
+	for _, again := range []bool{false, true} {
+		q := &syncQueue{lease: time.Hour, backoff: func(int) time.Duration { return time.Minute }, wake: make(chan struct{}, 1)}
+		commit := strings.Repeat("a", 40)
+		q.offer(gitsync.Push{ID: "a", Commit: commit})
+		p := q.current()
+		q.offer(gitsync.Push{ID: "b", Commit: commit})
+		q.done(p, again)
+		if held := q.current(); held == nil || held.job.ID != "b" || held.attempts != 0 || !held.next.IsZero() {
+			t.Fatalf("again %v: held %+v", again, held)
+		}
+	}
+}
