@@ -77,6 +77,10 @@ The documents are the parent spec's archive members, unzipped, in their canonica
   saved-version numbers, generation state and digests are left out: Git already identifies and hashes the content,
   digests would break with every hand edit, and per-write fields would make every node rewrite the manifest.
 
+- `users.json` and `user-credentials.json` leave out the identity store's `identityRevision`, which restore reassigns
+  on every import, and API tokens, which stay on the node that issued them. Reading puts the receiving node's own
+  revision back before the parent spec's restore path runs.
+
 **Writing is deterministic.** The same declaration always produces the same bytes. A node that saves a version
 equal to the repository's content, as it does after importing a pulled change, writes nothing and commits nothing.
 
@@ -185,14 +189,16 @@ trust from the repository's contents.
   1. The head descends from the last commit the node accepted (`git merge-base --is-ancestor`). A head that does not
      (a force-push, a rewritten history) is never imported. It raises an alarm, and the node accepts it only when an
      administrator confirms it on that node.
-  2. The head commit carries a valid signature by an allowed signer (`git verify-commit`, `gpg.ssh.allowedSignersFile`).
-     The head's signature vouches for its whole tree, so an unsigned commit in between does not halt sync once an
-     allowed signer commits on top of it.
-  3. A `node:<name>` signer may only change `shared/` and `nodes/<name>/` since the accepted commit. A change to
-     another path needs an `admin:` signer.
+  2. History since the accepted commit is linear (no merge commits), and every commit in it carries a valid signature
+     by an allowed signer (`git verify-commit`, `gpg.ssh.allowedSignersFile`).
+  3. Each commit is authorized on its own diff against its parent: a `node:<name>` signer may only change `shared/`
+     and `nodes/<name>/`; a change to another path needs an `admin:` signer. An administrator's edit to one node's
+     folder followed by another node's shared change is therefore accepted, each commit by its own signer.
+  4. A commit that fails step 2 or 3 stops the pull at that commit and raises an alarm. Signing on top does not clear
+     it; an administrator rewrites the history without it, which the node accepts after the confirmation in step 1.
 - The history shows the signer's principal as "who", not the commit's author field, which anyone can write.
 - **First fetch.** A node joining or restoring has no accepted commit. Allowed signers must be entered before the first
-  fetch, the head must pass steps 2 and 3, and setup shows the head's signer and date for the administrator to
+  fetch, the head commit must pass steps 2 and 3, and setup shows the head's signer and date for the administrator to
   confirm.
 
 A node's folder is therefore writable only by that node's key and by administrators. Taking over a folder means
@@ -293,7 +299,7 @@ follows the existing `/api/v1` conventions; each stage's plan settles exact path
 - Two engines on one bare repository: a change on one becomes a pending import on the other; accepting saves it;
   simultaneous changes produce the conflict state; both choices behave as described; a push rejected because the
   other node wrote only its own folder is recreated and pushed.
-- Refused with nothing saved: a head that does not descend from the accepted commit, an unsigned head, a head signed
+- Refused with nothing saved: a head that does not descend from the accepted commit, an unsigned commit anywhere in the new range, a merge commit, a head signed
   by an unknown key, a node key changing another node's folder, a symlinked or oversized document, a newer schema,
   an unknown add-on property.
 - The identity file round-trips between two engines; a wrong passphrase and an excessive work factor are refused;
