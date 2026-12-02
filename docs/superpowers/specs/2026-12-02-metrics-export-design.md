@@ -94,8 +94,9 @@ it opens UPnP's ports on its listen segments. A wildcard socket needs no address
 SLAAC, and a virtual address added later, work with no restart. Rendering therefore needs the packet filter: an
 enabled listener without a management segment is a `MANAGEMENT_REQUIRED` error, as for UPnP and WireGuard.
 
-Local processes reach it on loopback (`iif lo accept`), as they reach every service on the box; they still need the
-credential.
+Root's and Andaru's own processes reach it on loopback (`iif lo accept`), as they reach every service on the box, and
+still need the credential. Rootless add-ons do not: their output to the box's own addresses is refused but for the
+ports their manifests declare.
 
 ### Transport
 
@@ -150,9 +151,9 @@ takes `/` beside the usual names and refuses a second `/` with its own keyed mes
 `default` flag, needs no new field and makes a second default the duplicate-name check it already is.
 
 The listener looks each request up as it comes; nothing maps add-ons ahead of time (no registry, cache or refresh
-loop). For `GET /addons/<slug>/metrics/<name>` (or `/addons/<slug>/metrics`, name `/`), it asks the engine, which finds add-on `<slug>` in the current
-configuration and the metric named `<name>` in its installed manifest, and answers with the endpoint's scheme, port
-(honouring the endpoint's `portSetting`) and path. The listener then proxies the request to `127.0.0.1:<port><path>`.
+loop). For `GET /addons/<slug>/metrics/<name>` (or `/addons/<slug>/metrics`, name `/`), it asks the engine, which
+finds add-on `<slug>` in the current configuration and the metric named `<name>` in its installed manifest, and
+answers with the endpoint's scheme, port (honouring the endpoint's `portSetting`) and path. The listener then proxies the request to `127.0.0.1:<port><path>`.
 
 - Add-on not installed or not enabled, or no declared metric with that name: `404`.
 - The endpoint does not answer (connection refused, timeout, a stopped unit): `502`.
@@ -207,8 +208,8 @@ Additive to `schemaVersion: 4`; a singleton versioned and written like `upnp` (`
 metrics: {
   enabled,              // bool: the listener runs
   nodeExporter,         // bool: node_exporter runs and /metrics answers
-  listenSegments[],     // segmentIDs, 0..16
-  listenAddresses[],    // virtualAddressIDs, 0..16
+  segments[],           // segmentIDs to listen on, 0..64, as the DNS service's
+  virtualAddresses[],   // virtualAddressIDs to listen on, 0..64, as the DNS service's
   port,                 // 1..65535; the page proposes 9100
   certificate?,         // certificateID: HTTPS with it; absent: HTTP
   auth: {
