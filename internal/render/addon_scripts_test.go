@@ -20,7 +20,7 @@ import (
 var scriptManifest = strings.NewReplacer(
 	`"stopTimeoutSeconds": 3,`, `"stopTimeoutSeconds": 3, "settingsActivation": "reload",`,
 	`"bus": { "publish": [{ "topic": "notification/addon.proxy", "title": "Alerts" }] },`,
-	`"bus": { "publish": [{ "topic": "notification/addon.proxy", "title": "Alerts" }], "subscribe": [{ "topic": "certificate/renewed", "title": "Saves" }] },
+	`"bus": { "publish": [{ "topic": "notification/addon.proxy", "title": "Alerts" }], "subscribe": [{ "topic": "certificate/renewed", "title": "Certificate renewals" }] },
 	"scripts": { "render": "scripts/proxy.star", "events": { "certificate/renewed": "scripts/proxy.star" }, "reload": "scripts/proxy.star" },
 	"sockets": ["admin"],
 	"ports": { "userDefined": true },`,

@@ -111,7 +111,7 @@ func testAPIAddonCatalogImage(t *testing.T, image string, files map[string]strin
   },
   "bus": {
     "publish": [{"topic": "notification/addon.sample", "title": "Alerts"}],
-    "subscribe": [{"topic": "certificate/renewed", "title": "Applies"}]
+    "subscribe": [{"topic": "certificate/renewed", "title": "Certificate renewals"}]
   },
   "logs": [
     {"name": "runtime", "title": "Runtime", "permission": "logs", "source": {"type": "runtime"}},

@@ -48,7 +48,7 @@ const validTailscaleManifest = `{
       { "topic": "notification/addon.tailscale", "title": "Tailscale alerts" }
     ],
     "subscribe": [
-      { "topic": "certificate/renewed", "title": "Configuration saves" }
+      { "topic": "certificate/renewed", "title": "Certificate renewals" }
     ]
   },
   "logs": [
@@ -288,7 +288,7 @@ func TestParseManifestRejections(t *testing.T) {
 			mutate: func(s string) string {
 				return strings.Replace(s, `"topic": "certificate/renewed"`, `"topic": "acme-order/+"`, 1)
 			},
-			wantErr: "acme-order/+",
+			wantErr: `subscribe topic "acme-order/+" is not one add-ons may use`,
 		},
 		{
 			name: "add-on cannot subscribe to dynamic DNS jobs",
@@ -643,7 +643,6 @@ func TestCertificateReferenceManifestAndSettings(t *testing.T) {
       "binding": { "type": "file", "name": "auth_key", "format": "raw", "env": "TS_AUTHKEY", "prefix": "file:" }`, `"type": "certificate-reference",
       "title": "Certificate",
       "binding": { "type": "certificate", "name": "web", "format": "split", "certEnv": "TLS_CERT", "keyEnv": "TLS_KEY" }`, 1)
-	raw = strings.Replace(raw, `"topic": "certificate/renewed"`, `"topic": "certificate/renewed"`, 1)
 	m, err := ParseManifest([]byte(raw))
 	if err != nil {
 		t.Fatalf("ParseManifest: %v", err)

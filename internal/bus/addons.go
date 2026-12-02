@@ -32,7 +32,7 @@ func validAddonUser(user string) bool {
 
 // validAddonFilter is the add-on manifest rule again, in depth: an add-on is granted only the topics add-ons may use.
 func validAddonFilter(user, filter string, publish bool) bool {
-	return validFilter(filter) && len(filter) <= MaxTopic && addon.BusTopicAllowed(strings.TrimPrefix(user, "addon."), filter, publish)
+	return addon.BusTopicAllowed(strings.TrimPrefix(user, "addon."), filter, publish)
 }
 
 // SetClient registers or updates a dynamic token-authenticated add-on client ("addon.<slug>") on TokenListeners,

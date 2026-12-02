@@ -167,7 +167,7 @@ Retains the owner-approved structure from [traefik-manifest-example.md](../../re
        ],
        "busGrants": {
          "publish": { "notification/addon.tailscale": "granted" },
-         "subscribe": { "config/head": "denied" }
+         "subscribe": { "certificate/renewed": "denied" }
        }
      }
      ```

@@ -52,7 +52,7 @@ const renderTestTailscaleManifest = `{
   },
   "bus": {
     "publish": [{ "topic": "notification/addon.tailscale", "title": "Alerts" }],
-    "subscribe": [{ "topic": "certificate/renewed", "title": "Config" }]
+    "subscribe": [{ "topic": "certificate/renewed", "title": "Certificate renewals" }]
   },
   "properties": [
     {

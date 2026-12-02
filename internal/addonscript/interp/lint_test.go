@@ -18,7 +18,7 @@ const sampleManifest = `{
   "permissions": [{"name": "view", "title": "View"}],
   "runtime": {"image": "ghcr.io/example/sample@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "imageTag": "v1.0.0",
     "network": "host", "settingsActivation": "reload"},
-  "bus": {"subscribe": [{"topic": "certificate/renewed", "title": "Saves"}]},
+  "bus": {"subscribe": [{"topic": "certificate/renewed", "title": "Certificate renewals"}]},
   "scripts": {"render": "scripts/main.star", "events": {"certificate/renewed": "scripts/events.star"}, "reload": "scripts/main.star"},
   "sockets": ["admin"]
 }`
