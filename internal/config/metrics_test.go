@@ -165,6 +165,21 @@ func TestMetricsVirtualAddressHeld(t *testing.T) {
 	}
 }
 
+// The listener listens on single addresses: a held block of addresses is refused while it is enabled.
+func TestMetricsVirtualAddressSingle(t *testing.T) {
+	d := &declaration{
+		VirtualAddresses: []virtualAddress{{identity: identity{ID: "vip_1"}, Address: "203.0.113.8/29"}, {identity: identity{ID: "vip_2"}, Address: "203.0.113.20/32"}},
+		Metrics:          &metricsService{Enabled: true, VirtualAddresses: []string{"vip_2", "vip_1"}, Port: 9100},
+	}
+	if got := validateMetrics(d); len(got) != 1 || got[0].Path != "/metrics/virtualAddresses/1" || got[0].Key != string(metricsVirtualNotSingle) {
+		t.Fatalf("enabled: %+v", got)
+	}
+	d.Metrics.Enabled = false
+	if got := validateMetrics(d); len(got) != 0 {
+		t.Fatalf("disabled: %+v", got)
+	}
+}
+
 // The recovery copy is stored from the public view, which shows the listener's password with its state and names a
 // certificate the copy does not hold; it drops the listener, as it drops notification channels.
 func TestKeptRecoveryDropsMetrics(t *testing.T) {

@@ -2293,6 +2293,7 @@
   "engine.config.metrics.portNodeExporter": "Port {port} is node_exporter's own, on loopback; choose another.",
   "engine.config.metrics.secretNotStored": "No secret is stored to keep; set one.",
   "engine.config.metrics.virtualNotHeld": "The firewall does not hold an address answered by proxy ARP or NDP, so the metrics listener cannot listen on it.",
+  "engine.config.metrics.virtualNotSingle": "The metrics listener listens on single addresses; choose a virtual address that is one address, not a block.",
   "engine.config.nat.aliasIpv4Expected": "Expected an address with IPv4 addresses; inbound NAT is IPv4 only.",
   "engine.config.nat.aliasIpv6Expected": "Expected an address with IPv6 addresses for an IPv6 port forward.",
   "engine.config.nat.exclusionNoDestination": "An exclusion applies to every peer; it has no destination.",

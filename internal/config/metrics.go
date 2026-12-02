@@ -13,6 +13,7 @@ const (
 	metricsPortNodeExporter msg.Key = "config.metrics.portNodeExporter"
 	metricsSecretNotStored  msg.Key = "config.metrics.secretNotStored"
 	metricsVirtualNotHeld   msg.Key = "config.metrics.virtualNotHeld"
+	metricsVirtualNotSingle msg.Key = "config.metrics.virtualNotSingle"
 )
 
 // MetricsNodeExporterPort is node_exporter's own port, on loopback; the listener may not take it.
@@ -107,6 +108,11 @@ func validateMetrics(d *declaration) []FieldError {
 		case m.Enabled && !d.VirtualAddresses[i].held():
 			// The firewall does not hold an address answered by proxy ARP or NDP: it forwards its traffic.
 			bad(p, msg.New(metricsVirtualNotHeld))
+		case m.Enabled:
+			// The listener's rule names one address; a block's others would not answer, and no scrape URL names them.
+			if x, ok := vipPrefix(d.VirtualAddresses[i]); ok && !x.IsSingleIP() {
+				bad(p, msg.New(metricsVirtualNotSingle))
+			}
 		}
 	}
 	if m.Certificate != "" && !slices.ContainsFunc(d.PKI.Certificates, func(c pkiCertificate) bool { return c.ID == m.Certificate }) {

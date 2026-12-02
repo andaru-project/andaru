@@ -711,7 +711,7 @@ printf '%s\n' '{"enabled":true,"nodeExporter":true,"segments":["'"$LAN"'"],"port
   | sudo andaru ctl config replace --version 0 metrics
 ```
 
-- **Listening:** on the `segments` and the held `virtualAddresses` named, on `port` (TCP). The listener binds the wildcard address; the firewall opens the port only on those segments' interfaces and to those addresses. The port may not be 9199 (node_exporter's, on loopback) nor one the box's own services take, and an enabled add-on may not take it. Needs a management segment (`MANAGEMENT_REQUIRED`).
+- **Listening:** on the `segments` and the held single-address `virtualAddresses` named (not a block), on `port` (TCP). The listener binds the wildcard address; the firewall opens the port only on those segments' interfaces and to those addresses. The port may not be 9199 (node_exporter's, on loopback) nor one the box's own services take, and an enabled add-on may not take it. Needs a management segment (`MANAGEMENT_REQUIRED`).
 - **Transport:** plain HTTP, or HTTPS with `certificate`, a PKI or ACME certificate; a renewal rewrites it and restarts the listener.
 - **Authentication:** `auth.method` is `basic` (`username`, `password`), `bearer` (`token`) or `none`. The secrets are of kind `metrics`; `{}` keeps a stored one, and one left out goes with the method that held it. The listener holds only their SHA-256.
 - **Paths:** `/` lists the paths that answer; `/metrics` is node_exporter while `nodeExporter` is on.
