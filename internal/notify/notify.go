@@ -105,7 +105,14 @@ type Layer struct {
 	log     *slog.Logger
 	deliver Deliver
 	addons  Addons
+	// tried counts the tries of the event at seq whose add-on catalogs could not be read (addonTries).
+	seq   int64
+	tried int
 }
+
+// addonTries bounds the tries of an event whose add-on catalogs cannot be read, about 50 seconds of the bus's pauses:
+// the bus hands events on in order, so retrying it for ever would hold up every notification after it.
+var addonTries = 10
 
 // Deliver hands a raise on to the channels that send it: e is its event, and payload that event as the bus carried
 // it. It is called once the raise is recorded, and again for an event delivered again, so what it publishes must be
@@ -281,13 +288,19 @@ func (l *Layer) apply(tx *sql.Tx, m bus.Message, e *bus.Event) (change, send boo
 	if r.Detail != nil && r.Detail.Key == msg.Detail && r.Detail.Error() == "" {
 		r.Detail = nil // plain text's empty detail is none
 	}
-	if slug, isAddon := strings.CutPrefix(e.Source, "addon."); err == nil && isAddon && e.Type == RaisedType && addon.ValidSlug(slug) {
+	if slug, isAddon := strings.CutPrefix(e.Source, "addon."); err == nil && isAddon && e.Type == RaisedType && addon.ValidSlug(slug) && m.Topic == "notification/"+e.Source {
 		// An add-on's texts are its own: plain, or its catalogs' messages, never the engine's keys.
 		var data struct{ Data json.RawMessage }
 		if err = json.Unmarshal(m.Payload, &data); err == nil {
 			var retry error
 			if err, retry = addonTexts(data.Data, slug, l.addons, r); retry != nil {
-				return false, false, retry
+				if l.seq != m.Seq {
+					l.seq, l.tried = m.Seq, 0
+				}
+				if l.tried++; l.tried < addonTries {
+					return false, false, retry
+				}
+				err = fmt.Errorf("add-on catalogs unread after %d tries: %w", l.tried, retry)
 			}
 		}
 	}
@@ -364,18 +377,9 @@ func clean(s string, max int, lines bool) string {
 // message reports whether m is a message the layer accepts: a key, and params that are numbers, booleans, text as a
 // subject holds, or a message such as the reason in "{name}: {reason}" (once, not within another). In a detail
 // (lines), its {detail}, text from elsewhere, may be as long as a detail and break lines. An add-on's message holds
-// its texts by locale and its arguments, each as its {detail} may be, and renders in each locale as its English may.
+// its texts by locale and its arguments, each as its {detail} may be (addonTexts drops a locale's text over it).
 func message(m *msg.Error, lines bool) bool {
-	if m.Key == "" || !text(string(m.Key), 256, false) || !text(m.Error(), 2*detailMax, lines) || !params(m.Params, lines, true) {
-		return false
-	}
-	texts, _ := m.Params["texts"].(map[string]any)
-	for l := range texts {
-		if !text(m.In(l), 2*detailMax, lines) {
-			return false
-		}
-	}
-	return true
+	return m.Key != "" && text(string(m.Key), 256, false) && text(m.Error(), 2*detailMax, lines) && params(m.Params, lines, true)
 }
 
 func params(p map[string]any, lines, nest bool) bool {

@@ -3,6 +3,7 @@ package notify
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/bus"
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 // textsAddon is the catalog fixture's tailscale add-on with notification messages in English and Portuguese.
@@ -31,8 +33,19 @@ func textsAddon(t *testing.T) *addon.Manifest {
 	}
 	en["messages.down"] = "{name} is down"
 	en["messages.why"] = "It stopped after {count} tries."
+	en["messages.said"] = "{message} happened"
+	en["messages.short"] = "short"
+	en["messages.grow"] = "{v}"
+	en["messages.many"] = ""
+	for i := range addonArgsMax + 1 {
+		en["messages.many"] += fmt.Sprintf("{a%d}", i)
+	}
+	pt, _ := json.Marshal(map[string]string{
+		"messages.down": "{name} está fora", "messages.said": "{message} aconteceu",
+		"messages.short": strings.Repeat("x", 257), "messages.grow": "{v}{v}{v}",
+	})
 	raw, _ = json.Marshal(en)
-	for name, body := range map[string]string{"manifest.json": string(manifest), "i18n/en.json": string(raw), "i18n/pt.json": `{"messages.down": "{name} está fora"}`} {
+	for name, body := range map[string]string{"manifest.json": string(manifest), "i18n/en.json": string(raw), "i18n/pt.json": string(pt)} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -146,5 +159,99 @@ func TestAddonMessagesRetry(t *testing.T) {
 	b.changed()
 	if got := b.active(); len(got) != 1 || got[0].Subject.Error() != "n is down" {
 		t.Fatalf("active %+v", got)
+	}
+}
+
+// An add-on's message holds only the arguments its texts name, at most addonArgsMax of them, each no longer than a
+// text where it appears; a translation too long to show is dropped, not the event.
+func TestAddonMessageLimits(t *testing.T) {
+	m := textsAddon(t)
+	b := &bench{t: t, dir: t.TempDir(), changes: make(chan struct{}, 64), sent: make(chan sent, 64)}
+	b.addons = func(string) (*addon.Manifest, error) { return m, nil }
+	b.open(false)
+	t.Cleanup(b.close)
+
+	many := map[string]any{}
+	for i := range addonArgsMax + 1 {
+		many[fmt.Sprintf("a%d", i)] = "v"
+	}
+	grow := func(v string) map[string]any {
+		return map[string]any{"i18n": "messages.grow", "args": map[string]any{"v": v}}
+	}
+	for _, refused := range []map[string]any{
+		{"subject": map[string]any{"i18n": "messages.down", "args": map[string]any{"name": "n", "extra": "x"}}}, // named by no text
+		{"subject": map[string]any{"i18n": "messages.many", "args": many}},                                      // too many
+		{"subject": "s", "lines": []any{grow(strings.Repeat("a", detailMax+1))}},                                // longer than a detail
+	} {
+		b.publishData("addon.tailscale", addonRaise("refused", refused))
+	}
+	long := strings.Repeat("v", 4000)
+	b.publishData("addon.tailscale", addonRaise("short", map[string]any{"subject": map[string]any{"i18n": "messages.short"}}))
+	b.publishData("addon.tailscale", addonRaise("grow", map[string]any{"subject": "s", "detail": grow(long)}))
+	b.publishData("addon.tailscale", addonRaise("said", map[string]any{"subject": map[string]any{"i18n": "messages.said", "args": map[string]any{"message": "boom"}}}))
+	for range 3 {
+		b.changed()
+	}
+	got := map[string]Raise{}
+	for _, n := range b.active() {
+		got[n.Key] = n.Raise
+	}
+	if len(got) != 3 {
+		t.Fatalf("active %+v", got)
+	}
+	// Portuguese over a subject's 256 bytes, and over 8,192 filled, is dropped; English is shown.
+	if s := got["short"].Subject; s.In("pt") != "short" || s.Params["texts"].(map[string]any)["pt"] != nil {
+		t.Errorf("short %+v", s.Params)
+	}
+	if d := got["grow"].Detail; d.In("pt") != long || d.Params["texts"].(map[string]any)["pt"] != nil {
+		t.Errorf("grow %v", d.Params["texts"])
+	}
+	// An argument named message is kept: only a nested message's English is dropped from the store.
+	if s := got["said"].Subject; s.In("pt") != "boom aconteceu" {
+		t.Errorf("said %+v", s.Params)
+	}
+}
+
+// An add-on's catalogs that stay unreadable give its event up after addonTries: the notifications after it go on.
+func TestAddonMessagesGiveUp(t *testing.T) {
+	defer func(n int) { addonTries = n }(addonTries)
+	addonTries = 2
+	tries := 0
+	b := &bench{t: t, dir: t.TempDir(), changes: make(chan struct{}, 64), sent: make(chan sent, 64)}
+	b.addons = func(string) (*addon.Manifest, error) {
+		tries++
+		return nil, errors.New("store broken")
+	}
+	b.open(false)
+	t.Cleanup(b.close)
+	b.publishData("addon.tailscale", addonRaise("k", map[string]any{"subject": map[string]any{"i18n": "messages.down", "args": map[string]any{"name": "n"}}}))
+	b.publish("disk", full)
+	b.changed()
+	if got := b.active(); len(got) != 1 || got[0].Key != "var" || tries != 2 {
+		t.Fatalf("active %+v after %d tries", got, tries)
+	}
+}
+
+// An add-on message's texts and arguments are held to the limits of the text they sit in, whatever its English: one
+// in a detail or a line may break lines and run to a detail's length, one in a subject is one short line.
+func TestAddonMessageParams(t *testing.T) {
+	m := func(texts, args map[string]any) *msg.Error {
+		return msg.New(msg.Detail).With(map[string]any{"detail": "d", "texts": texts, "args": args})
+	}
+	long, line := strings.Repeat("a", detailMax), "a\nb"
+	for _, c := range []struct {
+		m       *msg.Error
+		subject bool
+		detail  bool
+	}{
+		{m(map[string]any{"en": line}, map[string]any{"v": long}), false, true},
+		{m(map[string]any{"en": long + "a"}, nil), false, false},
+		{m(nil, map[string]any{"v": "a\x07b"}), false, false},
+		{m(map[string]any{"en": 1.0}, nil), false, false},
+		{m(map[string]any{"en": "{v}"}, map[string]any{"v": "short"}), true, true},
+	} {
+		if message(c.m, false) != c.subject || message(c.m, true) != c.detail {
+			t.Errorf("%v: subject %v, detail %v", c.m.Params, message(c.m, false), message(c.m, true))
+		}
 	}
 }

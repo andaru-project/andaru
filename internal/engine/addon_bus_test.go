@@ -434,8 +434,15 @@ func TestLiveAddons(t *testing.T) {
 	var asked config.Version
 	lookup := liveAddons(context.Background(), stateDir, func(_ context.Context, v config.Version) (*addon.Catalog, error) {
 		asked = v
-		if v == "gone" {
+		switch v {
+		case "gone":
 			return nil, &config.Fault{Code: "NOT_FOUND"}
+		case "bad":
+			return nil, &config.Fault{Code: "INVALID_REQUEST"}
+		case "broken":
+			return nil, errors.New("store broken")
+		case "unloadable":
+			return addon.ComposeCatalog(nil, map[string]bool{"org.andaru.sample": true}, cat), nil
 		}
 		return cat, nil
 	})
@@ -449,8 +456,21 @@ func TestLiveAddons(t *testing.T) {
 	if m, err := lookup("other"); m != nil || err != nil {
 		t.Fatalf("other: %v, %v", m, err)
 	}
-	seedLiveGeneration(t, stateDir, 2, "gone", "sample")
-	if m, err := lookup("sample"); m != nil || err != nil {
-		t.Fatalf("gone: %v, %v", m, err)
+	for id, v := range []string{"gone", "bad", "unloadable"} { // none runs
+		seedLiveGeneration(t, stateDir, id+2, v, "sample")
+		if m, err := lookup("sample"); m != nil || err != nil {
+			t.Fatalf("%s: %v, %v", v, m, err)
+		}
+	}
+	seedLiveGeneration(t, stateDir, 5, "broken", "sample")
+	if m, err := lookup("sample"); m != nil || err == nil {
+		t.Fatalf("broken: %v, %v", m, err)
+	}
+	// Pointers that cannot be read are tried again, not taken for no live generation.
+	if err := os.WriteFile(filepath.Join(generation.Dir(stateDir), "pointers.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := lookup("sample"); m != nil || err == nil {
+		t.Fatalf("unreadable pointers: %v, %v", m, err)
 	}
 }
