@@ -105,6 +105,7 @@ type Layer struct {
 	log     *slog.Logger
 	deliver Deliver
 	addons  Addons
+	secrets Secrets
 	// tried counts the tries of the event at seq whose add-on catalogs could not be read (addonTries).
 	seq   int64
 	tried int
@@ -120,9 +121,10 @@ var addonTries = 10
 type Deliver func(e bus.Event, r Raise, payload []byte) error
 
 // Open opens the store at path and starts reading notifications from events, handing each raise to deliver, if not
-// nil. The messages an add-on's notifications name are read from its catalogs, as addons gives them. It attaches its
-// consumer before it returns, so a list read after Open never misses a notification published after it.
-func Open(path string, events *bus.Bus, log *slog.Logger, deliver Deliver, addons Addons) (*Layer, error) {
+// nil. The messages an add-on's notifications name are read from its catalogs, as addons gives them. Every raise is
+// scrubbed of the values secrets gives (Scrub) before it is recorded or handed on. It attaches its consumer before it
+// returns, so a list read after Open never misses a notification published after it.
+func Open(path string, events *bus.Bus, log *slog.Logger, deliver Deliver, addons Addons, secrets Secrets) (*Layer, error) {
 	db, err := sql.Open("sqlite3", "file:"+(&url.URL{Path: path}).EscapedPath()+"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=busy_timeout(5000)&_txlock=deferred")
 	if err != nil {
 		return nil, err
@@ -146,7 +148,7 @@ func Open(path string, events *bus.Bus, log *slog.Logger, deliver Deliver, addon
 		db.Close()
 		return nil, err
 	}
-	l := &Layer{db: db, events: events, log: log, deliver: deliver, addons: addons}
+	l := &Layer{db: db, events: events, log: log, deliver: deliver, addons: addons, secrets: secrets}
 	if l.stop, err = events.Consume(consumer, Filter, l.handle); err != nil {
 		db.Close()
 		return nil, err
@@ -320,6 +322,14 @@ func (l *Layer) apply(tx *sql.Tx, m bus.Message, e *bus.Event) (change, send boo
 		return false, false, nil
 	}
 	raised := e.Type == RaisedType
+	if raised && l.secrets != nil {
+		// Before anything is recorded or sent: an event seen before is sent again, as it reads now.
+		values, err := l.secrets()
+		if err != nil {
+			return false, false, fmt.Errorf("read the secrets to keep out of a notification: %w", err)
+		}
+		Scrub(r, values)
+	}
 	// An event seen before is one delivered again after a crash: it changes nothing twice.
 	res, err := tx.Exec(`INSERT INTO seen (source, event, time) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, e.Source, e.ID, time.Now().UnixMilli())
 	if err != nil {
@@ -363,7 +373,7 @@ func banned(c rune, lines bool) bool {
 }
 
 // Detail makes s, such as an error a tool wrote, a detail the layer accepts: what text may not hold becomes a space,
-// and it is cut to the detail's limit.
+// and it is cut to the detail's limit, ending in an ellipsis that says so (Scrub looks there for a secret cut short).
 func Detail(s string) string { return clean(s, detailMax, true) }
 
 // Subject makes s a subject the layer accepts, as Detail does a detail: one line of at most 256 bytes.
@@ -377,7 +387,7 @@ func clean(s string, max int, lines bool) string {
 		return c
 	}, strings.ToValidUTF8(s, "\uFFFD"))
 	if len(s) > max {
-		s = strings.ToValidUTF8(s[:max], "") // drops a character the cut split
+		s = strings.ToValidUTF8(s[:max-len(ellipsis)], "") + ellipsis // drops a character the cut split
 	}
 	return s
 }

@@ -33,4 +33,7 @@ Every text a person reads is translatable ([design](docs/superpowers/specs/2026-
   the UI. A secret here is any value held in the secret store, and any credential a request carries (a URL with a
   token, an `Authorization` header, a password). Errors from requests that carry credentials are redacted before they
   become a notification's detail (`redact` in `internal/outbound`, `redact` in `internal/ddns`); text that cannot be
-  shown to be free of secrets is left out rather than passed on.
+  shown to be free of secrets is left out rather than passed on. Behind them, the notifications layer runs every raise
+  through `Scrub` in `internal/notify` before it records it or hands it to a channel: each secret-store value, and the
+  forms text carries it in, becomes `[secrets.<name>]`. It is the backstop, not a sender's licence to pass errors on
+  unredacted.

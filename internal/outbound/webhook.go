@@ -35,7 +35,12 @@ func sendWebhook(ctx context.Context, client *http.Client, job delivery.Job) err
 		req.Header.Set(k, v)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	return post(client, req, "the webhook", nil)
+	err = post(client, req, "the webhook", nil)
+	if err != nil && !isPermanent(err) && strings.Contains(err.Error(), u.Hostname()) {
+		// The URL is a secret, its host too: a lookup, a dial or a certificate's error names it.
+		err = errors.New(strings.ReplaceAll(err.Error(), u.Hostname(), "the webhook's host"))
+	}
+	return err
 }
 
 // post sends req and judges the answer. A 2xx is acceptance, when accepted, given the answer's first 64 KiB, says so;

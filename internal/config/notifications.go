@@ -95,6 +95,24 @@ func (s *Store) OutboundSecrets(ctx context.Context) (channels []NotificationCha
 	return
 }
 
+// SecretValues are the values of every secret of the saved head, by name, an add-on's prefixed with its scope
+// (addon:<id>.<name>): what no notification may carry, and what notify.Scrub shows in its place.
+func (s *Store) SecretValues(ctx context.Context) (values map[string]string, err error) {
+	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
+		values = map[string]string{}
+		for scope, entries := range state.Secrets.Scopes {
+			for name, e := range entries {
+				if scope != "core" {
+					name = scope + "." + name
+				}
+				values[name] = e.Value
+			}
+		}
+		return nil
+	})
+	return
+}
+
 func outboundSecretsOf(state *savedState) (channels []NotificationChannel, entries []DDNSEntry, result map[string]string) {
 	channels, entries, result = notificationChannels(*state), ddnsEntriesOf(state), map[string]string{}
 	var refs []channelSecret

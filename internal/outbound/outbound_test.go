@@ -1048,3 +1048,33 @@ func TestJobIsRenderedInItsLanguage(t *testing.T) {
 		t.Fatalf("email %s", e)
 	}
 }
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A webhook's URL is a secret, its host too: an error that names the host, as a failed lookup does, comes back
+// without it, and is still one to retry.
+func TestWebhookErrorHidesTheHost(t *testing.T) {
+	client := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		return nil, errors.New("dial tcp: lookup " + r.URL.Hostname() + ": no such host")
+	})}
+	err := sendWebhook(context.Background(), client, delivery.Job{Event: []byte(`{}`),
+		Webhook: &delivery.WebhookTarget{URL: "https://hook-secret.example/T0KEN"}})
+	if err == nil || strings.Contains(err.Error(), "hook-secret") || strings.Contains(err.Error(), "T0KEN") || isPermanent(err) {
+		t.Fatalf("error %v", err)
+	}
+}
+
+// A secrets file that is not JSON fails without quoting what it holds: the character a syntax error names may be a
+// secret's.
+func TestUnreadableSecretsQuoteNothing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "secrets.json")
+	if err := os.WriteFile(path, []byte(`{"ch": Zsecret}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := (&Service{SecretsFile: path}).secrets("ch", "d", map[string]string{"/webhook/url": "hook"})
+	if err == nil || strings.Contains(err.Error(), "Z") || !strings.Contains(err.Error(), "byte 8") {
+		t.Fatalf("error %v", err)
+	}
+}
