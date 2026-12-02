@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"encoding/json"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"filippo.io/age"
+
+	"github.com/andaru-project/andaru/internal/addon"
 )
 
 const (
@@ -322,5 +326,79 @@ func TestSyncSecretsEncryptOneByOne(t *testing.T) {
 	}
 	if _, err := DecryptSecrets(first, other); err == nil {
 		t.Error("decrypted with another identity")
+	}
+}
+
+// syncCatalog is a catalog of one add-on, org.example.proxy, with a shared property and a secret one, a node property
+// and an undeclared one.
+func syncCatalog(t *testing.T) *addon.Catalog {
+	t.Helper()
+	manifest := strings.Replace(portsTestManifest, `"ports": PORTS`, `"pages": [{ "name": "main", "title": "Main", "properties": ["mode", "token", "region", "extra"] }],
+  "properties": [
+    { "name": "mode", "type": "string", "title": "Mode", "sync": "shared" },
+    { "name": "token", "type": "secret-reference", "title": "Token", "sync": "shared" },
+    { "name": "region", "type": "string", "title": "Region", "sync": "node" },
+    { "name": "extra", "type": "string", "title": "Extra" }
+  ]`, 1)
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "proxy"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "proxy", "manifest.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cat, err := addon.LoadCatalog(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, ok := cat.ByID("org.example.proxy"); !ok || len(m.Properties) != 4 {
+		t.Fatal("test manifest did not load")
+	}
+	return cat
+}
+
+// syncProxy adds the catalog's add-on with each of its properties set, and its secret.
+func syncProxy(d map[string]any) {
+	d["addons"] = append(d["addons"].([]any), map[string]any{"id": "org.example.proxy", "enabled": false, "settings": map[string]any{
+		"mode": "fast", "token": map[string]any{"secret": "PROXY_TOKEN"}, "region": "eu", "extra": "x", "unknown": "y"}})
+}
+
+func TestSyncAddonPropertiesFollowTheirManifest(t *testing.T) {
+	cat := syncCatalog(t)
+	backup := syncBackup(t, syncProxy)
+	var secrets map[string]any
+	_ = json.Unmarshal(backup.ConfigurationSecrets, &secrets)
+	secrets["secrets"].(map[string]any)["addon:org.example.proxy"] = map[string]any{"PROXY_TOKEN": map[string]any{"kind": "addon", "value": "t"}}
+	backup.ConfigurationSecrets, _ = canonical(secrets)
+	tree, err := SplitForSync(backup, cat, "fw1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := func(p string) map[string]any {
+		for _, a := range syncDoc(t, tree, p)["addons"].([]any) {
+			if a := a.(map[string]any); a["id"] == "org.example.proxy" {
+				settings, _ := a["settings"].(map[string]any)
+				return settings
+			}
+		}
+		return nil
+	}
+	shared, own := proxy("shared/config.json"), proxy("nodes/fw1/config.json")
+	if got := slices.Sorted(maps.Keys(shared)); !slices.Equal(got, []string{"mode", "token"}) {
+		t.Errorf("shared properties %v", got)
+	}
+	if got := slices.Sorted(maps.Keys(own)); !slices.Equal(got, []string{"extra", "region", "unknown"}) {
+		t.Errorf("node properties %v", got)
+	}
+	if got := secretNames(t, tree, "shared/secrets.json"); !slices.Contains(got, "addon:org.example.proxy/PROXY_TOKEN") {
+		t.Errorf("shared secrets %v", got)
+	}
+	joined, err := JoinFromSync(tree, cat)
+	if err != nil || !bytes.Equal(joined.Configuration, backup.Configuration) {
+		t.Fatalf("round trip %v", err)
+	}
+	// A receiving node whose catalog lacks the add-on keeps none of its properties shared, so it refuses the tree.
+	if _, err = JoinFromSync(tree, nil); err == nil {
+		t.Error("joined shared properties of an add-on the catalog does not know")
 	}
 }

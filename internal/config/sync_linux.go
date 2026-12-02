@@ -57,10 +57,15 @@ func validSyncNode(node string) bool {
 	return true
 }
 
-// addonPropertySide is the side of the repository an add-on's top-level property is written to: "shared" or "node".
-// shortcut: every property is node-side until feat/addon-sync-field merges; then it returns the manifest
-// Property.Sync ("shared" for "shared", else "node", undeclared and unknown properties included).
-func addonPropertySide(_ *addon.Manifest, _ string) string { return "node" }
+// addonPropertyShared reports whether an add-on's top-level property is written to the shared folder: declared
+// "shared" by its manifest. A property declared "node", undeclared, or unknown to the catalog is the node's.
+func addonPropertyShared(manifest *addon.Manifest, name string) bool {
+	if manifest == nil {
+		return false
+	}
+	i := slices.IndexFunc(manifest.Properties, func(p addon.Property) bool { return p.Name == name })
+	return i >= 0 && manifest.Properties[i].Sync == "shared"
+}
 
 // syncFormat writes v as the repository holds it: canonical, then one value per line, so one change is one line.
 func syncFormat(v any) ([]byte, error) {
@@ -150,9 +155,7 @@ func syncSecretShared(h heldSecret, catalog *addon.Catalog) bool {
 		return false
 	case "addons":
 		manifest, _ := catalog.ByID(h.key.ID)
-		_, token, _ := strings.Cut(h.path, "/settings/")
-		name := strings.NewReplacer("~1", "/", "~0", "~").Replace(token)
-		return addonPropertySide(manifest, name) == "shared"
+		return addonPropertyShared(manifest, h.property)
 	}
 	return true
 }
@@ -193,7 +196,7 @@ func splitDeclaration(whole map[string]any, catalog *addon.Catalog) (shared, own
 			manifest, _ := catalog.ByID(id)
 			ownSettings := map[string]any{}
 			for name, value := range settings {
-				if addonPropertySide(manifest, name) != "shared" {
+				if !addonPropertyShared(manifest, name) {
 					ownSettings[name] = value
 					delete(settings, name)
 				}

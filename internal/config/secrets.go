@@ -166,9 +166,11 @@ func checkResolvedReferences(d *declaration) error {
 
 // heldSecret is a secret reference of a declaration, with the object and scope that hold it and its path.
 type heldSecret struct {
-	key            objectKey
-	scope          string
-	path           string
+	key   objectKey
+	scope string
+	path  string
+	// property is the add-on setting that holds it; empty outside add-ons.
+	property       string
 	ref            *secretReference
 	markUnresolved func()
 }
@@ -258,10 +260,11 @@ func heldSecrets(d *declaration) []heldSecret {
 			}
 			m := a.Settings[k].(map[string]any)
 			out = append(out, heldSecret{
-				key:   objectKey{"addons", a.ID},
-				scope: scope,
-				path:  fmt.Sprintf("/addons/%d/settings/%s", i, escapeJSONPointer(k)),
-				ref:   ref,
+				key:      objectKey{"addons", a.ID},
+				scope:    scope,
+				path:     fmt.Sprintf("/addons/%d/settings/%s", i, escapeJSONPointer(k)),
+				property: k,
+				ref:      ref,
 				markUnresolved: func() {
 					m["unresolved"] = true
 				},
