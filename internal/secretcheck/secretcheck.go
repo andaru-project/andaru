@@ -20,10 +20,11 @@ const (
 
 // The operations held to the allowlist.
 const (
-	opReveal  = "Secret.Reveal"                                 // loads a value from a store
-	opValue   = "RevealedSecret.Value"                          // takes a loaded secret's value
-	opConvert = "conversion of a RevealedSecretValue"           // makes the value a plain string, bytes or another type
-	opBuild   = "building a revealed secret from a plain value" // RevealedSecretValue(s), secret.Labelled
+	opReveal  = "Secret.Reveal"                                      // loads a value from a store
+	opValue   = "RevealedSecret.Value"                               // takes a loaded secret's value
+	opConvert = "conversion of a RevealedSecretValue"                // makes the value a plain string, bytes or another type
+	opBuild   = "building a revealed secret from a plain value"      // RevealedSecretValue(s), secret.Labelled
+	opKeep    = "a RevealedSecretValue in a struct field or map key" // where fmt and json read the string past its methods
 )
 
 // ddnsSenders are where the dynamic DNS sender's providers take their credentials into the requests they send, and
@@ -51,6 +52,7 @@ var allowed = map[string][]string{
 		"internal/engine.secretsFile.replace",
 	}, ddnsSenders...),
 	opBuild: {},
+	opKeep:  {},
 }
 
 // Analyzer reports each operation outside its allowlist.
@@ -123,6 +125,16 @@ func operation(info *types.Info, n ast.Node) string {
 				}
 			}
 		}
+	case *ast.StructType:
+		for _, f := range n.Fields.List {
+			if keeps(info.TypeOf(f.Type), false) {
+				return opKeep
+			}
+		}
+	case *ast.MapType:
+		if keeps(info.TypeOf(n.Key), true) {
+			return opKeep
+		}
 	case *ast.IndexExpr: // a byte of the value
 		if isNamed(info.TypeOf(n.X), "RevealedSecretValue") {
 			return opConvert
@@ -152,6 +164,29 @@ func operation(info *types.Info, n ast.Node) string {
 		}
 	}
 	return ""
+}
+
+// keeps reports whether t holds the value: is it, or (deep) has it as an element. A key is only the value itself.
+func keeps(t types.Type, key bool) bool {
+	if isNamed(t, "RevealedSecretValue") {
+		return true
+	}
+	if key {
+		return false
+	}
+	switch u := types.Unalias(t).(type) {
+	case *types.Slice:
+		return keeps(u.Elem(), false)
+	case *types.Array:
+		return keeps(u.Elem(), false)
+	case *types.Map:
+		return keeps(u.Elem(), false)
+	case *types.Chan:
+		return keeps(u.Elem(), false)
+	case *types.Pointer:
+		return keeps(u.Elem(), false)
+	}
+	return false
 }
 
 func identOf(e ast.Expr) *ast.Ident {

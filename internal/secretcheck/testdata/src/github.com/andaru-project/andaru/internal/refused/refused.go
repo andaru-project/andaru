@@ -62,3 +62,21 @@ func bypasses(r secret.RevealedSecret, b []byte) {
 func _() {
 	_ = secret.Labelled("x", "y") // want `building a revealed secret from a plain value in internal/refused._`
 }
+
+type holder struct { // want `a RevealedSecretValue in a struct field or map key in internal/refused,`
+	values map[string]secret.RevealedSecretValue
+}
+
+type embeds struct { // want `a RevealedSecretValue in a struct field or map key in internal/refused,`
+	secret.RevealedSecretValue
+}
+
+type kept struct {
+	secrets map[string]secret.RevealedSecret
+} // a RevealedSecret hides its value
+
+var byValue map[secret.RevealedSecretValue]int // want `a RevealedSecretValue in a struct field or map key in internal/refused,`
+
+var values map[string]secret.RevealedSecretValue // a map's values print through their methods
+
+func params(v secret.RevealedSecretValue) (w secret.RevealedSecretValue) { return v } // parameters are not kept
