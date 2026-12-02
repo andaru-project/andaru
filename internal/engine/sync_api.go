@@ -25,11 +25,12 @@ const (
 	syncEnabled             msg.Key = "api.sync.enabled"
 	syncHostKeyInvalid      msg.Key = "api.sync.hostKeyInvalid"
 	syncHostKeyRequired     msg.Key = "api.sync.hostKeyRequired"
+	syncIdentityInUse       msg.Key = "api.sync.identityInUse"
 	syncIdentityNotExported msg.Key = "api.sync.identityNotExported"
 	syncIdentityRequired    msg.Key = "api.sync.identityRequired"
+	syncNodeInUse           msg.Key = "api.sync.nodeInUse"
 	syncPassphraseInvalid   msg.Key = "api.sync.passphraseInvalid"
 	syncRepositoryInvalid   msg.Key = "api.sync.repositoryInvalid"
-	syncRequestInvalid      msg.Key = "api.sync.requestInvalid"
 	syncSettingsRequired    msg.Key = "api.sync.settingsRequired"
 	syncUnavailable         msg.Key = "api.sync.unavailable"
 )
@@ -37,7 +38,13 @@ const (
 const (
 	syncAPIPath = "/api/v1/sync"
 	syncBodyMax = 16 << 10
+	// syncIdentityTarget is the audit target of the identity's export.
+	syncIdentityTarget = "sync-identity"
 )
+
+// syncActions are the API's paths under syncAPIPath, by the method each takes; every one needs backups.create.
+var syncActions = map[string]string{"": http.MethodGet, "settings": http.MethodPut, "probe": http.MethodPost, "identity": http.MethodPost,
+	"identity/export": http.MethodPost, "enable": http.MethodPost, "disable": http.MethodPost}
 
 // syncAPI sets up the settings repository: its settings, the probe of the remote, the identity, enable and disable.
 // The identity, its export and enabling take the account's password and backups.exportSecrets, as a backup with
@@ -91,64 +98,6 @@ func (c *syncCoordinator) status(ctx context.Context) (syncStatus, error) {
 	return out, nil
 }
 
-// configure sets the repository, its pinned host key and the node name, and creates the deploy and signing keys the
-// setup shows. Sync must be disabled.
-func (c *syncCoordinator) configure(repository, hostKey, node string) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	st, err := c.load()
-	if err != nil {
-		return err
-	}
-	if st.Enabled {
-		return errSyncEnabled
-	}
-	for _, name := range []string{"deploy", "signing"} {
-		if _, err = c.key(name); err != nil {
-			return err
-		}
-	}
-	st.RepositoryURL, st.HostKey, st.NodeName = repository, hostKey, node
-	return c.save(st)
-}
-
-// setEnabled turns committing on or off. Enabling needs the settings, the pinned host key and the exported identity.
-func (c *syncCoordinator) setEnabled(enabled bool) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	st, err := c.load()
-	if err != nil {
-		return err
-	}
-	if enabled {
-		id, err := c.identity()
-		switch {
-		case err != nil:
-			return err
-		case st.RepositoryURL == "" || st.NodeName == "":
-			return errSyncSettingsRequired
-		case st.HostKey == "":
-			return errSyncHostKeyRequired
-		case id == nil:
-			return errSyncIdentityRequired
-		case !st.IdentityExported:
-			return errSyncIdentityNotExported
-		}
-	}
-	st.Enabled = enabled
-	if err = c.save(st); err != nil {
-		return err
-	}
-	c.nudge()
-	return nil
-}
-
-var (
-	errSyncHostKeyRequired     = errors.New("no pinned host key")
-	errSyncIdentityRequired    = errors.New("no sync identity")
-	errSyncIdentityNotExported = errors.New("the sync identity was not exported")
-)
-
 func (a *syncAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !noQuery(w, r) {
 		return
@@ -159,9 +108,7 @@ func (a *syncAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, syncAPIPath), "/")
-	method := map[string]string{"": http.MethodGet, "settings": http.MethodPut, "probe": http.MethodPost, "identity": http.MethodPost,
-		"identity/export": http.MethodPost, "enable": http.MethodPost, "disable": http.MethodPost}
-	want, known := method[action]
+	want, known := syncActions[action]
 	switch {
 	case !known:
 		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
@@ -175,7 +122,7 @@ func (a *syncAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch action {
 	case "":
-		a.writeStatus(w, r, http.StatusOK)
+		a.writeStatus(w, r)
 	case "settings":
 		a.settings(w, r, actor)
 	case "probe":
@@ -189,45 +136,30 @@ func (a *syncAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, r, http.StatusAccepted, map[string]string{"id": id})
 	case "disable":
-		if !requireNoBody(w, r) {
-			return
+		if requireNoBody(w, r) && a.audited(w, r, actor, audit.ActionSyncDisabled, "", func() error { return a.sync.setEnabled(false) }) {
+			a.writeStatus(w, r)
 		}
-		a.audited(w, r, actor, audit.ActionSyncDisabled, func() error { return a.sync.setEnabled(false) })
 	default:
 		a.secret(w, r, actor, action)
 	}
 }
 
-func (a *syncAPI) writeStatus(w http.ResponseWriter, r *http.Request, code int) {
+func (a *syncAPI) writeStatus(w http.ResponseWriter, r *http.Request) {
 	status, err := a.sync.status(r.Context())
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, code, status)
-}
-
-// body reads a JSON body with only the fields allowed into target.
-func (a *syncAPI) body(w http.ResponseWriter, r *http.Request, target any, allowed ...string) bool {
-	if !jsonContentType(r.Header.Get("Content-Type")) {
-		writeMessage(w, r, http.StatusUnsupportedMediaType, "UNSUPPORTED_CONTENT", msg.New(identityContentTypeJson))
-		return false
-	}
-	raw, err := readRequestBody(w, r, syncBodyMax)
-	if err != nil || !strictJSON(raw, target, allowed...) {
-		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(syncRequestInvalid))
-		return false
-	}
-	return true
+	writeJSON(w, r, http.StatusOK, status)
 }
 
 func (a *syncAPI) settings(w http.ResponseWriter, r *http.Request, actor requestActor) {
-	var in struct {
+	_, in, ok := decodeIdentityBody[struct {
 		RepositoryURL string `json:"repositoryUrl"`
 		NodeName      string `json:"nodeName"`
 		HostKey       string `json:"hostKey"`
-	}
-	if !a.body(w, r, &in, "repositoryUrl", "nodeName", "hostKey") {
+	}](w, r, syncBodyMax, "repositoryUrl", "nodeName", "hostKey")
+	if !ok {
 		return
 	}
 	if !validRepositoryURL(in.RepositoryURL) {
@@ -247,71 +179,65 @@ func (a *syncAPI) settings(w http.ResponseWriter, r *http.Request, actor request
 		}
 		in.HostKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
 	}
-	a.audited(w, r, actor, audit.ActionSyncSettingsChanged, func() error { return a.sync.configure(in.RepositoryURL, in.HostKey, node) })
+	if a.audited(w, r, actor, audit.ActionSyncSettingsChanged, "", func() error {
+		return a.sync.configure(r.Context(), in.RepositoryURL, in.HostKey, node)
+	}) {
+		a.writeStatus(w, r)
+	}
 }
 
 // secret serves the actions that take the password: generating the identity, exporting it, and enabling.
 func (a *syncAPI) secret(w http.ResponseWriter, r *http.Request, actor requestActor, action string) {
-	var in struct {
+	export := action == "identity/export"
+	fields := []string{"password"}
+	if export {
+		fields = append(fields, "passphrase")
+	}
+	_, in, ok := decodeIdentityBody[struct {
 		Password   string `json:"password"`
 		Passphrase string `json:"passphrase"`
-	}
-	allowed := []string{"password"}
-	if action == "identity/export" {
-		allowed = append(allowed, "passphrase")
-	}
-	if !a.body(w, r, &in, allowed...) {
+	}](w, r, syncBodyMax, fields...)
+	if !ok {
 		return
 	}
 	password := []byte(in.Password)
 	defer clear(password)
-	if action == "identity/export" && backup.ValidatePassphrase(in.Passphrase) != nil {
+	if export && backup.ValidatePassphrase(in.Passphrase) != nil {
 		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(syncPassphraseInvalid))
 		return
 	}
-	if !actor.Root && (actor.Actor.Kind != authz.ActorAccount || !hasCapability(actor, authz.BackupsExportSecrets) || len(password) == 0) {
+	if !mayExportSecrets(actor, password) {
 		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden))
 		return
 	}
-	auditAction := map[string]audit.Action{"identity": audit.ActionSyncIdentityGenerated, "identity/export": audit.ActionSecretExported, "enable": audit.ActionSyncEnabled}[action]
-	finish, err := beginAudit(r.Context(), a.audits, actor, auditAction, "")
-	if err != nil {
-		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(msg.AuditUnavailable))
-		return
+	auditAction, target := audit.ActionSyncEnabled, ""
+	switch action {
+	case "identity":
+		auditAction = audit.ActionSyncIdentityGenerated
+	case "identity/export":
+		auditAction, target = audit.ActionSecretExported, syncIdentityTarget
 	}
 	var recipient string
 	var sealed []byte
-	err = a.locked(r.Context(), func() error {
-		if !actor.Root {
-			valid, err := a.verify(r.Context(), actor.AccountID, password)
-			if err != nil {
+	if !a.audited(w, r, actor, auditAction, target, func() error {
+		return a.locked(r.Context(), func() error {
+			if err := verifyExportPassword(r.Context(), a.verify, actor, password); err != nil {
 				return err
 			}
-			if !valid {
-				return identity.ErrAuthentication
+			var err error
+			switch action {
+			case "identity":
+				recipient, err = a.sync.generateIdentity(r.Context())
+			case "identity/export":
+				sealed, err = a.sync.exportIdentity(r.Context(), in.Passphrase)
+			default:
+				err = a.sync.setEnabled(true)
 			}
-		}
-		var err error
-		switch action {
-		case "identity":
-			recipient, err = a.sync.generateIdentity()
-		case "identity/export":
-			sealed, err = a.sync.exportIdentity(r.Context(), in.Passphrase)
-		default:
-			err = a.sync.setEnabled(true)
-		}
-		return err
-	})
-	if err != nil {
-		finish(audit.ResultFailure)
-		if errors.Is(err, identity.ErrAuthentication) {
-			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden))
-			return
-		}
-		a.fail(w, r, err)
+			return err
+		})
+	}) {
 		return
 	}
-	finish(audit.ResultSuccess)
 	switch action {
 	case "identity":
 		writeJSON(w, r, http.StatusOK, map[string]string{"recipient": recipient})
@@ -321,56 +247,76 @@ func (a *syncAPI) secret(w http.ResponseWriter, r *http.Request, actor requestAc
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(sealed)
 	default:
-		a.writeStatus(w, r, http.StatusOK)
+		a.writeStatus(w, r)
 	}
 }
 
-// audited runs a change audited as action and answers with the status.
-func (a *syncAPI) audited(w http.ResponseWriter, r *http.Request, actor requestActor, action audit.Action, fn func() error) {
-	finish, err := beginAudit(r.Context(), a.audits, actor, action, "")
+// audited runs a change audited as action on target; false when it failed, which it answered.
+func (a *syncAPI) audited(w http.ResponseWriter, r *http.Request, actor requestActor, action audit.Action, target string, fn func() error) bool {
+	finish, err := beginAudit(r.Context(), a.audits, actor, action, target)
 	if err != nil {
 		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(msg.AuditUnavailable))
-		return
+		return false
 	}
 	if err = fn(); err != nil {
 		finish(audit.ResultFailure)
 		a.fail(w, r, err)
-		return
+		return false
 	}
 	finish(audit.ResultSuccess)
-	a.writeStatus(w, r, http.StatusOK)
+	return true
+}
+
+// syncRefusals are the changes refused for the state the settings repository is in.
+var syncRefusals = map[error]*msg.Error{
+	errSyncEnabled:             msg.New(syncEnabled),
+	errSyncSettingsRequired:    msg.New(syncSettingsRequired),
+	errSyncHostKeyRequired:     msg.New(syncHostKeyRequired),
+	errSyncIdentityRequired:    msg.New(syncIdentityRequired),
+	errSyncIdentityNotExported: msg.New(syncIdentityNotExported),
+	errSyncIdentityInUse:       msg.New(syncIdentityInUse),
+	errSyncNodeInUse:           msg.New(syncNodeInUse),
 }
 
 // fail answers a refused or failed change.
 func (a *syncAPI) fail(w http.ResponseWriter, r *http.Request, err error) {
-	refusals := []struct {
-		err error
-		m   *msg.Error
-	}{{errSyncEnabled, msg.New(syncEnabled)}, {errSyncSettingsRequired, msg.New(syncSettingsRequired)}, {errSyncHostKeyRequired, msg.New(syncHostKeyRequired)},
-		{errSyncIdentityRequired, msg.New(syncIdentityRequired)}, {errSyncIdentityNotExported, msg.New(syncIdentityNotExported)}}
-	for _, refusal := range refusals {
-		if errors.Is(err, refusal.err) {
-			writeMessage(w, r, http.StatusConflict, "SYNC_NOT_READY", refusal.m)
-			return
-		}
-	}
-	if errors.Is(err, authz.ErrTransitionInProgress) {
-		writeSecurityError(w, r, err)
+	if refusal, ok := syncRefusals[err]; ok {
+		writeMessage(w, r, http.StatusConflict, "SYNC_NOT_READY", refusal)
 		return
 	}
-	slog.ErrorContext(r.Context(), "settings sync", "path", r.URL.Path, "error", err)
-	writeMessage(w, r, http.StatusServiceUnavailable, "SYNC_UNAVAILABLE", msg.New(syncUnavailable))
+	switch {
+	case errors.Is(err, identity.ErrAuthentication):
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden))
+	case errors.Is(err, authz.ErrTransitionInProgress):
+		writeSecurityError(w, r, err)
+	default:
+		slog.ErrorContext(r.Context(), "settings sync", "path", r.URL.Path, "error", err)
+		writeMessage(w, r, http.StatusServiceUnavailable, "SYNC_UNAVAILABLE", msg.New(syncUnavailable))
+	}
 }
 
-// validRepositoryURL reports whether s is an SSH repository: ssh://[user@]host[:port]/path or user@host:path.
+// validRepositoryURL reports whether s is an SSH repository: ssh://[user@]host[:port]/path or user@host:path. No part
+// may read as an option to ssh or git.
 func validRepositoryURL(s string) bool {
 	if s == "" || len(s) > 2048 || strings.HasPrefix(s, "-") || strings.ContainsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
 		return false
 	}
 	if u, err := url.Parse(s); err == nil && u.Scheme != "" {
-		return u.Scheme == "ssh" && u.Hostname() != "" && strings.Trim(u.Path, "/") != "" && u.RawQuery == "" && u.Fragment == ""
+		if u.Scheme != "ssh" || u.Hostname() == "" || strings.HasPrefix(u.Hostname(), "-") || strings.Trim(u.Path, "/") == "" || u.RawQuery != "" || u.Fragment != "" {
+			return false
+		}
+		if u.User != nil {
+			if _, hasPassword := u.User.Password(); hasPassword || strings.HasPrefix(u.User.Username(), "-") {
+				return false
+			}
+		}
+		if p := u.Port(); p != "" {
+			n, err := strconv.Atoi(p)
+			return err == nil && n >= 1 && n <= 65535
+		}
+		return true
 	}
 	user, rest, ok := strings.Cut(s, "@")
 	host, path, scp := strings.Cut(rest, ":")
-	return ok && scp && user != "" && host != "" && path != "" && !strings.ContainsAny(user+host, "/:") && !strings.HasPrefix(host, "-")
+	return ok && scp && user != "" && host != "" && path != "" && !strings.ContainsAny(user+host, "/:") && !strings.HasPrefix(host, "-") && !strings.HasPrefix(path, "-")
 }
