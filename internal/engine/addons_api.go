@@ -178,18 +178,7 @@ type addonWebUIView struct {
 	URL            string     `json:"url,omitempty"`
 	OriginConflict bool       `json:"originConflict"`
 	// Conflict says why the link is hidden, when OriginConflict is set.
-	Conflict *engineMessage `json:"conflict,omitempty"`
-}
-
-// engineMessage is a message the web UI shows: its catalog key and params, and the English, for any other client.
-type engineMessage struct {
-	Message string         `json:"message"`
-	Key     string         `json:"key"`
-	Params  map[string]any `json:"params,omitempty"`
-}
-
-func newEngineMessage(m *msg.Error) *engineMessage {
-	return &engineMessage{Message: m.Error(), Key: string(m.Key), Params: m.Params}
+	Conflict *msg.Error `json:"conflict,omitempty"`
 }
 
 type addonSummary struct {
@@ -692,12 +681,12 @@ func (a *addonsAPI) buildWebUI(m *addon.Manifest, saved addonSavedEntry, install
 	view.Hostname = hostname
 	if !addon.ValidHostname(hostname) {
 		view.OriginConflict = true
-		view.Conflict = newEngineMessage(msg.New(addonsWebUIHostnameInvalid))
+		view.Conflict = msg.New(addonsWebUIHostnameInvalid)
 		return view
 	}
 	if config.MatchesManagementOrigin(a.origins, snapRaw, hostname) {
 		view.OriginConflict = true
-		view.Conflict = newEngineMessage(msg.New(addonsWebUIManagementHost))
+		view.Conflict = msg.New(addonsWebUIManagementHost)
 		return view
 	}
 	idx := slices.IndexFunc(m.Endpoints, func(ep addon.EndpointSpec) bool { return ep.Name == m.WebUI.Endpoint })
@@ -720,12 +709,12 @@ func (a *addonsAPI) buildWebUI(m *addon.Manifest, saved addonSavedEntry, install
 	parsed, err := url.Parse(assembled)
 	if err != nil || parsed.User != nil || parsed.Hostname() == "" {
 		view.OriginConflict = true
-		view.Conflict = newEngineMessage(msg.New(addonsWebUIURLInvalid))
+		view.Conflict = msg.New(addonsWebUIURLInvalid)
 		return view
 	}
 	if config.MatchesManagementOrigin(a.origins, snapRaw, parsed.Hostname()) {
 		view.OriginConflict = true
-		view.Conflict = newEngineMessage(msg.New(addonsWebUIManagementHost))
+		view.Conflict = msg.New(addonsWebUIManagementHost)
 		return view
 	}
 	view.URL = parsed.String()

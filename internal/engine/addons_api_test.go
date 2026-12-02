@@ -204,7 +204,7 @@ func TestAddonsAPICapabilityGatingWebUIOriginAndLogs(t *testing.T) {
 	if detail.WebUI == nil || !detail.WebUI.OriginConflict || detail.WebUI.URL != "" {
 		t.Fatalf("expected multi-origin conflict suppression for admin.corp, got %+v", detail.WebUI)
 	}
-	if c := detail.WebUI.Conflict; c == nil || c.Key != string(addonsWebUIManagementHost) || c.Message == "" {
+	if c := detail.WebUI.Conflict; c == nil || c.Key != addonsWebUIManagementHost {
 		t.Fatalf("conflict = %+v, want the management host key", c)
 	}
 
@@ -231,8 +231,8 @@ func TestAddonsAPICapabilityGatingWebUIOriginAndLogs(t *testing.T) {
 		if evilDetail.WebUI == nil || !evilDetail.WebUI.OriginConflict || evilDetail.WebUI.URL != "" {
 			t.Fatalf("host %q was not suppressed: %+v", evilHost, evilDetail.WebUI)
 		}
-		if c := evilDetail.WebUI.Conflict; c == nil || c.Message == "" ||
-			(c.Key != string(addonsWebUIHostnameInvalid) && c.Key != string(addonsWebUIManagementHost) && c.Key != string(addonsWebUIURLInvalid)) {
+		if c := evilDetail.WebUI.Conflict; c == nil ||
+			(c.Key != addonsWebUIHostnameInvalid && c.Key != addonsWebUIManagementHost && c.Key != addonsWebUIURLInvalid) {
 			t.Fatalf("host %q: conflict = %+v, want a keyed reason", evilHost, c)
 		}
 	}

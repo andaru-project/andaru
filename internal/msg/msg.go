@@ -2,7 +2,11 @@
 // into text. Its English, for logs, the CLI and operators, is the same catalog's.
 package msg
 
-import "github.com/andaru-project/andaru/web/src/locales"
+import (
+	"encoding/json"
+
+	"github.com/andaru-project/andaru/web/src/locales"
+)
 
 // Key names a message in the presentation layer's catalog: engine.<key> in web/src/locales/en.json.
 type Key string
@@ -14,6 +18,8 @@ const (
 	MethodNotAllowed Key = "common.methodNotAllowed"
 	NotFound         Key = "common.notFound"
 	RequestInvalid   Key = "common.requestInvalid"
+	// Detail is text from elsewhere with nothing to add, and a message saved as plain English before messages had keys.
+	Detail Key = "common.detail"
 )
 
 // Error is a message for the user: its key and arguments.
@@ -39,4 +45,29 @@ func (e *Error) With(params map[string]any) *Error {
 	c := *e
 	c.Params = params
 	return &c
+}
+
+// wire is a message as the API sends it and state files keep it: its English for clients that do not render keys, and
+// the key and params the web UI renders.
+type wire struct {
+	Message string         `json:"message"`
+	Key     Key            `json:"key"`
+	Params  map[string]any `json:"params,omitempty"`
+}
+
+func (e *Error) MarshalJSON() ([]byte, error) { return json.Marshal(wire{e.Error(), e.Key, e.Params}) }
+
+// UnmarshalJSON reads a message, or the plain English a state file or bus event held before messages had keys.
+func (e *Error) UnmarshalJSON(b []byte) error {
+	var s string
+	if json.Unmarshal(b, &s) == nil {
+		*e = Error{Key: Detail, Params: map[string]any{"detail": s}}
+		return nil
+	}
+	var w wire
+	if err := json.Unmarshal(b, &w); err != nil {
+		return err
+	}
+	*e = Error{Key: w.Key, Params: w.Params}
+	return nil
 }
