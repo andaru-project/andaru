@@ -20,6 +20,7 @@ const (
 	addonsInterfaceZoneConflict       msg.Key = "render.addons.interfaceZoneConflict"
 	filterForeignFilter               msg.Key = "render.filter.foreignFilter"
 	filterManagementRequiredIpsec     msg.Key = "render.filter.managementRequiredIpsec"
+	filterManagementRequiredMetrics   msg.Key = "render.filter.managementRequiredMetrics"
 	filterManagementRequiredOpenvpn   msg.Key = "render.filter.managementRequiredOpenvpn"
 	filterManagementRequiredRules     msg.Key = "render.filter.managementRequiredRules"
 	filterManagementRequiredUpnp      msg.Key = "render.filter.managementRequiredUpnp"
@@ -90,6 +91,9 @@ func (r *renderer) filterChains() {
 		}
 		if d.UPnP != nil && d.UPnP.Enabled {
 			r.find("error", "MANAGEMENT_REQUIRED", "/management", msg.New(filterManagementRequiredUpnp))
+		}
+		if d.Metrics != nil && d.Metrics.Enabled {
+			r.find("error", "MANAGEMENT_REQUIRED", "/management", msg.New(filterManagementRequiredMetrics))
 		}
 		if slices.ContainsFunc(d.VPN.OpenVPN, func(o openvpnInstance) bool { return o.Enabled }) {
 			r.find("error", "MANAGEMENT_REQUIRED", "/management", msg.New(filterManagementRequiredOpenvpn))
@@ -239,6 +243,8 @@ func (r *renderer) filterChains() {
 	input = append(input, r.ipsecListeners()...)
 	upnpInput, upnpForward, upnpMarkLine := r.upnpFilter(len(reqids) > 0)
 	input = append(input, upnpInput...)
+	metricsInput := r.metricsFilter()
+	input = append(input, metricsInput...)
 	input = append(input, r.openvpnListeners()...)
 	// While an HTTP-01 challenge runs, the engine fills acme_http01_active with its segments' interfaces: port 80 to
 	// the firewall there goes to andaru-outbound's responder. Empty, it redirects nothing.
@@ -364,6 +370,9 @@ func (r *renderer) filterChains() {
 	}
 	if len(upnpForward) > 0 {
 		nftSources = append(nftSources, "/upnp")
+	}
+	if len(metricsInput) > 0 {
+		nftSources = append(nftSources, "/metrics", "/virtualAddresses")
 	}
 	r.file(nftPath, "0644", script, nftSources)
 }

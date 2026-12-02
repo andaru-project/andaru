@@ -49,6 +49,8 @@ type CertSync struct {
 	IPsec map[string]string `json:"ipsec,omitempty"`
 	// OpenVPN are, by interface name, each instance's ca.crt, cert.crt and cert.key.
 	OpenVPN map[string]map[string]string `json:"openvpn,omitempty"`
+	// Metrics is the certificate the metrics listener serves; nil leaves its files as they are.
+	Metrics *CertPair `json:"metrics,omitempty"`
 }
 
 // CertPair is a PEM certificate, its chain appended, and its private key.
@@ -72,6 +74,9 @@ var lookupWebUser = func() (uid, gid int, err error) {
 
 // Validate refuses a payload naming a file or add-on outside what cert-sync may write.
 func (s CertSync) Validate() error {
+	if s.Metrics != nil && (s.Metrics.Cert == "" || s.Metrics.Key == "") {
+		return errors.New("cert-sync: the metrics certificate needs a certificate and a key")
+	}
 	if s.Web != nil && (s.Web.Cert == "" || s.Web.Key == "") {
 		return errors.New("cert-sync: the web certificate needs a certificate and a key")
 	}
@@ -130,7 +135,7 @@ func (r Realizer) SyncCertificates(ctx context.Context, s CertSync) error {
 			return err
 		}
 	}
-	return errors.Join(r.syncWebCertificate(ctx, s.Web, s.KeepWeb), r.syncAddonCertificates(s.Addons), r.syncIPsecCertificates(ctx, s.IPsec), r.syncOpenVPNCertificates(ctx, s.OpenVPN))
+	return errors.Join(r.syncWebCertificate(ctx, s.Web, s.KeepWeb), r.syncAddonCertificates(s.Addons), r.syncIPsecCertificates(ctx, s.IPsec), r.syncOpenVPNCertificates(ctx, s.OpenVPN), r.syncMetricsCertificate(ctx, s.Metrics))
 }
 
 func (r Realizer) syncWebCertificate(ctx context.Context, pair *CertPair, keepWeb bool) error {
