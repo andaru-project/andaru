@@ -736,7 +736,7 @@ func (c *acmeCoordinator) recordLocked(o config.ACMEOrder, staging bool, res acm
 			st.LastSucceededAt = &now
 		}
 	} else {
-		st.State, st.LastError = "failed", clippedDetail(res.Error)
+		st.State, st.LastError = "failed", clipped(res.Error)
 	}
 	c.saveLocked()
 }
@@ -756,17 +756,20 @@ func (c *acmeCoordinator) notifyRun(o config.ACMEOrder, staging bool, res acme.R
 	}
 }
 
-// clippedDetail is m with its {detail}, text from elsewhere, clipped as a notification's detail is.
-func clippedDetail(m *msg.Error) *msg.Error {
+// clipped is m with its string params, text from the CA or elsewhere, clipped: the {detail} as a notification's
+// detail is, any other as a subject.
+func clipped(m *msg.Error) *msg.Error {
 	if m == nil {
 		return nil
 	}
-	d, ok := m.Params["detail"].(string)
-	if !ok {
-		return m
-	}
 	p := maps.Clone(m.Params)
-	p["detail"] = notify.Detail(d)
+	for k, v := range p {
+		if s, ok := v.(string); ok && k == "detail" {
+			p[k] = notify.Detail(s)
+		} else if ok {
+			p[k] = notify.Subject(s)
+		}
+	}
 	return m.With(p)
 }
 

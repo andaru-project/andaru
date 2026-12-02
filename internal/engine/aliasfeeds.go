@@ -33,10 +33,7 @@ const (
 	aliasFetchFailed  msg.Key = "aliases.listFailed"
 	aliasLookupFailed msg.Key = "aliases.namesFailed"
 	aliasNameNetwork  msg.Key = "aliases.nameNetwork"
-	aliasNoAddresses  msg.Key = "aliases.noAddresses"
-	// aliasNoNameResolved is a host-name alias none of whose names resolved; each name says why.
-	aliasNoNameResolved msg.Key = "aliases.noNameResolved"
-	aliasNoAnswer       msg.Key = "aliases.noAnswer"
+	aliasNoAnswer     msg.Key = "aliases.noAnswer"
 )
 
 const (
@@ -489,7 +486,7 @@ func apply(a config.DynamicAlias, s *aliasfeed.State, r aliasfeed.Result, now ti
 		}
 		members, err := aliasfeed.Members(r.Members)
 		if err != nil {
-			return err.(*msg.Error)
+			return err
 		}
 		s.Members, s.LastSuccess = members, at
 		return nil
@@ -514,11 +511,11 @@ func apply(a config.DynamicAlias, s *aliasfeed.State, r aliasfeed.Result, now ti
 		case !ok:
 			got.Error = msg.New(aliasNoAnswer)
 		case got.Error == nil && len(got.Addresses) == 0:
-			got.Error = msg.New(aliasNoAddresses)
+			got.Error = aliasfeed.NoAddresses()
 		case got.Error == nil:
 			addresses, err := aliasfeed.Members(got.Addresses)
 			if err != nil {
-				return err.(*msg.Error)
+				return err
 			}
 			if slices.ContainsFunc(addresses, func(m string) bool { return strings.Contains(m, "/") }) {
 				return msg.New(aliasNameNetwork).With(map[string]any{"name": name})
@@ -533,12 +530,12 @@ func apply(a config.DynamicAlias, s *aliasfeed.State, r aliasfeed.Result, now ti
 	}
 	members, err := aliasfeed.Members(all)
 	if err != nil {
-		return err.(*msg.Error)
+		return err
 	}
 	s.Names, s.Members = names, members
 	// Each name's reason is its own, in s.Names.
 	if failed == len(a.Names) {
-		return msg.New(aliasNoNameResolved)
+		return aliasfeed.NoNameResolved()
 	}
 	s.LastSuccess = at
 	return nil
@@ -563,7 +560,13 @@ func (f *aliasFeeds) tell(a config.DynamicAlias, s aliasfeed.State) {
 	if s.Failures >= aliasFailures {
 		r.Severity, r.Link, r.Requires = notify.Warning, aliasesPage, string(authz.ConfigurationRead)
 		r.Subject = notify.Subject(fmt.Sprintf("The alias %s failed to refresh %d times in a row", a.Name, s.Failures))
-		r.Detail = notify.Detail(s.LastError.Error() + "\nThe last good list stays in use.")
+		detail := s.LastError.Error()
+		for _, n := range s.Names { // each name's own reason, so the notification says why
+			if n.Error != nil {
+				detail += "\n" + n.Name + ": " + n.Error.Error()
+			}
+		}
+		r.Detail = notify.Detail(detail + "\nThe last good list stays in use.")
 	}
 	topic, payload, err := notify.Event(aliasSource, r)
 	if err == nil {

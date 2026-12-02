@@ -345,7 +345,7 @@ func (is *Issuer) issue(ctx context.Context, job Job) (certPEM, chainPEM, accoun
 	}
 	der, _, err := client.CreateOrderCert(ctx, order.FinalizeURL, job.CSR, true)
 	if err != nil {
-		return "", "", accountURI, msg.New(finalizeFailed).With(caParams(err, nil))
+		return "", "", accountURI, caFailed(err, msg.New(finalizeFailed).With(caParams(err, nil)))
 	}
 	if len(der) == 0 {
 		return "", "", accountURI, msg.New(noCertificate)
@@ -400,15 +400,21 @@ func decodeEAB(s string) ([]byte, error) {
 	return b, nil
 }
 
-// caParams is params with the CA's answer as the {detail}: its problem document's type and detail, never a request
-// URL or oversized body.
+// caParams is params with the CA's answer as the {detail}: its problem document's type and detail, or a failed
+// order's status or authorization's identifier, never a request URL or oversized body.
 func caParams(err error, params map[string]any) map[string]any {
 	var detail string
 	var e *xacme.Error
+	var oe *xacme.OrderError
+	var ae *xacme.AuthorizationError
 	var ue *url.Error
 	switch {
 	case errors.As(err, &e):
 		detail = fmt.Sprintf("%s: %s", e.ProblemType, e.Detail)
+	case errors.As(err, &oe): // its Error() holds the order's URL
+		detail = oe.Status
+	case errors.As(err, &ae): // its Error() holds the authorization's URL
+		detail = ae.Identifier
 	case errors.As(err, &ue) && ue.Err != nil:
 		detail = ue.Err.Error()
 	default:

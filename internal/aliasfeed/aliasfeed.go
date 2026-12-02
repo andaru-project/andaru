@@ -25,13 +25,17 @@ import (
 
 // Why a list or a name's answer is not taken.
 const (
-	// NoAddresses is a name that resolved to no address.
-	NoAddresses msg.Key = "aliases.noAddresses"
-	// NoNameResolved is a host-name alias none of whose names resolved; each name says why.
-	NoNameResolved msg.Key = "aliases.noNameResolved"
 	memberInvalid  msg.Key = "aliases.memberInvalid"
+	noAddresses    msg.Key = "aliases.noAddresses"
+	noNameResolved msg.Key = "aliases.noNameResolved"
 	tooManyMembers msg.Key = "aliases.tooManyMembers"
 )
+
+// NoAddresses is a name that resolved to no address.
+func NoAddresses() *msg.Error { return msg.New(noAddresses) }
+
+// NoNameResolved is a host-name alias none of whose names resolved; each name says why.
+func NoNameResolved() *msg.Error { return msg.New(noNameResolved) }
 
 const (
 	// Filter is what andaru-outbound's consumer, Consumer, reads.
@@ -186,7 +190,7 @@ const Corrupt = ".corrupt-"
 // Members checks a list of addresses and networks and returns it in the form the sets take: each an IPv4 or IPv6
 // address or network, a network without host bits, an IPv4-mapped address as IPv4, sorted, each once, at most
 // MaxMembers.
-func Members(in []string) ([]string, error) {
+func Members(in []string) ([]string, *msg.Error) {
 	if len(in) > MaxMembers {
 		return nil, msg.New(tooManyMembers).With(map[string]any{"count": len(in), "max": MaxMembers})
 	}

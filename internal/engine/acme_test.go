@@ -505,3 +505,18 @@ func TestACMEStateLegacyLastError(t *testing.T) {
 		t.Fatalf("state %+v", st)
 	}
 }
+
+// Every string param of a run's error, text from the CA, is clipped before it is kept and shown.
+func TestACMEClipsEveryParam(t *testing.T) {
+	huge := strings.Repeat("x", 100<<10)
+	m := clipped(msg.New(msg.Detail).With(map[string]any{"detail": huge, "domain": huge, "count": 3}))
+	if d, _ := m.Params["detail"].(string); len(d) > 4096 {
+		t.Fatalf("detail %d bytes", len(d))
+	}
+	if d, _ := m.Params["domain"].(string); len(d) > 256 || m.Params["count"] != 3 {
+		t.Fatalf("params %d bytes, count %v", len(d), m.Params["count"])
+	}
+	if clipped(nil) != nil {
+		t.Fatal("nil")
+	}
+}

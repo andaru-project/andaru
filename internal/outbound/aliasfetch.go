@@ -23,15 +23,12 @@ import (
 
 // Why an alias's list was not fetched, or a name not resolved.
 const (
-	aliasFetchFailed     msg.Key = "aliases.fetchFailed"
-	aliasHTTPStatus      msg.Key = "aliases.httpStatus"
-	aliasLineInvalid     msg.Key = "aliases.lineInvalid"
-	aliasListTooLarge    msg.Key = "aliases.listTooLarge"
-	aliasLocationInvalid msg.Key = "aliases.locationInvalid"
-	aliasLookupFailed    msg.Key = "aliases.lookupFailed"
-	aliasNoAddresses     msg.Key = "aliases.noAddresses"
-	// aliasNoNameResolved is a host-name alias none of whose names resolved; each name says why.
-	aliasNoNameResolved    msg.Key = "aliases.noNameResolved"
+	aliasFetchFailed       msg.Key = "aliases.fetchFailed"
+	aliasHTTPStatus        msg.Key = "aliases.httpStatus"
+	aliasLineInvalid       msg.Key = "aliases.lineInvalid"
+	aliasListTooLarge      msg.Key = "aliases.listTooLarge"
+	aliasLocationInvalid   msg.Key = "aliases.locationInvalid"
+	aliasLookupFailed      msg.Key = "aliases.lookupFailed"
 	aliasNotList           msg.Key = "aliases.notList"
 	aliasRedirectDowngrade msg.Key = "aliases.redirectDowngrade"
 	aliasRedirectScheme    msg.Key = "aliases.redirectScheme"
@@ -133,11 +130,7 @@ func parseList(body []byte) ([]string, *msg.Error) {
 		}
 		seen[m[0]] = struct{}{}
 	}
-	members, err := aliasfeed.Members(slices.Collect(maps.Keys(seen)))
-	if err != nil {
-		return nil, err.(*msg.Error)
-	}
-	return members, nil
+	return aliasfeed.Members(slices.Collect(maps.Keys(seen)))
 }
 
 // resolve looks up each name at once, each within lookupFor. A name with no addresses failed.
@@ -165,7 +158,7 @@ func resolve(ctx context.Context, lookup func(context.Context, string) ([]netip.
 				}
 			}
 			if r.Error == nil && len(r.Addresses) == 0 {
-				r.Error = msg.New(aliasNoAddresses)
+				r.Error = aliasfeed.NoAddresses()
 			}
 			mu.Lock()
 			out[name] = r
@@ -298,7 +291,7 @@ func (s *Service) fetch(ctx context.Context, alias string, req aliasfeed.Request
 	}
 	r.OK = failed < len(req.Names)
 	if !r.OK {
-		r.Error = msg.New(aliasNoNameResolved)
+		r.Error = aliasfeed.NoNameResolved()
 	}
 	members, _ := aliasfeed.Members(all)
 	return r, len(members)

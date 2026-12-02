@@ -261,8 +261,8 @@ func TestHostNameResultsKeepEachName(t *testing.T) {
 	// Every name failing fails the alias; a name answered with no addresses, and none an error, failed.
 	s = b.answer(hostAlias, aliasfeed.Result{Request: b.ask(hostAlias), OK: true, Names: map[string]aliasfeed.NameResult{
 		"a.example": {}, "b.example": {Error: plainMsg("SERVFAIL")}}})
-	if !slices.Equal(s.Members, []string{"192.0.2.2", "192.0.2.9"}) || s.Failures != 1 || s.LastError.Key != aliasNoNameResolved ||
-		s.Names[0].Error.Key != aliasNoAddresses || s.Names[1].Error.Error() != "SERVFAIL" {
+	if !slices.Equal(s.Members, []string{"192.0.2.2", "192.0.2.9"}) || s.Failures != 1 || s.LastError.Key != aliasfeed.NoNameResolved().Key ||
+		s.Names[0].Error.Key != aliasfeed.NoAddresses().Key || s.Names[1].Error.Error() != "SERVFAIL" {
 		t.Fatalf("state %+v", s)
 	}
 	// A network for a name is not valid, and replaces nothing.
@@ -947,3 +947,19 @@ func TestEachStartClearsAWellAlias(t *testing.T) {
 
 // plainMsg is a message as andaru-outbound sent text before messages had keys.
 func plainMsg(s string) *msg.Error { return msg.Wrap(msg.Detail, errors.New(s)) }
+
+// A host-name alias whose names all keep failing is told with each name's reason.
+func TestAliasNoticeSaysEachNamesReason(t *testing.T) {
+	b := newFeedBench(t)
+	b.f.tell(b.list[1], aliasfeed.State{Failures: aliasFailures, LastError: aliasfeed.NoNameResolved(), Names: []aliasfeed.Name{
+		{Name: "a.example", Error: aliasfeed.NoAddresses()}, {Name: "b.example", Error: plainMsg("SERVFAIL")}}})
+	var r notify.Raise
+	for _, p := range b.sent {
+		if p.topic == "notification/"+aliasSource {
+			_ = json.Unmarshal(p.payload, &bus.Event{Data: &r})
+		}
+	}
+	if want := "None of the alias's names resolved.\na.example: The name has no addresses.\nb.example: SERVFAIL\nThe last good list stays in use."; r.Detail != want {
+		t.Fatalf("detail %q", r.Detail)
+	}
+}

@@ -223,7 +223,7 @@ func TestResolve(t *testing.T) {
 
 	req.Names = []string{"nx.example", "empty.example", "slow.example", "zone-only.example"}
 	r, _ = s.fetch(context.Background(), "x", req)
-	if r.OK || r.Error.Key != aliasNoNameResolved || len(r.Names) != 4 {
+	if r.OK || r.Error.Key != aliasfeed.NoNameResolved().Key || len(r.Names) != 4 {
 		t.Fatalf("all failing: %+v", r)
 	}
 	// Each name says why, keyed, with the resolver's own text as the detail.

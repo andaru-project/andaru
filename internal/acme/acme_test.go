@@ -18,6 +18,9 @@ import (
 	"testing"
 	"time"
 
+	xacme "golang.org/x/crypto/acme"
+
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pki"
 )
 
@@ -443,5 +446,23 @@ func TestPropagationTimeoutStillCleansUp(t *testing.T) {
 func TestZones(t *testing.T) {
 	if got := zones("_acme-challenge.a.b.example.com"); !slices.Equal(got, []string{"a.b.example.com", "b.example.com", "example.com"}) {
 		t.Fatal(got)
+	}
+}
+
+// A failed order or authorization says its status or identifier, never the CA's URL its Error() holds.
+func TestCAErrorsHoldNoURL(t *testing.T) {
+	for _, err := range []error{
+		&xacme.OrderError{OrderURL: "https://ca.example/acme/order/7", Status: "invalid"},
+		&xacme.AuthorizationError{URI: "https://ca.example/acme/authz/7", Identifier: "edge.example.com"},
+	} {
+		for _, m := range []*msg.Error{
+			msg.New(finalizeFailed).With(caParams(err, nil)),
+			caFailed(err, msg.New(finalizeFailed).With(caParams(err, nil))),
+		} {
+			raw, _ := json.Marshal(m)
+			if strings.Contains(string(raw), "ca.example") {
+				t.Errorf("%T: %s", err, raw)
+			}
+		}
 	}
 }
