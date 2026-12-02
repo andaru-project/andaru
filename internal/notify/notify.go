@@ -379,8 +379,11 @@ func params(p map[string]any, lines, nest bool) bool {
 }
 
 // Clip is m with its string params, text from elsewhere, made what the layer accepts: its {detail} as Detail makes it,
-// any other as Subject does, and a message's as Clip does.
-func Clip(m *msg.Error) *msg.Error {
+// any other as Subject does, and a message's as Clip does. A message within that one, or a param that is no text,
+// number, boolean or message, becomes its English.
+func Clip(m *msg.Error) *msg.Error { return clip(m, true) }
+
+func clip(m *msg.Error, nest bool) *msg.Error {
 	if m == nil {
 		return nil
 	}
@@ -394,7 +397,14 @@ func Clip(m *msg.Error) *msg.Error {
 				p[k] = Subject(v)
 			}
 		case *msg.Error:
-			p[k] = Clip(v)
+			if nest && v != nil {
+				p[k] = clip(v, false)
+			} else {
+				p[k] = Subject(v.Error())
+			}
+		case bool, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
+		default:
+			p[k] = Subject(fmt.Sprint(v))
 		}
 	}
 	return m.With(p)
@@ -514,6 +524,16 @@ func raise(tx *sql.Tx, source string, r Raise, at time.Time) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	// A row from before notifications had keys holds their English: the same English is the same notification, which
+	// is rewritten keyed, not sent again.
+	var was struct{ severity, subject, detail, link, requires string }
+	err = tx.QueryRow(`SELECT severity, subject, detail, link, requires FROM active WHERE source = ? AND key = ?`, source, r.Key).
+		Scan(&was.severity, &was.subject, &was.detail, &was.link, &was.requires)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	legacy := err == nil && !strings.HasPrefix(was.subject, "{") && was.severity == r.Severity && was.link == r.Link &&
+		was.requires == r.Requires && was.subject == r.Subject.Error() && was.detail == r.Body("en")
 	res, err := tx.Exec(`INSERT INTO active (source, key, severity, subject, detail, link, requires, raised, updated)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (source, key) DO UPDATE SET severity = excluded.severity, subject = excluded.subject,
@@ -524,7 +544,7 @@ func raise(tx *sql.Tx, source string, r Raise, at time.Time) (bool, error) {
 		return false, err
 	}
 	n, err := res.RowsAffected()
-	return n > 0, err
+	return n > 0 && !legacy, err
 }
 
 // end moves the active notifications matching where to the history; false when none matched.

@@ -134,6 +134,8 @@ describe('notifications helpers', () => {
     const empty = notificationToast(item({ subject: plain(''), detail: plain('') }));
     expect(empty.subject).toBe('');
     expect(empty.detail).toBeUndefined();
+    const missing = notificationTexts(item({ subject: undefined as never }));
+    expect(missing.subject).toBe('');
   });
 
   it('diffs newly raised and updated notifications against a previous snapshot', () => {

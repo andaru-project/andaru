@@ -525,6 +525,25 @@ func TestPlainRowsLoad(t *testing.T) {
 	}
 }
 
+// A row from before notifications had keys, whose English the same raise renders, is rewritten keyed and not told
+// as a change, so no channel sends it again after an upgrade.
+func TestPlainRowIsNotSentAgain(t *testing.T) {
+	b := newBench(t)
+	r := Raise{Key: "var", Severity: Warning, Subject: msg.New(missedSubject), Detail: plain("91% used")}
+	if _, err := b.layer.db.Exec(`INSERT INTO active (source, key, severity, subject, detail, link, requires, raised, updated)
+		VALUES ('disk', 'var', 'warning', ?, '91% used', '', '', 1, 1)`, r.Subject.Error()); err != nil {
+		t.Fatal(err)
+	}
+	b.publish("disk", r)
+	b.publish("disk", Raise{Key: "other", Severity: Info, Subject: plain("other")})
+	b.changed() // the other raise's, the only one
+	b.settled()
+	var subject string
+	if err := b.layer.db.QueryRow(`SELECT subject FROM active WHERE key = 'var'`).Scan(&subject); err != nil || subject != `{"key":"notify.missed.subject"}` {
+		t.Fatalf("stored %q, %v", subject, err)
+	}
+}
+
 // The store keeps a message's key and params, not its English: a raise that changes neither changes nothing, one
 // that changes a param is a change.
 func TestMessagesAreStoredByKey(t *testing.T) {
@@ -592,6 +611,25 @@ func TestMessagesAreChecked(t *testing.T) {
 		if got := message(c.m, c.lines); got != c.ok {
 			t.Errorf("message(%+v, %v) = %v", c.m, c.lines, got)
 		}
+	}
+}
+
+// Clip makes any message the layer accepts: a message within a message, a param that is no text, number, boolean or
+// message, and a nil message become their English.
+func TestClipMakesAnyMessageValid(t *testing.T) {
+	var none *msg.Error
+	deep := msg.New(missedDetail).With(map[string]any{"reason": msg.New(missedDetail).With(map[string]any{"reason": plain("why")}),
+		"list": []string{"a", "b"}, "none": none, "count": 2})
+	b, err := json.Marshal(Clip(deep))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got msg.Error
+	if err := json.Unmarshal(b, &got); err != nil || !message(&got, true) {
+		t.Fatalf("%s: %v", b, err)
+	}
+	if inner := got.Params["reason"].(map[string]any)["params"].(map[string]any); inner["reason"] != "why" || got.Params["list"] != "[a b]" || got.Params["none"] != "" {
+		t.Fatalf("%s", b)
 	}
 }
 

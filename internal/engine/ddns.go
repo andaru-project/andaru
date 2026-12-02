@@ -382,7 +382,7 @@ func (c *ddnsCoordinator) schedule(ctx context.Context) time.Duration {
 			c.state.Entries[e.ID] = st
 		}
 		if !e.Enabled {
-			c.tell(e, st, false)
+			c.tell(e, st, false, nil)
 			continue
 		}
 		c.observe(e, st, addrs)
@@ -420,7 +420,7 @@ func (c *ddnsCoordinator) schedule(ctx context.Context) time.Duration {
 			continue
 		}
 		// Deleted: its records stay as they are. Its state goes once its notification is cleared.
-		c.tell(config.DDNSEntry{ID: id}, &ddnsEntryState{}, false)
+		c.tell(config.DDNSEntry{ID: id}, &ddnsEntryState{}, false, nil)
 		if _, cleared := c.told[id]; cleared {
 			delete(c.state.Entries, id)
 			delete(c.told, id)
@@ -620,7 +620,7 @@ func (c *ddnsCoordinator) handle(m bus.Message) error {
 	default:
 		st.Failures, st.NextTry, st.Held = 0, time.Time{}, false
 		c.log.Info("dynamic DNS updated", "entry", e.ID, "name", e.Name)
-		c.tell(e, st, false)
+		c.tell(e, st, false, nil)
 	}
 	if waiting && failure == nil {
 		// Asked again in a minute, not at once, and a check with it: what it saw is not published yet.
@@ -644,7 +644,7 @@ func (c *ddnsCoordinator) failed(e config.DDNSEntry, st *ddnsEntryState, now tim
 }
 
 // tell raises or clears an entry's notification, unless this run already published that.
-func (c *ddnsCoordinator) tell(e config.DDNSEntry, st *ddnsEntryState, raise bool, reason ...*msg.Error) {
+func (c *ddnsCoordinator) tell(e config.DDNSEntry, st *ddnsEntryState, raise bool, reason *msg.Error) {
 	if was, ok := c.told[e.ID]; ok && was == raise && !raise {
 		return
 	}
@@ -653,9 +653,9 @@ func (c *ddnsCoordinator) tell(e config.DDNSEntry, st *ddnsEntryState, raise boo
 		r.Severity, r.Link, r.Requires = notify.Warning, ddnsPage, string(authz.ConfigurationRead)
 		r.Subject = notify.Clip(msg.New(noticeDDNSSubject).With(map[string]any{"name": cmp.Or(e.Hostname, e.Name, e.ID)}))
 		// No count: a changed detail is a new notice, which every channel would send again at each failure.
-		r.Detail = notify.Clip(msg.New(noticeDDNSFailing).With(map[string]any{"reason": reason[0]}))
+		r.Detail = notify.Clip(msg.New(noticeDDNSFailing).With(map[string]any{"reason": reason}))
 		if st.Held {
-			r.Detail = notify.Clip(msg.New(noticeDDNSHeld).With(map[string]any{"reason": reason[0]}))
+			r.Detail = notify.Clip(msg.New(noticeDDNSHeld).With(map[string]any{"reason": reason}))
 		}
 	}
 	topic, payload, err := notify.Event(ddnsSource, r)

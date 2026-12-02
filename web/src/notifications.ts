@@ -50,7 +50,7 @@ export function isSafeAppLink(link: string | undefined): link is string {
 // may be empty, and the page shows only what is not.
 export function notificationTexts(item: Notification): { subject: string; detail: string } {
   const detail = [item.detail, ...(item.lines ?? [])].flatMap((m) => (m ? [engineText(m)] : [])).filter(Boolean);
-  return { subject: engineText(item.subject), detail: detail.join('\n') };
+  return { subject: item.subject ? engineText(item.subject) : '', detail: detail.join('\n') };
 }
 
 // notificationToast is a notification as a toast or a browser notification shows it.

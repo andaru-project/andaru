@@ -34,6 +34,9 @@ func (e *Error) Error() string { return e.In("en") }
 
 // In is the message in locale, else in English: for a channel with no web UI to render it, such as e-mail.
 func (e *Error) In(locale string) string {
+	if e == nil {
+		return ""
+	}
 	return locales.Text(locale, "engine."+string(e.Key), e.Params)
 }
 
