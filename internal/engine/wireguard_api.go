@@ -244,8 +244,13 @@ func (a *wireguardAPI) peerConfig(w http.ResponseWriter, r *http.Request, id, pe
 			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired))
 			return
 		}
-		// The intent is durable before the key is read; an export audit storage cannot record does not happen.
-		finish, aerr := beginAudit(r.Context(), a.audits, actor, audit.ActionWireGuardPSKExported, id)
+		if !audit.ValidTarget(audit.ActionWireGuardPSKExported, peerID) {
+			writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(wireguardPeerNotFound))
+			return
+		}
+		// The intent is durable before the key is read; an export audit storage cannot record does not happen. Its
+		// target is the peer whose key is handed out.
+		finish, aerr := beginAudit(r.Context(), a.audits, actor, audit.ActionWireGuardPSKExported, peerID)
 		if aerr != nil {
 			writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(msg.AuditUnavailable))
 			return

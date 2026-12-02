@@ -126,7 +126,7 @@ func TestWireGuardRoutes(t *testing.T) {
 	events, err := audits.ListEvents(ctx, 0, 100)
 	exported := 0
 	for _, e := range events {
-		if e.Action == audit.ActionWireGuardPSKExported && e.Target == id && e.Result == audit.ResultSuccess {
+		if e.Action == audit.ActionWireGuardPSKExported && e.Target == peerID && e.Result == audit.ResultSuccess {
 			exported++
 		}
 	}
@@ -138,6 +138,9 @@ func TestWireGuardRoutes(t *testing.T) {
 		if p.Name == "phone" {
 			phoneID = p.ID
 		}
+	}
+	if w := call("POST", "/api/v1/vpn/wireguard/"+id+"/peers/not-a-peer/config", `{"includePsk":true}`, ""); w.Code != 404 {
+		t.Fatalf("malformed peer ID %d %s", w.Code, w.Body)
 	}
 	if w := call("POST", "/api/v1/vpn/wireguard/"+id+"/peers/"+phoneID+"/config", `{"includePsk":true}`, ""); w.Code != 409 || !strings.Contains(w.Body.String(), "PRESHARED_KEY_UNAVAILABLE") {
 		t.Fatalf("no psk %d %s", w.Code, w.Body)

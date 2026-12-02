@@ -31,6 +31,7 @@ const (
 	wireguardListenPortTaken         msg.Key = "config.wireguard.listenPortTaken"
 	wireguardPeerAllowedIpsRequired  msg.Key = "config.wireguard.peerAllowedIpsRequired"
 	wireguardPeerDuplicateId         msg.Key = "config.wireguard.peerDuplicateId"
+	wireguardPeerIdTaken             msg.Key = "config.wireguard.peerIdTaken"
 	wireguardPeerKeyTaken            msg.Key = "config.wireguard.peerKeyTaken"
 	wireguardPeerNameTaken           msg.Key = "config.wireguard.peerNameTaken"
 	wireguardPeerOwnKey              msg.Key = "config.wireguard.peerOwnKey"
@@ -38,6 +39,7 @@ const (
 	wireguardPrivateKeyInvalid       msg.Key = "config.wireguard.privateKeyInvalid"
 	wireguardPublicKeyInvalid        msg.Key = "config.wireguard.publicKeyInvalid"
 	wireguardPublicKeyMismatch       msg.Key = "config.wireguard.publicKeyMismatch"
+	wireguardSecretRoleShared        msg.Key = "config.wireguard.secretRoleShared"
 	wireguardSecretUnresolved        msg.Key = "config.wireguard.secretUnresolved"
 	wireguardZoneRequired            msg.Key = "config.wireguard.zoneRequired"
 	wireguardZoneUnknown             msg.Key = "config.wireguard.zoneUnknown"
@@ -302,7 +304,10 @@ func validateWireGuard(d *declaration) []FieldError {
 			pp := fmt.Sprintf("%s/peers/%d", p, j)
 			if peerSeen[peer.ID] {
 				bad(pp+"/id", msg.New(wireguardPeerDuplicateId))
+			} else if seen["peer:"+peer.ID] { // a peer ID names one peer, which the export's audit record relies on
+				bad(pp+"/id", msg.New(wireguardPeerIdTaken))
 			}
+			seen["peer:"+peer.ID] = true
 			if invalidText(peer.Name, true) {
 				bad(pp+"/name", msg.New(objectControlOrFormat))
 			}
@@ -397,6 +402,37 @@ func canonicalizeWireGuard(w *wireguardInterface) {
 	}
 }
 
+// checkWireGuardSecretRoles refuses a secret held as both a private key and a peer's pre-shared key by the interfaces
+// this batch wrote. Both share the kind wireguard, and an export hands a pre-shared key out. Each clash is reported
+// once: at the peer when an interface it wrote names it, else at the private key it wrote.
+func checkWireGuardSecretRoles(d *declaration, written map[objectKey][]byte) []FieldError {
+	var out []FieldError
+	private := map[string]bool{}
+	for _, w := range d.VPN.WireGuard {
+		private[w.PrivateKeyRef.Secret] = true
+	}
+	for i := range d.VPN.WireGuard {
+		w := &d.VPN.WireGuard[i]
+		if _, ok := written[objectKey{"vpn.wireguard", w.ID}]; !ok {
+			continue
+		}
+		for _, o := range d.VPN.WireGuard {
+			if _, ow := written[objectKey{"vpn.wireguard", o.ID}]; !ow && slices.ContainsFunc(o.Peers, func(p wireguardPeer) bool {
+				return p.PresharedKeyRef != nil && p.PresharedKeyRef.Secret == w.PrivateKeyRef.Secret
+			}) {
+				out = append(out, fieldError(fmt.Sprintf("/vpn/wireguard/%d/privateKeyRef", i), msg.New(wireguardSecretRoleShared)))
+				break
+			}
+		}
+		for j, p := range w.Peers {
+			if p.PresharedKeyRef != nil && private[p.PresharedKeyRef.Secret] {
+				out = append(out, fieldError(fmt.Sprintf("/vpn/wireguard/%d/peers/%d/presharedKeyRef", i, j), msg.New(wireguardSecretRoleShared)))
+			}
+		}
+	}
+	return out
+}
+
 // checkWireGuardKeys checks the keys an interface written in this batch, or whose secret it changed, holds; it
 // derives publicKey from the private key. derive false only checks the stored publicKey, as a restore does.
 func checkWireGuardKeys(d *declaration, secrets secretDocument, written map[objectKey][]byte, changed map[string]bool, derive bool) []FieldError {
@@ -442,7 +478,7 @@ func checkWireGuardKeys(d *declaration, secrets secretDocument, written map[obje
 	return out
 }
 
-// remapWireGuardPeerPaths translates sorted peer indices in checkWireGuardKeys errors back to each peer's submitted order.
+// remapWireGuardPeerPaths translates sorted peer indices in WireGuard check errors back to each peer's submitted order.
 func remapWireGuardPeerPaths(errs []FieldError, d *declaration, writes map[objectKey][]byte) []FieldError {
 	if len(errs) == 0 {
 		return errs
@@ -490,13 +526,13 @@ func remapWireGuardPeerPaths(errs []FieldError, d *declaration, writes map[objec
 	return errs
 }
 
-// checkAllWireGuardKeys checks every interface's resolved keys, as a restore must.
+// checkAllWireGuardKeys checks every interface's secret roles and resolved keys, as a restore must.
 func checkAllWireGuardKeys(d *declaration, secrets secretDocument) []FieldError {
 	written := map[objectKey][]byte{}
 	for _, w := range d.VPN.WireGuard {
 		written[objectKey{"vpn.wireguard", w.ID}] = nil
 	}
-	return checkWireGuardKeys(d, secrets, written, nil, false)
+	return slices.Concat(checkWireGuardSecretRoles(d, written), checkWireGuardKeys(d, secrets, written, nil, false))
 }
 
 // unresolvedWireGuard is where an enabled interface would run without a key: its own, or an enabled peer's.

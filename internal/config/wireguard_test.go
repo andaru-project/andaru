@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -145,10 +146,16 @@ func TestWireGuardValidation(t *testing.T) {
 	refusedWith(t, wgFixture(t, two(nil, merge(other, map[string]any{"allowedIps": []any{"10.200.0.2/32"}}))), p+"/peers/1/allowedIps/0", "Another enabled peer")
 	refusedWith(t, wgFixture(t, two(map[string]any{"allowedIps": []any{"10.30.0.0/24"}}, merge(other, map[string]any{"allowedIps": []any{"10.30.0.7/24"}}))), p+"/peers/1/allowedIps/0", "Another enabled peer")
 	accepted(t, wgFixture(t, two(nil, merge(other, map[string]any{"enabled": false, "allowedIps": []any{"10.200.0.2/32"}}))))
-	second := wgIface(map[string]any{"id": wgB, "name": "site"})
+	second := wgIface(map[string]any{"id": wgB, "name": "site", "peers": []any{wgPeer(map[string]any{"id": wgpB})}})
 	refusedWith(t, wgFixture(t, wgIface(nil), second), "/vpn/wireguard/1/ifname", "Another interface")
 	refusedWith(t, wgFixture(t, wgIface(nil), merge(second, map[string]any{"ifname": "wg1", "name": "road"})), "/vpn/wireguard/1/name", "Name already exists")
 	accepted(t, wgFixture(t, wgIface(nil), merge(second, map[string]any{"ifname": "wg1", "listenPort": 51821})))
+	// A peer ID names one peer across every interface.
+	withPeer := func(peer map[string]any) map[string]any {
+		return merge(second, map[string]any{"ifname": "wg1", "name": "site", "listenPort": 51821, "peers": []any{wgPeer(peer)}})
+	}
+	refusedWith(t, wgFixture(t, wgIface(nil), withPeer(map[string]any{"publicKey": wgKey(7), "allowedIps": []any{"10.40.0.2/32"}})), "/vpn/wireguard/1/peers/0/id", "another interface")
+	accepted(t, wgFixture(t, wgIface(nil), withPeer(map[string]any{"id": wgpB, "publicKey": wgKey(7), "allowedIps": []any{"10.40.0.2/32"}})))
 }
 
 func merge(a, b map[string]any) map[string]any {
@@ -222,11 +229,13 @@ func TestWireGuardKeysAndSecrets(t *testing.T) {
 	}
 	// Bad key material is refused where it was written.
 	for name, c := range map[string]struct{ value, path string }{
-		"not base64": {base + `,"privateKeyRef":{"secret":"WG0_KEY2","set":"not a key","expectedVersion":"` + string(s.Secrets.Scopes["core"]["WG0_KEY2"].Version) + `"},"peers":[` + peer + `]}`, "/privateKeyRef"},
-		"zero key":   {base + `,"privateKeyRef":{"secret":"WG0_KEY2","set":"` + wgKey(0) + `","expectedVersion":"` + string(s.Secrets.Scopes["core"]["WG0_KEY2"].Version) + `"},"peers":[` + peer + `]}`, "/privateKeyRef"},
-		"short psk":  {base + `,"peers":[` + strings.Replace(peer, `]}`, `],"presharedKeyRef":{"secret":"P","set":"AAAA","expectedVersion":"0"}}`, 1) + `]}`, "/peers/0/presharedKeyRef"},
-		"own key":    {base + `,"peers":[` + strings.Replace(peer, wgKey(9), wgPublic(t, wgKey(2)), 1) + `]}`, "/peers/0/publicKey"},
-		"other kind": {base + `,"privateKeyRef":{"secret":"WAN_PASSWORD"},"peers":[` + peer + `]}`, "/privateKeyRef"},
+		"not base64":                {base + `,"privateKeyRef":{"secret":"WG0_KEY2","set":"not a key","expectedVersion":"` + string(s.Secrets.Scopes["core"]["WG0_KEY2"].Version) + `"},"peers":[` + peer + `]}`, "/privateKeyRef"},
+		"zero key":                  {base + `,"privateKeyRef":{"secret":"WG0_KEY2","set":"` + wgKey(0) + `","expectedVersion":"` + string(s.Secrets.Scopes["core"]["WG0_KEY2"].Version) + `"},"peers":[` + peer + `]}`, "/privateKeyRef"},
+		"short psk":                 {base + `,"peers":[` + strings.Replace(peer, `]}`, `],"presharedKeyRef":{"secret":"P","set":"AAAA","expectedVersion":"0"}}`, 1) + `]}`, "/peers/0/presharedKeyRef"},
+		"own key":                   {base + `,"peers":[` + strings.Replace(peer, wgKey(9), wgPublic(t, wgKey(2)), 1) + `]}`, "/peers/0/publicKey"},
+		"other kind":                {base + `,"privateKeyRef":{"secret":"WAN_PASSWORD"},"peers":[` + peer + `]}`, "/privateKeyRef"},
+		"psk names the private key": {base + `,"peers":[` + strings.Replace(peer, `]}`, `],"presharedKeyRef":{"secret":"WG0_KEY2"}}`, 1) + `]}`, "/peers/0/presharedKeyRef"},
+		"private key names a psk":   {base + `,"privateKeyRef":{"secret":"P2","set":"` + wgKey(6) + `","expectedVersion":"0"},"peers":[` + strings.Replace(peer, `]}`, `],"presharedKeyRef":{"secret":"P2"}}`, 1) + `]}`, "/peers/0/presharedKeyRef"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c2 := s
@@ -398,7 +407,7 @@ func TestWireGuardReviewRegressions(t *testing.T) {
 	refusedWith(t, dupPort, "/vpn/wireguard/1/listenPort", "Another enabled WireGuard interface uses this listen port.")
 	disabledPort := wgFixture(t,
 		wgIface(map[string]any{"id": wgA, "name": "a", "ifname": "wg0", "listenPort": 51820}),
-		wgIface(map[string]any{"id": wgB, "name": "b", "ifname": "wg1", "listenPort": 51820, "enabled": false}),
+		wgIface(map[string]any{"id": wgB, "name": "b", "ifname": "wg1", "listenPort": 51820, "enabled": false, "peers": []any{wgPeer(map[string]any{"id": wgpB})}}),
 	)
 	accepted(t, disabledPort)
 
@@ -489,5 +498,31 @@ func TestWireGuardReviewRegressions(t *testing.T) {
 	_, err = prepareChanges(&s, reordered, "10", fixedTime)
 	if f := requireFault(t, err, "VALIDATION_FAILED"); len(f.Details) != 1 || f.Details[0].Path != "/peers/0/presharedKeyRef" {
 		t.Fatalf("expected /peers/0/presharedKeyRef for submitted index 0, got %+v", f)
+	}
+}
+
+// A secret is a private key or a pre-shared key, never both: the clash is refused where the batch wrote it, across
+// interfaces too, and by a restore.
+func TestWireGuardSecretRoles(t *testing.T) {
+	psk := func(name string) []wireguardPeer {
+		return []wireguardPeer{{PresharedKeyRef: &secretReference{Secret: name}}}
+	}
+	d := declaration{VPN: vpnSettings{WireGuard: []wireguardInterface{
+		{identity: identity{ID: "a"}, PrivateKeyRef: secretReference{Secret: "A_KEY", Unresolved: true}, Peers: psk("B_KEY")},
+		{identity: identity{ID: "b"}, PrivateKeyRef: secretReference{Secret: "B_KEY", Unresolved: true}, Peers: psk("PSK")},
+	}}}
+	for written, want := range map[string]string{"a": "/vpn/wireguard/0/peers/0/presharedKeyRef", "b": "/vpn/wireguard/1/privateKeyRef", "a b": "/vpn/wireguard/0/peers/0/presharedKeyRef"} {
+		keys := map[objectKey][]byte{}
+		for id := range strings.FieldsSeq(written) {
+			keys[objectKey{"vpn.wireguard", id}] = nil
+		}
+		errs := checkWireGuardSecretRoles(&d, keys)
+		if len(errs) != 1 || errs[0].Path != want || errs[0].Key != string(wireguardSecretRoleShared) {
+			t.Fatalf("written %s: %+v", written, errs)
+		}
+	}
+	// A restore checks roles as a save does.
+	if errs := checkAllWireGuardKeys(&d, secretDocument{}); !slices.ContainsFunc(errs, func(e FieldError) bool { return e.Key == string(wireguardSecretRoleShared) }) {
+		t.Fatalf("restore: %+v", errs)
 	}
 }
