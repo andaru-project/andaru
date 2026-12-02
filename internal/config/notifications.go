@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/mail"
@@ -30,6 +31,7 @@ type NotificationChannel struct {
 	Name        string
 	Enabled     bool
 	Kind        string
+	Language    string // a locale web/src/locales ships, en when the channel names none
 	MinSeverity string
 	Sources     []string
 	// URL and Authorization are the webhook's; Authorization is empty when the channel sends none.
@@ -58,7 +60,7 @@ func (s *Store) NotificationChannels(ctx context.Context) (result []Notification
 		}
 		for _, c := range state.Config.Notifications.Channels {
 			n := NotificationChannel{ID: c.ID, Name: c.Name, Enabled: c.Enabled == nil || *c.Enabled, Kind: c.Kind,
-				MinSeverity: c.Filter.MinSeverity, Sources: c.Filter.Sources}
+				Language: cmp.Or(c.Language, "en"), MinSeverity: c.Filter.MinSeverity, Sources: c.Filter.Sources}
 			values := map[string]string{}
 			for _, s := range c.secrets() {
 				v, ok := value(s.ref)

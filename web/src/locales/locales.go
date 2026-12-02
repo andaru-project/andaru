@@ -74,13 +74,22 @@ func forms(key string, params map[string]any, locale string) []string {
 }
 
 // Text is key in locale, else in English, its {name} placeholders filled from params; a placeholder without a value
-// stays as written, and a key missing everywhere renders as itself.
+// stays as written, and a key missing everywhere renders as itself. A param that is an engine message, as a value
+// with In(locale) or as its JSON ({key, params}), is its text in locale.
 func Text(locale, key string, params map[string]any) string {
 	for _, l := range []string{locale, "en"} {
 		for _, form := range forms(key, params, l) {
 			if text, ok := Catalogs()[l][form]; ok {
 				return placeholder.ReplaceAllStringFunc(text, func(written string) string {
-					if v, ok := params[written[1:len(written)-1]]; ok {
+					switch v := params[written[1:len(written)-1]].(type) {
+					case nil:
+					case interface{ In(string) string }:
+						return v.In(locale)
+					case map[string]any:
+						k, _ := v["key"].(string)
+						p, _ := v["params"].(map[string]any)
+						return Text(locale, "engine."+k, p)
+					default:
 						return fmt.Sprint(v)
 					}
 					return written

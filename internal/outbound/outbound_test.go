@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/mail"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,7 +21,9 @@ import (
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/ddns"
 	"github.com/andaru-project/andaru/internal/delivery"
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
+	"github.com/andaru-project/andaru/web/src/locales"
 )
 
 type raised struct{ typ, key, detail string }
@@ -76,7 +79,7 @@ func (b *bench) open(lost bool) {
 			Data notify.Raise
 		}
 		_ = json.Unmarshal(payload, &e)
-		b.raised <- raised{e.Type, e.Data.Key, e.Data.Detail}
+		b.raised <- raised{e.Type, e.Data.Key, e.Data.Body("en")}
 	}); err != nil {
 		b.t.Fatal(err)
 	}
@@ -234,7 +237,10 @@ func subjectOf(r *http.Request) string {
 	if e.Type != notify.RaisedType {
 		return "not a notification event"
 	}
-	return e.Data.Subject
+	if e.Data.Subject == nil {
+		return ""
+	}
+	return e.Data.Subject.Error()
 }
 
 func (h *hook) wait(t *testing.T, n int) {
@@ -255,7 +261,7 @@ func (h *hook) sent() []string {
 }
 
 func job(id, channel, url string) delivery.Job {
-	r := notify.Raise{Key: "k", Severity: notify.Warning, Subject: "subject " + id}
+	r := notify.Raise{Key: "k", Severity: notify.Warning, Subject: plainMsg("subject " + id)}
 	event, _ := bus.NewEvent(notify.RaisedType, "apply", r)
 	return delivery.Job{ID: id, Channel: channel, Name: "Ops", Kind: delivery.Webhook, Event: event,
 		Message: delivery.Message{Source: "apply", Key: r.Key, Severity: r.Severity, Subject: r.Subject, Raised: time.Unix(1, 0).UTC()},
@@ -820,5 +826,46 @@ func TestDDNSClientIPv6BindsTheUplinkAddress(t *testing.T) {
 	}
 	if _, err := ddnsClient(ddns.IPv6, "127.0.0.1", true).Get(srv.URL + "/"); err == nil {
 		t.Fatal("an IPv6 client dialed from an IPv4 address")
+	}
+}
+
+// A retry queued before notifications had keys holds plain text: it still loads, as common.detail.
+func TestPlainQueuedJobLoads(t *testing.T) {
+	dir := t.TempDir()
+	q, err := openRetries(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := `{"job":{"id":"e1:ch","channel":"ch","name":"ops","kind":"telegram","message":{"source":"apply","key":"k",` +
+		`"severity":"warning","subject":"Disk full","detail":"Only 1% left.","raised":"2026-01-02T03:04:05Z"},` +
+		`"event":{},"telegram":{"token":"1:x","chatId":"-1"}},"first":"2026-01-02T03:04:05Z","attempts":1}`
+	if err := os.WriteFile(q.file("e1:ch"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if q, err = openRetries(dir); err != nil {
+		t.Fatal(err)
+	}
+	j := q.items["e1:ch"].Job
+	if j.Language != "" || subject(j) != "Disk full" || text(j) != "Only 1% left." || j.Message.Subject.Key != msg.Detail {
+		t.Fatalf("job %+v", j)
+	}
+}
+
+// A channel with no web UI is sent the message in its language, the footer included, and English for a text its
+// language does not have.
+func TestJobIsRenderedInItsLanguage(t *testing.T) {
+	locales.Catalogs()["xx"] = map[string]string{"engine.outbound.channel.subject": "Kanal {channel} kaputt", "engine.outbound.sentBy": "Von Andaru"}
+	defer delete(locales.Catalogs(), "xx")
+	j := delivery.Job{ID: "e1:ch", Language: "xx", Message: delivery.Message{
+		Subject: msg.New(notifyChannelSubject).With(map[string]any{"channel": "ops"}),
+		Detail:  msg.New(notifyQueueDetail).With(map[string]any{"detail": "disk full"}),
+		Lines:   []*msg.Error{plainMsg("one")}}}
+	if got := telegramText(j, ""); got != "<b>Kanal ops kaputt</b>\n\nNotifications waiting for a retry are kept in memory only, and a restart loses them. The error: disk full\none" {
+		t.Fatalf("telegram %q", got)
+	}
+	from, _ := mail.ParseAddress("a@example.com")
+	e := string(emailMessage(j, from, []*mail.Address{from}, time.Unix(0, 0)))
+	if !strings.Contains(e, "Von Andaru") || !strings.Contains(e, "Subject: Kanal ops kaputt\r\n") {
+		t.Fatalf("email %s", e)
 	}
 }

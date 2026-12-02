@@ -5,11 +5,15 @@ interface LanguageSelectProps {
   disabled?: boolean;
   // A small selector named only for assistive technology, for a corner of the page.
   compact?: boolean;
+  // value is the chosen tag, the page's own locale when not given; description and error are a field's.
+  value?: string;
+  description?: string;
+  error?: string;
   onChange(tag: string): void;
 }
 
 // The shipped locales, each named in its own language so that anyone can find theirs.
-export function LanguageSelect({ disabled, compact, onChange }: LanguageSelectProps) {
+export function LanguageSelect({ disabled, compact, value = locale, description, error, onChange }: LanguageSelectProps) {
   return (
     <Select
       label={compact ? undefined : t('language.label')}
@@ -18,7 +22,9 @@ export function LanguageSelect({ disabled, compact, onChange }: LanguageSelectPr
       w={compact ? '11rem' : undefined}
       comboboxProps={compact ? { width: 'max-content', position: 'bottom-end' } : undefined}
       data={locales.map((tag) => ({ value: tag, label: languageName(tag) }))}
-      value={locale}
+      value={value}
+      description={description}
+      error={error}
       allowDeselect={false}
       disabled={disabled}
       maw={320}

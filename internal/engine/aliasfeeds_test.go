@@ -959,7 +959,7 @@ func TestAliasNoticeSaysEachNamesReason(t *testing.T) {
 			_ = json.Unmarshal(p.payload, &bus.Event{Data: &r})
 		}
 	}
-	if want := "None of the alias's names resolved.\na.example: The name has no addresses.\nb.example: SERVFAIL\nThe last good list stays in use."; r.Detail != want {
-		t.Fatalf("detail %q", r.Detail)
+	if want := "None of the alias's names resolved.\na.example: The name has no addresses.\nb.example: SERVFAIL\nThe last good list stays in use."; r.Body("en") != want {
+		t.Fatalf("detail %q", r.Body("en"))
 	}
 }

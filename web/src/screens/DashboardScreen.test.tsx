@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
-import { session } from '../test/fixtures';
+import { plain, session } from '../test/fixtures';
 import { act, render, screen, waitFor, within } from '../test/render';
 import { DashboardScreen } from './DashboardScreen';
 
@@ -348,7 +348,7 @@ it('shows the Notifications widget only with notifications.read, listing the new
     source: 'disk',
     key: `disk/${index + 1}`,
     severity: index === 0 ? 'critical' as const : 'warning' as const,
-    subject: `Notice ${index + 1}`,
+    subject: plain(`Notice ${index + 1}`),
     raised: '2026-11-23T10:00:00Z',
     updated: `2026-11-23T10:0${index}:00Z`,
   }));

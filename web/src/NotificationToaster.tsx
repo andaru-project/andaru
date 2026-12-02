@@ -10,6 +10,7 @@ import {
   getNotificationPrefs,
   isSafeAppLink,
   maxVisibleToasts,
+  notificationToast,
   pauseNotificationToast,
   pushNotificationToast,
   resumeHiddenNotificationToasts,
@@ -132,9 +133,10 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
     const limit = useBrowser ? maxBrowserBatch : maxVisibleToasts;
     const batch = changed.slice(0, limit).reverse();
     for (const item of batch) {
+      const toast = notificationToast(item);
       closeNative(item.id);
       if (useBrowser) {
-        const notice = showBrowserNotification(item, {
+        const notice = showBrowserNotification(toast, {
           hostname,
           onOpen: (target) => { void navigateRef.current(target); },
         });
@@ -147,7 +149,7 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
           continue;
         }
       }
-      if (prefs.toasts) pushNotificationToast(item);
+      if (prefs.toasts) pushNotificationToast(toast);
     }
   }, [notifications, hostname]);
 
@@ -202,8 +204,12 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
                   >
                     {severityLabel(toast.severity)}
                   </Badge>
-                  {' '}
-                  <Text component="span" size="sm" fw={600} className="notification-toast-subject">{toast.subject}</Text>
+                  {toast.subject && (
+                    <>
+                      {' '}
+                      <Text component="span" size="sm" fw={600} className="notification-toast-subject">{toast.subject}</Text>
+                    </>
+                  )}
                 </Group>
                 {toast.detail && (
                   <>
@@ -221,7 +227,7 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
               <CloseButton
                 size="sm"
                 className="notification-toast-close"
-                aria-label={t('notifications.toasts.close', { subject: toast.subject })}
+                aria-label={t('notifications.toasts.close', { subject: toast.subject || severityLabel(toast.severity) })}
                 onClick={() => dismissNotificationToast(toast.id)}
               />
             </div>

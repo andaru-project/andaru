@@ -5,6 +5,8 @@ package delivery
 import (
 	"encoding/json"
 	"time"
+
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 const (
@@ -37,6 +39,8 @@ type Job struct {
 	Name    string  `json:"name"` // the channel's name, for the operator
 	Kind    string  `json:"kind"`
 	Message Message `json:"message"`
+	// Language is the locale a channel with no web UI renders the message in; empty is English.
+	Language string `json:"language,omitempty"`
 	// Origin is the web UI's origin, such as https://fw.example, which makes the message's link a full URL; empty
 	// when not known, and a channel that needs a full URL then sends no link.
 	Origin string `json:"origin,omitempty"`
@@ -51,15 +55,17 @@ type Job struct {
 	Email    *EmailTarget    `json:"email,omitempty"`
 }
 
-// Message is the notification a job sends.
+// Message is the notification a job sends: its subject, detail and lines are messages, which a job from before they
+// had keys holds as plain text, read as common.detail.
 type Message struct {
-	Source   string    `json:"source"`
-	Key      string    `json:"key"`
-	Severity string    `json:"severity"`
-	Subject  string    `json:"subject"`
-	Detail   string    `json:"detail,omitempty"`
-	Link     string    `json:"link,omitempty"`
-	Raised   time.Time `json:"raised"`
+	Source   string       `json:"source"`
+	Key      string       `json:"key"`
+	Severity string       `json:"severity"`
+	Subject  *msg.Error   `json:"subject"`
+	Detail   *msg.Error   `json:"detail,omitempty"`
+	Lines    []*msg.Error `json:"lines,omitempty"`
+	Link     string       `json:"link,omitempty"`
+	Raised   time.Time    `json:"raised"`
 }
 
 // WebhookTarget is an HTTP POST of the message's JSON.

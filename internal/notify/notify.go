@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -23,6 +24,13 @@ import (
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/bus"
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of the notifications layer.
+const (
+	missedSubject msg.Key = "notify.missed.subject"
+	missedDetail  msg.Key = "notify.missed.detail"
 )
 
 // Topics, event types and the consumer the layer reads.
@@ -48,17 +56,35 @@ const (
 	historySize = 500
 )
 
-// detailMax is the longest detail, in bytes.
-const detailMax = 4096
+// detailMax is the longest {detail} of a detail message, in bytes; linesMax the most lines a detail may add.
+const (
+	detailMax = 4096
+	linesMax  = 32
+)
 
-// Raise is what a source says about one of its notifications: data of a notification.raised.v1 event.
+// Raise is what a source says about one of its notifications: data of a notification.raised.v1 event. Subject and
+// Detail are messages the web UI renders in the user's language, and a channel with no web UI in its own; Lines add
+// one message each after the detail, such as each name's reason an alias failed. A source that sends plain text, as
+// an add-on does, has it read as the {detail} of common.detail.
 type Raise struct {
-	Key      string `json:"key"`
-	Severity string `json:"severity"`
-	Subject  string `json:"subject"`
-	Detail   string `json:"detail,omitempty"`
-	Link     string `json:"link,omitempty"`
-	Requires string `json:"requires,omitempty"`
+	Key      string       `json:"key"`
+	Severity string       `json:"severity"`
+	Subject  *msg.Error   `json:"subject,omitempty"`
+	Detail   *msg.Error   `json:"detail,omitempty"`
+	Lines    []*msg.Error `json:"lines,omitempty"`
+	Link     string       `json:"link,omitempty"`
+	Requires string       `json:"requires,omitempty"`
+}
+
+// Body is the detail and its lines in locale, one per line: what a channel with no web UI sends under the subject.
+func (r Raise) Body(locale string) string {
+	var parts []string
+	for _, m := range append([]*msg.Error{r.Detail}, r.Lines...) {
+		if m != nil {
+			parts = append(parts, m.In(locale))
+		}
+	}
+	return strings.Join(parts, "\n")
 }
 
 // Notification is an active notification.
@@ -138,9 +164,11 @@ func (l *Layer) Active() ([]Notification, error) {
 	for rows.Next() {
 		var n Notification
 		var raised, updated int64
-		if err = rows.Scan(&n.ID, &n.Source, &n.Key, &n.Severity, &n.Subject, &n.Detail, &n.Link, &n.Requires, &raised, &updated); err != nil {
+		var subject, detail string
+		if err = rows.Scan(&n.ID, &n.Source, &n.Key, &n.Severity, &subject, &detail, &n.Link, &n.Requires, &raised, &updated); err != nil {
 			return nil, err
 		}
+		n.Subject, n.Detail, n.Lines = load(subject, detail)
 		n.Raised, n.Updated = time.UnixMilli(raised).UTC(), time.UnixMilli(updated).UTC()
 		list = append(list, n)
 	}
@@ -213,15 +241,16 @@ func (l *Layer) handle(m bus.Message) error {
 	if m.Gap {
 		// Notifications aged out of the bus, or its store was replaced: some may never have reached the layer.
 		l.log.Warn("notifications may have been missed")
-		r = Raise{Key: "missed", Severity: Warning, Subject: "Notifications may have been missed",
-			Detail: "Some notifications were lost before Andaru could record them. Check the engine journal for what happened."}
+		r = Raise{Key: "missed", Severity: Warning, Subject: msg.New(missedSubject), Detail: msg.New(missedDetail)}
 		e = bus.Event{ID: uuid.NewString(), Type: RaisedType, Time: time.Now().UTC(), Source: "notifications", Data: r}
 		if change, err = raise(tx, e.Source, r, e.Time); err == nil && change {
 			payload, err = json.Marshal(e)
 			send = err == nil
 		}
-	} else {
-		change, send, err = l.apply(tx, m, &e)
+	} else if change, send, err = l.apply(tx, m, &e); send && err == nil {
+		// The channels get the event as the layer read it, so a webhook gets every text as a message, plain text an
+		// add-on or an older engine sent included.
+		payload, err = json.Marshal(e)
 	}
 	if err != nil {
 		return err
@@ -248,6 +277,9 @@ func (l *Layer) handle(m bus.Message) error {
 func (l *Layer) apply(tx *sql.Tx, m bus.Message, e *bus.Event) (change, send bool, err error) {
 	r := e.Data.(*Raise)
 	err = json.Unmarshal(m.Payload, e)
+	if r.Detail != nil && r.Detail.Key == msg.Detail && r.Detail.Error() == "" {
+		r.Detail = nil // plain text's empty detail is none
+	}
 	if err == nil {
 		err = validate(m.Topic, *e, *r)
 	}
@@ -267,11 +299,12 @@ func (l *Layer) apply(tx *sql.Tx, m bus.Message, e *bus.Event) (change, send boo
 	if _, err = tx.Exec(expire, expiry()); err != nil {
 		return false, false, err
 	}
-	l.log.Info("notification", "type", e.Type, "source", e.Source, "key", r.Key, "severity", r.Severity, "subject", r.Subject)
 	if !raised {
+		l.log.Info("notification", "type", e.Type, "source", e.Source, "key", r.Key)
 		change, err = end(tx, `source = ? AND key = ?`, []any{e.Source, r.Key}, "")
 		return change, false, err
 	}
+	l.log.Info("notification", "type", e.Type, "source", e.Source, "key", r.Key, "severity", r.Severity, "subject", r.Subject.Error())
 	// An event from the future is dated now: a source does not keep its notification on top by its clock. One read
 	// late, from a backlog, keeps the time it happened.
 	at := time.Now()
@@ -317,6 +350,119 @@ func clean(s string, max int, lines bool) string {
 	return s
 }
 
+// message reports whether m is a message the layer accepts: a key, and params that are numbers, booleans, text as a
+// subject holds, or a message such as the reason in "{name}: {reason}" (once, not within another). In a detail
+// (lines), its {detail}, text from elsewhere, may be as long as a detail and break lines.
+func message(m *msg.Error, lines bool) bool {
+	return m.Key != "" && text(string(m.Key), 256, false) && text(m.Error(), 2*detailMax, lines) && params(m.Params, lines, true)
+}
+
+func params(p map[string]any, lines, nest bool) bool {
+	for k, v := range p {
+		switch v := v.(type) {
+		case string:
+			if long := lines && k == "detail"; long && !text(v, detailMax, true) || !long && !text(v, 256, false) {
+				return false
+			}
+		case float64, bool: // as JSON decodes them
+		case map[string]any: // a message, as JSON decodes it
+			key, ok := v["key"].(string)
+			inner, isMap := v["params"].(map[string]any)
+			if !nest || !ok || key == "" || !text(key, 256, false) || v["params"] != nil && !isMap || !params(inner, lines, false) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// Clip is m with its string params, text from elsewhere, made what the layer accepts: its {detail} as Detail makes it,
+// any other as Subject does, and a message's as Clip does.
+func Clip(m *msg.Error) *msg.Error {
+	if m == nil {
+		return nil
+	}
+	p := maps.Clone(m.Params)
+	for k, v := range p {
+		switch v := v.(type) {
+		case string:
+			if k == "detail" {
+				p[k] = Detail(v)
+			} else {
+				p[k] = Subject(v)
+			}
+		case *msg.Error:
+			p[k] = Clip(v)
+		}
+	}
+	return m.With(p)
+}
+
+// stored is a message as the store keeps it: its key and params, not its English, which a new catalog may change.
+type stored struct {
+	Key    msg.Key        `json:"key"`
+	Params map[string]any `json:"params,omitempty"`
+}
+
+func keep(m *msg.Error) *stored {
+	if m == nil {
+		return nil
+	}
+	p := maps.Clone(m.Params)
+	for k, v := range p {
+		switch v := v.(type) {
+		case *msg.Error:
+			p[k] = keep(v)
+		case map[string]any: // a message as JSON decodes it
+			v = maps.Clone(v)
+			delete(v, "message")
+			p[k] = v
+		}
+	}
+	return &stored{m.Key, p}
+}
+
+// save is r's subject and detail as the store keeps them, JSON, so a raise that changes a key or a param changes them.
+func save(r Raise) (subject, detail string, err error) {
+	b, err := json.Marshal(keep(r.Subject))
+	if err != nil || r.Detail == nil && len(r.Lines) == 0 {
+		return string(b), "", err
+	}
+	d := struct {
+		Detail *stored   `json:"detail,omitempty"`
+		Lines  []*stored `json:"lines,omitempty"`
+	}{Detail: keep(r.Detail)}
+	for _, l := range r.Lines {
+		d.Lines = append(d.Lines, keep(l))
+	}
+	db, err := json.Marshal(d)
+	return string(b), string(db), err
+}
+
+// load reads what save wrote, or the plain text a store held before notifications had keys, as common.detail.
+func load(subject, detail string) (s, d *msg.Error, lines []*msg.Error) {
+	read := func(text string, into any) bool {
+		return strings.HasPrefix(text, "{") && json.Unmarshal([]byte(text), into) == nil
+	}
+	plain := func(text string) *msg.Error { return msg.New(msg.Detail).With(map[string]any{"detail": text}) }
+	if !read(subject, &s) {
+		s = plain(subject)
+	}
+	var sd struct {
+		Detail *msg.Error   `json:"detail"`
+		Lines  []*msg.Error `json:"lines"`
+	}
+	switch {
+	case read(detail, &sd):
+		return s, sd.Detail, sd.Lines
+	case detail != "":
+		return s, plain(detail), nil
+	}
+	return s, nil, nil
+}
+
 // path reports whether link is a path in the web UI: one a browser cannot read as another site's (//host, /\host).
 func path(link string) bool {
 	u, err := url.Parse(link)
@@ -343,10 +489,13 @@ func validate(topic string, e bus.Event, r Raise) error {
 		return fmt.Errorf("unknown type %q", e.Type)
 	case r.Severity != Info && r.Severity != Warning && r.Severity != Critical:
 		return fmt.Errorf("unknown severity %q", r.Severity)
-	case r.Subject == "" || !text(r.Subject, 256, false):
+	case r.Subject == nil || r.Subject.Error() == "" || !message(r.Subject, false):
 		return errors.New("invalid subject")
-	case !text(r.Detail, detailMax, true):
+	case r.Detail != nil && !message(r.Detail, true) || len(r.Lines) > linesMax || slices.ContainsFunc(r.Lines, func(m *msg.Error) bool { return m == nil || !message(m, true) }):
 		return errors.New("invalid detail")
+	case isAddon && (r.Subject.Key != msg.Detail || r.Detail != nil && r.Detail.Key != msg.Detail || len(r.Lines) > 0):
+		// shortcut: an add-on's texts are plain, read as common.detail; key them from its catalogs as script messages are when one needs it.
+		return errors.New("an add-on notification is plain text")
 	case r.Link != "" && !path(r.Link):
 		return errors.New("a link must be a path in the web UI")
 	case r.Requires != "" && !slices.Contains(authz.Catalog(), authz.Capability(r.Requires)):
@@ -361,12 +510,16 @@ func validate(topic string, e bus.Event, r Raise) error {
 
 // raise adds or updates the notification; false when it is already active as raised.
 func raise(tx *sql.Tx, source string, r Raise, at time.Time) (bool, error) {
+	subject, detail, err := save(r)
+	if err != nil {
+		return false, err
+	}
 	res, err := tx.Exec(`INSERT INTO active (source, key, severity, subject, detail, link, requires, raised, updated)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (source, key) DO UPDATE SET severity = excluded.severity, subject = excluded.subject,
 			detail = excluded.detail, link = excluded.link, requires = excluded.requires, updated = max(updated, excluded.updated)
 		WHERE (severity, subject, detail, link, requires) IS NOT (excluded.severity, excluded.subject, excluded.detail, excluded.link, excluded.requires)`,
-		source, r.Key, r.Severity, r.Subject, r.Detail, r.Link, r.Requires, at.UnixMilli(), at.UnixMilli())
+		source, r.Key, r.Severity, subject, detail, r.Link, r.Requires, at.UnixMilli(), at.UnixMilli())
 	if err != nil {
 		return false, err
 	}

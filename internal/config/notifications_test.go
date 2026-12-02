@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/andaru-project/andaru/web/src/locales"
 )
 
 const opsChannel = `{"name":"ops","kind":"webhook","filter":{"minSeverity":"warning","sources":["upgrade","apply"]},"webhook":{"url":{"secret":"OPS_URL","set":"https://hooks.example/CHANNEL_SECRET_TOKEN","expectedVersion":"0"},"authorization":{"secret":"OPS_AUTH","set":"Bearer CHANNEL_SECRET_AUTH","expectedVersion":"0"}}}`
@@ -106,6 +109,7 @@ func TestChannelRefusals(t *testing.T) {
 		"ftp":                   {`{"name":"x","kind":"webhook","webhook":{"url":{"secret":"U","set":"ftp://hooks.example/","expectedVersion":"0"}}}`, "/webhook/url"},
 		"no host":               {`{"name":"x","kind":"webhook","webhook":{"url":{"secret":"U","set":"https:///path","expectedVersion":"0"}}}`, "/webhook/url"},
 		"bad severity":          {`{"name":"x","kind":"webhook","filter":{"minSeverity":"debug"},"webhook":{"url":{"secret":"U","set":"https://h/","expectedVersion":"0"}}}`, "/filter/minSeverity"},
+		"bad language":          {`{"name":"x","kind":"webhook","language":"xx","webhook":{"url":{"secret":"U","set":"https://h/","expectedVersion":"0"}}}`, "/language"},
 		"empty source":          {`{"name":"x","kind":"webhook","filter":{"sources":[""]},"webhook":{"url":{"secret":"U","set":"https://h/","expectedVersion":"0"}}}`, "/filter/sources/0"},
 		"control source":        {`{"name":"x","kind":"webhook","filter":{"sources":["a\u0007"]},"webhook":{"url":{"secret":"U","set":"https://h/","expectedVersion":"0"}}}`, "/filter/sources/0"},
 		"other kind":            {`{"name":"x","kind":"email","webhook":{"url":{"secret":"U","set":"https://h/","expectedVersion":"0"}}}`, "/kind"},
@@ -387,5 +391,25 @@ func TestRestoredUnresolvedAppChannelCanBeEdited(t *testing.T) {
 	echo := `{"name":"t","enabled":false,"kind":"telegram","telegram":{"token":{"secret":"TG_TOKEN","unresolved":true},"chatId":"-100"}}`
 	if _, e := channelChange(t, &p.State, "replace", ch.ID, "8", echo, "9"); e != nil {
 		t.Fatalf("disabling it: %#v", e)
+	}
+}
+
+// A channel's language is a locale web/src/locales ships.
+func TestChannelLanguagesAreTheShippedLocales(t *testing.T) {
+	var bundle struct {
+		Defs map[string]struct {
+			AllOf []struct {
+				Properties map[string]struct {
+					Enum []string `json:"enum"`
+				} `json:"properties"`
+			} `json:"allOf"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(SchemaBundle, &bundle); err != nil {
+		t.Fatal(err)
+	}
+	got := bundle.Defs["channelFields"].AllOf[1].Properties["language"].Enum
+	if want := slices.Sorted(maps.Keys(locales.Catalogs())); !slices.Equal(got, want) {
+		t.Fatalf("channel languages %v, locales %v", got, want)
 	}
 }

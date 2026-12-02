@@ -5,7 +5,7 @@ import { ApiClient } from '../api';
 import { NotificationToaster } from '../NotificationToaster';
 import { clearNotificationToasts, defaultNotificationPrefs, setNotificationPrefs } from '../notifications';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
-import { session } from '../test/fixtures';
+import { plain, session } from '../test/fixtures';
 import { render, screen, within } from '../test/render';
 import { setTimeZone } from '../timezone';
 import type { Notification, NotificationList } from '../types';
@@ -20,8 +20,8 @@ const sample = (overrides: Partial<Notification> = {}): Notification => ({
   source: 'applies',
   key: 'apply/12',
   severity: 'critical',
-  subject: 'Apply 12 rolled back automatically',
-  detail: 'Line one\n<b>not html</b>',
+  subject: plain('Apply 12 rolled back automatically'),
+  detail: plain('Line one\n<b>not html</b>'),
   link: '/changes',
   raised: '2026-11-23T09:00:00Z',
   updated: '2026-11-23T10:15:00Z',
@@ -50,11 +50,11 @@ it('lists subject, severity badge, source, formatted timestamp, plain-text detai
   setTimeZone('UTC');
   const items: Notification[] = [
     sample(),
-    sample({ id: 2, source: 'upgrade', key: 'upgrade/pending', severity: 'warning', subject: 'Upgrade decisions waiting', detail: undefined, link: '/system/upgrade', updated: '2026-11-23T08:30:00Z' }),
-    sample({ id: 3, source: 'disk', key: 'disk/var', severity: 'info', subject: 'External link ignored', detail: 'Check disk usage', link: '//evil.example/phish', updated: '2026-11-23T07:00:00Z' }),
-    sample({ id: 4, severity: 'info', subject: 'Tab link ignored', link: '/\t/evil.example', updated: '2026-11-23T06:00:00Z' }),
-    sample({ id: 5, severity: 'info', subject: 'Backslash link ignored', link: '/\\evil.example', updated: '2026-11-23T05:00:00Z' }),
-    sample({ id: 6, severity: 'info', subject: 'Unparsable link ignored', link: '//a b', updated: '2026-11-23T04:00:00Z' }),
+    sample({ id: 2, source: 'upgrade', key: 'upgrade/pending', severity: 'warning', subject: plain('Upgrade decisions waiting'), detail: undefined, link: '/system/upgrade', updated: '2026-11-23T08:30:00Z' }),
+    sample({ id: 3, source: 'disk', key: 'disk/var', severity: 'info', subject: plain('External link ignored'), detail: plain('Check disk usage'), link: '//evil.example/phish', updated: '2026-11-23T07:00:00Z' }),
+    sample({ id: 4, severity: 'info', subject: plain('Tab link ignored'), link: '/\t/evil.example', updated: '2026-11-23T06:00:00Z' }),
+    sample({ id: 5, severity: 'info', subject: plain('Backslash link ignored'), link: '/\\evil.example', updated: '2026-11-23T05:00:00Z' }),
+    sample({ id: 6, severity: 'info', subject: plain('Unparsable link ignored'), link: '//a b', updated: '2026-11-23T04:00:00Z' }),
   ];
 
   render(

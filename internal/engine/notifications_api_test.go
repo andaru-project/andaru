@@ -30,8 +30,8 @@ func TestNotificationsAPI(t *testing.T) {
 	}
 	defer layer.Close()
 	for _, r := range []notify.Raise{
-		{Key: "var", Severity: notify.Warning, Subject: "The disk is filling up"},
-		{Key: "apply/3", Severity: notify.Critical, Subject: "Apply 3 rolled back", Requires: string(authz.ConfigurationRead)},
+		{Key: "var", Severity: notify.Warning, Subject: plainMsg("The disk is filling up")},
+		{Key: "apply/3", Severity: notify.Critical, Subject: plainMsg("Apply 3 rolled back"), Requires: string(authz.ConfigurationRead)},
 	} {
 		if err = notify.Publish(events, "test", r); err != nil {
 			t.Fatal(err)

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/delivery"
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 // Tests reach their own SMTP server through these: smtpDial connects, and smtpRoots, nil for the system's, verifies
@@ -230,7 +231,7 @@ func emailMessage(job delivery.Job, from *mail.Address, to []*mail.Address, now 
 	var b bytes.Buffer
 	domain := from.Address[strings.LastIndex(from.Address, "@")+1:]
 	for _, h := range [][2]string{{"From", from.String()}, {"To", strings.Join(recipients, ",\r\n ")}, // folded: 20 names exceed a line
-		{"Subject", mime.QEncoding.Encode("utf-8", cut(m.Subject, 200))}, {"Date", now.Format(time.RFC1123Z)},
+		{"Subject", mime.QEncoding.Encode("utf-8", cut(subject(job), 200))}, {"Date", now.Format(time.RFC1123Z)},
 		{"Message-ID", "<" + id + "@" + domain + ">"}, {"MIME-Version", "1.0"},
 		{"Content-Type", "text/plain; charset=utf-8"}, {"Content-Transfer-Encoding", "quoted-printable"}} {
 		b.WriteString(h[0] + ": " + h[1] + "\r\n")
@@ -240,12 +241,12 @@ func emailMessage(job delivery.Job, from *mail.Address, to []*mail.Address, now 
 	if l == "" {
 		l = m.Link // a path in the web UI still says where to look
 	}
-	body := text(m)
+	content := text(job)
 	if l != "" {
-		body += "\n\n" + l
+		content += "\n\n" + l
 	}
 	q := quotedprintable.NewWriter(&b)
-	_, _ = q.Write([]byte(body + "\n\n-- \nSent by Andaru\n"))
+	_, _ = q.Write([]byte(content + "\n\n-- \n" + msg.New(sentBy).In(job.Language) + "\n"))
 	_ = q.Close()
 	return b.Bytes()
 }

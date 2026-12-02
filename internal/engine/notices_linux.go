@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log/slog"
 	"os/exec"
+	"reflect"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -12,6 +14,7 @@ import (
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
 )
 
@@ -47,7 +50,7 @@ type notices struct {
 	stateDir string
 	upgrade  func(context.Context) (bool, error)
 	disk     func() (float64, error)
-	upnpWait func(context.Context) (string, error)
+	upnpWait func(context.Context) ([]*msg.Error, error)
 	now      func() time.Time
 	// upnpSince is when the runs began to find miniupnpd waiting, zero while it is not.
 	upnpSince time.Time
@@ -70,18 +73,13 @@ func newNotices(events *bus.Bus, stateDir string, upgrade func(context.Context) 
 		stateDir: stateDir,
 		upgrade:  upgrade,
 		disk:     func() (float64, error) { return diskUsed(stateDir) },
-		upnpWait: func(ctx context.Context) (string, error) {
+		upnpWait: func(ctx context.Context) ([]*msg.Error, error) {
 			// A stalled systemd holds up no other notification for long.
 			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
-			wait, err := generation.UPnPWaiting(ctx, func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			return generation.UPnPWaiting(ctx, func(ctx context.Context, name string, args ...string) ([]byte, error) {
 				return exec.CommandContext(ctx, name, args...).Output()
 			})
-			texts := make([]string, len(wait))
-			for i, w := range wait {
-				texts[i] = w.Error()
-			}
-			return strings.Join(texts, " "), err
 		},
 		now:     time.Now,
 		sent:    map[string]notify.Raise{},
@@ -156,8 +154,7 @@ func (n *notices) state(ctx context.Context) {
 	}
 	if pending, err := n.upgrade(ctx); read("upgrade decisions", err, func(k string) bool { return k == upgradeKey }) && pending {
 		want[upgradeKey] = notify.Raise{Key: upgradeKey, Severity: notify.Warning,
-			Subject: "The settings wait for decisions after an upgrade",
-			Detail:  "Nothing can be saved or applied until they are answered.",
+			Subject: msg.New(noticeUpgradeSubject), Detail: msg.New(noticeUpgradeDetail),
 			Link:    "/system/upgrade", Requires: string(authz.ConfigurationRead)}
 	}
 	if used, err := n.disk(); read("disk use", err, func(k string) bool { return k == diskKey }) {
@@ -166,7 +163,7 @@ func (n *notices) state(ctx context.Context) {
 		}
 	}
 	if wait, err := n.upnpWait(ctx); read("UPnP listen addresses", err, func(k string) bool { return k == upnpKey }) {
-		if wait == "" {
+		if len(wait) == 0 {
 			n.upnpSince = time.Time{}
 		} else {
 			now := n.now()
@@ -176,15 +173,18 @@ func (n *notices) state(ctx context.Context) {
 				time.AfterFunc(upnpPatience, n.nudge)
 			}
 			if now.Sub(n.upnpSince) >= upnpPatience {
+				lines := make([]*msg.Error, len(wait))
+				for i, w := range wait {
+					lines[i] = notify.Clip(w)
+				}
 				want[upnpKey] = notify.Raise{Key: upnpKey, Severity: notify.Warning,
-					Subject: "UPnP and NAT-PMP wait for their listen addresses",
-					Detail:  notify.Detail(wait + " miniupnpd starts once each listen segment has its configured addresses."),
-					Link:    "/services/upnp", Requires: string(authz.ConfigurationRead)}
+					Subject: msg.New(noticeUPnPSubject), Detail: msg.New(noticeUPnPDetail), Lines: lines,
+					Link: "/services/upnp", Requires: string(authz.ConfigurationRead)}
 			}
 		}
 	}
 	for k, r := range want {
-		if n.sent[k] != r && n.say(r) {
+		if !reflect.DeepEqual(n.sent[k], r) && n.say(r) {
 			n.sent[k] = r
 		}
 	}
@@ -218,13 +218,14 @@ func (n *notices) applies(want map[string]notify.Raise) ([]string, error) {
 		if g.ReasonIs(generation.ReasonNeverStarted) {
 			continue
 		}
-		r := notify.Raise{Key: fmt.Sprintf("apply/%d", g.ID), Detail: notify.Detail(reasonText(g.State)), Link: "/changes", Requires: string(authz.ConfigurationRead)}
+		r := notify.Raise{Key: fmt.Sprintf("apply/%d", g.ID), Detail: notify.Clip(g.State.Reason), Link: "/changes", Requires: string(authz.ConfigurationRead)}
+		id := map[string]any{"id": strconv.FormatInt(int64(g.ID), 10)} // a string: a number would be grouped, as 1,234
 		switch g.State.State {
 		case generation.Failed:
-			r.Severity, r.Subject = notify.Warning, fmt.Sprintf("Apply %d failed", g.ID)
+			r.Severity, r.Subject = notify.Warning, msg.New(noticeApplyFailed).With(id)
 		case generation.RolledBack:
 			// A rollback nobody asked for means the network did not come up as applied, or nobody confirmed it.
-			r.Severity, r.Subject = notify.Critical, fmt.Sprintf("Apply %d was rolled back", g.ID)
+			r.Severity, r.Subject = notify.Critical, msg.New(noticeApplyRolledBack).With(id)
 			if g.ReasonIs(generation.ReasonRequested, generation.ReasonRequestedLastKnownGood, generation.ReasonRequestedBaseline) {
 				r.Severity = notify.Warning
 			}
@@ -244,23 +245,13 @@ func (n *notices) applies(want map[string]notify.Raise) ([]string, error) {
 	return ended, nil
 }
 
-// reasonText is the English of why s is not running, or "" when nothing says.
-func reasonText(s generation.State) string {
-	if s.Reason == nil {
-		return ""
-	}
-	return s.Reason.Error()
-}
-
 // diskNotice is the disk notification for used, the share of the file system in use, given the severity it has now.
 func diskNotice(used float64, now string) (notify.Raise, bool) {
 	switch {
 	case used >= diskCritical, now == notify.Critical && used >= diskEased:
-		return notify.Raise{Key: diskKey, Severity: notify.Critical, Subject: "The disk holding Andaru's state is almost full",
-			Detail: "Andaru keeps its settings, generations and logs there. Free some space now: a full disk stops saves and applies."}, true
+		return notify.Raise{Key: diskKey, Severity: notify.Critical, Subject: msg.New(noticeDiskFullSubject), Detail: msg.New(noticeDiskFullDetail)}, true
 	case used >= diskWarning, now != "" && used >= diskClear:
-		return notify.Raise{Key: diskKey, Severity: notify.Warning, Subject: "The disk holding Andaru's state is filling up",
-			Detail: "Andaru keeps its settings, generations and logs there. Free some space before it runs out."}, true
+		return notify.Raise{Key: diskKey, Severity: notify.Warning, Subject: msg.New(noticeDiskFillingSubject), Detail: msg.New(noticeDiskFillingDetail)}, true
 	}
 	return notify.Raise{}, false
 }

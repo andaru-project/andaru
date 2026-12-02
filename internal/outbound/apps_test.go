@@ -14,8 +14,12 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/delivery"
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
 )
+
+// plainMsg is text as a job from before messages had keys held it.
+func plainMsg(s string) *msg.Error { return msg.New(msg.Detail).With(map[string]any{"detail": s}) }
 
 func TestPriorities(t *testing.T) {
 	for _, row := range []struct {
@@ -33,15 +37,16 @@ func TestMessageText(t *testing.T) {
 		m          delivery.Message
 		link, want string
 	}{
-		{delivery.Message{Subject: "Disk <full> & hot"}, "", "<b>Disk &lt;full&gt; &amp; hot</b>"},
-		{delivery.Message{Subject: "s", Detail: "a\n\"b\""}, "/system?x=1&y=2", "<b>s</b>\n\na\n&#34;b&#34;\n\n/system?x=1&amp;y=2"},
-		{delivery.Message{Subject: "s", Detail: strings.Repeat("é", 2000)}, "", "<b>s</b>\n\n" + strings.Repeat("é", 1024)},
+		{delivery.Message{Subject: plainMsg("Disk <full> & hot")}, "", "<b>Disk &lt;full&gt; &amp; hot</b>"},
+		{delivery.Message{Subject: plainMsg("s"), Detail: plainMsg("a\n\"b\"")}, "/system?x=1&y=2", "<b>s</b>\n\na\n&#34;b&#34;\n\n/system?x=1&amp;y=2"},
+		{delivery.Message{Subject: plainMsg("s"), Detail: plainMsg(strings.Repeat("é", 2000))}, "", "<b>s</b>\n\n" + strings.Repeat("é", 1024)},
 	} {
-		if got := telegramText(row.m, row.link); got != row.want {
+		if got := telegramText(delivery.Job{Message: row.m}, row.link); got != row.want {
 			t.Errorf("telegramText %+v = %q", row.m, got)
 		}
 	}
-	if text(delivery.Message{Subject: "s"}) != "s" || text(delivery.Message{Subject: "s", Detail: "d"}) != "d" {
+	if text(delivery.Job{Message: delivery.Message{Subject: plainMsg("s")}}) != "s" ||
+		text(delivery.Job{Message: delivery.Message{Subject: plainMsg("s"), Detail: plainMsg("d")}}) != "d" {
 		t.Error("text")
 	}
 	m := delivery.Message{Link: "/system/notifications"}
@@ -82,7 +87,7 @@ func service(t *testing.T, answers ...string) (string, chan request) {
 
 func appJob(kind string) delivery.Job {
 	return delivery.Job{ID: "j", Channel: "ntf_x", Kind: kind, Origin: "https://fw.example",
-		Message: delivery.Message{Source: "apply", Key: "k", Severity: notify.Critical, Subject: "Disk full", Detail: "<b>99%</b>", Link: "/system", Raised: time.Unix(1, 0)}}
+		Message: delivery.Message{Source: "apply", Key: "k", Severity: notify.Critical, Subject: plainMsg("Disk full"), Detail: plainMsg("<b>99%</b>"), Link: "/system", Raised: time.Unix(1, 0)}}
 }
 
 // Each app is sent its message in its own form, its answers are judged as accepted, retried or permanent, and no
@@ -170,7 +175,7 @@ func TestControlCharacterInCredentialIsPermanent(t *testing.T) {
 	defer srv.Close()
 	defer func(p, tg string) { pushoverAPI, telegramAPI = p, tg }(pushoverAPI, telegramAPI)
 	pushoverAPI, telegramAPI = srv.URL, srv.URL
-	m := delivery.Message{Subject: "s"}
+	m := delivery.Message{Subject: plainMsg("s")}
 	for _, send := range []func() error{
 		func() error {
 			return sendNtfy(context.Background(), srv.Client(), delivery.Job{Message: m, Ntfy: &delivery.NtfyTarget{Server: srv.URL, Topic: "t", Token: "tk_abc\n"}})
@@ -209,7 +214,7 @@ func TestCutOffAnswerIsRetried(t *testing.T) {
 	defer srv.Close()
 	defer func(tg string) { telegramAPI = tg }(telegramAPI)
 	telegramAPI = srv.URL
-	err := sendTelegram(context.Background(), srv.Client(), delivery.Job{Message: delivery.Message{Subject: "s"}, Telegram: &delivery.TelegramTarget{Token: "1:x", ChatID: "-1"}})
+	err := sendTelegram(context.Background(), srv.Client(), delivery.Job{Message: delivery.Message{Subject: plainMsg("s")}, Telegram: &delivery.TelegramTarget{Token: "1:x", ChatID: "-1"}})
 	if err == nil || isPermanent(err) {
 		t.Fatalf("%v", err)
 	}

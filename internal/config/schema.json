@@ -5254,6 +5254,11 @@
                 "email"
               ]
             },
+            "language": {
+              "enum": [
+                "en"
+              ]
+            },
             "filter": {
               "type": "object",
               "properties": {

@@ -59,8 +59,9 @@ func passes(c config.NotificationChannel, source, severity string) bool {
 
 // publishJob publishes, durably, the job sending r to c. event is the notification's own event.
 func publishJob(events *bus.Bus, c config.NotificationChannel, origin, id, source string, raised time.Time, r notify.Raise, event []byte) error {
-	job := delivery.Job{ID: id, Origin: origin, Channel: c.ID, Name: c.Name, Kind: c.Kind, Event: event, Message: delivery.Message{
-		Source: source, Key: r.Key, Severity: r.Severity, Subject: r.Subject, Detail: r.Detail, Link: r.Link, Raised: raised}}
+	job := delivery.Job{ID: id, Origin: origin, Channel: c.ID, Name: c.Name, Kind: c.Kind, Event: event, Language: c.Language,
+		Message: delivery.Message{Source: source, Key: r.Key, Severity: r.Severity, Subject: r.Subject, Detail: r.Detail,
+			Lines: r.Lines, Link: r.Link, Raised: raised}}
 	switch c.Kind {
 	case delivery.Webhook:
 		job.Webhook = &delivery.WebhookTarget{URL: c.URL}

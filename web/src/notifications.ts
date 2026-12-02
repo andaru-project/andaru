@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import mark from './andaru-icon.svg';
-import { t } from './i18n';
+import { engineText, t } from './i18n';
 import type { Notification, NotificationSeverity } from './types';
 
 // severityLabel is a severity as the page writes it; one this page does not know (a newer engine's) shows as sent.
@@ -44,6 +44,19 @@ export function isSafeAppLink(link: string | undefined): link is string {
   } catch {
     return false;
   }
+}
+
+// notificationTexts is a notification's subject, and its detail and lines one per line, in the user's language; each
+// may be empty, and the page shows only what is not.
+export function notificationTexts(item: Notification): { subject: string; detail: string } {
+  const detail = [item.detail, ...(item.lines ?? [])].flatMap((m) => (m ? [engineText(m)] : [])).filter(Boolean);
+  return { subject: engineText(item.subject), detail: detail.join('\n') };
+}
+
+// notificationToast is a notification as a toast or a browser notification shows it.
+export function notificationToast(item: Notification): ToastMessage {
+  const { subject, detail } = notificationTexts(item);
+  return { id: item.id, severity: item.severity, source: item.source, link: item.link, subject, detail: detail || undefined };
 }
 
 // diffNotifications returns items that are newly raised or whose updated timestamp moved since the previous snapshot.
@@ -234,8 +247,9 @@ export function showBrowserNotification(
     notifySupport();
     return null;
   }
-  const title = options.hostname ? `${item.subject} — ${options.hostname}` : item.subject;
   const severity = severityLabel(item.severity);
+  const subject = item.subject || severity;
+  const title = options.hostname ? `${subject} — ${options.hostname}` : subject;
   const fallbackBody = item.source ? `${severity} · ${item.source}` : severity;
   const body = item.detail?.trim() ? item.detail : fallbackBody;
   const target = isSafeAppLink(item.link) ? item.link : '/system/notifications';

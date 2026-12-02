@@ -72,8 +72,11 @@ function own(catalog: Record<string, string> | undefined, key: string): string |
   return catalog && Object.hasOwn(catalog, key) ? catalog[key] : undefined;
 }
 
-/** EngineParam is a value of an engine message; an add-on's message brings its texts and arguments as maps. */
-export type EngineParam = string | number | boolean | Record<string, string>;
+/**
+ * EngineParam is a value of an engine message; an add-on's message brings its texts and arguments as maps, and a
+ * message may hold another, such as the reason in "{name}: {reason}", whose English the engine may leave out.
+ */
+export type EngineParam = string | number | boolean | Record<string, string> | Partial<EngineMessage>;
 
 /** EngineMessage is a message the engine sends: its English, and the catalog key and values to show it in the locale. */
 export interface EngineMessage {
@@ -135,6 +138,10 @@ export function engineText(m: EngineMessage): string {
   for (const [name, value] of Object.entries(m.params ?? {})) {
     if (typeof value === 'string' || typeof value === 'number') args[name] = value;
     else if (typeof value === 'boolean') args[name] = String(value);
+    else if (isMap(value) && typeof value.key === 'string') {
+      const inner = engineText({ message: typeof value.message === 'string' ? value.message : '', key: value.key, params: isMap(value.params) ? value.params as Record<string, EngineParam> : undefined });
+      if (inner) args[name] = inner; // none leaves the outer message its English
+    }
   }
   const english = forms(key, args.count, 'en').map((form) => own(catalogs.en, form)).find((v) => v !== undefined);
   if (english === undefined || [...english.matchAll(placeholder)].some(([, name]) => !Object.hasOwn(args, name))) return m.message;

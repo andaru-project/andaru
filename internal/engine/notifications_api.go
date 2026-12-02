@@ -21,6 +21,31 @@ const (
 	notificationsUnavailable       msg.Key = "api.notifications.unavailable"
 )
 
+// Message keys of the engine's notifications.
+const (
+	noticeTestSubject        msg.Key = "notify.test.subject"
+	noticeTestDetail         msg.Key = "notify.test.detail"
+	noticeUpgradeSubject     msg.Key = "notify.upgrade.subject"
+	noticeUpgradeDetail      msg.Key = "notify.upgrade.detail"
+	noticeUPnPSubject        msg.Key = "notify.upnp.subject"
+	noticeUPnPDetail         msg.Key = "notify.upnp.detail"
+	noticeApplyFailed        msg.Key = "notify.apply.failed"
+	noticeApplyRolledBack    msg.Key = "notify.apply.rolledBack"
+	noticeDiskFullSubject    msg.Key = "notify.disk.full.subject"
+	noticeDiskFullDetail     msg.Key = "notify.disk.full.detail"
+	noticeDiskFillingSubject msg.Key = "notify.disk.filling.subject"
+	noticeDiskFillingDetail  msg.Key = "notify.disk.filling.detail"
+	noticeDDNSSubject        msg.Key = "notify.ddns.subject"
+	noticeDDNSFailing        msg.Key = "notify.ddns.failing"
+	noticeDDNSHeld           msg.Key = "notify.ddns.held"
+	noticeAliasSubject       msg.Key = "notify.alias.subject"
+	noticeAliasName          msg.Key = "notify.alias.name"
+	noticeAliasKept          msg.Key = "notify.alias.kept"
+	noticeACMEExpires        msg.Key = "notify.acme.expires"
+	noticeACMEExpiresDetail  msg.Key = "notify.acme.expiresDetail"
+	noticeACMEFailed         msg.Key = "notify.acme.failed"
+)
+
 const notificationsPath = "/api/v1/notifications"
 
 // notificationsAPI lists the active notifications an actor may see, dismisses them, and sends a test to a channel.
@@ -143,8 +168,8 @@ func (h notificationsAPI) test(w http.ResponseWriter, r *http.Request, path stri
 		writeMessage(w, r, http.StatusConflict, "CHANNEL_SECRETS_UNRESOLVED", msg.New(notificationsSecretsUnresolved))
 		return
 	}
-	raise := notify.Raise{Key: "test", Severity: notify.Info, Subject: "Test notification from Andaru",
-		Detail: notify.Detail("A test of the notification channel " + c.Name + ".")}
+	raise := notify.Raise{Key: "test", Severity: notify.Info, Subject: msg.New(noticeTestSubject),
+		Detail: notify.Clip(msg.New(noticeTestDetail).With(map[string]any{"channel": c.Name}))}
 	payload, err := bus.NewEvent(notify.RaisedType, "notifications", raise)
 	var e bus.Event
 	if err == nil {

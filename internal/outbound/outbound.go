@@ -22,11 +22,23 @@ import (
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/ddns"
 	"github.com/andaru-project/andaru/internal/delivery"
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
 )
 
 // User is the user andaru-outbound runs as, and the name it gives the bus.
 const User = "andaru-outbound"
+
+// Message keys of andaru-outbound's notifications, and of the footer of what it sends.
+const (
+	notifyMissedSubject  msg.Key = "outbound.missed.subject"
+	notifyMissedDetail   msg.Key = "outbound.missed.detail"
+	notifyQueueSubject   msg.Key = "outbound.queue.subject"
+	notifyQueueDetail    msg.Key = "outbound.queue.detail"
+	notifyChannelSubject msg.Key = "outbound.channel.subject"
+	notifyChannelDetail  msg.Key = "outbound.channel.detail"
+	sentBy               msg.Key = "outbound.sentBy"
+)
 
 // failuresToRaise is how many jobs in a row a channel gives up before it raises a notification of its own.
 const failuresToRaise = 3
@@ -227,8 +239,7 @@ func (s *Service) session(ctx context.Context) error {
 				}(d.Message)
 			case d.Gap:
 				s.raise(ctx, c, notify.Raise{Key: "missed", Severity: notify.Warning,
-					Subject: "Notifications may not have been delivered",
-					Detail:  "Some delivery jobs were lost before andaru-outbound could send them. Check its journal and the engine's for what happened."})
+					Subject: msg.New(notifyMissedSubject), Detail: msg.New(notifyMissedDetail)})
 				if err := c.Ack(delivery.Consumer, d.Seq); err != nil {
 					return err
 				}
@@ -389,8 +400,8 @@ func (s *Service) queueNotice(ctx context.Context, c *bus.Client) {
 	}
 	r := notify.Raise{Key: "queue"}
 	if err != nil {
-		r = notify.Raise{Key: "queue", Severity: notify.Warning, Subject: "andaru-outbound cannot write its retry queue",
-			Detail: notify.Detail(fmt.Sprintf("Notifications waiting for a retry are kept in memory only, and a restart loses them. The error: %v", err))}
+		r = notify.Raise{Key: "queue", Severity: notify.Warning, Subject: msg.New(notifyQueueSubject),
+			Detail: notify.Clip(msg.Wrap(notifyQueueDetail, err))}
 	}
 	if s.raise(ctx, c, r) {
 		s.noticeKnown, s.noticeRaised = true, err != nil
@@ -469,8 +480,8 @@ func (s *Service) channelNotice(ctx context.Context, c *bus.Client, job delivery
 	r := notify.Raise{Key: "channel/" + job.Channel}
 	if want {
 		r = notify.Raise{Key: r.Key, Severity: notify.Warning, Link: "/system/notifications",
-			Subject: notify.Subject(fmt.Sprintf("Notifications to %s are failing", cmp.Or(job.Name, job.Channel))),
-			Detail:  notify.Detail(fmt.Sprintf("The last %d notifications for this channel could not be sent. The last error: %v", n, err))}
+			Subject: notify.Clip(msg.New(notifyChannelSubject).With(map[string]any{"channel": cmp.Or(job.Name, job.Channel)})),
+			Detail:  notify.Clip(msg.New(notifyChannelDetail).With(map[string]any{"count": n, "detail": err.Error()}))}
 	}
 	if s.raise(ctx, c, r) {
 		s.channelRaised[job.Channel] = want

@@ -555,9 +555,20 @@ describe('notificationChannels', () => {
     expect(strippedAuth.email?.password).toBeUndefined();
   });
 
+  it('keeps a channel\'s language, writing none for English or a webhook', () => {
+    const ntfy: NotificationChannel = { id: 'ntf_1', name: 'n', kind: 'ntfy', language: 'de', ntfy: { server: 'https://ntfy.sh', topic: 't' } };
+    const draft = channelDraftOf(ntfy);
+    expect(draft.language).toBe('de');
+    expect(buildChannelWrite(draft, ntfy).language).toBe('de');
+    expect(buildChannelWrite({ ...draft, language: 'en' }, ntfy)).not.toHaveProperty('language');
+    expect(buildChannelWrite({ ...draft, kind: 'webhook', webhookUrl: 'https://h.example/' }, ntfy)).not.toHaveProperty('language');
+    expect(channelDraftOf().language).toBe('en');
+  });
+
   it('maps 422 validation pointer paths (direct and collection-prefixed) to form fields', () => {
     const err = new ApiError(422, 'VALIDATION_FAILED', 'Invalid.', [
       { path: '/name', message: 'Name already exists in this collection.' },
+      { path: '/language', message: 'Bad language.' },
       { path: '/notifications/channels/0/filter/sources/0', message: 'Bad source.' },
       { path: '/webhook/url', message: 'This secret belongs to another kind of object.' },
       { path: '/webhook/authorization', message: 'Bad auth secret.' },
@@ -578,6 +589,7 @@ describe('notificationChannels', () => {
     ]);
     expect(channelFieldErrors(err)).toEqual(new Map([
       ['name', 'Name already exists in this collection.'],
+      ['language', 'Bad language.'],
       ['sources', 'Bad source.'],
       ['webhookUrl', 'This secret belongs to another kind of object.'],
       ['webhookAuth', 'Bad auth secret.'],

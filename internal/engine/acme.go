@@ -11,9 +11,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
-	"fmt"
 	"log/slog"
-	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -273,8 +271,8 @@ func (c *acmeCoordinator) check(ctx context.Context) {
 			continue
 		}
 		if !o.CertificateNotAfter.IsZero() && !now.Before(expiryWarnAt(o)) {
-			c.raise(o, notify.Warning, fmt.Sprintf("The certificate of ACME order %s expires on %s", o.Name, o.CertificateNotAfter.UTC().Format(time.DateOnly)),
-				"It has not been renewed yet. Check the order's last error under System, Certificates.")
+			c.raise(o, notify.Warning, msg.New(noticeACMEExpires).With(map[string]any{"name": o.Name, "date": o.CertificateNotAfter.UTC().Format(time.DateOnly)}),
+				msg.New(noticeACMEExpiresDetail))
 		}
 		if !o.CertificateNotAfter.IsZero() && now.Before(renewAt(o)) {
 			continue
@@ -736,7 +734,7 @@ func (c *acmeCoordinator) recordLocked(o config.ACMEOrder, staging bool, res acm
 			st.LastSucceededAt = &now
 		}
 	} else {
-		st.State, st.LastError = "failed", clipped(res.Error)
+		st.State, st.LastError = "failed", notify.Clip(res.Error)
 	}
 	c.saveLocked()
 }
@@ -748,36 +746,15 @@ func (c *acmeCoordinator) notifyRun(o config.ACMEOrder, staging bool, res acme.R
 	case res.OK:
 		c.clear(o)
 	default:
-		detail := ""
-		if res.Error != nil {
-			detail = res.Error.Error()
-		}
-		c.raise(o, notify.Warning, "ACME order "+o.Name+" failed", detail)
+		c.raise(o, notify.Warning, msg.New(noticeACMEFailed).With(map[string]any{"name": o.Name}), res.Error)
 	}
 }
 
-// clipped is m with its string params, text from the CA or elsewhere, clipped: the {detail} as a notification's
-// detail is, any other as a subject.
-func clipped(m *msg.Error) *msg.Error {
-	if m == nil {
-		return nil
-	}
-	p := maps.Clone(m.Params)
-	for k, v := range p {
-		if s, ok := v.(string); ok && k == "detail" {
-			p[k] = notify.Detail(s)
-		} else if ok {
-			p[k] = notify.Subject(s)
-		}
-	}
-	return m.With(p)
-}
-
-func (c *acmeCoordinator) raise(o config.ACMEOrder, severity, subject, detail string) {
+func (c *acmeCoordinator) raise(o config.ACMEOrder, severity string, subject, detail *msg.Error) {
 	if c.notice == nil {
 		return
 	}
-	r := notify.Raise{Key: "acme/" + o.ID, Severity: severity, Subject: notify.Subject(subject), Detail: notify.Detail(detail),
+	r := notify.Raise{Key: "acme/" + o.ID, Severity: severity, Subject: notify.Clip(subject), Detail: notify.Clip(detail),
 		Link: "/system/certificates", Requires: string(authz.CertificatesRead)}
 	if err := c.notice(r); err != nil {
 		slog.Warn("acme: raise notification", "order", o.ID, "error", err)
