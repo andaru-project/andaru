@@ -51,8 +51,8 @@ func TestTokenListenerIsolationAndAuth(t *testing.T) {
 	b, rootSock, addonSock := openTokenBus(t)
 
 	if err := b.SetClient("addon.sample", "tok-secret-1", Grants{
-		Publish:   []string{"notification/addon.sample", "addon/sample/status"},
-		Subscribe: []string{"apply/+"},
+		Publish:   []string{"notification/addon.sample"},
+		Subscribe: []string{"certificate/renewed"},
 	}); err != nil {
 		t.Fatalf("SetClient: %v", err)
 	}
@@ -100,7 +100,7 @@ func TestTokenListenerIsolationAndAuth(t *testing.T) {
 	}
 	defer ac.Close()
 
-	if err := ac.Subscribe(ctx(t), "apply/+"); err != nil {
+	if err := ac.Subscribe(ctx(t), "certificate/renewed"); err != nil {
 		t.Fatalf("subscribe granted topic: %v", err)
 	}
 
@@ -117,11 +117,11 @@ func TestTokenListenerIsolationAndAuth(t *testing.T) {
 	if err := ac.Publish(ctx(t), "notification/addon.sample", []byte(`{"ok":true}`), true); err != nil {
 		t.Fatalf("publish granted topic after refusal: %v", err)
 	}
-	if err := rc.Publish(ctx(t), "apply/1", []byte(`{"id":1}`), false); err != nil {
-		t.Fatalf("realize publish: %v", err)
+	if err := b.Publish("certificate/renewed", []byte(`{"id":1}`), false); err != nil {
+		t.Fatalf("engine publish: %v", err)
 	}
 	got := receive(t, ac.Messages())
-	if got.Topic != "apply/1" || string(got.Payload) != `{"id":1}` {
+	if got.Topic != "certificate/renewed" || string(got.Payload) != `{"id":1}` {
 		t.Fatalf("unexpected delivery: %+v", got)
 	}
 }
@@ -129,7 +129,7 @@ func TestTokenListenerIsolationAndAuth(t *testing.T) {
 func TestSetClientAndRemoveClientDisconnectLiveConnections(t *testing.T) {
 	b, _, addonSock := openTokenBus(t)
 
-	if err := b.SetClient("addon.sample", "tok-1", Grants{Subscribe: []string{"apply/+"}}); err != nil {
+	if err := b.SetClient("addon.sample", "tok-1", Grants{Subscribe: []string{"certificate/renewed"}}); err != nil {
 		t.Fatal(err)
 	}
 	ac, err := Dial(ctx(t), addonSock, "addon.sample", "tok-1")
@@ -137,12 +137,12 @@ func TestSetClientAndRemoveClientDisconnectLiveConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ac.Close()
-	if err := ac.Subscribe(ctx(t), "apply/+"); err != nil {
+	if err := ac.Subscribe(ctx(t), "certificate/renewed"); err != nil {
 		t.Fatal(err)
 	}
 
 	// Rotating token via SetClient immediately closes the existing connection.
-	if err := b.SetClient("addon.sample", "tok-2", Grants{Subscribe: []string{"config/head"}}); err != nil {
+	if err := b.SetClient("addon.sample", "tok-2", Grants{Publish: []string{"notification/addon.sample"}}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -165,11 +165,11 @@ func TestSetClientAndRemoveClientDisconnectLiveConnections(t *testing.T) {
 	}
 	defer ac2.Close()
 	var refused *RefusedError
-	if err := ac2.Subscribe(ctx(t), "apply/+"); !errors.As(err, &refused) {
+	if err := ac2.Subscribe(ctx(t), "certificate/renewed"); !errors.As(err, &refused) {
 		t.Fatalf("revoked grant subscribe err = %v, want RefusedError", err)
 	}
-	if err := ac2.Subscribe(ctx(t), "config/head"); err != nil {
-		t.Fatalf("new grant subscribe: %v", err)
+	if err := ac2.Publish(ctx(t), "notification/addon.sample", []byte(`{}`), false); err != nil {
+		t.Fatalf("new grant publish: %v", err)
 	}
 
 	// RemoveClient immediately closes ac2 and refuses reconnect.
@@ -225,9 +225,15 @@ func TestSetClientValidation(t *testing.T) {
 		{"pub ddns result", "addon.ok", "tok", Grants{Publish: []string{"ddns-result/ddn_1"}}},
 		{"sub ddns update", "addon.ok", "tok", Grants{Subscribe: []string{"ddns-update/#"}}},
 		{"sub ddns result", "addon.ok", "tok", Grants{Subscribe: []string{"ddns-result/+"}}},
+		// Only listed topics: a filter covering one, a topic no list names, and the add-on's own namespace are refused.
+		{"sub certificate wildcard", "addon.ok", "tok", Grants{Subscribe: []string{"certificate/+"}}},
+		{"sub config head", "addon.ok", "tok", Grants{Subscribe: []string{"config/head"}}},
+		{"sub apply", "addon.ok", "tok", Grants{Subscribe: []string{"apply/+"}}},
+		{"sub unknown topic", "addon.ok", "tok", Grants{Subscribe: []string{"future/topic"}}},
+		{"pub own namespace", "addon.ok", "tok", Grants{Publish: []string{"addon/ok/status"}}},
 	}
-	if err := b.SetClient("addon.ok", "tok", Grants{Subscribe: []string{"certificate/renewed", "certificate/+"}}); err != nil {
-		t.Fatalf("subscribing to certificate events refused: %v", err)
+	if err := b.SetClient("addon.ok", "tok", Grants{Publish: []string{"notification/addon.ok"}, Subscribe: []string{"certificate/renewed"}}); err != nil {
+		t.Fatalf("the topics add-ons may use refused: %v", err)
 	}
 	for _, tc := range bad {
 		t.Run(tc.name, func(t *testing.T) {
@@ -247,7 +253,7 @@ func TestSetClientConcurrentAccess(t *testing.T) {
 			if i%2 == 1 {
 				tok = "tok-odd"
 			}
-			_ = b.SetClient("addon.race", tok, Grants{Subscribe: []string{"apply/+"}})
+			_ = b.SetClient("addon.race", tok, Grants{Subscribe: []string{"certificate/renewed"}})
 			if i%5 == 0 {
 				b.RemoveClient("addon.race")
 			}

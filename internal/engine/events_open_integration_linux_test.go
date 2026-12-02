@@ -112,7 +112,7 @@ func TestOpenBusServesIsolatedAddonsTokenSocket(t *testing.T) {
 	}
 
 	// Add-on client registered via SetClient authenticates on addonsSock and is refused on rootSock.
-	if err := events.SetClient("addon.sample", "tok-live", bus.Grants{Subscribe: []string{"apply/+"}}); err != nil {
+	if err := events.SetClient("addon.sample", "tok-live", bus.Grants{Subscribe: []string{"certificate/renewed"}}); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

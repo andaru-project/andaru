@@ -40,12 +40,10 @@ func testBusAddonCatalog(t *testing.T) *addon.Catalog {
   },
   "bus": {
     "publish": [
-      {"topic": "notification/addon.sample", "title": "Notifications"},
-      {"topic": "addon/sample/status", "title": "Status"}
+      {"topic": "notification/addon.sample", "title": "Notifications"}
     ],
     "subscribe": [
-      {"topic": "apply/+", "title": "Apply events"},
-      {"topic": "config/head", "title": "Config head"}
+      {"topic": "certificate/renewed", "title": "Certificate renewals"}
     ]
   }
 }`
@@ -125,27 +123,16 @@ func TestAddonBusSyncLifecycleAndRevocation(t *testing.T) {
 
 	grantsByVersion := map[config.Version][]config.AddonBusGrant{
 		"1": {{
-			ID:      "org.andaru.sample",
-			Enabled: true,
-			Publish: map[string]string{
-				"notification/addon.sample": "granted",
-				"addon/sample/status":       "denied",
-			},
-			Subscribe: map[string]string{
-				"apply/+":     "granted",
-				"config/head": "denied",
-			},
+			ID:        "org.andaru.sample",
+			Enabled:   true,
+			Publish:   map[string]string{"notification/addon.sample": "granted"},
+			Subscribe: map[string]string{"certificate/renewed": "denied"},
 		}},
 		"2": {{
-			ID:      "org.andaru.sample",
-			Enabled: true,
-			Publish: map[string]string{
-				"notification/addon.sample": "denied",
-			},
-			Subscribe: map[string]string{
-				"apply/+":     "denied",
-				"config/head": "granted",
-			},
+			ID:        "org.andaru.sample",
+			Enabled:   true,
+			Publish:   map[string]string{"notification/addon.sample": "denied"},
+			Subscribe: map[string]string{"certificate/renewed": "granted"},
 		}},
 		"3": {{
 			ID:      "org.andaru.sample",
@@ -213,12 +200,12 @@ func TestAddonBusSyncLifecycleAndRevocation(t *testing.T) {
 		t.Fatalf("dial gen 1: %v", err)
 	}
 	defer c1.Close()
-	if err := c1.Subscribe(ctx, "apply/+"); err != nil {
-		t.Fatalf("subscribe granted apply/+: %v", err)
+	if err := c1.Publish(ctx, "notification/addon.sample", []byte(`{}`), false); err != nil {
+		t.Fatalf("publish granted notification/addon.sample: %v", err)
 	}
 	var refused *bus.RefusedError
-	if err := c1.Subscribe(ctx, "config/head"); !errors.As(err, &refused) {
-		t.Fatalf("denied config/head err = %v, want RefusedError", err)
+	if err := c1.Subscribe(ctx, "certificate/renewed"); !errors.As(err, &refused) {
+		t.Fatalf("denied certificate/renewed err = %v, want RefusedError", err)
 	}
 
 	// Second sync for the same live generation is a no-op (no unnecessary rotation).
@@ -263,11 +250,11 @@ func TestAddonBusSyncLifecycleAndRevocation(t *testing.T) {
 		t.Fatalf("dial gen 2: %v", err)
 	}
 	defer c2.Close()
-	if err := c2.Subscribe(ctx, "config/head"); err != nil {
-		t.Fatalf("subscribe newly granted config/head: %v", err)
+	if err := c2.Subscribe(ctx, "certificate/renewed"); err != nil {
+		t.Fatalf("subscribe newly granted certificate/renewed: %v", err)
 	}
-	if err := c2.Subscribe(ctx, "apply/+"); !errors.As(err, &refused) {
-		t.Fatalf("revoked apply/+ err = %v, want RefusedError", err)
+	if err := c2.Publish(ctx, "notification/addon.sample", []byte(`{}`), false); !errors.As(err, &refused) {
+		t.Fatalf("revoked notification/addon.sample err = %v, want RefusedError", err)
 	}
 
 	// 5. Generation 3 disables add-on: c2 disconnected and token file removed.
@@ -318,12 +305,12 @@ func TestAddonBusSyncRollbackAfterFailedSyncAndPrepareRevert(t *testing.T) {
 		"1": {{
 			ID:        "org.andaru.sample",
 			Enabled:   true,
-			Subscribe: map[string]string{"apply/+": "granted"},
+			Subscribe: map[string]string{"certificate/renewed": "granted"},
 		}},
 		"2": {{
-			ID:        "org.andaru.sample",
-			Enabled:   true,
-			Subscribe: map[string]string{"config/head": "granted"},
+			ID:      "org.andaru.sample",
+			Enabled: true,
+			Publish: map[string]string{"notification/addon.sample": "granted"},
 		}},
 	}
 	var failRealize error
@@ -380,7 +367,7 @@ func TestAddonBusSyncRollbackAfterFailedSyncAndPrepareRevert(t *testing.T) {
 	if err != nil {
 		t.Fatalf("gen 1 client stayed locked out after failed gen 2 + rollback: %v", err)
 	}
-	if err := c.Subscribe(ctx, "apply/+"); err != nil {
+	if err := c.Subscribe(ctx, "certificate/renewed"); err != nil {
 		t.Fatalf("gen 1 grant missing: %v", err)
 	}
 	_ = c.Close()
@@ -413,7 +400,7 @@ func TestAddonBusSyncRollbackAfterFailedSyncAndPrepareRevert(t *testing.T) {
 	if syncer.sync(ctx) {
 		t.Fatal("background sync during prepare requested retry")
 	}
-	if err := c2.Subscribe(ctx, "config/head"); err != nil {
+	if err := c2.Publish(ctx, "notification/addon.sample", []byte(`{}`), false); err != nil {
 		t.Fatalf("prepared gen 2 client was disrupted by background sync during prepare: %v", err)
 	}
 	// Simulated failed Activate: p.Live is still 1; finishPrepare reverts to gen 1 and disconnects c2.

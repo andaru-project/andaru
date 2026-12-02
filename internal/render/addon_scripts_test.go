@@ -20,8 +20,8 @@ import (
 var scriptManifest = strings.NewReplacer(
 	`"stopTimeoutSeconds": 3,`, `"stopTimeoutSeconds": 3, "settingsActivation": "reload",`,
 	`"bus": { "publish": [{ "topic": "notification/addon.proxy", "title": "Alerts" }] },`,
-	`"bus": { "publish": [{ "topic": "notification/addon.proxy", "title": "Alerts" }], "subscribe": [{ "topic": "config/head", "title": "Saves" }] },
-	"scripts": { "render": "scripts/proxy.star", "events": { "config/head": "scripts/proxy.star" }, "reload": "scripts/proxy.star" },
+	`"bus": { "publish": [{ "topic": "notification/addon.proxy", "title": "Alerts" }], "subscribe": [{ "topic": "certificate/renewed", "title": "Saves" }] },
+	"scripts": { "render": "scripts/proxy.star", "events": { "certificate/renewed": "scripts/proxy.star" }, "reload": "scripts/proxy.star" },
 	"sockets": ["admin"],
 	"ports": { "userDefined": true },`,
 	`"properties": [`, `"properties": [{ "name": "site", "type": "string", "default": "example.org", "title": "Site" },
@@ -64,7 +64,7 @@ func scriptFixtureWith(t *testing.T, settings string, script func(string, addons
 			"management": {"segment":"seg_lan"},
 			"pki": {"certificates": [{"id":"` + scriptCert + `","certPem":"CERT\n","chainPem":"CHAIN\n"}]},
 			"addons": [{"id":"org.andaru.proxy","enabled":true,` + settings + `,
-				"busGrants":{"publish":{"notification/addon.proxy":"granted"},"subscribe":{"config/head":"granted"}},
+				"busGrants":{"publish":{"notification/addon.proxy":"granted"},"subscribe":{"certificate/renewed":"granted"}},
 				"ports":[{"name":"web","protocol":"tcp","port":8080,"listen":["10.0.0.1"]}]}]
 		}`),
 		AddonSecrets:    map[string]map[string]string{"org.andaru.proxy": {"token": "s3cret"}},
@@ -112,7 +112,7 @@ func TestRenderAddonScript(t *testing.T) {
 	if err := json.Unmarshal([]byte(bundle.Content), &b); err != nil || bundle.Mode != "0600" {
 		t.Fatalf("bundle %+v: %v", bundle, err)
 	}
-	if b.Scripts.Reload != "scripts/proxy.star" || b.Scripts.Events["config/head"] != "scripts/proxy.star" || !reflect.DeepEqual(b.Files, scriptFiles) ||
+	if b.Scripts.Reload != "scripts/proxy.star" || b.Scripts.Events["certificate/renewed"] != "scripts/proxy.star" || !reflect.DeepEqual(b.Files, scriptFiles) ||
 		string(b.Context) != wantScriptContext || !reflect.DeepEqual(b.Sockets, []string{"admin"}) {
 		t.Fatalf("bundle = %+v", b)
 	}

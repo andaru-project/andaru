@@ -111,7 +111,7 @@ func testAPIAddonCatalogImage(t *testing.T, image string, files map[string]strin
   },
   "bus": {
     "publish": [{"topic": "notification/addon.sample", "title": "Alerts"}],
-    "subscribe": [{"topic": "apply/+", "title": "Applies"}]
+    "subscribe": [{"topic": "certificate/renewed", "title": "Applies"}]
   },
   "logs": [
     {"name": "runtime", "title": "Runtime", "permission": "logs", "source": {"type": "runtime"}},
@@ -182,7 +182,7 @@ func TestAddonsAPICapabilityGatingWebUIOriginAndLogs(t *testing.T) {
 		return []string{"j1", "j2"}, "s=abc;i=1", false, nil
 	}
 
-	// 1. addons.read ONLY: saved settings MUST be omitted, unreviewedBusCount=1 (apply/+ unreviewed), WebUI suppressed because uiHost matches second origin admin.corp!
+	// 1. addons.read ONLY: saved settings MUST be omitted, unreviewedBusCount=1 (certificate/renewed unreviewed), WebUI suppressed because uiHost matches second origin admin.corp!
 	rec := httptest.NewRecorder()
 	api.ServeHTTP(rec, withActor(httptest.NewRequest(http.MethodGet, "/api/v1/addons/sample", nil), authz.AddonsRead))
 	if rec.Code != http.StatusOK {

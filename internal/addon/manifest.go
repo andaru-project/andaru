@@ -67,9 +67,8 @@ const (
 	manifestBindingTypeInvalid                  msg.Key = "addon.manifest.bindingTypeInvalid"
 	manifestBusTitleRequired                    msg.Key = "addon.manifest.busTitleRequired"
 	manifestBusTopicDuplicate                   msg.Key = "addon.manifest.busTopicDuplicate"
-	manifestBusTopicForbidden                   msg.Key = "addon.manifest.busTopicForbidden"
 	manifestBusTopicInvalid                     msg.Key = "addon.manifest.busTopicInvalid"
-	manifestBusTopicWildcardFirst               msg.Key = "addon.manifest.busTopicWildcardFirst"
+	manifestBusTopicNotAllowed                  msg.Key = "addon.manifest.busTopicNotAllowed"
 	manifestConditionEmpty                      msg.Key = "addon.manifest.conditionEmpty"
 	manifestConditionPropertyConditional        msg.Key = "addon.manifest.conditionPropertyConditional"
 	manifestConditionPropertyInvalid            msg.Key = "addon.manifest.conditionPropertyInvalid"
@@ -1655,55 +1654,42 @@ func validRelativePath(p string) bool {
 	return clean != "." && clean != ".." && !strings.HasPrefix(clean, "../") && clean == p
 }
 
-var (
-	forbiddenBusPublish = []string{
-		"notification/#", "delivery/#", "alias-fetch/#", "alias-result/#",
-		"config/#", "apply/#", "notifications/#",
-		"certificate/#", "acme-order/#", "acme-result/#", "ddns-update/#", "ddns-result/#",
+// busSubscribeTopics are the topics an add-on may subscribe to. Any other topic, one added later included, is
+// refused: a topic is opened to add-ons only once it is known to carry nothing secret.
+var busSubscribeTopics = []string{
+	"certificate/renewed", // a certificate's files were rewritten; the HAProxy add-on reloads on it
+}
+
+// BusTopicAllowed reports whether the add-on slug may publish (publish true) or subscribe to filter: it publishes
+// only its own notifications, notification/addon.<slug>, and subscribes only to busSubscribeTopics, each exactly.
+func BusTopicAllowed(slug, filter string, publish bool) bool {
+	if publish {
+		return filter == "notification/addon."+slug
 	}
-	// Add-ons may subscribe to certificate/renewed: it carries no secret.
-	forbiddenBusSubscribe = []string{
-		"notification/#", "delivery/#", "alias-fetch/#",
-		"acme-order/#", "acme-result/#", "ddns-update/#", "ddns-result/#",
-	}
-)
+	return slices.Contains(busSubscribeTopics, filter)
+}
 
 func validateBus(slug string, b *BusSpec, bad func(p string, m *msg.Error)) {
-	allowedNotify := "notification/addon." + slug
-	checkList := func(list []BusTopicSpec, basePath, dir string, forbidden []string) {
+	checkList := func(list []BusTopicSpec, basePath, dir string) {
 		seen := map[string]bool{}
 		for i, item := range list {
 			p := fmt.Sprintf("%s/%d", basePath, i)
 			if item.Title.Empty() {
 				bad(p+"/title", msg.New(manifestBusTitleRequired))
 			}
-			if !validBusFilter(item.Topic) {
+			switch {
+			case !validBusFilter(item.Topic):
 				bad(p+"/topic", msg.New(manifestBusTopicInvalid))
-				continue
-			}
-			if seen[item.Topic] {
+			case seen[item.Topic]:
 				bad(p+"/topic", msg.New(manifestBusTopicDuplicate))
-				continue
+			case !BusTopicAllowed(slug, item.Topic, dir == "publish"):
+				bad(p+"/topic", msg.New(manifestBusTopicNotAllowed).With(map[string]any{"direction": dir, "topic": item.Topic}))
 			}
 			seen[item.Topic] = true
-			levels := strings.Split(item.Topic, "/")
-			if levels[0] == "#" || levels[0] == "+" {
-				bad(p+"/topic", msg.New(manifestBusTopicWildcardFirst))
-				continue
-			}
-			if dir == "publish" && item.Topic == allowedNotify {
-				continue
-			}
-			for _, fb := range forbidden {
-				if filtersOverlap(item.Topic, fb) {
-					bad(p+"/topic", msg.New(manifestBusTopicForbidden).With(map[string]any{"direction": dir, "topic": item.Topic, "namespace": fb}))
-					break
-				}
-			}
 		}
 	}
-	checkList(b.Publish, "/bus/publish", "publish", forbiddenBusPublish)
-	checkList(b.Subscribe, "/bus/subscribe", "subscribe", forbiddenBusSubscribe)
+	checkList(b.Publish, "/bus/publish", "publish")
+	checkList(b.Subscribe, "/bus/subscribe", "subscribe")
 }
 
 func validBusFilter(filter string) bool {
@@ -1724,28 +1710,6 @@ func validBusFilter(filter string) bool {
 		}
 	}
 	return true
-}
-
-// filtersOverlap reports whether any concrete topic could match both a and b.
-func filtersOverlap(a, b string) bool {
-	fa, fb := strings.Split(a, "/"), strings.Split(b, "/")
-	for i := 0; ; i++ {
-		if i < len(fa) && fa[i] == "#" {
-			return true
-		}
-		if i < len(fb) && fb[i] == "#" {
-			return true
-		}
-		if i == len(fa) && i == len(fb) {
-			return true
-		}
-		if i == len(fa) || i == len(fb) {
-			return false
-		}
-		if fa[i] != "+" && fb[i] != "+" && fa[i] != fb[i] {
-			return false
-		}
-	}
 }
 
 // validateProperty checks prop at p; depth is the number of object-lists it sits in, and adds its errors.
