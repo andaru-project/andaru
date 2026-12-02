@@ -427,3 +427,54 @@ func TestAddonBusSyncRollbackAfterFailedSyncAndPrepareRevert(t *testing.T) {
 		t.Fatal("prepared gen 2 client not disconnected on revert")
 	}
 }
+
+// The notifications layer reads an add-on's messages from the manifest the live generation's version pinned.
+func TestLiveAddons(t *testing.T) {
+	stateDir, cat := t.TempDir(), testBusAddonCatalog(t)
+	var asked config.Version
+	lookup := liveAddons(context.Background(), stateDir, func(_ context.Context, v config.Version) (*addon.Catalog, error) {
+		asked = v
+		switch v {
+		case "gone":
+			return nil, &config.Fault{Code: "NOT_FOUND"}
+		case "bad":
+			return nil, &config.Fault{Code: "INVALID_REQUEST"}
+		case "broken":
+			return nil, errors.New("store broken")
+		case "unloadable":
+			return addon.ComposeCatalog(nil, map[string]bool{"org.andaru.sample": true}, cat), nil
+		}
+		return cat, nil
+	})
+	if m, err := lookup("sample"); m != nil || err != nil { // no live generation
+		t.Fatalf("got %v, %v", m, err)
+	}
+	seedLiveGeneration(t, stateDir, 1, "7", "sample")
+	if m, err := lookup("sample"); err != nil || m == nil || m.Slug != "sample" || asked != "7" {
+		t.Fatalf("got %v, %v, asked %q", m, err, asked)
+	}
+	if m, err := lookup("other"); m != nil || err != nil {
+		t.Fatalf("other: %v, %v", m, err)
+	}
+	for id, v := range []string{"gone", "bad", "unloadable"} { // none runs
+		seedLiveGeneration(t, stateDir, id+2, v, "sample")
+		if m, err := lookup("sample"); m != nil || err != nil {
+			t.Fatalf("%s: %v, %v", v, m, err)
+		}
+	}
+	seedLiveGeneration(t, stateDir, 5, "7") // uninstalled, and the removal applied: the catalog still lists it
+	if m, err := lookup("sample"); m != nil || err != nil {
+		t.Fatalf("not running: %v, %v", m, err)
+	}
+	seedLiveGeneration(t, stateDir, 6, "broken", "sample")
+	if m, err := lookup("sample"); m != nil || err == nil {
+		t.Fatalf("broken: %v, %v", m, err)
+	}
+	// Pointers that cannot be read are tried again, not taken for no live generation.
+	if err := os.WriteFile(filepath.Join(generation.Dir(stateDir), "pointers.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := lookup("sample"); m != nil || err == nil {
+		t.Fatalf("unreadable pointers: %v, %v", m, err)
+	}
+}

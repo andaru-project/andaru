@@ -9656,7 +9656,7 @@
           },
           "params": {
             "type": "object",
-            "description": "Values for the placeholders of the message's catalog text."
+            "description": "Values for the placeholders of the message's catalog text. An add-on's own message, such as a notification an add-on names from its catalogs, adds texts, its text by locale, and args, the values of its placeholders, which fill the text of the closest locale it ships, else English; its detail is its English."
           }
         }
       },
