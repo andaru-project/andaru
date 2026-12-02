@@ -9,24 +9,27 @@ repository with the identity file. No pull, pending imports, conflicts, roles or
 
 ## Where things run
 
-The engine has no network (`RestrictAddressFamilies=AF_UNIX AF_NETLINK`), so Git's network side runs in
-`andaru-outbound`, which already talks to the outside world for the engine. Parsing a repository the administrator
-does not fully control also stays out of the root process.
+The engine has no network (`RestrictAddressFamilies=AF_UNIX AF_NETLINK`), no capabilities (so no
+`CAP_DAC_OVERRIDE`) and `UMask=0077`. `andaru-outbound` has the network and no secret store. Both are in the
+`andaru-services` group.
 
 | Side | Holds | Does |
 | --- | --- | --- |
-| Engine (root) | sync settings, the age identity, the deploy and signing keys, the last written tree | exports each saved version, splits it, encrypts secret values, writes it to the spool, publishes a job, records results |
-| `andaru-outbound` | a clone in its cache directory, rebuilt by cloning when lost | copies the spooled tree into the clone, commits, signs, pushes; fetches and verifies for a restore |
+| Engine (root) | sync settings, the age identity, the signing key, the local repository | exports each saved version, splits it, encrypts secret values, commits and signs locally |
+| `andaru-outbound` | a clone in its cache directory, rebuilt when lost | fetches from the local repository and pushes; probes; fetches and verifies the remote for a restore |
 
-- **Spool:** `/var/lib/andaru-sync/out/<version>/` (`0750 root:andaru-outbound`), written by the engine, read by
-  outbound. Documents can exceed the bus's 512 KiB `MaxPayload`, so they never travel on the bus.
-- **Inbox:** `/var/lib/andaru-sync/in/<request>/` (`0700 andaru-outbound`), written by outbound for a restore. The
-  engine treats it as hostile: regular files only, opened without following links, within the parent backup spec's
-  limits.
-- **Keys:** the deploy and signing keys travel in each job's payload, as ACME and delivery credentials already do, and
-  outbound keeps them only in its 0600 cache while a job waits for a retry.
-- **Trust:** outbound verifies signatures with the allowed signers the job carries. The engine accepts its verdict, as
-  it accepts outbound's ACME certificates.
+- **Local repository:** `/var/lib/andaru-sync/repo`. tmpfiles creates the directory as `2750 root:andaru-services`;
+  the engine initializes it with `core.sharedRepository=0640`, so outbound can read it despite the engine's umask.
+  Outbound fetches from it by path, the only place the file protocol is allowed (`-c protocol.file.allow=always` on
+  that one command).
+- **Inbox (restore only):** `/var/lib/andaru-sync/in`, `2770 root:andaru-services`. Outbound writes each file with
+  mode `0640`. The engine treats the inbox as hostile: regular files only, opened without following links, within
+  the parent backup spec's limits.
+- **Keys:** the signing key never leaves the engine. The deploy key travels in the non-durable `sync-push` and
+  `sync-fetch` jobs, as DDNS credentials do (`internal/engine/ddns.go:399`), and outbound keeps it only in its 0600
+  cache while a push waits for a retry. Nothing secret enters the bus's durable log.
+- **Trust:** remote content is parsed and verified by outbound, which the engine already trusts for ACME
+  certificates and alias feeds. A compromised outbound controls what a restore receives; it cannot sign.
 
 ## PRs
 
@@ -34,11 +37,11 @@ does not fully control also stays out of the root process.
 | --- | --- | --- |
 | 1 | Add-on manifest `sync` and its lint warning | — |
 | 2 | Writing the Git form: split and join, per-value encryption, identity documents, determinism | — |
-| 3 | Engine: sync settings, identity, keys, spool, jobs, results, API | 2 |
-| 4 | Outbound: probe, commit, sign, push | 3 |
-| 5 | Web: **System → Backup → Sync** | 3 |
+| 3 | Engine: settings, identity, keys, local repository, commits, API; tmpfiles and the engine unit | 2 |
+| 4 | Outbound: probe and push; `git-core` in the image | 3 |
+| 5 | Web: the sync panel on the backup screen | 3 |
 | 6 | Restore a node from the repository | 3, 4 |
-| 7 | Image, docs, lab | 4 |
+| 7 | Docs and lab | 4, 5, 6 |
 
 Each PR gets its own review round. PR 1 and PR 2 can be built in parallel.
 
@@ -46,139 +49,185 @@ Each PR gets its own review round. PR 1 and PR 2 can be built in parallel.
 
 1. **Add-on manifest (PR 1), `internal/addon/manifest.go`, `cmd/andaru-addon-lint`.**
    - `Property.Sync string` (`json:"sync,omitempty"`): `""`, `"shared"` or `"node"`.
-   - Allowed on top-level properties only. An `object-list`'s items may not declare it; they follow their property.
+   - Allowed on top-level properties only. An `object-list`'s items may not declare it.
    - `andaru-addon-lint` warns about a top-level property with no `sync`, with a `messages` key like its other
-     warnings. It is not an error, so existing catalogs keep linting.
+     warnings. It is not an error.
    - `GET /api/v1/addons/{slug}` serves the field as it is.
+
 2. **Git form (PR 2), new `internal/config/sync.go` and `internal/identity/sync_linux.go`.**
-   - `config.SplitForSync(BackupDocuments, *addon.Catalog) (SyncTree, error)` and `config.JoinFromSync(SyncTree,
-     *addon.Catalog) (RestoreDocuments, error)`, with the spec's table as one explicit field list, not a heuristic:
-     - shared: segment `id`/`name`/`description`/`zone`;
-     - node: segment `link`/`addressing`, `links`, `management`, IPsec `localAddress`, `upnp.externalAddress`;
+   - `config.SplitForSync(BackupDocuments, *addon.Catalog) (SyncTree, error)` and
+     `config.JoinFromSync(SyncTree, *addon.Catalog) (RestoreDocuments, error)`. The spec's table becomes one explicit
+     field list, not a heuristic:
+     - shared: segment `id`, `name`, `description`, `zone`;
+     - node: segment `link` and `addressing`, `links`, `management`, IPsec `localAddress`, `upnp.externalAddress`;
      - an add-on port goes to the node side when any listen place parses as an address;
-     - each add-on property goes by its manifest's `sync`, and undeclared or unknown ones go to the node side.
+     - an add-on property goes by its manifest's `sync`; undeclared or unknown properties go to the node side.
+   - **Secrets** go to the side of the objects that hold them (`heldSecrets`, `internal/config/secrets.go:167`):
+     - shared when any shared object holds the secret, or nothing does;
+     - otherwise node.
    - `SyncTree` holds `shared/{manifest,config,secrets,users,user-credentials}.json` and
      `nodes/<node>/{manifest,config,secrets}.json` as bytes.
-   - **Determinism:** the canonical JSON the store already writes (`canonical.go`), and objects in declaration order.
-     A manifest holds only `formatVersion` and each document's `schemaVersion`.
-   - **Secret values:** `ENC[age:<base64>]`, age to one X25519 recipient. The plaintext is
-     `{"scope","name","kind","value"}`, and reading checks all three.
-     - `EncryptSecrets(tree, identity, previous SyncTree)` reuses the previous ciphertext when decrypting it gives the
-       same plaintext.
-     - `DecryptSecrets` refuses a scope, name or kind mismatch.
-   - **Identity documents:** `identity.SyncDocuments` drops `identityRevision` and `tokens`, and password hashes are
-     secret values. `identity.FromSyncDocuments(docs, revision)` puts the receiving store's revision back before
-     `PrepareRestore`.
+   - **Determinism and readable diffs:**
+     - `canonical()` (RFC 8785, one line), then `jsontext.Value.Indent`, so one changed value changes one line;
+     - objects in declaration order;
+     - a manifest holds only `formatVersion` and each document's `schemaVersion`.
+   - **Secret values:**
+     - written as `ENC[age:<base64>]`, age-encrypted to one X25519 recipient;
+     - the plaintext is `{"scope","store","name","kind","value"}`, where `store` is `core` or `addon:<id>`; reading
+       checks all of them;
+     - `EncryptSecrets(tree, identity, previous SyncTree)` reuses the previous ciphertext when it decrypts to the same
+       plaintext;
+     - `DecryptSecrets` refuses a mismatch.
+   - **Identity documents:**
+     - `identity.SyncDocuments` drops `identityRevision` and `tokens`; password hashes become secret values;
+     - `identity.FromSyncDocuments(docs, revision)` puts the receiving store's revision back before
+       `PrepareRestore`.
    - Tests:
      - split and join round-trip every section of the existing backup fixtures;
      - two writes of one declaration are byte-identical;
+     - changing one secret changes exactly one line of `git diff`;
      - an unchanged secret keeps its ciphertext;
-     - a moved ciphertext is refused;
-     - an undeclared add-on property lands in the node folder.
+     - a ciphertext moved between names, folders or stores is refused;
+     - an undeclared add-on property lands in the node folder;
+     - a secret held only by a link lands in the node folder.
+
 3. **Engine (PR 3), new `internal/engine/sync.go`, `sync_api.go`.**
    - **State** under `<stateDir>/sync/` (`0700`):
-     - `settings.json`: enabled, repository URL, pinned host key, node name, allowed signers, identity exported;
-     - `identity` (the age X25519 identity);
-     - `deploy` and `signing` (ed25519, generated with `golang.org/x/crypto/ssh` `MarshalPrivateKey`, OpenSSH
-       format);
-     - `tree/`, the last written `SyncTree`;
-     - `results.json`, the last committed and pushed versions.
-   - **Export at a version:** `Store.Export` gains a version argument (`s.read` already takes one). The coordinator
-     handles saved versions in order from the `OnSave` hook and from startup catch-up.
-     - For each version: export it, take the identity store's documents, split, encrypt, compare with `tree/`.
-     - When unchanged: record the version as done.
-     - Otherwise: write `out/<version>/`, replace `tree/`, and publish a durable `sync/commit` event carrying
-       `{version, actor, summary, repository, hostKey, node, deployKey, signingKey}`.
-     - The summary comes from `Store.Version`. Identity changes trigger an export of the current saved version, so
-       user changes are committed too.
-   - **Results:** a durable consumer of `sync/result` (`{version, commit, state: committed|pushed|failed, error}`)
-     updates `results.json` and removes spool directories up to the pushed version.
-     - A push failure raises a notification through the existing notify layer, which clears when a push succeeds.
-     - A rejected push is reported as `failed` with its own `msg.Key` (stage 2 adds the fetch and classify).
-   - **Bus grants:** `sync/commit` and `sync/probe` are published by the engine and consumed by outbound;
-     `sync/result` and `sync/probe-result` go the other way. Both sides are added to the grants that name outbound's
-     topics today.
-   - **API** under `/api/v1/sync`: `GET` status; `PUT` settings; `POST probe`; `POST identity` (generate);
-     `POST identity/export`; `POST enable`; `POST disable`.
-     - `identity/export` and `enable` take the account password and need `backups.exportSecrets`, as
-       `backupHandler.create` does today, with `VerifyPassword`. Root over the socket is allowed, as there.
+     - `settings.json`: enabled, repository URL, pinned host key, node name, identity exported, last push result;
+     - `identity`: the age X25519 identity;
+     - `deploy` and `signing`: ed25519, generated with `golang.org/x/crypto/ssh` `MarshalPrivateKey`, OpenSSH format.
+   - **Commits** run in one goroutine, nudged without blocking:
+     - from the existing `OnSave` fan-out (`internal/engine/socket_linux.go:164`);
+     - from a new `identity.Store.OnChange` hook, called after a revision bump;
+     - at startup.
+   - Each run:
+     1. Read the `Andaru-Saved-Version` trailer of the local repository's HEAD.
+     2. For every saved version above it, oldest first, export that version: `Store.Export` gains a version argument,
+        since `s.read` already takes one.
+     3. Users documents: catch-up versions keep HEAD's users documents; only the newest version takes the identity
+        store's current documents, because users have no history.
+     4. Split, encrypt against HEAD's tree, write `shared/` and `nodes/<node>/` into the work tree, and commit when
+        `git status` shows a change.
+     5. Commit settings: signed (`gpg.format=ssh`, `user.signingKey`), with the author `Andaru <node>`.
+     6. An identity change with no new saved version makes a commit with the same trailer.
+     7. After committing, publish a non-durable `sync-push` nudge.
+   - **Commit message:**
+     - built from `Store.Version(id).Changes` (collection and object name);
+     - English from the catalog (`engine.sync.commitMessage`, plural keys), as engine messages are for logs;
+     - the actor's login in the body;
+     - the `Andaru-Saved-Version` trailer.
+   - **Git** runs with:
+     - `HOME` set to `<stateDir>/sync`, `GIT_CONFIG_NOSYSTEM=1`;
+     - `core.hooksPath=/dev/null`, no network commands.
+   - **Push results:** outbound publishes a non-durable `sync-result` (`{commit, state: pushed|unreachable|rejected,
+     error}`). The engine records it in `settings.json`.
+     - `unreachable` and `rejected` each raise a notification with its own key and text, cleared by a later `pushed`.
+     - A rejected push stays rejected until the remote is fixed, as stage 1 has no pull. The text says so.
+   - **Bus:**
+     - topics `sync-push`, `sync-probe`, `sync-fetch` from the engine to outbound;
+     - topics `sync-result`, `sync-probe-result`, `sync-fetch-result` back;
+     - all non-durable;
+     - grants added where outbound's existing topics are granted.
+   - **API** under `/api/v1/sync`: `GET` status; `PUT` settings (URL, node name); `POST probe`; `POST identity`
+     (generate); `POST identity/export`; `POST enable`; `POST disable`.
+     - `identity`, `identity/export` and `enable` take the account password and need `backups.exportSecrets`, as
+       `backupHandler.create` does (`internal/engine/backup_api.go:213`, `VerifyPassword`). Root over the socket is
+       allowed, as there.
      - `enable` is refused until the identity has been exported and the host key pinned.
      - Every change is audited.
-     - The export is age scrypt with the parent spec's passphrase rules and work factor, reusing `internal/backup`'s
-       crypto.
+     - The identity export is age scrypt with the parent spec's passphrase rules and work factor, reusing
+       `internal/backup`'s crypto.
    - Every message is a `msg.Key`; OpenAPI updated.
+   - **Packaging, in this PR because the engine needs it:**
+     - `packaging/tmpfiles.d`: `d /var/lib/andaru-sync 0755 root root`,
+       `d /var/lib/andaru-sync/repo 2750 root andaru-services`, `d /var/lib/andaru-sync/in 2770 root andaru-services`;
+     - the engine unit gains `ReadWritePaths=-/var/lib/andaru-sync`.
    - Tests:
-     - a save produces exactly one spooled version and one event;
-     - an equal export produces none;
-     - catch-up after a restart resumes from `results.json`;
+     - a save makes exactly one signed commit, verifiable with `git verify-commit`;
+     - an equal export makes none;
+     - catch-up after a restart commits every missed version in order;
+     - a user change makes a commit;
+     - catch-up versions keep HEAD's users;
      - enable is refused without export or pin;
-     - export is refused without the password or capability.
+     - identity generation and export are refused without the password or capability.
+
 4. **Outbound (PR 4), new `internal/outbound/gitsync.go`.**
-   - Runs `/usr/bin/git` with a fixed argument list and environment:
-     - `HOME` set to the cache directory;
-     - `GIT_CONFIG_NOSYSTEM=1`;
-     - `GIT_SSH_COMMAND` with `-i <deploy key>`, `-o IdentitiesOnly=yes`, a `UserKnownHostsFile` written from the
-       pinned key, `-o StrictHostKeyChecking=yes`;
-     - `core.hooksPath=/dev/null`, `transfer.fsckObjects=true`, `protocol.file.allow=never`,
+   - **Git** runs with:
+     - `HOME` set to the cache directory, `GIT_CONFIG_NOSYSTEM=1`;
+     - `core.hooksPath=/dev/null`, `transfer.fsckObjects=true`, `protocol.file.allow=never` except the local fetch,
        `submodule.recurse=false`;
-     - `gpg.format=ssh`, `user.signingKey`, `commit.gpgSign=true`.
-   - **`sync/probe`:** connect with an empty known-hosts file to learn the host key (`ssh-keyscan`), then, once pinned,
-     `git ls-remote`. It reports the key's fingerprint, whether the repository is empty, and which `nodes/*` folders
-     exist, so setup can refuse a taken name.
-   - **`sync/commit`:**
-     - clone or fetch;
-     - replace `shared/` and `nodes/<node>/` in the work tree from `out/<version>/`;
-     - commit only when `git status` shows a change, with the author `Andaru <node>`, the message, and an
-       `Andaru-Saved-Version` trailer;
-     - push fast-forward only.
-     - At-least-once delivery is safe: a version already committed changes nothing.
-     - Network failures retry with the existing `retry.go` backoff.
-   - The unit gains `ReadWritePaths=/var/lib/andaru-sync/in` and nothing else.
-   - Tests run against a local bare repository over `file://` (tests only; production refuses `file`) and an SSH
-     test server: commit, an equal commit skipped, a signed commit verifiable with `git verify-commit`, a rejected
-     push reported, a wrong host key refused.
-5. **Web (PR 5), `web/src/screens/SyncPanel.tsx` in the backup screen.**
+     - `GIT_SSH_COMMAND` = `ssh -F /dev/null -i <deploy key> -o IdentitiesOnly=yes -o UserKnownHostsFile=<pinned>
+       -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes`.
+   - **`sync-probe`:**
+     - learn the remote's ed25519 host key with `ssh-keyscan -t ed25519` and report its fingerprint;
+     - once pinned, run `git ls-remote` and report whether the repository is empty.
+   - **`sync-push`:** fetch the engine's local repository into the cache clone, then push its branch, fast-forward only.
+     - Retry on a network failure with its own loop: backoff capped at 15 minutes, never giving up, one push at a
+       time. `retry.go` is typed to delivery jobs and gives up after an hour.
+     - A newer nudge replaces a waiting one.
+     - Report `pushed`, `unreachable` or `rejected`.
+   - **Image:** `git-core` is added to the `dnf -y install` line of `image/Containerfile`. The same PR checks that
+     `ssh-keyscan` and `ssh-keygen` are in the base image.
+   - **Tests:**
+     - the production argument lists are asserted as data;
+     - push runs against a bare repository through a test-only remote override;
+     - an unreachable remote is retried;
+     - a rejected push is reported;
+     - a wrong host key is refused.
+
+5. **Web (PR 5), `web/src/screens/SyncPanel.tsx` on the backup screen (`/system/backups`).**
    - Steps:
-     1. repository URL and probe;
-     2. host-key fingerprint confirmation;
-     3. node name, refusing taken names;
-     4. the deploy and signing public keys, with copy buttons;
-     5. generate the identity, then download it with password and passphrase twice;
-     6. enable.
-   - Status shows the last pushed version and commit, pending versions and the last error.
-   - Allowed signers are edited here for PR 6.
-   - Every text through `t()`, keys in `en.json`, `npm run catalog:types`; screenshots in the PR.
-6. **Restore from the repository (PR 6).**
-   - `sync/fetch` (outbound):
+     1. Repository URL and probe.
+     2. Host-key fingerprint confirmation.
+     3. A non-empty repository is refused, with a pointer to restore from the repository.
+     4. Node name.
+     5. The deploy and signing public keys, with copy buttons. The text says to keep the signing key, because a
+        restore asks for it.
+     6. Generate the identity, then download it with the password and the passphrase entered twice.
+     7. Enable.
+   - Status shows the last commit, the last push and its error.
+   - Every text goes through `t()`, with keys in `en.json`, then `npm run catalog:types`. Screenshots go in the PR.
+
+6. **Restore from the repository (PR 6), next to archive restore on the backup screen.**
+   - The form takes:
+     - the repository URL, then the host-key confirmation;
+     - the node name to take over;
+     - allowed signers: the lost node's signing key, or administrator keys;
+     - the identity file and its passphrase;
+     - the account password.
+   - The form needs `backups.restore` and `backups.exportSecrets`, and is audited. The allowed signers are saved when
+     the restore completes.
+   - **`sync-fetch` (outbound):**
      - clone;
-     - verify that the head commit is signed by one of the job's allowed signers;
-     - write `shared/` and the chosen `nodes/<node>/` from that commit with `git cat-file` into `in/<request>/`;
+     - verify that the head commit is signed by an allowed signer;
+     - check the head's diff against its parent by the signer's principal, as the spec's steps 2 and 3 say;
+     - read the principal from `%GS`;
+     - require mode `100644` for each document (`git ls-tree`), then write `shared/` and `nodes/<node>/` with
+       `git cat-file` into the inbox, with mode `0640`;
      - report the head, its signer principal and date.
-   - The engine:
+   - **The engine:**
      - reads the inbox safely;
-     - asks for the identity file and passphrase;
      - decrypts and joins;
-     - feeds the result to the existing restore coordinator (preview, then commit with the expected saved version);
-     - takes the node's folder over by setting the node name.
+     - hands the result to the existing restore coordinator: preview, then commit with the expected saved version;
+     - sets the node name and initializes its local repository from the restored state.
    - The UI shows the head's signer and date for confirmation before the preview.
-   - Available from the backup screen and from setup's restore step, which already restores archives with a root
-     administrator.
-   - Tests: a round trip from one engine's repository to a fresh one, an unsigned or unknown-signer head refused, a
-     symlinked or oversized document refused, a wrong passphrase refused.
-7. **Image, docs, lab (PR 7).**
-   - `image/Containerfile`: add `git-core` to the `dnf -y install` line (`ssh` and `ssh-keygen` come with the base).
-     This corrects the spec's "Andaru package" wording, which predates the image.
-   - `packaging/tmpfiles.d`: `d /var/lib/andaru-sync 0755 root root`, `d /var/lib/andaru-sync/out 0750 root
-     andaru-outbound`, `d /var/lib/andaru-sync/in 0700 andaru-outbound andaru-outbound`.
-   - The engine unit gains `ReadWritePaths=/var/lib/andaru-sync`.
-   - User docs for setup, the identity file and restore. Man page for the API endpoints if the CLI gains none.
+   - Tests:
+     - a round trip from one engine's repository to a fresh engine;
+     - refused: an unsigned head, a head by an unknown signer, a head whose `node:b` signer changed `nodes/a/`, a
+       symlinked or oversized document, and a wrong passphrase.
+
+7. **Docs and lab (PR 7).**
+   - User docs: setup, keeping the identity file and the signing key, a rejected push, and restore.
    - **Lab** on VM 130 against a private repository:
-     - enable;
-     - save, see the commit;
-     - change a secret, see one line change;
-     - reinstall from the image and restore from the repository.
+     1. Enable.
+     2. Save a change and see the commit.
+     3. Change a secret and see one line change.
+     4. Change a user.
+     5. Cut the network, save, restore the network and see the push.
+     6. Reinstall from the image and restore from the repository.
 
 ## Not in this stage
 
-Pull, pending imports, conflicts, roles, joining a second node, unbound segments, identity rotation and a CLI. The
-fetch in PR 6 serves restore only.
+Pull, pending imports, conflicts, roles, joining a second node, unbound segments, identity rotation, editing allowed
+signers outside restore, and a CLI. Restore's fetch is the only read from the remote. The local repository has no
+size cap: Git stores each version as small deltas.
