@@ -35,15 +35,21 @@ type form struct{ text, name string }
 // that ends where a text was cut short, before an ellipsis. Overlapping secrets become one name each, in their order. Every
 // notification the layer records and hands on to its channels passes here, whatever its source did about its own
 // secrets. A name is no secret: it says which secret was there, not what it holds.
-func Scrub(r *Raise, values map[string]string) {
+// It reports false, and changes nothing, when r's key holds one: the key is the notification's identity, which a
+// scrub would change from one raise to the next, so such a raise is refused rather than recorded.
+func Scrub(r *Raise, values map[string]string) bool {
 	forms := secretForms(values)
 	if len(forms) == 0 {
-		return
+		return true
+	}
+	if scrubText(r.Key, forms) != r.Key {
+		return false
 	}
 	r.Subject, r.Detail = scrubMessage(r.Subject, forms), scrubMessage(r.Detail, forms)
 	for i, l := range r.Lines {
 		r.Lines[i] = scrubMessage(l, forms)
 	}
+	return true
 }
 
 // secretForms are values as text may carry them, each at least minSecret long: as they are, each line of one that
@@ -55,11 +61,12 @@ func Scrub(r *Raise, values map[string]string) {
 func secretForms(values map[string]string) []form {
 	var forms []form
 	for name, value := range values {
-		add := func(f string) {
-			if len(f) >= minSecret {
+		addAt := func(f string, floor int) {
+			if len(f) >= floor {
 				forms = append(forms, form{f, name})
 			}
 		}
+		add := func(f string) { addAt(f, minSecret) }
 		for _, v := range append(strings.Split(value, "\n"), value) {
 			if v = strings.TrimSpace(v); len(v) < minSecret {
 				continue
@@ -98,9 +105,8 @@ func secretForms(values map[string]string) []form {
 				if k > 0 {
 					start = 4 // the first group holds the bytes before it
 				}
-				if end > start {
-					add(enc[start:end])
-				}
+				// One whole group is three bytes of v alone: a six-byte password after "u:" shares its others.
+				addAt(enc[start:end], 4)
 			}
 		}
 	}

@@ -329,7 +329,10 @@ func (l *Layer) apply(tx *sql.Tx, m bus.Message, e *bus.Event) (change, send boo
 			l.log.Error("notification skipped: secrets unread", "topic", m.Topic, "seq", m.Seq, "tries", l.tried["secrets"], "error", err)
 			return false, false, nil
 		}
-		Scrub(r, values)
+		if !Scrub(r, values) {
+			l.log.Error("notification skipped: its key holds a secret", "topic", m.Topic, "seq", m.Seq)
+			return false, false, nil
+		}
 	}
 	// An event seen before is one delivered again after a crash: it changes nothing twice.
 	res, err := tx.Exec(`INSERT INTO seen (source, event, time) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, e.Source, e.ID, time.Now().UnixMilli())

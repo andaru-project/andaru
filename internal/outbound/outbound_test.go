@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/mail"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -18,6 +19,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"golang.org/x/net/idna"
 
 	"github.com/andaru-project/andaru/internal/aliasfeed"
 	"github.com/andaru-project/andaru/internal/bus"
@@ -1056,12 +1059,19 @@ func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f
 // A webhook's URL is a secret, its host too: an error that names the host, as a failed lookup does, comes back
 // without it, and is still one to retry.
 func TestWebhookErrorHidesTheHost(t *testing.T) {
+	// The error names the host as a dial does: in punycode, and an address as netip prints it.
 	client := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
-		return nil, errors.New("dial tcp: lookup " + r.URL.Hostname() + ": no such host")
+		h := r.URL.Hostname()
+		if ip, err := netip.ParseAddr(h); err == nil {
+			return nil, errors.New("dial tcp " + netip.AddrPortFrom(ip, 80).String() + ": connect: connection refused")
+		}
+		ascii, _ := idna.Lookup.ToASCII(h)
+		return nil, errors.New("dial tcp: lookup " + ascii + ": no such host")
 	})}
 	for target, hidden := range map[string]string{
-		"https://hook-secret.example/T0KEN": "hook-secret",
-		"https://Bücher.example/T0KEN":      "cher", // dialled, and named, in lower-case punycode
+		"https://hook-secret.example/T0KEN":    "hook-secret",
+		"https://Bücher.example/T0KEN":         "xn--bcher-kva", // dialled, and named, in lower-case punycode
+		"http://[2001:0db8:0:0:0:0:0:1]/T0KEN": "2001:db8::1",   // spelt in full, named compressed
 	} {
 		err := sendWebhook(context.Background(), client, delivery.Job{Event: []byte(`{}`), Webhook: &delivery.WebhookTarget{URL: target}})
 		if err == nil || strings.Contains(err.Error(), hidden) || strings.Contains(err.Error(), "T0KEN") || isPermanent(err) {
@@ -1072,6 +1082,17 @@ func TestWebhookErrorHidesTheHost(t *testing.T) {
 	err := sendWebhook(context.Background(), client, delivery.Job{Event: []byte(`{}`), Webhook: &delivery.WebhookTarget{URL: "http://webhook:9000/x"}})
 	if err == nil || !strings.Contains(err.Error(), "lookup webhook: no such host") {
 		t.Errorf("lone name: error %v", err)
+	}
+}
+
+// An answer's status is told by its code: the text a server sends with it may be anything, the webhook's URL included.
+func TestWebhookStatusTextIsStandard(t *testing.T) {
+	client := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 400, Status: "400 " + r.URL.String(), Body: http.NoBody}, nil
+	})}
+	err := sendWebhook(context.Background(), client, delivery.Job{Event: []byte(`{}`), Webhook: &delivery.WebhookTarget{URL: "https://hook-secret.example/T0KEN"}})
+	if err == nil || !isPermanent(err) || err.Error() != "the webhook answered 400 Bad Request" {
+		t.Fatalf("error %v", err)
 	}
 }
 

@@ -74,13 +74,15 @@ func TestScrubText(t *testing.T) {
 // A password sent in base64 after a user name (Basic, SMTP PLAIN) is found at any alignment: no more is left of it
 // than the groups it shares with the bytes around it, two bytes of it at each end at most.
 func TestScrubBasicCredentials(t *testing.T) {
-	forms := secretForms(map[string]string{"password": "correct-horse-battery"})
-	for _, user := range []string{"u", "us", "use", "user", "\x00admin\x00"} {
-		enc := base64.StdEncoding.EncodeToString([]byte(user + ":correct-horse-battery"))
-		got := scrubText("Authorization: Basic "+enc, forms)
-		before, after, found := strings.Cut(strings.TrimPrefix(got, "Authorization: Basic "), "[secrets.password]")
-		if !found || len(before) > len(user)/3*4+4 || len(after) > 4 {
-			t.Errorf("user %q: %q", user, got)
+	for _, password := range []string{"correct-horse-battery", "hunter", "hunter7"} { // short ones share most groups
+		forms := secretForms(map[string]string{"password": password})
+		for _, user := range []string{"u", "us", "use", "user", "\x00admin\x00"} {
+			enc := base64.StdEncoding.EncodeToString([]byte(user + ":" + password))
+			got := scrubText("Authorization: Basic "+enc, forms)
+			before, after, found := strings.Cut(strings.TrimPrefix(got, "Authorization: Basic "), "[secrets.password]")
+			if !found || len(before) > len(user)/3*4+4 || len(after) > 4 {
+				t.Errorf("%q after user %q: %q", password, user, got)
+			}
 		}
 	}
 }
@@ -151,6 +153,13 @@ func TestNoSecretReachesANotification(t *testing.T) {
 			t.Errorf("%s: sent %s", p.name, got.payload)
 		}
 	}
+	// A key that holds a secret is the notification's identity: the raise is refused, not recorded under another key.
+	b.publishData("addon.tailscale", addonRaise("x-"+token, map[string]any{"subject": "down"}))
+	b.publishData("addon.tailscale", addonRaise("after", map[string]any{"subject": "down"}))
+	if got := receiveSent(t, b.sent); got.raise.Key != "after" {
+		t.Errorf("sent %s, want only the raise after the refused one", got.payload)
+	}
+	paths = append(paths, paths[0]) // the one after
 	list, _ := json.Marshal(b.active())
 	if s := string(list); len(b.active()) != len(paths) || strings.Contains(s, "T0KEN") || strings.Contains(s, "T0ken") || strings.Contains(s, "hunter2") || strings.Contains(s, "MIIB") {
 		t.Errorf("active %s", s)

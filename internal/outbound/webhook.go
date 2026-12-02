@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"golang.org/x/net/idna"
@@ -44,6 +46,9 @@ func sendWebhook(ctx context.Context, client *http.Client, job delivery.Job) err
 		text := err.Error()
 		if a, e := idna.Lookup.ToASCII(h); e == nil { // as net/http dials it
 			text = strings.ReplaceAll(text, a, "the webhook's host")
+		}
+		if ip, e := netip.ParseAddr(h); e == nil { // as a dial prints it: an IPv6 address compressed
+			text = strings.ReplaceAll(text, ip.String(), "the webhook's host")
 		}
 		err = errors.New(strings.ReplaceAll(text, h, "the webhook's host"))
 	}
@@ -86,7 +91,12 @@ func post(client *http.Client, req *http.Request, service string, accepted func(
 	case resp.StatusCode/100 == 2:
 		return permanent(fmt.Errorf("%s did not accept the message", service))
 	case resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode/100 == 5:
-		return fmt.Errorf("%s answered %s", service, resp.Status)
+		return fmt.Errorf("%s answered %s", service, status(resp))
 	}
-	return permanent(fmt.Errorf("%s answered %s", service, resp.Status))
+	return permanent(fmt.Errorf("%s answered %s", service, status(resp)))
+}
+
+// status is the answer's code and its standard text: the text the server sent with it is its own, and may be anything.
+func status(resp *http.Response) string {
+	return strconv.Itoa(resp.StatusCode) + " " + http.StatusText(resp.StatusCode)
 }
