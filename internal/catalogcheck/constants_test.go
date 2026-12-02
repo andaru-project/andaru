@@ -19,28 +19,7 @@ import (
 // are a literal map gives every placeholder of its catalog text.
 func TestKeyConstantsAreInTheCatalog(t *testing.T) {
 	catalog := locales.Catalogs()["en"]
-	fset := token.NewFileSet()
-	type parsed struct {
-		dir  string
-		file *ast.File
-	}
-	var files []parsed
-	for _, root := range []string{"../../internal", "../../cmd"} {
-		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-				return err
-			}
-			f, err := parser.ParseFile(fset, path, nil, 0)
-			if err != nil {
-				return err
-			}
-			files = append(files, parsed{filepath.Dir(path), f})
-			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
+	fset, files := parseEngine(t)
 
 	// The constants, by directory and name.
 	consts := map[string]map[string]string{}
@@ -312,6 +291,34 @@ func TestKeyConstantsAreInTheCatalog(t *testing.T) {
 		}
 	}
 	t.Logf("%d message key constants", found)
+}
+
+type parsed struct {
+	dir  string
+	file *ast.File
+}
+
+// parseEngine parses the engine's Go sources, tests aside.
+func parseEngine(t *testing.T) (*token.FileSet, []parsed) {
+	fset := token.NewFileSet()
+	var files []parsed
+	for _, root := range []string{"../../internal", "../../cmd"} {
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			f, err := parser.ParseFile(fset, path, nil, 0)
+			if err != nil {
+				return err
+			}
+			files = append(files, parsed{filepath.Dir(path), f})
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return fset, files
 }
 
 var placeholder = regexp.MustCompile(`\{([A-Za-z][A-Za-z0-9_]*)\}`)

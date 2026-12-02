@@ -52,6 +52,7 @@ const (
 	changesObjectIdInvalid             msg.Key = "config.changes.objectIdInvalid"
 	changesObjectIdRequired            msg.Key = "config.changes.objectIdRequired"
 	changesObjectNotFound              msg.Key = "config.changes.objectNotFound"
+	changesObjectStillReferenced       msg.Key = "config.changes.objectStillReferenced"
 	changesOpenVpnPasswordUnresolved   msg.Key = "config.changes.openVpnPasswordUnresolved"
 	changesOperationCount              msg.Key = "config.changes.operationCount"
 	changesOperationInvalid            msg.Key = "config.changes.operationInvalid"
@@ -1516,7 +1517,8 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 				}
 			}
 			if key.ID != "" {
-				detail.Message, detail.Key, detail.Params = "Object "+key.ID+" remains referenced or invalid.", "", nil
+				m := msg.New(changesObjectStillReferenced).With(map[string]any{"id": key.ID})
+				detail.Message, detail.Key, detail.Params = m.Error(), string(m.Key), m.Params
 			}
 		}
 		if i < 0 {

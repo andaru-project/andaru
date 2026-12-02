@@ -2075,6 +2075,7 @@
   "engine.config.changes.objectIdInvalid": "Invalid object ID.",
   "engine.config.changes.objectIdRequired": "Object ID is required.",
   "engine.config.changes.objectNotFound": "Object does not exist.",
+  "engine.config.changes.objectStillReferenced": "Object {id} remains referenced or invalid.",
   "engine.config.changes.openVpnPasswordUnresolved": "An OpenVPN password must be set or exist.",
   "engine.config.changes.operationCount": "Expected 1 to 100 operations.",
   "engine.config.changes.operationInvalid": "Invalid operation or version representation.",
