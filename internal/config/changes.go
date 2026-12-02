@@ -34,6 +34,7 @@ const (
 	changesChannelSecretUnresolved     msg.Key = "config.changes.channelSecretUnresolved"
 	changesCreateIdAssigned            msg.Key = "config.changes.createIdAssigned"
 	changesDdnsSecretUnresolved        msg.Key = "config.changes.ddnsSecretUnresolved"
+	changesMetricsSecretUnresolved     msg.Key = "config.changes.metricsSecretUnresolved"
 	changesDeleteHasBody               msg.Key = "config.changes.deleteHasBody"
 	changesDeleteObjectBody            msg.Key = "config.changes.deleteObjectBody"
 	changesDeleteSingletonBody         msg.Key = "config.changes.deleteSingletonBody"
@@ -288,7 +289,7 @@ func initialState() savedState {
 // Singletons are versioned the same way and written with replace or delete.
 var (
 	orderedCollections = []string{"rules", "nat.portForwards", "nat.oneToOne"}
-	singletons         = []string{"management", "nat.outbound", "dns", "upnp"}
+	singletons         = []string{"management", "nat.outbound", "dns", "upnp", "metrics"}
 	collections        = append([]string{"links", "segments", "zones", "roles", "aliases.addresses", "aliases.ports", "dhcp", "dhcp6", "virtualAddresses", "notifications.channels", "addons", "pki.cas", "pki.certificates", "pki.tlsCryptKeys", "acme.accounts", "acme.orders", "routes", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn", "ddns"}, append(slices.Clone(orderedCollections), singletons...)...)
 )
 
@@ -391,6 +392,9 @@ func objects(d *declaration) map[objectKey]any {
 	}
 	if d.UPnP != nil {
 		m[listKey("upnp")] = d.UPnP
+	}
+	if d.Metrics != nil {
+		m[listKey("metrics")] = d.Metrics
 	}
 	for i := range d.PKI.CAs {
 		m[objectKey{"pki.cas", d.PKI.CAs[i].ID}] = &d.PKI.CAs[i]
@@ -759,6 +763,11 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 				return empty, fault("VALIDATION_FAILED", input.path(i, path, true), e.(*msg.Error)) // a path comes with a *msg.Error
 			}
 		}
+		if op.Collection == "metrics" {
+			if path, e := prepareMetrics(value, before[key]); path != "" {
+				return empty, fault("VALIDATION_FAILED", input.path(i, path, true), e.(*msg.Error)) // a path comes with a *msg.Error
+			}
+		}
 		for _, f := range secretFields(op.Collection, value) {
 			if pw, ok := f.parent[f.name].(map[string]any); ok {
 				name, _ := pw["secret"].(string)
@@ -795,8 +804,9 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 				if old, ok := before[key].(*link); ok && old.Password != nil {
 					value["password"] = old.Password
 				}
-			} else if ref := acmeRefAt(before[key], f.path); ref != nil && op.Op == "replace" {
-				// Keep omitted ACME secrets on replace, except eabHmacRef when EAB is cleared.
+			} else if ref := acmeRefAt(before[key], f.path); ref != nil && op.Op == "replace" && op.Collection != "metrics" {
+				// Keep omitted ACME secrets on replace, except eabHmacRef when EAB is cleared. The metrics listener's
+				// method decides its secrets: one left out goes with the method that held it.
 				if f.path != "/eabHmacRef" || value["eabKeyId"] != nil && value["eabKeyId"] != "" {
 					f.parent[f.name] = ref
 				}
@@ -954,6 +964,15 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			return empty, fault("VALIDATION_FAILED", "", msg.New(changesTypedObjectInvalid))
 		}
 		d.UPnP = &s
+	}
+	if deleted[listKey("metrics")] {
+		d.Metrics = nil
+	} else if raw, ok := writes[listKey("metrics")]; ok {
+		var s metricsService
+		if e := json.Unmarshal(raw, &s); e != nil {
+			return empty, fault("VALIDATION_FAILED", "", msg.New(changesTypedObjectInvalid))
+		}
+		d.Metrics = &s
 	}
 	// A written segment stores its advertisement in the current form; loading keeps old versions byte for byte,
 	// and an untouched segment keeps its bytes so an unchanged batch stays a no-op.
@@ -1222,6 +1241,9 @@ func resolveReferences(v map[string]any, col string, labels map[string]string) {
 	case "upnp":
 		resolve(v, "externalSegment")
 		resolveAll(v, "listenSegments")
+	case "metrics":
+		resolveAll(v, "segments")
+		resolveAll(v, "virtualAddresses")
 	case "ddns":
 		for _, f := range []string{"ipv4", "ipv6"} {
 			if family, ok := v[f].(map[string]any); ok {
@@ -1279,7 +1301,7 @@ func owner(d *declaration, path string) (objectKey, string) {
 		return "/" + strings.Join(p[from:], "/")
 	}
 	switch p[0] {
-	case "management", "dns", "upnp":
+	case "management", "dns", "upnp", "metrics":
 		return listKey(p[0]), rest(1)
 	case "nat":
 		if len(p) > 1 && p[1] == "outbound" {
@@ -1547,6 +1569,9 @@ func heldUnresolved(old any, path, name string) bool {
 	if o, ok := old.(*openvpnInstance); ok {
 		return slices.ContainsFunc(o.secrets(), func(s channelSecret) bool { return s.ref.Secret == name && s.ref.Unresolved })
 	}
+	if m, ok := old.(*metricsService); ok {
+		return slices.ContainsFunc(m.secrets(), func(s channelSecret) bool { return s.ref != nil && s.ref.Secret == name && s.ref.Unresolved })
+	}
 	if w, ok := old.(*wireguardInterface); ok {
 		// By name: a peer's path moves with the peers around it.
 		return slices.ContainsFunc(w.secrets(), func(s channelSecret) bool { return s.ref.Secret == name && s.ref.Unresolved })
@@ -1593,6 +1618,8 @@ func unresolvedSecret(collection, path string) *Fault {
 		return fault("VALIDATION_FAILED", path, msg.New(changesOpenVpnPasswordUnresolved))
 	case collection == "ddns":
 		return fault("VALIDATION_FAILED", path, msg.New(changesDdnsSecretUnresolved))
+	case collection == "metrics":
+		return fault("VALIDATION_FAILED", path, msg.New(changesMetricsSecretUnresolved))
 	case slices.Contains(pkiCollections, collection):
 		return fault("VALIDATION_FAILED", path, msg.New(changesPrivateKeyUnresolved))
 	case slices.Contains(acmeCollections, collection):

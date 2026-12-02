@@ -16,6 +16,7 @@ const topUsage = `usage: andaru engine [OPTIONS]
        andaru ctl [--socket PATH] COMMAND [ARGUMENTS]
        andaru realize [--state-dir PATH] VERB [ARGUMENTS]
        andaru outbound [--bus-socket PATH] [--cache-dir PATH]
+       andaru metrics [--credentials DIR]
        andaru addon-sockets UNIT... -- COMMAND [ARGUMENTS]
 `
 
@@ -29,6 +30,7 @@ Commands:
   ctl       Read and change the configuration through the running engine
   realize   Privileged host steps the engine and systemd units run
   outbound  The unprivileged service that sends notifications and fetches lists
+  metrics   The unprivileged listener that serves the box's metrics to scrapers
   addon-sockets
             Put an add-on's passed sockets in order and run its container
 
@@ -154,6 +156,20 @@ Options:
                      (default /run/andaru-services/bus.sock)
   --cache-dir PATH   where sent job IDs and jobs waiting for a retry are kept
                      (default $CACHE_DIRECTORY, else /var/cache/andaru-outbound)
+`
+
+const metricsUsage = "usage: andaru metrics [--credentials DIR]\n"
+
+const metricsHelp = `Run andaru-metrics, the unprivileged listener that serves the box's metrics
+to scrapers such as Prometheus: GET / lists the paths that answer, and
+/metrics is node_exporter's, proxied. It reads its configuration, and its
+certificate and key for HTTPS, from its systemd credentials.
+Its systemd unit runs it as the andaru-metrics user.
+
+` + metricsUsage + `
+Options:
+  --credentials DIR  absolute directory of metrics_metrics.json, .crt and .key
+                     (default $CREDENTIALS_DIRECTORY)
 `
 
 const addonSocketsUsage = "usage: andaru addon-sockets UNIT... -- COMMAND [ARGUMENTS]\n"

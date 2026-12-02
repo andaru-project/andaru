@@ -32,6 +32,7 @@ func TestManPagesMatchTheHelp(t *testing.T) {
 		"andaru-ctl.8":      manpage.Page("andaru-ctl", "8", "read and change the configuration through the running engine", ctl.String(), details...),
 		"andaru-realize.8":  manpage.Page("andaru-realize", "8", "privileged host steps of Andaru", realizeHelp),
 		"andaru-outbound.8": manpage.Page("andaru-outbound", "8", "the service that talks to the outside world for Andaru", outboundHelp),
+		"andaru-metrics.8":  manpage.Page("andaru-metrics", "8", "the listener that serves Andaru's metrics to scrapers", metricsHelp),
 	})
 }
 

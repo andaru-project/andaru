@@ -155,6 +155,16 @@ func checkResolvedReferences(d *declaration) error {
 			}
 		}
 	}
+	if m := d.Metrics; m != nil && m.Enabled {
+		if m.Certificate != "" {
+			unresolvedCert("/metrics/certificate", m.Certificate)
+		}
+		for _, s := range m.secrets() {
+			if s.ref != nil && s.ref.Unresolved {
+				details = append(details, fieldError("/metrics"+s.path, msg.New(fieldSecretUnresolved).With(map[string]any{"secret": s.ref.Secret})))
+			}
+		}
+	}
 	details = append(details, unresolvedWireGuard(d)...)
 	details = append(details, unresolvedIPsec(d)...)
 	details = append(details, unresolvedOpenVPN(d)...)
@@ -250,6 +260,13 @@ func heldSecrets(d *declaration) []heldSecret {
 			out = append(out, heldSecret{key: objectKey{"ddns", e.ID}, scope: "core", path: fmt.Sprintf("/ddns/%d%s", i, s.path), ref: s.ref})
 		}
 	}
+	if m := d.Metrics; m != nil {
+		for _, s := range m.secrets() {
+			if s.ref != nil {
+				out = append(out, heldSecret{key: listKey("metrics"), scope: "core", path: "/metrics" + s.path, ref: s.ref})
+			}
+		}
+	}
 	for i := range d.Addons {
 		a := &d.Addons[i]
 		scope := addonSecretScope(a.ID)
@@ -301,6 +318,8 @@ func secretKind(collection string) string {
 		return "openvpn"
 	case "ddns":
 		return "ddns"
+	case "metrics":
+		return "metrics"
 	default:
 		return "password"
 	}
@@ -329,6 +348,8 @@ func secretFields(collection string, value map[string]any) []secretField {
 		return openvpnSecretFields(value)
 	case "ddns":
 		return ddnsSecretFields(value)
+	case "metrics":
+		return metricsSecretFields(value)
 	case "notifications.channels":
 		var out []secretField
 		for _, kind := range []struct {
