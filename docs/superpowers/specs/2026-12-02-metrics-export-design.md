@@ -33,7 +33,8 @@ Each stage is one pull request, complete and green on its own:
 2. node_exporter in the image, the `metrics` settings, the listener serving `/` and `/metrics` with authentication and
    TLS, and the firewall. Settings are reachable through the API and `andaru ctl`.
 3. The **System → Metrics** page.
-4. `/addons/<slug>/metrics/<name>`: add-on metrics proxied per request.
+4. `/addons/<slug>/metrics/<name>` and `/addons/<slug>/metrics`: add-on metrics proxied per request, and the default
+   metric in the manifest.
 5. `/addons/metrics`: add-on resource metrics from cgroup v2 and systemd's IP accounting.
 
 The page comes after the engine side so each pull request stays reviewable; the listener is usable through the API in
@@ -79,11 +80,13 @@ The rendered arguments are fixed:
 ## Listener
 
 `andaru-metrics.service` runs `andaru metrics` as the static user `andaru-metrics` (from `sysusers.d`), hardened like
-`andaru-web.service`. The realizer starts, restarts and stops it on `/run/andaru-metrics/listener.json` as above.
+`andaru-web.service`. The realizer starts, restarts and stops it on `/run/andaru-metrics/listener/metrics.json` as above.
 
-Generation files belong to root, so the unit hands the listener its files with `LoadCredential=` (`listener.json`, and
-`tls.crt` and `tls.key` for HTTPS): systemd reads them as root and the listener reads them from
-`$CREDENTIALS_DIRECTORY`. No file needs another owner.
+Generation files belong to root, so the unit hands the listener its files as credentials:
+`LoadCredential=metrics:/run/andaru-metrics/listener` loads each file of that directory (`metrics.json`, and
+`metrics.crt` and `metrics.key` for HTTPS) as root, and the listener reads them from `$CREDENTIALS_DIRECTORY`
+(`metrics_metrics.json` and so on). No file needs another owner, and a listener without HTTPS has no certificate
+files to miss.
 
 The engine cannot run it: it has no IP sockets (`RestrictAddressFamilies=AF_UNIX AF_NETLINK`), and a network-facing
 parser belongs in an unprivileged process, as the web interface's does. The listener holds no secret but its own
@@ -105,7 +108,7 @@ ports their manifests declare.
 
 Without `certificate`, the listener speaks plain HTTP. With one, it speaks HTTPS only, with a PKI or ACME certificate.
 It follows OpenVPN's pattern: the render places the certificate and its key in the generation as
-`/run/andaru-metrics/tls.crt` and `tls.key`, and `andaru realize cert-sync` rewrites them when the certificate is
+`metrics.crt` and `metrics.key` beside `metrics.json`, and `andaru realize cert-sync` rewrites them when the certificate is
 renewed and restarts the listener (`try-restart`), which loads them again as credentials. A scrape that lands during
 the restart fails and the next one succeeds.
 
@@ -119,7 +122,7 @@ the restart fails and the next one succeeds.
 - `bearer`: `token`, a secret, sent as `Authorization: Bearer <token>`.
 - `none`: a deliberate choice on the page, never the default.
 
-`listener.json` is a secret file (`0600 root`) holding the SHA-256 of the password or token, never the
+`metrics.json` is a secret file (`0600 root`) holding the SHA-256 of the password or token, never the
 secret itself; the listener hashes what a request sends and compares the digests in constant time, and compares the
 username the same way. A failed check answers `401` with `WWW-Authenticate: Basic realm="Andaru metrics"` (or
 `Bearer`), and the same answer for a wrong username or password.
@@ -248,9 +251,9 @@ saves.
 | File | Owner, mode | Content |
 | --- | --- | --- |
 | `/run/andaru-metrics/` | `root:andaru-metrics 0710` | From `tmpfiles.d`; the listener's user may reach the socket only. |
-| `/run/andaru-metrics/listener.json` | `root 0600`, secret | Port, TLS on or off, auth method, username and digest, node metrics on or off. |
+| `/run/andaru-metrics/listener/metrics.json` | `root 0600`, secret | Port, TLS on or off, auth method, username and digest, node metrics on or off. |
 | `/run/andaru-metrics/node-exporter.env` | `root 0644` | `ARGS=` as above, while node metrics are on. |
-| `/run/andaru-metrics/tls.crt`, `tls.key` | `root 0644`, `root 0400` | From the generation, rewritten by cert-sync. |
+| `/run/andaru-metrics/listener/metrics.crt`, `metrics.key` | `root 0644`, `root 0400` | From the generation, rewritten by cert-sync. |
 | `/run/andaru-metrics/engine.sock` | `root:andaru-metrics 0660` | The engine's lookup socket. |
 | `/run/andaru-textfile/` | `root 0755` | node_exporter's textfile directory. |
 
@@ -271,7 +274,7 @@ scrape URLs that will answer, ready to copy. Add-on metrics are listed in a coll
 ## Testing
 
 - `internal/config`: validation table tests for every rule above, secrets, change attribution.
-- `internal/render`: golden `listener.json`, `node-exporter.env` and firewall lines; `MANAGEMENT_REQUIRED`;
+- `internal/render`: golden `metrics.json`, `node-exporter.env` and firewall lines; `MANAGEMENT_REQUIRED`;
   unresolved secret.
 - `internal/generation`: start, unchanged-content no-op, restart on change, stop on removal, for both units;
   cert-sync of the listener's certificate and its restart.
