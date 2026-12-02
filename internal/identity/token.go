@@ -234,7 +234,7 @@ func (s *store) issueToken(ctx context.Context, revision int64, actor authz.Acto
 	}
 	selectorText := base64.RawURLEncoding.EncodeToString(selector[:])
 	setOperationTarget(ctx, selectorText)
-	committedRevision, err := s.finishMutation(ctx, tx)
+	committedRevision, err := finishTokenMutation(ctx, tx)
 	if err != nil {
 		return IssuedToken{}, err
 	}
@@ -472,7 +472,7 @@ func (s *store) RevokeToken(ctx context.Context, selector string) error {
 	if _, err = tx.ExecContext(ctx, "UPDATE api_tokens SET revoked_at=? WHERE selector=? AND revoked_at IS NULL", time.Now().Unix(), selectorBytes); err != nil {
 		return err
 	}
-	_, err = s.finishMutation(ctx, tx)
+	_, err = finishTokenMutation(ctx, tx)
 	return err
 }
 

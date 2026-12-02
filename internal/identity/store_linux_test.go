@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/andaru-project/andaru/internal/authz"
 )
 
 func TestOpenRestartAndSchema(t *testing.T) {
@@ -175,7 +177,8 @@ func TestOpenRefusesWrongApplication(t *testing.T) {
 	}
 }
 
-// OnChange is called once per commit that moves the revision on, and not for a refused mutation.
+// OnChange is called once per commit that changes the accounts or their passwords, not for a refused mutation nor for
+// API tokens, which the settings repository leaves out.
 func TestOnChangeFollowsRevisions(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("requires root")
@@ -197,5 +200,13 @@ func TestOnChangeFollowsRevisions(t *testing.T) {
 	}
 	if _, err = s.SetPassword(ctx, admin.ID, revision, []byte("another-unique-password-42")); err != nil || changes != 2 {
 		t.Fatalf("set password: changes=%d err=%v", changes, err)
+	}
+	read := []authz.Capability{authz.StatusRead}
+	token, err := s.IssueToken(ctx, authz.Actor{Kind: authz.ActorSystem, ID: "root"}, read, read, TokenIssue{AccountID: admin.ID, Name: "t", Scope: read})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RevokeToken(ctx, token.Selector); err != nil || changes != 2 {
+		t.Fatalf("tokens: changes=%d err=%v", changes, err)
 	}
 }

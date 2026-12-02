@@ -926,7 +926,17 @@ func (s *store) ValidateAdministratorInvariant(ctx context.Context) error {
 	return validateAdministratorInvariant(ctx, s.db)
 }
 
+// finishMutation commits a change of the accounts or their credentials, and tells OnChange.
 func (s *store) finishMutation(ctx context.Context, tx *sql.Tx) (int64, error) {
+	revision, err := finishTokenMutation(ctx, tx)
+	if err == nil {
+		s.changed()
+	}
+	return revision, err
+}
+
+// finishTokenMutation commits a change of the API tokens alone, which the settings repository leaves out.
+func finishTokenMutation(ctx context.Context, tx *sql.Tx) (int64, error) {
 	if err := validateAdministratorInvariant(ctx, tx); err != nil {
 		return 0, err
 	}
@@ -946,11 +956,11 @@ func (s *store) finishMutation(ctx context.Context, tx *sql.Tx) (int64, error) {
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
-	s.changed()
 	return revision, nil
 }
 
-// OnChange calls fn after each commit that moves the revision on. fn must not block. It is set before the store is
+// OnChange calls fn after each commit that changes the accounts or their credentials, not API tokens alone. fn must
+// not block. It is set before the store is
 // shared.
 func (s *store) OnChange(fn func()) { s.onChange = fn }
 
