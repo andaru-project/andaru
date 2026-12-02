@@ -40,8 +40,6 @@ const (
 	syncOutputMax = 1 << 20
 	// syncGitTimeout bounds one git or ssh-keyscan run.
 	syncGitTimeout = 5 * time.Minute
-	// syncPublishTimeout bounds the publish of a result.
-	syncPublishTimeout = 15 * time.Second
 )
 
 var syncCommit = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
@@ -65,8 +63,11 @@ type syncQueue struct {
 	wake  chan struct{}
 }
 
+// SyncCache is the settings repository's part of the cache directory: the clone, and each run's credentials.
+func SyncCache(cache string) string { return filepath.Join(cache, "sync") }
+
 func openSyncQueue(cache string, lease time.Duration) (*syncQueue, error) {
-	q := &syncQueue{dir: filepath.Join(cache, "sync"), lease: lease, wake: make(chan struct{}, 1)}
+	q := &syncQueue{dir: SyncCache(cache), lease: lease, wake: make(chan struct{}, 1)}
 	if err := os.MkdirAll(q.dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -156,10 +157,11 @@ func (s *Service) handleSyncPush(m bus.Message) {
 	var job gitsync.Push
 	e := bus.Event{Data: &job}
 	err := json.Unmarshal(m.Payload, &e)
-	if err == nil && e.Type != gitsync.PushType {
+	switch {
+	case err != nil:
+	case e.Type != gitsync.PushType:
 		err = fmt.Errorf("type %q", e.Type)
-	}
-	if err == nil {
+	default:
 		err = validSyncPush(job)
 	}
 	if err != nil {
@@ -220,7 +222,7 @@ func (s *Service) syncOnce(ctx context.Context, c *bus.Client, p *syncPush) {
 
 // publishSync publishes a result, never durable, as the job was not.
 func (s *Service) publishSync(ctx context.Context, topic, typ string, c *bus.Client, data any) error {
-	ctx, cancel := context.WithTimeout(ctx, syncPublishTimeout)
+	ctx, cancel := context.WithTimeout(ctx, publishTimeout)
 	defer cancel()
 	payload, err := bus.NewEvent(typ, User, data)
 	if err == nil {
@@ -300,11 +302,12 @@ func (s *Service) handleSyncProbe(ctx context.Context, c *bus.Client, m bus.Mess
 	var job gitsync.Probe
 	e := bus.Event{Data: &job}
 	err := json.Unmarshal(m.Payload, &e)
-	if err == nil && (e.Type != gitsync.ProbeType || job.ID == "") {
-		err = fmt.Errorf("type %q, probe %q", e.Type, job.ID)
-	}
 	host, port := "", ""
-	if err == nil {
+	switch {
+	case err != nil:
+	case e.Type != gitsync.ProbeType || job.ID == "":
+		err = fmt.Errorf("type %q, probe %q", e.Type, job.ID)
+	default:
 		host, port, err = sshHost(job.Repository)
 	}
 	if err != nil {

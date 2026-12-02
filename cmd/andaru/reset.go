@@ -16,6 +16,7 @@ import (
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/gitsync"
 	"github.com/andaru-project/andaru/internal/identity"
+	"github.com/andaru-project/andaru/internal/outbound"
 	"github.com/andaru-project/andaru/internal/reset"
 )
 
@@ -179,7 +180,7 @@ func productionResetEnv(socket string) reset.Env {
 	r, _ := realizer.(generation.Realizer)
 	return reset.Env{
 		StateDir: resetStateDir, Dir: resetDir, SyncDir: filepath.Dir(gitsync.LocalRepository),
-		SyncCache: filepath.Join(outboundCache, "sync"), Realizer: r, Run: run,
+		SyncCache: outbound.SyncCache(outboundCache), Realizer: r, Run: run,
 		Apply: func(ctx context.Context, saved string) (bool, error) { return engineApply(ctx, socket, saved) },
 	}
 }
