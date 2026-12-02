@@ -325,7 +325,7 @@ func TestDestinationNamesWhereAJobSends(t *testing.T) {
 			t.Errorf("%s: a change keeps the destination", name)
 		}
 	}
-	// What the bus does to a job keeps its destination: a round trip, and the settings' spacing.
+	// Encoding a job and decoding it, as the bus does, keeps its destination, whatever the settings' spacing.
 	spaced := job
 	spaced.Settings = json.RawMessage(`{ "url": "https://a.example/u" }`)
 	raw, _ := json.Marshal(spaced)
