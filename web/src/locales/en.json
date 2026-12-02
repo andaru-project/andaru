@@ -2575,6 +2575,7 @@
   "engine.config.wireguard.privateKeyInvalid": "Expected the secret to hold a non-zero 32-byte key in base64.",
   "engine.config.wireguard.publicKeyInvalid": "Expected a 32-byte key in base64.",
   "engine.config.wireguard.publicKeyMismatch": "The public key is not the private key's.",
+  "engine.config.wireguard.secretRoleShared": "A secret holds either an interface's private key or a peer's pre-shared key, not both.",
   "engine.config.wireguard.secretUnresolved": "Secret {secret} is unresolved; explicitly bind or set it before applying.",
   "engine.config.wireguard.zoneRequired": "An enabled interface needs a zone.",
   "engine.config.wireguard.zoneUnknown": "Unknown zone.",

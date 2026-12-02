@@ -126,7 +126,7 @@ func TestWireGuardRoutes(t *testing.T) {
 	events, err := audits.ListEvents(ctx, 0, 100)
 	exported := 0
 	for _, e := range events {
-		if e.Action == audit.ActionWireGuardPSKExported && e.Target == id && e.Result == audit.ResultSuccess {
+		if e.Action == audit.ActionWireGuardPSKExported && e.Target == peerID && e.Result == audit.ResultSuccess {
 			exported++
 		}
 	}

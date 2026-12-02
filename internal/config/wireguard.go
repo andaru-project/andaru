@@ -38,6 +38,7 @@ const (
 	wireguardPrivateKeyInvalid       msg.Key = "config.wireguard.privateKeyInvalid"
 	wireguardPublicKeyInvalid        msg.Key = "config.wireguard.publicKeyInvalid"
 	wireguardPublicKeyMismatch       msg.Key = "config.wireguard.publicKeyMismatch"
+	wireguardSecretRoleShared        msg.Key = "config.wireguard.secretRoleShared"
 	wireguardSecretUnresolved        msg.Key = "config.wireguard.secretUnresolved"
 	wireguardZoneRequired            msg.Key = "config.wireguard.zoneRequired"
 	wireguardZoneUnknown             msg.Key = "config.wireguard.zoneUnknown"
@@ -401,6 +402,29 @@ func canonicalizeWireGuard(w *wireguardInterface) {
 // derives publicKey from the private key. derive false only checks the stored publicKey, as a restore does.
 func checkWireGuardKeys(d *declaration, secrets secretDocument, written map[objectKey][]byte, changed map[string]bool, derive bool) []FieldError {
 	var out []FieldError
+	// Private keys and pre-shared keys share the kind wireguard, so a secret holds one role only: else a peer's
+	// pre-shared key, which an export hands out, could name an interface's private key.
+	// Each clash is reported once: at the peer when its interface holds both, else where this batch wrote it.
+	private := wireguardPrivateKeys(d)
+	for i := range d.VPN.WireGuard {
+		w := &d.VPN.WireGuard[i]
+		if _, ok := written[objectKey{"vpn.wireguard", w.ID}]; !ok {
+			continue
+		}
+		for k, o := range d.VPN.WireGuard {
+			if k != i && slices.ContainsFunc(o.Peers, func(p wireguardPeer) bool {
+				return p.PresharedKeyRef != nil && p.PresharedKeyRef.Secret == w.PrivateKeyRef.Secret
+			}) {
+				out = append(out, fieldError(fmt.Sprintf("/vpn/wireguard/%d/privateKeyRef", i), msg.New(wireguardSecretRoleShared)))
+				break
+			}
+		}
+		for j, p := range w.Peers {
+			if p.PresharedKeyRef != nil && private[p.PresharedKeyRef.Secret] {
+				out = append(out, fieldError(fmt.Sprintf("/vpn/wireguard/%d/peers/%d/presharedKeyRef", i, j), msg.New(wireguardSecretRoleShared)))
+			}
+		}
+	}
 	value := func(id string, ref *secretReference) (string, bool) {
 		if ref == nil || ref.Unresolved {
 			return "", false
@@ -440,6 +464,29 @@ func checkWireGuardKeys(d *declaration, secrets secretDocument, written map[obje
 		}
 	}
 	return out
+}
+
+// wireguardPrivateKeys are the names of the secrets the interfaces hold as private keys.
+func wireguardPrivateKeys(d *declaration) map[string]bool {
+	out := map[string]bool{}
+	for _, w := range d.VPN.WireGuard {
+		out[w.PrivateKeyRef.Secret] = true
+	}
+	return out
+}
+
+// wireguardPresharedKey is the value of a peer's pre-shared key. It hands out a WireGuard secret no interface holds
+// as its private key, even from a configuration saved before checkWireGuardKeys refused that.
+func wireguardPresharedKey(d *declaration, secrets secretDocument, p *wireguardPeer) (string, error) {
+	ref := p.PresharedKeyRef
+	if ref == nil || ref.Unresolved {
+		return "", ErrPresharedKeyUnavailable
+	}
+	entry, ok := secrets.Scopes["core"][ref.Secret]
+	if !ok || entry.Kind != secretKind("vpn.wireguard") || wireguardPrivateKeys(d)[ref.Secret] {
+		return "", ErrPresharedKeyUnavailable
+	}
+	return entry.Value, nil
 }
 
 // remapWireGuardPeerPaths translates sorted peer indices in checkWireGuardKeys errors back to each peer's submitted order.
@@ -601,11 +648,10 @@ func (s *Store) WireGuardPeerExport(ctx context.Context, id, peerID string, incl
 		}
 		p := v.Peers[j]
 		if includePSK {
-			ref := p.PresharedKeyRef
-			if ref == nil || ref.Unresolved {
-				return ErrPresharedKeyUnavailable
+			var err error
+			if psk, err = wireguardPresharedKey(&state.Config, state.Secrets, &p); err != nil {
+				return err
 			}
-			psk = state.Secrets.Scopes["core"][ref.Secret].Value
 		}
 		iface = WireGuardInterface{ID: v.ID, Name: v.Name, Ifname: v.Ifname, PublicKey: v.PublicKey, Enabled: v.Enabled, ListenPort: v.ListenPort, Addresses: slices.Clone(v.Addresses)}
 		peer = WireGuardPeer{ID: p.ID, Name: p.Name, PublicKey: p.PublicKey, Endpoint: p.Endpoint, Enabled: p.Enabled, AllowedIPs: slices.Clone(p.AllowedIPs), PersistentKeepalive: p.PersistentKeepalive}

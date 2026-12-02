@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"maps"
 	"strings"
 	"testing"
@@ -222,11 +223,13 @@ func TestWireGuardKeysAndSecrets(t *testing.T) {
 	}
 	// Bad key material is refused where it was written.
 	for name, c := range map[string]struct{ value, path string }{
-		"not base64": {base + `,"privateKeyRef":{"secret":"WG0_KEY2","set":"not a key","expectedVersion":"` + string(s.Secrets.Scopes["core"]["WG0_KEY2"].Version) + `"},"peers":[` + peer + `]}`, "/privateKeyRef"},
-		"zero key":   {base + `,"privateKeyRef":{"secret":"WG0_KEY2","set":"` + wgKey(0) + `","expectedVersion":"` + string(s.Secrets.Scopes["core"]["WG0_KEY2"].Version) + `"},"peers":[` + peer + `]}`, "/privateKeyRef"},
-		"short psk":  {base + `,"peers":[` + strings.Replace(peer, `]}`, `],"presharedKeyRef":{"secret":"P","set":"AAAA","expectedVersion":"0"}}`, 1) + `]}`, "/peers/0/presharedKeyRef"},
-		"own key":    {base + `,"peers":[` + strings.Replace(peer, wgKey(9), wgPublic(t, wgKey(2)), 1) + `]}`, "/peers/0/publicKey"},
-		"other kind": {base + `,"privateKeyRef":{"secret":"WAN_PASSWORD"},"peers":[` + peer + `]}`, "/privateKeyRef"},
+		"not base64":                {base + `,"privateKeyRef":{"secret":"WG0_KEY2","set":"not a key","expectedVersion":"` + string(s.Secrets.Scopes["core"]["WG0_KEY2"].Version) + `"},"peers":[` + peer + `]}`, "/privateKeyRef"},
+		"zero key":                  {base + `,"privateKeyRef":{"secret":"WG0_KEY2","set":"` + wgKey(0) + `","expectedVersion":"` + string(s.Secrets.Scopes["core"]["WG0_KEY2"].Version) + `"},"peers":[` + peer + `]}`, "/privateKeyRef"},
+		"short psk":                 {base + `,"peers":[` + strings.Replace(peer, `]}`, `],"presharedKeyRef":{"secret":"P","set":"AAAA","expectedVersion":"0"}}`, 1) + `]}`, "/peers/0/presharedKeyRef"},
+		"own key":                   {base + `,"peers":[` + strings.Replace(peer, wgKey(9), wgPublic(t, wgKey(2)), 1) + `]}`, "/peers/0/publicKey"},
+		"other kind":                {base + `,"privateKeyRef":{"secret":"WAN_PASSWORD"},"peers":[` + peer + `]}`, "/privateKeyRef"},
+		"psk names the private key": {base + `,"peers":[` + strings.Replace(peer, `]}`, `],"presharedKeyRef":{"secret":"WG0_KEY2"}}`, 1) + `]}`, "/peers/0/presharedKeyRef"},
+		"private key names a psk":   {base + `,"privateKeyRef":{"secret":"P2","set":"` + wgKey(6) + `","expectedVersion":"0"},"peers":[` + strings.Replace(peer, `]}`, `],"presharedKeyRef":{"secret":"P2"}}`, 1) + `]}`, "/peers/0/presharedKeyRef"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c2 := s
@@ -489,5 +492,42 @@ func TestWireGuardReviewRegressions(t *testing.T) {
 	_, err = prepareChanges(&s, reordered, "10", fixedTime)
 	if f := requireFault(t, err, "VALIDATION_FAILED"); len(f.Details) != 1 || f.Details[0].Path != "/peers/0/presharedKeyRef" {
 		t.Fatalf("expected /peers/0/presharedKeyRef for submitted index 0, got %+v", f)
+	}
+}
+
+// A secret is a private key or a pre-shared key, never both: the clash is refused where the batch wrote it, across
+// interfaces too, and an export hands out only a pre-shared key, even from a configuration saved before that.
+func TestWireGuardSecretRoles(t *testing.T) {
+	psk := func(name string) []wireguardPeer {
+		return []wireguardPeer{{PresharedKeyRef: &secretReference{Secret: name}}}
+	}
+	d := declaration{VPN: vpnSettings{WireGuard: []wireguardInterface{
+		{identity: identity{ID: "a"}, PrivateKeyRef: secretReference{Secret: "A_KEY", Unresolved: true}, Peers: psk("B_KEY")},
+		{identity: identity{ID: "b"}, PrivateKeyRef: secretReference{Secret: "B_KEY", Unresolved: true}, Peers: psk("PSK")},
+	}}}
+	for written, want := range map[string]string{"a": "/vpn/wireguard/0/peers/0/presharedKeyRef", "b": "/vpn/wireguard/1/privateKeyRef"} {
+		errs := checkWireGuardKeys(&d, secretDocument{}, map[objectKey][]byte{{"vpn.wireguard", written}: nil}, nil, true)
+		if len(errs) == 0 || errs[0].Path != want || errs[0].Key != string(wireguardSecretRoleShared) {
+			t.Fatalf("written %s: %+v", written, errs)
+		}
+	}
+	secrets := secretDocument{Scopes: map[string]map[string]secretEntry{"core": {
+		"B_KEY": {Kind: "wireguard", Value: wgKey(1)}, "PSK": {Kind: "wireguard", Value: wgKey(2)}, "PW": {Kind: "password", Value: "pw"},
+	}}}
+	for name, c := range map[string]struct {
+		peer wireguardPeer
+		want string
+	}{
+		"pre-shared key": {psk("PSK")[0], wgKey(2)},
+		"a private key":  {psk("B_KEY")[0], ""},
+		"another kind":   {psk("PW")[0], ""},
+		"missing":        {psk("GONE")[0], ""},
+		"unresolved":     {wireguardPeer{PresharedKeyRef: &secretReference{Secret: "PSK", Unresolved: true}}, ""},
+		"no pre-shared":  {wireguardPeer{}, ""},
+	} {
+		got, err := wireguardPresharedKey(&d, secrets, &c.peer)
+		if got != c.want || (c.want == "") != errors.Is(err, ErrPresharedKeyUnavailable) {
+			t.Fatalf("%s: %q %v", name, got, err)
+		}
 	}
 }
