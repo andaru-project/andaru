@@ -43,10 +43,6 @@ const (
 	syncGitTimeout = 5 * time.Minute
 )
 
-// syncWaitDelay is how long a run that ran out of time waits for its output to close: ssh, git's child, outlives
-// git's kill and holds the pipes.
-var syncWaitDelay = 10 * time.Second
-
 var syncCommit = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 
 // syncPush is the push held, in memory only, so the deploy key never reaches the disk. It lasts while the engine asks
@@ -433,7 +429,7 @@ func (s *Service) run(ctx context.Context, env []string, name string, args []str
 	ctx, cancel := context.WithTimeout(ctx, syncGitTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.WaitDelay = syncWaitDelay
+	cmd.WaitDelay = cmp.Or(s.syncWaitDelay, 10*time.Second)
 	cmd.Dir = s.syncq.dir
 	// The ceiling is the cache, a proper ancestor of every place git starts in: ls-remote, which takes no -C, never
 	// reads a repository around the cache, nor its url.*.insteadOf.

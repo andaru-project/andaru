@@ -630,11 +630,8 @@ func TestSyncSilentRemoteDoesNotHang(t *testing.T) {
 			defer conn.Close() // held open, silent
 		}
 	}()
-	delay := syncWaitDelay
-	syncWaitDelay = time.Second
-	t.Cleanup(func() { syncWaitDelay = delay })
 	remote := newSSHRemote(t)
-	s := &Service{CacheDir: t.TempDir(), syncq: &syncQueue{dir: t.TempDir()}}
+	s := &Service{CacheDir: t.TempDir(), syncq: &syncQueue{dir: t.TempDir()}, syncWaitDelay: time.Second}
 	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 	defer cancel()
 	start := time.Now()

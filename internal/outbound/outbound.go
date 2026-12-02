@@ -77,6 +77,9 @@ type Service struct {
 	syncLocal string
 	// syncBackoff is the wait before a push's nth retry; nil doubles from 5 s up to 15 minutes.
 	syncBackoff func(n int) time.Duration
+	// syncWaitDelay is how long a run that ran out of time waits for its output to close, as ssh, git's child,
+	// outlives git's kill and holds the pipes; zero is 10 s.
+	syncWaitDelay time.Duration
 	// syncLease is how long a push is tried after the engine last asked for it; zero is 30 minutes, three of the
 	// engine's re-asks while the remote is unreachable.
 	syncLease time.Duration
