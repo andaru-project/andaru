@@ -18,6 +18,7 @@ import (
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/config"
+	"github.com/andaru-project/andaru/internal/gitsync"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
 )
@@ -70,7 +71,10 @@ const (
 // busGrants are what each client of the bus may publish and subscribe to, by user name.
 var busGrants = map[string]bus.Grants{
 	"realize":    {Publish: []string{"apply/+"}},
-	outboundUser: {Publish: []string{"notification/delivery", "alias-result/+", "acme-result/+", "ddns-result/+"}, Subscribe: []string{"delivery/#", "alias-fetch/#", "acme-order/#", "ddns-update/#"}},
+	outboundUser: {
+		Publish:   []string{"notification/delivery", "alias-result/+", "acme-result/+", "ddns-result/+", gitsync.ResultTopic, gitsync.ProbeResultTopic, gitsync.FetchResultTopic},
+		Subscribe: []string{"delivery/#", "alias-fetch/#", "acme-order/#", "ddns-update/#", gitsync.PushTopic, gitsync.ProbeTopic, gitsync.FetchTopic},
+	},
 }
 
 // outboundUser is andaru-outbound's user, and the name it has on the bus.
