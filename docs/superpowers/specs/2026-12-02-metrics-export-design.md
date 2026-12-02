@@ -136,7 +136,7 @@ Only `GET` and `HEAD`; anything else is `405`. Unknown paths are `404`.
 
 | Path | Answer |
 | --- | --- |
-| `/` | A short plain-text index of the paths below that answer now, so a scraper can be configured by reading it. |
+| `/` | A short plain-text index of the paths below, so a scraper can be configured by reading it: `/metrics` while node metrics are on, and the add-on paths as a pattern. |
 | `/metrics` | node_exporter, proxied to `127.0.0.1:9199`; `404` when node metrics are off, `502` when it does not answer. |
 | `/addons/metrics` | The add-on resource metrics below. |
 | `/addons/<slug>/metrics` | The add-on's default metric, proxied (below); `404` when it declares none. |
@@ -159,8 +159,9 @@ takes `/` beside the usual names and refuses a second `/` with its own keyed mes
 
 The listener looks each request up as it comes; nothing maps add-ons ahead of time (no registry, cache or refresh
 loop). For `GET /addons/<slug>/metrics/<name>` (or `/addons/<slug>/metrics`, name `/`), it asks the engine, which
-finds add-on `<slug>` in the current configuration and the metric named `<name>` in its installed manifest, and
-answers with the endpoint's scheme, port (honouring the endpoint's `portSetting`) and path. The listener then proxies the request to `127.0.0.1:<port><path>`.
+finds add-on `<slug>` among those the live generation runs and the metric named `<name>` in its manifest as that
+generation pinned it, and answers with the endpoint's scheme, port (honouring the endpoint's `portSetting`, from the
+settings of that generation's saved version) and path: the add-on as it runs, not edits not yet applied. The listener then proxies the request to `127.0.0.1:<port><path>`.
 
 - Add-on not installed or not enabled, or no declared metric with that name: `404`.
 - The endpoint does not answer (connection refused, timeout, a stopped unit): `502`.
