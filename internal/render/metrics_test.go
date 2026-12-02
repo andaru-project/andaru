@@ -25,7 +25,7 @@ func metricsInput(t *testing.T, name string, fields map[string]any) Input {
 	return in
 }
 
-func fileOf(t *testing.T, r Result, path string) File {
+func metricsFile(t *testing.T, r Result, path string) File {
 	t.Helper()
 	for _, f := range r.Files {
 		if f.Path == path {
@@ -41,7 +41,7 @@ func TestMetricsFiles(t *testing.T) {
 	if !r.Realizable {
 		t.Fatalf("not realizable: %s", golden(r))
 	}
-	conf := fileOf(t, r, MetricsConf)
+	conf := metricsFile(t, r, MetricsConf)
 	// sha256("s3cret"), never the password itself, and redacted where it is shown.
 	if want := `{"port":9100,"tls":false,"nodeExporter":true,"auth":{"method":"basic","username":"prometheus","digest":"1ec1c26b50d5d3c58d9583181af8076655fe00756bf7285940ba3670f99fcba0"}}` + "\n"; conf.Real() != want {
 		t.Fatalf("metrics.json %s", conf.Real())
@@ -49,7 +49,7 @@ func TestMetricsFiles(t *testing.T) {
 	if conf.Mode != "0600" || !conf.Secret || !strings.Contains(conf.Content, `"digest":"<redacted>"`) {
 		t.Fatalf("metrics.json %+v", conf)
 	}
-	env := fileOf(t, r, NodeExporterEnv)
+	env := metricsFile(t, r, NodeExporterEnv)
 	if !strings.Contains(env.Content, "ARGS=--web.listen-address=127.0.0.1:9199 ") || !strings.Contains(env.Content, "--collector.textfile.directory=/run/andaru-textfile\n") {
 		t.Fatalf("node-exporter.env %s", env.Content)
 	}
@@ -71,13 +71,13 @@ func TestMetricsTLSBearerAndNoNodeExporter(t *testing.T) {
 	if !r.Realizable {
 		t.Fatalf("not realizable: %s", golden(r))
 	}
-	if conf := fileOf(t, r, MetricsConf).Real(); !strings.Contains(conf, `"tls":true,"nodeExporter":false,"auth":{"method":"bearer","digest":"`) {
+	if conf := metricsFile(t, r, MetricsConf).Real(); !strings.Contains(conf, `"tls":true,"nodeExporter":false,"auth":{"method":"bearer","digest":"`) {
 		t.Fatalf("metrics.json %s", conf)
 	}
-	if key := fileOf(t, r, metricsKey); key.Mode != "0400" || !key.Secret || !strings.Contains(key.Real(), "S0VZ") {
+	if key := metricsFile(t, r, metricsKey); key.Mode != "0400" || !key.Secret || !strings.Contains(key.Real(), "S0VZ") {
 		t.Fatalf("key %+v", key)
 	}
-	fileOf(t, r, MetricsCertificate)
+	metricsFile(t, r, MetricsCertificate)
 	if strings.Contains(golden(r), NodeExporterEnv) {
 		t.Fatal("node_exporter's arguments while it is off")
 	}
@@ -85,7 +85,7 @@ func TestMetricsTLSBearerAndNoNodeExporter(t *testing.T) {
 
 func TestMetricsNone(t *testing.T) {
 	r := render(t, metricsInput(t, "openvpn", map[string]any{"auth": map[string]any{"method": "none"}}))
-	if conf := fileOf(t, r, MetricsConf).Real(); !strings.Contains(conf, `"auth":{"method":"none"}}`) {
+	if conf := metricsFile(t, r, MetricsConf).Real(); !strings.Contains(conf, `"auth":{"method":"none"}}`) {
 		t.Fatalf("metrics.json %s", conf)
 	}
 }
