@@ -394,13 +394,13 @@ func TestResetUnderShellUmask(t *testing.T) {
 	}
 }
 
-// A reset empties the settings repository's local repository and inbox, and outbound's clone and waiting push, and
-// keeps their directories.
+// A reset empties the settings repository's local repository and inbox, and outbound's clone, and keeps their
+// directories.
 func TestResetEmptiesSyncTree(t *testing.T) {
 	b := newBox(t)
 	b.env.SyncDir = filepath.Join(t.TempDir(), "andaru-sync")
 	b.env.SyncCache = filepath.Join(b.env.SyncDir, "cache")
-	for _, p := range []string{"repo/.git/objects/ab/cdef", "repo/shared/config.json", "in/config.json", "cache/repo/HEAD", "cache/push.json"} {
+	for _, p := range []string{"repo/.git/objects/ab/cdef", "repo/shared/config.json", "in/config.json", "cache/repo/HEAD", "cache/ssh-1/deploy"} {
 		file := filepath.Join(b.env.SyncDir, p)
 		if err := os.MkdirAll(filepath.Dir(file), 0o750); err != nil {
 			t.Fatal(err)

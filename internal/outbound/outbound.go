@@ -77,6 +77,9 @@ type Service struct {
 	syncLocal string
 	// syncBackoff is the wait before a push's nth retry; nil doubles from 5 s up to 15 minutes.
 	syncBackoff func(n int) time.Duration
+	// syncLease is how long a push is tried after the engine last asked for it; zero is 30 minutes, three of the
+	// engine's re-asks while the remote is unreachable.
+	syncLease time.Duration
 
 	feeds        feeds
 	sent         *sent
@@ -126,8 +129,8 @@ func (s *Service) Run(ctx context.Context) error {
 	if s.syncBackoff == nil {
 		s.syncBackoff = func(n int) time.Duration { return min(5*time.Second<<min(n, 8), 15*time.Minute) }
 	}
-	if s.syncq, err = openSyncQueue(s.CacheDir); err != nil {
-		return fmt.Errorf("read the waiting settings repository push: %w", err)
+	if s.syncq, err = openSyncQueue(s.CacheDir, cmp.Or(s.syncLease, 30*time.Minute)); err != nil {
+		return fmt.Errorf("make the settings repository's cache: %w", err)
 	}
 	s.failures, s.lastErr, s.sending, s.channelRaised = map[string]int{}, map[string]error{}, map[string]struct{}{}, map[string]bool{}
 	for attempt := 0; ; attempt++ {

@@ -257,12 +257,13 @@ func (b *syncBench) probe(r *sshRemote, hostKey string) gitsync.ProbeResult {
 	return gitsync.ProbeResult{}
 }
 
-// noCredentials checks no deploy key is left in the cache once nothing waits.
+// noCredentials checks no deploy key is left in the cache.
 func (b *syncBench) noCredentials() {
 	b.t.Helper()
-	left, _ := filepath.Glob(filepath.Join(b.cache, "sync", "ssh-*"))
-	if _, err := os.Stat(filepath.Join(b.cache, "sync", "push.json")); err == nil || len(left) > 0 {
-		b.t.Errorf("credentials left in the cache: push.json %v, %v", err, left)
+	if left, _ := filepath.Glob(filepath.Join(b.cache, "sync", "*")); slices.ContainsFunc(left, func(p string) bool {
+		return filepath.Base(p) != "repo"
+	}) {
+		b.t.Errorf("credentials left in the cache: %v", left)
 	}
 }
 
@@ -349,10 +350,8 @@ func TestSyncWrongHostKeyIsRefused(t *testing.T) {
 	}
 }
 
-// An unreachable remote is tried again, across a restart of outbound, until a newer push replaces it.
-func TestSyncUnreachablePushIsRetried(t *testing.T) {
-	b := newSyncBench(t)
-	remote := newSSHRemote(t)
+// unreachable is the remote with nothing listening on its port.
+func unreachable(t *testing.T, remote *sshRemote) *sshRemote {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -360,30 +359,29 @@ func TestSyncUnreachablePushIsRetried(t *testing.T) {
 	gone := *remote
 	gone.addr = l.Addr().String()
 	l.Close()
+	return &gone
+}
+
+// An unreachable remote is tried again; the engine's re-ask after its restart, under a new ID, replaces the push.
+func TestSyncUnreachablePushIsRetried(t *testing.T) {
+	b := newSyncBench(t)
+	remote := newSSHRemote(t)
+	gone := unreachable(t, remote)
 	commit := b.commit("one")
 	b.start()
-	b.push(&gone, "a", commit)
+	b.push(gone, "a", commit)
 	for range 2 {
 		if r := b.result(); r.ID != "a" || r.Commit != commit || r.State != gitsync.StateUnreachable || r.Error == nil {
 			t.Fatalf("result = %+v", r)
 		}
 	}
-	b.push(&gone, "a", commit) // the engine asking again does not start over
-	info, err := os.Stat(filepath.Join(b.cache, "sync", "push.json"))
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("waiting push: %v %v", info, err)
+	b.noCredentials()
+	b.push(gone, "b", commit) // the engine restarted
+	for r := b.result(); r.ID != "b"; r = b.result() {
 	}
-	b.stop()
-	for len(b.results) > 0 {
-		<-b.results
-	}
-	b.start()
-	if r := b.result(); r.ID != "a" || r.State != gitsync.StateUnreachable {
-		t.Fatalf("after a restart, result = %+v", r)
-	}
-	b.push(remote, "b", commit)
+	b.push(remote, "c", commit)
 	for {
-		if r := b.result(); r.ID == "b" {
+		if r := b.result(); r.ID == "c" {
 			if r.State != gitsync.StatePushed {
 				t.Fatalf("replacing push = %+v", r)
 			}
@@ -392,10 +390,48 @@ func TestSyncUnreachablePushIsRetried(t *testing.T) {
 	}
 	select {
 	case r := <-b.results:
-		if r.ID == "a" {
-			t.Fatalf("the replaced push was tried again: %+v", r)
-		}
+		t.Fatalf("a replaced push was tried again: %+v", r)
 	case <-time.After(200 * time.Millisecond):
 	}
 	b.noCredentials()
+}
+
+// A push the engine stops asking for, as when sync is disabled, is given up once its lease runs out.
+func TestSyncPushEndsWithItsLease(t *testing.T) {
+	b := newSyncBench(t)
+	b.run(&Service{syncLocal: b.local, syncBackoff: func(int) time.Duration { return 20 * time.Millisecond },
+		syncLease: 300 * time.Millisecond})
+	b.push(unreachable(t, newSSHRemote(t)), "a", b.commit("one"))
+	b.result()
+	time.Sleep(500 * time.Millisecond)
+	for len(b.results) > 0 {
+		<-b.results
+	}
+	time.Sleep(100 * time.Millisecond) // an attempt that was running
+	for len(b.results) > 0 {
+		<-b.results
+	}
+	select {
+	case r := <-b.results:
+		t.Fatalf("tried after its lease: %+v", r)
+	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+// The engine asking again for the push held renews its lease and keeps its backoff; another ID starts over.
+func TestSyncQueueSameAskKeepsTheBackoff(t *testing.T) {
+	q := &syncQueue{lease: time.Hour, wake: make(chan struct{}, 1)}
+	job := gitsync.Push{ID: "a", Commit: strings.Repeat("a", 40)}
+	q.offer(job)
+	q.done(q.current(), true, func(int) time.Duration { return time.Minute })
+	held := q.current()
+	q.push.asked = time.Now().Add(-time.Minute)
+	q.offer(job)
+	if p := q.current(); p.Attempts != 1 || !p.next.Equal(held.next) || time.Since(p.asked) > time.Second {
+		t.Fatalf("after the same ask: %+v, was %+v", p, held)
+	}
+	q.offer(gitsync.Push{ID: "b", Commit: job.Commit})
+	if p := q.current(); p.Job.ID != "b" || p.Attempts != 0 || !p.next.IsZero() {
+		t.Fatalf("after another ask: %+v", p)
+	}
 }

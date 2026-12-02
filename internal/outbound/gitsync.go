@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net/url"
 	"os"
 	"os/exec"
@@ -44,25 +43,27 @@ const (
 
 var syncCommit = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 
-// syncPush is the push waiting in <cache>/sync/push.json, deploy key included, 0600 in the 0700 cache: it survives a
-// restart, and goes once the push is reported pushed or rejected.
+// syncPush is the push held, in memory only, so the deploy key never reaches the disk. It lasts while the engine asks
+// for it again: an engine that stopped asking, because sync was disabled or the engine is gone, lets its lease run out.
 type syncPush struct {
-	Job      gitsync.Push `json:"job"`
-	Attempts int          `json:"attempts"`
-	next     time.Time
+	Job      gitsync.Push
+	Attempts int
+	next     time.Time // when it is due
+	asked    time.Time // when the engine last asked for it
 }
 
 // syncQueue holds the one push waiting or running. A push with another ID replaces it; the engine asking again for
-// the same one changes nothing.
+// the same one renews its lease and changes nothing else.
 type syncQueue struct {
-	mu   sync.Mutex
-	dir  string // <cache>/sync
-	push *syncPush
-	wake chan struct{}
+	mu    sync.Mutex
+	dir   string // <cache>/sync
+	lease time.Duration
+	push  *syncPush
+	wake  chan struct{}
 }
 
-func openSyncQueue(cache string) (*syncQueue, error) {
-	q := &syncQueue{dir: filepath.Join(cache, "sync"), wake: make(chan struct{}, 1)}
+func openSyncQueue(cache string, lease time.Duration) (*syncQueue, error) {
+	q := &syncQueue{dir: filepath.Join(cache, "sync"), lease: lease, wake: make(chan struct{}, 1)}
 	if err := os.MkdirAll(q.dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -71,43 +72,32 @@ func openSyncQueue(cache string) (*syncQueue, error) {
 	for _, dir := range stale {
 		_ = os.RemoveAll(dir)
 	}
-	data, err := os.ReadFile(q.file())
-	if errors.Is(err, fs.ErrNotExist) {
-		return q, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var p syncPush
-	if json.Unmarshal(data, &p) != nil || validSyncPush(p.Job) != nil {
-		return q, os.Remove(q.file()) // a damaged entry cannot be pushed; the engine asks again
-	}
-	q.push = &p // tried at once
 	return q, nil
 }
 
-func (q *syncQueue) file() string { return filepath.Join(q.dir, "push.json") }
+func same(a, b gitsync.Push) bool { return a.ID == b.ID && a.Commit == b.Commit }
 
-// offer takes job unless it is the one already held.
-func (q *syncQueue) offer(job gitsync.Push) error {
+// offer takes job, or renews the lease of the push held when it is the same.
+func (q *syncQueue) offer(job gitsync.Push) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if q.push != nil && q.push.Job.ID == job.ID && q.push.Job.Commit == job.Commit {
-		return nil
+	if q.push != nil && same(q.push.Job, job) {
+		q.push.asked = time.Now()
+		return
 	}
-	q.push = &syncPush{Job: job}
+	q.push = &syncPush{Job: job, asked: time.Now()}
 	select {
 	case q.wake <- struct{}{}:
 	default:
 	}
-	return q.save()
 }
 
-// current is the push held and when it is due, or nil.
+// current is a copy of the push held, or nil; one whose lease ran out is dropped.
 func (q *syncQueue) current() *syncPush {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if q.push == nil {
+	if q.push == nil || time.Since(q.push.asked) >= q.lease {
+		q.push = nil
 		return nil
 	}
 	p := *q.push
@@ -115,30 +105,17 @@ func (q *syncQueue) current() *syncPush {
 }
 
 // done records an attempt at p: kept for another one after wait, or dropped. A push that replaced p stays.
-func (q *syncQueue) done(p *syncPush, again bool, wait func(int) time.Duration) error {
+func (q *syncQueue) done(p *syncPush, again bool, wait func(int) time.Duration) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if q.push == nil || q.push.Job.ID != p.Job.ID || q.push.Job.Commit != p.Job.Commit {
-		return nil
-	}
-	if again {
+	switch {
+	case q.push == nil || !same(q.push.Job, p.Job):
+	case again:
 		q.push.next = time.Now().Add(wait(q.push.Attempts))
 		q.push.Attempts++
-		return q.save()
+	default:
+		q.push = nil
 	}
-	q.push = nil
-	if err := os.Remove(q.file()); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return syncDir(q.dir)
-}
-
-func (q *syncQueue) save() error {
-	data, err := json.Marshal(q.push)
-	if err != nil {
-		return err
-	}
-	return writeFile(q.file(), data)
 }
 
 // validSyncPush checks what a push puts on git's and ssh's command lines.
@@ -186,51 +163,52 @@ func (s *Service) handleSyncPush(m bus.Message) {
 		s.Log.Error("settings repository push unreadable; skipped", "error", err) // never the payload: it holds the deploy key
 		return
 	}
-	if err := s.syncq.offer(job); err != nil {
-		// Kept in memory: the push still runs, and only a restart before it ends loses it; the engine then asks again.
-		s.Log.Error("write the waiting settings repository push", "error", err)
-	}
+	s.syncq.offer(job)
 }
 
 // syncLoop runs the waiting push, one at a time, and reports each attempt. An unreachable remote is tried again with
-// a backoff up to 15 minutes, for as long as it takes; a result the bus did not take is pushed and reported again.
+// a backoff up to 15 minutes while the push's lease holds; a result the bus did not take is pushed and reported again.
 func (s *Service) syncLoop(ctx context.Context, c *bus.Client) {
 	for {
-		p := s.syncq.current()
-		if p == nil || time.Now().Before(p.next) {
-			wait := time.Hour
-			if p != nil {
-				wait = time.Until(p.next)
+		wait := time.Hour
+		if p := s.syncq.current(); p != nil {
+			if !time.Now().Before(p.next) {
+				s.syncOnce(ctx, c, p)
+				if ctx.Err() != nil {
+					return // the push stays, for the next session
+				}
+				continue
 			}
-			t := time.NewTimer(wait)
-			select {
-			case <-ctx.Done():
-			case <-s.syncq.wake:
-			case <-t.C:
-			}
-			t.Stop()
-			if ctx.Err() != nil {
-				return
-			}
-			continue
+			wait = min(time.Until(p.next), time.Until(p.asked.Add(s.syncq.lease)))
 		}
-		r := s.push(ctx, p.Job)
+		t := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+		case <-s.syncq.wake:
+		case <-t.C:
+		}
+		t.Stop()
 		if ctx.Err() != nil {
-			return // the push stays, for the next session
-		}
-		if r.State == gitsync.StatePushed {
-			s.Log.Info("settings repository pushed", "commit", r.Commit)
-		} else {
-			s.Log.Warn("settings repository not pushed", "commit", r.Commit, "state", r.State, "error", r.Error)
-		}
-		err := s.publishSync(ctx, gitsync.ResultTopic, gitsync.ResultType, c, r)
-		if err != nil {
-			s.Log.Warn("settings repository result not published; the push runs again", "error", err)
-		}
-		if err = s.syncq.done(p, r.State == gitsync.StateUnreachable || err != nil, s.syncBackoff); err != nil {
-			s.Log.Error("write the waiting settings repository push", "error", err)
+			return
 		}
 	}
+}
+
+func (s *Service) syncOnce(ctx context.Context, c *bus.Client, p *syncPush) {
+	r := s.push(ctx, p.Job)
+	if ctx.Err() != nil {
+		return
+	}
+	if r.State == gitsync.StatePushed {
+		s.Log.Info("settings repository pushed", "commit", r.Commit)
+	} else {
+		s.Log.Warn("settings repository not pushed", "commit", r.Commit, "state", r.State, "error", r.Error)
+	}
+	err := s.publishSync(ctx, gitsync.ResultTopic, gitsync.ResultType, c, r)
+	if err != nil {
+		s.Log.Warn("settings repository result not published; the push runs again", "error", err)
+	}
+	s.syncq.done(p, r.State == gitsync.StateUnreachable || err != nil, s.syncBackoff)
 }
 
 // publishSync publishes a result, never durable, as the job was not.

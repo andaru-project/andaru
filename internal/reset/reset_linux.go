@@ -29,8 +29,8 @@ type Env struct {
 	// SyncDir is the settings repository's tree, /var/lib/andaru-sync: its repo/ and in/ are emptied with the state
 	// and kept as tmpfiles.d made them. "" has none.
 	SyncDir string
-	// SyncCache is andaru-outbound's clone of the local repository and its waiting push, /var/cache/andaru-outbound/sync:
-	// emptied with the state, so outbound never pushes the old settings again. "" has none.
+	// SyncCache is andaru-outbound's clone of the local repository, /var/cache/andaru-outbound/sync: emptied with the
+	// state, so outbound never pushes the old settings again. "" has none.
 	SyncCache string
 	Realizer  generation.Realizer
 	Run       func(ctx context.Context, name string, args ...string) ([]byte, error)
@@ -302,8 +302,8 @@ func (e Env) fresh(ctx context.Context, op Operation) error {
 	return audits.Close()
 }
 
-// wipeSync empties the settings repository's local repository and inbox, and outbound's clone and waiting push: their
-// commits are the old settings.
+// wipeSync empties the settings repository's local repository and inbox, and outbound's clone: their commits are the
+// old settings.
 func (e Env) wipeSync() error {
 	var dirs []string
 	if e.SyncDir != "" {

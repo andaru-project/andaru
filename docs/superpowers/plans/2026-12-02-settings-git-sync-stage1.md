@@ -26,8 +26,9 @@ The engine has no network (`RestrictAddressFamilies=AF_UNIX AF_NETLINK`), no cap
   mode `0640`. The engine treats the inbox as hostile: regular files only, opened without following links, within
   the parent backup spec's limits.
 - **Keys:** the signing key never leaves the engine. The deploy key travels in the non-durable `sync-push` and
-  `sync-fetch` jobs, as DDNS credentials do (`internal/engine/ddns.go:399`), and outbound keeps it only in its 0600
-  cache while a push waits for a retry. Nothing secret enters the bus's durable log.
+  `sync-fetch` jobs, as DDNS credentials do (`internal/engine/ddns.go:399`), and outbound keeps it in memory only
+  while a push waits for a retry, writing it 0600 to its cache for each git run alone. Nothing secret enters the
+  bus's durable log or stays on disk.
 - **Trust:** remote content is parsed and verified by outbound, which the engine already trusts for ACME
   certificates and alias feeds. A compromised outbound controls what a restore receives; it cannot sign.
 
@@ -167,12 +168,15 @@ Each PR gets its own review round. PR 1 and PR 2 can be built in parallel.
      - learn the remote's ed25519 host key with `ssh-keyscan -t ed25519` and report its fingerprint;
      - once pinned, run `git ls-remote` and report whether the repository is empty.
    - **`sync-push`:** fetch the engine's local repository into the cache clone, then push its branch, fast-forward only.
-     - Retry on a network failure with its own loop: backoff capped at 15 minutes, never giving up, one push at a
-       time. `retry.go` is typed to delivery jobs and gives up after an hour.
-     - A newer nudge replaces a waiting one.
+     - Retry on a network failure with its own loop: backoff capped at 15 minutes, one push at a time. `retry.go` is
+       typed to delivery jobs and gives up after an hour.
+     - The waiting push is kept in memory only. The engine asks for it again every 10 minutes while the last result
+       is `unreachable`; each ask renews a 30-minute lease, so disabling sync or losing the engine ends the retries,
+       and an outbound that restarted gets the push back.
+     - A newer nudge replaces a waiting one; the same ask again keeps its backoff.
      - Report `pushed`, `unreachable` or `rejected`.
    - **Factory reset:** the reset stops outbound with the engine and empties `/var/lib/andaru-sync`'s `repo/` and
-     `in/`; outbound must also empty its cache clone and retry cache, so it never pushes the old settings again.
+     `in/`, and outbound's cache clone, so it never pushes the old settings again.
    - **Unit:** `andaru-outbound.service` gains `ReadWritePaths=-/var/lib/andaru-sync/in`, without which
      `ProtectSystem=strict` keeps the inbox read-only for restore's fetch.
    - **Image:** `git-core` is added to the `dnf -y install` line of `image/Containerfile`. The same PR checks that

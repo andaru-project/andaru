@@ -56,8 +56,8 @@ const (
 	syncPage   = "/system/backups"
 	// syncPushEvery is how often a push without its result, or a failed commit, is tried again.
 	syncPushEvery = time.Minute
-	// syncUnreachableEvery is how often a push outbound reported unreachable is asked for again, in case outbound
-	// restarted and lost its own retry.
+	// syncUnreachableEvery is how often a push outbound reported unreachable is asked for again: outbound keeps it in
+	// memory only, for 30 minutes after the last ask, so this renews it, and gives it back to an outbound that restarted.
 	syncUnreachableEvery = 10 * time.Minute
 	// syncIdle is how long the loop sleeps with nothing to push; saves and identity changes nudge it.
 	syncIdle    = time.Hour
