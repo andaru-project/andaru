@@ -8,36 +8,49 @@ path and limits this reuses. It is the first remote destination of that spec's r
 
 ## Objective
 
-Keep every saved version of an Andaru node's settings in a Git repository the administrator owns, and let several
-nodes share the settings they have in common through that repository.
+Keep every saved version of an Andaru node's settings in a Git repository the administrator owns, and let a second
+node share the settings the two have in common through that repository.
 
 1. **Backup:** each saved version becomes one commit. The repository's history is the backup history: what changed,
-   when, by whom, readable by anyone with access to the repository and with no other tool.
-2. **Sync:** nodes that use the same repository import each other's changes to the shared settings. Each node keeps
+   when and by whom, readable by anyone with access to the repository, with no other tool.
+2. **Sync:** nodes that use the same repository receive each other's changes to the shared settings. Each node keeps
    the settings that belong to it alone (hardware, its own addresses, its management path) in its own folder.
-3. **Settings as code:** a commit made by hand is a change like any other. A node cannot tell it apart from one
-   another node made, and it does not try to.
+3. **Settings as code:** a signed commit made by hand is a change like any other. A node does not tell it apart from
+   one another node made.
 
 Only secret values are encrypted. Everything else stays plain JSON, so diffs stay readable.
 
 pfSense's equivalent is its XMLRPC high-availability sync (`rc.filter_synchronize`, `xmlrpc.php`): one primary
 pushes ticked `config.xml` sections to one secondary, which merges them with no record beyond its logs. Its rules
 name interface slots, so both nodes need identical interface assignment, and it rewrites per-node fields (CARP
-`advskew`, DHCP failover peer, Kea HA roles) in flight. Andaru's zones make the interface-slot constraint unnecessary,
-and the per-node folder below holds what pfSense rewrites.
+`advskew`, DHCP failover peer, Kea HA roles) in flight. Andaru's zones remove the interface-slot constraint, and the
+node folder holds what pfSense rewrites.
+
+### Supported uses
+
+- **One node with a remote backup.**
+- **A cold standby:** a second node on the same networks, holding the same settings, that is applied only when the
+  active node is gone. Each node has a local **role**, `active` or `standby` (below).
 
 ### Not in scope
 
-- **Running two nodes active on the same networks.** Andaru has no address failover (VRRP/CARP), DHCP failover or
-  single-writer election for DDNS and ACME. Two nodes that both hold the same shared virtual address, serve the same
-  DHCP range or update the same DDNS name conflict. Sync makes their settings identical; it does not make them a
-  cluster. Supported uses are one node with a remote backup, a cold standby that is applied only when the active node
-  is gone, and nodes on separate networks that share rules, aliases, users and VPN definitions. High availability is
-  its own future design, and it will decide which fields become per-node roles, as `advskew` is in pfSense.
-- **Automatic apply.** A pulled change becomes a saved version. Applying it stays the existing preview, apply and
-  confirm path.
+- **Two nodes active at once,** on the same networks or on separate ones. Andaru has no address failover
+  (VRRP/CARP), DHCP failover or single-writer election, and shared objects hold values that make sense on one network
+  only (DHCP ranges, route gateways, one-to-one NAT external addresses, VPN tunnel addresses and keys). High
+  availability and multi-site sharing are their own future designs.
+- **Per-object "this node only" flags.** The split below is fixed. A flag that moves any object between the shared
+  and node documents is deferred until a supported use needs it.
 - **Merging.** Two nodes that change settings at the same time do not get a merge; one side is chosen (below).
-- **Other remote destinations** (filesystem, S3, SFTP) and archive retention stay as the parent spec plans them.
+- **Other remote destinations** (filesystem, S3, SFTP), archive retention and add-on storage data stay as the parent
+  spec plans them.
+
+## Delivery stages
+
+1. **Backup:** enabling, the sync identity, commit and push, the shared/node split, add-on `sync` declarations, and
+   restoring a node from the repository. No pull.
+2. **Sync:** pull, verification, pending imports, conflicts, roles, joining a second node and identity rotation.
+
+Each stage gets its own implementation plan.
 
 ## Repository layout
 
@@ -54,203 +67,250 @@ nodes/<node>/
   secrets.json
 ```
 
-The documents are the parent spec's archive members, unzipped, in their canonical JSON form, with two changes:
+The documents are the parent spec's archive members, unzipped, in their canonical JSON form, with these changes:
 
 - The declaration is split between `shared/config.json` and `nodes/<node>/config.json` (below). Each holds the same
   document shape with the objects and fields that belong there.
 - Secret values are encrypted one by one inside the plain JSON document (below), so `secrets.json` and
   `user-credentials.json` show which secret changed without showing its value.
+- `manifest.json` holds only the manifest format version and each document's schema version. Random IDs, times,
+  saved-version numbers, generation state and digests are left out: Git already identifies and hashes the content,
+  digests would break with every hand edit, and per-write fields would make every node rewrite the manifest.
 
-`manifest.json` keeps the parent spec's fields (format version, source Andaru version, source saved version, document
-schema versions, digests). The node's manifest also records the node name and the shared manifest's commit it was
-written against.
+**Writing is deterministic.** The same declaration always produces the same bytes. A node that saves a version
+equal to the repository's content, as it does after importing a pulled change, writes nothing and commits nothing.
 
 ### Node names
 
 The administrator chooses a node name when enabling sync, defaulting to the hostname. It must be a valid hostname
-label, and it names the folder. It does not follow later hostname changes: the folder name never changes.
+label and names the folder. It does not follow later hostname changes. Setup refuses a name whose folder exists,
+unless the administrator chooses to take that folder over (below).
 
 ## What is shared and what belongs to a node
 
-The split is a property of the serialized documents only. The store keeps one declaration and one saved version per
-change, as now; export splits it and import joins the shared part and the node's own part back into one declaration.
+The split exists only in the written documents. The store keeps one declaration and one saved version per change, as
+now; writing splits it and reading joins the shared part and the node's own part back into one declaration, which is
+validated as a whole, as today.
 
 | Node folder | Shared |
 | --- | --- |
 | `links`, including a PPPoE link's password secret | `zones`, `roles`, `aliases`, `rules`, `nat` |
 | each segment's `link` and `addressing` | each segment's `id`, `name`, `description`, `zone` |
-| `management` | `dhcp`, `dhcp6`, `dns`, `virtualAddresses`, `routes` |
-| IPsec connections' `localAddress` | `vpn` (WireGuard, IPsec, OpenVPN), `pki`, `acme`, `ddns`, `upnp` |
-| objects flagged "this node only" | `notifications`, `addons`, users and their credentials |
+| `management` | `dhcp`, `dhcp6`, `dns`, `virtualAddresses`, `routes`, `ddns`, `acme`, `pki` |
+| IPsec connections' `localAddress` | the rest of `vpn` (WireGuard, IPsec, OpenVPN) |
+| `upnp.externalAddress` | the rest of `upnp` |
+| add-on ports with a literal listen address | other add-on ports, and each add-on's `id`, `enabled`, `interfaces`, `busGrants` |
+| add-on properties declared `node`, and undeclared ones | add-on properties declared `shared` |
+| | `notifications`, users and their credentials |
 
-Host settings that are not part of the declaration (hostname, the sync settings themselves, generations, audit logs,
-sessions and tokens) are neither shared nor written.
+Host settings outside the declaration (hostname, the sync settings and credentials, the role, generations, add-on
+pins and installation state, audit logs, sessions and tokens) are neither shared nor written. Sync credentials live
+outside the configuration-secret store, so an import, which replaces that store, never touches them.
 
 Reasons for the less obvious rows:
 
-- A segment's addresses and gateway are the node's own: two nodes on one network cannot use the same address. Its
-  zone and identity are shared, so rules, DHCP and virtual addresses that name it mean the same thing on every node.
+- Two nodes on one network cannot use the same address, so a segment's addresses and gateway, IPsec's local address,
+  UPnP's external address and an add-on's literal listen address are the node's own. A segment's zone and identity
+  are shared, so rules, DHCP and virtual addresses that name it mean the same on both nodes.
 - The management segment and its allowed sources decide how this node is reached; a pulled change must never move
   them.
-- IPsec `localAddress` is a literal address of the node. `localSegment` refers to a shared segment and stays shared.
-- WireGuard private keys and PKI keys are shared: a standby that takes over must answer with the same keys.
+- WireGuard and PKI keys are shared: a standby that takes over must answer with the same keys.
 
 ### Segments with no binding
 
-A shared segment that the node's folder does not bind to a link is **unbound** on that node. Like an unresolved secret
-reference in the parent spec, it is an explicit saved state, not an error: the configuration stays readable and
-editable, the preview lists it, and rendering leaves out everything that needs it (its addresses, DHCP, virtual
-addresses, rules whose only zone has no bound segment). Binding it is an ordinary edit on that node.
+A shared segment that the node's folder does not bind to a link is **unbound** on that node, as every segment is on a
+newly joined node until the administrator binds it. Like an unresolved secret reference in the parent spec, it is an
+explicit saved state. Validators that today read a segment's own addresses (DHCP ranges and gateways, UPnP listen
+segments, add-on listen places) report a warning for an unbound segment instead of an error. Preview lists unbound
+segments, and rendering leaves out everything that needs one (its addresses, DHCP, virtual addresses, rules whose
+only zone has no bound segment). Binding is an ordinary edit on that node.
 
-### "This node only"
+### Add-on settings
 
-Every object in a collection with an `id` (rules, aliases, port forwards, one-to-one NAT, DHCP entries, virtual
-addresses, routes, VPN instances, DDNS entries, ACME orders, notification channels, add-ons) gains a `nodeOnly`
-boolean. A flagged object is written to the node's folder instead of `shared/`. Clearing the flag moves it back; in
-Git that is a removal from one file and an addition to the other in the same commit.
+A manifest `Property` gains `sync`: `"shared"` or `"node"`. It is declared on top-level properties; an object-list's
+items follow their property. A secret-format property's value goes to the `secrets.json` of the same side.
 
-Ordered lists (`rules`, port forwards, one-to-one NAT) keep their order across the split. A node-only item records
-`after`: the ID of the nearest shared item before it, or `null` for the start of the list. Import puts it back after
-that item. If that item no longer exists in the shared list, the preview reports it and the item goes after the nearest
-earlier shared item that still exists, or at the start.
-
-### References point from node to shared only
-
-A node object may refer to a shared object; a segment binding names a shared segment. A shared object must never
-refer to a node-only object, or every other node would import a dangling reference. Saving is refused with a field
-error when it would create one, before anything reaches Git.
+- A property with no `sync` belongs to the node folder: still backed up, never shared. Manifests written before this
+  feature therefore change nothing, and an author opts properties into sharing deliberately. `andaru-addon-lint`
+  warns about a property with no `sync`.
+- Imported settings are checked against the manifest the receiving node has installed. A property that node does not
+  know, or declares on the other side, refuses the import with a notification, as a newer schema does (below). When
+  an add-on upgrade moves a property between sides, the node's next commit moves it in the repository.
 
 ## Encrypting secret values
 
 Each secret value is encrypted on its own with age ([filippo.io/age](https://pkg.go.dev/filippo.io/age), already a
-dependency), to X25519 recipients. No other cryptography is added.
+dependency), to the sync identity's X25519 recipient. No other cryptography is added.
 
 ```json
 "wan-pppoe": { "kind": "password", "value": "ENC[age:YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBh...]" }
 ```
 
-- The encrypted plaintext is `{"scope": "<shared | nodes/name>", "name": "...", "kind": "...", "value": "..."}`.
-  Import checks that scope, name and kind match where the value was found, so a value cannot be moved to another
-  secret, another node's folder or between files.
-- An unchanged secret keeps its ciphertext. age output is randomized, and re-encrypting would rewrite every line on
-  every commit. The node keeps, outside the repository, each secret's local version and the ciphertext written for it.
+- The encrypted plaintext is `{"scope": "<shared | nodes/name>", "name": "...", "kind": "...", "value": "..."}`, and
+  reading checks scope, name and kind against where the value was found. This catches a value pasted into the wrong
+  place by hand; it authenticates nothing, since the recipient is public. Signed commits protect the values.
+- An unchanged secret keeps its ciphertext, so a commit shows only the secrets that changed. Before writing, the node
+  decrypts the value already committed for that secret and reuses it when the plaintext is equal.
 - User password hashes in `user-credentials.json` are encrypted the same way.
-- Per-value encryption is not a whole-file seal: anyone who can push can remove a value or put back an older
-  ciphertext of the same secret. Signed commits (below) close that, as they do for the plain configuration.
 
 ### The sync identity
 
 Enabling sync on the first node generates one age X25519 identity. Every node in the repository uses the same
-identity, so any node, or a person holding the identity, can decrypt every folder. That is what restoring a lost node
-from another node needs.
+identity, so any node, or a person holding the identity file, can decrypt every folder. That is what restoring a lost
+node from the repository needs. The identity is kept in the node's local state, never in the repository.
 
-The identity is kept in the node's local state, never in the repository.
+1. **Export before enable.** Sync cannot be enabled until the administrator has downloaded the identity file: the
+   identity encrypted with age's scrypt recipient to a passphrase entered twice, with the parent spec's passphrase
+   rules and work factor. There is no unencrypted export.
+2. **Import on another node.** Joining, or restoring a node, takes the identity file and its passphrase, decrypted
+   with the parent spec's work-factor ceiling.
+3. **Rotation.** When a node leaves or its identity may have leaked, the administrator rotates: a new identity is
+   generated, every secret is re-encrypted to it in one commit, and the new identity file must be downloaded and
+   imported on the remaining node. The old identity can still read history, which rotation cannot change; secrets that
+   may have leaked are changed at their source.
 
-1. **Export before enable.** Sync cannot be enabled until the administrator has downloaded the identity file. The file
-   is the identity encrypted with age's scrypt recipient to a passphrase the administrator enters twice, with the
-   parent spec's passphrase rules and work factor. There is no unencrypted export.
-2. **Import on another node.** Joining a repository takes the identity file and its passphrase. The node decrypts it
-   with the parent spec's work-factor ceiling and keeps the identity.
-
-Both actions need fresh password reauthentication and the backup-secret permission, and both are audited.
-
-The identity file is the only way to read secrets after every node is lost. The enable screen says so.
+Export, import and rotation need fresh password reauthentication and the backup-secret permission, and are audited.
+The identity file is the only way to read secrets after every node is lost; the enable screen says so.
 
 ## Trust: what a node accepts from the repository
 
-**Anyone who can push to the repository can change firewall rules.** A node therefore never takes its trust from the
-repository's contents.
+**Anyone who can push to the repository can change firewall rules unless commits are verified.** A node takes no
+trust from the repository's contents.
 
-- **Recipients** (the age public keys secrets are encrypted to) and **allowed signers** (the SSH keys whose commits a
-  node accepts) are local settings of each node. The repository is never read for them. A node writes
-  `.andaru/recipients` and `.andaru/allowed_signers` as information for readers only.
-- The recipients are the sync identity's public key plus any keys the administrator adds, for example a key on an
-  administrator's laptop for reading secrets offline with `age -d`.
-- Each node signs its commits with its own SSH key, generated locally when sync is enabled. Allowed signers hold every
-  node's key and any administrator keys. Joining a node means adding its key to the other nodes' allowed signers,
-  which the join screen shows.
-- Pull verifies every new commit since the last one the node accepted (`git verify-commit` with
-  `gpg.ssh.allowedSignersFile`). One commit that fails stops the pull and raises a notification; the node keeps its
-  settings and does not push.
+- **Allowed signers** are a local setting of each node, never read from the repository. Each entry is an SSH public
+  key with a principal: `node:<name>` for a node, `admin:<label>` for a person. Changing them needs fresh
+  reauthentication and is audited.
+- Each node signs its commits with its own SSH key, generated locally when sync is enabled.
+- **Verifying a fetched head:**
+  1. The head descends from the last commit the node accepted (`git merge-base --is-ancestor`). A head that does not
+     (a force-push, a rewritten history) is never imported. It raises an alarm, and the node accepts it only when an
+     administrator confirms it on that node.
+  2. The head commit carries a valid signature by an allowed signer (`git verify-commit`, `gpg.ssh.allowedSignersFile`).
+     The head's signature vouches for its whole tree, so an unsigned commit in between does not halt sync once an
+     allowed signer commits on top of it.
+  3. A `node:<name>` signer may only change `shared/` and `nodes/<name>/` since the accepted commit. A change to
+     another path needs an `admin:` signer.
+- The history shows the signer's principal as "who", not the commit's author field, which anyone can write.
+- **First fetch.** A node joining or restoring has no accepted commit. Allowed signers must be entered before the first
+  fetch, the head must pass steps 2 and 3, and setup shows the head's signer and date for the administrator to
+  confirm.
 
-Changing recipients or allowed signers needs fresh reauthentication and is audited.
+A node's folder is therefore writable only by that node's key and by administrators. Taking over a folder means
+giving the new node's key that node's principal and removing the old key.
 
 ## Git operations
 
-The engine runs the system `git` binary (which the Andaru package adds to its dependencies) with a fixed argument list, its own
-`GIT_SSH_COMMAND`, `HOME` and configuration, and no hooks. go-git is not added. The working copy is under the
-engine's state directory, owned by the engine.
+The engine runs the system `git` binary, which the Andaru package adds to its dependencies, with a fixed argument
+list, its own `GIT_SSH_COMMAND`, `HOME` and configuration, no hooks, `transfer.fsckObjects=true`,
+`protocol.file.allow=never` and no submodules. go-git is not added.
 
-- **Transport:** SSH with a deploy key generated locally (the setup screen shows its public half) and a host key
-  pinned when sync is enabled, after the administrator confirms its fingerprint; or HTTPS with a token kept as a
-  node-local secret. Credentials are never written to the repository.
-- **Commit:** after each saved version, the engine writes `shared/` and its own folder from that version and commits
-  them as one commit. The author is the Andaru user who saved, the message is the version's change summary, and the
-  commit carries the saved version number in a trailer (`Andaru-Saved-Version: 412`). A version that changes nothing
-  in the written documents makes no commit.
-- **Push:** commits push in order. A failed push (network, credentials) keeps the commits locally, retries with
-  backoff and raises a notification that clears when a push succeeds. Pushes are fast-forward only.
-- **Pull:** the engine fetches on an interval (default 5 minutes) and on request.
+- **Reading:** documents are read with `git cat-file` from the verified commit, at known paths, as regular blobs,
+  within the parent spec's size limits. No working-copy file is read, so a symlink in the repository reads nothing.
+- **Transport:** SSH only, with a deploy key generated locally (setup shows its public half) and a host key pinned
+  when sync is enabled, after the administrator confirms its fingerprint.
+- **Commit:** after each saved version, the engine writes `shared/` and its own folder from that version as one
+  commit, when the bytes differ. The message is the version's change summary, and a trailer records the saved
+  version (`Andaru-Saved-Version: 412`).
+- **Push:** commits push in order, fast-forward only. A failure to reach the remote keeps the commits locally,
+  retries with backoff and raises a notification that clears when a push succeeds. A rejected push is not a network
+  failure: the node fetches and classifies the new head (below).
 
-## Pull and conflicts
+## Pull and pending imports
 
-The node remembers the last commit it accepted. After a fetch with new, verified commits:
+Stage 2. The node fetches on an interval (default 5 minutes) and on request, verifies the head (above) and compares
+it with the last commit it accepted:
 
-- **Only other nodes' folders changed:** nothing to import; the node accepts the new head.
-- **`shared/` or the node's own folder changed, and the node has no unpushed saved version:** the node joins the
-  remote `shared/` with its own folder and imports the result through the parent spec's restore path, all stores,
-  with the current saved version as its precondition. The result is a new saved version, not applied. A notification
-  says a synced change was saved and links to the apply preview. Validation failures (for example a shared object
-  referring to a missing one) refuse the import and raise a notification; nothing is saved.
-- **Both sides changed:** the node stops pushing and pulling and raises a notification. The administrator chooses:
-  - **Keep this node's settings:** the node writes its current saved version on top of the remote head and pushes.
-    The remote changes remain in Git history.
-  - **Take the repository's settings:** the node imports the remote head as above. Its own unpushed versions remain in
-    its local settings history.
+- **Only other nodes' folders changed:** the node accepts the head. If it has unpushed commits, it recreates them on
+  top of the new head (the paths do not overlap) and pushes.
+- **`shared/` or its own folder changed:** the node joins the new `shared/` with its own folder into a **pending
+  import**. Nothing is saved yet.
 
-A node never writes another node's folder. A commit that changes this node's folder, made by hand or by an
-administrator, is imported like any other change.
+A pending import is never saved automatically. Several settings take effect the moment they are saved (notification
+channels, DDNS, PKI, users and credentials), so saving a pulled change unseen would let one signed commit change
+passwords, redirect DDNS names or send notifications elsewhere on every node. The administrator sees a notification
+and the import's diff and validation, then accepts it, which saves it through the parent spec's restore path, all
+stores, with the current saved version as its precondition. Applying stays the ordinary preview, apply and confirm
+path.
+
+A pending import that fails validation (for example a schema or add-on manifest the node does not have) stays pending
+with its errors, and the node stops pushing until the administrator resolves it, by upgrading or editing and then
+accepting, or by one of the choices below. Each later pull replaces it with the newer head.
+
+**Both sides changed** (unpushed local versions and a new remote head touching `shared/` or this node's folder): the
+node stops pushing and the administrator chooses:
+
+- **Take the repository's settings:** accept the pending import. The local versions stay in the node's local
+  settings history.
+- **Keep this node's settings:** the node writes its current saved version on top of the remote head and pushes. The
+  remote changes stay in Git history. This choice is refused when the remote documents' schema versions are newer
+  than the node's: writing would drop the fields the node does not know.
+
+### Schema versions
+
+A node refuses an import whose documents have a newer schema version than it reads, as the parent spec does. Nodes
+are upgraded together: the release notes say that settings saved on an upgraded node reach the others only after
+they are upgraded too.
+
+## Roles
+
+Each node has a local role, never synced:
+
+- **`active`:** runs everything as today, including DDNS updates and ACME orders and renewals. A renewal saves a
+  version, which syncs like any other change.
+- **`standby`:** keeps its settings, accepts imports and backs up, but sends no DDNS updates and places no ACME
+  orders, so the two nodes never fight over a DNS name or renew the same certificate twice.
+
+Taking over means applying the standby's settings and switching its role to `active`, after the old node is gone.
 
 ## Restoring from the repository
 
-- **A lost node:** a new installation imports the identity file, connects to the repository and chooses an existing
-  node name instead of a new one. It imports `shared/` and that folder and takes over the folder.
-- **An earlier state:** the restore screen lists the repository's commits for this node and imports the chosen one
-  through the same path, as a new saved version.
+- **A lost node:** a new installation imports the identity file, enters allowed signers, connects to the repository,
+  and takes over the lost node's folder. It imports `shared/` and that folder as one saved version.
+- **An earlier state:** revert the change in Git (`git revert`, signed by an administrator) and let the node pull it.
+  The parent spec's archive restore remains for everything else.
 
 ## Setup screens and API
 
 **System → Backup → Sync** holds:
 
-1. Repository URL, transport credential and host-key confirmation.
-2. New repository or join: new generates the identity and requires the identity download; join takes the identity file
-   and passphrase.
+1. Repository URL and host-key confirmation, with this node's deploy key and signing key shown for copying.
+2. New repository or join: new generates the identity and requires the identity download; join takes the identity
+   file and passphrase.
 3. Node name: a new name, or an existing folder to take over.
-4. Recipients and allowed signers, with this node's signing key and deploy key shown for copying.
-5. Status: last push, last accepted pull, pending commits, conflicts, with **Sync now**.
+4. Allowed signers and role.
+5. Status: last push, last accepted head, pending commits, a pending import with its diff, conflicts, with **Sync
+   now**.
 
-Every text uses `t()` keys, and every engine message is a `msg.Key`, per the repository's localization rules. The API
-follows the existing `/api/v1` conventions; the implementation plan settles exact paths and schemas.
+Every text uses `t()` keys and every engine message is a `msg.Key`, per the repository's localization rules. The API
+follows the existing `/api/v1` conventions; each stage's plan settles exact paths and schemas.
 
 ## Testing
 
-- Round trip: a declaration with every section, split and joined, equals the original, including node-only items in
-  ordered lists.
-- A shared object referring to a node-only object is refused at save.
-- Two engines on one bare repository: a change on one is saved on the other; simultaneous changes produce the
-  conflict state on the second and no push; both resolutions behave as described.
-- An unsigned commit, a commit by a key not in allowed signers, and a moved or replayed ciphertext are refused with no
-  saved change.
-- Unchanged secrets keep their ciphertext across commits; a changed secret changes only its own line.
-- The identity file round-trips between two engines; a wrong passphrase and an excessive work factor are refused.
+- Round trip: a declaration with every section, split and joined, equals the original. Writing the same declaration
+  twice gives identical bytes.
+- An import followed by a save of the imported version makes no commit.
+- Unchanged secrets keep their ciphertext; a changed secret changes only its own line.
+- Two engines on one bare repository: a change on one becomes a pending import on the other; accepting saves it;
+  simultaneous changes produce the conflict state; both choices behave as described; a push rejected because the
+  other node wrote only its own folder is recreated and pushed.
+- Refused with nothing saved: a head that does not descend from the accepted commit, an unsigned head, a head signed
+  by an unknown key, a node key changing another node's folder, a symlinked or oversized document, a newer schema,
+  an unknown add-on property.
+- The identity file round-trips between two engines; a wrong passphrase and an excessive work factor are refused;
+  rotation re-encrypts every value.
+- A standby node sends no DDNS update and places no ACME order.
 - No secret value, passphrase or identity appears in the repository in plain text, in logs or in API responses.
 
 ## Decisions
 
 - Git, not an RPC protocol: the repository is the record of what was synced, when and by whom.
-- Only secret values are encrypted, one by one with age to X25519 recipients. sops is not used: its Go library brings
-  cloud KMS clients, and reimplementing its format would add custom cryptography.
-- One sync identity for all nodes, exported only passphrase-encrypted, before sync can be enabled.
-- One shared folder and one folder per node; the split is in serialization, not in the store.
-- Trust anchors (recipients, allowed signers) are local to each node and never read from the repository.
-- Pulled changes are saved, never applied automatically; simultaneous changes are a choice, never a merge.
+- Only secret values are encrypted, one by one with age to one X25519 identity shared by the nodes. sops is not used:
+  its Go library brings cloud KMS clients, and reimplementing its format would add custom cryptography.
+- The identity is exported only passphrase-encrypted, before sync can be enabled, and can be rotated.
+- One shared folder and one folder per node, with a fixed split; add-on manifests declare their properties' side.
+  The split is in the written documents, not in the store.
+- Allowed signers are local to each node; heads must descend from the accepted commit; node keys may write only
+  their own folder and `shared/`.
+- Pulled changes wait for the administrator before they are saved, and are never applied automatically.
+- Simultaneous changes are a choice, never a merge.
+- Backup ships first; sync second.
