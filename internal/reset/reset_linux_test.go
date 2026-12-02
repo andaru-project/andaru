@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -381,6 +382,16 @@ func TestNoRecovery(t *testing.T) {
 		t.Fatalf("phase %s, applied %v: %v", op.Phase, b.applied, err)
 	}
 	b.wantDone(false)
+}
+
+// A reset run from a shell, with its usual umask, still writes the stores' files 0600.
+func TestResetUnderShellUmask(t *testing.T) {
+	b := newBox(t)
+	b.plan("")
+	defer syscall.Umask(syscall.Umask(0o022))
+	if op, err := Resume(context.Background(), b.env); err != nil || op.Phase != Up {
+		t.Fatalf("phase %s: %v", op.Phase, err)
+	}
 }
 
 // A reset empties the settings repository's local repository and inbox, and keeps their directories.

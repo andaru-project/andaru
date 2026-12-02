@@ -19,6 +19,7 @@ import (
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/securefs"
 	"github.com/google/uuid"
+	"github.com/ncruces/go-sqlite3"
 	"golang.org/x/sys/unix"
 )
 
@@ -76,9 +77,9 @@ func openStore(ctx context.Context, stateDir string, beforeInitCommit, beforeChe
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	q := url.Values{"mode": {"rw"}, "_pragma": {"busy_timeout(2000)", "foreign_keys(1)", "journal_mode(WAL)", "synchronous(FULL)", "secure_delete(1)"}}
+	q := url.Values{"mode": {"rw"}, "_txlock": {"deferred"}, "_pragma": {"busy_timeout(2000)", "foreign_keys(1)", "journal_mode(WAL)", "synchronous(FULL)", "secure_delete(1)"}}
 	uri := (&url.URL{Scheme: "file", Path: path, RawQuery: q.Encode()}).String()
-	db, err := sql.Open("sqlite", uri)
+	db, err := sql.Open("sqlite3", uri)
 	if err != nil {
 		return nil, err
 	}
@@ -172,7 +173,7 @@ func openStore(ctx context.Context, stateDir string, beforeInitCommit, beforeChe
 			return nil, syncErr
 		}
 		uri = (&url.URL{Scheme: "file", Path: finalPath, RawQuery: q.Encode()}).String()
-		db, err = sql.Open("sqlite", uri)
+		db, err = sql.Open("sqlite3", uri)
 		if err != nil {
 			return nil, err
 		}
@@ -993,7 +994,7 @@ func revokeAccountAuth(ctx context.Context, tx *sql.Tx, id string, now int64, pa
 }
 
 func accountWriteError(err error) error {
-	if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+	if errors.Is(err, sqlite3.CONSTRAINT_UNIQUE) || errors.Is(err, sqlite3.CONSTRAINT_PRIMARYKEY) {
 		return ErrDuplicate
 	}
 	return err

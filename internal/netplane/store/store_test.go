@@ -537,7 +537,7 @@ func TestMigrateLegacyV1Database(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "legacy.db")
 
 	// Simulate an existing DB created by standalone netplane with migration 0001 only (no link_samples.target_id).
-	rawDB, err := sql.Open("sqlite", dbPath)
+	rawDB, err := sql.Open("sqlite3", dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	_ "modernc.org/sqlite"
+	_ "github.com/ncruces/go-sqlite3/driver"
 
 	"github.com/andaru-project/andaru/internal/acme"
 	"github.com/andaru-project/andaru/internal/bus"
@@ -42,7 +42,7 @@ func TestACMEOrderRoundTripIsNotDurable(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("no result")
 	}
-	db, err := sql.Open("sqlite", filepath.Join(b.dir, "bus.db"))
+	db, err := sql.Open("sqlite3", filepath.Join(b.dir, "bus.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

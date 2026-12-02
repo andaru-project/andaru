@@ -23,7 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	_ "modernc.org/sqlite"
+	_ "github.com/ncruces/go-sqlite3/driver"
 )
 
 // Grants are the topic filters a client may publish to and subscribe to.
@@ -170,7 +170,7 @@ func (b *Bus) listen(l net.Listener, kind listenerKind) {
 
 func openStore(path string) (*sql.DB, error) {
 	// The path is escaped, so a ? or # in it is part of the file's name and not of the URI's options.
-	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite3", "file:"+(&url.URL{Path: path}).EscapedPath()+"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=busy_timeout(5000)&_txlock=deferred")
 	if err != nil {
 		return nil, err
 	}

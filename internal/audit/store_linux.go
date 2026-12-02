@@ -583,7 +583,7 @@ func openDatabase(ctx context.Context, stateDir string) (*sql.DB, error) {
 }
 
 func openSQL(ctx context.Context, path string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", databaseURI(path, false))
+	db, err := sql.Open("sqlite3", databaseURI(path, false))
 	if err != nil {
 		return nil, err
 	}
@@ -597,7 +597,7 @@ func openSQL(ctx context.Context, path string) (*sql.DB, error) {
 }
 
 func probeDatabase(ctx context.Context, path string) error {
-	db, err := sql.Open("sqlite", databaseURI(path, true))
+	db, err := sql.Open("sqlite3", databaseURI(path, true))
 	if err != nil {
 		return err
 	}

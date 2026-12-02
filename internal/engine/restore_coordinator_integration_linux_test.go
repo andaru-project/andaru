@@ -142,7 +142,7 @@ func TestRestoreCoordinatorCrashRecoveryAndReplay(t *testing.T) {
 			}
 
 			if rollback {
-				db, err := sql.Open("sqlite", "file:"+filepath.Join(stateDir, "configuration", "config.db")+"?mode=rw")
+				db, err := sql.Open("sqlite3", "file:"+filepath.Join(stateDir, "configuration", "config.db")+"?mode=rw")
 				if err != nil {
 					t.Fatal(err)
 				}
