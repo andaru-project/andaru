@@ -18,7 +18,7 @@ func TestDDNSAPI(t *testing.T) {
 	b.entries[0].ID = id
 	c := b.coordinator()
 	c.schedule(context.Background())
-	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: "cloudflare: update the record: status 500"})
+	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: ddnsText("cloudflare: update the record: status 500")})
 	a := &ddnsAPI{ddns: c}
 	call := func(method, path string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
@@ -32,7 +32,7 @@ func TestDDNSAPI(t *testing.T) {
 	}
 	e := got.Entries[0]
 	if e.ID != id || e.Failures != 1 || e.NextTry == nil || e.IPv6 != nil || e.IPv4 == nil || e.IPv4.Result != "failed" || e.IPv4.Current != "8.8.8.8" ||
-		!strings.Contains(w.Body.String(), `"error":"cloudflare: update the record: status 500"`) {
+		!strings.Contains(w.Body.String(), `"error":{"message":"cloudflare: update the record: status 500","key":"common.detail","params":{"detail":"cloudflare: update the record: status 500"}}`) {
 		t.Fatalf("status: %s", w.Body)
 	}
 	if w := call(http.MethodPost, ddnsAPIPrefix+id+"/update"); w.Code != 202 {

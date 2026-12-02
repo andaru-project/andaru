@@ -3,8 +3,6 @@ package ddns
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"maps"
 	"mime"
@@ -150,13 +148,13 @@ func (s CustomSettings) families(family string) []string {
 }
 
 // waitFor is why a request that carries families waits, when one of them has no address in all.
-func waitFor(families []string, all map[string]netip.Addr) string {
+func waitFor(families []string, all map[string]netip.Addr) *msg.Error {
 	for _, f := range families {
 		if _, ok := all[f]; !ok {
-			return fmt.Sprintf("the request needs the %s address, which is not known yet", map[string]string{IPv4: "IPv4", IPv6: "IPv6"}[f])
+			return msg.New(outcomeWaitingAddress).With(map[string]any{"family": familyName[f]})
 		}
 	}
-	return ""
+	return nil
 }
 
 type custom struct{}
@@ -166,7 +164,7 @@ func (custom) Families() (bool, bool) { return true, true }
 func (custom) Update(ctx context.Context, n *Net, job Job, due, all map[string]netip.Addr) map[string]Outcome {
 	var s CustomSettings
 	if err := json.Unmarshal(job.Settings, &s); err != nil {
-		return each(due, func(string, netip.Addr) Outcome { return failed(errors.New("unreadable settings"), false) })
+		return each(due, func(string, netip.Addr) Outcome { return failed(msg.New(outcomeSettingsUnreadable), false) })
 	}
 	if s.Requests == "combined" {
 		// One request carries the families its templates name, or, naming none, every family the job has. It waits
@@ -176,7 +174,7 @@ func (custom) Update(ctx context.Context, n *Net, job Job, due, all map[string]n
 			carried = slices.Collect(maps.Keys(all))
 		}
 		out := map[string]Outcome{}
-		if why := waitFor(carried, all); why != "" {
+		if why := waitFor(carried, all); why != nil {
 			for family := range due {
 				out[family] = Outcome{Waiting: why}
 			}
@@ -191,7 +189,7 @@ func (custom) Update(ctx context.Context, n *Net, job Job, due, all map[string]n
 	}
 	targets := map[string]*Target{IPv4: job.IPv4, IPv6: job.IPv6}
 	return each(due, func(family string, a netip.Addr) Outcome {
-		if why := waitFor(s.families(family), all); why != "" {
+		if why := waitFor(s.families(family), all); why != nil {
 			return Outcome{Waiting: why}
 		}
 		local := ""
@@ -251,16 +249,16 @@ func customSend(ctx context.Context, client *http.Client, s CustomSettings, job 
 		target += "?" + expand(query, url.QueryEscape)
 	}
 	if u, err := url.Parse(target); err != nil || u.Scheme != "https" && !(u.Scheme == "http" && s.AllowInsecureHTTP) {
-		return failed(errors.New("the URL is not a valid https URL"), false)
+		return failed(msg.New(outcomeURLNotHTTPS), false)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, target, body)
 	if err != nil {
-		return failed(errors.New("the URL is not valid"), false)
+		return failed(msg.New(outcomeURLInvalid), false)
 	}
 	for k, v := range s.Headers {
 		v = expand(v, raw)
 		if strings.ContainsAny(v, "\r\n") {
-			return failed(fmt.Errorf("the header %s holds a line break", k), false)
+			return failed(msg.New(outcomeHeaderLineBreak).With(map[string]any{"header": k}), false)
 		}
 		req.Header.Set(k, v)
 	}
@@ -272,22 +270,22 @@ func customSend(ctx context.Context, client *http.Client, s CustomSettings, job 
 	}
 	status, answer, err := send(client, req, maxAnswer)
 	if err != nil {
-		return failed(err, false)
+		return failed(msg.Wrap(outcomeRequestFailed, err), false)
 	}
 	if status < 200 || status > 299 {
-		return failed(fmt.Errorf("status %d: %s", status, snippet(answer)), false)
+		return failed(msg.New(outcomeStatusAnswer).With(map[string]any{"status": status, "detail": snippet(answer)}), false)
 	}
 	if m := s.Success; m != nil {
 		if m.Contains != "" && !strings.Contains(answer, expand(m.Contains, raw)) {
-			return failed(fmt.Errorf("the answer does not match: %s", snippet(answer)), false)
+			return failed(msg.New(outcomeAnswerMismatch).With(map[string]any{"detail": snippet(answer)}), false)
 		}
 		if m.Regex != "" {
 			re, err := regexp.Compile(expand(m.Regex, regexp.QuoteMeta))
 			if err != nil {
-				return failed(errors.New("the success regex does not compile"), false)
+				return failed(msg.New(outcomeRegexInvalid), false)
 			}
 			if !re.MatchString(answer) {
-				return failed(fmt.Errorf("the answer does not match: %s", snippet(answer)), false)
+				return failed(msg.New(outcomeAnswerMismatch).With(map[string]any{"detail": snippet(answer)}), false)
 			}
 		}
 	}

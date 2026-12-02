@@ -72,7 +72,7 @@ func TestCustomFailsAnAnswerThatDoesNotMatch(t *testing.T) {
 	n, _ := f.net("")
 	r := Run(context.Background(), n, Job{Provider: "custom", Settings: settings(t, CustomSettings{URL: f.srv.URL + "/u", Success: &CustomSuccess{Regex: "good|nochg"}}),
 		IPv4: &Target{Address: "8.8.8.8", Due: true}})
-	if o := outcome(t, r, IPv4); o.OK || o.Stop || o.Error != "the answer does not match: badauth" {
+	if o := outcome(t, r, IPv4); o.OK || o.Stop || text(o.Error) != "The answer does not match: badauth." {
 		t.Fatalf("outcome %+v", o)
 	}
 }
@@ -80,7 +80,7 @@ func TestCustomFailsAnAnswerThatDoesNotMatch(t *testing.T) {
 func TestCustomRefusesHTTPWithoutAllowInsecureHTTP(t *testing.T) {
 	r := Run(context.Background(), &Net{HTTP: func(string, string, bool) *http.Client { return http.DefaultClient }}, Job{Provider: "custom", Settings: settings(t, CustomSettings{URL: "http://example.com/u"}),
 		IPv4: &Target{Address: "8.8.8.8", Due: true}})
-	if o := outcome(t, r, IPv4); o.OK || !strings.Contains(o.Error, "not a valid https URL") {
+	if o := outcome(t, r, IPv4); o.OK || !strings.Contains(text(o.Error), "not a valid https URL") {
 		t.Fatalf("outcome %+v", o)
 	}
 }
@@ -133,7 +133,7 @@ func TestCustomWaitsForAMissingAddress(t *testing.T) {
 	for _, requests := range []string{"", "combined"} {
 		s := CustomSettings{URL: "https://x.example/u?a={ipv4}&b={ipv6}", Requests: requests}
 		r := Run(context.Background(), n, Job{Provider: "custom", Settings: settings(t, s), IPv4: &Target{Address: "8.8.8.8", Due: true}})
-		if o := outcome(t, r, IPv4); o.OK || o.Error != "" || o.Waiting != "the request needs the IPv6 address, which is not known yet" {
+		if o := outcome(t, r, IPv4); o.OK || o.Error != nil || text(o.Waiting) != "The request needs the IPv6 address, which is not known yet." {
 			t.Fatalf("%q: outcome %+v", requests, o)
 		}
 	}

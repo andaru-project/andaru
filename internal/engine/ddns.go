@@ -24,6 +24,7 @@ import (
 	"github.com/andaru-project/andaru/internal/ddns"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
 	"github.com/andaru-project/andaru/internal/render"
 )
@@ -69,8 +70,8 @@ type ddnsEntryState struct {
 
 type ddnsFamilyState struct {
 	// Current is the address the family should publish, as last read or seen by its check; Waiting why it has none.
-	Current string `json:"current,omitempty"`
-	Waiting string `json:"waiting,omitempty"`
+	Current string     `json:"current,omitempty"`
+	Waiting *msg.Error `json:"waiting,omitempty"`
 	// Local is a check source's uplink address when it last asked: a change asks again.
 	Local       string    `json:"local,omitempty"`
 	Published   string    `json:"published,omitempty"`
@@ -79,10 +80,10 @@ type ddnsFamilyState struct {
 	Due bool `json:"due,omitempty"`
 	// Result is the last outcome: published, unchanged, waiting or failed, at At, with Error, or Message for what it
 	// left as it was or waits for.
-	Result  string    `json:"result,omitempty"`
-	Error   string    `json:"error,omitempty"`
-	Message string    `json:"message,omitempty"`
-	At      time.Time `json:"at,omitzero"`
+	Result  string     `json:"result,omitempty"`
+	Error   *msg.Error `json:"error,omitempty"`
+	Message *msg.Error `json:"message,omitempty"`
+	At      time.Time  `json:"at,omitzero"`
 }
 
 func (s *ddnsEntryState) family(name string) *ddnsFamilyState {
@@ -208,12 +209,25 @@ func (c *ddnsCoordinator) read(ctx context.Context) ddnsAddresses {
 	return a
 }
 
+// Why a family has no address, or no result.
+const (
+	ddnsWaitingInterfaceID msg.Key = "ddns.waiting.interfaceIDInvalid"
+	ddnsWaitingLinks       msg.Key = "ddns.waiting.linksUnreadable"
+	ddnsWaitingNoAddress   msg.Key = "ddns.waiting.noAddress"
+	ddnsWaitingNoHardware  msg.Key = "ddns.waiting.noHardware"
+	ddnsWaitingNoPrefix    msg.Key = "ddns.waiting.noPrefix"
+	ddnsWaitingPrefixes    msg.Key = "ddns.waiting.prefixesUnreadable"
+	ddnsWaitingSecret      msg.Key = "ddns.waiting.secretUnresolved"
+	ddnsWaitingUplinkDown  msg.Key = "ddns.waiting.uplinkDown"
+	ddnsOutboundSilent     msg.Key = "ddns.outboundSilent"
+)
+
 // ddnsNoHardware is why an Ethernet link whose NIC is not in the box has no address.
-const ddnsNoHardware = "the interface hardware is missing"
+var ddnsNoHardware = msg.New(ddnsWaitingNoHardware)
 
 // link is the observed link a family's segment runs on, mapped as the renderer names it: an Ethernet link by its
 // permanent MAC, any other by render.KernelName. why is ddnsNoHardware for an Ethernet link whose NIC is missing.
-func (a ddnsAddresses) link(f config.DDNSFamily) (l host.LinkStatus, why string) {
+func (a ddnsAddresses) link(f config.DDNSFamily) (l host.LinkStatus, why *msg.Error) {
 	match := func(l host.LinkStatus) bool { return l.Name == render.KernelName(f.LinkKind, f.LinkID) && l.Name != "" }
 	if f.LinkKind == "ethernet" {
 		match = func(l host.LinkStatus) bool {
@@ -221,12 +235,12 @@ func (a ddnsAddresses) link(f config.DDNSFamily) (l host.LinkStatus, why string)
 		}
 	}
 	if i := slices.IndexFunc(a.links, match); i >= 0 {
-		return a.links[i], ""
+		return a.links[i], nil
 	}
 	if f.LinkKind == "ethernet" {
 		return host.LinkStatus{}, ddnsNoHardware
 	}
-	return host.LinkStatus{}, "the uplink is down"
+	return host.LinkStatus{}, msg.New(ddnsWaitingUplinkDown)
 }
 
 // own is an uplink's own address of family: IPv4's first global one. IPv6's is a stable one (global, valid, not
@@ -239,12 +253,12 @@ func (a ddnsAddresses) link(f config.DDNSFamily) (l host.LinkStatus, why string)
 // addresses as /128 with noprefixroute only (networkd-dhcp6.c, dhcp6_request_address) and SLAAC ones with the RA's
 // prefix length, noprefixroute and mngtmpaddr (networkd-ndisc.c), in systemd 257 and 258. It sets no IFA_PROTO, so
 // ip's "protocol" (kernel_ra for the kernel's own SLAAC) is absent on both and tells nothing.
-func (a ddnsAddresses) own(f config.DDNSFamily, family, keep string, ula bool) (netip.Addr, string) {
+func (a ddnsAddresses) own(f config.DDNSFamily, family, keep string, ula bool) (netip.Addr, *msg.Error) {
 	if a.linksErr != nil {
-		return netip.Addr{}, "the links do not read"
+		return netip.Addr{}, msg.New(ddnsWaitingLinks)
 	}
 	l, why := a.link(f)
-	if why != "" {
+	if why != nil {
 		return netip.Addr{}, why
 	}
 	pick := func(ula bool) netip.Addr {
@@ -280,12 +294,12 @@ func (a ddnsAddresses) own(f config.DDNSFamily, family, keep string, ula bool) (
 		return slaac
 	}
 	if addr := pick(false); addr.IsValid() {
-		return addr, ""
+		return addr, nil
 	}
 	if addr := pick(true); ula && addr.IsValid() {
-		return addr, ""
+		return addr, nil
 	}
-	return netip.Addr{}, "the uplink has no address yet"
+	return netip.Addr{}, msg.New(ddnsWaitingNoAddress)
 }
 
 // ddnsOfKind reports whether addr is a unique local address in use (fd00::/8) when ula, else a global one: neither
@@ -306,10 +320,10 @@ func ddnsPrivateZone(e config.DDNSEntry) bool {
 }
 
 // host is a host source's address: its segment's /64, static or delegated, with the interface ID ORed in.
-func (a ddnsAddresses) host(f config.DDNSFamily, ula bool) (netip.Addr, string) {
+func (a ddnsAddresses) host(f config.DDNSFamily, ula bool) (netip.Addr, *msg.Error) {
 	iid, err := netip.ParseAddr(f.InterfaceID)
 	if err != nil {
-		return netip.Addr{}, "the interface ID does not read"
+		return netip.Addr{}, msg.New(ddnsWaitingInterfaceID)
 	}
 	first := func(in []netip.Prefix, ula bool) netip.Prefix {
 		if i := slices.IndexFunc(in, func(p netip.Prefix) bool { return ddnsOfKind(p.Addr(), ula) }); i >= 0 {
@@ -323,13 +337,13 @@ func (a ddnsAddresses) host(f config.DDNSFamily, ula bool) (netip.Addr, string) 
 		prefixes := f.Static64
 		if f.Delegated {
 			if a.prefixErr != nil {
-				return netip.Addr{}, "the prefixes do not read"
+				return netip.Addr{}, msg.New(ddnsWaitingPrefixes)
 			}
 			l, why := a.link(f)
 			if why == ddnsNoHardware {
 				return netip.Addr{}, why
 			}
-			if p, has := a.delegated[l.Name]; why == "" && has {
+			if p, has := a.delegated[l.Name]; why == nil && has {
 				prefixes = append([]netip.Prefix{p}, prefixes...)
 			}
 		}
@@ -339,11 +353,11 @@ func (a ddnsAddresses) host(f config.DDNSFamily, ula bool) (netip.Addr, string) 
 		}
 	}
 	if !prefix.IsValid() {
-		return netip.Addr{}, "the segment has no prefix yet"
+		return netip.Addr{}, msg.New(ddnsWaitingNoPrefix)
 	}
 	p, h := prefix.Addr().As16(), iid.As16()
 	copy(p[8:], h[8:])
-	return netip.AddrFrom16(p), ""
+	return netip.AddrFrom16(p), nil
 }
 
 // schedule publishes the jobs of the entries that are due and returns how long until the next is.
@@ -433,7 +447,7 @@ func (c *ddnsCoordinator) observe(e config.DDNSEntry, st *ddnsEntryState, a ddns
 			continue
 		}
 		var addr netip.Addr
-		var why string
+		var why *msg.Error
 		switch f.cfg.Source {
 		case "interface":
 			addr, why = a.own(f.cfg, f.name, fs.Published, ddnsPrivateZone(e))
@@ -442,16 +456,16 @@ func (c *ddnsCoordinator) observe(e config.DDNSEntry, st *ddnsEntryState, a ddns
 		case "check":
 			local, w := a.own(f.cfg, f.name, fs.Local, false) // a check service is on the Internet, which no ULA reaches
 			fs.Waiting = w
-			if w == "" && fs.Local != local.String() {
+			if w == nil && fs.Local != local.String() {
 				st.LastCheck = time.Time{} // the uplink's address changed: the check asks again now
 			}
-			if w == "" {
+			if w == nil {
 				fs.Local = local.String()
 			}
 			continue
 		}
 		fs.Waiting = why
-		if why == "" {
+		if why == nil {
 			fs.Current = addr.String()
 		} else {
 			fs.Current = ""
@@ -470,14 +484,14 @@ func (c *ddnsCoordinator) due(e config.DDNSEntry, st *ddnsEntryState, now time.T
 		}
 		// No answer in time: andaru-outbound is down or the job was lost. It counts as a failure, and what the job
 		// sent whatever its address is sent again.
-		const reason = "andaru-outbound did not answer"
+		reason := msg.New(ddnsOutboundSilent)
 		st.Pending, st.LastCheck = "", time.Time{} // a check the lost job carried asks again with the retry
 		for _, fs := range []*ddnsFamilyState{&st.IPv4, &st.IPv6} {
 			if fs.Due {
 				fs.Result, fs.Error, fs.At, fs.Due = "failed", reason, now, false
 			}
 		}
-		c.failed(e, st, now, reason, false)
+		c.failed(e, st, now, reason.Error(), false)
 	}
 	force := c.forced[e.ID]
 	switch {
@@ -503,7 +517,7 @@ func (c *ddnsCoordinator) job(e config.DDNSEntry, st *ddnsEntryState, now time.T
 		cfg  config.DDNSFamily
 	}{{ddns.IPv4, e.IPv4}, {ddns.IPv6, e.IPv6}} {
 		fs := st.family(f.name)
-		if !f.cfg.Publish || fs.Waiting != "" {
+		if !f.cfg.Publish || fs.Waiting != nil {
 			continue
 		}
 		stale := e.ForceAfterDays > 0 && !fs.PublishedAt.IsZero() && now.Sub(fs.PublishedAt) >= time.Duration(e.ForceAfterDays)*24*time.Hour
@@ -566,7 +580,7 @@ func (c *ddnsCoordinator) handle(m bus.Message) error {
 	e := entries[i]
 	now := c.now().UTC()
 	st.Pending = ""
-	var failure string
+	var failure *msg.Error
 	stop, waiting, sent := false, false, false
 	for _, o := range []struct {
 		name string
@@ -576,9 +590,9 @@ func (c *ddnsCoordinator) handle(m bus.Message) error {
 			continue
 		}
 		fs := st.family(o.name)
-		fs.At, fs.Error, fs.Message = now, "", o.o.Message
+		fs.At, fs.Error, fs.Message = now, nil, o.o.Message
 		switch {
-		case o.o.Waiting != "":
+		case o.o.Waiting != nil:
 			// Nothing was sent: the record stays as it is until the address the request needs is known.
 			fs.Result, fs.Message, waiting = "waiting", o.o.Waiting, true
 		case o.o.OK:
@@ -603,8 +617,8 @@ func (c *ddnsCoordinator) handle(m bus.Message) error {
 	}
 	st.IPv4.Due, st.IPv6.Due = false, false
 	switch {
-	case failure != "":
-		c.failed(e, st, now, failure, stop)
+	case failure != nil:
+		c.failed(e, st, now, failure.Error(), stop)
 	case !sent:
 		// Every family waits: nothing reached the provider, so failures and the notice stay as they are.
 	default:
@@ -612,7 +626,7 @@ func (c *ddnsCoordinator) handle(m bus.Message) error {
 		c.log.Info("dynamic DNS updated", "entry", e.ID, "name", e.Name)
 		c.tell(e, st, false)
 	}
-	if waiting && failure == "" {
+	if waiting && failure == nil {
 		// Asked again in a minute, not at once, and a check with it: what it saw is not published yet.
 		st.NextTry, st.LastCheck = now.Add(ddnsEvery), time.Time{}
 	}
@@ -711,12 +725,12 @@ type ddnsEntryStatus struct {
 type ddnsFamilyStatus struct {
 	Source      string     `json:"source"`
 	Current     string     `json:"current,omitempty"`
-	Waiting     string     `json:"waiting,omitempty"`
+	Waiting     *msg.Error `json:"waiting,omitempty"`
 	Published   string     `json:"published,omitempty"`
 	PublishedAt *time.Time `json:"publishedAt,omitempty"`
 	Result      string     `json:"result,omitempty"`
-	Error       string     `json:"error,omitempty"`
-	Message     string     `json:"message,omitempty"`
+	Error       *msg.Error `json:"error,omitempty"`
+	Message     *msg.Error `json:"message,omitempty"`
 	At          *time.Time `json:"at,omitempty"`
 }
 
@@ -748,7 +762,7 @@ func (c *ddnsCoordinator) status(ctx context.Context) (ddnsStatus, error) {
 			*f.out = &ddnsFamilyStatus{Source: f.cfg.Source, Current: f.st.Current, Waiting: f.st.Waiting, Published: f.st.Published,
 				PublishedAt: when(f.st.PublishedAt), Result: f.st.Result, Error: f.st.Error, Message: f.st.Message, At: when(f.st.At)}
 			if len(e.Unresolved) > 0 {
-				(*f.out).Waiting = "a secret is unresolved"
+				(*f.out).Waiting = msg.New(ddnsWaitingSecret)
 			}
 		}
 		out.Entries = append(out.Entries, s)

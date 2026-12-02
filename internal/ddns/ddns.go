@@ -9,7 +9,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/netip"
@@ -20,6 +19,7 @@ import (
 	"unicode"
 
 	"github.com/andaru-project/andaru/internal/dnsapi"
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 const (
@@ -34,6 +34,53 @@ const (
 
 	IPv4 = "ipv4"
 	IPv6 = "ipv6"
+)
+
+// familyName is how a message names a family.
+var familyName = map[string]string{IPv4: "IPv4", IPv6: "IPv6"}
+
+// An outcome's messages. A {detail} is text from elsewhere: a library's error or the provider's answer.
+const (
+	outcomeAnswerMismatch       msg.Key = "ddns.outcome.answerMismatch"
+	outcomeCheckFailed          msg.Key = "ddns.outcome.checkFailed"
+	outcomeCheckNotAddress      msg.Key = "ddns.outcome.checkNotAddress"
+	outcomeCheckNotPublic       msg.Key = "ddns.outcome.checkNotPublic"
+	outcomeCheckStatus          msg.Key = "ddns.outcome.checkStatus"
+	outcomeCheckURLInvalid      msg.Key = "ddns.outcome.checkURLInvalid"
+	outcomeCheckUnreadable      msg.Key = "ddns.outcome.checkUnreadable"
+	outcomeCheckWrongFamily     msg.Key = "ddns.outcome.checkWrongFamily"
+	outcomeCreateRecordFailed   msg.Key = "ddns.outcome.createRecordFailed"
+	outcomeCreateRecordRefused  msg.Key = "ddns.outcome.createRecordRefused"
+	outcomeDuckDNSRefused       msg.Key = "ddns.outcome.duckdnsRefused"
+	outcomeFindRecordFailed     msg.Key = "ddns.outcome.findRecordFailed"
+	outcomeFindRecordRefused    msg.Key = "ddns.outcome.findRecordRefused"
+	outcomeHeaderLineBreak      msg.Key = "ddns.outcome.headerLineBreak"
+	outcomeHetznerActionFailed  msg.Key = "ddns.outcome.hetznerActionFailed"
+	outcomeHetznerActionPending msg.Key = "ddns.outcome.hetznerActionPending"
+	outcomeNoZone               msg.Key = "ddns.outcome.noZone"
+	outcomeOtherRecords         msg.Key = "ddns.outcome.otherRecords"
+	outcomePorkbunNoDomain      msg.Key = "ddns.outcome.porkbunNoDomain"
+	outcomeRegexInvalid         msg.Key = "ddns.outcome.regexInvalid"
+	outcomeRequestFailed        msg.Key = "ddns.outcome.requestFailed"
+	outcomeRFC2136Algorithm     msg.Key = "ddns.outcome.rfc2136Algorithm"
+	outcomeRFC2136Clock         msg.Key = "ddns.outcome.rfc2136Clock"
+	outcomeRFC2136Failed        msg.Key = "ddns.outcome.rfc2136Failed"
+	outcomeRFC2136KeyNotBase64  msg.Key = "ddns.outcome.rfc2136KeyNotBase64"
+	outcomeRFC2136NotSigned     msg.Key = "ddns.outcome.rfc2136NotSigned"
+	outcomeRFC2136Rcode         msg.Key = "ddns.outcome.rfc2136Rcode"
+	outcomeRFC2136WrongKey      msg.Key = "ddns.outcome.rfc2136WrongKey"
+	outcomeSettingsUnreadable   msg.Key = "ddns.outcome.settingsUnreadable"
+	outcomeStatus               msg.Key = "ddns.outcome.status"
+	outcomeStatusAnswer         msg.Key = "ddns.outcome.statusAnswer"
+	outcomeURLInvalid           msg.Key = "ddns.outcome.urlInvalid"
+	outcomeURLNotHTTPS          msg.Key = "ddns.outcome.urlNotHTTPS"
+	outcomeUnexpectedAnswer     msg.Key = "ddns.outcome.unexpectedAnswer"
+	outcomeUnknownProvider      msg.Key = "ddns.outcome.unknownProvider"
+	outcomeUpdateRecordFailed   msg.Key = "ddns.outcome.updateRecordFailed"
+	outcomeUpdateRecordRefused  msg.Key = "ddns.outcome.updateRecordRefused"
+	outcomeWaitingAddress       msg.Key = "ddns.outcome.waitingAddress"
+	outcomeWrongFamily          msg.Key = "ddns.outcome.wrongFamily"
+	outcomeZoneFailed           msg.Key = "ddns.outcome.zoneFailed"
 )
 
 // CheckPresets are the check services an entry may name, by family. ipify and icanhazip answer over https with the
@@ -114,14 +161,14 @@ type Outcome struct {
 	Address string `json:"address,omitempty"`
 	OK      bool   `json:"ok"`
 	// Unchanged says the check saw the last published address, or the provider held it already: nothing was sent.
-	Unchanged bool   `json:"unchanged,omitempty"`
-	Error     string `json:"error,omitempty"`
+	Unchanged bool       `json:"unchanged,omitempty"`
+	Error     *msg.Error `json:"error,omitempty"`
 	// Stop says the answer means the entry must not be tried again until it changes: bad credentials, an unknown host.
 	Stop bool `json:"stop,omitempty"`
 	// Waiting says why nothing was sent: the request needs an address the job does not have. It is no failure.
-	Waiting string `json:"waiting,omitempty"`
+	Waiting *msg.Error `json:"waiting,omitempty"`
 	// Message notes what an OK outcome left as it was, such as the name's other records.
-	Message string `json:"message,omitempty"`
+	Message *msg.Error `json:"message,omitempty"`
 }
 
 // Net is how the providers reach the network.
@@ -178,7 +225,16 @@ func Run(ctx context.Context, n *Net, job Job) Result {
 	p, ok := providers[job.Provider]
 	forms := secretForms(job)
 	set := func(family string, o Outcome) {
-		o.Error = clip(redact(o.Error, forms)) // redacted whole, then cut: a cut could leave part of a secret
+		if o.Error != nil {
+			params := map[string]any{}
+			for k, v := range o.Error.Params {
+				if s, ok := v.(string); ok {
+					v = clip(redact(s, forms)) // redacted whole, then cut: a cut could leave part of a secret
+				}
+				params[k] = v
+			}
+			o.Error = o.Error.With(params)
+		}
 		if family == IPv4 {
 			r.IPv4 = &o
 		} else {
@@ -194,18 +250,18 @@ func Run(ctx context.Context, n *Net, job Job) Result {
 			continue
 		}
 		if !ok {
-			set(f.family, Outcome{Error: fmt.Sprintf("unknown provider %q", job.Provider), Stop: true})
+			set(f.family, Outcome{Error: msg.New(outcomeUnknownProvider).With(map[string]any{"provider": job.Provider}), Stop: true})
 			continue
 		}
 		var a netip.Addr
-		var err error
+		var m *msg.Error
 		if f.t.Check != "" {
-			a, err = check(ctx, n, f.family, f.t.Local, f.t.Check)
-		} else if a, err = netip.ParseAddr(f.t.Address); err == nil && !familyOf(a, f.family) {
-			err = errors.New("not an address of this family")
+			a, m = check(ctx, n.HTTP(f.family, f.t.Local, false), f.family, f.t.Check)
+		} else if a, _ = netip.ParseAddr(f.t.Address); !familyOf(a, f.family) {
+			m = msg.New(outcomeWrongFamily).With(map[string]any{"family": familyName[f.family]})
 		}
-		if err != nil {
-			set(f.family, Outcome{Error: err.Error()})
+		if m != nil {
+			set(f.family, Outcome{Error: m})
 			continue
 		}
 		all[f.family] = a
@@ -231,26 +287,18 @@ func familyOf(a netip.Addr, family string) bool {
 	return a.Is6() && !a.Is4In6() && a.Zone() == ""
 }
 
-// check asks service for the public address of family, over that family from local.
-func check(ctx context.Context, n *Net, family, local, service string) (netip.Addr, error) {
-	a, err := checkOne(ctx, n.HTTP(family, local, false), family, service)
-	if err != nil {
-		return netip.Addr{}, fmt.Errorf("check service: %w", err)
-	}
-	return a, nil
-}
-
-func checkOne(ctx context.Context, client *http.Client, family, service string) (netip.Addr, error) {
+// check asks service for the public address of family, over client.
+func check(ctx context.Context, client *http.Client, family, service string) (netip.Addr, *msg.Error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, service, nil)
 	if err != nil {
-		return netip.Addr{}, errors.New("not a valid URL")
+		return netip.Addr{}, msg.New(outcomeCheckURLInvalid)
 	}
 	status, text, err := send(client, req, 1024)
 	if err != nil {
-		return netip.Addr{}, err
+		return netip.Addr{}, msg.Wrap(outcomeCheckFailed, err)
 	}
 	if status != http.StatusOK {
-		return netip.Addr{}, fmt.Errorf("status %d", status)
+		return netip.Addr{}, msg.New(outcomeCheckStatus).With(map[string]any{"status": status})
 	}
 	if _, rest, ok := strings.Cut(text, "Current IP Address:"); ok { // dyndns's HTML
 		text, _, _ = strings.Cut(rest, "<")
@@ -260,18 +308,18 @@ func checkOne(ctx context.Context, client *http.Client, family, service string) 
 			IP string `json:"ip"`
 		}
 		if json.Unmarshal([]byte(text), &v) != nil {
-			return netip.Addr{}, errors.New("unreadable answer")
+			return netip.Addr{}, msg.New(outcomeCheckUnreadable)
 		}
 		text = v.IP
 	}
 	a, err := netip.ParseAddr(text)
 	switch {
 	case err != nil:
-		return netip.Addr{}, fmt.Errorf("answer %q is not an address", snippet(text))
+		return netip.Addr{}, msg.New(outcomeCheckNotAddress).With(map[string]any{"answer": snippet(text)})
 	case !familyOf(a, family):
-		return netip.Addr{}, fmt.Errorf("answer %s is not an %s address", a, family)
+		return netip.Addr{}, msg.New(outcomeCheckWrongFamily).With(map[string]any{"address": a.String(), "family": familyName[family]})
 	case !dnsapi.Public(a):
-		return netip.Addr{}, fmt.Errorf("answer %s is not a public address", a)
+		return netip.Addr{}, msg.New(outcomeCheckNotPublic).With(map[string]any{"address": a.String()})
 	}
 	return a, nil
 }
@@ -337,7 +385,7 @@ func snippet(s string) string {
 	}, strings.TrimSpace(s))
 }
 
-// clip cuts an error to 300 bytes, once Run has redacted it.
+// clip cuts an error's text to 300 bytes, once Run has redacted it.
 func clip(s string) string {
 	if len(s) > 300 {
 		s = strings.ToValidUTF8(s[:300], "") + "…"
@@ -369,5 +417,5 @@ func each(due map[string]netip.Addr, send func(family string, a netip.Addr) Outc
 	return out
 }
 
-// failed is an outcome for err; a stop answer when stop.
-func failed(err error, stop bool) Outcome { return Outcome{Error: err.Error(), Stop: stop} }
+// failed is an outcome for m; a stop answer when stop.
+func failed(m *msg.Error, stop bool) Outcome { return Outcome{Error: m, Stop: stop} }

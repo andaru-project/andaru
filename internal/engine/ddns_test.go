@@ -17,6 +17,7 @@ import (
 	"github.com/andaru-project/andaru/internal/ddns"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
 	"github.com/andaru-project/andaru/internal/render"
 )
@@ -179,7 +180,7 @@ func TestDDNSBacksOffAndRaisesTheNotice(t *testing.T) {
 		if len(jobs) != 1 {
 			t.Fatalf("try %d: %d jobs", i, len(jobs))
 		}
-		b.answer(c, jobs[0], &ddns.Outcome{Address: "8.8.8.8", Error: "cloudflare: update the record: status 500"})
+		b.answer(c, jobs[0], &ddns.Outcome{Address: "8.8.8.8", Error: ddnsText("cloudflare: update the record: status 500")})
 		if got := c.schedule(context.Background()); got != wait || len(b.take()) != 0 {
 			t.Fatalf("try %d: next in %s, want %s", i, got, wait)
 		}
@@ -203,7 +204,7 @@ func TestDDNSStopAnswerHoldsUntilTheEntryChanges(t *testing.T) {
 	b := newDDNSBench(t)
 	c := b.coordinator()
 	c.schedule(context.Background())
-	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: "cloudflare: find the zone: status 403", Stop: true})
+	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: ddnsText("cloudflare: find the zone: status 403"), Stop: true})
 	if len(b.notices) != 1 || !strings.Contains(b.notices[0].Detail, "not tried again") {
 		t.Fatalf("notices %+v", b.notices)
 	}
@@ -316,25 +317,25 @@ func TestDDNSSources(t *testing.T) {
 	// A host source is the LAN segment's /64 with the interface ID.
 	lan := config.DDNSFamily{Publish: true, Source: "host", InterfaceID: "::1234:0:0:10", Static64: []netip.Prefix{netip.MustParsePrefix("fd00:1::/64"), netip.MustParsePrefix("2001:4860:1:2::/64")}}
 	a := ddnsAddresses{}
-	if got, why := a.host(lan, true); got.String() != "2001:4860:1:2:1234::10" || why != "" {
+	if got, why := a.host(lan, true); got.String() != "2001:4860:1:2:1234::10" || why != nil {
 		t.Fatalf("host %s %q", got, why)
 	}
 	lan = config.DDNSFamily{Publish: true, Source: "host", InterfaceID: "::1:2:3:4", Delegated: true, LinkID: "lnk_00000000-0000-4000-8000-0000000000bb", LinkKind: "bridge"}
 	a = ddnsAddresses{links: []host.LinkStatus{{Name: "br000000000000"}}, delegated: map[string]netip.Prefix{"br000000000000": netip.MustParsePrefix("2001:4860:5:ab::/64")}}
-	if got, why := a.host(lan, true); got.String() != "2001:4860:5:ab:1:2:3:4" || why != "" {
+	if got, why := a.host(lan, true); got.String() != "2001:4860:5:ab:1:2:3:4" || why != nil {
 		t.Fatalf("delegated host %s %q", got, why)
 	}
 	a.delegated = map[string]netip.Prefix{}
-	if _, why := a.host(lan, true); why != "the segment has no prefix yet" {
+	if _, why := a.host(lan, true); ddnsKey(why) != ddnsWaitingNoPrefix {
 		t.Fatalf("waiting %q", why)
 	}
 	// A delegated ULA is published when it is all the segment has, for a split-horizon zone; fc00::/8 never is.
 	a.delegated = map[string]netip.Prefix{"br000000000000": netip.MustParsePrefix("fd00:1:2:3::/64")}
-	if got, why := a.host(lan, true); got.String() != "fd00:1:2:3:1:2:3:4" || why != "" {
+	if got, why := a.host(lan, true); got.String() != "fd00:1:2:3:1:2:3:4" || why != nil {
 		t.Fatalf("ULA delegated host %s %q", got, why)
 	}
 	a.delegated = map[string]netip.Prefix{"br000000000000": netip.MustParsePrefix("fc00:1:2:3::/64")}
-	if got, why := a.host(lan, true); why != "the segment has no prefix yet" {
+	if got, why := a.host(lan, true); ddnsKey(why) != ddnsWaitingNoPrefix {
 		t.Fatalf("fc00::/8 delegated host %s %q", got, why)
 	}
 	// Beside a delegated global prefix, the entry publishes the static ULA /64 only when it asks for it.
@@ -354,13 +355,13 @@ func TestDDNSSources(t *testing.T) {
 	}
 	// The static ULA needs no prefixes view.
 	a.prefixErr = errors.New("prefixes unread")
-	if got, why := a.host(lan, false); got.String() != "fd00:9::1:2:3:4" || why != "" {
+	if got, why := a.host(lan, false); got.String() != "fd00:9::1:2:3:4" || why != nil {
 		t.Fatalf("static ULA without prefixes %s %q", got, why)
 	}
 	a.prefixErr = nil
 	// Not asked for, a public zone waits for a global prefix rather than publish a ULA.
 	lan.ULA = false
-	if _, why := a.host(lan, false); why != "the segment has no prefix yet" {
+	if _, why := a.host(lan, false); ddnsKey(why) != ddnsWaitingNoPrefix {
 		t.Fatalf("public zone %q", why)
 	}
 }
@@ -377,11 +378,11 @@ func TestDDNSUplinkULA(t *testing.T) {
 		{Family: "ipv6", Address: "fc00::1", Scope: "global", PrefixLength: 128, ValidLifetime: 600},
 		{Family: "ipv6", Address: "fd31:ad:0:1::100", Scope: "global", PrefixLength: 128, ValidLifetime: 600},
 	}}}}
-	if got, why := a.own(f, ddns.IPv6, "", true); got.String() != "fd31:ad:0:1::100" || why != "" {
+	if got, why := a.own(f, ddns.IPv6, "", true); got.String() != "fd31:ad:0:1::100" || why != nil {
 		t.Fatalf("ULA only %s %q", got, why)
 	}
 	// A public zone, or a check service's source address, takes no ULA.
-	if _, why := a.own(f, ddns.IPv6, "", false); why != "the uplink has no address yet" {
+	if _, why := a.own(f, ddns.IPv6, "", false); ddnsKey(why) != ddnsWaitingNoAddress {
 		t.Fatalf("no ULA %q", why)
 	}
 	// A global address outranks the published ULA.
@@ -428,7 +429,7 @@ func TestDDNSNoticeStaysTheSame(t *testing.T) {
 	c := b.coordinator()
 	for range 4 {
 		c.schedule(context.Background())
-		b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: "cloudflare: update the record: status 500"})
+		b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: ddnsText("cloudflare: update the record: status 500")})
 		b.now = b.now.Add(time.Hour)
 	}
 	if len(b.notices) != 2 || b.notices[0] != b.notices[1] {
@@ -520,7 +521,7 @@ func TestDDNSRetriesAFailureAsDue(t *testing.T) {
 	c := b.published()
 	_, _, _ = c.updateNow(context.Background(), "ddn_a")
 	c.schedule(context.Background())
-	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: "status 500"})
+	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: ddnsText("status 500")})
 	b.now = b.now.Add(ddnsBackoff(1))
 	c.schedule(context.Background())
 	if jobs := b.take(); len(jobs) != 1 || !jobs[0].IPv4.Due {
@@ -560,7 +561,7 @@ func TestDDNSHeldEntries(t *testing.T) {
 	b.entries[0].Unresolved = []string{"/ddns/ddn_a/secrets/apiToken"}
 	c := b.coordinator()
 	c.schedule(context.Background())
-	if st, _ := c.status(context.Background()); len(b.take()) != 0 || st.Entries[0].IPv4.Waiting != "a secret is unresolved" {
+	if st, _ := c.status(context.Background()); len(b.take()) != 0 || st.Entries[0].IPv4.Waiting.Key != ddnsWaitingSecret {
 		t.Fatalf("status %+v", st.Entries[0].IPv4)
 	}
 	b.entries[0].Unresolved, b.entries[0].Enabled = nil, false
@@ -575,7 +576,7 @@ func TestDDNSUpdateNowLiftsAHold(t *testing.T) {
 	b := newDDNSBench(t)
 	c := b.coordinator()
 	c.schedule(context.Background())
-	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: "status 403", Stop: true})
+	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: ddnsText("status 403"), Stop: true})
 	b.now = b.now.Add(time.Hour)
 	_, _, _ = c.updateNow(context.Background(), "ddn_a")
 	c.schedule(context.Background())
@@ -584,7 +585,7 @@ func TestDDNSUpdateNowLiftsAHold(t *testing.T) {
 		t.Fatalf("jobs %+v", jobs)
 	}
 	// Lifted, not skipped once: a failure that is no stop answer is retried.
-	b.answer(c, jobs[0], &ddns.Outcome{Address: "8.8.8.8", Error: "status 500"})
+	b.answer(c, jobs[0], &ddns.Outcome{Address: "8.8.8.8", Error: ddnsText("status 500")})
 	b.now = b.now.Add(ddnsBackoff(2))
 	c.schedule(context.Background())
 	if jobs := b.take(); len(jobs) != 1 {
@@ -621,9 +622,9 @@ func TestDDNSWaitingAndMessageOutcomes(t *testing.T) {
 	b := newDDNSBench(t)
 	c := b.coordinator()
 	c.schedule(context.Background())
-	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Waiting: "the request needs the IPv6 address, which is not known yet"})
+	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Waiting: ddnsText("the request needs the IPv6 address, which is not known yet")})
 	st, _ := c.status(context.Background())
-	if f := st.Entries[0].IPv4; st.Entries[0].Failures != 0 || f.Result != "waiting" || f.Published != "" || f.Message == "" || len(b.notices) != 0 {
+	if f := st.Entries[0].IPv4; st.Entries[0].Failures != 0 || f.Result != "waiting" || f.Published != "" || f.Message == nil || len(b.notices) != 0 {
 		t.Fatalf("status %+v %+v", st.Entries[0], f)
 	}
 	if wait := c.schedule(context.Background()); wait != ddnsEvery || len(b.take()) != 0 {
@@ -631,8 +632,8 @@ func TestDDNSWaitingAndMessageOutcomes(t *testing.T) {
 	}
 	b.now = b.now.Add(ddnsEvery)
 	c.schedule(context.Background())
-	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", OK: true, Message: "1 other A record left as it is"})
-	if st, _ := c.status(context.Background()); st.Entries[0].IPv4.Message != "1 other A record left as it is" || st.Entries[0].IPv4.Published != "8.8.8.8" {
+	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", OK: true, Message: ddnsText("1 other A record left as it is")})
+	if st, _ := c.status(context.Background()); st.Entries[0].IPv4.Message.Error() != "1 other A record left as it is" || st.Entries[0].IPv4.Published != "8.8.8.8" {
 		t.Fatalf("status %+v", st.Entries[0].IPv4)
 	}
 }
@@ -723,11 +724,11 @@ func TestDDNSWaitingKeepsTheNotice(t *testing.T) {
 	c := b.coordinator()
 	for i := range 3 {
 		c.schedule(context.Background())
-		b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: "status 500"})
+		b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: ddnsText("status 500")})
 		b.now = b.now.Add(ddnsBackoff(i + 1))
 	}
 	c.schedule(context.Background())
-	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Waiting: "the request needs the IPv6 address, which is not known yet"})
+	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Waiting: ddnsText("the request needs the IPv6 address, which is not known yet")})
 	if st, _ := c.status(context.Background()); len(b.cleared) != 0 || st.Entries[0].Failures != 3 {
 		t.Fatalf("cleared %v, failures %d", b.cleared, st.Entries[0].Failures)
 	}
@@ -739,10 +740,37 @@ func TestDDNSWaitingCheckAsksAgainSoon(t *testing.T) {
 	b.entries[0].IPv4.Source = "check"
 	c := b.coordinator()
 	c.schedule(context.Background())
-	b.answer(c, b.take()[0], &ddns.Outcome{Waiting: "the request needs the IPv6 address, which is not known yet"})
+	b.answer(c, b.take()[0], &ddns.Outcome{Waiting: ddnsText("the request needs the IPv6 address, which is not known yet")})
 	b.now = b.now.Add(ddnsEvery)
 	c.schedule(context.Background())
 	if jobs := b.take(); len(jobs) != 1 || jobs[0].IPv4.Check == "" {
 		t.Fatalf("the waiting check was not asked again: %+v", jobs)
+	}
+}
+
+// ddnsKey is m's key, or none.
+func ddnsKey(m *msg.Error) msg.Key {
+	if m == nil {
+		return ""
+	}
+	return m.Key
+}
+
+// ddnsText is an outcome's message from text, as a result saved before messages had keys reads.
+func ddnsText(s string) *msg.Error { return msg.New(msg.Detail).With(map[string]any{"detail": s}) }
+
+// A state file saved before messages had keys still loads, its texts read as they were.
+func TestDDNSStateReadsLegacyText(t *testing.T) {
+	b := newDDNSBench(t)
+	old := `{"entries":{"ddn_a":{"hash":"h1","ipv4":{"waiting":"w","result":"failed","error":"status 500","message":"m"},"ipv6":{}}}}`
+	if err := os.WriteFile(b.dir+"/ddns-state.json", []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := b.coordinator().status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := st.Entries[0].IPv4; f.Waiting.Error() != "w" || f.Error.Error() != "status 500" || f.Message.Error() != "m" {
+		t.Fatalf("status %+v", f)
 	}
 }

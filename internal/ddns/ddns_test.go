@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 // exchange is one request a fake provider expects, exactly, and its answer.
@@ -98,6 +100,14 @@ func settings(t *testing.T, v any) json.RawMessage {
 	return b
 }
 
+// text is m's English, or nothing.
+func text(m *msg.Error) string {
+	if m == nil {
+		return ""
+	}
+	return m.Error()
+}
+
 func outcome(t *testing.T, r Result, family string) Outcome {
 	t.Helper()
 	o := map[string]*Outcome{IPv4: r.IPv4, IPv6: r.IPv6}[family]
@@ -137,7 +147,7 @@ func TestCheckRefusesAnAnswerThatIsNotPublic(t *testing.T) {
 	f := newFake(t, true, exchange{method: "GET", uri: "/a", status: 200, answer: "100.64.1.2"})
 	n, _ := f.net("")
 	r := Run(context.Background(), n, Job{Provider: "custom", IPv4: &Target{Check: f.srv.URL + "/a"}})
-	if o := outcome(t, r, IPv4); o.OK || !strings.Contains(o.Error, "100.64.1.2 is not a public address") {
+	if o := outcome(t, r, IPv4); o.OK || !strings.Contains(text(o.Error), "100.64.1.2 is not a public address") {
 		t.Fatalf("outcome %+v", o)
 	}
 }
@@ -186,7 +196,7 @@ func TestCheckRefusesAnIPv6AnswerThatIsNotPublic(t *testing.T) {
 		f := newFake(t, true, exchange{method: "GET", uri: "/a", status: 200, answer: answer})
 		n, _ := f.net("")
 		r := Run(context.Background(), n, Job{Provider: "custom", IPv6: &Target{Check: f.srv.URL + "/a"}})
-		if o := outcome(t, r, IPv6); o.OK || o.Error == "" {
+		if o := outcome(t, r, IPv6); o.OK || o.Error == nil {
 			t.Fatalf("answer %s: outcome %+v", answer, o)
 		}
 	}
@@ -198,8 +208,12 @@ func TestRunRedactsSecrets(t *testing.T) {
 	r := Run(context.Background(), n, Job{Provider: "custom", Hostname: "h", Secrets: map[string]string{"key": "s3cr3t-token"},
 		Settings: settings(t, CustomSettings{URL: f.srv.URL + "/u?k={secret.key}&ip={ip}"}), IPv6: &Target{Address: "2001:4860::8", Due: true}})
 	o := outcome(t, r, IPv6)
-	if o.OK || o.Stop || strings.Contains(o.Error, "s3cr3t") || !strings.Contains(o.Error, "status 401: bad key [redacted]") {
+	if o.OK || o.Stop || o.Error.Params["detail"] != "bad key [redacted]" || o.Error.Error() != "The provider answered with status 401: bad key [redacted]." {
 		t.Fatalf("outcome %+v", o)
+	}
+	// The result as published: the secret is in neither the message's English nor its params.
+	if raw, _ := json.Marshal(r); strings.Contains(string(raw), "s3cr3t") || !strings.Contains(string(raw), `"params":{"detail":"bad key [redacted]","status":401}`) {
+		t.Fatalf("published %s", raw)
 	}
 }
 
@@ -220,7 +234,7 @@ func TestRunRedactsEscapedSecrets(t *testing.T) {
 		n, _ := f.net("")
 		r := Run(context.Background(), n, Job{Provider: "custom", Secrets: map[string]string{"password": secret, "short": "x"},
 			Settings: settings(t, CustomSettings{URL: f.srv.URL + "/u", Auth: "basic", Username: "me"}), IPv4: &Target{Address: "8.8.8.8", Due: true}})
-		if o := outcome(t, r, IPv4); o.Error != "status 500: echo [redacted]" {
+		if o := outcome(t, r, IPv4); text(o.Error) != "The provider answered with status 500: echo [redacted]." {
 			t.Fatalf("echo %s: outcome %+v", echo, o)
 		}
 	}
@@ -237,7 +251,18 @@ func TestRunRedactsBeforeCutting(t *testing.T) {
 	r := Run(context.Background(), n, Job{Provider: "custom", Hostname: "h.example.com", Settings: settings(t, s), Secrets: map[string]string{"k": secret},
 		IPv4: &Target{Address: "8.8.8.8", Due: true}})
 	o := outcome(t, r, IPv4)
-	if strings.Contains(o.Error, "a b") || strings.Contains(o.Error, "a%20b") || !strings.Contains(o.Error, "[redacted]") {
-		t.Fatalf("error %q", o.Error)
+	if strings.Contains(text(o.Error), "a b") || strings.Contains(text(o.Error), "a%20b") || !strings.Contains(text(o.Error), "[redacted]") {
+		t.Fatalf("error %q", text(o.Error))
+	}
+}
+
+// A result published before messages had keys still reads after an upgrade: the durable bus replays it.
+func TestResultReadsLegacyText(t *testing.T) {
+	var r Result
+	if err := json.Unmarshal([]byte(`{"request":"j","ipv4":{"ok":false,"error":"status 500"},"ipv6":{"ok":true,"waiting":"w","message":"m"}}`), &r); err != nil {
+		t.Fatal(err)
+	}
+	if r.IPv4.Error.Error() != "status 500" || r.IPv6.Waiting.Error() != "w" || r.IPv6.Message.Error() != "m" {
+		t.Fatalf("result %+v %+v", r.IPv4, r.IPv6)
 	}
 }

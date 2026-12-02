@@ -721,7 +721,7 @@ func TestDDNSJobs(t *testing.T) {
 	send("ddn_b", ddns.Job{ID: "j2", Expires: time.Now().Add(-time.Second), IPv4: &ddns.Target{Address: "8.8.8.8", Due: true}})
 	send("ddn_b", ddns.Job{ID: "j3", Expires: later, IPv4: &ddns.Target{Address: "8.8.4.4", Due: true}})
 	topic, r = next()
-	if topic != ddns.ResultTopic("ddn_b") || r.Request != "j3" || r.IPv4 == nil || r.IPv4.OK || r.IPv4.Error != "status 401: badauth [redacted]" {
+	if topic != ddns.ResultTopic("ddn_b") || r.Request != "j3" || r.IPv4 == nil || r.IPv4.OK || r.IPv4.Error.Error() != "The provider answered with status 401: badauth [redacted]." {
 		t.Fatalf("%s: %+v", topic, r.IPv4)
 	}
 	mu.Lock()
