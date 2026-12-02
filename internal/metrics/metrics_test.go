@@ -134,10 +134,12 @@ func TestBearerAuth(t *testing.T) {
 	}
 }
 
+const addonsLine = "/addons/SLUG/metrics[/NAME]  a running add-on's metrics, its default one without NAME\n"
+
 func TestMethodsPathsAndIndex(t *testing.T) {
 	h := Handler(Config{Auth: Auth{Method: "none"}}, "", addonStub{}, quiet)
 	w := get(t, h, "GET", "/", nil)
-	if w.Code != 200 || w.Body.String() != "Andaru metrics\n" || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain") {
+	if w.Code != 200 || w.Body.String() != "Andaru metrics\n"+addonsLine || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain") {
 		t.Fatalf("index without node metrics: %d %q", w.Code, w.Body)
 	}
 	if w := get(t, h, "HEAD", "/", nil); w.Code != 200 {
@@ -152,7 +154,7 @@ func TestMethodsPathsAndIndex(t *testing.T) {
 		}
 	}
 	h = Handler(Config{NodeExporter: true, Auth: Auth{Method: "none"}}, "", addonStub{}, quiet)
-	if w := get(t, h, "GET", "/", nil); w.Body.String() != "Andaru metrics\n/metrics  the host's metrics, from node_exporter\n" {
+	if w := get(t, h, "GET", "/", nil); w.Body.String() != "Andaru metrics\n/metrics  the host's metrics, from node_exporter\n"+addonsLine {
 		t.Fatalf("index with node metrics: %q", w.Body)
 	}
 	if w := get(t, h, "DELETE", "/metrics", nil); w.Code != 405 || w.Header().Get("Allow") != "GET, HEAD" {
@@ -222,7 +224,7 @@ func TestServeTLS(t *testing.T) {
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	client.CloseIdleConnections()
-	if resp.StatusCode != 200 || string(body) != "Andaru metrics\n" || resp.TLS == nil {
+	if resp.StatusCode != 200 || string(body) != "Andaru metrics\n"+addonsLine || resp.TLS == nil {
 		t.Fatalf("%d %q", resp.StatusCode, body)
 	}
 	cancel()

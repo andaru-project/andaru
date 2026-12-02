@@ -68,13 +68,11 @@ func (s *Store) AddonBusGrantsAt(ctx context.Context, version Version) (result [
 	return
 }
 
-// AddonSettingsAt returns the settings of add-on id at a saved version, and whether that version configures it.
-func (s *Store) AddonSettingsAt(ctx context.Context, version Version, id string) (settings map[string]any, found bool, err error) {
+// AddonSettingsAt returns the settings of add-on id at a saved version; none when it does not configure it.
+func (s *Store) AddonSettingsAt(ctx context.Context, version Version, id string) (settings map[string]any, err error) {
 	err = s.read(ctx, version, nil, func(state savedState, _ VersionInfo) error {
-		for _, a := range state.Config.Addons {
-			if a.ID == id {
-				settings, found = maps.Clone(a.Settings), true
-			}
+		if i := slices.IndexFunc(state.Config.Addons, func(a addonConfig) bool { return a.ID == id }); i >= 0 {
+			settings = maps.Clone(state.Config.Addons[i].Settings)
 		}
 		return nil
 	})

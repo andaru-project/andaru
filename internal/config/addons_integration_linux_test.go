@@ -143,6 +143,14 @@ func TestAddonConfigSecretsZonesBackupAndUninstall(t *testing.T) {
 	}
 	v1 := res.SavedVersion
 
+	// The metrics listener's lookups read an add-on's settings at the version the live generation runs.
+	if settings, err := store.AddonSettingsAt(ctx, Version(v1), "org.andaru.tailscale"); err != nil || settings["hostname"] != "gw" {
+		t.Fatalf("settings at %s: %v %v", v1, settings, err)
+	}
+	if settings, err := store.AddonSettingsAt(ctx, Version(v1), "org.andaru.other"); err != nil || settings != nil {
+		t.Fatalf("an add-on not configured: %v %v", settings, err)
+	}
+
 	// Public snapshot never exposes secret value, shows metadata, and materializes default acceptRoutes=false.
 	snap, err := store.Snapshot(ctx)
 	if err != nil {

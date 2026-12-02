@@ -78,42 +78,43 @@ func Handler(config Config, nodeExporter string, engine Engine, log *slog.Logger
 	addons := addonProxy(engine, log)
 	mux.Handle("GET /addons/{slug}/metrics", addons)
 	mux.Handle("GET /addons/{slug}/metrics/{name}", addons)
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		body := index
-		// The add-ons that run now; without the engine, the index lists the rest.
-		if found, err := engine.Metrics(r.Context()); err == nil {
-			for _, m := range found {
-				what := "metric " + m.Name
-				if m.Name == defaultMetric {
-					what = "the default metric"
-				}
-				body += addonPath(m) + "  " + what + " of add-on " + m.Addon + "\n"
-			}
-		} else {
-			log.Warn("andaru-metrics: engine lookup failed", "error", err)
-		}
+	index += "/addons/SLUG/metrics[/NAME]  a running add-on's metrics, its default one without NAME\n"
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_, _ = w.Write([]byte(body))
+		_, _ = w.Write([]byte(index))
 	})
 	return authenticate(config.Auth, mux)
 }
 
+// nodeProxy proxies to node_exporter at address, keeping the request's query (collect[] filters).
 func nodeProxy(address string, log *slog.Logger) http.Handler {
+	transport := proxyTransport()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		target := &url.URL{Scheme: "http", Host: address, Path: "/metrics", RawQuery: r.URL.RawQuery}
+		proxy(target, transport, "node_exporter", log).ServeHTTP(w, r)
+	})
+}
+
+func proxyTransport() *http.Transport {
+	return &http.Transport{
+		DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+		ResponseHeaderTimeout: 30 * time.Second,
+	}
+}
+
+// proxy streams target's answer, without the scraper's credential; 502 when who does not answer.
+func proxy(target *url.URL, transport http.RoundTripper, who string, log *slog.Logger) http.Handler {
 	return &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
-			r.Out.URL = &url.URL{Scheme: "http", Host: address, Path: "/metrics", RawQuery: r.In.URL.RawQuery}
-			r.Out.Host = ""
+			r.Out.URL, r.Out.Host = target, ""
 			r.Out.Header.Del("Authorization")
 			r.Out.Header.Del("Cookie")
 		},
-		Transport: &http.Transport{
-			DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
-			ResponseHeaderTimeout: 30 * time.Second,
-		},
+		Transport:     transport,
 		FlushInterval: -1,
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
-			log.Warn("andaru-metrics: node_exporter did not answer", "error", err)
-			http.Error(w, "node_exporter did not answer", http.StatusBadGateway)
+			log.Warn("andaru-metrics: "+who+" did not answer", "url", target.Redacted(), "error", err)
+			http.Error(w, who+" did not answer", http.StatusBadGateway)
 		},
 	}
 }

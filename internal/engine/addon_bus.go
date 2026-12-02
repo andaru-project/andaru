@@ -441,14 +441,14 @@ func hasStaleAddonBusTokens(root string) bool {
 // lists add-ons that are not installed too.
 func liveAddons(ctx context.Context, stateDir string, catalog catalogAt) func(slug string) (*addon.Manifest, error) {
 	return func(slug string) (*addon.Manifest, error) {
-		manifests, _, err := liveManifests(ctx, stateDir, catalog)
-		return manifests[slug], err
+		m, _, err := liveManifest(ctx, stateDir, catalog, slug)
+		return m, err
 	}
 }
 
-// liveManifests are the manifests of the add-ons the live generation runs, by slug, as its saved version pinned them,
-// and that version. A version the store no longer reads runs none.
-func liveManifests(ctx context.Context, stateDir string, catalog catalogAt) (map[string]*addon.Manifest, config.Version, error) {
+// liveManifest is the manifest of add-on slug as the live generation's saved version pinned it, and that version; nil
+// when the generation does not run it.
+func liveManifest(ctx context.Context, stateDir string, catalog catalogAt, slug string) (*addon.Manifest, config.Version, error) {
 	dir := generation.Dir(stateDir)
 	p, err := generation.ReadPointers(dir)
 	if err != nil || p.Live == nil {
@@ -458,21 +458,19 @@ func liveManifests(ctx context.Context, stateDir string, catalog catalogAt) (map
 	if err != nil || g.SavedVersion == "" {
 		return nil, "", err
 	}
+	if !slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { s, ok := generation.AddonUnit(f.Path); return ok && s == slug }) {
+		return nil, "", nil
+	}
 	version := config.Version(g.SavedVersion)
 	c, err := catalog(ctx, version)
 	if fault := (*config.Fault)(nil); errors.As(err, &fault) && (fault.Code == "NOT_FOUND" || fault.Code == "INVALID_REQUEST") {
-		return nil, version, nil
+		return nil, "", nil
 	}
 	if err != nil {
-		return nil, version, err
+		return nil, "", err
 	}
-	out := map[string]*addon.Manifest{}
-	for _, f := range g.Files {
-		if slug, ok := generation.AddonUnit(f.Path); ok {
-			if m, found := c.BySlug(slug); found && !c.PinUnavailable(m.ID) {
-				out[slug] = m
-			}
-		}
+	if m, ok := c.BySlug(slug); ok && !c.PinUnavailable(m.ID) {
+		return m, version, nil
 	}
-	return out, version, nil
+	return nil, "", nil
 }

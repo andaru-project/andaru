@@ -188,10 +188,8 @@ func TestParseManifestRejections(t *testing.T) {
 			wantErr: "/runtime/imageTag",
 		},
 		{
-			name: "image tag longer than 128 characters rejected",
-			mutate: func(s string) string {
-				return strings.Replace(s, `"v1.82.0"`, `"v1.82.0-`+strings.Repeat("x", 121)+`"`, 1)
-			},
+			name:    "image tag longer than 128 characters rejected",
+			mutate:  func(s string) string { return strings.Replace(s, `"v1.82.0"`, `"v1.82.0-`+strings.Repeat("x", 121)+`"`, 1) },
 			wantErr: "/runtime/imageTag",
 		},
 		{
@@ -337,17 +335,13 @@ func TestParseManifestRejections(t *testing.T) {
 			wantErr: "/systemAccess/reasons",
 		},
 		{
-			name: "a systemAccess reason is not blank",
-			mutate: func(s string) string {
-				return strings.Replace(s, `"Creates the tailscale0 interface."]`, `"Creates the tailscale0 interface.", " "]`, 1)
-			},
+			name:    "a systemAccess reason is not blank",
+			mutate:  func(s string) string { return strings.Replace(s, `"Creates the tailscale0 interface."]`, `"Creates the tailscale0 interface.", " "]`, 1) },
 			wantErr: "text must not be empty",
 		},
 		{
-			name: "systemAccess takes at most 8 reasons",
-			mutate: func(s string) string {
-				return strings.Replace(s, `["Creates the tailscale0 interface."]`, `["1", "2", "3", "4", "5", "6", "7", "8", "9"]`, 1)
-			},
+			name:    "systemAccess takes at most 8 reasons",
+			mutate:  func(s string) string { return strings.Replace(s, `["Creates the tailscale0 interface."]`, `["1", "2", "3", "4", "5", "6", "7", "8", "9"]`, 1) },
 			wantErr: "/systemAccess/reasons: systemAccess needs 1 to 8 reasons",
 		},
 		{
@@ -358,31 +352,23 @@ func TestParseManifestRejections(t *testing.T) {
 			wantErr: "/systemAccess/reasons/1",
 		},
 		{
-			name: "a systemAccess reason has no control characters",
-			mutate: func(s string) string {
-				return strings.Replace(s, `"Creates the tailscale0 interface."]`, `"Creates the\ttailscale0 interface."]`, 1)
-			},
+			name:    "a systemAccess reason has no control characters",
+			mutate:  func(s string) string { return strings.Replace(s, `"Creates the tailscale0 interface."]`, `"Creates the\ttailscale0 interface."]`, 1) },
 			wantErr: "/systemAccess/reasons/0",
 		},
 		{
-			name: "a systemAccess reason ends in no control character either",
-			mutate: func(s string) string {
-				return strings.Replace(s, `"Creates the tailscale0 interface."]`, `"Creates the tailscale0 interface.\n"]`, 1)
-			},
+			name:    "a systemAccess reason ends in no control character either",
+			mutate:  func(s string) string { return strings.Replace(s, `"Creates the tailscale0 interface."]`, `"Creates the tailscale0 interface.\n"]`, 1) },
 			wantErr: "/systemAccess/reasons/0",
 		},
 		{
-			name: "systemAccess reasons name different translations",
-			mutate: func(s string) string {
-				return strings.Replace(s, `["Creates the tailscale0 interface."]`, `[{"i18n": "r"}, {"i18n": "r"}]`, 1)
-			},
+			name:    "systemAccess reasons name different translations",
+			mutate:  func(s string) string { return strings.Replace(s, `["Creates the tailscale0 interface."]`, `[{"i18n": "r"}, {"i18n": "r"}]`, 1) },
 			wantErr: "/systemAccess/reasons/1: duplicate",
 		},
 		{
-			name: "systemAccess reasons differ",
-			mutate: func(s string) string {
-				return strings.Replace(s, `"Creates the tailscale0 interface."]`, `"Creates the tailscale0 interface.", "Creates the tailscale0 interface."]`, 1)
-			},
+			name:    "systemAccess reasons differ",
+			mutate:  func(s string) string { return strings.Replace(s, `"Creates the tailscale0 interface."]`, `"Creates the tailscale0 interface.", "Creates the tailscale0 interface."]`, 1) },
 			wantErr: "/systemAccess/reasons/1: duplicate",
 		},
 		{
@@ -401,10 +387,8 @@ func TestParseManifestRejections(t *testing.T) {
 			wantErr: "/runtime/hostAccess/0/port",
 		},
 		{
-			name: "hostAccess refuses duplicates",
-			mutate: func(s string) string {
-				return withHostAccess(s, `{ "protocol": "tcp", "port": 8443 }, { "protocol": "tcp", "port": 8443 }`)
-			},
+			name:    "hostAccess refuses duplicates",
+			mutate:  func(s string) string { return withHostAccess(s, `{ "protocol": "tcp", "port": 8443 }, { "protocol": "tcp", "port": 8443 }`) },
 			wantErr: "/runtime/hostAccess/1: duplicate",
 		},
 		{
