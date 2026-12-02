@@ -33,8 +33,8 @@ func TestSyncArgumentLists(t *testing.T) {
 	if got := syncGit(true, "push", "--porcelain"); !slices.Equal(got, want) {
 		t.Errorf("local git = %q", got)
 	}
-	if got := sshCommand("/c/sync/ssh-1/deploy", "/c/sync/ssh-1/known_hosts"); got != "ssh -F /dev/null -i /c/sync/ssh-1/deploy "+
-		"-o IdentitiesOnly=yes -o UserKnownHostsFile=/c/sync/ssh-1/known_hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes" {
+	if got := sshCommand("/c/sync/ssh-1/deploy", "/c/sync/ssh-1/known_hosts"); got != "ssh -F /dev/null -i '/c/sync/ssh-1/deploy' "+
+		`-o IdentitiesOnly=yes -o 'UserKnownHostsFile="/c/sync/ssh-1/known_hosts"' -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes` {
 		t.Errorf("GIT_SSH_COMMAND = %q", got)
 	}
 	if got := keyscanArgs("git.example", "2222"); !slices.Equal(got, []string{"-T", "10", "-t", "ed25519", "-p", "2222", "--", "git.example"}) {
@@ -500,5 +500,27 @@ func TestSyncProbeOfASilentRemote(t *testing.T) {
 	p := b.probe(gone, "")
 	if p.Error == nil || p.Error.Key != syncNoHostKey || p.Error.Params["address"] != gone.addr || p.HostKey != "" || p.Empty != nil {
 		t.Fatalf("probe = %+v", p)
+	}
+}
+
+// Paths with spaces, quotes and backslashes reach ssh and upload-pack whole.
+func TestSyncOddPaths(t *testing.T) {
+	b := newSyncBench(t)
+	remote := newSSHRemote(t)
+	odd := ` 'o"\ `
+	b.cache = filepath.Join(b.dir, "cache"+odd)
+	b.local = filepath.Join(t.TempDir(), "repo"+odd)
+	if err := os.Mkdir(b.cache, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	testGit(t, filepath.Dir(b.local), "init", "-q", "-b", "main", b.local)
+	commit := b.commit("one")
+	b.start()
+	if p := b.probe(remote, remote.hostKey); p.Error != nil || p.Empty == nil || !*p.Empty {
+		t.Fatalf("probe = %+v", p)
+	}
+	b.push(remote, "a", commit)
+	if r := b.result(); r.State != gitsync.StatePushed {
+		t.Fatalf("result = %+v", r)
 	}
 }

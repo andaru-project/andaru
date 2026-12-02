@@ -277,7 +277,7 @@ func (s *Service) fetchLocal(ctx context.Context, clone, commit string) error {
 		// The local repository is the engine's: upload-pack runs in it with only what --upload-pack passes, so its
 		// ownership is accepted there.
 		_, err = s.git(ctx, nil, syncGit(true, "-C", clone, "fetch", "-q", "--no-tags",
-			"--upload-pack=git -c safe.directory="+filepath.Join(local, ".git")+" upload-pack", local, "+"+syncBranch+":"+syncBranch))
+			"--upload-pack=git -c "+shellQuote("safe.directory="+filepath.Join(local, ".git"))+" upload-pack", local, "+"+syncBranch+":"+syncBranch))
 	}
 	if err == nil {
 		_, err = s.git(ctx, nil, syncGit(false, "-C", clone, "cat-file", "-e", commit+"^{commit}"))
@@ -380,10 +380,21 @@ func syncGit(local bool, args ...string) []string {
 		"-c", "protocol.file.allow=" + file, "-c", "submodule.recurse=false"}, args...)
 }
 
-// sshCommand is GIT_SSH_COMMAND. The paths are in the cache directory, which systemd names with no shell character.
+// sshCommand is GIT_SSH_COMMAND, which git runs through sh.
+//
+// shortcut: ssh expands % and ${...} in -i's path, so a cache directory holding them fails every remote run; pass
+// IdentityFile through -o, quoted as UserKnownHostsFile is, if one ever does.
 func sshCommand(key, knownHosts string) string {
-	return "ssh -F /dev/null -i " + key + " -o IdentitiesOnly=yes -o UserKnownHostsFile=" + knownHosts +
-		" -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes"
+	return "ssh -F /dev/null -i " + shellQuote(key) + " -o IdentitiesOnly=yes -o " +
+		shellQuote("UserKnownHostsFile="+sshQuote(knownHosts)) + " -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes"
+}
+
+// shellQuote is s as one word for sh.
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+// sshQuote is a path as one value of an ssh option: in double quotes, with its quotes, backslashes and % escaped.
+func sshQuote(path string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%").Replace(path) + `"`
 }
 
 func keyscanArgs(host, port string) []string {
