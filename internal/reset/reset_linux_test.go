@@ -405,6 +405,10 @@ func TestResetEmptiesSyncTree(t *testing.T) {
 			t.Errorf("%s after the reset: %v %v", dir, left, err)
 		}
 	}
+	// Outbound reads the local repository and writes the inbox: it stops before the wipe and starts after it.
+	if !b.ran("systemctl stop andaru-outbound.service") || !b.ran("systemctl start andaru-outbound.service") {
+		t.Errorf("andaru-outbound was not stopped and started again: %v", b.commands)
+	}
 }
 
 func TestConsoleRequired(t *testing.T) {
