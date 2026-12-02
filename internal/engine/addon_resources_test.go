@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/metrics"
@@ -32,7 +31,8 @@ func writeCgroup(t *testing.T, dir string, files map[string]string) {
 // omit their series only, as does systemctl failing.
 func TestAddonResources(t *testing.T) {
 	stateDir, cgroups := t.TempDir(), t.TempDir()
-	units := map[string][]byte{"/run/systemd/system/andaru-addon-busy@addresses.socket": nil, "/run/systemd/system/andaru-addon-stopped@addresses.socket": nil}
+	// busy's service file beside its Quadlet still makes one add-on.
+	units := map[string][]byte{"/run/systemd/system/andaru-addon-busy@addresses.socket": nil, "/run/systemd/system/andaru-addon-stopped@addresses.socket": nil, "/run/systemd/system/andaru-addon-busy.service": nil}
 	for _, slug := range []string{"busy", "lean", "stopped"} {
 		units["/run/containers/systemd/andaru-addon-"+slug+".container"] = nil
 	}
@@ -238,13 +238,14 @@ func TestAddonResourcesShowDeadline(t *testing.T) {
 	writeCgroup(t, filepath.Join(cgroups, "andaru-addon-busy.service"), map[string]string{"pids.current": "1\n"})
 	var deadline bool
 	h := addonResources(stateDir, cgroups, func(ctx context.Context, _ []string) ([]byte, error) {
-		var at time.Time
-		at, deadline = ctx.Deadline()
-		deadline = deadline && time.Until(at) < metrics.EngineWait
+		_, deadline = ctx.Deadline()
 		return nil, context.DeadlineExceeded
 	})
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/addon-resources", nil))
+	if addonShowTimeout > metrics.EngineWait/2 {
+		t.Errorf("systemctl show may take %s of the listener's %s", addonShowTimeout, metrics.EngineWait)
+	}
 	if !deadline || !strings.Contains(w.Body.String(), `andaru_addon_tasks{addon="busy"} 1`) {
 		t.Errorf("deadline %t, served %q", deadline, w.Body)
 	}
