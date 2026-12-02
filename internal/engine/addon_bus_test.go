@@ -462,7 +462,11 @@ func TestLiveAddons(t *testing.T) {
 			t.Fatalf("%s: %v, %v", v, m, err)
 		}
 	}
-	seedLiveGeneration(t, stateDir, 5, "broken", "sample")
+	seedLiveGeneration(t, stateDir, 5, "7") // uninstalled, and the removal applied: the catalog still lists it
+	if m, err := lookup("sample"); m != nil || err != nil {
+		t.Fatalf("not running: %v, %v", m, err)
+	}
+	seedLiveGeneration(t, stateDir, 6, "broken", "sample")
 	if m, err := lookup("sample"); m != nil || err == nil {
 		t.Fatalf("broken: %v, %v", m, err)
 	}

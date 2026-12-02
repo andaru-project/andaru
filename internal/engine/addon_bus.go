@@ -436,8 +436,9 @@ func hasStaleAddonBusTokens(root string) bool {
 }
 
 // liveAddons is the manifest of an add-on as the live generation runs it, the one its saved version pinned, for the
-// notifications layer to read the messages its notifications name. None runs without a live generation, or with one
-// whose version is gone or not a version, as AddonPinsAt skips one.
+// notifications layer to read the messages its notifications name. None runs without a live generation, with one
+// whose version is gone or not a version, as AddonPinsAt skips one, or with one that has no unit for it: a catalog
+// lists add-ons that are not installed too.
 func liveAddons(ctx context.Context, stateDir string, catalog catalogAt) func(slug string) (*addon.Manifest, error) {
 	return func(slug string) (*addon.Manifest, error) {
 		dir := generation.Dir(stateDir)
@@ -448,6 +449,9 @@ func liveAddons(ctx context.Context, stateDir string, catalog catalogAt) func(sl
 		g, err := generation.Read(dir, *p.Live)
 		if err != nil || g.SavedVersion == "" {
 			return nil, err
+		}
+		if !slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { s, ok := generation.AddonUnit(f.Path); return ok && s == slug }) {
+			return nil, nil
 		}
 		c, err := catalog(ctx, config.Version(g.SavedVersion))
 		if fault := (*config.Fault)(nil); errors.As(err, &fault) && (fault.Code == "NOT_FOUND" || fault.Code == "INVALID_REQUEST") {
