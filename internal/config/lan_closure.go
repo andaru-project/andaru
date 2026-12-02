@@ -200,6 +200,7 @@ func KeptDeclaration(body []byte) (RestoreDocuments, error) {
 		// secrets it lacks, are set up again after the recovery.
 		delete(d, "notifications")
 		delete(d, "metrics") // nor the listener's credentials or certificate: it is set up again too
+		delete(d, "ddns")    // nor the DDNS credentials: reaching the box does not need it
 		// Nor does it hold private keys: the web interface serves its bootstrap certificate, and add-ons lose the
 		// certificates they named, until the certificates are set up again.
 		delete(d, "pki")
