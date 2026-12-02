@@ -21,12 +21,12 @@ import (
 // channelReader reads the saved notification channels, which name their secrets: the store's NotificationChannels.
 type channelReader func(context.Context) ([]config.NotificationChannel, error)
 
-// secretsFile keeps delivery.SecretsFile current: each saved channel's destination and the values of the secrets it
-// references, which andaru-outbound reads when it sends a job. Its directory is setgid andaru-outbound, so the file,
-// 0640, is that group's to read and no one else's.
+// secretsFile keeps delivery.SecretsFile current: each saved notification channel's and dynamic DNS entry's
+// destination and the values of the secrets it references, which andaru-outbound reads when it sends a job. Its
+// directory is setgid andaru-outbound, so the file, 0640, is that group's to read and no one else's.
 type secretsFile struct {
 	path string
-	read func(context.Context) ([]config.NotificationChannel, map[string]string, error) // the store's NotificationSecrets
+	read func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]string, error) // the store's OutboundSecrets
 	mu   sync.Mutex
 }
 
@@ -55,20 +55,27 @@ func (f *secretsFile) rewrite(ctx context.Context) error {
 }
 
 func (f *secretsFile) replace(ctx context.Context) error {
-	channels, values, err := f.read(ctx)
+	channels, entries, values, err := f.read(ctx)
 	if err != nil {
 		return fmt.Errorf("read the notification secrets: %w", err)
 	}
 	file := delivery.Secrets{}
+	save := func(id, destination string, names map[string]string) {
+		saved := delivery.SavedSecrets{Destination: destination, Values: map[string]string{}}
+		for _, name := range names {
+			saved.Values[name] = values[name]
+		}
+		file[id] = saved
+	}
 	for _, c := range channels {
-		if c.Unresolved {
-			continue
+		if !c.Unresolved {
+			save(c.ID, channelJob(c).Destination(), c.Secrets)
 		}
-		entry := delivery.ChannelSecrets{Destination: channelJob(c).Destination(), Values: map[string]string{}}
-		for _, name := range c.Secrets {
-			entry.Values[name] = values[name]
+	}
+	for _, e := range entries {
+		if len(e.Unresolved) == 0 {
+			save(e.ID, entryJob(e).Destination(), e.Secrets)
 		}
-		file[c.ID] = entry
 	}
 	raw, err := json.Marshal(file)
 	if err != nil {

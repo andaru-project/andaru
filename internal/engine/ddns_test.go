@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -16,6 +18,7 @@ import (
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/ddns"
+	"github.com/andaru-project/andaru/internal/delivery"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/msg"
@@ -120,7 +123,7 @@ func TestDDNSSendsAChangeAndNothingAfterARestart(t *testing.T) {
 	c.schedule(context.Background())
 	jobs := b.take()
 	if len(jobs) != 1 || jobs[0].IPv4 == nil || jobs[0].IPv4.Address != "8.8.8.8" || !jobs[0].IPv4.Due || jobs[0].IPv4.Local != "8.8.8.8" ||
-		jobs[0].IPv6 != nil || jobs[0].Secrets["apiToken"] != "tok" || jobs[0].Expires != b.now.Add(ddnsJobFor) {
+		jobs[0].IPv6 != nil || jobs[0].SecretNames["apiToken"] != "tok" || jobs[0].Secrets != nil || jobs[0].Expires != b.now.Add(ddnsJobFor) {
 		t.Fatalf("jobs %+v", jobs)
 	}
 	// Waiting for the answer, nothing more is sent.
@@ -773,5 +776,30 @@ func TestDDNSStateReadsLegacyText(t *testing.T) {
 	}
 	if f := st.Entries[0].IPv4; f.Waiting.Error() != "w" || f.Error.Error() != "status 500" || f.Message.Error() != "m" {
 		t.Fatalf("status %+v", f)
+	}
+}
+
+// A job names the entry's secrets, and the secrets file holds their values, for the job's destination, before it is
+// published.
+func TestDDNSJobsNameTheirSecrets(t *testing.T) {
+	b := newDDNSBench(t)
+	c := b.coordinator()
+	c.secrets = &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]string, error) {
+		return nil, b.entries, map[string]string{"tok": "T0K3N"}, nil
+	}}
+	publish := c.publish
+	c.publish = func(topic string, payload []byte, durable bool) error {
+		var e struct{ Data ddns.Job }
+		var saved delivery.Secrets
+		raw, err := os.ReadFile(c.secrets.path)
+		if err != nil || json.Unmarshal(raw, &saved) != nil || json.Unmarshal(payload, &e) != nil || bytes.Contains(payload, []byte("T0K3N")) ||
+			!reflect.DeepEqual(saved["ddn_a"], delivery.SavedSecrets{Destination: e.Data.Destination(), Values: map[string]string{"tok": "T0K3N"}}) {
+			t.Errorf("job %s, secrets file %s %v", payload, raw, err)
+		}
+		return publish(topic, payload, durable)
+	}
+	c.schedule(context.Background())
+	if jobs := b.take(); len(jobs) != 1 {
+		t.Fatalf("jobs %+v", jobs)
 	}
 }

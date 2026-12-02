@@ -161,16 +161,17 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		return runner.Realize(ctx, "cert-sync", 0, file)
 	})
 	certs.events = events
-	secrets := &secretsFile{path: delivery.SecretsFile, read: store.NotificationSecrets}
+	secrets := &secretsFile{path: delivery.SecretsFile, read: store.OutboundSecrets}
+	dynamicDNS.secrets = secrets
 	writeSecrets := func() {
 		if err := secrets.rewrite(ctx); err != nil {
-			slog.Error("notification deliveries wait for their secrets", "error", err)
+			slog.Error("notification deliveries and dynamic DNS updates wait for their secrets", "error", err)
 		}
 	}
 	writeSecrets()
 	store.OnSave(func(v config.Version) {
 		head(v)
-		go writeSecrets() // a secret a channel no longer references leaves the file
+		go writeSecrets() // a secret no channel or entry references any more leaves the file
 		sources.nudge()
 		feeds.nudge()
 		dynamicDNS.nudge()

@@ -298,15 +298,16 @@ func checkDDNSSecrets(d *declaration, secrets secretDocument, written map[object
 	return out
 }
 
-// DDNSEntry is one saved entry, its credentials resolved, for the engine's updates. Its secrets must never be logged
-// or sent anywhere but andaru-outbound.
+// DDNSEntry is one saved entry, for the engine's updates. It names its secrets, never their values: andaru-outbound
+// reads the values from OutboundSecrets when it sends.
 type DDNSEntry struct {
 	ID, Name, Provider, Hostname string
 	Enabled                      bool
 	IPv4, IPv6                   DDNSFamily
 	Settings                     json.RawMessage
-	Secrets                      map[string]string
-	ForceAfterDays               int
+	// Secrets names the secret of each credential, by the name the provider (or a Custom template) knows it by.
+	Secrets        map[string]string
+	ForceAfterDays int
 	// Hash changes whenever the entry or a secret's value does.
 	Hash string
 	// Unresolved are the paths of secrets a restore left unresolved.
@@ -367,7 +368,7 @@ func ddnsEntriesOf(state *savedState) []DDNSEntry {
 				continue
 			}
 			v := core[s.ref.Secret]
-			r.Secrets[strings.TrimPrefix(s.path, "/secrets/")] = v.Value
+			r.Secrets[strings.TrimPrefix(s.path, "/secrets/")] = s.ref.Secret
 			fmt.Fprintf(h, "\x00%s\x00%s", s.ref.Secret, v.Version) // the version, never the value, names a change
 		}
 		r.Hash = hex.EncodeToString(h.Sum(nil)[:8])
