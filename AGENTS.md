@@ -36,4 +36,5 @@ Every text a person reads is translatable ([design](docs/superpowers/specs/2026-
   shown to be free of secrets is left out rather than passed on. Behind them, the notifications layer runs every raise
   through `Scrub` in `internal/notify` before it records it or hands it to a channel: each secret-store value, and the
   forms text carries it in, becomes `[secrets.<name>]`. It is the backstop, not a sender's licence to pass errors on
-  unredacted.
+  unredacted: it does not look for values under 6 bytes, may leave two bytes at each end of a base64 encoding that
+  holds one, and finds a value cut short only before a cut's ellipsis.

@@ -3,11 +3,16 @@ package notify
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/addon"
+	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/msg"
 )
 
@@ -22,6 +27,12 @@ var testSecrets = map[string]string{
 	"overlapB":  "efghijkl",
 	"tlsKey":    "-----BEGIN KEY-----\nMIIBVQIBADANBgkqhkiG9w0BAQEFAASC\n-----END KEY-----",
 	"sameValue": "hunter2!x", // the same value under another name: shown under the first name
+	"html":      `p"ss<w0rd&x/y`,
+	"userURL":   "https://bob:pw-secret@hooks.example/T0KEN-abcdef",
+	"lanURL":    "http://webhook:9000/hook-path",
+	"idnURL":    "https://bücher.example/hook",
+	"tabbed":    "abc\tdefgh",
+	"crlfKey":   "-----BEGIN KEY-----\r\nZZBVQIBADANBgkqhkiG9w0BAQEFAAZZ\r\n-----END KEY-----",
 }
 
 func TestScrubText(t *testing.T) {
@@ -41,6 +52,17 @@ func TestScrubText(t *testing.T) {
 		{"ends in https", "ends in https"}, // a start shorter than minSecret
 		{"bad line MIIBVQIBADANBgkqhkiG9w0BAQEFAASC in key", "bad line [secrets.tlsKey] in key"},
 		{"dial tcp: lookup hooks.example: no such host", "dial tcp: lookup [secrets.hookURL]: no such host"},
+		{fmt.Sprintf("bad password %q", `p"ss<w0rd&x/y`), "bad password \"[secrets.html]\""},
+		{`{"p":"p\"ss<w0rd&x\/y"}`, `{"p":"[secrets.html]"}`}, // JSON without HTML escaping, slashes escaped
+		{`{"p":"p\"ss\u003cw0rd\u0026x/y"}`, `{"p":"[secrets.html]"}`},
+		{"Post https://bob:***@hooks.example/T0KEN-abcdef: EOF", "Post [secrets.userURL]: EOF"},
+		{"GET /T0KEN-abcdef failed", "GET [secrets.userURL] failed"},
+		{"the webhook answered 503", "the webhook answered 503"}, // a lone host name is not looked for alone
+		{"lookup xn--bcher-kva.example: no such host", "lookup [secrets.idnURL]: no such host"},
+		{"token=s3cr3t-T0k… (HTTP 400)", "token=[secrets.apiToken]… (HTTP 400)"},
+		{`said "s3cr3t-T0k..."`, `said "[secrets.apiToken]..."`},
+		{"key abc defgh", "key [secrets.tabbed]"}, // as Clip leaves a tab
+		{"line ZZBVQIBADANBgkqhkiG9w0BAQEFAAZZ", "line [secrets.crlfKey]"},
 		{"", ""},
 	} {
 		if got := scrubText(c.in, forms); got != c.want {
@@ -69,6 +91,7 @@ func TestScrubRaise(t *testing.T) {
 		Detail: msg.New("outbound.channel.detail").With(map[string]any{"count": 3, "detail": map[string]any{
 			"key": "aliases.fetchFailed", "message": "s3cr3t-T0ken+/=", "params": map[string]any{"detail": "s3cr3t-T0ken+/="}}}),
 		Lines: []*msg.Error{
+			msg.New(msg.Detail).With(map[string]any{"detail": "-", "list": []any{"hunter2!x", 3}}),
 			msg.New(msg.Detail).With(map[string]any{"detail": "hunter2!x", "texts": map[string]any{"en": "{name}"}, "args": map[string]any{"name": "hunter2!x"}}),
 			msg.New(msg.Detail).With(map[string]any{"detail": msg.New(msg.Detail).With(map[string]any{"detail": "x hunter2!x"})}),
 			msg.New("notify.missed.subject"),
@@ -78,7 +101,10 @@ func TestScrubRaise(t *testing.T) {
 	if s := string(b); strings.Contains(s, "hunter2") || strings.Contains(s, "s3cr3t") || !strings.Contains(s, "[secrets.password]") {
 		t.Fatalf("scrubbed %s", s)
 	}
-	if r.Lines[2].Params != nil {
+	if r.Detail.Params["detail"].(map[string]any)["key"] != "aliases.fetchFailed" {
+		t.Errorf("a nested message's key changed: %v", r.Detail.Params)
+	}
+	if r.Lines[3].Params != nil {
 		t.Errorf("a message without params got %v", r.Lines[2].Params)
 	}
 	Scrub(&Raise{}, testSecrets) // nothing to scrub
@@ -128,5 +154,37 @@ func TestNoSecretReachesANotification(t *testing.T) {
 	list, _ := json.Marshal(b.active())
 	if s := string(list); len(b.active()) != len(paths) || strings.Contains(s, "T0KEN") || strings.Contains(s, "T0ken") || strings.Contains(s, "hunter2") || strings.Contains(s, "MIIB") {
 		t.Errorf("active %s", s)
+	}
+}
+
+// Clip marks a cut, so Scrub can find a secret the cut ended.
+func TestDetailMarksACut(t *testing.T) {
+	if d := Detail(strings.Repeat("a", detailMax+10)); len(d) > detailMax || !strings.HasSuffix(d, "…") {
+		t.Fatalf("detail of %d bytes ends %q", len(d), d[len(d)-5:])
+	}
+}
+
+// A secret store that cannot be read holds its event back, then gives it up rather than pass on what may hold one.
+func TestUnreadSecretsSkipTheEvent(t *testing.T) {
+	defer func(n int) { addonTries = n }(addonTries)
+	addonTries = 2
+	b := newBench(t)
+	layer, err := Open(filepath.Join(b.dir, "other.db"), b.events, slog.New(slog.DiscardHandler), nil, nil,
+		func() (map[string]string, error) { return nil, errors.New("store locked") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer layer.Close()
+	payload, _ := json.Marshal(map[string]any{"id": "e1", "type": RaisedType, "source": "disk", "time": "2026-12-01T00:00:00Z",
+		"data": Raise{Key: "k", Severity: Warning, Subject: plain("hunter2!x")}})
+	m := bus.Message{Seq: 99, Topic: "notification/disk", Payload: payload}
+	if err := layer.handle(m); err == nil {
+		t.Fatal("first try: want an error to try again")
+	}
+	if err := layer.handle(m); err != nil {
+		t.Fatalf("last try: %v", err)
+	}
+	if list, err := layer.Active(); err != nil || len(list) != 0 {
+		t.Fatalf("active %v %v", list, err)
 	}
 }

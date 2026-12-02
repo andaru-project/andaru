@@ -106,12 +106,12 @@ type Layer struct {
 	deliver Deliver
 	addons  Addons
 	secrets Secrets
-	// tried counts the tries of the event at seq whose add-on catalogs could not be read (addonTries).
+	// tried counts the tries of the event at seq whose add-on catalogs or secrets could not be read (addonTries).
 	seq   int64
 	tried int
 }
 
-// addonTries bounds the tries of an event whose add-on catalogs cannot be read, about 50 seconds of the bus's pauses:
+// addonTries bounds the tries of an event whose add-on catalogs or secrets cannot be read, about 50 seconds of the bus's pauses:
 // the bus hands events on in order, so retrying it for ever would hold up every notification after it.
 var addonTries = 10
 
@@ -304,10 +304,7 @@ func (l *Layer) apply(tx *sql.Tx, m bus.Message, e *bus.Event) (change, send boo
 		if err = json.Unmarshal(m.Payload, &data); err == nil {
 			var retry error
 			if err, retry = addonTexts(data.Data, slug, l.addons, r); retry != nil {
-				if l.seq != m.Seq {
-					l.seq, l.tried = m.Seq, 0
-				}
-				if l.tried++; l.tried < addonTries {
+				if l.again(m.Seq) {
 					return false, false, retry
 				}
 				err = fmt.Errorf("add-on catalogs unread after %d tries: %w", l.tried, retry)
@@ -325,8 +322,12 @@ func (l *Layer) apply(tx *sql.Tx, m bus.Message, e *bus.Event) (change, send boo
 	if raised && l.secrets != nil {
 		// Before anything is recorded or sent: an event seen before is sent again, as it reads now.
 		values, err := l.secrets()
-		if err != nil {
+		if err != nil && l.again(m.Seq) {
 			return false, false, fmt.Errorf("read the secrets to keep out of a notification: %w", err)
+		} else if err != nil {
+			// Skipped, not passed on: its texts may hold a secret.
+			l.log.Error("notification skipped: secrets unread", "topic", m.Topic, "seq", m.Seq, "tries", l.tried, "error", err)
+			return false, false, nil
 		}
 		Scrub(r, values)
 	}
@@ -355,6 +356,15 @@ func (l *Layer) apply(tx *sql.Tx, m bus.Message, e *bus.Event) (change, send boo
 	}
 	change, err = raise(tx, e.Source, *r, at)
 	return change, change, err
+}
+
+// again counts a try of the event at seq that could not read what it needs, and says whether to try it again.
+func (l *Layer) again(seq int64) bool {
+	if l.seq != seq {
+		l.seq, l.tried = seq, 0
+	}
+	l.tried++
+	return l.tried < addonTries
 }
 
 // text is valid UTF-8 of at most max bytes with no control character but the line breaks lines allows, and no
@@ -387,7 +397,7 @@ func clean(s string, max int, lines bool) string {
 		return c
 	}, strings.ToValidUTF8(s, "\uFFFD"))
 	if len(s) > max {
-		s = strings.ToValidUTF8(s[:max-len(ellipsis)], "") + ellipsis // drops a character the cut split
+		s = strings.ToValidUTF8(s[:max-len(cuts[0])], "") + cuts[0] // drops a character the cut split
 	}
 	return s
 }

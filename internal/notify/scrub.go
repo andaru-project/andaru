@@ -1,18 +1,22 @@
 package notify
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
+
+	"golang.org/x/net/idna"
 
 	"github.com/andaru-project/andaru/internal/msg"
 )
 
-// ellipsis ends a text a sender cut short: Clip's, and dynamic DNS's.
-const ellipsis = "…"
+// cuts end a text a sender cut short: Clip's and dynamic DNS's ellipsis, and the three dots others write.
+var cuts = []string{"…", "..."}
 
 // minSecret is the shortest text, in bytes, Scrub looks for: a value, a form of it, or what is left of one in a text
 // cut short. A shorter one would match ordinary words and numbers all through a message, and is no secret worth
@@ -28,7 +32,7 @@ type form struct{ text, name string }
 
 // Scrub replaces in r's subject, detail and lines, their params and any message or text within them, each secret in
 // values, as it is and in the forms text takes it in (secretForms), with [secrets.<name>]; so does the start of a form
-// that ends a text cut short, before its ellipsis, as Clip leaves it. Overlapping secrets become one name each, in their order. Every
+// that ends where a text was cut short (cuts). Overlapping secrets become one name each, in their order. Every
 // notification the layer records and hands on to its channels passes here, whatever its source did about its own
 // secrets. A name is no secret: it says which secret was there, not what it holds.
 func Scrub(r *Raise, values map[string]string) {
@@ -43,9 +47,11 @@ func Scrub(r *Raise, values map[string]string) {
 }
 
 // secretForms are values as text may carry them, each at least minSecret long: as they are, each line of one that
-// has several (a PEM key), query-, path- and JSON-escaped, a URL's host, and in base64, whole and at each alignment within a longer
-// encoding (a Basic credential, SMTP's PLAIN), less the edges the bytes around it change; longest first, and once
-// each, under the first name in order.
+// has several (a PEM key), with what Clip makes a space a space, quoted as Go and JSON quote them (HTML-escaped or
+// not, slashes escaped or not), query- and path-escaped, a URL's parts an error may show alone (its host, in Unicode
+// and in punycode, when it has a dot or a port; its path; its password; itself with the password masked, as url and net/http mask it), and in
+// base64, whole and at each alignment within a longer encoding (a Basic credential, SMTP's PLAIN), less the edges
+// the bytes around it change; longest first, and once each, under the first name in order.
 func secretForms(values map[string]string) []form {
 	var forms []form
 	for name, value := range values {
@@ -58,15 +64,34 @@ func secretForms(values map[string]string) []form {
 			if v = strings.TrimSpace(v); len(v) < minSecret {
 				continue
 			}
-			j, _ := json.Marshal(v)
 			add(v)
+			add(strings.Map(func(c rune) rune {
+				if banned(c, true) {
+					return ' '
+				}
+				return c
+			}, v))
+			for _, q := range []string{strconv.Quote(v), strconv.QuoteToASCII(v), jsonQuote(v, true), jsonQuote(v, false)} {
+				add(q[1 : len(q)-1])
+				add(strings.ReplaceAll(q[1:len(q)-1], "/", `\/`))
+			}
 			add(url.QueryEscape(v))
 			add(url.PathEscape(v))
-			add(string(j[1 : len(j)-1]))
-			add(base64.StdEncoding.EncodeToString([]byte(v)))
-			if u, err := url.Parse(v); err == nil && u.Host != "" { // a URL's host alone, as a failed dial names it
-				add(u.Hostname())
+			if u, err := url.Parse(v); err == nil && u.Host != "" {
+				if host := u.Hostname(); strings.ContainsAny(host, ".:") { // a lone name is a word in a message
+					add(host)
+					if a, err := idna.ToASCII(host); err == nil {
+						add(a)
+					}
+				}
+				add(u.EscapedPath())
+				if p, ok := u.User.Password(); ok {
+					add(p)
+					add(u.Redacted())
+					add(strings.Replace(u.Redacted(), ":xxxxx@", ":***@", 1)) // as net/http's errors mask it
+				}
 			}
+			add(base64.StdEncoding.EncodeToString([]byte(v)))
 			for k := range 3 { // v after k bytes of something else
 				enc := base64.StdEncoding.EncodeToString(append(make([]byte, k), v...))
 				start, end := 0, (k+len(v))/3*4 // a last group v does not fill depends on what follows it
@@ -85,11 +110,33 @@ func secretForms(values map[string]string) []form {
 	return slices.CompactFunc(forms, func(a, b form) bool { return a.text == b.text })
 }
 
+// jsonQuote is v as a JSON string, its <, > and & escaped as Go does by default, or written as they are.
+func jsonQuote(v string, html bool) string {
+	var b bytes.Buffer
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(html)
+	_ = e.Encode(v) // a string always encodes
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
 func scrubMessage(m *msg.Error, forms []form) *msg.Error {
 	if m == nil || m.Params == nil {
 		return m
 	}
-	return m.With(scrubValue(m.Params, forms).(map[string]any))
+	return m.With(scrubMap(m.Params, forms))
+}
+
+// scrubMap is params with their texts scrubbed, but a message's key, which names it in the catalog.
+func scrubMap(params map[string]any, forms []form) map[string]any {
+	c := make(map[string]any, len(params))
+	for k, v := range params {
+		if _, isKey := v.(string); k == "key" && isKey {
+			c[k] = v
+			continue
+		}
+		c[k] = scrubValue(v, forms)
+	}
+	return c
 }
 
 // scrubValue is v with its texts scrubbed: a param, or a message, an add-on's texts or arguments within one.
@@ -100,11 +147,7 @@ func scrubValue(v any, forms []form) any {
 	case *msg.Error:
 		return scrubMessage(v, forms)
 	case map[string]any:
-		c := make(map[string]any, len(v))
-		for k, x := range v {
-			c[k] = scrubValue(x, forms)
-		}
-		return c
+		return scrubMap(v, forms)
 	case []any:
 		c := make([]any, len(v))
 		for i, x := range v {
@@ -115,8 +158,8 @@ func scrubValue(v any, forms []form) any {
 	return v
 }
 
-// scrubText replaces each run of s that one of forms covers, or one's start ends before a cut's ellipsis, with its name; a byte two cover is the
-// longer one's.
+// scrubText replaces each run of s that one of forms covers, or one's start ends where s was cut short, with its
+// name; a byte two cover is the longer one's.
 func scrubText(s string, forms []form) string {
 	var hide []string
 	mark := func(from, to int, name string) {
@@ -129,6 +172,17 @@ func scrubText(s string, forms []form) string {
 			}
 		}
 	}
+	var ends []int // where s was cut short: before each mark of a cut
+	for _, c := range cuts {
+		for i := 0; ; {
+			j := strings.Index(s[i:], c)
+			if j < 0 {
+				break
+			}
+			ends = append(ends, i+j)
+			i += j + len(c)
+		}
+	}
 	for _, f := range forms {
 		for i := 0; ; i++ {
 			j := strings.Index(s[i:], f.text)
@@ -138,11 +192,11 @@ func scrubText(s string, forms []form) string {
 			i += j
 			mark(i, i+len(f.text), f.name)
 		}
-		// A form a cut ended: the longest of its starts the text ends with, before the ellipsis that marks the cut.
-		if body, cut := strings.CutSuffix(s, ellipsis); cut {
-			for p := max(0, len(body)-len(f.text)+1); p <= len(body)-minSecret; p++ {
-				if strings.HasPrefix(f.text, body[p:]) {
-					mark(p, len(body), f.name)
+		// A form a cut ended: the longest of its starts s holds before the cut.
+		for _, end := range ends {
+			for p := max(0, end-len(f.text)+1); p <= end-minSecret; p++ {
+				if strings.HasPrefix(f.text, s[p:end]) {
+					mark(p, end, f.name)
 					break
 				}
 			}

@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"strings"
 
+	"golang.org/x/net/idna"
+
 	"github.com/andaru-project/andaru/internal/delivery"
 )
 
@@ -36,9 +38,14 @@ func sendWebhook(ctx context.Context, client *http.Client, job delivery.Job) err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	err = post(client, req, "the webhook", nil)
-	if err != nil && !isPermanent(err) && strings.Contains(err.Error(), u.Hostname()) {
-		// The URL is a secret, its host too: a lookup, a dial or a certificate's error names it.
-		err = errors.New(strings.ReplaceAll(err.Error(), u.Hostname(), "the webhook's host"))
+	// The URL is a secret, its host too: a lookup, a dial or a certificate's error names it, a Unicode one in punycode.
+	// A lone name, with no dot, is a word in the error's own text, and stays.
+	if h := u.Hostname(); err != nil && !isPermanent(err) && strings.ContainsAny(h, ".:") {
+		text := err.Error()
+		if a, e := idna.ToASCII(h); e == nil {
+			text = strings.ReplaceAll(text, a, "the webhook's host")
+		}
+		err = errors.New(strings.ReplaceAll(text, h, "the webhook's host"))
 	}
 	return err
 }

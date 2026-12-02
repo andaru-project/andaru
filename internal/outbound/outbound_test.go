@@ -1059,10 +1059,19 @@ func TestWebhookErrorHidesTheHost(t *testing.T) {
 	client := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
 		return nil, errors.New("dial tcp: lookup " + r.URL.Hostname() + ": no such host")
 	})}
-	err := sendWebhook(context.Background(), client, delivery.Job{Event: []byte(`{}`),
-		Webhook: &delivery.WebhookTarget{URL: "https://hook-secret.example/T0KEN"}})
-	if err == nil || strings.Contains(err.Error(), "hook-secret") || strings.Contains(err.Error(), "T0KEN") || isPermanent(err) {
-		t.Fatalf("error %v", err)
+	for target, hidden := range map[string]string{
+		"https://hook-secret.example/T0KEN": "hook-secret",
+		"https://bücher.example/T0KEN":      "bcher", // dialled, and named, in punycode
+	} {
+		err := sendWebhook(context.Background(), client, delivery.Job{Event: []byte(`{}`), Webhook: &delivery.WebhookTarget{URL: target}})
+		if err == nil || strings.Contains(err.Error(), hidden) || strings.Contains(err.Error(), "T0KEN") || isPermanent(err) {
+			t.Errorf("%s: error %v", target, err)
+		}
+	}
+	// A lone name is a word of the error's own text: it stays whole.
+	err := sendWebhook(context.Background(), client, delivery.Job{Event: []byte(`{}`), Webhook: &delivery.WebhookTarget{URL: "http://webhook:9000/x"}})
+	if err == nil || !strings.Contains(err.Error(), "lookup webhook: no such host") {
+		t.Errorf("lone name: error %v", err)
 	}
 }
 
