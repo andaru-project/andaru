@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -87,6 +88,7 @@ type sshRemote struct {
 	hostKey string // authorized_keys line
 	repo    string // a bare repository
 	deploy  string // the deploy key, OpenSSH private key
+	execs   *atomic.Int32
 }
 
 func (r *sshRemote) url() string { return "ssh://git@" + r.addr + r.repo }
@@ -107,6 +109,7 @@ func newSSHRemote(t *testing.T) *sshRemote {
 		return nil, errors.New("unknown key")
 	}}
 	cfg.AddHostKey(host)
+	execs := new(atomic.Int32)
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -118,16 +121,16 @@ func newSSHRemote(t *testing.T) *sshRemote {
 			if err != nil {
 				return
 			}
-			go serveSSH(conn, cfg)
+			go serveSSH(conn, cfg, execs)
 		}
 	}()
 	r := &sshRemote{addr: l.Addr().String(), hostKey: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(host.PublicKey()))),
-		repo: filepath.Join(t.TempDir(), "remote.git"), deploy: string(pem.EncodeToMemory(block))}
+		repo: filepath.Join(t.TempDir(), "remote.git"), deploy: string(pem.EncodeToMemory(block)), execs: execs}
 	testGit(t, filepath.Dir(r.repo), "init", "-q", "--bare", "-b", "main", r.repo)
 	return r
 }
 
-func serveSSH(conn net.Conn, cfg *ssh.ServerConfig) {
+func serveSSH(conn net.Conn, cfg *ssh.ServerConfig, execs *atomic.Int32) {
 	sc, chans, reqs, err := ssh.NewServerConn(conn, cfg)
 	if err != nil {
 		conn.Close()
@@ -153,6 +156,7 @@ func serveSSH(conn net.Conn, cfg *ssh.ServerConfig) {
 					continue
 				}
 				_ = req.Reply(true, nil)
+				execs.Add(1)
 				cmd := exec.Command("sh", "-c", exe.Command)
 				cmd.Stdout, cmd.Stderr = ch, ch.Stderr()
 				in, _ := cmd.StdinPipe()
@@ -531,5 +535,26 @@ func TestSyncRunOutputIsCapped(t *testing.T) {
 	out, err := s.run(t.Context(), nil, "head", []string{"-c", "3000000", "/dev/zero"})
 	if err != nil || len(out) != syncOutputMax {
 		t.Fatalf("kept %d bytes: %v", len(out), err)
+	}
+}
+
+// A result the bus refuses is dropped with its push, not pushed again and again.
+func TestSyncRefusedResultDropsThePush(t *testing.T) {
+	b := newSyncBench(t)
+	b.bus.Close()
+	b.refuse = []string{gitsync.ResultTopic}
+	b.open(false)
+	remote := newSSHRemote(t)
+	b.start()
+	b.push(remote, "a", b.commit("one"))
+	for i := 0; remote.execs.Load() == 0; i++ {
+		if i > 1000 {
+			t.Fatal("not pushed")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if n := remote.execs.Load(); n != 1 {
+		t.Fatalf("pushed %d times", n)
 	}
 }

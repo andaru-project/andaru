@@ -208,7 +208,11 @@ func (s *Service) syncOnce(ctx context.Context, c *bus.Client, p *syncPush) {
 		s.Log.Warn("settings repository not pushed", "commit", r.Commit, "state", r.State, "error", r.Error)
 	}
 	err := s.publishSync(ctx, gitsync.ResultTopic, gitsync.ResultType, c, r)
-	if err != nil {
+	if refused := (*bus.RefusedError)(nil); errors.As(err, &refused) {
+		// The bus would refuse it again; the engine asks again.
+		s.Log.Error("settings repository result refused by the bus; the push is dropped", "error", err)
+		err = nil
+	} else if err != nil {
 		s.Log.Warn("settings repository result not published; the push runs again", "error", err)
 	}
 	s.syncq.done(p, r.State == gitsync.StateUnreachable || err != nil, s.syncBackoff)

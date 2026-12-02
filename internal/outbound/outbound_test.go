@@ -44,6 +44,7 @@ type bench struct {
 	cancel  context.CancelFunc
 	stopped chan struct{}
 	secrets delivery.Secrets // the secrets file, by channel
+	refuse  []string         // topics the bus refuses outbound's publishes on
 }
 
 func newBench(t *testing.T) *bench {
@@ -70,7 +71,7 @@ func (b *bench) open(lost bool) {
 	}
 	b.bus, err = bus.Open(bus.Options{
 		Path: filepath.Join(b.dir, "bus.db"),
-		Grants: map[string]bus.Grants{User: {Publish: []string{"notification/delivery", "alias-result/+", "acme-result/+", "ddns-result/+", gitsync.ResultTopic, gitsync.ProbeResultTopic},
+		Grants: map[string]bus.Grants{User: {Publish: slices.DeleteFunc([]string{"notification/delivery", "alias-result/+", "acme-result/+", "ddns-result/+", gitsync.ResultTopic, gitsync.ProbeResultTopic}, func(topic string) bool { return slices.Contains(b.refuse, topic) }),
 			Subscribe: []string{delivery.Filter, aliasfeed.Filter, "acme-order/#", ddns.Filter, gitsync.PushTopic, gitsync.ProbeTopic}}},
 		Authenticate: func(_, _ string) bool { return true },
 		Listeners:    map[string]net.Listener{"test": l},
