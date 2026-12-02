@@ -40,9 +40,12 @@ type Engine interface {
 // EngineClient asks the engine over its Unix socket.
 type EngineClient struct{ client *http.Client }
 
+// EngineWait is how long the listener waits for the engine's answer.
+const EngineWait = 5 * time.Second
+
 // NewEngineClient dials socket for each lookup.
 func NewEngineClient(socket string) EngineClient {
-	return EngineClient{client: &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{
+	return EngineClient{client: &http.Client{Timeout: EngineWait, Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
 		},

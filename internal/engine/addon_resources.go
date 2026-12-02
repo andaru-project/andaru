@@ -12,9 +12,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/metrics"
 )
 
 // addonCgroups is where systemd puts the add-ons' units: every add-on, rootless or with system access, is the system
@@ -94,7 +94,7 @@ var addonResourceFamilies = [][3]string{
 }
 
 // addonShowTimeout bounds systemctl show well within the listener's wait, so a slow systemd costs the IP series only.
-const addonShowTimeout = 2 * time.Second
+const addonShowTimeout = metrics.EngineWait * 2 / 5
 
 // showAddonUnits reads the add-on units' IP accounting with one systemctl show.
 func showAddonUnits(ctx context.Context, units []string) ([]byte, error) {
@@ -179,7 +179,7 @@ func liveAddonUnits(stateDir string) (slugs []string, sockets map[string][]strin
 		}
 	}
 	slices.Sort(slugs)
-	return slugs, sockets, nil
+	return slices.Compact(slugs), sockets, nil // one series per add-on, should a generation ever hold both its units
 }
 
 // readAddonCgroup adds the series of one add-on's cgroup dir.
@@ -241,11 +241,11 @@ func readNested(dir, file string, fn func(key string, values map[string]string))
 	}
 }
 
-// addonIPAccounting adds the IP series of systemctl show's output: blocks of Key=value lines, one per unit, each
-// summed into its add-on's (owner), since a socket unit counts the traffic of the sockets it opened. systemd shows an
-// unset counter as "[no data]", which counts nothing.
+// addonIPAccounting adds the IP series of systemctl show's output: blocks of Key=value lines, one per unit of a
+// running add-on (owner), labelled with the add-on and the unit. Each unit's counters restart with the unit, a socket
+// unit's counting the sockets it opened, so they are not summed. systemd shows an unset counter as "[no data]", which
+// omits its series.
 func addonIPAccounting(out string, owner map[string]string, add func(name, labels string, v float64)) {
-	sums := map[string]map[string]uint64{}
 	for block := range strings.SplitSeq(out, "\n\n") {
 		values := map[string]string{}
 		for line := range strings.Lines(block) {
@@ -259,17 +259,7 @@ func addonIPAccounting(out string, owner map[string]string, add func(name, label
 		}
 		for _, p := range addonIPProperties {
 			if v, err := strconv.ParseUint(values[p[0]], 10, 64); err == nil {
-				if sums[slug] == nil {
-					sums[slug] = map[string]uint64{}
-				}
-				sums[slug][p[1]] += v
-			}
-		}
-	}
-	for _, slug := range slices.Sorted(maps.Keys(sums)) {
-		for _, p := range addonIPProperties {
-			if v, ok := sums[slug][p[1]]; ok {
-				add(p[1], `addon="`+slug+`"`, float64(v))
+				add(p[1], `addon="`+slug+`",unit="`+values["Id"]+`"`, float64(v))
 			}
 		}
 	}
