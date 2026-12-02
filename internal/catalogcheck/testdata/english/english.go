@@ -14,6 +14,13 @@ type Result struct {
 	Error   string `json:"error,omitempty"`
 }
 
+// Aliased's field is a string by an alias.
+type Aliased struct {
+	Summary text `json:"summary"`
+}
+
+type text = string
+
 // Keyed holds English only beside the key naming it.
 type Keyed struct {
 	Key     string `json:"key"`
@@ -84,6 +91,22 @@ func keyed(name string) {
 	var k Keyed
 	k.Key, k.Message = name, "done"
 	k.Message = "done" // want Message
+	var other Keyed
+	k.Key, other.Message = "k", "done" // want Message
+	_ = Aliased{Summary: "done"}       // want Summary
+}
+
+func joined(r *Result, parts ...string) { r.Summary = strings.Join(parts, " ") }
+
+func suffixed(r *Result, name string) {
+	name += " failed"
+	r.Error = name // want Error
+}
+
+func helpers(r *Result, name string) {
+	joined(r, name, "failed") // want Summary
+	suffixed(r, name)
+	r.Summary = strings.ReplaceAll(name, "", "failed") // want Summary
 }
 
 func unrelated() {

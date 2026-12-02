@@ -47,7 +47,7 @@ const module = "github.com/andaru-project/andaru/"
 // without a key beside it.
 //
 // shortcut: the Linux build only (the engine's *_other.go files are not read); English is followed through one call's
-// arguments, not through a function's results, deeper calls, closures' parameters, variadic arguments past the first,
+// arguments, not through a function's results, deeper calls, closures' parameters, method expressions' arguments,
 // range variables, index expressions, multi-value assignments, wrappers outside package strings (strconv,
 // strings.Builder), or the text fields of local and anonymous struct types; follow those if English ever slips past.
 func TestTextFieldsAreNotEnglish(t *testing.T) {
@@ -205,7 +205,7 @@ func structField(st *types.Struct, name string) bool {
 func personText(f *types.Var, st *types.Struct) bool {
 	for i := range st.NumFields() {
 		if st.Field(i) == f {
-			return textFields[f.Name()] && f.Type() == types.Typ[types.String] && strings.Contains(st.Tag(i), `json:"`)
+			return textFields[f.Name()] && types.Identical(types.Unalias(f.Type()), types.Typ[types.String]) && strings.Contains(st.Tag(i), `json:"`)
 		}
 	}
 	return false
@@ -313,12 +313,16 @@ func englishFields(fset *token.FileSet, pkgs []pkg, info *types.Info, skip ...st
 					}
 				}
 			case *ast.AssignStmt:
+				keyed := map[string]bool{} // the values given a Key here, by expression: only their own text is the key's English
 				for i, lhs := range x.Lhs {
 					if sel, ok := lhs.(*ast.SelectorExpr); ok && sel.Sel.Name == "Key" && i < len(x.Rhs) && !empty(info, x.Rhs[i]) {
-						return true
+						keyed[types.ExprString(sel.X)] = true
 					}
 				}
 				for i, lhs := range x.Lhs {
+					if s := asSelector(lhs); s != nil && keyed[types.ExprString(s.X)] {
+						continue
+					}
 					if sel, ok := info.Selections[asSelector(lhs)]; ok && sel.Kind() == types.FieldVal && i < len(x.Rhs) {
 						if field := sel.Obj().(*types.Var); fields[field.Origin()] {
 							give(field, x.Rhs[i])
@@ -342,10 +346,11 @@ func englishFields(fset *token.FileSet, pkgs []pkg, info *types.Info, skip ...st
 			}
 			sig := fn.Origin().Type().(*types.Signature)
 			for i, arg := range call.Args {
-				if i >= sig.Params().Len() {
+				if i >= sig.Params().Len() && !sig.Variadic() {
 					break
 				}
-				if field, ok := sinks[sig.Params().At(i)]; ok {
+				// Arguments past the last parameter are a variadic one's.
+				if field, ok := sinks[sig.Params().At(min(i, sig.Params().Len()-1))]; ok {
 					if eng, _ := english(info, defs, params, arg, map[*types.Var]bool{}); eng {
 						found = append(found, finding{fset.Position(arg.Pos()), field})
 					}
@@ -411,7 +416,8 @@ func english(info *types.Info, defs map[*types.Var][]ast.Expr, params map[*types
 		}
 		seen[v] = true
 		if params[v] {
-			return false, []*types.Var{v}
+			eng, from := either(defs[v]...) // what the function itself adds to it, as text += " failed"
+			return eng, append(from, v)
 		}
 		return either(defs[v]...)
 	case *ast.BinaryExpr:
@@ -449,6 +455,8 @@ func english(info *types.Info, defs map[*types.Var][]ast.Expr, params map[*types
 			return true, nil
 		case fn.Name() == "Error" && sig.Recv() != nil && sig.Params().Len() == 0:
 			return true, nil
+		case fn.Pkg() != nil && fn.Pkg().Path() == "strings" && (fn.Name() == "Replace" || fn.Name() == "ReplaceAll") && len(x.Args) > 2:
+			return either(x.Args[0], x.Args[2]) // its text and what it puts in
 		case fn.Pkg() != nil && fn.Pkg().Path() == "strings" && len(x.Args) > 0:
 			return either(x.Args[0]) // its text: TrimSpace, Join's parts; not a separator or a cutset
 		}
