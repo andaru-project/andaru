@@ -95,8 +95,8 @@ credential's digest and its certificate's key.
 ### Listening
 
 The listener binds the wildcard address on its port, both families. The firewall opens the port only on the chosen
-segments' interfaces, and on the chosen virtual addresses (`ip daddr`/`ip6 daddr`, on their segment's interface), as
-it opens UPnP's ports on its listen segments. A wildcard socket needs no address at start, so a segment on DHCP or
+segments' interfaces, and on the chosen virtual addresses (`ip daddr`/`ip6 daddr`) from any interface but an
+uplink, as it opens UPnP's ports on its listen segments. A wildcard socket needs no address at start, so a segment on DHCP or
 SLAAC, and a virtual address added later, work with no restart. Rendering therefore needs the packet filter: an
 enabled listener without a management segment is a `MANAGEMENT_REQUIRED` error, as for UPnP and WireGuard.
 
@@ -239,7 +239,8 @@ saves.
 - Each listen segment and virtual address exists and appears once.
 - `certificate` names an existing certificate.
 - `auth` carries exactly the fields of its method.
-- When enabled: at least one listen segment or virtual address, and the method's secret set. `port` is not 9199
+- When enabled: at least one listen segment or virtual address, each virtual address one the firewall holds (not
+  proxy ARP or proxy NDP), and the method's secret set. `port` is not 9199
   (node_exporter) nor a TCP port the box's own services take (`hostListeners`: SSH, DNS, the web interface's 8443,
   UPnP's 2869, the ACME responder's 8480). The listener joins `hostListeners` on every address, so an enabled
   add-on's port on it is refused as for the other services.
