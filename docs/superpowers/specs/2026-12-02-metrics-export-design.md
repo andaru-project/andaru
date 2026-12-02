@@ -183,8 +183,8 @@ listener's audience.
 ## Add-on resource metrics
 
 Every add-on, rootless or rootful, runs as the system unit `andaru-addon-<slug>.service`, and its container sits in
-that unit's cgroup (Podman's `--cgroups=split`). For `/addons/metrics`, the engine reads, for each add-on of the
-current configuration, its unit's cgroup v2 files under `/sys/fs/cgroup/system.slice/andaru-addon-<slug>.service/`,
+that unit's cgroup (Podman's `--cgroups=split`). For `/addons/metrics`, the engine reads, for each add-on the live
+generation runs, its unit's cgroup v2 files under `/sys/fs/cgroup/system.slice/andaru-addon-<slug>.service/`,
 and serves them in Prometheus text format, labelled `addon="<slug>"`:
 
 | Source | Series |
