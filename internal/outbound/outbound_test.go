@@ -390,11 +390,21 @@ func TestResolveFillsEachKind(t *testing.T) {
 	if _, err := s.resolve(hook); err == nil {
 		t.Error("resolved a secret saved for another place")
 	}
-	// The channel now sends elsewhere: a job for its old server is not given the value saved for the new one.
-	save(delivery.Job{Ntfy: &delivery.NtfyTarget{Server: "https://new.example"}}.Destination())
-	if _, err := s.resolve(ntfy); err == nil {
-		t.Error("resolved a value saved for another destination")
+	// The channel now sends elsewhere, its secrets the same: a job for its old server or SMTP host is not given the
+	// value saved for the new one.
+	moved := func(old, saved delivery.Job) {
+		t.Helper()
+		save(saved.Destination())
+		if _, err := s.resolve(old); err == nil {
+			t.Errorf("resolved a value saved for %s", saved.Destination())
+		}
 	}
+	moved(ntfy, delivery.Job{Ntfy: &delivery.NtfyTarget{Server: "https://new.example"}, Secrets: ntfy.Secrets})
+	mail := delivery.Job{Channel: "ch", Email: &delivery.EmailTarget{Host: "old.example", Port: 465, Security: "tls", To: []string{"a@example.com"}},
+		Secrets: map[string]string{"/email/password": "A"}}
+	newHost := *mail.Email
+	newHost.Host = "new.example"
+	moved(mail, delivery.Job{Email: &newHost, Secrets: mail.Secrets})
 }
 
 func TestSentJobsSurviveARestart(t *testing.T) {
