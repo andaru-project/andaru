@@ -62,7 +62,7 @@ func (s *Secret) UnmarshalJSON(raw []byte) error {
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return err
 	}
-	if !ValidName(r.Secret) || r.Value != nil {
+	if !ValidName(r.Secret) || r.Value != nil && string(r.Value) != "null" {
 		return errors.New("secret: a reference is a valid secret name, without its value")
 	}
 	*s = Secret{r.Secret, r.IsSet}
@@ -124,7 +124,7 @@ func (r RevealedSecret) Value() RevealedSecretValue {
 
 func (r RevealedSecret) String() string {
 	if r.marker == "" {
-		return valueMarker
+		return "[secret]" // a zero RevealedSecret, which names nothing
 	}
 	return r.marker
 }
@@ -137,12 +137,13 @@ func (r *RevealedSecret) UnmarshalText(_ []byte) error { return errDecode }
 func (r *RevealedSecret) UnmarshalJSON(_ []byte) error { return errDecode }
 
 // RevealedSecretValue is a secret's value. Helpers take it rather than a string, and only the final call into a
-// library converts it, string(v). It prints as [secret]. It lives in locals and arguments only: fmt prints a string
+// library converts it, string(v), which gives the value. It prints, logs and serializes as ***, whatever the
+// value's length. It lives in locals and arguments only: fmt prints a string
 // it reaches by reflection, such as in an unexported field, without calling its methods, so a struct keeps a
 // RevealedSecret instead.
 type RevealedSecretValue string
 
-const valueMarker = "[secret]"
+const valueMarker = "***"
 
 var errDecode = errors.New("secret: a revealed secret is never decoded")
 

@@ -61,8 +61,19 @@ func TestNothingPrintsTheValue(t *testing.T) {
 	leaks(t, ref, "[secrets.WAN_PASSWORD]", `{"secret":"WAN_PASSWORD","isSet":true}`)
 	leaks(t, r, "[secrets.WAN_PASSWORD]", "[secrets.WAN_PASSWORD]")
 	leaks(t, &r, "[secrets.WAN_PASSWORD]", "[secrets.WAN_PASSWORD]")
-	leaks(t, r.Value(), "[secret]", "[secret]")
-	leaks(t, r.Value()+"-suffix", "[secret]", "[secret]")
+	leaks(t, r.Value(), "***", `"***"`)
+	leaks(t, r.Value()+"-suffix", "***", `"***"`)
+	// Always ***, whatever the value's length; only string(v) gives the value.
+	short, _ := Ref("PIN", true).Reveal(Map{"PIN": "1"})
+	for _, v := range []RevealedSecretValue{short.Value(), r.Value(), ""} {
+		got := fmt.Sprintf("%v|%s|%q|%x|%d|%10s|%-3v|%#v|%+v", v, v, v, v, v, v, v, v, v)
+		if got != "***|***|***|***|***|***|***|***|***" || v.String() != "***" || v.GoString() != "***" {
+			t.Errorf("a value of %d bytes prints as %s", len(v), got)
+		}
+	}
+	if string(short.Value()) != "1" || string(r.Value()) != value {
+		t.Errorf("string(v) does not give the value")
+	}
 	leaks(t, Labelled("bearer", value), "[secret:bearer]", "[secret:bearer]")
 	leaks(t, RevealedSecret{}, "[secret]", "[secret]")
 	leaks(t, map[string]RevealedSecret{"tsigKey": r}, "[secrets.WAN_PASSWORD]", "[secrets.WAN_PASSWORD]")
@@ -71,7 +82,7 @@ func TestNothingPrintsTheValue(t *testing.T) {
 	if s := fmt.Sprintf("%v %+v %#v", hidden, hidden, hidden); strings.Contains(s, value) {
 		t.Errorf("an unexported field leaks its value: %s", s)
 	}
-	if text, _ := r.Value().MarshalText(); string(text) != "[secret]" {
+	if text, _ := r.Value().MarshalText(); string(text) != "***" {
 		t.Errorf("MarshalText = %s", text)
 	}
 }
@@ -95,10 +106,13 @@ func TestReferenceJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"secret":"A","unresolved":true,"version":"3"}`), &s); err != nil || s != Ref("A", false) {
 		t.Errorf("UnmarshalJSON of a declaration's reference = %v %v", s, err)
 	}
+	if err := json.Unmarshal([]byte(`{"secret":"A","value":null}`), &s); err != nil || s != Ref("A", false) {
+		t.Errorf("UnmarshalJSON with a null value = %v %v", s, err)
+	}
 	if err := json.Unmarshal([]byte(`null`), &s); err != nil || s != Ref("A", false) {
 		t.Errorf("UnmarshalJSON(null) = %v %v", s, err)
 	}
-	for _, bad := range []string{`{"secret":""}`, `{}`, `{"secret":"1A"}`, `"A"`, `{"secret":"A b"}`, `{"secret":"A","isSet":"yes"}`, `{"secret":"A","value":"hunter2"}`} {
+	for _, bad := range []string{`{"secret":""}`, `{}`, `{"secret":"1A"}`, `"A"`, `{"secret":"A b"}`, `{"secret":"A","isSet":"yes"}`, `{"secret":"A","value":"hunter2"}`, `{"secret":"A","value":""}`} {
 		if err := json.Unmarshal([]byte(bad), &s); err == nil {
 			t.Errorf("UnmarshalJSON(%s) took it", bad)
 		}

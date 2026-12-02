@@ -1,7 +1,8 @@
 // Package secretcheck holds the places a secret's value leaves its types to an allowlist: where a secret is revealed,
 // where its value is taken, where that value becomes something else (a string, bytes, another type), and where one is
 // built from a plain string. It also refuses keeping a RevealedSecretValue in a struct field or as a map key, where
-// fmt and json read the string past its methods. Every place a secret becomes a plain string is then on one reviewed list, allowed below.
+// fmt and json read the string past its methods. Every place a secret becomes a plain string is then on one reviewed
+// list, allowed below.
 // TestModule runs it over the module's code (not its tests, which build and read secrets freely).
 package secretcheck
 
@@ -185,7 +186,7 @@ func keeps(t types.Type, key bool) bool {
 		case *types.Array:
 			return holds(u.Elem())
 		case *types.Map:
-			return holds(u.Elem())
+			return holds(u.Key()) || holds(u.Elem())
 		case *types.Chan:
 			return holds(u.Elem())
 		case *types.Pointer:

@@ -92,3 +92,7 @@ type loop []loop
 type looped struct{ l loop }
 
 func recovers() { _ = recover() }
+
+type arrayKeys struct { // want `a RevealedSecretValue in a struct field or map key in internal/refused,`
+	m map[[1]secret.RevealedSecretValue]bool
+}
