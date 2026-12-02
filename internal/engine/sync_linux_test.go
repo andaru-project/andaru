@@ -130,16 +130,32 @@ func (f *syncFixture) deliver(t *testing.T, topic string, payload []byte) {
 	f.sync.receive(topic, payload)
 	select {
 	case m := <-f.sync.results:
-		f.sync.handle(t.Context(), m)
+		f.sync.handle(m)
 	default:
 		t.Fatal("the result was not queued")
 	}
 }
 
-// result delivers outbound's push result for commit.
+// head is the local repository's HEAD commit, "" before the first.
+func (f *syncFixture) head(t *testing.T) string {
+	t.Helper()
+	head, err := f.sync.head(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return head
+}
+
+// result delivers outbound's result of the push last asked for, for commit.
 func (f *syncFixture) result(t *testing.T, commit, state string) {
 	t.Helper()
-	payload, err := bus.NewEvent(gitsync.ResultType, "andaru-outbound", gitsync.Result{Commit: commit, State: state, Error: msg.New(syncUnavailable)})
+	f.resultOf(t, f.sync.askID, commit, state)
+}
+
+// resultOf delivers outbound's result of the push ask id.
+func (f *syncFixture) resultOf(t *testing.T, id, commit, state string) {
+	t.Helper()
+	payload, err := bus.NewEvent(gitsync.ResultType, "andaru-outbound", gitsync.Result{ID: id, Commit: commit, State: state, Error: msg.New(syncUnavailable)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,6 +178,59 @@ func (f *syncFixture) notices(t *testing.T) []notify.Raise {
 	return out
 }
 
+// lastNotice is the last sync notification published.
+func (f *syncFixture) lastNotice(t *testing.T) notify.Raise {
+	t.Helper()
+	notices := f.notices(t)
+	if len(notices) == 0 {
+		t.Fatal("no notification")
+	}
+	return notices[len(notices)-1]
+}
+
+// changePassword changes the administrator's password, which changes the users documents.
+func (f *syncFixture) changePassword(t *testing.T) {
+	t.Helper()
+	if _, err := f.identities.SetPassword(t.Context(), f.admin.ID, f.revision, []byte("another-unique-password-42")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// pushed records a push result as one delivered while sync was enabled, with its notification raised.
+func (f *syncFixture) pushed(t *testing.T, state string) {
+	t.Helper()
+	st, err := f.sync.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.LastPush = &syncPushState{Result: gitsync.Result{Commit: f.head(t), State: state}}
+	if err = f.sync.save(st); err != nil {
+		t.Fatal(err)
+	}
+	f.sync.tell(state, true, nil)
+}
+
+// call serves one API request as an administrator with caps, or as root over the socket when caps is nil.
+func (f *syncFixture) call(api *syncAPI, method, path, body string, caps ...authz.Capability) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	if body != "" {
+		r.Header.Set("Content-Type", "application/json")
+	}
+	ctx := context.WithValue(r.Context(), peerKey{}, peerIdentity{verified: true})
+	if caps != nil {
+		actor := requestActor{Actor: authz.Actor{Kind: authz.ActorAccount, ID: f.admin.ID}, AccountID: f.admin.ID, Source: "127.0.0.1", Capabilities: caps}
+		ctx = context.WithValue(r.Context(), authenticatedActorKey{}, actor)
+	}
+	w := httptest.NewRecorder()
+	api.ServeHTTP(w, r.WithContext(ctx))
+	return w
+}
+
+// api is the settings repository's API over the fixture, auditing to audits when it is not nil.
+func (f *syncFixture) api(audits *audit.Store) *syncAPI {
+	return &syncAPI{sync: f.sync, audits: audits, verify: f.identities.VerifyPassword, locked: func(_ context.Context, fn func() error) error { return fn() }}
+}
+
 // pushes counts the pushes asked for.
 func (f *syncFixture) pushes() int {
 	f.mu.Lock()
@@ -172,7 +241,7 @@ func (f *syncFixture) pushes() int {
 // commits are the local repository's commits, oldest first, as their saved-version trailers.
 func (f *syncFixture) commits(t *testing.T) []string {
 	t.Helper()
-	if f.sync.head(t.Context()) == "" {
+	if f.head(t) == "" {
 		return nil
 	}
 	return strings.Fields(f.git(t, "log", "--reverse", "--format=%(trailers:key="+syncTrailer+",valueonly=true)"))
@@ -222,7 +291,7 @@ func TestSyncCommitsEachSaveOnceSigned(t *testing.T) {
 	// The head waits for its push: the job names it, and leaves the bus's log alone (checked by the publisher).
 	pushes := f.published[gitsync.PushTopic]
 	var job struct{ Data gitsync.Push }
-	if len(pushes) == 0 || json.Unmarshal(pushes[len(pushes)-1], &job) != nil || job.Data.Commit != f.sync.head(t.Context()) || !strings.Contains(job.Data.DeployKey, "OPENSSH PRIVATE KEY") {
+	if len(pushes) == 0 || json.Unmarshal(pushes[len(pushes)-1], &job) != nil || job.Data.Commit != f.head(t) || !strings.Contains(job.Data.DeployKey, "OPENSSH PRIVATE KEY") {
 		t.Fatalf("push job = %+v", job.Data)
 	}
 }
@@ -235,9 +304,7 @@ func TestSyncCatchUpCommitsEveryMissedVersionInOrder(t *testing.T) {
 	f.sync.cycle(t.Context())
 	first := f.commits(t)
 	missed := []string{string(f.saveZone(t, "One")), string(f.saveZone(t, "Two")), string(f.saveZone(t, "Three"))}
-	if _, err := f.identities.SetPassword(t.Context(), f.admin.ID, f.revision, []byte("another-unique-password-42")); err != nil {
-		t.Fatal(err)
-	}
+	f.changePassword(t)
 	restarted := newSyncCoordinator(filepath.Dir(f.sync.dir), f.store, f.identities, f.sync.publish)
 	restarted.repo = f.sync.repo
 	restarted.cycle(t.Context())
@@ -257,9 +324,7 @@ func TestSyncCommitsAUserChange(t *testing.T) {
 	f := newSyncFixture(t)
 	f.enable(t)
 	f.sync.cycle(t.Context())
-	if _, err := f.identities.SetPassword(t.Context(), f.admin.ID, f.revision, []byte("another-unique-password-42")); err != nil {
-		t.Fatal(err)
-	}
+	f.changePassword(t)
 	f.sync.cycle(t.Context())
 	got := f.commits(t)
 	if len(got) != 2 || got[0] != got[1] {
@@ -277,15 +342,14 @@ func TestSyncPushResults(t *testing.T) {
 	if wait := f.sync.cycle(t.Context()); wait <= syncPushEvery-time.Second || wait > syncPushEvery {
 		t.Fatalf("wait with a push out = %v", wait)
 	}
-	head := f.sync.head(t.Context())
+	head := f.head(t)
 	result := func(state string) { f.result(t, head, state) }
 	result(gitsync.StateUnreachable)
-	notices := f.notices(t)
-	if raised := notices[len(notices)-1]; raised.Key != "sync/unreachable" || raised.Severity == "" {
+	if raised := f.lastNotice(t); raised.Key != "sync/unreachable" || raised.Severity == "" {
 		t.Fatalf("notification = %+v", raised)
 	}
-	pushes := len(f.published[gitsync.PushTopic])
-	if wait := f.sync.cycle(t.Context()); wait <= syncUnreachableEvery-time.Second || wait > syncUnreachableEvery || len(f.published[gitsync.PushTopic]) != pushes {
+	pushes := f.pushes()
+	if wait := f.sync.cycle(t.Context()); wait <= syncUnreachableEvery-time.Second || wait > syncUnreachableEvery || f.pushes() != pushes {
 		t.Fatalf("a reported head was asked for again: wait %v", wait)
 	}
 	result(gitsync.StatePushed)
@@ -293,8 +357,7 @@ func TestSyncPushResults(t *testing.T) {
 	if st.LastPush == nil || st.LastPush.State != gitsync.StatePushed || st.LastPush.Commit != head {
 		t.Fatalf("last push = %+v", st.LastPush)
 	}
-	notices = f.notices(t)
-	if cleared := notices[len(notices)-1]; cleared.Key != "sync/unreachable" || cleared.Severity != "" {
+	if cleared := f.lastNotice(t); cleared.Key != "sync/unreachable" || cleared.Severity != "" {
 		t.Fatalf("not cleared: %+v", cleared)
 	}
 }
@@ -303,16 +366,9 @@ func TestSyncPushResults(t *testing.T) {
 // its export without the password or backups.exportSecrets.
 func TestSyncAPIRefusals(t *testing.T) {
 	f := newSyncFixture(t)
-	api := &syncAPI{sync: f.sync, verify: f.identities.VerifyPassword, locked: func(_ context.Context, fn func() error) error { return fn() }}
+	api := f.api(nil)
 	call := func(method, path, body string, caps ...authz.Capability) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(method, path, strings.NewReader(body))
-		if body != "" {
-			r.Header.Set("Content-Type", "application/json")
-		}
-		actor := requestActor{Actor: authz.Actor{Kind: authz.ActorAccount, ID: f.admin.ID}, AccountID: f.admin.ID, Source: "127.0.0.1", Capabilities: caps}
-		w := httptest.NewRecorder()
-		api.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), authenticatedActorKey{}, actor)))
-		return w
+		return f.call(api, method, path, body, caps...)
 	}
 	all := []authz.Capability{authz.BackupsCreate, authz.BackupsExportSecrets}
 	password := `{"password":"unique-admin-password-41"}`
@@ -339,6 +395,9 @@ func TestSyncAPIRefusals(t *testing.T) {
 	if !bytes.HasPrefix(w.Body.Bytes(), []byte("age-encryption.org/v1\n-> scrypt ")) {
 		t.Fatalf("export is not an age scrypt file: %q", w.Body.Bytes()[:min(40, w.Body.Len())])
 	}
+	if w := call(http.MethodPost, "/api/v1/sync/identity/export", `{"passphrase":"correct horse battery staple"}`); w.Code != http.StatusOK {
+		t.Fatalf("root's export without a password: %d %s", w.Code, w.Body.String())
+	}
 	expect(call(http.MethodPost, "/api/v1/sync/enable", `{}`, all...), http.StatusForbidden, string(backupSecretExportForbidden))
 	expect(call(http.MethodPost, "/api/v1/sync/enable", password, all...), http.StatusOK, "")
 	expect(call(http.MethodPost, "/api/v1/sync/identity", password, all...), http.StatusConflict, string(syncEnabled))
@@ -352,10 +411,9 @@ func TestSyncRejectedPush(t *testing.T) {
 	f := newSyncFixture(t)
 	f.enable(t)
 	f.sync.cycle(t.Context())
-	head := f.sync.head(t.Context())
+	head := f.head(t)
 	f.result(t, head, gitsync.StateRejected)
-	notices := f.notices(t)
-	last := notices[len(notices)-1]
+	last := f.lastNotice(t)
 	if last.Key != "sync/rejected" || last.Severity == "" || last.Subject.Key != noticeSyncRejectedSubject || last.Detail.Key != noticeSyncRejectedDetail || len(last.Lines) != 1 {
 		t.Fatalf("notification = %+v", last)
 	}
@@ -365,7 +423,7 @@ func TestSyncRejectedPush(t *testing.T) {
 		t.Fatalf("a rejected head was asked for again: wait %v", wait)
 	}
 	f.result(t, head, gitsync.StatePushed)
-	if last = f.notices(t)[len(f.notices(t))-1]; last.Key != "sync/rejected" || last.Severity != "" {
+	if last = f.lastNotice(t); last.Key != "sync/rejected" || last.Severity != "" {
 		t.Fatalf("not cleared: %+v", last)
 	}
 }
@@ -375,7 +433,7 @@ func TestSyncRepublishesUnreachable(t *testing.T) {
 	f := newSyncFixture(t)
 	f.enable(t)
 	f.sync.cycle(t.Context())
-	f.result(t, f.sync.head(t.Context()), gitsync.StateUnreachable)
+	f.result(t, f.head(t), gitsync.StateUnreachable)
 	pushes := f.pushes()
 	f.sync.cycle(t.Context())
 	if f.pushes() != pushes {
@@ -446,8 +504,25 @@ func TestSyncRetriesAFailedCommit(t *testing.T) {
 	if err := os.Remove(filepath.Join(f.sync.dir, "identity")); err != nil {
 		t.Fatal(err)
 	}
-	if wait := f.sync.cycle(t.Context()); wait != syncPushEvery || f.sync.commitErr == nil {
-		t.Fatalf("wait %v, commit error %v", wait, f.sync.commitErr)
+	if wait := f.sync.cycle(t.Context()); wait != syncPushEvery || f.sync.commitErr == nil || f.sync.commitErr.Key != syncIdentityMissing {
+		t.Fatalf("wait %v, commit error %#v", wait, f.sync.commitErr)
+	}
+	if err := f.sync.setEnabled(false); err != nil || f.sync.commitErr != nil {
+		t.Fatalf("disabling kept the commit error %v: %v", f.sync.commitErr, err)
+	}
+}
+
+// A commit without the saved-version trailer is a keyed commit error, not git's text.
+func TestSyncTrailerMissing(t *testing.T) {
+	f := newSyncFixture(t)
+	f.enable(t)
+	f.sync.cycle(t.Context())
+	if _, err := f.sync.git(t.Context(), "No trailer\n", "-c", "user.name=t", "-c", "user.email=t", "commit", "--amend", "--no-verify", "-F", "-"); err != nil {
+		t.Fatal(err)
+	}
+	f.sync.cycle(t.Context())
+	if e := f.sync.commitErr; e == nil || e.Key != syncTrailerMissing || e.Params["commit"] != f.head(t) {
+		t.Fatalf("commit error %#v", e)
 	}
 }
 
@@ -476,7 +551,7 @@ func TestSyncSettingsForgetThePush(t *testing.T) {
 	f := newSyncFixture(t)
 	f.enable(t)
 	f.sync.cycle(t.Context())
-	head := f.sync.head(t.Context())
+	head := f.head(t)
 	// forgotten checks the step forgot the push and cleared the notification raised before it.
 	forgotten := func(step string) {
 		t.Helper()
@@ -495,7 +570,7 @@ func TestSyncSettingsForgetThePush(t *testing.T) {
 		t.Fatal(err)
 	}
 	forgotten("disable")
-	f.result(t, head, gitsync.StateRejected)
+	f.pushed(t, gitsync.StateRejected)
 	if err := f.sync.configure(t.Context(), "git@example.com:settings.git", "", "a"); err != nil {
 		t.Fatal(err)
 	}
@@ -509,7 +584,7 @@ func TestSyncSettingsForgetThePush(t *testing.T) {
 	if err := f.sync.setEnabled(false); err != nil {
 		t.Fatal(err)
 	}
-	f.result(t, head, gitsync.StateRejected)
+	f.pushed(t, gitsync.StateRejected)
 	if err := f.sync.configure(t.Context(), "git@example.com:other.git", "", "a"); err != nil {
 		t.Fatal(err)
 	}
@@ -533,9 +608,7 @@ func TestSyncRemembersTheProcessedVersion(t *testing.T) {
 		"commit", "--amend", "--no-verify", "-F", "-"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.identities.SetPassword(t.Context(), f.admin.ID, f.revision, []byte("another-unique-password-42")); err != nil {
-		t.Fatal(err)
-	}
+	f.changePassword(t)
 	f.sync.cycle(t.Context())
 	if subject := strings.TrimSpace(f.git(t, "log", "-1", "--format=%s")); subject != "Change users" {
 		t.Errorf("subject = %q", subject)
@@ -551,8 +624,8 @@ func TestSyncGitIsConfined(t *testing.T) {
 			t.Fatalf("git %v: %v %s", args, err, out)
 		}
 	}
-	if head := f.sync.head(t.Context()); head != "" {
-		t.Fatalf("head = %s, the parent repository's", head)
+	if out, err := f.sync.git(t.Context(), "", "rev-parse", "--git-dir"); err == nil {
+		t.Fatalf("git found the parent repository: %s", out)
 	}
 	f.enable(t)
 	f.sync.cycle(t.Context())
@@ -578,7 +651,7 @@ func TestSyncAPIAudits(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { audits.Close() })
-	api := &syncAPI{sync: f.sync, audits: audits, verify: f.identities.VerifyPassword, locked: func(_ context.Context, fn func() error) error { return fn() }}
+	api := f.api(audits)
 	all := []authz.Capability{authz.BackupsCreate, authz.BackupsExportSecrets}
 	password := `{"password":"unique-admin-password-41"}`
 	for _, step := range []struct{ method, path, body string }{
@@ -588,14 +661,7 @@ func TestSyncAPIAudits(t *testing.T) {
 		{http.MethodPost, "/api/v1/sync/enable", password},
 		{http.MethodPost, "/api/v1/sync/disable", ""},
 	} {
-		r := httptest.NewRequest(step.method, step.path, strings.NewReader(step.body))
-		if step.body != "" {
-			r.Header.Set("Content-Type", "application/json")
-		}
-		actor := requestActor{Actor: authz.Actor{Kind: authz.ActorAccount, ID: f.admin.ID}, AccountID: f.admin.ID, Source: "127.0.0.1", Capabilities: all}
-		w := httptest.NewRecorder()
-		api.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), authenticatedActorKey{}, actor)))
-		if w.Code != http.StatusOK {
+		if w := f.call(api, step.method, step.path, step.body, all...); w.Code != http.StatusOK {
 			t.Fatalf("%s %s: %d %s", step.method, step.path, w.Code, w.Body.String())
 		}
 	}
@@ -637,11 +703,107 @@ func TestValidRepositoryURL(t *testing.T) {
 		"ssh://git@example.com:x/settings.git":    false,
 		"git@example.com:-upload-pack=x":          false,
 		"git@-example.com:settings.git":           false,
+		"-oProxyCommand=x@host:p":                 false,
 		"https://example.com/settings.git":        false,
 		"example.com:settings.git":                false,
 	} {
 		if got := validRepositoryURL(s); got != want {
 			t.Errorf("validRepositoryURL(%q) = %v, want %v", s, got, want)
 		}
+	}
+}
+
+// A result of an earlier ask, which may name the repository before a change, is dropped, and so is any result while
+// sync is disabled.
+func TestSyncDropsStaleResults(t *testing.T) {
+	f := newSyncFixture(t)
+	f.enable(t)
+	f.sync.cycle(t.Context())
+	head, old := f.head(t), f.sync.askID
+	if err := f.sync.setEnabled(false); err != nil {
+		t.Fatal(err)
+	}
+	notices := len(f.notices(t))
+	f.result(t, head, gitsync.StateRejected)
+	if st, _ := f.sync.load(); st.LastPush != nil || len(f.notices(t)) != notices {
+		t.Fatalf("a result while disabled was taken: %+v, %+v", st.LastPush, f.notices(t))
+	}
+	if err := f.sync.configure(t.Context(), "git@example.com:other.git", syncTestHostKey, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.sync.setEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	f.sync.cycle(t.Context())
+	if f.sync.askID == old || f.sync.asked != head {
+		t.Fatalf("ask %s for %s, want a new ask for %s", f.sync.askID, f.sync.asked, head)
+	}
+	f.resultOf(t, old, head, gitsync.StatePushed)
+	if st, _ := f.sync.load(); st.LastPush != nil {
+		t.Fatalf("the old repository's result was taken: %+v", st.LastPush)
+	}
+	pushes := f.pushes()
+	f.sync.askedAt = f.sync.askedAt.Add(-syncPushEvery)
+	f.sync.cycle(t.Context())
+	if f.pushes() != pushes+1 {
+		t.Fatal("the new repository was not asked again")
+	}
+	f.result(t, head, gitsync.StatePushed)
+	if st, _ := f.sync.load(); st.LastPush == nil || st.LastPush.State != gitsync.StatePushed {
+		t.Fatalf("the current ask's result was dropped: %+v", st.LastPush)
+	}
+}
+
+// Another repository drops the probe: its answer is the old repository's host key.
+func TestSyncAnotherRepositoryDropsTheProbe(t *testing.T) {
+	f := newSyncFixture(t)
+	if err := f.sync.configure(t.Context(), "git@example.com:settings.git", "", "a"); err != nil {
+		t.Fatal(err)
+	}
+	id, err := f.sync.askProbe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.sync.configure(t.Context(), "git@example.com:other.git", "", "a"); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := bus.NewEvent(gitsync.ProbeResultType, "andaru-outbound", gitsync.ProbeResult{ID: id, HostKey: syncTestHostKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.deliver(t, gitsync.ProbeResultTopic, payload)
+	if f.sync.probe != nil {
+		t.Fatalf("probe = %+v", f.sync.probe)
+	}
+}
+
+// A local repository git cannot read is not taken for an empty one: the changes it guards are refused.
+func TestSyncDamagedRepositoryFailsClosed(t *testing.T) {
+	f := newSyncFixture(t)
+	f.enable(t)
+	f.sync.cycle(t.Context())
+	if err := f.sync.setEnabled(false); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.sync.repo, ".git", "HEAD"), []byte("garbage\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.sync.head(t.Context()); err == nil {
+		t.Fatal("head of a damaged repository")
+	}
+	if _, err := f.sync.generateIdentity(t.Context()); err == nil {
+		t.Fatal("a new identity over a damaged repository")
+	}
+	if err := f.sync.configure(t.Context(), "git@example.com:settings.git", "", "b"); err == nil {
+		t.Fatal("a rename over a damaged repository")
+	}
+}
+
+// The node name is taken as ValidateHostname normalizes it.
+func TestSyncAPINormalizesTheNodeName(t *testing.T) {
+	f := newSyncFixture(t)
+	w := f.call(f.api(nil), http.MethodPut, "/api/v1/sync/settings", `{"repositoryUrl":"git@example.com:settings.git","nodeName":"Router1"}`, authz.BackupsCreate)
+	if st, _ := f.sync.load(); w.Code != http.StatusOK || st.NodeName != "router1" {
+		t.Fatalf("answer %d %s, node %q", w.Code, w.Body.String(), st.NodeName)
 	}
 }

@@ -1,12 +1,12 @@
 package engine
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -86,13 +86,17 @@ func (c *syncCoordinator) status(ctx context.Context) (syncStatus, error) {
 	if err != nil {
 		return syncStatus{}, err
 	}
+	head, err := c.head(ctx)
+	if err != nil {
+		return syncStatus{}, err
+	}
 	out := syncStatus{Enabled: st.Enabled, RepositoryURL: st.RepositoryURL, HostKey: st.HostKey, NodeName: st.NodeName,
 		Identity: id != nil, IdentityExported: st.IdentityExported, DeployKey: c.publicKey("deploy"), SigningKey: c.publicKey("signing"),
-		Head: c.head(ctx), CommitError: c.commitErr, LastPush: st.LastPush, Probe: c.probe}
+		Head: head, CommitError: c.commitErr, LastPush: st.LastPush, Probe: c.probe}
 	if key, err := parseHostKey(st.HostKey); err == nil {
 		out.HostKeyFingerprint = ssh.FingerprintSHA256(key)
 	}
-	if v, ok, err := c.headVersion(ctx); err == nil && ok {
+	if v, ok, err := c.headVersion(ctx, head); err == nil && ok {
 		out.SavedVersion = strconv.FormatInt(v, 10)
 	}
 	return out, nil
@@ -108,16 +112,16 @@ func (a *syncAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, syncAPIPath), "/")
-	want, known := syncActions[action]
+	allow, known := syncActions[action]
+	if allow == http.MethodGet {
+		allow = "GET, HEAD"
+	}
 	switch {
 	case !known:
 		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
 		return
-	case action == "" && r.Method != http.MethodGet && r.Method != http.MethodHead:
-		methodNotAllowed(w, r, "GET, HEAD")
-		return
-	case action != "" && r.Method != want:
-		methodNotAllowed(w, r, want)
+	case !slices.Contains(strings.Split(allow, ", "), r.Method):
+		methodNotAllowed(w, r, allow)
 		return
 	}
 	switch action {
@@ -167,8 +171,8 @@ func (a *syncAPI) settings(w http.ResponseWriter, r *http.Request, actor request
 		return
 	}
 	node, invalid := ValidateHostname(in.NodeName)
-	if invalid != nil || node != in.NodeName {
-		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", cmp.Or(invalid, msg.New(setupHostnameCharacters)))
+	if invalid != nil {
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", invalid)
 		return
 	}
 	if in.HostKey != "" {
@@ -210,44 +214,40 @@ func (a *syncAPI) secret(w http.ResponseWriter, r *http.Request, actor requestAc
 		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden))
 		return
 	}
-	auditAction, target := audit.ActionSyncEnabled, ""
+	var run func() error
+	var respond func()
+	var auditAction audit.Action
+	target := ""
 	switch action {
 	case "identity":
+		var recipient string
 		auditAction = audit.ActionSyncIdentityGenerated
+		run = func() (err error) { recipient, err = a.sync.generateIdentity(r.Context()); return err }
+		respond = func() { writeJSON(w, r, http.StatusOK, map[string]string{"recipient": recipient}) }
 	case "identity/export":
+		var sealed []byte
 		auditAction, target = audit.ActionSecretExported, syncIdentityTarget
+		run = func() (err error) { sealed, err = a.sync.exportIdentity(r.Context(), in.Passphrase); return err }
+		respond = func() {
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("Content-Disposition", `attachment; filename="andaru-sync-identity.age"`)
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(sealed)
+		}
+	default:
+		auditAction = audit.ActionSyncEnabled
+		run = func() error { return a.sync.setEnabled(true) }
+		respond = func() { a.writeStatus(w, r) }
 	}
-	var recipient string
-	var sealed []byte
-	if !a.audited(w, r, actor, auditAction, target, func() error {
+	if a.audited(w, r, actor, auditAction, target, func() error {
 		return a.locked(r.Context(), func() error {
 			if err := verifyExportPassword(r.Context(), a.verify, actor, password); err != nil {
 				return err
 			}
-			var err error
-			switch action {
-			case "identity":
-				recipient, err = a.sync.generateIdentity(r.Context())
-			case "identity/export":
-				sealed, err = a.sync.exportIdentity(r.Context(), in.Passphrase)
-			default:
-				err = a.sync.setEnabled(true)
-			}
-			return err
+			return run()
 		})
 	}) {
-		return
-	}
-	switch action {
-	case "identity":
-		writeJSON(w, r, http.StatusOK, map[string]string{"recipient": recipient})
-	case "identity/export":
-		w.Header().Set("Content-Type", "application/octet-stream")
-		w.Header().Set("Content-Disposition", `attachment; filename="andaru-sync-identity.age"`)
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(sealed)
-	default:
-		a.writeStatus(w, r)
+		respond()
 	}
 }
 

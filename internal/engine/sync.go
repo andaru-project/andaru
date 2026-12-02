@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -13,7 +14,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -41,6 +41,10 @@ const (
 	syncCommitMessage            msg.Key = "sync.commitMessage"
 	syncCommitUsers              msg.Key = "sync.commitUsers"
 	syncCommitVersion            msg.Key = "sync.commitVersion"
+	syncIdentityInvalid          msg.Key = "sync.identityInvalid"
+	syncIdentityMissing          msg.Key = "sync.identityMissing"
+	syncIdentityUnreadable       msg.Key = "sync.identityUnreadable"
+	syncTrailerMissing           msg.Key = "sync.trailerMissing"
 	noticeSyncRejectedDetail     msg.Key = "notify.sync.rejected.detail"
 	noticeSyncRejectedSubject    msg.Key = "notify.sync.rejected.subject"
 	noticeSyncUnreachableDetail  msg.Key = "notify.sync.unreachable.detail"
@@ -73,9 +77,6 @@ var (
 	errSyncIdentityInUse       = errors.New("the local repository holds commits encrypted to the sync identity")
 	errSyncNodeInUse           = errors.New("the local repository holds commits of the node's folder")
 )
-
-// gitCommit is an object name as git prints it: SHA-1 or SHA-256.
-var gitCommit = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
 // syncSettings are <stateDir>/sync/settings.json.
 type syncSettings struct {
@@ -133,8 +134,9 @@ type syncCoordinator struct {
 	probe      *syncProbeState
 	// commitErr is why the last run did not commit, until one does.
 	commitErr *msg.Error
-	// asked is the head whose push was last asked for, and when.
+	// asked is the head whose push was last asked for, the ask's ID, which its result echoes, and when.
 	asked   string
+	askID   string
 	askedAt time.Time
 	// told is each notification as this run last published it, by key.
 	told map[string]bool
@@ -173,7 +175,7 @@ func (c *syncCoordinator) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case m := <-c.results:
-			c.handle(ctx, m)
+			c.handle(m)
 		case <-c.poke:
 		case <-timer.C:
 		}
@@ -182,10 +184,10 @@ func (c *syncCoordinator) run(ctx context.Context) {
 }
 
 // handle records a result from outbound.
-func (c *syncCoordinator) handle(ctx context.Context, m syncMessage) {
+func (c *syncCoordinator) handle(m syncMessage) {
 	switch m.topic {
 	case gitsync.ResultTopic:
-		c.pushResult(ctx, m.payload)
+		c.pushResult(m.payload)
 	case gitsync.ProbeResultTopic:
 		c.probeResult(m.payload)
 	}
@@ -211,7 +213,11 @@ func (c *syncCoordinator) cycle(ctx context.Context) time.Duration {
 		c.log.Warn("settings not committed to the local repository", "error", err)
 		wait = syncPushEvery
 	}
-	head := c.head(ctx)
+	head, err := c.head(ctx)
+	if err != nil {
+		c.log.Warn("read the local repository's head", "error", err)
+		return syncPushEvery
+	}
 	every := time.Duration(0)
 	switch {
 	case head == "":
@@ -224,9 +230,12 @@ func (c *syncCoordinator) cycle(ctx context.Context) time.Duration {
 		return wait
 	}
 	if head != c.asked || time.Since(c.askedAt) >= every {
+		if head != c.asked {
+			c.askID = uuid.NewString()
+		}
 		remote, err := c.remote(st)
 		if err == nil {
-			err = c.ask(gitsync.PushTopic, gitsync.PushType, gitsync.Push{Remote: remote, Commit: head})
+			err = c.ask(gitsync.PushTopic, gitsync.PushType, gitsync.Push{Remote: remote, ID: c.askID, Commit: head})
 		}
 		if err != nil {
 			c.log.Warn("ask for a push of the settings repository", "commit", head, "error", err)
@@ -291,19 +300,19 @@ func (c *syncCoordinator) identity() (*age.X25519Identity, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, msg.Wrap(syncIdentityUnreadable, err)
 	}
 	defer f.Close()
 	ids, err := age.ParseIdentities(f)
 	if err != nil {
-		return nil, err
+		return nil, msg.Wrap(syncIdentityUnreadable, err)
 	}
 	if len(ids) != 1 {
-		return nil, errors.New("the sync identity is not one identity")
+		return nil, msg.New(syncIdentityInvalid)
 	}
 	id, ok := ids[0].(*age.X25519Identity)
 	if !ok {
-		return nil, errors.New("the sync identity is not an X25519 identity")
+		return nil, msg.New(syncIdentityInvalid)
 	}
 	return id, nil
 }
@@ -315,12 +324,16 @@ func (c *syncCoordinator) generateIdentity(ctx context.Context) (string, error) 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st, err := c.load()
+	head := ""
+	if err == nil {
+		head, err = c.head(ctx)
+	}
 	switch {
 	case err != nil:
 		return "", err
 	case st.Enabled:
 		return "", errSyncEnabled
-	case c.head(ctx) != "":
+	case head != "":
 		return "", errSyncIdentityInUse
 	}
 	id, err := age.GenerateX25519Identity()
@@ -369,12 +382,16 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st, err := c.load()
+	head := ""
+	if err == nil {
+		head, err = c.head(ctx)
+	}
 	switch {
 	case err != nil:
 		return err
 	case st.Enabled:
 		return errSyncEnabled
-	case st.NodeName != "" && node != st.NodeName && c.head(ctx) != "":
+	case st.NodeName != "" && node != st.NodeName && head != "":
 		return errSyncNodeInUse
 	}
 	for _, name := range []string{"deploy", "signing"} {
@@ -385,6 +402,9 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 	if hostKey == "" && repository == st.RepositoryURL {
 		hostKey = st.HostKey
 	}
+	if repository != st.RepositoryURL {
+		c.probe = nil // its answer is another repository's host key
+	}
 	if repository != st.RepositoryURL || hostKey != st.HostKey {
 		c.forgetPush(&st)
 	}
@@ -393,7 +413,7 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 }
 
 // setEnabled turns committing on or off. Enabling needs the settings, the pinned host key and the exported identity.
-// Either forgets the last push, which was to the repository as it was then.
+// Either forgets the last push, which was to the repository as it was then; disabling forgets the commit error.
 func (c *syncCoordinator) setEnabled(enabled bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -418,6 +438,9 @@ func (c *syncCoordinator) setEnabled(enabled bool) error {
 	}
 	st.Enabled = enabled
 	c.forgetPush(&st)
+	if !enabled {
+		c.commitErr = nil
+	}
 	if err = c.save(st); err != nil {
 		return err
 	}
@@ -428,7 +451,7 @@ func (c *syncCoordinator) setEnabled(enabled bool) error {
 // forgetPush drops the last push result and its notifications.
 func (c *syncCoordinator) forgetPush(st *syncSettings) {
 	st.LastPush = nil
-	c.asked = ""
+	c.asked, c.askID = "", ""
 	c.tell(gitsync.StateUnreachable, false, nil)
 	c.tell(gitsync.StateRejected, false, nil)
 }
@@ -490,38 +513,44 @@ func (c *syncCoordinator) git(ctx context.Context, stdin string, args ...string)
 	return stdout.String(), nil
 }
 
-// head is the local repository's HEAD commit, "" before the first.
-func (c *syncCoordinator) head(ctx context.Context) string {
-	out, err := c.git(ctx, "", "rev-parse", "-q", "--verify", "HEAD^{commit}")
-	if err != nil {
-		return ""
+// head is the local repository's HEAD commit, "" before the first. An error says git could not tell: a damaged
+// repository must not pass for an empty one.
+func (c *syncCoordinator) head(ctx context.Context) (string, error) {
+	if _, err := os.Stat(filepath.Join(c.repo, ".git")); errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	} else if err != nil {
+		return "", err
 	}
-	return strings.TrimSpace(out)
+	out, err := c.git(ctx, "", "rev-parse", "-q", "--verify", "HEAD^{commit}")
+	if exit := (*exec.ExitError)(nil); errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return "", nil // no commit yet
+	}
+	return strings.TrimSpace(out), err
 }
 
-// headVersion is the saved version HEAD's trailer names; false before the first commit.
-func (c *syncCoordinator) headVersion(ctx context.Context) (int64, bool, error) {
-	if c.head(ctx) == "" {
+// headVersion is the saved version head's trailer names; false before the first commit.
+func (c *syncCoordinator) headVersion(ctx context.Context, head string) (int64, bool, error) {
+	if head == "" {
 		return 0, false, nil
 	}
-	out, err := c.git(ctx, "", "log", "-1", "--format=%(trailers:key="+syncTrailer+",valueonly=true)")
+	out, err := c.git(ctx, "", "log", "-1", "--format=%(trailers:key="+syncTrailer+",valueonly=true)", head)
 	if err != nil {
 		return 0, false, err
 	}
 	n, err := strconv.ParseInt(strings.TrimSpace(out), 10, 64)
 	if err != nil {
-		return 0, false, fmt.Errorf("HEAD has no %s trailer: %w", syncTrailer, err)
+		return 0, false, msg.New(syncTrailerMissing).With(map[string]any{"commit": head})
 	}
 	return n, true, nil
 }
 
-// headTree is HEAD's shared folder and node's.
-func (c *syncCoordinator) headTree(ctx context.Context, node string) (config.SyncTree, error) {
+// headTree is head's shared folder and node's.
+func (c *syncCoordinator) headTree(ctx context.Context, head, node string) (config.SyncTree, error) {
 	tree := config.SyncTree{}
-	if c.head(ctx) == "" {
+	if head == "" {
 		return tree, nil
 	}
-	out, err := c.git(ctx, "", "ls-tree", "-r", "-z", "--name-only", "HEAD", "--", "shared", "nodes/"+node)
+	out, err := c.git(ctx, "", "ls-tree", "-r", "-z", "--name-only", head, "--", "shared", "nodes/"+node)
 	if err != nil {
 		return nil, err
 	}
@@ -529,7 +558,7 @@ func (c *syncCoordinator) headTree(ctx context.Context, node string) (config.Syn
 		if p == "" {
 			continue
 		}
-		blob, err := c.git(ctx, "", "cat-file", "blob", "HEAD:"+p)
+		blob, err := c.git(ctx, "", "cat-file", "blob", head+":"+p)
 		if err != nil {
 			return nil, err
 		}
@@ -552,7 +581,7 @@ func (c *syncCoordinator) initRepository(ctx context.Context) error {
 func (c *syncCoordinator) commitAll(ctx context.Context, st *syncSettings) error {
 	id, err := c.identity()
 	if err == nil && id == nil {
-		err = errSyncIdentityRequired
+		err = msg.New(syncIdentityMissing)
 	}
 	if err == nil {
 		err = c.initRepository(ctx)
@@ -560,22 +589,26 @@ func (c *syncCoordinator) commitAll(ctx context.Context, st *syncSettings) error
 	if err != nil {
 		return err
 	}
-	head, err := c.store.Export(ctx, "", true)
+	saved, err := c.store.Export(ctx, "", true)
 	if err != nil {
 		return err
 	}
-	last, committed, err := c.headVersion(ctx)
+	head, err := c.head(ctx)
+	if err != nil {
+		return err
+	}
+	last, committed, err := c.headVersion(ctx, head)
 	if err != nil {
 		return err
 	}
 	last = max(last, st.Processed)
-	headNumber, err := strconv.ParseInt(string(head.SavedVersion), 10, 64)
+	savedNumber, err := strconv.ParseInt(string(saved.SavedVersion), 10, 64)
 	if err != nil {
 		return err
 	}
 	var missed []config.Version
-	if committed && last < headNumber {
-		if missed, err = c.versionsBetween(ctx, last, head.SavedVersion); err != nil {
+	if committed && last < savedNumber {
+		if missed, err = c.versionsBetween(ctx, last, saved.SavedVersion); err != nil {
 			return err
 		}
 	}
@@ -584,15 +617,15 @@ func (c *syncCoordinator) commitAll(ctx context.Context, st *syncSettings) error
 		if err != nil {
 			return err
 		}
-		if err = c.commitVersion(ctx, st.NodeName, id, docs, false, false); err != nil {
+		if head, err = c.commitVersion(ctx, head, st.NodeName, id, docs, false, false); err != nil {
 			return err
 		}
 	}
-	if err = c.commitVersion(ctx, st.NodeName, id, head, true, committed && last == headNumber); err != nil {
+	if _, err = c.commitVersion(ctx, head, st.NodeName, id, saved, true, committed && last == savedNumber); err != nil {
 		return err
 	}
-	if st.Processed != headNumber {
-		st.Processed = headNumber
+	if st.Processed != savedNumber {
+		st.Processed = savedNumber
 		return c.save(*st)
 	}
 	return nil
@@ -625,34 +658,34 @@ func (c *syncCoordinator) versionsBetween(ctx context.Context, last int64, head 
 
 // commitVersion writes docs into the work tree and commits them when they change it. The newest version takes the
 // identity store's users; an earlier one keeps HEAD's, since users have no history. usersOnly says docs' version was
-// written already, so only the users can have changed.
-func (c *syncCoordinator) commitVersion(ctx context.Context, node string, id *age.X25519Identity, docs config.BackupDocuments, newest, usersOnly bool) error {
+// written already, so only the users can have changed. It returns the head after it, head when it made no commit.
+func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, id *age.X25519Identity, docs config.BackupDocuments, newest, usersOnly bool) (string, error) {
 	catalog, err := c.store.AddonCatalogAt(ctx, docs.SavedVersion)
 	if err != nil {
-		return err
+		return "", err
 	}
 	tree, err := config.SplitForSync(docs, catalog, node)
 	if err != nil {
-		return err
+		return "", err
 	}
-	previous, err := c.headTree(ctx, node)
+	previous, err := c.headTree(ctx, head, node)
 	if err != nil {
-		return err
+		return "", err
 	}
 	var users identity.RestoreDocuments
 	switch {
 	case newest:
 		exported, err := c.identities.ExportBackup(ctx, true)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if users, err = identity.SyncDocuments(exported); err != nil {
-			return err
+			return "", err
 		}
 	case previous[syncUsersPath] != nil:
 		plain, err := config.DecryptSecrets(previous, id)
 		if err != nil {
-			return err
+			return "", err
 		}
 		users.Users, users.UserCredentials = plain[syncUsersPath], plain[syncCredentialsPath]
 	}
@@ -660,38 +693,40 @@ func (c *syncCoordinator) commitVersion(ctx context.Context, node string, id *ag
 		tree[syncUsersPath], tree[syncCredentialsPath] = users.Users, users.UserCredentials
 	}
 	if tree, err = config.EncryptSecrets(tree, id, previous); err != nil {
-		return err
+		return "", err
 	}
 	folders := []string{"shared", "nodes/" + node}
 	for _, folder := range folders {
 		if err = os.RemoveAll(filepath.Join(c.repo, folder)); err != nil {
-			return err
+			return "", err
 		}
 	}
 	for p, data := range tree {
 		file := filepath.Join(c.repo, filepath.FromSlash(p))
 		if err = os.MkdirAll(filepath.Dir(file), 0o750); err != nil {
-			return err
+			return "", err
 		}
 		if err = os.WriteFile(file, data, 0o640); err != nil {
-			return err
+			return "", err
 		}
 	}
 	if _, err = c.git(ctx, "", append([]string{"add", "-A", "--"}, folders...)...); err != nil {
-		return err
+		return "", err
 	}
 	status, err := c.git(ctx, "", append([]string{"status", "--porcelain", "--"}, folders...)...)
 	if err != nil || status == "" {
-		return err
+		return head, err
 	}
 	signing, err := c.key("signing")
 	if err != nil {
-		return err
+		return "", err
 	}
-	_, err = c.git(ctx, c.message(ctx, docs.SavedVersion, usersOnly),
+	if _, err = c.git(ctx, c.message(ctx, docs.SavedVersion, usersOnly),
 		"-c", "user.name=Andaru", "-c", "user.email="+node, "-c", "gpg.format=ssh", "-c", "user.signingKey="+signing,
-		"commit", "-q", "-S", "--no-verify", "-F", "-")
-	return err
+		"commit", "-q", "-S", "--no-verify", "-F", "-"); err != nil {
+		return "", err
+	}
+	return c.head(ctx)
 }
 
 // message is a commit's message: what the version changed, who saved it, and the trailer naming it. It is English,
@@ -701,21 +736,21 @@ func (c *syncCoordinator) message(ctx context.Context, v config.Version, usersOn
 	if usersOnly {
 		return msg.New(syncCommitUsers).Error() + trailer
 	}
-	subject := msg.New(syncCommitVersion).With(map[string]any{"version": string(v)})
 	view, err := c.store.Version(ctx, v)
-	if err != nil {
-		c.log.Warn("read a saved version's changes for its commit", "version", v, "error", err)
-		return subject.Error() + trailer
+	if err != nil || len(view.Changes) == 0 {
+		if err != nil {
+			c.log.Warn("read a saved version's changes for its commit", "version", v, "error", err)
+		}
+		return msg.New(syncCommitVersion).With(map[string]any{"version": string(v)}).Error() + trailer
 	}
 	var body strings.Builder
+	first := ""
 	for _, change := range view.Changes {
 		name := change.Collection
 		if change.ID != change.Collection {
 			name += "/" + change.ID
 		}
-		if body.Len() == 0 {
-			subject = msg.New(syncCommitMessage).With(map[string]any{"count": len(view.Changes), "object": name})
-		}
+		first = cmp.Or(first, name)
 		mark := "M"
 		if change.Created {
 			mark = "A"
@@ -724,6 +759,7 @@ func (c *syncCoordinator) message(ctx context.Context, v config.Version, usersOn
 		}
 		body.WriteString(mark + " " + name + "\n")
 	}
+	subject := msg.New(syncCommitMessage).With(map[string]any{"count": len(view.Changes), "object": first})
 	actor := msg.New(syncCommitActor).With(map[string]any{"actor": c.login(ctx, view.Actor)})
 	return subject.Error() + "\n\n" + body.String() + "\n" + actor.Error() + trailer
 }
@@ -748,18 +784,20 @@ func (c *syncCoordinator) login(ctx context.Context, label string) string {
 	return account.Login
 }
 
-// pushResult records a push result for a commit of the local repository, and raises or clears its notifications.
-func (c *syncCoordinator) pushResult(ctx context.Context, payload []byte) {
+// pushResult records the result of the push last asked for, and raises or clears its notifications. A result of an
+// earlier ask, which may name another repository, is dropped, and so is any while sync is disabled: disabling forgets
+// the ask.
+func (c *syncCoordinator) pushResult(payload []byte) {
 	var r gitsync.Result
-	if e := (bus.Event{Data: &r}); json.Unmarshal(payload, &e) != nil || e.Type != gitsync.ResultType || !gitCommit.MatchString(r.Commit) ||
+	if e := (bus.Event{Data: &r}); json.Unmarshal(payload, &e) != nil || e.Type != gitsync.ResultType ||
 		!slices.Contains([]string{gitsync.StatePushed, gitsync.StateUnreachable, gitsync.StateRejected}, r.State) {
 		c.log.Warn("settings repository push result dropped: not a result")
 		return
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if _, err := c.git(ctx, "", "cat-file", "-e", r.Commit+"^{commit}"); err != nil {
-		return // not this repository's
+	if r.ID == "" || r.ID != c.askID || r.Commit != c.asked {
+		return
 	}
 	st, err := c.load()
 	if err != nil {
@@ -784,9 +822,10 @@ func (c *syncCoordinator) tell(state string, raise bool, reason *msg.Error) {
 	r := notify.Raise{Key: key}
 	if raise {
 		r.Severity, r.Link, r.Requires = notify.Warning, syncPage, string(authz.BackupsCreate)
-		r.Subject, r.Detail = msg.New(noticeSyncUnreachableSubject), msg.New(noticeSyncUnreachableDetail)
 		if state == gitsync.StateRejected {
 			r.Subject, r.Detail = msg.New(noticeSyncRejectedSubject), msg.New(noticeSyncRejectedDetail)
+		} else {
+			r.Subject, r.Detail = msg.New(noticeSyncUnreachableSubject), msg.New(noticeSyncUnreachableDetail)
 		}
 		if reason != nil {
 			r.Lines = []*msg.Error{notify.Clip(reason)}
