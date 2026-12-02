@@ -758,6 +758,14 @@ func TestAddonSummaryMetrics(t *testing.T) {
 	if got, want := summary(installed, false, false), `[{"name":"/","title":"All"},{"name":"dns","title":"DNS"}]`; got != want {
 		t.Fatalf("installed: %s, want %s", got, want)
 	}
+	// A keyed title ships its texts beside it, for the UI to resolve.
+	keyed := *m
+	keyed.Metrics = slices.Clone(m.Metrics)
+	keyed.Metrics[1].Title = addon.Text{I18n: "metrics.dns"}
+	keyed.I18n = map[string]map[string]string{"en": {"metrics.dns": "DNS queries"}}
+	if s := api.buildSummary(t.Context(), &keyed, cat, false, false, false, installed, stagedSnapshot{}, nil, generation.SafeModeStatus{}); s.I18n["en"]["metrics.dns"] != "DNS queries" {
+		t.Errorf("keyed title texts: %v", s.I18n)
+	}
 	for name, got := range map[string]string{
 		"not installed":   summary(nil, false, false),
 		"pin unavailable": summary(installed, true, false),

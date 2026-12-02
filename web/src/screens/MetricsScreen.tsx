@@ -126,6 +126,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
   const urls = metricsUrls(saved, segments, allVips);
   // Add-on metrics are served whenever the listener is enabled, so its run-time addresses answer then too.
   const dynamicSegments = saved?.enabled ? runtimeSegments(saved, segments) : [];
+  // Add-on URLs name the first fixed host only: the node URLs above list every host, and the paths are the same on each.
   const origin = metricsOrigins(saved, segments, allVips)[0] ?? '';
   // Installed add-ons with declared metrics; odd entries (no slug, no metric name) are left out.
   const addonRows = resource.data.addons?.flatMap((a) => {
