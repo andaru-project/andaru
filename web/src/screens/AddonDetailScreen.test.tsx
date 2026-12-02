@@ -484,7 +484,10 @@ it('shows the catalog icon and release notes, retrying after a failed fetch and 
   expect(changelogCalls).toBe(2);
 });
 
-it('lands reviewing the update when Review update on the add-ons list opened it', async () => {
+it.each([
+  { who: 'someone who can change the configuration', permissions: ['addons.read', 'configuration.read', 'configuration.write'], reviews: true },
+  { who: 'nobody who cannot', permissions: ['addons.read', 'configuration.read'], reviews: false },
+])('lands reviewing the update the add-ons list asked for, for $who', async ({ permissions, reviews }) => {
   const detail = makeDetail();
   detail.manifest.properties = [{ name: 'uiHost', type: 'string', title: 'WebUI Hostname' }];
   detail.saved = { id: 'org.andaru.sample', enabled: true, settings: { uiHost: 'sample.lan' } };
@@ -512,6 +515,57 @@ it('lands reviewing the update when Review update on the add-ons list opened it'
           element={
             <AddonDetailScreen
               api={new ApiClient('csrf-tok')}
+              session={session(permissions)}
+              onSaved={() => {}}
+              onSessionLost={noopSessionLost}
+            />
+          }
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText(/Version .* available in the catalog/)).toBeInTheDocument();
+  if (!reviews) {
+    expect(screen.queryByLabelText('Region')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Install update' })).not.toBeInTheDocument();
+    return;
+  }
+  expect(await screen.findByLabelText('Region')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Review update' })).not.toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: 'Install update' }).length).toBeGreaterThan(0);
+});
+
+it('does not review a later update when the one the add-ons list asked for was gone', async () => {
+  const detail = makeDetail();
+  // Downloading keeps the page reading the add-on: the next read brings an update.
+  detail.staged = { ...detail.staged, staging: true };
+  let reads = 0;
+  fetchRoutes({
+    '/api/v1/addons/sample': () => jsonResponse(200, reads++ === 0 ? detail : {
+      ...detail,
+      runtime: { ...detail.runtime, updateAvailable: true },
+      update: {
+        manifestDigest: 'c'.repeat(64),
+        version: '2.0.0',
+        application: { name: 'SampleApp', version: '3.0.0' },
+        image: sampleDigest,
+        imageTag: 'v3.0.0',
+        staged: { present: true, staging: false, digest: sampleDigest },
+        manifest: { ...detail.manifest, version: '2.0.0' },
+      },
+    }),
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+    '/api/v1/config/zones': zonesFixture,
+    '/api/v1/config/addons/org.andaru.sample': { value: detail.saved, version: '3' },
+  });
+  render(
+    <MemoryRouter initialEntries={[{ pathname: '/system/addons/sample', state: { reviewUpdate: true } }]}>
+      <Routes>
+        <Route
+          path="/system/addons/:slug"
+          element={
+            <AddonDetailScreen
+              api={new ApiClient('csrf-tok')}
               session={session(['addons.read', 'configuration.read', 'configuration.write'])}
               onSaved={() => {}}
               onSessionLost={noopSessionLost}
@@ -521,9 +575,12 @@ it('lands reviewing the update when Review update on the add-ons list opened it'
       </Routes>
     </MemoryRouter>,
   );
-  expect(await screen.findByLabelText('Region')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Review update' })).not.toBeInTheDocument();
-  expect(screen.getAllByRole('button', { name: 'Install update' }).length).toBeGreaterThan(0);
+  expect(await screen.findByRole('button', { name: 'Save settings' })).toBeInTheDocument();
+  await vi.waitFor(() => {
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(screen.getByRole('button', { name: 'Review update' })).toBeInTheDocument();
+  });
+  expect(screen.queryByRole('button', { name: 'Install update' })).not.toBeInTheDocument();
 });
 
 it('keeps the installed version until an update is reviewed, then downloads and installs it in one action, again after failed downloads', async () => {

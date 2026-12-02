@@ -138,10 +138,17 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   // While an update is reviewed, the form is the newer catalog entry's; saving it moves the add-on there.
   const location = useLocation();
   // Review update on the add-ons list lands here reviewing it.
-  const [reviewingUpdate, setReviewingUpdate] = useState(() => Boolean((location.state as { reviewUpdate?: boolean } | null)?.reviewUpdate));
+  const reviewRequested = Boolean((location.state as { reviewUpdate?: boolean } | null)?.reviewUpdate);
+  const [reviewingUpdate, setReviewingUpdate] = useState(reviewRequested);
   const navigate = useNavigate();
   const update = detail?.update;
-  const reviewing = reviewingUpdate && Boolean(update?.manifest);
+  const reviewing = reviewingUpdate && canReadConfig && canWriteConfig && Boolean(detail?.installed && update?.manifest);
+  // An update gone by the time the page reads the add-on ends the review: a later one is not reviewed unasked.
+  if (reviewingUpdate && loaded?.detail.slug === slug && !loaded.detail.update?.manifest) setReviewingUpdate(false);
+  // What the add-ons list asked for is taken once: a reload, or Back, opens the page as it is.
+  useEffect(() => {
+    if (location.state) void navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null });
+  }, [location, navigate]);
   const stagedError = detail?.staged.error ? engineText(detail.staged.error) : '';
   const updateStagedError = update?.staged.error ? engineText(update.staged.error) : '';
   const manifest = reviewing ? update?.manifest : detail?.manifest;
@@ -198,6 +205,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   const [seenSlug, setSeenSlug] = useState(slug);
   if (seenSlug !== slug) {
     setSeenSlug(slug);
+    setReviewingUpdate(reviewRequested);
     setSelectedLog('');
     setSaveNotice('');
     setSaveError('');

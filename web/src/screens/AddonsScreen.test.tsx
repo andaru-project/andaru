@@ -12,8 +12,13 @@ import { AddonsScreen } from './AddonsScreen';
 const noopSessionLost = () => {};
 
 function LocationDisplay() {
-  const { pathname } = useLocation();
-  return <div data-testid="location">{pathname}</div>;
+  const { pathname, state } = useLocation();
+  return (
+    <>
+      <div data-testid="location">{pathname}</div>
+      <div data-testid="location-state">{JSON.stringify(state)}</div>
+    </>
+  );
 }
 
 const sampleDigest = 'ghcr.io/tailscale/tailscale@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -255,6 +260,15 @@ it('installs an add-on again from its kept settings, disabled', async () => {
     ifMatch: '"org.andaru.tailscale.6"',
     body: { id: tailscaleItem.id, enabled: false, settings: { authKey: { secret: 'authKey' } }, interfaces: [{ name: 'tailscale0', zone: 'zone-vpn' }] },
   }]);
+});
+
+it('opens an add-on with Review update asking its page to review the update', async () => {
+  fetchRoutes({ '/api/v1/addons': listFixture });
+  renderList();
+  const card = (await screen.findByRole('heading', { name: 'Sample DNS' })).closest<HTMLElement>('.addon-card')!;
+  await userEvent.click(within(card).getByRole('link', { name: 'Review update' }));
+  expect(await screen.findByTestId('location')).toHaveTextContent('/system/addons/sample');
+  expect(screen.getByTestId('location-state')).toHaveTextContent('{"reviewUpdate":true}');
 });
 
 it('lets only someone who manages add-ons install one not downloaded yet', async () => {
