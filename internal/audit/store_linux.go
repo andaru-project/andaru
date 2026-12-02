@@ -449,6 +449,10 @@ func (s *Store) listEvents(ctx context.Context, where string, bound uint64, limi
 }
 
 func openDatabase(ctx context.Context, stateDir string) (*sql.DB, error) {
+	// The driver creates -wal and -shm with the umask's mode, not the database's, and the store refuses any but 0600.
+	// Restoring it races another open only where the umask is not already 0077, as the units set it; that open fails
+	// closed.
+	defer syscall.Umask(syscall.Umask(0o077))
 	finalPath := filepath.Join(stateDir, "audit.db")
 	_, statErr := os.Lstat(finalPath)
 	if statErr != nil && !os.IsNotExist(statErr) {

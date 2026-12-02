@@ -37,6 +37,10 @@ func openStore(ctx context.Context, stateDir string, beforeInitCommit, beforeChe
 	if os.Geteuid() != 0 || !filepath.IsAbs(stateDir) || filepath.Clean(stateDir) != stateDir {
 		return nil, errors.New("identity store requires root and canonical absolute state directory")
 	}
+	// The driver creates -wal and -shm with the umask's mode, not the database's, and the store refuses any but 0600.
+	// Restoring it races another open only where the umask is not already 0077, as the units set it; that open fails
+	// closed.
+	defer syscall.Umask(syscall.Umask(0o077))
 	if err := securefs.CheckAncestors(filepath.Dir(stateDir)); err != nil {
 		return nil, err
 	}

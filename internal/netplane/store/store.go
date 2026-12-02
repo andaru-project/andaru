@@ -7,6 +7,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"slices"
 	"sort"
 	"time"
@@ -47,7 +48,8 @@ type Store struct {
 
 // Open opens (or creates) a SQLite database at path in WAL mode and runs embedded migrations.
 func Open(ctx context.Context, path string) (*Store, error) {
-	db, err := sql.Open("sqlite3", path)
+	// A deferred BEGIN, as before: the driver's default is IMMEDIATE.
+	db, err := sql.Open("sqlite3", "file:"+(&url.URL{Path: path}).EscapedPath()+"?_txlock=deferred")
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite %q: %w", path, err)
 	}

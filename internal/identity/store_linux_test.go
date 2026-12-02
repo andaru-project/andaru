@@ -138,9 +138,6 @@ func TestOpenRejectsUnsafeDatabaseMembers(t *testing.T) {
 			if err = os.WriteFile(p, []byte("unsafe"), 0644); err != nil {
 				t.Fatal(err)
 			}
-			if err = os.Chmod(p, 0644); err != nil { // past the umask
-				t.Fatal(err)
-			}
 			if _, err = Open(context.Background(), dir); err == nil {
 				t.Fatal("accepted unsafe database sidecar")
 			}
