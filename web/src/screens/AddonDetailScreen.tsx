@@ -306,12 +306,11 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     setSaveError('');
     setInstallAfterDownload({ digest, earlierError: staged.error && JSON.stringify(staged.error) });
     try {
-      if (!staged.staging) {
-        await api.stageAddon(slug, digest);
-        // This download has started: an error from now on is its own, even one that reads as the earlier one did.
-        setInstallAfterDownload({ digest });
-      }
+      if (!staged.staging) await api.stageAddon(slug, digest);
       await resource.reload();
+      // The page now reads this download's state: an error from now on is its own, even one that reads as the earlier
+      // one did. An install it already ended stays ended.
+      setInstallAfterDownload((current) => (current?.digest === digest ? { digest } : current));
     } catch (err) {
       setInstallAfterDownload(null);
       reportError(err, onSessionLost, setSaveError);
