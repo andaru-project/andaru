@@ -18,8 +18,11 @@ const (
 // MetricsNodeExporterPort is node_exporter's own port, on loopback; the listener may not take it.
 const MetricsNodeExporterPort = 9199
 
-// metricsListener names the listener in hostListeners.
-const metricsListener = "the metrics listener"
+// metricsListener and nodeExporterListener name the listener and node_exporter in hostListeners.
+const (
+	metricsListener      = "the metrics listener"
+	nodeExporterListener = "node_exporter"
+)
 
 // metricsService is the listener scrapers reach node_exporter and the add-ons' metrics through, on the segments and
 // virtual addresses it names.
@@ -117,13 +120,14 @@ func validateMetrics(d *declaration) []FieldError {
 	}
 	if m.Port == MetricsNodeExporterPort {
 		bad("/metrics/port", msg.New(metricsPortNodeExporter).With(map[string]any{"port": m.Port}))
-	} else {
-		for _, l := range hostListeners(d) {
-			if l.protocol != "tcp" || l.port != m.Port || l.what == metricsListener {
-				continue
-			}
+	}
+	for _, l := range hostListeners(d) {
+		switch {
+		case l.protocol != "tcp" || l.what == metricsListener || l.what == nodeExporterListener:
+		case l.port == m.Port:
 			bad("/metrics/port", portTaken(l, "tcp"))
-			break
+		case l.port == MetricsNodeExporterPort && m.NodeExporter:
+			bad("/metrics/nodeExporter", portTaken(l, "tcp"))
 		}
 	}
 	return out
