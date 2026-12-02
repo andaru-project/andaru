@@ -7,7 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/andaru-project/andaru/internal/generation"
 )
 
 func writeCgroup(t *testing.T, dir string, files map[string]string) {
@@ -27,7 +30,11 @@ func writeCgroup(t *testing.T, dir string, files map[string]string) {
 // omit their series only, as does systemctl failing.
 func TestAddonResources(t *testing.T) {
 	stateDir, cgroups := t.TempDir(), t.TempDir()
-	seedLiveGeneration(t, stateDir, 1, "7", "busy", "lean", "stopped")
+	units := map[string][]byte{"/run/systemd/system/andaru-addon-busy@addresses.socket": nil, "/run/systemd/system/andaru-addon-stopped@addresses.socket": nil}
+	for _, slug := range []string{"busy", "lean", "stopped"} {
+		units["/run/containers/systemd/andaru-addon-"+slug+".container"] = nil
+	}
+	seedLiveFiles(t, stateDir, 1, "7", units)
 	writeCgroup(t, filepath.Join(cgroups, "andaru-addon-busy.service"), map[string]string{
 		"cpu.stat":            "usage_usec 1500000\nuser_usec 1000000\nsystem_usec 500000\nnr_periods 9\nnr_throttled 3\nthrottled_usec 250\n",
 		"memory.current":      "4096\n",
@@ -58,8 +65,10 @@ func TestAddonResources(t *testing.T) {
 	var showErr error
 	show := func(_ context.Context, units []string) ([]byte, error) {
 		asked = units
+		// A socket unit counts its sockets' traffic, added to its add-on's; one systemd has no figure for counts nothing.
 		return []byte("Id=andaru-addon-busy.service\nIPIngressBytes=1000\nIPEgressBytes=2000\nIPIngressPackets=10\nIPEgressPackets=20\n\n" +
-			"Id=andaru-addon-lean.service\nIPIngressBytes=[no data]\nIPEgressBytes=18446744073709551615\nIPIngressPackets=3\nIPEgressPackets=[no data]\n"), showErr
+			"IPIngressBytes=500\nIPEgressBytes=[no data]\nIPIngressPackets=5\nIPEgressPackets=5\nId=andaru-addon-busy@addresses.socket\n\n" +
+			"Id=andaru-addon-lean.service\nIPIngressBytes=[no data]\nIPEgressBytes=[no data]\nIPIngressPackets=3\nIPEgressPackets=[no data]\n"), showErr
 	}
 	h := addonResources(stateDir, cgroups, show)
 	serve := func() string {
@@ -158,24 +167,24 @@ andaru_addon_tasks{addon="lean"} 1
 # TYPE andaru_addon_tasks_max gauge
 andaru_addon_tasks_max{addon="busy"} 100
 `
-	const network = `# HELP andaru_addon_network_receive_bytes_total IP bytes the add-on received.
+	const network = `# HELP andaru_addon_network_receive_bytes_total IP bytes the add-on received, loopback included.
 # TYPE andaru_addon_network_receive_bytes_total counter
-andaru_addon_network_receive_bytes_total{addon="busy"} 1000
-# HELP andaru_addon_network_transmit_bytes_total IP bytes the add-on sent.
+andaru_addon_network_receive_bytes_total{addon="busy"} 1500
+# HELP andaru_addon_network_transmit_bytes_total IP bytes the add-on sent, loopback included.
 # TYPE andaru_addon_network_transmit_bytes_total counter
 andaru_addon_network_transmit_bytes_total{addon="busy"} 2000
-# HELP andaru_addon_network_receive_packets_total IP packets the add-on received.
+# HELP andaru_addon_network_receive_packets_total IP packets the add-on received, loopback included.
 # TYPE andaru_addon_network_receive_packets_total counter
-andaru_addon_network_receive_packets_total{addon="busy"} 10
+andaru_addon_network_receive_packets_total{addon="busy"} 15
 andaru_addon_network_receive_packets_total{addon="lean"} 3
-# HELP andaru_addon_network_transmit_packets_total IP packets the add-on sent.
+# HELP andaru_addon_network_transmit_packets_total IP packets the add-on sent, loopback included.
 # TYPE andaru_addon_network_transmit_packets_total counter
-andaru_addon_network_transmit_packets_total{addon="busy"} 20
+andaru_addon_network_transmit_packets_total{addon="busy"} 25
 `
 	if got := serve(); got != local+network {
 		t.Errorf("served:\n%s", got)
 	}
-	if !slices.Equal(asked, []string{"andaru-addon-busy.service", "andaru-addon-lean.service"}) {
+	if !slices.Equal(asked, []string{"andaru-addon-busy.service", "andaru-addon-busy@addresses.socket", "andaru-addon-lean.service"}) {
 		t.Errorf("systemctl show asked for %q", asked)
 	}
 	showErr = errors.New("exit status 1")
@@ -200,5 +209,36 @@ func TestAddonResourcesWithoutGeneration(t *testing.T) {
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/addon-resources", nil))
 	if w.Code != 200 || w.Body.String() != "" {
 		t.Fatalf("%d %q", w.Code, w.Body)
+	}
+}
+
+// A live generation that cannot be read is the engine's failure, not an empty answer.
+func TestAddonResourcesUnreadableGeneration(t *testing.T) {
+	stateDir := t.TempDir()
+	seedLiveGeneration(t, stateDir, 1, "7", "busy")
+	if err := os.WriteFile(filepath.Join(generation.Dir(stateDir), "pointers.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	addonResources(stateDir, t.TempDir(), nil).ServeHTTP(w, httptest.NewRequest("GET", "/addon-resources", nil))
+	if w.Code != 500 {
+		t.Fatalf("%d %q", w.Code, w.Body)
+	}
+}
+
+// systemctl show gets its own deadline, well within the listener's wait.
+func TestAddonResourcesShowDeadline(t *testing.T) {
+	stateDir, cgroups := t.TempDir(), t.TempDir()
+	seedLiveGeneration(t, stateDir, 1, "7", "busy")
+	writeCgroup(t, filepath.Join(cgroups, "andaru-addon-busy.service"), map[string]string{"pids.current": "1\n"})
+	var deadline bool
+	h := addonResources(stateDir, cgroups, func(ctx context.Context, _ []string) ([]byte, error) {
+		_, deadline = ctx.Deadline()
+		return nil, context.DeadlineExceeded
+	})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/addon-resources", nil))
+	if !deadline || !strings.Contains(w.Body.String(), `andaru_addon_tasks{addon="busy"} 1`) {
+		t.Errorf("deadline %t, served %q", deadline, w.Body)
 	}
 }

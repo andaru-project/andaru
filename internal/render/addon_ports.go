@@ -228,7 +228,8 @@ func (r *renderer) renderAddonSockets(m *addon.Manifest, units []addonSocketUnit
 			r.file(addonServiceDir+dev+".d/andaru-addon-"+slug+".conf", "0644", ini(section{"Unit", []string{"Wants=" + service}}), sources)
 		}
 		unit = append(unit, "PartOf="+service)
-		sock = append(sock, "FileDescriptorName="+u.fdName(), "Service="+service)
+		// Traffic on these sockets counts to this unit, never to the service it hands them to.
+		sock = append(sock, "FileDescriptorName="+u.fdName(), "Service="+service, "IPAccounting=yes")
 		r.file(addonServiceDir+u.unitName(slug), "0644", ini(section{"Unit", unit}, section{"Socket", sock}), sources)
 	}
 }

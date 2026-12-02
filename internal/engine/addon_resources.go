@@ -1,11 +1,10 @@
 package engine
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -13,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/generation"
 )
@@ -52,6 +52,9 @@ var addonCgroupKeys = []struct {
 	{"pids.max", "", "andaru_addon_tasks_max", 1}, // "max" does not parse: no series
 }
 
+// addonPressure are the pressure files' lines and their series.
+var addonPressure = map[string]string{"some": "andaru_addon_pressure_waiting_seconds_total", "full": "andaru_addon_pressure_stalled_seconds_total"}
+
 // addonIOKeys are io.stat's fields and their series.
 var addonIOKeys = [][2]string{
 	{"rbytes", "andaru_addon_io_read_bytes_total"},
@@ -84,11 +87,14 @@ var addonResourceFamilies = [][3]string{
 	{"andaru_addon_pressure_stalled_seconds_total", "counter", "Time all of the add-on's tasks stalled on the resource."},
 	{"andaru_addon_tasks", "gauge", "Tasks the add-on runs."},
 	{"andaru_addon_tasks_max", "gauge", "Most tasks the add-on may run."},
-	{"andaru_addon_network_receive_bytes_total", "counter", "IP bytes the add-on received."},
-	{"andaru_addon_network_transmit_bytes_total", "counter", "IP bytes the add-on sent."},
-	{"andaru_addon_network_receive_packets_total", "counter", "IP packets the add-on received."},
-	{"andaru_addon_network_transmit_packets_total", "counter", "IP packets the add-on sent."},
+	{"andaru_addon_network_receive_bytes_total", "counter", "IP bytes the add-on received, loopback included."},
+	{"andaru_addon_network_transmit_bytes_total", "counter", "IP bytes the add-on sent, loopback included."},
+	{"andaru_addon_network_receive_packets_total", "counter", "IP packets the add-on received, loopback included."},
+	{"andaru_addon_network_transmit_packets_total", "counter", "IP packets the add-on sent, loopback included."},
 }
+
+// addonShowTimeout bounds systemctl show well within the listener's wait, so a slow systemd costs the IP series only.
+const addonShowTimeout = 2 * time.Second
 
 // showAddonUnits reads the add-on units' IP accounting with one systemctl show.
 func showAddonUnits(ctx context.Context, units []string) ([]byte, error) {
@@ -103,9 +109,9 @@ func showAddonUnits(ctx context.Context, units []string) ([]byte, error) {
 // addonResources answers the metrics listener's GET /addon-resources: the resources of each add-on the live generation
 // runs, read on each request from its unit's cgroup under cgroups and from show, in Prometheus text format. A source
 // that cannot be read omits its series.
-func addonResources(stateDir, cgroups string, show func(context.Context, []string) ([]byte, error)) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		slugs, err := liveAddonSlugs(stateDir)
+func addonResources(stateDir, cgroups string, show func(context.Context, []string) ([]byte, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		slugs, sockets, err := liveAddonUnits(stateDir)
 		if err != nil {
 			slog.ErrorContext(r.Context(), "add-on resources", "error", err)
 			w.WriteHeader(http.StatusInternalServerError)
@@ -115,24 +121,29 @@ func addonResources(stateDir, cgroups string, show func(context.Context, []strin
 		add := func(name, labels string, v float64) {
 			series[name] = append(series[name], name+"{"+labels+"} "+strconv.FormatFloat(v, 'g', -1, 64))
 		}
-		var running []string
+		owner := map[string]string{} // a running add-on's units, the service and its sockets, to its slug
 		for _, slug := range slugs {
+			labels := `addon="` + slug + `"`
 			unit := "andaru-addon-" + slug + ".service"
 			dir := filepath.Join(cgroups, unit)
 			if _, err := os.Stat(dir); err != nil {
-				add("andaru_addon_up", `addon="`+slug+`"`, 0)
+				add("andaru_addon_up", labels, 0)
 				continue
 			}
-			add("andaru_addon_up", `addon="`+slug+`"`, 1)
-			running = append(running, unit)
-			readAddonCgroup(dir, `addon="`+slug+`"`, add)
+			add("andaru_addon_up", labels, 1)
+			for _, u := range append([]string{unit}, sockets[slug]...) {
+				owner[u] = slug
+			}
+			readAddonCgroup(dir, labels, add)
 		}
-		if len(running) > 0 {
-			out, err := show(r.Context(), running)
+		if len(owner) > 0 {
+			ctx, cancel := context.WithTimeout(r.Context(), addonShowTimeout)
+			out, err := show(ctx, slices.Sorted(maps.Keys(owner)))
+			cancel()
 			if err != nil {
 				slog.WarnContext(r.Context(), "add-on IP accounting", "error", err)
 			} else {
-				addonIPAccounting(out, add)
+				addonIPAccounting(string(out), owner, add)
 			}
 		}
 		var b strings.Builder
@@ -143,28 +154,32 @@ func addonResources(stateDir, cgroups string, show func(context.Context, []strin
 		}
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 		_, _ = w.Write([]byte(b.String()))
-	})
+	}
 }
 
-// liveAddonSlugs is every add-on the live generation runs, sorted; none without a live generation.
-func liveAddonSlugs(stateDir string) ([]string, error) {
+// liveAddonUnits is every add-on the live generation runs, sorted, and the socket units of each; none without a live
+// generation.
+func liveAddonUnits(stateDir string) (slugs []string, sockets map[string][]string, err error) {
 	dir := generation.Dir(stateDir)
 	p, err := generation.ReadPointers(dir)
 	if err != nil || p.Live == nil {
-		return nil, err
+		return nil, nil, err
 	}
 	g, err := generation.Read(dir, *p.Live)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var slugs []string
+	sockets = map[string][]string{}
 	for _, f := range g.Files {
 		if s, ok := generation.AddonUnit(f.Path); ok {
 			slugs = append(slugs, s)
 		}
+		if s, ok := generation.AddonSocketUnit(f.Path); ok {
+			sockets[s] = append(sockets[s], filepath.Base(f.Path))
+		}
 	}
 	slices.Sort(slugs)
-	return slices.Compact(slugs), nil
+	return slugs, sockets, nil
 }
 
 // readAddonCgroup adds the series of one add-on's cgroup dir.
@@ -191,66 +206,69 @@ func readAddonCgroup(dir, labels string, add func(name, labels string, v float64
 			add(k.name, labels, float64(v)/k.unit)
 		}
 	}
-	if data, err := os.ReadFile(filepath.Join(dir, "io.stat")); err == nil {
-		for line := range strings.Lines(string(data)) {
-			fields := strings.Fields(line)
-			if len(fields) == 0 {
-				continue
+	readNested(dir, "io.stat", func(device string, values map[string]string) {
+		for _, k := range addonIOKeys {
+			if v, err := strconv.ParseUint(values[k[0]], 10, 64); err == nil {
+				add(k[1], labels+`,device="`+device+`"`, float64(v))
 			}
-			values := addonFields(fields[1:])
-			for _, k := range addonIOKeys {
-				if v, err := strconv.ParseUint(values[k[0]], 10, 64); err == nil {
-					add(k[1], labels+`,device="`+fields[0]+`"`, float64(v))
+		}
+	})
+	for _, resource := range []string{"cpu", "memory", "io"} {
+		readNested(dir, resource+".pressure", func(line string, values map[string]string) {
+			if v, err := strconv.ParseUint(values["total"], 10, 64); addonPressure[line] != "" && err == nil {
+				add(addonPressure[line], labels+`,resource="`+resource+`"`, float64(v)/1e6)
+			}
+		})
+	}
+}
+
+// readNested calls fn with each line of a nested keyed cgroup file: its first field, and its key=value fields.
+func readNested(dir, file string, fn func(key string, values map[string]string)) {
+	data, err := os.ReadFile(filepath.Join(dir, file))
+	if err != nil {
+		return
+	}
+	for line := range strings.Lines(string(data)) {
+		if fields := strings.Fields(line); len(fields) > 0 {
+			values := map[string]string{}
+			for _, f := range fields[1:] {
+				if k, v, ok := strings.Cut(f, "="); ok {
+					values[k] = v
 				}
 			}
-		}
-	}
-	for _, resource := range []string{"cpu", "memory", "io"} {
-		data, err := os.ReadFile(filepath.Join(dir, resource+".pressure"))
-		if err != nil {
-			continue
-		}
-		for line := range strings.Lines(string(data)) {
-			fields := strings.Fields(line)
-			if len(fields) == 0 {
-				continue
-			}
-			name := map[string]string{"some": "andaru_addon_pressure_waiting_seconds_total", "full": "andaru_addon_pressure_stalled_seconds_total"}[fields[0]]
-			if v, err := strconv.ParseUint(addonFields(fields[1:])["total"], 10, 64); name != "" && err == nil {
-				add(name, labels+`,resource="`+resource+`"`, float64(v)/1e6)
-			}
+			fn(fields[0], values)
 		}
 	}
 }
 
-// addonFields maps key=value fields.
-func addonFields(fields []string) map[string]string {
-	m := map[string]string{}
-	for _, f := range fields {
-		if k, v, ok := strings.Cut(f, "="); ok {
-			m[k] = v
-		}
-	}
-	return m
-}
-
-// addonIPAccounting adds the IP series of systemctl show's output: blocks of Key=value lines, one per unit. systemd
-// shows an unset counter as "[no data]" or 2^64-1, which omits its series.
-func addonIPAccounting(out []byte, add func(name, labels string, v float64)) {
-	for block := range bytes.SplitSeq(out, []byte("\n\n")) {
+// addonIPAccounting adds the IP series of systemctl show's output: blocks of Key=value lines, one per unit, each
+// summed into its add-on's (owner), since a socket unit counts the traffic of the sockets it opened. systemd shows an
+// unset counter as "[no data]", which counts nothing.
+func addonIPAccounting(out string, owner map[string]string, add func(name, labels string, v float64)) {
+	sums := map[string]map[string]uint64{}
+	for block := range strings.SplitSeq(out, "\n\n") {
 		values := map[string]string{}
-		scanner := bufio.NewScanner(bytes.NewReader(block))
-		for scanner.Scan() {
-			if k, v, ok := strings.Cut(scanner.Text(), "="); ok {
+		for line := range strings.Lines(block) {
+			if k, v, ok := strings.Cut(strings.TrimSpace(line), "="); ok {
 				values[k] = v
 			}
 		}
-		slug, ok := strings.CutPrefix(strings.TrimSuffix(values["Id"], ".service"), "andaru-addon-")
+		slug, ok := owner[values["Id"]]
 		if !ok {
 			continue
 		}
 		for _, p := range addonIPProperties {
-			if v, err := strconv.ParseUint(values[p[0]], 10, 64); err == nil && v != ^uint64(0) {
+			if v, err := strconv.ParseUint(values[p[0]], 10, 64); err == nil {
+				if sums[slug] == nil {
+					sums[slug] = map[string]uint64{}
+				}
+				sums[slug][p[1]] += v
+			}
+		}
+	}
+	for _, slug := range slices.Sorted(maps.Keys(sums)) {
+		for _, p := range addonIPProperties {
+			if v, ok := sums[slug][p[1]]; ok {
 				add(p[1], `addon="`+slug+`"`, float64(v))
 			}
 		}
