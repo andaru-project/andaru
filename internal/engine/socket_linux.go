@@ -21,6 +21,7 @@ import (
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/ddns"
+	"github.com/andaru-project/andaru/internal/gitsync"
 	"github.com/andaru-project/andaru/internal/delivery"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/identity"
@@ -161,6 +162,9 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		return runner.Realize(ctx, "cert-sync", 0, file)
 	})
 	certs.events = events
+	// Each saved version, and each change of the users, becomes a commit of the settings repository.
+	settingsRepository := newSyncCoordinator(stateDir, store, identities, events.Publish)
+	identities.OnChange(settingsRepository.nudge)
 	store.OnSave(func(v config.Version) {
 		head(v)
 		sources.nudge()
@@ -169,6 +173,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		hold.nudge()
 		certs.nudge()
 		collector.nudge()
+		settingsRepository.nudge()
 	})
 	// Without its store the layer does not read: notifications wait in the bus's log, for its retention, until a
 	// start that opens it, and the API answers that they are unavailable.
@@ -259,6 +264,16 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	updated := make(chan struct{})
 	go func() { defer close(updated); dynamicDNS.run(lifetime) }()
 	defer func() { cancel(context.Canceled); <-updated }()
+	for topic, handle := range map[string]func(string, []byte){gitsync.ResultTopic: settingsRepository.onResult, gitsync.ProbeResultTopic: settingsRepository.onProbeResult} {
+		stop, err := events.Subscribe(topic, handle)
+		if err != nil {
+			return fmt.Errorf("follow settings repository results: %w", err)
+		}
+		defer stop()
+	}
+	committed := make(chan struct{})
+	go func() { defer close(committed); settingsRepository.run(lifetime) }()
+	defer func() { cancel(context.Canceled); <-committed }()
 	// Sync live add-on bus tokens and grants synchronously before releasing the boot add-on hold so
 	// add-ons starting at boot find their runtime token file and registered bus client already in place.
 	initialBusRetry := addonBus.sync(lifetime)
@@ -352,6 +367,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		notificationsAPI: notificationsHandler,
 		aliasesAPI:       aliasesAPI{feeds: feeds},
 		ddnsAPI:          &ddnsAPI{ddns: dynamicDNS, audits: audits},
+		syncAPI:          &syncAPI{sync: settingsRepository, audits: audits, verify: identities.VerifyPassword, locked: coordinator.withAuthorizationLock},
 		addonsAPI:        addonsHandler,
 		addonCatalogAPI:  catalogs,
 		pkiAPI:           pkiHandler,
