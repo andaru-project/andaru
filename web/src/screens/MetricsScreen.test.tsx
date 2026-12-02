@@ -412,7 +412,7 @@ describe('MetricsScreen', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText('https://192.168.10.1:9443/addons/metrics')).not.toBeInTheDocument();
     // Resources, Stats' two metrics and dns' one.
-    expect(screen.getByText('4')).toBeInTheDocument();
+    expect(screen.getByText('4 URLs')).toBeInTheDocument();
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await waitFor(() => expect(screen.getByText('https://192.168.10.1:9443/addons/metrics')).toBeVisible());
@@ -468,7 +468,9 @@ describe('MetricsScreen', () => {
     const { unmount } = renderMetrics(addonCaps);
     fireEvent.click(await screen.findByRole('button', { name: 'Add-on metrics' }));
     await waitFor(() => expect(screen.getByText('http://192.168.10.1:9100/addons/metrics')).toBeVisible());
-    expect(screen.getByText('1')).toBeInTheDocument();
+    // An incomplete list shows no count, and says why the add-ons are missing.
+    expect(screen.queryByText(/^\d+ URLs?$/)).not.toBeInTheDocument();
+    expect(screen.getByText('The add-on list could not be loaded, so each add-on\'s metrics are not listed.')).toBeInTheDocument();
     expect(screen.queryByText('No installed add-on declares metrics.')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     unmount();
@@ -478,6 +480,10 @@ describe('MetricsScreen', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add-on metrics' }));
     await waitFor(() => expect(screen.getByText('http://192.168.10.1:9100/addons/metrics')).toBeVisible());
     expect(routes.mock.calls.map(([url]) => String(url))).not.toContain('/api/v1/addons');
+    expect(screen.getByText("Listing each add-on's metrics needs permission to view add-ons.")).toBeInTheDocument();
+    // Two fixed addresses here beside the first: the same paths answer on them.
+    expect(screen.getByText("The same paths answer on the listener's other fixed addresses:")).toBeInTheDocument();
+    expect(screen.getByText('http://[fd00::1]:9100')).toBeInTheDocument();
   });
 
   it('lists deleted ids as missing so they can be unticked', async () => {

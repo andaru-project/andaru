@@ -127,7 +127,8 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
   // Add-on metrics are served whenever the listener is enabled, so its run-time addresses answer then too.
   const dynamicSegments = saved?.enabled ? runtimeSegments(saved, segments) : [];
   // Add-on URLs name the first fixed host only: the node URLs above list every host, and the paths are the same on each.
-  const origin = metricsOrigins(saved, segments, allVips)[0] ?? '';
+  const origins = metricsOrigins(saved, segments, allVips);
+  const origin = origins[0] ?? '';
   // Installed add-ons with declared metrics; odd entries (no slug, no metric name) are left out.
   const addonRows = resource.data.addons?.flatMap((a) => {
     const metrics = (Array.isArray(a.metrics) ? a.metrics : []).filter((m) => typeof m?.name === 'string' && m.name);
@@ -449,7 +450,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                       <span>{t('metrics.addons.title')}</span>
                     </UnstyledButton>
                   </Title>
-                  <Badge variant="light" color="gray">{addonMetricCount}</Badge>
+                  {addonRows && <Badge variant="light" color="gray" className="tabular">{t('metrics.addons.count', { count: addonMetricCount })}</Badge>}
                 </Group>
                 <Collapse expanded={addonsOpen} id="metrics-addons-body">
                   <Stack gap="xs" pt="xs">
@@ -457,6 +458,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                       <Text size="sm">{t('metrics.addons.resources')}</Text>
                       {urlRow(`${origin}/addons/metrics`)}
                     </div>
+                    {!addonRows && <Text size="sm" c="dimmed">{canReadAddons ? t('metrics.addons.unavailable') : t('metrics.addons.noAccess')}</Text>}
                     {addonRows?.length === 0 && <Text size="sm" c="dimmed">{t('metrics.addons.none')}</Text>}
                     {addonRows?.map(({ addon, metrics }) => (
                       <Stack key={addon.slug} gap={4}>
@@ -472,6 +474,14 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                         ))}
                       </Stack>
                     ))}
+                    {origins.length > 1 && (
+                      <div>
+                        <Text size="xs" c="dimmed">{t('metrics.addons.otherHosts')}</Text>
+                        <List size="sm">
+                          {origins.slice(1).map((o) => <List.Item key={o}><Text size="sm" ff="monospace" className="metrics-url">{o}</Text></List.Item>)}
+                        </List>
+                      </div>
+                    )}
                   </Stack>
                 </Collapse>
               </section>

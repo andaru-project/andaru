@@ -1925,10 +1925,14 @@ export interface CatalogArgs {
   "management.unset.text": Record<never, never>;
   "management.unset.title": Record<never, never>;
   "management.what": Record<never, never>;
+  "metrics.addons.count": { count: number };
+  "metrics.addons.noAccess": Record<never, never>;
   "metrics.addons.none": Record<never, never>;
+  "metrics.addons.otherHosts": Record<never, never>;
   "metrics.addons.resources": Record<never, never>;
   "metrics.addons.stopped": Record<never, never>;
   "metrics.addons.title": Record<never, never>;
+  "metrics.addons.unavailable": Record<never, never>;
   "metrics.auth.basic": Record<never, never>;
   "metrics.auth.bearer": Record<never, never>;
   "metrics.auth.cleartextBody": Record<never, never>;
