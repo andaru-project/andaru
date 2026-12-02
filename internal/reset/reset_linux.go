@@ -261,7 +261,7 @@ func (e Env) fresh(ctx context.Context, op Operation) error {
 		return err
 	}
 	// The stores refuse -wal and -shm other than 0600, and their connections make them with the umask's mode. A reset
-	// may run from a shell, so the steps that use a store run under the unit's UMask=0077, and no others do.
+	// may run from a shell, so the store steps run under the unit's UMask=0077; the Realizer's do not.
 	defer syscall.Umask(syscall.Umask(0o077))
 	cs, err := config.Open(ctx, e.StateDir)
 	if err != nil {

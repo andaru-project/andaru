@@ -38,8 +38,8 @@ func openStore(ctx context.Context, stateDir string, beforeInitCommit, beforeChe
 		return nil, errors.New("identity store requires root and canonical absolute state directory")
 	}
 	// The driver creates -wal and -shm with the umask's mode, not the database's, and the store refuses any but 0600.
-	// Where the umask is not already 0077, as the units set it, an open racing this restore can still create them wider,
-	// inside the store's 0700 directory.
+	// In a process not already at 0077, as the units set it, another goroutine's open may put the umask back while this
+	// one holds it: its files stay in the store's 0700 directory, and the next open refuses them.
 	defer syscall.Umask(syscall.Umask(0o077))
 	if err := securefs.CheckAncestors(filepath.Dir(stateDir)); err != nil {
 		return nil, err
