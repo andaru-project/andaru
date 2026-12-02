@@ -56,9 +56,6 @@ const (
 	syncPage   = "/system/backups"
 	// syncPushEvery is how often a push without its result, or a failed commit, is tried again.
 	syncPushEvery = time.Minute
-	// syncUnreachableEvery is how often a push outbound reported unreachable is asked for again, in case outbound
-	// restarted and lost its own retry.
-	syncUnreachableEvery = 10 * time.Minute
 	// syncIdle is how long the loop sleeps with nothing to push; saves and identity changes nudge it.
 	syncIdle    = time.Hour
 	syncTrailer = "Andaru-Saved-Version"
@@ -193,8 +190,9 @@ func (c *syncCoordinator) handle(m syncMessage) {
 	}
 }
 
-// cycle commits what is missing and asks for the push of a head no result has reported, or of one outbound reported
-// unreachable; it returns when to run again.
+// cycle commits what is missing and asks for the push of a head no result has reported; it returns when to run again.
+// Outbound retries a push it reported unreachable on its own, across its restarts: that one is asked for once more
+// only after the engine's own restart, under the reported ask's ID, so a result that was lost meanwhile comes again.
 func (c *syncCoordinator) cycle(ctx context.Context) time.Duration {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -219,20 +217,20 @@ func (c *syncCoordinator) cycle(ctx context.Context) time.Duration {
 		c.log.Warn("read the local repository's head", "error", err)
 		return syncPushEvery
 	}
-	every := time.Duration(0)
+	every, id := time.Duration(0), ""
 	switch {
 	case head == "":
 	case st.LastPush == nil || !c.reported(ctx, head, st.LastPush.Commit):
 		every = syncPushEvery
-	case st.LastPush.State == gitsync.StateUnreachable:
-		every = syncUnreachableEvery
+	case st.LastPush.State == gitsync.StateUnreachable && head != c.asked:
+		every, id = syncPushEvery, st.LastPush.ID
 	}
 	if every == 0 {
 		return wait
 	}
 	if head != c.asked || time.Since(c.askedAt) >= every {
 		if head != c.asked {
-			c.askID = uuid.NewString()
+			c.askID = cmp.Or(id, uuid.NewString())
 		}
 		remote, err := c.remote(st)
 		if err == nil {
