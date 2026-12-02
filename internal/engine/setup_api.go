@@ -242,7 +242,7 @@ func newSetupCodeHandler(identities identity.Store, codes *setupCodeStore) http.
 			return
 		}
 		if !actor.Root {
-			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(setupCodeRootOnly, "The setup code is available only on the local root console."))
+			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(setupCodeRootOnly))
 			return
 		}
 		if !noQuery(w, r) || !requireNoBody(w, r) {
@@ -250,7 +250,7 @@ func newSetupCodeHandler(identities identity.Store, codes *setupCodeStore) http.
 		}
 		revision, err := identities.Revision(r.Context())
 		if err != nil {
-			writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", msg.New(webIdentityStatusUnavailable, "Identity status is unavailable."))
+			writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", msg.New(webIdentityStatusUnavailable))
 			return
 		}
 		switch r.Method {
@@ -263,20 +263,20 @@ func newSetupCodeHandler(identities identity.Store, codes *setupCodeStore) http.
 			code, err := codes.Current()
 			if err != nil {
 				slog.ErrorContext(r.Context(), "setup code unavailable", "error", err)
-				writeMessage(w, r, http.StatusServiceUnavailable, "SETUP_UNAVAILABLE", msg.New(setupCodePrepareFailed, "The setup code could not be prepared."))
+				writeMessage(w, r, http.StatusServiceUnavailable, "SETUP_UNAVAILABLE", msg.New(setupCodePrepareFailed))
 				return
 			}
 			writeJSON(w, r, http.StatusOK, setupCodeResponse{SetupRequired: true, SetupCode: code})
 		case http.MethodPost:
 			if revision > 0 {
 				codes.Clear()
-				writeMessage(w, r, http.StatusConflict, "ALREADY_CONFIGURED", msg.New(setupAlreadyConfigured, "An administrator account already exists."))
+				writeMessage(w, r, http.StatusConflict, "ALREADY_CONFIGURED", msg.New(setupAlreadyConfigured))
 				return
 			}
 			code, err := codes.Rotate()
 			if err != nil {
 				slog.ErrorContext(r.Context(), "setup code rotation failed", "error", err)
-				writeMessage(w, r, http.StatusServiceUnavailable, "SETUP_UNAVAILABLE", msg.New(setupCodeRotateFailed, "The setup code could not be rotated."))
+				writeMessage(w, r, http.StatusServiceUnavailable, "SETUP_UNAVAILABLE", msg.New(setupCodeRotateFailed))
 				return
 			}
 			writeJSON(w, r, http.StatusOK, setupCodeResponse{SetupRequired: true, SetupCode: code})
@@ -309,17 +309,17 @@ func (h *webAPI) setupBootstrap(w http.ResponseWriter, r *http.Request, source s
 	if !noQuery(w, r) || !h.requireOrigin(w, r) {
 		return
 	}
-	if h.refuseExistingCredential(w, r, msg.New(setupCredentialPresent, "Setup bootstrap requests cannot carry an existing credential.")) {
+	if h.refuseExistingCredential(w, r, msg.New(setupCredentialPresent)) {
 		return
 	}
 	revision, err := h.identities.Revision(r.Context())
 	if err != nil {
-		writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", msg.New(webIdentityStatusUnavailable, "Identity status is unavailable."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", msg.New(webIdentityStatusUnavailable))
 		return
 	}
 	if revision > 0 {
 		h.setupCodes.Clear()
-		writeMessage(w, r, http.StatusConflict, "ALREADY_CONFIGURED", msg.New(setupAlreadyConfigured, "An administrator account already exists."))
+		writeMessage(w, r, http.StatusConflict, "ALREADY_CONFIGURED", msg.New(setupAlreadyConfigured))
 		return
 	}
 	raw, request, ok := decodeIdentityBody[webSetupBootstrapRequest](w, r, setupBootstrapLimit, "setupCode", "login", "displayName", "password")
@@ -328,12 +328,12 @@ func (h *webAPI) setupBootstrap(w http.ResponseWriter, r *http.Request, source s
 	}
 	defer clear(raw)
 	if strings.TrimSpace(request.SetupCode) == "" || strings.TrimSpace(request.Login) == "" || request.Password == "" || len(request.Password) > 512 {
-		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(setupFieldsRequired, "Setup code, login, and password are required."))
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(setupFieldsRequired))
 		return
 	}
 	if err := h.setupCodes.Verify(source, request.SetupCode); err != nil {
 		if errors.Is(err, errSetupCodeConsumed) {
-			writeMessage(w, r, http.StatusConflict, "ALREADY_CONFIGURED", msg.New(setupAlreadyConfigured, "An administrator account already exists."))
+			writeMessage(w, r, http.StatusConflict, "ALREADY_CONFIGURED", msg.New(setupAlreadyConfigured))
 			return
 		}
 		if errors.Is(err, errSetupCodeRateLimited) {
@@ -342,10 +342,10 @@ func (h *webAPI) setupBootstrap(w http.ResponseWriter, r *http.Request, source s
 				Result: audit.ResultFailure, Category: audit.CategoryGeneral,
 				Metadata: map[string]string{audit.MetadataReasonCode: audit.ReasonRateLimited},
 			}); auditErr != nil {
-				writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(setupVerificationUnavailable, "Setup verification is temporarily unavailable."))
+				writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(setupVerificationUnavailable))
 				return
 			}
-			writeMessage(w, r, http.StatusTooManyRequests, "RATE_LIMITED", msg.New(setupRateLimited, "Too many failed setup code attempts; wait or rotate the code on the console."))
+			writeMessage(w, r, http.StatusTooManyRequests, "RATE_LIMITED", msg.New(setupRateLimited))
 			return
 		}
 		if errors.Is(err, errSetupCodeInvalid) {
@@ -354,26 +354,26 @@ func (h *webAPI) setupBootstrap(w http.ResponseWriter, r *http.Request, source s
 				Result: audit.ResultFailure, Category: audit.CategoryGeneral,
 				Metadata: map[string]string{audit.MetadataReasonCode: audit.ReasonInvalidCredentials},
 			}); auditErr != nil {
-				writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(setupVerificationUnavailable, "Setup verification is temporarily unavailable."))
+				writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(setupVerificationUnavailable))
 				return
 			}
-			writeMessage(w, r, http.StatusUnauthorized, "INVALID_SETUP_CODE", msg.New(setupCodeMismatch, "The setup code does not match the code shown on the appliance console."))
+			writeMessage(w, r, http.StatusUnauthorized, "INVALID_SETUP_CODE", msg.New(setupCodeMismatch))
 			return
 		}
-		writeMessage(w, r, http.StatusServiceUnavailable, "SETUP_UNAVAILABLE", msg.New(setupVerificationUnavailable, "Setup verification is temporarily unavailable."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "SETUP_UNAVAILABLE", msg.New(setupVerificationUnavailable))
 		return
 	}
 
 	// Verify live authorization is readable before creating the administrator so bootstrap never
 	// creates an account that cannot immediately sign in.
 	if _, _, err := h.readLiveAuthorization(r.Context()); err != nil {
-		writeMessage(w, r, http.StatusServiceUnavailable, "SETUP_UNAVAILABLE", msg.New(setupAuthorizationNotReady, "Live authorization is not ready yet; retry once the engine finishes starting."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "SETUP_UNAVAILABLE", msg.New(setupAuthorizationNotReady))
 		return
 	}
 
 	opID, err := randomOperationID()
 	if err != nil {
-		writeMessage(w, r, http.StatusServiceUnavailable, "SETUP_UNAVAILABLE", msg.New(setupVerificationUnavailable, "Setup verification is temporarily unavailable."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "SETUP_UNAVAILABLE", msg.New(setupVerificationUnavailable))
 		return
 	}
 	actor := requestActor{
@@ -388,25 +388,25 @@ func (h *webAPI) setupBootstrap(w http.ResponseWriter, r *http.Request, source s
 	})
 	if execErr != nil {
 		slog.ErrorContext(r.Context(), "web setup bootstrap audit/lock failed", "error", execErr)
-		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(setupCreationUnavailable, "Administrator creation is temporarily unavailable."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(setupCreationUnavailable))
 		return
 	}
 	if execution.MutationErr != nil {
 		if errors.Is(execution.MutationErr, identity.ErrConflict) || errors.Is(execution.MutationErr, identity.ErrDuplicate) {
 			h.setupCodes.Clear()
-			writeMessage(w, r, http.StatusConflict, "ALREADY_CONFIGURED", msg.New(setupAlreadyConfigured, "An administrator account already exists."))
+			writeMessage(w, r, http.StatusConflict, "ALREADY_CONFIGURED", msg.New(setupAlreadyConfigured))
 			return
 		}
 		if errors.Is(execution.MutationErr, identity.ErrPasswordPolicy) {
-			writeMessage(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", msg.New(setupPasswordPolicy, execution.MutationErr.Error()))
+			writeMessage(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", msg.New(setupPasswordPolicy))
 			return
 		}
 		if errors.Is(execution.MutationErr, identity.ErrInvalid) {
-			writeMessage(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", msg.New(setupAccountInvalid, execution.MutationErr.Error()))
+			writeMessage(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", msg.New(setupAccountInvalid))
 			return
 		}
 		slog.ErrorContext(r.Context(), "web setup bootstrap failed", "error", execution.MutationErr)
-		writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", msg.New(setupCreationFailed, "Administrator creation failed."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", msg.New(setupCreationFailed))
 		return
 	}
 
@@ -420,15 +420,15 @@ func (h *webAPI) setupBootstrap(w http.ResponseWriter, r *http.Request, source s
 func ValidateHostname(name string) (string, *msg.Error) {
 	trimmed := strings.ToLower(strings.TrimSpace(name))
 	if len(trimmed) == 0 || len(trimmed) > 63 {
-		return "", msg.New(setupHostnameLength, "hostname must be 1 to 63 characters")
+		return "", msg.New(setupHostnameLength)
 	}
 	if trimmed[0] == '-' || trimmed[len(trimmed)-1] == '-' {
-		return "", msg.New(setupHostnameHyphen, "hostname cannot start or end with a hyphen")
+		return "", msg.New(setupHostnameHyphen)
 	}
 	for i := 0; i < len(trimmed); i++ {
 		c := trimmed[i]
 		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
-			return "", msg.New(setupHostnameCharacters, "hostname may contain only lowercase letters, digits, and hyphens")
+			return "", msg.New(setupHostnameCharacters)
 		}
 	}
 	return trimmed, nil
@@ -477,7 +477,7 @@ func newHostnameHandler(setHostname func(ctx context.Context, hostname string) e
 		mu.Unlock()
 		if err != nil {
 			slog.WarnContext(r.Context(), "set hostname failed", "hostname", normalized, "error", err)
-			writeMessage(w, r, http.StatusBadGateway, "HOSTNAME_FAILED", msg.New(setupHostnameFailed, "Could not apply the new hostname."))
+			writeMessage(w, r, http.StatusBadGateway, "HOSTNAME_FAILED", msg.New(setupHostnameFailed))
 			return
 		}
 		writeJSON(w, r, http.StatusOK, map[string]string{"hostname": normalized})

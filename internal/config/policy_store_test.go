@@ -245,7 +245,7 @@ func TestDynamicAliases(t *testing.T) {
 			_, e := run(t, &state, tc.batch)
 			f := requireFault(t, e, "VALIDATION_FAILED")
 			if !slices.ContainsFunc(f.Details, func(d FieldError) bool {
-				return d.Path == tc.path && (!strings.HasPrefix(name, "left out") || d.Message == negatedDynamic)
+				return d.Path == tc.path && (!strings.HasPrefix(name, "left out") || d.Key == string(fieldNegatedDynamic))
 			}) {
 				t.Fatalf("want an error at %s, got %+v", tc.path, f.Details)
 			}

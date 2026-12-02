@@ -53,9 +53,6 @@ const (
 // maxNATMapEntries caps the map entries shifted port ranges render, which grow with ports, zones and sources.
 const maxNATMapEntries = 65536
 
-// proxiedMessage refuses an inside host in a proxy ARP entry: its traffic would follow the route to andaru-vip.
-const proxiedMessage = "This address is answered by proxy ARP and held by no host."
-
 // validateNAT checks the port forwards and 1:1 entries against the zones, address objects and the
 // firewall's own static addresses, with pfSense's rules.
 func validateNAT(d *declaration) []FieldError {
@@ -77,35 +74,35 @@ func validateNAT(d *declaration) []FieldError {
 	refFamily := func(path, id string, six bool) {
 		if _, ok := addresses[id]; ok {
 			if six && !addressMatchesFamily(addresses, id, true, false) {
-				bad(path, msg.New(natAliasIpv6Expected, "Expected an address with IPv6 addresses for an IPv6 port forward."))
+				bad(path, msg.New(natAliasIpv6Expected))
 			} else if !six && !addressMatchesFamily(addresses, id, false, false) {
-				bad(path, msg.New(natAliasIpv4Expected, "Expected an address with IPv4 addresses; inbound NAT is IPv4 only."))
+				bad(path, msg.New(natAliasIpv4Expected))
 			}
 		} else if lit, ok := parseAddressLiteral(id); ok {
 			if six && lit.family != 6 {
-				bad(path, msg.New(natLiteralIpv6Expected, "Expected an IPv6 address, prefix, or range for an IPv6 port forward."))
+				bad(path, msg.New(natLiteralIpv6Expected))
 			} else if !six && lit.family != 4 {
-				bad(path, msg.New(natLiteralIpv4Expected, "Expected an IPv4 address, prefix, or range; inbound NAT is IPv4 only."))
+				bad(path, msg.New(natLiteralIpv4Expected))
 			}
 		} else {
-			bad(path, msg.New(fieldAddressExpected, "Expected an existing address alias or a literal IP address, network prefix, or range."))
+			bad(path, msg.New(fieldAddressExpected))
 		}
 	}
 	ref := func(path, id string) { refFamily(path, id, false) }
 	leftOut := func(path, id string) {
 		if a, ok := addresses[id]; ok && a.dynamic() {
-			bad(path, msg.New(fieldNegatedDynamic, negatedDynamic))
+			bad(path, msg.New(fieldNegatedDynamic))
 		}
 	}
 	unique := func(prefix string, i int, v identity, seen map[string]bool) {
 		if seen[v.ID] {
-			bad(fmt.Sprintf("%s/%d/id", prefix, i), msg.New(fieldIDDuplicate, "Duplicate object identity."))
+			bad(fmt.Sprintf("%s/%d/id", prefix, i), msg.New(fieldIDDuplicate))
 		}
 		if invalidText(v.Name, true) {
-			bad(fmt.Sprintf("%s/%d/name", prefix, i), msg.New(fieldControlCharacters, "Control or format characters are not allowed."))
+			bad(fmt.Sprintf("%s/%d/name", prefix, i), msg.New(fieldControlCharacters))
 		}
 		if seen["name:"+v.Name] {
-			bad(fmt.Sprintf("%s/%d/name", prefix, i), msg.New(fieldNameTaken, "Name already exists in this collection."))
+			bad(fmt.Sprintf("%s/%d/name", prefix, i), msg.New(fieldNameTaken))
 		}
 		seen[v.ID], seen["name:"+v.Name] = true, true
 	}
@@ -118,18 +115,18 @@ func validateNAT(d *declaration) []FieldError {
 		p := fmt.Sprintf("/nat/portForwards/%d", i)
 		unique("/nat/portForwards", i, f.identity, seen)
 		if len(f.IngressZones) == 0 {
-			bad(p+"/ingressZones", msg.New(natZoneRequired, "Expected at least one zone."))
+			bad(p+"/ingressZones", msg.New(natZoneRequired))
 		}
 		for j, z := range f.IngressZones {
 			if !zones[z] {
-				bad(fmt.Sprintf("%s/ingressZones/%d", p, j), msg.New(fieldZoneMissing, "Expected an existing zone."))
+				bad(fmt.Sprintf("%s/ingressZones/%d", p, j), msg.New(fieldZoneMissing))
 			}
 		}
 		six := f.Family == "ipv6"
 		// The left-out sources share one nft line, as a negated rule side does. An empty negation has always meant
 		// any source, and saved forwards hold it, so it stays.
 		if f.FromNegated && len(f.From) > maxLeftOut {
-			bad(p+"/from", msg.New(natPortForwardLeftOutLimit, fmt.Sprintf("A port forward leaves out at most %d sources. Put more of them in a group.", maxLeftOut)).With(map[string]any{"count": maxLeftOut}))
+			bad(p+"/from", msg.New(natPortForwardLeftOutLimit).With(map[string]any{"count": maxLeftOut}))
 		}
 		for j, a := range f.From {
 			refFamily(fmt.Sprintf("%s/from/%d", p, j), a, six)
@@ -144,47 +141,47 @@ func validateNAT(d *declaration) []FieldError {
 			}
 		}
 		if f.ToNegated && f.Reflection {
-			bad(p+"/reflection", msg.New(natNegatedNoReflection, "A negated destination names no outside address for internal clients to ask, so it has no reflection."))
+			bad(p+"/reflection", msg.New(natNegatedNoReflection))
 		} else if six && f.Reflection {
-			bad(p+"/reflection", msg.New(natIpv6NoReflection, "An IPv6 port forward reaches the firewall itself from every zone it names, so it has no reflection."))
+			bad(p+"/reflection", msg.New(natIpv6NoReflection))
 		}
 		first, last, ok := portSpan(f.Ports)
 		if !ok {
-			bad(p+"/ports", msg.New(fieldPortRangeExpected, "Expected a port or a first-last range within 1-65535."))
+			bad(p+"/ports", msg.New(fieldPortRangeExpected))
 		}
 		spans[i] = span{first, last}
 		switch {
 		case f.NoRedirect && (f.Target != nil || f.TargetPort != nil):
-			bad(p+"/target", msg.New(natExclusionNoTarget, "An exclusion translates nothing, so it has no target."))
+			bad(p+"/target", msg.New(natExclusionNoTarget))
 		case !f.NoRedirect && f.Target == nil:
-			bad(p+"/target", msg.New(natTargetRequired, "Expected a target."))
+			bad(p+"/target", msg.New(natTargetRequired))
 		case f.Target != nil && !f.Target.Self && six:
 			a, e := netip.ParseAddr(f.Target.Address)
 			switch {
 			case e != nil || !a.Is6() || a.Is4In6():
-				bad(p+"/target/address", msg.New(natIpv6TargetNotHeld, "Expected an IPv6 address the firewall holds."))
+				bad(p+"/target/address", msg.New(natIpv6TargetNotHeld))
 			case disabledHolder(d, a) != "":
-				bad(p+"/target/address", msg.New(natTargetLinkDisabled, fmt.Sprintf("This address is on link %q, which is disabled.", disabledHolder(d, a))).With(map[string]any{"link": disabledHolder(d, a)}))
+				bad(p+"/target/address", msg.New(natTargetLinkDisabled).With(map[string]any{"link": disabledHolder(d, a)}))
 			case !firewallHolds(d, a):
 				// The firewall's addresses from DHCPv6 or a delegated prefix are not known here; self reaches them.
-				bad(p+"/target/address", msg.New(natIpv6TargetExpected, "Expected a static IPv6 address of the firewall, or an IPv6 virtual address or an address inside an IPv6 held block; for its addresses from DHCPv6 or a delegated prefix, use target self. IPv6 port forwards to inside hosts are not offered (#43)."))
+				bad(p+"/target/address", msg.New(natIpv6TargetExpected))
 			}
 		case f.Target != nil && !f.Target.Self:
 			a, e := netip.ParseAddr(f.Target.Address)
 			switch {
 			case e != nil || !a.Is4():
-				bad(p+"/target/address", msg.New(natIpv4TargetExpected, "Expected an IPv4 address; inbound NAT is IPv4 only."))
+				bad(p+"/target/address", msg.New(natIpv4TargetExpected))
 			case a.IsLoopback():
 				// Linux drops a connection translated to 127.0.0.0/8 from another interface unless route_localnet is set.
-				bad(p+"/target/address", msg.New(natLoopbackTarget, "Loopback addresses cannot be targets. Use a virtual address instead; CARP is not supported yet."))
+				bad(p+"/target/address", msg.New(natLoopbackTarget))
 			case !validUnicast(a):
-				bad(p+"/target/address", msg.New(natUnicastTargetExpected, "Expected a unicast address."))
+				bad(p+"/target/address", msg.New(natUnicastTargetExpected))
 			case slices.ContainsFunc(proxies, func(x netip.Prefix) bool { return x.Contains(a) }):
-				bad(p+"/target/address", msg.New(natProxied, proxiedMessage))
+				bad(p+"/target/address", msg.New(natProxied))
 			}
 		}
 		if f.TargetPort != nil && ok && *f.TargetPort+last-first > 65535 {
-			bad(p+"/targetPort", msg.New(natShiftPastEnd, "The shifted range would end past port 65535."))
+			bad(p+"/targetPort", msg.New(natShiftPastEnd))
 		}
 		// A shifted range renders one map entry per port, zone and source; the whole configuration has a budget.
 		if f.Enabled && f.TargetPort != nil && ok && *f.TargetPort != first && last != first {
@@ -197,7 +194,7 @@ func validateNAT(d *declaration) []FieldError {
 				lines += sources // the reflection copy, once for internal clients
 			}
 			if budget -= (last - first + 1) * lines; budget < 0 {
-				bad(p+"/targetPort", msg.New(natShiftTooManyEntries, fmt.Sprintf("Shifted port ranges render more than %d map entries in all. Keep the ports, or shift fewer.", maxNATMapEntries)).With(map[string]any{"count": maxNATMapEntries}))
+				bad(p+"/targetPort", msg.New(natShiftTooManyEntries).With(map[string]any{"count": maxNATMapEntries}))
 				budget = maxNATMapEntries // report once per crossing forward, not for every one after it
 			}
 		}
@@ -246,7 +243,7 @@ func validateNAT(d *declaration) []FieldError {
 		}
 	}
 	for _, j := range slices.Sorted(maps.Keys(overlapping)) {
-		bad(fmt.Sprintf("/nat/portForwards/%d/ports", j), msg.New(natPortForwardOverlap, fmt.Sprintf("These ports overlap port forward %q for the same connections.", d.NAT.PortForwards[overlapping[j]].Name)).With(map[string]any{"name": d.NAT.PortForwards[overlapping[j]].Name}))
+		bad(fmt.Sprintf("/nat/portForwards/%d/ports", j), msg.New(natPortForwardOverlap).With(map[string]any{"name": d.NAT.PortForwards[overlapping[j]].Name}))
 	}
 
 	// own holds the firewall's static IPv4 addresses; primary is each segment's first, which the firewall's own
@@ -282,9 +279,9 @@ func validateNAT(d *declaration) []FieldError {
 		p := fmt.Sprintf("/nat/oneToOne/%d", i)
 		unique("/nat/oneToOne", i, o.identity, seen)
 		if !zones[o.Zone] {
-			bad(p+"/zone", msg.New(fieldZoneMissing, "Expected an existing zone."))
+			bad(p+"/zone", msg.New(fieldZoneMissing))
 		} else if o.Enabled && !o.NoBinat && policyIPsecZone(d, o.Zone) {
-			bad(p+"/zone", msg.New(natPolicyOneToOne, policyOneToOneMessage))
+			bad(p+"/zone", msg.New(natPolicyOneToOne))
 		}
 		for j, a := range o.Destination {
 			ref(fmt.Sprintf("%s/destination/%d", p, j), a)
@@ -294,44 +291,44 @@ func validateNAT(d *declaration) []FieldError {
 		}
 		if o.DestinationNegated {
 			if len(o.Destination) == 0 && !o.NoBinat {
-				bad(p+"/destinationNegated", msg.New(natLeftOutDestinationsRequired, "Name the destinations to leave out."))
+				bad(p+"/destinationNegated", msg.New(natLeftOutDestinationsRequired))
 			}
 			// The left-out destinations share one nft rule, as a negated rule side does.
 			if len(o.Destination) > maxLeftOut {
-				bad(p+"/destination", msg.New(natOneToOneLeftOutLimit, fmt.Sprintf("A 1:1 entry leaves out at most %d destinations. Put more of them in a group.", maxLeftOut)).With(map[string]any{"count": maxLeftOut}))
+				bad(p+"/destination", msg.New(natOneToOneLeftOutLimit).With(map[string]any{"count": maxLeftOut}))
 			}
 		}
 		internal, ok := prefix4(o.Internal)
 		if !ok {
-			bad(p+"/internal", msg.New(natOneToOnePrefixExpected, "Expected an IPv4 address or a prefix with its host bits zero."))
+			bad(p+"/internal", msg.New(natOneToOnePrefixExpected))
 		} else if holdsOwn(internal) {
-			bad(p+"/internal", msg.New(natRangeHoldsFirewallAddress, "This range holds one of the firewall's own addresses."))
+			bad(p+"/internal", msg.New(natRangeHoldsFirewallAddress))
 		} else if slices.ContainsFunc(proxies, internal.Overlaps) {
-			bad(p+"/internal", msg.New(natProxied, proxiedMessage))
+			bad(p+"/internal", msg.New(natProxied))
 		}
 		if o.NoBinat {
 			if o.External != "" {
-				bad(p+"/external", msg.New(natExclusionNoExternal, "An exclusion maps nothing, so it has no external address."))
+				bad(p+"/external", msg.New(natExclusionNoExternal))
 			}
 			// It is matched on its internal hosts and zone alone; anything else would be silently ignored.
 			if len(o.Destination) > 0 || o.DestinationNegated {
-				bad(p+"/destination", msg.New(natExclusionNoDestination, "An exclusion applies to every peer; it has no destination."))
+				bad(p+"/destination", msg.New(natExclusionNoDestination))
 			}
 			if o.Reflection {
-				bad(p+"/reflection", msg.New(natExclusionNoReflection, "An exclusion translates nothing, so it has no reflection."))
+				bad(p+"/reflection", msg.New(natExclusionNoReflection))
 			}
 			continue
 		}
 		external, extOK := prefix4(o.External)
 		switch {
 		case !extOK:
-			bad(p+"/external", msg.New(natOneToOnePrefixExpected, "Expected an IPv4 address or a prefix with its host bits zero."))
+			bad(p+"/external", msg.New(natOneToOnePrefixExpected))
 		case overlapsVirtual(external):
-			bad(p+"/external", msg.New(natRangeHoldsVirtualAddress, "This range holds a virtual address, which belongs to a service on the firewall."))
+			bad(p+"/external", msg.New(natRangeHoldsVirtualAddress))
 		case holdsPrimary(external):
-			bad(p+"/external", msg.New(natRangeHoldsGateway, "This range holds a segment's first address, which the firewall's own traffic uses and 1:1 NAT would take over."))
+			bad(p+"/external", msg.New(natRangeHoldsGateway))
 		case ok && external.Bits() != internal.Bits():
-			bad(p+"/internal", msg.New(natInternalLengthMismatch, "Expected a prefix of the same length as the external one."))
+			bad(p+"/internal", msg.New(natInternalLengthMismatch))
 		}
 		if !extOK || !o.Enabled {
 			continue
@@ -339,7 +336,7 @@ func validateNAT(d *declaration) []FieldError {
 		externals[i] = external
 		for k, other := range externals[:i] {
 			if other.IsValid() && other.Overlaps(external) {
-				bad(p+"/external", msg.New(natOneToOneOverlap, fmt.Sprintf("This range overlaps 1:1 entry %q.", d.NAT.OneToOne[k].Name)).With(map[string]any{"name": d.NAT.OneToOne[k].Name}))
+				bad(p+"/external", msg.New(natOneToOneOverlap).With(map[string]any{"name": d.NAT.OneToOne[k].Name}))
 				break
 			}
 		}

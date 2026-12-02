@@ -41,7 +41,7 @@ English.
   lacks, or a placeholder with no argument, fails the script (`ADDON_SCRIPT_FAILED`): the script is wrong, not the
   settings.
 - **Resolution:** the finding carries the message's text in every locale the add-on ships (`texts`) and the script's
-  arguments (`args`); the UI fills the closest locale's. The engine fills the English only for its `Log`.
+  arguments (`args`); the UI fills the closest locale's. The engine fills the English only for logs and the CLI.
 - **`log` actions:** these write to the add-on's journal and stay English, like every log line. Logs are records for
   diagnosis, not texts shown to explain something.
 

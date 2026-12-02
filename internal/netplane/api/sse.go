@@ -18,12 +18,12 @@ const (
 
 func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 	if s.opts.Bus == nil {
-		writeKeyed(w, http.StatusServiceUnavailable, "BUS_UNAVAILABLE", msg.New(eventsBusUnavailable, "event bus not initialized"))
+		writeKeyed(w, http.StatusServiceUnavailable, "BUS_UNAVAILABLE", msg.New(eventsBusUnavailable))
 		return
 	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		writeKeyed(w, http.StatusInternalServerError, "STREAM_UNSUPPORTED", msg.New(eventsStreamUnsupported, "streaming unsupported"))
+		writeKeyed(w, http.StatusInternalServerError, "STREAM_UNSUPPORTED", msg.New(eventsStreamUnsupported))
 		return
 	}
 

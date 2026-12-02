@@ -17,11 +17,11 @@ Every text a person reads is translatable ([design](docs/superpowers/specs/2026-
   `andaru-addon-lint` refuses English. The engine never resolves them: it ships each manifest's catalogs beside its
   keys, and a script message's texts with its arguments, and the UI resolves them (`addonTexts`, `engineText`).
 - **Engine messages:** a message for the user is a `*msg.Error` (`internal/msg`): a `msg.Key` constant naming
-  `engine.<key>` in `web/src/locales/en.json`, its `Params`, and a `Log` sentence in English for logs, the CLI and
-  operators ([design](docs/superpowers/specs/2026-12-01-engine-message-type-design.md)). Helpers take it
+  `engine.<key>` in `web/src/locales/en.json` and its `Params`; its English for logs, the CLI and operators is that
+  catalog's text, which Go reads from the same file (`web/src/locales`, embedded) ([design](docs/superpowers/specs/2026-12-01-engine-message-type-design.md)). Helpers take it
   (`writeMessage`, `invalidMessage`, `failure`, `fault`, `find`); text from elsewhere (an error from a library, a
   remote service or an add-on) travels as the `{detail}` of a keyed message (`msg.Wrap`). The web UI renders the key,
-  and the `Log` only for a key it does not know. Logs are not localized. `internal/catalogcheck` refuses a key that is
+  and the engine's English only for a key it does not know. Logs are not localized. `internal/catalogcheck` refuses a key that is
   not a constant, a constant missing from the catalog, an `engine.` catalog entry no constant names, a literal params
   map missing a placeholder of its text, and a message (any struct with `Key`, `Message` and `Params`) built without
   its key.

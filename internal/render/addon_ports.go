@@ -107,7 +107,7 @@ func (r *renderer) addonSocketUnits(idx int, a addonEntry, m *addon.Manifest) (u
 		}
 		if !valid || port.Port < 1 || port.last() > 65535 || port.last()-port.Port >= addon.MaxPortRange ||
 			port.Protocol != "tcp" && port.Protocol != "udp" {
-			problems = append(problems, finding("error", "ADDON_PORT_INVALID", p, msg.New(addonsPortMismatch, fmt.Sprintf("Port %s does not match what add-on %q takes.", port.Name, m.Name)).
+			problems = append(problems, finding("error", "ADDON_PORT_INVALID", p, msg.New(addonsPortMismatch).
 				With(map[string]any{"port": port.Name, "name": m.Name})))
 			continue
 		}
@@ -125,7 +125,7 @@ func (r *renderer) addonSocketUnits(idx int, a addonEntry, m *addon.Manifest) (u
 				dev, found := devices[place]
 				if !found || !socketDevice.MatchString(dev) {
 					if n == port.Port {
-						problems = append(problems, finding("error", "ADDON_PORT_UNAVAILABLE", fmt.Sprintf("%s/listen/%d", p, k), msg.New(addonsListenUnavailable, place+" is not an interface, virtual address or address of this firewall.").
+						problems = append(problems, finding("error", "ADDON_PORT_UNAVAILABLE", fmt.Sprintf("%s/listen/%d", p, k), msg.New(addonsListenUnavailable).
 							With(map[string]any{"place": place})))
 					}
 					continue

@@ -595,7 +595,7 @@ func TestIPsecPolicyZoneRefusesOneToOne(t *testing.T) {
 		NAT: natSettings{OneToOne: []oneToOne{{identity: identity{ID: "oto_00000001-0000-4000-8000-000000000001", Name: "x"}, Enabled: true, Zone: lanZone, Internal: "192.0.2.40", External: "198.51.100.40"}}},
 	}
 	has := func(errs []FieldError, path string) bool {
-		return slices.ContainsFunc(errs, func(e FieldError) bool { return e.Path == path && e.Message == policyOneToOneMessage })
+		return slices.ContainsFunc(errs, func(e FieldError) bool { return e.Path == path && e.Key == string(natPolicyOneToOne) })
 	}
 	// Refused from both sides, so either edit names its own field.
 	if !has(validateIPsec(d), "/vpn/ipsec/0/zone") || !has(validateNAT(d), "/nat/oneToOne/0/zone") {

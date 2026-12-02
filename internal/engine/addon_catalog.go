@@ -232,7 +232,7 @@ func (c *addonCatalogRefresher) ServeHTTP(w http.ResponseWriter, r *http.Request
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
-		writeMessage(w, r, http.StatusServiceUnavailable, "ADDON_CATALOG_UNAVAILABLE", msg.New(addonCatalogStopping, "The engine is stopping."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "ADDON_CATALOG_UNAVAILABLE", msg.New(addonCatalogStopping))
 		return
 	}
 	if c.running == 0 {

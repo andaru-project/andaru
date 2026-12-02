@@ -166,7 +166,7 @@ type Flow struct {
 
 // with is f with the message m: its English as Message, its key and params for the catalog.
 func (f Finding) with(m *msg.Error) Finding {
-	f.Message, f.Key, f.Params = m.Log, string(m.Key), m.Params
+	f.Message, f.Key, f.Params = m.Error(), string(m.Key), m.Params
 	return f
 }
 
@@ -621,11 +621,11 @@ func (a *analyzer) trace(v int) (VLAN, []Finding) {
 			if h.FromMode == ModeNone {
 				dev, link, peer, peerLink, mode = h.ToID, h.ToLink, h.FromID, h.FromLink, h.ToMode
 			}
-			f := Finding{}.with(msg.New(vlanflowDeadEnd, fmt.Sprintf("VLAN %d is %s on %s:%s but missing on %s:%s", v, mode, a.name(dev), link, a.name(peer), peerLink)).
+			f := Finding{}.with(msg.New(vlanflowDeadEnd).
 				With(map[string]any{"vlan": v, "mode": string(mode), "device": a.name(dev), "link": link,
 					"peer": a.name(peer), "peerLink": peerLink}))
 			if mode == ModeUnknown {
-				f = Finding{}.with(msg.New(vlanflowDeadEndUnknown, fmt.Sprintf("VLAN %d is missing on %s:%s, and %s:%s reports no VLAN membership", v, a.name(peer), peerLink, a.name(dev), link)).
+				f = Finding{}.with(msg.New(vlanflowDeadEndUnknown).
 					With(map[string]any{"vlan": v, "device": a.name(dev), "link": link, "peer": a.name(peer),
 						"peerLink": peerLink}))
 			}
@@ -636,7 +636,7 @@ func (a *analyzer) trace(v int) (VLAN, []Finding) {
 			findings = append(findings, Finding{
 				Kind: FindingTagMismatch, Severity: SeverityWarn, VLANs: []int{v}, EdgeID: h.EdgeID,
 				DeviceID: h.FromID, Link: h.FromLink, PeerID: h.ToID, PeerLink: h.ToLink, Stranded: []string{},
-			}.with(msg.New(vlanflowTagMismatch, fmt.Sprintf("VLAN %d is %s on %s:%s but %s on %s:%s", v, h.FromMode, a.name(h.FromID), h.FromLink, h.ToMode, a.name(h.ToID), h.ToLink)).
+			}.with(msg.New(vlanflowTagMismatch).
 				With(map[string]any{"vlan": v, "mode": string(h.FromMode), "device": a.name(h.FromID), "link": h.FromLink,
 					"peerMode": string(h.ToMode), "peer": a.name(h.ToID), "peerLink": h.ToLink})))
 		}
@@ -719,8 +719,7 @@ func (a *analyzer) leaks() []Finding {
 				out = append(out, Finding{
 					Kind: FindingLeak, Severity: SeverityCrit, VLANs: []int{end.m.lagPVIDs[0], p}, EdgeID: e.ID,
 					DeviceID: end.dev, Link: end.link, PeerID: end.peer, PeerLink: end.peerLink, Stranded: []string{},
-				}.with(msg.New(vlanflowLagPvidsDiffer, fmt.Sprintf("The members of LAG %s:%s have different PVIDs %v: untagged frames land in a different VLAN depending on the member",
-					a.name(end.dev), end.link, end.m.lagPVIDs)).
+				}.with(msg.New(vlanflowLagPvidsDiffer).
 					With(map[string]any{"device": a.name(end.dev), "link": end.link, "pvids": fmt.Sprint(end.m.lagPVIDs)})))
 			}
 		}
@@ -737,8 +736,7 @@ func (a *analyzer) leaks() []Finding {
 				out = append(out, Finding{
 					Kind: FindingLeak, Severity: SeverityCrit, VLANs: []int{fp, tp}, EdgeID: e.ID,
 					DeviceID: e.FromID, Link: e.FromLink, PeerID: e.ToID, PeerLink: e.ToLink, Stranded: []string{},
-				}.with(msg.New(vlanflowUntaggedLeak, fmt.Sprintf("Untagged frames cross between VLAN %d on %s:%s and VLAN %d on %s:%s",
-					fp, a.name(e.FromID), e.FromLink, tp, a.name(e.ToID), e.ToLink)).
+				}.with(msg.New(vlanflowUntaggedLeak).
 					With(map[string]any{"vlan": fp, "device": a.name(e.FromID), "link": e.FromLink, "peerVlan": tp,
 						"peer": a.name(e.ToID), "peerLink": e.ToLink})))
 			}

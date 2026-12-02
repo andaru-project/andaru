@@ -35,7 +35,7 @@ const (
 func (s *Store) Newer(ctx context.Context, version Version) (bool, error) {
 	n, err := strconvVersion(version)
 	if err != nil {
-		return false, fault("INVALID_REQUEST", "", msg.New(changesVersionInvalid, "Invalid version."))
+		return false, fault("INVALID_REQUEST", "", msg.New(changesVersionInvalid))
 	}
 	release, err := s.acquire(ctx)
 	if err != nil {
@@ -59,7 +59,7 @@ func (s *Store) Newer(ctx context.Context, version Version) (bool, error) {
 func (s *Store) Roles(ctx context.Context, version Version) ([]authz.Role, error) {
 	n, err := strconvVersion(version)
 	if err != nil {
-		return nil, fault("INVALID_REQUEST", "", msg.New(changesVersionInvalid, "Invalid version."))
+		return nil, fault("INVALID_REQUEST", "", msg.New(changesVersionInvalid))
 	}
 	var body, hash []byte
 	var schema int
@@ -70,7 +70,7 @@ func (s *Store) Roles(ctx context.Context, version Version) ([]authz.Role, error
 	err = s.configDB.QueryRowContext(ctx, "SELECT d.body,v.config_sha256,v.schema_version FROM versions v JOIN documents d ON d.sha256=v.config_sha256 WHERE v.id=?", n).Scan(&body, &hash, &schema)
 	release()
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, fault("NOT_FOUND", "", msg.New(historyVersionNotFound, "Saved version does not exist."))
+		return nil, fault("NOT_FOUND", "", msg.New(historyVersionNotFound))
 	}
 	if err != nil {
 		return nil, diagnostic("roles-scan", err)
@@ -107,18 +107,18 @@ func (s *Store) loadState(ctx context.Context, conn *sql.Conn, id Version, reque
 	} else {
 		n, e := strconvVersion(id)
 		if e != nil {
-			return state, info, fault("INVALID_REQUEST", "", msg.New(changesVersionInvalid, "Invalid version."))
+			return state, info, fault("INVALID_REQUEST", "", msg.New(changesVersionInvalid))
 		}
 		row = conn.QueryRowContext(ctx, query+`WHERE v.id=?`, n)
 	}
 	if e := row.Scan(&number, &parent, &schema, &info.CreatedAt, &info.Actor, &info.ChangedObjectCount, &cb, &ch, &sh, &info.WrittenBy); e != nil {
 		if errors.Is(e, sql.ErrNoRows) && id != "" {
-			return state, info, fault("NOT_FOUND", "", msg.New(historyVersionNotFound, "Saved version does not exist."))
+			return state, info, fault("NOT_FOUND", "", msg.New(historyVersionNotFound))
 		}
 		return state, info, diagnostic("load-config-scan", e)
 	}
 	if id != "" && schema > schemaVersion {
-		return state, info, fault("NOT_FOUND", "", msg.New(historyVersionTooNew, "This version was saved by a newer Andaru, whose settings this Andaru cannot read."))
+		return state, info, fault("NOT_FOUND", "", msg.New(historyVersionTooNew))
 	}
 	if number < 0 || schema < 1 || schema > schemaVersion || len(ch) != 32 || len(sh) != 32 || len(cb) > documentLimit {
 		return state, info, diagnostic("load-config-metadata", nil)
@@ -327,7 +327,7 @@ func (s *Store) Snapshot(ctx context.Context) (result SnapshotView, err error) {
 }
 func (s *Store) List(ctx context.Context, collection string) (result CollectionView, err error) {
 	if !validCollection(collection) {
-		return result, fault("NOT_FOUND", "", msg.New(historyCollectionUnknown, "Unknown collection."))
+		return result, fault("NOT_FOUND", "", msg.New(historyCollectionUnknown))
 	}
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
 		result = CollectionView{State: "saved", SavedVersion: state.Version, Items: []ObjectView{}}
@@ -370,7 +370,7 @@ func (s *Store) List(ctx context.Context, collection string) (result CollectionV
 func (s *Store) Get(ctx context.Context, collection, id string) (result ObjectView, version Version, err error) {
 	key := objectKey{collection, id}
 	if !validCollection(collection) {
-		return result, "", fault("NOT_FOUND", "", msg.New(historyCollectionUnknown, "Unknown collection."))
+		return result, "", fault("NOT_FOUND", "", msg.New(historyCollectionUnknown))
 	}
 	err = s.read(ctx, "", []objectKey{key}, func(state savedState, _ VersionInfo) error {
 		if collection == "roles" {
@@ -385,7 +385,7 @@ func (s *Store) Get(ctx context.Context, collection, id string) (result ObjectVi
 		}
 		v, ok := objects(&state.Config)[key]
 		if !ok {
-			return fault("NOT_FOUND", "", msg.New(changesObjectNotFound, "Object does not exist."))
+			return fault("NOT_FOUND", "", msg.New(changesObjectNotFound))
 		}
 		var e error
 		result, e = viewObject(v, state.Versions[key].Version, state.Secrets)
@@ -396,14 +396,14 @@ func (s *Store) Get(ctx context.Context, collection, id string) (result ObjectVi
 }
 func (s *Store) History(ctx context.Context, before *Version, limit int) (result HistoryView, err error) {
 	if limit < 1 || limit > 100 {
-		return result, fault("INVALID_REQUEST", "", msg.New(historyLimitInvalid, "History limit must be 1 to 100."))
+		return result, fault("INVALID_REQUEST", "", msg.New(historyLimitInvalid))
 	}
 	upper := int64(^uint64(0) >> 1)
 	if before != nil {
 		var e error
 		upper, e = strconvVersion(*before)
 		if e != nil {
-			return result, fault("INVALID_REQUEST", "", msg.New(historyCursorInvalid, "Invalid history cursor."))
+			return result, fault("INVALID_REQUEST", "", msg.New(historyCursorInvalid))
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -453,7 +453,7 @@ func (s *Store) History(ctx context.Context, before *Version, limit int) (result
 }
 func (s *Store) Version(ctx context.Context, id Version) (result VersionView, err error) {
 	if _, e := ParseVersion(string(id)); e != nil {
-		return result, fault("INVALID_REQUEST", "", msg.New(changesVersionInvalid, "Invalid version."))
+		return result, fault("INVALID_REQUEST", "", msg.New(changesVersionInvalid))
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()

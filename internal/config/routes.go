@@ -88,44 +88,44 @@ func validateRoutes(d *declaration) []FieldError {
 		r := &d.Routes[i]
 		p := fmt.Sprintf("/routes/%d", i)
 		if seen[r.ID] {
-			bad(p+"/id", msg.New(objectDuplicateId, "Duplicate object identity."))
+			bad(p+"/id", msg.New(objectDuplicateId))
 		}
 		if invalidText(r.Name, true) {
-			bad(p+"/name", msg.New(objectControlOrFormat, "Control or format characters are not allowed."))
+			bad(p+"/name", msg.New(objectControlOrFormat))
 		}
 		if seen["name:"+r.Name] {
-			bad(p+"/name", msg.New(objectNameExists, "Name already exists in this collection."))
+			bad(p+"/name", msg.New(objectNameExists))
 		}
 		seen[r.ID], seen["name:"+r.Name] = true, true
 		if found, known := routeTargets[r.Target.Kind]; !known || !found(d, r.Target.ID) {
-			bad(p+"/target/id", msg.New(routesTargetMissing, "Expected an existing target of this kind."))
+			bad(p+"/target/id", msg.New(routesTargetMissing))
 		}
 		dest, err := netip.ParsePrefix(r.Destination)
 		if err != nil || dest.Addr().Is4In6() {
-			bad(p+"/destination", msg.New(objectCidrPrefix, "Expected an IPv4 or IPv6 prefix in CIDR notation."))
+			bad(p+"/destination", msg.New(objectCidrPrefix))
 			continue
 		}
 		dest = dest.Masked()
 		if dest.Addr().IsLoopback() || dest.Addr().IsMulticast() {
-			bad(p+"/destination", msg.New(routesDestinationScope, "Loopback and multicast destinations cannot be routed."))
+			bad(p+"/destination", msg.New(routesDestinationScope))
 		}
 		if r.Gateway != "" {
 			gw, err := netip.ParseAddr(r.Gateway)
 			switch {
 			case pointToPoint(r.Target.Kind):
-				bad(p+"/gateway", msg.New(routesGatewayPointToPoint, "A route through a point-to-point interface names no gateway."))
+				bad(p+"/gateway", msg.New(routesGatewayPointToPoint))
 			case err != nil || gw.Zone() != "" || gw.Is4In6():
-				bad(p+"/gateway", msg.New(routesGatewayInvalid, "Expected an IPv4 or IPv6 address."))
+				bad(p+"/gateway", msg.New(routesGatewayInvalid))
 			case gw.Is4() != dest.Addr().Is4():
-				bad(p+"/gateway", msg.New(routesGatewayFamily, "Expected a gateway of the destination's address family."))
+				bad(p+"/gateway", msg.New(routesGatewayFamily))
 			case !validUnicast(gw):
-				bad(p+"/gateway", msg.New(routesGatewayUnicast, "Expected a unicast gateway address."))
+				bad(p+"/gateway", msg.New(routesGatewayUnicast))
 			}
 		}
 		// One route per destination, target and metric: the kernel would refuse the second.
 		key := routeTupleKey(r)
 		if seen[key] {
-			bad(p+"/destination", msg.New(routesDuplicate, "Another route has this destination, target and metric."))
+			bad(p+"/destination", msg.New(routesDuplicate))
 		}
 		seen[key] = true
 	}

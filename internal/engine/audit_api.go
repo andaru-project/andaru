@@ -55,7 +55,7 @@ func newAuditAPI(coordinator *securityCoordinator) http.Handler {
 
 func (h *auditAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/api/v1/audit/events" && r.URL.Path != "/api/v1/audit/export" {
-		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -76,21 +76,21 @@ func (h *auditAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "desc":
 		list = h.coordinator.audits.ListEventsBefore
 	default:
-		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(auditOrderInvalid, "Invalid audit order."))
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(auditOrderInvalid))
 		return
 	}
 	var after uint64
 	if cursor != "" {
 		parsed, err := strconv.ParseUint(cursor, 10, 64)
 		if err != nil || strconv.FormatUint(parsed, 10) != cursor {
-			writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(auditCursorInvalid, "Invalid audit cursor."))
+			writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(auditCursorInvalid))
 			return
 		}
 		after = parsed
 	}
 	actor, ok := actorFromRequest(r)
 	if !ok {
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired, "A verified actor is required."))
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired))
 		return
 	}
 	events, err := list(r.Context(), after, limit)
@@ -148,8 +148,8 @@ func (h *auditAPI) recordQueryFailure(r *http.Request, actor requestActor, err e
 
 func writeAuditError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, audit.ErrInvalid) {
-		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(auditQueryInvalid, "The audit query is invalid."))
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(auditQueryInvalid))
 		return
 	}
-	writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(auditStoreUnavailable, "The audit store is unavailable; inspect the engine journal."))
+	writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(auditStoreUnavailable))
 }

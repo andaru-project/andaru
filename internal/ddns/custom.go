@@ -71,27 +71,27 @@ func CheckCustom(s CustomSettings, v4, v6 bool, secrets []string) map[string]*ms
 			switch name := m[1]; {
 			case name == "ip" && combined:
 				// The catalog's placeholders are filled with the template's own, written as they are.
-				problem(path, msg.New(customIPInCombined, "{ip} names the family of one request; a combined request uses {ipv4} and {ipv6}.").With(map[string]any{"ip": "{ip}", "ipv4": "{ipv4}", "ipv6": "{ipv6}"}))
+				problem(path, msg.New(customIPInCombined).With(map[string]any{"ip": "{ip}", "ipv4": "{ipv4}", "ipv6": "{ipv6}"}))
 			case name == "ipv4" && !v4, name == "ipv6" && !v6:
-				problem(path, msg.New(customFamilyUnpublished, "{"+name+"} names a family the entry does not publish.").With(map[string]any{"placeholder": "{" + name + "}"}))
+				problem(path, msg.New(customFamilyUnpublished).With(map[string]any{"placeholder": "{" + name + "}"}))
 			case strings.HasPrefix(name, "secret.") && !slices.Contains(secrets, strings.TrimPrefix(name, "secret.")):
-				problem(path, msg.New(customSecretMissing, "{"+name+"} names a secret the entry does not have.").With(map[string]any{"placeholder": "{" + name + "}"}))
+				problem(path, msg.New(customSecretMissing).With(map[string]any{"placeholder": "{" + name + "}"}))
 			}
 		}
 		for _, m := range secretLike.FindAllString(pfsense(template), -1) {
 			if !placeholder.MatchString(m) {
-				problem(path, msg.New(customSecretPlaceholderInvalid, m+" is no secret placeholder: a secret's name is a letter, then up to 31 letters and digits.").With(map[string]any{"placeholder": m}))
+				problem(path, msg.New(customSecretPlaceholderInvalid).With(map[string]any{"placeholder": m}))
 			}
 		}
 	}
 	u, err := url.Parse(pfsense(s.URL))
 	switch {
 	case err != nil || u.Host == "" || u.User != nil || u.Fragment != "":
-		problem("/url", msg.New(customURLInvalid, "Expected an https URL with a host."))
+		problem("/url", msg.New(customURLInvalid))
 	case u.Scheme == "http" && !s.AllowInsecureHTTP:
-		problem("/url", msg.New(customHTTPNeedsInsecure, "An http URL sends the credentials in the clear: it needs allowInsecureHttp."))
+		problem("/url", msg.New(customHTTPNeedsInsecure))
 	case u.Scheme != "https" && u.Scheme != "http":
-		problem("/url", msg.New(customURLInvalid, "Expected an https URL with a host."))
+		problem("/url", msg.New(customURLInvalid))
 	}
 	if _, refused := out["/url"]; !refused {
 		check("/url", s.URL)
@@ -100,7 +100,7 @@ func CheckCustom(s CustomSettings, v4, v6 bool, secrets []string) map[string]*ms
 		check("/headers/"+name, v)
 	}
 	if s.Body != "" && (s.Method == "" || s.Method == http.MethodGet) {
-		problem("/body", msg.New(customGetHasNoBody, "A GET request has no body."))
+		problem("/body", msg.New(customGetHasNoBody))
 	}
 	check("/body", s.Body)
 	if s.Success != nil {
@@ -108,16 +108,16 @@ func CheckCustom(s CustomSettings, v4, v6 bool, secrets []string) map[string]*ms
 		check("/success/regex", s.Success.Regex)
 		if s.Success.Regex != "" {
 			if _, err := regexp.Compile(placeholder.ReplaceAllString(pfsense(s.Success.Regex), "x")); err != nil {
-				problem("/success/regex", msg.New(customRegexInvalid, "Expected a regular expression."))
+				problem("/success/regex", msg.New(customRegexInvalid))
 			}
 		}
 	}
 	if named := s.families(""); combined && len(named) > 0 && (v4 && !slices.Contains(named, IPv4) || v6 && !slices.Contains(named, IPv6)) {
-		problem("/requests", msg.New(customCombinedFamilies, "A combined request names the address of every family the entry publishes, or of none."))
+		problem("/requests", msg.New(customCombinedFamilies))
 	}
 	need := map[string]string{"basic": "password", "bearer": "token"}[s.Auth]
 	if need != "" && !slices.Contains(secrets, need) {
-		problem("/auth", msg.New(customAuthNeedsSecret, fmt.Sprintf("%s authentication needs the secret %q.", s.Auth, need)).With(map[string]any{"auth": s.Auth, "secret": need}))
+		problem("/auth", msg.New(customAuthNeedsSecret).With(map[string]any{"auth": s.Auth, "secret": need}))
 	}
 	return out
 }

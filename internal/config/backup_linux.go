@@ -133,7 +133,7 @@ func ValidateBackupDocuments(input RestoreDocuments) error {
 func decodeBackupDocuments(input RestoreDocuments) (decodedBackup, error) {
 	var decoded decodedBackup
 	if input.Configuration == nil && input.ConfigurationSecrets == nil {
-		return decoded, fault("INVALID_REQUEST", "", msg.New(backupStoreRequired, "Select at least one backup store."))
+		return decoded, fault("INVALID_REQUEST", "", msg.New(backupStoreRequired))
 	}
 	if input.Configuration != nil {
 		// A backup taken before schema 4 restores as the configuration it is now.
@@ -153,16 +153,16 @@ func decodeBackupDocuments(input RestoreDocuments) (decodedBackup, error) {
 			return decoded, unavailable()
 		}
 		if err = schema.backupSecret.Validate(instance); err != nil {
-			return decoded, fault("VALIDATION_FAILED", "/configurationSecrets", msg.New(backupSecretDocumentInvalid, "Invalid configuration-secret backup document."))
+			return decoded, fault("VALIDATION_FAILED", "/configurationSecrets", msg.New(backupSecretDocumentInvalid))
 		}
 		var secrets backupSecretDocument
 		if err = json.Unmarshal(input.ConfigurationSecrets, &secrets); err != nil {
-			return decoded, fault("INVALID_REQUEST", "/configurationSecrets", msg.New(backupSecretDocumentInvalid, "Invalid configuration-secret backup document."))
+			return decoded, fault("INVALID_REQUEST", "/configurationSecrets", msg.New(backupSecretDocumentInvalid))
 		}
 		for _, entries := range secrets.Scopes {
 			for _, entry := range entries {
 				if len(entry.Value) > maxSecretBytes || strings.ContainsRune(entry.Value, 0) {
-					return decoded, fault("VALIDATION_FAILED", "/configurationSecrets", msg.New(backupSecretValueInvalid, "Invalid configuration-secret value."))
+					return decoded, fault("VALIDATION_FAILED", "/configurationSecrets", msg.New(backupSecretValueInvalid))
 				}
 			}
 		}

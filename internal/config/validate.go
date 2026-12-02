@@ -69,7 +69,7 @@ const (
 
 func validateRoles(d *declaration) []FieldError {
 	if err := authz.ValidateRoles(d.Roles); err != nil {
-		return []FieldError{fieldError("/roles", msg.New(rolesInvalid, "Invalid custom role declaration."))}
+		return []FieldError{fieldError("/roles", msg.New(rolesInvalid))}
 	}
 	return nil
 }
@@ -96,21 +96,21 @@ func validateTopology(d *declaration) []FieldError {
 		}
 	}
 	if len(d.Links)+len(d.Segments)+len(d.Zones) > objectLimit {
-		bad("", msg.New(topologyTooMany, "Too many network objects."))
+		bad("", msg.New(topologyTooMany))
 		return out
 	}
 	ids := map[string]bool{}
 	names := map[string]bool{}
 	check := func(v identity, p string) {
 		if ids[v.ID] {
-			bad(p+"/id", msg.New(objectDuplicateId, "Duplicate object identity."))
+			bad(p+"/id", msg.New(objectDuplicateId))
 		}
 		ids[v.ID] = true
 		if invalidText(v.Name, true) {
-			bad(p+"/name", msg.New(objectControlOrFormat, "Control or format characters are not allowed."))
+			bad(p+"/name", msg.New(objectControlOrFormat))
 		}
 		if names[v.Name] {
-			bad(p+"/name", msg.New(objectNameExists, "Name already exists in this collection."))
+			bad(p+"/name", msg.New(objectNameExists))
 		}
 		names[v.Name] = true
 	}
@@ -124,14 +124,14 @@ func validateTopology(d *declaration) []FieldError {
 		p := fmt.Sprintf("/links/%d", i)
 		check(l.identity, p)
 		if l.Name == vipDevice {
-			bad(p+"/name", msg.New(topologyNameIsVipDevice, "This name is the virtual addresses' device."))
+			bad(p+"/name", msg.New(topologyNameIsVipDevice))
 		}
 		links[l.ID] = l
 		indexes[l.ID] = i
 		if l.Kind == "ethernet" {
 			m, e := net.ParseMAC(l.PermanentMAC)
 			if e != nil || len(m) != 6 {
-				bad(p+"/permanentMac", msg.New(topologyMacInvalid, "Expected a six-byte unicast MAC."))
+				bad(p+"/permanentMac", msg.New(topologyMacInvalid))
 			} else {
 				zero := true
 				for _, b := range m {
@@ -140,11 +140,11 @@ func validateTopology(d *declaration) []FieldError {
 					}
 				}
 				if zero || m[0]&1 != 0 {
-					bad(p+"/permanentMac", msg.New(topologyMacZero, "Expected a nonzero unicast MAC."))
+					bad(p+"/permanentMac", msg.New(topologyMacZero))
 				}
 				l.PermanentMAC = m.String()
 				if macs[l.PermanentMAC] {
-					bad(p+"/permanentMac", msg.New(topologyMacTaken, "Permanent MAC is already assigned."))
+					bad(p+"/permanentMac", msg.New(topologyMacTaken))
 				}
 				macs[l.PermanentMAC] = true
 			}
@@ -152,50 +152,50 @@ func validateTopology(d *declaration) []FieldError {
 		if l.Kind == "vlan" && l.VLANID != nil {
 			key := l.Parent + ":" + strconv.Itoa(*l.VLANID)
 			if vlans[key] {
-				bad(p+"/vlanId", msg.New(topologyVlanDuplicate, "Duplicate VLAN parent and tag."))
+				bad(p+"/vlanId", msg.New(topologyVlanDuplicate))
 			}
 			vlans[key] = true
 		}
 		if l.Kind == "bridge" {
 			if l.STP == nil || !*l.STP {
 				if l.STPPriority != nil {
-					bad(p+"/stpPriority", msg.New(topologyStpRequired, "Requires STP to be enabled."))
+					bad(p+"/stpPriority", msg.New(topologyStpRequired))
 				}
 				if l.ForwardDelay != nil {
-					bad(p+"/forwardDelay", msg.New(topologyStpRequired, "Requires STP to be enabled."))
+					bad(p+"/forwardDelay", msg.New(topologyStpRequired))
 				}
 				if l.HelloTime != nil {
-					bad(p+"/helloTime", msg.New(topologyStpRequired, "Requires STP to be enabled."))
+					bad(p+"/helloTime", msg.New(topologyStpRequired))
 				}
 				if l.MaxAge != nil {
-					bad(p+"/maxAge", msg.New(topologyStpRequired, "Requires STP to be enabled."))
+					bad(p+"/maxAge", msg.New(topologyStpRequired))
 				}
 			} else if l.ForwardDelay != nil || l.HelloTime != nil || l.MaxAge != nil {
 				hello := cmp.Or(ptrValue(l.HelloTime), 2)
 				fwd := cmp.Or(ptrValue(l.ForwardDelay), 15)
 				maxAge := cmp.Or(ptrValue(l.MaxAge), 20)
 				if maxAge < 2*(hello+1) {
-					bad(p+"/maxAge", msg.New(topologyMaxAgeRange, "Max age must be at least 2 × (hello time + 1) seconds."))
+					bad(p+"/maxAge", msg.New(topologyMaxAgeRange))
 				}
 				if 2*(fwd-1) < maxAge {
-					bad(p+"/forwardDelay", msg.New(topologyForwardDelayRange, "Forward delay must satisfy 2 × (forward delay − 1) ≥ max age."))
+					bad(p+"/forwardDelay", msg.New(topologyForwardDelayRange))
 				}
 			}
 		}
 		if l.Kind == "bond" {
 			if l.LACPRate != "" && l.Mode != "802.3ad" {
-				bad(p+"/lacpRate", msg.New(topologyLacpRateMode, "LACP transmit rate requires 802.3ad bond mode."))
+				bad(p+"/lacpRate", msg.New(topologyLacpRateMode))
 			}
 			if l.TransmitHashPolicy != "" && !slices.Contains([]string{"balance-xor", "802.3ad"}, l.Mode) {
-				bad(p+"/transmitHashPolicy", msg.New(topologyHashPolicyMode, "Transmit hash policy requires balance-xor or 802.3ad mode."))
+				bad(p+"/transmitHashPolicy", msg.New(topologyHashPolicyMode))
 			}
 		}
 		if invalidText(l.Username, false) {
-			bad(p+"/username", msg.New(objectControlChars, "Control characters are not allowed."))
+			bad(p+"/username", msg.New(objectControlChars))
 		}
 		for _, m := range linkMembers(*l) {
 			if _, ok := slave[m]; ok {
-				bad(p+"/members", msg.New(topologyMemberOneMaster, "A member can have only one master."))
+				bad(p+"/members", msg.New(topologyMemberOneMaster))
 			}
 			slave[m] = l.ID
 		}
@@ -207,25 +207,25 @@ func validateTopology(d *declaration) []FieldError {
 		if l.Parent != "" {
 			parent, ok := links[l.Parent]
 			if !ok || parent.Kind == "pppoe" {
-				bad(p+"/parent", msg.New(topologyParentNotEthernet, "Parent must refer to an Ethernet-like link."))
+				bad(p+"/parent", msg.New(topologyParentNotEthernet))
 			} else {
 				overhead := 0
 				if l.Kind == "pppoe" {
 					overhead = 8
 				}
 				if l.MTU > parent.MTU-overhead {
-					bad(p+"/mtu", msg.New(topologyMtuExceedsParent, "MTU exceeds the parent payload."))
+					bad(p+"/mtu", msg.New(topologyMtuExceedsParent))
 				}
 			}
 			if _, ok := slave[l.Parent]; ok {
-				bad(p+"/parent", msg.New(topologyParentUseMaster, "Use the member's bridge or bond master."))
+				bad(p+"/parent", msg.New(topologyParentUseMaster))
 			}
 			edge[l.ID] = append(edge[l.ID], l.Parent)
 		}
 		for j, m := range linkMembers(*l) {
 			target, ok := links[m]
 			if !ok || target.Kind == "pppoe" || target.Kind == "bridge" || (l.Kind == "bond" && target.Kind != "ethernet") {
-				bad(fmt.Sprintf("%s/members/%d", p, j), msg.New(topologyMemberInvalid, "Invalid member link kind or reference."))
+				bad(fmt.Sprintf("%s/members/%d", p, j), msg.New(topologyMemberInvalid))
 			}
 			edge[l.ID] = append(edge[l.ID], m)
 		}
@@ -250,7 +250,7 @@ func validateTopology(d *declaration) []FieldError {
 	}
 	for _, l := range d.Links {
 		if !visit(l.ID) {
-			bad(fmt.Sprintf("/links/%d", indexes[l.ID]), msg.New(topologyLinkCycle, "Link dependencies contain a cycle."))
+			bad(fmt.Sprintf("/links/%d", indexes[l.ID]), msg.New(topologyLinkCycle))
 			break
 		}
 	}
@@ -278,59 +278,59 @@ func validateTopology(d *declaration) []FieldError {
 		p := fmt.Sprintf("/segments/%d", i)
 		l, ok := links[s.Link]
 		if !ok {
-			bad(p+"/link", msg.New(topologyLinkMissing, "Link reference does not exist."))
+			bad(p+"/link", msg.New(topologyLinkMissing))
 		} else {
 			if usedLinks[s.Link] {
-				bad(p+"/link", msg.New(topologyLinkHasSegment, "Link already has a segment."))
+				bad(p+"/link", msg.New(topologyLinkHasSegment))
 			}
 			usedLinks[s.Link] = true
 			if _, ok := slave[s.Link]; ok {
-				bad(p+"/link", msg.New(topologySegmentUseMaster, "Use the member's master link."))
+				bad(p+"/link", msg.New(topologySegmentUseMaster))
 			}
 			if s.Addressing.IPv6.Mode != "none" && l.MTU < 1280 {
-				bad(p+"/addressing/ipv6", msg.New(topologyIpv6Mtu, "IPv6 requires MTU at least 1280."))
+				bad(p+"/addressing/ipv6", msg.New(topologyIpv6Mtu))
 			}
 			if (s.Addressing.IPv4.Mode == "ppp" && l.Kind != "pppoe") || (l.Kind == "pppoe" && s.Addressing.IPv4.Mode != "ppp" && s.Addressing.IPv4.Mode != "none") {
-				bad(p+"/addressing/ipv4/mode", msg.New(topologyIpv4ModeKind, "IPv4 mode does not match link kind."))
+				bad(p+"/addressing/ipv4/mode", msg.New(topologyIpv4ModeKind))
 			}
 		}
 		if !zones[s.Zone] {
-			bad(p+"/zone", msg.New(topologyZoneMissing, "Zone reference does not exist."))
+			bad(p+"/zone", msg.New(topologyZoneMissing))
 		}
 		a6 := &s.Addressing.IPv6
 		if a6.DUID != "" && !validDUID(a6.DUID) {
-			bad(p+"/addressing/ipv6/duid", msg.New(topologyDuidInvalid, "Expected a DUID of type 1 to 4 with the length its type needs (RFC 8415); a UUID (type 4) is 16 bytes."))
+			bad(p+"/addressing/ipv6/duid", msg.New(topologyDuidInvalid))
 		}
 		if ra := a6.RA; ra != nil {
 			path := p + "/addressing/ipv6/ra"
 			if ra.mode() != "disabled" && a6.Mode == "none" {
-				bad(path, msg.New(topologyRaRequiresIPv6, "Router advertisements require IPv6."))
+				bad(path, msg.New(topologyRaRequiresIPv6))
 			}
 			if l := ra.RouterLifetime; l != nil && *l != 0 && (*l < 4 || *l > 9000) {
-				bad(path+"/routerLifetime", msg.New(topologyRaRouterLifetime, "Expected 0, or 4 to 9000 seconds."))
+				bad(path+"/routerLifetime", msg.New(topologyRaRouterLifetime))
 			}
 			if a6.Mode == "delegated" {
 				// networkd has no setting for them: the upstream lease decides.
 				for field, set := range map[string]bool{"validLifetime": ra.ValidLifetime != nil, "preferredLifetime": ra.PreferredLifetime != nil} {
 					if set {
-						bad(path+"/"+field, msg.New(topologyRaLifetimesFromLease, "The upstream lease sets a delegated prefix's lifetimes."))
+						bad(path+"/"+field, msg.New(topologyRaLifetimesFromLease))
 					}
 				}
 			} else if (ra.PreferredLifetime != nil || ra.ValidLifetime != nil) && cmp.Or(ptrValue(ra.PreferredLifetime), 14400) > cmp.Or(ptrValue(ra.ValidLifetime), 86400) {
 				// networkd ignores the whole prefix otherwise, defaults included.
-				bad(path+"/preferredLifetime", msg.New(topologyRaPreferredLifetime, "The preferred lifetime cannot exceed the valid lifetime."))
+				bad(path+"/preferredLifetime", msg.New(topologyRaPreferredLifetime))
 			}
 			if ra.PREF64 != "" {
 				prefix, e := netip.ParsePrefix(ra.PREF64)
 				if e != nil || !prefix.Addr().Is6() || prefix.Addr().Is4In6() || prefix.Addr().Zone() != "" || prefix != prefix.Masked() || !slices.Contains([]int{32, 40, 48, 56, 64, 96}, prefix.Bits()) {
-					bad(path+"/pref64", msg.New(topologyPref64Invalid, "Expected an IPv6 prefix of length 32, 40, 48, 56, 64 or 96."))
+					bad(path+"/pref64", msg.New(topologyPref64Invalid))
 				}
 			}
 			if ra.DNS != nil {
 				validateDNSList(path+"/dns", ra.DNS, bad)
 				for j, raw := range ra.DNS.Servers {
 					if a, e := netip.ParseAddr(raw); e == nil && a.Is4() {
-						bad(fmt.Sprintf("%s/dns/servers/%d", path, j), msg.New(topologyRaDNSIPv6Only, "Router advertisements carry IPv6 DNS servers only."))
+						bad(fmt.Sprintf("%s/dns/servers/%d", path, j), msg.New(topologyRaDNSIPv6Only))
 					}
 				}
 			}
@@ -338,19 +338,19 @@ func validateTopology(d *declaration) []FieldError {
 		if a6.Mode == "delegated" {
 			source, ok := segments[a6.From]
 			if !ok || source.ID == s.ID || source.Addressing.IPv6.Mode != "dhcp6" {
-				bad(p+"/addressing/ipv6/from", msg.New(topologyPrefixSourceInvalid, "Prefix source must be another DHCPv6 segment."))
+				bad(p+"/addressing/ipv6/from", msg.New(topologyPrefixSourceInvalid))
 			}
 			n, e := strconv.ParseUint(a6.SubnetID, 16, 16)
 			if e != nil {
-				bad(p+"/addressing/ipv6/subnetId", msg.New(topologySubnetIdInvalid, "Invalid hexadecimal subnet ID."))
+				bad(p+"/addressing/ipv6/subnetId", msg.New(topologySubnetIdInvalid))
 			} else if bits, ok := subnetBits(source); ok && bits < 16 && n>>bits != 0 {
 				// pfSense's rule: the requested length bounds the IDs. Without a request the delegated length decides at run time.
-				bad(p+"/addressing/ipv6/subnetId", msg.New(topologySubnetIdRange, fmt.Sprintf("Expected 0 to %x for a /%d request.", uint64(1)<<bits-1, 64-bits)).With(map[string]any{"max": fmt.Sprintf("%x", uint64(1)<<bits-1), "request": 64 - bits}))
+				bad(p+"/addressing/ipv6/subnetId", msg.New(topologySubnetIdRange).With(map[string]any{"max": fmt.Sprintf("%x", uint64(1)<<bits-1), "request": 64 - bits}))
 			} else {
 				a6.SubnetID = strconv.FormatUint(n, 16)
 				key := a6.From + ":" + a6.SubnetID
 				if delegations[key] {
-					bad(p+"/addressing/ipv6/subnetId", msg.New(topologySubnetIdTaken, "Delegated subnet is already assigned."))
+					bad(p+"/addressing/ipv6/subnetId", msg.New(topologySubnetIdTaken))
 				}
 				delegations[key] = true
 			}
@@ -358,13 +358,13 @@ func validateTopology(d *declaration) []FieldError {
 		if dns := s.Addressing.DNS; dns != nil {
 			path := p + "/addressing/dns"
 			if s.Addressing.IPv4.Mode == "none" && a6.Mode == "none" {
-				bad(path, msg.New(topologyDnsNeedsAddresses, "A segment without addresses cannot reach DNS servers."))
+				bad(path, msg.New(topologyDnsNeedsAddresses))
 			}
 			// systemd-resolved asks every link that has servers, so two segments would split the host's lookups.
 			// Both declarers are named: a batch may have edited either one.
 			if firstDNS != "" {
-				bad(path, msg.New(topologyDnsOneSegment, "Only one segment may declare DNS servers."))
-				bad(firstDNS, msg.New(topologyDnsOneSegment, "Only one segment may declare DNS servers."))
+				bad(path, msg.New(topologyDnsOneSegment))
+				bad(firstDNS, msg.New(topologyDnsOneSegment))
 			} else {
 				firstDNS = path
 			}
@@ -375,13 +375,13 @@ func validateTopology(d *declaration) []FieldError {
 				path := fmt.Sprintf("%s/addressing/ipv%d/addresses/%d", p, family, j)
 				prefix, e := netip.ParsePrefix(raw)
 				if e != nil || prefix.Addr().Is4In6() || prefix.Addr().Zone() != "" || (family == 4) != prefix.Addr().Is4() || !validLocal(prefix) {
-					bad(path, msg.New(topologyAddressInvalid, "Invalid host address or prefix."))
+					bad(path, msg.New(topologyAddressInvalid))
 					continue
 				}
 				addr := prefix.Addr()
 				key := hostKey(addr, s.ID)
 				if hosts[key] {
-					bad(path, msg.New(topologyAddressTaken, "Local address is already assigned."))
+					bad(path, msg.New(topologyAddressTaken))
 				}
 				hosts[key] = true
 				addresses[j] = prefix.String()
@@ -403,7 +403,7 @@ func validateTopology(d *declaration) []FieldError {
 		v := &ranges[i]
 		if previous != nil && previous.prefix.Contains(v.prefix.Addr()) {
 			if previous.owner != v.owner {
-				bad(v.path, msg.New(topologySubnetOverlaps, "Static subnet overlaps another segment."))
+				bad(v.path, msg.New(topologySubnetOverlaps))
 			}
 			continue
 		}
@@ -417,7 +417,7 @@ func validateTopology(d *declaration) []FieldError {
 			path := fmt.Sprintf("/segments/%d/addressing/ipv%d/gateway", i, family)
 			a, e := netip.ParseAddr(raw)
 			if e != nil || (family == 4) != a.Is4() || a.Is4In6() || a.Zone() != "" || !validUnicast(a) || hosts[hostKey(a, s.ID)] {
-				bad(path, msg.New(topologyGatewayInvalid, "Invalid or locally assigned gateway."))
+				bad(path, msg.New(topologyGatewayInvalid))
 				continue
 			}
 			onLink := a.Is6() && a.IsLinkLocalUnicast()
@@ -427,7 +427,7 @@ func validateTopology(d *declaration) []FieldError {
 				}
 			}
 			if !onLink {
-				bad(path, msg.New(topologyGatewayOffSegment, "Gateway is not on this segment."))
+				bad(path, msg.New(topologyGatewayOffSegment))
 			}
 		}
 	}
@@ -475,9 +475,9 @@ func validateDNSList(path string, dns *dns, bad func(string, *msg.Error)) {
 		a, e := netip.ParseAddr(raw)
 		switch {
 		case e != nil || a.Zone() != "" || a.Is4In6() || !validUnicast(a) || a.IsLinkLocalUnicast():
-			bad(fmt.Sprintf("%s/servers/%d", path, j), msg.New(dnsServerInvalid, "Invalid DNS server address."))
+			bad(fmt.Sprintf("%s/servers/%d", path, j), msg.New(dnsServerInvalid))
 		case seen[a]:
-			bad(fmt.Sprintf("%s/servers/%d", path, j), msg.New(dnsServerDuplicate, "DNS server is listed twice."))
+			bad(fmt.Sprintf("%s/servers/%d", path, j), msg.New(dnsServerDuplicate))
 		default:
 			seen[a] = true
 			dns.Servers[j] = a.String()
@@ -486,9 +486,9 @@ func validateDNSList(path string, dns *dns, bad func(string, *msg.Error)) {
 	for j, name := range dns.SearchDomains {
 		// The pattern admits no whitespace, so a name can never start a new line in a rendered file.
 		if !searchDomain.MatchString(name) {
-			bad(fmt.Sprintf("%s/searchDomains/%d", path, j), msg.New(dnsSearchDomainInvalid, "Invalid search domain."))
+			bad(fmt.Sprintf("%s/searchDomains/%d", path, j), msg.New(dnsSearchDomainInvalid))
 		} else if slices.Contains(dns.SearchDomains[:j], name) {
-			bad(fmt.Sprintf("%s/searchDomains/%d", path, j), msg.New(dnsSearchDomainDuplicate, "Search domain is listed twice."))
+			bad(fmt.Sprintf("%s/searchDomains/%d", path, j), msg.New(dnsSearchDomainDuplicate))
 		}
 	}
 }

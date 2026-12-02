@@ -1,7 +1,6 @@
 package config
 
 import (
-	"fmt"
 	"slices"
 
 	"github.com/andaru-project/andaru/internal/msg"
@@ -66,7 +65,7 @@ func decide(doc map[string]any, from int, answers map[string]string) ([]Question
 		q := Question{ID: d.id, Question: d.question, Choices: slices.Clone(d.choices), Provisional: d.provisional, Objects: objects, Choice: d.provisional}
 		if answer, ok := answers[d.id]; ok {
 			if !slices.ContainsFunc(d.choices, func(c Choice) bool { return c.ID == answer }) {
-				return nil, fault("VALIDATION_FAILED", "/choices/"+d.id, msg.New(decisionsChoiceUnknown, fmt.Sprintf("Expected one of the choices of question %q.", d.id)).With(map[string]any{"question": d.id}))
+				return nil, fault("VALIDATION_FAILED", "/choices/"+d.id, msg.New(decisionsChoiceUnknown).With(map[string]any{"question": d.id}))
 			}
 			q.Choice, q.Answered = answer, true
 		}

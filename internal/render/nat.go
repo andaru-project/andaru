@@ -396,7 +396,7 @@ func (f *filter) checkExternal(external netip.Prefix, path string) {
 	for _, l := range r.in.Links {
 		for _, a := range l.Addresses {
 			if v, e := netip.ParseAddr(a.Address); e == nil && a.Family == "ipv4" && external.Contains(v) && !declared[v] {
-				r.find("error", "ONE_TO_ONE_OWN_ADDRESS", path, msg.New(natOneToOneOwnAddress, "This range holds "+v.String()+", an address the firewall uses now, whose traffic 1:1 NAT would take over.").With(map[string]any{"address": v.String()}))
+				r.find("error", "ONE_TO_ONE_OWN_ADDRESS", path, msg.New(natOneToOneOwnAddress).With(map[string]any{"address": v.String()}))
 				return
 			}
 		}
@@ -426,7 +426,7 @@ func (f *filter) checkExternal(external netip.Prefix, path string) {
 			return v.proxied() && v.Segment == s.ID && x.IsValid() && x.Bits() <= external.Bits() && x.Contains(external.Addr())
 		})
 		if subnet.IsValid() && !held {
-			r.find("warning", "PROXY_ARP_REQUIRED", path, msg.New(natProxyArpRequired, "This address is on the "+subnet.String()+" uplink subnet but not assigned to the firewall, so nothing answers ARP for it. Add it to the segment's addresses, or answer for it with a proxyArp virtual address on that segment.").With(map[string]any{"subnet": subnet.String()}))
+			r.find("warning", "PROXY_ARP_REQUIRED", path, msg.New(natProxyArpRequired).With(map[string]any{"subnet": subnet.String()}))
 		}
 	}
 }

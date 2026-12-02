@@ -109,7 +109,7 @@ func (u *updateAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case updateAPIPrefix:
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
-			writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed, "Method not allowed."))
+			writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed))
 			return
 		}
 		u.handleStatus(w, r)
@@ -122,7 +122,7 @@ func (u *updateAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case updateAPIPrefix + "/reboot":
 		u.handleReboot(w, r)
 	default:
-		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound, "Resource not found."))
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
 	}
 }
 
@@ -175,7 +175,7 @@ func (u *updateAPI) handleStatus(w http.ResponseWriter, r *http.Request) {
 	st, err := update.ReadStatus(u.stateDir)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "update status unavailable", "error", err)
-		writeMessage(w, r, http.StatusServiceUnavailable, "UPDATE_UNAVAILABLE", msg.New(updateStatusUnavailable, "Software update status is unavailable; inspect the engine journal."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "UPDATE_UNAVAILABLE", msg.New(updateStatusUnavailable))
 		return
 	}
 	st = reconcileBootedStatus(st)
@@ -233,12 +233,12 @@ func (u *updateAPI) currentStageProgress(st update.Status, stageStartedAt time.T
 func (u *updateAPI) beginOp(w http.ResponseWriter, r *http.Request, opState string, requireIdle bool) bool {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
-		writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed, "Method not allowed."))
+		writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed))
 		return false
 	}
 	if requireIdle && u.checkIdle != nil {
 		if err := u.checkIdle(u.stateDir); err != nil {
-			writeMessage(w, r, http.StatusConflict, "SYSTEM_BUSY", msg.New(updateApplyPending, "A network apply is pending or active; finish or confirm it before updating."))
+			writeMessage(w, r, http.StatusConflict, "SYSTEM_BUSY", msg.New(updateApplyPending))
 			return false
 		}
 	}
@@ -248,7 +248,7 @@ func (u *updateAPI) beginOp(w http.ResponseWriter, r *http.Request, opState stri
 	if u.busyOp != "" {
 		current := u.busyOp
 		u.mu.Unlock()
-		writeMessage(w, r, http.StatusConflict, "UPDATE_IN_PROGRESS", msg.New(updateOperationInProgress, "Another software update operation ("+current+") is already running.").With(map[string]any{"operation": current}))
+		writeMessage(w, r, http.StatusConflict, "UPDATE_IN_PROGRESS", msg.New(updateOperationInProgress).With(map[string]any{"operation": current}))
 		return false
 	}
 	u.busyOp = opState
@@ -265,11 +265,11 @@ func (u *updateAPI) beginOp(w http.ResponseWriter, r *http.Request, opState stri
 func writeRunnerError(w http.ResponseWriter, r *http.Request, err error) {
 	text := err.Error()
 	if strings.Contains(text, update.ErrLocked.Error()) {
-		writeMessage(w, r, http.StatusConflict, "UPDATE_IN_PROGRESS", msg.New(updateInProgress, "Another software update operation is already running."))
+		writeMessage(w, r, http.StatusConflict, "UPDATE_IN_PROGRESS", msg.New(updateInProgress))
 		return
 	}
 	if strings.Contains(text, "busy") || strings.Contains(text, "pending") || strings.Contains(text, "queued or running") {
-		writeMessage(w, r, http.StatusConflict, "SYSTEM_BUSY", msg.New(updateSystemBusy, "A network apply or realization job is in progress; retry once the box is idle."))
+		writeMessage(w, r, http.StatusConflict, "SYSTEM_BUSY", msg.New(updateSystemBusy))
 		return
 	}
 	writeMessage(w, r, http.StatusBadGateway, "UPDATE_FAILED", msg.Wrap(updateFailed, err))
@@ -292,7 +292,7 @@ func (u *updateAPI) handleSyncAction(w http.ResponseWriter, r *http.Request, opS
 	}
 	st, err := update.ReadStatus(u.stateDir)
 	if err != nil {
-		writeMessage(w, r, http.StatusServiceUnavailable, "UPDATE_UNAVAILABLE", msg.New(updateStatusUnreadable, "Software update completed but its status could not be read."))
+		writeMessage(w, r, http.StatusServiceUnavailable, "UPDATE_UNAVAILABLE", msg.New(updateStatusUnreadable))
 		return
 	}
 	writeJSON(w, r, http.StatusOK, reconcileBootedStatus(st))

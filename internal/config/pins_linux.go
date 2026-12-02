@@ -69,11 +69,11 @@ func versionNumber(ctx context.Context, conn *sql.Conn, version Version) (int64,
 	}
 	n, err := strconvVersion(version)
 	if err != nil {
-		return 0, fault("INVALID_REQUEST", "", msg.New(changesVersionInvalid, "Invalid version."))
+		return 0, fault("INVALID_REQUEST", "", msg.New(changesVersionInvalid))
 	}
 	var one int
 	if err := conn.QueryRowContext(ctx, "SELECT 1 FROM versions WHERE id=?", n).Scan(&one); errors.Is(err, sql.ErrNoRows) {
-		return 0, fault("NOT_FOUND", "", msg.New(historyVersionNotFound, "Saved version does not exist."))
+		return 0, fault("NOT_FOUND", "", msg.New(historyVersionNotFound))
 	} else if err != nil {
 		return 0, diagnostic("read-pins-version", err)
 	}

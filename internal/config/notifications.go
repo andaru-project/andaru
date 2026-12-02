@@ -98,24 +98,24 @@ func validateChannels(d *declaration, bad func(string, *msg.Error)) {
 	for i, c := range d.Notifications.Channels {
 		p := fmt.Sprintf("/notifications/channels/%d", i)
 		if seen[c.ID] {
-			bad(p+"/id", msg.New(objectDuplicateId, "Duplicate object identity."))
+			bad(p+"/id", msg.New(objectDuplicateId))
 		}
 		if invalidText(c.Name, true) {
-			bad(p+"/name", msg.New(objectControlOrFormat, "Control or format characters are not allowed."))
+			bad(p+"/name", msg.New(objectControlOrFormat))
 		}
 		if seen["name:"+c.Name] {
-			bad(p+"/name", msg.New(objectNameExists, "Name already exists in this collection."))
+			bad(p+"/name", msg.New(objectNameExists))
 		}
 		seen[c.ID], seen["name:"+c.Name] = true, true
 		if c.Ntfy != nil && !ntfyServer(c.Ntfy.Server) {
-			bad(p+"/ntfy/server", msg.New(notificationsNtfyServerInvalid, "Expected an http or https URL of a server, with no query, fragment or credentials."))
+			bad(p+"/ntfy/server", msg.New(notificationsNtfyServerInvalid))
 		}
 		if c.Email != nil {
 			validateEmail(c.Email, p+"/email", bad)
 		}
 		for j, source := range c.Filter.Sources {
 			if invalidText(source, true) {
-				bad(fmt.Sprintf("%s/filter/sources/%d", p, j), msg.New(objectControlOrFormat, "Control or format characters are not allowed."))
+				bad(fmt.Sprintf("%s/filter/sources/%d", p, j), msg.New(objectControlOrFormat))
 			}
 		}
 	}
@@ -134,28 +134,28 @@ func validateEmail(m *email, p string, bad func(string, *msg.Error)) {
 	labels := strings.Split(m.Host, ".")
 	_, numeric := strconv.Atoi(labels[len(labels)-1])
 	if a, e := netip.ParseAddr(m.Host); (e != nil || a.Zone() != "") && (!searchDomain.MatchString(strings.ToLower(m.Host)) || numeric == nil) {
-		bad(p+"/host", msg.New(notificationsSmtpHostInvalid, "Expected a host name or an IP address, with no scheme, port or path."))
+		bad(p+"/host", msg.New(notificationsSmtpHostInvalid))
 	}
 	if invalidText(m.Username, true) {
-		bad(p+"/username", msg.New(objectControlOrFormat, "Control or format characters are not allowed."))
+		bad(p+"/username", msg.New(objectControlOrFormat))
 	}
 	switch {
 	case m.Username != "" && m.Password == nil:
-		bad(p+"/password", msg.New(notificationsPasswordRequired, "A user name needs a password."))
+		bad(p+"/password", msg.New(notificationsPasswordRequired))
 	case m.Username == "" && m.Password != nil:
-		bad(p+"/username", msg.New(notificationsUsernameRequired, "A password needs a user name."))
+		bad(p+"/username", msg.New(notificationsUsernameRequired))
 	}
 	if _, ok := emailAddress(m.From); !ok {
-		bad(p+"/from", msg.New(notificationsFromInvalid, "Expected one e-mail address, such as Andaru <alerts@example.com>."))
+		bad(p+"/from", msg.New(notificationsFromInvalid))
 	}
 	seen := map[string]bool{}
 	for i, to := range m.To {
 		a, ok := emailAddress(to)
 		switch {
 		case !ok:
-			bad(fmt.Sprintf("%s/to/%d", p, i), msg.New(notificationsToInvalid, "Expected one e-mail address, such as ops@example.com."))
+			bad(fmt.Sprintf("%s/to/%d", p, i), msg.New(notificationsToInvalid))
 		case seen[strings.ToLower(a)]:
-			bad(fmt.Sprintf("%s/to/%d", p, i), msg.New(notificationsToDuplicate, "Address already listed."))
+			bad(fmt.Sprintf("%s/to/%d", p, i), msg.New(notificationsToDuplicate))
 		}
 		seen[strings.ToLower(a)] = true
 	}

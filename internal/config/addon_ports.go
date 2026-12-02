@@ -104,29 +104,29 @@ func validateAddonPortShapes(d *declaration, i int, bad func(string, *msg.Error)
 	for j, port := range a.Ports {
 		p := fmt.Sprintf("/addons/%d/ports/%d", i, j)
 		if !addon.ValidPortName(port.Name) {
-			bad(p+"/name", msg.New(addonPortsNameInvalid, "A port name is 1 to 32 lowercase letters, digits and underscores, starting with a letter."))
+			bad(p+"/name", msg.New(addonPortsNameInvalid))
 		} else if names[port.Name] {
-			bad(p+"/name", msg.New(addonPortsNameTaken, "Another port of this add-on has this name."))
+			bad(p+"/name", msg.New(addonPortsNameTaken))
 		}
 		names[port.Name] = true
 		// ANDARU_PORT_<NAME>_<port> of a range must not be another port's ANDARU_PORT_<NAME>.
 		for _, other := range a.Ports {
 			if rest, ok := strings.CutPrefix(port.Name, other.Name+"_"); ok && other.LastPort != 0 {
 				if n, err := strconv.Atoi(rest); err == nil && strconv.Itoa(n) == rest && n >= other.Port && n <= other.last() {
-					bad(p+"/name", msg.New(addonPortsNameInRange, "Port "+other.Name+"'s range already uses this name; choose another.").With(map[string]any{"port": other.Name}))
+					bad(p+"/name", msg.New(addonPortsNameInRange).With(map[string]any{"port": other.Name}))
 				}
 			}
 		}
 		if port.Protocol != "tcp" && port.Protocol != "udp" {
-			bad(p+"/protocol", msg.New(addonPortsProtocolInvalid, "Expected tcp or udp."))
+			bad(p+"/protocol", msg.New(addonPortsProtocolInvalid))
 		}
 		if port.Port < 1 || port.Port > 65535 {
-			bad(p+"/port", msg.New(addonPortsPortRange, "Expected a port from 1 to 65535."))
+			bad(p+"/port", msg.New(addonPortsPortRange))
 		} else if port.LastPort != 0 && (port.LastPort <= port.Port || port.LastPort > 65535 || port.LastPort-port.Port+1 > addon.MaxPortRange) {
-			bad(p+"/lastPort", msg.New(addonPortsLastPortRange, fmt.Sprintf("The last port must be above the first, at most 65535, with at most %d ports in the range.", addon.MaxPortRange)).With(map[string]any{"count": addon.MaxPortRange}))
+			bad(p+"/lastPort", msg.New(addonPortsLastPortRange).With(map[string]any{"count": addon.MaxPortRange}))
 		}
 		if len(port.Listen) == 0 {
-			bad(p, msg.New(addonPortsListenRequired, "Choose where this port listens."))
+			bad(p, msg.New(addonPortsListenRequired))
 		}
 		var binds []portBind
 		for k, place := range port.Listen {
@@ -134,11 +134,11 @@ func validateAddonPortShapes(d *declaration, i int, bad func(string, *msg.Error)
 			b, ok := places.bind(place)
 			switch {
 			case !ok:
-				bad(lp, msg.New(addonPortsPlaceInvalid, "Expected a segment, a WireGuard interface, a virtual address or an address of this firewall."))
+				bad(lp, msg.New(addonPortsPlaceInvalid))
 			case places.down[place] && a.Enabled: // a disabled add-on may keep it
-				bad(lp, msg.New(addonPortsWireguardDisabled, "This WireGuard interface is disabled."))
+				bad(lp, msg.New(addonPortsWireguardDisabled))
 			case slices.Contains(binds, b):
-				bad(lp, msg.New(addonPortsPlaceDuplicate, "This place is listed twice."))
+				bad(lp, msg.New(addonPortsPlaceDuplicate))
 			default:
 				binds = append(binds, b)
 			}
@@ -148,7 +148,7 @@ func validateAddonPortShapes(d *declaration, i int, bad func(string, *msg.Error)
 		}
 	}
 	if sockets > maxAddonSockets {
-		bad(fmt.Sprintf("/addons/%d/ports", i), msg.New(addonPortsSocketLimit, fmt.Sprintf("An add-on listens on at most %d sockets.", maxAddonSockets)).With(map[string]any{"count": maxAddonSockets}))
+		bad(fmt.Sprintf("/addons/%d/ports", i), msg.New(addonPortsSocketLimit).With(map[string]any{"count": maxAddonSockets}))
 	}
 }
 
@@ -257,14 +257,13 @@ func validateAddonPortConflicts(d *declaration, bad func(string, *msg.Error)) {
 		for j, port := range a.Ports {
 			path := fmt.Sprintf("/addons/%d/ports/%d/port", i, j)
 			if l, ok := hostConflict(listeners, port, places); ok {
-				text := fmt.Sprintf("Port %d/%s is taken by %s.", l.port, port.Protocol, l.what)
 				switch l.what {
 				case webListener:
-					bad(path, msg.New(addonPortsPortTakenByWeb, text).With(map[string]any{"port": l.port, "protocol": port.Protocol}))
+					bad(path, msg.New(addonPortsPortTakenByWeb).With(map[string]any{"port": l.port, "protocol": port.Protocol}))
 				case acmeListener:
-					bad(path, msg.New(addonPortsPortTakenByACME, text).With(map[string]any{"port": l.port, "protocol": port.Protocol}))
+					bad(path, msg.New(addonPortsPortTakenByACME).With(map[string]any{"port": l.port, "protocol": port.Protocol}))
 				default:
-					bad(path, msg.New(addonPortsPortTakenByService, text).With(map[string]any{"port": l.port, "protocol": port.Protocol, "service": l.what}))
+					bad(path, msg.New(addonPortsPortTakenByService).With(map[string]any{"port": l.port, "protocol": port.Protocol, "service": l.what}))
 				}
 				continue
 			}
@@ -291,9 +290,9 @@ func validateAddonPortConflicts(d *declaration, bad func(string, *msg.Error)) {
 					reported[at] = true
 					port := max(a.port.Port, b.port.Port)
 					if a.addon == b.addon {
-						bad(at, msg.New(addonPortsUdpTakenOwn, fmt.Sprintf("Port %d/udp is taken by port %s of this add-on.", port, b.port.Name)).With(map[string]any{"port": port, "name": b.port.Name}))
+						bad(at, msg.New(addonPortsUdpTakenOwn).With(map[string]any{"port": port, "name": b.port.Name}))
 					} else {
-						bad(at, msg.New(addonPortsUdpTakenOther, fmt.Sprintf("Port %d/udp is taken by port %s of %s.", port, b.port.Name, d.Addons[b.addon].ID)).With(map[string]any{"port": port, "name": b.port.Name, "addon": d.Addons[b.addon].ID}))
+						bad(at, msg.New(addonPortsUdpTakenOther).With(map[string]any{"port": port, "name": b.port.Name, "addon": d.Addons[b.addon].ID}))
 					}
 				}
 				takenBy(cur, h)
@@ -320,9 +319,9 @@ func validateAddonPortsAgainstManifest(m *addon.Manifest, a *addonConfig, p stri
 			if fixed[k].LastPort != 0 {
 				want += fmt.Sprintf("-%d", fixed[k].LastPort)
 			}
-			bad(fmt.Sprintf("%s/ports/%d/port", p, j), msg.New(addonPortsFixedMismatch, fmt.Sprintf("Port %s is %s/%s.", port.Name, want, fixed[k].Protocol)).With(map[string]any{"name": port.Name, "ports": want, "protocol": fixed[k].Protocol}))
+			bad(fmt.Sprintf("%s/ports/%d/port", p, j), msg.New(addonPortsFixedMismatch).With(map[string]any{"name": port.Name, "ports": want, "protocol": fixed[k].Protocol}))
 		case k < 0 && !userDefined:
-			bad(fmt.Sprintf("%s/ports/%d/name", p, j), msg.New(addonPortsNoUserPorts, "This add-on takes no ports of your own."))
+			bad(fmt.Sprintf("%s/ports/%d/name", p, j), msg.New(addonPortsNoUserPorts))
 		}
 	}
 	if !a.Enabled {
@@ -337,8 +336,8 @@ func validateAddonPortsAgainstManifest(m *addon.Manifest, a *addonConfig, p stri
 	switch len(missing) {
 	case 0:
 	case 1:
-		bad(p+"/ports", msg.New(addonPortsPlacesMissing, fmt.Sprintf("Choose where port %s listens.", missing[0])).With(map[string]any{"count": 1, "ports": missing[0]}))
+		bad(p+"/ports", msg.New(addonPortsPlacesMissing).With(map[string]any{"count": 1, "ports": missing[0]}))
 	default:
-		bad(p+"/ports", msg.New(addonPortsPlacesMissing, fmt.Sprintf("Choose where ports %s listen.", strings.Join(missing, ", "))).With(map[string]any{"count": len(missing), "ports": strings.Join(missing, ", ")}))
+		bad(p+"/ports", msg.New(addonPortsPlacesMissing).With(map[string]any{"count": len(missing), "ports": strings.Join(missing, ", ")}))
 	}
 }

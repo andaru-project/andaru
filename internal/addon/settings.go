@@ -75,7 +75,7 @@ func validateObject(props []Property, raw map[string]any, base string, validZone
 	var errs []FieldError
 	for _, k := range slices.Sorted(maps.Keys(raw)) {
 		if !slices.ContainsFunc(props, func(p Property) bool { return p.Name == k }) {
-			errs = append(errs, fieldError(base+"/"+escapePointer(k), msg.New(settingsUnknownSetting, fmt.Sprintf("unknown setting %q", k)).With(map[string]any{"setting": k})))
+			errs = append(errs, fieldError(base+"/"+escapePointer(k), msg.New(settingsUnknownSetting).With(map[string]any{"setting": k})))
 		}
 	}
 	out := make(map[string]any, len(props))
@@ -88,14 +88,14 @@ func validateObject(props []Property, raw map[string]any, base string, validZone
 		val, present := raw[prop.Name]
 		if present {
 			if val == nil {
-				errs = append(errs, fieldError(p, msg.New(settingsNullSetting, "null setting values are not allowed; omit the key to unset")))
+				errs = append(errs, fieldError(p, msg.New(settingsNullSetting)))
 				continue
 			}
 		} else if prop.Default != nil {
 			val = cloneDefault(prop.Default)
 		} else {
 			if prop.Required {
-				errs = append(errs, fieldError(p, msg.New(settingsRequired, "required setting is missing")))
+				errs = append(errs, fieldError(p, msg.New(settingsRequired)))
 			}
 			continue
 		}
@@ -152,14 +152,14 @@ func conditionHolds(v any, in []string) bool {
 func validateRows(prop *Property, val any, p string, validZones, validCerts map[string]bool) ([]any, []FieldError) {
 	items, ok := val.([]any)
 	if !ok {
-		return nil, []FieldError{fieldError(p, msg.New(settingsExpectedObjectArray, "expected array of objects"))}
+		return nil, []FieldError{fieldError(p, msg.New(settingsExpectedObjectArray))}
 	}
 	var errs []FieldError
 	if prop.MinItems != nil && len(items) < *prop.MinItems {
-		errs = append(errs, fieldError(p, msg.New(settingsItemsBelowMin, fmt.Sprintf("must contain at least %d items", *prop.MinItems)).With(map[string]any{"count": *prop.MinItems})))
+		errs = append(errs, fieldError(p, msg.New(settingsItemsBelowMin).With(map[string]any{"count": *prop.MinItems})))
 	}
 	if prop.MaxItems != nil && len(items) > *prop.MaxItems {
-		errs = append(errs, fieldError(p, msg.New(settingsItemsAboveMax, fmt.Sprintf("must contain at most %d items", *prop.MaxItems)).With(map[string]any{"count": *prop.MaxItems})))
+		errs = append(errs, fieldError(p, msg.New(settingsItemsAboveMax).With(map[string]any{"count": *prop.MaxItems})))
 	}
 	out := make([]any, 0, len(items))
 	keys := map[string]int{}
@@ -167,16 +167,16 @@ func validateRows(prop *Property, val any, p string, validZones, validCerts map[
 		ip := fmt.Sprintf("%s/%d", p, i)
 		row, ok := item.(map[string]any)
 		if !ok {
-			errs = append(errs, fieldError(ip, msg.New(settingsExpectedObject, "expected object")))
+			errs = append(errs, fieldError(ip, msg.New(settingsExpectedObject)))
 			continue
 		}
 		r, rerrs := validateObject(prop.Items, row, ip, validZones, validCerts)
 		errs = append(errs, rerrs...)
 		if k, ok := r[prop.Key].(string); ok {
 			if k == "" {
-				errs = append(errs, fieldError(ip+"/"+escapePointer(prop.Key), msg.New(settingsRowKeyEmpty, "key must not be empty")))
+				errs = append(errs, fieldError(ip+"/"+escapePointer(prop.Key), msg.New(settingsRowKeyEmpty)))
 			} else if j, dup := keys[k]; dup {
-				errs = append(errs, fieldError(ip+"/"+escapePointer(prop.Key), msg.New(settingsDuplicateRowKey, fmt.Sprintf("duplicate key %q, also in row %d", k, j)).With(map[string]any{"key": k, "row": j})))
+				errs = append(errs, fieldError(ip+"/"+escapePointer(prop.Key), msg.New(settingsDuplicateRowKey).With(map[string]any{"key": k, "row": j})))
 			}
 			keys[k] = i
 		}
@@ -208,9 +208,9 @@ func checkReferences(props []Property, obj map[string]any, base string, topProps
 			rows, _ := top[name].([]any)
 			k := slices.IndexFunc(rows, func(r any) bool { return r.(map[string]any)[list.Key] == key })
 			if k < 0 {
-				errs = append(errs, fieldError(p, msg.New(settingsReferenceUnknown, fmt.Sprintf("unknown %q in %s", key, prop.List)).With(map[string]any{"key": key, "list": prop.List})))
+				errs = append(errs, fieldError(p, msg.New(settingsReferenceUnknown).With(map[string]any{"key": key, "list": prop.List})))
 			} else if prop.Where != nil && !conditionHolds(rows[k].(map[string]any)[prop.Where.Property], prop.Where.In) {
-				errs = append(errs, fieldError(p, msg.New(settingsReferenceNotAllowed, fmt.Sprintf("%q in %s is not one of the rows this setting may name (%s: %s)", key, prop.List, prop.Where.Property, strings.Join(prop.Where.In, ", "))).With(map[string]any{"key": key, "list": prop.List, "property": prop.Where.Property, "values": strings.Join(prop.Where.In, ", ")})))
+				errs = append(errs, fieldError(p, msg.New(settingsReferenceNotAllowed).With(map[string]any{"key": key, "list": prop.List, "property": prop.Where.Property, "values": strings.Join(prop.Where.In, ", ")})))
 			}
 		}
 	}
@@ -281,50 +281,50 @@ func cloneDefault(v any) any {
 
 func validateValue(prop *Property, val any, p string, validZones, validCerts map[string]bool) []FieldError {
 	if val == nil {
-		return []FieldError{fieldError(p, msg.New(settingsNullValue, "null values are not allowed"))}
+		return []FieldError{fieldError(p, msg.New(settingsNullValue))}
 	}
 	switch prop.Type {
 	case "reference":
 		if s, ok := val.(string); !ok || s == "" {
-			return []FieldError{fieldError(p, msg.New(settingsExpectedRowKey, "expected the key of a row"))}
+			return []FieldError{fieldError(p, msg.New(settingsExpectedRowKey))}
 		}
 	case "string", "text":
 		s, ok := val.(string)
 		if !ok {
-			return []FieldError{fieldError(p, msg.New(settingsExpectedString, "expected string"))}
+			return []FieldError{fieldError(p, msg.New(settingsExpectedString))}
 		}
 		if strings.ContainsRune(s, 0) {
-			return []FieldError{fieldError(p, msg.New(settingsNulByte, "NUL bytes are not allowed"))}
+			return []FieldError{fieldError(p, msg.New(settingsNulByte))}
 		}
 		if prop.Type == "string" && strings.ContainsAny(s, "\r\n") {
-			return []FieldError{fieldError(p, msg.New(settingsNewline, "newlines are not allowed in add-on settings"))}
+			return []FieldError{fieldError(p, msg.New(settingsNewline))}
 		}
 		n := utf8.RuneCountInString(s)
 		if prop.MinLength != nil && n < *prop.MinLength {
-			return []FieldError{fieldError(p, msg.New(settingsLengthBelowMin, fmt.Sprintf("length must be at least %d", *prop.MinLength)).With(map[string]any{"min": *prop.MinLength}))}
+			return []FieldError{fieldError(p, msg.New(settingsLengthBelowMin).With(map[string]any{"min": *prop.MinLength}))}
 		}
 		if prop.MaxLength != nil && n > *prop.MaxLength {
-			return []FieldError{fieldError(p, msg.New(settingsLengthAboveMax, fmt.Sprintf("length must be at most %d", *prop.MaxLength)).With(map[string]any{"max": *prop.MaxLength}))}
+			return []FieldError{fieldError(p, msg.New(settingsLengthAboveMax).With(map[string]any{"max": *prop.MaxLength}))}
 		}
 		if e := validateFormat(prop.Format, s); e != nil {
 			return []FieldError{fieldError(p, e)}
 		}
 		if prop.Pattern != "" {
 			if re, err := regexp.Compile(prop.Pattern); err == nil && !re.MatchString(s) {
-				return []FieldError{fieldError(p, msg.New(settingsPatternMismatch, "value does not match required pattern"))}
+				return []FieldError{fieldError(p, msg.New(settingsPatternMismatch))}
 			}
 		}
 	case "string-list":
 		items, ok := toStringSlice(val)
 		if !ok {
-			return []FieldError{fieldError(p, msg.New(settingsExpectedStringArray, "expected array of strings"))}
+			return []FieldError{fieldError(p, msg.New(settingsExpectedStringArray))}
 		}
 		var errs []FieldError
 		if prop.MinItems != nil && len(items) < *prop.MinItems {
-			errs = append(errs, fieldError(p, msg.New(settingsItemsBelowMin, fmt.Sprintf("must contain at least %d items", *prop.MinItems)).With(map[string]any{"count": *prop.MinItems})))
+			errs = append(errs, fieldError(p, msg.New(settingsItemsBelowMin).With(map[string]any{"count": *prop.MinItems})))
 		}
 		if prop.MaxItems != nil && len(items) > *prop.MaxItems {
-			errs = append(errs, fieldError(p, msg.New(settingsItemsAboveMax, fmt.Sprintf("must contain at most %d items", *prop.MaxItems)).With(map[string]any{"count": *prop.MaxItems})))
+			errs = append(errs, fieldError(p, msg.New(settingsItemsAboveMax).With(map[string]any{"count": *prop.MaxItems})))
 		}
 		seen := map[string]bool{}
 		sep := ""
@@ -334,58 +334,58 @@ func validateValue(prop *Property, val any, p string, validZones, validCerts map
 		for i, item := range items {
 			ip := fmt.Sprintf("%s/%d", p, i)
 			if strings.ContainsRune(item, 0) {
-				errs = append(errs, fieldError(ip, msg.New(settingsNulByte, "NUL bytes are not allowed")))
+				errs = append(errs, fieldError(ip, msg.New(settingsNulByte)))
 			}
 			if strings.ContainsAny(item, "\r\n") {
-				errs = append(errs, fieldError(ip, msg.New(settingsNewline, "newlines are not allowed in add-on settings")))
+				errs = append(errs, fieldError(ip, msg.New(settingsNewline)))
 			}
 			if seen[item] {
-				errs = append(errs, fieldError(ip, msg.New(settingsDuplicateItem, "duplicate item")))
+				errs = append(errs, fieldError(ip, msg.New(settingsDuplicateItem)))
 			}
 			seen[item] = true
 			if e := validateFormat(prop.ItemFormat, item); e != nil {
 				errs = append(errs, fieldError(ip, e))
 			}
 			if sep != "" && strings.Contains(item, sep) {
-				errs = append(errs, fieldError(ip, msg.New(settingsItemContainsSeparator, fmt.Sprintf("item must not contain separator %q", sep)).With(map[string]any{"separator": sep})))
+				errs = append(errs, fieldError(ip, msg.New(settingsItemContainsSeparator).With(map[string]any{"separator": sep})))
 			}
 		}
 		return errs
 	case "boolean":
 		if _, ok := val.(bool); !ok {
-			return []FieldError{fieldError(p, msg.New(settingsExpectedBoolean, "expected boolean"))}
+			return []FieldError{fieldError(p, msg.New(settingsExpectedBoolean))}
 		}
 	case "integer":
 		iv, ok := toExactInt64(val)
 		if !ok {
-			return []FieldError{fieldError(p, msg.New(settingsExpectedInteger, "expected integer"))}
+			return []FieldError{fieldError(p, msg.New(settingsExpectedInteger))}
 		}
 		f := float64(iv)
 		if prop.Minimum != nil && f < *prop.Minimum {
-			return []FieldError{fieldError(p, msg.New(settingsValueBelowMin, fmt.Sprintf("value must be >= %v", *prop.Minimum)).With(map[string]any{"min": *prop.Minimum}))}
+			return []FieldError{fieldError(p, msg.New(settingsValueBelowMin).With(map[string]any{"min": *prop.Minimum}))}
 		}
 		if prop.Maximum != nil && f > *prop.Maximum {
-			return []FieldError{fieldError(p, msg.New(settingsValueAboveMax, fmt.Sprintf("value must be <= %v", *prop.Maximum)).With(map[string]any{"max": *prop.Maximum}))}
+			return []FieldError{fieldError(p, msg.New(settingsValueAboveMax).With(map[string]any{"max": *prop.Maximum}))}
 		}
 	case "enum":
 		items, ok := toStringSlice(val)
 		if !ok {
-			return []FieldError{fieldError(p, msg.New(settingsExpectedEnumArray, "enum setting must be an array of option strings"))}
+			return []FieldError{fieldError(p, msg.New(settingsExpectedEnumArray))}
 		}
 		var errs []FieldError
 		if prop.MinItems != nil && len(items) < *prop.MinItems {
-			errs = append(errs, fieldError(p, msg.New(settingsOptionsBelowMin, fmt.Sprintf("must select at least %d option(s)", *prop.MinItems)).With(map[string]any{"count": *prop.MinItems})))
+			errs = append(errs, fieldError(p, msg.New(settingsOptionsBelowMin).With(map[string]any{"count": *prop.MinItems})))
 		}
 		if prop.MaxItems != nil && len(items) > *prop.MaxItems {
-			errs = append(errs, fieldError(p, msg.New(settingsOptionsAboveMax, fmt.Sprintf("must select at most %d option(s)", *prop.MaxItems)).With(map[string]any{"count": *prop.MaxItems})))
+			errs = append(errs, fieldError(p, msg.New(settingsOptionsAboveMax).With(map[string]any{"count": *prop.MaxItems})))
 		}
 		seen := map[string]bool{}
 		for i, item := range items {
 			ip := fmt.Sprintf("%s/%d", p, i)
 			if !slices.ContainsFunc(prop.Options, func(o EnumOption) bool { return o.Value == item }) {
-				errs = append(errs, fieldError(ip, msg.New(settingsEnumOptionUnknown, fmt.Sprintf("unknown enum option %q", item)).With(map[string]any{"option": item})))
+				errs = append(errs, fieldError(ip, msg.New(settingsEnumOptionUnknown).With(map[string]any{"option": item})))
 			} else if seen[item] {
-				errs = append(errs, fieldError(ip, msg.New(settingsDuplicateEnumSelection, "duplicate enum selection")))
+				errs = append(errs, fieldError(ip, msg.New(settingsDuplicateEnumSelection)))
 			}
 			seen[item] = true
 		}
@@ -393,37 +393,37 @@ func validateValue(prop *Property, val any, p string, validZones, validCerts map
 	case "secret-reference":
 		m, ok := val.(map[string]any)
 		if !ok {
-			return []FieldError{fieldError(p, msg.New(settingsExpectedSecretReference, `expected secret reference object {"secret": "..."}`))}
+			return []FieldError{fieldError(p, msg.New(settingsExpectedSecretReference))}
 		}
 		for k := range m {
 			if k != "secret" && k != "unresolved" {
-				return []FieldError{fieldError(p+"/"+escapePointer(k), msg.New(settingsSecretReferenceFieldUnknown, fmt.Sprintf("unknown secret reference field %q", k)).With(map[string]any{"field": k}))}
+				return []FieldError{fieldError(p+"/"+escapePointer(k), msg.New(settingsSecretReferenceFieldUnknown).With(map[string]any{"field": k}))}
 			}
 		}
 		name, ok := m["secret"].(string)
 		if !ok || !secretNamePattern.MatchString(name) {
-			return []FieldError{fieldError(p+"/secret", msg.New(settingsSecretNameInvalid, "invalid secret name"))}
+			return []FieldError{fieldError(p+"/secret", msg.New(settingsSecretNameInvalid))}
 		}
 		if u, exists := m["unresolved"]; exists {
 			if _, ok := u.(bool); !ok {
-				return []FieldError{fieldError(p+"/unresolved", msg.New(settingsUnresolvedNotBoolean, "unresolved must be a boolean"))}
+				return []FieldError{fieldError(p+"/unresolved", msg.New(settingsUnresolvedNotBoolean))}
 			}
 		}
 	case "zone-reference":
 		id, ok := val.(string)
 		if !ok || id == "" {
-			return []FieldError{fieldError(p, msg.New(settingsExpectedZone, "expected zone id string"))}
+			return []FieldError{fieldError(p, msg.New(settingsExpectedZone))}
 		}
 		if validZones != nil && !validZones[id] {
-			return []FieldError{fieldError(p, msg.New(settingsZoneUnknown, fmt.Sprintf("unknown zone %q", id)).With(map[string]any{"zone": id}))}
+			return []FieldError{fieldError(p, msg.New(settingsZoneUnknown).With(map[string]any{"zone": id}))}
 		}
 	case "certificate-reference":
 		id, ok := val.(string)
 		if !ok || !certificateIDPattern.MatchString(id) {
-			return []FieldError{fieldError(p, msg.New(settingsExpectedCertificate, "expected certificate id string crt_<uuid>"))}
+			return []FieldError{fieldError(p, msg.New(settingsExpectedCertificate))}
 		}
 		if validCerts != nil && !validCerts[id] {
-			return []FieldError{fieldError(p, msg.New(settingsCertificateUnknown, fmt.Sprintf("unknown certificate %q", id)).With(map[string]any{"certificate": id}))}
+			return []FieldError{fieldError(p, msg.New(settingsCertificateUnknown).With(map[string]any{"certificate": id}))}
 		}
 	}
 	return nil

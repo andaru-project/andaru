@@ -348,7 +348,7 @@ type FieldError struct {
 
 // fieldError is m at path.
 func fieldError(path string, m *msg.Error) FieldError {
-	return FieldError{Path: path, Message: m.Log, Key: string(m.Key), Params: m.Params}
+	return FieldError{Path: path, Message: m.Error(), Key: string(m.Key), Params: m.Params}
 }
 
 // ValidationError collects one or more structured field validation errors.
@@ -555,15 +555,15 @@ func ValidPortName(name string) bool { return portNamePattern.MatchString(name) 
 // validatePort checks one port's name, protocol and range; path is its JSON Pointer.
 func validatePort(p PortSpec, path string, bad func(p string, m *msg.Error)) {
 	if !portNamePattern.MatchString(p.Name) {
-		bad(path+"/name", msg.New(manifestPortNameInvalid, "port name must match [a-z][a-z0-9_]{0,31}"))
+		bad(path+"/name", msg.New(manifestPortNameInvalid))
 	}
 	if p.Protocol != "tcp" && p.Protocol != "udp" {
-		bad(path+"/protocol", msg.New(manifestPortProtocolInvalid, `protocol must be "tcp" or "udp"`))
+		bad(path+"/protocol", msg.New(manifestPortProtocolInvalid))
 	}
 	if p.Port < 1 || p.Port > 65535 {
-		bad(path+"/port", msg.New(manifestPortOutOfRange, "port must be between 1 and 65535"))
+		bad(path+"/port", msg.New(manifestPortOutOfRange))
 	} else if p.LastPort != 0 && (p.LastPort <= p.Port || p.LastPort > 65535 || p.LastPort-p.Port+1 > MaxPortRange) {
-		bad(path+"/lastPort", msg.New(manifestPortLastPortInvalid, fmt.Sprintf("lastPort must be above port, at most 65535, and the range at most %d ports", MaxPortRange)).With(map[string]any{"max": MaxPortRange}))
+		bad(path+"/lastPort", msg.New(manifestPortLastPortInvalid).With(map[string]any{"max": MaxPortRange}))
 	}
 }
 
@@ -762,14 +762,14 @@ type Encoding struct {
 // ParseManifest strictly parses and validates a manifest.json payload.
 func ParseManifest(raw []byte) (*Manifest, error) {
 	if len(raw) == 0 || len(raw) > MaxManifestBytes {
-		return nil, ValidationError{fieldError("", msg.New(manifestSizeOutOfBounds, "manifest size out of bounds"))}
+		return nil, ValidationError{fieldError("", msg.New(manifestSizeOutOfBounds))}
 	}
 	if err := checkStrictJSON(raw); err != nil {
 		return nil, ValidationError{fieldError("", msg.Wrap(manifestJSONInvalid, err))}
 	}
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &top); err != nil || top == nil {
-		return nil, ValidationError{fieldError("", msg.New(manifestNotObject, "manifest must be a JSON object"))}
+		return nil, ValidationError{fieldError("", msg.New(manifestNotObject))}
 	}
 	// Validate manifestVersion and requires BEFORE detailed unknown-field checks so a manifest
 	// targeting a newer Andaru produces a compatibility error instead of reporting new fields as typos.
@@ -833,31 +833,31 @@ func checkStrictJSON(raw []byte) error {
 func checkCompatibility(top map[string]json.RawMessage) error {
 	rawVer, ok := top["manifestVersion"]
 	if !ok {
-		return ValidationError{fieldError("/manifestVersion", msg.New(manifestManifestVersionRequired, "manifestVersion is required"))}
+		return ValidationError{fieldError("/manifestVersion", msg.New(manifestManifestVersionRequired))}
 	}
 	var ver int
 	if err := json.Unmarshal(rawVer, &ver); err != nil || string(bytes.TrimSpace(rawVer)) != fmt.Sprintf("%d", ver) {
-		return ValidationError{fieldError("/manifestVersion", msg.New(manifestManifestVersionNotInteger, "manifestVersion must be an integer"))}
+		return ValidationError{fieldError("/manifestVersion", msg.New(manifestManifestVersionNotInteger))}
 	}
 	if ver != SupportedManifestVersion {
 		return fmt.Errorf("%w: manifestVersion %d (supported: %d)", ErrUnsupportedManifestVersion, ver, SupportedManifestVersion)
 	}
 	rawReq, ok := top["requires"]
 	if !ok {
-		return ValidationError{fieldError("/requires", msg.New(manifestRequiresRequired, "requires is required"))}
+		return ValidationError{fieldError("/requires", msg.New(manifestRequiresRequired))}
 	}
 	var reqs []Requirement
 	if err := json.Unmarshal(rawReq, &reqs); err != nil || len(reqs) == 0 {
-		return ValidationError{fieldError("/requires", msg.New(manifestRequiresEmpty, "requires must be a non-empty array"))}
+		return ValidationError{fieldError("/requires", msg.New(manifestRequiresEmpty))}
 	}
 	seenReq := map[string]bool{}
 	for i, req := range reqs {
 		p := fmt.Sprintf("/requires/%d", i)
 		if req.Name == "" || req.Version == "" {
-			return ValidationError{fieldError(p, msg.New(manifestRequirementIncomplete, "name and version are required"))}
+			return ValidationError{fieldError(p, msg.New(manifestRequirementIncomplete))}
 		}
 		if seenReq[req.Name] {
-			return ValidationError{fieldError(p+"/name", msg.New(manifestRequirementDuplicate, "duplicate requirement"))}
+			return ValidationError{fieldError(p+"/name", msg.New(manifestRequirementDuplicate))}
 		}
 		seenReq[req.Name] = true
 		if req.Name != ExtensionAPIName {
@@ -955,7 +955,7 @@ func checkUnknownFields(raw []byte) []FieldError {
 		}
 		for k := range m {
 			if !slices.Contains(allowed, k) {
-				errs = append(errs, fieldError(p+"/"+escapePointer(k), msg.New(manifestUnknownField, fmt.Sprintf("unknown field %q", k)).With(map[string]any{"field": k})))
+				errs = append(errs, fieldError(p+"/"+escapePointer(k), msg.New(manifestUnknownField).With(map[string]any{"field": k})))
 			}
 		}
 		return m
@@ -1066,41 +1066,41 @@ func validateManifest(m *Manifest) []FieldError {
 	bad := func(p string, m *msg.Error) { add(fieldError(p, m)) }
 
 	if !idPattern.MatchString(m.ID) {
-		bad("/id", msg.New(manifestIdInvalid, "invalid reverse-DNS add-on id"))
+		bad("/id", msg.New(manifestIdInvalid))
 	}
 	if !ValidSlug(m.Slug) {
-		bad("/slug", msg.New(manifestSlugInvalid, "invalid or reserved add-on slug"))
+		bad("/slug", msg.New(manifestSlugInvalid))
 	}
 	if strings.TrimSpace(m.Name) == "" {
-		bad("/name", msg.New(manifestNameRequired, "name is required"))
+		bad("/name", msg.New(manifestNameRequired))
 	}
 	if m.Description == nil {
-		bad("/description", msg.New(manifestDescriptionRequired, "description is required"))
+		bad("/description", msg.New(manifestDescriptionRequired))
 	} else if d := checkDescription(m.Description.Literal); d != nil {
 		bad("/description", d)
 	}
 	if strings.TrimSpace(m.Version) == "" {
-		bad("/version", msg.New(manifestVersionRequired, "version is required"))
+		bad("/version", msg.New(manifestVersionRequired))
 	}
 	if strings.TrimSpace(m.Application.Name) == "" {
-		bad("/application/name", msg.New(manifestApplicationNameRequired, "application name is required"))
+		bad("/application/name", msg.New(manifestApplicationNameRequired))
 	}
 	if strings.TrimSpace(m.Application.Version) == "" {
-		bad("/application/version", msg.New(manifestApplicationVersionRequired, "application version is required"))
+		bad("/application/version", msg.New(manifestApplicationVersionRequired))
 	}
 
 	perms := map[string]bool{}
 	for i, perm := range m.Permissions {
 		p := fmt.Sprintf("/permissions/%d", i)
 		if !permNamePattern.MatchString(perm.Name) {
-			bad(p+"/name", msg.New(manifestPermissionNameInvalid, "invalid permission name"))
+			bad(p+"/name", msg.New(manifestPermissionNameInvalid))
 		} else if perms[perm.Name] {
-			bad(p+"/name", msg.New(manifestPermissionNameDuplicate, "duplicate permission name"))
+			bad(p+"/name", msg.New(manifestPermissionNameDuplicate))
 		} else {
 			perms[perm.Name] = true
 		}
 		if perm.Title.Empty() {
-			bad(p+"/title", msg.New(manifestPermissionTitleRequired, "permission title is required"))
+			bad(p+"/title", msg.New(manifestPermissionTitleRequired))
 		}
 	}
 
@@ -1113,14 +1113,14 @@ func validateManifest(m *Manifest) []FieldError {
 	for i, ifc := range m.Interfaces {
 		p := fmt.Sprintf("/interfaces/%d", i)
 		if !validAddonInterfaceName(ifc.Name) {
-			bad(p+"/name", msg.New(manifestInterfaceNameInvalid, "invalid or reserved interface name"))
+			bad(p+"/name", msg.New(manifestInterfaceNameInvalid))
 		} else if ifaces[ifc.Name] {
-			bad(p+"/name", msg.New(manifestInterfaceNameDuplicate, "duplicate interface name"))
+			bad(p+"/name", msg.New(manifestInterfaceNameDuplicate))
 		} else {
 			ifaces[ifc.Name] = true
 		}
 		if ifc.Title.Empty() {
-			bad(p+"/title", msg.New(manifestInterfaceTitleRequired, "interface title is required"))
+			bad(p+"/title", msg.New(manifestInterfaceTitleRequired))
 		}
 	}
 
@@ -1131,24 +1131,24 @@ func validateManifest(m *Manifest) []FieldError {
 	for i, st := range m.Storage {
 		p := fmt.Sprintf("/storage/%d", i)
 		if !propNamePattern.MatchString(st.Name) {
-			bad(p+"/name", msg.New(manifestStorageNameInvalid, "storage name must be a valid identifier"))
+			bad(p+"/name", msg.New(manifestStorageNameInvalid))
 		} else if storages[st.Name] {
-			bad(p+"/name", msg.New(manifestStorageNameDuplicate, "duplicate storage name"))
+			bad(p+"/name", msg.New(manifestStorageNameDuplicate))
 		} else if envKey := "ANDARU_STORAGE_" + strings.ToUpper(st.Name); storageUpperEnv[envKey] != "" {
-			bad(p+"/name", msg.New(manifestStorageNameCollides, fmt.Sprintf("storage name collides with %s on generated variable %s", storageUpperEnv[envKey], envKey)).With(map[string]any{"other": storageUpperEnv[envKey], "variable": envKey}))
+			bad(p+"/name", msg.New(manifestStorageNameCollides).With(map[string]any{"other": storageUpperEnv[envKey], "variable": envKey}))
 		} else {
 			storages[st.Name] = true
 			storageUpperEnv["ANDARU_STORAGE_"+strings.ToUpper(st.Name)] = p
 		}
 		if !slices.Contains([]string{"state", "data", "cache", "logs"}, st.Purpose) {
-			bad(p+"/purpose", msg.New(manifestStoragePurposeUnsupported, "unsupported storage purpose"))
+			bad(p+"/purpose", msg.New(manifestStoragePurposeUnsupported))
 		}
 		if !validContainerPath(st.MountPath) {
-			bad(p+"/mountPath", msg.New(manifestStorageMountPathInvalid, "mountPath must be a clean absolute container path"))
+			bad(p+"/mountPath", msg.New(manifestStorageMountPathInvalid))
 		} else if st.MountPath == "/run/andaru" || strings.HasPrefix(st.MountPath, "/run/andaru/") {
-			bad(p+"/mountPath", msg.New(manifestStorageMountPathReserved, "/run/andaru is reserved for platform secrets and bus mounts"))
+			bad(p+"/mountPath", msg.New(manifestStorageMountPathReserved))
 		} else if mounts[st.MountPath] {
-			bad(p+"/mountPath", msg.New(manifestStorageMountPathDuplicate, "duplicate storage mountPath"))
+			bad(p+"/mountPath", msg.New(manifestStorageMountPathDuplicate))
 		} else {
 			mounts[st.MountPath] = true
 		}
@@ -1159,46 +1159,46 @@ func validateManifest(m *Manifest) []FieldError {
 	for i, ep := range m.Endpoints {
 		p := fmt.Sprintf("/endpoints/%d", i)
 		if !propNamePattern.MatchString(ep.Name) {
-			bad(p+"/name", msg.New(manifestEndpointNameInvalid, "invalid endpoint name"))
+			bad(p+"/name", msg.New(manifestEndpointNameInvalid))
 		} else if _, dup := endpoints[ep.Name]; dup {
-			bad(p+"/name", msg.New(manifestEndpointNameDuplicate, "duplicate endpoint name"))
+			bad(p+"/name", msg.New(manifestEndpointNameDuplicate))
 		} else {
 			endpoints[ep.Name] = ep
 		}
 		if !slices.Contains([]string{"http", "https", "tcp", "udp"}, ep.Protocol) {
-			bad(p+"/protocol", msg.New(manifestEndpointProtocolUnsupported, "unsupported endpoint protocol"))
+			bad(p+"/protocol", msg.New(manifestEndpointProtocolUnsupported))
 		}
 		if ep.Port < 1 || ep.Port > 65535 {
-			bad(p+"/port", msg.New(manifestPortOutOfRange, "port must be between 1 and 65535"))
+			bad(p+"/port", msg.New(manifestPortOutOfRange))
 		} else if ep.Port < unprivilegedPort && m.SystemAccess == nil {
-			bad(p+"/port", msg.New(manifestEndpointPortPrivileged, "only an add-on with systemAccess may listen below port 1024; declare a lower port under ports"))
+			bad(p+"/port", msg.New(manifestEndpointPortPrivileged))
 		}
 		if ep.Exposure != "internal" && ep.Exposure != "managed" {
-			bad(p+"/exposure", msg.New(manifestEndpointExposureInvalid, `exposure must be "internal" or "managed"`))
+			bad(p+"/exposure", msg.New(manifestEndpointExposureInvalid))
 		}
 	}
 
 	// Ports, which root binds for a rootless add-on.
 	if m.Ports != nil {
 		if m.SystemAccess != nil {
-			bad("/ports", msg.New(manifestPortsNeedRootless, "only a rootless add-on takes ports; an add-on with systemAccess binds its own"))
+			bad("/ports", msg.New(manifestPortsNeedRootless))
 		}
 		if len(m.Ports.Fixed) == 0 && !m.Ports.UserDefined {
-			bad("/ports", msg.New(manifestPortsEmpty, "a ports section needs fixed ports or userDefined"))
+			bad("/ports", msg.New(manifestPortsEmpty))
 		}
 		names := map[string]bool{}
 		for i, port := range m.Ports.Fixed {
 			p := fmt.Sprintf("/ports/fixed/%d", i)
 			validatePort(port, p, bad)
 			if names[port.Name] {
-				bad(p+"/name", msg.New(manifestPortNameDuplicate, "duplicate port name"))
+				bad(p+"/name", msg.New(manifestPortNameDuplicate))
 			}
 			names[port.Name] = true
 			// ANDARU_PORT_<NAME>_<port> of a range must not be another port's ANDARU_PORT_<NAME>.
 			for _, other := range m.Ports.Fixed {
 				if rest, ok := strings.CutPrefix(port.Name, other.Name+"_"); ok && other.LastPort != 0 {
 					if n, err := strconv.Atoi(rest); err == nil && strconv.Itoa(n) == rest && n >= other.Port && n <= other.LastPort {
-						bad(p+"/name", msg.New(manifestPortNameInRange, "port name is a per-port variable of range "+other.Name).With(map[string]any{"range": other.Name}))
+						bad(p+"/name", msg.New(manifestPortNameInRange).With(map[string]any{"range": other.Name}))
 					}
 				}
 			}
@@ -1216,35 +1216,35 @@ func validateManifest(m *Manifest) []FieldError {
 	for i, l := range m.Logs {
 		p := fmt.Sprintf("/logs/%d", i)
 		if !propNamePattern.MatchString(l.Name) {
-			bad(p+"/name", msg.New(manifestLogNameInvalid, "invalid log name"))
+			bad(p+"/name", msg.New(manifestLogNameInvalid))
 		} else if logNames[l.Name] {
-			bad(p+"/name", msg.New(manifestLogNameDuplicate, "duplicate log name"))
+			bad(p+"/name", msg.New(manifestLogNameDuplicate))
 		} else {
 			logNames[l.Name] = true
 		}
 		if l.Title.Empty() {
-			bad(p+"/title", msg.New(manifestLogTitleRequired, "log title is required"))
+			bad(p+"/title", msg.New(manifestLogTitleRequired))
 		}
 		if !perms[l.Permission] {
-			bad(p+"/permission", msg.New(manifestPermissionUndeclared, "undeclared permission"))
+			bad(p+"/permission", msg.New(manifestPermissionUndeclared))
 		}
 		switch l.Source.Type {
 		case "runtime":
 			if l.Source.Storage != "" || l.Source.Path != "" {
-				bad(p+"/source", msg.New(manifestLogRuntimeSourceHasPath, "runtime log source must not specify storage or path"))
+				bad(p+"/source", msg.New(manifestLogRuntimeSourceHasPath))
 			}
 		case "file":
 			if !storages[l.Source.Storage] {
-				bad(p+"/source/storage", msg.New(manifestStorageUndeclared, "undeclared storage"))
+				bad(p+"/source/storage", msg.New(manifestStorageUndeclared))
 			}
 			if !validRelativePath(l.Source.Path) {
-				bad(p+"/source/path", msg.New(manifestLogPathInvalid, "log file path must be a safe relative path"))
+				bad(p+"/source/path", msg.New(manifestLogPathInvalid))
 			}
 		default:
-			bad(p+"/source/type", msg.New(manifestLogSourceTypeInvalid, `log source type must be "runtime" or "file"`))
+			bad(p+"/source/type", msg.New(manifestLogSourceTypeInvalid))
 		}
 		if l.Format != "" && l.Format != "text" && l.Format != "json-lines" {
-			bad(p+"/format", msg.New(manifestLogFormatInvalid, `log format must be "text" or "json-lines"`))
+			bad(p+"/format", msg.New(manifestLogFormatInvalid))
 		}
 	}
 
@@ -1253,31 +1253,31 @@ func validateManifest(m *Manifest) []FieldError {
 	for i, mt := range m.Metrics {
 		p := fmt.Sprintf("/metrics/%d", i)
 		if !propNamePattern.MatchString(mt.Name) {
-			bad(p+"/name", msg.New(manifestMetricNameInvalid, "invalid metric name"))
+			bad(p+"/name", msg.New(manifestMetricNameInvalid))
 		} else if metricNames[mt.Name] {
-			bad(p+"/name", msg.New(manifestMetricNameDuplicate, "duplicate metric name"))
+			bad(p+"/name", msg.New(manifestMetricNameDuplicate))
 		} else {
 			metricNames[mt.Name] = true
 		}
 		if mt.Title.Empty() {
-			bad(p+"/title", msg.New(manifestMetricTitleRequired, "metric title is required"))
+			bad(p+"/title", msg.New(manifestMetricTitleRequired))
 		}
 		if !perms[mt.Permission] {
-			bad(p+"/permission", msg.New(manifestPermissionUndeclared, "undeclared permission"))
+			bad(p+"/permission", msg.New(manifestPermissionUndeclared))
 		}
 		ep, ok := endpoints[mt.Endpoint]
 		if !ok {
-			bad(p+"/endpoint", msg.New(manifestEndpointUndeclared, "undeclared endpoint"))
+			bad(p+"/endpoint", msg.New(manifestEndpointUndeclared))
 		} else if ep.Exposure != "internal" {
-			bad(p+"/endpoint", msg.New(manifestMetricEndpointNotInternal, "metrics endpoint must have internal exposure"))
+			bad(p+"/endpoint", msg.New(manifestMetricEndpointNotInternal))
 		} else if ep.Protocol != "http" && ep.Protocol != "https" {
-			bad(p+"/endpoint", msg.New(manifestMetricEndpointNotHTTP, "metrics endpoint must use http or https protocol"))
+			bad(p+"/endpoint", msg.New(manifestMetricEndpointNotHTTP))
 		}
 		if !validURLPath(mt.Path) {
-			bad(p+"/path", msg.New(manifestMetricPathInvalid, "metrics path must start with / and contain no whitespace or control characters"))
+			bad(p+"/path", msg.New(manifestMetricPathInvalid))
 		}
 		if mt.Format != "prometheus" {
-			bad(p+"/format", msg.New(manifestMetricFormatInvalid, `metrics format must be "prometheus"`))
+			bad(p+"/format", msg.New(manifestMetricFormatInvalid))
 		}
 	}
 
@@ -1286,42 +1286,42 @@ func validateManifest(m *Manifest) []FieldError {
 		hasHTTP := m.Health.Endpoint != "" || m.Health.Path != ""
 		hasCmd := len(m.Health.HealthCmd) > 0
 		if hasHTTP == hasCmd {
-			bad("/health", msg.New(manifestHealthCheckKind, "health must declare either an internal HTTP endpoint or healthCmd, not both"))
+			bad("/health", msg.New(manifestHealthCheckKind))
 		}
 		if m.Health.IntervalSeconds < 0 {
-			bad("/health/intervalSeconds", msg.New(manifestHealthIntervalNegative, "intervalSeconds must be >= 0"))
+			bad("/health/intervalSeconds", msg.New(manifestHealthIntervalNegative))
 		}
 		if m.Health.TimeoutSeconds < 0 || m.Health.TimeoutSeconds > 10 {
-			bad("/health/timeoutSeconds", msg.New(manifestHealthTimeoutOutOfRange, "timeoutSeconds must be between 0 and 10"))
+			bad("/health/timeoutSeconds", msg.New(manifestHealthTimeoutOutOfRange))
 		}
 		if m.Health.StartPeriodSeconds < 0 || m.Health.StartPeriodSeconds > 25 {
-			bad("/health/startPeriodSeconds", msg.New(manifestHealthStartPeriodOutOfRange, "startPeriodSeconds must be between 0 and 25"))
+			bad("/health/startPeriodSeconds", msg.New(manifestHealthStartPeriodOutOfRange))
 		}
 		if m.Health.IntervalSeconds > 0 && m.Health.TimeoutSeconds > m.Health.IntervalSeconds {
-			bad("/health/timeoutSeconds", msg.New(manifestHealthTimeoutAboveInterval, "timeoutSeconds must be <= intervalSeconds"))
+			bad("/health/timeoutSeconds", msg.New(manifestHealthTimeoutAboveInterval))
 		}
 		if hasHTTP {
 			ep, ok := endpoints[m.Health.Endpoint]
 			if !ok {
-				bad("/health/endpoint", msg.New(manifestEndpointUndeclared, "undeclared endpoint"))
+				bad("/health/endpoint", msg.New(manifestEndpointUndeclared))
 			} else if ep.Exposure != "internal" {
-				bad("/health/endpoint", msg.New(manifestHealthEndpointNotInternal, "health endpoint must have internal exposure"))
+				bad("/health/endpoint", msg.New(manifestHealthEndpointNotInternal))
 			} else if ep.Protocol != "http" && ep.Protocol != "https" {
-				bad("/health/endpoint", msg.New(manifestHealthEndpointNotHTTP, "health endpoint must use http or https protocol"))
+				bad("/health/endpoint", msg.New(manifestHealthEndpointNotHTTP))
 			}
 			if !validURLPath(m.Health.Path) {
-				bad("/health/path", msg.New(manifestHealthPathInvalid, "health path must start with / and contain no whitespace or control characters"))
+				bad("/health/path", msg.New(manifestHealthPathInvalid))
 			}
 			if m.Health.ExpectedStatus != nil && (*m.Health.ExpectedStatus < 100 || *m.Health.ExpectedStatus > 599) {
-				bad("/health/expectedStatus", msg.New(manifestHealthExpectedStatusInvalid, "expectedStatus must be a valid HTTP status code"))
+				bad("/health/expectedStatus", msg.New(manifestHealthExpectedStatusInvalid))
 			}
 		} else if hasCmd {
 			if m.Health.ExpectedStatus != nil {
-				bad("/health/expectedStatus", msg.New(manifestHealthExpectedStatusNotHTTP, "expectedStatus is only valid for HTTP health checks"))
+				bad("/health/expectedStatus", msg.New(manifestHealthExpectedStatusNotHTTP))
 			}
 			for i, arg := range m.Health.HealthCmd {
 				if arg == "" || hasControlChar(arg) {
-					bad(fmt.Sprintf("/health/healthCmd/%d", i), msg.New(manifestHealthCmdArgumentInvalid, "healthCmd arguments must be non-empty and contain no control characters"))
+					bad(fmt.Sprintf("/health/healthCmd/%d", i), msg.New(manifestHealthCmdArgumentInvalid))
 				}
 			}
 		}
@@ -1335,9 +1335,9 @@ func validateManifest(m *Manifest) []FieldError {
 		prop := &m.Properties[i]
 		p := fmt.Sprintf("/properties/%d", i)
 		if !propNamePattern.MatchString(prop.Name) {
-			bad(p+"/name", msg.New(manifestPropertyNameInvalid, "invalid property name"))
+			bad(p+"/name", msg.New(manifestPropertyNameInvalid))
 		} else if _, dup := propMap[prop.Name]; dup {
-			bad(p+"/name", msg.New(manifestPropertyNameDuplicate, "duplicate property name"))
+			bad(p+"/name", msg.New(manifestPropertyNameDuplicate))
 		} else {
 			propMap[prop.Name] = *prop
 		}
@@ -1351,23 +1351,23 @@ func validateManifest(m *Manifest) []FieldError {
 	for i, pg := range m.Pages {
 		p := fmt.Sprintf("/pages/%d", i)
 		if !propNamePattern.MatchString(pg.Name) {
-			bad(p+"/name", msg.New(manifestPageNameInvalid, "invalid page name"))
+			bad(p+"/name", msg.New(manifestPageNameInvalid))
 		} else if pages[pg.Name] {
-			bad(p+"/name", msg.New(manifestPageNameDuplicate, "duplicate page name"))
+			bad(p+"/name", msg.New(manifestPageNameDuplicate))
 		}
 		pages[pg.Name] = true
 		if pg.Title.Empty() {
-			bad(p+"/title", msg.New(manifestPageTitleRequired, "page title is required"))
+			bad(p+"/title", msg.New(manifestPageTitleRequired))
 		}
 		if len(pg.Properties) == 0 {
-			bad(p+"/properties", msg.New(manifestPagePropertiesEmpty, "a page lists at least one property"))
+			bad(p+"/properties", msg.New(manifestPagePropertiesEmpty))
 		}
 		for j, name := range pg.Properties {
 			pp := fmt.Sprintf("%s/properties/%d", p, j)
 			if _, ok := propMap[name]; !ok {
-				bad(pp, msg.New(manifestPagePropertyUndeclared, "page names an undeclared top-level property"))
+				bad(pp, msg.New(manifestPagePropertyUndeclared))
 			} else if paged[name] {
-				bad(pp, msg.New(manifestPagePropertyDuplicate, "property is already on another page"))
+				bad(pp, msg.New(manifestPagePropertyDuplicate))
 			}
 			paged[name] = true
 		}
@@ -1381,43 +1381,43 @@ func validateManifest(m *Manifest) []FieldError {
 		p := fmt.Sprintf("/endpoints/%d/portSetting", i)
 		propName, ok := strings.CutPrefix(ep.PortSetting, "/")
 		if !ok || !propNamePattern.MatchString(propName) {
-			bad(p, msg.New(manifestPortSettingInvalid, "portSetting must be a top-level JSON Pointer like /port"))
+			bad(p, msg.New(manifestPortSettingInvalid))
 			continue
 		}
 		prop, exists := propMap[propName]
 		if !exists {
-			bad(p, msg.New(manifestPortSettingUndeclared, "portSetting references an undeclared property"))
+			bad(p, msg.New(manifestPortSettingUndeclared))
 		} else if prop.Type != "integer" {
-			bad(p, msg.New(manifestPortSettingNotInteger, "portSetting must reference an integer property"))
+			bad(p, msg.New(manifestPortSettingNotInteger))
 		} else if prop.Minimum == nil || *prop.Minimum < 1 || prop.Maximum == nil || *prop.Maximum > 65535 {
-			bad(p, msg.New(manifestPortSettingUnbounded, "portSetting property must bound minimum >= 1 and maximum <= 65535"))
+			bad(p, msg.New(manifestPortSettingUnbounded))
 		} else if *prop.Minimum < unprivilegedPort && m.SystemAccess == nil {
-			bad(p, msg.New(manifestPortSettingPrivileged, "only an add-on with systemAccess may listen below port 1024; bound the property's minimum at 1024"))
+			bad(p, msg.New(manifestPortSettingPrivileged))
 		}
 	}
 
 	// WebUI link.
 	if m.WebUI != nil {
 		if m.WebUI.Title.Empty() {
-			bad("/webui/title", msg.New(manifestWebuiTitleRequired, "webui title is required"))
+			bad("/webui/title", msg.New(manifestWebuiTitleRequired))
 		}
 		if !perms[m.WebUI.Permission] {
-			bad("/webui/permission", msg.New(manifestPermissionUndeclared, "undeclared permission"))
+			bad("/webui/permission", msg.New(manifestPermissionUndeclared))
 		}
 		if ep, ok := endpoints[m.WebUI.Endpoint]; !ok {
-			bad("/webui/endpoint", msg.New(manifestEndpointUndeclared, "undeclared endpoint"))
+			bad("/webui/endpoint", msg.New(manifestEndpointUndeclared))
 		} else if ep.Protocol != "http" && ep.Protocol != "https" {
-			bad("/webui/endpoint", msg.New(manifestWebuiEndpointNotHTTP, "webui endpoint must use http or https protocol"))
+			bad("/webui/endpoint", msg.New(manifestWebuiEndpointNotHTTP))
 		}
 		if !validURLPath(m.WebUI.Path) {
-			bad("/webui/path", msg.New(manifestWebuiPathInvalid, "webui path must start with / and contain no whitespace or control characters"))
+			bad("/webui/path", msg.New(manifestWebuiPathInvalid))
 		}
 		if m.WebUI.HostnameSetting == "" {
-			bad("/webui/hostnameSetting", msg.New(manifestWebuiHostnameSettingRequired, "hostnameSetting is required so the add-on WebUI uses a separate origin from Andaru"))
+			bad("/webui/hostnameSetting", msg.New(manifestWebuiHostnameSettingRequired))
 		} else if !strings.HasPrefix(m.WebUI.HostnameSetting, "/") {
-			bad("/webui/hostnameSetting", msg.New(manifestWebuiHostnameSettingInvalid, "hostnameSetting must be a property pointer like /hostname"))
+			bad("/webui/hostnameSetting", msg.New(manifestWebuiHostnameSettingInvalid))
 		} else if ref, ok := propMap[strings.TrimPrefix(m.WebUI.HostnameSetting, "/")]; !ok || ref.Type != "string" || ref.Format != "hostname" {
-			bad("/webui/hostnameSetting", msg.New(manifestWebuiHostnameSettingNotHostname, "hostnameSetting must reference a string property with format hostname"))
+			bad("/webui/hostnameSetting", msg.New(manifestWebuiHostnameSettingNotHostname))
 		}
 	}
 
@@ -1427,48 +1427,48 @@ func validateManifest(m *Manifest) []FieldError {
 func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(p string, m *msg.Error)) {
 	rt := m.Runtime
 	if !validDigestImage(rt.Image) {
-		bad("/runtime/image", msg.New(manifestRuntimeImageInvalid, "runtime image must be a registry-qualified reference pinned by immutable @sha256 digest"))
+		bad("/runtime/image", msg.New(manifestRuntimeImageInvalid))
 	}
 	// The tag is display-only (pulls always use the digest): it names the upstream release the digest was
 	// taken from, and andaru-addon-lint -registry checks that it resolved to that digest when the entry was
 	// reviewed. An image without a release tag repeats its digest.
 	_, digest, _ := strings.Cut(rt.Image, "@")
 	if !imageTagPattern.MatchString(rt.ImageTag) && rt.ImageTag != digest {
-		bad("/runtime/imageTag", msg.New(manifestRuntimeImageTagInvalid, "runtime imageTag must be the upstream image tag the digest was taken from, or the pinned digest itself"))
+		bad("/runtime/imageTag", msg.New(manifestRuntimeImageTagInvalid))
 	}
 	if rt.Network != "host" {
-		bad("/runtime/network", msg.New(manifestRuntimeNetworkUnsupported, `only "host" networking is supported in Slice 6`))
+		bad("/runtime/network", msg.New(manifestRuntimeNetworkUnsupported))
 	}
 	if rt.Profile != "unprivileged" && rt.Profile != "network-interface" {
-		bad("/runtime/profile", msg.New(manifestRuntimeProfileInvalid, `profile must be "unprivileged" or "network-interface"`))
+		bad("/runtime/profile", msg.New(manifestRuntimeProfileInvalid))
 	}
 	if m.SystemAccess == nil {
 		// A rootless add-on runs with no capabilities and no devices: its ports come bound from the host.
 		if rt.Profile != "unprivileged" {
-			bad("/systemAccess", msg.New(manifestRuntimeProfileNeedsSystemAccess, "the network-interface profile requires systemAccess"))
+			bad("/systemAccess", msg.New(manifestRuntimeProfileNeedsSystemAccess))
 		}
 		if len(rt.Capabilities) > 0 {
-			bad("/runtime/capabilities", msg.New(manifestRuntimeCapabilitiesNeedSystemAccess, "only an add-on with systemAccess may request capabilities"))
+			bad("/runtime/capabilities", msg.New(manifestRuntimeCapabilitiesNeedSystemAccess))
 		}
 		if len(rt.Devices) > 0 {
-			bad("/runtime/devices", msg.New(manifestRuntimeDevicesNeedSystemAccess, "only an add-on with systemAccess may request devices"))
+			bad("/runtime/devices", msg.New(manifestRuntimeDevicesNeedSystemAccess))
 		}
 		// Podman runs a health command through a user manager, which a rootless add-on does not have.
 		if m.Health != nil && len(m.Health.HealthCmd) > 0 {
-			bad("/health/healthCmd", msg.New(manifestHealthCmdNeedsSystemAccess, "only an add-on with systemAccess may declare healthCmd; use an internal HTTP endpoint"))
+			bad("/health/healthCmd", msg.New(manifestHealthCmdNeedsSystemAccess))
 		}
 	} else {
 		if n := len(m.SystemAccess.Reasons); n == 0 || n > 8 {
-			bad("/systemAccess/reasons", msg.New(manifestSystemAccessReasonCount, "systemAccess needs 1 to 8 reasons"))
+			bad("/systemAccess/reasons", msg.New(manifestSystemAccessReasonCount))
 		}
 		// A translated reason is checked in each locale when the catalog loads (checkTexts).
 		seenReason := map[Text]bool{}
 		for i, r := range m.SystemAccess.Reasons {
 			p := fmt.Sprintf("/systemAccess/reasons/%d", i)
 			if reason := checkReason(r.Literal); r.I18n == "" && reason != "" {
-				bad(p, msg.New(manifestSystemAccessReasonInvalid, reason))
+				bad(p, msg.New(manifestSystemAccessReasonInvalid))
 			} else if r.Literal = strings.TrimSpace(r.Literal); seenReason[r] {
-				bad(p, msg.New(manifestSystemAccessReasonDuplicate, "duplicate systemAccess reason"))
+				bad(p, msg.New(manifestSystemAccessReasonDuplicate))
 			}
 			seenReason[r] = true
 		}
@@ -1481,24 +1481,24 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(p string, 
 		for i, c := range rt.Capabilities {
 			p := fmt.Sprintf("/runtime/capabilities/%d", i)
 			if !slices.Contains(allowedCaps, c) {
-				bad(p, msg.New(manifestRuntimeCapabilityNotAllowed, fmt.Sprintf("capability %q is not allowed for the %s profile (%s)", c, rt.Profile, strings.Join(allowedCaps, ", "))).With(map[string]any{"capability": c, "profile": rt.Profile, "allowed": strings.Join(allowedCaps, ", ")}))
+				bad(p, msg.New(manifestRuntimeCapabilityNotAllowed).With(map[string]any{"capability": c, "profile": rt.Profile, "allowed": strings.Join(allowedCaps, ", ")}))
 			} else if seenCap[c] {
-				bad(p, msg.New(manifestRuntimeCapabilityDuplicate, "duplicate capability"))
+				bad(p, msg.New(manifestRuntimeCapabilityDuplicate))
 			}
 			seenCap[c] = true
 		}
 		if rt.Profile == "unprivileged" {
 			if len(rt.Devices) > 0 {
-				bad("/runtime/devices", msg.New(manifestRuntimeDevicesUnprivileged, "unprivileged profile may not request devices"))
+				bad("/runtime/devices", msg.New(manifestRuntimeDevicesUnprivileged))
 			}
 		} else {
 			seenDev := map[string]bool{}
 			for i, d := range rt.Devices {
 				p := fmt.Sprintf("/runtime/devices/%d", i)
 				if d != "/dev/net/tun" {
-					bad(p, msg.New(manifestRuntimeDeviceNotAllowed, fmt.Sprintf("device %q is not in the Slice 6 allowlist (/dev/net/tun)", d)).With(map[string]any{"device": d}))
+					bad(p, msg.New(manifestRuntimeDeviceNotAllowed).With(map[string]any{"device": d}))
 				} else if seenDev[d] {
-					bad(p, msg.New(manifestRuntimeDeviceDuplicate, "duplicate device"))
+					bad(p, msg.New(manifestRuntimeDeviceDuplicate))
 				}
 				seenDev[d] = true
 			}
@@ -1508,34 +1508,34 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(p string, 
 	for i, h := range rt.HostAccess {
 		p := fmt.Sprintf("/runtime/hostAccess/%d", i)
 		if h.Protocol != "tcp" && h.Protocol != "udp" {
-			bad(p+"/protocol", msg.New(manifestPortProtocolInvalid, `protocol must be "tcp" or "udp"`))
+			bad(p+"/protocol", msg.New(manifestPortProtocolInvalid))
 		}
 		if h.Port < 1 || h.Port > 65535 {
-			bad(p+"/port", msg.New(manifestPortOutOfRange, "port must be between 1 and 65535"))
+			bad(p+"/port", msg.New(manifestPortOutOfRange))
 		}
 		if seenHost[h] {
-			bad(p, msg.New(manifestRuntimeHostAccessDuplicate, "duplicate hostAccess entry"))
+			bad(p, msg.New(manifestRuntimeHostAccessDuplicate))
 		}
 		seenHost[h] = true
 	}
 	switch {
 	case rt.SettingsActivation != "recreate" && rt.SettingsActivation != "reload":
-		bad("/runtime/settingsActivation", msg.New(manifestRuntimeSettingsActivationInvalid, `settingsActivation must be "recreate" or "reload"`))
+		bad("/runtime/settingsActivation", msg.New(manifestRuntimeSettingsActivationInvalid))
 	case rt.SettingsActivation == "reload" && m.SystemAccess != nil:
 		// A Quadlet has no reload: an add-on with system access is recreated.
-		bad("/runtime/settingsActivation", msg.New(manifestRuntimeReloadNeedsRootless, "only a rootless add-on reloads its settings"))
+		bad("/runtime/settingsActivation", msg.New(manifestRuntimeReloadNeedsRootless))
 	}
 	if rt.StopTimeoutSeconds == nil || *rt.StopTimeoutSeconds < 1 || *rt.StopTimeoutSeconds > 10 {
-		bad("/runtime/stopTimeoutSeconds", msg.New(manifestRuntimeStopTimeoutOutOfRange, "stopTimeoutSeconds must be between 1 and 10"))
+		bad("/runtime/stopTimeoutSeconds", msg.New(manifestRuntimeStopTimeoutOutOfRange))
 	}
 	for i, c := range rt.Command {
 		if c == "" || hasControlChar(c) {
-			bad(fmt.Sprintf("/runtime/command/%d", i), msg.New(manifestRuntimeCommandInvalid, "command element must be non-empty and contain no control characters"))
+			bad(fmt.Sprintf("/runtime/command/%d", i), msg.New(manifestRuntimeCommandInvalid))
 		}
 	}
 	for i, a := range rt.Args {
 		if hasControlChar(a) {
-			bad(fmt.Sprintf("/runtime/args/%d", i), msg.New(manifestRuntimeArgumentInvalid, "argument must not contain control characters"))
+			bad(fmt.Sprintf("/runtime/args/%d", i), msg.New(manifestRuntimeArgumentInvalid))
 		}
 	}
 	envKeys := make([]string, 0, len(rt.Env))
@@ -1548,7 +1548,7 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(p string, 
 		reserveEnv(k, p, usedEnv, bad)
 		v := rt.Env[k]
 		if strings.ContainsRune(v, 0) || strings.ContainsAny(v, "\r\n") {
-			bad(p, msg.New(manifestRuntimeEnvValueInvalid, "environment value must not contain NUL bytes or newlines"))
+			bad(p, msg.New(manifestRuntimeEnvValueInvalid))
 		}
 	}
 }
@@ -1612,11 +1612,11 @@ func hasControlChar(s string) bool {
 
 func reserveEnv(name, path string, usedEnv map[string]string, bad func(p string, m *msg.Error)) {
 	if !envNamePattern.MatchString(name) {
-		bad(path, msg.New(manifestEnvNameInvalid, "invalid environment variable name"))
+		bad(path, msg.New(manifestEnvNameInvalid))
 	} else if strings.HasPrefix(name, "ANDARU_") {
-		bad(path, msg.New(manifestEnvNameReserved, "ANDARU_ prefix is reserved for platform-injected variables"))
+		bad(path, msg.New(manifestEnvNameReserved))
 	} else if prev, dup := usedEnv[name]; dup {
-		bad(path, msg.New(manifestEnvNameDuplicate, fmt.Sprintf("environment variable %q already bound at %s", name, prev)).With(map[string]any{"name": name, "other": prev}))
+		bad(path, msg.New(manifestEnvNameDuplicate).With(map[string]any{"name": name, "other": prev}))
 	} else {
 		usedEnv[name] = path
 	}
@@ -1666,20 +1666,20 @@ func validateBus(slug string, b *BusSpec, bad func(p string, m *msg.Error)) {
 		for i, item := range list {
 			p := fmt.Sprintf("%s/%d", basePath, i)
 			if item.Title.Empty() {
-				bad(p+"/title", msg.New(manifestBusTitleRequired, "bus topic title is required"))
+				bad(p+"/title", msg.New(manifestBusTitleRequired))
 			}
 			if !validBusFilter(item.Topic) {
-				bad(p+"/topic", msg.New(manifestBusTopicInvalid, "invalid bus topic filter"))
+				bad(p+"/topic", msg.New(manifestBusTopicInvalid))
 				continue
 			}
 			if seen[item.Topic] {
-				bad(p+"/topic", msg.New(manifestBusTopicDuplicate, "duplicate bus topic filter"))
+				bad(p+"/topic", msg.New(manifestBusTopicDuplicate))
 				continue
 			}
 			seen[item.Topic] = true
 			levels := strings.Split(item.Topic, "/")
 			if levels[0] == "#" || levels[0] == "+" {
-				bad(p+"/topic", msg.New(manifestBusTopicWildcardFirst, "first topic level may not be a wildcard"))
+				bad(p+"/topic", msg.New(manifestBusTopicWildcardFirst))
 				continue
 			}
 			if dir == "publish" && item.Topic == allowedNotify {
@@ -1687,7 +1687,7 @@ func validateBus(slug string, b *BusSpec, bad func(p string, m *msg.Error)) {
 			}
 			for _, fb := range forbidden {
 				if filtersOverlap(item.Topic, fb) {
-					bad(p+"/topic", msg.New(manifestBusTopicForbidden, fmt.Sprintf("%s topic %q overlaps forbidden namespace %q", dir, item.Topic, fb)).With(map[string]any{"direction": dir, "topic": item.Topic, "namespace": fb}))
+					bad(p+"/topic", msg.New(manifestBusTopicForbidden).With(map[string]any{"direction": dir, "topic": item.Topic, "namespace": fb}))
 					break
 				}
 			}
@@ -1743,134 +1743,134 @@ func filtersOverlap(a, b string) bool {
 func validateProperty(prop *Property, p string, depth int, usedEnv, usedArg, usedSecretFile map[string]string, add func(...FieldError)) {
 	bad := func(p string, m *msg.Error) { add(fieldError(p, m)) }
 	if prop.Title.Empty() {
-		bad(p+"/title", msg.New(manifestPropertyTitleRequired, "property title is required"))
+		bad(p+"/title", msg.New(manifestPropertyTitleRequired))
 	}
 	if prop.Type != "object-list" && (prop.Items != nil || prop.Key != "" || prop.Columns != nil) {
-		bad(p, msg.New(manifestPropertyItemsNotObjectList, "items, key and columns are only valid for object-list properties"))
+		bad(p, msg.New(manifestPropertyItemsNotObjectList))
 	}
 	if prop.Type != "reference" && prop.List != "" {
-		bad(p+"/list", msg.New(manifestPropertyListNotReference, "list is only valid for reference properties"))
+		bad(p+"/list", msg.New(manifestPropertyListNotReference))
 	}
 	if prop.Type != "reference" && prop.Where != nil {
-		bad(p+"/where", msg.New(manifestPropertyWhereNotReference, "where is only valid for reference properties"))
+		bad(p+"/where", msg.New(manifestPropertyWhereNotReference))
 	}
 	if depth > 0 && prop.Binding != nil {
-		bad(p+"/binding", msg.New(manifestPropertyItemBinding, "object-list items take no binding: the list is bound whole"))
+		bad(p+"/binding", msg.New(manifestPropertyItemBinding))
 	}
 	switch prop.Type {
 	case "text":
 		if prop.Format != "" || prop.Pattern != "" || prop.ItemFormat != "" {
-			bad(p, msg.New(manifestPropertyTextFormat, "format and pattern are not valid for text properties"))
+			bad(p, msg.New(manifestPropertyTextFormat))
 		}
 		// An env file or argument cannot carry newlines: a text reaches the container only as JSON.
 		if depth == 0 && prop.Binding != nil && (prop.Binding.Type != "file" || prop.Binding.Format != "json") {
-			bad(p+"/binding", msg.New(manifestPropertyTextBinding, `text properties take only a "file" binding with format "json"`))
+			bad(p+"/binding", msg.New(manifestPropertyTextBinding))
 		}
 		validateLengths(prop, p, bad)
 	case "string":
 		if prop.Format != "" && !slices.Contains([]string{"hostname", "uri", "ipv4", "ipv6", "cidr", "date", "date-time"}, prop.Format) {
-			bad(p+"/format", msg.New(manifestPropertyFormatUnsupported, "unsupported string format"))
+			bad(p+"/format", msg.New(manifestPropertyFormatUnsupported))
 		}
 		if prop.Pattern != "" {
 			if _, err := regexp.Compile(prop.Pattern); err != nil {
-				bad(p+"/pattern", msg.New(manifestPropertyPatternInvalid, "invalid regular expression"))
+				bad(p+"/pattern", msg.New(manifestPropertyPatternInvalid))
 			}
 		}
 		validateLengths(prop, p, bad)
 	case "object-list":
 		if depth > 1 {
-			bad(p+"/type", msg.New(manifestPropertyObjectListDepth, "object-lists nest at most two levels"))
+			bad(p+"/type", msg.New(manifestPropertyObjectListDepth))
 			break
 		}
 		if prop.Default != nil {
-			bad(p+"/default", msg.New(manifestPropertyObjectListDefault, "object-list properties may not declare a default value; their items may"))
+			bad(p+"/default", msg.New(manifestPropertyObjectListDefault))
 		}
 		validateCardinality(prop, p, bad)
 		if len(prop.Items) == 0 {
-			bad(p+"/items", msg.New(manifestPropertyObjectListItemsEmpty, "object-list requires at least one item"))
+			bad(p+"/items", msg.New(manifestPropertyObjectListItemsEmpty))
 		}
 		names := map[string]bool{}
 		for i := range prop.Items {
 			item := &prop.Items[i]
 			ip := fmt.Sprintf("%s/items/%d", p, i)
 			if !propNamePattern.MatchString(item.Name) {
-				bad(ip+"/name", msg.New(manifestPropertyNameInvalid, "invalid property name"))
+				bad(ip+"/name", msg.New(manifestPropertyNameInvalid))
 			} else if names[item.Name] {
-				bad(ip+"/name", msg.New(manifestPropertyNameDuplicate, "duplicate property name"))
+				bad(ip+"/name", msg.New(manifestPropertyNameDuplicate))
 			}
 			names[item.Name] = true
 			validateProperty(item, ip, depth+1, usedEnv, usedArg, usedSecretFile, add)
 		}
 		validateConditions(prop.Items, p+"/items", bad)
 		if k := slices.IndexFunc(prop.Items, func(it Property) bool { return it.Name == prop.Key }); k < 0 || prop.Items[k].Type != "string" || !prop.Items[k].Required || prop.Items[k].VisibleWhen != nil || prop.Items[k].Default != nil {
-			bad(p+"/key", msg.New(manifestPropertyObjectListKeyInvalid, "key must name a required, unconditional string item without a default"))
+			bad(p+"/key", msg.New(manifestPropertyObjectListKeyInvalid))
 		}
 		seenCol := map[string]bool{}
 		for i, c := range prop.Columns {
 			if !names[c] || seenCol[c] {
-				bad(fmt.Sprintf("%s/columns/%d", p, i), msg.New(manifestPropertyObjectListColumnsInvalid, "columns must name distinct items"))
+				bad(fmt.Sprintf("%s/columns/%d", p, i), msg.New(manifestPropertyObjectListColumnsInvalid))
 			}
 			seenCol[c] = true
 		}
 	case "reference":
 		if prop.Default != nil {
-			bad(p+"/default", msg.New(manifestPropertyReferenceDefault, "reference properties may not declare a default value"))
+			bad(p+"/default", msg.New(manifestPropertyReferenceDefault))
 		}
 	case "string-list":
 		if prop.ItemFormat != "" && !slices.Contains([]string{"hostname", "ipv4", "ipv6", "cidr"}, prop.ItemFormat) {
-			bad(p+"/itemFormat", msg.New(manifestPropertyItemFormatUnsupported, "unsupported string-list itemFormat"))
+			bad(p+"/itemFormat", msg.New(manifestPropertyItemFormatUnsupported))
 		}
 		validateCardinality(prop, p, bad)
 	case "boolean":
 		if prop.Minimum != nil || prop.Maximum != nil {
-			bad(p, msg.New(manifestPropertyBooleanBounds, "minimum/maximum are not valid for boolean properties"))
+			bad(p, msg.New(manifestPropertyBooleanBounds))
 		}
 	case "integer":
 		if prop.Minimum != nil && prop.Maximum != nil && *prop.Minimum > *prop.Maximum {
-			bad(p+"/minimum", msg.New(manifestPropertyMinimumAboveMaximum, "minimum must be <= maximum"))
+			bad(p+"/minimum", msg.New(manifestPropertyMinimumAboveMaximum))
 		}
 	case "number":
-		bad(p+"/type", msg.New(manifestPropertyTypeNumber, `property type "number" is reserved while Andaru's canonical JSON profile is integer-only; use "integer" or a patterned "string"`))
+		bad(p+"/type", msg.New(manifestPropertyTypeNumber))
 	case "enum":
 		if len(prop.Options) == 0 {
-			bad(p+"/options", msg.New(manifestPropertyEnumOptionsEmpty, "enum requires at least one option"))
+			bad(p+"/options", msg.New(manifestPropertyEnumOptionsEmpty))
 		}
 		seenOpt := map[string]bool{}
 		for i, opt := range prop.Options {
 			op := fmt.Sprintf("%s/options/%d", p, i)
 			if opt.Value == "" || hasControlChar(opt.Value) {
-				bad(op+"/value", msg.New(manifestPropertyEnumValueInvalid, "enum option value must be non-empty and contain no control characters"))
+				bad(op+"/value", msg.New(manifestPropertyEnumValueInvalid))
 			} else if seenOpt[opt.Value] {
-				bad(op+"/value", msg.New(manifestPropertyEnumValueDuplicate, "duplicate enum option value"))
+				bad(op+"/value", msg.New(manifestPropertyEnumValueDuplicate))
 			}
 			seenOpt[opt.Value] = true
 			if opt.Title.Empty() {
-				bad(op+"/title", msg.New(manifestPropertyEnumTitleRequired, "enum option title is required"))
+				bad(op+"/title", msg.New(manifestPropertyEnumTitleRequired))
 			}
 		}
 		validateCardinality(prop, p, bad)
 	case "secret-reference":
 		if depth > 0 {
-			bad(p+"/type", msg.New(manifestPropertySecretInObjectList, "secret-reference is not supported inside an object-list"))
+			bad(p+"/type", msg.New(manifestPropertySecretInObjectList))
 		}
 		if prop.Default != nil {
-			bad(p+"/default", msg.New(manifestPropertySecretDefault, "secret-reference properties may not declare a default value"))
+			bad(p+"/default", msg.New(manifestPropertySecretDefault))
 		}
 	case "zone-reference":
 		if prop.Default != nil {
-			bad(p+"/default", msg.New(manifestPropertyZoneDefault, "zone-reference properties may not declare a default value"))
+			bad(p+"/default", msg.New(manifestPropertyZoneDefault))
 		}
 	case "certificate-reference":
 		if prop.Default != nil {
-			bad(p+"/default", msg.New(manifestPropertyCertificateDefault, "certificate-reference properties may not declare a default value"))
+			bad(p+"/default", msg.New(manifestPropertyCertificateDefault))
 		}
 		if depth == 0 && (prop.Binding == nil || prop.Binding.Type != "certificate") {
-			bad(p+"/binding", msg.New(manifestPropertyCertificateBindingRequired, `certificate-reference requires a "certificate" binding`))
+			bad(p+"/binding", msg.New(manifestPropertyCertificateBindingRequired))
 		}
 	case "alias-reference":
-		bad(p+"/type", msg.New(manifestPropertyTypeReserved, fmt.Sprintf("property type %q is reserved and not yet supported", prop.Type)).With(map[string]any{"type": prop.Type}))
+		bad(p+"/type", msg.New(manifestPropertyTypeReserved).With(map[string]any{"type": prop.Type}))
 	default:
-		bad(p+"/type", msg.New(manifestPropertyTypeUnsupported, fmt.Sprintf("unsupported property type %q", prop.Type)).With(map[string]any{"type": prop.Type}))
+		bad(p+"/type", msg.New(manifestPropertyTypeUnsupported).With(map[string]any{"type": prop.Type}))
 	}
 
 	if prop.Default != nil {
@@ -1883,13 +1883,13 @@ func validateProperty(prop *Property, p string, depth int, usedEnv, usedArg, use
 
 func validateLengths(prop *Property, p string, bad func(p string, m *msg.Error)) {
 	if prop.MinLength != nil && *prop.MinLength < 0 {
-		bad(p+"/minLength", msg.New(manifestPropertyMinLengthNegative, "minLength must be >= 0"))
+		bad(p+"/minLength", msg.New(manifestPropertyMinLengthNegative))
 	}
 	if prop.MaxLength != nil && *prop.MaxLength < 0 {
-		bad(p+"/maxLength", msg.New(manifestPropertyMaxLengthNegative, "maxLength must be >= 0"))
+		bad(p+"/maxLength", msg.New(manifestPropertyMaxLengthNegative))
 	}
 	if prop.MinLength != nil && prop.MaxLength != nil && *prop.MinLength > *prop.MaxLength {
-		bad(p+"/minLength", msg.New(manifestPropertyMinLengthAboveMax, "minLength must be <= maxLength"))
+		bad(p+"/minLength", msg.New(manifestPropertyMinLengthAboveMax))
 	}
 }
 
@@ -1903,7 +1903,7 @@ func validateConditions(props []Property, base string, bad func(p string, m *msg
 		}
 		p := fmt.Sprintf("%s/%d/visibleWhen", base, i)
 		if len(vw.All) == 0 {
-			bad(p, msg.New(manifestConditionEmpty, "visibleWhen needs at least one condition"))
+			bad(p, msg.New(manifestConditionEmpty))
 		}
 		for j, c := range vw.All {
 			cp := p
@@ -1912,9 +1912,9 @@ func validateConditions(props []Property, base string, bad func(p string, m *msg
 			}
 			k := slices.IndexFunc(props, func(s Property) bool { return s.Name == c.Property })
 			if k < 0 || props[k].Type != "enum" && props[k].Type != "boolean" {
-				bad(cp+"/property", msg.New(manifestConditionPropertyInvalid, "condition must name a sibling enum or boolean property"))
+				bad(cp+"/property", msg.New(manifestConditionPropertyInvalid))
 			} else if props[k].VisibleWhen != nil {
-				bad(cp+"/property", msg.New(manifestConditionPropertyConditional, "condition may not name a property that is itself conditional"))
+				bad(cp+"/property", msg.New(manifestConditionPropertyConditional))
 			} else {
 				validateConditionValues(&props[k], c.In, cp, bad)
 			}
@@ -1924,16 +1924,16 @@ func validateConditions(props []Property, base string, bad func(p string, m *msg
 
 func validateConditionValues(target *Property, in []string, p string, bad func(p string, m *msg.Error)) {
 	if len(in) == 0 {
-		bad(p+"/in", msg.New(manifestConditionValuesEmpty, "in needs at least one value"))
+		bad(p+"/in", msg.New(manifestConditionValuesEmpty))
 	}
 	seen := map[string]bool{}
 	for i, v := range in {
 		ok := target.Type == "boolean" && (v == "true" || v == "false") ||
 			target.Type == "enum" && slices.ContainsFunc(target.Options, func(o EnumOption) bool { return o.Value == v })
 		if !ok {
-			bad(fmt.Sprintf("%s/in/%d", p, i), msg.New(manifestConditionValueUnknown, fmt.Sprintf("%q is not a value of %s", v, target.Name)).With(map[string]any{"value": v, "property": target.Name}))
+			bad(fmt.Sprintf("%s/in/%d", p, i), msg.New(manifestConditionValueUnknown).With(map[string]any{"value": v, "property": target.Name}))
 		} else if seen[v] {
-			bad(fmt.Sprintf("%s/in/%d", p, i), msg.New(manifestConditionValueDuplicate, "duplicate value"))
+			bad(fmt.Sprintf("%s/in/%d", p, i), msg.New(manifestConditionValueDuplicate))
 		}
 		seen[v] = true
 	}
@@ -1954,14 +1954,14 @@ func validateReferences(props []Property, base string, top map[string]Property, 
 		name, ok := strings.CutPrefix(prop.List, "/")
 		list, exists := top[name]
 		if !ok || !exists || list.Type != "object-list" {
-			bad(p+"/list", msg.New(manifestReferenceListInvalid, "list must name a top-level object-list, as a JSON Pointer like /backends"))
+			bad(p+"/list", msg.New(manifestReferenceListInvalid))
 			continue
 		}
 		if prop.Where == nil {
 			continue
 		}
 		if k := slices.IndexFunc(list.Items, func(it Property) bool { return it.Name == prop.Where.Property }); k < 0 || list.Items[k].Type != "enum" {
-			bad(p+"/where/property", msg.New(manifestReferenceWhereInvalid, "where must name an enum item of the referenced list"))
+			bad(p+"/where/property", msg.New(manifestReferenceWhereInvalid))
 		} else {
 			validateConditionValues(&list.Items[k], prop.Where.In, p+"/where", bad)
 		}
@@ -1970,20 +1970,20 @@ func validateReferences(props []Property, base string, top map[string]Property, 
 
 func validateCardinality(prop *Property, p string, bad func(p string, m *msg.Error)) {
 	if prop.MinItems != nil && *prop.MinItems < 0 {
-		bad(p+"/minItems", msg.New(manifestPropertyMinItemsNegative, "minItems must be >= 0"))
+		bad(p+"/minItems", msg.New(manifestPropertyMinItemsNegative))
 	}
 	if prop.MaxItems != nil && *prop.MaxItems < 1 {
-		bad(p+"/maxItems", msg.New(manifestPropertyMaxItemsBelowOne, "maxItems must be >= 1"))
+		bad(p+"/maxItems", msg.New(manifestPropertyMaxItemsBelowOne))
 	}
 	if prop.MinItems != nil && prop.MaxItems != nil && *prop.MinItems > *prop.MaxItems {
-		bad(p+"/minItems", msg.New(manifestPropertyMinItemsAboveMax, "minItems must be <= maxItems"))
+		bad(p+"/minItems", msg.New(manifestPropertyMinItemsAboveMax))
 	}
 }
 
 func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile map[string]string, bad func(p string, m *msg.Error)) {
 	b := prop.Binding
 	if prop.Type == "object-list" && b.Type != "file" {
-		bad(p+"/type", msg.New(manifestBindingObjectListNotFile, `object-list properties take only a "file" binding with format "json"`))
+		bad(p+"/type", msg.New(manifestBindingObjectListNotFile))
 		return
 	}
 	if prop.Type == "text" && (b.Type != "file" || b.Format != "json") {
@@ -1993,7 +1993,7 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 	switch b.Type {
 	case "environment":
 		if prop.Type == "secret-reference" {
-			bad(p+"/type", msg.New(manifestBindingSecretEnvironment, `secret-reference must use "file" binding, not plaintext "environment"`))
+			bad(p+"/type", msg.New(manifestBindingSecretEnvironment))
 			return
 		}
 		target := b.Name
@@ -2002,126 +2002,126 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 		}
 		reserveEnv(target, p+"/name", usedEnv, bad)
 		if b.Style != "" || b.Format != "" || b.Env != "" || b.Prefix != "" {
-			bad(p, msg.New(manifestBindingEnvironmentFields, "environment binding does not support style, format, env, or prefix"))
+			bad(p, msg.New(manifestBindingEnvironmentFields))
 		}
 		if isMulti {
 			if b.Encoding == nil || b.Encoding.Mode != "join" || b.Encoding.Separator == "" {
-				bad(p+"/encoding", msg.New(manifestBindingEnvironmentEncodingRequired, `multi-value environment binding requires encoding { "mode": "join", "separator": "..." }`))
+				bad(p+"/encoding", msg.New(manifestBindingEnvironmentEncodingRequired))
 			} else if strings.ContainsRune(b.Encoding.Separator, 0) || strings.ContainsAny(b.Encoding.Separator, "\r\n") {
-				bad(p+"/encoding/separator", msg.New(manifestBindingSeparatorNewline, "join separator must not contain NUL bytes or newlines"))
+				bad(p+"/encoding/separator", msg.New(manifestBindingSeparatorNewline))
 			} else {
 				checkEnumJoinSeparator(prop, p, b.Encoding.Separator, bad)
 			}
 		} else if b.Encoding != nil {
-			bad(p+"/encoding", msg.New(manifestBindingEncodingSingleValue, "encoding is only valid for multi-value properties"))
+			bad(p+"/encoding", msg.New(manifestBindingEncodingSingleValue))
 		}
 	case "argument":
 		if prop.Type == "secret-reference" {
-			bad(p+"/type", msg.New(manifestBindingSecretArgument, `secret-reference must use "file" binding, not CLI "argument"`))
+			bad(p+"/type", msg.New(manifestBindingSecretArgument))
 			return
 		}
 		if !argNamePattern.MatchString(b.Name) {
-			bad(p+"/name", msg.New(manifestBindingArgumentNameInvalid, "invalid CLI argument name"))
+			bad(p+"/name", msg.New(manifestBindingArgumentNameInvalid))
 		} else if prev, dup := usedArg[b.Name]; dup {
-			bad(p+"/name", msg.New(manifestBindingArgumentDuplicate, fmt.Sprintf("CLI argument %q already bound at %s", b.Name, prev)).With(map[string]any{"name": b.Name, "other": prev}))
+			bad(p+"/name", msg.New(manifestBindingArgumentDuplicate).With(map[string]any{"name": b.Name, "other": prev}))
 		} else {
 			usedArg[b.Name] = p
 		}
 		if b.Format != "" || b.Env != "" || b.Prefix != "" {
-			bad(p, msg.New(manifestBindingArgumentFields, "argument binding does not support format, env, or prefix"))
+			bad(p, msg.New(manifestBindingArgumentFields))
 		}
 		if b.Style != "" {
 			if b.Style != "flag" || prop.Type != "boolean" {
-				bad(p+"/style", msg.New(manifestBindingFlagNotBoolean, `style "flag" is only valid on boolean argument bindings`))
+				bad(p+"/style", msg.New(manifestBindingFlagNotBoolean))
 			}
 		}
 		if isMulti {
 			if b.Encoding == nil || (b.Encoding.Mode != "join" && b.Encoding.Mode != "repeat") {
-				bad(p+"/encoding", msg.New(manifestBindingArgumentEncodingRequired, `multi-value argument binding requires encoding mode "join" or "repeat"`))
+				bad(p+"/encoding", msg.New(manifestBindingArgumentEncodingRequired))
 			} else if b.Encoding.Mode == "join" {
 				if b.Encoding.Separator == "" {
-					bad(p+"/encoding/separator", msg.New(manifestBindingSeparatorEmpty, "join encoding requires a non-empty separator"))
+					bad(p+"/encoding/separator", msg.New(manifestBindingSeparatorEmpty))
 				} else if hasControlChar(b.Encoding.Separator) {
-					bad(p+"/encoding/separator", msg.New(manifestBindingSeparatorControl, "join separator must not contain control characters"))
+					bad(p+"/encoding/separator", msg.New(manifestBindingSeparatorControl))
 				} else {
 					checkEnumJoinSeparator(prop, p, b.Encoding.Separator, bad)
 				}
 			} else if b.Encoding.Separator != "" {
-				bad(p+"/encoding/separator", msg.New(manifestBindingSeparatorNotJoin, `separator is only valid for "join" encoding`))
+				bad(p+"/encoding/separator", msg.New(manifestBindingSeparatorNotJoin))
 			}
 		} else if b.Encoding != nil {
-			bad(p+"/encoding", msg.New(manifestBindingEncodingSingleValue, "encoding is only valid for multi-value properties"))
+			bad(p+"/encoding", msg.New(manifestBindingEncodingSingleValue))
 		}
 	case "file":
 		if prop.Type == "object-list" || prop.Type == "text" {
 			if b.Style != "" || b.Encoding != nil || b.Env != "" || b.Prefix != "" || b.CertEnv != "" || b.KeyEnv != "" || b.BundleEnv != "" {
-				bad(p, msg.New(manifestBindingJSONFileFields, "a JSON file binding takes only name and format"))
+				bad(p, msg.New(manifestBindingJSONFileFields))
 			}
 			if b.Format != "json" {
-				bad(p+"/format", msg.New(manifestBindingJSONFileFormat, `an object-list or text file binding needs format "json"`))
+				bad(p+"/format", msg.New(manifestBindingJSONFileFormat))
 			}
 			if !propNamePattern.MatchString(b.Name) {
-				bad(p+"/name", msg.New(manifestBindingFileNameInvalid, "file binding name must match [a-zA-Z][a-zA-Z0-9_]{0,63}"))
+				bad(p+"/name", msg.New(manifestBindingFileNameInvalid))
 			} else if b.Name == "ports" {
-				bad(p+"/name", msg.New(manifestBindingFileNameReserved, "the file name ports is reserved for the add-on's ports"))
+				bad(p+"/name", msg.New(manifestBindingFileNameReserved))
 			} else if prev, dup := usedSecretFile[b.Name]; dup {
-				bad(p+"/name", msg.New(manifestBindingFileDuplicate, fmt.Sprintf("file %q already bound at %s", b.Name, prev)).With(map[string]any{"name": b.Name, "other": prev}))
+				bad(p+"/name", msg.New(manifestBindingFileDuplicate).With(map[string]any{"name": b.Name, "other": prev}))
 			} else {
 				usedSecretFile[b.Name] = p
 			}
 			return
 		}
 		if prop.Type != "secret-reference" {
-			bad(p+"/type", msg.New(manifestBindingFileType, `file binding is only supported for secret-reference, object-list and text properties`))
+			bad(p+"/type", msg.New(manifestBindingFileType))
 			return
 		}
 		if b.Style != "" || b.Encoding != nil {
-			bad(p, msg.New(manifestBindingFileFields, "file binding does not support style or encoding"))
+			bad(p, msg.New(manifestBindingFileFields))
 		}
 		if !propNamePattern.MatchString(b.Name) {
-			bad(p+"/name", msg.New(manifestBindingSecretFileNameInvalid, "secret file binding name must match [a-zA-Z][a-zA-Z0-9_]{0,63}"))
+			bad(p+"/name", msg.New(manifestBindingSecretFileNameInvalid))
 		} else if prev, dup := usedSecretFile[b.Name]; dup {
-			bad(p+"/name", msg.New(manifestBindingSecretFileDuplicate, fmt.Sprintf("secret file %q already bound at %s", b.Name, prev)).With(map[string]any{"name": b.Name, "other": prev}))
+			bad(p+"/name", msg.New(manifestBindingSecretFileDuplicate).With(map[string]any{"name": b.Name, "other": prev}))
 		} else if envKey := "ANDARU_SECRET_" + strings.ToUpper(b.Name) + "_FILE"; usedEnv[envKey] != "" {
-			bad(p+"/name", msg.New(manifestBindingSecretFileCollides, fmt.Sprintf("secret file %q collides with %s on generated variable %s", b.Name, usedEnv[envKey], envKey)).With(map[string]any{"name": b.Name, "other": usedEnv[envKey], "variable": envKey}))
+			bad(p+"/name", msg.New(manifestBindingSecretFileCollides).With(map[string]any{"name": b.Name, "other": usedEnv[envKey], "variable": envKey}))
 		} else {
 			usedSecretFile[b.Name] = p
 			usedEnv["ANDARU_SECRET_"+strings.ToUpper(b.Name)+"_FILE"] = p
 		}
 		if b.Format != "" && b.Format != "raw" && b.Format != "htpasswd" {
-			bad(p+"/format", msg.New(manifestBindingFileFormatInvalid, `file binding format must be "raw" or "htpasswd"`))
+			bad(p+"/format", msg.New(manifestBindingFileFormatInvalid))
 		}
 		if b.Env != "" {
 			reserveEnv(b.Env, p+"/env", usedEnv, bad)
 			if strings.ContainsRune(b.Prefix, 0) || strings.ContainsAny(b.Prefix, "\r\n") {
-				bad(p+"/prefix", msg.New(manifestBindingPrefixInvalid, "prefix must not contain NUL bytes or newlines"))
+				bad(p+"/prefix", msg.New(manifestBindingPrefixInvalid))
 			}
 		} else if b.Prefix != "" {
-			bad(p+"/prefix", msg.New(manifestBindingPrefixWithoutEnv, "prefix requires env to be set"))
+			bad(p+"/prefix", msg.New(manifestBindingPrefixWithoutEnv))
 		}
 	case "certificate":
 		if prop.Type != "certificate-reference" {
-			bad(p+"/type", msg.New(manifestBindingCertificateType, `certificate binding is only supported for certificate-reference properties`))
+			bad(p+"/type", msg.New(manifestBindingCertificateType))
 			return
 		}
 		if b.Style != "" || b.Encoding != nil || b.Env != "" || b.Prefix != "" {
-			bad(p, msg.New(manifestBindingCertificateFields, "certificate binding does not support style, encoding, env, or prefix"))
+			bad(p, msg.New(manifestBindingCertificateFields))
 		}
 		upper := strings.ToUpper(b.Name)
 		generated := map[string]string{"split": "CERT KEY", "bundle": "BUNDLE"}[b.Format]
 		if generated == "" {
-			bad(p+"/format", msg.New(manifestBindingCertificateFormatInvalid, `certificate binding format must be "bundle" or "split"`))
+			bad(p+"/format", msg.New(manifestBindingCertificateFormatInvalid))
 		}
 		if !propNamePattern.MatchString(b.Name) {
-			bad(p+"/name", msg.New(manifestBindingCertificateNameInvalid, "certificate binding name must match [a-zA-Z][a-zA-Z0-9_]{0,63}"))
+			bad(p+"/name", msg.New(manifestBindingCertificateNameInvalid))
 		} else if prev, dup := usedSecretFile["cert:"+upper]; dup {
-			bad(p+"/name", msg.New(manifestBindingCertificateDuplicate, fmt.Sprintf("certificate %q already bound at %s", b.Name, prev)).With(map[string]any{"name": b.Name, "other": prev}))
+			bad(p+"/name", msg.New(manifestBindingCertificateDuplicate).With(map[string]any{"name": b.Name, "other": prev}))
 		} else {
 			usedSecretFile["cert:"+upper] = p
 			for _, suffix := range strings.Fields(generated) {
 				envKey := "ANDARU_CERT_" + upper + "_" + suffix
 				if prev := usedEnv[envKey]; prev != "" {
-					bad(p+"/name", msg.New(manifestBindingCertificateCollides, fmt.Sprintf("certificate %q collides with %s on generated variable %s", b.Name, prev, envKey)).With(map[string]any{"name": b.Name, "other": prev, "variable": envKey}))
+					bad(p+"/name", msg.New(manifestBindingCertificateCollides).With(map[string]any{"name": b.Name, "other": prev, "variable": envKey}))
 				}
 				usedEnv[envKey] = p
 			}
@@ -2131,13 +2131,13 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 				continue
 			}
 			if b.Format != extra.format {
-				bad(p+"/"+extra.name, msg.New(manifestBindingCertificateEnvFormat, fmt.Sprintf("%s is only valid for %q certificate bindings", extra.name, extra.format)).With(map[string]any{"field": extra.name, "format": extra.format}))
+				bad(p+"/"+extra.name, msg.New(manifestBindingCertificateEnvFormat).With(map[string]any{"field": extra.name, "format": extra.format}))
 				continue
 			}
 			reserveEnv(extra.value, p+"/"+extra.name, usedEnv, bad)
 		}
 	default:
-		bad(p+"/type", msg.New(manifestBindingTypeInvalid, `binding type must be "environment", "argument", "file", or "certificate"`))
+		bad(p+"/type", msg.New(manifestBindingTypeInvalid))
 	}
 }
 
@@ -2147,7 +2147,7 @@ func checkEnumJoinSeparator(prop *Property, p, sep string, bad func(p string, m 
 	}
 	for _, opt := range prop.Options {
 		if strings.Contains(opt.Value, sep) {
-			bad(p+"/encoding/separator", msg.New(manifestBindingSeparatorInOption, fmt.Sprintf("enum option %q contains join separator %q", opt.Value, sep)).With(map[string]any{"option": opt.Value, "separator": sep}))
+			bad(p+"/encoding/separator", msg.New(manifestBindingSeparatorInOption).With(map[string]any{"option": opt.Value, "separator": sep}))
 			return
 		}
 	}
@@ -2159,37 +2159,37 @@ func validateFormat(format, val string) *msg.Error {
 		return nil
 	case "hostname":
 		if !ValidHostname(val) {
-			return msg.New(settingsHostnameInvalid, "invalid hostname")
+			return msg.New(settingsHostnameInvalid)
 		}
 	case "uri":
 		u, err := url.Parse(val)
 		if err != nil || u.Scheme == "" || u.Host == "" {
-			return msg.New(settingsUriInvalid, "invalid URI")
+			return msg.New(settingsUriInvalid)
 		}
 		if u.User != nil {
-			return msg.New(settingsUriUserinfo, "URI userinfo is not allowed; use a secret-reference property")
+			return msg.New(settingsUriUserinfo)
 		}
 	case "ipv4":
 		a, err := netip.ParseAddr(val)
 		if err != nil || !a.Is4() {
-			return msg.New(settingsIpv4Invalid, "invalid IPv4 address")
+			return msg.New(settingsIpv4Invalid)
 		}
 	case "ipv6":
 		a, err := netip.ParseAddr(val)
 		if err != nil || !a.Is6() || a.Zone() != "" || a.Is4In6() {
-			return msg.New(settingsIpv6Invalid, "invalid IPv6 address")
+			return msg.New(settingsIpv6Invalid)
 		}
 	case "cidr":
 		if _, err := netip.ParsePrefix(val); err != nil {
-			return msg.New(settingsCidrInvalid, "invalid CIDR prefix")
+			return msg.New(settingsCidrInvalid)
 		}
 	case "date":
 		if _, err := time.Parse("2006-01-02", val); err != nil {
-			return msg.New(settingsDateInvalid, "invalid ISO 8601 date (YYYY-MM-DD)")
+			return msg.New(settingsDateInvalid)
 		}
 	case "date-time":
 		if _, err := time.Parse(time.RFC3339, val); err != nil {
-			return msg.New(settingsDateTimeInvalid, "invalid ISO 8601 date-time (RFC 3339)")
+			return msg.New(settingsDateTimeInvalid)
 		}
 	}
 	return nil
@@ -2205,14 +2205,14 @@ func validateScripts(m *Manifest, bad func(p string, m *msg.Error)) {
 		p := fmt.Sprintf("/sockets/%d", i)
 		switch {
 		case !socketNamePattern.MatchString(name):
-			bad(p, msg.New(manifestSocketNameInvalid, "invalid socket name"))
+			bad(p, msg.New(manifestSocketNameInvalid))
 		case seen[name]:
-			bad(p, msg.New(manifestSocketNameDuplicate, "duplicate socket name"))
+			bad(p, msg.New(manifestSocketNameDuplicate))
 		}
 		seen[name] = true
 	}
 	if len(m.Sockets) > 0 && m.SystemAccess != nil {
-		bad("/sockets", msg.New(manifestSocketsNeedRootless, "only a rootless add-on has sockets"))
+		bad("/sockets", msg.New(manifestSocketsNeedRootless))
 	}
 	reloads := m.Runtime.SettingsActivation == "reload"
 	sc := cmp.Or(m.Scripts, &Scripts{})
@@ -2220,32 +2220,32 @@ func validateScripts(m *Manifest, bad func(p string, m *msg.Error)) {
 		name, ok := strings.CutPrefix(path, "scripts/")
 		switch {
 		case !ok || !ScriptFileName.MatchString(name):
-			bad(p, msg.New(manifestScriptPathInvalid, "a script is scripts/<name>.star"))
+			bad(p, msg.New(manifestScriptPathInvalid))
 		case strings.HasSuffix(name, "_test.star"):
-			bad(p, msg.New(manifestScriptIsTest, "a test file is no entry point"))
+			bad(p, msg.New(manifestScriptIsTest))
 		}
 	}
 	if m.Scripts != nil && sc.Render == "" && len(sc.Events) == 0 && sc.Reload == "" {
-		bad("/scripts", msg.New(manifestScriptsEmpty, "a scripts section names at least one script"))
+		bad("/scripts", msg.New(manifestScriptsEmpty))
 	}
 	if sc.Render != "" {
 		entry("/scripts/render", sc.Render)
 	}
 	switch {
 	case sc.Reload != "" && !reloads:
-		bad("/scripts/reload", msg.New(manifestScriptReloadNotReloading, `only an add-on whose settingsActivation is "reload" has a reload handler`))
+		bad("/scripts/reload", msg.New(manifestScriptReloadNotReloading))
 	case sc.Reload != "":
 		entry("/scripts/reload", sc.Reload)
 	case reloads:
-		bad("/scripts/reload", msg.New(manifestScriptReloadRequired, `an add-on whose settingsActivation is "reload" needs a reload handler`))
+		bad("/scripts/reload", msg.New(manifestScriptReloadRequired))
 	}
 	if len(sc.Events) > 0 && m.SystemAccess != nil {
-		bad("/scripts/events", msg.New(manifestScriptEventsNeedRootless, "only a rootless add-on handles events"))
+		bad("/scripts/events", msg.New(manifestScriptEventsNeedRootless))
 	}
 	for _, topic := range slices.Sorted(maps.Keys(sc.Events)) {
 		p := "/scripts/events/" + escapePointer(topic)
 		if m.Bus == nil || !slices.ContainsFunc(m.Bus.Subscribe, func(t BusTopicSpec) bool { return t.Topic == topic }) {
-			bad(p, msg.New(manifestScriptEventNotSubscribed, "the topic is not in bus.subscribe"))
+			bad(p, msg.New(manifestScriptEventNotSubscribed))
 		}
 		entry(p, sc.Events[topic])
 	}
