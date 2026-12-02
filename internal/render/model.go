@@ -173,7 +173,8 @@ type declaration struct {
 		IPsec     []ipsecConnection    `json:"ipsec"`
 		OpenVPN   []openvpnInstance    `json:"openvpn"`
 	} `json:"vpn"`
-	UPnP *upnpService `json:"upnp"`
+	UPnP    *upnpService    `json:"upnp"`
+	Metrics *metricsService `json:"metrics"`
 }
 
 // acmeOrder is what the packet filter needs of an ACME order: whether it answers HTTP-01, and on which segments.

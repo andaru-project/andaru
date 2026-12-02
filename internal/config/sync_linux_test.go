@@ -45,7 +45,8 @@ const (
 			{"id": "ips_2", "name": "roam"}],
 		"openvpn": [{"id": "ovp_1", "name": "office"}]},
 	"upnp": {"enabled": true, "externalSegment": "seg_00000000-0000-4000-8000-000000000001", "listenSegments": ["` + syncLAN + `"], "upnp": true, "natpmp": false, "externalAddress": "198.51.100.2"},
-	"ddns": [{"id": "ddn_1", "name": "home", "secrets": {"token": {"secret": "DDNS_TOKEN"}}}]
+	"ddns": [{"id": "ddn_1", "name": "home", "secrets": {"token": {"secret": "DDNS_TOKEN"}}}],
+	"metrics": {"enabled": true, "segments": ["` + syncLAN + `"], "auth": {"method": "bearer", "token": {"secret": "METRICS_TOKEN"}}}
 }`
 	syncSecretsDoc = `{"schemaVersion": 1, "secrets": {
 	"core": {
@@ -57,6 +58,7 @@ const (
 		"WG_KEY": {"kind": "wireguard", "value": "wg"},
 		"IPSEC_PSK": {"kind": "ipsec", "value": "psk"},
 		"DDNS_TOKEN": {"kind": "ddns", "value": "ddns"},
+		"METRICS_TOKEN": {"kind": "metrics", "value": "metrics"},
 		"UNUSED": {"kind": "password", "value": "unused"}
 	},
 	"addon:add_demo": {"API_KEY": {"kind": "addon", "value": "key"}}
@@ -126,7 +128,7 @@ func TestSyncSplitPlacesEachField(t *testing.T) {
 			t.Errorf("%s is not the node's", s)
 		}
 	}
-	for _, s := range []string{`"zones"`, `"roles"`, `"rules"`, `"nat"`, `"dhcp"`, `"dns"`, `"notifications"`, `"pki"`, `"acme"`, `"wireguard"`, `"openvpn"`, `"ddns"`, `"externalSegment"`, `"interfaces"`, `"web"`, `"zone"`, `"roam"`} {
+	for _, s := range []string{`"zones"`, `"roles"`, `"rules"`, `"nat"`, `"dhcp"`, `"dns"`, `"notifications"`, `"pki"`, `"acme"`, `"wireguard"`, `"openvpn"`, `"ddns"`, `"metrics"`, `"externalSegment"`, `"interfaces"`, `"web"`, `"zone"`, `"roam"`} {
 		if !strings.Contains(shared, s) || strings.Contains(own, s) {
 			t.Errorf("%s is not shared", s)
 		}
@@ -135,7 +137,7 @@ func TestSyncSplitPlacesEachField(t *testing.T) {
 	if got := secretNames(t, tree, "nodes/fw1/secrets.json"); !slices.Equal(got, []string{"addon:add_demo/API_KEY", "core/UNUSED", "core/WAN_PASSWORD"}) {
 		t.Errorf("node secrets %v", got)
 	}
-	if got := secretNames(t, tree, "shared/secrets.json"); len(got) != 7 || slices.Contains(got, "core/UNUSED") {
+	if got := secretNames(t, tree, "shared/secrets.json"); len(got) != 8 || slices.Contains(got, "core/UNUSED") {
 		t.Errorf("shared secrets %v", got)
 	}
 	// An add-on whose settings all moved to the node has none in the shared folder.

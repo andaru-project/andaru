@@ -205,7 +205,7 @@ func viewObject(v any, version Version, secrets secretDocument) (ObjectView, err
 			return ObjectView{}, e
 		}
 		v = view
-	case *acmeAccount, *acmeOrder, *wireguardInterface, *ipsecConnection, *openvpnInstance, *ddnsEntry:
+	case *acmeAccount, *acmeOrder, *wireguardInterface, *ipsecConnection, *openvpnInstance, *ddnsEntry, *metricsService:
 		if v, e = acmeView(x, secrets); e != nil {
 			return ObjectView{}, e
 		}
@@ -368,6 +368,13 @@ func publicSnapshot(s savedState) (SnapshotView, error) {
 		if d["ddns"], e = json.Marshal(ddnsEntries); e != nil {
 			return SnapshotView{}, e
 		}
+	}
+	if s.Config.Metrics != nil {
+		v, e := viewObject(s.Config.Metrics, s.Versions[listKey("metrics")].Version, s.Secrets)
+		if e != nil {
+			return SnapshotView{}, e
+		}
+		d["metrics"] = v.Value
 	}
 	roles := append(authz.BuiltIns(), s.Config.Roles...)
 	if d["roles"], e = json.Marshal(roles); e != nil {

@@ -25,6 +25,7 @@ const (
 	addonPortsPlacesMissing      msg.Key = "config.addonPorts.placesMissing"
 	addonPortsPortRange          msg.Key = "config.addonPorts.portRange"
 	addonPortsPortTakenByACME    msg.Key = "config.addonPorts.portTakenByACME"
+	addonPortsPortTakenByMetrics msg.Key = "config.addonPorts.portTakenByMetrics"
 	addonPortsPortTakenByService msg.Key = "config.addonPorts.portTakenByService"
 	addonPortsPortTakenByWeb     msg.Key = "config.addonPorts.portTakenByWeb"
 	addonPortsProtocolInvalid    msg.Key = "config.addonPorts.protocolInvalid"
@@ -202,10 +203,32 @@ func hostListeners(d *declaration) []hostListener {
 			out = append(out, every("udp", 5351, "NAT-PMP"))
 		}
 	}
+	if d.Metrics != nil && d.Metrics.Enabled {
+		out = append(out, every("tcp", d.Metrics.Port, metricsListener))
+		if d.Metrics.NodeExporter {
+			// On loopback, which a socket bound to an interface's wildcard address still collides with.
+			out = append(out, hostListener{"tcp", MetricsNodeExporterPort, nodeExporterListener, []netip.Addr{netip.AddrFrom4([4]byte{127, 0, 0, 1})}})
+		}
+	}
 	if slices.ContainsFunc(d.ACME.Orders, func(o acmeOrder) bool { return o.Challenge.HTTP01 != nil }) {
 		out = append(out, every("tcp", 8480, acmeListener))
 	}
 	return out
+}
+
+// portTaken says which of the firewall's own services takes l's port.
+func portTaken(l hostListener, protocol string) *msg.Error {
+	params := map[string]any{"port": l.port, "protocol": protocol}
+	switch l.what {
+	case webListener:
+		return msg.New(addonPortsPortTakenByWeb).With(params)
+	case acmeListener:
+		return msg.New(addonPortsPortTakenByACME).With(params)
+	case metricsListener:
+		return msg.New(addonPortsPortTakenByMetrics).With(params)
+	}
+	params["service"] = l.what
+	return msg.New(addonPortsPortTakenByService).With(params)
 }
 
 // hostConflict is the firewall's own service a port collides with, and whether there is one. A socket bound to an
@@ -257,14 +280,7 @@ func validateAddonPortConflicts(d *declaration, bad func(string, *msg.Error)) {
 		for j, port := range a.Ports {
 			path := fmt.Sprintf("/addons/%d/ports/%d/port", i, j)
 			if l, ok := hostConflict(listeners, port, places); ok {
-				switch l.what {
-				case webListener:
-					bad(path, msg.New(addonPortsPortTakenByWeb).With(map[string]any{"port": l.port, "protocol": port.Protocol}))
-				case acmeListener:
-					bad(path, msg.New(addonPortsPortTakenByACME).With(map[string]any{"port": l.port, "protocol": port.Protocol}))
-				default:
-					bad(path, msg.New(addonPortsPortTakenByService).With(map[string]any{"port": l.port, "protocol": port.Protocol, "service": l.what}))
-				}
+				bad(path, portTaken(l, port.Protocol))
 				continue
 			}
 			if port.Protocol != "udp" {

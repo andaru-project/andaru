@@ -1379,6 +1379,9 @@
           "$ref": "#/$defs/upnpService"
         },
         {
+          "$ref": "#/$defs/metricsWrite"
+        },
+        {
           "$ref": "#/$defs/portForwardWrite"
         },
         {
@@ -1602,6 +1605,9 @@
         },
         "upnp": {
           "$ref": "#/$defs/upnpService"
+        },
+        "metrics": {
+          "$ref": "#/$defs/metricsStored"
         },
         "dhcp6": {
           "type": "array",
@@ -1849,6 +1855,9 @@
         },
         "upnp": {
           "$ref": "#/$defs/upnpService"
+        },
+        "metrics": {
+          "$ref": "#/$defs/metricsView"
         },
         "dhcp6": {
           "type": "array",
@@ -2528,6 +2537,31 @@
                 "type": "object",
                 "properties": {
                   "op": {
+                    "const": "replace"
+                  },
+                  "collection": {
+                    "enum": [
+                      "metrics"
+                    ]
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/metricsWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
                     "const": "delete"
                   },
                   "collection": {
@@ -2535,7 +2569,8 @@
                       "management",
                       "nat.outbound",
                       "dns",
-                      "upnp"
+                      "upnp",
+                      "metrics"
                     ]
                   },
                   "expectedVersion": {
@@ -3897,6 +3932,9 @@
           "$ref": "#/$defs/upnpService"
         },
         {
+          "$ref": "#/$defs/metricsView"
+        },
+        {
           "$ref": "#/$defs/portForwardStored"
         },
         {
@@ -4557,6 +4595,265 @@
       "allOf": [
         {
           "$ref": "#/$defs/dhcpFields"
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "metricsAuthFields": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "enum": [
+            "basic",
+            "bearer",
+            "none"
+          ]
+        },
+        "username": {
+          "type": "string",
+          "pattern": "^[!-9;-~]{1,64}$"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "basic"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "username",
+              "password"
+            ],
+            "properties": {
+              "token": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "bearer"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "token"
+            ],
+            "properties": {
+              "username": false,
+              "password": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "none"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "username": false,
+              "password": false,
+              "token": false
+            }
+          }
+        }
+      ]
+    },
+    "metricsAuthStored": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/metricsAuthFields"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "password": {
+              "$ref": "#/$defs/secretRef"
+            },
+            "token": {
+              "$ref": "#/$defs/secretRef"
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "metricsAuthWrite": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/metricsAuthFields"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "password": {
+              "oneOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/secretWrite"
+                    },
+                    {
+                      "properties": {
+                        "set": {
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "object",
+                  "maxProperties": 0
+                }
+              ]
+            },
+            "token": {
+              "oneOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/secretWrite"
+                    },
+                    {
+                      "properties": {
+                        "set": {
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "object",
+                  "maxProperties": 0
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "metricsAuthView": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/metricsAuthFields"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "password": {
+              "$ref": "#/$defs/secretView"
+            },
+            "token": {
+              "$ref": "#/$defs/secretView"
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "metricsFields": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "nodeExporter": {
+          "type": "boolean"
+        },
+        "segments": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/segmentRef"
+          }
+        },
+        "virtualAddresses": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/virtualAddressRef"
+          }
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "certificate": {
+          "$ref": "#/$defs/certificateID"
+        },
+        "auth": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "enabled",
+        "nodeExporter",
+        "segments",
+        "port",
+        "auth"
+      ]
+    },
+    "metricsStored": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/metricsFields"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "auth": {
+              "$ref": "#/$defs/metricsAuthStored"
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "metricsWrite": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/metricsFields"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "auth": {
+              "$ref": "#/$defs/metricsAuthWrite"
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "metricsView": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/metricsFields"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "auth": {
+              "$ref": "#/$defs/metricsAuthView"
+            }
+          }
         }
       ],
       "unevaluatedProperties": false

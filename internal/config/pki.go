@@ -385,6 +385,9 @@ func (s *Store) CertificateBindings(ctx context.Context, live Version) (consumer
 			if m := state.Config.Management; m != nil && m.Certificate != "" {
 				consumers = append(consumers, CertificateConsumer{Kind: "management", CertificateID: m.Certificate})
 			}
+			if m := state.Config.Metrics; m != nil && m.Enabled && m.Certificate != "" {
+				consumers = append(consumers, CertificateConsumer{Kind: "metrics", CertificateID: m.Certificate})
+			}
 			for i := range state.Config.Addons {
 				a := &state.Config.Addons[i]
 				if !a.Enabled {

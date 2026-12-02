@@ -267,3 +267,48 @@ func TestCertSyncStagesOpenVPNCertificates(t *testing.T) {
 		t.Fatalf("staged %+v", got.OpenVPN)
 	}
 }
+
+// The metrics listener's certificate and key are staged only while the live generation serves it over HTTPS.
+func TestCertSyncStagesMetricsCertificate(t *testing.T) {
+	stateDir, runtimeDir := t.TempDir(), t.TempDir()
+	dir := generation.Dir(stateDir)
+	const crt = "crt_00000001-0000-4000-8000-000000000001"
+	const leafPEM = "-----BEGIN CERTIFICATE-----\nTEVBRg==\n-----END CERTIFICATE-----\n"
+	live := func(paths ...string) {
+		var entries []generation.FileEntry
+		files := map[string][]byte{}
+		for _, path := range paths {
+			files[path] = []byte("OLD\n")
+			entries = append(entries, generation.FileEntry{Path: path, Mode: "0644"})
+		}
+		id, err := generation.Create(dir, generation.Manifest{SavedVersion: "5", Files: entries}, files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(map[string]any{"confirmed": id, "lastKnownGood": nil, "pending": nil, "live": id})
+		if err := os.WriteFile(filepath.Join(dir, "pointers.json"), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bindings := func(context.Context, config.Version) ([]config.CertificateConsumer, map[string]config.CertificateMaterial, error) {
+		return []config.CertificateConsumer{{Kind: "metrics", CertificateID: crt}},
+			map[string]config.CertificateMaterial{crt: {CertPEM: leafPEM, Key: "KEY"}}, nil
+	}
+	var got generation.CertSync
+	c := newCertSync(stateDir, runtimeDir, staticCatalog(addon.EmptyCatalog()), bindings, func(_ context.Context, file string) error {
+		b, _ := os.ReadFile(file)
+		got = generation.CertSync{}
+		return json.Unmarshal(b, &got)
+	})
+	live()
+	if err := c.sync(context.Background()); err != nil || got.Metrics != nil {
+		t.Fatalf("staged for a generation without it: %+v %v", got, err)
+	}
+	live("/run/andaru-metrics/listener/metrics.crt")
+	if err := c.sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got.Metrics == nil || got.Metrics.Cert != leafPEM || got.Metrics.Key != "KEY\n" || got.Validate() != nil {
+		t.Fatalf("staged %+v", got.Metrics)
+	}
+}
