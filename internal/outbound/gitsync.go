@@ -52,8 +52,8 @@ var syncCommit = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 // syncPush is the push held, in memory only, so the deploy key never reaches the disk. It lasts while the engine asks
 // for it again: an engine that stopped asking, because sync was disabled or the engine is gone, lets its lease run out.
 type syncPush struct {
-	Job      gitsync.Push
-	Attempts int
+	job      gitsync.Push
+	attempts int
 	next     time.Time // when it is due
 	asked    time.Time // when the engine last asked for it
 }
@@ -93,11 +93,11 @@ func same(a, b gitsync.Push) bool { return a.ID == b.ID && a.Commit == b.Commit 
 func (q *syncQueue) offer(job gitsync.Push) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if q.push != nil && same(q.push.Job, job) {
+	if q.push != nil && same(q.push.job, job) {
 		q.push.asked = time.Now()
 		return
 	}
-	q.push = &syncPush{Job: job, asked: time.Now()}
+	q.push = &syncPush{job: job, asked: time.Now()}
 	select {
 	case q.wake <- struct{}{}:
 	default:
@@ -121,10 +121,10 @@ func (q *syncQueue) done(p *syncPush, again bool, wait func(int) time.Duration) 
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	switch {
-	case q.push == nil || !same(q.push.Job, p.Job):
+	case q.push == nil || !same(q.push.job, p.job):
 	case again:
-		q.push.next = time.Now().Add(wait(q.push.Attempts))
-		q.push.Attempts++
+		q.push.next = time.Now().Add(wait(q.push.attempts))
+		q.push.attempts++
 	default:
 		q.push = nil
 	}
@@ -203,7 +203,7 @@ func (s *Service) syncLoop(ctx context.Context, c *bus.Client) {
 				}
 				continue
 			}
-			wait = min(time.Until(p.next), time.Until(p.asked.Add(s.syncq.lease)))
+			wait = time.Until(p.next)
 		}
 		t := time.NewTimer(wait)
 		select {
@@ -219,7 +219,7 @@ func (s *Service) syncLoop(ctx context.Context, c *bus.Client) {
 }
 
 func (s *Service) syncOnce(ctx context.Context, c *bus.Client, p *syncPush) {
-	r := s.push(ctx, p.Job)
+	r := s.push(ctx, p.job)
 	if ctx.Err() != nil {
 		return
 	}

@@ -432,11 +432,11 @@ func TestSyncQueueSameAskKeepsTheBackoff(t *testing.T) {
 	held := q.current()
 	q.push.asked = time.Now().Add(-time.Minute)
 	q.offer(job)
-	if p := q.current(); p.Attempts != 1 || !p.next.Equal(held.next) || time.Since(p.asked) > time.Second {
+	if p := q.current(); p.attempts != 1 || !p.next.Equal(held.next) || time.Since(p.asked) > time.Second {
 		t.Fatalf("after the same ask: %+v, was %+v", p, held)
 	}
 	q.offer(gitsync.Push{ID: "b", Commit: job.Commit})
-	if p := q.current(); p.Job.ID != "b" || p.Attempts != 0 || !p.next.IsZero() {
+	if p := q.current(); p.job.ID != "b" || p.attempts != 0 || !p.next.IsZero() {
 		t.Fatalf("after another ask: %+v", p)
 	}
 }
