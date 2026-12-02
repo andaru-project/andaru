@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
-import { render, screen, within } from '../test/render';
+import { act, render, screen, within } from '../test/render';
 import type { AddonDetailResponse } from '../types';
 import { AddonDetailScreen } from './AddonDetailScreen';
 
@@ -484,7 +484,7 @@ it('shows the catalog icon and release notes, retrying after a failed fetch and 
   expect(changelogCalls).toBe(2);
 });
 
-it('keeps the installed version until an update is reviewed, then downloads and installs it in one action', async () => {
+it('keeps the installed version until an update is reviewed, then downloads and installs it in one action, again after a failed download', async () => {
   const user = userEvent.setup();
   const newerDigest = 'ghcr.io/example/sample@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
   const detail = makeDetail();
@@ -508,11 +508,17 @@ it('keeps the installed version until an update is reviewed, then downloads and 
     },
   };
   const calls: string[] = [];
-  // The download runs while the page reads the add-on once more: it ends at the read after.
+  // The download runs while the page reads the add-on once more: it ends at the read after. The first one fails.
   let readsLeft = -1;
+  let failed = false;
   fetchRoutes({
     '/api/v1/addons/sample': () => {
-      if (readsLeft > 0 && --readsLeft === 0) detail.update!.staged = { present: true, staging: false, digest: newerDigest };
+      if (readsLeft > 0 && --readsLeft === 0) {
+        detail.update!.staged = failed
+          ? { present: true, staging: false, digest: newerDigest }
+          : { present: false, staging: false, digest: newerDigest, error: { message: 'pull failed', key: 'api.addons.stageFailed' } };
+        failed = true;
+      }
       return jsonResponse(200, detail);
     },
     '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
@@ -562,11 +568,19 @@ it('keeps the installed version until an update is reviewed, then downloads and 
   await user.click(screen.getAllByRole('button', { name: 'Install update' })[0]);
   expect(await screen.findAllByRole('button', { name: 'Downloading update…' })).toHaveLength(2);
   expect(calls).toEqual(['stage update']);
-  await vi.waitFor(() => expect(calls).toEqual(['stage update', 'save update {"uiHost":"sample.lan","region":"eu"}']), { timeout: 5000 });
+  // The page reads the add-on again, as its poll does: the download failed, and Install update is back.
+  const poll = () => act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  await vi.waitFor(() => { poll(); expect(screen.getByText('Failed to download and verify the add-on.')).toBeInTheDocument(); });
+  expect(screen.getAllByRole('button', { name: 'Install update' })[0]).toBeEnabled();
+  expect(calls).toEqual(['stage update']);
+
+  await user.click(screen.getAllByRole('button', { name: 'Install update' })[0]);
+  expect(await screen.findAllByRole('button', { name: 'Downloading update…' })).toHaveLength(2);
+  await vi.waitFor(() => { poll(); expect(calls).toEqual(['stage update', 'stage update', 'save update {"uiHost":"sample.lan","region":"eu"}']); });
 
   // Installing the update is saving it and applying it: the page moves on to Changes.
   expect(await screen.findByText('Changes page')).toBeInTheDocument();
-}, 10000);
+});
 
 function renderDetail(onSaved = () => {}, permissions = ['addons.read', 'configuration.read', 'configuration.write']) {
   render(

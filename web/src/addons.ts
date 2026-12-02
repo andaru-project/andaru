@@ -316,12 +316,15 @@ function payloadValues(
   draft: AddonPropertyDraft | undefined,
   base: string,
   clientErrors: Map<string, string>,
+  complete: boolean,
 ): Record<string, unknown> {
   const settings: Record<string, unknown> = {};
 
   for (const prop of properties) {
     if (!propertyVisible(prop, values)) continue;
     const at = `${base}/${prop.name}`;
+    // A disabled add-on may lack its required settings: an empty one is left out, as the engine allows, not sent empty.
+    const required = prop.required && complete;
     switch (prop.type) {
       case 'boolean':
         settings[prop.name] = Boolean(values[prop.name]);
@@ -354,7 +357,7 @@ function payloadValues(
         // An emptied enum with a default is sent empty: left out, the engine would take the default, and judge the
         // fields it shows differently from this form.
         const keepEmpty = prop.default !== undefined;
-        if (list.length > 0 || prop.required || keepEmpty) {
+        if (list.length > 0 || required || keepEmpty) {
           settings[prop.name] = list;
         }
         break;
@@ -366,7 +369,7 @@ function payloadValues(
           .map((line) => (prop.itemFormat ? line.trim() : line))
           .filter((line) => line.trim() !== '');
         const keepEmpty = prop.default !== undefined && (prop.minItems ?? 0) === 0;
-        if (list.length > 0 || prop.required || keepEmpty) {
+        if (list.length > 0 || required || keepEmpty) {
           settings[prop.name] = list;
         }
         break;
@@ -386,8 +389,8 @@ function payloadValues(
       case 'object-list': {
         const rows = Array.isArray(values[prop.name]) ? (values[prop.name] as AddonRowDraft[]) : [];
         // As an emptied enum: left out, the engine would fill a list that has a default back in.
-        if (rows.length > 0 || prop.required || prop.default !== undefined) {
-          settings[prop.name] = rows.map((row, index) => payloadValues(prop.items ?? [], row.values, undefined, `${at}/${index}`, clientErrors));
+        if (rows.length > 0 || required || prop.default !== undefined) {
+          settings[prop.name] = rows.map((row, index) => payloadValues(prop.items ?? [], row.values, undefined, `${at}/${index}`, clientErrors, complete));
         }
         break;
       }
@@ -422,7 +425,7 @@ function payloadValues(
       default: {
         const text = typeof values[prop.name] === 'string' ? (values[prop.name] as string) : '';
         const keepEmpty = prop.default !== undefined && !prop.format && (prop.minLength ?? 0) === 0;
-        if (text !== '' || prop.required || keepEmpty) {
+        if (text !== '' || required || keepEmpty) {
           settings[prop.name] = text;
         }
         break;
@@ -433,13 +436,15 @@ function payloadValues(
   return settings;
 }
 
-// buildSettingsPayload is the settings to save; clientErrors are keyed by JSON Pointer, as the engine's are.
+// buildSettingsPayload is the settings to save, of an add-on enabled or not; clientErrors are keyed by JSON Pointer, as
+// the engine's are.
 export function buildSettingsPayload(
   properties: AddonProperty[] | undefined,
   draft: AddonPropertyDraft,
+  enabled: boolean,
 ): { settings?: Record<string, unknown>; clientErrors: Map<string, string> } {
   const clientErrors = new Map<string, string>();
-  const settings = payloadValues(properties ?? [], draft.values, draft, '', clientErrors);
+  const settings = payloadValues(properties ?? [], draft.values, draft, '', clientErrors, enabled);
   return {
     settings: Object.keys(settings).length > 0 ? settings : undefined,
     clientErrors,
@@ -458,7 +463,7 @@ export async function installAddon(api: ApiClient, addon: AddonDetailResponse, c
   const entry: AddonSavedEntry = { ...saved.value, enabled: false };
   delete entry.installed;
   // Kept secrets are read as views; they are written back as references to the stored ones.
-  const { settings } = buildSettingsPayload(addon.manifest.properties, initialPropertyDraft(addon.manifest.properties, saved.value.settings));
+  const { settings } = buildSettingsPayload(addon.manifest.properties, initialPropertyDraft(addon.manifest.properties, saved.value.settings), false);
   if (settings) entry.settings = settings;
   else delete entry.settings;
   await api.replaceAddonConfig(addon.id, entry, saved.version);

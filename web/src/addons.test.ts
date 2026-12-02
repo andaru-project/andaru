@@ -20,7 +20,7 @@ const items = (name: string) => listProperties.find((p) => p.name === name)?.ite
 
 it('sends saved lists, references, text and nested rows back unchanged', () => {
   const draft = initialPropertyDraft(listProperties, structuredClone(listSettings));
-  const { settings, clientErrors } = buildSettingsPayload(listProperties, draft);
+  const { settings, clientErrors } = buildSettingsPayload(listProperties, draft, true);
   expect(clientErrors.size).toBe(0);
   expect(settings).toEqual(listSettings);
 });
@@ -32,7 +32,7 @@ it('gives a new row its defaults, and leaves out an empty list', () => {
   const row = rowsOf(draft.values, 'frontends')[0];
   expect(row.values).toMatchObject({ name: '', type: ['http'], shared: false, binds: [] });
   row.values.name = 'web';
-  const { settings } = buildSettingsPayload(listProperties, draft);
+  const { settings } = buildSettingsPayload(listProperties, draft, true);
   expect(settings).toEqual({ frontends: [{ name: 'web', type: ['http'], shared: false }], timeoutClient: 30 });
 });
 
@@ -40,7 +40,7 @@ it('drops a value that its condition hides, and keeps it in the draft', () => {
   const draft = initialPropertyDraft(listProperties, structuredClone(listSettings));
   const web = rowsOf(draft.values, 'frontends')[0];
   web.values.shared = true;
-  const { settings } = buildSettingsPayload(listProperties, draft);
+  const { settings } = buildSettingsPayload(listProperties, draft, true);
   const sent = (settings?.frontends as Array<Record<string, unknown>>)[0];
   expect(sent).not.toHaveProperty('hsts');
   expect(sent).not.toHaveProperty('defaultBackend');
@@ -61,7 +61,7 @@ it('holds visibleWhen against siblings: one condition, or all of a list', () => 
 it('reports a bad number inside a nested row at its JSON Pointer', () => {
   const draft = initialPropertyDraft(listProperties, structuredClone(listSettings));
   rowsOf(rowsOf(draft.values, 'backends')[0].values, 'servers')[1].values.port = '80x';
-  const { clientErrors } = buildSettingsPayload(listProperties, draft);
+  const { clientErrors } = buildSettingsPayload(listProperties, draft, true);
   expect([...clientErrors.keys()]).toEqual(['/backends/0/servers/1/port']);
 });
 
@@ -106,7 +106,18 @@ it('sends an emptied enum that has a default as empty, not left out for the engi
   const props = [{ name: 'mode', type: 'enum' as const, maxItems: 1, minItems: 1, default: ['tls'], title: 'Mode', options: [{ value: 'tls', title: 'TLS' }] }];
   const draft = initialPropertyDraft(props, undefined);
   draft.values.mode = [];
-  expect(buildSettingsPayload(props, draft).settings).toEqual({ mode: [] });
+  expect(buildSettingsPayload(props, draft, true).settings).toEqual({ mode: [] });
+});
+
+it('leaves out an empty required setting of a disabled add-on, which may lack it, and sends it empty once enabled', () => {
+  const props = [
+    { name: 'host', type: 'string' as const, required: true, format: 'hostname' as const, title: 'Host' },
+    { name: 'names', type: 'string-list' as const, required: true, minItems: 1, title: 'Names' },
+    { name: 'mode', type: 'enum' as const, required: true, minItems: 1, title: 'Mode', options: [{ value: 'a', title: 'A' }] },
+  ];
+  const draft = initialPropertyDraft(props, undefined);
+  expect(buildSettingsPayload(props, draft, false).settings).toBeUndefined();
+  expect(buildSettingsPayload(props, draft, true).settings).toEqual({ host: '', names: [], mode: [] });
 });
 
 it('moves the errors on rows with the rows, drops a deleted row\'s, and marks the result as not new', () => {
@@ -125,7 +136,7 @@ it('sends a reference key as the row has it, spaces and all', () => {
     { name: 'pool', type: 'reference' as const, list: '/pools', title: 'Pool' },
   ];
   const saved = { pools: [{ name: ' app ' }], pool: ' app ' };
-  expect(buildSettingsPayload(props, initialPropertyDraft(props, saved)).settings).toEqual(saved);
+  expect(buildSettingsPayload(props, initialPropertyDraft(props, saved), true).settings).toEqual(saved);
 });
 
 it('offers no key of a list its condition hides, since the engine drops that list', () => {
@@ -144,7 +155,7 @@ it('sends an emptied list that has a default as empty, not left out for the engi
   const props = [{ name: 'ports', type: 'object-list' as const, key: 'name', default: [{ name: 'http' }], title: 'Ports', items: [{ name: 'name', type: 'string' as const, title: 'Name' }] }];
   const draft = initialPropertyDraft(props, { ports: [{ name: 'https' }] });
   draft.values.ports = [];
-  expect(buildSettingsPayload(props, draft).settings).toEqual({ ports: [] });
+  expect(buildSettingsPayload(props, draft, true).settings).toEqual({ ports: [] });
 });
 
 it('moves every reference to a renamed row: in other lists, nested lists, unsaved rows, and where-filtered ones', () => {
@@ -166,7 +177,7 @@ it('moves every reference to a renamed row: in other lists, nested lists, unsave
   };
   let after = followRenamedRows(props, before, rename(before, 'backends', 'app', 'web-app'));
   after = followRenamedRows(props, after, rename(after, 'frontends', 'web', 'public'));
-  const sent = buildSettingsPayload(props, { ...initialPropertyDraft(props, undefined), values: after }).settings!;
+  const sent = buildSettingsPayload(props, { ...initialPropertyDraft(props, undefined), values: after }, true).settings!;
   const frontends = sent.frontends as Array<Record<string, unknown>>;
   expect(frontends[0]).toMatchObject({ name: 'public', defaultBackend: 'web-app', binds: [{ name: 'all', backend: 'web-app' }] });
   expect(sent.httpRules).toEqual([{ name: 'api', frontend: 'public', fetch: ['path_beg'] }, { name: 'new', frontend: 'public' }]);

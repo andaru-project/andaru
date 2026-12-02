@@ -503,3 +503,34 @@ func TestAddonSettingsListSave(t *testing.T) {
 		t.Fatalf("deleted a zone a list row names: %s", faultText(err))
 	}
 }
+
+// An add-on is installed disabled and configured later: its required settings may be missing until it is enabled.
+func TestAddonInstalledDisabledWithoutRequiredSettings(t *testing.T) {
+	ctx := t.Context()
+	store := openAddonTestStore(t)
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "tailscale"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := strings.Replace(testTailscaleCatalogManifest, `"properties": [`, `"properties": [
+    { "name": "token", "type": "string", "required": true, "title": "Token" },`, 1)
+	if err := os.WriteFile(filepath.Join(dir, "tailscale", "manifest.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cat, err := addon.LoadCatalog(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.SetCatalog(addon.NewCatalogSource(cat))
+	actor := authz.Actor{Kind: "system", ID: "root"}
+	res, err := store.Save(ctx, actor, Changes{Operations: []Operation{{Op: "create", Collection: "addons",
+		Value: json.RawMessage(`{"id":"org.andaru.tailscale","enabled":false}`)}}})
+	if err != nil {
+		t.Fatalf("install disabled: %s", faultText(err))
+	}
+	_, err = store.Save(ctx, actor, Changes{Operations: []Operation{{Op: "replace", Collection: "addons", ID: "org.andaru.tailscale",
+		ExpectedVersion: &res.SavedVersion, Value: json.RawMessage(`{"id":"org.andaru.tailscale","enabled":true}`)}}})
+	if !strings.Contains(faultText(err), "addon.settings.required") {
+		t.Fatalf("enabled without its required setting: %s", faultText(err))
+	}
+}

@@ -35,7 +35,7 @@ import {
   type AddonPropertyDraft,
 } from '../addons';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
-import { engineText, t, type EngineMessage } from '../i18n';
+import { engineText, t } from '../i18n';
 import { formatSafeModeReasons } from './SystemWidget';
 import { AddonPropertyForm } from './AddonPropertyForm';
 import { buildPortsPayload, initialPortDrafts, listenChoices, portErrorPointer, withoutRow, type PortChoiceGroup, type PortDraft } from '../addonPorts';
@@ -173,11 +173,12 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   // The update digest the confirmation is for, or null while no confirmation is open.
   const [confirmSystemAccess, setConfirmSystemAccess] = useState<string | null>(null);
   // Install update on an update not downloaded yet downloads it, then installs it: the update being downloaded, and
-  // the error of an earlier download, which the page shows until it reads the new download's state.
-  const [installAfterDownload, setInstallAfterDownload] = useState<{ digest: string; earlierError?: EngineMessage } | null>(null);
+  // the error of an earlier download (as JSON: a poll reads it anew), which the page shows until it reads the new
+  // download's state.
+  const [installAfterDownload, setInstallAfterDownload] = useState<{ digest: string; earlierError?: string } | null>(null);
   // Another update, leaving the review, or a failed download stops it.
   if (installAfterDownload && !(reviewing && update?.manifestDigest === installAfterDownload.digest
-    && (!update.staged.error || update.staged.error === installAfterDownload.earlierError))) {
+    && (!update.staged.error || JSON.stringify(update.staged.error) === installAfterDownload.earlierError))) {
     setInstallAfterDownload(null);
   }
   const updateDownloaded = Boolean(installAfterDownload && update?.staged.present);
@@ -282,8 +283,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
       return;
     }
     setInstallAfterDownload(null);
-    // Enabled, it would be applied: it cannot be without its download.
-    if (!reviewing && enabled && !detail.staged.present && !detail.pinUnavailable) {
+    // Turned on, it would be applied: it cannot be without its download.
+    if (!reviewing && enabled && !(loaded?.savedObject?.value ?? detail.saved)?.enabled && !detail.staged.present && !detail.pinUnavailable) {
       setSaveError(detail.staged.staging
         ? t('addons.detail.enable.downloading', { name: detail.name })
         : canManage
@@ -300,7 +301,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
 
   async function downloadUpdate(digest: string, staged: AddonStagedView) {
     setSaveError('');
-    setInstallAfterDownload({ digest, earlierError: staged.error });
+    setInstallAfterDownload({ digest, earlierError: staged.error && JSON.stringify(staged.error) });
     try {
       if (!staged.staging) await api.stageAddon(slug, digest);
       await resource.reload();
@@ -340,7 +341,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     setSaveError('');
     setSaveNotice('');
 
-    const { settings, clientErrors } = buildSettingsPayload(manifest.properties, propDraft);
+    const { settings, clientErrors } = buildSettingsPayload(manifest.properties, propDraft, enabled);
     const { ports, rows, errors: portErrors } = buildPortsPayload(manifest.ports ? portDrafts : []);
     portErrors.forEach((message, key) => clientErrors.set(key, message));
     if (clientErrors.size > 0) {
