@@ -161,6 +161,7 @@ func TestListsManifestRejections(t *testing.T) {
 		{"unprivileged extra capability", `"network": "host" },`, `"network": "host", "capabilities": ["NET_BIND_SERVICE", "NET_ADMIN"] }, "systemAccess": { "reasons": ["Test."] },`, "/runtime/capabilities/1"},
 		{"unprivileged duplicate capability", `"network": "host" },`, `"network": "host", "capabilities": ["NET_BIND_SERVICE", "NET_BIND_SERVICE"] }, "systemAccess": { "reasons": ["Test."] },`, "/runtime/capabilities/1"},
 		{"unknown sync", `"title": "Backends", "key": "name"`, `"title": "Backends", "sync": "everywhere", "key": "name"`, "/properties/0/sync"},
+		{"empty sync", `"title": "Backends", "key": "name"`, `"title": "Backends", "sync": "", "key": "name"`, "/properties/0/sync"},
 		{"sync on an item", `"title": "Extra lines", "advanced": true`, `"title": "Extra lines", "advanced": true, "sync": "shared"`, "/properties/1/items/6/sync"},
 		{"network-interface stays NET_ADMIN and NET_RAW", `"network": "host" },`, `"network": "host", "profile": "network-interface", "capabilities": ["NET_BIND_SERVICE"] }, "systemAccess": { "reasons": ["Test."] },`, "/runtime/capabilities/0"},
 	}

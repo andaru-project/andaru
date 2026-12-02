@@ -1042,6 +1042,10 @@ func checkUnknownFields(raw []byte) []FieldError {
 		if prop == nil {
 			return
 		}
+		// A declared but empty sync would read as absent; an author who writes it means a side.
+		if s, ok := prop["sync"].(string); ok && s == "" {
+			errs = append(errs, fieldError(p+"/sync", msg.New(manifestPropertySyncInvalid)))
+		}
 		checkArr(prop["options"], p+"/options", func(opt any, op string) {
 			if o := checkObj(opt, op, "value", "title", "description", "group", "deprecated"); o != nil {
 				checkObj(o["deprecated"], op+"/deprecated", "note", "replacement")
