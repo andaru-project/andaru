@@ -205,7 +205,7 @@ func TestNotificationChannelsPersistAndBackUp(t *testing.T) {
 		}
 	}
 	// andaru-outbound is given the values of the secrets channels reference, and no other secret.
-	if channels, _, values, err := s.OutboundSecrets(ctx); err != nil || len(channels) != 6 || !maps.Equal(values, map[string]string{
+	if channels, _, values, err := s.OutboundSecrets(ctx); err != nil || len(channels) != 6 || !maps.Equal(plainSecrets(values), map[string]string{
 		"OPS_URL": "https://hooks.example/CHANNEL_SECRET_TOKEN", "OPS_AUTH": "Bearer CHANNEL_SECRET_AUTH",
 		"N_TOKEN": "tk", "P_APP": "app", "P_USER": "usr", "T_BOT": "1:bot", "E_PASS": "pw"}) {
 		t.Fatalf("notification secrets %v %v", values, err)

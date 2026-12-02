@@ -19,7 +19,7 @@ func TestCloudflareUpdatesTheRecordInPlace(t *testing.T) {
 			body: `{"content":"8.8.8.8"}`, status: 200, answer: `{"success":true,"result":{"id":"r1","content":"8.8.8.8","proxied":true}}`},
 	)
 	n, _ := f.net("cloudflare")
-	r := Run(context.Background(), n, Job{Provider: "cloudflare", Hostname: "home.example.com", Secrets: map[string]string{"apiToken": "tok"},
+	r := Run(context.Background(), n, Job{Provider: "cloudflare", Hostname: "home.example.com", Secrets: revealed(map[string]string{"apiToken": "tok"}),
 		IPv4: &Target{Address: "8.8.8.8", Due: true}})
 	if o := outcome(t, r, IPv4); !o.OK || o.Unchanged || o.Address != "8.8.8.8" {
 		t.Fatalf("outcome %+v", o)
@@ -35,7 +35,7 @@ func TestCloudflareCreatesAMissingRecord(t *testing.T) {
 	)
 	n, _ := f.net("cloudflare")
 	proxied := false
-	r := Run(context.Background(), n, Job{Provider: "cloudflare", Hostname: "example.com", Secrets: map[string]string{"apiToken": "tok"},
+	r := Run(context.Background(), n, Job{Provider: "cloudflare", Hostname: "example.com", Secrets: revealed(map[string]string{"apiToken": "tok"}),
 		Settings: settings(t, APISettings{TTL: 120, Proxied: &proxied}), IPv6: &Target{Address: "2001:4860::8", Due: true}})
 	if o := outcome(t, r, IPv6); !o.OK {
 		t.Fatalf("outcome %+v", o)
@@ -89,7 +89,7 @@ func TestHetznerSetsAnExistingRRSet(t *testing.T) {
 	)
 	hetznerPoll = time.Millisecond
 	n, _ := f.net("hetzner")
-	r := Run(context.Background(), n, Job{Provider: "hetzner", Hostname: "home.example.com", Secrets: map[string]string{"apiToken": "tok"},
+	r := Run(context.Background(), n, Job{Provider: "hetzner", Hostname: "home.example.com", Secrets: revealed(map[string]string{"apiToken": "tok"}),
 		IPv4: &Target{Address: "8.8.8.8", Due: true}})
 	if o := outcome(t, r, IPv4); !o.OK || o.Unchanged {
 		t.Fatalf("outcome %+v", o)
@@ -198,7 +198,7 @@ func TestSeveralRecordsUpdateTheFirst(t *testing.T) {
 		t.Run(c.provider, func(t *testing.T) {
 			f := newFake(t, false, c.want...)
 			n, _ := f.net(c.provider)
-			r := Run(context.Background(), n, Job{Provider: c.provider, Hostname: "example.com", Secrets: c.secrets, IPv4: &Target{Address: "8.8.8.8", Due: true}})
+			r := Run(context.Background(), n, Job{Provider: c.provider, Hostname: "example.com", Secrets: revealed(c.secrets), IPv4: &Target{Address: "8.8.8.8", Due: true}})
 			if o := outcome(t, r, IPv4); !o.OK || o.Unchanged || text(o.Message) != "2 other A records left as they are." {
 				t.Fatalf("outcome %+v", o)
 			}
@@ -216,7 +216,7 @@ func TestDigitalOceanPatchesTheRecord(t *testing.T) {
 			answer: `{"domain_record":{"id":3352896,"data":"8.8.8.8"}}`},
 	)
 	n, _ := f.net("digitalocean")
-	r := Run(context.Background(), n, Job{Provider: "digitalocean", Hostname: "home.example.com", Secrets: map[string]string{"apiToken": "tok"},
+	r := Run(context.Background(), n, Job{Provider: "digitalocean", Hostname: "home.example.com", Secrets: revealed(map[string]string{"apiToken": "tok"}),
 		IPv4: &Target{Address: "8.8.8.8", Due: true}})
 	if o := outcome(t, r, IPv4); !o.OK {
 		t.Fatalf("outcome %+v", o)
@@ -257,7 +257,7 @@ func TestPorkbunEditsKeepingTheTTL(t *testing.T) {
 		exchange{method: "POST", uri: "/dns/edit/example.com/106926659", body: `{"apikey":"pk1_a","content":"8.8.8.8","name":"home","secretapikey":"sk1_b","ttl":"3600","type":"A"}`, status: 200, answer: `{"status":"SUCCESS"}`},
 	)
 	n, _ := f.net("porkbun")
-	r := Run(context.Background(), n, Job{Provider: "porkbun", Hostname: "home.example.com", Secrets: map[string]string{"apiKey": "pk1_a", "secretKey": "sk1_b"},
+	r := Run(context.Background(), n, Job{Provider: "porkbun", Hostname: "home.example.com", Secrets: revealed(map[string]string{"apiKey": "pk1_a", "secretKey": "sk1_b"}),
 		IPv4: &Target{Address: "8.8.8.8", Due: true}})
 	if o := outcome(t, r, IPv4); !o.OK {
 		t.Fatalf("outcome %+v", o)
@@ -272,7 +272,7 @@ func TestPorkbunCreatesAtTheApex(t *testing.T) {
 			status: 200, answer: `{"status":"SUCCESS","id":106926652}`},
 	)
 	n, _ := f.net("porkbun")
-	r := Run(context.Background(), n, Job{Provider: "porkbun", Hostname: "example.com", Secrets: map[string]string{"apiKey": "pk1_a", "secretKey": "sk1_b"},
+	r := Run(context.Background(), n, Job{Provider: "porkbun", Hostname: "example.com", Secrets: revealed(map[string]string{"apiKey": "pk1_a", "secretKey": "sk1_b"}),
 		IPv6: &Target{Address: "2001:4860::8", Due: true}})
 	if o := outcome(t, r, IPv6); !o.OK {
 		t.Fatalf("outcome %+v", o)
@@ -283,7 +283,7 @@ func TestPorkbunStopsWhenNoDomainAnswers(t *testing.T) {
 	f := newFake(t, false, exchange{method: "POST", uri: "/dns/retrieve/example.com", body: "{" + porkbunKeys + "}", status: 400,
 		answer: `{"status":"ERROR","message":"Invalid API key. (002)"}`})
 	n, _ := f.net("porkbun")
-	r := Run(context.Background(), n, Job{Provider: "porkbun", Hostname: "example.com", Secrets: map[string]string{"apiKey": "pk1_a", "secretKey": "sk1_b"},
+	r := Run(context.Background(), n, Job{Provider: "porkbun", Hostname: "example.com", Secrets: revealed(map[string]string{"apiKey": "pk1_a", "secretKey": "sk1_b"}),
 		IPv4: &Target{Address: "8.8.8.8", Due: true}})
 	if o := outcome(t, r, IPv4); o.OK || !o.Stop || !strings.Contains(text(o.Error), "No Porkbun domain holds example.com") {
 		t.Fatalf("outcome %+v", o)
@@ -294,7 +294,7 @@ func TestDuckDNSSendsBothFamiliesInOneCall(t *testing.T) {
 	f := newFake(t, false, exchange{method: "GET", uri: "/update?domains=home&ip=8.8.8.8&ipv6=2001%3A4860%3A%3A8&token=a7c4d0ad-1",
 		header: map[string]string{"User-Agent": "andaru-outbound"}, status: 200, answer: "OK"})
 	n, _ := f.net("duckdns")
-	r := Run(context.Background(), n, Job{Provider: "duckdns", Hostname: "home.duckdns.org", Secrets: map[string]string{"token": "a7c4d0ad-1"},
+	r := Run(context.Background(), n, Job{Provider: "duckdns", Hostname: "home.duckdns.org", Secrets: revealed(map[string]string{"token": "a7c4d0ad-1"}),
 		IPv4: &Target{Address: "8.8.8.8"}, IPv6: &Target{Address: "2001:4860::8", Due: true}})
 	if o := outcome(t, r, IPv4); !o.OK || o.Address != "8.8.8.8" {
 		t.Fatalf("ipv4 %+v", o)
@@ -307,7 +307,7 @@ func TestDuckDNSSendsBothFamiliesInOneCall(t *testing.T) {
 func TestDuckDNSIPv6AloneSendsNoIPv4(t *testing.T) {
 	f := newFake(t, false, exchange{method: "GET", uri: "/update?domains=home&ipv6=2001%3A4860%3A%3A8&token=a7c4d0ad-1", status: 200, answer: "KO"})
 	n, _ := f.net("duckdns")
-	r := Run(context.Background(), n, Job{Provider: "duckdns", Hostname: "home.duckdns.org", Secrets: map[string]string{"token": "a7c4d0ad-1"},
+	r := Run(context.Background(), n, Job{Provider: "duckdns", Hostname: "home.duckdns.org", Secrets: revealed(map[string]string{"token": "a7c4d0ad-1"}),
 		IPv6: &Target{Address: "2001:4860::8", Due: true}})
 	if o := outcome(t, r, IPv6); o.OK || !o.Stop || strings.Contains(text(o.Error), "a7c4d0ad-1") {
 		t.Fatalf("outcome %+v", o)

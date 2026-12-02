@@ -16,6 +16,7 @@ import (
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/delivery"
 	"github.com/andaru-project/andaru/internal/notify"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // channelReader reads the saved notification channels, which name their secrets: the store's NotificationChannels.
@@ -26,7 +27,7 @@ type channelReader func(context.Context) ([]config.NotificationChannel, error)
 // directory is setgid andaru-outbound, so the file, 0640, is that group's to read and no one else's.
 type secretsFile struct {
 	path string
-	read func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]string, error) // the store's OutboundSecrets
+	read func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]secret.SecretValue, error) // the store's OutboundSecrets
 	mu   sync.Mutex
 }
 
@@ -64,7 +65,7 @@ func (f *secretsFile) replace(ctx context.Context) error {
 		saved := delivery.SavedSecrets{Destination: destination, Values: map[string]string{}}
 		for _, name := range names {
 			if v, ok := values[name]; ok { // a secret the store lacks is not sent as empty: its job fails instead
-				saved.Values[name] = v
+				saved.Values[name] = string(v)
 			}
 		}
 		file[id] = saved

@@ -75,7 +75,7 @@ func TestRFC2136ReplacesTheFamilysRecords(t *testing.T) {
 	host, port, got := updateServer(t, "ddns-key.", tsigSecret, dns.RcodeSuccess)
 	s := RFC2136Settings{Server: host, Port: port, Zone: "example.com", KeyName: "ddns-key", Algorithm: "hmac-sha512", TTL: 60}
 	r := Run(context.Background(), nil, Job{Provider: "rfc2136", Hostname: "home.example.com", Settings: settings(t, s),
-		Secrets: map[string]string{"tsigKey": tsigSecret}, IPv6: &Target{Address: "2001:db8::10", Due: true}})
+		Secrets: revealed(map[string]string{"tsigKey": tsigSecret}), IPv6: &Target{Address: "2001:db8::10", Due: true}})
 	if o := outcome(t, r, IPv6); !o.OK || o.Address != "2001:db8::10" {
 		t.Fatalf("outcome %+v", o)
 	}
@@ -104,7 +104,7 @@ func TestRFC2136StopsOnAKeyTheServerRefuses(t *testing.T) {
 	host, port, got := updateServer(t, "ddns-key.", tsigSecret, dns.RcodeSuccess)
 	s := RFC2136Settings{Server: host, Port: port, Zone: "example.com", KeyName: "ddns-key"}
 	r := Run(context.Background(), nil, Job{Provider: "rfc2136", Hostname: "example.com", Settings: settings(t, s),
-		Secrets: map[string]string{"tsigKey": "d3Jvbmc="}, IPv4: &Target{Address: "192.0.2.1", Due: true}})
+		Secrets: revealed(map[string]string{"tsigKey": "d3Jvbmc="}), IPv4: &Target{Address: "192.0.2.1", Due: true}})
 	o := outcome(t, r, IPv4)
 	if o.OK || !o.Stop || strings.Contains(text(o.Error), "d3Jvbmc") {
 		t.Fatalf("outcome %+v", o)
@@ -118,7 +118,7 @@ func TestRFC2136RetriesAServerFailure(t *testing.T) {
 	host, port, _ := updateServer(t, "ddns-key.", tsigSecret, dns.RcodeServerFailure)
 	s := RFC2136Settings{Server: host, Port: port, Zone: "example.com", KeyName: "ddns-key"}
 	r := Run(context.Background(), nil, Job{Provider: "rfc2136", Hostname: "example.com", Settings: settings(t, s),
-		Secrets: map[string]string{"tsigKey": tsigSecret}, IPv4: &Target{Address: "192.0.2.1", Due: true}})
+		Secrets: revealed(map[string]string{"tsigKey": tsigSecret}), IPv4: &Target{Address: "192.0.2.1", Due: true}})
 	if o := outcome(t, r, IPv4); o.OK || o.Stop || text(o.Error) != "The server answered SERVFAIL." {
 		t.Fatalf("outcome %+v", o)
 	}
@@ -128,7 +128,7 @@ func TestRFC2136RetriesAServerFailure(t *testing.T) {
 func rfc2136Run(t *testing.T, s RFC2136Settings, key string) Outcome {
 	t.Helper()
 	r := Run(context.Background(), nil, Job{Provider: "rfc2136", Hostname: "example.com", Settings: settings(t, s),
-		Secrets: map[string]string{"tsigKey": key}, IPv4: &Target{Address: "192.0.2.1", Due: true}})
+		Secrets: revealed(map[string]string{"tsigKey": key}), IPv4: &Target{Address: "192.0.2.1", Due: true}})
 	return outcome(t, r, IPv4)
 }
 
