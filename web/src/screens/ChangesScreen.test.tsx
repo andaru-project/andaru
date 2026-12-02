@@ -318,3 +318,12 @@ it('treats immediate-effect saves (unapplied: false) as already live and skips p
   expect(screen.queryByRole('button', { name: /Apply saved version/ })).not.toBeInTheDocument();
   expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/v1/preview/network'))).toBe(false);
 });
+
+it('shows nothing for a reason whose text is empty', async () => {
+  routes();
+  const empty = { message: '', key: 'common.detail', params: { detail: '' } };
+  show({ applies: { ...live, items: [apply({ id: '2', savedVersion: '3', state: 'failed', reason: empty }), apply({})] }, head: '5' });
+  expect(screen.getByRole('status', { name: 'The last apply failed' }).textContent).toMatch(/Apply 2 of saved version 3\.$/);
+  const history = screen.getByRole('table', { name: 'Apply history' });
+  expect(within(history).getAllByRole('row')[1]).toHaveTextContent('—');
+});
