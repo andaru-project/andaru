@@ -283,7 +283,7 @@ func TestSyncSecretsEncryptOneByOne(t *testing.T) {
 	}
 	first := write(nil, nil)
 	for _, p := range []string{"shared/secrets.json", "nodes/fw1/secrets.json", "shared/user-credentials.json"} {
-		if bytes.Contains(first[p], []byte("wan")) || bytes.Contains(first[p], []byte("aGFzaA==")) || !bytes.Contains(first[p], []byte(`"ENC[age:`)) {
+		if bytes.Contains(first[p], []byte(`"wan"`)) || bytes.Contains(first[p], []byte(`"aGFzaA=="`)) || !bytes.Contains(first[p], []byte(`"ENC[age:`)) {
 			t.Errorf("%s not encrypted:\n%s", p, first[p])
 		}
 	}
