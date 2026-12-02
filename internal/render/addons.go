@@ -544,6 +544,8 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 		"RestartSec=5",
 		// Allow 10s beyond Podman's StopTimeout so podman stop finishes container cleanup before systemd SIGKILLs it.
 		fmt.Sprintf("TimeoutStopSec=%d", stopSec+10),
+		// systemd counts the unit's IP traffic, the only per-add-on network figure with the host network (metrics).
+		"IPAccounting=yes",
 	}
 
 	if m.SystemAccess == nil {
