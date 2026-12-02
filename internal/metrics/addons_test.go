@@ -12,11 +12,15 @@ import (
 	"testing"
 )
 
-// addonStub is the engine: each add-on metric's endpoint, by addon and name; err fails every lookup.
+// addonStub is the engine: each add-on metric's endpoint, by addon and name, and the resource figures; err fails
+// every lookup.
 type addonStub struct {
-	targets map[[2]string]string
-	err     error
+	targets   map[[2]string]string
+	resources string
+	err       error
 }
+
+func (s addonStub) Resources(context.Context) ([]byte, error) { return []byte(s.resources), s.err }
 
 func (s addonStub) Metric(_ context.Context, addon, name string) (*url.URL, error) {
 	if s.err != nil {
@@ -84,6 +88,23 @@ func TestAddonMetricsNotFoundAndBadGateway(t *testing.T) {
 	}
 }
 
+// /addons/metrics passes the engine's answer through, behind the credential; 502 when the engine fails.
+func TestAddonResources(t *testing.T) {
+	const figures = "# TYPE andaru_addon_up gauge\nandaru_addon_up{addon=\"stats\"} 1\n"
+	h := Handler(Config{Auth: Auth{Method: "bearer", Digest: digest("tok")}}, "", addonStub{resources: figures}, quiet)
+	header := http.Header{"Authorization": {"Bearer tok"}}
+	if w := get(t, h, "GET", "/addons/metrics", header); w.Code != 200 || w.Body.String() != figures || w.Header().Get("Content-Type") != "text/plain; version=0.0.4; charset=utf-8" {
+		t.Fatalf("served: %d %q %q", w.Code, w.Header(), w.Body)
+	}
+	if w := get(t, h, "GET", "/addons/metrics", nil); w.Code != 401 {
+		t.Fatalf("without the credential: %d", w.Code)
+	}
+	h = Handler(Config{Auth: Auth{Method: "none"}}, "", addonStub{err: errors.New("engine down")}, quiet)
+	if w := get(t, h, "GET", "/addons/metrics", nil); w.Code != 502 {
+		t.Fatalf("engine down: %d", w.Code)
+	}
+}
+
 // The engine client maps the engine's answers: a URL, 404 as not found, anything else as a failure.
 func TestEngineClient(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "engine.sock")
@@ -91,7 +112,13 @@ func TestEngineClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	resources := 200
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/addon-resources" {
+			w.WriteHeader(resources)
+			_, _ = io.WriteString(w, "andaru_addon_up{addon=\"stats\"} 1\n")
+			return
+		}
 		switch q := r.URL.Query(); {
 		case q.Get("addon") == "stats" && q.Get("name") == "/":
 			_, _ = io.WriteString(w, `{"url":"http://127.0.0.1:9200/metrics"}`)
@@ -113,5 +140,12 @@ func TestEngineClient(t *testing.T) {
 	}
 	if _, err := e.Metric(t.Context(), "broken", "/"); err == nil || errors.Is(err, errNotFound) {
 		t.Fatalf("failure: %v", err)
+	}
+	if body, err := e.Resources(t.Context()); err != nil || string(body) != "andaru_addon_up{addon=\"stats\"} 1\n" {
+		t.Fatalf("resources: %q %v", body, err)
+	}
+	resources = 500
+	if _, err := e.Resources(t.Context()); err == nil {
+		t.Fatal("resources: no failure")
 	}
 }
