@@ -23,6 +23,7 @@ import (
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
 	"github.com/andaru-project/andaru/internal/pki"
 	"github.com/andaru-project/andaru/internal/render"
@@ -252,13 +253,14 @@ func TestACMEStagingTestMutatesNothing(t *testing.T) {
 
 // A certificate for another key, or one missing a requested name, is refused and the order fails with a notification.
 func TestACMERefusesMismatchedCertificates(t *testing.T) {
+	wantKey := map[string]msg.Key{"other key": acmeRunCertificateRefused, "missing name": acmeRunCertificateMissing, "outbound error": msg.Detail}
 	for name, answer := range map[string]func(acme.Job) acme.Result{
 		"other key": func(job acme.Job) acme.Result {
 			leaf, _ := pki.NewCA(pki.CARequest{CommonName: "edge.example.com", KeyAlgorithm: "ecdsa-p256", ValidDays: 30}, nil)
 			return acme.Result{OK: true, CertPEM: string(leaf.CertPEM)}
 		},
 		"missing name":   nil, // set below: signs only the first domain
-		"outbound error": func(acme.Job) acme.Result { return acme.Result{Error: "urn:ietf:params:acme:error:dns: no TXT record"} },
+		"outbound error": func(acme.Job) acme.Result { return acme.Result{Error: msg.Wrap(msg.Detail, errors.New("urn:ietf:params:acme:error:dns: no TXT record"))} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newACMEBench(t, dnsTestOrder())
@@ -282,7 +284,7 @@ func TestACMERefusesMismatchedCertificates(t *testing.T) {
 				t.Fatal("a refused certificate was saved")
 			}
 			st := b.state(t)
-			if st.State != "failed" || st.LastError == "" {
+			if st.State != "failed" || st.LastError == nil || st.LastError.Key != wantKey[name] {
 				t.Fatalf("status %+v", st)
 			}
 			if n := b.notices[len(b.notices)-1]; n.Severity != notify.Warning || n.Key != "acme/"+testOrderID || n.Requires != string(authz.CertificatesRead) {
@@ -339,7 +341,7 @@ func TestACMEHTTP01OpensLiveInterfaces(t *testing.T) {
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
-		return acme.Result{Error: "unauthorized"}
+		return acme.Result{Error: msg.Wrap(msg.Detail, errors.New("unauthorized"))}
 	}
 	if err := b.c.trigger(context.Background(), testOrderID, false); err != nil {
 		t.Fatal(err)
@@ -352,7 +354,7 @@ func TestACMEHTTP01OpensLiveInterfaces(t *testing.T) {
 	b.mu.Lock()
 	b.realized = nil
 	b.mu.Unlock()
-	b.answer = func(acme.Job) acme.Result { return acme.Result{Error: "bind failed"} }
+	b.answer = func(acme.Job) acme.Result { return acme.Result{Error: msg.Wrap(msg.Detail, errors.New("bind failed"))} }
 	if err := b.c.trigger(context.Background(), testOrderID, false); err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +377,7 @@ func TestACMESchedulerRenewsDueOrders(t *testing.T) {
 	shortLived.CertificateNotAfter = time.Now().Add(6 * 24 * time.Hour)
 	b := newACMEBench(t, order)
 	b.store.settings.Orders = append(b.store.settings.Orders, fresh, shortLived)
-	b.answer = func(acme.Job) acme.Result { return acme.Result{Error: "rate limited"} }
+	b.answer = func(acme.Job) acme.Result { return acme.Result{Error: msg.Wrap(msg.Detail, errors.New("rate limited"))} }
 	safe := filepath.Join(b.c.systemRoot, generation.SafeModeBootFile)
 	if err := os.MkdirAll(filepath.Dir(safe), 0o755); err != nil || os.WriteFile(safe, nil, 0o644) != nil {
 		t.Fatal("safe mode marker")
@@ -398,7 +400,7 @@ func TestACMESchedulerRenewsDueOrders(t *testing.T) {
 	b.store.settings.Orders[0].Unresolved = []string{"/acme/orders/x/challenge/dns01/cloudflare/apiTokenRef"}
 	b.c.check(context.Background())
 	b.c.wg.Wait()
-	if s, _ := b.c.status(context.Background()); len(b.jobs) != 1 || s.Items[0].State != "failed" || !strings.Contains(s.Items[0].LastError, "not restored") {
+	if s, _ := b.c.status(context.Background()); len(b.jobs) != 1 || s.Items[0].State != "failed" || s.Items[0].LastError.Key != acmeSecretsUnresolved {
 		t.Fatalf("unresolved order ran: %d jobs", len(b.jobs))
 	}
 }
@@ -407,7 +409,7 @@ func TestACMESchedulerRenewsDueOrders(t *testing.T) {
 func TestACMEAPI(t *testing.T) {
 	b := newACMEBench(t, dnsTestOrder())
 	block := make(chan struct{})
-	b.answer = func(acme.Job) acme.Result { <-block; return acme.Result{Error: "stopped"} }
+	b.answer = func(acme.Job) acme.Result { <-block; return acme.Result{Error: msg.Wrap(msg.Detail, errors.New("stopped"))} }
 	api := &acmeAPI{acme: b.c}
 	post := func(path string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
@@ -471,17 +473,50 @@ func signTestJob(issuer pki.Issuer, caPEM []byte, job acme.Job) acme.Result {
 	res := acme.Result{JobID: job.JobID, OrderID: job.OrderID, AccountID: job.AccountID, StagingTest: job.StagingTest}
 	csr, err := x509.ParseCertificateRequest(job.CSR)
 	if err != nil {
-		res.Error = err.Error()
+		res.Error = msg.Wrap(msg.Detail, err)
 		return res
 	}
 	serial, _ := rand.Int(rand.Reader, big.NewInt(1<<60))
 	tmpl := &x509.Certificate{SerialNumber: serial.Add(serial, big.NewInt(1)), Subject: csr.Subject, DNSNames: csr.DNSNames, NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(90 * 24 * time.Hour)}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, issuer.Cert, csr.PublicKey, issuer.Key)
 	if err != nil {
-		res.Error = err.Error()
+		res.Error = msg.Wrap(msg.Detail, err)
 		return res
 	}
 	cert, _ := x509.ParseCertificate(der)
 	res.OK, res.CertPEM, res.ChainPEM, res.AccountURI = true, string(pki.Encode(cert)), string(caPEM), "https://ca.example/acct/1"
 	return res
+}
+
+// A state.json written before messages had keys still loads: its plain last error reads as the message's detail.
+func TestACMEStateLegacyLastError(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "acme", "state.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	legacy := `{"orders":{"aco_1":{"state":"failed","lastError":"The CA said no."}},"accounts":{}}`
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := &acmeCoordinator{stateDir: dir}
+	st := c.load().Orders["aco_1"]
+	if st == nil || st.State != "failed" || st.LastError == nil || st.LastError.Key != msg.Detail || st.LastError.Error() != "The CA said no." {
+		t.Fatalf("state %+v", st)
+	}
+}
+
+// Every string param of a run's error, text from the CA, is clipped before it is kept and shown.
+func TestACMEClipsEveryParam(t *testing.T) {
+	huge := strings.Repeat("x", 100<<10)
+	m := clipped(msg.New(msg.Detail).With(map[string]any{"detail": huge, "domain": huge, "count": 3}))
+	if d, _ := m.Params["detail"].(string); len(d) > 4096 {
+		t.Fatalf("detail %d bytes", len(d))
+	}
+	if d, _ := m.Params["domain"].(string); len(d) > 256 || m.Params["count"] != 3 {
+		t.Fatalf("params %d bytes, count %v", len(d), m.Params["count"])
+	}
+	if clipped(nil) != nil {
+		t.Fatal("nil")
+	}
 }

@@ -65,12 +65,12 @@ func TestFetchList(t *testing.T) {
 		{name: "html", body: "  <!doctype html><p>hi", err: "not a list"},
 		{name: "html in a comment", body: "# not <html>\n10.0.0.1 # nor <html>\n", want: []string{"10.0.0.1"}},
 		{name: "bom", body: "\ufeff10.0.0.1\n", want: []string{"10.0.0.1"}},
-		{name: "garbage", body: "10.0.0.1\n\nexample.com\n", err: "line 3: "},
-		{name: "glued comment", body: "10.0.0.1#x\n", err: "line 1: "},
+		{name: "garbage", body: "10.0.0.1\n\nexample.com\n", err: "Line 3 of the list, "},
+		{name: "glued comment", body: "10.0.0.1#x\n", err: "Line 1 of the list, "},
 		{name: "most entries", body: many, want: []string{"10.0.0.1"}},
 		{name: "too many entries", body: unique.String(), err: "more than 10000"},
 		{name: "duplicates within the limit", body: dups.String(), want: nil}, // checked by length below
-		{name: "too large", body: "#" + strings.Repeat("x", maxList), err: "list larger than 1 MiB"},
+		{name: "too large", body: "#" + strings.Repeat("x", maxList), err: "larger than 1 MiB"},
 		{name: "status", status: http.StatusNotFound, err: "status 404"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -109,7 +109,7 @@ func TestFetchList(t *testing.T) {
 func TestFetchListLongLine(t *testing.T) {
 	srv := serve(t, false, body("é"+strings.Repeat("x", 600<<10)))
 	_, err := fetchList(context.Background(), aliasClient(nil), srv.URL)
-	if err == nil || !strings.HasPrefix(err.Error(), `line 1: "é`) || len(err.Error()) > 120 {
+	if err == nil || !strings.HasPrefix(err.Error(), "Line 1 of the list, é") || len(err.Error()) > 120 {
 		t.Fatalf("error %.200v (%d bytes)", err, len(fmt.Sprint(err)))
 	}
 }
@@ -128,10 +128,10 @@ func TestFetchRedirects(t *testing.T) {
 		err  string
 	}{
 		{"https to https", serve(t, true, toURL(secure.URL+"/l")), ""},
-		{"https to http", serve(t, true, toURL(plain.URL+"/l")), "redirect from https to http refused"},
+		{"https to http", serve(t, true, toURL(plain.URL+"/l")), "redirect from https to http was refused"},
 		{"http to https", serve(t, false, toURL(secure.URL+"/l")), ""},
 		{"http to http", serve(t, false, toURL(plain.URL+"/l")), ""},
-		{"other scheme", serve(t, false, toURL("ftp://example.com/l")), `redirect to a "ftp" address refused`},
+		{"other scheme", serve(t, false, toURL("ftp://example.com/l")), "redirect to a ftp address was refused"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := fetchList(context.Background(), trusting, tc.from.URL+"/?token=s3cret")
@@ -153,7 +153,7 @@ func TestFetchRedirects(t *testing.T) {
 			w.WriteHeader(http.StatusFound)
 		})
 		_, err := fetchList(context.Background(), trusting, srv.URL)
-		if err == nil || err.Error() != "a redirect's Location does not parse" {
+		if err == nil || err.Key != aliasLocationInvalid {
 			t.Fatalf("error %v", err)
 		}
 	})
@@ -174,7 +174,7 @@ func TestFetchRedirects(t *testing.T) {
 		}
 		hops = maxRedirects + 1
 		_, err := fetchList(context.Background(), trusting, srv.URL+"/?token=s3cret")
-		if err == nil || !strings.Contains(err.Error(), "more than 5 redirects") || strings.Contains(err.Error(), "s3cret") {
+		if err == nil || !strings.Contains(err.Error(), "more than 5 times") || strings.Contains(err.Error(), "s3cret") {
 			t.Fatalf("6 redirects: %v", err)
 		}
 	})
@@ -216,15 +216,22 @@ func TestResolve(t *testing.T) {
 
 	req.Names = []string{"a.example", "nx.example"}
 	r, entries := s.fetch(context.Background(), "x", req)
-	if !r.OK || entries != 3 || r.Names["nx.example"].Error != "no such host" ||
+	if !r.OK || entries != 3 || r.Names["nx.example"].Error.Params["detail"] != "no such host" ||
 		!slices.Equal(r.Names["a.example"].Addresses, []string{"192.0.2.1", "2001:db8::1", "192.0.2.2"}) {
 		t.Fatalf("one of two failing: %+v, %d", r, entries)
 	}
 
 	req.Names = []string{"nx.example", "empty.example", "slow.example", "zone-only.example"}
 	r, _ = s.fetch(context.Background(), "x", req)
-	if r.OK || r.Error != "nx.example: no such host; empty.example: no addresses; slow.example: i/o timeout; zone-only.example: no addresses" || len(r.Names) != 4 {
+	if r.OK || r.Error.Key != aliasfeed.NoNameResolved().Key || len(r.Names) != 4 {
 		t.Fatalf("all failing: %+v", r)
+	}
+	// Each name says why, keyed, with the resolver's own text as the detail.
+	for name, want := range map[string]string{"nx.example": "The name did not resolve: no such host.", "empty.example": "The name has no addresses.",
+		"slow.example": "The name did not resolve: i/o timeout.", "zone-only.example": "The name has no addresses."} {
+		if got := r.Names[name].Error; got == nil || got.Error() != want {
+			t.Errorf("%s: %v, want %q", name, got, want)
+		}
 	}
 
 	// A zoned address (fe80::1%eth0 in /etc/hosts) fits no set: dropped, so the engine takes the rest.
@@ -414,7 +421,7 @@ func TestRefusedAliasResultIsSentAsAFailure(t *testing.T) {
 	b.run(&Service{Lookup: fakeLookup(map[string][]string{"many.example": many}), Log: log.logger()})
 	b.send(aliasfeed.Request{ID: "skipped", Alias: "a/b", Hash: "h", Kind: "url", URL: srv.URL})
 	b.send(aliasfeed.Request{ID: "r", Alias: "a", Hash: "h", Kind: "hostnames", Names: []string{"many.example"}})
-	if _, r := b.next(10 * time.Second); r.Request != "r" || r.Hash != "h" || r.OK || !strings.Contains(r.Error, "512 KiB") {
+	if _, r := b.next(10 * time.Second); r.Request != "r" || r.Hash != "h" || r.OK || !strings.Contains(r.Error.Error(), "512 KiB") {
 		t.Fatalf("%+v", r)
 	}
 	b.send(aliasfeed.Request{ID: "r2", Alias: "a", Hash: "h", Kind: "url", URL: srv.URL})

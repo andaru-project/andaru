@@ -840,7 +840,7 @@ export interface AcmeOrderStatus {
   state: 'idle' | 'running' | 'succeeded' | 'failed';
   lastAttemptAt?: string;
   lastSucceededAt?: string;
-  lastError?: string;
+  lastError?: EngineMessage;
   nextRenewAt?: string;
 }
 
@@ -1241,7 +1241,7 @@ export function isDynamicAddressAlias(alias: { kind?: string } | undefined): boo
 export interface DynamicAliasNameStatus {
   name: string;
   addresses?: string[] | null;
-  error?: string;
+  error?: EngineMessage;
   resolvedAt: string | null;
 }
 
@@ -1252,7 +1252,7 @@ export interface DynamicAliasStatus {
   lastSuccess: string | null;
   lastAttempt: string | null;
   entries: number;
-  lastError?: string;
+  lastError?: EngineMessage;
   failures: number;
   names?: DynamicAliasNameStatus[] | null;
 }
@@ -1281,7 +1281,10 @@ export interface AliasSearchItem {
   description?: string;
   kind?: AddressAlias['kind'];
   protocol?: PortAlias['protocol'];
+  /** summary is only data (addresses, ports, member names); summaryHighlights split it. */
   summary: string;
+  /** summaryMessage, when set, is the summary as shown: the engine's words around it, its {summary} param summary. */
+  summaryMessage?: EngineMessage;
   score: number;
   highlights: TextSegment[];
   summaryHighlights?: TextSegment[];

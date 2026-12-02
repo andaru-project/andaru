@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -21,6 +22,7 @@ import (
 
 	xacme "golang.org/x/crypto/acme"
 
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pki"
 )
 
@@ -39,6 +41,37 @@ const (
 	HTTP01Addr = "[::]:8480"
 )
 
+// Why an issuance failed.
+const (
+	accountKeyInvalid     msg.Key = "acme.accountKeyInvalid"
+	accountLookupFailed   msg.Key = "acme.accountLookupFailed"
+	acceptFailed          msg.Key = "acme.acceptFailed"
+	authorizationFailed   msg.Key = "acme.authorizationFailed"
+	authorizationNotDNS   msg.Key = "acme.authorizationNotDNS"
+	authorizationRead     msg.Key = "acme.authorizationRead"
+	certificateTooLarge   msg.Key = "acme.certificateTooLarge"
+	chainTooLong          msg.Key = "acme.chainTooLong"
+	challengeMissing      msg.Key = "acme.challengeMissing"
+	challengeUnsupported  msg.Key = "acme.challengeUnsupported"
+	challengeAnswerFailed msg.Key = "acme.challengeAnswerFailed"
+	domainUnrequested     msg.Key = "acme.domainUnrequested"
+	eabInvalid            msg.Key = "acme.eabInvalid"
+	finalizeFailed        msg.Key = "acme.finalizeFailed"
+	issueFailed           msg.Key = "acme.issueFailed"
+	listenFailed          msg.Key = "acme.listenFailed"
+	noAccountURL          msg.Key = "acme.noAccountURL"
+	noCertificate         msg.Key = "acme.noCertificate"
+	noDNSProvider         msg.Key = "acme.noDNSProvider"
+	orderCreateFailed     msg.Key = "acme.orderCreateFailed"
+	orderIncomplete       msg.Key = "acme.orderIncomplete"
+	orderStatus           msg.Key = "acme.orderStatus"
+	orderWaitFailed       msg.Key = "acme.orderWaitFailed"
+	registerFailed        msg.Key = "acme.registerFailed"
+	tokenInvalid          msg.Key = "acme.tokenInvalid"
+	tooManyAuthorizations msg.Key = "acme.tooManyAuthorizations"
+	validateFailed        msg.Key = "acme.validateFailed"
+)
+
 // OrderTopic and ResultTopic are the topics of one order's job and result.
 func OrderTopic(orderID string) string  { return "acme-order/" + orderID }
 func ResultTopic(orderID string) string { return "acme-result/" + orderID }
@@ -46,16 +79,16 @@ func ResultTopic(orderID string) string { return "acme-result/" + orderID }
 // Job is one issuance: the account and its credentials, the challenge's provider credentials and the CSR. It must
 // never be logged or published durably.
 type Job struct {
-	JobID        string    `json:"jobId"`
-	OrderID      string    `json:"orderId"`
-	AccountID    string    `json:"accountId"`
-	StagingTest  bool      `json:"stagingTest"`
-	DirectoryURL string    `json:"directoryUrl"`
-	Email        string    `json:"email,omitempty"`
-	AccountKey   string    `json:"accountKey"`
-	AccountURI   string    `json:"accountUri,omitempty"`
-	EABKeyID     string    `json:"eabKeyId,omitempty"`
-	EABHMAC      string    `json:"eabHmac,omitempty"`
+	JobID        string     `json:"jobId"`
+	OrderID      string     `json:"orderId"`
+	AccountID    string     `json:"accountId"`
+	StagingTest  bool       `json:"stagingTest"`
+	DirectoryURL string     `json:"directoryUrl"`
+	Email        string     `json:"email,omitempty"`
+	AccountKey   string     `json:"accountKey"`
+	AccountURI   string     `json:"accountUri,omitempty"`
+	EABKeyID     string     `json:"eabKeyId,omitempty"`
+	EABHMAC      string     `json:"eabHmac,omitempty"`
 	Domains      []string   `json:"domains"`
 	CSR          []byte     `json:"csr"`
 	Challenge    Challenge  `json:"challenge"`
@@ -98,15 +131,15 @@ type HTTP01Ready struct {
 
 // Result is what an issuance returned: the certificate and its chain, or why it failed. It holds no secret.
 type Result struct {
-	JobID       string `json:"jobId"`
-	OrderID     string `json:"orderId"`
-	AccountID   string `json:"accountId"`
-	StagingTest bool   `json:"stagingTest"`
-	OK          bool   `json:"ok"`
-	CertPEM     string `json:"certPem,omitempty"`
-	ChainPEM    string `json:"chainPem,omitempty"`
-	AccountURI  string `json:"accountUri,omitempty"`
-	Error       string `json:"error,omitempty"`
+	JobID       string     `json:"jobId"`
+	OrderID     string     `json:"orderId"`
+	AccountID   string     `json:"accountId"`
+	StagingTest bool       `json:"stagingTest"`
+	OK          bool       `json:"ok"`
+	CertPEM     string     `json:"certPem,omitempty"`
+	ChainPEM    string     `json:"chainPem,omitempty"`
+	AccountURI  string     `json:"accountUri,omitempty"`
+	Error       *msg.Error `json:"error,omitempty"`
 }
 
 // Issuer runs jobs. Its zero value talks to the real CA and DNS providers.
@@ -133,7 +166,9 @@ func (is *Issuer) Issue(ctx context.Context, job Job) Result {
 	certPEM, chainPEM, uri, err := is.issue(ctx, job)
 	res.AccountURI = uri
 	if err != nil {
-		res.Error = err.Error()
+		if !errors.As(err, &res.Error) {
+			res.Error = msg.Wrap(issueFailed, err)
+		}
 		return res
 	}
 	res.OK, res.CertPEM, res.ChainPEM = true, certPEM, chainPEM
@@ -143,10 +178,10 @@ func (is *Issuer) Issue(ctx context.Context, job Job) Result {
 func (is *Issuer) issue(ctx context.Context, job Job) (certPEM, chainPEM, accountURI string, err error) {
 	key, err := pki.ParseKey([]byte(job.AccountKey))
 	if err != nil {
-		return "", "", "", errors.New("the account key is not a PEM private key")
+		return "", "", "", msg.New(accountKeyInvalid)
 	}
 	if len(job.Domains) == 0 || len(job.CSR) == 0 {
-		return "", "", "", errors.New("the order has no domains or CSR")
+		return "", "", "", msg.New(orderIncomplete)
 	}
 	var cleanups []func()
 	defer func() {
@@ -182,10 +217,10 @@ func (is *Issuer) issue(ctx context.Context, job Job) (certPEM, chainPEM, accoun
 	accountURI = string(client.KID)
 	order, err := client.AuthorizeOrder(ctx, xacme.DomainIDs(job.Domains...))
 	if err != nil {
-		return "", "", accountURI, fmt.Errorf("create the order: %w", acmeError(err))
+		return "", "", accountURI, msg.New(orderCreateFailed).With(caParams(err, nil))
 	}
 	if len(order.AuthzURLs) > len(job.Domains) || len(order.AuthzURLs) > 100 {
-		return "", "", accountURI, errors.New("the CA returned more authorizations than requested domains")
+		return "", "", accountURI, msg.New(tooManyAuthorizations)
 	}
 	allowed := make(map[string]bool, len(job.Domains))
 	for _, d := range job.Domains {
@@ -200,24 +235,24 @@ func (is *Issuer) issue(ctx context.Context, job Job) (certPEM, chainPEM, accoun
 	for _, u := range order.AuthzURLs {
 		z, err := client.GetAuthorization(ctx, u)
 		if err != nil {
-			return "", "", accountURI, fmt.Errorf("read an authorization: %w", acmeError(err))
+			return "", "", accountURI, msg.New(authorizationRead).With(caParams(err, nil))
 		}
 		if z.Identifier.Type != "dns" {
-			return "", "", accountURI, fmt.Errorf("the CA requested a non-DNS authorization %q", z.Identifier.Type)
+			return "", "", accountURI, msg.New(authorizationNotDNS).With(map[string]any{"type": z.Identifier.Type})
 		}
 		ident := strings.ToLower(z.Identifier.Value)
 		if z.Wildcard && !strings.HasPrefix(ident, "*.") {
 			ident = "*." + ident
 		}
 		if !allowed[ident] {
-			return "", "", accountURI, fmt.Errorf("the CA requested an authorization for an unrequested domain %s", z.Identifier.Value)
+			return "", "", accountURI, msg.New(domainUnrequested).With(map[string]any{"domain": z.Identifier.Value})
 		}
 		if z.Status == xacme.StatusValid {
 			continue
 		}
 		i := slices.IndexFunc(z.Challenges, func(c *xacme.Challenge) bool { return c.Type == job.Challenge.Type })
 		if i < 0 {
-			return "", "", accountURI, fmt.Errorf("the CA offers no %s challenge for %s", job.Challenge.Type, z.Identifier.Value)
+			return "", "", accountURI, msg.New(challengeMissing).With(map[string]any{"challenge": job.Challenge.Type, "domain": z.Identifier.Value})
 		}
 		pending = append(pending, pendingAuthz{
 			authz:  z,
@@ -230,23 +265,23 @@ func (is *Issuer) issue(ctx context.Context, job Job) (certPEM, chainPEM, accoun
 		for _, p := range pending {
 			answer, err := client.HTTP01ChallengeResponse(p.chal.Token)
 			if err != nil {
-				return "", "", accountURI, err
+				return "", "", accountURI, msg.Wrap(challengeAnswerFailed, err)
 			}
 			if !responder.add(p.chal.Token, answer) {
-				return "", "", accountURI, errors.New("the CA sent an invalid HTTP-01 token")
+				return "", "", accountURI, msg.New(tokenInvalid)
 			}
 		}
 		for _, p := range pending {
 			if _, err := client.Accept(ctx, p.chal); err != nil {
-				return "", "", accountURI, fmt.Errorf("accept the challenge for %s: %w", p.authz.Identifier.Value, acmeError(err))
+				return "", "", accountURI, msg.New(acceptFailed).With(caParams(err, map[string]any{"domain": p.authz.Identifier.Value}))
 			}
 			if _, err := client.WaitAuthorization(ctx, p.authz.URI); err != nil {
-				return "", "", accountURI, fmt.Errorf("validate %s: %w", p.authz.Identifier.Value, acmeError(err))
+				return "", "", accountURI, caFailed(err, msg.New(validateFailed).With(caParams(err, map[string]any{"domain": p.authz.Identifier.Value})))
 			}
 		}
 	case "dns-01":
 		if job.Challenge.DNS01 == nil {
-			return "", "", accountURI, errors.New("the order has no DNS provider")
+			return "", "", accountURI, msg.New(noDNSProvider)
 		}
 		// Group authorizations sharing the same _acme-challenge.<domain> owner (e.g. example.com and *.example.com)
 		// so all TXT values are published before propagation polling caches the RRset.
@@ -272,7 +307,7 @@ func (is *Issuer) issue(ctx context.Context, job Job) (certPEM, chainPEM, accoun
 				for _, item := range batch {
 					value, err := client.DNS01ChallengeRecord(item.chal.Token)
 					if err != nil {
-						return "", "", accountURI, err
+						return "", "", accountURI, msg.Wrap(challengeAnswerFailed, err)
 					}
 					cleanup, err := is.publishDNS(ctx, dnsCfg, domain, value)
 					if cleanup != nil {
@@ -292,35 +327,35 @@ func (is *Issuer) issue(ctx context.Context, job Job) (certPEM, chainPEM, accoun
 				}
 				for _, item := range batch {
 					if _, err := client.Accept(ctx, item.chal); err != nil {
-						return "", "", accountURI, fmt.Errorf("accept the challenge for %s: %w", item.authz.Identifier.Value, acmeError(err))
+						return "", "", accountURI, msg.New(acceptFailed).With(caParams(err, map[string]any{"domain": item.authz.Identifier.Value}))
 					}
 					if _, err := client.WaitAuthorization(ctx, item.authz.URI); err != nil {
-						return "", "", accountURI, fmt.Errorf("validate %s: %w", item.authz.Identifier.Value, acmeError(err))
+						return "", "", accountURI, caFailed(err, msg.New(validateFailed).With(caParams(err, map[string]any{"domain": item.authz.Identifier.Value})))
 					}
 				}
 			}
 		}
 	default:
 		if len(pending) > 0 {
-			return "", "", accountURI, fmt.Errorf("unsupported challenge %q", job.Challenge.Type)
+			return "", "", accountURI, msg.New(challengeUnsupported).With(map[string]any{"challenge": job.Challenge.Type})
 		}
 	}
 	if _, err := client.WaitOrder(ctx, order.URI); err != nil {
-		return "", "", accountURI, fmt.Errorf("wait for the order: %w", acmeError(err))
+		return "", "", accountURI, caFailed(err, msg.New(orderWaitFailed).With(caParams(err, nil)))
 	}
 	der, _, err := client.CreateOrderCert(ctx, order.FinalizeURL, job.CSR, true)
 	if err != nil {
-		return "", "", accountURI, fmt.Errorf("finalize the order: %w", acmeError(err))
+		return "", "", accountURI, caFailed(err, msg.New(finalizeFailed).With(caParams(err, nil)))
 	}
 	if len(der) == 0 {
-		return "", "", accountURI, errors.New("the CA returned no certificate")
+		return "", "", accountURI, msg.New(noCertificate)
 	}
 	if len(der) > 10 {
-		return "", "", accountURI, errors.New("the CA returned too many certificates in the chain")
+		return "", "", accountURI, msg.New(chainTooLong)
 	}
 	certOut, chainOut := string(encodeDER(der[:1])), string(encodeDER(der[1:]))
 	if len(certOut) > 65536 || len(chainOut) > 65536 {
-		return "", "", accountURI, errors.New("the issued certificate or chain exceeds the size limit")
+		return "", "", accountURI, msg.New(certificateTooLarge)
 	}
 	return certOut, chainOut, accountURI, nil
 }
@@ -340,17 +375,17 @@ func register(ctx context.Context, client *xacme.Client, job Job) error {
 	}
 	_, err := client.Register(ctx, acct, xacme.AcceptTOS)
 	if err != nil && !errors.Is(err, xacme.ErrAccountAlreadyExists) {
-		return fmt.Errorf("register the account: %w", acmeError(err))
+		return msg.New(registerFailed).With(caParams(err, nil))
 	}
 	if errors.Is(err, xacme.ErrAccountAlreadyExists) || client.KID == "" {
 		existing, regErr := client.GetReg(ctx, "")
 		if regErr != nil {
-			return fmt.Errorf("look up existing account: %w", acmeError(regErr))
+			return msg.New(accountLookupFailed).With(caParams(regErr, nil))
 		}
 		client.KID = xacme.KeyID(existing.URI)
 	}
 	if client.KID == "" {
-		return errors.New("the CA returned no account URL")
+		return msg.New(noAccountURL)
 	}
 	return nil
 }
@@ -360,34 +395,51 @@ func decodeEAB(s string) ([]byte, error) {
 	s = strings.TrimRight(strings.TrimSpace(s), "=")
 	b, err := base64.RawURLEncoding.DecodeString(s)
 	if err != nil || len(b) == 0 {
-		return nil, errors.New("the EAB HMAC key is not base64url")
+		return nil, msg.New(eabInvalid)
 	}
 	return b, nil
 }
 
-// acmeError keeps a CA's problem document's type and detail, never a request URL or oversized body.
-func acmeError(err error) error {
-	var msg string
+// caParams is params with the CA's answer as the {detail}: its problem document's type and detail, or a failed
+// order's status or authorization's identifier, never a request URL or oversized body.
+func caParams(err error, params map[string]any) map[string]any {
+	var detail string
 	var e *xacme.Error
 	var oe *xacme.OrderError
 	var ae *xacme.AuthorizationError
 	var ue *url.Error
 	switch {
 	case errors.As(err, &e):
-		msg = fmt.Sprintf("%s: %s", e.ProblemType, e.Detail)
-	case errors.As(err, &oe):
-		msg = fmt.Sprintf("order %s", oe.Status)
-	case errors.As(err, &ae):
-		msg = fmt.Sprintf("authorization of %s failed", ae.Identifier)
+		detail = fmt.Sprintf("%s: %s", e.ProblemType, e.Detail)
+	case errors.As(err, &oe): // its Error() holds the order's URL
+		detail = oe.Status
+	case errors.As(err, &ae): // its Error() holds the authorization's URL
+		detail = ae.Identifier
 	case errors.As(err, &ue) && ue.Err != nil:
-		msg = ue.Err.Error()
+		detail = ue.Err.Error()
 	default:
-		msg = err.Error()
+		detail = err.Error()
 	}
-	if len(msg) > 512 {
-		msg = msg[:512]
+	if len(detail) > 512 {
+		detail = strings.ToValidUTF8(detail[:512], "")
 	}
-	return errors.New(msg)
+	p := map[string]any{"detail": detail}
+	maps.Copy(p, params)
+	return p
+}
+
+// caFailed is why a wait for an order or an authorization ended: the order's status or the authorization that
+// failed, or else m.
+func caFailed(err error, m *msg.Error) *msg.Error {
+	var oe *xacme.OrderError
+	var ae *xacme.AuthorizationError
+	switch {
+	case errors.As(err, &oe):
+		return msg.New(orderStatus).With(map[string]any{"status": oe.Status})
+	case errors.As(err, &ae):
+		return msg.New(authorizationFailed).With(map[string]any{"domain": ae.Identifier})
+	}
+	return m
 }
 
 func encodeDER(der [][]byte) []byte {

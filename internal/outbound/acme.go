@@ -8,7 +8,11 @@ import (
 
 	"github.com/andaru-project/andaru/internal/acme"
 	"github.com/andaru-project/andaru/internal/bus"
+	"github.com/andaru-project/andaru/internal/msg"
 )
+
+// acmeResultUnpublished is why an order that got its certificate failed: its result did not reach the engine.
+const acmeResultUnpublished msg.Key = "acme.resultUnpublished"
 
 const (
 	acmeIssueTimeout   = 14 * time.Minute
@@ -97,7 +101,7 @@ func (s *Service) handleACME(ctx context.Context, c *bus.Client, http01Slot, dns
 		s.Log.Warn("ACME result not published", "order", orderID, "error", err)
 		if res.OK {
 			// Fall back to a compact error result so the engine does not wait the full job timeout.
-			fallback := acme.Result{JobID: res.JobID, OrderID: res.OrderID, AccountID: res.AccountID, StagingTest: res.StagingTest, Error: "the issued certificate result could not be published"}
+			fallback := acme.Result{JobID: res.JobID, OrderID: res.OrderID, AccountID: res.AccountID, StagingTest: res.StagingTest, Error: msg.New(acmeResultUnpublished)}
 			if fp, ferr := bus.NewEvent(acme.ResultType, User, fallback); ferr == nil {
 				fbCtx, fbCancel := context.WithTimeout(ctx, acmePublishTimeout)
 				_ = c.Publish(fbCtx, acme.ResultTopic(orderID), fp, false)

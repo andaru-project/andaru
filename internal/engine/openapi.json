@@ -7435,9 +7435,9 @@
           "200": {"description": "Each alias's state", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["items"], "properties": {"items": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "name", "kind", "lastSuccess", "lastAttempt", "entries", "failures"], "properties": {
             "id": {"type": "string"}, "name": {"type": "string"}, "kind": {"type": "string", "enum": ["url", "hostnames"]},
             "lastSuccess": {"type": ["string", "null"], "format": "date-time"}, "lastAttempt": {"type": ["string", "null"], "format": "date-time"},
-            "entries": {"type": "integer", "minimum": 0}, "lastError": {"type": "string"}, "failures": {"type": "integer", "minimum": 0},
+            "entries": {"type": "integer", "minimum": 0}, "lastError": {"$ref": "#/components/schemas/EngineMessage", "description": "Why the last fetch failed; for a host-name alias whose names all failed, each name says why"}, "failures": {"type": "integer", "minimum": 0},
             "names": {"type": "array", "description": "A host-name alias's names", "items": {"type": "object", "additionalProperties": false, "required": ["name", "addresses", "resolvedAt"], "properties": {
-              "name": {"type": "string"}, "addresses": {"type": "array", "items": {"type": "string"}}, "error": {"type": "string"}, "resolvedAt": {"type": ["string", "null"], "format": "date-time"}}}}}}}}}}}},
+              "name": {"type": "string"}, "addresses": {"type": "array", "items": {"type": "string"}}, "error": {"$ref": "#/components/schemas/EngineMessage", "description": "Why the name's last resolution failed"}, "resolvedAt": {"type": ["string", "null"], "format": "date-time"}}}}}}}}}}}},
           "403": {"$ref": "#/components/responses/Forbidden"},
           "405": {"$ref": "#/components/responses/MethodNotAllowed"},
           "503": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}
@@ -9827,7 +9827,7 @@
       "PKITLSCryptKeyObject": {"type": "object", "required": ["value", "version"], "properties": {"value": {"$ref": "/api/v1/schema#/$defs/tlsCryptKeyView"}, "version": {"$ref": "#/components/schemas/Version"}}},
       "DDNSStatus": {"type": "object", "additionalProperties": false, "required": ["entries"], "properties": {"entries": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "name", "hostname", "provider", "enabled", "updating", "held", "failures", "nextTry", "ipv4", "ipv6"], "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "hostname": {"type": "string"}, "provider": {"type": "string"}, "enabled": {"type": "boolean"}, "updating": {"type": "boolean"}, "held": {"type": "boolean"}, "failures": {"type": "integer", "minimum": 0}, "nextTry": {"type": ["string", "null"], "format": "date-time"}, "ipv4": {"$ref": "#/components/schemas/DDNSFamilyStatus"}, "ipv6": {"$ref": "#/components/schemas/DDNSFamilyStatus"}}}}}},
       "DDNSFamilyStatus": {"type": ["object", "null"], "additionalProperties": false, "required": ["source"], "properties": {"source": {"enum": ["interface", "check", "host"]}, "current": {"type": "string"}, "waiting": {"$ref": "#/components/schemas/EngineMessage"}, "published": {"type": "string"}, "publishedAt": {"type": "string", "format": "date-time"}, "result": {"enum": ["published", "unchanged", "waiting", "failed"]}, "error": {"$ref": "#/components/schemas/EngineMessage"}, "message": {"$ref": "#/components/schemas/EngineMessage"}, "at": {"type": "string", "format": "date-time"}}},
-      "ACMEStatus": {"type": "object", "additionalProperties": false, "required": ["items", "accounts"], "properties": {"items": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["orderId", "accountId", "state"], "properties": {"orderId": {"type": "string"}, "accountId": {"type": "string"}, "certificateId": {"type": "string"}, "state": {"enum": ["idle", "running", "succeeded", "failed"]}, "lastAttemptAt": {"type": "string", "format": "date-time"}, "lastSucceededAt": {"type": "string", "format": "date-time"}, "lastError": {"type": "string"}, "nextRenewAt": {"type": "string", "format": "date-time"}}}}, "accounts": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["accountId", "status"], "properties": {"accountId": {"type": "string"}, "registeredUri": {"type": "string"}, "status": {"enum": ["unregistered", "valid"]}}}}}},
+      "ACMEStatus": {"type": "object", "additionalProperties": false, "required": ["items", "accounts"], "properties": {"items": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["orderId", "accountId", "state"], "properties": {"orderId": {"type": "string"}, "accountId": {"type": "string"}, "certificateId": {"type": "string"}, "state": {"enum": ["idle", "running", "succeeded", "failed"]}, "lastAttemptAt": {"type": "string", "format": "date-time"}, "lastSucceededAt": {"type": "string", "format": "date-time"}, "lastError": {"$ref": "#/components/schemas/EngineMessage", "description": "Why the last run failed"}, "nextRenewAt": {"type": "string", "format": "date-time"}}}}, "accounts": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["accountId", "status"], "properties": {"accountId": {"type": "string"}, "registeredUri": {"type": "string"}, "status": {"enum": ["unregistered", "valid"]}}}}}},
       "ACMEOrderStarted": {"type": "object", "additionalProperties": false, "required": ["orderId", "started"], "properties": {"orderId": {"type": "string"}, "started": {"const": true}}},
       "ACMEStagingStarted": {"type": "object", "additionalProperties": false, "required": ["orderId", "stagingTest"], "properties": {"orderId": {"type": "string"}, "stagingTest": {"const": true}}},
       "TextSegment": {
@@ -9887,7 +9887,12 @@
             ]
           },
           "summary": {
-            "type": "string"
+            "type": "string",
+            "description": "The alias's content, only data (addresses, ports, member names); summaryHighlights split it"
+          },
+          "summaryMessage": {
+            "$ref": "#/components/schemas/EngineMessage",
+            "description": "When set, the summary as shown: the engine's words around it, keyed; its {summary} param is summary, which the UI highlights"
           },
           "score": {
             "type": "integer"

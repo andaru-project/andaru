@@ -24,7 +24,16 @@ import (
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
+)
+
+// Why an alias's result is not taken.
+const (
+	aliasFetchFailed  msg.Key = "aliases.listFailed"
+	aliasLookupFailed msg.Key = "aliases.namesFailed"
+	aliasNameNetwork  msg.Key = "aliases.nameNetwork"
+	aliasNoAnswer     msg.Key = "aliases.noAnswer"
 )
 
 const (
@@ -411,8 +420,8 @@ func (f *aliasFeeds) record(m bus.Message) error {
 	before, failures := s.Members, s.Failures
 	reason := apply(a, &s, r, f.now().UTC())
 	changed := !slices.Equal(before, s.Members)
-	if reason == "" {
-		s.LastError, s.Failures = "", 0
+	if reason == nil {
+		s.LastError, s.Failures = nil, 0
 		f.log.Info("alias list fetched", "alias", id, "name", a.Name, "entries", len(s.Members), "changed", changed)
 	} else {
 		s.LastError, s.Failures = reason, s.Failures+1
@@ -424,7 +433,7 @@ func (f *aliasFeeds) record(m bus.Message) error {
 	// The notification is the alias's, raised while any wanted source of it keeps failing.
 	if s.Failures >= aliasFailures {
 		f.tell(a, s)
-	} else if reason == "" {
+	} else if reason == nil {
 		used, _ := f.used(want)
 		if inUse, stale := f.failing(id, aliasfeed.Sources(f.stateDir)[id], used); !inUse && (failures >= aliasFailures || stale && !f.cleared[id]) {
 			f.tell(a, aliasfeed.State{})
@@ -465,30 +474,30 @@ func (f *aliasFeeds) retry(src source, request string) {
 	f.nudge()
 }
 
-// apply records r in s and returns why it failed, or "" for a success. A failure never replaces the last good list.
-func apply(a config.DynamicAlias, s *aliasfeed.State, r aliasfeed.Result, now time.Time) string {
+// apply records r in s and returns why it failed, or nil for a success. A failure never replaces the last good list.
+func apply(a config.DynamicAlias, s *aliasfeed.State, r aliasfeed.Result, now time.Time) *msg.Error {
 	at := r.FetchedAt.UTC()
 	if at.IsZero() || at.After(now) {
 		at = now
 	}
 	if a.Kind == "url" {
 		if !r.OK {
-			return cmp.Or(r.Error, "fetch failed")
+			return cmp.Or(r.Error, msg.New(aliasFetchFailed))
 		}
 		members, err := aliasfeed.Members(r.Members)
 		if err != nil {
-			return "result not valid: " + err.Error()
+			return err
 		}
 		s.Members, s.LastSuccess = members, at
-		return ""
+		return nil
 	}
 	if !r.OK && len(r.Names) == 0 {
-		return cmp.Or(r.Error, "lookup failed")
+		return cmp.Or(r.Error, msg.New(aliasLookupFailed))
 	}
 	// Every name's answer is checked before any is kept. The alias fails only when every name does: a name that
 	// failed keeps its last good addresses, and its error is shown.
 	names := make([]aliasfeed.Name, len(a.Names))
-	var failed []string
+	failed := 0
 	var all []string
 	for i, name := range a.Names {
 		// Names match whatever their case, as the source's hash does; the alias's spelling is kept.
@@ -500,35 +509,36 @@ func apply(a config.DynamicAlias, s *aliasfeed.State, r aliasfeed.Result, now ti
 		got, ok := nameResult(r.Names, name)
 		switch {
 		case !ok:
-			got.Error = "no answer"
-		case got.Error == "" && len(got.Addresses) == 0:
-			got.Error = "no addresses"
-		case got.Error == "":
+			got.Error = msg.New(aliasNoAnswer)
+		case got.Error == nil && len(got.Addresses) == 0:
+			got.Error = aliasfeed.NoAddresses()
+		case got.Error == nil:
 			addresses, err := aliasfeed.Members(got.Addresses)
-			if err == nil && slices.ContainsFunc(addresses, func(m string) bool { return strings.Contains(m, "/") }) {
-				err = errors.New("a network is not an address")
-			}
 			if err != nil {
-				return "result not valid: " + name + ": " + err.Error()
+				return err
 			}
-			names[i].Addresses, names[i].Error, names[i].ResolvedAt = addresses, "", at
+			if slices.ContainsFunc(addresses, func(m string) bool { return strings.Contains(m, "/") }) {
+				return msg.New(aliasNameNetwork).With(map[string]any{"name": name})
+			}
+			names[i].Addresses, names[i].Error, names[i].ResolvedAt = addresses, nil, at
 		}
-		if got.Error != "" {
+		if got.Error != nil {
 			names[i].Error = got.Error
-			failed = append(failed, name+": "+got.Error)
+			failed++
 		}
 		all = append(all, names[i].Addresses...)
 	}
 	members, err := aliasfeed.Members(all)
 	if err != nil {
-		return "result not valid: " + err.Error()
+		return err
 	}
 	s.Names, s.Members = names, members
-	if len(failed) == len(a.Names) {
-		return strings.Join(failed, "; ")
+	// Each name's reason is its own, in s.Names.
+	if failed == len(a.Names) {
+		return aliasfeed.NoNameResolved()
 	}
 	s.LastSuccess = at
-	return ""
+	return nil
 }
 
 // nameResult returns a result's outcome for a name, whatever its case.
@@ -550,7 +560,13 @@ func (f *aliasFeeds) tell(a config.DynamicAlias, s aliasfeed.State) {
 	if s.Failures >= aliasFailures {
 		r.Severity, r.Link, r.Requires = notify.Warning, aliasesPage, string(authz.ConfigurationRead)
 		r.Subject = notify.Subject(fmt.Sprintf("The alias %s failed to refresh %d times in a row", a.Name, s.Failures))
-		r.Detail = notify.Detail(s.LastError + "\nThe last good list stays in use.")
+		detail := s.LastError.Error()
+		for _, n := range s.Names { // each name's own reason, so the notification says why
+			if n.Error != nil {
+				detail += "\n" + n.Name + ": " + n.Error.Error()
+			}
+		}
+		r.Detail = notify.Detail(detail + "\nThe last good list stays in use.")
 	}
 	topic, payload, err := notify.Event(aliasSource, r)
 	if err == nil {

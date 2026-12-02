@@ -2,7 +2,7 @@ import { Loader, MultiSelect, Select, Text, type ComboboxItem, type ComboboxPars
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { isAliasLiteral, parseAliasLiterals, type LiteralOption } from '../aliasLiteral';
 import { ApiClient, ApiError } from '../api';
-import { t } from '../i18n';
+import { engineText, t } from '../i18n';
 import { isDynamicAddressAlias, type AliasKinds, type AliasSearchItem, type TextSegment } from '../types';
 
 export interface AliasOption {
@@ -58,6 +58,19 @@ function Highlighted({ segments }: { segments: TextSegment[] }) {
     </>
   );
 }
+
+// Summary is an alias's summary, highlighted, inside the engine's words around it when it sends any: the {summary}
+// placeholder marks where it goes, wherever the language puts it.
+function Summary({ item }: { item: AliasSearchItem }) {
+  const data = item.summaryHighlights ? <Highlighted segments={item.summaryHighlights} /> : item.summary;
+  if (!item.summaryMessage) return data;
+  const mark = '\u0000';
+  const [before, after] = engineText({ ...item.summaryMessage, params: { ...item.summaryMessage.params, summary: mark } }).split(mark);
+  return after === undefined ? before : <>{before}{data}{after}</>;
+}
+
+// summaryText is the summary as it reads, to tell whether there is any.
+const summaryText = (item: AliasSearchItem) => (item.summaryMessage ? engineText(item.summaryMessage) : item.summary).trim();
 
 function labelForValue(
   aliasType: keyof AliasKinds,
@@ -308,10 +321,8 @@ function useAliasSearch({
       return (
         <div>
           <Text size="sm" component="div"><Highlighted segments={item.highlights} /></Text>
-          {item.summary && (
-            <Text size="xs" c="dimmed" component="div">
-              {item.summaryHighlights ? <Highlighted segments={item.summaryHighlights} /> : item.summary}
-            </Text>
+          {summaryText(item) && (
+            <Text size="xs" c="dimmed" component="div"><Summary item={item} /></Text>
           )}
         </div>
       );

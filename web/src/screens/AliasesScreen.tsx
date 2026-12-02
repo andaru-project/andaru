@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { ApiError, apiErrorMessage, reportError, type ApiClient } from '../api';
 import { formatRefreshInterval, isInsecureHttpUrl } from '../dynamicAlias';
 import { formatAddressAlias, formatPortAlias } from '../format';
-import { t } from '../i18n';
+import { engineText, t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import { isDynamicAddressAlias, type AddressAlias, type AliasKinds, type DynamicAliasStatus, type PortAlias, type SavedObject, type Session, type Snapshot } from '../types';
 import { useResource } from '../useResource';
@@ -22,7 +22,7 @@ const kindLabel = (row: Row) => t(row.kind === 'addresses' ? `aliases.kind.${row
 const formatEntryCount = (count: number) => t('aliases.status.entries', { count });
 
 function DynamicStatus({ status, timeZone }: { status: DynamicAliasStatus; timeZone: string }) {
-  const cleanError = (status.lastError ?? '').trim().replace(/\.+$/, '').trim();
+  const cleanError = (status.lastError ? engineText(status.lastError) : '').trim().replace(/\.+$/, '').trim();
   const hasFailure = Boolean(cleanError) || status.failures > 0;
   const summary = status.lastSuccess
     ? t('aliases.status.updated', { entries: formatEntryCount(status.entries), time: formatTimestamp(status.lastSuccess, timeZone) })
@@ -44,7 +44,7 @@ function DynamicStatus({ status, timeZone }: { status: DynamicAliasStatus; timeZ
 
   const nameEntries = Array.isArray(status.names) ? status.names : [];
   const resolvedCount = nameEntries.filter((entry) => Array.isArray(entry.addresses) && entry.addresses.length > 0).length;
-  const failedCount = nameEntries.filter((entry) => Boolean(entry.error?.trim())).length;
+  const failedCount = nameEntries.filter((entry) => Boolean(entry.error && engineText(entry.error).trim())).length;
 
   return (
     <>
@@ -64,7 +64,7 @@ function DynamicStatus({ status, timeZone }: { status: DynamicAliasStatus; timeZ
           <ul className="fixed-rules">
             {nameEntries.map((entry) => {
               const addresses = Array.isArray(entry.addresses) ? entry.addresses : [];
-              const entryError = entry.error?.trim() ?? '';
+              const entryError = entry.error ? engineText(entry.error).trim() : '';
               return (
                 <li key={entry.name}>
                   <strong>{entry.name}</strong>
@@ -306,8 +306,8 @@ export function AliasesScreen({ api, session, onSaved, onSessionLost }: AliasesS
           const matches = (row: Row) => {
             const status = statusFor(row);
             const nameStatusWords = (Array.isArray(status?.names) ? status.names : [])
-              .flatMap((entry) => [...(Array.isArray(entry.addresses) ? entry.addresses : []), entry.error ?? '']);
-            const text = [row.item.value.name, row.item.value.description ?? '', kindLabel(row), holds(row, names) ?? '', status?.lastError ?? '', ...nameStatusWords].join(' ').toLowerCase();
+              .flatMap((entry) => [...(Array.isArray(entry.addresses) ? entry.addresses : []), entry.error ? engineText(entry.error) : '']);
+            const text = [row.item.value.name, row.item.value.description ?? '', kindLabel(row), holds(row, names) ?? '', status?.lastError ? engineText(status.lastError) : '', ...nameStatusWords].join(' ').toLowerCase();
             return words.every((word) => text.includes(word));
           };
           const shown = rows.filter((row) => (show === 'all' || row.kind === show) && matches(row));

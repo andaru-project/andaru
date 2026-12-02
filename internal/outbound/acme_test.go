@@ -36,7 +36,7 @@ func TestACMEOrderRoundTripIsNotDurable(t *testing.T) {
 	}
 	select {
 	case r := <-results:
-		if r.JobID != "j1" || r.OrderID != "aco_1" || r.AccountID != "aca_1" || r.OK || r.Error == "" {
+		if r.JobID != "j1" || r.OrderID != "aco_1" || r.AccountID != "aca_1" || r.OK || r.Error == nil {
 			t.Fatalf("result %+v", r)
 		}
 	case <-time.After(10 * time.Second):

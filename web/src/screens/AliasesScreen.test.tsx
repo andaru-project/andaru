@@ -539,7 +539,7 @@ it('shows dynamic alias fetch status, failure streaks, per-name resolutions, fil
             lastSuccess: '2026-11-26T20:00:00Z',
             lastAttempt: '2026-11-26T21:00:00Z',
             entries: 14,
-            lastError: 'upstream HTTP 503',
+            lastError: { message: 'Fallback F.', key: 'aliases.httpStatus', params: { status: 503 } },
             failures: 3,
           },
           {
@@ -551,8 +551,8 @@ it('shows dynamic alias fetch status, failure streaks, per-name resolutions, fil
             entries: 1,
             failures: 0,
             names: [
-              { name: 'vpn.example.com', addresses: ['203.0.113.10'], error: 'stale AAAA', resolvedAt: '2026-11-26T20:30:00Z' },
-              { name: 'dead.example.com', addresses: null, error: 'NXDOMAIN', resolvedAt: null },
+              { name: 'vpn.example.com', addresses: ['203.0.113.10'], error: { message: 'Fallback A.', key: 'aliases.lookupFailed', params: { detail: 'stale AAAA' } }, resolvedAt: '2026-11-26T20:30:00Z' },
+              { name: 'dead.example.com', addresses: null, error: { message: 'Fallback B.', key: 'aliases.noAddresses' }, resolvedAt: null },
               { name: 'pending.example.com', addresses: [], resolvedAt: null },
             ],
           },
@@ -563,7 +563,7 @@ it('shows dynamic alias fetch status, failure streaks, per-name resolutions, fil
             lastSuccess: null,
             lastAttempt: '2026-11-26T21:15:00Z',
             entries: 0,
-            lastError: 'timeout! ',
+            lastError: { message: 'Fallback C.', key: 'common.detail', params: { detail: 'timeout! ' } },
             failures: 1,
           },
           {
@@ -583,7 +583,7 @@ it('shows dynamic alias fetch status, failure streaks, per-name resolutions, fil
             lastSuccess: null,
             lastAttempt: null,
             entries: 0,
-            lastError: 'stale-mismatch-error',
+            lastError: { message: 'Fallback D.', key: 'common.detail', params: { detail: 'stale-mismatch-error' } },
             failures: 5,
           },
           {
@@ -593,7 +593,7 @@ it('shows dynamic alias fetch status, failure streaks, per-name resolutions, fil
             lastSuccess: '2026-11-26T20:00:00Z',
             lastAttempt: '2026-11-26T20:00:00Z',
             entries: 2,
-            lastError: 'stale-dynamic-kind-error',
+            lastError: { message: 'Fallback E.', key: 'common.detail', params: { detail: 'stale-dynamic-kind-error' } },
             failures: 2,
             names: [{ name: 'old.example.com', addresses: ['198.51.100.9'], resolvedAt: '2026-11-26T20:00:00Z' }],
           },
@@ -603,7 +603,7 @@ it('shows dynamic alias fetch status, failure streaks, per-name resolutions, fil
   }, ['configuration.read']);
 
   expect(await screen.findByText(/14 entries · Last updated/)).toBeInTheDocument();
-  const errorMsg = screen.getByText(/Last refresh failed at .+ \(3 failures in a row\): upstream HTTP 503\. Keeping the last good list\./);
+  const errorMsg = screen.getByText(/Last refresh failed at .+ \(3 failures in a row\): The server answered with status 503\. Keeping the last good list\./);
   expect(errorMsg).toHaveClass('error-text');
 
   // 1-2 failures uses warning-text, preserves trailing '!', and does not claim a last good list when never succeeded.
@@ -615,8 +615,8 @@ it('shows dynamic alias fetch status, failure streaks, per-name resolutions, fil
   expect(screen.getByText(/1 entry · Last updated/)).toBeInTheDocument();
   expect(screen.getByText('Resolved names (1/3, 2 errors)')).toBeInTheDocument();
   expect(screen.getByText('203.0.113.10')).toBeInTheDocument();
-  expect(screen.getByText('(stale AAAA)')).toBeInTheDocument();
-  expect(screen.getByText('NXDOMAIN')).toBeInTheDocument();
+  expect(screen.getByText('(The name did not resolve: stale AAAA.)')).toBeInTheDocument();
+  expect(screen.getByText('The name has no addresses.')).toBeInTheDocument();
   expect(screen.getByText(/Not resolved yet/)).toBeInTheDocument();
   expect(screen.getByText('Not fetched yet — matches nothing until its first fetch.')).toBeInTheDocument();
   expect(screen.queryByText(/stale-mismatch-error/)).not.toBeInTheDocument();
@@ -629,7 +629,7 @@ it('shows dynamic alias fetch status, failure streaks, per-name resolutions, fil
   expect(rows()).toHaveLength(1);
   expect(rows()[0]).toHaveTextContent('vpn-peers');
   await user.clear(filterInput);
-  await user.type(filterInput, 'nxdomain');
+  await user.type(filterInput, 'no addresses');
   expect(rows()).toHaveLength(1);
   expect(rows()[0]).toHaveTextContent('vpn-peers');
   await user.clear(filterInput);

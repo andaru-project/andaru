@@ -108,9 +108,9 @@ func readMembers(stateDir, id, hash string) (v4, v6 []string) {
 		slog.Warn("alias set not filled; it matches nothing", "alias", id, "error", err)
 		return nil, nil
 	}
-	list, err := aliasfeed.Members(s.Members)
-	if err != nil {
-		slog.Warn("alias set not filled; it matches nothing", "alias", id, "error", err)
+	list, merr := aliasfeed.Members(s.Members) // a *msg.Error: in err, a nil one would not be nil
+	if merr != nil {
+		slog.Warn("alias set not filled; it matches nothing", "alias", id, "error", merr)
 		return nil, nil
 	}
 	return aliasfeed.Split(list)

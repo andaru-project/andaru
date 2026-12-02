@@ -30,7 +30,7 @@ type aliasStatus struct {
 	LastSuccess *time.Time   `json:"lastSuccess"`
 	LastAttempt *time.Time   `json:"lastAttempt"`
 	Entries     int          `json:"entries"`
-	LastError   string       `json:"lastError,omitempty"`
+	LastError   *msg.Error   `json:"lastError,omitempty"`
 	Failures    int          `json:"failures"`
 	Names       []nameStatus `json:"names,omitempty"`
 }
@@ -38,7 +38,7 @@ type aliasStatus struct {
 type nameStatus struct {
 	Name       string     `json:"name"`
 	Addresses  []string   `json:"addresses"`
-	Error      string     `json:"error,omitempty"`
+	Error      *msg.Error `json:"error,omitempty"`
 	ResolvedAt *time.Time `json:"resolvedAt"`
 }
 

@@ -18,6 +18,23 @@ import (
 
 	"github.com/andaru-project/andaru/internal/aliasfeed"
 	"github.com/andaru-project/andaru/internal/bus"
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Why an alias's list was not fetched, or a name not resolved.
+const (
+	aliasFetchFailed       msg.Key = "aliases.fetchFailed"
+	aliasHTTPStatus        msg.Key = "aliases.httpStatus"
+	aliasLineInvalid       msg.Key = "aliases.lineInvalid"
+	aliasListTooLarge      msg.Key = "aliases.listTooLarge"
+	aliasLocationInvalid   msg.Key = "aliases.locationInvalid"
+	aliasLookupFailed      msg.Key = "aliases.lookupFailed"
+	aliasNotList           msg.Key = "aliases.notList"
+	aliasRedirectDowngrade msg.Key = "aliases.redirectDowngrade"
+	aliasRedirectScheme    msg.Key = "aliases.redirectScheme"
+	aliasResultTooLarge    msg.Key = "aliases.resultTooLarge"
+	aliasTooManyRedirects  msg.Key = "aliases.tooManyRedirects"
+	aliasURLInvalid        msg.Key = "aliases.urlInvalid"
 )
 
 const (
@@ -36,11 +53,11 @@ func aliasClient(rt http.RoundTripper) *http.Client {
 			from, to := via[len(via)-1].URL.Scheme, req.URL.Scheme
 			switch {
 			case len(via) > maxRedirects:
-				return fmt.Errorf("more than %d redirects", maxRedirects)
+				return msg.New(aliasTooManyRedirects).With(map[string]any{"count": maxRedirects})
 			case to != "http" && to != "https":
-				return fmt.Errorf("redirect to a %q address refused", to)
+				return msg.New(aliasRedirectScheme).With(map[string]any{"scheme": cut(to, 32)})
 			case from == "https" && to != "https":
-				return errors.New("redirect from https to http refused")
+				return msg.New(aliasRedirectDowngrade)
 			}
 			return nil
 		}}
@@ -56,29 +73,33 @@ func lookupGo(ctx context.Context, name string) ([]netip.Addr, error) {
 }
 
 // fetchList fetches and parses the list at rawURL. Its error holds no URL: a query string may hold a token.
-func fetchList(ctx context.Context, client *http.Client, rawURL string) ([]string, error) {
+func fetchList(ctx context.Context, client *http.Client, rawURL string) ([]string, *msg.Error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return nil, errors.New("not a valid URL")
+		return nil, msg.New(aliasURLInvalid)
 	}
 	req.Header.Set("User-Agent", User)
 	resp, err := client.Do(req)
 	if err != nil {
-		if strings.Contains(err.Error(), "failed to parse Location header") {
-			return nil, errors.New("a redirect's Location does not parse") // net/http's error quotes it
+		var refused *msg.Error
+		switch {
+		case errors.As(err, &refused): // a redirect aliasClient refused
+			return nil, refused
+		case strings.Contains(err.Error(), "failed to parse Location header"):
+			return nil, msg.New(aliasLocationInvalid) // net/http's error quotes it
 		}
-		return nil, redact(err)
+		return nil, msg.Wrap(aliasFetchFailed, redact(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("status %d", resp.StatusCode)
+		return nil, msg.New(aliasHTTPStatus).With(map[string]any{"status": resp.StatusCode})
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxList+1))
 	if err != nil {
-		return nil, redact(err)
+		return nil, msg.Wrap(aliasFetchFailed, redact(err))
 	}
 	if len(body) > maxList {
-		return nil, errors.New("list larger than 1 MiB")
+		return nil, msg.New(aliasListTooLarge)
 	}
 	return parseList(body)
 }
@@ -86,11 +107,11 @@ func fetchList(ctx context.Context, client *http.Client, rawURL string) ([]strin
 // parseList reads one address or network per line, after a leading UTF-8 BOM. Blank lines, lines starting with #
 // or ;, and a comment after whitespace and # are ignored; any other line that does not parse fails the whole list.
 // The limit counts each entry once, in the form the sets take.
-func parseList(body []byte) ([]string, error) {
+func parseList(body []byte) ([]string, *msg.Error) {
 	body = bytes.TrimPrefix(body, []byte("\xef\xbb\xbf"))
 	// An HTML page (a login or error page served with 200) starts with a tag; no list line does.
 	if t := bytes.TrimSpace(body); len(t) > 0 && t[0] == '<' {
-		return nil, errors.New("not a list")
+		return nil, msg.New(aliasNotList)
 	}
 	seen := map[string]struct{}{}
 	n := 0
@@ -105,7 +126,7 @@ func parseList(body []byte) ([]string, error) {
 		}
 		m, err := aliasfeed.Members([]string{line})
 		if err != nil {
-			return nil, fmt.Errorf("line %d: %q is not an address or a network", n, cut(line, 64))
+			return nil, msg.New(aliasLineInvalid).With(map[string]any{"line": n, "text": cut(line, 64)})
 		}
 		seen[m[0]] = struct{}{}
 	}
@@ -126,17 +147,18 @@ func resolve(ctx context.Context, lookup func(context.Context, string) ([]netip.
 			var dns *net.DNSError
 			switch {
 			case errors.As(err, &dns):
-				r.Error = dns.Err // "no such host", without the server's address
+				// "no such host", without the server's address
+				r.Error = msg.New(aliasLookupFailed).With(map[string]any{"detail": dns.Err})
 			case err != nil:
-				r.Error = err.Error()
+				r.Error = msg.Wrap(aliasLookupFailed, err)
 			}
 			for _, a := range addrs {
-				if r.Error == "" && a.Zone() == "" { // a zoned address (fe80::1%eth0 in /etc/hosts) fits no set
+				if r.Error == nil && a.Zone() == "" { // a zoned address (fe80::1%eth0 in /etc/hosts) fits no set
 					r.Addresses = append(r.Addresses, a.Unmap().String())
 				}
 			}
-			if r.Error == "" && len(r.Addresses) == 0 {
-				r.Error = "no addresses"
+			if r.Error == nil && len(r.Addresses) == 0 {
+				r.Error = aliasfeed.NoAddresses()
 			}
 			mu.Lock()
 			out[name] = r
@@ -218,7 +240,7 @@ func (s *Service) handleAlias(ctx context.Context, c *bus.Client, slots chan str
 	payload, err := bus.NewEvent(aliasfeed.ResultType, User, r)
 	if err == nil && len(payload) > bus.MaxPayload {
 		// The bus would refuse it, or end the connection over a frame too long: the engine is told it failed instead.
-		r = aliasfeed.Result{Request: r.Request, Hash: r.Hash, Error: fmt.Sprintf("the result is larger than the bus takes (%d KiB)", bus.MaxPayload>>10)}
+		r = aliasfeed.Result{Request: r.Request, Hash: r.Hash, Error: msg.New(aliasResultTooLarge).With(map[string]any{"size": bus.MaxPayload >> 10})}
 		payload, err = bus.NewEvent(aliasfeed.ResultType, User, r)
 	}
 	if err == nil {
@@ -250,27 +272,26 @@ func (s *Service) handleAlias(ctx context.Context, c *bus.Client, slots chan str
 func (s *Service) fetch(ctx context.Context, alias string, req aliasfeed.Request) (aliasfeed.Result, int) {
 	r := aliasfeed.Result{Hash: req.Hash, FetchedAt: time.Now().UTC()}
 	if req.Kind == "url" {
-		var err error
-		if r.Members, err = fetchList(ctx, s.AliasHTTP, req.URL); err != nil {
-			r.Error = err.Error()
-		}
-		r.OK = err == nil
+		r.Members, r.Error = fetchList(ctx, s.AliasHTTP, req.URL)
+		r.OK = r.Error == nil
 		return r, len(r.Members)
 	}
-	// The engine decides from each name's outcome; OK and Error say the same for the log and for a reader.
+	// The engine decides from each name's outcome; OK and Error say the same for the log and for a reader. Each
+	// name's reason is its own.
 	r.Names = resolve(ctx, s.Lookup, req.Names)
-	var failed, all []string
+	failed := 0
+	var all []string
 	for _, name := range req.Names {
-		if n := r.Names[name]; n.Error != "" {
-			failed = append(failed, name+": "+n.Error)
+		if n := r.Names[name]; n.Error != nil {
+			failed++
 			s.Log.Warn("alias name not resolved", "alias", alias, "name", name, "reason", n.Error)
 		} else {
 			all = append(all, n.Addresses...)
 		}
 	}
-	r.OK = len(failed) < len(req.Names)
+	r.OK = failed < len(req.Names)
 	if !r.OK {
-		r.Error = strings.Join(failed, "; ")
+		r.Error = aliasfeed.NoNameResolved()
 	}
 	members, _ := aliasfeed.Members(all)
 	return r, len(members)

@@ -101,6 +101,44 @@ describe('AliasPicker', () => {
               { text: '-proxy', match: false },
             ],
           },
+          {
+            id: 'adr_wsgroup',
+            name: 'all-ws',
+            kind: 'group',
+            summary: 'ws-a, lan',
+            summaryMessage: { message: 'Fallback group.', key: 'aliasSearch.group', params: { summary: 'ws-a, lan' } },
+            score: 300,
+            highlights: [{ text: 'all-', match: false }, { text: 'ws', match: true }],
+            summaryHighlights: [{ text: 'ws', match: true }, { text: '-a, lan', match: false }],
+          },
+          {
+            id: 'adr_wsany',
+            name: 'ws-any',
+            kind: 'group',
+            summary: 'ICMP',
+            summaryMessage: { message: 'Fallback any.', key: 'aliasSearch.anyType', params: { summary: 'ICMP' } },
+            score: 200,
+            highlights: [{ text: 'ws', match: true }, { text: '-any', match: false }],
+            summaryHighlights: [{ text: 'ICMP', match: false }],
+          },
+          {
+            id: 'adr_wsbig',
+            name: 'ws-big',
+            kind: 'group',
+            summary: '',
+            summaryMessage: { message: 'Fallback size.', key: 'aliasSearch.groupSize', params: { count: 4 } },
+            score: 100,
+            highlights: [{ text: 'ws', match: true }, { text: '-big', match: false }],
+          },
+          {
+            id: 'adr_wsnone',
+            name: 'ws-none',
+            kind: 'group',
+            summary: '',
+            summaryMessage: { message: '' },
+            score: 50,
+            highlights: [{ text: 'ws', match: true }, { text: '-none', match: false }],
+          },
         ],
       }),
     });
@@ -115,7 +153,7 @@ describe('AliasPicker', () => {
 
     const options = await waitFor(() => {
       const found = screen.getAllByRole('option', { hidden: true });
-      expect(found.length).toBe(2);
+      expect(found.length).toBe(6);
       return found;
     });
 
@@ -136,6 +174,16 @@ describe('AliasPicker', () => {
     // Matching segments are bolded with <strong>.
     const strongs = Array.from(options[0].querySelectorAll('strong')).map((el) => el.textContent);
     expect(strongs).toEqual(['w', 's']);
+    // The engine's words around a summary are rendered from its key, the summary highlighted inside them.
+    expect(options[2].textContent).toContain('Group: ws-a, lan');
+    expect(Array.from(options[2].querySelectorAll('strong')).map((el) => el.textContent)).toEqual(['ws', 'ws']);
+    // Text after the highlighted summary renders, and a message with no {summary} renders alone.
+    expect(options[3].textContent).toContain('ICMP (any type)');
+    expect(options[4].textContent).toContain('Group (4 aliases)');
+    // A message that reads empty mounts no empty summary line.
+    expect(options[5].textContent).toBe('ws-none');
+    expect(Array.from(options[5].querySelectorAll('div')).filter((el) => el.textContent === '')).toHaveLength(0);
+    expect(options.map((o) => o.textContent).join(' ')).not.toContain('Fallback');
 
     // Picking an item not in initialOptions preserves its name in the selected pill.
     await user.click(options[0]);
