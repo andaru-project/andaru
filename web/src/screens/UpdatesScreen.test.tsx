@@ -74,6 +74,13 @@ it('shows available update, stages it, and confirms reboot with CSRF header', as
 
   expect(await screen.findByText('0.5.0-a.4')).toBeInTheDocument();
   expect(screen.getByText('0.5.0-a.5')).toBeInTheDocument();
+  // The previous image starts collapsed: its title and state show, its details do not.
+  const previous = screen.getByRole('button', { name: 'Previous image (rollback)' });
+  expect(previous).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.getByText('Retained')).toBeInTheDocument();
+  expect(screen.queryByText('0.5.0-a.3')).not.toBeInTheDocument();
+  await userEvent.click(previous);
+  expect(previous).toHaveAttribute('aria-expanded', 'true');
   expect(screen.getByText('0.5.0-a.3')).toBeInTheDocument();
   expect(screen.getAllByText('Verified')).toHaveLength(3);
   expect(screen.queryByText(/cosign/i)).not.toBeInTheDocument();
@@ -108,6 +115,7 @@ it('queues rollback after confirmation and offers Reboot to apply even when stag
   });
 
   render(<Harness api={new ApiClient('csrf-tok')} capabilities={['status.read', 'configuration.apply']} />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Previous image (rollback)' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Roll back to previous version' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Queue rollback' }));
 

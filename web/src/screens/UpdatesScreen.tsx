@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Group, Modal, Paper, Progress, Stack, Table, Text, Title } from '@mantine/core';
+import { AccordionChevron, Alert, Badge, Button, Collapse, Group, Modal, Paper, Progress, Stack, Table, Text, Title, UnstyledButton } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
 import { reportError, type ApiClient } from '../api';
 import { bytes } from '../format';
@@ -176,6 +176,7 @@ function DeploymentSection({
   extra,
   note,
   action,
+  collapsible,
 }: {
   id: string;
   title: string;
@@ -187,25 +188,47 @@ function DeploymentSection({
   extra?: ReactNode;
   note?: string;
   action?: ReactNode;
+  /** collapsible starts the section closed: its title opens it, and its badge stays in view. */
+  collapsible?: boolean;
 }) {
+  const [open, setOpen] = useState(!collapsible);
+  const body = `${id}-body`;
+  const content = <DeploymentContent deployment={deployment} extraRows={extraRows} extra={extra} note={note} action={action} />;
   return (
     <Paper component="section" withBorder p="md" aria-labelledby={id}>
-      <Group justify="space-between" mb="sm">
-        <Title order={3} size="h5" id={id}>{title}</Title>
+      <Group justify="space-between" mb={open ? 'sm' : 0}>
+        <Title order={3} size="h5" id={id}>
+          {collapsible ? (
+            <UnstyledButton aria-expanded={open} aria-controls={body} onClick={() => setOpen((o) => !o)} fw="inherit" fz="inherit">
+              <Group gap={6} wrap="nowrap">
+                <AccordionChevron style={{ transform: open ? undefined : 'rotate(-90deg)' }} />
+                {title}
+              </Group>
+            </UnstyledButton>
+          ) : (
+            title
+          )}
+        </Title>
         <Badge color={badgeColor} variant={badgeVariant}>{badgeLabel}</Badge>
       </Group>
-      <Stack gap="sm">
-        {(deployment || extraRows) && (
-          <Facts>
-            {deployment && <DeploymentRows deployment={deployment} />}
-            {extraRows}
-          </Facts>
-        )}
-        {extra}
-        {note && <Text size="sm" c="dimmed">{note}</Text>}
-        {action && <Group>{action}</Group>}
-      </Stack>
+      {collapsible ? <Collapse expanded={open} id={body}>{content}</Collapse> : content}
     </Paper>
+  );
+}
+
+function DeploymentContent({ deployment, extraRows, extra, note, action }: { deployment?: UpdateDeployment; extraRows?: ReactNode; extra?: ReactNode; note?: string; action?: ReactNode }) {
+  return (
+    <Stack gap="sm">
+      {(deployment || extraRows) && (
+        <Facts>
+          {deployment && <DeploymentRows deployment={deployment} />}
+          {extraRows}
+        </Facts>
+      )}
+      {extra}
+      {note && <Text size="sm" c="dimmed">{note}</Text>}
+      {action && <Group>{action}</Group>}
+    </Stack>
   );
 }
 
@@ -409,6 +432,7 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
               {status.rollback && (
                 <DeploymentSection
                   id="updates-rollback"
+                  collapsible
                   title={t('updates.rollback.title')}
                   badgeColor={status.state === 'rolling_back' ? 'yellow' : 'gray'}
                   badgeVariant="light"
