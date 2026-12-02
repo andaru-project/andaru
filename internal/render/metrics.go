@@ -69,8 +69,8 @@ func (r *renderer) metricsListen() (ifaces []string, addrs []netip.Prefix, ok bo
 		if i < 0 || !r.d.VirtualAddresses[i].held() {
 			continue
 		}
-		if p := prefixOf(r.d.VirtualAddresses[i].Address); p.IsValid() {
-			addrs = append(addrs, netip.PrefixFrom(p.Addr(), p.Addr().BitLen()))
+		if p := prefixOf(r.d.VirtualAddresses[i].Address); p.IsValid() { // a single address: validation refuses blocks
+			addrs = append(addrs, p)
 		}
 	}
 	return ifaces, addrs, len(ifaces)+len(addrs) > 0

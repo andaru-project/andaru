@@ -168,10 +168,14 @@ func TestMetricsVirtualAddressHeld(t *testing.T) {
 // The listener listens on single addresses: a held block of addresses is refused while it is enabled.
 func TestMetricsVirtualAddressSingle(t *testing.T) {
 	d := &declaration{
-		VirtualAddresses: []virtualAddress{{identity: identity{ID: "vip_1"}, Address: "203.0.113.8/29"}, {identity: identity{ID: "vip_2"}, Address: "203.0.113.20/32"}},
-		Metrics:          &metricsService{Enabled: true, VirtualAddresses: []string{"vip_2", "vip_1"}, Port: 9100},
+		VirtualAddresses: []virtualAddress{
+			{identity: identity{ID: "vip_1"}, Address: "203.0.113.8/29"}, {identity: identity{ID: "vip_2"}, Address: "203.0.113.20/32"},
+			{identity: identity{ID: "vip_3"}, Address: "203.0.113.21"}, {identity: identity{ID: "vip_4"}, Address: "2001:db8:1::/64"},
+		},
+		Metrics: &metricsService{Enabled: true, VirtualAddresses: []string{"vip_2", "vip_1", "vip_3", "vip_4"}, Port: 9100},
 	}
-	if got := validateMetrics(d); len(got) != 1 || got[0].Path != "/metrics/virtualAddresses/1" || got[0].Key != string(metricsVirtualNotSingle) {
+	if got := validateMetrics(d); len(got) != 2 || got[0].Path != "/metrics/virtualAddresses/1" || got[0].Key != string(metricsVirtualNotSingle) ||
+		got[1].Path != "/metrics/virtualAddresses/3" || got[1].Key != string(metricsVirtualNotSingle) {
 		t.Fatalf("enabled: %+v", got)
 	}
 	d.Metrics.Enabled = false
