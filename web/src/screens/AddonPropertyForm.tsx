@@ -44,6 +44,8 @@ export interface AddonFormContext {
   zones: Zone[];
   certificates: PKICertificate[];
   readOnly: boolean;
+  // requireRequired marks required settings as such; a disabled add-on may lack them.
+  requireRequired: boolean;
   // errors are keyed by JSON Pointer within the settings ('/backends/2/servers/0/port'); '' is the form's own.
   errors: Map<string, string>;
   // updateErrors changes the errors from their latest value. A row drawer holds its own copy until Done.
@@ -58,16 +60,19 @@ interface AddonPropertyFormProps {
   zones: Zone[];
   certificates?: PKICertificate[];
   readOnly: boolean;
+  // requireRequired is false for a disabled add-on, which may lack its required settings; true when left out.
+  requireRequired?: boolean;
   errors: Map<string, string>;
   onChange(next: AddonPropertyDraft): void;
   onErrors?(update: (errors: Map<string, string>) => Map<string, string>): void;
 }
 
-export function AddonPropertyForm({ properties, pages, draft, zones, certificates = [], readOnly, errors, onChange, onErrors }: AddonPropertyFormProps) {
+export function AddonPropertyForm({ properties, pages, draft, zones, certificates = [], readOnly, requireRequired = true, errors, onChange, onErrors }: AddonPropertyFormProps) {
   const context: AddonFormContext = {
     zones,
     certificates,
     readOnly,
+    requireRequired,
     errors,
     updateErrors: (update) => onErrors?.(update),
     root: { properties, values: draft.values },
@@ -128,7 +133,7 @@ interface AddonFieldsProps {
 
 // AddonFields edits one object: the settings at path '', or a row of a list at its JSON Pointer.
 export function AddonFields({ properties, pages, draft, path, context, onChange }: AddonFieldsProps) {
-  const { zones, certificates, readOnly, errors } = context;
+  const { zones, certificates, readOnly, requireRequired, errors } = context;
   const formRef = useRef<HTMLDivElement>(null);
   const zoneOptions = zones.map((z) => ({ value: z.id, label: z.name }));
   const certificateOptions = certificates.map((c) => ({
@@ -248,7 +253,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
             label={title}
             description={descriptionNode}
             descriptionProps={descriptionProps}
-            required={prop.required}
+            required={prop.required && requireRequired}
             disabled={readOnly}
             allowDecimal={false}
             min={prop.minimum}
@@ -266,7 +271,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
             label={title}
             description={descriptionNode}
             descriptionProps={descriptionProps}
-            required={prop.required}
+            required={prop.required && requireRequired}
             disabled={readOnly}
             autosize
             minRows={2}
@@ -284,7 +289,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
             label={title}
             description={descriptionNode}
             descriptionProps={descriptionProps}
-            required={prop.required}
+            required={prop.required && requireRequired}
             disabled={readOnly}
             autosize
             minRows={4}
@@ -325,7 +330,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
                 label={title}
                 description={descriptionNode}
                 descriptionProps={descriptionProps}
-                required={prop.required}
+                required={prop.required && requireRequired}
                 disabled={readOnly}
                 data={selectData}
                 searchable={searchable}
@@ -346,7 +351,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
               label={title}
               description={descriptionNode}
               descriptionProps={descriptionProps}
-              required={prop.required}
+              required={prop.required && requireRequired}
               disabled={readOnly}
               data={selectData}
               searchable={searchable}
@@ -367,7 +372,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
             label={title}
             description={descriptionNode}
             descriptionProps={descriptionProps}
-            required={prop.required}
+            required={prop.required && requireRequired}
             disabled={readOnly}
             data={zoneOptions}
             value={chosen}
@@ -389,7 +394,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
             label={title}
             description={descriptionNode}
             descriptionProps={descriptionProps}
-            required={prop.required}
+            required={prop.required && requireRequired}
             disabled={readOnly}
             searchable
             data={options}
@@ -414,7 +419,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
             label={title}
             description={descriptionNode}
             descriptionProps={descriptionProps}
-            required={prop.required}
+            required={prop.required && requireRequired}
             disabled={readOnly}
             searchable={options.length > longEnum}
             data={options}
@@ -472,7 +477,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
                 </Stack>
               }
               descriptionProps={{ component: 'div', id: descriptionId }}
-              required={prop.required && !existing}
+              required={prop.required && requireRequired && !existing}
               disabled={readOnly || removed}
               placeholder={existing && !existing.unresolved ? t('addons.form.secret.keep.placeholder') : t('addons.form.secret.placeholder')}
               autoComplete="new-password"
@@ -500,7 +505,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
             label={title}
             description={descriptionNode}
             descriptionProps={descriptionProps}
-            required={prop.required}
+            required={prop.required && requireRequired}
             disabled={readOnly}
             placeholder={prop.format ? formatPlaceholders[prop.format] : undefined}
             value={text}

@@ -151,7 +151,6 @@ export interface CatalogArgs {
   "addons.detail.downloadFailed": Record<never, never>;
   "addons.detail.downloadFirst.needsManager": Record<never, never>;
   "addons.detail.downloadRemoved": Record<never, never>;
-  "addons.detail.downloadStarted": Record<never, never>;
   "addons.detail.downloadUpdate": Record<never, never>;
   "addons.detail.downloadingConfigure": { name: string | number };
   "addons.detail.downloadingUpdate": Record<never, never>;

@@ -32,11 +32,13 @@ export function InstallAddonModal({ addon, loading, onClose, onConfirm }: Instal
       title={t('addons.install.title', { name })}
       centered
       lockScroll={false}
-      closeButtonProps={{ 'aria-label': t('common.close') }}
+      closeOnEscape={!loading}
+      closeOnClickOutside={!loading}
+      closeButtonProps={{ 'aria-label': t('common.close'), disabled: loading }}
     >
       <Stack>
         <Text size="sm">
-          {shown?.staged.present ? t('addons.install.body', { name, version }) : t('addons.install.body.download', { name, version })}
+          {shown?.staged?.present ? t('addons.install.body', { name, version }) : t('addons.install.body.download', { name, version })}
         </Text>
         {shown?.settingsKept && <Text size="sm">{t('addons.install.settingsKept')}</Text>}
         {manifest?.systemAccess && <SystemAccessNote reasons={manifest.systemAccess.reasons} />}
@@ -64,7 +66,7 @@ export function InstallAddonModal({ addon, loading, onClose, onConfirm }: Instal
             {(ports.fixed?.length ?? 0) > 0 && (
               <List size="sm" spacing={2}>
                 {(ports.fixed ?? []).map((port) => {
-                  const args = { name: port.name, protocol: port.protocol.toUpperCase(), port: port.port };
+                  const args = { name: port.name, protocol: (port.protocol ?? '').toUpperCase(), port: port.port };
                   return (
                     <List.Item key={port.name} className="tabular">
                       {port.lastPort ? t('addons.install.port.range', { ...args, lastPort: port.lastPort }) : t('addons.install.port', args)}

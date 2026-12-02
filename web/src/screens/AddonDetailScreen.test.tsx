@@ -559,7 +559,7 @@ it('keeps the installed version until an update is reviewed, then downloads and 
     </MemoryRouter>,
   );
 
-  expect(await screen.findByText(/keeps running version 1.0.0/)).toBeInTheDocument();
+  expect(await screen.findByText(/stays on version .*manifest 1.0.0/)).toBeInTheDocument();
   expect(screen.queryByLabelText('Region')).not.toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Review update' }));
   await user.type(await screen.findByLabelText('Region'), 'eu');
@@ -653,7 +653,7 @@ it('shows no download state for an installed add-on already downloaded', async (
   });
   renderDetail();
   expect(await screen.findByText('Sample Add-on')).toBeInTheDocument();
-  expect(screen.queryByText(/Ready to install|Not downloaded/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/^Downloaded$|Not downloaded/)).not.toBeInTheDocument();
 });
 
 it('says an add-on whose installed manifest no longer loads needs its update saved', async () => {
@@ -672,7 +672,7 @@ it('says an add-on whose installed manifest no longer loads needs its update sav
   expect(screen.getByText('Installed version unavailable')).toBeInTheDocument();
   expect(screen.queryByText(/manifest 1\.0\.0/)).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Review update' }));
-  expect(screen.getByText(/Installing the update saves them and opens Changes/)).toBeInTheDocument();
+  expect(screen.getByText(/Install update saves these settings and opens Review and apply/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Keep version/ })).not.toBeInTheDocument();
   expect(screen.getAllByRole('button', { name: 'Install update' })).toHaveLength(2);
 });
@@ -685,12 +685,17 @@ const zonesFixture = {
 };
 
 it('uninstalls with the settings choice the administrator makes', async () => {
+  // Uninstalled, the page reads the add-on as not installed: the notice stays.
+  let installed = true;
   const fetchMock = fetchRoutes({
-    '/api/v1/addons/sample': makeDetail(),
+    '/api/v1/addons/sample': () => jsonResponse(200, installed ? makeDetail() : { ...makeDetail(), installed: false, saved: undefined }),
     '/api/v1/config/zones': zonesFixture,
     '/api/v1/config/addons/org.andaru.sample': { value: makeDetail().saved, version: '4' },
     '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
-    'DELETE /api/v1/config/addons/org.andaru.sample': () => new Response(null, { status: 204 }),
+    'DELETE /api/v1/config/addons/org.andaru.sample': () => {
+      installed = false;
+      return new Response(null, { status: 204 });
+    },
   });
   renderDetail();
 
@@ -706,14 +711,23 @@ it('uninstalls with the settings choice the administrator makes', async () => {
   expect(confirm).toBeDisabled();
   await userEvent.click(within(dialog).getByRole('radio', { name: /Delete settings/ }));
   await userEvent.click(confirm);
-  expect(await screen.findByText(/Uninstalled the add-on and deleted its settings/)).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Install' })).toBeInTheDocument();
+  expect(screen.getByText(/Uninstalled the add-on and deleted its settings/)).toBeInTheDocument();
   const deletes = fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE');
   expect(deletes.map(([input]) => String(input))).toEqual(['/api/v1/config/addons/org.andaru.sample?settings=delete']);
   expect(new Headers(deletes[0][1]?.headers).get('If-Match')).toBe('"org.andaru.sample.4"');
 });
 
 it('installs an add-on again from its kept settings before showing them, disabled', async () => {
-  const kept = { ...makeDetail().saved!, enabled: true, installed: false };
+  // What the manifest no longer declares is not kept: an interface and a topic it has since dropped.
+  const base = makeDetail().saved!;
+  const kept = {
+    ...base,
+    enabled: true,
+    installed: false,
+    interfaces: [...base.interfaces!, { name: 'gone0', zone: 'zone-vpn' }],
+    busGrants: { publish: { ...base.busGrants!.publish, 'notification/addon.gone': 'granted' as const } },
+  };
   let saved: typeof kept | Omit<typeof kept, 'installed'> = kept;
   const puts: Array<{ ifMatch: string | null; body: Record<string, unknown> }> = [];
   fetchRoutes({
@@ -746,6 +760,8 @@ it('installs an add-on again from its kept settings before showing them, disable
   expect(puts[0].ifMatch).toBe('"org.andaru.sample.9"');
   expect(puts[0].body).toMatchObject({ id: 'org.andaru.sample', enabled: false, settings: { uiHost: 'sample.lan', authKey: { secret: 'authKey' } } });
   expect(puts[0].body).not.toHaveProperty('installed');
+  expect(puts[0].body.interfaces).toEqual([{ name: 'sample0', zone: 'zone-vpn' }]);
+  expect(puts[0].body.busGrants).toEqual({ publish: { 'notification/addon.sample': 'granted' } });
 });
 
 it('takes the installed state from the saved entry when it changed while the page loaded', async () => {

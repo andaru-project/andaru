@@ -263,7 +263,7 @@ it('lets only someone who manages add-ons install one not downloaded yet', async
   await screen.findByRole('heading', { name: 'Tailscale' });
   const install = within(tailscaleCard()).getByRole('button', { name: 'Install' });
   expect(install).toBeDisabled();
-  expect(install).toHaveAttribute('title', 'Someone who manages add-ons must download it first');
+  expect(install).toHaveAccessibleDescription('Someone who manages add-ons must download it first.');
 });
 
 it('shows an add-on uninstalled with its settings kept as not installed, offering Install or deleting them', async () => {

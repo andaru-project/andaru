@@ -8,13 +8,16 @@ export function SystemAccessBadge() {
 }
 
 // SystemAccessNote is why an add-on runs with system access, as its manifest says.
-export function SystemAccessNote({ reasons }: { reasons: string[] }) {
+export function SystemAccessNote({ reasons }: { reasons?: string[] }) {
+  const shown = (reasons ?? []).filter(Boolean);
   return (
     <Alert color="blue" variant="light" role="note" icon={<ShieldMark />} title={t('addons.detail.privileged')}>
-      <List size="sm" spacing={2}>
-        {/* Reasons are distinct as declared, not necessarily once translated: keyed by position. */}
-        {reasons.map((reason, i) => <List.Item key={i}>{reason}</List.Item>)}
-      </List>
+      {shown.length > 0 && (
+        <List size="sm" spacing={2}>
+          {/* Reasons are distinct as declared, not necessarily once translated: keyed by position. */}
+          {shown.map((reason, i) => <List.Item key={i}>{reason}</List.Item>)}
+        </List>
+      )}
     </Alert>
   );
 }

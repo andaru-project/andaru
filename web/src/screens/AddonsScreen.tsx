@@ -315,15 +315,18 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                               // Installing downloads it first, which only someone who manages add-ons may do.
                               const blocked = !item.staged.present && !item.staged.staging && !canManage;
                               return (
-                                <Button
-                                  size="xs"
-                                  loading={busy}
-                                  disabled={blocked}
-                                  title={blocked ? t('addons.install.needsManager') : undefined}
-                                  onClick={() => void openInstall(item)}
-                                >
-                                  {t('addons.install')}
-                                </Button>
+                                <>
+                                  <Button
+                                    size="xs"
+                                    loading={busy}
+                                    disabled={blocked}
+                                    aria-describedby={blocked ? `addon-install-blocked-${item.slug}` : undefined}
+                                    onClick={() => void openInstall(item)}
+                                  >
+                                    {t('addons.install')}
+                                  </Button>
+                                  {blocked && <Text id={`addon-install-blocked-${item.slug}`} size="xs" c="dimmed">{t('addons.install.needsManager')}</Text>}
+                                </>
                               );
                             })()}
                             {!item.installed && !(canReadConfig && canWriteConfig) && canManage && !item.staged.present && !item.staged.staging && (

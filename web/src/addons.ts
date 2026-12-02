@@ -1,6 +1,6 @@
 import { t } from './i18n';
-import type { ApiClient } from './api';
-import type { AddonDetailResponse, AddonProperty, AddonSavedEntry, SecretView, SecretWrite } from './types';
+import { ApiError, type ApiClient } from './api';
+import type { AddonBusGrantDecision, AddonDetailResponse, AddonProperty, AddonSavedEntry, SecretView, SecretWrite } from './types';
 
 export function safeExternalHttpUrl(raw: string): string | null {
   try {
@@ -28,9 +28,10 @@ export const healthBadgeColor: Record<string, string> = {
 };
 
 // versionLabel is an add-on's two versions: its software's, named only when the add-on has another name, and its manifest's.
-export function versionLabel(name: string, application: { name: string; version: string }, version: string): string {
-  const args = { application: application.name, version: application.version, manifest: version };
-  return application.name === name ? t('addons.version', args) : t('addons.version.named', args);
+export function versionLabel(name: string, application: { name: string; version: string } | undefined, version: string): string {
+  // Without its software's version, the manifest's stands for both.
+  const args = { application: application?.name || name, version: application?.version || version, manifest: version };
+  return !application?.name || application.name === name ? t('addons.version', args) : t('addons.version.named', args);
 }
 
 export function healthLabel(health: string): string {
@@ -452,19 +453,42 @@ export function buildSettingsPayload(
 }
 
 // installAddon installs an add-on disabled: it is downloaded first when it is not yet (and the user may download it),
-// and an add-on uninstalled with its settings kept starts from them. Nothing is applied: the saved entry is a change.
+// and an add-on uninstalled with its settings kept starts from what of them its manifest still declares. Nothing is
+// applied: the saved entry is a change.
 export async function installAddon(api: ApiClient, addon: AddonDetailResponse, canManage: boolean): Promise<void> {
-  if (!addon.staged.present && !addon.staged.staging && canManage) await api.stageAddon(addon.slug);
+  if (!addon.staged.present && !addon.staged.staging && canManage) {
+    try {
+      await api.stageAddon(addon.slug);
+    } catch (err) {
+      // Someone else started it meanwhile: it downloads all the same.
+      if (!(err instanceof ApiError && err.code === 'STAGE_IN_PROGRESS')) throw err;
+    }
+  }
   if (!addon.settingsKept) {
     await api.createAddonConfig({ id: addon.id, enabled: false });
     return;
   }
   const saved = await api.addonConfig(addon.id);
-  const entry: AddonSavedEntry = { ...saved.value, enabled: false };
-  delete entry.installed;
+  // Someone installed it meanwhile: it is installed.
+  if (saved.value.installed !== false) return;
+  const { manifest } = addon;
+  const entry: AddonSavedEntry = { id: addon.id, enabled: false };
   // Kept secrets are read as views; they are written back as references to the stored ones.
-  const { settings } = buildSettingsPayload(addon.manifest.properties, initialPropertyDraft(addon.manifest.properties, saved.value.settings), false);
+  const { settings } = buildSettingsPayload(manifest.properties, initialPropertyDraft(manifest.properties, saved.value.settings), false);
   if (settings) entry.settings = settings;
-  else delete entry.settings;
+  const interfaces = (saved.value.interfaces ?? []).filter((i) => manifest.interfaces?.some((spec) => spec.name === i.name));
+  if (interfaces.length > 0) entry.interfaces = interfaces;
+  const grants = (kept: Record<string, AddonBusGrantDecision> | undefined, specs: { topic: string }[] | undefined) =>
+    Object.fromEntries(Object.entries(kept ?? {}).filter(([topic]) => specs?.some((spec) => spec.topic === topic)));
+  const publish = grants(saved.value.busGrants?.publish, manifest.bus?.publish);
+  const subscribe = grants(saved.value.busGrants?.subscribe, manifest.bus?.subscribe);
+  if (Object.keys(publish).length + Object.keys(subscribe).length > 0) {
+    entry.busGrants = {
+      ...(Object.keys(publish).length > 0 ? { publish } : {}),
+      ...(Object.keys(subscribe).length > 0 ? { subscribe } : {}),
+    };
+  }
+  const ports = (saved.value.ports ?? []).filter((port) => manifest.ports?.userDefined || manifest.ports?.fixed?.some((spec) => spec.name === port.name));
+  if (ports.length > 0) entry.ports = ports;
   await api.replaceAddonConfig(addon.id, entry, saved.version);
 }
