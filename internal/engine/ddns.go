@@ -222,11 +222,8 @@ const (
 	ddnsOutboundSilent     msg.Key = "ddns.outboundSilent"
 )
 
-// ddnsNoHardware is why an Ethernet link whose NIC is not in the box has no address.
-var ddnsNoHardware = msg.New(ddnsWaitingNoHardware)
-
 // link is the observed link a family's segment runs on, mapped as the renderer names it: an Ethernet link by its
-// permanent MAC, any other by render.KernelName. why is ddnsNoHardware for an Ethernet link whose NIC is missing.
+// permanent MAC, any other by render.KernelName. why is ddnsWaitingNoHardware for an Ethernet link whose NIC is missing.
 func (a ddnsAddresses) link(f config.DDNSFamily) (l host.LinkStatus, why *msg.Error) {
 	match := func(l host.LinkStatus) bool { return l.Name == render.KernelName(f.LinkKind, f.LinkID) && l.Name != "" }
 	if f.LinkKind == "ethernet" {
@@ -238,7 +235,7 @@ func (a ddnsAddresses) link(f config.DDNSFamily) (l host.LinkStatus, why *msg.Er
 		return a.links[i], nil
 	}
 	if f.LinkKind == "ethernet" {
-		return host.LinkStatus{}, ddnsNoHardware
+		return host.LinkStatus{}, msg.New(ddnsWaitingNoHardware)
 	}
 	return host.LinkStatus{}, msg.New(ddnsWaitingUplinkDown)
 }
@@ -340,7 +337,7 @@ func (a ddnsAddresses) host(f config.DDNSFamily, ula bool) (netip.Addr, *msg.Err
 				return netip.Addr{}, msg.New(ddnsWaitingPrefixes)
 			}
 			l, why := a.link(f)
-			if why == ddnsNoHardware {
+			if why != nil && why.Key == ddnsWaitingNoHardware {
 				return netip.Addr{}, why
 			}
 			if p, has := a.delegated[l.Name]; why == nil && has {

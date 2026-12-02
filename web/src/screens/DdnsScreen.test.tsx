@@ -56,12 +56,12 @@ const status: DdnsStatus = {
     {
       id: 'ddn_1', name: 'home', hostname: 'home.example.com', provider: 'cloudflare', enabled: true, updating: false, held: false, failures: 2,
       nextTry: '2026-11-30T10:05:00Z',
-      ipv4: { source: 'interface', current: '81.2.69.2', published: '81.2.69.2', publishedAt: '2026-11-30T09:00:00Z', result: 'unchanged', message: { message: '1 other A record left as it is.', key: 'ddns.outcome.otherRecords', params: { count: 1, type: 'A' } }, at: '2026-11-30T09:00:00Z' },
-      ipv6: { source: 'host', current: '2001:db8:1:2::10', published: '2001:db8:1:1::10', result: 'failed', error: { message: 'The provider answered with status 500.', key: 'ddns.outcome.status', params: { status: 500 } }, at: '2026-11-30T10:00:00Z' },
+      ipv4: { source: 'interface', current: '81.2.69.2', published: '81.2.69.2', publishedAt: '2026-11-30T09:00:00Z', result: 'unchanged', message: { message: 'fallback', key: 'ddns.outcome.otherRecords', params: { count: 2, type: 'A' } }, at: '2026-11-30T09:00:00Z' },
+      ipv6: { source: 'host', current: '2001:db8:1:2::10', published: '2001:db8:1:1::10', result: 'failed', error: { message: 'fallback', key: 'ddns.outcome.status', params: { status: 500 } }, waiting: { message: 'fallback', key: 'ddns.waiting.noPrefix' }, at: '2026-11-30T10:00:00Z' },
     },
     {
       id: 'ddn_2', name: 'duck', hostname: 'box.duckdns.org', provider: 'duckdns', enabled: true, updating: false, held: false, failures: 0, nextTry: null,
-      ipv4: { source: 'check', waiting: { message: 'The uplink has no address yet.', key: 'ddns.waiting.noAddress' } }, ipv6: null,
+      ipv4: { source: 'check', waiting: { message: 'fallback', key: 'ddns.waiting.noAddress' } }, ipv6: null,
     },
   ],
 };
@@ -228,12 +228,14 @@ describe('DdnsScreen', () => {
     expect(within(homeRow).getByText('Cloudflare')).toBeInTheDocument();
     expect(await within(cell(homeRow, 'IPv4')).findByText('Published')).toBeInTheDocument();
     expect(within(homeRow).getByText('81.2.69.2')).toBeInTheDocument();
-    expect(within(homeRow).getByText('1 other A record left as it is.')).toBeInTheDocument();
+    expect(within(homeRow).getByText('2 other A records left as they are.')).toBeInTheDocument();
     expect(within(homeRow).getByText(/^Published: 2026-11-30/)).toBeInTheDocument();
     expect(within(cell(homeRow, 'IPv6')).getByText('Failed')).toBeInTheDocument();
     expect(within(homeRow).getByText('2001:db8:1:1::10')).toBeInTheDocument();
     expect(within(homeRow).getByText('Current: 2001:db8:1:2::10')).toBeInTheDocument();
-    expect(within(homeRow).getByText('The provider answered with status 500.')).toBeInTheDocument();
+    // An error wins over a waiting reason on the same family, and shows in red.
+    expect(within(homeRow).getByText('The provider answered with status 500.').style.color).toContain('red');
+    expect(within(homeRow).queryByText('The segment has no prefix yet.')).not.toBeInTheDocument();
     expect(within(homeRow).getByText('Failures: 2')).toBeInTheDocument();
     expect(within(homeRow).getByText(/^Next try: 2026-11-30/)).toBeInTheDocument();
     expect(within(homeRow).queryByText('Paused')).not.toBeInTheDocument();
@@ -241,6 +243,7 @@ describe('DdnsScreen', () => {
     expect(within(cell(duckRow, 'IPv4')).getByText('Waiting')).toBeInTheDocument();
     expect(within(duckRow).getByText('The uplink has no address yet.')).toBeInTheDocument();
     expect(within(cell(duckRow, 'IPv6')).getByText('Off')).toBeInTheDocument();
+    expect(within(table).queryByText('fallback')).not.toBeInTheDocument();
   });
 
   it('shows Unknown, not Off, for a published family without status', async () => {

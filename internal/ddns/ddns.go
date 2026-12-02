@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/netip"
@@ -41,6 +42,7 @@ var familyName = map[string]string{IPv4: "IPv4", IPv6: "IPv6"}
 
 // An outcome's messages. A {detail} is text from elsewhere: a library's error or the provider's answer.
 const (
+	outcomeAddressInvalid       msg.Key = "ddns.outcome.addressInvalid"
 	outcomeAnswerMismatch       msg.Key = "ddns.outcome.answerMismatch"
 	outcomeCheckFailed          msg.Key = "ddns.outcome.checkFailed"
 	outcomeCheckNotAddress      msg.Key = "ddns.outcome.checkNotAddress"
@@ -228,8 +230,10 @@ func Run(ctx context.Context, n *Net, job Job) Result {
 		if o.Error != nil {
 			params := map[string]any{}
 			for k, v := range o.Error.Params {
-				if s, ok := v.(string); ok {
-					v = clip(redact(s, forms)) // redacted whole, then cut: a cut could leave part of a secret
+				switch v.(type) {
+				case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
+				default:
+					v = clip(redact(fmt.Sprint(v), forms)) // redacted whole, then cut: a cut could leave part of a secret
 				}
 				params[k] = v
 			}
@@ -255,9 +259,12 @@ func Run(ctx context.Context, n *Net, job Job) Result {
 		}
 		var a netip.Addr
 		var m *msg.Error
+		var err error
 		if f.t.Check != "" {
 			a, m = check(ctx, n.HTTP(f.family, f.t.Local, false), f.family, f.t.Check)
-		} else if a, _ = netip.ParseAddr(f.t.Address); !familyOf(a, f.family) {
+		} else if a, err = netip.ParseAddr(f.t.Address); err != nil {
+			m = msg.Wrap(outcomeAddressInvalid, err)
+		} else if !familyOf(a, f.family) {
 			m = msg.New(outcomeWrongFamily).With(map[string]any{"family": familyName[f.family]})
 		}
 		if m != nil {

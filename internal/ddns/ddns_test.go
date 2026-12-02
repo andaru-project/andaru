@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -264,5 +266,39 @@ func TestResultReadsLegacyText(t *testing.T) {
 	}
 	if r.IPv4.Error.Error() != "status 500" || r.IPv6.Waiting.Error() != "w" || r.IPv6.Message.Error() != "m" {
 		t.Fatalf("result %+v %+v", r.IPv4, r.IPv6)
+	}
+}
+
+// echo is a provider whose outcome holds params of every kind, each echoing the secret.
+type echo struct{}
+
+func (echo) Families() (bool, bool) { return true, true }
+
+func (echo) Update(_ context.Context, _ *Net, job Job, due, _ map[string]netip.Addr) map[string]Outcome {
+	s := job.Secrets["k"]
+	return each(due, func(string, netip.Addr) Outcome {
+		return failed(msg.New(outcomeStatusAnswer).With(map[string]any{"status": 401, "detail": []string{s}, "flag": errors.New(s), "long": strings.Repeat("x", 400)}), false)
+	})
+}
+
+// Every param but a number is redacted and cut, whatever its type.
+func TestRunRedactsEveryParam(t *testing.T) {
+	providers["echo"] = echo{}
+	defer delete(providers, "echo")
+	r := Run(context.Background(), &Net{}, Job{Provider: "echo", Secrets: map[string]string{"k": "s3cr3t"}, IPv4: &Target{Address: "8.8.8.8", Due: true}})
+	p := outcome(t, r, IPv4).Error.Params
+	if p["status"] != 401 || p["detail"] != "[[redacted]]" || p["flag"] != "[redacted]" || len(p["long"].(string)) > 303 {
+		t.Fatalf("params %#v", p)
+	}
+}
+
+// An address that does not read says so, apart from one of the other family.
+func TestRunTellsAnUnreadableAddress(t *testing.T) {
+	r := Run(context.Background(), &Net{}, Job{Provider: "cloudflare", IPv4: &Target{Address: "garbage", Due: true}, IPv6: &Target{Address: "8.8.8.8", Due: true}})
+	if o := outcome(t, r, IPv4); o.Error.Key != outcomeAddressInvalid || o.Error.Params["detail"] == "" {
+		t.Fatalf("ipv4 %+v", o)
+	}
+	if o := outcome(t, r, IPv6); o.Error.Key != outcomeWrongFamily || o.Error.Error() != "The address is not an IPv6 address." {
+		t.Fatalf("ipv6 %+v", o)
 	}
 }

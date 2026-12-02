@@ -490,7 +490,7 @@ func TestDDNSEthernetUplinkByPermanentMAC(t *testing.T) {
 	b.nics = b.nics[:1]
 	c = b.coordinator()
 	c.schedule(context.Background())
-	if st, _ := c.status(context.Background()); st.Entries[0].IPv4.Waiting != ddnsNoHardware {
+	if st, _ := c.status(context.Background()); ddnsKey(st.Entries[0].IPv4.Waiting) != ddnsWaitingNoHardware {
 		t.Fatalf("family %+v", st.Entries[0].IPv4)
 	}
 }
