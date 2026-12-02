@@ -291,6 +291,13 @@ func TestParseManifestRejections(t *testing.T) {
 			wantErr: `subscribe topic "acme-order/+" is not one add-ons may use`,
 		},
 		{
+			name: "add-on cannot publish another add-on's notifications",
+			mutate: func(s string) string {
+				return strings.Replace(s, `"notification/addon.tailscale"`, `"notification/addon.other"`, 1)
+			},
+			wantErr: `publish topic "notification/addon.other" is not one add-ons may use`,
+		},
+		{
 			name: "add-on cannot subscribe to dynamic DNS jobs",
 			mutate: func(s string) string {
 				return strings.Replace(s, `"topic": "certificate/renewed"`, `"topic": "ddns-update/#"`, 1)
