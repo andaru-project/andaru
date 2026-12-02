@@ -1,6 +1,7 @@
 package msg
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 )
@@ -19,5 +20,20 @@ func TestWrap(t *testing.T) {
 	m := Wrap(NotFound, errors.New("remote says no"))
 	if m.Params["detail"] != "remote says no" || m.Key != NotFound {
 		t.Fatalf("%+v", m)
+	}
+}
+
+// A message survives JSON, and a plain string saved before messages had keys reads as its detail.
+func TestJSON(t *testing.T) {
+	var out struct{ A, B *Error }
+	raw, _ := json.Marshal(struct{ A *Error }{New(NotFound).With(map[string]any{"count": 2})})
+	if string(raw) != `{"A":{"message":"Resource not found.","key":"common.notFound","params":{"count":2}}}` {
+		t.Fatalf("marshal = %s", raw)
+	}
+	if err := json.Unmarshal([]byte(`{"A":{"key":"common.notFound","params":{"count":2}},"B":"old text"}`), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.A.Key != NotFound || out.A.Params["count"] != 2.0 || out.B.Key != Detail || out.B.Error() != "old text" {
+		t.Fatalf("A %+v, B %+v", out.A, out.B)
 	}
 }

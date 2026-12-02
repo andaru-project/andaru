@@ -1894,6 +1894,7 @@
   "engine.api.wireguard.statusUnavailable": "The WireGuard status is unavailable; inspect the engine journal.",
   "engine.common.actorRequired": "A verified actor is required.",
   "engine.common.auditUnavailable": "Security audit storage is unavailable.",
+  "engine.common.detail": "{detail}",
   "engine.common.methodNotAllowed": "Method not allowed.",
   "engine.common.notFound": "Resource not found.",
   "engine.common.requestInvalid": "The request is not valid.",

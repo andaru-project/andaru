@@ -9625,6 +9625,28 @@
           }
         ]
       },
+      "EngineMessage": {
+        "type": "object",
+        "description": "A message for the user. The web UI renders key with params in the user's language; message is its English, for other clients.",
+        "additionalProperties": false,
+        "required": [
+          "message",
+          "key"
+        ],
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string",
+            "description": "The message's key in the web UI's catalog: engine.<key>."
+          },
+          "params": {
+            "type": "object",
+            "description": "Values for the placeholders of the message's catalog text."
+          }
+        }
+      },
       "ErrorDetail": {
         "type": "object",
         "additionalProperties": false,
