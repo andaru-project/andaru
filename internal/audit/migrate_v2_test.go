@@ -126,6 +126,9 @@ func TestCertificateActionTargets(t *testing.T) {
 		{ActionUPnPMappingsCleared, "seg_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", false},
 		{ActionDDNSUpdate, "ddn_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", true},
 		{ActionDDNSUpdate, "", false},
+		{ActionSecretExported, "", true},
+		{ActionSecretExported, "sync-identity", true},
+		{ActionSecretExported, "ddn_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", false},
 	} {
 		if got := validTarget(tc.action, tc.target); got != tc.ok {
 			t.Errorf("validTarget(%s, %q) = %v, want %v", tc.action, tc.target, got, tc.ok)

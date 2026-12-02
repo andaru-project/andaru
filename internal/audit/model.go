@@ -371,6 +371,8 @@ func validTarget(action Action, target string) bool {
 		return objectTarget(target, "ovp_")
 	case ActionDDNSUpdate:
 		return objectTarget(target, "ddn_")
+	case ActionSecretExported:
+		return target == "sync-identity"
 	default:
 		return false
 	}
