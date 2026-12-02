@@ -60,8 +60,8 @@ func rfc2136Send(ctx context.Context, s RFC2136Settings, job Job, family string,
 	if ttl == 0 {
 		ttl = 300
 	}
-	secret := job.Secrets["tsigKey"]
-	if _, err := base64.StdEncoding.DecodeString(secret); err != nil {
+	tsigKey := job.Secrets["tsigKey"].Value()
+	if _, err := base64.StdEncoding.DecodeString(string(tsigKey)); err != nil {
 		return failed(msg.New(outcomeRFC2136KeyNotBase64), true)
 	}
 	// The reply's TSIG names the key in lowercase, as the library looks it up.
@@ -80,7 +80,7 @@ func rfc2136Send(ctx context.Context, s RFC2136Settings, job Job, family string,
 	m.RemoveRRset([]dns.RR{rr})
 	m.Insert([]dns.RR{rr})
 	server := net.JoinHostPort(s.Server, strconv.Itoa(port))
-	secrets := map[string]string{key: secret}
+	secrets := map[string]string{key: string(tsigKey)}
 	exchange := func(network string) (*dns.Msg, error) {
 		// Signing takes the TSIG stub out of m, so each exchange signs it again.
 		m.SetTsig(key, alg, 300, time.Now().Unix())

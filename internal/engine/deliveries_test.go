@@ -22,6 +22,7 @@ import (
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/delivery"
 	"github.com/andaru-project/andaru/internal/notify"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 type sentJob struct {
@@ -193,7 +194,7 @@ func TestLayerDeliversToChannels(t *testing.T) {
 func TestTestChannel(t *testing.T) {
 	events, ch := jobBus(t)
 	// A secrets file that cannot be written holds up no test, as it holds up no delivery.
-	unwritable := &secretsFile{path: filepath.Join(t.TempDir(), "missing", "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]string, error) {
+	unwritable := &secretsFile{path: filepath.Join(t.TempDir(), "missing", "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]secret.RevealedSecret, error) {
 		return nil, nil, nil, nil
 	}}
 	h := newHandlerWithAllServices(nil, http.NotFoundHandler(), nil, nil, nil, nil, nil, nil, notificationsAPI{channels: someChannels, secrets: unwritable, events: events}, nil)
@@ -333,8 +334,8 @@ func TestJobsNameSecretsNotValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer events.Close()
-	file := &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]string, error) {
-		return []config.NotificationChannel{opsChannel, lostChannel}, nil, map[string]string{"OPS_URL": "https://hooks.example/T0K3N", "OPS_AUTH": "Bearer X"}, nil
+	file := &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]secret.RevealedSecret, error) {
+		return []config.NotificationChannel{opsChannel, lostChannel}, nil, revealed(map[string]string{"OPS_URL": "https://hooks.example/T0K3N", "OPS_AUTH": "Bearer X"}), nil
 	}}
 	payloads := make(chan []byte, 4)
 	if _, err := events.Subscribe(delivery.Filter, func(_ string, payload []byte) {
@@ -395,8 +396,8 @@ func TestSavedDestinationIsTheJobs(t *testing.T) {
 func TestSecretsFileGoesWhenItCannotBeWritten(t *testing.T) {
 	values := map[string]string{"OPS_URL": "https://old.example/hook"}
 	var failed error
-	file := &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]string, error) {
-		return []config.NotificationChannel{opsChannel}, nil, values, failed
+	file := &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]secret.RevealedSecret, error) {
+		return []config.NotificationChannel{opsChannel}, nil, revealed(values), failed
 	}}
 	if err := file.write(context.Background()); err != nil {
 		t.Fatal(err)
@@ -424,7 +425,7 @@ func TestJobsPublishWhenTheSecretsFileFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer events.Close()
-	file := &secretsFile{path: filepath.Join(t.TempDir(), "missing", "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]string, error) {
+	file := &secretsFile{path: filepath.Join(t.TempDir(), "missing", "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]secret.RevealedSecret, error) {
 		return nil, nil, nil, nil
 	}}
 	payloads := make(chan []byte, 4)
@@ -458,8 +459,8 @@ func TestJobsPublishWhenTheSecretsFileFails(t *testing.T) {
 func TestSecretsFileHoldsOnlyWhatIsSent(t *testing.T) {
 	on := config.DDNSEntry{ID: "ddn_on", Enabled: true, Provider: "duckdns", Hostname: "a.duckdns.org", Secrets: map[string]string{"token": "D_TOKEN"}}
 	off := config.DDNSEntry{ID: "ddn_off", Provider: "duckdns", Hostname: "b.duckdns.org", Secrets: map[string]string{"token": "D_OFF"}}
-	file := &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]string, error) {
-		return []config.NotificationChannel{opsChannel}, []config.DDNSEntry{on, off}, map[string]string{"OPS_URL": "u", "D_TOKEN": "d", "D_OFF": "x"}, nil
+	file := &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]secret.RevealedSecret, error) {
+		return []config.NotificationChannel{opsChannel}, []config.DDNSEntry{on, off}, revealed(map[string]string{"OPS_URL": "u", "D_TOKEN": "d", "D_OFF": "x"}), nil
 	}}
 	if err := file.write(context.Background()); err != nil {
 		t.Fatal(err)
@@ -470,4 +471,13 @@ func TestSecretsFileHoldsOnlyWhatIsSent(t *testing.T) {
 		"ddn_on":  {Destination: entryJob(on).Destination(), Values: map[string]string{"D_TOKEN": "d"}}}) {
 		t.Fatalf("secrets file %s %v", raw, err)
 	}
+}
+
+// revealed loads every secret of values, by name, as the store does.
+func revealed(values map[string]string) map[string]secret.RevealedSecret {
+	out := map[string]secret.RevealedSecret{}
+	for name := range values {
+		out[name], _ = secret.Ref(name, true).Reveal(secret.Map(values))
+	}
+	return out
 }

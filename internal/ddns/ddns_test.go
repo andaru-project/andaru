@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // exchange is one request a fake provider expects, exactly, and its answer.
@@ -207,7 +209,7 @@ func TestCheckRefusesAnIPv6AnswerThatIsNotPublic(t *testing.T) {
 func TestRunRedactsSecrets(t *testing.T) {
 	f := newFake(t, true, exchange{method: "GET", uri: "/u?k=s3cr3t-token&ip=2001%3A4860%3A%3A8", status: 401, answer: "bad key s3cr3t-token"})
 	n, _ := f.net("")
-	r := Run(context.Background(), n, Job{Provider: "custom", Hostname: "h", Secrets: map[string]string{"key": "s3cr3t-token"},
+	r := Run(context.Background(), n, Job{Provider: "custom", Hostname: "h", Secrets: revealed(map[string]string{"key": "s3cr3t-token"}),
 		Settings: settings(t, CustomSettings{URL: f.srv.URL + "/u?k={secret.key}&ip={ip}"}), IPv6: &Target{Address: "2001:4860::8", Due: true}})
 	o := outcome(t, r, IPv6)
 	if o.OK || o.Stop || o.Error.Params["detail"] != "bad key [redacted]" || o.Error.Error() != "The provider answered with status 401: bad key [redacted]." {
@@ -234,7 +236,7 @@ func TestRunRedactsEscapedSecrets(t *testing.T) {
 	for _, echo := range []string{url.QueryEscape(secret), url.PathEscape(secret), `a b/\"c`, basic, "x"} {
 		f := newFake(t, true, exchange{method: "GET", uri: "/u", status: 500, answer: "echo " + echo})
 		n, _ := f.net("")
-		r := Run(context.Background(), n, Job{Provider: "custom", Secrets: map[string]string{"password": secret, "short": "x"},
+		r := Run(context.Background(), n, Job{Provider: "custom", Secrets: revealed(map[string]string{"password": secret, "short": "x"}),
 			Settings: settings(t, CustomSettings{URL: f.srv.URL + "/u", Auth: "basic", Username: "me"}), IPv4: &Target{Address: "8.8.8.8", Due: true}})
 		if o := outcome(t, r, IPv4); text(o.Error) != "The provider answered with status 500: echo [redacted]." {
 			t.Fatalf("echo %s: outcome %+v", echo, o)
@@ -250,7 +252,7 @@ func TestRunRedactsBeforeCutting(t *testing.T) {
 	f := newFake(t, true, exchange{method: "GET", uri: "/u", status: 400, answer: answer})
 	n, _ := f.net("")
 	s := CustomSettings{URL: f.srv.URL + "/u"}
-	r := Run(context.Background(), n, Job{Provider: "custom", Hostname: "h.example.com", Settings: settings(t, s), Secrets: map[string]string{"k": secret},
+	r := Run(context.Background(), n, Job{Provider: "custom", Hostname: "h.example.com", Settings: settings(t, s), Secrets: revealed(map[string]string{"k": secret}),
 		IPv4: &Target{Address: "8.8.8.8", Due: true}})
 	o := outcome(t, r, IPv4)
 	if strings.Contains(text(o.Error), "a b") || strings.Contains(text(o.Error), "a%20b") || !strings.Contains(text(o.Error), "[redacted]") {
@@ -275,7 +277,7 @@ type echo struct{}
 func (echo) Families() (bool, bool) { return true, true }
 
 func (echo) Update(_ context.Context, _ *Net, job Job, due, _ map[string]netip.Addr) map[string]Outcome {
-	s := job.Secrets["k"]
+	s := string(job.Secrets["k"].Value())
 	return each(due, func(string, netip.Addr) Outcome {
 		return failed(msg.New(outcomeStatusAnswer).With(map[string]any{"status": 401, "detail": []string{s}, "flag": errors.New(s), "long": strings.Repeat("x", 400)}), false)
 	})
@@ -285,7 +287,7 @@ func (echo) Update(_ context.Context, _ *Net, job Job, due, _ map[string]netip.A
 func TestRunRedactsEveryParam(t *testing.T) {
 	providers["echo"] = echo{}
 	defer delete(providers, "echo")
-	r := Run(context.Background(), &Net{}, Job{Provider: "echo", Secrets: map[string]string{"k": "s3cr3t"}, IPv4: &Target{Address: "8.8.8.8", Due: true}})
+	r := Run(context.Background(), &Net{}, Job{Provider: "echo", Secrets: revealed(map[string]string{"k": "s3cr3t"}), IPv4: &Target{Address: "8.8.8.8", Due: true}})
 	p := outcome(t, r, IPv4).Error.Params
 	if p["status"] != 401 || p["detail"] != "[[redacted]]" || p["flag"] != "[redacted]" || len(p["long"].(string)) > 303 {
 		t.Fatalf("params %#v", p)
@@ -305,9 +307,15 @@ func TestRunTellsAnUnreadableAddress(t *testing.T) {
 
 // A job on the bus names its secrets and holds none of their values.
 func TestJobCarriesNoSecretValue(t *testing.T) {
-	raw, err := json.Marshal(Job{SecretNames: map[string]string{"apiToken": "CF"}, Secrets: map[string]string{"apiToken": "T0K3N"}})
+	token, _ := secret.Ref("CF", true).Reveal(secret.Map{"CF": "T0K3N"})
+	job := Job{SecretNames: map[string]string{"apiToken": "CF"}, Secrets: map[string]secret.RevealedSecret{"apiToken": token}}
+	raw, err := json.Marshal(job)
 	if err != nil || strings.Contains(string(raw), "T0K3N") || !strings.Contains(string(raw), `"secrets":{"apiToken":"CF"}`) {
 		t.Fatalf("job %s %v", raw, err)
+	}
+	// Nor does it print one, as a log line or an error would show it: the loaded secret shows its name.
+	if s := fmt.Sprintf("%v %+v %#v", job, job, job); strings.Contains(s, "T0K3N") || !strings.Contains(s, "[secrets.CF]") {
+		t.Fatalf("job prints as %s", s)
 	}
 }
 
@@ -344,4 +352,13 @@ func TestSecretsUnavailableFailsOnlyWhatTheJobAsks(t *testing.T) {
 	if r := SecretsUnavailable(Job{IPv6: &Target{Check: "https://api6.ipify.org"}}); r.IPv6 == nil || r.IPv6.OK {
 		t.Fatalf("a check: %+v", r)
 	}
+}
+
+// revealed loads values as andaru-outbound does, each secret named as its credential is.
+func revealed(values map[string]string) map[string]secret.RevealedSecret {
+	out := map[string]secret.RevealedSecret{}
+	for name := range values {
+		out[name], _ = secret.Ref(name, true).Reveal(secret.Map(values))
+	}
+	return out
 }

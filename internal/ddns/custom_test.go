@@ -25,7 +25,7 @@ func TestCustomPerFamilyEscapesEachContext(t *testing.T) {
 		Headers: map[string]string{"X-Key": "{secret.tok}", "Content-Type": "application/json"},
 		Body:    `{"ip":"{ip}","other":"{ipv6}","note":"{secret.password}"}`, Auth: "basic", Username: "me",
 		Success: &CustomSuccess{Regex: `^(good|nochg) {ip}$`}}
-	job := Job{Hostname: "h.example.com", Provider: "custom", Settings: settings(t, s), Secrets: map[string]string{"tok": "a&b=c", "password": `pa"ss`},
+	job := Job{Hostname: "h.example.com", Provider: "custom", Settings: settings(t, s), Secrets: revealed(map[string]string{"tok": "a&b=c", "password": `pa"ss`}),
 		IPv4: &Target{Address: "8.8.8.8", Local: "8.8.8.1", Due: true}, IPv6: &Target{Address: "2001:4860::8", Local: "2001:4860::1", Due: true}}
 	// Families are sent in map order: serve them in a fixed one.
 	job4 := job
@@ -54,7 +54,7 @@ func TestCustomCombinedSendsOneRequestOverEitherFamily(t *testing.T) {
 	n, asked := f.net("")
 	s := CustomSettings{URL: f.srv.URL + "/u?a={ipv4}&aaaa={ipv6}", Requests: "combined", Auth: "bearer", AllowPrivateAddress: true,
 		Success: &CustomSuccess{Contains: "ok"}}
-	r := Run(context.Background(), n, Job{Provider: "custom", Settings: settings(t, s), Secrets: map[string]string{"token": "t0ken"},
+	r := Run(context.Background(), n, Job{Provider: "custom", Settings: settings(t, s), Secrets: revealed(map[string]string{"token": "t0ken"}),
 		IPv4: &Target{Address: "8.8.8.8", Due: true}, IPv6: &Target{Address: "2001:4860::8"}})
 	if o := outcome(t, r, IPv4); !o.OK || o.Address != "8.8.8.8" {
 		t.Fatalf("ipv4 %+v", o)
@@ -158,7 +158,7 @@ func TestCustomEscapesThePathAndAForm(t *testing.T) {
 	n, _ := f.net("")
 	s := CustomSettings{Method: "POST", URL: f.srv.URL + "/update/{secret.k}/{hostname}?k={secret.k}", Body: "ip={ip}&key={secret.k}",
 		Headers: map[string]string{"Content-Type": "application/x-www-form-urlencoded"}}
-	r := Run(context.Background(), n, Job{Provider: "custom", Hostname: "h.example.com", Settings: settings(t, s), Secrets: map[string]string{"k": "a/b c?"},
+	r := Run(context.Background(), n, Job{Provider: "custom", Hostname: "h.example.com", Settings: settings(t, s), Secrets: revealed(map[string]string{"k": "a/b c?"}),
 		IPv4: &Target{Address: "8.8.8.8", Due: true}})
 	if o := outcome(t, r, IPv4); !o.OK {
 		t.Fatalf("outcome %+v", o)
@@ -171,7 +171,7 @@ func TestCustomEscapesTheAuthority(t *testing.T) {
 	f := newFake(t, true, exchange{method: "GET", uri: "/u/x%40attacker.example%3A443", status: 200, answer: "good"})
 	n, _ := f.net("")
 	s := CustomSettings{URL: f.srv.URL + "/u/{secret.k}"}
-	r := Run(context.Background(), n, Job{Provider: "custom", Hostname: "h.example.com", Settings: settings(t, s), Secrets: map[string]string{"k": "x@attacker.example:443"},
+	r := Run(context.Background(), n, Job{Provider: "custom", Hostname: "h.example.com", Settings: settings(t, s), Secrets: revealed(map[string]string{"k": "x@attacker.example:443"}),
 		IPv4: &Target{Address: "8.8.8.8", Due: true}})
 	if o := outcome(t, r, IPv4); !o.OK {
 		t.Fatalf("outcome %+v", o)

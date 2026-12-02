@@ -25,6 +25,7 @@ import (
 	"github.com/andaru-project/andaru/internal/delivery"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // User is the user andaru-outbound runs as, and the name it gives the bus.
@@ -552,7 +553,7 @@ func sleep(ctx context.Context, d time.Duration) bool {
 // secrets reads the values of names, by their place, for the channel or dynamic DNS entry id, from the secrets file.
 // A value is read only for the destination it was saved with: a job from before its channel or entry changed fails,
 // rather than send the new value where it no longer goes.
-func (s *Service) secrets(id, destination string, names map[string]string) (map[string]string, error) {
+func (s *Service) secrets(id, destination string, names map[string]string) (map[string]secret.RevealedSecret, error) {
 	raw, err := os.ReadFile(cmp.Or(s.SecretsFile, delivery.SecretsFile))
 	var file delivery.Secrets
 	if err == nil {
@@ -565,13 +566,13 @@ func (s *Service) secrets(id, destination string, names map[string]string) (map[
 	if !ok || saved.Destination != destination {
 		return nil, msg.New(secretsElsewhere)
 	}
-	values := map[string]string{}
+	values := map[string]secret.RevealedSecret{}
 	for place, name := range names {
-		v, ok := saved.Values[name]
+		r, ok := secret.Ref(name, true).Reveal(secret.Map(saved.Values))
 		if !ok {
 			return nil, msg.New(secretsMissing)
 		}
-		values[place] = v
+		values[place] = r
 	}
 	return values, nil
 }
@@ -585,9 +586,13 @@ func (s *Service) resolve(job delivery.Job) (delivery.Job, error) {
 	if len(job.Secrets) == 0 {
 		return job, nil
 	}
-	values, err := s.secrets(job.Channel, job.Destination(), job.Secrets)
+	revealed, err := s.secrets(job.Channel, job.Destination(), job.Secrets)
 	if err != nil {
 		return job, err
+	}
+	values := map[string]string{} // the targets' credential fields are plain strings until their senders take the typed value
+	for place, r := range revealed {
+		values[place] = string(r.Value())
 	}
 	switch {
 	case job.Webhook != nil:
