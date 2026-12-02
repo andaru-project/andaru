@@ -40,12 +40,12 @@ const stored: MetricsService = {
   auth: { method: 'bearer', token: { secret: 'metrics_token_abc', isSet: true, version: '4', updatedAt: '2026-12-01T00:00:00Z' } },
 };
 
-function renderMetrics(caps = allCaps, onSaved = vi.fn()) {
+function renderMetrics(caps = allCaps, onSaved = vi.fn(), onSessionLost = vi.fn()) {
   const api = new ApiClient('');
   api.setCSRFToken('csrf');
   return render(
     <MemoryRouter>
-      <MetricsScreen api={api} session={session(caps)} onSaved={onSaved} onSessionLost={vi.fn()} />
+      <MetricsScreen api={api} session={session(caps)} onSaved={onSaved} onSessionLost={onSessionLost} />
     </MemoryRouter>,
   );
 }
@@ -457,6 +457,17 @@ describe('MetricsScreen', () => {
     await waitFor(() => expect(screen.getByText('/addons/metrics')).toBeVisible());
     expect(screen.getByText('/addons/stats/metrics')).toBeInTheDocument();
     expect(screen.getByText('/addons/stats/metrics/dns')).toBeInTheDocument();
+  });
+
+  it('reports a lost session when the add-on list answers 401', async () => {
+    fetchRoutes({
+      '/api/v1/config': snapshot,
+      '/api/v1/config/metrics': { state: 'saved', savedVersion: '8', version: '3', value: stored },
+      '/api/v1/addons': () => jsonResponse(401, { error: { code: 'UNAUTHENTICATED', message: 'Sign in.' } }),
+    });
+    const onSessionLost = vi.fn();
+    renderMetrics(addonCaps, vi.fn(), onSessionLost);
+    await waitFor(() => expect(onSessionLost).toHaveBeenCalled());
   });
 
   it('keeps the resources row when the add-on list fails or may not be read', async () => {

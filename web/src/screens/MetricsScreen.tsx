@@ -33,9 +33,13 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
   const readSeq = useRef(0);
   const load = useCallback(async () => {
     const seq = ++readSeq.current;
-    // The add-on list only adds rows to the add-on metrics: without it the page still shows the rest.
+    // The add-on list only adds rows to the add-on metrics: without it the page still shows the rest,
+    // but a lost session still ends the page like any other read.
     const [snapshot, metrics, addons] = await Promise.all([
-      api.config(), api.metrics(), canReadAddons ? api.addons().then((list) => list.items, () => null) : null,
+      api.config(), api.metrics(), canReadAddons ? api.addons().then((list) => list.items, (error) => {
+        if (error instanceof ApiError && error.status === 401) throw error;
+        return null;
+      }) : null,
     ]);
     return { snapshot, metrics, addons, seq };
   }, [api, canReadAddons]);
