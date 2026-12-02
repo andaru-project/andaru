@@ -158,9 +158,20 @@ export function runtimeSegments(value: Pick<MetricsService, 'segments'>, segment
   return segments.filter((s) => (value.segments ?? []).includes(s.id) && segmentHosts(s).dynamic);
 }
 
-// metricsUrls are the scrape URLs that answer for a saved listener: only node metrics' /metrics for now.
-export function metricsUrls(value: MetricsService | null | undefined, segments: Segment[], vips: VirtualAddress[]): string[] {
-  if (!value?.enabled || !value.nodeExporter || !value.port) return [];
+// metricsOrigins are the scheme, fixed host and port each scrape URL of an enabled saved listener starts with.
+export function metricsOrigins(value: MetricsService | null | undefined, segments: Segment[], vips: VirtualAddress[]): string[] {
+  if (!value?.enabled || !value.port) return [];
   const scheme = value.certificate ? 'https' : 'http';
-  return metricsHosts(value, segments, vips).map((h) => `${scheme}://${h}:${value.port}/metrics`);
+  return metricsHosts(value, segments, vips).map((h) => `${scheme}://${h}:${value.port}`);
+}
+
+// metricsUrls are the node metrics URLs that answer for a saved listener.
+export function metricsUrls(value: MetricsService | null | undefined, segments: Segment[], vips: VirtualAddress[]): string[] {
+  return value?.nodeExporter ? metricsOrigins(value, segments, vips).map((o) => `${o}/metrics`) : [];
+}
+
+// addonMetricPath is the listener's path of an add-on's declared metric: its default one, named /, has no name.
+export function addonMetricPath(slug: string, name: string): string {
+  const base = `/addons/${encodeURIComponent(slug)}/metrics`;
+  return name === '/' ? base : `${base}/${encodeURIComponent(name)}`;
 }

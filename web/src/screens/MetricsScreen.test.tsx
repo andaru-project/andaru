@@ -3,12 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { ApiClient, ApiError } from '../api';
 import {
-  checkMetrics, metricsDraftOf, metricsErrors, metricsPayload, metricsUrls, runtimeSegments, segmentHosts, storedSecret,
+  addonMetricPath, checkMetrics, metricsDraftOf, metricsErrors, metricsPayload, metricsUrls, runtimeSegments, segmentHosts, storedSecret,
 } from '../metricsEdit';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render } from '../test/render';
-import type { MetricsService, Segment, Snapshot, VirtualAddress } from '../types';
+import type { AddonSummary, MetricsService, Segment, Snapshot, VirtualAddress } from '../types';
 import { MetricsScreen } from './MetricsScreen';
 
 const allCaps = ['configuration.read', 'configuration.write'];
@@ -176,12 +176,29 @@ describe('metricsEdit', () => {
     expect(fields.get('method')).toBe('Wrong fields.');
   });
 
+  it('builds add-on metric paths: the default metric has no name', () => {
+    expect(addonMetricPath('stats', '/')).toBe('/addons/stats/metrics');
+    expect(addonMetricPath('stats', 'dns')).toBe('/addons/stats/metrics/dns');
+  });
+
   it('reads an odd view without crashing', () => {
     const odd = { enabled: true, port: 0 } as unknown as MetricsService;
     expect(metricsDraftOf(odd)).toMatchObject({ segments: [], virtualAddresses: [], method: 'basic', port: '' });
     expect(metricsUrls(odd, [], [])).toEqual([]);
   });
 });
+
+const addonCaps = [...allCaps, 'addons.read'];
+
+const statsAddon: AddonSummary = {
+  id: 'org.andaru.stats', slug: 'stats', name: 'Stats', version: '1.0.0', application: { name: 'Stats', version: '1.0.0' },
+  catalogImage: '', catalogImageTag: '', installed: true, hasWebUI: false, hasChangelog: false, hasIcon: false, unreviewedBusCount: 0,
+  staged: { present: true, staging: false, digest: '' },
+  runtime: { applied: true, activeState: 'active', health: 'healthy', updateAvailable: false },
+  // The engine sends a title as text or as a key of the add-on's catalogs, which addons() resolves.
+  metrics: [{ name: '/', title: 'All' }, { name: 'dns', title: { i18n: 'metric.dns' } as unknown as string }],
+  i18n: { en: { 'metric.dns': 'Queries' } },
+};
 
 const notFound = () => jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'Not set.', details: [] } });
 
@@ -269,7 +286,7 @@ describe('MetricsScreen', () => {
     expect(screen.getByRole('button', { name: 'Copy http://192.168.10.1:9100/metrics' })).toBeInTheDocument();
     expect(screen.getByText('This segment answers on the addresses it takes at run time:')).toBeInTheDocument();
     expect(screen.getByRole('listitem')).toHaveTextContent('wan');
-    expect(screen.queryByText(/addons/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add-on metrics' })).toHaveAttribute('aria-expanded', 'false');
 
     fireEvent.change(screen.getByLabelText('Port'), { target: { value: '9101' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -359,16 +376,107 @@ describe('MetricsScreen', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: 'monitor (192.168.10.5/32)' })));
   });
 
-  it('hides the run-time list while node metrics are off', async () => {
+  it('keeps listing add-on metrics and the run-time list while node metrics are off', async () => {
     fetchRoutes({
       '/api/v1/config': snapshot,
       '/api/v1/config/metrics': { state: 'saved', savedVersion: '8', version: '3', value: { ...stored, nodeExporter: false } },
+      '/api/v1/addons': { items: [statsAddon], safeMode: {} },
     });
-    renderMetrics();
+    renderMetrics(addonCaps);
 
-    expect(await screen.findByText('Node metrics are off: no metrics are served.')).toBeInTheDocument();
-    expect(screen.queryByText('This segment answers on the addresses it takes at run time:')).not.toBeInTheDocument();
-    expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
+    expect(await screen.findByText('Node metrics are off: only add-on metrics are served.')).toBeInTheDocument();
+    expect(screen.queryByText('http://192.168.10.1:9100/metrics')).not.toBeInTheDocument();
+    expect(screen.getByText('This segment answers on the addresses it takes at run time:')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add-on metrics' }));
+    await waitFor(() => expect(screen.getByText('http://192.168.10.1:9100/addons/stats/metrics')).toBeVisible());
+    expect(screen.getByText('http://192.168.10.1:9100/addons/metrics')).toBeVisible();
+  });
+
+  it('lists add-on metrics in a closed section: resources, then each installed add-on\'s metrics', async () => {
+    const odd = [
+      { ...statsAddon, slug: '', name: 'No slug' },
+      { ...statsAddon, slug: 'gone', name: 'Not installed', installed: false },
+      { ...statsAddon, slug: 'bare', name: 'No metrics', metrics: [] },
+      { ...statsAddon, slug: 'blank', name: 'Blank metric', metrics: [{ name: '', title: 'Nameless' }] },
+    ];
+    const stopped = { ...statsAddon, slug: 'dns', name: '', runtime: { ...statsAddon.runtime, activeState: 'inactive' }, metrics: [{ name: 'q', title: '' }] };
+    fetchRoutes({
+      '/api/v1/config': snapshot,
+      '/api/v1/config/metrics': { state: 'saved', savedVersion: '8', version: '3', value: { ...stored, certificate: 'crt_1', port: 9443 } },
+      '/api/v1/addons': { items: [statsAddon, stopped, ...odd], safeMode: {} },
+    });
+    renderMetrics(addonCaps);
+
+    const toggle = await screen.findByRole('button', { name: 'Add-on metrics' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('https://192.168.10.1:9443/addons/metrics')).not.toBeInTheDocument();
+    // Resources, Stats' two metrics and dns' one.
+    expect(screen.getByText('4')).toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await waitFor(() => expect(screen.getByText('https://192.168.10.1:9443/addons/metrics')).toBeVisible());
+    expect(screen.getByText('Resource use of every add-on')).toBeInTheDocument();
+    expect(screen.getByText('Stats')).toBeInTheDocument();
+    expect(screen.getByText('Queries')).toBeInTheDocument();
+    expect(screen.getByText('https://192.168.10.1:9443/addons/stats/metrics')).toBeInTheDocument();
+    expect(screen.getByText('https://192.168.10.1:9443/addons/stats/metrics/dns')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy https://192.168.10.1:9443/addons/stats/metrics/dns' })).toBeInTheDocument();
+    // A stopped add-on is marked; an empty name and title fall back to the slug and the metric's name.
+    const dns = screen.getByText('https://192.168.10.1:9443/addons/dns/metrics/q');
+    expect(screen.getByText('dns')).toBeInTheDocument();
+    expect(dns.parentElement?.previousElementSibling).toHaveTextContent('q');
+    expect(screen.getAllByText('Not running: answers once it runs')).toHaveLength(1);
+    for (const name of ['No slug', 'Not installed', 'No metrics', 'Blank metric']) expect(screen.queryByText(name)).not.toBeInTheDocument();
+    expect(screen.queryByText('No installed add-on declares metrics.')).not.toBeInTheDocument();
+  });
+
+  it('says so when no installed add-on declares metrics', async () => {
+    fetchRoutes({
+      '/api/v1/config': snapshot,
+      '/api/v1/config/metrics': { state: 'saved', savedVersion: '8', version: '3', value: stored },
+      '/api/v1/addons': { items: [{ ...statsAddon, metrics: undefined }], safeMode: {} },
+    });
+    renderMetrics(addonCaps);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Add-on metrics' }));
+    await waitFor(() => expect(screen.getByText('No installed add-on declares metrics.')).toBeVisible());
+    expect(screen.getByText('http://192.168.10.1:9100/addons/metrics')).toBeInTheDocument();
+  });
+
+  it('lists add-on paths alone when no address is fixed', async () => {
+    fetchRoutes({
+      '/api/v1/config': snapshot,
+      '/api/v1/config/metrics': { state: 'saved', savedVersion: '8', version: '3', value: { ...stored, segments: ['seg_wan'], virtualAddresses: [] } },
+      '/api/v1/addons': { items: [statsAddon], safeMode: {} },
+    });
+    renderMetrics(addonCaps);
+
+    expect(await screen.findByText('No segment or virtual address has a fixed address, so no URL can be listed.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add-on metrics' }));
+    await waitFor(() => expect(screen.getByText('/addons/metrics')).toBeVisible());
+    expect(screen.getByText('/addons/stats/metrics')).toBeInTheDocument();
+    expect(screen.getByText('/addons/stats/metrics/dns')).toBeInTheDocument();
+  });
+
+  it('keeps the resources row when the add-on list fails or may not be read', async () => {
+    const routes = fetchRoutes({
+      '/api/v1/config': snapshot,
+      '/api/v1/config/metrics': { state: 'saved', savedVersion: '8', version: '3', value: stored },
+      '/api/v1/addons': () => jsonResponse(500, { error: { code: 'INTERNAL', message: 'Boom.' } }),
+    });
+    const { unmount } = renderMetrics(addonCaps);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add-on metrics' }));
+    await waitFor(() => expect(screen.getByText('http://192.168.10.1:9100/addons/metrics')).toBeVisible());
+    expect(screen.getByText('1')).toBeInTheDocument();
+    expect(screen.queryByText('No installed add-on declares metrics.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    unmount();
+
+    routes.mockClear();
+    renderMetrics();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add-on metrics' }));
+    await waitFor(() => expect(screen.getByText('http://192.168.10.1:9100/addons/metrics')).toBeVisible());
+    expect(routes.mock.calls.map(([url]) => String(url))).not.toContain('/api/v1/addons');
   });
 
   it('lists deleted ids as missing so they can be unticked', async () => {

@@ -740,6 +740,35 @@ func TestAddonSummaryMarksSystemAccess(t *testing.T) {
 	}
 }
 
+// A listed add-on carries the metrics its installed manifest declares, for the metrics page; one not installed, one whose
+// pin does not load (it lists the catalog's entry) and the detail carry none.
+func TestAddonSummaryMetrics(t *testing.T) {
+	api := newAddonsAPI(nil, nil, "", "", nil, nil, nil)
+	cat := metricsAddonCatalog(t)
+	m, _ := cat.BySlug("stats")
+	installed := map[string]addonSavedEntry{m.ID: {ID: m.ID, Enabled: true}}
+	summary := func(saved map[string]addonSavedEntry, pinUnavailable, detail bool) string {
+		s := api.buildSummary(t.Context(), m, cat, pinUnavailable, detail, false, saved, stagedSnapshot{}, nil, generation.SafeModeStatus{})
+		raw, err := json.Marshal(s.Metrics)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	if got, want := summary(installed, false, false), `[{"name":"/","title":"All"},{"name":"dns","title":"DNS"}]`; got != want {
+		t.Fatalf("installed: %s, want %s", got, want)
+	}
+	for name, got := range map[string]string{
+		"not installed":   summary(nil, false, false),
+		"pin unavailable": summary(installed, true, false),
+		"detail":          summary(installed, false, true),
+	} {
+		if got != "null" {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+}
+
 // A saved entry the catalog no longer lists still lists, marked: an installed one with its pinned manifest, a kept one
 // from its saved entry alone, and only to configuration readers.
 func TestAddonsAPINotInCatalog(t *testing.T) {
