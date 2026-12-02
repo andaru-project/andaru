@@ -39,3 +39,10 @@ Every text a person reads is translatable ([design](docs/superpowers/specs/2026-
   unredacted: it does not look for values under 6 bytes, may leave two bytes at each end of a base64 encoding that
   holds one, and finds a value cut short only before a cut's ellipsis. It knows the store's current values only: a
   notification published before its secret was replaced is scrubbed against the new value, so the old one can remain.
+- **Typed secrets** ([#381](https://github.com/andaru-project/andaru/issues/381)): new code carries a secret in the
+  types of `internal/secret`, never in a `string`. A reference to a stored secret is a `secret.Secret`, which prints as
+  `[secrets.<name>]`; its value, from `Secret.Reveal`, is a `secret.SecretValue`, which helpers take as it is and
+  which prints, logs and serializes as `***`. Only the final call into a library converts it, `string(v)`.
+  `internal/secretcheck` (run by `go test`) refuses revealing a secret, converting its value and building one from a
+  plain string anywhere but the call sites on its allowlist, and keeping a value in an unexported struct field or as a
+  map key; adding a site there is a reviewed change.

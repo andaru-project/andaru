@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Message keys of secrets.
@@ -38,20 +39,9 @@ type secretDocument struct {
 func emptySecrets() secretDocument {
 	return secretDocument{SchemaVersion: 1, Scopes: map[string]map[string]secretEntry{"core": {}}}
 }
-func validSecretName(s string) bool {
-	if len(s) < 1 || len(s) > 64 {
-		return false
-	}
-	for i, c := range s {
-		if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c == '_' || i > 0 && c >= '0' && c <= '9') {
-			return false
-		}
-	}
-	return true
-}
 func secretPrecondition(doc secretDocument, scope string, pw map[string]any, path string) *Fault {
 	name, ok := pw["secret"].(string)
-	if !ok || !validSecretName(name) {
+	if !ok || !secret.ValidName(name) {
 		return nil
 	}
 	raw, exists := pw["expectedVersion"]
@@ -107,7 +97,7 @@ func validateSecrets(doc secretDocument, head Version) error {
 		for name, v := range entries {
 			n, e := strconv.ParseInt(string(v.Version), 10, 64)
 			_, te := time.Parse(time.RFC3339Nano, v.UpdatedAt)
-			if !validSecretName(name) || e != nil || n <= 0 || n > h || te != nil || len(v.Value) > maxSecretBytes || strings.ContainsRune(v.Value, 0) {
+			if !secret.ValidName(name) || e != nil || n <= 0 || n > h || te != nil || len(v.Value) > maxSecretBytes || strings.ContainsRune(v.Value, 0) {
 				return validationError{fieldError("", msg.New(secretsValueOrVersionInvalid))}
 			}
 			if scope == "core" && v.Kind == "addon" || scope != "core" && v.Kind != "addon" {

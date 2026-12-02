@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Message keys of notifications.
@@ -87,7 +88,7 @@ func notificationChannels(state savedState) (result []NotificationChannel) {
 // OutboundSecrets returns the notification channels and the dynamic DNS entries of the saved head and, by name, the
 // values of the secrets they reference: what andaru-outbound may read, and no other secret. All come from one read,
 // so the values are those of the channels and entries returned.
-func (s *Store) OutboundSecrets(ctx context.Context) (channels []NotificationChannel, entries []DDNSEntry, result map[string]string, err error) {
+func (s *Store) OutboundSecrets(ctx context.Context) (channels []NotificationChannel, entries []DDNSEntry, result map[string]secret.SecretValue, err error) {
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
 		channels, entries, result = outboundSecretsOf(&state)
 		return nil
@@ -109,8 +110,8 @@ func (s *Store) SecretValues(ctx context.Context) (values []string, err error) {
 	return
 }
 
-func outboundSecretsOf(state *savedState) (channels []NotificationChannel, entries []DDNSEntry, result map[string]string) {
-	channels, entries, result = notificationChannels(*state), ddnsEntriesOf(state), map[string]string{}
+func outboundSecretsOf(state *savedState) (channels []NotificationChannel, entries []DDNSEntry, result map[string]secret.SecretValue) {
+	channels, entries, result = notificationChannels(*state), ddnsEntriesOf(state), map[string]secret.SecretValue{}
 	var refs []channelSecret
 	for _, c := range state.Config.Notifications.Channels {
 		refs = append(refs, c.secrets()...)
@@ -118,15 +119,24 @@ func outboundSecretsOf(state *savedState) (channels []NotificationChannel, entri
 	for _, e := range state.Config.DDNS {
 		refs = append(refs, e.secrets()...)
 	}
+	core := scopeStore(state.Secrets.Scopes["core"])
 	for _, s := range refs {
 		if s.ref == nil || s.ref.Unresolved {
 			continue
 		}
-		if entry, ok := state.Secrets.Scopes["core"][s.ref.Secret]; ok {
-			result[s.ref.Secret] = entry.Value
+		if v, ok := secret.Ref(s.ref.Secret, true).Reveal(core); ok {
+			result[s.ref.Secret] = v
 		}
 	}
 	return
+}
+
+// scopeStore is a scope of the secret document as a secret.Store.
+type scopeStore map[string]secretEntry
+
+func (s scopeStore) Lookup(name string) (string, bool) {
+	e, ok := s[name]
+	return e.Value, ok
 }
 
 // webhookURL reports whether s is an http or https URL with a host, as a webhook's URL and an ntfy server must be.

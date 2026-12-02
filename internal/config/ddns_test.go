@@ -7,6 +7,8 @@ import (
 	"maps"
 	"strings"
 	"testing"
+
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 func ddnsEntryMap(fields map[string]any) map[string]any {
@@ -143,7 +145,7 @@ func TestDDNSSecrets(t *testing.T) {
 	}
 	hash := entries[0].Hash
 	// andaru-outbound is given the values of the secrets entries reference, by name.
-	if _, got, values := outboundSecretsOf(&s); len(got) != 1 || !maps.Equal(values, map[string]string{"ddns_cf": "cf-token"}) {
+	if _, got, values := outboundSecretsOf(&s); len(got) != 1 || !maps.Equal(plainSecrets(values), map[string]string{"ddns_cf": "cf-token"}) {
 		t.Fatalf("outbound secrets %+v %v", got, values)
 	}
 	s, err = acmeReplace(t, s, "ddns", id, body(map[string]any{"apiToken": map[string]any{}}), "9")
@@ -287,4 +289,16 @@ func TestKeptRecoveryDropsDDNS(t *testing.T) {
 	if bytes.Contains(docs.Configuration, []byte("ddns_cf")) {
 		t.Fatalf("the DDNS entry is kept: %s", docs.Configuration)
 	}
+}
+
+// plainSecrets is the values of loaded secrets, by name; nil when one prints as more than ***.
+func plainSecrets(m map[string]secret.SecretValue) map[string]string {
+	out := map[string]string{}
+	for name, r := range m {
+		if fmt.Sprint(r) != "***" {
+			return nil
+		}
+		out[name] = string(r)
+	}
+	return out
 }

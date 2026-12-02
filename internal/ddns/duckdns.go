@@ -20,7 +20,7 @@ func (duckdns) Families() (bool, bool) { return true, true }
 // Update sends every published address in one call, ip and ipv6. With ipv6 set, DuckDNS does not detect an IPv4
 // address from the request's source, so an entry that publishes IPv6 alone leaves the A record as it is.
 func (duckdns) Update(ctx context.Context, n *Net, job Job, _, all map[string]netip.Addr) map[string]Outcome {
-	q := url.Values{"domains": {strings.TrimSuffix(job.Hostname, DuckDNSDomain)}, "token": {job.Secrets["token"]}}
+	q := url.Values{"domains": {strings.TrimSuffix(job.Hostname, DuckDNSDomain)}, "token": {string(job.Secrets["token"])}}
 	if a, ok := all[IPv4]; ok {
 		q.Set("ip", a.String())
 	}
