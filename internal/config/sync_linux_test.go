@@ -325,9 +325,18 @@ func TestSyncSecretsEncryptOneByOne(t *testing.T) {
 	if len(a) != len(b) || differ != 1 {
 		t.Errorf("%d of %d lines changed, %d lines now", differ, len(a), len(b))
 	}
+	if len(first) != len(changed) {
+		t.Errorf("%d paths, then %d", len(first), len(changed))
+	}
 	for p := range first {
 		if p != "shared/secrets.json" && !bytes.Equal(first[p], changed[p]) {
 			t.Errorf("%s changed", p)
+		}
+	}
+	was := syncDoc(t, first, "shared/secrets.json")["secrets"].(map[string]any)["core"].(map[string]any)
+	for name, entry := range syncDoc(t, changed, "shared/secrets.json")["secrets"].(map[string]any)["core"].(map[string]any) {
+		if same := entry.(map[string]any)["value"] == was[name].(map[string]any)["value"]; same == (name == "DDNS_TOKEN") {
+			t.Errorf("%s: unchanged %v", name, same)
 		}
 	}
 	// Decrypting gives the plain tree back, which joins to the backup.
