@@ -863,8 +863,11 @@ func TestDDNSJobs(t *testing.T) {
 		t.Fatalf("requests %q, want %q", got, want)
 	}
 	mu.Unlock()
-	// An entry whose secrets were saved for another destination is not sent them: it fails, and the engine retries.
-	b.secrets["ddn_c"] = delivery.SavedSecrets{Destination: ddns.Job{Provider: "custom"}.Destination(), Values: map[string]string{"DDNS_K": "k3y-value"}}
+	// An entry whose secrets were saved for another destination, here only another URL, is not sent them: it fails,
+	// and the engine retries.
+	elsewhere := ddns.Job{Provider: "custom", SecretNames: map[string]string{"k": "DDNS_K"}}
+	elsewhere.Settings, _ = json.Marshal(ddns.CustomSettings{URL: "https://elsewhere.example/u?k={secret.k}&ip={ip}"})
+	b.secrets["ddn_c"] = delivery.SavedSecrets{Destination: elsewhere.Destination(), Values: map[string]string{"DDNS_K": "k3y-value"}}
 	b.writeSecrets()
 	send("ddn_c", ddns.Job{ID: "j4", Expires: later, IPv4: &ddns.Target{Address: "8.8.8.8", Due: true}})
 	topic, r = next()

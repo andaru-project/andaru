@@ -101,7 +101,7 @@ type ddnsCoordinator struct {
 	links    func(context.Context) ([]host.LinkStatus, error)
 	prefixes func() (generation.PrefixView, error)
 	publish  func(topic string, payload []byte, durable bool) error
-	secrets  *secretsFile // written before a pass publishes its first job, so the values a job names are there
+	secrets  *secretsFile // written before a pass publishes its first job; a save since the pass read its entries fails the job, which is retried
 	now      func() time.Time
 	log      *slog.Logger
 	poke     chan struct{}

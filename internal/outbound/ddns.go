@@ -70,11 +70,12 @@ func (s *Service) handleDDNS(ctx context.Context, c *bus.Client, slots chan stru
 		n = &ddns.Net{HTTP: ddnsClient}
 	}
 	var r ddns.Result
+	var unavailable error
 	if len(job.SecretNames) > 0 {
-		job.Secrets, err = s.secrets(job.Entry, job.Destination(), job.SecretNames)
+		job.Secrets, unavailable = s.secrets(job.Entry, job.Destination(), job.SecretNames)
 	}
-	if err != nil {
-		s.Log.Warn("dynamic DNS job without its secrets", "entry", entry, "job", job.ID, "error", err)
+	if unavailable != nil {
+		s.Log.Warn("dynamic DNS job without its secrets", "entry", entry, "job", job.ID, "error", unavailable)
 		r = ddns.SecretsUnavailable(job)
 	} else {
 		r = ddns.Run(jobCtx, n, job)

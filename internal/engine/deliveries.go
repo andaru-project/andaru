@@ -57,13 +57,15 @@ func (f *secretsFile) rewrite(ctx context.Context) error {
 func (f *secretsFile) replace(ctx context.Context) error {
 	channels, entries, values, err := f.read(ctx)
 	if err != nil {
-		return fmt.Errorf("read the notification secrets: %w", err)
+		return fmt.Errorf("read the outbound secrets: %w", err)
 	}
 	file := delivery.Secrets{}
 	save := func(id, destination string, names map[string]string) {
 		saved := delivery.SavedSecrets{Destination: destination, Values: map[string]string{}}
 		for _, name := range names {
-			saved.Values[name] = values[name]
+			if v, ok := values[name]; ok { // a secret the store lacks is not sent as empty: its job fails instead
+				saved.Values[name] = v
+			}
 		}
 		file[id] = saved
 	}
@@ -73,7 +75,7 @@ func (f *secretsFile) replace(ctx context.Context) error {
 		}
 	}
 	for _, e := range entries {
-		if len(e.Unresolved) == 0 {
+		if e.Enabled && len(e.Unresolved) == 0 { // a disabled entry sends nothing
 			save(e.ID, entryJob(e).Destination(), e.Secrets)
 		}
 	}
@@ -90,7 +92,7 @@ func (f *secretsFile) replace(ctx context.Context) error {
 		err = os.Rename(tmp, f.path)
 	}
 	if err != nil {
-		return fmt.Errorf("write the notification secrets: %w", err)
+		return fmt.Errorf("write the outbound secrets: %w", err)
 	}
 	return nil
 }

@@ -20,13 +20,13 @@ const (
 )
 
 // SecretsFile holds a Secrets: the values of the secrets the saved notification channels and dynamic DNS entries
-// reference, and no other secret. The engine writes it, readable by andaru-outbound alone, before it publishes a job and on each save, and
-// removes it when it cannot.
+// reference, and no other secret. The engine writes it, readable by andaru-outbound alone, before it publishes a job
+// and on each save, and removes it when it cannot.
 const SecretsFile = "/run/andaru-outbound/secrets.json"
 
 // Secrets is SecretsFile's content, by channel or dynamic DNS entry ID: each one's saved destination and the values
-// of its secrets, by name. A job's secrets are read only while its destination is the one saved with them, so a value is never sent
-// to a destination it was not saved for.
+// of its secrets, by name. A job's secrets are read only while its destination is the one saved with them, so a
+// value is never sent to a destination it was not saved for.
 type Secrets map[string]SavedSecrets
 
 // SavedSecrets is one channel's or dynamic DNS entry's entry in Secrets.
