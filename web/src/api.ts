@@ -872,8 +872,11 @@ export class ApiClient {
   // Add-on texts arrive as keys, with the catalogs to resolve them: each list item's and manifest's own.
   async addons() {
     const list = await this.request<AddonListResponse>('/api/v1/addons');
-    // Only the description: saved settings are the user's own values, whatever their shape.
-    return { ...list, items: list.items.map((item) => ({ ...item, description: addonTexts(item.description, item.i18n) })) };
+    // Only the description and the metrics' titles: saved settings are the user's own values, whatever their shape.
+    return {
+      ...list,
+      items: list.items.map((item) => ({ ...item, description: addonTexts(item.description, item.i18n), metrics: addonTexts(item.metrics, item.i18n) })),
+    };
   }
 
   addonCatalog() {

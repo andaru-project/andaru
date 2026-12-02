@@ -1891,6 +1891,8 @@ export interface AddonSummary {
   saved?: AddonSavedEntry;
   // update is the catalog's newer entry for an installed add-on; it takes effect only once saved with its digest.
   update?: AddonUpdateView;
+  // metrics are the metrics an installed add-on's manifest declares; addons() resolves their titles.
+  metrics?: { name: string; title: string }[];
 }
 
 export interface AddonUpdateView {

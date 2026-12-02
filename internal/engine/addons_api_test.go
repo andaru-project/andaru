@@ -740,6 +740,43 @@ func TestAddonSummaryMarksSystemAccess(t *testing.T) {
 	}
 }
 
+// A listed add-on carries the metrics its installed manifest declares, for the metrics page; one not installed, one whose
+// pin does not load (it lists the catalog's entry) and the detail carry none.
+func TestAddonSummaryMetrics(t *testing.T) {
+	api := newAddonsAPI(nil, nil, "", "", nil, nil, nil)
+	cat := metricsAddonCatalog(t)
+	m, _ := cat.BySlug("stats")
+	installed := map[string]addonSavedEntry{m.ID: {ID: m.ID, Enabled: true}}
+	summary := func(saved map[string]addonSavedEntry, pinUnavailable, detail bool) string {
+		s := api.buildSummary(t.Context(), m, cat, pinUnavailable, detail, false, saved, stagedSnapshot{}, nil, generation.SafeModeStatus{})
+		raw, err := json.Marshal(s.Metrics)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	if got, want := summary(installed, false, false), `[{"name":"/","title":"All"},{"name":"dns","title":"DNS"}]`; got != want {
+		t.Fatalf("installed: %s, want %s", got, want)
+	}
+	// A keyed title ships its texts beside it, for the UI to resolve.
+	keyed := *m
+	keyed.Metrics = slices.Clone(m.Metrics)
+	keyed.Metrics[1].Title = addon.Text{I18n: "metrics.dns"}
+	keyed.I18n = map[string]map[string]string{"en": {"metrics.dns": "DNS queries"}}
+	if s := api.buildSummary(t.Context(), &keyed, cat, false, false, false, installed, stagedSnapshot{}, nil, generation.SafeModeStatus{}); s.I18n["en"]["metrics.dns"] != "DNS queries" {
+		t.Errorf("keyed title texts: %v", s.I18n)
+	}
+	for name, got := range map[string]string{
+		"not installed":   summary(nil, false, false),
+		"pin unavailable": summary(installed, true, false),
+		"detail":          summary(installed, false, true),
+	} {
+		if got != "null" {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+}
+
 // A saved entry the catalog no longer lists still lists, marked: an installed one with its pinned manifest, a kept one
 // from its saved entry alone, and only to configuration readers.
 func TestAddonsAPINotInCatalog(t *testing.T) {

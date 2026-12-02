@@ -1,15 +1,16 @@
 import {
-  Alert, Anchor, Badge, Button, Checkbox, CopyButton, Fieldset, Group, List, Loader, Paper, PasswordInput, SegmentedControl, Select, Stack, Switch,
-  Text, TextInput, Title,
+  AccordionChevron, Alert, Anchor, Badge, Button, Checkbox, Collapse, CopyButton, Fieldset, Group, List, Loader, Paper, PasswordInput, SegmentedControl,
+  Select, Stack, Switch, Text, TextInput, Title, UnstyledButton,
 } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
 import {
-  checkMetrics, metricsDraftOf, metricsErrors, metricsPayload, metricsUrls, newMetricsToken, runtimeSegments, segmentHosts, storedSecret, type MetricsDraft,
+  addonMetricPath, checkMetrics, metricsDraftOf, metricsErrors, metricsOrigins, metricsPayload, metricsUrls, newMetricsToken, runtimeSegments, segmentHosts,
+  storedSecret, type MetricsDraft,
 } from '../metricsEdit';
-import type { MetricsAuthMethod, MetricsService, SavedObject, Session, Snapshot } from '../types';
+import type { AddonSummary, MetricsAuthMethod, MetricsService, SavedObject, Session, Snapshot } from '../types';
 import { useConnected, useResource } from '../useResource';
 import { isSingleVirtualAddress, virtualAddressKind, virtualAddressKindLabel } from '../virtualIps';
 import { zoneColorMap } from '../zones';
@@ -27,16 +28,25 @@ const mono = { input: 'mono-input' };
 export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsScreenProps) {
   const connected = useConnected();
   const canWrite = session.capabilities.includes('configuration.write');
+  const canReadAddons = session.capabilities.includes('addons.read');
 
   const readSeq = useRef(0);
   const load = useCallback(async () => {
     const seq = ++readSeq.current;
-    const [snapshot, metrics] = await Promise.all([api.config(), api.metrics()]);
-    return { snapshot, metrics, seq };
-  }, [api]);
+    // The add-on list only adds rows to the add-on metrics: without it the page still shows the rest,
+    // but a lost session still ends the page like any other read.
+    const [snapshot, metrics, addons] = await Promise.all([
+      api.config(), api.metrics(), canReadAddons ? api.addons().then((list) => list.items, (error) => {
+        if (error instanceof ApiError && error.status === 401) throw error;
+        return null;
+      }) : null,
+    ]);
+    return { snapshot, metrics, addons, seq };
+  }, [api, canReadAddons]);
   const resource = useResource(load, onSessionLost);
+  const [addonsOpen, setAddonsOpen] = useState(false);
 
-  const [seen, setSeen] = useState<{ snapshot: Snapshot; metrics: SavedObject<MetricsService> | null; seq: number } | undefined>();
+  const [seen, setSeen] = useState<{ snapshot: Snapshot; metrics: SavedObject<MetricsService> | null; addons: AddonSummary[] | null; seq: number } | undefined>();
   // What a save answered, until a read started after it supersedes it.
   const [savedOverride, setSavedOverride] = useState<{ value: SavedObject<MetricsService>; afterSeq: number } | undefined>();
   const [draft, setDraft] = useState<MetricsDraft | null>(null);
@@ -118,7 +128,28 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
 
   const serving = Boolean(saved?.enabled && saved.nodeExporter);
   const urls = metricsUrls(saved, segments, allVips);
-  const dynamicSegments = serving && saved ? runtimeSegments(saved, segments) : [];
+  // Add-on metrics are served whenever the listener is enabled, so its run-time addresses answer then too.
+  const dynamicSegments = saved?.enabled ? runtimeSegments(saved, segments) : [];
+  // Add-on URLs name the first fixed host only: the node URLs above list every host, and the paths are the same on each.
+  const origins = metricsOrigins(saved, segments, allVips);
+  const origin = origins[0] ?? '';
+  // Installed add-ons with declared metrics; odd entries (no slug, no metric name) are left out.
+  const addonRows = resource.data.addons?.flatMap((a) => {
+    const metrics = (Array.isArray(a.metrics) ? a.metrics : []).filter((m) => typeof m?.name === 'string' && m.name);
+    return a.installed && a.slug && metrics.length ? [{ addon: a, metrics }] : [];
+  });
+  const addonMetricCount = 1 + (addonRows ?? []).reduce((n, r) => n + r.metrics.length, 0);
+  // With no fixed host to name, an add-on row is its path alone.
+  const urlRow = (url: string) => (
+    <Group gap="xs" wrap="nowrap">
+      <Text size="sm" ff="monospace" className="grow metrics-url">{url}</Text>
+      <CopyButton value={url}>
+        {({ copied, copy }) => (
+          <Button size="compact-xs" variant="subtle" className="no-shrink" aria-label={copied ? undefined : t('metrics.urls.copy', { url })} onClick={copy}>{copied ? t('common.copied') : t('common.copy')}</Button>
+        )}
+      </CopyButton>
+    </Group>
+  );
 
   const patch = (change: Partial<MetricsDraft>) => {
     setDraft({ ...active, ...change });
@@ -404,17 +435,8 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
             <Text size="xs" c="dimmed">{t('metrics.urls.help')}</Text>
             {!saved?.enabled ? <Text size="sm" c="dimmed">{t('metrics.urls.disabled')}</Text>
               : !serving ? <Text size="sm" c="dimmed">{t('metrics.urls.nothing')}</Text>
-                : urls.length === 0 ? <Text size="sm" c="dimmed">{t('metrics.urls.none')}</Text>
-                  : urls.map((url) => (
-                    <Group key={url} gap="xs" wrap="nowrap">
-                      <Text size="sm" ff="monospace" className="grow metrics-url">{url}</Text>
-                      <CopyButton value={url}>
-                        {({ copied, copy }) => (
-                          <Button size="compact-xs" variant="subtle" className="no-shrink" aria-label={copied ? undefined : t('metrics.urls.copy', { url })} onClick={copy}>{copied ? t('common.copied') : t('common.copy')}</Button>
-                        )}
-                      </CopyButton>
-                    </Group>
-                  ))}
+                : urls.map((url) => <div key={url}>{urlRow(url)}</div>)}
+            {saved?.enabled && !origin && <Text size="sm" c="dimmed">{t('metrics.urls.none')}</Text>}
             {dynamicSegments.length > 0 && (
               <>
                 <Text size="xs" c="dimmed">{t('metrics.urls.dynamic', { count: dynamicSegments.length })}</Text>
@@ -422,6 +444,51 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                   {dynamicSegments.map((s) => <List.Item key={s.id}>{s.name}</List.Item>)}
                 </List>
               </>
+            )}
+            {saved?.enabled && (
+              <section aria-labelledby="metrics-addons">
+                <Group justify="space-between" mt="xs">
+                  <Title order={4} size="h6" id="metrics-addons">
+                    <UnstyledButton className="section-toggle" aria-expanded={addonsOpen} aria-controls="metrics-addons-body" onClick={() => setAddonsOpen((o) => !o)}>
+                      <AccordionChevron aria-hidden />
+                      <span>{t('metrics.addons.title')}</span>
+                    </UnstyledButton>
+                  </Title>
+                  {addonRows && <Badge variant="light" color="gray" className="tabular">{t('metrics.addons.count', { count: addonMetricCount })}</Badge>}
+                </Group>
+                <Collapse expanded={addonsOpen} id="metrics-addons-body">
+                  <Stack gap="xs" pt="xs">
+                    <div>
+                      <Text size="sm">{t('metrics.addons.resources')}</Text>
+                      {urlRow(`${origin}/addons/metrics`)}
+                    </div>
+                    {!addonRows && <Text size="sm" c="dimmed">{canReadAddons ? t('metrics.addons.unavailable') : t('metrics.addons.noAccess')}</Text>}
+                    {addonRows?.length === 0 && <Text size="sm" c="dimmed">{t('metrics.addons.none')}</Text>}
+                    {addonRows?.map(({ addon, metrics }) => (
+                      <Stack key={addon.slug} gap={4}>
+                        <Group gap="xs">
+                          <Text size="sm" fw={500}>{addon.name || addon.slug}</Text>
+                          {addon.runtime?.activeState !== 'active' && <Badge variant="light" color="yellow">{t('metrics.addons.stopped')}</Badge>}
+                        </Group>
+                        {metrics.map((m) => (
+                          <div key={m.name}>
+                            <Text size="xs" c="dimmed">{typeof m.title === 'string' && m.title ? m.title : m.name}</Text>
+                            {urlRow(origin + addonMetricPath(addon.slug, m.name))}
+                          </div>
+                        ))}
+                      </Stack>
+                    ))}
+                    {origins.length > 1 && (
+                      <div>
+                        <Text size="xs" c="dimmed">{t('metrics.addons.otherHosts')}</Text>
+                        <List size="sm">
+                          {origins.slice(1).map((o) => <List.Item key={o}><Text size="sm" ff="monospace" className="metrics-url">{o}</Text></List.Item>)}
+                        </List>
+                      </div>
+                    )}
+                  </Stack>
+                </Collapse>
+              </section>
             )}
           </Stack>
         </Paper>

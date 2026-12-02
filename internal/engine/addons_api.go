@@ -216,6 +216,13 @@ type addonSummary struct {
 	// Update is the catalog's newer entry for an installed add-on, which it moves to only when an administrator
 	// saves it with that entry (PUT /api/v1/config/addons/{id}?manifest=DIGEST).
 	Update *addonUpdateView `json:"update,omitempty"`
+	// Metrics are the metrics an installed add-on's manifest declares, in the list only, for the metrics page.
+	Metrics []addonMetricView `json:"metrics,omitempty"`
+}
+
+type addonMetricView struct {
+	Name  string     `json:"name"`
+	Title addon.Text `json:"title"`
 }
 
 type addonUpdateView struct {
@@ -622,9 +629,15 @@ func (a *addonsAPI) buildSummary(
 		Staged:             a.buildStaged(ctx, m, snap.state, snap.err, snap.staging[addon.StagedKeyOf(m)], snap.stageErr[addon.StagedKeyOf(m)]),
 		Runtime:            a.buildRuntime(ctx, m, appliedImages, safeMode),
 	}
-	// The detail page resolves the description from the manifest's own catalogs.
+	// The detail page resolves its texts from the manifest's own catalogs. A pin that does not load lists the
+	// catalog's entry, whose metrics are not the installed ones.
 	if !detail {
-		s.I18n = descriptionTexts(m)
+		if installed && !pinUnavailable {
+			for _, mt := range m.Metrics {
+				s.Metrics = append(s.Metrics, addonMetricView{Name: mt.Name, Title: mt.Title})
+			}
+		}
+		s.I18n = summaryTexts(m, s.Metrics)
 	}
 	if canReadConfig && present {
 		copyEntry := saved
@@ -648,16 +661,30 @@ func (a *addonsAPI) buildSummary(
 	return s
 }
 
-// descriptionTexts are the catalogs of a summary: only its description's key, in each locale, since the list shows no
-// other text of the add-on and the detail page has the manifest's own.
-func descriptionTexts(m *addon.Manifest) map[string]map[string]string {
-	if m.Description == nil || m.Description.I18n == "" {
+// summaryTexts are the catalogs of a summary: only its description's and its metrics' title keys, in each locale,
+// since the list shows no other text of the add-on and the detail page has the manifest's own.
+func summaryTexts(m *addon.Manifest, metrics []addonMetricView) map[string]map[string]string {
+	var keys []string
+	if m.Description != nil && m.Description.I18n != "" {
+		keys = append(keys, m.Description.I18n)
+	}
+	for _, mt := range metrics {
+		if mt.Title.I18n != "" {
+			keys = append(keys, mt.Title.I18n)
+		}
+	}
+	if len(keys) == 0 {
 		return nil
 	}
 	texts := map[string]map[string]string{}
 	for locale, strs := range m.I18n {
-		if v, ok := strs[m.Description.I18n]; ok {
-			texts[locale] = map[string]string{m.Description.I18n: v}
+		for _, key := range keys {
+			if v, ok := strs[key]; ok {
+				if texts[locale] == nil {
+					texts[locale] = map[string]string{}
+				}
+				texts[locale][key] = v
+			}
 		}
 	}
 	return texts
