@@ -28,9 +28,12 @@ type Env struct {
 	KeptRoot string // "" uses kept.Root
 	// SyncDir is the settings repository's tree, /var/lib/andaru-sync: its repo/ and in/ are emptied with the state
 	// and kept as tmpfiles.d made them. "" has none.
-	SyncDir  string
-	Realizer generation.Realizer
-	Run      func(ctx context.Context, name string, args ...string) ([]byte, error)
+	SyncDir string
+	// SyncCache is andaru-outbound's clone of the local repository and its waiting push, /var/cache/andaru-outbound/sync:
+	// emptied with the state, so outbound never pushes the old settings again. "" has none.
+	SyncCache string
+	Realizer  generation.Realizer
+	Run       func(ctx context.Context, name string, args ...string) ([]byte, error)
 	// Apply applies a saved version through the engine and confirms it; true when it came up and was confirmed.
 	Apply func(ctx context.Context, savedVersion string) (bool, error)
 	// failAt lets tests stop the reset before a named step, as a crash would.
@@ -299,13 +302,18 @@ func (e Env) fresh(ctx context.Context, op Operation) error {
 	return audits.Close()
 }
 
-// wipeSync empties the settings repository's local repository and inbox: their commits are the old settings.
+// wipeSync empties the settings repository's local repository and inbox, and outbound's clone and waiting push: their
+// commits are the old settings.
 func (e Env) wipeSync() error {
-	if e.SyncDir == "" {
-		return nil
+	var dirs []string
+	if e.SyncDir != "" {
+		dirs = append(dirs, filepath.Join(e.SyncDir, "repo"), filepath.Join(e.SyncDir, "in"))
 	}
-	for _, dir := range []string{"repo", "in"} {
-		if err := wipe(filepath.Join(e.SyncDir, dir), "", nil); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if e.SyncCache != "" {
+		dirs = append(dirs, e.SyncCache)
+	}
+	for _, dir := range dirs {
+		if err := wipe(dir, "", nil); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}

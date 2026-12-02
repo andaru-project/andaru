@@ -394,11 +394,13 @@ func TestResetUnderShellUmask(t *testing.T) {
 	}
 }
 
-// A reset empties the settings repository's local repository and inbox, and keeps their directories.
+// A reset empties the settings repository's local repository and inbox, and outbound's clone and waiting push, and
+// keeps their directories.
 func TestResetEmptiesSyncTree(t *testing.T) {
 	b := newBox(t)
 	b.env.SyncDir = filepath.Join(t.TempDir(), "andaru-sync")
-	for _, p := range []string{"repo/.git/objects/ab/cdef", "repo/shared/config.json", "in/config.json"} {
+	b.env.SyncCache = filepath.Join(b.env.SyncDir, "cache")
+	for _, p := range []string{"repo/.git/objects/ab/cdef", "repo/shared/config.json", "in/config.json", "cache/repo/HEAD", "cache/push.json"} {
 		file := filepath.Join(b.env.SyncDir, p)
 		if err := os.MkdirAll(filepath.Dir(file), 0o750); err != nil {
 			t.Fatal(err)
@@ -411,12 +413,13 @@ func TestResetEmptiesSyncTree(t *testing.T) {
 	if op, err := Resume(context.Background(), b.env); err != nil || op.Phase != Up {
 		t.Fatalf("phase %s: %v", op.Phase, err)
 	}
-	for _, dir := range []string{"repo", "in"} {
+	for _, dir := range []string{"repo", "in", "cache"} {
 		if left, err := os.ReadDir(filepath.Join(b.env.SyncDir, dir)); err != nil || len(left) != 0 {
 			t.Errorf("%s after the reset: %v %v", dir, left, err)
 		}
 	}
-	// Outbound reads the local repository and writes the inbox: it stops before the wipe and starts after it.
+	// Outbound reads the local repository, writes the inbox and keeps its cache: it stops before the wipe and starts
+	// after it.
 	if !b.ran("systemctl stop andaru-outbound.service") || !b.ran("systemctl start andaru-outbound.service") {
 		t.Errorf("andaru-outbound was not stopped and started again: %v", b.commands)
 	}

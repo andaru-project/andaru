@@ -15,12 +15,15 @@ import (
 	"github.com/andaru-project/andaru/internal/outbound"
 )
 
+// outboundCache is andaru-outbound's cache directory, its unit's CacheDirectory=.
+const outboundCache = "/var/cache/andaru-outbound"
+
 // outboundCommand runs andaru-outbound until it is stopped.
 func outboundCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("outbound", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	socket := flags.String("bus-socket", engine.ServicesSocket, "")
-	cacheDir := flags.String("cache-dir", cmp.Or(os.Getenv("CACHE_DIRECTORY"), "/var/cache/andaru-outbound"), "")
+	cacheDir := flags.String("cache-dir", cmp.Or(os.Getenv("CACHE_DIRECTORY"), outboundCache), "")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Fprint(stdout, outboundHelp)

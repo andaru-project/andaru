@@ -178,7 +178,8 @@ func productionResetEnv(socket string) reset.Env {
 	realizer, _ := newRealizer(resetStateDir, "")
 	r, _ := realizer.(generation.Realizer)
 	return reset.Env{
-		StateDir: resetStateDir, Dir: resetDir, SyncDir: filepath.Dir(gitsync.LocalRepository), Realizer: r, Run: run,
+		StateDir: resetStateDir, Dir: resetDir, SyncDir: filepath.Dir(gitsync.LocalRepository),
+		SyncCache: filepath.Join(outboundCache, "sync"), Realizer: r, Run: run,
 		Apply: func(ctx context.Context, saved string) (bool, error) { return engineApply(ctx, socket, saved) },
 	}
 }
