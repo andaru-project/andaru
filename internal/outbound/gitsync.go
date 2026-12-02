@@ -404,23 +404,16 @@ func syncGit(local bool, args ...string) []string {
 		"-c", "protocol.file.allow=" + file, "-c", "submodule.recurse=false"}, args...)
 }
 
-// sshCommand is GIT_SSH_COMMAND, which git runs through sh.
-//
-// shortcut: ssh expands % and ${...} in -i's path, so a cache directory holding them fails every remote run; pass
-// IdentityFile through -o, quoted as UserKnownHostsFile is, if one ever does.
+// sshCommand is GIT_SSH_COMMAND, which git runs through sh. Its paths are under the operator-set --cache-dir, which
+// ssh reads too: whitespace, quotes, backslashes, % or ${ in it break every remote run.
 func sshCommand(key, knownHosts string) string {
-	return "ssh -F /dev/null -i " + shellQuote(key) + " -o IdentitiesOnly=yes -o " +
-		shellQuote("UserKnownHostsFile="+sshQuote(knownHosts)) + " -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes" +
+	return "ssh -F /dev/null -i " + shellQuote(key) + " -o IdentitiesOnly=yes -o " + shellQuote("UserKnownHostsFile="+knownHosts) +
+		" -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes" +
 		" -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
 }
 
 // shellQuote is s as one word for sh.
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
-
-// sshQuote is a path as one value of an ssh option: in double quotes, with its quotes, backslashes and % escaped.
-func sshQuote(path string) string {
-	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%").Replace(path) + `"`
-}
 
 func keyscanArgs(host, port string) []string {
 	return []string{"-T", "10", "-t", "ed25519", "-p", port, "--", host}

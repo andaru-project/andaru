@@ -35,7 +35,7 @@ func TestSyncArgumentLists(t *testing.T) {
 		t.Errorf("local git = %q", got)
 	}
 	if got := sshCommand("/c/sync/ssh-1/deploy", "/c/sync/ssh-1/known_hosts"); got != "ssh -F /dev/null -i '/c/sync/ssh-1/deploy' "+
-		`-o IdentitiesOnly=yes -o 'UserKnownHostsFile="/c/sync/ssh-1/known_hosts"' -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes`+
+		`-o IdentitiesOnly=yes -o 'UserKnownHostsFile=/c/sync/ssh-1/known_hosts' -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes`+
 		" -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4" {
 		t.Errorf("GIT_SSH_COMMAND = %q", got)
 	}
@@ -517,13 +517,13 @@ func TestSyncProbeOfASilentRemote(t *testing.T) {
 	}
 }
 
-// Paths with spaces, quotes and backslashes reach ssh and upload-pack whole.
+// Paths with characters sh reads reach ssh and upload-pack whole: any in the local repository's, which only sh reads,
+// and in the cache's those ssh takes as they are.
 func TestSyncOddPaths(t *testing.T) {
 	b := newSyncBench(t)
 	remote := newSSHRemote(t)
-	odd := ` 'o"\ `
-	b.cache = filepath.Join(b.dir, "cache"+odd)
-	b.local = filepath.Join(t.TempDir(), "repo"+odd)
+	b.cache = filepath.Join(b.dir, "cache;&(x)*$y")
+	b.local = filepath.Join(t.TempDir(), `repo 'o"\ ;$x`)
 	if err := os.Mkdir(b.cache, 0o700); err != nil {
 		t.Fatal(err)
 	}
