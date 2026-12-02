@@ -330,7 +330,6 @@ func (r *renderer) delegatedFit() {
 		}
 		return w.Current.Prefix, true
 	}
-	const tooShort = "The prefix the WAN currently receives, %s, has no room for this %s; it is not served until a prefix with room is delegated."
 	for i, s := range r.d.Segments {
 		if s.Addressing.IPv6.Mode != "delegated" {
 			continue

@@ -3,8 +3,8 @@ package locales
 import "testing"
 
 func TestText(t *testing.T) {
-	Catalogs["xx"] = map[string]string{"k": "x {a}"}
-	defer delete(Catalogs, "xx")
+	Catalogs()["xx"] = map[string]string{"k": "x {a}"}
+	defer delete(Catalogs(), "xx")
 	for _, c := range []struct {
 		locale, key string
 		params      map[string]any
@@ -14,6 +14,9 @@ func TestText(t *testing.T) {
 		{"en", "addons.busToReview", map[string]any{"count": 1}, "1 bus permission to review"},
 		{"en", "addons.busToReview", map[string]any{"count": 2}, "2 bus permissions to review"},
 		{"en", "addons.busToReview", map[string]any{"count": 1.5}, "1.5 bus permissions to review"},
+		{"en", "addons.busToReview", map[string]any{"count": int32(1)}, "1 bus permission to review"},
+		{"en", "addons.busToReview", map[string]any{"count": uint(1)}, "1 bus permission to review"},
+		{"en", "addons.busToReview", map[string]any{"count": -1}, "-1 bus permission to review"},
 		{"xx", "k", map[string]any{"a": true}, "x true"},
 		{"xx", "engine.common.notFound", nil, "Resource not found."}, // falls back to English
 		{"en", "aliases.literal.icmpTypes.one", nil, "{protocol} type"},

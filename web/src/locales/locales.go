@@ -7,8 +7,10 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"regexp"
 	"strings"
+	"sync"
 
 	"golang.org/x/text/feature/plural"
 	"golang.org/x/text/language"
@@ -17,8 +19,8 @@ import (
 //go:embed *.json
 var files embed.FS
 
-// Catalogs are the catalogs by locale.
-var Catalogs = load()
+// Catalogs are the catalogs by locale, read once, on first use.
+var Catalogs = sync.OnceValue(load)
 
 func load() map[string]map[string]string {
 	entries, err := files.ReadDir(".")
@@ -44,22 +46,20 @@ var placeholder = regexp.MustCompile(`\{([A-Za-z][A-Za-z0-9_]*)\}`)
 
 var formNames = map[plural.Form]string{plural.Zero: "zero", plural.One: "one", plural.Two: "two", plural.Few: "few", plural.Many: "many"}
 
-// forms is the keys to try for key in locale: with a whole-number count, the plural form its rules pick, then other.
+// forms is the keys to try for key in locale: with a numeric count, the plural form its rules pick, then other.
 // shortcut: a fractional count takes other, which is wrong for a few languages (fr 1.5 is one); fix when one needs it.
 func forms(key string, params map[string]any, locale string) []string {
 	var n int64
-	switch c := params["count"].(type) {
-	case int:
-		n = int64(c)
-	case int64:
-		n = c
-	case uint64:
-		n = int64(c)
-	case float64:
-		if c != float64(int64(c)) {
+	switch c := reflect.ValueOf(params["count"]); {
+	case c.CanInt():
+		n = c.Int()
+	case c.CanUint():
+		n = int64(c.Uint())
+	case c.CanFloat():
+		if f := c.Float(); f != float64(int64(f)) {
 			return []string{key + ".other", key}
 		}
-		n = int64(c)
+		n = int64(c.Float())
 	default:
 		return []string{key}
 	}
@@ -78,7 +78,7 @@ func forms(key string, params map[string]any, locale string) []string {
 func Text(locale, key string, params map[string]any) string {
 	for _, l := range []string{locale, "en"} {
 		for _, form := range forms(key, params, l) {
-			if text, ok := Catalogs[l][form]; ok {
+			if text, ok := Catalogs()[l][form]; ok {
 				return placeholder.ReplaceAllStringFunc(text, func(written string) string {
 					if v, ok := params[written[1:len(written)-1]]; ok {
 						return fmt.Sprint(v)

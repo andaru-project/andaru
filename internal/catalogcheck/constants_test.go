@@ -18,7 +18,7 @@ import (
 // plural forms, and every engine. entry is named by one. Keys are only ever such constants, and a message whose params
 // are a literal map gives every placeholder of its catalog text.
 func TestKeyConstantsAreInTheCatalog(t *testing.T) {
-	catalog := locales.Catalogs["en"]
+	catalog := locales.Catalogs()["en"]
 	fset := token.NewFileSet()
 	type parsed struct {
 		dir  string
