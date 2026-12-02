@@ -31,14 +31,18 @@ type Remote struct {
 	DeployKey  string `json:"deployKey"`
 }
 
-// Push asks outbound to fetch Commit from the local repository and push it, fast-forward only.
+// Push asks outbound to fetch Commit from the local repository and push it, fast-forward only. ID names the ask; the
+// engine keeps it while the commit and the remote stay the same.
 type Push struct {
 	Remote
+	ID     string `json:"id"`
 	Commit string `json:"commit"`
 }
 
-// Result is a push's outcome: StatePushed, StateUnreachable or StateRejected, with the error of the last two.
+// Result is a push's outcome: StatePushed, StateUnreachable or StateRejected, with the error of the last two. ID
+// echoes the Push's, so the engine drops a result of an ask it replaced.
 type Result struct {
+	ID     string     `json:"id"`
 	Commit string     `json:"commit"`
 	State  string     `json:"state"`
 	Error  *msg.Error `json:"error,omitempty"`
