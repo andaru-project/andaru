@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"testing"
+
+	"github.com/andaru-project/andaru/internal/authz"
 )
 
 func TestSyncDocumentsLeaveOutRevisionAndTokens(t *testing.T) {
@@ -25,15 +27,31 @@ func TestSyncDocumentsLeaveOutRevisionAndTokens(t *testing.T) {
 	if err = json.Unmarshal(synced.UserCredentials, &hashes); err != nil || len(hashes.Passwords) != 1 || hashes.Passwords[0].Hash == "" {
 		t.Fatalf("no hash to encrypt: %s", synced.UserCredentials)
 	}
-	restored, err := FromSyncDocuments(synced, 7)
+	// The receiving store holds the account and another, each with a token, at revision 7.
+	gone := "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+	// The times are set: decodeBackupJSON refuses the null an unset time is exported as.
+	at := int64(5)
+	token := func(id string) backupToken {
+		return backupToken{Selector: bytes.Repeat([]byte{3}, tokenSelectorBytes), AccountID: id, SecretHash: bytes.Repeat([]byte{4}, 32), Name: "ci", Scopes: []authz.Capability{}, ExpiresAt: &at, RevokedAt: &at, LastUsedAt: &at}
+	}
+	currentUsers, _ := json.Marshal(usersBackupDocument{SchemaVersion: 1, IdentityRevision: 7, Accounts: []backupAccount{
+		{ID: gone, Login: "old", DisplayName: "Old", Kind: "human", Enabled: true, RoleIDs: []string{}, CreatedAt: 1, UpdatedAt: 1},
+		{ID: account, Login: "admin", DisplayName: "Admin", Kind: "human", Enabled: true, RoleIDs: []string{}, CreatedAt: 1, UpdatedAt: 1}}, Tombstones: []backupTombstone{}})
+	currentCredentials, _ := json.Marshal(credentialsBackupDocument{SchemaVersion: 1, IdentityRevision: 7, Passwords: []backupPassword{}, Tokens: []backupToken{token(gone), token(account)}})
+	current := BackupDocuments{IdentityRevision: 7, Users: currentUsers, UserCredentials: currentCredentials}
+	restored, err := FromSyncDocuments(synced, current)
 	if err != nil {
 		t.Fatal(err)
 	}
 	u, c, err := decodeRestoreDocuments(restored)
-	if err != nil || u.IdentityRevision != 7 || c.IdentityRevision != 7 || len(c.Tokens) != 0 || len(c.Passwords) != 1 || !bytes.Equal(c.Passwords[0].Hash, bytes.Repeat([]byte{2}, 32)) || len(u.Accounts) != 1 {
+	if err != nil || u.IdentityRevision != 7 || c.IdentityRevision != 7 || len(c.Passwords) != 1 || !bytes.Equal(c.Passwords[0].Hash, bytes.Repeat([]byte{2}, 32)) || len(u.Accounts) != 1 {
 		t.Fatalf("restored %+v %+v %v", u, c, err)
 	}
-	if _, err = FromSyncDocuments(RestoreDocuments{Users: []byte(`{"schemaVersion":1,"identityRevision":3,"accounts":[],"tombstones":[]}`)}, 7); err == nil {
+	// The store's tokens stay, but those of an account the import removes.
+	if len(c.Tokens) != 1 || c.Tokens[0].AccountID != account {
+		t.Fatalf("tokens %+v", c.Tokens)
+	}
+	if _, err = FromSyncDocuments(RestoreDocuments{Users: []byte(`{"schemaVersion":1,"identityRevision":3,"accounts":[],"tombstones":[]}`)}, current); err == nil {
 		t.Fatal("read a revision from the repository")
 	}
 }

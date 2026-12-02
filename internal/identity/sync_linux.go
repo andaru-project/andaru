@@ -1,6 +1,9 @@
 package identity
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"slices"
+)
 
 // syncUsersDocument is users.json in the settings repository: the backup's document without its identity revision,
 // which a restore reassigns.
@@ -46,16 +49,22 @@ func SyncDocuments(docs BackupDocuments) (RestoreDocuments, error) {
 	return out, nil
 }
 
-// FromSyncDocuments reads the repository's users documents, decrypted, back as a backup's, with revision, the
-// receiving store's, for PrepareRestore. They hold no API tokens.
-func FromSyncDocuments(docs RestoreDocuments, revision int64) (RestoreDocuments, error) {
+// FromSyncDocuments reads the repository's users documents, decrypted, back as a backup's for PrepareRestore, with
+// current, the receiving store's export with credentials: its identity revision, and its API tokens whose account
+// the imported users keep, since a restore deletes every token its documents leave out.
+func FromSyncDocuments(docs RestoreDocuments, current BackupDocuments) (RestoreDocuments, error) {
 	var out RestoreDocuments
+	var held usersBackupDocument
+	if err := json.Unmarshal(current.Users, &held); err != nil {
+		return out, err
+	}
 	if docs.Users != nil {
 		var users syncUsersDocument
 		if err := decodeBackupJSON(docs.Users, &users); err != nil {
 			return out, ErrInvalid
 		}
-		raw, err := json.Marshal(usersBackupDocument{users.SchemaVersion, revision, users.Accounts, users.Tombstones})
+		held.Accounts = users.Accounts
+		raw, err := json.Marshal(usersBackupDocument{users.SchemaVersion, current.IdentityRevision, users.Accounts, users.Tombstones})
 		if err != nil {
 			return out, err
 		}
@@ -66,7 +75,17 @@ func FromSyncDocuments(docs RestoreDocuments, revision int64) (RestoreDocuments,
 		if err := decodeBackupJSON(docs.UserCredentials, &credentials); err != nil {
 			return out, ErrInvalid
 		}
-		raw, err := json.Marshal(credentialsBackupDocument{credentials.SchemaVersion, revision, credentials.Passwords, []backupToken{}})
+		var own credentialsBackupDocument
+		if err := json.Unmarshal(current.UserCredentials, &own); err != nil {
+			return out, err
+		}
+		tokens := []backupToken{}
+		for _, token := range own.Tokens {
+			if slices.ContainsFunc(held.Accounts, func(a backupAccount) bool { return a.ID == token.AccountID }) {
+				tokens = append(tokens, token)
+			}
+		}
+		raw, err := json.Marshal(credentialsBackupDocument{credentials.SchemaVersion, current.IdentityRevision, credentials.Passwords, tokens})
 		if err != nil {
 			return out, err
 		}
