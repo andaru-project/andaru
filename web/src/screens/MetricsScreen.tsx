@@ -55,10 +55,10 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
   useEffect(() => {
     if (errorFocusTick === 0) return;
     const form = formRef.current;
-    // A field marks itself invalid; a checkbox group shows its error as an alert after its role=group.
-    const first = form?.querySelector<HTMLElement>('[aria-invalid="true"], [role="group"] ~ [role="alert"]');
+    // A field marks itself invalid; a checkbox group or the method's control shows its error as an alert after it.
+    const first = form?.querySelector<HTMLElement>('[aria-invalid="true"], [role="group"] ~ [role="alert"], [role="radiogroup"] ~ [role="alert"]');
     (first ?? form?.querySelector<HTMLElement>('[role="alert"]'))?.scrollIntoView?.({ block: 'center' });
-    const field = first?.matches('[role="alert"]') ? first.parentElement?.querySelector<HTMLElement>('[role="group"] input:not(:disabled)') : first;
+    const field = first?.matches('[role="alert"]') ? first.parentElement?.querySelector<HTMLElement>('[role="group"] input:not(:disabled), [role="radiogroup"] input:checked') : first;
     field?.focus();
   }, [errorFocusTick]);
 
@@ -347,7 +347,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                       <TextInput label={t('metrics.auth.username')} classNames={mono} autoComplete="off" maxLength={64} value={active.username} error={errors.get('username')}
                         onChange={(e) => patch({ username: e.currentTarget.value })} />
                     )}
-                    {stored === 'unresolved' && !typedSecret && (
+                    {canWrite && stored === 'unresolved' && !typedSecret && (
                       <Alert color="orange" role="status" title={t('metrics.auth.unresolvedTitle')}>
                         {active.method === 'basic' ? t('metrics.auth.unresolvedPassword') : t('metrics.auth.unresolvedToken')}
                       </Alert>
@@ -362,7 +362,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                         onChange={(e) => patch({ token: e.currentTarget.value })}
                         // The buttons sit beside the input box itself, so an error below it does not misalign them.
                         inputContainer={(input) => (
-                          <Group gap="xs" wrap="nowrap" align="center">
+                          <Group gap="xs" wrap="wrap" align="center">
                             <div className="grow" style={{ minWidth: 0 }}>{input}</div>
                             {canWrite && <Button variant="default" className="no-shrink" onClick={() => patch({ token: newMetricsToken() })}>{t('metrics.auth.generate')}</Button>}
                             {token && (

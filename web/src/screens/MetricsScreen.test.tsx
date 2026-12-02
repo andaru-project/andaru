@@ -442,8 +442,42 @@ describe('MetricsScreen', () => {
     expect(screen.getByRole('link', { name: 'View virtual IPs' })).toHaveAttribute('href', '/network/virtual-ips');
     expect(screen.getByRole('link', { name: 'View certificates' })).toHaveAttribute('href', '/system/certificates');
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Basic' }));
-    expect(screen.queryByText('A password is stored.')).not.toBeInTheDocument();
+  });
+
+  it('describes a stored password, and an unresolved secret, to read-only users without edit instructions', async () => {
+    const basic: MetricsService = { ...stored, auth: { method: 'basic', username: 'prom', password: { secret: 'metrics_password_abc', isSet: true, version: '2' } } };
+    const lost: MetricsService = { ...stored, auth: { method: 'bearer', token: { secret: 'metrics_token_abc', isSet: false, version: '4', unresolved: true } } };
+    let value = basic;
+    fetchRoutes({
+      '/api/v1/config': snapshot,
+      '/api/v1/config/metrics': () => jsonResponse(200, { state: 'saved', savedVersion: '8', version: '3', value }),
+    });
+    const view = renderMetrics(['configuration.read']);
+    expect(await screen.findByText('A password is stored.')).toBeInTheDocument();
+    expect(screen.queryByText('Leave blank to keep the stored one.')).not.toBeInTheDocument();
+    view.unmount();
+
+    value = lost;
+    renderMetrics(['configuration.read']);
+    expect(await screen.findByText('Stored secret cannot be resolved')).toBeInTheDocument();
+    expect(screen.queryByText(/disable the listener/)).not.toBeInTheDocument();
+  });
+
+  it('moves focus to the Enable switch when it is refused', async () => {
+    fetchRoutes({
+      '/api/v1/config': snapshot,
+      '/api/v1/config/metrics': { state: 'saved', savedVersion: '8', version: '3', value: stored },
+      'PUT /api/v1/config/metrics': () => jsonResponse(422, {
+        error: { code: 'VALIDATION_FAILED', message: 'Validation failed.', details: [{ path: '/metrics/enabled', message: 'Not now.' }] },
+      }),
+    });
+    renderMetrics();
+
+    fireEvent.change(await screen.findByLabelText('Port'), { target: { value: '9101' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const enable = await screen.findByRole('switch', { name: /Enable/ });
+    await waitFor(() => expect(document.activeElement).toBe(enable));
+    expect(enable).toHaveAttribute('aria-invalid', 'true');
   });
 
   it('warns of a saved virtual address that is a block', async () => {
@@ -454,7 +488,13 @@ describe('MetricsScreen', () => {
     });
     renderMetrics();
 
-    expect(await screen.findByText('Block: not a single address, so it cannot listen.')).toBeInTheDocument();
+    expect(await screen.findByText('Block: the listener answers on its first address only, so no URL is listed.')).toBeInTheDocument();
     expect(screen.getByText('192.168.10.0/28')).toHaveClass('metrics-url');
+    // Unticked, a saved address that the picker would not offer stays listed, so it can be ticked again.
+    const net = screen.getByRole('checkbox', { name: 'net (192.168.10.0/28)' });
+    fireEvent.click(net);
+    expect(net).not.toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'net (192.168.10.0/28)' }));
+    expect(screen.getByRole('checkbox', { name: 'net (192.168.10.0/28)' })).toBeChecked();
   });
 });

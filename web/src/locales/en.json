@@ -3567,7 +3567,7 @@
   "metrics.urls.none": "No segment or virtual address has a fixed address, so no URL can be listed.",
   "metrics.urls.nothing": "Node metrics are off: no metrics are served.",
   "metrics.urls.title": "Scrape URLs",
-  "metrics.vips.blockCannotListen": "Block: not a single address, so it cannot listen.",
+  "metrics.vips.blockCannotListen": "Block: the listener answers on its first address only, so no URL is listed.",
   "metrics.vips.cannotListen": "{kind}: the firewall does not hold it, so it cannot listen.",
   "metrics.vips.help": "Single addresses the firewall holds.",
   "metrics.vips.manage": "Manage virtual IPs",
