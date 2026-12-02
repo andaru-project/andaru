@@ -41,8 +41,16 @@ type metricsAuth struct {
 	Token    *secretReference `json:"token,omitempty"`
 }
 
+// secrets are m's secret references; the method's one, as only it may be set.
 func (m *metricsService) secrets() []channelSecret {
-	return []channelSecret{{"/auth/password", m.Auth.Password}, {"/auth/token", m.Auth.Token}}
+	var out []channelSecret
+	if m.Auth.Password != nil {
+		out = append(out, channelSecret{"/auth/password", m.Auth.Password})
+	}
+	if m.Auth.Token != nil {
+		out = append(out, channelSecret{"/auth/token", m.Auth.Token})
+	}
+	return out
 }
 
 func metricsSecretFields(value map[string]any) []secretField {
@@ -55,20 +63,15 @@ func metricsSecretFields(value map[string]any) []secretField {
 
 // prepareMetrics keeps a stored secret a client writes as {}.
 func prepareMetrics(value map[string]any, old any) (string, error) {
-	auth, _ := value["auth"].(map[string]any)
-	before, _ := old.(*metricsService)
 	for _, s := range metricsSecretFields(value) {
-		if m, ok := auth[s.name].(map[string]any); !ok || len(m) > 0 {
+		if m, ok := s.parent[s.name].(map[string]any); !ok || len(m) > 0 {
 			continue
 		}
-		var ref *secretReference
-		if before != nil {
-			ref = map[string]*secretReference{"password": before.Auth.Password, "token": before.Auth.Token}[s.name]
-		}
+		ref := acmeRefAt(old, s.path)
 		if ref == nil {
 			return s.path, msg.New(metricsSecretNotStored)
 		}
-		auth[s.name] = secretRefMap(ref)
+		s.parent[s.name] = secretRefMap(ref)
 	}
 	return "", nil
 }
@@ -98,7 +101,7 @@ func validateMetrics(d *declaration) []FieldError {
 			bad(p, msg.New(virtualDnsListedTwice))
 		case i < 0:
 			bad(p, msg.New(virtualDnsMissing))
-		case !d.VirtualAddresses[i].held():
+		case m.Enabled && !d.VirtualAddresses[i].held():
 			// The firewall does not hold an address answered by proxy ARP or NDP: it forwards its traffic.
 			bad(p, msg.New(metricsVirtualNotHeld))
 		}
@@ -119,16 +122,7 @@ func validateMetrics(d *declaration) []FieldError {
 			if l.protocol != "tcp" || l.port != m.Port || l.what == metricsListener {
 				continue
 			}
-			params := map[string]any{"port": l.port, "protocol": "tcp"}
-			switch l.what {
-			case webListener:
-				bad("/metrics/port", msg.New(addonPortsPortTakenByWeb).With(params))
-			case acmeListener:
-				bad("/metrics/port", msg.New(addonPortsPortTakenByACME).With(params))
-			default:
-				params["service"] = l.what
-				bad("/metrics/port", msg.New(addonPortsPortTakenByService).With(params))
-			}
+			bad("/metrics/port", portTaken(l, "tcp"))
 			break
 		}
 	}

@@ -129,7 +129,7 @@ func authenticate(auth Auth, next http.Handler) http.Handler {
 			ok = given && userOK&passwordOK == 1
 		} else {
 			scheme, token, given := strings.Cut(r.Header.Get("Authorization"), " ")
-			got := sha256.Sum256([]byte(token))
+			got := sha256.Sum256([]byte(strings.TrimLeft(token, " ")))
 			ok = given && strings.EqualFold(scheme, "Bearer") && subtle.ConstantTimeCompare(got[:], digest[:]) == 1
 		}
 		if !ok {
