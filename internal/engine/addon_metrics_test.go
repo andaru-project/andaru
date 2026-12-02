@@ -70,7 +70,8 @@ func TestAddonMetricLookup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewUnstartedServer(h)
+	resources := addonResources(stateDir, t.TempDir(), func(context.Context, []string) ([]byte, error) { return nil, nil })
+	server := httptest.NewUnstartedServer(metricsLookups(h, resources))
 	server.Listener = listener
 	server.Start()
 	defer server.Close()
@@ -84,6 +85,9 @@ func TestAddonMetricLookup(t *testing.T) {
 	}
 	if _, err := lookup("stats", "/"); err == nil || !strings.Contains(err.Error(), "no such") {
 		t.Fatalf("no live generation: %v", err)
+	}
+	if body, err := client.Resources(t.Context()); err != nil || len(body) != 0 {
+		t.Fatalf("resources route: %q %v", body, err)
 	}
 	seedLiveGeneration(t, stateDir, 1, "7", "stats")
 	for name, want := range map[string]string{"/": "http://127.0.0.1:9200/metrics", "dns": "https://127.0.0.1:9301/dns/metrics?x=1"} {

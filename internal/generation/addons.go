@@ -80,6 +80,14 @@ func AddonUnit(path string) (string, bool) {
 	return "", false
 }
 
+// AddonSocketUnit reports the add-on a generation file's path is a socket unit of.
+func AddonSocketUnit(path string) (string, bool) {
+	if m := addonSocket.FindStringSubmatch(path); len(m) >= 2 {
+		return m[1], true
+	}
+	return "", false
+}
+
 // AddonImage is the image an add-on unit runs: a Quadlet's Image=, or the image a rootless add-on's service names.
 func AddonImage(data []byte) string {
 	for line := range strings.SplitSeq(string(data), "\n") {

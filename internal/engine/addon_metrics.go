@@ -18,9 +18,8 @@ const metricsUser = "andaru-metrics"
 // addonMetric answers the metrics listener's GET /addon-metric?addon=<slug>&name=<name> with where that metric of a
 // running add-on answers, or 404. Each request is looked up on its own: the add-on the live generation runs, its
 // manifest at the generation's saved version, and its settings there. Nothing is mapped ahead of time.
-func addonMetric(stateDir string, catalog catalogAt, settings func(context.Context, config.Version, string) (map[string]any, error)) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /addon-metric", func(w http.ResponseWriter, r *http.Request) {
+func addonMetric(stateDir string, catalog catalogAt, settings func(context.Context, config.Version, string) (map[string]any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		slug, name := r.URL.Query().Get("addon"), r.URL.Query().Get("name")
 		m, version, err := liveManifest(r.Context(), stateDir, catalog, slug)
 		if err != nil {
@@ -53,6 +52,13 @@ func addonMetric(stateDir string, catalog catalogAt, settings func(context.Conte
 		metric := m.Metrics[j]
 		port, _ := m.EndpointPort(metric.Endpoint, values)
 		writeJSON(w, r, http.StatusOK, metrics.Target{URL: m.Endpoints[i].Protocol + "://127.0.0.1:" + strconv.Itoa(port) + metric.Path})
-	})
+	}
+}
+
+// metricsLookups are the routes the metrics listener's EngineClient asks for.
+func metricsLookups(metric, resources http.Handler) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.Handle("GET /addon-metric", metric)
+	mux.Handle("GET /addon-resources", resources)
 	return mux
 }

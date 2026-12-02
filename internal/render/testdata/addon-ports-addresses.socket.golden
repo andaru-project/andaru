@@ -14,3 +14,4 @@ ListenDatagram=203.0.113.9:10001
 FreeBind=yes
 FileDescriptorName=addresses
 Service=andaru-addon-proxy.service
+IPAccounting=yes
