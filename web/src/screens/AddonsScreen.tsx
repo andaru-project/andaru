@@ -11,17 +11,18 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { AddonMarkdown } from '../addonMarkdown';
-import { healthBadgeColor, healthLabel, versionLabel } from '../addons';
+import { healthBadgeColor, healthLabel, installAddon, versionLabel } from '../addons';
 import { ApiClient, reportError } from '../api';
 import { duration } from '../format';
 import { engineText, t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import { formatSafeModeReasons } from './SystemWidget';
 import { AddonIcon } from './AddonIcon';
+import { InstallAddonModal } from './InstallAddonModal';
 import { AddonReleaseNotes } from './AddonReleaseNotes';
 import { SystemAccessBadge } from './SystemAccess';
 import { UninstallAddonModal } from './UninstallAddonModal';
-import type { AddonCatalogStatus, AddonSettingsChoice, AddonSummary, Session } from '../types';
+import type { AddonCatalogStatus, AddonDetailResponse, AddonSettingsChoice, AddonSummary, Session } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
 import { Loaded } from './Loaded';
 
@@ -83,6 +84,8 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
   const [actionNotice, setActionNotice] = useState('');
   const [uninstallTarget, setUninstallTarget] = useState<PendingUninstall | null>(null);
   const [uninstalling, setUninstalling] = useState(false);
+  const [installTarget, setInstallTarget] = useState<AddonDetailResponse | null>(null);
+  const [installing, setInstalling] = useState(false);
 
   function setBusy(id: string, busy: boolean) {
     setBusyIds((prev) => {
@@ -93,21 +96,48 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
     });
   }
 
-  async function stageAndContinue(item: AddonSummary) {
+  async function download(item: AddonSummary) {
     setActionError('');
     setActionNotice('');
-    if (!item.staged.present && !item.staged.staging && canManage) {
-      setBusy(item.id, true);
-      try {
-        await api.stageAddon(item.slug);
-      } catch (err) {
-        reportError(err, onSessionLost, setActionError);
-        setBusy(item.id, false);
-        return;
-      }
+    setBusy(item.id, true);
+    try {
+      await api.stageAddon(item.slug);
+      await resource.reload();
+    } catch (err) {
+      reportError(err, onSessionLost, setActionError);
+    } finally {
       setBusy(item.id, false);
     }
-    void navigate(`/system/addons/${encodeURIComponent(item.slug)}`);
+  }
+
+  // openInstall reads the add-on's manifest, so the dialog can say what it asks for.
+  async function openInstall(item: AddonSummary) {
+    setActionError('');
+    setActionNotice('');
+    setBusy(item.id, true);
+    try {
+      setInstallTarget(await api.addon(item.slug));
+    } catch (err) {
+      reportError(err, onSessionLost, setActionError);
+    } finally {
+      setBusy(item.id, false);
+    }
+  }
+
+  async function confirmInstall() {
+    if (!installTarget) return;
+    setInstalling(true);
+    try {
+      await installAddon(api, installTarget, canManage);
+      onSaved();
+      void navigate(`/system/addons/${encodeURIComponent(installTarget.slug)}`);
+    } catch (err) {
+      setInstallTarget(null);
+      reportError(err, onSessionLost, setActionError);
+      void resource.reload();
+    } finally {
+      setInstalling(false);
+    }
   }
 
   async function unstageImage(item: AddonSummary) {
@@ -273,7 +303,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                           </Badge>
                         )}
                         {hasManifest && item.staged.staging && <Badge color="blue" variant="dot">{t('addons.downloading')}</Badge>}
-                        {hasManifest && !item.installed && item.staged.present && !item.staged.staging && <Badge color="teal" variant="dot">{t('addons.readyToInstall')}</Badge>}
+                        {hasManifest && !item.installed && item.staged.present && !item.staged.staging && <Badge color="teal" variant="dot">{t('addons.downloaded')}</Badge>}
                       </Group>
                     </Group>
 
@@ -281,18 +311,23 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                       <Group gap="xs" wrap="wrap">
                         {hasManifest && (
                           <>
-                            {!item.installed && canReadConfig && canWriteConfig && (
-                              <Button
-                                size="xs"
-                                loading={busy}
-                                disabled={!item.staged.present && !item.staged.staging && !canManage}
-                                onClick={() => void stageAndContinue(item)}
-                              >
-                                {item.staged.present || item.staged.staging ? t('addons.install') : t('addons.downloadAndInstall')}
-                              </Button>
-                            )}
+                            {!item.installed && canReadConfig && canWriteConfig && (() => {
+                              // Installing downloads it first, which only someone who manages add-ons may do.
+                              const blocked = !item.staged.present && !item.staged.staging && !canManage;
+                              return (
+                                <Button
+                                  size="xs"
+                                  loading={busy}
+                                  disabled={blocked}
+                                  title={blocked ? t('addons.install.needsManager') : undefined}
+                                  onClick={() => void openInstall(item)}
+                                >
+                                  {t('addons.install')}
+                                </Button>
+                              );
+                            })()}
                             {!item.installed && !(canReadConfig && canWriteConfig) && canManage && !item.staged.present && !item.staged.staging && (
-                              <Button size="xs" variant="default" loading={busy} onClick={() => void stageAndContinue(item)}>
+                              <Button size="xs" variant="default" loading={busy} onClick={() => void download(item)}>
                                 {t('addons.download')}
                               </Button>
                             )}
@@ -344,6 +379,13 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
           </Stack>
         )}
       </Loaded>
+
+      <InstallAddonModal
+        addon={installTarget}
+        loading={installing}
+        onClose={() => setInstallTarget(null)}
+        onConfirm={() => void confirmInstall()}
+      />
 
       <UninstallAddonModal
         opened={uninstallTarget !== null}

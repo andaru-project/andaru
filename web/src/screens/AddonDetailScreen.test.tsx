@@ -151,6 +151,13 @@ it('renders all declarative property types, aria-describedby markdown, write-onl
   // Declarative properties + sanitized markdown + aria-describedby.
   const hostInput = await screen.findByLabelText('WebUI Hostname');
   expect(hostInput).toHaveValue('sample.lan');
+  expect(screen.getByText('Installed version: SampleApp 2.0.0 (manifest 1.0.0)')).toBeInTheDocument();
+  // The image is a technical detail, collapsed until asked for.
+  const technical = screen.getByRole('button', { name: 'Technical details' });
+  expect(screen.queryByText(/Catalog image: /)).not.toBeInTheDocument();
+  expect(technical).toHaveAttribute('aria-expanded', 'false');
+  await userEvent.click(technical);
+  expect(technical).toHaveAttribute('aria-expanded', 'true');
   expect(screen.getByText(/Catalog image: /)).toBeInTheDocument();
   expect(hostInput).toHaveAttribute('aria-describedby', 'addon-prop-desc-uiHost');
   expect(container.querySelector('script')).toBeNull();
@@ -278,22 +285,19 @@ it('suppresses WebUI link client-side when URL hostname matches window.location.
 });
 
 it('sends expectedVersion "0" for unconfigured secrets and invokes onSessionLost on 401 save', async () => {
-  const freshDetail = makeDetail({ installed: false, saved: undefined });
-  const createBodies: unknown[] = [];
+  const base = makeDetail();
+  const saved = { ...base.saved!, settings: { ...base.saved!.settings, authKey: undefined } };
+  const bodies: unknown[] = [];
   const onSessionLost = vi.fn();
 
   fetchRoutes({
-    '/api/v1/addons/sample': freshDetail,
-    '/api/v1/config/zones': {
-      items: [{ value: { id: 'zone-lan', name: 'LAN', inputDefault: 'drop', forwardDefault: 'drop' }, version: '1' }],
-    },
+    '/api/v1/addons/sample': makeDetail({ saved }),
+    '/api/v1/config/zones': zonesFixture,
+    '/api/v1/config/addons/org.andaru.sample': { value: saved, version: '4' },
     '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
-    'POST /api/v1/config/addons': (init) => {
-      createBodies.push(JSON.parse(String(init?.body ?? '{}')));
-      return new Response(JSON.stringify({ error: { code: 'UNAUTHORIZED', message: 'Session expired.' } }), {
-        status: 401,
-        headers: { 'Content-Type': 'application/json' },
-      });
+    'PUT /api/v1/config/addons/org.andaru.sample': (init) => {
+      bodies.push(JSON.parse(String(init?.body ?? '{}')));
+      return jsonResponse(401, { error: { code: 'UNAUTHORIZED', message: 'Session expired.' } });
     },
   });
 
@@ -315,18 +319,15 @@ it('sends expectedVersion "0" for unconfigured secrets and invokes onSessionLost
     </MemoryRouter>,
   );
 
-  const secretInput = await screen.findByLabelText('Auth Key');
-  await userEvent.type(secretInput, 'brand-new-secret');
-  await userEvent.click(screen.getByRole('button', { name: 'Install' }));
+  await userEvent.type(await screen.findByLabelText('Auth Key'), 'brand-new-secret');
+  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
 
-  expect(createBodies).toHaveLength(1);
-  expect(createBodies[0]).toMatchObject({
+  await vi.waitFor(() => expect(onSessionLost).toHaveBeenCalledTimes(1));
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0]).toMatchObject({
     id: 'org.andaru.sample',
-    settings: {
-      authKey: { secret: 'authKey', set: 'brand-new-secret', expectedVersion: '0' },
-    },
+    settings: { authKey: { secret: 'authKey', set: 'brand-new-secret', expectedVersion: '0' } },
   });
-  expect(onSessionLost).toHaveBeenCalledTimes(1);
 });
 
 it('allows addons.read-only users to view detail and logs with zero /api/v1/config calls', async () => {
@@ -483,7 +484,7 @@ it('shows the catalog icon and release notes, retrying after a failed fetch and 
   expect(changelogCalls).toBe(2);
 });
 
-it('keeps the installed version until an update is reviewed, staged and saved with its digest', async () => {
+it('keeps the installed version until an update is reviewed, then downloads and installs it in one action', async () => {
   const user = userEvent.setup();
   const newerDigest = 'ghcr.io/example/sample@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
   const detail = makeDetail();
@@ -507,8 +508,13 @@ it('keeps the installed version until an update is reviewed, staged and saved wi
     },
   };
   const calls: string[] = [];
+  // The download runs while the page reads the add-on once more: it ends at the read after.
+  let readsLeft = -1;
   fetchRoutes({
-    '/api/v1/addons/sample': detail,
+    '/api/v1/addons/sample': () => {
+      if (readsLeft > 0 && --readsLeft === 0) detail.update!.staged = { present: true, staging: false, digest: newerDigest };
+      return jsonResponse(200, detail);
+    },
     '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
     '/api/v1/config/zones': { state: 'saved', savedVersion: '1', items: [] },
     '/api/v1/config/addons/org.andaru.sample': { state: 'saved', savedVersion: '1', version: '3', value: detail.saved },
@@ -518,7 +524,8 @@ it('keeps the installed version until an update is reviewed, staged and saved wi
     },
     'POST /api/v1/addons/sample/stage?manifest=': () => {
       calls.push('stage update');
-      detail.update!.staged = { present: true, staging: false, digest: newerDigest };
+      detail.update!.staged = { present: false, staging: true, digest: newerDigest };
+      readsLeft = 2;
       return jsonResponse(202, { present: false, staging: true, digest: newerDigest });
     },
     'PUT /api/v1/config/addons/org.andaru.sample?manifest=': (init) => {
@@ -550,17 +557,16 @@ it('keeps the installed version until an update is reviewed, staged and saved wi
   expect(screen.queryByLabelText('Region')).not.toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Review update' }));
   await user.type(await screen.findByLabelText('Region'), 'eu');
-  // The update cannot be installed before it is downloaded.
-  expect(screen.getByRole('button', { name: 'Install update' })).toBeDisabled();
-  await user.click(screen.getByRole('button', { name: 'Download update' }));
-  // Downloaded, it can be installed from the banner as well as from the form.
-  await vi.waitFor(() => expect(screen.getAllByRole('button', { name: 'Install update' })).toHaveLength(2));
+  // Install update downloads the update first, then installs it once the download ends.
+  expect(screen.queryByRole('button', { name: 'Download update' })).not.toBeInTheDocument();
   await user.click(screen.getAllByRole('button', { name: 'Install update' })[0]);
-  await vi.waitFor(() => expect(calls).toEqual(['stage update', 'save update {"uiHost":"sample.lan","region":"eu"}']));
+  expect(await screen.findAllByRole('button', { name: 'Downloading update…' })).toHaveLength(2);
+  expect(calls).toEqual(['stage update']);
+  await vi.waitFor(() => expect(calls).toEqual(['stage update', 'save update {"uiHost":"sample.lan","region":"eu"}']), { timeout: 5000 });
 
   // Installing the update is saving it and applying it: the page moves on to Changes.
   expect(await screen.findByText('Changes page')).toBeInTheDocument();
-});
+}, 10000);
 
 function renderDetail(onSaved = () => {}, permissions = ['addons.read', 'configuration.read', 'configuration.write']) {
   render(
@@ -692,33 +698,40 @@ it('uninstalls with the settings choice the administrator makes', async () => {
   expect(new Headers(deletes[0][1]?.headers).get('If-Match')).toBe('"org.andaru.sample.4"');
 });
 
-it('installs an add-on again from its kept settings, showing the ones the manifest refuses', async () => {
-  const kept = { ...makeDetail().saved!, enabled: false, installed: false };
-  const bodies: unknown[] = [];
+it('installs an add-on again from its kept settings before showing them, disabled', async () => {
+  const kept = { ...makeDetail().saved!, enabled: true, installed: false };
+  let saved: typeof kept | Omit<typeof kept, 'installed'> = kept;
+  const puts: Array<{ ifMatch: string | null; body: Record<string, unknown> }> = [];
   fetchRoutes({
-    '/api/v1/addons/sample': makeDetail({ installed: false, settingsKept: true, saved: kept, runtime: { applied: false, activeState: 'not-applied', health: 'none', updateAvailable: false } }),
+    '/api/v1/addons/sample': () => jsonResponse(200, makeDetail(saved === kept
+      ? { installed: false, settingsKept: true, saved: kept, runtime: { applied: false, activeState: 'not-applied', health: 'none', updateAvailable: false } }
+      : { saved, runtime: { applied: false, activeState: 'not-applied', health: 'none', updateAvailable: false } })),
     '/api/v1/config/zones': zonesFixture,
-    '/api/v1/config/addons/org.andaru.sample': { value: kept, version: '9' },
+    '/api/v1/config/addons/org.andaru.sample': () => jsonResponse(200, { value: saved, version: saved === kept ? '9' : '10' }),
     '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
     'PUT /api/v1/config/addons/org.andaru.sample': (init) => {
-      bodies.push(JSON.parse(String(init?.body ?? '{}')));
-      expect(new Headers(init?.headers).get('If-Match')).toBe('"org.andaru.sample.9"');
-      return bodies.length === 1
-        ? jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Invalid.', details: [{ path: '/settings/routes', message: 'Expected a CIDR prefix the manifest accepts.' }] } })
-        : jsonResponse(200, { value: { ...kept, installed: undefined, enabled: true }, version: '10' });
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      puts.push({ ifMatch: new Headers(init?.headers).get('If-Match'), body });
+      saved = { ...kept, enabled: false, installed: undefined };
+      return jsonResponse(200, { value: saved, version: '10' });
     },
   });
   renderDetail();
 
-  expect(await screen.findByDisplayValue('sample.lan')).toBeInTheDocument();
+  // Installed first, configured after: no settings before it is installed.
+  expect(await screen.findByText(/Install Sample Add-on again to configure it/)).toBeInTheDocument();
+  expect(screen.queryByLabelText('WebUI Hostname')).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Install' }));
-  expect(await screen.findByText('Expected a CIDR prefix the manifest accepts.')).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Install' }));
-  // Installing is saving the add-on and applying it: the page moves on to Changes.
-  expect(await screen.findByText('Changes page')).toBeInTheDocument();
-  expect(bodies).toHaveLength(2);
-  expect(bodies[0]).toMatchObject({ id: 'org.andaru.sample', enabled: true, settings: { uiHost: 'sample.lan', authKey: { secret: 'authKey' } } });
-  expect(bodies[0]).not.toHaveProperty('installed');
+  const dialog = await screen.findByRole('dialog', { name: 'Install Sample Add-on' });
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Install' }));
+
+  expect(await screen.findByText('Sample Add-on is installed and disabled. Configure it, then enable it and save.')).toBeInTheDocument();
+  expect(screen.getByDisplayValue('sample.lan')).toBeInTheDocument();
+  expect(screen.getByRole('switch', { name: /Enable add-on/ })).not.toBeChecked();
+  expect(puts).toHaveLength(1);
+  expect(puts[0].ifMatch).toBe('"org.andaru.sample.9"');
+  expect(puts[0].body).toMatchObject({ id: 'org.andaru.sample', enabled: false, settings: { uiHost: 'sample.lan', authKey: { secret: 'authKey' } } });
+  expect(puts[0].body).not.toHaveProperty('installed');
 });
 
 it('takes the installed state from the saved entry when it changed while the page loaded', async () => {
@@ -744,81 +757,44 @@ it('gives the reason for system access and asks to confirm it before installing'
     '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
     'POST /api/v1/config/addons': (init) => {
       createBodies.push(JSON.parse(String(init?.body ?? '{}')));
-      return jsonResponse(201, { value: { id: 'org.andaru.sample', enabled: true }, version: '1' });
+      return jsonResponse(201, { value: { id: 'org.andaru.sample', enabled: false }, version: '1' });
     },
   });
-  render(
-    <MemoryRouter initialEntries={['/system/addons/sample']}>
-      <Routes>
-        <Route
-          path="/system/addons/:slug"
-          element={
-            <AddonDetailScreen
-              api={new ApiClient('csrf-tok')}
-              session={session(['addons.read', 'configuration.read', 'configuration.write'])}
-              onSaved={() => {}}
-              onSessionLost={noopSessionLost}
-            />
-          }
-        />
-      </Routes>
-    </MemoryRouter>,
-  );
+  renderDetail();
 
   // The reasons are a list, in a note of their own.
   const note = await screen.findByRole('note');
   expect(within(note).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Creates the sample0 interface.', 'Routes traffic through it.']);
   expect(within(note).getByText('Privileged mode')).toBeInTheDocument();
-  await userEvent.type(screen.getByLabelText('Auth Key'), 'new-secret');
+  expect(screen.queryByLabelText('Auth Key')).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Install' }));
   const dialog = await screen.findByRole('dialog', { name: 'Install Sample Add-on' });
-  expect(within(dialog).getByText('Privileged')).toBeInTheDocument();
-  expect(within(dialog).queryByText('Creates the sample0 interface.')).not.toBeInTheDocument();
-  expect(createBodies).toHaveLength(0);
+  expect(within(dialog).getByText('Creates the sample0 interface.')).toBeInTheDocument();
+  expect(within(dialog).getByText('Sends Alerts')).toBeInTheDocument();
 
   await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
   expect(createBodies).toHaveLength(0);
   await userEvent.click(screen.getByRole('button', { name: 'Install' }));
   await userEvent.click(within(await screen.findByRole('dialog', { name: 'Install Sample Add-on' })).getByRole('button', { name: 'Install' }));
-  expect(createBodies).toHaveLength(1);
+  await vi.waitFor(() => expect(createBodies).toEqual([{ id: 'org.andaru.sample', enabled: false }]));
 });
 
-it('saves an add-on without system access with no confirmation and no mark', async () => {
-  const createBodies: unknown[] = [];
-  fetchRoutes({
-    '/api/v1/addons/sample': makeDetail({ installed: false, saved: undefined }),
-    '/api/v1/config/zones': { items: [] },
+it('refuses enabling an add-on still downloading', async () => {
+  const base = makeDetail();
+  const saved = { ...base.saved!, enabled: false };
+  const fetchMock = fetchRoutes({
+    '/api/v1/addons/sample': makeDetail({ saved, staged: { present: false, staging: true, digest: sampleDigest }, runtime: { applied: false, activeState: 'not-applied', health: 'none', updateAvailable: false } }),
+    '/api/v1/config/zones': zonesFixture,
+    '/api/v1/config/addons/org.andaru.sample': { value: saved, version: '4' },
     '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
-    'POST /api/v1/config/addons': (init) => {
-      createBodies.push(JSON.parse(String(init?.body ?? '{}')));
-      return jsonResponse(201, { value: { id: 'org.andaru.sample', enabled: true }, version: '1' });
-    },
   });
-  render(
-    <MemoryRouter initialEntries={['/system/addons/sample']}>
-      <Routes>
-        <Route
-          path="/system/addons/:slug"
-          element={
-            <AddonDetailScreen
-              api={new ApiClient('csrf-tok')}
-              session={session(['addons.read', 'configuration.read', 'configuration.write'])}
-              onSaved={() => {}}
-              onSessionLost={noopSessionLost}
-            />
-          }
-        />
-        <Route path="/changes" element={<p>Changes page</p>} />
-      </Routes>
-    </MemoryRouter>,
-  );
-  await userEvent.type(await screen.findByLabelText('Auth Key'), 'new-secret');
-  expect(screen.queryByText('Privileged')).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Install' }));
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  expect(createBodies).toHaveLength(1);
-  // A first install also moves on to Changes, where it is applied.
-  expect(await screen.findByText('Changes page')).toBeInTheDocument();
+  renderDetail();
+
+  expect(await screen.findByText(/Downloading Sample Add-on\. You can configure it meanwhile/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('switch', { name: /Enable add-on/ }));
+  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  expect(await screen.findByText('Sample Add-on is still downloading. Enable it once the download finishes.')).toBeInTheDocument();
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
 });
 
 it('asks to confirm an update to a version that newly runs with system access', async () => {
@@ -1060,7 +1036,7 @@ it('shows why the image download failed in the page language', async () => {
     '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
   });
   renderDetail(() => {}, ['addons.read']);
-  expect(await screen.findByText('Failed to pull and verify the add-on container image.')).toBeInTheDocument();
+  expect(await screen.findByText('Failed to download and verify the add-on.')).toBeInTheDocument();
   expect(screen.queryByText('pull failed')).not.toBeInTheDocument();
 });
 
@@ -1078,6 +1054,6 @@ it('shows why the update image download failed in the page language', async () =
     '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
   });
   renderDetail(() => {}, ['addons.read']);
-  expect(await screen.findByText('Failed to pull and verify the add-on container image.')).toBeInTheDocument();
+  expect(await screen.findByText('Failed to download and verify the add-on.')).toBeInTheDocument();
   expect(screen.queryByText('pull failed')).not.toBeInTheDocument();
 });

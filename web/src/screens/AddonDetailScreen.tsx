@@ -1,18 +1,22 @@
 import {
+  AccordionChevron,
   ActionIcon,
   Alert,
   Anchor,
   Badge,
+  Box,
   Button,
   Card,
+  Collapse,
   Divider,
   Group,
-  List,
+  Loader,
   Select,
   Stack,
   Switch,
   Text,
   Title,
+  UnstyledButton,
 } from '@mantine/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -23,6 +27,7 @@ import {
   healthBadgeColor,
   healthLabel,
   initialPropertyDraft,
+  installAddon,
   versionLabel,
   normalizeHostname,
   safeExternalHttpUrl,
@@ -30,16 +35,17 @@ import {
   type AddonPropertyDraft,
 } from '../addons';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
-import { engineText, t } from '../i18n';
+import { engineText, t, type EngineMessage } from '../i18n';
 import { formatSafeModeReasons } from './SystemWidget';
 import { AddonPropertyForm } from './AddonPropertyForm';
 import { buildPortsPayload, initialPortDrafts, listenChoices, portErrorPointer, withoutRow, type PortChoiceGroup, type PortDraft } from '../addonPorts';
 import { AddonPortsEditor } from './AddonPorts';
 import { AddonIcon } from './AddonIcon';
 import { AddonReleaseNotes } from './AddonReleaseNotes';
-import { PlayMark, RestartMark, ShieldMark, StopMark } from './Marks';
+import { PlayMark, RestartMark, StopMark } from './Marks';
+import { InstallAddonModal } from './InstallAddonModal';
 import { UninstallAddonModal } from './UninstallAddonModal';
-import { ConfirmSystemAccessModal } from './SystemAccess';
+import { ConfirmSystemAccessModal, SystemAccessNote } from './SystemAccess';
 import type {
   AddonBusGrantDecision,
   AddonDetailResponse,
@@ -47,6 +53,7 @@ import type {
   AddonSavedEntry,
   AddonSavedInterface,
   AddonSettingsChoice,
+  AddonStagedView,
   PKICertificate,
   SavedObject,
   Session,
@@ -159,9 +166,21 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   const [lifecycleNotice, setLifecycleNotice] = useState('');
 
   const [uninstallOpen, setUninstallOpen] = useState(false);
-  // An install, or an update to a version that newly needs it, asks the administrator to confirm system access.
-  // The update digest the confirmation is for ('' for an install), or null while no confirmation is open.
+  const [installOpen, setInstallOpen] = useState(false);
+  const [installing, setInstalling] = useState(false);
+  const [technicalOpen, setTechnicalOpen] = useState(false);
+  // An update to a version that newly needs it asks the administrator to confirm system access.
+  // The update digest the confirmation is for, or null while no confirmation is open.
   const [confirmSystemAccess, setConfirmSystemAccess] = useState<string | null>(null);
+  // Install update on an update not downloaded yet downloads it, then installs it: the update being downloaded, and
+  // the error of an earlier download, which the page shows until it reads the new download's state.
+  const [installAfterDownload, setInstallAfterDownload] = useState<{ digest: string; earlierError?: EngineMessage } | null>(null);
+  // Another update, leaving the review, or a failed download stops it.
+  if (installAfterDownload && !(reviewing && update?.manifestDigest === installAfterDownload.digest
+    && (!update.staged.error || update.staged.error === installAfterDownload.earlierError))) {
+    setInstallAfterDownload(null);
+  }
+  const updateDownloaded = Boolean(installAfterDownload && update?.staged.present);
   const [updateChanged, setUpdateChanged] = useState(false);
   // A poll may bring a newer update, or none, while the dialog is open: the confirmation was not for that one.
   if (confirmSystemAccess && !(reviewing && update?.manifestDigest === confirmSystemAccess)) {
@@ -191,7 +210,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     if (initializedKey.current === key) return;
     initializedKey.current = key;
 
-    setEnabled(loaded.detail.installed ? Boolean(saved?.enabled) : true);
+    setEnabled(Boolean(saved?.enabled));
     setPropDraft(initialPropertyDraft(manifest.properties, saved?.settings));
 
     const nextIfaces: Record<string, string> = {};
@@ -217,6 +236,11 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     setSaveError('');
   }, [loaded, manifest, reviewing]);
 
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    // Submitting clears it, as a click on Install update would.
+    if (updateDownloaded) formRef.current?.requestSubmit();
+  }, [updateDownloaded]);
 
   const activeLog = useMemo(() => {
     if (selectedLog && manifest?.logs?.some((l) => l.name === selectedLog)) return selectedLog;
@@ -253,18 +277,63 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     event.preventDefault();
     setUpdateChanged(false);
     if (!detail || !manifest || !canWriteConfig) return;
-    if (manifest.systemAccess && (!detail.installed || (reviewing && !detail.manifest.systemAccess))) {
-      setConfirmSystemAccess(reviewing ? update?.manifestDigest ?? '' : '');
+    if (reviewing && update && !update.staged.present) {
+      if (canManage && !installAfterDownload) void downloadUpdate(update.manifestDigest, update.staged);
+      return;
+    }
+    setInstallAfterDownload(null);
+    // Enabled, it would be applied: it cannot be without its download.
+    if (!reviewing && enabled && !detail.staged.present && !detail.pinUnavailable) {
+      setSaveError(detail.staged.staging
+        ? t('addons.detail.enable.downloading', { name: detail.name })
+        : canManage
+          ? t('addons.detail.enable.notDownloaded', { name: detail.name })
+          : t('addons.detail.enable.needsManager', { name: detail.name }));
+      return;
+    }
+    if (reviewing && manifest.systemAccess && !detail.manifest.systemAccess) {
+      setConfirmSystemAccess(update?.manifestDigest ?? '');
       return;
     }
     void save();
+  }
+
+  async function downloadUpdate(digest: string, staged: AddonStagedView) {
+    setSaveError('');
+    setInstallAfterDownload({ digest, earlierError: staged.error });
+    try {
+      if (!staged.staging) await api.stageAddon(slug, digest);
+      await resource.reload();
+    } catch (err) {
+      setInstallAfterDownload(null);
+      reportError(err, onSessionLost, setSaveError);
+    }
+  }
+
+  async function confirmInstall() {
+    if (!detail) return;
+    setInstalling(true);
+    setSaveError('');
+    setSaveNotice('');
+    try {
+      await installAddon(api, detail, canManage);
+      setInstallOpen(false);
+      initializedKey.current = '';
+      onSaved();
+      await resource.reload();
+    } catch (err) {
+      setInstallOpen(false);
+      reportError(err, onSessionLost, setSaveError);
+    } finally {
+      setInstalling(false);
+    }
   }
 
   async function save(confirmed?: string) {
     setConfirmSystemAccess(null);
     if (!detail || !manifest || !canWriteConfig) return;
     // A poll may have brought a newer update while the dialog was open: only the one confirmed is saved.
-    if (confirmed !== undefined && confirmed !== '' && !(reviewing && update?.manifestDigest === confirmed)) {
+    if (confirmed !== undefined && !(reviewing && update?.manifestDigest === confirmed)) {
       setSaveError(t('addons.detail.updateChanged'));
       return;
     }
@@ -325,8 +394,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
       }
       initializedKey.current = '';
       onSaved();
-      // Installing, an add-on or its update, is saving it and applying it: Changes is where the apply happens.
-      if (reviewing || !loaded?.detail.installed) {
+      // Installing an update is saving it and applying it: Changes is where the apply happens.
+      if (reviewing) {
         setReviewingUpdate(false);
         void navigate('/changes');
         return;
@@ -412,6 +481,21 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     { key: 'sub', label: t('addons.detail.bus.subscribe'), permission: (topic: string) => t('addons.detail.bus.subscribe.permission', { topic }), color: 'grape', specs: manifest?.bus?.subscribe ?? [], grants: subGrants, setGrants: setSubGrants },
   ];
 
+  // installUpdateButton installs the reviewed update, downloading it first when it is not yet.
+  function installUpdateButton(size?: 'xs') {
+    if (installAfterDownload) {
+      return (
+        <Button size={size} disabled leftSection={<Loader size="xs" />}>{t('addons.detail.downloadingUpdate')}</Button>
+      );
+    }
+    const blocked = !update?.staged.present && !canManage;
+    return (
+      <Button size={size} type="submit" form="addon-config" loading={saving} disabled={blocked} title={blocked ? t('addons.detail.downloadFirst.needsManager') : undefined}>
+        {t('addons.detail.installUpdate')}
+      </Button>
+    );
+  }
+
   return (
     <Stack>
       <Group justify="space-between" align="center" wrap="wrap">
@@ -438,14 +522,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                 )}
               </Group>
               {detail.description && <AddonMarkdown source={detail.description} />}
-              {manifest.systemAccess && (
-                <Alert color="blue" variant="light" mt="sm" role="note" icon={<ShieldMark />} title={t('addons.detail.privileged')}>
-                  <List size="sm" spacing={2}>
-                    {/* Reasons are distinct as declared, not necessarily once translated: keyed by position. */}
-                    {manifest.systemAccess.reasons.map((reason, i) => <List.Item key={i}>{reason}</List.Item>)}
-                  </List>
-                </Alert>
-              )}
+              {manifest.systemAccess && <Box mt="sm"><SystemAccessNote reasons={manifest.systemAccess.reasons} /></Box>}
             </div>
 
             {detail.safeMode.active && (() => {
@@ -472,7 +549,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                     </Badge>
                     {(detail.staged.staging || !detail.staged.present || !detail.installed) && !detail.pinUnavailable && (
                       <Badge color={detail.staged.staging ? 'blue' : detail.staged.present ? 'teal' : 'gray'} variant="dot">
-                        {detail.staged.staging ? t('addons.downloading') : detail.staged.present ? t('addons.readyToInstall') : t('addons.detail.notDownloaded')}
+                        {detail.staged.staging ? t('addons.downloading') : detail.staged.present ? t('addons.downloaded') : t('addons.detail.notDownloaded')}
                       </Badge>
                     )}
                     {detail.runtime.updateAvailable && (
@@ -481,12 +558,9 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                   </Group>
                 </Group>
 
-                <Text size="xs" c="dimmed" className="addon-digest-line">
-                  {t('addons.detail.catalogImage', { image: detail.catalogImage })}
-                </Text>
-                {detail.runtime.appliedImage && (
-                  <Text size="xs" c="dimmed" className="addon-digest-line">
-                    {t('addons.detail.appliedImage', { image: detail.runtime.appliedImage })}
+                {detail.installed && !detail.pinUnavailable && (
+                  <Text size="sm" className="tabular">
+                    {t('addons.detail.installedVersion', { version: versionLabel(detail.name, detail.application, detail.version) })}
                   </Text>
                 )}
 
@@ -508,10 +582,10 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                             ? t('addons.detail.update.pinUnavailable')
                             : t('addons.detail.update.pending', { version: detail.version })}
                       </Text>
-                      <Text size="xs" c="dimmed" className="addon-digest-line">
+                      <Text size="sm" className="tabular">
                         {(() => {
-                          const args = { version: versionLabel(detail.name, update.application, update.version), image: update.image };
-                          if (update.staged.present) return t('addons.detail.update.line.ready', args);
+                          const args = { version: versionLabel(detail.name, update.application, update.version) };
+                          if (update.staged.present) return t('addons.detail.update.line.downloaded', args);
                           return update.staged.staging ? t('addons.detail.update.line.downloading', args) : t('addons.detail.update.line', args);
                         })()}
                       </Text>
@@ -521,7 +595,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                           <Button size="xs" color="yellow" variant="light" onClick={() => setReviewingUpdate(true)}>{t('addons.reviewUpdate')}</Button>
                         )}
                         {/* Someone who cannot review the update can still download it for someone who can. */}
-                        {(reviewing || !(canReadConfig && canWriteConfig)) && canManage && !update.staged.present && (
+                        {!(canReadConfig && canWriteConfig) && canManage && !update.staged.present && (
                           <Button
                             size="xs"
                             loading={lifecycleBusy === 'stage-update' || update.staged.staging}
@@ -531,9 +605,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                             {t('addons.detail.downloadUpdate')}
                           </Button>
                         )}
-                        {reviewing && update.staged.present && (
-                          <Button size="xs" type="submit" form="addon-config" loading={saving}>{t('addons.detail.installUpdate')}</Button>
-                        )}
+                        {reviewing && installUpdateButton('xs')}
                         {reviewing && !detail.pinUnavailable && (
                           <Button size="xs" variant="default" onClick={() => setReviewingUpdate(false)}>{t('addons.detail.keepVersion', { version: detail.version })}</Button>
                         )}
@@ -547,14 +619,15 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
 
                 {canManage && (
                   <Group gap="xs" wrap="wrap">
-                    {!detail.staged.present && !detail.pinUnavailable && (
+                    {/* Installing downloads it: the button is for someone who cannot install it, or a download to retry. */}
+                    {!detail.staged.present && !detail.pinUnavailable && (detail.installed || !(canReadConfig && canWriteConfig)) && (
                       <Button
                         size="xs"
                         loading={lifecycleBusy === 'stage' || detail.staged.staging}
                         disabled={lifecycleBusy !== null || detail.staged.staging}
                         onClick={() => void runLifecycle('stage', () => api.stageAddon(slug), t('addons.detail.downloadStarted'))}
                       >
-                        {detail.staged.staging ? t('addons.downloading') : t('addons.download')}
+                        {detail.staged.staging ? t('addons.downloading') : stagedError ? t('addons.detail.retryDownload') : t('addons.download')}
                       </Button>
                     )}
                     {!detail.installed && !detail.runtime.applied && detail.staged.present && !detail.staged.staging && (
@@ -584,6 +657,30 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                     ))}
                   </Group>
                 )}
+
+                <div>
+                  <UnstyledButton className="section-toggle" aria-expanded={technicalOpen} aria-controls="addon-technical" onClick={() => setTechnicalOpen((o) => !o)}>
+                    <AccordionChevron aria-hidden />
+                    <Text size="sm" span>{t('addons.detail.technical')}</Text>
+                  </UnstyledButton>
+                  <Collapse expanded={technicalOpen} id="addon-technical">
+                    <Stack gap={2} pt="xs">
+                      <Text size="xs" c="dimmed" className="addon-digest-line">
+                        {t('addons.detail.catalogImage', { image: detail.catalogImage })}
+                      </Text>
+                      {detail.runtime.appliedImage && (
+                        <Text size="xs" c="dimmed" className="addon-digest-line">
+                          {t('addons.detail.appliedImage', { image: detail.runtime.appliedImage })}
+                        </Text>
+                      )}
+                      {update && (
+                        <Text size="xs" c="dimmed" className="addon-digest-line">
+                          {t('addons.detail.updateImage', { image: update.image })}
+                        </Text>
+                      )}
+                    </Stack>
+                  </Collapse>
+                </div>
               </Stack>
             </Card>
 
@@ -615,9 +712,30 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
               </Card>
             )}
 
-            {canReadConfig && (
+            {/* An add-on is installed first, disabled, then configured. */}
+            {canReadConfig && canWriteConfig && !detail.installed && (
               <Card withBorder padding="md">
-                <form id="addon-config" onSubmit={handleSave}>
+                <Stack gap="sm">
+                  <Title order={3} size="h4">{t('addons.detail.configuration')}</Title>
+                  {saveError && <Alert color="red" role="alert" title={t('addons.detail.installFailed')}>{saveError}</Alert>}
+                  <Text size="sm">{detail.settingsKept ? t('addons.detail.install.kept', { name: detail.name }) : t('addons.detail.install', { name: detail.name })}</Text>
+                  <Group justify="flex-end">
+                    {(() => {
+                      const blocked = !detail.staged.present && !detail.staged.staging && !canManage;
+                      return (
+                        <Button disabled={blocked} title={blocked ? t('addons.install.needsManager') : undefined} onClick={() => { setSaveError(''); setInstallOpen(true); }}>
+                          {t('addons.install')}
+                        </Button>
+                      );
+                    })()}
+                  </Group>
+                </Stack>
+              </Card>
+            )}
+
+            {canReadConfig && detail.installed && (
+              <Card withBorder padding="md">
+                <form id="addon-config" ref={formRef} onSubmit={handleSave}>
                   <Stack gap="md">
                     <Group justify="space-between" align="center" wrap="wrap">
                       <Title order={3} size="h4">{t('addons.detail.configuration')}</Title>
@@ -628,10 +746,11 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                       )}
                     </Group>
 
-                    {!detail.staged.present && !detail.staged.staging && !detail.installed && (
-                      <Alert color="blue" role="status" title={t('addons.detail.notDownloadedYet')}>
-                        {t('addons.detail.notDownloadedYet.body')}
-                      </Alert>
+                    {loaded?.savedObject?.value.enabled === false && (
+                      <Alert color="blue" role="status">{t('addons.detail.installedDisabled', { name: detail.name })}</Alert>
+                    )}
+                    {detail.staged.staging && (
+                      <Alert color="blue" role="status">{t('addons.detail.downloadingConfigure', { name: detail.name })}</Alert>
                     )}
 
                     {saveError && <Alert color="red" role="alert" title={t('addons.detail.saveFailed')}>{saveError}</Alert>}
@@ -766,9 +885,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
 
                     {canWriteConfig && (
                       <Group justify="flex-end" gap="xs">
-                        <Button type="submit" loading={saving} disabled={reviewing && !update?.staged.present} title={reviewing && !update?.staged.present ? (canManage ? t('addons.detail.downloadFirst') : t('addons.detail.downloadFirst.needsManager')) : undefined}>
-                          {reviewing ? t('addons.detail.installUpdate') : detail.installed ? t('addons.detail.saveSettings') : t('addons.install')}
-                        </Button>
+                        {reviewing ? installUpdateButton() : <Button type="submit" loading={saving}>{t('addons.detail.saveSettings')}</Button>}
                       </Group>
                     )}
                   </Stack>
@@ -825,9 +942,15 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
       <ConfirmSystemAccessModal
         opened={confirmSystemAccess !== null}
         name={detail?.name ?? ''}
-        update={reviewing}
         onClose={() => setConfirmSystemAccess(null)}
         onConfirm={() => void save(confirmSystemAccess ?? undefined)}
+      />
+
+      <InstallAddonModal
+        addon={installOpen ? detail ?? null : null}
+        loading={installing}
+        onClose={() => setInstallOpen(false)}
+        onConfirm={() => void confirmInstall()}
       />
 
       <UninstallAddonModal

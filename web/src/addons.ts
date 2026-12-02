@@ -1,5 +1,6 @@
 import { t } from './i18n';
-import type { AddonProperty, SecretView, SecretWrite } from './types';
+import type { ApiClient } from './api';
+import type { AddonDetailResponse, AddonProperty, AddonSavedEntry, SecretView, SecretWrite } from './types';
 
 export function safeExternalHttpUrl(raw: string): string | null {
   try {
@@ -443,4 +444,22 @@ export function buildSettingsPayload(
     settings: Object.keys(settings).length > 0 ? settings : undefined,
     clientErrors,
   };
+}
+
+// installAddon installs an add-on disabled: it is downloaded first when it is not yet (and the user may download it),
+// and an add-on uninstalled with its settings kept starts from them. Nothing is applied: the saved entry is a change.
+export async function installAddon(api: ApiClient, addon: AddonDetailResponse, canManage: boolean): Promise<void> {
+  if (!addon.staged.present && !addon.staged.staging && canManage) await api.stageAddon(addon.slug);
+  if (!addon.settingsKept) {
+    await api.createAddonConfig({ id: addon.id, enabled: false });
+    return;
+  }
+  const saved = await api.addonConfig(addon.id);
+  const entry: AddonSavedEntry = { ...saved.value, enabled: false };
+  delete entry.installed;
+  // Kept secrets are read as views; they are written back as references to the stored ones.
+  const { settings } = buildSettingsPayload(addon.manifest.properties, initialPropertyDraft(addon.manifest.properties, saved.value.settings));
+  if (settings) entry.settings = settings;
+  else delete entry.settings;
+  await api.replaceAddonConfig(addon.id, entry, saved.version);
 }
