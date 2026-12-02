@@ -291,14 +291,14 @@ func TestKeptRecoveryDropsDDNS(t *testing.T) {
 	}
 }
 
-// plainSecrets is the values of loaded secrets, by name; nil when one does not print as its name.
-func plainSecrets(m map[string]secret.RevealedSecret) map[string]string {
+// plainSecrets is the values of loaded secrets, by name; nil when one prints as more than ***.
+func plainSecrets(m map[string]secret.SecretValue) map[string]string {
 	out := map[string]string{}
 	for name, r := range m {
-		if fmt.Sprint(r) != "[secrets."+name+"]" {
+		if fmt.Sprint(r) != "***" {
 			return nil
 		}
-		out[name] = string(r.Value())
+		out[name] = string(r)
 	}
 	return out
 }

@@ -1,8 +1,7 @@
-// Package secretcheck holds the places a secret's value leaves its types to an allowlist: where a secret is revealed,
-// where its value is taken, where that value becomes something else (a string, bytes, another type), and where one is
-// built from a plain string. It also refuses keeping a RevealedSecretValue in a struct field or as a map key, where
-// fmt and json read the string past its methods. Every place a secret becomes a plain string is then on one reviewed
-// list, allowed below.
+// Package secretcheck holds the places a secret's value leaves its type to an allowlist: where a secret is revealed,
+// where its value becomes something else (a string, bytes, another type), and where one is built from a plain string.
+// It also refuses keeping a SecretValue in an unexported struct field or as a map key, where fmt and json read the
+// string past its methods. Every place a secret becomes a plain string is then on one reviewed list, allowed below.
 // TestModule runs it over the module's code (not its tests, which build and read secrets freely).
 package secretcheck
 
@@ -22,11 +21,10 @@ const (
 
 // The operations held to the allowlist.
 const (
-	opReveal  = "Secret.Reveal"                                      // loads a value from a store
-	opValue   = "RevealedSecret.Value"                               // takes a loaded secret's value
-	opConvert = "conversion of a RevealedSecretValue"                // makes the value a plain string, bytes or another type
-	opBuild   = "building a revealed secret from a plain value"      // RevealedSecretValue(s), secret.Labelled
-	opKeep    = "a RevealedSecretValue in a struct field or map key" // where fmt and json read the string past its methods
+	opReveal  = "Secret.Reveal"                                     // loads a value from a store
+	opConvert = "conversion of a SecretValue"                       // makes the value a plain string, bytes or another type
+	opBuild   = "building a SecretValue from a plain string"        // SecretValue(s)
+	opKeep    = "a SecretValue in an unexported field or a map key" // where fmt and json read the string past its methods
 )
 
 // ddnsSenders are where the dynamic DNS sender's providers take their credentials into the requests they send, and
@@ -45,13 +43,9 @@ var allowed = map[string][]string{
 		"internal/config.outboundSecretsOf", // the secret store, reading what andaru-outbound may send
 		"internal/outbound.Service.secrets", // andaru-outbound, reading the secrets file
 	},
-	opValue: append([]string{
+	opConvert: append([]string{
 		"internal/outbound.Service.resolve",   // notification senders, until each takes the typed value
 		"internal/engine.secretsFile.replace", // writes the secrets file andaru-outbound reads
-	}, ddnsSenders...),
-	opConvert: append([]string{
-		"internal/outbound.Service.resolve",
-		"internal/engine.secretsFile.replace",
 	}, ddnsSenders...),
 	opBuild: {},
 	opKeep:  {},
@@ -60,7 +54,7 @@ var allowed = map[string][]string{
 // Analyzer reports each operation outside its allowlist.
 var Analyzer = &analysis.Analyzer{
 	Name: "secretcheck",
-	Doc:  "holds revealing a secret, taking its value, converting the value and building one from a plain string to an allowlist, and refuses keeping the value in a struct field or map key",
+	Doc:  "holds revealing a secret, converting its value and building one from a plain string to an allowlist, and refuses keeping the value in an unexported field or map key",
 	Run:  run,
 }
 
@@ -97,24 +91,13 @@ func operation(info *types.Info, n ast.Node) string {
 		if !ok {
 			return ""
 		}
-		if inSecret(fn) {
-			switch funcName(fn) {
-			case "Secret.Reveal":
-				return opReveal
-			case "RevealedSecret.Value":
-				return opValue
-			case "Labelled":
-				return opBuild
-			}
-			return ""
+		if inSecret(fn) && funcName(fn) == "Secret.Reveal" {
+			return opReveal
 		}
-		// An interface's method that RevealedSecret or Secret satisfies.
-		if recv := fn.Signature().Recv(); recv != nil && types.IsInterface(recv.Type()) {
+		// An interface's method that Secret satisfies.
+		if recv := fn.Signature().Recv(); recv != nil && types.IsInterface(recv.Type()) && !inSecret(fn) {
 			for v := range fn.Signature().Results().Variables() {
-				switch {
-				case isNamed(v.Type(), "RevealedSecretValue"):
-					return opValue
-				case isNamed(v.Type(), "RevealedSecret"):
+				if isValue(v.Type()) {
 					return opReveal
 				}
 			}
@@ -122,14 +105,15 @@ func operation(info *types.Info, n ast.Node) string {
 	case *ast.Ident: // a generic function or type instantiated with the value, which may convert it inside
 		if inst, ok := info.Instances[n]; ok {
 			for t := range inst.TypeArgs.Types() {
-				if isNamed(t, "RevealedSecretValue") {
+				if isValue(t) {
 					return opConvert
 				}
 			}
 		}
-	case *ast.StructType:
+	case *ast.StructType: // fmt reads an unexported field by reflection; it calls an exported one's methods
 		for _, f := range n.Fields.List {
-			if keeps(info.TypeOf(f.Type), false) {
+			unexported := slices.ContainsFunc(f.Names, func(n *ast.Ident) bool { return !n.IsExported() })
+			if unexported && keeps(info.TypeOf(f.Type), false) {
 				return opKeep
 			}
 		}
@@ -138,17 +122,17 @@ func operation(info *types.Info, n ast.Node) string {
 			return opKeep
 		}
 	case *ast.IndexExpr: // a byte of the value
-		if isNamed(info.TypeOf(n.X), "RevealedSecretValue") {
+		if isValue(info.TypeOf(n.X)) {
 			return opConvert
 		}
 	case *ast.RangeStmt: // its bytes or runes
-		if isNamed(info.TypeOf(n.X), "RevealedSecretValue") {
+		if isValue(info.TypeOf(n.X)) {
 			return opConvert
 		}
 	case *ast.CallExpr:
 		if b, ok := info.Uses[identOf(n.Fun)].(*types.Builtin); ok {
 			// copy(dst, v) and append(dst, v...) take its bytes.
-			if (b.Name() == "copy" || b.Name() == "append" && n.Ellipsis.IsValid()) && isNamed(info.TypeOf(n.Args[len(n.Args)-1]), "RevealedSecretValue") {
+			if (b.Name() == "copy" || b.Name() == "append" && n.Ellipsis.IsValid()) && isValue(info.TypeOf(n.Args[len(n.Args)-1])) {
 				return opConvert
 			}
 			return ""
@@ -156,11 +140,11 @@ func operation(info *types.Info, n ast.Node) string {
 		if len(n.Args) != 1 || !info.Types[n.Fun].IsType() {
 			return ""
 		}
-		to, from := isNamed(info.TypeOf(n.Fun), "RevealedSecretValue"), isNamed(info.TypeOf(n.Args[0]), "RevealedSecretValue")
+		to, from := isValue(info.TypeOf(n.Fun)), isValue(info.TypeOf(n.Args[0]))
 		switch {
 		case from && !to:
 			return opConvert
-		case to && !from:
+		case to && (!from || info.Types[n.Args[0]].Value != nil): // a constant takes the type it converts to
 			return opBuild
 		}
 	}
@@ -173,7 +157,7 @@ func keeps(t types.Type, key bool) bool {
 	seen := map[types.Type]bool{}
 	var holds func(t types.Type) bool
 	holds = func(t types.Type) bool {
-		if isNamed(t, "RevealedSecretValue") {
+		if isValue(t) {
 			return true
 		}
 		if key || seen[t] {
@@ -204,10 +188,10 @@ func identOf(e ast.Expr) *ast.Ident {
 
 func inSecret(o types.Object) bool { return o.Pkg() != nil && o.Pkg().Path() == secretPkg }
 
-// isNamed reports whether t is internal/secret's type name.
-func isNamed(t types.Type, name string) bool {
+// isValue reports whether t is secret.SecretValue.
+func isValue(t types.Type) bool {
 	named, ok := types.Unalias(t).(*types.Named)
-	return ok && inSecret(named.Obj()) && named.Obj().Name() == name
+	return ok && inSecret(named.Obj()) && named.Obj().Name() == "SecretValue"
 }
 
 // funcName is fn's name, Type.Method for a method.

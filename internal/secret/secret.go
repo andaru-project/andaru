@@ -1,7 +1,7 @@
 // Package secret holds the types a secret travels in, so that it stays typed until the one call that needs its value
-// as a plain string. None of them prints, logs or serializes its value: each shows a marker in its place. The
-// internal/secretcheck analyzer holds the places a value becomes a plain string, or is built from one, to its
-// allowlist.
+// as a plain string. A Secret is a reference, which prints as its name; a SecretValue is the value, which prints as
+// ***. The internal/secretcheck analyzer holds revealing a secret, converting its value and building one from a plain
+// string to its allowlist.
 package secret
 
 import (
@@ -89,68 +89,25 @@ func (m Map) Lookup(name string) (string, bool) {
 }
 
 // Reveal loads the secret's value from store; false when store has none.
-func (s Secret) Reveal(store Store) (RevealedSecret, bool) {
+func (s Secret) Reveal(store Store) (SecretValue, bool) {
 	v, ok := store.Lookup(s.name)
-	if !ok {
-		return RevealedSecret{}, false
-	}
-	value := RevealedSecretValue(v)
-	return RevealedSecret{s.String(), &value}, true
+	return SecretValue(v), ok
 }
 
-// RevealedSecret is a loaded secret: its value and the marker it prints as, [secrets.<name>] for a stored secret and
-// [secret:<label>] for a credential with no stored name.
-type RevealedSecret struct {
-	marker string
-	// value is behind a pointer: fmt prints a value it reaches by reflection (in an unexported field, or for a bad
-	// verb such as %p) without calling its methods, but a nested pointer only as its address.
-	value *RevealedSecretValue
-}
-
-// Labelled is a credential with no stored name, such as a token made for one request, which prints as
-// [secret:<label>].
-func Labelled(label, value string) RevealedSecret {
-	v := RevealedSecretValue(value)
-	return RevealedSecret{"[secret:" + label + "]", &v}
-}
-
-// Value is the secret's value, still typed.
-func (r RevealedSecret) Value() RevealedSecretValue {
-	if r.value == nil {
-		return ""
-	}
-	return *r.value
-}
-
-func (r RevealedSecret) String() string {
-	if r.marker == "" {
-		return "[secret]" // a zero RevealedSecret, which names nothing
-	}
-	return r.marker
-}
-func (r RevealedSecret) GoString() string              { return r.String() }
-func (r RevealedSecret) Format(f fmt.State, _ rune)    { _, _ = io.WriteString(f, r.String()) }
-func (r RevealedSecret) MarshalText() ([]byte, error)  { return []byte(r.String()), nil }
-func (r RevealedSecret) MarshalJSON() ([]byte, error)  { return json.Marshal(r.String()) }
-func (r RevealedSecret) LogValue() slog.Value          { return slog.StringValue(r.String()) }
-func (r *RevealedSecret) UnmarshalText(_ []byte) error { return errDecode }
-func (r *RevealedSecret) UnmarshalJSON(_ []byte) error { return errDecode }
-
-// RevealedSecretValue is a secret's value. Helpers take it rather than a string, and only the final call into a
-// library converts it, string(v), which gives the value. It prints, logs and serializes as ***, whatever the
-// value's length. It lives in locals and arguments only: fmt prints a string
-// it reaches by reflection, such as in an unexported field, without calling its methods, so a struct keeps a
-// RevealedSecret instead.
-type RevealedSecretValue string
+// SecretValue is a secret's value. Helpers take it rather than a string, and only the final call into a library
+// converts it, string(v), which gives the value. It prints, logs and serializes as ***, whatever the value's length.
+// fmt reaches a string in an unexported field by reflection, past these methods, so the value is kept there only
+// as the checker allows.
+type SecretValue string
 
 const valueMarker = "***"
 
-var errDecode = errors.New("secret: a revealed secret is never decoded")
+func (SecretValue) String() string                { return valueMarker }
+func (SecretValue) GoString() string              { return valueMarker }
+func (SecretValue) Format(f fmt.State, _ rune)    { _, _ = io.WriteString(f, valueMarker) }
+func (SecretValue) MarshalText() ([]byte, error)  { return []byte(valueMarker), nil }
+func (SecretValue) MarshalJSON() ([]byte, error)  { return json.Marshal(valueMarker) }
+func (SecretValue) LogValue() slog.Value          { return slog.StringValue(valueMarker) }
+func (*SecretValue) UnmarshalText(_ []byte) error { return errDecode }
 
-func (RevealedSecretValue) String() string                { return valueMarker }
-func (RevealedSecretValue) GoString() string              { return valueMarker }
-func (RevealedSecretValue) Format(f fmt.State, _ rune)    { _, _ = io.WriteString(f, valueMarker) }
-func (RevealedSecretValue) MarshalText() ([]byte, error)  { return []byte(valueMarker), nil }
-func (RevealedSecretValue) MarshalJSON() ([]byte, error)  { return json.Marshal(valueMarker) }
-func (RevealedSecretValue) LogValue() slog.Value          { return slog.StringValue(valueMarker) }
-func (*RevealedSecretValue) UnmarshalText(_ []byte) error { return errDecode }
+var errDecode = errors.New("secret: a secret's value is never decoded")

@@ -20,18 +20,7 @@ func leaks(t *testing.T, x any, want, wantJSON string) {
 		out = append(out, fmt.Sprintf(verb, x))
 	}
 	out = append(out, fmt.Sprint(x), fmt.Sprintln(x), fmt.Sprintf("%v", []any{x}), fmt.Sprintf("%+v", struct{ X any }{x}),
-		fmt.Sprintf("%v", map[string]any{"k": x}))
-	// A bad verb and an unexported field print by reflection, past the methods; RevealedSecretValue, a string, cannot
-	// hide from it, and so is never kept in a struct.
-	if _, ok := x.(RevealedSecretValue); !ok {
-		out = append(out, fmt.Sprintf("%p", x), fmt.Sprintf("%+v", struct{ x any }{x}))
-	}
-	if s, ok := x.(fmt.Stringer); ok {
-		out = append(out, s.String())
-	}
-	if s, ok := x.(fmt.GoStringer); ok {
-		out = append(out, s.GoString())
-	}
+		fmt.Sprintf("%v", map[string]any{"k": x}), fmt.Errorf("e: %w %v", fmt.Errorf("%v", x), x).Error())
 	raw, err := json.Marshal(map[string]any{"k": x, "s": []any{x}})
 	if err != nil {
 		t.Fatal(err)
@@ -54,42 +43,33 @@ func leaks(t *testing.T, x any, want, wantJSON string) {
 
 func TestNothingPrintsTheValue(t *testing.T) {
 	ref := Ref("WAN_PASSWORD", true)
-	r, ok := ref.Reveal(Map{"WAN_PASSWORD": value})
-	if !ok || string(r.Value()) != value {
-		t.Fatalf("Reveal = %v %v", r, ok)
+	v, ok := ref.Reveal(Map{"WAN_PASSWORD": value})
+	if !ok || string(v) != value {
+		t.Fatalf("Reveal = %v %v", v, ok)
 	}
 	leaks(t, ref, "[secrets.WAN_PASSWORD]", `{"secret":"WAN_PASSWORD","isSet":true}`)
-	leaks(t, r, "[secrets.WAN_PASSWORD]", "[secrets.WAN_PASSWORD]")
-	leaks(t, &r, "[secrets.WAN_PASSWORD]", "[secrets.WAN_PASSWORD]")
-	leaks(t, r.Value(), "***", `"***"`)
-	leaks(t, r.Value()+"-suffix", "***", `"***"`)
+	leaks(t, v, "***", `"***"`)
+	leaks(t, &v, "***", `"***"`)
+	leaks(t, v+"-suffix", "***", `"***"`)
+	leaks(t, map[string]SecretValue{"tsigKey": v}, "***", `"***"`)
+	leaks(t, struct{ Secrets map[string]SecretValue }{map[string]SecretValue{"k": v}}, "***", `"***"`)
 	// Always ***, whatever the value's length; only string(v) gives the value.
 	short, _ := Ref("PIN", true).Reveal(Map{"PIN": "1"})
-	for _, v := range []RevealedSecretValue{short.Value(), r.Value(), ""} {
+	for _, v := range []SecretValue{short, v, ""} {
 		got := fmt.Sprintf("%v|%s|%q|%x|%d|%10s|%-3v|%#v|%+v", v, v, v, v, v, v, v, v, v)
-		if got != "***|***|***|***|***|***|***|***|***" || v.String() != "***" || v.GoString() != "***" {
+		text, _ := v.MarshalText()
+		if got != "***|***|***|***|***|***|***|***|***" || v.String() != "***" || v.GoString() != "***" || string(text) != "***" {
 			t.Errorf("a value of %d bytes prints as %s", len(v), got)
 		}
 	}
-	if string(short.Value()) != "1" || string(r.Value()) != value {
-		t.Errorf("string(v) does not give the value")
-	}
-	leaks(t, Labelled("bearer", value), "[secret:bearer]", "[secret:bearer]")
-	leaks(t, RevealedSecret{}, "[secret]", "[secret]")
-	leaks(t, map[string]RevealedSecret{"tsigKey": r}, "[secrets.WAN_PASSWORD]", "[secrets.WAN_PASSWORD]")
-	// Reached by reflection, in an unexported field, a revealed secret shows no value either.
-	hidden := struct{ secrets map[string]RevealedSecret }{map[string]RevealedSecret{"k": r}}
-	if s := fmt.Sprintf("%v %+v %#v", hidden, hidden, hidden); strings.Contains(s, value) {
-		t.Errorf("an unexported field leaks its value: %s", s)
-	}
-	if text, _ := r.Value().MarshalText(); string(text) != "***" {
-		t.Errorf("MarshalText = %s", text)
+	if string(short) != "1" {
+		t.Errorf("string(v) = %q", string(short))
 	}
 }
 
 func TestRevealMissing(t *testing.T) {
-	if r, ok := Ref("GONE", false).Reveal(Map{}); ok || r.Value() != "" {
-		t.Errorf("Reveal of a missing secret = %v %v", r, ok)
+	if v, ok := Ref("GONE", false).Reveal(Map{}); ok || v != "" {
+		t.Errorf("Reveal of a missing secret = %v %v", v, ok)
 	}
 }
 
@@ -112,22 +92,17 @@ func TestReferenceJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(`null`), &s); err != nil || s != Ref("A", false) {
 		t.Errorf("UnmarshalJSON(null) = %v %v", s, err)
 	}
-	for _, bad := range []string{`{"secret":""}`, `{}`, `{"secret":"1A"}`, `"A"`, `{"secret":"A b"}`, `{"secret":"A","isSet":"yes"}`, `{"secret":"A","value":"hunter2"}`, `{"secret":"A","value":""}`} {
+	for _, bad := range []string{`{"secret":""}`, `{}`, `{"secret":"1A"}`, `"A"`, `{"secret":"A b"}`, `{"secret":"A","isSet":"yes"}`,
+		`{"secret":"A","value":"hunter2"}`, `{"secret":"A","value":""}`} {
 		if err := json.Unmarshal([]byte(bad), &s); err == nil {
 			t.Errorf("UnmarshalJSON(%s) took it", bad)
 		}
 	}
 }
 
-func TestRevealedNeverDecodes(t *testing.T) {
-	var x struct {
-		V RevealedSecretValue
-		R RevealedSecret
-	}
+func TestValueNeverDecodes(t *testing.T) {
+	var x struct{ V SecretValue }
 	if err := json.Unmarshal([]byte(`{"V":"x"}`), &x); err == nil || x.V != "" {
-		t.Errorf("decoded a RevealedSecretValue: %v", err)
-	}
-	if err := json.Unmarshal([]byte(`{"R":"x"}`), &x); err == nil {
-		t.Errorf("decoded a RevealedSecret")
+		t.Errorf("decoded a SecretValue: %v", err)
 	}
 }

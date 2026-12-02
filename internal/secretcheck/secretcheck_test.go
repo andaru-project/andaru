@@ -13,7 +13,6 @@ import (
 func TestAnalyzer(t *testing.T) {
 	setAllowed(t, map[string][]string{
 		opReveal:  {"internal/allowed"},
-		opValue:   {"internal/allowed", "internal/refused.Allowed"},
 		opConvert: {"internal/allowed", "internal/refused.Allowed"},
 		opBuild:   {"internal/allowed"},
 	})
@@ -21,14 +20,14 @@ func TestAnalyzer(t *testing.T) {
 }
 
 func TestAllows(t *testing.T) {
-	setAllowed(t, map[string][]string{opValue: {"internal/ddns", "internal/engine.secretsFile.replace", "internal/x.T"}})
+	setAllowed(t, map[string][]string{opConvert: {"internal/ddns", "internal/engine.secretsFile.replace", "internal/x.T"}})
 	for where, want := range map[string]bool{
 		"internal/ddns": true, "internal/ddns.rfc2136Send": true, "internal/ddns.rfc2136.Update": true,
 		"internal/ddnsx.F": false, "internal/ddns/sub.F": false,
 		"internal/engine.secretsFile.replace": true, "internal/engine.secretsFile.write": false, "internal/engine": false,
 		"internal/x.T.M": true, "internal/x.Tx": false,
 	} {
-		if allows(opValue, where) != want {
+		if allows(opConvert, where) != want {
 			t.Errorf("allows(%q) = %v", where, !want)
 		}
 	}

@@ -88,7 +88,7 @@ func notificationChannels(state savedState) (result []NotificationChannel) {
 // OutboundSecrets returns the notification channels and the dynamic DNS entries of the saved head and, by name, the
 // values of the secrets they reference: what andaru-outbound may read, and no other secret. All come from one read,
 // so the values are those of the channels and entries returned.
-func (s *Store) OutboundSecrets(ctx context.Context) (channels []NotificationChannel, entries []DDNSEntry, result map[string]secret.RevealedSecret, err error) {
+func (s *Store) OutboundSecrets(ctx context.Context) (channels []NotificationChannel, entries []DDNSEntry, result map[string]secret.SecretValue, err error) {
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
 		channels, entries, result = outboundSecretsOf(&state)
 		return nil
@@ -96,8 +96,8 @@ func (s *Store) OutboundSecrets(ctx context.Context) (channels []NotificationCha
 	return
 }
 
-func outboundSecretsOf(state *savedState) (channels []NotificationChannel, entries []DDNSEntry, result map[string]secret.RevealedSecret) {
-	channels, entries, result = notificationChannels(*state), ddnsEntriesOf(state), map[string]secret.RevealedSecret{}
+func outboundSecretsOf(state *savedState) (channels []NotificationChannel, entries []DDNSEntry, result map[string]secret.SecretValue) {
+	channels, entries, result = notificationChannels(*state), ddnsEntriesOf(state), map[string]secret.SecretValue{}
 	var refs []channelSecret
 	for _, c := range state.Config.Notifications.Channels {
 		refs = append(refs, c.secrets()...)

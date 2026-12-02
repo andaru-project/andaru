@@ -210,7 +210,7 @@ func customSend(ctx context.Context, client *http.Client, s CustomSettings, job 
 		values["ip"] = values[family]
 	}
 	for name, r := range job.Secrets {
-		values["secret."+name] = string(r.Value())
+		values["secret."+name] = string(r)
 	}
 	expand := func(template string, escape func(string) string) string {
 		return placeholder.ReplaceAllStringFunc(pfsense(template), func(m string) string {
@@ -264,9 +264,9 @@ func customSend(ctx context.Context, client *http.Client, s CustomSettings, job 
 	}
 	switch s.Auth {
 	case "basic":
-		req.SetBasicAuth(s.Username, string(job.Secrets["password"].Value()))
+		req.SetBasicAuth(s.Username, string(job.Secrets["password"]))
 	case "bearer":
-		req.Header.Set("Authorization", string("Bearer "+job.Secrets["token"].Value()))
+		req.Header.Set("Authorization", string("Bearer "+job.Secrets["token"]))
 	}
 	status, answer, err := send(client, req, maxAnswer)
 	if err != nil {

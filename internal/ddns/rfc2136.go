@@ -60,7 +60,7 @@ func rfc2136Send(ctx context.Context, s RFC2136Settings, job Job, family string,
 	if ttl == 0 {
 		ttl = 300
 	}
-	tsigKey := job.Secrets["tsigKey"].Value()
+	tsigKey := job.Secrets["tsigKey"]
 	if _, err := base64.StdEncoding.DecodeString(string(tsigKey)); err != nil {
 		return failed(msg.New(outcomeRFC2136KeyNotBase64), true)
 	}

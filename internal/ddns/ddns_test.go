@@ -277,7 +277,7 @@ type echo struct{}
 func (echo) Families() (bool, bool) { return true, true }
 
 func (echo) Update(_ context.Context, _ *Net, job Job, due, _ map[string]netip.Addr) map[string]Outcome {
-	s := string(job.Secrets["k"].Value())
+	s := string(job.Secrets["k"])
 	return each(due, func(string, netip.Addr) Outcome {
 		return failed(msg.New(outcomeStatusAnswer).With(map[string]any{"status": 401, "detail": []string{s}, "flag": errors.New(s), "long": strings.Repeat("x", 400)}), false)
 	})
@@ -308,13 +308,13 @@ func TestRunTellsAnUnreadableAddress(t *testing.T) {
 // A job on the bus names its secrets and holds none of their values.
 func TestJobCarriesNoSecretValue(t *testing.T) {
 	token, _ := secret.Ref("CF", true).Reveal(secret.Map{"CF": "T0K3N"})
-	job := Job{SecretNames: map[string]string{"apiToken": "CF"}, Secrets: map[string]secret.RevealedSecret{"apiToken": token}}
+	job := Job{SecretNames: map[string]string{"apiToken": "CF"}, Secrets: map[string]secret.SecretValue{"apiToken": token}}
 	raw, err := json.Marshal(job)
 	if err != nil || strings.Contains(string(raw), "T0K3N") || !strings.Contains(string(raw), `"secrets":{"apiToken":"CF"}`) {
 		t.Fatalf("job %s %v", raw, err)
 	}
-	// Nor does it print one, as a log line or an error would show it: the loaded secret shows its name.
-	if s := fmt.Sprintf("%v %+v %#v", job, job, job); strings.Contains(s, "T0K3N") || !strings.Contains(s, "[secrets.CF]") {
+	// Nor does it print one, as a log line or an error would show it.
+	if s := fmt.Sprintf("%v %+v %#v", job, job, job); strings.Contains(s, "T0K3N") || !strings.Contains(s, "apiToken:***") {
 		t.Fatalf("job prints as %s", s)
 	}
 }
@@ -355,8 +355,8 @@ func TestSecretsUnavailableFailsOnlyWhatTheJobAsks(t *testing.T) {
 }
 
 // revealed loads values as andaru-outbound does, each secret named as its credential is.
-func revealed(values map[string]string) map[string]secret.RevealedSecret {
-	out := map[string]secret.RevealedSecret{}
+func revealed(values map[string]string) map[string]secret.SecretValue {
+	out := map[string]secret.SecretValue{}
 	for name := range values {
 		out[name], _ = secret.Ref(name, true).Reveal(secret.Map(values))
 	}

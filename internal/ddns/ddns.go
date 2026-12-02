@@ -154,9 +154,8 @@ type Job struct {
 	Settings json.RawMessage `json:"settings,omitempty"`
 	// SecretNames names the secret of each credential, by the name the provider (or a Custom template) knows it by.
 	SecretNames map[string]string `json:"secrets,omitempty"`
-	// Secrets are the credentials' values, by the same names, once andaru-outbound has read them. Each prints as its
-	// secret's name, never its value.
-	Secrets map[string]secret.RevealedSecret `json:"-"`
+	// Secrets are the credentials' values, by the same names, once andaru-outbound has read them. Each prints as ***.
+	Secrets map[string]secret.SecretValue `json:"-"`
 	// IPv4 and IPv6 are the families the entry publishes that have an address, or a check to find it.
 	IPv4 *Target `json:"ipv4,omitempty"`
 	IPv6 *Target `json:"ipv6,omitempty"`
@@ -389,7 +388,7 @@ func unwrapURL(err error) error {
 func secretForms(job Job) []string {
 	var forms []string
 	for _, r := range job.Secrets {
-		v := string(r.Value())
+		v := string(r)
 		if v == "" {
 			continue
 		}
@@ -398,7 +397,7 @@ func secretForms(job Job) []string {
 	}
 	var basic struct{ Auth, Username string }
 	if job.Provider == "custom" && json.Unmarshal(job.Settings, &basic) == nil && basic.Auth == "basic" {
-		forms = append(forms, base64.StdEncoding.EncodeToString([]byte(basic.Username+":"+string(job.Secrets["password"].Value()))))
+		forms = append(forms, base64.StdEncoding.EncodeToString([]byte(basic.Username+":"+string(job.Secrets["password"]))))
 	}
 	slices.SortFunc(forms, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
 	return slices.Compact(forms)

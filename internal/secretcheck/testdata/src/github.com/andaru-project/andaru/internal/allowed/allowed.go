@@ -4,10 +4,8 @@ package allowed
 import "github.com/andaru-project/andaru/internal/secret"
 
 func send(store secret.Store) []byte {
-	r, _ := secret.Ref("K", true).Reveal(store)
-	v := r.Value()
+	v, _ := secret.Ref("K", true).Reveal(store)
 	token := "Bearer " + v
-	_ = secret.Labelled("bearer", "x")
-	_ = secret.RevealedSecretValue(string(token))
+	_ = secret.SecretValue(string(token))
 	return []byte(v)
 }

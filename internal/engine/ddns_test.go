@@ -785,7 +785,7 @@ func TestDDNSStateReadsLegacyText(t *testing.T) {
 func TestDDNSJobsNameTheirSecrets(t *testing.T) {
 	b := newDDNSBench(t)
 	c := b.coordinator()
-	c.secrets = &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]secret.RevealedSecret, error) {
+	c.secrets = &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]secret.SecretValue, error) {
 		return nil, b.entries, revealed(map[string]string{"tok": "T0K3N"}), nil
 	}}
 	publish := c.publish

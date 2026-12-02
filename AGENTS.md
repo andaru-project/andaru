@@ -29,10 +29,9 @@ Every text a person reads is translatable ([design](docs/superpowers/specs/2026-
 ## Secrets
 
 - **Typed secrets** ([#381](https://github.com/andaru-project/andaru/issues/381)): new code carries a secret in the
-  types of `internal/secret`, never in a `string`. A reference to a stored secret is a `secret.Secret`; a loaded one
-  is a `secret.RevealedSecret` (from `Secret.Reveal`, or `secret.Labelled` for a credential with no stored name); its
-  value is a `secret.RevealedSecretValue` (from `RevealedSecret.Value`), which helpers take as it is. Each prints,
-  logs and serializes as a marker, never the value. Only the final call into a library converts the value,
-  `string(v)`. `internal/secretcheck` (run by `go test`) refuses revealing a secret, taking its value, converting the
-  value and building one from a plain string anywhere but the call sites on its allowlist; adding a site there is a
-  reviewed change.
+  types of `internal/secret`, never in a `string`. A reference to a stored secret is a `secret.Secret`, which prints as
+  `[secrets.<name>]`; its value, from `Secret.Reveal`, is a `secret.SecretValue`, which helpers take as it is and
+  which prints, logs and serializes as `***`. Only the final call into a library converts it, `string(v)`.
+  `internal/secretcheck` (run by `go test`) refuses revealing a secret, converting its value and building one from a
+  plain string anywhere but the call sites on its allowlist, and keeping a value in an unexported struct field or as a
+  map key; adding a site there is a reviewed change.
