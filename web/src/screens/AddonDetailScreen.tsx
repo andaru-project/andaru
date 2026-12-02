@@ -244,6 +244,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   }, [loaded, manifest, reviewing]);
 
   const formRef = useRef<HTMLFormElement>(null);
+  const downloadAttempt = useRef(0);
   useEffect(() => {
     // Submitting clears it, as a click on Install update would. A submit the form's own checks stop leaves Install
     // update back for the user to press once the fields are right.
@@ -307,6 +308,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   }
 
   async function downloadUpdate(digest: string, staged: AddonStagedView) {
+    // A later Install update, even of the same update after leaving the review, is not this one's to change.
+    const attempt = ++downloadAttempt.current;
     setSaveError('');
     setInstallAfterDownload({ digest, earlierError: staged.error && JSON.stringify(staged.error) });
     try {
@@ -314,10 +317,10 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
       await resource.reload();
       // The page now reads this download's state: an error from now on is its own, even one that reads as the earlier
       // one did. An install it already ended stays ended.
-      setInstallAfterDownload((current) => (current?.digest === digest ? { digest } : current));
+      if (attempt === downloadAttempt.current) setInstallAfterDownload((current) => (current?.digest === digest ? { digest } : current));
     } catch (err) {
-      // A download of another update, started meanwhile, is not this one's to stop.
-      setInstallAfterDownload((current) => (current?.digest === digest ? null : current));
+      if (attempt !== downloadAttempt.current) return;
+      setInstallAfterDownload(null);
       reportError(err, onSessionLost, setSaveError);
     }
   }
