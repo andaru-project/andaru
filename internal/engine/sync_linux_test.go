@@ -274,6 +274,9 @@ func TestSyncCommitsEachSaveOnceSigned(t *testing.T) {
 	}
 	f.git(t, "-c", "gpg.ssh.allowedSignersFile="+signers, "verify-commit", "HEAD")
 	message := f.git(t, "log", "-1", "--format=%B")
+	if first := f.git(t, "log", "-1", "--format=%B", "HEAD~"); !strings.Contains(first, "Save settings version") || !strings.Contains(first, "Saved by root") {
+		t.Errorf("a version without changes lacks its subject or actor:\n%s", first)
+	}
 	for _, want := range []string{"Change zones/", "Saved by operator", syncTrailer + ": " + string(v)} {
 		if !strings.Contains(message, want) {
 			t.Errorf("message lacks %q:\n%s", want, message)
@@ -777,25 +780,38 @@ func TestSyncAnotherRepositoryDropsTheProbe(t *testing.T) {
 	}
 }
 
-// A local repository git cannot read is not taken for an empty one: the changes it guards are refused.
+// A local repository git cannot read is not taken for an empty one: the changes it guards are refused, and the
+// status, still answered, shows why.
 func TestSyncDamagedRepositoryFailsClosed(t *testing.T) {
-	f := newSyncFixture(t)
-	f.enable(t)
-	f.sync.cycle(t.Context())
-	if err := f.sync.setEnabled(false); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(f.sync.repo, ".git", "HEAD"), []byte("garbage\n"), 0o640); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.sync.head(t.Context()); err == nil {
-		t.Fatal("head of a damaged repository")
-	}
-	if _, err := f.sync.generateIdentity(t.Context()); err == nil {
-		t.Fatal("a new identity over a damaged repository")
-	}
-	if err := f.sync.configure(t.Context(), "git@example.com:settings.git", "", "b"); err == nil {
-		t.Fatal("a rename over a damaged repository")
+	for name, damage := range map[string]struct{ file, data string }{
+		"garbage HEAD":   {"HEAD", "garbage\n"},
+		"garbage branch": {"refs/heads/main", "garbage\n"},
+		"missing commit": {"refs/heads/main", strings.Repeat("1", 40) + "\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newSyncFixture(t)
+			f.enable(t)
+			f.sync.cycle(t.Context())
+			if err := f.sync.setEnabled(false); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(f.sync.repo, ".git", damage.file), []byte(damage.data), 0o640); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.sync.head(t.Context()); err == nil {
+				t.Fatal("head of a damaged repository")
+			}
+			if _, err := f.sync.generateIdentity(t.Context()); err == nil {
+				t.Fatal("a new identity over a damaged repository")
+			}
+			if err := f.sync.configure(t.Context(), "git@example.com:settings.git", "", "b"); err == nil {
+				t.Fatal("a rename over a damaged repository")
+			}
+			w := f.call(f.api(nil), http.MethodPost, "/api/v1/sync/disable", "", authz.BackupsCreate)
+			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"commitError":{`) || !strings.Contains(w.Body.String(), `"key":"`+string(syncCommitFailed)+`"`) {
+				t.Fatalf("disable answered %d %s", w.Code, w.Body.String())
+			}
+		})
 	}
 }
 

@@ -86,13 +86,14 @@ func (c *syncCoordinator) status(ctx context.Context) (syncStatus, error) {
 	if err != nil {
 		return syncStatus{}, err
 	}
+	commitErr := c.commitErr
 	head, err := c.head(ctx)
 	if err != nil {
-		return syncStatus{}, err
+		commitErr = msg.Keep(syncCommitFailed, err)
 	}
 	out := syncStatus{Enabled: st.Enabled, RepositoryURL: st.RepositoryURL, HostKey: st.HostKey, NodeName: st.NodeName,
 		Identity: id != nil, IdentityExported: st.IdentityExported, DeployKey: c.publicKey("deploy"), SigningKey: c.publicKey("signing"),
-		Head: head, CommitError: c.commitErr, LastPush: st.LastPush, Probe: c.probe}
+		Head: head, CommitError: commitErr, LastPush: st.LastPush, Probe: c.probe}
 	if key, err := parseHostKey(st.HostKey); err == nil {
 		out.HostKeyFingerprint = ssh.FingerprintSHA256(key)
 	}

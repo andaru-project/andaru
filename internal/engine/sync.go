@@ -215,6 +215,7 @@ func (c *syncCoordinator) cycle(ctx context.Context) time.Duration {
 	}
 	head, err := c.head(ctx)
 	if err != nil {
+		c.commitErr = msg.Keep(syncCommitFailed, err)
 		c.log.Warn("read the local repository's head", "error", err)
 		return syncPushEvery
 	}
@@ -514,18 +515,37 @@ func (c *syncCoordinator) git(ctx context.Context, stdin string, args ...string)
 }
 
 // head is the local repository's HEAD commit, "" before the first. An error says git could not tell: a damaged
-// repository must not pass for an empty one.
+// repository, such as a branch naming a missing commit, must not pass for an empty one.
 func (c *syncCoordinator) head(ctx context.Context) (string, error) {
-	if _, err := os.Stat(filepath.Join(c.repo, ".git")); errors.Is(err, os.ErrNotExist) {
+	git := filepath.Join(c.repo, ".git")
+	if _, err := os.Stat(git); errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	} else if err != nil {
 		return "", err
 	}
 	out, err := c.git(ctx, "", "rev-parse", "-q", "--verify", "HEAD^{commit}")
-	if exit := (*exec.ExitError)(nil); errors.As(err, &exit) && exit.ExitCode() == 1 {
-		return "", nil // no commit yet
+	if exit := (*exec.ExitError)(nil); !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		return strings.TrimSpace(out), err
 	}
-	return strings.TrimSpace(out), err
+	// Unborn only when HEAD names a branch that exists neither as a loose ref nor as a packed one.
+	ref, refErr := c.git(ctx, "", "symbolic-ref", "-q", "HEAD")
+	ref = strings.TrimSpace(ref)
+	if refErr != nil || !strings.HasPrefix(ref, "refs/heads/") {
+		return "", err
+	}
+	if _, statErr := os.Lstat(filepath.Join(git, filepath.FromSlash(ref))); !errors.Is(statErr, os.ErrNotExist) {
+		return "", err
+	}
+	packed, readErr := os.ReadFile(filepath.Join(git, "packed-refs"))
+	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+		return "", err
+	}
+	for line := range strings.Lines(string(packed)) {
+		if fields := strings.Fields(line); len(fields) == 2 && fields[1] == ref {
+			return "", err
+		}
+	}
+	return "", nil
 }
 
 // headVersion is the saved version head's trailer names; false before the first commit.
@@ -737,10 +757,8 @@ func (c *syncCoordinator) message(ctx context.Context, v config.Version, usersOn
 		return msg.New(syncCommitUsers).Error() + trailer
 	}
 	view, err := c.store.Version(ctx, v)
-	if err != nil || len(view.Changes) == 0 {
-		if err != nil {
-			c.log.Warn("read a saved version's changes for its commit", "version", v, "error", err)
-		}
+	if err != nil {
+		c.log.Warn("read a saved version's changes for its commit", "version", v, "error", err)
 		return msg.New(syncCommitVersion).With(map[string]any{"version": string(v)}).Error() + trailer
 	}
 	var body strings.Builder
@@ -759,7 +777,12 @@ func (c *syncCoordinator) message(ctx context.Context, v config.Version, usersOn
 		}
 		body.WriteString(mark + " " + name + "\n")
 	}
-	subject := msg.New(syncCommitMessage).With(map[string]any{"count": len(view.Changes), "object": first})
+	var subject *msg.Error
+	if first == "" {
+		subject = msg.New(syncCommitVersion).With(map[string]any{"version": string(v)})
+	} else {
+		subject = msg.New(syncCommitMessage).With(map[string]any{"count": len(view.Changes), "object": first})
+	}
 	actor := msg.New(syncCommitActor).With(map[string]any{"actor": c.login(ctx, view.Actor)})
 	return subject.Error() + "\n\n" + body.String() + "\n" + actor.Error() + trailer
 }
