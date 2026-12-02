@@ -101,6 +101,7 @@ type ddnsCoordinator struct {
 	links    func(context.Context) ([]host.LinkStatus, error)
 	prefixes func() (generation.PrefixView, error)
 	publish  func(topic string, payload []byte, durable bool) error
+	secrets  *secretsFile // written before a pass publishes its first job, so the values a job names are there
 	now      func() time.Time
 	log      *slog.Logger
 	poke     chan struct{}
@@ -373,6 +374,7 @@ func (c *ddnsCoordinator) schedule(ctx context.Context) time.Duration {
 	addrs := c.read(ctx)
 	next := ddnsEvery
 	known := map[string]bool{}
+	written := false
 	for _, e := range entries {
 		known[e.ID] = true
 		st := c.state.Entries[e.ID]
@@ -394,9 +396,15 @@ func (c *ddnsCoordinator) schedule(ctx context.Context) time.Duration {
 		if !ok {
 			continue
 		}
+		if !written {
+			written = true
+			if err := c.secrets.write(ctx); err != nil {
+				c.log.Error("dynamic DNS updates wait for their secrets", "error", err)
+			}
+		}
 		payload, err := bus.NewEvent(ddns.JobType, "engine", job)
 		if err == nil {
-			err = c.publish(ddns.Topic(e.ID), payload, false) // never in the bus's log: it holds credentials
+			err = c.publish(ddns.Topic(e.ID), payload, false) // not durable: a lost job is asked again once it expires
 		}
 		if err != nil {
 			c.log.Warn("ask for a dynamic DNS update", "entry", e.ID, "name", e.Name, "error", err)
@@ -501,12 +509,18 @@ func (c *ddnsCoordinator) due(e config.DDNSEntry, st *ddnsEntryState, now time.T
 	return 0
 }
 
+// entryJob is the part of e's jobs that says where they go: its provider, hostname and settings, and the names of
+// its secrets.
+func entryJob(e config.DDNSEntry) ddns.Job {
+	return ddns.Job{Entry: e.ID, Hostname: e.Hostname, Provider: e.Provider, Settings: e.Settings, SecretNames: e.Secrets}
+}
+
 // job is an entry's job, when any of its families is due: a changed address, a forceAfter passed, a check whose time
 // came, a failure to retry, or Update now.
 func (c *ddnsCoordinator) job(e config.DDNSEntry, st *ddnsEntryState, now time.Time) (ddns.Job, bool) {
 	force := c.forced[e.ID]
-	job := ddns.Job{ID: uuid.NewString(), Entry: e.ID, Hostname: e.Hostname, Provider: e.Provider, Settings: e.Settings,
-		Secrets: e.Secrets, Expires: now.Add(ddnsJobFor)}
+	job := entryJob(e)
+	job.ID, job.Expires = uuid.NewString(), now.Add(ddnsJobFor)
 	send := false
 	for _, f := range []struct {
 		name string

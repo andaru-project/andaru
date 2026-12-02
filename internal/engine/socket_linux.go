@@ -165,16 +165,17 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	// Each saved version, and each change of the users, becomes a commit of the settings repository.
 	settingsRepository := newSyncCoordinator(stateDir, store, identities, events.Publish)
 	identities.OnChange(settingsRepository.nudge)
-	secrets := &secretsFile{path: delivery.SecretsFile, read: store.NotificationSecrets}
+	secrets := &secretsFile{path: delivery.SecretsFile, read: store.OutboundSecrets}
+	dynamicDNS.secrets = secrets
 	writeSecrets := func() {
 		if err := secrets.rewrite(ctx); err != nil {
-			slog.Error("notification deliveries wait for their secrets", "error", err)
+			slog.Error("notification deliveries and dynamic DNS updates wait for their secrets", "error", err)
 		}
 	}
 	writeSecrets()
 	store.OnSave(func(v config.Version) {
 		head(v)
-		go writeSecrets() // a secret a channel no longer references leaves the file
+		go writeSecrets() // a secret no channel or entry references any more leaves the file
 		sources.nudge()
 		feeds.nudge()
 		dynamicDNS.nudge()

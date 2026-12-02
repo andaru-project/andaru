@@ -50,7 +50,7 @@ func (s *Service) handleDDNS(ctx context.Context, c *bus.Client, slots chan stru
 		err = fmt.Errorf("type %q, job %q", e.Type, job.ID)
 	}
 	if err != nil {
-		s.Log.Error("dynamic DNS job unreadable; skipped", "topic", m.Topic, "error", err) // never the payload: it holds credentials
+		s.Log.Error("dynamic DNS job unreadable; skipped", "topic", m.Topic, "error", err) // never the payload
 		return nil
 	}
 	if !time.Now().Before(job.Expires) {
@@ -69,7 +69,16 @@ func (s *Service) handleDDNS(ctx context.Context, c *bus.Client, slots chan stru
 	if n == nil {
 		n = &ddns.Net{HTTP: ddnsClient}
 	}
-	r := ddns.Run(jobCtx, n, job)
+	var r ddns.Result
+	if len(job.SecretNames) > 0 {
+		job.Secrets, err = s.secrets(job.Entry, job.Destination(), job.SecretNames)
+	}
+	if err != nil {
+		s.Log.Warn("dynamic DNS job without its secrets", "entry", entry, "job", job.ID, "error", err)
+		r = ddns.SecretsUnavailable(job)
+	} else {
+		r = ddns.Run(jobCtx, n, job)
+	}
 	if ctx.Err() != nil {
 		return nil
 	}
