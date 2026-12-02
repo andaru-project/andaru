@@ -164,7 +164,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	secrets := &secretsFile{path: delivery.SecretsFile, read: store.NotificationSecrets}
 	writeSecrets := func() {
 		if err := secrets.write(ctx); err != nil {
-			slog.Error("notification deliveries wait for their secrets until the next save", "error", err)
+			slog.Error("notification deliveries wait for their secrets", "error", err)
 		}
 	}
 	writeSecrets()
