@@ -126,7 +126,7 @@ func TestBearerAuth(t *testing.T) {
 			t.Fatalf("%q: %d", value, w.Code)
 		}
 	}
-	for _, header := range []http.Header{{"Authorization": {"Bearer bad"}}, {"Authorization": {"Bearer"}}, nil, basic("tok", "tok")} {
+	for _, header := range []http.Header{{"Authorization": {"Bearer bad"}}, {"Authorization": {"Token tok"}}, {"Authorization": {"Bearer"}}, nil, basic("tok", "tok")} {
 		w := get(t, h, "GET", "/", header)
 		if w.Code != 401 || w.Header().Get("WWW-Authenticate") != `Bearer realm="Andaru metrics"` {
 			t.Fatalf("%v: %d %q", header, w.Code, w.Header())

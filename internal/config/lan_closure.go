@@ -199,6 +199,7 @@ func KeptDeclaration(body []byte) (RestoreDocuments, error) {
 		// The copy keeps the network reachable, and holds only the links' secrets: notification channels, whose
 		// secrets it lacks, are set up again after the recovery.
 		delete(d, "notifications")
+		delete(d, "metrics") // nor the listener's credentials or certificate: it is set up again too
 		// Nor does it hold private keys: the web interface serves its bootstrap certificate, and add-ons lose the
 		// certificates they named, until the certificates are set up again.
 		delete(d, "pki")
