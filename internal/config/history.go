@@ -811,7 +811,7 @@ func (s *Store) realizationInput(ctx context.Context, version *Version, held boo
 		realizedOpenVPNSecrets(&state.Config, state.Secrets, certs, result.Secrets, addCertKey)
 		if m := state.Config.Metrics; m != nil && m.Enabled {
 			for _, x := range m.secrets() {
-				if x.ref != nil && !x.ref.Unresolved {
+				if !x.ref.Unresolved {
 					result.Secrets[x.ref.Secret] = state.Secrets.Scopes["core"][x.ref.Secret].Value
 				}
 			}

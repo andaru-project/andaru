@@ -1570,7 +1570,7 @@ func heldUnresolved(old any, path, name string) bool {
 		return slices.ContainsFunc(o.secrets(), func(s channelSecret) bool { return s.ref.Secret == name && s.ref.Unresolved })
 	}
 	if m, ok := old.(*metricsService); ok {
-		return slices.ContainsFunc(m.secrets(), func(s channelSecret) bool { return s.ref != nil && s.ref.Secret == name && s.ref.Unresolved })
+		return slices.ContainsFunc(m.secrets(), func(s channelSecret) bool { return s.ref.Secret == name && s.ref.Unresolved })
 	}
 	if w, ok := old.(*wireguardInterface); ok {
 		// By name: a peer's path moves with the peers around it.

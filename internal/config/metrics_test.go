@@ -142,3 +142,18 @@ func TestMetricsUnresolvedSecretBlocksApply(t *testing.T) {
 		t.Fatalf("disabled: %v", err)
 	}
 }
+
+// A proxy ARP address is not the firewall's to listen on; a disabled listener that names one still saves.
+func TestMetricsVirtualAddressHeld(t *testing.T) {
+	d := &declaration{
+		VirtualAddresses: []virtualAddress{{identity: identity{ID: "vip_1"}, Kind: "proxyArp", Address: "203.0.113.10"}},
+		Metrics:          &metricsService{Enabled: true, VirtualAddresses: []string{"vip_1"}, Port: 9100},
+	}
+	if got := validateMetrics(d); len(got) != 1 || got[0].Path != "/metrics/virtualAddresses/0" {
+		t.Fatalf("enabled: %+v", got)
+	}
+	d.Metrics.Enabled = false
+	if got := validateMetrics(d); len(got) != 0 {
+		t.Fatalf("disabled: %+v", got)
+	}
+}

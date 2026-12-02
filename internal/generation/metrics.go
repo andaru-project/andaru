@@ -49,6 +49,7 @@ func (r Realizer) runOn(ctx context.Context, unit string, from, to []placed, pat
 			// A digest the old generation did not record says nothing: restart.
 			if ok1 != ok2 || ok1 && placedDigest(prev) == "" || placedDigest(prev) != placedDigest(next) {
 				action = "restart"
+				break
 			}
 		}
 	}
@@ -69,9 +70,9 @@ func (r Realizer) runOn(ctx context.Context, unit string, from, to []placed, pat
 // bootMetrics queues the listener and node_exporter behind the boot that placed their files.
 func (r Realizer) bootMetrics(ctx context.Context, set []placed) error {
 	var errs []error
-	for unit, path := range map[string]string{metricsUnit: metricsConf, nodeExporterUnit: nodeExporterEnv} {
-		if _, ok := find(set, path); ok {
-			if _, err := r.Run(ctx, "/usr/bin/systemctl", "start", "--no-block", unit); err != nil {
+	for _, u := range [][2]string{{metricsUnit, metricsConf}, {nodeExporterUnit, nodeExporterEnv}} {
+		if _, ok := find(set, u[1]); ok {
+			if _, err := r.Run(ctx, "/usr/bin/systemctl", "start", "--no-block", u[0]); err != nil {
 				errs = append(errs, err)
 			}
 		}
