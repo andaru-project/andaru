@@ -795,3 +795,22 @@ func TestManifestScripts(t *testing.T) {
 		t.Fatalf("system access render: %v", err)
 	}
 }
+
+// A disabled add-on may still lack a required setting: it is installed disabled, then configured. Any other error
+// stays an error.
+func TestValidateDisabledSettingsAllowsMissingRequired(t *testing.T) {
+	m, err := ParseManifest([]byte(validTailscaleManifest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Properties = append(m.Properties, Property{Name: "authKey", Type: "string", Required: true})
+	if _, errs := ValidateSettings(m, map[string]any{}, nil, nil); len(errs) != 1 || errs[0].Key != string(settingsRequired) {
+		t.Fatalf("enabled: %+v", errs)
+	}
+	if _, errs := ValidateDisabledSettings(m, map[string]any{}, nil, nil); len(errs) != 0 {
+		t.Fatalf("disabled: %+v", errs)
+	}
+	if _, errs := ValidateDisabledSettings(m, map[string]any{"unknown": 1}, nil, nil); len(errs) == 0 {
+		t.Fatal("disabled accepted an unknown setting")
+	}
+}

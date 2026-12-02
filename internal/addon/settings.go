@@ -63,7 +63,20 @@ const (
 // same in each row of an object-list, drops properties whose visibleWhen does not hold without validating them, and
 // once everything else checks out, checks each reference against the rows of its list.
 func ValidateSettings(m *Manifest, raw map[string]any, validZones, validCerts map[string]bool) (map[string]any, []FieldError) {
+	return validateSettings(m, raw, validZones, validCerts, true)
+}
+
+// ValidateDisabledSettings validates the settings of a disabled add-on as ValidateSettings does, except that a required
+// setting may still be missing: an add-on is installed disabled, then configured, and enabled once it is complete.
+func ValidateDisabledSettings(m *Manifest, raw map[string]any, validZones, validCerts map[string]bool) (map[string]any, []FieldError) {
+	return validateSettings(m, raw, validZones, validCerts, false)
+}
+
+func validateSettings(m *Manifest, raw map[string]any, validZones, validCerts map[string]bool, complete bool) (map[string]any, []FieldError) {
 	out, errs := validateObject(m.Properties, raw, "", validZones, validCerts)
+	if !complete {
+		errs = slices.DeleteFunc(errs, func(fe FieldError) bool { return fe.Key == string(settingsRequired) })
+	}
 	if len(errs) == 0 {
 		errs = checkReferences(m.Properties, out, "", m.Properties, out)
 	}
