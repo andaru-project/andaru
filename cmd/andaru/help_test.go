@@ -64,6 +64,8 @@ func TestHelpExitsZeroOnStdout(t *testing.T) {
 		{[]string{"realize", "--state-dir", "--help", "boot"}, "factory-reset", ""},
 		{[]string{"realize", "rollback", "--help"}, "confirm N", ""},
 		{[]string{"realize", "boot", "-help"}, "confirm N", ""},
+		{[]string{"metrics", "--help"}, "(default $CREDENTIALS_DIRECTORY)", ""},
+		{[]string{"help", "metrics"}, "andaru metrics [--credentials DIR]", "  realize  "},
 	} {
 		var out, diag bytes.Buffer
 		code := run(context.Background(), row.args, strings.NewReader(""), &out, &diag)
@@ -100,6 +102,8 @@ func TestUsageErrorsShowTheCommandAndAHint(t *testing.T) {
 		{[]string{"realize", "activate"}, "usage: andaru realize [OPTIONS] activate|confirm N", "Run 'andaru realize --help' for details."},
 		{[]string{"realize", "bogus", "--help"}, "usage: andaru realize [OPTIONS] activate|confirm N", "Run 'andaru realize --help' for details."},
 		{[]string{"realize", "--help", "bogus"}, "usage: andaru realize [OPTIONS] activate|confirm N", "Run 'andaru realize --help' for details."},
+		{[]string{"metrics", "extra"}, "usage: andaru metrics [--credentials DIR]", "Run 'andaru metrics --help' for details."},
+		{[]string{"metrics", "--credentials", "relative"}, "usage: andaru metrics [--credentials DIR]", "Run 'andaru metrics --help' for details."},
 	} {
 		var out, diag bytes.Buffer
 		code := run(context.Background(), row.args, strings.NewReader(""), &out, &diag)
@@ -117,7 +121,7 @@ func TestUsageErrorsShowTheCommandAndAHint(t *testing.T) {
 func TestEveryHelpTextFitsIn80Columns(t *testing.T) {
 	var list bytes.Buffer
 	ctlHelp(&list)
-	for _, text := range []string{topHelp, engineHelp, realizeHelp, outboundHelp, list.String()} {
+	for _, text := range []string{topHelp, engineHelp, realizeHelp, outboundHelp, metricsHelp, list.String()} {
 		checkWidth(t, "help", text)
 	}
 	for _, c := range ctlCommands {
