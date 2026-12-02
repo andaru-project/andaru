@@ -2,15 +2,17 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
+	"errors"
+	"net"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/config"
+	"github.com/andaru-project/andaru/internal/metrics"
 )
 
 func metricsAddonCatalog(t *testing.T) *addon.Catalog {
@@ -50,50 +52,65 @@ func metricsAddonCatalog(t *testing.T) *addon.Catalog {
 }
 
 // Each lookup reads the live generation: a running add-on's declared metric answers with its loopback endpoint, on the
-// port its settings give; anything else is 404.
-func TestAddonMetricsLookup(t *testing.T) {
+// port its settings give; anything else is 404. The listener's own client reads the answers.
+func TestAddonMetricLookup(t *testing.T) {
 	stateDir, cat := t.TempDir(), metricsAddonCatalog(t)
 	settings := map[string]any{"port": float64(9301)}
-	h := addonMetrics{stateDir: stateDir,
-		catalog: func(context.Context, config.Version) (*addon.Catalog, error) { return cat, nil },
-		settings: func(_ context.Context, v config.Version, id string) (map[string]any, bool, error) {
+	var catalogErr, settingsErr error
+	h := addonMetric(stateDir,
+		func(context.Context, config.Version) (*addon.Catalog, error) { return cat, catalogErr },
+		func(_ context.Context, v config.Version, id string) (map[string]any, error) {
 			if v != "7" || id != "org.andaru.stats" {
 				t.Errorf("settings of %s at %s", id, v)
 			}
-			return settings, true, nil
-		}}
-	get := func(target string) (int, string) {
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest("GET", target, nil))
-		return w.Code, w.Body.String()
+			return settings, settingsErr
+		})
+	socket := filepath.Join(t.TempDir(), "engine.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if code, _ := get("/addon-metric?addon=stats&name=%2F"); code != http.StatusNotFound {
-		t.Fatalf("no live generation: %d", code)
+	server := httptest.NewUnstartedServer(h)
+	server.Listener = listener
+	server.Start()
+	defer server.Close()
+	client := metrics.NewEngineClient(socket)
+	lookup := func(slug, name string) (string, error) {
+		u, err := client.Metric(t.Context(), slug, name)
+		if err != nil {
+			return "", err
+		}
+		return u.String(), nil
+	}
+	if _, err := lookup("stats", "/"); err == nil || !strings.Contains(err.Error(), "no such") {
+		t.Fatalf("no live generation: %v", err)
 	}
 	seedLiveGeneration(t, stateDir, 1, "7", "stats")
-	for query, want := range map[string]string{
-		"addon=stats&name=%2F": "http://127.0.0.1:9200/metrics",
-		"addon=stats&name=dns": "https://127.0.0.1:9301/dns/metrics?x=1",
-	} {
-		code, body := get("/addon-metric?" + query)
-		var got addonMetric
-		if err := json.Unmarshal([]byte(body), &got); code != http.StatusOK || err != nil || got.URL != want {
-			t.Errorf("%s: %d %s", query, code, body)
+	for name, want := range map[string]string{"/": "http://127.0.0.1:9200/metrics", "dns": "https://127.0.0.1:9301/dns/metrics?x=1"} {
+		if got, err := lookup("stats", name); err != nil || got != want {
+			t.Errorf("%s: %s %v", name, got, err)
 		}
 	}
-	for _, query := range []string{"addon=stats&name=other", "addon=other&name=%2F", "addon=stats"} {
-		if code, _ := get("/addon-metric?" + query); code != http.StatusNotFound {
-			t.Errorf("%s: %d", query, code)
+	settings = nil // the port setting left at its default
+	if got, err := lookup("stats", "dns"); err != nil || got != "https://127.0.0.1:9300/dns/metrics?x=1" {
+		t.Errorf("default port: %s %v", got, err)
+	}
+	for _, c := range [][2]string{{"stats", "other"}, {"other", "/"}, {"stats", ""}} {
+		if _, err := lookup(c[0], c[1]); err == nil || !strings.Contains(err.Error(), "no such") {
+			t.Errorf("%v: %v", c, err)
 		}
 	}
-	if code, body := get("/addon-metrics"); code != http.StatusOK || body != `[{"addon":"stats","name":"/"},{"addon":"stats","name":"dns"}]`+"\n" {
-		t.Fatalf("index: %d %s", code, body)
+	settingsErr = errors.New("store broken")
+	if _, err := lookup("stats", "dns"); err == nil || strings.Contains(err.Error(), "no such") {
+		t.Errorf("settings unreadable: %v", err)
 	}
+	settingsErr, catalogErr = nil, errors.New("store broken")
+	if _, err := lookup("stats", "dns"); err == nil || strings.Contains(err.Error(), "no such") {
+		t.Errorf("catalog unreadable: %v", err)
+	}
+	catalogErr = nil
 	seedLiveGeneration(t, stateDir, 2, "7") // stopped: the catalog still lists it
-	if code, _ := get("/addon-metric?addon=stats&name=%2F"); code != http.StatusNotFound {
-		t.Fatalf("not running: %d", code)
-	}
-	if code, body := get("/addon-metrics"); code != http.StatusOK || body != "[]\n" {
-		t.Fatalf("empty index: %d %s", code, body)
+	if _, err := lookup("stats", "/"); err == nil || !strings.Contains(err.Error(), "no such") {
+		t.Fatalf("not running: %v", err)
 	}
 }

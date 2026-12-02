@@ -26,6 +26,7 @@ import (
 	"github.com/andaru-project/andaru/internal/gitsync"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/identity"
+	"github.com/andaru-project/andaru/internal/metrics"
 	"github.com/andaru-project/andaru/internal/notify"
 	"github.com/andaru-project/andaru/internal/securefs"
 )
@@ -404,13 +405,13 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	metricsContext, stopMetrics := context.WithCancel(lifetime)
 	go func() {
 		defer close(metricsDone)
-		lookups := addonMetrics{stateDir: stateDir, catalog: store.AddonCatalogAt, settings: store.AddonSettingsAt}
 		u, err := user.Lookup(metricsUser)
 		if err == nil {
-			err = serveMetricsUnix(metricsContext, MetricsSocket, u, lookups)
+			err = serveMetricsUnix(metricsContext, metrics.EngineSocket, u, addonMetric(stateDir, store.AddonCatalogAt, store.AddonSettingsAt))
 		}
+		// Add-on metrics answer 502 until the engine restarts; its directory comes from tmpfiles.d at boot.
 		if err != nil {
-			slog.Warn("no socket for the metrics listener", "socket", MetricsSocket, "error", err)
+			slog.Error("no socket for the metrics listener", "socket", metrics.EngineSocket, "error", err)
 		}
 	}()
 	defer func() { stopMetrics(); <-metricsDone }()
