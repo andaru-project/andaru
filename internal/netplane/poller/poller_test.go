@@ -256,7 +256,7 @@ func TestFailedOfflineRecomputeIsRetried(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	raw, err := sql.Open("sqlite", path)
+	raw, err := sql.Open("sqlite3", path)
 	if err != nil {
 		t.Fatal(err)
 	}

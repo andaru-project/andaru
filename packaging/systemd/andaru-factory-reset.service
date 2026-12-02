@@ -10,6 +10,8 @@ WantsMountsFor=/var/lib/andaru
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/andaru realize factory-reset
+# The stores refuse database files other than 0600; the SQLite driver gives -wal and -shm the umask's mode.
+UMask=0077
 # Two applies, each waiting for networkd and the engine, plus the stop of Andaru's units.
 TimeoutStartSec=30min
 

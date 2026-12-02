@@ -19,7 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	_ "modernc.org/sqlite"
+	_ "github.com/ncruces/go-sqlite3/driver"
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/authz"
@@ -123,7 +123,7 @@ type Deliver func(e bus.Event, r Raise, payload []byte) error
 // nil. The messages an add-on's notifications name are read from its catalogs, as addons gives them. It attaches its
 // consumer before it returns, so a list read after Open never misses a notification published after it.
 func Open(path string, events *bus.Bus, log *slog.Logger, deliver Deliver, addons Addons) (*Layer, error) {
-	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite3", "file:"+(&url.URL{Path: path}).EscapedPath()+"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=busy_timeout(5000)&_txlock=deferred")
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +140,7 @@ func Open(path string, events *bus.Bus, log *slog.Logger, deliver Deliver, addon
 			source TEXT NOT NULL, event TEXT NOT NULL, time INTEGER NOT NULL, PRIMARY KEY (source, event)) WITHOUT ROWID;
 		CREATE INDEX IF NOT EXISTS seen_time ON seen (time);
 		CREATE INDEX IF NOT EXISTS history_ended ON history (ended)`); err == nil {
-		_, err = db.Exec(expire, expiry())
+		err = expire(db)
 	}
 	if err != nil {
 		db.Close()
@@ -185,9 +185,17 @@ func (l *Layer) Active() ([]Notification, error) {
 
 // Times in the store are Unix milliseconds. What is kept of ended notifications and of events seen expires with
 // age at each start and each event, besides the history's limit in size at each end.
-const expire = `DELETE FROM history WHERE ended < ?1; DELETE FROM seen WHERE time < ?1`
-
-func expiry() int64 { return time.Now().Add(-historyAge).UnixMilli() }
+// Each DELETE is its own call: the driver binds arguments to a single statement only.
+func expire(db interface {
+	Exec(string, ...any) (sql.Result, error)
+}) error {
+	before := time.Now().Add(-historyAge).UnixMilli()
+	if _, err := db.Exec(`DELETE FROM history WHERE ended < ?`, before); err != nil {
+		return err
+	}
+	_, err := db.Exec(`DELETE FROM seen WHERE time < ?`, before)
+	return err
+}
 
 // Dismiss ends the active notification id on behalf of by, if sees says by may see what it requires. It comes back
 // if its source raises it again. False when there is no such notification by may see.
@@ -320,7 +328,7 @@ func (l *Layer) apply(tx *sql.Tx, m bus.Message, e *bus.Event) (change, send boo
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
 		return false, raised, err
 	}
-	if _, err = tx.Exec(expire, expiry()); err != nil {
+	if err = expire(tx); err != nil {
 		return false, false, err
 	}
 	if !raised {

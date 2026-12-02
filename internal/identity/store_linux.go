@@ -19,6 +19,7 @@ import (
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/securefs"
 	"github.com/google/uuid"
+	"github.com/ncruces/go-sqlite3"
 	"golang.org/x/sys/unix"
 )
 
@@ -36,6 +37,10 @@ func openStore(ctx context.Context, stateDir string, beforeInitCommit, beforeChe
 	if os.Geteuid() != 0 || !filepath.IsAbs(stateDir) || filepath.Clean(stateDir) != stateDir {
 		return nil, errors.New("identity store requires root and canonical absolute state directory")
 	}
+	// The driver creates -wal and -shm with the umask's mode, not the database's, and the store refuses any but 0600.
+	// In a process not already at 0077, as the units set it, another goroutine's open may put the umask back while this
+	// one holds it: its files stay in the store's 0700 directory, and the next open refuses them.
+	defer syscall.Umask(syscall.Umask(0o077))
 	if err := securefs.CheckAncestors(filepath.Dir(stateDir)); err != nil {
 		return nil, err
 	}
@@ -76,9 +81,9 @@ func openStore(ctx context.Context, stateDir string, beforeInitCommit, beforeChe
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	q := url.Values{"mode": {"rw"}, "_pragma": {"busy_timeout(2000)", "foreign_keys(1)", "journal_mode(WAL)", "synchronous(FULL)", "secure_delete(1)"}}
+	q := url.Values{"mode": {"rw"}, "_txlock": {"deferred"}, "_pragma": {"busy_timeout(2000)", "foreign_keys(1)", "journal_mode(WAL)", "synchronous(FULL)", "secure_delete(1)"}}
 	uri := (&url.URL{Scheme: "file", Path: path, RawQuery: q.Encode()}).String()
-	db, err := sql.Open("sqlite", uri)
+	db, err := sql.Open("sqlite3", uri)
 	if err != nil {
 		return nil, err
 	}
@@ -172,7 +177,7 @@ func openStore(ctx context.Context, stateDir string, beforeInitCommit, beforeChe
 			return nil, syncErr
 		}
 		uri = (&url.URL{Scheme: "file", Path: finalPath, RawQuery: q.Encode()}).String()
-		db, err = sql.Open("sqlite", uri)
+		db, err = sql.Open("sqlite3", uri)
 		if err != nil {
 			return nil, err
 		}
@@ -993,7 +998,7 @@ func revokeAccountAuth(ctx context.Context, tx *sql.Tx, id string, now int64, pa
 }
 
 func accountWriteError(err error) error {
-	if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+	if errors.Is(err, sqlite3.CONSTRAINT_UNIQUE) || errors.Is(err, sqlite3.CONSTRAINT_PRIMARYKEY) {
 		return ErrDuplicate
 	}
 	return err

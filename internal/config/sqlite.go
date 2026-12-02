@@ -11,9 +11,10 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"syscall"
 	"time"
 
-	_ "modernc.org/sqlite"
+	_ "github.com/ncruces/go-sqlite3/driver"
 )
 
 const configApp = 0x414e4443
@@ -188,9 +189,10 @@ func changeTable(collection string) string {
 const secretDDL = `CREATE TABLE documents(sha256 BLOB PRIMARY KEY CHECK(length(sha256)=32),body BLOB NOT NULL);`
 
 func databaseURI(path, mode string, secret bool) string {
-	q := url.Values{"mode": {mode}}
+	// A read-only open sets busy_timeout too: without one the driver waits a minute.
+	q := url.Values{"mode": {mode}, "_txlock": {"deferred"}, "_pragma": {"busy_timeout(2000)"}}
 	if mode != "ro" {
-		q["_pragma"] = []string{"busy_timeout(2000)", "foreign_keys(1)", "journal_mode(WAL)", "synchronous(FULL)"}
+		q["_pragma"] = append(q["_pragma"], "foreign_keys(1)", "journal_mode(WAL)", "synchronous(FULL)")
 		if secret {
 			q["_pragma"] = append(q["_pragma"], "secure_delete(1)")
 		}
@@ -198,13 +200,18 @@ func databaseURI(path, mode string, secret bool) string {
 	return (&url.URL{Scheme: "file", Path: path, RawQuery: q.Encode()}).String()
 }
 func openDatabase(ctx context.Context, path, mode string, secret bool) (*sql.DB, error) {
-	db, e := sql.Open("sqlite", databaseURI(path, mode, secret))
+	// The driver creates -wal and -shm with the umask's mode, not the database's, and the store refuses any but 0600.
+	// In a process not already at 0077, as the units set it, another goroutine's open may put the umask back while this
+	// one holds it: its files stay in the store's 0700 directory, and the next open refuses them.
+	defer syscall.Umask(syscall.Umask(0o077))
+	db, e := sql.Open("sqlite3", databaseURI(path, mode, secret))
 	if e != nil {
 		return nil, e
 	}
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
-	if e = db.PingContext(ctx); e != nil {
+	// A connection maps -shm at its first read: read here, under the umask.
+	if e = db.QueryRowContext(ctx, "PRAGMA schema_version").Scan(new(int)); e != nil {
 		db.Close()
 		return nil, e
 	}

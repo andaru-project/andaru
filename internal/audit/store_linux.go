@@ -15,6 +15,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/securefs"
+	"github.com/ncruces/go-sqlite3"
 	"golang.org/x/sys/unix"
 )
 
@@ -449,6 +450,10 @@ func (s *Store) listEvents(ctx context.Context, where string, bound uint64, limi
 }
 
 func openDatabase(ctx context.Context, stateDir string) (*sql.DB, error) {
+	// The driver creates -wal and -shm with the umask's mode, not the database's, and the store refuses any but 0600.
+	// In a process not already at 0077, as the units set it, another goroutine's open may put the umask back while this
+	// one holds it: its files stay in the store's 0700 directory, and the next open refuses them.
+	defer syscall.Umask(syscall.Umask(0o077))
 	finalPath := filepath.Join(stateDir, "audit.db")
 	_, statErr := os.Lstat(finalPath)
 	if statErr != nil && !os.IsNotExist(statErr) {
@@ -583,7 +588,7 @@ func openDatabase(ctx context.Context, stateDir string) (*sql.DB, error) {
 }
 
 func openSQL(ctx context.Context, path string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", databaseURI(path, false))
+	db, err := sql.Open("sqlite3", databaseURI(path, false))
 	if err != nil {
 		return nil, err
 	}
@@ -597,7 +602,7 @@ func openSQL(ctx context.Context, path string) (*sql.DB, error) {
 }
 
 func probeDatabase(ctx context.Context, path string) error {
-	db, err := sql.Open("sqlite", databaseURI(path, true))
+	db, err := sql.Open("sqlite3", databaseURI(path, true))
 	if err != nil {
 		return err
 	}
@@ -984,6 +989,10 @@ func (s *Store) storageError(ctx context.Context, err error) error {
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
+	}
+	// The driver reports a statement or lock wait the context ended as INTERRUPT or BUSY, not as ctx.Err().
+	if ctx.Err() != nil && (errors.Is(err, sqlite3.INTERRUPT) || errors.Is(err, sqlite3.BUSY)) {
+		return ctx.Err()
 	}
 	s.storageFailure.Store(true)
 	s.markStorageFailure(ctx)

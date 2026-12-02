@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/ncruces/go-sqlite3"
 )
 
 func TestOpenRestartAndSchema(t *testing.T) {
@@ -87,6 +89,40 @@ func TestOpenRejectsInvalidEstablishedDatabase(t *testing.T) {
 	}
 }
 
+// Every option in the store's URI takes effect: the driver ignores none of them.
+func TestOpenAppliesURIOptions(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires root")
+	}
+	ctx := context.Background()
+	dir := filepath.Join(t.TempDir(), "state")
+	s, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for pragma, want := range map[string]string{"journal_mode": "wal", "synchronous": "2", "busy_timeout": "2000", "foreign_keys": "1", "secure_delete": "1"} {
+		var got string
+		if err = s.db.QueryRowContext(ctx, "PRAGMA "+pragma).Scan(&got); err != nil || got != want {
+			t.Errorf("PRAGMA %s = %q, %v; want %q", pragma, got, err, want)
+		}
+	}
+	// A deferred BEGIN takes no lock until the transaction writes, so another connection may still write.
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	other, err := sql.Open("sqlite3", "file:"+filepath.Join(dir, "identity.db")+"?_pragma=busy_timeout(0)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if _, err = other.ExecContext(ctx, "UPDATE metadata SET value=value WHERE key='revision'"); err != nil {
+		t.Fatalf("BEGIN was not deferred: %v", err)
+	}
+}
+
 func TestOpenRejectsUnsafeDatabaseMembers(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("requires root")
@@ -101,6 +137,9 @@ func TestOpenRejectsUnsafeDatabaseMembers(t *testing.T) {
 			s.Close()
 			p := filepath.Join(dir, "identity.db"+suffix)
 			if err = os.WriteFile(p, []byte("unsafe"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			if err = os.Chmod(p, 0644); err != nil { // past any umask
 				t.Fatal(err)
 			}
 			if _, err = Open(context.Background(), dir); err == nil {
@@ -208,5 +247,17 @@ func TestOnChangeFollowsRevisions(t *testing.T) {
 	}
 	if err = s.RevokeToken(ctx, token.Selector); err != nil || changes != 2 {
 		t.Fatalf("tokens: changes=%d err=%v", changes, err)
+	}
+}
+
+// A write a UNIQUE or PRIMARY KEY constraint refuses is a duplicate; any other error passes through.
+func TestAccountWriteErrorNamesDuplicates(t *testing.T) {
+	for _, code := range []error{sqlite3.CONSTRAINT_UNIQUE, sqlite3.CONSTRAINT_PRIMARYKEY} {
+		if err := accountWriteError(fmt.Errorf("insert: %w", code)); !errors.Is(err, ErrDuplicate) {
+			t.Errorf("accountWriteError(%v) = %v", code, err)
+		}
+	}
+	if err := accountWriteError(sqlite3.CONSTRAINT_CHECK); errors.Is(err, ErrDuplicate) {
+		t.Error("a CHECK failure became a duplicate")
 	}
 }

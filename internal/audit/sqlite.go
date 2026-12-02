@@ -8,7 +8,7 @@ import (
 	"net/url"
 	"strings"
 
-	_ "modernc.org/sqlite"
+	_ "github.com/ncruces/go-sqlite3/driver"
 )
 
 type layoutObject struct {
@@ -166,9 +166,10 @@ func databaseURI(path string, readOnly bool) string {
 	pragmas := []string{"busy_timeout(2000)", "foreign_keys(1)", "journal_mode(WAL)", "synchronous(FULL)"}
 	if readOnly {
 		mode = "ro"
-		pragmas = nil
+		// Without a busy_timeout the driver waits a minute.
+		pragmas = []string{"busy_timeout(2000)"}
 	}
-	query := url.Values{"mode": {mode}}
+	query := url.Values{"mode": {mode}, "_txlock": {"deferred"}}
 	for _, pragma := range pragmas {
 		query.Add("_pragma", pragma)
 	}

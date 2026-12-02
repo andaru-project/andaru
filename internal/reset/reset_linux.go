@@ -260,6 +260,9 @@ func (e Env) fresh(ctx context.Context, op Operation) error {
 	if err := e.Realizer.WriteOwnership(op.Ownership); err != nil {
 		return err
 	}
+	// The stores refuse -wal and -shm other than 0600, and their connections make them with the umask's mode. A reset
+	// may run from a shell, so the store steps run under the unit's UMask=0077; the Realizer's do not.
+	defer syscall.Umask(syscall.Umask(0o077))
 	cs, err := config.Open(ctx, e.StateDir)
 	if err != nil {
 		return err
@@ -343,16 +346,19 @@ func (e Env) applyCopy(ctx context.Context, name kept.Name) bool {
 		if _, err = e.Run(ctx, "systemctl", "stop", "andaru-engine.service"); err != nil {
 			return err
 		}
-		cs, err := config.Open(ctx, e.StateDir)
-		if err != nil {
-			return err
-		}
-		head, err := cs.Export(ctx, "", false)
 		var saved config.RestoreResult
-		if err == nil {
-			saved, err = cs.Restore(ctx, root, head.SavedVersion, docs)
-		}
-		if err = errors.Join(err, cs.Close()); err != nil {
+		if err = func() error {
+			defer syscall.Umask(syscall.Umask(0o077)) // as in fresh
+			cs, err := config.Open(ctx, e.StateDir)
+			if err != nil {
+				return err
+			}
+			head, err := cs.Export(ctx, "", false)
+			if err == nil {
+				saved, err = cs.Restore(ctx, root, head.SavedVersion, docs)
+			}
+			return errors.Join(err, cs.Close())
+		}(); err != nil {
 			return err
 		}
 		if err = e.startEngine(ctx); err != nil {
