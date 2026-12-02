@@ -1,0 +1,401 @@
+package outbound
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/andaru-project/andaru/internal/bus"
+	"github.com/andaru-project/andaru/internal/gitsync"
+)
+
+// The production argument lists, as data.
+func TestSyncArgumentLists(t *testing.T) {
+	want := []string{"-c", "core.hooksPath=/dev/null", "-c", "transfer.fsckObjects=true", "-c", "protocol.file.allow=never",
+		"-c", "submodule.recurse=false", "push", "--porcelain"}
+	if got := syncGit(false, "push", "--porcelain"); !slices.Equal(got, want) {
+		t.Errorf("remote git = %q", got)
+	}
+	want[5] = "protocol.file.allow=always"
+	if got := syncGit(true, "push", "--porcelain"); !slices.Equal(got, want) {
+		t.Errorf("local git = %q", got)
+	}
+	if got := sshCommand("/c/sync/ssh-1/deploy", "/c/sync/ssh-1/known_hosts"); got != "ssh -F /dev/null -i /c/sync/ssh-1/deploy "+
+		"-o IdentitiesOnly=yes -o UserKnownHostsFile=/c/sync/ssh-1/known_hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes" {
+		t.Errorf("GIT_SSH_COMMAND = %q", got)
+	}
+	if got := keyscanArgs("git.example", "2222"); !slices.Equal(got, []string{"-T", "10", "-t", "ed25519", "-p", "2222", "--", "git.example"}) {
+		t.Errorf("ssh-keyscan = %q", got)
+	}
+}
+
+func TestSyncSSHHost(t *testing.T) {
+	for in, want := range map[string]string{
+		"ssh://git@git.example:2222/a/b.git": "git.example:2222",
+		"ssh://git.example/a.git":            "git.example:22",
+		"ssh://[::1]/a.git":                  "::1:22",
+		"git@git.example:a/b.git":            "git.example:22",
+		"https://git.example/a.git":          "",
+		"git.example:a.git":                  "",
+		"-oProxyCommand=x":                   "",
+		"git@-oProxyCommand=x:a":             "",
+		"ssh://-oProxyCommand=x/a":           "",
+	} {
+		host, port, err := sshHost(in)
+		if got := host + ":" + port; err != nil && want != "" || err == nil && got != want {
+			t.Errorf("sshHost(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+}
+
+func needSyncTools(t *testing.T) {
+	for _, tool := range []string{"git", "ssh", "ssh-keyscan"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is not installed", tool)
+		}
+	}
+}
+
+// testGit runs git for a test, away from the user's configuration.
+func testGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...)
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "GIT_CONFIG_NOSYSTEM=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %q: %v: %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// sshRemote is a Git server over SSH: it accepts the deploy key and runs git's commands on this host.
+type sshRemote struct {
+	addr    string
+	hostKey string // authorized_keys line
+	repo    string // a bare repository
+	deploy  string // the deploy key, OpenSSH private key
+}
+
+func (r *sshRemote) url() string { return "ssh://git@" + r.addr + r.repo }
+
+func newSSHRemote(t *testing.T) *sshRemote {
+	_, hostPriv, _ := ed25519.GenerateKey(nil)
+	host, _ := ssh.NewSignerFromKey(hostPriv)
+	deployPub, deployPriv, _ := ed25519.GenerateKey(nil)
+	block, err := ssh.MarshalPrivateKey(deployPriv, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	authorized, _ := ssh.NewPublicKey(deployPub)
+	cfg := &ssh.ServerConfig{PublicKeyCallback: func(_ ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
+		if bytes.Equal(k.Marshal(), authorized.Marshal()) {
+			return nil, nil
+		}
+		return nil, errors.New("unknown key")
+	}}
+	cfg.AddHostKey(host)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go serveSSH(conn, cfg)
+		}
+	}()
+	r := &sshRemote{addr: l.Addr().String(), hostKey: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(host.PublicKey()))),
+		repo: filepath.Join(t.TempDir(), "remote.git"), deploy: string(pem.EncodeToMemory(block))}
+	testGit(t, filepath.Dir(r.repo), "init", "-q", "--bare", "-b", "main", r.repo)
+	return r
+}
+
+func serveSSH(conn net.Conn, cfg *ssh.ServerConfig) {
+	sc, chans, reqs, err := ssh.NewServerConn(conn, cfg)
+	if err != nil {
+		conn.Close()
+		return
+	}
+	defer sc.Close()
+	go ssh.DiscardRequests(reqs)
+	for nc := range chans {
+		if nc.ChannelType() != "session" {
+			_ = nc.Reject(ssh.UnknownChannelType, "")
+			continue
+		}
+		ch, reqs, err := nc.Accept()
+		if err != nil {
+			continue
+		}
+		go func() {
+			defer ch.Close()
+			for req := range reqs {
+				var exe struct{ Command string }
+				if req.Type != "exec" || ssh.Unmarshal(req.Payload, &exe) != nil {
+					_ = req.Reply(false, nil)
+					continue
+				}
+				_ = req.Reply(true, nil)
+				cmd := exec.Command("sh", "-c", exe.Command)
+				cmd.Stdout, cmd.Stderr = ch, ch.Stderr()
+				in, _ := cmd.StdinPipe()
+				status := uint32(0)
+				if err := cmd.Start(); err != nil {
+					status = 127
+				} else {
+					go func() { _, _ = io.Copy(in, ch); in.Close() }()
+					if err := cmd.Wait(); err != nil {
+						status = 1
+					}
+				}
+				_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{status}))
+				return
+			}
+		}()
+	}
+}
+
+// syncBench is a bench with a local repository and the results outbound publishes about it.
+type syncBench struct {
+	*bench
+	local   string
+	results chan gitsync.Result
+	probes  chan gitsync.ProbeResult
+}
+
+func newSyncBench(t *testing.T) *syncBench {
+	needSyncTools(t)
+	b := &syncBench{bench: newBench(t), local: filepath.Join(t.TempDir(), "repo"),
+		results: make(chan gitsync.Result, 64), probes: make(chan gitsync.ProbeResult, 8)}
+	testGit(t, filepath.Dir(b.local), "init", "-q", "-b", "main", b.local)
+	for topic, data := range map[string]any{gitsync.ResultTopic: b.results, gitsync.ProbeResultTopic: b.probes} {
+		if _, err := b.bus.Subscribe(topic, func(_ string, payload []byte) {
+			switch ch := data.(type) {
+			case chan gitsync.Result:
+				var r gitsync.Result
+				_ = json.Unmarshal(payload, &bus.Event{Data: &r})
+				ch <- r
+			case chan gitsync.ProbeResult:
+				var r gitsync.ProbeResult
+				_ = json.Unmarshal(payload, &bus.Event{Data: &r})
+				ch <- r
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return b
+}
+
+func (b *syncBench) start() {
+	b.run(&Service{syncLocal: b.local, syncBackoff: func(int) time.Duration { return 20 * time.Millisecond }})
+}
+
+// commit makes a commit in the local repository, as the engine does, and returns it.
+func (b *syncBench) commit(message string) string {
+	testGit(b.t, b.local, "commit", "-q", "--allow-empty", "-m", message)
+	return testGit(b.t, b.local, "rev-parse", "HEAD")
+}
+
+func (b *syncBench) ask(topic, typ string, job any) {
+	b.t.Helper()
+	payload, err := bus.NewEvent(typ, "engine", job)
+	if err == nil {
+		err = b.bus.Publish(topic, payload, false)
+	}
+	if err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+func (b *syncBench) push(r *sshRemote, id, commit string) {
+	b.ask(gitsync.PushTopic, gitsync.PushType, gitsync.Push{Remote: gitsync.Remote{Repository: r.url(), HostKey: r.hostKey,
+		DeployKey: r.deploy}, ID: id, Commit: commit})
+}
+
+func (b *syncBench) result() gitsync.Result {
+	b.t.Helper()
+	select {
+	case r := <-b.results:
+		return r
+	case <-time.After(30 * time.Second):
+		b.t.Fatal("no push result")
+	}
+	return gitsync.Result{}
+}
+
+func (b *syncBench) probe(r *sshRemote, hostKey string) gitsync.ProbeResult {
+	b.t.Helper()
+	b.ask(gitsync.ProbeTopic, gitsync.ProbeType, gitsync.Probe{Remote: gitsync.Remote{Repository: r.url(), HostKey: hostKey,
+		DeployKey: r.deploy}, ID: "p-" + hostKey})
+	select {
+	case p := <-b.probes:
+		if p.ID != "p-"+hostKey {
+			b.t.Fatalf("probe ID %q", p.ID)
+		}
+		return p
+	case <-time.After(30 * time.Second):
+		b.t.Fatal("no probe result")
+	}
+	return gitsync.ProbeResult{}
+}
+
+// noCredentials checks no deploy key is left in the cache once nothing waits.
+func (b *syncBench) noCredentials() {
+	b.t.Helper()
+	left, _ := filepath.Glob(filepath.Join(b.cache, "sync", "ssh-*"))
+	if _, err := os.Stat(filepath.Join(b.cache, "sync", "push.json")); err == nil || len(left) > 0 {
+		b.t.Errorf("credentials left in the cache: push.json %v, %v", err, left)
+	}
+}
+
+// A probe learns the host key; with it pinned it lists the repository; a push lands fast-forward on its branch.
+func TestSyncProbeAndPush(t *testing.T) {
+	b := newSyncBench(t)
+	remote := newSSHRemote(t)
+	b.start()
+	if p := b.probe(remote, ""); p.Error != nil || p.HostKey != remote.hostKey || p.Empty != nil {
+		t.Fatalf("unpinned probe = %+v", p)
+	}
+	if p := b.probe(remote, remote.hostKey); p.Error != nil || p.Empty == nil || !*p.Empty {
+		t.Fatalf("pinned probe of an empty repository = %+v", p)
+	}
+	first := b.commit("one")
+	if os.Geteuid() == 0 { // the engine owns the local repository, not outbound
+		if out, err := exec.Command("chown", "-R", "65534", b.local).CombinedOutput(); err != nil {
+			t.Fatalf("chown: %v: %s", err, out)
+		}
+	}
+	b.push(remote, "a", first)
+	if r := b.result(); r != (gitsync.Result{ID: "a", Commit: first, State: gitsync.StatePushed}) {
+		t.Fatalf("result = %+v", r)
+	}
+	if got := testGit(t, remote.repo, "rev-parse", "main"); got != first {
+		t.Fatalf("remote main = %s, want %s", got, first)
+	}
+	if os.Geteuid() == 0 {
+		_ = exec.Command("chown", "-R", "0", b.local).Run()
+	}
+	second := b.commit("two")
+	b.push(remote, "b", second)
+	if r := b.result(); r.ID != "b" || r.State != gitsync.StatePushed || testGit(t, remote.repo, "rev-parse", "main") != second {
+		t.Fatalf("second result = %+v", r)
+	}
+	if p := b.probe(remote, remote.hostKey); p.Error != nil || p.Empty == nil || *p.Empty {
+		t.Fatalf("pinned probe of a repository with commits = %+v", p)
+	}
+	b.noCredentials()
+}
+
+// A remote that moved on is not overwritten: the push is reported rejected, and not tried again.
+func TestSyncRejectedPushIsReported(t *testing.T) {
+	b := newSyncBench(t)
+	remote := newSSHRemote(t)
+	other := filepath.Join(t.TempDir(), "other")
+	testGit(t, filepath.Dir(other), "init", "-q", "-b", "main", other)
+	testGit(t, other, "commit", "-q", "--allow-empty", "-m", "theirs")
+	testGit(t, other, "push", "-q", remote.repo, "main")
+	theirs := testGit(t, remote.repo, "rev-parse", "main")
+	b.start()
+	b.push(remote, "a", b.commit("ours"))
+	r := b.result()
+	if r.State != gitsync.StateRejected || r.ID != "a" || r.Error == nil || r.Error.Key != syncPushRejected {
+		t.Fatalf("result = %+v", r)
+	}
+	if got := testGit(t, remote.repo, "rev-parse", "main"); got != theirs {
+		t.Fatalf("remote main = %s, want %s", got, theirs)
+	}
+	select {
+	case r := <-b.results:
+		t.Fatalf("a rejected push was tried again: %+v", r)
+	case <-time.After(200 * time.Millisecond):
+	}
+	b.noCredentials()
+}
+
+// A remote offering another host key than the pinned one is not pushed to, nor listed.
+func TestSyncWrongHostKeyIsRefused(t *testing.T) {
+	b := newSyncBench(t)
+	remote, impostor := newSSHRemote(t), newSSHRemote(t)
+	b.start()
+	if p := b.probe(remote, impostor.hostKey); p.Error == nil || p.Empty != nil || p.HostKey != remote.hostKey {
+		t.Fatalf("probe with another pin = %+v", p)
+	}
+	remote.hostKey = impostor.hostKey
+	b.push(remote, "a", b.commit("one"))
+	r := b.result()
+	if r.State != gitsync.StateUnreachable || r.Error == nil || !strings.Contains(r.Error.Error(), "Host key verification failed") {
+		t.Fatalf("result = %+v", r)
+	}
+	if out, err := exec.Command("git", "-C", remote.repo, "rev-parse", "-q", "--verify", "main").Output(); err == nil {
+		t.Fatalf("pushed despite the host key: %s", out)
+	}
+}
+
+// An unreachable remote is tried again, across a restart of outbound, until a newer push replaces it.
+func TestSyncUnreachablePushIsRetried(t *testing.T) {
+	b := newSyncBench(t)
+	remote := newSSHRemote(t)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone := *remote
+	gone.addr = l.Addr().String()
+	l.Close()
+	commit := b.commit("one")
+	b.start()
+	b.push(&gone, "a", commit)
+	for range 2 {
+		if r := b.result(); r.ID != "a" || r.Commit != commit || r.State != gitsync.StateUnreachable || r.Error == nil {
+			t.Fatalf("result = %+v", r)
+		}
+	}
+	b.push(&gone, "a", commit) // the engine asking again does not start over
+	info, err := os.Stat(filepath.Join(b.cache, "sync", "push.json"))
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("waiting push: %v %v", info, err)
+	}
+	b.stop()
+	for len(b.results) > 0 {
+		<-b.results
+	}
+	b.start()
+	if r := b.result(); r.ID != "a" || r.State != gitsync.StateUnreachable {
+		t.Fatalf("after a restart, result = %+v", r)
+	}
+	b.push(remote, "b", commit)
+	for {
+		if r := b.result(); r.ID == "b" {
+			if r.State != gitsync.StatePushed {
+				t.Fatalf("replacing push = %+v", r)
+			}
+			break
+		}
+	}
+	select {
+	case r := <-b.results:
+		if r.ID == "a" {
+			t.Fatalf("the replaced push was tried again: %+v", r)
+		}
+	case <-time.After(200 * time.Millisecond):
+	}
+	b.noCredentials()
+}

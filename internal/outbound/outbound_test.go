@@ -26,6 +26,7 @@ import (
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/ddns"
 	"github.com/andaru-project/andaru/internal/delivery"
+	"github.com/andaru-project/andaru/internal/gitsync"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
 	"github.com/andaru-project/andaru/web/src/locales"
@@ -69,8 +70,8 @@ func (b *bench) open(lost bool) {
 	}
 	b.bus, err = bus.Open(bus.Options{
 		Path: filepath.Join(b.dir, "bus.db"),
-		Grants: map[string]bus.Grants{User: {Publish: []string{"notification/delivery", "alias-result/+", "acme-result/+", "ddns-result/+"},
-			Subscribe: []string{delivery.Filter, aliasfeed.Filter, "acme-order/#", ddns.Filter}}},
+		Grants: map[string]bus.Grants{User: {Publish: []string{"notification/delivery", "alias-result/+", "acme-result/+", "ddns-result/+", gitsync.ResultTopic, gitsync.ProbeResultTopic},
+			Subscribe: []string{delivery.Filter, aliasfeed.Filter, "acme-order/#", ddns.Filter, gitsync.PushTopic, gitsync.ProbeTopic}}},
 		Authenticate: func(_, _ string) bool { return true },
 		Listeners:    map[string]net.Listener{"test": l},
 		LostHistory:  lost,

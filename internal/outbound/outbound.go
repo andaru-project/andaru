@@ -1,6 +1,6 @@
 // Package outbound is andaru-outbound: the unprivileged service that talks to the outside world for the engine,
 // which has no network. It reads delivery jobs from the bus and sends them, fetches the lists of the address
-// aliases fed from a URL or from host names, and runs dynamic DNS updates.
+// aliases fed from a URL or from host names, runs dynamic DNS updates, and pushes the settings repository.
 package outbound
 
 import (
@@ -23,6 +23,7 @@ import (
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/ddns"
 	"github.com/andaru-project/andaru/internal/delivery"
+	"github.com/andaru-project/andaru/internal/gitsync"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
 	"github.com/andaru-project/andaru/internal/secret"
@@ -72,9 +73,15 @@ type Service struct {
 	// SecretsFile is where a delivery or dynamic DNS job's secrets are read, by name; empty is delivery.SecretsFile.
 	SecretsFile string
 
+	// syncLocal is the engine's local settings repository; "" is gitsync.LocalRepository.
+	syncLocal string
+	// syncBackoff is the wait before a push's nth retry; nil doubles from 5 s up to 15 minutes.
+	syncBackoff func(n int) time.Duration
+
 	feeds        feeds
 	sent         *sent
 	retries      *retries
+	syncq        *syncQueue
 	mu           sync.Mutex
 	failures     map[string]int      // jobs each channel gave up in a row
 	lastErr      map[string]error    // why each channel's last job was given up
@@ -116,6 +123,12 @@ func (s *Service) Run(ctx context.Context) error {
 	if s.retries, err = openRetries(s.CacheDir); err != nil {
 		return fmt.Errorf("read the jobs waiting for a retry: %w", err)
 	}
+	if s.syncBackoff == nil {
+		s.syncBackoff = func(n int) time.Duration { return min(5*time.Second<<min(n, 8), 15*time.Minute) }
+	}
+	if s.syncq, err = openSyncQueue(s.CacheDir); err != nil {
+		return fmt.Errorf("read the waiting settings repository push: %w", err)
+	}
 	s.failures, s.lastErr, s.sending, s.channelRaised = map[string]int{}, map[string]error{}, map[string]struct{}{}, map[string]bool{}
 	for attempt := 0; ; attempt++ {
 		err := s.session(ctx)
@@ -154,6 +167,11 @@ func (s *Service) session(ctx context.Context) error {
 	if err := c.Subscribe(ctx, ddns.Filter); err != nil {
 		return err
 	}
+	for _, topic := range []string{gitsync.PushTopic, gitsync.ProbeTopic} {
+		if err := c.Subscribe(ctx, topic); err != nil {
+			return err
+		}
+	}
 	s.Log.Info("reading delivery jobs and alias requests", "socket", s.Socket)
 	s.queueNotice(ctx, c)
 	if s.Ready != nil {
@@ -172,6 +190,11 @@ func (s *Service) session(ctx context.Context) error {
 	go func() {
 		defer running.Done()
 		s.retryLoop(ctx, c, &running)
+	}()
+	running.Add(1)
+	go func() {
+		defer running.Done()
+		s.syncLoop(ctx, c)
 	}()
 	for {
 		select {
@@ -217,6 +240,14 @@ func (s *Service) session(ctx context.Context) error {
 						case <-ctx.Done():
 						}
 					}
+				}(d.Message)
+			case d.Consumer == "" && d.Topic == gitsync.PushTopic:
+				s.handleSyncPush(d.Message)
+			case d.Consumer == "" && d.Topic == gitsync.ProbeTopic:
+				running.Add(1)
+				go func(m bus.Message) {
+					defer running.Done()
+					s.handleSyncProbe(ctx, c, m)
 				}(d.Message)
 			case d.Consumer == aliasfeed.Consumer && d.Gap:
 				s.Log.Warn("alias requests may have been missed; the engine asks again on each alias's interval")
