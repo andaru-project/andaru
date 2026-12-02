@@ -960,8 +960,7 @@ func finishTokenMutation(ctx context.Context, tx *sql.Tx) (int64, error) {
 }
 
 // OnChange calls fn after each commit that changes the accounts or their credentials, not API tokens alone. fn must
-// not block. It is set before the store is
-// shared.
+// not block. It is set before the store is shared.
 func (s *store) OnChange(fn func()) { s.onChange = fn }
 
 func (s *store) changed() {
