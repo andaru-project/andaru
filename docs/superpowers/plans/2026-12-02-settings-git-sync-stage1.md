@@ -163,7 +163,8 @@ Each PR gets its own review round. PR 1 and PR 2 can be built in parallel.
      - `core.hooksPath=/dev/null`, `transfer.fsckObjects=true`, `protocol.file.allow=never` except the local fetch,
        `submodule.recurse=false`;
      - `GIT_SSH_COMMAND` = `ssh -F /dev/null -i <deploy key> -o IdentitiesOnly=yes -o UserKnownHostsFile=<pinned>
-       -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes`.
+       -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o ConnectTimeout=30 -o ServerAliveInterval=15
+     -o ServerAliveCountMax=4`, so a remote that stops answering ends the run.
    - **`sync-probe`:**
      - learn the remote's ed25519 host key with `ssh-keyscan -t ed25519` and report its fingerprint;
      - once pinned, run `git ls-remote` and report whether the repository is empty.

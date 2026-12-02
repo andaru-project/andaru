@@ -2,6 +2,7 @@ package outbound
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"encoding/json"
 	"encoding/pem"
@@ -35,7 +36,8 @@ func TestSyncArgumentLists(t *testing.T) {
 		t.Errorf("local git = %q", got)
 	}
 	if got := sshCommand("/c/sync/ssh-1/deploy", "/c/sync/ssh-1/known_hosts"); got != "ssh -F /dev/null -i '/c/sync/ssh-1/deploy' "+
-		`-o IdentitiesOnly=yes -o 'UserKnownHostsFile="/c/sync/ssh-1/known_hosts"' -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes` {
+		`-o IdentitiesOnly=yes -o 'UserKnownHostsFile="/c/sync/ssh-1/known_hosts"' -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes`+
+		" -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4" {
 		t.Errorf("GIT_SSH_COMMAND = %q", got)
 	}
 	if got := keyscanArgs("git.example", "2222"); !slices.Equal(got, []string{"-T", "10", "-t", "ed25519", "-p", "2222", "--", "git.example"}) {
@@ -608,5 +610,39 @@ func TestSyncValidPush(t *testing.T) {
 		if validSyncPush(p) == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+// A remote that takes the connection and never answers does not hold a run past its time: ssh, which outlives git's
+// kill, is not waited for.
+func TestSyncSilentRemoteDoesNotHang(t *testing.T) {
+	needSyncTools(t)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			defer conn.Close() // held open, silent
+		}
+	}()
+	delay := syncWaitDelay
+	syncWaitDelay = time.Second
+	t.Cleanup(func() { syncWaitDelay = delay })
+	remote := newSSHRemote(t)
+	s := &Service{CacheDir: t.TempDir(), syncq: &syncQueue{dir: t.TempDir()}}
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err = s.withRemote(ctx, gitsync.Remote{HostKey: remote.hostKey, DeployKey: remote.deploy}, func(env []string) (string, error) {
+		return s.git(ctx, env, syncGit(false, "ls-remote", "ssh://git@"+l.Addr().String()+"/x.git"))
+	})
+	if took := time.Since(start); err == nil || took > 5*time.Second {
+		t.Fatalf("took %v: %v", took, err)
 	}
 }

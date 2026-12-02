@@ -42,6 +42,10 @@ const (
 	syncGitTimeout = 5 * time.Minute
 )
 
+// syncWaitDelay is how long a run that ran out of time waits for its output to close: ssh, git's child, outlives
+// git's kill and holds the pipes.
+var syncWaitDelay = 10 * time.Second
+
 var syncCommit = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 
 // syncPush is the push held, in memory only, so the deploy key never reaches the disk. It lasts while the engine asks
@@ -398,7 +402,8 @@ func syncGit(local bool, args ...string) []string {
 // IdentityFile through -o, quoted as UserKnownHostsFile is, if one ever does.
 func sshCommand(key, knownHosts string) string {
 	return "ssh -F /dev/null -i " + shellQuote(key) + " -o IdentitiesOnly=yes -o " +
-		shellQuote("UserKnownHostsFile="+sshQuote(knownHosts)) + " -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes"
+		shellQuote("UserKnownHostsFile="+sshQuote(knownHosts)) + " -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes" +
+		" -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
 }
 
 // shellQuote is s as one word for sh.
@@ -423,6 +428,7 @@ func (s *Service) run(ctx context.Context, env []string, name string, args []str
 	ctx, cancel := context.WithTimeout(ctx, syncGitTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.WaitDelay = syncWaitDelay
 	cmd.Dir = s.syncq.dir
 	cmd.Env = append([]string{"HOME=" + s.CacheDir, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C",
 		"PATH=" + cmp.Or(os.Getenv("PATH"), "/usr/bin:/bin")}, env...)
