@@ -145,7 +145,7 @@ func Serve(ctx context.Context, config Config) error {
 		}
 	}()
 	for _, address := range config.ListenAddresses {
-		listener, err := net.Listen("tcp", address)
+		listener, err := (&net.ListenConfig{Control: freeBind}).Listen(ctx, "tcp", address)
 		if err != nil {
 			return err
 		}
