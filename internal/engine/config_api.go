@@ -104,7 +104,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			route = "upgrade-preview"
 			allowed = []string{"POST"}
 		case len(parts) == 3 && parts[0] == "config" && parts[1] == "nat" && parts[2] == "outbound",
-			len(parts) == 2 && parts[0] == "config" && (parts[1] == "management" || parts[1] == "dns" || parts[1] == "upnp" || parts[1] == "metrics"):
+			len(parts) == 2 && parts[0] == "config" && (parts[1] == "management" || parts[1] == "dns" || parts[1] == "upnp" || parts[1] == "metrics" || parts[1] == "system"):
 			// A singleton: one object without an ID, version-checked like any other.
 			collection = strings.Join(parts[1:], ".")
 			route, id = "singleton", collection
