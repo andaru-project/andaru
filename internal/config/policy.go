@@ -390,7 +390,8 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 				bad(fmt.Sprintf("/management/allowedSources/%d", j), msg.New(fieldAddressExpected))
 			}
 		}
-		// A recovery segment is a trusted LAN: never the management segment, and never one that reaches out.
+		// A recovery segment is a trusted LAN: never the management segment, and never one that reaches out, as a
+		// PPPoE link does whatever its addressing (the renderer counts it an uplink).
 		for j, id := range m.RecoverySegments {
 			p := fmt.Sprintf("/management/recoverySegments/%d", j)
 			i := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == id })
@@ -401,7 +402,7 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 				bad(p, msg.New(policyRecoveryDuplicate))
 			case id == m.Segment:
 				bad(p, msg.New(policyRecoveryManagement))
-			case anyUplink(d, d.Segments[i]):
+			case anyUplink(d, d.Segments[i]) || slices.ContainsFunc(d.Links, func(l link) bool { return l.ID == d.Segments[i].Link && l.Kind == "pppoe" }):
 				bad(p, msg.New(policyRecoveryUplink))
 			}
 		}

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -36,4 +37,27 @@ func TestRecoveryOriginTrustedOnlyInRecovery(t *testing.T) {
 		!isRecoveryHost("192.168.2.1:8443") || isRecoveryHost("") {
 		t.Fatal("recovery origin not trusted in recovery")
 	}
+	if misdirected(h, "192.168.2.1:8443") || !misdirected(h, "192.168.3.1:8443") || !misdirected(h, "") {
+		t.Fatal("recovery host not trusted in recovery")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if !misdirected(h, "192.168.2.1:8443") || !misdirected(h, "") {
+		t.Fatal("recovery host trusted outside recovery")
+	}
+}
+
+// misdirected says whether the engine refuses a web request for host with INVALID_HOST.
+func misdirected(h *webAPI, host string) bool {
+	r := httptest.NewRequest(http.MethodGet, "/api/v1/status/links", nil)
+	r.Host = host
+	r.Header.Set(WebSourceHeader, "192.0.2.20")
+	// Both credentials: past the Host check, the engine refuses them before it reads any store.
+	r.Header.Set("Authorization", "Bearer a.b")
+	r.AddCookie(&http.Cookie{Name: webSessionCookie, Value: "session.secret"})
+	r = r.WithContext(context.WithValue(r.Context(), peerKey{}, peerIdentity{uid: 123, verified: true, web: true}))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w.Code == http.StatusMisdirectedRequest
 }

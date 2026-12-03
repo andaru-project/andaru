@@ -109,7 +109,10 @@
           ]
         },
         "ipv6": {
-          "mode": "none"
+          "mode": "static",
+          "addresses": [
+            "fd00:2::1/64"
+          ]
         }
       }
     },

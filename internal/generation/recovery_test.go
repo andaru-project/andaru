@@ -70,3 +70,26 @@ func TestRecoveryFollowsTheManagementCard(t *testing.T) {
 		t.Fatalf("recovery kept: %q", b.net.script)
 	}
 }
+
+// A deny-all or factory filter, or no filter, opens no recovery segment: the recovery file goes with the filter.
+func TestRecoveryEndsWithTheFilter(t *testing.T) {
+	b := newBench(t)
+	path := filepath.Join(b.net.root, RecoveryEnv)
+	if err := os.MkdirAll(filepath.Dir(path), 0o710); err != nil {
+		t.Fatal(err)
+	}
+	for name, unload := range map[string]func() error{
+		"deny-all": func() error { return b.r.DenyAll(t.Context()) },
+		"dropped":  func() error { return b.r.dropFilter(t.Context()) },
+	} {
+		if err := os.WriteFile(path, []byte(recoveryHeader), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := unload(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if ReadRecovery(b.net.root).Active {
+			t.Fatalf("%s: recovery kept", name)
+		}
+	}
+}

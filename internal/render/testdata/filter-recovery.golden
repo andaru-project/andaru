@@ -16,7 +16,7 @@ LLDP=no
 IPv4Forwarding=yes
 IPv6Forwarding=yes
 Address=192.168.2.1/24
-LinkLocalAddressing=no
+Address=fd00:2::1/64
 IPv6AcceptRA=no
 
 ### /run/systemd/network/50-andaru-ens18.link 0644 secret=false sources=/links/0

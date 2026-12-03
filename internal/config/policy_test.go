@@ -176,6 +176,11 @@ func TestPolicyValidation(t *testing.T) {
 			d["management"].(map[string]any)["segment"] = item(segmentsOf(d), 1)["id"]
 			d["management"].(map[string]any)["recoverySegments"] = []any{item(segmentsOf(d), 0)["id"]}
 		}, "/management/recoverySegments/0"},
+		"recovery on a PPPoE link without an address": {func(d map[string]any) {
+			d["management"].(map[string]any)["segment"] = item(segmentsOf(d), 1)["id"]
+			d["management"].(map[string]any)["recoverySegments"] = []any{item(segmentsOf(d), 0)["id"]}
+			item(segmentsOf(d), 0)["addressing"] = map[string]any{"ipv4": map[string]any{"mode": "none"}, "ipv6": map[string]any{"mode": "none"}}
+		}, "/management/recoverySegments/0"},
 		"unknown NAT mode": {func(d map[string]any) { d["nat"].(map[string]any)["outbound"].(map[string]any)["mode"] = "hybrid" }, "/nat/outbound/mode"},
 		"rule expanding past the line cap": {func(d map[string]any) {
 			rep := func(id string, n int) []any {
