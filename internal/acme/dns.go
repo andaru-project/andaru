@@ -140,8 +140,9 @@ var (
 )
 
 func (is *Issuer) cloudflare(ctx context.Context, client *http.Client, p DNS01, fqdn, value string) (func(context.Context) error, error) {
-	base, auth := is.endpoint("cloudflare"), dnsapi.Bearer(secret.SecretValue(p.APIToken))
-	zoneID, err := dnsapi.CloudflareZone(ctx, client, base, secret.SecretValue(p.APIToken), zones(fqdn))
+	token := secret.SecretValue(p.APIToken)
+	base, auth := is.endpoint("cloudflare"), dnsapi.Bearer(token)
+	zoneID, err := dnsapi.CloudflareZone(ctx, client, base, token, zones(fqdn))
 	if err != nil {
 		return nil, msg.New(dnsProviderFailed).With(map[string]any{"provider": "cloudflare", "detail": err.Error()})
 	}
@@ -168,8 +169,9 @@ func (is *Issuer) cloudflare(ctx context.Context, client *http.Client, p DNS01, 
 }
 
 func (is *Issuer) hetzner(ctx context.Context, client *http.Client, p DNS01, fqdn, value string) (func(context.Context) error, error) {
-	base, auth := is.endpoint("hetzner"), dnsapi.Bearer(secret.SecretValue(p.APIToken))
-	zoneID, zoneName, err := dnsapi.HetznerZone(ctx, client, base, secret.SecretValue(p.APIToken), zones(fqdn))
+	token := secret.SecretValue(p.APIToken)
+	base, auth := is.endpoint("hetzner"), dnsapi.Bearer(token)
+	zoneID, zoneName, err := dnsapi.HetznerZone(ctx, client, base, token, zones(fqdn))
 	if err != nil {
 		return nil, msg.New(dnsProviderFailed).With(map[string]any{"provider": "hetzner", "detail": err.Error()})
 	}
@@ -191,8 +193,9 @@ func (is *Issuer) hetzner(ctx context.Context, client *http.Client, p DNS01, fqd
 }
 
 func (is *Issuer) digitalocean(ctx context.Context, client *http.Client, p DNS01, fqdn, value string) (func(context.Context) error, error) {
-	base, auth := is.endpoint("digitalocean"), dnsapi.Bearer(secret.SecretValue(p.APIToken))
-	domain, err := dnsapi.DigitalOceanDomain(ctx, client, base, secret.SecretValue(p.APIToken), zones(fqdn))
+	token := secret.SecretValue(p.APIToken)
+	base, auth := is.endpoint("digitalocean"), dnsapi.Bearer(token)
+	domain, err := dnsapi.DigitalOceanDomain(ctx, client, base, token, zones(fqdn))
 	if err != nil {
 		return nil, msg.New(dnsProviderFailed).With(map[string]any{"provider": "digitalocean", "detail": err.Error()})
 	}

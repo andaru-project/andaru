@@ -21,10 +21,10 @@ import (
 
 // sendWebhook posts the notification's event as JSON, as the bus carries it. Any 2xx answer is acceptance.
 func sendWebhook(ctx context.Context, client *http.Client, job delivery.Job, creds map[string]secret.SecretValue) error {
-	target := string(creds["/webhook/url"])
 	if job.Webhook == nil {
 		return permanent(errors.New("a webhook job without a target"))
 	}
+	target := string(creds["/webhook/url"])
 	u, err := url.Parse(target)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 		return permanent(errors.New("the webhook URL is not an http or https URL"))

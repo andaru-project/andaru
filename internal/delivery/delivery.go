@@ -97,8 +97,6 @@ type Message struct {
 	Raised   time.Time    `json:"raised"`
 }
 
-// The targets below are where a channel sends; its credentials are secrets, by these places in Secrets.
-
 // WebhookTarget is an HTTP POST of the message's JSON to the secret at /webhook/url, with the one at
 // /webhook/authorization, when set, as its Authorization header.
 type WebhookTarget struct{}

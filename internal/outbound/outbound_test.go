@@ -352,8 +352,9 @@ func isMessage(err error, key msg.Key) bool {
 	return ok && m.Key == key
 }
 
-// Each kind's credentials are filled from the secret its path names, while the job's destination is its channel's.
-func TestResolveFillsEachKind(t *testing.T) {
+// A job's credentials are read, by their places, from the secrets its paths name, while the job's destination is its
+// channel's; a job that names none has none.
+func TestResolveReadsEachPlace(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "secrets.json")
 	s := &Service{SecretsFile: file}
 	save := func(destination string) {
