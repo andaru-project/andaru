@@ -983,3 +983,18 @@ func TestDDNSRefusedNoticeRetried(t *testing.T) {
 		t.Fatalf("cleared %v", b.cleared)
 	}
 }
+
+// A late failure that names the address the check saw sets no address while its source waits.
+func TestDDNSLateFailureWhileWaiting(t *testing.T) {
+	b := newDDNSBench(t)
+	b.entries[0].IPv4.Source = "check"
+	c := b.coordinator()
+	c.schedule(context.Background())
+	job := b.take()[0]
+	b.v4 = ""
+	c.schedule(context.Background())
+	b.answer(c, job, &ddns.Outcome{Address: "8.8.8.8", Error: ddnsText("status 500")})
+	if st, _ := c.status(context.Background()); st.Entries[0].IPv4.Current != "" || st.Entries[0].IPv4.Result != "failed" {
+		t.Fatalf("status %+v", st.Entries[0].IPv4)
+	}
+}
