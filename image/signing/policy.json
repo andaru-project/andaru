@@ -28,6 +28,26 @@
                         "type": "matchRepository"
                     }
                 }
+            ],
+            "@MIRROR@/andaru": [
+                {
+                    "type": "sigstoreSigned",
+                    "keyPath": "/etc/pki/containers/andaru.pub",
+                    "signedIdentity": {
+                        "type": "exactRepository",
+                        "dockerRepository": "@NAMESPACE@/andaru"
+                    }
+                }
+            ],
+            "@MIRROR@/andaru-nightly": [
+                {
+                    "type": "sigstoreSigned",
+                    "keyPath": "/etc/pki/containers/andaru-nightly.pub",
+                    "signedIdentity": {
+                        "type": "exactRepository",
+                        "dockerRepository": "@NAMESPACE@/andaru-nightly"
+                    }
+                }
             ]
         },
         "docker-daemon": {

@@ -20,13 +20,21 @@ check_file() {
 }
 rendered=$(mktemp)
 trap 'rm -f "$rendered"' EXIT
+mirror=${MIRROR_NAMESPACE-quay.io/andaru-project}
+[ "${SIGNED_NAMESPACE:-ghcr.io/andaru-project}" = ghcr.io/andaru-project ] || mirror=
 sed "s|@NAMESPACE@|${SIGNED_NAMESPACE:-ghcr.io/andaru-project}|" image/signing/policy.json >"$rendered"
+if [ -n "$mirror" ]; then
+	sed -i "s|@MIRROR@|$mirror|" "$rendered"
+else
+	# Without the mirror its scopes go, as the Containerfile drops them.
+	policy=$(jq --indent 4 '.transports.docker |= with_entries(select(.key | startswith("@MIRROR@") | not))' "$rendered")
+	printf '%s\n' "$policy" >"$rendered"
+fi
 check_file /etc/containers/policy.json "$rendered"
 check_file /etc/pki/containers/andaru.pub "${COSIGN_PUB:-image/cosign.pub}"
 # The mirror of the andaru and andaru-nightly repositories: only for ghcr.io/andaru-project, and absent when
 # MIRROR_NAMESPACE is set empty.
-mirror=${MIRROR_NAMESPACE-quay.io/andaru-project}
-if [ -n "$mirror" ] && [ "${SIGNED_NAMESPACE:-ghcr.io/andaru-project}" = ghcr.io/andaru-project ]; then
+if [ -n "$mirror" ]; then
 	sed -e "s|@NAMESPACE@|ghcr.io/andaru-project|" -e "s|@MIRROR@|$mirror|" image/signing/andaru-mirror.conf >"$rendered"
 	check_file /etc/containers/registries.conf.d/50-andaru-mirror.conf "$rendered"
 	sed "s|@MIRROR@|$mirror|" image/signing/andaru-mirror.yaml >"$rendered"
