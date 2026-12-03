@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -24,6 +25,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pki"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // The bus topics and event types of an order and its result. Orders carry credentials, so both are published
@@ -76,8 +78,9 @@ const (
 func OrderTopic(orderID string) string  { return "acme-order/" + orderID }
 func ResultTopic(orderID string) string { return "acme-result/" + orderID }
 
-// Job is one issuance: the account and its credentials, the challenge's provider credentials and the CSR. It must
-// never be logged or published durably.
+// Job is one issuance: the account, the challenge's provider and the CSR, with the names of the secrets they take.
+// It must never be published durably. andaru-outbound reads the secrets' values from delivery.SecretsFile, under the
+// order's ID, into Secrets.
 type Job struct {
 	JobID        string     `json:"jobId"`
 	OrderID      string     `json:"orderId"`
@@ -85,14 +88,34 @@ type Job struct {
 	StagingTest  bool       `json:"stagingTest"`
 	DirectoryURL string     `json:"directoryUrl"`
 	Email        string     `json:"email,omitempty"`
-	AccountKey   string     `json:"accountKey"`
 	AccountURI   string     `json:"accountUri,omitempty"`
 	EABKeyID     string     `json:"eabKeyId,omitempty"`
-	EABHMAC      string     `json:"eabHmac,omitempty"`
 	Domains      []string   `json:"domains"`
 	CSR          []byte     `json:"csr"`
 	Challenge    Challenge  `json:"challenge"`
 	Deadline     *time.Time `json:"deadline,omitempty"`
+	// SecretNames names the secret of each credential, by its place: AccountKey, EABHMAC and the DNS provider's.
+	SecretNames map[string]string `json:"secrets,omitempty"`
+	// Secrets are the credentials' values, by the same places, once andaru-outbound has read them.
+	Secrets map[string]secret.SecretValue `json:"-"`
+}
+
+// The places of a job's credentials in SecretNames and Secrets.
+const (
+	AccountKey    = "accountKey"
+	EABHMAC       = "eabHmac"
+	APIToken      = "apiToken" // cloudflare's, hetzner's and digitalocean's
+	APIKey        = "apiKey"   // porkbun's, with SecretKey
+	SecretKey     = "secretKey"
+	Password      = "password"      // acme-dns's
+	Authorization = "authorization" // a webhook's
+)
+
+// Destination is what a job's secrets are read for: its account, its challenge (the DNS provider, where it sends
+// them) and the names of its secrets. A staging test keeps its order's, as it takes the same secrets (it sends no EAB).
+func (j Job) Destination() string {
+	raw, _ := json.Marshal([]any{j.AccountID, j.Challenge, j.SecretNames}) // cannot fail
+	return string(raw)
 }
 
 // Challenge is how the order proves control of its domains: "http-01" or "dns-01" with a DNS provider.
@@ -105,20 +128,13 @@ type Challenge struct {
 type DNS01 struct {
 	Provider                  string `json:"provider"`
 	PropagationTimeoutSeconds int    `json:"propagationTimeoutSeconds,omitempty"`
-	// APIToken is cloudflare's, hetzner's and digitalocean's.
-	APIToken string `json:"apiToken,omitempty"`
-	// APIKey and SecretKey are porkbun's.
-	APIKey    string `json:"apiKey,omitempty"`
-	SecretKey string `json:"secretKey,omitempty"`
-	// ServerURL, Username, Password, Subdomain and FullDomain are an acme-dns registration.
+	// ServerURL, Username, Subdomain and FullDomain are an acme-dns registration; its password is a secret.
 	ServerURL  string `json:"serverUrl,omitempty"`
 	Username   string `json:"username,omitempty"`
-	Password   string `json:"password,omitempty"`
 	Subdomain  string `json:"subdomain,omitempty"`
 	FullDomain string `json:"fullDomain,omitempty"`
-	// URL, Authorization and AllowPrivateIP are a webhook's.
+	// URL and AllowPrivateIP are a webhook's; its Authorization header is a secret.
 	URL            string `json:"url,omitempty"`
-	Authorization  string `json:"authorization,omitempty"`
 	AllowPrivateIP bool   `json:"allowPrivateIp,omitempty"`
 }
 
@@ -176,7 +192,7 @@ func (is *Issuer) Issue(ctx context.Context, job Job) Result {
 }
 
 func (is *Issuer) issue(ctx context.Context, job Job) (certPEM, chainPEM, accountURI string, err error) {
-	key, err := pki.ParseKey([]byte(job.AccountKey))
+	key, err := pki.ParseKey([]byte(job.Secrets[AccountKey]))
 	if err != nil {
 		return "", "", "", msg.New(accountKeyInvalid)
 	}
@@ -309,7 +325,7 @@ func (is *Issuer) issue(ctx context.Context, job Job) (certPEM, chainPEM, accoun
 					if err != nil {
 						return "", "", accountURI, msg.Wrap(challengeAnswerFailed, err)
 					}
-					cleanup, err := is.publishDNS(ctx, dnsCfg, domain, value)
+					cleanup, err := is.publishDNS(ctx, dnsCfg, job.Secrets, domain, value)
 					if cleanup != nil {
 						cleanups = append(cleanups, cleanup)
 					}
@@ -367,7 +383,7 @@ func register(ctx context.Context, client *xacme.Client, job Job) error {
 		acct.Contact = []string{"mailto:" + job.Email}
 	}
 	if job.EABKeyID != "" {
-		hmac, err := decodeEAB(job.EABHMAC)
+		hmac, err := decodeEAB(string(job.Secrets[EABHMAC]))
 		if err != nil {
 			return err
 		}

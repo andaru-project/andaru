@@ -36,25 +36,25 @@ const (
 
 // publishDNS publishes one TXT record value for domain's challenge without polling propagation yet.
 // The cleanup it returns, even with an error, removes the record.
-func (is *Issuer) publishDNS(ctx context.Context, p DNS01, domain, value string) (func(), error) {
+func (is *Issuer) publishDNS(ctx context.Context, p DNS01, creds map[string]secret.SecretValue, domain, value string) (func(), error) {
 	fqdn := "_acme-challenge." + domain
 	client := is.providerClient(p)
 	var cleanup func(context.Context) error
 	var err error
 	switch p.Provider {
 	case "cloudflare":
-		cleanup, err = is.cloudflare(ctx, client, p, fqdn, value)
+		cleanup, err = is.cloudflare(ctx, client, creds, fqdn, value)
 	case "hetzner":
-		cleanup, err = is.hetzner(ctx, client, p, fqdn, value)
+		cleanup, err = is.hetzner(ctx, client, creds, fqdn, value)
 	case "digitalocean":
-		cleanup, err = is.digitalocean(ctx, client, p, fqdn, value)
+		cleanup, err = is.digitalocean(ctx, client, creds, fqdn, value)
 	case "porkbun":
-		cleanup, err = is.porkbun(ctx, client, p, fqdn, value)
+		cleanup, err = is.porkbun(ctx, client, creds, fqdn, value)
 	case "acme-dns":
-		err = acmeDNS(ctx, client, p, value) // acme-dns keeps the last two values: nothing to remove
+		err = acmeDNS(ctx, client, p, creds, value) // acme-dns keeps the last two values: nothing to remove
 	case "webhook":
-		err = webhook(ctx, client, p, "present", domain, fqdn, value)
-		cleanup = func(ctx context.Context) error { return webhook(ctx, client, p, "cleanup", domain, fqdn, value) }
+		err = webhook(ctx, client, p, creds, "present", domain, fqdn, value)
+		cleanup = func(ctx context.Context) error { return webhook(ctx, client, p, creds, "cleanup", domain, fqdn, value) }
 	default:
 		return nil, msg.New(dnsProviderUnsupported).With(map[string]any{"provider": p.Provider})
 	}
@@ -139,8 +139,8 @@ var (
 	relative = dnsapi.Relative
 )
 
-func (is *Issuer) cloudflare(ctx context.Context, client *http.Client, p DNS01, fqdn, value string) (func(context.Context) error, error) {
-	token := secret.SecretValue(p.APIToken)
+func (is *Issuer) cloudflare(ctx context.Context, client *http.Client, creds map[string]secret.SecretValue, fqdn, value string) (func(context.Context) error, error) {
+	token := creds[APIToken]
 	base, auth := is.endpoint("cloudflare"), dnsapi.Bearer(token)
 	zoneID, err := dnsapi.CloudflareZone(ctx, client, base, token, zones(fqdn))
 	if err != nil {
@@ -168,8 +168,8 @@ func (is *Issuer) cloudflare(ctx context.Context, client *http.Client, p DNS01, 
 	}, nil
 }
 
-func (is *Issuer) hetzner(ctx context.Context, client *http.Client, p DNS01, fqdn, value string) (func(context.Context) error, error) {
-	token := secret.SecretValue(p.APIToken)
+func (is *Issuer) hetzner(ctx context.Context, client *http.Client, creds map[string]secret.SecretValue, fqdn, value string) (func(context.Context) error, error) {
+	token := creds[APIToken]
 	base, auth := is.endpoint("hetzner"), dnsapi.Bearer(token)
 	zoneID, zoneName, err := dnsapi.HetznerZone(ctx, client, base, token, zones(fqdn))
 	if err != nil {
@@ -192,8 +192,8 @@ func (is *Issuer) hetzner(ctx context.Context, client *http.Client, p DNS01, fqd
 	}, nil
 }
 
-func (is *Issuer) digitalocean(ctx context.Context, client *http.Client, p DNS01, fqdn, value string) (func(context.Context) error, error) {
-	token := secret.SecretValue(p.APIToken)
+func (is *Issuer) digitalocean(ctx context.Context, client *http.Client, creds map[string]secret.SecretValue, fqdn, value string) (func(context.Context) error, error) {
+	token := creds[APIToken]
 	base, auth := is.endpoint("digitalocean"), dnsapi.Bearer(token)
 	domain, err := dnsapi.DigitalOceanDomain(ctx, client, base, token, zones(fqdn))
 	if err != nil {
@@ -220,9 +220,9 @@ func (is *Issuer) digitalocean(ctx context.Context, client *http.Client, p DNS01
 	}, nil
 }
 
-func (is *Issuer) porkbun(ctx context.Context, client *http.Client, p DNS01, fqdn, value string) (func(context.Context) error, error) {
+func (is *Issuer) porkbun(ctx context.Context, client *http.Client, creds map[string]secret.SecretValue, fqdn, value string) (func(context.Context) error, error) {
 	base := is.endpoint("porkbun")
-	apiKey, secretKey := secret.SecretValue(p.APIKey), secret.SecretValue(p.SecretKey)
+	apiKey, secretKey := creds[APIKey], creds[SecretKey]
 	keys := func(extra map[string]any) map[string]any { return dnsapi.PorkbunKeys(apiKey, secretKey, extra) }
 	type answer struct {
 		Status string          `json:"status"`
@@ -253,18 +253,18 @@ func (is *Issuer) porkbun(ctx context.Context, client *http.Client, p DNS01, fqd
 	}, nil
 }
 
-func acmeDNS(ctx context.Context, client *http.Client, p DNS01, value string) error {
+func acmeDNS(ctx context.Context, client *http.Client, p DNS01, creds map[string]secret.SecretValue, value string) error {
 	if _, err := call(ctx, client, http.MethodPost, strings.TrimRight(p.ServerURL, "/")+"/update",
-		map[string]string{"X-Api-User": p.Username, "X-Api-Key": p.Password}, map[string]string{"subdomain": p.Subdomain, "txt": value}, nil); err != nil {
+		map[string]string{"X-Api-User": p.Username, "X-Api-Key": string(creds[Password])}, map[string]string{"subdomain": p.Subdomain, "txt": value}, nil); err != nil {
 		return msg.New(dnsRecordFailed).With(map[string]any{"provider": "acme-dns", "detail": err.Error()})
 	}
 	return nil
 }
 
-func webhook(ctx context.Context, client *http.Client, p DNS01, action, domain, fqdn, value string) error {
+func webhook(ctx context.Context, client *http.Client, p DNS01, creds map[string]secret.SecretValue, action, domain, fqdn, value string) error {
 	var header map[string]string
-	if p.Authorization != "" {
-		header = map[string]string{"Authorization": p.Authorization}
+	if a := creds[Authorization]; a != "" {
+		header = map[string]string{"Authorization": string(a)}
 	}
 	if _, err := call(ctx, client, http.MethodPost, p.URL, header, map[string]string{"action": action, "domain": domain, "fqdn": fqdn, "value": value}, nil); err != nil {
 		return msg.New(dnsWebhookFailed).With(map[string]any{"action": action, "detail": err.Error()})

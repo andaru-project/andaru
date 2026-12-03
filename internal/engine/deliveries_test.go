@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/acme"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/config"
@@ -194,8 +195,8 @@ func TestLayerDeliversToChannels(t *testing.T) {
 func TestTestChannel(t *testing.T) {
 	events, ch := jobBus(t)
 	// A secrets file that cannot be written holds up no test, as it holds up no delivery.
-	unwritable := &secretsFile{path: filepath.Join(t.TempDir(), "missing", "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]secret.SecretValue, error) {
-		return nil, nil, nil, nil
+	unwritable := &secretsFile{path: filepath.Join(t.TempDir(), "missing", "secrets.json"), read: func(context.Context) (config.Outbound, error) {
+		return config.Outbound{}, nil
 	}}
 	h := newHandlerWithAllServices(nil, http.NotFoundHandler(), nil, nil, nil, nil, nil, nil, notificationsAPI{channels: someChannels, secrets: unwritable, events: events}, nil)
 	call := func(method, path string, capabilities ...authz.Capability) *httptest.ResponseRecorder {
@@ -334,8 +335,8 @@ func TestJobsNameSecretsNotValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer events.Close()
-	file := &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]secret.SecretValue, error) {
-		return []config.NotificationChannel{opsChannel, lostChannel}, nil, revealed(map[string]string{"OPS_URL": "https://hooks.example/T0K3N", "OPS_AUTH": "Bearer X"}), nil
+	file := &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) (config.Outbound, error) {
+		return config.Outbound{Channels: []config.NotificationChannel{opsChannel, lostChannel}, Values: revealed(map[string]string{"OPS_URL": "https://hooks.example/T0K3N", "OPS_AUTH": "Bearer X"})}, nil
 	}}
 	payloads := make(chan []byte, 4)
 	if _, err := events.Subscribe(delivery.Filter, func(_ string, payload []byte) {
@@ -396,8 +397,8 @@ func TestSavedDestinationIsTheJobs(t *testing.T) {
 func TestSecretsFileGoesWhenItCannotBeWritten(t *testing.T) {
 	values := map[string]string{"OPS_URL": "https://old.example/hook"}
 	var failed error
-	file := &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]secret.SecretValue, error) {
-		return []config.NotificationChannel{opsChannel}, nil, revealed(values), failed
+	file := &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) (config.Outbound, error) {
+		return config.Outbound{Channels: []config.NotificationChannel{opsChannel}, Values: revealed(values)}, failed
 	}}
 	if err := file.write(context.Background()); err != nil {
 		t.Fatal(err)
@@ -425,8 +426,8 @@ func TestJobsPublishWhenTheSecretsFileFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer events.Close()
-	file := &secretsFile{path: filepath.Join(t.TempDir(), "missing", "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]secret.SecretValue, error) {
-		return nil, nil, nil, nil
+	file := &secretsFile{path: filepath.Join(t.TempDir(), "missing", "secrets.json"), read: func(context.Context) (config.Outbound, error) {
+		return config.Outbound{}, nil
 	}}
 	payloads := make(chan []byte, 4)
 	if _, err := events.Subscribe(delivery.Filter, func(_ string, payload []byte) { payloads <- payload }); err != nil {
@@ -454,13 +455,17 @@ func TestJobsPublishWhenTheSecretsFileFails(t *testing.T) {
 	}
 }
 
-// The file holds what can be sent: no disabled dynamic DNS entry, and no secret the store lacks, which would go out
-// empty.
+// The file holds what can be sent: no disabled dynamic DNS entry, no ACME order a restore left a secret of unresolved,
+// and no secret the store lacks, which would go out empty. A disabled order's secrets are there, for its staging test.
 func TestSecretsFileHoldsOnlyWhatIsSent(t *testing.T) {
 	on := config.DDNSEntry{ID: "ddn_on", Enabled: true, Provider: "duckdns", Hostname: "a.duckdns.org", Secrets: map[string]string{"token": "D_TOKEN"}}
 	off := config.DDNSEntry{ID: "ddn_off", Provider: "duckdns", Hostname: "b.duckdns.org", Secrets: map[string]string{"token": "D_OFF"}}
-	file := &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]secret.SecretValue, error) {
-		return []config.NotificationChannel{opsChannel}, []config.DDNSEntry{on, off}, revealed(map[string]string{"OPS_URL": "u", "D_TOKEN": "d", "D_OFF": "x"}), nil
+	order := config.ACMEOrder{ID: "aco_1", AccountID: "aca_1", Challenge: "dns-01", DNS01: &acme.DNS01{Provider: "cloudflare"},
+		Secrets: map[string]string{acme.AccountKey: "A_KEY", acme.APIToken: "A_CF"}}
+	unresolved := config.ACMEOrder{ID: "aco_2", Challenge: "http-01", Secrets: map[string]string{acme.AccountKey: "A_KEY"}, Unresolved: []string{"/x"}}
+	file := &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) (config.Outbound, error) {
+		return config.Outbound{Channels: []config.NotificationChannel{opsChannel}, Entries: []config.DDNSEntry{on, off}, Orders: []config.ACMEOrder{order, unresolved},
+			Values: revealed(map[string]string{"OPS_URL": "u", "D_TOKEN": "d", "D_OFF": "x", "A_KEY": "k", "A_CF": "c"})}, nil
 	}}
 	if err := file.write(context.Background()); err != nil {
 		t.Fatal(err)
@@ -468,7 +473,8 @@ func TestSecretsFileHoldsOnlyWhatIsSent(t *testing.T) {
 	var saved delivery.Secrets
 	if raw, err := os.ReadFile(file.path); err != nil || json.Unmarshal(raw, &saved) != nil || !reflect.DeepEqual(saved, delivery.Secrets{
 		"ntf_ops": {Destination: channelJob(opsChannel).Destination(), Values: map[string]string{"OPS_URL": "u"}},
-		"ddn_on":  {Destination: entryJob(on).Destination(), Values: map[string]string{"D_TOKEN": "d"}}}) {
+		"ddn_on":  {Destination: entryJob(on).Destination(), Values: map[string]string{"D_TOKEN": "d"}},
+		"aco_1":   {Destination: orderJob(order).Destination(), Values: map[string]string{"A_KEY": "k", "A_CF": "c"}}}) {
 		t.Fatalf("secrets file %s %v", raw, err)
 	}
 }

@@ -46,6 +46,10 @@ var notificationSenders = []string{
 	"internal/outbound.sendTelegram", "internal/outbound.sendEmail",
 }
 
+// acmeSenders are where andaru-outbound's ACME issuer takes an order's credentials into what it sends: the account
+// key it signs with, the EAB key it binds the account with, and the DNS providers' credentials dnsapi does not take.
+var acmeSenders = []string{"internal/acme.Issuer.issue", "internal/acme.register", "internal/acme.acmeDNS", "internal/acme.webhook"}
+
 // allowed lists, for each operation, where it may happen: a package (its path below the module), or a function in
 // one ("internal/x.Func", "internal/x.Type.Method"; "internal/x.Type" allows its methods). A function literal belongs
 // to the function it is written in. internal/secret itself is free of the check.
@@ -62,14 +66,10 @@ var allowed = map[string][]string{
 		"internal/dnsapi.Bearer",              // a DNS provider's Authorization header
 		"internal/dnsapi.PorkbunKeys",         // Porkbun's keys, in its requests' bodies
 		"internal/notify.secretForms",         // the forms notify.Scrub looks for
-	}, ddnsSenders, notificationSenders),
+	}, ddnsSenders, notificationSenders, acmeSenders),
 	opBuild: {
 		"internal/engine.syncCoordinator.remote", // the deploy key, read from the sync state directory
 		"internal/gitsync.Key.UnmarshalJSON",     // the deploy key, out of a settings repository job
-		// The ACME issuer's DNS providers, whose credentials the engine sends in the job as plain strings until they
-		// travel by name, as the dynamic DNS entries' do.
-		"internal/acme.Issuer.cloudflare", "internal/acme.Issuer.hetzner", "internal/acme.Issuer.digitalocean",
-		"internal/acme.Issuer.porkbun",
 	},
 	opKeep: {},
 }

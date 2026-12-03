@@ -3,6 +3,7 @@ package outbound
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -81,7 +82,22 @@ func (s *Service) handleACME(ctx context.Context, c *bus.Client, http01Slot, dns
 		}
 	}
 	s.Log.Info("ACME order started", "order", orderID, "job", e.Data.JobID, "challenge", e.Data.Challenge.Type, "staging", e.Data.StagingTest)
-	res := runIssuer.Issue(jobCtx, e.Data)
+	var res acme.Result
+	// The secrets are read at the run, as a delivery's are: the job names them, and the engine wrote them first.
+	var unavailable error
+	if len(e.Data.SecretNames) > 0 {
+		e.Data.Secrets, unavailable = s.secrets(orderID, e.Data.Destination(), e.Data.SecretNames)
+	}
+	if unavailable != nil {
+		m, ok := errors.AsType[*msg.Error](unavailable)
+		if !ok {
+			m = msg.Wrap(secretsUnreadable, unavailable)
+		}
+		s.Log.Warn("ACME order without its secrets", "order", orderID, "job", e.Data.JobID, "error", m)
+		res = acme.Result{JobID: e.Data.JobID, OrderID: orderID, AccountID: e.Data.AccountID, StagingTest: e.Data.StagingTest, Error: m}
+	} else {
+		res = runIssuer.Issue(jobCtx, e.Data)
+	}
 	// Release the worker slot before publishing so a slow bus reply cannot hold port 8480 or block other orders.
 	<-slot
 	if ctx.Err() != nil {

@@ -156,6 +156,7 @@ type acmeCoordinator struct {
 	// realize runs a realize verb on no generation.
 	realize func(ctx context.Context, verb string, args ...string) error
 	events  *bus.Bus
+	secrets *secretsFile // written before a job is published
 	now     func() time.Time
 	timeout time.Duration
 
@@ -376,6 +377,11 @@ func (c *acmeCoordinator) orderStateLocked(id string) *acmeOrderState {
 	return st
 }
 
+// orderJob is the part of o's jobs that says where their secrets go: the account, the challenge and the secrets' names.
+func orderJob(o config.ACMEOrder) acme.Job {
+	return acme.Job{OrderID: o.ID, AccountID: o.AccountID, Challenge: acme.Challenge{Type: o.Challenge, DNS01: o.DNS01}, SecretNames: o.Secrets}
+}
+
 func (c *acmeCoordinator) prepare(o config.ACMEOrder, staging bool, cached *acmeAccountState) (acme.Job, *acmeRun, []string, error) {
 	if len(o.Unresolved) > 0 {
 		names := strings.Join(o.Unresolved, ", ")
@@ -407,14 +413,14 @@ func (c *acmeCoordinator) prepare(o config.ACMEOrder, staging bool, cached *acme
 	if _, err := rand.Read(id[:]); err != nil {
 		return acme.Job{}, nil, nil, err
 	}
-	job := acme.Job{JobID: hex.EncodeToString(id[:]), OrderID: o.ID, AccountID: o.AccountID, StagingTest: staging, DirectoryURL: o.Account.DirectoryURL,
-		Email: o.Account.Email, AccountKey: o.Account.Key, EABKeyID: o.Account.EABKeyID, EABHMAC: o.Account.EABHMAC, Domains: o.Domains, CSR: csr,
-		Challenge: acme.Challenge{Type: o.Challenge, DNS01: o.DNS01}}
+	job := orderJob(o)
+	job.JobID, job.StagingTest, job.DirectoryURL, job.Email, job.EABKeyID, job.Domains, job.CSR = hex.EncodeToString(id[:]), staging,
+		o.Account.DirectoryURL, o.Account.Email, o.Account.EABKeyID, o.Domains, csr
 	sum := sha256.Sum256([]byte(o.Account.DirectoryURL + "\x00" + o.Account.Key))
 	binding := hex.EncodeToString(sum[:])
 	if staging {
 		// A staging test registers its own account at Let's Encrypt's staging directory, which knows no EAB.
-		job.DirectoryURL, job.EABKeyID, job.EABHMAC, binding = acme.StagingDirectory, "", "", ""
+		job.DirectoryURL, job.EABKeyID, binding = acme.StagingDirectory, "", ""
 	} else if cached != nil && cached.Binding == binding {
 		job.AccountURI = cached.RegisteredURI
 	}
@@ -474,6 +480,10 @@ func (c *acmeCoordinator) execute(ctx context.Context, run *acmeRun, job acme.Jo
 	job.Deadline = &deadline
 	if c.publish == nil {
 		return failed(msg.New(acmeRunNoBus))
+	}
+	// The values the job names are in the file before it is published; andaru-outbound fails a job without them.
+	if err := c.secrets.write(ctx); err != nil {
+		slog.Error("acme: an order runs without its secrets", "order", job.OrderID, "error", err)
 	}
 	payload, err := bus.NewEvent(acme.JobType, "engine", job)
 	if err == nil {

@@ -24,7 +24,6 @@ import (
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
 	"github.com/andaru-project/andaru/internal/render"
-	"github.com/andaru-project/andaru/internal/secret"
 )
 
 const ddnsLink = "lnk_00000000-0000-4000-8000-0000000000aa"
@@ -785,8 +784,8 @@ func TestDDNSStateReadsLegacyText(t *testing.T) {
 func TestDDNSJobsNameTheirSecrets(t *testing.T) {
 	b := newDDNSBench(t)
 	c := b.coordinator()
-	c.secrets = &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]secret.SecretValue, error) {
-		return nil, b.entries, revealed(map[string]string{"tok": "T0K3N"}), nil
+	c.secrets = &secretsFile{path: filepath.Join(t.TempDir(), "secrets.json"), read: func(context.Context) (config.Outbound, error) {
+		return config.Outbound{Entries: b.entries, Values: revealed(map[string]string{"tok": "T0K3N"})}, nil
 	}}
 	publish := c.publish
 	c.publish = func(topic string, payload []byte, durable bool) error {

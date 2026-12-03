@@ -353,6 +353,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	acmeOrders := newACMECoordinator(store, stateDir, systemRoot, events, certs, audits, func(ctx context.Context, verb string, args ...string) error {
 		return runner.Realize(ctx, verb, 0, args...)
 	})
+	acmeOrders.secrets = secrets
 	stopACME, err := events.Subscribe(acme.ResultFilter, acmeOrders.onResult)
 	if err != nil {
 		return fmt.Errorf("follow ACME results: %w", err)

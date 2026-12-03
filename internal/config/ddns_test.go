@@ -145,8 +145,8 @@ func TestDDNSSecrets(t *testing.T) {
 	}
 	hash := entries[0].Hash
 	// andaru-outbound is given the values of the secrets entries reference, by name.
-	if _, got, values := outboundSecretsOf(&s); len(got) != 1 || !maps.Equal(plainSecrets(values), map[string]string{"ddns_cf": "cf-token"}) {
-		t.Fatalf("outbound secrets %+v %v", got, values)
+	if out := outboundSecretsOf(&s); len(out.Entries) != 1 || !maps.Equal(plainSecrets(out.Values), map[string]string{"ddns_cf": "cf-token"}) {
+		t.Fatalf("outbound secrets %+v", out)
 	}
 	s, err = acmeReplace(t, s, "ddns", id, body(map[string]any{"apiToken": map[string]any{}}), "9")
 	if err != nil {
