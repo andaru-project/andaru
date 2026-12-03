@@ -150,6 +150,17 @@ func TestSyncFetchBundlesAVerifiedHead(t *testing.T) {
 	b.noCredentials()
 }
 
+// The fetch takes the branch sync pushes to, main, whatever branch the remote's HEAD names.
+func TestSyncFetchTakesMainNotTheRemoteHead(t *testing.T) {
+	b := newFetchBench(t)
+	testGit(t, b.remote.repo, "symbolic-ref", "HEAD", "refs/heads/master")
+	admin := newSigner(t)
+	head := b.commit(&admin, folders)
+	if r := b.fetch("a", admin.line("admin:ops")); r.Error != nil || r.Head != head {
+		t.Fatalf("fetch = %+v, want head %s", r, head)
+	}
+}
+
 func TestSyncFetchRefusals(t *testing.T) {
 	node, other, admin := newSigner(t), newSigner(t), newSigner(t)
 	allowed := []string{node.line("node:a"), other.line("node:b"), admin.line("admin:ops")}

@@ -126,12 +126,12 @@ func (f *syncFixture) askFetch(t *testing.T, api *syncAPI, signers ...string) gi
 	return e.Data
 }
 
-// outboundFetch does what andaru-outbound's fetch does, without SSH: it clones the remote's default branch, verifies
+// outboundFetch does what andaru-outbound's fetch does, without SSH: it clones the remote's main branch, verifies
 // its head as job asks, and bundles it into inbox. It returns the result outbound publishes.
 func outboundFetch(t *testing.T, remote, inbox string, job gitsync.Fetch) gitsync.FetchResult {
 	t.Helper()
 	clone := filepath.Join(t.TempDir(), "clone.git")
-	gitIn(t, filepath.Dir(clone), "clone", "-q", "--bare", "--single-branch", "--no-tags", remote, clone)
+	gitIn(t, filepath.Dir(clone), "clone", "-q", "--bare", "--single-branch", "--branch", "main", "--no-tags", remote, clone)
 	head := gitIn(t, clone, "rev-parse", "HEAD")
 	signers := filepath.Join(t.TempDir(), "allowed_signers")
 	if err := os.WriteFile(signers, []byte(strings.Join(job.AllowedSigners, "\n")+"\n"), 0o600); err != nil {

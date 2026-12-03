@@ -92,7 +92,7 @@ type ProbeResult struct {
 	Error   *msg.Error `json:"error,omitempty"`
 }
 
-// Fetch asks outbound to fetch the remote's default branch for a restore, verify its head for Node against
+// Fetch asks outbound to fetch the remote's main branch for a restore, verify its head for Node against
 // AllowedSigners (allowed_signers lines, as ParseSigner writes them), and write a bundle of it to the inbox.
 type Fetch struct {
 	Remote

@@ -361,7 +361,7 @@ func (s *Service) handleSyncProbe(ctx context.Context, c *bus.Client, m bus.Mess
 	}
 }
 
-// handleSyncFetch answers a fetch for a restore: it clones the remote's default branch, verifies its head for the
+// handleSyncFetch answers a fetch for a restore: it clones the remote's main branch, verifies its head for the
 // node, and leaves a bundle of it in the inbox.
 func (s *Service) handleSyncFetch(ctx context.Context, c *bus.Client, m bus.Message) {
 	var job gitsync.Fetch
@@ -410,7 +410,7 @@ func validSyncFetch(job gitsync.Fetch) error {
 	return nil
 }
 
-// fetchSync clones the remote's default branch into a scratch directory, verifies its head, and writes a bundle of its
+// fetchSync clones the remote's main branch into a scratch directory, verifies its head, and writes a bundle of its
 // history to the inbox, mode 0640 for the engine's group.
 func (s *Service) fetchSync(ctx context.Context, job gitsync.Fetch) gitsync.FetchResult {
 	r := gitsync.FetchResult{ID: job.ID}
@@ -428,11 +428,17 @@ func (s *Service) fetchSync(ctx context.Context, job gitsync.Fetch) gitsync.Fetc
 	git := func(args ...string) (string, error) {
 		return s.git(ctx, nil, false, append([]string{"-C", clone}, args...)...)
 	}
+	// The branch sync pushes to, not the one the remote's HEAD names: master on a plain git init --bare.
+	branch := strings.TrimPrefix(syncBranch, "refs/heads/")
 	err = os.WriteFile(signers, []byte(strings.Join(job.AllowedSigners, "\n")+"\n"), 0o600)
 	if err == nil {
-		_, err = s.remoteGit(ctx, job.Remote, "clone", "-q", "--bare", "--single-branch", "--no-tags", "--", job.Repository, clone)
+		_, err = s.remoteGit(ctx, job.Remote, "clone", "-q", "--bare", "--single-branch", "--branch", branch, "--no-tags", "--", job.Repository, clone)
 	}
-	if err != nil {
+	switch {
+	case err != nil && strings.Contains(err.Error(), "Remote branch "+branch+" not found"): // git's message under LC_ALL=C
+		r.Error = msg.New(syncFetchEmpty)
+		return r
+	case err != nil:
 		r.Error = msg.Wrap(syncFetchFailed, err)
 		return r
 	}
