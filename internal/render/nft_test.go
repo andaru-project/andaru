@@ -171,8 +171,8 @@ func TestDynamicAliasRendersBothEmptySets(t *testing.T) {
 			lines(t, f.Content,
 				"\tset "+set+"_4 { type ipv4_addr; flags interval; auto-merge; comment \"feed:"+hashes[kind]+"\"; }",
 				"\tset "+set+"_6 { type ipv6_addr; flags interval; auto-merge; comment \"feed:"+hashes[kind]+"\"; }",
-				"\t\tip saddr @"+set+"_4 accept comment \""+rule+"\"",
-				"\t\tip6 saddr @"+set+"_6 accept comment \""+rule+"\"")
+				"\t\tip saddr @"+set+"_4 counter accept comment \""+rule+"\"",
+				"\t\tip6 saddr @"+set+"_6 counter accept comment \""+rule+"\"")
 		})
 	}
 }
@@ -230,11 +230,11 @@ func TestInlineLiteralsRender(t *testing.T) {
 		"\tset mgmt_6 { type ipv6_addr; flags interval; auto-merge; elements = { 2001:db8::1 }; }",
 		"\tset adr_00000013_0000_4000_8000_000000000013_4 { type ipv4_addr; flags interval; auto-merge; elements = { 192.0.2.5 }; }",
 		"\tset adr_00000013_0000_4000_8000_000000000013_6 { type ipv6_addr; flags interval; auto-merge; elements = { 2001:db8::/64 }; }",
-		"\t\tip saddr 10.0.0.1 ip daddr != 198.51.100.0/24 udp dport { 53, 5353 } accept comment \""+ruleAllow+"\"",
-		"\t\tip saddr 10.0.0.10-10.0.0.20 ip daddr != 198.51.100.0/24 tcp dport { 443 } accept comment \""+ruleAllow+"\"",
-		"\t\tip saddr 10.0.0.1 ip daddr != 198.51.100.0/24 icmp type { echo-request } accept comment \""+ruleAllow+"\"",
-		"\t\tip6 saddr 2001:db8::1 tcp dport { 8000-8080 } reject with tcp reset comment \""+ruleRej+"\"",
-		"\t\tip6 saddr 2001:db8::1 meta l4proto ipv6-icmp reject comment \""+ruleRej+"\"",
+		"\t\tip saddr 10.0.0.1 ip daddr != 198.51.100.0/24 udp dport { 53, 5353 } counter accept comment \""+ruleAllow+"\"",
+		"\t\tip saddr 10.0.0.10-10.0.0.20 ip daddr != 198.51.100.0/24 tcp dport { 443 } counter accept comment \""+ruleAllow+"\"",
+		"\t\tip saddr 10.0.0.1 ip daddr != 198.51.100.0/24 icmp type { echo-request } counter accept comment \""+ruleAllow+"\"",
+		"\t\tip6 saddr 2001:db8::1 tcp dport { 8000-8080 } counter reject with tcp reset comment \""+ruleRej+"\"",
+		"\t\tip6 saddr 2001:db8::1 meta l4proto ipv6-icmp counter reject comment \""+ruleRej+"\"",
 	)
 	if !strings.Contains(f.Content, "ip saddr 198.51.100.7 ip daddr 203.0.113.5") {
 		t.Fatalf("port forward literal match missing:\n%s", f.Content)

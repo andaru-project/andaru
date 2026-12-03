@@ -69,11 +69,13 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 	}
 	// The sets of aliases fed from a URL or from host names are filled in the same transaction, never empty between.
 	renamed = append(renamed, aliasFill(r.StateDir, renamed)...)
-	if bytes.Equal(renamed, data) {
-		_, err = r.Run(ctx, "/usr/sbin/nft", "-f", path)
-	} else {
-		err = r.loadScript(ctx, renamed)
-	}
+	err = r.keepCounters(ctx, func() error {
+		if bytes.Equal(renamed, data) {
+			_, err := r.Run(ctx, "/usr/sbin/nft", "-f", path)
+			return err
+		}
+		return r.loadScript(ctx, renamed)
+	})
 	if err != nil {
 		return fmt.Errorf("load the packet filter: %w", err)
 	}
@@ -166,11 +168,16 @@ func (r Realizer) dropFilter(ctx context.Context) error {
 // tableLoaded reports whether table inet andaru exists. Without nft installed Andaru never loaded one.
 func (r Realizer) tableLoaded(ctx context.Context) (bool, error) {
 	_, err := r.Run(ctx, "/usr/sbin/nft", "-j", "list", "table", "inet", "andaru")
-	// nft reports an absent table as ENOENT on stderr, which the runner puts in its error; anything else may leave it loaded.
-	if err != nil && (errors.Is(err, fs.ErrNotExist) || strings.Contains(err.Error(), "Error: No such file or directory")) {
+	if noTable(err) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// noTable reports nft's answer for an absent table: ENOENT on stderr, which the runner puts in its error; anything
+// else may leave it loaded.
+func noTable(err error) bool {
+	return err != nil && (errors.Is(err, fs.ErrNotExist) || strings.Contains(err.Error(), "Error: No such file or directory"))
 }
 
 // deleteTable switches forwarding off and removes the loaded table.
@@ -181,8 +188,10 @@ func (r Realizer) deleteTable(ctx context.Context) error {
 			return err
 		}
 	}
-	_, err := r.Run(ctx, "/usr/sbin/nft", "delete", "table", "inet", "andaru")
-	return err
+	return r.keepCounters(ctx, func() error {
+		_, err := r.Run(ctx, "/usr/sbin/nft", "delete", "table", "inet", "andaru")
+		return err
+	})
 }
 
 // toward moves the host to target's files, tightening first and loosening last: a target with a filter

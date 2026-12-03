@@ -6,9 +6,9 @@ import { useCallback, useState } from 'react';
 import { Link } from 'react-router';
 import { formatAddressRef, formatPortRef, isAddressLiteral, isPortLiteral } from '../aliasLiteral';
 import { ApiError, reportError, type ApiClient } from '../api';
-import { formatAddressAlias, formatPortAlias } from '../format';
+import { bytes, formatAddressAlias, formatPortAlias } from '../format';
 import { t } from '../i18n';
-import { firewallZone, type Rule, type RuleSide, type SavedObject, type Session, type Snapshot } from '../types';
+import { firewallZone, type Rule, type RuleCount, type RuleSide, type SavedObject, type Session, type Snapshot } from '../types';
 import { zoneColorMap } from '../zones';
 import { useResource } from '../useResource';
 import { Loaded } from './Loaded';
@@ -82,8 +82,8 @@ function Side({ side, names: known }: { side: RuleSide; names: Names }) {
 }
 
 // A rule is moved by its grip alone, by touch, pointer or keyboard; anywhere else on the row a finger scrolls.
-function Row({ item, position, names: known, canWrite, unlocked, busy, onToggle, onEdit, onDelete }: {
-  item: SavedObject<Rule>; position: number; names: Names; canWrite: boolean; unlocked: boolean; busy: boolean;
+function Row({ item, position, names: known, counters, canWrite, unlocked, busy, onToggle, onEdit, onDelete }: {
+  item: SavedObject<Rule>; position: number; names: Names; counters?: Record<string, RuleCount>; canWrite: boolean; unlocked: boolean; busy: boolean;
   onToggle(): void; onEdit(): void; onDelete(): void;
 }) {
   const rule = item.value;
@@ -128,6 +128,8 @@ function Row({ item, position, names: known, canWrite, unlocked, busy, onToggle,
         )}
       </Table.Td>
       <Table.Td data-label={t('rules.column.name')}><Text size="sm" fw={600}>{rule.name}</Text>{rule.description && <Text size="sm" c="dimmed">{rule.description}</Text>}</Table.Td>
+      {/* A rule the counters do not name has matched nothing since it was added. */}
+      {counters && <Table.Td data-label={t('rules.column.traffic')} className="tabular">{t('rules.row.traffic', { count: counters[rule.id]?.packets ?? 0, bytes: bytes(counters[rule.id]?.bytes ?? 0) })}</Table.Td>}
       {canWrite && (
         <Table.Td className="rule-actions">
           <Group gap="xs" wrap="nowrap">
@@ -146,8 +148,9 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
   // landed between them they are read again, twice at most, so a rule seldom names an alias the page has not got.
   const resource = useResource(useCallback(async () => {
     for (let tries = 0; ; tries++) {
-      const [list, snapshot] = await Promise.all([api.rules(), api.config()]);
-      if (list.savedVersion === snapshot.savedVersion || tries === 2) return { list, snapshot };
+      // Counters that cannot be read leave their column out; the rules still show.
+      const [list, snapshot, counters] = await Promise.all([api.rules(), api.config(), api.ruleCounters().then(({ rules }) => rules, () => undefined)]);
+      if (list.savedVersion === snapshot.savedVersion || tries === 2) return { list, snapshot, counters };
     }
   }, [api]), onSessionLost);
   const [filter, setFilter] = useState('');
@@ -193,7 +196,7 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
       </Group>
       {error && <Alert color="red" role="alert" title={t('rules.notChanged')} withCloseButton onClose={() => setError('')}>{error}</Alert>}
       <Loaded resource={resource} what={t('rules.what')}>
-        {({ list, snapshot }) => {
+        {({ list, snapshot, counters }) => {
           const known = names(snapshot);
           // While a move is being saved the list shows it at once; a rule saved meanwhile comes after.
           const saved = list.items.map((item) => item.value.id);
@@ -261,10 +264,10 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
                     <SortableContext items={order} strategy={verticalListSortingStrategy}>
                       <ScrollArea>
                         <Table className="data-table rules" verticalSpacing="xs">
-                          <Table.Thead><Table.Tr><Table.Th>#</Table.Th><Table.Th>{t('rules.column.on')}</Table.Th><Table.Th>{t('rules.column.action')}</Table.Th><Table.Th>{t('rules.column.from')}</Table.Th><Table.Th>{t('rules.column.to')}</Table.Th><Table.Th>{t('rules.column.ports')}</Table.Th><Table.Th>{t('rules.column.name')}</Table.Th>{canWrite && <Table.Th>{t('common.actions')}</Table.Th>}</Table.Tr></Table.Thead>
+                          <Table.Thead><Table.Tr><Table.Th>#</Table.Th><Table.Th>{t('rules.column.on')}</Table.Th><Table.Th>{t('rules.column.action')}</Table.Th><Table.Th>{t('rules.column.from')}</Table.Th><Table.Th>{t('rules.column.to')}</Table.Th><Table.Th>{t('rules.column.ports')}</Table.Th><Table.Th>{t('rules.column.name')}</Table.Th>{counters && <Table.Th>{t('rules.column.traffic')}</Table.Th>}{canWrite && <Table.Th>{t('common.actions')}</Table.Th>}</Table.Tr></Table.Thead>
                           <Table.Tbody>
                             {shown.map(({ item, position }) => (
-                              <Row key={item.value.id} item={item} position={position} names={known} canWrite={canWrite} unlocked={unlocked} busy={busy}
+                              <Row key={item.value.id} item={item} position={position} names={known} counters={counters} canWrite={canWrite} unlocked={unlocked} busy={busy}
                                 onToggle={() => void change(() => api.saveRule({ ...item.value, enabled: !item.value.enabled }, item))}
                                 onEdit={() => setEditing(item)} onDelete={() => setDeleting({ item, position })} />
                             ))}

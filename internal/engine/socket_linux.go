@@ -400,6 +400,8 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		upnpAPI: &upnpAPI{audits: audits, stateDir: stateDir,
 			status: func(ctx context.Context, file string) error { return runner.Realize(ctx, "upnp-status", 0, file) },
 			clear:  func(ctx context.Context) error { return runner.Realize(ctx, "upnp-ctl", 0, "clear") }},
+		ruleCountersAPI: &ruleCountersAPI{stateDir: stateDir,
+			read: func(ctx context.Context, file string) error { return runner.Realize(ctx, "rule-counters", 0, file) }},
 		openvpnAPI: &openvpnAPI{store: store, audits: audits, stateDir: stateDir,
 			status: func(ctx context.Context, file string) error { return runner.Realize(ctx, "openvpn-status", 0, file) },
 			disconnect: func(ctx context.Context, ifname, cid string) error {

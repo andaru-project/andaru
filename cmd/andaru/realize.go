@@ -39,6 +39,7 @@ type realizeVerbs interface {
 	SyncCertificates(ctx context.Context, s generation.CertSync) error
 	HandleAddonEvent(ctx context.Context, ev generation.AddonEvent) error
 	ACMEHTTP01(ctx context.Context, ifaces []string) error
+	SaveCounters(ctx context.Context) error
 	Fence(ctx context.Context, denyAll bool) error
 }
 
@@ -98,7 +99,7 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	verb := flags.Arg(0)
 	want := map[string]int{
 		"activate": 1, "rollback": 2, "confirm": 1, "boot": 0, "leases": 0, "prefixes": 0, "aliases": 0, "addons-release-hold": 0, "factory-reset": 0,
-		"addon-stage": 2, "addon-unstage": 3, "addon-ctl": 2, "addon-bus-tokens": 1, "cert-sync": 1, "addon-event": 1, "addon-log": 5, "addon-catalog-fetch": 3, "wg-status": 1, "ipsec-status": 1, "ipsec-ctl": 2, "upnp-status": 1, "upnp-ctl": 1, "upnp-ready": 0, "openvpn-status": 1, "openvpn-ctl": 3, "acme-http01-open": -1, "acme-http01-close": 0,
+		"addon-stage": 2, "addon-unstage": 3, "addon-ctl": 2, "addon-bus-tokens": 1, "cert-sync": 1, "addon-event": 1, "addon-log": 5, "addon-catalog-fetch": 3, "wg-status": 1, "ipsec-status": 1, "ipsec-ctl": 2, "upnp-status": 1, "rule-counters": 1, "rule-counters-save": 0, "upnp-ctl": 1, "upnp-ready": 0, "openvpn-status": 1, "openvpn-ctl": 3, "acme-http01-open": -1, "acme-http01-close": 0,
 		"update-check": 0, "update-stage": 0, "update-rollback": 0, "update-reboot": 0, "set-hostname": 1,
 	}
 	n, known := want[verb]
@@ -150,7 +151,7 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 		if rest[0] != "disconnect" || !generation.ValidOpenVPNClient(rest[1], rest[2]) {
 			return usageError(stderr, realizeUsage, "andaru realize")
 		}
-	case "addon-bus-tokens", "cert-sync", "addon-event", "wg-status", "ipsec-status", "upnp-status", "openvpn-status":
+	case "addon-bus-tokens", "cert-sync", "addon-event", "wg-status", "ipsec-status", "upnp-status", "rule-counters", "openvpn-status":
 		if !filepath.IsAbs(rest[0]) || filepath.Clean(rest[0]) != rest[0] {
 			return usageError(stderr, realizeUsage, "andaru realize")
 		}
@@ -174,7 +175,7 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 		fmt.Fprintln(stderr, "a factory reset is in progress; "+verb+" waits for it")
 		// The engine keeps owing these: it tries them again after the reset.
 		switch verb {
-		case "set-hostname", "aliases", "addons-release-hold", "addon-stage", "addon-unstage", "addon-ctl", "addon-bus-tokens", "cert-sync", "addon-log", "addon-catalog-fetch", "acme-http01-open", "wg-status", "ipsec-status", "ipsec-ctl", "upnp-status", "upnp-ctl", "upnp-ready", "openvpn-status", "openvpn-ctl":
+		case "set-hostname", "aliases", "addons-release-hold", "addon-stage", "addon-unstage", "addon-ctl", "addon-bus-tokens", "cert-sync", "addon-log", "addon-catalog-fetch", "acme-http01-open", "wg-status", "ipsec-status", "ipsec-ctl", "upnp-status", "upnp-ctl", "upnp-ready", "rule-counters", "openvpn-status", "openvpn-ctl":
 			return 1
 		}
 		return 0
@@ -206,6 +207,9 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 		return upnpStatusVerb(ctx, *stateDir, rest[0], stderr)
 	case "upnp-ctl":
 		return upnpClearVerb(ctx, stderr)
+	case "rule-counters":
+		// Outside the generations lock, as wg-status: it reads the kernel's counters and the totals' file.
+		return ruleCountersVerb(ctx, *stateDir, rest[0], stderr)
 	case "upnp-ready":
 		// Outside the generations lock: miniupnpd's unit runs it before each start, also while an apply holds the lock.
 		return upnpReadyVerb(stderr)
@@ -271,6 +275,8 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 		err = verbs.ACMEHTTP01(ctx, rest)
 	case "acme-http01-close":
 		err = verbs.ACMEHTTP01(ctx, nil)
+	case "rule-counters-save":
+		err = verbs.SaveCounters(ctx)
 	}
 	// A verb on a generation may change its state even when it fails, so the bus hears of each one.
 	if id != 0 && *busSocket != "" {
