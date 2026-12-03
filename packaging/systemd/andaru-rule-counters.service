@@ -1,0 +1,7 @@
+[Unit]
+Description=Andaru firewall rule counters, saved
+After=andaru-network-boot.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/andaru realize rule-counters-save

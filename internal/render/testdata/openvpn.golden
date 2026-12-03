@@ -263,7 +263,7 @@ NoNewPrivileges=yes
 table inet andaru {}
 delete table inet andaru
 table inet andaru {
-	comment "sha256:9b2d89ee1b59e3fc7a254e3a84c4375cb3cf1e366ba19e43127c91f4771f6096"
+	comment "sha256:c97b9554ffbb0ec38ae6aabc64a19b002d7f9be2c73024c6d1dc7af70bd75f10"
 	set zon_00000001_0000_4000_8000_000000000001 { type ifname; elements = { "ens18" }; }
 	set zon_00000002_0000_4000_8000_000000000002 { type ifname; elements = { "ens19" }; }
 	set zon_00000003_0000_4000_8000_000000000003 { type ifname; elements = { "ovpn0" }; }
@@ -279,14 +279,14 @@ table inet andaru {
 		ip6 saddr fe80::/10 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept
 		iifname "ens19" tcp dport 22 accept
 		iifname @uplinks udp dport 1194 accept
-		iifname @zon_00000004_0000_4000_8000_000000000004 icmp type { echo-request } accept comment "rul_00000003-0000-4000-8000-000000000003"
+		iifname @zon_00000004_0000_4000_8000_000000000004 icmp type { echo-request } counter accept comment "rul_00000003-0000-4000-8000-000000000003"
 	}
 	chain forward {
 		type filter hook forward priority filter; policy drop;
 		ct state established,related accept
 		ct state invalid drop
-		iifname @zon_00000003_0000_4000_8000_000000000003 oifname @zon_00000002_0000_4000_8000_000000000002 accept comment "rul_00000001-0000-4000-8000-000000000001"
-		iifname @zon_00000002_0000_4000_8000_000000000002 oifname @zon_00000004_0000_4000_8000_000000000004 accept comment "rul_00000002-0000-4000-8000-000000000002"
+		iifname @zon_00000003_0000_4000_8000_000000000003 oifname @zon_00000002_0000_4000_8000_000000000002 counter accept comment "rul_00000001-0000-4000-8000-000000000001"
+		iifname @zon_00000002_0000_4000_8000_000000000002 oifname @zon_00000004_0000_4000_8000_000000000004 counter accept comment "rul_00000002-0000-4000-8000-000000000002"
 	}
 	chain postrouting {
 		type nat hook postrouting priority srcnat;

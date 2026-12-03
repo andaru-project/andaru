@@ -39,6 +39,7 @@ import type {
   LogEntry,
   LogSettings,
   LogSource,
+  RuleCount,
   UpnpStatus,
   DdnsEntry,
   DdnsEntryWrite,
@@ -792,6 +793,10 @@ export class ApiClient {
     return this.request<SavedObject<LogSettings>>('/api/v1/config/logs', {
       method: 'PUT', headers: { 'If-Match': `"logs.${version}"` }, body: JSON.stringify(value),
     }, true);
+  }
+
+  ruleCounters() {
+    return this.request<{ rules: Record<string, RuleCount> }>('/api/v1/status/rule-counters');
   }
 
   upnpStatus() {

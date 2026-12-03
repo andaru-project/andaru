@@ -97,7 +97,7 @@ IPv6AcceptRA=no
 table inet andaru {}
 delete table inet andaru
 table inet andaru {
-	comment "sha256:dbcee5e00d6c64351f11eae269c370dfaecdcb93a2fb90d6673d035e662d8e03"
+	comment "sha256:c500aa6612eabe701283ba77ef16710975fd29025f3610f1f1ca3871c71b6909"
 	set zon_00000001_0000_4000_8000_000000000001 { type ifname; elements = { "ens18" }; }
 	set zon_00000002_0000_4000_8000_000000000002 { type ifname; elements = { "ens19" }; }
 	set uplinks { type ifname; elements = { "ens18" }; }
@@ -112,15 +112,15 @@ table inet andaru {
 		ip6 saddr fe80::/10 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept
 		iifname "ens19" tcp dport 22 accept
 		iifname @acme_http01_active ct mark 0x41434d45 tcp dport 8480 accept
-		iifname @zon_00000002_0000_4000_8000_000000000002 icmp type { echo-request } accept comment "rul_00000001-0000-4000-8000-000000000001"
-		iifname @zon_00000002_0000_4000_8000_000000000002 udp dport { 53 } accept comment "rul_00000002-0000-4000-8000-000000000002"
-		iifname @zon_00000002_0000_4000_8000_000000000002 tcp dport { 53 } accept comment "rul_00000002-0000-4000-8000-000000000002"
+		iifname @zon_00000002_0000_4000_8000_000000000002 icmp type { echo-request } counter accept comment "rul_00000001-0000-4000-8000-000000000001"
+		iifname @zon_00000002_0000_4000_8000_000000000002 udp dport { 53 } counter accept comment "rul_00000002-0000-4000-8000-000000000002"
+		iifname @zon_00000002_0000_4000_8000_000000000002 tcp dport { 53 } counter accept comment "rul_00000002-0000-4000-8000-000000000002"
 	}
 	chain forward {
 		type filter hook forward priority filter; policy drop;
 		ct state established,related accept
 		ct state invalid drop
-		iifname @zon_00000002_0000_4000_8000_000000000002 accept comment "rul_00000003-0000-4000-8000-000000000003"
+		iifname @zon_00000002_0000_4000_8000_000000000002 counter accept comment "rul_00000003-0000-4000-8000-000000000003"
 	}
 	chain prerouting {
 		type nat hook prerouting priority dstnat;

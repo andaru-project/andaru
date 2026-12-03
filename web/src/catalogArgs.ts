@@ -3326,6 +3326,7 @@ export interface CatalogArgs {
   "rules.column.ports": Record<never, never>;
   "rules.column.position": Record<never, never>;
   "rules.column.to": Record<never, never>;
+  "rules.column.traffic": Record<never, never>;
   "rules.conflict": Record<never, never>;
   "rules.delete.after": Record<never, never>;
   "rules.delete.before": { position: string | number };
@@ -3388,6 +3389,7 @@ export interface CatalogArgs {
   "rules.row.logs": Record<never, never>;
   "rules.row.move": { title: string | number };
   "rules.row.title": { name: string | number; position: string | number };
+  "rules.row.traffic": { bytes: string | number; count: number };
   "rules.side.anyNetwork": Record<never, never>;
   "rules.title": Record<never, never>;
   "rules.what": Record<never, never>;

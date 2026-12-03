@@ -444,6 +444,12 @@ export interface UpnpMapping {
   bytes: number;
 }
 
+/** What a firewall rule has matched, kept across ruleset replacements and reboots. */
+export interface RuleCount {
+  packets: number;
+  bytes: number;
+}
+
 export interface UpnpStatus {
   serviceActive: boolean;
   mappings: UpnpMapping[];

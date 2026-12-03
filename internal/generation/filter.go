@@ -69,6 +69,7 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 	}
 	// The sets of aliases fed from a URL or from host names are filled in the same transaction, never empty between.
 	renamed = append(renamed, aliasFill(r.StateDir, renamed)...)
+	r.keepCounters(ctx)
 	if bytes.Equal(renamed, data) {
 		_, err = r.Run(ctx, "/usr/sbin/nft", "-f", path)
 	} else {
@@ -166,11 +167,16 @@ func (r Realizer) dropFilter(ctx context.Context) error {
 // tableLoaded reports whether table inet andaru exists. Without nft installed Andaru never loaded one.
 func (r Realizer) tableLoaded(ctx context.Context) (bool, error) {
 	_, err := r.Run(ctx, "/usr/sbin/nft", "-j", "list", "table", "inet", "andaru")
-	// nft reports an absent table as ENOENT on stderr, which the runner puts in its error; anything else may leave it loaded.
-	if err != nil && (errors.Is(err, fs.ErrNotExist) || strings.Contains(err.Error(), "Error: No such file or directory")) {
+	if noTable(err) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// noTable reports nft's answer for an absent table: ENOENT on stderr, which the runner puts in its error; anything
+// else may leave it loaded.
+func noTable(err error) bool {
+	return err != nil && (errors.Is(err, fs.ErrNotExist) || strings.Contains(err.Error(), "Error: No such file or directory"))
 }
 
 // deleteTable switches forwarding off and removes the loaded table.
@@ -181,6 +187,7 @@ func (r Realizer) deleteTable(ctx context.Context) error {
 			return err
 		}
 	}
+	r.keepCounters(ctx)
 	_, err := r.Run(ctx, "/usr/sbin/nft", "delete", "table", "inet", "andaru")
 	return err
 }
@@ -189,7 +196,9 @@ func (r Realizer) deleteTable(ctx context.Context) error {
 // has it loaded before its files; without one the files go first and the table last.
 func (r Realizer) toward(ctx context.Context, target *Generation, place func() error) error {
 	if target == nil {
-		// No generation: the host goes back to its bare filter, tightened first.
+		// No generation: the host goes back to its bare filter, tightened first. Its counters are kept here, never
+		// in bareFilter itself, which a factory reset also runs, on a state tree it is wiping.
+		r.keepCounters(ctx)
 		if err := r.bareFilter(ctx); err != nil {
 			return err
 		}

@@ -1,0 +1,10 @@
+[Unit]
+Description=Andaru firewall rule counters, saved regularly
+
+[Timer]
+# A power loss skips the save at shutdown: it loses at most what the rules counted since the last run.
+OnBootSec=15min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target

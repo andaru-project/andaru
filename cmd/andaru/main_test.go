@@ -226,7 +226,7 @@ func TestRealizeUsageErrors(t *testing.T) {
 		{"realize", "ipsec-status"}, {"realize", "ipsec-status", "rel.json"}, {"realize", "ipsec-ctl", "initiate"},
 		{"realize", "ipsec-ctl", "reload", "ips_00000001-0000-4000-8000-000000000001"}, {"realize", "ipsec-ctl", "initiate", "--all"},
 		{"realize", "ipsec-ctl", "terminate", "ips_1"},
-		{"realize", "upnp-status"}, {"realize", "upnp-status", "rel.json"}, {"realize", "upnp-ctl"}, {"realize", "upnp-ctl", "restart"},
+		{"realize", "upnp-status"}, {"realize", "upnp-status", "rel.json"}, {"realize", "rule-counters", "rel.json"}, {"realize", "rule-counters-save", "x"}, {"realize", "upnp-ctl"}, {"realize", "upnp-ctl", "restart"},
 		{"realize", "openvpn-status"}, {"realize", "openvpn-status", "rel.json"}, {"realize", "openvpn-ctl", "disconnect", "ovpn0"},
 		{"realize", "openvpn-ctl", "kill", "ovpn0", "7"}, {"realize", "openvpn-ctl", "disconnect", "tun0", "7"}, {"realize", "openvpn-ctl", "disconnect", "ovpn0", "07"},
 	} {
@@ -299,6 +299,11 @@ func (f *fakeVerbs) HandleAddonEvent(_ context.Context, ev generation.AddonEvent
 	return f.err
 }
 
+func (f *fakeVerbs) SaveCounters(context.Context) error {
+	f.calls = append(f.calls, "rule-counters-save")
+	return f.err
+}
+
 func (f *fakeVerbs) ACMEHTTP01(_ context.Context, ifaces []string) error {
 	f.calls = append(f.calls, strings.TrimSpace("acme-http01 "+strings.Join(ifaces, " ")))
 	return f.err
@@ -333,6 +338,7 @@ func TestRealizeExitCodes(t *testing.T) {
 		{[]string{"addon-ctl", "start", "tailscale"}, generation.ErrSafeModeActive, "addon-ctl start tailscale", 1},
 		{[]string{"acme-http01-open", "ens18", "br0.10"}, nil, "acme-http01 ens18 br0.10", 0},
 		{[]string{"acme-http01-close"}, nil, "acme-http01", 0},
+		{[]string{"rule-counters-save"}, nil, "rule-counters-save", 0},
 	} {
 		verbs := &fakeVerbs{err: row.err}
 		var diagnostics bytes.Buffer

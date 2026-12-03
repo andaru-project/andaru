@@ -415,7 +415,7 @@ func (a *wireguardAPI) runtime(ctx context.Context) (generation.WireGuardStatus,
 // sweepRealizeOutputs removes the files the engine hands andaru realize to write into, left by an engine killed while
 // one was in use.
 func sweepRealizeOutputs(stateDir string) {
-	for _, pattern := range []string{"wg-status-*.json", "openvpn-status-*.json", "ipsec-status-*.json", "upnp-status-*.json", "addon-catalog-fetch-*.json", "addon-log-*.json"} {
+	for _, pattern := range []string{"wg-status-*.json", "openvpn-status-*.json", "ipsec-status-*.json", "upnp-status-*.json", "rule-counters-*.json", "addon-catalog-fetch-*.json", "addon-log-*.json"} {
 		matches, _ := filepath.Glob(filepath.Join(stateDir, pattern))
 		for _, m := range matches {
 			_ = os.Remove(m)

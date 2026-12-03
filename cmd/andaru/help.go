@@ -71,7 +71,8 @@ const realizeUsage = `usage: andaru realize [OPTIONS] activate|confirm N
        andaru realize [OPTIONS] addon-log SLUG NAME LINES PATH DIGEST
        andaru realize [OPTIONS] addon-catalog-fetch FLOOR SERIAL PATH
        andaru realize [OPTIONS] wg-status|ipsec-status|openvpn-status PATH
-       andaru realize [OPTIONS] upnp-status PATH
+       andaru realize [OPTIONS] upnp-status|rule-counters PATH
+       andaru realize [OPTIONS] rule-counters-save
        andaru realize [OPTIONS] ipsec-ctl initiate|terminate CONNECTION
        andaru realize [OPTIONS] upnp-ctl clear
        andaru realize [OPTIONS] upnp-ready
@@ -119,6 +120,10 @@ Verbs:
                        into file F
   ipsec-ctl A C        Initiate or terminate (A) IPsec connection C (ips_...)
   upnp-status F        Write miniupnpd's state and its port mappings into file F
+  rule-counters F      Write each firewall rule's packet and byte totals into
+                       file F
+  rule-counters-save   Add the loaded rules' counters to the totals kept across
+                       reboots
   upnp-ctl clear       Restart miniupnpd, dropping every port mapping
   upnp-ready           Check that each UPnP listen interface has exactly the
                        IPv4 addresses listed for it in miniupnpd's file

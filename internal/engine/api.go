@@ -140,6 +140,7 @@ type handlerDeps struct {
 	wireguardAPI     http.Handler
 	ipsecAPI         http.Handler
 	upnpAPI          http.Handler
+	ruleCountersAPI  http.Handler
 	openvpnAPI       http.Handler
 	ddnsAPI          http.Handler
 	syncAPI          http.Handler
@@ -229,6 +230,10 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 		}
 		if (r.URL.Path == upnpStatusPath || r.URL.Path == upnpClearPath) && d.upnpAPI != nil {
 			d.upnpAPI.ServeHTTP(w, r)
+			return
+		}
+		if r.URL.Path == ruleCountersPath && d.ruleCountersAPI != nil {
+			d.ruleCountersAPI.ServeHTTP(w, r)
 			return
 		}
 		if (r.URL.Path == openvpnStatusPath || strings.HasPrefix(r.URL.Path, openvpnAPIPrefix)) && d.openvpnAPI != nil {

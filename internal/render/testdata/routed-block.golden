@@ -143,7 +143,7 @@ DNS=127.0.0.1 ::1
 table inet andaru {}
 delete table inet andaru
 table inet andaru {
-	comment "sha256:f93f27c5f88d3f35728bcce2d6fd1b05aa080e4b92c6cab71f5e714e2fec7c7f"
+	comment "sha256:0ada8df0da704edf6f921788c23ed94e81f853111be05c6806edb5a125f7f538"
 	set adr_00000007_0000_4000_8000_000000000007_4 { type ipv4_addr; flags interval; auto-merge; elements = { 198.51.100.7 }; }
 	set zon_00000001_0000_4000_8000_000000000001 { type ifname; elements = { "ens18" }; }
 	set zon_00000002_0000_4000_8000_000000000002 { type ifname; elements = { "ens19" }; }
@@ -164,16 +164,16 @@ table inet andaru {
 		iifname @zon_00000001_0000_4000_8000_000000000001 ct mark & 0x0000ffff == 0x00000002 meta nfproto ipv6 meta l4proto { tcp, udp } th dport 53 accept comment "pfw_00000002-0000-4000-8000-000000000002"
 		iifname @zon_00000001_0000_4000_8000_000000000001 ct mark & 0x0000ffff == 0x00000003 meta nfproto ipv6 tcp dport 22 accept comment "pfw_00000003-0000-4000-8000-000000000003"
 		iifname @zon_00000001_0000_4000_8000_000000000001 ct mark & 0x0000ffff == 0x00000005 meta nfproto ipv4 tcp dport 25 accept comment "pfw_00000005-0000-4000-8000-000000000005"
-		iifname @zon_00000002_0000_4000_8000_000000000002 icmp type { echo-request } accept comment "rul_00000001-0000-4000-8000-000000000001"
-		iifname @zon_00000002_0000_4000_8000_000000000002 udp dport { 53 } accept comment "rul_00000002-0000-4000-8000-000000000002"
-		iifname @zon_00000002_0000_4000_8000_000000000002 tcp dport { 53 } accept comment "rul_00000002-0000-4000-8000-000000000002"
+		iifname @zon_00000002_0000_4000_8000_000000000002 icmp type { echo-request } counter accept comment "rul_00000001-0000-4000-8000-000000000001"
+		iifname @zon_00000002_0000_4000_8000_000000000002 udp dport { 53 } counter accept comment "rul_00000002-0000-4000-8000-000000000002"
+		iifname @zon_00000002_0000_4000_8000_000000000002 tcp dport { 53 } counter accept comment "rul_00000002-0000-4000-8000-000000000002"
 	}
 	chain forward {
 		type filter hook forward priority filter; policy drop;
 		ct state established,related accept
 		ct state invalid drop
 		iifname @zon_00000001_0000_4000_8000_000000000001 ct mark & 0x0000ffff == 0x00000004 ip daddr 192.0.2.10 tcp dport 80 accept comment "pfw_00000004-0000-4000-8000-000000000004"
-		iifname @zon_00000002_0000_4000_8000_000000000002 accept comment "rul_00000003-0000-4000-8000-000000000003"
+		iifname @zon_00000002_0000_4000_8000_000000000002 counter accept comment "rul_00000003-0000-4000-8000-000000000003"
 	}
 	chain prerouting {
 		type nat hook prerouting priority dstnat;

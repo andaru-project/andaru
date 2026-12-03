@@ -724,7 +724,8 @@ func (f *filter) rule(r rule) []string {
 				if !ok {
 					continue
 				}
-				parts := slices.DeleteFunc([]string{a.expr, b.expr, expr}, func(p string) bool { return p == "" })
+				// The counter's totals are kept by the rule's ID, its comment, across replacements of the table.
+				parts := append(slices.DeleteFunc([]string{a.expr, b.expr, expr}, func(p string) bool { return p == "" }), "counter")
 				if r.Log {
 					parts = append(parts, fmt.Sprintf("log prefix %q", "andaru "+r.ID+" "))
 				}

@@ -147,6 +147,7 @@ func buildEngineRoutes() []routeCapability {
 	add(authz.ConfigurationWrite, "/api/v1/config/logs", http.MethodPut, http.MethodDelete)
 	add(authz.LogsRead, "/api/v1/logs", read...)
 	add(authz.StatusRead, "/api/v1/status/upnp", read...)
+	add(authz.StatusRead, "/api/v1/status/rule-counters", read...)
 	add(authz.ConfigurationApply, "/api/v1/upnp/mappings/clear", http.MethodPost)
 	add(authz.ConfigurationRead, "/api/v1/config/vpn/openvpn", read...)
 	add(authz.ConfigurationWrite, "/api/v1/config/vpn/openvpn", http.MethodPost)
