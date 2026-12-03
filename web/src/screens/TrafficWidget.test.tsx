@@ -115,8 +115,10 @@ it('reads out the point under the pointer, a finger or the arrow keys: its time 
 
 it('names an interface as the user named its link, and by its device name when there is none', async () => {
   const onSelect = vi.fn();
-  render(<TrafficView traffic={many} zones={zones} names={new Map([['ens18', 'uplink']])} selected={['ens18', 'ens19']} live onSelect={onSelect} />);
+  render(<TrafficView traffic={many} zones={zones} names={new Map([['ens18', 'uplink'], ['ens19', 'ens19']])} selected={['ens18', 'ens19']} live onSelect={onSelect} />);
   expect(graphs()).toEqual(['Traffic on uplink', 'Traffic on ens19']);
+  // A link named as its device shows that name once.
+  expect(within(graph('ens19')).getAllByText('ens19')).toHaveLength(1);
   // The device name stays beside the user's, so a renamed link can still be told by the box's name for it.
   expect(within(graph('uplink')).getByText('ens18')).toBeInTheDocument();
   const button = screen.getByRole('button', { name: 'Interfaces shown: uplink, ens19' });
