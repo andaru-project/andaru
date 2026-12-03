@@ -324,7 +324,7 @@ func (s *Service) fetchLocal(ctx context.Context, clone, commit string) error {
 }
 
 // handleSyncProbe answers a probe: the remote's ed25519 host key, and, once one is pinned, whether the repository
-// is empty. The pin, not the key just learned, guards the listing.
+// has no main branch. The pin, not the key just learned, guards the listing.
 func (s *Service) handleSyncProbe(ctx context.Context, c *bus.Client, m bus.Message) {
 	var job gitsync.Probe
 	e := bus.Event{Data: &job}
@@ -345,7 +345,7 @@ func (s *Service) handleSyncProbe(ctx context.Context, c *bus.Client, m bus.Mess
 	r.HostKey, err = s.hostKey(ctx, host, port)
 	if err == nil && job.HostKey != "" {
 		var out string
-		out, err = s.remoteGit(ctx, job.Remote, "ls-remote", job.Repository)
+		out, err = s.remoteGit(ctx, job.Remote, probeArgs(job.Repository)...)
 		if err == nil {
 			empty := strings.TrimSpace(out) == ""
 			r.Empty = &empty
@@ -361,6 +361,12 @@ func (s *Service) handleSyncProbe(ctx context.Context, c *bus.Client, m bus.Mess
 	if err := s.publishSync(ctx, c, gitsync.ProbeResultTopic, gitsync.ProbeResultType, r); err != nil {
 		s.Log.Warn("settings repository probe result not published", "error", err)
 	}
+}
+
+// probeArgs lists the remote's sync branch only: a remote without it is empty, to pushes and a restore's fetch
+// alike, and its other refs, however many, are not read.
+func probeArgs(repository string) []string {
+	return []string{"ls-remote", "--heads", "--", repository, syncBranch}
 }
 
 // handleSyncFetch answers a fetch for a restore: it clones the remote's main branch, verifies its head for the

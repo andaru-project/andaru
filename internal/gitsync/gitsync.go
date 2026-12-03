@@ -86,8 +86,8 @@ type Probe struct {
 	ID string `json:"id"`
 }
 
-// ProbeResult is a probe's answer: the host key the remote offered, and Empty once a pinned key let outbound list
-// the repository; Error when it could not.
+// ProbeResult is a probe's answer: the host key the remote offered, and Empty (no main branch) once a pinned key
+// let outbound list the repository; Error when it could not.
 type ProbeResult struct {
 	ID      string     `json:"id"`
 	HostKey string     `json:"hostKey,omitempty"`
