@@ -99,7 +99,7 @@ func (f *syncFixture) enable(t *testing.T) {
 	if _, err := f.sync.exportIdentity(t.Context(), "correct horse battery staple"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.sync.setEnabled(true); err != nil {
+	if err := f.sync.setEnabled(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -510,7 +510,7 @@ func TestSyncRetriesAFailedCommit(t *testing.T) {
 	if wait := f.sync.cycle(t.Context()); wait != syncPushEvery || f.sync.commitErr == nil || f.sync.commitErr.Key != syncIdentityMissing {
 		t.Fatalf("wait %v, commit error %#v", wait, f.sync.commitErr)
 	}
-	if err := f.sync.setEnabled(false); err != nil || f.sync.commitErr != nil {
+	if err := f.sync.setEnabled(t.Context(), false); err != nil || f.sync.commitErr != nil {
 		t.Fatalf("disabling kept the commit error %v: %v", f.sync.commitErr, err)
 	}
 }
@@ -534,7 +534,7 @@ func TestSyncRefusesChangesTheRepositoryHolds(t *testing.T) {
 	f := newSyncFixture(t)
 	f.enable(t)
 	f.sync.cycle(t.Context())
-	if err := f.sync.setEnabled(false); err != nil {
+	if err := f.sync.setEnabled(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.sync.generateIdentity(t.Context()); err != errSyncIdentityInUse {
@@ -569,7 +569,7 @@ func TestSyncSettingsForgetThePush(t *testing.T) {
 		}
 	}
 	f.result(t, head, gitsync.StateUnreachable)
-	if err := f.sync.setEnabled(false); err != nil {
+	if err := f.sync.setEnabled(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
 	forgotten("disable")
@@ -580,11 +580,11 @@ func TestSyncSettingsForgetThePush(t *testing.T) {
 	if st, _ := f.sync.load(); st.HostKey != syncTestHostKey || st.LastPush == nil {
 		t.Fatalf("the same settings dropped the pin or the push: %+v", st)
 	}
-	if err := f.sync.setEnabled(true); err != nil {
+	if err := f.sync.setEnabled(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
 	forgotten("enable")
-	if err := f.sync.setEnabled(false); err != nil {
+	if err := f.sync.setEnabled(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
 	f.pushed(t, gitsync.StateRejected)
@@ -723,7 +723,7 @@ func TestSyncDropsStaleResults(t *testing.T) {
 	f.enable(t)
 	f.sync.cycle(t.Context())
 	head, old := f.head(t), f.sync.askID
-	if err := f.sync.setEnabled(false); err != nil {
+	if err := f.sync.setEnabled(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
 	notices := len(f.notices(t))
@@ -734,7 +734,7 @@ func TestSyncDropsStaleResults(t *testing.T) {
 	if err := f.sync.configure(t.Context(), "git@example.com:other.git", syncTestHostKey, "a"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.sync.setEnabled(true); err != nil {
+	if err := f.sync.setEnabled(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
 	f.sync.cycle(t.Context())
@@ -808,7 +808,7 @@ func TestSyncDamagedRepositoryFailsClosed(t *testing.T) {
 			f := newSyncFixture(t)
 			f.enable(t)
 			f.sync.cycle(t.Context())
-			if err := f.sync.setEnabled(false); err != nil {
+			if err := f.sync.setEnabled(t.Context(), false); err != nil {
 				t.Fatal(err)
 			}
 			if err := os.WriteFile(filepath.Join(f.sync.repo, ".git", damage.file), []byte(damage.data), 0o640); err != nil {

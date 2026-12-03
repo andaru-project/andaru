@@ -31,6 +31,7 @@ const (
 	syncNodeInUse           msg.Key = "api.sync.nodeInUse"
 	syncPassphraseInvalid   msg.Key = "api.sync.passphraseInvalid"
 	syncRepositoryInvalid   msg.Key = "api.sync.repositoryInvalid"
+	syncRestoreInterrupted  msg.Key = "api.sync.restoreInterrupted"
 	syncSettingsRequired    msg.Key = "api.sync.settingsRequired"
 	syncUnavailable         msg.Key = "api.sync.unavailable"
 )
@@ -154,7 +155,7 @@ func (a *syncAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, r, http.StatusAccepted, map[string]string{"id": id})
 	case "disable":
-		if requireNoBody(w, r) && a.audited(w, r, actor, audit.ActionSyncDisabled, "", func() error { return a.sync.setEnabled(false) }) {
+		if requireNoBody(w, r) && a.audited(w, r, actor, audit.ActionSyncDisabled, "", func() error { return a.sync.setEnabled(r.Context(), false) }) {
 			a.writeStatus(w, r)
 		}
 	case "restore/fetch", "restore/preview", "restore":
@@ -252,7 +253,7 @@ func (a *syncAPI) secret(w http.ResponseWriter, r *http.Request, actor requestAc
 		}
 	default:
 		auditAction = audit.ActionSyncEnabled
-		run = func() error { return a.sync.setEnabled(true) }
+		run = func() error { return a.sync.setEnabled(r.Context(), true) }
 		respond = func() { a.writeStatus(w, r) }
 	}
 	if a.audited(w, r, actor, auditAction, target, func() error {
@@ -292,6 +293,7 @@ var syncRefusals = map[error]*msg.Error{
 	errSyncIdentityNotExported: msg.New(syncIdentityNotExported),
 	errSyncIdentityInUse:       msg.New(syncIdentityInUse),
 	errSyncNodeInUse:           msg.New(syncNodeInUse),
+	errSyncRestoreInterrupted:  msg.New(syncRestoreInterrupted),
 	errSyncRestoreCommits:      msg.New(syncRestoreCommits),
 	errSyncFetchRequired:       msg.New(syncFetchRequired),
 }

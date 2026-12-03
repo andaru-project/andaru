@@ -277,7 +277,7 @@ func TestSyncRestoreRoundTrip(t *testing.T) {
 	if w := b.call(api, http.MethodPost, "/api/v1/sync/restore/fetch", `{"allowedSigners":["`+src.signer()+`"]}`, restoreCaps...); w.Code != http.StatusConflict {
 		t.Fatalf("fetch while enabled: %d %s", w.Code, w.Body)
 	}
-	if err := b.sync.setEnabled(false); err != nil {
+	if err := b.sync.setEnabled(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
 	if w := b.call(api, http.MethodPost, "/api/v1/sync/restore/fetch", `{"allowedSigners":["`+src.signer()+`"]}`, restoreCaps...); w.Code != http.StatusConflict ||
@@ -445,11 +445,7 @@ func TestSyncRestoreAfterAnInterruption(t *testing.T) {
 	src := newRestoreSource(t)
 	b, api, _ := newRestoreTarget(t)
 	first := b.fetchAndPreview(t, api, src)
-	// What finishRestore leaves when it fails after moving the branch, and a restart, which forgets the fetch.
-	gitIn(t, b.sync.repo, "update-ref", syncRestoreRef, first.Head)
-	gitIn(t, b.sync.repo, "update-ref", "refs/heads/main", first.Head)
-	gitIn(t, b.sync.repo, "read-tree", first.Head)
-	b.sync.fetch = nil
+	b.interruptRestore(t, first.Head)
 	var status syncStatus
 	if w := b.call(api, http.MethodGet, "/api/v1/sync", "", restoreCaps...); json.Unmarshal(w.Body.Bytes(), &status) != nil || status.Head != "" {
 		t.Fatalf("status of an interrupted restore = %s, want no head", w.Body)
@@ -470,6 +466,70 @@ func TestSyncRestoreAfterAnInterruption(t *testing.T) {
 	}
 	if out := b.git(t, "for-each-ref", "refs/andaru/"); out != "" {
 		t.Errorf("the restore's refs are left: %s", out)
+	}
+}
+
+// interruptRestore leaves what finishRestore leaves when it fails after moving the branch to head, and a restart,
+// which forgets the fetch.
+func (f *syncFixture) interruptRestore(t *testing.T, head string) {
+	t.Helper()
+	gitIn(t, f.sync.repo, "update-ref", syncRestoreRef, head)
+	gitIn(t, f.sync.repo, "update-ref", "refs/heads/main", head)
+	gitIn(t, f.sync.repo, "read-tree", head)
+	f.sync.fetch = nil
+}
+
+// Sync is not enabled on an interrupted restore's branch: it would continue another node's history, and push it
+// to whatever repository is set next. The identity can still be replaced.
+func TestSyncRestoreInterruptedRefusesEnable(t *testing.T) {
+	src := newRestoreSource(t)
+	b, api, _ := newRestoreTarget(t)
+	b.interruptRestore(t, b.fetchAndPreview(t, api, src).Head)
+	if _, err := b.sync.generateIdentity(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.sync.exportIdentity(t.Context(), syncTestPassphrase); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.sync.setEnabled(t.Context(), true); err != errSyncRestoreInterrupted {
+		t.Fatalf("enable = %v, want %v", err, errSyncRestoreInterrupted)
+	}
+	if st, _ := b.sync.load(); st.Enabled {
+		t.Fatal("sync was enabled")
+	}
+}
+
+// Another node name abandons an interrupted restore: the node is fresh again, and its first commit is its own root,
+// holding its own folder only.
+func TestSyncRestoreInterruptedIsAbandoned(t *testing.T) {
+	src := newRestoreSource(t)
+	b, api, _ := newRestoreTarget(t)
+	b.interruptRestore(t, b.fetchAndPreview(t, api, src).Head)
+	gitIn(t, b.sync.repo, "update-ref", gitsync.BundleRef, "HEAD")
+	if err := b.sync.configure(t.Context(), "git@example.com:settings.git", syncTestHostKey, "b"); err != nil {
+		t.Fatalf("configure another node: %v", err)
+	}
+	if b.head(t) != "" || b.sync.fetch != nil {
+		t.Fatalf("the restore was not abandoned: head %q, fetch %+v", b.head(t), b.sync.fetch)
+	}
+	if out := b.git(t, "for-each-ref", "refs/andaru/"); out != "" {
+		t.Errorf("the restore's refs are left: %s", out)
+	}
+	if _, err := b.sync.generateIdentity(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.sync.exportIdentity(t.Context(), syncTestPassphrase); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.sync.setEnabled(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	b.sync.cycle(t.Context())
+	if parents := strings.Fields(b.git(t, "rev-list", "--parents", "-n", "1", "HEAD")); len(parents) != 1 {
+		t.Fatalf("first commit's parents = %v, want none", parents[1:])
+	}
+	if folders := strings.Fields(b.git(t, "ls-tree", "-d", "--name-only", "HEAD", "nodes/")); len(folders) != 1 || folders[0] != "nodes/b" {
+		t.Fatalf("node folders = %v, want nodes/b only", folders)
 	}
 }
 
