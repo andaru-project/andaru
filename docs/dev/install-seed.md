@@ -2,7 +2,9 @@
 
 The ISO's installer asks for the first settings and writes them to the installed disk as a seed:
 `/var/andaru-install/install-seed.json`, mode 0600, in the root filesystem's `/var`. On the first Andaru boot,
-`andaru realize boot` moves it to `/var/lib/andaru/install-seed.json`; slice 3 applies it as the first configuration.
+`andaru realize boot` moves it to `/var/lib/andaru/install-seed.json`, and the engine applies it once as the first
+configuration ([first boot plan](../superpowers/plans/2026-12-03-first-boot-seed-and-web.md)): it renames the seed to
+`install-seed.applied.json` before it saves anything, and deletes that record when the apply is confirmed.
 No answer is written to `/boot` or passes through Ignition.
 
 The installer checks each answer on its own, as Andaru's validator (`internal/config/validate.go`) would, so a seed it

@@ -27,8 +27,10 @@ import (
 	"github.com/andaru-project/andaru/internal/gitsync"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/identity"
+	"github.com/andaru-project/andaru/internal/kept"
 	"github.com/andaru-project/andaru/internal/metrics"
 	"github.com/andaru-project/andaru/internal/notify"
+	"github.com/andaru-project/andaru/internal/reset"
 	"github.com/andaru-project/andaru/internal/secret"
 	"github.com/andaru-project/andaru/internal/securefs"
 )
@@ -232,7 +234,12 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	coordinator := newSecurityCoordinator(identities, audits, stateDir)
 	readFacts := func() (host.RealizerFacts, error) { return host.ReadRealizerFactsFor(stateDir) }
 	read := hostReader{Links: host.ReadLinks, Facts: readFacts, Managed: host.ReadManaged, BootUnit: host.ReadBootUnit, StateDir: stateDir}
-	applies := newAppliesHandler(store.ApplyInput, store.RealizationInput, store.Roles, read, runner, stateDir, identities, coordinator, publishApply(events, "engine"))
+	seed := &installSeed{stateDir: stateDir, keptRoot: kept.Root, resetDir: reset.Dir, audits: audits}
+	published := publishApply(events, "engine")
+	applies := newAppliesHandler(store.ApplyInput, store.RealizationInput, store.Roles, read, runner, stateDir, identities, coordinator, func(id int) {
+		published(id)
+		seed.finish(lifetime)
+	})
 	applies.addonBus = addonBus
 	collector.applies = &applies.mu
 	identityAPI := newIdentityAPI(identities, store, coordinator)
@@ -419,6 +426,11 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 			}},
 		stateDir: stateDir,
 	})
+	// The installer's seed: finished if its apply was confirmed while the engine was down, else applied on a fresh box.
+	seed.root = rootAPI
+	seed.finish(lifetime)
+	go seed.apply(lifetime)
+	go seed.showOnConsole(lifetime, identities.Revision, setupCodes.Current)
 	// The metrics listener's lookups: an engine without the listener's user (run outside its image) serves none.
 	metricsDone := make(chan struct{})
 	metricsContext, stopMetrics := context.WithCancel(lifetime)
