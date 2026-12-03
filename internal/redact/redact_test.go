@@ -166,3 +166,14 @@ func TestHandler(t *testing.T) {
 		t.Errorf("logged\n%s\nwant\n%s", out.String(), want)
 	}
 }
+
+type headers map[string]string
+
+func (headers) String() string { return "headers" }
+
+// A map that prints itself is left to print itself.
+func TestMaskedLeavesAMapThatPrintsItself(t *testing.T) {
+	if got, changed := masked(headers{"Authorization": "x", "X-Signature": "abc"}); changed || got.(headers)["X-Signature"] != "abc" {
+		t.Fatalf("masked %v", got)
+	}
+}

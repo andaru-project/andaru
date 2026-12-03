@@ -692,8 +692,8 @@ func TestCtlDDNS(t *testing.T) {
 	}
 }
 
-// The engine's logs hold no secret it knows, nor what an attribute's name says is one.
-func TestEngineLoggerScrubs(t *testing.T) {
+// The engine's and andaru-outbound's logs hold no secret it knows, nor what an attribute's name says is one.
+func TestScrubbedLoggerScrubs(t *testing.T) {
 	defer redact.Learn(nil)
 	redact.Learn([]secret.SecretValue{"hunter2!x"})
 	var out bytes.Buffer

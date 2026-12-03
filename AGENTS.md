@@ -45,7 +45,7 @@ Every text a person reads is translatable ([design](docs/superpowers/specs/2026-
   event (`Bus.Publish`), every API error body (`writeJSON`) and its logs (`redact.Handler`, the default logger), which
   also hide an attribute, or a key of a map an attribute holds, whose name says it holds a secret (`redact.Secret`:
   `password`, `token`, `key` and the like, as a whole part of the name). andaru-outbound's logs are scrubbed the same
-  way, of the values in its secrets file, which it learns each time it reads it. Name a log attribute for what it is,
+  way, of every value its secrets file has held since it started. Name a log attribute for what it is,
   never `key` for a non-secret. Events and error bodies are data, scrubbed in their strings only and of
   `redact.DataForms`: not the host of a URL that says more than its host, no base64 group under 6 bytes, and not a
   value's start before a cut, which a publisher reading its event back could learn a secret from a character at a

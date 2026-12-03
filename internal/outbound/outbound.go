@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -641,18 +642,31 @@ func (s *Service) secrets(id, destination string, names map[string]string) (map[
 	return values, nil
 }
 
-// learn makes the file's values, every job's, the secrets andaru-outbound's logs are scrubbed of (scrub.Learn): it
-// holds no others, and any of them may come back in a library's or a remote service's error.
+// learnt are the secrets file's values andaru-outbound has read since it started, which its logs are scrubbed of
+// (scrub.Learn): a job may still hold a value the file has since replaced.
+var (
+	learning sync.Mutex
+	learnt   []secret.SecretValue
+)
+
+// learn adds the file's values, every job's, to those its logs are scrubbed of: any of them may come back in a
+// library's or a remote service's error. It holds no other store secret (the settings repository's deploy key is not
+// one).
 func learn(file delivery.Secrets) {
-	var values []secret.SecretValue
+	learning.Lock()
+	defer learning.Unlock()
+	added := false
 	for _, saved := range file {
 		store := secret.Map(saved.Values)
 		for name := range saved.Values {
-			v, _ := secret.Ref(name, true).Reveal(store)
-			values = append(values, v)
+			if v, _ := secret.Ref(name, true).Reveal(store); !slices.Contains(learnt, v) {
+				learnt, added = append(learnt, v), true
+			}
 		}
 	}
-	scrub.Learn(values)
+	if added {
+		scrub.Learn(learnt)
+	}
 }
 
 // resolve reads the values of the secrets job names, by their places, from the secrets file at each attempt: the
