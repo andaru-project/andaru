@@ -423,7 +423,9 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 			if err = c.abandonRestore(ctx); err != nil {
 				return err
 			}
-			st.AllowedSigners = nil
+		}
+		if interrupted || head == "" {
+			st.AllowedSigners = nil // a restore's, for the repository and node it verified
 		}
 	}
 	st.RepositoryURL, st.HostKey, st.NodeName = repository, hostKey, node
@@ -558,19 +560,30 @@ func (c *syncCoordinator) head(ctx context.Context) (string, error) {
 	if refErr != nil || !strings.HasPrefix(ref, "refs/heads/") {
 		return "", err
 	}
-	if _, statErr := os.Lstat(filepath.Join(git, filepath.FromSlash(ref))); !errors.Is(statErr, os.ErrNotExist) {
+	if present, presentErr := c.hasRef(ref); presentErr != nil || present {
 		return "", err
 	}
-	packed, readErr := os.ReadFile(filepath.Join(git, "packed-refs"))
-	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
-		return "", err
+	return "", nil
+}
+
+// hasRef says whether ref exists, as a loose ref or a packed one, whether or not it resolves.
+func (c *syncCoordinator) hasRef(ref string) (bool, error) {
+	git := filepath.Join(c.repo, ".git")
+	if _, err := os.Lstat(filepath.Join(git, filepath.FromSlash(ref))); !errors.Is(err, os.ErrNotExist) {
+		return err == nil, err
+	}
+	packed, err := os.ReadFile(filepath.Join(git, "packed-refs"))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
 	}
 	for line := range strings.Lines(string(packed)) {
 		if fields := strings.Fields(line); len(fields) == 2 && fields[1] == ref {
-			return "", err
+			return true, nil
 		}
 	}
-	return "", nil
+	return false, nil
 }
 
 // headVersion is the saved version head's trailer names; false before the first commit.

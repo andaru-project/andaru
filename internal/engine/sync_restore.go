@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -109,7 +110,11 @@ func (c *syncCoordinator) restoreHead(ctx context.Context) (string, bool, error)
 	}
 	restore, err := c.git(ctx, "", "rev-parse", "-q", "--verify", syncRestoreRef+"^{commit}")
 	if exit := (*exec.ExitError)(nil); errors.As(err, &exit) && exit.ExitCode() == 1 {
-		return head, false, nil // no restore ref
+		// git exits 1 for a missing ref and for a damaged one alike: only a missing one is no restore.
+		if present, presentErr := c.hasRef(syncRestoreRef); presentErr != nil || present {
+			return head, false, cmp.Or(presentErr, fmt.Errorf("%s does not name a commit", syncRestoreRef))
+		}
+		return head, false, nil
 	}
 	return head, err == nil && strings.TrimSpace(restore) == head, err
 }
@@ -128,13 +133,15 @@ func (c *syncCoordinator) abandonRestore(ctx context.Context) error {
 	return err
 }
 
-// dropRestore drops what a finished restore leaves: the fetch, the restore's refs and the inbox's bundle.
+// dropRestore drops what a finished or abandoned restore leaves: the fetch, the restore's refs and the inbox's
+// bundle. The identity stays: the administrator supplied its file, so it counts as exported.
 func (c *syncCoordinator) dropRestore(ctx context.Context) {
 	c.fetch = nil
-	for _, ref := range []string{syncRestoreRef, gitsync.BundleRef} {
-		if _, err := os.Stat(filepath.Join(c.repo, ".git")); err != nil {
-			break // no local repository yet, so no ref
-		}
+	refs := []string{syncRestoreRef, gitsync.BundleRef}
+	if _, err := os.Stat(filepath.Join(c.repo, ".git")); errors.Is(err, os.ErrNotExist) {
+		refs = nil // no local repository yet, so no ref
+	}
+	for _, ref := range refs {
 		if _, err := c.git(ctx, "", "update-ref", "-d", ref); err != nil {
 			c.log.Warn("drop the restored head's ref", "ref", ref, "error", err)
 		}

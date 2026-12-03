@@ -555,6 +555,19 @@ func TestSyncRestoreAbandonFailsWhole(t *testing.T) {
 	}
 }
 
+// A restore ref git cannot resolve is an error, not a finished restore, so setEnabled's guard refuses.
+func TestSyncRestoreDamagedRefRefusesEnable(t *testing.T) {
+	src := newRestoreSource(t)
+	b, api, _ := newRestoreTarget(t)
+	b.interruptRestore(t, b.fetchAndPreview(t, api, src).Head)
+	if err := os.WriteFile(filepath.Join(b.sync.repo, ".git", filepath.FromSlash(syncRestoreRef)), []byte("garbage\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := b.sync.restoreHead(t.Context()); err == nil {
+		t.Fatal("a damaged restore ref passed for no restore")
+	}
+}
+
 // Enabling after a restore whose commit exists but whose last save failed drops what the restore left: its refs,
 // the inbox's bundle and the fetch.
 func TestSyncRestoreEnableDropsItsLeftovers(t *testing.T) {
