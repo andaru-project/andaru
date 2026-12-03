@@ -78,10 +78,13 @@ func TestRecoveryEndsWithTheFilter(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o710); err != nil {
 		t.Fatal(err)
 	}
-	for name, unload := range map[string]func() error{
-		"deny-all": func() error { return b.r.DenyAll(t.Context()) },
-		"dropped":  func() error { return b.r.dropFilter(t.Context()) },
-	} {
+	drop := func() error { return b.r.dropFilter(t.Context()) }
+	// In order: dropped with no table loaded, then deny-all, which loads one, then dropped with it.
+	for _, c := range []struct {
+		name   string
+		unload func() error
+	}{{"dropped, none loaded", drop}, {"deny-all", func() error { return b.r.DenyAll(t.Context()) }}, {"dropped", drop}} {
+		name, unload := c.name, c.unload
 		if err := os.WriteFile(path, []byte(recoveryHeader), 0o644); err != nil {
 			t.Fatal(err)
 		}
