@@ -22,6 +22,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/delivery"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Tests reach their own SMTP server through these: smtpDial connects, and smtpRoots, nil for the system's, verifies
@@ -36,7 +37,7 @@ var (
 // a network failure are retried; a 5xx answer, a failed verification and a server without STARTTLS are not. A
 // recipient refused for good keeps no other from the message: then the message is sent, and a partialError says who
 // was refused.
-func sendEmail(ctx context.Context, job delivery.Job) (result error) {
+func sendEmail(ctx context.Context, job delivery.Job, creds map[string]secret.SecretValue) (result error) {
 	t := job.Email
 	if t == nil || t.Host == "" || len(t.To) == 0 || (t.Security != "tls" && t.Security != "starttls") {
 		return permanent(errors.New("an e-mail job without its server, security or recipients"))
@@ -88,6 +89,7 @@ func sendEmail(ctx context.Context, job delivery.Job) (result error) {
 		}
 	}
 	if t.Username != "" {
+		password := string(creds["/email/password"])
 		ok, mechanisms := c.Extension("AUTH")
 		// Older servers say AUTH=LOGIN PLAIN, or AUTH=PLAIN LOGIN. shortcut: net/smtp matches the keyword's case as the
 		// server wrote it, so a lower-case auth= line is missed; scan the raw reply if one turns up.
@@ -102,9 +104,9 @@ func sendEmail(ctx context.Context, job delivery.Job) (result error) {
 			return permanent(errors.New("the SMTP server does not offer AUTH"))
 		case slices.Contains(strings.Fields(strings.ToUpper(mechanisms)), "PLAIN"):
 			// The connection is TLS, which PlainAuth requires of a server other than localhost.
-			auth = smtp.PlainAuth("", t.Username, t.Password, t.Host)
+			auth = smtp.PlainAuth("", t.Username, password, t.Host)
 		case slices.Contains(strings.Fields(strings.ToUpper(mechanisms)), "LOGIN"):
-			auth = loginAuth{t.Username, t.Password, new(int)}
+			auth = loginAuth{t.Username, password, new(int)}
 		default:
 			return permanent(errors.New("the SMTP server offers neither AUTH PLAIN nor AUTH LOGIN"))
 		}

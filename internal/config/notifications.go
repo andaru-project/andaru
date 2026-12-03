@@ -98,11 +98,12 @@ func (s *Store) OutboundSecrets(ctx context.Context) (channels []NotificationCha
 
 // SecretValues are the values of every secret of the saved head, the core's and the add-ons': what no notification
 // may carry (notify.Scrub).
-func (s *Store) SecretValues(ctx context.Context) (values []string, err error) {
+func (s *Store) SecretValues(ctx context.Context) (values []secret.SecretValue, err error) {
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
 		for _, entries := range state.Secrets.Scopes {
-			for _, e := range entries {
-				values = append(values, e.Value)
+			for name := range entries {
+				v, _ := secret.Ref(name, true).Reveal(scopeStore(entries))
+				values = append(values, v)
 			}
 		}
 		return nil

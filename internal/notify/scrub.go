@@ -13,6 +13,7 @@ import (
 	"golang.org/x/net/idna"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // ellipsis marks where a sender cut a text short: Clip's, dynamic DNS's and add-on scripts' excerpts'.
@@ -25,7 +26,7 @@ const minSecret = 6
 
 // Secrets are the values of every secret in the secret store. An error is one to try again for: the notification
 // waits rather than pass on text that may hold one.
-type Secrets func() ([]string, error)
+type Secrets func() ([]secret.SecretValue, error)
 
 // Redacted is what Scrub puts where a secret was, whatever its length.
 const Redacted = "***"
@@ -38,7 +39,7 @@ const Redacted = "***"
 // secrets.
 // It reports false, and changes nothing, when r's key holds one: the key is the notification's identity, which a
 // scrub would change from one raise to the next, so such a raise is refused rather than recorded.
-func Scrub(r *Raise, values []string) bool {
+func Scrub(r *Raise, values []secret.SecretValue) bool {
 	forms := secretForms(values)
 	if len(forms) == 0 {
 		return true
@@ -59,9 +60,10 @@ func Scrub(r *Raise, values []string) bool {
 // and in punycode, when it has a dot or is an IPv6 address; its path; its password; itself with the password masked, as url and net/http mask it), and in
 // base64, whole and at each alignment within a longer encoding (a Basic credential, SMTP's PLAIN), less the edges
 // the bytes around it change; longest first, and once each.
-func secretForms(values []string) []string {
+func secretForms(values []secret.SecretValue) []string {
 	var forms []string
-	for _, value := range values {
+	for _, sv := range values {
+		value := string(sv)
 		addAt := func(f string, floor int) {
 			if len(f) >= floor {
 				forms = append(forms, f)

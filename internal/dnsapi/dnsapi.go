@@ -17,6 +17,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Endpoints are the providers' API base URLs.
@@ -163,12 +165,12 @@ func Zones(fqdn string) []string {
 func Relative(fqdn, zone string) string { return strings.TrimSuffix(fqdn, "."+zone) }
 
 // Bearer is the Authorization header of a provider that takes an API token.
-func Bearer(token string) map[string]string {
-	return map[string]string{"Authorization": "Bearer " + token}
+func Bearer(token secret.SecretValue) map[string]string {
+	return map[string]string{"Authorization": string("Bearer " + token)}
 }
 
 // CloudflareZone returns the ID of the Cloudflare zone that holds fqdn, looking from among names.
-func CloudflareZone(ctx context.Context, client *http.Client, base, token string, names []string) (string, error) {
+func CloudflareZone(ctx context.Context, client *http.Client, base string, token secret.SecretValue, names []string) (string, error) {
 	for _, z := range names {
 		var out struct {
 			Success bool `json:"success"`
@@ -187,7 +189,7 @@ func CloudflareZone(ctx context.Context, client *http.Client, base, token string
 }
 
 // HetznerZone returns the ID and the name of the Hetzner zone that holds a name, looking from among names.
-func HetznerZone(ctx context.Context, client *http.Client, base, token string, names []string) (int64, string, error) {
+func HetznerZone(ctx context.Context, client *http.Client, base string, token secret.SecretValue, names []string) (int64, string, error) {
 	for _, z := range names {
 		var out struct {
 			Zones []struct {
@@ -209,7 +211,7 @@ func HetznerZone(ctx context.Context, client *http.Client, base, token string, n
 }
 
 // DigitalOceanDomain returns the DigitalOcean domain that holds a name, looking from among names.
-func DigitalOceanDomain(ctx context.Context, client *http.Client, base, token string, names []string) (string, error) {
+func DigitalOceanDomain(ctx context.Context, client *http.Client, base string, token secret.SecretValue, names []string) (string, error) {
 	for _, z := range names {
 		status, err := Call(ctx, client, http.MethodGet, base+"/domains/"+url.PathEscape(z), Bearer(token), nil, nil)
 		if status == http.StatusNotFound {
@@ -224,14 +226,14 @@ func DigitalOceanDomain(ctx context.Context, client *http.Client, base, token st
 }
 
 // PorkbunKeys is a Porkbun request's body: the keys, and extra.
-func PorkbunKeys(apiKey, secretKey string, extra map[string]any) map[string]any {
-	m := map[string]any{"apikey": apiKey, "secretapikey": secretKey}
+func PorkbunKeys(apiKey, secretKey secret.SecretValue, extra map[string]any) map[string]any {
+	m := map[string]any{"apikey": string(apiKey), "secretapikey": string(secretKey)}
 	maps.Copy(m, extra)
 	return m
 }
 
 // PorkbunDomain returns the Porkbun domain that holds a name, looking from among names.
-func PorkbunDomain(ctx context.Context, client *http.Client, base, apiKey, secretKey string, names []string) (string, error) {
+func PorkbunDomain(ctx context.Context, client *http.Client, base string, apiKey, secretKey secret.SecretValue, names []string) (string, error) {
 	for _, z := range names {
 		var out struct {
 			Status string `json:"status"`

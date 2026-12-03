@@ -470,21 +470,26 @@ func (s *Service) queueNotice(ctx context.Context, c *bus.Client) {
 }
 
 func (s *Service) send(ctx context.Context, job delivery.Job) error {
-	job, err := s.resolve(job)
+	creds, err := s.resolve(job)
 	if err != nil {
 		return err
 	}
+	return s.deliver(ctx, job, creds)
+}
+
+// deliver sends job with its credentials, by their places in job.Secrets.
+func (s *Service) deliver(ctx context.Context, job delivery.Job, creds map[string]secret.SecretValue) error {
 	switch job.Kind {
 	case delivery.Webhook:
-		return sendWebhook(ctx, s.HTTP, job)
+		return sendWebhook(ctx, s.HTTP, job, creds)
 	case delivery.Ntfy:
-		return sendNtfy(ctx, s.HTTP, job)
+		return sendNtfy(ctx, s.HTTP, job, creds)
 	case delivery.Pushover:
-		return sendPushover(ctx, s.HTTP, job)
+		return sendPushover(ctx, s.HTTP, job, creds)
 	case delivery.Telegram:
-		return sendTelegram(ctx, s.HTTP, job)
+		return sendTelegram(ctx, s.HTTP, job, creds)
 	case delivery.Email:
-		return sendEmail(ctx, job)
+		return sendEmail(ctx, job, creds)
 	}
 	return permanent(fmt.Errorf("unknown channel kind %q", job.Kind))
 }
@@ -634,44 +639,14 @@ func (s *Service) secrets(id, destination string, names map[string]string) (map[
 	return values, nil
 }
 
-// resolve fills a copy of job's targets with the values of the secrets it names, read from the secrets file at each
-// attempt: the job, and the retry queue's copy of it, hold names only. A name the file lacks, or a destination
-// other than the file's for the job's channel, is retried, as the engine may not have written the file yet; a job
-// whose channel no longer names that secret, or sends elsewhere, fails each attempt and is given up an hour after its
-// first, as any failing job is.
-func (s *Service) resolve(job delivery.Job) (delivery.Job, error) {
+// resolve reads the values of the secrets job names, by their places, from the secrets file at each attempt: the
+// job, and the retry queue's copy of it, hold names only, and the values go to the sender beside it. A name the file
+// lacks, or a destination other than the file's for the job's channel, is retried, as the engine may not have written
+// the file yet; a job whose channel no longer names that secret, or sends elsewhere, fails each attempt and is given up
+// an hour after its first, as any failing job is.
+func (s *Service) resolve(job delivery.Job) (map[string]secret.SecretValue, error) {
 	if len(job.Secrets) == 0 {
-		return job, nil
+		return nil, nil
 	}
-	revealed, err := s.secrets(job.Channel, job.Destination(), job.Secrets)
-	if err != nil {
-		return job, err
-	}
-	values := map[string]string{} // the targets' credential fields are plain strings until their senders take the typed value
-	for place, v := range revealed {
-		values[place] = string(v)
-	}
-	switch {
-	case job.Webhook != nil:
-		t := delivery.WebhookTarget{URL: values["/webhook/url"]}
-		if a := values["/webhook/authorization"]; a != "" {
-			t.Headers = map[string]string{"Authorization": a}
-		}
-		job.Webhook = &t
-	case job.Ntfy != nil:
-		t := *job.Ntfy
-		t.Token = values["/ntfy/token"]
-		job.Ntfy = &t
-	case job.Pushover != nil:
-		job.Pushover = &delivery.PushoverTarget{Token: values["/pushover/token"], User: values["/pushover/user"]}
-	case job.Telegram != nil:
-		t := *job.Telegram
-		t.Token = values["/telegram/token"]
-		job.Telegram = &t
-	case job.Email != nil:
-		t := *job.Email
-		t.Password = values["/email/password"]
-		job.Email = &t
-	}
-	return job, nil
+	return s.secrets(job.Channel, job.Destination(), job.Secrets)
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/andaru-project/andaru/internal/delivery"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // plainMsg is text as a job from before messages had keys held it.
@@ -85,6 +86,9 @@ func service(t *testing.T, answers ...string) (string, chan request) {
 	return srv.URL, got
 }
 
+// creds are a job's credentials, by their places.
+type creds = map[string]secret.SecretValue
+
 func appJob(kind string) delivery.Job {
 	return delivery.Job{ID: "j", Channel: "ntf_x", Kind: kind, Origin: "https://fw.example",
 		Message: delivery.Message{Source: "apply", Key: "k", Severity: notify.Critical, Subject: plainMsg("Disk full"), Detail: plainMsg("<b>99%</b>"), Link: "/system", Raised: time.Unix(1, 0)}}
@@ -100,29 +104,32 @@ func TestAppSenders(t *testing.T) {
 	verdicts := []string{"", "retry", "retry", "permanent", "permanent", "permanent", "permanent", "permanent"}
 	for _, row := range []struct {
 		kind, accept, refuse string
-		target               func(base string, job *delivery.Job)
+		target               func(base string, job *delivery.Job) creds
 		check                func(r request) bool
 	}{
-		{delivery.Ntfy, "{}", "", func(base string, j *delivery.Job) {
-			j.Ntfy = &delivery.NtfyTarget{Server: base + "/sub/", Topic: "alerts", Token: secret}
+		{delivery.Ntfy, "{}", "", func(base string, j *delivery.Job) creds {
+			j.Ntfy = &delivery.NtfyTarget{Server: base + "/sub/", Topic: "alerts"}
+			return creds{"/ntfy/token": secret}
 		}, func(r request) bool {
 			var m map[string]any
 			return r.path == "/sub/" && r.header.Get("Authorization") == "Bearer "+secret && r.header.Get("Content-Type") == "application/json" &&
 				json.Unmarshal([]byte(r.body), &m) == nil && m["topic"] == "alerts" && m["title"] == "Disk full" && m["message"] == "<b>99%</b>" &&
 				m["priority"] == 5.0 && m["click"] == "https://fw.example/system" && len(m["tags"].([]any)) == 1
 		}},
-		{delivery.Pushover, `{"status":1,"request":"r"}`, `{"status":0}`, func(base string, j *delivery.Job) {
+		{delivery.Pushover, `{"status":1,"request":"r"}`, `{"status":0}`, func(base string, j *delivery.Job) creds {
 			pushoverAPI = base + "/1/messages.json"
-			j.Pushover = &delivery.PushoverTarget{Token: secret, User: "USER_KEY"}
+			j.Pushover = &delivery.PushoverTarget{}
+			return creds{"/pushover/token": secret, "/pushover/user": "USER_KEY"}
 		}, func(r request) bool {
 			f, err := url.ParseQuery(r.body)
 			return err == nil && r.path == "/1/messages.json" && r.header.Get("Content-Type") == "application/x-www-form-urlencoded" &&
 				f.Get("token") == secret && f.Get("user") == "USER_KEY" && f.Get("title") == "Disk full" && f.Get("message") == "<b>99%</b>" &&
 				f.Get("priority") == "1" && f.Get("url") == "https://fw.example/system" && len(f) == 6
 		}},
-		{delivery.Telegram, `{"ok":true,"result":{}}`, `{"ok":false}`, func(base string, j *delivery.Job) {
+		{delivery.Telegram, `{"ok":true,"result":{}}`, `{"ok":false}`, func(base string, j *delivery.Job) creds {
 			telegramAPI = base
-			j.Telegram = &delivery.TelegramTarget{Token: "1:" + secret, ChatID: "-100"}
+			j.Telegram = &delivery.TelegramTarget{ChatID: "-100"}
+			return creds{"/telegram/token": "1:" + secret}
 		}, func(r request) bool {
 			var m map[string]any
 			return r.path == "/bot1:"+secret+"/sendMessage" && r.header.Get("Content-Type") == "application/json" &&
@@ -138,10 +145,15 @@ func TestAppSenders(t *testing.T) {
 			base, got := service(t, list...)
 			for i := range list {
 				job := appJob(row.kind)
-				row.target(base, &job)
-				err := (&Service{HTTP: client}).send(context.Background(), job)
-				if r := <-got; r.method != http.MethodPost || !row.check(r) {
-					t.Fatalf("request %+v", r)
+				c := row.target(base, &job)
+				err := (&Service{HTTP: client}).deliver(context.Background(), job, c)
+				select {
+				case r := <-got:
+					if r.method != http.MethodPost || !row.check(r) {
+						t.Fatalf("request %+v", r)
+					}
+				default: // the sender gave up without a request, as one missing a credential does
+					t.Fatalf("no request: %v", err)
 				}
 				verdict := ""
 				if err != nil {
@@ -156,8 +168,8 @@ func TestAppSenders(t *testing.T) {
 			}
 			// A failed connection shows the host at most: never the token, nor the URL.
 			job := appJob(row.kind)
-			row.target("http://127.0.0.1:1", &job)
-			if err := (&Service{HTTP: client}).send(context.Background(), job); err == nil || isPermanent(err) || strings.Contains(err.Error(), secret) || strings.Contains(err.Error(), "http://") {
+			c := row.target("http://127.0.0.1:1", &job)
+			if err := (&Service{HTTP: client}).deliver(context.Background(), job, c); err == nil || isPermanent(err) || strings.Contains(err.Error(), secret) || strings.Contains(err.Error(), "http://") {
 				t.Errorf("failed connection: %v", err)
 			}
 			if err := (&Service{HTTP: client}).send(context.Background(), delivery.Job{Kind: row.kind}); err == nil || !isPermanent(err) {
@@ -178,13 +190,13 @@ func TestControlCharacterInCredentialIsPermanent(t *testing.T) {
 	m := delivery.Message{Subject: plainMsg("s")}
 	for _, send := range []func() error{
 		func() error {
-			return sendNtfy(context.Background(), srv.Client(), delivery.Job{Message: m, Ntfy: &delivery.NtfyTarget{Server: srv.URL, Topic: "t", Token: "tk_abc\n"}})
+			return sendNtfy(context.Background(), srv.Client(), delivery.Job{Message: m, Ntfy: &delivery.NtfyTarget{Server: srv.URL, Topic: "t"}}, creds{"/ntfy/token": "tk_abc\n"})
 		},
 		func() error {
-			return sendPushover(context.Background(), srv.Client(), delivery.Job{Message: m, Pushover: &delivery.PushoverTarget{Token: "tk_abc\n", User: "u"}})
+			return sendPushover(context.Background(), srv.Client(), delivery.Job{Message: m, Pushover: &delivery.PushoverTarget{}}, creds{"/pushover/token": "tk_abc\n", "/pushover/user": "u"})
 		},
 		func() error {
-			return sendTelegram(context.Background(), srv.Client(), delivery.Job{Message: m, Telegram: &delivery.TelegramTarget{Token: "1:tk_abc\n", ChatID: "-1"}})
+			return sendTelegram(context.Background(), srv.Client(), delivery.Job{Message: m, Telegram: &delivery.TelegramTarget{ChatID: "-1"}}, creds{"/telegram/token": "1:tk_abc\n"})
 		},
 	} {
 		if err := send(); !isPermanent(err) || strings.Contains(err.Error(), "tk_abc") {
@@ -214,7 +226,7 @@ func TestCutOffAnswerIsRetried(t *testing.T) {
 	defer srv.Close()
 	defer func(tg string) { telegramAPI = tg }(telegramAPI)
 	telegramAPI = srv.URL
-	err := sendTelegram(context.Background(), srv.Client(), delivery.Job{Message: delivery.Message{Subject: plainMsg("s")}, Telegram: &delivery.TelegramTarget{Token: "1:x", ChatID: "-1"}})
+	err := sendTelegram(context.Background(), srv.Client(), delivery.Job{Message: delivery.Message{Subject: plainMsg("s")}, Telegram: &delivery.TelegramTarget{ChatID: "-1"}}, creds{"/telegram/token": "1:x"})
 	if err == nil || isPermanent(err) {
 		t.Fatalf("%v", err)
 	}

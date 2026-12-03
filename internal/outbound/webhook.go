@@ -16,27 +16,28 @@ import (
 	"golang.org/x/net/idna"
 
 	"github.com/andaru-project/andaru/internal/delivery"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // sendWebhook posts the notification's event as JSON, as the bus carries it. Any 2xx answer is acceptance.
-func sendWebhook(ctx context.Context, client *http.Client, job delivery.Job) error {
-	t := job.Webhook
-	if t == nil {
+func sendWebhook(ctx context.Context, client *http.Client, job delivery.Job, creds map[string]secret.SecretValue) error {
+	if job.Webhook == nil {
 		return permanent(errors.New("a webhook job without a target"))
 	}
-	u, err := url.Parse(t.URL)
+	target := string(creds["/webhook/url"])
+	u, err := url.Parse(target)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 		return permanent(errors.New("the webhook URL is not an http or https URL"))
 	}
 	if !json.Valid(job.Event) {
 		return permanent(errors.New("a webhook job without the notification's event"))
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.URL, bytes.NewReader(job.Event))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(job.Event))
 	if err != nil {
 		return permanent(errors.New("the webhook request cannot be built")) // its error would show the URL
 	}
-	for k, v := range t.Headers {
-		req.Header.Set(k, v)
+	if a := creds["/webhook/authorization"]; a != "" {
+		req.Header.Set("Authorization", string(a))
 	}
 	req.Header.Set("Content-Type", "application/json")
 	err = post(client, req, "the webhook", nil)

@@ -35,11 +35,15 @@ const (
 )
 
 // ddnsSenders are where the dynamic DNS sender's providers take their credentials into the requests they send, and
-// where Run takes them to redact its answers.
+// where Run takes them to redact its answers. The API providers hand theirs to internal/dnsapi as they are.
 var ddnsSenders = []string{
-	"internal/ddns.cloudflare.Update", "internal/ddns.hetzner.Update", "internal/ddns.digitalocean.Update",
-	"internal/ddns.porkbun.Update", "internal/ddns.duckdns.Update", "internal/ddns.customSend",
-	"internal/ddns.rfc2136Send", "internal/ddns.secretForms",
+	"internal/ddns.duckdns.Update", "internal/ddns.customSend", "internal/ddns.rfc2136Send", "internal/ddns.secretForms",
+}
+
+// notificationSenders are where andaru-outbound's senders take a channel's credentials into the requests they send.
+var notificationSenders = []string{
+	"internal/outbound.sendWebhook", "internal/outbound.sendNtfy", "internal/outbound.sendPushover",
+	"internal/outbound.sendTelegram", "internal/outbound.sendEmail",
 }
 
 // allowed lists, for each operation, where it may happen: a package (its path below the module), or a function in
@@ -47,18 +51,25 @@ var ddnsSenders = []string{
 // to the function it is written in. internal/secret itself is free of the check.
 var allowed = map[string][]string{
 	opReveal: {
-		"internal/config.outboundSecretsOf", // the secret store, reading what andaru-outbound may send
-		"internal/outbound.Service.secrets", // andaru-outbound, reading the secrets file
+		"internal/config.outboundSecretsOf",  // the secret store, reading what andaru-outbound may send
+		"internal/config.Store.SecretValues", // the secret store, reading what no notification may carry
+		"internal/outbound.Service.secrets",  // andaru-outbound, reading the secrets file
 	},
-	opConvert: append([]string{
-		"internal/outbound.Service.resolve",   // notification senders, until each takes the typed value
+	opConvert: slices.Concat([]string{
 		"internal/engine.secretsFile.replace", // writes the secrets file andaru-outbound reads
 		"internal/gitsync.Key.MarshalJSON",    // the deploy key, into a settings repository job
 		"internal/outbound.Service.remoteGit", // writes the deploy key for ssh, for one run
-	}, ddnsSenders...),
+		"internal/dnsapi.Bearer",              // a DNS provider's Authorization header
+		"internal/dnsapi.PorkbunKeys",         // Porkbun's keys, in its requests' bodies
+		"internal/notify.secretForms",         // the forms notify.Scrub looks for
+	}, ddnsSenders, notificationSenders),
 	opBuild: {
 		"internal/engine.syncCoordinator.remote", // the deploy key, read from the sync state directory
 		"internal/gitsync.Key.UnmarshalJSON",     // the deploy key, out of a settings repository job
+		// The ACME issuer's DNS providers, whose credentials the engine sends in the job as plain strings until they
+		// travel by name, as the dynamic DNS entries' do.
+		"internal/acme.Issuer.cloudflare", "internal/acme.Issuer.hetzner", "internal/acme.Issuer.digitalocean",
+		"internal/acme.Issuer.porkbun",
 	},
 	opKeep: {},
 }
