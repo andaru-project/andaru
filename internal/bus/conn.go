@@ -19,9 +19,10 @@ import (
 // answers each request that carries an ID with ok or error, and sends event, gap and detached frames: detached
 // when another connection took a consumer over.
 //
-// An add-on, on the token listener, neither subscribes nor consumes: its queue, if it has one, is read from its
-// hello on, and it listens to a filter it was granted, or unlistens, and acks its queue's events (with no consumer
-// name). An event that is not durable comes with no seq, and is not acked.
+// An add-on, on the token listener, neither subscribes nor consumes: it listens to a filter it was granted, or
+// unlistens, and acks its queue's events (with no consumer name). Its first listen or unlisten has the connection
+// read its queue, taking it over from any other: a connection that only publishes never does. An event that is not
+// durable comes with no seq, and is not acked.
 type frame struct {
 	Op       string          `json:"op"`
 	ID       int64           `json:"id,omitempty"`
@@ -270,9 +271,6 @@ func (c *conn) read() {
 	}
 	_ = c.nc.SetReadDeadline(time.Time{})
 	c.reply(hello.ID, nil)
-	if c.kind == listenerToken {
-		c.openQueue()
-	}
 	for scanner.Scan() {
 		select {
 		case <-c.gone:
@@ -406,25 +404,25 @@ func (c *conn) consume(f frame) error {
 
 // openQueue starts sending the client its queue, if it has one: what is pending, then what comes. The events that
 // are not durable wait in memory, at most subscriberQueue of them; more are dropped.
-func (c *conn) openQueue() {
+func (c *conn) openQueue() error {
 	if !c.b.track() {
-		return
+		return errors.New("closed")
 	}
 	name := queueName(c.user)
 	a, cursor, gap, err := c.b.attach(name, "")
 	if err == nil {
 		// A topic no longer granted stops at once, though its row goes only when the engine confirms the change.
 		granted := func(filter string) bool { return Allowed(c.grants.Subscribe, filter) }
-		if c.queue, err = c.b.loadListens(name, granted); err != nil {
+		if c.queue, err = c.b.loadListens(c.b.db, name, granted); err != nil {
 			c.b.release(a)
 		}
 	}
 	if err != nil {
+		c.b.done.Done()
 		if !errors.Is(err, errNoQueue) {
 			c.b.log.Error("bus queue not opened", "queue", name, "error", err)
 		}
-		c.b.done.Done()
-		return
+		return err
 	}
 	l, mem := c.queue, make(chan Message, subscriberQueue)
 	var dropping atomic.Bool
@@ -444,25 +442,37 @@ func (c *conn) openQueue() {
 	if err != nil {
 		c.b.release(a)
 		c.b.done.Done()
-		return
+		return err
 	}
 	r := &reading{a: a, signal: make(chan struct{}, 1)}
 	c.mu.Lock()
 	c.reads[""] = r
 	c.mu.Unlock()
 	go c.deliver(r, "", l.durable, mem, stopLive, cursor, gap)
+	return nil
 }
 
 // listen has the client's queue take filter's events from now on, or no more of them.
+// The connection reads the queue from then on, unless it does already.
 func (c *conn) listen(on bool, filter string) error {
-	c.mu.Lock()
-	reading := c.reads[""] != nil // gone once another connection took the queue over, with its own copy of its topics
-	c.mu.Unlock()
-	if !reading {
-		return errNoQueue
-	}
 	if !validFilter(filter) || !Allowed(c.grants.Subscribe, filter) {
 		return errNotGranted
+	}
+	c.mu.Lock()
+	r := c.reads[""]
+	c.mu.Unlock()
+	reading := r != nil
+	if reading {
+		c.b.mu.Lock()
+		reading = !r.a.taken // another connection reads it now, with its own copy of its topics
+		c.b.mu.Unlock()
+	}
+	// shortcut: a takeover between this check and the write leaves the new reader without this change until it
+	// reconnects; close it if add-ons come to share a queue across connections.
+	if !reading {
+		if err := c.openQueue(); err != nil {
+			return err
+		}
 	}
 	if on {
 		return c.b.listenTo(queueName(c.user), c.queue, filter)

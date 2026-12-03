@@ -253,19 +253,6 @@ func (s *addonBusSync) syncTargetLocked(ctx context.Context, target *int, isLive
 		slog.Warn("addon bus: compute live grants", "error", retryErr)
 		return retryErr, nil
 	}
-	// Each queue exists before its add-on may connect. One is deleted only under the confirmed generation, which
-	// syncLiveLocked checks: a generation still being prepared, or awaiting confirmation, may be rolled back.
-	for user := range queues {
-		if err := s.events.EnsureQueue(user); err != nil {
-			slog.Warn("addon bus: create a queue", "user", user, "error", err)
-			return err, nil
-		}
-	}
-	if !complete {
-		queues = nil
-	}
-	s.queues, s.queuesAt = queues, liveID
-
 	// Mark unsynced BEFORE mutating bus clients so a transient failure followed by rollback to lastLive
 	// never skips re-registering the rolled-back generation's clients.
 	s.synced = false
@@ -279,6 +266,19 @@ func (s *addonBusSync) syncTargetLocked(ctx context.Context, target *int, isLive
 			delete(s.registered, user)
 		}
 	}
+
+	// Each queue exists before its add-on may connect. One is deleted only under the confirmed generation, which
+	// syncLiveLocked checks: a generation still being prepared, or awaiting confirmation, may be rolled back.
+	for user := range queues {
+		if err := s.events.EnsureQueue(user); err != nil {
+			slog.Warn("addon bus: create a queue", "user", user, "error", err)
+			return err, nil
+		}
+	}
+	if !complete {
+		queues = nil
+	}
+	s.queues, s.queuesAt = queues, liveID
 
 	// Fast path when no add-on uses the event bus and no stale token files exist on disk.
 	if len(desired) == 0 && !hasStaleAddonBusTokens(s.root) {

@@ -17,7 +17,10 @@ import (
 // add-on acks it, as for any durable consumer; one that is not durable only while the add-on is connected, in memory,
 // in order with the durable ones.
 
-var errNoQueue = errors.New("no queue")
+var (
+	errNoQueue = errors.New("no queue")
+	errTooMany = errors.New("too many topics listened to")
+)
 
 // queuePrefix names queues apart from the consumers clients name, which are under "client/".
 const queuePrefix = "queue/"
@@ -38,8 +41,12 @@ type listen struct {
 type listens struct {
 	mu     sync.Mutex
 	rows   []listen
+	keep   func(filter string) bool // the topics this copy takes of those stored
 	active atomic.Pointer[[]string] // the filters of rows still listening
 }
+
+// maxListens is how many topics a queue may have listened to that it still takes events of.
+const maxListens = 256
 
 // changed publishes the active filters of rows, under mu.
 func (l *listens) changed() {
@@ -70,21 +77,25 @@ func (l *listens) live(topic string) bool {
 	return active != nil && slices.ContainsFunc(*active, func(f string) bool { return Match(f, topic) })
 }
 
-func lastSeq(q interface {
+// querier is the store, or a transaction in it.
+type querier interface {
+	Query(string, ...any) (*sql.Rows, error)
 	QueryRow(string, ...any) *sql.Row
-}) (seq int64, err error) {
+}
+
+func lastSeq(q querier) (seq int64, err error) {
 	err = q.QueryRow(`SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'events'), 0)`).Scan(&seq)
 	return seq, err
 }
 
 // loadListens reads queue's topics, those keep takes.
-func (b *Bus) loadListens(queue string, keep func(filter string) bool) (*listens, error) {
-	rows, err := b.db.Query(`SELECT filter, since, until FROM listens WHERE queue = ? ORDER BY rowid`, queue)
+func (b *Bus) loadListens(q querier, queue string, keep func(filter string) bool) (*listens, error) {
+	rows, err := q.Query(`SELECT filter, since, until FROM listens WHERE queue = ? ORDER BY rowid`, queue)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	l := &listens{}
+	l := &listens{keep: keep}
 	for rows.Next() {
 		var r listen
 		if err := rows.Scan(&r.filter, &r.since, &r.until); err != nil {
@@ -98,7 +109,8 @@ func (b *Bus) loadListens(queue string, keep func(filter string) bool) (*listens
 	return l, rows.Err()
 }
 
-// listenTo has queue take filter's events from now on, unless it already does.
+// listenTo has queue take filter's events from now on, unless it already does. It forgets the topics the queue
+// stopped listening to whose events it read, and refuses past maxListens.
 func (b *Bus) listenTo(queue string, l *listens, filter string) error {
 	l.mu.Lock() // held through the write, so no event after since is matched without it
 	defer l.mu.Unlock()
@@ -112,15 +124,30 @@ func (b *Bus) listenTo(queue string, l *listens, filter string) error {
 		return err
 	}
 	defer tx.Rollback()
-	since, err := lastSeq(tx)
+	var n int
+	_, err = tx.Exec(`DELETE FROM listens WHERE queue = ? AND until >= 0 AND until <= (SELECT cursor FROM consumers WHERE name = ?)`, queue, queue)
+	if err == nil {
+		err = tx.QueryRow(`SELECT count(*) FROM listens WHERE queue = ?`, queue).Scan(&n)
+	}
+	if err == nil && n >= maxListens {
+		err = errTooMany
+	}
+	var since int64
+	if err == nil {
+		since, err = lastSeq(tx)
+	}
 	if err == nil {
 		_, err = tx.Exec(`INSERT INTO listens (queue, filter, since) VALUES (?, ?, ?)`, queue, filter, since)
+	}
+	var fresh *listens
+	if err == nil {
+		fresh, err = b.loadListens(tx, queue, l.keep)
 	}
 	if err == nil {
 		err = tx.Commit()
 	}
 	if err == nil {
-		l.rows = append(l.rows, listen{filter: filter, since: since, until: -1})
+		l.rows = fresh.rows
 		l.changed()
 	}
 	return err

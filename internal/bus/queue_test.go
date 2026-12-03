@@ -12,7 +12,7 @@ const renewed = "certificate/renewed"
 // queueClient registers addon.sample, granted renewed, with a queue unless noQueue, and dials it.
 func queueClient(t *testing.T, b *Bus, addonSock string, noQueue bool) *Client {
 	t.Helper()
-	if err := b.SetClient("addon.sample", "tok", Grants{Subscribe: []string{renewed}}); err != nil {
+	if err := b.SetClient("addon.sample", "tok", Grants{Subscribe: []string{renewed}, Publish: []string{"notification/addon.sample"}}); err != nil {
 		t.Fatal(err)
 	}
 	if !noQueue {
@@ -76,6 +76,10 @@ func TestQueueWhileAway(t *testing.T) {
 	publish(t, b, `"kept"`, true)
 	publish(t, b, `"lost"`, false)
 	c = dialQueue(t, addonSock)
+	nothing(t, c.Messages()) // a connection that does not listen does not read the queue
+	if err := c.Listen(ctx(t), renewed); err != nil {
+		t.Fatal(err)
+	}
 	d := receive(t, c.Messages())
 	if string(d.Payload) != `"kept"` {
 		t.Fatalf("got %+v", d)
@@ -87,6 +91,9 @@ func TestQueueWhileAway(t *testing.T) {
 	publish(t, b, `"after"`, true)
 	c.Close()
 	c = dialQueue(t, addonSock)
+	if err := c.Unlisten(ctx(t), renewed); err != nil {
+		t.Fatal(err)
+	}
 	if again := receive(t, c.Messages()); string(again.Payload) != `"kept"` {
 		t.Fatalf("the unacked event did not come again: %+v", again)
 	}
@@ -139,7 +146,7 @@ func TestQueueIsTheEngines(t *testing.T) {
 }
 
 // A queue whose add-on is away holds in the log only the events it takes, and is behind only on those; a topic no
-// longer granted stops at once.
+// longer granted cannot be listened to.
 func TestQueueHoldsOnlyWhatItTakes(t *testing.T) {
 	b, _, addonSock := openTokenBus(t)
 	c := queueClient(t, b, addonSock, false)
@@ -169,23 +176,72 @@ func TestQueueHoldsOnlyWhatItTakes(t *testing.T) {
 		t.Fatal(err)
 	}
 	c = dialQueue(t, addonSock)
-	nothing(t, c.Messages())
-	publish(t, b, `"revoked"`, false)
+	var refused *RefusedError
+	if err := c.Listen(ctx(t), renewed); !errors.As(err, &refused) {
+		t.Fatalf("listen to a revoked topic: %v", err)
+	}
 	nothing(t, c.Messages())
 }
 
-// A connection whose queue another took over can no longer listen.
+// The connection that listened last reads the queue; one that only publishes never takes it.
 func TestQueueTakenOver(t *testing.T) {
 	b, _, addonSock := openTokenBus(t)
 	c1 := queueClient(t, b, addonSock, false)
-	c2 := dialQueue(t, addonSock)
-	if err := c2.Listen(ctx(t), renewed); err != nil { // once answered, c2 holds the queue
+	if err := c1.Listen(ctx(t), renewed); err != nil {
 		t.Fatal(err)
 	}
-	var refused *RefusedError
-	if err := c1.Unlisten(ctx(t), renewed); !errors.As(err, &refused) {
-		t.Fatalf("listen after a takeover: %v", err)
+	helper := dialQueue(t, addonSock)
+	if err := helper.Publish(ctx(t), "notification/addon.sample", []byte(`{}`), false); err != nil {
+		t.Fatal(err)
 	}
+	publish(t, b, `"one"`, false)
+	if d := receive(t, c1.Messages()); string(d.Payload) != `"one"` {
+		t.Fatalf("got %+v", d)
+	}
+	c2 := dialQueue(t, addonSock)
+	if err := c2.Listen(ctx(t), renewed); err != nil {
+		t.Fatal(err)
+	}
+	if d := receive(t, c1.Messages()); !d.Detached {
+		t.Fatalf("got %+v, want detached", d)
+	}
+	publish(t, b, `"two"`, false)
+	if d := receive(t, c2.Messages()); string(d.Payload) != `"two"` {
+		t.Fatalf("got %+v", d)
+	}
+	nothing(t, c1.Messages())
+}
+
+// A queue listens to at most maxListens topics it still takes events of; those it read past are forgotten.
+func TestQueueListensBounded(t *testing.T) {
+	b, _, addonSock := openTokenBus(t)
+	c := queueClient(t, b, addonSock, false)
+	for range maxListens + 10 {
+		if err := c.Listen(ctx(t), renewed); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Unlisten(ctx(t), renewed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := countRows(t, b, "listens"); n > 1 {
+		t.Fatalf("%d listens kept", n)
+	}
+	var refused *RefusedError
+	for i := range maxListens + 1 {
+		err := c.Listen(ctx(t), renewed)
+		if errors.As(err, &refused) && i > 0 {
+			return
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		publish(t, b, `{}`, true) // unacked, so the queue still takes the events of each topic it stopped
+		if err := c.Unlisten(ctx(t), renewed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Fatal("no limit")
 }
 
 func countRows(t *testing.T, b *Bus, table string) int {
@@ -195,4 +251,30 @@ func countRows(t *testing.T, b *Bus, table string) int {
 		t.Fatal(err)
 	}
 	return n
+}
+
+// A queue behind the cap's cut keeps its cursor, so it learns of its gap.
+func TestQueueBehindTheCutHasItsGap(t *testing.T) {
+	b, _, addonSock := openTokenBus(t)
+	c := queueClient(t, b, addonSock, false)
+	if err := c.Listen(ctx(t), renewed); err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	if err := b.Publish("other/topic", []byte(`{}`), true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.db.Exec(`INSERT INTO meta (key, value) VALUES ('pruned', (SELECT max(seq) FROM events))`); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.prune(); err != nil {
+		t.Fatal(err)
+	}
+	c = dialQueue(t, addonSock)
+	if err := c.Listen(ctx(t), renewed); err != nil {
+		t.Fatal(err)
+	}
+	if d := receive(t, c.Messages()); !d.Gap {
+		t.Fatalf("got %+v, want a gap", d)
+	}
 }

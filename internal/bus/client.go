@@ -37,7 +37,8 @@ const (
 )
 
 // Delivery is what a client got: an event, a gap or the loss of a consumer to another connection (Detached).
-// Consumer names the consumer it is for, or is empty for a subscription.
+// Consumer names the consumer it is for, or is empty for a subscription or an add-on's queue: an add-on acks a
+// delivery with a Seq, and listens again to read its queue back once Detached.
 type Delivery struct {
 	Consumer string
 	Detached bool

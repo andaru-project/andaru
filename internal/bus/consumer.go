@@ -382,7 +382,7 @@ func (b *Bus) pruneEvery(every time.Duration) {
 func (b *Bus) firstTaken(name, filter string, cursor, upTo, before int64) (int64, error) {
 	match := func(_ int64, topic string) bool { return Match(filter, topic) }
 	if isQueue(name) {
-		l, err := b.loadListens(name, func(string) bool { return true })
+		l, err := b.loadListens(b.db, name, func(string) bool { return true })
 		if err != nil {
 			return 0, err
 		}
@@ -413,7 +413,9 @@ func (b *Bus) skipUntaken() error {
 	if err != nil {
 		return err
 	}
-	rows, err := b.db.Query(`SELECT name, cursor FROM consumers WHERE substr(name, 1, ?) = ? AND cursor < ?`, len(queuePrefix), queuePrefix, upTo)
+	// A queue behind the cap's cut is left to learn of its gap first.
+	rows, err := b.db.Query(`SELECT name, cursor FROM consumers WHERE substr(name, 1, ?) = ? AND cursor < ?
+		AND cursor >= coalesce((SELECT value FROM meta WHERE key = 'pruned'), 0)`, len(queuePrefix), queuePrefix, upTo)
 	if err != nil {
 		return err
 	}
