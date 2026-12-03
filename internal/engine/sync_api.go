@@ -100,7 +100,7 @@ func (c *syncCoordinator) status(ctx context.Context) (syncStatus, error) {
 		return syncStatus{}, err
 	}
 	commitErr := c.commitErr
-	head, err := c.head(ctx)
+	head, err := c.ownHead(ctx) // an interrupted restore's head is not this node's: its restore is still to finish
 	if err != nil {
 		commitErr = msg.Keep(syncCommitFailed, err)
 	}

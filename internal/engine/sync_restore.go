@@ -39,8 +39,9 @@ const (
 	syncBundleUnreadable    msg.Key = "api.sync.bundleUnreadable"
 )
 
-// syncRestoreRef is where the local repository keeps a fetched head while a restore reads it. It is never checked
-// out: the work tree only ever holds files the engine wrote.
+// syncRestoreRef is the fetched head a restore moved the local branch to, set with the branch and deleted once the
+// restore finished: a local HEAD equal to it is no commit of this node's, so the restore may start over. The fetched
+// head is read from gitsync.BundleRef, never checked out: the work tree only ever holds files the engine wrote.
 const syncRestoreRef = "refs/andaru/restore"
 
 var (
@@ -86,15 +87,15 @@ func parseSigners(lines []string) ([]string, int) {
 }
 
 // restorable refuses a restore from the repository while sync is enabled, once the local repository holds a commit
-// other than allow (the fetched head, which an interrupted restore leaves), and before the repository is set up.
-func (c *syncCoordinator) restorable(ctx context.Context, st syncSettings, allow string) error {
-	head, err := c.head(ctx)
+// of this node's, and before the repository is set up.
+func (c *syncCoordinator) restorable(ctx context.Context, st syncSettings) error {
+	head, err := c.ownHead(ctx)
 	switch {
 	case err != nil:
 		return err
 	case st.Enabled:
 		return errSyncEnabled
-	case head != "" && head != allow:
+	case head != "":
 		return errSyncRestoreCommits
 	case st.RepositoryURL == "" || st.NodeName == "":
 		return errSyncSettingsRequired
@@ -104,13 +105,27 @@ func (c *syncCoordinator) restorable(ctx context.Context, st syncSettings, allow
 	return nil
 }
 
+// ownHead is the local repository's HEAD, "" before this node's first commit: an interrupted restore's, HEAD equal to
+// syncRestoreRef, is the fetched head.
+func (c *syncCoordinator) ownHead(ctx context.Context) (string, error) {
+	head, err := c.head(ctx)
+	if err != nil || head == "" {
+		return head, err
+	}
+	restore, err := c.git(ctx, "", "rev-parse", "-q", "--verify", syncRestoreRef+"^{commit}")
+	if err == nil && strings.TrimSpace(restore) == head {
+		return "", nil
+	}
+	return head, nil
+}
+
 // askFetch asks outbound to fetch the remote's head for this node and verify it against signers.
 func (c *syncCoordinator) askFetch(ctx context.Context, signers []string) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st, err := c.load()
 	if err == nil {
-		err = c.restorable(ctx, st, "")
+		err = c.restorable(ctx, st)
 	}
 	if err != nil {
 		return "", err
@@ -169,14 +184,14 @@ func openSyncIdentity(ctx context.Context, sealed []byte, passphrase string) (*a
 }
 
 // readRestore reads the fetched head for a restore: it copies outbound's bundle out of the inbox, fetches it into the
-// local repository's syncRestoreRef, verifies the head itself against the allowed signers, and decrypts and joins the
+// local repository's gitsync.BundleRef, verifies the head itself against the allowed signers, and decrypts and joins the
 // shared folder and the node's with the identity file.
 func (c *syncCoordinator) readRestore(ctx context.Context, sealed []byte, passphrase string) (*syncRestore, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st, err := c.load()
 	if err == nil {
-		err = c.restorable(ctx, st, c.fetched())
+		err = c.restorable(ctx, st)
 	}
 	if err != nil {
 		return nil, err
@@ -195,7 +210,7 @@ func (c *syncCoordinator) readRestore(ctx context.Context, sealed []byte, passph
 	if err = c.fetchBundle(ctx); err != nil {
 		return nil, err
 	}
-	if got, err := c.git(ctx, "", "rev-parse", "-q", "--verify", syncRestoreRef+"^{commit}"); err != nil || strings.TrimSpace(got) != head {
+	if got, err := c.git(ctx, "", "rev-parse", "-q", "--verify", gitsync.BundleRef+"^{commit}"); err != nil || strings.TrimSpace(got) != head {
 		return nil, msg.New(syncFetchChanged)
 	}
 	signers, err := os.CreateTemp(c.dir, "allowed_signers-")
@@ -247,7 +262,7 @@ func (c *syncCoordinator) readRestore(ctx context.Context, sealed []byte, passph
 	return out, nil
 }
 
-// fetchBundle fetches outbound's bundle into syncRestoreRef. The inbox is outbound's to write: the bundle is opened
+// fetchBundle fetches outbound's bundle into gitsync.BundleRef. The inbox is outbound's to write: the bundle is opened
 // without following a link, must be a regular file within gitsync.BundleMax, and is copied into the engine's own
 // directory before git reads it, its objects checked.
 func (c *syncCoordinator) fetchBundle(ctx context.Context) error {
@@ -281,7 +296,7 @@ func (c *syncCoordinator) fetchBundle(ctx context.Context) error {
 		return msg.Wrap(syncBundleUnreadable, fmt.Errorf("larger than %d bytes", gitsync.BundleMax))
 	}
 	_, err = c.git(ctx, "", "-c", "transfer.fsckObjects=true", "fetch", "-q", "--no-tags", "--no-write-fetch-head",
-		copied.Name(), "+"+gitsync.BundleRef+":"+syncRestoreRef)
+		copied.Name(), "+"+gitsync.BundleRef+":"+gitsync.BundleRef)
 	if err != nil {
 		return msg.Wrap(syncBundleUnreadable, err)
 	}
@@ -289,15 +304,18 @@ func (c *syncCoordinator) fetchBundle(ctx context.Context) error {
 }
 
 // finishRestore continues sync from the restored stores, once the restore saved them: it keeps the identity and the
-// allowed signers, points the local branch at the fetched head with its tree in the index only, commits the restored
-// version on top of it, signed, even when its tree is equal, so catch-up continues from this node's versions, and
-// enables sync. Run again after a failure, it starts over from the fetched head.
+// allowed signers, points the local branch and syncRestoreRef at the fetched head with its tree in the index only,
+// commits the restored version on top of it, signed, even when its tree is equal, so catch-up continues from this
+// node's versions, and enables sync. A failure, or a restart, before that commit leaves the branch at syncRestoreRef:
+// the restore starts over, from a newer head when a fetch brings one. Once the commit exists, the identity, the
+// export and the allowed signers are saved and the commit names the restored version: Enable recovers from a failure
+// after it, as it continues any history.
 func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st, err := c.load()
 	if err == nil {
-		err = c.restorable(ctx, st, src.head)
+		err = c.restorable(ctx, st)
 	}
 	if err != nil {
 		return err
@@ -310,10 +328,12 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) e
 	if err = c.save(st); err != nil {
 		return err
 	}
-	for _, args := range [][]string{{"update-ref", "refs/heads/main", src.head}, {"read-tree", src.head}} {
-		if _, err = c.git(ctx, "", args...); err != nil {
-			return err
-		}
+	// One transaction: a branch at the fetched head is always one syncRestoreRef names.
+	if _, err = c.git(ctx, "start\nupdate refs/heads/main "+src.head+"\nupdate "+syncRestoreRef+" "+src.head+"\ncommit\n", "update-ref", "--stdin"); err != nil {
+		return err
+	}
+	if _, err = c.git(ctx, "", "read-tree", src.head); err != nil {
+		return err
 	}
 	docs, err := c.store.Export(ctx, "", true)
 	if err != nil {
@@ -331,8 +351,10 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) e
 		return err
 	}
 	c.fetch = nil
-	if _, err = c.git(ctx, "", "update-ref", "-d", syncRestoreRef); err != nil {
-		c.log.Warn("drop the restored head's ref", "error", err)
+	for _, ref := range []string{syncRestoreRef, gitsync.BundleRef} {
+		if _, err = c.git(ctx, "", "update-ref", "-d", ref); err != nil {
+			c.log.Warn("drop the restored head's ref", "ref", ref, "error", err)
+		}
 	}
 	if err = os.Remove(filepath.Join(c.inbox, gitsync.InboxBundle)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		c.log.Warn("remove the restore's bundle from the inbox", "error", err)
