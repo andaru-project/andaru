@@ -19,6 +19,7 @@ const pair: Traffic = {
 };
 const many: Traffic = { ...pair, interfaces: [...pair.interfaces, { name: 'ens20', samples: [sample(10, 0, 0), sample(15, 5 * megabit, 0)] }, { name: 'veth0', samples: [sample(15, 5, 5)] }, { name: 'ppp0', samples: [sample(-1800, 0, 0), sample(-1795, 2 * megabit, 0)] }] };
 const zones = new Map([['ens18', 'wan'], ['ens19', 'lan'], ['ens20', 'guest']]);
+const noNames = new Map<string, string>();
 
 const graph = (name: string) => screen.getByRole('region', { name: `Traffic on ${name}` });
 // The figures of one direction on one interface's graph: Current, Avg, Max.
@@ -30,7 +31,7 @@ const filled = (name: string, line: string) => graph(name).querySelector(`path.t
 afterEach(() => vi.useRealTimers());
 
 it('shows a graph for each interface, top to bottom, with its zone and its figures in a table', () => {
-  render(<TrafficView traffic={pair} zones={zones} selected={['ens19', 'ens18']} live onSelect={vi.fn()} />);
+  render(<TrafficView traffic={pair} zones={zones} names={noNames} selected={['ens19', 'ens18']} live onSelect={vi.fn()} />);
   // In the box's order, whatever order they were chosen in; with two interfaces there is nothing to choose.
   expect(graphs()).toEqual(['Traffic on ens18', 'Traffic on ens19']);
   expect(screen.queryByRole('button', { name: /Interfaces shown/ })).not.toBeInTheDocument();
@@ -51,7 +52,7 @@ it('shows a graph for each interface, top to bottom, with its zone and its figur
 });
 
 it('draws the rates where they belong: later to the right, faster higher, download and upload each as its own line', () => {
-  render(<TrafficView traffic={many} zones={zones} selected={['ens18']} live onSelect={vi.fn()} />);
+  render(<TrafficView traffic={many} zones={zones} names={noNames} selected={['ens18']} live onSelect={vi.fn()} />);
   const points = (line: string) => [...drawn('ens18', line).matchAll(/[ML]([\d.]+) ([\d.]+)/g)].map((match) => [Number(match[1]), Number(match[2])]);
   const download = points('traffic-received'), upload = points('traffic-sent');
   expect(download).toHaveLength(3);
@@ -67,7 +68,7 @@ it('draws the rates where they belong: later to the right, faster higher, downlo
 
 it('draws a gap as a gap: the line breaks where a counter started again', () => {
   const restarted: Traffic = { ...pair, interfaces: [{ name: 'ens18', samples: [sample(0, 0), sample(5, megabit), sample(10, 2 * megabit), sample(15, 100), sample(20, megabit), sample(25, 2 * megabit)] }] };
-  render(<TrafficView traffic={restarted} zones={zones} selected={['ens18']} live onSelect={vi.fn()} />);
+  render(<TrafficView traffic={restarted} zones={zones} names={noNames} selected={['ens18']} live onSelect={vi.fn()} />);
   // Two rates, a gap where the counter began again, two more.
   expect(drawn('ens18', 'traffic-received').match(/[ML]/g)!.join('')).toBe('MLML');
   // The area under the line is filled run by run: each starts and ends on the axis, and none spans the gap.
@@ -76,7 +77,7 @@ it('draws a gap as a gap: the line breaks where a counter started again', () => 
 });
 
 it('reads out the point under the pointer, a finger or the arrow keys: its time and both rates', async () => {
-  render(<TrafficView traffic={pair} zones={zones} selected={['ens18']} live onSelect={vi.fn()} />);
+  render(<TrafficView traffic={pair} zones={zones} names={noNames} selected={['ens18']} live onSelect={vi.fn()} />);
   const frame = within(graph('ens18')).getByRole('group');
   const readout = () => graph('ens18').querySelector('[aria-live]')!.textContent;
   expect(readout()).toBe('1 hour agonow');
@@ -112,19 +113,36 @@ it('reads out the point under the pointer, a finger or the arrow keys: its time 
   expect(readout()).toBe('1 hour agonow');
 });
 
+it('names an interface as the user named its link, and by its device name when there is none', async () => {
+  const onSelect = vi.fn();
+  render(<TrafficView traffic={many} zones={zones} names={new Map([['ens18', 'uplink'], ['ens19', 'ens19']])} selected={['ens18', 'ens19']} live onSelect={onSelect} />);
+  expect(graphs()).toEqual(['Traffic on uplink', 'Traffic on ens19']);
+  // A link named as its device shows that name once.
+  expect(within(graph('ens19')).getAllByText('ens19')).toHaveLength(1);
+  // The device name stays beside the user's, so a renamed link can still be told by the box's name for it.
+  expect(within(graph('uplink')).getByText('ens18')).toBeInTheDocument();
+  const button = screen.getByRole('button', { name: 'Interfaces shown: uplink, ens19' });
+  await userEvent.click(button);
+  const items = await screen.findAllByRole('menuitemcheckbox', {}, { timeout: 5000 });
+  expect(items.map((item) => item.textContent)).toEqual(['uplink (wan)', 'ens19 (lan)', 'ens20 (guest)', 'veth0', 'ppp0']);
+  // The choice is still kept by device name.
+  await userEvent.click(items[2]);
+  expect(onSelect).toHaveBeenLastCalledWith(['ens18', 'ens19', 'ens20']);
+});
+
 it('shows every interface when there are one or two, whatever was chosen before', () => {
   // A third interface came and went, or the choice was made when there were more: nothing is hidden with no way to show it.
-  render(<TrafficView traffic={pair} zones={zones} selected={['ens18']} live onSelect={vi.fn()} />);
+  render(<TrafficView traffic={pair} zones={zones} names={noNames} selected={['ens18']} live onSelect={vi.fn()} />);
   expect(graphs()).toEqual(['Traffic on ens18', 'Traffic on ens19']);
 });
 
 it('shows no rate as current while the box does not answer', () => {
-  render(<TrafficView traffic={pair} zones={zones} selected={['ens18']} live={false} onSelect={vi.fn()} />);
+  render(<TrafficView traffic={pair} zones={zones} names={noNames} selected={['ens18']} live={false} onSelect={vi.fn()} />);
   expect(row('ens18', 'Download')).toEqual(['—', '2.3 Mbps', '4.0 Mbps']);
 });
 
 it('gives an interface that has gone its hour, but no rate now', () => {
-  render(<TrafficView traffic={many} zones={zones} selected={['ppp0', 'veth0']} live onSelect={vi.fn()} />);
+  render(<TrafficView traffic={many} zones={zones} names={noNames} selected={['ppp0', 'veth0']} live onSelect={vi.fn()} />);
   expect(row('ppp0', 'Download')).toEqual(['—', '2.0 Mbps', '2.0 Mbps']);
   // One reading makes no rate at all.
   expect(row('veth0', 'Download')).toEqual(['—', '—', '—']);
@@ -132,7 +150,7 @@ it('gives an interface that has gone its hour, but no rate now', () => {
 
 it('lets the user tick which interfaces show when there are more than two', async () => {
   const onSelect = vi.fn();
-  const view = render(<TrafficView traffic={many} zones={zones} selected={['ens18', 'ens19']} live onSelect={onSelect} />);
+  const view = render(<TrafficView traffic={many} zones={zones} names={noNames} selected={['ens18', 'ens19']} live onSelect={onSelect} />);
   const button = screen.getByRole('button', { name: 'Interfaces shown: ens18, ens19' });
   expect(button).toHaveTextContent('ens18, ens19');
   await userEvent.click(button);
@@ -145,18 +163,18 @@ it('lets the user tick which interfaces show when there are more than two', asyn
   expect(onSelect).toHaveBeenLastCalledWith(['ens19']);
 
   // The names while they fit, their number when they do not.
-  view.rerender(<TrafficView traffic={many} zones={zones} selected={['ens18', 'ens19', 'ens20', 'veth0', 'ppp0']} live onSelect={onSelect} />);
+  view.rerender(<TrafficView traffic={many} zones={zones} names={noNames} selected={['ens18', 'ens19', 'ens20', 'veth0', 'ppp0']} live onSelect={onSelect} />);
   expect(screen.getByRole('button', { name: 'Interfaces shown: 5 selected' })).toHaveTextContent('5 selected');
   expect(screen.getAllByRole('region')).toHaveLength(5);
 });
 
 it('says so when the engine has read nothing yet', () => {
-  render(<TrafficView traffic={{ intervalSeconds: 5, complete: true, interfaces: [] }} zones={zones} selected={[]} live onSelect={vi.fn()} />);
+  render(<TrafficView traffic={{ intervalSeconds: 5, complete: true, interfaces: [] }} zones={zones} names={noNames} selected={[]} live onSelect={vi.fn()} />);
   expect(screen.getByText('No readings yet.')).toBeInTheDocument();
 });
 
 it('gives an interface\'s lines its zone\'s colour, and its own to one in no zone', () => {
-  render(<TrafficView traffic={many} zones={zones} selected={['ens18', 'veth0']} live onSelect={vi.fn()} />);
+  render(<TrafficView traffic={many} zones={zones} names={noNames} selected={['ens18', 'veth0']} live onSelect={vi.fn()} />);
   expect(graph('ens18').style.getPropertyValue('--traffic-line-light')).toBe('var(--mantine-color-red-9)');
   expect(graph('ens18').style.getPropertyValue('--traffic-line-dark')).toBe('var(--mantine-color-red-4)');
   expect(graph('veth0').style.getPropertyValue('--traffic-line-light')).toBe('');
@@ -166,7 +184,7 @@ it('reads the hour once, then every 5 seconds only what came after the newest re
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   const tail: Traffic = { intervalSeconds: 5, complete: false, interfaces: [{ name: 'ens18', samples: [sample(20, 12 * megabit, 4 * megabit)] }, { name: 'ens19', samples: [] }] };
   const fetchMock = fetchRoutes({ '/api/v1/status/traffic?since=': () => jsonResponse(200, tail), '/api/v1/status/traffic': () => jsonResponse(200, pair) });
-  render(<TrafficWidget api={new ApiClient('csrf')} zones={zones} zonesKnown onSessionLost={vi.fn()} />);
+  render(<TrafficWidget api={new ApiClient('csrf')} zones={zones} names={noNames} zonesKnown onSessionLost={vi.fn()} />);
   await waitFor(() => expect(row('ens18', 'Download')[0]).toBe('4.0 Mbps'));
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/v1/status/traffic']);
   act(() => { vi.advanceTimersByTime(5_000); });
@@ -179,13 +197,13 @@ it('reads the hour once, then every 5 seconds only what came after the newest re
 
 it('makes its first choice once the zones are known, wan and lan, and keeps it until the user chooses', async () => {
   fetchRoutes({ '/api/v1/status/traffic': many });
-  const view = render(<TrafficWidget api={new ApiClient('csrf')} zones={new Map()} zonesKnown={false} onSessionLost={vi.fn()} />);
+  const view = render(<TrafficWidget api={new ApiClient('csrf')} zones={new Map()} names={noNames} zonesKnown={false} onSessionLost={vi.fn()} />);
   // Before the zones are in, the busiest shows; that choice is made once more when they come.
   await waitFor(() => expect(graphs()).toEqual(['Traffic on ens18']));
-  view.rerender(<TrafficWidget api={new ApiClient('csrf')} zones={zones} zonesKnown onSessionLost={vi.fn()} />);
+  view.rerender(<TrafficWidget api={new ApiClient('csrf')} zones={zones} names={noNames} zonesKnown onSessionLost={vi.fn()} />);
   await waitFor(() => expect(graphs()).toEqual(['Traffic on ens18', 'Traffic on ens19']));
   // The zones changing later does not move the graphs under the eye.
-  view.rerender(<TrafficWidget api={new ApiClient('csrf')} zones={new Map([['ens20', 'wan']])} zonesKnown onSessionLost={vi.fn()} />);
+  view.rerender(<TrafficWidget api={new ApiClient('csrf')} zones={new Map([['ens20', 'wan']])} names={noNames} zonesKnown onSessionLost={vi.fn()} />);
   expect(graphs()).toEqual(['Traffic on ens18', 'Traffic on ens19']);
   await userEvent.click(screen.getByRole('button', { name: /Interfaces shown/ }));
   await userEvent.click((await screen.findAllByRole('menuitemcheckbox'))[1]);

@@ -9,6 +9,7 @@ import {
   Stack,
   Text,
   Tooltip,
+  VisuallyHidden,
   useComputedColorScheme,
 } from '@mantine/core';
 import { useMemo, useState } from 'react';
@@ -139,7 +140,9 @@ export function PortFaceplate({
           onClick={() => onSelectPort(l.if_name)}
           aria-pressed={isSel}
         >
-          <span className="np-port-name">{l.if_name}</span>
+          <span className={`np-port-name${l.label ? ' named' : ''}`}>{l.label || l.if_name}</span>
+          {/* Names a user gives can repeat; the device's tells the ports apart to whoever hears the page. */}
+          {l.label && <VisuallyHidden>{l.if_name}</VisuallyHidden>}
           <span className={`np-port-jack${l.is_fiber ? ' fiber-cage' : ''}`}>
             <span className="np-port-led" />
           </span>

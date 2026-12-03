@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { Preview, Snapshot } from './types';
-import { zoneColor, zonesByInterface } from './zones';
+import { namesByInterface, zoneColor, zonesByInterface } from './zones';
 
 const link = (number: number, name: string, kind = 'ethernet', enabled = true) => ({ id: `lnk_${String(number).repeat(8)}-${String(number).repeat(4)}-4${String(number).repeat(3)}-8${String(number).repeat(3)}-${String(number).repeat(12)}`, name, kind, mtu: 1500, enabled });
 const segment = (id: string, linkId: string, zone: string) => ({ id, name: id, link: linkId, zone, addressing: { ipv4: { mode: 'dhcp' }, ipv6: { mode: 'none' } } });
@@ -24,6 +24,8 @@ it('finds each interface\'s zone in the saved configuration, by the interface\'s
   // with no segment, one that resolved to nothing, a disabled one, one the renderer will not bind, and an
   // interface two links claim, also when one of the two is disabled: the Interfaces page shows that as a conflict.
   expect([...zonesByInterface(snapshot, preview)]).toEqual([['ens18', 'wan'], ['vl222222222222', 'guest']]);
+  // The user's names follow the same binding, for every bound link, with or without a segment, enabled or not.
+  expect([...namesByInterface(snapshot, preview)]).toEqual([['ens18', 'wan'], ['vl222222222222', 'guests'], ['ens20', 'spare'], ['ens21', 'off']]);
 });
 
 it('gives a zone one colour everywhere: green inside, red outside, and the same for a name each time', () => {

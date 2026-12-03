@@ -8,7 +8,7 @@ import { Link } from 'react-router';
 import { reportError, type ApiClient } from '../api';
 import { t } from '../i18n';
 import { arrange, columnsFor, dropAt, readAcross, withHidden, withShown } from '../dashboardLayout';
-import { zonesByInterface } from '../zones';
+import { namesByInterface, zonesByInterface } from '../zones';
 import { stateColor, stateLabel, type DashboardLayout, type NotificationList, type Preferences, type Session, type SystemInfo, type UpdateStatus } from '../types';
 import { usePolledResource, useResource, useVisiblePoll, type Resource } from '../useResource';
 import { Address } from './Address';
@@ -19,6 +19,7 @@ import { RecentActivityWidget } from './RecentActivityWidget';
 import { ResourcesWidget } from './ResourcesWidget';
 import { SystemWidget } from './SystemWidget';
 import { TrafficWidget, type TrafficChoice } from './TrafficWidget';
+import { InterfaceName } from './InterfaceName';
 import { ZoneBadge } from './ZoneBadge';
 
 interface DashboardScreenProps {
@@ -30,9 +31,9 @@ interface DashboardScreenProps {
   onSessionLost(): void;
 }
 
-// zones says which zone each interface is in, by interface name; empty for an account that may not read the
-// saved configuration, or before it has been read.
-interface WidgetProps { api: ApiClient; zones: Map<string, string>; zoneColors?: Map<string, string>; onSessionLost(): void }
+// zones says which zone each interface is in, and names what the user named its link, both by interface name;
+// empty for an account that may not read the saved configuration, or before it has been read.
+interface WidgetProps { api: ApiClient; zones: Map<string, string>; zoneColors?: Map<string, string>; names: Map<string, string>; onSessionLost(): void }
 
 const pollMilliseconds = 10_000;
 
@@ -73,7 +74,7 @@ function Widget({ id, title, to, more, unlocked, onHide, children }: { id: strin
   );
 }
 
-function InterfacesWidget({ api, zones, zoneColors, onSessionLost }: WidgetProps) {
+function InterfacesWidget({ api, zones, zoneColors, names, onSessionLost }: WidgetProps) {
   const resource = usePolledResource(useCallback(() => api.links(), [api]), onSessionLost, pollMilliseconds);
   return (
     <Loaded resource={resource} what={t('dashboard.interfaces.what')}>
@@ -86,7 +87,7 @@ function InterfacesWidget({ api, zones, zoneColors, onSessionLost }: WidgetProps
               const zone = zones.get(link.name);
               return (
                 <li key={link.name}>
-                  <Group gap="xs"><Text ff="monospace" fw={600}>{link.name}</Text><ZoneBadge name={zone} color={zone ? zoneColors?.get(zone) : undefined} /><Badge variant="dot" color={stateColor[link.operState] ?? 'gray'}>{stateLabel(link.operState)}</Badge></Group>
+                  <Group gap="xs"><InterfaceName device={link.name} names={names} /><ZoneBadge name={zone} color={zone ? zoneColors?.get(zone) : undefined} /><Badge variant="dot" color={stateColor[link.operState] ?? 'gray'}>{stateLabel(link.operState)}</Badge></Group>
                   {link.addresses.filter((address) => address.scope !== 'link').map((address) => <Address key={address.address} value={`${address.address}/${address.prefixLength}`} size="xs" />)}
                 </li>
               );
@@ -100,16 +101,16 @@ function InterfacesWidget({ api, zones, zoneColors, onSessionLost }: WidgetProps
 
 // One line for an interface and its prefix, the same for the uplink that holds the delegation and for every
 // place a part of it went: who, in which zone, what.
-function PrefixLine({ name, zone, color, note, prefix }: { name: string; zone: string | undefined; color?: string; note?: string; prefix: string | null | undefined }) {
+function PrefixLine({ device, names, zone, color, note, prefix }: { device: string; names: Map<string, string>; zone: string | undefined; color?: string; note?: string; prefix: string | null | undefined }) {
   return (
     <div>
-      <Group gap="xs"><Text ff="monospace" fw={600}>{name}</Text><ZoneBadge name={zone} color={color} />{note && <Text size="sm" c="dimmed">{note}</Text>}</Group>
+      <Group gap="xs"><InterfaceName device={device} names={names} /><ZoneBadge name={zone} color={color} />{note && <Text size="sm" c="dimmed">{note}</Text>}</Group>
       {prefix ? <Address value={prefix} size="xs" /> : <Text className="error-text" size="sm">{t('dashboard.prefixes.noPrefix')}</Text>}
     </div>
   );
 }
 
-function PrefixesWidget({ api, zones, zoneColors, onSessionLost }: WidgetProps) {
+function PrefixesWidget({ api, zones, zoneColors, names, onSessionLost }: WidgetProps) {
   const resource = usePolledResource(useCallback(() => api.prefixes(), [api]), onSessionLost, pollMilliseconds);
   return (
     <Loaded resource={resource} what={t('dashboard.prefixes.what')}>
@@ -121,16 +122,16 @@ function PrefixesWidget({ api, zones, zoneColors, onSessionLost }: WidgetProps) 
               const wanZone = zones.get(wan.interface);
               return (
                 <li key={wan.interface}>
-                  <PrefixLine name={wan.interface} zone={wanZone} color={wanZone ? zoneColors?.get(wanZone) : undefined} note={t('dashboard.prefixes.delegated')} prefix={wan.current?.prefix} />
+                  <PrefixLine device={wan.interface} names={names} zone={wanZone} color={wanZone ? zoneColors?.get(wanZone) : undefined} note={t('dashboard.prefixes.delegated')} prefix={wan.current?.prefix} />
                   {/* A segment's subnet ID and a pool's are separate number spaces, so the prefix is the key. */}
                   <ul className="plain-list prefix-parts">
                     {wan.segments.filter((place) => place.prefix).map((place) => {
                       const z = zones.get(place.interface);
-                      return <li key={place.prefix}><PrefixLine name={place.interface} zone={z} color={z ? zoneColors?.get(z) : undefined} prefix={place.prefix} /></li>;
+                      return <li key={place.prefix}><PrefixLine device={place.interface} names={names} zone={z} color={z ? zoneColors?.get(z) : undefined} prefix={place.prefix} /></li>;
                     })}
                     {wan.pools.filter((place) => place.prefix).map((place) => {
                       const z = zones.get(place.interface);
-                      return <li key={place.prefix}><PrefixLine name={place.interface} zone={z} color={z ? zoneColors?.get(z) : undefined} note={t('dashboard.prefixes.pool')} prefix={place.prefix} /></li>;
+                      return <li key={place.prefix}><PrefixLine device={place.interface} names={names} zone={z} color={z ? zoneColors?.get(z) : undefined} note={t('dashboard.prefixes.pool')} prefix={place.prefix} /></li>;
                     })}
                   </ul>
                   {wan.notFitting.length > 0 && <Text className="error-text" size="sm">{t('dashboard.prefixes.noRoom', { names: wan.notFitting.join(', ') })}</Text>}
@@ -153,23 +154,25 @@ export function DashboardScreen({ api, session, system, notifications, update, o
   // that may not read the configuration has its answer at once, and it is that there are none to know.
   const canReadConfig = session.capabilities.includes('configuration.read');
   const zoneMap = useResource(useCallback(async () => {
-    if (!canReadConfig) return { zones: noZones, zoneColors: noZones };
+    if (!canReadConfig) return { zones: noZones, zoneColors: noZones, names: noZones };
     const snapshot = await api.config();
-    const zones = zonesByInterface(snapshot, await api.previewNetwork(snapshot.savedVersion));
+    const preview = await api.previewNetwork(snapshot.savedVersion);
+    const zones = zonesByInterface(snapshot, preview);
     const zoneColors = new Map(snapshot.value.zones.filter((z) => z.color).map((z) => [z.name, z.color!]));
-    return { zones, zoneColors };
+    return { zones, zoneColors, names: namesByInterface(snapshot, preview) };
   }, [api, canReadConfig]), onSessionLost);
   useVisiblePoll(zoneMap.refresh, pollMilliseconds, !zoneMap.data);
   const zones = zoneMap.data?.zones ?? noZones;
   const zoneColors = zoneMap.data?.zoneColors ?? noZones;
+  const names = zoneMap.data?.names ?? noZones;
   const zonesKnown = zoneMap.data !== undefined;
   const trafficChoice = useState<TrafficChoice>({});
   const all: Array<{ id: string; title: string; to?: string; more?: string; capability: string; body: ReactNode }> = [
     { id: 'system', title: t('dashboard.system.title'), to: '/system/details', more: t('dashboard.system.more'), capability: 'status.read', body: <Loaded resource={system} what={t('system.what')}>{(loaded) => loaded && <SystemWidget info={loaded.info} loadedAt={loaded.loadedAt} update={update} />}</Loaded> },
-    { id: 'interfaces', title: t('dashboard.interfaces.title'), to: '/network/interfaces', more: t('dashboard.interfaces.more'), capability: 'status.read', body: <InterfacesWidget api={api} zones={zones} zoneColors={zoneColors} onSessionLost={onSessionLost} /> },
+    { id: 'interfaces', title: t('dashboard.interfaces.title'), to: '/network/interfaces', more: t('dashboard.interfaces.more'), capability: 'status.read', body: <InterfacesWidget api={api} zones={zones} zoneColors={zoneColors} names={names} onSessionLost={onSessionLost} /> },
     { id: 'resources', title: t('dashboard.resources.title'), capability: 'status.read', body: <ResourcesWidget api={api} onSessionLost={onSessionLost} /> },
-    { id: 'traffic', title: t('dashboard.traffic.title'), capability: 'status.read', body: <TrafficWidget api={api} zones={zones} zoneColors={zoneColors} zonesKnown={zonesKnown} choice={trafficChoice} onSessionLost={onSessionLost} /> },
-    { id: 'prefixes', title: t('dashboard.prefixes.title'), capability: 'status.read', body: <PrefixesWidget api={api} zones={zones} zoneColors={zoneColors} onSessionLost={onSessionLost} /> },
+    { id: 'traffic', title: t('dashboard.traffic.title'), capability: 'status.read', body: <TrafficWidget api={api} zones={zones} zoneColors={zoneColors} names={names} zonesKnown={zonesKnown} choice={trafficChoice} onSessionLost={onSessionLost} /> },
+    { id: 'prefixes', title: t('dashboard.prefixes.title'), capability: 'status.read', body: <PrefixesWidget api={api} zones={zones} zoneColors={zoneColors} names={names} onSessionLost={onSessionLost} /> },
     { id: 'activity', title: t('dashboard.activity.title'), to: '/system/audit', more: t('dashboard.activity.more'), capability: 'audit.read', body: <RecentActivityWidget api={api} onSessionLost={onSessionLost} /> },
     { id: 'notifications', title: t('dashboard.notifications.title'), to: '/system/notifications', more: t('dashboard.notifications.more'), capability: 'notifications.read', body: <NotificationsWidget resource={notifications} /> },
   ];

@@ -36,27 +36,39 @@ export function bindingFindings(preview: Preview, snapshot?: Snapshot) {
   return findings;
 }
 
-// zonesByInterface says which zone the saved configuration puts each interface in, by the interface's name on
-// the box. It is the saved assignment: until it is applied, the live one may differ. An interface gets a zone
-// only when the configuration is clear about it: the link is enabled and will be bound, and no other link
-// claims the same interface, enabled or not: two links on one interface is a conflict to sort out, not a zone.
-export function zonesByInterface(snapshot: Snapshot, preview: Preview) {
+// linksByInterface is each saved link the renderer will bind, by its interface's name on the box. An interface two
+// links claim, enabled or not, is left out: that is a conflict to sort out, not an answer.
+function linksByInterface(snapshot: Snapshot, preview: Preview) {
   const resolved = new Map(preview.resolved.map((item) => [item.link, item.interface]));
   const findings = bindingFindings(preview, snapshot);
-  const zones = new Map<string, string>();
-  const claimed = new Set<string>();
+  const links = new Map<string, SavedLink>();
   const contested = new Set<string>();
   snapshot.value.links.forEach((link, index) => {
     const name = findings.has(index) ? undefined : kernelName(link, resolved);
     if (!name) return;
-    if (claimed.has(name)) contested.add(name);
-    claimed.add(name);
+    if (links.has(name)) contested.add(name);
+    links.set(name, link);
+  });
+  for (const name of contested) links.delete(name);
+  return links;
+}
+
+// zonesByInterface says which zone the saved configuration puts each interface in, by the interface's name on
+// the box. It is the saved assignment: until it is applied, the live one may differ. Only an enabled link's
+// interface gets a zone.
+export function zonesByInterface(snapshot: Snapshot, preview: Preview) {
+  const zones = new Map<string, string>();
+  for (const [name, link] of linksByInterface(snapshot, preview)) {
     const segment = snapshot.value.segments.find((item) => item.link === link.id);
     const zone = segment && snapshot.value.zones.find((item) => item.id === segment.zone);
     if (zone && link.enabled) zones.set(name, zone.name);
-  });
-  for (const name of contested) zones.delete(name);
+  }
   return zones;
+}
+
+// namesByInterface is the name the user gave each interface's link, by the interface's name on the box.
+export function namesByInterface(snapshot: Snapshot, preview: Preview) {
+  return new Map([...linksByInterface(snapshot, preview)].map(([name, link]) => [name, link.name]));
 }
 
 // A zone keeps one colour everywhere. When an explicit colour is saved on the zone it takes precedence;

@@ -324,6 +324,15 @@
   color: #f8fafc;
 }
 
+/* A name the user gave the port, not a device name, and as long as they made it. */
+.np-port-name.named {
+  font-family: inherit;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .np-port-speed {
   font-family: var(--mantine-font-family-monospace);
   font-size: 10px;

@@ -60,10 +60,12 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 	now := time.Now().UTC()
 	var rawMACs []string
 	mgmtIP := ""
+	nics := NewObserved()
 	for _, al := range linksResp.Items {
 		if al.LinkType == "loopback" {
 			continue
 		}
+		nics.Add(al.Name, al.LinkType, al.Kind, al.PermanentAddress)
 		rawMACs = append(rawMACs, al.LinkAddress)
 		if mgmtIP == "" {
 			for _, a := range al.Addresses {
@@ -169,6 +171,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 		snap.MarkUnavailable(driver.SectionZones)
 		snap.MarkUnavailable(driver.SectionFirewalls)
 	} else {
+		Label(snap.Links, savedResp.Value.Links, nics)
 		segsByZone := map[string][]string{}
 		for _, seg := range savedResp.Value.Segments {
 			if seg.Zone != "" {
@@ -250,7 +253,10 @@ type andaruLink struct {
 	OperState   string   `json:"operState"`
 	Flags       []string `json:"flags"`
 	LinkAddress string   `json:"linkAddress"`
-	Addresses   []struct {
+	Kind        string   `json:"kind"`
+	// PermanentAddress is the NIC's hardware MAC, which a physical saved link names.
+	PermanentAddress string `json:"permanentAddress"`
+	Addresses        []struct {
 		Family       string `json:"family"`
 		Address      string `json:"address"`
 		PrefixLength int    `json:"prefixLength"`
@@ -262,6 +268,7 @@ type andaruSavedConfig struct {
 	State        string `json:"state"`
 	SavedVersion string `json:"savedVersion"`
 	Value        struct {
+		Links    []SavedLink `json:"links"`
 		Segments []struct {
 			ID   string `json:"id"`
 			Name string `json:"name"`
