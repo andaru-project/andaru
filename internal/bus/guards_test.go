@@ -238,4 +238,3 @@ func TestPruneThatFailsAtOpenIsRetried(t *testing.T) {
 		}
 	}
 }
-

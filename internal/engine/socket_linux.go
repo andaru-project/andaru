@@ -281,13 +281,11 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	updated := make(chan struct{})
 	go func() { defer close(updated); dynamicDNS.run(lifetime) }()
 	defer func() { cancel(context.Canceled); <-updated }()
-	for _, topic := range []string{gitsync.ResultTopic, gitsync.ProbeResultTopic} {
-		stop, err := events.Subscribe(topic, settingsRepository.receive)
-		if err != nil {
-			return fmt.Errorf("follow settings repository results: %w", err)
-		}
-		defer stop()
+	stopRepository, err := events.SubscribeAll([]string{gitsync.ResultTopic, gitsync.ProbeResultTopic}, settingsRepository.receive)
+	if err != nil {
+		return fmt.Errorf("follow settings repository results: %w", err)
 	}
+	defer stopRepository()
 	committed := make(chan struct{})
 	go func() { defer close(committed); settingsRepository.run(lifetime) }()
 	defer func() { cancel(context.Canceled); <-committed }()

@@ -108,7 +108,7 @@ type Bus struct {
 }
 
 type subscriber struct {
-	filter  string
+	filters []string
 	deliver func(Message) // must not block
 	// queue and gone are a Subscribe's, which Settle fences; nil for a client's, which its connection writes.
 	queue chan pending
@@ -263,7 +263,7 @@ func (b *Bus) Publish(topic string, payload []byte, durable bool) error {
 	b.mu.Lock()
 	targets := make([]*subscriber, 0, len(b.subs))
 	for _, s := range b.subs {
-		if match(s.filter, topic) {
+		if slices.ContainsFunc(s.filters, func(f string) bool { return Match(f, topic) }) {
 			targets = append(targets, s)
 		}
 	}
@@ -287,34 +287,46 @@ type pending struct {
 	fence chan struct{}
 }
 
-// Subscribe calls handler for every event on filter published from now on, durable or not, in order, in a goroutine
-// of the subscription's own: a publisher never waits for it, nor one subscriber for another. While handler is slower
-// than the events, they wait in a queue of subscriberQueue; one that does not fit is dropped for this subscriber, which
-// a durable consumer reads again from the log. The returned function ends the subscription and drops its queue; Close
-// waits for a handler running.
+// Subscribe calls handler for every event on filter published from now on, durable or not, once each, in
+// order, in a goroutine of the subscription's own: a publisher never waits for it, nor one subscriber for another.
+// A sink that must see the events of several filters in the order they were published uses SubscribeAll. While handler
+// is slower than the events, they wait in a queue of subscriberQueue; one that does not fit is dropped for this
+// subscriber, which a durable consumer reads again from the log. The returned function ends the subscription and drops
+// its queue; Close waits for a handler running.
 func (b *Bus) Subscribe(filter string, handler func(topic string, payload []byte)) (func(), error) {
+	return b.SubscribeAll([]string{filter}, handler)
+}
+
+// SubscribeAll is Subscribe to several filters through one queue, each event once whichever filters it matches.
+func (b *Bus) SubscribeAll(filters []string, handler func(topic string, payload []byte)) (func(), error) {
 	queue, gone := make(chan pending, subscriberQueue), make(chan struct{})
 	var dropping atomic.Bool
-	stop, err := b.subscribe(filter, func(m Message) {
+	stop, err := b.subscribe(filters, func(m Message) {
 		select {
 		case queue <- pending{m: m}:
 			dropping.Store(false)
 		case <-gone:
 		default:
 			if !dropping.Swap(true) {
-				b.log.Warn("bus subscriber not keeping up; its events are dropped until it is", "filter", filter)
+				b.log.Warn("bus subscriber not keeping up; its events are dropped until it is", "filters", filters)
 			}
 		}
 	}, queue, gone)
 	if err != nil {
 		return nil, err
 	}
-	b.handlers.Add(1)
 	go func() {
 		defer b.handlers.Done()
 		for {
 			select {
 			case q := <-queue:
+				select { // both may have been ready: an ended subscription handles nothing more
+				case <-gone:
+					return
+				case <-b.closed:
+					return
+				default:
+				}
 				if q.fence != nil {
 					close(q.fence)
 				} else {
@@ -331,8 +343,9 @@ func (b *Bus) Subscribe(filter string, handler func(topic string, payload []byte
 	return func() { once.Do(func() { stop(); close(gone) }) }, nil
 }
 
-// Settle returns once every subscription has handled the events published before it was called, or has ended. It
-// waits for a full queue to take its fence, so it is for tests and for nothing that must not wait.
+// Settle returns once every Subscribe has handled the events published before it was called, or has ended. It
+// waits for a full queue to take its fence, so it is for tests and for nothing that must not wait; a handler that
+// calls it waits for itself.
 func (b *Bus) Settle() {
 	b.mu.Lock()
 	subs := make([]*subscriber, 0, len(b.subs))
@@ -360,15 +373,28 @@ func (b *Bus) Settle() {
 	}
 }
 
-func (b *Bus) subscribe(filter string, deliver func(Message), queue chan pending, gone chan struct{}) (func(), error) {
-	if !validFilter(filter) {
-		return nil, fmt.Errorf("bus: invalid filter %q", filter)
+func (b *Bus) subscribe(filters []string, deliver func(Message), queue chan pending, gone chan struct{}) (func(), error) {
+	if len(filters) == 0 {
+		return nil, errors.New("bus: no filter")
+	}
+	for _, f := range filters {
+		if !validFilter(f) {
+			return nil, fmt.Errorf("bus: invalid filter %q", f)
+		}
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	select {
+	case <-b.closed:
+		return nil, errors.New("bus: closed")
+	default:
+	}
+	if queue != nil { // counted under b.mu, so never while Close waits on a count of zero
+		b.handlers.Add(1)
+	}
 	b.nextSub++
 	id := b.nextSub
-	b.subs[id] = &subscriber{filter: filter, deliver: deliver, queue: queue, gone: gone}
+	b.subs[id] = &subscriber{filters: filters, deliver: deliver, queue: queue, gone: gone}
 	return func() {
 		b.mu.Lock()
 		delete(b.subs, id)

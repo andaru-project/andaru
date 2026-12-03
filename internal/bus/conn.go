@@ -330,7 +330,7 @@ func (c *conn) subscribe(filter string) error {
 	if full {
 		return errors.New("too many subscriptions")
 	}
-	stop, err := c.b.subscribe(filter, func(m Message) {
+	stop, err := c.b.subscribe([]string{filter}, func(m Message) {
 		c.send(frame{Op: "event", Topic: m.Topic, Payload: m.Payload, Seq: m.Seq})
 	}, nil, nil)
 	if err == nil {
@@ -439,7 +439,7 @@ func (c *conn) deliver(r *reading, name, filter string, cursor int64, gap bool) 
 				if len(inflight) >= window {
 					break
 				}
-				if match(filter, m.Topic) {
+				if Match(filter, m.Topic) {
 					if !c.send(frame{Op: "event", Consumer: name, Topic: m.Topic, Payload: m.Payload, Seq: m.Seq}) {
 						return
 					}

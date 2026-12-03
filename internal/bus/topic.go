@@ -37,8 +37,8 @@ func validFilter(filter string) bool {
 	return true
 }
 
-// match reports whether topic is one of the topics filter names.
-func match(filter, topic string) bool {
+// Match reports whether topic is one of the topics filter names.
+func Match(filter, topic string) bool {
 	f, t := strings.Split(filter, "/"), strings.Split(topic, "/")
 	for i, level := range f {
 		if level == "#" {
