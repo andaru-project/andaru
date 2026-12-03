@@ -3505,6 +3505,7 @@ export interface CatalogArgs {
   "shell.upgrade.title": Record<never, never>;
   "shell.upgradeFailed": Record<never, never>;
   "signIn.failed": Record<never, never>;
+  "signIn.source": Record<never, never>;
   "signIn.submit": Record<never, never>;
   "system.bios": Record<never, never>;
   "system.board": Record<never, never>;
@@ -3540,6 +3541,7 @@ export interface CatalogArgs {
   "system.safeMode.kernelArg": Record<never, never>;
   "system.safeMode.settingsHold": Record<never, never>;
   "system.serial": Record<never, never>;
+  "system.source": Record<never, never>;
   "system.threads": { count: number };
   "system.update.available": { version: string | number };
   "system.update.availableNav": Record<never, never>;

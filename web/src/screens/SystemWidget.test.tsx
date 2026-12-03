@@ -27,7 +27,7 @@ afterEach(() => vi.useRealTimers());
 it('shows what the box is, a line for each fact it reports', () => {
   render(<Both info={hardware} loadedAt={Date.now()} />);
   expect(value('Hostname')).toBe('edge');
-  expect(value('Version')).toBe('0.5.0-a.4');
+  expect(value('Version')).toBe('0.5.0-a.4 Source code');
   expect(value('Kernel')).toBe('6.17.8-300.fc43.x86_64');
   expect(value('Clock')).toBe('2026-11-21 12:00 UTC');
   expect(value('Uptime')).toBe('3 days 4 hours');
@@ -44,6 +44,19 @@ it('shows what the box is, a line for each fact it reports', () => {
   expect(value('CPU vulnerabilities')).toBe('all mitigated');
   // The board repeats the machine here, so it has no line of its own; hardware is not called a virtual machine.
   expect(screen.queryByRole('rowheader', { name: 'Board' })).not.toBeInTheDocument();
+});
+
+it.each([
+  ['1.2.3', '/tree/v1.2.3'],
+  ['0.5.0-a.4', '/tree/v0.5.0-a.4'],
+  ['1.2.3-rc.2', '/tree/v1.2.3-rc.2'],
+  ['v2026-12-01.2.0fb6e6d', '/tree/0fb6e6d'],
+  ['0.0.0-pr12', ''],
+  ['development', ''],
+  ['x1.2.3', ''],
+])('links version %s to its source: a release to its tag, a nightly to its commit, else the repository', (version, path) => {
+  render(<MemoryRouter><SystemWidget info={{ ...hardware, version }} loadedAt={Date.now()} /></MemoryRouter>);
+  expect(screen.getByRole('link', { name: 'Source code' })).toHaveAttribute('href', `https://github.com/andaru-project/andaru${path}`);
 });
 
 it('leaves out what a machine does not report, and says a guest is one', () => {

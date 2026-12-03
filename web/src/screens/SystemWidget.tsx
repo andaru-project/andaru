@@ -1,9 +1,10 @@
-import { Alert, Badge, Button, Group, Modal, Paper, Stack, Table, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Group, Modal, Paper, Stack, Table, Text, TextInput, Title } from '@mantine/core';
 import { useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, apiErrorMessage, reportError } from '../api';
 import { bytes, duration, firmwareDate } from '../format';
 import { t } from '../i18n';
+import { sourceUrl } from '../source';
 import type { SafeModeReason, SafeModeStatus, SystemInfo, UpdateStatus } from '../types';
 import { useVisiblePoll, type Resource } from '../useResource';
 import { Loaded } from './Loaded';
@@ -19,6 +20,10 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 function Facts({ children }: { children: ReactNode }) {
   return <Table className="facts" withRowBorders={false} verticalSpacing={2} horizontalSpacing={0}><Table.Tbody>{children}</Table.Tbody></Table>;
+}
+
+function Version({ version }: { version: string }) {
+  return <><span>{version}</span> <Anchor href={sourceUrl(version)} target="_blank" rel="noopener noreferrer" size="xs">{t('system.source')}</Anchor></>;
 }
 
 const list = (names: string[]) => (names.length > 0 ? names.join(', ') : t('system.none'));
@@ -104,7 +109,7 @@ export function SystemWidget({ info, loadedAt, update }: { info: SystemInfo; loa
     <Facts>
       <Row label={t('system.version')}>
         <Group gap="xs" wrap="wrap">
-          <span>{info.version}</span>
+          <Version version={info.version} />
           {info.safeMode?.active && <Badge size="xs" variant="filled" color="orange">{t('system.safeMode')}</Badge>}
           <UpdatePill update={update} />
         </Group>
@@ -136,7 +141,7 @@ export function SystemFacts({ info, loadedAt }: { info: SystemInfo; loadedAt: nu
     <Stack className="details">
       <Card title={t('system.card.software')}>
         <Row label={t('system.hostname')}>{info.hostname || '—'}</Row>
-        <Row label={t('system.version')}>{info.version}</Row>
+        <Row label={t('system.version')}><Version version={info.version} /></Row>
         {info.safeMode?.active && (() => {
           const reasons = formatSafeModeReasons(info.safeMode);
           return <Row label={t('system.safeMode')}>{reasons ? t('system.safeMode.activeReasons', { reasons }) : t('system.safeMode.active')}</Row>;

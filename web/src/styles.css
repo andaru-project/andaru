@@ -130,6 +130,12 @@ body {
   grid-row: 2;
 }
 
+.login-source {
+  grid-row: 3;
+  align-self: start;
+  margin-top: var(--mantine-spacing-md);
+}
+
 .login-card {
   border-top: 4px solid var(--andaru-accent);
   width: min(100%, 26rem);

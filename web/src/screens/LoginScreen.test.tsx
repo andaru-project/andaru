@@ -25,3 +25,9 @@ it('directs an unbootstrapped appliance to the root CLI without accepting a pass
   expect(screen.getByText(/andaru ctl users bootstrap-admin/)).toBeInTheDocument();
   expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
 });
+
+it('offers the source to whoever reaches the sign-in page', () => {
+  render(<LoginScreen setupRequired={false} onLogin={vi.fn()} />);
+
+  expect(screen.getByRole('link', { name: 'Source code' })).toHaveAttribute('href', 'https://github.com/andaru-project/andaru');
+});

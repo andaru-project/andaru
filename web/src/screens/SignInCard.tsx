@@ -1,7 +1,8 @@
-import { Alert, Button, Group, Image, Paper, Stack, Text, Title } from '@mantine/core';
+import { Alert, Anchor, Button, Group, Image, Paper, Stack, Text, Title } from '@mantine/core';
 import type { FormEvent, ReactNode } from 'react';
 import mark from '../andaru-icon.svg';
 import { t } from '../i18n';
+import { sourceRepository } from '../source';
 
 interface SignInCardProps {
   title: string;
@@ -37,6 +38,7 @@ export function SignInCard({ title, description, notice, error, busy, onSubmit, 
           </Stack>
         </form>
       </Paper>
+      <Anchor className="login-source" href={sourceRepository} target="_blank" rel="noopener noreferrer" size="xs" c="dimmed">{t('signIn.source')}</Anchor>
     </div>
   );
 }
