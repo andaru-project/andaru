@@ -93,15 +93,31 @@ func (c *syncCoordinator) restorable(ctx context.Context, st syncSettings) error
 // ownHead is the local repository's HEAD, "" before this node's first commit: an interrupted restore's, HEAD equal to
 // syncRestoreRef, is the fetched head.
 func (c *syncCoordinator) ownHead(ctx context.Context) (string, error) {
-	head, err := c.head(ctx)
-	if err != nil || head == "" {
-		return head, err
-	}
-	restore, err := c.git(ctx, "", "rev-parse", "-q", "--verify", syncRestoreRef+"^{commit}")
-	if err == nil && strings.TrimSpace(restore) == head {
+	head, interrupted, err := c.restoreHead(ctx)
+	if interrupted {
 		return "", nil
 	}
-	return head, nil
+	return head, err
+}
+
+// restoreHead is the local repository's HEAD, and whether it is an interrupted restore's fetched head.
+func (c *syncCoordinator) restoreHead(ctx context.Context) (string, bool, error) {
+	head, err := c.head(ctx)
+	if err != nil || head == "" {
+		return head, false, err
+	}
+	restore, err := c.git(ctx, "", "rev-parse", "-q", "--verify", syncRestoreRef+"^{commit}")
+	return head, err == nil && strings.TrimSpace(restore) == head, nil
+}
+
+// abandonRestore drops an interrupted restore: the branch and the restore's refs, in one transaction, and the index,
+// so the node starts fresh. configure drops the fetch.
+func (c *syncCoordinator) abandonRestore(ctx context.Context) error {
+	_, err := c.git(ctx, "start\ndelete refs/heads/main\ndelete "+syncRestoreRef+"\ndelete "+gitsync.BundleRef+"\ncommit\n", "update-ref", "--stdin")
+	if err == nil {
+		_, err = c.git(ctx, "", "read-tree", "--empty")
+	}
+	return err
 }
 
 // askFetch asks outbound to fetch the remote's head for this node and verify it against signers.

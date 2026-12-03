@@ -77,6 +77,7 @@ var (
 	errSyncIdentityNotExported = errors.New("the sync identity was not exported")
 	errSyncIdentityInUse       = errors.New("the local repository holds commits encrypted to the sync identity")
 	errSyncNodeInUse           = errors.New("the local repository holds commits of the node's folder")
+	errSyncRestoreInterrupted  = errors.New("the local branch is an interrupted restore's fetched head")
 )
 
 // syncSettings are <stateDir>/sync/settings.json.
@@ -334,7 +335,7 @@ func (c *syncCoordinator) generateIdentity(ctx context.Context) (string, error) 
 	st, err := c.load()
 	head := ""
 	if err == nil {
-		head, err = c.head(ctx)
+		head, err = c.ownHead(ctx)
 	}
 	switch {
 	case err != nil:
@@ -386,20 +387,21 @@ func (c *syncCoordinator) exportIdentity(ctx context.Context, passphrase string)
 // configure sets the repository, its pinned host key and the node name, and creates the deploy and signing keys the
 // setup shows. Sync must be disabled. An empty hostKey keeps the pin unless the repository changes. Another
 // repository or host key forgets the last push; the node's folder cannot move once the local repository holds it.
+// Any of the three changed abandons an interrupted restore.
 func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, node string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st, err := c.load()
-	head := ""
+	head, interrupted := "", false
 	if err == nil {
-		head, err = c.head(ctx)
+		head, interrupted, err = c.restoreHead(ctx)
 	}
 	switch {
 	case err != nil:
 		return err
 	case st.Enabled:
 		return errSyncEnabled
-	case st.NodeName != "" && node != st.NodeName && head != "":
+	case st.NodeName != "" && node != st.NodeName && head != "" && !interrupted:
 		return errSyncNodeInUse
 	}
 	for _, name := range []string{"deploy", "signing"} {
@@ -417,14 +419,20 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 	}
 	if moved || node != st.NodeName {
 		c.fetch = nil // verified for another repository, pin or node
+		if interrupted {
+			if err = c.abandonRestore(ctx); err != nil {
+				return err
+			}
+		}
 	}
 	st.RepositoryURL, st.HostKey, st.NodeName = repository, hostKey, node
 	return c.save(st)
 }
 
-// setEnabled turns committing on or off. Enabling needs the settings, the pinned host key and the exported identity.
+// setEnabled turns committing on or off. Enabling needs the settings, the pinned host key and the exported identity,
+// and no interrupted restore.
 // Either forgets the last push, which was to the repository as it was then; disabling forgets the commit error.
-func (c *syncCoordinator) setEnabled(enabled bool) error {
+func (c *syncCoordinator) setEnabled(ctx context.Context, enabled bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st, err := c.load()
@@ -444,6 +452,10 @@ func (c *syncCoordinator) setEnabled(enabled bool) error {
 			return errSyncIdentityRequired
 		case !st.IdentityExported:
 			return errSyncIdentityNotExported
+		}
+		// commitAll would continue the fetched head's history, another node's, and push it whole.
+		if _, interrupted, err := c.restoreHead(ctx); err != nil || interrupted {
+			return cmp.Or(err, errSyncRestoreInterrupted)
 		}
 	}
 	st.Enabled = enabled
