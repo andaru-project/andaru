@@ -25,6 +25,7 @@ import { DdnsScreen } from './screens/DdnsScreen';
 import { InterfacesScreen } from './screens/InterfacesScreen';
 import { IPsecScreen } from './screens/IPsecScreen';
 import { Bell } from './screens/Marks';
+import { LogsScreen } from './screens/LogsScreen';
 import { MetricsScreen } from './screens/MetricsScreen';
 import { NatScreen } from './screens/NatScreen';
 import { OpenVPNScreen } from './screens/OpenVPNScreen';
@@ -95,6 +96,7 @@ const pageTitles: Record<string, string> = {
   '/system/roles': t('page.system.roles'),
   '/system/tokens': t('page.system.tokens'),
   '/system/audit': t('page.system.audit'),
+  '/system/logs': t('page.system.logs'),
   '/system/upgrade': t('page.system.upgrade'),
   '/system/session': t('page.system.session'),
 };
@@ -285,6 +287,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
         { to: '/system/roles', label: t('nav.system.roles'), visible: capabilities.has('users.read') || canReadChanges },
         { to: '/system/tokens', label: t('nav.system.tokens'), visible: capabilities.has('tokens.manageSelf') || capabilities.has('tokens.manageAll') },
         { to: '/system/audit', label: t('nav.system.audit'), visible: capabilities.has('audit.read') },
+        { to: '/system/logs', label: t('nav.system.logs'), visible: capabilities.has('logs.read') || canReadChanges },
       ],
     },
   ].map((group) => ({ ...group, items: group.items.filter((item) => item.visible) })).filter((group) => group.items.length > 0);
@@ -341,6 +344,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
     ['/system/roles', <RolesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/system/tokens', <TokensScreen api={api} session={session} onSessionLost={onSessionLost} />],
     ['/system/audit', <AuditScreen api={api} onSessionLost={onSessionLost} />],
+    ['/system/logs', <LogsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
   ];
 
   return (

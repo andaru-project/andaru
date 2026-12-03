@@ -249,7 +249,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 			return
 		}
 		switch r.URL.Path {
-		case "/api/v1/status/links", "/api/v1/status/prefixes", "/api/v1/status/leases", "/api/v1/status/lldp", "/api/v1/status/offloads", "/api/v1/status/system", "/api/v1/status/usage", "/api/v1/status/traffic", "/api/v1/status/connections", "/api/v1/openapi.json":
+		case "/api/v1/status/links", "/api/v1/status/prefixes", "/api/v1/status/leases", "/api/v1/status/lldp", "/api/v1/status/offloads", "/api/v1/status/system", "/api/v1/status/usage", "/api/v1/status/traffic", "/api/v1/status/connections", "/api/v1/openapi.json", logsPath:
 		default:
 			writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
 			return
@@ -257,6 +257,10 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed))
+			return
+		}
+		if r.URL.Path == logsPath {
+			serveLogs(w, r)
 			return
 		}
 		if r.URL.Path == "/api/v1/openapi.json" {

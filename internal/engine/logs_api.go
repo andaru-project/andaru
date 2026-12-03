@@ -1,0 +1,225 @@
+package engine
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/redact"
+)
+
+// Message keys of the log viewer.
+const (
+	logsQueryInvalid msg.Key = "api.logs.queryInvalid"
+	logsUnavailable  msg.Key = "api.logs.unavailable"
+)
+
+const (
+	logsPath         = "/api/v1/logs"
+	defaultLogsLimit = 100
+	maxLogsLimit     = 500
+	logsTimeout      = 10 * time.Second
+)
+
+// logSources are journalctl's matches for each source. Units are named, not globbed as andaru-*: that would take in
+// the add-ons' logs, which addons.read guards.
+var logSources = map[string][]string{
+	// nftables logs a rule's packets to the kernel log, prefixed "andaru <rule id> " (internal/render/nft.go).
+	"firewall": {"--case-sensitive=true", "--grep=^andaru ", "_TRANSPORT=kernel"},
+	"dhcp":     {"--unit=kea-dhcp4.service", "--unit=kea-dhcp6.service"},
+	"dns":      {"--unit=unbound.service"},
+	"andaru": {
+		"--unit=andaru-engine.service", "--unit=andaru-web.service", "--unit=andaru-outbound.service",
+		"--unit=andaru-leases.service", "--unit=andaru-prefixes.service", "--unit=andaru-metrics.service",
+		"--unit=andaru-network-boot.service", "--unit=andaru-upnp.service", "--unit=andaru-update-check.service",
+		"--unit=andaru-factory-reset.service", "--unit=andaru-install-cleanup.service",
+		// The applies and their rollbacks run as transient units (runner_linux.go).
+		"--unit=andaru-realize-*", "--unit=andaru-rollback-*",
+	},
+}
+
+type logEntry struct {
+	Time       string `json:"time"`
+	Priority   int    `json:"priority"`
+	Identifier string `json:"identifier"`
+	Message    string `json:"message"`
+}
+
+type logsPage struct {
+	Items      []logEntry `json:"items"`
+	NextCursor string     `json:"nextCursor,omitempty"`
+}
+
+// readJournal runs journalctl with args and returns up to limit entries and the last one's cursor; tests replace it.
+var readJournal = func(ctx context.Context, args []string, limit int) ([]logEntry, string, error) {
+	cmd := exec.CommandContext(ctx, "/usr/bin/journalctl", args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &limitedBuffer{buf: &stderr, limit: maxAddonStderrBytes}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, "", err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, "", err
+	}
+	entries, cursor, parseErr := parseJournalJSON(out, limit)
+	if parseErr != nil {
+		_ = cmd.Process.Kill()
+	}
+	// --grep exits 1, silently, when nothing matches.
+	if err := cmd.Wait(); err != nil && parseErr == nil && (len(entries) > 0 || stderr.Len() > 0 || cmd.ProcessState.ExitCode() != 1) {
+		return nil, "", fmt.Errorf("journalctl: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return entries, cursor, parseErr
+}
+
+// parseJournalJSON reads journalctl's -o json lines. journalctl leaves out a field over 4 KiB (null), which bounds
+// each line, and -n the count.
+func parseJournalJSON(r io.Reader, limit int) ([]logEntry, string, error) {
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 64<<10), 1<<20)
+	entries := []logEntry{}
+	cursor := ""
+	for scanner.Scan() && len(entries) < limit {
+		var raw struct {
+			Cursor     string          `json:"__CURSOR"`
+			Realtime   string          `json:"__REALTIME_TIMESTAMP"`
+			Priority   string          `json:"PRIORITY"`
+			Identifier json.RawMessage `json:"SYSLOG_IDENTIFIER"`
+			Unit       json.RawMessage `json:"_SYSTEMD_UNIT"`
+			Message    json.RawMessage `json:"MESSAGE"`
+		}
+		if err := json.Unmarshal(scanner.Bytes(), &raw); err != nil {
+			return nil, "", fmt.Errorf("journalctl: %w", err)
+		}
+		micros, err := strconv.ParseInt(raw.Realtime, 10, 64)
+		if err != nil {
+			return nil, "", fmt.Errorf("journalctl: an entry's time %q", raw.Realtime)
+		}
+		priority, err := strconv.Atoi(raw.Priority)
+		if err != nil || priority < 0 || priority > 7 {
+			priority = 6 // journald's default when a program gives none
+		}
+		identifier := journalText(raw.Identifier)
+		if identifier == "" {
+			identifier = journalText(raw.Unit)
+		}
+		entries = append(entries, logEntry{
+			Time:       time.UnixMicro(micros).UTC().Format(time.RFC3339Nano),
+			Priority:   priority,
+			Identifier: identifier,
+			Message:    redact.Text(journalText(raw.Message), redact.Known()),
+		})
+		cursor = raw.Cursor
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, "", fmt.Errorf("journalctl: %w", err)
+	}
+	return entries, cursor, nil
+}
+
+// journalText is a journal field as text: journalctl writes a string, an array of bytes when the value is not UTF-8,
+// an array of values when the field repeats (the first is taken) and null when the value is too large.
+func journalText(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var b []byte
+	var numbers []int
+	if json.Unmarshal(raw, &numbers) == nil {
+		for _, n := range numbers {
+			b = append(b, byte(n))
+		}
+		return strings.ToValidUTF8(string(b), string(utf8.RuneError))
+	}
+	var values []json.RawMessage
+	if json.Unmarshal(raw, &values) == nil && len(values) > 0 {
+		return journalText(values[0])
+	}
+	return ""
+}
+
+// serveLogs answers GET /api/v1/logs: one source's entries, newest first, between since and until, a page of limit
+// at a time; cursor continues from a page's last entry towards older ones.
+func serveLogs(w http.ResponseWriter, r *http.Request) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	invalid := func() { writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(logsQueryInvalid)) }
+	if err != nil {
+		invalid()
+		return
+	}
+	for key, values := range query {
+		switch key {
+		case "source", "since", "until", "limit", "cursor":
+		default:
+			invalid()
+			return
+		}
+		if len(values) != 1 || values[0] == "" {
+			invalid()
+			return
+		}
+	}
+	matches, ok := logSources[query.Get("source")]
+	if !ok {
+		invalid()
+		return
+	}
+	limit := defaultLogsLimit
+	if raw := query.Get("limit"); raw != "" {
+		if limit, err = strconv.Atoi(raw); err != nil || limit < 1 || limit > maxLogsLimit || strconv.Itoa(limit) != raw {
+			invalid()
+			return
+		}
+	}
+	args := []string{"--no-pager", "--quiet", "--output=json", "--reverse", "--lines=" + strconv.Itoa(limit),
+		"--output-fields=MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_SYSTEMD_UNIT"}
+	for _, bound := range []string{"since", "until"} {
+		if raw := query.Get(bound); raw != "" {
+			at, err := time.Parse(time.RFC3339Nano, raw)
+			if err != nil {
+				invalid()
+				return
+			}
+			// The journal's clock counts microseconds.
+			args = append(args, fmt.Sprintf("--%s=@%d.%06d", bound, at.Unix(), at.Nanosecond()/1000))
+		}
+	}
+	if cursor := query.Get("cursor"); cursor != "" {
+		if !addonLogCursorPattern.MatchString(cursor) {
+			invalid()
+			return
+		}
+		// With --reverse, after the cursor is older than it.
+		args = append(args, "--after-cursor="+cursor)
+	}
+	args = append(args, matches...)
+	ctx, cancel := context.WithTimeout(r.Context(), logsTimeout)
+	defer cancel()
+	entries, cursor, err := readJournal(ctx, args, limit)
+	if err != nil {
+		if r.Context().Err() == nil {
+			slog.ErrorContext(r.Context(), "logs unavailable", "error", err)
+		}
+		writeMessage(w, r, http.StatusServiceUnavailable, "LOGS_UNAVAILABLE", msg.New(logsUnavailable))
+		return
+	}
+	page := logsPage{Items: entries}
+	if len(entries) == limit {
+		page.NextCursor = cursor
+	}
+	writeJSON(w, r, http.StatusOK, page)
+}

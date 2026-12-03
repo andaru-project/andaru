@@ -175,6 +175,9 @@ type declaration struct {
 	} `json:"vpn"`
 	UPnP    *upnpService    `json:"upnp"`
 	Metrics *metricsService `json:"metrics"`
+	Logs    *struct {
+		RetentionDays int `json:"retentionDays"`
+	} `json:"logs"`
 }
 
 // acmeOrder is what the packet filter needs of an ACME order: whether it answers HTTP-01, and on which segments.

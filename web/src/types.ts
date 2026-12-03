@@ -389,6 +389,20 @@ export interface UpnpRule {
   description?: string;
 }
 
+export type LogSource = 'firewall' | 'dhcp' | 'dns' | 'andaru';
+
+export interface LogEntry {
+  time: string;
+  // syslog priority: 0 emergency to 7 debug.
+  priority: number;
+  identifier: string;
+  message: string;
+}
+
+export interface LogSettings {
+  retentionDays: number;
+}
+
 export interface UpnpService {
   enabled: boolean;
   externalSegment: string;

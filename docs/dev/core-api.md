@@ -718,6 +718,16 @@ printf '%s\n' '{"enabled":true,"nodeExporter":true,"segments":["'"$LAN"'"],"port
 - **Lookups:** the listener asks the engine, on each request, where an add-on's metric answers, over `/run/andaru-metrics/engine.sock`, which only the user `andaru-metrics` may use. The engine reads the live generation's add-ons, their manifests and settings as it pinned them.
 - **Rendering:** `/run/andaru-metrics/listener/metrics.json` (and `metrics.crt`, `metrics.key` with HTTPS), run by `andaru-metrics.service` as the user `andaru-metrics`, which loads that directory as its credentials; `/run/andaru-metrics/node-exporter.env`, node_exporter's arguments, run by `prometheus-node-exporter.service` through Andaru's drop-in. node_exporter listens on `127.0.0.1:9199`, with the systemd collector for Andaru's units and the textfile directory `/run/andaru-textfile`. An apply that leaves a unit's files unchanged leaves it running.
 
+### Logs
+
+`GET /api/v1/logs` (`logs.read`) reads the journal of one `source`, newest first: `firewall` (packets matched by rules with `log` on, which nftables logs to the kernel log prefixed `andaru <rule id> `), `dhcp` (Kea), `dns` (Unbound) or `andaru` (Andaru's own services, its applies and rollbacks; not the add-ons, whose logs `addons.read` guards). `since` and `until` (RFC 3339) bound the time, `limit` (1 to 500, default 100) the page, and a full page's `nextCursor`, passed as `cursor`, reads the next older one. Each entry is `{ "time", "priority", "identifier", "message" }`; a message is scrubbed of the secret store's values and is empty when journald holds it as larger than 4 KiB. The engine runs `journalctl`; 503 `LOGS_UNAVAILABLE` when it fails.
+
+The `logs` singleton (`/api/v1/config/logs`, `If-Match: "logs.<version>"`) sets `retentionDays`, 1 to 90: `/run/systemd/journald.conf.d/50-andaru.conf` with `MaxRetentionSec=<days>day`, which overrides the image's file of the same name in `/usr/lib/systemd/journald.conf.d`, 30 days. An apply that adds, changes or drops it reloads journald. Longer retention means shipping the logs elsewhere, which is journald's job.
+
+```sh
+printf '%s\n' '{"retentionDays":14}' | sudo andaru ctl config replace --version 0 logs
+```
+
 ### Dynamic DNS
 
 The collection `ddns` (`andaru ctl config … ddns`, `/api/v1/config/ddns`) keeps host names' A and AAAA records pointing at the box's addresses, or at a LAN host's, while the ISP changes them. Design: [Dynamic DNS](../superpowers/specs/2026-11-29-ddns-design.md). Entries take effect when saved, without an apply.

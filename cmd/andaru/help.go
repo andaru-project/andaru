@@ -253,7 +253,7 @@ Commands:
 Collections: links, segments, zones, aliases/addresses, aliases/ports, dhcp,
   dhcp6, virtualAddresses, notifications/channels, rules, nat/port-forwards,
   nat/one-to-one, routes, vpn/wireguard, vpn/ipsec, vpn/openvpn, ddns
-Singletons: management, nat/outbound, dns, upnp, metrics
+Singletons: management, nat/outbound, dns, upnp, metrics, logs
 Lists: rules, nat/port-forwards, nat/one-to-one
 
 Options:

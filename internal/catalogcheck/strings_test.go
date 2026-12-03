@@ -33,6 +33,7 @@ var plainTextFields = map[string]string{
 	"internal/addonscript.Action.Message":                 "an add-on's log line",
 	"internal/bus.frame.Message":                          "the add-on bus protocol: its errors answer add-on code",
 	"internal/config.AliasSearchItem.Summary":             "an alias's content: addresses, ports, member names",
+	"internal/engine.logEntry.Message":                    "a journal entry's text, as its program logged it",
 	"internal/config.pkiCertInfo.Subject":                 "a certificate's subject name",
 	"internal/netplane/driver/opnsense.pingJob.LastError": "decoded from OPNsense",
 	"internal/netplane/model.ServiceStatus.Summary":       "a device's service description",

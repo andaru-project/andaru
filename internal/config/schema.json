@@ -1210,6 +1210,7 @@
         "configuration.confirm",
         "configuration.read",
         "configuration.write",
+        "logs.read",
         "notifications.manage",
         "notifications.read",
         "status.read",
@@ -1609,6 +1610,9 @@
         "metrics": {
           "$ref": "#/$defs/metricsStored"
         },
+        "logs": {
+          "$ref": "#/$defs/logSettings"
+        },
         "dhcp6": {
           "type": "array",
           "maxItems": 64,
@@ -1858,6 +1862,9 @@
         },
         "metrics": {
           "$ref": "#/$defs/metricsView"
+        },
+        "logs": {
+          "$ref": "#/$defs/logSettings"
         },
         "dhcp6": {
           "type": "array",
@@ -2541,6 +2548,31 @@
                   },
                   "collection": {
                     "enum": [
+                      "logs"
+                    ]
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/logSettings"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "replace"
+                  },
+                  "collection": {
+                    "enum": [
                       "metrics"
                     ]
                   },
@@ -2570,7 +2602,8 @@
                       "nat.outbound",
                       "dns",
                       "upnp",
-                      "metrics"
+                      "metrics",
+                      "logs"
                     ]
                   },
                   "expectedVersion": {
@@ -4857,6 +4890,20 @@
         }
       ],
       "unevaluatedProperties": false
+    },
+    "logSettings": {
+      "type": "object",
+      "properties": {
+        "retentionDays": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 90
+        }
+      },
+      "required": [
+        "retentionDays"
+      ],
+      "additionalProperties": false
     },
     "upnpService": {
       "type": "object",
