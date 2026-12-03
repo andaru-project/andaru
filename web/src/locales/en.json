@@ -5115,6 +5115,7 @@
   "shell.upgrade.title": "Finish the upgrade",
   "shell.upgradeFailed": "Could not check upgrade status",
   "signIn.failed": "Sign-in failed",
+  "signIn.source": "Source code",
   "signIn.submit": "Sign in",
   "system.bios": "BIOS",
   "system.board": "Board",

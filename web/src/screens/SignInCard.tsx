@@ -2,9 +2,7 @@ import { Alert, Anchor, Button, Group, Image, Paper, Stack, Text, Title } from '
 import type { FormEvent, ReactNode } from 'react';
 import mark from '../andaru-icon.svg';
 import { t } from '../i18n';
-
-// Andaru's source, offered to everyone who uses it over the network, as the AGPL asks.
-export const sourceRepository = 'https://github.com/andaru-project/andaru';
+import { sourceRepository } from '../source';
 
 interface SignInCardProps {
   title: string;
@@ -40,7 +38,7 @@ export function SignInCard({ title, description, notice, error, busy, onSubmit, 
           </Stack>
         </form>
       </Paper>
-      <Anchor className="login-source" href={sourceRepository} target="_blank" rel="noopener noreferrer" size="xs" c="dimmed">{t('system.source')}</Anchor>
+      <Anchor className="login-source" href={sourceRepository} target="_blank" rel="noopener noreferrer" size="xs" c="dimmed">{t('signIn.source')}</Anchor>
     </div>
   );
 }

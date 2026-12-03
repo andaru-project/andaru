@@ -3505,6 +3505,7 @@ export interface CatalogArgs {
   "shell.upgrade.title": Record<never, never>;
   "shell.upgradeFailed": Record<never, never>;
   "signIn.failed": Record<never, never>;
+  "signIn.source": Record<never, never>;
   "signIn.submit": Record<never, never>;
   "system.bios": Record<never, never>;
   "system.board": Record<never, never>;
