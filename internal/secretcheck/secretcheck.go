@@ -58,6 +58,7 @@ var allowed = map[string][]string{
 		"internal/config.outboundSecretsOf",  // the secret store, reading what andaru-outbound may send
 		"internal/config.Store.SecretValues", // the secret store, reading what no notification may carry
 		"internal/outbound.Service.secrets",  // andaru-outbound, reading the secrets file
+		"internal/outbound.learn",            // andaru-outbound, scrubbing its logs of the secrets file's values
 	},
 	opConvert: slices.Concat([]string{
 		"internal/engine.secretsFile.replace", // writes the secrets file andaru-outbound reads

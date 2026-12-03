@@ -150,6 +150,8 @@ func TestHandler(t *testing.T) {
 			return a
 		}})))
 	before := log.With("early", "hunter2!x") // known only later: left as it was
+	// A map's secret-named keys are hidden, in a map within it too, before anything is learnt.
+	log.Info("settings", "settings", map[string]any{"user": "bob", "inner": map[string]string{"apiKey": "k-1"}, "password": "pw"})
 	Learn(testValues)
 	log.With("url", "https://hooks.example/T0KEN/abc?x=1&y=2").Info("sent with hunter2!x",
 		"error", errors.New("bad token s3cr3t-T0ken+/="), "apiKey", 42, "count", 3,
@@ -157,7 +159,8 @@ func TestHandler(t *testing.T) {
 		"raw", json.RawMessage(`"hunter2!x"`), "at", (*time.Time)(nil))
 	before.Info("x")
 	log.WithGroup("w").Info("in a group", "a", "hunter2!x")
-	want := `level=INFO msg="sent with ***" url=*** error="bad token ***" apiKey=*** count=3 g.auth=*** g.list=[***] ok=fine out="got ***" raw="\"***\"" at=<nil>` + "\n" +
+	want := `level=INFO msg=settings settings="map[inner:map[apiKey:***] password:*** user:bob]"` + "\n" +
+		`level=INFO msg="sent with ***" url=*** error="bad token ***" apiKey=*** count=3 g.auth=*** g.list=[***] ok=fine out="got ***" raw="\"***\"" at=<nil>` + "\n" +
 		`level=INFO msg=x early=hunter2!x` + "\n" + `level=INFO msg="in a group" w.a=***` + "\n"
 	if out.String() != want {
 		t.Errorf("logged\n%s\nwant\n%s", out.String(), want)

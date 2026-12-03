@@ -29,6 +29,7 @@ import (
 	"github.com/andaru-project/andaru/internal/gitsync"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
+	scrub "github.com/andaru-project/andaru/internal/redact"
 	"github.com/andaru-project/andaru/internal/secret"
 	"github.com/andaru-project/andaru/web/src/locales"
 )
@@ -53,6 +54,8 @@ func newBench(t *testing.T) *bench {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
+	// The service learns its secrets file's values, which the bus, in this process too, then scrubs from events.
+	t.Cleanup(func() { scrub.Learn(nil) })
 	b := &bench{t: t, dir: dir, cache: filepath.Join(dir, "cache"), raised: make(chan raised, 256), secrets: delivery.Secrets{}}
 	if err := os.Mkdir(b.cache, 0o700); err != nil {
 		t.Fatal(err)
@@ -1099,5 +1102,22 @@ func TestUnreadableSecretsQuoteNothing(t *testing.T) {
 	_, err := (&Service{SecretsFile: path}).secrets("ch", "d", map[string]string{"/webhook/url": "hook"})
 	if err == nil || strings.Contains(err.Error(), "Z") || !strings.Contains(err.Error(), "byte 8") {
 		t.Fatalf("error %v", err)
+	}
+}
+
+// Reading the secrets file teaches the logs every value in it, another channel's too, even for a job it refuses.
+func TestSecretsFileTeachesTheLogs(t *testing.T) {
+	defer scrub.Learn(nil)
+	file := filepath.Join(t.TempDir(), "secrets.json")
+	raw, _ := json.Marshal(delivery.Secrets{"ch": {Destination: "d", Values: map[string]string{"A": "hunter2!x"}},
+		"other": {Destination: "e", Values: map[string]string{"B": "s3cr3t-T0ken"}}})
+	if err := os.WriteFile(file, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&Service{SecretsFile: file}).secrets("ch", "elsewhere", nil); !isMessage(err, "outbound.secrets.otherDestination") {
+		t.Fatalf("secrets: %v", err)
+	}
+	if got := scrub.Text("hunter2!x and s3cr3t-T0ken", scrub.Known()); got != "*** and ***" {
+		t.Fatalf("scrubbed %q", got)
 	}
 }

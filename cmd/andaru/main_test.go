@@ -697,7 +697,7 @@ func TestEngineLoggerScrubs(t *testing.T) {
 	defer redact.Learn(nil)
 	redact.Learn([]secret.SecretValue{"hunter2!x"})
 	var out bytes.Buffer
-	engineLogger(&out).Warn("login hunter2!x refused", "password", "plain-pw", "user", "bob")
+	scrubbedLogger(&out).Warn("login hunter2!x refused", "password", "plain-pw", "user", "bob")
 	if s := out.String(); strings.Contains(s, "hunter2") || strings.Contains(s, "plain-pw") || !strings.Contains(s, "user=bob") {
 		t.Fatalf("logged %s", s)
 	}

@@ -27,6 +27,7 @@ import (
 	"github.com/andaru-project/andaru/internal/gitsync"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
+	scrub "github.com/andaru-project/andaru/internal/redact"
 	"github.com/andaru-project/andaru/internal/secret"
 )
 
@@ -624,6 +625,7 @@ func (s *Service) secrets(id, destination string, names map[string]string) (map[
 	if err != nil {
 		return nil, msg.Wrap(secretsUnreadable, err)
 	}
+	learn(file)
 	saved, ok := file[id]
 	if !ok || saved.Destination != destination {
 		return nil, msg.New(secretsElsewhere)
@@ -637,6 +639,20 @@ func (s *Service) secrets(id, destination string, names map[string]string) (map[
 		values[place] = v
 	}
 	return values, nil
+}
+
+// learn makes the file's values, every job's, the secrets andaru-outbound's logs are scrubbed of (scrub.Learn): it
+// holds no others, and any of them may come back in a library's or a remote service's error.
+func learn(file delivery.Secrets) {
+	var values []secret.SecretValue
+	for _, saved := range file {
+		store := secret.Map(saved.Values)
+		for name := range saved.Values {
+			v, _ := secret.Ref(name, true).Reveal(store)
+			values = append(values, v)
+		}
+	}
+	scrub.Learn(values)
 }
 
 // resolve reads the values of the secrets job names, by their places, from the secrets file at each attempt: the
