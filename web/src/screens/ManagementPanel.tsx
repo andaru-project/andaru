@@ -11,6 +11,8 @@ import { ZoneBadge } from './ZoneBadge';
 interface ManagementPanelProps {
   api: ApiClient;
   snapshot?: Snapshot;
+  // The fingerprint of the certificate the web UI serves, when known.
+  webCertificateSha256?: string;
   canWrite: boolean;
   onSaved(): void;
   onRefresh?(): void;
@@ -280,7 +282,7 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
   );
 }
 
-export function ManagementPanel({ api, snapshot, canWrite, onSaved, onRefresh, onSessionLost }: ManagementPanelProps) {
+export function ManagementPanel({ api, snapshot, webCertificateSha256, canWrite, onSaved, onRefresh, onSessionLost }: ManagementPanelProps) {
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState('');
   const [editing, setEditing] = useState<{ current: SavedObject<ManagementConfig> | null; freshSnapshot: Snapshot } | null>(null);
@@ -405,6 +407,12 @@ export function ManagementPanel({ api, snapshot, canWrite, onSaved, onRefresh, o
                   <SectionLink to="/system/certificates">{t('management.summary.manageCertificates')}</SectionLink>
                 </Group>
               </Stack>
+            )}
+            {webCertificateSha256 && (
+              <Group gap="xs" wrap="wrap">
+                <Text size="sm" c="dimmed">{t('management.summary.fingerprint')}</Text>
+                <Text size="sm" ff="monospace" style={{ overflowWrap: 'anywhere' }}>{webCertificateSha256}</Text>
+              </Group>
             )}
           </Stack>
         </Paper>

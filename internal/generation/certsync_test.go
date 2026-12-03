@@ -2,6 +2,7 @@ package generation
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,7 +42,11 @@ func TestSyncCertificates(t *testing.T) {
 	for path, want := range map[string]string{WebCertificate: "CERT\n", WebKey: "KEY\n", "/run/andaru-addons/proxy/certs/web.key": "KEY\n", "/run/andaru-addons/proxy/certs/cert-crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f.pem": "PEM\n"} {
 		info, err := os.Stat(root + path)
 		got, _ := os.ReadFile(root + path)
-		if err != nil || info.Mode().Perm() != 0o400 || string(got) != want {
+		mode := fs.FileMode(0o400)
+		if path == WebCertificate {
+			mode = 0o444
+		}
+		if err != nil || info.Mode().Perm() != mode || string(got) != want {
 			t.Fatalf("%s: %v %v %q", path, err, info, got)
 		}
 	}

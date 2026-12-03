@@ -313,7 +313,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
   }
 
   const pages: Array<[string, ReactNode]> = [
-    ['/network/interfaces', <InterfacesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
+    ['/network/interfaces', <InterfacesScreen api={api} session={session} webCertificateSha256={system.data?.info.webCertificateSha256} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/network/dhcp', <DhcpScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/network/dns', <DnsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/network/virtual-ips', <VirtualIpsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],

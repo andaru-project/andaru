@@ -50,6 +50,12 @@ async function showInterfaces(who = admin) {
   await screen.findAllByText('enp1s0');
 }
 
+it('hands the served certificate fingerprint to the management panel', async () => {
+  routes();
+  render(<InterfacesScreen api={new ApiClient()} session={admin} webCertificateSha256="AB:CD" onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+  expect(await screen.findByText('AB:CD')).toBeInTheDocument();
+});
+
 it('joins live links with the saved links, segments and zones on them', async () => {
   routes();
   await showInterfaces();

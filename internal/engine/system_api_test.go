@@ -1,11 +1,20 @@
 package engine
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
 )
@@ -42,14 +51,15 @@ func TestSystemStatus(t *testing.T) {
 	writeUnder(t, root, "/sys/class/dmi/id/sys_vendor", "QEMU\n")
 	writeUnder(t, root, "/sys/class/dmi/id/product_serial", "SER-1\n")
 	writeUnder(t, root, "/sys/devices/system/cpu/vulnerabilities/tsa", "Vulnerable\n")
+	fingerprint := writeWebPair(t, root)
 	rec = get(http.MethodGet)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 	validResponse(t, "SystemResponse", rec.Body.Bytes())
 	// The reading itself is the host package's to test; here, that it arrives beside the version.
-	var body struct{ Version, Hostname string }
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Version != buildVersion || body.Hostname != "edge" {
+	var body struct{ Version, Hostname, WebCertificateSHA256 string }
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Version != buildVersion || body.Hostname != "edge" || body.WebCertificateSHA256 != fingerprint {
 		t.Fatalf("%v %s", err, rec.Body)
 	}
 
@@ -89,4 +99,27 @@ func TestStatusRoutesNeedStatusRead(t *testing.T) {
 	if seen != 22 {
 		t.Fatalf("%d status routes, want links, prefixes, leases, lldp, offloads, system, usage, traffic, connections, upnp and ddns, each for GET and HEAD", seen)
 	}
+}
+
+// writeWebPair writes andaru-web's configuration and a bootstrap pair under root, and returns the certificate's
+// fingerprint as browsers show it.
+func writeWebPair(t *testing.T, root string) string {
+	t.Helper()
+	private, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &private.PublicKey, private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := x509.MarshalPKCS8PrivateKey(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeUnder(t, root, "/etc/andaru/web.conf", "ANDARU_WEB_TLS_CERT=/etc/andaru/tls/web.crt\nANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key\n")
+	writeUnder(t, root, "/etc/andaru/tls/web.crt", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})))
+	writeUnder(t, root, "/etc/andaru/tls/web.key", string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key})))
+	return strings.ReplaceAll(fmt.Sprintf("% X", sha256.Sum256(der)), " ", ":")
 }

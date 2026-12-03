@@ -1976,6 +1976,7 @@ export interface CatalogArgs {
   "management.sources.verify.title": Record<never, never>;
   "management.summary.anySource": Record<never, never>;
   "management.summary.certificate": Record<never, never>;
+  "management.summary.fingerprint": Record<never, never>;
   "management.summary.manageAliases": Record<never, never>;
   "management.summary.manageCertificates": Record<never, never>;
   "management.summary.segment": Record<never, never>;

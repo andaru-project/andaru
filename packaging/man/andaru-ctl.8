@@ -121,7 +121,9 @@ Show or rotate the one\-time WebUI first\-boot setup code.
 
 usage: andaru ctl setup\-code [\-\-rotate]
 
-Prints the one\-time setup code while no administrator account exists.
+Prints the one\-time setup code while no administrator account exists,
+and the SHA\-256 fingerprint of the certificate the web interface
+serves, to check the one a browser shows on first connection.
 .fi
 .SS andaru ctl config
 .nf

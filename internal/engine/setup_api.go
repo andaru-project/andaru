@@ -18,6 +18,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/msg"
 )
@@ -231,6 +232,8 @@ func (s *setupCodeStore) Clear() {
 type setupCodeResponse struct {
 	SetupRequired bool   `json:"setupRequired"`
 	SetupCode     string `json:"setupCode,omitempty"`
+	// WebCertificateSHA256 lets the console check the certificate a browser is shown on first connection.
+	WebCertificateSHA256 string `json:"webCertificateSha256,omitempty"`
 }
 
 // newSetupCodeHandler serves GET/POST /api/v1/setup/code on the root-only local Unix socket so
@@ -257,7 +260,7 @@ func newSetupCodeHandler(identities identity.Store, codes *setupCodeStore) http.
 		case http.MethodGet, http.MethodHead:
 			if revision > 0 {
 				codes.Clear()
-				writeJSON(w, r, http.StatusOK, setupCodeResponse{SetupRequired: false})
+				writeJSON(w, r, http.StatusOK, setupCodeResponse{SetupRequired: false, WebCertificateSHA256: generation.WebCertificateSHA256(systemRoot)})
 				return
 			}
 			code, err := codes.Current()
@@ -266,7 +269,7 @@ func newSetupCodeHandler(identities identity.Store, codes *setupCodeStore) http.
 				writeMessage(w, r, http.StatusServiceUnavailable, "SETUP_UNAVAILABLE", msg.New(setupCodePrepareFailed))
 				return
 			}
-			writeJSON(w, r, http.StatusOK, setupCodeResponse{SetupRequired: true, SetupCode: code})
+			writeJSON(w, r, http.StatusOK, setupCodeResponse{SetupRequired: true, SetupCode: code, WebCertificateSHA256: generation.WebCertificateSHA256(systemRoot)})
 		case http.MethodPost:
 			if revision > 0 {
 				codes.Clear()
@@ -279,7 +282,7 @@ func newSetupCodeHandler(identities identity.Store, codes *setupCodeStore) http.
 				writeMessage(w, r, http.StatusServiceUnavailable, "SETUP_UNAVAILABLE", msg.New(setupCodeRotateFailed))
 				return
 			}
-			writeJSON(w, r, http.StatusOK, setupCodeResponse{SetupRequired: true, SetupCode: code})
+			writeJSON(w, r, http.StatusOK, setupCodeResponse{SetupRequired: true, SetupCode: code, WebCertificateSHA256: generation.WebCertificateSHA256(systemRoot)})
 		default:
 			methodNotAllowed(w, r, "GET, HEAD, POST")
 		}

@@ -79,15 +79,26 @@ func TestWebSetupBootstrapEndToEnd(t *testing.T) {
 		t.Fatalf("non-root GET /api/v1/setup/code: got %d, want 403", rec.Code)
 	}
 
-	// Root local socket returns setupRequired=true and the active setup code.
+	// Root local socket returns setupRequired=true, the active setup code and the web certificate's fingerprint.
+	systemRoot = t.TempDir()
+	t.Cleanup(func() { systemRoot = "" })
+	fingerprint := writeWebPair(t, systemRoot)
 	rec = httptest.NewRecorder()
 	rootAPI.ServeHTTP(rec, rootRequest(http.MethodGet, "/api/v1/setup/code"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("root GET /api/v1/setup/code: %d %s", rec.Code, rec.Body.String())
 	}
 	var codeReply setupCodeResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &codeReply); err != nil || !codeReply.SetupRequired || codeReply.SetupCode == "" {
+	if err := json.Unmarshal(rec.Body.Bytes(), &codeReply); err != nil || !codeReply.SetupRequired || codeReply.SetupCode == "" || codeReply.WebCertificateSHA256 != fingerprint {
 		t.Fatalf("unexpected setup code reply: %+v (%v)", codeReply, err)
+	}
+	// A rotation answers with the new code and the fingerprint too.
+	rec = httptest.NewRecorder()
+	rootAPI.ServeHTTP(rec, rootRequest(http.MethodPost, "/api/v1/setup/code"))
+	previous := codeReply.SetupCode
+	codeReply = setupCodeResponse{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &codeReply); err != nil || rec.Code != http.StatusOK || codeReply.SetupCode == "" || codeReply.SetupCode == previous || codeReply.WebCertificateSHA256 != fingerprint {
+		t.Fatalf("root POST /api/v1/setup/code: %d %s", rec.Code, rec.Body.String())
 	}
 
 	// Missing/bad Origin is rejected with 403.
@@ -150,7 +161,7 @@ func TestWebSetupBootstrapEndToEnd(t *testing.T) {
 	rec = httptest.NewRecorder()
 	rootAPI.ServeHTTP(rec, rootRequest(http.MethodGet, "/api/v1/setup/code"))
 	codeReply = setupCodeResponse{}
-	if err := json.Unmarshal(rec.Body.Bytes(), &codeReply); err != nil || codeReply.SetupRequired || codeReply.SetupCode != "" {
+	if err := json.Unmarshal(rec.Body.Bytes(), &codeReply); err != nil || codeReply.SetupRequired || codeReply.SetupCode != "" || codeReply.WebCertificateSHA256 != fingerprint {
 		t.Fatalf("root GET after bootstrap: got %+v (%v)", codeReply, err)
 	}
 
