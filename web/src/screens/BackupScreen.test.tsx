@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { maxBackupUploadBytes } from '../backup';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
-import { session } from '../test/fixtures';
+import { session, syncStatus } from '../test/fixtures';
 import { render, screen, within } from '../test/render';
 import { BackupScreen } from './BackupScreen';
 
@@ -57,6 +57,7 @@ describe('BackupScreen', () => {
 
     const createCalls: Array<Record<string, unknown>> = [];
     fetchRoutes({
+      '/api/v1/sync': syncStatus(),
       'POST /api/v1/backups': (init) => {
         const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
         createCalls.push(body);
@@ -123,6 +124,7 @@ describe('BackupScreen', () => {
     const restoreOptions: Array<Record<string, unknown>> = [];
 
     fetchRoutes({
+      '/api/v1/sync': syncStatus(),
       'POST /api/v1/restores/preview': (init) => {
         const form = init?.body as FormData;
         const opts = JSON.parse(String(form.get('options'))) as Record<string, unknown>;
@@ -231,6 +233,7 @@ describe('BackupScreen', () => {
   it('omits post-restore navigation links when the account lacks configuration.read and status.read', async () => {
     const user = userEvent.setup();
     fetchRoutes({
+      '/api/v1/sync': syncStatus(),
       'POST /api/v1/restores/preview': (init) => {
         const form = init?.body as FormData;
         const opts = JSON.parse(String(form.get('options'))) as Record<string, unknown>;
@@ -280,6 +283,7 @@ describe('BackupScreen', () => {
     const onSessionLost = vi.fn();
     let previewCount = 0;
     fetchRoutes({
+      '/api/v1/sync': syncStatus(),
       'POST /api/v1/restores/preview': (init) => {
         const form = init?.body as FormData;
         const opts = JSON.parse(String(form.get('options'))) as Record<string, unknown>;

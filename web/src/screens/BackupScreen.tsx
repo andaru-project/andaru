@@ -34,6 +34,7 @@ import {
 import { bytes } from '../format';
 import { t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
+import { SyncPanel } from './SyncPanel';
 import type {
   BackupManifest,
   BackupStore,
@@ -409,6 +410,8 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
           </form>
         </Paper>
       )}
+
+      {canCreate && <SyncPanel api={api} session={session} onSessionLost={onSessionLost} />}
 
       {canRestore && (
         <Paper withBorder p="lg">

@@ -780,6 +780,22 @@ func TestSyncAnotherRepositoryDropsTheProbe(t *testing.T) {
 	}
 }
 
+// A new pin drops the probe: whether the repository is empty was learned under the old one.
+func TestSyncAnotherHostKeyDropsTheProbe(t *testing.T) {
+	f := newSyncFixture(t)
+	if err := f.sync.configure(t.Context(), "git@example.com:settings.git", "", "a"); err != nil {
+		t.Fatal(err)
+	}
+	empty := true
+	f.sync.probe = &syncProbeState{ProbeResult: gitsync.ProbeResult{ID: "1", HostKey: syncTestHostKey, Empty: &empty}}
+	if err := f.sync.configure(t.Context(), "git@example.com:settings.git", syncTestHostKey, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if f.sync.probe != nil {
+		t.Fatalf("probe = %+v", f.sync.probe)
+	}
+}
+
 // A local repository git cannot read is not taken for an empty one: the changes it guards are refused, and the
 // status, still answered, shows why.
 func TestSyncDamagedRepositoryFailsClosed(t *testing.T) {

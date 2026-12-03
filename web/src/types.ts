@@ -1567,6 +1567,24 @@ export interface BackupCreateOptions {
   password?: string;
 }
 
+// SyncStatus is GET /api/v1/sync: the settings repository's settings, public keys, local head and last push.
+export interface SyncStatus {
+  enabled: boolean;
+  repositoryUrl: string;
+  hostKey: string;
+  hostKeyFingerprint: string;
+  nodeName: string;
+  identity: boolean;
+  identityExported: boolean;
+  deployKey: string;
+  signingKey: string;
+  head: string;
+  savedVersion: string;
+  commitError?: EngineMessage;
+  lastPush?: { commit: string; state: 'pushed' | 'unreachable' | 'rejected'; error?: EngineMessage; at: string };
+  probe?: { id: string; pending: boolean; hostKey?: string; fingerprint?: string; empty?: boolean; error?: EngineMessage; at: string };
+}
+
 export interface BackupDownload {
   blob: Blob;
   encrypted: boolean;
