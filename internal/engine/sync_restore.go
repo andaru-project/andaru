@@ -59,9 +59,10 @@ type syncFetchState struct {
 }
 
 // syncRestore is what a restore reads from the fetched head: the four stores' documents, the head, its signer and
-// date, and the identity and allowed signers sync continues with.
+// date, the identity and allowed signers sync continues with, and the settings the head was verified for.
 type syncRestore struct {
 	documents backup.Documents
+	settings  [3]string // node name, repository and host key
 	head      string
 	principal string
 	date      string
@@ -183,6 +184,10 @@ func openSyncIdentity(ctx context.Context, sealed []byte, passphrase string) (*a
 	return id, nil
 }
 
+func restoreSettings(st syncSettings) [3]string {
+	return [3]string{st.NodeName, st.RepositoryURL, st.HostKey}
+}
+
 // readRestore reads the fetched head for a restore: it copies outbound's bundle out of the inbox, fetches it into the
 // local repository's gitsync.BundleRef, verifies the head itself against the allowed signers, and decrypts and joins the
 // shared folder and the node's with the identity file.
@@ -254,7 +259,7 @@ func (c *syncCoordinator) readRestore(ctx context.Context, sealed []byte, passph
 	if err != nil {
 		return nil, err
 	}
-	out := &syncRestore{head: head, principal: v.Principal, date: v.Date, identity: id, signers: c.fetch.signers,
+	out := &syncRestore{settings: restoreSettings(st), head: head, principal: v.Principal, date: v.Date, identity: id, signers: c.fetch.signers,
 		documents: backup.Documents{Configuration: joined.Configuration, ConfigurationSecrets: joined.ConfigurationSecrets, Users: users.Users, UserCredentials: users.UserCredentials}}
 	if n, ok, err := c.headVersion(ctx, head); err == nil && ok {
 		out.version = strconv.FormatInt(n, 10)
@@ -316,6 +321,9 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) e
 	st, err := c.load()
 	if err == nil {
 		err = c.restorable(ctx, st)
+	}
+	if err == nil && restoreSettings(st) != src.settings {
+		err = msg.New(syncFetchChanged) // sync would continue for another node, repository or pin than verified
 	}
 	if err != nil {
 		return err
