@@ -15,8 +15,9 @@ import (
 const acmeResultUnpublished msg.Key = "acme.resultUnpublished"
 
 const (
-	acmeIssueTimeout   = 14 * time.Minute
-	acmePublishTimeout = 15 * time.Second
+	acmeIssueTimeout = 14 * time.Minute
+	// publishTimeout bounds the publish of a result, ACME's and the settings repository's.
+	publishTimeout = 15 * time.Second
 )
 
 // handleACME runs one ACME order from the bus and publishes its result, non-durable as the order was.
@@ -70,7 +71,7 @@ func (s *Service) handleACME(ctx context.Context, c *bus.Client, http01Slot, dns
 			}
 			readyPayload, rerr := bus.NewEvent(acme.ReadyType, User, acme.HTTP01Ready{JobID: e.Data.JobID, OrderID: orderID})
 			if rerr == nil {
-				rctx, rcancel := context.WithTimeout(ctx, acmePublishTimeout)
+				rctx, rcancel := context.WithTimeout(ctx, publishTimeout)
 				rerr = c.Publish(rctx, acme.ResultTopic(orderID), readyPayload, false)
 				rcancel()
 			}
@@ -91,7 +92,7 @@ func (s *Service) handleACME(ctx context.Context, c *bus.Client, http01Slot, dns
 	} else {
 		s.Log.Warn("ACME order failed", "order", orderID, "job", res.JobID, "error", res.Error)
 	}
-	pubCtx, pubCancel := context.WithTimeout(ctx, acmePublishTimeout)
+	pubCtx, pubCancel := context.WithTimeout(ctx, publishTimeout)
 	defer pubCancel()
 	payload, err := bus.NewEvent(acme.ResultType, User, res)
 	if err == nil {
@@ -103,7 +104,7 @@ func (s *Service) handleACME(ctx context.Context, c *bus.Client, http01Slot, dns
 			// Fall back to a compact error result so the engine does not wait the full job timeout.
 			fallback := acme.Result{JobID: res.JobID, OrderID: res.OrderID, AccountID: res.AccountID, StagingTest: res.StagingTest, Error: msg.New(acmeResultUnpublished)}
 			if fp, ferr := bus.NewEvent(acme.ResultType, User, fallback); ferr == nil {
-				fbCtx, fbCancel := context.WithTimeout(ctx, acmePublishTimeout)
+				fbCtx, fbCancel := context.WithTimeout(ctx, publishTimeout)
 				_ = c.Publish(fbCtx, acme.ResultTopic(orderID), fp, false)
 				fbCancel()
 			}

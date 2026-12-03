@@ -294,7 +294,7 @@ func TestSyncCommitsEachSaveOnceSigned(t *testing.T) {
 	// The head waits for its push: the job names it, and leaves the bus's log alone (checked by the publisher).
 	pushes := f.published[gitsync.PushTopic]
 	var job struct{ Data gitsync.Push }
-	if len(pushes) == 0 || json.Unmarshal(pushes[len(pushes)-1], &job) != nil || job.Data.Commit != f.head(t) || !strings.Contains(job.Data.DeployKey, "OPENSSH PRIVATE KEY") {
+	if len(pushes) == 0 || json.Unmarshal(pushes[len(pushes)-1], &job) != nil || job.Data.Commit != f.head(t) || !strings.Contains(string(job.Data.DeployKey.SecretValue), "OPENSSH PRIVATE KEY") {
 		t.Fatalf("push job = %+v", job.Data)
 	}
 }
