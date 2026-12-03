@@ -2,7 +2,9 @@ package config
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
@@ -361,8 +363,8 @@ func validateDNS01(p string, d *acmeDNS01, bad func(string, *msg.Error)) {
 	}
 }
 
-// ACMEOrder is one saved order with its account, credentials resolved, for an issuance or its status. Its
-// credentials must never be logged or sent anywhere but andaru-outbound.
+// ACMEOrder is one saved order with its account, for an issuance or its status. It names its credentials:
+// andaru-outbound reads their values from the secrets file.
 type ACMEOrder struct {
 	ID, Name, AccountID, CertificateID string
 	Domains                            []string
@@ -379,12 +381,16 @@ type ACMEOrder struct {
 	CertificateNotAfter  time.Time
 	// Unresolved are the paths of secrets the order needs that a restore left unresolved.
 	Unresolved []string
+	// Secrets names the secret of each credential the order's job takes, by its place (acme.AccountKey and the
+	// others).
+	Secrets map[string]string
 }
 
-// ACMEAccount is an account with its key and EAB HMAC key.
+// ACMEAccount is an account. KeyBinding stands for its directory and its key's current value, hashed from the key
+// secret's name and version, never the value; it is empty when the key has none.
 type ACMEAccount struct {
 	ID, Name, DirectoryURL, Email, EABKeyID string
-	EABHMAC, Key                            string
+	KeyBinding                              string
 }
 
 // ACMESettings are the saved head's orders, and the IDs of all its accounts.
@@ -417,19 +423,24 @@ func acmeSettingsOf(state *savedState) (result ACMESettings) {
 		o := &d.ACME.Orders[i]
 		out := ACMEOrder{ID: o.ID, Name: o.Name, AccountID: o.AccountID, CertificateID: o.CertificateID, Domains: slices.Clone(o.Domains),
 			KeyAlgorithm: o.KeyAlgorithm, RenewBeforeDays: o.RenewBeforeDays, Enabled: o.Enabled, Challenge: o.Challenge.Type}
-		value := func(path string, ref *secretReference) string {
+		out.Secrets = map[string]string{}
+		name := func(place, path string, ref *secretReference) {
 			switch {
 			case ref == nil:
-				return ""
 			case ref.Unresolved:
 				out.Unresolved = append(out.Unresolved, path)
-				return ""
+			default:
+				out.Secrets[place] = ref.Secret
 			}
-			return core[ref.Secret].Value
 		}
 		if a := accounts[o.AccountID]; a != nil {
-			out.Account = ACMEAccount{ID: a.ID, Name: a.Name, DirectoryURL: a.DirectoryURL, Email: a.Email, EABKeyID: a.EABKeyID,
-				EABHMAC: value("/acme/accounts/"+a.ID+"/eabHmacRef", a.EABHMACRef), Key: value("/acme/accounts/"+a.ID+"/accountKeyRef", a.AccountKeyRef)}
+			out.Account = ACMEAccount{ID: a.ID, Name: a.Name, DirectoryURL: a.DirectoryURL, Email: a.Email, EABKeyID: a.EABKeyID}
+			name(acme.EABHMAC, "/acme/accounts/"+a.ID+"/eabHmacRef", a.EABHMACRef)
+			name(acme.AccountKey, "/acme/accounts/"+a.ID+"/accountKeyRef", a.AccountKeyRef)
+			if r := a.AccountKeyRef; r != nil && !r.Unresolved && core[r.Secret].Value != "" {
+				sum := sha256.Sum256([]byte(a.DirectoryURL + "\x00" + r.Secret + "\x00" + string(core[r.Secret].Version)))
+				out.Account.KeyBinding = hex.EncodeToString(sum[:])
+			}
 		}
 		if h := o.Challenge.HTTP01; h != nil {
 			out.ListenSegments = slices.Clone(h.ListenSegments)
@@ -439,19 +450,20 @@ func acmeSettingsOf(state *savedState) (result ACMESettings) {
 			j := &acme.DNS01{Provider: x.Provider, PropagationTimeoutSeconds: x.PropagationTimeoutSeconds}
 			for _, t := range []*acmeAPIToken{x.Cloudflare, x.Hetzner, x.DigitalOcean} {
 				if t != nil {
-					j.APIToken = value(p+acmeDNSFields[x.Provider].object+"/apiTokenRef", t.APITokenRef)
+					name(acme.APIToken, p+acmeDNSFields[x.Provider].object+"/apiTokenRef", t.APITokenRef)
 				}
 			}
 			if x.Porkbun != nil {
-				j.APIKey, j.SecretKey = value(p+"porkbun/apiKeyRef", x.Porkbun.APIKeyRef), value(p+"porkbun/secretKeyRef", x.Porkbun.SecretKeyRef)
+				name(acme.APIKey, p+"porkbun/apiKeyRef", x.Porkbun.APIKeyRef)
+				name(acme.SecretKey, p+"porkbun/secretKeyRef", x.Porkbun.SecretKeyRef)
 			}
 			if x.ACMEDNS != nil {
 				j.ServerURL, j.Username, j.Subdomain, j.FullDomain = x.ACMEDNS.ServerURL, x.ACMEDNS.Username, x.ACMEDNS.Subdomain, x.ACMEDNS.FullDomain
-				j.Password = value(p+"acmeDns/passwordRef", x.ACMEDNS.PasswordRef)
+				name(acme.Password, p+"acmeDns/passwordRef", x.ACMEDNS.PasswordRef)
 			}
 			if x.Webhook != nil {
 				j.URL, j.AllowPrivateIP = x.Webhook.URL, x.Webhook.AllowPrivateIP
-				j.Authorization = value(p+"webhook/authorizationRef", x.Webhook.AuthorizationRef)
+				name(acme.Authorization, p+"webhook/authorizationRef", x.Webhook.AuthorizationRef)
 			}
 			out.DNS01 = j
 		}

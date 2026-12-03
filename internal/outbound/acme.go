@@ -3,6 +3,7 @@ package outbound
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -11,8 +12,15 @@ import (
 	"github.com/andaru-project/andaru/internal/msg"
 )
 
-// acmeResultUnpublished is why an order that got its certificate failed: its result did not reach the engine.
-const acmeResultUnpublished msg.Key = "acme.resultUnpublished"
+const (
+	// acmeResultUnpublished is why an order that got its certificate failed: its result did not reach the engine.
+	acmeResultUnpublished msg.Key = "acme.resultUnpublished"
+	// acmeSecrets are why an order failed before it started, by why its credentials could not be read: the order's
+	// words for Service.secrets's channel-worded ones.
+	acmeSecretsUnreadable msg.Key = "acme.secrets.unreadable"
+	acmeSecretsElsewhere  msg.Key = "acme.secrets.otherDestination"
+	acmeSecretsMissing    msg.Key = "acme.secrets.missing"
+)
 
 const (
 	acmeIssueTimeout = 14 * time.Minute
@@ -81,7 +89,17 @@ func (s *Service) handleACME(ctx context.Context, c *bus.Client, http01Slot, dns
 		}
 	}
 	s.Log.Info("ACME order started", "order", orderID, "job", e.Data.JobID, "challenge", e.Data.Challenge.Type, "staging", e.Data.StagingTest)
-	res := runIssuer.Issue(jobCtx, e.Data)
+	// The secrets are read at the run, as a delivery's are: the job names them, and the engine wrote them first.
+	var res acme.Result
+	secrets, err := s.secrets(orderID, e.Data.Destination(), e.Data.SecretNames)
+	if err != nil {
+		s.Log.Warn("ACME order without its secrets", "order", orderID, "job", e.Data.JobID, "error", err)
+		res = acme.Result{JobID: e.Data.JobID, OrderID: orderID, AccountID: e.Data.AccountID, StagingTest: e.Data.StagingTest,
+			Error: acmeSecretsError(err)}
+	} else {
+		e.Data.Secrets = secrets
+		res = runIssuer.Issue(jobCtx, e.Data)
+	}
 	// Release the worker slot before publishing so a slow bus reply cannot hold port 8480 or block other orders.
 	<-slot
 	if ctx.Err() != nil {
@@ -110,4 +128,18 @@ func (s *Service) handleACME(ctx context.Context, c *bus.Client, http01Slot, dns
 			}
 		}
 	}
+}
+
+// acmeSecretsError is err, from Service.secrets, in an order's words.
+func acmeSecretsError(err error) *msg.Error {
+	m, _ := errors.AsType[*msg.Error](err)
+	switch {
+	case m != nil && m.Key == secretsElsewhere:
+		return msg.New(acmeSecretsElsewhere)
+	case m != nil && m.Key == secretsMissing:
+		return msg.New(acmeSecretsMissing)
+	case m != nil && m.Key == secretsUnreadable:
+		return msg.New(acmeSecretsUnreadable).With(m.Params)
+	}
+	return msg.Wrap(acmeSecretsUnreadable, err)
 }

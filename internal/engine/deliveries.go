@@ -16,18 +16,17 @@ import (
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/delivery"
 	"github.com/andaru-project/andaru/internal/notify"
-	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // channelReader reads the saved notification channels, which name their secrets: the store's NotificationChannels.
 type channelReader func(context.Context) ([]config.NotificationChannel, error)
 
-// secretsFile keeps delivery.SecretsFile current: each saved notification channel's and dynamic DNS entry's
-// destination and the values of the secrets it references, which andaru-outbound reads when it sends a job. Its
+// secretsFile keeps delivery.SecretsFile current: each saved notification channel's, dynamic DNS entry's and ACME
+// order's destination and the values of the secrets it references, which andaru-outbound reads when it sends a job. Its
 // directory is setgid andaru-outbound, so the file, 0640, is that group's to read and no one else's.
 type secretsFile struct {
 	path string
-	read func(context.Context) ([]config.NotificationChannel, []config.DDNSEntry, map[string]secret.SecretValue, error) // the store's OutboundSecrets
+	read func(context.Context) (config.Outbound, error) // the store's OutboundSecrets
 	mu   sync.Mutex
 }
 
@@ -56,7 +55,7 @@ func (f *secretsFile) rewrite(ctx context.Context) error {
 }
 
 func (f *secretsFile) replace(ctx context.Context) error {
-	channels, entries, values, err := f.read(ctx)
+	out, err := f.read(ctx)
 	if err != nil {
 		return fmt.Errorf("read the outbound secrets: %w", err)
 	}
@@ -64,20 +63,25 @@ func (f *secretsFile) replace(ctx context.Context) error {
 	save := func(id, destination string, names map[string]string) {
 		saved := delivery.SavedSecrets{Destination: destination, Values: map[string]string{}}
 		for _, name := range names {
-			if v, ok := values[name]; ok { // a secret the store lacks is not sent as empty: its job fails instead
+			if v, ok := out.Values[name]; ok { // a secret the store lacks is not sent as empty: its job fails instead
 				saved.Values[name] = string(v)
 			}
 		}
 		file[id] = saved
 	}
-	for _, c := range channels {
+	for _, c := range out.Channels {
 		if !c.Unresolved {
 			save(c.ID, channelJob(c).Destination(), c.Secrets)
 		}
 	}
-	for _, e := range entries {
+	for _, e := range out.Entries {
 		if e.Enabled && len(e.Unresolved) == 0 { // a disabled entry sends nothing
 			save(e.ID, entryJob(e).Destination(), e.Secrets)
+		}
+	}
+	for _, o := range out.Orders {
+		if len(o.Unresolved) == 0 { // a staging test runs a disabled order too
+			save(o.ID, orderJob(o).Destination(), o.Secrets)
 		}
 	}
 	raw, err := json.Marshal(file)

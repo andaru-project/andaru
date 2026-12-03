@@ -22,6 +22,7 @@ import (
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/config"
+	"github.com/andaru-project/andaru/internal/delivery"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
@@ -67,7 +68,9 @@ type acmeBench struct {
 	realized []string
 	mu       sync.Mutex
 	jobs     []acme.Job
-	notices  []notify.Raise
+	// filed is, for each job, whether the secrets file held its values for its destination when it arrived.
+	filed   []bool
+	notices []notify.Raise
 	renewed  []string
 	// answer turns a job into its result; nil signs the CSR.
 	answer func(acme.Job) acme.Result
@@ -90,8 +93,14 @@ func newACMEBench(t *testing.T, order config.ACMEOrder) *acmeBench {
 	if _, err := events.Subscribe(acme.OrderFilter, func(topic string, payload []byte) {
 		var e struct{ Data acme.Job }
 		_ = json.Unmarshal(payload, &e)
+		var file delivery.Secrets
+		raw, _ := os.ReadFile(filepath.Join(dir, "secrets.json"))
+		_ = json.Unmarshal(raw, &file)
+		saved, ok := file[e.Data.OrderID]
+		filed := ok && saved.Destination == e.Data.Destination() && len(saved.Values) == len(e.Data.SecretNames)
 		b.mu.Lock()
 		b.jobs = append(b.jobs, e.Data)
+		b.filed = append(b.filed, filed)
 		answer := b.answer
 		b.mu.Unlock()
 		go func() {
@@ -135,6 +144,16 @@ func newACMEBench(t *testing.T, order config.ACMEOrder) *acmeBench {
 		b.realized = append(b.realized, strings.TrimSpace(verb+" "+strings.Join(args, " ")))
 		return nil
 	})
+	b.c.secrets = &secretsFile{path: filepath.Join(dir, "secrets.json"), read: func(context.Context) (config.Outbound, error) {
+		settings, _ := b.store.ACME(context.Background())
+		values := map[string]string{}
+		for _, o := range settings.Orders {
+			for _, name := range o.Secrets {
+				values[name] = "value of " + name
+			}
+		}
+		return config.Outbound{Orders: settings.Orders, Values: revealed(values)}, nil // a fresh read, as the store's
+	}}
 	if _, err := events.Subscribe(acme.ResultFilter, b.c.onResult); err != nil {
 		t.Fatal(err)
 	}
@@ -143,8 +162,9 @@ func newACMEBench(t *testing.T, order config.ACMEOrder) *acmeBench {
 
 func dnsTestOrder() config.ACMEOrder {
 	return config.ACMEOrder{ID: testOrderID, Name: "edge", AccountID: "aca_1", Domains: []string{"edge.example.com", "www.example.com"}, KeyAlgorithm: "ecdsa-p256",
-		RenewBeforeDays: 30, Enabled: true, Challenge: "dns-01", DNS01: &acme.DNS01{Provider: "cloudflare", APIToken: "cf-secret"},
-		Account: config.ACMEAccount{ID: "aca_1", DirectoryURL: "https://ca.example/dir", Email: "a@example.com", Key: "-----BEGIN PRIVATE KEY-----\nTEST-ACCOUNT-KEY\n-----END PRIVATE KEY-----\n"}}
+		RenewBeforeDays: 30, Enabled: true, Challenge: "dns-01", DNS01: &acme.DNS01{Provider: "cloudflare"},
+		Secrets: map[string]string{acme.AccountKey: "acme_key", acme.APIToken: "acme_cf"},
+		Account: config.ACMEAccount{ID: "aca_1", DirectoryURL: "https://ca.example/dir", Email: "a@example.com", KeyBinding: "b1"}}
 }
 
 func (b *acmeBench) state(t *testing.T) acmeStatusItem {
@@ -176,7 +196,8 @@ func TestACMEInitialIssuanceBindsCertificate(t *testing.T) {
 	}
 	job := b.jobs[0]
 	rawJob := string(mustJSON(t, job))
-	if job.DirectoryURL != "https://ca.example/dir" || job.StagingTest || job.Challenge.DNS01.APIToken != "cf-secret" || strings.Contains(rawJob, saved.keyPEM) {
+	if job.DirectoryURL != "https://ca.example/dir" || job.StagingTest || job.SecretNames[acme.APIToken] != "acme_cf" || strings.Contains(rawJob, saved.keyPEM) ||
+		strings.Contains(rawJob, "value of ") || !b.filed[0] {
 		t.Fatalf("job %+v", job)
 	}
 	if !slices.Equal(b.renewed, []string{saved.certID + " acme"}) {
@@ -227,7 +248,7 @@ func mustJSON(t *testing.T, v any) []byte {
 func TestACMEStagingTestMutatesNothing(t *testing.T) {
 	order := dnsTestOrder()
 	order.Enabled = false
-	order.Account.EABKeyID, order.Account.EABHMAC = "kid", "hmac"
+	order.Account.EABKeyID, order.Secrets[acme.EABHMAC] = "kid", "acme_eab"
 	b := newACMEBench(t, order)
 	if err := b.c.trigger(context.Background(), testOrderID, false); err != errACMEDisabled {
 		t.Fatalf("disabled renew: %v", err)
@@ -236,7 +257,8 @@ func TestACMEStagingTestMutatesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.c.wg.Wait()
-	if job := b.jobs[0]; job.DirectoryURL != acme.StagingDirectory || !job.StagingTest || job.EABKeyID != "" {
+	if job := b.jobs[0]; job.DirectoryURL != acme.StagingDirectory || !job.StagingTest || job.EABKeyID != "" ||
+		job.SecretNames[acme.EABHMAC] != "acme_eab" || !b.filed[0] {
 		t.Fatalf("job %+v", job)
 	}
 	if len(b.store.saved) != 0 || len(b.renewed) != 0 || len(b.notices) != 0 {

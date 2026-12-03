@@ -3,9 +3,12 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/andaru-project/andaru/internal/acme"
 	"github.com/andaru-project/andaru/internal/pki"
 )
 
@@ -139,6 +142,26 @@ func TestACMEOrderSecretsAndWildcards(t *testing.T) {
 	}
 	if o := s.Config.ACME.Orders[0]; o.Challenge.DNS01.Cloudflare.APITokenRef.Secret != "acme_cf" || o.RenewBeforeDays != 20 || s.Secrets.Scopes["core"]["acme_cf"].Value != "cf-token" {
 		t.Fatalf("order after replace %+v", o)
+	}
+	// The order names its secrets by place, and andaru-outbound is given their values; the account's binding names its
+	// key by version, never by value, and changes with it.
+	settings := acmeSettingsOf(&s)
+	keyName := ACMESecretName(accountID, "key")
+	order := settings.Orders[0]
+	if !maps.Equal(order.Secrets, map[string]string{acme.AccountKey: keyName, acme.APIToken: "acme_cf"}) || order.Account.KeyBinding == "" {
+		t.Fatalf("order %+v", order)
+	}
+	out := outboundSecretsOf(&s)
+	if len(out.Orders) != 1 || string(out.Values["acme_cf"]) != "cf-token" || string(out.Values[keyName]) != s.Secrets.Scopes["core"][keyName].Value {
+		t.Fatalf("outbound %+v", out)
+	}
+	rekeyed := s
+	rekeyed.Secrets.Scopes = map[string]map[string]secretEntry{"core": maps.Clone(s.Secrets.Scopes["core"])}
+	e := rekeyed.Secrets.Scopes["core"][keyName]
+	e.Version = "99"
+	rekeyed.Secrets.Scopes["core"][keyName] = e
+	if b := acmeSettingsOf(&rekeyed).Orders[0].Account.KeyBinding; b == order.Account.KeyBinding || b == "" {
+		t.Fatalf("binding %q after a new key, %q before", b, order.Account.KeyBinding)
 	}
 	// A new provider needs its own secret.
 	hz := dnsOrder(accountID, "example.com")
@@ -350,5 +373,51 @@ func TestACMECertificateChanges(t *testing.T) {
 	normalizeDeclaration(&d)
 	if d.ACME.Accounts != nil || d.ACME.Orders != nil {
 		t.Fatal("empty ACME slices not cleared during normalization")
+	}
+}
+
+// Each credential an order's job takes is named by its place: the account's key and EAB key, and each provider's own.
+func TestACMEOrderSecretPlaces(t *testing.T) {
+	s := seededState(t)
+	accountID, s, err := acmeCreate(t, &s, "acme.accounts", map[string]any{"name": "le", "directoryUrl": "https://ca.example/dir", "email": "a@example.com",
+		"eabKeyId": "kid", "eabHmacRef": secretSet("acme_eab", "aGVsbG8")}, "8")
+	if err != nil {
+		t.Fatalf("create account: %s", faultText(err))
+	}
+	key := ACMESecretName(accountID, "key")
+	for i, c := range []struct {
+		provider string
+		block    map[string]any
+		want     map[string]string
+	}{
+		{"porkbun", map[string]any{"porkbun": map[string]any{"apiKeyRef": secretSet("acme_pk", "k"), "secretKeyRef": secretSet("acme_sk", "s")}},
+			map[string]string{acme.APIKey: "acme_pk", acme.SecretKey: "acme_sk"}},
+		{"acme-dns", map[string]any{"acmeDns": map[string]any{"serverUrl": "https://auth.example", "username": "u", "subdomain": "sub",
+			"passwordRef": secretSet("acme_pw", "p")}}, map[string]string{acme.Password: "acme_pw"}},
+		{"webhook", map[string]any{"webhook": map[string]any{"url": "https://hook.example/dns", "authorizationRef": secretSet("acme_auth", "a")}},
+			map[string]string{acme.Authorization: "acme_auth"}},
+	} {
+		dns01 := map[string]any{"provider": c.provider}
+		maps.Copy(dns01, c.block)
+		order := map[string]any{"name": c.provider, "accountId": accountID, "domains": []string{c.provider + ".example.com"}, "keyAlgorithm": "ecdsa-p256",
+			"enabled": true, "challenge": map[string]any{"type": "dns-01", "dns01": dns01}}
+		var id string
+		if id, s, err = acmeCreate(t, &s, "acme.orders", order, Version(strconv.Itoa(9+i))); err != nil {
+			t.Fatalf("create %s order: %s", c.provider, faultText(err))
+		}
+		want := map[string]string{acme.AccountKey: key, acme.EABHMAC: "acme_eab"}
+		maps.Copy(want, c.want)
+		found := false
+		for _, o := range acmeSettingsOf(&s).Orders {
+			if o.ID == id {
+				found = true
+				if !maps.Equal(o.Secrets, want) {
+					t.Errorf("%s secrets %v, want %v", c.provider, o.Secrets, want)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s order %s not in the settings", c.provider, id)
+		}
 	}
 }

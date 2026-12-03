@@ -79,7 +79,7 @@ func TestACMERoutesAndIssuance(t *testing.T) {
 		t.Fatalf("list: %d %s", w.Code, w.Body)
 	}
 	settings, err := store.ACME(ctx)
-	if err != nil || len(settings.Orders) != 1 || settings.Orders[0].DNS01.APIToken != "cf-token" || settings.Orders[0].Account.Key == "" {
+	if err != nil || len(settings.Orders) != 1 || settings.Orders[0].Secrets[acme.APIToken] != "acme_cf" || settings.Orders[0].Account.KeyBinding == "" {
 		t.Fatalf("settings %+v %v", settings, err)
 	}
 

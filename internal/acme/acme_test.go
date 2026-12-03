@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pki"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 func accountKey(t *testing.T) (crypto.Signer, string) {
@@ -47,7 +49,7 @@ func newJob(t *testing.T, keyPEM, dir string, domains []string, chal Challenge) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Job{JobID: "job1", OrderID: "aco_1", AccountID: "aca_1", DirectoryURL: dir, Email: "admin@example.com", AccountKey: keyPEM,
+	return Job{JobID: "job1", OrderID: "aco_1", AccountID: "aca_1", DirectoryURL: dir, Email: "admin@example.com", Secrets: map[string]secret.SecretValue{AccountKey: secret.SecretValue(keyPEM)},
 		Domains: domains, CSR: csr, Challenge: chal}, leaf
 }
 
@@ -85,7 +87,7 @@ func TestIssueHTTP01WithEAB(t *testing.T) {
 	ca.eabKID, ca.eabKey = "kid-1", []byte("0123456789abcdef0123456789abcdef")
 	ca.http01 = freeAddr(t)
 	job, leaf := newJob(t, keyPEM, ca.url("/directory"), []string{"edge.example.com", "www.example.com"}, Challenge{Type: "http-01"})
-	job.EABKeyID, job.EABHMAC = "kid-1", base64.RawURLEncoding.EncodeToString(ca.eabKey)
+	job.EABKeyID, job.Secrets[EABHMAC] = "kid-1", secret.SecretValue(base64.RawURLEncoding.EncodeToString(ca.eabKey))
 	is := &Issuer{HTTP01Addr: ca.http01}
 	res := is.Issue(context.Background(), job)
 	checkIssued(t, res, leaf, job.Domains)
@@ -287,16 +289,17 @@ func providerAPI(t *testing.T, dns *fakeDNS) *httptest.Server {
 func TestIssueDNS01Providers(t *testing.T) {
 	cases := []struct {
 		dns01   DNS01
+		creds   map[string]secret.SecretValue
 		header  string
 		value   string
 		deletes int
 	}{
-		{DNS01{Provider: "cloudflare", APIToken: "cf"}, "Authorization", "Bearer cf", 1},
-		{DNS01{Provider: "hetzner", APIToken: "hz"}, "Authorization", "Bearer hz", 1},
-		{DNS01{Provider: "digitalocean", APIToken: "do"}, "Authorization", "Bearer do", 1},
-		{DNS01{Provider: "porkbun", APIKey: "pk", SecretKey: "sk"}, "", "", 1},
-		{DNS01{Provider: "acme-dns", Username: "user", Password: "pass", Subdomain: "sub", AllowPrivateIP: true}, "X-Api-User", "user", 0},
-		{DNS01{Provider: "webhook", Authorization: "Bearer hook", AllowPrivateIP: true}, "Authorization", "Bearer hook", 1},
+		{DNS01{Provider: "cloudflare"}, map[string]secret.SecretValue{APIToken: "cf"}, "Authorization", "Bearer cf", 1},
+		{DNS01{Provider: "hetzner"}, map[string]secret.SecretValue{APIToken: "hz"}, "Authorization", "Bearer hz", 1},
+		{DNS01{Provider: "digitalocean"}, map[string]secret.SecretValue{APIToken: "do"}, "Authorization", "Bearer do", 1},
+		{DNS01{Provider: "porkbun"}, map[string]secret.SecretValue{APIKey: "pk", SecretKey: "sk"}, "", "", 1},
+		{DNS01{Provider: "acme-dns", Username: "user", Subdomain: "sub", AllowPrivateIP: true}, map[string]secret.SecretValue{Password: "pass"}, "X-Api-Key", "pass", 0},
+		{DNS01{Provider: "webhook", AllowPrivateIP: true}, map[string]secret.SecretValue{Authorization: "Bearer hook"}, "Authorization", "Bearer hook", 1},
 	}
 	for _, c := range cases {
 		t.Run(c.dns01.Provider, func(t *testing.T) {
@@ -308,6 +311,7 @@ func TestIssueDNS01Providers(t *testing.T) {
 			p := c.dns01
 			p.ServerURL, p.URL = api.URL+"/acmedns", api.URL+"/hook"
 			job, leaf := newJob(t, keyPEM, ca.url("/directory"), []string{"edge.example.com"}, Challenge{Type: "dns-01", DNS01: &p})
+			maps.Copy(job.Secrets, c.creds)
 			if p.Provider == "acme-dns" {
 				job.Domains = []string{"example.com"}
 				job.CSR, _ = NewCSR(leaf, job.Domains)
@@ -331,8 +335,9 @@ func TestIssueDNS01Wildcard(t *testing.T) {
 	api := providerAPI(t, dns)
 	ca := newMockCA(t, key)
 	ca.txt = dns.txt
-	p := DNS01{Provider: "porkbun", APIKey: "pk", SecretKey: "sk"}
+	p := DNS01{Provider: "porkbun"}
 	job, leaf := newJob(t, keyPEM, ca.url("/directory"), []string{"*.example.com", "example.com"}, Challenge{Type: "dns-01", DNS01: &p})
+	maps.Copy(job.Secrets, map[string]secret.SecretValue{APIKey: "pk", SecretKey: "sk"})
 	// Simulate a caching recursive resolver that freezes the first non-empty TXT RRset it sees:
 	// both TXT values must be published before the first LookupTXT call.
 	var cached []string
@@ -358,8 +363,9 @@ func TestWebhookRefusesPrivateAddresses(t *testing.T) {
 	api := providerAPI(t, dns)
 	ca := newMockCA(t, key)
 	ca.txt = dns.txt
-	p := DNS01{Provider: "webhook", URL: api.URL + "/hook", Authorization: "Bearer secret-webhook-token"}
+	p := DNS01{Provider: "webhook", URL: api.URL + "/hook"}
 	job, _ := newJob(t, keyPEM, ca.url("/directory"), []string{"edge.example.com"}, Challenge{Type: "dns-01", DNS01: &p})
+	maps.Copy(job.Secrets, map[string]secret.SecretValue{Authorization: "Bearer secret-webhook-token"})
 	res := (&Issuer{LookupTXT: dns.lookup, Poll: 10 * time.Millisecond}).Issue(context.Background(), job)
 	if res.OK || !strings.Contains(res.Error.Error(), "not a public address") {
 		t.Fatalf("got %+v", res)
@@ -371,8 +377,9 @@ func TestWebhookRefusesPrivateAddresses(t *testing.T) {
 		t.Fatal("error leaks the authorization")
 	}
 	// acme-dns also refuses private/loopback addresses.
-	p2 := DNS01{Provider: "acme-dns", ServerURL: api.URL + "/acmedns", Username: "user", Password: "secret-password", Subdomain: "sub"}
+	p2 := DNS01{Provider: "acme-dns", ServerURL: api.URL + "/acmedns", Username: "user", Subdomain: "sub"}
 	job2, _ := newJob(t, keyPEM, ca.url("/directory"), []string{"example.com"}, Challenge{Type: "dns-01", DNS01: &p2})
+	maps.Copy(job2.Secrets, map[string]secret.SecretValue{Password: "secret-password"})
 	res2 := (&Issuer{LookupTXT: dns.lookup, Poll: 10 * time.Millisecond}).Issue(context.Background(), job2)
 	if res2.OK || !strings.Contains(res2.Error.Error(), "not a public address") || strings.Contains(res2.Error.Error(), "secret-password") {
 		t.Fatalf("acme-dns private IP: %+v", res2)
@@ -399,8 +406,9 @@ func TestRejectsUnrequestedAuthzDomain(t *testing.T) {
 	dns := &fakeDNS{}
 	api := providerAPI(t, dns)
 	ca.txt = dns.txt
-	p := DNS01{Provider: "cloudflare", APIToken: "cf"}
+	p := DNS01{Provider: "cloudflare"}
 	job, _ := newJob(t, keyPEM, ca.url("/directory"), []string{"edge.example.com"}, Challenge{Type: "dns-01", DNS01: &p})
+	maps.Copy(job.Secrets, map[string]secret.SecretValue{APIToken: "cf"})
 	res := (&Issuer{LookupTXT: dns.lookup, Poll: 10 * time.Millisecond, Endpoints: map[string]string{"cloudflare": api.URL + "/cf"}}).Issue(context.Background(), job)
 	if res.OK || !strings.Contains(res.Error.Error(), "unrequested domain, ") {
 		t.Fatalf("expected unrequested domain rejection, got %+v", res)
@@ -427,8 +435,9 @@ func TestPropagationTimeoutStillCleansUp(t *testing.T) {
 	api := providerAPI(t, dns)
 	ca := newMockCA(t, key)
 	ca.txt = dns.txt
-	p := DNS01{Provider: "cloudflare", APIToken: "cf", PropagationTimeoutSeconds: 1}
+	p := DNS01{Provider: "cloudflare", PropagationTimeoutSeconds: 1}
 	job, _ := newJob(t, keyPEM, ca.url("/directory"), []string{"edge.example.com"}, Challenge{Type: "dns-01", DNS01: &p})
+	maps.Copy(job.Secrets, map[string]secret.SecretValue{APIToken: "cf"})
 	never := func(context.Context, string) ([]string, error) { return nil, nil }
 	start := time.Now()
 	res := (&Issuer{LookupTXT: never, Poll: 50 * time.Millisecond, Endpoints: map[string]string{"cloudflare": api.URL + "/cf"}}).Issue(context.Background(), job)

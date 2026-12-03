@@ -4,9 +4,11 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"net/mail"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -85,12 +87,20 @@ func notificationChannels(state savedState) (result []NotificationChannel) {
 	return
 }
 
-// OutboundSecrets returns the notification channels and the dynamic DNS entries of the saved head and, by name, the
-// values of the secrets they reference: what andaru-outbound may read, and no other secret. All come from one read,
-// so the values are those of the channels and entries returned.
-func (s *Store) OutboundSecrets(ctx context.Context) (channels []NotificationChannel, entries []DDNSEntry, result map[string]secret.SecretValue, err error) {
+// Outbound is what andaru-outbound sends for: the saved head's notification channels, dynamic DNS entries and ACME
+// orders, and, by name, the values of the secrets they reference: what andaru-outbound may read, and no other secret.
+type Outbound struct {
+	Channels []NotificationChannel
+	Entries  []DDNSEntry
+	Orders   []ACMEOrder
+	Values   map[string]secret.SecretValue
+}
+
+// OutboundSecrets returns the saved head's Outbound. All of it comes from one read, so the values are those of the
+// channels, entries and orders returned.
+func (s *Store) OutboundSecrets(ctx context.Context) (out Outbound, err error) {
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
-		channels, entries, result = outboundSecretsOf(&state)
+		out = outboundSecretsOf(&state)
 		return nil
 	})
 	return
@@ -111,25 +121,34 @@ func (s *Store) SecretValues(ctx context.Context) (values []secret.SecretValue, 
 	return
 }
 
-func outboundSecretsOf(state *savedState) (channels []NotificationChannel, entries []DDNSEntry, result map[string]secret.SecretValue) {
-	channels, entries, result = notificationChannels(*state), ddnsEntriesOf(state), map[string]secret.SecretValue{}
-	var refs []channelSecret
+func outboundSecretsOf(state *savedState) Outbound {
+	out := Outbound{Channels: notificationChannels(*state), Entries: ddnsEntriesOf(state), Orders: acmeSettingsOf(state).Orders,
+		Values: map[string]secret.SecretValue{}}
+	var names []string
 	for _, c := range state.Config.Notifications.Channels {
-		refs = append(refs, c.secrets()...)
+		for _, s := range c.secrets() {
+			if s.ref != nil && !s.ref.Unresolved {
+				names = append(names, s.ref.Secret)
+			}
+		}
 	}
 	for _, e := range state.Config.DDNS {
-		refs = append(refs, e.secrets()...)
+		for _, s := range e.secrets() {
+			if s.ref != nil && !s.ref.Unresolved {
+				names = append(names, s.ref.Secret)
+			}
+		}
+	}
+	for _, o := range out.Orders {
+		names = slices.AppendSeq(names, maps.Values(o.Secrets)) // their resolved secrets only
 	}
 	core := scopeStore(state.Secrets.Scopes["core"])
-	for _, s := range refs {
-		if s.ref == nil || s.ref.Unresolved {
-			continue
-		}
-		if v, ok := secret.Ref(s.ref.Secret, true).Reveal(core); ok {
-			result[s.ref.Secret] = v
+	for _, name := range names {
+		if v, ok := secret.Ref(name, true).Reveal(core); ok {
+			out.Values[name] = v
 		}
 	}
-	return
+	return out
 }
 
 // scopeStore is a scope of the secret document as a secret.Store.
