@@ -207,6 +207,7 @@ func TestSyncRestoreRoundTrip(t *testing.T) {
 	w = b.call(api, http.MethodPost, "/api/v1/sync/restore", restoreBody(src.sealed, syncTestPassphrase, map[string]any{
 		"password": "unique-admin-password-41", "operationId": "sync-restore-1",
 		"expectedSavedVersion": preview.ExpectedSavedVersion, "expectedIdentityRevision": preview.ExpectedIdentityRevision,
+		"expectedHead": preview.Head,
 	}), restoreCaps...)
 	var saved restoreSavedResponse
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &saved) != nil || saved.SavedVersion == "" {
@@ -418,12 +419,16 @@ func (f *syncFixture) fetchAndPreview(t *testing.T, api *syncAPI, src *restoreSo
 	return preview
 }
 
-// restore restores preview through the API.
+// restore restores preview through the API; a nil in extra leaves its field out.
 func (f *syncFixture) restore(api *syncAPI, src *restoreSource, preview syncRestorePreview, extra map[string]any) *httptest.ResponseRecorder {
 	body := map[string]any{"password": "unique-admin-password-41", "operationId": "sync-restore-" + preview.Head[:8],
-		"expectedSavedVersion": preview.ExpectedSavedVersion, "expectedIdentityRevision": preview.ExpectedIdentityRevision}
+		"expectedSavedVersion": preview.ExpectedSavedVersion, "expectedIdentityRevision": preview.ExpectedIdentityRevision,
+		"expectedHead": preview.Head}
 	for k, v := range extra {
 		body[k] = v
+		if v == nil {
+			delete(body, k)
+		}
 	}
 	return f.call(api, http.MethodPost, "/api/v1/sync/restore", restoreBody(src.sealed, syncTestPassphrase, body), restoreCaps...)
 }
@@ -459,5 +464,28 @@ func TestSyncRestoreAfterAnInterruption(t *testing.T) {
 	}
 	if out := b.git(t, "for-each-ref", "refs/andaru/"); out != "" {
 		t.Errorf("the restore's refs are left: %s", out)
+	}
+}
+
+// A restore restores the head its preview showed: once a fetch brought another, it is refused and nothing restored.
+func TestSyncRestoreBindsTheShownHead(t *testing.T) {
+	src := newRestoreSource(t)
+	b, api, _ := newRestoreTarget(t)
+	shown := b.fetchAndPreview(t, api, src)
+	src.saveZone(t, "Lab")
+	src.sync.cycle(t.Context())
+	gitIn(t, src.sync.repo, "push", "-q", src.bare, "main:main")
+	b.deliverFetch(t, outboundFetch(t, src.bare, b.sync.inbox, b.askFetch(t, api, src.signer())))
+	if w := b.restore(api, src, shown, map[string]any{"expectedHead": nil}); w.Code != http.StatusPreconditionRequired {
+		t.Fatalf("restore without the shown head: %d %s", w.Code, w.Body)
+	}
+	if w := b.restore(api, src, shown, nil); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), string(syncFetchChanged)) {
+		t.Fatalf("restore of another head than shown: %d %s", w.Code, w.Body)
+	}
+	if exported, err := b.store.Export(t.Context(), "", false); err != nil || strings.Contains(string(exported.Configuration), `"Guests"`) {
+		t.Fatalf("a refused restore restored: %v", err)
+	}
+	if head := b.head(t); head != "" {
+		t.Fatalf("a refused restore moved the branch to %s", head)
 	}
 }

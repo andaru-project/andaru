@@ -406,7 +406,7 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 	execute := action == "restore"
 	fields := []string{"identity", "passphrase"}
 	if execute {
-		fields = append(fields, "password", "operationId", "expectedSavedVersion", "expectedIdentityRevision")
+		fields = append(fields, "password", "operationId", "expectedSavedVersion", "expectedIdentityRevision", "expectedHead")
 	}
 	_, in, ok := decodeIdentityBody[struct {
 		Identity                 string `json:"identity"` // the identity file, base64
@@ -415,6 +415,7 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 		OperationID              string `json:"operationId"`
 		ExpectedSavedVersion     string `json:"expectedSavedVersion"`
 		ExpectedIdentityRevision *int64 `json:"expectedIdentityRevision"`
+		ExpectedHead             string `json:"expectedHead"` // the head the preview showed
 	}](w, r, syncRestoreBodyMax, fields...)
 	if !ok {
 		return
@@ -444,6 +445,14 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 	src, err := a.sync.readRestore(r.Context(), sealed, in.Passphrase)
 	if err != nil {
 		a.restoreFail(w, r, err)
+		return
+	}
+	switch {
+	case execute && in.ExpectedHead == "":
+		writeMessage(w, r, http.StatusPreconditionRequired, "PRECONDITION_REQUIRED", msg.New(backupRestorePreconditionRequired))
+		return
+	case execute && in.ExpectedHead != src.head:
+		writeMessage(w, r, http.StatusUnprocessableEntity, "SYNC_RESTORE_REFUSED", msg.New(syncFetchChanged))
 		return
 	}
 	if !validRestoreDocuments(w, r, src.documents) {
