@@ -333,7 +333,7 @@ func TestSyncProbeLooksAtMainOnly(t *testing.T) {
 	remote := newSSHRemote(t)
 	b.start()
 	commit := b.commit("one")
-	testGit(t, b.local, "push", "-q", remote.repo, commit+":refs/heads/master")
+	testGit(t, b.local, "push", "-q", remote.repo, commit+":refs/heads/master", commit+":refs/heads/x/refs/heads/main")
 	var refs strings.Builder
 	for i := range syncOutputMax / 40 { // 58-byte lines in ls-remote
 		fmt.Fprintf(&refs, "create refs/tags/t%05d %s\n", i, commit)

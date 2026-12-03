@@ -347,7 +347,11 @@ func (s *Service) handleSyncProbe(ctx context.Context, c *bus.Client, m bus.Mess
 		var out string
 		out, err = s.remoteGit(ctx, job.Remote, probeArgs(job.Repository)...)
 		if err == nil {
-			empty := strings.TrimSpace(out) == ""
+			// ls-remote matches a pattern at any slash: refs/heads/x/refs/heads/main is not main.
+			empty := !slices.ContainsFunc(strings.Split(out, "\n"), func(line string) bool {
+				_, ref, _ := strings.Cut(line, "\t")
+				return ref == syncBranch
+			})
 			r.Empty = &empty
 		}
 	}

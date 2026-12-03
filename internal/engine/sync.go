@@ -423,6 +423,7 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 			if err = c.abandonRestore(ctx); err != nil {
 				return err
 			}
+			st.AllowedSigners = nil
 		}
 	}
 	st.RepositoryURL, st.HostKey, st.NodeName = repository, hostKey, node
