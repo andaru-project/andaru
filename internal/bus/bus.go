@@ -231,8 +231,8 @@ func (b *Bus) Close() error {
 }
 
 // Publish sends an event from the engine. A durable event is in the log when Publish returns; the payload must be
-// JSON. It is scrubbed of the secrets the engine knows (redact.Known) first: no event, in the log or to a subscriber,
-// holds one.
+// JSON. Its strings are scrubbed of the secrets the engine knows first (redact.JSON, of redact.KnownData), in the log
+// and to a subscriber.
 func (b *Bus) Publish(topic string, payload []byte, durable bool) error {
 	if !validTopic(topic) || len(topic) > MaxTopic {
 		return fmt.Errorf("bus: invalid topic %q", topic)

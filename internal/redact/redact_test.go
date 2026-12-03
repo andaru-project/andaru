@@ -2,6 +2,7 @@ package redact
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/secret"
 )
@@ -103,6 +105,9 @@ func TestJSON(t *testing.T) {
 	// A secret URL's host is a machine's name in data, and a form's start before a cut is what a publisher that reads
 	// its event back could learn a secret from a character at a time: both stay.
 	data := `{"domains":["hooks.example","xn--bcher-kva.example"],"detail":"https://hooks.example/T0K…"}`
+	if got := string(JSON([]byte(`{"d":"lookup en1abc2def3.m.example: no such host"}`), DataForms([]secret.SecretValue{"https://en1abc2def3.m.example/"}))); got != `{"d":"lookup ***: no such host"}` {
+		t.Errorf("a host that is all its URL says: %s", got)
+	}
 	if got := string(JSON([]byte(data), forms)); got != data {
 		t.Errorf("JSON(%s) = %s", data, got)
 	}
@@ -145,10 +150,11 @@ func TestHandler(t *testing.T) {
 	Learn(testValues)
 	log.With("url", "https://hooks.example/T0KEN/abc?x=1&y=2").Info("sent with hunter2!x",
 		"error", errors.New("bad token s3cr3t-T0ken+/="), "apiKey", 42, "count", 3,
-		slog.Group("g", "auth", "plain", "list", []string{"hunter2!x"}), "ok", errors.New("fine"), "out", []byte("got hunter2!x"))
+		slog.Group("g", "auth", "plain", "list", []string{"hunter2!x"}), "ok", errors.New("fine"), "out", []byte("got hunter2!x"),
+		"raw", json.RawMessage(`"hunter2!x"`), "at", (*time.Time)(nil))
 	before.Info("x")
 	log.WithGroup("w").Info("in a group", "a", "hunter2!x")
-	want := `level=INFO msg="sent with ***" url=*** error="bad token ***" apiKey=*** count=3 g.auth=*** g.list=[***] ok=fine out="got ***"` + "\n" +
+	want := `level=INFO msg="sent with ***" url=*** error="bad token ***" apiKey=*** count=3 g.auth=*** g.list=[***] ok=fine out="got ***" raw="\"***\"" at=***` + "\n" +
 		`level=INFO msg=x early=hunter2!x` + "\n" + `level=INFO msg="in a group" w.a=***` + "\n"
 	if out.String() != want {
 		t.Errorf("logged\n%s\nwant\n%s", out.String(), want)

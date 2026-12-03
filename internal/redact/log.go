@@ -5,6 +5,7 @@ import (
 	"encoding"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"strings"
 	"unicode"
 )
@@ -57,24 +58,33 @@ func attr(a slog.Attr, forms []string) slog.Attr {
 		if len(forms) == 0 {
 			break
 		}
-		var s string // as slog's handlers print it
-		switch x := v.Any().(type) {
-		case encoding.TextMarshaler:
-			b, err := x.MarshalText()
-			if err != nil {
-				return slog.String(a.Key, Redacted) // shown as its error, which may hold the value
-			}
-			s = string(b)
-		case []byte:
-			s = string(x)
-		default:
-			s = fmt.Sprintf("%+v", x)
+		s, ok := printed(v.Any())
+		if !ok {
+			return slog.String(a.Key, Redacted) // its error, which may hold the value
 		}
 		if t := Text(s, forms); t != s {
 			return slog.String(a.Key, t)
 		}
 	}
 	return slog.Attr{Key: a.Key, Value: v}
+}
+
+// printed is x as slog's text handler prints it: through MarshalText, a byte slice as text, else as %+v; false when
+// MarshalText fails or panics (a nil pointer).
+func printed(x any) (s string, ok bool) {
+	if t, is := x.(encoding.TextMarshaler); is {
+		defer func() {
+			if recover() != nil {
+				s, ok = "", false
+			}
+		}()
+		b, err := t.MarshalText()
+		return string(b), err == nil
+	}
+	if v := reflect.ValueOf(x); v.Kind() == reflect.Slice && v.Type().Elem().Kind() == reflect.Uint8 {
+		return string(v.Bytes()), true
+	}
+	return fmt.Sprintf("%+v", x), true
 }
 
 // secretParts are the name parts that say an attribute holds a secret; publicNames, names with one that do not.
