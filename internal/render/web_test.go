@@ -1,0 +1,45 @@
+package render
+
+import (
+	"strings"
+	"testing"
+)
+
+func lanAddressing(ipv4, ipv6 map[string]any) func(d map[string]any) {
+	return func(d map[string]any) {
+		lan := d["segments"].([]any)[1].(map[string]any)
+		lan["addressing"] = map[string]any{"ipv4": ipv4, "ipv6": ipv6}
+	}
+}
+
+// The web interface listens on each static management address, with an origin for each, and the filter opens its
+// port there with SSH's.
+func TestWebListensOnTheManagementAddresses(t *testing.T) {
+	r := render(t, change(t, fixture(t, "filter-two-zones"), lanAddressing(
+		map[string]any{"mode": "static", "addresses": []any{"192.0.2.1/24"}},
+		map[string]any{"mode": "static", "addresses": []any{"fd00::1/64"}, "ra": map[string]any{"mode": "router"}})))
+	conf := metricsFile(t, r, WebConf)
+	want := "ANDARU_WEB_ARGS=--listen 192.0.2.1:8443 --listen [fd00::1]:8443 --origin https://192.0.2.1:8443 --origin https://[fd00::1]:8443\n" +
+		"ANDARU_WEB_TLS_CERT=/etc/andaru/tls/web.crt\nANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key\n"
+	if !strings.HasSuffix(conf.Content, want) || conf.Mode != "0644" {
+		t.Fatalf("web.conf %+v", conf)
+	}
+	engine := metricsFile(t, r, EngineWebConf)
+	if !strings.HasSuffix(engine.Content, "ANDARU_ENGINE_WEB_ARGS=--web-socket /run/andaru-web/engine.sock --web-origin https://192.0.2.1:8443 --web-origin https://[fd00::1]:8443\n") {
+		t.Fatalf("engine-web.conf %s", engine.Content)
+	}
+	if f, _ := nftFile(t, r); !strings.Contains(f.Content, `iifname "ens19" tcp dport { 22, 8443 } accept`) {
+		t.Fatalf("no web rule:\n%s", f.Content)
+	}
+}
+
+// A management segment with no static address has nowhere to listen: no web interface, and SSH's port alone.
+func TestWebNeedsAStaticManagementAddress(t *testing.T) {
+	r := render(t, change(t, fixture(t, "filter-two-zones"), lanAddressing(map[string]any{"mode": "dhcp"}, map[string]any{"mode": "none"})))
+	if strings.Contains(golden(r), "/run/andaru-web/") {
+		t.Fatalf("web files without an address:\n%s", golden(r))
+	}
+	if f, _ := nftFile(t, r); !strings.Contains(f.Content, `iifname "ens19" tcp dport 22 accept`) || strings.Contains(f.Content, "8443") {
+		t.Fatalf("filter:\n%s", f.Content)
+	}
+}

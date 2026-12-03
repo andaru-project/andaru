@@ -1,3 +1,13 @@
+### /run/andaru-web/engine-web.conf 0644 secret=false sources=/management,/segments
+# Rendered by Andaru from the management segment. andaru-engine.service reads it when it starts.
+ANDARU_ENGINE_WEB_ARGS=--web-socket /run/andaru-web/engine.sock --web-origin https://192.0.2.1:8443
+
+### /run/andaru-web/web.conf 0644 secret=false sources=/management,/segments
+# Rendered by Andaru from the management segment. andaru-web.service runs on this file.
+ANDARU_WEB_ARGS=--listen 192.0.2.1:8443 --origin https://192.0.2.1:8443
+ANDARU_WEB_TLS_CERT=/etc/andaru/tls/web.crt
+ANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key
+
 ### /run/systemd/network/50-andaru-ens18.link 0644 secret=false sources=/links/0
 [Match]
 PermanentMACAddress=52:54:00:aa:bb:01
@@ -96,7 +106,7 @@ IPv6AcceptRA=no
 table inet andaru {}
 delete table inet andaru
 table inet andaru {
-	comment "sha256:98cc5e7688b39d1457db02cb4d5e137f2ead2b1f15b0542239b7ac93d8c73050"
+	comment "sha256:01bf61875ea50091f0aea7dc94e84cc8b3f24884bf4f3d38f71388b843d6bb93"
 	set zon_00000001_0000_4000_8000_000000000001 { type ifname; elements = { "ens18" }; }
 	set zon_00000002_0000_4000_8000_000000000002 { type ifname; elements = { "ens19" }; }
 	set uplinks { type ifname; elements = { "ens18" }; }
@@ -108,7 +118,7 @@ table inet andaru {
 		icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, nd-router-advert } accept
 		ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
 		ip6 saddr fe80::/10 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept
-		iifname "ens19" tcp dport 22 accept
+		iifname "ens19" tcp dport { 22, 8443 } accept
 		iifname @zon_00000002_0000_4000_8000_000000000002 icmp type { echo-request } counter accept comment "rul_00000001-0000-4000-8000-000000000001"
 		iifname @zon_00000002_0000_4000_8000_000000000002 udp dport { 53 } counter accept comment "rul_00000002-0000-4000-8000-000000000002"
 		iifname @zon_00000002_0000_4000_8000_000000000002 tcp dport { 53 } counter accept comment "rul_00000002-0000-4000-8000-000000000002"

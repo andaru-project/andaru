@@ -1,3 +1,13 @@
+### /run/andaru-web/engine-web.conf 0644 secret=false sources=/management,/segments
+# Rendered by Andaru from the management segment. andaru-engine.service reads it when it starts.
+ANDARU_ENGINE_WEB_ARGS=--web-socket /run/andaru-web/engine.sock --web-origin https://10.0.10.1:8443
+
+### /run/andaru-web/web.conf 0644 secret=false sources=/management,/segments
+# Rendered by Andaru from the management segment. andaru-web.service runs on this file.
+ANDARU_WEB_ARGS=--listen 10.0.10.1:8443 --origin https://10.0.10.1:8443
+ANDARU_WEB_TLS_CERT=/etc/andaru/tls/web.crt
+ANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key
+
 ### /run/systemd/network/50-andaru-br000000060000.netdev 0644 secret=false sources=/links/5
 [NetDev]
 Name=br000000060000
@@ -193,7 +203,7 @@ IPv6AcceptRA=no
 table inet andaru {}
 delete table inet andaru
 table inet andaru {
-	comment "sha256:9249015c4d8b2bc9ff0b6f63e3e9be12b58f9c4b20137702531bcef151965eb3"
+	comment "sha256:8f75a4f8bfbf2642a1d9f789aabe444cfde7372a26e73aad5c36f63d6a42db20"
 	set zon_00000001_0000_4000_8000_000000000001 { type ifname; elements = { "ens18" }; }
 	set zon_00000002_0000_4000_8000_000000000002 { type ifname; elements = { "br000000060000", "vl000000030000", "vl000000070000" }; }
 	set uplinks { type ifname; elements = { "ens18" }; }
@@ -207,7 +217,7 @@ table inet andaru {
 		icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, nd-router-advert } accept
 		ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
 		ip6 saddr fe80::/10 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept
-		iifname "vl000000030000" ip saddr @mgmt_4 tcp dport 22 accept
+		iifname "vl000000030000" ip saddr @mgmt_4 tcp dport { 22, 8443 } accept
 		iifname @recovery tcp dport { 22, 8443 } accept
 	}
 	chain forward {

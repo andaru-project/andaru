@@ -118,7 +118,7 @@ func writeWebPair(t *testing.T, root string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeUnder(t, root, "/etc/andaru/web.conf", "ANDARU_WEB_TLS_CERT=/etc/andaru/tls/web.crt\nANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key\n")
+	writeUnder(t, root, "/run/andaru-web/web.conf", "ANDARU_WEB_TLS_CERT=/etc/andaru/tls/web.crt\nANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key\n")
 	writeUnder(t, root, "/etc/andaru/tls/web.crt", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})))
 	writeUnder(t, root, "/etc/andaru/tls/web.key", string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key})))
 	return strings.ReplaceAll(fmt.Sprintf("% X", sha256.Sum256(der)), " ", ":")

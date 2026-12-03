@@ -78,11 +78,11 @@ state() {
 	[ "$got" = "$2" ] || fail "$1 is $got, not $2"
 }
 for u in systemd-networkd.service andaru-engine.service andaru-outbound.service andaru-network-boot.service andaru-factory-reset.service andaru-install-cleanup.service andaru-rule-counters-shutdown.service andaru-rule-counters.timer \
-	andaru-leases.path andaru-prefixes.path andaru-prefixes.timer andaru-update-check.timer kea-dhcp4.service kea-dhcp6.service unbound.service; do
+	andaru-web.service andaru-leases.path andaru-prefixes.path andaru-prefixes.timer andaru-update-check.timer kea-dhcp4.service kea-dhcp6.service unbound.service; do
 	state "$u" enabled
 done
 # Nothing downloads or installs image updates automatically; andaru-update-check.timer checks metadata only.
-for u in sshd.service zincati.service andaru-web.service bootc-fetch-apply-updates.timer rpm-ostreed-automatic.timer; do
+for u in sshd.service zincati.service bootc-fetch-apply-updates.timer rpm-ostreed-automatic.timer; do
 	state "$u" disabled
 done
 for u in NetworkManager.service NetworkManager-wait-online.service systemd-networkd-wait-online.service unbound-keygen.service; do
@@ -91,7 +91,7 @@ done
 command -v bootc >/dev/null && command -v jq >/dev/null || fail "the install cleanup needs bootc and jq"
 # First boot applies presets to every unit; the states above must survive that.
 systemctl preset-all --preset-mode=enable-only >/dev/null 2>&1 || fail "presets do not apply"
-for u in sshd.service zincati.service andaru-web.service bootc-fetch-apply-updates.timer rpm-ostreed-automatic.timer; do
+for u in sshd.service zincati.service bootc-fetch-apply-updates.timer rpm-ostreed-automatic.timer; do
 	state "$u" disabled
 done
 for u in systemd-networkd-wait-online.service unbound-keygen.service; do

@@ -14,7 +14,8 @@ import (
 	andaruweb "github.com/andaru-project/andaru/internal/web"
 )
 
-const usage = `usage: andaru-web --listen ADDR --tls-cert FILE --tls-key FILE
+const usage = `usage: andaru-web --listen ADDR [--listen ADDR ...]
+                  --tls-cert FILE --tls-key FILE
                   [--tls-cert-override FILE --tls-key-override FILE]
                   --origin HTTPS_ORIGIN [--origin HTTPS_ORIGIN ...]
                   --backend-socket PATH --assets-dir DIR
@@ -28,7 +29,8 @@ connections keep theirs.
 
 ` + usage + `
 Options:
-  --listen ADDR            explicit non-wildcard IP address and port
+  --listen ADDR            explicit non-wildcard IP address and port; repeat
+                           for each address
   --tls-cert FILE          absolute TLS certificate path
   --tls-key FILE           absolute TLS private key path
   --tls-cert-override FILE absolute managed certificate path, served instead
@@ -42,12 +44,12 @@ Options:
 
 const hint = "Run 'andaru-web --help' for details.\n"
 
-type originFlags []string
+type repeatedFlags []string
 
-func (f *originFlags) String() string { return strings.Join(*f, ",") }
-func (f *originFlags) Set(value string) error {
+func (f *repeatedFlags) String() string { return strings.Join(*f, ",") }
+func (f *repeatedFlags) Set(value string) error {
 	if value == "" {
-		return errors.New("origin cannot be empty")
+		return errors.New("value cannot be empty")
 	}
 	*f = append(*f, value)
 	return nil
@@ -63,8 +65,7 @@ func main() {
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("andaru-web", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	var origins originFlags
-	listen := flags.String("listen", "", "")
+	var origins, listen repeatedFlags
 	certificate := flags.String("tls-cert", "", "")
 	key := flags.String("tls-key", "", "")
 	certificateOverride := flags.String("tls-cert-override", "", "")
@@ -72,6 +73,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	backend := flags.String("backend-socket", "", "")
 	assets := flags.String("assets-dir", "", "")
 	flags.Var(&origins, "origin", "")
+	flags.Var(&listen, "listen", "")
 	flags.Usage = func() {}
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -81,12 +83,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, usage+hint)
 		return 2
 	}
-	if flags.NArg() != 0 || *listen == "" || *certificate == "" || *key == "" || *backend == "" || *assets == "" || len(origins) == 0 {
+	if flags.NArg() != 0 || len(listen) == 0 || *certificate == "" || *key == "" || *backend == "" || *assets == "" || len(origins) == 0 {
 		fmt.Fprint(stderr, usage+hint)
 		return 2
 	}
 	if err := andaruweb.Serve(ctx, andaruweb.Config{
-		ListenAddress: *listen, TLSCertificate: *certificate, TLSKey: *key, Origins: []string(origins),
+		ListenAddresses: []string(listen), TLSCertificate: *certificate, TLSKey: *key, Origins: []string(origins),
 		TLSCertificateOverride: *certificateOverride, TLSKeyOverride: *keyOverride,
 		BackendSocket: *backend, AssetsDirectory: *assets,
 	}); err != nil {
