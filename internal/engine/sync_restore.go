@@ -262,7 +262,12 @@ func (c *syncCoordinator) readRestore(ctx context.Context, sealed []byte, passph
 	if err != nil {
 		return nil, err
 	}
-	history, err := gitsync.History(c.gitFunc(ctx), head, signers)
+	// restorable leaves the local branch at nothing or at an interrupted restore's head, whose settings the node took.
+	on, err := c.head(ctx)
+	if err != nil {
+		return nil, err
+	}
+	history, err := gitsync.History(c.gitFunc(ctx), on, head, signers)
 	if err != nil {
 		return nil, err
 	}

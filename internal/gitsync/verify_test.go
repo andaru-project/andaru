@@ -68,7 +68,7 @@ func TestHistoryWarnings(t *testing.T) {
 		rec(h("3"), "G", "admin:ops", h("4")+" "+h("5")) + // a merge
 		rec(h("4"), "U", "", h("5"), "shared/x") + // not an allowed signer
 		rec(h("5"), "N", "", "", "shared/x") // unsigned root
-	warnings, err := History(func(...string) (string, error) { return out, nil }, h("0"), "signers")
+	warnings, err := History(func(...string) (string, error) { return out, nil }, "", h("0"), "signers")
 	if err != nil {
 		t.Fatal(err)
 	}

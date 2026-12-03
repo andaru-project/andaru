@@ -340,6 +340,72 @@ func TestSyncRestoreWarnsOfUncheckedHistory(t *testing.T) {
 	}
 }
 
+// unsignedBelow commits, on top of base in work, an unsigned commit and one admin signs, and returns both.
+func unsignedBelow(t *testing.T, work, admin, base string) (string, string) {
+	t.Helper()
+	gitIn(t, work, "checkout", "-q", "--detach", base)
+	gitIn(t, work, "commit", "-q", "--allow-empty", "-m", "unsigned")
+	unsigned := gitIn(t, work, "rev-parse", "HEAD")
+	gitIn(t, work, "-c", "gpg.format=ssh", "-c", "user.signingKey="+admin, "commit", "-q", "--allow-empty", "-S", "-m", "signed")
+	return unsigned, gitIn(t, work, "rev-parse", "HEAD")
+}
+
+// previewHead fetches head from work, as a fetch of the repository would, and previews its restore.
+func (f *syncFixture) previewHead(t *testing.T, api *syncAPI, src *restoreSource, work, head string, signers ...string) syncRestorePreview {
+	t.Helper()
+	job := f.askFetch(t, api, signers...)
+	bundle(t, work, head, f.sync.inbox)
+	f.deliverFetch(t, gitsync.FetchResult{ID: job.ID, Head: head, Principal: "admin:ops", Date: "2026-12-03T00:00:00Z"})
+	w := f.call(api, http.MethodPost, "/api/v1/sync/restore/preview", restoreBody(src.sealed, syncTestPassphrase, nil), restoreCaps...)
+	var preview syncRestorePreview
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &preview) != nil || preview.Head != head {
+		t.Fatalf("preview: %d %s", w.Code, w.Body)
+	}
+	return preview
+}
+
+// A node on an interrupted restore's head is warned only of the commits between it and a head that descends from it:
+// it already took the ones below.
+func TestSyncRestoreHistorySinceTheCurrentHead(t *testing.T) {
+	src := newRestoreSource(t)
+	admin, adminPub := testSigningKey(t)
+	signers := []string{src.signer(), "admin:ops " + adminPub}
+	b, api, _ := newRestoreTarget(t)
+	work := filepath.Join(t.TempDir(), "work")
+	gitIn(t, filepath.Dir(work), "clone", "-q", src.bare, work)
+	_, first := unsignedBelow(t, work, admin, "HEAD")
+	if p := b.previewHead(t, api, src, work, first, signers...); p.HistoryCount != 1 {
+		t.Fatalf("first preview history = %d, want 1", p.HistoryCount)
+	}
+	b.interruptRestore(t, first)
+	unsigned, head := unsignedBelow(t, work, admin, first)
+	p := b.previewHead(t, api, src, work, head, signers...)
+	if p.HistoryCount != 1 || p.History[0].Params["commit"] != unsigned[:12] {
+		t.Fatalf("preview history = %d %v, want only %s", p.HistoryCount, p.History, unsigned[:12])
+	}
+}
+
+// A head that does not descend from the interrupted restore's head is checked through its whole history.
+func TestSyncRestoreHistoryOfAnotherLine(t *testing.T) {
+	src := newRestoreSource(t)
+	admin, adminPub := testSigningKey(t)
+	signers := []string{src.signer(), "admin:ops " + adminPub}
+	b, api, _ := newRestoreTarget(t)
+	work := filepath.Join(t.TempDir(), "work")
+	gitIn(t, filepath.Dir(work), "clone", "-q", src.bare, work)
+	unsigned, first := unsignedBelow(t, work, admin, "HEAD")
+	b.previewHead(t, api, src, work, first, signers...)
+	b.interruptRestore(t, first)
+	// Another line from the unsigned commit, which the interrupted head also holds.
+	gitIn(t, work, "checkout", "-q", "--detach", unsigned)
+	gitIn(t, work, "-c", "gpg.format=ssh", "-c", "user.signingKey="+admin, "commit", "-q", "--allow-empty", "-S", "-m", "rewritten")
+	head := gitIn(t, work, "rev-parse", "HEAD")
+	p := b.previewHead(t, api, src, work, head, signers...)
+	if p.HistoryCount != 1 || p.History[0].Params["commit"] != unsigned[:12] {
+		t.Fatalf("preview history = %d %v, want %s", p.HistoryCount, p.History, unsigned[:12])
+	}
+}
+
 // The engine checks the fetched head itself: a bundle outbound should have refused is refused again.
 func TestSyncRestoreReverifiesTheHead(t *testing.T) {
 	src := newRestoreSource(t)

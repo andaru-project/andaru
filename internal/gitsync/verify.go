@@ -120,12 +120,20 @@ func Verify(git func(args ...string) (string, error), commit, node, signers stri
 
 // History checks the commits below head as Verify checks a head, but without refusing: each that fails is a
 // warning, as an administrator who keeps the repository accepting signed commits only never sees one. A merge's
-// changes are not checked: it is a warning of its own.
-func History(git func(args ...string) (string, error), head, signers string) ([]*msg.Error, error) {
+// changes are not checked: it is a warning of its own. With since, the commit the node is on, it checks only the
+// commits after since when head descends from it; otherwise, and with since "", every commit below head.
+func History(git func(args ...string) (string, error), since, head, signers string) ([]*msg.Error, error) {
+	commits := head
+	if since != "" {
+		// Any failure, not only "not an ancestor", checks the whole history: more warnings, never fewer.
+		if _, err := git("merge-base", "--is-ancestor", since, head); err == nil {
+			commits = since + ".." + head
+		}
+	}
 	// Each commit: \x01, its hash, signature state, signer and parents, each ended by NUL, a newline, then the paths
-	// it changes, each ended by NUL (none for a merge).
+	// it changes, each ended by NUL (none for a merge). The walk starts at head, so --skip=1 leaves out head alone.
 	out, err := git("-c", "gpg.ssh.allowedSignersFile="+signers, "log", "-z", "--no-renames", "--name-only", "--skip=1",
-		"--format=%x01%H%x00%G?%x00%GS%x00%P", head)
+		"--format=%x01%H%x00%G?%x00%GS%x00%P", commits)
 	if err != nil {
 		return nil, msg.Wrap(verifyFailed, err)
 	}
