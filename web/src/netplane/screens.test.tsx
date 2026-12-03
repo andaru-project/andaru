@@ -239,7 +239,9 @@ describe('PortFaceplate', () => {
   it('names a port as it is configured, keeping its device name in the tooltip', async () => {
     wrap(faceplate([port(10, { label: 'office' }), port(10, { index: 2, if_name: 'lan2' })]));
     expect(screen.getByRole('button', { name: /^office/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^office/ })).not.toHaveTextContent('lan1');
+    // Seen, the tile is the user's name; heard, it keeps the device's too, as names a user gives can repeat.
+    expect(screen.getByRole('button', { name: /^office/ }).querySelector('.np-port-name')).toHaveTextContent(/^office$/);
+    expect(screen.getByRole('button', { name: /^office/ })).toHaveAccessibleName(/^officelan1/);
     expect(screen.getByRole('button', { name: /^lan2/ })).toBeInTheDocument();
     fireEvent.mouseEnter(screen.getByRole('button', { name: /^office/ }));
     expect(await screen.findByText(/^lan1 \(copper\) — office/)).toBeInTheDocument();

@@ -322,15 +322,15 @@
   font-size: 11.5px;
   font-weight: 700;
   color: #f8fafc;
+}
+
+/* A name the user gave the port, not a device name, and as long as they made it. */
+.np-port-name.named {
+  font-family: inherit;
   max-width: 96px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* A name the user gave the port, not a device name. */
-.np-port-name.named {
-  font-family: inherit;
 }
 
 .np-port-speed {

@@ -16,8 +16,8 @@ type SavedLink struct {
 	PermanentMAC string `json:"permanentMac"`
 }
 
-// IfName returns the interface the renderer gives the link, or "" when none can be told: a physical
-// Ethernet link is the NIC with its permanent MAC (nics, from AddNIC), a virtual link its kernel name.
+// IfName returns the interface the renderer gives the link, or "" when it gives none: a physical
+// Ethernet link is the one NIC with its permanent MAC (nics, from AddNIC), a virtual link its kernel name.
 func (l SavedLink) IfName(nics map[string]string) string {
 	if l.Kind == "ethernet" {
 		return nics[strings.ToLower(strings.TrimSpace(l.PermanentMAC))]
@@ -25,33 +25,34 @@ func (l SavedLink) IfName(nics map[string]string) string {
 	return render.KernelName(l.Kind, l.ID)
 }
 
-// AddNIC records an observed interface under its hardware MAC when it is a physical NIC. Only
-// kindless Ethernet interfaces are: VLANs, bridges and bonds inherit their parent's MAC and must not
-// shadow it.
-func AddNIC(nics map[string]string, name, linkType, kind, permanent, current string) {
-	if linkType != "ether" || kind != "" {
+// AddNIC records an observed interface under its permanent MAC when it is a physical NIC, as the
+// renderer matches them: only kindless Ethernet interfaces are (VLANs, bridges and bonds inherit their
+// parent's MAC), and a MAC two NICs claim names neither.
+func AddNIC(nics map[string]string, name, linkType, kind, permanent string) {
+	m := strings.ToLower(strings.TrimSpace(permanent))
+	if linkType != "ether" || kind != "" || m == "" {
 		return
 	}
-	if m := strings.ToLower(strings.TrimSpace(permanent)); m != "" {
-		nics[m] = name
-	} else if m := strings.ToLower(strings.TrimSpace(current)); m != "" {
-		if _, ok := nics[m]; !ok {
-			nics[m] = name
-		}
+	if _, taken := nics[m]; taken {
+		name = ""
 	}
+	nics[m] = name
 }
 
-// Label names each observed link after the saved link the renderer gives that interface.
+// Label names each observed link after the saved link the renderer gives that interface; an interface
+// two saved links claim is one the renderer gives neither.
 func Label(links []model.Link, saved []SavedLink, nics map[string]string) {
 	names := make(map[string]string, len(saved))
+	claims := make(map[string]int, len(saved))
 	for _, l := range saved {
 		if n := l.IfName(nics); n != "" {
 			names[n] = l.Name
+			claims[n]++
 		}
 	}
 	for i := range links {
-		if n, ok := names[links[i].IfName]; ok {
-			links[i].Label = n
+		if n := links[i].IfName; claims[n] == 1 {
+			links[i].Label = names[n]
 		}
 	}
 }

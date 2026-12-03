@@ -65,7 +65,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 		if al.LinkType == "loopback" {
 			continue
 		}
-		AddNIC(nics, al.Name, al.LinkType, al.Kind, al.PermanentAddress, al.LinkAddress)
+		AddNIC(nics, al.Name, al.LinkType, al.Kind, al.PermanentAddress)
 		rawMACs = append(rawMACs, al.LinkAddress)
 		if mgmtIP == "" {
 			for _, a := range al.Addresses {

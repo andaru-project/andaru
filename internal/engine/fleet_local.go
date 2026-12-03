@@ -79,7 +79,7 @@ func buildLocalSnapshot(ctx context.Context, src localHostSource, now time.Time)
 			continue
 		}
 		obsByName[al.Name] = al
-		andaru.AddNIC(nics, al.Name, al.LinkType, al.Kind, al.PermanentAddress, al.LinkAddress)
+		andaru.AddNIC(nics, al.Name, al.LinkType, al.Kind, al.PermanentAddress)
 		rawMACs = append(rawMACs, al.LinkAddress)
 		if mgmtIP == "" {
 			for _, a := range al.Addresses {
@@ -163,7 +163,7 @@ func buildLocalSnapshot(ctx context.Context, src localHostSource, now time.Time)
 		snap.MarkUnavailable(npdriver.SectionZones)
 		snap.MarkUnavailable(npdriver.SectionFirewalls)
 	} else {
-		// Map declared link IDs to OS interface names using the renderer's exact resolution rules:
+		// Map declared link IDs to OS interface names by the renderer's rules:
 		// physical Ethernet links match kindless hardware MACs; virtual links use render.KernelName.
 		linkIfName := make(map[string]string, len(decl.Links))
 		linkByID := make(map[string]int, len(decl.Links))
