@@ -24,6 +24,8 @@ CapabilityBoundingSet=
 AmbientCapabilities=
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 ProtectSystem=strict
+# The settings repository's inbox, where a restore's fetch leaves its bundle for the engine.
+ReadWritePaths=-/var/lib/andaru-sync/in
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

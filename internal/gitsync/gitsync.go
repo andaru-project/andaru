@@ -22,7 +22,19 @@ const (
 	ProbeType        = "sync.probe.v1"
 	ResultType       = "sync.result.v1"
 	ProbeResultType  = "sync.probe.result.v1"
+	FetchType        = "sync.fetch.v1"
+	FetchResultType  = "sync.fetch.result.v1"
 	LocalRepository  = "/var/lib/andaru-sync/repo"
+	// Inbox is where outbound leaves a fetch's bundle, InboxBundle, for the engine, which treats it as hostile.
+	Inbox       = "/var/lib/andaru-sync/in"
+	InboxBundle = "restore.bundle"
+	// BundleRef is the ref a fetch's bundle holds its verified head under.
+	BundleRef = "refs/andaru/fetched"
+	// BundleMax bounds a fetch's bundle: the repository's whole history, which Git stores as small deltas.
+	BundleMax = 256 << 20
+	// DocumentMax bounds one document of a folder as the repository holds it: config's syncReadLimit, four times
+	// the parent backup spec's document limit, as indenting and encrypting secret values grow a document.
+	DocumentMax      = 16 << 20
 	StatePushed      = "pushed"
 	StateUnreachable = "unreachable"
 	StateRejected    = "rejected"
@@ -78,4 +90,23 @@ type ProbeResult struct {
 	HostKey string     `json:"hostKey,omitempty"`
 	Empty   *bool      `json:"empty,omitempty"`
 	Error   *msg.Error `json:"error,omitempty"`
+}
+
+// Fetch asks outbound to fetch the remote's default branch for a restore, verify its head for Node against
+// AllowedSigners (allowed_signers lines, as ParseSigner writes them), and write a bundle of it to the inbox.
+type Fetch struct {
+	Remote
+	ID             string   `json:"id"`
+	Node           string   `json:"node"`
+	AllowedSigners []string `json:"allowedSigners"`
+}
+
+// FetchResult is a fetch's answer: the verified head, its signer's principal and its committer date (RFC 3339), with
+// the bundle in the inbox; Error when there is none.
+type FetchResult struct {
+	ID        string     `json:"id"`
+	Head      string     `json:"head,omitempty"`
+	Principal string     `json:"principal,omitempty"`
+	Date      string     `json:"date,omitempty"`
+	Error     *msg.Error `json:"error,omitempty"`
 }
