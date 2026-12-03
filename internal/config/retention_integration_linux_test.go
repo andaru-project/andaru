@@ -3,6 +3,7 @@
 package config
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -59,6 +60,10 @@ func TestPruneHistory(t *testing.T) {
 	removed, held, err := s.PruneHistory(ctx, 0, none, false)
 	if err != nil || removed != 11 || len(held) != 11 || !held["21"] || !held["12"] || held["11"] || !held["0"] {
 		t.Fatalf("prune: %d %v %v", removed, held, err)
+	}
+	// A secrets document an interrupted prune left goes with the next prune, which removes no version.
+	if _, err := s.secretDB.ExecContext(ctx, "INSERT INTO documents VALUES(?,?)", bytes.Repeat([]byte{7}, 32), []byte(`{"left":"behind"}`)); err != nil {
+		t.Fatal(err)
 	}
 	if again, _, err := s.PruneHistory(ctx, 0, none, false); err != nil || again != 0 {
 		t.Fatalf("second prune: %d %v", again, err)
