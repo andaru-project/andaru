@@ -14,14 +14,15 @@ import (
 
 // Message keys of a fetched head's verification.
 const (
-	verifyUnsigned        msg.Key = "gitsync.unsigned"
-	verifyUnknownSigner   msg.Key = "gitsync.unknownSigner"
-	verifyMerge           msg.Key = "gitsync.merge"
-	verifyUnauthorized    msg.Key = "gitsync.unauthorized"
-	verifyNotADocument    msg.Key = "gitsync.notADocument"
-	verifyTooLarge        msg.Key = "gitsync.tooLarge"
-	verifyManifestMissing msg.Key = "gitsync.manifestMissing"
-	verifyFailed          msg.Key = "gitsync.verifyFailed"
+	verifyUnsigned          msg.Key = "gitsync.unsigned"
+	verifyUnknownSigner     msg.Key = "gitsync.unknownSigner"
+	verifyMerge             msg.Key = "gitsync.merge"
+	verifyUnauthorized      msg.Key = "gitsync.unauthorized"
+	verifyNotADocument      msg.Key = "gitsync.notADocument"
+	verifyTooLarge          msg.Key = "gitsync.tooLarge"
+	verifyDocumentsTooLarge msg.Key = "gitsync.documentsTooLarge"
+	verifyManifestMissing   msg.Key = "gitsync.manifestMissing"
+	verifyFailed            msg.Key = "gitsync.verifyFailed"
 )
 
 // MaxSigners bounds the allowed signers a restore takes.
@@ -106,13 +107,14 @@ func May(principal, path string) bool {
 }
 
 // Documents are the paths of commit's shared folder and node's, each a regular file (mode 100644, never a link or
-// an executable) of at most DocumentMax bytes; both folders' manifests must be there.
+// an executable) of at most DocumentMax bytes, DocumentsMax together; both folders' manifests must be there.
 func Documents(git func(args ...string) (string, error), commit, node string) ([]string, error) {
 	out, err := git("ls-tree", "-r", "-z", "-l", commit, "--", "shared", "nodes/"+node)
 	if err != nil {
 		return nil, msg.Wrap(verifyFailed, err)
 	}
 	var paths []string
+	var total int64
 	for _, entry := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
 		if entry == "" {
 			continue
@@ -122,8 +124,12 @@ func Documents(git func(args ...string) (string, error), commit, node string) ([
 		if len(f) != 4 || f[0] != "100644" || f[1] != "blob" {
 			return nil, msg.New(verifyNotADocument).With(map[string]any{"path": p})
 		}
-		if size, err := strconv.ParseInt(f[3], 10, 64); err != nil || size > DocumentMax {
+		size, err := strconv.ParseInt(f[3], 10, 64)
+		if err != nil || size > DocumentMax {
 			return nil, msg.New(verifyTooLarge).With(map[string]any{"path": p, "max": DocumentMax})
+		}
+		if total += size; total > DocumentsMax {
+			return nil, msg.New(verifyDocumentsTooLarge).With(map[string]any{"max": DocumentsMax})
 		}
 		paths = append(paths, p)
 	}

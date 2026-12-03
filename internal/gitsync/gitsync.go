@@ -34,7 +34,10 @@ const (
 	BundleMax = 256 << 20
 	// DocumentMax bounds one document of a folder as the repository holds it: config's syncReadLimit, four times
 	// the parent backup spec's document limit, as indenting and encrypting secret values grow a document.
-	DocumentMax      = 16 << 20
+	DocumentMax = 16 << 20
+	// DocumentsMax bounds a node's documents together, the shared folder's and its own: four times the archive's
+	// expanded limit (backup.MaxExpandedSize), as DocumentMax is four times its document limit.
+	DocumentsMax     = 4 * (17 << 20)
 	StatePushed      = "pushed"
 	StateUnreachable = "unreachable"
 	StateRejected    = "rejected"
