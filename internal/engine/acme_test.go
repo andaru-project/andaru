@@ -184,6 +184,7 @@ func TestACMEInitialIssuanceBindsCertificate(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.c.wg.Wait()
+	b.events.Settle()
 	if len(b.store.saved) != 1 {
 		t.Fatalf("saved %d", len(b.store.saved))
 	}
@@ -222,6 +223,7 @@ func TestACMEInitialIssuanceBindsCertificate(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.c.wg.Wait()
+	b.events.Settle()
 	if b.jobs[1].AccountURI != "https://ca.example/acct/1" || len(b.store.saved) != 2 || b.store.saved[1].certID != saved.certID {
 		t.Fatalf("renewal job %+v saved %+v", b.jobs[1], b.store.saved)
 	}
@@ -257,6 +259,7 @@ func TestACMEStagingTestMutatesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.c.wg.Wait()
+	b.events.Settle()
 	if job := b.jobs[0]; job.DirectoryURL != acme.StagingDirectory || !job.StagingTest || job.EABKeyID != "" ||
 		job.SecretNames[acme.EABHMAC] != "acme_eab" || !b.filed[0] {
 		t.Fatalf("job %+v", job)
@@ -302,6 +305,7 @@ func TestACMERefusesMismatchedCertificates(t *testing.T) {
 				t.Fatal(err)
 			}
 			b.c.wg.Wait()
+			b.events.Settle()
 			if len(b.store.saved) != 0 || len(b.renewed) != 0 {
 				t.Fatal("a refused certificate was saved")
 			}
@@ -369,6 +373,7 @@ func TestACMEHTTP01OpensLiveInterfaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.c.wg.Wait()
+	b.events.Settle()
 	if !slices.Equal(b.realized, []string{"acme-http01-open ens18 ens19", "acme-http01-open ens18 ens19", "acme-http01-close"}) {
 		t.Fatalf("realized %q", b.realized)
 	}
@@ -381,6 +386,7 @@ func TestACMEHTTP01OpensLiveInterfaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.c.wg.Wait()
+	b.events.Settle()
 	if len(b.realized) != 0 {
 		t.Fatalf("redirect opened without responder readiness: %q", b.realized)
 	}
@@ -406,12 +412,14 @@ func TestACMESchedulerRenewsDueOrders(t *testing.T) {
 	}
 	b.c.check(context.Background())
 	b.c.wg.Wait()
+	b.events.Settle()
 	if len(b.jobs) != 0 || len(b.notices) != 0 {
 		t.Fatal("safe mode did not hold the scheduler")
 	}
 	_ = os.Remove(safe)
 	b.c.check(context.Background())
 	b.c.wg.Wait()
+	b.events.Settle()
 	if len(b.jobs) != 1 || b.jobs[0].OrderID != testOrderID {
 		t.Fatalf("jobs %+v", b.jobs)
 	}
@@ -422,6 +430,7 @@ func TestACMESchedulerRenewsDueOrders(t *testing.T) {
 	b.store.settings.Orders[0].Unresolved = []string{"/acme/orders/x/challenge/dns01/cloudflare/apiTokenRef"}
 	b.c.check(context.Background())
 	b.c.wg.Wait()
+	b.events.Settle()
 	if s, _ := b.c.status(context.Background()); len(b.jobs) != 1 || s.Items[0].State != "failed" || s.Items[0].LastError.Key != acmeSecretsUnresolved {
 		t.Fatalf("unresolved order ran: %d jobs", len(b.jobs))
 	}
@@ -454,10 +463,12 @@ func TestACMEAPI(t *testing.T) {
 	}
 	close(block)
 	b.c.wg.Wait()
+	b.events.Settle()
 	if rec := post(acmeOrdersPrefix + testOrderID + "/test-staging"); rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), `"stagingTest":true`) {
 		t.Fatalf("staging: %d %s", rec.Code, rec.Body)
 	}
 	b.c.wg.Wait()
+	b.events.Settle()
 }
 
 // ACME objects take certificates.manage, whichever route carries the change.

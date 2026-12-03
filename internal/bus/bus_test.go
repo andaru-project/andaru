@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -982,5 +983,70 @@ func TestOversizedFrameSaysWhy(t *testing.T) {
 	all, _ := io.ReadAll(nc)
 	if !strings.Contains(string(all), "larger than 1 MiB") {
 		t.Fatalf("got %q", all)
+	}
+}
+
+// A subscriber that does not keep up holds up neither the publisher nor another subscriber; it gets its events in
+// order, loses those beyond its queue, and its queue goes with it when it ends.
+func TestSubscribersNeverBlock(t *testing.T) {
+	b, err := Open(Options{Path: filepath.Join(t.TempDir(), "bus.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	const total = subscriberQueue + 10
+	release := make(chan struct{})
+	var slow []int
+	stopSlow, err := b.Subscribe("t/#", func(topic string, _ []byte) {
+		<-release
+		n, _ := strconv.Atoi(strings.TrimPrefix(topic, "t/"))
+		slow = append(slow, n)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fast := make(chan string, total)
+	if _, err = b.Subscribe("t/#", func(topic string, _ []byte) { fast <- topic }); err != nil {
+		t.Fatal(err)
+	}
+	published := make(chan struct{})
+	go func() {
+		defer close(published)
+		for i := range total {
+			if err := b.Publish("t/"+strconv.Itoa(i), []byte(`{}`), i%2 == 0); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	select {
+	case <-published:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a slow subscriber held up the publisher")
+	}
+	// The fast subscriber has every event, in order, while the slow one still holds its first.
+	for i := range total {
+		select {
+		case topic := <-fast:
+			if topic != "t/"+strconv.Itoa(i) {
+				t.Fatalf("fast subscriber got %s as event %d", topic, i)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("fast subscriber got %d events", i)
+		}
+	}
+	close(release)
+	b.Settle()
+	// The slow one had the first, its queue's worth after it in order, and lost the rest.
+	if len(slow) < subscriberQueue || len(slow) > subscriberQueue+1 || slow[0] != 0 || !slices.IsSorted(slow) {
+		t.Fatalf("slow subscriber got %v", slow)
+	}
+	stopSlow()
+	got := len(slow)
+	if err := b.Publish("t/after", []byte(`{}`), false); err != nil {
+		t.Fatal(err)
+	}
+	b.Settle()
+	if len(slow) != got {
+		t.Fatal("an ended subscription was handed an event")
 	}
 }

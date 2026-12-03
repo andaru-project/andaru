@@ -102,13 +102,17 @@ type Bus struct {
 	conns     map[*conn]struct{}
 	clients   map[string]dynamicClient // dynamic addon.* clients, guarded by mu
 
-	closed chan struct{}
-	done   sync.WaitGroup
+	closed   chan struct{}
+	done     sync.WaitGroup
+	handlers sync.WaitGroup // the goroutines of Subscribe
 }
 
 type subscriber struct {
 	filter  string
 	deliver func(Message) // must not block
+	// queue and gone are a Subscribe's, which Settle fences; nil for a client's, which its connection writes.
+	queue chan pending
+	gone  chan struct{}
 }
 
 // Open opens the store, prunes it and starts serving Listeners.
@@ -227,6 +231,7 @@ func (b *Bus) Close() error {
 		c.close()
 	}
 	b.done.Wait()
+	b.handlers.Wait()
 	return b.db.Close()
 }
 
@@ -273,13 +278,89 @@ func (b *Bus) Publish(topic string, payload []byte, durable bool) error {
 	return nil
 }
 
-// Subscribe calls handler for every event on filter published from now on, durable or not, in the publisher's
-// goroutine: it must not block. The returned function ends the subscription.
-func (b *Bus) Subscribe(filter string, handler func(topic string, payload []byte)) (func(), error) {
-	return b.subscribe(filter, func(m Message) { handler(m.Topic, m.Payload) })
+// subscriberQueue is how many events a subscriber that is not keeping up may have waiting.
+const subscriberQueue = 256
+
+// pending is an event waiting for a subscription's handler, or a fence that Settle waits on.
+type pending struct {
+	m     Message
+	fence chan struct{}
 }
 
-func (b *Bus) subscribe(filter string, deliver func(Message)) (func(), error) {
+// Subscribe calls handler for every event on filter published from now on, durable or not, in order, in a goroutine
+// of the subscription's own: a publisher never waits for it, nor one subscriber for another. While handler is slower
+// than the events, they wait in a queue of subscriberQueue; one that does not fit is dropped for this subscriber, which
+// a durable consumer reads again from the log. The returned function ends the subscription and drops its queue; Close
+// waits for a handler running.
+func (b *Bus) Subscribe(filter string, handler func(topic string, payload []byte)) (func(), error) {
+	queue, gone := make(chan pending, subscriberQueue), make(chan struct{})
+	var dropping atomic.Bool
+	stop, err := b.subscribe(filter, func(m Message) {
+		select {
+		case queue <- pending{m: m}:
+			dropping.Store(false)
+		case <-gone:
+		default:
+			if !dropping.Swap(true) {
+				b.log.Warn("bus subscriber not keeping up; its events are dropped until it is", "filter", filter)
+			}
+		}
+	}, queue, gone)
+	if err != nil {
+		return nil, err
+	}
+	b.handlers.Add(1)
+	go func() {
+		defer b.handlers.Done()
+		for {
+			select {
+			case q := <-queue:
+				if q.fence != nil {
+					close(q.fence)
+				} else {
+					handler(q.m.Topic, q.m.Payload)
+				}
+			case <-gone:
+				return
+			case <-b.closed:
+				return
+			}
+		}
+	}()
+	var once sync.Once
+	return func() { once.Do(func() { stop(); close(gone) }) }, nil
+}
+
+// Settle returns once every subscription has handled the events published before it was called, or has ended. It
+// waits for a full queue to take its fence, so it is for tests and for nothing that must not wait.
+func (b *Bus) Settle() {
+	b.mu.Lock()
+	subs := make([]*subscriber, 0, len(b.subs))
+	for _, s := range b.subs {
+		if s.queue != nil {
+			subs = append(subs, s)
+		}
+	}
+	b.mu.Unlock()
+	for _, s := range subs {
+		fence := make(chan struct{})
+		select {
+		case s.queue <- pending{fence: fence}:
+		case <-s.gone:
+			continue
+		case <-b.closed:
+			return
+		}
+		select {
+		case <-fence:
+		case <-s.gone:
+		case <-b.closed:
+			return
+		}
+	}
+}
+
+func (b *Bus) subscribe(filter string, deliver func(Message), queue chan pending, gone chan struct{}) (func(), error) {
 	if !validFilter(filter) {
 		return nil, fmt.Errorf("bus: invalid filter %q", filter)
 	}
@@ -287,7 +368,7 @@ func (b *Bus) subscribe(filter string, deliver func(Message)) (func(), error) {
 	defer b.mu.Unlock()
 	b.nextSub++
 	id := b.nextSub
-	b.subs[id] = &subscriber{filter: filter, deliver: deliver}
+	b.subs[id] = &subscriber{filter: filter, deliver: deliver, queue: queue, gone: gone}
 	return func() {
 		b.mu.Lock()
 		delete(b.subs, id)

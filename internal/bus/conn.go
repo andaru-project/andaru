@@ -332,7 +332,7 @@ func (c *conn) subscribe(filter string) error {
 	}
 	stop, err := c.b.subscribe(filter, func(m Message) {
 		c.send(frame{Op: "event", Topic: m.Topic, Payload: m.Payload, Seq: m.Seq})
-	})
+	}, nil, nil)
 	if err == nil {
 		c.mu.Lock()
 		select {

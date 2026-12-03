@@ -558,14 +558,12 @@ func (c *ddnsCoordinator) job(e config.DDNSEntry, st *ddnsEntryState, now time.T
 }
 
 // handle takes one result from andaru-outbound. One for a job the entry no longer waits for is dropped, as is one
-// that cannot be decoded or matched to its entry; the entry's job then expires and is asked again. It runs in the
-// publisher's goroutine, so the result is taken in one of its own: taking it reads the saved entries.
+// that cannot be decoded or matched to its entry, or arrives when the saved entries cannot be read; the entry's job
+// then expires and is asked again, counted as a failure.
 func (c *ddnsCoordinator) handle(topic string, payload []byte) {
-	go func() {
-		if err := c.take(topic, payload); err != nil {
-			c.log.Warn("dynamic DNS result dropped", "entry", strings.TrimPrefix(topic, "ddns-result/"), "error", err)
-		}
-	}()
+	if err := c.take(topic, payload); err != nil {
+		c.log.Warn("dynamic DNS result dropped", "entry", strings.TrimPrefix(topic, "ddns-result/"), "error", err)
+	}
 }
 
 func (c *ddnsCoordinator) take(topic string, payload []byte) error {
