@@ -257,7 +257,8 @@ func validateRouteCapabilities(document []byte, routes []routeCapability) error 
 				return fmt.Errorf("OpenAPI route %s %s is not a supported HTTP method", path, strings.ToLower(method))
 			}
 			var annotation struct {
-				WebAuthRoute bool `json:"x-andaru-web-auth-route"`
+				WebAuthRoute bool             `json:"x-andaru-web-auth-route"`
+				Capability   authz.Capability `json:"x-required-capability"`
 			}
 			if err := json.Unmarshal(operation, &annotation); err != nil {
 				return fmt.Errorf("decode OpenAPI route %s %s: %w", path, strings.ToLower(method), err)
@@ -267,8 +268,13 @@ func validateRouteCapabilities(document []byte, routes []routeCapability) error 
 			}
 			key := method + " " + path
 			contractRoutes[key] = struct{}{}
-			if _, exists := classified[key]; !exists {
+			capability, exists := classified[key]
+			if !exists {
 				return fmt.Errorf("unclassified route %s %s", path, strings.ToLower(method))
+			}
+			// The capability the contract names, where it names one, is the one the route asks for.
+			if annotation.Capability != "" && annotation.Capability != capability {
+				return fmt.Errorf("route %s %s asks for %q, the OpenAPI contract names %q", path, strings.ToLower(method), capability, annotation.Capability)
 			}
 		}
 	}

@@ -56,3 +56,12 @@ func TestSavedAndLiveRoleRoutesUseDifferentCapabilities(t *testing.T) {
 		}
 	}
 }
+
+// A route asking for another capability than the contract names is refused.
+func TestRouteCapabilityValidationRefusesAnotherCapability(t *testing.T) {
+	document := []byte(`{"openapi":"3.1.0","paths":{"/api/v1/x":{"post":{"x-required-capability":"configuration.apply"}}}}`)
+	routes := []routeCapability{{Method: http.MethodPost, Path: "/api/v1/x", Capability: authz.ConfigurationRead}}
+	if err := validateRouteCapabilities(document, routes); err == nil || !strings.Contains(err.Error(), "configuration.apply") {
+		t.Fatalf("error = %v", err)
+	}
+}

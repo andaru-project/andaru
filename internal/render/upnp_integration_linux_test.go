@@ -63,10 +63,12 @@ func TestUPnPInNamespace(t *testing.T) {
 	mapped := l.listen(l.lan, 5000)
 	web := l.listen(l.lan, 80)
 	l.listen(l.lan, 3000)
-	l.listen(l.lan, 4001)
+	l.listen(l.lan, 5001)
 	if !l.connects(l.wan, "10.1.0.1", 4000) {
 		t.Fatal("the mapping did not connect")
 	}
+	// A translation without miniupnpd's accept for it, as a removed mapping's stale DNAT would leave, is not admitted.
+	l.must(l.fw, "nft", "add", "rule", "inet", "miniupnpd", "prerouting_upnp", `iif "ens18" meta l4proto tcp th dport 4001 counter dnat ip to 10.2.0.2:5001`)
 	if l.connects(l.wan, "10.1.0.1", 4001) {
 		t.Error("a port nobody mapped connected")
 	}
@@ -95,6 +97,10 @@ func TestUPnPInNamespace(t *testing.T) {
 	}
 	if got := peer(routed); got != "10.1.0.2" {
 		t.Errorf("the routed host saw %q; its traffic went to the mapping", got)
+	}
+	// The forward is there, translating its port; only its missing rule keeps it out.
+	if out, err := l.run(l.fw, "nft", "list", "table", "inet", "andaru"); err != nil || !strings.Contains(out, "tcp dport 3000 dnat ip to 10.2.0.2 ") {
+		t.Fatalf("the forward without a rule was not rendered: %v\n%s", err, out)
 	}
 	if l.connects(l.wan, "10.1.0.1", 3000) {
 		t.Error("a forward without an associated rule was admitted by the mapping accept")

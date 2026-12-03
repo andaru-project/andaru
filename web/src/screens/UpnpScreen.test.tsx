@@ -182,6 +182,37 @@ describe('UpnpScreen', () => {
     await waitFor(() => expect(ifMatch).toBe('"upnp.3"'));
   });
 
+  it('reloads a version saved elsewhere when a save is refused for it', async () => {
+    let version = '3';
+    fetchRoutes({
+      '/api/v1/config': snapshot,
+      '/api/v1/config/upnp': () => jsonResponse(200, { state: 'saved', savedVersion: '8', version, value: existing }),
+      'PUT /api/v1/config/upnp': () => {
+        version = '4';
+        return jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'Changed.', details: [] } });
+      },
+      '/api/v1/status/upnp': { serviceActive: false, mappings: [] },
+      '/api/v1/status/leases': { v4: [], v6: [] },
+    });
+    renderUpnp();
+    expect(await screen.findByDisplayValue('81.2.69.2')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Rule 1 description'), { target: { value: 'edited' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved UPnP settings changed elsewhere')).toBeInTheDocument();
+    expect(screen.queryByText(/Close the panel/)).not.toBeInTheDocument();
+  });
+
+  it('offers the clear when the mappings cannot be read, as the server allows it', async () => {
+    fetchRoutes({
+      '/api/v1/config': snapshot,
+      '/api/v1/config/upnp': { state: 'saved', savedVersion: '8', version: '3', value: existing },
+      '/api/v1/status/upnp': jsonResponse(502, { error: { code: 'UPSTREAM_FAILED', message: 'nft failed.', details: [] } }),
+      '/api/v1/status/leases': { v4: [], v6: [] },
+    });
+    renderUpnp();
+    expect(await screen.findByRole('button', { name: 'Clear all mappings…' })).toBeInTheDocument();
+  });
+
   it('is read-only without write, and offers no clear without apply', async () => {
     fetchRoutes({
       '/api/v1/config': snapshot,

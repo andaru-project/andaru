@@ -119,7 +119,7 @@ upnp: {
   natpmp,                     // bool, NAT-PMP and PCP
   secureMode?,                // bool, default true: a client maps only to its own address
   externalAddress?,           // public IPv4 reported and used instead of the uplink's own (double NAT)
-  downloadKbps?, uploadKbps?, // bitrates reported to clients, 1..100000000
+  downloadKbps?, uploadKbps?, // bitrates reported to clients, 1..4294967 (a UPnP ui4 in bit/s)
   acl[]: { action ("allow"|"deny"), address (IPv4 CIDR), ports ("N" or "N-M"), description? }  // 0..64, in order
 }
 ```

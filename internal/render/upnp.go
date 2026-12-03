@@ -172,9 +172,6 @@ func (r *renderer) upnp() {
 		}
 	}
 	for _, rule := range u.ACL {
-		if rule.Description != "" {
-			lines = append(lines, "# "+rule.Description)
-		}
 		ext := "1024-65535"
 		if rule.Action == "deny" {
 			ext = "0-65535"

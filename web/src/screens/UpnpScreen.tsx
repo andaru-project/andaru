@@ -169,6 +169,12 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
       if (!mounted.current) return;
+      if (error instanceof ApiError && error.status === 412) {
+        // Saved elsewhere: the reload shows the newer version's banner, which says what to do.
+        setFailure('');
+        void resource.reload();
+        return;
+      }
       const fields = upnpErrors(error);
       setErrors(fields);
       if (fields.size > 0) setErrorFocusTick((n) => n + 1);
@@ -404,7 +410,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
                     ? <Badge size="sm" variant="light" color="yellow">{t('upnp.mappings.waiting')}</Badge>
                     : <Badge size="sm" variant="light" color="gray">{t('upnp.mappings.stopped')}</Badge>)}
               </Group>
-              {canClear && status?.serviceActive && (
+              {canClear && (status?.serviceActive || statusResource.error) && (
                 <Group gap="xs">
                   {confirmClear && (
                     <Button ref={keepRef} size="xs" variant="default" disabled={clearing} onClick={() => { restoreClearFocus.current = true; setConfirmClear(false); }}>
