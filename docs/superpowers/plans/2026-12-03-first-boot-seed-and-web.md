@@ -25,9 +25,17 @@ those documents leave open, or what the code as it stands makes them say differe
      from the `web.conf` the generation placed.
    - **No host-name origin:** the declaration holds no host name, so the renderer cannot write one. The host name is in
      the certificate.
-   - **Dynamic management:** a management segment with no static address gets no web service, as
-     `internal/config/addon_ports.go` already assumes. A DHCP management seed therefore cannot be confirmed remotely
-     until SSH keys (spec call 10) or the console's confirmation (spec call 8's exception) exist.
+   - **Dynamic management** ([#421](https://github.com/andaru-project/andaru/issues/421)): when a family of the
+     management segment takes its address from DHCP, SLAAC, DHCPv6 or a delegated prefix, `web.conf` also names its
+     interface (`ANDARU_WEB_INTERFACE`). Root follows the addresses it holds there: on activation, and on each run of
+     `andaru realize prefixes` (networkd's link and DHCP lease changes, and its 60-second timer), it writes
+     `/run/andaru-web/dynamic.env` with every listener and origin, the static ones included, for andaru-web and for
+     the engine; renews the certificate to name them; and restarts both when the file changes. Both units read it after
+     the generation's file, and andaru-web reads `recovery.env` after it. The engine's origins therefore come from its
+     arguments as before, and a lost lease's origin revokes the browser sessions at the engine's restart. Until the
+     interface holds an address, a segment with no static one leaves andaru-web skipped (its `ExecCondition` on
+     empty arguments) and the engine without a web socket. Temporary, tentative, deprecated and IPv6 link-local
+     addresses are left out. A card that is gone keeps the file, for management recovery.
 2. **Realize runs the web service.** On activation and rollback it generates the certificate when it is missing or does
    not name every listen address (ECDSA P-256, ten years, the addresses and the host name; the key `0400` for
    andaru-web, the certificate `0644`), restarts andaru-web when its files change and stops it when they go, as it does
@@ -65,4 +73,4 @@ those documents leave open, or what the code as it stands makes them say differe
 - Offering a rolled-back seed again on the console, the console's own confirmation, `andaru console` and its password
   gate (spec calls 8 and 11).
 - SSH keys owned by Andaru accounts (spec call 10).
-- A web service on a dynamically addressed management segment, and host-name origins.
+- Host-name origins.

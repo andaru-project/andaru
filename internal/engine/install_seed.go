@@ -196,14 +196,19 @@ func (s *installSeed) call(ctx context.Context, path string, body []byte) (int, 
 // setup code while there is no account, and how the install settings stand.
 func (s *installSeed) consoleText(revision int64, code string) string {
 	var lines []string
-	if conf, err := os.ReadFile(filepath.Join(systemRoot, render.WebConf)); err == nil {
-		var origins []string
-		fields := strings.Fields(string(conf))
-		for i, f := range fields {
-			if f == "--origin" && i+1 < len(fields) {
-				origins = append(origins, fields[i+1])
-			}
+	// The addresses a dynamically addressed management segment holds replace web.conf's, as andaru-web reads them.
+	conf, err := os.ReadFile(filepath.Join(systemRoot, generation.WebDynamicEnv))
+	if errors.Is(err, fs.ErrNotExist) {
+		conf, _ = os.ReadFile(filepath.Join(systemRoot, render.WebConf))
+	}
+	var origins []string
+	fields := strings.Fields(string(conf))
+	for i, f := range fields {
+		if f == "--origin" && i+1 < len(fields) {
+			origins = append(origins, fields[i+1])
 		}
+	}
+	if len(origins) > 0 {
 		lines = append(lines, msg.New(consoleWeb).With(map[string]any{"urls": strings.Join(origins, " ")}).Error())
 		if sum := generation.WebCertificateSHA256(systemRoot); sum != "" {
 			lines = append(lines, msg.New(consoleFingerprint).With(map[string]any{"fingerprint": sum}).Error())

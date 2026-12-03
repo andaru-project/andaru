@@ -1,3 +1,14 @@
+### /run/andaru-web/engine-web.conf 0644 secret=false sources=/management,/segments
+# Rendered by Andaru from the management segment. andaru-engine.service reads it when it starts.
+ANDARU_ENGINE_WEB_ARGS=
+
+### /run/andaru-web/web.conf 0644 secret=false sources=/management,/segments
+# Rendered by Andaru from the management segment. andaru-web.service runs on this file.
+ANDARU_WEB_ARGS=
+ANDARU_WEB_INTERFACE=ens18
+ANDARU_WEB_TLS_CERT=/etc/andaru/tls/web.crt
+ANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key
+
 ### /run/systemd/network/50-andaru-ens18.link 0644 secret=false sources=/links/0
 [Match]
 PermanentMACAddress=52:54:00:aa:bb:01
@@ -96,7 +107,7 @@ IPv6AcceptRA=no
 table inet andaru {}
 delete table inet andaru
 table inet andaru {
-	comment "sha256:c354e11a06bf30d43ff6db5694cf2280fa4a6f9adb2a529c125da4833552aedd"
+	comment "sha256:8ca726e06f47d3cc63683409dd4c389e76e9089393519449211875fce1cc9882"
 	set adr_00000001_0000_4000_8000_000000000001_4 { type ipv4_addr; flags interval; auto-merge; elements = { 192.0.2.10 }; }
 	set adr_00000002_0000_4000_8000_000000000002_6 { type ipv6_addr; flags interval; auto-merge; elements = { 2001:db8::/64 }; }
 	set adr_00000004_0000_4000_8000_000000000004_4 { type ipv4_addr; flags interval; auto-merge; elements = { 192.0.2.10 }; }
@@ -114,8 +125,8 @@ table inet andaru {
 		icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, nd-router-advert } accept
 		ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
 		ip6 saddr fe80::/10 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept
-		iifname "ens18" ip saddr @mgmt_4 tcp dport 22 accept
-		iifname "ens18" ip6 saddr @mgmt_6 tcp dport 22 accept
+		iifname "ens18" ip saddr @mgmt_4 tcp dport { 22, 8443 } accept
+		iifname "ens18" ip6 saddr @mgmt_6 tcp dport { 22, 8443 } accept
 		iifname @zon_00000002_0000_4000_8000_000000000002 icmp type { echo-request } counter accept comment "rul_00000001-0000-4000-8000-000000000001"
 		iifname @zon_00000002_0000_4000_8000_000000000002 udp dport { 53 } counter accept comment "rul_00000002-0000-4000-8000-000000000002"
 		iifname @zon_00000002_0000_4000_8000_000000000002 tcp dport { 53 } counter accept comment "rul_00000002-0000-4000-8000-000000000002"

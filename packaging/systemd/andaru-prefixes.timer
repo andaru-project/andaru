@@ -1,8 +1,9 @@
 [Unit]
-Description=Andaru delegated IPv6 prefixes, repeated
+Description=Andaru delegated IPv6 prefixes and dynamic management addresses, repeated
 
 [Timer]
-# Repeats the deprecation of a replaced prefix, catches a missed link change and retries delegated-prefix routes.
+# Repeats the deprecation of a replaced prefix, catches a missed link change (a new SLAAC prefix among them) and
+# retries delegated-prefix routes.
 OnBootSec=10s
 OnUnitActiveSec=60s
 

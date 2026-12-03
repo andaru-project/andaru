@@ -3,8 +3,13 @@ package generation
 import (
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
+	"io/fs"
+	"net"
 	"net/netip"
 	"os"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -91,6 +96,82 @@ func TestWebLifecycle(t *testing.T) {
 	step(one)
 	if b.net.ran("systemctl stop "+webUnit) != 1 || b.net.ran(restartsEngine) != 1 || b.exists(webConf[1:]) {
 		t.Fatalf("not stopped: %q", b.net.argv)
+	}
+}
+
+// On a dynamically addressed management segment, andaru-web and the engine follow the address the interface holds:
+// the apply writes it with the certificate naming it, a run with nothing new touches nothing, a new lease replaces
+// it, a card that is gone keeps it, and a generation with static management removes it.
+func TestWebFollowsTheManagementAddress(t *testing.T) {
+	saved := lookupWebUser
+	lookupWebUser = func() (int, int, error) { return os.Getuid(), os.Getgid(), nil }
+	defer func() { lookupWebUser = saved }()
+	b := newBench(t)
+	b.live(one)
+	dynamic := map[string]string{"50-andaru-eth0.network": uplinkDHCP,
+		webConf: "ANDARU_WEB_ARGS=\nANDARU_WEB_INTERFACE=eth0\n", engineWebConf: "ANDARU_ENGINE_WEB_ARGS=\n"}
+	id := b.gen(dynamic)
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.r.Confirm(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	env := func() string {
+		t.Helper()
+		data, err := os.ReadFile(b.r.Root + WebDynamicEnv)
+		if errors.Is(err, fs.ErrNotExist) {
+			return ""
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	names := func(addr string) bool {
+		t.Helper()
+		data, err := os.ReadFile(b.r.Root + webTLSCertificate)
+		if err != nil {
+			t.Fatal(err)
+		}
+		block, _ := pem.Decode(data)
+		c, err := x509.ParseCertificate(block.Bytes)
+		return err == nil && slices.ContainsFunc(c.IPAddresses, func(ip net.IP) bool { return ip.Equal(net.ParseIP(addr)) })
+	}
+	restarts := func() bool {
+		return b.net.ran("systemctl try-restart --no-block "+engineUnit) >= 1 && b.net.ran("systemctl restart --no-block "+webUnit) >= 1
+	}
+	want := "ANDARU_WEB_ARGS=--listen 10.0.1.19:8443 --origin https://10.0.1.19:8443\n" +
+		"ANDARU_ENGINE_WEB_ARGS=--web-socket /run/andaru-web/engine.sock --web-origin https://10.0.1.19:8443\n"
+	if !strings.HasSuffix(env(), want) || !names("10.0.1.19") || !restarts() {
+		t.Fatalf("applied: %q %q", env(), b.net.argv)
+	}
+
+	b.net.argv = nil
+	if err := b.r.SyncPrefixes(t.Context()); err != nil || b.net.ran("systemctl") != 0 {
+		t.Fatalf("nothing new: %v %q", err, b.net.argv)
+	}
+
+	// A new lease, beside a link-local address that is no place to serve from.
+	b.net.address["eth0"] = []string{"fe80::1/64", "10.0.1.20/20"}
+	if err := b.r.SyncPrefixes(t.Context()); err != nil || !strings.Contains(env(), "--listen 10.0.1.20:8443 --origin https://10.0.1.20:8443\n") ||
+		strings.Contains(env(), "fe80") || !names("10.0.1.20") || names("10.0.1.19") || !restarts() {
+		t.Fatalf("new lease: %v %q %q", err, env(), b.net.argv)
+	}
+
+	b.net.argv = nil
+	b.net.devices["eth1"] = true
+	delete(b.net.devices, "eth0")
+	if err := b.r.FollowWeb(t.Context()); err != nil || !strings.Contains(env(), "10.0.1.20") || b.net.ran("systemctl") != 0 {
+		t.Fatalf("card gone: %v %q %q", err, env(), b.net.argv)
+	}
+	b.net.devices["eth0"] = true
+
+	static := map[string]string{"50-andaru-eth0.network": uplinkStatic,
+		webConf:       "ANDARU_WEB_ARGS=--listen 192.0.2.1:8443 --origin https://192.0.2.1:8443\n",
+		engineWebConf: "ANDARU_ENGINE_WEB_ARGS=--web-origin https://192.0.2.1:8443\n"}
+	if id = b.gen(static); b.r.Activate(t.Context(), id) != nil || env() != "" {
+		t.Fatalf("static: %q", env())
 	}
 }
 

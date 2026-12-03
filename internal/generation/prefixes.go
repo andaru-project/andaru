@@ -282,20 +282,22 @@ func (r Realizer) fillKea6(prefixes map[string]delegation.Held) ([]byte, bool, e
 // SyncPrefixes follows the prefixes the WANs receive: Kea's DHCPv6 subnets on delegated segments, and the state
 // the engine shows. It runs on networkd's link changes, on a timer, and after the apply. It also reconciles the
 // delegated-prefix routes, so a route whose install failed is retried within a minute, not at the router's renewal.
+// The same changes move a dynamic management address, which the web interface follows first (FollowWeb).
 func (r Realizer) SyncPrefixes(ctx context.Context) error {
+	web := r.FollowWeb(ctx)
 	links, _, _ := r.readDelegatedLinks()
 	if _, err := os.Stat(r.Root + kea6File); len(links) == 0 && os.IsNotExist(err) {
-		return nil // nothing delegated and no DHCPv6 server: the timer's run touches nothing
+		return web // nothing delegated and no DHCPv6 server: the timer's run touches nothing more
 	}
 	unlock, err := r.lock()
 	if err != nil {
-		return err
+		return errors.Join(web, err)
 	}
 	defer unlock()
 	err = r.syncPrefixes(ctx, true)
 	// Only the routes matter here: the lease sync publishes the names.
 	_, routes := r.syncKea6(ctx, nil)
-	return errors.Join(err, routes)
+	return errors.Join(web, err, routes)
 }
 
 // syncPrefixes holds the lock. Kea's step and the deprecation with the saved state do not depend on each other:

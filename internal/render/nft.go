@@ -232,7 +232,7 @@ func (r *renderer) filterChains() {
 	}
 	// The web interface listens on management, as SSH does, whenever it renders.
 	ports := "22"
-	if len(r.webAddresses()) > 0 {
+	if len(r.webAddresses()) > 0 || r.webInterface() != "" {
 		ports = "{ 22, 8443 }"
 	}
 	if len(d.Management.AllowedSources) == 0 {

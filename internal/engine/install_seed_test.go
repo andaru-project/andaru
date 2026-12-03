@@ -16,6 +16,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 type seedAudits struct{ events []audit.Event }
@@ -222,5 +223,32 @@ func writeGenerationState(t *testing.T, stateDir, state string) {
 		if err := os.WriteFile(filepath.Join(generation.Dir(stateDir), name), raw, 0o600); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// The console shows the web interface where andaru-web listens: the addresses a dynamically addressed management
+// segment holds replace web.conf's, and with none yet it shows no web interface.
+func TestConsoleShowsTheDynamicManagementAddress(t *testing.T) {
+	root := t.TempDir()
+	old := systemRoot
+	systemRoot = root
+	t.Cleanup(func() { systemRoot = old })
+	write := func(path, content string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, path), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := newSeedBench(t, "")
+	write(render.WebConf, "ANDARU_WEB_ARGS=\nANDARU_WEB_INTERFACE=lan\n")
+	if text := b.seed.consoleText(1, ""); strings.Contains(text, "https://") {
+		t.Fatalf("console with no address %q", text)
+	}
+	write(generation.WebDynamicEnv, "ANDARU_WEB_ARGS=--listen 192.0.2.50:8443 --origin https://192.0.2.50:8443\n")
+	if text := b.seed.consoleText(1, ""); !strings.Contains(text, "https://192.0.2.50:8443") {
+		t.Fatalf("console %q", text)
 	}
 }
