@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/config"
@@ -17,6 +18,7 @@ import (
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/redact"
 	"github.com/andaru-project/andaru/internal/render"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Message keys of the inventory API.
@@ -372,6 +374,22 @@ func writeMessage(w http.ResponseWriter, r *http.Request, status int, code strin
 	writeJSON(w, r, status, errorResponse{Error: errorBody{Code: code, Message: m.Error(), Key: string(m.Key), Params: m.Params, Details: []errorDetail{}}})
 }
 
+// secretLearner reads the secret store's values (read) for the engine's outputs (logs, bus events, API errors) to
+// scrub, once each time it is called: at the start and after each save, which may add or replace one.
+func secretLearner(ctx context.Context, read func(context.Context) ([]secret.SecretValue, error)) func() {
+	var learning sync.Mutex
+	return func() {
+		learning.Lock() // one read at a time, so the last to finish read the last save
+		defer learning.Unlock()
+		values, err := read(ctx)
+		if err != nil {
+			slog.Error("the engine's outputs are scrubbed of the secrets it knew before", "error", err)
+			return
+		}
+		redact.Learn(values)
+	}
+}
+
 // writeJSON writes body as the response; an error's scrubbed of the secrets the engine knows (redact.Known), as its
 // message and params may carry a library's or a remote service's text.
 func writeJSON(w http.ResponseWriter, r *http.Request, status int, body any) {
@@ -382,7 +400,7 @@ func writeJSON(w http.ResponseWriter, r *http.Request, status int, body any) {
 		return
 	}
 	if status >= http.StatusBadRequest {
-		b = redact.JSON(b, redact.Known())
+		b = redact.JSON(b, redact.KnownData())
 	}
 	w.WriteHeader(status)
 	if r.Method != http.MethodHead {

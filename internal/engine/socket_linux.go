@@ -12,7 +12,6 @@ import (
 	"os/user"
 	"path/filepath"
 	"strconv"
-	"sync"
 	"syscall"
 	"time"
 
@@ -29,7 +28,6 @@ import (
 	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/metrics"
 	"github.com/andaru-project/andaru/internal/notify"
-	"github.com/andaru-project/andaru/internal/redact"
 	"github.com/andaru-project/andaru/internal/secret"
 	"github.com/andaru-project/andaru/internal/securefs"
 )
@@ -79,18 +77,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 			result = err
 		}
 	}()
-	// The engine's outputs (logs, bus events, API errors) scrub the store's values: each save may add or replace one.
-	var learning sync.Mutex
-	learnSecrets := func() {
-		learning.Lock() // one read at a time, so the last to finish read the last save
-		defer learning.Unlock()
-		values, err := store.SecretValues(ctx)
-		if err != nil {
-			slog.Error("the engine's outputs are scrubbed of the secrets it knew before", "error", err)
-			return
-		}
-		redact.Learn(values)
-	}
+	learnSecrets := secretLearner(ctx, store.SecretValues)
 	learnSecrets()
 	cacheRoot := addon.CatalogCacheDir(stateDir)
 	cached, catalogSerial, catalogKey := loadAddonCatalog(cacheRoot)

@@ -237,7 +237,7 @@ func (b *Bus) Publish(topic string, payload []byte, durable bool) error {
 	if !validTopic(topic) || len(topic) > MaxTopic {
 		return fmt.Errorf("bus: invalid topic %q", topic)
 	}
-	payload = redact.JSON(payload, redact.Known())
+	payload = redact.JSON(payload, redact.KnownData())
 	if len(payload) > MaxPayload || !json.Valid(payload) {
 		return errors.New("bus: the payload is not JSON, or larger than 512 KiB")
 	}

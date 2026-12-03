@@ -43,8 +43,19 @@ func Banned(c rune, lines bool) bool {
 // and in punycode, when it has a dot or is an IPv6 address; its path; its password; itself with the password masked, as url and net/http mask it), and in
 // base64, whole and at each alignment within a longer encoding (a Basic credential, SMTP's PLAIN), less the edges
 // the bytes around it change; longest first, and once each.
-func Forms(values []secret.SecretValue) []string {
+func Forms(values []secret.SecretValue) []string { return forms(values, false) }
+
+// DataForms are Forms but for a URL's host and the base64 groups shorter than MinSecret: the forms data (a bus event,
+// an API error) is scrubbed of. A host names a machine data names too (an alias's member, a certificate's domain), and
+// a group of four is data's (a certificate's) as often as not.
+func DataForms(values []secret.SecretValue) []string { return forms(values, true) }
+
+func forms(values []secret.SecretValue, data bool) []string {
 	var forms []string
+	group := 4 // the shortest base64 group looked for
+	if data {
+		group = MinSecret
+	}
 	for _, sv := range values {
 		value := string(sv)
 		addAt := func(f string, floor int) {
@@ -71,7 +82,7 @@ func Forms(values []secret.SecretValue) []string {
 			add(url.QueryEscape(v))
 			add(url.PathEscape(v))
 			if u, err := url.Parse(v); err == nil && u.Host != "" {
-				if host := u.Hostname(); strings.ContainsAny(host, ".:") { // a lone name is a word in a message
+				if host := u.Hostname(); !data && strings.ContainsAny(host, ".:") { // a lone name is a word in a message
 					add(host)
 					if a, err := idna.Lookup.ToASCII(host); err == nil { // as net/http dials it
 						add(a)
@@ -92,7 +103,7 @@ func Forms(values []secret.SecretValue) []string {
 					start = 4 // the first group holds the bytes before it
 				}
 				// One whole group is three bytes of v alone: a six-byte password after "u:" shares its others.
-				addAt(enc[start:end], 4)
+				addAt(enc[start:end], group)
 			}
 		}
 	}
@@ -110,8 +121,11 @@ func jsonQuote(v string, html bool) string {
 }
 
 // Text replaces each run of s that forms cover, or that a form's start ends where s was cut short, with
-// Redacted.
-func Text(s string, forms []string) string {
+// Redacted. Only text whoever wrote it cannot read back may be scrubbed of a cut form: a writer that sees what became
+// of its text could learn a secret a character at a time.
+func Text(s string, forms []string) string { return scrub(s, forms, true) }
+
+func scrub(s string, forms []string, cuts bool) string {
 	var hide []bool
 	mark := func(from, to int) {
 		if hide == nil {
@@ -122,7 +136,7 @@ func Text(s string, forms []string) string {
 		}
 	}
 	var ends []int // where s was cut short: before each Ellipsis
-	for i := 0; ; {
+	for i := 0; cuts; {
 		j := strings.Index(s[i:], Ellipsis)
 		if j < 0 {
 			break

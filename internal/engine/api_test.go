@@ -292,3 +292,16 @@ func TestErrorBodiesAreScrubbed(t *testing.T) {
 		t.Errorf("success: %s", body)
 	}
 }
+
+// The learner gives the outputs the store's values, and keeps the last it read when a read fails.
+func TestSecretLearner(t *testing.T) {
+	defer redact.Learn(nil)
+	values, err := []secret.SecretValue{"hunter2!x"}, error(nil)
+	learn := secretLearner(context.Background(), func(context.Context) ([]secret.SecretValue, error) { return values, err })
+	learn()
+	values, err = nil, errors.New("store locked")
+	learn()
+	if got := string(redact.JSON([]byte(`"hunter2!x"`), redact.KnownData())); got != `"***"` {
+		t.Fatalf("scrubbed %s", got)
+	}
+}

@@ -113,8 +113,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			fmt.Fprintln(stderr, "a factory reset is in progress; the engine starts when it has the fresh state")
 			return 0
 		}
-		// Its logs, in the journal, are scrubbed of the secrets it knows and of what a log attribute's name says is one.
-		slog.SetDefault(slog.New(redact.Handler(slog.NewTextHandler(stderr, nil))))
+		slog.SetDefault(engineLogger(stderr))
 		var err error
 		if !webConfigured {
 			err = engine.Serve(ctx, *socket, stateDir)
@@ -135,6 +134,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 	return runCtl(ctx, *socket, flags.Args(), stdin, stdout, stderr)
 }
+
+// engineLogger is the engine's logger: its logs, in the journal, are scrubbed of the secrets it knows and of what a
+// log attribute's name says is one.
+func engineLogger(w io.Writer) *slog.Logger { return slog.New(redact.Handler(slog.NewTextHandler(w, nil))) }
 
 type repeatedFlags []string
 
