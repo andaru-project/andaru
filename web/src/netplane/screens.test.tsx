@@ -236,6 +236,15 @@ describe('PortFaceplate', () => {
     expect(screen.getByRole('button', { name: 'None' })).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('names a port as it is configured, keeping its device name in the tooltip', async () => {
+    wrap(faceplate([port(10, { label: 'office' }), port(10, { index: 2, if_name: 'lan2' })]));
+    expect(screen.getByRole('button', { name: /^office/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^office/ })).not.toHaveTextContent('lan1');
+    expect(screen.getByRole('button', { name: /^lan2/ })).toBeInTheDocument();
+    fireEvent.mouseEnter(screen.getByRole('button', { name: /^office/ }));
+    expect(await screen.findByText(/^lan1 \(copper\) — office/)).toBeInTheDocument();
+  });
+
   it('shows a missing PoE draw as unknown, not 0 W', () => {
     wrap(faceplate([port(10, { poe: { supported: true, enabled: true } })]));
     expect(screen.getByText(/PoE —/)).toBeInTheDocument();

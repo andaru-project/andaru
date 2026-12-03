@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -116,6 +117,13 @@ func TestBuildLocalSnapshotMapsHostAndConfig(t *testing.T) {
 	}
 	if len(snap.LagGroups) != 1 || snap.LagGroups[0].Name != bondKernel || !slices.Equal(snap.LagGroups[0].MemberLinks, []string{"enp1s0", "enp2s0"}) {
 		t.Fatalf("unexpected lag groups: %+v", snap.LagGroups)
+	}
+	labels := map[string]string{}
+	for _, l := range snap.Links {
+		labels[l.IfName] = l.Label
+	}
+	if want := map[string]string{"enp1s0": "uplink-a", "enp2s0": "uplink-b", bondKernel: "Core LAG", vlanKernel: "LAN VLAN 10"}; !maps.Equal(labels, want) {
+		t.Fatalf("link labels = %v, want the saved links' names %v", labels, want)
 	}
 	foundBondVLAN := false
 	for _, l := range snap.Links {

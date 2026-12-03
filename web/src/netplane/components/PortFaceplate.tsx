@@ -139,7 +139,7 @@ export function PortFaceplate({
           onClick={() => onSelectPort(l.if_name)}
           aria-pressed={isSel}
         >
-          <span className="np-port-name">{l.if_name}</span>
+          <span className={`np-port-name${l.label ? ' named' : ''}`}>{l.label || l.if_name}</span>
           <span className={`np-port-jack${l.is_fiber ? ' fiber-cage' : ''}`}>
             <span className="np-port-led" />
           </span>

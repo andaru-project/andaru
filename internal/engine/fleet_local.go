@@ -14,7 +14,6 @@ import (
 	npdriver "github.com/andaru-project/andaru/internal/netplane/driver"
 	"github.com/andaru-project/andaru/internal/netplane/driver/andaru"
 	npmodel "github.com/andaru-project/andaru/internal/netplane/model"
-	"github.com/andaru-project/andaru/internal/render"
 )
 
 const (
@@ -31,15 +30,12 @@ type localHostSource struct {
 
 type localDeclaration struct {
 	Links []struct {
-		ID           string    `json:"id"`
-		Name         string    `json:"name"`
-		Kind         string    `json:"kind"`
-		MTU          int       `json:"mtu"`
-		Enabled      bool      `json:"enabled"`
-		PermanentMAC string    `json:"permanentMac"`
-		Parent       string    `json:"parent"`
-		VLANID       *int      `json:"vlanId"`
-		Members      *[]string `json:"members"`
+		andaru.SavedLink
+		MTU     int       `json:"mtu"`
+		Enabled bool      `json:"enabled"`
+		Parent  string    `json:"parent"`
+		VLANID  *int      `json:"vlanId"`
+		Members *[]string `json:"members"`
 	} `json:"links"`
 	Segments []struct {
 		ID   string `json:"id"`
@@ -77,23 +73,13 @@ func buildLocalSnapshot(ctx context.Context, src localHostSource, now time.Time)
 	var rawMACs []string
 	mgmtIP := ""
 	obsByName := make(map[string]host.LinkStatus, len(links))
-	obsByMAC := make(map[string]host.LinkStatus, len(links))
+	nics := make(map[string]string, len(links))
 	for _, al := range links {
 		if al.LinkType == "loopback" {
 			continue
 		}
 		obsByName[al.Name] = al
-		// Only kindless Ethernet interfaces are physical NICs; VLANs, bridges, and bonds inherit
-		// their parent's MAC and must not shadow the hardware link.
-		if al.LinkType == "ether" && al.Kind == "" {
-			if m := strings.ToLower(strings.TrimSpace(al.PermanentAddress)); m != "" {
-				obsByMAC[m] = al
-			} else if m := strings.ToLower(strings.TrimSpace(al.LinkAddress)); m != "" {
-				if _, ok := obsByMAC[m]; !ok {
-					obsByMAC[m] = al
-				}
-			}
-		}
+		andaru.AddNIC(nics, al.Name, al.LinkType, al.Kind, al.PermanentAddress, al.LinkAddress)
 		rawMACs = append(rawMACs, al.LinkAddress)
 		if mgmtIP == "" {
 			for _, a := range al.Addresses {
@@ -181,20 +167,17 @@ func buildLocalSnapshot(ctx context.Context, src localHostSource, now time.Time)
 		// physical Ethernet links match kindless hardware MACs; virtual links use render.KernelName.
 		linkIfName := make(map[string]string, len(decl.Links))
 		linkByID := make(map[string]int, len(decl.Links))
+		savedLinks := make([]andaru.SavedLink, 0, len(decl.Links))
 		for i, dl := range decl.Links {
 			linkByID[dl.ID] = i
-			ifName := dl.Name
-			if dl.Kind == "ethernet" {
-				if m := strings.ToLower(strings.TrimSpace(dl.PermanentMAC)); m != "" {
-					if obs, ok := obsByMAC[m]; ok {
-						ifName = obs.Name
-					}
-				}
-			} else if derived := render.KernelName(dl.Kind, dl.ID); derived != "" {
-				ifName = derived
+			savedLinks = append(savedLinks, dl.SavedLink)
+			ifName := dl.IfName(nics)
+			if ifName == "" {
+				ifName = dl.Name
 			}
 			linkIfName[dl.ID] = ifName
 		}
+		andaru.Label(snap.Links, savedLinks, nics)
 
 		// Record bond/LAG groups and mark tagged VLANs on parent links.
 		for _, dl := range decl.Links {

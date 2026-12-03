@@ -22,7 +22,7 @@ func TestAndaruDriverPoll(t *testing.T) {
 			_, _ = w.Write([]byte(`{
 				"items": [
 					{"ifIndex": 1, "name": "lo", "linkType": "loopback", "mtu": 65536, "operState": "UNKNOWN", "flags": ["UP","LOOPBACK"], "addresses": [{"family":"ipv4","address":"127.0.0.1","prefixLength":8,"scope":"host"}]},
-					{"ifIndex": 2, "name": "eth0", "linkType": "ether", "mtu": 1500, "operState": "UP", "flags": ["UP","BROADCAST","RUNNING"], "linkAddress": "00:11:22:33:44:01", "addresses": [
+					{"ifIndex": 2, "name": "eth0", "linkType": "ether", "mtu": 1500, "operState": "UP", "flags": ["UP","BROADCAST","RUNNING"], "linkAddress": "00:11:22:33:44:01", "permanentAddress": "00:11:22:33:44:01", "addresses": [
 						{"family":"ipv4","address":"192.0.2.1","prefixLength":24,"scope":"global"},
 						{"family":"ipv6","address":"2001:db8::1","prefixLength":64,"scope":"global"}
 					]}
@@ -34,6 +34,7 @@ func TestAndaruDriverPoll(t *testing.T) {
 				"savedVersion": "7",
 				"value": {
 					"schemaVersion": 1,
+					"links": [{"id": "lnk_eth0", "name": "office", "kind": "ethernet", "permanentMac": "00:11:22:33:44:01"}],
 					"segments": [{"id": "seg_lan", "name": "LAN", "link": "lnk_eth0", "zone": "z-lan"}],
 					"zones": [{"id": "z-lan", "name": "lan"}],
 					"rules": [{}, {}, {}],
@@ -70,7 +71,7 @@ func TestAndaruDriverPoll(t *testing.T) {
 	if caps := snap.Devices[0].Capabilities; !slices.Contains(caps, model.CapDiagPing) || !slices.Contains(caps, model.CapDiagTraceroute) || slices.Contains(caps, model.CapDiagCableTest) {
 		t.Fatalf("diagnostic capabilities = %v", caps)
 	}
-	if len(snap.Links) != 1 || snap.Links[0].IfName != "eth0" || !snap.Links[0].LinkUp {
+	if len(snap.Links) != 1 || snap.Links[0].IfName != "eth0" || snap.Links[0].Label != "office" || !snap.Links[0].LinkUp {
 		t.Fatalf("unexpected links: %+v", snap.Links)
 	}
 	if len(snap.Segments) != 1 || len(snap.Segments[0].Addresses) != 2 {
