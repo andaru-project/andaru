@@ -25,14 +25,14 @@ const repository = 'https://github.com/andaru-project/andaru';
 
 // Where the running version's source is, as the AGPL asks: a release's tag, a nightly's commit (v<date>.<N>.<commit>),
 // and the repository for a build that names neither.
-export function sourceUrl(version: string): string {
+function sourceUrl(version: string): string {
   if (/^\d+\.\d+\.\d+(-(a|b|rc)\.\d+)?$/.test(version)) return `${repository}/tree/v${version}`;
   const nightly = /^v\d{4}-\d{2}-\d{2}\.\d+\.([0-9a-f]{7,40})$/.exec(version);
   return nightly ? `${repository}/tree/${nightly[1]}` : repository;
 }
 
-function SourceLink({ version }: { version: string }) {
-  return <Anchor href={sourceUrl(version)} target="_blank" rel="noopener noreferrer" size="xs">{t('system.source')}</Anchor>;
+function Version({ version }: { version: string }) {
+  return <><span>{version}</span> <Anchor href={sourceUrl(version)} target="_blank" rel="noopener noreferrer" size="xs">{t('system.source')}</Anchor></>;
 }
 
 const list = (names: string[]) => (names.length > 0 ? names.join(', ') : t('system.none'));
@@ -118,8 +118,7 @@ export function SystemWidget({ info, loadedAt, update }: { info: SystemInfo; loa
     <Facts>
       <Row label={t('system.version')}>
         <Group gap="xs" wrap="wrap">
-          <span>{info.version}</span>
-          <SourceLink version={info.version} />
+          <Version version={info.version} />
           {info.safeMode?.active && <Badge size="xs" variant="filled" color="orange">{t('system.safeMode')}</Badge>}
           <UpdatePill update={update} />
         </Group>
@@ -151,7 +150,7 @@ export function SystemFacts({ info, loadedAt }: { info: SystemInfo; loadedAt: nu
     <Stack className="details">
       <Card title={t('system.card.software')}>
         <Row label={t('system.hostname')}>{info.hostname || '—'}</Row>
-        <Row label={t('system.version')}><Group gap="xs" wrap="wrap"><span>{info.version}</span><SourceLink version={info.version} /></Group></Row>
+        <Row label={t('system.version')}><Version version={info.version} /></Row>
         {info.safeMode?.active && (() => {
           const reasons = formatSafeModeReasons(info.safeMode);
           return <Row label={t('system.safeMode')}>{reasons ? t('system.safeMode.activeReasons', { reasons }) : t('system.safeMode.active')}</Row>;
