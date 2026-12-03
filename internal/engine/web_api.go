@@ -24,6 +24,7 @@ import (
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/config"
+	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/msg"
 )
@@ -296,7 +297,7 @@ func (h *webAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	source := sourceValues[0]
 	r.Header.Del(WebSourceHeader)
-	if _, ok = h.hosts[r.Host]; !ok {
+	if _, ok = h.hosts[r.Host]; !ok && r.Host != recoveryHost() {
 		writeMessage(w, r, http.StatusMisdirectedRequest, "INVALID_HOST", msg.New(webHostInvalid))
 		return
 	}
@@ -818,11 +819,17 @@ func (h *webAPI) requireOrigin(w http.ResponseWriter, r *http.Request) bool {
 		writeMessage(w, r, http.StatusForbidden, "ORIGIN_FAILED", msg.New(webOriginUntrusted))
 		return false
 	}
-	if _, ok := h.origins[values[0]]; !ok {
+	if _, ok := h.origins[values[0]]; !ok && (recoveryHost() == "" || values[0] != "https://"+recoveryHost()) {
 		writeMessage(w, r, http.StatusForbidden, "ORIGIN_FAILED", msg.New(webOriginUntrusted))
 		return false
 	}
 	return true
+}
+
+// recoveryHost is where andaru-web listens in management recovery, "" outside it: its origin is trusted then, as
+// andaru-web trusts it.
+func recoveryHost() string {
+	return generation.ReadRecovery(systemRoot).Listen
 }
 
 func sessionCredential(r *http.Request) (string, string, bool) {

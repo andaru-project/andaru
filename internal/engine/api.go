@@ -102,7 +102,8 @@ type systemResponse struct {
 	Version  string                    `json:"version"`
 	SafeMode generation.SafeModeStatus `json:"safeMode"`
 	// WebCertificateSHA256 is the fingerprint of the certificate the web interface serves, when it has one.
-	WebCertificateSHA256 string `json:"webCertificateSha256,omitempty"`
+	WebCertificateSHA256 string                    `json:"webCertificateSha256,omitempty"`
+	Recovery             generation.RecoveryStatus `json:"recovery"`
 	host.SystemInfo
 }
 
@@ -374,7 +375,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventorySystemUnavailable))
 				return
 			}
-			writeJSON(w, r, http.StatusOK, systemResponse{Version: buildVersion, SafeMode: generation.ReadSafeMode(systemRoot, stateDir), WebCertificateSHA256: generation.WebCertificateSHA256(systemRoot), SystemInfo: info})
+			writeJSON(w, r, http.StatusOK, systemResponse{Version: buildVersion, SafeMode: generation.ReadSafeMode(systemRoot, stateDir), WebCertificateSHA256: generation.WebCertificateSHA256(systemRoot), Recovery: generation.ReadRecovery(systemRoot), SystemInfo: info})
 			return
 		}
 		links, err := readLinks(r.Context())

@@ -11,6 +11,8 @@ Type=exec
 User=andaru-web
 Group=andaru-web
 EnvironmentFile=/etc/andaru/web.conf
+# Written while the management path is lost: its listener and origin replace those of web.conf.
+EnvironmentFile=-/run/andaru-web/recovery.env
 ExecStart=/usr/bin/andaru-web --listen ${ANDARU_WEB_LISTEN} --tls-cert ${ANDARU_WEB_TLS_CERT} --tls-key ${ANDARU_WEB_TLS_KEY} --tls-cert-override /run/andaru-web/tls.crt --tls-key-override /run/andaru-web/tls.key --origin ${ANDARU_WEB_ORIGIN} --backend-socket /run/andaru-web/engine.sock --assets-dir /usr/share/andaru/web
 ExecReload=/bin/kill -HUP $MAINPID
 UMask=0077

@@ -9411,6 +9411,7 @@
         "required": [
           "version",
           "safeMode",
+          "recovery",
           "hostname",
           "kernel",
           "architecture",
@@ -9431,6 +9432,23 @@
             "type": "string",
             "pattern": "^[0-9A-F]{2}(:[0-9A-F]{2}){31}$",
             "description": "The SHA-256 fingerprint of the certificate the web interface serves, as upper-case hex pairs joined by colons; absent when there is none to read"
+          },
+          "recovery": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "active"
+            ],
+            "description": "Management recovery: every card of the management path is missing, and the trusted recovery segments answer",
+            "properties": {
+              "active": {
+                "type": "boolean"
+              },
+              "listen": {
+                "type": "string",
+                "description": "The address and port the web interface takes on a recovery segment"
+              }
+            }
           },
           "safeMode": {
             "type": "object",
