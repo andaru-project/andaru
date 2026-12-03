@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -487,5 +488,35 @@ func TestSyncRestoreBindsTheShownHead(t *testing.T) {
 	}
 	if head := b.head(t); head != "" {
 		t.Fatalf("a refused restore moved the branch to %s", head)
+	}
+}
+
+// Settings changed between reading the head and finishing the restore: sync does not continue for another node,
+// repository or pin than the head was verified for.
+func TestSyncRestoreFinishRefusesChangedSettings(t *testing.T) {
+	src := newRestoreSource(t)
+	for name, change := range map[string][3]string{
+		"node":       {"git@example.com:settings.git", syncTestHostKey, "b"},
+		"repository": {"git@example.com:other.git", syncTestHostKey, "a"},
+		"host key":   {"git@example.com:settings.git", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJm", "a"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, api, _ := newRestoreTarget(t)
+			b.fetchAndPreview(t, api, src)
+			read, err := b.sync.readRestore(t.Context(), src.sealed, syncTestPassphrase)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = b.sync.configure(t.Context(), change[0], change[1], change[2]); err != nil {
+				t.Fatal(err)
+			}
+			var refusal *msg.Error
+			if err = b.sync.finishRestore(t.Context(), read); !errors.As(err, &refusal) || refusal.Key != syncFetchChanged {
+				t.Fatalf("finishRestore = %v, want %s", err, syncFetchChanged)
+			}
+			if st, _ := b.sync.load(); st.Enabled || b.head(t) != "" {
+				t.Fatalf("sync went on: enabled %v, head %q", st.Enabled, b.head(t))
+			}
+		})
 	}
 }
