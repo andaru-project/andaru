@@ -65,3 +65,13 @@ func TestRouteCapabilityValidationRefusesAnotherCapability(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 }
+
+// A new key pair and a peer's configuration (its pre-shared key) need VPN control, not read.
+func TestWireGuardSecretRoutesNeedVPNControl(t *testing.T) {
+	for _, path := range []string{"/api/v1/vpn/wireguard/keypair", "/api/v1/vpn/wireguard/wg_00000000-0000-4000-8000-000000000001/peers/wgp_00000000-0000-4000-8000-000000000001/config"} {
+		route, ok := routeForRequest(http.MethodPost, path)
+		if !ok || route.Capability != authz.VPNControl {
+			t.Fatalf("POST %s capability = %q, found=%t", path, route.Capability, ok)
+		}
+	}
+}

@@ -271,6 +271,28 @@ describe('WireGuardScreen', () => {
     await waitFor(() => expect(body).toMatchObject({ allowListenPort: false, allowListenSegments: ['seg_wan'] }));
   });
 
+  it('keeps the pre-shared key of a peer it does not edit', async () => {
+    const user = userEvent.setup();
+    const other = { ...samplePeer, id: 'wgp_00000000-0000-4000-8000-000000000011', name: 'Tablet', publicKey: 'OTHER_PUB_KEY_1234567890123456789012345678=',
+      presharedKeyRef: { secret: 'wg_psk_02', isSet: true, version: '1' } };
+    let body: { peers?: Record<string, unknown>[] } | undefined;
+    fetchRoutes({
+      '/api/v1/config/vpn/wireguard': { state: 'saved', savedVersion: '5', items: [{ version: '2', value: { ...sampleIface, peers: [samplePeer, other] } }] },
+      '/api/v1/config/zones': { state: 'saved', savedVersion: '5', items: [sampleZone] },
+      '/api/v1/config/segments': { state: 'saved', savedVersion: '5', items: [sampleSegment] },
+      '/api/v1/status/vpn/wireguard': { items: [] },
+      [`PUT /api/v1/config/vpn/wireguard/${sampleIface.id}`]: (init) => {
+        body = JSON.parse(String(init?.body ?? '{}')) as typeof body;
+        return jsonResponse(200, { state: 'saved', savedVersion: '6', version: '3', value: sampleIface });
+      },
+    });
+    render(<WireGuardScreen api={new ApiClient('csrf')} session={adminSession} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'Edit peer Workstation' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit peer on wg0' });
+    await user.click(within(dialog).getByRole('button', { name: 'Save peer' }));
+    await waitFor(() => expect(body?.peers?.find((p) => p.id === other.id)).toMatchObject({ presharedKeyRef: {} }));
+  });
+
   it('shows a peer disabled in the saved settings as live while the kernel still runs it', async () => {
     fetchRoutes({
       '/api/v1/config/vpn/wireguard': { state: 'saved', savedVersion: '5', items: [{ version: '2', value: { ...sampleIface, peers: [{ ...samplePeer, enabled: false }] } }] },

@@ -254,3 +254,32 @@ func TestWireGuardRestoredWithoutItsKey(t *testing.T) {
 		t.Fatalf("export after a restore without the key: %v", err)
 	}
 }
+
+// A restored interface whose stored publicKey is not its private key's is refused.
+func TestWireGuardRestoreRefusesMismatchedPublicKey(t *testing.T) {
+	ctx := context.Background()
+	s := openTestStore(t, ownedDir(t))
+	changes, err := DecodeChanges([]byte(`{"operations":[{"op":"create","collection":"zones","localId":"z","value":{"name":"vpn"}},` +
+		`{"op":"create","collection":"vpn.wireguard","localId":"wg","value":{"name":"road","ifname":"wg0","enabled":true,"zone":"@z","listenPort":51820,` +
+		`"addresses":["10.200.0.1/24"],"privateKeyRef":{"secret":"WG0_KEY","set":"` + wgKey(1) + `","expectedVersion":"0"}}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Save(ctx, systemRootActor, changes); err != nil {
+		t.Fatal(err)
+	}
+	exported, err := s.Export(ctx, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	public := `"publicKey":"` + wgPublic(t, wgKey(1)) + `"`
+	if !bytes.Contains(exported.Configuration, []byte(public)) {
+		t.Fatalf("no %s in %s", public, exported.Configuration)
+	}
+	tampered := bytes.Replace(exported.Configuration, []byte(public), []byte(`"publicKey":"`+wgKey(7)+`"`), 1)
+	_, err = openTestStore(t, ownedDir(t)).Restore(ctx, rootRestoreActor, "0", RestoreDocuments{Configuration: tampered, ConfigurationSecrets: exported.ConfigurationSecrets})
+	var f *Fault
+	if !errors.As(err, &f) || f.Code != "VALIDATION_FAILED" || len(f.Details) != 1 || f.Details[0].Key != string(wireguardPublicKeyMismatch) {
+		t.Fatalf("a mismatched public key restored: %v %+v", err, f)
+	}
+}
