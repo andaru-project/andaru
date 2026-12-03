@@ -42,7 +42,9 @@ the lost management network.
 
 The loader runs at boot and at every apply, rollback and confirm, so recovery starts at boot when the card is gone
 and ends with the apply that brings the management path back: the card's permanent MAC rebound to the new adapter, or
-another segment elected for management. An apply whose management card is missing is refused already
+another segment elected for management. Like every apply that moves the management path, it is confirmed from the
+new path: from the management network after the adapter is rebound, or from the recovery segment once it is the
+management segment. An apply whose management card is missing is refused already
 (`MANAGEMENT_REQUIRED`), so no apply can enter recovery. A card removed while the box runs is noticed at the next boot
 or apply.
 
@@ -60,6 +62,9 @@ The address is the first static address (IPv4 first) of the first recovery segme
 on any other recovery segment reaches it through the box, since the filter matches the interface the packet arrives
 on. When recovery ends the file goes, and the loader restarts `andaru-web` if it runs. A recovery segment without a
 static address still gets SSH. Without `/etc/andaru/web.conf` the web service is not set up and only SSH answers.
+Port 8443 on a recovery segment's static addresses is reserved for the web interface, as it is on the management
+segment's, so no add-on takes it. The management closure kept for a factory reset holds the management segment only,
+so it drops the recovery segments.
 
 ## What the administrator sees
 

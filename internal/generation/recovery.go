@@ -46,23 +46,24 @@ func allGone(names []string) bool {
 	return len(names) > 0
 }
 
-// recoveryFill reads a renamed filter script: in recovery, it returns the line that fills the recovery set with the
-// recovery segments that still have a card, and the address the web interface takes, that of the first of them with
-// one. active is false while a card of the management path is present.
-func recoveryFill(script []byte) (fill []byte, listen string, active bool) {
+// recoveryFill reads a renamed filter script. In recovery, it returns the line that fills the recovery set with the
+// recovery segments that still have a card, and the recovery file, whose listener is the address of the first of
+// them with one. Both are nil while a card of the management path is present.
+func recoveryFill(script []byte) (fill, env []byte) {
 	m := recoveryComment.FindSubmatch(script)
 	if m == nil {
-		return nil, "", false
+		return nil, nil
 	}
 	var p recoveryPlan
 	if err := json.Unmarshal(m[1], &p); err != nil {
 		slog.Error("read the filter's recovery line", "error", err)
-		return nil, "", false
+		return nil, nil
 	}
 	if !allGone(p.Management) {
-		return nil, "", false
+		return nil, nil
 	}
 	var names []string
+	listen := ""
 	for _, s := range p.Segments {
 		if allGone(s.Cards) {
 			continue
@@ -75,20 +76,12 @@ func recoveryFill(script []byte) (fill []byte, listen string, active bool) {
 	if len(names) > 0 {
 		fill = []byte("add element inet andaru recovery { " + strings.Join(names, ", ") + " }\n")
 	}
-	return fill, listen, true
-}
-
-// recoveryEnv is the file's content: none outside recovery, and the listener when a recovery segment has an address.
-func recoveryEnv(active bool, listen string) []byte {
-	if !active {
-		return nil
-	}
-	out := recoveryHeader
+	env = []byte(recoveryHeader)
 	if listen != "" {
 		hostPort := net.JoinHostPort(listen, webPort)
-		out += "ANDARU_WEB_LISTEN=" + hostPort + "\nANDARU_WEB_ORIGIN=https://" + hostPort + "\n"
+		env = append(env, "ANDARU_WEB_LISTEN="+hostPort+"\nANDARU_WEB_ORIGIN=https://"+hostPort+"\n"...)
 	}
-	return []byte(out)
+	return fill, env
 }
 
 // setRecovery writes or removes the recovery file, and restarts a running andaru-web when it changed. A failure is
@@ -97,15 +90,14 @@ func (r Realizer) setRecovery(ctx context.Context, want []byte) {
 	path := r.Root + RecoveryEnv
 	have, err := os.ReadFile(path)
 	switch {
-	case err == nil && want != nil && bytes.Equal(have, want), errors.Is(err, fs.ErrNotExist) && want == nil:
+	case want == nil && errors.Is(err, fs.ErrNotExist):
+		return
+	case want != nil && err == nil && bytes.Equal(have, want):
 		return
 	case want == nil:
 		err = os.Remove(path)
 	default:
-		tmp := path + ".tmp"
-		if err = os.WriteFile(tmp, want, 0o644); err == nil {
-			err = os.Rename(tmp, path)
-		}
+		err = writeAtomic(path, want, 0o644)
 	}
 	if err != nil {
 		slog.Error("write the management recovery listener", "error", err)

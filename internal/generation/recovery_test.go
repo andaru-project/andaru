@@ -9,24 +9,23 @@ import (
 
 func TestRecoveryFill(t *testing.T) {
 	const two = `{"interface":"br0","cards":["gone:1","eth2"],"listen":""},{"interface":"vl0","cards":["eth3"],"listen":"fd00::1"}`
-	for name, tc := range map[string]struct {
-		line, fill, listen string
-		active             bool
-	}{
-		"no line":                {"", "", "", false},
-		"management present":     {`{"management":["gone:0","eth1"],"segments":[` + two + `]}`, "", "", false},
-		"every card gone":        {`{"management":["gone:0"],"segments":[` + two + `]}`, `add element inet andaru recovery { "br0", "vl0" }` + "\n", "fd00::1", true},
-		"recovery segments gone": {`{"management":["gone:0"],"segments":[{"interface":"x","cards":["gone:1"],"listen":"10.0.0.1"}]}`, "", "", true},
-		"malformed":              {`{"management":`, "", "", false},
+	const header = recoveryHeader
+	for name, tc := range map[string]struct{ line, fill, env string }{
+		"no line":            {"", "", ""},
+		"management present": {`{"management":["gone:0","eth1"],"segments":[` + two + `]}`, "", ""},
+		"every card gone": {`{"management":["gone:0"],"segments":[` + two + `]}`, `add element inet andaru recovery { "br0", "vl0" }` + "\n",
+			header + "ANDARU_WEB_LISTEN=[fd00::1]:8443\nANDARU_WEB_ORIGIN=https://[fd00::1]:8443\n"},
+		"recovery segments gone": {`{"management":["gone:0"],"segments":[{"interface":"x","cards":["gone:1"],"listen":"10.0.0.1"}]}`, "", header},
+		"malformed":              {`{"management":`, "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			script := "table inet andaru {}\n"
 			if tc.line != "" {
 				script = "# recovery " + tc.line + "\n" + script
 			}
-			fill, listen, active := recoveryFill([]byte(script))
-			if string(fill) != tc.fill || listen != tc.listen || active != tc.active {
-				t.Fatalf("fill %q listen %q active %v", fill, listen, active)
+			fill, env := recoveryFill([]byte(script))
+			if string(fill) != tc.fill || string(env) != tc.env {
+				t.Fatalf("fill %q env %q", fill, env)
 			}
 		})
 	}

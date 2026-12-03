@@ -446,4 +446,29 @@ describe('ManagementPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Save management access' }));
     await waitFor(() => expect(savedBody).toEqual({ segment: 'seg_lan', recoverySegments: ['seg_iot', 'seg_off'] }));
   });
+
+  it('drops a recovery segment that becomes the management segment', async () => {
+    const user = userEvent.setup();
+    let savedBody: unknown;
+    fetchRoutes({
+      '/api/v1/config/management': () =>
+        jsonResponse(200, { state: 'saved', savedVersion: '10', version: '3', value: { segment: 'seg_lan', recoverySegments: ['seg_off'] } }),
+      '/api/v1/config': () => jsonResponse(200, baseSnapshot),
+      'PUT /api/v1/config/management': (init) => {
+        savedBody = JSON.parse(String(init?.body ?? '{}'));
+        return jsonResponse(200, { state: 'saved', savedVersion: '11', version: '4', value: savedBody });
+      },
+    });
+    render(
+      <MemoryRouter>
+        <ManagementPanel api={new ApiClient('csrf')} snapshot={baseSnapshot} canWrite onSaved={vi.fn()} onSessionLost={vi.fn()} />
+      </MemoryRouter>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
+    await screen.findByRole('dialog', { name: 'Edit management access' });
+    await user.click(screen.getByLabelText(/^Management segment/, { selector: 'input' }));
+    await user.click(await screen.findByRole('option', { name: /Mgmt VLAN/ }));
+    await user.click(screen.getByRole('button', { name: 'Save management access' }));
+    await waitFor(() => expect(savedBody).toEqual({ segment: 'seg_off' }));
+  });
 });

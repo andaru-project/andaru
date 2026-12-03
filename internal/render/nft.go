@@ -241,7 +241,7 @@ func (r *renderer) filterChains() {
 		}
 	}
 	// Empty, the set matches nothing: the filter's loader fills it while every card of the management path is missing.
-	recovery := r.recoveryLine(mgmt)
+	recovery := r.recoveryLine()
 	if recovery != "" {
 		f.set("recovery", "ifname", "", nil, "")
 		input = append(input, "iifname @recovery tcp dport { 22, 8443 } accept")
@@ -388,9 +388,9 @@ func (r *renderer) filterChains() {
 }
 
 // recoveryLine is the filter's recovery comment, "" without a recovery segment: the cards of the management path
-// (whose segment is on mgmt) and, for each recovery segment realized now, its interface, its cards and the static
+// and, for each recovery segment realized now, its interface, its cards and the static
 // address the web interface takes there. The names are quoted, so the loader renames them as it renames the cards.
-func (r *renderer) recoveryLine(mgmt string) string {
+func (r *renderer) recoveryLine() string {
 	type recoverySegment struct {
 		Interface string   `json:"interface"`
 		Cards     []string `json:"cards"`
@@ -398,18 +398,13 @@ func (r *renderer) recoveryLine(mgmt string) string {
 	}
 	var segments []recoverySegment
 	var management []string
-	for _, s := range r.d.Segments {
-		if r.usable[s.Link] && r.name[s.Link] == mgmt {
-			management = r.cards(s.Link)
-		}
+	if s, ok := r.segmentByID(r.d.Management.Segment); ok {
+		management = r.cards(s.Link)
 	}
 	for _, id := range r.d.Management.RecoverySegments {
-		i := slices.IndexFunc(r.d.Segments, func(s segment) bool { return s.ID == id })
-		if i < 0 || !r.usable[r.d.Segments[i].Link] {
-			continue
+		if s, ok := r.segmentByID(id); ok && r.usable[s.Link] {
+			segments = append(segments, recoverySegment{r.name[s.Link], r.cards(s.Link), staticAddress(s)})
 		}
-		s := r.d.Segments[i]
-		segments = append(segments, recoverySegment{r.name[s.Link], r.cards(s.Link), staticAddress(s)})
 	}
 	if len(segments) == 0 || len(management) == 0 {
 		return ""

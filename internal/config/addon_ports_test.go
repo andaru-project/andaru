@@ -95,14 +95,20 @@ func TestAddonPortsRefused(t *testing.T) {
 	}
 }
 
-// The web interface listens only on the management segment's addresses: an add-on may take 8443 elsewhere, but not
-// on an interface, whose socket would take the port from every address.
+// The web interface listens only on the management and recovery segments' addresses: an add-on may take 8443
+// elsewhere, but not on an interface, whose socket would take the port from every address.
 func TestAddonPortsBesideTheWebInterface(t *testing.T) {
 	d := portsDeclaration()
 	d.Addons[0].Ports[0].Port = 8443
 	if got := portErrors(d); got != "" {
 		t.Fatalf("8443 on WAN addresses refused:\n%s", got)
 	}
+	// In management recovery the web interface moves to a recovery segment's address.
+	d.Management.RecoverySegments = []string{"seg_wan"}
+	if got := portErrors(d); !strings.Contains(got, "/addons/0/ports/0/port: Port 8443/tcp is taken by the web interface.") {
+		t.Fatalf("8443 on a recovery segment's address allowed:\n%s", got)
+	}
+	d.Management.RecoverySegments = nil
 	d.Addons[0].Ports[1].Protocol, d.Addons[0].Ports[1].Port = "tcp", 8443
 	if got := portErrors(d); !strings.Contains(got, "/addons/0/ports/1/port: Port 8443/tcp is taken by the web interface.") {
 		t.Fatalf("errors:\n%s", got)
