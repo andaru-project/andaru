@@ -1,0 +1,143 @@
+package redact
+
+import (
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/andaru-project/andaru/internal/secret"
+)
+
+// testSecrets are a secret store's values, by a name that says what each is for.
+var testSecrets = map[string]secret.SecretValue{
+	"hookURL":   "https://hooks.example/T0KEN/abc?x=1&y=2",
+	"apiToken":  "s3cr3t-T0ken+/=",
+	"password":  "hunter2!x",
+	"quoted":    `pa"ss\word`,
+	"pin":       "12345", // too short to look for
+	"overlapA":  "abcdefgh",
+	"overlapB":  "efghijkl",
+	"tlsKey":    "-----BEGIN KEY-----\nMIIBVQIBADANBgkqhkiG9w0BAQEFAASC\n-----END KEY-----",
+	"sameValue": "hunter2!x", // the same value under another name
+	"html":      `p"ss<w0rd&x/y`,
+	"userURL":   "https://bob:pw-secret@hooks.example/T0KEN-abcdef",
+	"lanURL":    "http://webhook:9000/hook-path",
+	"idnURL":    "https://Bücher.example/hook",
+	"argKey":    "sk-live-abcdef123",
+	"tabbed":    "abc\tdefgh",
+	"crlfKey":   "-----BEGIN KEY-----\r\nZZBVQIBADANBgkqhkiG9w0BAQEFAAZZ\r\n-----END KEY-----",
+}
+
+var testValues = slices.Collect(maps.Values(testSecrets))
+
+func TestScrubText(t *testing.T) {
+	forms := Forms(testValues)
+	for _, c := range []struct{ in, want string }{
+		{`Post "https://hooks.example/T0KEN/abc?x=1&y=2": dial tcp: refused`, `Post "***": dial tcp: refused`},
+		{"token=" + url.QueryEscape("s3cr3t-T0ken+/=") + "&a=b", "token=***&a=b"},
+		{"/bot" + url.PathEscape("s3cr3t-T0ken+/=") + "/send", "/bot***/send"},
+		{`{"password":"pa\"ss\\word"}`, `{"password":"***"}`},
+		{"auth " + base64.StdEncoding.EncodeToString([]byte("hunter2!x")), "auth ***"},
+		{"failed: https://hooks.example/T0K…", "failed: ***…"},           // cut short
+		{"failed: https://hooks.example/T0K", "failed: https://***/T0K"}, // not cut: only its host is found
+		{"no secret here, hunter…", "no secret here, ***…"},
+		{"xxabcdefghijklyy", "xx***yy"},
+		{"pin 12345 in 12345 items", "pin 12345 in 12345 items"}, // too short: left as it is
+		{"no secret here, hunter", "no secret here, hunter"},
+		{"ends in https", "ends in https"}, // a start shorter than MinSecret
+		{"bad line MIIBVQIBADANBgkqhkiG9w0BAQEFAASC in key", "bad line *** in key"},
+		{"dial tcp: lookup hooks.example: no such host", "dial tcp: lookup ***: no such host"},
+		{fmt.Sprintf("bad password %q", `p"ss<w0rd&x/y`), "bad password \"***\""},
+		{`{"p":"p\"ss<w0rd&x\/y"}`, `{"p":"***"}`}, // JSON without HTML escaping, slashes escaped
+		{`{"p":"p\"ss\u003cw0rd\u0026x/y"}`, `{"p":"***"}`},
+		{"Post https://bob:***@hooks.example/T0KEN-abcdef: EOF", "Post ***: EOF"},
+		{"GET /T0KEN-abcdef failed", "GET *** failed"},
+		{"the webhook answered 503", "the webhook answered 503"}, // a lone host name is not looked for alone
+		{"lookup xn--bcher-kva.example: no such host", "lookup ***: no such host"},
+		{"token=s3cr3t-T0k… (HTTP 400)", "token=***… (HTTP 400)"},
+		{"key abc defgh", "key ***"}, // as Clip leaves a tab
+		{"line ZZBVQIBADANBgkqhkiG9w0BAQEFAAZZ", "line ***"},
+		{"", ""},
+	} {
+		if got := Text(c.in, forms); got != c.want {
+			t.Errorf("Text(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+// A password sent in base64 after a user name (Basic, SMTP PLAIN) is found at any alignment: no more is left of it
+// than the groups it shares with the bytes around it, two bytes of it at each end at most.
+func TestScrubBasicCredentials(t *testing.T) {
+	for _, password := range []string{"correct-horse-battery", "hunter", "hunter7"} { // short ones share most groups
+		forms := Forms([]secret.SecretValue{secret.SecretValue(password)})
+		for _, user := range []string{"u", "us", "use", "user", "\x00admin\x00"} {
+			enc := base64.StdEncoding.EncodeToString([]byte(user + ":" + password))
+			got := Text("Authorization: Basic "+enc, forms)
+			before, after, found := strings.Cut(strings.TrimPrefix(got, "Authorization: Basic "), "***")
+			if !found || len(before) > len(user)/3*4+4 || len(after) > 4 {
+				t.Errorf("%q after user %q: %q", password, user, got)
+			}
+		}
+	}
+}
+
+// A JSON document's strings and keys are scrubbed, and its numbers kept as they were; one with no form is b itself.
+func TestJSON(t *testing.T) {
+	forms := Forms(testValues)
+	in := []byte(`{"n":12345678901234567890,"detail":"Post \"https://hooks.example/T0KEN/abc?x=1&y=2\": EOF","hunter2!x":[1,"a<b"],"key":"k"}`)
+	if got := string(JSON(in, forms)); got != `{"***":[1,"a<b"],"detail":"Post \"***\": EOF","key":"k","n":12345678901234567890}` {
+		t.Errorf("JSON = %s", got)
+	}
+	plain := []byte(`{"a":"no secret here"}`)
+	if got := JSON(plain, forms); &got[0] != &plain[0] {
+		t.Errorf("JSON with no form = %s, a copy", got)
+	}
+	for _, in := range []string{`{"a":"hunter2!x"} {"b":1}`, `not JSON hunter2!x`} {
+		if got := string(JSON([]byte(in), forms)); strings.Contains(got, "hunter2") {
+			t.Errorf("JSON(%q) = %q", in, got)
+		}
+	}
+}
+
+func TestSecretName(t *testing.T) {
+	for name, want := range map[string]bool{
+		"password": true, "passwd": true, "apiKey": true, "APIKey": true, "auth_token": true, "PSK": true,
+		"private-key": true, "ddns.secret": true, "Authorization": true, "tokens": true, "key": true, "key2": true,
+		"keyboard": false, "monkey": false, "publicKey": false, "keyId": false, "tokenExpiry": false, "error": false,
+		"notification": false, "authority": false, "": false,
+	} {
+		if got := Secret(name); got != want {
+			t.Errorf("Secret(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+// A log record's message and texts are scrubbed of the known secrets, and an attribute that names a secret is hidden.
+func TestHandler(t *testing.T) {
+	defer Learn(nil)
+	var out strings.Builder
+	log := slog.New(Handler(slog.NewTextHandler(&out, &slog.HandlerOptions{
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			if a.Key == slog.TimeKey {
+				return slog.Attr{}
+			}
+			return a
+		}})))
+	before := log.With("early", "hunter2!x") // known only later: left as it was
+	Learn(testValues)
+	log.With("url", "https://hooks.example/T0KEN/abc?x=1&y=2").Info("sent with hunter2!x",
+		"error", errors.New("bad token s3cr3t-T0ken+/="), "apiKey", 42, "count", 3,
+		slog.Group("g", "auth", "plain", "list", []string{"hunter2!x"}), "ok", errors.New("fine"))
+	before.Info("x")
+	want := `level=INFO msg="sent with ***" url=*** error="bad token ***" apiKey=*** count=3 g.auth=*** g.list=[***] ok=fine` + "\n" +
+		`level=INFO msg=x early=hunter2!x` + "\n"
+	if out.String() != want {
+		t.Errorf("logged\n%s\nwant\n%s", out.String(), want)
+	}
+}

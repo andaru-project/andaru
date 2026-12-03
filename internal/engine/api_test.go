@@ -13,6 +13,9 @@ import (
 
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/redact"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 func rootRequest(method, path string) *http.Request {
@@ -271,4 +274,22 @@ func TestAPIPropagatesRequestCancellation(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	assertAPIError(t, w, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE")
+}
+
+// An error's body holds no secret the engine knows, in its message or params; a success's is as the handler wrote it.
+func TestErrorBodiesAreScrubbed(t *testing.T) {
+	defer redact.Learn(nil)
+	redact.Learn([]secret.SecretValue{"hunter2!x"})
+	m := msg.Wrap("outbound.secrets.unreadable", errors.New("open hunter2!x: denied"))
+	for status, want := range map[int]string{http.StatusBadGateway: "***", http.StatusOK: "hunter2!x"} {
+		rec := httptest.NewRecorder()
+		if status == http.StatusOK {
+			writeJSON(rec, httptest.NewRequest(http.MethodGet, "/", nil), status, map[string]string{"value": "hunter2!x"})
+		} else {
+			writeMessage(rec, httptest.NewRequest(http.MethodGet, "/", nil), status, "upstream", m)
+		}
+		if body := rec.Body.String(); rec.Code != status || !strings.Contains(body, want) || status != http.StatusOK && strings.Contains(body, "hunter2") || !json.Valid([]byte(body)) {
+			t.Errorf("%d: %d %s", status, rec.Code, body)
+		}
+	}
 }

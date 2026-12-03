@@ -24,6 +24,8 @@ import (
 	"time"
 
 	_ "github.com/ncruces/go-sqlite3/driver"
+
+	"github.com/andaru-project/andaru/internal/redact"
 )
 
 // Grants are the topic filters a client may publish to and subscribe to.
@@ -229,11 +231,13 @@ func (b *Bus) Close() error {
 }
 
 // Publish sends an event from the engine. A durable event is in the log when Publish returns; the payload must be
-// JSON.
+// JSON. It is scrubbed of the secrets the engine knows (redact.Known) first: no event, in the log or to a subscriber,
+// holds one.
 func (b *Bus) Publish(topic string, payload []byte, durable bool) error {
 	if !validTopic(topic) || len(topic) > MaxTopic {
 		return fmt.Errorf("bus: invalid topic %q", topic)
 	}
+	payload = redact.JSON(payload, redact.Known())
 	if len(payload) > MaxPayload || !json.Valid(payload) {
 		return errors.New("bus: the payload is not JSON, or larger than 512 KiB")
 	}

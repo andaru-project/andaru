@@ -12,6 +12,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/andaru-project/andaru/internal/redact"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 var testGrants = map[string]Grants{
@@ -157,6 +160,28 @@ func TestPublishRefusesWhatIsNotAnEvent(t *testing.T) {
 	}
 	if h.bus.Publish("config/+", []byte("{}"), true) == nil {
 		t.Error("a wildcard topic was published")
+	}
+}
+
+// An event holds no secret the engine knows: not to a subscriber, nor in the log.
+func TestPublishScrubsSecrets(t *testing.T) {
+	defer redact.Learn(nil)
+	redact.Learn([]secret.SecretValue{"hunter2!x"})
+	h := newHarness(t, Options{})
+	got := make(chan string, 1)
+	if _, err := h.bus.Subscribe("delivery/#", func(_ string, payload []byte) { got <- string(payload) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.bus.Publish("delivery/c1", []byte(`{"detail":"login hunter2!x refused","count":3}`), true); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"count":3,"detail":"login *** refused"}`
+	if g := receive(t, got); g != want {
+		t.Fatalf("delivered %s", g)
+	}
+	var logged string
+	if err := h.bus.db.QueryRow(`SELECT payload FROM events`).Scan(&logged); err != nil || logged != want {
+		t.Fatalf("logged %s %v", logged, err)
 	}
 }
 

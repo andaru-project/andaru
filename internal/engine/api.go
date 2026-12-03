@@ -15,6 +15,7 @@ import (
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/redact"
 	"github.com/andaru-project/andaru/internal/render"
 )
 
@@ -371,11 +372,20 @@ func writeMessage(w http.ResponseWriter, r *http.Request, status int, code strin
 	writeJSON(w, r, status, errorResponse{Error: errorBody{Code: code, Message: m.Error(), Key: string(m.Key), Params: m.Params, Details: []errorDetail{}}})
 }
 
+// writeJSON writes body as the response; an error's scrubbed of the secrets the engine knows (redact.Known), as its
+// message and params may carry a library's or a remote service's text.
 func writeJSON(w http.ResponseWriter, r *http.Request, status int, body any) {
+	b, err := json.Marshal(body)
+	if err != nil {
+		slog.ErrorContext(r.Context(), "write engine API response", "error", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	if status >= http.StatusBadRequest {
+		b = redact.JSON(b, redact.Known())
+	}
 	w.WriteHeader(status)
 	if r.Method != http.MethodHead {
-		if err := json.NewEncoder(w).Encode(body); err != nil {
-			slog.ErrorContext(r.Context(), "write engine API response", "error", err)
-		}
+		_, _ = w.Write(append(b, '\n'))
 	}
 }

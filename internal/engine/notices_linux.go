@@ -198,7 +198,7 @@ func (n *notices) state(ctx context.Context) {
 // say publishes r, a clear when it has no severity. A failure is tried again at the next run.
 func (n *notices) say(r notify.Raise) bool {
 	if err := n.publish(r); err != nil {
-		slog.Warn("notifications: publish", "key", r.Key, "error", err)
+		slog.Warn("notifications: publish", "notification", r.Key, "error", err)
 		return false
 	}
 	return true
