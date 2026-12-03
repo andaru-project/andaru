@@ -165,6 +165,17 @@ describe('SyncPanel', () => {
     expect(screen.getByText(fingerprint)).toBeInTheDocument();
   });
 
+  it('keeps the pinned host key on show while enabled, whatever a probe offered', async () => {
+    fetchRoutes({
+      '/api/v1/sync': syncStatus({
+        enabled: true, repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw1', hostKey, hostKeyFingerprint: fingerprint,
+        probe: { id: '2', pending: false, hostKey: 'ssh-ed25519 OTHER', fingerprint: 'SHA256:other', at: '2026-12-03T10:00:00Z' },
+      }),
+    });
+    renderPanel();
+    expect(await screen.findByText(fingerprint)).toBeInTheDocument();
+  });
+
   it('shows why a probe failed', async () => {
     fetchRoutes({
       '/api/v1/sync': syncStatus({
@@ -211,7 +222,7 @@ describe('SyncPanel', () => {
     expect(await screen.findByRole('button', { name: 'Enable settings sync' })).toBeDisabled();
   });
 
-  it('leaves Probe again usable while a probe is pending, and stops polling one pending past a minute', async () => {
+  it('leaves Probe again usable while a probe is pending, and keeps polling one however old', async () => {
     const answered = () => act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     let st = pinned({ probe: { id: '1', pending: true, at: new Date().toISOString() } });
@@ -226,9 +237,9 @@ describe('SyncPanel', () => {
     act(() => { vi.advanceTimersByTime(2_000); });
     await answered();
     expect(fetchMock).toHaveBeenCalledTimes(3);
-    act(() => { vi.advanceTimersByTime(10_000); });
+    act(() => { vi.advanceTimersByTime(2_000); });
     await answered();
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(screen.getByRole('button', { name: 'Probe again' })).toBeEnabled();
   });
 

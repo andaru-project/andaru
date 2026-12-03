@@ -44,11 +44,9 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
   const canExportSecrets = session.capabilities.includes('backups.exportSecrets');
   const load = useCallback(() => api.syncStatus(), [api]);
   const resource = useResource(load, onSessionLost);
-  // A pending probe is followed closely, but not past a minute: one stuck that long is probed again by hand.
-  const probeAt = resource.data?.probe?.pending ? resource.data.probe.at : undefined;
+  // A pending probe is followed closely until its answer comes, however late; Probe again stays usable meanwhile.
   const { refresh } = resource;
-  const pollProbe = useCallback(() => { if (probeAt && Date.now() - Date.parse(probeAt) < 60_000) refresh(); }, [probeAt, refresh]);
-  useVisiblePoll(pollProbe, 2_000, Boolean(probeAt));
+  useVisiblePoll(refresh, 2_000, Boolean(resource.data?.probe?.pending));
   // Enabled, the last commit and push change on their own.
   useVisiblePoll(refresh, 15_000, Boolean(resource.data?.enabled));
 
@@ -228,7 +226,7 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
                 </>
               )}
 
-              {status.hostKey && !offered && (
+              {status.hostKey && !(offered && !status.enabled) && (
                 <Text size="sm">
                   {t('backups.sync.hostKey.pinned')}{' '}<Text span ff="monospace" inherit style={{ overflowWrap: 'anywhere' }}>{status.hostKeyFingerprint}</Text>
                 </Text>
@@ -248,58 +246,58 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
                 </Group>
               )}
               {!status.enabled && canExportSecrets && status.repositoryUrl && (
-              <Stack gap="xs">
-                <Title order={4} size="h5">{t('backups.sync.identity.title')}</Title>
-                <Text size="sm" c="dimmed">{t('backups.sync.identity.text')}</Text>
-                <PasswordInput
-                  label={t('backups.sync.password.label')}
-                  description={t('backups.sync.password.description')}
-                  autoComplete="current-password"
-                  disabled={locked}
-                  value={password}
-                  onChange={(event) => setPassword(event.currentTarget.value)}
-                />
-                {status.identity ? (
-                  <>
-                    <PasswordInput
-                      classNames={mono}
-                      label={t('backups.sync.identity.passphrase')}
-                      description={t('backups.create.passphrase.description', { max: maxPassphraseBytes })}
-                      autoComplete="new-password"
-                      disabled={locked}
-                      value={passphrase}
-                      error={passphraseErr}
-                      onChange={(event) => setPassphrase(event.currentTarget.value)}
-                    />
-                    <PasswordInput
-                      classNames={mono}
-                      label={t('backups.sync.identity.passphraseConfirm')}
-                      autoComplete="new-password"
-                      disabled={locked}
-                      value={passphraseConfirm}
-                      error={confirmErr}
-                      onChange={(event) => setPassphraseConfirm(event.currentTarget.value)}
-                    />
-                    {status.identityExported && <Text size="sm" role="status">{t('backups.sync.identity.exported')}</Text>}
+                <Stack gap="xs">
+                  <Title order={4} size="h5">{t('backups.sync.identity.title')}</Title>
+                  <Text size="sm" c="dimmed">{t('backups.sync.identity.text')}</Text>
+                  <PasswordInput
+                    label={t('backups.sync.password.label')}
+                    description={t('backups.sync.password.description')}
+                    autoComplete="current-password"
+                    disabled={locked}
+                    value={password}
+                    onChange={(event) => setPassword(event.currentTarget.value)}
+                  />
+                  {status.identity ? (
+                    <>
+                      <PasswordInput
+                        classNames={mono}
+                        label={t('backups.sync.identity.passphrase')}
+                        description={t('backups.create.passphrase.description', { max: maxPassphraseBytes })}
+                        autoComplete="new-password"
+                        disabled={locked}
+                        value={passphrase}
+                        error={passphraseErr}
+                        onChange={(event) => setPassphrase(event.currentTarget.value)}
+                      />
+                      <PasswordInput
+                        classNames={mono}
+                        label={t('backups.sync.identity.passphraseConfirm')}
+                        autoComplete="new-password"
+                        disabled={locked}
+                        value={passphraseConfirm}
+                        error={confirmErr}
+                        onChange={(event) => setPassphraseConfirm(event.currentTarget.value)}
+                      />
+                      {status.identityExported && <Text size="sm" role="status">{t('backups.sync.identity.exported')}</Text>}
+                      <Group>
+                        <Button variant={status.identityExported ? 'default' : 'filled'} loading={busy === 'export'} disabled={locked} onClick={exportIdentity}>
+                          {t('backups.sync.identity.download')}
+                        </Button>
+                      </Group>
+                    </>
+                  ) : (
                     <Group>
-                      <Button variant={status.identityExported ? 'default' : 'filled'} loading={busy === 'export'} disabled={locked} onClick={exportIdentity}>
-                        {t('backups.sync.identity.download')}
+                      <Button loading={busy === 'identity'} disabled={locked} onClick={generateIdentity}>
+                        {t('backups.sync.identity.generate')}
                       </Button>
                     </Group>
-                  </>
-                ) : (
+                  )}
                   <Group>
-                    <Button loading={busy === 'identity'} disabled={locked} onClick={generateIdentity}>
-                      {t('backups.sync.identity.generate')}
+                    <Button color="green" loading={busy === 'enable'} disabled={locked || !ready} onClick={enable}>
+                      {t('backups.sync.enable')}
                     </Button>
                   </Group>
-              )}
-                        <Group>
-                          <Button color="green" loading={busy === 'enable'} disabled={locked || !ready} onClick={enable}>
-                            {t('backups.sync.enable')}
-                          </Button>
-                        </Group>
-                      </Stack>
+                </Stack>
               )}
               {!status.enabled && !canExportSecrets && <Text size="sm" c="dimmed">{t('backups.sync.noExportSecrets')}</Text>}
             </Stack>
