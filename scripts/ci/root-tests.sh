@@ -15,10 +15,10 @@ ANDARU_TEST_BINARY="$art/andaru" "$art/engine.test" -test.v -test.timeout=120s
 "$art/audit.test" -test.v -test.timeout=120s
 "$art/ctl.test" -test.v -test.timeout=120s
 "$art/reset.test" -test.v -test.timeout=120s
-# The pppd, networkd and systemd tool proofs in this binary are lab proofs, which CI skips. It runs the rest and dials
-# PPPoE between namespaces, which needs the host's ppp_generic and pppoe modules. The proxy ARP probe applies the
-# image's sysctl.d file, which the workflow puts beside the binaries. The routed block probe applies the rendered local
-# routes, and the proxy NDP probe the rendered proxy entries and routes. The UPnP probe loads miniupnpd's table from
-# the image's file.
+# The networkd and systemd tool proofs in this binary are lab proofs, and its goldens need the source tree. CI runs
+# the namespace probes and every filter load (named so, each new one included) and dials PPPoE between namespaces,
+# which needs the host's ppp_generic and pppoe modules. The proxy ARP probe applies the image's sysctl.d file, which
+# the workflow puts beside the binaries. The routed block probe applies the rendered local routes, and the proxy NDP
+# probe the rendered proxy entries and routes. The UPnP probe loads miniupnpd's table from the image's file.
 ANDARU_TEST_PROXY_ARP_SYSCTL="$art/50-andaru-proxy-arp.conf" ANDARU_TEST_UPNP_NFT="$art/upnp.nft" "$art/render.test" -test.v -test.timeout=180s \
-  -test.skip "PppdAcceptsRenderedOptions|SystemdAcceptsRenderedUnit|NetworkdAcceptsRenderedFiles"
+  -test.run "InNamespace|FilterLoads|LeftOutCapLoads|InlineLiteralsLoad|ForwardRuleAdmitsOnlyItsOwnTranslations|NftScriptIsValid|ServiceGoldensPassTheirTools|DHCPv6GoldensPassKea"
