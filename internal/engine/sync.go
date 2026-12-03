@@ -430,7 +430,7 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 }
 
 // setEnabled turns committing on or off. Enabling needs the settings, the pinned host key and the exported identity,
-// and no interrupted restore.
+// and no interrupted restore; it drops what a restore left.
 // Either forgets the last push, which was to the repository as it was then; disabling forgets the commit error.
 func (c *syncCoordinator) setEnabled(ctx context.Context, enabled bool) error {
 	c.mu.Lock()
@@ -465,6 +465,9 @@ func (c *syncCoordinator) setEnabled(ctx context.Context, enabled bool) error {
 	}
 	if err = c.save(st); err != nil {
 		return err
+	}
+	if enabled {
+		c.dropRestore(ctx) // a restore whose commit exists but whose last save failed
 	}
 	c.nudge()
 	return nil

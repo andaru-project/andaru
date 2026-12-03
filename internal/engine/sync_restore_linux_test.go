@@ -533,6 +533,36 @@ func TestSyncRestoreInterruptedIsAbandoned(t *testing.T) {
 	}
 }
 
+// Enabling after a restore whose commit exists but whose last save failed drops what the restore left: its refs,
+// the inbox's bundle and the fetch.
+func TestSyncRestoreEnableDropsItsLeftovers(t *testing.T) {
+	src := newRestoreSource(t)
+	b, api, _ := newRestoreTarget(t)
+	preview := b.fetchAndPreview(t, api, src)
+	if w := b.restore(api, src, preview, nil); w.Code != http.StatusOK {
+		t.Fatalf("restore: %d %s", w.Code, w.Body)
+	}
+	if err := b.sync.setEnabled(t.Context(), false); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, b.sync.repo, "update-ref", syncRestoreRef, preview.Head)
+	gitIn(t, b.sync.repo, "update-ref", gitsync.BundleRef, preview.Head)
+	bundle(t, b.sync.repo, preview.Head, b.sync.inbox)
+	b.sync.fetch = &syncFetchState{FetchResult: gitsync.FetchResult{ID: "f", Head: preview.Head}}
+	if err := b.sync.setEnabled(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	if out := b.git(t, "for-each-ref", "refs/andaru/"); out != "" {
+		t.Errorf("the restore's refs are left: %s", out)
+	}
+	if _, err := os.Stat(filepath.Join(b.sync.inbox, gitsync.InboxBundle)); !os.IsNotExist(err) {
+		t.Errorf("the bundle is still in the inbox: %v", err)
+	}
+	if b.sync.fetch != nil {
+		t.Errorf("the fetch is left: %+v", b.sync.fetch)
+	}
+}
+
 // A restore restores the head its preview showed: once a fetch brought another, it is refused and nothing restored.
 func TestSyncRestoreBindsTheShownHead(t *testing.T) {
 	src := newRestoreSource(t)
