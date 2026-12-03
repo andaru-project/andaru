@@ -45,6 +45,12 @@ says what for (`waiting`), the UPnP screen shows it, and after 30 seconds the en
 cleared once the addresses match. Teardown (factory reset) stops it with the
 generation's other files.
 
+A PPPoE external interface is a new device, with a new index, after each reconnect, and miniupnpd's rules match the
+interface by index. `/etc/ppp/ip-up.local` (`packaging/ppp/ip-up.local`), which Fedora's `/etc/ppp/ip-up` runs once
+the link has its IPv4 address, restarts the unit when that link is `ext_ifname`: the restart drops the dead rules and
+reads the new address. It also covers a miniupnpd started before the link first came up, which takes no mapping.
+Clients that renew their mappings get them back, as after any restart.
+
 Fedora's build has no lease file (`ENABLE_LEASEFILE` is off), so mappings live only in miniupnpd's memory and table.
 
 ## Firewall

@@ -76,6 +76,9 @@ COPY packaging/kea/andaru-lease-event /usr/share/kea/scripts/andaru-lease-event
 COPY packaging/unbound/andaru.conf /etc/unbound/conf.d/andaru.conf
 COPY packaging/strongswan/50-andaru.conf /etc/strongswan/strongswan.d/50-andaru.conf
 COPY packaging/miniupnpd/upnp.nft /usr/share/andaru/upnp.nft
+COPY packaging/ppp/ip-up.local /etc/ppp/ip-up.local
+# Fedora's /etc/ppp/ip-up is what runs it.
+RUN grep -qF '/etc/ppp/ip-up.local "$@"' /etc/ppp/ip-up
 COPY image/files/ /
 COPY ${COSIGN_PUB} /etc/pki/containers/andaru.pub
 # Nightlies are signed with their own key, which the policy trusts only for the andaru-nightly repository.
