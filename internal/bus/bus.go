@@ -100,7 +100,7 @@ type Bus struct {
 	mu        sync.Mutex
 	subs      map[int]*subscriber
 	nextSub   int
-	lastSeq   int64 // the last durable event published, under mu: what a later event that is not durable follows
+	lastSeq   int64                  // the last durable event published, under mu: what a later event that is not durable follows
 	attached  map[string]*attachment // durable consumers being read, by name
 	owners    atomic.Int64           // numbers attachments, from the time the bus opened so as not to repeat after a restart
 	gaps      atomic.Int64           // numbers gap frames from 1: a token any JSON client holds exactly
