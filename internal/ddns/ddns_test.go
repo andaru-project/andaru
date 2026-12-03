@@ -365,7 +365,9 @@ func revealed(values map[string]string) map[string]secret.SecretValue {
 
 type failingTransport struct{}
 
-func (failingTransport) RoundTrip(*http.Request) (*http.Response, error) { return nil, errors.New("connection refused") }
+func (failingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("connection refused")
+}
 
 // A request that fails says why without its URL, which holds the token.
 func TestTransportErrorHoldsNoURL(t *testing.T) {

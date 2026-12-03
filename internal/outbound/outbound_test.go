@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -881,6 +882,10 @@ func TestDDNSJobs(t *testing.T) {
 		return "", ddns.Result{}
 	}
 	later := time.Now().Add(time.Minute)
+	// A job that cannot be read is skipped, and the next one runs.
+	if err := b.bus.Publish(ddns.Topic("ddn_x"), []byte(`{"type":"something else","data":{}}`), false); err != nil {
+		t.Fatal(err)
+	}
 	send("ddn_a", ddns.Job{ID: "j1", Expires: later, IPv4: &ddns.Target{Address: "8.8.8.8", Due: true}})
 	topic, r := next()
 	if topic != ddns.ResultTopic("ddn_a") || r.Request != "j1" || r.IPv4 == nil || !r.IPv4.OK || r.IPv4.Address != "8.8.8.8" {
@@ -924,6 +929,60 @@ func TestDDNSJobs(t *testing.T) {
 	b.stop()
 	b.run(&Service{Log: slog.New(slog.DiscardHandler)})
 	none()
+}
+
+// At most maxUpdates jobs run at once.
+func TestDDNSJobsRunFourAtOnce(t *testing.T) {
+	b := newBench(t)
+	results := make(chan struct{}, 16)
+	if _, err := b.bus.Subscribe(ddns.ResultFilter, func(string, []byte) { results <- struct{}{} }); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	running, most := 0, 0
+	release := make(chan struct{})
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		running++
+		most = max(most, running)
+		mu.Unlock()
+		<-release
+		mu.Lock()
+		running--
+		mu.Unlock()
+		_, _ = w.Write([]byte("good"))
+	}))
+	t.Cleanup(srv.Close)
+	b.run(&Service{Log: slog.New(slog.DiscardHandler), DDNS: &ddns.Net{HTTP: func(string, string, bool) *http.Client { return srv.Client() }}})
+	settings, _ := json.Marshal(ddns.CustomSettings{URL: srv.URL + "/u?ip={ip}"})
+	for i := range maxUpdates + 2 {
+		entry := fmt.Sprintf("ddn_%d", i)
+		payload, _ := bus.NewEvent(ddns.JobType, "engine", ddns.Job{ID: entry, Entry: entry, Provider: "custom", Settings: settings,
+			Expires: time.Now().Add(time.Minute), IPv4: &ddns.Target{Address: "8.8.8.8", Due: true}})
+		if err := b.bus.Publish(ddns.Topic(entry), payload, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		mu.Lock()
+		n := running
+		mu.Unlock()
+		if n == maxUpdates || time.Now().After(deadline) {
+			break
+		}
+	}
+	time.Sleep(100 * time.Millisecond) // a fifth would have started by now
+	close(release)
+	for range maxUpdates + 2 {
+		select {
+		case <-results:
+		case <-time.After(10 * time.Second):
+			t.Fatal("not every job answered")
+		}
+	}
+	if most != maxUpdates {
+		t.Fatalf("%d ran at once, want %d", most, maxUpdates)
+	}
 }
 
 func TestDDNSClientDialsTheFamily(t *testing.T) {

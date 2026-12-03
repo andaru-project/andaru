@@ -465,6 +465,8 @@ func runCtl(ctx context.Context, socket string, args []string, stdin io.Reader, 
 			fmt.Fprintln(stderr, "response unavailable; outcome may be unknown; run: andaru ctl applies list")
 		case spec.method == "GET":
 			fmt.Fprintln(stderr, "could not reach the local engine")
+		case spec.kind == "accepted":
+			fmt.Fprintln(stderr, "could not reach the local engine; the update may not have been asked for")
 		default:
 			fmt.Fprintln(stderr, "save response unavailable; outcome may be unknown; read current state before retrying")
 		}
