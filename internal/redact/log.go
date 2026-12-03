@@ -74,15 +74,11 @@ func attr(a slog.Attr, forms []string) slog.Attr {
 }
 
 // masked is x, a map keyed by text, with the value of each key that names a secret (Secret) Redacted, in the maps
-// that are its values too; false when x is no such map, prints itself (a String or MarshalText method), or none of
-// its keys names one. A map within a slice, a pointer or a struct is not looked into.
+// that are its values too, printed as a plain map even when its type prints itself; false when x is no such map or
+// none of its keys names one. A map within a slice, a pointer or a struct is not looked into.
 func masked(x any) (any, bool) {
 	v := reflect.ValueOf(x)
 	if v.Kind() != reflect.Map || v.Type().Key().Kind() != reflect.String {
-		return x, false
-	}
-	switch x.(type) {
-	case fmt.Stringer, fmt.Formatter, encoding.TextMarshaler:
 		return x, false
 	}
 	c, changed := make(map[string]any, v.Len()), false

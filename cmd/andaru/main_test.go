@@ -9,6 +9,7 @@ import (
 	"github.com/andaru-project/andaru/internal/redact"
 	"github.com/andaru-project/andaru/internal/secret"
 	"io"
+	"log"
 	"log/slog"
 	"net"
 	"net/http"
@@ -706,7 +707,11 @@ func TestScrubbedLoggerScrubs(t *testing.T) {
 
 // andaru-outbound's fatal error and the logs of what it runs are scrubbed of the values it knows.
 func TestOutboundOutputIsScrubbed(t *testing.T) {
-	defer slog.SetDefault(slog.Default())
+	defer func(l *slog.Logger, w io.Writer, flags int) { // SetDefault also sends the log package's output to it
+		slog.SetDefault(l)
+		log.SetOutput(w)
+		log.SetFlags(flags)
+	}(slog.Default(), log.Writer(), log.Flags())
 	defer redact.Learn(nil)
 	redact.Learn([]secret.SecretValue{"hunter2!x"})
 	var stderr bytes.Buffer

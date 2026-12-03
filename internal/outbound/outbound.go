@@ -643,7 +643,7 @@ func (s *Service) secrets(id, destination string, names map[string]string) (map[
 }
 
 // learnt are the secrets file's values andaru-outbound has read since it started, which its logs are scrubbed of
-// (scrub.Learn): a job may still hold a value the file has since replaced.
+// (scrub.Learn): it holds no value it did not read, and a job may still hold one the file has since replaced.
 var (
 	learning sync.Mutex
 	learnt   []secret.SecretValue
