@@ -531,6 +531,9 @@ func (c *conn) deliver(r *reading, name string, match func(seq int64, topic stri
 				gapSent = true
 			}
 		case len(inflight) < window:
+			b.mu.Lock()
+			upTo := b.lastSeq // every event up to it is in the log, or pruned, before the read
+			b.mu.Unlock()
 			msgs, gapTo, err := b.read(sent)
 			// Read after the log: an event not durable published before one read is in mem by now, so it goes first.
 		drain:
@@ -554,10 +557,12 @@ func (c *conn) deliver(r *reading, name string, match func(seq int64, topic stri
 				cursor, sent, inflight, gap, gapSent = gapTo, gapTo, nil, true, false
 				continue
 			}
+			read := 0
 			for _, m := range msgs {
 				if len(inflight) >= window {
 					break
 				}
+				read++
 				if !flush(m.Seq) {
 					return
 				}
@@ -568,6 +573,10 @@ func (c *conn) deliver(r *reading, name string, match func(seq int64, topic stri
 					inflight = append(inflight, m.Seq)
 				}
 				sent = m.Seq
+			}
+			if err == nil && len(msgs) < batch && read == len(msgs) {
+				// The rest up to upTo were pruned unread: none was this consumer's, or the read had a gap.
+				sent = max(sent, upTo)
 			}
 			if !flush(sent + 1) {
 				return

@@ -278,3 +278,31 @@ func TestQueueBehindTheCutHasItsGap(t *testing.T) {
 		t.Fatalf("got %+v, want a gap", d)
 	}
 }
+
+// An event a reading queue does not take, pruned before it read it, does not hold back what follows it.
+func TestQueuePastPrunedEvents(t *testing.T) {
+	b, _, addonSock := openTokenBus(t)
+	c := queueClient(t, b, addonSock, false)
+	if err := c.Listen(ctx(t), renewed); err != nil {
+		t.Fatal(err)
+	}
+	// Written as a publish would, but without waking the reader, so the prune takes it first.
+	res, err := b.db.Exec(`INSERT INTO events (topic, payload, time) VALUES ('other/topic', '{}', 0)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seq, _ := res.LastInsertId()
+	b.mu.Lock()
+	b.lastSeq = seq
+	b.mu.Unlock()
+	if err := b.prune(); err != nil {
+		t.Fatal(err)
+	}
+	if n := countRows(t, b, "events"); n != 0 {
+		t.Fatalf("%d events kept", n)
+	}
+	publish(t, b, `"live"`, false)
+	if d := receive(t, c.Messages()); string(d.Payload) != `"live"` {
+		t.Fatalf("got %+v", d)
+	}
+}
