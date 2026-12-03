@@ -71,7 +71,8 @@ func TestWireGuardRoutes(t *testing.T) {
 		`{"op":"create","collection":"vpn.wireguard","localId":"wg","value":{"name":"road","ifname":"wg0","enabled":true,"zone":"@z","listenPort":51820,"addresses":["10.200.0.1/24","fd00:200::1/64"],`+
 		`"privateKeyRef":{"secret":"WG0_KEY","set":"`+wgTestKey(1)+`","expectedVersion":"0"},`+
 		`"peers":[{"name":"laptop","enabled":true,"publicKey":"`+wgTestKey(9)+`","allowedIps":["10.200.0.2/32"],"persistentKeepalive":25,"presharedKeyRef":{"secret":"WG0_PSK","set":"`+wgTestKey(2)+`","expectedVersion":"0"}},`+
-		`{"name":"phone","enabled":true,"publicKey":"`+wgTestKey(8)+`","allowedIps":["10.200.0.3/32"]}]}},`+
+		`{"name":"phone","enabled":true,"publicKey":"`+wgTestKey(8)+`","allowedIps":["10.200.0.3/32"]},`+
+		`{"name":"tablet","enabled":false,"publicKey":"`+wgTestKey(5)+`","allowedIps":["10.200.0.4/32"]}]}},`+
 		`{"op":"create","collection":"routes","value":{"name":"site","destination":"10.50.0.0/16","target":{"kind":"wireguard","id":"@wg"},"enabled":true}}]}`, "")
 	var result config.SaveResult
 	if batch.Code != 200 || json.Unmarshal(batch.Body.Bytes(), &result) != nil {
@@ -116,13 +117,27 @@ func TestWireGuardRoutes(t *testing.T) {
 	conf := call("POST", "/api/v1/vpn/wireguard/"+id+"/peers/"+peerID+"/config", `{"endpoint":"vpn.example.com","dns":["10.200.0.1"]}`, "")
 	want := "[Interface]\nPrivateKey = <PRIVATE_KEY>\nAddress = 10.200.0.2/32\nDNS = 10.200.0.1\n\n[Peer]\nPublicKey = " + public +
 		"\nAllowedIPs = 10.200.0.0/24, fd00:200::/64\nEndpoint = vpn.example.com:51820\nPersistentKeepalive = 25\n"
-	if conf.Code != 200 || conf.Body.String() != want || conf.Header().Get("Content-Type") != "text/plain; charset=utf-8" || conf.Header().Get("Cache-Control") != "no-store" {
+	if conf.Code != 200 || conf.Body.String() != want || conf.Header().Get("Content-Type") != "text/plain; charset=utf-8" || conf.Header().Get("Cache-Control") != "no-store" ||
+		conf.Header().Get("Content-Disposition") != `attachment; filename="wg0.conf"` {
 		t.Fatalf("config %d %v\n%s", conf.Code, conf.Header(), conf.Body)
 	}
 	withPSK := call("POST", "/api/v1/vpn/wireguard/"+id+"/peers/"+peerID+"/config", `{"endpoint":"[2001:db8::1]:443","includePsk":true}`, "")
 	if withPSK.Code != 200 || !strings.Contains(withPSK.Body.String(), "PresharedKey = "+wgTestKey(2)+"\n") || !strings.Contains(withPSK.Body.String(), "Endpoint = [2001:db8::1]:443\n") {
 		t.Fatalf("config with psk %d\n%s", withPSK.Code, withPSK.Body)
 	}
+	t.Run("audit unavailable", func(t *testing.T) {
+		closed, err := audit.Open(ctx, filepath.Join(privateTestDir(t), "state"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		closed.Close()
+		wg.audits = closed
+		defer func() { wg.audits = audits }()
+		w := call("POST", "/api/v1/vpn/wireguard/"+id+"/peers/"+peerID+"/config", `{"endpoint":"vpn.example.com","includePsk":true}`, "")
+		if w.Code != 503 || !strings.Contains(w.Body.String(), "AUDIT_UNAVAILABLE") || strings.Contains(w.Body.String(), wgTestKey(2)) {
+			t.Fatalf("export without audit %d %s", w.Code, w.Body)
+		}
+	})
 	events, err := audits.ListEvents(ctx, 0, 100)
 	exported := 0
 	for _, e := range events {
@@ -156,7 +171,7 @@ func TestWireGuardRoutes(t *testing.T) {
 	}
 
 	// Status: the running peer is named, an unknown one is shown bare, and a saved one not running is offline.
-	dump = "wg0\tPRIV=\t" + public + "\t51820\toff\n" +
+	dump = "wg0\tPRIV=\t" + wgTestKey(6) + "\t51999\toff\n" +
 		"wg0\t" + wgTestKey(9) + "\t(none)\t198.51.100.7:40000\t10.200.0.2/32\t1800000000\t10\t20\t25\n" +
 		"wg0\t" + wgTestKey(7) + "\t(none)\t(none)\t(none)\t0\t0\t0\toff\n"
 	status := call("GET", "/api/v1/status/vpn/wireguard", "", "")
@@ -166,14 +181,21 @@ func TestWireGuardRoutes(t *testing.T) {
 	if status.Code != 200 || json.Unmarshal(status.Body.Bytes(), &sv) != nil || len(sv.Items) != 2 || strings.Contains(status.Body.String(), "PRIV=") {
 		t.Fatalf("status %d %s", status.Code, status.Body)
 	}
-	var road wireguardStatus
+	var road, off wireguardStatus
 	for _, it := range sv.Items {
 		if it.ID == id {
 			road = it
+		} else {
+			off = it
 		}
 	}
+	// The kernel's key and port win over the saved ones; an interface the kernel lacks is inactive.
+	if !road.Active || road.PublicKey != wgTestKey(6) || road.ListenPort != 51999 || off.Active || off.Ifname != "wg1" {
+		t.Fatalf("interfaces %+v %+v", road, off)
+	}
 	if len(road.Peers) != 3 || road.Peers[0].ID != peerID || !road.Peers[0].Online || road.Peers[0].LatestHandshakeAt == nil || road.Peers[0].RxBytes != 10 ||
-		road.Peers[1].ID != "" || road.Peers[1].Online || road.Peers[2].ID != phoneID || road.Peers[2].Online {
+		road.Peers[1].ID != "" || road.Peers[1].Online || road.Peers[2].ID != phoneID || road.Peers[2].Online ||
+		!road.Peers[0].Applied || !road.Peers[1].Applied || road.Peers[2].Applied {
 		t.Fatalf("road %+v", road)
 	}
 	if entries, _ := os.ReadDir(stateDir); strings.Contains(func() string {

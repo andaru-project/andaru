@@ -335,6 +335,13 @@ func (r Realizer) place(from, to []placed) error {
 	return nil
 }
 
+// Recreated reports whether realize deletes and recreates the device of a rendered .netdev when its files change, so
+// an apply may change it.
+func Recreated(path string) bool {
+	_, ok := wireguardOwner(path)
+	return ok
+}
+
 // wireguardOwner extracts the WireGuard device name (wg0..wg99) for a rendered .netdev, .key, or .psk file, or the
 // XFRM device name (ipsec0..ipsec99) for a rendered .netdev: networkctl reload changes neither device in place.
 func wireguardOwner(path string) (string, bool) {
@@ -449,6 +456,8 @@ func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []st
 					continue
 				}
 			}
+			// The devices deleted before it come back from their files; the error fails the activation.
+			_, _ = r.Run(ctx, "/usr/bin/networkctl", "reload")
 			return fmt.Errorf("recreate tunnel device %s: %w", name, err)
 		}
 	}

@@ -79,6 +79,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	}()
 	learnSecrets := secretLearner(ctx, store.SecretValues)
 	learnSecrets()
+	sweepRealizeOutputs(stateDir)
 	cacheRoot := addon.CatalogCacheDir(stateDir)
 	cached, catalogSerial, catalogKey := loadAddonCatalog(cacheRoot)
 	catalog := addon.NewCatalogSource(cached)

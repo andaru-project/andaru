@@ -20,6 +20,10 @@ func TestWriteIPsecStatus(t *testing.T) {
 		return nil, errors.New("strongSwan is stopped")
 	}
 	out := filepath.Join(dir, "ipsec-status-1234.json")
+	// The engine creates the file it names.
+	if err := os.WriteFile(out, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := writeIPsecStatus(t.Context(), dir, out, run); err != nil {
 		t.Fatal(err)
 	}

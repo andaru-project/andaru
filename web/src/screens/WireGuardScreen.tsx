@@ -494,13 +494,7 @@ export function WireGuardScreen({
                                       </Table.Td>
                                       {canReadStatus && (
                                         <Table.Td data-label={t('wireguard.col.liveStatus')}>
-                                          {!wg.enabled || !peer.enabled ? (
-                                            <Badge size="xs" color="gray" variant="light">{t('common.disabled')}</Badge>
-                                          ) : !statusResource.data ? (
-                                            <Text size="xs" c="dimmed">
-                                              {statusResource.error ? t('wireguard.live.unavailable') : t('wireguard.live.loading')}
-                                            </Text>
-                                          ) : livePeer && livePeer.applied !== false ? (
+                                          {livePeer && livePeer.applied !== false ? (
                                             <Stack gap={2}>
                                               <Group gap={6} wrap="nowrap">
                                                 <Badge size="xs" color={livePeer.online ? 'green' : 'gray'} variant="light">
@@ -519,6 +513,12 @@ export function WireGuardScreen({
                                                   : t('wireguard.live.noHandshake')}
                                               </Text>
                                             </Stack>
+                                          ) : !wg.enabled || !peer.enabled ? (
+                                            <Badge size="xs" color="gray" variant="light">{t('common.disabled')}</Badge>
+                                          ) : !statusResource.data ? (
+                                            <Text size="xs" c="dimmed">
+                                              {statusResource.error ? t('wireguard.live.unavailable') : t('wireguard.live.loading')}
+                                            </Text>
                                           ) : (
                                             <Group gap={6} wrap="nowrap">
                                               <Text size="xs" c="dimmed">{t('wireguard.live.notApplied')}</Text>
@@ -863,7 +863,7 @@ function InterfaceModal({
       ...(zone ? { zone } : {}),
       listenPort: portNum,
       allowListenPort,
-      ...(allowListenPort && allowListenSegments.length > 0 ? { allowListenSegments } : {}),
+      ...(allowListenSegments.length > 0 ? { allowListenSegments } : {}),
       ...(mtuNum !== undefined ? { mtu: mtuNum } : {}),
       ...(addresses.length > 0 ? { addresses } : {}),
       privateKeyRef: buildSecretWrite(trimmedKey, existing?.value.privateKeyRef, 'wg_key'),
@@ -980,8 +980,8 @@ function InterfaceModal({
               <Group justify="space-between" align="flex-end" wrap="nowrap">
                 <PasswordInput
                   style={{ flex: 1 }}
-                  label={existing ? t('wireguard.iface.privateKeyKeep') : t('wireguard.iface.privateKey')}
-                  placeholder={existing ? t('wireguard.iface.privateKeyStored') : t('wireguard.iface.privateKeyPlaceholder')}
+                  label={existing && !existing.value.privateKeyRef.unresolved ? t('wireguard.iface.privateKeyKeep') : t('wireguard.iface.privateKey')}
+                  placeholder={existing?.value.privateKeyRef.unresolved ? t('wireguard.keyUnresolved') : existing ? t('wireguard.iface.privateKeyStored') : t('wireguard.iface.privateKeyPlaceholder')}
                   value={privateKey}
                   onChange={(event) => {
                     const next = event.currentTarget.value;
@@ -1176,7 +1176,9 @@ function PeerModal({
         setStale(true);
         onConflict();
       }
-      const fields = fieldErrors(error, /^\/?(?:peers\/\d+\/)?(name|description|publicKey|presharedKeyRef|allowedIps|endpoint|persistentKeepalive)(?:\/|$)/);
+      // Only this peer's errors belong on its fields: another peer's go to the failure text.
+      const index = existing ? existingPeers.findIndex((p) => p.id === existing.id) : existingPeers.length;
+      const fields = fieldErrors(error, new RegExp(`^/?peers/${index}/(name|description|publicKey|presharedKeyRef|allowedIps|endpoint|persistentKeepalive)(?:/|$)`));
       setErrors(fields);
       setFailure(saveFailure(error, fields, t('wireguard.what.peer')));
     } finally {
@@ -1343,6 +1345,7 @@ function PeerExportModal({
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState('');
+  const [copyError, setCopyError] = useState('');
   const requestSeq = useRef(0);
 
   function invalidateGenerated() {
@@ -1379,6 +1382,7 @@ function PeerExportModal({
     setGenerated(null);
     setLoading(true);
     setError('');
+    setCopyError('');
     setCopied(false);
     try {
       const dns = parseList(dnsText);
@@ -1409,14 +1413,15 @@ function PeerExportModal({
   async function handleCopy() {
     if (!finalConfig) return;
     if (!navigator.clipboard) {
-      setError(t('wireguard.export.clipboardUnavailable'));
+      setCopyError(t('wireguard.export.clipboardUnavailable'));
       return;
     }
     try {
       await navigator.clipboard.writeText(finalConfig);
+      setCopyError('');
       setCopied(true);
     } catch {
-      setError(t('wireguard.export.copyFailed'));
+      setCopyError(t('wireguard.export.copyFailed'));
     }
   }
 
@@ -1432,6 +1437,7 @@ function PeerExportModal({
     >
       <Stack gap="sm">
         {error && <Alert color="red" role="alert" title={t('wireguard.export.failed')}>{error}</Alert>}
+        {copyError && <Alert color="red" role="alert">{copyError}</Alert>}
         <Group grow align="flex-start">
           <TextInput
             label={t('wireguard.export.endpoint')}

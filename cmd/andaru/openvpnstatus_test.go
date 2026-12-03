@@ -31,6 +31,10 @@ func TestWriteOpenVPNStatus(t *testing.T) {
 		return []byte("failed\n"), errors.New("exit status 3")
 	}
 	out := filepath.Join(dir, "openvpn-status-1234.json")
+	// The engine creates the file it names.
+	if err := os.WriteFile(out, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := writeOpenVPNStatus(t.Context(), dir, out, root, run); err != nil {
 		t.Fatal(err)
 	}

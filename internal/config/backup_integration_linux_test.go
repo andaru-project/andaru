@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -213,5 +214,72 @@ func TestNotificationChannelsPersistAndBackUp(t *testing.T) {
 	// The notifications layer is given every secret's value, to keep them all out of what it records and sends.
 	if values, err := s.SecretValues(ctx); err != nil || !slices.Contains(values, "https://hooks.example/CHANNEL_SECRET_TOKEN") || !slices.Contains(values, "pw") {
 		t.Fatalf("secret values %v %v", values, err)
+	}
+}
+
+// A WireGuard interface restored without its private key exports no peer configuration: the public key it kept names a
+// key the appliance no longer holds.
+func TestWireGuardRestoredWithoutItsKey(t *testing.T) {
+	ctx := context.Background()
+	s := openTestStore(t, ownedDir(t))
+	changes, err := DecodeChanges([]byte(`{"operations":[{"op":"create","collection":"zones","localId":"z","value":{"name":"vpn"}},` +
+		`{"op":"create","collection":"vpn.wireguard","localId":"wg","value":{"name":"road","ifname":"wg0","enabled":true,"zone":"@z","listenPort":51820,` +
+		`"addresses":["10.200.0.1/24"],"privateKeyRef":{"secret":"WG0_KEY","set":"` + wgKey(1) + `","expectedVersion":"0"},` +
+		`"peers":[{"name":"laptop","enabled":true,"publicKey":"` + wgKey(9) + `","allowedIps":["10.200.0.2/32"]}]}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := s.Save(ctx, systemRootActor, changes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := saved.Created["wg"]
+	iface, err := s.WireGuardInterfaces(ctx)
+	if err != nil || len(iface) != 1 || len(iface[0].Peers) != 1 {
+		t.Fatalf("interfaces %+v %v", iface, err)
+	}
+	peer := iface[0].Peers[0].ID
+	if _, _, _, err = s.WireGuardPeerExport(ctx, id, peer, false); err != nil {
+		t.Fatalf("export before the restore: %v", err)
+	}
+	exported, err := s.Export(ctx, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bare := openTestStore(t, ownedDir(t))
+	if _, err = bare.Restore(ctx, rootRestoreActor, "0", RestoreDocuments{Configuration: exported.Configuration}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err = bare.WireGuardPeerExport(ctx, id, peer, false); !errors.Is(err, ErrWireGuardKeyUnresolved) {
+		t.Fatalf("export after a restore without the key: %v", err)
+	}
+}
+
+// A restored interface whose stored publicKey is not its private key's is refused.
+func TestWireGuardRestoreRefusesMismatchedPublicKey(t *testing.T) {
+	ctx := context.Background()
+	s := openTestStore(t, ownedDir(t))
+	changes, err := DecodeChanges([]byte(`{"operations":[{"op":"create","collection":"zones","localId":"z","value":{"name":"vpn"}},` +
+		`{"op":"create","collection":"vpn.wireguard","localId":"wg","value":{"name":"road","ifname":"wg0","enabled":true,"zone":"@z","listenPort":51820,` +
+		`"addresses":["10.200.0.1/24"],"privateKeyRef":{"secret":"WG0_KEY","set":"` + wgKey(1) + `","expectedVersion":"0"}}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Save(ctx, systemRootActor, changes); err != nil {
+		t.Fatal(err)
+	}
+	exported, err := s.Export(ctx, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	public := `"publicKey":"` + wgPublic(t, wgKey(1)) + `"`
+	if !bytes.Contains(exported.Configuration, []byte(public)) {
+		t.Fatalf("no %s in %s", public, exported.Configuration)
+	}
+	tampered := bytes.Replace(exported.Configuration, []byte(public), []byte(`"publicKey":"`+wgKey(7)+`"`), 1)
+	_, err = openTestStore(t, ownedDir(t)).Restore(ctx, rootRestoreActor, "0", RestoreDocuments{Configuration: tampered, ConfigurationSecrets: exported.ConfigurationSecrets})
+	var f *Fault
+	if !errors.As(err, &f) || f.Code != "VALIDATION_FAILED" || len(f.Details) != 1 || f.Details[0].Key != string(wireguardPublicKeyMismatch) {
+		t.Fatalf("a mismatched public key restored: %v %+v", err, f)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -244,5 +245,59 @@ func TestWireGuardRecreateFailureAndInterruptedRollback(t *testing.T) {
 	reloadIdx := b.index("networkctl reload")
 	if delIdx < 0 || reloadIdx < 0 || delIdx > reloadIdx {
 		t.Fatalf("rollback retry did not delete wg0 before reload: argv = %q", b.net.argv)
+	}
+}
+
+// Any change to a device's .netdev, .key or .psk files recreates it, a .psk added or removed included.
+func TestWireGuardRecreatedOnAnyFileChange(t *testing.T) {
+	files := func(edit func(map[string]string)) []placed {
+		m := maps.Clone(withWireGuard)
+		edit(m)
+		var out []placed
+		for name, data := range m {
+			out = append(out, placed{path: "/run/systemd/network/" + name, data: []byte(data)})
+		}
+		return out
+	}
+	base := files(func(map[string]string) {})
+	for name, edit := range map[string]func(map[string]string){
+		"netdev":      func(m map[string]string) { m["50-andaru-wg0.netdev"] += "FirewallMark=1\n" },
+		"psk added":   func(m map[string]string) { m["50-andaru-wg0-wgp_00000002-0000-4000-8000-000000000002.psk"] = "PSK2\n" },
+		"psk removed": func(m map[string]string) { delete(m, wgPeerPSK) },
+	} {
+		if got := (Realizer{}).changedWireGuard(base, files(edit)); !slices.Equal(got, []string{"wg0"}) {
+			t.Errorf("%s: recreates %q", name, got)
+		}
+	}
+	if got := (Realizer{}).changedWireGuard(base, files(func(m map[string]string) { m["50-andaru-wg0.network"] += "DNS=1.1.1.1\n" })); got != nil {
+		t.Errorf("a .network edit recreates %q", got)
+	}
+}
+
+// A tunnel device that cannot be deleted leaves none of those deleted before it gone: networkd reads the files again.
+func TestTunnelDeleteFailureRecreatesTheOthers(t *testing.T) {
+	b := newBench(t)
+	b.r.networkGID = func() (int, error) { return 998, nil }
+	b.live(one)
+	two := maps.Clone(withWireGuard)
+	two["50-andaru-wg1.netdev"] = "[NetDev]\nName=wg1\nKind=wireguard\n\n[WireGuard]\nListenPort=51821\nPrivateKeyFile=/run/systemd/network/50-andaru-wg1.key\n"
+	two["50-andaru-wg1.key"] = "KEY1\n"
+	id := b.gen(two)
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.r.Confirm(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	changed := maps.Clone(two)
+	changed["50-andaru-wg0.key"] = "ROTATED0\n"
+	changed["50-andaru-wg1.key"] = "ROTATED1\n"
+	b.net.argv = nil
+	b.net.fail = "networkctl delete wg1"
+	if err := b.r.Activate(t.Context(), b.gen(changed)); err == nil {
+		t.Fatal("an activation whose device could not be recreated succeeded")
+	}
+	if del, reload := b.index("networkctl delete wg0"), b.index("networkctl reload"); del < 0 || reload < del {
+		t.Fatalf("wg0 deleted and not read again: %q", b.net.argv)
 	}
 }

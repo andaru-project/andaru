@@ -9,12 +9,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -85,21 +85,11 @@ func (a *wireguardAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// decodeBody reads a small JSON object into v, refusing unknown fields and trailing tokens; an empty body is {}.
-func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
+// decodeBody reads a small JSON object into v, holding only the allowed names, each once and spelled exactly, with
+// nothing after it; an empty body is {}.
+func decodeBody(w http.ResponseWriter, r *http.Request, v any, allowed ...string) bool {
 	raw, err := readRequestBody(w, r, 4<<10)
-	if err == nil && len(bytes.TrimSpace(raw)) > 0 {
-		d := json.NewDecoder(bytes.NewReader(raw))
-		d.DisallowUnknownFields()
-		if err = d.Decode(v); err == nil {
-			if err = d.Decode(&struct{}{}); err == io.EOF {
-				err = nil
-			} else if err == nil {
-				err = errors.New("trailing data")
-			}
-		}
-	}
-	if err != nil {
+	if err != nil || len(bytes.TrimSpace(raw)) > 0 && !strictJSON(raw, v, allowed...) {
 		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(wireguardRequestInvalid))
 		return false
 	}
@@ -122,7 +112,7 @@ func (a *wireguardAPI) keypair(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		IncludePSK bool `json:"includePsk"`
 	}
-	if !decodeBody(w, r, &req) {
+	if !decodeBody(w, r, &req, "includePsk") {
 		return
 	}
 	key, err := newWireGuardKey()
@@ -215,7 +205,7 @@ func (a *wireguardAPI) peerConfig(w http.ResponseWriter, r *http.Request, id, pe
 		DNS        []string `json:"dns"`
 		IncludePSK bool     `json:"includePsk"`
 	}
-	if !decodeBody(w, r, &req) {
+	if !decodeBody(w, r, &req, "endpoint", "dns", "includePsk") {
 		return
 	}
 	if _, ok := formatClientEndpoint(req.Endpoint, 51820); !ok {
@@ -320,7 +310,8 @@ func (a *wireguardAPI) peerConfig(w http.ResponseWriter, r *http.Request, id, pe
 		b.WriteString("PersistentKeepalive = " + strconv.Itoa(peer.PersistentKeepalive) + "\n")
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+iface.Ifname+"-"+peer.ID+`.conf"`)
+	// wg-quick names the client's interface after the file, at most 15 characters.
+	w.Header().Set("Content-Disposition", `attachment; filename="`+iface.Ifname+`.conf"`)
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(b.String()))
@@ -419,4 +410,15 @@ func (a *wireguardAPI) runtime(ctx context.Context) (generation.WireGuardStatus,
 		err = json.Unmarshal(raw, &status)
 	}
 	return status, err
+}
+
+// sweepRealizeOutputs removes the files the engine hands andaru realize to write into, left by an engine killed while
+// one was in use.
+func sweepRealizeOutputs(stateDir string) {
+	for _, pattern := range []string{"wg-status-*.json", "openvpn-status-*.json", "ipsec-status-*.json", "upnp-status-*.json", "addon-catalog-fetch-*.json", "addon-log-*.json"} {
+		matches, _ := filepath.Glob(filepath.Join(stateDir, pattern))
+		for _, m := range matches {
+			_ = os.Remove(m)
+		}
+	}
 }

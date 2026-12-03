@@ -282,21 +282,32 @@ func TestWireGuardReferences(t *testing.T) {
 	if s.Config.Routes[0].Target.ID != id {
 		t.Fatalf("label not resolved: %+v", s.Config.Routes)
 	}
-	for name, batch := range map[string]string{
-		"zone":      `{"operations":[{"op":"delete","collection":"zones","id":"` + lanZone + `","expectedVersion":"7"}]}`,
-		"segment":   `{"operations":[{"op":"delete","collection":"segments","id":"` + wanSeg + `","expectedVersion":"7"}]}`,
-		"interface": `{"operations":[{"op":"delete","collection":"vpn.wireguard","id":"` + id + `","expectedVersion":"` + string(s.Version) + `"}]}`,
+	// names says the fault names the object that still holds the reference.
+	names := func(t *testing.T, e error, holder string) {
+		t.Helper()
+		f := requireFault(t, e, "VALIDATION_FAILED")
+		for _, d := range f.Details {
+			if d.Key == "config.changes.objectStillReferenced" && d.Params["id"] == holder {
+				return
+			}
+		}
+		t.Fatalf("no detail names %s: %+v", holder, f.Details)
+	}
+	for name, c := range map[string]struct{ batch, holder string }{
+		"zone":      {`{"operations":[{"op":"delete","collection":"zones","id":"` + lanZone + `","expectedVersion":"7"}]}`, id},
+		"segment":   {`{"operations":[{"op":"delete","collection":"segments","id":"` + wanSeg + `","expectedVersion":"7"}]}`, id},
+		"interface": {`{"operations":[{"op":"delete","collection":"vpn.wireguard","id":"` + id + `","expectedVersion":"` + string(s.Version) + `"}]}`, s.Config.Routes[0].ID},
 	} {
 		t.Run(name, func(t *testing.T) {
-			c := s
-			_, e := run(t, &c, batch)
-			requireFault(t, e, "VALIDATION_FAILED")
+			cs := s
+			_, e := run(t, &cs, c.batch)
+			names(t, e, c.holder)
 		})
 	}
 	// Disabled, it is still referenced.
 	mustRun(t, &s, wgReplace(s, id, `{"name":"road","ifname":"wg0","enabled":false,"zone":"`+lanZone+`","listenPort":51820}`))
 	_, e := run(t, &s, `{"operations":[{"op":"delete","collection":"zones","id":"`+lanZone+`","expectedVersion":"7"}]}`)
-	requireFault(t, e, "VALIDATION_FAILED")
+	names(t, e, id)
 }
 
 func TestWireGuardUnresolvedApply(t *testing.T) {
@@ -325,10 +336,16 @@ func TestWireGuardUnresolvedApply(t *testing.T) {
 			t.Errorf("%s: blocked at %q", c.name, got)
 		}
 	}
+	secrets := secretDocument{Scopes: map[string]map[string]secretEntry{"core": {"K": {Value: "k"}, "P": {Value: "p"}}}}
 	into := map[string]string{}
-	realizedWireGuardSecrets(d(true, false, false, false), secretDocument{Scopes: map[string]map[string]secretEntry{"core": {"K": {Value: "k"}, "P": {Value: "p"}}}}, into)
+	realizedWireGuardSecrets(d(true, false, false, false), secrets, into)
 	if len(into) != 1 || into["K"] != "k" {
 		t.Fatalf("a disabled peer's key is realized: %v", into)
+	}
+	into = map[string]string{}
+	realizedWireGuardSecrets(d(true, true, false, false), secrets, into)
+	if len(into) != 2 || into["K"] != "k" || into["P"] != "p" {
+		t.Fatalf("an enabled peer's key is not realized: %v", into)
 	}
 }
 
@@ -420,9 +437,26 @@ func TestWireGuardReviewRegressions(t *testing.T) {
 		"[::ffff:192.0.2.1]:51820",
 		"bad#host:51820",
 		"bad/path:51820",
+		"0.0.0.0:51820",
+		"224.0.0.1:51820",
+		"255.255.255.255:1",
+		"[::]:1",
+		"[ff02::1]:1",
+		"999.1.1.1:51820",
+		"peer.123:51820",
+		"0xe0.0.0.0x1:1",
+		"0xffffffff:1",
+		"1.2.3.0x4:1",
+		"127.0.0.1:51820",
 	} {
 		if validEndpoint(bad) {
 			t.Errorf("validEndpoint accepted %q", bad)
+		}
+	}
+
+	for _, good := range []string{"192.0.2.1:51820", "[2001:db8::1]:51820", "peer.example.com:51820", "1peer.example:1"} {
+		if !validEndpoint(good) {
+			t.Errorf("validEndpoint refused %q", good)
 		}
 	}
 
@@ -524,5 +558,14 @@ func TestWireGuardSecretRoles(t *testing.T) {
 	// A restore checks roles as a save does.
 	if errs := checkAllWireGuardKeys(&d, secretDocument{}); !slices.ContainsFunc(errs, func(e FieldError) bool { return e.Key == string(wireguardSecretRoleShared) }) {
 		t.Fatalf("restore: %+v", errs)
+	}
+}
+
+// Only a restore leaves an interface's key unresolved; a client that writes one is refused with WireGuard's message.
+func TestWireGuardKeyCannotBeWrittenUnresolved(t *testing.T) {
+	s := seededState(t)
+	_, e := run(t, &s, `{"operations":[{"op":"create","collection":"vpn.wireguard","value":{"name":"x","ifname":"wg1","enabled":false,"listenPort":1,"privateKeyRef":{"secret":"NOPE","unresolved":true}}}]}`)
+	if f := requireFault(t, e, "VALIDATION_FAILED"); len(f.Details) != 1 || f.Details[0].Key != "config.changes.wireGuardKeyUnresolved" || f.Details[0].Path != "/operations/0/value/privateKeyRef" {
+		t.Fatalf("an unresolved WireGuard key: %+v", f.Details)
 	}
 }

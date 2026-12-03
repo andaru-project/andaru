@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"syscall"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/generation"
@@ -47,8 +48,9 @@ func writeWireGuardStatus(ctx context.Context, stateDir, outPath string, run fun
 	return writeStatusFile(stateDir, outPath, wgStatusFilename, func() (any, error) { return generation.ReadWireGuardStatus(ctx, run, now) })
 }
 
-// writeStatusFile replaces outPath, a file named as pattern says directly inside stateDir, with what read returns as
-// JSON. The engine created the file; realize never follows a link there or writes outside stateDir.
+// writeStatusFile writes what read returns, as JSON, into outPath: a file named as pattern says, directly inside
+// stateDir, that the engine created. realize opens it before reading and never creates it, so a file the engine
+// removed after giving up stays removed; it never follows a link there or writes outside stateDir.
 func writeStatusFile(stateDir, outPath string, pattern *regexp.Regexp, read func() (any, error)) error {
 	if !filepath.IsAbs(outPath) || filepath.Clean(outPath) != outPath || filepath.Dir(outPath) != stateDir {
 		return errors.New("status output path must be directly inside state-dir")
@@ -56,15 +58,20 @@ func writeStatusFile(stateDir, outPath string, pattern *regexp.Regexp, read func
 	if !pattern.MatchString(filepath.Base(outPath)) {
 		return errors.New("status output filename must match " + pattern.String())
 	}
-	if info, err := os.Lstat(outPath); err == nil && !info.Mode().IsRegular() {
-		return errors.New("status output path must be a regular file")
-	} else if err != nil && !os.IsNotExist(err) {
-		return err
-	}
 	if os.Geteuid() == 0 {
 		if err := securefs.CheckAncestors(stateDir); err != nil {
 			return err
 		}
+	}
+	out, err := os.OpenFile(outPath, os.O_WRONLY|os.O_TRUNC|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	if info, err := out.Stat(); err != nil {
+		return err
+	} else if !info.Mode().IsRegular() {
+		return errors.New("status output path must be a regular file")
 	}
 	status, err := read()
 	if err != nil {
@@ -74,14 +81,8 @@ func writeStatusFile(stateDir, outPath string, pattern *regexp.Regexp, read func
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(stateDir, ".status-*")
-	if err != nil {
+	if _, err = out.Write(payload); err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(payload)
-	if err = errors.Join(err, tmp.Close()); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), outPath)
+	return out.Close()
 }

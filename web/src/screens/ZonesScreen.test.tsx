@@ -40,6 +40,11 @@ const sampleSnapshot: Snapshot = {
         { id: 'o2o_1', name: 'Mail host', enabled: true, zone: 'zon_dmz', external: '203.0.113.10', internal: '10.0.2.10', destination: [] },
       ],
     },
+    vpn: {
+      wireguard: [{ id: 'wg_1', name: 'Road', ifname: 'wg0', enabled: true, zone: 'zon_dmz', listenPort: 51820, privateKeyRef: { secret: 'K', isSet: true, version: '1' } }],
+      ipsec: [{ id: 'ips_1', name: 'Branch', zone: 'zon_dmz' } as never],
+      openvpn: [{ id: 'ovpn_1', name: 'Staff', zone: 'zon_dmz' } as never],
+    },
   },
 };
 
@@ -70,6 +75,9 @@ describe('ZonesScreen', () => {
     expect(screen.getAllByText('Rule 1 (Allow web)').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Port forward 1 (HTTPS)')).toBeInTheDocument();
     expect(screen.getByText('1:1 NAT 1 (Mail host)')).toBeInTheDocument();
+    expect(screen.getByText('WireGuard Road')).toBeInTheDocument();
+    expect(screen.getByText('IPsec Branch')).toBeInTheDocument();
+    expect(screen.getByText('OpenVPN Staff')).toBeInTheDocument();
     expect(screen.getByText('Not used')).toBeInTheDocument();
 
     await user.type(screen.getByLabelText('Filter zones'), 'violet');

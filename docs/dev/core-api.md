@@ -497,7 +497,7 @@ Boot needs `andaru-network-boot.service` ([unit](../../packaging/systemd/andaru-
 | `DHCP_WITHOUT_DNS` | (warning) A DHCP server hands out no DNS server: the DNS service does not serve its segment and `dnsServers` is empty. |
 | `FOREIGN_FILTER` | `nftables.service`, `firewalld` or `ufw` is enabled and would replace or override Andaru's filter. |
 | `APPLY_UNSUPPORTED` | Router advertisement modes `managed`, `assisted` and `stateless` need a `dhcp6` entry for the segment; advertisements, delegated prefixes and proxy ARP entries need the packet filter, so a management segment, since forwarding stays off without it. |
-| `NETDEV_CHANGE_UNSUPPORTED` | An existing VLAN, bridge or bond would change. Remove it in one apply and add it again in the next. |
+| `NETDEV_CHANGE_UNSUPPORTED` | An existing VLAN, bridge or bond would change (a WireGuard or IPsec device is recreated instead). Remove it in one apply and add it again in the next. |
 | `BOOT_UNIT_DISABLED` | `andaru-network-boot.service` is not enabled, so a confirmed configuration would not return after a reboot. |
 
 ### Packet filter

@@ -170,7 +170,7 @@ describe('WireGuardScreen', () => {
           status: 200,
           headers: {
             'Content-Type': 'text/plain; charset=utf-8',
-            'Content-Disposition': 'attachment; filename="wg0-phone.conf"',
+            'Content-Disposition': 'attachment; filename="wg0.conf"',
           },
         });
       },
@@ -248,6 +248,105 @@ describe('WireGuardScreen', () => {
     await user.click(within(deleteDialog).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(deletedIfMatch).toBe(`"${sampleIface.id}.7"`));
     expect(onSaved).toHaveBeenCalled();
+  });
+
+  it('keeps the listen segments when the listen port is turned off', async () => {
+    const user = userEvent.setup();
+    let body: Partial<WireGuardInterface> | undefined;
+    fetchRoutes({
+      '/api/v1/config/vpn/wireguard': { state: 'saved', savedVersion: '5', items: [{ version: '2', value: { ...sampleIface, allowListenSegments: ['seg_wan'] } }] },
+      '/api/v1/config/zones': { state: 'saved', savedVersion: '5', items: [sampleZone] },
+      '/api/v1/config/segments': { state: 'saved', savedVersion: '5', items: [sampleSegment] },
+      '/api/v1/status/vpn/wireguard': { items: [] },
+      [`PUT /api/v1/config/vpn/wireguard/${sampleIface.id}`]: (init) => {
+        body = JSON.parse(String(init?.body ?? '{}')) as Partial<WireGuardInterface>;
+        return jsonResponse(200, { state: 'saved', savedVersion: '6', version: '3', value: sampleIface });
+      },
+    });
+    render(<WireGuardScreen api={new ApiClient('csrf')} session={adminSession} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'Edit interface Remote Access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit WireGuard interface (wg0)' });
+    await user.click(within(dialog).getByLabelText('Allow listen port in firewall input chain'));
+    await user.click(within(dialog).getByRole('button', { name: 'Save interface' }));
+    await waitFor(() => expect(body).toMatchObject({ allowListenPort: false, allowListenSegments: ['seg_wan'] }));
+  });
+
+  it('keeps the pre-shared key of a peer it does not edit', async () => {
+    const user = userEvent.setup();
+    const other = { ...samplePeer, id: 'wgp_00000000-0000-4000-8000-000000000011', name: 'Tablet', publicKey: 'OTHER_PUB_KEY_1234567890123456789012345678=',
+      presharedKeyRef: { secret: 'wg_psk_02', isSet: true, version: '1' } };
+    let body: { peers?: Record<string, unknown>[] } | undefined;
+    fetchRoutes({
+      '/api/v1/config/vpn/wireguard': { state: 'saved', savedVersion: '5', items: [{ version: '2', value: { ...sampleIface, peers: [samplePeer, other] } }] },
+      '/api/v1/config/zones': { state: 'saved', savedVersion: '5', items: [sampleZone] },
+      '/api/v1/config/segments': { state: 'saved', savedVersion: '5', items: [sampleSegment] },
+      '/api/v1/status/vpn/wireguard': { items: [] },
+      [`PUT /api/v1/config/vpn/wireguard/${sampleIface.id}`]: (init) => {
+        body = JSON.parse(String(init?.body ?? '{}')) as typeof body;
+        return jsonResponse(200, { state: 'saved', savedVersion: '6', version: '3', value: sampleIface });
+      },
+    });
+    render(<WireGuardScreen api={new ApiClient('csrf')} session={adminSession} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'Edit peer Workstation' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit peer on wg0' });
+    await user.click(within(dialog).getByRole('button', { name: 'Save peer' }));
+    await waitFor(() => expect(body?.peers?.find((p) => p.id === other.id)).toMatchObject({ presharedKeyRef: {} }));
+  });
+
+  it('shows a peer disabled in the saved settings as live while the kernel still runs it', async () => {
+    fetchRoutes({
+      '/api/v1/config/vpn/wireguard': { state: 'saved', savedVersion: '5', items: [{ version: '2', value: { ...sampleIface, peers: [{ ...samplePeer, enabled: false }] } }] },
+      '/api/v1/config/zones': { state: 'saved', savedVersion: '5', items: [sampleZone] },
+      '/api/v1/config/segments': { state: 'saved', savedVersion: '5', items: [sampleSegment] },
+      '/api/v1/status/vpn/wireguard': { items: [{ id: sampleIface.id, ifname: 'wg0', publicKey: sampleIface.publicKey, listenPort: 51820, active: true,
+        peers: [{ id: samplePeer.id, name: 'Workstation', publicKey: samplePeer.publicKey, rxBytes: 1, txBytes: 1, online: true, applied: true }] }] },
+    });
+    render(<WireGuardScreen api={new ApiClient('csrf')} session={adminSession} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    expect(await screen.findByText('Online')).toBeInTheDocument();
+  });
+
+  it('shows a peer only its own refusals, and an unresolved key as unresolved', async () => {
+    const user = userEvent.setup();
+    const other = { ...samplePeer, id: 'wgp_00000000-0000-4000-8000-000000000011', name: 'Tablet', publicKey: 'OTHER_PUB_KEY_1234567890123456789012345678=' };
+    fetchRoutes({
+      '/api/v1/config/vpn/wireguard': { state: 'saved', savedVersion: '5', items: [{ version: '2', value: { ...sampleIface, privateKeyRef: { ...sampleIface.privateKeyRef, unresolved: true }, peers: [samplePeer, other] } }] },
+      '/api/v1/config/zones': { state: 'saved', savedVersion: '5', items: [sampleZone] },
+      '/api/v1/config/segments': { state: 'saved', savedVersion: '5', items: [sampleSegment] },
+      '/api/v1/status/vpn/wireguard': { items: [] },
+      [`PUT /api/v1/config/vpn/wireguard/${sampleIface.id}`]: () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Invalid.',
+        details: [{ path: '/peers/1/endpoint', message: 'Enter a host and port.' }] } }),
+    });
+    render(<WireGuardScreen api={new ApiClient('csrf')} session={adminSession} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'Edit peer Workstation' }));
+    const peerDialog = await screen.findByRole('dialog', { name: 'Edit peer on wg0' });
+    await user.click(within(peerDialog).getByRole('button', { name: 'Save peer' }));
+    expect(await within(peerDialog).findByText('Enter a host and port.')).toBeInTheDocument();
+    expect(within(peerDialog).getByLabelText(/^Endpoint/)).not.toHaveAttribute('aria-invalid', 'true');
+    await user.click(within(peerDialog).getByRole('button', { name: /Cancel/ }));
+
+    await user.click(screen.getByRole('button', { name: 'Edit interface Remote Access' }));
+    const ifaceDialog = await screen.findByRole('dialog', { name: 'Edit WireGuard interface (wg0)' });
+    expect(within(ifaceDialog).getByPlaceholderText('Key unresolved')).toBeInTheDocument();
+  });
+
+  it('says a failed copy without calling it a failed generation', async () => {
+    fetchRoutes({
+      '/api/v1/config/vpn/wireguard': { state: 'saved', savedVersion: '5', items: [{ version: '2', value: sampleIface }] },
+      '/api/v1/config/zones': { state: 'saved', savedVersion: '5', items: [sampleZone] },
+      '/api/v1/config/segments': { state: 'saved', savedVersion: '5', items: [sampleSegment] },
+      '/api/v1/status/vpn/wireguard': { items: [] },
+      [`POST /api/v1/vpn/wireguard/${sampleIface.id}/peers/${samplePeer.id}/config`]: () => new Response('[Interface]\nPrivateKey = <PRIVATE_KEY>\n', {
+        status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': 'attachment; filename="wg0.conf"' },
+      }),
+    });
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } });
+    render(<WireGuardScreen api={new ApiClient('csrf')} session={adminSession} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Export config for peer Workstation' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Client configuration — Workstation (wg0)' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Generate config' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: /^Copy/ }));
+    expect(await within(dialog).findByText('Could not copy configuration to clipboard.')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Could not generate client config')).not.toBeInTheDocument();
   });
 
   it('hides write and control actions for read-only users, renders Not applied and omitted peers cleanly, and triggers onSessionLost on 401', async () => {
