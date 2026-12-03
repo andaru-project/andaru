@@ -2,6 +2,7 @@ import { Alert, Anchor, Badge, Button, Group, Modal, Paper, Stack, Table, Text, 
 import { useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, apiErrorMessage, reportError } from '../api';
+import { sourceRepository } from './SignInCard';
 import { bytes, duration, firmwareDate } from '../format';
 import { t } from '../i18n';
 import type { SafeModeReason, SafeModeStatus, SystemInfo, UpdateStatus } from '../types';
@@ -21,14 +22,12 @@ function Facts({ children }: { children: ReactNode }) {
   return <Table className="facts" withRowBorders={false} verticalSpacing={2} horizontalSpacing={0}><Table.Tbody>{children}</Table.Tbody></Table>;
 }
 
-const repository = 'https://github.com/andaru-project/andaru';
-
 // Where the running version's source is, as the AGPL asks: a release's tag, a nightly's commit (v<date>.<N>.<commit>),
 // and the repository for a build that names neither.
 function sourceUrl(version: string): string {
-  if (/^\d+\.\d+\.\d+(-(a|b|rc)\.\d+)?$/.test(version)) return `${repository}/tree/v${version}`;
+  if (/^\d+\.\d+\.\d+(-(a|b|rc)\.\d+)?$/.test(version)) return `${sourceRepository}/tree/v${version}`;
   const nightly = /^v\d{4}-\d{2}-\d{2}\.\d+\.([0-9a-f]{7,40})$/.exec(version);
-  return nightly ? `${repository}/tree/${nightly[1]}` : repository;
+  return nightly ? `${sourceRepository}/tree/${nightly[1]}` : sourceRepository;
 }
 
 function Version({ version }: { version: string }) {
