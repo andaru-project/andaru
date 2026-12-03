@@ -352,13 +352,7 @@ func (h *backupHandler) restore(w http.ResponseWriter, r *http.Request, preview 
 		writeBackupError(w, r, err)
 		return
 	}
-	allConfig := config.RestoreDocuments{Configuration: archive.Documents.Configuration, ConfigurationSecrets: archive.Documents.ConfigurationSecrets}
-	if err = config.ValidateBackupDocuments(allConfig); err != nil {
-		writeConfigurationError(w, r, err)
-		return
-	}
-	if err = identity.ValidateBackupDocuments(identity.RestoreDocuments{Users: archive.Documents.Users, UserCredentials: archive.Documents.UserCredentials}); err != nil {
-		writeIdentityError(w, r, err)
+	if !validRestoreDocuments(w, r, archive.Documents) {
 		return
 	}
 	if len(options.Stores) == 0 {
@@ -370,82 +364,114 @@ func (h *backupHandler) restore(w http.ResponseWriter, r *http.Request, preview 
 		writeMessage(w, r, http.StatusUnprocessableEntity, "UNSUPPORTED_SCOPE", msg.New(backupStoreNotInArchive))
 		return
 	}
-	configInput := config.RestoreDocuments{Configuration: selected.Configuration, ConfigurationSecrets: selected.ConfigurationSecrets}
-	identityInput := identity.RestoreDocuments{Users: selected.Users, UserCredentials: selected.UserCredentials}
 	if preview {
-		response := restorePreviewResponse{State: "restore-preview", Manifest: archive.Manifest, UnresolvedSecrets: []string{}, BlockingSecrets: []string{}, MissingRoleIDs: []string{}, RecoveryAdministrators: []identity.RecoveryAdministrator{}, HardwareFindings: []hardwareFinding{}}
-		if configInput.Configuration != nil || configInput.ConfigurationSecrets != nil {
-			plan, planErr := h.store.PreviewRestore(r.Context(), configInput)
-			if planErr != nil {
-				writeConfigurationError(w, r, planErr)
-				return
-			}
-			response.ExpectedSavedVersion = plan.ExpectedSavedVersion
-			response.ConfigurationChanges, response.SecretChanges = counts(plan.ConfigurationChanges), counts(plan.SecretChanges)
-			response.UnresolvedSecrets, response.BlockingSecrets = nonNil(plan.UnresolvedSecrets), nonNil(plan.BlockingSecrets)
-			response.HardwareFindings, err = h.hardware(r.Context(), plan.Configuration)
-			if err != nil {
-				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(backupInventoryUnavailable))
-				return
-			}
+		if response, ok := h.previewRestore(w, r, selected, archive.Manifest); ok {
+			writeJSON(w, r, http.StatusOK, response)
 		}
-		if identityInput.Users != nil || identityInput.UserCredentials != nil {
-			plan, planErr := h.identities.PreviewRestore(r.Context(), identityInput)
-			if planErr != nil {
-				writeIdentityError(w, r, planErr)
-				return
-			}
-			response.ExpectedIdentityRevision = plan.ExpectedIdentityRevision
-			response.UserChanges, response.CredentialChanges = identityCounts(plan.UserChanges), identityCounts(plan.CredentialChanges)
-			knownRoles, rolesErr := h.restoreRoleIDs(r.Context(), configInput.Configuration)
-			if rolesErr != nil {
-				writeConfigurationError(w, r, rolesErr)
-				return
-			}
-			response.MissingRoleIDs = missingSelectedRoles(plan.MissingRoleIDs, knownRoles)
-			response.RequiresRootAdministrator = plan.RequiresRootAdministrator
-			response.RecoveryAdministrators = plan.RecoveryAdministrators
-		}
-		writeJSON(w, r, http.StatusOK, response)
 		return
-	}
-	if options.OperationID == "" || (configInput.Configuration != nil || configInput.ConfigurationSecrets != nil) && options.ExpectedSavedVersion == "" || (identityInput.Users != nil || identityInput.UserCredentials != nil) && options.ExpectedIdentityRevision == nil {
-		writeMessage(w, r, http.StatusPreconditionRequired, "PRECONDITION_REQUIRED", msg.New(backupRestorePreconditionRequired))
-		return
-	}
-	actor, ok := actorFromRequest(r)
-	if !ok {
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired))
-		return
-	}
-	var rootAdministrator *identity.RootAdministrator
-	if options.RootAdministrator != nil {
-		if !actor.Root {
-			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupRecoveryAdminRootOnly))
-			return
-		}
-		password := []byte(options.RootAdministrator.Password)
-		defer clear(password)
-		rootAdministrator = &identity.RootAdministrator{AccountID: options.RootAdministrator.AccountID, Login: options.RootAdministrator.Login, DisplayName: options.RootAdministrator.DisplayName, Password: password}
 	}
 	fingerprint := sha256.New()
 	_, _ = fingerprint.Write(archiveBytes)
 	_, _ = fingerprint.Write([]byte{0})
 	_, _ = fingerprint.Write(optionsBytes)
+	if result, ok := h.executeRestore(w, r, selected, options, fingerprint.Sum(nil), archive.Manifest.BackupID); ok {
+		writeJSON(w, r, http.StatusOK, restoreSavedResponse{State: "saved", SavedVersion: result.SavedVersion, IdentityRevision: result.IdentityRevision, UnresolvedSecrets: nonNil(result.UnresolvedSecrets), Replayed: result.Replayed})
+	}
+}
+
+// validRestoreDocuments checks a restore's documents, whatever they came from; false when it answered.
+func validRestoreDocuments(w http.ResponseWriter, r *http.Request, docs backup.Documents) bool {
+	if err := config.ValidateBackupDocuments(config.RestoreDocuments{Configuration: docs.Configuration, ConfigurationSecrets: docs.ConfigurationSecrets}); err != nil {
+		writeConfigurationError(w, r, err)
+		return false
+	}
+	if err := identity.ValidateBackupDocuments(identity.RestoreDocuments{Users: docs.Users, UserCredentials: docs.UserCredentials}); err != nil {
+		writeIdentityError(w, r, err)
+		return false
+	}
+	return true
+}
+
+// previewRestore is what restoring selected, the documents of the stores chosen, would change; false when it
+// answered with an error.
+func (h *backupHandler) previewRestore(w http.ResponseWriter, r *http.Request, selected backup.Documents, manifest backup.Manifest) (restorePreviewResponse, bool) {
+	configInput := config.RestoreDocuments{Configuration: selected.Configuration, ConfigurationSecrets: selected.ConfigurationSecrets}
+	identityInput := identity.RestoreDocuments{Users: selected.Users, UserCredentials: selected.UserCredentials}
+	response := restorePreviewResponse{State: "restore-preview", Manifest: manifest, UnresolvedSecrets: []string{}, BlockingSecrets: []string{}, MissingRoleIDs: []string{}, RecoveryAdministrators: []identity.RecoveryAdministrator{}, HardwareFindings: []hardwareFinding{}}
+	if configInput.Configuration != nil || configInput.ConfigurationSecrets != nil {
+		plan, planErr := h.store.PreviewRestore(r.Context(), configInput)
+		if planErr != nil {
+			writeConfigurationError(w, r, planErr)
+			return response, false
+		}
+		response.ExpectedSavedVersion = plan.ExpectedSavedVersion
+		response.ConfigurationChanges, response.SecretChanges = counts(plan.ConfigurationChanges), counts(plan.SecretChanges)
+		response.UnresolvedSecrets, response.BlockingSecrets = nonNil(plan.UnresolvedSecrets), nonNil(plan.BlockingSecrets)
+		var err error
+		response.HardwareFindings, err = h.hardware(r.Context(), plan.Configuration)
+		if err != nil {
+			writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(backupInventoryUnavailable))
+			return response, false
+		}
+	}
+	if identityInput.Users != nil || identityInput.UserCredentials != nil {
+		plan, planErr := h.identities.PreviewRestore(r.Context(), identityInput)
+		if planErr != nil {
+			writeIdentityError(w, r, planErr)
+			return response, false
+		}
+		response.ExpectedIdentityRevision = plan.ExpectedIdentityRevision
+		response.UserChanges, response.CredentialChanges = identityCounts(plan.UserChanges), identityCounts(plan.CredentialChanges)
+		knownRoles, rolesErr := h.restoreRoleIDs(r.Context(), configInput.Configuration)
+		if rolesErr != nil {
+			writeConfigurationError(w, r, rolesErr)
+			return response, false
+		}
+		response.MissingRoleIDs = missingSelectedRoles(plan.MissingRoleIDs, knownRoles)
+		response.RequiresRootAdministrator = plan.RequiresRootAdministrator
+		response.RecoveryAdministrators = plan.RecoveryAdministrators
+	}
+	return response, true
+}
+
+// executeRestore restores selected, the documents of the stores chosen, through the restore coordinator, audited
+// against target; false when it answered with an error. fingerprint identifies the request, for its replay.
+func (h *backupHandler) executeRestore(w http.ResponseWriter, r *http.Request, selected backup.Documents, options restoreOptions, fingerprint []byte, target string) (coordinatedRestoreResult, bool) {
+	configInput := config.RestoreDocuments{Configuration: selected.Configuration, ConfigurationSecrets: selected.ConfigurationSecrets}
+	identityInput := identity.RestoreDocuments{Users: selected.Users, UserCredentials: selected.UserCredentials}
+	if options.OperationID == "" || (configInput.Configuration != nil || configInput.ConfigurationSecrets != nil) && options.ExpectedSavedVersion == "" || (identityInput.Users != nil || identityInput.UserCredentials != nil) && options.ExpectedIdentityRevision == nil {
+		writeMessage(w, r, http.StatusPreconditionRequired, "PRECONDITION_REQUIRED", msg.New(backupRestorePreconditionRequired))
+		return coordinatedRestoreResult{}, false
+	}
+	actor, ok := actorFromRequest(r)
+	if !ok {
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired))
+		return coordinatedRestoreResult{}, false
+	}
+	var rootAdministrator *identity.RootAdministrator
+	if options.RootAdministrator != nil {
+		if !actor.Root {
+			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupRecoveryAdminRootOnly))
+			return coordinatedRestoreResult{}, false
+		}
+		password := []byte(options.RootAdministrator.Password)
+		defer clear(password)
+		rootAdministrator = &identity.RootAdministrator{AccountID: options.RootAdministrator.AccountID, Login: options.RootAdministrator.Login, DisplayName: options.RootAdministrator.DisplayName, Password: password}
+	}
 	expectedIdentityRevision := int64(0)
 	if options.ExpectedIdentityRevision != nil {
 		expectedIdentityRevision = *options.ExpectedIdentityRevision
 	}
 	result, err := h.restores.Execute(r.Context(), coordinatedRestoreRequest{
-		OperationID: options.OperationID, Fingerprint: fingerprint.Sum(nil), Actor: actor.Actor, Source: actor.Source, Target: archive.Manifest.BackupID,
+		OperationID: options.OperationID, Fingerprint: fingerprint, Actor: actor.Actor, Source: actor.Source, Target: target,
 		ExpectedSavedVersion: config.Version(options.ExpectedSavedVersion), ExpectedIdentityRevision: expectedIdentityRevision,
 		Configuration: configInput, Identity: identityInput, RootAdministrator: rootAdministrator,
 	})
 	if err != nil {
 		writeRestoreError(w, r, err)
-		return
+		return result, false
 	}
-	writeJSON(w, r, http.StatusOK, restoreSavedResponse{State: "saved", SavedVersion: result.SavedVersion, IdentityRevision: result.IdentityRevision, UnresolvedSecrets: nonNil(result.UnresolvedSecrets), Replayed: result.Replayed})
+	return result, true
 }
 
 var errArchiveLimit = errors.New("archive part exceeds limit")
