@@ -8791,7 +8791,7 @@
         "operationId": "getSetupCode",
         "summary": "Read the active one-time console setup code (root local socket only)",
         "responses": {
-          "200": { "description": "Current setup code status" },
+          "200": { "description": "Current setup code status and the SHA-256 fingerprint of the certificate the web interface serves" },
           "403": { "$ref": "#/components/responses/Forbidden" }
         }
       },
@@ -8799,7 +8799,7 @@
         "operationId": "headSetupCode",
         "summary": "Check the active one-time console setup code (root local socket only)",
         "responses": {
-          "200": { "description": "Current setup code status" },
+          "200": { "description": "Current setup code status and the SHA-256 fingerprint of the certificate the web interface serves" },
           "403": { "$ref": "#/components/responses/Forbidden" }
         }
       },
@@ -8807,7 +8807,7 @@
         "operationId": "rotateSetupCode",
         "summary": "Rotate the active one-time console setup code (root local socket only)",
         "responses": {
-          "200": { "description": "New setup code" },
+          "200": { "description": "New setup code and the SHA-256 fingerprint of the certificate the web interface serves" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "409": { "description": "Administrator already exists" }
         }
@@ -9273,6 +9273,11 @@
           "version": {
             "type": "string",
             "description": "The Andaru version that serves this"
+          },
+          "webCertificateSha256": {
+            "type": "string",
+            "pattern": "^[0-9A-F]{2}(:[0-9A-F]{2}){31}$",
+            "description": "The SHA-256 fingerprint of the certificate the web interface serves, as upper-case hex pairs joined by colons; absent when it serves none"
           },
           "safeMode": {
             "type": "object",

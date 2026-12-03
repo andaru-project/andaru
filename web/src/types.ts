@@ -206,6 +206,8 @@ export interface SafeModeStatus {
 export interface SystemInfo {
   version: string;
   safeMode?: SafeModeStatus;
+  // The SHA-256 fingerprint of the certificate the web UI serves, as colon-joined hex pairs.
+  webCertificateSha256?: string;
   hostname: string;
   kernel: string;
   architecture: string;

@@ -92,13 +92,15 @@ var readOffloads = host.ReadOffloads
 // offloadsRoot is where the offload view reads recorded defaults and .link files; tests point it elsewhere.
 var offloadsRoot = ""
 
-// systemRoot is where the system description reads the kernel's files; tests point it elsewhere.
+// systemRoot is where the system description reads the kernel's files and the web certificate; tests point it elsewhere.
 var systemRoot = ""
 
 // systemResponse is the box's description beside the Andaru version that serves it.
 type systemResponse struct {
 	Version  string                    `json:"version"`
 	SafeMode generation.SafeModeStatus `json:"safeMode"`
+	// WebCertificateSHA256 is the fingerprint of the certificate the web interface serves, when it has one.
+	WebCertificateSHA256 string `json:"webCertificateSha256,omitempty"`
 	host.SystemInfo
 }
 
@@ -352,7 +354,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventorySystemUnavailable))
 				return
 			}
-			writeJSON(w, r, http.StatusOK, systemResponse{Version: buildVersion, SafeMode: generation.ReadSafeMode(systemRoot, stateDir), SystemInfo: info})
+			writeJSON(w, r, http.StatusOK, systemResponse{Version: buildVersion, SafeMode: generation.ReadSafeMode(systemRoot, stateDir), WebCertificateSHA256: generation.WebCertificateSHA256(systemRoot), SystemInfo: info})
 			return
 		}
 		links, err := readLinks(r.Context())

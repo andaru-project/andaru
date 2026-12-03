@@ -228,7 +228,7 @@ Commands:
 		"usage: andaru ctl openapi\n", ""},
 	{"setup-code", "Show or rotate the one-time WebUI first-boot setup code",
 		"usage: andaru ctl setup-code [--rotate]\n",
-		"\nPrints the one-time setup code while no administrator account exists.\n"},
+		"\nPrints the one-time setup code while no administrator account exists, and the\nSHA-256 fingerprint of the certificate the web interface serves, to check the one\na browser shows on first connection.\n"},
 	{"config", "Read and change the saved configuration",
 		`usage: andaru ctl config show
        andaru ctl config list|create COLLECTION
