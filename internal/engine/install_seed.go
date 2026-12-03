@@ -74,22 +74,25 @@ func (s *installSeed) first() (*generation.Generation, error) {
 	return &all[len(all)-1], nil
 }
 
-// finish deletes the seed's record once its generation is confirmed, and records the setup as complete. It runs at
-// start and after each change to an apply.
+// finish deletes the seed's record once its generation is confirmed, and records the setup as complete. A seed that
+// rolled back goes too once a later configuration is confirmed: the box no longer needs it. It runs at start and
+// after each change to an apply.
 func (s *installSeed) finish(ctx context.Context) {
 	if _, err := os.Lstat(s.record()); err != nil {
 		return
 	}
-	g, err := s.first()
-	if err != nil || g == nil || g.State.State != generation.Confirmed {
+	pointers, all, err := generation.List(generation.Dir(s.stateDir))
+	if err != nil || len(all) == 0 || pointers.Confirmed == nil {
 		return
 	}
-	if _, err = s.audits.Append(ctx, audit.Event{
-		Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "local", Action: audit.ActionSetupCompleted,
-		Result: audit.ResultSuccess, Category: audit.CategoryProtected,
-	}); err != nil {
-		slog.ErrorContext(ctx, "audit the install settings' confirmation", "error", err)
-		return
+	if all[len(all)-1].State.State == generation.Confirmed {
+		if _, err = s.audits.Append(ctx, audit.Event{
+			Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "local", Action: audit.ActionSetupCompleted,
+			Result: audit.ResultSuccess, Category: audit.CategoryProtected,
+		}); err != nil {
+			slog.ErrorContext(ctx, "audit the install settings' confirmation", "error", err)
+			return
+		}
 	}
 	if err = errors.Join(os.Remove(s.record()), syncStateDir(s.stateDir)); err != nil {
 		slog.ErrorContext(ctx, "delete the install settings", "error", err)
@@ -129,6 +132,9 @@ func (s *installSeed) apply(ctx context.Context) {
 	if refused == nil {
 		if body, err = seed.Batch(); err != nil {
 			refused = msg.Wrap(installSeedNotSaved, err)
+		}
+		if seed.WAN != nil && seed.WAN.PPPoE != nil {
+			clear(seed.WAN.PPPoE.Password)
 		}
 	}
 	if refused != nil {
@@ -250,7 +256,8 @@ func writeConsole(text string) error {
 		}
 		return nil
 	}
-	return writeFileAtomic(consoleIssue, []byte(text), 0o644)
+	// 0600: it holds the setup code, which only root may read; agetty reads it as root.
+	return writeFileAtomic(consoleIssue, []byte(text), 0o600)
 }
 
 func syncStateDir(dir string) error {

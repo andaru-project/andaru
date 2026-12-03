@@ -160,3 +160,20 @@ it('marks the connection lost when a request gets no response', async () => {
   await userEvent.click(more);
   expect(await screen.findByText('Connection lost', { selector: '.mantine-Badge-label' })).toBeInTheDocument();
 });
+
+it.each([['0', '/setup'], ['1', '/']])('opens the setup assistant after the first administrator only when head is %s', async (head, path) => {
+  fetchRoutes({
+    '/api/v1/session': jsonResponse(401, { error: { code: 'UNAUTHENTICATED', message: 'Sign in.', details: [] } }),
+    '/api/v1/startup-status': { setupRequired: true },
+    'POST /api/v1/setup/bootstrap': session(['configuration.apply']),
+    '/api/v1/versions': { items: [{ id: head }] },
+  });
+  render(<App />);
+
+  await userEvent.type(await screen.findByRole('textbox', { name: /One-time setup code/ }), 'ABCD-EFGH-JKLM-NPQR');
+  await userEvent.type(screen.getByLabelText(/^Password/, { selector: 'input' }), 'a-long-password');
+  await userEvent.type(screen.getByLabelText(/Confirm password/, { selector: 'input' }), 'a-long-password');
+  await userEvent.click(screen.getByRole('button', { name: 'Create administrator and continue' }));
+
+  await vi.waitFor(() => expect(window.location.pathname).toBe(path));
+});

@@ -111,16 +111,26 @@ func TestInstallSeedNotSaved(t *testing.T) {
 
 // A box that ran a configuration before, or keeps a copy of one, never takes the seed.
 func TestInstallSeedOnlyOnAFreshBox(t *testing.T) {
+	for _, kept := range []string{"recovery", "first", "last-lan"} {
+		b := newSeedBench(t, "no-wan.json")
+		if err := os.Mkdir(filepath.Join(b.seed.keptRoot, kept), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if b.seed.apply(t.Context()); len(b.calls) != 0 {
+			t.Fatalf("kept %s: calls %q", kept, b.calls)
+		}
+	}
 	b := newSeedBench(t, "no-wan.json")
-	if err := os.Mkdir(filepath.Join(b.seed.keptRoot, "first"), 0o700); err != nil {
+	seedGeneration(t, b.seed.stateDir, generation.RolledBack)
+	if b.seed.apply(t.Context()); len(b.calls) != 0 {
+		t.Fatalf("generation: calls %q", b.calls)
+	}
+	b = newSeedBench(t, "no-wan.json")
+	if err := os.WriteFile(filepath.Join(b.seed.resetDir, "operation.json"), []byte(`{"phase":"planned"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	b.seed.apply(t.Context())
-	b2 := newSeedBench(t, "no-wan.json")
-	seedGeneration(t, b2.seed.stateDir, generation.RolledBack)
-	b2.seed.apply(t.Context())
-	if len(b.calls)+len(b2.calls) != 0 {
-		t.Fatalf("calls %q %q", b.calls, b2.calls)
+	if b.seed.apply(t.Context()); len(b.calls) != 0 {
+		t.Fatalf("reset: calls %q", b.calls)
 	}
 }
 
@@ -145,6 +155,31 @@ func TestInstallSeedFinish(t *testing.T) {
 	b.seed.finish(t.Context())
 	if _, err := os.Stat(b.seed.record()); !os.IsNotExist(err) || len(b.audits.events) != 1 || b.audits.events[0].Action != audit.ActionSetupCompleted {
 		t.Fatalf("confirmed: %v %v", err, b.audits.events)
+	}
+}
+
+// A seed that rolled back goes once a later configuration is confirmed, with no setup recorded for it.
+func TestInstallSeedFinishAfterRollback(t *testing.T) {
+	b := newSeedBench(t, "no-key.json")
+	b.seed.apply(t.Context())
+	seedGeneration(t, b.seed.stateDir, generation.RolledBack)
+	b.seed.finish(t.Context())
+	if _, err := os.Stat(b.seed.record()); err != nil {
+		t.Fatalf("rolled back: %v", err)
+	}
+	if _, err := generation.Create(generation.Dir(b.seed.stateDir), generation.Manifest{CreatedAt: time.Now().UTC(), ConfirmTimeoutSeconds: 600}, nil); err != nil {
+		t.Fatal(err)
+	}
+	two := 2
+	for name, v := range map[string]any{"pointers.json": generation.Pointers{Confirmed: &two, Live: &two}, "2/state.json": generation.State{State: generation.Confirmed}} {
+		raw, _ := json.Marshal(v)
+		if err := os.WriteFile(filepath.Join(generation.Dir(b.seed.stateDir), name), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.seed.finish(t.Context())
+	if _, err := os.Stat(b.seed.record()); !os.IsNotExist(err) || len(b.audits.events) != 0 {
+		t.Fatalf("later confirmed: %v %v", err, b.audits.events)
 	}
 }
 
