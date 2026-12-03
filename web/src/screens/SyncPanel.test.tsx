@@ -158,7 +158,8 @@ describe('SyncPanel', () => {
       configurationChanges: { created: 4, updated: 1, deleted: 0 }, secretChanges: { created: 2, updated: 0, deleted: 0 },
       userChanges: { created: 1, updated: 0, deleted: 1 }, credentialChanges: { created: 1, updated: 0, deleted: 1 },
       unresolvedSecrets: [], blockingSecrets: [], missingRoleIds: [], requiresRootAdministrator: false, recoveryAdministrators: [], hardwareFindings: [],
-      head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z',
+      // What the engine verified itself, which outbound's claim in status.fetch need not match.
+      head, principal: 'admin:ops', date: '2026-11-30T08:00:00Z',
     };
     fetchRoutes({
       '/api/v1/sync': () => {
@@ -195,6 +196,7 @@ describe('SyncPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Preview restore' }));
     expect(await screen.findByRole('table', { name: 'Restore change summary' })).toHaveTextContent('4');
     expect(calls).toContainEqual(['preview', { identity: 'YWdl/w==', passphrase: 'correct horse' }]);
+    expect(screen.getByText(/The engine verified head fedcba987654: signed by admin:ops on .*2026/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Restore and enable sync' }));
     expect(screen.getByText('Enter your current account password.')).toBeInTheDocument();
@@ -202,7 +204,7 @@ describe('SyncPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Restore and enable sync' }));
     expect(await screen.findByText(/settings sync is enabled/)).toBeInTheDocument();
     const restore = calls.find(([kind]) => kind === 'restore')?.[1] as Record<string, unknown>;
-    expect(restore).toMatchObject({ identity: 'YWdl/w==', passphrase: 'correct horse', password: 'hunter22', expectedSavedVersion: '3', expectedIdentityRevision: 2 });
+    expect(restore).toMatchObject({ identity: 'YWdl/w==', passphrase: 'correct horse', password: 'hunter22', expectedSavedVersion: '3', expectedIdentityRevision: 2, expectedHead: head });
     expect(typeof restore.operationId).toBe('string');
     expect(await screen.findByRole('button', { name: 'Disable settings sync' })).toBeInTheDocument();
   });
