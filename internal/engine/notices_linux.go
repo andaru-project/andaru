@@ -36,6 +36,10 @@ const (
 	upnpKey    = "upnp/listen"
 )
 
+// busPatience is how long an event may wait for a durable consumer before the consumer is raised: one enabled but
+// not running, or failing, for that long is broken.
+const busPatience = time.Hour
+
 // upnpPatience is how long a stopped miniupnpd may wait for its listen addresses before it is raised: an apply that
 // changes one leaves networkd a moment to put it up.
 const upnpPatience = 30 * time.Second
@@ -51,6 +55,7 @@ type notices struct {
 	upgrade  func(context.Context) (bool, error)
 	disk     func() (float64, error)
 	upnpWait func(context.Context) ([]*msg.Error, error)
+	behind   func() ([]string, error)
 	now      func() time.Time
 	// upnpSince is when the runs began to find miniupnpd waiting, zero while it is not.
 	upnpSince time.Time
@@ -81,6 +86,7 @@ func newNotices(events *bus.Bus, stateDir string, upgrade func(context.Context) 
 				return exec.CommandContext(ctx, name, args...).Output()
 			})
 		},
+		behind:  func() ([]string, error) { return events.Behind(busPatience) },
 		now:     time.Now,
 		sent:    map[string]notify.Raise{},
 		failing: map[string]string{},
@@ -183,6 +189,15 @@ func (n *notices) state(ctx context.Context) {
 			}
 		}
 	}
+	if names, err := n.behind(); read("bus consumers", err, func(k string) bool { return strings.HasPrefix(k, "bus/") }) {
+		for _, name := range names {
+			r := busNotice(name)
+			if n.sent[r.Key].Subject == nil {
+				slog.Warn("bus consumer has not read its events for over an hour", "consumer", name)
+			}
+			want[r.Key] = r
+		}
+	}
 	for k, r := range want {
 		if !reflect.DeepEqual(n.sent[k], r) && n.say(r) {
 			n.sent[k] = r
@@ -243,6 +258,21 @@ func (n *notices) applies(want map[string]notify.Raise) ([]string, error) {
 	}
 	n.interrupted = interrupted
 	return ended, nil
+}
+
+// busNotice is the notification of the durable consumer name, behind on its events: an add-on's names the add-on
+// and links to it.
+func busNotice(name string) notify.Raise {
+	reader, link := strings.TrimPrefix(name, "engine/"), ""
+	if client, ok := strings.CutPrefix(name, "client/"); ok {
+		reader, _, _ = strings.Cut(client, "/")
+		if slug, ok := strings.CutPrefix(reader, "addon."); ok {
+			reader, link = slug, "/system/addons/"+slug
+		}
+	}
+	return notify.Raise{Key: "bus/" + name, Severity: notify.Warning,
+		Subject: notify.Clip(msg.New(noticeBusBehindSubject).With(map[string]any{"reader": reader})),
+		Detail:  msg.New(noticeBusBehindDetail), Link: link, Requires: string(authz.ConfigurationRead)}
 }
 
 // diskNotice is the disk notification for used, the share of the file system in use, given the severity it has now.

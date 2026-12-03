@@ -2821,6 +2821,8 @@
   "engine.notify.alias.subject.other": "The alias {name} failed to refresh {count} times in a row",
   "engine.notify.apply.failed": "Apply {id} failed",
   "engine.notify.apply.rolledBack": "Apply {id} was rolled back",
+  "engine.notify.bus.behind.detail": "Its events wait until it reads them. An add-on that is enabled but not running, or a service that keeps failing, falls behind like this.",
+  "engine.notify.bus.behind.subject": "{reader} has not read its events for over an hour",
   "engine.notify.ddns.failing": "The updates keep failing. The last error: {reason}",
   "engine.notify.ddns.held": "The provider refused the update, so it is not tried again until the entry changes. The answer: {reason}",
   "engine.notify.ddns.subject": "Dynamic DNS for {name} is failing",

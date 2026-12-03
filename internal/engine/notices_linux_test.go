@@ -22,6 +22,7 @@ type noticeBench struct {
 	waiting bool
 	used    float64
 	upnp    []*msg.Error
+	behind  []string
 	clock   time.Time
 	fail    error
 	said    []notify.Raise
@@ -33,6 +34,7 @@ func newNoticeBench(t *testing.T) *noticeBench {
 	b.publish = func(r notify.Raise) error { b.said = append(b.said, r); return nil }
 	b.disk = func() (float64, error) { return b.used, b.fail }
 	b.upnpWait = func(context.Context) ([]*msg.Error, error) { return b.upnp, b.fail }
+	b.notices.behind = func() ([]string, error) { return b.behind, b.fail }
 	b.now = func() time.Time { return b.clock }
 	return b
 }
@@ -237,5 +239,27 @@ func TestNoticesUPnPWait(t *testing.T) {
 	b.upnp = []*msg.Error{plainMsg("ens19 has no IPv4 address yet, expected 192.0.2.1/24")}
 	if said := b.run(false); len(said) != 0 {
 		t.Fatalf("raised at once after a clear: %v", said)
+	}
+}
+
+// A durable consumer an hour behind on its events is raised, an add-on's with a link to it, until it catches up.
+func TestNoticesBusBehind(t *testing.T) {
+	b := newNoticeBench(t)
+	b.run(true)
+	b.behind = []string{"client/addon.sample/events", "engine/notify"}
+	said := b.run(false)
+	addon, engine := said["bus/client/addon.sample/events"], said["bus/engine/notify"]
+	if addon.Severity != notify.Warning || addon.Link != "/system/addons/sample" || addon.Subject.In("en") != "sample has not read its events for over an hour" {
+		t.Fatalf("add-on not raised: %+v", addon)
+	}
+	if engine.Severity != notify.Warning || engine.Link != "" || engine.Subject.In("en") != "notify has not read its events for over an hour" {
+		t.Fatalf("engine consumer not raised: %+v", engine)
+	}
+	if said := b.run(false); len(said) != 0 {
+		t.Fatalf("said again: %v", said)
+	}
+	b.behind = b.behind[1:]
+	if said := b.run(false); said["bus/client/addon.sample/events"].Severity != "" || len(said) != 1 {
+		t.Fatalf("not cleared: %v", said)
 	}
 }

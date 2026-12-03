@@ -257,6 +257,20 @@ func (s *addonBusSync) syncTargetLocked(ctx context.Context, target *int, isLive
 			s.events.RemoveClient(user)
 			delete(s.registered, user)
 		}
+
+	}
+
+	// Once live, a disabled or removed add-on's durable consumers go, so the log does not keep its events for it,
+	// though it went while the engine was down; a token rotation or a change of grants keeps them, and so does a
+	// generation still being prepared, which a rollback may undo.
+	if isLive {
+		if err := s.events.ForgetClients(func(user string) bool {
+			slug, isAddon := strings.CutPrefix(user, "addon.")
+			_, live := desired[slug]
+			return !isAddon || live
+		}); err != nil {
+			slog.Warn("addon bus: forget removed add-ons' consumers", "error", err)
+		}
 	}
 
 	// Fast path when no add-on uses the event bus and no stale token files exist on disk.

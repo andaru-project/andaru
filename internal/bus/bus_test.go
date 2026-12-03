@@ -251,19 +251,20 @@ func TestConsume(t *testing.T) {
 	nothing(t, got)
 }
 
-// A consumer behind the log's retention is told of the gap, then reads on from what is kept.
+// A consumer behind what the log's cap keeps is told of the gap, then reads on from what is kept.
 func TestGap(t *testing.T) {
-	h := newHarness(t, Options{Retention: time.Hour})
+	h := newHarness(t, Options{MaxLog: 4})
 	stop, err := h.bus.Consume("notify", "config/#", func(Message) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
 	stop()
 	h.publish("config/head", "10", true)
-	if err = h.bus.prune(time.Now().Add(2 * time.Hour)); err != nil {
+	h.publish("config/head", "11", true)
+	h.publish("config/head", "12", true)
+	if err = h.bus.prune(); err != nil {
 		t.Fatal(err)
 	}
-	h.publish("config/head", "11", true)
 	got := make(chan Message, 4)
 	if _, err = h.bus.Consume("notify", "config/#", func(m Message) error { got <- m; return nil }); err != nil {
 		t.Fatal(err)
@@ -271,15 +272,15 @@ func TestGap(t *testing.T) {
 	if m := receive(t, got); !m.Gap {
 		t.Fatalf("got %+v, want the gap first", m)
 	}
-	if m := receive(t, got); string(m.Payload) != "11" {
+	if m := receive(t, got); string(m.Payload) != "12" {
 		t.Fatalf("got %+v", m)
 	}
 }
 
-// Pruning keeps what a consumer has not read, drops what every consumer is done with, and drops a consumer
-// nobody attached for the retention.
+// Pruning keeps what a consumer has not read, however old and however long the consumer is away, and drops what
+// every consumer is done with.
 func TestPrune(t *testing.T) {
-	h := newHarness(t, Options{Retention: time.Hour})
+	h := newHarness(t, Options{})
 	done := make(chan string, 4)
 	stop, err := h.bus.Consume("fast", "config/#", func(Message) error { done <- "fast"; return nil })
 	if err != nil {
@@ -295,7 +296,10 @@ func TestPrune(t *testing.T) {
 	}
 	h.publish("config/head", "1", true)
 	receive(t, done)
-	if err = h.bus.prune(time.Now()); err != nil {
+	if _, err = h.bus.db.Exec(`UPDATE events SET time = 0; UPDATE consumers SET seen = 0`); err != nil {
+		t.Fatal(err)
+	}
+	if err = h.bus.prune(); err != nil {
 		t.Fatal(err)
 	}
 	if n := rows(t, h, "events"); n != 1 {
@@ -303,14 +307,69 @@ func TestPrune(t *testing.T) {
 	}
 	release()
 	receive(t, done)
-	h.eventually(func() bool { return h.bus.prune(time.Now()) == nil && rows(t, h, "events") == 0 })
+	h.eventually(func() bool { return h.bus.prune() == nil && rows(t, h, "events") == 0 })
 	slow()
 	stop()
-	if err = h.bus.prune(time.Now().Add(2 * time.Hour)); err != nil {
+	if n := rows(t, h, "consumers"); n != 2 {
+		t.Fatalf("%d consumers kept, want both", n)
+	}
+}
+
+// A log past its cap drops its oldest events as a publish outgrows it, down to three quarters of the cap.
+func TestLogCap(t *testing.T) {
+	h := newHarness(t, Options{MaxLog: 40})
+	stop, err := h.bus.Consume("notify", "config/#", func(Message) error { return nil })
+	if err != nil {
 		t.Fatal(err)
 	}
-	if n := rows(t, h, "consumers"); n != 0 {
-		t.Fatalf("%d consumers kept past the retention", n)
+	stop()
+	for i := range 8 {
+		h.publish("config/head", `"`+strconv.Itoa(i)+`.."`, true) // 5 bytes each
+	}
+	if n := rows(t, h, "events"); n != 8 {
+		t.Fatalf("%d events, want all 8 at the cap", n)
+	}
+	h.publish("config/head", `"8.."`, true)
+	h.eventually(func() bool { return rows(t, h, "events") == 6 })
+	if h.bus.logBytes.Load() != 30 {
+		t.Fatalf("log bytes %d, want 30", h.bus.logBytes.Load())
+	}
+}
+
+// ForgetClients deletes the consumers of the clients it is told to, and their events go at the next prune.
+func TestForgetClients(t *testing.T) {
+	h := newHarness(t, Options{})
+	for _, user := range []string{"addon.gone", "addon.kept"} {
+		if err := h.bus.Declare(user, "c", "config/#"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.publish("config/head", "1", true)
+	if err := h.bus.ForgetClients(func(user string) bool { return user != "addon.gone" }); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	r, err := h.bus.db.Query(`SELECT name FROM consumers ORDER BY name`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for r.Next() {
+		var n string
+		_ = r.Scan(&n)
+		names = append(names, n)
+	}
+	r.Close()
+	if !slices.Equal(names, []string{"client/addon.kept/c"}) {
+		t.Fatalf("consumers %v", names)
+	}
+	if err := h.bus.ForgetClients(func(string) bool { return false }); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.bus.prune(); err != nil {
+		t.Fatal(err)
+	}
+	if n := rows(t, h, "events"); n != 0 {
+		t.Fatalf("%d events kept for forgotten consumers", n)
 	}
 }
 
@@ -484,7 +543,7 @@ func TestConsumerTakeover(t *testing.T) {
 // A gap stays pending until the consumer is done with it, across restarts: in the engine, until its handler
 // returns nil; over the socket, until the client acks it.
 func TestGapUntilDone(t *testing.T) {
-	h := newHarness(t, Options{Retention: time.Hour, LostHistory: true})
+	h := newHarness(t, Options{LostHistory: true})
 	got := make(chan Message, 4)
 	stop, err := h.bus.Consume("notify", "config/#", func(m Message) error { got <- m; return errors.New("not yet") })
 	if err != nil {
@@ -534,7 +593,7 @@ func TestGapUntilDone(t *testing.T) {
 
 // Events pruned while a consumer is attached and behind are a gap too.
 func TestPrunedWhileAttached(t *testing.T) {
-	h := newHarness(t, Options{Retention: time.Hour})
+	h := newHarness(t, Options{MaxLog: 1})
 	got := make(chan Message, 4)
 	blocked, unblock := make(chan struct{}, 1), make(chan struct{})
 	var once sync.Once
@@ -553,10 +612,7 @@ func TestPrunedWhileAttached(t *testing.T) {
 	h.publish("config/head", "1", true)
 	receive(t, blocked) // the consumer holds 1; 2 is still only in the log
 	h.publish("config/head", "2", true)
-	if _, err := h.bus.db.Exec(`UPDATE events SET time = time - 7200`); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.bus.prune(time.Now()); err != nil {
+	if err := h.bus.prune(); err != nil {
 		t.Fatal(err)
 	}
 	h.publish("config/head", "3", true)
@@ -639,44 +695,16 @@ func TestUnusableStoreIsErrStore(t *testing.T) {
 	}
 }
 
-// A consumer that is kept but whose events aged out of the log is told of the gap.
-func TestGapByAge(t *testing.T) {
-	h := newHarness(t, Options{Retention: time.Hour})
-	stop, err := h.bus.Consume("notify", "config/#", func(Message) error { return nil })
-	if err != nil {
-		t.Fatal(err)
-	}
-	stop()
-	h.publish("config/head", "1", true)
-	if _, err = h.bus.db.Exec(`UPDATE events SET time = time - 7200`); err != nil {
-		t.Fatal(err)
-	}
-	if err = h.bus.prune(time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	got := make(chan Message, 2)
-	if _, err = h.bus.Consume("notify", "config/#", func(m Message) error { got <- m; return nil }); err != nil {
-		t.Fatal(err)
-	}
-	if m := receive(t, got); !m.Gap {
-		t.Fatalf("got %+v, want the gap", m)
-	}
-	nothing(t, got)
-}
-
 // A client's ack of anything before its gap does not clear the gap.
 func TestStaleAckLeavesTheGap(t *testing.T) {
-	h := newHarness(t, Options{Retention: time.Hour})
+	h := newHarness(t, Options{MaxLog: 1})
 	web := h.dial("web")
 	if err := web.Consume(ctx(t), "ui", "config/#"); err != nil {
 		t.Fatal(err)
 	}
 	web.Close()
-	h.publish("config/head", "1", true)
-	if _, err := h.bus.db.Exec(`UPDATE events SET time = time - 7200`); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.bus.prune(time.Now()); err != nil {
+	h.publish("config/head", "12", true)
+	if err := h.bus.prune(); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
@@ -711,36 +739,6 @@ func TestConsumersAreEachUsersOwn(t *testing.T) {
 			t.Fatalf("got %+v", d)
 		}
 	}
-}
-
-// A consumer attached but idle is not removed for being away; one gone for ten times the retention comes back new.
-func TestConsumerExpiry(t *testing.T) {
-	h := newHarness(t, Options{Retention: time.Hour})
-	stop, err := h.bus.Consume("notify", "config/#", func(Message) error { return nil })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = h.bus.prune(time.Now().Add(2 * time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	if n := rows(t, h, "consumers"); n != 1 {
-		t.Fatal("an attached consumer was removed for being away")
-	}
-	stop()
-	if err = h.bus.prune(time.Now().Add(4 * time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	if err = h.bus.prune(time.Now().Add(15 * time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	if n := rows(t, h, "expired"); n != 0 {
-		t.Fatal("a removed consumer's name was kept past ten times the retention")
-	}
-	got := make(chan Message, 1)
-	if _, err = h.bus.Consume("notify", "config/#", func(m Message) error { got <- m; return nil }); err != nil {
-		t.Fatal(err)
-	}
-	nothing(t, got)
 }
 
 // A consumer whose filter changes is told of a gap: what the old filter skipped is not coming back.
@@ -898,9 +896,9 @@ func TestGrantsAreFilters(t *testing.T) {
 	}
 }
 
-func TestOpenRefusesANegativeRetention(t *testing.T) {
-	if _, err := Open(Options{Path: filepath.Join(t.TempDir(), "bus.db"), Retention: -time.Hour}); err == nil {
-		t.Fatal("a negative retention was accepted")
+func TestOpenRefusesANegativeLogCap(t *testing.T) {
+	if _, err := Open(Options{Path: filepath.Join(t.TempDir(), "bus.db"), MaxLog: -1}); err == nil {
+		t.Fatal("a negative log cap was accepted")
 	}
 }
 
@@ -1122,4 +1120,33 @@ func TestSubscribeAllKeepsOrder(t *testing.T) {
 	if want = slices.DeleteFunc(want, func(t string) bool { return t == "c/1" }); !slices.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
+}
+
+// Behind names the consumers with an event on their filter older than the age that they have not read.
+func TestBehind(t *testing.T) {
+	h := newHarness(t, Options{})
+	for _, c := range []struct{ name, filter string }{{"config", "config/#"}, {"apply", "apply/+"}} {
+		stop, err := h.bus.Consume(c.name, c.filter, func(Message) error { return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		stop()
+	}
+	h.publish("config/head", "1", true)
+	h.publish("apply/1", "1", true)
+	if names, err := h.bus.Behind(time.Hour); err != nil || len(names) != 0 {
+		t.Fatalf("behind %v, %v: nothing is an hour old", names, err)
+	}
+	if _, err := h.bus.db.Exec(`UPDATE events SET time = time - 7200 WHERE topic = 'config/head'`); err != nil {
+		t.Fatal(err)
+	}
+	if names, err := h.bus.Behind(time.Hour); err != nil || !slices.Equal(names, []string{"engine/config"}) {
+		t.Fatalf("behind %v, %v", names, err)
+	}
+	got := make(chan Message, 1)
+	if _, err := h.bus.Consume("config", "config/#", func(m Message) error { got <- m; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	receive(t, got)
+	h.eventually(func() bool { names, err := h.bus.Behind(time.Hour); return err == nil && len(names) == 0 })
 }

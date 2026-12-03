@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -227,6 +228,35 @@ func TestAddonBusSyncLifecycleAndRevocation(t *testing.T) {
 		t.Fatalf("duplicate sync ran: retry=%v calls=%d", retry, realizeCalls)
 	}
 
+	// The add-on's durable consumer, and another client's.
+	for _, user := range []string{"addon.sample", "outbound"} {
+		if err := events.Declare(user, "c", "certificate/renewed"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	consumers := func() []string {
+		t.Helper()
+		db, err := sql.Open("sqlite3", filepath.Join(stateDir, "bus.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		rows, err := db.Query(`SELECT name FROM consumers ORDER BY name`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var names []string
+		for rows.Next() {
+			var n string
+			if err := rows.Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			names = append(names, n)
+		}
+		return names
+	}
+
 	// 3. Generation 2 changes grants, but realize fails transiently: old client MUST ALREADY be disconnected!
 	seedLiveGeneration(t, stateDir, 2, "2", "sample")
 	failRealize = errors.New("reset in progress")
@@ -270,6 +300,9 @@ func TestAddonBusSyncLifecycleAndRevocation(t *testing.T) {
 	if err := c2.Publish(ctx, "notification/addon.sample", []byte(`{}`), false); !errors.As(err, &refused) {
 		t.Fatalf("revoked notification/addon.sample err = %v, want RefusedError", err)
 	}
+	if got := consumers(); !slices.Equal(got, []string{"client/addon.sample/c", "client/outbound/c"}) {
+		t.Fatalf("after a token rotation and a change of grants, consumers %v", got)
+	}
 
 	// 5. Generation 3 disables add-on: c2 disconnected and token file removed.
 	seedLiveGeneration(t, stateDir, 3, "3")
@@ -286,6 +319,9 @@ func TestAddonBusSyncLifecycleAndRevocation(t *testing.T) {
 	}
 	if _, err := os.Stat(root + "/run/andaru-addons/sample/bus/token"); !os.IsNotExist(err) {
 		t.Fatalf("expected token file removed on disable, err=%v", err)
+	}
+	if got := consumers(); !slices.Equal(got, []string{"client/outbound/c"}) {
+		t.Fatalf("after the add-on was disabled, consumers %v", got)
 	}
 }
 
