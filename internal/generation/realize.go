@@ -456,6 +456,8 @@ func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []st
 					continue
 				}
 			}
+			// The devices deleted before it come back from their files; the error fails the activation.
+			_, _ = r.Run(ctx, "/usr/bin/networkctl", "reload")
 			return fmt.Errorf("recreate tunnel device %s: %w", name, err)
 		}
 	}

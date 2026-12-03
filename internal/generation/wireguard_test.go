@@ -273,3 +273,31 @@ func TestWireGuardRecreatedOnAnyFileChange(t *testing.T) {
 		t.Errorf("a .network edit recreates %q", got)
 	}
 }
+
+// A tunnel device that cannot be deleted leaves none of those deleted before it gone: networkd reads the files again.
+func TestTunnelDeleteFailureRecreatesTheOthers(t *testing.T) {
+	b := newBench(t)
+	b.r.networkGID = func() (int, error) { return 998, nil }
+	b.live(one)
+	two := maps.Clone(withWireGuard)
+	two["50-andaru-wg1.netdev"] = "[NetDev]\nName=wg1\nKind=wireguard\n\n[WireGuard]\nListenPort=51821\nPrivateKeyFile=/run/systemd/network/50-andaru-wg1.key\n"
+	two["50-andaru-wg1.key"] = "KEY1\n"
+	id := b.gen(two)
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.r.Confirm(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	changed := maps.Clone(two)
+	changed["50-andaru-wg0.key"] = "ROTATED0\n"
+	changed["50-andaru-wg1.key"] = "ROTATED1\n"
+	b.net.argv = nil
+	b.net.fail = "networkctl delete wg1"
+	if err := b.r.Activate(t.Context(), b.gen(changed)); err == nil {
+		t.Fatal("an activation whose device could not be recreated succeeded")
+	}
+	if del, reload := b.index("networkctl delete wg0"), b.index("networkctl reload"); del < 0 || reload < del {
+		t.Fatalf("wg0 deleted and not read again: %q", b.net.argv)
+	}
+}
