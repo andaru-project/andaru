@@ -3540,6 +3540,7 @@ export interface CatalogArgs {
   "system.safeMode.kernelArg": Record<never, never>;
   "system.safeMode.settingsHold": Record<never, never>;
   "system.serial": Record<never, never>;
+  "system.source": Record<never, never>;
   "system.threads": { count: number };
   "system.update.available": { version: string | number };
   "system.update.availableNav": Record<never, never>;

@@ -5151,6 +5151,7 @@
   "system.safeMode.kernelArg": "kernel argument (andaru.safe=1)",
   "system.safeMode.settingsHold": "pending settings upgrade decisions",
   "system.serial": "Serial",
+  "system.source": "Source code",
   "system.threads.one": "{count} thread",
   "system.threads.other": "{count} threads",
   "system.update.available": "Update available: {version}",

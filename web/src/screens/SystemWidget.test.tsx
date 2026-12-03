@@ -7,7 +7,7 @@ import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { act, render, screen, waitFor } from '../test/render';
 import type { SystemInfo } from '../types';
 import type { Resource } from '../useResource';
-import { SystemDetailsScreen, SystemFacts as Both, SystemWidget } from './SystemWidget';
+import { SystemDetailsScreen, SystemFacts as Both, SystemWidget, sourceUrl } from './SystemWidget';
 
 const hardware: SystemInfo = {
   version: '0.5.0-a.4', hostname: 'edge', kernel: '6.17.8-300.fc43.x86_64', architecture: 'x86_64',
@@ -27,7 +27,8 @@ afterEach(() => vi.useRealTimers());
 it('shows what the box is, a line for each fact it reports', () => {
   render(<Both info={hardware} loadedAt={Date.now()} />);
   expect(value('Hostname')).toBe('edge');
-  expect(value('Version')).toBe('0.5.0-a.4');
+  expect(value('Version')).toBe('0.5.0-a.4Source code');
+  expect(screen.getByRole('link', { name: 'Source code' })).toHaveAttribute('href', 'https://github.com/andaru-project/andaru/tree/v0.5.0-a.4');
   expect(value('Kernel')).toBe('6.17.8-300.fc43.x86_64');
   expect(value('Clock')).toBe('2026-11-21 12:00 UTC');
   expect(value('Uptime')).toBe('3 days 4 hours');
@@ -44,6 +45,15 @@ it('shows what the box is, a line for each fact it reports', () => {
   expect(value('CPU vulnerabilities')).toBe('all mitigated');
   // The board repeats the machine here, so it has no line of its own; hardware is not called a virtual machine.
   expect(screen.queryByRole('rowheader', { name: 'Board' })).not.toBeInTheDocument();
+});
+
+it('links a version to its source: a release to its tag, a nightly to its commit, else the repository', () => {
+  const repository = 'https://github.com/andaru-project/andaru';
+  expect(sourceUrl('1.2.3')).toBe(`${repository}/tree/v1.2.3`);
+  expect(sourceUrl('1.2.3-rc.2')).toBe(`${repository}/tree/v1.2.3-rc.2`);
+  expect(sourceUrl('v2026-12-01.2.0fb6e6d')).toBe(`${repository}/tree/0fb6e6d`);
+  expect(sourceUrl('0.0.0-pr12')).toBe(repository);
+  expect(sourceUrl('development')).toBe(repository);
 });
 
 it('leaves out what a machine does not report, and says a guest is one', () => {
