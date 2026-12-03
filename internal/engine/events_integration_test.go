@@ -191,6 +191,7 @@ func TestEventStreamFollowsTheSession(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	events.Settle() // the stream takes its events in a goroutine of its own: all 20 are offered to it before it unstalls
 	close(stalled.release)
 	select {
 	case <-ended:
