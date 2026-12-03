@@ -89,6 +89,8 @@ func managementLAN(d declaration, secrets map[string]string) ([]byte, error) {
 			bound[l.Password.Secret] = value
 		}
 	}
+	kept := *d.Management
+	kept.RecoverySegments = nil // the closure holds the management segment only
 	return json.Marshal(struct {
 		Kind          string            `json:"kind"`
 		SchemaVersion int               `json:"schemaVersion"`
@@ -98,7 +100,7 @@ func managementLAN(d declaration, secrets map[string]string) ([]byte, error) {
 		Zones         []zone            `json:"zones"`
 		Addresses     []address         `json:"addresses"`
 		Secrets       map[string]string `json:"secrets"`
-	}{"lan-closure", 1, *d.Management, ancestry, []segment{keptSegment(*seg)}, zones, addresses, bound})
+	}{"lan-closure", 1, kept, ancestry, []segment{keptSegment(*seg)}, zones, addresses, bound})
 }
 
 // LANClosure is the management closure for one saved declaration. The engine

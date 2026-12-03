@@ -1,8 +1,9 @@
-import { Alert, Anchor, Badge, Button, Drawer, Fieldset, Group, Paper, Select, Stack, Text, Title } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Drawer, Fieldset, Group, MultiSelect, Paper, Select, Stack, Text, Title } from '@mantine/core';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useInRouterContext } from 'react-router';
 import { isAddressLiteral } from '../aliasLiteral';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
+import { isIpv6Uplink, isUplink } from '../trafficFlow';
 import { t } from '../i18n';
 import { isDynamicAddressAlias, type ManagementConfig, type SavedLink, type SavedObject, type Segment, type Snapshot } from '../types';
 import { AliasMultiSelect } from './AliasPicker';
@@ -19,7 +20,7 @@ interface ManagementPanelProps {
   onSessionLost(): void;
 }
 
-const fieldPattern = /^\/(?:management\/)?(segment|allowedSources|certificate)(?:\/|$)/;
+const fieldPattern = /^\/(?:management\/)?(segment|allowedSources|recoverySegments|certificate)(?:\/|$)/;
 
 function SectionLink({ to, children }: { to: string; children: string }) {
   const inRouter = useInRouterContext();
@@ -60,6 +61,7 @@ interface ManagementEditorProps {
 function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh, onAbandoned, onSessionLost }: ManagementEditorProps) {
   const [segmentId, setSegmentId] = useState(initial?.value.segment ?? '');
   const [allowedSources, setAllowedSources] = useState<string[]>(() => Array.from(new Set(initial?.value.allowedSources ?? [])));
+  const [recoverySegments, setRecoverySegments] = useState<string[]>(() => initial?.value.recoverySegments ?? []);
   const [certificateId, setCertificateId] = useState(initial?.value.certificate ?? '');
   const [checkedAt, setCheckedAt] = useState(() => Date.now());
   const [errors, setErrors] = useState(new Map<string, string>());
@@ -89,6 +91,10 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
   if (segmentId && !segmentOptions.some((o) => o.value === segmentId)) {
     segmentOptions.push({ value: segmentId, label: t('management.missing', { id: segmentId }) });
   }
+  // A recovery segment is a trusted LAN: not the management segment, and not one that reaches out.
+  const recoveryOptions = snapshot.value.segments
+    .filter((seg) => recoverySegments.includes(seg.id) || (seg.id !== segmentId && !isUplink(seg, linksById) && !isIpv6Uplink(seg)))
+    .map((seg) => ({ value: seg.id, label: segmentSummaryLabel(seg, zonesById, linksById) }));
   const addressOptions = (snapshot.value.aliases?.addresses ?? [])
     .filter((a) => !isDynamicAddressAlias(a) || allowedSources.includes(a.id))
     .map((a) => ({ value: a.id, label: a.name }));
@@ -141,6 +147,7 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
     const payload: ManagementConfig = {
       segment: segmentId,
       ...(uniqueSources.length > 0 ? { allowedSources: uniqueSources } : {}),
+      ...(recoverySegments.length > 0 ? { recoverySegments } : {}),
       ...(certificateId ? { certificate: certificateId } : {}),
     };
     try {
@@ -197,7 +204,10 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
                 data={segmentOptions}
                 value={segmentId || null}
                 error={errors.get('segment')}
-                onChange={(value) => setSegmentId(value ?? '')}
+                onChange={(value) => {
+                  setSegmentId(value ?? '');
+                  setRecoverySegments((ids) => ids.filter((id) => id !== value));
+                }}
               />
               {movingSegment && (
                 <Alert color="yellow" role="status" title={t('management.moving.title')}>
@@ -242,6 +252,17 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
                 {t('management.sources.newAlias')}{' '}
                 <Anchor href="/firewall/aliases" target="_blank" rel="noopener noreferrer" size="xs">{t('management.sources.newAliasLink')}</Anchor>.
               </Text>
+              <MultiSelect
+                label={t('management.recovery.label')}
+                description={t('management.recovery.description')}
+                placeholder={t('management.recovery.placeholder')}
+                searchable
+                clearable
+                data={recoveryOptions}
+                value={recoverySegments}
+                error={errors.get('recoverySegments')}
+                onChange={setRecoverySegments}
+              />
               <Select
                 label={t('management.certificate.label')}
                 description={t('management.certificate.description')}
@@ -303,6 +324,7 @@ export function ManagementPanel({ api, snapshot, webCertificateSha256, canWrite,
   const mgmtZone = mgmtSegment ? zonesById.get(mgmtSegment.zone) : undefined;
   const mgmtCert = mgmt?.certificate ? certificatesById.get(mgmt.certificate) : undefined;
   const sources = mgmt?.allowedSources ?? [];
+  const recovery = mgmt?.recoverySegments ?? [];
 
   async function openEditor() {
     if (openingRef.current) return;
@@ -394,6 +416,17 @@ export function ManagementPanel({ api, snapshot, webCertificateSha256, canWrite,
                       <SectionLink to="/firewall/aliases">{t('management.summary.manageAliases')}</SectionLink>
                     </>
                   )}
+                </Group>
+                <Group gap="xs" wrap="wrap">
+                  <Text size="sm" c="dimmed">{t('management.summary.recovery')}</Text>
+                  {recovery.length === 0 ? (
+                    <Text size="sm">{t('management.summary.noRecovery')}</Text>
+                  ) : recovery.map((id) => {
+                    const seg = segmentsById.get(id);
+                    return seg
+                      ? <Badge key={id} variant="default" tt="none">{seg.name}</Badge>
+                      : <Badge key={id} variant="light" color="red" className="error-text" tt="none">{t('management.missing', { id })}</Badge>;
+                  })}
                 </Group>
                 <Group gap="xs" wrap="wrap">
                   <Text size="sm" c="dimmed">{t('management.summary.certificate')}</Text>

@@ -183,7 +183,7 @@ function isLinkUsable(linkId: string, linksById: Map<string, SavedLink>, visited
   return true;
 }
 
-function isUplink(segment: Segment, linksById: Map<string, SavedLink>): boolean {
+export function isUplink(segment: Segment, linksById: Map<string, SavedLink>): boolean {
   const link = linksById.get(segment.link);
   return Boolean(segment.addressing.ipv4.gateway) || segment.addressing.ipv4.mode === 'dhcp' || link?.kind === 'pppoe';
 }

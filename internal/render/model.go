@@ -149,8 +149,9 @@ type declaration struct {
 		OneToOne     []oneToOne    `json:"oneToOne"`
 	} `json:"nat"`
 	Management *struct {
-		Segment        string   `json:"segment"`
-		AllowedSources []string `json:"allowedSources"`
+		Segment          string   `json:"segment"`
+		AllowedSources   []string `json:"allowedSources"`
+		RecoverySegments []string `json:"recoverySegments"`
 	} `json:"management"`
 	DHCP  []dhcpEntry  `json:"dhcp"`
 	DHCP6 []dhcp6Entry `json:"dhcp6"`

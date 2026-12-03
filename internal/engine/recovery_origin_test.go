@@ -1,0 +1,63 @@
+package engine
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/andaru-project/andaru/internal/generation"
+)
+
+// While andaru-web listens on a recovery segment, its origin is trusted beside the configured ones, and only then.
+func TestRecoveryOriginTrustedOnlyInRecovery(t *testing.T) {
+	root := t.TempDir()
+	old := systemRoot
+	systemRoot = root
+	t.Cleanup(func() { systemRoot = old })
+	h := &webAPI{origins: map[string]struct{}{"https://192.168.1.1:8443": {}}}
+	trusted := func(origin string) bool {
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/session", nil)
+		r.Header.Set("Origin", origin)
+		return h.requireOrigin(httptest.NewRecorder(), r)
+	}
+	if !trusted("https://192.168.1.1:8443") || trusted("https://192.168.2.1:8443") || isRecoveryHost("") {
+		t.Fatal("recovery origin trusted outside recovery")
+	}
+	path := filepath.Join(root, generation.RecoveryEnv)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("# recovery\nANDARU_WEB_LISTEN=192.168.2.1:8443\nANDARU_WEB_ORIGIN=https://192.168.2.1:8443\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !trusted("https://192.168.2.1:8443") || trusted("https://192.168.3.1:8443") || trusted("http://192.168.2.1:8443") ||
+		!isRecoveryHost("192.168.2.1:8443") || isRecoveryHost("") {
+		t.Fatal("recovery origin not trusted in recovery")
+	}
+	if misdirected(h, "192.168.2.1:8443") || !misdirected(h, "192.168.3.1:8443") || !misdirected(h, "") {
+		t.Fatal("recovery host not trusted in recovery")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if !misdirected(h, "192.168.2.1:8443") || !misdirected(h, "") {
+		t.Fatal("recovery host trusted outside recovery")
+	}
+}
+
+// misdirected says whether the engine refuses a web request for host with INVALID_HOST.
+func misdirected(h *webAPI, host string) bool {
+	r := httptest.NewRequest(http.MethodGet, "/api/v1/status/links", nil)
+	r.Host = host
+	r.Header.Set(WebSourceHeader, "192.0.2.20")
+	// Both credentials: past the Host check, the engine refuses them before it reads any store.
+	r.Header.Set("Authorization", "Bearer a.b")
+	r.AddCookie(&http.Cookie{Name: webSessionCookie, Value: "session.secret"})
+	r = r.WithContext(context.WithValue(r.Context(), peerKey{}, peerIdentity{uid: 123, verified: true, web: true}))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w.Code == http.StatusMisdirectedRequest
+}

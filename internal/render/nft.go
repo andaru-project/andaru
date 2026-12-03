@@ -3,6 +3,7 @@ package render
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/netip"
@@ -239,6 +240,12 @@ func (r *renderer) filterChains() {
 			input = append(input, fmt.Sprintf("iifname %q %s saddr @%s tcp dport 22 accept", mgmt, ipKey(fam), set))
 		}
 	}
+	// Empty, the set matches nothing: the filter's loader fills it while every card of the management path is missing.
+	recovery := r.recoveryLine()
+	if recovery != "" {
+		f.set("recovery", "ifname", "", nil, "")
+		input = append(input, "iifname @recovery tcp dport { 22, 8443 } accept")
+	}
 	input = append(input, r.wireguardListeners()...)
 	input = append(input, r.ipsecListeners()...)
 	upnpInput, upnpForward, upnpMarkLine := r.upnpFilter(len(reqids) > 0)
@@ -357,7 +364,7 @@ func (r *renderer) filterChains() {
 			fmt.Fprintf(&cards, "# interface %s %s\n", r.name[l.ID], l.PermanentMac)
 		}
 	}
-	script := cards.String() + acmeHTTP01 + head + "\tcomment \"sha256:" + hex.EncodeToString(sum[:]) + "\"\n" + body.String() + "}\n"
+	script := cards.String() + recovery + acmeHTTP01 + head + "\tcomment \"sha256:" + hex.EncodeToString(sum[:]) + "\"\n" + body.String() + "}\n"
 	nftSources := []string{"/rules", "/aliases", "/nat", "/management"}
 	if hasAddonZones || len(output) > 0 {
 		nftSources = append(nftSources, "/addons")
@@ -378,6 +385,74 @@ func (r *renderer) filterChains() {
 		}
 	}
 	r.file(nftPath, "0644", script, nftSources)
+}
+
+// recoveryLine is the filter's recovery comment, "" without a recovery segment: the cards of the management path
+// and, for each recovery segment realized now, its interface, its cards and the static
+// address the web interface takes there. The names are quoted, so the loader renames them as it renames the cards.
+func (r *renderer) recoveryLine() string {
+	type recoverySegment struct {
+		Interface string   `json:"interface"`
+		Cards     []string `json:"cards"`
+		Listen    string   `json:"listen,omitempty"`
+	}
+	var segments []recoverySegment
+	var management []string
+	if s, ok := r.segmentByID(r.d.Management.Segment); ok {
+		management = r.cards(s.Link)
+	}
+	for _, id := range r.d.Management.RecoverySegments {
+		if s, ok := r.segmentByID(id); ok && r.usable[s.Link] {
+			segments = append(segments, recoverySegment{r.name[s.Link], r.cards(s.Link), staticAddress(s)})
+		}
+	}
+	if len(segments) == 0 || len(management) == 0 {
+		return ""
+	}
+	raw, err := json.Marshal(struct {
+		Management []string          `json:"management"`
+		Segments   []recoverySegment `json:"segments"`
+	}{management, segments})
+	if err != nil {
+		panic(err) // strings only
+	}
+	return "# recovery " + string(raw) + "\n"
+}
+
+// cards are the rendered Ethernet cards a link stands on: itself, its parent's, or every member's. A VLAN or PPPoE
+// link needs its one card; a bridge or bond needs any of its members'.
+func (r *renderer) cards(id string) []string {
+	i, ok := r.index[id]
+	if !ok {
+		return nil
+	}
+	l := r.d.Links[i]
+	switch l.Kind {
+	case "ethernet":
+		if r.rendered[id] {
+			return []string{r.name[id]}
+		}
+		return nil
+	case "bridge", "bond":
+		var out []string
+		for _, m := range l.Members {
+			out = append(out, r.cards(m)...)
+		}
+		return out
+	}
+	return r.cards(l.Parent)
+}
+
+// staticAddress is a segment's first static address, IPv4 first, without its prefix length; "" when it has none.
+func staticAddress(s segment) string {
+	for _, a := range [][]string{s.Addressing.IPv4.Addresses, s.Addressing.IPv6.Addresses} {
+		for _, cidr := range a {
+			if p, err := netip.ParsePrefix(cidr); err == nil {
+				return p.Addr().String()
+			}
+		}
+	}
+	return ""
 }
 
 // clampMSS lowers the MSS of TCP handshakes through each PPPoE session to fit its MTU, both ways: many hosts

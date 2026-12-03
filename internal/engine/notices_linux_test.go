@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
 )
@@ -23,6 +24,8 @@ type noticeBench struct {
 	used    float64
 	upnp    []*msg.Error
 	behind  []string
+	lacking []*msg.Error
+	lost    bool
 	clock   time.Time
 	fail    error
 	said    []notify.Raise
@@ -35,6 +38,8 @@ func newNoticeBench(t *testing.T) *noticeBench {
 	b.disk = func() (float64, error) { return b.used, b.fail }
 	b.upnpWait = func(context.Context) ([]*msg.Error, error) { return b.upnp, b.fail }
 	b.notices.behind = func() ([]string, error) { return b.behind, b.fail }
+	b.adapters = func(context.Context) ([]*msg.Error, error) { return b.lacking, b.fail }
+	b.recovery = func() generation.RecoveryStatus { return generation.RecoveryStatus{Active: b.lost} }
 	b.now = func() time.Time { return b.clock }
 	return b
 }
@@ -95,7 +100,7 @@ func TestNoticesApplies(t *testing.T) {
 	b.generation(t, 2, generation.Failed, "networkctl: exit 1:\tbad\x1b[0m", "1")
 	b.generation(t, 3, "", "", "1") // created, not started yet
 	said := b.run(true)
-	if len(said) != 4 || said["apply/2"].Severity != notify.Warning || said["apply/2"].Detail.Error() != "networkctl: exit 1: bad [0m" ||
+	if len(said) != 6 || said["apply/2"].Severity != notify.Warning || said["apply/2"].Detail.Error() != "networkctl: exit 1: bad [0m" ||
 		said["apply/2"].Requires != "configuration.read" || said[upgradeKey].Severity != "" || said[diskKey].Severity != "" || said[upnpKey].Severity != "" {
 		t.Fatalf("said %+v", said)
 	}
@@ -185,8 +190,8 @@ func TestNoticesStartClearsRetry(t *testing.T) {
 	b.publish = func(notify.Raise) error { return errors.New("bus closed") }
 	b.run(true)
 	b.publish = func(r notify.Raise) error { b.said = append(b.said, r); return nil }
-	// The publish works again, the applies cannot be read yet: the upgrade, the disk and UPnP are cleared.
-	if said := b.run(false); len(said) != 3 || said[upgradeKey].Severity != "" || said[diskKey].Severity != "" || said[upnpKey].Key == "" || said[upnpKey].Severity != "" {
+	// The publish works again, the applies cannot be read yet: the upgrade, the disk, UPnP, the adapters and recovery are cleared.
+	if said := b.run(false); len(said) != 5 || said[upgradeKey].Severity != "" || said[diskKey].Severity != "" || said[upnpKey].Key == "" || said[upnpKey].Severity != "" {
 		t.Fatalf("said %+v", said)
 	}
 	b.generation(t, 2, generation.Confirmed, "", "2")
@@ -202,11 +207,12 @@ func TestNoticesStartClearsRetry(t *testing.T) {
 func TestNoticesStartWaitsForUnreadable(t *testing.T) {
 	b := newNoticeBench(t)
 	b.fail = errors.New("unreadable")
-	if said := b.run(true, notify.Notification{Source: noticeSource, Raise: notify.Raise{Key: diskKey, Severity: notify.Warning}}); len(said) != 0 {
+	// Recovery is a file's presence, never unreadable.
+	if said := b.run(true, notify.Notification{Source: noticeSource, Raise: notify.Raise{Key: diskKey, Severity: notify.Warning}}); len(said) != 1 || said[recoveryKey].Key == "" {
 		t.Fatalf("said %+v", said)
 	}
 	b.fail, b.used = nil, 0.88
-	if said := b.run(false); len(said) != 3 || said[diskKey].Severity != notify.Warning || said[upgradeKey].Severity != "" || said[upnpKey].Severity != "" {
+	if said := b.run(false); len(said) != 4 || said[diskKey].Severity != notify.Warning || said[upgradeKey].Severity != "" || said[upnpKey].Severity != "" {
 		t.Fatalf("said %+v", said)
 	}
 }
@@ -266,5 +272,40 @@ func TestNoticesBusBehind(t *testing.T) {
 	b.fail, b.behind = nil, b.behind[1:]
 	if said := b.run(false); said["bus/addon/sample"].Severity != "" || len(said) != 1 {
 		t.Fatalf("not cleared: %v", said)
+	}
+}
+
+// Missing adapters are one warning, a line each, until they are back; recovery is critical while its file is there.
+func TestNoticesAdaptersAndRecovery(t *testing.T) {
+	b := newNoticeBench(t)
+	b.run(true)
+	b.lacking = []*msg.Error{msg.New(noticeAdapterMissing).With(map[string]any{"link": "lan", "mac": "52:54:00:aa:bb:02"})}
+	b.lost = true
+	said := b.run(false)
+	if r := said[adaptersKey]; r.Severity != notify.Warning || r.Link != "/network/interfaces" ||
+		r.Body("en") != "The running configuration names adapters this box does not have, or cannot tell apart. Assign them again under Interfaces.\nlan: no adapter has the MAC 52:54:00:aa:bb:02" {
+		t.Fatalf("adapters not raised: %+v", said)
+	}
+	if r := said[recoveryKey]; r.Severity != notify.Critical || r.Subject.In("en") != "Management recovery: the management adapter is missing" {
+		t.Fatalf("recovery not raised: %+v", said)
+	}
+	b.lacking, b.lost = nil, false
+	if said := b.run(false); len(said) != 2 || said[adaptersKey].Severity != "" || said[recoveryKey].Severity != "" {
+		t.Fatalf("not cleared: %v", said)
+	}
+}
+
+func TestAdapterLines(t *testing.T) {
+	declaration := json.RawMessage(`{"links":[
+		{"id":"lnk_00000001-0000-4000-8000-000000000001","name":"lan","kind":"ethernet","enabled":true,"permanentMac":"52:54:00:aa:bb:01"},
+		{"id":"lnk_00000002-0000-4000-8000-000000000002","name":"spare","kind":"ethernet","enabled":false,"permanentMac":"52:54:00:aa:bb:02"},
+		{"id":"lnk_00000003-0000-4000-8000-000000000003","name":"wan","kind":"ethernet","enabled":true,"permanentMac":"52:54:00:aa:bb:03"}]}`)
+	links := []host.LinkStatus{
+		{Name: "ens18", LinkType: "ether", PermanentAddress: "52:54:00:aa:bb:03"},
+		{Name: "ens19", LinkType: "ether", PermanentAddress: "52:54:00:aa:bb:03"},
+	}
+	lines, err := adapterLines(declaration, links)
+	if err != nil || len(lines) != 2 || lines[0].In("en") != "lan: no adapter has the MAC 52:54:00:aa:bb:01" || lines[1].In("en") != "wan: several adapters match (ens18, ens19)" {
+		t.Fatalf("lines %v: %v", lines, err)
 	}
 }
