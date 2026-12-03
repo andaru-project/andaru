@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"slices"
 	"sync/atomic"
 
 	"github.com/andaru-project/andaru/internal/secret"
@@ -27,10 +28,15 @@ func Known() []string {
 	return nil
 }
 
-// JSON is the JSON document b with Text applied to each of its strings, its object keys too; b itself when none
-// holds a form. A JSON encoder writes a string in one of the forms a value takes, so b is decoded only when it holds
-// one. When b is not one JSON document, it is scrubbed as text.
+// JSON is the JSON document b with Text applied to each of its strings, but with forms shorter than MinSecret left
+// out: a base64 group a short value shares with its neighbours, which text such as a Basic credential needs, would
+// match within data (a certificate) as often as not. Its object keys, which name its fields, stay as they are. It is b
+// itself when no string holds a form: a JSON encoder writes a string in one of the forms a value takes, so b is decoded
+// only when it holds one. When b is not one JSON document, it is scrubbed as text.
 func JSON(b []byte, forms []string) []byte {
+	if i := slices.IndexFunc(forms, func(f string) bool { return len(f) < MinSecret }); i >= 0 { // longest first
+		forms = forms[:i]
+	}
 	if len(forms) == 0 || Text(string(b), forms) == string(b) {
 		return b
 	}
@@ -57,7 +63,7 @@ func scrubJSON(v any, forms []string) any {
 	case map[string]any:
 		c := make(map[string]any, len(v))
 		for k, x := range v {
-			c[Text(k, forms)] = scrubJSON(x, forms)
+			c[k] = scrubJSON(x, forms)
 		}
 		return c
 	case []any:

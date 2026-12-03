@@ -2,6 +2,7 @@ package redact
 
 import (
 	"context"
+	"encoding"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -52,10 +53,22 @@ func attr(a slog.Attr, forms []string) slog.Attr {
 			c[i] = attr(g, forms)
 		}
 		return slog.Group(a.Key, c...)
-	case slog.KindAny: // an error, or what the handler would print with fmt
-		s := fmt.Sprintf("%+v", v.Any())
-		if err, ok := v.Any().(error); ok {
-			s = err.Error()
+	case slog.KindAny:
+		if len(forms) == 0 {
+			break
+		}
+		var s string // as slog's handlers print it
+		switch x := v.Any().(type) {
+		case encoding.TextMarshaler:
+			b, err := x.MarshalText()
+			if err != nil {
+				return slog.String(a.Key, Redacted) // shown as its error, which may hold the value
+			}
+			s = string(b)
+		case []byte:
+			s = string(x)
+		default:
+			s = fmt.Sprintf("%+v", x)
 		}
 		if t := Text(s, forms); t != s {
 			return slog.String(a.Key, t)
@@ -64,7 +77,7 @@ func attr(a slog.Attr, forms []string) slog.Attr {
 	return slog.Attr{Key: a.Key, Value: v}
 }
 
-// secretParts are the name parts that say an attribute holds a secret; publicParts, names with one that do not.
+// secretParts are the name parts that say an attribute holds a secret; publicNames, names with one that do not.
 var (
 	secretParts = map[string]bool{"password": true, "passwd": true, "passphrase": true, "secret": true, "secrets": true,
 		"token": true, "tokens": true, "key": true, "keys": true, "apikey": true, "auth": true, "authorization": true,

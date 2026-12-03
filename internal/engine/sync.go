@@ -860,7 +860,7 @@ func (c *syncCoordinator) tell(state string, raise bool, reason *msg.Error) {
 		err = c.publish(topic, payload, true)
 	}
 	if err != nil {
-		c.log.Warn("settings repository notification not published", "key", key, "error", err)
+		c.log.Warn("settings repository notification not published", "notification", key, "error", err)
 		delete(c.told, key)
 		return
 	}

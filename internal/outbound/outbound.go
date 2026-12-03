@@ -575,7 +575,7 @@ func (s *Service) raise(ctx context.Context, c *bus.Client, r notify.Raise) bool
 		err = c.Publish(ctx, topic, payload, true)
 	}
 	if err != nil {
-		s.Log.Error("raise a notification", "key", r.Key, "error", err)
+		s.Log.Error("raise a notification", "notification", r.Key, "error", err)
 	}
 	return err == nil
 }

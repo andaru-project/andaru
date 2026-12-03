@@ -6,18 +6,16 @@ import (
 	"github.com/andaru-project/andaru/internal/secret"
 )
 
-const ellipsis = redact.Ellipsis
-
 // Secrets are the values of every secret in the secret store. An error is one to try again for: the notification
 // waits rather than pass on text that may hold one.
 type Secrets func() ([]secret.SecretValue, error)
 
 // Scrub replaces in r's subject, detail and lines, their params and any message or text within them, each secret in
-// values, as it is and in the forms text takes it in (redact.Forms), with redact.Redacted; so does the start of a form that
-// ends where a text was cut short, before an ellipsis. A run that secrets cover, overlapping or side by side, becomes
-// one redact.Redacted. Every
-// notification the layer records and hands on to its channels passes here, whatever its source did about its own
-// secrets.
+// values, as it is and in the forms text takes it in (redact.Forms), with redact.Redacted; so does the start of a
+// form that ends where a text was cut short, before an ellipsis. A run that secrets cover, overlapping or side by
+// side, becomes one redact.Redacted. Every notification the layer records and hands on to its channels passes here,
+// whatever its source did about its own secrets, and whatever the bus scrubbed of the values the engine knew when it
+// was published: this reads the store's values as the notification arrives.
 // It reports false, and changes nothing, when r's key holds one: the key is the notification's identity, which a
 // scrub would change from one raise to the next, so such a raise is refused rather than recorded.
 func Scrub(r *Raise, values []secret.SecretValue) bool {

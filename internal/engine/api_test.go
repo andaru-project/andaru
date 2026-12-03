@@ -280,16 +280,15 @@ func TestAPIPropagatesRequestCancellation(t *testing.T) {
 func TestErrorBodiesAreScrubbed(t *testing.T) {
 	defer redact.Learn(nil)
 	redact.Learn([]secret.SecretValue{"hunter2!x"})
-	m := msg.Wrap("outbound.secrets.unreadable", errors.New("open hunter2!x: denied"))
-	for status, want := range map[int]string{http.StatusBadGateway: "***", http.StatusOK: "hunter2!x"} {
-		rec := httptest.NewRecorder()
-		if status == http.StatusOK {
-			writeJSON(rec, httptest.NewRequest(http.MethodGet, "/", nil), status, map[string]string{"value": "hunter2!x"})
-		} else {
-			writeMessage(rec, httptest.NewRequest(http.MethodGet, "/", nil), status, "upstream", m)
-		}
-		if body := rec.Body.String(); rec.Code != status || !strings.Contains(body, want) || status != http.StatusOK && strings.Contains(body, "hunter2") || !json.Valid([]byte(body)) {
-			t.Errorf("%d: %d %s", status, rec.Code, body)
-		}
+	rec := httptest.NewRecorder()
+	writeMessage(rec, httptest.NewRequest(http.MethodGet, "/", nil), http.StatusBadGateway, "upstream",
+		msg.Wrap("outbound.secrets.unreadable", errors.New("open hunter2!x: denied")))
+	if body := rec.Body.String(); rec.Code != http.StatusBadGateway || strings.Contains(body, "hunter2") || !strings.Contains(body, "open ***") || !json.Valid([]byte(body)) {
+		t.Errorf("error: %d %s", rec.Code, body)
+	}
+	rec = httptest.NewRecorder()
+	writeJSON(rec, httptest.NewRequest(http.MethodGet, "/", nil), http.StatusOK, map[string]string{"value": "hunter2!x"})
+	if body := rec.Body.String(); body != `{"value":"hunter2!x"}`+"\n" {
+		t.Errorf("success: %s", body)
 	}
 }

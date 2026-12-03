@@ -87,12 +87,18 @@ func TestScrubBasicCredentials(t *testing.T) {
 	}
 }
 
-// A JSON document's strings and keys are scrubbed, and its numbers kept as they were; one with no form is b itself.
+// A JSON document's strings are scrubbed, and its keys and numbers kept as they were; one with no form is b itself.
 func TestJSON(t *testing.T) {
 	forms := Forms(testValues)
 	in := []byte(`{"n":12345678901234567890,"detail":"Post \"https://hooks.example/T0KEN/abc?x=1&y=2\": EOF","hunter2!x":[1,"a<b"],"key":"k"}`)
-	if got := string(JSON(in, forms)); got != `{"***":[1,"a<b"],"detail":"Post \"***\": EOF","key":"k","n":12345678901234567890}` {
+	if got := string(JSON(in, forms)); got != `{"detail":"Post \"***\": EOF","hunter2!x":[1,"a<b"],"key":"k","n":12345678901234567890}` {
 		t.Errorf("JSON = %s", got)
+	}
+	// The base64 groups a short value shares with its neighbours are data's as often as not: left as they are.
+	short := Forms([]secret.SecretValue{"hunter"})
+	group := base64.StdEncoding.EncodeToString([]byte("xhunter"))[4:8]
+	if got := string(JSON([]byte(`{"pem":"AAAA`+group+`AAAA","n":"hunter"}`), short)); got != `{"n":"***","pem":"AAAA`+group+`AAAA"}` {
+		t.Errorf("JSON with a short value = %s", got)
 	}
 	plain := []byte(`{"a":"no secret here"}`)
 	if got := JSON(plain, forms); &got[0] != &plain[0] {
@@ -133,9 +139,9 @@ func TestHandler(t *testing.T) {
 	Learn(testValues)
 	log.With("url", "https://hooks.example/T0KEN/abc?x=1&y=2").Info("sent with hunter2!x",
 		"error", errors.New("bad token s3cr3t-T0ken+/="), "apiKey", 42, "count", 3,
-		slog.Group("g", "auth", "plain", "list", []string{"hunter2!x"}), "ok", errors.New("fine"))
+		slog.Group("g", "auth", "plain", "list", []string{"hunter2!x"}), "ok", errors.New("fine"), "out", []byte("got hunter2!x"))
 	before.Info("x")
-	want := `level=INFO msg="sent with ***" url=*** error="bad token ***" apiKey=*** count=3 g.auth=*** g.list=[***] ok=fine` + "\n" +
+	want := `level=INFO msg="sent with ***" url=*** error="bad token ***" apiKey=*** count=3 g.auth=*** g.list=[***] ok=fine out="got ***"` + "\n" +
 		`level=INFO msg=x early=hunter2!x` + "\n"
 	if out.String() != want {
 		t.Errorf("logged\n%s\nwant\n%s", out.String(), want)
