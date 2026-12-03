@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session, syncStatus } from '../test/fixtures';
-import { render, screen } from '../test/render';
+import { act, render, screen } from '../test/render';
 import type { SyncStatus } from '../types';
 import { SyncPanel } from './SyncPanel';
 
@@ -17,6 +17,7 @@ afterEach(() => {
   if (origCreateObjectURL) Object.defineProperty(URL, 'createObjectURL', origCreateObjectURL);
   else delete (URL as unknown as Record<string, unknown>).createObjectURL;
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 function renderPanel(caps = allCaps) {
@@ -98,19 +99,25 @@ describe('SyncPanel', () => {
     expect(screen.getByRole('button', { name: 'Enable settings sync' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Generate identity' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Enter your current account password.');
-    await user.type(screen.getByLabelText(/^Your current password/), 'hunter22');
+    await user.type(screen.getByLabelText(/^Account password/), 'hunter22');
     await user.click(screen.getByRole('button', { name: 'Generate identity' }));
     await user.type(await screen.findByLabelText(/^Identity file passphrase/), 'correct horse');
-    await user.type(screen.getByLabelText(/^Confirm passphrase/), 'wrong horse');
+    expect(screen.getByLabelText(/^Account password/)).toHaveValue('');
+    await user.type(screen.getByLabelText(/^Account password/), 'hunter22');
+    await user.type(screen.getByLabelText(/^Confirm identity file passphrase/), 'wrong horse');
     await user.click(screen.getByRole('button', { name: 'Download identity file' }));
     expect(screen.getAllByText('Passphrases do not match.').length).toBeGreaterThan(0);
     expect(calls.some(([name]) => name === 'export')).toBe(false);
-    await user.clear(screen.getByLabelText(/^Confirm passphrase/));
-    await user.type(screen.getByLabelText(/^Confirm passphrase/), 'correct horse');
+    await user.clear(screen.getByLabelText(/^Confirm identity file passphrase/));
+    await user.type(screen.getByLabelText(/^Confirm identity file passphrase/), 'correct horse');
     await user.click(screen.getByRole('button', { name: 'Download identity file' }));
     expect(await screen.findByText(/The identity file was downloaded/)).toBeInTheDocument();
     expect(downloaded).toEqual(['andaru-sync-identity.age']);
     expect(calls).toContainEqual(['export', { password: 'hunter22', passphrase: 'correct horse' }]);
+    expect(screen.getByLabelText(/^Account password/)).toHaveValue('');
+    expect(screen.getByLabelText(/^Identity file passphrase/)).toHaveValue('');
+    expect(screen.getByLabelText(/^Confirm identity file passphrase/)).toHaveValue('');
+    await user.type(screen.getByLabelText(/^Account password/), 'hunter22');
 
     await user.click(screen.getByRole('button', { name: 'Enable settings sync' }));
     expect(await screen.findByRole('button', { name: 'Disable settings sync' })).toBeInTheDocument();
@@ -138,6 +145,7 @@ describe('SyncPanel', () => {
     fetchRoutes({
       '/api/v1/sync': syncStatus({
         enabled: true, repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw1', hostKey, hostKeyFingerprint: fingerprint,
+        deployKey: 'ssh-ed25519 DEPLOY', signingKey: 'ssh-ed25519 SIGNING',
         head: '0123456789abcdef0123456789abcdef01234567', savedVersion: '42',
         commitError: { message: 'English fallback', key: 'sync.commitFailed', params: { detail: 'disk full' } },
         lastPush: { commit: 'fedcba9876543210fedcba9876543210fedcba98', state: 'rejected', at: '2026-12-03T10:00:00Z',
@@ -151,6 +159,10 @@ describe('SyncPanel', () => {
     expect(screen.getByText('The settings could not be committed to the local repository: disk full')).toBeInTheDocument();
     expect(screen.getByText('The repository refused the push: non-fast-forward')).toBeInTheDocument();
     expect(screen.queryByText('English fallback')).not.toBeInTheDocument();
+    // Enabled, the public keys and the pinned host key stay on show.
+    expect(screen.getByText('ssh-ed25519 DEPLOY')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy the Signing key' })).toBeInTheDocument();
+    expect(screen.getByText(fingerprint)).toBeInTheDocument();
   });
 
   it('shows why a probe failed', async () => {
@@ -169,5 +181,88 @@ describe('SyncPanel', () => {
     renderPanel(['backups.create']);
     expect(await screen.findByText(/need the backups.exportSecrets capability/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Generate identity' })).not.toBeInTheDocument();
+  });
+
+  const otherKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOtherOtherOtherOtherOtherOtherOtherOtherOth';
+  const otherFingerprint = 'SHA256:OtherOtherOtherOtherOtherOtherOtherOtherOth';
+  const pinned = (fields: Partial<SyncStatus> = {}) => syncStatus({
+    repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw1', hostKey, hostKeyFingerprint: fingerprint, identity: true, identityExported: true,
+    deployKey: 'ssh-ed25519 DEPLOY', signingKey: 'ssh-ed25519 SIGNING', ...fields,
+  });
+
+  it('warns when the server offers a host key other than the pinned one', async () => {
+    fetchRoutes({ '/api/v1/sync': pinned({ probe: { id: '1', pending: false, hostKey: otherKey, fingerprint: otherFingerprint, at: '2026-12-03T10:00:00Z' } }) });
+    renderPanel();
+    expect(await screen.findByText(/host key changed/)).toBeInTheDocument();
+    expect(screen.getByText(fingerprint)).toBeInTheDocument();
+    expect(screen.getByText(otherFingerprint)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Replace the pinned host key' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirm host key' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Compare its fingerprint/)).not.toBeInTheDocument();
+  });
+
+  it('keeps enabling off until a probe after the pin finds the repository empty', async () => {
+    fetchRoutes({ '/api/v1/sync': pinned({ probe: { id: '1', pending: false, error: { message: 'x', key: 'outbound.sync.probeFailed', params: { detail: 'refused' } }, at: '2026-12-03T10:00:00Z' } }) });
+    const { unmount } = renderPanel();
+    expect(await screen.findByRole('button', { name: 'Enable settings sync' })).toBeDisabled();
+    unmount();
+    fetchRoutes({ '/api/v1/sync': pinned() });
+    renderPanel();
+    expect(await screen.findByRole('button', { name: 'Enable settings sync' })).toBeDisabled();
+  });
+
+  it('leaves Probe again usable while a probe is pending, and stops polling one pending past a minute', async () => {
+    const answered = () => act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    let st = pinned({ probe: { id: '1', pending: true, at: new Date().toISOString() } });
+    const fetchMock = fetchRoutes({ '/api/v1/sync': () => jsonResponse(200, st) });
+    renderPanel();
+    expect(await screen.findByRole('button', { name: 'Probe again' })).toBeEnabled();
+    act(() => { vi.advanceTimersByTime(2_000); });
+    await answered();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    st = pinned({ probe: { id: '1', pending: true, at: new Date(Date.now() - 120_000).toISOString() } });
+    act(() => { vi.advanceTimersByTime(2_000); });
+    await answered();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    act(() => { vi.advanceTimersByTime(10_000); });
+    await answered();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(screen.getByRole('button', { name: 'Probe again' })).toBeEnabled();
+  });
+
+  it('polls the status while sync is enabled', async () => {
+    const answered = () => act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const fetchMock = fetchRoutes({ '/api/v1/sync': pinned({ enabled: true }) });
+    renderPanel();
+    expect(await screen.findByRole('button', { name: 'Disable settings sync' })).toBeInTheDocument();
+    act(() => { vi.advanceTimersByTime(15_000); });
+    await answered();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears the password when enabling fails', async () => {
+    const user = userEvent.setup();
+    fetchRoutes({
+      '/api/v1/sync': pinned({ probe: { id: '1', pending: false, hostKey, fingerprint, empty: true, at: '2026-12-03T10:00:00Z' } }),
+      'POST /api/v1/sync/enable': jsonResponse(403, { error: { code: 'FORBIDDEN', message: 'Wrong password.' } }),
+    });
+    renderPanel();
+    await user.type(await screen.findByLabelText(/^Account password/), 'wrong');
+    await user.click(screen.getByRole('button', { name: 'Enable settings sync' }));
+    expect(await screen.findByText('Wrong password.')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Account password/)).toHaveValue('');
+  });
+
+  it('confirms a host key only for the saved repository', async () => {
+    const user = userEvent.setup();
+    fetchRoutes({ '/api/v1/sync': syncStatus({ repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw1',
+      probe: { id: '1', pending: false, hostKey, fingerprint, at: '2026-12-03T10:00:00Z' } }) });
+    renderPanel();
+    expect(await screen.findByRole('button', { name: 'Confirm host key' })).toBeEnabled();
+    await user.type(screen.getByLabelText(/^Repository URL/), 'x');
+    expect(screen.getByRole('button', { name: 'Confirm host key' })).toBeDisabled();
   });
 });

@@ -636,14 +636,19 @@ export interface CatalogArgs {
   "backups.sync.disable": Record<never, never>;
   "backups.sync.enable": Record<never, never>;
   "backups.sync.failed": Record<never, never>;
+  "backups.sync.hostKey.changedText": Record<never, never>;
+  "backups.sync.hostKey.changedTitle": Record<never, never>;
   "backups.sync.hostKey.confirm": Record<never, never>;
   "backups.sync.hostKey.confirmText": Record<never, never>;
   "backups.sync.hostKey.confirmTitle": Record<never, never>;
+  "backups.sync.hostKey.offered": Record<never, never>;
   "backups.sync.hostKey.pinned": Record<never, never>;
+  "backups.sync.hostKey.replace": Record<never, never>;
   "backups.sync.identity.download": Record<never, never>;
   "backups.sync.identity.exported": Record<never, never>;
   "backups.sync.identity.generate": Record<never, never>;
   "backups.sync.identity.passphrase": Record<never, never>;
+  "backups.sync.identity.passphraseConfirm": Record<never, never>;
   "backups.sync.identity.text": Record<never, never>;
   "backups.sync.identity.title": Record<never, never>;
   "backups.sync.intro": Record<never, never>;
@@ -658,6 +663,7 @@ export interface CatalogArgs {
   "backups.sync.occupied.text": Record<never, never>;
   "backups.sync.occupied.title": Record<never, never>;
   "backups.sync.password.description": Record<never, never>;
+  "backups.sync.password.label": Record<never, never>;
   "backups.sync.passwordRequired": Record<never, never>;
   "backups.sync.probe": Record<never, never>;
   "backups.sync.probeFailed": Record<never, never>;
