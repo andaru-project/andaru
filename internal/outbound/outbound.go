@@ -608,9 +608,9 @@ func sleep(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-// secrets reads the values of names, by their place, for the channel or dynamic DNS entry id, from the secrets file.
-// A value is read only for the destination it was saved with: a job from before its channel or entry changed fails,
-// rather than send the new value where it no longer goes.
+// secrets reads the values of names, by their place, for the channel, dynamic DNS entry or ACME order id, from the
+// secrets file. A value is read only for the destination it was saved with: a job from before its channel, entry or
+// order changed fails, rather than send the new value where it no longer goes.
 func (s *Service) secrets(id, destination string, names map[string]string) (map[string]secret.SecretValue, error) {
 	raw, err := os.ReadFile(cmp.Or(s.SecretsFile, delivery.SecretsFile))
 	var file delivery.Secrets

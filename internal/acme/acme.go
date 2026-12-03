@@ -28,8 +28,8 @@ import (
 	"github.com/andaru-project/andaru/internal/secret"
 )
 
-// The bus topics and event types of an order and its result. Orders carry credentials, so both are published
-// non-durable and never reach the bus's log.
+// The bus topics and event types of an order and its result. Both are published non-durable and never reach the
+// bus's log.
 const (
 	OrderFilter  = "acme-order/#"
 	ResultFilter = "acme-result/+"
@@ -82,18 +82,21 @@ func ResultTopic(orderID string) string { return "acme-result/" + orderID }
 // It must never be published durably. andaru-outbound reads the secrets' values from delivery.SecretsFile, under the
 // order's ID, into Secrets.
 type Job struct {
-	JobID        string     `json:"jobId"`
-	OrderID      string     `json:"orderId"`
-	AccountID    string     `json:"accountId"`
-	StagingTest  bool       `json:"stagingTest"`
-	DirectoryURL string     `json:"directoryUrl"`
-	Email        string     `json:"email,omitempty"`
-	AccountURI   string     `json:"accountUri,omitempty"`
-	EABKeyID     string     `json:"eabKeyId,omitempty"`
-	Domains      []string   `json:"domains"`
-	CSR          []byte     `json:"csr"`
-	Challenge    Challenge  `json:"challenge"`
-	Deadline     *time.Time `json:"deadline,omitempty"`
+	JobID     string `json:"jobId"`
+	OrderID   string `json:"orderId"`
+	AccountID string `json:"accountId"`
+	// AccountBinding stands for the account's directory and key as the engine read them (config.ACMEAccount's
+	// KeyBinding): a key replaced since then is not read for the job, which the engine bound to the old one.
+	AccountBinding string     `json:"accountBinding,omitempty"`
+	StagingTest    bool       `json:"stagingTest"`
+	DirectoryURL   string     `json:"directoryUrl"`
+	Email          string     `json:"email,omitempty"`
+	AccountURI     string     `json:"accountUri,omitempty"`
+	EABKeyID       string     `json:"eabKeyId,omitempty"`
+	Domains        []string   `json:"domains"`
+	CSR            []byte     `json:"csr"`
+	Challenge      Challenge  `json:"challenge"`
+	Deadline       *time.Time `json:"deadline,omitempty"`
 	// SecretNames names the secret of each credential, by its place: AccountKey, EABHMAC and the DNS provider's.
 	SecretNames map[string]string `json:"secrets,omitempty"`
 	// Secrets are the credentials' values, by the same places, once andaru-outbound has read them.
@@ -111,10 +114,11 @@ const (
 	Authorization = "authorization" // a webhook's
 )
 
-// Destination is what a job's secrets are read for: its account, its challenge (the DNS provider, where it sends
-// them) and the names of its secrets. A staging test keeps its order's, as it takes the same secrets (it sends no EAB).
+// Destination is what a job's secrets are read for: its account and its key's binding, its challenge (the DNS
+// provider, where it sends them) and the names of its secrets. A staging test keeps its order's, as it takes the same
+// secrets (it sends no EAB).
 func (j Job) Destination() string {
-	raw, _ := json.Marshal([]any{j.AccountID, j.Challenge, j.SecretNames}) // cannot fail
+	raw, _ := json.Marshal([]any{j.AccountID, j.AccountBinding, j.Challenge, j.SecretNames}) // cannot fail
 	return string(raw)
 }
 

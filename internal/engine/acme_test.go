@@ -145,7 +145,7 @@ func dnsTestOrder() config.ACMEOrder {
 	return config.ACMEOrder{ID: testOrderID, Name: "edge", AccountID: "aca_1", Domains: []string{"edge.example.com", "www.example.com"}, KeyAlgorithm: "ecdsa-p256",
 		RenewBeforeDays: 30, Enabled: true, Challenge: "dns-01", DNS01: &acme.DNS01{Provider: "cloudflare"},
 		Secrets: map[string]string{acme.AccountKey: "acme_key", acme.APIToken: "acme_cf"},
-		Account: config.ACMEAccount{ID: "aca_1", DirectoryURL: "https://ca.example/dir", Email: "a@example.com", Key: "-----BEGIN PRIVATE KEY-----\nTEST-ACCOUNT-KEY\n-----END PRIVATE KEY-----\n"}}
+		Account: config.ACMEAccount{ID: "aca_1", DirectoryURL: "https://ca.example/dir", Email: "a@example.com", KeyBinding: "b1"}}
 }
 
 func (b *acmeBench) state(t *testing.T) acmeStatusItem {
@@ -177,8 +177,7 @@ func TestACMEInitialIssuanceBindsCertificate(t *testing.T) {
 	}
 	job := b.jobs[0]
 	rawJob := string(mustJSON(t, job))
-	if job.DirectoryURL != "https://ca.example/dir" || job.StagingTest || job.SecretNames[acme.APIToken] != "acme_cf" || strings.Contains(rawJob, saved.keyPEM) ||
-		strings.Contains(rawJob, "TEST-ACCOUNT-KEY") {
+	if job.DirectoryURL != "https://ca.example/dir" || job.StagingTest || job.SecretNames[acme.APIToken] != "acme_cf" || strings.Contains(rawJob, saved.keyPEM) {
 		t.Fatalf("job %+v", job)
 	}
 	if !slices.Equal(b.renewed, []string{saved.certID + " acme"}) {
@@ -238,7 +237,8 @@ func TestACMEStagingTestMutatesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.c.wg.Wait()
-	if job := b.jobs[0]; job.DirectoryURL != acme.StagingDirectory || !job.StagingTest || job.EABKeyID != "" || job.Destination() != orderJob(order).Destination() {
+	if job := b.jobs[0]; job.DirectoryURL != acme.StagingDirectory || !job.StagingTest || job.EABKeyID != "" ||
+		job.Destination() != orderJob(order).Destination() {
 		t.Fatalf("job %+v", job)
 	}
 	if len(b.store.saved) != 0 || len(b.renewed) != 0 || len(b.notices) != 0 {
@@ -261,10 +261,8 @@ func TestACMERefusesMismatchedCertificates(t *testing.T) {
 			leaf, _ := pki.NewCA(pki.CARequest{CommonName: "edge.example.com", KeyAlgorithm: "ecdsa-p256", ValidDays: 30}, nil)
 			return acme.Result{OK: true, CertPEM: string(leaf.CertPEM)}
 		},
-		"missing name": nil, // set below: signs only the first domain
-		"outbound error": func(acme.Job) acme.Result {
-			return acme.Result{Error: msg.Wrap(msg.Detail, errors.New("urn:ietf:params:acme:error:dns: no TXT record"))}
-		},
+		"missing name":   nil, // set below: signs only the first domain
+		"outbound error": func(acme.Job) acme.Result { return acme.Result{Error: msg.Wrap(msg.Detail, errors.New("urn:ietf:params:acme:error:dns: no TXT record"))} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newACMEBench(t, dnsTestOrder())
@@ -381,9 +379,7 @@ func TestACMESchedulerRenewsDueOrders(t *testing.T) {
 	shortLived.CertificateNotAfter = time.Now().Add(6 * 24 * time.Hour)
 	b := newACMEBench(t, order)
 	b.store.settings.Orders = append(b.store.settings.Orders, fresh, shortLived)
-	b.answer = func(acme.Job) acme.Result {
-		return acme.Result{Error: msg.Wrap(msg.Detail, errors.New("rate limited"))}
-	}
+	b.answer = func(acme.Job) acme.Result { return acme.Result{Error: msg.Wrap(msg.Detail, errors.New("rate limited"))} }
 	safe := filepath.Join(b.c.systemRoot, generation.SafeModeBootFile)
 	if err := os.MkdirAll(filepath.Dir(safe), 0o755); err != nil || os.WriteFile(safe, nil, 0o644) != nil {
 		t.Fatal("safe mode marker")
@@ -415,10 +411,7 @@ func TestACMESchedulerRenewsDueOrders(t *testing.T) {
 func TestACMEAPI(t *testing.T) {
 	b := newACMEBench(t, dnsTestOrder())
 	block := make(chan struct{})
-	b.answer = func(acme.Job) acme.Result {
-		<-block
-		return acme.Result{Error: msg.Wrap(msg.Detail, errors.New("stopped"))}
-	}
+	b.answer = func(acme.Job) acme.Result { <-block; return acme.Result{Error: msg.Wrap(msg.Detail, errors.New("stopped"))} }
 	api := &acmeAPI{acme: b.c}
 	post := func(path string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()

@@ -3,9 +3,11 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"strings"
 	"testing"
 
+	"github.com/andaru-project/andaru/internal/acme"
 	"github.com/andaru-project/andaru/internal/pki"
 )
 
@@ -139,6 +141,26 @@ func TestACMEOrderSecretsAndWildcards(t *testing.T) {
 	}
 	if o := s.Config.ACME.Orders[0]; o.Challenge.DNS01.Cloudflare.APITokenRef.Secret != "acme_cf" || o.RenewBeforeDays != 20 || s.Secrets.Scopes["core"]["acme_cf"].Value != "cf-token" {
 		t.Fatalf("order after replace %+v", o)
+	}
+	// The order names its secrets by place, and andaru-outbound is given their values; the account's binding names its
+	// key by version, never by value, and changes with it.
+	settings := acmeSettingsOf(&s)
+	keyName := ACMESecretName(accountID, "key")
+	order := settings.Orders[0]
+	if !maps.Equal(order.Secrets, map[string]string{acme.AccountKey: keyName, acme.APIToken: "acme_cf"}) || order.Account.KeyBinding == "" {
+		t.Fatalf("order %+v", order)
+	}
+	out := outboundSecretsOf(&s)
+	if len(out.Orders) != 1 || string(out.Values["acme_cf"]) != "cf-token" || string(out.Values[keyName]) != s.Secrets.Scopes["core"][keyName].Value {
+		t.Fatalf("outbound %+v", out)
+	}
+	rekeyed := s
+	rekeyed.Secrets.Scopes = map[string]map[string]secretEntry{"core": maps.Clone(s.Secrets.Scopes["core"])}
+	e := rekeyed.Secrets.Scopes["core"][keyName]
+	e.Version = "99"
+	rekeyed.Secrets.Scopes["core"][keyName] = e
+	if b := acmeSettingsOf(&rekeyed).Orders[0].Account.KeyBinding; b == order.Account.KeyBinding || b == "" {
+		t.Fatalf("binding %q after a new key, %q before", b, order.Account.KeyBinding)
 	}
 	// A new provider needs its own secret.
 	hz := dnsOrder(accountID, "example.com")

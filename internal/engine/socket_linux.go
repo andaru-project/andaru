@@ -172,7 +172,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	dynamicDNS.secrets = secrets
 	writeSecrets := func() {
 		if err := secrets.rewrite(ctx); err != nil {
-			slog.Error("notification deliveries and dynamic DNS updates wait for their secrets", "error", err)
+			slog.Error("notification deliveries and dynamic DNS updates wait for their secrets, and ACME orders fail without them", "error", err)
 		}
 	}
 	writeSecrets()

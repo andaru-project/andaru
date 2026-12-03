@@ -55,7 +55,7 @@ func TestACMEOrderRoundTripIsNotDurable(t *testing.T) {
 	}
 	// A job for another provider than the one its secrets were saved for is not given them.
 	job.JobID, job.Challenge = "j2", acme.Challenge{Type: "dns-01", DNS01: &acme.DNS01{Provider: "webhook", URL: "https://elsewhere.example/"}}
-	if r := send(job); r.JobID != "j2" || r.OK || r.Error == nil || r.Error.Key != "outbound.secrets.otherDestination" {
+	if r := send(job); r.JobID != "j2" || r.OK || r.Error == nil || r.Error.Key != "acme.secretsUnavailable" {
 		t.Fatalf("result %+v", r)
 	}
 	db, err := sql.Open("sqlite3", filepath.Join(b.dir, "bus.db"))

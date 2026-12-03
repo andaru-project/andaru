@@ -56,6 +56,7 @@ const (
 	acmeRunRedirectFailed     msg.Key = "acme.run.redirectFailed"
 	acmeRunResponderLate      msg.Key = "acme.run.responderLate"
 	acmeRunSendFailed         msg.Key = "acme.run.sendFailed"
+	acmeRunSecretsUnwritten   msg.Key = "acme.run.secretsUnwritten"
 )
 
 const (
@@ -377,9 +378,11 @@ func (c *acmeCoordinator) orderStateLocked(id string) *acmeOrderState {
 	return st
 }
 
-// orderJob is the part of o's jobs that says where their secrets go: the account, the challenge and the secrets' names.
+// orderJob is the part of o's jobs that says where their secrets go: the account and its key's binding, the challenge
+// and the secrets' names.
 func orderJob(o config.ACMEOrder) acme.Job {
-	return acme.Job{OrderID: o.ID, AccountID: o.AccountID, Challenge: acme.Challenge{Type: o.Challenge, DNS01: o.DNS01}, SecretNames: o.Secrets}
+	return acme.Job{OrderID: o.ID, AccountID: o.AccountID, AccountBinding: o.Account.KeyBinding, Challenge: acme.Challenge{Type: o.Challenge, DNS01: o.DNS01},
+		SecretNames: o.Secrets}
 }
 
 func (c *acmeCoordinator) prepare(o config.ACMEOrder, staging bool, cached *acmeAccountState) (acme.Job, *acmeRun, []string, error) {
@@ -387,7 +390,7 @@ func (c *acmeCoordinator) prepare(o config.ACMEOrder, staging bool, cached *acme
 		names := strings.Join(o.Unresolved, ", ")
 		return acme.Job{}, nil, nil, newNotReady(msg.New(acmeSecretsUnresolved).With(map[string]any{"secrets": names}))
 	}
-	if o.Account.Key == "" {
+	if o.Account.KeyBinding == "" {
 		return acme.Job{}, nil, nil, newNotReady(msg.New(acmeAccountKeyMissing))
 	}
 	var ifaces []string
@@ -416,8 +419,7 @@ func (c *acmeCoordinator) prepare(o config.ACMEOrder, staging bool, cached *acme
 	job := orderJob(o)
 	job.JobID, job.StagingTest, job.DirectoryURL, job.Email, job.EABKeyID, job.Domains, job.CSR = hex.EncodeToString(id[:]), staging,
 		o.Account.DirectoryURL, o.Account.Email, o.Account.EABKeyID, o.Domains, csr
-	sum := sha256.Sum256([]byte(o.Account.DirectoryURL + "\x00" + o.Account.Key))
-	binding := hex.EncodeToString(sum[:])
+	binding := o.Account.KeyBinding
 	if staging {
 		// A staging test registers its own account at Let's Encrypt's staging directory, which knows no EAB.
 		job.DirectoryURL, job.EABKeyID, binding = acme.StagingDirectory, "", ""
@@ -483,7 +485,7 @@ func (c *acmeCoordinator) execute(ctx context.Context, run *acmeRun, job acme.Jo
 	}
 	// The values the job names are in the file before it is published; andaru-outbound fails a job without them.
 	if err := c.secrets.write(ctx); err != nil {
-		slog.Error("acme: an order runs without its secrets", "order", job.OrderID, "error", err)
+		return failed(msg.Wrap(acmeRunSecretsUnwritten, err))
 	}
 	payload, err := bus.NewEvent(acme.JobType, "engine", job)
 	if err == nil {

@@ -3,7 +3,6 @@ package outbound
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"time"
 
@@ -12,8 +11,13 @@ import (
 	"github.com/andaru-project/andaru/internal/msg"
 )
 
-// acmeResultUnpublished is why an order that got its certificate failed: its result did not reach the engine.
-const acmeResultUnpublished msg.Key = "acme.resultUnpublished"
+const (
+	// acmeResultUnpublished is why an order that got its certificate failed: its result did not reach the engine.
+	acmeResultUnpublished msg.Key = "acme.resultUnpublished"
+	// acmeSecretsUnavailable is why an order failed before it started: its credentials were not in the secrets file
+	// for it, as the engine read the order. The next run reads them again.
+	acmeSecretsUnavailable msg.Key = "acme.secretsUnavailable"
+)
 
 const (
 	acmeIssueTimeout = 14 * time.Minute
@@ -82,20 +86,15 @@ func (s *Service) handleACME(ctx context.Context, c *bus.Client, http01Slot, dns
 		}
 	}
 	s.Log.Info("ACME order started", "order", orderID, "job", e.Data.JobID, "challenge", e.Data.Challenge.Type, "staging", e.Data.StagingTest)
-	var res acme.Result
 	// The secrets are read at the run, as a delivery's are: the job names them, and the engine wrote them first.
-	var unavailable error
-	if len(e.Data.SecretNames) > 0 {
-		e.Data.Secrets, unavailable = s.secrets(orderID, e.Data.Destination(), e.Data.SecretNames)
-	}
-	if unavailable != nil {
-		m, ok := errors.AsType[*msg.Error](unavailable)
-		if !ok {
-			m = msg.Wrap(secretsUnreadable, unavailable)
-		}
-		s.Log.Warn("ACME order without its secrets", "order", orderID, "job", e.Data.JobID, "error", m)
-		res = acme.Result{JobID: e.Data.JobID, OrderID: orderID, AccountID: e.Data.AccountID, StagingTest: e.Data.StagingTest, Error: m}
+	var res acme.Result
+	secrets, err := s.secrets(orderID, e.Data.Destination(), e.Data.SecretNames)
+	if err != nil {
+		s.Log.Warn("ACME order without its secrets", "order", orderID, "job", e.Data.JobID, "error", err)
+		res = acme.Result{JobID: e.Data.JobID, OrderID: orderID, AccountID: e.Data.AccountID, StagingTest: e.Data.StagingTest,
+			Error: msg.New(acmeSecretsUnavailable)}
 	} else {
+		e.Data.Secrets = secrets
 		res = runIssuer.Issue(jobCtx, e.Data)
 	}
 	// Release the worker slot before publishing so a slow bus reply cannot hold port 8480 or block other orders.

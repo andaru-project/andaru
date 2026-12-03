@@ -2,7 +2,9 @@ package config
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
@@ -361,8 +363,8 @@ func validateDNS01(p string, d *acmeDNS01, bad func(string, *msg.Error)) {
 	}
 }
 
-// ACMEOrder is one saved order with its account, for an issuance or its status. Its account key must never be
-// logged or sent anywhere: andaru-outbound reads it, as the other credentials, from the secrets file.
+// ACMEOrder is one saved order with its account, for an issuance or its status. It names its credentials:
+// andaru-outbound reads their values from the secrets file.
 type ACMEOrder struct {
 	ID, Name, AccountID, CertificateID string
 	Domains                            []string
@@ -384,10 +386,11 @@ type ACMEOrder struct {
 	Secrets map[string]string
 }
 
-// ACMEAccount is an account with its key, which the engine binds its registration to.
+// ACMEAccount is an account. KeyBinding stands for its directory and its key's current value, hashed from the key
+// secret's name and version, never the value; it is empty when the key has none.
 type ACMEAccount struct {
 	ID, Name, DirectoryURL, Email, EABKeyID string
-	Key                                     string
+	KeyBinding                              string
 }
 
 // ACMESettings are the saved head's orders, and the IDs of all its accounts.
@@ -434,8 +437,9 @@ func acmeSettingsOf(state *savedState) (result ACMESettings) {
 			out.Account = ACMEAccount{ID: a.ID, Name: a.Name, DirectoryURL: a.DirectoryURL, Email: a.Email, EABKeyID: a.EABKeyID}
 			name(acme.EABHMAC, "/acme/accounts/"+a.ID+"/eabHmacRef", a.EABHMACRef)
 			name(acme.AccountKey, "/acme/accounts/"+a.ID+"/accountKeyRef", a.AccountKeyRef)
-			if r := a.AccountKeyRef; r != nil && !r.Unresolved {
-				out.Account.Key = core[r.Secret].Value
+			if r := a.AccountKeyRef; r != nil && !r.Unresolved && core[r.Secret].Value != "" {
+				sum := sha256.Sum256([]byte(a.DirectoryURL + "\x00" + r.Secret + "\x00" + string(core[r.Secret].Version)))
+				out.Account.KeyBinding = hex.EncodeToString(sum[:])
 			}
 		}
 		if h := o.Challenge.HTTP01; h != nil {
