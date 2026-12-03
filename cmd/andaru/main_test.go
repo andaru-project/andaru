@@ -9,6 +9,7 @@ import (
 	"github.com/andaru-project/andaru/internal/redact"
 	"github.com/andaru-project/andaru/internal/secret"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -700,5 +701,20 @@ func TestScrubbedLoggerScrubs(t *testing.T) {
 	scrubbedLogger(&out).Warn("login hunter2!x refused", "password", "plain-pw", "user", "bob")
 	if s := out.String(); strings.Contains(s, "hunter2") || strings.Contains(s, "plain-pw") || !strings.Contains(s, "user=bob") {
 		t.Fatalf("logged %s", s)
+	}
+}
+
+// andaru-outbound's fatal error and the logs of what it runs are scrubbed of the values it knows.
+func TestOutboundOutputIsScrubbed(t *testing.T) {
+	defer slog.SetDefault(slog.Default())
+	defer redact.Learn(nil)
+	redact.Learn([]secret.SecretValue{"hunter2!x"})
+	var stderr bytes.Buffer
+	if code := outboundCommand(context.Background(), []string{"-cache-dir", "/tmp/hunter2!x"}, io.Discard, &stderr); code != 1 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	slog.Warn("from a package", "detail", "hunter2!x", "token", "t")
+	if s := stderr.String(); strings.Contains(s, "hunter2") || strings.Contains(s, "token=t") || !strings.Contains(s, "from a package") {
+		t.Fatalf("stderr %s", s)
 	}
 }
