@@ -947,7 +947,7 @@
   "dashboard.drag.positionInColumn": "position {position} of {total} in column {column}",
   "dashboard.drag.putBack": "{name} was put back.",
   "dashboard.drag.start": "Picked up {name}, at {place}.",
-  "dashboard.firewall.allowed": "Allowed",
+  "dashboard.firewall.allowed": "Allowed by rules",
   "dashboard.firewall.blocked": "Blocked",
   "dashboard.firewall.more": "Rules",
   "dashboard.firewall.notCounted": "Not counted",

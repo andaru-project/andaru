@@ -40,17 +40,21 @@ func (n RuleCount) plus(m RuleCount) RuleCount {
 	return RuleCount{n.Packets + m.Packets, n.Bytes + m.Bytes, n.Attempts + m.Attempts, n.ConnectionPackets + m.ConnectionPackets, n.ConnectionBytes + m.ConnectionBytes}
 }
 
-// since is what n counted after fold f of the same table, field by field; another table's counters are all new. A
-// counter below its fold was reset (nft reset counters): all it holds is new. One reset by hand and grown past its
-// fold before the next read is counted short by the fold.
+// since is what n counted after fold f of the same table; another table's counters are all new. Each kernel
+// counter's packets and bytes go together: one below its fold was reset (nft reset counters), and all it holds is
+// new. One reset by hand and grown past its fold before the next read is counted short by the fold.
 func (n RuleCount) since(f RuleCount, same bool) RuleCount {
-	d := func(n, f uint64) uint64 {
-		if same && n >= f {
-			return n - f
+	pair := func(p, b, fp, fb uint64) (uint64, uint64) {
+		if same && p >= fp && b >= fb {
+			return p - fp, b - fb
 		}
-		return n
+		return p, b
 	}
-	return RuleCount{d(n.Packets, f.Packets), d(n.Bytes, f.Bytes), d(n.Attempts, f.Attempts), d(n.ConnectionPackets, f.ConnectionPackets), d(n.ConnectionBytes, f.ConnectionBytes)}
+	var d RuleCount
+	d.Packets, d.Bytes = pair(n.Packets, n.Bytes, f.Packets, f.Bytes)
+	d.Attempts, _ = pair(n.Attempts, 0, f.Attempts, 0)
+	d.ConnectionPackets, d.ConnectionBytes = pair(n.ConnectionPackets, n.ConnectionBytes, f.ConnectionPackets, f.ConnectionBytes)
+	return d
 }
 
 // Totals are what the firewall's rules and default policies blocked and allowed, deleted rules' too.
@@ -103,8 +107,8 @@ func (c ruleCounters) view(live liveTable) ruleCounters {
 }
 
 // liveCounters sums the counters of table inet andaru's rules by their comment, the rule's ID, and its named counters
-// by theirs: attempts_* count a refusal's attempts, connections_* the traffic of an allow rule's connections. Rules
-// without a counter are not a rule's; a rule's line that does not accept refuses. No table counts nothing.
+// by theirs: attempts_* count a refusal's attempts, and make the rule one that refuses; connections_* count the
+// traffic of an allow rule's connections. Rules without a counter are not a rule's. No table counts nothing.
 func liveCounters(ctx context.Context, root string, run func(ctx context.Context, name string, args ...string) ([]byte, error)) (liveTable, error) {
 	// -t leaves out the sets' elements, which URL and host-name aliases make large.
 	out, err := run(ctx, "/usr/sbin/nft", "-t", "-j", "list", "table", "inet", "andaru")
@@ -151,21 +155,12 @@ func liveCounters(ctx context.Context, root string, run func(ctx context.Context
 		if item.Rule == nil || item.Rule.Comment == "" {
 			continue
 		}
-		var counted, accepts bool
 		for _, raw := range item.Rule.Expr {
-			// An expression that is not an object is not a counter, nor an accept.
-			var e map[string]json.RawMessage
-			_ = json.Unmarshal(raw, &e)
-			var n RuleCount
-			if raw, ok := e["counter"]; ok && json.Unmarshal(raw, &n) == nil {
-				live.Counts[item.Rule.Comment] = live.Counts[item.Rule.Comment].plus(n)
-				counted = true
+			// An expression that is not an object is not a counter.
+			var e struct{ Counter *RuleCount }
+			if json.Unmarshal(raw, &e) == nil && e.Counter != nil {
+				live.Counts[item.Rule.Comment] = live.Counts[item.Rule.Comment].plus(*e.Counter)
 			}
-			_, a := e["accept"]
-			accepts = accepts || a
-		}
-		if counted && !accepts {
-			live.Blocked[item.Rule.Comment] = true
 		}
 	}
 	return live, nil

@@ -41,14 +41,15 @@ const acmeMark = "0x40000000"
 // the rule's slot in ruleSlotMask: port forwards hold the low 16 bits, UPnP bit 27, IPsec's packet marks bits 28 and
 // 29, ACME bit 30. The slot names the rule's named counters, through the attempts and connections maps.
 const (
-	ruleSlotMask = "0x07ff0000"
-	ruleSlotKeep = "0xf800ffff"
+	slotBits = 0x07ff0000
 	// ruleSlots is how many rules have a slot; the two above are the default policies'.
-	ruleSlots           = 2045
-	policySlotForward   = 2046
-	policySlotInput     = 2047
-	attemptedSetTimeout = "2m"
+	ruleSlots         = 2045
+	policySlotForward = 2046
+	policySlotInput   = 2047
 )
+
+// ruleSlotMask selects a slot in a mark; ruleSlotKeep keeps every other bit when a slot is set.
+var ruleSlotMask, ruleSlotKeep = fmt.Sprintf("0x%08x", slotBits), fmt.Sprintf("0x%08x", ^uint32(slotBits))
 
 // policyCounter starts the ID the counters of a chain's default policy are kept by, as a rule's are by its ID; the
 // chain's name follows it. It is generation.PolicyCounter, which reads them.
@@ -362,11 +363,11 @@ func (r *renderer) filterChains() {
 	for _, c := range f.counters {
 		body.WriteString("\t" + c + "\n")
 	}
-	fmt.Fprintf(&body, "\tmap attempts { type mark : counter;%s }\n", elements(f.attempts))
-	fmt.Fprintf(&body, "\tmap connections { type mark : counter;%s }\n", elements(f.connections))
+	fmt.Fprintf(&body, "\tmap attempts { type mark : counter;%s }\n", setElements(f.attempts))
+	fmt.Fprintf(&body, "\tmap connections { type mark : counter;%s }\n", setElements(f.connections))
 	for _, fam := range []family{4, 6} {
-		fmt.Fprintf(&body, "\tset attempted_%d { type %s . %[2]s . inet_proto . inet_service . inet_service; flags dynamic, timeout; timeout %s; size 65536; }\n",
-			fam, map[family]string{4: "ipv4_addr", 6: "ipv6_addr"}[fam], attemptedSetTimeout)
+		fmt.Fprintf(&body, "\tset attempted_%d { type %s . %[2]s . inet_proto . inet_service . inet_service; flags dynamic, timeout; timeout 2m; size 65536; }\n",
+			fam, map[family]string{4: "ipv4_addr", 6: "ipv6_addr"}[fam])
 	}
 	chain := func(name, hook string, lines []string) {
 		fmt.Fprintf(&body, "\tchain %s {\n", name)
@@ -557,10 +558,7 @@ func (f *filter) set(name, typ, flags string, elements []string, comment string)
 	if comment != "" {
 		s += fmt.Sprintf(" comment %q;", comment)
 	}
-	if len(elements) > 0 {
-		s += " elements = { " + strings.Join(elements, ", ") + " };"
-	}
-	f.sets = append(f.sets, s+" }")
+	f.sets = append(f.sets, s+setElements(elements)+" }")
 }
 
 // addresses renders each address object as one interval set per family it holds.
@@ -863,14 +861,15 @@ func (f *filter) rule(r rule) []string {
 					parts = append(parts, fmt.Sprintf("log prefix %q", "andaru "+r.ID+" "))
 				}
 				mark := slotMark(f.slots[r.ID])
-				switch {
-				case r.Action == "accept":
+				if r.Action == "accept" {
 					// The connection's mark names the rule, whose connections counter counts the rest of its traffic.
 					parts = append(parts, "ct mark set ct mark & "+ruleSlotKeep+" | "+mark, "accept")
-				case r.Action == "reject" && s.Protocol == "tcp":
-					parts = append(parts, "meta mark set meta mark & "+ruleSlotKeep+" | "+mark, "goto block_reset")
-				default:
-					parts = append(parts, "meta mark set meta mark & "+ruleSlotKeep+" | "+mark, "goto block_"+r.Action)
+				} else {
+					chain := "block_" + r.Action
+					if r.Action == "reject" && s.Protocol == "tcp" {
+						chain = "block_reset"
+					}
+					parts = append(parts, "meta mark set meta mark & "+ruleSlotKeep+" | "+mark, "goto "+chain)
 				}
 				parts = append(parts, fmt.Sprintf("comment %q", r.ID))
 				lines = append(lines, strings.Join(parts, " "))
@@ -889,7 +888,7 @@ func (f *filter) rule(r rule) []string {
 
 // connectionCount counts a packet of a connection to the rule that allowed it, which its conntrack mark names; a
 // connection no rule allowed has no counter in the map, and the line ends there.
-const connectionCount = "ct state established,related counter name ct mark & " + ruleSlotMask + " map @connections"
+var connectionCount = "ct state established,related counter name ct mark & " + ruleSlotMask + " map @connections"
 
 // policyDrop is a chain's last line: it counts what the default policy drops, as a block rule's line counts what it
 // refuses.
@@ -913,7 +912,8 @@ func (f *filter) namedCounter(kind string, slot int, id string) {
 
 func slotMark(slot int) string { return fmt.Sprintf("0x%08x", slot<<16) }
 
-func elements(e []string) string {
+// setElements declares a set's or map's elements, none for none.
+func setElements(e []string) string {
 	if len(e) == 0 {
 		return ""
 	}
@@ -924,7 +924,8 @@ func elements(e []string) string {
 // connection opened before a reload is counted to its rule after it: its ID's hash, or the next free slot after it.
 // shortcut: a rule whose hash another takes moves when that rule comes or goes, and its connections open across the
 // reload count to the slot's new owner, or to none; keep slots in state should that ever matter. Rules past ruleSlots
-// have none, and count no attempts or connection traffic; widen the mask if anyone ever has that many.
+// have none: they count no attempts or connection traffic, and what one refuses counts as allowed in the totals;
+// widen the mask if anyone ever has that many.
 func ruleSlotsOf(rules []rule) map[string]int {
 	ids := make([]string, 0, len(rules))
 	for _, r := range rules {

@@ -53,7 +53,7 @@ it('shows what the firewall blocked and allowed in total', async () => {
   await mount(['status.read']);
   const firewall = screen.getByRole('region', { name: 'Firewall' });
   expect(await within(firewall).findByRole('row', { name: /Blocked/ })).toHaveTextContent('Blocked4212,3452.0 KiB');
-  expect(within(firewall).getByRole('row', { name: /Allowed/ })).toHaveTextContent('Allowed—1002.0 KiB');
+  expect(within(firewall).getByRole('row', { name: /Allowed by rules/ })).toHaveTextContent('Allowed by rules—1002.0 KiB');
   expect(screen.getByRole('link', { name: 'Firewall: Rules' })).toHaveAttribute('href', '/firewall/rules');
 });
 

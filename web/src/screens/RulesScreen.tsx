@@ -130,7 +130,7 @@ function Row({ item, position, names: known, counters, canWrite, unlocked, busy,
       </Table.Td>
       <Table.Td data-label={t('rules.column.name')}><Text size="sm" fw={600}>{rule.name}</Text>{rule.description && <Text size="sm" c="dimmed">{rule.description}</Text>}</Table.Td>
       {/* A rule the counters do not name has matched nothing since it was added. */}
-      {counters && <Table.Td data-label={t('rules.column.traffic')}><CounterFigures count={counters[rule.id] ?? { packets: 0, bytes: 0 }} blocked={rule.action !== 'accept'} /></Table.Td>}
+      {counters && <Table.Td data-label={t('rules.column.traffic')}><CounterFigures count={counters[rule.id]} blocked={rule.action !== 'accept'} /></Table.Td>}
       {canWrite && (
         <Table.Td className="rule-actions">
           <Group gap="xs" wrap="nowrap">

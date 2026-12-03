@@ -212,3 +212,15 @@ func TestCountersByKind(t *testing.T) {
 		t.Fatalf("rul_b = %+v", n)
 	}
 }
+
+// A kernel counter's packets and bytes are reset together: either below its fold makes all of both new.
+func TestSinceResetsPacketsAndBytesTogether(t *testing.T) {
+	fold := RuleCount{Packets: 10, Bytes: 200, Attempts: 4, ConnectionPackets: 7, ConnectionBytes: 70}
+	got := RuleCount{Packets: 5, Bytes: 300, Attempts: 6, ConnectionPackets: 9, ConnectionBytes: 90}.since(fold, true)
+	if want := (RuleCount{Packets: 5, Bytes: 300, Attempts: 2, ConnectionPackets: 2, ConnectionBytes: 20}); got != want {
+		t.Fatalf("since = %+v, want %+v", got, want)
+	}
+	if got := fold.since(fold, false); got != fold {
+		t.Fatalf("another table's counters: %+v", got)
+	}
+}

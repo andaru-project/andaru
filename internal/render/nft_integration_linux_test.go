@@ -176,14 +176,9 @@ func TestFilterInNamespace(t *testing.T) {
 	if got := counters["attempts "+policyCounter+"forward"]; got != 1 {
 		t.Errorf("the forward policy counted %d attempts, want 1", got)
 	}
-	connections := uint64(0)
-	for name, n := range counters {
-		if strings.HasPrefix(name, "connections ") {
-			connections += n
-		}
-	}
-	if connections == 0 {
-		t.Errorf("no allowed connection's traffic was counted: %v", counters)
+	// The LAN's connection to the WAN's port 80, past its SYN: the SYN-ACK, the ACK and the closing packets at least.
+	if got := counters["connections rul_00000003-0000-4000-8000-000000000003"]; got < 3 {
+		t.Errorf("the LAN's allow rule counted %d packets of its connection, want 3 or more: %v", got, counters)
 	}
 }
 
