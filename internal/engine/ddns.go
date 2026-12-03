@@ -393,9 +393,12 @@ func (c *ddnsCoordinator) schedule(ctx context.Context) time.Duration {
 			st = &ddnsEntryState{Hash: e.Hash}
 			c.state.Entries[e.ID] = st
 		}
-		if !e.Enabled || st.Failures == 0 && !st.Held {
+		switch t, ok := c.told[e.ID]; {
+		case !e.Enabled || st.Failures == 0 && !st.Held:
 			// No notice stands for it: cleared once a run, and again until the bus takes the clear.
 			c.tell(e, st, false, nil)
+		case ok && !t.published:
+			c.publishTold(e.ID, t) // what the bus refused last, a raise or a clear
 		}
 		if !e.Enabled {
 			continue
@@ -643,7 +646,7 @@ func (c *ddnsCoordinator) take(topic string, payload []byte) error {
 			sent = true
 			fs.Result, fs.Error = "failed", o.o.Error
 			failure, stop = cmp.Or(failure, o.o.Error), stop || o.o.Stop
-			if o.o.Address != "" {
+			if o.o.Address != "" && fs.Waiting == nil {
 				fs.Current = o.o.Address
 			}
 		}
@@ -716,14 +719,20 @@ func (c *ddnsCoordinator) tell(e config.DDNSEntry, st *ddnsEntryState, raise boo
 			r.Detail = notify.Clip(msg.New(noticeDDNSHeld).With(map[string]any{"reason": reason}))
 		}
 	}
-	topic, payload, err := notify.Event(ddnsSource, r)
+	c.publishTold(e.ID, ddnsTold{reason: why, raised: r})
+}
+
+// publishTold publishes an entry's notice, and records it with whether the bus took it.
+func (c *ddnsCoordinator) publishTold(id string, t ddnsTold) {
+	topic, payload, err := notify.Event(ddnsSource, t.raised)
 	if err == nil {
 		err = c.publish(topic, payload, true)
 	}
 	if err != nil {
-		c.log.Warn("dynamic DNS notification not published", "entry", e.ID, "error", err)
+		c.log.Warn("dynamic DNS notification not published", "entry", id, "error", err)
 	}
-	c.told[e.ID] = ddnsTold{reason: why, raised: r, published: err == nil}
+	t.published = err == nil
+	c.told[id] = t
 }
 
 // updateNow asks for an entry's update now; ok is false when id is no enabled entry. One entry is asked for at most

@@ -960,3 +960,26 @@ func TestDDNSClearRetriedAndLateCheck(t *testing.T) {
 		t.Fatalf("status %+v", st.Entries[0].IPv4)
 	}
 }
+
+// A raise the bus refused, of a held entry, which tries nothing more, is published at the next pass; so is a refused
+// clear of a hold Update now lifted.
+func TestDDNSRefusedNoticeRetried(t *testing.T) {
+	b := newDDNSBench(t)
+	c := b.coordinator()
+	c.schedule(context.Background())
+	job := b.take()[0]
+	b.refuse = true
+	b.answer(c, job, &ddns.Outcome{Address: "8.8.8.8", Error: ddnsText("status 403"), Stop: true})
+	b.refuse = false
+	c.schedule(context.Background())
+	if len(b.notices) != 1 || !strings.Contains(b.notices[0].Detail.Error(), "not tried again") {
+		t.Fatalf("notices %+v", b.notices)
+	}
+	b.cleared, b.refuse = nil, true
+	_, _, _ = c.updateNow(context.Background(), "ddn_a")
+	b.refuse = false
+	c.schedule(context.Background())
+	if !slices.Equal(b.cleared, []string{"ddns/ddn_a"}) {
+		t.Fatalf("cleared %v", b.cleared)
+	}
+}
