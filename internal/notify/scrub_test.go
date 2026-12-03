@@ -16,10 +16,11 @@ import (
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // testSecrets are a secret store's values, by a name that says what each is for.
-var testSecrets = map[string]string{
+var testSecrets = map[string]secret.SecretValue{
 	"hookURL":   "https://hooks.example/T0KEN/abc?x=1&y=2",
 	"apiToken":  "s3cr3t-T0ken+/=",
 	"password":  "hunter2!x",
@@ -79,7 +80,7 @@ func TestScrubText(t *testing.T) {
 // than the groups it shares with the bytes around it, two bytes of it at each end at most.
 func TestScrubBasicCredentials(t *testing.T) {
 	for _, password := range []string{"correct-horse-battery", "hunter", "hunter7"} { // short ones share most groups
-		forms := secretForms([]string{password})
+		forms := secretForms([]secret.SecretValue{secret.SecretValue(password)})
 		for _, user := range []string{"u", "us", "use", "user", "\x00admin\x00"} {
 			enc := base64.StdEncoding.EncodeToString([]byte(user + ":" + password))
 			got := scrubText("Authorization: Basic "+enc, forms)
@@ -183,7 +184,7 @@ func TestUnreadSecretsSkipTheEvent(t *testing.T) {
 	addonTries = 2
 	b := newBench(t)
 	layer, err := Open(filepath.Join(b.dir, "other.db"), b.events, slog.New(slog.DiscardHandler), nil, nil,
-		func() ([]string, error) { return nil, errors.New("store locked") })
+		func() ([]secret.SecretValue, error) { return nil, errors.New("store locked") })
 	if err != nil {
 		t.Fatal(err)
 	}

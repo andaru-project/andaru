@@ -15,6 +15,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/dnsapi"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // APISettings are the settings of the DNS API providers. They apply to a record Andaru creates; one that exists keeps
@@ -59,7 +60,7 @@ type cloudflare struct{}
 func (cloudflare) Families() (bool, bool) { return true, true }
 
 func (cloudflare) Update(ctx context.Context, n *Net, job Job, due, _ map[string]netip.Addr) map[string]Outcome {
-	client, base, token, s := n.HTTP("", "", false), n.endpoint("cloudflare"), string(job.Secrets["apiToken"]), apiSettings(job)
+	client, base, token, s := n.HTTP("", "", false), n.endpoint("cloudflare"), job.Secrets["apiToken"], apiSettings(job)
 	zoneID, err := dnsapi.CloudflareZone(ctx, client, base, token, names(job.Hostname))
 	return each(due, func(family string, a netip.Addr) Outcome {
 		switch {
@@ -109,7 +110,7 @@ type hetzner struct{}
 func (hetzner) Families() (bool, bool) { return true, true }
 
 func (hetzner) Update(ctx context.Context, n *Net, job Job, due, _ map[string]netip.Addr) map[string]Outcome {
-	client, base, token, s := n.HTTP("", "", false), n.endpoint("hetzner"), string(job.Secrets["apiToken"]), apiSettings(job)
+	client, base, token, s := n.HTTP("", "", false), n.endpoint("hetzner"), job.Secrets["apiToken"], apiSettings(job)
 	zoneID, zone, err := dnsapi.HetznerZone(ctx, client, base, token, names(job.Hostname))
 	return each(due, func(family string, a netip.Addr) Outcome {
 		switch {
@@ -188,7 +189,7 @@ type hetznerAction struct {
 
 // wait asks for a running action until it succeeds or fails, or ctx ends. Its error is a *msg.Error but for a failed
 // call's.
-func (a hetznerAction) wait(ctx context.Context, client *http.Client, base, token string) error {
+func (a hetznerAction) wait(ctx context.Context, client *http.Client, base string, token secret.SecretValue) error {
 	for {
 		switch a.Status {
 		case "success":
@@ -216,7 +217,7 @@ type digitalocean struct{}
 func (digitalocean) Families() (bool, bool) { return true, true }
 
 func (digitalocean) Update(ctx context.Context, n *Net, job Job, due, _ map[string]netip.Addr) map[string]Outcome {
-	client, base, token, s := n.HTTP("", "", false), n.endpoint("digitalocean"), string(job.Secrets["apiToken"]), apiSettings(job)
+	client, base, token, s := n.HTTP("", "", false), n.endpoint("digitalocean"), job.Secrets["apiToken"], apiSettings(job)
 	domain, err := dnsapi.DigitalOceanDomain(ctx, client, base, token, names(job.Hostname))
 	return each(due, func(family string, a netip.Addr) Outcome {
 		switch {
@@ -267,7 +268,7 @@ func (porkbun) Families() (bool, bool) { return true, true }
 
 func (porkbun) Update(ctx context.Context, n *Net, job Job, due, _ map[string]netip.Addr) map[string]Outcome {
 	client, base, s := n.HTTP("", "", false), n.endpoint("porkbun"), apiSettings(job)
-	apiKey, secretKey := string(job.Secrets["apiKey"]), string(job.Secrets["secretKey"])
+	apiKey, secretKey := job.Secrets["apiKey"], job.Secrets["secretKey"]
 	keys := func(extra map[string]any) map[string]any { return dnsapi.PorkbunKeys(apiKey, secretKey, extra) }
 	domain, err := dnsapi.PorkbunDomain(ctx, client, base, apiKey, secretKey, names(job.Hostname))
 	return each(due, func(family string, a netip.Addr) Outcome {

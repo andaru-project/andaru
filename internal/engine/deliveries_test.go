@@ -132,7 +132,7 @@ func TestDeliverNotifications(t *testing.T) {
 		ops.job.Webhook == nil || !reflect.DeepEqual(ops.job.Secrets, opsChannel.Secrets) {
 		t.Fatalf("ops job %+v", ops)
 	}
-	if plain.topic != "delivery/ntf_plain" || plain.job.ID != e.ID+":ntf_plain" || plain.job.Webhook.Headers != nil {
+	if plain.topic != "delivery/ntf_plain" || plain.job.ID != e.ID+":ntf_plain" {
 		t.Fatalf("plain job %+v", plain)
 	}
 

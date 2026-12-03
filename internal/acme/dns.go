@@ -14,6 +14,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/dnsapi"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Why a DNS-01 challenge failed.
@@ -139,8 +140,8 @@ var (
 )
 
 func (is *Issuer) cloudflare(ctx context.Context, client *http.Client, p DNS01, fqdn, value string) (func(context.Context) error, error) {
-	base, auth := is.endpoint("cloudflare"), dnsapi.Bearer(p.APIToken)
-	zoneID, err := dnsapi.CloudflareZone(ctx, client, base, p.APIToken, zones(fqdn))
+	base, auth := is.endpoint("cloudflare"), dnsapi.Bearer(secret.SecretValue(p.APIToken))
+	zoneID, err := dnsapi.CloudflareZone(ctx, client, base, secret.SecretValue(p.APIToken), zones(fqdn))
 	if err != nil {
 		return nil, msg.New(dnsProviderFailed).With(map[string]any{"provider": "cloudflare", "detail": err.Error()})
 	}
@@ -167,8 +168,8 @@ func (is *Issuer) cloudflare(ctx context.Context, client *http.Client, p DNS01, 
 }
 
 func (is *Issuer) hetzner(ctx context.Context, client *http.Client, p DNS01, fqdn, value string) (func(context.Context) error, error) {
-	base, auth := is.endpoint("hetzner"), dnsapi.Bearer(p.APIToken)
-	zoneID, zoneName, err := dnsapi.HetznerZone(ctx, client, base, p.APIToken, zones(fqdn))
+	base, auth := is.endpoint("hetzner"), dnsapi.Bearer(secret.SecretValue(p.APIToken))
+	zoneID, zoneName, err := dnsapi.HetznerZone(ctx, client, base, secret.SecretValue(p.APIToken), zones(fqdn))
 	if err != nil {
 		return nil, msg.New(dnsProviderFailed).With(map[string]any{"provider": "hetzner", "detail": err.Error()})
 	}
@@ -190,8 +191,8 @@ func (is *Issuer) hetzner(ctx context.Context, client *http.Client, p DNS01, fqd
 }
 
 func (is *Issuer) digitalocean(ctx context.Context, client *http.Client, p DNS01, fqdn, value string) (func(context.Context) error, error) {
-	base, auth := is.endpoint("digitalocean"), dnsapi.Bearer(p.APIToken)
-	domain, err := dnsapi.DigitalOceanDomain(ctx, client, base, p.APIToken, zones(fqdn))
+	base, auth := is.endpoint("digitalocean"), dnsapi.Bearer(secret.SecretValue(p.APIToken))
+	domain, err := dnsapi.DigitalOceanDomain(ctx, client, base, secret.SecretValue(p.APIToken), zones(fqdn))
 	if err != nil {
 		return nil, msg.New(dnsProviderFailed).With(map[string]any{"provider": "digitalocean", "detail": err.Error()})
 	}
@@ -218,12 +219,13 @@ func (is *Issuer) digitalocean(ctx context.Context, client *http.Client, p DNS01
 
 func (is *Issuer) porkbun(ctx context.Context, client *http.Client, p DNS01, fqdn, value string) (func(context.Context) error, error) {
 	base := is.endpoint("porkbun")
-	keys := func(extra map[string]any) map[string]any { return dnsapi.PorkbunKeys(p.APIKey, p.SecretKey, extra) }
+	apiKey, secretKey := secret.SecretValue(p.APIKey), secret.SecretValue(p.SecretKey)
+	keys := func(extra map[string]any) map[string]any { return dnsapi.PorkbunKeys(apiKey, secretKey, extra) }
 	type answer struct {
 		Status string          `json:"status"`
 		ID     json.RawMessage `json:"id"`
 	}
-	domain, err := dnsapi.PorkbunDomain(ctx, client, base, p.APIKey, p.SecretKey, zones(fqdn))
+	domain, err := dnsapi.PorkbunDomain(ctx, client, base, apiKey, secretKey, zones(fqdn))
 	if err != nil {
 		return nil, msg.New(dnsProviderFailed).With(map[string]any{"provider": "porkbun", "detail": err.Error()})
 	}

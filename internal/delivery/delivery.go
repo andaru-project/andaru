@@ -56,8 +56,8 @@ const (
 )
 
 // Job is one notification for one channel, with what the channel needs to send it. It names the channel's secrets,
-// never their values: andaru-outbound reads those from SecretsFile into the targets' credential fields, which no
-// JSON carries.
+// never their values: andaru-outbound reads those from SecretsFile at each attempt and hands them to the sender beside
+// the job, which never holds them.
 type Job struct {
 	// ID is the notification event's ID and the channel's: a job published again keeps it.
 	ID      string  `json:"id"`
@@ -97,39 +97,33 @@ type Message struct {
 	Raised   time.Time    `json:"raised"`
 }
 
-// WebhookTarget is an HTTP POST of the message's JSON.
-type WebhookTarget struct {
-	URL     string            `json:"-"`
-	Headers map[string]string `json:"-"`
-}
+// The targets below are where a channel sends; its credentials are secrets, by these places in Secrets.
 
-// NtfyTarget is a topic on an ntfy server; Token, when set, is sent as a bearer token.
+// WebhookTarget is an HTTP POST of the message's JSON to the secret at /webhook/url, with the one at
+// /webhook/authorization, when set, as its Authorization header.
+type WebhookTarget struct{}
+
+// NtfyTarget is a topic on an ntfy server; the secret at /ntfy/token, when set, is sent as a bearer token.
 type NtfyTarget struct {
 	Server string `json:"server"`
 	Topic  string `json:"topic"`
-	Token  string `json:"-"`
 }
 
-// PushoverTarget is a Pushover application's token and the user key it sends to.
-type PushoverTarget struct {
-	Token string `json:"-"`
-	User  string `json:"-"`
-}
+// PushoverTarget is a Pushover application's token, /pushover/token, and the user key it sends to, /pushover/user.
+type PushoverTarget struct{}
 
-// TelegramTarget is a Telegram bot's token and the chat it sends to.
+// TelegramTarget is the chat a Telegram bot, by its token at /telegram/token, sends to.
 type TelegramTarget struct {
-	Token  string `json:"-"`
 	ChatID string `json:"chatId"`
 }
 
-// EmailTarget is an SMTP server, its credentials when it takes any, and the addresses a message is sent from and to.
-// Security is "tls", implicit TLS, or "starttls".
+// EmailTarget is an SMTP server, its user name when it takes credentials (the password is /email/password), and the
+// addresses a message is sent from and to. Security is "tls", implicit TLS, or "starttls".
 type EmailTarget struct {
 	Host     string   `json:"host"`
 	Port     int      `json:"port"`
 	Security string   `json:"security"`
 	Username string   `json:"username,omitempty"`
-	Password string   `json:"-"`
 	From     string   `json:"from"`
 	To       []string `json:"to"`
 }

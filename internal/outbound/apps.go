@@ -14,6 +14,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/delivery"
 	"github.com/andaru-project/andaru/internal/notify"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // The services' API endpoints, which a user cannot change; tests point them at their own servers.
@@ -24,7 +25,7 @@ var (
 
 // sendNtfy publishes the message to the ntfy topic as JSON, which carries any text a header could not: the subject as
 // the title, a priority by severity and the full link, when there is one, as the click action.
-func sendNtfy(ctx context.Context, client *http.Client, job delivery.Job) error {
+func sendNtfy(ctx context.Context, client *http.Client, job delivery.Job, creds map[string]secret.SecretValue) error {
 	t := job.Ntfy
 	if t == nil {
 		return permanent(errors.New("an ntfy job without a target"))
@@ -49,24 +50,24 @@ func sendNtfy(ctx context.Context, client *http.Client, job delivery.Job) error 
 		return permanent(errors.New("the ntfy request cannot be built"))
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if t.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+t.Token)
+	if token := creds["/ntfy/token"]; token != "" {
+		req.Header.Set("Authorization", string("Bearer "+token))
 	}
 	return post(client, req, "ntfy", nil)
 }
 
 // sendPushover sends the message through Pushover's API, which answers {"status":1} once it takes it.
-func sendPushover(ctx context.Context, client *http.Client, job delivery.Job) error {
-	t := job.Pushover
-	if t == nil || t.Token == "" || t.User == "" {
+func sendPushover(ctx context.Context, client *http.Client, job delivery.Job, creds map[string]secret.SecretValue) error {
+	token, user := string(creds["/pushover/token"]), string(creds["/pushover/user"])
+	if job.Pushover == nil || token == "" || user == "" {
 		return permanent(errors.New("a Pushover job without its token and user key"))
 	}
-	if err := errors.Join(credential("Pushover", t.Token), credential("Pushover", t.User)); err != nil {
+	if err := errors.Join(credential("Pushover", token), credential("Pushover", user)); err != nil {
 		return err
 	}
 	m := job.Message
 	// Pushover's limits are 250 characters for a title, 1024 for a message and 512 for a URL.
-	form := url.Values{"token": {t.Token}, "user": {t.User}, "title": {cut(subject(job), 250)}, "message": {cut(text(job), 1024)},
+	form := url.Values{"token": {token}, "user": {user}, "title": {cut(subject(job), 250)}, "message": {cut(text(job), 1024)},
 		"priority": {strconv.Itoa(pushoverPriority(m.Severity))}}
 	if l := link(job); l != "" && len(l) <= 512 {
 		form.Set("url", l)
@@ -84,12 +85,12 @@ func sendPushover(ctx context.Context, client *http.Client, job delivery.Job) er
 
 // sendTelegram sends the message to the chat through the bot's sendMessage, which answers {"ok":true} once it takes it.
 // The bot's token is in the request's path: no error may show the URL.
-func sendTelegram(ctx context.Context, client *http.Client, job delivery.Job) error {
-	t := job.Telegram
-	if t == nil || t.Token == "" || t.ChatID == "" {
+func sendTelegram(ctx context.Context, client *http.Client, job delivery.Job, creds map[string]secret.SecretValue) error {
+	t, token := job.Telegram, string(creds["/telegram/token"])
+	if t == nil || token == "" || t.ChatID == "" {
 		return permanent(errors.New("a Telegram job without its bot token and chat ID"))
 	}
-	if err := credential("Telegram", t.Token); err != nil {
+	if err := credential("Telegram", token); err != nil {
 		return err
 	}
 	l := link(job)
@@ -101,7 +102,7 @@ func sendTelegram(ctx context.Context, client *http.Client, job delivery.Job) er
 	if err != nil {
 		return permanent(err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, telegramAPI+"/bot"+url.PathEscape(t.Token)+"/sendMessage", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, telegramAPI+"/bot"+url.PathEscape(token)+"/sendMessage", bytes.NewReader(body))
 	if err != nil {
 		return permanent(errors.New("the Telegram request cannot be built"))
 	}

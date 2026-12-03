@@ -28,6 +28,7 @@ import (
 	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/metrics"
 	"github.com/andaru-project/andaru/internal/notify"
+	"github.com/andaru-project/andaru/internal/secret"
 	"github.com/andaru-project/andaru/internal/securefs"
 )
 
@@ -203,7 +204,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	}
 	var active []notify.Notification
 	notifications := slog.Default().With("component", "notifications")
-	if layer, err := notify.Open(filepath.Join(stateDir, "notifications.db"), events, notifications, deliverNotifications(events, store.NotificationChannels, secrets, origin, notifications), liveAddons(ctx, stateDir, store.AddonCatalogAt), func() ([]string, error) { return store.SecretValues(ctx) }); err != nil {
+	if layer, err := notify.Open(filepath.Join(stateDir, "notifications.db"), events, notifications, deliverNotifications(events, store.NotificationChannels, secrets, origin, notifications), liveAddons(ctx, stateDir, store.AddonCatalogAt), func() ([]secret.SecretValue, error) { return store.SecretValues(ctx) }); err != nil {
 		slog.Error("notifications unavailable", "error", err)
 	} else {
 		defer func() {

@@ -29,6 +29,7 @@ import (
 	"github.com/andaru-project/andaru/internal/gitsync"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
+	"github.com/andaru-project/andaru/internal/secret"
 	"github.com/andaru-project/andaru/web/src/locales"
 )
 
@@ -134,17 +135,12 @@ func (b *bench) publish(job delivery.Job) {
 	b.publishNaming(job, true)
 }
 
-// publishNaming publishes job as the engine does: the credentials its targets hold go to the secrets file (unless
-// write is false), and the job names them, so the bus carries no value.
+// publishNaming publishes job as the engine does: the credentials job.Secrets holds by place, as a test's job does
+// until it is published, go to the secrets file (unless write is false), and the job names them instead, so the bus
+// carries no value.
 func (b *bench) publishNaming(job delivery.Job, write bool) {
 	b.t.Helper()
-	creds := map[string]string{}
-	if t := job.Webhook; t != nil {
-		creds["/webhook/url"], creds["/webhook/authorization"] = t.URL, t.Headers["Authorization"]
-	}
-	if t := job.Email; t != nil {
-		creds["/email/password"] = t.Password
-	}
+	creds := job.Secrets
 	job.Secrets = map[string]string{}
 	saved := b.secrets[job.Channel]
 	if saved.Values == nil {
@@ -315,7 +311,7 @@ func job(id, channel, url string) delivery.Job {
 	event, _ := bus.NewEvent(notify.RaisedType, "apply", r)
 	return delivery.Job{ID: id, Channel: channel, Name: "Ops", Kind: delivery.Webhook, Event: event,
 		Message: delivery.Message{Source: "apply", Key: r.Key, Severity: r.Severity, Subject: r.Subject, Raised: time.Unix(1, 0).UTC()},
-		Webhook: &delivery.WebhookTarget{URL: url, Headers: map[string]string{"Authorization": "Bearer t"}}}
+		Webhook: &delivery.WebhookTarget{}, Secrets: map[string]string{"/webhook/url": url, "/webhook/authorization": "Bearer t"}}
 }
 
 func TestWebhookJobIsSentOnce(t *testing.T) {
@@ -368,20 +364,15 @@ func TestResolveFillsEachKind(t *testing.T) {
 	}
 	for _, c := range []struct {
 		job  delivery.Job
-		want delivery.Job
+		want creds
 	}{
 		{delivery.Job{Webhook: &delivery.WebhookTarget{}, Secrets: map[string]string{"/webhook/url": "A", "/webhook/authorization": "B"}},
-			delivery.Job{Webhook: &delivery.WebhookTarget{URL: "a", Headers: map[string]string{"Authorization": "b"}}}},
-		{delivery.Job{Ntfy: &delivery.NtfyTarget{Topic: "t"}, Secrets: map[string]string{"/ntfy/token": "A"}},
-			delivery.Job{Ntfy: &delivery.NtfyTarget{Topic: "t", Token: "a"}}},
-		{delivery.Job{Pushover: &delivery.PushoverTarget{}, Secrets: map[string]string{"/pushover/token": "A", "/pushover/user": "B"}},
-			delivery.Job{Pushover: &delivery.PushoverTarget{Token: "a", User: "b"}}},
-		{delivery.Job{Telegram: &delivery.TelegramTarget{ChatID: "1"}, Secrets: map[string]string{"/telegram/token": "A"}},
-			delivery.Job{Telegram: &delivery.TelegramTarget{ChatID: "1", Token: "a"}}},
-		{delivery.Job{Email: &delivery.EmailTarget{Host: "h"}, Secrets: map[string]string{"/email/password": "B"}},
-			delivery.Job{Email: &delivery.EmailTarget{Host: "h", Password: "b"}}},
+			creds{"/webhook/url": "a", "/webhook/authorization": "b"}},
+		{delivery.Job{Ntfy: &delivery.NtfyTarget{Topic: "t"}, Secrets: map[string]string{"/ntfy/token": "A"}}, creds{"/ntfy/token": "a"}},
+		{delivery.Job{Email: &delivery.EmailTarget{Host: "h"}, Secrets: map[string]string{"/email/password": "B"}}, creds{"/email/password": "b"}},
+		{delivery.Job{Ntfy: &delivery.NtfyTarget{Topic: "t"}}, nil},
 	} {
-		c.job.Channel, c.want.Channel, c.want.Secrets = "ch", "ch", c.job.Secrets
+		c.job.Channel = "ch"
 		save(c.job.Destination())
 		if got, err := s.resolve(c.job); err != nil || !reflect.DeepEqual(got, c.want) {
 			t.Errorf("resolve %+v: %+v %v", c.job.Secrets, got, err)
@@ -1074,13 +1065,13 @@ func TestWebhookErrorHidesTheHost(t *testing.T) {
 		"https://Bücher.example/T0KEN":         "xn--bcher-kva", // dialled, and named, in lower-case punycode
 		"http://[2001:0db8:0:0:0:0:0:1]/T0KEN": "2001:db8::1",   // spelt in full, named compressed
 	} {
-		err := sendWebhook(context.Background(), client, delivery.Job{Event: []byte(`{}`), Webhook: &delivery.WebhookTarget{URL: target}})
+		err := sendWebhook(context.Background(), client, delivery.Job{Event: []byte(`{}`), Webhook: &delivery.WebhookTarget{}}, creds{"/webhook/url": secret.SecretValue(target)})
 		if err == nil || strings.Contains(err.Error(), hidden) || strings.Contains(err.Error(), "T0KEN") || isPermanent(err) {
 			t.Errorf("%s: error %v", target, err)
 		}
 	}
 	// A lone name is a word of the error's own text: it stays whole.
-	err := sendWebhook(context.Background(), client, delivery.Job{Event: []byte(`{}`), Webhook: &delivery.WebhookTarget{URL: "http://webhook:9000/x"}})
+	err := sendWebhook(context.Background(), client, delivery.Job{Event: []byte(`{}`), Webhook: &delivery.WebhookTarget{}}, creds{"/webhook/url": "http://webhook:9000/x"})
 	if err == nil || !strings.Contains(err.Error(), "lookup webhook: no such host") {
 		t.Errorf("lone name: error %v", err)
 	}
@@ -1091,7 +1082,7 @@ func TestWebhookStatusTextIsStandard(t *testing.T) {
 	client := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 400, Status: "400 " + r.URL.String(), Body: http.NoBody}, nil
 	})}
-	err := sendWebhook(context.Background(), client, delivery.Job{Event: []byte(`{}`), Webhook: &delivery.WebhookTarget{URL: "https://hook-secret.example/T0KEN"}})
+	err := sendWebhook(context.Background(), client, delivery.Job{Event: []byte(`{}`), Webhook: &delivery.WebhookTarget{}}, creds{"/webhook/url": "https://hook-secret.example/T0KEN"})
 	if err == nil || !isPermanent(err) || err.Error() != "the webhook answered 400 Bad Request" {
 		t.Fatalf("error %v", err)
 	}

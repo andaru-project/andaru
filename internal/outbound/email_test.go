@@ -160,18 +160,21 @@ func (f *fakeSMTP) serve(conn net.Conn, config *tls.Config) {
 	}
 }
 
+// emailCreds are emailJob's credentials.
+var emailCreds = creds{"/email/password": "hunter2-SECRET"}
+
 func emailJob(security string) delivery.Job {
 	return delivery.Job{ID: "evt_1:ntf_2", Kind: delivery.Email, Origin: "https://fw.example",
 		Message: delivery.Message{Subject: plainMsg("Disk é full\r\nBcc: evil@example.com"), Detail: plainMsg("Only 1% left."), Link: "/system"},
 		Email: &delivery.EmailTarget{Host: "mail.test", Port: 465, Security: security, Username: "alerts@example.com",
-			Password: "hunter2-SECRET", From: "Andaru <alerts@example.com>", To: []string{"ops@example.com", "Two <two@example.com>"}}}
+			From: "Andaru <alerts@example.com>", To: []string{"ops@example.com", "Two <two@example.com>"}}}
 }
 
 func TestEmailSends(t *testing.T) {
 	for _, f := range []*fakeSMTP{{implicit: true}, {starttls: true}} {
 		security := map[bool]string{true: "tls", false: "starttls"}[f.implicit]
 		dialled := f.start(t)
-		if err := sendEmail(context.Background(), emailJob(security)); err != nil {
+		if err := sendEmail(context.Background(), emailJob(security), emailCreds); err != nil {
 			t.Fatalf("%s: %v", security, err)
 		}
 		if *dialled != "mail.test:465" {
@@ -217,8 +220,8 @@ func TestEmailWithoutOriginOrCredentials(t *testing.T) {
 	f := &fakeSMTP{implicit: true}
 	f.start(t)
 	job := emailJob("tls")
-	job.Origin, job.Email.Username, job.Email.Password = "", "", ""
-	if err := sendEmail(context.Background(), job); err != nil {
+	job.Origin, job.Email.Username = "", ""
+	if err := sendEmail(context.Background(), job, nil); err != nil {
 		t.Fatal(err)
 	}
 	f.mu.Lock()
@@ -252,7 +255,7 @@ func TestEmailFailures(t *testing.T) {
 			if row.trustNone {
 				smtpRoots = x509.NewCertPool()
 			}
-			err := sendEmail(context.Background(), emailJob(row.security))
+			err := sendEmail(context.Background(), emailJob(row.security), emailCreds)
 			if err == nil || isPermanent(err) != row.permanent {
 				t.Fatalf("%v, permanent %v", err, isPermanent(err))
 			}
@@ -281,11 +284,11 @@ func TestEmailUnreachable(t *testing.T) {
 		return (&net.Dialer{}).DialContext(ctx, network, address)
 	}
 	t.Cleanup(func() { smtpDial = old })
-	if err := sendEmail(context.Background(), emailJob("tls")); err == nil || isPermanent(err) {
+	if err := sendEmail(context.Background(), emailJob("tls"), emailCreds); err == nil || isPermanent(err) {
 		t.Fatalf("%v", err)
 	}
 	job := emailJob("none")
-	if err := sendEmail(context.Background(), job); !isPermanent(err) {
+	if err := sendEmail(context.Background(), job, emailCreds); !isPermanent(err) {
 		t.Fatalf("security none: %v", err)
 	}
 }
@@ -294,7 +297,7 @@ func TestEmailUnreachable(t *testing.T) {
 func TestEmailAuthLogin(t *testing.T) {
 	f := &fakeSMTP{implicit: true, auth: "LOGIN"}
 	f.start(t)
-	if err := sendEmail(context.Background(), emailJob("tls")); err != nil {
+	if err := sendEmail(context.Background(), emailJob("tls"), emailCreds); err != nil {
 		t.Fatal(err)
 	}
 	f.mu.Lock()
@@ -310,7 +313,7 @@ func TestEmailRefusedRecipientKeepsTheOthers(t *testing.T) {
 	f := &fakeSMTP{implicit: true, rcpt: map[string]string{"two@example.com": "550 5.1.1 no such user"}}
 	f.start(t)
 	var partial partialError
-	if err := sendEmail(context.Background(), emailJob("tls")); !errors.As(err, &partial) || !strings.Contains(err.Error(), "no such user") {
+	if err := sendEmail(context.Background(), emailJob("tls"), emailCreds); !errors.As(err, &partial) || !strings.Contains(err.Error(), "no such user") {
 		t.Fatalf("%v, want the refused recipient named", err)
 	}
 	f.mu.Lock()
