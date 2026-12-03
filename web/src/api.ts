@@ -28,6 +28,7 @@ import type {
   BackupStore,
   ConfigBatchOperation,
   ConfigChangesResult,
+  ConnectionList,
   DeviceOffloads,
   Dhcp4Entry,
   Dhcp6Entry,
@@ -491,6 +492,10 @@ export class ApiClient {
 
   leases() {
     return this.request<LeaseView>('/api/v1/status/leases');
+  }
+
+  connections(filter: string) {
+    return this.request<ConnectionList>(`/api/v1/status/connections?${new URLSearchParams({ filter })}`);
   }
 
   lldpNeighbors() {

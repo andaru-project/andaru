@@ -1,0 +1,71 @@
+import { ScrollArea, Stack, Table, Text, TextInput, Title } from '@mantine/core';
+import { useDebouncedValue } from '@mantine/hooks';
+import { useCallback, useState } from 'react';
+import type { ApiClient } from '../api';
+import { bytes } from '../format';
+import { t } from '../i18n';
+import { usePolledResource } from '../useResource';
+import { Loaded } from './Loaded';
+
+interface ConnectionsScreenProps { api: ApiClient; onSessionLost(): void }
+
+// endpoint is the form the engine's filter matches: [2001:db8::1]:443.
+const endpoint = (address: string, port?: number) =>
+  port === undefined ? address : `${address.includes(':') ? `[${address}]` : address}:${port}`;
+const byteCount = (value: number | null) => (value === null ? '—' : bytes(value));
+
+export function ConnectionsScreen({ api, onSessionLost }: ConnectionsScreenProps) {
+  const [filter, setFilter] = useState('');
+  const [applied] = useDebouncedValue(filter.trim(), 300);
+  // The answer keeps the filter it was read with: until the next one comes, the screen still shows that one's.
+  const load = useCallback(() => api.connections(applied).then((list) => ({ filter: applied, list })), [api, applied]);
+  const connections = usePolledResource(load, onSessionLost, 5_000);
+  const column = {
+    protocol: t('connections.column.protocol'),
+    source: t('connections.column.source'),
+    destination: t('connections.column.destination'),
+    state: t('connections.column.state'),
+    sent: t('connections.column.sent'),
+    received: t('connections.column.received'),
+  };
+  return (
+    <Stack>
+      <div><Title order={2}>{t('page.diagnostics.connections')}</Title><Text c="dimmed">{t('connections.description')}</Text></div>
+      <TextInput label={t('connections.filter.label')} placeholder={t('connections.filter.placeholder')} maxLength={200} value={filter} onChange={(event) => setFilter(event.currentTarget.value)} />
+      <Loaded resource={connections} what={t('connections.what')}>
+        {({ filter: readWith, list }) => list.matched === 0 ? <Text c="dimmed" size="sm">{readWith ? t('connections.noMatch') : t('connections.empty')}</Text> : (
+          <>
+            <Text size="sm" className="tabular">{t('connections.shown', { shown: list.items.length.toLocaleString('en'), matched: list.matched.toLocaleString('en') })}</Text>
+            <ScrollArea>
+              <Table className="data-table" striped highlightOnHover>
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>{column.protocol}</Table.Th>
+                    <Table.Th>{column.source}</Table.Th>
+                    <Table.Th>{column.destination}</Table.Th>
+                    <Table.Th>{column.state}</Table.Th>
+                    <Table.Th><span aria-hidden="true">↑</span> {column.sent}</Table.Th>
+                    <Table.Th><span aria-hidden="true">↓</span> {column.received}</Table.Th>
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {list.items.map((c, index) => (
+                    // A connection has no key of its own (two pings to one host look alike); the rows hold no state.
+                    <Table.Tr key={index}>
+                      <Table.Td data-label={column.protocol}>{c.protocol}</Table.Td>
+                      <Table.Td data-label={column.source} ff="monospace">{endpoint(c.source, c.sourcePort)}</Table.Td>
+                      <Table.Td data-label={column.destination} ff="monospace">{endpoint(c.destination, c.destinationPort)}</Table.Td>
+                      <Table.Td data-label={column.state}>{c.state || '—'}</Table.Td>
+                      <Table.Td data-label={column.sent} className="tabular">{byteCount(c.sentBytes)}</Table.Td>
+                      <Table.Td data-label={column.received} className="tabular">{byteCount(c.receivedBytes)}</Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </Table>
+            </ScrollArea>
+          </>
+        )}
+      </Loaded>
+    </Stack>
+  );
+}

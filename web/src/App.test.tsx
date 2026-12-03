@@ -103,7 +103,7 @@ it('shows every branch to an administrator and starts on the dashboard', async (
   await userEvent.click(branch('VPN'));
   expect(within(navigation).getAllByRole('link').map((link) => link.textContent)).toEqual(['Dashboard', 'WireGuard', 'IPsec', 'OpenVPN']);
   await userEvent.click(branch('Diagnostics'));
-  expect(within(navigation).getAllByRole('link').map((link) => link.textContent)).toEqual(['Dashboard', 'Traffic simulator', 'Tools & events']);
+  expect(within(navigation).getAllByRole('link').map((link) => link.textContent)).toEqual(['Dashboard', 'Traffic simulator', 'Connections', 'Tools & events']);
   await userEvent.click(branch('Network'));
   expect(within(navigation).getAllByRole('link').map((link) => link.textContent)).toEqual(['Dashboard', 'Interfaces', 'DHCP', 'DNS', 'Virtual IPs', 'Routes', 'Topology', 'VLANs & Segments', 'VLAN Flow', 'Devices', 'Clients']);
 

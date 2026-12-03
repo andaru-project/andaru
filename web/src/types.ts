@@ -284,6 +284,25 @@ export interface SecretView {
   unresolved?: boolean;
 }
 
+// Connection is one entry of the kernel's connection tracking table, as its first packet went: from source to
+// destination. Bytes are null while the kernel's accounting is off.
+export interface Connection {
+  family: 'ipv4' | 'ipv6';
+  protocol: string;
+  state: string;
+  source: string;
+  sourcePort?: number;
+  destination: string;
+  destinationPort?: number;
+  sentBytes: number | null;
+  receivedBytes: number | null;
+}
+
+export interface ConnectionList {
+  matched: number;
+  items: Connection[];
+}
+
 export interface LldpNeighbor {
   ifIndex: number;
   interface: string;
