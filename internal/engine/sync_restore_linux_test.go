@@ -533,6 +533,28 @@ func TestSyncRestoreInterruptedIsAbandoned(t *testing.T) {
 	}
 }
 
+// An abandon that cannot empty the index leaves the restore interrupted, so no fresh branch is built on the fetched tree.
+func TestSyncRestoreAbandonFailsWhole(t *testing.T) {
+	src := newRestoreSource(t)
+	b, api, _ := newRestoreTarget(t)
+	head := b.fetchAndPreview(t, api, src).Head
+	b.interruptRestore(t, head)
+	lock := filepath.Join(b.sync.repo, ".git", "index.lock")
+	if err := os.WriteFile(lock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.sync.configure(t.Context(), "git@example.com:settings.git", syncTestHostKey, "b"); err == nil {
+		t.Fatal("configure abandoned a restore with a locked index")
+	}
+	os.Remove(lock)
+	if got := strings.TrimSpace(b.git(t, "rev-parse", "HEAD")); got != head {
+		t.Fatalf("HEAD = %s, want the fetched head %s", got, head)
+	}
+	if _, interrupted, err := b.sync.restoreHead(t.Context()); err != nil || !interrupted {
+		t.Fatalf("restore interrupted = %v, %v; want true", interrupted, err)
+	}
+}
+
 // Enabling after a restore whose commit exists but whose last save failed drops what the restore left: its refs,
 // the inbox's bundle and the fetch.
 func TestSyncRestoreEnableDropsItsLeftovers(t *testing.T) {

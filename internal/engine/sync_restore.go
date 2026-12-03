@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -107,15 +108,22 @@ func (c *syncCoordinator) restoreHead(ctx context.Context) (string, bool, error)
 		return head, false, err
 	}
 	restore, err := c.git(ctx, "", "rev-parse", "-q", "--verify", syncRestoreRef+"^{commit}")
-	return head, err == nil && strings.TrimSpace(restore) == head, nil
+	if exit := (*exec.ExitError)(nil); errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return head, false, nil // no restore ref
+	}
+	return head, err == nil && strings.TrimSpace(restore) == head, err
 }
 
-// abandonRestore drops an interrupted restore: the branch and the restore's refs, in one transaction, and the index,
-// so the node starts fresh. configure drops the fetch.
+// abandonRestore drops an interrupted restore: the index first, so a failure leaves the restore interrupted rather
+// than a fresh branch over the fetched tree, then the branch and the restore's refs in one transaction, then the
+// fetch and the inbox's bundle, so the node starts fresh.
 func (c *syncCoordinator) abandonRestore(ctx context.Context) error {
-	_, err := c.git(ctx, "start\ndelete refs/heads/main\ndelete "+syncRestoreRef+"\ndelete "+gitsync.BundleRef+"\ncommit\n", "update-ref", "--stdin")
+	_, err := c.git(ctx, "", "read-tree", "--empty")
 	if err == nil {
-		_, err = c.git(ctx, "", "read-tree", "--empty")
+		_, err = c.git(ctx, "start\ndelete refs/heads/main\ndelete "+syncRestoreRef+"\ndelete "+gitsync.BundleRef+"\ncommit\n", "update-ref", "--stdin")
+	}
+	if err == nil {
+		c.dropRestore(ctx)
 	}
 	return err
 }
@@ -124,6 +132,9 @@ func (c *syncCoordinator) abandonRestore(ctx context.Context) error {
 func (c *syncCoordinator) dropRestore(ctx context.Context) {
 	c.fetch = nil
 	for _, ref := range []string{syncRestoreRef, gitsync.BundleRef} {
+		if _, err := os.Stat(filepath.Join(c.repo, ".git")); err != nil {
+			break // no local repository yet, so no ref
+		}
 		if _, err := c.git(ctx, "", "update-ref", "-d", ref); err != nil {
 			c.log.Warn("drop the restored head's ref", "ref", ref, "error", err)
 		}
