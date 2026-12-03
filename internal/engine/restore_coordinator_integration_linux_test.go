@@ -256,7 +256,7 @@ func TestNewerRestoreJournalIsLeftAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	newer := filepath.Join(coordinator.journalDir(), "restore-newer-operation.json")
-	body := []byte(`{"schemaVersion":2,"operationId":"restore-newer-operation","state":"something-new"}`)
+	body := []byte(`{"schemaVersion":3,"operationId":"restore-newer-operation","state":"something-new"}`)
 	if err = os.WriteFile(newer, body, 0o600); err != nil {
 		t.Fatal(err)
 	}

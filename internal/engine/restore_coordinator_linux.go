@@ -37,6 +37,8 @@ var (
 	restoreOperationPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 	// restoreBackupIDPattern is an archive's backup ID, or sync: and the settings repository's commit restored, SHA-1.
 	restoreBackupIDPattern = regexp.MustCompile(`^([0-9a-f]{32}|sync:[0-9a-f]{40})$`)
+	// restoreJournalNewest is the newest journal format this Andaru reads.
+	restoreJournalNewest = 2
 )
 
 type coordinatedIdentityStore interface {
@@ -166,7 +168,7 @@ func (c *restoreCoordinator) executeLocked(ctx context.Context, request coordina
 		defer func() { err = errors.Join(err, preparedIdentity.Close()) }()
 	}
 
-	journal := restoreJournal{SchemaVersion: 1, OperationID: request.OperationID, RequestHash: requestHash, State: "prepared", Actor: request.Actor, Source: request.Source, Target: request.Target, ExpectedSavedVersion: request.ExpectedSavedVersion, ExpectedIdentityRevision: request.ExpectedIdentityRevision}
+	journal := restoreJournal{SchemaVersion: journalSchema(request.Target), OperationID: request.OperationID, RequestHash: requestHash, State: "prepared", Actor: request.Actor, Source: request.Source, Target: request.Target, ExpectedSavedVersion: request.ExpectedSavedVersion, ExpectedIdentityRevision: request.ExpectedIdentityRevision}
 	if preparedConfig != nil {
 		journal.Configuration = preparedConfig.TargetDocuments()
 		journal.TargetSavedVersion = preparedConfig.TargetVersion()
@@ -406,7 +408,7 @@ func validRestoreActor(actor authz.Actor) bool {
 }
 
 func (c *restoreCoordinator) writeJournal(journal restoreJournal) error {
-	if !restoreOperationPattern.MatchString(journal.OperationID) || !validRestoreActor(journal.Actor) || !validSource(journal.Source) || !restoreBackupIDPattern.MatchString(journal.Target) || journal.SchemaVersion != 1 || !slices.Contains(restoreJournalStates, journal.State) || journal.RequestHash == "" {
+	if !restoreOperationPattern.MatchString(journal.OperationID) || !validRestoreActor(journal.Actor) || !validSource(journal.Source) || !restoreBackupIDPattern.MatchString(journal.Target) || journal.SchemaVersion != journalSchema(journal.Target) || !slices.Contains(restoreJournalStates, journal.State) || journal.RequestHash == "" {
 		return errRestoreStateConflict
 	}
 	if err := c.ensureJournalDir(); err != nil {
@@ -518,6 +520,15 @@ func (c *restoreCoordinator) readJournals() ([]restoreJournal, error) {
 	return journals, nil
 }
 
+// journalSchema is a journal's format: 2 for a restore from the settings repository, so an Andaru from before it,
+// which reads format 1 only, leaves the journal alone rather than failing its start on the sync: target.
+func journalSchema(target string) int {
+	if strings.HasPrefix(target, "sync:") {
+		return 2
+	}
+	return 1
+}
+
 func decodeRestoreJournal(raw []byte) (restoreJournal, error) {
 	if !jsonprofile.Valid(raw, true) {
 		return restoreJournal{}, errRestoreStateConflict
@@ -528,13 +539,13 @@ func decodeRestoreJournal(raw []byte) (restoreJournal, error) {
 	var head struct {
 		SchemaVersion int `json:"schemaVersion"`
 	}
-	if json.Unmarshal(raw, &head) == nil && head.SchemaVersion > 1 {
+	if json.Unmarshal(raw, &head) == nil && head.SchemaVersion > restoreJournalNewest {
 		return restoreJournal{}, errJournalNewer
 	}
 	if decoder.Decode(&journal) != nil || decoder.Decode(&struct{}{}) != io.EOF {
 		return restoreJournal{}, errRestoreStateConflict
 	}
-	if journal.SchemaVersion != 1 || !restoreOperationPattern.MatchString(journal.OperationID) || !validRestoreActor(journal.Actor) || !validSource(journal.Source) || !restoreBackupIDPattern.MatchString(journal.Target) || !slices.Contains(restoreJournalStates, journal.State) || journal.RequestHash == "" {
+	if journal.SchemaVersion != journalSchema(journal.Target) || !restoreOperationPattern.MatchString(journal.OperationID) || !validRestoreActor(journal.Actor) || !validSource(journal.Source) || !restoreBackupIDPattern.MatchString(journal.Target) || !slices.Contains(restoreJournalStates, journal.State) || journal.RequestHash == "" {
 		return restoreJournal{}, errRestoreStateConflict
 	}
 	return journal, nil
