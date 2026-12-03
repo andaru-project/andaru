@@ -245,6 +245,9 @@ func (s *installSeed) showOnConsole(ctx context.Context, revision func(context.C
 				slog.WarnContext(ctx, "show the web interface on the console", "error", werr)
 			} else {
 				shown = text
+				// kmscon, which Fedora CoreOS runs on the screen, shows no issue file; agetty does, and starting it
+				// stops kmscon on tty1. A no-op once it runs.
+				_ = exec.CommandContext(ctx, "/usr/bin/systemctl", "--no-block", "start", "getty@tty1.service").Run()
 				_ = exec.CommandContext(ctx, "/usr/sbin/agetty", "--reload").Run()
 			}
 		}
