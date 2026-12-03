@@ -9277,7 +9277,7 @@
           "webCertificateSha256": {
             "type": "string",
             "pattern": "^[0-9A-F]{2}(:[0-9A-F]{2}){31}$",
-            "description": "The SHA-256 fingerprint of the certificate the web interface serves, as upper-case hex pairs joined by colons; absent when it cannot be known, such as while the web interface reloads onto a new certificate"
+            "description": "The SHA-256 fingerprint of the certificate the web interface serves, as upper-case hex pairs joined by colons; absent when there is none to read"
           },
           "safeMode": {
             "type": "object",

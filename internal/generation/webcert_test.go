@@ -71,14 +71,6 @@ func TestWebCertificateSHA256(t *testing.T) {
 	if got := WebCertificateSHA256(root); got != managed {
 		t.Fatalf("managed: %q, want %q", got, managed)
 	}
-	// Until andaru-web has reloaded, it may still serve the previous certificate.
-	write(webReloadPending, "1\n")
-	if got := WebCertificateSHA256(root); got != "" {
-		t.Fatalf("reload pending: %q", got)
-	}
-	if err := os.Remove(filepath.Join(root, webReloadPending)); err != nil {
-		t.Fatal(err)
-	}
 	write(WebCertificate, managedKey)
 	if got := WebCertificateSHA256(root); got != "" {
 		t.Fatalf("no certificate block: %q", got)

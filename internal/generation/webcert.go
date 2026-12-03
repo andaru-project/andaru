@@ -15,13 +15,10 @@ const webConfig = "/etc/andaru/web.conf"
 // WebCertificateSHA256 is the SHA-256 fingerprint of the certificate andaru-web serves, chosen under root as andaru-web
 // chooses it: the managed pair when both of its files exist, otherwise the bootstrap certificate web.conf names. It is
 // written as upper-case hex pairs joined by colons, as browsers show it. It is read on each call, so it follows a new
-// managed certificate or a replaced bootstrap one, and it is empty when it cannot be known: there is no certificate to
-// read, or andaru-web has not yet confirmed a reload onto a new managed pair. It reads no key: the engine, root
-// without capabilities, cannot read the managed one.
+// managed certificate or a replaced bootstrap one; during a rotation it can lead andaru-web's reload by a moment. It is
+// empty when there is no certificate to read. It reads no key: the engine, root without capabilities, cannot read the
+// managed one, so a managed pair that does not load is not told apart.
 func WebCertificateSHA256(root string) string {
-	if _, err := os.Lstat(filepath.Join(root, webReloadPending)); err == nil {
-		return ""
-	}
 	path := filepath.Join(root, WebCertificate)
 	_, certErr := os.Stat(path)
 	_, keyErr := os.Stat(filepath.Join(root, WebKey))
