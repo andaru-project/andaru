@@ -78,6 +78,8 @@ type Service struct {
 
 	// syncLocal is the engine's local settings repository; "" is gitsync.LocalRepository.
 	syncLocal string
+	// syncInbox is where a fetch leaves its bundle; "" is gitsync.Inbox.
+	syncInbox string
 	// syncBackoff is the wait before a push's nth retry; nil doubles from 5 s up to 15 minutes.
 	syncBackoff func(n int) time.Duration
 	// syncWaitDelay is how long a run that ran out of time waits for its output to close, as ssh, git's child,
@@ -183,7 +185,7 @@ func (s *Service) session(ctx context.Context) error {
 	if err := c.Subscribe(ctx, ddns.Filter); err != nil {
 		return err
 	}
-	for _, topic := range []string{gitsync.PushTopic, gitsync.ProbeTopic} {
+	for _, topic := range []string{gitsync.PushTopic, gitsync.ProbeTopic, gitsync.FetchTopic} {
 		if err := c.Subscribe(ctx, topic); err != nil {
 			return err
 		}
@@ -272,6 +274,12 @@ func (s *Service) session(ctx context.Context) error {
 				go func(m bus.Message) {
 					defer running.Done()
 					s.handleSyncProbe(ctx, c, m)
+				}(d.Message)
+			case d.Consumer == "" && d.Topic == gitsync.FetchTopic:
+				running.Add(1)
+				go func(m bus.Message) {
+					defer running.Done()
+					s.handleSyncFetch(ctx, c, m)
 				}(d.Message)
 			case d.Consumer == aliasfeed.Consumer && d.Gap:
 				s.Log.Warn("alias requests may have been missed; the engine asks again on each alias's interval")

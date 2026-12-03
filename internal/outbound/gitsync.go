@@ -32,6 +32,9 @@ const (
 	syncProbeFailed  msg.Key = "outbound.sync.probeFailed"
 	syncNoHostKey    msg.Key = "outbound.sync.noHostKey"
 	syncPushInvalid  msg.Key = "outbound.sync.pushInvalid"
+	syncFetchFailed  msg.Key = "outbound.sync.fetchFailed"
+	syncFetchEmpty   msg.Key = "outbound.sync.fetchEmpty"
+	syncFetchInvalid msg.Key = "outbound.sync.fetchInvalid"
 )
 
 const (
@@ -80,9 +83,10 @@ func openSyncQueue(cache string, lease time.Duration, backoff func(int) time.Dur
 	if err := os.MkdirAll(q.dir, 0o700); err != nil {
 		return nil, err
 	}
-	// Credentials a crash left behind.
+	// Credentials and fetches a crash left behind.
 	stale, _ := filepath.Glob(filepath.Join(q.dir, "ssh-*"))
-	for _, dir := range stale {
+	fetches, _ := filepath.Glob(filepath.Join(q.dir, "fetch-*"))
+	for _, dir := range append(stale, fetches...) {
 		_ = os.RemoveAll(dir)
 	}
 	return q, nil
@@ -355,6 +359,128 @@ func (s *Service) handleSyncProbe(ctx context.Context, c *bus.Client, m bus.Mess
 	if err := s.publishSync(ctx, c, gitsync.ProbeResultTopic, gitsync.ProbeResultType, r); err != nil {
 		s.Log.Warn("settings repository probe result not published", "error", err)
 	}
+}
+
+// handleSyncFetch answers a fetch for a restore: it clones the remote's default branch, verifies its head for the
+// node, and leaves a bundle of it in the inbox.
+func (s *Service) handleSyncFetch(ctx context.Context, c *bus.Client, m bus.Message) {
+	var job gitsync.Fetch
+	e := bus.Event{Data: &job}
+	err := json.Unmarshal(m.Payload, &e)
+	if err == nil && (e.Type != gitsync.FetchType || job.ID == "") {
+		err = fmt.Errorf("type %q, fetch %q", e.Type, job.ID)
+	}
+	if err != nil {
+		s.Log.Error("settings repository fetch unreadable; skipped", "error", err) // never the payload: it holds the deploy key
+		return
+	}
+	r := s.fetchSync(ctx, job)
+	if ctx.Err() != nil {
+		return
+	}
+	if r.Error != nil {
+		s.Log.Warn("settings repository fetch failed", "error", r.Error)
+	} else {
+		s.Log.Info("settings repository fetched for a restore", "head", r.Head, "principal", r.Principal)
+	}
+	if err := s.publishSync(ctx, c, gitsync.FetchResultTopic, gitsync.FetchResultType, r); err != nil {
+		s.Log.Warn("settings repository fetch result not published", "error", err)
+	}
+}
+
+// validSyncFetch checks what a fetch puts on git's and ssh's command lines and in allowed_signers.
+func validSyncFetch(job gitsync.Fetch) error {
+	if _, _, err := sshHost(job.Repository); err != nil {
+		return err
+	}
+	if job.HostKey == "" {
+		return errors.New("no pinned host key")
+	}
+	if !gitsync.ValidNode(job.Node) {
+		return fmt.Errorf("node %q", cut(job.Node, 100))
+	}
+	if len(job.AllowedSigners) == 0 || len(job.AllowedSigners) > gitsync.MaxSigners {
+		return fmt.Errorf("%d allowed signers", len(job.AllowedSigners))
+	}
+	for i, line := range job.AllowedSigners {
+		if parsed, err := gitsync.ParseSigner(line); err != nil || parsed != line {
+			return fmt.Errorf("allowed signer %d", i+1)
+		}
+	}
+	return nil
+}
+
+// fetchSync clones the remote's default branch into a scratch directory, verifies its head, and writes a bundle of its
+// history to the inbox, mode 0640 for the engine's group.
+func (s *Service) fetchSync(ctx context.Context, job gitsync.Fetch) gitsync.FetchResult {
+	r := gitsync.FetchResult{ID: job.ID}
+	if err := validSyncFetch(job); err != nil {
+		r.Error = msg.Wrap(syncFetchInvalid, err)
+		return r
+	}
+	dir, err := os.MkdirTemp(s.Sync.dir, "fetch-")
+	if err != nil {
+		r.Error = msg.Wrap(syncFetchFailed, err)
+		return r
+	}
+	defer os.RemoveAll(dir)
+	clone, signers := filepath.Join(dir, "repo.git"), filepath.Join(dir, "allowed_signers")
+	git := func(args ...string) (string, error) {
+		return s.git(ctx, nil, false, append([]string{"-C", clone}, args...)...)
+	}
+	err = os.WriteFile(signers, []byte(strings.Join(job.AllowedSigners, "\n")+"\n"), 0o600)
+	if err == nil {
+		_, err = s.remoteGit(ctx, job.Remote, "clone", "-q", "--bare", "--single-branch", "--no-tags", "--", job.Repository, clone)
+	}
+	if err != nil {
+		r.Error = msg.Wrap(syncFetchFailed, err)
+		return r
+	}
+	head, err := git("rev-parse", "-q", "--verify", "HEAD^{commit}")
+	if err != nil {
+		r.Error = msg.New(syncFetchEmpty)
+		return r
+	}
+	head = strings.TrimSpace(head)
+	v, err := gitsync.Verify(git, head, job.Node, signers)
+	if err == nil {
+		_, err = git("update-ref", gitsync.BundleRef, head)
+	}
+	if err == nil {
+		err = s.writeBundle(git)
+	}
+	if err != nil {
+		r.Error = msg.Keep(syncFetchFailed, err)
+		return r
+	}
+	r.Head, r.Principal, r.Date = head, v.Principal, v.Date
+	return r
+}
+
+// writeBundle writes the bundle of gitsync.BundleRef to the inbox, replacing the last one whole.
+func (s *Service) writeBundle(git func(args ...string) (string, error)) error {
+	inbox := cmp.Or(s.syncInbox, gitsync.Inbox)
+	f, err := os.CreateTemp(inbox, ".restore-*.bundle")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	f.Close()
+	defer os.Remove(tmp)
+	if _, err = git("bundle", "create", "-q", tmp, gitsync.BundleRef); err != nil {
+		return err
+	}
+	info, err := os.Stat(tmp)
+	switch {
+	case err != nil:
+		return err
+	case info.Size() > gitsync.BundleMax:
+		return fmt.Errorf("the repository's history is larger than %d bytes", gitsync.BundleMax)
+	}
+	if err = os.Chmod(tmp, 0o640); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(inbox, gitsync.InboxBundle))
 }
 
 // hostKey is the remote's ed25519 host key, an authorized_keys line. ssh-keyscan fails the same way when the remote

@@ -1,0 +1,138 @@
+package gitsync
+
+import (
+	"errors"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of a fetched head's verification.
+const (
+	verifyUnsigned        msg.Key = "gitsync.unsigned"
+	verifyUnknownSigner   msg.Key = "gitsync.unknownSigner"
+	verifyMerge           msg.Key = "gitsync.merge"
+	verifyUnauthorized    msg.Key = "gitsync.unauthorized"
+	verifyNotADocument    msg.Key = "gitsync.notADocument"
+	verifyTooLarge        msg.Key = "gitsync.tooLarge"
+	verifyManifestMissing msg.Key = "gitsync.manifestMissing"
+	verifyFailed          msg.Key = "gitsync.verifyFailed"
+)
+
+// MaxSigners bounds the allowed signers a restore takes.
+const MaxSigners = 64
+
+// principal is an allowed signer's principal: node:<hostname label> or admin:<label>. Neither may hold a comma or a
+// wildcard, which allowed_signers reads as a list or a pattern.
+var principal = regexp.MustCompile(`^(node:[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?|admin:[A-Za-z0-9._@+-]{1,64})$`)
+
+// ValidNode says node is a node's name: a hostname label, in lower case.
+func ValidNode(node string) bool { return principal.MatchString("node:" + node) }
+
+// ParseSigner reads one allowed signer, "<principal> <key type> <base64 key> [comment]", and returns it as an
+// allowed_signers line without options or comment.
+func ParseSigner(line string) (string, error) {
+	who, key, _ := strings.Cut(strings.TrimSpace(line), " ")
+	if !principal.MatchString(who) {
+		return "", errors.New("not a node:<name> or admin:<label> principal")
+	}
+	parsed, _, options, rest, err := ssh.ParseAuthorizedKey([]byte(strings.TrimSpace(key)))
+	switch {
+	case err != nil:
+		return "", errors.New("not an SSH public key")
+	case len(options) > 0 || len(rest) > 0:
+		return "", errors.New("options or a second key")
+	}
+	return who + " " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(parsed))), nil
+}
+
+// Verified is a head that passed Verify: its signer's principal, its committer date, and the documents of the
+// shared folder and the node's.
+type Verified struct {
+	Principal string
+	Date      string
+	Documents []string
+}
+
+// Verify checks commit for a node taking it over, as the first fetch of the design's trust steps 2 and 3: signed by
+// an allowed signer (git's gpg.ssh.allowedSignersFile is signers), not a merge, its diff against its parent (or the
+// empty tree) within what its signer's principal may change, and its documents (Documents). git runs git in the
+// repository holding commit.
+func Verify(git func(args ...string) (string, error), commit, node, signers string) (Verified, error) {
+	params := map[string]any{"commit": short(commit)}
+	out, err := git("-c", "gpg.ssh.allowedSignersFile="+signers, "log", "-1", "--format=%G?%x00%GS%x00%cI%x00%P", commit)
+	if err != nil {
+		return Verified{}, msg.Wrap(verifyFailed, err)
+	}
+	fields := strings.Split(strings.TrimSuffix(out, "\n"), "\x00")
+	if len(fields) != 4 {
+		return Verified{}, msg.Wrap(verifyFailed, errors.New("unexpected git log output"))
+	}
+	switch {
+	case fields[0] == "N":
+		return Verified{}, msg.New(verifyUnsigned).With(params)
+	case fields[0] != "G" || !principal.MatchString(fields[1]):
+		return Verified{}, msg.New(verifyUnknownSigner).With(params)
+	case len(strings.Fields(fields[3])) > 1:
+		return Verified{}, msg.New(verifyMerge).With(params)
+	}
+	v := Verified{Principal: fields[1], Date: fields[2]}
+	out, err = git("diff-tree", "-r", "-z", "--name-only", "--no-commit-id", "--root", commit)
+	if err != nil {
+		return Verified{}, msg.Wrap(verifyFailed, err)
+	}
+	for _, p := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
+		if p != "" && !May(v.Principal, p) {
+			return Verified{}, msg.New(verifyUnauthorized).With(map[string]any{"principal": v.Principal, "path": p})
+		}
+	}
+	v.Documents, err = Documents(git, commit, node)
+	return v, err
+}
+
+// May says principal may change the repository's path: an administrator anything, a node only the shared folder and
+// its own.
+func May(principal, path string) bool {
+	if strings.HasPrefix(principal, "admin:") {
+		return true
+	}
+	node, ok := strings.CutPrefix(principal, "node:")
+	return ok && (strings.HasPrefix(path, "shared/") || strings.HasPrefix(path, "nodes/"+node+"/"))
+}
+
+// Documents are the paths of commit's shared folder and node's, each a regular file (mode 100644, never a link or
+// an executable) of at most DocumentMax bytes; both folders' manifests must be there.
+func Documents(git func(args ...string) (string, error), commit, node string) ([]string, error) {
+	out, err := git("ls-tree", "-r", "-z", "-l", commit, "--", "shared", "nodes/"+node)
+	if err != nil {
+		return nil, msg.Wrap(verifyFailed, err)
+	}
+	var paths []string
+	for _, entry := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
+		if entry == "" {
+			continue
+		}
+		meta, p, _ := strings.Cut(entry, "\t")
+		f := strings.Fields(meta)
+		if len(f) != 4 || f[0] != "100644" || f[1] != "blob" {
+			return nil, msg.New(verifyNotADocument).With(map[string]any{"path": p})
+		}
+		if size, err := strconv.ParseInt(f[3], 10, 64); err != nil || size > DocumentMax {
+			return nil, msg.New(verifyTooLarge).With(map[string]any{"path": p, "max": DocumentMax})
+		}
+		paths = append(paths, p)
+	}
+	for _, manifest := range []string{"shared/manifest.json", "nodes/" + node + "/manifest.json"} {
+		if !slices.Contains(paths, manifest) {
+			return nil, msg.New(verifyManifestMissing).With(map[string]any{"path": manifest})
+		}
+	}
+	return paths, nil
+}
+
+func short(commit string) string { return commit[:min(len(commit), 12)] }
