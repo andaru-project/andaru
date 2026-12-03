@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,12 +35,18 @@ var restoreCaps = []authz.Capability{authz.BackupsCreate, authz.BackupsRestore, 
 func gitIn(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...)
-	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "GIT_CONFIG_NOSYSTEM=1")
+	cmd.Env = append(testGitEnv(), "HOME="+t.TempDir(), "GIT_CONFIG_NOSYSTEM=1")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %q: %v: %s", args, err, out)
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// testGitEnv is the environment without git's own variables, so a run from a git hook (GIT_DIR, GIT_INDEX_FILE and
+// the like) never reaches the repository the tests run in.
+func testGitEnv() []string {
+	return slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
 }
 
 // testSigningKey is an SSH signing key file and its public half, an authorized_keys line.
@@ -141,7 +148,9 @@ func outboundFetch(t *testing.T, remote, inbox string, job gitsync.Fetch) gitsyn
 		t.Fatal(err)
 	}
 	v, err := gitsync.Verify(func(args ...string) (string, error) {
-		out, err := exec.Command("git", append([]string{"-C", clone}, args...)...).Output()
+		cmd := exec.Command("git", append([]string{"-C", clone}, args...)...)
+		cmd.Env = testGitEnv()
+		out, err := cmd.Output()
 		return string(out), err
 	}, head, job.Node, signers)
 	if err != nil {
@@ -214,6 +223,11 @@ func TestSyncRestoreRoundTrip(t *testing.T) {
 	var saved restoreSavedResponse
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &saved) != nil || saved.SavedVersion == "" {
 		t.Fatalf("restore: %d %s", w.Code, w.Body)
+	}
+	// Its journal is format 2, which an Andaru from before restores from the repository leaves alone.
+	raw, err := os.ReadFile(api.backups.restores.journalPath("sync-restore-1"))
+	if err != nil || !strings.Contains(string(raw), `"schemaVersion":2`) {
+		t.Fatalf("restore journal: %v\n%s", err, raw)
 	}
 	exported, err := b.store.Export(t.Context(), "", false)
 	if err != nil || !strings.Contains(string(exported.Configuration), `"Guests"`) {
@@ -378,7 +392,7 @@ func TestSyncRestoreRefusals(t *testing.T) {
 	}
 	restore := func(password string) (int, string) {
 		w := b.call(api, http.MethodPost, "/api/v1/sync/restore", restoreBody(src.sealed, syncTestPassphrase, map[string]any{
-			"password": password, "operationId": "sync-restore-1", "expectedSavedVersion": "1", "expectedIdentityRevision": 1,
+			"password": password, "operationId": "sync-restore-1", "expectedSavedVersion": "1", "expectedIdentityRevision": 1, "expectedHead": strings.Repeat("0", 40),
 		}), restoreCaps...)
 		return w.Code, w.Body.String()
 	}
@@ -530,6 +544,26 @@ func TestSyncRestoreInterruptedIsAbandoned(t *testing.T) {
 	}
 	if folders := strings.Fields(b.git(t, "ls-tree", "-d", "--name-only", "HEAD", "nodes/")); len(folders) != 1 || folders[0] != "nodes/b" {
 		t.Fatalf("node folders = %v, want nodes/b only", folders)
+	}
+}
+
+// A restore that cannot move the branch marks no identity exported, so Enable cannot start a history of its own.
+func TestSyncRestoreBranchBeforeIdentity(t *testing.T) {
+	src := newRestoreSource(t)
+	b, api, _ := newRestoreTarget(t)
+	preview := b.fetchAndPreview(t, api, src)
+	lock := filepath.Join(b.sync.repo, ".git", "refs", "heads", "main.lock")
+	if err := os.MkdirAll(filepath.Dir(lock), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if w := b.restore(api, src, preview, nil); w.Code == http.StatusOK {
+		t.Fatalf("restore with a locked branch: %d %s", w.Code, w.Body)
+	}
+	if err := b.sync.setEnabled(t.Context(), true); err == nil {
+		t.Fatal("enabled with no restored branch")
 	}
 }
 

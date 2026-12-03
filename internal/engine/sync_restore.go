@@ -353,16 +353,17 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) e
 	if err != nil {
 		return err
 	}
+	// The branch first, in one transaction with syncRestoreRef: until it exists, nothing marks the identity exported,
+	// so Enable cannot start a history of its own beside the fetched one; from then on, the restore is interrupted.
+	if _, err = c.git(ctx, "start\nupdate refs/heads/main "+src.head+"\nupdate "+syncRestoreRef+" "+src.head+"\ncommit\n", "update-ref", "--stdin"); err != nil {
+		return err
+	}
 	file := fmt.Sprintf("# public key: %s\n%s\n", src.identity.Recipient(), src.identity)
 	if err = writeFileAtomic(filepath.Join(c.dir, "identity"), []byte(file), 0o600); err != nil {
 		return err
 	}
 	st.AllowedSigners, st.IdentityExported = src.signers, true
 	if err = c.save(st); err != nil {
-		return err
-	}
-	// One transaction: a branch at the fetched head is always one syncRestoreRef names.
-	if _, err = c.git(ctx, "start\nupdate refs/heads/main "+src.head+"\nupdate "+syncRestoreRef+" "+src.head+"\ncommit\n", "update-ref", "--stdin"); err != nil {
 		return err
 	}
 	if _, err = c.git(ctx, "", "read-tree", src.head); err != nil {
@@ -452,6 +453,10 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden))
 		return
 	}
+	if execute && in.ExpectedHead == "" {
+		writeMessage(w, r, http.StatusPreconditionRequired, "PRECONDITION_REQUIRED", msg.New(backupRestorePreconditionRequired))
+		return
+	}
 	sealed, err := base64.StdEncoding.DecodeString(in.Identity)
 	if err != nil || len(sealed) == 0 {
 		writeMessage(w, r, http.StatusUnprocessableEntity, "SYNC_RESTORE_REFUSED", msg.New(syncIdentityFileInvalid))
@@ -473,11 +478,7 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 		a.restoreFail(w, r, err)
 		return
 	}
-	switch {
-	case execute && in.ExpectedHead == "":
-		writeMessage(w, r, http.StatusPreconditionRequired, "PRECONDITION_REQUIRED", msg.New(backupRestorePreconditionRequired))
-		return
-	case execute && in.ExpectedHead != src.head:
+	if execute && in.ExpectedHead != src.head {
 		writeMessage(w, r, http.StatusUnprocessableEntity, "SYNC_RESTORE_REFUSED", msg.New(syncFetchChanged))
 		return
 	}
