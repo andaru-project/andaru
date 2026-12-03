@@ -45,8 +45,8 @@ Every text a person reads is translatable ([design](docs/superpowers/specs/2026-
   (`Bus.Publish`), every API error body (`writeJSON`) and its logs (`redact.Handler`, the default logger), which also
   hide an attribute whose name says it holds a secret (`redact.Secret`: `password`, `token`, `key` and the like, as a
   whole part of the name). Name a log attribute for what it is, never `key` for a non-secret. Events and error bodies
-  are data, scrubbed in their strings only and of `redact.DataForms`: not the host of a URL with a path, no base64
-  group under 6 bytes, and not a value's start before a cut, which a publisher reading its event back could learn a
+  are data, scrubbed in their strings only and of `redact.DataForms`: not the host of a URL that says more than its
+  host, no base64 group under 6 bytes, and not a value's start before a cut, which a publisher reading its event back could learn a
   secret from a character at a time. It is the backstop, as `Scrub` is: a value is known only once learnt (a save's new value just after it),
   and no job may carry a store secret's value on the bus (the settings repository's deploy key is not in the store).
 - **Typed secrets** ([#381](https://github.com/andaru-project/andaru/issues/381)): new code carries a secret in the

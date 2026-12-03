@@ -69,9 +69,13 @@ func attr(a slog.Attr, forms []string) slog.Attr {
 	return slog.Attr{Key: a.Key, Value: v}
 }
 
-// printed is x as slog's text handler prints it: through MarshalText, a byte slice as text, else as %+v; false when
-// MarshalText fails or panics (a nil pointer).
+// printed is x as slog's text handler prints it: a nil pointer as <nil>, through MarshalText, a byte slice as text,
+// else as %+v; false when MarshalText fails or panics.
 func printed(x any) (s string, ok bool) {
+	v := reflect.ValueOf(x)
+	if v.Kind() == reflect.Pointer && v.IsNil() {
+		return "<nil>", true
+	}
 	if t, is := x.(encoding.TextMarshaler); is {
 		defer func() {
 			if recover() != nil {
@@ -81,7 +85,7 @@ func printed(x any) (s string, ok bool) {
 		b, err := t.MarshalText()
 		return string(b), err == nil
 	}
-	if v := reflect.ValueOf(x); v.Kind() == reflect.Slice && v.Type().Elem().Kind() == reflect.Uint8 {
+	if v.Kind() == reflect.Slice && v.Type().Elem().Kind() == reflect.Uint8 {
 		return string(v.Bytes()), true
 	}
 	return fmt.Sprintf("%+v", x), true

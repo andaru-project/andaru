@@ -45,10 +45,10 @@ func Banned(c rune, lines bool) bool {
 // the bytes around it change; longest first, and once each.
 func Forms(values []secret.SecretValue) []string { return forms(values, false) }
 
-// DataForms are Forms but for the host of a URL with a path and the base64 groups shorter than MinSecret: the forms
-// data (a bus event, an API error) is scrubbed of. Such a host names a machine data names too (an alias's member, a
-// certificate's domain), and a group of four is data's (a certificate's) as often as not; so a password of up to 8
-// bytes is not found in a Basic credential in data.
+// DataForms are Forms but for the host of a URL that says more than its host, and the base64 groups shorter than
+// MinSecret: the forms data (a bus event, an API error) is scrubbed of. Such a host names a machine data names too (an
+// alias's member, a certificate's domain), and a group of four is data's (a certificate's) as often as not; so a
+// password of 6 or 7 bytes may not be found in a Basic credential in data, depending on the user name's length.
 func DataForms(values []secret.SecretValue) []string { return forms(values, true) }
 
 func forms(values []secret.SecretValue, data bool) []string {
@@ -84,7 +84,8 @@ func forms(values []secret.SecretValue, data bool) []string {
 			add(url.PathEscape(v))
 			if u, err := url.Parse(v); err == nil && u.Host != "" {
 				// A lone name is a word in a message; in data, a host is a machine's name, unless it is all the URL says.
-				if host := u.Hostname(); strings.ContainsAny(host, ".:") && (!data || strings.Trim(u.Path, "/") == "") {
+				if host := u.Hostname(); strings.ContainsAny(host, ".:") &&
+					(!data || u.User == nil && u.RawQuery == "" && u.Fragment == "" && strings.Trim(u.Path, "/") == "") {
 					add(host)
 					if a, err := idna.Lookup.ToASCII(host); err == nil { // as net/http dials it
 						add(a)

@@ -108,6 +108,9 @@ func TestJSON(t *testing.T) {
 	if got := string(JSON([]byte(`{"d":"lookup en1abc2def3.m.example: no such host"}`), DataForms([]secret.SecretValue{"https://en1abc2def3.m.example/"}))); got != `{"d":"lookup ***: no such host"}` {
 		t.Errorf("a host that is all its URL says: %s", got)
 	}
+	if got := string(JSON([]byte(`{"d":"mail.example.com"}`), DataForms([]secret.SecretValue{"smtp://u:pw-secret@mail.example.com:587"}))); got != `{"d":"mail.example.com"}` {
+		t.Errorf("the host of a URL with a password: %s", got)
+	}
 	if got := string(JSON([]byte(data), forms)); got != data {
 		t.Errorf("JSON(%s) = %s", data, got)
 	}
@@ -154,7 +157,7 @@ func TestHandler(t *testing.T) {
 		"raw", json.RawMessage(`"hunter2!x"`), "at", (*time.Time)(nil))
 	before.Info("x")
 	log.WithGroup("w").Info("in a group", "a", "hunter2!x")
-	want := `level=INFO msg="sent with ***" url=*** error="bad token ***" apiKey=*** count=3 g.auth=*** g.list=[***] ok=fine out="got ***" raw="\"***\"" at=***` + "\n" +
+	want := `level=INFO msg="sent with ***" url=*** error="bad token ***" apiKey=*** count=3 g.auth=*** g.list=[***] ok=fine out="got ***" raw="\"***\"" at=<nil>` + "\n" +
 		`level=INFO msg=x early=hunter2!x` + "\n" + `level=INFO msg="in a group" w.a=***` + "\n"
 	if out.String() != want {
 		t.Errorf("logged\n%s\nwant\n%s", out.String(), want)
