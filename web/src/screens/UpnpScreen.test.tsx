@@ -203,14 +203,19 @@ describe('UpnpScreen', () => {
   });
 
   it('offers the clear when the mappings cannot be read, as the server allows it', async () => {
+    let cleared = 0;
     fetchRoutes({
       '/api/v1/config': snapshot,
       '/api/v1/config/upnp': { state: 'saved', savedVersion: '8', version: '3', value: existing },
       '/api/v1/status/upnp': jsonResponse(502, { error: { code: 'UPSTREAM_FAILED', message: 'nft failed.', details: [] } }),
       '/api/v1/status/leases': { v4: [], v6: [] },
+      'POST /api/v1/upnp/mappings/clear': () => { cleared++; return jsonResponse(200, { ok: true }); },
     });
     renderUpnp();
-    expect(await screen.findByRole('button', { name: 'Clear all mappings…' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear all mappings…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear every mapping' }));
+    expect(await screen.findByText(/Every mapping was cleared/)).toBeInTheDocument();
+    expect(cleared).toBe(1);
   });
 
   it('is read-only without write, and offers no clear without apply', async () => {

@@ -40,10 +40,9 @@ type upnpService struct {
 	DownloadKbps    int      `json:"downloadKbps"`
 	UploadKbps      int      `json:"uploadKbps"`
 	ACL             []struct {
-		Action      string `json:"action"`
-		Address     string `json:"address"`
-		Ports       string `json:"ports"`
-		Description string `json:"description"`
+		Action  string `json:"action"`
+		Address string `json:"address"`
+		Ports   string `json:"ports"`
 	} `json:"acl"`
 }
 

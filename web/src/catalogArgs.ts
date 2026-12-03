@@ -3878,7 +3878,7 @@ export interface CatalogArgs {
   "upnp.check.address": Record<never, never>;
   "upnp.check.externalAddress": Record<never, never>;
   "upnp.check.externalSegment": Record<never, never>;
-  "upnp.check.kbps": Record<never, never>;
+  "upnp.check.kbps": { max: string | number };
   "upnp.check.listenSegments": Record<never, never>;
   "upnp.check.ports": Record<never, never>;
   "upnp.check.protocols": Record<never, never>;

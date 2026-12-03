@@ -248,20 +248,19 @@ func upnpActive(ctx context.Context, run func(ctx context.Context, name string, 
 	return err == nil, nil
 }
 
-// ClearUPnP stops a running miniupnpd, which drops every mapping, and starts it again without waiting; its clients
-// ask again. The clear is done once the stop is: a start that fails, or that its unit holds back for listen addresses
-// (UPnPListenWait), shows in the status.
+// ClearUPnP restarts a running miniupnpd, which drops every mapping; its clients ask again. The restart is queued, not
+// waited for: a start that fails, or that its unit holds back for listen addresses (UPnPListenWait), shows in the
+// status.
 func ClearUPnP(ctx context.Context, run func(ctx context.Context, name string, args ...string) ([]byte, error)) error {
 	if active, err := upnpActive(ctx, run); err != nil {
 		return err
 	} else if !active {
 		return errors.New("miniupnpd is not running")
 	}
-	if _, err := run(ctx, "/usr/bin/systemctl", "stop", upnpUnit); err != nil {
-		return fmt.Errorf("stop miniupnpd: %w", err)
-	}
-	if _, err := run(ctx, "/usr/bin/systemctl", "start", "--no-block", upnpUnit); err != nil {
-		return fmt.Errorf("start miniupnpd: %w", err)
+	// Queued, systemd sees the restart through whatever becomes of the caller, and a start its unit holds back for listen
+	// addresses is tried again by the unit itself.
+	if _, err := run(ctx, "/usr/bin/systemctl", "restart", "--no-block", upnpUnit); err != nil {
+		return fmt.Errorf("restart miniupnpd: %w", err)
 	}
 	return nil
 }

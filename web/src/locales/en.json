@@ -5491,7 +5491,7 @@
   "upnp.check.address": "Enter an IPv4 network.",
   "upnp.check.externalAddress": "Enter the public IPv4 address.",
   "upnp.check.externalSegment": "Choose the uplink clients open ports on.",
-  "upnp.check.kbps": "Enter a whole number of kbit/s.",
+  "upnp.check.kbps": "Enter a whole number of kbit/s, at most {max}.",
   "upnp.check.listenSegments": "Choose at least one LAN segment to listen on.",
   "upnp.check.ports": "Enter a port or a range.",
   "upnp.check.protocols": "Turn on UPnP IGD, NAT-PMP/PCP or both.",

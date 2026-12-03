@@ -193,9 +193,8 @@ func TestReadUPnPStatusAndClear(t *testing.T) {
 		t.Fatalf("running: %+v %v", s, err)
 	}
 	ran = nil
-	// The stop drops the mappings and ends the clear; the start is not waited for, as it may wait for listen addresses.
-	if err := ClearUPnP(t.Context(), run); err != nil || !slices.Equal(ran[len(ran)-2:], []string{
-		"/usr/bin/systemctl stop andaru-upnp.service", "/usr/bin/systemctl start --no-block andaru-upnp.service"}) {
+	// The restart is queued: the start may wait for listen addresses.
+	if err := ClearUPnP(t.Context(), run); err != nil || ran[len(ran)-1] != "/usr/bin/systemctl restart --no-block andaru-upnp.service" {
 		t.Fatalf("clear: %v %q", err, ran)
 	}
 }
@@ -277,14 +276,14 @@ func TestUPnPListenWaitOnHost(t *testing.T) {
 	if wait, err := UPnPListenWait(); english(wait) != want || err != nil {
 		t.Fatalf("lo waiting: %q %v", wait, err)
 	}
-	active, stopped := false, errors.New("exit status 1")
+	active, restartErr := false, errors.New("exit status 1")
 	run := func(_ context.Context, name string, args ...string) ([]byte, error) {
 		command := name + " " + strings.Join(args, " ")
 		switch {
 		case strings.HasSuffix(command, "is-active andaru-upnp.service") && !active:
 			return []byte("activating\n"), errors.New("exit status 3")
-		case strings.HasSuffix(command, "stop andaru-upnp.service"):
-			return nil, stopped
+		case strings.HasSuffix(command, "restart --no-block andaru-upnp.service"):
+			return nil, restartErr
 		}
 		return nil, nil
 	}
@@ -312,6 +311,6 @@ func TestUPnPListenWaitOnHost(t *testing.T) {
 		t.Fatalf("ready: %q %v", wait, err)
 	}
 	if err := ClearUPnP(t.Context(), run); err == nil {
-		t.Fatal("a failed stop cleared")
+		t.Fatal("a failed restart cleared")
 	}
 }

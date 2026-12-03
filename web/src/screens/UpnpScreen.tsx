@@ -96,7 +96,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
     }
   }
   const serviceActive = statusResource.data?.status.serviceActive ?? false;
-  if (confirmClear && !serviceActive) setConfirmClear(false);
+  if (confirmClear && !serviceActive && !statusResource.error) setConfirmClear(false);
 
   if (!resource.data) {
     return resource.error
@@ -170,8 +170,8 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
       if (!mounted.current) return;
       if (error instanceof ApiError && error.status === 412) {
-        // Saved elsewhere: the reload shows the newer version's banner, which says what to do.
-        setFailure('');
+        // Saved elsewhere: the reload shows the newer version's banner, which says the same once it is read.
+        setFailure(t('upnp.remote.newer'));
         void resource.reload();
         return;
       }
@@ -248,7 +248,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
         <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate>
           <Stack>
             {!current && <Text size="sm" c="dimmed">{t('upnp.draftNote')}</Text>}
-            {failure && <Alert ref={failureRef} color="red" role="alert" title={t('upnp.saveFailed')}>{failure}</Alert>}
+            {failure && !remoteChanged && <Alert ref={failureRef} color="red" role="alert" title={t('upnp.saveFailed')}>{failure}</Alert>}
             {noManagement && active.enabled && (
               <Alert color="yellow" role="status" title={t('upnp.management.title')}>
                 {t('upnp.management.body')}
