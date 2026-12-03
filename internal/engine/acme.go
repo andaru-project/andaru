@@ -237,6 +237,9 @@ func (c *acmeCoordinator) run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			// Once past c.mu, an onApply sees the lifetime ended and adds nothing to c.wg.
+			c.mu.Lock()
+			c.mu.Unlock()
 			c.wg.Wait()
 			return
 		case <-timer.C:
@@ -553,7 +556,7 @@ func (c *acmeCoordinator) execute(ctx context.Context, run *acmeRun, job acme.Jo
 }
 
 // onApply re-populates @acme_http01_active if a filter reload (apply or rollback) replaced table inet andaru
-// while an HTTP-01 challenge was active. It runs in the bus goroutine and never blocks.
+// while an HTTP-01 challenge was active. It runs in its subscription's goroutine, and leaves the work to one of its own.
 func (c *acmeCoordinator) onApply(string, []byte) {
 	if c.realize == nil {
 		return
@@ -561,7 +564,7 @@ func (c *acmeCoordinator) onApply(string, []byte) {
 	c.mu.Lock()
 	active := c.activeHTTP01Order
 	life := c.lifetime
-	if active == "" {
+	if active == "" || life.Err() != nil {
 		c.mu.Unlock()
 		return
 	}
@@ -589,8 +592,8 @@ func (c *acmeCoordinator) onApply(string, []byte) {
 	}()
 }
 
-// onResult hands andaru-outbound's readiness signal or result to the run it answers. It runs in the bus's goroutine
-// and never blocks.
+// onResult hands andaru-outbound's readiness signal or result to the run it answers. It runs in its subscription's
+// goroutine and never blocks.
 func (c *acmeCoordinator) onResult(topic string, payload []byte) {
 	var env struct {
 		Type string          `json:"type"`
