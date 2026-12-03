@@ -139,6 +139,7 @@ type handlerDeps struct {
 	openvpnAPI       http.Handler
 	ddnsAPI          http.Handler
 	syncAPI          http.Handler
+	retentionAPI     http.Handler
 	stateDir         string
 }
 
@@ -237,6 +238,10 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 		}
 		if (r.URL.Path == syncAPIPath || strings.HasPrefix(r.URL.Path, syncAPIPath+"/")) && d.syncAPI != nil {
 			d.syncAPI.ServeHTTP(w, r)
+			return
+		}
+		if r.URL.Path == retentionPath && d.retentionAPI != nil {
+			d.retentionAPI.ServeHTTP(w, r)
 			return
 		}
 		saved := r.URL.Path == "/api/v1/schema" || r.URL.Path == "/api/v1/config" || strings.HasPrefix(r.URL.Path, "/api/v1/config/") || r.URL.Path == "/api/v1/versions" || strings.HasPrefix(r.URL.Path, "/api/v1/versions/") || r.URL.Path == previewPath || r.URL.Path == "/api/v1/kept/recovery" || isBackupPath(r.URL.Path)
