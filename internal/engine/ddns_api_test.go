@@ -5,9 +5,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/ddns"
 	"github.com/andaru-project/andaru/internal/msg"
@@ -78,5 +82,42 @@ func TestDDNSStatusKeepsAKeyedMessage(t *testing.T) {
 	want := `"message":{"message":"1 other A record left as it is.","key":"ddns.outcome.otherRecords","params":{"count":1,"type":"A"}}`
 	if w.Code != 200 || !strings.Contains(w.Body.String(), want) {
 		t.Fatalf("status: %d %s", w.Code, w.Body)
+	}
+}
+
+// Update now is audited as ddns.update on the entry: a success, and a refusal as a failure.
+func TestDDNSUpdateNowIsAudited(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("audit store requires root")
+	}
+	stateDir := filepath.Join(t.TempDir(), "state")
+	if err := os.Mkdir(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	audits, err := audit.Open(t.Context(), stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer audits.Close()
+	b := newDDNSBench(t)
+	id := "ddn_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"
+	b.entries[0].ID = id
+	a := &ddnsAPI{ddns: b.coordinator(), audits: audits}
+	for range 2 {
+		a.ServeHTTP(httptest.NewRecorder(), withActor(httptest.NewRequest(http.MethodPost, ddnsAPIPrefix+id+"/update", nil), authz.ConfigurationWrite))
+	}
+	events, err := audits.ListEvents(t.Context(), 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var results []audit.Result
+	for _, e := range events {
+		if e.Action != audit.ActionDDNSUpdate || e.Target != id {
+			t.Fatalf("event %+v", e)
+		}
+		results = append(results, e.Result)
+	}
+	if want := []audit.Result{audit.ResultPending, audit.ResultSuccess, audit.ResultPending, audit.ResultFailure}; !slices.Equal(results, want) {
+		t.Fatalf("results %v, want %v", results, want)
 	}
 }

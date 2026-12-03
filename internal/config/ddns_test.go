@@ -68,6 +68,12 @@ func TestDDNSAccepted(t *testing.T) {
 	if e := ddnsEntriesOf(&savedState{Config: got}); !e[0].IPv6.ULA || !e[0].IPv6.Delegated || fmt.Sprint(e[0].IPv6.Static64) != "[fd00:1::/64]" {
 		t.Fatalf("engine view %+v", e[0].IPv6)
 	}
+	// An uplink's family names its link, and the entry its days between forced updates.
+	got = accepted(t, ddnsFixture(t, map[string]any{"forceAfter": 30, "ipv4": map[string]any{"publish": true, "source": "interface", "segment": wanSeg}}))
+	if e := ddnsEntriesOf(&savedState{Config: got}); e[0].ForceAfterDays != 30 || e[0].IPv4.LinkKind != "pppoe" ||
+		e[0].IPv4.LinkID != "lnk_00000000-0000-4000-8000-000000000003" || e[0].IPv4.Delegated {
+		t.Fatalf("engine view %+v", e[0])
+	}
 }
 
 func TestDDNSValidation(t *testing.T) {
@@ -99,6 +105,7 @@ func TestDDNSValidation(t *testing.T) {
 		"duckdns elsewhere":       {map[string]any{"provider": "duckdns", "hostname": "home.example.com", "secrets": map[string]any{"token": map[string]any{"secret": "d"}}}, p + "/hostname"},
 		"duckdns nested":          {map[string]any{"provider": "duckdns", "hostname": "a.home.duckdns.org", "secrets": map[string]any{"token": map[string]any{"secret": "d"}}}, p + "/hostname"},
 		"missing secret":          {map[string]any{"secrets": nil}, p + "/secrets/apiToken"},
+		"secret not a reference":  {map[string]any{"secrets": map[string]any{"apiToken": 5}}, p + "/secrets/apiToken"},
 		"foreign secret":          {map[string]any{"secrets": map[string]any{"apiToken": map[string]any{"secret": "a"}, "other": map[string]any{"secret": "b"}}}, p + "/secrets/other"},
 		"cloudflare unknown":      {map[string]any{"settings": map[string]any{"zone": "example.com"}}, p + "/settings"},
 		"force after too long":    {map[string]any{"forceAfter": 91}, p + "/forceAfter"},
@@ -154,6 +161,12 @@ func TestDDNSSecrets(t *testing.T) {
 	}
 	if got := ddnsEntriesOf(&s)[0]; got.Secrets["apiToken"] != "ddns_cf" || s.Secrets.Scopes["core"]["ddns_cf"].Value != "cf-token" || got.Hash != hash {
 		t.Fatalf("kept: %+v (hash %s)", got, hash)
+	}
+	// The hash follows the entry itself, not only its secrets.
+	renamed := body(map[string]any{"apiToken": map[string]any{}})
+	renamed["hostname"] = "other.example.com"
+	if r, err := acmeReplace(t, s, "ddns", id, renamed, "9"); err != nil || ddnsEntriesOf(&r)[0].Hash == hash {
+		t.Fatalf("renamed: %v", err)
 	}
 	s, err = acmeReplace(t, s, "ddns", id, body(map[string]any{"apiToken": map[string]any{"secret": "ddns_cf", "set": "new-token", "expectedVersion": "8"}}), "10")
 	if err != nil {
@@ -301,4 +314,23 @@ func plainSecrets(m map[string]secret.SecretValue) map[string]string {
 		out[name] = string(r)
 	}
 	return out
+}
+
+// A Custom secret left out of a replace is removed, from the entry and from the store.
+func TestDDNSCustomSecretLeftOut(t *testing.T) {
+	s := seededState(t)
+	body := func(secrets map[string]any) map[string]any {
+		return ddnsEntryMap(map[string]any{"id": nil, "provider": "custom", "secrets": secrets, "ipv6": map[string]any{"publish": false},
+			"settings": map[string]any{"url": "https://dyn.example/update?ip={ip}"}})
+	}
+	id, s, err := acmeCreate(t, &s, "ddns", body(map[string]any{"a": secretSet("ddns_a", "va"), "b": secretSet("ddns_b", "vb")}), "8")
+	if err != nil {
+		t.Fatalf("create: %s", faultText(err))
+	}
+	if s, err = acmeReplace(t, s, "ddns", id, body(map[string]any{"a": map[string]any{}}), "9"); err != nil {
+		t.Fatalf("replace: %s", faultText(err))
+	}
+	if _, ok := s.Secrets.Scopes["core"]["ddns_b"]; ok || ddnsEntriesOf(&s)[0].Secrets["b"] != "" || s.Secrets.Scopes["core"]["ddns_a"].Value != "va" {
+		t.Fatalf("secrets %+v, entry %+v", s.Secrets.Scopes["core"], ddnsEntriesOf(&s)[0].Secrets)
+	}
 }

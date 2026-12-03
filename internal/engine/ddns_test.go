@@ -5,12 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -55,7 +57,7 @@ func newDDNSBench(t *testing.T) *ddnsBench {
 func (b *ddnsBench) coordinator() *ddnsCoordinator {
 	c := &ddnsCoordinator{path: b.dir + "/ddns-state.json", now: func() time.Time { return b.now },
 		log: slog.New(slog.NewTextHandler(io.Discard, nil)), poke: make(chan struct{}, 1),
-		forced: map[string]bool{}, asked: map[string]time.Time{}, told: map[string]bool{},
+		forced: map[string]bool{}, asked: map[string]time.Time{}, told: map[string]ddnsTold{},
 		entries: func(context.Context) ([]config.DDNSEntry, error) { return b.entries, nil },
 		links: func(context.Context) ([]host.LinkStatus, error) {
 			b.reads++
@@ -212,6 +214,7 @@ func TestDDNSBacksOffAndRaisesTheNotice(t *testing.T) {
 		!strings.Contains(b.notices[0].Detail.Error(), "status 500") {
 		t.Fatalf("notices %+v", b.notices)
 	}
+	b.cleared = nil
 	c.schedule(context.Background())
 	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", OK: true})
 	if len(b.cleared) != 1 || b.cleared[0] != "ddns/ddn_a" {
@@ -227,6 +230,9 @@ func TestDDNSStopAnswerHoldsUntilTheEntryChanges(t *testing.T) {
 	if len(b.notices) != 1 || !strings.Contains(b.notices[0].Detail.Error(), "not tried again") {
 		t.Fatalf("notices %+v", b.notices)
 	}
+	if st, _ := c.status(context.Background()); !st.Entries[0].Held || st.Entries[0].NextTry != nil {
+		t.Fatalf("a held entry shows a next try: %+v", st.Entries[0])
+	}
 	b.now = b.now.Add(time.Hour)
 	c.schedule(context.Background())
 	if len(b.take()) != 0 {
@@ -238,9 +244,13 @@ func TestDDNSStopAnswerHoldsUntilTheEntryChanges(t *testing.T) {
 		t.Fatal("a held entry was tried again after a restart")
 	}
 	b.entries[0].Hash = "h2"
+	b.cleared = nil
 	c.schedule(context.Background())
 	if jobs := b.take(); len(jobs) != 1 {
 		t.Fatalf("a changed entry was not tried: %+v", jobs)
+	}
+	if !slices.Equal(b.cleared, []string{"ddns/ddn_a"}) {
+		t.Fatalf("the notice of a changed entry stays: cleared %v", b.cleared)
 	}
 }
 
@@ -275,6 +285,14 @@ func TestDDNSUpdateNow(t *testing.T) {
 	c.now = func() time.Time { t := b.now; b.now = b.now.Add(time.Nanosecond); return t }
 	if ok, wait, _ := c.updateNow(context.Background(), "ddn_a"); !ok || wait < time.Second {
 		t.Fatalf("at the boundary: %v %s", ok, wait)
+	}
+	b.now = b.now.Add(time.Second)
+	if ok, wait, _ := c.updateNow(context.Background(), "ddn_a"); !ok || wait != 0 {
+		t.Fatalf("after ten seconds: %v %s", ok, wait)
+	}
+	c.schedule(context.Background())
+	if jobs := b.take(); len(jobs) != 1 {
+		t.Fatalf("jobs after ten seconds %+v", jobs)
 	}
 }
 
@@ -446,9 +464,10 @@ func TestDDNSForceAfterUnchangedSendsOnce(t *testing.T) {
 func TestDDNSNoticeStaysTheSame(t *testing.T) {
 	b := newDDNSBench(t)
 	c := b.coordinator()
-	for range 4 {
+	for i := range 4 {
 		c.schedule(context.Background())
-		b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: ddnsText("cloudflare: update the record: status 500")})
+		// Each try's error names another port, as a timeout does: the notice is raised once all the same.
+		b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: ddnsText(fmt.Sprintf("read udp 192.0.2.1:%d: i/o timeout", 40000+i))})
 		b.now = b.now.Add(time.Hour)
 	}
 	if len(b.notices) != 2 || !reflect.DeepEqual(b.notices[0], b.notices[1]) {
@@ -597,7 +616,11 @@ func TestDDNSUpdateNowLiftsAHold(t *testing.T) {
 	c.schedule(context.Background())
 	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: ddnsText("status 403"), Stop: true})
 	b.now = b.now.Add(time.Hour)
+	b.cleared = nil
 	_, _, _ = c.updateNow(context.Background(), "ddn_a")
+	if !slices.Equal(b.cleared, []string{"ddns/ddn_a"}) {
+		t.Fatalf("the hold's notice stays: cleared %v", b.cleared)
+	}
 	c.schedule(context.Background())
 	jobs := b.take()
 	if len(jobs) != 1 {
@@ -746,6 +769,7 @@ func TestDDNSWaitingKeepsTheNotice(t *testing.T) {
 		b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: ddnsText("status 500")})
 		b.now = b.now.Add(ddnsBackoff(i + 1))
 	}
+	b.cleared = nil
 	c.schedule(context.Background())
 	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Waiting: ddnsText("the request needs the IPv6 address, which is not known yet")})
 	if st, _ := c.status(context.Background()); len(b.cleared) != 0 || st.Entries[0].Failures != 3 {
@@ -804,6 +828,9 @@ func TestDDNSJobsNameTheirSecrets(t *testing.T) {
 	}}
 	publish := c.publish
 	c.publish = func(topic string, payload []byte, durable bool) error {
+		if topic != ddns.Topic("ddn_a") {
+			return publish(topic, payload, durable)
+		}
 		var e struct{ Data ddns.Job }
 		var saved delivery.Secrets
 		raw, err := os.ReadFile(c.secrets.path)
@@ -816,5 +843,158 @@ func TestDDNSJobsNameTheirSecrets(t *testing.T) {
 	c.schedule(context.Background())
 	if jobs := b.take(); len(jobs) != 1 {
 		t.Fatalf("jobs %+v", jobs)
+	}
+}
+
+// A check source whose uplink has no address shows no current one; a link list that cannot be read is said so, a
+// delegated host source too.
+func TestDDNSWaitingSources(t *testing.T) {
+	b := newDDNSBench(t)
+	b.entries[0].IPv4.Source = "check"
+	c := b.coordinator()
+	c.schedule(context.Background())
+	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", OK: true})
+	b.v4 = ""
+	c.schedule(context.Background())
+	if st, _ := c.status(context.Background()); st.Entries[0].IPv4.Current != "" || st.Entries[0].IPv4.Waiting == nil {
+		t.Fatalf("status %+v", st.Entries[0].IPv4)
+	}
+	b.entries[0].IPv4 = config.DDNSFamily{Publish: false}
+	b.entries[0].IPv6 = config.DDNSFamily{Publish: true, Source: "host", LinkID: ddnsLink, LinkKind: "pppoe", Delegated: true, InterfaceID: "::1"}
+	c.links = func(context.Context) ([]host.LinkStatus, error) { return nil, errors.New("ip failed") }
+	c.schedule(context.Background())
+	if st, _ := c.status(context.Background()); st.Entries[0].IPv6.Waiting == nil || st.Entries[0].IPv6.Waiting.Key != ddnsWaitingLinks {
+		t.Fatalf("status %+v", st.Entries[0].IPv6)
+	}
+}
+
+// A deleted entry's notice is cleared, and its state goes.
+func TestDDNSDeletedEntry(t *testing.T) {
+	b := newDDNSBench(t)
+	c := b.coordinator()
+	for range ddnsFailures {
+		c.schedule(context.Background())
+		b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: ddnsText("status 500")})
+		b.now = b.now.Add(time.Hour)
+	}
+	if len(b.notices) != 1 {
+		t.Fatalf("notices %+v", b.notices)
+	}
+	b.entries, b.cleared = nil, nil
+	c.schedule(context.Background())
+	if !slices.Equal(b.cleared, []string{"ddns/ddn_a"}) || len(c.state.Entries) != 0 {
+		t.Fatalf("cleared %v, state %+v", b.cleared, c.state.Entries)
+	}
+}
+
+// A check whose uplink comes back asks again at once, so its address shows without waiting for the next check.
+func TestDDNSCheckAsksAgainAfterAWait(t *testing.T) {
+	b := newDDNSBench(t)
+	b.entries[0].IPv4.Source = "check"
+	c := b.coordinator()
+	c.schedule(context.Background())
+	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", OK: true})
+	b.now = b.now.Add(time.Minute)
+	b.v4 = ""
+	c.schedule(context.Background())
+	b.now = b.now.Add(time.Minute)
+	b.v4 = "8.8.8.8"
+	c.schedule(context.Background())
+	if jobs := b.take(); len(jobs) != 1 || jobs[0].IPv4.Check == "" {
+		t.Fatalf("jobs %+v", jobs)
+	}
+}
+
+// A dismissed notice comes back at the next failure; a new reason of the same kind, with other params, is raised.
+func TestDDNSNoticeRaisedAgain(t *testing.T) {
+	b := newDDNSBench(t)
+	c := b.coordinator()
+	fail := func(reason *msg.Error) {
+		c.schedule(context.Background())
+		b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: reason})
+		b.now = b.now.Add(time.Hour)
+	}
+	for range ddnsFailures + 1 {
+		fail(ddnsText("status 500"))
+	}
+	if len(b.notices) != 2 {
+		t.Fatalf("notices %+v", b.notices)
+	}
+	fail(msg.New(ddnsWaitingUplinkDown).With(map[string]any{"rcode": "REFUSED"}))
+	fail(msg.New(ddnsWaitingUplinkDown).With(map[string]any{"rcode": "NOTZONE"}))
+	if len(b.notices) != 4 || reflect.DeepEqual(b.notices[2], b.notices[3]) {
+		t.Fatalf("notices %+v", b.notices)
+	}
+	// A stop answer for the same reason holds the entry: its notice says so.
+	c.schedule(context.Background())
+	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: msg.New(ddnsWaitingUplinkDown).With(map[string]any{"rcode": "NOTZONE"}), Stop: true})
+	if len(b.notices) != 5 || !strings.Contains(b.notices[4].Detail.Error(), "not tried again") {
+		t.Fatalf("notices %+v", b.notices)
+	}
+}
+
+// A clear the bus refused is published again; a late check answer sets no address while its source waits.
+func TestDDNSClearRetriedAndLateCheck(t *testing.T) {
+	b := newDDNSBench(t)
+	c := b.coordinator()
+	b.refuse = true
+	c.schedule(context.Background())
+	b.refuse = false
+	c.schedule(context.Background())
+	if len(b.cleared) != 1 {
+		t.Fatalf("cleared %v", b.cleared)
+	}
+	c.schedule(context.Background())
+	if len(b.cleared) != 1 {
+		t.Fatalf("cleared again: %v", b.cleared)
+	}
+	b.take()
+	b.entries[0].IPv4.Source = "check"
+	b.entries[0].Hash = "h2"
+	c.schedule(context.Background())
+	job := b.take()[0]
+	b.v4 = ""
+	c.schedule(context.Background())
+	b.answer(c, job, &ddns.Outcome{Address: "8.8.8.8", OK: true})
+	if st, _ := c.status(context.Background()); st.Entries[0].IPv4.Current != "" || st.Entries[0].IPv4.Published != "8.8.8.8" {
+		t.Fatalf("status %+v", st.Entries[0].IPv4)
+	}
+}
+
+// A raise the bus refused, of a held entry, which tries nothing more, is published at the next pass; so is a refused
+// clear of a hold Update now lifted.
+func TestDDNSRefusedNoticeRetried(t *testing.T) {
+	b := newDDNSBench(t)
+	c := b.coordinator()
+	c.schedule(context.Background())
+	job := b.take()[0]
+	b.refuse = true
+	b.answer(c, job, &ddns.Outcome{Address: "8.8.8.8", Error: ddnsText("status 403"), Stop: true})
+	b.refuse = false
+	c.schedule(context.Background())
+	if len(b.notices) != 1 || !strings.Contains(b.notices[0].Detail.Error(), "not tried again") {
+		t.Fatalf("notices %+v", b.notices)
+	}
+	b.cleared, b.refuse = nil, true
+	_, _, _ = c.updateNow(context.Background(), "ddn_a")
+	b.refuse = false
+	c.schedule(context.Background())
+	if !slices.Equal(b.cleared, []string{"ddns/ddn_a"}) {
+		t.Fatalf("cleared %v", b.cleared)
+	}
+}
+
+// A late failure that names the address the check saw sets no address while its source waits.
+func TestDDNSLateFailureWhileWaiting(t *testing.T) {
+	b := newDDNSBench(t)
+	b.entries[0].IPv4.Source = "check"
+	c := b.coordinator()
+	c.schedule(context.Background())
+	job := b.take()[0]
+	b.v4 = ""
+	c.schedule(context.Background())
+	b.answer(c, job, &ddns.Outcome{Address: "8.8.8.8", Error: ddnsText("status 500")})
+	if st, _ := c.status(context.Background()); st.Entries[0].IPv4.Current != "" || st.Entries[0].IPv4.Result != "failed" {
+		t.Fatalf("status %+v", st.Entries[0].IPv4)
 	}
 }

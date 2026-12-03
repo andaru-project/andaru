@@ -2685,7 +2685,7 @@
   "engine.ddns.outcome.regexInvalid": "The success regex does not compile.",
   "engine.ddns.outcome.requestFailed": "The request failed: {detail}.",
   "engine.ddns.outcome.rfc2136Algorithm": "The TSIG algorithm \"{algorithm}\" is not known.",
-  "engine.ddns.outcome.rfc2136Clock": "The server's answer is signed at another time; check the clock: {detail}.",
+  "engine.ddns.outcome.rfc2136Clock": "The server and this box disagree on the time; check the clock: {detail}.",
   "engine.ddns.outcome.rfc2136Failed": "The DNS UPDATE failed: {detail}.",
   "engine.ddns.outcome.rfc2136KeyNotBase64": "The TSIG key is not in base64.",
   "engine.ddns.outcome.rfc2136NotSigned": "The server's answer is not signed.",
