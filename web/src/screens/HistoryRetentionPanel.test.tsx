@@ -1,7 +1,7 @@
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
-import { fetchRoutes } from '../test/fetch';
+import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { render, screen } from '../test/render';
 import { HistoryRetentionPanel } from './HistoryRetentionPanel';
 
@@ -34,7 +34,7 @@ it('says how many saved versions a lower value removes, and saves it', async () 
   expect(onSaved).toHaveBeenCalled();
 });
 
-it('keeps 100 while unset, refuses fewer than 10 and asks nothing for a higher value', async () => {
+it('keeps 100 while unset and refuses fewer than 10', async () => {
   const fetchMock = fetchRoutes({});
   show();
   const input = await screen.findByLabelText('Saved versions to keep');
@@ -43,10 +43,28 @@ it('keeps 100 while unset, refuses fewer than 10 and asks nothing for a higher v
   await userEvent.type(input, '9');
   expect(await screen.findByText('Enter a whole number from 10 to 100000.')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-  await userEvent.clear(input);
-  await userEvent.type(input, '200');
   await new Promise((resolve) => setTimeout(resolve, 400));
   expect(fetchMock.mock.calls.some(([url]) => String(url).includes('retention'))).toBe(false);
+});
+
+it('reads the setting again when it changed elsewhere, keeping the draft', async () => {
+  let version = '7';
+  const fetchMock = fetchRoutes({
+    '/api/v1/config/system': () => jsonResponse(200, { value: { history: { keepSavedVersions: 50 } }, version }),
+    '/api/v1/versions/retention': { removes: 0 },
+    'PUT /api/v1/config/system': () => { version = '8'; return jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'changed', details: [] } }); },
+  });
+  show();
+  const input = await screen.findByLabelText('Saved versions to keep');
+  await userEvent.clear(input);
+  await userEvent.type(input, '60');
+  // Save waits for the count.
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('changed by someone else');
+  await vi.waitFor(() => expect(fetchMock.mock.calls.filter(([url, init]) => String(url) === '/api/v1/config/system' && !init?.method).length).toBe(2));
+  expect(input).toHaveValue('60');
 });
 
 it('shows the setting read-only without configuration.write', async () => {
@@ -54,4 +72,17 @@ it('shows the setting read-only without configuration.write', async () => {
   show(false);
   expect(await screen.findByLabelText('Saved versions to keep')).toBeDisabled();
   expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+});
+
+it('says so when the count fails, and still saves', async () => {
+  fetchRoutes({
+    '/api/v1/config/system': { value: { history: { keepSavedVersions: 50 } }, version: '7' },
+    '/api/v1/versions/retention': () => jsonResponse(503, { error: { code: 'STORE_UNAVAILABLE', message: 'down', details: [] } }),
+  });
+  show();
+  const input = await screen.findByLabelText('Saved versions to keep');
+  await userEvent.clear(input);
+  await userEvent.type(input, '20');
+  expect(await screen.findByText('Andaru could not count how many saved versions this removes.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
 });

@@ -6,6 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -39,22 +42,29 @@ func TestPruneHistory(t *testing.T) {
 			t.Fatal(faultText(err))
 		}
 	}
-	none := func(Version) bool { return false }
-	if removed, _, err := s.PruneHistory(ctx, 0, func(v Version) bool { return v == "1" }, true); err != nil || removed != 11 {
+	// Version 0 stands for the last version an older Andaru saved, and version 2 pins an add-on.
+	if _, err := s.configDB.ExecContext(ctx, "UPDATE versions SET schema_version=schema_version-1 WHERE id=0"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.configDB.ExecContext(ctx, "INSERT INTO addon_pins VALUES(2,'org.example',?)", strings.Repeat("a", 64)); err != nil {
+		t.Fatal(err)
+	}
+	none := func(int64) bool { return false }
+	if removed, _, err := s.PruneHistory(ctx, 0, func(id int64) bool { return id == 1 }, true); err != nil || removed != 10 {
 		t.Fatalf("dry run with 1 protected: %d %v", removed, err)
 	}
-	if removed, _, err := s.PruneHistory(ctx, 15, none, true); err != nil || removed != 7 {
+	if removed, _, err := s.PruneHistory(ctx, 15, none, true); err != nil || removed != 6 {
 		t.Fatalf("dry run of 15: %d %v", removed, err)
 	}
 	removed, held, err := s.PruneHistory(ctx, 0, none, false)
-	if err != nil || removed != 12 || len(held) != 10 || !held["21"] || !held["12"] || held["11"] {
+	if err != nil || removed != 11 || len(held) != 11 || !held["21"] || !held["12"] || held["11"] || !held["0"] {
 		t.Fatalf("prune: %d %v %v", removed, held, err)
 	}
 	if again, _, err := s.PruneHistory(ctx, 0, none, false); err != nil || again != 0 {
 		t.Fatalf("second prune: %d %v", again, err)
 	}
 	history, err := s.History(ctx, nil, 100)
-	if err != nil || len(history.Items) != 10 || history.Items[9].ID != "12" || history.Items[9].ParentID != nil {
+	if err != nil || len(history.Items) != 11 || history.Items[9].ID != "12" || history.Items[9].ParentID != nil {
 		t.Fatalf("history: %+v %v", history, err)
 	}
 	// The network's objects were last changed in version 1, which is gone; the kept versions still read them.
@@ -70,9 +80,19 @@ func TestPruneHistory(t *testing.T) {
 	if _, err := s.Version(ctx, "1"); !errors.As(err, &fault) || fault.Code != "NOT_FOUND" {
 		t.Fatalf("pruned version: %v", err)
 	}
-	var orphans int
-	if err := s.configDB.QueryRowContext(ctx, "SELECT count(*) FROM documents WHERE sha256 NOT IN (SELECT config_sha256 FROM versions)").Scan(&orphans); err != nil || orphans != 0 {
-		t.Fatalf("configuration documents no version names: %d %v", orphans, err)
+	for what, query := range map[string]string{
+		"configuration documents no version names": "SELECT count(*) FROM documents WHERE sha256 NOT IN (SELECT config_sha256 FROM versions)",
+		// The setting changed in every version: those of pruned versions are all superseded by a kept one.
+		"setting versions no kept version reads": "SELECT count(*) FROM system_changes WHERE version_id NOT IN (SELECT id FROM versions)",
+		"pins of pruned versions":                "SELECT count(*) FROM addon_pins",
+	} {
+		var n int
+		if err := s.configDB.QueryRowContext(ctx, query).Scan(&n); err != nil || n != 0 {
+			t.Fatalf("%s: %d %v", what, n, err)
+		}
+	}
+	if info, err := os.Stat(filepath.Join(s.Directory(), "configuration", "secrets.db-wal")); err != nil || info.Size() != 0 {
+		t.Fatalf("the secrets WAL keeps pruned pages: %v %v", info, err)
 	}
 	named := map[string]bool{}
 	rows, err := s.configDB.QueryContext(ctx, "SELECT secrets_sha256 FROM versions")

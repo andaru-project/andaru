@@ -24,7 +24,7 @@ type fakeHistory struct {
 	calls     int
 }
 
-func (f *fakeHistory) PruneHistory(_ context.Context, keep int, protect func(config.Version) bool, _ bool) (int, map[config.Version]bool, error) {
+func (f *fakeHistory) PruneHistory(_ context.Context, keep int, protect func(int64) bool, _ bool) (int, map[config.Version]bool, error) {
 	f.calls++
 	if keep == 0 {
 		keep = 3
@@ -33,10 +33,10 @@ func (f *fakeHistory) PruneHistory(_ context.Context, keep int, protect func(con
 	held := map[config.Version]bool{}
 	for n := 10; n >= 0; n-- {
 		v := config.Version(strconv.Itoa(n))
-		if protect(v) {
+		if protect(int64(n)) {
 			f.protected = append(f.protected, v)
 		}
-		if 10-n < keep || protect(v) {
+		if 10-n < keep || protect(int64(n)) {
 			held[v] = true
 		}
 	}
@@ -107,6 +107,12 @@ func TestHistoryPruner(t *testing.T) {
 		t.Fatalf("generations left %v, want %v", left, want)
 	}
 
+	// Saving 10 adds a version, which takes one of the ten places: versions 1 and 0 go, not 0 alone.
+	w := httptest.NewRecorder()
+	p.ServeHTTP(w, httptest.NewRequest(http.MethodGet, retentionPath+"?keepSavedVersions=10", nil))
+	if w.Code != http.StatusOK || w.Body.String() != "{\"removes\":2}\n" {
+		t.Fatalf("count of 10: %d %q", w.Code, w.Body)
+	}
 	for query, status := range map[string]int{"keepSavedVersions=20": http.StatusOK, "keepSavedVersions=9": http.StatusBadRequest, "keepSavedVersions=x": http.StatusBadRequest, "keepSavedVersions=20&x=1": http.StatusBadRequest} {
 		w := httptest.NewRecorder()
 		p.ServeHTTP(w, httptest.NewRequest(http.MethodGet, retentionPath+"?"+query, nil))
