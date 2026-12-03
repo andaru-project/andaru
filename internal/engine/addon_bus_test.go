@@ -155,13 +155,19 @@ func TestAddonBusSyncLifecycleAndRevocation(t *testing.T) {
 			Publish: map[string]string{"notification/addon.sample": "granted"},
 		}},
 		"4": {{ID: "org.example.unknown", Enabled: true}},
+		"5": {{ID: "org.andaru.sample", Enabled: true, Subscribe: map[string]string{"certificate/renewed": "denied"}}},
 	}
 
 	realizeCalls := 0
 	var failRealize error
 	newSyncer := func() *addonBusSync {
 		return newAddonBusSync(
-			root, stateDir, runDir, staticCatalog(cat), events,
+			root, stateDir, runDir, func(_ context.Context, v config.Version) (*addon.Catalog, error) {
+				if v == "5" { // its pin does not load, so the catalog lists the live manifest, which may differ
+					return addon.ComposeCatalog(nil, map[string]bool{"org.andaru.sample": true}, cat), nil
+				}
+				return cat, nil
+			}, events,
 			func(_ context.Context, v config.Version) ([]config.AddonBusGrant, error) {
 				return grantsByVersion[v], nil
 			},
@@ -386,6 +392,14 @@ func TestAddonBusSyncLifecycleAndRevocation(t *testing.T) {
 	}
 	if got := consumers(); !slices.Equal(got, []string{"client/addon.sample/c", "client/outbound/c"}) {
 		t.Fatalf("with an add-on missing from the catalog, consumers %v", got)
+	}
+	// Nor while an enabled add-on's pin does not load: its pinned topics are unknown.
+	seedLiveGeneration(t, stateDir, 5, "5")
+	if retry := syncer.sync(context.Background()); retry {
+		t.Fatal("sync gen 5 failed")
+	}
+	if got := consumers(); !slices.Equal(got, []string{"client/addon.sample/c", "client/outbound/c"}) {
+		t.Fatalf("with an add-on's pin unavailable, consumers %v", got)
 	}
 }
 

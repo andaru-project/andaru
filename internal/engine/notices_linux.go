@@ -57,6 +57,8 @@ type notices struct {
 	upnpWait func(context.Context) ([]*msg.Error, error)
 	behind   func() ([]string, error)
 	now      func() time.Time
+	// lagging is the durable consumers the last read found behind, each logged once as it falls behind.
+	lagging map[string]bool
 	// upnpSince is when the runs began to find miniupnpd waiting, zero while it is not.
 	upnpSince time.Time
 	// sent is what the engine last said of each of its notifications that is raised. One with no subject is one that
@@ -190,13 +192,16 @@ func (n *notices) state(ctx context.Context) {
 		}
 	}
 	if names, err := n.behind(); read("bus consumers", err, func(k string) bool { return strings.HasPrefix(k, "bus/") }) {
+		lagging := map[string]bool{}
 		for _, name := range names {
-			r := busNotice(name)
-			if n.sent[r.Key].Subject == nil {
+			if !n.lagging[name] {
 				slog.Warn("bus consumer has not read its events for over an hour", "consumer", name)
 			}
+			lagging[name] = true
+			r := busNotice(name)
 			want[r.Key] = r
 		}
+		n.lagging = lagging
 	}
 	for k, r := range want {
 		if !reflect.DeepEqual(n.sent[k], r) && n.say(r) {

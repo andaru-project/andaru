@@ -365,8 +365,9 @@ func (s *addonBusSync) desiredGrants(ctx context.Context, dir string, target *in
 			continue
 		}
 		m, ok := catalog.ByID(entry.ID)
-		if !ok {
-			unknown = true // an add-on whose slug is unknown: none of its consumers can be told from a removed one's
+		if !ok || catalog.PinUnavailable(entry.ID) {
+			// An add-on whose slug or pinned topics are unknown: none of its consumers can be told from a removed one's.
+			unknown = true
 			continue
 		}
 		subscribable[m.Slug] = []string{}
