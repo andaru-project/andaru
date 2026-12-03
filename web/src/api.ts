@@ -83,6 +83,7 @@ import type {
   SetupBootstrapRequest,
   Snapshot,
   StaticRoute,
+  SyncRestorePreview,
   SyncStatus,
   SystemInfo,
   TlsCryptKey,
@@ -1316,6 +1317,28 @@ export class ApiClient {
 
   enableSync(password: string) {
     return this.request<SyncStatus>('/api/v1/sync/enable', { method: 'POST', body: JSON.stringify({ password }) }, true);
+  }
+
+  // The answer shows in syncStatus as fetch.
+  fetchSyncRestore(allowedSigners: string[]) {
+    return this.request<{ id: string }>('/api/v1/sync/restore/fetch', { method: 'POST', body: JSON.stringify({ allowedSigners }) }, true);
+  }
+
+  // identity is the identity file, base64.
+  async previewSyncRestore(identity: string, passphrase: string) {
+    const preview = await this.request<SyncRestorePreview>('/api/v1/sync/restore/preview', { method: 'POST', body: JSON.stringify({ identity, passphrase }) }, true);
+    return { ...preview, hardwareFindings: preview.hardwareFindings.map(localized) };
+  }
+
+  restoreFromSync(options: {
+    identity: string;
+    passphrase: string;
+    password: string;
+    operationId: string;
+    expectedSavedVersion?: string;
+    expectedIdentityRevision: number;
+  }) {
+    return this.request<RestoreSavedResponse>('/api/v1/sync/restore', { method: 'POST', body: JSON.stringify(options) }, true);
   }
 
   disableSync() {
