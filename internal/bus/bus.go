@@ -194,7 +194,7 @@ func openStore(path string) (*sql.DB, error) {
 		CREATE INDEX IF NOT EXISTS events_time ON events (time);
 		CREATE TABLE IF NOT EXISTS consumers (
 			name TEXT PRIMARY KEY, filter TEXT NOT NULL, cursor INTEGER NOT NULL, gap INTEGER NOT NULL DEFAULT 0,
-			seen INTEGER NOT NULL, owner INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+			owner INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
 		CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL) WITHOUT ROWID`); err != nil {
 		db.Close()
 		return nil, err

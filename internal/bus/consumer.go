@@ -56,7 +56,7 @@ func (b *Bus) attach(name, filter string) (*attachment, int64, bool, error) {
 	} else if err == nil {
 		// Events the old filter skipped may match the new one: they are not coming back.
 		gap = gap || stored != filter
-		_, err = tx.Exec(`UPDATE consumers SET filter = ?, gap = ?, seen = ?, owner = ? WHERE name = ?`, filter, gap, now, owner, name)
+		_, err = tx.Exec(`UPDATE consumers SET filter = ?, gap = ?, owner = ? WHERE name = ?`, filter, gap, owner, name)
 	}
 	var pruned int64
 	if err == nil {
@@ -93,7 +93,7 @@ func create(tx *sql.Tx, name, filter string, now, owner int64) (cursor int64, ga
 		}
 	}
 	if err == nil {
-		_, err = tx.Exec(`INSERT INTO consumers (name, filter, cursor, gap, seen, owner) VALUES (?, ?, ?, ?, ?, ?)`, name, filter, cursor, gap, now, owner)
+		_, err = tx.Exec(`INSERT INTO consumers (name, filter, cursor, gap, owner) VALUES (?, ?, ?, ?, ?)`, name, filter, cursor, gap, owner)
 	}
 	return cursor, gap, err
 }
@@ -143,16 +143,16 @@ func (b *Bus) release(a *attachment) {
 // pass, and must not move the new reader's cursor or touch its gap.
 
 func (b *Bus) saveCursor(a *attachment, cursor int64) {
-	if _, err := b.db.Exec(`UPDATE consumers SET cursor = ?, seen = ? WHERE name = ? AND owner = ? AND cursor < ?`,
-		cursor, time.Now().Unix(), a.name, a.owner, cursor); err != nil {
+	if _, err := b.db.Exec(`UPDATE consumers SET cursor = ? WHERE name = ? AND owner = ? AND cursor < ?`,
+		cursor, a.name, a.owner, cursor); err != nil {
 		b.log.Error("bus consumer cursor not saved", "consumer", a.name, "error", err)
 	}
 }
 
 // markGap stores a pending gap, with the cursor moved past the events that are gone.
 func (b *Bus) markGap(a *attachment, to int64) {
-	if _, err := b.db.Exec(`UPDATE consumers SET gap = 1, cursor = max(cursor, ?), seen = ? WHERE name = ? AND owner = ?`,
-		to, time.Now().Unix(), a.name, a.owner); err != nil {
+	if _, err := b.db.Exec(`UPDATE consumers SET gap = 1, cursor = max(cursor, ?) WHERE name = ? AND owner = ?`,
+		to, a.name, a.owner); err != nil {
 		b.log.Error("bus consumer gap not stored", "consumer", a.name, "error", err)
 	}
 }
@@ -160,7 +160,7 @@ func (b *Bus) markGap(a *attachment, to int64) {
 // clearGap stores that the consumer is done with its gap. Its caller retries a failure: a gap left stored would be
 // delivered again after a restart, though it was handled.
 func (b *Bus) clearGap(a *attachment) error {
-	_, err := b.db.Exec(`UPDATE consumers SET gap = 0, seen = ? WHERE name = ? AND owner = ?`, time.Now().Unix(), a.name, a.owner)
+	_, err := b.db.Exec(`UPDATE consumers SET gap = 0 WHERE name = ? AND owner = ?`, a.name, a.owner)
 	return err
 }
 

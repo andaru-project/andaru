@@ -296,7 +296,7 @@ func TestPrune(t *testing.T) {
 	}
 	h.publish("config/head", "1", true)
 	receive(t, done)
-	if _, err = h.bus.db.Exec(`UPDATE events SET time = 0; UPDATE consumers SET seen = 0`); err != nil {
+	if _, err = h.bus.db.Exec(`UPDATE events SET time = 0`); err != nil {
 		t.Fatal(err)
 	}
 	if err = h.bus.prune(); err != nil {

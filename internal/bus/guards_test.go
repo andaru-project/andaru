@@ -204,7 +204,7 @@ func TestPruneThatFailsAtOpenIsRetried(t *testing.T) {
 	// An event every consumer has read, which the prune removes; and a trigger that refuses its removal.
 	for _, stmt := range []string{
 		`INSERT INTO events (topic, payload, time) VALUES ('config/head', '1', 0)`,
-		`INSERT INTO consumers (name, filter, cursor, seen) VALUES ('engine/done', 'config/#', 1, unixepoch())`,
+		`INSERT INTO consumers (name, filter, cursor) VALUES ('engine/done', 'config/#', 1)`,
 		`CREATE TRIGGER keep BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT, 'kept'); END`,
 	} {
 		if _, err = db.Exec(stmt); err != nil {
