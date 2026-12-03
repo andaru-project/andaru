@@ -12,5 +12,10 @@ type historySettings struct {
 	KeepSavedVersions int `json:"keepSavedVersions"`
 }
 
-// DefaultKeepSavedVersions is how many saved versions the history keeps while the system settings are unset.
-const DefaultKeepSavedVersions = 100
+// How many saved versions the history keeps while the system settings are unset, and the bounds of the setting,
+// which the schema holds too.
+const (
+	DefaultKeepSavedVersions = 100
+	MinKeepSavedVersions     = 10
+	MaxKeepSavedVersions     = 100000
+)

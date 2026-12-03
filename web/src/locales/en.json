@@ -832,6 +832,7 @@
   "changes.refused": "The engine refused the apply",
   "changes.reload": "Reload",
   "changes.requestFailed": "Changes request failed",
+  "changes.retention.countFailed": "Andaru could not count how many saved versions this removes.",
   "changes.retention.description": "The history keeps this many of the newest saved versions. It also keeps the versions of the live, confirmed and last-known-good applies, and those not applied yet.",
   "changes.retention.keep": "Saved versions to keep",
   "changes.retention.loading": "Loading the saved versions setting",
