@@ -28,7 +28,7 @@ const colorOptions: ReadonlyArray<ZoneColor | ''> = ['', ...zoneColors];
 
 const zoneFieldPattern = /^(?:\/zones\/\d+)?\/(name|description|color)(?:\/|$)/;
 
-// Where a saved zone is named across interfaces, firewall rules, and NAT.
+// Where a saved zone is named across interfaces, firewall rules, NAT and VPNs.
 function zoneUses(id: string, snapshot: Snapshot): Use[] {
   const found: Use[] = [];
   for (const segment of snapshot.value.segments) {
@@ -49,6 +49,15 @@ function zoneUses(id: string, snapshot: Snapshot): Use[] {
       found.push({ key: `o2o:${entry.id}`, label: t('zones.use.oneToOne', { position: index + 1, name: entry.name }), to: '/firewall/nat' });
     }
   });
+  for (const wg of snapshot.value.vpn?.wireguard ?? []) {
+    if (wg.zone === id) found.push({ key: `wg:${wg.id}`, label: t('zones.use.wireguard', { name: wg.name }), to: '/vpn/wireguard' });
+  }
+  for (const c of snapshot.value.vpn?.ipsec ?? []) {
+    if (c.zone === id) found.push({ key: `ips:${c.id}`, label: t('zones.use.ipsec', { name: c.name }), to: '/vpn/ipsec' });
+  }
+  for (const o of snapshot.value.vpn?.openvpn ?? []) {
+    if (o.zone === id) found.push({ key: `ovpn:${o.id}`, label: t('zones.use.openvpn', { name: o.name }), to: '/vpn/openvpn' });
+  }
   return found;
 }
 

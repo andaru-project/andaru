@@ -79,6 +79,13 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	}()
 	learnSecrets := secretLearner(ctx, store.SecretValues)
 	learnSecrets()
+	// The files a status read hands andaru realize, left by an engine killed during one.
+	for _, pattern := range []string{"wg-status-*.json", "openvpn-status-*.json", "ipsec-status-*.json", "upnp-status-*.json", "addon-catalog-fetch-*.json", "addon-log-*.json"} {
+		matches, _ := filepath.Glob(filepath.Join(stateDir, pattern))
+		for _, m := range matches {
+			_ = os.Remove(m)
+		}
+	}
 	cacheRoot := addon.CatalogCacheDir(stateDir)
 	cached, catalogSerial, catalogKey := loadAddonCatalog(cacheRoot)
 	catalog := addon.NewCatalogSource(cached)

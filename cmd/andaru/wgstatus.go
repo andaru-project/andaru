@@ -56,10 +56,11 @@ func writeStatusFile(stateDir, outPath string, pattern *regexp.Regexp, read func
 	if !pattern.MatchString(filepath.Base(outPath)) {
 		return errors.New("status output filename must match " + pattern.String())
 	}
-	if info, err := os.Lstat(outPath); err == nil && !info.Mode().IsRegular() {
-		return errors.New("status output path must be a regular file")
-	} else if err != nil && !os.IsNotExist(err) {
+	// The engine creates the file and removes it once read; a missing one was given up on, so nothing replaces it.
+	if info, err := os.Lstat(outPath); err != nil {
 		return err
+	} else if !info.Mode().IsRegular() {
+		return errors.New("status output path must be a regular file")
 	}
 	if os.Geteuid() == 0 {
 		if err := securefs.CheckAncestors(stateDir); err != nil {

@@ -4313,8 +4313,11 @@ export interface CatalogArgs {
   "zones.row.edit": { name: string | number };
   "zones.title": Record<never, never>;
   "zones.use.interface": { name: string | number };
+  "zones.use.ipsec": { name: string | number };
   "zones.use.oneToOne": { name: string | number; position: string | number };
+  "zones.use.openvpn": { name: string | number };
   "zones.use.portForward": { name: string | number; position: string | number };
   "zones.use.rule": { name: string | number; position: string | number };
+  "zones.use.wireguard": { name: string | number };
   "zones.what": Record<never, never>;
 }

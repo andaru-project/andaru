@@ -17,6 +17,10 @@ func TestWriteUPnPStatus(t *testing.T) {
 		return []byte("inactive\n"), errors.New("exit status 3") // miniupnpd is stopped
 	}
 	out := filepath.Join(dir, "upnp-status-1234.json")
+	// The engine creates the file it names.
+	if err := os.WriteFile(out, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := writeUPnPStatus(t.Context(), dir, out, run); err != nil {
 		t.Fatal(err)
 	}

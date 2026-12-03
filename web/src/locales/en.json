@@ -5929,8 +5929,11 @@
   "zones.row.edit": "Edit zone {name}",
   "zones.title": "Zones",
   "zones.use.interface": "Interface {name}",
+  "zones.use.ipsec": "IPsec {name}",
   "zones.use.oneToOne": "1:1 NAT {position} ({name})",
+  "zones.use.openvpn": "OpenVPN {name}",
   "zones.use.portForward": "Port forward {position} ({name})",
   "zones.use.rule": "Rule {position} ({name})",
+  "zones.use.wireguard": "WireGuard {name}",
   "zones.what": "zones"
 }

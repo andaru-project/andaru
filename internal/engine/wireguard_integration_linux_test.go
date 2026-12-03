@@ -116,7 +116,8 @@ func TestWireGuardRoutes(t *testing.T) {
 	conf := call("POST", "/api/v1/vpn/wireguard/"+id+"/peers/"+peerID+"/config", `{"endpoint":"vpn.example.com","dns":["10.200.0.1"]}`, "")
 	want := "[Interface]\nPrivateKey = <PRIVATE_KEY>\nAddress = 10.200.0.2/32\nDNS = 10.200.0.1\n\n[Peer]\nPublicKey = " + public +
 		"\nAllowedIPs = 10.200.0.0/24, fd00:200::/64\nEndpoint = vpn.example.com:51820\nPersistentKeepalive = 25\n"
-	if conf.Code != 200 || conf.Body.String() != want || conf.Header().Get("Content-Type") != "text/plain; charset=utf-8" || conf.Header().Get("Cache-Control") != "no-store" {
+	if conf.Code != 200 || conf.Body.String() != want || conf.Header().Get("Content-Type") != "text/plain; charset=utf-8" || conf.Header().Get("Cache-Control") != "no-store" ||
+		conf.Header().Get("Content-Disposition") != `attachment; filename="wg0.conf"` {
 		t.Fatalf("config %d %v\n%s", conf.Code, conf.Header(), conf.Body)
 	}
 	withPSK := call("POST", "/api/v1/vpn/wireguard/"+id+"/peers/"+peerID+"/config", `{"endpoint":"[2001:db8::1]:443","includePsk":true}`, "")

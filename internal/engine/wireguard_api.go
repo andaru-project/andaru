@@ -319,7 +319,8 @@ func (a *wireguardAPI) peerConfig(w http.ResponseWriter, r *http.Request, id, pe
 		b.WriteString("PersistentKeepalive = " + strconv.Itoa(peer.PersistentKeepalive) + "\n")
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+iface.Ifname+"-"+peer.ID+`.conf"`)
+	// wg-quick names the client's interface after the file, at most 15 characters.
+	w.Header().Set("Content-Disposition", `attachment; filename="`+iface.Ifname+`.conf"`)
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(b.String()))

@@ -17,6 +17,10 @@ func TestWriteWireGuardStatus(t *testing.T) {
 		return []byte("wg0\tPRIVATE=\tPUB=\t51820\toff\nwg0\tPEER=\tPSK=\t(none)\t10.0.0.2/32\t0\t0\t0\toff\n"), nil
 	}
 	out := filepath.Join(dir, "wg-status-1234.json")
+	// The engine creates the file it names.
+	if err := os.WriteFile(out, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := writeWireGuardStatus(t.Context(), dir, out, run, time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -27,6 +31,14 @@ func TestWriteWireGuardStatus(t *testing.T) {
 	}
 	if info, _ := os.Stat(out); info.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %v", info.Mode())
+	}
+	// A file the engine has given up on and removed is not made again.
+	gone := filepath.Join(dir, "wg-status-5678.json")
+	if err := writeWireGuardStatus(t.Context(), dir, gone, run, time.Now()); err == nil {
+		t.Fatal("wrote a status file the engine removed")
+	}
+	if _, err := os.Lstat(gone); !os.IsNotExist(err) {
+		t.Fatalf("lstat %v", err)
 	}
 	for _, bad := range []string{
 		filepath.Join(dir, "sub", "wg-status-1.json"),
