@@ -314,14 +314,14 @@ func encode(f frame) ([]byte, error) {
 var errNotGranted = errors.New("not granted")
 
 func (c *conn) publish(f frame) error {
-	if !validTopic(f.Topic) || !allowed(c.grants.Publish, f.Topic) {
+	if !validTopic(f.Topic) || !Allowed(c.grants.Publish, f.Topic) {
 		return errNotGranted
 	}
 	return c.b.Publish(f.Topic, f.Payload, f.Durable)
 }
 
 func (c *conn) subscribe(filter string) error {
-	if !validFilter(filter) || !allowed(c.grants.Subscribe, filter) {
+	if !validFilter(filter) || !Allowed(c.grants.Subscribe, filter) {
 		return errNotGranted
 	}
 	c.mu.Lock()
@@ -352,7 +352,7 @@ func (c *conn) subscribe(filter string) error {
 // then the durable events after its cursor, at most window of them before an ack.
 func (c *conn) consume(f frame) error {
 	if f.Consumer == "" || len(f.Consumer) > maxName || strings.ContainsRune(f.Consumer, 0) || !validFilter(f.Filter) ||
-		!allowed(c.grants.Subscribe, f.Filter) {
+		!Allowed(c.grants.Subscribe, f.Filter) {
 		return errNotGranted
 	}
 	c.mu.Lock()

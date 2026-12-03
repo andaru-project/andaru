@@ -154,31 +154,35 @@ func TestAddonBusSyncLifecycleAndRevocation(t *testing.T) {
 			Enabled: false,
 			Publish: map[string]string{"notification/addon.sample": "granted"},
 		}},
+		"4": {{ID: "org.example.unknown", Enabled: true}},
 	}
 
 	realizeCalls := 0
 	var failRealize error
-	syncer := newAddonBusSync(
-		root, stateDir, runDir, staticCatalog(cat), events,
-		func(_ context.Context, v config.Version) ([]config.AddonBusGrant, error) {
-			return grantsByVersion[v], nil
-		},
-		func(ctx context.Context, tokensFile string) error {
-			realizeCalls++
-			if failRealize != nil {
-				return failRealize
-			}
-			raw, err := os.ReadFile(tokensFile)
-			if err != nil {
-				return err
-			}
-			var tokens map[string]string
-			if err := json.Unmarshal(raw, &tokens); err != nil {
-				return err
-			}
-			return realizer.SyncAddonBusTokens(ctx, tokens)
-		},
-	)
+	newSyncer := func() *addonBusSync {
+		return newAddonBusSync(
+			root, stateDir, runDir, staticCatalog(cat), events,
+			func(_ context.Context, v config.Version) ([]config.AddonBusGrant, error) {
+				return grantsByVersion[v], nil
+			},
+			func(ctx context.Context, tokensFile string) error {
+				realizeCalls++
+				if failRealize != nil {
+					return failRealize
+				}
+				raw, err := os.ReadFile(tokensFile)
+				if err != nil {
+					return err
+				}
+				var tokens map[string]string
+				if err := json.Unmarshal(raw, &tokens); err != nil {
+					return err
+				}
+				return realizer.SyncAddonBusTokens(ctx, tokens)
+			},
+		)
+	}
+	syncer := newSyncer()
 
 	// 1. No live generation -> fast path skips realize, cleans stale temp file.
 	if retry := syncer.sync(context.Background()); retry {
@@ -228,11 +232,14 @@ func TestAddonBusSyncLifecycleAndRevocation(t *testing.T) {
 		t.Fatalf("duplicate sync ran: retry=%v calls=%d", retry, realizeCalls)
 	}
 
-	// The add-on's durable consumer, and another client's.
+	// The add-on's durable consumer, one on a filter it is never granted, and another client's.
 	for _, user := range []string{"addon.sample", "outbound"} {
 		if err := events.Declare(user, "c", "certificate/renewed"); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := events.Declare("addon.sample", "old", "notification/#"); err != nil {
+		t.Fatal(err)
 	}
 	consumers := func() []string {
 		t.Helper()
@@ -304,8 +311,30 @@ func TestAddonBusSyncLifecycleAndRevocation(t *testing.T) {
 		t.Fatalf("after a token rotation and a change of grants, consumers %v", got)
 	}
 
-	// 5. Generation 3 disables add-on: c2 disconnected and token file removed.
+	// 5. Generation 3 disables add-on, but awaits confirmation: a rollback may bring it back, so its consumers stay.
 	seedLiveGeneration(t, stateDir, 3, "3")
+	three := 3
+	raw, err := json.Marshal(generation.Pointers{Live: &three, Pending: &three})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(generation.Dir(stateDir), "pointers.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if retry := syncer.sync(context.Background()); retry {
+		t.Fatal("sync gen 3 failed")
+	}
+	if got := consumers(); !slices.Equal(got, []string{"client/addon.sample/c", "client/outbound/c"}) {
+		t.Fatalf("while generation 3 awaits confirmation, consumers %v", got)
+	}
+
+	// Confirmed: c2 disconnected and token file removed.
+	if raw, err = json.Marshal(generation.Pointers{Live: &three, Confirmed: &three}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(generation.Dir(stateDir), "pointers.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if retry := syncer.sync(context.Background()); retry {
 		t.Fatal("sync gen 3 failed")
 	}
@@ -322,6 +351,27 @@ func TestAddonBusSyncLifecycleAndRevocation(t *testing.T) {
 	}
 	if got := consumers(); !slices.Equal(got, []string{"client/outbound/c"}) {
 		t.Fatalf("after the add-on was disabled, consumers %v", got)
+	}
+	// One left from before an engine start that finds the add-on gone goes too.
+	if err := events.Declare("addon.sample", "c", "certificate/renewed"); err != nil {
+		t.Fatal(err)
+	}
+	if retry := newSyncer().sync(context.Background()); retry {
+		t.Fatal("sync after a start failed")
+	}
+	if got := consumers(); !slices.Equal(got, []string{"client/outbound/c"}) {
+		t.Fatalf("after a start, consumers %v", got)
+	}
+	// An enabled add-on missing from the catalog could be any of them: nothing is forgotten.
+	if err := events.Declare("addon.sample", "c", "certificate/renewed"); err != nil {
+		t.Fatal(err)
+	}
+	seedLiveGeneration(t, stateDir, 4, "4")
+	if retry := syncer.sync(context.Background()); retry {
+		t.Fatal("sync gen 4 failed")
+	}
+	if got := consumers(); !slices.Equal(got, []string{"client/addon.sample/c", "client/outbound/c"}) {
+		t.Fatalf("with an add-on missing from the catalog, consumers %v", got)
 	}
 }
 

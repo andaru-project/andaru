@@ -12,8 +12,8 @@ import (
 // with) and maybe a pending gap. It reads the log after its cursor. A new consumer starts at the end of the log: it
 // reads the state it follows when it starts, and needs only what changes after.
 //
-// A gap is pending when events the consumer should have had are gone: they aged out of the log, the consumer was
-// removed for being away, or the store was replaced. The gap is stored with the consumer and delivered before
+// A gap is pending when events the consumer should have had are gone: the log outgrew its cap and dropped them, or the
+// store was replaced. The gap is stored with the consumer and delivered before
 // anything else, and stays pending until the consumer is done with it, as an event would.
 
 // attachment is a consumer being read, in the engine or by a client. One name is read by one attachment at a time;
@@ -346,11 +346,9 @@ func (b *Bus) prune() error {
 		}
 		b.log.Warn("bus log over its cap: its oldest events were dropped before every consumer read them", "events", dropped, "cap", b.opt.MaxLog)
 	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
+	// Before the commit: a publish waits for it to insert, so its own count lands after this one.
 	b.logBytes.Store(size)
-	return nil
+	return tx.Commit()
 }
 
 func (b *Bus) pruneEvery(every time.Duration) {
@@ -370,22 +368,22 @@ func (b *Bus) pruneEvery(every time.Duration) {
 	}
 }
 
-// ForgetClients deletes the durable consumers of every client whose user name keep refuses, so the log no longer
-// keeps their events. Their connections must be closed first (RemoveClient), so none attaches again.
-func (b *Bus) ForgetClients(keep func(user string) bool) error {
+// ForgetClients deletes the durable consumers, by user name and filter, of the clients that keep refuses, so the log
+// no longer keeps their events. Their connections must be closed first (RemoveClient), so none attaches again.
+func (b *Bus) ForgetClients(keep func(user, filter string) bool) error {
 	b.attachMu.Lock()
 	defer b.attachMu.Unlock()
-	rows, err := b.db.Query(`SELECT name FROM consumers WHERE substr(name, 1, 7) = 'client/'`)
+	rows, err := b.db.Query(`SELECT name, filter FROM consumers WHERE substr(name, 1, 7) = 'client/'`)
 	if err != nil {
 		return err
 	}
 	var gone []string
 	for rows.Next() {
-		var name string
-		if err = rows.Scan(&name); err != nil {
+		var name, filter string
+		if err = rows.Scan(&name, &filter); err != nil {
 			break
 		}
-		if user, _, _ := strings.Cut(strings.TrimPrefix(name, "client/"), "/"); !keep(user) {
+		if user, _, _ := strings.Cut(strings.TrimPrefix(name, "client/"), "/"); !keep(user, filter) {
 			gone = append(gone, name)
 		}
 	}

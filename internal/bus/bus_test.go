@@ -345,7 +345,7 @@ func TestForgetClients(t *testing.T) {
 		}
 	}
 	h.publish("config/head", "1", true)
-	if err := h.bus.ForgetClients(func(user string) bool { return user != "addon.gone" }); err != nil {
+	if err := h.bus.ForgetClients(func(user, _ string) bool { return user != "addon.gone" }); err != nil {
 		t.Fatal(err)
 	}
 	var names []string
@@ -362,7 +362,7 @@ func TestForgetClients(t *testing.T) {
 	if !slices.Equal(names, []string{"client/addon.kept/c"}) {
 		t.Fatalf("consumers %v", names)
 	}
-	if err := h.bus.ForgetClients(func(string) bool { return false }); err != nil {
+	if err := h.bus.ForgetClients(func(string, string) bool { return false }); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.bus.prune(); err != nil {

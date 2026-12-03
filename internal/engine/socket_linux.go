@@ -193,8 +193,8 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		collector.nudge()
 		settingsRepository.nudge()
 	})
-	// Without its store the layer does not read: notifications wait in the bus's log, for its retention, until a
-	// start that opens it, and the API answers that they are unavailable.
+	// Without its store the layer does not read: notifications wait in the bus's log, under its cap, until a start
+	// that opens it, and the API answers that they are unavailable.
 	// A link in a notification is a path in the web UI: sent as a full URL from the first management origin.
 	origin := ""
 	if web != nil && len(web.Origins) > 0 { // an engine without a web socket has no origin

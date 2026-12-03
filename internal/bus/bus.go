@@ -4,8 +4,9 @@
 // A durable event is written to the log before Publish returns. Each durable consumer reads the log after its
 // cursor and moves the cursor when it has handled an event, so it gets every durable event at least once, across
 // restarts of the bus and of the consumer. A non-durable event is only handed to the live subscribers, and is
-// lost if a process dies. A consumer that falls behind the log's retention is told it missed events (a gap) and
-// carries on from the oldest event kept.
+// lost if a process dies. An event stays in the log until every consumer has read it, unless the log outgrows its
+// cap: a consumer behind what the cap keeps is told it missed events (a gap) and carries on from the oldest event
+// kept.
 package bus
 
 import (
@@ -102,8 +103,8 @@ type Bus struct {
 	owners    atomic.Int64           // numbers attachments, from the time the bus opened so as not to repeat after a restart
 	gaps      atomic.Int64           // numbers gap frames from 1: a token any JSON client holds exactly
 	wake      chan struct{}          // closed and replaced at each durable event
-	logBytes  atomic.Int64  // the log's payload bytes, as the last prune left them plus what was published since
-	pruneNow  chan struct{} // asks for a prune when the log outgrows MaxLog
+	logBytes  atomic.Int64           // the log's payload bytes, as the last prune left them plus what was published since
+	pruneNow  chan struct{}          // asks for a prune when the log outgrows MaxLog
 	listeners []net.Listener
 	conns     map[*conn]struct{}
 	clients   map[string]dynamicClient // dynamic addon.* clients, guarded by mu
