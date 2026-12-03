@@ -47,7 +47,8 @@ func (c ruleCounters) view(live liveTable) map[string]RuleCount {
 		out[id] = n
 	}
 	for id, n := range live.Counts {
-		// A counter below its fold was reset (nft reset counters): all it holds is new.
+		// A counter below its fold was reset (nft reset counters): all it holds is new. One reset by hand and grown
+		// past its fold before the next read is counted short by the fold.
 		if f := c.Folded[id]; live.ID == c.Table && n.Packets >= f.Packets && n.Bytes >= f.Bytes {
 			n = RuleCount{n.Packets - f.Packets, n.Bytes - f.Bytes}
 		}
@@ -117,9 +118,14 @@ func readCounters(dir string) (ruleCounters, error) {
 // foldCounters adds what the loaded table counted since the last read to the totals. Callers hold the lock.
 func (r Realizer) foldCounters(ctx context.Context) error {
 	c, err := readCounters(r.dir())
-	if err != nil {
-		// An unreadable file starts again from zero rather than stop the counting for good.
-		slog.Warn("rule counters unreadable; they start again from zero", "error", err)
+	var syntax *json.SyntaxError
+	var kind *json.UnmarshalTypeError
+	if errors.As(err, &syntax) || errors.As(err, &kind) {
+		// A damaged file starts again from zero rather than stop the counting for good.
+		slog.Warn("rule counters damaged; they start again from zero", "error", err)
+		c = ruleCounters{}
+	} else if err != nil {
+		return err
 	}
 	live, err := liveCounters(ctx, r.Root, r.Run)
 	if err != nil {
@@ -136,7 +142,7 @@ func (r Realizer) foldCounters(ctx context.Context) error {
 // a failure is logged, and loses only what the table counted since the last fold.
 func (r Realizer) keepCounters(ctx context.Context) {
 	if err := r.foldCounters(ctx); err != nil {
-		slog.Warn("rule counters not read before the filter is replaced", "error", err)
+		slog.Warn("rule counters not kept before the filter is replaced", "error", err)
 	}
 }
 

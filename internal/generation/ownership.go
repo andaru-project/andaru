@@ -114,7 +114,6 @@ func (r Realizer) loadStatic(ctx context.Context, comment, accept, what string) 
 	if err = errors.Join(r.sysctl(ipv4Forwarding, "0\n"), r.sysctl(ipv6Forwarding, "0\n")); err != nil {
 		return err
 	}
-	r.keepCounters(ctx)
 	if _, err := r.Run(ctx, "/usr/sbin/nft", "-f", f.Name()); err != nil {
 		return fmt.Errorf("load the %s filter: %w", what, err)
 	}

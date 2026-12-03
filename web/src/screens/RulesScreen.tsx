@@ -153,7 +153,8 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
     }
   }, [api]), onSessionLost);
   // Read on their own, so the rules never wait for them; counters that cannot be read leave their column out.
-  const counters = useResource(useCallback(async () => (await api.ruleCounters()).rules, [api]), onSessionLost).data;
+  const canReadStatus = session.capabilities.includes('status.read');
+  const counters = useResource(useCallback(async () => (canReadStatus ? (await api.ruleCounters()).rules : undefined), [api, canReadStatus]), onSessionLost).data;
   const [filter, setFilter] = useState('');
   const [unlocked, setUnlocked] = useState(false);
   const [editing, setEditing] = useState<SavedObject<Rule> | 'new'>();

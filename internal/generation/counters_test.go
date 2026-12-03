@@ -75,8 +75,8 @@ func TestRuleCountersSurviveReplacementsAndReboots(t *testing.T) {
 	}
 	want("before any fold", "rul_a", RuleCount{10, 500})
 
-	// Deny-all replaces the table: what it counted is kept.
-	if err := r.DenyAll(ctx); err != nil {
+	// A rollback to no generation replaces the table with deny-all: what it counted is kept.
+	if err := r.toward(ctx, nil, func() error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	want("behind deny-all", "rul_a", RuleCount{10, 500})
@@ -119,5 +119,26 @@ func TestKeepCountersNeverStopsTheFilter(t *testing.T) {
 	r.keepCounters(context.Background())
 	if err := r.SaveCounters(context.Background()); err == nil {
 		t.Fatal("a save without its directory succeeded")
+	}
+}
+
+func TestFoldCountersKeepsTotalsItCannotRead(t *testing.T) {
+	state := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(Dir(state), countersFile), 0o700); err != nil { // a directory: unreadable
+		t.Fatal(err)
+	}
+	r := Realizer{StateDir: state, Run: (&kernelTable{}).run}
+	if err := r.SaveCounters(context.Background()); err == nil {
+		t.Fatal("a save over totals it could not read succeeded")
+	}
+	if err := os.Remove(filepath.Join(Dir(state), countersFile)); err != nil {
+		t.Fatal(err)
+	}
+	// A damaged file starts again from zero.
+	if err := os.WriteFile(filepath.Join(Dir(state), countersFile), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SaveCounters(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 }
