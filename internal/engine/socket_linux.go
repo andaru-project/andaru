@@ -23,6 +23,7 @@ import (
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/ddns"
 	"github.com/andaru-project/andaru/internal/delivery"
+	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/gitsync"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/identity"
@@ -151,6 +152,9 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		unstage: func(ctx context.Context, slug, storage, image string) error {
 			return runner.Realize(ctx, "addon-unstage", 0, slug, storage, image)
 		}}
+	// The settings history keeps to its setting after each save.
+	pruner := &historyPruner{store: store, dir: generation.Dir(stateDir), wake: make(chan struct{}, 1)}
+	pruner.nudge() // a prune a pending apply or a stop held back
 	dynamicDNS := newDDNSCoordinator(stateDir, events, store.DDNS)
 	feeds := newAliasFeeds(lifetime, stateDir, events, savedAndLive(stateDir, store), func(ctx context.Context) error { return runner.Realize(ctx, "aliases", 0) })
 	addonBus := newAddonBusSync(systemRoot, stateDir, filepath.Dir(busSocket), store.AddonCatalogAt, events, store.AddonBusGrantsAt, func(ctx context.Context, tokensFile string) error {
@@ -193,6 +197,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		certs.nudge()
 		collector.nudge()
 		settingsRepository.nudge()
+		pruner.nudge()
 	})
 	// Without its store the layer does not read: notifications wait in the bus's log, under its cap, until a start
 	// that opens it, and the API answers that they are unavailable.
@@ -350,6 +355,9 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	collected := make(chan struct{})
 	go func() { defer close(collected); collector.run(lifetime) }()
 	defer func() { cancel(context.Canceled); <-collected }()
+	pruned := make(chan struct{})
+	go func() { defer close(pruned); pruner.run(lifetime) }()
+	defer func() { cancel(context.Canceled); <-pruned }()
 	catalogsDone := make(chan struct{})
 	go func() { defer close(catalogsDone); catalogs.loop(lifetime) }()
 	defer func() { cancel(context.Canceled); <-catalogsDone }()
@@ -385,6 +393,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		notificationsAPI: notificationsHandler,
 		aliasesAPI:       aliasesAPI{feeds: feeds},
 		ddnsAPI:          &ddnsAPI{ddns: dynamicDNS, audits: audits},
+		retentionAPI:     pruner,
 		syncAPI:          &syncAPI{sync: settingsRepository, audits: audits, verify: identities.VerifyPassword, locked: coordinator.withAuthorizationLock},
 		addonsAPI:        addonsHandler,
 		addonCatalogAPI:  catalogs,

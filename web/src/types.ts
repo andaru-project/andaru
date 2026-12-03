@@ -88,6 +88,10 @@ export interface Page<T> {
   nextCursor?: string;
 }
 
+export interface SystemSettings {
+  history: { keepSavedVersions: number };
+}
+
 export interface SavedObject<T> {
   value: T;
   version: string;

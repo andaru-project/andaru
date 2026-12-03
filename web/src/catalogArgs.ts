@@ -823,6 +823,15 @@ export interface CatalogArgs {
   "changes.refused": Record<never, never>;
   "changes.reload": Record<never, never>;
   "changes.requestFailed": Record<never, never>;
+  "changes.retention.countFailed": Record<never, never>;
+  "changes.retention.description": Record<never, never>;
+  "changes.retention.keep": Record<never, never>;
+  "changes.retention.loading": Record<never, never>;
+  "changes.retention.range": { max: string | number; min: string | number };
+  "changes.retention.removes": { count: number };
+  "changes.retention.requestFailed": Record<never, never>;
+  "changes.retention.title": Record<never, never>;
+  "changes.retention.what": Record<never, never>;
   "changes.review.loading": Record<never, never>;
   "changes.review.noDifference": Record<never, never>;
   "changes.review.nothing": Record<never, never>;

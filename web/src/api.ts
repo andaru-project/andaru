@@ -35,6 +35,7 @@ import type {
   DnsService,
   MetricsService,
   MetricsServiceWrite,
+  SystemSettings,
   UpnpService,
   LogEntry,
   LogSettings,
@@ -756,6 +757,26 @@ export class ApiClient {
     return this.request<SavedObject<UpnpService>>('/api/v1/config/upnp', {
       method: 'PUT', headers: { 'If-Match': `"upnp.${version}"` }, body: JSON.stringify(value),
     }, true);
+  }
+
+  async systemSettings(): Promise<SavedObject<SystemSettings> | null> {
+    try {
+      return await this.request<SavedObject<SystemSettings>>('/api/v1/config/system');
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
+  saveSystemSettings(value: SystemSettings, version: string) {
+    return this.request<SavedObject<SystemSettings>>('/api/v1/config/system', {
+      method: 'PUT', headers: { 'If-Match': `"system.${version}"` }, body: JSON.stringify(value),
+    }, true);
+  }
+
+  // How many saved versions keeping keepSavedVersions would remove now.
+  retentionRemovals(keepSavedVersions: number) {
+    return this.request<{ removes: number }>(`/api/v1/versions/retention?${new URLSearchParams({ keepSavedVersions: String(keepSavedVersions) })}`);
   }
 
   async metrics(): Promise<SavedObject<MetricsService> | null> {

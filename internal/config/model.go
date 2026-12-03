@@ -383,6 +383,7 @@ type declaration struct {
 	UPnP             *upnpService     `json:"upnp,omitempty"`
 	Metrics          *metricsService  `json:"metrics,omitempty"`
 	Logs             *logSettings     `json:"logs,omitempty"`
+	System           *systemSettings  `json:"system,omitempty"`
 	DDNS             []ddnsEntry      `json:"ddns,omitzero"`
 }
 

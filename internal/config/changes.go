@@ -289,7 +289,7 @@ func initialState() savedState {
 // Singletons are versioned the same way and written with replace or delete.
 var (
 	orderedCollections = []string{"rules", "nat.portForwards", "nat.oneToOne"}
-	singletons         = []string{"management", "nat.outbound", "dns", "upnp", "metrics", "logs"}
+	singletons         = []string{"management", "nat.outbound", "dns", "upnp", "metrics", "logs", "system"}
 	collections        = append([]string{"links", "segments", "zones", "roles", "aliases.addresses", "aliases.ports", "dhcp", "dhcp6", "virtualAddresses", "notifications.channels", "addons", "pki.cas", "pki.certificates", "pki.tlsCryptKeys", "acme.accounts", "acme.orders", "routes", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn", "ddns"}, append(slices.Clone(orderedCollections), singletons...)...)
 )
 
@@ -398,6 +398,9 @@ func objects(d *declaration) map[objectKey]any {
 	}
 	if d.Logs != nil {
 		m[listKey("logs")] = d.Logs
+	}
+	if d.System != nil {
+		m[listKey("system")] = d.System
 	}
 	for i := range d.PKI.CAs {
 		m[objectKey{"pki.cas", d.PKI.CAs[i].ID}] = &d.PKI.CAs[i]
@@ -986,6 +989,15 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		}
 		d.Logs = &s
 	}
+	if deleted[listKey("system")] {
+		d.System = nil
+	} else if raw, ok := writes[listKey("system")]; ok {
+		var s systemSettings
+		if e := json.Unmarshal(raw, &s); e != nil {
+			return empty, fault("VALIDATION_FAILED", "", msg.New(changesTypedObjectInvalid))
+		}
+		d.System = &s
+	}
 	// A written segment stores its advertisement in the current form; loading keeps old versions byte for byte,
 	// and an untouched segment keeps its bytes so an unchanged batch stays a no-op.
 	for i := range d.Segments {
@@ -1314,7 +1326,7 @@ func owner(d *declaration, path string) (objectKey, string) {
 		return "/" + strings.Join(p[from:], "/")
 	}
 	switch p[0] {
-	case "management", "dns", "upnp", "metrics", "logs":
+	case "management", "dns", "upnp", "metrics", "logs", "system":
 		return listKey(p[0]), rest(1)
 	case "nat":
 		if len(p) > 1 && p[1] == "outbound" {
