@@ -43,8 +43,9 @@ the lost management network.
 The loader runs at boot and at every apply, rollback and confirm, so recovery starts at boot when the card is gone
 and ends with the apply that brings the management path back: the card's permanent MAC rebound to the new adapter, or
 another segment elected for management. Like every apply that moves the management path, it is confirmed from the
-new path: from the management network after the adapter is rebound, or from the recovery segment once it is the
-management segment. An apply whose management card is missing is refused already
+new path: from the management network after the adapter is rebound, or over SSH from the recovery segment once it is
+the management segment. The web interface does not follow a management move until the engine writes its listener
+([#409](https://github.com/andaru-project/andaru/issues/409)). An apply whose management card is missing is refused already
 (`MANAGEMENT_REQUIRED`), so no apply can enter recovery. A card removed while the box runs is noticed at the next boot
 or apply.
 

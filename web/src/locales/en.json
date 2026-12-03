@@ -5173,7 +5173,7 @@
   "shell.pending.rolled_back": "Rolled back",
   "shell.pending.unapplied": "Pending",
   "shell.recovery.link": "Open Interfaces",
-  "shell.recovery.text": "The management segment's adapter is missing, so Andaru answers on its recovery segments. Choose one of them as the management segment and apply, or assign the adapter again, apply, and confirm from the management network.",
+  "shell.recovery.text": "The management segment's adapter is missing, so Andaru answers on its recovery segments. Choose one of them as the management segment, apply, and confirm over SSH on it; or assign the adapter again, apply, and confirm from the management network.",
   "shell.recovery.title": "Management recovery",
   "shell.safeMode.text": "Add-ons are disabled.",
   "shell.safeMode.textReasons": "Add-ons are disabled ({reasons}).",
