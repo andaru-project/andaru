@@ -2813,6 +2813,7 @@
   "engine.generation.verify.routeGone": "The network was not verified in time: the IPv4 default route is gone.",
   "engine.generation.verify.routeGoneSessions": "The network was not verified in time: the IPv4 default route is gone, and these PPPoE sessions are not up or have no IPv4 address: {sessions}.",
   "engine.generation.verify.unbound": "The network was not verified in time: {file} is not bound to any interface.",
+  "engine.gitsync.documentsTooLarge": "The node's documents in the repository are larger than {max} bytes together.",
   "engine.gitsync.manifestMissing": "{path} is missing from the repository.",
   "engine.gitsync.merge": "The repository's head commit {commit} is a merge; restore takes a linear history only.",
   "engine.gitsync.notADocument": "{path} in the repository is not a regular file.",
