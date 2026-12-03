@@ -1952,7 +1952,7 @@
       "get": {
         "operationId": "countRetentionRemovals",
         "x-required-capability": "configuration.read",
-        "description": "How many saved versions the setting system.history.keepSavedVersions would remove now: those past the newest that many, but the versions of the confirmed, last-known-good, pending and live generations and those saved after the live one. Nothing is removed before the first apply.",
+        "description": "How many saved versions saving system.history.keepSavedVersions with this value would remove, the version that save adds counted: those past the newest that many, but the versions of the confirmed, last-known-good, pending and live generations, those saved after the live one and the newest of each schema. Nothing is removed before the first apply.",
         "parameters": [{"in": "query", "name": "keepSavedVersions", "required": true, "schema": {"type": "integer", "minimum": 10, "maximum": 100000}}],
         "responses": {
           "200": {"description": "Saved state; never applied networking", "content": {"application/json": {"schema": {"type": "object", "properties": {"removes": {"type": "integer", "minimum": 0}}, "required": ["removes"], "additionalProperties": false}}}},

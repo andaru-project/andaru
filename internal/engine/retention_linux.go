@@ -27,7 +27,7 @@ const retentionPath = "/api/v1/versions/retention"
 // last-known-good, pending and live) and those saved after the live one, which the review of an apply reads.
 type historyPruner struct {
 	store interface {
-		PruneHistory(ctx context.Context, keep int, protect func(config.Version) bool, dryRun bool) (int, map[config.Version]bool, error)
+		PruneHistory(ctx context.Context, keep int, protect func(id int64) bool, dryRun bool) (int, map[config.Version]bool, error)
 	}
 	dir  string
 	wake chan struct{}
@@ -81,9 +81,8 @@ func (p *historyPruner) prune(ctx context.Context, keep int, dryRun bool) (remov
 			}
 		}
 		var held map[config.Version]bool
-		removed, held, err = p.store.PruneHistory(ctx, keep, func(v config.Version) bool {
-			n, err := strconv.ParseInt(string(v), 10, 64)
-			return protected[v] || err != nil || n > live
+		removed, held, err = p.store.PruneHistory(ctx, keep, func(id int64) bool {
+			return id > live || protected[config.Version(strconv.FormatInt(id, 10))]
 		}, dryRun)
 		if err != nil || dryRun {
 			return err
@@ -101,19 +100,20 @@ func (p *historyPruner) prune(ctx context.Context, keep int, dryRun bool) (remov
 	return removed, err
 }
 
-// ServeHTTP answers GET /api/v1/versions/retention?keepSavedVersions=n with how many saved versions that setting
-// would remove now.
+// ServeHTTP answers GET /api/v1/versions/retention?keepSavedVersions=n with how many saved versions saving that
+// setting would remove.
 func (p *historyPruner) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		methodNotAllowed(w, r, "GET, HEAD")
 		return
 	}
 	keep, err := strconv.Atoi(r.URL.Query().Get("keepSavedVersions"))
-	if err != nil || keep < 10 || keep > 100000 || len(r.URL.Query()) != 1 {
+	if err != nil || keep < config.MinKeepSavedVersions || keep > config.MaxKeepSavedVersions || len(r.URL.Query()) != 1 {
 		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(retentionKeepInvalid))
 		return
 	}
-	removes, err := p.prune(r.Context(), keep, true)
+	// Saving the setting is itself a saved version, which takes one of the places kept.
+	removes, err := p.prune(r.Context(), keep-1, true)
 	if err != nil {
 		var fault *config.Fault
 		if !errors.As(err, &fault) {

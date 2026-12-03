@@ -89,7 +89,7 @@ The actual OpenAPI 3.1 document is embedded from [`internal/engine/openapi.json`
 | `POST /api/v1/config/changes` | All-or-nothing batch, including references between new objects |
 | `GET /api/v1/versions` | Bounded saved history, default 50/max 100; exclusive `before` cursor |
 | `GET /api/v1/versions/{id}` | Secret-free immutable saved snapshot |
-| `GET /api/v1/versions/retention?keepSavedVersions=N` | `{"removes": n}`: how many saved versions that setting would remove now (N from 10 to 100000) |
+| `GET /api/v1/versions/retention?keepSavedVersions=N` | `{"removes": n}`: how many saved versions saving that setting would remove, its own saved version counted (N from 10 to 100000) |
 | `GET /api/v1/preview/network` | Files a saved version would hand to systemd-networkd and pppd on this host, redacted, with findings; `state:"preview"`; optional `?savedVersion=N` |
 | `GET/POST /api/v1/config/aliases/{addresses\|ports}`, `…/{id}` | Address aliases and port aliases, which rules, NAT entries and the management section name |
 | `GET /api/v1/aliases/addresses/status` | For each address alias of the saved head fed from a URL or from host names, the state of its saved source: `id`, `name`, `kind`, `lastSuccess` and `lastAttempt` (null when never), `entries` in its last good list, `lastError`, `failures` in a row, and for a host-name alias `names`: `{name, addresses, error, resolvedAt}` |
@@ -705,7 +705,7 @@ printf '%s\n' '{"enabled":true,"externalSegment":"'"$WAN"'","listenSegments":["'
 
 ### Saved version history
 
-The `system` singleton (`/api/v1/config/system`, `If-Match: "system.<version>"`) holds `{"history": {"keepSavedVersions": N}}`, from 10 to 100000; while unset the history keeps 100 ([#402](https://github.com/andaru-project/andaru/issues/402)). After each save the engine removes the saved versions older than the newest N, and the generations applied from them, except the versions of the confirmed, last-known-good, pending and live generations and every version saved after the live one, which the review of the next apply reads. It removes nothing before the first apply nor while an apply is pending, and it keeps the newest generation. An object's version may name a removed saved version: it is the version the object last changed in. The secrets documents only removed versions named are deleted with SQLite's `secure_delete`.
+The `system` singleton (`/api/v1/config/system`, `If-Match: "system.<version>"`) holds `{"history": {"keepSavedVersions": N}}`, from 10 to 100000; while unset the history keeps 100 ([#402](https://github.com/andaru-project/andaru/issues/402)). After each save the engine removes the saved versions older than the newest N, and the generations applied from them, except the versions of the confirmed, last-known-good, pending and live generations, every version saved after the live one, which the review of the next apply reads, and the newest version of each schema, which an older Andaru falls back to. It removes nothing before the first apply nor while an apply is pending, and it keeps the newest generation. An object's version may name a removed saved version: it is the version the object last changed in. The secrets documents only removed versions named are deleted with SQLite's `secure_delete`, and the secrets WAL is checkpointed and truncated.
 
 ### Metrics export
 
