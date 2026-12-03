@@ -117,6 +117,8 @@ func (r Realizer) loadStatic(ctx context.Context, comment, accept, what string) 
 	if _, err := r.Run(ctx, "/usr/sbin/nft", "-f", f.Name()); err != nil {
 		return fmt.Errorf("load the %s filter: %w", what, err)
 	}
+	// Nothing in it opens the recovery segments.
+	r.setRecovery(ctx, nil)
 	return nil
 }
 

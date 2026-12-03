@@ -1,0 +1,38 @@
+package engine
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/andaru-project/andaru/internal/generation"
+)
+
+// While andaru-web listens on a recovery segment, its origin is trusted beside the configured ones, and only then.
+func TestRecoveryOriginTrustedOnlyInRecovery(t *testing.T) {
+	root := t.TempDir()
+	old := systemRoot
+	systemRoot = root
+	t.Cleanup(func() { systemRoot = old })
+	h := &webAPI{origins: map[string]struct{}{"https://192.168.1.1:8443": {}}}
+	trusted := func(origin string) bool {
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/session", nil)
+		r.Header.Set("Origin", origin)
+		return h.requireOrigin(httptest.NewRecorder(), r)
+	}
+	if !trusted("https://192.168.1.1:8443") || trusted("https://192.168.2.1:8443") || recoveryHost() != "" {
+		t.Fatal("recovery origin trusted outside recovery")
+	}
+	path := filepath.Join(root, generation.RecoveryEnv)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("# recovery\nANDARU_WEB_LISTEN=192.168.2.1:8443\nANDARU_WEB_ORIGIN=https://192.168.2.1:8443\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !trusted("https://192.168.2.1:8443") || trusted("https://192.168.3.1:8443") || recoveryHost() != "192.168.2.1:8443" {
+		t.Fatal("recovery origin not trusted in recovery")
+	}
+}

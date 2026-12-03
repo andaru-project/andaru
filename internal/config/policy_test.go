@@ -162,6 +162,20 @@ func TestPolicyValidation(t *testing.T) {
 		"management source a zone": {func(d map[string]any) {
 			d["management"].(map[string]any)["allowedSources"] = []any{item(d["zones"].([]any), 0)["id"]}
 		}, "/management/allowedSources/0"},
+		"recovery on nothing": {func(d map[string]any) {
+			d["management"].(map[string]any)["recoverySegments"] = []any{"seg_00000009-0000-4000-8000-000000000009"}
+		}, "/management/recoverySegments/0"},
+		"recovery twice": {func(d map[string]any) {
+			lan := item(segmentsOf(d), 1)["id"]
+			d["management"].(map[string]any)["recoverySegments"] = []any{lan, lan}
+		}, "/management/recoverySegments/1"},
+		"recovery on the management segment": {func(d map[string]any) {
+			d["management"].(map[string]any)["recoverySegments"] = []any{d["management"].(map[string]any)["segment"]}
+		}, "/management/recoverySegments/0"},
+		"recovery on an uplink": {func(d map[string]any) {
+			d["management"].(map[string]any)["segment"] = item(segmentsOf(d), 1)["id"]
+			d["management"].(map[string]any)["recoverySegments"] = []any{item(segmentsOf(d), 0)["id"]}
+		}, "/management/recoverySegments/0"},
 		"unknown NAT mode": {func(d map[string]any) { d["nat"].(map[string]any)["outbound"].(map[string]any)["mode"] = "hybrid" }, "/nat/outbound/mode"},
 		"rule expanding past the line cap": {func(d map[string]any) {
 			rep := func(id string, n int) []any {
@@ -392,5 +406,18 @@ func TestInlineAddressAndPortLiterals(t *testing.T) {
 			tc.edit(m)
 			refusedAt(t, m, tc.path)
 		})
+	}
+}
+
+func TestRecoverySegmentsKeepTheirOrder(t *testing.T) {
+	d := policyFixture(t)
+	lan := item(segmentsOf(d), 1)["id"].(string)
+	d["management"].(map[string]any)["recoverySegments"] = []any{lan}
+	got, err := decodeMap(t, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.Management.RecoverySegments, []string{lan}) {
+		t.Fatalf("recovery segments = %v", got.Management.RecoverySegments)
 	}
 }

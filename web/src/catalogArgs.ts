@@ -1991,6 +1991,9 @@ export interface CatalogArgs {
   "management.moving.text": Record<never, never>;
   "management.moving.title": Record<never, never>;
   "management.openFailed": Record<never, never>;
+  "management.recovery.description": Record<never, never>;
+  "management.recovery.label": Record<never, never>;
+  "management.recovery.placeholder": Record<never, never>;
   "management.save": Record<never, never>;
   "management.saveFailed": Record<never, never>;
   "management.segment.description": Record<never, never>;
@@ -2010,6 +2013,8 @@ export interface CatalogArgs {
   "management.summary.fingerprint": Record<never, never>;
   "management.summary.manageAliases": Record<never, never>;
   "management.summary.manageCertificates": Record<never, never>;
+  "management.summary.noRecovery": Record<never, never>;
+  "management.summary.recovery": Record<never, never>;
   "management.summary.segment": Record<never, never>;
   "management.summary.sources": Record<never, never>;
   "management.title": Record<never, never>;
@@ -3542,6 +3547,9 @@ export interface CatalogArgs {
   "shell.pending.failed": Record<never, never>;
   "shell.pending.rolled_back": Record<never, never>;
   "shell.pending.unapplied": Record<never, never>;
+  "shell.recovery.link": Record<never, never>;
+  "shell.recovery.text": Record<never, never>;
+  "shell.recovery.title": Record<never, never>;
   "shell.safeMode.text": Record<never, never>;
   "shell.safeMode.textReasons": { reasons: string | number };
   "shell.safeMode.title": Record<never, never>;

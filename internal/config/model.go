@@ -270,6 +270,9 @@ type oneToOne struct {
 type management struct {
 	Segment        string   `json:"segment"`
 	AllowedSources []string `json:"allowedSources,omitempty"`
+	// RecoverySegments are the trusted LAN segments, in order, on which the web interface and SSH answer while every
+	// card of the management segment is missing.
+	RecoverySegments []string `json:"recoverySegments,omitempty"`
 	// Certificate is the managed certificate the web interface serves; without one it serves the bootstrap certificate.
 	Certificate string `json:"certificate,omitempty"`
 }
