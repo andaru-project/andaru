@@ -55,8 +55,9 @@ those documents leave open, or what the code as it stands makes them say differe
    login prompt, and asks agetty to redraw it when it changes: the web URLs and the certificate's SHA-256 fingerprint,
    the setup code while no account exists, and how the seed stands (pending with its deadline, refused with why, or
    rolled back). This stands in for the console's setup step until `andaru console` exists.
-8. **The web setup assistant does not fight the seed.** The shell offers it only while nothing is saved, so after the
-   seed it is not offered; the pending apply is confirmed from the shell's pending notice.
+8. **The web setup assistant does not fight the seed.** Creating the first administrator opens the assistant only while
+   nothing is saved, as the shell offers it only then, so after the seed the operator lands on the dashboard and
+   confirms the pending apply from the shell's pending notice.
 
 ## Not in this change
 

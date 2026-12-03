@@ -93,10 +93,13 @@ export function App() {
       <SetupBootstrapScreen
         api={api}
         onBootstrapped={(created) => {
-          setSession(created);
-          setSetupRequired(false);
-          setNotice('');
-          window.history.replaceState(null, '', '/setup');
+          // The wizard is for a box with nothing saved. After the install settings, the shell's notice confirms them.
+          void api.versions(1).catch(() => undefined).then((history) => {
+            if (history?.items.length === 0) window.history.replaceState(null, '', '/setup');
+            setSession(created);
+            setSetupRequired(false);
+            setNotice('');
+          });
         }}
         onAlreadyConfigured={(message) => {
           setSetupRequired(false);
