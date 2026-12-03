@@ -232,6 +232,9 @@ func (r Realizer) Boot(ctx context.Context) (result error) {
 		if err := r.bootMetrics(ctx, set); err != nil {
 			slog.Error("start the metrics listener", "error", err)
 		}
+		if err := r.journal(ctx, nil, set); err != nil {
+			slog.Error("set the log retention", "error", err)
+		}
 		if err := r.bootPrefixes(); err != nil {
 			slog.Error("fill the DHCPv6 subnets of delegated segments", "error", err)
 		}

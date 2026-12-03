@@ -66,6 +66,7 @@ func Network(in Input) (Result, error) {
 	r.ipsec()
 	r.upnp()
 	r.metrics()
+	r.journal()
 	r.openvpn()
 	r.virtualAddresses()
 	r.filterChains()

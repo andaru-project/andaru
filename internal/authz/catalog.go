@@ -17,6 +17,7 @@ const (
 	ConfigurationConfirm Capability = "configuration.confirm"
 	ConfigurationRead    Capability = "configuration.read"
 	ConfigurationWrite   Capability = "configuration.write"
+	LogsRead             Capability = "logs.read"
 	NotificationsManage  Capability = "notifications.manage"
 	NotificationsRead    Capability = "notifications.read"
 	StatusRead           Capability = "status.read"
@@ -41,6 +42,7 @@ var catalog = []Capability{
 	ConfigurationConfirm,
 	ConfigurationRead,
 	ConfigurationWrite,
+	LogsRead,
 	NotificationsManage,
 	NotificationsRead,
 	StatusRead,

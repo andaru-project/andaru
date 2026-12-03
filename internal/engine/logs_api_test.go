@@ -1,0 +1,109 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/andaru-project/andaru/internal/redact"
+	"github.com/andaru-project/andaru/internal/secret"
+)
+
+func TestLogsAPI(t *testing.T) {
+	orig := readJournal
+	t.Cleanup(func() { readJournal = orig })
+	h := newHandler(nil, nil)
+	get := func(query string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, rootRequest(http.MethodGet, "/api/v1/logs"+query))
+		return rec
+	}
+
+	var args []string
+	var limit int
+	readJournal = func(_ context.Context, a []string, l int) ([]logEntry, string, error) {
+		args, limit = a, l
+		return []logEntry{{Time: "2026-12-03T17:44:19.865578Z", Priority: 6, Identifier: "kea-dhcp4", Message: "lease"}}, "s=1;i=2", nil
+	}
+	rec := get("?source=dhcp&since=2026-12-03T17:00:00Z&until=2026-12-03T18:00:00.5Z&limit=1&cursor=s%3D9%3Bi%3D1")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET: %d %s", rec.Code, rec.Body)
+	}
+	var page logsPage
+	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil || len(page.Items) != 1 || page.NextCursor != "s=1;i=2" {
+		t.Fatalf("page %v %s", err, rec.Body)
+	}
+	for _, want := range []string{"--reverse", "--lines=1", "--since=@1796317200.000000", "--until=@1796320800.500000", "--after-cursor=s=9;i=1", "--unit=kea-dhcp4.service", "--unit=kea-dhcp6.service"} {
+		if !slices.Contains(args, want) {
+			t.Errorf("args %q lack %q", args, want)
+		}
+	}
+	if limit != 1 {
+		t.Errorf("limit %d", limit)
+	}
+	// A page shorter than the limit is the last.
+	if rec := get("?source=firewall"); !strings.Contains(rec.Body.String(), `"items":[`) || strings.Contains(rec.Body.String(), "nextCursor") {
+		t.Fatalf("firewall page %s", rec.Body)
+	}
+	if limit != defaultLogsLimit || !slices.Contains(args, "_TRANSPORT=kernel") || !slices.Contains(args, "--grep=^andaru ") {
+		t.Errorf("firewall args %q limit %d", args, limit)
+	}
+
+	for _, query := range []string{"", "?source=kernel", "?source=dns&limit=0", "?source=dns&limit=501", "?source=dns&limit=01", "?source=dns&since=yesterday",
+		"?source=dns&cursor=-x", "?source=dns&source=dhcp", "?source=dns&grep=x", "?source=dns&until=",
+		"?source=dns&since=2026-12-03T18:00:00Z&until=2026-12-03T17:00:00Z", "?source=dns&since=1969-12-31T23:59:59Z"} {
+		if rec := get(query); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), string(logsQueryInvalid)) {
+			t.Errorf("%q: %d %s", query, rec.Code, rec.Body)
+		}
+	}
+
+	// Andaru's own programs, by name: not the add-ons' scripts, which log as andaru-addon-script.
+	get("?source=andaru")
+	if !slices.Contains(args, "SYSLOG_IDENTIFIER=andaru-engine") || slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "addon") || strings.HasPrefix(a, "--unit") }) {
+		t.Errorf("andaru args %q", args)
+	}
+
+	readJournal = func(context.Context, []string, int) ([]logEntry, string, error) {
+		return nil, "", errors.New("no journal")
+	}
+	if rec := get("?source=andaru"); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "LOGS_UNAVAILABLE") {
+		t.Fatalf("failure: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestParseJournalJSON(t *testing.T) {
+	out := `{"__CURSOR":"c1","__REALTIME_TIMESTAMP":"1796319859865578","PRIORITY":"4","SYSLOG_IDENTIFIER":"kernel","MESSAGE":"andaru rul_1 IN=ens18 OUT= SRC=192.0.2.1"}
+{"__CURSOR":"c2","__REALTIME_TIMESTAMP":"1796319859000000","_SYSTEMD_UNIT":"andaru-engine.service","MESSAGE":[104,105,255]}
+{"__CURSOR":"c3","__REALTIME_TIMESTAMP":"1796319858000000","PRIORITY":["3","6"],"SYSLOG_IDENTIFIER":["a","b"],"MESSAGE":null}
+`
+	entries, cursor, err := parseJournalJSON(strings.NewReader(out), 2)
+	if err != nil || cursor != "c2" || len(entries) != 2 {
+		t.Fatalf("%v %q %v", entries, cursor, err)
+	}
+	if e := entries[0]; e.Time != "2026-12-03T17:44:19.865578Z" || e.Priority != 4 || e.Identifier != "kernel" || e.Message != "andaru rul_1 IN=ens18 OUT= SRC=192.0.2.1" {
+		t.Errorf("first %+v", e)
+	}
+	// No priority reads as journald's default; bytes that are not UTF-8 are replaced; the unit stands in for an identifier.
+	if e := entries[1]; e.Priority != 6 || e.Identifier != "andaru-engine.service" || e.Message != "hi�" {
+		t.Errorf("second %+v", e)
+	}
+	entries, _, err = parseJournalJSON(strings.NewReader(out), 10)
+	if err != nil || len(entries) != 3 || entries[2].Identifier != "a" || entries[2].Message != "" || entries[2].Priority != 3 {
+		t.Fatalf("third %+v %v", entries, err)
+	}
+	// A message is scrubbed of the secrets the engine knows.
+	defer redact.Learn(nil)
+	redact.Learn([]secret.SecretValue{"hunter2secret"})
+	entries, _, err = parseJournalJSON(strings.NewReader(`{"__REALTIME_TIMESTAMP":"1","MESSAGE":"login with hunter2secret"}`+"\n"), 10)
+	if err != nil || len(entries) != 1 || entries[0].Message != "login with ***" {
+		t.Errorf("not scrubbed: %+v %v", entries, err)
+	}
+	if _, _, err := parseJournalJSON(strings.NewReader("{\"__REALTIME_TIMESTAMP\":\"x\"}\n"), 10); err == nil {
+		t.Error("a bad time passed")
+	}
+}

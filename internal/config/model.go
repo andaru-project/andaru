@@ -379,6 +379,7 @@ type declaration struct {
 	VPN              vpnSettings      `json:"vpn,omitzero"`
 	UPnP             *upnpService     `json:"upnp,omitempty"`
 	Metrics          *metricsService  `json:"metrics,omitempty"`
+	Logs             *logSettings     `json:"logs,omitempty"`
 	DDNS             []ddnsEntry      `json:"ddns,omitzero"`
 }
 

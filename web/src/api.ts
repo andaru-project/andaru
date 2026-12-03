@@ -36,6 +36,9 @@ import type {
   MetricsService,
   MetricsServiceWrite,
   UpnpService,
+  LogEntry,
+  LogSettings,
+  LogSource,
   UpnpStatus,
   DdnsEntry,
   DdnsEntryWrite,
@@ -766,6 +769,28 @@ export class ApiClient {
   saveMetrics(value: MetricsServiceWrite, version: string) {
     return this.request<SavedObject<MetricsService>>('/api/v1/config/metrics', {
       method: 'PUT', headers: { 'If-Match': `"metrics.${version}"` }, body: JSON.stringify(value),
+    }, true);
+  }
+
+  logs(source: LogSource, since?: string, cursor = '') {
+    const query = new URLSearchParams({ source });
+    if (since) query.set('since', since);
+    if (cursor) query.set('cursor', cursor);
+    return this.request<Page<LogEntry>>(`/api/v1/logs?${query}`);
+  }
+
+  async logSettings(): Promise<SavedObject<LogSettings> | null> {
+    try {
+      return await this.request<SavedObject<LogSettings>>('/api/v1/config/logs');
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
+  saveLogSettings(value: LogSettings, version: string) {
+    return this.request<SavedObject<LogSettings>>('/api/v1/config/logs', {
+      method: 'PUT', headers: { 'If-Match': `"logs.${version}"` }, body: JSON.stringify(value),
     }, true);
   }
 
