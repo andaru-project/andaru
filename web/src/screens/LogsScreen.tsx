@@ -53,6 +53,11 @@ function LogViewer({ api, onSessionLost }: { api: ApiClient; onSessionLost(): vo
       setNextCursor(page.nextCursor ?? '');
     } catch (requestError) {
       if (id !== requestId.current) return;
+      // A first page that fails leaves nothing of the last source or period on screen.
+      if (!cursor) {
+        setEntries([]);
+        setNextCursor('');
+      }
       reportError(requestError, onSessionLost, setError);
     } finally {
       if (id === requestId.current) setLoading(false);
@@ -146,7 +151,7 @@ function RetentionSettings({ api, canWrite, onSaved, onSessionLost }: { api: Api
       <form onSubmit={(event) => void submit(event)}>
         <Stack gap="xs">
           <Title order={3} size="h5" id="logs-retention">{t('logs.retention.title')}</Title>
-          {saved === undefined && !failure ? <Loader size="sm" aria-label={t('logs.retention.loading')} /> : (
+          {saved === undefined ? (!failure && <Loader size="sm" aria-label={t('logs.retention.loading')} />) : (
             <Group align="flex-end" wrap="wrap">
               <NumberInput label={t('logs.retention.label')} description={t('logs.retention.help')} min={1} max={90} allowDecimal={false} clampBehavior="strict"
                 disabled={!canWrite || busy} value={days} onChange={setDays} error={valid ? undefined : t('logs.retention.range')} />

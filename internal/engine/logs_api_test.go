@@ -52,13 +52,22 @@ func TestLogsAPI(t *testing.T) {
 	}
 
 	for _, query := range []string{"", "?source=kernel", "?source=dns&limit=0", "?source=dns&limit=501", "?source=dns&limit=01", "?source=dns&since=yesterday",
-		"?source=dns&cursor=-x", "?source=dns&source=dhcp", "?source=dns&grep=x", "?source=dns&until="} {
+		"?source=dns&cursor=-x", "?source=dns&source=dhcp", "?source=dns&grep=x", "?source=dns&until=",
+		"?source=dns&since=2026-12-03T18:00:00Z&until=2026-12-03T17:00:00Z", "?source=dns&since=1969-12-31T23:59:59Z"} {
 		if rec := get(query); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), string(logsQueryInvalid)) {
 			t.Errorf("%q: %d %s", query, rec.Code, rec.Body)
 		}
 	}
 
-	readJournal = func(context.Context, []string, int) ([]logEntry, string, error) { return nil, "", errors.New("no journal") }
+	// Andaru's own programs, by name: not the add-ons' scripts, which log as andaru-addon-script.
+	get("?source=andaru")
+	if !slices.Contains(args, "SYSLOG_IDENTIFIER=andaru-engine") || slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "addon") || strings.HasPrefix(a, "--unit") }) {
+		t.Errorf("andaru args %q", args)
+	}
+
+	readJournal = func(context.Context, []string, int) ([]logEntry, string, error) {
+		return nil, "", errors.New("no journal")
+	}
 	if rec := get("?source=andaru"); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "LOGS_UNAVAILABLE") {
 		t.Fatalf("failure: %d %s", rec.Code, rec.Body)
 	}
@@ -67,7 +76,7 @@ func TestLogsAPI(t *testing.T) {
 func TestParseJournalJSON(t *testing.T) {
 	out := `{"__CURSOR":"c1","__REALTIME_TIMESTAMP":"1796319859865578","PRIORITY":"4","SYSLOG_IDENTIFIER":"kernel","MESSAGE":"andaru rul_1 IN=ens18 OUT= SRC=192.0.2.1"}
 {"__CURSOR":"c2","__REALTIME_TIMESTAMP":"1796319859000000","_SYSTEMD_UNIT":"andaru-engine.service","MESSAGE":[104,105,255]}
-{"__CURSOR":"c3","__REALTIME_TIMESTAMP":"1796319858000000","PRIORITY":"6","SYSLOG_IDENTIFIER":["a","b"],"MESSAGE":null}
+{"__CURSOR":"c3","__REALTIME_TIMESTAMP":"1796319858000000","PRIORITY":["3","6"],"SYSLOG_IDENTIFIER":["a","b"],"MESSAGE":null}
 `
 	entries, cursor, err := parseJournalJSON(strings.NewReader(out), 2)
 	if err != nil || cursor != "c2" || len(entries) != 2 {
@@ -81,7 +90,7 @@ func TestParseJournalJSON(t *testing.T) {
 		t.Errorf("second %+v", e)
 	}
 	entries, _, err = parseJournalJSON(strings.NewReader(out), 10)
-	if err != nil || len(entries) != 3 || entries[2].Identifier != "a" || entries[2].Message != "" {
+	if err != nil || len(entries) != 3 || entries[2].Identifier != "a" || entries[2].Message != "" || entries[2].Priority != 3 {
 		t.Fatalf("third %+v %v", entries, err)
 	}
 	if _, _, err := parseJournalJSON(strings.NewReader("{\"__REALTIME_TIMESTAMP\":\"x\"}\n"), 10); err == nil {

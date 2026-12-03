@@ -33,21 +33,17 @@ const (
 	logsTimeout      = 10 * time.Second
 )
 
-// logSources are journalctl's matches for each source. Units are named, not globbed as andaru-*: that would take in
-// the add-ons' logs, which addons.read guards.
+// logSources are journalctl's matches for each source.
 var logSources = map[string][]string{
 	// nftables logs a rule's packets to the kernel log, prefixed "andaru <rule id> " (internal/render/nft.go).
 	"firewall": {"--case-sensitive=true", "--grep=^andaru ", "_TRANSPORT=kernel"},
 	"dhcp":     {"--unit=kea-dhcp4.service", "--unit=kea-dhcp6.service"},
 	"dns":      {"--unit=unbound.service"},
-	"andaru": {
-		"--unit=andaru-engine.service", "--unit=andaru-web.service", "--unit=andaru-outbound.service",
-		"--unit=andaru-leases.service", "--unit=andaru-prefixes.service", "--unit=andaru-metrics.service",
-		"--unit=andaru-network-boot.service", "--unit=andaru-upnp.service", "--unit=andaru-update-check.service",
-		"--unit=andaru-factory-reset.service", "--unit=andaru-install-cleanup.service",
-		// The applies and their rollbacks run as transient units (runner_linux.go).
-		"--unit=andaru-realize-*", "--unit=andaru-rollback-*",
-	},
+	// By the programs' names, not their units: the helpers run in a transient unit each (andaru-realize-<verb>-<n>),
+	// whose names a unit glob would expand to thousands of matches, and the add-ons' scripts log from those units as
+	// andaru-addon-script, which addons.read guards.
+	"andaru": {"SYSLOG_IDENTIFIER=andaru", "SYSLOG_IDENTIFIER=andaru-engine", "SYSLOG_IDENTIFIER=andaru-web",
+		"SYSLOG_IDENTIFIER=andaru-outbound", "SYSLOG_IDENTIFIER=andaru-metrics", "SYSLOG_IDENTIFIER=andaru-update-check"},
 }
 
 type logEntry struct {
@@ -96,7 +92,7 @@ func parseJournalJSON(r io.Reader, limit int) ([]logEntry, string, error) {
 		var raw struct {
 			Cursor     string          `json:"__CURSOR"`
 			Realtime   string          `json:"__REALTIME_TIMESTAMP"`
-			Priority   string          `json:"PRIORITY"`
+			Priority   json.RawMessage `json:"PRIORITY"`
 			Identifier json.RawMessage `json:"SYSLOG_IDENTIFIER"`
 			Unit       json.RawMessage `json:"_SYSTEMD_UNIT"`
 			Message    json.RawMessage `json:"MESSAGE"`
@@ -108,7 +104,7 @@ func parseJournalJSON(r io.Reader, limit int) ([]logEntry, string, error) {
 		if err != nil {
 			return nil, "", fmt.Errorf("journalctl: an entry's time %q", raw.Realtime)
 		}
-		priority, err := strconv.Atoi(raw.Priority)
+		priority, err := strconv.Atoi(journalText(raw.Priority))
 		if err != nil || priority < 0 || priority > 7 {
 			priority = 6 // journald's default when a program gives none
 		}
@@ -187,16 +183,22 @@ func serveLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	args := []string{"--no-pager", "--quiet", "--output=json", "--reverse", "--lines=" + strconv.Itoa(limit),
 		"--output-fields=MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_SYSTEMD_UNIT"}
-	for _, bound := range []string{"since", "until"} {
+	var bounds [2]time.Time
+	for i, bound := range []string{"since", "until"} {
 		if raw := query.Get(bound); raw != "" {
 			at, err := time.Parse(time.RFC3339Nano, raw)
-			if err != nil {
+			if err != nil || at.Unix() < 0 {
 				invalid()
 				return
 			}
+			bounds[i] = at
 			// The journal's clock counts microseconds.
 			args = append(args, fmt.Sprintf("--%s=@%d.%06d", bound, at.Unix(), at.Nanosecond()/1000))
 		}
+	}
+	if !bounds[0].IsZero() && !bounds[1].IsZero() && bounds[0].After(bounds[1]) {
+		invalid() // journalctl refuses it
+		return
 	}
 	if cursor := query.Get("cursor"); cursor != "" {
 		if !addonLogCursorPattern.MatchString(cursor) {
