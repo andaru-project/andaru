@@ -85,10 +85,11 @@ func openSyncQueue(cache string, lease time.Duration, backoff func(int) time.Dur
 		return nil, err
 	}
 	// Credentials and fetches a crash left behind.
-	stale, _ := filepath.Glob(filepath.Join(q.dir, "ssh-*"))
-	fetches, _ := filepath.Glob(filepath.Join(q.dir, "fetch-*"))
-	for _, dir := range append(stale, fetches...) {
-		_ = os.RemoveAll(dir)
+	for _, pattern := range []string{"ssh-*", "fetch-*"} {
+		stale, _ := filepath.Glob(filepath.Join(q.dir, pattern))
+		for _, dir := range stale {
+			_ = os.RemoveAll(dir)
+		}
 	}
 	return q, nil
 }
@@ -400,13 +401,9 @@ func validSyncFetch(job gitsync.Fetch) error {
 	if !gitsync.ValidNode(job.Node) {
 		return fmt.Errorf("node %q", cut(job.Node, 100))
 	}
-	if len(job.AllowedSigners) == 0 || len(job.AllowedSigners) > gitsync.MaxSigners {
-		return fmt.Errorf("%d allowed signers", len(job.AllowedSigners))
-	}
-	for i, line := range job.AllowedSigners {
-		if parsed, err := gitsync.ParseSigner(line); err != nil || parsed != line {
-			return fmt.Errorf("allowed signer %d", i+1)
-		}
+	// Each line as ParseSigner writes it: nothing else reaches allowed_signers.
+	if parsed, bad := gitsync.ParseSigners(job.AllowedSigners); bad > 0 || !slices.Equal(parsed, job.AllowedSigners) {
+		return errors.New("allowed signers")
 	}
 	return nil
 }

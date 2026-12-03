@@ -410,14 +410,13 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 	if hostKey == "" && repository == st.RepositoryURL {
 		hostKey = st.HostKey
 	}
-	if repository != st.RepositoryURL || hostKey != st.HostKey {
+	moved := repository != st.RepositoryURL || hostKey != st.HostKey
+	if moved {
 		c.probe = nil // its answer is another repository's, or was learned under another pin
-	}
-	if repository != st.RepositoryURL || hostKey != st.HostKey || node != st.NodeName {
-		c.fetch = nil // verified for another repository, pin or node
-	}
-	if repository != st.RepositoryURL || hostKey != st.HostKey {
 		c.forgetPush(&st)
+	}
+	if moved || node != st.NodeName {
+		c.fetch = nil // verified for another repository, pin or node
 	}
 	st.RepositoryURL, st.HostKey, st.NodeName = repository, hostKey, node
 	return c.save(st)

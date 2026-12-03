@@ -71,22 +71,6 @@ type syncRestore struct {
 	signers   []string
 }
 
-// parseSigners reads allowed signers, one per line; the 1-based number of the first that is not one.
-func parseSigners(lines []string) ([]string, int) {
-	if len(lines) == 0 || len(lines) > gitsync.MaxSigners {
-		return nil, max(len(lines), 1)
-	}
-	out := make([]string, 0, len(lines))
-	for i, line := range lines {
-		parsed, err := gitsync.ParseSigner(line)
-		if err != nil {
-			return nil, i + 1
-		}
-		out = append(out, parsed)
-	}
-	return out, 0
-}
-
 // restorable refuses a restore from the repository while sync is enabled, once the local repository holds a commit
 // of this node's, and before the repository is set up.
 func (c *syncCoordinator) restorable(ctx context.Context, st syncSettings) error {
@@ -184,6 +168,7 @@ func openSyncIdentity(ctx context.Context, sealed []byte, passphrase string) (*a
 	return id, nil
 }
 
+// restoreSettings are the settings a restore's head is verified for.
 func restoreSettings(st syncSettings) [3]string {
 	return [3]string{st.NodeName, st.RepositoryURL, st.HostKey}
 }
@@ -218,20 +203,13 @@ func (c *syncCoordinator) readRestore(ctx context.Context, sealed []byte, passph
 	if got, err := c.git(ctx, "", "rev-parse", "-q", "--verify", gitsync.BundleRef+"^{commit}"); err != nil || strings.TrimSpace(got) != head {
 		return nil, msg.New(syncFetchChanged)
 	}
-	signers, err := os.CreateTemp(c.dir, "allowed_signers-")
-	if err != nil {
+	signers := filepath.Join(c.dir, "restore_allowed_signers") // c.mu held: one restore reads at a time
+	if err = os.WriteFile(signers, []byte(strings.Join(c.fetch.signers, "\n")+"\n"), 0o600); err != nil {
 		return nil, err
 	}
-	defer os.Remove(signers.Name())
-	_, err = signers.WriteString(strings.Join(c.fetch.signers, "\n") + "\n")
-	if closeErr := signers.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return nil, err
-	}
+	defer os.Remove(signers)
 	// The root engine trusts outbound's verification no more than the repository: it checks the head again.
-	v, err := gitsync.Verify(c.gitFunc(ctx), head, st.NodeName, signers.Name())
+	v, err := gitsync.Verify(c.gitFunc(ctx), head, st.NodeName, signers)
 	if err != nil {
 		return nil, err
 	}
@@ -387,7 +365,8 @@ type syncRestorePreview struct {
 // backups.restore and backups.exportSecrets, as the restore decrypts every secret; root over the socket has both.
 // The restore takes the account's password too.
 func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestActor, action string) {
-	if !actor.Root && (actor.Actor.Kind != authz.ActorAccount || !hasCapability(actor, authz.BackupsRestore) || !hasCapability(actor, authz.BackupsExportSecrets)) {
+	// The route asks for backups.restore (syncCapability).
+	if !actor.Root && (actor.Actor.Kind != authz.ActorAccount || !hasCapability(actor, authz.BackupsExportSecrets)) {
 		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden))
 		return
 	}
@@ -398,7 +377,7 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 		if !ok {
 			return
 		}
-		signers, bad := parseSigners(in.AllowedSigners)
+		signers, bad := gitsync.ParseSigners(in.AllowedSigners)
 		if bad > 0 {
 			writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(syncSignersInvalid).With(map[string]any{"line": bad}))
 			return
