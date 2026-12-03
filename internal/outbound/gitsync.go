@@ -433,7 +433,9 @@ func (s *Service) fetchSync(ctx context.Context, job gitsync.Fetch) gitsync.Fetc
 		_, err = s.remoteGit(ctx, job.Remote, "clone", "-q", "--bare", "--single-branch", "--branch", branch, "--no-tags", "--", job.Repository, clone)
 	}
 	switch {
-	case err != nil && strings.Contains(err.Error(), "Remote branch "+branch+" not found"): // git's message under LC_ALL=C
+	// git's message under LC_ALL=C: "fatal: Remote branch main not found", after, when the remote holds other
+	// branches, "warning: Could not find remote branch main to clone.", the line run keeps.
+	case err != nil && strings.Contains(strings.ToLower(err.Error()), "remote branch "+branch+" "):
 		r.Error = msg.New(syncFetchEmpty)
 		return r
 	case err != nil:
