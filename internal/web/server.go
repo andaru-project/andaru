@@ -26,9 +26,10 @@ import (
 )
 
 type Config struct {
-	ListenAddress  string
-	TLSCertificate string
-	TLSKey         string
+	// ListenAddresses are where the server listens, one listener each.
+	ListenAddresses []string
+	TLSCertificate  string
+	TLSKey          string
 	// TLSCertificateOverride and TLSKeyOverride, when both files exist, are served instead of TLSCertificate and
 	// TLSKey: the managed certificate cert-sync places. Either both are set or neither.
 	TLSCertificateOverride string
@@ -137,17 +138,29 @@ func Serve(ctx context.Context, config Config) error {
 			}
 		}
 	}()
-	listener, err := net.Listen("tcp", config.ListenAddress)
-	if err != nil {
-		return err
+	var listeners []net.Listener
+	defer func() {
+		for _, l := range listeners {
+			_ = l.Close()
+		}
+	}()
+	for _, address := range config.ListenAddresses {
+		listener, err := (&net.ListenConfig{Control: freeBind}).Listen(ctx, "tcp", address)
+		if err != nil {
+			return err
+		}
+		listeners = append(listeners, listener)
 	}
-	defer listener.Close()
 	server := newServer(handler, served.get)
 	server.RegisterOnShutdown(endStreams)
-	done := make(chan error, 1)
-	go func() { done <- server.Serve(tls.NewListener(listener, server.TLSConfig)) }()
+	done := make(chan error, len(listeners))
+	for _, listener := range listeners {
+		go func() { done <- server.Serve(tls.NewListener(listener, server.TLSConfig)) }()
+	}
 	select {
 	case err = <-done:
+		// One listener failed: the others stop with it, and systemd restarts the service.
+		_ = server.Close()
 	case <-ctx.Done():
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		err = server.Shutdown(shutdown)
@@ -155,8 +168,7 @@ func Serve(ctx context.Context, config Config) error {
 		if err != nil {
 			_ = server.Close()
 		}
-		serveErr := <-done
-		if err == nil {
+		if serveErr := <-done; err == nil {
 			err = serveErr
 		}
 	}
@@ -186,8 +198,13 @@ func newServer(handler http.Handler, getCertificate func(*tls.ClientHelloInfo) (
 }
 
 func validateConfig(config Config) (map[string]struct{}, map[string]struct{}, error) {
-	if err := explicitListenAddress(config.ListenAddress); err != nil {
-		return nil, nil, err
+	if len(config.ListenAddresses) == 0 {
+		return nil, nil, errors.New("listen requires an explicit IP address and port")
+	}
+	for _, address := range config.ListenAddresses {
+		if err := explicitListenAddress(address); err != nil {
+			return nil, nil, err
+		}
 	}
 	for _, value := range []struct {
 		name string

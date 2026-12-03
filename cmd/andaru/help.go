@@ -45,7 +45,8 @@ const engineUsage = `usage: andaru engine [--socket PATH] [--state-dir PATH]
 const engineHelp = `Run the Andaru engine: it owns the state directory and serves the root-only
 local API on a Unix socket. The web options also serve a dedicated socket to
 andaru-web: give --web-socket and at least one --web-origin, and --web-uid
-and --web-gid unless /etc/andaru/engine-web-peer holds them.
+and --web-gid unless /etc/andaru/engine-web-peer holds them; without it,
+they are the andaru-web account's.
 
 ` + engineUsage + `
 Options:

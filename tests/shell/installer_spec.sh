@@ -883,6 +883,24 @@ umount"
     End
   End
 
+  Describe 'the pool check'
+    Parameters
+      192.168.1.1/24 192.168.1.100 192.168.1.199 success
+      192.168.1.1/24 192.168.1.1 192.168.1.50 failure
+      192.168.1.1/24 192.168.1.200 192.168.1.100 failure
+      192.168.1.1/24 192.168.1.100 192.168.2.10 failure
+      10.0.0.1/16 10.0.5.1 10.0.5.9 success
+      192.168.1.1/32 192.168.1.2 192.168.1.3 failure
+      192.168.1.1/24 192.168.1.0 192.168.1.50 failure
+      192.168.1.1/24 192.168.1.100 192.168.1.255 failure
+      192.168.1.1/24 192.168.1.2 192.168.1.254 success
+    End
+    It "takes $2 to $3 in $1: $4"
+      When call pool_fits "$1" "$2" "$3"
+      The status should be "$4"
+    End
+  End
+
   Describe 'the summary'
     BeforeEach reset_answers
     It 'leaves no space for an absent address and names DNS in words'

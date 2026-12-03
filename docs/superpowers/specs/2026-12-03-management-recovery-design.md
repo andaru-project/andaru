@@ -51,18 +51,19 @@ or apply.
 
 ## The web listener
 
-`andaru-web` listens on one explicit address. While recovery is on, the loader writes `/run/andaru-web/recovery.env`,
-which `andaru-web.service` reads after `/etc/andaru/web.conf`, so its values win:
+`andaru-web` listens on the management segment's static addresses. While recovery is on, the loader writes
+`/run/andaru-web/recovery.env`, which `andaru-web.service` reads after the generation's `/run/andaru-web/web.conf`, so
+its listener and origin win (`ANDARU_WEB_LISTEN` is the engine's, for the recovery state):
 
 ```
 ANDARU_WEB_LISTEN=192.168.2.1:8443
-ANDARU_WEB_ORIGIN=https://192.168.2.1:8443
+ANDARU_WEB_ARGS=--listen 192.168.2.1:8443 --origin https://192.168.2.1:8443
 ```
 
 The address is the first static address (IPv4 first) of the first recovery segment that still has a card. A client
 on any other recovery segment reaches it through the box, since the filter matches the interface the packet arrives
 on. When recovery ends the file goes, and the loader restarts `andaru-web` if it runs. A recovery segment without a
-static address still gets SSH. Without `/etc/andaru/web.conf` the web service is not set up and only SSH answers.
+static address still gets SSH. Without `/run/andaru-web/web.conf` (a management segment with no static address) the web service is not set up and only SSH answers.
 Port 8443 on a recovery segment's static addresses is reserved for the web interface, as it is on the management
 segment's, so no add-on takes it. The management closure kept for a factory reset holds the management segment only,
 so it drops the recovery segments.

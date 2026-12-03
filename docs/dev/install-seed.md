@@ -2,13 +2,17 @@
 
 The ISO's installer asks for the first settings and writes them to the installed disk as a seed:
 `/var/andaru-install/install-seed.json`, mode 0600, in the root filesystem's `/var`. On the first Andaru boot,
-`andaru realize boot` moves it to `/var/lib/andaru/install-seed.json`; slice 3 applies it as the first configuration.
+`andaru realize boot` moves it to `/var/lib/andaru/install-seed.json`, and the engine applies it once as the first
+configuration ([first boot plan](../superpowers/plans/2026-12-03-first-boot-seed-and-web.md)): it renames the seed to
+`install-seed.applied.json` before it saves anything, and deletes that record when the apply is confirmed.
 No answer is written to `/boot` or passes through Ignition.
 
 The installer checks each answer on its own, as Andaru's validator (`internal/config/validate.go`) would, so a seed it
 writes does not fail on a value first boot would refuse. The checks that relate answers to each other, such as a DHCP
 pool inside the management subnet or a gateway inside the WAN subnet, are the reader's (slice 3), except the few below
-that decide what the installer's own menus offer. The reader also checks each
+that decide what the installer's own menus offer, and the DHCP pool, which the installer also checks (inside the
+subnet, in order, leaving out the management address and the subnet's network and broadcast addresses) so a typo
+is caught at install. The reader also checks each
 `addressing` object against Andaru's configuration schema and its validator. The fixtures in
 [`image/iso/testdata/`](../../image/iso/testdata/) are the installer's expected output, byte for byte, and
 `internal/config` tests their `addressing` objects against the schema and the validator's per-answer checks.

@@ -498,7 +498,10 @@ func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []st
 	if err := r.journal(ctx, from, to); err != nil {
 		return err
 	}
-	return r.addons(ctx, from, to)
+	if err := r.addons(ctx, from, to); err != nil {
+		return err
+	}
+	return r.web(ctx, from, to)
 }
 
 // dropStaleIPv6 removes the dynamic IPv6 addresses, and their prefix routes, left on a link whose new file takes none.

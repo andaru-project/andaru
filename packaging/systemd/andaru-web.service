@@ -3,17 +3,18 @@ Description=Andaru HTTPS administration service
 Requires=andaru-engine.service
 After=andaru-engine.service network-online.target
 Wants=network-online.target
-ConditionPathExists=/etc/andaru/web.conf
-ConditionPathExists=/etc/andaru/engine-web.conf
+# Andaru renders both from the management segment (realize places them); without them the unit does not run.
+ConditionPathExists=/run/andaru-web/web.conf
+ConditionPathExists=/run/andaru-web/engine-web.conf
 
 [Service]
 Type=exec
 User=andaru-web
 Group=andaru-web
-EnvironmentFile=/etc/andaru/web.conf
+EnvironmentFile=/run/andaru-web/web.conf
 # Written while the management path is lost: its listener and origin replace those of web.conf.
 EnvironmentFile=-/run/andaru-web/recovery.env
-ExecStart=/usr/bin/andaru-web --listen ${ANDARU_WEB_LISTEN} --tls-cert ${ANDARU_WEB_TLS_CERT} --tls-key ${ANDARU_WEB_TLS_KEY} --tls-cert-override /run/andaru-web/tls.crt --tls-key-override /run/andaru-web/tls.key --origin ${ANDARU_WEB_ORIGIN} --backend-socket /run/andaru-web/engine.sock --assets-dir /usr/share/andaru/web
+ExecStart=/usr/bin/andaru-web $ANDARU_WEB_ARGS --tls-cert ${ANDARU_WEB_TLS_CERT} --tls-key ${ANDARU_WEB_TLS_KEY} --tls-cert-override /run/andaru-web/tls.crt --tls-key-override /run/andaru-web/tls.key --backend-socket /run/andaru-web/engine.sock --assets-dir /usr/share/andaru/web
 ExecReload=/bin/kill -HUP $MAINPID
 UMask=0077
 Restart=on-failure

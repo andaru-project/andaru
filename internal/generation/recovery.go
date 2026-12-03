@@ -15,7 +15,7 @@ import (
 )
 
 // RecoveryEnv holds andaru-web's listener while every card of the management path is missing. andaru-web.service
-// reads it after /etc/andaru/web.conf, so its values win; the engine reads it for the recovery state.
+// reads it after the generation's web.conf, so its listener and origin win; the engine reads it for the recovery state.
 const RecoveryEnv = "/run/andaru-web/recovery.env"
 
 const (
@@ -79,7 +79,7 @@ func recoveryFill(script []byte) (fill, env []byte) {
 	env = []byte(recoveryHeader)
 	if listen != "" {
 		hostPort := net.JoinHostPort(listen, webPort)
-		env = append(env, "ANDARU_WEB_LISTEN="+hostPort+"\nANDARU_WEB_ORIGIN=https://"+hostPort+"\n"...)
+		env = append(env, "ANDARU_WEB_LISTEN="+hostPort+"\nANDARU_WEB_ARGS=--listen "+hostPort+" --origin https://"+hostPort+"\n"...)
 	}
 	return fill, env
 }
