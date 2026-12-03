@@ -3551,6 +3551,7 @@
   "management.sources.verify.title": "Verify SSH access before applying",
   "management.summary.anySource": "Any address on the management segment",
   "management.summary.certificate": "HTTPS certificate:",
+  "management.summary.fingerprint": "Served certificate's SHA-256 fingerprint:",
   "management.summary.manageAliases": "Manage aliases",
   "management.summary.manageCertificates": "Manage certificates",
   "management.summary.segment": "Segment:",

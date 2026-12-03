@@ -42,14 +42,16 @@ func TestSystemStatus(t *testing.T) {
 	writeUnder(t, root, "/sys/class/dmi/id/sys_vendor", "QEMU\n")
 	writeUnder(t, root, "/sys/class/dmi/id/product_serial", "SER-1\n")
 	writeUnder(t, root, "/sys/devices/system/cpu/vulnerabilities/tsa", "Vulnerable\n")
+	writeUnder(t, root, "/etc/andaru/web.conf", "ANDARU_WEB_TLS_CERT=/etc/andaru/tls/web.crt\n")
+	writeUnder(t, root, "/etc/andaru/tls/web.crt", "-----BEGIN CERTIFICATE-----\nYWJj\n-----END CERTIFICATE-----\n")
 	rec = get(http.MethodGet)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 	validResponse(t, "SystemResponse", rec.Body.Bytes())
 	// The reading itself is the host package's to test; here, that it arrives beside the version.
-	var body struct{ Version, Hostname string }
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Version != buildVersion || body.Hostname != "edge" {
+	var body struct{ Version, Hostname, WebCertificateSHA256 string }
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Version != buildVersion || body.Hostname != "edge" || !strings.HasPrefix(body.WebCertificateSHA256, "BA:78:16:BF") {
 		t.Fatalf("%v %s", err, rec.Body)
 	}
 

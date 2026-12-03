@@ -79,14 +79,18 @@ func TestWebSetupBootstrapEndToEnd(t *testing.T) {
 		t.Fatalf("non-root GET /api/v1/setup/code: got %d, want 403", rec.Code)
 	}
 
-	// Root local socket returns setupRequired=true and the active setup code.
+	// Root local socket returns setupRequired=true, the active setup code and the web certificate's fingerprint.
+	systemRoot = t.TempDir()
+	t.Cleanup(func() { systemRoot = "" })
+	writeUnder(t, systemRoot, "/etc/andaru/web.conf", "ANDARU_WEB_TLS_CERT=/etc/andaru/tls/web.crt\n")
+	writeUnder(t, systemRoot, "/etc/andaru/tls/web.crt", "-----BEGIN CERTIFICATE-----\nYWJj\n-----END CERTIFICATE-----\n")
 	rec = httptest.NewRecorder()
 	rootAPI.ServeHTTP(rec, rootRequest(http.MethodGet, "/api/v1/setup/code"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("root GET /api/v1/setup/code: %d %s", rec.Code, rec.Body.String())
 	}
 	var codeReply setupCodeResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &codeReply); err != nil || !codeReply.SetupRequired || codeReply.SetupCode == "" {
+	if err := json.Unmarshal(rec.Body.Bytes(), &codeReply); err != nil || !codeReply.SetupRequired || codeReply.SetupCode == "" || !strings.HasPrefix(codeReply.WebCertificateSHA256, "BA:78:16:BF") {
 		t.Fatalf("unexpected setup code reply: %+v (%v)", codeReply, err)
 	}
 
