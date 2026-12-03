@@ -5,88 +5,119 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// kernelTable fakes nft's listing of table inet andaru, as nft 1.1.3 prints it, with each rule's counter; a nil map is
-// no table.
-type kernelTable struct{ rules map[string]RuleCount }
+// kernelTable fakes nft's terse listing of table inet andaru, as nft 1.1.3 prints it, with each rule's counter, and
+// the commands that replace and delete it. A handle of 0 is no table.
+type kernelTable struct {
+	handle, next int
+	rules        map[string]RuleCount
+}
+
+// load replaces the table, as nft -f does: a new handle, and counters from zero.
+func (k *kernelTable) load(rules map[string]RuleCount) {
+	k.next++
+	k.handle, k.rules = k.next, rules
+}
 
 func (k *kernelTable) run(_ context.Context, name string, args ...string) ([]byte, error) {
-	if name != "/usr/sbin/nft" || strings.Join(args, " ") != "-j list table inet andaru" {
-		return nil, fmt.Errorf("unexpected %s %v", name, args)
+	switch command := strings.Join(args, " "); {
+	case name != "/usr/sbin/nft":
+	case command == "-t -j list table inet andaru":
+		if k.handle == 0 {
+			return nil, errors.New("Error: No such file or directory")
+		}
+		var items []string
+		for id, n := range k.rules {
+			// Two lines of the same rule.
+			items = append(items, fmt.Sprintf(`{"rule":{"family":"inet","table":"andaru","chain":"forward","handle":2,"comment":%q,"expr":[{"match":{"op":"==","left":{"meta":{"key":"iif"}},"right":"lo"}},{"counter":{"packets":%d,"bytes":%d}},{"log":{"prefix":"andaru"}},{"accept":null}]}}`, id, n.Packets-1, n.Bytes-10),
+				fmt.Sprintf(`{"rule":{"family":"inet","table":"andaru","chain":"forward","handle":3,"comment":%q,"expr":[{"counter":{"packets":1,"bytes":10}},{"accept":null}]}}`, id))
+		}
+		// A rule of Andaru's own without a counter.
+		items = append(items, `{"rule":{"family":"inet","table":"andaru","chain":"postrouting","handle":4,"comment":"reflection","expr":[{"masquerade":null}]}}`)
+		return []byte(fmt.Sprintf(`{"nftables":[{"metainfo":{"version":"1.1.3"}},{"table":{"family":"inet","name":"andaru","handle":%d}},%s]}`, k.handle, strings.Join(items, ","))), nil
+	case strings.HasPrefix(command, "-f "):
+		k.load(nil) // deny-all: no rule of the user's
+		return nil, nil
+	case command == "delete table inet andaru":
+		k.handle, k.rules = 0, nil
+		return nil, nil
 	}
-	if k.rules == nil {
-		return nil, errors.New("Error: No such file or directory")
-	}
-	var items []string
-	for id, n := range k.rules {
-		// Two lines of the same rule, and a rule of Andaru's own without a counter.
-		items = append(items, fmt.Sprintf(`{"rule":{"family":"inet","table":"andaru","chain":"forward","handle":2,"comment":%q,"expr":[{"match":{"op":"==","left":{"meta":{"key":"iif"}},"right":"lo"}},{"counter":{"packets":%d,"bytes":%d}},{"log":{"prefix":"andaru"}},{"accept":null}]}}`, id, n.Packets-1, n.Bytes-10),
-			fmt.Sprintf(`{"rule":{"family":"inet","table":"andaru","chain":"forward","handle":3,"comment":%q,"expr":[{"counter":{"packets":1,"bytes":10}},{"accept":null}]}}`, id))
-	}
-	items = append(items, `{"rule":{"family":"inet","table":"andaru","chain":"postrouting","handle":4,"comment":"reflection","expr":[{"masquerade":null}]}}`)
-	return []byte(`{"nftables":[{"metainfo":{"version":"1.1.3"}},{"table":{"family":"inet","name":"andaru","handle":1,"comment":"sha256:x"}},` + strings.Join(items, ",") + `]}`), nil
+	return nil, fmt.Errorf("unexpected %s %v", name, args)
 }
 
 func TestRuleCountersSurviveReplacementsAndReboots(t *testing.T) {
 	ctx := context.Background()
-	state := t.TempDir()
-	if err := os.MkdirAll(Dir(state), 0o700); err != nil {
-		t.Fatal(err)
+	root, state := t.TempDir(), t.TempDir()
+	for _, dir := range []string{Dir(state), filepath.Join(root, "run"), filepath.Join(root, filepath.Dir(bootID))} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
-	k := &kernelTable{rules: map[string]RuleCount{"rul_a": {10, 500}}}
-	r := Realizer{StateDir: state, Run: k.run}
-	want := func(step string, id string, n RuleCount) {
+	boot := func(id string) {
+		if err := os.WriteFile(filepath.Join(root, bootID), []byte(id+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	boot("boot-1")
+	k := &kernelTable{}
+	k.load(map[string]RuleCount{"rul_a": {10, 500}})
+	r := Realizer{StateDir: state, Root: root, Run: k.run}
+	want := func(step, id string, n RuleCount) {
 		t.Helper()
-		got, err := ReadRuleCounters(ctx, state, k.run)
+		got, err := ReadRuleCounters(ctx, root, state, k.run)
 		if err != nil || got[id] != n {
 			t.Fatalf("%s: %s = %+v, %v; want %+v", step, id, got[id], err, n)
 		}
 	}
 	want("before any fold", "rul_a", RuleCount{10, 500})
 
-	// A replacement starts the kernel's counters at zero.
-	if err := r.keepCounters(ctx, func() error { k.rules = map[string]RuleCount{"rul_a": {1, 10}, "rul_b": {2, 20}}; return nil }); err != nil {
+	// Deny-all replaces the table: what it counted is kept.
+	if err := r.DenyAll(ctx); err != nil {
 		t.Fatal(err)
 	}
+	want("behind deny-all", "rul_a", RuleCount{10, 500})
+	r.keepCounters(ctx)
+	k.load(map[string]RuleCount{"rul_a": {1, 10}, "rul_b": {2, 20}})
 	want("after a replacement", "rul_a", RuleCount{11, 510})
 	want("after a replacement", "rul_b", RuleCount{2, 20})
 
-	// A save, twice, as a stop and a start of its unit would, counts nothing twice.
+	// Saves, from the timer and at shutdown, count nothing twice; the table counts on between them.
 	for range 2 {
 		if err := r.SaveCounters(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
-	want("after saves", "rul_a", RuleCount{11, 510})
-
-	// A failed replacement leaves the table, and its counters, as they were.
-	if err := r.keepCounters(ctx, func() error { return errors.New("nft refused") }); err == nil {
-		t.Fatal("a failed replacement succeeded")
-	}
 	k.rules["rul_a"] = RuleCount{5, 50}
-	want("after a failed replacement", "rul_a", RuleCount{15, 550})
+	want("after saves", "rul_a", RuleCount{15, 550})
 	if err := r.SaveCounters(ctx); err != nil {
 		t.Fatal(err)
 	}
 
-	// A reboot clears the kernel; boot loads the filter again.
-	k.rules = nil
+	// A reboot clears the kernel, which may give the next table the handle of the one folded last: it counts from
+	// zero, even past what the last fold read.
+	boot("boot-2")
+	k.handle, k.next, k.rules = 0, 1, nil
 	want("after a reboot", "rul_a", RuleCount{15, 550})
-	if err := r.keepCounters(ctx, func() error { k.rules = map[string]RuleCount{"rul_a": {1, 10}}; return nil }); err != nil {
-		t.Fatal(err)
-	}
-	want("after the boot's load", "rul_a", RuleCount{16, 560})
+	k.load(map[string]RuleCount{"rul_a": {20, 600}})
+	want("after the boot's load", "rul_a", RuleCount{35, 1150})
 	want("after the boot's load", "rul_b", RuleCount{2, 20})
+
+	// Deleting the table keeps what it counted.
+	if err := r.deleteTable(ctx); err != nil || k.handle != 0 {
+		t.Fatalf("deleteTable = %v, table %d", err, k.handle)
+	}
+	want("without a table", "rul_a", RuleCount{35, 1150})
 }
 
 func TestKeepCountersNeverStopsTheFilter(t *testing.T) {
 	state := t.TempDir() // no generations directory: the file cannot be written
 	r := Realizer{StateDir: state, Run: func(context.Context, string, ...string) ([]byte, error) { return nil, errors.New("nft broke") }}
-	replaced := false
-	if err := r.keepCounters(context.Background(), func() error { replaced = true; return nil }); err != nil || !replaced {
-		t.Fatalf("keepCounters = %v, replaced %v", err, replaced)
+	r.keepCounters(context.Background())
+	if err := r.SaveCounters(context.Background()); err == nil {
+		t.Fatal("a save without its directory succeeded")
 	}
 }

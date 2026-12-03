@@ -500,3 +500,21 @@ func TestFilterLoadFillsAliases(t *testing.T) {
 		t.Fatalf("filled %q: %v", b.net.script, err)
 	}
 }
+
+func TestLoadFilterFoldsTheCountersBeforeItReplacesTheTable(t *testing.T) {
+	b := newBench(t)
+	var commands []string
+	b.net.onRun = func(command string) { commands = append(commands, command) }
+	path, comment, ok, err := b.r.filter(b.read(b.gen(filtered(one, "aa"))))
+	if err != nil || !ok {
+		t.Fatalf("filter: ok=%v err=%v", ok, err)
+	}
+	if err := b.r.loadFilter(t.Context(), path, comment); err != nil {
+		t.Fatal(err)
+	}
+	fold := slices.Index(commands, "nft -t -j list table inet andaru")
+	load := slices.IndexFunc(commands, func(c string) bool { return strings.HasPrefix(c, "nft -f ") })
+	if fold < 0 || load < fold {
+		t.Fatalf("counters read at %d, table loaded at %d: %q", fold, load, commands)
+	}
+}

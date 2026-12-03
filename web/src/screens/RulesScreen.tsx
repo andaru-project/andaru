@@ -148,11 +148,12 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
   // landed between them they are read again, twice at most, so a rule seldom names an alias the page has not got.
   const resource = useResource(useCallback(async () => {
     for (let tries = 0; ; tries++) {
-      // Counters that cannot be read leave their column out; the rules still show.
-      const [list, snapshot, counters] = await Promise.all([api.rules(), api.config(), api.ruleCounters().then(({ rules }) => rules, () => undefined)]);
-      if (list.savedVersion === snapshot.savedVersion || tries === 2) return { list, snapshot, counters };
+      const [list, snapshot] = await Promise.all([api.rules(), api.config()]);
+      if (list.savedVersion === snapshot.savedVersion || tries === 2) return { list, snapshot };
     }
   }, [api]), onSessionLost);
+  // Read on their own, so the rules never wait for them; counters that cannot be read leave their column out.
+  const counters = useResource(useCallback(async () => (await api.ruleCounters()).rules, [api]), onSessionLost).data;
   const [filter, setFilter] = useState('');
   const [unlocked, setUnlocked] = useState(false);
   const [editing, setEditing] = useState<SavedObject<Rule> | 'new'>();
@@ -196,7 +197,7 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
       </Group>
       {error && <Alert color="red" role="alert" title={t('rules.notChanged')} withCloseButton onClose={() => setError('')}>{error}</Alert>}
       <Loaded resource={resource} what={t('rules.what')}>
-        {({ list, snapshot, counters }) => {
+        {({ list, snapshot }) => {
           const known = names(snapshot);
           // While a move is being saved the list shows it at once; a rule saved meanwhile comes after.
           const saved = list.items.map((item) => item.value.id);

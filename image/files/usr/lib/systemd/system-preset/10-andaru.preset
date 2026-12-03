@@ -6,7 +6,8 @@ enable andaru-outbound.service
 enable andaru-network-boot.service
 enable andaru-factory-reset.service
 enable andaru-install-cleanup.service
-enable andaru-rule-counters.service
+enable andaru-rule-counters-shutdown.service
+enable andaru-rule-counters.timer
 enable andaru-leases.path
 enable andaru-prefixes.path
 enable andaru-prefixes.timer

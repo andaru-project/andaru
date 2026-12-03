@@ -69,13 +69,12 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 	}
 	// The sets of aliases fed from a URL or from host names are filled in the same transaction, never empty between.
 	renamed = append(renamed, aliasFill(r.StateDir, renamed)...)
-	err = r.keepCounters(ctx, func() error {
-		if bytes.Equal(renamed, data) {
-			_, err := r.Run(ctx, "/usr/sbin/nft", "-f", path)
-			return err
-		}
-		return r.loadScript(ctx, renamed)
-	})
+	r.keepCounters(ctx)
+	if bytes.Equal(renamed, data) {
+		_, err = r.Run(ctx, "/usr/sbin/nft", "-f", path)
+	} else {
+		err = r.loadScript(ctx, renamed)
+	}
 	if err != nil {
 		return fmt.Errorf("load the packet filter: %w", err)
 	}
@@ -188,10 +187,9 @@ func (r Realizer) deleteTable(ctx context.Context) error {
 			return err
 		}
 	}
-	return r.keepCounters(ctx, func() error {
-		_, err := r.Run(ctx, "/usr/sbin/nft", "delete", "table", "inet", "andaru")
-		return err
-	})
+	r.keepCounters(ctx)
+	_, err := r.Run(ctx, "/usr/sbin/nft", "delete", "table", "inet", "andaru")
+	return err
 }
 
 // toward moves the host to target's files, tightening first and loosening last: a target with a filter

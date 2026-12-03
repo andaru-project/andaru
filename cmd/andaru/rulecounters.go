@@ -27,6 +27,6 @@ func ruleCountersVerb(ctx context.Context, stateDir, outPath string, stderr io.W
 // writeRuleCounters replaces outPath, a rule-counters-*.json file directly inside stateDir, with each rule's totals.
 func writeRuleCounters(ctx context.Context, stateDir, outPath string, run func(context.Context, string, ...string) ([]byte, error)) error {
 	return writeStatusFile(stateDir, outPath, ruleCountersFilename, func() (any, error) {
-		return generation.ReadRuleCounters(ctx, stateDir, run)
+		return generation.ReadRuleCounters(ctx, "/", stateDir, run)
 	})
 }
