@@ -45,7 +45,7 @@ label=$("$engine" image inspect --format '{{index .Config.Labels "org.opencontai
 "$engine" run --rm -e VERSION="$version" "$image" sh -eu -c '
 fail() { echo "image-smoke: $*" >&2; exit 1; }
 grep -aqF "$VERSION" /usr/bin/andaru || fail "andaru was not built as $VERSION"
-for p in systemd-networkd kea kea-hooks unbound ppp openvpn qemu-guest-agent iputils traceroute; do
+for p in systemd-networkd kea kea-hooks unbound ppp openvpn qemu-guest-agent iputils traceroute git-core openssh-clients; do
 	rpm -q --quiet "$p" || fail "$p is not installed"
 done
 grep -q "^u andaru-diag " /usr/lib/sysusers.d/andaru.conf || fail "andaru-diag, the user diagnostics run as, is not declared"
