@@ -336,43 +336,6 @@ func TestLogCap(t *testing.T) {
 	}
 }
 
-// ForgetClients deletes the consumers of the clients it is told to, and their events go at the next prune.
-func TestForgetClients(t *testing.T) {
-	h := newHarness(t, Options{})
-	for _, user := range []string{"addon.gone", "addon.kept"} {
-		if err := h.bus.Declare(user, "c", "config/#"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	h.publish("config/head", "1", true)
-	if err := h.bus.ForgetClients(func(user, _ string) bool { return user != "addon.gone" }); err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	r, err := h.bus.db.Query(`SELECT name FROM consumers ORDER BY name`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for r.Next() {
-		var n string
-		_ = r.Scan(&n)
-		names = append(names, n)
-	}
-	r.Close()
-	if !slices.Equal(names, []string{"client/addon.kept/c"}) {
-		t.Fatalf("consumers %v", names)
-	}
-	if err := h.bus.ForgetClients(func(string, string) bool { return false }); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.bus.prune(); err != nil {
-		t.Fatal(err)
-	}
-	if n := rows(t, h, "events"); n != 0 {
-		t.Fatalf("%d events kept for forgotten consumers", n)
-	}
-}
-
 func (h *harness) eventually(done func() bool) {
 	h.t.Helper()
 	for start := time.Now(); !done(); time.Sleep(10 * time.Millisecond) {

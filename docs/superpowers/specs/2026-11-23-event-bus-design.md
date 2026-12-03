@@ -47,10 +47,11 @@ The payload is JSON of at most 512 KiB, and the bus refuses anything else; a top
 
 ## The bus
 
-The engine opens the bus before it serves its API, and closes it after. The bus is one SQLite file, `bus.db` in the state directory, with three tables:
+The engine opens the bus before it serves its API, and closes it after. The bus is one SQLite file, `bus.db` in the state directory, with four tables:
 
 - **`events`:** the log of durable events, numbered in order (`seq`).
-- **`consumers`:** each durable consumer, with its filter, its cursor (the last event it is done with) and whether a gap is pending.
+- **`consumers`:** each durable consumer and each add-on's queue, with its filter (a queue has none), its cursor (the last event it is done with) and whether a gap is pending.
+- **`listens`:** the topics each queue listens to, with the last event before it began (`since`) and, once it stopped, the last event it still takes (`until`).
 - **`meta`:** how far the cap removed events, and until when a replaced store gives returning consumers a gap.
 
 A consumer can be read in two ways:
@@ -65,7 +66,13 @@ A new consumer starts at the end of the log, since it reads the state it follows
 
 A **subscription** is live and not stored. It gets every event on its filter from the moment it is made, durable or not, and nothing it missed.
 
-**Retention.** The log keeps an event until every consumer is done with it, however long that takes: a consumer that stops or fails before its handler returns, or before it acks, has the event again when it comes back. A consumer is never removed for being away; an add-on's consumers go when the add-on is disabled or removed, and one on a filter its grants no longer cover, since it can never attach again; that waits for the generation's confirmation, since a rollback brings the add-on back, and holds for an add-on that went while the engine was down. A token rotation keeps them. The log's size is capped instead (`MaxLog`, 64 MiB of payload by default): a publish that takes it past the cap has the oldest events dropped, down to three quarters of the cap, with a warning, and a consumer that had not read them is told of the gap. Long before that, a consumer with an event on its filter that has waited over an hour is raised as an engine notification, and logged: an add-on enabled but not running, or a service that keeps failing, for that long is broken. The notification clears once it catches up.
+An add-on has neither: it has one **queue**, if its manifest declares topics to subscribe to.
+
+- **The engine owns it.** The engine creates it while the add-on is enabled, before the add-on may connect, and deletes it when the add-on is disabled or removed: once the generation that does so is confirmed, since a rollback brings the add-on back, and also for an add-on that went while the engine was down. Then it also stops the queue listening to a topic no longer granted. The add-on never creates or deletes a queue, and can neither subscribe nor consume.
+- **The add-on listens.** Over its connection it listens to a topic it was granted, or unlistens. Its queue is read from its hello on, by one connection at a time, as a consumer is.
+- **What the queue holds.** An event whose topic it listened to as the event was published. A durable one waits in the log until the add-on acks it, across reconnections. One that is not durable is held in memory while the add-on is connected, and dropped while it is not, or when 256 already wait. Both come in the order they were published: one that is not durable follows the durable events published before it, and needs no ack.
+
+**Retention.** The log keeps an event until every consumer is done with it, however long that takes: a consumer that stops or fails before its handler returns, or before it acks, has the event again when it comes back. A consumer is never removed for being away; an add-on's queue goes when the add-on is disabled or removed, as above. The log's size is capped instead (`MaxLog`, 64 MiB of payload by default): a publish that takes it past the cap has the oldest events dropped, down to three quarters of the cap, with a warning, and a consumer that had not read them is told of the gap. Long before that, a consumer with an event on its filter that has waited over an hour is raised as an engine notification, and logged: an add-on enabled but not running, or a service that keeps failing, for that long is broken. The notification clears once it catches up.
 
 **Gaps.** A consumer is told with a gap, before anything else, when events it should have had are gone. It then reads on from the oldest event kept. A gap arises in three ways:
 
@@ -98,7 +105,7 @@ A write to a client has ten seconds. A client 256 frames behind is disconnected,
 
 - **`bus.sock`, for Andaru's root processes.** It sits beside the engine's API socket: root-owned, mode 0600, in the engine's runtime directory. Only root reaches it, so a client there is trusted with the grants of the user name it gives. `andaru realize` publishes on it.
 - **`/run/andaru-services/bus.sock`, for Andaru's unprivileged services** (#173). tmpfiles.d creates the directory, root-owned and mode 0710 with the group `andaru-services`; the engine binds the socket there, mode 0660 in that group, as it does the web socket. A client is known by its peer user ID (`SO_PEERCRED`): its hello must give the user name that user ID has, whatever token it sends, or it is refused. Only Andaru's service users are named there, each a static sysusers.d user (the engine reads `/etc/passwd`); any other account is refused, so a root-only name such as `realize` cannot be claimed. Grants stay per user name; the first is `andaru-outbound`'s, which may subscribe to `delivery/#` and publish on `notification/delivery`. The engine unit needs the group to start; run outside it without the group, the engine serves root alone and says so.
-- **For add-ons.** They will need a socket of their own, where a client authenticates. It comes with the add-on model.
+- **For add-ons,** `/run/andaru-addons/bus-socket/bus.sock`: a client authenticates with the token the engine gives its add-on, and reads its queue (see the [add-ons design](2026-11-27-addons-design.md)).
 
 ### The web UI
 

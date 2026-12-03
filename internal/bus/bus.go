@@ -71,6 +71,7 @@ type Message struct {
 	Topic   string
 	Payload json.RawMessage
 	Gap     bool
+	after   int64 // for an event that is not durable, the last durable event published before it
 }
 
 // MaxPayload and MaxTopic, in bytes, bound an event, so that every frame that carries one fits a line of the protocol: frames
@@ -99,6 +100,7 @@ type Bus struct {
 	mu        sync.Mutex
 	subs      map[int]*subscriber
 	nextSub   int
+	lastSeq   int64 // the last durable event published, under mu: what a later event that is not durable follows
 	attached  map[string]*attachment // durable consumers being read, by name
 	owners    atomic.Int64           // numbers attachments, from the time the bus opened so as not to repeat after a restart
 	gaps      atomic.Int64           // numbers gap frames from 1: a token any JSON client holds exactly
@@ -157,6 +159,10 @@ func Open(o Options) (*Bus, error) {
 			return nil, fmt.Errorf("%w: %w", ErrStore, err)
 		}
 	}
+	if b.lastSeq, err = lastSeq(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("%w: %w", ErrStore, err)
+	}
 	// A store that opened is kept: a prune that fails now is tried again within the hour.
 	if err = b.prune(); err != nil {
 		b.log.Error("bus prune failed", "error", err)
@@ -195,6 +201,8 @@ func openStore(path string) (*sql.DB, error) {
 		CREATE TABLE IF NOT EXISTS consumers (
 			name TEXT PRIMARY KEY, filter TEXT NOT NULL, cursor INTEGER NOT NULL, gap INTEGER NOT NULL DEFAULT 0,
 			owner INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+		CREATE TABLE IF NOT EXISTS listens (
+			queue TEXT NOT NULL, filter TEXT NOT NULL, since INTEGER NOT NULL, until INTEGER NOT NULL DEFAULT -1);
 		CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL) WITHOUT ROWID`); err != nil {
 		db.Close()
 		return nil, err
@@ -273,6 +281,8 @@ func (b *Bus) Publish(topic string, payload []byte, durable bool) error {
 		}
 	}
 	b.mu.Lock()
+	b.lastSeq = max(b.lastSeq, m.Seq)
+	m.after = b.lastSeq
 	targets := make([]*subscriber, 0, len(b.subs))
 	for _, s := range b.subs {
 		if slices.ContainsFunc(s.filters, func(f string) bool { return Match(f, topic) }) {

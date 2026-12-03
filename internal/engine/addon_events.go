@@ -42,7 +42,7 @@ func (s *addonBusSync) syncEventsLocked(ctx context.Context, target *int) error 
 			return err
 		}
 		if slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { return strings.HasPrefix(f.Path, addonscript.BundleDir) }) {
-			grants, _, err := s.desiredGrants(ctx, dir, target)
+			grants, _, _, err := s.desiredGrants(ctx, dir, target)
 			if err != nil {
 				return err
 			}

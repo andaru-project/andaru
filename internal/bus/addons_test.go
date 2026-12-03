@@ -94,20 +94,26 @@ func TestTokenListenerIsolationAndAuth(t *testing.T) {
 	defer rc.Close()
 
 	// Valid add-on connects on add-on socket, receives granted events, and gets error frames on denied topics without disconnect.
+	if err := b.EnsureQueue("addon.sample"); err != nil {
+		t.Fatal(err)
+	}
 	ac, err := Dial(ctx(t), addonSock, "addon.sample", "tok-secret-1")
 	if err != nil {
 		t.Fatalf("addon dial: %v", err)
 	}
 	defer ac.Close()
 
-	if err := ac.Subscribe(ctx(t), "certificate/renewed"); err != nil {
-		t.Fatalf("subscribe granted topic: %v", err)
+	if err := ac.Listen(ctx(t), "certificate/renewed"); err != nil {
+		t.Fatalf("listen to granted topic: %v", err)
+	}
+	if err := ac.Subscribe(ctx(t), "certificate/renewed"); err == nil {
+		t.Fatal("an add-on subscribed")
 	}
 
 	// Denied subscribe and publish return RefusedError and keep the connection alive.
 	var refused *RefusedError
-	if err := ac.Subscribe(ctx(t), "config/#"); !errors.As(err, &refused) {
-		t.Fatalf("denied subscribe err = %v, want RefusedError", err)
+	if err := ac.Listen(ctx(t), "config/#"); !errors.As(err, &refused) {
+		t.Fatalf("denied listen err = %v, want RefusedError", err)
 	}
 	if err := ac.Publish(ctx(t), "notification/engine", []byte(`{}`), true); !errors.As(err, &refused) {
 		t.Fatalf("denied publish err = %v, want RefusedError", err)
@@ -132,12 +138,15 @@ func TestSetClientAndRemoveClientDisconnectLiveConnections(t *testing.T) {
 	if err := b.SetClient("addon.sample", "tok-1", Grants{Subscribe: []string{"certificate/renewed"}}); err != nil {
 		t.Fatal(err)
 	}
+	if err := b.EnsureQueue("addon.sample"); err != nil {
+		t.Fatal(err)
+	}
 	ac, err := Dial(ctx(t), addonSock, "addon.sample", "tok-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer ac.Close()
-	if err := ac.Subscribe(ctx(t), "certificate/renewed"); err != nil {
+	if err := ac.Listen(ctx(t), "certificate/renewed"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -165,8 +174,8 @@ func TestSetClientAndRemoveClientDisconnectLiveConnections(t *testing.T) {
 	}
 	defer ac2.Close()
 	var refused *RefusedError
-	if err := ac2.Subscribe(ctx(t), "certificate/renewed"); !errors.As(err, &refused) {
-		t.Fatalf("revoked grant subscribe err = %v, want RefusedError", err)
+	if err := ac2.Listen(ctx(t), "certificate/renewed"); !errors.As(err, &refused) {
+		t.Fatalf("revoked grant listen err = %v, want RefusedError", err)
 	}
 	if err := ac2.Publish(ctx(t), "notification/addon.sample", []byte(`{}`), false); err != nil {
 		t.Fatalf("new grant publish: %v", err)

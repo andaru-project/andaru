@@ -265,14 +265,12 @@ func (n *notices) applies(want map[string]notify.Raise) ([]string, error) {
 	return ended, nil
 }
 
-// busNotice is the notification of the durable consumer name, behind on its events: one for each add-on, which names
-// it and links to it, never by a consumer name it chose, and one for Andaru's own services, which the log names.
+// busNotice is the notification of the durable consumer name, behind on its events: one for each add-on's queue,
+// which names the add-on and links to it, and one for Andaru's own services, which the log names.
 func busNotice(name string) notify.Raise {
 	r := notify.Raise{Key: "bus/services", Severity: notify.Warning, Subject: msg.New(noticeBusServiceBehind),
 		Detail: msg.New(noticeBusBehindDetail), Requires: string(authz.ConfigurationRead)}
-	client, _ := strings.CutPrefix(name, "client/")
-	user, _, _ := strings.Cut(client, "/")
-	if slug, ok := strings.CutPrefix(user, "addon."); ok {
+	if slug, ok := strings.CutPrefix(name, "queue/addon."); ok {
 		r.Key, r.Link = "bus/addon/"+slug, "/system/addons/"+slug
 		r.Subject = notify.Clip(msg.New(noticeBusBehindSubject).With(map[string]any{"addon": slug}))
 	}

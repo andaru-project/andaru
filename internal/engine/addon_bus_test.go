@@ -229,7 +229,7 @@ func TestAddonBusSyncLifecycleAndRevocation(t *testing.T) {
 		t.Fatalf("publish granted notification/addon.sample: %v", err)
 	}
 	var refused *bus.RefusedError
-	if err := c1.Subscribe(ctx, "certificate/renewed"); !errors.As(err, &refused) {
+	if err := c1.Listen(ctx, "certificate/renewed"); !errors.As(err, &refused) {
 		t.Fatalf("denied certificate/renewed err = %v, want RefusedError", err)
 	}
 
@@ -238,36 +238,14 @@ func TestAddonBusSyncLifecycleAndRevocation(t *testing.T) {
 		t.Fatalf("duplicate sync ran: retry=%v calls=%d", retry, realizeCalls)
 	}
 
-	// The add-on's durable consumer, one on a filter it is never granted, and another client's.
-	for _, user := range []string{"addon.sample", "outbound"} {
-		if err := events.Declare(user, "c", "certificate/renewed"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := events.Declare("addon.sample", "old", "notification/#"); err != nil {
+	// The add-on's queue, which the sync created as its manifest declares a topic to subscribe to, and another
+	// client's durable consumer.
+	if err := events.Declare("outbound", "c", "certificate/renewed"); err != nil {
 		t.Fatal(err)
 	}
-	consumers := func() []string {
-		t.Helper()
-		db, err := sql.Open("sqlite3", filepath.Join(stateDir, "bus.db"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer db.Close()
-		rows, err := db.Query(`SELECT name FROM consumers ORDER BY name`)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer rows.Close()
-		var names []string
-		for rows.Next() {
-			var n string
-			if err := rows.Scan(&n); err != nil {
-				t.Fatal(err)
-			}
-			names = append(names, n)
-		}
-		return names
+	consumers := func() []string { t.Helper(); return busConsumers(t, stateDir) }
+	if got := consumers(); !slices.Equal(got, []string{"client/outbound/c", "queue/addon.sample"}) {
+		t.Fatalf("after gen 1, consumers %v", got)
 	}
 
 	// 3. Generation 2 changes grants, but realize fails transiently: old client MUST ALREADY be disconnected!
@@ -307,13 +285,13 @@ func TestAddonBusSyncLifecycleAndRevocation(t *testing.T) {
 		t.Fatalf("dial gen 2: %v", err)
 	}
 	defer c2.Close()
-	if err := c2.Subscribe(ctx, "certificate/renewed"); err != nil {
-		t.Fatalf("subscribe newly granted certificate/renewed: %v", err)
+	if err := c2.Listen(ctx, "certificate/renewed"); err != nil {
+		t.Fatalf("listen to newly granted certificate/renewed: %v", err)
 	}
 	if err := c2.Publish(ctx, "notification/addon.sample", []byte(`{}`), false); !errors.As(err, &refused) {
 		t.Fatalf("revoked notification/addon.sample err = %v, want RefusedError", err)
 	}
-	if got := consumers(); !slices.Equal(got, []string{"client/addon.sample/c", "client/outbound/c"}) {
+	if got := consumers(); !slices.Equal(got, []string{"client/outbound/c", "queue/addon.sample"}) {
 		t.Fatalf("after a token rotation and a change of grants, consumers %v", got)
 	}
 
@@ -330,7 +308,7 @@ func TestAddonBusSyncLifecycleAndRevocation(t *testing.T) {
 	if retry := syncer.sync(context.Background()); retry {
 		t.Fatal("sync gen 3 failed")
 	}
-	if got := consumers(); !slices.Equal(got, []string{"client/addon.sample/c", "client/outbound/c"}) {
+	if got := consumers(); !slices.Equal(got, []string{"client/outbound/c", "queue/addon.sample"}) {
 		t.Fatalf("while generation 3 awaits confirmation, consumers %v", got)
 	}
 	// Nor while another generation is the confirmed one, as when boot fell back from it.
@@ -344,7 +322,7 @@ func TestAddonBusSyncLifecycleAndRevocation(t *testing.T) {
 	if retry := syncer.sync(context.Background()); retry {
 		t.Fatal("sync gen 3 failed")
 	}
-	if got := consumers(); !slices.Equal(got, []string{"client/addon.sample/c", "client/outbound/c"}) {
+	if got := consumers(); !slices.Equal(got, []string{"client/outbound/c", "queue/addon.sample"}) {
 		t.Fatalf("while generation 2 is the confirmed one, consumers %v", got)
 	}
 
@@ -373,7 +351,7 @@ func TestAddonBusSyncLifecycleAndRevocation(t *testing.T) {
 		t.Fatalf("after the add-on was disabled, consumers %v", got)
 	}
 	// One left from before an engine start that finds the add-on gone goes too.
-	if err := events.Declare("addon.sample", "c", "certificate/renewed"); err != nil {
+	if err := events.EnsureQueue("addon.sample"); err != nil {
 		t.Fatal(err)
 	}
 	if retry := newSyncer().sync(context.Background()); retry {
@@ -383,14 +361,14 @@ func TestAddonBusSyncLifecycleAndRevocation(t *testing.T) {
 		t.Fatalf("after a start, consumers %v", got)
 	}
 	// An enabled add-on missing from the catalog could be any of them: nothing is forgotten.
-	if err := events.Declare("addon.sample", "c", "certificate/renewed"); err != nil {
+	if err := events.EnsureQueue("addon.sample"); err != nil {
 		t.Fatal(err)
 	}
 	seedLiveGeneration(t, stateDir, 4, "4")
 	if retry := syncer.sync(context.Background()); retry {
 		t.Fatal("sync gen 4 failed")
 	}
-	if got := consumers(); !slices.Equal(got, []string{"client/addon.sample/c", "client/outbound/c"}) {
+	if got := consumers(); !slices.Equal(got, []string{"client/outbound/c", "queue/addon.sample"}) {
 		t.Fatalf("with an add-on missing from the catalog, consumers %v", got)
 	}
 	// Nor while an enabled add-on's pin does not load: its pinned topics are unknown.
@@ -398,7 +376,7 @@ func TestAddonBusSyncLifecycleAndRevocation(t *testing.T) {
 	if retry := syncer.sync(context.Background()); retry {
 		t.Fatal("sync gen 5 failed")
 	}
-	if got := consumers(); !slices.Equal(got, []string{"client/addon.sample/c", "client/outbound/c"}) {
+	if got := consumers(); !slices.Equal(got, []string{"client/outbound/c", "queue/addon.sample"}) {
 		t.Fatalf("with an add-on's pin unavailable, consumers %v", got)
 	}
 }
@@ -495,7 +473,7 @@ func TestAddonBusSyncRollbackAfterFailedSyncAndPrepareRevert(t *testing.T) {
 	if err != nil {
 		t.Fatalf("gen 1 client stayed locked out after failed gen 2 + rollback: %v", err)
 	}
-	if err := c.Subscribe(ctx, "certificate/renewed"); err != nil {
+	if err := c.Listen(ctx, "certificate/renewed"); err != nil {
 		t.Fatalf("gen 1 grant missing: %v", err)
 	}
 	_ = c.Close()
@@ -602,7 +580,7 @@ func TestAddonBusSyncWithoutAddonsNeedsNoSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer events.Close()
-	if err := events.Declare("addon.sample", "c", "certificate/renewed"); err != nil {
+	if err := events.EnsureQueue("addon.sample"); err != nil {
 		t.Fatal(err)
 	}
 	unreadable := errors.New("store busy")
@@ -613,13 +591,31 @@ func TestAddonBusSyncWithoutAddonsNeedsNoSettings(t *testing.T) {
 	if retry := syncer.sync(context.Background()); retry {
 		t.Fatal("a generation without add-ons waited for the settings")
 	}
-	if names, err := events.Behind(-time.Hour); err != nil || len(names) != 0 {
-		t.Fatalf("behind %v, %v", names, err)
+	if got := busConsumers(t, stateDir); !slices.Equal(got, []string{"queue/addon.sample"}) {
+		t.Fatalf("the queue was deleted without the settings: %v", got)
 	}
-	if err := events.Publish("certificate/renewed", []byte(`{}`), true); err != nil {
+}
+
+// busConsumers names the durable consumers and queues in stateDir's bus store.
+func busConsumers(t *testing.T, stateDir string) []string {
+	t.Helper()
+	db, err := sql.Open("sqlite3", filepath.Join(stateDir, "bus.db"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if names, err := events.Behind(-time.Hour); err != nil || !slices.Equal(names, []string{"client/addon.sample/c"}) {
-		t.Fatalf("the consumer was forgotten without the settings: %v, %v", names, err)
+	defer db.Close()
+	rows, err := db.Query(`SELECT name FROM consumers ORDER BY name`)
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, n)
+	}
+	return names
 }

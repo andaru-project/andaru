@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -32,9 +31,9 @@ const batch = 100
 const readRetry = time.Second
 
 // attach loads or creates the consumer name with filter, and returns its cursor and whether a gap is pending. It
-// takes the name over from any earlier attachment.
+// takes the name over from any earlier attachment. A queue, which has no filter, is never created here: errNoQueue.
 func (b *Bus) attach(name, filter string) (*attachment, int64, bool, error) {
-	if !validFilter(filter) {
+	if !isQueue(name) && !validFilter(filter) {
 		return nil, 0, false, fmt.Errorf("bus: invalid filter %q", filter)
 	}
 	b.attachMu.Lock()
@@ -51,7 +50,9 @@ func (b *Bus) attach(name, filter string) (*attachment, int64, bool, error) {
 	defer tx.Rollback()
 	var stored string
 	err = tx.QueryRow(`SELECT cursor, gap, filter FROM consumers WHERE name = ?`, name).Scan(&cursor, &gap, &stored)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) && isQueue(name) {
+		err = errNoQueue
+	} else if errors.Is(err, sql.ErrNoRows) {
 		cursor, gap, err = create(tx, name, filter, now, owner)
 	} else if err == nil {
 		// Events the old filter skipped may match the new one: they are not coming back.
@@ -323,6 +324,10 @@ func (b *Bus) prune() error {
 	if _, err := tx.Exec(`DELETE FROM events WHERE seq <= (SELECT coalesce(min(cursor), (SELECT coalesce(max(seq), 0) FROM events)) FROM consumers)`); err != nil {
 		return err
 	}
+	// A topic a queue stopped listening to is done with once the queue has read past the events it still takes.
+	if _, err := tx.Exec(`DELETE FROM listens WHERE until >= 0 AND until <= coalesce((SELECT cursor FROM consumers WHERE name = listens.queue), until)`); err != nil {
+		return err
+	}
 	var size int64
 	if err := tx.QueryRow(`SELECT coalesce(sum(length(payload)), 0) FROM events`).Scan(&size); err != nil {
 		return err
@@ -368,39 +373,9 @@ func (b *Bus) pruneEvery(every time.Duration) {
 	}
 }
 
-// ForgetClients deletes the durable consumers, by user name and filter, of the clients that keep refuses, so the log
-// no longer keeps their events. Their connections must be closed first (RemoveClient), so none attaches again.
-func (b *Bus) ForgetClients(keep func(user, filter string) bool) error {
-	b.attachMu.Lock()
-	defer b.attachMu.Unlock()
-	rows, err := b.db.Query(`SELECT name, filter FROM consumers WHERE substr(name, 1, 7) = 'client/'`)
-	if err != nil {
-		return err
-	}
-	var gone []string
-	for rows.Next() {
-		var name, filter string
-		if err = rows.Scan(&name, &filter); err != nil {
-			break
-		}
-		if user, _, _ := strings.Cut(strings.TrimPrefix(name, "client/"), "/"); !keep(user, filter) {
-			gone = append(gone, name)
-		}
-	}
-	rows.Close()
-	if err == nil {
-		err = rows.Err()
-	}
-	for _, name := range gone {
-		if err == nil {
-			_, err = b.db.Exec(`DELETE FROM consumers WHERE name = ?`, name)
-		}
-	}
-	return err
-}
-
-// Behind names the durable consumers, in order, with an event on their filter that they have not read and that was
-// published more than age ago: one that is away or failing holds its events in the log until it reads them.
+// Behind names the durable consumers, in order, with an event on their filter (a queue's, on a topic it listened to)
+// that they have not read and that was published more than age ago: one that is away or failing holds its events in
+// the log until it reads them.
 func (b *Bus) Behind(age time.Duration) ([]string, error) {
 	type consumer struct {
 		name, filter string
@@ -426,16 +401,25 @@ func (b *Bus) Behind(age time.Duration) ([]string, error) {
 	before := time.Now().Add(-age).Unix()
 	var behind []string
 	for _, c := range all {
-		late, err := b.db.Query(`SELECT topic FROM events WHERE seq > ? AND time < ? ORDER BY seq`, c.cursor, before)
+		match := func(_ int64, topic string) bool { return Match(c.filter, topic) }
+		if isQueue(c.name) {
+			l, err := b.loadListens(c.name)
+			if err != nil {
+				return nil, err
+			}
+			match = l.durable
+		}
+		late, err := b.db.Query(`SELECT seq, topic FROM events WHERE seq > ? AND time < ? ORDER BY seq`, c.cursor, before)
 		if err != nil {
 			return nil, err
 		}
 		for late.Next() {
+			var seq int64
 			var topic string
-			if err = late.Scan(&topic); err != nil {
+			if err = late.Scan(&seq, &topic); err != nil {
 				break
 			}
-			if Match(c.filter, topic) {
+			if match(seq, topic) {
 				behind = append(behind, c.name)
 				break
 			}
