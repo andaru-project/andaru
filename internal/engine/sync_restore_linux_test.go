@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -397,5 +398,66 @@ func TestSyncRestoreRefusals(t *testing.T) {
 	b.enable(t)
 	if code, body := preview(good, restoreCaps...); code != http.StatusConflict || !strings.Contains(body, string(syncEnabled)) {
 		t.Fatalf("preview while enabled: %d %s", code, body)
+	}
+}
+
+// fetchAndPreview fetches src's remote through the API, as outbound would, and previews the restore.
+func (f *syncFixture) fetchAndPreview(t *testing.T, api *syncAPI, src *restoreSource) syncRestorePreview {
+	t.Helper()
+	job := f.askFetch(t, api, src.signer())
+	fetched := outboundFetch(t, src.bare, f.sync.inbox, job)
+	if fetched.Error != nil {
+		t.Fatal(fetched.Error)
+	}
+	f.deliverFetch(t, fetched)
+	w := f.call(api, http.MethodPost, "/api/v1/sync/restore/preview", restoreBody(src.sealed, syncTestPassphrase, nil), restoreCaps...)
+	var preview syncRestorePreview
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &preview) != nil || preview.Head != fetched.Head {
+		t.Fatalf("preview: %d %s", w.Code, w.Body)
+	}
+	return preview
+}
+
+// restore restores preview through the API.
+func (f *syncFixture) restore(api *syncAPI, src *restoreSource, preview syncRestorePreview, extra map[string]any) *httptest.ResponseRecorder {
+	body := map[string]any{"password": "unique-admin-password-41", "operationId": "sync-restore-" + preview.Head[:8],
+		"expectedSavedVersion": preview.ExpectedSavedVersion, "expectedIdentityRevision": preview.ExpectedIdentityRevision}
+	for k, v := range extra {
+		body[k] = v
+	}
+	return f.call(api, http.MethodPost, "/api/v1/sync/restore", restoreBody(src.sealed, syncTestPassphrase, body), restoreCaps...)
+}
+
+// A restore interrupted once the local branch took the fetched head, and the engine restarted, starts over: the
+// branch is no commit of this node's, and a newer head fetched then is the one restored.
+func TestSyncRestoreAfterAnInterruption(t *testing.T) {
+	src := newRestoreSource(t)
+	b, api, _ := newRestoreTarget(t)
+	first := b.fetchAndPreview(t, api, src)
+	// What finishRestore leaves when it fails after moving the branch, and a restart, which forgets the fetch.
+	gitIn(t, b.sync.repo, "update-ref", syncRestoreRef, first.Head)
+	gitIn(t, b.sync.repo, "update-ref", "refs/heads/main", first.Head)
+	gitIn(t, b.sync.repo, "read-tree", first.Head)
+	b.sync.fetch = nil
+	var status syncStatus
+	if w := b.call(api, http.MethodGet, "/api/v1/sync", "", restoreCaps...); json.Unmarshal(w.Body.Bytes(), &status) != nil || status.Head != "" {
+		t.Fatalf("status of an interrupted restore = %s, want no head", w.Body)
+	}
+	// The source moved on meanwhile.
+	src.saveZone(t, "Lab")
+	src.sync.cycle(t.Context())
+	gitIn(t, src.sync.repo, "push", "-q", src.bare, "main:main")
+	preview := b.fetchAndPreview(t, api, src)
+	if preview.Head == first.Head {
+		t.Fatal("the source's new head was not fetched")
+	}
+	if w := b.restore(api, src, preview, nil); w.Code != http.StatusOK {
+		t.Fatalf("restore: %d %s", w.Code, w.Body)
+	}
+	if parent := strings.TrimSpace(b.git(t, "rev-parse", "HEAD~")); parent != preview.Head {
+		t.Fatalf("head's parent = %s, want the newer fetched head %s", parent, preview.Head)
+	}
+	if out := b.git(t, "for-each-ref", "refs/andaru/"); out != "" {
+		t.Errorf("the restore's refs are left: %s", out)
 	}
 }
