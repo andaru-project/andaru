@@ -223,6 +223,9 @@ func TestReadInstallSeedRefuses(t *testing.T) {
 		{"pool holds the address", edit(base, func(m map[string]any) {
 			port(m, "management")["serve"].(map[string]any)["dhcp"].(map[string]any)["start"] = "192.168.1.1"
 		}), installSeedPoolHoldsAddress},
+		{"pool ends at the broadcast address", edit(base, func(m map[string]any) {
+			port(m, "management")["serve"].(map[string]any)["dhcp"].(map[string]any)["end"] = "192.168.1.255"
+		}), installSeedPoolOutside},
 		{"inverted pool", edit(base, func(m map[string]any) {
 			port(m, "management")["serve"].(map[string]any)["dhcp"].(map[string]any)["start"] = "192.168.1.200"
 		}), installSeedPoolOutside},

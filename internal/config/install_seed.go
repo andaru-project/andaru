@@ -164,6 +164,9 @@ func ReadInstallSeed(raw []byte) (InstallSeed, *msg.Error) {
 			if own := subnet.Addr(); !own.Less(start) && !end.Less(own) {
 				return s, msg.New(installSeedPoolHoldsAddress).With(map[string]any{"start": p.Start, "end": p.End, "address": own.String()})
 			}
+			if subnet.Bits() <= 30 && (start == subnet.Masked().Addr() || end == broadcast(subnet)) {
+				return s, msg.New(installSeedPoolOutside).With(map[string]any{"start": p.Start, "end": p.End, "subnet": subnet.Masked().String()})
+			}
 		}
 	}
 	if s.WAN == nil {
@@ -317,4 +320,13 @@ func (s InstallSeed) Batch() ([]byte, error) {
 		ops = append(ops, op("replace", "nat.outbound", "", map[string]any{"mode": "automatic"}), rule("Allow LAN to WAN", "@lan_zone", "@wan_zone"))
 	}
 	return json.Marshal(map[string]any{"operations": ops, "expectedSavedVersion": "0"})
+}
+
+// broadcast is an IPv4 subnet's last address.
+func broadcast(p netip.Prefix) netip.Addr {
+	b := p.Masked().Addr().As4()
+	for bit := p.Bits(); bit < 32; bit++ {
+		b[bit/8] |= 1 << uint(7-bit%8)
+	}
+	return netip.AddrFrom4(b)
 }

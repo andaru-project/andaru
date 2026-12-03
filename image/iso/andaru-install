@@ -554,13 +554,14 @@ pool_default() {
 	echo "${pool_host%.*}.100 ${pool_host%.*}.199"
 }
 # pool_fits ADDRESS/PREFIX START END: the pool is inside the address's subnet, starts no later than it ends and leaves
-# the address out, as Andaru's reader of the seed requires.
+# out the address and, up to a /30, the subnet's network and broadcast addresses, as Andaru requires.
 pool_fits() (
 	len=${1##*/}
 	a=$(ip4_int "${1%/*}") && s=$(ip4_int "$2") && e=$(ip4_int "$3") || exit 1
 	mask=$(((0xffffffff << (32 - len)) & 0xffffffff))
 	[ $((s & mask)) -eq $((a & mask)) ] && [ $((e & mask)) -eq $((a & mask)) ] && [ "$s" -le "$e" ] &&
-		{ [ "$a" -lt "$s" ] || [ "$a" -gt "$e" ]; }
+		{ [ "$a" -lt "$s" ] || [ "$a" -gt "$e" ]; } || exit 1
+	[ "$len" -gt 30 ] || { [ $((s & ~mask)) -ne 0 ] && [ $((e & ~mask & 0xffffffff)) -ne $((~mask & 0xffffffff)) ]; }
 )
 management_addressing() {
 	while :; do
@@ -575,7 +576,7 @@ management_addressing() {
 					DHCP_START=$(ask "First address of the DHCP pool" "${pool% *}" ip4_unicast "That is not a usable IPv4 address.") || return 1
 					DHCP_END=$(ask "Last address of the DHCP pool" "${pool#* }" ip4_unicast "That is not a usable IPv4 address.") || return 1
 					pool_fits "$M4_ADDR" "$DHCP_START" "$DHCP_END" && break
-					say "The pool must be inside the subnet of $M4_ADDR, start no later than it ends, and leave out ${M4_ADDR%/*}."
+					say "The pool must be inside the subnet of $M4_ADDR, start no later than it ends, and leave out ${M4_ADDR%/*} and the subnet's first and last addresses."
 					pool="$DHCP_START $DHCP_END"
 				done
 			fi

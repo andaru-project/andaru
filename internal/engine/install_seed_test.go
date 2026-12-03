@@ -110,6 +110,14 @@ func TestInstallSeedNotSaved(t *testing.T) {
 	if _, err := os.Stat(b.seed.record()); !os.IsNotExist(err) {
 		t.Fatalf("record kept: %v", err)
 	}
+	b = newSeedBench(t, "no-wan.json")
+	b.saved = http.StatusServiceUnavailable
+	if b.seed.apply(t.Context()); len(b.calls) != 1 {
+		t.Fatalf("calls %q", b.calls)
+	}
+	if _, err := os.Stat(b.seed.record()); err != nil {
+		t.Fatalf("record lost to an unavailable store: %v", err)
+	}
 }
 
 // A box that ran a configuration before, or keeps a copy of one, never takes the seed.
