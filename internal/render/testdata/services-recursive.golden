@@ -78,6 +78,16 @@ server:
 	access-control: 192.168.40.0/24 allow
 	local-zone: "home.arpa." static
 
+### /run/andaru-web/engine-web.conf 0644 secret=false sources=/management,/segments
+# Rendered by Andaru from the management segment. andaru-engine.service reads it when it starts.
+ANDARU_ENGINE_WEB_ARGS=--web-socket /run/andaru-web/engine.sock --web-origin https://192.168.40.1:8443
+
+### /run/andaru-web/web.conf 0644 secret=false sources=/management,/segments
+# Rendered by Andaru from the management segment. andaru-web.service runs on this file.
+ANDARU_WEB_ARGS=--listen 192.168.40.1:8443 --origin https://192.168.40.1:8443
+ANDARU_WEB_TLS_CERT=/etc/andaru/tls/web.crt
+ANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key
+
 ### /run/systemd/network/50-andaru-ens18.link 0644 secret=false sources=/links/0
 [Match]
 PermanentMACAddress=52:54:00:aa:bb:01
@@ -165,7 +175,7 @@ DNS=127.0.0.1 ::1
 table inet andaru {}
 delete table inet andaru
 table inet andaru {
-	comment "sha256:28dbaf3ac7b378ab6a3d433f6bd409e0cc085b45152f74f6ba20db4ea617355c"
+	comment "sha256:5f7fee96144def00656d5b56d20c29f5c353368a6ddd878d845b6ef8db7a8d77"
 	set zon_00000001_0000_4000_8000_000000000001 { type ifname; elements = { "ens18" }; }
 	set zon_00000002_0000_4000_8000_000000000002 { type ifname; elements = { "ens19" }; }
 	set uplinks { type ifname; elements = { "ens18" }; }
@@ -178,7 +188,7 @@ table inet andaru {
 		ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
 		ip6 saddr fe80::/10 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept
 		iifname "ens19" udp sport 68 udp dport 67 accept
-		iifname "ens19" tcp dport 22 accept
+		iifname "ens19" tcp dport { 22, 8443 } accept
 		iifname @zon_00000002_0000_4000_8000_000000000002 icmp type { echo-request } counter accept comment "rul_00000001-0000-4000-8000-000000000001"
 		iifname @zon_00000002_0000_4000_8000_000000000002 udp dport { 53 } counter accept comment "rul_00000002-0000-4000-8000-000000000002"
 		iifname @zon_00000002_0000_4000_8000_000000000002 tcp dport { 53 } counter accept comment "rul_00000002-0000-4000-8000-000000000002"

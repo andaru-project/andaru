@@ -98,7 +98,7 @@ func TestPublicHostOriginHeadersAndStaticFallback(t *testing.T) {
 
 func TestWebConfigurationRefusesDefaultsAndWildcards(t *testing.T) {
 	base := Config{
-		ListenAddress: "192.0.2.1:8443", TLSCertificate: "/etc/andaru/tls.crt", TLSKey: "/etc/andaru/tls.key",
+		ListenAddresses: []string{"192.0.2.1:8443"}, TLSCertificate: "/etc/andaru/tls.crt", TLSKey: "/etc/andaru/tls.key",
 		Origins: []string{"https://router.example:8443"}, BackendSocket: "/run/andaru-web/engine.sock", AssetsDirectory: "/usr/share/andaru/web",
 	}
 	if _, _, err := validateConfig(base); err != nil {
@@ -106,12 +106,17 @@ func TestWebConfigurationRefusesDefaultsAndWildcards(t *testing.T) {
 	}
 	for _, listen := range []string{"", ":8443", "0.0.0.0:8443", "[::]:8443", "router.example:8443"} {
 		candidate := base
-		candidate.ListenAddress = listen
+		candidate.ListenAddresses = []string{"192.0.2.1:8443", listen}
 		if _, _, err := validateConfig(candidate); err == nil {
 			t.Fatalf("wildcard/default listen %q accepted", listen)
 		}
 	}
 	candidate := base
+	candidate.ListenAddresses = nil
+	if _, _, err := validateConfig(candidate); err == nil {
+		t.Fatal("no listen address accepted")
+	}
+	candidate = base
 	candidate.Origins = nil
 	if _, _, err := validateConfig(candidate); err == nil {
 		t.Fatal("missing management origin accepted")

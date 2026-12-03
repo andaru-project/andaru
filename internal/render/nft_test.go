@@ -104,7 +104,7 @@ func TestManagementFollowsTheLinkName(t *testing.T) {
 		in.Links[i].Name = strings.Replace(in.Links[i].Name, "ens", "enp0s", 1)
 	}
 	f, _ := nftFile(t, render(t, in))
-	if !strings.Contains(f.Content, `iifname "enp0s19" tcp dport 22 accept`) {
+	if !strings.Contains(f.Content, `iifname "enp0s19" tcp dport { 22, 8443 } accept`) {
 		t.Fatalf("management rule does not use the current name:\n%s", f.Content)
 	}
 }

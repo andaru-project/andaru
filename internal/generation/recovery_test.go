@@ -14,7 +14,7 @@ func TestRecoveryFill(t *testing.T) {
 		"no line":            {"", "", ""},
 		"management present": {`{"management":["gone:0","eth1"],"segments":[` + two + `]}`, "", ""},
 		"every card gone": {`{"management":["gone:0"],"segments":[` + two + `]}`, `add element inet andaru recovery { "br0", "vl0" }` + "\n",
-			header + "ANDARU_WEB_LISTEN=[fd00::1]:8443\nANDARU_WEB_ORIGIN=https://[fd00::1]:8443\n"},
+			header + "ANDARU_WEB_LISTEN=[fd00::1]:8443\nANDARU_WEB_ARGS=--listen [fd00::1]:8443 --origin https://[fd00::1]:8443\n"},
 		"recovery segments gone": {`{"management":["gone:0"],"segments":[{"interface":"x","cards":["gone:1"],"listen":"10.0.0.1"}]}`, "", header},
 		"malformed":              {`{"management":`, "", ""},
 	} {
@@ -48,7 +48,7 @@ func TestRecoveryFollowsTheManagementCard(t *testing.T) {
 		t.Fatalf("loaded %q", b.net.script)
 	}
 	env, err := os.ReadFile(filepath.Join(b.net.root, RecoveryEnv))
-	if err != nil || !strings.Contains(string(env), "ANDARU_WEB_LISTEN=192.168.2.1:8443\nANDARU_WEB_ORIGIN=https://192.168.2.1:8443\n") {
+	if err != nil || !strings.Contains(string(env), "ANDARU_WEB_LISTEN=192.168.2.1:8443\nANDARU_WEB_ARGS=--listen 192.168.2.1:8443 --origin https://192.168.2.1:8443\n") {
 		t.Fatalf("recovery file %q: %v", env, err)
 	}
 	if s := ReadRecovery(b.net.root); !s.Active || s.Listen != "192.168.2.1:8443" {

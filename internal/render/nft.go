@@ -230,14 +230,19 @@ func (r *renderer) filterChains() {
 			input = append(input, fmt.Sprintf("iifname %q ip6 saddr fe80::/10 udp sport 546 udp dport 547 accept", name))
 		}
 	}
+	// The web interface listens on management, as SSH does, whenever it renders.
+	ports := "22"
+	if len(r.webAddresses()) > 0 {
+		ports = "{ 22, 8443 }"
+	}
 	if len(d.Management.AllowedSources) == 0 {
-		input = append(input, fmt.Sprintf("iifname %q tcp dport 22 accept", mgmt))
+		input = append(input, fmt.Sprintf("iifname %q tcp dport %s accept", mgmt, ports))
 	}
 	for _, fam := range []family{4, 6} {
 		if len(allowed[fam]) > 0 {
 			set := fmt.Sprintf("mgmt_%d", fam)
 			f.set(set, map[family]string{4: "ipv4_addr", 6: "ipv6_addr"}[fam], "interval", allowed[fam], "")
-			input = append(input, fmt.Sprintf("iifname %q %s saddr @%s tcp dport 22 accept", mgmt, ipKey(fam), set))
+			input = append(input, fmt.Sprintf("iifname %q %s saddr @%s tcp dport %s accept", mgmt, ipKey(fam), set, ports))
 		}
 	}
 	// Empty, the set matches nothing: the filter's loader fills it while every card of the management path is missing.

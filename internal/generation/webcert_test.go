@@ -53,7 +53,7 @@ func TestWebCertificateSHA256(t *testing.T) {
 		t.Fatalf("without a web configuration: %q", got)
 	}
 	bootstrapCert, bootstrapKey, bootstrap := webPair(t)
-	write(webConfig, "ANDARU_WEB_LISTEN=192.0.2.1:8443\nANDARU_WEB_TLS_CERT=\"/etc/andaru/tls/web.crt\"\nANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key\n")
+	write(webConf, "ANDARU_WEB_LISTEN=192.0.2.1:8443\nANDARU_WEB_TLS_CERT=\"/etc/andaru/tls/web.crt\"\nANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key\n")
 	write("/etc/andaru/tls/web.crt", bootstrapCert)
 	write("/etc/andaru/tls/web.key", bootstrapKey)
 	if got := WebCertificateSHA256(root); got != bootstrap || len(got) != 95 {

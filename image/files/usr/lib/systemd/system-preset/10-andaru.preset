@@ -8,6 +8,8 @@ enable andaru-factory-reset.service
 enable andaru-install-cleanup.service
 enable andaru-rule-counters-shutdown.service
 enable andaru-rule-counters.timer
+# Runs only while the confirmed generation holds its configuration (its ConditionPathExists).
+enable andaru-web.service
 enable andaru-leases.path
 enable andaru-prefixes.path
 enable andaru-prefixes.timer
@@ -15,7 +17,6 @@ enable andaru-prefixes.timer
 enable kea-dhcp4.service
 enable kea-dhcp6.service
 enable unbound.service
-disable andaru-web.service
 # Started by andaru realize only while a generation holds an enabled IPsec connection.
 disable strongswan.service
 # Fedora's own miniupnpd unit runs /etc/miniupnpd scripts; Andaru runs miniupnpd through andaru-upnp.service.

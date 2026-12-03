@@ -102,9 +102,9 @@ RUN sed -i "s|@NAMESPACE@|${SIGNED_NAMESPACE}|" /etc/containers/policy.json /etc
     chmod 0755 /usr/bin/andaru /usr/bin/andaru-web /usr/bin/andaru-addon-script /usr/share/kea/scripts/andaru-lease-event && \
     semodule -i /usr/share/andaru/selinux/andaru.cil && \
     systemctl enable systemd-networkd.service andaru-engine.service andaru-outbound.service andaru-network-boot.service \
-        andaru-factory-reset.service andaru-install-cleanup.service andaru-rule-counters-shutdown.service andaru-rule-counters.timer andaru-leases.path andaru-prefixes.path andaru-prefixes.timer \
+        andaru-factory-reset.service andaru-install-cleanup.service andaru-rule-counters-shutdown.service andaru-rule-counters.timer andaru-web.service andaru-leases.path andaru-prefixes.path andaru-prefixes.timer \
         andaru-update-check.timer kea-dhcp4.service kea-dhcp6.service unbound.service && \
-    systemctl disable sshd.service zincati.service andaru-web.service strongswan.service miniupnpd.service prometheus-node-exporter.service && \
+    systemctl disable sshd.service zincati.service strongswan.service miniupnpd.service prometheus-node-exporter.service && \
     # Masked, not disabled: enabling systemd-networkd, as presets do on first boot, enables wait-online with it. Every
     # link Andaru writes is RequiredForOnline=no, so it would only wait out its timeout on every boot.
     # unbound-keygen fails on this base and only makes TLS keys for remote control, which uses a Unix socket here.

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -99,6 +100,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		webConfigured := webSocket != "" || webUID != 0 || webGID != 0 || len(webOrigins) != 0
 		if webSocket != "" && (webUID == 0 || webGID == 0) {
 			peerUID, peerGID, peerErr := readWebPeer("/etc/andaru/engine-web-peer")
+			if errors.Is(peerErr, os.ErrNotExist) {
+				// The appliance names no peer file: the web service's own account is the peer.
+				peerUID, peerGID, peerErr = lookupWebPeer("andaru-web")
+			}
 			if peerErr == nil {
 				if webUID == 0 {
 					webUID = peerUID
@@ -148,7 +153,11 @@ func readWebPeer(path string) (uint64, uint64, error) {
 	if err != nil {
 		return 0, 0, err
 	}
-	fields := strings.Fields(string(data))
+	return readWebPeerIDs(string(data))
+}
+
+func readWebPeerIDs(data string) (uint64, uint64, error) {
+	fields := strings.Fields(data)
 	if len(fields) != 2 {
 		return 0, 0, errors.New("web peer file must contain uid and gid")
 	}
@@ -161,6 +170,15 @@ func readWebPeer(path string) (uint64, uint64, error) {
 		return 0, 0, errors.New("web peer gid must be a non-root 32-bit id")
 	}
 	return uid, gid, nil
+}
+
+// lookupWebPeer is the account andaru-web runs as.
+func lookupWebPeer(name string) (uint64, uint64, error) {
+	u, err := user.Lookup(name)
+	if err != nil {
+		return 0, 0, err
+	}
+	return readWebPeerIDs(u.Uid + " " + u.Gid)
 }
 
 func (f *repeatedFlags) String() string {
