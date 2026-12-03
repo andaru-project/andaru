@@ -35,8 +35,8 @@ var (
 	// errJournalNewer is a journal of a format a newer Andaru wrote; it is left for that Andaru.
 	errJournalNewer         = errors.New("restore journal of a newer format")
 	restoreOperationPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
-	// restoreBackupIDPattern is an archive's backup ID, or sync: and the settings repository's commit restored.
-	restoreBackupIDPattern = regexp.MustCompile(`^([0-9a-f]{32}|sync:[0-9a-f]{40}|sync:[0-9a-f]{64})$`)
+	// restoreBackupIDPattern is an archive's backup ID, or sync: and the settings repository's commit restored, SHA-1.
+	restoreBackupIDPattern = regexp.MustCompile(`^([0-9a-f]{32}|sync:[0-9a-f]{40})$`)
 )
 
 type coordinatedIdentityStore interface {

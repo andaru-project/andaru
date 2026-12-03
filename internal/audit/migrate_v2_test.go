@@ -133,6 +133,7 @@ func TestCertificateActionTargets(t *testing.T) {
 		{ActionBackupRestored, "sync:0123456789abcdef0123456789abcdef01234567", true},
 		{ActionBackupRestored, "sync:0123456789ABCDEF0123456789abcdef01234567", false},
 		{ActionBackupRestored, "sync:0123456789abcdef0123456789abcdef", false},
+		{ActionBackupRestored, "sync:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", false}, // SHA-256: the repository is SHA-1
 	} {
 		if got := validTarget(tc.action, tc.target); got != tc.ok {
 			t.Errorf("validTarget(%s, %q) = %v, want %v", tc.action, tc.target, got, tc.ok)
