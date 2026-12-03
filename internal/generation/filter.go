@@ -162,8 +162,13 @@ func (r Realizer) sysctl(path, value string) error {
 // dropFilter removes table inet andaru; a table already gone is success.
 func (r Realizer) dropFilter(ctx context.Context) error {
 	loaded, err := r.tableLoaded(ctx)
-	if err != nil || !loaded {
+	if err != nil {
 		return err
+	}
+	if !loaded {
+		// No filter opens the recovery segments, so their record goes even when there was none to drop.
+		r.setRecovery(ctx, nil)
+		return nil
 	}
 	return r.deleteTable(ctx)
 }
