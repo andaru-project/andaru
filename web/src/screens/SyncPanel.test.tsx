@@ -267,6 +267,16 @@ describe('SyncPanel', () => {
     expect(screen.getByLabelText(/^Account password/)).toHaveValue('');
   });
 
+  it('enables only the saved repository', async () => {
+    const user = userEvent.setup();
+    fetchRoutes({ '/api/v1/sync': pinned({ identity: true, identityExported: true,
+      probe: { id: '1', pending: false, hostKey, fingerprint, empty: true, at: '2026-12-03T10:00:00Z' } }) });
+    renderPanel();
+    expect(await screen.findByRole('button', { name: 'Enable settings sync' })).toBeEnabled();
+    await user.type(screen.getByLabelText(/^Repository URL/), 'x');
+    expect(screen.getByRole('button', { name: 'Enable settings sync' })).toBeDisabled();
+  });
+
   it('confirms a host key only for the saved repository', async () => {
     const user = userEvent.setup();
     fetchRoutes({ '/api/v1/sync': syncStatus({ repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw1',

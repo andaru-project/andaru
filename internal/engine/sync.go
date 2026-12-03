@@ -404,8 +404,8 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 	if hostKey == "" && repository == st.RepositoryURL {
 		hostKey = st.HostKey
 	}
-	if repository != st.RepositoryURL {
-		c.probe = nil // its answer is another repository's host key
+	if repository != st.RepositoryURL || hostKey != st.HostKey {
+		c.probe = nil // its answer is another repository's, or was learned under another pin
 	}
 	if repository != st.RepositoryURL || hostKey != st.HostKey {
 		c.forgetPush(&st)

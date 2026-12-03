@@ -293,7 +293,7 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
                     </Group>
                   )}
                   <Group>
-                    <Button color="green" loading={busy === 'enable'} disabled={locked || !ready} onClick={enable}>
+                    <Button color="green" loading={busy === 'enable'} disabled={locked || !ready || edited} onClick={enable}>
                       {t('backups.sync.enable')}
                     </Button>
                   </Group>
