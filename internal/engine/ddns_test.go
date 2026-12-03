@@ -214,6 +214,7 @@ func TestDDNSBacksOffAndRaisesTheNotice(t *testing.T) {
 		!strings.Contains(b.notices[0].Detail.Error(), "status 500") {
 		t.Fatalf("notices %+v", b.notices)
 	}
+	b.cleared = nil
 	c.schedule(context.Background())
 	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", OK: true})
 	if len(b.cleared) != 1 || b.cleared[0] != "ddns/ddn_a" {
@@ -243,6 +244,7 @@ func TestDDNSStopAnswerHoldsUntilTheEntryChanges(t *testing.T) {
 		t.Fatal("a held entry was tried again after a restart")
 	}
 	b.entries[0].Hash = "h2"
+	b.cleared = nil
 	c.schedule(context.Background())
 	if jobs := b.take(); len(jobs) != 1 {
 		t.Fatalf("a changed entry was not tried: %+v", jobs)
@@ -614,6 +616,7 @@ func TestDDNSUpdateNowLiftsAHold(t *testing.T) {
 	c.schedule(context.Background())
 	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: ddnsText("status 403"), Stop: true})
 	b.now = b.now.Add(time.Hour)
+	b.cleared = nil
 	_, _, _ = c.updateNow(context.Background(), "ddn_a")
 	if !slices.Equal(b.cleared, []string{"ddns/ddn_a"}) {
 		t.Fatalf("the hold's notice stays: cleared %v", b.cleared)
@@ -766,6 +769,7 @@ func TestDDNSWaitingKeepsTheNotice(t *testing.T) {
 		b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: ddnsText("status 500")})
 		b.now = b.now.Add(ddnsBackoff(i + 1))
 	}
+	b.cleared = nil
 	c.schedule(context.Background())
 	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Waiting: ddnsText("the request needs the IPv6 address, which is not known yet")})
 	if st, _ := c.status(context.Background()); len(b.cleared) != 0 || st.Entries[0].Failures != 3 {
@@ -824,6 +828,9 @@ func TestDDNSJobsNameTheirSecrets(t *testing.T) {
 	}}
 	publish := c.publish
 	c.publish = func(topic string, payload []byte, durable bool) error {
+		if topic != ddns.Topic("ddn_a") {
+			return publish(topic, payload, durable)
+		}
 		var e struct{ Data ddns.Job }
 		var saved delivery.Secrets
 		raw, err := os.ReadFile(c.secrets.path)
@@ -873,7 +880,7 @@ func TestDDNSDeletedEntry(t *testing.T) {
 	if len(b.notices) != 1 {
 		t.Fatalf("notices %+v", b.notices)
 	}
-	b.entries = nil
+	b.entries, b.cleared = nil, nil
 	c.schedule(context.Background())
 	if !slices.Equal(b.cleared, []string{"ddns/ddn_a"}) || len(c.state.Entries) != 0 {
 		t.Fatalf("cleared %v, state %+v", b.cleared, c.state.Entries)
@@ -923,5 +930,33 @@ func TestDDNSNoticeRaisedAgain(t *testing.T) {
 	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: msg.New(ddnsWaitingUplinkDown).With(map[string]any{"rcode": "NOTZONE"}), Stop: true})
 	if len(b.notices) != 5 || !strings.Contains(b.notices[4].Detail.Error(), "not tried again") {
 		t.Fatalf("notices %+v", b.notices)
+	}
+}
+
+// A clear the bus refused is published again; a late check answer sets no address while its source waits.
+func TestDDNSClearRetriedAndLateCheck(t *testing.T) {
+	b := newDDNSBench(t)
+	c := b.coordinator()
+	b.refuse = true
+	c.schedule(context.Background())
+	b.refuse = false
+	c.schedule(context.Background())
+	if len(b.cleared) != 1 {
+		t.Fatalf("cleared %v", b.cleared)
+	}
+	c.schedule(context.Background())
+	if len(b.cleared) != 1 {
+		t.Fatalf("cleared again: %v", b.cleared)
+	}
+	b.take()
+	b.entries[0].IPv4.Source = "check"
+	b.entries[0].Hash = "h2"
+	c.schedule(context.Background())
+	job := b.take()[0]
+	b.v4 = ""
+	c.schedule(context.Background())
+	b.answer(c, job, &ddns.Outcome{Address: "8.8.8.8", OK: true})
+	if st, _ := c.status(context.Background()); st.Entries[0].IPv4.Current != "" || st.Entries[0].IPv4.Published != "8.8.8.8" {
+		t.Fatalf("status %+v", st.Entries[0].IPv4)
 	}
 }

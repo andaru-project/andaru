@@ -390,14 +390,14 @@ func (c *ddnsCoordinator) schedule(ctx context.Context) time.Duration {
 		st := c.state.Entries[e.ID]
 		if st == nil || st.Hash != e.Hash {
 			// A new or changed entry starts over: what it published was another name's, or another provider's.
-			if st != nil {
-				c.tell(e, st, false, nil)
-			}
 			st = &ddnsEntryState{Hash: e.Hash}
 			c.state.Entries[e.ID] = st
 		}
-		if !e.Enabled {
+		if !e.Enabled || st.Failures == 0 && !st.Held {
+			// No notice stands for it: cleared once a run, and again until the bus takes the clear.
 			c.tell(e, st, false, nil)
+		}
+		if !e.Enabled {
 			continue
 		}
 		c.observe(e, st, addrs)
@@ -442,7 +442,7 @@ func (c *ddnsCoordinator) schedule(ctx context.Context) time.Duration {
 		}
 		// Deleted: its records stay as they are. Its state goes once its notification is cleared.
 		c.tell(config.DDNSEntry{ID: id}, &ddnsEntryState{}, false, nil)
-		if _, cleared := c.told[id]; cleared {
+		if t := c.told[id]; t.published {
 			delete(c.state.Entries, id)
 			delete(c.told, id)
 		}
@@ -627,7 +627,10 @@ func (c *ddnsCoordinator) take(topic string, payload []byte) error {
 			fs.Result, fs.Message, waiting = "waiting", o.o.Waiting, true
 		case o.o.OK:
 			sent = true
-			fs.Current, fs.Published = o.o.Address, o.o.Address
+			fs.Published = o.o.Address
+			if fs.Waiting == nil {
+				fs.Current = o.o.Address // a check answered late: its uplink has no address now
+			}
 			fs.Result = "published"
 			if o.o.Unchanged {
 				fs.Result = "unchanged"
@@ -677,10 +680,12 @@ func (c *ddnsCoordinator) failed(e config.DDNSEntry, st *ddnsEntryState, now tim
 	}
 }
 
-// ddnsTold is an entry's notification as last published: its reason, "" once cleared, and what was raised.
+// ddnsTold is an entry's notification as last told: its reason, "" once cleared, what was raised, and whether the bus
+// took it.
 type ddnsTold struct {
-	reason string
-	raised notify.Raise
+	reason    string
+	raised    notify.Raise
+	published bool
 }
 
 // tell raises or clears an entry's notification. A clear this run already published is not published again. A raise
@@ -695,7 +700,7 @@ func (c *ddnsCoordinator) tell(e config.DDNSEntry, st *ddnsEntryState, raise boo
 		why = fmt.Sprintf("%t/%s/%v", st.Held, reason.Key, params)
 	}
 	was, ok := c.told[e.ID]
-	if ok && was.reason == why && !raise {
+	if ok && was.published && was.reason == why && !raise {
 		return
 	}
 	r := notify.Raise{Key: "ddns/" + e.ID}
@@ -717,10 +722,8 @@ func (c *ddnsCoordinator) tell(e config.DDNSEntry, st *ddnsEntryState, raise boo
 	}
 	if err != nil {
 		c.log.Warn("dynamic DNS notification not published", "entry", e.ID, "error", err)
-		delete(c.told, e.ID)
-		return
 	}
-	c.told[e.ID] = ddnsTold{reason: why, raised: r}
+	c.told[e.ID] = ddnsTold{reason: why, raised: r, published: err == nil}
 }
 
 // updateNow asks for an entry's update now; ok is false when id is no enabled entry. One entry is asked for at most
