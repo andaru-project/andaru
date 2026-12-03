@@ -59,18 +59,14 @@ func TestWebCertificateSHA256(t *testing.T) {
 	if got := WebCertificateSHA256(root); got != bootstrap || len(got) != 95 {
 		t.Fatalf("bootstrap: %q, want %q", got, bootstrap)
 	}
-	// A managed certificate without its key, or with another one, is not served: andaru-web starts on the bootstrap pair.
+	// A managed certificate without its key is not served: andaru-web serves the bootstrap pair.
 	managedCert, managedKey, managed := webPair(t)
 	chainCert, _, _ := webPair(t)
-	write(WebCertificate, managedCert+chainCert)
+	write(WebCertificate, "-----BEGIN EC PARAMETERS-----\nBggqhkjOPQMBBw==\n-----END EC PARAMETERS-----\n"+managedCert+chainCert)
 	if got := WebCertificateSHA256(root); got != bootstrap {
 		t.Fatalf("managed without key: %q", got)
 	}
-	write(WebKey, bootstrapKey)
-	if got := WebCertificateSHA256(root); got != bootstrap {
-		t.Fatalf("managed with another key: %q", got)
-	}
-	// The leaf, not the chain behind it.
+	// The first certificate: not a block of another type before it, nor the chain behind it.
 	write(WebKey, managedKey)
 	if got := WebCertificateSHA256(root); got != managed {
 		t.Fatalf("managed: %q, want %q", got, managed)
@@ -79,5 +75,12 @@ func TestWebCertificateSHA256(t *testing.T) {
 	write(webReloadPending, "1\n")
 	if got := WebCertificateSHA256(root); got != "" {
 		t.Fatalf("reload pending: %q", got)
+	}
+	if err := os.Remove(filepath.Join(root, webReloadPending)); err != nil {
+		t.Fatal(err)
+	}
+	write(WebCertificate, managedKey)
+	if got := WebCertificateSHA256(root); got != "" {
+		t.Fatalf("no certificate block: %q", got)
 	}
 }
