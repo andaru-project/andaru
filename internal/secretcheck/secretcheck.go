@@ -48,7 +48,7 @@ var notificationSenders = []string{
 
 // acmeSenders are where andaru-outbound's ACME issuer takes an order's credentials into what it sends: the account
 // key it signs with, the EAB key it binds the account with, and the DNS providers' credentials dnsapi does not take.
-var acmeSenders = []string{"internal/acme.Issuer.issue", "internal/acme.register", "internal/acme.acmeDNS", "internal/acme.webhook"}
+var acmeSenders = []string{"internal/acme.accountSigner", "internal/acme.decodeEAB", "internal/acme.acmeDNS", "internal/acme.webhook"}
 
 // allowed lists, for each operation, where it may happen: a package (its path below the module), or a function in
 // one ("internal/x.Func", "internal/x.Type.Method"; "internal/x.Type" allows its methods). A function literal belongs

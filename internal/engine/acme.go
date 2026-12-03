@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -382,7 +383,7 @@ func (c *acmeCoordinator) orderStateLocked(id string) *acmeOrderState {
 // and the secrets' names.
 func orderJob(o config.ACMEOrder) acme.Job {
 	return acme.Job{OrderID: o.ID, AccountID: o.AccountID, AccountBinding: o.Account.KeyBinding, Challenge: acme.Challenge{Type: o.Challenge, DNS01: o.DNS01},
-		SecretNames: o.Secrets}
+		SecretNames: maps.Clone(o.Secrets)}
 }
 
 func (c *acmeCoordinator) prepare(o config.ACMEOrder, staging bool, cached *acmeAccountState) (acme.Job, *acmeRun, []string, error) {

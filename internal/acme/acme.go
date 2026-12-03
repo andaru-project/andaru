@@ -115,7 +115,7 @@ const (
 )
 
 // Destination is what a job's secrets are read for: its account and its key's binding, its challenge (the DNS
-// provider, where it sends them) and the names of its secrets. A staging test keeps its order's, as it takes the same
+// provider, where it sends them) and the names of its secrets (a job that names others than the order's is given none). A staging test keeps its order's, as it takes the same
 // secrets (it sends no EAB).
 func (j Job) Destination() string {
 	raw, _ := json.Marshal([]any{j.AccountID, j.AccountBinding, j.Challenge, j.SecretNames}) // cannot fail
@@ -196,7 +196,7 @@ func (is *Issuer) Issue(ctx context.Context, job Job) Result {
 }
 
 func (is *Issuer) issue(ctx context.Context, job Job) (certPEM, chainPEM, accountURI string, err error) {
-	key, err := pki.ParseKey([]byte(job.Secrets[AccountKey]))
+	key, err := accountSigner(job.Secrets[AccountKey])
 	if err != nil {
 		return "", "", "", msg.New(accountKeyInvalid)
 	}
@@ -387,7 +387,7 @@ func register(ctx context.Context, client *xacme.Client, job Job) error {
 		acct.Contact = []string{"mailto:" + job.Email}
 	}
 	if job.EABKeyID != "" {
-		hmac, err := decodeEAB(string(job.Secrets[EABHMAC]))
+		hmac, err := decodeEAB(job.Secrets[EABHMAC])
 		if err != nil {
 			return err
 		}
@@ -411,8 +411,11 @@ func register(ctx context.Context, client *xacme.Client, job Job) error {
 }
 
 // decodeEAB reads an EAB HMAC key, base64url as CAs hand it out, padded or not.
-func decodeEAB(s string) ([]byte, error) {
-	s = strings.TrimRight(strings.TrimSpace(s), "=")
+// accountSigner is the account's signer, from its PEM.
+func accountSigner(v secret.SecretValue) (crypto.Signer, error) { return pki.ParseKey([]byte(v)) }
+
+func decodeEAB(v secret.SecretValue) ([]byte, error) {
+	s := strings.TrimRight(strings.TrimSpace(string(v)), "=")
 	b, err := base64.RawURLEncoding.DecodeString(s)
 	if err != nil || len(b) == 0 {
 		return nil, msg.New(eabInvalid)

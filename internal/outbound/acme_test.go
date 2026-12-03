@@ -1,8 +1,10 @@
 package outbound
 
 import (
+	"crypto/x509"
 	"database/sql"
 	"encoding/json"
+	"encoding/pem"
 	"path/filepath"
 	"testing"
 	"time"
@@ -12,24 +14,33 @@ import (
 	"github.com/andaru-project/andaru/internal/acme"
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/delivery"
+	"github.com/andaru-project/andaru/internal/pki"
 )
 
-// An order and its result cross the bus non-durably: neither is in the bus's log, which would keep the credentials.
+// An order and its result cross the bus non-durably: neither is in the bus's log.
 func TestACMEOrderRoundTripIsNotDurable(t *testing.T) {
 	b := newBench(t)
 	results := make(chan acme.Result, 1)
 	if _, err := b.bus.Subscribe(acme.ResultFilter, func(_ string, payload []byte) {
-		var e struct{ Data acme.Result }
-		_ = json.Unmarshal(payload, &e)
-		results <- e.Data
+		var e struct {
+			Type string
+			Data acme.Result
+		}
+		if json.Unmarshal(payload, &e) == nil && e.Type == acme.ResultType { // not an HTTP-01 responder's readiness
+			results <- e.Data
+		}
 	}); err != nil {
 		t.Fatal(err)
 	}
 	b.run(&Service{})
 	job := acme.Job{JobID: "j1", OrderID: "aco_1", AccountID: "aca_1", DirectoryURL: "https://acme.invalid/directory",
-		Domains: []string{"edge.example.com"}, CSR: []byte{1}, Challenge: acme.Challenge{Type: "http-01"},
+		Domains: []string{"edge.example.com"}, CSR: []byte{1},
+		Challenge:   acme.Challenge{Type: "dns-01", DNS01: &acme.DNS01{Provider: "webhook", URL: "https://hook.example/"}}, // no HTTP-01 responder
 		SecretNames: map[string]string{acme.AccountKey: "acme_key"}}
-	b.secrets["aco_1"] = delivery.SavedSecrets{Destination: job.Destination(), Values: map[string]string{"acme_key": "not a key: secret-material"}}
+	key, _ := pki.GenerateKey("ecdsa-p256")
+	der, _ := x509.MarshalPKCS8PrivateKey(key)
+	b.secrets["aco_1"] = delivery.SavedSecrets{Destination: job.Destination(),
+		Values: map[string]string{"acme_key": string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))}}
 	b.writeSecrets()
 	send := func(job acme.Job) acme.Result {
 		t.Helper()
@@ -48,9 +59,10 @@ func TestACMEOrderRoundTripIsNotDurable(t *testing.T) {
 		}
 		return acme.Result{}
 	}
-	// The job names its account key; andaru-outbound reads it from the secrets file, and the issuer finds it is none.
+	// The job names its account key; andaru-outbound reads it from the secrets file, and the issuer, which takes it,
+	// gets as far as the directory, which does not exist.
 	if r := send(job); r.JobID != "j1" || r.OrderID != "aco_1" || r.AccountID != "aca_1" || r.OK || r.Error == nil ||
-		r.Error.Key != "acme.accountKeyInvalid" {
+		r.Error.Key == "acme.accountKeyInvalid" || r.Error.Key == "acme.secretsUnavailable" {
 		t.Fatalf("result %+v", r)
 	}
 	// A job for another provider than the one its secrets were saved for is not given them.

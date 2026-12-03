@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"maps"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -372,5 +373,44 @@ func TestACMECertificateChanges(t *testing.T) {
 	normalizeDeclaration(&d)
 	if d.ACME.Accounts != nil || d.ACME.Orders != nil {
 		t.Fatal("empty ACME slices not cleared during normalization")
+	}
+}
+
+// Each credential an order's job takes is named by its place: the account's key and EAB key, and each provider's own.
+func TestACMEOrderSecretPlaces(t *testing.T) {
+	s := seededState(t)
+	accountID, s, err := acmeCreate(t, &s, "acme.accounts", map[string]any{"name": "le", "directoryUrl": "https://ca.example/dir", "email": "a@example.com",
+		"eabKeyId": "kid", "eabHmacRef": secretSet("acme_eab", "aGVsbG8")}, "8")
+	if err != nil {
+		t.Fatalf("create account: %s", faultText(err))
+	}
+	key := ACMESecretName(accountID, "key")
+	for i, c := range []struct {
+		provider string
+		block    map[string]any
+		want     map[string]string
+	}{
+		{"porkbun", map[string]any{"porkbun": map[string]any{"apiKeyRef": secretSet("acme_pk", "k"), "secretKeyRef": secretSet("acme_sk", "s")}},
+			map[string]string{acme.APIKey: "acme_pk", acme.SecretKey: "acme_sk"}},
+		{"acme-dns", map[string]any{"acmeDns": map[string]any{"serverUrl": "https://auth.example", "username": "u", "subdomain": "sub",
+			"passwordRef": secretSet("acme_pw", "p")}}, map[string]string{acme.Password: "acme_pw"}},
+		{"webhook", map[string]any{"webhook": map[string]any{"url": "https://hook.example/dns", "authorizationRef": secretSet("acme_auth", "a")}},
+			map[string]string{acme.Authorization: "acme_auth"}},
+	} {
+		dns01 := map[string]any{"provider": c.provider}
+		maps.Copy(dns01, c.block)
+		order := map[string]any{"name": c.provider, "accountId": accountID, "domains": []string{c.provider + ".example.com"}, "keyAlgorithm": "ecdsa-p256",
+			"enabled": true, "challenge": map[string]any{"type": "dns-01", "dns01": dns01}}
+		var id string
+		if id, s, err = acmeCreate(t, &s, "acme.orders", order, Version(strconv.Itoa(9+i))); err != nil {
+			t.Fatalf("create %s order: %s", c.provider, faultText(err))
+		}
+		want := map[string]string{acme.AccountKey: key, acme.EABHMAC: "acme_eab"}
+		maps.Copy(want, c.want)
+		for _, o := range acmeSettingsOf(&s).Orders {
+			if o.ID == id && !maps.Equal(o.Secrets, want) {
+				t.Errorf("%s secrets %v, want %v", c.provider, o.Secrets, want)
+			}
+		}
 	}
 }
