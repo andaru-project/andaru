@@ -357,10 +357,14 @@ func TestSyncRestoreRefusals(t *testing.T) {
 	}
 	job := b.askFetch(t, api, src.signer())
 	b.deliverFetch(t, outboundFetch(t, src.bare, b.sync.inbox, job))
-	for _, caps := range [][]authz.Capability{{authz.BackupsCreate, authz.BackupsRestore}, {authz.BackupsCreate, authz.BackupsExportSecrets}} {
-		if code, body := preview(good, caps...); code != http.StatusForbidden {
-			t.Fatalf("preview with %v: %d %s", caps, code, body)
+	// backups.restore is the route's to ask for, backups.exportSecrets the handler's.
+	for _, path := range []string{"/api/v1/sync/restore/fetch", "/api/v1/sync/restore/preview", "/api/v1/sync/restore"} {
+		if route, ok := routeForRequest(http.MethodPost, path); !ok || route.Capability != authz.BackupsRestore {
+			t.Fatalf("POST %s asks for %+v", path, route)
 		}
+	}
+	if code, body := preview(good, authz.BackupsCreate, authz.BackupsRestore); code != http.StatusForbidden {
+		t.Fatalf("preview without backups.exportSecrets: %d %s", code, body)
 	}
 	if code, body := preview(restoreBody(src.sealed, "a wrong passphrase", nil), restoreCaps...); code != http.StatusUnprocessableEntity || !strings.Contains(body, string(backupPassphraseInvalid)) {
 		t.Fatalf("preview with a wrong passphrase: %d %s", code, body)

@@ -52,6 +52,23 @@ func ParseSigner(line string) (string, error) {
 	return who + " " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(parsed))), nil
 }
 
+// ParseSigners reads allowed signers, one per line, as ParseSigner does; the 1-based number of the first that is not
+// one, or of the line past MaxSigners.
+func ParseSigners(lines []string) ([]string, int) {
+	if len(lines) == 0 || len(lines) > MaxSigners {
+		return nil, max(len(lines), 1)
+	}
+	out := make([]string, 0, len(lines))
+	for i, line := range lines {
+		parsed, err := ParseSigner(line)
+		if err != nil {
+			return nil, i + 1
+		}
+		out = append(out, parsed)
+	}
+	return out, 0
+}
+
 // Verified is a head that passed Verify: its signer's principal, its committer date, and the documents of the
 // shared folder and the node's.
 type Verified struct {
