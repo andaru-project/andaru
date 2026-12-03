@@ -3,6 +3,7 @@ package outbound
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -14,9 +15,11 @@ import (
 const (
 	// acmeResultUnpublished is why an order that got its certificate failed: its result did not reach the engine.
 	acmeResultUnpublished msg.Key = "acme.resultUnpublished"
-	// acmeSecretsUnavailable is why an order failed before it started: its credentials were not in the secrets file
-	// for it, as the engine read the order. The next run reads them again.
-	acmeSecretsUnavailable msg.Key = "acme.secretsUnavailable"
+	// acmeSecrets are why an order failed before it started, by why its credentials could not be read: the order's
+	// words for Service.secrets's channel-worded ones.
+	acmeSecretsUnreadable msg.Key = "acme.secrets.unreadable"
+	acmeSecretsElsewhere  msg.Key = "acme.secrets.otherDestination"
+	acmeSecretsMissing    msg.Key = "acme.secrets.missing"
 )
 
 const (
@@ -92,7 +95,7 @@ func (s *Service) handleACME(ctx context.Context, c *bus.Client, http01Slot, dns
 	if err != nil {
 		s.Log.Warn("ACME order without its secrets", "order", orderID, "job", e.Data.JobID, "error", err)
 		res = acme.Result{JobID: e.Data.JobID, OrderID: orderID, AccountID: e.Data.AccountID, StagingTest: e.Data.StagingTest,
-			Error: msg.New(acmeSecretsUnavailable)}
+			Error: acmeSecretsError(err)}
 	} else {
 		e.Data.Secrets = secrets
 		res = runIssuer.Issue(jobCtx, e.Data)
@@ -125,4 +128,18 @@ func (s *Service) handleACME(ctx context.Context, c *bus.Client, http01Slot, dns
 			}
 		}
 	}
+}
+
+// acmeSecretsError is err, from Service.secrets, in an order's words.
+func acmeSecretsError(err error) *msg.Error {
+	m, _ := errors.AsType[*msg.Error](err)
+	switch {
+	case m != nil && m.Key == secretsElsewhere:
+		return msg.New(acmeSecretsElsewhere)
+	case m != nil && m.Key == secretsMissing:
+		return msg.New(acmeSecretsMissing)
+	case m != nil && m.Key == secretsUnreadable:
+		return msg.New(acmeSecretsUnreadable).With(m.Params)
+	}
+	return msg.Wrap(acmeSecretsUnreadable, err)
 }

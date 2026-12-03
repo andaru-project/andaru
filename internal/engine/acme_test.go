@@ -197,7 +197,7 @@ func TestACMEInitialIssuanceBindsCertificate(t *testing.T) {
 	job := b.jobs[0]
 	rawJob := string(mustJSON(t, job))
 	if job.DirectoryURL != "https://ca.example/dir" || job.StagingTest || job.SecretNames[acme.APIToken] != "acme_cf" || strings.Contains(rawJob, saved.keyPEM) ||
-		!b.filed[0] {
+		strings.Contains(rawJob, "value of ") || !b.filed[0] {
 		t.Fatalf("job %+v", job)
 	}
 	if !slices.Equal(b.renewed, []string{saved.certID + " acme"}) {

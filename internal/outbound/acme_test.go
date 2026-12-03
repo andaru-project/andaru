@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,7 +34,7 @@ func TestACMEOrderRoundTripIsNotDurable(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.run(&Service{})
-	job := acme.Job{JobID: "j1", OrderID: "aco_1", AccountID: "aca_1", DirectoryURL: "https://acme.invalid/directory",
+	job := acme.Job{JobID: "j1", OrderID: "aco_1", AccountID: "aca_1", DirectoryURL: "http://127.0.0.1:1/directory", // refused at once
 		Domains: []string{"edge.example.com"}, CSR: []byte{1},
 		Challenge:   acme.Challenge{Type: "dns-01", DNS01: &acme.DNS01{Provider: "webhook", URL: "https://hook.example/"}}, // no HTTP-01 responder
 		SecretNames: map[string]string{acme.AccountKey: "acme_key"}}
@@ -62,12 +63,12 @@ func TestACMEOrderRoundTripIsNotDurable(t *testing.T) {
 	// The job names its account key; andaru-outbound reads it from the secrets file, and the issuer, which takes it,
 	// gets as far as the directory, which does not exist.
 	if r := send(job); r.JobID != "j1" || r.OrderID != "aco_1" || r.AccountID != "aca_1" || r.OK || r.Error == nil ||
-		r.Error.Key == "acme.accountKeyInvalid" || r.Error.Key == "acme.secretsUnavailable" {
+		r.Error.Key == "acme.accountKeyInvalid" || strings.HasPrefix(string(r.Error.Key), "acme.secrets.") {
 		t.Fatalf("result %+v", r)
 	}
 	// A job for another provider than the one its secrets were saved for is not given them.
 	job.JobID, job.Challenge = "j2", acme.Challenge{Type: "dns-01", DNS01: &acme.DNS01{Provider: "webhook", URL: "https://elsewhere.example/"}}
-	if r := send(job); r.JobID != "j2" || r.OK || r.Error == nil || r.Error.Key != "acme.secretsUnavailable" {
+	if r := send(job); r.JobID != "j2" || r.OK || r.Error == nil || r.Error.Key != "acme.secrets.otherDestination" {
 		t.Fatalf("result %+v", r)
 	}
 	db, err := sql.Open("sqlite3", filepath.Join(b.dir, "bus.db"))

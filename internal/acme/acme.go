@@ -115,8 +115,8 @@ const (
 )
 
 // Destination is what a job's secrets are read for: its account and its key's binding, its challenge (the DNS
-// provider, where it sends them) and the names of its secrets (a job that names others than the order's is given none). A staging test keeps its order's, as it takes the same
-// secrets (it sends no EAB).
+// provider, where it sends them) and the names of its secrets (a job that names others than the order's is given
+// none). A staging test keeps its order's, as it takes the same secrets (it sends no EAB).
 func (j Job) Destination() string {
 	raw, _ := json.Marshal([]any{j.AccountID, j.AccountBinding, j.Challenge, j.SecretNames}) // cannot fail
 	return string(raw)
@@ -410,10 +410,10 @@ func register(ctx context.Context, client *xacme.Client, job Job) error {
 	return nil
 }
 
-// decodeEAB reads an EAB HMAC key, base64url as CAs hand it out, padded or not.
 // accountSigner is the account's signer, from its PEM.
 func accountSigner(v secret.SecretValue) (crypto.Signer, error) { return pki.ParseKey([]byte(v)) }
 
+// decodeEAB reads an EAB HMAC key, base64url as CAs hand it out, padded or not.
 func decodeEAB(v secret.SecretValue) ([]byte, error) {
 	s := strings.TrimRight(strings.TrimSpace(string(v)), "=")
 	b, err := base64.RawURLEncoding.DecodeString(s)

@@ -407,10 +407,17 @@ func TestACMEOrderSecretPlaces(t *testing.T) {
 		}
 		want := map[string]string{acme.AccountKey: key, acme.EABHMAC: "acme_eab"}
 		maps.Copy(want, c.want)
+		found := false
 		for _, o := range acmeSettingsOf(&s).Orders {
-			if o.ID == id && !maps.Equal(o.Secrets, want) {
-				t.Errorf("%s secrets %v, want %v", c.provider, o.Secrets, want)
+			if o.ID == id {
+				found = true
+				if !maps.Equal(o.Secrets, want) {
+					t.Errorf("%s secrets %v, want %v", c.provider, o.Secrets, want)
+				}
 			}
+		}
+		if !found {
+			t.Errorf("%s order %s not in the settings", c.provider, id)
 		}
 	}
 }
