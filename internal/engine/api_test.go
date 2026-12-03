@@ -13,6 +13,9 @@ import (
 
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/redact"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 func rootRequest(method, path string) *http.Request {
@@ -271,4 +274,34 @@ func TestAPIPropagatesRequestCancellation(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	assertAPIError(t, w, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE")
+}
+
+// An error's body holds no secret the engine knows, in its message or params; a success's is as the handler wrote it.
+func TestErrorBodiesAreScrubbed(t *testing.T) {
+	defer redact.Learn(nil)
+	redact.Learn([]secret.SecretValue{"hunter2!x"})
+	rec := httptest.NewRecorder()
+	writeMessage(rec, httptest.NewRequest(http.MethodGet, "/", nil), http.StatusBadGateway, "upstream",
+		msg.Wrap("outbound.secrets.unreadable", errors.New("open hunter2!x: denied")))
+	if body := rec.Body.String(); rec.Code != http.StatusBadGateway || strings.Contains(body, "hunter2") || !strings.Contains(body, "open ***") || !json.Valid([]byte(body)) {
+		t.Errorf("error: %d %s", rec.Code, body)
+	}
+	rec = httptest.NewRecorder()
+	writeJSON(rec, httptest.NewRequest(http.MethodGet, "/", nil), http.StatusOK, map[string]string{"value": "hunter2!x"})
+	if body := rec.Body.String(); body != `{"value":"hunter2!x"}`+"\n" {
+		t.Errorf("success: %s", body)
+	}
+}
+
+// The learner gives the outputs the store's values, and keeps the last it read when a read fails.
+func TestSecretLearner(t *testing.T) {
+	defer redact.Learn(nil)
+	values, err := []secret.SecretValue{"hunter2!x"}, error(nil)
+	learn := secretLearner(context.Background(), func(context.Context) ([]secret.SecretValue, error) { return values, err })
+	learn()
+	values, err = nil, errors.New("store locked")
+	learn()
+	if got := string(redact.JSON([]byte(`"hunter2!x"`), redact.KnownData())); got != `"***"` {
+		t.Fatalf("scrubbed %s", got)
+	}
 }

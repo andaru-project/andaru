@@ -6,7 +6,9 @@ import (
 	"flag"
 	"fmt"
 	"github.com/andaru-project/andaru/internal/engine"
+	"github.com/andaru-project/andaru/internal/redact"
 	"io"
+	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -111,6 +113,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			fmt.Fprintln(stderr, "a factory reset is in progress; the engine starts when it has the fresh state")
 			return 0
 		}
+		slog.SetDefault(engineLogger(stderr))
 		var err error
 		if !webConfigured {
 			err = engine.Serve(ctx, *socket, stateDir)
@@ -124,13 +127,17 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			})
 		}
 		if err != nil {
-			fmt.Fprintln(stderr, err)
+			fmt.Fprintln(stderr, redact.Text(err.Error(), redact.Known()))
 			return 1
 		}
 		return 0
 	}
 	return runCtl(ctx, *socket, flags.Args(), stdin, stdout, stderr)
 }
+
+// engineLogger is the engine's logger: its logs, in the journal, are scrubbed of the secrets it knows and of what a
+// log attribute's name says is one.
+func engineLogger(w io.Writer) *slog.Logger { return slog.New(redact.Handler(slog.NewTextHandler(w, nil))) }
 
 type repeatedFlags []string
 

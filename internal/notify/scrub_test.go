@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"maps"
 	"net/url"
@@ -40,57 +39,6 @@ var testSecrets = map[string]secret.SecretValue{
 }
 
 var testValues = slices.Collect(maps.Values(testSecrets))
-
-func TestScrubText(t *testing.T) {
-	forms := secretForms(testValues)
-	for _, c := range []struct{ in, want string }{
-		{`Post "https://hooks.example/T0KEN/abc?x=1&y=2": dial tcp: refused`, `Post "***": dial tcp: refused`},
-		{"token=" + url.QueryEscape("s3cr3t-T0ken+/=") + "&a=b", "token=***&a=b"},
-		{"/bot" + url.PathEscape("s3cr3t-T0ken+/=") + "/send", "/bot***/send"},
-		{`{"password":"pa\"ss\\word"}`, `{"password":"***"}`},
-		{"auth " + base64.StdEncoding.EncodeToString([]byte("hunter2!x")), "auth ***"},
-		{"failed: https://hooks.example/T0K…", "failed: ***…"},           // cut short
-		{"failed: https://hooks.example/T0K", "failed: https://***/T0K"}, // not cut: only its host is found
-		{"no secret here, hunter…", "no secret here, ***…"},
-		{"xxabcdefghijklyy", "xx***yy"},
-		{"pin 12345 in 12345 items", "pin 12345 in 12345 items"}, // too short: left as it is
-		{"no secret here, hunter", "no secret here, hunter"},
-		{"ends in https", "ends in https"}, // a start shorter than minSecret
-		{"bad line MIIBVQIBADANBgkqhkiG9w0BAQEFAASC in key", "bad line *** in key"},
-		{"dial tcp: lookup hooks.example: no such host", "dial tcp: lookup ***: no such host"},
-		{fmt.Sprintf("bad password %q", `p"ss<w0rd&x/y`), "bad password \"***\""},
-		{`{"p":"p\"ss<w0rd&x\/y"}`, `{"p":"***"}`}, // JSON without HTML escaping, slashes escaped
-		{`{"p":"p\"ss\u003cw0rd\u0026x/y"}`, `{"p":"***"}`},
-		{"Post https://bob:***@hooks.example/T0KEN-abcdef: EOF", "Post ***: EOF"},
-		{"GET /T0KEN-abcdef failed", "GET *** failed"},
-		{"the webhook answered 503", "the webhook answered 503"}, // a lone host name is not looked for alone
-		{"lookup xn--bcher-kva.example: no such host", "lookup ***: no such host"},
-		{"token=s3cr3t-T0k… (HTTP 400)", "token=***… (HTTP 400)"},
-		{"key abc defgh", "key ***"}, // as Clip leaves a tab
-		{"line ZZBVQIBADANBgkqhkiG9w0BAQEFAAZZ", "line ***"},
-		{"", ""},
-	} {
-		if got := scrubText(c.in, forms); got != c.want {
-			t.Errorf("scrubText(%q) = %q, want %q", c.in, got, c.want)
-		}
-	}
-}
-
-// A password sent in base64 after a user name (Basic, SMTP PLAIN) is found at any alignment: no more is left of it
-// than the groups it shares with the bytes around it, two bytes of it at each end at most.
-func TestScrubBasicCredentials(t *testing.T) {
-	for _, password := range []string{"correct-horse-battery", "hunter", "hunter7"} { // short ones share most groups
-		forms := secretForms([]secret.SecretValue{secret.SecretValue(password)})
-		for _, user := range []string{"u", "us", "use", "user", "\x00admin\x00"} {
-			enc := base64.StdEncoding.EncodeToString([]byte(user + ":" + password))
-			got := scrubText("Authorization: Basic "+enc, forms)
-			before, after, found := strings.Cut(strings.TrimPrefix(got, "Authorization: Basic "), "***")
-			if !found || len(before) > len(user)/3*4+4 || len(after) > 4 {
-				t.Errorf("%q after user %q: %q", password, user, got)
-			}
-		}
-	}
-}
 
 func TestScrubRaise(t *testing.T) {
 	r := Raise{Key: "k", Severity: Warning,

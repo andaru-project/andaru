@@ -1,0 +1,165 @@
+package redact
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/andaru-project/andaru/internal/secret"
+)
+
+// testSecrets are a secret store's values, by a name that says what each is for.
+var testSecrets = map[string]secret.SecretValue{
+	"hookURL":   "https://hooks.example/T0KEN/abc?x=1&y=2",
+	"apiToken":  "s3cr3t-T0ken+/=",
+	"password":  "hunter2!x",
+	"quoted":    `pa"ss\word`,
+	"pin":       "12345", // too short to look for
+	"overlapA":  "abcdefgh",
+	"overlapB":  "efghijkl",
+	"tlsKey":    "-----BEGIN KEY-----\nMIIBVQIBADANBgkqhkiG9w0BAQEFAASC\n-----END KEY-----",
+	"sameValue": "hunter2!x", // the same value under another name
+	"html":      `p"ss<w0rd&x/y`,
+	"userURL":   "https://bob:pw-secret@hooks.example/T0KEN-abcdef",
+	"lanURL":    "http://webhook:9000/hook-path",
+	"idnURL":    "https://Bücher.example/hook",
+	"argKey":    "sk-live-abcdef123",
+	"tabbed":    "abc\tdefgh",
+	"crlfKey":   "-----BEGIN KEY-----\r\nZZBVQIBADANBgkqhkiG9w0BAQEFAAZZ\r\n-----END KEY-----",
+}
+
+var testValues = slices.Collect(maps.Values(testSecrets))
+
+func TestScrubText(t *testing.T) {
+	forms := Forms(testValues)
+	for _, c := range []struct{ in, want string }{
+		{`Post "https://hooks.example/T0KEN/abc?x=1&y=2": dial tcp: refused`, `Post "***": dial tcp: refused`},
+		{"token=" + url.QueryEscape("s3cr3t-T0ken+/=") + "&a=b", "token=***&a=b"},
+		{"/bot" + url.PathEscape("s3cr3t-T0ken+/=") + "/send", "/bot***/send"},
+		{`{"password":"pa\"ss\\word"}`, `{"password":"***"}`},
+		{"auth " + base64.StdEncoding.EncodeToString([]byte("hunter2!x")), "auth ***"},
+		{"failed: https://hooks.example/T0K…", "failed: ***…"},           // cut short
+		{"failed: https://hooks.example/T0K", "failed: https://***/T0K"}, // not cut: only its host is found
+		{"no secret here, hunter…", "no secret here, ***…"},
+		{"xxabcdefghijklyy", "xx***yy"},
+		{"pin 12345 in 12345 items", "pin 12345 in 12345 items"}, // too short: left as it is
+		{"no secret here, hunter", "no secret here, hunter"},
+		{"ends in https", "ends in https"}, // a start shorter than MinSecret
+		{"bad line MIIBVQIBADANBgkqhkiG9w0BAQEFAASC in key", "bad line *** in key"},
+		{"dial tcp: lookup hooks.example: no such host", "dial tcp: lookup ***: no such host"},
+		{fmt.Sprintf("bad password %q", `p"ss<w0rd&x/y`), "bad password \"***\""},
+		{`{"p":"p\"ss<w0rd&x\/y"}`, `{"p":"***"}`}, // JSON without HTML escaping, slashes escaped
+		{`{"p":"p\"ss\u003cw0rd\u0026x/y"}`, `{"p":"***"}`},
+		{"Post https://bob:***@hooks.example/T0KEN-abcdef: EOF", "Post ***: EOF"},
+		{"GET /T0KEN-abcdef failed", "GET *** failed"},
+		{"the webhook answered 503", "the webhook answered 503"}, // a lone host name is not looked for alone
+		{"lookup xn--bcher-kva.example: no such host", "lookup ***: no such host"},
+		{"token=s3cr3t-T0k… (HTTP 400)", "token=***… (HTTP 400)"},
+		{"key abc defgh", "key ***"}, // as Clip leaves a tab
+		{"line ZZBVQIBADANBgkqhkiG9w0BAQEFAAZZ", "line ***"},
+		{"", ""},
+	} {
+		if got := Text(c.in, forms); got != c.want {
+			t.Errorf("Text(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+// A password sent in base64 after a user name (Basic, SMTP PLAIN) is found at any alignment: no more is left of it
+// than the groups it shares with the bytes around it, two bytes of it at each end at most.
+func TestScrubBasicCredentials(t *testing.T) {
+	for _, password := range []string{"correct-horse-battery", "hunter", "hunter7"} { // short ones share most groups
+		forms := Forms([]secret.SecretValue{secret.SecretValue(password)})
+		for _, user := range []string{"u", "us", "use", "user", "\x00admin\x00"} {
+			enc := base64.StdEncoding.EncodeToString([]byte(user + ":" + password))
+			got := Text("Authorization: Basic "+enc, forms)
+			before, after, found := strings.Cut(strings.TrimPrefix(got, "Authorization: Basic "), "***")
+			if !found || len(before) > len(user)/3*4+4 || len(after) > 4 {
+				t.Errorf("%q after user %q: %q", password, user, got)
+			}
+		}
+	}
+}
+
+// A JSON document's strings are scrubbed, and its keys and numbers kept as they were; one with no form is b itself.
+func TestJSON(t *testing.T) {
+	forms := DataForms(testValues)
+	in := []byte(`{"n":12345678901234567890,"detail":"Post \"https://hooks.example/T0KEN/abc?x=1&y=2\": EOF","hunter2!x":[1,"a<b"],"key":"k"}`)
+	if got := string(JSON(in, forms)); got != `{"detail":"Post \"***\": EOF","hunter2!x":[1,"a<b"],"key":"k","n":12345678901234567890}` {
+		t.Errorf("JSON = %s", got)
+	}
+	// The base64 groups a short value shares with its neighbours are data's as often as not: left as they are.
+	short := DataForms([]secret.SecretValue{"hunter"})
+	group := base64.StdEncoding.EncodeToString([]byte("xhunter"))[4:8]
+	if got := string(JSON([]byte(`{"pem":"AAAA`+group+`AAAA","n":"hunter"}`), short)); got != `{"n":"***","pem":"AAAA`+group+`AAAA"}` {
+		t.Errorf("JSON with a short value = %s", got)
+	}
+	// A secret URL's host is a machine's name in data, and a form's start before a cut is what a publisher that reads
+	// its event back could learn a secret from a character at a time: both stay.
+	data := `{"domains":["hooks.example","xn--bcher-kva.example"],"detail":"https://hooks.example/T0K…"}`
+	if got := string(JSON([]byte(`{"d":"lookup en1abc2def3.m.example: no such host"}`), DataForms([]secret.SecretValue{"https://en1abc2def3.m.example/"}))); got != `{"d":"lookup ***: no such host"}` {
+		t.Errorf("a host that is all its URL says: %s", got)
+	}
+	if got := string(JSON([]byte(`{"d":"mail.example.com"}`), DataForms([]secret.SecretValue{"smtp://u:pw-secret@mail.example.com:587"}))); got != `{"d":"mail.example.com"}` {
+		t.Errorf("the host of a URL with a password: %s", got)
+	}
+	if got := string(JSON([]byte(data), forms)); got != data {
+		t.Errorf("JSON(%s) = %s", data, got)
+	}
+	plain := []byte(`{"a":"no secret here"}`)
+	if got := JSON(plain, forms); &got[0] != &plain[0] {
+		t.Errorf("JSON with no form = %s, a copy", got)
+	}
+	for _, in := range []string{`{"a":"hunter2!x"} {"b":1}`, `not JSON hunter2!x`} {
+		if got := string(JSON([]byte(in), forms)); strings.Contains(got, "hunter2") {
+			t.Errorf("JSON(%q) = %q", in, got)
+		}
+	}
+}
+
+func TestSecretName(t *testing.T) {
+	for name, want := range map[string]bool{
+		"password": true, "passwd": true, "apiKey": true, "APIKey": true, "auth_token": true, "PSK": true,
+		"private-key": true, "ddns.secret": true, "Authorization": true, "tokens": true, "key": true, "key2": true,
+		"SSHKey": true, "keyboard": false, "monkey": false, "publicKey": false, "keyId": false, "tokenExpiry": false, "error": false,
+		"notification": false, "authority": false, "": false,
+	} {
+		if got := Secret(name); got != want {
+			t.Errorf("Secret(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+// A log record's message and texts are scrubbed of the known secrets, and an attribute that names a secret is hidden.
+func TestHandler(t *testing.T) {
+	defer Learn(nil)
+	var out strings.Builder
+	log := slog.New(Handler(slog.NewTextHandler(&out, &slog.HandlerOptions{
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			if a.Key == slog.TimeKey {
+				return slog.Attr{}
+			}
+			return a
+		}})))
+	before := log.With("early", "hunter2!x") // known only later: left as it was
+	Learn(testValues)
+	log.With("url", "https://hooks.example/T0KEN/abc?x=1&y=2").Info("sent with hunter2!x",
+		"error", errors.New("bad token s3cr3t-T0ken+/="), "apiKey", 42, "count", 3,
+		slog.Group("g", "auth", "plain", "list", []string{"hunter2!x"}), "ok", errors.New("fine"), "out", []byte("got hunter2!x"),
+		"raw", json.RawMessage(`"hunter2!x"`), "at", (*time.Time)(nil))
+	before.Info("x")
+	log.WithGroup("w").Info("in a group", "a", "hunter2!x")
+	want := `level=INFO msg="sent with ***" url=*** error="bad token ***" apiKey=*** count=3 g.auth=*** g.list=[***] ok=fine out="got ***" raw="\"***\"" at=<nil>` + "\n" +
+		`level=INFO msg=x early=hunter2!x` + "\n" + `level=INFO msg="in a group" w.a=***` + "\n"
+	if out.String() != want {
+		t.Errorf("logged\n%s\nwant\n%s", out.String(), want)
+	}
+}

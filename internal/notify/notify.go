@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -25,6 +24,7 @@ import (
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/redact"
 )
 
 // Message keys of the notifications layer.
@@ -283,7 +283,7 @@ func (l *Layer) handle(m bus.Message) error {
 	// failure is logged, not retried: retrying the event would hold up every notification after it.
 	if send && l.deliver != nil {
 		if err := l.deliver(e, r, payload); err != nil {
-			l.log.Error("notification not handed on to its channels", "source", e.Source, "key", r.Key, "error", err)
+			l.log.Error("notification not handed on to its channels", "source", e.Source, "notification", r.Key, "error", err)
 		}
 	}
 	return nil
@@ -346,11 +346,11 @@ func (l *Layer) apply(tx *sql.Tx, m bus.Message, e *bus.Event) (change, send boo
 		return false, false, err
 	}
 	if !raised {
-		l.log.Info("notification", "type", e.Type, "source", e.Source, "key", r.Key)
+		l.log.Info("notification", "type", e.Type, "source", e.Source, "notification", r.Key)
 		change, err = end(tx, `source = ? AND key = ?`, []any{e.Source, r.Key}, "")
 		return change, false, err
 	}
-	l.log.Info("notification", "type", e.Type, "source", e.Source, "key", r.Key, "severity", r.Severity, "subject", r.Subject.Error())
+	l.log.Info("notification", "type", e.Type, "source", e.Source, "notification", r.Key, "severity", r.Severity, "subject", r.Subject.Error())
 	// An event from the future is dated now: a source does not keep its notification on top by its clock. One read
 	// late, from a backlog, keeps the time it happened.
 	at := time.Now()
@@ -376,14 +376,7 @@ func (l *Layer) again(seq int64, stage string) bool {
 // tags) and the line and paragraph separators. The zero-width joiner and non-joiner stay: emoji and many scripts
 // need them.
 func text(s string, max int, lines bool) bool {
-	return utf8.ValidString(s) && len(s) <= max && !strings.ContainsFunc(s, func(c rune) bool { return banned(c, lines) })
-}
-
-// banned reports whether text may not hold c: control characters (but a new line where lines may break), invisible
-// format characters other than the zero-width joiner and non-joiner, and line and paragraph separators.
-func banned(c rune, lines bool) bool {
-	return unicode.IsControl(c) && !(lines && c == '\n') || unicode.Is(unicode.Cf, c) && c != '\u200c' && c != '\u200d' ||
-		c == '\u2028' || c == '\u2029'
+	return utf8.ValidString(s) && len(s) <= max && !strings.ContainsFunc(s, func(c rune) bool { return redact.Banned(c, lines) })
 }
 
 // Detail makes s, such as an error a tool wrote, a detail the layer accepts: what text may not hold becomes a space,
@@ -395,13 +388,13 @@ func Subject(s string) string { return clean(s, 256, false) }
 
 func clean(s string, max int, lines bool) string {
 	s = strings.Map(func(c rune) rune {
-		if banned(c, lines) {
+		if redact.Banned(c, lines) {
 			return ' '
 		}
 		return c
 	}, strings.ToValidUTF8(s, "\uFFFD"))
 	if len(s) > max {
-		s = strings.ToValidUTF8(s[:max-len(ellipsis)], "") + ellipsis // drops a character the cut split
+		s = strings.ToValidUTF8(s[:max-len(redact.Ellipsis)], "") + redact.Ellipsis // drops a character the cut split
 	}
 	return s
 }

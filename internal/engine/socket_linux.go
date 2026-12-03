@@ -77,6 +77,8 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 			result = err
 		}
 	}()
+	learnSecrets := secretLearner(ctx, store.SecretValues)
+	learnSecrets()
 	cacheRoot := addon.CatalogCacheDir(stateDir)
 	cached, catalogSerial, catalogKey := loadAddonCatalog(cacheRoot)
 	catalog := addon.NewCatalogSource(cached)
@@ -178,7 +180,10 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	writeSecrets()
 	store.OnSave(func(v config.Version) {
 		head(v)
-		go writeSecrets() // a secret no channel or entry references any more leaves the file
+		go func() {
+			learnSecrets() // first: a value andaru-outbound may echo is one the outputs know
+			writeSecrets() // a secret no channel or entry references any more leaves the file
+		}()
 		sources.nudge()
 		feeds.nudge()
 		dynamicDNS.nudge()

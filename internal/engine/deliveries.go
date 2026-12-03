@@ -126,7 +126,7 @@ func deliverNotifications(events *bus.Bus, channels channelReader, secrets *secr
 				continue
 			}
 			if c.Unresolved {
-				log.Warn("notification not sent: the channel's secrets have no value", "channel", c.ID, "name", c.Name, "source", e.Source, "key", r.Key)
+				log.Warn("notification not sent: the channel's secrets have no value", "channel", c.ID, "name", c.Name, "source", e.Source, "notification", r.Key)
 				continue
 			}
 			// The layer records a raise from the future as raised now; the job says the same.

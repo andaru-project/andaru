@@ -1,0 +1,136 @@
+package redact
+
+import (
+	"context"
+	"encoding"
+	"fmt"
+	"log/slog"
+	"reflect"
+	"strings"
+	"unicode"
+)
+
+// Handler is h with each record scrubbed before h writes it: its message and attributes' texts, of the secrets this
+// process knows (Known); and the value of an attribute whose name says it holds a secret (Secret), whatever it is.
+// An attribute added to a logger (WithAttrs) is scrubbed of the secrets known then.
+func Handler(h slog.Handler) slog.Handler { return handler{h} }
+
+type handler struct{ next slog.Handler }
+
+func (h handler) Enabled(ctx context.Context, l slog.Level) bool { return h.next.Enabled(ctx, l) }
+
+func (h handler) Handle(ctx context.Context, r slog.Record) error {
+	forms := Known()
+	c := slog.NewRecord(r.Time, r.Level, Text(r.Message, forms), r.PC)
+	r.Attrs(func(a slog.Attr) bool {
+		c.AddAttrs(attr(a, forms))
+		return true
+	})
+	return h.next.Handle(ctx, c)
+}
+
+func (h handler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	forms, c := Known(), make([]slog.Attr, len(attrs))
+	for i, a := range attrs {
+		c[i] = attr(a, forms)
+	}
+	return handler{h.next.WithAttrs(c)}
+}
+
+func (h handler) WithGroup(name string) slog.Handler { return handler{h.next.WithGroup(name)} }
+
+func attr(a slog.Attr, forms []string) slog.Attr {
+	if Secret(a.Key) {
+		return slog.String(a.Key, Redacted)
+	}
+	v := a.Value.Resolve()
+	switch v.Kind() {
+	case slog.KindString:
+		return slog.String(a.Key, Text(v.String(), forms))
+	case slog.KindGroup:
+		group := v.Group()
+		c := make([]any, len(group))
+		for i, g := range group {
+			c[i] = attr(g, forms)
+		}
+		return slog.Group(a.Key, c...)
+	case slog.KindAny:
+		if len(forms) == 0 {
+			break
+		}
+		s, ok := printed(v.Any())
+		if !ok {
+			return slog.String(a.Key, Redacted) // its error, which may hold the value
+		}
+		if t := Text(s, forms); t != s {
+			return slog.String(a.Key, t)
+		}
+	}
+	return slog.Attr{Key: a.Key, Value: v}
+}
+
+// printed is x as slog's text handler prints it: a nil pointer as <nil>, through MarshalText, a byte slice as text,
+// else as %+v; false when MarshalText fails or panics.
+func printed(x any) (s string, ok bool) {
+	v := reflect.ValueOf(x)
+	if v.Kind() == reflect.Pointer && v.IsNil() {
+		return "<nil>", true
+	}
+	if t, is := x.(encoding.TextMarshaler); is {
+		defer func() {
+			if recover() != nil {
+				s, ok = "", false
+			}
+		}()
+		b, err := t.MarshalText()
+		return string(b), err == nil
+	}
+	if v.Kind() == reflect.Slice && v.Type().Elem().Kind() == reflect.Uint8 {
+		return string(v.Bytes()), true
+	}
+	return fmt.Sprintf("%+v", x), true
+}
+
+// secretParts are the name parts that say an attribute holds a secret; publicNames, names with one that do not.
+var (
+	secretParts = map[string]bool{"password": true, "passwd": true, "passphrase": true, "secret": true, "secrets": true,
+		"token": true, "tokens": true, "key": true, "keys": true, "apikey": true, "auth": true, "authorization": true,
+		"credential": true, "credentials": true, "psk": true, "private": true}
+	publicNames = map[string]bool{"publickey": true, "keyid": true, "tokenexpiry": true}
+)
+
+// Secret reports whether an attribute named name holds a secret: one of its parts, split at case changes, digits and
+// punctuation, is a word such as password, token or key (apiKey, auth_token, PSK); keyboard and monkey are not. A few
+// names with such a part that hold none (publicKey, keyId, tokenExpiry) are allowed.
+func Secret(name string) bool {
+	joined := strings.ToLower(strings.Map(func(c rune) rune {
+		if unicode.IsLetter(c) || unicode.IsDigit(c) {
+			return c
+		}
+		return -1
+	}, name))
+	if publicNames[joined] {
+		return false
+	}
+	var part []rune
+	runes := []rune(name)
+	for i, c := range runes {
+		if !unicode.IsLetter(c) {
+			if secretParts[strings.ToLower(string(part))] {
+				return true
+			}
+			part = part[:0]
+			continue
+		}
+		// A part ends before an upper-case letter that follows a lower-case one, or that starts a word after an
+		// acronym (the K in "APIKey").
+		if len(part) > 0 && unicode.IsUpper(c) && (unicode.IsLower(runes[i-1]) || i+1 < len(runes) && unicode.IsLower(runes[i+1])) {
+			if secretParts[strings.ToLower(string(part))] {
+				return true
+			}
+			part = part[:0]
+		}
+		part = append(part, c)
+	}
+	return secretParts[strings.ToLower(string(part))]
+}

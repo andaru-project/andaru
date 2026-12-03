@@ -65,7 +65,7 @@ var allowed = map[string][]string{
 		"internal/outbound.Service.remoteGit", // writes the deploy key for ssh, for one run
 		"internal/dnsapi.Bearer",              // a DNS provider's Authorization header
 		"internal/dnsapi.PorkbunKeys",         // Porkbun's keys, in its requests' bodies
-		"internal/notify.secretForms",         // the forms notify.Scrub looks for
+		"internal/redact.forms",               // the forms the outputs scrub
 	}, ddnsSenders, notificationSenders, acmeSenders),
 	opBuild: {
 		"internal/engine.syncCoordinator.remote", // the deploy key, read from the sync state directory

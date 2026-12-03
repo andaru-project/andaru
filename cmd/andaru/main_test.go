@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/andaru-project/andaru/internal/config"
+	"github.com/andaru-project/andaru/internal/redact"
+	"github.com/andaru-project/andaru/internal/secret"
 	"io"
 	"net"
 	"net/http"
@@ -687,5 +689,16 @@ func TestCtlDDNS(t *testing.T) {
 	}
 	if code := run(context.Background(), []string{"ctl", "--socket", path, "ddns", "update", "zon_00000000-0000-4000-8000-000000000001"}, strings.NewReader(""), &out, &diag); code != 2 {
 		t.Fatalf("another object's ID: exit %d", code)
+	}
+}
+
+// The engine's logs hold no secret it knows, nor what an attribute's name says is one.
+func TestEngineLoggerScrubs(t *testing.T) {
+	defer redact.Learn(nil)
+	redact.Learn([]secret.SecretValue{"hunter2!x"})
+	var out bytes.Buffer
+	engineLogger(&out).Warn("login hunter2!x refused", "password", "plain-pw", "user", "bob")
+	if s := out.String(); strings.Contains(s, "hunter2") || strings.Contains(s, "plain-pw") || !strings.Contains(s, "user=bob") {
+		t.Fatalf("logged %s", s)
 	}
 }
