@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"slices"
 	"testing"
@@ -11,7 +12,9 @@ import (
 // each place the contract lists them.
 func TestOpenAPIListsEveryCollection(t *testing.T) {
 	raw, err := os.ReadFile("../engine/openapi.json")
-	if err != nil {
+	if errors.Is(err, os.ErrNotExist) {
+		t.Skip("no source tree:", err)
+	} else if err != nil {
 		t.Fatal(err)
 	}
 	var doc any
