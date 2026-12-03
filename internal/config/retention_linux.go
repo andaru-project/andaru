@@ -67,19 +67,10 @@ func (s *Store) PruneHistory(ctx context.Context, keep int, protect func(id int6
 			}
 		}
 		removed = len(pruned)
-		if dryRun {
+		if dryRun || removed == 0 {
 			return nil
 		}
-		// Each prune also finishes what an earlier one left: the object versions and secrets no kept version reads.
 		gone, _ := json.Marshal(pruned)
-		stay, _ := json.Marshal(kept)
-		for _, t := range changeTables {
-			// An object version of a version not kept stays while a kept version reads it: one from it up to the
-			// object's next version.
-			if _, e = conn.ExecContext(ctx, `DELETE FROM `+t+` WHERE version_id NOT IN (SELECT value FROM json_each(?1)) AND NOT EXISTS (SELECT 1 FROM json_each(?1) k WHERE k.value>=`+t+`.version_id AND k.value<coalesce((SELECT min(n.version_id) FROM `+t+` n WHERE n.collection=`+t+`.collection AND n.object_id=`+t+`.object_id AND n.version_id>`+t+`.version_id),9223372036854775807))`, string(stay)); e != nil {
-				return diagnostic("prune-config-changes", e)
-			}
-		}
 		for _, q := range []string{
 			"DELETE FROM version_writers WHERE version_id IN (SELECT value FROM json_each(?))",
 			"DELETE FROM addon_pins WHERE version_id IN (SELECT value FROM json_each(?))",
@@ -88,6 +79,13 @@ func (s *Store) PruneHistory(ctx context.Context, keep int, protect func(id int6
 		} {
 			if _, e = conn.ExecContext(ctx, q, string(gone)); e != nil {
 				return diagnostic("prune-config-versions", e)
+			}
+		}
+		for _, t := range changeTables {
+			// An object version of a version gone stays while a kept version reads it: one from it up to the object's
+			// next version. This also finishes what an earlier prune left.
+			if _, e = conn.ExecContext(ctx, `DELETE FROM `+t+` WHERE version_id NOT IN (SELECT id FROM versions) AND NOT EXISTS (SELECT 1 FROM versions k WHERE k.id>=`+t+`.version_id AND k.id<coalesce((SELECT min(n.version_id) FROM `+t+` n WHERE n.collection=`+t+`.collection AND n.object_id=`+t+`.object_id AND n.version_id>`+t+`.version_id),9223372036854775807))`); e != nil {
+				return diagnostic("prune-config-changes", e)
 			}
 		}
 		if _, e = conn.ExecContext(ctx, "DELETE FROM documents WHERE sha256 NOT IN (SELECT config_sha256 FROM versions)"); e != nil {
@@ -116,7 +114,8 @@ func (s *Store) PruneHistory(ctx context.Context, keep int, protect func(id int6
 			return diagnostic("prune-secrets-delete", e)
 		}
 		// secure_delete leaves the pages' old images in the WAL until a checkpoint.
-		if _, e = sec.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)"); e != nil {
+		var busy, frames, done int
+		if e = sec.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &frames, &done); e != nil || busy != 0 {
 			return diagnostic("prune-secrets-checkpoint", e)
 		}
 		return nil

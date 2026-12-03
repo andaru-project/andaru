@@ -20,7 +20,8 @@ export function HistoryRetentionPanel({ api, canWrite, onSaved, onSessionLost }:
   const load = useCallback(() => api.systemSettings(), [api]);
   const resource = useResource(load, onSessionLost);
   const [draft, setDraft] = useState<number | null>(null);
-  const [count, setCount] = useState<{ keep: number; removes: number; failed?: boolean } | null>(null);
+  // A count holds for the value it was asked for, against the history the setting's version saw.
+  const [count, setCount] = useState<{ keep: number; version: string; removes: number; failed?: boolean } | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const saved = resource.data?.value.history.keepSavedVersions ?? defaultKeep;
@@ -28,24 +29,25 @@ export function HistoryRetentionPanel({ api, canWrite, onSaved, onSessionLost }:
   const valid = Number.isInteger(keep) && keep >= minKeep && keep <= maxKeep;
   // Any change asks: a history held back by a pending apply can be longer than the setting.
   const changed = resource.data !== undefined && valid && keep !== saved;
+  const version = resource.data?.version ?? '0';
 
   useEffect(() => {
     if (!changed) return;
     let current = true;
     const timer = setTimeout(() => {
       api.retentionRemovals(keep).then(
-        (answer) => { if (current) setCount({ keep, removes: answer.removes }); },
-        () => { if (current) setCount({ keep, removes: 0, failed: true }); },
+        (answer) => { if (current) setCount({ keep, version, removes: answer.removes }); },
+        () => { if (current) setCount({ keep, version, removes: 0, failed: true }); },
       );
     }, 300);
     return () => { current = false; clearTimeout(timer); };
-  }, [api, keep, changed]);
+  }, [api, keep, changed, version]);
 
   async function save() {
     setBusy(true);
     setMessage('');
     try {
-      await api.saveSystemSettings({ history: { keepSavedVersions: keep } }, resource.data?.version ?? '0');
+      await api.saveSystemSettings({ history: { keepSavedVersions: keep } }, version);
       setDraft(null);
       onSaved();
       await resource.reload();
@@ -63,7 +65,7 @@ export function HistoryRetentionPanel({ api, canWrite, onSaved, onSessionLost }:
     return resource.error ? <Alert color="red" role="alert" title={t('changes.retention.requestFailed')}>{resource.error}</Alert> : <Loader aria-label={t('changes.retention.loading')} />;
   }
   // Save waits for the count: the warning comes before the change is saved.
-  const counted = changed && count?.keep === keep ? count : null;
+  const counted = changed && count?.keep === keep && count.version === version ? count : null;
   return (
     <Paper withBorder p="md">
       <Stack>
@@ -72,7 +74,7 @@ export function HistoryRetentionPanel({ api, canWrite, onSaved, onSessionLost }:
         <Group align="flex-end">
           <NumberInput label={t('changes.retention.keep')} min={minKeep} max={maxKeep} allowDecimal={false} allowNegative={false} value={keep} disabled={!canWrite || busy}
             onChange={(value) => setDraft(typeof value === 'number' ? value : Number.NaN)} error={valid ? undefined : t('changes.retention.range', { min: minKeep, max: maxKeep })} />
-          {canWrite && <Button loading={busy} disabled={!valid || keep === saved || !counted} onClick={() => void save()}>{t('common.save')}</Button>}
+          {canWrite && <Button loading={busy || (changed && !counted)} disabled={!valid || keep === saved || !counted} onClick={() => void save()}>{t('common.save')}</Button>}
         </Group>
         {counted?.failed && <Alert color="yellow" role="status">{t('changes.retention.countFailed')}</Alert>}
         {counted && counted.removes > 0 && <Alert color="yellow" role="status">{t('changes.retention.removes', { count: counted.removes })}</Alert>}
