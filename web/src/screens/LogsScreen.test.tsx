@@ -26,6 +26,8 @@ it('reads a source newest first and pages to older entries by the server cursor'
 
   await userEvent.click(screen.getByRole('button', { name: 'Load older entries' }));
   await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith(expect.stringContaining('cursor=s%3D1'), expect.anything()));
+  // An older page adds to the entries shown.
+  await waitFor(() => expect(screen.getAllByText('apply failed')).toHaveLength(2));
 
   await userEvent.click(screen.getByLabelText('Source', { selector: 'input' }));
   await userEvent.click(await screen.findByRole('option', { name: 'Firewall rules' }));

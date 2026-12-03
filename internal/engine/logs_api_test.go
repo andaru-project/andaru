@@ -9,6 +9,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/andaru-project/andaru/internal/redact"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 func TestLogsAPI(t *testing.T) {
@@ -92,6 +95,13 @@ func TestParseJournalJSON(t *testing.T) {
 	entries, _, err = parseJournalJSON(strings.NewReader(out), 10)
 	if err != nil || len(entries) != 3 || entries[2].Identifier != "a" || entries[2].Message != "" || entries[2].Priority != 3 {
 		t.Fatalf("third %+v %v", entries, err)
+	}
+	// A message is scrubbed of the secrets the engine knows.
+	defer redact.Learn(nil)
+	redact.Learn([]secret.SecretValue{"hunter2secret"})
+	entries, _, err = parseJournalJSON(strings.NewReader(`{"__REALTIME_TIMESTAMP":"1","MESSAGE":"login with hunter2secret"}`+"\n"), 10)
+	if err != nil || len(entries) != 1 || entries[0].Message != "login with ***" {
+		t.Errorf("not scrubbed: %+v %v", entries, err)
 	}
 	if _, _, err := parseJournalJSON(strings.NewReader("{\"__REALTIME_TIMESTAMP\":\"x\"}\n"), 10); err == nil {
 		t.Error("a bad time passed")

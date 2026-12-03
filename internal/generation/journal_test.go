@@ -34,3 +34,17 @@ func TestJournalRetention(t *testing.T) {
 		}
 	}
 }
+
+// After a reboot journald started on the image's retention: boot makes it read the placed drop-in.
+func TestJournalRetentionBoot(t *testing.T) {
+	b := newBench(t)
+	b.live(map[string]string{"50-andaru-eth0.network": uplinkDHCP, journaldDropIn: "[Journal]\nMaxRetentionSec=7day\n"})
+	b.reboot()
+	b.net.argv = nil
+	if err := b.r.Boot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if b.net.ran("systemctl reload systemd-journald.service") != 1 {
+		t.Fatalf("not reloaded: %q", b.net.argv)
+	}
+}

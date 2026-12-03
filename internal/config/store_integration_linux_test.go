@@ -1118,3 +1118,27 @@ func TestOnSaveHearsEachCommittedHead(t *testing.T) {
 		t.Fatalf("saved %v", saved)
 	}
 }
+
+// The log retention is saved, replaced and deleted as a singleton.
+func TestLogSettingsPersist(t *testing.T) {
+	ctx := context.Background()
+	s := openTestStore(t, ownedDir(t))
+	zero := Version("0")
+	if _, e := s.Save(ctx, systemRootActor, Changes{Operations: []Operation{{Op: "replace", Collection: "logs", ExpectedVersion: &zero, Value: json.RawMessage(`{"retentionDays":7}`)}}}); e != nil {
+		t.Fatal(e)
+	}
+	o, _, e := s.Get(ctx, "logs", "logs")
+	if e != nil || string(o.Value) != `{"retentionDays":7}` {
+		t.Fatalf("logs %s %v", o.Value, e)
+	}
+	if _, e := s.Save(ctx, systemRootActor, Changes{Operations: []Operation{{Op: "replace", Collection: "logs", ExpectedVersion: &o.Version, Value: json.RawMessage(`{"retentionDays":91}`)}}}); e == nil {
+		t.Fatal("91 days saved")
+	}
+	if _, e := s.Save(ctx, systemRootActor, Changes{Operations: []Operation{{Op: "delete", Collection: "logs", ExpectedVersion: &o.Version}}}); e != nil {
+		t.Fatal(e)
+	}
+	snap, e := s.Snapshot(ctx)
+	if e != nil || strings.Contains(string(snap.Value), `"logs"`) {
+		t.Fatalf("deleted logs remain: %s %v", snap.Value, e)
+	}
+}
