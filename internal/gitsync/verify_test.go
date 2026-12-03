@@ -42,3 +42,13 @@ func isKey(err error, key msg.Key) bool {
 	var m *msg.Error
 	return errors.As(err, &m) && m.Key == key
 }
+
+// Too many signers are refused at the line past MaxSigners, none at line 1.
+func TestParseSignersCount(t *testing.T) {
+	if _, bad := ParseSigners(nil); bad != 1 {
+		t.Errorf("no signers: line %d, want 1", bad)
+	}
+	if _, bad := ParseSigners(make([]string, MaxSigners+5)); bad != MaxSigners+1 {
+		t.Errorf("%d signers: line %d, want %d", MaxSigners+5, bad, MaxSigners+1)
+	}
+}

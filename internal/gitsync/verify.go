@@ -56,7 +56,7 @@ func ParseSigner(line string) (string, error) {
 // one, or of the line past MaxSigners.
 func ParseSigners(lines []string) ([]string, int) {
 	if len(lines) == 0 || len(lines) > MaxSigners {
-		return nil, max(len(lines), 1)
+		return nil, min(max(len(lines), 1), MaxSigners+1)
 	}
 	out := make([]string, 0, len(lines))
 	for i, line := range lines {
