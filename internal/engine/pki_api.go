@@ -704,7 +704,8 @@ func publishCertificateRenewed(events *bus.Bus, id string, r renewal) {
 		"notBefore": r.info.NotBefore, "notAfter": r.info.NotAfter, "source": r.source,
 	})
 	if err == nil {
-		err = events.Publish("certificate/renewed", payload, true)
+		// Not durable: a reader that was away reads the certificate's files afresh when it starts.
+		err = events.Publish("certificate/renewed", payload, false)
 	}
 	if err != nil {
 		slog.Warn("publish certificate/renewed", "certificate", id, "error", err)

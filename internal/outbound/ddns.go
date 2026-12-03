@@ -97,7 +97,7 @@ func (s *Service) handleDDNS(ctx context.Context, c *bus.Client, slots chan stru
 	}
 	payload, err := bus.NewEvent(ddns.ResultType, User, r)
 	if err == nil {
-		err = c.Publish(ctx, ddns.ResultTopic(entry), payload, true)
+		err = c.Publish(ctx, ddns.ResultTopic(entry), payload, false)
 	}
 	if refused := (*bus.RefusedError)(nil); errors.As(err, &refused) {
 		// The bus would refuse it again; the engine asks again once the job expires.

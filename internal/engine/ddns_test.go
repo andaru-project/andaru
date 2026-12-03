@@ -112,7 +112,7 @@ func (b *ddnsBench) answer(c *ddnsCoordinator, j ddns.Job, v4 *ddns.Outcome, v6 
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	if err := c.handle(bus.Message{Topic: ddns.ResultTopic(j.Entry), Payload: payload}); err != nil {
+	if err := c.take(ddns.ResultTopic(j.Entry), payload); err != nil {
 		b.t.Fatal(err)
 	}
 }

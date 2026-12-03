@@ -558,18 +558,23 @@ func (c *ddnsCoordinator) job(e config.DDNSEntry, st *ddnsEntryState, now time.T
 }
 
 // handle takes one result from andaru-outbound. One for a job the entry no longer waits for is dropped, as is one
-// that cannot be decoded.
-func (c *ddnsCoordinator) handle(m bus.Message) error {
-	if m.Gap {
-		c.log.Warn("dynamic DNS results may have been missed; the entries are asked again once their jobs expire")
-		return nil
-	}
+// that cannot be decoded or matched to its entry; the entry's job then expires and is asked again. It runs in the
+// publisher's goroutine, so the result is taken in one of its own: taking it reads the saved entries.
+func (c *ddnsCoordinator) handle(topic string, payload []byte) {
+	go func() {
+		if err := c.take(topic, payload); err != nil {
+			c.log.Warn("dynamic DNS result dropped", "entry", strings.TrimPrefix(topic, "ddns-result/"), "error", err)
+		}
+	}()
+}
+
+func (c *ddnsCoordinator) take(topic string, payload []byte) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.load()
-	id := strings.TrimPrefix(m.Topic, "ddns-result/")
+	id := strings.TrimPrefix(topic, "ddns-result/")
 	var r ddns.Result
-	if e := (bus.Event{Data: &r}); json.Unmarshal(m.Payload, &e) != nil || e.Type != ddns.ResultType {
+	if e := (bus.Event{Data: &r}); json.Unmarshal(payload, &e) != nil || e.Type != ddns.ResultType {
 		c.log.Warn("dynamic DNS result dropped: not a result", "entry", id)
 		return nil
 	}
@@ -581,7 +586,7 @@ func (c *ddnsCoordinator) handle(m bus.Message) error {
 	defer cancel()
 	entries, err := c.entries(ctx)
 	if err != nil {
-		return err // tried again
+		return err
 	}
 	i := slices.IndexFunc(entries, func(e config.DDNSEntry) bool { return e.ID == id })
 	if i < 0 {
