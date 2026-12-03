@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strconv"
 )
@@ -67,29 +68,31 @@ func (s *Store) PruneHistory(ctx context.Context, keep int, protect func(id int6
 			}
 		}
 		removed = len(pruned)
-		if dryRun || removed == 0 {
+		if dryRun {
 			return nil
 		}
-		gone, _ := json.Marshal(pruned)
-		for _, q := range []string{
-			"DELETE FROM version_writers WHERE version_id IN (SELECT value FROM json_each(?))",
-			"DELETE FROM addon_pins WHERE version_id IN (SELECT value FROM json_each(?))",
-			"UPDATE versions SET parent_id=NULL WHERE parent_id IN (SELECT value FROM json_each(?))",
-			"DELETE FROM versions WHERE id IN (SELECT value FROM json_each(?))",
-		} {
-			if _, e = conn.ExecContext(ctx, q, string(gone)); e != nil {
-				return diagnostic("prune-config-versions", e)
+		if removed > 0 {
+			gone, _ := json.Marshal(pruned)
+			for _, q := range []string{
+				"DELETE FROM version_writers WHERE version_id IN (SELECT value FROM json_each(?))",
+				"DELETE FROM addon_pins WHERE version_id IN (SELECT value FROM json_each(?))",
+				"UPDATE versions SET parent_id=NULL WHERE parent_id IN (SELECT value FROM json_each(?))",
+				"DELETE FROM versions WHERE id IN (SELECT value FROM json_each(?))",
+			} {
+				if _, e = conn.ExecContext(ctx, q, string(gone)); e != nil {
+					return diagnostic("prune-config-versions", e)
+				}
 			}
-		}
-		for _, t := range changeTables {
-			// An object version of a version gone stays while a kept version reads it: one from it up to the object's
-			// next version. This also finishes what an earlier prune left.
-			if _, e = conn.ExecContext(ctx, `DELETE FROM `+t+` WHERE version_id NOT IN (SELECT id FROM versions) AND NOT EXISTS (SELECT 1 FROM versions k WHERE k.id>=`+t+`.version_id AND k.id<coalesce((SELECT min(n.version_id) FROM `+t+` n WHERE n.collection=`+t+`.collection AND n.object_id=`+t+`.object_id AND n.version_id>`+t+`.version_id),9223372036854775807))`); e != nil {
-				return diagnostic("prune-config-changes", e)
+			for _, t := range changeTables {
+				// An object version of a version gone stays while a kept version reads it: one from it up to the
+				// object's next version. This also finishes what an earlier prune left.
+				if _, e = conn.ExecContext(ctx, `DELETE FROM `+t+` WHERE version_id NOT IN (SELECT id FROM versions) AND NOT EXISTS (SELECT 1 FROM versions k WHERE k.id>=`+t+`.version_id AND k.id<coalesce((SELECT min(n.version_id) FROM `+t+` n WHERE n.collection=`+t+`.collection AND n.object_id=`+t+`.object_id AND n.version_id>`+t+`.version_id),9223372036854775807))`); e != nil {
+					return diagnostic("prune-config-changes", e)
+				}
 			}
-		}
-		if _, e = conn.ExecContext(ctx, "DELETE FROM documents WHERE sha256 NOT IN (SELECT config_sha256 FROM versions)"); e != nil {
-			return diagnostic("prune-config-documents", e)
+			if _, e = conn.ExecContext(ctx, "DELETE FROM documents WHERE sha256 NOT IN (SELECT config_sha256 FROM versions)"); e != nil {
+				return diagnostic("prune-config-documents", e)
+			}
 		}
 		secrets, e := column[string](ctx, conn, "SELECT DISTINCT lower(hex(secrets_sha256)) FROM versions")
 		if e != nil {
@@ -99,8 +102,9 @@ func (s *Store) PruneHistory(ctx context.Context, keep int, protect func(id int6
 			return diagnostic("prune-config-commit", e)
 		}
 		committed = true
-		// The secrets go after the versions that named them, still holding the store, so no save's document is
-		// half-written: a crash between leaves documents the next prune removes. secure_delete overwrites them.
+		// The secrets go after the versions that named them, on every prune, still holding the store, so no save's
+		// document is half-written: what a crash or failure between leaves, the next prune removes. secure_delete
+		// overwrites them.
 		names, _ := json.Marshal(secrets)
 		sec, e := s.secretDB.Conn(ctx)
 		if e != nil {
@@ -115,7 +119,10 @@ func (s *Store) PruneHistory(ctx context.Context, keep int, protect func(id int6
 		}
 		// secure_delete leaves the pages' old images in the WAL until a checkpoint.
 		var busy, frames, done int
-		if e = sec.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &frames, &done); e != nil || busy != 0 {
+		if e = sec.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &frames, &done); e == nil && busy != 0 {
+			e = errors.New("checkpoint busy") // the next prune checkpoints again
+		}
+		if e != nil {
 			return diagnostic("prune-secrets-checkpoint", e)
 		}
 		return nil

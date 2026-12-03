@@ -20,7 +20,7 @@ export function HistoryRetentionPanel({ api, canWrite, onSaved, onSessionLost }:
   const load = useCallback(() => api.systemSettings(), [api]);
   const resource = useResource(load, onSessionLost);
   const [draft, setDraft] = useState<number | null>(null);
-  // A count holds for the value it was asked for, against the history the setting's version saw.
+  // A count holds for the value it was asked for while the setting stays at the version it was asked with.
   const [count, setCount] = useState<{ keep: number; version: string; removes: number; failed?: boolean } | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -37,11 +37,14 @@ export function HistoryRetentionPanel({ api, canWrite, onSaved, onSessionLost }:
     const timer = setTimeout(() => {
       api.retentionRemovals(keep).then(
         (answer) => { if (current) setCount({ keep, version, removes: answer.removes }); },
-        () => { if (current) setCount({ keep, version, removes: 0, failed: true }); },
+        (error: unknown) => {
+          if (error instanceof ApiError && error.status === 401) onSessionLost();
+          else if (current) setCount({ keep, version, removes: 0, failed: true });
+        },
       );
     }, 300);
     return () => { current = false; clearTimeout(timer); };
-  }, [api, keep, changed, version]);
+  }, [api, keep, changed, version, onSessionLost]);
 
   async function save() {
     setBusy(true);
