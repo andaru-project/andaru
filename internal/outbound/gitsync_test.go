@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -553,12 +554,19 @@ func TestSyncOddPaths(t *testing.T) {
 	}
 }
 
-// What a run prints is kept up to syncOutputMax only.
+// A run printing more than syncOutputMax fails, its output cut: a list read from it would miss its end. Its
+// diagnostics are cut silently.
 func TestSyncRunOutputIsCapped(t *testing.T) {
 	s := &Service{CacheDir: t.TempDir(), Sync: &syncQueue{dir: t.TempDir()}}
-	out, err := s.run(t.Context(), nil, "head", []string{"-c", "3000000", "/dev/zero"})
-	if err != nil || len(out) != syncOutputMax {
+	out, err := s.run(t.Context(), nil, "head", []string{"-c", strconv.Itoa(syncOutputMax + 1), "/dev/zero"})
+	if err == nil || len(out) != syncOutputMax {
 		t.Fatalf("kept %d bytes: %v", len(out), err)
+	}
+	if out, err = s.run(t.Context(), nil, "head", []string{"-c", strconv.Itoa(syncOutputMax), "/dev/zero"}); err != nil || len(out) != syncOutputMax {
+		t.Fatalf("output of exactly the cap: %d bytes, %v", len(out), err)
+	}
+	if _, err = s.run(t.Context(), nil, "sh", []string{"-c", "head -c 3000000 /dev/zero >&2"}); err != nil {
+		t.Fatalf("long diagnostics: %v", err)
 	}
 }
 
