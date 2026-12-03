@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -109,10 +110,10 @@ type ddnsCoordinator struct {
 	state    ddnsState
 	loaded   bool
 	// forced are the entries Update now asked for; asked when it last did. told is each entry's notification as this
-	// run last published it: "" cleared, else its kind and reason. readErr is the last read's error, logged once.
+	// run last published it. readErr is the last read's error, logged once.
 	forced  map[string]bool
 	asked   map[string]time.Time
-	told    map[string]string
+	told    map[string]ddnsTold
 	readErr string
 	// saved is the state as last written: an unchanged state is not written again.
 	saved []byte
@@ -122,7 +123,7 @@ func newDDNSCoordinator(stateDir string, events *bus.Bus, entries func(context.C
 	return &ddnsCoordinator{path: filepath.Join(stateDir, "ddns-state.json"), entries: entries, links: host.ReadLinks,
 		prefixes: func() (generation.PrefixView, error) { return generation.ReadPrefixView(prefixesRoot) },
 		publish:  events.Publish, now: time.Now, log: slog.Default().With("component", "ddns"), poke: make(chan struct{}, 1),
-		forced: map[string]bool{}, asked: map[string]time.Time{}, told: map[string]string{}}
+		forced: map[string]bool{}, asked: map[string]time.Time{}, told: map[string]ddnsTold{}}
 }
 
 // nudge asks for a schedule soon: an entry, an address or a result changed.
@@ -231,7 +232,8 @@ const (
 )
 
 // link is the observed link a family's segment runs on, mapped as the renderer names it: an Ethernet link by its
-// permanent MAC, any other by render.KernelName. why is ddnsWaitingNoHardware for an Ethernet link whose NIC is missing.
+// permanent MAC, any other by render.KernelName. why is ddnsWaitingLinks when the links cannot be read,
+// ddnsWaitingNoHardware for an Ethernet link whose NIC is missing, and ddnsWaitingUplinkDown for another link not up.
 func (a ddnsAddresses) link(f config.DDNSFamily) (l host.LinkStatus, why *msg.Error) {
 	if a.linksErr != nil {
 		return host.LinkStatus{}, msg.New(ddnsWaitingLinks)
@@ -262,9 +264,6 @@ func (a ddnsAddresses) link(f config.DDNSFamily) (l host.LinkStatus, why *msg.Er
 // prefix length, noprefixroute and mngtmpaddr (networkd-ndisc.c), in systemd 257 and 258. It sets no IFA_PROTO, so
 // ip's "protocol" (kernel_ra for the kernel's own SLAAC) is absent on both and tells nothing.
 func (a ddnsAddresses) own(f config.DDNSFamily, family, keep string, ula bool) (netip.Addr, *msg.Error) {
-	if a.linksErr != nil {
-		return netip.Addr{}, msg.New(ddnsWaitingLinks)
-	}
 	l, why := a.link(f)
 	if why != nil {
 		return netip.Addr{}, why
@@ -473,12 +472,13 @@ func (c *ddnsCoordinator) observe(e config.DDNSEntry, st *ddnsEntryState, a ddns
 			addr, why = a.host(f.cfg, ddnsPrivateZone(e))
 		case "check":
 			local, w := a.own(f.cfg, f.name, fs.Local, false) // a check service is on the Internet, which no ULA reaches
+			waited := fs.Waiting != nil
 			fs.Waiting = w
 			if w != nil {
 				fs.Current = "" // what the check saw last is not the address now
 			}
-			if w == nil && fs.Local != local.String() {
-				st.LastCheck = time.Time{} // the uplink's address changed: the check asks again now
+			if w == nil && (waited || fs.Local != local.String()) {
+				st.LastCheck = time.Time{} // the uplink's address changed, or came back: the check asks again now
 			}
 			if w == nil {
 				fs.Local = local.String()
@@ -677,19 +677,32 @@ func (c *ddnsCoordinator) failed(e config.DDNSEntry, st *ddnsEntryState, now tim
 	}
 }
 
-// tell raises or clears an entry's notification, unless this run already published that.
+// ddnsTold is an entry's notification as last published: its reason, "" once cleared, and what was raised.
+type ddnsTold struct {
+	reason string
+	raised notify.Raise
+}
+
+// tell raises or clears an entry's notification. A clear this run already published is not published again. A raise
+// for the reason already raised publishes the same notice again: the notifications layer leaves it as it is, or
+// brings it back once dismissed, while its detail, which may differ at each try (a timeout names its port), would be a
+// new notice every channel sends.
 func (c *ddnsCoordinator) tell(e config.DDNSEntry, st *ddnsEntryState, raise bool, reason *msg.Error) {
-	// A raise for the same reason is not published again: its detail would differ at each try (a timeout names its
-	// port), and every channel would send it again.
-	told := ""
+	why := ""
 	if raise {
-		told = fmt.Sprintf("%t/%s", st.Held, reason.Key)
+		params := maps.Clone(reason.Params)
+		delete(params, "detail")
+		why = fmt.Sprintf("%t/%s/%v", st.Held, reason.Key, params)
 	}
-	if was, ok := c.told[e.ID]; ok && was == told {
+	was, ok := c.told[e.ID]
+	if ok && was.reason == why && !raise {
 		return
 	}
 	r := notify.Raise{Key: "ddns/" + e.ID}
-	if raise {
+	switch {
+	case ok && was.reason == why:
+		r = was.raised
+	case raise:
 		r.Severity, r.Link, r.Requires = notify.Warning, ddnsPage, string(authz.ConfigurationRead)
 		r.Subject = notify.Clip(msg.New(noticeDDNSSubject).With(map[string]any{"name": cmp.Or(e.Hostname, e.Name, e.ID)}))
 		// No count: a changed detail is a new notice, which every channel would send again at each failure.
@@ -707,7 +720,7 @@ func (c *ddnsCoordinator) tell(e config.DDNSEntry, st *ddnsEntryState, raise boo
 		delete(c.told, e.ID)
 		return
 	}
-	c.told[e.ID] = told
+	c.told[e.ID] = ddnsTold{reason: why, raised: r}
 }
 
 // updateNow asks for an entry's update now; ok is false when id is no enabled entry. One entry is asked for at most

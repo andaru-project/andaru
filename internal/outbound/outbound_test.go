@@ -953,6 +953,9 @@ func TestDDNSJobsRunFourAtOnce(t *testing.T) {
 		_, _ = w.Write([]byte("good"))
 	}))
 	t.Cleanup(srv.Close)
+	var once sync.Once
+	free := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(free) // before srv.Close, which waits for the handlers
 	b.run(&Service{Log: slog.New(slog.DiscardHandler), DDNS: &ddns.Net{HTTP: func(string, string, bool) *http.Client { return srv.Client() }}})
 	settings, _ := json.Marshal(ddns.CustomSettings{URL: srv.URL + "/u?ip={ip}"})
 	for i := range maxUpdates + 2 {
@@ -972,7 +975,7 @@ func TestDDNSJobsRunFourAtOnce(t *testing.T) {
 		}
 	}
 	time.Sleep(100 * time.Millisecond) // a fifth would have started by now
-	close(release)
+	free()
 	for range maxUpdates + 2 {
 		select {
 		case <-results:

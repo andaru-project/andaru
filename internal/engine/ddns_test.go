@@ -57,7 +57,7 @@ func newDDNSBench(t *testing.T) *ddnsBench {
 func (b *ddnsBench) coordinator() *ddnsCoordinator {
 	c := &ddnsCoordinator{path: b.dir + "/ddns-state.json", now: func() time.Time { return b.now },
 		log: slog.New(slog.NewTextHandler(io.Discard, nil)), poke: make(chan struct{}, 1),
-		forced: map[string]bool{}, asked: map[string]time.Time{}, told: map[string]string{},
+		forced: map[string]bool{}, asked: map[string]time.Time{}, told: map[string]ddnsTold{},
 		entries: func(context.Context) ([]config.DDNSEntry, error) { return b.entries, nil },
 		links: func(context.Context) ([]host.LinkStatus, error) {
 			b.reads++
@@ -468,7 +468,7 @@ func TestDDNSNoticeStaysTheSame(t *testing.T) {
 		b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: ddnsText(fmt.Sprintf("read udp 192.0.2.1:%d: i/o timeout", 40000+i))})
 		b.now = b.now.Add(time.Hour)
 	}
-	if len(b.notices) != 1 {
+	if len(b.notices) != 2 || !reflect.DeepEqual(b.notices[0], b.notices[1]) {
 		t.Fatalf("notices %+v", b.notices)
 	}
 }
@@ -879,5 +879,45 @@ func TestDDNSDeletedEntry(t *testing.T) {
 	c.schedule(context.Background())
 	if !slices.Equal(b.cleared, []string{"ddns/ddn_a"}) || len(c.state.Entries) != 0 {
 		t.Fatalf("cleared %v, state %+v", b.cleared, c.state.Entries)
+	}
+}
+
+// A check whose uplink comes back asks again at once, so its address shows without waiting for the next check.
+func TestDDNSCheckAsksAgainAfterAWait(t *testing.T) {
+	b := newDDNSBench(t)
+	b.entries[0].IPv4.Source = "check"
+	c := b.coordinator()
+	c.schedule(context.Background())
+	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", OK: true})
+	b.now = b.now.Add(time.Minute)
+	b.v4 = ""
+	c.schedule(context.Background())
+	b.now = b.now.Add(time.Minute)
+	b.v4 = "8.8.8.8"
+	c.schedule(context.Background())
+	if jobs := b.take(); len(jobs) != 1 || jobs[0].IPv4.Check == "" {
+		t.Fatalf("jobs %+v", jobs)
+	}
+}
+
+// A dismissed notice comes back at the next failure; a new reason of the same kind, with other params, is raised.
+func TestDDNSNoticeRaisedAgain(t *testing.T) {
+	b := newDDNSBench(t)
+	c := b.coordinator()
+	fail := func(reason *msg.Error) {
+		c.schedule(context.Background())
+		b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: reason})
+		b.now = b.now.Add(time.Hour)
+	}
+	for range ddnsFailures + 1 {
+		fail(ddnsText("status 500"))
+	}
+	if len(b.notices) != 2 {
+		t.Fatalf("notices %+v", b.notices)
+	}
+	fail(msg.New(ddnsWaitingUplinkDown).With(map[string]any{"rcode": "REFUSED"}))
+	fail(msg.New(ddnsWaitingUplinkDown).With(map[string]any{"rcode": "NOTZONE"}))
+	if len(b.notices) != 4 || reflect.DeepEqual(b.notices[2], b.notices[3]) {
+		t.Fatalf("notices %+v", b.notices)
 	}
 }
