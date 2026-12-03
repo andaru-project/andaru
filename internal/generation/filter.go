@@ -71,7 +71,7 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 	renamed = append(renamed, aliasFill(r.StateDir, renamed)...)
 	r.keepCounters(ctx)
 	// So is the recovery set, while every card of the management path is missing.
-	fill, listen, recovery := recoveryFill(renamed)
+	fill, recovery := recoveryFill(renamed)
 	renamed = append(renamed, fill...)
 	if bytes.Equal(renamed, data) {
 		_, err = r.Run(ctx, "/usr/sbin/nft", "-f", path)
@@ -106,7 +106,7 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 				}
 				return err
 			}
-			r.setRecovery(ctx, recoveryEnv(recovery, listen))
+			r.setRecovery(ctx, recovery)
 			return nil
 		}
 	}

@@ -204,7 +204,10 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
                 data={segmentOptions}
                 value={segmentId || null}
                 error={errors.get('segment')}
-                onChange={(value) => setSegmentId(value ?? '')}
+                onChange={(value) => {
+                  setSegmentId(value ?? '');
+                  setRecoverySegments((ids) => ids.filter((id) => id !== value));
+                }}
               />
               {movingSegment && (
                 <Alert color="yellow" role="status" title={t('management.moving.title')}>

@@ -172,11 +172,19 @@ const (
 func hostListeners(d *declaration) []hostListener {
 	every := func(protocol string, port int, what string) hostListener { return hostListener{protocol, port, what, nil} }
 	out := []hostListener{every("tcp", 22, "SSH"), every("tcp", 53, "DNS"), every("udp", 53, "DNS"), every("udp", 67, "DHCP"), every("udp", 547, "DHCPv6")}
-	// The web interface listens on the management segment's addresses only, or everywhere when it has none.
+	// The web interface listens on the management segment's addresses only, or everywhere when it has none; in
+	// management recovery, on a recovery segment's.
 	web := hostListener{"tcp", 8443, webListener, nil}
 	if d.Management != nil {
 		for _, s := range d.Segments {
 			if s.ID == d.Management.Segment {
+				for _, p := range staticPrefixes(s) {
+					web.addrs = append(web.addrs, p.Addr())
+				}
+			}
+		}
+		for _, s := range d.Segments {
+			if web.addrs != nil && slices.Contains(d.Management.RecoverySegments, s.ID) {
 				for _, p := range staticPrefixes(s) {
 					web.addrs = append(web.addrs, p.Addr())
 				}
