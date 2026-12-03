@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/gitsync"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // The production argument lists, as data.
@@ -31,8 +33,8 @@ func TestSyncArgumentLists(t *testing.T) {
 	}
 	t.Setenv("PATH", bin)
 	s := &Service{CacheDir: t.TempDir()}
-	s.syncq = &syncQueue{dir: SyncCache(s.CacheDir)}
-	if err := os.Mkdir(s.syncq.dir, 0o700); err != nil {
+	s.Sync = &syncQueue{dir: SyncCache(s.CacheDir)}
+	if err := os.Mkdir(s.Sync.dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{s.CacheDir, "-c", "core.hooksPath=/dev/null", "-c", "transfer.fsckObjects=true", "-c", "protocol.file.allow=never",
@@ -242,7 +244,7 @@ func (b *syncBench) ask(topic, typ string, job any) {
 
 func (b *syncBench) push(r *sshRemote, id, commit string) {
 	b.ask(gitsync.PushTopic, gitsync.PushType, gitsync.Push{Remote: gitsync.Remote{Repository: r.url(), HostKey: r.hostKey,
-		DeployKey: r.deploy}, ID: id, Commit: commit})
+		DeployKey: gitsync.Key{SecretValue: secret.SecretValue(r.deploy)}}, ID: id, Commit: commit})
 }
 
 func (b *syncBench) result() gitsync.Result {
@@ -259,7 +261,7 @@ func (b *syncBench) result() gitsync.Result {
 func (b *syncBench) probe(r *sshRemote, hostKey string) gitsync.ProbeResult {
 	b.t.Helper()
 	b.ask(gitsync.ProbeTopic, gitsync.ProbeType, gitsync.Probe{Remote: gitsync.Remote{Repository: r.url(), HostKey: hostKey,
-		DeployKey: r.deploy}, ID: "p-" + hostKey})
+		DeployKey: gitsync.Key{SecretValue: secret.SecretValue(r.deploy)}}, ID: "p-" + hostKey})
 	select {
 	case p := <-b.probes:
 		if p.ID != "p-"+hostKey {
@@ -440,13 +442,13 @@ func TestSyncQueueSameAskKeepsTheBackoff(t *testing.T) {
 	q.offer(job)
 	q.done(q.current(), true)
 	held := q.current()
-	q.push.asked = time.Now().Add(-time.Minute)
+	q.Push.asked = time.Now().Add(-time.Minute)
 	q.offer(job)
 	if p := q.current(); p.attempts != 1 || !p.next.Equal(held.next) || time.Since(p.asked) > time.Second {
 		t.Fatalf("after the same ask: %+v, was %+v", p, held)
 	}
 	q.offer(gitsync.Push{ID: "b", Commit: job.Commit})
-	if p := q.current(); p.job.ID != "b" || p.attempts != 0 || !p.next.IsZero() {
+	if p := q.current(); p.Job.ID != "b" || p.attempts != 0 || !p.next.IsZero() {
 		t.Fatalf("after another ask: %+v", p)
 	}
 }
@@ -553,7 +555,7 @@ func TestSyncOddPaths(t *testing.T) {
 
 // What a run prints is kept up to syncOutputMax only.
 func TestSyncRunOutputIsCapped(t *testing.T) {
-	s := &Service{CacheDir: t.TempDir(), syncq: &syncQueue{dir: t.TempDir()}}
+	s := &Service{CacheDir: t.TempDir(), Sync: &syncQueue{dir: t.TempDir()}}
 	out, err := s.run(t.Context(), nil, "head", []string{"-c", "3000000", "/dev/zero"})
 	if err != nil || len(out) != syncOutputMax {
 		t.Fatalf("kept %d bytes: %v", len(out), err)
@@ -631,11 +633,11 @@ func TestSyncSilentRemoteDoesNotHang(t *testing.T) {
 		}
 	}()
 	remote := newSSHRemote(t)
-	s := &Service{CacheDir: t.TempDir(), syncq: &syncQueue{dir: t.TempDir()}, syncWaitDelay: time.Second}
+	s := &Service{CacheDir: t.TempDir(), Sync: &syncQueue{dir: t.TempDir()}, syncWaitDelay: time.Second}
 	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, err = s.remoteGit(ctx, gitsync.Remote{HostKey: remote.hostKey, DeployKey: remote.deploy}, "ls-remote", "ssh://git@"+l.Addr().String()+"/x.git")
+	_, err = s.remoteGit(ctx, gitsync.Remote{HostKey: remote.hostKey, DeployKey: gitsync.Key{SecretValue: secret.SecretValue(remote.deploy)}}, "ls-remote", "ssh://git@"+l.Addr().String()+"/x.git")
 	if took := time.Since(start); err == nil || took > 5*time.Second {
 		t.Fatalf("took %v: %v", took, err)
 	}
@@ -671,7 +673,7 @@ func TestSyncQueueReplacedWhileRunning(t *testing.T) {
 		p := q.current()
 		q.offer(gitsync.Push{ID: "b", Commit: commit})
 		q.done(p, again)
-		if held := q.current(); held == nil || held.job.ID != "b" || held.attempts != 0 || !held.next.IsZero() {
+		if held := q.current(); held == nil || held.Job.ID != "b" || held.attempts != 0 || !held.next.IsZero() {
 			t.Fatalf("again %v: held %+v", again, held)
 		}
 	}
@@ -686,6 +688,33 @@ func TestSyncOddCacheDirIsRefused(t *testing.T) {
 	}
 }
 
+// The push held, and its job on the bus, print the deploy key as ***; only its JSON carries it.
+func TestSyncPushPrintsNoKey(t *testing.T) {
+	job := gitsync.Push{Remote: gitsync.Remote{DeployKey: gitsync.Key{SecretValue: "PRIVATE-KEY"}}}
+	raw, err := json.Marshal(job)
+	var back gitsync.Push
+	if err != nil || json.Unmarshal(raw, &back) != nil || back != job {
+		t.Fatalf("round trip %s: %+v %v", raw, back, err)
+	}
+	for _, v := range []any{job, &syncPush{Job: job}, &syncQueue{Push: &syncPush{Job: job}}} {
+		if out := fmt.Sprintf("%v %+v %#v", v, v, v); strings.Contains(out, "PRIVATE") {
+			t.Errorf("%s", out)
+		}
+	}
+}
+
+// A relative cache directory reaches the remote: git and ssh, started under the cache, find the paths given them.
+func TestSyncRelativeCacheDir(t *testing.T) {
+	b := newSyncBench(t)
+	remote := newSSHRemote(t)
+	t.Chdir(filepath.Dir(b.cache))
+	b.cache = filepath.Base(b.cache)
+	b.start()
+	if p := b.probe(remote, remote.hostKey); p.Error != nil || p.Empty == nil {
+		t.Fatalf("pinned probe = %+v", p)
+	}
+}
+
 // A push waiting for its next attempt is let go when its lease ends, not at that attempt.
 func TestSyncWaitingPushLeavesWithItsLease(t *testing.T) {
 	b := newSyncBench(t)
@@ -694,10 +723,10 @@ func TestSyncWaitingPushLeavesWithItsLease(t *testing.T) {
 	b.push(unreachable(t, newSSHRemote(t)), "a", b.commit("one"))
 	b.result()
 	time.Sleep(600 * time.Millisecond)
-	s.syncq.mu.Lock()
-	held := s.syncq.push
-	s.syncq.mu.Unlock()
+	s.Sync.mu.Lock()
+	held := s.Sync.Push
+	s.Sync.mu.Unlock()
 	if held != nil {
-		t.Fatalf("still held after its lease: %+v", held.job.ID)
+		t.Fatalf("still held after its lease: %+v", held.Job.ID)
 	}
 }

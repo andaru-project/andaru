@@ -48,7 +48,7 @@ var syncCommit = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 // syncPush is the push held, in memory only, so the deploy key never reaches the disk. It lasts while the engine asks
 // for it again: an engine that stopped asking, because sync was disabled or the engine is gone, lets its lease run out.
 type syncPush struct {
-	job      gitsync.Push
+	Job      gitsync.Push
 	attempts int
 	next     time.Time // when it is due
 	asked    time.Time // when the engine last asked for it
@@ -61,7 +61,7 @@ type syncQueue struct {
 	dir     string // <cache>/sync
 	lease   time.Duration
 	backoff func(n int) time.Duration // the wait before the nth retry
-	push    *syncPush
+	Push    *syncPush                 // exported, as are its fields, so fmt prints the deploy key through its methods
 	wake    chan struct{}
 }
 
@@ -97,11 +97,11 @@ func same(a, b gitsync.Push) bool { return a.ID == b.ID && a.Commit == b.Commit 
 func (q *syncQueue) offer(job gitsync.Push) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if q.push != nil && same(q.push.job, job) {
-		q.push.asked = time.Now()
+	if q.Push != nil && same(q.Push.Job, job) {
+		q.Push.asked = time.Now()
 		return
 	}
-	q.push = &syncPush{job: job, asked: time.Now()}
+	q.Push = &syncPush{Job: job, asked: time.Now()}
 	select {
 	case q.wake <- struct{}{}:
 	default:
@@ -112,11 +112,11 @@ func (q *syncQueue) offer(job gitsync.Push) {
 func (q *syncQueue) current() *syncPush {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if q.push == nil || time.Since(q.push.asked) >= q.lease {
-		q.push = nil
+	if q.Push == nil || time.Since(q.Push.asked) >= q.lease {
+		q.Push = nil
 		return nil
 	}
-	p := *q.push
+	p := *q.Push
 	return &p
 }
 
@@ -125,12 +125,12 @@ func (q *syncQueue) done(p *syncPush, again bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	switch {
-	case q.push == nil || !same(q.push.job, p.job):
+	case q.Push == nil || !same(q.Push.Job, p.Job):
 	case again:
-		q.push.next = time.Now().Add(q.backoff(q.push.attempts))
-		q.push.attempts++
+		q.Push.next = time.Now().Add(q.backoff(q.Push.attempts))
+		q.Push.attempts++
 	default:
-		q.push = nil
+		q.Push = nil
 	}
 }
 
@@ -185,7 +185,7 @@ func (s *Service) handleSyncPush(m bus.Message) *gitsync.Result {
 		err = validSyncPush(job)
 	}
 	if err == nil {
-		s.syncq.offer(job)
+		s.Sync.offer(job)
 		return nil
 	}
 	s.Log.Error("settings repository push unreadable; skipped", "error", err) // never the payload: it holds the deploy key
@@ -200,7 +200,7 @@ func (s *Service) handleSyncPush(m bus.Message) *gitsync.Result {
 func (s *Service) syncLoop(ctx context.Context, c *bus.Client) {
 	for {
 		wait := time.Hour
-		if p := s.syncq.current(); p != nil {
+		if p := s.Sync.current(); p != nil {
 			if !time.Now().Before(p.next) {
 				s.syncOnce(ctx, c, p)
 				if ctx.Err() != nil {
@@ -209,12 +209,12 @@ func (s *Service) syncLoop(ctx context.Context, c *bus.Client) {
 				continue
 			}
 			// Woken when the lease ends too, so the job, deploy key included, leaves memory then.
-			wait = min(time.Until(p.next), time.Until(p.asked.Add(s.syncq.lease)))
+			wait = min(time.Until(p.next), time.Until(p.asked.Add(s.Sync.lease)))
 		}
 		t := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
-		case <-s.syncq.wake:
+		case <-s.Sync.wake:
 		case <-t.C:
 		}
 		t.Stop()
@@ -225,7 +225,7 @@ func (s *Service) syncLoop(ctx context.Context, c *bus.Client) {
 }
 
 func (s *Service) syncOnce(ctx context.Context, c *bus.Client, p *syncPush) {
-	r := s.push(ctx, p.job)
+	r := s.push(ctx, p.Job)
 	if ctx.Err() != nil {
 		return
 	}
@@ -238,7 +238,7 @@ func (s *Service) syncOnce(ctx context.Context, c *bus.Client, p *syncPush) {
 	if err != nil {
 		s.Log.Warn("settings repository result not published; the push runs again", "error", err)
 	}
-	s.syncq.done(p, r.State == gitsync.StateUnreachable || err != nil)
+	s.Sync.done(p, r.State == gitsync.StateUnreachable || err != nil)
 }
 
 // publishSync publishes a result, never durable, as the job was not.
@@ -256,7 +256,7 @@ func (s *Service) publishSync(ctx context.Context, c *bus.Client, topic, typ str
 // fast-forward only.
 func (s *Service) push(ctx context.Context, job gitsync.Push) gitsync.Result {
 	r := gitsync.Result{ID: job.ID, Commit: job.Commit, State: gitsync.StatePushed}
-	clone := filepath.Join(s.syncq.dir, "repo")
+	clone := filepath.Join(s.Sync.dir, "repo")
 	var out string
 	err := s.fetchLocal(ctx, clone, job.Commit)
 	if err == nil {
@@ -380,13 +380,13 @@ func (s *Service) hostKey(ctx context.Context, host, port string) (string, error
 // remoteGit runs git with GIT_SSH_COMMAND set to reach the remote: the deploy key and the pinned host key, written
 // 0600 for the run only.
 func (s *Service) remoteGit(ctx context.Context, remote gitsync.Remote, args ...string) (string, error) {
-	dir, err := os.MkdirTemp(s.syncq.dir, "ssh-")
+	dir, err := os.MkdirTemp(s.Sync.dir, "ssh-")
 	if err != nil {
 		return "", err
 	}
 	defer os.RemoveAll(dir)
 	key, hosts := filepath.Join(dir, "deploy"), filepath.Join(dir, "known_hosts")
-	err = os.WriteFile(key, []byte(strings.TrimSpace(remote.DeployKey)+"\n"), 0o600)
+	err = os.WriteFile(key, []byte(strings.TrimSpace(string(remote.DeployKey.SecretValue))+"\n"), 0o600)
 	if err == nil {
 		// Any host: the file serves this one remote, and the pin is its key, not its name.
 		err = os.WriteFile(hosts, []byte("* "+strings.TrimSpace(remote.HostKey)+"\n"), 0o600)
@@ -431,7 +431,7 @@ func (s *Service) run(ctx context.Context, env []string, name string, args []str
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.WaitDelay = cmp.Or(s.syncWaitDelay, 10*time.Second)
-	cmd.Dir = s.syncq.dir
+	cmd.Dir = s.Sync.dir
 	// The ceiling is the cache, a proper ancestor of every place git starts in: ls-remote, which takes no -C, never
 	// reads a repository around the cache, nor its url.*.insteadOf.
 	cmd.Env = append([]string{"HOME=" + s.CacheDir, "GIT_CONFIG_NOSYSTEM=1", "GIT_CEILING_DIRECTORIES=" + s.CacheDir,

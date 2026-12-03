@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -84,10 +85,12 @@ type Service struct {
 	// engine's re-asks while the remote is unreachable.
 	syncLease time.Duration
 
-	feeds        feeds
-	sent         *sent
-	retries      *retries
-	syncq        *syncQueue
+	feeds   feeds
+	sent    *sent
+	retries *retries
+	// Sync is the settings repository's push queue, set by Run. Exported, so fmt never reads the deploy key it holds
+	// past its methods.
+	Sync         *syncQueue
 	mu           sync.Mutex
 	failures     map[string]int      // jobs each channel gave up in a row
 	lastErr      map[string]error    // why each channel's last job was given up
@@ -104,6 +107,12 @@ func (s *Service) Run(ctx context.Context) error {
 	if s.Log == nil {
 		s.Log = slog.Default()
 	}
+	// git and ssh start in a directory under the cache, so a relative cache would not find the paths given them.
+	abs, err := filepath.Abs(s.CacheDir)
+	if err != nil {
+		return err
+	}
+	s.CacheDir = abs
 	if !plainPath.MatchString(s.CacheDir) {
 		return fmt.Errorf("the cache directory %q may hold only letters, digits and / . _ + -: ssh reads paths in it", s.CacheDir)
 	}
@@ -125,14 +134,13 @@ func (s *Service) Run(ctx context.Context) error {
 	if s.Backoff == nil {
 		s.Backoff = func(n int) time.Duration { return min(5*time.Second<<min(n, 6), 5*time.Minute) }
 	}
-	var err error
 	if s.sent, err = openSent(s.CacheDir); err != nil {
 		return fmt.Errorf("read the sent jobs: %w", err)
 	}
 	if s.retries, err = openRetries(s.CacheDir); err != nil {
 		return fmt.Errorf("read the jobs waiting for a retry: %w", err)
 	}
-	if s.syncq, err = openSyncQueue(s.CacheDir, cmp.Or(s.syncLease, 30*time.Minute), s.syncBackoff); err != nil {
+	if s.Sync, err = openSyncQueue(s.CacheDir, cmp.Or(s.syncLease, 30*time.Minute), s.syncBackoff); err != nil {
 		return fmt.Errorf("make the settings repository's cache: %w", err)
 	}
 	s.failures, s.lastErr, s.sending, s.channelRaised = map[string]int{}, map[string]error{}, map[string]struct{}{}, map[string]bool{}

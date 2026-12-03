@@ -32,6 +32,7 @@ import (
 	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Message keys of the settings repository: its commit messages, as logs read them, and its notifications.
@@ -493,7 +494,7 @@ func (c *syncCoordinator) publicKey(name string) string {
 // remote is how outbound reaches the repository.
 func (c *syncCoordinator) remote(st syncSettings) (gitsync.Remote, error) {
 	deploy, err := os.ReadFile(filepath.Join(c.dir, "deploy"))
-	return gitsync.Remote{Repository: st.RepositoryURL, HostKey: st.HostKey, DeployKey: string(deploy)}, err
+	return gitsync.Remote{Repository: st.RepositoryURL, HostKey: st.HostKey, DeployKey: gitsync.Key{SecretValue: secret.SecretValue(deploy)}}, err
 }
 
 // git runs the system git on the local repository, with its HOME in the sync state directory, no system

@@ -3,7 +3,12 @@
 // non-durable and never reaches the bus's log.
 package gitsync
 
-import "github.com/andaru-project/andaru/internal/msg"
+import (
+	"encoding/json"
+
+	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/secret"
+)
 
 // The topics, from the engine to outbound and back.
 const (
@@ -28,7 +33,19 @@ const (
 type Remote struct {
 	Repository string `json:"repository"`
 	HostKey    string `json:"hostKey,omitempty"`
-	DeployKey  string `json:"deployKey"`
+	DeployKey  Key    `json:"deployKey"`
+}
+
+// Key is the deploy key. A job carries its value on the bus; anywhere else it prints, logs and formats as ***.
+type Key struct{ secret.SecretValue }
+
+func (k Key) MarshalJSON() ([]byte, error) { return json.Marshal(string(k.SecretValue)) }
+
+func (k *Key) UnmarshalJSON(raw []byte) error {
+	var s string
+	err := json.Unmarshal(raw, &s)
+	k.SecretValue = secret.SecretValue(s)
+	return err
 }
 
 // Push asks outbound to fetch Commit from the local repository and push it, fast-forward only. ID names the ask; the

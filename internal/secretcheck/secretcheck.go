@@ -53,9 +53,14 @@ var allowed = map[string][]string{
 	opConvert: append([]string{
 		"internal/outbound.Service.resolve",   // notification senders, until each takes the typed value
 		"internal/engine.secretsFile.replace", // writes the secrets file andaru-outbound reads
+		"internal/gitsync.Key.MarshalJSON",    // the deploy key, into a settings repository job
+		"internal/outbound.Service.remoteGit", // writes the deploy key for ssh, for one run
 	}, ddnsSenders...),
-	opBuild: {},
-	opKeep:  {},
+	opBuild: {
+		"internal/engine.syncCoordinator.remote", // the deploy key, read from the sync state directory
+		"internal/gitsync.Key.UnmarshalJSON",     // the deploy key, out of a settings repository job
+	},
+	opKeep: {},
 }
 
 // Analyzer reports each operation outside its allowlist.
