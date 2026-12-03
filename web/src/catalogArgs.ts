@@ -934,6 +934,12 @@ export interface CatalogArgs {
   "dashboard.drag.positionInColumn": { column: string | number; position: string | number; total: string | number };
   "dashboard.drag.putBack": { name: string | number };
   "dashboard.drag.start": { name: string | number; place: string | number };
+  "dashboard.firewall.allowed": Record<never, never>;
+  "dashboard.firewall.blocked": Record<never, never>;
+  "dashboard.firewall.more": Record<never, never>;
+  "dashboard.firewall.notCounted": Record<never, never>;
+  "dashboard.firewall.title": Record<never, never>;
+  "dashboard.firewall.what": Record<never, never>;
   "dashboard.hidden": Record<never, never>;
   "dashboard.interfaces.more": Record<never, never>;
   "dashboard.interfaces.none": Record<never, never>;
@@ -1416,6 +1422,9 @@ export interface CatalogArgs {
   "dns.vips.view": Record<never, never>;
   "dns.vipsNeedManagement.body": Record<never, never>;
   "dns.vipsNeedManagement.title": Record<never, never>;
+  "firewall.counters.attempts": Record<never, never>;
+  "firewall.counters.bytes": Record<never, never>;
+  "firewall.counters.packets": Record<never, never>;
   "format.anyType": Record<never, never>;
   "format.days": { count: number };
   "format.hours": { count: number };
@@ -3396,6 +3405,9 @@ export interface CatalogArgs {
   "rules.intro": Record<never, never>;
   "rules.notChanged": Record<never, never>;
   "rules.noun": Record<never, never>;
+  "rules.policy.forward": Record<never, never>;
+  "rules.policy.input": Record<never, never>;
+  "rules.policy.title": Record<never, never>;
   "rules.row.anyPort": Record<never, never>;
   "rules.row.delete": { title: string | number };
   "rules.row.edit": { title: string | number };
@@ -3403,7 +3415,6 @@ export interface CatalogArgs {
   "rules.row.logs": Record<never, never>;
   "rules.row.move": { title: string | number };
   "rules.row.title": { name: string | number; position: string | number };
-  "rules.row.traffic": { bytes: string | number; count: number };
   "rules.side.anyNetwork": Record<never, never>;
   "rules.title": Record<never, never>;
   "rules.what": Record<never, never>;

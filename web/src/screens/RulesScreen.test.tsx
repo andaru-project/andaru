@@ -447,13 +447,21 @@ it('disables rule side negation for a dynamic alias discovered via remote search
   expect(within(panel).getByText(/URL and host-name aliases cannot be left out yet/i)).toBeInTheDocument();
 });
 
-it('shows what each rule matched', async () => {
-  show({ '/api/v1/status/rule-counters': { rules: { rul_a: { packets: 1, bytes: 2048 } } } }, ['configuration.read', 'status.read']);
+it('shows what each rule matched, and what the default policy dropped', async () => {
+  show({ '/api/v1/status/rule-counters': {
+    rules: { rul_a: { packets: 1, bytes: 1024, connectionPackets: 1999, connectionBytes: 1024 } },
+    policies: { input: { packets: 7, bytes: 420, attempts: 3 } },
+    totals: { blocked: { packets: 7, bytes: 420, attempts: 3 }, allowed: { packets: 1, bytes: 1024, connectionPackets: 1999, connectionBytes: 1024 } },
+  } }, ['configuration.read', 'status.read']);
   await screen.findByText('LAN out, except the printers');
   expect(screen.getByRole('columnheader', { name: 'Matched' })).toBeInTheDocument();
-  expect(within(rows()[0]).getAllByRole('cell')[7]).toHaveTextContent('1 packet, 2.0 KiB');
-  // A rule the counters do not name has matched nothing.
-  expect(within(rows()[1]).getAllByRole('cell')[7]).toHaveTextContent('0 packets, 0 B');
+  // An allow rule's traffic is its connections' whole traffic.
+  await waitFor(() => expect(within(rows()[0]).getAllByRole('cell')[7]).toHaveTextContent('Packets 2,000Bytes 2.0 KiB'));
+  // A rule the counters do not name has matched nothing; a refusal counts its attempts.
+  expect(within(rows()[2]).getAllByRole('cell')[7]).toHaveTextContent('Attempts 0Packets 0Bytes 0 B');
+  const policy = screen.getByRole('region', { name: 'Dropped by the default policy' });
+  expect(within(policy).getByRole('row', { name: /To this firewall/ })).toHaveTextContent('Attempts 3Packets 7Bytes 420 B');
+  expect(within(policy).getByRole('row', { name: /Between networks/ })).toHaveTextContent('Attempts 0Packets 0Bytes 0 B');
 });
 
 it('lists the rules without counters when they are unavailable', async () => {
@@ -463,7 +471,7 @@ it('lists the rules without counters when they are unavailable', async () => {
 });
 
 it('never asks for the counters without status.read', async () => {
-  const { fetch } = show({ '/api/v1/status/rule-counters': { rules: {} } });
+  const { fetch } = show({ '/api/v1/status/rule-counters': { rules: {}, policies: {}, totals: { blocked: { packets: 0, bytes: 0 }, allowed: { packets: 0, bytes: 0 } } } });
   await screen.findByText('LAN out, except the printers');
   expect(fetch.mock.calls.some(([path]) => path === '/api/v1/status/rule-counters')).toBe(false);
   expect(screen.queryByRole('columnheader', { name: 'Matched' })).not.toBeInTheDocument();

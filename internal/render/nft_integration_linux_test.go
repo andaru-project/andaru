@@ -3,6 +3,7 @@
 package render
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -161,6 +162,56 @@ func TestFilterInNamespace(t *testing.T) {
 	if out, err := l.run(l.fw, "nft", "list", "table", "inet", "podman"); err != nil || !strings.Contains(out, "chain keep") {
 		t.Errorf("the podman table was touched: %v %s", err, out)
 	}
+
+	// The drop's connection attempt counts once, though its SYN was sent again; each refused attempt the policy
+	// dropped counts too (the WAN's ping and SSH to the firewall, its connection to the LAN), and an allowed
+	// connection's traffic after its first packet counts to the rule that allowed it.
+	counters := l.namedCounters()
+	if got := counters["attempts rul_00000009-0000-4000-8000-000000000009"]; got != 1 {
+		t.Errorf("the drop counted %d attempts, want 1", got)
+	}
+	if got := counters["attempts "+policyCounter+"input"]; got != 2 {
+		t.Errorf("the input policy counted %d attempts, want 2", got)
+	}
+	if got := counters["attempts "+policyCounter+"forward"]; got != 1 {
+		t.Errorf("the forward policy counted %d attempts, want 1", got)
+	}
+	connections := uint64(0)
+	for name, n := range counters {
+		if strings.HasPrefix(name, "connections ") {
+			connections += n
+		}
+	}
+	if connections == 0 {
+		t.Errorf("no allowed connection's traffic was counted: %v", counters)
+	}
+}
+
+// namedCounters is the packets of each named counter of the firewall's table, by its kind and comment.
+func (l *lab) namedCounters() map[string]uint64 {
+	l.t.Helper()
+	out, err := l.run(l.fw, "nft", "-j", "list", "counters", "table", "inet", "andaru")
+	if err != nil {
+		l.t.Fatalf("list counters: %v %s", err, out)
+	}
+	var listing struct {
+		Nftables []struct {
+			Counter *struct {
+				Name, Comment string
+				Packets       uint64
+			} `json:"counter"`
+		} `json:"nftables"`
+	}
+	if err := json.Unmarshal([]byte(out), &listing); err != nil {
+		l.t.Fatal(err)
+	}
+	counters := map[string]uint64{}
+	for _, item := range listing.Nftables {
+		if c := item.Counter; c != nil {
+			counters[strings.Split(c.Name, "_")[0]+" "+c.Comment] += c.Packets
+		}
+	}
+	return counters
 }
 
 // Port forwards in a real kernel: the WAN reaches the LAN host through the forward and the firewall through a

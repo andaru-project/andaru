@@ -203,14 +203,37 @@ IPv6AcceptRA=no
 table inet andaru {}
 delete table inet andaru
 table inet andaru {
-	comment "sha256:8f75a4f8bfbf2642a1d9f789aabe444cfde7372a26e73aad5c36f63d6a42db20"
+	comment "sha256:e0b58452247bc5cf4e2b050db2f28cdb4501d44ded152b58a4fafd3c1e5bdf6c"
 	set zon_00000001_0000_4000_8000_000000000001 { type ifname; elements = { "ens18" }; }
 	set zon_00000002_0000_4000_8000_000000000002 { type ifname; elements = { "br000000060000", "vl000000030000", "vl000000070000" }; }
 	set uplinks { type ifname; elements = { "ens18" }; }
 	set mgmt_4 { type ipv4_addr; flags interval; auto-merge; elements = { 10.0.10.0/24 }; }
 	set recovery { type ifname; }
+	counter attempts_2047 { comment "policy:input"; }
+	counter attempts_2046 { comment "policy:forward"; }
+	map attempts { type mark : counter; elements = { 0x07ff0000 : "attempts_2047", 0x07fe0000 : "attempts_2046" }; }
+	map connections { type mark : counter; }
+	set attempted_4 { type ipv4_addr . ipv4_addr . inet_proto . inet_service . inet_service; flags dynamic, timeout; timeout 2m; size 65536; }
+	set attempted_6 { type ipv6_addr . ipv6_addr . inet_proto . inet_service . inet_service; flags dynamic, timeout; timeout 2m; size 65536; }
+	chain count_attempt {
+		ct state new ip saddr . ip daddr . meta l4proto . th sport . th dport != @attempted_4 add @attempted_4 { ip saddr . ip daddr . meta l4proto . th sport . th dport } counter name meta mark & 0x07ff0000 map @attempts
+		ct state new ip6 saddr . ip6 daddr . meta l4proto . th sport . th dport != @attempted_6 add @attempted_6 { ip6 saddr . ip6 daddr . meta l4proto . th sport . th dport } counter name meta mark & 0x07ff0000 map @attempts
+	}
+	chain block_drop {
+		jump count_attempt
+		drop
+	}
+	chain block_reject {
+		jump count_attempt
+		reject
+	}
+	chain block_reset {
+		jump count_attempt
+		reject with tcp reset
+	}
 	chain input {
 		type filter hook input priority filter; policy drop;
+		ct state established,related counter name ct mark & 0x07ff0000 map @connections
 		ct state established,related accept
 		ct state invalid drop
 		iif lo accept
@@ -219,11 +242,18 @@ table inet andaru {
 		ip6 saddr fe80::/10 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept
 		iifname "vl000000030000" ip saddr @mgmt_4 tcp dport { 22, 8443 } accept
 		iifname @recovery tcp dport { 22, 8443 } accept
+		counter meta mark set meta mark & 0xf800ffff | 0x07ff0000 goto block_drop comment "policy:input"
 	}
 	chain forward {
 		type filter hook forward priority filter; policy drop;
+		ct state established,related counter name ct mark & 0x07ff0000 map @connections
 		ct state established,related accept
 		ct state invalid drop
+		counter meta mark set meta mark & 0xf800ffff | 0x07fe0000 goto block_drop comment "policy:forward"
+	}
+	chain output {
+		type filter hook output priority filter; policy accept;
+		ct state established,related counter name ct mark & 0x07ff0000 map @connections
 	}
 }
 

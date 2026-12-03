@@ -21,7 +21,7 @@ func TestWriteRuleCounters(t *testing.T) {
 	if err := writeRuleCounters(t.Context(), dir, out, run); err != nil {
 		t.Fatal(err)
 	}
-	if raw, err := os.ReadFile(out); err != nil || string(raw) != `{"rul_a":{"packets":2,"bytes":120}}` {
+	if raw, err := os.ReadFile(out); err != nil || string(raw) != `{"rules":{"rul_a":{"packets":2,"bytes":120}},"policies":{},"totals":{"blocked":{"packets":0,"bytes":0},"allowed":{"packets":2,"bytes":120}}}` {
 		t.Fatalf("%s %v", raw, err)
 	}
 	if err := writeRuleCounters(t.Context(), dir, filepath.Join(dir, "upnp-status-1.json"), run); err == nil {

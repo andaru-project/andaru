@@ -6,11 +6,12 @@ import { useCallback, useState } from 'react';
 import { Link } from 'react-router';
 import { formatAddressRef, formatPortRef, isAddressLiteral, isPortLiteral } from '../aliasLiteral';
 import { ApiError, reportError, type ApiClient } from '../api';
-import { bytes, formatAddressAlias, formatPortAlias } from '../format';
+import { formatAddressAlias, formatPortAlias } from '../format';
 import { t } from '../i18n';
 import { firewallZone, type Rule, type RuleCount, type RuleSide, type SavedObject, type Session, type Snapshot } from '../types';
 import { zoneColorMap } from '../zones';
 import { usePolledResource, useResource } from '../useResource';
+import { CounterFigures, PolicyFigures } from './FirewallCounters';
 import { Loaded } from './Loaded';
 import { EditMark, Grip } from './Marks';
 import { RuleEditor } from './RuleEditor';
@@ -129,7 +130,7 @@ function Row({ item, position, names: known, counters, canWrite, unlocked, busy,
       </Table.Td>
       <Table.Td data-label={t('rules.column.name')}><Text size="sm" fw={600}>{rule.name}</Text>{rule.description && <Text size="sm" c="dimmed">{rule.description}</Text>}</Table.Td>
       {/* A rule the counters do not name has matched nothing since it was added. */}
-      {counters && <Table.Td data-label={t('rules.column.traffic')} className="tabular">{t('rules.row.traffic', { count: counters[rule.id]?.packets ?? 0, bytes: bytes(counters[rule.id]?.bytes ?? 0) })}</Table.Td>}
+      {counters && <Table.Td data-label={t('rules.column.traffic')}><CounterFigures count={counters[rule.id] ?? { packets: 0, bytes: 0 }} blocked={rule.action !== 'accept'} /></Table.Td>}
       {canWrite && (
         <Table.Td className="rule-actions">
           <Group gap="xs" wrap="nowrap">
@@ -155,7 +156,8 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
   // Read on their own, so the rules never wait for them, and again every 10 s while the page shows, as traffic
   // moves them; counters that cannot be read leave their column out.
   const canReadStatus = session.capabilities.includes('status.read');
-  const counters = usePolledResource(useCallback(async () => (canReadStatus ? (await api.ruleCounters()).rules : undefined), [api, canReadStatus]), onSessionLost, 10_000).data;
+  const firewallCounters = usePolledResource(useCallback(async () => (canReadStatus ? api.ruleCounters() : undefined), [api, canReadStatus]), onSessionLost, 10_000).data;
+  const counters = firewallCounters?.rules;
   const [filter, setFilter] = useState('');
   const [unlocked, setUnlocked] = useState(false);
   const [editing, setEditing] = useState<SavedObject<Rule> | 'new'>();
@@ -283,6 +285,7 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
                   {management && <Text c="dimmed" size="sm">{t('rules.elseDropped')}</Text>}
                 </>
               )}
+              {management && firewallCounters && <PolicyFigures policies={firewallCounters.policies} />}
               {editing && (
                 <RuleEditor key={editing === 'new' ? 'new' : editing.value.id} api={api} rule={editing === 'new' ? undefined : editing.value} snapshot={snapshot} onClose={() => setEditing(undefined)} onSessionLost={onSessionLost} onAbandoned={setError}
                   onSave={async (rule) => {

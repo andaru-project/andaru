@@ -456,9 +456,23 @@ export interface UpnpMapping {
 }
 
 /** What a firewall rule has matched, kept across ruleset replacements and reboots. */
+// What a rule, or a chain's default policy, matched: the packets it decided on and their bytes. A refusal counts
+// attempts, each refused connection once however often it was sent again; an allow rule counts its connections'
+// traffic after the packet that opened each.
 export interface RuleCount {
   packets: number;
   bytes: number;
+  attempts?: number;
+  connectionPackets?: number;
+  connectionBytes?: number;
+}
+
+// The firewall's counters: each rule's by its ID, each default policy's by its chain (input, forward), and what
+// they blocked and allowed in total, deleted rules' too.
+export interface FirewallCounters {
+  rules: Record<string, RuleCount>;
+  policies: Record<string, RuleCount>;
+  totals: { blocked: RuleCount; allowed: RuleCount };
 }
 
 export interface UpnpStatus {

@@ -1,6 +1,7 @@
 package render
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/aliasfeed"
+	"github.com/andaru-project/andaru/internal/generation"
 )
 
 func nftFile(t *testing.T, r Result) (File, bool) {
@@ -171,8 +173,8 @@ func TestDynamicAliasRendersBothEmptySets(t *testing.T) {
 			lines(t, f.Content,
 				"\tset "+set+"_4 { type ipv4_addr; flags interval; auto-merge; comment \"feed:"+hashes[kind]+"\"; }",
 				"\tset "+set+"_6 { type ipv6_addr; flags interval; auto-merge; comment \"feed:"+hashes[kind]+"\"; }",
-				"\t\tip saddr @"+set+"_4 counter accept comment \""+rule+"\"",
-				"\t\tip6 saddr @"+set+"_6 counter accept comment \""+rule+"\"")
+				"\t\tip saddr @"+set+"_4 counter "+allows(rule),
+				"\t\tip6 saddr @"+set+"_6 counter "+allows(rule))
 		})
 	}
 }
@@ -230,11 +232,11 @@ func TestInlineLiteralsRender(t *testing.T) {
 		"\tset mgmt_6 { type ipv6_addr; flags interval; auto-merge; elements = { 2001:db8::1 }; }",
 		"\tset adr_00000013_0000_4000_8000_000000000013_4 { type ipv4_addr; flags interval; auto-merge; elements = { 192.0.2.5 }; }",
 		"\tset adr_00000013_0000_4000_8000_000000000013_6 { type ipv6_addr; flags interval; auto-merge; elements = { 2001:db8::/64 }; }",
-		"\t\tip saddr 10.0.0.1 ip daddr != 198.51.100.0/24 udp dport { 53, 5353 } counter accept comment \""+ruleAllow+"\"",
-		"\t\tip saddr 10.0.0.10-10.0.0.20 ip daddr != 198.51.100.0/24 tcp dport { 443 } counter accept comment \""+ruleAllow+"\"",
-		"\t\tip saddr 10.0.0.1 ip daddr != 198.51.100.0/24 icmp type { echo-request } counter accept comment \""+ruleAllow+"\"",
-		"\t\tip6 saddr 2001:db8::1 tcp dport { 8000-8080 } counter reject with tcp reset comment \""+ruleRej+"\"",
-		"\t\tip6 saddr 2001:db8::1 meta l4proto ipv6-icmp counter reject comment \""+ruleRej+"\"",
+		"\t\tip saddr 10.0.0.1 ip daddr != 198.51.100.0/24 udp dport { 53, 5353 } counter "+allows(ruleAllow),
+		"\t\tip saddr 10.0.0.10-10.0.0.20 ip daddr != 198.51.100.0/24 tcp dport { 443 } counter "+allows(ruleAllow),
+		"\t\tip saddr 10.0.0.1 ip daddr != 198.51.100.0/24 icmp type { echo-request } counter "+allows(ruleAllow),
+		"\t\tip6 saddr 2001:db8::1 tcp dport { 8000-8080 } counter "+blocks(ruleRej, "block_reset"),
+		"\t\tip6 saddr 2001:db8::1 meta l4proto ipv6-icmp counter "+blocks(ruleRej, "block_reject"),
 	)
 	if !strings.Contains(f.Content, "ip saddr 198.51.100.7 ip daddr 203.0.113.5") {
 		t.Fatalf("port forward literal match missing:\n%s", f.Content)
@@ -264,5 +266,63 @@ func TestACMEHTTP01Redirect(t *testing.T) {
 		if got := with(edit); strings.Contains(got, "acme_http01_active") || strings.Contains(got, "dport 80") || strings.Contains(got, "8480") {
 			t.Fatalf("%s: port 80 rule rendered:\n%s", name, got)
 		}
+	}
+}
+
+// allows is the end of an allow rule's line: the rule's slot in the connection's mark, its verdict and its ID.
+func allows(id string) string {
+	return "ct mark set ct mark & 0xf800ffff | " + slotMark(ruleSlotsOf([]rule{{ID: id}})[id]) + " accept comment \"" + id + "\""
+}
+
+// blocks is the end of a block rule's line: the rule's slot in the packet's mark, the chain that counts the attempt
+// and refuses it, and the rule's ID.
+func blocks(id, chain string) string {
+	return "meta mark set meta mark & 0xf800ffff | " + slotMark(ruleSlotsOf([]rule{{ID: id}})[id]) + " goto " + chain + " comment \"" + id + "\""
+}
+
+// A rule's slot follows its ID, not its place: another rule added or removed moves no slot but the colliding one's.
+func TestRuleSlotsStayWithTheirIDs(t *testing.T) {
+	ids := []rule{{ID: "rul_a"}, {ID: "rul_b"}, {ID: "rul_c"}}
+	all := ruleSlotsOf(ids)
+	if got := ruleSlotsOf(ids[1:]); got["rul_b"] != all["rul_b"] || got["rul_c"] != all["rul_c"] {
+		t.Fatalf("slots moved without rul_a: %v, then %v", all, got)
+	}
+	for id, slot := range all {
+		if slot < 1 || slot > ruleSlots {
+			t.Fatalf("%s has slot %d", id, slot)
+		}
+	}
+	// Two IDs on one hash: the second in ID order takes the next slot, wrapping past the last.
+	h := ruleSlotsOf([]rule{{ID: "x"}})["x"]
+	var twin string
+	for i := 0; twin == ""; i++ {
+		if id := fmt.Sprintf("y%d", i); ruleSlotsOf([]rule{{ID: id}})[id] == h {
+			twin = id
+		}
+	}
+	got := ruleSlotsOf([]rule{{ID: twin}, {ID: "x"}})
+	if got["x"] != h || got[twin] != h%ruleSlots+1 {
+		t.Fatalf("x and %s on slot %d: %v", twin, h, got)
+	}
+	// Each slot once, until there are none left.
+	many := make([]rule, ruleSlots+1)
+	for i := range many {
+		many[i].ID = fmt.Sprintf("rul_%d", i)
+	}
+	seen := map[int]bool{}
+	for _, slot := range ruleSlotsOf(many) {
+		if seen[slot] {
+			t.Fatalf("slot %d given twice", slot)
+		}
+		seen[slot] = true
+	}
+	if len(seen) != ruleSlots {
+		t.Fatalf("%d slots given, want %d", len(seen), ruleSlots)
+	}
+}
+
+func TestPolicyCounterIsWhatGenerationReads(t *testing.T) {
+	if policyCounter != generation.PolicyCounter {
+		t.Fatalf("render keeps policies' counters by %q, generation reads %q", policyCounter, generation.PolicyCounter)
 	}
 }
