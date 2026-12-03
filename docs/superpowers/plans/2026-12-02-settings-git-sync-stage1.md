@@ -228,10 +228,13 @@ Each PR gets its own review round. PR 1 and PR 2 can be built in parallel.
    - Tests:
      - a round trip from one engine's repository to a fresh engine;
      - refused: an unsigned head, a head by an unknown signer, a head whose `node:b` signer changed `nodes/a/`, a
-       symlinked or oversized document, and a wrong passphrase.
+       symlinked or oversized document, and a wrong passphrase;
+     - warned of, not refused: a commit below the head that fails the head's checks.
 
 7. **Docs and lab (PR 7).**
    - User docs: setup, keeping the identity file and the signing key, a rejected push, and restore.
+   - User docs: set up the repository to accept signed commits only (for example a GitHub ruleset requiring signed
+     commits on `main`), and what the restore's warning about earlier commits means.
    - **Lab** on VM 130 against a private repository:
      1. Enable.
      2. Save a change and see the commit.

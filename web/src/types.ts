@@ -1726,6 +1726,8 @@ export interface SyncRestorePreview extends RestorePreviewResponse {
   head: string;
   principal: string;
   date: string;
+  history: EngineMessage[]; // up to 20 of historyCount commits below the head that failed their checks
+  historyCount: number;
 }
 
 export interface RestoreSavedResponse {

@@ -201,7 +201,10 @@ trust from the repository's contents.
 - The history shows the signer's principal as "who", not the commit's author field, which anyone can write.
 - **First fetch.** A node joining or restoring has no accepted commit. Allowed signers must be entered before the first
   fetch, the head commit must pass steps 2 and 3, and setup shows the head's signer and date for the administrator to
-  confirm.
+  confirm. Every commit below the head is checked as in steps 2 and 3 too, but one that fails is a warning, not a
+  refusal: setup lists it, and the restore raises a notification. Its keys may be gone (each restore gives the node a
+  new one), and the head that is restored passed. Administrators set up the repository to accept signed commits only,
+  so no unsigned commit reaches it; the user docs say how.
 
 A node's folder is therefore writable only by that node's key and by administrators. Taking over a folder means
 giving the new node's key that node's principal and removing the old key.

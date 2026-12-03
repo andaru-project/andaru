@@ -211,7 +211,8 @@ func TestSyncRestoreRoundTrip(t *testing.T) {
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &preview) != nil {
 		t.Fatalf("preview: %d %s", w.Code, w.Body)
 	}
-	if preview.Head != fetched.Head || preview.Principal != "node:a" || preview.ConfigurationChanges.Created == 0 || preview.RequiresRootAdministrator {
+	if preview.Head != fetched.Head || preview.Principal != "node:a" || preview.ConfigurationChanges.Created == 0 || preview.RequiresRootAdministrator ||
+		preview.HistoryCount != 0 || preview.History == nil {
 		t.Fatalf("preview = %s", w.Body)
 	}
 
@@ -297,6 +298,45 @@ func TestSyncRestoreRoundTrip(t *testing.T) {
 	if w := b.call(api, http.MethodPost, "/api/v1/sync/restore/fetch", `{"allowedSigners":["`+src.signer()+`"]}`, restoreCaps...); w.Code != http.StatusConflict ||
 		!strings.Contains(w.Body.String(), string(syncRestoreCommits)) {
 		t.Fatalf("fetch with local commits: %d %s", w.Code, w.Body)
+	}
+}
+
+// A commit below the head that fails its checks is a warning, not a refusal: the preview names it, and the restore
+// raises a notification of it.
+func TestSyncRestoreWarnsOfUncheckedHistory(t *testing.T) {
+	src := newRestoreSource(t)
+	admin, adminPub := testSigningKey(t)
+	b, api, _ := newRestoreTarget(t)
+	job := b.askFetch(t, api, src.signer(), "admin:ops "+adminPub)
+	work := filepath.Join(t.TempDir(), "work")
+	gitIn(t, filepath.Dir(work), "clone", "-q", src.bare, work)
+	gitIn(t, work, "commit", "-q", "--allow-empty", "-m", "unsigned")
+	unsigned := gitIn(t, work, "rev-parse", "HEAD")
+	gitIn(t, work, "-c", "gpg.format=ssh", "-c", "user.signingKey="+admin, "commit", "-q", "--allow-empty", "-S", "-m", "signed")
+	head := gitIn(t, work, "rev-parse", "HEAD")
+	bundle(t, work, head, b.sync.inbox)
+	b.deliverFetch(t, gitsync.FetchResult{ID: job.ID, Head: head, Principal: "admin:ops", Date: "2026-12-03T00:00:00Z"})
+
+	w := b.call(api, http.MethodPost, "/api/v1/sync/restore/preview", restoreBody(src.sealed, syncTestPassphrase, nil), restoreCaps...)
+	var preview syncRestorePreview
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &preview) != nil {
+		t.Fatalf("preview: %d %s", w.Code, w.Body)
+	}
+	if preview.HistoryCount != 1 || len(preview.History) != 1 || preview.History[0].Key != "gitsync.history.unsigned" ||
+		preview.History[0].Params["commit"] != unsigned[:12] {
+		t.Fatalf("preview history = %d %s", preview.HistoryCount, w.Body)
+	}
+	w = b.call(api, http.MethodPost, "/api/v1/sync/restore", restoreBody(src.sealed, syncTestPassphrase, map[string]any{
+		"password": "unique-admin-password-41", "operationId": "sync-restore-1",
+		"expectedSavedVersion": preview.ExpectedSavedVersion, "expectedIdentityRevision": preview.ExpectedIdentityRevision,
+		"expectedHead": preview.Head,
+	}), restoreCaps...)
+	if w.Code != http.StatusOK {
+		t.Fatalf("restore: %d %s", w.Code, w.Body)
+	}
+	if last := b.lastNotice(t); last.Key != syncHistoryNotice || last.Severity == "" || last.Subject.Key != noticeSyncHistorySubject ||
+		len(last.Lines) != 1 || last.Lines[0].Key != "gitsync.history.unsigned" {
+		t.Fatalf("notification = %+v", last)
 	}
 }
 

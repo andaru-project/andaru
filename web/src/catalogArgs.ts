@@ -681,6 +681,8 @@ export interface CatalogArgs {
   "backups.sync.restore.head": { commit: string | number; date: string | number; principal: string | number };
   "backups.sync.restore.headCheck": Record<never, never>;
   "backups.sync.restore.headTitle": Record<never, never>;
+  "backups.sync.restore.history": { count: number };
+  "backups.sync.restore.historyText": Record<never, never>;
   "backups.sync.restore.identity.clear": Record<never, never>;
   "backups.sync.restore.identity.description": Record<never, never>;
   "backups.sync.restore.identity.label": Record<never, never>;

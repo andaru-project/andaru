@@ -52,3 +52,39 @@ func TestParseSignersCount(t *testing.T) {
 		t.Errorf("%d signers: line %d, want %d", MaxSigners+5, bad, MaxSigners+1)
 	}
 }
+
+// History warns of each commit below the head that fails a check, once, and passes the others.
+func TestHistoryWarnings(t *testing.T) {
+	rec := func(hash, state, signer, parents string, paths ...string) string {
+		out := "\x01" + hash + "\x00" + state + "\x00" + signer + "\x00" + parents + "\x00\n"
+		for _, p := range paths {
+			out += p + "\x00"
+		}
+		return out
+	}
+	h := func(c string) string { return strings.Repeat(c, 40) }
+	out := rec(h("1"), "G", "node:a", h("2"), "shared/x", "nodes/a/y") + // fine
+		rec(h("2"), "G", "node:a", h("3"), "nodes/b/x", "nodes/c/x") + // another node's folder, warned of once
+		rec(h("3"), "G", "admin:ops", h("4")+" "+h("5")) + // a merge
+		rec(h("4"), "U", "", h("5"), "shared/x") + // not an allowed signer
+		rec(h("5"), "N", "", "", "shared/x") // unsigned root
+	warnings, err := History(func(...string) (string, error) { return out, nil }, h("0"), "signers")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []struct {
+		key    msg.Key
+		commit string
+	}{{historyUnauthorized, h("2")[:12]}, {historyMerge, h("3")[:12]}, {historyUnknownSigner, h("4")[:12]}, {historyUnsigned, h("5")[:12]}}
+	if len(warnings) != len(want) {
+		t.Fatalf("warnings = %v", warnings)
+	}
+	for i, w := range want {
+		if warnings[i].Key != w.key || warnings[i].Params["commit"] != w.commit {
+			t.Errorf("warning %d = %v %v, want %s of %s", i, warnings[i].Key, warnings[i].Params, w.key, w.commit)
+		}
+	}
+	if p := warnings[0].Params["path"]; p != "nodes/b/x" {
+		t.Errorf("unauthorized path = %v", p)
+	}
+}

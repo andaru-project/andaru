@@ -366,6 +366,14 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
                       <Text size="sm">
                         {t('backups.sync.restore.verified', { commit: short(shown.head), principal: shown.principal, date: formatTimestamp(shown.date, timeZone) })}
                       </Text>
+                      {shown.historyCount > 0 && (
+                        <Alert color="yellow" title={t('backups.sync.restore.history', { count: shown.historyCount })}>
+                          <Text size="sm">{t('backups.sync.restore.historyText')}</Text>
+                          <ul>
+                            {shown.history.map((m, i) => <li key={i}><Text size="sm">{engineText(m)}</Text></li>)}
+                          </ul>
+                        </Alert>
+                      )}
                       <RestorePreviewSummary preview={shown} stores={backupStoreOrder} />
                       {restoreBlockers(shown).length === 0 && (
                         <>

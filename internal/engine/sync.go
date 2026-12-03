@@ -46,6 +46,8 @@ const (
 	syncIdentityMissing          msg.Key = "sync.identityMissing"
 	syncIdentityUnreadable       msg.Key = "sync.identityUnreadable"
 	syncTrailerMissing           msg.Key = "sync.trailerMissing"
+	noticeSyncHistoryDetail      msg.Key = "notify.sync.history.detail"
+	noticeSyncHistorySubject     msg.Key = "notify.sync.history.subject"
 	noticeSyncRejectedDetail     msg.Key = "notify.sync.rejected.detail"
 	noticeSyncRejectedSubject    msg.Key = "notify.sync.rejected.subject"
 	noticeSyncUnreachableDetail  msg.Key = "notify.sync.unreachable.detail"
@@ -55,6 +57,8 @@ const (
 const (
 	syncSource = "sync"
 	syncPage   = "/system/backups"
+
+	syncHistoryNotice = "sync/history"
 	// syncPushEvery is how often a push without its result, or a failed commit, is tried again.
 	syncPushEvery = time.Minute
 	// syncUnreachableEvery is how often a push outbound reported unreachable is asked for again: outbound keeps it in

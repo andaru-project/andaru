@@ -29,6 +29,7 @@ import (
 	"github.com/andaru-project/andaru/internal/gitsync"
 	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/notify"
 )
 
 // Message keys of a restore from the settings repository.
@@ -71,6 +72,7 @@ type syncRestore struct {
 	version   string // the head's saved-version trailer, "" without one
 	identity  *age.X25519Identity
 	signers   []string
+	history   []*msg.Error // the commits below the head that gitsync.History warns of
 }
 
 // restorable refuses a restore from the repository while sync is enabled, once the local repository holds a commit
@@ -260,6 +262,10 @@ func (c *syncCoordinator) readRestore(ctx context.Context, sealed []byte, passph
 	if err != nil {
 		return nil, err
 	}
+	history, err := gitsync.History(c.gitFunc(ctx), head, signers)
+	if err != nil {
+		return nil, err
+	}
 	tree, err := c.readTree(ctx, head, v.Documents)
 	if err != nil {
 		return nil, err
@@ -284,7 +290,7 @@ func (c *syncCoordinator) readRestore(ctx context.Context, sealed []byte, passph
 	if err != nil {
 		return nil, err
 	}
-	out := &syncRestore{settings: restoreSettings(st), head: head, principal: v.Principal, date: v.Date, identity: id, signers: c.fetch.signers,
+	out := &syncRestore{settings: restoreSettings(st), head: head, principal: v.Principal, date: v.Date, identity: id, signers: c.fetch.signers, history: history,
 		documents: backup.Documents{Configuration: joined.Configuration, ConfigurationSecrets: joined.ConfigurationSecrets, Users: users.Users, UserCredentials: users.UserCredentials}}
 	if n, ok, err := c.headVersion(ctx, head); err == nil && ok {
 		out.version = strconv.FormatInt(n, 10)
@@ -385,8 +391,32 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) e
 		return err
 	}
 	c.dropRestore(ctx)
+	c.warnHistory(src.history)
 	c.nudge()
 	return nil
+}
+
+// syncHistoryShown bounds the commits a preview and the notification name; the count says how many there are.
+const syncHistoryShown = 20
+
+// warnHistory raises the notification of the restored history's commits that gitsync.History warns of, or clears it.
+func (c *syncCoordinator) warnHistory(history []*msg.Error) {
+	r := notify.Raise{Key: syncHistoryNotice}
+	if len(history) > 0 {
+		r.Severity, r.Link, r.Requires = notify.Warning, syncPage, string(authz.BackupsCreate)
+		r.Subject = msg.New(noticeSyncHistorySubject).With(map[string]any{"count": len(history)})
+		r.Detail = msg.New(noticeSyncHistoryDetail)
+		for _, m := range history[:min(len(history), syncHistoryShown)] {
+			r.Lines = append(r.Lines, notify.Clip(m))
+		}
+	}
+	topic, payload, err := notify.Event(syncSource, r)
+	if err == nil {
+		err = c.publish(topic, payload, true)
+	}
+	if err != nil {
+		c.log.Warn("settings repository notification not published", "notification", syncHistoryNotice, "error", err)
+	}
 }
 
 // syncRestoreBodyMax bounds a restore's request: up to gitsync.MaxSigners allowed signers, or the identity file.
@@ -399,6 +429,9 @@ type syncRestorePreview struct {
 	Head      string `json:"head"`
 	Principal string `json:"principal"`
 	Date      string `json:"date"`
+	// History is up to syncHistoryShown of the commits below the head that gitsync.History warns of, of HistoryCount.
+	History      []*msg.Error `json:"history"`
+	HistoryCount int          `json:"historyCount"`
 }
 
 // restore serves a restore from the repository: the fetch of its head, the preview, and the restore. Each needs
@@ -490,7 +523,8 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 			Payloads: map[string]backup.Payload{}, SavedButUnappliedAreas: []string{}}
 		manifest.CreatedAt, _ = time.Parse(time.RFC3339, src.date)
 		if preview, ok := a.backups.previewRestore(w, r, src.documents, manifest); ok {
-			writeJSON(w, r, http.StatusOK, syncRestorePreview{restorePreviewResponse: preview, Head: src.head, Principal: src.principal, Date: src.date})
+			writeJSON(w, r, http.StatusOK, syncRestorePreview{restorePreviewResponse: preview, Head: src.head, Principal: src.principal, Date: src.date,
+				History: append([]*msg.Error{}, src.history[:min(len(src.history), syncHistoryShown)]...), HistoryCount: len(src.history)})
 		}
 		return
 	}

@@ -23,6 +23,11 @@ const (
 	verifyDocumentsTooLarge msg.Key = "gitsync.documentsTooLarge"
 	verifyManifestMissing   msg.Key = "gitsync.manifestMissing"
 	verifyFailed            msg.Key = "gitsync.verifyFailed"
+
+	historyUnsigned      msg.Key = "gitsync.history.unsigned"
+	historyUnknownSigner msg.Key = "gitsync.history.unknownSigner"
+	historyMerge         msg.Key = "gitsync.history.merge"
+	historyUnauthorized  msg.Key = "gitsync.history.unauthorized"
 )
 
 // MaxSigners bounds the allowed signers a restore takes.
@@ -111,6 +116,46 @@ func Verify(git func(args ...string) (string, error), commit, node, signers stri
 	}
 	v.Documents, err = Documents(git, commit, node)
 	return v, err
+}
+
+// History checks the commits below head as Verify checks a head, but without refusing: each that fails is a
+// warning, as an administrator who keeps the repository accepting signed commits only never sees one. A merge's
+// changes are not checked: it is a warning of its own.
+func History(git func(args ...string) (string, error), head, signers string) ([]*msg.Error, error) {
+	// Each commit: \x01, its hash, signature state, signer and parents, each ended by NUL, a newline, then the paths
+	// it changes, each ended by NUL (none for a merge).
+	out, err := git("-c", "gpg.ssh.allowedSignersFile="+signers, "log", "-z", "--no-renames", "--name-only", "--skip=1",
+		"--format=%x01%H%x00%G?%x00%GS%x00%P", head)
+	if err != nil {
+		return nil, msg.Wrap(verifyFailed, err)
+	}
+	var warnings []*msg.Error
+	for _, rec := range strings.Split(out, "\x01")[1:] {
+		header, names, _ := strings.Cut(rec, "\n")
+		f := strings.Split(header, "\x00")
+		if len(f) < 4 {
+			return nil, msg.Wrap(verifyFailed, errors.New("unexpected git log output"))
+		}
+		params := map[string]any{"commit": short(f[0])}
+		switch {
+		case f[1] == "N":
+			warnings = append(warnings, msg.New(historyUnsigned).With(params))
+			continue
+		case f[1] != "G" || !principal.MatchString(f[2]):
+			warnings = append(warnings, msg.New(historyUnknownSigner).With(params))
+			continue
+		case len(strings.Fields(f[3])) > 1:
+			warnings = append(warnings, msg.New(historyMerge).With(params))
+			continue
+		}
+		for _, p := range strings.Split(names, "\x00") {
+			if p != "" && !May(f[2], p) {
+				warnings = append(warnings, msg.New(historyUnauthorized).With(map[string]any{"commit": short(f[0]), "principal": f[2], "path": p}))
+				break
+			}
+		}
+	}
+	return warnings, nil
 }
 
 // May says principal may change the repository's path: an administrator anything, a node only the shared folder and
