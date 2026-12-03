@@ -16,19 +16,19 @@ Describe 'ip-up.local'
   AfterEach 'cleanup'
 
   It 'restarts miniupnpd when its external interface comes up'
-    When run env PATH="$dir/bin:$PATH" ANDARU_UPNP_CONF="$dir/miniupnpd.conf" sh "$script" ppwan /dev/ppp 0 100.64.0.2 100.64.0.1 ''
+    When run env PATH="$dir/bin:$PATH" ANDARU_UPNP_CONF="$dir/miniupnpd.conf" "$script" ppwan /dev/ppp 0 100.64.0.2 100.64.0.1 ''
     The status should equal 0
     The contents of file "$dir/calls" should equal "try-restart --no-block andaru-upnp.service"
   End
 
   It 'leaves miniupnpd alone for another link'
-    When run env PATH="$dir/bin:$PATH" ANDARU_UPNP_CONF="$dir/miniupnpd.conf" sh "$script" ppw /dev/ppp 0 100.64.0.2 100.64.0.1 ''
+    When run env PATH="$dir/bin:$PATH" ANDARU_UPNP_CONF="$dir/miniupnpd.conf" "$script" ppw /dev/ppp 0 100.64.0.2 100.64.0.1 ''
     The status should equal 0
     The path "$dir/calls" should not be exist
   End
 
   It 'does nothing when UPnP is off'
-    When run env PATH="$dir/bin:$PATH" ANDARU_UPNP_CONF="$dir/none.conf" sh "$script" ppwan /dev/ppp 0 100.64.0.2 100.64.0.1 ''
+    When run env PATH="$dir/bin:$PATH" ANDARU_UPNP_CONF="$dir/none.conf" "$script" ppwan /dev/ppp 0 100.64.0.2 100.64.0.1 ''
     The status should equal 0
     The path "$dir/calls" should not be exist
   End

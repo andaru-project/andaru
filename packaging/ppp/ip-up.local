@@ -1,9 +1,8 @@
 #!/bin/sh
 # pppd runs this through Fedora's /etc/ppp/ip-up each time a link gets its IPv4 address, with the interface as $1.
 # miniupnpd's rules name its external interface by index, and a reconnect makes a new device with a new index:
-# restarting it drops the dead rules and reads the new address (#390).
+# restarting it drops the dead rules and reads the new address (#390). pppd discards a script's output.
 conf="${ANDARU_UPNP_CONF:-/run/andaru-upnp/miniupnpd.conf}"
-if grep -qxF -- "ext_ifname=$1" "$conf" 2>/dev/null; then
-	systemctl try-restart --no-block andaru-upnp.service
+if grep -sqxF -- "ext_ifname=$1" "$conf"; then
+	systemctl try-restart --no-block andaru-upnp.service || logger -t andaru-upnp "restart after $1 came up failed"
 fi
-exit 0
