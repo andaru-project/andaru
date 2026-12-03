@@ -200,8 +200,10 @@ func upnpDescriptions(debug []byte) map[int]string {
 	for line := range strings.SplitSeq(string(debug), "\n") {
 		if rest, ok := strings.CutPrefix(line, "inet miniupnpd "+upnpChain+" "); ok {
 			handle = -1
-			if n, err := strconv.Atoi(strings.Fields(rest + " ")[0]); err == nil {
-				handle = n
+			if f := strings.Fields(rest); len(f) > 0 {
+				if n, err := strconv.Atoi(f[0]); err == nil {
+					handle = n
+				}
 			}
 			continue
 		}
@@ -214,7 +216,8 @@ func upnpDescriptions(debug []byte) map[int]string {
 }
 
 // unescapeUserdata turns the \xNN escapes libnftnl prints for bytes it does not show back into those bytes, so a UTF-8
-// description reads as written; the result is valid UTF-8 without control characters, whatever the client sent.
+// description reads as written; the result is valid UTF-8 without control or format characters, whatever the client
+// sent.
 func unescapeUserdata(s string) string {
 	var b []byte
 	for i := 0; i < len(s); i++ {
@@ -228,7 +231,7 @@ func unescapeUserdata(s string) string {
 		b = append(b, s[i])
 	}
 	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) { // as a saved description may not hold them either
 			return '\uFFFD'
 		}
 		return r
@@ -245,20 +248,18 @@ func upnpActive(ctx context.Context, run func(ctx context.Context, name string, 
 	return err == nil, nil
 }
 
-// ClearUPnP restarts a running miniupnpd, which drops every mapping; its clients ask again. A restart its unit holds
-// back for listen addresses (UPnPListenWait) still dropped them: the status says what it waits for. Whether it was held
-// back is read after the failure, so an address that lands in between makes the clear fail, and one that differs
-// hides another failure until it matches; both show in the status.
+// ClearUPnP restarts a running miniupnpd, which drops every mapping; its clients ask again. The restart is queued, not
+// waited for: a start that fails, or that its unit holds back for listen addresses (UPnPListenWait), shows in the
+// status.
 func ClearUPnP(ctx context.Context, run func(ctx context.Context, name string, args ...string) ([]byte, error)) error {
 	if active, err := upnpActive(ctx, run); err != nil {
 		return err
 	} else if !active {
 		return errors.New("miniupnpd is not running")
 	}
-	if _, err := run(ctx, "/usr/bin/systemctl", "restart", upnpUnit); err != nil {
-		if wait, werr := UPnPListenWait(); werr == nil && len(wait) > 0 {
-			return nil
-		}
+	// Queued, systemd sees the restart through whatever becomes of the caller, and a start its unit holds back for listen
+	// addresses is tried again by the unit itself.
+	if _, err := run(ctx, "/usr/bin/systemctl", "restart", "--no-block", upnpUnit); err != nil {
 		return fmt.Errorf("restart miniupnpd: %w", err)
 	}
 	return nil

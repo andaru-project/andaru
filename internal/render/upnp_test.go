@@ -103,3 +103,14 @@ func TestUPnPRuleTakingEveryPort(t *testing.T) {
 		t.Fatalf("%s", golden(r))
 	}
 }
+
+// An ACL rule's description is the user's own: it never reaches the file, whose change restarts miniupnpd.
+func TestUPnPLeavesDescriptionsOut(t *testing.T) {
+	conf := upnpConf(t, render(t, change(t, fixture(t, "wireguard"), func(d map[string]any) {
+		withUPnP(d)
+		d["upnp"].(map[string]any)["acl"].([]any)[0].(map[string]any)["description"] = "the games console"
+	})))
+	if strings.Contains(conf, "games console") || !strings.Contains(conf, "allow 1024-65535 192.0.2.0/24 1024-65535\n") {
+		t.Fatalf("conf:\n%s", conf)
+	}
+}

@@ -30,7 +30,7 @@ func TestUPnPCanonicalForm(t *testing.T) {
 	if u == nil || u.SecureMode == nil || !*u.SecureMode {
 		t.Fatalf("defaults: %+v", u)
 	}
-	got = accepted(t, upnpFixture(t, map[string]any{"secureMode": false, "externalAddress": "81.2.69.2", "downloadKbps": 100000, "uploadKbps": 20000}))
+	got = accepted(t, upnpFixture(t, map[string]any{"secureMode": false, "externalAddress": "81.2.69.2", "downloadKbps": 4294967, "uploadKbps": 20000}))
 	if *got.UPnP.SecureMode || got.UPnP.ExternalAddress != "81.2.69.2" {
 		t.Fatalf("kept: %+v", got.UPnP)
 	}
@@ -60,8 +60,11 @@ func TestUPnPValidation(t *testing.T) {
 		"acl port padded":        {map[string]any{"acl": []any{map[string]any{"action": "allow", "address": "192.0.2.0/24", "ports": "080"}}}, p + "/acl/0/ports"},
 		"private override":       {map[string]any{"externalAddress": "10.0.0.1"}, p + "/externalAddress"},
 		// miniupnpd's STUN test needs replies Andaru's input filter drops, after which it maps nothing.
-		"stun":                    {map[string]any{"stun": map[string]any{"host": "stun.example.net"}}, p},
-		"cgnat override":          {map[string]any{"externalAddress": "100.64.1.1"}, p + "/externalAddress"},
+		"stun":           {map[string]any{"stun": map[string]any{"host": "stun.example.net"}}, p},
+		"cgnat override": {map[string]any{"externalAddress": "100.64.1.1"}, p + "/externalAddress"},
+		// miniupnpd reports the bitrate in bit/s as a UPnP ui4.
+		"download over ui4":       {map[string]any{"downloadKbps": 4294968}, p + "/downloadKbps"},
+		"upload over ui4":         {map[string]any{"uploadKbps": 4294968}, p + "/uploadKbps"},
 		"acl description control": {map[string]any{"acl": []any{map[string]any{"action": "allow", "address": "192.0.2.0/24", "ports": "1-65535", "description": "a\nb"}}}, p + "/acl/0/description"},
 	} {
 		t.Run(name, func(t *testing.T) { refusedAt(t, upnpFixture(t, c.fields), c.path) })

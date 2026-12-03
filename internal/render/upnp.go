@@ -40,10 +40,9 @@ type upnpService struct {
 	DownloadKbps    int      `json:"downloadKbps"`
 	UploadKbps      int      `json:"uploadKbps"`
 	ACL             []struct {
-		Action      string `json:"action"`
-		Address     string `json:"address"`
-		Ports       string `json:"ports"`
-		Description string `json:"description"`
+		Action  string `json:"action"`
+		Address string `json:"address"`
+		Ports   string `json:"ports"`
 	} `json:"acl"`
 }
 
@@ -172,9 +171,6 @@ func (r *renderer) upnp() {
 		}
 	}
 	for _, rule := range u.ACL {
-		if rule.Description != "" {
-			lines = append(lines, "# "+rule.Description)
-		}
 		ext := "1024-65535"
 		if rule.Action == "deny" {
 			ext = "0-65535"

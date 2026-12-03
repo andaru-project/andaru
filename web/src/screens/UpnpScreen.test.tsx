@@ -160,13 +160,15 @@ describe('UpnpScreen', () => {
 
   it('keeps the version it edits, so a save over a newer one is refused, not silently applied', async () => {
     let version = '3';
+    let status = 412;
     let ifMatch: string | null = null;
     fetchRoutes({
       '/api/v1/config': snapshot,
       '/api/v1/config/upnp': () => jsonResponse(200, { state: 'saved', savedVersion: '8', version, value: existing }),
       'PUT /api/v1/config/upnp': (init) => {
         ifMatch = new Headers(init?.headers).get('If-Match');
-        return jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'Changed.', details: [] } });
+        return status === 412 ? jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'Changed.', details: [] } })
+          : jsonResponse(500, { error: { code: 'INTERNAL', message: 'Disk full.', details: [] } });
       },
       '/api/v1/status/upnp': { serviceActive: false, mappings: [] },
       '/api/v1/status/leases': { v4: [], v6: [] },
@@ -180,6 +182,47 @@ describe('UpnpScreen', () => {
     expect(screen.getByLabelText('Rule 1 description')).toHaveValue('edited');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(ifMatch).toBe('"upnp.3"'));
+    // Another failure is still said beside the newer version's notice.
+    status = 500;
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Disk full.')).toBeInTheDocument();
+  });
+
+  it('reloads a version saved elsewhere when a save is refused for it', async () => {
+    let version = '3';
+    fetchRoutes({
+      '/api/v1/config': snapshot,
+      '/api/v1/config/upnp': () => jsonResponse(200, { state: 'saved', savedVersion: '8', version, value: existing }),
+      'PUT /api/v1/config/upnp': () => {
+        version = '4';
+        return jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'Changed.', details: [] } });
+      },
+      '/api/v1/status/upnp': { serviceActive: false, mappings: [] },
+      '/api/v1/status/leases': { v4: [], v6: [] },
+    });
+    renderUpnp();
+    expect(await screen.findByDisplayValue('81.2.69.2')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Rule 1 description'), { target: { value: 'edited' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved UPnP settings changed elsewhere')).toBeInTheDocument();
+    expect(screen.getByLabelText('Rule 1 description')).toHaveValue('edited');
+    expect(screen.queryByText(/Close the panel/)).not.toBeInTheDocument();
+  });
+
+  it('offers the clear when the mappings cannot be read, as the server allows it', async () => {
+    let cleared = 0;
+    fetchRoutes({
+      '/api/v1/config': snapshot,
+      '/api/v1/config/upnp': { state: 'saved', savedVersion: '8', version: '3', value: existing },
+      '/api/v1/status/upnp': jsonResponse(502, { error: { code: 'UPSTREAM_FAILED', message: 'nft failed.', details: [] } }),
+      '/api/v1/status/leases': { v4: [], v6: [] },
+      'POST /api/v1/upnp/mappings/clear': () => { cleared++; return jsonResponse(200, { ok: true }); },
+    });
+    renderUpnp();
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear all mappings…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear every mapping' }));
+    expect(await screen.findByText(/Every mapping was cleared/)).toBeInTheDocument();
+    expect(cleared).toBe(1);
   });
 
   it('is read-only without write, and offers no clear without apply', async () => {

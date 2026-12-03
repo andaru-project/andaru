@@ -96,7 +96,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
     }
   }
   const serviceActive = statusResource.data?.status.serviceActive ?? false;
-  if (confirmClear && !serviceActive) setConfirmClear(false);
+  if (confirmClear && !serviceActive && !statusResource.error) setConfirmClear(false);
 
   if (!resource.data) {
     return resource.error
@@ -169,6 +169,12 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
       if (!mounted.current) return;
+      if (error instanceof ApiError && error.status === 412) {
+        // Saved elsewhere: the reload shows the newer version's banner, which says the same once it is read.
+        setFailure(t('upnp.remote.newer'));
+        void resource.reload();
+        return;
+      }
       const fields = upnpErrors(error);
       setErrors(fields);
       if (fields.size > 0) setErrorFocusTick((n) => n + 1);
@@ -242,7 +248,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
         <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate>
           <Stack>
             {!current && <Text size="sm" c="dimmed">{t('upnp.draftNote')}</Text>}
-            {failure && <Alert ref={failureRef} color="red" role="alert" title={t('upnp.saveFailed')}>{failure}</Alert>}
+            {failure && !(remoteChanged && failure === t('upnp.remote.newer')) && <Alert ref={failureRef} color="red" role="alert" title={t('upnp.saveFailed')}>{failure}</Alert>}
             {noManagement && active.enabled && (
               <Alert color="yellow" role="status" title={t('upnp.management.title')}>
                 {t('upnp.management.body')}
@@ -404,7 +410,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
                     ? <Badge size="sm" variant="light" color="yellow">{t('upnp.mappings.waiting')}</Badge>
                     : <Badge size="sm" variant="light" color="gray">{t('upnp.mappings.stopped')}</Badge>)}
               </Group>
-              {canClear && status?.serviceActive && (
+              {canClear && (status?.serviceActive || statusResource.error) && (
                 <Group gap="xs">
                   {confirmClear && (
                     <Button ref={keepRef} size="xs" variant="default" disabled={clearing} onClick={() => { restoreClearFocus.current = true; setConfirmClear(false); }}>

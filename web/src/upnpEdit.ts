@@ -119,7 +119,7 @@ export function checkUpnp(draft: UpnpDraft): Map<string, string> {
   if (draft.enabled && !draft.upnp && !draft.natpmp) found.set('upnp', t('upnp.check.protocols'));
   if (draft.addressMode === 'override' && !draft.externalAddress.trim()) found.set('externalAddress', t('upnp.check.externalAddress'));
   for (const field of ['downloadKbps', 'uploadKbps'] as const) {
-    if (draft[field].trim() && !integer(draft[field], 1, 100_000_000)) found.set(field, t('upnp.check.kbps'));
+    if (draft[field].trim() && !integer(draft[field], 1, 4_294_967)) found.set(field, t('upnp.check.kbps', { max: 4_294_967 }));
   }
   draft.acl.forEach((rule, i) => {
     if (!rule.address.trim()) found.set(`acl/${i}/address`, t('upnp.check.address'));

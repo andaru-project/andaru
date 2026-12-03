@@ -137,6 +137,10 @@ func TestParseUPnPMappings(t *testing.T) {
 	if got := upnpDescriptions([]byte("inet miniupnpd prerouting_upnp 4\n  userdata = { Caf\\xc3\\xa9 \\x00\\xff }\n")); got[4] != "Café \uFFFD\uFFFD" {
 		t.Fatalf("escapes: %q", got[4])
 	}
+	// A format character (a bidi control) is replaced as a control character is, and a bare header line is no panic.
+	if got := upnpDescriptions([]byte("inet miniupnpd prerouting_upnp \ninet miniupnpd prerouting_upnp 5\n  userdata = { a\u200eb }\n")); got[5] != "a\uFFFDb" {
+		t.Fatalf("format character: %q", got[5])
+	}
 	byName := `{"nftables":[{"rule":{"handle":3,"expr":[{"match":{"left":{"meta":{"key":"l4proto"}},"right":"udp"}},{"match":{"left":{"payload":{"protocol":"udp","field":"dport"}},"right":53}},{"dnat":{"addr":"192.168.50.9"}}]}}]}`
 	if got, err := ParseUPnPMappings([]byte(byName), nil); err != nil || len(got) != 1 || got[0].Protocol != "udp" || got[0].InternalPort != 53 {
 		t.Fatalf("protocol by name: %+v %v", got, err)
@@ -189,7 +193,8 @@ func TestReadUPnPStatusAndClear(t *testing.T) {
 		t.Fatalf("running: %+v %v", s, err)
 	}
 	ran = nil
-	if err := ClearUPnP(t.Context(), run); err != nil || ran[len(ran)-1] != "/usr/bin/systemctl restart andaru-upnp.service" {
+	// The restart is queued: the start may wait for listen addresses.
+	if err := ClearUPnP(t.Context(), run); err != nil || ran[len(ran)-1] != "/usr/bin/systemctl restart --no-block andaru-upnp.service" {
 		t.Fatalf("clear: %v %q", err, ran)
 	}
 }
@@ -271,14 +276,14 @@ func TestUPnPListenWaitOnHost(t *testing.T) {
 	if wait, err := UPnPListenWait(); english(wait) != want || err != nil {
 		t.Fatalf("lo waiting: %q %v", wait, err)
 	}
-	active, restart := false, errors.New("exit status 1")
+	active, restartErr := false, errors.New("exit status 1")
 	run := func(_ context.Context, name string, args ...string) ([]byte, error) {
 		command := name + " " + strings.Join(args, " ")
 		switch {
 		case strings.HasSuffix(command, "is-active andaru-upnp.service") && !active:
 			return []byte("activating\n"), errors.New("exit status 3")
-		case strings.HasSuffix(command, "restart andaru-upnp.service"):
-			return nil, restart
+		case strings.HasSuffix(command, "restart --no-block andaru-upnp.service"):
+			return nil, restartErr
 		}
 		return nil, nil
 	}
@@ -300,16 +305,12 @@ func TestUPnPListenWaitOnHost(t *testing.T) {
 	if wait, err := UPnPWaiting(t.Context(), run); wait != nil || err != nil {
 		t.Fatalf("running: %q %v", wait, err)
 	}
-	// A restart the unit holds back for the addresses still dropped the mappings.
-	if err := ClearUPnP(t.Context(), run); err != nil {
-		t.Fatalf("clear while the addresses differ: %v", err)
-	}
 	write("listening_ip=lo\n# lo serves 127.0.0.1/8\nenable_upnp=yes\n")
 	// Nothing waits: systemd is not asked.
 	if wait, err := asked(); wait != nil || err != nil {
 		t.Fatalf("ready: %q %v", wait, err)
 	}
 	if err := ClearUPnP(t.Context(), run); err == nil {
-		t.Fatal("a failed restart with the addresses in place cleared")
+		t.Fatal("a failed restart cleared")
 	}
 }
