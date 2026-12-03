@@ -120,6 +120,19 @@ func (c *syncCoordinator) abandonRestore(ctx context.Context) error {
 	return err
 }
 
+// dropRestore drops what a finished restore leaves: the fetch, the restore's refs and the inbox's bundle.
+func (c *syncCoordinator) dropRestore(ctx context.Context) {
+	c.fetch = nil
+	for _, ref := range []string{syncRestoreRef, gitsync.BundleRef} {
+		if _, err := c.git(ctx, "", "update-ref", "-d", ref); err != nil {
+			c.log.Warn("drop the restored head's ref", "ref", ref, "error", err)
+		}
+	}
+	if err := os.Remove(filepath.Join(c.inbox, gitsync.InboxBundle)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		c.log.Warn("remove the restore's bundle from the inbox", "error", err)
+	}
+}
+
 // askFetch asks outbound to fetch the remote's head for this node and verify it against signers.
 func (c *syncCoordinator) askFetch(ctx context.Context, signers []string) (string, error) {
 	c.mu.Lock()
@@ -352,15 +365,7 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) e
 	if err = c.save(st); err != nil {
 		return err
 	}
-	c.fetch = nil
-	for _, ref := range []string{syncRestoreRef, gitsync.BundleRef} {
-		if _, err = c.git(ctx, "", "update-ref", "-d", ref); err != nil {
-			c.log.Warn("drop the restored head's ref", "ref", ref, "error", err)
-		}
-	}
-	if err = os.Remove(filepath.Join(c.inbox, gitsync.InboxBundle)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		c.log.Warn("remove the restore's bundle from the inbox", "error", err)
-	}
+	c.dropRestore(ctx)
 	c.nudge()
 	return nil
 }
