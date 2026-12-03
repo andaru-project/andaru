@@ -47,6 +47,11 @@ func TestWireGuardKeypair(t *testing.T) {
 	if w := call(http.MethodPost, `{}}`); w.Code != 400 {
 		t.Fatalf("trailing closing brace: %d %s", w.Code, w.Body)
 	}
+	for _, body := range []string{`{"includePsk":false,"includePsk":true}`, `null`, `{"includePsk":true} {}`} {
+		if w := call(http.MethodPost, body); w.Code != 400 {
+			t.Fatalf("%s: %d %s", body, w.Code, w.Body)
+		}
+	}
 }
 
 func TestFormatClientEndpoint(t *testing.T) {

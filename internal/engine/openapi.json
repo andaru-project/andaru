@@ -10701,9 +10701,14 @@
             "type": "string",
             "enum": [
               "0644",
+              "0640",
               "0600",
               "0400"
             ]
+          },
+          "owner": {
+            "type": "string",
+            "description": "user:group when the file is not root's alone; the file gets that group"
           },
           "secret": {
             "type": "boolean",

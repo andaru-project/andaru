@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -24,6 +23,7 @@ import (
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/jsonprofile"
 	"github.com/andaru-project/andaru/internal/msg"
 )
 
@@ -85,18 +85,17 @@ func (a *wireguardAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// decodeBody reads a small JSON object into v, refusing unknown fields and trailing tokens; an empty body is {}.
+// decodeBody reads a small JSON object into v, refusing unknown fields, duplicate names and trailing tokens; an empty
+// body is {}.
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	raw, err := readRequestBody(w, r, 4<<10)
 	if err == nil && len(bytes.TrimSpace(raw)) > 0 {
-		d := json.NewDecoder(bytes.NewReader(raw))
-		d.DisallowUnknownFields()
-		if err = d.Decode(v); err == nil {
-			if err = d.Decode(&struct{}{}); err == io.EOF {
-				err = nil
-			} else if err == nil {
-				err = errors.New("trailing data")
-			}
+		if !jsonprofile.Valid(raw, false) {
+			err = errors.New("not one JSON value of the profile")
+		} else {
+			d := json.NewDecoder(bytes.NewReader(raw))
+			d.DisallowUnknownFields()
+			err = d.Decode(v)
 		}
 	}
 	if err != nil {

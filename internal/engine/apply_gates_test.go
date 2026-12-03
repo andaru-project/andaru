@@ -168,6 +168,13 @@ func TestApplyFindings(t *testing.T) {
 			in.Result.Files = append(in.Result.Files, render.File{Path: vlanNetdev, Content: "[NetDev]\nKind=vlan\n\n[VLAN]\nId=7\n"})
 			return in
 		}, []want{{"NETDEV_CHANGE_UNSUPPORTED", vlanNetdev}}},
+		"tunnel device changes, as realize recreates it": {func() gateInput {
+			in := taken()
+			const wg = "/run/systemd/network/50-andaru-wg0.netdev"
+			in.LiveFiles[wg] = []byte("[NetDev]\nKind=wireguard\n\n[WireGuard]\nListenPort=51820\n")
+			in.Result.Files = append(in.Result.Files, render.File{Path: wg, Content: "[NetDev]\nKind=wireguard\n\n[WireGuard]\nListenPort=51821\n"})
+			return in
+		}, nil},
 		"existing device unchanged, network file changed": {func() gateInput {
 			in := taken()
 			in.LiveFiles[vlanNetdev] = []byte("[NetDev]\nKind=vlan\n")

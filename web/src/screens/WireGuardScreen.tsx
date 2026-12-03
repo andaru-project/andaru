@@ -494,13 +494,7 @@ export function WireGuardScreen({
                                       </Table.Td>
                                       {canReadStatus && (
                                         <Table.Td data-label={t('wireguard.col.liveStatus')}>
-                                          {!wg.enabled || !peer.enabled ? (
-                                            <Badge size="xs" color="gray" variant="light">{t('common.disabled')}</Badge>
-                                          ) : !statusResource.data ? (
-                                            <Text size="xs" c="dimmed">
-                                              {statusResource.error ? t('wireguard.live.unavailable') : t('wireguard.live.loading')}
-                                            </Text>
-                                          ) : livePeer && livePeer.applied !== false ? (
+                                          {livePeer && livePeer.applied !== false ? (
                                             <Stack gap={2}>
                                               <Group gap={6} wrap="nowrap">
                                                 <Badge size="xs" color={livePeer.online ? 'green' : 'gray'} variant="light">
@@ -519,6 +513,12 @@ export function WireGuardScreen({
                                                   : t('wireguard.live.noHandshake')}
                                               </Text>
                                             </Stack>
+                                          ) : !wg.enabled || !peer.enabled ? (
+                                            <Badge size="xs" color="gray" variant="light">{t('common.disabled')}</Badge>
+                                          ) : !statusResource.data ? (
+                                            <Text size="xs" c="dimmed">
+                                              {statusResource.error ? t('wireguard.live.unavailable') : t('wireguard.live.loading')}
+                                            </Text>
                                           ) : (
                                             <Group gap={6} wrap="nowrap">
                                               <Text size="xs" c="dimmed">{t('wireguard.live.notApplied')}</Text>
@@ -863,7 +863,7 @@ function InterfaceModal({
       ...(zone ? { zone } : {}),
       listenPort: portNum,
       allowListenPort,
-      ...(allowListenPort && allowListenSegments.length > 0 ? { allowListenSegments } : {}),
+      ...(allowListenSegments.length > 0 ? { allowListenSegments } : {}),
       ...(mtuNum !== undefined ? { mtu: mtuNum } : {}),
       ...(addresses.length > 0 ? { addresses } : {}),
       privateKeyRef: buildSecretWrite(trimmedKey, existing?.value.privateKeyRef, 'wg_key'),

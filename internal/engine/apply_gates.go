@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/render"
@@ -142,7 +143,7 @@ func applyFindings(in gateInput) []render.Finding {
 	}
 	for _, path := range slices.Sorted(maps.Keys(in.LiveFiles)) {
 		f, ok := rendered(path)
-		if ok && strings.HasSuffix(path, ".netdev") && f.Real() != string(in.LiveFiles[path]) {
+		if ok && strings.HasSuffix(path, ".netdev") && !generation.Recreated(path) && f.Real() != string(in.LiveFiles[path]) {
 			refuse("NETDEV_CHANGE_UNSUPPORTED", path, msg.New(applyNetdevChangeUnsupported))
 		}
 	}

@@ -186,16 +186,25 @@ func WireGuardPublicKey(private string) (string, error) {
 	return base64.StdEncoding.EncodeToString(key.PublicKey().Bytes()), nil
 }
 
+// endpointAddr reports whether a is an address a remote end can have: unicast, with no zone, not IPv4 in IPv6.
+func endpointAddr(a netip.Addr) bool {
+	return a.Zone() == "" && !a.Is4In6() && (a.IsGlobalUnicast() || a.IsLoopback() || a.IsLinkLocalUnicast())
+}
+
 // validEndpointHost accepts a unicast/non-4in6 IP address (bracketed iff IPv6 when bracketed) or a DNS hostname.
 func validEndpointHost(host string) bool {
 	if len(host) == 0 || len(host) > 253 {
 		return false
 	}
 	if a, err := netip.ParseAddr(host); err == nil {
-		return a.Zone() == "" && !a.Is4In6()
+		return endpointAddr(a)
 	}
-	// Hostname: dot-separated ASCII labels of [A-Za-z0-9-], no leading/trailing hyphen or empty label.
+	// Hostname: dot-separated ASCII labels of [A-Za-z0-9-], no leading/trailing hyphen or empty label, and a last label
+	// that is not all digits, so a mistyped address is not taken for a name.
 	if strings.HasPrefix(host, ".") || strings.HasSuffix(host, ".") {
+		return false
+	}
+	if strings.Trim(host[strings.LastIndexByte(host, '.')+1:], "0123456789") == "" {
 		return false
 	}
 	for label := range strings.SplitSeq(host, ".") {
@@ -224,7 +233,7 @@ func validEndpoint(s string) bool {
 	}
 	bracketed := strings.HasPrefix(s, "[")
 	if a, err := netip.ParseAddr(host); err == nil {
-		return a.Zone() == "" && !a.Is4In6() && bracketed == a.Is6()
+		return endpointAddr(a) && bracketed == a.Is6()
 	}
 	return !bracketed && !strings.Contains(host, ":") && validEndpointHost(host)
 }
@@ -632,7 +641,7 @@ func (s *Store) WireGuardPeerExport(ctx context.Context, id, peerID string, incl
 		if j < 0 {
 			return ErrPeerNotFound
 		}
-		if v.PublicKey == "" {
+		if v.PublicKey == "" || v.PrivateKeyRef.Unresolved {
 			return ErrWireGuardKeyUnresolved
 		}
 		p := v.Peers[j]

@@ -250,6 +250,39 @@ describe('WireGuardScreen', () => {
     expect(onSaved).toHaveBeenCalled();
   });
 
+  it('keeps the listen segments when the listen port is turned off', async () => {
+    const user = userEvent.setup();
+    let body: Partial<WireGuardInterface> | undefined;
+    fetchRoutes({
+      '/api/v1/config/vpn/wireguard': { state: 'saved', savedVersion: '5', items: [{ version: '2', value: { ...sampleIface, allowListenSegments: ['seg_wan'] } }] },
+      '/api/v1/config/zones': { state: 'saved', savedVersion: '5', items: [sampleZone] },
+      '/api/v1/config/segments': { state: 'saved', savedVersion: '5', items: [sampleSegment] },
+      '/api/v1/status/vpn/wireguard': { items: [] },
+      [`PUT /api/v1/config/vpn/wireguard/${sampleIface.id}`]: (init) => {
+        body = JSON.parse(String(init?.body ?? '{}')) as Partial<WireGuardInterface>;
+        return jsonResponse(200, { state: 'saved', savedVersion: '6', version: '3', value: sampleIface });
+      },
+    });
+    render(<WireGuardScreen api={new ApiClient('csrf')} session={adminSession} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'Edit interface Remote Access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit WireGuard interface (wg0)' });
+    await user.click(within(dialog).getByLabelText('Allow listen port in firewall input chain'));
+    await user.click(within(dialog).getByRole('button', { name: 'Save interface' }));
+    await waitFor(() => expect(body).toMatchObject({ allowListenPort: false, allowListenSegments: ['seg_wan'] }));
+  });
+
+  it('shows a peer disabled in the saved settings as live while the kernel still runs it', async () => {
+    fetchRoutes({
+      '/api/v1/config/vpn/wireguard': { state: 'saved', savedVersion: '5', items: [{ version: '2', value: { ...sampleIface, peers: [{ ...samplePeer, enabled: false }] } }] },
+      '/api/v1/config/zones': { state: 'saved', savedVersion: '5', items: [sampleZone] },
+      '/api/v1/config/segments': { state: 'saved', savedVersion: '5', items: [sampleSegment] },
+      '/api/v1/status/vpn/wireguard': { items: [{ id: sampleIface.id, ifname: 'wg0', publicKey: sampleIface.publicKey, listenPort: 51820, active: true,
+        peers: [{ id: samplePeer.id, name: 'Workstation', publicKey: samplePeer.publicKey, rxBytes: 1, txBytes: 1, online: true, applied: true }] }] },
+    });
+    render(<WireGuardScreen api={new ApiClient('csrf')} session={adminSession} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    expect(await screen.findByText('Online')).toBeInTheDocument();
+  });
+
   it('hides write and control actions for read-only users, renders Not applied and omitted peers cleanly, and triggers onSessionLost on 401', async () => {
     const user = userEvent.setup();
     const onSessionLost = vi.fn();
