@@ -83,6 +83,7 @@ import type {
   SetupBootstrapRequest,
   Snapshot,
   StaticRoute,
+  SyncStatus,
   SystemInfo,
   TlsCryptKey,
   Token,
@@ -1284,6 +1285,41 @@ export class ApiClient {
       identityRevision: headers.get('Andaru-Identity-Revision') ?? '',
       capturedAt: headers.get('Andaru-Captured-At') ?? '',
     };
+  }
+
+  syncStatus() {
+    return this.request<SyncStatus>('/api/v1/sync');
+  }
+
+  saveSyncSettings(settings: { repositoryUrl: string; nodeName: string; hostKey?: string }) {
+    return this.request<SyncStatus>('/api/v1/sync/settings', { method: 'PUT', body: JSON.stringify(settings) }, true);
+  }
+
+  // The answer shows in syncStatus as probe.
+  probeSync() {
+    return this.request<{ id: string }>('/api/v1/sync/probe', { method: 'POST' }, true);
+  }
+
+  generateSyncIdentity(password: string) {
+    return this.request<{ recipient: string }>('/api/v1/sync/identity', { method: 'POST', body: JSON.stringify({ password }) }, true);
+  }
+
+  async exportSyncIdentity(password: string, passphrase: string): Promise<PemDownload> {
+    const { blob, headers } = await this.requestBlob(
+      '/api/v1/sync/identity/export',
+      { method: 'POST', body: JSON.stringify({ password, passphrase }) },
+      true,
+      'application/octet-stream, application/json',
+    );
+    return { blob, filename: filenameFromDisposition(headers.get('Content-Disposition'), 'andaru-sync-identity.age') };
+  }
+
+  enableSync(password: string) {
+    return this.request<SyncStatus>('/api/v1/sync/enable', { method: 'POST', body: JSON.stringify({ password }) }, true);
+  }
+
+  disableSync() {
+    return this.request<SyncStatus>('/api/v1/sync/disable', { method: 'POST' }, true);
   }
 
   private postRestoreForm<T>(path: string, archive: Blob, options: Record<string, unknown>) {
