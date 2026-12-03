@@ -67,17 +67,16 @@ it('lists a delegated prefix and where it went, each line the same: the interfac
   await within(prefixes).findAllByText('zone lan');
   // Three lines of one shape, read as text: interface, zone, what it is, prefix.
   const lines = [...prefixes.querySelectorAll('li')].filter((item) => !item.querySelector('li')).map((item) => item.textContent);
-  expect(lines).toEqual(['officezone lanlan2001:db8:30:1::/64', 'officezone lanlanpool2001:db8:30:10::/60']);
-  expect(prefixes.querySelector('li')).toHaveTextContent(/^uplinkzone wanwandelegated2001:db8:30::\/56/);
+  expect(lines).toEqual(['officeens19zone lanlan2001:db8:30:1::/64', 'officeens19zone lanlanpool2001:db8:30:10::/60']);
+  expect(prefixes.querySelector('li')).toHaveTextContent(/^uplinkens18zone wanwandelegated2001:db8:30::\/56/);
   expect(within(prefixes).getByText('No room for: guest')).toBeInTheDocument();
 
   // The same zones show wherever the interfaces do.
   const interfaces = screen.getByRole('region', { name: 'Interfaces' });
   expect(within(interfaces).getByText('zone wan')).toBeInTheDocument();
   expect(within(interfaces).getByText('zone lan')).toBeInTheDocument();
-  // By the names the user gave them, not the devices' names.
-  expect(within(interfaces).getByText('uplink')).toBeInTheDocument();
-  expect(within(interfaces).queryByText('ens18')).not.toBeInTheDocument();
+  // By the names the user gave them, the devices' names beside them.
+  expect([...interfaces.querySelectorAll('li')].map((item) => item.textContent)).toEqual(['uplinkens18zone wanwanup', 'officeens19zone lanlanup']);
   // An interface's state is a dot badge, a shape a zone's pill never has.
   expect(within(interfaces).getAllByText('up').map((state) => state.closest('.mantine-Badge-root')?.getAttribute('data-variant'))).toEqual(['dot', 'dot']);
 });

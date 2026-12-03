@@ -9,6 +9,7 @@ import type { Traffic } from '../types';
 import { usePolledResource } from '../useResource';
 import { zoneColor } from '../zones';
 import { Loaded } from './Loaded';
+import { InterfaceName } from './InterfaceName';
 import { ZoneBadge } from './ZoneBadge';
 
 // The drawing's own units: five wide to two high, which the stylesheet keeps as the graph's proportions.
@@ -67,8 +68,9 @@ function Figures({ arrow, name, heard, line, values }: { arrow: string; name: st
 // One interface's hour: its name and zone, the graph, and the same in figures. end is the newest reading of
 // any interface, so an interface that has gone shows where it stopped. live is false while the box does not
 // answer: what is held is then the past, and has no rate now.
-function Graph({ entry, name, zone, color, end, intervalSeconds, live }: { entry: Traffic['interfaces'][number]; name: string; zone: string | undefined; color?: string; end: number; intervalSeconds: number; live: boolean }) {
+function Graph({ entry, names, zone, color, end, intervalSeconds, live }: { entry: Traffic['interfaces'][number]; names: Map<string, string>; zone: string | undefined; color?: string; end: number; intervalSeconds: number; live: boolean }) {
   const timeZone = useTimeZone();
+  const name = names.get(entry.name) ?? entry.name;
   // every is each reading's rate, for the figures; points is what is drawn and marked, thinned to a line.
   const every = rates(entry.samples, intervalSeconds);
   const points = thin(every, 180, intervalSeconds);
@@ -106,7 +108,7 @@ function Graph({ entry, name, zone, color, end, intervalSeconds, live }: { entry
     <section aria-label={t('dashboard.traffic.section', { name })} style={zone ? lineColors(zone, color) : undefined}>
       {/* The scale and the span are labels beside the graph, not in it, where the lines would run through them. */}
       <Group gap="xs" mb={4} justify="space-between">
-        <Group gap="xs"><Text ff="monospace" fw={600}>{name}</Text><ZoneBadge name={zone} color={color} /></Group>
+        <Group gap="xs"><InterfaceName device={entry.name} names={names} /><ZoneBadge name={zone} color={color} /></Group>
         <Text c="dimmed" size="xs" className="tabular">0 – {bitrate(top)}</Text>
       </Group>
       <div className="traffic-frame" tabIndex={0} role="group" aria-label={t('dashboard.traffic.graph', { name })} onPointerMove={nearest} onPointerDown={nearest} onPointerCancel={() => setMarked(undefined)} onPointerLeave={(event) => { if (event.pointerType !== 'touch') setMarked(undefined); }} onKeyDown={step} onBlur={() => setMarked(undefined)}>
@@ -138,14 +140,14 @@ function Graph({ entry, name, zone, color, end, intervalSeconds, live }: { entry
   );
 }
 
-export function TrafficView({ traffic, zones, zoneColors, names, selected, live, onSelect }: { traffic: Traffic; zones: Map<string, string>; zoneColors?: Map<string, string>; names?: Map<string, string>; selected: string[]; live: boolean; onSelect(names: string[]): void }) {
+export function TrafficView({ traffic, zones, zoneColors, names, selected, live, onSelect }: { traffic: Traffic; zones: Map<string, string>; zoneColors?: Map<string, string>; names: Map<string, string>; selected: string[]; live: boolean; onSelect(names: string[]): void }) {
   const end = newest(traffic)?.time;
   if (traffic.interfaces.length === 0 || end === undefined) return <Text c="dimmed">{t('dashboard.traffic.none')}</Text>;
   // With one or two interfaces all of them show and there is nothing to choose. With more, the chosen ones
   // show, in the box's order whatever order they were ticked in.
   const choosing = traffic.interfaces.length > 2;
   const drawn = choosing ? traffic.interfaces.filter((entry) => selected.includes(entry.name)) : traffic.interfaces;
-  const shown = (device: string) => names?.get(device) ?? device;
+  const shown = (device: string) => names.get(device) ?? device;
   const label = chosenLabel(drawn.map((entry) => shown(entry.name)));
   return (
     <Stack gap="md">
@@ -163,7 +165,7 @@ export function TrafficView({ traffic, zones, zoneColors, names, selected, live,
       )}
       {drawn.map((entry) => {
         const zone = zones.get(entry.name);
-        return <Graph key={entry.name} entry={entry} name={shown(entry.name)} zone={zone} color={zone ? zoneColors?.get(zone) : undefined} end={end} intervalSeconds={traffic.intervalSeconds} live={live} />;
+        return <Graph key={entry.name} entry={entry} names={names} zone={zone} color={zone ? zoneColors?.get(zone) : undefined} end={end} intervalSeconds={traffic.intervalSeconds} live={live} />;
       })}
     </Stack>
   );
@@ -172,7 +174,7 @@ export function TrafficView({ traffic, zones, zoneColors, names, selected, live,
 // Which interfaces show: the user's choice, and the first choice made for them.
 export interface TrafficChoice { selected?: string[]; first?: { names: string[]; zoned: boolean } }
 
-export function TrafficWidget({ api, zones, zoneColors, names, zonesKnown, choice, onSessionLost }: { api: ApiClient; zones: Map<string, string>; zoneColors?: Map<string, string>; names?: Map<string, string>; zonesKnown: boolean; choice?: [TrafficChoice, Dispatch<SetStateAction<TrafficChoice>>]; onSessionLost(): void }) {
+export function TrafficWidget({ api, zones, zoneColors, names, zonesKnown, choice, onSessionLost }: { api: ApiClient; zones: Map<string, string>; zoneColors?: Map<string, string>; names: Map<string, string>; zonesKnown: boolean; choice?: [TrafficChoice, Dispatch<SetStateAction<TrafficChoice>>]; onSessionLost(): void }) {
   // The hour is read once; after that the box is asked only for what came after the newest reading held.
   const held = useRef<Traffic>(undefined);
   const resource = usePolledResource(useCallback(async () => {

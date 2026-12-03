@@ -19,6 +19,7 @@ import { RecentActivityWidget } from './RecentActivityWidget';
 import { ResourcesWidget } from './ResourcesWidget';
 import { SystemWidget } from './SystemWidget';
 import { TrafficWidget, type TrafficChoice } from './TrafficWidget';
+import { InterfaceName } from './InterfaceName';
 import { ZoneBadge } from './ZoneBadge';
 
 interface DashboardScreenProps {
@@ -30,8 +31,8 @@ interface DashboardScreenProps {
   onSessionLost(): void;
 }
 
-// zones says which zone each interface is in, by interface name; empty for an account that may not read the
-// saved configuration, or before it has been read.
+// zones says which zone each interface is in, and names what the user named its link, both by interface name;
+// empty for an account that may not read the saved configuration, or before it has been read.
 interface WidgetProps { api: ApiClient; zones: Map<string, string>; zoneColors?: Map<string, string>; names: Map<string, string>; onSessionLost(): void }
 
 const pollMilliseconds = 10_000;
@@ -86,7 +87,7 @@ function InterfacesWidget({ api, zones, zoneColors, names, onSessionLost }: Widg
               const zone = zones.get(link.name);
               return (
                 <li key={link.name}>
-                  <Group gap="xs"><Text ff="monospace" fw={600}>{names.get(link.name) ?? link.name}</Text><ZoneBadge name={zone} color={zone ? zoneColors?.get(zone) : undefined} /><Badge variant="dot" color={stateColor[link.operState] ?? 'gray'}>{stateLabel(link.operState)}</Badge></Group>
+                  <Group gap="xs"><InterfaceName device={link.name} names={names} /><ZoneBadge name={zone} color={zone ? zoneColors?.get(zone) : undefined} /><Badge variant="dot" color={stateColor[link.operState] ?? 'gray'}>{stateLabel(link.operState)}</Badge></Group>
                   {link.addresses.filter((address) => address.scope !== 'link').map((address) => <Address key={address.address} value={`${address.address}/${address.prefixLength}`} size="xs" />)}
                 </li>
               );
@@ -100,10 +101,10 @@ function InterfacesWidget({ api, zones, zoneColors, names, onSessionLost }: Widg
 
 // One line for an interface and its prefix, the same for the uplink that holds the delegation and for every
 // place a part of it went: who, in which zone, what.
-function PrefixLine({ name, zone, color, note, prefix }: { name: string; zone: string | undefined; color?: string; note?: string; prefix: string | null | undefined }) {
+function PrefixLine({ device, names, zone, color, note, prefix }: { device: string; names: Map<string, string>; zone: string | undefined; color?: string; note?: string; prefix: string | null | undefined }) {
   return (
     <div>
-      <Group gap="xs"><Text ff="monospace" fw={600}>{name}</Text><ZoneBadge name={zone} color={color} />{note && <Text size="sm" c="dimmed">{note}</Text>}</Group>
+      <Group gap="xs"><InterfaceName device={device} names={names} /><ZoneBadge name={zone} color={color} />{note && <Text size="sm" c="dimmed">{note}</Text>}</Group>
       {prefix ? <Address value={prefix} size="xs" /> : <Text className="error-text" size="sm">{t('dashboard.prefixes.noPrefix')}</Text>}
     </div>
   );
@@ -121,16 +122,16 @@ function PrefixesWidget({ api, zones, zoneColors, names, onSessionLost }: Widget
               const wanZone = zones.get(wan.interface);
               return (
                 <li key={wan.interface}>
-                  <PrefixLine name={names.get(wan.interface) ?? wan.interface} zone={wanZone} color={wanZone ? zoneColors?.get(wanZone) : undefined} note={t('dashboard.prefixes.delegated')} prefix={wan.current?.prefix} />
+                  <PrefixLine device={wan.interface} names={names} zone={wanZone} color={wanZone ? zoneColors?.get(wanZone) : undefined} note={t('dashboard.prefixes.delegated')} prefix={wan.current?.prefix} />
                   {/* A segment's subnet ID and a pool's are separate number spaces, so the prefix is the key. */}
                   <ul className="plain-list prefix-parts">
                     {wan.segments.filter((place) => place.prefix).map((place) => {
                       const z = zones.get(place.interface);
-                      return <li key={place.prefix}><PrefixLine name={names.get(place.interface) ?? place.interface} zone={z} color={z ? zoneColors?.get(z) : undefined} prefix={place.prefix} /></li>;
+                      return <li key={place.prefix}><PrefixLine device={place.interface} names={names} zone={z} color={z ? zoneColors?.get(z) : undefined} prefix={place.prefix} /></li>;
                     })}
                     {wan.pools.filter((place) => place.prefix).map((place) => {
                       const z = zones.get(place.interface);
-                      return <li key={place.prefix}><PrefixLine name={names.get(place.interface) ?? place.interface} zone={z} color={z ? zoneColors?.get(z) : undefined} note={t('dashboard.prefixes.pool')} prefix={place.prefix} /></li>;
+                      return <li key={place.prefix}><PrefixLine device={place.interface} names={names} zone={z} color={z ? zoneColors?.get(z) : undefined} note={t('dashboard.prefixes.pool')} prefix={place.prefix} /></li>;
                     })}
                   </ul>
                   {wan.notFitting.length > 0 && <Text className="error-text" size="sm">{t('dashboard.prefixes.noRoom', { names: wan.notFitting.join(', ') })}</Text>}
