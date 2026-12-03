@@ -104,30 +104,42 @@ func (s *Store) PruneHistory(ctx context.Context, keep int, protect func(id int6
 		committed = true
 		// The secrets go after the versions that named them, on every prune, still holding the store, so no save's
 		// document is half-written: what a crash or failure between leaves, the next prune removes. secure_delete
-		// overwrites them.
-		names, _ := json.Marshal(secrets)
-		sec, e := s.secretDB.Conn(ctx)
-		if e != nil {
-			return diagnostic("prune-secrets-connect", e)
-		}
-		defer sec.Close()
-		if e = verifyPragmas(ctx, sec, true); e != nil {
-			return e
-		}
-		if _, e = sec.ExecContext(ctx, "DELETE FROM documents WHERE lower(hex(sha256)) NOT IN (SELECT value FROM json_each(?))", string(names)); e != nil {
-			return diagnostic("prune-secrets-delete", e)
-		}
-		// secure_delete leaves the pages' old images in the WAL until a checkpoint.
-		var busy, frames, done int
-		if e = sec.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &frames, &done); e == nil && busy != 0 {
-			e = errors.New("checkpoint busy") // the next prune checkpoints again
-		}
-		if e != nil {
-			return diagnostic("prune-secrets-checkpoint", e)
+		// overwrites them. The versions are gone by now: a failure here is only logged.
+		if stage, e := s.sweepSecrets(ctx, secrets); e != nil {
+			diagnostic(stage, e)
 		}
 		return nil
 	})
 	return removed, held, err
+}
+
+// sweepSecrets deletes the secrets documents no version names and, when it deleted one, checkpoints the WAL, which
+// keeps the pages' old images until then. It returns the failing stage.
+func (s *Store) sweepSecrets(ctx context.Context, named []string) (string, error) {
+	names, _ := json.Marshal(named)
+	sec, e := s.secretDB.Conn(ctx)
+	if e != nil {
+		return "prune-secrets-connect", e
+	}
+	defer sec.Close()
+	if e = verifyPragmas(ctx, sec, true); e != nil {
+		return "prune-secrets-pragmas", e
+	}
+	result, e := sec.ExecContext(ctx, "DELETE FROM documents WHERE lower(hex(sha256)) NOT IN (SELECT value FROM json_each(?))", string(names))
+	if e != nil {
+		return "prune-secrets-delete", e
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		return "", nil
+	}
+	var busy, frames, done int
+	if e = sec.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &frames, &done); e == nil && busy != 0 {
+		e = errors.New("checkpoint busy")
+	}
+	if e != nil {
+		return "prune-secrets-checkpoint", e
+	}
+	return "", nil
 }
 
 // column reads a query's single column.

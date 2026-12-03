@@ -5,9 +5,9 @@ import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { render, screen } from '../test/render';
 import { HistoryRetentionPanel } from './HistoryRetentionPanel';
 
-function show(canWrite = true) {
+function show(canWrite = true, onSessionLost = vi.fn()) {
   const onSaved = vi.fn();
-  render(<HistoryRetentionPanel api={new ApiClient('csrf')} canWrite={canWrite} onSaved={onSaved} onSessionLost={vi.fn()} />);
+  render(<HistoryRetentionPanel api={new ApiClient('csrf')} canWrite={canWrite} onSaved={onSaved} onSessionLost={onSessionLost} />);
   return onSaved;
 }
 
@@ -85,4 +85,18 @@ it('says so when the count fails, and still saves', async () => {
   await userEvent.type(input, '20');
   expect(await screen.findByText('Andaru could not count how many saved versions this removes.')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+});
+
+it('signs out when the count finds the session lost', async () => {
+  fetchRoutes({
+    '/api/v1/config/system': { value: { history: { keepSavedVersions: 50 } }, version: '7' },
+    '/api/v1/versions/retention': () => jsonResponse(401, { error: { code: 'UNAUTHENTICATED', message: 'signed out', details: [] } }),
+  });
+  const onSessionLost = vi.fn();
+  show(true, onSessionLost);
+  const input = await screen.findByLabelText('Saved versions to keep');
+  await userEvent.clear(input);
+  await userEvent.type(input, '20');
+  await vi.waitFor(() => expect(onSessionLost).toHaveBeenCalled());
+  expect(screen.queryByText('Andaru could not count how many saved versions this removes.')).not.toBeInTheDocument();
 });

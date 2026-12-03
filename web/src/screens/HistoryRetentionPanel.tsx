@@ -38,8 +38,9 @@ export function HistoryRetentionPanel({ api, canWrite, onSaved, onSessionLost }:
       api.retentionRemovals(keep).then(
         (answer) => { if (current) setCount({ keep, version, removes: answer.removes }); },
         (error: unknown) => {
+          if (!current) return;
           if (error instanceof ApiError && error.status === 401) onSessionLost();
-          else if (current) setCount({ keep, version, removes: 0, failed: true });
+          else setCount({ keep, version, removes: 0, failed: true });
         },
       );
     }, 300);
