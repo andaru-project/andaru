@@ -518,7 +518,7 @@ func (c *conn) deliver(r *reading, name string, match func(seq int64, topic stri
 	var inflight []int64
 	gapSent := false
 	for {
-		wake := b.waitFor()
+		wake, upTo := b.waitFor()
 		var pause <-chan time.Time
 		switch {
 		case gap:
@@ -531,9 +531,6 @@ func (c *conn) deliver(r *reading, name string, match func(seq int64, topic stri
 				gapSent = true
 			}
 		case len(inflight) < window:
-			b.mu.Lock()
-			upTo := b.lastSeq // every event up to it is in the log, or pruned, before the read
-			b.mu.Unlock()
 			msgs, gapTo, err := b.read(sent)
 			// Read after the log: an event not durable published before one read is in mem by now, so it goes first.
 		drain:
@@ -554,7 +551,7 @@ func (c *conn) deliver(r *reading, name string, match func(seq int64, topic stri
 			case gapTo > 0:
 				// Events after the last one sent are gone. What was sent and not acked is sent again after the gap.
 				b.markGap(a, gapTo)
-				cursor, sent, inflight, gap, gapSent = gapTo, gapTo, nil, true, false
+				cursor, sent, inflight, gap, gapSent, held = gapTo, gapTo, nil, true, false, nil
 				continue
 			}
 			read := 0
@@ -575,7 +572,7 @@ func (c *conn) deliver(r *reading, name string, match func(seq int64, topic stri
 				sent = m.Seq
 			}
 			if err == nil && len(msgs) < batch && read == len(msgs) {
-				// The rest up to upTo were pruned unread: none was this consumer's, or the read had a gap.
+				// The rest up to upTo were pruned unread, none of them this consumer's: a cut past the cap is a gap.
 				sent = max(sent, upTo)
 			}
 			if !flush(sent + 1) {

@@ -230,7 +230,7 @@ func (b *Bus) Consume(name, filter string, handler func(Message) error) (func(),
 				}
 				gap = false
 			}
-			wake := b.waitFor()
+			wake, _ := b.waitFor()
 			msgs, gapTo, err := b.read(cursor)
 			var pause <-chan time.Time
 			switch {

@@ -424,9 +424,10 @@ func (b *Bus) subscribe(filters []string, deliver func(Message), queue chan pend
 	}, nil
 }
 
-// waitFor returns a channel that is closed at the next durable event.
-func (b *Bus) waitFor() <-chan struct{} {
+// waitFor returns a channel that is closed at the next durable event, and the last durable event so far: every one
+// up to it is in the log, or pruned.
+func (b *Bus) waitFor() (<-chan struct{}, int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.wake
+	return b.wake, b.lastSeq
 }
