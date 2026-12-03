@@ -42,9 +42,19 @@ const (
 	syncIdentityTarget = "sync-identity"
 )
 
-// syncActions are the API's paths under syncAPIPath, by the method each takes; every one needs backups.create.
+// syncActions are the API's paths under syncAPIPath, by the method each takes; each needs syncCapability's.
 var syncActions = map[string]string{"": http.MethodGet, "settings": http.MethodPut, "probe": http.MethodPost, "identity": http.MethodPost,
-	"identity/export": http.MethodPost, "enable": http.MethodPost, "disable": http.MethodPost}
+	"identity/export": http.MethodPost, "enable": http.MethodPost, "disable": http.MethodPost,
+	"restore/fetch": http.MethodPost, "restore/preview": http.MethodPost, "restore": http.MethodPost}
+
+// syncCapability is the capability an action under syncAPIPath needs: backups.restore to restore from the
+// repository, which also takes backups.exportSecrets, and backups.create for the rest.
+func syncCapability(action string) authz.Capability {
+	if action == "restore" || strings.HasPrefix(action, "restore/") {
+		return authz.BackupsRestore
+	}
+	return authz.BackupsCreate
+}
 
 // syncAPI sets up the settings repository: its settings, the probe of the remote, the identity, enable and disable.
 // The identity, its export and enabling take the account's password and backups.exportSecrets, as a backup with
@@ -52,7 +62,9 @@ var syncActions = map[string]string{"": http.MethodGet, "settings": http.MethodP
 type syncAPI struct {
 	sync   *syncCoordinator
 	audits *audit.Store
-	verify func(ctx context.Context, accountID string, password []byte) (bool, error)
+	// backups restores the stores from the repository, as it restores them from an archive.
+	backups *backupHandler
+	verify  func(ctx context.Context, accountID string, password []byte) (bool, error)
 	// locked runs fn holding the authorization lock, so the capability checked is the one in force.
 	locked func(ctx context.Context, fn func() error) error
 }
@@ -73,6 +85,7 @@ type syncStatus struct {
 	CommitError        *msg.Error      `json:"commitError,omitempty"`
 	LastPush           *syncPushState  `json:"lastPush,omitempty"`
 	Probe              *syncProbeState `json:"probe,omitempty"`
+	Fetch              *syncFetchState `json:"fetch,omitempty"`
 }
 
 func (c *syncCoordinator) status(ctx context.Context) (syncStatus, error) {
@@ -93,7 +106,7 @@ func (c *syncCoordinator) status(ctx context.Context) (syncStatus, error) {
 	}
 	out := syncStatus{Enabled: st.Enabled, RepositoryURL: st.RepositoryURL, HostKey: st.HostKey, NodeName: st.NodeName,
 		Identity: id != nil, IdentityExported: st.IdentityExported, DeployKey: c.publicKey("deploy"), SigningKey: c.publicKey("signing"),
-		Head: head, CommitError: commitErr, LastPush: st.LastPush, Probe: c.probe}
+		Head: head, CommitError: commitErr, LastPush: st.LastPush, Probe: c.probe, Fetch: c.fetch}
 	if key, err := parseHostKey(st.HostKey); err == nil {
 		out.HostKeyFingerprint = ssh.FingerprintSHA256(key)
 	}
@@ -144,6 +157,8 @@ func (a *syncAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if requireNoBody(w, r) && a.audited(w, r, actor, audit.ActionSyncDisabled, "", func() error { return a.sync.setEnabled(false) }) {
 			a.writeStatus(w, r)
 		}
+	case "restore/fetch", "restore/preview", "restore":
+		a.restore(w, r, actor, action)
 	default:
 		a.secret(w, r, actor, action)
 	}
@@ -277,6 +292,8 @@ var syncRefusals = map[error]*msg.Error{
 	errSyncIdentityNotExported: msg.New(syncIdentityNotExported),
 	errSyncIdentityInUse:       msg.New(syncIdentityInUse),
 	errSyncNodeInUse:           msg.New(syncNodeInUse),
+	errSyncRestoreCommits:      msg.New(syncRestoreCommits),
+	errSyncFetchRequired:       msg.New(syncFetchRequired),
 }
 
 // fail answers a refused or failed change.

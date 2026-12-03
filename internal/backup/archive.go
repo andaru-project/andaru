@@ -462,7 +462,7 @@ func Decode(ctx context.Context, raw []byte, passphrase string) (Archive, error)
 	zipBytes := raw
 	if encrypted {
 		var err error
-		zipBytes, err = decrypt(ctx, raw, passphrase)
+		zipBytes, err = Decrypt(ctx, raw, passphrase)
 		if err != nil {
 			return Archive{}, err
 		}
