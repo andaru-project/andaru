@@ -112,6 +112,12 @@ it('reads out the point under the pointer, a finger or the arrow keys: its time 
   expect(readout()).toBe('1 hour agonow');
 });
 
+it('names an interface as the user named its link, and by its device name when there is none', () => {
+  render(<TrafficView traffic={pair} zones={zones} names={new Map([['ens18', 'uplink']])} selected={['ens18', 'ens19']} live onSelect={vi.fn()} />);
+  expect(screen.getByRole('region', { name: 'Traffic on uplink' })).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: 'Traffic on ens19' })).toBeInTheDocument();
+});
+
 it('shows every interface when there are one or two, whatever was chosen before', () => {
   // A third interface came and went, or the choice was made when there were more: nothing is hidden with no way to show it.
   render(<TrafficView traffic={pair} zones={zones} selected={['ens18']} live onSelect={vi.fn()} />);

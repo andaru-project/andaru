@@ -50,12 +50,12 @@ it('says so when the account can see no widget', async () => {
   expect(screen.getByRole('status')).toHaveTextContent('none of the dashboard');
 });
 
-it('lists a delegated prefix and where it went, each line the same: the interface, its zone, the prefix', async () => {
+it('lists a delegated prefix and where it went, each line the same: the interface by the name the user gave it, its zone, the prefix', async () => {
   fetchRoutes({
     '/api/v1/status/links': { items: [link('ens18', 'UP', []), link('ens19', 'UP', [])] },
     '/api/v1/status/prefixes': { wans: [{ interface: 'ens18', current: { prefix: '2001:db8:30::/56' }, segments: [{ interface: 'ens19', subnetId: '1', prefix: '2001:db8:30:1::/64' }], pools: [{ interface: 'ens19', subnetId: '1', prefix: '2001:db8:30:10::/60' }], notFitting: ['guest'] }] },
     '/api/v1/config': { state: 'saved', savedVersion: '1', value: {
-      links: [{ id: 'lnk_a', name: 'wan', kind: 'ethernet', mtu: 1500, enabled: true }, { id: 'lnk_b', name: 'lan', kind: 'ethernet', mtu: 1500, enabled: true }],
+      links: [{ id: 'lnk_a', name: 'uplink', kind: 'ethernet', mtu: 1500, enabled: true }, { id: 'lnk_b', name: 'office', kind: 'ethernet', mtu: 1500, enabled: true }],
       segments: [{ id: 's1', name: 'wan', link: 'lnk_a', zone: 'z1', addressing: { ipv4: { mode: 'dhcp' }, ipv6: { mode: 'slaac' } } }, { id: 's2', name: 'lan', link: 'lnk_b', zone: 'z2', addressing: { ipv4: { mode: 'static' }, ipv6: { mode: 'none' } } }],
       zones: [{ id: 'z1', name: 'wan' }, { id: 'z2', name: 'lan' }],
     } },
@@ -67,14 +67,17 @@ it('lists a delegated prefix and where it went, each line the same: the interfac
   await within(prefixes).findAllByText('zone lan');
   // Three lines of one shape, read as text: interface, zone, what it is, prefix.
   const lines = [...prefixes.querySelectorAll('li')].filter((item) => !item.querySelector('li')).map((item) => item.textContent);
-  expect(lines).toEqual(['ens19zone lanlan2001:db8:30:1::/64', 'ens19zone lanlanpool2001:db8:30:10::/60']);
-  expect(prefixes.querySelector('li')).toHaveTextContent(/^ens18zone wanwandelegated2001:db8:30::\/56/);
+  expect(lines).toEqual(['officezone lanlan2001:db8:30:1::/64', 'officezone lanlanpool2001:db8:30:10::/60']);
+  expect(prefixes.querySelector('li')).toHaveTextContent(/^uplinkzone wanwandelegated2001:db8:30::\/56/);
   expect(within(prefixes).getByText('No room for: guest')).toBeInTheDocument();
 
   // The same zones show wherever the interfaces do.
   const interfaces = screen.getByRole('region', { name: 'Interfaces' });
   expect(within(interfaces).getByText('zone wan')).toBeInTheDocument();
   expect(within(interfaces).getByText('zone lan')).toBeInTheDocument();
+  // By the names the user gave them, not the devices' names.
+  expect(within(interfaces).getByText('uplink')).toBeInTheDocument();
+  expect(within(interfaces).queryByText('ens18')).not.toBeInTheDocument();
   // An interface's state is a dot badge, a shape a zone's pill never has.
   expect(within(interfaces).getAllByText('up').map((state) => state.closest('.mantine-Badge-root')?.getAttribute('data-variant'))).toEqual(['dot', 'dot']);
 });
