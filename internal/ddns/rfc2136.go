@@ -93,6 +93,12 @@ func rfc2136Send(ctx context.Context, s RFC2136Settings, job Job, family string,
 		reply, err = exchange("tcp")
 	}
 	switch {
+	case errors.Is(err, dns.ErrAuth):
+		// A signed NOTAUTH: its TSIG's error says why. BADTIME is the clock; anything else is the key.
+		if reply != nil && reply.IsTsig() != nil && reply.IsTsig().Error == dns.RcodeBadTime {
+			return failed(msg.Wrap(outcomeRFC2136Clock, err), false)
+		}
+		return failed(msg.Wrap(outcomeRFC2136WrongKey, err), true)
 	case errors.Is(err, dns.ErrTime):
 		// The box's clock may be off until NTP sets it: a retry may succeed.
 		return failed(msg.Wrap(outcomeRFC2136Clock, err), false)

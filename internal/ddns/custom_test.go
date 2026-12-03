@@ -182,3 +182,14 @@ func TestCustomEscapesTheAuthority(t *testing.T) {
 		t.Fatalf("parsed %+v", u)
 	}
 }
+
+// A placeholder in success.regex is quoted: the address's dots match only dots.
+func TestCustomRegexQuotesItsPlaceholders(t *testing.T) {
+	f := newFake(t, true, exchange{method: "GET", uri: "/u", status: 200, answer: "good 8x8x8x8"})
+	n, _ := f.net("")
+	s := CustomSettings{URL: f.srv.URL + "/u", Success: &CustomSuccess{Regex: `^good {ip}$`}}
+	r := Run(context.Background(), n, Job{Provider: "custom", Settings: settings(t, s), IPv4: &Target{Address: "8.8.8.8", Due: true}})
+	if o := outcome(t, r, IPv4); o.OK {
+		t.Fatalf("an unquoted address matched: %+v", o)
+	}
+}

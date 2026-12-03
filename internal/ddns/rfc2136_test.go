@@ -1,6 +1,7 @@
 package ddns
 
 import (
+	"cmp"
 	"context"
 	"net"
 	"strconv"
@@ -11,9 +12,14 @@ import (
 	"github.com/miekg/dns"
 )
 
-// serverOpts change how updateServer answers: truncated over UDP, so the client asks again over TCP; unsigned; or
-// signed an hour off.
-type serverOpts struct{ truncate, unsigned, skewed bool }
+// serverOpts change how updateServer answers: truncated over UDP, so the client asks again over TCP; unsigned;
+// signed an hour off; NOTAUTH signed with a TSIG error, as a server that refuses the key or the time answers; or
+// signed with another key.
+type serverOpts struct {
+	truncate, unsigned, skewed bool
+	tsigError                  uint16
+	replyKey                   string
+}
 
 // updateServer is a DNS UPDATE server on loopback, over UDP and TCP, that checks TSIG with key, answers rcode, and
 // keeps what it got and over which network.
@@ -33,6 +39,8 @@ func updateServer(t *testing.T, key, secret string, rcode int, opts ...serverOpt
 		switch {
 		case m.IsTsig() != nil && w.TsigStatus() != nil:
 			reply.Rcode = dns.RcodeNotAuth
+		case o.tsigError != 0:
+			reply.Rcode = dns.RcodeNotAuth
 		case o.truncate && udp:
 			reply.Truncated = true
 		default:
@@ -46,14 +54,15 @@ func updateServer(t *testing.T, key, secret string, rcode int, opts ...serverOpt
 			if o.skewed {
 				at -= 3600
 			}
-			reply.SetTsig(key, tsig.Algorithm, 300, at)
+			reply.SetTsig(cmp.Or(o.replyKey, key), tsig.Algorithm, 300, at)
+			reply.IsTsig().Error = o.tsigError
 		}
 		_ = w.WriteMsg(reply)
 	})
 	// The default refuses UPDATE as not implemented.
 	accept := func(dns.Header) dns.MsgAcceptAction { return dns.MsgAccept }
 	for _, srv := range []*dns.Server{{PacketConn: pc}, {Listener: l}} {
-		srv.TsigSecret, srv.Handler, srv.MsgAcceptFunc = map[string]string{key: secret}, handler, accept
+		srv.TsigSecret, srv.Handler, srv.MsgAcceptFunc = map[string]string{key: secret, "other.": "b3RoZXI="}, handler, accept
 		ready := make(chan struct{})
 		srv.NotifyStartedFunc = func() { close(ready) }
 		go func() { _ = srv.ActivateAndServe() }()
@@ -186,4 +195,48 @@ func listenPair(t *testing.T) (net.PacketConn, net.Listener) {
 	}
 	t.Fatal("no port free for both UDP and TCP")
 	return nil, nil
+}
+
+// What a stop answer is, and what a retry may fix.
+func TestRFC2136Answers(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		rcode int
+		opts  serverOpts
+		stop  bool
+	}{
+		{"refused", dns.RcodeRefused, serverOpts{}, true},
+		{"not in the zone", dns.RcodeNotZone, serverOpts{}, true},
+		{"signed BADSIG", dns.RcodeSuccess, serverOpts{tsigError: dns.RcodeBadSig}, true},
+		{"signed BADKEY", dns.RcodeSuccess, serverOpts{tsigError: dns.RcodeBadKey}, true},
+		{"signed BADTIME", dns.RcodeSuccess, serverOpts{tsigError: dns.RcodeBadTime}, false},
+		{"signed with another key", dns.RcodeSuccess, serverOpts{replyKey: "other."}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			host, port, _ := updateServer(t, "ddns-key.", tsigSecret, c.rcode, c.opts)
+			s := RFC2136Settings{Server: host, Port: port, Zone: "example.com", KeyName: "ddns-key"}
+			r := Run(context.Background(), nil, Job{Provider: "rfc2136", Hostname: "home.example.com", Settings: settings(t, s),
+				Secrets: revealed(map[string]string{"tsigKey": tsigSecret}), IPv4: &Target{Address: "192.0.2.1", Due: true}})
+			if o := outcome(t, r, IPv4); o.OK || o.Stop != c.stop {
+				t.Fatalf("outcome %+v, want stop %v", o, c.stop)
+			}
+		})
+	}
+}
+
+// Each algorithm signs, and a TTL left out is 300.
+func TestRFC2136Algorithms(t *testing.T) {
+	for _, alg := range []string{"hmac-sha1", "hmac-sha224", "hmac-sha256", "hmac-sha384", "hmac-sha512"} {
+		host, port, got := updateServer(t, "ddns-key.", tsigSecret, dns.RcodeSuccess)
+		s := RFC2136Settings{Server: host, Port: port, Zone: "example.com", KeyName: "ddns-key", Algorithm: alg}
+		r := Run(context.Background(), nil, Job{Provider: "rfc2136", Hostname: "home.example.com", Settings: settings(t, s),
+			Secrets: revealed(map[string]string{"tsigKey": tsigSecret}), IPv4: &Target{Address: "192.0.2.1", Due: true}})
+		if o := outcome(t, r, IPv4); !o.OK {
+			t.Fatalf("%s: outcome %+v", alg, o)
+		}
+		m := got()[0]
+		if m.IsTsig().Algorithm != alg+"." || m.Ns[1].Header().Ttl != 300 {
+			t.Fatalf("%s: signed %s, ttl %d", alg, m.IsTsig().Algorithm, m.Ns[1].Header().Ttl)
+		}
+	}
 }

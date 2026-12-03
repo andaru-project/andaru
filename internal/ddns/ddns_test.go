@@ -362,3 +362,20 @@ func revealed(values map[string]string) map[string]secret.SecretValue {
 	}
 	return out
 }
+
+type failingTransport struct{}
+
+func (failingTransport) RoundTrip(*http.Request) (*http.Response, error) { return nil, errors.New("connection refused") }
+
+// A request that fails says why without its URL, which holds the token.
+func TestTransportErrorHoldsNoURL(t *testing.T) {
+	n := &Net{Endpoints: map[string]string{"duckdns": "https://duck.example"}, HTTP: func(string, string, bool) *http.Client {
+		return &http.Client{Transport: failingTransport{}}
+	}}
+	r := Run(context.Background(), n, Job{Provider: "duckdns", Hostname: "home.duckdns.org", Secrets: revealed(map[string]string{"token": "a7c4d0ad-1"}),
+		IPv4: &Target{Address: "8.8.8.8", Due: true}})
+	o := outcome(t, r, IPv4)
+	if e := text(o.Error); o.OK || !strings.Contains(e, "connection refused") || strings.Contains(e, "a7c4d0ad") || strings.Contains(e, "duck.example") {
+		t.Fatalf("outcome %+v: %s", o, e)
+	}
+}
