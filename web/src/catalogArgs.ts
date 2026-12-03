@@ -894,6 +894,19 @@ export interface CatalogArgs {
   "common.state.on": Record<never, never>;
   "common.thisFirewall": Record<never, never>;
   "common.unknownZone": Record<never, never>;
+  "connections.column.destination": Record<never, never>;
+  "connections.column.protocol": Record<never, never>;
+  "connections.column.received": Record<never, never>;
+  "connections.column.sent": Record<never, never>;
+  "connections.column.source": Record<never, never>;
+  "connections.column.state": Record<never, never>;
+  "connections.description": Record<never, never>;
+  "connections.empty": Record<never, never>;
+  "connections.filter.label": Record<never, never>;
+  "connections.filter.placeholder": Record<never, never>;
+  "connections.noMatch": Record<never, never>;
+  "connections.shown": { matched: string | number; shown: string | number };
+  "connections.what": Record<never, never>;
   "dashboard.activity.more": Record<never, never>;
   "dashboard.activity.none": Record<never, never>;
   "dashboard.activity.repeated": { count: number };
@@ -2202,6 +2215,7 @@ export interface CatalogArgs {
   "nat.title": Record<never, never>;
   "nat.what": Record<never, never>;
   "nav.changes": Record<never, never>;
+  "nav.diagnostics.connections": Record<never, never>;
   "nav.diagnostics.traffic_flow": Record<never, never>;
   "nav.firewall.aliases": Record<never, never>;
   "nav.firewall.nat": Record<never, never>;
@@ -3129,6 +3143,7 @@ export interface CatalogArgs {
   "openvpn.statusUnavailable": Record<never, never>;
   "openvpn.unresolved": Record<never, never>;
   "page.changes": Record<never, never>;
+  "page.diagnostics.connections": Record<never, never>;
   "page.diagnostics.traffic_flow": Record<never, never>;
   "page.firewall.aliases": Record<never, never>;
   "page.firewall.nat": Record<never, never>;

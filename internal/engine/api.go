@@ -23,14 +23,16 @@ import (
 
 // Message keys of the inventory API.
 const (
-	inventoryInterfacesUnavailable msg.Key = "api.inventory.interfacesUnavailable"
-	inventoryLeasesUnavailable     msg.Key = "api.inventory.leasesUnavailable"
-	inventoryLldpUnavailable       msg.Key = "api.inventory.lldpUnavailable"
-	inventoryOffloadsUnavailable   msg.Key = "api.inventory.offloadsUnavailable"
-	inventoryPrefixesUnavailable   msg.Key = "api.inventory.prefixesUnavailable"
-	inventorySystemUnavailable     msg.Key = "api.inventory.systemUnavailable"
-	inventoryUsageQueryInvalid     msg.Key = "api.inventory.usageQueryInvalid"
-	inventoryUsageUnavailable      msg.Key = "api.inventory.usageUnavailable"
+	inventoryConnectionsQueryInvalid msg.Key = "api.inventory.connectionsQueryInvalid"
+	inventoryConnectionsUnavailable  msg.Key = "api.inventory.connectionsUnavailable"
+	inventoryInterfacesUnavailable   msg.Key = "api.inventory.interfacesUnavailable"
+	inventoryLeasesUnavailable       msg.Key = "api.inventory.leasesUnavailable"
+	inventoryLldpUnavailable         msg.Key = "api.inventory.lldpUnavailable"
+	inventoryOffloadsUnavailable     msg.Key = "api.inventory.offloadsUnavailable"
+	inventoryPrefixesUnavailable     msg.Key = "api.inventory.prefixesUnavailable"
+	inventorySystemUnavailable       msg.Key = "api.inventory.systemUnavailable"
+	inventoryUsageQueryInvalid       msg.Key = "api.inventory.usageQueryInvalid"
+	inventoryUsageUnavailable        msg.Key = "api.inventory.usageUnavailable"
 )
 
 //go:embed openapi.json
@@ -245,7 +247,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 			return
 		}
 		switch r.URL.Path {
-		case "/api/v1/status/links", "/api/v1/status/prefixes", "/api/v1/status/leases", "/api/v1/status/lldp", "/api/v1/status/offloads", "/api/v1/status/system", "/api/v1/status/usage", "/api/v1/status/traffic", "/api/v1/openapi.json":
+		case "/api/v1/status/links", "/api/v1/status/prefixes", "/api/v1/status/leases", "/api/v1/status/lldp", "/api/v1/status/offloads", "/api/v1/status/system", "/api/v1/status/usage", "/api/v1/status/traffic", "/api/v1/status/connections", "/api/v1/openapi.json":
 		default:
 			writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
 			return
@@ -333,6 +335,24 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 				return
 			}
 			writeJSON(w, r, http.StatusOK, traffic.view(since))
+			return
+		}
+		if r.URL.Path == "/api/v1/status/connections" {
+			// filter is the one parameter, once.
+			query, err := url.ParseQuery(r.URL.RawQuery)
+			filter := query["filter"]
+			delete(query, "filter")
+			if err != nil || len(filter) > 1 || len(query) != 0 {
+				writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(inventoryConnectionsQueryInvalid))
+				return
+			}
+			list, err := host.ReadConnections(systemRoot, strings.Join(filter, ""))
+			if err != nil {
+				slog.ErrorContext(r.Context(), "connection tracking table unavailable", "error", err)
+				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventoryConnectionsUnavailable))
+				return
+			}
+			writeJSON(w, r, http.StatusOK, list)
 			return
 		}
 		if r.URL.Path == "/api/v1/status/usage" {

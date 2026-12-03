@@ -86,7 +86,7 @@ func TestStatusRoutesNeedStatusRead(t *testing.T) {
 			}
 		}
 	}
-	if seen != 20 {
-		t.Fatalf("%d status routes, want links, prefixes, leases, lldp, offloads, system, usage, traffic, upnp and ddns, each for GET and HEAD", seen)
+	if seen != 22 {
+		t.Fatalf("%d status routes, want links, prefixes, leases, lldp, offloads, system, usage, traffic, connections, upnp and ddns, each for GET and HEAD", seen)
 	}
 }

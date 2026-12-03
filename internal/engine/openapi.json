@@ -484,6 +484,73 @@
         }
       }
     },
+    "/api/v1/status/connections": {
+      "get": {
+        "operationId": "listConnections",
+        "summary": "Read the kernel's connection tracking table: source, destination, protocol, state and bytes each way",
+        "description": "Read from /proc/net/nf_conntrack at the time of the request, in the kernel's order. At most 1000 connections are returned; matched counts all that the filter matched. Each connection is shown as its first packet went, from source to destination; an address translation is not shown.",
+        "parameters": [
+          {
+            "name": "filter",
+            "in": "query",
+            "required": false,
+            "description": "Words that a connection's protocol, state, source and destination (address:port, an IPv6 address in brackets) must each hold, ignoring case",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The connections",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "filter is given more than once, or the query holds anything else",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "503": {
+            "$ref": "#/components/responses/InventoryUnavailable"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headConnections",
+        "summary": "Check the connection tracking table without returning a body",
+        "responses": {
+          "200": {
+            "description": "It was read; no body"
+          },
+          "400": {
+            "description": "The query is not valid; no body"
+          },
+          "403": {
+            "description": "Peer denied; no body"
+          },
+          "503": {
+            "description": "It is unavailable; no body"
+          }
+        }
+      }
+    },
     "/api/v1/status/links": {
       "get": {
         "operationId": "listObservedLinks",
@@ -8999,6 +9066,91 @@
           "identityRevision": {"type": "integer", "minimum": 1},
           "unresolvedSecrets": {"type": "array", "items": {"type": "string"}},
           "replayed": {"type": "boolean"}
+        }
+      },
+      "ConnectionsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "matched",
+          "items"
+        ],
+        "properties": {
+          "matched": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The connections the filter matched; items holds the first 1000"
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "family",
+                "protocol",
+                "state",
+                "source",
+                "destination",
+                "sentBytes",
+                "receivedBytes"
+              ],
+              "properties": {
+                "family": {
+                  "type": "string",
+                  "enum": [
+                    "ipv4",
+                    "ipv6"
+                  ]
+                },
+                "protocol": {
+                  "type": "string",
+                  "description": "The kernel's name for it (tcp, udp, icmp, icmpv6, gre, sctp...), or its number when the kernel has none"
+                },
+                "state": {
+                  "type": "string",
+                  "description": "The protocol's own state, as TCP, SCTP and DCCP keep one (ESTABLISHED, TIME_WAIT...); empty for the others"
+                },
+                "source": {
+                  "type": "string",
+                  "description": "An IP address"
+                },
+                "sourcePort": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535,
+                  "description": "Absent for a protocol without ports"
+                },
+                "destination": {
+                  "type": "string",
+                  "description": "An IP address"
+                },
+                "destinationPort": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535,
+                  "description": "Absent for a protocol without ports"
+                },
+                "sentBytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "description": "Bytes from the source; null while the kernel's accounting (nf_conntrack acct) is off"
+                },
+                "receivedBytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "description": "Bytes back to the source; null while the kernel's accounting is off"
+                }
+              }
+            }
+          }
         }
       },
       "UsageResponse": {

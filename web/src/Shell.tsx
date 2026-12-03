@@ -13,6 +13,7 @@ import { AddonDetailScreen } from './screens/AddonDetailScreen';
 import { AddonsScreen } from './screens/AddonsScreen';
 import { AliasesScreen } from './screens/AliasesScreen';
 import { AuditScreen } from './screens/AuditScreen';
+import { ConnectionsScreen } from './screens/ConnectionsScreen';
 import { BackupScreen } from './screens/BackupScreen';
 import { CertificatesScreen } from './screens/CertificatesScreen';
 import { ChangesScreen } from './screens/ChangesScreen';
@@ -72,6 +73,7 @@ const pageTitles: Record<string, string> = {
   '/network/clients': t('page.network.clients'),
   '/network/diagnostics': t('page.network.diagnostics'),
   '/diagnostics/traffic-flow': t('page.diagnostics.traffic_flow'),
+  '/diagnostics/connections': t('page.diagnostics.connections'),
   '/firewall/rules': t('page.firewall.rules'),
   '/firewall/nat': t('page.firewall.nat'),
   '/firewall/aliases': t('page.firewall.aliases'),
@@ -264,6 +266,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
       label: t('nav.group.diagnostics'),
       items: [
         { to: '/diagnostics/traffic-flow', label: t('nav.diagnostics.traffic_flow'), visible: canReadChanges },
+        { to: '/diagnostics/connections', label: t('nav.diagnostics.connections'), visible: canReadStatus },
         { to: '/network/diagnostics', label: t('nav.network.diagnostics'), visible: canReadStatus },
       ],
     },
@@ -324,6 +327,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
     ['/services/ddns', <DdnsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/services/upnp', <UpnpScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/vpn/openvpn', <OpenVPNScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
+    ['/diagnostics/connections', <ConnectionsScreen api={api} onSessionLost={onSessionLost} />],
     ['/diagnostics/traffic-flow', <TrafficFlowScreen api={api} session={session} onSessionLost={onSessionLost} />],
     ['/changes', <ChangesScreen api={api} session={session} state={changes.data} stateError={changes.error} connected={connected} onChanged={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/system/details', <SystemDetailsScreen system={system} api={api} canRename={capabilities.has('configuration.apply')} onSessionLost={onSessionLost} />],

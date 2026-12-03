@@ -1,0 +1,147 @@
+package host
+
+import (
+	"bufio"
+	"errors"
+	"io/fs"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+// ConnectionsShown bounds the connections ReadConnections returns; the rest are only counted.
+const ConnectionsShown = 1000
+
+// Connection is one entry of the kernel's connection-tracking table, as its first packet went: from Source to
+// Destination.
+type Connection struct {
+	Family   string `json:"family"`
+	Protocol string `json:"protocol"`
+	// State is the protocol's own (TCP's, SCTP's, DCCP's); "" for the others.
+	State           string `json:"state"`
+	Source          string `json:"source"`
+	SourcePort      int    `json:"sourcePort,omitempty"`
+	Destination     string `json:"destination"`
+	DestinationPort int    `json:"destinationPort,omitempty"`
+	// SentBytes went from Source, ReceivedBytes came back to it; nil while the kernel's accounting is off.
+	SentBytes     *uint64 `json:"sentBytes"`
+	ReceivedBytes *uint64 `json:"receivedBytes"`
+}
+
+// ConnectionList is the part of the table a reader is shown.
+type ConnectionList struct {
+	// Matched counts the connections the filter matched, Items the first ConnectionsShown of them.
+	Matched int          `json:"matched"`
+	Items   []Connection `json:"items"`
+}
+
+// ReadConnections reads the kernel's connection-tracking table under root ("" on a real host) and keeps the
+// connections whose text holds every word of filter, ignoring case. The engine has no capability, which netlink's
+// conntrack dump needs (CAP_NET_ADMIN); /proc/net/nf_conntrack is readable by its owner, root, without one. A kernel
+// without the table (no nf_conntrack loaded) has no connections.
+func ReadConnections(root, filter string) (ConnectionList, error) {
+	list := ConnectionList{Items: []Connection{}}
+	file, err := os.Open(filepath.Join(root, "/proc/net/nf_conntrack"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return list, nil
+	}
+	if err != nil {
+		return list, err
+	}
+	defer file.Close()
+	words := strings.Fields(strings.ToLower(filter))
+	lines := bufio.NewScanner(file)
+	for lines.Scan() {
+		c, ok := parseConnection(lines.Text())
+		if !ok || !c.matches(words) {
+			continue
+		}
+		list.Matched++
+		if len(list.Items) < ConnectionsShown {
+			list.Items = append(list.Items, c)
+		}
+	}
+	return list, lines.Err()
+}
+
+// parseConnection reads one line of /proc/net/nf_conntrack:
+//
+//	ipv4 2 tcp 6 431999 ESTABLISHED src=A dst=B sport=1 dport=2 [packets=3 bytes=4] src=B dst=A sport=2 dport=1 ...
+//
+// The first src= starts the original direction's tuple, the second the reply's.
+func parseConnection(line string) (Connection, bool) {
+	fields := strings.Fields(line)
+	if len(fields) < 6 {
+		return Connection{}, false
+	}
+	c := Connection{Family: fields[0], Protocol: fields[2]}
+	if c.Protocol == "unknown" {
+		c.Protocol = fields[3]
+	}
+	rest := fields[5:]
+	if !strings.ContainsAny(rest[0], "=[") {
+		c.State, rest = rest[0], rest[1:]
+	}
+	reply := -1
+	for _, field := range rest {
+		key, value, ok := strings.Cut(field, "=")
+		if !ok {
+			continue
+		}
+		if key == "src" {
+			reply++
+		}
+		switch {
+		case reply > 1:
+		case key == "bytes":
+			n, err := strconv.ParseUint(value, 10, 64)
+			if err != nil {
+				return Connection{}, false
+			}
+			if reply == 0 {
+				c.SentBytes = &n
+			} else {
+				c.ReceivedBytes = &n
+			}
+		case reply != 0:
+		case key == "src", key == "dst":
+			addr, err := netip.ParseAddr(value)
+			if err != nil {
+				return Connection{}, false
+			}
+			if key == "src" {
+				c.Source = addr.String()
+			} else {
+				c.Destination = addr.String()
+			}
+		case key == "sport":
+			c.SourcePort, _ = strconv.Atoi(value)
+		case key == "dport":
+			c.DestinationPort, _ = strconv.Atoi(value)
+		}
+	}
+	return c, c.Source != "" && c.Destination != ""
+}
+
+func (c Connection) matches(words []string) bool {
+	text := strings.ToLower(strings.Join([]string{c.Protocol, c.State, endpoint(c.Source, c.SourcePort), endpoint(c.Destination, c.DestinationPort)}, " "))
+	for _, word := range words {
+		if !strings.Contains(text, word) {
+			return false
+		}
+	}
+	return true
+}
+
+// endpoint is an address with its port, when it has one, as a URL writes them.
+func endpoint(addr string, port int) string {
+	if port == 0 {
+		return addr
+	}
+	if strings.Contains(addr, ":") {
+		addr = "[" + addr + "]"
+	}
+	return addr + ":" + strconv.Itoa(port)
+}
