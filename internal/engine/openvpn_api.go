@@ -200,7 +200,7 @@ func (a *openvpnAPI) profile(w http.ResponseWriter, r *http.Request, id string) 
 		IncludePrivateKey bool   `json:"includePrivateKey"`
 		RemoteHost        string `json:"remoteHost"`
 	}
-	if !decodeBody(w, r, &req) {
+	if !decodeBody(w, r, &req, "certId", "includePrivateKey", "remoteHost") {
 		return
 	}
 	if !validProfileHost(req.RemoteHost) {

@@ -329,6 +329,26 @@ describe('WireGuardScreen', () => {
     expect(within(ifaceDialog).getByPlaceholderText('Key unresolved')).toBeInTheDocument();
   });
 
+  it('says a failed copy without calling it a failed generation', async () => {
+    fetchRoutes({
+      '/api/v1/config/vpn/wireguard': { state: 'saved', savedVersion: '5', items: [{ version: '2', value: sampleIface }] },
+      '/api/v1/config/zones': { state: 'saved', savedVersion: '5', items: [sampleZone] },
+      '/api/v1/config/segments': { state: 'saved', savedVersion: '5', items: [sampleSegment] },
+      '/api/v1/status/vpn/wireguard': { items: [] },
+      [`POST /api/v1/vpn/wireguard/${sampleIface.id}/peers/${samplePeer.id}/config`]: () => new Response('[Interface]\nPrivateKey = <PRIVATE_KEY>\n', {
+        status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': 'attachment; filename="wg0.conf"' },
+      }),
+    });
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } });
+    render(<WireGuardScreen api={new ApiClient('csrf')} session={adminSession} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Export config for peer Workstation' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Client configuration — Workstation (wg0)' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Generate config' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: /^Copy/ }));
+    expect(await within(dialog).findByText('Could not copy configuration to clipboard.')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Could not generate client config')).not.toBeInTheDocument();
+  });
+
   it('hides write and control actions for read-only users, renders Not applied and omitted peers cleanly, and triggers onSessionLost on 401', async () => {
     const user = userEvent.setup();
     const onSessionLost = vi.fn();

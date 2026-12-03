@@ -444,13 +444,17 @@ func TestWireGuardReviewRegressions(t *testing.T) {
 		"[ff02::1]:1",
 		"999.1.1.1:51820",
 		"peer.123:51820",
+		"0xe0.0.0.0x1:1",
+		"0xffffffff:1",
+		"1.2.3.0x4:1",
+		"127.0.0.1:51820",
 	} {
 		if validEndpoint(bad) {
 			t.Errorf("validEndpoint accepted %q", bad)
 		}
 	}
 
-	for _, good := range []string{"192.0.2.1:51820", "[2001:db8::1]:51820", "127.0.0.1:51820", "peer.example.com:51820", "1peer.example:1"} {
+	for _, good := range []string{"192.0.2.1:51820", "[2001:db8::1]:51820", "peer.example.com:51820", "1peer.example:1"} {
 		if !validEndpoint(good) {
 			t.Errorf("validEndpoint refused %q", good)
 		}

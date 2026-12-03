@@ -980,7 +980,7 @@ function InterfaceModal({
               <Group justify="space-between" align="flex-end" wrap="nowrap">
                 <PasswordInput
                   style={{ flex: 1 }}
-                  label={existing ? t('wireguard.iface.privateKeyKeep') : t('wireguard.iface.privateKey')}
+                  label={existing && !existing.value.privateKeyRef.unresolved ? t('wireguard.iface.privateKeyKeep') : t('wireguard.iface.privateKey')}
                   placeholder={existing?.value.privateKeyRef.unresolved ? t('wireguard.keyUnresolved') : existing ? t('wireguard.iface.privateKeyStored') : t('wireguard.iface.privateKeyPlaceholder')}
                   value={privateKey}
                   onChange={(event) => {
@@ -1178,7 +1178,7 @@ function PeerModal({
       }
       // Only this peer's errors belong on its fields: another peer's go to the failure text.
       const index = existing ? existingPeers.findIndex((p) => p.id === existing.id) : existingPeers.length;
-      const fields = fieldErrors(error, new RegExp(`^/?(?:peers/${index}/)?(name|description|publicKey|presharedKeyRef|allowedIps|endpoint|persistentKeepalive)(?:/|$)`));
+      const fields = fieldErrors(error, new RegExp(`^/?peers/${index}/(name|description|publicKey|presharedKeyRef|allowedIps|endpoint|persistentKeepalive)(?:/|$)`));
       setErrors(fields);
       setFailure(saveFailure(error, fields, t('wireguard.what.peer')));
     } finally {

@@ -32,6 +32,21 @@ func TestWriteWireGuardStatus(t *testing.T) {
 	if info, _ := os.Stat(out); info.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %v", info.Mode())
 	}
+	// A file the engine gives up on and removes while the state is read is not made again.
+	given := filepath.Join(dir, "wg-status-9999.json")
+	if err := os.WriteFile(given, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	removing := func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		_ = os.Remove(given)
+		return run(ctx, name, args...)
+	}
+	if err := writeWireGuardStatus(t.Context(), dir, given, removing, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(given); !os.IsNotExist(err) {
+		t.Fatalf("a removed file came back: %v", err)
+	}
 	// A file the engine has given up on and removed is not made again.
 	gone := filepath.Join(dir, "wg-status-5678.json")
 	if err := writeWireGuardStatus(t.Context(), dir, gone, run, time.Now()); err == nil {

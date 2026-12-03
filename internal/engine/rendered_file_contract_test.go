@@ -10,7 +10,7 @@ import (
 	"github.com/andaru-project/andaru/internal/render"
 )
 
-// The preview serializes render.File as it is, so the contract names each of its fields and every mode a renderer gives.
+// The preview serializes render.File as it is, so the contract names each of its fields and WireGuard's key file mode.
 func TestRenderedFileContract(t *testing.T) {
 	var doc struct {
 		Components struct {

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -47,7 +49,7 @@ func TestWireGuardKeypair(t *testing.T) {
 	if w := call(http.MethodPost, `{}}`); w.Code != 400 {
 		t.Fatalf("trailing closing brace: %d %s", w.Code, w.Body)
 	}
-	for _, body := range []string{`{"includePsk":false,"includePsk":true}`, `null`, `{"includePsk":true} {}`} {
+	for _, body := range []string{`{"includePsk":false,"includePsk":true}`, `{"includePsk":false,"IncludePSK":true}`, `{"INCLUDEPSK":true}`, `null`, `{"includePsk":true} {}`} {
 		if w := call(http.MethodPost, body); w.Code != 400 {
 			t.Fatalf("%s: %d %s", body, w.Code, w.Body)
 		}
@@ -56,14 +58,14 @@ func TestWireGuardKeypair(t *testing.T) {
 
 func TestFormatClientEndpoint(t *testing.T) {
 	for in, want := range map[string]string{
-		"":                         "<ENDPOINT>:51820",
-		"vpn.example.com":          "vpn.example.com:51820",
-		"vpn.example.com:443":      "vpn.example.com:443",
-		"203.0.113.10":             "203.0.113.10:51820",
-		"203.0.113.10:51821":       "203.0.113.10:51821",
-		"2001:db8::1":              "[2001:db8::1]:51820",
-		"[2001:db8::1]":            "[2001:db8::1]:51820",
-		"[2001:db8::1]:443":        "[2001:db8::1]:443",
+		"":                    "<ENDPOINT>:51820",
+		"vpn.example.com":     "vpn.example.com:51820",
+		"vpn.example.com:443": "vpn.example.com:443",
+		"203.0.113.10":        "203.0.113.10:51820",
+		"203.0.113.10:51821":  "203.0.113.10:51821",
+		"2001:db8::1":         "[2001:db8::1]:51820",
+		"[2001:db8::1]":       "[2001:db8::1]:51820",
+		"[2001:db8::1]:443":   "[2001:db8::1]:443",
 	} {
 		got, ok := formatClientEndpoint(in, 51820)
 		if !ok || got != want {
@@ -88,5 +90,18 @@ func TestFormatClientEndpoint(t *testing.T) {
 		if got, ok := formatClientEndpoint(bad, 51820); ok {
 			t.Errorf("bad endpoint %q accepted as %q", bad, got)
 		}
+	}
+}
+
+func TestSweepRealizeOutputs(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"wg-status-1.json", "upnp-status-2.json", "addon-log-3.json", "config.db"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sweepRealizeOutputs(dir)
+	if left, _ := filepath.Glob(filepath.Join(dir, "*")); len(left) != 1 || filepath.Base(left[0]) != "config.db" {
+		t.Fatalf("left %v", left)
 	}
 }
