@@ -107,7 +107,7 @@ IPv6AcceptRA=no
 table inet andaru {}
 delete table inet andaru
 table inet andaru {
-	comment "sha256:888c0c1dfd903b8ea833773eea7e4d9bdc78fab0a9e1c5cd0c4284da4efb2eb5"
+	comment "sha256:f9e74b8ecbc513d0fdbfe7bf490146b0ba34bb3af85da32f6713c7a7bfa38778"
 	set zon_00000001_0000_4000_8000_000000000001 { type ifname; elements = { "ens18" }; }
 	set zon_00000002_0000_4000_8000_000000000002 { type ifname; elements = { "ens19" }; }
 	set uplinks { type ifname; elements = { "ens18" }; }
@@ -122,8 +122,10 @@ table inet andaru {
 	set attempted_4 { type ipv4_addr . ipv4_addr . inet_proto . inet_service . inet_service; flags dynamic, timeout; timeout 2m; size 65536; }
 	set attempted_6 { type ipv6_addr . ipv6_addr . inet_proto . inet_service . inet_service; flags dynamic, timeout; timeout 2m; size 65536; }
 	chain count_attempt {
-		ct state new ip saddr . ip daddr . meta l4proto . th sport . th dport != @attempted_4 add @attempted_4 { ip saddr . ip daddr . meta l4proto . th sport . th dport } counter name meta mark & 0x07ff0000 map @attempts
-		ct state new ip6 saddr . ip6 daddr . meta l4proto . th sport . th dport != @attempted_6 add @attempted_6 { ip6 saddr . ip6 daddr . meta l4proto . th sport . th dport } counter name meta mark & 0x07ff0000 map @attempts
+		ct state new ip saddr . ip daddr . meta l4proto . th sport . th dport != @attempted_4 counter name meta mark & 0x07ff0000 map @attempts
+		ct state new update @attempted_4 { ip saddr . ip daddr . meta l4proto . th sport . th dport }
+		ct state new ip6 saddr . ip6 daddr . meta l4proto . th sport . th dport != @attempted_6 counter name meta mark & 0x07ff0000 map @attempts
+		ct state new update @attempted_6 { ip6 saddr . ip6 daddr . meta l4proto . th sport . th dport }
 	}
 	chain block_drop {
 		jump count_attempt

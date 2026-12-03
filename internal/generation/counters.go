@@ -118,8 +118,8 @@ func liveCounters(ctx context.Context, root string, run func(ctx context.Context
 		Nftables []struct {
 			Table *struct{ Handle int } `json:"table"`
 			Rule  *struct {
-				Comment string                       `json:"comment"`
-				Expr    []map[string]json.RawMessage `json:"expr"`
+				Comment string            `json:"comment"`
+				Expr    []json.RawMessage `json:"expr"`
 			} `json:"rule"`
 			Counter *struct {
 				Name, Comment  string
@@ -152,7 +152,10 @@ func liveCounters(ctx context.Context, root string, run func(ctx context.Context
 			continue
 		}
 		var counted, accepts bool
-		for _, e := range item.Rule.Expr {
+		for _, raw := range item.Rule.Expr {
+			// An expression that is not an object is not a counter, nor an accept.
+			var e map[string]json.RawMessage
+			_ = json.Unmarshal(raw, &e)
 			var n RuleCount
 			if raw, ok := e["counter"]; ok && json.Unmarshal(raw, &n) == nil {
 				live.Counts[item.Rule.Comment] = live.Counts[item.Rule.Comment].plus(n)

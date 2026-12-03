@@ -30,7 +30,8 @@ export function CounterFigures({ count, blocked }: { count: RuleCount; blocked: 
 
 // The dashboard's totals: what the rules and the default policies blocked, and what the rules allowed.
 export function FirewallWidget({ api, onSessionLost }: { api: ApiClient; onSessionLost(): void }) {
-  const resource = usePolledResource(useCallback(() => api.ruleCounters(), [api]), onSessionLost, 10_000);
+  // Each read runs the realizer, and totals move slowly: once a minute is enough.
+  const resource = usePolledResource(useCallback(() => api.ruleCounters(), [api]), onSessionLost, 60_000);
   return (
     <Loaded resource={resource} what={t('dashboard.firewall.what')}>
       {({ totals }) => {

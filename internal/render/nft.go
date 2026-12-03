@@ -378,11 +378,15 @@ func (r *renderer) filterChains() {
 		}
 		body.WriteString("\t}\n")
 	}
-	// A refused connection attempt is retried with the same addresses and ports: it counts once while it is retried.
+	// A refused connection attempt is retried with the same addresses and ports: it counts once while it is retried,
+	// and until 2 minutes after its last try. It counts before it is remembered, so a full set counts every retry
+	// rather than none.
 	var attempt []string
 	for _, fam := range []family{4, 6} {
 		key := fmt.Sprintf("%[1]s saddr . %[1]s daddr . meta l4proto . th sport . th dport", ipKey(fam))
-		attempt = append(attempt, fmt.Sprintf("ct state new %s != @attempted_%d add @attempted_%[2]d { %[1]s } counter name meta mark & %[3]s map @attempts", key, fam, ruleSlotMask))
+		attempt = append(attempt,
+			fmt.Sprintf("ct state new %s != @attempted_%d counter name meta mark & %s map @attempts", key, fam, ruleSlotMask),
+			fmt.Sprintf("ct state new update @attempted_%d { %s }", fam, key))
 	}
 	chain("count_attempt", "", attempt)
 	for _, b := range [][2]string{{"block_drop", "drop"}, {"block_reject", "reject"}, {"block_reset", "reject with tcp reset"}} {
@@ -918,8 +922,9 @@ func elements(e []string) string {
 
 // ruleSlotsOf gives each rule a slot from 1 to ruleSlots that stays with its ID while other rules come and go, so a
 // connection opened before a reload is counted to its rule after it: its ID's hash, or the next free slot after it.
-// shortcut: rules past ruleSlots have none, and count no attempts or connection traffic; widen the mask if anyone
-// ever has that many.
+// shortcut: a rule whose hash another takes moves when that rule comes or goes, and its connections open across the
+// reload count to the slot's new owner, or to none; keep slots in state should that ever matter. Rules past ruleSlots
+// have none, and count no attempts or connection traffic; widen the mask if anyone ever has that many.
 func ruleSlotsOf(rules []rule) map[string]int {
 	ids := make([]string, 0, len(rules))
 	for _, r := range rules {
