@@ -168,6 +168,12 @@ func TestSyncFetchRefusals(t *testing.T) {
 		b := newFetchBench(t)
 		b.refused(syncFetchEmpty, "a", allowed...)
 	})
+	t.Run("commits but no main", func(t *testing.T) {
+		b := newFetchBench(t)
+		b.commit(&admin, folders)
+		testGit(t, b.remote.repo, "branch", "-m", "main", "master")
+		b.refused(syncFetchEmpty, "a", allowed...)
+	})
 	t.Run("unsigned", func(t *testing.T) {
 		b := newFetchBench(t)
 		b.commit(nil, folders)
