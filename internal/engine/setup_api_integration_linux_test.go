@@ -92,6 +92,14 @@ func TestWebSetupBootstrapEndToEnd(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &codeReply); err != nil || !codeReply.SetupRequired || codeReply.SetupCode == "" || codeReply.WebCertificateSHA256 != fingerprint {
 		t.Fatalf("unexpected setup code reply: %+v (%v)", codeReply, err)
 	}
+	// A rotation answers with the new code and the fingerprint too.
+	rec = httptest.NewRecorder()
+	rootAPI.ServeHTTP(rec, rootRequest(http.MethodPost, "/api/v1/setup/code"))
+	previous := codeReply.SetupCode
+	codeReply = setupCodeResponse{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &codeReply); err != nil || rec.Code != http.StatusOK || codeReply.SetupCode == "" || codeReply.SetupCode == previous || codeReply.WebCertificateSHA256 != fingerprint {
+		t.Fatalf("root POST /api/v1/setup/code: %d %s", rec.Code, rec.Body.String())
+	}
 
 	// Missing/bad Origin is rejected with 403.
 	badOrigin := webReq(http.MethodPost, "/api/v1/setup/bootstrap", `{}`, "192.0.2.10")
@@ -153,7 +161,7 @@ func TestWebSetupBootstrapEndToEnd(t *testing.T) {
 	rec = httptest.NewRecorder()
 	rootAPI.ServeHTTP(rec, rootRequest(http.MethodGet, "/api/v1/setup/code"))
 	codeReply = setupCodeResponse{}
-	if err := json.Unmarshal(rec.Body.Bytes(), &codeReply); err != nil || codeReply.SetupRequired || codeReply.SetupCode != "" {
+	if err := json.Unmarshal(rec.Body.Bytes(), &codeReply); err != nil || codeReply.SetupRequired || codeReply.SetupCode != "" || codeReply.WebCertificateSHA256 != fingerprint {
 		t.Fatalf("root GET after bootstrap: got %+v (%v)", codeReply, err)
 	}
 

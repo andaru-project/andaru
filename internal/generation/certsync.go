@@ -165,8 +165,12 @@ func (r Realizer) syncWebCertificate(ctx context.Context, pair *CertPair, keepWe
 			return fmt.Errorf("look up andaru-web: %w", err)
 		}
 		// The key first: a reload between the two writes then finds a pair that does not match and keeps the old one.
-		for _, f := range []struct{ path, data string }{{WebKey, pair.Key}, {WebCertificate, pair.Cert}} {
-			wrote, err := writeOwned(r.Root+f.path, []byte(f.data), uid, gid, "")
+		// The certificate is public and readable to all, so the engine (root without capabilities) can fingerprint it.
+		for _, f := range []struct {
+			path, data string
+			mode       fs.FileMode
+		}{{WebKey, pair.Key, 0o400}, {WebCertificate, pair.Cert, 0o444}} {
+			wrote, err := writeOwned(r.Root+f.path, []byte(f.data), f.mode, uid, gid, "")
 			if err != nil {
 				return fmt.Errorf("place the managed web certificate: %w", err)
 			}
@@ -261,10 +265,10 @@ func sameOwnedRegularFile(path string, want []byte, mode fs.FileMode, uid, gid i
 	return true
 }
 
-// writeOwned atomically replaces path with data, mode 0400, owned by uid:gid and labelled as labelFrom when set. A
+// writeOwned atomically replaces path with data, mode mode, owned by uid:gid and labelled as labelFrom when set. A
 // file that already holds matching data, mode, owner, and SELinux label is left alone.
-func writeOwned(path string, data []byte, uid, gid int, labelFrom string) (bool, error) {
-	if sameOwnedRegularFile(path, data, 0o400, uid, gid, labelFrom) {
+func writeOwned(path string, data []byte, mode fs.FileMode, uid, gid int, labelFrom string) (bool, error) {
+	if sameOwnedRegularFile(path, data, mode, uid, gid, labelFrom) {
 		return false, nil
 	}
 	f, err := os.CreateTemp(filepath.Dir(path), ".cert-*")
@@ -274,7 +278,7 @@ func writeOwned(path string, data []byte, uid, gid int, labelFrom string) (bool,
 	tmp := f.Name()
 	defer os.Remove(tmp)
 	if _, err = f.Write(data); err == nil {
-		err = f.Chmod(0o400)
+		err = f.Chmod(mode)
 	}
 	if err == nil {
 		err = f.Chown(uid, gid)
