@@ -198,6 +198,12 @@ describe('SyncPanel', () => {
     expect(calls).toContainEqual(['preview', { identity: 'YWdl/w==', passphrase: 'correct horse' }]);
     expect(screen.getByText(/The engine verified head fedcba987654: signed by admin:ops on .*2026/)).toBeInTheDocument();
 
+    // An unsaved node name would restore the saved one: preview and restore wait until the draft matches again.
+    const nodeName = screen.getByLabelText(/^Node name/);
+    await user.type(nodeName, 'x');
+    expect(screen.getByRole('button', { name: 'Restore and enable sync' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Preview restore' })).toBeDisabled();
+    await user.type(nodeName, '{backspace}');
     await user.click(screen.getByRole('button', { name: 'Restore and enable sync' }));
     expect(screen.getByText('Enter your current account password.')).toBeInTheDocument();
     await user.type(screen.getByLabelText(/^Account password/), 'hunter22');

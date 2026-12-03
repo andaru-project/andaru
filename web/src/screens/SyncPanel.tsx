@@ -354,7 +354,7 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
                         onChange={(event) => { setRestorePassphrase(event.currentTarget.value); setPreview(null); }}
                       />
                       <Group>
-                        <Button variant={shown ? 'default' : 'filled'} loading={busy === 'preview'} disabled={locked} onClick={previewRestore}>
+                        <Button variant={shown ? 'default' : 'filled'} loading={busy === 'preview'} disabled={locked || edited} onClick={previewRestore}>
                           {t('backups.sync.restore.preview')}
                         </Button>
                       </Group>
@@ -379,7 +379,7 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
                             onChange={(event) => setPassword(event.currentTarget.value)}
                           />
                           <Group>
-                            <Button color="red" loading={busy === 'restore'} disabled={locked} onClick={restore}>
+                            <Button color="red" loading={busy === 'restore'} disabled={locked || edited} onClick={restore}>
                               {t('backups.sync.restore.restore')}
                             </Button>
                           </Group>
