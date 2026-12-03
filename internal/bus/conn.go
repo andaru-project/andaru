@@ -9,6 +9,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -17,6 +18,11 @@ import (
 // its own, by name) and ack (it is done with a consumer's events, or its gap, up to a sequence number). The server
 // answers each request that carries an ID with ok or error, and sends event, gap and detached frames: detached
 // when another connection took a consumer over.
+//
+// An add-on, on the token listener, neither subscribes nor consumes: it listens to a filter it was granted, or
+// unlistens, and acks its queue's events (with no consumer name). Its first listen or unlisten has the connection
+// read its queue, taking it over from any other: a connection that only publishes never does. An event that is not
+// durable comes with no seq, and is not acked.
 type frame struct {
 	Op       string          `json:"op"`
 	ID       int64           `json:"id,omitempty"`
@@ -55,8 +61,9 @@ type conn struct {
 	gone   chan struct{}
 	once   sync.Once
 	mu     sync.Mutex
-	reads  map[string]*reading // the consumers this connection reads, by the client's name
+	reads  map[string]*reading // the consumers this connection reads, by the client's name; its queue's is ""
 	stops  []func()            // its subscriptions
+	queue  *listens            // its queue's topics, nil without a queue
 }
 
 // reading is a consumer a connection reads: acks for it are noted here and never block the connection. Events have
@@ -278,10 +285,16 @@ func (c *conn) read() {
 		switch f.Op {
 		case "publish":
 			c.reply(f.ID, c.publish(f))
-		case "subscribe":
-			c.reply(f.ID, c.subscribe(f.Filter))
-		case "consume":
-			c.reply(f.ID, c.consume(f))
+		case "subscribe", "consume":
+			if c.kind == listenerToken {
+				c.reply(f.ID, errors.New("an add-on listens on its queue"))
+			} else if f.Op == "subscribe" {
+				c.reply(f.ID, c.subscribe(f.Filter))
+			} else {
+				c.reply(f.ID, c.consume(f))
+			}
+		case "listen", "unlisten":
+			c.reply(f.ID, c.listen(f.Op == "listen", f.Filter))
 		case "ack":
 			c.mu.Lock()
 			r := c.reads[f.Consumer]
@@ -385,14 +398,108 @@ func (c *conn) consume(f frame) error {
 	}
 	c.reads[f.Consumer] = r
 	c.mu.Unlock()
-	go c.deliver(r, f.Consumer, f.Filter, cursor, gap)
+	go c.deliver(r, f.Consumer, func(_ int64, topic string) bool { return Match(f.Filter, topic) }, nil, nil, cursor, gap)
 	return nil
 }
 
-// deliver sends a consumer its gap and its events. The client acks a gap with the gap frame's seq.
-func (c *conn) deliver(r *reading, name, filter string, cursor int64, gap bool) {
+// openQueue starts sending the client its queue, if it has one: what is pending, then what comes. The events that
+// are not durable wait in memory, at most subscriberQueue of them; more are dropped.
+func (c *conn) openQueue() error {
+	if !c.b.track() {
+		return errors.New("closed")
+	}
+	name := queueName(c.user)
+	a, cursor, gap, err := c.b.attach(name, "")
+	if err == nil {
+		// A topic no longer granted stops at once, though its row goes only when the engine confirms the change.
+		granted := func(filter string) bool { return Allowed(c.grants.Subscribe, filter) }
+		if c.queue, err = c.b.loadListens(c.b.db, name, granted); err != nil {
+			c.b.release(a)
+		}
+	}
+	if err != nil {
+		c.b.done.Done()
+		if !errors.Is(err, errNoQueue) {
+			c.b.log.Error("bus queue not opened", "queue", name, "error", err)
+		}
+		return err
+	}
+	l, mem := c.queue, make(chan Message, subscriberQueue)
+	var dropping atomic.Bool
+	stopLive, err := c.b.subscribe([]string{"#"}, func(m Message) {
+		if m.Seq != 0 || !l.live(m.Topic) {
+			return // a durable event is read from the log
+		}
+		select {
+		case mem <- m:
+			dropping.Store(false)
+		default:
+			if !dropping.Swap(true) {
+				c.b.log.Warn("bus queue not keeping up; its events that are not durable are dropped until it is", "queue", name)
+			}
+		}
+	}, nil, nil)
+	if err != nil {
+		c.b.release(a)
+		c.b.done.Done()
+		return err
+	}
+	r := &reading{a: a, signal: make(chan struct{}, 1)}
+	c.mu.Lock()
+	c.reads[""] = r
+	c.mu.Unlock()
+	go c.deliver(r, "", l.durable, mem, stopLive, cursor, gap)
+	return nil
+}
+
+// listen has the client's queue take filter's events from now on, or no more of them.
+// The connection reads the queue from then on, unless it does already.
+func (c *conn) listen(on bool, filter string) error {
+	if !validFilter(filter) || !Allowed(c.grants.Subscribe, filter) {
+		return errNotGranted
+	}
+	c.mu.Lock()
+	r := c.reads[""]
+	c.mu.Unlock()
+	reading := r != nil
+	if reading {
+		c.b.mu.Lock()
+		reading = !r.a.taken // another connection reads it now, with its own copy of its topics
+		c.b.mu.Unlock()
+	}
+	// shortcut: a takeover between this check and the write leaves the new reader without this change until it
+	// reconnects; close it if add-ons come to share a queue across connections.
+	if !reading {
+		if err := c.openQueue(); err != nil {
+			return err
+		}
+	}
+	if on {
+		return c.b.listenTo(queueName(c.user), c.queue, filter)
+	}
+	return c.b.stopListening(queueName(c.user), c.queue, filter)
+}
+
+// deliver sends a consumer its gap and its events: the durable ones match takes, and with them, in order, those
+// from mem, which are not durable, need no ack and are dropped while a gap is pending. stop, if any, runs as it
+// ends. The client acks a gap with the gap frame's seq.
+func (c *conn) deliver(r *reading, name string, match func(seq int64, topic string) bool, mem <-chan Message, stop func(), cursor int64, gap bool) {
 	b, a := c.b, r.a
 	defer b.done.Done()
+	if stop != nil {
+		defer stop()
+	}
+	var held []Message // events from mem, waiting for the durable events published before them
+	// flush sends the held events published before the durable event limit.
+	flush := func(limit int64) bool {
+		for len(held) > 0 && held[0].after < limit {
+			if !c.send(frame{Op: "event", Consumer: name, Topic: held[0].Topic, Payload: held[0].Payload}) {
+				return false
+			}
+			held = held[1:]
+		}
+		return true
+	}
 	defer func() {
 		b.mu.Lock()
 		takenOver := a.taken
@@ -411,7 +518,7 @@ func (c *conn) deliver(r *reading, name, filter string, cursor int64, gap bool) 
 	var inflight []int64
 	gapSent := false
 	for {
-		wake := b.waitFor()
+		wake, upTo := b.waitFor()
 		var pause <-chan time.Time
 		switch {
 		case gap:
@@ -425,6 +532,18 @@ func (c *conn) deliver(r *reading, name, filter string, cursor int64, gap bool) 
 			}
 		case len(inflight) < window:
 			msgs, gapTo, err := b.read(sent)
+			// Read after the log: an event not durable published before one read is in mem by now, so it goes first.
+		drain:
+			for {
+				select {
+				case m := <-mem:
+					if len(held) < subscriberQueue {
+						held = append(held, m)
+					}
+				default:
+					break drain
+				}
+			}
 			switch {
 			case err != nil:
 				b.log.Error("bus consumer read failed", "consumer", a.name, "error", err)
@@ -432,20 +551,32 @@ func (c *conn) deliver(r *reading, name, filter string, cursor int64, gap bool) 
 			case gapTo > 0:
 				// Events after the last one sent are gone. What was sent and not acked is sent again after the gap.
 				b.markGap(a, gapTo)
-				cursor, sent, inflight, gap, gapSent = gapTo, gapTo, nil, true, false
+				cursor, sent, inflight, gap, gapSent, held = gapTo, gapTo, nil, true, false, nil
 				continue
 			}
+			read := 0
 			for _, m := range msgs {
 				if len(inflight) >= window {
 					break
 				}
-				if Match(filter, m.Topic) {
+				read++
+				if !flush(m.Seq) {
+					return
+				}
+				if match(m.Seq, m.Topic) {
 					if !c.send(frame{Op: "event", Consumer: name, Topic: m.Topic, Payload: m.Payload, Seq: m.Seq}) {
 						return
 					}
 					inflight = append(inflight, m.Seq)
 				}
 				sent = m.Seq
+			}
+			if err == nil && len(msgs) < batch && read == len(msgs) {
+				// The rest up to upTo were pruned unread, none of them this consumer's: a cut past the cap is a gap.
+				sent = max(sent, upTo)
+			}
+			if !flush(sent + 1) {
+				return
 			}
 			if len(inflight) == 0 && sent > cursor {
 				cursor = sent // nothing waits for an ack: the events read were not this consumer's
@@ -477,6 +608,13 @@ func (c *conn) deliver(r *reading, name, filter string, cursor int64, gap bool) 
 			if seq > cursor && seq <= sent {
 				cursor = seq
 				b.saveCursor(a, cursor)
+			}
+		case m := <-mem:
+			if gap {
+				continue // what follows a gap is read from the log, once the client is done with it
+			}
+			if len(held) < subscriberQueue {
+				held = append(held, m)
 			}
 		case <-wake:
 		case <-pause:

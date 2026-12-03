@@ -37,7 +37,8 @@ const (
 )
 
 // Delivery is what a client got: an event, a gap or the loss of a consumer to another connection (Detached).
-// Consumer names the consumer it is for, or is empty for a subscription.
+// Consumer names the consumer it is for, or is empty for a subscription or an add-on's queue: an add-on acks a
+// delivery with a Seq, and listens again to read its queue back once Detached.
 type Delivery struct {
 	Consumer string
 	Detached bool
@@ -87,7 +88,17 @@ func (c *Client) Consume(ctx context.Context, name, filter string) error {
 	return c.request(ctx, frame{Op: "consume", Consumer: name, Filter: filter})
 }
 
-// Ack says the consumer is done with its events up to seq, or with its gap when seq is the gap's.
+// Listen has an add-on's queue take the events on filter published from now on; Unlisten, no more of them.
+func (c *Client) Listen(ctx context.Context, filter string) error {
+	return c.request(ctx, frame{Op: "listen", Filter: filter})
+}
+
+func (c *Client) Unlisten(ctx context.Context, filter string) error {
+	return c.request(ctx, frame{Op: "unlisten", Filter: filter})
+}
+
+// Ack says the consumer is done with its events up to seq, or with its gap when seq is the gap's. An add-on acks
+// its queue's with no name.
 func (c *Client) Ack(name string, seq int64) error {
 	return c.write(context.Background(), frame{Op: "ack", Consumer: name, Seq: seq})
 }

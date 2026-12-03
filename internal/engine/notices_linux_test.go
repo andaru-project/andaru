@@ -242,12 +242,12 @@ func TestNoticesUPnPWait(t *testing.T) {
 	}
 }
 
-// A durable consumer an hour behind on its events is raised, once for each add-on, with a link to it, and once for
+// A durable consumer an hour behind on its events is raised: an add-on's queue, with a link to it, and once for all
 // Andaru's services, until it catches up; while the consumers cannot be read, what was raised stays.
 func TestNoticesBusBehind(t *testing.T) {
 	b := newNoticeBench(t)
 	b.run(true)
-	b.behind = []string{"client/addon.sample/events", "client/addon.sample/\x01other", "client/andaru-outbound/deliveries", "engine/notifications"}
+	b.behind = []string{"queue/addon.sample", "client/andaru-outbound/deliveries", "engine/notifications"}
 	said := b.run(false)
 	addon, services := said["bus/addon/sample"], said["bus/services"]
 	if len(said) != 2 || addon.Severity != notify.Warning || addon.Link != "/system/addons/sample" || addon.Subject.In("en") != "The add-on sample has not read its events for over an hour" {
@@ -263,7 +263,7 @@ func TestNoticesBusBehind(t *testing.T) {
 	if said := b.run(false); len(said) != 0 {
 		t.Fatalf("changed while unreadable: %v", said)
 	}
-	b.fail, b.behind = nil, b.behind[2:]
+	b.fail, b.behind = nil, b.behind[1:]
 	if said := b.run(false); said["bus/addon/sample"].Severity != "" || len(said) != 1 {
 		t.Fatalf("not cleared: %v", said)
 	}

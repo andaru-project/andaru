@@ -52,9 +52,10 @@ type addonBusSync struct {
 	synced      bool
 	lastLive    int64
 	registered  map[string]bus.Grants // "addon.<slug>" -> active grants
-	// subscribable is what each enabled add-on of generation subscribableAt may subscribe to, nil when unknown.
-	subscribable   map[string][]string
-	subscribableAt int64
+	// queues are the topics each add-on of generation queuesAt with a queue may listen to, by user name; nil when
+	// some are unknown.
+	queues   map[string][]string
+	queuesAt int64
 
 	// The live generation's event handlers: what ends their subscriptions, and the generation they are for.
 	eventStops   []func()
@@ -200,8 +201,10 @@ func (s *addonBusSync) syncLiveLocked(ctx context.Context) (err error, notifyRea
 		return err, nil
 	}
 	err, notifyReady = s.syncTargetLocked(ctx, p.Live, true)
-	if err == nil && p.Live != nil && p.Confirmed != nil && *p.Confirmed == *p.Live && s.subscribableAt == int64(*p.Live) && s.subscribable != nil {
-		s.forgetLocked()
+	if err == nil && p.Live != nil && p.Confirmed != nil && *p.Confirmed == *p.Live && s.queuesAt == int64(*p.Live) && s.queues != nil {
+		if err := s.events.KeepQueues(s.queues); err != nil {
+			slog.Warn("addon bus: delete the queues of add-ons gone", "error", err)
+		}
 	}
 	if err == nil {
 		if err = s.syncEventsLocked(ctx, p.Live); err != nil {
@@ -245,13 +248,11 @@ func (s *addonBusSync) syncTargetLocked(ctx context.Context, target *int, isLive
 		return nil, notifyReady
 	}
 
-	desired, subscribable, retryErr := s.desiredGrants(syncCtx, dir, target)
+	desired, queues, complete, retryErr := s.desiredGrants(syncCtx, dir, target)
 	if retryErr != nil {
 		slog.Warn("addon bus: compute live grants", "error", retryErr)
 		return retryErr, nil
 	}
-	s.subscribable, s.subscribableAt = subscribable, liveID
-
 	// Mark unsynced BEFORE mutating bus clients so a transient failure followed by rollback to lastLive
 	// never skips re-registering the rolled-back generation's clients.
 	s.synced = false
@@ -265,6 +266,19 @@ func (s *addonBusSync) syncTargetLocked(ctx context.Context, target *int, isLive
 			delete(s.registered, user)
 		}
 	}
+
+	// Each queue exists before its add-on may connect. One is deleted only under the confirmed generation, which
+	// syncLiveLocked checks: a generation still being prepared, or awaiting confirmation, may be rolled back.
+	for user := range queues {
+		if err := s.events.EnsureQueue(user); err != nil {
+			slog.Warn("addon bus: create a queue", "user", user, "error", err)
+			return err, nil
+		}
+	}
+	if !complete {
+		queues = nil
+	}
+	s.queues, s.queuesAt = queues, liveID
 
 	// Fast path when no add-on uses the event bus and no stale token files exist on disk.
 	if len(desired) == 0 && !hasStaleAddonBusTokens(s.root) {
@@ -309,29 +323,18 @@ func (s *addonBusSync) syncTargetLocked(ctx context.Context, target *int, isLive
 	return nil, notifyReady
 }
 
-// forgetLocked deletes the durable consumers an add-on can no longer attach: a disabled or removed add-on's, though
-// it went while the engine was down, and those on a filter no longer granted. The live generation is confirmed
-// first, since a rollback may bring an add-on back. A token rotation keeps them. Caller holds s.mu.
-func (s *addonBusSync) forgetLocked() {
-	if err := s.events.ForgetClients(func(user, filter string) bool {
-		slug, isAddon := strings.CutPrefix(user, "addon.")
-		granted, enabled := s.subscribable[slug]
-		return !isAddon || enabled && bus.Allowed(granted, filter)
-	}); err != nil {
-		slog.Warn("addon bus: forget the consumers add-ons can no longer attach", "error", err)
-	}
-}
-
-// desiredGrants returns the bus grants of the add-ons target runs, and what each add-on it enables may subscribe
-// to: nil when that is unknown, as with no generation or its saved version unavailable.
-func (s *addonBusSync) desiredGrants(ctx context.Context, dir string, target *int) (map[string]bus.Grants, map[string][]string, error) {
-	desired := map[string]bus.Grants{}
+// desiredGrants returns the bus grants of the add-ons target runs, and the queues of the add-ons it enables whose
+// manifests declare topics to subscribe to, by user name, with the topics each was granted. complete is false when
+// some enabled add-on's queue is unknown, as with no generation, its saved version unavailable, or a pin that does
+// not load.
+func (s *addonBusSync) desiredGrants(ctx context.Context, dir string, target *int) (desired map[string]bus.Grants, queues map[string][]string, complete bool, err error) {
+	desired, queues = map[string]bus.Grants{}, map[string][]string{}
 	if target == nil {
-		return desired, nil, nil
+		return desired, queues, false, nil
 	}
 	g, err := generation.Read(dir, *target)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 	realized := map[string]bool{}
 	for _, f := range g.Files {
@@ -340,13 +343,13 @@ func (s *addonBusSync) desiredGrants(ctx context.Context, dir string, target *in
 		}
 	}
 	if g.SavedVersion == "" {
-		return desired, nil, nil
+		return desired, queues, false, nil
 	}
 	entries, err := s.grantsAt(ctx, config.Version(g.SavedVersion))
 	if fault := (*config.Fault)(nil); errors.As(err, &fault) && fault.Code == "NOT_FOUND" {
 		slog.Warn("addon bus: live generation saved version unavailable; granting no bus access",
 			"generation", g.ID, "version", g.SavedVersion, "error", err)
-		return desired, nil, nil
+		return desired, queues, false, nil
 	}
 	var catalog *addon.Catalog
 	if err == nil {
@@ -354,27 +357,27 @@ func (s *addonBusSync) desiredGrants(ctx context.Context, dir string, target *in
 		catalog, err = s.catalog(ctx, config.Version(g.SavedVersion))
 	}
 	if err != nil && len(realized) == 0 {
-		return desired, nil, nil // no add-on runs to grant: what to forget is left unknown, and waits for a read
+		return desired, queues, false, nil // no add-on runs to grant: its queues wait for a read
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
-	subscribable, unknown := map[string][]string{}, false
+	complete = true
 	for _, entry := range entries {
 		if !entry.Enabled {
 			continue
 		}
 		m, ok := catalog.ByID(entry.ID)
 		if !ok || catalog.PinUnavailable(entry.ID) {
-			// An add-on whose slug or pinned topics are unknown: none of its consumers can be told from a removed one's.
-			unknown = true
+			complete = false // an add-on whose slug or pinned topics are unknown: its queue cannot be told from a gone one's
 			continue
 		}
-		subscribable[m.Slug] = []string{}
-		if m.Bus != nil {
+		if m.Bus != nil && len(m.Bus.Subscribe) > 0 {
+			user := "addon." + m.Slug
+			queues[user] = []string{}
 			for _, spec := range m.Bus.Subscribe {
 				if entry.Subscribe[spec.Topic] == "granted" {
-					subscribable[m.Slug] = append(subscribable[m.Slug], spec.Topic)
+					queues[user] = append(queues[user], spec.Topic)
 				}
 			}
 		}
@@ -399,10 +402,7 @@ func (s *addonBusSync) desiredGrants(ctx context.Context, dir string, target *in
 		slices.Sort(gr.Subscribe)
 		desired[m.Slug] = gr
 	}
-	if unknown {
-		subscribable = nil
-	}
-	return desired, subscribable, nil
+	return desired, queues, complete, nil
 }
 
 func (s *addonBusSync) deliverTokens(ctx context.Context, tokens map[string]string) error {

@@ -166,7 +166,7 @@ func TestSyncsUseTheLiveGenerationsVersion(t *testing.T) {
 			return []config.AddonBusGrant{{ID: "org.andaru.sample", Enabled: true}}, nil
 		}, func(context.Context, string) error { return nil })
 	live := 1
-	if _, _, err := bus.desiredGrants(t.Context(), generation.Dir(stateDir), &live); err != nil {
+	if _, _, _, err := bus.desiredGrants(t.Context(), generation.Dir(stateDir), &live); err != nil {
 		t.Fatal(err)
 	}
 	certs := newCertSync(stateDir, t.TempDir(), catalog,
