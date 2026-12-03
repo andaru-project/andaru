@@ -185,6 +185,14 @@ func TestSyncFetchRefusals(t *testing.T) {
 		b.commit(&other, map[string]string{"nodes/a/config.json": `{"taken":true}`})
 		b.refused("gitsync.unauthorized", "a", allowed...)
 	})
+	t.Run("merge", func(t *testing.T) {
+		b := newFetchBench(t)
+		b.commit(&admin, folders)
+		side := testGit(t, b.work, "commit-tree", "-p", "HEAD", "-m", "side", "HEAD^{tree}")
+		merge := testGit(t, b.work, "-c", "gpg.format=ssh", "-c", "user.signingKey="+admin.key, "commit-tree", "-S", "-p", "HEAD", "-p", side, "-m", "merge", "HEAD^{tree}")
+		testGit(t, b.work, "push", "-q", b.remote.repo, merge+":refs/heads/main")
+		b.refused("gitsync.merge", "a", allowed...)
+	})
 	t.Run("symbolic link", func(t *testing.T) {
 		b := newFetchBench(t)
 		b.commit(&admin, folders)
@@ -208,6 +216,9 @@ func TestSyncFetchRefusals(t *testing.T) {
 		b.refused(syncFetchInvalid, "a", `admin:* `+admin.public)
 		b.refused(syncFetchInvalid, "a", `admin:ops cert-authority `+admin.public)
 		b.refused(syncFetchInvalid, "../a", allowed...)
+		// Only the form ParseSigner writes: no comment, one space.
+		b.refused(syncFetchInvalid, "a", admin.line("admin:ops")+" comment")
+		b.refused(syncFetchInvalid, "a", "admin:ops  "+admin.public)
 	})
 }
 
