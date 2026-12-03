@@ -40,6 +40,7 @@ const (
 	noticeDDNSHeld           msg.Key = "notify.ddns.held"
 	noticeBusBehindSubject   msg.Key = "notify.bus.behind.subject"
 	noticeBusBehindDetail    msg.Key = "notify.bus.behind.detail"
+	noticeBusServiceBehind   msg.Key = "notify.bus.behind.service"
 	noticeAliasSubject       msg.Key = "notify.alias.subject"
 	noticeAliasName          msg.Key = "notify.alias.name"
 	noticeAliasKept          msg.Key = "notify.alias.kept"

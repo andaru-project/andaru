@@ -200,7 +200,7 @@ func (s *addonBusSync) syncLiveLocked(ctx context.Context) (err error, notifyRea
 		return err, nil
 	}
 	err, notifyReady = s.syncTargetLocked(ctx, p.Live, true)
-	if err == nil && p.Live != nil && p.Pending == nil && s.subscribableAt == int64(*p.Live) && s.subscribable != nil {
+	if err == nil && p.Live != nil && p.Confirmed != nil && *p.Confirmed == *p.Live && s.subscribableAt == int64(*p.Live) && s.subscribable != nil {
 		s.forgetLocked()
 	}
 	if err == nil {
@@ -348,11 +348,14 @@ func (s *addonBusSync) desiredGrants(ctx context.Context, dir string, target *in
 			"generation", g.ID, "version", g.SavedVersion, "error", err)
 		return desired, nil, nil
 	}
-	if err != nil {
-		return nil, nil, err
+	var catalog *addon.Catalog
+	if err == nil {
+		// The manifests the live generation's version pinned, not the catalog's newer ones.
+		catalog, err = s.catalog(ctx, config.Version(g.SavedVersion))
 	}
-	// The manifests the live generation's version pinned, not the catalog's newer ones.
-	catalog, err := s.catalog(ctx, config.Version(g.SavedVersion))
+	if err != nil && len(realized) == 0 {
+		return desired, nil, nil // no add-on runs to grant: what to forget is left unknown, and waits for a read
+	}
 	if err != nil {
 		return nil, nil, err
 	}

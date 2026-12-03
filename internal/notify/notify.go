@@ -257,7 +257,7 @@ func (l *Layer) handle(m bus.Message) error {
 	e := bus.Event{Data: &r}
 	payload := m.Payload
 	if m.Gap {
-		// Notifications aged out of the bus, or its store was replaced: some may never have reached the layer.
+		// The bus's log outgrew its cap, or its store was replaced: some may never have reached the layer.
 		l.log.Warn("notifications may have been missed")
 		r = Raise{Key: "missed", Severity: Warning, Subject: msg.New(missedSubject), Detail: msg.New(missedDetail)}
 		e = bus.Event{ID: uuid.NewString(), Type: RaisedType, Time: time.Now().UTC(), Source: "notifications", Data: r}

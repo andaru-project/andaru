@@ -242,19 +242,19 @@ func TestNoticesUPnPWait(t *testing.T) {
 	}
 }
 
-// A durable consumer an hour behind on its events is raised, once for all of a client's and an add-on's with a link
-// to it, until it catches up; while the consumers cannot be read, what was raised stays.
+// A durable consumer an hour behind on its events is raised, once for each add-on, with a link to it, and once for
+// Andaru's services, until it catches up; while the consumers cannot be read, what was raised stays.
 func TestNoticesBusBehind(t *testing.T) {
 	b := newNoticeBench(t)
 	b.run(true)
-	b.behind = []string{"client/addon.sample/events", "client/addon.sample/\x01other", "engine/notify"}
+	b.behind = []string{"client/addon.sample/events", "client/addon.sample/\x01other", "client/andaru-outbound/deliveries", "engine/notifications"}
 	said := b.run(false)
-	addon, engine := said["bus/client/addon.sample"], said["bus/engine/notify"]
-	if len(said) != 2 || addon.Severity != notify.Warning || addon.Link != "/system/addons/sample" || addon.Subject.In("en") != "sample has not read its events for over an hour" {
+	addon, services := said["bus/addon/sample"], said["bus/services"]
+	if len(said) != 2 || addon.Severity != notify.Warning || addon.Link != "/system/addons/sample" || addon.Subject.In("en") != "The add-on sample has not read its events for over an hour" {
 		t.Fatalf("add-on not raised once: %v", said)
 	}
-	if engine.Severity != notify.Warning || engine.Link != "" || engine.Subject.In("en") != "notify has not read its events for over an hour" {
-		t.Fatalf("engine consumer not raised: %+v", engine)
+	if services.Severity != notify.Warning || services.Link != "" || services.Subject.In("en") != "An Andaru service has not read its events for over an hour" {
+		t.Fatalf("services not raised: %+v", services)
 	}
 	if said := b.run(false); len(said) != 0 {
 		t.Fatalf("said again: %v", said)
@@ -264,7 +264,7 @@ func TestNoticesBusBehind(t *testing.T) {
 		t.Fatalf("changed while unreadable: %v", said)
 	}
 	b.fail, b.behind = nil, b.behind[2:]
-	if said := b.run(false); said["bus/client/addon.sample"].Severity != "" || len(said) != 1 {
+	if said := b.run(false); said["bus/addon/sample"].Severity != "" || len(said) != 1 {
 		t.Fatalf("not cleared: %v", said)
 	}
 }

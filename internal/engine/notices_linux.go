@@ -260,20 +260,18 @@ func (n *notices) applies(want map[string]notify.Raise) ([]string, error) {
 	return ended, nil
 }
 
-// busNotice is the notification of the durable consumer name, behind on its events. A client's is one for all its
-// consumers, keyed by its user name, never by a consumer name it chose; an add-on's names the add-on and links to it.
+// busNotice is the notification of the durable consumer name, behind on its events: one for each add-on, which names
+// it and links to it, never by a consumer name it chose, and one for Andaru's own services, which the log names.
 func busNotice(name string) notify.Raise {
-	key, reader, link := name, strings.TrimPrefix(name, "engine/"), ""
-	if client, ok := strings.CutPrefix(name, "client/"); ok {
-		reader, _, _ = strings.Cut(client, "/")
-		key = "client/" + reader
-		if slug, ok := strings.CutPrefix(reader, "addon."); ok {
-			reader, link = slug, "/system/addons/"+slug
-		}
+	r := notify.Raise{Key: "bus/services", Severity: notify.Warning, Subject: msg.New(noticeBusServiceBehind),
+		Detail: msg.New(noticeBusBehindDetail), Requires: string(authz.ConfigurationRead)}
+	client, _ := strings.CutPrefix(name, "client/")
+	user, _, _ := strings.Cut(client, "/")
+	if slug, ok := strings.CutPrefix(user, "addon."); ok {
+		r.Key, r.Link = "bus/addon/"+slug, "/system/addons/"+slug
+		r.Subject = notify.Clip(msg.New(noticeBusBehindSubject).With(map[string]any{"addon": slug}))
 	}
-	return notify.Raise{Key: "bus/" + key, Severity: notify.Warning,
-		Subject: notify.Clip(msg.New(noticeBusBehindSubject).With(map[string]any{"reader": reader})),
-		Detail:  msg.New(noticeBusBehindDetail), Link: link, Requires: string(authz.ConfigurationRead)}
+	return r
 }
 
 // diskNotice is the disk notification for used, the share of the file system in use, given the severity it has now.
