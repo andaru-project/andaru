@@ -2,7 +2,9 @@ package bus
 
 import (
 	"errors"
+	"slices"
 	"testing"
+	"time"
 )
 
 const renewed = "certificate/renewed"
@@ -45,6 +47,9 @@ func TestQueueTakesWhatItListensTo(t *testing.T) {
 	c := queueClient(t, b, addonSock, false)
 	publish(t, b, `"before"`, true)
 	if err := c.Listen(ctx(t), renewed); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Publish("other/topic", []byte(`"not listened to"`), false); err != nil {
 		t.Fatal(err)
 	}
 	for i, p := range []string{`"d1"`, `"n1"`, `"d2"`, `"n2"`} {
@@ -130,6 +135,56 @@ func TestQueueIsTheEngines(t *testing.T) {
 	}
 	if n := countRows(t, b, "consumers"); n != 0 {
 		t.Fatal("the queue of an add-on gone was kept")
+	}
+}
+
+// A queue whose add-on is away holds in the log only the events it takes, and is behind only on those; a topic no
+// longer granted stops at once.
+func TestQueueHoldsOnlyWhatItTakes(t *testing.T) {
+	b, _, addonSock := openTokenBus(t)
+	c := queueClient(t, b, addonSock, false)
+	if err := c.Listen(ctx(t), renewed); err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	for range 3 {
+		if err := b.Publish("other/topic", []byte(`{}`), true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if behind, err := b.Behind(-time.Second); err != nil || len(behind) != 0 {
+		t.Fatalf("behind %v, %v", behind, err)
+	}
+	if err := b.prune(); err != nil {
+		t.Fatal(err)
+	}
+	if n := countRows(t, b, "events"); n != 0 {
+		t.Fatalf("%d events kept for a queue that does not take them", n)
+	}
+	publish(t, b, `"taken"`, true)
+	if behind, err := b.Behind(-time.Second); err != nil || !slices.Equal(behind, []string{"queue/addon.sample"}) {
+		t.Fatalf("behind %v, %v", behind, err)
+	}
+	if err := b.SetClient("addon.sample", "tok", Grants{}); err != nil {
+		t.Fatal(err)
+	}
+	c = dialQueue(t, addonSock)
+	nothing(t, c.Messages())
+	publish(t, b, `"revoked"`, false)
+	nothing(t, c.Messages())
+}
+
+// A connection whose queue another took over can no longer listen.
+func TestQueueTakenOver(t *testing.T) {
+	b, _, addonSock := openTokenBus(t)
+	c1 := queueClient(t, b, addonSock, false)
+	c2 := dialQueue(t, addonSock)
+	if err := c2.Listen(ctx(t), renewed); err != nil { // once answered, c2 holds the queue
+		t.Fatal(err)
+	}
+	var refused *RefusedError
+	if err := c1.Unlisten(ctx(t), renewed); !errors.As(err, &refused) {
+		t.Fatalf("listen after a takeover: %v", err)
 	}
 }
 

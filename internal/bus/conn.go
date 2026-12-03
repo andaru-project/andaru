@@ -413,7 +413,9 @@ func (c *conn) openQueue() {
 	name := queueName(c.user)
 	a, cursor, gap, err := c.b.attach(name, "")
 	if err == nil {
-		if c.queue, err = c.b.loadListens(name); err != nil {
+		// A topic no longer granted stops at once, though its row goes only when the engine confirms the change.
+		granted := func(filter string) bool { return Allowed(c.grants.Subscribe, filter) }
+		if c.queue, err = c.b.loadListens(name, granted); err != nil {
 			c.b.release(a)
 		}
 	}
@@ -453,7 +455,10 @@ func (c *conn) openQueue() {
 
 // listen has the client's queue take filter's events from now on, or no more of them.
 func (c *conn) listen(on bool, filter string) error {
-	if c.queue == nil {
+	c.mu.Lock()
+	reading := c.reads[""] != nil // gone once another connection took the queue over, with its own copy of its topics
+	c.mu.Unlock()
+	if !reading {
 		return errNoQueue
 	}
 	if !validFilter(filter) || !Allowed(c.grants.Subscribe, filter) {
@@ -516,7 +521,8 @@ func (c *conn) deliver(r *reading, name string, match func(seq int64, topic stri
 				gapSent = true
 			}
 		case len(inflight) < window:
-			// What mem holds was published before what the log is read for, so it is held first.
+			msgs, gapTo, err := b.read(sent)
+			// Read after the log: an event not durable published before one read is in mem by now, so it goes first.
 		drain:
 			for {
 				select {
@@ -528,7 +534,6 @@ func (c *conn) deliver(r *reading, name string, match func(seq int64, topic stri
 					break drain
 				}
 			}
-			msgs, gapTo, err := b.read(sent)
 			switch {
 			case err != nil:
 				b.log.Error("bus consumer read failed", "consumer", a.name, "error", err)

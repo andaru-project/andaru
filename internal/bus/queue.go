@@ -3,8 +3,10 @@ package bus
 import (
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -30,10 +32,24 @@ type listen struct {
 	since, until int64
 }
 
-// listens are a queue's topics, as its connection keeps them: it alone changes them.
+// listens are a queue's topics, as its connection keeps them: it alone changes them. mu is held through each change's
+// write, so its consumer matches no durable event after since without it; a publish reads active, which never waits
+// on the store.
 type listens struct {
-	mu   sync.Mutex
-	rows []listen
+	mu     sync.Mutex
+	rows   []listen
+	active atomic.Pointer[[]string] // the filters of rows still listening
+}
+
+// changed publishes the active filters of rows, under mu.
+func (l *listens) changed() {
+	var active []string
+	for _, r := range l.rows {
+		if r.until < 0 {
+			active = append(active, r.filter)
+		}
+	}
+	l.active.Store(&active)
 }
 
 // durable reports whether the durable event seq on topic is the queue's.
@@ -50,14 +66,8 @@ func (l *listens) durable(seq int64, topic string) bool {
 
 // live reports whether an event on topic published now is the queue's.
 func (l *listens) live(topic string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	for _, r := range l.rows {
-		if r.until < 0 && Match(r.filter, topic) {
-			return true
-		}
-	}
-	return false
+	active := l.active.Load()
+	return active != nil && slices.ContainsFunc(*active, func(f string) bool { return Match(f, topic) })
 }
 
 func lastSeq(q interface {
@@ -67,7 +77,8 @@ func lastSeq(q interface {
 	return seq, err
 }
 
-func (b *Bus) loadListens(queue string) (*listens, error) {
+// loadListens reads queue's topics, those keep takes.
+func (b *Bus) loadListens(queue string, keep func(filter string) bool) (*listens, error) {
 	rows, err := b.db.Query(`SELECT filter, since, until FROM listens WHERE queue = ? ORDER BY rowid`, queue)
 	if err != nil {
 		return nil, err
@@ -79,8 +90,11 @@ func (b *Bus) loadListens(queue string) (*listens, error) {
 		if err := rows.Scan(&r.filter, &r.since, &r.until); err != nil {
 			return nil, err
 		}
-		l.rows = append(l.rows, r)
+		if keep(r.filter) {
+			l.rows = append(l.rows, r)
+		}
 	}
+	l.changed()
 	return l, rows.Err()
 }
 
@@ -107,6 +121,7 @@ func (b *Bus) listenTo(queue string, l *listens, filter string) error {
 	}
 	if err == nil {
 		l.rows = append(l.rows, listen{filter: filter, since: since, until: -1})
+		l.changed()
 	}
 	return err
 }
@@ -133,6 +148,7 @@ func (b *Bus) stopListening(queue string, l *listens, filter string) error {
 				l.rows[i].until = until
 			}
 		}
+		l.changed()
 	}
 	return err
 }

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -90,7 +91,7 @@ func create(tx *sql.Tx, name, filter string, now, owner int64) (cursor int64, ga
 	var lostUntil int64
 	if err = tx.QueryRow(`SELECT coalesce((SELECT value FROM meta WHERE key = 'lost_until'), 0)`).Scan(&lostUntil); err == nil {
 		if gap = now < lostUntil; !gap {
-			err = tx.QueryRow(`SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'events'), 0)`).Scan(&cursor)
+			cursor, err = lastSeq(tx)
 		}
 	}
 	if err == nil {
@@ -316,6 +317,9 @@ func (b *Bus) retry(a *attachment, f func() error) bool {
 // prune removes the events every consumer is done with. Past MaxLog it removes the oldest of the rest too, down to
 // three quarters of it, and records how far it went, so a consumer behind it learns of the gap.
 func (b *Bus) prune() error {
+	if err := b.skipUntaken(); err != nil {
+		return err
+	}
 	tx, err := b.db.Begin()
 	if err != nil {
 		return err
@@ -373,6 +377,78 @@ func (b *Bus) pruneEvery(every time.Duration) {
 	}
 }
 
+// firstTaken returns the first event after cursor, up to upTo and published before before, that the consumer name
+// takes: on its filter, or a queue's on a topic it listened to; 0 if none.
+func (b *Bus) firstTaken(name, filter string, cursor, upTo, before int64) (int64, error) {
+	match := func(_ int64, topic string) bool { return Match(filter, topic) }
+	if isQueue(name) {
+		l, err := b.loadListens(name, func(string) bool { return true })
+		if err != nil {
+			return 0, err
+		}
+		match = l.durable
+	}
+	rows, err := b.db.Query(`SELECT seq, topic FROM events WHERE seq > ? AND seq <= ? AND time < ? ORDER BY seq`, cursor, upTo, before)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var seq int64
+		var topic string
+		if err := rows.Scan(&seq, &topic); err != nil {
+			return 0, err
+		}
+		if match(seq, topic) {
+			return seq, nil
+		}
+	}
+	return 0, rows.Err()
+}
+
+// skipUntaken moves each queue's cursor past the events it does not take, up to the first it does: a queue whose
+// add-on is away holds in the log only what it listens to.
+func (b *Bus) skipUntaken() error {
+	upTo, err := lastSeq(b.db) // read first: a later event, which a new listen may take, is not passed over
+	if err != nil {
+		return err
+	}
+	rows, err := b.db.Query(`SELECT name, cursor FROM consumers WHERE substr(name, 1, ?) = ? AND cursor < ?`, len(queuePrefix), queuePrefix, upTo)
+	if err != nil {
+		return err
+	}
+	type queue struct {
+		name   string
+		cursor int64
+	}
+	var queues []queue
+	for rows.Next() {
+		var q queue
+		if err = rows.Scan(&q.name, &q.cursor); err != nil {
+			break
+		}
+		queues = append(queues, q)
+	}
+	rows.Close()
+	if err == nil {
+		err = rows.Err()
+	}
+	for _, q := range queues {
+		if err != nil {
+			break
+		}
+		var first int64
+		if first, err = b.firstTaken(q.name, "", q.cursor, upTo, math.MaxInt64); err == nil {
+			to := upTo
+			if first > 0 {
+				to = first - 1
+			}
+			_, err = b.db.Exec(`UPDATE consumers SET cursor = max(cursor, ?) WHERE name = ?`, to, q.name)
+		}
+	}
+	return err
+}
+
 // Behind names the durable consumers, in order, with an event on their filter (a queue's, on a topic it listened to)
 // that they have not read and that was published more than age ago: one that is away or failing holds its events in
 // the log until it reads them.
@@ -401,35 +477,12 @@ func (b *Bus) Behind(age time.Duration) ([]string, error) {
 	before := time.Now().Add(-age).Unix()
 	var behind []string
 	for _, c := range all {
-		match := func(_ int64, topic string) bool { return Match(c.filter, topic) }
-		if isQueue(c.name) {
-			l, err := b.loadListens(c.name)
-			if err != nil {
-				return nil, err
-			}
-			match = l.durable
-		}
-		late, err := b.db.Query(`SELECT seq, topic FROM events WHERE seq > ? AND time < ? ORDER BY seq`, c.cursor, before)
+		seq, err := b.firstTaken(c.name, c.filter, c.cursor, math.MaxInt64, before)
 		if err != nil {
 			return nil, err
 		}
-		for late.Next() {
-			var seq int64
-			var topic string
-			if err = late.Scan(&seq, &topic); err != nil {
-				break
-			}
-			if match(seq, topic) {
-				behind = append(behind, c.name)
-				break
-			}
-		}
-		late.Close()
-		if err == nil {
-			err = late.Err()
-		}
-		if err != nil {
-			return nil, err
+		if seq > 0 {
+			behind = append(behind, c.name)
 		}
 	}
 	return behind, nil
