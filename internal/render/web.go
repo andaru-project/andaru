@@ -18,8 +18,8 @@ const (
 )
 
 // webAddresses are the management segment's static addresses, where the web interface listens; none when the box
-// has no filter, or its management segment takes its addresses from DHCP or SLAAC. A link-local address is left out:
-// it cannot be bound without its interface's zone, and a browser cannot name it as an origin.
+// has no filter, or its management segment takes its addresses from DHCP or SLAAC. An IPv6 link-local address is left
+// out: it cannot be bound without its interface's zone, and a browser cannot name it as an origin.
 // shortcut: a dynamically addressed management segment gets no web interface; give it one once andaru-web can
 // follow its addresses.
 func (r *renderer) webAddresses() []netip.Addr {
@@ -32,7 +32,7 @@ func (r *renderer) webAddresses() []netip.Addr {
 			continue
 		}
 		for _, raw := range slices.Concat(s.Addressing.IPv4.Addresses, s.Addressing.IPv6.Addresses) {
-			if p, err := netip.ParsePrefix(raw); err == nil && !p.Addr().IsLinkLocalUnicast() {
+			if p, err := netip.ParsePrefix(raw); err == nil && !(p.Addr().Is6() && p.Addr().IsLinkLocalUnicast()) {
 				out = append(out, p.Addr())
 			}
 		}

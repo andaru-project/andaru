@@ -6,6 +6,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -95,7 +96,8 @@ func (r Realizer) webCertificate(addrs []netip.Addr) (bool, error) {
 			if c, err := x509.ParseCertificate(block.Bytes); err == nil && slices.IndexFunc(addrs, func(a netip.Addr) bool {
 				return !slices.ContainsFunc(c.IPAddresses, func(ip net.IP) bool { return ip.Equal(net.IP(a.AsSlice())) })
 			}) < 0 {
-				if _, err := os.Stat(r.Root + webTLSKey); err == nil {
+				// The key must still be the certificate's: a renewal cut short may have replaced only the key.
+				if _, err := tls.LoadX509KeyPair(r.Root+webTLSCertificate, r.Root+webTLSKey); err == nil {
 					return false, nil
 				}
 			}

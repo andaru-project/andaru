@@ -133,9 +133,9 @@ func (s *installSeed) apply(ctx context.Context) {
 		if body, err = seed.Batch(); err != nil {
 			refused = msg.Wrap(installSeedNotSaved, err)
 		}
-		if seed.WAN != nil && seed.WAN.PPPoE != nil {
-			clear(seed.WAN.PPPoE.Password)
-		}
+	}
+	if seed.WAN != nil && seed.WAN.PPPoE != nil {
+		clear(seed.WAN.PPPoE.Password)
 	}
 	if refused != nil {
 		s.refuse(ctx, refused)
@@ -149,7 +149,11 @@ func (s *installSeed) apply(ctx context.Context) {
 	code, reply, version := s.call(ctx, "/api/v1/config/changes", body)
 	clear(body)
 	if code != http.StatusOK {
+		// Nothing was saved, so no later configuration is the seed's: its record goes, and with it any password.
 		s.refuse(ctx, msg.Wrap(installSeedNotSaved, errors.New(reply)))
+		if err = errors.Join(os.Remove(s.record()), syncStateDir(s.stateDir)); err != nil {
+			slog.ErrorContext(ctx, "delete the install settings", "error", err)
+		}
 		return
 	}
 	request, _ := json.Marshal(map[string]any{"savedVersion": version, "confirmTimeoutSeconds": seedConfirmSeconds})

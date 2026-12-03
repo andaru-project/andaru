@@ -107,6 +107,9 @@ func TestInstallSeedNotSaved(t *testing.T) {
 	if len(b.calls) != 1 || !strings.Contains(b.seed.consoleText(1, ""), "was not saved: refused") {
 		t.Fatalf("calls %q console %q", b.calls, b.seed.consoleText(1, ""))
 	}
+	if _, err := os.Stat(b.seed.record()); !os.IsNotExist(err) {
+		t.Fatalf("record kept: %v", err)
+	}
 }
 
 // A box that ran a configuration before, or keeps a copy of one, never takes the seed.
