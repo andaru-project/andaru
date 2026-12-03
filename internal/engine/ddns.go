@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/netip"
 	"os"
@@ -108,10 +109,11 @@ type ddnsCoordinator struct {
 	state    ddnsState
 	loaded   bool
 	// forced are the entries Update now asked for; asked when it last did. told is each entry's notification as this
-	// run last published it.
-	forced map[string]bool
-	asked  map[string]time.Time
-	told   map[string]bool
+	// run last published it: "" cleared, else its kind and reason. readErr is the last read's error, logged once.
+	forced  map[string]bool
+	asked   map[string]time.Time
+	told    map[string]string
+	readErr string
 	// saved is the state as last written: an unchanged state is not written again.
 	saved []byte
 }
@@ -120,7 +122,7 @@ func newDDNSCoordinator(stateDir string, events *bus.Bus, entries func(context.C
 	return &ddnsCoordinator{path: filepath.Join(stateDir, "ddns-state.json"), entries: entries, links: host.ReadLinks,
 		prefixes: func() (generation.PrefixView, error) { return generation.ReadPrefixView(prefixesRoot) },
 		publish:  events.Publish, now: time.Now, log: slog.Default().With("component", "ddns"), poke: make(chan struct{}, 1),
-		forced: map[string]bool{}, asked: map[string]time.Time{}, told: map[string]bool{}}
+		forced: map[string]bool{}, asked: map[string]time.Time{}, told: map[string]string{}}
 }
 
 // nudge asks for a schedule soon: an entry, an address or a result changed.
@@ -196,6 +198,12 @@ func (c *ddnsCoordinator) read(ctx context.Context) ddnsAddresses {
 	a.delegated = map[string]netip.Prefix{}
 	view, err := c.prefixes()
 	a.prefixErr = err
+	if why := fmt.Sprint(a.linksErr, a.prefixErr); why != c.readErr {
+		c.readErr = why
+		if a.linksErr != nil || a.prefixErr != nil {
+			c.log.Warn("dynamic DNS cannot read the addresses", "links", a.linksErr, "prefixes", a.prefixErr)
+		}
+	}
 	for _, w := range view.WANs {
 		for _, s := range w.Segments {
 			if s.Prefix == nil {
@@ -225,6 +233,9 @@ const (
 // link is the observed link a family's segment runs on, mapped as the renderer names it: an Ethernet link by its
 // permanent MAC, any other by render.KernelName. why is ddnsWaitingNoHardware for an Ethernet link whose NIC is missing.
 func (a ddnsAddresses) link(f config.DDNSFamily) (l host.LinkStatus, why *msg.Error) {
+	if a.linksErr != nil {
+		return host.LinkStatus{}, msg.New(ddnsWaitingLinks)
+	}
 	match := func(l host.LinkStatus) bool { return l.Name == render.KernelName(f.LinkKind, f.LinkID) && l.Name != "" }
 	if f.LinkKind == "ethernet" {
 		match = func(l host.LinkStatus) bool {
@@ -337,7 +348,7 @@ func (a ddnsAddresses) host(f config.DDNSFamily, ula bool) (netip.Addr, *msg.Err
 				return netip.Addr{}, msg.New(ddnsWaitingPrefixes)
 			}
 			l, why := a.link(f)
-			if why != nil && why.Key == ddnsWaitingNoHardware {
+			if why != nil && why.Key != ddnsWaitingUplinkDown { // a link that is down has no prefix; others say why
 				return netip.Addr{}, why
 			}
 			if p, has := a.delegated[l.Name]; why == nil && has {
@@ -380,6 +391,9 @@ func (c *ddnsCoordinator) schedule(ctx context.Context) time.Duration {
 		st := c.state.Entries[e.ID]
 		if st == nil || st.Hash != e.Hash {
 			// A new or changed entry starts over: what it published was another name's, or another provider's.
+			if st != nil {
+				c.tell(e, st, false, nil)
+			}
 			st = &ddnsEntryState{Hash: e.Hash}
 			c.state.Entries[e.ID] = st
 		}
@@ -460,6 +474,9 @@ func (c *ddnsCoordinator) observe(e config.DDNSEntry, st *ddnsEntryState, a ddns
 		case "check":
 			local, w := a.own(f.cfg, f.name, fs.Local, false) // a check service is on the Internet, which no ULA reaches
 			fs.Waiting = w
+			if w != nil {
+				fs.Current = "" // what the check saw last is not the address now
+			}
 			if w == nil && fs.Local != local.String() {
 				st.LastCheck = time.Time{} // the uplink's address changed: the check asks again now
 			}
@@ -662,7 +679,13 @@ func (c *ddnsCoordinator) failed(e config.DDNSEntry, st *ddnsEntryState, now tim
 
 // tell raises or clears an entry's notification, unless this run already published that.
 func (c *ddnsCoordinator) tell(e config.DDNSEntry, st *ddnsEntryState, raise bool, reason *msg.Error) {
-	if was, ok := c.told[e.ID]; ok && was == raise && !raise {
+	// A raise for the same reason is not published again: its detail would differ at each try (a timeout names its
+	// port), and every channel would send it again.
+	told := ""
+	if raise {
+		told = fmt.Sprintf("%t/%s", st.Held, reason.Key)
+	}
+	if was, ok := c.told[e.ID]; ok && was == told {
 		return
 	}
 	r := notify.Raise{Key: "ddns/" + e.ID}
@@ -684,7 +707,7 @@ func (c *ddnsCoordinator) tell(e config.DDNSEntry, st *ddnsEntryState, raise boo
 		delete(c.told, e.ID)
 		return
 	}
-	c.told[e.ID] = raise
+	c.told[e.ID] = told
 }
 
 // updateNow asks for an entry's update now; ok is false when id is no enabled entry. One entry is asked for at most
@@ -695,7 +718,8 @@ func (c *ddnsCoordinator) updateNow(ctx context.Context, id string) (ok bool, wa
 	if err != nil {
 		return false, 0, err
 	}
-	if !slices.ContainsFunc(entries, func(e config.DDNSEntry) bool { return e.ID == id && e.Enabled }) {
+	i := slices.IndexFunc(entries, func(e config.DDNSEntry) bool { return e.ID == id && e.Enabled })
+	if i < 0 {
 		return false, 0, nil
 	}
 	c.mu.Lock()
@@ -708,8 +732,9 @@ func (c *ddnsCoordinator) updateNow(ctx context.Context, id string) (ok bool, wa
 	}
 	c.asked[id] = now
 	c.forced[id] = true
-	if st := c.state.Entries[id]; st != nil {
+	if st := c.state.Entries[id]; st != nil && st.Held {
 		st.Held, st.NextTry = false, time.Time{}
+		c.tell(entries[i], st, false, nil) // its notice says it waits for a change; it is tried again now
 	}
 	c.nudge()
 	return true, 0, nil
@@ -762,7 +787,10 @@ func (c *ddnsCoordinator) status(ctx context.Context) (ddnsStatus, error) {
 			st = &ddnsEntryState{}
 		}
 		s := ddnsEntryStatus{ID: e.ID, Name: e.Name, Hostname: e.Hostname, Provider: e.Provider, Enabled: e.Enabled,
-			Updating: st.Pending != "", Held: st.Held, Failures: st.Failures, NextTry: when(st.NextTry)}
+			Updating: st.Pending != "", Held: st.Held, Failures: st.Failures}
+		if !st.Held {
+			s.NextTry = when(st.NextTry) // a held entry is not tried again until it changes, or Update now
+		}
 		for _, f := range []struct {
 			cfg config.DDNSFamily
 			st  ddnsFamilyState
