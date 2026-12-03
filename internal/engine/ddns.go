@@ -745,9 +745,11 @@ func (c *ddnsCoordinator) updateNow(ctx context.Context, id string) (ok bool, wa
 	}
 	c.asked[id] = now
 	c.forced[id] = true
-	if st := c.state.Entries[id]; st != nil && st.Held {
+	if st := c.state.Entries[id]; st != nil {
+		if st.Held {
+			c.tell(entries[i], st, false, nil) // its notice says it waits for a change; it is tried again now
+		}
 		st.Held, st.NextTry = false, time.Time{}
-		c.tell(entries[i], st, false, nil) // its notice says it waits for a change; it is tried again now
 	}
 	c.nudge()
 	return true, 0, nil

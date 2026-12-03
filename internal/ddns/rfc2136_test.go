@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/miekg/dns"
+
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 // serverOpts change how updateServer answers: truncated over UDP, so the client asks again over TCP; unsigned;
@@ -204,21 +206,23 @@ func TestRFC2136Answers(t *testing.T) {
 		rcode int
 		opts  serverOpts
 		stop  bool
+		key   msg.Key
 	}{
-		{"refused", dns.RcodeRefused, serverOpts{}, true},
-		{"not in the zone", dns.RcodeNotZone, serverOpts{}, true},
-		{"signed BADSIG", dns.RcodeSuccess, serverOpts{tsigError: dns.RcodeBadSig}, true},
-		{"signed BADKEY", dns.RcodeSuccess, serverOpts{tsigError: dns.RcodeBadKey}, true},
-		{"signed BADTIME", dns.RcodeSuccess, serverOpts{tsigError: dns.RcodeBadTime}, false},
-		{"signed with another key", dns.RcodeSuccess, serverOpts{replyKey: "other."}, true},
+		{"refused", dns.RcodeRefused, serverOpts{}, true, outcomeRFC2136Rcode},
+		{"not in the zone", dns.RcodeNotZone, serverOpts{}, true, outcomeRFC2136Rcode},
+		{"signed NOTAUTH", dns.RcodeNotAuth, serverOpts{}, true, outcomeRFC2136Rcode},
+		{"signed BADSIG", dns.RcodeSuccess, serverOpts{tsigError: dns.RcodeBadSig}, true, outcomeRFC2136WrongKey},
+		{"signed BADKEY", dns.RcodeSuccess, serverOpts{tsigError: dns.RcodeBadKey}, true, outcomeRFC2136WrongKey},
+		{"signed BADTIME", dns.RcodeSuccess, serverOpts{tsigError: dns.RcodeBadTime}, false, outcomeRFC2136Clock},
+		{"signed with another key", dns.RcodeSuccess, serverOpts{replyKey: "other."}, true, outcomeRFC2136WrongKey},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			host, port, _ := updateServer(t, "ddns-key.", tsigSecret, c.rcode, c.opts)
 			s := RFC2136Settings{Server: host, Port: port, Zone: "example.com", KeyName: "ddns-key"}
 			r := Run(context.Background(), nil, Job{Provider: "rfc2136", Hostname: "home.example.com", Settings: settings(t, s),
 				Secrets: revealed(map[string]string{"tsigKey": tsigSecret}), IPv4: &Target{Address: "192.0.2.1", Due: true}})
-			if o := outcome(t, r, IPv4); o.OK || o.Stop != c.stop {
-				t.Fatalf("outcome %+v, want stop %v", o, c.stop)
+			if o := outcome(t, r, IPv4); o.OK || o.Stop != c.stop || o.Error.Key != c.key {
+				t.Fatalf("outcome %+v, want stop %v and %s", o, c.stop, c.key)
 			}
 		})
 	}

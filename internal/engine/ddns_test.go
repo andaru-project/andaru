@@ -854,13 +854,11 @@ func TestDDNSWaitingSources(t *testing.T) {
 	}
 	b.entries[0].IPv4 = config.DDNSFamily{Publish: false}
 	b.entries[0].IPv6 = config.DDNSFamily{Publish: true, Source: "host", LinkID: ddnsLink, LinkKind: "pppoe", Delegated: true, InterfaceID: "::1"}
-	links := c.links
 	c.links = func(context.Context) ([]host.LinkStatus, error) { return nil, errors.New("ip failed") }
 	c.schedule(context.Background())
 	if st, _ := c.status(context.Background()); st.Entries[0].IPv6.Waiting == nil || st.Entries[0].IPv6.Waiting.Key != ddnsWaitingLinks {
 		t.Fatalf("status %+v", st.Entries[0].IPv6)
 	}
-	c.links = links
 }
 
 // A deleted entry's notice is cleared, and its state goes.
@@ -918,6 +916,12 @@ func TestDDNSNoticeRaisedAgain(t *testing.T) {
 	fail(msg.New(ddnsWaitingUplinkDown).With(map[string]any{"rcode": "REFUSED"}))
 	fail(msg.New(ddnsWaitingUplinkDown).With(map[string]any{"rcode": "NOTZONE"}))
 	if len(b.notices) != 4 || reflect.DeepEqual(b.notices[2], b.notices[3]) {
+		t.Fatalf("notices %+v", b.notices)
+	}
+	// A stop answer for the same reason holds the entry: its notice says so.
+	c.schedule(context.Background())
+	b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: msg.New(ddnsWaitingUplinkDown).With(map[string]any{"rcode": "NOTZONE"}), Stop: true})
+	if len(b.notices) != 5 || !strings.Contains(b.notices[4].Detail.Error(), "not tried again") {
 		t.Fatalf("notices %+v", b.notices)
 	}
 }

@@ -94,9 +94,17 @@ func rfc2136Send(ctx context.Context, s RFC2136Settings, job Job, family string,
 	}
 	switch {
 	case errors.Is(err, dns.ErrAuth):
-		// A signed NOTAUTH: its TSIG's error says why. BADTIME is the clock; anything else is the key.
-		if reply != nil && reply.IsTsig() != nil && reply.IsTsig().Error == dns.RcodeBadTime {
+		// A signed NOTAUTH: its TSIG's error says why. BADTIME is the clock, none a server not authoritative for the
+		// zone, anything else the key.
+		var tsigError uint16 = dns.RcodeBadSig
+		if reply != nil && reply.IsTsig() != nil {
+			tsigError = reply.IsTsig().Error
+		}
+		switch tsigError {
+		case dns.RcodeBadTime:
 			return failed(msg.Wrap(outcomeRFC2136Clock, err), false)
+		case dns.RcodeSuccess:
+			return failed(msg.New(outcomeRFC2136Rcode).With(map[string]any{"rcode": "NOTAUTH"}), true)
 		}
 		return failed(msg.Wrap(outcomeRFC2136WrongKey, err), true)
 	case errors.Is(err, dns.ErrTime):
