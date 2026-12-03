@@ -202,10 +202,17 @@ export interface SafeModeStatus {
   reasons: SafeModeReason[];
 }
 
+// Management recovery: every card of the management path is missing; listen is where the web interface answers.
+export interface RecoveryStatus {
+  active: boolean;
+  listen?: string;
+}
+
 // What the box is, as GET /api/v1/status/system serves it.
 export interface SystemInfo {
   version: string;
   safeMode?: SafeModeStatus;
+  recovery?: RecoveryStatus;
   hostname: string;
   kernel: string;
   architecture: string;
@@ -667,6 +674,7 @@ export interface Zone {
 export interface ManagementConfig {
   segment: string;
   allowedSources?: string[];
+  recoverySegments?: string[];
   certificate?: string;
 }
 

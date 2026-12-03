@@ -37,6 +37,9 @@ const (
 	policyNetworkExpected               msg.Key = "config.policy.networkExpected"
 	policyNeverAddresses                msg.Key = "config.policy.neverAddresses"
 	policyNeverPorts                    msg.Key = "config.policy.neverPorts"
+	policyRecoveryDuplicate             msg.Key = "config.policy.recoveryDuplicate"
+	policyRecoveryManagement            msg.Key = "config.policy.recoveryManagement"
+	policyRecoveryUplink                msg.Key = "config.policy.recoveryUplink"
 	policyPortExpected                  msg.Key = "config.policy.portExpected"
 	policyPortMemberInvalid             msg.Key = "config.policy.portMemberInvalid"
 	policyPortMemberOrLiteralInvalid    msg.Key = "config.policy.portMemberOrLiteralInvalid"
@@ -385,6 +388,21 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 				}
 			} else if _, ok := parseAddressLiteral(ref); !ok {
 				bad(fmt.Sprintf("/management/allowedSources/%d", j), msg.New(fieldAddressExpected))
+			}
+		}
+		// A recovery segment is a trusted LAN: never the management segment, and never one that reaches out.
+		for j, id := range m.RecoverySegments {
+			p := fmt.Sprintf("/management/recoverySegments/%d", j)
+			i := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == id })
+			switch {
+			case i < 0:
+				bad(p, msg.New(policySegmentMissing))
+			case slices.Index(m.RecoverySegments, id) != j:
+				bad(p, msg.New(policyRecoveryDuplicate))
+			case id == m.Segment:
+				bad(p, msg.New(policyRecoveryManagement))
+			case anyUplink(d, d.Segments[i]):
+				bad(p, msg.New(policyRecoveryUplink))
 			}
 		}
 	}

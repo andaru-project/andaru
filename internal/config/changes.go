@@ -1232,6 +1232,7 @@ func resolveReferences(v map[string]any, col string, labels map[string]string) {
 	case "management", "dhcp", "dhcp6":
 		resolve(v, "segment")
 		resolveAll(v, "allowedSources")
+		resolveAll(v, "recoverySegments")
 	case "virtualAddresses":
 		resolve(v, "segment")
 		resolve(v, "hostSegment")

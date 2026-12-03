@@ -99,6 +99,7 @@ var systemRoot = ""
 type systemResponse struct {
 	Version  string                    `json:"version"`
 	SafeMode generation.SafeModeStatus `json:"safeMode"`
+	Recovery generation.RecoveryStatus `json:"recovery"`
 	host.SystemInfo
 }
 
@@ -352,7 +353,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventorySystemUnavailable))
 				return
 			}
-			writeJSON(w, r, http.StatusOK, systemResponse{Version: buildVersion, SafeMode: generation.ReadSafeMode(systemRoot, stateDir), SystemInfo: info})
+			writeJSON(w, r, http.StatusOK, systemResponse{Version: buildVersion, SafeMode: generation.ReadSafeMode(systemRoot, stateDir), Recovery: generation.ReadRecovery(systemRoot), SystemInfo: info})
 			return
 		}
 		links, err := readLinks(r.Context())

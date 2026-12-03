@@ -399,4 +399,44 @@ describe('ManagementPanel', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(savedBody).toEqual({ segment: 'seg_lan', certificate: 'crt_web' });
   });
+
+  it('offers only LAN segments other than management as recovery segments, and saves them in order', async () => {
+    const user = userEvent.setup();
+    let savedBody: unknown;
+    const snapshot: Snapshot = {
+      ...baseSnapshot,
+      value: {
+        ...baseSnapshot.value,
+        segments: [
+          ...baseSnapshot.value.segments,
+          { id: 'seg_iot', name: 'IoT', link: 'lnk_dmz', zone: 'zon_lan', addressing: { ipv4: { mode: 'static', addresses: ['192.168.3.1/24'] }, ipv6: { mode: 'none' } } },
+        ],
+      },
+    };
+    fetchRoutes({
+      '/api/v1/config/management': () => jsonResponse(200, { state: 'saved', savedVersion: '10', version: '3', value: { segment: 'seg_lan' } }),
+      '/api/v1/config': () => jsonResponse(200, snapshot),
+      'PUT /api/v1/config/management': (init) => {
+        savedBody = JSON.parse(String(init?.body ?? '{}'));
+        return jsonResponse(200, { state: 'saved', savedVersion: '11', version: '4', value: savedBody });
+      },
+    });
+    render(
+      <MemoryRouter>
+        <ManagementPanel api={new ApiClient('csrf')} snapshot={snapshot} canWrite onSaved={vi.fn()} onSessionLost={vi.fn()} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('Recovery segments:')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
+    await screen.findByRole('dialog', { name: 'Edit management access' });
+    await user.click(screen.getByLabelText(/^Recovery segments/, { selector: 'input' }));
+    const options = (await screen.findAllByRole('option')).map((o) => o.textContent);
+    // Not the management segment (LAN), not the DHCP uplink (DMZ).
+    expect(options.some((o) => o?.startsWith('LAN'))).toBe(false);
+    expect(options.some((o) => o?.startsWith('DMZ'))).toBe(false);
+    await user.click(screen.getByRole('option', { name: /IoT/ }));
+    await user.click(screen.getByRole('option', { name: /Mgmt VLAN/ }));
+    await user.click(screen.getByRole('button', { name: 'Save management access' }));
+    await waitFor(() => expect(savedBody).toEqual({ segment: 'seg_lan', recoverySegments: ['seg_iot', 'seg_off'] }));
+  });
 });

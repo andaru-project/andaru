@@ -69,6 +69,9 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 	}
 	// The sets of aliases fed from a URL or from host names are filled in the same transaction, never empty between.
 	renamed = append(renamed, aliasFill(r.StateDir, renamed)...)
+	// So is the recovery set, while every card of the management path is missing.
+	fill, listen, recovery := recoveryFill(renamed)
+	renamed = append(renamed, fill...)
 	if bytes.Equal(renamed, data) {
 		_, err = r.Run(ctx, "/usr/sbin/nft", "-f", path)
 	} else {
@@ -102,6 +105,7 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 				}
 				return err
 			}
+			r.setRecovery(ctx, recoveryEnv(recovery, listen))
 			return nil
 		}
 	}
@@ -182,6 +186,10 @@ func (r Realizer) deleteTable(ctx context.Context) error {
 		}
 	}
 	_, err := r.Run(ctx, "/usr/sbin/nft", "delete", "table", "inet", "andaru")
+	if err == nil {
+		// Without Andaru's filter nothing opens the recovery segments.
+		r.setRecovery(ctx, nil)
+	}
 	return err
 }
 

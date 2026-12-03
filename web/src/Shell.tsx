@@ -381,6 +381,11 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
         {connected && !onChangesPage && changes.error && <Alert color="orange" role="alert" title={t('shell.changesFailed')}>{changes.error}</Alert>}
         {connected && upgrade.error && !onUpgradePage && <Alert color="orange" role="alert" title={t('shell.upgradeFailed')}>{upgrade.error}</Alert>}
         {upgradePending && !onUpgradePage && <Alert color="orange" role="status" title={t('shell.upgrade.title')}>{t('shell.upgrade.text')} <Anchor component={Link} to="/system/upgrade">{t('shell.upgrade.link')}</Anchor></Alert>}
+        {system.data?.info.recovery?.active && (
+          <Alert color="red" role="alert" title={t('shell.recovery.title')}>
+            {t('shell.recovery.text')} <Anchor component={Link} to="/network/interfaces">{t('shell.recovery.link')}</Anchor>
+          </Alert>
+        )}
         {system.data?.info.safeMode?.active && (() => {
           const reasons = formatSafeModeReasons(system.data.info.safeMode);
           return (

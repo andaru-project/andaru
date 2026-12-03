@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os/exec"
@@ -13,9 +14,12 @@ import (
 
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/bus"
+	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 // noticeSource names the engine's own notifications: they travel on notification/engine.
@@ -31,9 +35,11 @@ const (
 )
 
 const (
-	upgradeKey = "upgrade"
-	diskKey    = "disk/state"
-	upnpKey    = "upnp/listen"
+	upgradeKey  = "upgrade"
+	diskKey     = "disk/state"
+	upnpKey     = "upnp/listen"
+	adaptersKey = "hardware/adapters"
+	recoveryKey = "management/recovery"
 )
 
 // busPatience is how long an event may wait for a durable consumer before the consumer is raised: one enabled but
@@ -46,7 +52,8 @@ const upnpPatience = 30 * time.Second
 
 // notices states the engine's notifications: the last apply, when it failed or was rolled back after the last
 // confirmed one, saved settings that wait for upgrade decisions, a filling disk, and a stopped miniupnpd kept from
-// starting by a listen interface without its addresses. Each run works all of them out
+// starting by a listen interface without its addresses, adapters the running configuration names and the host lacks,
+// and management recovery. Each run works all of them out
 // again and publishes what changed since the last. The first publishes them all, so one lost to a crash comes back,
 // and clears every one that may be raised and is not, since what the layer shows at start may still be behind.
 type notices struct {
@@ -56,6 +63,9 @@ type notices struct {
 	disk     func() (float64, error)
 	upnpWait func(context.Context) ([]*msg.Error, error)
 	behind   func() ([]string, error)
+	// adapters are the lines of the adapters the live generation names and the host lacks or cannot tell apart.
+	adapters func(context.Context) ([]*msg.Error, error)
+	recovery func() generation.RecoveryStatus
 	now      func() time.Time
 	// lagging is the durable consumers the last read found behind, each logged once as it falls behind.
 	lagging map[string]bool
@@ -88,11 +98,13 @@ func newNotices(events *bus.Bus, stateDir string, upgrade func(context.Context) 
 				return exec.CommandContext(ctx, name, args...).Output()
 			})
 		},
-		behind:  func() ([]string, error) { return events.Behind(busPatience) },
-		now:     time.Now,
-		sent:    map[string]notify.Raise{},
-		failing: map[string]string{},
-		poke:    make(chan struct{}, 1),
+		behind:   func() ([]string, error) { return events.Behind(busPatience) },
+		adapters: func(context.Context) ([]*msg.Error, error) { return nil, nil },
+		recovery: func() generation.RecoveryStatus { return generation.ReadRecovery(systemRoot) },
+		now:      time.Now,
+		sent:     map[string]notify.Raise{},
+		failing:  map[string]string{},
+		poke:     make(chan struct{}, 1),
 	}
 }
 
@@ -124,7 +136,8 @@ func (n *notices) run(ctx context.Context, active []notify.Notification) {
 
 // begin marks what may be raised from before this start.
 func (n *notices) begin(active []notify.Notification) {
-	n.sent, n.restated, n.interrupted = map[string]notify.Raise{upgradeKey: {Key: upgradeKey}, diskKey: {Key: diskKey}, upnpKey: {Key: upnpKey}}, false, ""
+	n.sent, n.restated, n.interrupted = map[string]notify.Raise{upgradeKey: {Key: upgradeKey}, diskKey: {Key: diskKey}, upnpKey: {Key: upnpKey},
+		adaptersKey: {Key: adaptersKey}, recoveryKey: {Key: recoveryKey}}, false, ""
 	for _, a := range active {
 		if a.Source == noticeSource {
 			n.sent[a.Key] = notify.Raise{Key: a.Key, Severity: a.Severity} // the severity keeps the disk's steps
@@ -163,7 +176,7 @@ func (n *notices) state(ctx context.Context) {
 	if pending, err := n.upgrade(ctx); read("upgrade decisions", err, func(k string) bool { return k == upgradeKey }) && pending {
 		want[upgradeKey] = notify.Raise{Key: upgradeKey, Severity: notify.Warning,
 			Subject: msg.New(noticeUpgradeSubject), Detail: msg.New(noticeUpgradeDetail),
-			Link:    "/system/upgrade", Requires: string(authz.ConfigurationRead)}
+			Link: "/system/upgrade", Requires: string(authz.ConfigurationRead)}
 	}
 	if used, err := n.disk(); read("disk use", err, func(k string) bool { return k == diskKey }) {
 		if r, ok := diskNotice(used, n.sent[diskKey].Severity); ok {
@@ -190,6 +203,19 @@ func (n *notices) state(ctx context.Context) {
 					Link: "/services/upnp", Requires: string(authz.ConfigurationRead)}
 			}
 		}
+	}
+	if lines, err := n.adapters(ctx); read("adapters", err, func(k string) bool { return k == adaptersKey }) && len(lines) > 0 {
+		for i, l := range lines {
+			lines[i] = notify.Clip(l)
+		}
+		want[adaptersKey] = notify.Raise{Key: adaptersKey, Severity: notify.Warning,
+			Subject: msg.New(noticeAdaptersSubject), Detail: msg.New(noticeAdaptersDetail), Lines: lines,
+			Link: "/network/interfaces", Requires: string(authz.ConfigurationRead)}
+	}
+	if n.recovery().Active {
+		want[recoveryKey] = notify.Raise{Key: recoveryKey, Severity: notify.Critical,
+			Subject: msg.New(noticeRecoverySubject), Detail: msg.New(noticeRecoveryDetail),
+			Link: "/network/interfaces", Requires: string(authz.ConfigurationRead)}
 	}
 	if names, err := n.behind(); read("bus consumers", err, func(k string) bool { return strings.HasPrefix(k, "bus/") }) {
 		lagging := map[string]bool{}
@@ -299,4 +325,62 @@ func diskUsed(dir string) (float64, error) {
 		return 0, nil
 	}
 	return float64(used) / float64(used+s.Bavail), nil
+}
+
+// liveAdapters reads the adapters the live generation's settings name that the host lacks or matches more than once.
+func liveAdapters(stateDir string, store *config.Store, readLinks func(context.Context) ([]host.LinkStatus, error)) func(context.Context) ([]*msg.Error, error) {
+	return func(ctx context.Context) ([]*msg.Error, error) {
+		dir := generation.Dir(stateDir)
+		p, err := generation.ReadPointers(dir)
+		if err != nil || p.Live == nil {
+			return nil, err
+		}
+		g, err := generation.Read(dir, *p.Live)
+		if err != nil || g.SavedVersion == "" {
+			return nil, err
+		}
+		v, err := store.Version(ctx, config.Version(g.SavedVersion))
+		if err != nil {
+			return nil, err
+		}
+		links, err := readLinks(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return adapterLines(v.Value, links)
+	}
+}
+
+// adapterLines are the renderer's binding findings for declaration on links, one line each, naming the link. A
+// disabled link runs nothing, so its adapter is not missed.
+func adapterLines(declaration json.RawMessage, links []host.LinkStatus) ([]*msg.Error, error) {
+	findings, err := render.BindingFindings(declaration, links)
+	if err != nil {
+		return nil, err
+	}
+	var d struct {
+		Links []struct {
+			Name         string `json:"name"`
+			Enabled      bool   `json:"enabled"`
+			PermanentMac string `json:"permanentMac"`
+		} `json:"links"`
+	}
+	if err := json.Unmarshal(declaration, &d); err != nil {
+		return nil, err
+	}
+	var lines []*msg.Error
+	for _, f := range findings {
+		var i int
+		if _, err := fmt.Sscanf(f.Path, "/links/%d/permanentMac", &i); err != nil || i >= len(d.Links) || !d.Links[i].Enabled {
+			continue
+		}
+		l := d.Links[i]
+		switch f.Code {
+		case "HARDWARE_MISSING":
+			lines = append(lines, msg.New(noticeAdapterMissing).With(map[string]any{"link": l.Name, "mac": l.PermanentMac}))
+		case "HARDWARE_AMBIGUOUS":
+			lines = append(lines, msg.New(noticeAdapterAmbiguous).With(map[string]any{"link": l.Name, "interfaces": f.Params["interfaces"]}))
+		}
+	}
+	return lines, nil
 }
