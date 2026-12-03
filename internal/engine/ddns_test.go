@@ -41,6 +41,7 @@ type ddnsBench struct {
 	jobs    []ddns.Job
 	notices []notify.Raise
 	cleared []string
+	events  *bus.Bus // carries the answers, as the engine's bus carries andaru-outbound's
 }
 
 func newDDNSBench(t *testing.T) *ddnsBench {
@@ -112,9 +113,23 @@ func (b *ddnsBench) answer(c *ddnsCoordinator, j ddns.Job, v4 *ddns.Outcome, v6 
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	if err := c.handle(bus.Message{Topic: ddns.ResultTopic(j.Entry), Payload: payload}); err != nil {
+	if b.events == nil {
+		events, err := bus.Open(bus.Options{Path: filepath.Join(b.t.TempDir(), "bus.db")})
+		if err != nil {
+			b.t.Fatal(err)
+		}
+		b.t.Cleanup(func() { events.Close() })
+		b.events = events
+	}
+	stop, err := b.events.Subscribe(ddns.ResultFilter, c.handle)
+	if err != nil {
 		b.t.Fatal(err)
 	}
+	defer stop()
+	if err := b.events.Publish(ddns.ResultTopic(j.Entry), payload, false); err != nil {
+		b.t.Fatal(err)
+	}
+	b.events.Settle()
 }
 
 func TestDDNSSendsAChangeAndNothingAfterARestart(t *testing.T) {

@@ -251,7 +251,7 @@ func (b *Bus) Consume(name, filter string, handler func(Message) error) (func(),
 					return
 				default:
 				}
-				if match(filter, m.Topic) {
+				if Match(filter, m.Topic) {
 					if !b.retry(a, func() error { return handler(m) }) {
 						return
 					}

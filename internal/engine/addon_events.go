@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/addonscript"
+	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/generation"
 )
 
@@ -75,27 +76,30 @@ func (s *addonBusSync) syncEventsLocked(ctx context.Context, target *int) error 
 	return nil
 }
 
-// handleEvents subscribes slug's handler to filters, and returns what ends the subscriptions. Its worker starts once
+// handleEvents subscribes slug's handler to filters, and returns what ends the subscription. Its worker starts once
 // the add-on's previous worker has finished, so one add-on's events never run side by side.
 func (s *addonBusSync) handleEvents(slug string, filters []string) func() {
 	queue := make(chan generation.AddonEvent, addonEventQueue)
 	done, finished := make(chan struct{}), make(chan struct{})
 	previous := s.eventsDone[slug]
 	s.eventsDone[slug] = finished
-	var unsubscribe []func()
-	for _, filter := range filters {
-		unsub, err := s.events.Subscribe(filter, func(topic string, payload []byte) {
+	// One subscription, so the add-on sees its events in the order they were published: an event matching several
+	// filters is handled once for each, as each names its filter.
+	unsubscribe, err := s.events.SubscribeAll(filters, func(topic string, payload []byte) {
+		for _, filter := range filters {
+			if !bus.Match(filter, topic) {
+				continue
+			}
 			select {
 			case queue <- generation.AddonEvent{Slug: slug, Filter: filter, Topic: topic, Event: payload}:
 			default:
 				slog.Warn("add-on event dropped: its handler is behind", "addon", slug, "topic", topic)
 			}
-		})
-		if err != nil {
-			slog.Error("add-on event handler not subscribed", "addon", slug, "topic", filter, "error", err)
-			continue
 		}
-		unsubscribe = append(unsubscribe, unsub)
+	})
+	if err != nil {
+		slog.Error("add-on event handler not subscribed", "addon", slug, "filters", filters, "error", err)
+		unsubscribe = func() {}
 	}
 	go func() {
 		defer close(finished)
@@ -125,9 +129,7 @@ func (s *addonBusSync) handleEvents(slug string, filters []string) func() {
 		}
 	}()
 	return func() {
-		for _, unsub := range unsubscribe {
-			unsub()
-		}
+		unsubscribe()
 		close(done)
 	}
 }

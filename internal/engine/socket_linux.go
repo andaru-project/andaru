@@ -253,9 +253,9 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		return fmt.Errorf("read alias results: %w", err)
 	}
 	defer stopResults()
-	stopDDNS, err := events.Consume(ddns.ResultConsumer, ddns.ResultFilter, dynamicDNS.handle)
+	stopDDNS, err := events.Subscribe(ddns.ResultFilter, dynamicDNS.handle)
 	if err != nil {
-		return fmt.Errorf("read dynamic DNS results: %w", err)
+		return fmt.Errorf("follow dynamic DNS results: %w", err)
 	}
 	defer stopDDNS()
 	// A load the consumer waits on stops before the consumer is waited for.
@@ -282,13 +282,11 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	updated := make(chan struct{})
 	go func() { defer close(updated); dynamicDNS.run(lifetime) }()
 	defer func() { cancel(context.Canceled); <-updated }()
-	for _, topic := range []string{gitsync.ResultTopic, gitsync.ProbeResultTopic} {
-		stop, err := events.Subscribe(topic, settingsRepository.receive)
-		if err != nil {
-			return fmt.Errorf("follow settings repository results: %w", err)
-		}
-		defer stop()
+	stopRepository, err := events.SubscribeAll([]string{gitsync.ResultTopic, gitsync.ProbeResultTopic}, settingsRepository.receive)
+	if err != nil {
+		return fmt.Errorf("follow settings repository results: %w", err)
 	}
+	defer stopRepository()
 	committed := make(chan struct{})
 	go func() { defer close(committed); settingsRepository.run(lifetime) }()
 	defer func() { cancel(context.Canceled); <-committed }()

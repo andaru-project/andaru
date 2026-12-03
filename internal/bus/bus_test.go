@@ -7,9 +7,11 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -127,7 +129,7 @@ func TestTopics(t *testing.T) {
 		{"config/#", "config/head", true}, {"config/#", "config", true}, {"config/+", "config/head", true},
 		{"config/+", "config/head/x", false}, {"alias/+", "config/head", false}, {"#", "a/b", true},
 	} {
-		if got := match(c.filter, c.topic); got != c.want {
+		if got := Match(c.filter, c.topic); got != c.want {
 			t.Errorf("match(%q, %q) = %v", c.filter, c.topic, got)
 		}
 	}
@@ -982,5 +984,142 @@ func TestOversizedFrameSaysWhy(t *testing.T) {
 	all, _ := io.ReadAll(nc)
 	if !strings.Contains(string(all), "larger than 1 MiB") {
 		t.Fatalf("got %q", all)
+	}
+}
+
+// A subscriber that does not keep up holds up neither the publisher nor another subscriber; it gets its events in
+// order, loses those beyond its queue, and its queue goes with it when it ends.
+func TestSubscribersNeverBlock(t *testing.T) {
+	b, err := Open(Options{Path: filepath.Join(t.TempDir(), "bus.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	const total = subscriberQueue + 10
+	release := make(chan struct{})
+	var released sync.Once
+	defer released.Do(func() { close(release) }) // before Close, which waits for the handler
+	var slow []int
+	stopSlow, err := b.Subscribe("t/#", func(topic string, _ []byte) {
+		<-release
+		n, _ := strconv.Atoi(strings.TrimPrefix(topic, "t/"))
+		slow = append(slow, n)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fast := make(chan string, total)
+	if _, err = b.Subscribe("t/#", func(topic string, _ []byte) { fast <- topic }); err != nil {
+		t.Fatal(err)
+	}
+	published := make(chan struct{})
+	go func() {
+		defer close(published)
+		for i := range total {
+			if err := b.Publish("t/"+strconv.Itoa(i), []byte(`{}`), i%2 == 0); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	select {
+	case <-published:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a slow subscriber held up the publisher")
+	}
+	// The fast subscriber has its first event while the slow one still holds its first.
+	select {
+	case topic := <-fast:
+		if topic != "t/0" {
+			t.Fatalf("fast subscriber's first event is %s", topic)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a slow subscriber held up another")
+	}
+	released.Do(func() { close(release) })
+	b.Settle()
+	// The fast one had the rest in order (a busy machine may have dropped some of them).
+	last := 0
+	for len(fast) > 0 {
+		n, _ := strconv.Atoi(strings.TrimPrefix(<-fast, "t/"))
+		if n <= last {
+			t.Fatalf("fast subscriber got event %d after %d", n, last)
+		}
+		last = n
+	}
+	// The slow one had the first, its queue's worth after it in order, and lost the rest.
+	if len(slow) < subscriberQueue || len(slow) > subscriberQueue+1 || slow[0] != 0 || !slices.IsSorted(slow) {
+		t.Fatalf("slow subscriber got %v", slow)
+	}
+	stopSlow()
+	got := len(slow)
+	if err := b.Publish("t/after", []byte(`{}`), false); err != nil {
+		t.Fatal(err)
+	}
+	b.Settle()
+	if len(slow) != got {
+		t.Fatal("an ended subscription was handed an event")
+	}
+}
+
+// An ended subscription handles none of the events still in its queue, and Close waits for a handler running.
+func TestSubscriptionEndsAndCloseWaits(t *testing.T) {
+	b, err := Open(Options{Path: filepath.Join(t.TempDir(), "bus.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, release := make(chan struct{}, 1), make(chan struct{})
+	var handled atomic.Int32
+	stop, err := b.Subscribe("t/#", func(string, []byte) {
+		handled.Add(1)
+		started <- struct{}{}
+		<-release
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if err := b.Publish("t/x", []byte(`{}`), false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	<-started
+	stop()
+	closed := make(chan struct{})
+	go func() { defer close(closed); _ = b.Close() }()
+	select {
+	case <-closed:
+		t.Fatal("Close returned while a handler ran")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	<-closed
+	if n := handled.Load(); n != 1 {
+		t.Fatalf("handled %d events, want 1", n)
+	}
+	if _, err := b.Subscribe("t/#", func(string, []byte) {}); err == nil {
+		t.Fatal("a closed bus took a subscription")
+	}
+}
+
+// SubscribeAll hands its handler the events of all its filters in the order they were published, each once.
+func TestSubscribeAllKeepsOrder(t *testing.T) {
+	b, err := Open(Options{Path: filepath.Join(t.TempDir(), "bus.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	var got []string
+	if _, err := b.SubscribeAll([]string{"a/#", "b/#", "a/+"}, func(topic string, _ []byte) { got = append(got, topic) }); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"a/1", "b/1", "c/1", "a/2", "b/2"}
+	for _, topic := range want {
+		if err := b.Publish(topic, []byte(`{}`), false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.Settle()
+	if want = slices.DeleteFunc(want, func(t string) bool { return t == "c/1" }); !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }

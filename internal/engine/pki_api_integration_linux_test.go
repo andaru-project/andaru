@@ -147,6 +147,7 @@ func TestPKIRoutes(t *testing.T) {
 		t.Fatalf("delete tls-crypt key: %d %s", w.Code, w.Body)
 	}
 
+	events.Settle()
 	mu.Lock()
 	defer mu.Unlock()
 	if len(renewed) != 3 || renewed[0].Type != "certificate.renewed.v1" {

@@ -232,15 +232,13 @@ func (h *webAPI) eventStream(w http.ResponseWriter, r *http.Request, source stri
 			}
 		}
 	}
-	for _, filter := range filters {
-		stop, err := h.events.Subscribe(filter, deliver)
-		if err != nil {
-			slog.ErrorContext(r.Context(), "subscribe to events", "error", err)
-			writeMessage(w, r, http.StatusServiceUnavailable, "EVENTS_UNAVAILABLE", msg.New(eventsUnavailable))
-			return
-		}
-		defer stop()
+	stop, err := h.events.SubscribeAll(filters, deliver)
+	if err != nil {
+		slog.ErrorContext(r.Context(), "subscribe to events", "error", err)
+		writeMessage(w, r, http.StatusServiceUnavailable, "EVENTS_UNAVAILABLE", msg.New(eventsUnavailable))
+		return
 	}
+	defer stop()
 	controller := http.NewResponseController(w)
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.WriteHeader(http.StatusOK)

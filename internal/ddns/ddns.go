@@ -27,9 +27,9 @@ import (
 const (
 	// Filter is what andaru-outbound subscribes to: a job is not durable, as it carries credentials.
 	Filter = "ddns-update/#"
-	// ResultFilter is what the engine's consumer, ResultConsumer, reads.
-	ResultFilter   = "ddns-result/#"
-	ResultConsumer = "ddns-results"
+	// ResultFilter is what the engine subscribes to. A result is not durable either: an engine that was away rereads
+	// the links and its state file when it starts, and asks again for an entry whose job it no longer waits for.
+	ResultFilter = "ddns-result/#"
 	// JobType and ResultType are the types of a job's and a result's event.
 	JobType    = "ddns.update.v1"
 	ResultType = "ddns.result.v1"
