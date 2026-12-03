@@ -281,7 +281,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	updated := make(chan struct{})
 	go func() { defer close(updated); dynamicDNS.run(lifetime) }()
 	defer func() { cancel(context.Canceled); <-updated }()
-	for _, topic := range []string{gitsync.ResultTopic, gitsync.ProbeResultTopic} {
+	for _, topic := range []string{gitsync.ResultTopic, gitsync.ProbeResultTopic, gitsync.FetchResultTopic} {
 		stop, err := events.Subscribe(topic, settingsRepository.receive)
 		if err != nil {
 			return fmt.Errorf("follow settings repository results: %w", err)
@@ -385,7 +385,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		notificationsAPI: notificationsHandler,
 		aliasesAPI:       aliasesAPI{feeds: feeds},
 		ddnsAPI:          &ddnsAPI{ddns: dynamicDNS, audits: audits},
-		syncAPI:          &syncAPI{sync: settingsRepository, audits: audits, verify: identities.VerifyPassword, locked: coordinator.withAuthorizationLock},
+		syncAPI:          &syncAPI{sync: settingsRepository, audits: audits, backups: backups, verify: identities.VerifyPassword, locked: coordinator.withAuthorizationLock},
 		addonsAPI:        addonsHandler,
 		addonCatalogAPI:  catalogs,
 		pkiAPI:           pkiHandler,

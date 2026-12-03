@@ -1,0 +1,401 @@
+package engine
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/andaru-project/andaru/internal/audit"
+	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/bus"
+	"github.com/andaru-project/andaru/internal/gitsync"
+	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+const syncTestPassphrase = "correct horse battery staple"
+
+var restoreCaps = []authz.Capability{authz.BackupsCreate, authz.BackupsRestore, authz.BackupsExportSecrets}
+
+// gitIn runs git for a test in dir, away from the user's configuration.
+func gitIn(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...)
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "GIT_CONFIG_NOSYSTEM=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %q: %v: %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// testSigningKey is an SSH signing key file and its public half, an authorized_keys line.
+func testSigningKey(t *testing.T) (string, string) {
+	t.Helper()
+	pub, priv, _ := ed25519.GenerateKey(nil)
+	block, err := ssh.MarshalPrivateKey(priv, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := filepath.Join(t.TempDir(), "signing")
+	if err = os.WriteFile(key, pem.EncodeToMemory(block), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sshPub, _ := ssh.NewPublicKey(pub)
+	return key, strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPub)))
+}
+
+// restoreSource is an engine whose settings, committed by sync as node a, are in a bare remote, and its identity
+// file.
+type restoreSource struct {
+	*syncFixture
+	bare   string
+	sealed []byte
+}
+
+func newRestoreSource(t *testing.T) *restoreSource {
+	t.Helper()
+	a := newSyncFixture(t)
+	a.enable(t)
+	a.saveZone(t, "Guests")
+	a.sync.cycle(t.Context())
+	sealed, err := a.sync.exportIdentity(t.Context(), syncTestPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := &restoreSource{syncFixture: a, bare: filepath.Join(t.TempDir(), "remote.git"), sealed: sealed}
+	gitIn(t, filepath.Dir(src.bare), "init", "-q", "--bare", "-b", "main", src.bare)
+	gitIn(t, a.sync.repo, "push", "-q", src.bare, "main:main")
+	return src
+}
+
+// signer is the source's allowed_signers line, as node a.
+func (s *restoreSource) signer() string { return "node:a " + s.sync.publicKey("signing") }
+
+// restoreAPI is the settings repository's API with the restore's backup handler, auditing to a new store.
+func (f *syncFixture) restoreAPI(t *testing.T) (*syncAPI, *audit.Store) {
+	t.Helper()
+	audits, err := audit.Open(t.Context(), f.stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { audits.Close() })
+	api := f.api(audits)
+	identities := f.identities.(coordinatedIdentityStore)
+	api.backups = newBackupHandler(f.store, identities, newSecurityCoordinator(identities, audits, f.stateDir), f.stateDir,
+		func(context.Context) ([]host.LinkStatus, error) { return []host.LinkStatus{}, nil })
+	f.sync.inbox = t.TempDir()
+	return api, audits
+}
+
+// newRestoreTarget is a fresh engine set up to restore node a from src's remote.
+func newRestoreTarget(t *testing.T) (*syncFixture, *syncAPI, *audit.Store) {
+	t.Helper()
+	b := newSyncFixture(t)
+	api, audits := b.restoreAPI(t)
+	if err := b.sync.configure(t.Context(), "git@example.com:settings.git", syncTestHostKey, "a"); err != nil {
+		t.Fatal(err)
+	}
+	return b, api, audits
+}
+
+// askFetch asks for a fetch through the API and returns the job outbound gets.
+func (f *syncFixture) askFetch(t *testing.T, api *syncAPI, signers ...string) gitsync.Fetch {
+	t.Helper()
+	body, _ := json.Marshal(map[string]any{"allowedSigners": signers})
+	if w := f.call(api, http.MethodPost, "/api/v1/sync/restore/fetch", string(body), restoreCaps...); w.Code != http.StatusAccepted {
+		t.Fatalf("fetch: %d %s", w.Code, w.Body)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	jobs := f.published[gitsync.FetchTopic]
+	var e struct{ Data gitsync.Fetch }
+	if len(jobs) == 0 || json.Unmarshal(jobs[len(jobs)-1], &e) != nil {
+		t.Fatal("no fetch job")
+	}
+	return e.Data
+}
+
+// outboundFetch does what andaru-outbound's fetch does, without SSH: it clones the remote's default branch, verifies
+// its head as job asks, and bundles it into inbox. It returns the result outbound publishes.
+func outboundFetch(t *testing.T, remote, inbox string, job gitsync.Fetch) gitsync.FetchResult {
+	t.Helper()
+	clone := filepath.Join(t.TempDir(), "clone.git")
+	gitIn(t, filepath.Dir(clone), "clone", "-q", "--bare", "--single-branch", "--no-tags", remote, clone)
+	head := gitIn(t, clone, "rev-parse", "HEAD")
+	signers := filepath.Join(t.TempDir(), "allowed_signers")
+	if err := os.WriteFile(signers, []byte(strings.Join(job.AllowedSigners, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	v, err := gitsync.Verify(func(args ...string) (string, error) {
+		out, err := exec.Command("git", append([]string{"-C", clone}, args...)...).Output()
+		return string(out), err
+	}, head, job.Node, signers)
+	if err != nil {
+		return gitsync.FetchResult{ID: job.ID, Error: msg.Keep(msg.Detail, err)}
+	}
+	bundle(t, clone, head, inbox)
+	return gitsync.FetchResult{ID: job.ID, Head: head, Principal: v.Principal, Date: v.Date}
+}
+
+// bundle writes commit's bundle into inbox, as outbound does, without checking it: what a compromised outbound could.
+func bundle(t *testing.T, repo, commit, inbox string) {
+	t.Helper()
+	gitIn(t, repo, "update-ref", gitsync.BundleRef, commit)
+	gitIn(t, repo, "bundle", "create", "-q", filepath.Join(inbox, gitsync.InboxBundle), gitsync.BundleRef)
+}
+
+// deliverFetch hands outbound's fetch result to the coordinator.
+func (f *syncFixture) deliverFetch(t *testing.T, r gitsync.FetchResult) {
+	t.Helper()
+	payload, err := bus.NewEvent(gitsync.FetchResultType, "andaru-outbound", r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.deliver(t, gitsync.FetchResultTopic, payload)
+}
+
+func restoreBody(sealed []byte, passphrase string, extra map[string]any) string {
+	body := map[string]any{"identity": base64.StdEncoding.EncodeToString(sealed), "passphrase": passphrase}
+	for k, v := range extra {
+		body[k] = v
+	}
+	raw, _ := json.Marshal(body)
+	return string(raw)
+}
+
+// A node restored from the repository holds the source's settings and users, keeps the remote's history, and its next
+// commit is a signed fast-forward of the fetched head naming its own saved version.
+func TestSyncRestoreRoundTrip(t *testing.T) {
+	src := newRestoreSource(t)
+	b, api, audits := newRestoreTarget(t)
+	job := b.askFetch(t, api, src.signer())
+	if job.Node != "a" || len(job.AllowedSigners) != 1 || !strings.Contains(string(job.DeployKey.SecretValue), "OPENSSH PRIVATE KEY") {
+		t.Fatalf("fetch job = %+v", job)
+	}
+	fetched := outboundFetch(t, src.bare, b.sync.inbox, job)
+	if fetched.Error != nil {
+		t.Fatal(fetched.Error)
+	}
+	b.deliverFetch(t, fetched)
+	var status syncStatus
+	if w := b.call(api, http.MethodGet, "/api/v1/sync", "", restoreCaps...); json.Unmarshal(w.Body.Bytes(), &status) != nil ||
+		status.Fetch == nil || status.Fetch.Pending || status.Fetch.Head != fetched.Head || status.Fetch.Principal != "node:a" {
+		t.Fatalf("status = %s", w.Body)
+	}
+
+	w := b.call(api, http.MethodPost, "/api/v1/sync/restore/preview", restoreBody(src.sealed, syncTestPassphrase, nil), restoreCaps...)
+	var preview syncRestorePreview
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &preview) != nil {
+		t.Fatalf("preview: %d %s", w.Code, w.Body)
+	}
+	if preview.Head != fetched.Head || preview.Principal != "node:a" || preview.ConfigurationChanges.Created == 0 || preview.RequiresRootAdministrator {
+		t.Fatalf("preview = %s", w.Body)
+	}
+
+	w = b.call(api, http.MethodPost, "/api/v1/sync/restore", restoreBody(src.sealed, syncTestPassphrase, map[string]any{
+		"password": "unique-admin-password-41", "operationId": "sync-restore-1",
+		"expectedSavedVersion": preview.ExpectedSavedVersion, "expectedIdentityRevision": preview.ExpectedIdentityRevision,
+	}), restoreCaps...)
+	var saved restoreSavedResponse
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &saved) != nil || saved.SavedVersion == "" {
+		t.Fatalf("restore: %d %s", w.Code, w.Body)
+	}
+	exported, err := b.store.Export(t.Context(), "", false)
+	if err != nil || !strings.Contains(string(exported.Configuration), `"Guests"`) {
+		t.Fatalf("restored configuration lacks the source's zone: %v\n%s", err, exported.Configuration)
+	}
+	if ok, err := b.identities.VerifyPassword(t.Context(), src.admin.ID, []byte("unique-admin-password-41")); err != nil || !ok {
+		t.Fatalf("the source's administrator did not come back: %v %v", ok, err)
+	}
+
+	// The new head is one signed commit on the fetched one, naming the restored version.
+	head := b.head(t)
+	if parent := strings.TrimSpace(b.git(t, "rev-parse", "HEAD~")); parent != fetched.Head {
+		t.Fatalf("head's parent = %s, want the fetched head %s", parent, fetched.Head)
+	}
+	if got := b.commits(t); got[len(got)-1] != string(saved.SavedVersion) {
+		t.Fatalf("trailers = %v, want the last to be %s", got, saved.SavedVersion)
+	}
+	signers := filepath.Join(t.TempDir(), "allowed_signers")
+	if err := os.WriteFile(signers, []byte("node:a "+b.sync.publicKey("signing")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.git(t, "-c", "gpg.ssh.allowedSignersFile="+signers, "verify-commit", "HEAD")
+	if out := b.git(t, "status", "--porcelain", "--", "shared", "nodes/a"); out != "" {
+		t.Errorf("the work tree differs from the head:\n%s", out)
+	}
+	st, err := b.sync.load()
+	if err != nil || !st.Enabled || !st.IdentityExported || len(st.AllowedSigners) != 1 || st.AllowedSigners[0] != src.signer() {
+		t.Fatalf("settings after the restore = %+v, %v", st, err)
+	}
+	if _, err := os.Stat(filepath.Join(b.sync.inbox, gitsync.InboxBundle)); !os.IsNotExist(err) {
+		t.Errorf("the bundle is still in the inbox: %v", err)
+	}
+	if out := b.git(t, "for-each-ref", syncRestoreRef); out != "" {
+		t.Errorf("the restore's ref is left: %s", out)
+	}
+	// Catch-up has nothing more to commit, and asks for the push.
+	b.sync.cycle(t.Context())
+	if b.head(t) != head {
+		t.Fatalf("catch-up committed again: %v", b.commits(t))
+	}
+	if b.pushes() == 0 {
+		t.Error("no push asked for after the restore")
+	}
+	// The push fast-forwards the remote.
+	gitIn(t, b.sync.repo, "push", "-q", src.bare, "main:main")
+	if got := gitIn(t, src.bare, "rev-parse", "main"); got != head {
+		t.Fatalf("remote main = %s, want %s", got, head)
+	}
+	events, err := audits.ListEvents(t.Context(), 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := false
+	for _, e := range events {
+		restored = restored || e.Action == audit.ActionBackupRestored && e.Target == "sync:"+fetched.Head && e.Result == audit.ResultSuccess
+	}
+	if !restored {
+		t.Errorf("no audited restore of sync:%s in %+v", fetched.Head, events)
+	}
+	// Restoring again is refused: sync is enabled, and the local repository holds commits.
+	if w := b.call(api, http.MethodPost, "/api/v1/sync/restore/fetch", `{"allowedSigners":["`+src.signer()+`"]}`, restoreCaps...); w.Code != http.StatusConflict {
+		t.Fatalf("fetch while enabled: %d %s", w.Code, w.Body)
+	}
+	if err := b.sync.setEnabled(false); err != nil {
+		t.Fatal(err)
+	}
+	if w := b.call(api, http.MethodPost, "/api/v1/sync/restore/fetch", `{"allowedSigners":["`+src.signer()+`"]}`, restoreCaps...); w.Code != http.StatusConflict ||
+		!strings.Contains(w.Body.String(), string(syncRestoreCommits)) {
+		t.Fatalf("fetch with local commits: %d %s", w.Code, w.Body)
+	}
+}
+
+// The engine checks the fetched head itself: a bundle outbound should have refused is refused again.
+func TestSyncRestoreReverifiesTheHead(t *testing.T) {
+	src := newRestoreSource(t)
+	admin, adminPub := testSigningKey(t)
+	other, otherPub := testSigningKey(t)
+	for _, tc := range []struct {
+		name    string
+		signers []string
+		key     string // signs the commit on top of the source's head; "" leaves it unsigned, "-" makes none
+		files   map[string]string
+		want    msg.Key
+	}{
+		{"unknown signer", []string{"node:a " + otherPub}, "-", nil, "gitsync.unknownSigner"},
+		{"unsigned", []string{src.signer()}, "", map[string]string{"shared/extra": "x"}, "gitsync.unsigned"},
+		{"another node's folder", []string{src.signer(), "node:b " + otherPub}, other, map[string]string{"nodes/a/config.json": "{}"}, "gitsync.unauthorized"},
+		{"symbolic link", []string{"admin:ops " + adminPub}, admin, map[string]string{"nodes/a/config.json": "->/etc/shadow"}, "gitsync.notADocument"},
+		{"oversized", []string{"admin:ops " + adminPub}, admin, map[string]string{"shared/config.json": strings.Repeat(" ", gitsync.DocumentMax+1)}, "gitsync.tooLarge"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, api, _ := newRestoreTarget(t)
+			job := b.askFetch(t, api, tc.signers...)
+			work := filepath.Join(t.TempDir(), "work")
+			gitIn(t, filepath.Dir(work), "clone", "-q", src.bare, work)
+			if tc.key != "-" {
+				for p, content := range tc.files {
+					file := filepath.Join(work, filepath.FromSlash(p))
+					_ = os.Remove(file)
+					var err error
+					if target, link := strings.CutPrefix(content, "->"); link {
+						err = os.Symlink(target, file)
+					} else {
+						err = os.WriteFile(file, []byte(content), 0o644)
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				gitIn(t, work, "add", "-A")
+				args := []string{"commit", "-q", "-m", "change"}
+				if tc.key != "" {
+					args = append([]string{"-c", "gpg.format=ssh", "-c", "user.signingKey=" + tc.key}, append(args, "-S")...)
+				}
+				gitIn(t, work, args...)
+			}
+			head := gitIn(t, work, "rev-parse", "HEAD")
+			bundle(t, work, head, b.sync.inbox)
+			b.deliverFetch(t, gitsync.FetchResult{ID: job.ID, Head: head, Principal: "node:a", Date: "2026-12-03T00:00:00Z"})
+			w := b.call(api, http.MethodPost, "/api/v1/sync/restore/preview", restoreBody(src.sealed, syncTestPassphrase, nil), restoreCaps...)
+			if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"key":"`+string(tc.want)+`"`) {
+				t.Fatalf("preview: %d %s, want %s", w.Code, w.Body, tc.want)
+			}
+		})
+	}
+}
+
+// A restore needs a verified fetch, the identity file's passphrase, both capabilities and, to restore, the password.
+func TestSyncRestoreRefusals(t *testing.T) {
+	src := newRestoreSource(t)
+	b, api, _ := newRestoreTarget(t)
+	preview := func(body string, caps ...authz.Capability) (int, string) {
+		w := b.call(api, http.MethodPost, "/api/v1/sync/restore/preview", body, caps...)
+		return w.Code, w.Body.String()
+	}
+	good := restoreBody(src.sealed, syncTestPassphrase, nil)
+	if code, body := preview(good, restoreCaps...); code != http.StatusConflict || !strings.Contains(body, string(syncFetchRequired)) {
+		t.Fatalf("preview before a fetch: %d %s", code, body)
+	}
+	if w := b.call(api, http.MethodPost, "/api/v1/sync/restore/fetch", `{"allowedSigners":["node:a,admin:x `+src.sync.publicKey("signing")+`"]}`, restoreCaps...); w.Code != http.StatusBadRequest {
+		t.Fatalf("fetch with an invalid signer: %d %s", w.Code, w.Body)
+	}
+	job := b.askFetch(t, api, src.signer())
+	b.deliverFetch(t, outboundFetch(t, src.bare, b.sync.inbox, job))
+	for _, caps := range [][]authz.Capability{{authz.BackupsCreate, authz.BackupsRestore}, {authz.BackupsCreate, authz.BackupsExportSecrets}} {
+		if code, body := preview(good, caps...); code != http.StatusForbidden {
+			t.Fatalf("preview with %v: %d %s", caps, code, body)
+		}
+	}
+	if code, body := preview(restoreBody(src.sealed, "a wrong passphrase", nil), restoreCaps...); code != http.StatusUnprocessableEntity || !strings.Contains(body, string(backupPassphraseInvalid)) {
+		t.Fatalf("preview with a wrong passphrase: %d %s", code, body)
+	}
+	if code, body := preview(restoreBody([]byte("not an identity file"), syncTestPassphrase, nil), restoreCaps...); code != http.StatusUnprocessableEntity {
+		t.Fatalf("preview of a file that is not an identity file: %d %s", code, body)
+	}
+	if code, body := preview(good, restoreCaps...); code != http.StatusOK {
+		t.Fatalf("preview: %d %s", code, body)
+	}
+	restore := func(password string) (int, string) {
+		w := b.call(api, http.MethodPost, "/api/v1/sync/restore", restoreBody(src.sealed, syncTestPassphrase, map[string]any{
+			"password": password, "operationId": "sync-restore-1", "expectedSavedVersion": "1", "expectedIdentityRevision": 1,
+		}), restoreCaps...)
+		return w.Code, w.Body.String()
+	}
+	for _, password := range []string{"", "not the password"} {
+		if code, body := restore(password); code != http.StatusForbidden {
+			t.Fatalf("restore with password %q: %d %s", password, code, body)
+		}
+	}
+	// A symbolic link in the inbox is not followed.
+	bundlePath := filepath.Join(b.sync.inbox, gitsync.InboxBundle)
+	if err := os.Rename(bundlePath, bundlePath+".real"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(bundlePath+".real", bundlePath); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := preview(good, restoreCaps...); code != http.StatusUnprocessableEntity || !strings.Contains(body, string(syncBundleUnreadable)) {
+		t.Fatalf("preview of a linked bundle: %d %s", code, body)
+	}
+	// Enabled, nothing is restored.
+	if err := b.sync.configure(t.Context(), "git@example.com:settings.git", syncTestHostKey, "a"); err != nil {
+		t.Fatal(err)
+	}
+	b.enable(t)
+	if code, body := preview(good, restoreCaps...); code != http.StatusConflict || !strings.Contains(body, string(syncEnabled)) {
+		t.Fatalf("preview while enabled: %d %s", code, body)
+	}
+}

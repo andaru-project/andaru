@@ -65,7 +65,10 @@ func Encrypt(ctx context.Context, raw []byte, passphrase string) ([]byte, error)
 	return buffer.Bytes(), nil
 }
 
-func decrypt(ctx context.Context, raw []byte, passphrase string) ([]byte, error) {
+// Decrypt is raw, encrypted with Encrypt, decrypted with passphrase, refusing a work factor above the archives': an
+// encrypted archive, or another file the same passphrase rules protect, such as the settings repository's identity
+// file.
+func Decrypt(ctx context.Context, raw []byte, passphrase string) ([]byte, error) {
 	if err := ValidatePassphrase(passphrase); err != nil {
 		return nil, err
 	}
