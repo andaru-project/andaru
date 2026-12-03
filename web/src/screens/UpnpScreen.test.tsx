@@ -205,6 +205,7 @@ describe('UpnpScreen', () => {
     fireEvent.change(screen.getByLabelText('Rule 1 description'), { target: { value: 'edited' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Saved UPnP settings changed elsewhere')).toBeInTheDocument();
+    expect(screen.getByLabelText('Rule 1 description')).toHaveValue('edited');
     expect(screen.queryByText(/Close the panel/)).not.toBeInTheDocument();
   });
 
