@@ -358,7 +358,7 @@ func validTarget(action Action, target string) bool {
 	case ActionBackupRestored: // an archive's backup ID, or the settings repository's commit
 		commit, sync := strings.CutPrefix(target, "sync:")
 		if sync {
-			return (len(commit) == 40 || len(commit) == 64) && strings.ToLower(commit) == commit && isHex(commit)
+			return len(commit) == 40 && strings.ToLower(commit) == commit && isHex(commit) // the local repository is SHA-1
 		}
 		return len(target) == 32 && strings.ToLower(target) == target && isHex(target)
 	case ActionAddonStaged, ActionAddonUnstaged, ActionAddonStarted, ActionAddonStopped, ActionAddonRestarted:
