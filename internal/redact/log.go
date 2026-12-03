@@ -11,7 +11,8 @@ import (
 )
 
 // Handler is h with each record scrubbed before h writes it: its message and attributes' texts, of the secrets this
-// process knows (Known); and the value of an attribute whose name says it holds a secret (Secret), whatever it is.
+// process knows (Known); and the value of an attribute, or of a key in a map an attribute holds (masked), whose name
+// says it holds a secret (Secret), whatever it is.
 // An attribute added to a logger (WithAttrs) is scrubbed of the secrets known then.
 func Handler(h slog.Handler) slog.Handler { return handler{h} }
 
@@ -55,6 +56,9 @@ func attr(a slog.Attr, forms []string) slog.Attr {
 		}
 		return slog.Group(a.Key, c...)
 	case slog.KindAny:
+		if m, ok := masked(v.Any()); ok {
+			v = slog.AnyValue(m)
+		}
 		if len(forms) == 0 {
 			break
 		}
@@ -67,6 +71,30 @@ func attr(a slog.Attr, forms []string) slog.Attr {
 		}
 	}
 	return slog.Attr{Key: a.Key, Value: v}
+}
+
+// masked is x, a map keyed by text, with the value of each key that names a secret (Secret) Redacted, in the maps
+// that are its values too, printed as a plain map even when its type prints itself; false when x is no such map or
+// none of its keys names one. A map within a slice, a pointer or a struct is not looked into.
+func masked(x any) (any, bool) {
+	v := reflect.ValueOf(x)
+	if v.Kind() != reflect.Map || v.Type().Key().Kind() != reflect.String {
+		return x, false
+	}
+	c, changed := make(map[string]any, v.Len()), false
+	for it := v.MapRange(); it.Next(); {
+		k := it.Key().String()
+		if Secret(k) {
+			c[k], changed = Redacted, true
+			continue
+		}
+		m, inner := masked(it.Value().Interface())
+		c[k], changed = m, changed || inner
+	}
+	if !changed {
+		return x, false
+	}
+	return c, true
 }
 
 // printed is x as slog's text handler prints it: a nil pointer as <nil>, through MarshalText, a byte slice as text,

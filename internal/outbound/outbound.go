@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +28,7 @@ import (
 	"github.com/andaru-project/andaru/internal/gitsync"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
+	scrub "github.com/andaru-project/andaru/internal/redact"
 	"github.com/andaru-project/andaru/internal/secret"
 )
 
@@ -624,6 +626,7 @@ func (s *Service) secrets(id, destination string, names map[string]string) (map[
 	if err != nil {
 		return nil, msg.Wrap(secretsUnreadable, err)
 	}
+	learn(file)
 	saved, ok := file[id]
 	if !ok || saved.Destination != destination {
 		return nil, msg.New(secretsElsewhere)
@@ -637,6 +640,33 @@ func (s *Service) secrets(id, destination string, names map[string]string) (map[
 		values[place] = v
 	}
 	return values, nil
+}
+
+// learnt are the secrets file's values andaru-outbound has read since it started, which its logs are scrubbed of
+// (scrub.Learn): it holds no value it did not read, and a job may still hold one the file has since replaced.
+var (
+	learning sync.Mutex
+	learnt   []secret.SecretValue
+)
+
+// learn adds the file's values, every job's, to those its logs are scrubbed of: any of them may come back in a
+// library's or a remote service's error. It holds no other store secret (the settings repository's deploy key is not
+// one).
+func learn(file delivery.Secrets) {
+	learning.Lock()
+	defer learning.Unlock()
+	added := false
+	for _, saved := range file {
+		store := secret.Map(saved.Values)
+		for name := range saved.Values {
+			if v, _ := secret.Ref(name, true).Reveal(store); !slices.Contains(learnt, v) {
+				learnt, added = append(learnt, v), true
+			}
+		}
+	}
+	if added {
+		scrub.Learn(learnt)
+	}
 }
 
 // resolve reads the values of the secrets job names, by their places, from the secrets file at each attempt: the

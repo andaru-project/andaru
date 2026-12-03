@@ -41,15 +41,18 @@ Every text a person reads is translatable ([design](docs/superpowers/specs/2026-
   notification published before its secret was replaced is scrubbed against the new value, so the old one can remain.
 - **The engine's outputs are scrubbed** ([#381](https://github.com/andaru-project/andaru/issues/381)):
   `internal/redact` holds the forms a value takes in text and the scrub, which `notify.Scrub` uses too. The engine
-  learns its secret store's values at its start and after each save (`redact.Learn`), and scrubs them from every bus
-  event (`Bus.Publish`), every API error body (`writeJSON`) and its logs (`redact.Handler`, the default logger), which
-  also hide an attribute whose name says it holds a secret (`redact.Secret`: `password`, `token`, `key` and the like,
-  as a whole part of the name). Name a log attribute for what it is, never `key` for a non-secret. Events and error
-  bodies are data, scrubbed in their strings only and of `redact.DataForms`: not the host of a URL that says more than
-  its host, no base64 group under 6 bytes, and not a value's start before a cut, which a publisher reading its event
-  back could learn a secret from a character at a time. It is the backstop, as `Scrub` is: a value is known only once
-  learnt (a save's new value just after it), and no job may carry a store secret's value on the bus (the settings
-  repository's deploy key is not in the store).
+  learns its secret store's values at its start and after each save (`redact.Learn`), and scrubs those of 6 bytes or
+  more from every bus event (`Bus.Publish`), every API error body (`writeJSON`) and its logs (`redact.Handler`, the
+  default logger), which also hide an attribute, or a key of a map keyed by text that an attribute holds (and of the
+  maps that are its values, not of maps in a slice, pointer or struct), whose name says it holds a secret
+  (`redact.Secret`: `password`, `token`, `key` and the like, as a whole part of the name). andaru-outbound's logs are
+  scrubbed the same way, of every value of 6 bytes or more it has read from its secrets file since it started. Name a
+  log attribute for what it is, never `key` for a non-secret. Events and error bodies are data, scrubbed in their
+  strings only and of `redact.DataForms`: not the host of a URL that says more than its host, no base64 group under 6
+  bytes, and not a value's start before a cut, which a publisher reading its event back could learn a secret from a
+  character at a time. It is the backstop, as `Scrub` is: a value is known only once learnt (a save's new value just
+  after it), and no job may carry a store secret's value on the bus (the settings repository's deploy key is not in
+  the store).
 - **Typed secrets** ([#381](https://github.com/andaru-project/andaru/issues/381)): new code carries a secret in the
   types of `internal/secret`, never in a `string`. A reference to a stored secret is a `secret.Secret`, which prints as
   `[secrets.<name>]`; its value, from `Secret.Reveal`, is a `secret.SecretValue`, which helpers take as it is and
