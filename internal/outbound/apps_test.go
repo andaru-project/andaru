@@ -147,8 +147,13 @@ func TestAppSenders(t *testing.T) {
 				job := appJob(row.kind)
 				c := row.target(base, &job)
 				err := (&Service{HTTP: client}).deliver(context.Background(), job, c)
-				if r := <-got; r.method != http.MethodPost || !row.check(r) {
-					t.Fatalf("request %+v", r)
+				select {
+				case r := <-got:
+					if r.method != http.MethodPost || !row.check(r) {
+						t.Fatalf("request %+v", r)
+					}
+				default: // the sender gave up without a request, as one missing a credential does
+					t.Fatalf("no request: %v", err)
 				}
 				verdict := ""
 				if err != nil {
