@@ -1,11 +1,41 @@
 package generation
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
 	"encoding/pem"
+	"fmt"
+	"math/big"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
+
+// webPair is a self-signed certificate and its key as PEM, and the certificate's fingerprint as browsers show it.
+func webPair(t *testing.T) (certificate, key, fingerprint string) {
+	t.Helper()
+	private, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &private.PublicKey, private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})),
+		string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})),
+		strings.ReplaceAll(fmt.Sprintf("% X", sha256.Sum256(der)), " ", ":")
+}
 
 func TestWebCertificateSHA256(t *testing.T) {
 	root := t.TempDir()
@@ -19,31 +49,35 @@ func TestWebCertificateSHA256(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	certificate := func(der string) string {
-		return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte(der)}))
-	}
 	if got := WebCertificateSHA256(root); got != "" {
 		t.Fatalf("without a web configuration: %q", got)
 	}
-	write(webConfig, "ANDARU_WEB_LISTEN=192.0.2.1:8443\nANDARU_WEB_TLS_CERT=/etc/andaru/tls/web.crt\n")
-	write("/etc/andaru/tls/web.crt", certificate("abc"))
-	// sha256("abc")
-	const bootstrap = "BA:78:16:BF:8F:01:CF:EA:41:41:40:DE:5D:AE:22:23:B0:03:61:A3:96:17:7A:9C:B4:10:FF:61:F2:00:15:AD"
-	if got := WebCertificateSHA256(root); got != bootstrap {
-		t.Fatalf("bootstrap: %q", got)
+	bootstrapCert, bootstrapKey, bootstrap := webPair(t)
+	write(webConfig, "ANDARU_WEB_LISTEN=192.0.2.1:8443\nANDARU_WEB_TLS_CERT=\"/etc/andaru/tls/web.crt\"\nANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key\n")
+	write("/etc/andaru/tls/web.crt", bootstrapCert)
+	write("/etc/andaru/tls/web.key", bootstrapKey)
+	if got := WebCertificateSHA256(root); got != bootstrap || len(got) != 95 {
+		t.Fatalf("bootstrap: %q, want %q", got, bootstrap)
 	}
-	// A managed certificate without its key is not served.
-	write(WebCertificate, certificate("")+certificate("chain"))
+	// A managed certificate without its key, or with another one, is not served: andaru-web starts on the bootstrap pair.
+	managedCert, managedKey, managed := webPair(t)
+	chainCert, _, _ := webPair(t)
+	write(WebCertificate, managedCert+chainCert)
 	if got := WebCertificateSHA256(root); got != bootstrap {
 		t.Fatalf("managed without key: %q", got)
 	}
-	write(WebKey, "key")
-	// sha256(""): the first block, not the chain behind it.
-	if got := WebCertificateSHA256(root); got != "E3:B0:C4:42:98:FC:1C:14:9A:FB:F4:C8:99:6F:B9:24:27:AE:41:E4:64:9B:93:4C:A4:95:99:1B:78:52:B8:55" {
-		t.Fatalf("managed: %q", got)
+	write(WebKey, bootstrapKey)
+	if got := WebCertificateSHA256(root); got != bootstrap {
+		t.Fatalf("managed with another key: %q", got)
 	}
-	write(WebCertificate, "not PEM")
+	// The leaf, not the chain behind it.
+	write(WebKey, managedKey)
+	if got := WebCertificateSHA256(root); got != managed {
+		t.Fatalf("managed: %q, want %q", got, managed)
+	}
+	// Until andaru-web has reloaded, it may still serve the previous certificate.
+	write(webReloadPending, "1\n")
 	if got := WebCertificateSHA256(root); got != "" {
-		t.Fatalf("unreadable managed certificate: %q", got)
+		t.Fatalf("reload pending: %q", got)
 	}
 }

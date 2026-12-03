@@ -11,7 +11,8 @@ import { InterfaceEditor } from './InterfaceEditor';
 import { ManagementPanel } from './ManagementPanel';
 import { ZoneBadge } from './ZoneBadge';
 
-interface InterfacesScreenProps { api: ApiClient; session: Session; onSaved(): void; onSessionLost(): void }
+// webCertificateSha256 is the served certificate's fingerprint, from the system description the shell polls.
+interface InterfacesScreenProps { api: ApiClient; session: Session; webCertificateSha256?: string; onSaved(): void; onSessionLost(): void }
 
 // What the panel opens on: the saved objects as read just now, with their versions, and the port on the box.
 // It keeps the snapshot it opened with, so a poll that fails to read the configuration does not close it.
@@ -151,7 +152,7 @@ function LldpNeighborsPanel({ api, onSessionLost, deviceNames, hasLldpEnabled }:
   );
 }
 
-export function InterfacesScreen({ api, session, onSaved, onSessionLost }: InterfacesScreenProps) {
+export function InterfacesScreen({ api, session, webCertificateSha256, onSaved, onSessionLost }: InterfacesScreenProps) {
   const canReadConfig = session.capabilities.includes('configuration.read');
   const canWrite = canReadConfig && session.capabilities.includes('configuration.write');
   const [tab, setTab] = useState<'interfaces' | 'lldp'>('interfaces');
@@ -386,6 +387,7 @@ export function InterfacesScreen({ api, session, onSaved, onSessionLost }: Inter
             <ManagementPanel
               api={api}
               snapshot={saved?.snapshot}
+              webCertificateSha256={webCertificateSha256}
               canWrite={editable}
               onSaved={() => { onSaved(); void resource.reload(); }}
               onRefresh={() => void resource.reload()}
