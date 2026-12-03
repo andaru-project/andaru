@@ -93,9 +93,11 @@ RUN sed -i "s|@NAMESPACE@|${SIGNED_NAMESPACE}|" /etc/containers/policy.json /etc
         /etc/containers/registries.conf.d/50-andaru-mirror.conf && \
     if [ -n "${MIRROR_NAMESPACE}" ] && [ "${SIGNED_NAMESPACE}" = ghcr.io/andaru-project ]; then \
         sed -i "s|@MIRROR@|${MIRROR_NAMESPACE}|" /etc/containers/registries.conf.d/50-andaru-mirror.conf \
-            /etc/containers/registries.d/andaru-mirror.yaml; \
+            /etc/containers/registries.d/andaru-mirror.yaml /etc/containers/policy.json; \
     else \
-        rm /etc/containers/registries.conf.d/50-andaru-mirror.conf /etc/containers/registries.d/andaru-mirror.yaml; \
+        rm /etc/containers/registries.conf.d/50-andaru-mirror.conf /etc/containers/registries.d/andaru-mirror.yaml && \
+        policy=$(jq --indent 4 '.transports.docker |= with_entries(select(.key | startswith("@MIRROR@") | not))' \
+            /etc/containers/policy.json) && printf '%s\n' "$policy" >/etc/containers/policy.json; \
     fi && \
     chmod 0755 /usr/bin/andaru /usr/bin/andaru-web /usr/bin/andaru-addon-script /usr/share/kea/scripts/andaru-lease-event && \
     semodule -i /usr/share/andaru/selinux/andaru.cil && \
