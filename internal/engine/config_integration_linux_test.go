@@ -185,6 +185,7 @@ func TestConfigurationHTTPContract(t *testing.T) {
 		"/api/v1/sync": {"get", "head"}, "/api/v1/sync/settings": {"put"}, "/api/v1/sync/probe": {"post"},
 		"/api/v1/sync/identity": {"post"}, "/api/v1/sync/identity/export": {"post"},
 		"/api/v1/sync/enable": {"post"}, "/api/v1/sync/disable": {"post"},
+		"/api/v1/sync/restore/fetch": {"post"}, "/api/v1/sync/restore/preview": {"post"}, "/api/v1/sync/restore": {"post"},
 	}
 	if len(document.Paths) != len(expected) {
 		t.Fatalf("unimplemented or missing contract paths: %d", len(document.Paths))
