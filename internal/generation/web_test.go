@@ -67,8 +67,12 @@ func TestWebLifecycle(t *testing.T) {
 		t.Fatalf("unchanged files: %q", b.net.argv)
 	}
 
-	// A certificate renewed under an unchanged web.conf still reaches andaru-web.
-	if err := os.Remove(b.r.Root + webTLSKey); err != nil {
+	// A key that is not the certificate's renews both, and the new certificate reaches andaru-web under an unchanged
+	// web.conf.
+	if err := os.Chmod(b.r.Root+webTLSKey, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(b.r.Root+webTLSKey, []byte("not the certificate's key"), 0o400); err != nil {
 		t.Fatal(err)
 	}
 	step(files("192.0.2.1:8443"))

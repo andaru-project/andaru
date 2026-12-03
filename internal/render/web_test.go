@@ -44,13 +44,13 @@ func TestWebNeedsAStaticManagementAddress(t *testing.T) {
 	}
 }
 
-// A link-local management address cannot be bound without its zone, nor named by a browser: the web interface leaves
-// it out and listens on the others.
+// An IPv6 link-local management address cannot be bound without its zone, nor named by a browser: the web interface
+// leaves it out and listens on the others, an IPv4 link-local one included.
 func TestWebSkipsLinkLocal(t *testing.T) {
 	r := render(t, change(t, fixture(t, "filter-two-zones"), lanAddressing(
-		map[string]any{"mode": "static", "addresses": []any{"192.0.2.1/24"}},
+		map[string]any{"mode": "static", "addresses": []any{"169.254.10.1/16"}},
 		map[string]any{"mode": "static", "addresses": []any{"fe80::1/64"}, "ra": map[string]any{"mode": "router"}})))
-	if conf := metricsFile(t, r, WebConf); strings.Contains(conf.Content, "fe80") || !strings.Contains(conf.Content, "--listen 192.0.2.1:8443 --origin") {
+	if conf := metricsFile(t, r, WebConf); strings.Contains(conf.Content, "fe80") || !strings.Contains(conf.Content, "--listen 169.254.10.1:8443 --origin") {
 		t.Fatalf("web.conf %s", conf.Content)
 	}
 }

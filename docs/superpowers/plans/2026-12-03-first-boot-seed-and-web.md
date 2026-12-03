@@ -41,11 +41,12 @@ those documents leave open, or what the code as it stands makes them say differe
    reset journal, the engine reads the seed strictly (`config.ReadInstallSeed`), renames it to
    `/var/lib/andaru/install-seed.applied.json` (the record that it was applied once) and posts the batch the web setup
    assistant would build, then the apply with a 600-second timer, as root. A seed the reader refuses stays where it is
-   and applies nothing; a batch the store refuses, or an apply refused, leaves the record and nothing applied. Either
-   way the console says why.
+   and applies nothing. A batch the store refuses saved nothing, so its record goes too; an apply refused leaves the
+   record, as the saved configuration is the seed's. Either way the console says why.
 5. **Finishing it.** After each change to an apply, and at start, the engine looks at the first generation: once it is
    confirmed, it audits `setup.completed` and deletes the record. Whether the apply was confirmed from the web, with
-   `andaru ctl`, or while the engine was restarting makes no difference. A rolled-back seed stays on the box.
+   `andaru ctl`, or while the engine was restarting makes no difference. A rolled-back seed stays on the box until a
+   later configuration is confirmed.
 6. **The first administrator is the web setup assistant's.** Spec call 7 has the seed create the administrator with the
    installer's SSH key and no password. Andaru accounts hold no SSH keys yet (spec call 10), and the web bootstrap
    creates the first administrator only while no account exists, so the seed creates no account: the operator enters
