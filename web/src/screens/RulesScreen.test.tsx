@@ -450,7 +450,7 @@ it('disables rule side negation for a dynamic alias discovered via remote search
 it('shows what each rule matched', async () => {
   show({ '/api/v1/status/rule-counters': { rules: { rul_a: { packets: 1, bytes: 2048 } } } }, ['configuration.read', 'status.read']);
   await screen.findByText('LAN out, except the printers');
-  expect(screen.getByRole('columnheader', { name: 'Traffic' })).toBeInTheDocument();
+  expect(screen.getByRole('columnheader', { name: 'Matched' })).toBeInTheDocument();
   expect(within(rows()[0]).getAllByRole('cell')[7]).toHaveTextContent('1 packet, 2.0 KiB');
   // A rule the counters do not name has matched nothing.
   expect(within(rows()[1]).getAllByRole('cell')[7]).toHaveTextContent('0 packets, 0 B');
@@ -459,12 +459,12 @@ it('shows what each rule matched', async () => {
 it('lists the rules without counters when they are unavailable', async () => {
   show({ '/api/v1/status/rule-counters': jsonResponse(503, { error: { code: 'STATUS_UNAVAILABLE', message: 'unavailable' } }) }, ['configuration.read', 'status.read']);
   await screen.findByText('LAN out, except the printers');
-  expect(screen.queryByRole('columnheader', { name: 'Traffic' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('columnheader', { name: 'Matched' })).not.toBeInTheDocument();
 });
 
 it('never asks for the counters without status.read', async () => {
   const { fetch } = show({ '/api/v1/status/rule-counters': { rules: {} } });
   await screen.findByText('LAN out, except the printers');
   expect(fetch.mock.calls.some(([path]) => path === '/api/v1/status/rule-counters')).toBe(false);
-  expect(screen.queryByRole('columnheader', { name: 'Traffic' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('columnheader', { name: 'Matched' })).not.toBeInTheDocument();
 });

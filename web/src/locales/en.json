@@ -4939,7 +4939,7 @@
   "rules.column.ports": "Ports",
   "rules.column.position": "Position",
   "rules.column.to": "To",
-  "rules.column.traffic": "Traffic",
+  "rules.column.traffic": "Matched",
   "rules.conflict": "The rules were changed by someone else. The list now shows what is saved; nothing of this change was.",
   "rules.delete.after": "? What it allows or stops changes when the saved configuration is applied.",
   "rules.delete.before": "Delete rule {position}, ",

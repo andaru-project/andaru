@@ -10,7 +10,7 @@ import { bytes, formatAddressAlias, formatPortAlias } from '../format';
 import { t } from '../i18n';
 import { firewallZone, type Rule, type RuleCount, type RuleSide, type SavedObject, type Session, type Snapshot } from '../types';
 import { zoneColorMap } from '../zones';
-import { useResource } from '../useResource';
+import { usePolledResource, useResource } from '../useResource';
 import { Loaded } from './Loaded';
 import { EditMark, Grip } from './Marks';
 import { RuleEditor } from './RuleEditor';
@@ -152,9 +152,10 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
       if (list.savedVersion === snapshot.savedVersion || tries === 2) return { list, snapshot };
     }
   }, [api]), onSessionLost);
-  // Read on their own, so the rules never wait for them; counters that cannot be read leave their column out.
+  // Read on their own, so the rules never wait for them, and again every 10 s while the page shows, as traffic
+  // moves them; counters that cannot be read leave their column out.
   const canReadStatus = session.capabilities.includes('status.read');
-  const counters = useResource(useCallback(async () => (canReadStatus ? (await api.ruleCounters()).rules : undefined), [api, canReadStatus]), onSessionLost).data;
+  const counters = usePolledResource(useCallback(async () => (canReadStatus ? (await api.ruleCounters()).rules : undefined), [api, canReadStatus]), onSessionLost, 10_000).data;
   const [filter, setFilter] = useState('');
   const [unlocked, setUnlocked] = useState(false);
   const [editing, setEditing] = useState<SavedObject<Rule> | 'new'>();
