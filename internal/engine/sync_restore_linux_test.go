@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/sys/unix"
 
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
@@ -520,6 +521,67 @@ func TestSyncRestoreFinishRefusesChangedSettings(t *testing.T) {
 			}
 			if st, _ := b.sync.load(); st.Enabled || b.head(t) != "" {
 				t.Fatalf("sync went on: enabled %v, head %q", st.Enabled, b.head(t))
+			}
+		})
+	}
+}
+
+// The engine refuses an inbox outbound should not have left: a bundle of another head than it reported, a FIFO or a
+// directory in the bundle's place, a merge head, and an object git's checks refuse.
+func TestSyncRestoreRefusesTheBundle(t *testing.T) {
+	src := newRestoreSource(t)
+	adminKey, adminPub := testSigningKey(t)
+	signed := []string{"-c", "gpg.format=ssh", "-c", "user.signingKey=" + adminKey}
+	for _, tc := range []struct {
+		name string
+		// prepare leaves the inbox's entry from work, a clone of the source's remote, and returns the head reported.
+		prepare func(t *testing.T, work, inbox string) string
+		want    msg.Key
+	}{
+		{"another head than reported", func(t *testing.T, work, inbox string) string {
+			bundle(t, work, gitIn(t, work, "rev-parse", "HEAD"), inbox)
+			return gitIn(t, work, "commit-tree", "-p", "HEAD", "-m", "other", "HEAD^{tree}")
+		}, syncFetchChanged},
+		{"FIFO", func(t *testing.T, work, inbox string) string {
+			if err := unix.Mkfifo(filepath.Join(inbox, gitsync.InboxBundle), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return gitIn(t, work, "rev-parse", "HEAD")
+		}, syncBundleUnreadable},
+		{"directory", func(t *testing.T, work, inbox string) string {
+			if err := os.Mkdir(filepath.Join(inbox, gitsync.InboxBundle), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			return gitIn(t, work, "rev-parse", "HEAD")
+		}, syncBundleUnreadable},
+		{"merge", func(t *testing.T, work, inbox string) string {
+			side := gitIn(t, work, "commit-tree", "-p", "HEAD", "-m", "side", "HEAD^{tree}")
+			merge := gitIn(t, work, append(signed, "commit-tree", "-S", "-p", "HEAD", "-p", side, "-m", "merge", "HEAD^{tree}")...)
+			bundle(t, work, merge, inbox)
+			return merge
+		}, "gitsync.merge"},
+		{"malformed object", func(t *testing.T, work, inbox string) string {
+			raw := "tree " + gitIn(t, work, "rev-parse", "HEAD^{tree}") + "\nparent " + gitIn(t, work, "rev-parse", "HEAD") +
+				"\nauthor A <a@a> notadate +0000\ncommitter C <c@c> 1 +0000\n\nbad\n"
+			file := filepath.Join(t.TempDir(), "commit")
+			if err := os.WriteFile(file, []byte(raw), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			bad := gitIn(t, work, "hash-object", "-t", "commit", "-w", "--literally", file)
+			bundle(t, work, bad, inbox)
+			return bad
+		}, syncBundleUnreadable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, api, _ := newRestoreTarget(t)
+			job := b.askFetch(t, api, src.signer(), "admin:ops "+adminPub)
+			work := filepath.Join(t.TempDir(), "work")
+			gitIn(t, filepath.Dir(work), "clone", "-q", src.bare, work)
+			head := tc.prepare(t, work, b.sync.inbox)
+			b.deliverFetch(t, gitsync.FetchResult{ID: job.ID, Head: head, Principal: "admin:ops", Date: "2026-12-03T00:00:00Z"})
+			w := b.call(api, http.MethodPost, "/api/v1/sync/restore/preview", restoreBody(src.sealed, syncTestPassphrase, nil), restoreCaps...)
+			if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"key":"`+string(tc.want)+`"`) {
+				t.Fatalf("preview: %d %s, want %s", w.Code, w.Body, tc.want)
 			}
 		})
 	}
