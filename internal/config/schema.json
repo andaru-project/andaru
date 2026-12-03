@@ -1613,6 +1613,9 @@
         "logs": {
           "$ref": "#/$defs/logSettings"
         },
+        "system": {
+          "$ref": "#/$defs/systemSettings"
+        },
         "dhcp6": {
           "type": "array",
           "maxItems": 64,
@@ -1865,6 +1868,9 @@
         },
         "logs": {
           "$ref": "#/$defs/logSettings"
+        },
+        "system": {
+          "$ref": "#/$defs/systemSettings"
         },
         "dhcp6": {
           "type": "array",
@@ -2594,6 +2600,31 @@
                 "type": "object",
                 "properties": {
                   "op": {
+                    "const": "replace"
+                  },
+                  "collection": {
+                    "enum": [
+                      "system"
+                    ]
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/systemSettings"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
                     "const": "delete"
                   },
                   "collection": {
@@ -2603,7 +2634,8 @@
                       "dns",
                       "upnp",
                       "metrics",
-                      "logs"
+                      "logs",
+                      "system"
                     ]
                   },
                   "expectedVersion": {
@@ -4910,6 +4942,29 @@
       },
       "required": [
         "retentionDays"
+      ],
+      "additionalProperties": false
+    },
+    "systemSettings": {
+      "type": "object",
+      "properties": {
+        "history": {
+          "type": "object",
+          "properties": {
+            "keepSavedVersions": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 100000
+            }
+          },
+          "required": [
+            "keepSavedVersions"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "history"
       ],
       "additionalProperties": false
     },

@@ -19,99 +19,103 @@ import (
 
 const configApp = 0x414e4443
 const secretApp = 0x414e4453
-const additiveDDL = policyDDL + serviceDDL + natDDL + dhcp6DDL + vipDDL + roleDDL + firewallDDL + writerDDL + notificationDDL + addonDDL + pkiDDL + acmeDDL + routeDDL + wireguardDDL + ipsecDDL + upnpDDL + openvpnDDL + ddnsDDL + metricsDDL + logsDDL + pinDDL
+const additiveDDL = policyDDL + serviceDDL + natDDL + dhcp6DDL + vipDDL + roleDDL + firewallDDL + writerDDL + notificationDDL + addonDDL + pkiDDL + acmeDDL + routeDDL + wireguardDDL + ipsecDDL + upnpDDL + openvpnDDL + ddnsDDL + metricsDDL + logsDDL + systemDDL + pinDDL
 
 const configDDL = `CREATE TABLE documents(sha256 BLOB PRIMARY KEY CHECK(length(sha256)=32),body BLOB NOT NULL);
 CREATE TABLE versions(id INTEGER PRIMARY KEY,parent_id INTEGER REFERENCES versions(id),schema_version INTEGER NOT NULL,config_sha256 BLOB NOT NULL REFERENCES documents(sha256),secrets_sha256 BLOB NOT NULL CHECK(length(secrets_sha256)=32),created_at TEXT NOT NULL,actor TEXT NOT NULL,changed_object_count INTEGER NOT NULL);
 CREATE TABLE pointers(name TEXT PRIMARY KEY CHECK(name='saved'),version_id INTEGER NOT NULL REFERENCES versions(id));
-CREATE TABLE object_changes(collection TEXT NOT NULL CHECK(collection IN ('links','segments','zones')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL REFERENCES versions(id),created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+CREATE TABLE object_changes(collection TEXT NOT NULL CHECK(collection IN ('links','segments','zones')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX creation_identity ON object_changes(object_id) WHERE created=1;
 ` + additiveDDL
 
 // policyDDL holds the versions of the filter's objects, lists and singletons. It is added beside
 // object_changes rather than widening that table's CHECK, so an existing store gains it with one
 // CREATE and an older engine, which never reads it, still opens the store.
-const policyDDL = `CREATE TABLE IF NOT EXISTS policy_changes(collection TEXT NOT NULL CHECK(collection IN ('addresses','services','policy.input','policy.forward','management','nat.outbound')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL REFERENCES versions(id),created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+const policyDDL = `CREATE TABLE IF NOT EXISTS policy_changes(collection TEXT NOT NULL CHECK(collection IN ('addresses','services','policy.input','policy.forward','management','nat.outbound')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS policy_creation_identity ON policy_changes(object_id) WHERE created=1;`
 
 // serviceDDL holds the versions of the DHCP and DNS sections, added beside the others as policy_changes was.
-const serviceDDL = `CREATE TABLE IF NOT EXISTS service_changes(collection TEXT NOT NULL CHECK(collection IN ('dhcp','dns')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL REFERENCES versions(id),created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+const serviceDDL = `CREATE TABLE IF NOT EXISTS service_changes(collection TEXT NOT NULL CHECK(collection IN ('dhcp','dns')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS service_creation_identity ON service_changes(object_id) WHERE created=1;`
 
 // natDDL holds the versions of the inbound NAT lists, added beside the others as policy_changes was.
-const natDDL = `CREATE TABLE IF NOT EXISTS nat_changes(collection TEXT NOT NULL CHECK(collection IN ('nat.portForwards','nat.oneToOne')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL REFERENCES versions(id),created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+const natDDL = `CREATE TABLE IF NOT EXISTS nat_changes(collection TEXT NOT NULL CHECK(collection IN ('nat.portForwards','nat.oneToOne')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS nat_creation_identity ON nat_changes(object_id) WHERE created=1;`
 
 // vipDDL holds the versions of the virtual addresses, added beside the others as dhcp6_changes was.
-const vipDDL = `CREATE TABLE IF NOT EXISTS vip_changes(collection TEXT NOT NULL CHECK(collection IN ('virtualAddresses')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL REFERENCES versions(id),created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+const vipDDL = `CREATE TABLE IF NOT EXISTS vip_changes(collection TEXT NOT NULL CHECK(collection IN ('virtualAddresses')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS vip_creation_identity ON vip_changes(object_id) WHERE created=1;`
 
 // notificationDDL holds the versions of the notification channels, added beside the others as vip_changes was.
-const notificationDDL = `CREATE TABLE IF NOT EXISTS notification_changes(collection TEXT NOT NULL CHECK(collection IN ('notifications.channels')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL REFERENCES versions(id),created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+const notificationDDL = `CREATE TABLE IF NOT EXISTS notification_changes(collection TEXT NOT NULL CHECK(collection IN ('notifications.channels')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS notification_creation_identity ON notification_changes(object_id) WHERE created=1;`
 
 // addonDDL holds the versions of configured add-ons. Unlike UUID-keyed objects, a catalog add-on may be
 // uninstalled and reinstalled later under the same catalog id, so created=1 is not unique across history.
-const addonDDL = `CREATE TABLE IF NOT EXISTS addon_changes(collection TEXT NOT NULL CHECK(collection IN ('addons')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL REFERENCES versions(id),created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));`
+const addonDDL = `CREATE TABLE IF NOT EXISTS addon_changes(collection TEXT NOT NULL CHECK(collection IN ('addons')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));`
 
 // pkiDDL holds the versions of the certificate authorities, certificates and tls-crypt keys, added beside the
 // others as notification_changes was.
-const pkiDDL = `CREATE TABLE IF NOT EXISTS pki_ca_changes(collection TEXT NOT NULL CHECK(collection IN ('pki.cas')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL REFERENCES versions(id),created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+const pkiDDL = `CREATE TABLE IF NOT EXISTS pki_ca_changes(collection TEXT NOT NULL CHECK(collection IN ('pki.cas')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS pki_ca_creation_identity ON pki_ca_changes(object_id) WHERE created=1;
-CREATE TABLE IF NOT EXISTS pki_certificate_changes(collection TEXT NOT NULL CHECK(collection IN ('pki.certificates')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL REFERENCES versions(id),created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+CREATE TABLE IF NOT EXISTS pki_certificate_changes(collection TEXT NOT NULL CHECK(collection IN ('pki.certificates')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS pki_certificate_creation_identity ON pki_certificate_changes(object_id) WHERE created=1;
-CREATE TABLE IF NOT EXISTS pki_tlscrypt_changes(collection TEXT NOT NULL CHECK(collection IN ('pki.tlsCryptKeys')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL REFERENCES versions(id),created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+CREATE TABLE IF NOT EXISTS pki_tlscrypt_changes(collection TEXT NOT NULL CHECK(collection IN ('pki.tlsCryptKeys')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS pki_tlscrypt_creation_identity ON pki_tlscrypt_changes(object_id) WHERE created=1;`
 
 // acmeDDL holds the versions of the ACME accounts and orders, added beside the others as pki_ca_changes was.
-const acmeDDL = `CREATE TABLE IF NOT EXISTS acme_account_changes(collection TEXT NOT NULL CHECK(collection IN ('acme.accounts')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL REFERENCES versions(id),created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+const acmeDDL = `CREATE TABLE IF NOT EXISTS acme_account_changes(collection TEXT NOT NULL CHECK(collection IN ('acme.accounts')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS acme_account_creation_identity ON acme_account_changes(object_id) WHERE created=1;
-CREATE TABLE IF NOT EXISTS acme_order_changes(collection TEXT NOT NULL CHECK(collection IN ('acme.orders')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL REFERENCES versions(id),created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+CREATE TABLE IF NOT EXISTS acme_order_changes(collection TEXT NOT NULL CHECK(collection IN ('acme.orders')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS acme_order_creation_identity ON acme_order_changes(object_id) WHERE created=1;`
 
 // routeDDL holds the versions of the static routes, added beside the others as pkiDDL was.
-const routeDDL = `CREATE TABLE IF NOT EXISTS route_changes(collection TEXT NOT NULL CHECK(collection IN ('routes')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL REFERENCES versions(id),created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+const routeDDL = `CREATE TABLE IF NOT EXISTS route_changes(collection TEXT NOT NULL CHECK(collection IN ('routes')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS route_creation_identity ON route_changes(object_id) WHERE created=1;`
 
 // wireguardDDL holds the versions of the WireGuard interfaces, added beside the others as routeDDL was.
-const wireguardDDL = `CREATE TABLE IF NOT EXISTS vpn_wireguard_changes(collection TEXT NOT NULL CHECK(collection IN ('vpn.wireguard')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL REFERENCES versions(id),created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+const wireguardDDL = `CREATE TABLE IF NOT EXISTS vpn_wireguard_changes(collection TEXT NOT NULL CHECK(collection IN ('vpn.wireguard')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS vpn_wireguard_creation_identity ON vpn_wireguard_changes(object_id) WHERE created=1;`
 
 // ipsecDDL holds the versions of the IPsec connections, added beside the others as wireguardDDL was.
-const ipsecDDL = `CREATE TABLE IF NOT EXISTS vpn_ipsec_changes(collection TEXT NOT NULL CHECK(collection IN ('vpn.ipsec')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL REFERENCES versions(id),created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+const ipsecDDL = `CREATE TABLE IF NOT EXISTS vpn_ipsec_changes(collection TEXT NOT NULL CHECK(collection IN ('vpn.ipsec')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS vpn_ipsec_creation_identity ON vpn_ipsec_changes(object_id) WHERE created=1;`
 
 // upnpDDL holds the versions of the UPnP service singleton, added beside the others as ipsecDDL was.
-const upnpDDL = `CREATE TABLE IF NOT EXISTS upnp_changes(collection TEXT NOT NULL CHECK(collection IN ('upnp')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL REFERENCES versions(id),created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+const upnpDDL = `CREATE TABLE IF NOT EXISTS upnp_changes(collection TEXT NOT NULL CHECK(collection IN ('upnp')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS upnp_creation_identity ON upnp_changes(object_id) WHERE created=1;`
 
 // ddnsDDL holds the versions of the dynamic DNS entries, added beside the others as openvpnDDL was.
-const ddnsDDL = `CREATE TABLE IF NOT EXISTS ddns_changes(collection TEXT NOT NULL CHECK(collection IN ('ddns')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL REFERENCES versions(id),created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+const ddnsDDL = `CREATE TABLE IF NOT EXISTS ddns_changes(collection TEXT NOT NULL CHECK(collection IN ('ddns')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS ddns_creation_identity ON ddns_changes(object_id) WHERE created=1;`
 
 // metricsDDL holds the versions of the metrics listener singleton, added beside the others as upnpDDL was.
-const metricsDDL = `CREATE TABLE IF NOT EXISTS metrics_changes(collection TEXT NOT NULL CHECK(collection IN ('metrics')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL REFERENCES versions(id),created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+const metricsDDL = `CREATE TABLE IF NOT EXISTS metrics_changes(collection TEXT NOT NULL CHECK(collection IN ('metrics')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS metrics_creation_identity ON metrics_changes(object_id) WHERE created=1;`
 
 // logsDDL holds the versions of the log settings singleton, added beside the others as metricsDDL was.
-const logsDDL = `CREATE TABLE IF NOT EXISTS logs_changes(collection TEXT NOT NULL CHECK(collection IN ('logs')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL REFERENCES versions(id),created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+const logsDDL = `CREATE TABLE IF NOT EXISTS logs_changes(collection TEXT NOT NULL CHECK(collection IN ('logs')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS logs_creation_identity ON logs_changes(object_id) WHERE created=1;`
 
+// systemDDL holds the versions of the system settings singleton, added beside the others as metricsDDL was.
+const systemDDL = `CREATE TABLE IF NOT EXISTS system_changes(collection TEXT NOT NULL CHECK(collection IN ('system')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+CREATE UNIQUE INDEX IF NOT EXISTS system_creation_identity ON system_changes(object_id) WHERE created=1;`
+
 // openvpnDDL holds the versions of the OpenVPN instances, added beside the others as ipsecDDL was.
-const openvpnDDL = `CREATE TABLE IF NOT EXISTS vpn_openvpn_changes(collection TEXT NOT NULL CHECK(collection IN ('vpn.openvpn')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL REFERENCES versions(id),created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+const openvpnDDL = `CREATE TABLE IF NOT EXISTS vpn_openvpn_changes(collection TEXT NOT NULL CHECK(collection IN ('vpn.openvpn')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS vpn_openvpn_creation_identity ON vpn_openvpn_changes(object_id) WHERE created=1;`
 
 // dhcp6DDL holds the versions of the DHCPv6 entries, added beside the others as policy_changes was.
-const dhcp6DDL = `CREATE TABLE IF NOT EXISTS dhcp6_changes(collection TEXT NOT NULL CHECK(collection IN ('dhcp6')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL REFERENCES versions(id),created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+const dhcp6DDL = `CREATE TABLE IF NOT EXISTS dhcp6_changes(collection TEXT NOT NULL CHECK(collection IN ('dhcp6')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS dhcp6_creation_identity ON dhcp6_changes(object_id) WHERE created=1;`
 
 // roleDDL keeps schema-3 role history compatible with stores created by older engines.
-const roleDDL = `CREATE TABLE IF NOT EXISTS role_changes(collection TEXT NOT NULL CHECK(collection='roles'),object_id TEXT NOT NULL,version_id INTEGER NOT NULL REFERENCES versions(id),created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+const roleDDL = `CREATE TABLE IF NOT EXISTS role_changes(collection TEXT NOT NULL CHECK(collection='roles'),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS role_creation_identity ON role_changes(object_id) WHERE created=1;`
 
 // firewallDDL holds the versions of the aliases and the rules since schema 4, added beside the others as
 // policy_changes was. The versions of the forms before stay in policy_changes under the names they had.
-const firewallDDL = `CREATE TABLE IF NOT EXISTS firewall_changes(collection TEXT NOT NULL CHECK(collection IN ('aliases.addresses','aliases.ports','rules')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL REFERENCES versions(id),created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+const firewallDDL = `CREATE TABLE IF NOT EXISTS firewall_changes(collection TEXT NOT NULL CHECK(collection IN ('aliases.addresses','aliases.ports','rules')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS firewall_creation_identity ON firewall_changes(object_id) WHERE created=1;`
 
 // writerDDL records which Andaru wrote each saved version, added beside the others as policy_changes was. A
@@ -131,8 +135,9 @@ const pinDDL = `CREATE TABLE IF NOT EXISTS addon_pins(version_id INTEGER NOT NUL
 // not record its writer.
 var Writer = "development"
 
-// changeTables are all the tables object versions are recorded in.
-var changeTables = []string{"object_changes", "policy_changes", "service_changes", "nat_changes", "dhcp6_changes", "vip_changes", "role_changes", "firewall_changes", "notification_changes", "addon_changes", "pki_ca_changes", "pki_certificate_changes", "pki_tlscrypt_changes", "acme_account_changes", "acme_order_changes", "route_changes", "vpn_wireguard_changes", "vpn_ipsec_changes", "upnp_changes", "vpn_openvpn_changes", "ddns_changes", "metrics_changes", "logs_changes"}
+// changeTables are all the tables object versions are recorded in. Their version_id has no foreign key: it is the
+// version an object last changed in, which the pruned history may no longer hold (#402).
+var changeTables = []string{"object_changes", "policy_changes", "service_changes", "nat_changes", "dhcp6_changes", "vip_changes", "role_changes", "firewall_changes", "notification_changes", "addon_changes", "pki_ca_changes", "pki_certificate_changes", "pki_tlscrypt_changes", "acme_account_changes", "acme_order_changes", "route_changes", "vpn_wireguard_changes", "vpn_ipsec_changes", "upnp_changes", "vpn_openvpn_changes", "ddns_changes", "metrics_changes", "logs_changes", "system_changes"}
 
 // changeTable is where a collection's object versions are recorded.
 func changeTable(collection string) string {
@@ -180,6 +185,9 @@ func changeTable(collection string) string {
 	}
 	if collection == "logs" {
 		return "logs_changes"
+	}
+	if collection == "system" {
+		return "system_changes"
 	}
 	if collection == "dhcp6" {
 		return "dhcp6_changes"

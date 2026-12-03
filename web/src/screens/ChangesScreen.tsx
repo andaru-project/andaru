@@ -6,6 +6,7 @@ import { clock, describe, differences, fieldChanges, liveApply, newer, reference
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Finding, Session, VersionInfo } from '../types';
 import { useResource } from '../useResource';
+import { HistoryRetentionPanel } from './HistoryRetentionPanel';
 
 interface ChangesScreenProps {
   api: ApiClient;
@@ -232,6 +233,8 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
           </Table.Tbody></Table></ScrollArea>
         )}
       </Paper>
+
+      <HistoryRetentionPanel api={api} canWrite={session.capabilities.includes('configuration.write')} onSaved={onChanged} onSessionLost={onSessionLost} />
     </Stack>
   );
 }
