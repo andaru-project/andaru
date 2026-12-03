@@ -73,13 +73,13 @@ func buildLocalSnapshot(ctx context.Context, src localHostSource, now time.Time)
 	var rawMACs []string
 	mgmtIP := ""
 	obsByName := make(map[string]host.LinkStatus, len(links))
-	nics := make(map[string]string, len(links))
+	nics := andaru.NewObserved()
 	for _, al := range links {
 		if al.LinkType == "loopback" {
 			continue
 		}
 		obsByName[al.Name] = al
-		andaru.AddNIC(nics, al.Name, al.LinkType, al.Kind, al.PermanentAddress)
+		nics.Add(al.Name, al.LinkType, al.Kind, al.PermanentAddress)
 		rawMACs = append(rawMACs, al.LinkAddress)
 		if mgmtIP == "" {
 			for _, a := range al.Addresses {

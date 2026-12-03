@@ -74,6 +74,9 @@ func BindingFindings(declaration json.RawMessage, links []host.LinkStatus) ([]Fi
 var kernelKind = map[string]string{"vlan": "vlan", "bridge": "bridge", "bond": "bond", "pppoe": "ppp"}
 var namePrefix = map[string]string{"vlan": "vl", "bridge": "br", "bond": "bo", "pppoe": "pp"}
 
+// KernelKind returns the kernel link kind Andaru creates for a virtual link kind, or "".
+func KernelKind(kind string) string { return kernelKind[kind] }
+
 // KernelName returns the deterministic kernel interface name Andaru assigns to a virtual link
 // (vlan, bridge, bond, pppoe), or "" for physical/unknown kinds.
 func KernelName(kind, id string) string {

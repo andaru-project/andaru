@@ -60,12 +60,12 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 	now := time.Now().UTC()
 	var rawMACs []string
 	mgmtIP := ""
-	nics := map[string]string{}
+	nics := NewObserved()
 	for _, al := range linksResp.Items {
 		if al.LinkType == "loopback" {
 			continue
 		}
-		AddNIC(nics, al.Name, al.LinkType, al.Kind, al.PermanentAddress)
+		nics.Add(al.Name, al.LinkType, al.Kind, al.PermanentAddress)
 		rawMACs = append(rawMACs, al.LinkAddress)
 		if mgmtIP == "" {
 			for _, a := range al.Addresses {
