@@ -49,6 +49,9 @@ func newSyncFixture(t *testing.T) *syncFixture {
 	}
 	for _, tool := range []string{"git", "ssh-keygen"} {
 		if _, err := exec.LookPath(tool); err != nil {
+			if os.Getenv("ANDARU_TEST_REQUIRE_TOOLS") == "1" {
+				t.Fatalf("%s is required", tool)
+			}
 			t.Skipf("%s is not installed", tool)
 		}
 	}
