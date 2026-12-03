@@ -704,6 +704,7 @@
   "backups.sync.restore.signersRequired": "Enter at least one allowed signer.",
   "backups.sync.restore.text": "Takes over the folder of node {node} with the repository's shared settings, replacing this node's settings, secrets and users, then enables settings sync. The node name above names the folder.",
   "backups.sync.restore.title": "Restore from the repository",
+  "backups.sync.restore.verified": "The engine verified head {commit}: signed by {principal} on {date}.",
   "backups.sync.save": "Save and probe",
   "backups.sync.status.commit": "Last commit",
   "backups.sync.status.commitFailed": "The last commit failed",

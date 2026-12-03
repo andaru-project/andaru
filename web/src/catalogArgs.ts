@@ -695,6 +695,7 @@ export interface CatalogArgs {
   "backups.sync.restore.signersRequired": Record<never, never>;
   "backups.sync.restore.text": { node: string | number };
   "backups.sync.restore.title": Record<never, never>;
+  "backups.sync.restore.verified": { commit: string | number; date: string | number; principal: string | number };
   "backups.sync.save": Record<never, never>;
   "backups.sync.status.commit": Record<never, never>;
   "backups.sync.status.commitFailed": Record<never, never>;

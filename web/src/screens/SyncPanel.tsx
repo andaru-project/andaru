@@ -71,7 +71,8 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
   const [signers, setSigners] = useState('');
   const [identityFile, setIdentityFile] = useState<File | null>(null);
   const [restorePassphrase, setRestorePassphrase] = useState('');
-  const [preview, setPreview] = useState<{ data: SyncRestorePreview; operationId: string } | null>(null);
+  // The preview, and the identity file it read, base64, which the restore takes.
+  const [preview, setPreview] = useState<{ data: SyncRestorePreview; operationId: string; identity: string } | null>(null);
   const [restored, setRestored] = useState(false);
   const [busy, setBusy] = useState<null | 'save' | 'confirm' | 'probe' | 'identity' | 'export' | 'enable' | 'disable' | 'fetch' | 'preview' | 'restore'>(null);
   const [error, setError] = useState('');
@@ -135,22 +136,24 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
     if (!identityFile || !restorePassphrase) return setError(t('backups.sync.restore.identityRequired'));
     setPreview(null);
     void run('preview', async () => {
-      const data = await api.previewSyncRestore(await fileBase64(identityFile), restorePassphrase);
-      setPreview({ data, operationId: crypto.randomUUID() });
+      const identity = await fileBase64(identityFile);
+      const data = await api.previewSyncRestore(identity, restorePassphrase);
+      setPreview({ data, operationId: crypto.randomUUID(), identity });
     });
   }
 
   function restore() {
-    if (!identityFile || !preview) return;
+    if (!preview) return;
     if (!password) return setError(t('backups.sync.passwordRequired'));
     void run('restore', async () => {
       await api.restoreFromSync({
-        identity: await fileBase64(identityFile),
+        identity: preview.identity,
         passphrase: restorePassphrase,
         password,
         operationId: preview.operationId,
         expectedSavedVersion: preview.data.expectedSavedVersion,
         expectedIdentityRevision: preview.data.expectedIdentityRevision,
+        expectedHead: preview.data.head,
       }).finally(() => setPassword(''));
       setPreview(null);
       setRestorePassphrase('');
@@ -359,6 +362,10 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
                   )}
                   {shown && (
                     <>
+                      {/* What the engine verified itself: outbound's claim above is not trusted. */}
+                      <Text size="sm">
+                        {t('backups.sync.restore.verified', { commit: short(shown.head), principal: shown.principal, date: formatTimestamp(shown.date, timeZone) })}
+                      </Text>
                       <RestorePreviewSummary preview={shown} stores={backupStoreOrder} />
                       {restoreBlockers(shown).length === 0 && (
                         <>

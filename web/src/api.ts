@@ -1337,6 +1337,7 @@ export class ApiClient {
     operationId: string;
     expectedSavedVersion?: string;
     expectedIdentityRevision: number;
+    expectedHead: string;
   }) {
     return this.request<RestoreSavedResponse>('/api/v1/sync/restore', { method: 'POST', body: JSON.stringify(options) }, true);
   }
