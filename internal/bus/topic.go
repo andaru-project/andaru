@@ -73,7 +73,8 @@ func covers(grant, filter string) bool {
 	return len(f) == len(g)
 }
 
-func allowed(grants []string, filter string) bool {
+// Allowed reports whether one of grants covers filter.
+func Allowed(grants []string, filter string) bool {
 	for _, g := range grants {
 		if covers(g, filter) {
 			return true

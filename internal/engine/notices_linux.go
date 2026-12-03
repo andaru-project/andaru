@@ -36,6 +36,10 @@ const (
 	upnpKey    = "upnp/listen"
 )
 
+// busPatience is how long an event may wait for a durable consumer before the consumer is raised: one enabled but
+// not running, or failing, for that long is broken.
+const busPatience = time.Hour
+
 // upnpPatience is how long a stopped miniupnpd may wait for its listen addresses before it is raised: an apply that
 // changes one leaves networkd a moment to put it up.
 const upnpPatience = 30 * time.Second
@@ -51,7 +55,10 @@ type notices struct {
 	upgrade  func(context.Context) (bool, error)
 	disk     func() (float64, error)
 	upnpWait func(context.Context) ([]*msg.Error, error)
+	behind   func() ([]string, error)
 	now      func() time.Time
+	// lagging is the durable consumers the last read found behind, each logged once as it falls behind.
+	lagging map[string]bool
 	// upnpSince is when the runs began to find miniupnpd waiting, zero while it is not.
 	upnpSince time.Time
 	// sent is what the engine last said of each of its notifications that is raised. One with no subject is one that
@@ -81,6 +88,7 @@ func newNotices(events *bus.Bus, stateDir string, upgrade func(context.Context) 
 				return exec.CommandContext(ctx, name, args...).Output()
 			})
 		},
+		behind:  func() ([]string, error) { return events.Behind(busPatience) },
 		now:     time.Now,
 		sent:    map[string]notify.Raise{},
 		failing: map[string]string{},
@@ -183,6 +191,18 @@ func (n *notices) state(ctx context.Context) {
 			}
 		}
 	}
+	if names, err := n.behind(); read("bus consumers", err, func(k string) bool { return strings.HasPrefix(k, "bus/") }) {
+		lagging := map[string]bool{}
+		for _, name := range names {
+			if !n.lagging[name] {
+				slog.Warn("bus consumer has not read its events for over an hour", "consumer", name)
+			}
+			lagging[name] = true
+			r := busNotice(name)
+			want[r.Key] = r
+		}
+		n.lagging = lagging
+	}
 	for k, r := range want {
 		if !reflect.DeepEqual(n.sent[k], r) && n.say(r) {
 			n.sent[k] = r
@@ -243,6 +263,20 @@ func (n *notices) applies(want map[string]notify.Raise) ([]string, error) {
 	}
 	n.interrupted = interrupted
 	return ended, nil
+}
+
+// busNotice is the notification of the durable consumer name, behind on its events: one for each add-on, which names
+// it and links to it, never by a consumer name it chose, and one for Andaru's own services, which the log names.
+func busNotice(name string) notify.Raise {
+	r := notify.Raise{Key: "bus/services", Severity: notify.Warning, Subject: msg.New(noticeBusServiceBehind),
+		Detail: msg.New(noticeBusBehindDetail), Requires: string(authz.ConfigurationRead)}
+	client, _ := strings.CutPrefix(name, "client/")
+	user, _, _ := strings.Cut(client, "/")
+	if slug, ok := strings.CutPrefix(user, "addon."); ok {
+		r.Key, r.Link = "bus/addon/"+slug, "/system/addons/"+slug
+		r.Subject = notify.Clip(msg.New(noticeBusBehindSubject).With(map[string]any{"addon": slug}))
+	}
+	return r
 }
 
 // diskNotice is the disk notification for used, the share of the file system in use, given the severity it has now.

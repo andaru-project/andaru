@@ -4,8 +4,9 @@
 // A durable event is written to the log before Publish returns. Each durable consumer reads the log after its
 // cursor and moves the cursor when it has handled an event, so it gets every durable event at least once, across
 // restarts of the bus and of the consumer. A non-durable event is only handed to the live subscribers, and is
-// lost if a process dies. A consumer that falls behind the log's retention is told it missed events (a gap) and
-// carries on from the oldest event kept.
+// lost if a process dies. An event stays in the log until every consumer has read it, unless the log outgrows its
+// cap: a consumer behind what the cap keeps is told it missed events (a gap) and carries on from the oldest event
+// kept.
 package bus
 
 import (
@@ -51,11 +52,12 @@ type Options struct {
 	// TokenListeners by ID, for dynamically registered add-on clients (SetClient/RemoveClient): isolated from
 	// Listeners and PeerListeners, accepting only addon.* principals authenticated by per-client runtime tokens.
 	TokenListeners map[string]net.Listener
-	// Retention is how long the log keeps an event, and how long a consumer nobody attaches is kept. Zero means
-	// seven days.
-	Retention time.Duration
-	// LostHistory says the store at Path replaces one that was lost: every consumer that comes back within ten
-	// times Retention is told of a gap.
+	// MaxLog caps the bytes of payload the log keeps. An event stays until every consumer has read it, or until the
+	// log outgrows MaxLog: then the oldest events go, with a warning, and a consumer that had not read them is told
+	// of the gap. Zero means 64 MiB.
+	MaxLog int64
+	// LostHistory says the store at Path replaces one that was lost: every consumer that comes back within
+	// lostHistoryFor is told of a gap.
 	LostHistory bool
 	Logger      *slog.Logger
 }
@@ -81,6 +83,9 @@ const (
 // pruneInterval is how often the store is pruned; a variable only so that tests need not wait an hour.
 var pruneInterval = time.Hour
 
+// lostHistoryFor is how long after a lost store a consumer that comes back is told of a gap.
+const lostHistoryFor = 70 * 24 * time.Hour
+
 // ErrStore wraps a failure to open the store at Options.Path: a damaged file, or a disk that fails while it is
 // opened.
 var ErrStore = errors.New("bus store unusable")
@@ -98,6 +103,8 @@ type Bus struct {
 	owners    atomic.Int64           // numbers attachments, from the time the bus opened so as not to repeat after a restart
 	gaps      atomic.Int64           // numbers gap frames from 1: a token any JSON client holds exactly
 	wake      chan struct{}          // closed and replaced at each durable event
+	logBytes  atomic.Int64           // the log's payload bytes, as the last prune left them plus what was published since
+	pruneNow  chan struct{}          // asks for a prune when the log outgrows MaxLog
 	listeners []net.Listener
 	conns     map[*conn]struct{}
 	clients   map[string]dynamicClient // dynamic addon.* clients, guarded by mu
@@ -120,11 +127,11 @@ func Open(o Options) (*Bus, error) {
 	if o.Logger == nil {
 		o.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	if o.Retention < 0 {
-		return nil, errors.New("bus: negative retention")
+	if o.MaxLog < 0 {
+		return nil, errors.New("bus: negative log cap")
 	}
-	if o.Retention == 0 {
-		o.Retention = 7 * 24 * time.Hour
+	if o.MaxLog == 0 {
+		o.MaxLog = 64 << 20
 	}
 	for user, g := range o.Grants {
 		if user == "" || strings.ContainsAny(user, "/\x00") {
@@ -141,17 +148,17 @@ func Open(o Options) (*Bus, error) {
 		return nil, fmt.Errorf("%w: %w", ErrStore, err)
 	}
 	b := &Bus{db: db, opt: o, log: o.Logger, subs: map[int]*subscriber{}, attached: map[string]*attachment{},
-		wake: make(chan struct{}), conns: map[*conn]struct{}{}, clients: map[string]dynamicClient{}, closed: make(chan struct{})}
+		wake: make(chan struct{}), conns: map[*conn]struct{}{}, clients: map[string]dynamicClient{}, closed: make(chan struct{}), pruneNow: make(chan struct{}, 1)}
 	b.owners.Store(time.Now().UnixNano())
 	if o.LostHistory {
 		if _, err = db.Exec(`INSERT INTO meta (key, value) VALUES ('lost_until', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-			time.Now().Add(10*o.Retention).Unix()); err != nil {
+			time.Now().Add(lostHistoryFor).Unix()); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("%w: %w", ErrStore, err)
 		}
 	}
 	// A store that opened is kept: a prune that fails now is tried again within the hour.
-	if err = b.prune(time.Now()); err != nil {
+	if err = b.prune(); err != nil {
 		b.log.Error("bus prune failed", "error", err)
 	}
 	b.done.Add(1)
@@ -187,8 +194,7 @@ func openStore(path string) (*sql.DB, error) {
 		CREATE INDEX IF NOT EXISTS events_time ON events (time);
 		CREATE TABLE IF NOT EXISTS consumers (
 			name TEXT PRIMARY KEY, filter TEXT NOT NULL, cursor INTEGER NOT NULL, gap INTEGER NOT NULL DEFAULT 0,
-			seen INTEGER NOT NULL, owner INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
-		CREATE TABLE IF NOT EXISTS expired (name TEXT PRIMARY KEY, time INTEGER NOT NULL) WITHOUT ROWID;
+			owner INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
 		CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL) WITHOUT ROWID`); err != nil {
 		db.Close()
 		return nil, err
@@ -258,6 +264,12 @@ func (b *Bus) Publish(topic string, payload []byte, durable bool) error {
 		}
 		if m.Seq, err = res.LastInsertId(); err != nil {
 			return err
+		}
+		if b.logBytes.Add(int64(len(payload))) > b.opt.MaxLog {
+			select {
+			case b.pruneNow <- struct{}{}:
+			default:
+			}
 		}
 	}
 	b.mu.Lock()

@@ -47,12 +47,11 @@ The payload is JSON of at most 512 KiB, and the bus refuses anything else; a top
 
 ## The bus
 
-The engine opens the bus before it serves its API, and closes it after. The bus is one SQLite file, `bus.db` in the state directory, with four tables:
+The engine opens the bus before it serves its API, and closes it after. The bus is one SQLite file, `bus.db` in the state directory, with three tables:
 
 - **`events`:** the log of durable events, numbered in order (`seq`).
 - **`consumers`:** each durable consumer, with its filter, its cursor (the last event it is done with) and whether a gap is pending.
-- **`expired`:** the names of consumers removed for being away too long.
-- **`meta`:** how far events were removed by age, and until when a replaced store gives returning consumers a gap.
+- **`meta`:** how far the cap removed events, and until when a replaced store gives returning consumers a gap.
 
 A consumer can be read in two ways:
 
@@ -66,18 +65,17 @@ A new consumer starts at the end of the log, since it reads the state it follows
 
 A **subscription** is live and not stored. It gets every event on its filter from the moment it is made, durable or not, and nothing it missed.
 
-**Retention.** The log keeps an event until every consumer is done with it, and for at most the retention period, seven days by default. A consumer nobody reads for the retention period is removed, and its name is kept for ten times as long.
+**Retention.** The log keeps an event until every consumer is done with it, however long that takes: a consumer that stops or fails before its handler returns, or before it acks, has the event again when it comes back. A consumer is never removed for being away; an add-on's consumers go when the add-on is disabled or removed, and one on a filter its grants no longer cover, since it can never attach again; that waits for the generation's confirmation, since a rollback brings the add-on back, and holds for an add-on that went while the engine was down. A token rotation keeps them. The log's size is capped instead (`MaxLog`, 64 MiB of payload by default): a publish that takes it past the cap has the oldest events dropped, down to three quarters of the cap, with a warning, and a consumer that had not read them is told of the gap. Long before that, a consumer with an event on its filter that has waited over an hour is raised as an engine notification, and logged: an add-on enabled but not running, or a service that keeps failing, for that long is broken. The notification clears once it catches up.
 
 **Gaps.** A consumer is told with a gap, before anything else, when events it should have had are gone. It then reads on from the oldest event kept. A gap arises in three ways:
 
-- the events aged out of the log, whether the consumer was away or attached and behind;
-- the consumer itself was removed for being away;
+- the log outgrew its cap and dropped them, whether the consumer was away or attached and behind;
 - the store was replaced;
 - the consumer came back with another filter, since what the old one skipped is not coming back.
 
 A gap is stored with the consumer, and stays pending until the consumer is done with it, as an event would be: in the engine, until its handler returns nil; over the socket, until the client acks the gap frame's `seq`, a negative token of that frame's own, so that no ack of an event clears it. A consumer's row is written only by the attachment that holds it: one taken over cannot move the new reader's cursor or touch its gap. That one signal covers every way a durable consumer can miss an event: the notification subsystem, for one, marks that notifications may have been missed.
 
-**The store.** A store the bus cannot open is moved aside (`bus.db.unreadable-<time>`) and the bus starts with an empty one, rather than stopping the engine. For ten times the retention, every consumer that comes back to it is told of a gap. A prune that fails when the store opens leaves the store as it is, and is tried again within the hour.
+**The store.** A store the bus cannot open is moved aside (`bus.db.unreadable-<time>`) and the bus starts with an empty one, rather than stopping the engine. For seventy days, every consumer that comes back to it is told of a gap. A prune that fails when the store opens leaves the store as it is, and is tried again within the hour.
 
 ### The protocol
 

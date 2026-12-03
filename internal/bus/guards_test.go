@@ -201,19 +201,18 @@ func TestPruneThatFailsAtOpenIsRetried(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// An event older than the retention, which a consumer has not read, so only the prune by age removes it; and an
-	// expired table the prune cannot write.
+	// An event every consumer has read, which the prune removes; and a trigger that refuses its removal.
 	for _, stmt := range []string{
 		`INSERT INTO events (topic, payload, time) VALUES ('config/head', '1', 0)`,
-		`INSERT INTO consumers (name, filter, cursor, seen) VALUES ('engine/behind', 'config/#', 0, unixepoch())`,
-		`DROP TABLE expired`, `CREATE VIEW expired AS SELECT '' AS name, 0 AS time`,
+		`INSERT INTO consumers (name, filter, cursor) VALUES ('engine/done', 'config/#', 1)`,
+		`CREATE TRIGGER keep BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT, 'kept'); END`,
 	} {
 		if _, err = db.Exec(stmt); err != nil {
 			t.Fatal(err)
 		}
 	}
 	db.Close()
-	b, err := Open(Options{Path: path, Retention: time.Hour})
+	b, err := Open(Options{Path: path})
 	if err != nil {
 		t.Fatalf("the store was refused: %v", err)
 	}
@@ -229,7 +228,7 @@ func TestPruneThatFailsAtOpenIsRetried(t *testing.T) {
 	if count() != 1 {
 		t.Fatal("the prune succeeded, so this test cannot show it is retried")
 	}
-	if _, err = b.db.Exec(`DROP VIEW expired; CREATE TABLE expired (name TEXT PRIMARY KEY, time INTEGER NOT NULL) WITHOUT ROWID`); err != nil {
+	if _, err = b.db.Exec(`DROP TRIGGER keep`); err != nil {
 		t.Fatal(err)
 	}
 	for start := time.Now(); count() != 0; time.Sleep(10 * time.Millisecond) {

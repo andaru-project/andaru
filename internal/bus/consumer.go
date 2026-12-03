@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -11,8 +12,8 @@ import (
 // with) and maybe a pending gap. It reads the log after its cursor. A new consumer starts at the end of the log: it
 // reads the state it follows when it starts, and needs only what changes after.
 //
-// A gap is pending when events the consumer should have had are gone: they aged out of the log, the consumer was
-// removed for being away, or the store was replaced. The gap is stored with the consumer and delivered before
+// A gap is pending when events the consumer should have had are gone: the log outgrew its cap and dropped them, or the
+// store was replaced. The gap is stored with the consumer and delivered before
 // anything else, and stays pending until the consumer is done with it, as an event would.
 
 // attachment is a consumer being read, in the engine or by a client. One name is read by one attachment at a time;
@@ -55,7 +56,7 @@ func (b *Bus) attach(name, filter string) (*attachment, int64, bool, error) {
 	} else if err == nil {
 		// Events the old filter skipped may match the new one: they are not coming back.
 		gap = gap || stored != filter
-		_, err = tx.Exec(`UPDATE consumers SET filter = ?, gap = ?, seen = ?, owner = ? WHERE name = ?`, filter, gap, now, owner, name)
+		_, err = tx.Exec(`UPDATE consumers SET filter = ?, gap = ?, owner = ? WHERE name = ?`, filter, gap, owner, name)
 	}
 	var pruned int64
 	if err == nil {
@@ -82,23 +83,17 @@ func (b *Bus) attach(name, filter string) (*attachment, int64, bool, error) {
 	return a, cursor, gap, nil
 }
 
-// create adds the consumer name. One that expired, or that the store lost when it was replaced, comes back to a
-// gap; a new one starts at the end of the log.
+// create adds the consumer name. One the store lost when it was replaced comes back to a gap; a new one starts at
+// the end of the log.
 func create(tx *sql.Tx, name, filter string, now, owner int64) (cursor int64, gap bool, err error) {
-	var res sql.Result
-	if res, err = tx.Exec(`DELETE FROM expired WHERE name = ?`, name); err == nil {
-		var n, lostUntil int64
-		if n, err = res.RowsAffected(); err == nil {
-			err = tx.QueryRow(`SELECT coalesce((SELECT value FROM meta WHERE key = 'lost_until'), 0)`).Scan(&lostUntil)
-		}
-		if err == nil {
-			if gap = n > 0 || now < lostUntil; !gap {
-				err = tx.QueryRow(`SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'events'), 0)`).Scan(&cursor)
-			}
+	var lostUntil int64
+	if err = tx.QueryRow(`SELECT coalesce((SELECT value FROM meta WHERE key = 'lost_until'), 0)`).Scan(&lostUntil); err == nil {
+		if gap = now < lostUntil; !gap {
+			err = tx.QueryRow(`SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'events'), 0)`).Scan(&cursor)
 		}
 	}
 	if err == nil {
-		_, err = tx.Exec(`INSERT INTO consumers (name, filter, cursor, gap, seen, owner) VALUES (?, ?, ?, ?, ?, ?)`, name, filter, cursor, gap, now, owner)
+		_, err = tx.Exec(`INSERT INTO consumers (name, filter, cursor, gap, owner) VALUES (?, ?, ?, ?, ?)`, name, filter, cursor, gap, owner)
 	}
 	return cursor, gap, err
 }
@@ -148,16 +143,16 @@ func (b *Bus) release(a *attachment) {
 // pass, and must not move the new reader's cursor or touch its gap.
 
 func (b *Bus) saveCursor(a *attachment, cursor int64) {
-	if _, err := b.db.Exec(`UPDATE consumers SET cursor = ?, seen = ? WHERE name = ? AND owner = ? AND cursor < ?`,
-		cursor, time.Now().Unix(), a.name, a.owner, cursor); err != nil {
+	if _, err := b.db.Exec(`UPDATE consumers SET cursor = ? WHERE name = ? AND owner = ? AND cursor < ?`,
+		cursor, a.name, a.owner, cursor); err != nil {
 		b.log.Error("bus consumer cursor not saved", "consumer", a.name, "error", err)
 	}
 }
 
 // markGap stores a pending gap, with the cursor moved past the events that are gone.
 func (b *Bus) markGap(a *attachment, to int64) {
-	if _, err := b.db.Exec(`UPDATE consumers SET gap = 1, cursor = max(cursor, ?), seen = ? WHERE name = ? AND owner = ?`,
-		to, time.Now().Unix(), a.name, a.owner); err != nil {
+	if _, err := b.db.Exec(`UPDATE consumers SET gap = 1, cursor = max(cursor, ?) WHERE name = ? AND owner = ?`,
+		to, a.name, a.owner); err != nil {
 		b.log.Error("bus consumer gap not stored", "consumer", a.name, "error", err)
 	}
 }
@@ -165,7 +160,7 @@ func (b *Bus) markGap(a *attachment, to int64) {
 // clearGap stores that the consumer is done with its gap. Its caller retries a failure: a gap left stored would be
 // delivered again after a restart, though it was handled.
 func (b *Bus) clearGap(a *attachment) error {
-	_, err := b.db.Exec(`UPDATE consumers SET gap = 0, seen = ? WHERE name = ? AND owner = ?`, time.Now().Unix(), a.name, a.owner)
+	_, err := b.db.Exec(`UPDATE consumers SET gap = 0 WHERE name = ? AND owner = ?`, a.name, a.owner)
 	return err
 }
 
@@ -317,55 +312,42 @@ func (b *Bus) retry(a *attachment, f func() error) bool {
 	}
 }
 
-// prune removes the consumers nobody attached for Retention, the events every consumer is done with, and the
-// events older than Retention. Pruning by age records how far it went, so a consumer behind it learns of the gap.
-func (b *Bus) prune(now time.Time) error {
-	horizon := now.Add(-b.opt.Retention).Unix()
-	// No attach between the list of attached consumers and the transaction: one would be removed for being away.
-	b.attachMu.Lock()
-	defer b.attachMu.Unlock()
-	b.mu.Lock()
-	attached := make([]string, 0, len(b.attached))
-	for name := range b.attached {
-		attached = append(attached, name)
-	}
-	b.mu.Unlock()
+// prune removes the events every consumer is done with. Past MaxLog it removes the oldest of the rest too, down to
+// three quarters of it, and records how far it went, so a consumer behind it learns of the gap.
+func (b *Bus) prune() error {
 	tx, err := b.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	for _, name := range attached {
-		if _, err := tx.Exec(`UPDATE consumers SET seen = ? WHERE name = ?`, now.Unix(), name); err != nil {
-			return err
-		}
-	}
-	for _, stmt := range []struct {
-		sql  string
-		args []any
-	}{
-		// An expired consumer leaves its name, so that coming back it is told of the gap rather than started anew.
-		{`INSERT OR REPLACE INTO expired (name, time) SELECT name, ? FROM consumers WHERE seen < ?`, []any{now.Unix(), horizon}},
-		{`DELETE FROM consumers WHERE seen < ?`, []any{horizon}},
-		{`DELETE FROM expired WHERE time < ?`, []any{now.Add(-10 * b.opt.Retention).Unix()}},
-		{`DELETE FROM events WHERE seq <= (SELECT coalesce(min(cursor), (SELECT coalesce(max(seq), 0) FROM events)) FROM consumers)`, nil},
-	} {
-		if _, err := tx.Exec(stmt.sql, stmt.args...); err != nil {
-			return err
-		}
-	}
-	var aged sql.NullInt64
-	if err := tx.QueryRow(`SELECT max(seq) FROM events WHERE time < ?`, horizon).Scan(&aged); err != nil {
+	if _, err := tx.Exec(`DELETE FROM events WHERE seq <= (SELECT coalesce(min(cursor), (SELECT coalesce(max(seq), 0) FROM events)) FROM consumers)`); err != nil {
 		return err
 	}
-	if aged.Valid {
-		if _, err := tx.Exec(`DELETE FROM events WHERE seq <= ?`, aged.Int64); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(`INSERT INTO meta (key, value) VALUES ('pruned', ?) ON CONFLICT (key) DO UPDATE SET value = max(value, excluded.value)`, aged.Int64); err != nil {
-			return err
-		}
+	var size int64
+	if err := tx.QueryRow(`SELECT coalesce(sum(length(payload)), 0) FROM events`).Scan(&size); err != nil {
+		return err
 	}
+	if size > b.opt.MaxLog {
+		// The newest event whose later events alone fill three quarters of the cap, and every one before it, go.
+		var last, dropped int64
+		if err := tx.QueryRow(`SELECT coalesce(max(seq), 0), count(*) FROM (
+			SELECT seq, sum(length(payload)) OVER (ORDER BY seq DESC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS kept FROM events)
+			WHERE kept > ?`, b.opt.MaxLog/4*3).Scan(&last, &dropped); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM events WHERE seq <= ?`, last); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO meta (key, value) VALUES ('pruned', ?) ON CONFLICT (key) DO UPDATE SET value = max(value, excluded.value)`, last); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(`SELECT coalesce(sum(length(payload)), 0) FROM events`).Scan(&size); err != nil {
+			return err
+		}
+		b.log.Warn("bus log over its cap: its oldest events were dropped before every consumer read them", "events", dropped, "cap", b.opt.MaxLog)
+	}
+	// Before the commit: a publish waits for it to insert, so its own count lands after this one.
+	b.logBytes.Store(size)
 	return tx.Commit()
 }
 
@@ -375,12 +357,96 @@ func (b *Bus) pruneEvery(every time.Duration) {
 	defer t.Stop()
 	for {
 		select {
-		case now := <-t.C:
-			if err := b.prune(now); err != nil {
-				b.log.Error("bus prune failed", "error", err)
-			}
+		case <-t.C:
+		case <-b.pruneNow:
 		case <-b.closed:
 			return
 		}
+		if err := b.prune(); err != nil {
+			b.log.Error("bus prune failed", "error", err)
+		}
 	}
+}
+
+// ForgetClients deletes the durable consumers, by user name and filter, of the clients that keep refuses, so the log
+// no longer keeps their events. Their connections must be closed first (RemoveClient), so none attaches again.
+func (b *Bus) ForgetClients(keep func(user, filter string) bool) error {
+	b.attachMu.Lock()
+	defer b.attachMu.Unlock()
+	rows, err := b.db.Query(`SELECT name, filter FROM consumers WHERE substr(name, 1, 7) = 'client/'`)
+	if err != nil {
+		return err
+	}
+	var gone []string
+	for rows.Next() {
+		var name, filter string
+		if err = rows.Scan(&name, &filter); err != nil {
+			break
+		}
+		if user, _, _ := strings.Cut(strings.TrimPrefix(name, "client/"), "/"); !keep(user, filter) {
+			gone = append(gone, name)
+		}
+	}
+	rows.Close()
+	if err == nil {
+		err = rows.Err()
+	}
+	for _, name := range gone {
+		if err == nil {
+			_, err = b.db.Exec(`DELETE FROM consumers WHERE name = ?`, name)
+		}
+	}
+	return err
+}
+
+// Behind names the durable consumers, in order, with an event on their filter that they have not read and that was
+// published more than age ago: one that is away or failing holds its events in the log until it reads them.
+func (b *Bus) Behind(age time.Duration) ([]string, error) {
+	type consumer struct {
+		name, filter string
+		cursor       int64
+	}
+	var all []consumer
+	rows, err := b.db.Query(`SELECT name, filter, cursor FROM consumers ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var c consumer
+		if err = rows.Scan(&c.name, &c.filter, &c.cursor); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		all = append(all, c)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	before := time.Now().Add(-age).Unix()
+	var behind []string
+	for _, c := range all {
+		late, err := b.db.Query(`SELECT topic FROM events WHERE seq > ? AND time < ? ORDER BY seq`, c.cursor, before)
+		if err != nil {
+			return nil, err
+		}
+		for late.Next() {
+			var topic string
+			if err = late.Scan(&topic); err != nil {
+				break
+			}
+			if Match(c.filter, topic) {
+				behind = append(behind, c.name)
+				break
+			}
+		}
+		late.Close()
+		if err == nil {
+			err = late.Err()
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	return behind, nil
 }
