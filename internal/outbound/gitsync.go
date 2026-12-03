@@ -40,7 +40,8 @@ const (
 const (
 	// syncBranch is the local repository's branch, and the remote's.
 	syncBranch = "refs/heads/main"
-	// syncOutputMax bounds what is kept of a git or ssh-keyscan run's output: a remote's listing is its own.
+	// syncOutputMax bounds what is kept of a git or ssh-keyscan run's output, a remote's listing being its own; a run
+	// printing more fails.
 	syncOutputMax = 1 << 20
 	// syncGitTimeout bounds one git or ssh-keyscan run.
 	syncGitTimeout = 5 * time.Minute
@@ -580,20 +581,25 @@ func (s *Service) run(ctx context.Context, env []string, name string, args []str
 		}
 		return stdout.String(), fmt.Errorf("%s: %w: %s", name, err, cut(strings.TrimSpace(why), 300))
 	}
+	if stdout.over {
+		// Fail closed: a list cut short would go unchecked past its cut.
+		return stdout.String(), fmt.Errorf("%s: output larger than %d bytes", name, syncOutputMax)
+	}
 	return stdout.String(), nil
 }
 
-// capped keeps the first max bytes written to it and drops the rest. It embeds no bytes.Buffer, whose ReadFrom
-// io.Copy would use instead of Write.
+// capped keeps the first max bytes written to it and drops the rest, noting it dropped some. It embeds no
+// bytes.Buffer, whose ReadFrom io.Copy would use instead of Write.
 type capped struct {
-	buf bytes.Buffer
-	max int
+	buf  bytes.Buffer
+	max  int
+	over bool
 }
 
 func (c *capped) Write(p []byte) (int, error) {
-	if room := c.max - c.buf.Len(); room > 0 {
-		c.buf.Write(p[:min(len(p), room)])
-	}
+	room := c.max - c.buf.Len()
+	c.buf.Write(p[:min(len(p), max(room, 0))])
+	c.over = c.over || len(p) > room
 	return len(p), nil
 }
 
