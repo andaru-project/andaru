@@ -30,7 +30,7 @@ func TestRecoveryOriginTrustedOnlyInRecovery(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte("# recovery\nANDARU_WEB_LISTEN=192.168.2.1:8443\nANDARU_WEB_ORIGIN=https://192.168.2.1:8443\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("# recovery\nANDARU_WEB_LISTEN=192.168.2.1:8443\nANDARU_WEB_ARGS=--listen 192.168.2.1:8443 --origin https://192.168.2.1:8443\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if !trusted("https://192.168.2.1:8443") || trusted("https://192.168.3.1:8443") || trusted("http://192.168.2.1:8443") ||

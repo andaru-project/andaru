@@ -178,7 +178,7 @@ func TestReadInstallSeedFixtures(t *testing.T) {
 	}
 }
 
-// The checks across answers refuse what the installer would not write.
+// The checks across answers refuse what the installer would not write, and take what it would at their bounds.
 func TestReadInstallSeedRefuses(t *testing.T) {
 	base, err := os.ReadFile("../../image/iso/testdata/static-management-serving.json")
 	if err != nil {
@@ -220,12 +220,21 @@ func TestReadInstallSeedRefuses(t *testing.T) {
 		{"pool", edit(base, func(m map[string]any) {
 			port(m, "management")["serve"].(map[string]any)["dhcp"].(map[string]any)["end"] = "192.168.2.10"
 		}), installSeedPoolOutside},
+		{"pool holds the address", edit(base, func(m map[string]any) {
+			port(m, "management")["serve"].(map[string]any)["dhcp"].(map[string]any)["start"] = "192.168.1.1"
+		}), installSeedPoolHoldsAddress},
+		{"inverted pool", edit(base, func(m map[string]any) {
+			port(m, "management")["serve"].(map[string]any)["dhcp"].(map[string]any)["start"] = "192.168.1.200"
+		}), installSeedPoolOutside},
 		{"serve on DHCP", edit(base, func(m map[string]any) { port(m, "management")["addressing"].(map[string]any)["ipv4"] = map[string]any{"mode": "dhcp"} }), installSeedServeNeedsStatic},
 		{"gateway", edit(staticWAN, func(m map[string]any) { family(m, "wan", "ipv4")["gateway"] = "198.51.100.1" }), installSeedGatewayOutside},
 		{"no gateway", edit(staticWAN, func(m map[string]any) { delete(family(m, "wan", "ipv6"), "gateway") }), installSeedGatewayRequired},
 		{"delegated without prefix", edit(delegated, func(m map[string]any) { delete(family(m, "wan", "ipv6"), "requestPrefixLength") }), installSeedDelegatedNeedsWAN},
 		{"delegated without WAN", edit(delegated, func(m map[string]any) { delete(m, "wan") }), installSeedDelegatedNeedsWAN},
 		{"subnet too large", edit(delegated, func(m map[string]any) { family(m, "management", "ipv6")["subnetId"] = "ffff" }), installSeedSubnetIDTooLarge},
+		{"subnet one past the last", edit(delegated, func(m map[string]any) { family(m, "management", "ipv6")["subnetId"] = "100" }), installSeedSubnetIDTooLarge},
+		{"last subnet", edit(delegated, func(m map[string]any) { family(m, "management", "ipv6")["subnetId"] = "ff" }), ""},
+		{"link-local gateway", edit(staticWAN, func(m map[string]any) { family(m, "wan", "ipv6")["gateway"] = "fe80::1" }), ""},
 		{"pppoe without ppp", edit(base, func(m map[string]any) {
 			port(m, "wan")["pppoe"] = map[string]any{"username": "u", "password": "p"}
 		}), installSeedPPPoEMismatch},
@@ -234,7 +243,7 @@ func TestReadInstallSeedRefuses(t *testing.T) {
 		{"no keys field", edit(base, func(m map[string]any) { delete(m, "sshKeys") }), installSeedSSHKey},
 	} {
 		_, refused := ReadInstallSeed(c.raw)
-		if refused == nil || refused.Key != c.want {
+		if c.want == "" && refused != nil || c.want != "" && (refused == nil || refused.Key != c.want) {
 			t.Errorf("%s: %v, want %s", c.name, refused, c.want)
 		}
 	}

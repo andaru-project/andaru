@@ -67,6 +67,15 @@ func TestWebLifecycle(t *testing.T) {
 		t.Fatalf("unchanged files: %q", b.net.argv)
 	}
 
+	// A certificate renewed under an unchanged web.conf still reaches andaru-web.
+	if err := os.Remove(b.r.Root + webTLSKey); err != nil {
+		t.Fatal(err)
+	}
+	step(files("192.0.2.1:8443"))
+	if b.net.ran("systemctl try-restart "+webUnit) != 1 || certificate().SerialNumber.Cmp(first.SerialNumber) == 0 {
+		t.Fatalf("renewed certificate: %q", b.net.argv)
+	}
+
 	step(files("[2001:db8::1]:8443"))
 	if b.net.ran("systemctl restart --no-block "+webUnit) != 1 || b.net.ran(restartsEngine) != 1 {
 		t.Fatalf("new address: %q", b.net.argv)

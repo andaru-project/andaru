@@ -3,7 +3,6 @@ package config
 import (
 	"bytes"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"golang.org/x/crypto/ssh"
 )
 
 // Message keys of the install seed's reader.
@@ -29,6 +29,7 @@ const (
 	installSeedMACShared          msg.Key = "config.installSeed.macShared"
 	installSeedModeNotOffered     msg.Key = "config.installSeed.modeNotOffered"
 	installSeedPoolOutside        msg.Key = "config.installSeed.poolOutsideSubnet"
+	installSeedPoolHoldsAddress   msg.Key = "config.installSeed.poolHoldsAddress"
 	installSeedPPPoECredentials   msg.Key = "config.installSeed.pppoeCredentials"
 	installSeedPPPoEMismatch      msg.Key = "config.installSeed.pppoeMismatch"
 	installSeedServeNeedsStatic   msg.Key = "config.installSeed.serveNeedsStatic"
@@ -160,6 +161,9 @@ func ReadInstallSeed(raw []byte) (InstallSeed, *msg.Error) {
 			if e1 != nil || e2 != nil || !subnet.Masked().Contains(start) || !subnet.Masked().Contains(end) || end.Less(start) {
 				return s, msg.New(installSeedPoolOutside).With(map[string]any{"start": p.Start, "end": p.End, "subnet": subnet.Masked().String()})
 			}
+			if own := subnet.Addr(); !own.Less(start) && !end.Less(own) {
+				return s, msg.New(installSeedPoolHoldsAddress).With(map[string]any{"start": p.Start, "end": p.End, "address": own.String()})
+			}
 		}
 	}
 	if s.WAN == nil {
@@ -213,18 +217,19 @@ func seedCredential(v string) bool {
 }
 
 // checkSeedKeys holds the SSH key to the installer's rules: at most one, of a type it offers, whose blob names that
-// type, with a printable comment.
+// type, parses as a key, and has a printable comment.
 func checkSeedKeys(keys []InstallSeedKey) *msg.Error {
 	if keys == nil || len(keys) > 1 {
 		return msg.New(installSeedSSHKey)
 	}
 	for _, k := range keys {
 		blob, err := base64.StdEncoding.DecodeString(k.Blob)
-		if err != nil || !seedKeyType.MatchString(k.Type) || len(blob) < 4 || len(k.Comment) > 256 ||
-			strings.ContainsFunc(k.Comment, func(r rune) bool { return !unicode.IsPrint(r) }) {
-			return msg.New(installSeedSSHKey)
+		var key ssh.PublicKey
+		if err == nil {
+			key, err = ssh.ParsePublicKey(blob)
 		}
-		if n := binary.BigEndian.Uint32(blob); uint64(n) > uint64(len(blob)-4) || string(blob[4:4+n]) != k.Type {
+		if err != nil || !seedKeyType.MatchString(k.Type) || key.Type() != k.Type || len(k.Comment) > 256 ||
+			strings.ContainsFunc(k.Comment, func(r rune) bool { return !unicode.IsPrint(r) }) {
 			return msg.New(installSeedSSHKey)
 		}
 	}

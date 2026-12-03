@@ -2362,6 +2362,7 @@
   "engine.config.installSeed.macInvalid": "The {port} port's MAC address is not valid.",
   "engine.config.installSeed.macShared": "Management and the WAN are the same port.",
   "engine.config.installSeed.modeNotOffered": "The {port} port's addressing uses a mode the installer does not offer there.",
+  "engine.config.installSeed.poolHoldsAddress": "The DHCP pool {start} to {end} holds the management address {address}.",
   "engine.config.installSeed.poolOutsideSubnet": "The DHCP pool {start} to {end} is not inside the management subnet {subnet}.",
   "engine.config.installSeed.pppoeCredentials": "The PPPoE user name or password is not valid.",
   "engine.config.installSeed.pppoeMismatch": "The WAN has PPPoE credentials only when its IPv4 uses PPPoE, and then always.",
