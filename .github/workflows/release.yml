@@ -458,8 +458,9 @@ jobs:
           # Only the gate and publish need it, reruns included (possible for 30 days); the release keeps the ISOs.
           retention-days: 30
 
-  # Installs the x86_64 ISO in QEMU and uses the result (image/iso/gate/gate.sh), when the first-boot path changed since
-  # the previous numbered release (image/iso/gate/paths). Otherwise it passes without running: jobs after it need it.
+  # Installs the x86_64 ISO in QEMU and uses the result (image/iso/gate/gate.sh), when the first-boot path
+  # (image/iso/gate/paths) or the Fedora CoreOS base changed since the last published release. Otherwise it passes
+  # without running: jobs after it need it.
   gate:
     needs: [version, iso]
     runs-on: ubuntu-24.04

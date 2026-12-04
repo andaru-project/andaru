@@ -105,7 +105,9 @@ halted() {
 		sleep 2
 	done
 	wait "$qemu" || fail "QEMU failed"
-	qemu=''
+	# shellcheck disable=SC2086 # process IDs
+	wait $readers || : # the console's last bytes, before the next boot's mark
+	qemu='' readers=''
 	mark=$(wc -c <"$console")
 }
 # since: the console's output since the last answer.
@@ -218,7 +220,7 @@ password=$(openssl rand -hex 16)
 status=$(api PUT "/api/v1/users/$account/password" \
 	"$(jq -nc --arg p "$password" --argjson r "$revision" '{currentPassword: "admin", newPassword: $p, expectedRevision: $r}')")
 case $status in 2??) ;; *) fail "the password change answers $status: $(cat "$work/body")" ;; esac
-[ "$(session admin)" != 200 ] || fail "admin/admin still signs in after the password change"
+[ "$(session admin)" = 401 ] || fail "admin/admin is not refused after the password change: $(cat "$work/body")"
 sign_in "$password"
 [ "$required" = false ] || fail "the new password still requires a change"
 check "the install settings as the only change, pending" 200 '[.items[] | {id, state}] == [{id: $id, state: "awaiting_confirmation"}]' GET /api/v1/applies
