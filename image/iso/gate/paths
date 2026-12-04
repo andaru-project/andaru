@@ -1,19 +1,15 @@
 # The first-boot path (#413): a numbered release runs the install gate (gate.sh) when anything here changed since the
-# previous numbered release. One git pathspec per line, from the repository root.
+# last published release, or when its Fedora CoreOS base did. One git pathspec per line, from the repository root.
+# The Go code is listed whole: every binary on the box is built from it.
 image/
-packaging/systemd/
-packaging/tmpfiles.d/
-packaging/sysusers.d/
-cmd/andaru/
-cmd/andaru-web/
-internal/config/
-internal/generation/
-internal/host/
-internal/identity/
-internal/render/
-internal/engine/install_seed.go
-internal/engine/identity_api.go
-internal/engine/web_api.go
+packaging/
+scripts/ci/rechunk.sh
+go.mod
+go.sum
+cmd/
+internal/
+web/src/locales/en.json
+web/src/App.tsx
 web/src/screens/LoginScreen.tsx
 web/src/screens/PasswordChangeScreen.tsx
 web/src/screens/SignInCard.tsx

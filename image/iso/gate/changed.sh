@@ -1,13 +1,14 @@
 #!/bin/sh
-# Prints whether the first-boot path (paths, beside this script) changed between the previous numbered release and
-# HEAD: true or false. With no previous numbered release, or when git cannot tell, it changed.
-#   changed.sh   (in the repository, with its v* tags)
+# Prints whether the first-boot path (paths, beside this script) changed between PREVIOUS, the tag of the last
+# published release, and HEAD: true or false. With no PREVIOUS, or when git cannot tell, it changed.
+#   changed.sh [PREVIOUS]   (in the repository, with its tags)
+# A tag whose release failed is never PREVIOUS: what changed since the last published one has not passed the gate.
 set -eu
 
-paths=$(grep -v '^#' "$(dirname "$0")/paths")
-prev=$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null) || {
+[ -n "${1:-}" ] || {
 	echo true
 	exit 0
 }
+paths=$(grep -v '^#' "$(dirname "$0")/paths")
 # shellcheck disable=SC2086 # one pathspec per line, none with spaces
-if git diff --quiet "$prev" HEAD -- $paths; then echo false; else echo true; fi
+if git diff --quiet "$1" HEAD -- $paths 2>/dev/null; then echo false; else echo true; fi

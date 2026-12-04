@@ -62,14 +62,6 @@ jobs:
             echo "prerelease=$prerelease"
           } >>"$GITHUB_OUTPUT"
 
-      - name: Decide on the install gate
-        id: gate
-        run: |
-          set -eu
-          # On its own line, so that a failure fails the workflow.
-          gate=$(sh image/iso/gate/changed.sh)
-          echo "gate=$gate" >>"$GITHUB_OUTPUT"
-
       - name: Pin the base
         id: base
         # bash -e -o pipefail: a failed lookup must not hash empty output into a digest.
@@ -84,6 +76,29 @@ jobs:
             FCOS_BASE="quay.io/fedora/fedora-coreos@$(skopeo inspect --raw docker://quay.io/fedora/fedora-coreos:stable | sha256sum | cut -d' ' -f1 | sed 's/^/sha256:/')"
           fi
           echo "base=$FCOS_BASE" >>"$GITHUB_OUTPUT"
+
+      - name: Decide on the install gate
+        id: gate
+        env:
+          BASE: ${{ steps.base.outputs.base }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          # The last published release passed the gate, or changed nothing it covers; a failed tag never published.
+          prev=$(gh release list --exclude-drafts --limit 1 --json tagName -q '.[0].tagName // ""')
+          gate=$(sh image/iso/gate/changed.sh "$prev")
+          if [ "$gate" = false ]; then
+            # A new Fedora CoreOS base changes first boot too. The image keeps its base's input hash label; a lookup
+            # that fails runs the gate.
+            label='.Labels["com.coreos.inputhash"] // ""'
+            version=$(sh scripts/ci/version.sh "$prev" | cut -d' ' -f1)
+            old=$(skopeo inspect --override-arch amd64 "docker://$IMAGE:$version" | jq -r "$label") || old=''
+            new=$(skopeo inspect --override-arch amd64 "docker://$BASE" | jq -r "$label") || new=''
+            [ -n "$old" ] && [ "$old" = "$new" ] || gate=true
+          fi
+          echo "first-boot gate: $gate (since ${prev:-no release})" >>"$GITHUB_STEP_SUMMARY"
+          echo "gate=$gate" >>"$GITHUB_OUTPUT"
 
   image:
     needs: version
@@ -380,7 +395,9 @@ jobs:
             echo "$image@$digest: $tags" >>"$GITHUB_STEP_SUMMARY"
           done
 
-  # The ISOs are built from the signed index before it is tagged: the install gate tests the x86_64 one first.
+  # The ISOs are built from the signed index before it is tagged: the install gate tests the x86_64 one first. As nothing
+  # is published before the gate, which needs this whole job, a failed ISO of either architecture holds the release
+  # (boxes' tags included) until it is rerun.
   iso:
     needs: [version, sign]
     # Nothing runs code of the target architecture (image/iso/build.sh), so both build here.

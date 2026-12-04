@@ -10,6 +10,7 @@ Describe 'image/iso/gate/changed.sh'
     git_fixture init -q "$repo"
     mkdir -p "$repo/image" "$repo/docs"
     commit docs/a v1
+    git_fixture -C "$repo" tag v0.1.0
   }
   cleanup() { rm -rf "$repo"; }
   # commit FILE TEXT: commits FILE with TEXT.
@@ -18,33 +19,28 @@ Describe 'image/iso/gate/changed.sh'
     git_fixture -C "$repo" add -A
     git_fixture -C "$repo" -c user.name=t -c user.email=t@example.com commit -qm "$2"
   }
-  tag() { git_fixture -C "$repo" tag "$1"; }
-  changed() { cd "$repo" && sh "$root/image/iso/gate/changed.sh"; }
+  changed() { cd "$repo" && sh "$root/image/iso/gate/changed.sh" "$@"; }
   BeforeEach 'setup'
   AfterEach 'cleanup'
 
-  It 'runs the gate for the first numbered release'
-    commit image/a v2
-    tag v0.1.0
-    When call changed
+  It 'runs the gate with no published release'
+    When call changed ''
     The output should equal true
   End
-  It 'runs the gate when the first-boot path changed since the previous numbered release'
-    tag v0.1.0
+  It 'runs the gate when the first-boot path changed since the last published release'
     commit image/a v2
     commit docs/a v3
-    tag v0.2.0
-    When call changed
+    When call changed v0.1.0
     The output should equal true
   End
-  It 'skips the gate when only other paths changed, counting prereleases as numbered releases'
-    tag v0.1.0
-    commit image/a v2
-    tag v0.2.0-rc.1
-    commit docs/a v3
-    tag v0.2.0
-    When call changed
+  It 'skips the gate when only other paths changed'
+    commit docs/a v2
+    When call changed v0.1.0
     The output should equal false
+  End
+  It 'runs the gate when git cannot tell'
+    When call changed v9.9.9
+    The output should equal true
   End
 End
 
@@ -52,33 +48,42 @@ Describe 'image/iso/gate/gate.sh'
   root="${SHELLSPEC_PROJECT_ROOT:-$PWD}"
   Include "$root/image/iso/gate/gate.sh"
   fp=AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89
+  # line KEY ARGS: the engine's console text for KEY, from the catalog it reads, with jq's ARGS filled in.
+  line() {
+    key=$1
+    shift
+    jq -r "$@" --arg k "engine.api.console.$key" '.[$k] | gsub("\\{(?<n>[a-z]+)\\}"; $ARGS.named[.n])' "$root/web/src/locales/en.json"
+  }
 
   setup() {
     console=$(mktemp)
-    # agetty's redraws, as the serial console carries them: control sequences and carriage returns.
-    printf '\033[H\033[2JWeb interface: https://192.168.1.1:8443\r\n' >"$console"
-    printf '\033[H\033[2J\033[1mWeb interface: https://192.168.1.1:8443\033[0m\r\nIts certificate'"'"'s SHA-256 fingerprint: %s\r\n' "$fp" >>"$console"
-    printf 'The install settings run as change 1. Confirm it from the web interface before 10:22 UTC, or the box returns to its factory network.\r\n\r\nandaru login: ' >>"$console"
+    # agetty's redraws, as the serial console carries them: control sequences and carriage returns. An earlier draw
+    # comes first, so the last one is what counts.
+    printf '\033[H\033[2J%s\r\n%s\r\n' "$(line web --arg urls https://192.168.9.9:8443)" "$(line fingerprint --arg fingerprint "${fp%??}00")" >"$console"
+    printf '\033[H\033[2J\033[1m%s\033[0m\r\n%s\r\n' "$(line web --arg urls https://192.168.1.1:8443)" "$(line fingerprint --arg fingerprint "$fp")" >>"$console"
+    printf '%s\r\n\r\nandaru login: ' "$(line seedPending --arg id 1 --arg deadline '10:22 UTC')" >>"$console"
   }
   cleanup() { rm -f "$console"; }
+  # from READER: READER fed the console.
+  from() { "$1" <"$console"; }
   BeforeEach 'setup'
   AfterEach 'cleanup'
 
-  It 'reads the URL the console shows'
-    When call console_url "$console"
+  It 'reads the last URL the console shows'
+    When call from console_url
     The output should equal https://192.168.1.1:8443
   End
-  It 'reads the fingerprint the console shows'
-    When call console_fingerprint "$console"
+  It 'reads the last fingerprint the console shows'
+    When call from console_fingerprint
     The output should equal "$fp"
   End
   It 'reads the change the install settings run as'
-    When call console_change "$console"
+    When call from console_change
     The output should equal 1
   End
   It 'reads no fingerprint from a truncated one'
-    printf 'Its certificate'"'"'s SHA-256 fingerprint: AB:CD\r\n' >"$console"
-    When call console_fingerprint "$console"
+    line fingerprint --arg fingerprint AB:CD >"$console"
+    When call from console_fingerprint
     The output should equal ''
   End
 End
