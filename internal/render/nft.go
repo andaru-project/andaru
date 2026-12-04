@@ -381,7 +381,8 @@ func (r *renderer) filterChains() {
 	}
 	// A refused connection attempt is retried with the same addresses and ports: it counts once while it is retried,
 	// and until 2 minutes after its last try. Its key is the connection's original tuple, as conntrack keeps it:
-	// before any translation, and for ICMP the echo ID and the type, not the checksum a payload read would give. It
+	// before any translation, for ICMP the echo ID and the type, not the checksum a payload read would give, and for
+	// a protocol conntrack knows no ports of (ESP, GRE) its addresses alone. It
 	// counts before it is remembered, so a full set counts every retry rather than none.
 	// shortcut: a reload empties the sets, so an attempt retried across one counts again; keep their elements
 	// should reloads ever come often enough to matter.

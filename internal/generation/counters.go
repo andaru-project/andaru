@@ -24,7 +24,8 @@ const PolicyCounter = "policy:"
 const bootID = "/proc/sys/kernel/random/boot_id"
 
 // RuleCount is what a rule, or a chain's default policy, has matched: the packets it decided on, and what came of
-// them. Only a refusal counts attempts, and only an allow rule its connections' traffic.
+// them. Only a refusal counts attempts, and only an allow rule its connections' traffic; a rule whose action changed
+// keeps what it counted before.
 type RuleCount struct {
 	Packets uint64 `json:"packets"`
 	Bytes   uint64 `json:"bytes"`

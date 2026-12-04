@@ -98,8 +98,10 @@ while True:
 }
 
 // connects reports whether a TCP connection from ns reaches addr:port within a second.
-func (l *lab) connects(ns, addr string, port int) bool {
-	_, err := l.run(ns, "python3", "-c", fmt.Sprintf(`import socket; socket.create_connection((%q, %d), timeout=1).close()`, addr, port))
+func (l *lab) connects(ns, addr string, port int) bool { return l.connectsWithin(ns, addr, port, 1) }
+
+func (l *lab) connectsWithin(ns, addr string, port int, seconds float64) bool {
+	_, err := l.run(ns, "python3", "-c", fmt.Sprintf(`import socket; socket.create_connection((%q, %d), timeout=%g).close()`, addr, port, seconds))
 	return err == nil
 }
 
@@ -154,7 +156,7 @@ func TestFilterInNamespace(t *testing.T) {
 		t.Errorf("the WAN saw %q, want the masqueraded 10.1.0.1", seen)
 	}
 	// Linux sends a SYN again after a second: waiting past it makes the attempt one of two SYNs at least.
-	if _, err := l.run(l.lan, "python3", "-c", `import socket; socket.create_connection(("10.1.0.2", 8080), timeout=2.5).close()`); err == nil {
+	if l.connectsWithin(l.lan, "10.1.0.2", 8080, 2.5) {
 		t.Error("a drop placed above the LAN's accept did not win")
 	}
 	l.listen(l.lan, 81)
