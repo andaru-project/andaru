@@ -3495,6 +3495,7 @@ export interface CatalogArgs {
   "setup.management.interface": Record<never, never>;
   "setup.management.ipv4.address": Record<never, never>;
   "setup.management.ipv4.description": Record<never, never>;
+  "setup.management.kept": Record<never, never>;
   "setup.management.noLinks": Record<never, never>;
   "setup.management.serveDhcp": Record<never, never>;
   "setup.management.serveDns": Record<never, never>;

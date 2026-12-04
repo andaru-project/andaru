@@ -22,6 +22,7 @@ import { existingSecretsOf, isPort, validatePppoePassword, validatePppoeUsername
 import {
   buildSetupOperations,
   defaultDhcpRange,
+  type SetupManagement,
   type SetupNetworkDraft,
   type SetupSingletonVersions,
 } from '../setup';
@@ -76,6 +77,10 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
   const [savedVersion, setSavedVersion] = useState<string | undefined>(undefined);
   const [singletonVersions, setSingletonVersions] = useState<SetupSingletonVersions>({});
   const [hasExistingConfig, setHasExistingConfig] = useState(false);
+  // The saved management segment (from the installer or a factory reset), which the assistant keeps as it is.
+  const [management, setManagement] = useState<SetupManagement | null>(null);
+  // Ports a saved link already holds, which the WAN cannot take.
+  const [savedPorts, setSavedPorts] = useState<string[]>([]);
 
   // Once config save commits, step navigation is locked so retries reuse committedVersion
   // instead of re-creating duplicate zones/links or colliding on singleton versions.
@@ -143,12 +148,32 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
         natOutbound: natVer,
         existingSecrets: existingSecretsOf(snap ?? undefined),
       });
+      const saved = snap?.value;
+      const mgmtSegment = saved?.segments.find((s) => s.id === saved.management?.segment);
+      const ports = (saved?.links ?? []).flatMap((l) => (l.permanentMac ? [l.permanentMac.toLowerCase()] : []));
       if (snap) {
         setSavedVersion(snap.savedVersion);
-        setHasExistingConfig(snap.value.links.length + snap.value.segments.length > 0);
+        setHasExistingConfig(snap.value.segments.some((s) => s !== mgmtSegment) || (!mgmtSegment && snap.value.links.length > 0));
       }
+      setManagement(mgmtSegment ? { segment: mgmtSegment.id, zone: mgmtSegment.zone } : null);
+      setSavedPorts(ports);
       setDraft((cur) => {
         if (cur.mgmtMac) return cur;
+        if (mgmtSegment) {
+          const address = mgmtSegment.addressing.ipv4.addresses?.[0] ?? '';
+          const range = defaultDhcpRange(address);
+          const wan = physical.find((l) => !ports.includes((l.linkAddress ?? '').toLowerCase()));
+          const link = saved?.links.find((l) => l.id === mgmtSegment.link);
+          return {
+            ...cur,
+            mgmtMac: link?.permanentMac ?? '',
+            mgmtName: link?.name ?? mgmtSegment.name,
+            mgmtIpv4Address: address,
+            ...(range ? { dhcpStart: range.start, dhcpEnd: range.end } : {}),
+            wanMac: wan?.linkAddress ?? '',
+            wanName: wan?.name ?? 'wan0',
+          };
+        }
         const firstUp = physical.find((l) => l.operState.toUpperCase() === 'UP') ?? physical[0];
         const second = physical.find((l) => l !== firstUp);
         return {
@@ -174,11 +199,11 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
   const mgmtOptions = links.map((l) => ({ value: l.linkAddress ?? '', label: linkOptionLabel(l) }));
   const wanOptions = [
     { value: '', label: t('setup.wan.interface.none') },
-    ...links.filter((l) => (l.linkAddress ?? '') !== draft.mgmtMac).map((l) => ({ value: l.linkAddress ?? '', label: linkOptionLabel(l) })),
+    ...links.filter((l) => (l.linkAddress ?? '') !== draft.mgmtMac && !(management && savedPorts.includes((l.linkAddress ?? '').toLowerCase()))).map((l) => ({ value: l.linkAddress ?? '', label: linkOptionLabel(l) })),
   ];
 
   const canAdvanceMgmt =
-    Boolean(draft.mgmtMac) &&
+    (management !== null || Boolean(draft.mgmtMac)) &&
     draft.mgmtIpv4Address.trim().includes('/') &&
     (!draft.serveDhcp || (Boolean(draft.dhcpStart.trim()) && Boolean(draft.dhcpEnd.trim())));
 
@@ -230,7 +255,7 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
       setTimeZone(selectedZone);
       let versionToApply = committedVersion;
       if (!versionToApply) {
-        const ops = buildSetupOperations(draft, singletonVersions);
+        const ops = buildSetupOperations(draft, singletonVersions, management ?? undefined);
         const saved = await api.applyConfigChanges(ops, savedVersion);
         setSavedVersion(saved.savedVersion);
         setCommittedVersion(saved.savedVersion);
@@ -349,7 +374,15 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
 
             <Stepper.Step label={t('setup.step.management')} description={t('setup.step.management.description')}>
               <Stack gap="md" mt="md">
-                {links.length === 0 ? (
+                {management ? (
+                  <>
+                    <Facts>
+                      <Row label={t('setup.management.interface')}>{draft.mgmtName}</Row>
+                      <Row label={t('setup.management.ipv4.address')}>{draft.mgmtIpv4Address}</Row>
+                    </Facts>
+                    <Text size="sm" c="dimmed">{t('setup.management.kept')}</Text>
+                  </>
+                ) : links.length === 0 ? (
                   <Alert color="yellow" role="status">{t('setup.management.noLinks')}</Alert>
                 ) : (
                   <Select
@@ -369,7 +402,7 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
                   />
                 )}
 
-                <TextInput
+                {!management && <TextInput
                   label={t('setup.management.ipv4.address')}
                   description={t('setup.management.ipv4.description')}
                   placeholder="192.168.1.1/24"
@@ -382,7 +415,7 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
                       ...(range ? { dhcpStart: range.start, dhcpEnd: range.end } : {}),
                     });
                   }}
-                />
+                />}
                 <Switch
                   label={t('setup.management.serveDhcp')}
                   checked={draft.serveDhcp}
@@ -566,7 +599,7 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
                       <Row label={t('setup.review.hostname')}>{normalizedHostname || initialHostname || t('setup.review.unchanged')}</Row>
                       <Row label={t('setup.system.timeZone')}>{selectedZone}</Row>
                       <Row label={t('setup.review.management')}>
-                        {draft.mgmtName} (<Text span ff="monospace" inherit>{draft.mgmtMac}</Text>) ·{' '}
+                        {draft.mgmtName}{draft.mgmtMac && <> (<Text span ff="monospace" inherit>{draft.mgmtMac}</Text>)</>} ·{' '}
                         {draft.mgmtIpv4Address}
                       </Row>
                       <Row label={t('setup.review.services')}>
@@ -592,7 +625,7 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
                     </Text>
                     <Group justify="space-between">
                       <Button variant="default" disabled={applyBusy || committedVersion !== null} onClick={() => setStep(2)}>{t('setup.back')}</Button>
-                      <Button loading={applyBusy} disabled={!draft.mgmtMac} onClick={() => void saveAndApply()}>
+                      <Button loading={applyBusy} disabled={!management && !draft.mgmtMac} onClick={() => void saveAndApply()}>
                         {committedVersion ? t('setup.apply.retry') : t('setup.apply.save')}
                       </Button>
                     </Group>
