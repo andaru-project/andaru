@@ -413,7 +413,19 @@ export interface LogEntry {
 }
 
 export interface LogSettings {
-  retentionDays: number;
+  retentionDays?: number;
+  forwarding?: LogForwarding;
+}
+
+export type LogTransport = 'udp' | 'tcp' | 'tls';
+
+export interface LogForwarding {
+  enabled: boolean;
+  host: string;
+  port?: number;
+  transport: LogTransport;
+  sources: LogSource[];
+  caId?: string;
 }
 
 export interface UpnpService {

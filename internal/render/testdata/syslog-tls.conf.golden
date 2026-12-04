@@ -1,0 +1,23 @@
+# Rendered by Andaru from the log settings. rsyslog.service runs on this file while it exists.
+global(workDirectory="/var/lib/rsyslog")
+module(load="imjournal" StateFile="imjournal.state" IgnorePreviousMessages="on" Ratelimit.Interval="0")
+if $!_SYSTEMD_UNIT == "kea-dhcp4.service" or ($!_PID == "1" and $!UNIT == "kea-dhcp4.service") or ($!_UID == "0" and ($!OBJECT_SYSTEMD_UNIT == "kea-dhcp4.service" or ($!COREDUMP_UNIT == "kea-dhcp4.service" and $!MESSAGE_ID == "fc2e22bc6ee647b6b90729ab34a250b1")))
+  or $!_SYSTEMD_UNIT == "kea-dhcp6.service" or ($!_PID == "1" and $!UNIT == "kea-dhcp6.service") or ($!_UID == "0" and ($!OBJECT_SYSTEMD_UNIT == "kea-dhcp6.service" or ($!COREDUMP_UNIT == "kea-dhcp6.service" and $!MESSAGE_ID == "fc2e22bc6ee647b6b90729ab34a250b1"))) then {
+  action(type="omfwd"
+    target="logs.example.com"
+    port="6514"
+    template="RSYSLOG_SyslogProtocol23Format"
+    protocol="tcp"
+    tcp_framing="octet-counted"
+    streamDriver="ossl"
+    streamDriverMode="1"
+    streamDriverAuthMode="x509/name"
+    streamDriverPermittedPeers="logs.example.com"
+    streamDriver.CAFile="/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"
+    queue.type="LinkedList"
+    queue.filename="forward-57ec78e1"
+    queue.maxDiskSpace="256m"
+    queue.saveOnShutdown="on"
+    action.resumeRetryCount="-1"
+    action.resumeInterval="10")
+}

@@ -178,6 +178,14 @@ type declaration struct {
 	Metrics *metricsService `json:"metrics"`
 	Logs    *struct {
 		RetentionDays int `json:"retentionDays"`
+		Forwarding    *struct {
+			Enabled   bool     `json:"enabled"`
+			Host      string   `json:"host"`
+			Port      int      `json:"port"`
+			Transport string   `json:"transport"`
+			Sources   []string `json:"sources"`
+			CAID      string   `json:"caId"`
+		} `json:"forwarding"`
 	} `json:"logs"`
 }
 

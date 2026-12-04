@@ -1,0 +1,98 @@
+package render
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+const (
+	// SyslogConf is rsyslog's configuration; rsyslog.service runs on it, through Andaru's drop-in, while it exists.
+	SyslogConf = "/run/andaru-syslog/rsyslog.conf"
+	// SyslogCA is the CA a TLS forwarding checks its server against; without one rsyslog uses the system trust store.
+	SyslogCA         = "/run/andaru-syslog/ca.crt"
+	systemTrustStore = "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"
+)
+
+// syslogUnit selects a unit's entries as journalctl --unit does: its own, and systemd's and systemd-coredump's about it
+// (a coredump entry by its message ID).
+func syslogUnit(units ...string) string {
+	var out []string
+	for _, u := range units {
+		out = append(out, fmt.Sprintf(`$!_SYSTEMD_UNIT == %[1]q or ($!_PID == "1" and $!UNIT == %[1]q)`+
+			` or ($!_UID == "0" and ($!OBJECT_SYSTEMD_UNIT == %[1]q or ($!COREDUMP_UNIT == %[1]q and $!MESSAGE_ID == "fc2e22bc6ee647b6b90729ab34a250b1")))`, u))
+	}
+	return strings.Join(out, "\n  or ")
+}
+
+// syslogSources select a log source's journal entries as the Logs screen's sources do (logSources in
+// internal/engine/logs_api.go), in rsyslog's script over imjournal's fields, in the screen's order.
+var syslogSources = []struct{ name, match string }{
+	{"firewall", `($!_TRANSPORT == "kernel" and $msg startswith "andaru ")`},
+	{"dhcp", syslogUnit("kea-dhcp4.service", "kea-dhcp6.service")},
+	{"dns", syslogUnit("unbound.service")},
+	{"andaru", `$!SYSLOG_IDENTIFIER == "andaru" or $!SYSLOG_IDENTIFIER == "andaru-engine" or $!SYSLOG_IDENTIFIER == "andaru-web"` +
+		` or $!SYSLOG_IDENTIFIER == "andaru-outbound" or $!SYSLOG_IDENTIFIER == "andaru-metrics" or $!SYSLOG_IDENTIFIER == "andaru-update-check"`},
+}
+
+// syslogDefaultPorts are the syslog ports of each transport: RFC 5426 and 6587 for UDP and TCP, RFC 5425 for TLS.
+var syslogDefaultPorts = map[string]int{"udp": 514, "tcp": 514, "tls": 6514}
+
+// syslog renders rsyslog's configuration for an enabled forwarding: imjournal reads the journal from where it stopped,
+// and omfwd sends the sources' entries in RFC 5424. A server that is down holds them in a queue that spills to disk,
+// retried until it answers; each destination has its own queue, so entries never go to a server they were not queued
+// for. rsyslog writes no local log and listens nowhere.
+func (r *renderer) syslog() {
+	if r.d.Logs == nil || r.d.Logs.Forwarding == nil || !r.d.Logs.Forwarding.Enabled {
+		return
+	}
+	f := r.d.Logs.Forwarding
+	port := f.Port
+	if port == 0 {
+		port = syslogDefaultPorts[f.Transport]
+	}
+	var match []string
+	for _, s := range syslogSources {
+		if slices.Contains(f.Sources, s.name) {
+			match = append(match, s.match)
+		}
+	}
+	// The host is a name or an address (config's validation), so it needs no quoting.
+	action := []string{`type="omfwd"`, fmt.Sprintf("target=%q", f.Host), fmt.Sprintf(`port="%d"`, port), `template="RSYSLOG_SyslogProtocol23Format"`}
+	sources := []string{"/logs"}
+	if f.Transport == "udp" {
+		action = append(action, `protocol="udp"`)
+	} else {
+		// RFC 6587's octet counting, which RFC 5425 requires over TLS.
+		action = append(action, `protocol="tcp"`, `tcp_framing="octet-counted"`)
+	}
+	if f.Transport == "tls" {
+		ca := systemTrustStore
+		if f.CAID != "" {
+			ca, sources = SyslogCA, []string{"/logs", "/pki"}
+			if i := slices.IndexFunc(r.d.PKI.CAs, func(c certificate) bool { return c.ID == f.CAID }); i >= 0 {
+				r.file(SyslogCA, "0644", strings.TrimRight(r.d.PKI.CAs[i].CertPEM, "\n")+"\n", sources)
+			} else {
+				r.find("error", "CERTIFICATE_UNAVAILABLE", "/logs/forwarding/caId", msg.New(certificatesCaNotFound).With(map[string]any{"id": f.CAID}))
+			}
+		}
+		// x509/name checks the certificate's chain and that it names the host.
+		action = append(action, `streamDriver="ossl"`, `streamDriverMode="1"`, `streamDriverAuthMode="x509/name"`,
+			fmt.Sprintf("streamDriverPermittedPeers=%q", f.Host), fmt.Sprintf("streamDriver.CAFile=%q", ca))
+	}
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s %s %d", f.Transport, f.Host, port)))
+	action = append(action, `queue.type="LinkedList"`, fmt.Sprintf(`queue.filename="forward-%s"`, hex.EncodeToString(sum[:4])),
+		`queue.maxDiskSpace="256m"`, `queue.saveOnShutdown="on"`, `action.resumeRetryCount="-1"`, `action.resumeInterval="10"`)
+	conf := "# Rendered by Andaru from the log settings. rsyslog.service runs on this file while it exists.\n" +
+		"global(workDirectory=\"/var/lib/rsyslog\")\n" +
+		// Without a position (the first time, or after forwarding was disabled) it starts at the journal's end rather
+		// than sending everything the journal holds; no rate limit drops an entry before the sources select it.
+		"module(load=\"imjournal\" StateFile=\"imjournal.state\" IgnorePreviousMessages=\"on\" Ratelimit.Interval=\"0\")\n" +
+		"if " + strings.Join(match, "\n  or ") + " then {\n" +
+		"  action(" + strings.Join(action, "\n    ") + ")\n}\n"
+	r.file(SyslogConf, "0644", conf, sources)
+}

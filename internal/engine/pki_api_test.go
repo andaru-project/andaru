@@ -152,7 +152,8 @@ func TestCertSyncKeepsWebWhenDeletedInHead(t *testing.T) {
 	}
 }
 
-// An enabled IPsec connection's certificate is staged under /run/andaru-ipsec only while the live generation placed it.
+// An enabled IPsec connection's certificate, and a TLS log forwarding's CA, are staged only while the live generation
+// placed them.
 func TestCertSyncStagesIPsecCertificates(t *testing.T) {
 	stateDir, runtimeDir := t.TempDir(), t.TempDir()
 	dir := generation.Dir(stateDir)
@@ -181,6 +182,7 @@ func TestCertSyncStagesIPsecCertificates(t *testing.T) {
 		return []config.CertificateConsumer{
 				{Kind: "ipsec", CertificateID: crt},
 				{Kind: "ipsec-ca", CertificateID: ca},
+				{Kind: "syslog-ca", CertificateID: ca},
 			}, map[string]config.CertificateMaterial{
 				crt: {CertPEM: leafPEM, ChainPEM: chainPEM, Key: "KEY"},
 				ca:  {CertPEM: caPEM},
@@ -193,10 +195,10 @@ func TestCertSyncStagesIPsecCertificates(t *testing.T) {
 		return json.Unmarshal(b, &got)
 	})
 	live(map[string][]byte{})
-	if err := c.sync(context.Background()); err != nil || got.IPsec != nil {
+	if err := c.sync(context.Background()); err != nil || got.IPsec != nil || got.SyslogCA != "" {
 		t.Fatalf("staged for a generation without it: %+v %v", got, err)
 	}
-	live(map[string][]byte{pem: []byte("OLD\n"), caPath: []byte("OLDCA\n")})
+	live(map[string][]byte{pem: []byte("OLD\n"), caPath: []byte("OLDCA\n"), "/run/andaru-syslog/ca.crt": []byte("OLDCA\n")})
 	if err := c.sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -204,6 +206,7 @@ func TestCertSyncStagesIPsecCertificates(t *testing.T) {
 		got.IPsec["x509ca/"+crt+"-chain-0.pem"] != chainPEM ||
 		got.IPsec["x509ca/"+ca+".pem"] != caPEM ||
 		got.IPsec["private/"+crt+".key"] != "KEY\n" ||
+		got.SyslogCA != caPEM ||
 		got.Validate() != nil {
 		t.Fatalf("staged %+v", got.IPsec)
 	}

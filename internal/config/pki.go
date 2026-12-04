@@ -361,7 +361,7 @@ func (s *Store) PKICertificateAuthorities(ctx context.Context) (result []PKIObje
 // certificate-reference setting.
 type CertificateConsumer struct {
 	// Kind is "management", "addon", "ipsec" or "openvpn" (an enabled connection's or instance's certificate), or
-	// "ipsec-ca" or "openvpn-ca", whose CertificateID names a CA.
+	// "ipsec-ca", "openvpn-ca" or "syslog-ca" (an enabled TLS log forwarding's), whose CertificateID names a CA.
 	Kind string
 	// AddonID is the add-on's catalog ID, and Setting the name of its certificate-reference setting.
 	AddonID, Setting string
@@ -406,6 +406,9 @@ func (s *Store) CertificateBindings(ctx context.Context, live Version) (consumer
 					consumers = append(consumers, CertificateConsumer{Kind: "ipsec-ca", CertificateID: c.Auth.CAID})
 				}
 			}
+			if l := state.Config.Logs; l != nil && l.Forwarding != nil && l.Forwarding.Enabled && l.Forwarding.CAID != "" {
+				consumers = append(consumers, CertificateConsumer{Kind: "syslog-ca", CertificateID: l.Forwarding.CAID})
+			}
 			for _, o := range state.Config.VPN.OpenVPN {
 				if !o.Enabled {
 					continue
@@ -432,7 +435,7 @@ func (s *Store) CertificateBindings(ctx context.Context, live Version) (consumer
 			cas[state.Config.PKI.CAs[i].ID] = &state.Config.PKI.CAs[i]
 		}
 		for _, c := range consumers {
-			if c.Kind == "ipsec-ca" || c.Kind == "openvpn-ca" {
+			if c.Kind == "ipsec-ca" || c.Kind == "openvpn-ca" || c.Kind == "syslog-ca" {
 				if ca, ok := cas[c.CertificateID]; ok {
 					material[c.CertificateID] = CertificateMaterial{Name: ca.Name, CertPEM: ca.CertPEM}
 				}

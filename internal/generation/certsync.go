@@ -51,6 +51,8 @@ type CertSync struct {
 	OpenVPN map[string]map[string]string `json:"openvpn,omitempty"`
 	// Metrics is the certificate the metrics listener serves; nil leaves its files as they are.
 	Metrics *CertPair `json:"metrics,omitempty"`
+	// SyslogCA is the CA a TLS log forwarding checks its server against; empty leaves its file as it is.
+	SyslogCA string `json:"syslogCa,omitempty"`
 }
 
 // CertPair is a PEM certificate, its chain appended, and its private key.
@@ -135,7 +137,7 @@ func (r Realizer) SyncCertificates(ctx context.Context, s CertSync) error {
 			return err
 		}
 	}
-	return errors.Join(r.syncWebCertificate(ctx, s.Web, s.KeepWeb), r.syncAddonCertificates(s.Addons), r.syncIPsecCertificates(ctx, s.IPsec), r.syncOpenVPNCertificates(ctx, s.OpenVPN), r.syncMetricsCertificate(ctx, s.Metrics))
+	return errors.Join(r.syncWebCertificate(ctx, s.Web, s.KeepWeb), r.syncAddonCertificates(s.Addons), r.syncIPsecCertificates(ctx, s.IPsec), r.syncOpenVPNCertificates(ctx, s.OpenVPN), r.syncMetricsCertificate(ctx, s.Metrics), r.syncSyslogCA(ctx, s.SyslogCA))
 }
 
 func (r Realizer) syncWebCertificate(ctx context.Context, pair *CertPair, keepWeb bool) error {
