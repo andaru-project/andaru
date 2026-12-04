@@ -202,7 +202,7 @@ it.each([
     '/api/v1/applies': { pointers, unapplied: false, items: [] },
     '/api/v1/versions?': { state: 'saved', items },
   });
-  mount('/system/session', session(['configuration.read', 'configuration.write', 'configuration.apply']));
+  mount('/system/session', session(['status.read', 'configuration.read', 'configuration.write', 'configuration.apply']));
   await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/v1/versions?'))).toBe(true));
   if (offered) expect(await screen.findByRole('link', { name: 'Open setup assistant' })).toHaveAttribute('href', '/setup');
   else {
@@ -211,12 +211,23 @@ it.each([
   }
 });
 
+it('offers the setup assistant only to who can read the ports and the configuration, save and apply', async () => {
+  const fetchMock = fetchRoutes({
+    '/api/v1/applies': { pointers, unapplied: false, items: [] },
+    '/api/v1/versions?': { state: 'saved', items: [] },
+  });
+  mount('/system/session', session(['status.read', 'configuration.read', 'configuration.apply']));
+  await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/v1/versions?'))).toBe(true));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
+  expect(screen.queryByRole('link', { name: 'Open setup assistant' })).not.toBeInTheDocument();
+});
+
 it('offers the setup assistant only once the install seed\'s apply is confirmed', async () => {
   fetchRoutes({
     '/api/v1/applies': { pointers: { ...pointers, live: '1', pending: '1' }, unapplied: false, items: [apply({ state: 'awaiting_confirmation', deadline: '2026-12-04T09:10:00Z' })] },
     '/api/v1/versions?': { state: 'saved', items: [{ id: '1', createdAt: '2026-12-04T09:00:00Z', actor: 'system.root', changedObjectCount: 4 }] },
   });
-  mount('/system/session', session(['configuration.read', 'configuration.write', 'configuration.apply']));
+  mount('/system/session', session(['status.read', 'configuration.read', 'configuration.write', 'configuration.apply']));
   expect(await screen.findByRole('button', { name: /Confirm/ })).toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'Open setup assistant' })).not.toBeInTheDocument();
 });

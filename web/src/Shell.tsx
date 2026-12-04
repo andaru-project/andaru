@@ -295,8 +295,8 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
   const hostname = system.data?.info.hostname;
 
   const pending = changes.data ? pendingNotice(changes.data) : null;
-  // The setup assistant reads the configuration, saves and applies it.
-  const canSetUp = ['configuration.read', 'configuration.write', 'configuration.apply'].every((c) => capabilities.has(c));
+  // The setup assistant reads the ports and the configuration, saves and applies it.
+  const canSetUp = ['status.read', 'configuration.read', 'configuration.write', 'configuration.apply'].every((c) => capabilities.has(c));
   const badge = pending ? pendingBadges[pending.kind] : undefined;
   const changesBadge = badge ? <Badge size="xs" color={badge.color} variant={badge.variant}>{badge.label}</Badge> : undefined;
   const updNotice = updateNotice(update.data);

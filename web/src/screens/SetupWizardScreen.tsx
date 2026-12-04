@@ -173,7 +173,7 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
             mgmtName: link?.name ?? mgmtSegment.name,
             mgmtIpv4Address: address,
             mgmtIpv6Mode: 'none',
-            // No pool to suggest outside a /24: the administrator enters one.
+            // No pool to suggest (not a /24, or the address lies in .100-.199): the administrator enters one.
             ...(range ? { dhcpStart: range.start, dhcpEnd: range.end } : { dhcpStart: '', dhcpEnd: '' }),
             wanMac: wan?.linkAddress ?? '',
             wanName: wan?.name ?? 'wan0',
@@ -422,7 +422,7 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
                     const range = defaultDhcpRange(val);
                     updateDraft({
                       mgmtIpv4Address: val,
-                      ...(range ? { dhcpStart: range.start, dhcpEnd: range.end } : {}),
+                      ...(range ? { dhcpStart: range.start, dhcpEnd: range.end } : { dhcpStart: '', dhcpEnd: '' }),
                     });
                   }}
                 />}
