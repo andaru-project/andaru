@@ -23,11 +23,11 @@ function routes() {
   });
 }
 
-function mount(path: string) {
+function mount(path: string, who = reader) {
   const api = new ApiClient('csrf');
   const onLogout = vi.fn();
   const onSessionLost = vi.fn();
-  const shell = (connected: boolean) => <MemoryRouter initialEntries={[path]}><Shell api={api} session={reader} connected={connected} onLogout={onLogout} onSessionLost={onSessionLost} /></MemoryRouter>;
+  const shell = (connected: boolean) => <MemoryRouter initialEntries={[path]}><Shell api={api} session={who} connected={connected} onLogout={onLogout} onSessionLost={onSessionLost} /></MemoryRouter>;
   const result = render(shell(true));
   return (connected: boolean) => result.rerender(shell(connected));
 }
@@ -189,6 +189,25 @@ it('hides the pending notice and nav badge when a newer saved version has unappl
   await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/v1/config/upgrade/preview')).toBe(true));
   expect(screen.queryByText('Saved changes are not applied yet')).not.toBeInTheDocument();
   expect(screen.queryByText('Pending')).not.toBeInTheDocument();
+});
+
+it.each([
+  ['nothing saved', [], true],
+  ['only the install seed or a factory reset saved', [{ id: '1', createdAt: '2026-12-04T09:00:00Z', actor: 'system.root', changedObjectCount: 4 }], true],
+  ['the setup assistant saved on an empty box', [{ id: '1', createdAt: '2026-12-04T09:00:00Z', actor: 'admin', changedObjectCount: 12 }], false],
+  ['the administrator saved after the install seed', [{ id: '2', createdAt: '2026-12-04T09:00:00Z', actor: 'admin', changedObjectCount: 12 }], false],
+])('offers the setup assistant when %s: %s', async (_, items, offered) => {
+  const fetchMock = fetchRoutes({
+    '/api/v1/applies': { pointers, unapplied: false, items: [] },
+    '/api/v1/versions?': { state: 'saved', items },
+  });
+  mount('/system/session', session(['configuration.read', 'configuration.apply']));
+  await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/v1/versions?'))).toBe(true));
+  if (offered) expect(await screen.findByRole('link', { name: 'Open setup assistant' })).toHaveAttribute('href', '/setup');
+  else {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
+    expect(screen.queryByRole('link', { name: 'Open setup assistant' })).not.toBeInTheDocument();
+  }
 });
 
 it('says so when the change state cannot be read: no news must not look like nothing pending', async () => {

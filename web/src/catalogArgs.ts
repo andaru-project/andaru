@@ -3468,6 +3468,7 @@ export interface CatalogArgs {
   "setup.management.ipv6": Record<never, never>;
   "setup.management.ipv6.address": Record<never, never>;
   "setup.management.ipv6.delegated": Record<never, never>;
+  "setup.management.kept": Record<never, never>;
   "setup.management.noLinks": Record<never, never>;
   "setup.management.serveDhcp": Record<never, never>;
   "setup.management.serveDns": Record<never, never>;

@@ -35,6 +35,12 @@ export interface SetupSingletonVersions {
   existingSecrets?: string[];
 }
 
+/** The saved management segment and its zone, which the assistant builds on instead of creating its own. */
+export interface SetupManagement {
+  segment: string;
+  zone: string;
+}
+
 /** Suggest a default .100-.199 DHCP range when the management IPv4 address is a /24. */
 export function defaultDhcpRange(cidr: string): { start: string; end: string } | null {
   const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/24$/.exec(cidr.trim());
@@ -54,12 +60,18 @@ function parseDnsServers(raw: string): string[] {
   return raw.split(/[\s,]+/).filter(Boolean);
 }
 
-/** Build the atomic /api/v1/config/changes batch for the setup assistant's network choices. */
+/**
+ * Build the atomic /api/v1/config/changes batch for the setup assistant's network choices. With a saved management
+ * segment, the batch builds on it and its zone and leaves them as they are.
+ */
 export function buildSetupOperations(
   draft: SetupNetworkDraft,
   versions: SetupSingletonVersions = {},
+  management?: SetupManagement,
 ): ConfigBatchOperation[] {
-  const ops: ConfigBatchOperation[] = [
+  const lanZone = management?.zone ?? '@lan_zone';
+  const mgmtSeg = management?.segment ?? '@mgmt_seg';
+  const ops: ConfigBatchOperation[] = management ? [] : [
     { op: 'create', collection: 'zones', localId: 'lan_zone', value: { name: 'LAN' } },
     {
       op: 'create',
@@ -156,7 +168,7 @@ export function buildSetupOperations(
         ? { mode: 'delegated', from: '@wan_seg', subnetId: '0', ra: { mode: draft.mgmtIpv6RaMode } }
         : { mode: 'none' };
 
-  ops.push(
+  if (!management) ops.push(
     {
       op: 'create',
       collection: 'segments',
@@ -177,7 +189,7 @@ export function buildSetupOperations(
       collection: 'dhcp',
       value: {
         name: t('setup.default.managementDhcp'),
-        segment: '@mgmt_seg',
+        segment: mgmtSeg,
         ranges: [{ first: draft.dhcpStart.trim(), last: draft.dhcpEnd.trim() }],
       },
     });
@@ -189,8 +201,8 @@ export function buildSetupOperations(
       collection: 'dns',
       expectedVersion: versions.dns ?? '0',
       value: useForward
-        ? { mode: 'forward', upstreams: dnsList.map((address) => ({ address, protocol: 'do53' })), segments: ['@mgmt_seg'] }
-        : { mode: 'recursive', segments: ['@mgmt_seg'] },
+        ? { mode: 'forward', upstreams: dnsList.map((address) => ({ address, protocol: 'do53' })), segments: [mgmtSeg] }
+        : { mode: 'recursive', segments: [mgmtSeg] },
     });
   }
   if (hasWan) {
@@ -219,7 +231,7 @@ export function buildSetupOperations(
         name: t('setup.default.ruleWebUi'),
         enabled: true,
         action: 'accept',
-        from: { zones: ['@lan_zone'], addresses: [] },
+        from: { zones: [lanZone], addresses: [] },
         to: { zones: [firewallZone], addresses: [] },
         ports: ['@port_https'],
         log: false,
@@ -247,7 +259,7 @@ export function buildSetupOperations(
           name: t('setup.default.ruleDns'),
           enabled: true,
           action: 'accept',
-          from: { zones: ['@lan_zone'], addresses: [] },
+          from: { zones: [lanZone], addresses: [] },
           to: { zones: [firewallZone], addresses: [] },
           ports: ['@port_dns_udp', '@port_dns_tcp'],
           log: false,
@@ -263,7 +275,7 @@ export function buildSetupOperations(
         name: t('setup.default.ruleLanToWan'),
         enabled: true,
         action: 'accept',
-        from: { zones: ['@lan_zone'], addresses: [] },
+        from: { zones: [lanZone], addresses: [] },
         to: { zones: ['@wan_zone'], addresses: [] },
         ports: [],
         log: false,

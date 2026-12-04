@@ -62,6 +62,55 @@ describe('SetupWizardScreen', () => {
     await vi.waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
   });
 
+  it('builds on the saved management segment of an installed or reset box instead of adding a second one', async () => {
+    const fetchMock = fetchRoutes({
+      '/api/v1/status/system': { version: '0.5.0-a.5', hostname: 'localhost', time: '2026-11-24T17:00:00Z', bootedAt: null },
+      '/api/v1/status/links': { items: sampleLinks },
+      '/api/v1/config': {
+        savedVersion: '1',
+        value: {
+          links: [{ id: 'l1', name: 'lan0', kind: 'ethernet', permanentMac: '52:54:00:aa:bb:01', mtu: 1500, enabled: true }],
+          segments: [{ id: 's1', name: 'Management LAN', link: 'l1', zone: 'z1', addressing: { ipv4: { mode: 'static', addresses: ['10.0.5.1/24'] }, ipv6: { mode: 'none' } } }],
+          zones: [{ id: 'z1', name: 'LAN' }],
+          management: { segment: 's1' },
+          roles: [],
+        },
+      },
+      'POST /api/v1/config/changes': () => new Response(JSON.stringify({ savedVersion: '2' }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+      '/api/v1/preview/network?savedVersion=2': { savedVersion: '2', resolved: [], findings: [] },
+      'POST /api/v1/applies': () => new Response(JSON.stringify({ id: '2', state: 'awaiting_confirmation', savedVersion: '2', deadline: '2026-11-24T17:03:00Z' }), { status: 201, headers: { 'Content-Type': 'application/json' } }),
+    });
+    const admin = session(['status.read', 'configuration.read', 'configuration.write', 'configuration.apply']);
+    render(<SetupWizardScreen api={new ApiClient('csrf-tok')} session={admin} onComplete={vi.fn()} />);
+
+    await screen.findByLabelText(/Appliance hostname/i);
+    expect(screen.queryByText('Existing configuration detected')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Next: Management LAN/i }));
+    // The management port and address are shown, not offered for change.
+    expect(await screen.findByText('10.0.5.1/24')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /Management IPv4 address/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('IPv6 addressing')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('DHCP pool start')).toHaveValue('10.0.5.100');
+    await userEvent.click(screen.getByRole('button', { name: /Next: WAN/i }));
+    // The saved management port is no WAN choice.
+    await userEvent.click(screen.getByLabelText(/^WAN interface/, { selector: 'input' }));
+    expect(await screen.findByRole('option', { name: /^enp2s0/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /^enp1s0/ })).not.toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(screen.getByRole('button', { name: /Next: Review & Apply/i }));
+    await userEvent.click(screen.getByRole('button', { name: /Save and apply/i }));
+    expect(await screen.findByText(/Configuration applied — confirm connectivity/i)).toBeInTheDocument();
+
+    const sent = JSON.parse(String(fetchMock.mock.calls.find(([url]) => url === '/api/v1/config/changes')?.[1]?.body)) as { expectedSavedVersion: string; operations: Array<{ op: string; collection: string; localId?: string; value?: Record<string, unknown> }> };
+    expect(sent.expectedSavedVersion).toBe('1');
+    expect(sent.operations.filter((op) => op.collection === 'management')).toEqual([]);
+    expect(sent.operations.filter((op) => ['zones', 'links', 'segments'].includes(op.collection)).map((op) => op.localId)).toEqual(['wan_zone', 'wan_link', 'wan_seg']);
+    expect(sent.operations.find((op) => op.localId === 'wan_link')?.value?.permanentMac).toBe('52:54:00:aa:bb:02');
+    expect(sent.operations.find((op) => op.collection === 'dhcp')?.value).toMatchObject({ segment: 's1', ranges: [{ first: '10.0.5.100', last: '10.0.5.199' }] });
+    expect(sent.operations.find((op) => op.collection === 'dns')?.value).toEqual({ mode: 'recursive', segments: ['s1'] });
+    for (const rule of sent.operations.filter((op) => op.collection === 'rules')) expect(rule.value?.from).toEqual({ zones: ['z1'], addresses: [] });
+  });
+
   it('retains confirmation controls if setHostname fails and rejects terminal failed applies', async () => {
     let applyCount = 0;
     fetchRoutes({
