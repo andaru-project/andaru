@@ -137,30 +137,6 @@ func runIdentity(ctx context.Context, socket string, args []string, stdout, stde
 		fmt.Fprintln(stderr, "identity administration requires root")
 		return 1
 	}
-	if spec.kind == "bootstrap" {
-		password, promptErr := readNewIdentityPassword(ctx, "New administrator password: ", "Repeat new administrator password: ")
-		if promptErr != nil {
-			fmt.Fprintln(stderr, "administrator bootstrap requires two matching passwords from a controlling terminal")
-			return 1
-		}
-		confirmation, confirmErr := readIdentityTerminalValue(ctx, "Type BOOTSTRAP to create the first administrator: ", 32)
-		if confirmErr != nil || confirmation != "BOOTSTRAP" {
-			fmt.Fprintln(stderr, "administrator bootstrap cancelled; type BOOTSTRAP exactly on a controlling terminal")
-			return 1
-		}
-		var body map[string]any
-		if json.Unmarshal(spec.payload, &body) != nil {
-			return 1
-		}
-		body["password"] = password
-		spec.payload, err = json.Marshal(body)
-		defer clear(spec.payload)
-		if err != nil {
-			fmt.Fprintln(stderr, "could not construct administrator bootstrap request")
-			return 1
-		}
-		spec.kind = "operation"
-	}
 	if spec.kind == "password" {
 		password, promptErr := readNewIdentityPassword(ctx, "New password: ", "Repeat new password: ")
 		if promptErr != nil {
@@ -220,18 +196,6 @@ func parseUsersCommand(args []string) (identityRequestSpec, error) {
 			return identityRequestSpec{}, errors.New("invalid user ID")
 		}
 		return identityRequestSpec{method: http.MethodGet, path: "/api/v1/users/" + url.PathEscape(args[1]), kind: "user"}, nil
-	case "bootstrap-admin":
-		fs, present, err := identityFlags("users bootstrap-admin", args[1:])
-		if err != nil {
-			return identityRequestSpec{}, err
-		}
-		login := fs.String("login", "", "")
-		displayName := fs.String("display-name", "", "")
-		if err = fs.Parse(args[1:]); err != nil || fs.NArg() != 0 || !present["login"] || !boundedIdentityText(*login, 64) || !boundedIdentityText(*displayName, 512) {
-			return identityRequestSpec{}, errors.New("invalid bootstrap options")
-		}
-		payload, _ := json.Marshal(map[string]any{"login": *login, "displayName": *displayName})
-		return identityRequestSpec{method: http.MethodPost, path: "/api/v1/users/bootstrap-admin", kind: "bootstrap", payload: payload, mutation: true, created: true}, nil
 	case "create":
 		return parseUserCreate(args[1:])
 	case "update":

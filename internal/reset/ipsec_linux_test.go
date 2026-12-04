@@ -38,7 +38,7 @@ func TestResetStopsIPsec(t *testing.T) {
 	}
 	write(t, filepath.Join(dir, itoa(id), "state.json"), `{"state":"confirmed","previous":null}`)
 	write(t, filepath.Join(dir, "pointers.json"), `{"confirmed":`+itoa(id)+`,"lastKnownGood":null,"pending":null,"live":`+itoa(id)+`}`)
-	b.plan("")
+	b.plan()
 	if op, err := Resume(context.Background(), b.env); err != nil || op.Phase != Up {
 		t.Fatalf("phase %s: %v", op.Phase, err)
 	}

@@ -198,7 +198,7 @@ func TestTestChannel(t *testing.T) {
 	unwritable := &secretsFile{path: filepath.Join(t.TempDir(), "missing", "secrets.json"), read: func(context.Context) (config.Outbound, error) {
 		return config.Outbound{}, nil
 	}}
-	h := newHandlerWithAllServices(nil, http.NotFoundHandler(), nil, nil, nil, nil, nil, nil, notificationsAPI{channels: someChannels, secrets: unwritable, events: events}, nil)
+	h := newHandlerWithAllServices(nil, http.NotFoundHandler(), nil, nil, nil, nil, nil, notificationsAPI{channels: someChannels, secrets: unwritable, events: events}, nil)
 	call := func(method, path string, capabilities ...authz.Capability) *httptest.ResponseRecorder {
 		t.Helper()
 		actor := requestActor{Actor: authz.Actor{Kind: authz.ActorAccount, ID: "00000000-0000-4000-8000-000000000001"},

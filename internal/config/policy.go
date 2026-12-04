@@ -33,6 +33,7 @@ const (
 	policyIcmpTypeUnknown               msg.Key = "config.policy.icmpTypeUnknown"
 	policyLeftOutRequired               msg.Key = "config.policy.leftOutRequired"
 	policyManagementRuleInvalid         msg.Key = "config.policy.managementRuleInvalid"
+	policyManagementStaticIPv4          msg.Key = "config.policy.managementStaticIPv4"
 	policyMembersOnlyGroups             msg.Key = "config.policy.membersOnlyGroups"
 	policyNetworkExpected               msg.Key = "config.policy.networkExpected"
 	policyNeverAddresses                msg.Key = "config.policy.neverAddresses"
@@ -378,8 +379,11 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 	}
 
 	if m := d.Management; m != nil {
-		if !slices.ContainsFunc(d.Segments, func(s segment) bool { return s.ID == m.Segment }) {
+		// The management segment is reached at a static IPv4 address, which a factory reset keeps.
+		if i := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == m.Segment }); i < 0 {
 			bad("/management/segment", msg.New(policySegmentMissing))
+		} else if a := d.Segments[i].Addressing.IPv4; a.Mode != "static" || len(a.Addresses) == 0 {
+			bad("/management/segment", msg.New(policyManagementStaticIPv4))
 		}
 		for j, ref := range m.AllowedSources {
 			if a := addresses[ref]; a != nil {

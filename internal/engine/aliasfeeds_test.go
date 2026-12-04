@@ -488,7 +488,7 @@ func TestAliasRequestIsSavedBeforeItIsSent(t *testing.T) {
 
 func TestAliasesAPI(t *testing.T) {
 	b := newFeedBench(t)
-	h := newHandlerWithAllServices(nil, http.NotFoundHandler(), nil, nil, nil, nil, nil, nil, nil, aliasesAPI{feeds: b.f})
+	h := newHandlerWithAllServices(nil, http.NotFoundHandler(), nil, nil, nil, nil, nil, nil, aliasesAPI{feeds: b.f})
 	call := func(method, path string, capabilities ...authz.Capability) *httptest.ResponseRecorder {
 		t.Helper()
 		actor := requestActor{Actor: authz.Actor{Kind: authz.ActorAccount, ID: "00000000-0000-4000-8000-000000000001"},

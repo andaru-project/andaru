@@ -120,7 +120,7 @@ func newHandlerWithFleet(readLinks func(context.Context) ([]host.LinkStatus, err
 }
 
 func newHandlerWithServices(readLinks func(context.Context) ([]host.LinkStatus, error), configuration, identityAPI, auditAPI, fleetAPI, updateAPI http.Handler) http.Handler {
-	return newHandlerWithAllServices(readLinks, configuration, identityAPI, auditAPI, fleetAPI, updateAPI, nil, nil, nil, nil)
+	return newHandlerWithAllServices(readLinks, configuration, identityAPI, auditAPI, fleetAPI, updateAPI, nil, nil, nil)
 }
 
 type handlerDeps struct {
@@ -130,7 +130,6 @@ type handlerDeps struct {
 	auditAPI         http.Handler
 	fleetAPI         http.Handler
 	updateAPI        http.Handler
-	setupCodeAPI     http.Handler
 	hostnameAPI      http.Handler
 	notificationsAPI http.Handler
 	aliasesAPI       http.Handler
@@ -149,7 +148,7 @@ type handlerDeps struct {
 	stateDir         string
 }
 
-func newHandlerWithAllServices(readLinks func(context.Context) ([]host.LinkStatus, error), configuration, identityAPI, auditAPI, fleetAPI, updateAPI, setupCodeAPI, hostnameAPI, notificationsAPI, aliasesAPI http.Handler) http.Handler {
+func newHandlerWithAllServices(readLinks func(context.Context) ([]host.LinkStatus, error), configuration, identityAPI, auditAPI, fleetAPI, updateAPI, hostnameAPI, notificationsAPI, aliasesAPI http.Handler) http.Handler {
 	return newHandlerWithDeps(handlerDeps{
 		readLinks:        readLinks,
 		configuration:    configuration,
@@ -157,7 +156,6 @@ func newHandlerWithAllServices(readLinks func(context.Context) ([]host.LinkStatu
 		auditAPI:         auditAPI,
 		fleetAPI:         fleetAPI,
 		updateAPI:        updateAPI,
-		setupCodeAPI:     setupCodeAPI,
 		hostnameAPI:      hostnameAPI,
 		notificationsAPI: notificationsAPI,
 		aliasesAPI:       aliasesAPI,
@@ -165,8 +163,8 @@ func newHandlerWithAllServices(readLinks func(context.Context) ([]host.LinkStatu
 }
 
 func newHandlerWithDeps(d handlerDeps) http.Handler {
-	readLinks, configuration, identityAPI, auditAPI, fleetAPI, updateAPI, setupCodeAPI, hostnameAPI, notificationsAPI, aliasesAPI, addonsAPI, stateDir :=
-		d.readLinks, d.configuration, d.identityAPI, d.auditAPI, d.fleetAPI, d.updateAPI, d.setupCodeAPI, d.hostnameAPI, d.notificationsAPI, d.aliasesAPI, d.addonsAPI, d.stateDir
+	readLinks, configuration, identityAPI, auditAPI, fleetAPI, updateAPI, hostnameAPI, notificationsAPI, aliasesAPI, addonsAPI, stateDir :=
+		d.readLinks, d.configuration, d.identityAPI, d.auditAPI, d.fleetAPI, d.updateAPI, d.hostnameAPI, d.notificationsAPI, d.aliasesAPI, d.addonsAPI, d.stateDir
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
@@ -176,10 +174,6 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 		}
 		if (r.URL.Path == "/api/v1/capabilities" || r.URL.Path == "/api/v1/roles" || strings.HasPrefix(r.URL.Path, "/api/v1/users") || strings.HasPrefix(r.URL.Path, "/api/v1/tokens")) && identityAPI != nil {
 			identityAPI.ServeHTTP(w, r)
-			return
-		}
-		if r.URL.Path == "/api/v1/setup/code" && setupCodeAPI != nil {
-			setupCodeAPI.ServeHTTP(w, r)
 			return
 		}
 		if r.URL.Path == "/api/v1/system/hostname" && hostnameAPI != nil {
@@ -254,7 +248,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 			d.retentionAPI.ServeHTTP(w, r)
 			return
 		}
-		saved := r.URL.Path == "/api/v1/schema" || r.URL.Path == "/api/v1/config" || strings.HasPrefix(r.URL.Path, "/api/v1/config/") || r.URL.Path == "/api/v1/versions" || strings.HasPrefix(r.URL.Path, "/api/v1/versions/") || r.URL.Path == previewPath || r.URL.Path == "/api/v1/kept/recovery" || isBackupPath(r.URL.Path)
+		saved := r.URL.Path == "/api/v1/schema" || r.URL.Path == "/api/v1/config" || strings.HasPrefix(r.URL.Path, "/api/v1/config/") || r.URL.Path == "/api/v1/versions" || strings.HasPrefix(r.URL.Path, "/api/v1/versions/") || r.URL.Path == previewPath || isBackupPath(r.URL.Path)
 		if saved || isAppliesPath(r.URL.Path) {
 			configuration.ServeHTTP(w, r)
 			return

@@ -184,28 +184,6 @@ func TestMetricsVirtualAddressSingle(t *testing.T) {
 	}
 }
 
-// The recovery copy is stored from the public view, which shows the listener's password with its state and names a
-// certificate the copy does not hold; it drops the listener, as it drops notification channels.
-func TestKeptRecoveryDropsMetrics(t *testing.T) {
-	d := metricsFixture(t, map[string]any{"certificate": "crt_00000000-0000-4000-8000-0000000000ff",
-		"auth": map[string]any{"method": "basic", "username": "prometheus", "password": map[string]any{"secret": "metrics_pw", "isSet": true}}})
-	d["roles"] = []any{} // the public view always lists roles, the built-in ones at least
-	raw, err := json.Marshal(map[string]any{"declaration": d, "secrets": map[string]string{"WAN_PASSWORD": "TEST_ONLY_SECRET"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	docs, err := KeptDeclaration(raw)
-	if err != nil {
-		t.Fatal(faultText(err))
-	}
-	if err = ValidateBackupDocuments(docs); err != nil {
-		t.Fatalf("%s: %s", faultText(err), docs.Configuration)
-	}
-	if bytes.Contains(docs.Configuration, []byte("metrics_pw")) {
-		t.Fatalf("the listener is kept: %s", docs.Configuration)
-	}
-}
-
 // node_exporter's port is held against the box's other services too: an OpenVPN server on it is refused.
 func TestMetricsNodeExporterPortTaken(t *testing.T) {
 	d := openvpnFixture(t, ovpnServer(map[string]any{"protocol": "tcp", "port": MetricsNodeExporterPort}))

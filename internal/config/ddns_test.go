@@ -283,27 +283,6 @@ func TestDDNSResolvesBatchLabels(t *testing.T) {
 	}
 }
 
-// The recovery copy holds only the links' secrets, so a DDNS entry's credentials are missing from it; the copy
-// drops DDNS, as it drops notification channels and the metrics listener: it is not needed to reach the box.
-func TestKeptRecoveryDropsDDNS(t *testing.T) {
-	d := ddnsFixture(t, nil)
-	d["roles"] = []any{} // the public view always lists roles, the built-in ones at least
-	raw, err := json.Marshal(map[string]any{"declaration": d, "secrets": map[string]string{"WAN_PASSWORD": "TEST_ONLY_SECRET"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	docs, err := KeptDeclaration(raw)
-	if err != nil {
-		t.Fatal(faultText(err))
-	}
-	if err = ValidateBackupDocuments(docs); err != nil {
-		t.Fatalf("%s: %s", faultText(err), docs.Configuration)
-	}
-	if bytes.Contains(docs.Configuration, []byte("ddns_cf")) {
-		t.Fatalf("the DDNS entry is kept: %s", docs.Configuration)
-	}
-}
-
 // plainSecrets is the values of loaded secrets, by name; nil when one prints as more than ***.
 func plainSecrets(m map[string]secret.SecretValue) map[string]string {
 	out := map[string]string{}

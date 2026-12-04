@@ -26,8 +26,6 @@ const (
 	identityBodyInvalid                msg.Key = "api.identity.bodyInvalid"
 	identityBodyNotAccepted            msg.Key = "api.identity.bodyNotAccepted"
 	identityBodyTooLarge               msg.Key = "api.identity.bodyTooLarge"
-	identityBootstrapInvalid           msg.Key = "api.identity.bootstrapInvalid"
-	identityBootstrapRootOnly          msg.Key = "api.identity.bootstrapRootOnly"
 	identityBuiltinPasswordRootOnly    msg.Key = "api.identity.builtinPasswordRootOnly"
 	identityContentTypeJson            msg.Key = "api.identity.contentTypeJson"
 	identityCursorInvalid              msg.Key = "api.identity.cursorInvalid"
@@ -124,12 +122,6 @@ type tokenView struct {
 	LastUsedAt             *time.Time         `json:"lastUsedAt,omitempty"`
 	RevokeOnPasswordChange bool               `json:"revokeOnPasswordChange"`
 	Revision               uint64             `json:"revision"`
-}
-
-type bootstrapAdminRequest struct {
-	Login       string `json:"login"`
-	DisplayName string `json:"displayName"`
-	Password    string `json:"password"`
 }
 
 type createUserRequest struct {
@@ -261,14 +253,6 @@ func (h *identityAPI) roles(w http.ResponseWriter, r *http.Request) {
 
 func (h *identityAPI) users(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/api/v1/users")
-	if rest == "/bootstrap-admin" {
-		if r.Method != http.MethodPost {
-			methodNotAllowed(w, r, "POST")
-			return
-		}
-		h.bootstrapAdmin(w, r)
-		return
-	}
 	if rest == "" {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead:
@@ -307,42 +291,6 @@ func (h *identityAPI) users(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
-}
-
-func (h *identityAPI) bootstrapAdmin(w http.ResponseWriter, r *http.Request) {
-	if !noQuery(w, r) {
-		return
-	}
-	actor, ok := mutationActor(w, r)
-	if !ok {
-		return
-	}
-	if !actor.Root {
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(identityBootstrapRootOnly))
-		return
-	}
-	raw, request, ok := decodeIdentityBody[bootstrapAdminRequest](w, r, 4096, "login", "displayName", "password")
-	if !ok {
-		return
-	}
-	defer clear(raw)
-	if request.Login == "" || request.Password == "" || len(request.Password) > 512 {
-		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(identityBootstrapInvalid))
-		return
-	}
-	operationID, ok := idempotencyKey(w, r)
-	if !ok {
-		return
-	}
-	execution, ok := h.executeMutation(w, r, actor, operationID, raw, audit.ActionAccountCreated, audit.CategoryProtected, "", func(ctx context.Context) (string, any, error) {
-		password := []byte(request.Password)
-		account, _, err := h.identities.BootstrapAdmin(ctx, request.Login, request.DisplayName, password)
-		clear(password)
-		return account.ID, nil, err
-	})
-	if ok {
-		writeOperationResult(w, r, execution, http.StatusCreated, "")
-	}
 }
 
 func (h *identityAPI) listUsers(w http.ResponseWriter, r *http.Request) {

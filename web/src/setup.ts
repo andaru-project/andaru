@@ -5,7 +5,6 @@ import { firewallZone, type ConfigBatchOperation } from './types';
 export interface SetupNetworkDraft {
   mgmtMac: string;
   mgmtName: string;
-  mgmtIpv4Mode: 'static' | 'dhcp';
   mgmtIpv4Address: string;
   mgmtIpv6Mode: 'none' | 'static' | 'delegated';
   mgmtIpv6Address: string;
@@ -74,7 +73,7 @@ export function buildSetupOperations(
   const isPppoe = draft.wanIpv4Mode === 'pppoe';
   const effectiveWanIpv6Mode = isPppoe && draft.wanIpv6Mode === 'static' ? 'none' : draft.wanIpv6Mode;
   const wanHasStatic = draft.wanIpv4Mode === 'static' || effectiveWanIpv6Mode === 'static';
-  const servingDns = draft.mgmtIpv4Mode === 'static' && draft.serveDns;
+  const servingDns = draft.serveDns;
   const dnsList = parseDnsServers(draft.wanDnsServers);
 
   if (hasWan) {
@@ -149,10 +148,7 @@ export function buildSetupOperations(
     });
   }
 
-  const mgmtIpv4: Record<string, unknown> =
-    draft.mgmtIpv4Mode === 'static'
-      ? { mode: 'static', addresses: [draft.mgmtIpv4Address.trim()] }
-      : { mode: 'dhcp' };
+  const mgmtIpv4: Record<string, unknown> = { mode: 'static', addresses: [draft.mgmtIpv4Address.trim()] };
   const ipv6Mode = effectiveMgmtIpv6Mode(draft);
   const mgmtIpv6: Record<string, unknown> =
     ipv6Mode === 'static'
@@ -176,7 +172,7 @@ export function buildSetupOperations(
     },
   );
 
-  if (draft.mgmtIpv4Mode === 'static' && draft.serveDhcp) {
+  if (draft.serveDhcp) {
     ops.push({
       op: 'create',
       collection: 'dhcp',

@@ -45,6 +45,7 @@ const (
 	webLoginUnavailable               msg.Key = "api.web.loginUnavailable"
 	webLogoutUnavailable              msg.Key = "api.web.logoutUnavailable"
 	webOriginUntrusted                msg.Key = "api.web.originUntrusted"
+	webPasswordChangeRequired         msg.Key = "api.web.passwordChangeRequired"
 	webPeerUnverified                 msg.Key = "api.web.peerUnverified"
 	webPreferencesContentType         msg.Key = "api.web.preferencesContentType"
 	webPreferencesNotObject           msg.Key = "api.web.preferencesNotObject"
@@ -76,7 +77,6 @@ type webAPI struct {
 	coordinator   *securityCoordinator
 	rootAPI       http.Handler
 	events        *bus.Bus
-	setupCodes    *setupCodeStore
 	stateDir      string
 	origins       map[string]struct{}
 	hosts         map[string]struct{}
@@ -99,6 +99,8 @@ type webSessionResponse struct {
 	CSRFToken          string             `json:"csrfToken"`
 	ExpiresAt          time.Time          `json:"expiresAt"`
 	IdleTimeoutSeconds int                `json:"idleTimeoutSeconds"`
+	// PasswordChangeRequired: the account must change its password before it may do anything else.
+	PasswordChangeRequired bool `json:"passwordChangeRequired"`
 }
 
 type webSessionView struct {
@@ -113,25 +115,14 @@ type webSessionPage struct {
 	Items []webSessionView `json:"items"`
 }
 
-type webStartupStatus struct {
-	SetupRequired bool `json:"setupRequired"`
-}
-
 func newWebAPI(identities identity.Store, configuration *config.Store, coordinator *securityCoordinator, rootAPI http.Handler, events *bus.Bus, stateDir string, configuredOrigins []string) (http.Handler, error) {
-	return newWebAPIWithSetupCodes(identities, configuration, coordinator, rootAPI, events, newSetupCodeStore(stateDir), stateDir, configuredOrigins)
-}
-
-func newWebAPIWithSetupCodes(identities identity.Store, configuration *config.Store, coordinator *securityCoordinator, rootAPI http.Handler, events *bus.Bus, setupCodes *setupCodeStore, stateDir string, configuredOrigins []string) (http.Handler, error) {
 	origins, hosts, err := managementOrigins(configuredOrigins)
 	if err != nil {
 		return nil, err
 	}
-	if setupCodes == nil {
-		setupCodes = newSetupCodeStore(stateDir)
-	}
 	return &webAPI{
 		identities: identities, configuration: configuration, coordinator: coordinator, rootAPI: rootAPI, events: events,
-		setupCodes: setupCodes, stateDir: stateDir, origins: origins, hosts: hosts,
+		stateDir: stateDir, origins: origins, hosts: hosts,
 	}, nil
 }
 
@@ -301,18 +292,6 @@ func (h *webAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeMessage(w, r, http.StatusMisdirectedRequest, "INVALID_HOST", msg.New(webHostInvalid))
 		return
 	}
-	if r.URL.Path == "/api/v1/startup-status" {
-		h.startupStatus(w, r)
-		return
-	}
-	if r.URL.Path == "/api/v1/setup/bootstrap" {
-		h.setupBootstrap(w, r, source)
-		return
-	}
-	if r.URL.Path == "/api/v1/setup/code" {
-		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
-		return
-	}
 	if r.URL.Path == "/api/v1/session" {
 		h.session(w, r, source)
 		return
@@ -334,25 +313,6 @@ func (h *webAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.protected(w, r, source)
-}
-
-func (h *webAPI) startupStatus(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		methodNotAllowed(w, r, "GET, HEAD")
-		return
-	}
-	if !noQuery(w, r) || !requireNoBody(w, r) {
-		return
-	}
-	revision, err := h.identities.Revision(r.Context())
-	if err != nil {
-		writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", msg.New(webIdentityStatusUnavailable))
-		return
-	}
-	if revision > 0 && h.setupCodes != nil {
-		h.setupCodes.Clear()
-	}
-	writeJSON(w, r, http.StatusOK, webStartupStatus{SetupRequired: revision == 0})
 }
 
 func (h *webAPI) session(w http.ResponseWriter, r *http.Request, source string) {
@@ -381,10 +341,10 @@ func (h *webAPI) login(w http.ResponseWriter, r *http.Request, source string) {
 	}
 	password := request.Password
 	request.Password = ""
-	h.authenticateAndStartSession(w, r, source, request.Login, password, http.StatusOK)
+	h.authenticateAndStartSession(w, r, source, request.Login, password)
 }
 
-func (h *webAPI) authenticateAndStartSession(w http.ResponseWriter, r *http.Request, source, loginName, password string, successStatus int) {
+func (h *webAPI) authenticateAndStartSession(w http.ResponseWriter, r *http.Request, source, loginName, password string) {
 	snapshot, epoch, err := h.readLiveAuthorization(r.Context())
 	if err != nil {
 		h.loginError(w, r, source, err)
@@ -418,7 +378,7 @@ func (h *webAPI) authenticateAndStartSession(w http.ResponseWriter, r *http.Requ
 	snapshot = confirmed
 	capabilities := snapshot.Resolve(result.Account.RoleIDs)
 	setSessionCookie(w, result.SessionCookie, result.ExpiresAt)
-	writeJSON(w, r, successStatus, sessionResponse(result.Account, capabilities, result.CSRFSecret, result.ExpiresAt))
+	writeJSON(w, r, http.StatusOK, sessionResponse(result.Account, capabilities, result.CSRFSecret, result.ExpiresAt, result.PasswordChangeRequired))
 }
 
 func (h *webAPI) loginError(w http.ResponseWriter, r *http.Request, source string, loginErr error) {
@@ -461,7 +421,7 @@ func (h *webAPI) currentSession(w http.ResponseWriter, r *http.Request, source s
 		}
 		return
 	}
-	writeJSON(w, r, http.StatusOK, sessionResponse(principal.Account, snapshot.Resolve(principal.Account.RoleIDs), csrf, principal.SessionExpiresAt))
+	writeJSON(w, r, http.StatusOK, sessionResponse(principal.Account, snapshot.Resolve(principal.Account.RoleIDs), csrf, principal.SessionExpiresAt, principal.PasswordChangeRequired))
 }
 
 // preferences serves what the web UI keeps for the signed-in account, such as its dashboard layout. The engine
@@ -684,6 +644,9 @@ func (h *webAPI) protected(w http.ResponseWriter, r *http.Request, source string
 			return
 		}
 	}
+	if h.refusePasswordChangeRequired(w, r, principal) {
+		return
+	}
 	actor := requestActor{Actor: principal.Actor, Source: source, AccountID: principal.Account.ID, Capabilities: slices.Clone(principal.Capabilities)}
 	if !hasCapability(actor, route.Capability) && !ownPasswordChange(actor, r.Method, r.URL.Path) {
 		h.deny(w, r, actor)
@@ -704,6 +667,21 @@ func (h *webAPI) deny(w http.ResponseWriter, r *http.Request, actor requestActor
 	writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(webCapabilityMissing))
 }
 
+// refusePasswordChangeRequired answers a request from an account that must change its password before anything else.
+// It may read its own account, which the change needs, and change the password; reading the session and signing out
+// are served before this.
+func (h *webAPI) refusePasswordChangeRequired(w http.ResponseWriter, r *http.Request, principal identity.Principal) bool {
+	if !principal.PasswordChangeRequired {
+		return false
+	}
+	own := "/api/v1/users/" + principal.Account.ID
+	if principal.Actor.Kind == authz.ActorAccount && (r.Method == http.MethodGet && r.URL.Path == own || r.Method == http.MethodPut && r.URL.Path == own+"/password") {
+		return false
+	}
+	writeMessage(w, r, http.StatusForbidden, "PASSWORD_CHANGE_REQUIRED", msg.New(webPasswordChangeRequired))
+	return true
+}
+
 func (h *webAPI) cookiePrincipal(w http.ResponseWriter, r *http.Request, _ string) (identity.Principal, string, string, authz.Snapshot, uint64, bool) {
 	principal, selector, secret, snapshot, epoch, err := h.readCookiePrincipal(r, userActivity(r))
 	if errors.Is(err, errAmbiguousCredentials) {
@@ -716,6 +694,9 @@ func (h *webAPI) cookiePrincipal(w http.ResponseWriter, r *http.Request, _ strin
 	}
 	if err != nil {
 		writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", msg.New(identityAuthenticationUnavailable))
+		return identity.Principal{}, "", "", authz.Snapshot{}, 0, false
+	}
+	if r.URL.Path != "/api/v1/session" && h.refusePasswordChangeRequired(w, r, principal) {
 		return identity.Principal{}, "", "", authz.Snapshot{}, 0, false
 	}
 	return principal, selector, secret, snapshot, epoch, true
@@ -893,13 +874,14 @@ func splitCredential(value string) (string, string, bool) {
 	return selector, secret, ok && selector != "" && secret != "" && !strings.Contains(secret, ".")
 }
 
-func sessionResponse(account identity.Account, capabilities []authz.Capability, csrf string, expires time.Time) webSessionResponse {
+func sessionResponse(account identity.Account, capabilities []authz.Capability, csrf string, expires time.Time, changeRequired bool) webSessionResponse {
 	if capabilities == nil {
 		capabilities = []authz.Capability{}
 	}
 	return webSessionResponse{
 		Account:      webAccountView{ID: account.ID, Login: account.Login, DisplayName: account.DisplayName},
 		Capabilities: capabilities, CSRFToken: csrf, ExpiresAt: expires.UTC(), IdleTimeoutSeconds: webSessionIdleSeconds,
+		PasswordChangeRequired: changeRequired,
 	}
 }
 

@@ -72,7 +72,6 @@ func TestIdentityCLIRequiresExplicitCASAndHasNoPasswordOption(t *testing.T) {
 		{"users", "disable", "12345678-1234-4234-8234-123456789abc"},
 		{"users", "delete", "12345678-1234-4234-8234-123456789abc"},
 		{"users", "password-reset", "12345678-1234-4234-8234-123456789abc", "--revision", "1", "--password", "forbidden"},
-		{"users", "bootstrap-admin", "--login", "rootadmin", "--password", "forbidden"},
 	} {
 		var stdout, stderr bytes.Buffer
 		if code := runIdentity(context.Background(), "/does/not/exist", args, &stdout, &stderr); code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "Run 'andaru ctl users --help'") {

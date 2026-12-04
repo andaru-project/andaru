@@ -51,15 +51,11 @@ func TestUplinkManagementRefused(t *testing.T) {
 			}},
 		}
 	}
-	cases := []declaration{base(), base(), base()}
-	cases[0].Segments[0].Addressing.IPv4.Gateway = "192.0.2.254"
-	cases[1].Segments[0].Addressing.IPv4.Mode = "dhcp"
-	cases[2].Links[0].Kind = "pppoe"
-	for _, d := range cases {
-		raw, err := managementLAN(d, nil)
-		if err == nil || !strings.Contains(err.Error(), "UPLINK_MANAGEMENT") || raw != nil {
-			t.Fatalf("got %q %v", raw, err)
-		}
+	d := base()
+	d.Segments[0].Addressing.IPv4.Gateway = "192.0.2.254"
+	raw, err := managementLAN(d, nil)
+	if err == nil || !strings.Contains(err.Error(), "UPLINK_MANAGEMENT") || raw != nil {
+		t.Fatalf("got %q %v", raw, err)
 	}
 }
 
@@ -84,23 +80,6 @@ func keptLAN(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	return raw
-}
-
-func TestKeptRecoveryDeclaration(t *testing.T) {
-	body := []byte(`{"declaration":{"schemaVersion":1,"links":[],"segments":[],"zones":[]},"secrets":{"WAN_PASSWORD":"TEST_ONLY_SECRET"}}`)
-	docs, err := KeptDeclaration(body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(docs.Configuration) != `{"schemaVersion":1,"links":[],"segments":[],"zones":[]}` {
-		t.Fatalf("configuration = %s", docs.Configuration)
-	}
-	if !strings.Contains(string(docs.ConfigurationSecrets), `"WAN_PASSWORD":{"kind":"password","value":"TEST_ONLY_SECRET"}`) {
-		t.Fatalf("secrets = %s", docs.ConfigurationSecrets)
-	}
-	if err = ValidateBackupDocuments(docs); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func TestKeptLANDeclaration(t *testing.T) {
@@ -135,7 +114,7 @@ func TestKeptLANRefusesUplink(t *testing.T) {
 		t.Fatal(err)
 	}
 	seg := doc["segments"].([]any)[0].(map[string]any)
-	seg["addressing"].(map[string]any)["ipv4"] = map[string]any{"mode": "dhcp"}
+	seg["addressing"].(map[string]any)["ipv4"].(map[string]any)["gateway"] = "192.0.2.254"
 	body, _ := json.Marshal(doc)
 	if _, err := KeptDeclaration(body); err == nil || !strings.Contains(err.Error(), "UPLINK_MANAGEMENT") {
 		t.Fatalf("uplink closure: %v", err)
@@ -170,23 +149,6 @@ func TestKeptLANRefusesNoAddress(t *testing.T) {
 	body, _ := json.Marshal(doc)
 	if _, err := KeptDeclaration(body); err == nil || !strings.Contains(err.Error(), "NO_ADDRESS") {
 		t.Fatalf("addressless management LAN: %v", err)
-	}
-}
-
-// The engine stores recovery/ from the public view, which carries the built-in roles a stored declaration may not.
-func TestKeptRecoveryDropsBuiltInRoles(t *testing.T) {
-	d := policyFixture(t)
-	d["roles"] = []any{
-		map[string]any{"id": "administrator", "name": "Administrator", "capabilities": []any{"configuration.read"}, "builtIn": "administrator"},
-		map[string]any{"id": "read-only", "name": "Read-only", "capabilities": []any{"configuration.read"}, "builtIn": "read-only"},
-	}
-	body, _ := json.Marshal(map[string]any{"declaration": d, "secrets": map[string]string{"WAN_PASSWORD": "TEST_ONLY_SECRET"}})
-	docs, err := KeptDeclaration(body)
-	if err != nil {
-		t.Fatalf("a recovery copy with the built-in roles: %v", err)
-	}
-	if strings.Contains(string(docs.Configuration), "builtIn") {
-		t.Fatalf("built-in roles kept: %s", docs.Configuration)
 	}
 }
 
@@ -235,24 +197,6 @@ func TestKeptSegmentLeavesIncompleteLegacyAdvertisements(t *testing.T) {
 	}
 }
 
-// Schema 3 requires the roles key, so a copy kept under it with only the built-in roles keeps an empty list.
-func TestKeptRecoveryOfSchema3WithoutCustomRolesRestores(t *testing.T) {
-	var d map[string]any
-	if err := json.Unmarshal(legacyDocument(t), &d); err != nil {
-		t.Fatal(err)
-	}
-	d["schemaVersion"] = 3
-	d["roles"] = []any{map[string]any{"id": "administrator", "name": "Administrator", "capabilities": []any{"configuration.read"}, "builtIn": "administrator"}}
-	body, _ := json.Marshal(map[string]any{"declaration": d})
-	docs, err := KeptDeclaration(body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := ValidateBackupDocuments(RestoreDocuments{Configuration: docs.Configuration}); err != nil {
-		t.Fatalf("kept schema 3 copy refused: %v\n%s", err, docs.Configuration)
-	}
-}
-
 func TestKeptLANPreservesLiteralAllowedSources(t *testing.T) {
 	d := policyFixture(t)
 	d["management"] = map[string]any{
@@ -279,26 +223,16 @@ func TestKeptLANPreservesLiteralAllowedSources(t *testing.T) {
 	}
 }
 
-// A kept copy holds no private keys, so it restores without the PKI section and the certificate management named.
+// A kept copy holds no private keys, so it restores without the certificate management named.
 func TestKeptCopiesDropCertificates(t *testing.T) {
-	body := []byte(`{"declaration":{"schemaVersion":4,"links":[],"segments":[],"zones":[],"roles":[],"pki":{"tlsCryptKeys":[{"id":"tck_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f","name":"tc","keyRef":{"secret":"pki_tc","isSet":true,"updatedAt":"2026-11-28T00:00:00Z","version":"3"}}]}},"secrets":{}}`)
-	docs, err := KeptDeclaration(body)
-	if err != nil {
-		t.Fatal(faultText(err), string(docs.Configuration))
-	}
-	if strings.Contains(string(docs.Configuration), "pki") {
-		t.Fatalf("configuration = %s", docs.Configuration)
-	}
-	if err = ValidateBackupDocuments(docs); err != nil {
-		t.Fatal(err)
-	}
 	var lan map[string]any
 	if err := json.Unmarshal(keptLAN(t), &lan); err != nil {
 		t.Fatal(err)
 	}
 	lan["management"].(map[string]any)["certificate"] = "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"
 	raw, _ := json.Marshal(lan)
-	if docs, err = KeptDeclaration(raw); err != nil {
+	docs, err := KeptDeclaration(raw)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if err = ValidateBackupDocuments(docs); err != nil || strings.Contains(string(docs.Configuration), "crt_") {

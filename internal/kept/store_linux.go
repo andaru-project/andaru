@@ -154,7 +154,7 @@ func LiveTreeUsable(stateDir string) bool {
 
 func validName(name Name) bool {
 	switch name {
-	case "recovery", "first", "last-lan":
+	case "first", "last-lan":
 		return true
 	default:
 		return false

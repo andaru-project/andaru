@@ -15,7 +15,6 @@ import (
 
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/gitsync"
-	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/outbound"
 	"github.com/andaru-project/andaru/internal/reset"
 )
@@ -61,23 +60,6 @@ func runFactoryReset(ctx context.Context, socket string, args []string, stdout, 
 		fmt.Fprintln(stdout, "factory reset aborted")
 		return 0
 	}
-	password, err := readTerminalLine(ctx, "New admin password (empty for the default, admin): ", true)
-	if err == nil && password != "" {
-		var again string
-		again, err = readTerminalLine(ctx, "Repeat the new admin password: ", true)
-		if err == nil && again != password {
-			err = errors.New("the passwords do not match")
-		}
-	}
-	if err != nil {
-		fmt.Fprintln(stderr, "factory reset cancelled:", err)
-		return 1
-	}
-	verifier, err := identity.HashResetPassword(ctx, []byte(password))
-	if err != nil {
-		fmt.Fprintln(stderr, "factory reset cancelled: the password does not meet the password policy")
-		return 1
-	}
 	path, err := readTerminalLine(ctx, "Write a portable backup first? Path for it, empty to skip: ", false)
 	if err != nil {
 		fmt.Fprintln(stderr, "factory reset cancelled:", err)
@@ -99,13 +81,13 @@ func runFactoryReset(ctx context.Context, socket string, args []string, stdout, 
 		return 1
 	}
 	fmt.Fprintln(stderr, "Factory reset deletes every Andaru account, setting, generation and audit record in "+resetStateDir+".")
-	fmt.Fprintln(stderr, "The box comes back on the stored recovery network, else on the last LAN an administrator used.")
+	fmt.Fprintln(stderr, "The box comes back on the last LAN an administrator used, with the account admin, password admin.")
 	phrase, err := readTerminalLine(ctx, "Type FACTORY RESET to continue: ", false)
 	if err != nil || phrase != "FACTORY RESET" {
 		fmt.Fprintln(stderr, "factory reset cancelled; type FACTORY RESET exactly")
 		return 1
 	}
-	if _, err = reset.Plan(ctx, env, verifier, path != "", answer == "y" || answer == "Y"); err != nil {
+	if _, err = reset.Plan(ctx, env, path != "", answer == "y" || answer == "Y"); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}

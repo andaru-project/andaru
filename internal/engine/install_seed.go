@@ -32,7 +32,6 @@ const (
 	consoleSeedPending   msg.Key = "api.console.seedPending"
 	consoleSeedRefused   msg.Key = "api.console.seedRefused"
 	consoleSeedReturned  msg.Key = "api.console.seedRolledBack"
-	consoleSetupCode     msg.Key = "api.console.setupCode"
 	consoleWeb           msg.Key = "api.console.web"
 	installSeedNotSaved  msg.Key = "api.installSeed.notSaved"
 	installSeedNotActive msg.Key = "api.installSeed.notApplied"
@@ -104,7 +103,7 @@ func (s *installSeed) fresh() (bool, error) {
 	if g, err := s.first(); err != nil || g != nil {
 		return false, err
 	}
-	for _, name := range []string{"recovery", "first", "last-lan"} {
+	for _, name := range []string{"first", "last-lan"} {
 		if _, err := os.Lstat(filepath.Join(s.keptRoot, name)); !errors.Is(err, fs.ErrNotExist) {
 			return false, err
 		}
@@ -134,9 +133,6 @@ func (s *installSeed) apply(ctx context.Context) {
 			refused = msg.Wrap(installSeedNotSaved, err)
 		}
 	}
-	if seed.WAN != nil && seed.WAN.PPPoE != nil {
-		clear(seed.WAN.PPPoE.Password)
-	}
 	if refused != nil {
 		s.refuse(ctx, refused)
 		return
@@ -150,8 +146,8 @@ func (s *installSeed) apply(ctx context.Context) {
 	clear(body)
 	if code != http.StatusOK {
 		s.refuse(ctx, msg.Wrap(installSeedNotSaved, errors.New(reply)))
-		// The store refused what the seed holds, so nothing later is the seed's: its record goes, and with it any
-		// password. A failure of the store itself keeps the record, for the operator.
+		// The store refused what the seed holds, so nothing later is the seed's: its record goes. A failure of the
+		// store itself keeps the record, for the operator.
 		if code >= 400 && code < 500 {
 			if err = errors.Join(os.Remove(s.record()), syncStateDir(s.stateDir)); err != nil {
 				slog.ErrorContext(ctx, "delete the install settings", "error", err)
@@ -192,9 +188,9 @@ func (s *installSeed) call(ctx context.Context, path string, body []byte) (int, 
 	return w.Code, text, w.Header().Get("Andaru-Saved-Version")
 }
 
-// consoleText is what the console shows above its login prompt: where the web interface is and its certificate, the
-// setup code while there is no account, and how the install settings stand.
-func (s *installSeed) consoleText(revision int64, code string) string {
+// consoleText is what the console shows above its login prompt: where the web interface is and its certificate, and
+// how the install settings stand.
+func (s *installSeed) consoleText() string {
 	var lines []string
 	if conf, err := os.ReadFile(filepath.Join(systemRoot, render.WebConf)); err == nil {
 		var origins []string
@@ -208,9 +204,6 @@ func (s *installSeed) consoleText(revision int64, code string) string {
 		if sum := generation.WebCertificateSHA256(systemRoot); sum != "" {
 			lines = append(lines, msg.New(consoleFingerprint).With(map[string]any{"fingerprint": sum}).Error())
 		}
-	}
-	if revision == 0 && code != "" {
-		lines = append(lines, msg.New(consoleSetupCode).With(map[string]any{"code": code}).Error())
 	}
 	s.mu.Lock()
 	refused := s.refused
@@ -232,15 +225,10 @@ func (s *installSeed) consoleText(revision int64, code string) string {
 
 // showOnConsole keeps the console's text current, every few seconds, until ctx ends. agetty shows it the next time it
 // draws the login prompt, which a change asks it to do now.
-func (s *installSeed) showOnConsole(ctx context.Context, revision func(context.Context) (int64, error), code func() (string, error)) {
+func (s *installSeed) showOnConsole(ctx context.Context) {
 	shown := "\x00"
 	for {
-		rev, err := revision(ctx)
-		setup := ""
-		if err == nil && rev == 0 {
-			setup, _ = code()
-		}
-		if text := s.consoleText(rev, setup); err == nil && text != shown {
+		if text := s.consoleText(); text != shown {
 			if werr := writeConsole(text); werr != nil {
 				slog.WarnContext(ctx, "show the web interface on the console", "error", werr)
 			} else {
@@ -266,8 +254,7 @@ func writeConsole(text string) error {
 		}
 		return nil
 	}
-	// 0600: it holds the setup code, which only root may read; agetty reads it as root.
-	return writeFileAtomic(consoleIssue, []byte(text), 0o600)
+	return writeFileAtomic(consoleIssue, []byte(text), 0o644)
 }
 
 func syncStateDir(dir string) error {

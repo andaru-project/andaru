@@ -1,5 +1,5 @@
-// Package reset runs the root-local factory reset: it wipes /var/lib/andaru and brings the box up on the kept
-// recovery copy, else on the last LAN, with one admin account. Every phase is journaled outside the wiped tree
+// Package reset runs the root-local factory reset: it wipes /var/lib/andaru and brings the box up on the last LAN,
+// with one admin account. Every phase is journaled outside the wiped tree
 // and resumes after a crash or a power loss.
 package reset
 
@@ -25,30 +25,28 @@ const MarkerName = ".andaru-reset"
 type Phase string
 
 const (
-	Planned          Phase = "planned"
-	Stopped          Phase = "stopped"
-	TornDown         Phase = "torn-down"
-	Wiped            Phase = "wiped"
-	Fresh            Phase = "fresh"
-	ApplyingRecovery Phase = "applying-recovery"
-	ApplyingLastLAN  Phase = "applying-last-lan"
-	Up               Phase = "up"
-	ConsoleRequired  Phase = "console-required"
+	Planned         Phase = "planned"
+	Stopped         Phase = "stopped"
+	TornDown        Phase = "torn-down"
+	Wiped           Phase = "wiped"
+	Fresh           Phase = "fresh"
+	ApplyingLastLAN Phase = "applying-last-lan"
+	Up              Phase = "up"
+	ConsoleRequired Phase = "console-required"
 )
 
 // order ranks the phases; a resume never moves backwards.
-var order = map[Phase]int{Planned: 0, Stopped: 1, TornDown: 2, Wiped: 3, Fresh: 4, ApplyingRecovery: 5, ApplyingLastLAN: 6, Up: 7, ConsoleRequired: 7}
+var order = map[Phase]int{Planned: 0, Stopped: 1, TornDown: 2, Wiped: 3, Fresh: 4, ApplyingLastLAN: 5, Up: 6, ConsoleRequired: 6}
 
-// Operation is the journal. The verifier is the new admin's password hash, never the password.
+// Operation is the journal.
 type Operation struct {
 	ID        string               `json:"id"`
 	Phase     Phase                `json:"phase"`
 	Ownership generation.Ownership `json:"ownership"`
 	// OwnershipKnown records that Ownership was read from the old tree; until then it says nothing.
-	OwnershipKnown bool   `json:"ownershipKnown,omitempty"`
-	Verifier       []byte `json:"verifier"`
-	Backup         bool   `json:"backup"`
-	Reboot         bool   `json:"reboot"`
+	OwnershipKnown bool `json:"ownershipKnown,omitempty"`
+	Backup         bool `json:"backup"`
+	Reboot         bool `json:"reboot"`
 	// Units are Andaru's units that were active before the reset; only they start again. Stopping records that
 	// they were sampled and a stop may have begun: from then on the sample is reused and the reset cannot be aborted.
 	Units    []string `json:"units"`

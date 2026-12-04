@@ -1,6 +1,6 @@
 #!/bin/sh
 # Andaru's installer. It runs in the install ISO's live system, on the screen and on the serial console, one session
-# at a time. It asks for the target disk and the first settings, installs Fedora CoreOS from the ISO with Andaru's
+# at a time. It asks for the target disk and the management address, installs Fedora CoreOS from the ISO with Andaru's
 # destination config, and leaves Andaru's image archive and the seed (docs/dev/install-seed.md) in the installed
 # /var/andaru-install. The installed box rebases onto the archive offline on its first boot.
 #
@@ -17,8 +17,6 @@ MIN_DISK=8000000000    # Fedora CoreOS's minimum
 SMALL_DISK=20000000000 # below this, add-ons will need more room
 STATEROOT_VAR=ostree/deploy/fedora-coreos/var
 TITLE="Andaru installer"
-NL='
-'
 # A jq prelude: "NAME | top" gives the disk a device sits on.
 # shellcheck disable=SC2016 # jq's variables
 TOP_DISK='(.blockdevices | map({(.name): .}) | add) as $m | def top: if $m[.].pkname then $m[.].pkname | top else . end;'
@@ -59,16 +57,8 @@ ask() {
 yes_no() {
 	ui --yesno "$1" 12 76 >/dev/null
 }
-no_yes() {
-	ui --defaultno --yesno "$1" 12 76 >/dev/null
-}
-# bool QUESTION...: "true" for Yes, "false" for No; Escape fails, to cancel.
-bool() {
-	"$@"
-	case $? in 0) echo true ;; 1) echo false ;; *) return 1 ;; esac
-}
 
-# --- Form checks: each answer on its own, as Andaru's validator (internal/config/validate.go) would ---------------
+# --- Form check: the address, as Andaru's validator (internal/config/validate.go) would ---------------------------
 
 # number VALUE MIN MAX: a decimal with no leading zero, in range.
 number() {
@@ -106,169 +96,6 @@ ip4_local() (
 	n=$(($(ip4_int "$addr") & host))
 	[ "$n" -ne 0 ] && [ "$n" -ne "$host" ]
 )
-# ip6_hex ADDRESS prints an IPv6 address as 32 lowercase hex digits, or fails. A zone is refused.
-ip6_hex() {
-	printf '%s\n' "$1" | awk '
-		function group(g) {
-			if (g !~ /^[0-9a-f][0-9a-f]?[0-9a-f]?[0-9a-f]?$/) exit 1
-			return substr("0000", 1, 4 - length(g)) g
-		}
-		NR > 1 { exit 1 }
-		{
-			s = tolower($0)
-			if (s == "" || s ~ /[^0-9a-f:.]/) exit 1
-			if (index(s, ".")) {
-				v4 = s; sub(/.*:/, "", v4)
-				if (v4 == s || split(v4, o, ".") != 4) exit 1
-				for (i = 1; i <= 4; i++) if (o[i] !~ /^(0|[1-9][0-9]?[0-9]?)$/ || o[i] + 0 > 255) exit 1
-				s = substr(s, 1, length(s) - length(v4)) sprintf("%x:%x", o[1] * 256 + o[2], o[3] * 256 + o[4])
-			}
-			d = index(s, "::")
-			if (d) {
-				head = substr(s, 1, d - 1); rest = substr(s, d + 2)
-			} else {
-				head = s; rest = ""
-			}
-			nh = head == "" ? 0 : split(head, h, ":")
-			nr = rest == "" ? 0 : split(rest, r, ":")
-			if (d ? nh + nr > 7 : nh != 8) exit 1
-			out = ""
-			for (i = 1; i <= nh; i++) out = out group(h[i])
-			for (i = 0; i < 8 - nh - nr; i++) out = out "0000"
-			for (i = 1; i <= nr; i++) out = out group(r[i])
-			print out
-		}'
-}
-# ip6_unicast ADDRESS: not unspecified, loopback, multicast or IPv4-mapped.
-ip6_unicast() (
-	x=$(ip6_hex "$1") || exit 1
-	case $x in
-	00000000000000000000000000000000 | 00000000000000000000000000000001 | ff* | 00000000000000000000ffff*) exit 1 ;;
-	esac
-)
-ip6_link_local() (
-	x=$(ip6_hex "$1") || exit 1
-	case $x in fe[89ab]*) exit 0 ;; esac
-	exit 1
-)
-ip6_local() (
-	addr=${1%/*} len=${1##*/}
-	[ "$addr" != "$1" ] && number "$len" 1 128 && ip6_unicast "$addr"
-)
-# ppp_answer TEXT: a PPPoE user name or password. pppd truncates either past 255 bytes, so Andaru's renderer refuses
-# them; a control character (C0 or C1, as the renderer's unicode.IsControl) would end pppd's word. Text that is not
-# UTF-8 would reach the seed changed, as jq replaces each invalid byte: jq must give the text back unchanged.
-ppp_answer() {
-	case $1 in '' | *"$NL"*) return 1 ;; esac
-	[ "$(printf '%s' "$1" | wc -c)" -le 255 ] &&
-		[ "$(PPP_TEXT=$1 jq -nj '$ENV.PPP_TEXT | if test("\\p{Cc}") then "" else . end')" = "$1" ]
-}
-# dns_servers LIST: one to eight space-separated servers, IPv4 or IPv6, none link-local, none twice.
-dns_servers() (
-	set -f
-	# shellcheck disable=SC2086 # the list is split on spaces
-	set -- $1
-	[ $# -ge 1 ] && [ $# -le 8 ] || exit 1
-	seen=" "
-	for s; do
-		if ip4_unicast "$s"; then
-			[ $(($(ip4_int "$s") >> 16)) -ne $((169 * 256 + 254)) ] || exit 1 # 169.254.0.0/16
-			key=$s
-		else
-			ip6_unicast "$s" && ! ip6_link_local "$s" || exit 1
-			key=$(ip6_hex "$s")
-		fi
-		case $seen in *" $key "*) exit 1 ;; esac
-		seen="$seen$key "
-	done
-)
-# duid VALUE: colon-separated hex bytes, at most 130, of DUID type 1 to 4 with the length its type needs.
-duid() (
-	case $1 in *"$NL"*) exit 1 ;; esac
-	printf '%s\n' "$1" | grep -Eqx '[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){3,129}' || exit 1
-	rest=$(((${#1} + 1) / 3 - 2))
-	case $1 in
-	00:01:*) [ "$rest" -ge 7 ] ;;
-	00:02:*) [ "$rest" -ge 5 ] ;;
-	00:03:*) [ "$rest" -ge 3 ] ;;
-	00:04:*) [ "$rest" -eq 16 ] ;;
-	*) exit 1 ;;
-	esac
-)
-# subnet_id ID REQUEST: 1 to 4 hex digits, below 2^(64 - REQUEST).
-subnet_id() (
-	case $1 in '' | *[!0-9A-Fa-f]* | ?????*) exit 1 ;; esac
-	bits=$((64 - $2))
-	[ "$bits" -ge 16 ] || [ $((0x$1)) -lt $((1 << bits)) ]
-)
-optional_request_length() {
-	[ -z "$1" ] || number "$1" 1 64
-}
-# words LIST: the list with single spaces, as the seed writes it.
-words() (
-	set -f
-	# shellcheck disable=SC2086 # split on whitespace
-	set -- $1
-	printf '%s\n' "$*"
-)
-optional_duid() {
-	[ -z "$1" ] || duid "$1"
-}
-
-# --- SSH key ------------------------------------------------------------------------------------------------------
-
-# ssh_key TEXT checks one public key: no options, no private key, no control bytes. It must pass ssh-keygen -l, and an
-# RSA key must have at least 2048 bits.
-ssh_key() (
-	case $1 in *"$NL"*) exit 1 ;; esac
-	printf '%s\n' "$1" | LC_ALL=C grep -Eqx '(ssh-ed25519|sk-ssh-ed25519@openssh\.com|ecdsa-sha2-nistp(256|384|521)|sk-ecdsa-sha2-nistp256@openssh\.com|ssh-rsa) [A-Za-z0-9+/]+=*( [[:print:]]{0,256})?' ||
-		exit 1
-	tmp=$(mktemp) || exit 1
-	trap 'rm -f "$tmp"' EXIT
-	printf '%s\n' "$1" >"$tmp"
-	bits=$(ssh-keygen -l -f "$tmp" 2>/dev/null) || exit 1
-	case $1 in ssh-rsa\ *) [ "${bits%% *}" -ge 2048 ] ;; esac
-)
-# read_key_file FILE: a regular file, not a link, read up to 16 KiB. A Windows editor's byte-order mark and CR line
-# endings are dropped.
-read_key_file() {
-	[ -f "$1" ] && [ ! -L "$1" ] || return 1
-	head -c 16384 "$1" | sed '1s/^\xEF\xBB\xBF//; s/\r$//'
-}
-# mount_ro DEVICE DIR FSTYPE mounts read-only, never replaying a journal: a plain ro mount of ext4, XFS or btrfs still
-# writes its log to the device. Other filesystems with a journal are not searched.
-mount_ro() {
-	case $3 in
-	ext2 | ext3 | ext4) opts=,noload ;;
-	xfs) opts=,norecovery ;;
-	btrfs) opts=,nologreplay ;;
-	vfat | exfat | iso9660 | udf) opts='' ;;
-	*) return 1 ;;
-	esac
-	mount -t "$3" -o "ro,nosuid,nodev,noexec$opts" "$1" "$2" 2>/dev/null
-}
-# key_files LSBLK BOOT TARGET copies each andaru-ssh.pub found at the root of a filesystem on a disk other than the
-# boot medium and the target into the current directory, as key.N, and prints the devices it came from.
-key_files() {
-	i=0
-	printf '%s\n' "$1" | jq -r --arg boot "$2" --arg target "$3" "$TOP_DISK"'
-		.blockdevices[] | select(.fstype != null) | select((.name | top) as $t | $t != $boot and $t != $target)
-		| "\(.path) \(.fstype)"' >filesystems
-	while read -r dev fstype; do
-		dir=$(mktemp -d) || continue
-		if mount_ro "$dev" "$dir" "$fstype"; then
-			if read_key_file "$dir/andaru-ssh.pub" >"key.$i"; then
-				echo "$dev"
-				i=$((i + 1))
-			else
-				rm -f "key.$i"
-			fi
-			umount "$dir"
-		fi
-		rmdir "$dir"
-	done <filesystems
-	rm -f filesystems
-}
 
 # --- Disks --------------------------------------------------------------------------------------------------------
 
@@ -360,10 +187,9 @@ driver() {
 carrier() {
 	[ "$(cat "$SYS/class/net/$1/carrier" 2>/dev/null)" = 1 ] && echo link || echo "no link"
 }
-# nic_menu LIST EXCEPT prints menu items "NAME" "MAC DRIVER CARRIER" for each NIC but EXCEPT.
+# nic_menu LIST prints menu items "NAME" "MAC DRIVER CARRIER" for each NIC.
 nic_menu() {
 	printf '%s\n' "$1" | while read -r name mac; do
-		[ "$name" != "$2" ] || continue
 		printf '%s\n%s\n' "$name" "$mac  $(driver "$name")  $(carrier "$name")"
 	done
 }
@@ -375,35 +201,10 @@ nic_mac() {
 
 # seed_json prints the seed from the answers, with jq: never by string concatenation.
 seed_json() {
-	# The password goes in jq's environment, not its arguments, which the process list shows.
-	PPP_PASSWORD=$W_PPP_PASSWORD jq -n --arg mmac "$M_MAC" --arg m4 "$M4_MODE" --arg m4a "$M4_ADDR" --arg ds "$DHCP_START" --arg de "$DHCP_END" \
-		--arg sdns "$SERVE_DNS" --arg m6 "$M6_MODE" --arg m6a "$M6_ADDR" --arg sub "$M6_SUBNET" --arg ra "$M6_RA" \
-		--arg wmac "$W_MAC" --arg w4 "$W4_MODE" --arg w4a "$W4_ADDR" --arg w4g "$W4_GW" --arg w6 "$W6_MODE" \
-		--arg w6a "$W6_ADDR" --arg w6g "$W6_GW" --arg rpl "$W6_REQUEST" --arg po "$W6_PREFIX_ONLY" \
-		--arg wr "$W6_WITHOUT_RA" --arg sr "$W6_SEND_RELEASE" --arg duid "$W6_DUID" --arg wdns "$W_DNS" \
-		--arg kt "$KEY_TYPE" --arg kb "$KEY_BLOB" --arg kc "$KEY_COMMENT" --arg pu "$W_PPP_USER" '
-	def opt($k; $v): if $v == "" then {} else {($k): $v} end;
-	def flag($k; $v): if $v == "" then {} else {($k): ($v == "true")} end;
-	def ip($mode; $addr; $gw): {mode: $mode} + if $mode == "static" then {addresses: [$addr]} + opt("gateway"; $gw) else {} end;
-	{version: 1,
-	 management: ({mac: $mmac, addressing: {ipv4: ip($m4; $m4a; ""), ipv6: (ip($m6; $m6a; "")
-			+ (if $m6 == "delegated" then {from: "@wan", subnetId: $sub} else {} end)
-			+ if $ra == "" then {} else {ra: {mode: $ra}} end)}}
-		+ if $m4 == "static" then {serve: ((if $ds == "" then {} else {dhcp: {"start": $ds, "end": $de}} end) + {dns: ($sdns == "true")})} else {} end)}
-	+ (if $wmac == "" then {} else
-		{wan: ({mac: $wmac, addressing: ({ipv4: ip($w4; $w4a; $w4g), ipv6: (ip($w6; $w6a; $w6g)
-			+ if $w6 == "dhcp6" then
-				(if $rpl == "" then {} else {requestPrefixLength: ($rpl | tonumber)} end)
-				+ flag("prefixOnly"; $po) + flag("withoutRA"; $wr) + flag("sendRelease"; $sr) + opt("duid"; $duid)
-			else {} end)}
-			+ if $wdns == "" then {} else {dns: {servers: ($wdns | split(" "))}} end)}
-			+ if $pu == "" then {} else {pppoe: {username: $pu, password: $ENV.PPP_PASSWORD}} end)} end)
-	+ {sshKeys: (if $kt == "" then [] else [{type: $kt, blob: $kb, comment: $kc}] end)}'
+	jq -n --arg mac "$M_MAC" --arg address "$M_ADDR" '{version: 1, management: {mac: $mac, address: $address}}'
 }
 reset_answers() {
-	DISK='' DISK_NAME='' DISK_LINE='' DISK_SEQ='' DISK_FROM_CMDLINE='' M_NIC='' M_MAC='' M4_MODE='' M4_ADDR='' DHCP_START='' DHCP_END='' SERVE_DNS=''
-	M6_MODE='' M6_ADDR='' M6_SUBNET='' M6_RA='' W_NIC='' W_MAC='' W4_MODE='' W4_ADDR='' W4_GW='' W6_MODE='' W6_ADDR='' W6_GW='' W6_REQUEST=''
-	W6_PREFIX_ONLY='' W6_WITHOUT_RA='' W6_SEND_RELEASE='' W6_DUID='' W_DNS='' W_PPP_USER='' W_PPP_PASSWORD='' KEY_TYPE='' KEY_BLOB='' KEY_COMMENT=''
+	DISK='' DISK_NAME='' DISK_LINE='' DISK_SEQ='' DISK_FROM_CMDLINE='' M_NIC='' M_MAC='' M_ADDR=''
 }
 
 # --- The questions ------------------------------------------------------------------------------------------------
@@ -453,18 +254,11 @@ choose_ports() {
 	sleep 3 # for the carriers to show
 	set --
 	while IFS='' read -r item; do [ -z "$item" ] || set -- "$@" "$item"; done <<EOF
-$(nic_menu "$LIST" "")
+$(nic_menu "$LIST")
 EOF
 	M_NIC=$(pick "The management port: the network you will manage Andaru from." "" "$@") || return 1
 	M_MAC=$(nic_mac "$LIST" "$M_NIC")
-	unique_mac "$M_NIC" "$M_MAC" || return 1
-	set --
-	while IFS='' read -r item; do [ -z "$item" ] || set -- "$@" "$item"; done <<EOF
-$(nic_menu "$LIST" "$M_NIC")
-EOF
-	W_NIC=$(pick "The WAN port: the Internet side." "" "$@" none "No WAN yet") || return 1
-	if [ "$W_NIC" = none ]; then W_NIC='' W_MAC=''; else W_MAC=$(nic_mac "$LIST" "$W_NIC"); fi
-	[ -z "$W_NIC" ] || unique_mac "$W_NIC" "$W_MAC"
+	unique_mac "$M_NIC" "$M_MAC"
 }
 # unique_mac NAME MAC: Andaru tells its ports apart by MAC, so no other port may share it.
 unique_mac() {
@@ -472,211 +266,18 @@ unique_mac() {
 	say "Another port has $1's MAC address ($2), so Andaru could not tell them apart."
 	return 1
 }
-PPP_REFUSAL="Enter up to 255 bytes of text (an accented or non-Latin letter takes two or more), with no control characters."
-# ppp_password asks for the PPPoE password twice, hidden, until both match and the answer is one the schema takes.
-ppp_password() {
-	while :; do
-		ppp_first=$(ui --passwordbox "PPPoE password" 10 76) || return 1
-		ppp_again=$(ui --passwordbox "PPPoE password, again" 10 76) || return 1
-		if [ "$ppp_first" != "$ppp_again" ]; then
-			say "The passwords differ."
-		elif ppp_answer "$ppp_first"; then
-			printf '%s\n' "$ppp_first"
-			return 0
-		else
-			say "$PPP_REFUSAL"
-		fi
-	done
-}
-wan_addressing() {
-	[ -n "$W_NIC" ] || return 0
-	while :; do
-		W4_MODE=$(pick "WAN IPv4" dhcp dhcp "Address from the ISP's DHCP server" ppp "PPPoE, with a user name and password from the ISP" static "Static address" none "No IPv4") || return 1
-		W4_ADDR='' W4_GW='' W_PPP_USER='' W_PPP_PASSWORD=''
-		case $W4_MODE in
-		static)
-			W4_ADDR=$(ask "WAN IPv4 address and prefix length, such as 203.0.113.2/24" "" ip4_local "That is not a usable IPv4 host address with its prefix length.") || return 1
-			W4_GW=$(ask "WAN IPv4 gateway" "" ip4_unicast "That is not a usable IPv4 address.") || return 1
-			;;
-		ppp)
-			W_PPP_USER=$(ask "PPPoE user name" "" ppp_answer "$PPP_REFUSAL") || return 1
-			W_PPP_PASSWORD=$(ppp_password) || return 1
-			;;
-		esac
-		# Over PPPoE, IPv6 comes from the session: there is no static address to give.
-		set -- dhcp6 "DHCPv6, and a delegated prefix if asked for" slaac "SLAAC from the ISP's router advertisements"
-		[ "$W4_MODE" = ppp ] || set -- "$@" static "Static address"
-		W6_MODE=$(pick "WAN IPv6" dhcp6 "$@" none "No IPv6") || return 1
-		W6_ADDR='' W6_GW='' W6_REQUEST='' W6_PREFIX_ONLY='' W6_WITHOUT_RA='' W6_SEND_RELEASE='' W6_DUID=''
-		case $W6_MODE in
-		static)
-			W6_ADDR=$(ask "WAN IPv6 address and prefix length, such as 2001:db8:1::2/64" "" ip6_local "That is not a usable IPv6 address with its prefix length.") || return 1
-			W6_GW=$(ask "WAN IPv6 gateway (it may be link-local)" "" ip6_unicast "That is not a usable IPv6 address.") || return 1
-			;;
-		dhcp6)
-			W6_REQUEST=$(ask "Prefix length to ask the ISP to delegate, 1 to 64, so the management network can have IPv6 from it. Empty asks for none." 56 optional_request_length "Enter a number from 1 to 64, or nothing.") || return 1
-			advanced=$(bool no_yes "Set advanced DHCPv6 options (prefix only, without RA, release, DUID)?") || return 1
-			if [ "$advanced" = true ]; then
-				if [ -n "$W6_REQUEST" ]; then
-					W6_PREFIX_ONLY=$(bool no_yes "Ask for the prefix only, with no address for the WAN itself?") || return 1
-				fi
-				W6_WITHOUT_RA=$(bool no_yes "Start DHCPv6 without waiting for a router advertisement?") || return 1
-				W6_SEND_RELEASE=$(bool yes_no "Release the lease when the WAN goes down?") || return 1
-				W6_DUID=$(ask "DUID, as colon-separated hex bytes. Empty lets the system choose." "" optional_duid "That is not a DUID of type 1 to 4 with the length its type needs.") || return 1
-			fi
-			;;
-		esac
-		if [ "$W4_MODE" = none ] && [ "$W6_MODE" = none ]; then
-			say "The WAN needs IPv4 or IPv6, or choose \"No WAN yet\" for its port."
-			continue
-		fi
-		W_DNS=''
-		if [ "$W4_MODE" = static ] || [ "$W6_MODE" = static ]; then
-			W_DNS=$(ask "DNS servers, separated by spaces (up to 8)" "" dns_servers "Enter one to eight usable addresses, none link-local and none twice.") || return 1
-			W_DNS=$(words "$W_DNS")
-		fi
-		return 0
-	done
-}
-ra_mode() {
-	if [ "$M6_MODE" = delegated ] || { [ "${M6_ADDR##*/}" = 64 ] && ! ip6_link_local "${M6_ADDR%/*}"; }; then
-		pick "Router advertisements on the management network" unmanaged unmanaged "Devices take addresses by SLAAC" router "Announce the route only" disabled "None"
-	else
-		pick "Router advertisements on the management network (SLAAC needs a /64)" router router "Announce the route only" disabled "None"
-	fi
-}
-# pool_default ADDRESS/PREFIX prints a pool of .100 to .199 in the address's /24, when that /24 is inside the subnet and
-# the address is not in the pool; otherwise nothing.
-pool_default() {
-	pool_host=${1%/*}
-	[ "${1#*/}" -le 24 ] || return 0
-	[ "${pool_host##*.}" -lt 100 ] || [ "${pool_host##*.}" -gt 199 ] || return 0
-	echo "${pool_host%.*}.100 ${pool_host%.*}.199"
-}
-# pool_fits ADDRESS/PREFIX START END: the pool is inside the address's subnet, starts no later than it ends and leaves
-# out the address and, up to a /30, the subnet's network and broadcast addresses, as Andaru requires.
-pool_fits() (
-	len=${1##*/}
-	a=$(ip4_int "${1%/*}") && s=$(ip4_int "$2") && e=$(ip4_int "$3") || exit 1
-	mask=$(((0xffffffff << (32 - len)) & 0xffffffff))
-	[ $((s & mask)) -eq $((a & mask)) ] && [ $((e & mask)) -eq $((a & mask)) ] && [ "$s" -le "$e" ] &&
-		{ [ "$a" -lt "$s" ] || [ "$a" -gt "$e" ]; } || exit 1
-	[ "$len" -gt 30 ] || { [ $((s & ~mask)) -ne 0 ] && [ $((e & ~mask & 0xffffffff)) -ne $((~mask & 0xffffffff)) ]; }
-)
-management_addressing() {
-	while :; do
-		M4_MODE=$(pick "Management IPv4" static static "Static address" dhcp "Address from a DHCP server on that network" none "No IPv4") || return 1
-		M4_ADDR='' DHCP_START='' DHCP_END='' SERVE_DNS=''
-		if [ "$M4_MODE" = static ]; then
-			M4_ADDR=$(ask "Management IPv4 address and prefix length" 192.168.1.1/24 ip4_local "That is not a usable IPv4 host address with its prefix length.") || return 1
-			serve=$(bool yes_no "Serve DHCP on the management network?") || return 1
-			if [ "$serve" = true ]; then
-				pool=$(pool_default "$M4_ADDR")
-				while :; do
-					DHCP_START=$(ask "First address of the DHCP pool" "${pool% *}" ip4_unicast "That is not a usable IPv4 address.") || return 1
-					DHCP_END=$(ask "Last address of the DHCP pool" "${pool#* }" ip4_unicast "That is not a usable IPv4 address.") || return 1
-					pool_fits "$M4_ADDR" "$DHCP_START" "$DHCP_END" && break
-					say "The pool must be inside the subnet of $M4_ADDR, start no later than it ends, and leave out ${M4_ADDR%/*} and the subnet's first and last addresses."
-					pool="$DHCP_START $DHCP_END"
-				done
-			fi
-			SERVE_DNS=$(bool yes_no "Answer DNS queries on the management network?") || return 1
-		fi
-		set -- none "No IPv6" static "Static address" slaac "SLAAC" dhcp6 "DHCPv6"
-		[ "$W6_MODE" != dhcp6 ] || [ -z "$W6_REQUEST" ] || set -- "$@" delegated "A subnet of the prefix the WAN is delegated"
-		M6_MODE=$(pick "Management IPv6" none "$@") || return 1
-		M6_ADDR='' M6_SUBNET='' M6_RA=''
-		case $M6_MODE in
-		static)
-			M6_ADDR=$(ask "Management IPv6 address and prefix length, such as fd00:1::1/64" "" ip6_local "That is not a usable IPv6 address with its prefix length.") || return 1
-			;;
-		delegated)
-			M6_SUBNET=$(ask "Subnet ID within the delegated /$W6_REQUEST, in hex" 0 delegated_subnet "Enter 1 to 4 hex digits that fit the /$W6_REQUEST.") || return 1
-			;;
-		esac
-		case $M6_MODE in static | delegated) M6_RA=$(ra_mode) || return 1 ;; esac
-		if [ "$M4_MODE" = none ] && [ "$M6_MODE" = none ]; then
-			say "The management port needs IPv4 or IPv6, or Andaru cannot be reached."
-			continue
-		fi
-		if [ "$M4_MODE" != static ] && [ "$M6_MODE" != static ]; then
-			yes_no "With no static address, Andaru's management address is not known in advance. A delegated one exists only once the ISP delegates a prefix. Keep these settings?" || continue
-		fi
-		return 0
-	done
-}
-delegated_subnet() {
-	subnet_id "$1" "$W6_REQUEST"
-}
-# use_key TEXT sets the key's answers, or fails.
-use_key() {
-	ssh_key "$1" || return 1
-	KEY_TYPE=${1%% *} rest=${1#* }
-	KEY_BLOB=${rest%% *} KEY_COMMENT=''
-	[ "$KEY_BLOB" = "$rest" ] || KEY_COMMENT=$(words "${rest#* }")
-}
-key_from_media() {
-	dir=$(mktemp -d) || return 1
-	# Listed afresh: the stick is often plugged in only now.
-	from=$(cd "$dir" && key_files "$(lsblk_json)" "$BOOT" "$DISK_NAME")
-	count=$(printf '%s' "$from" | grep -c .)
-	text=
-	# One line, with or without its newline; command substitution would drop a blank second one.
-	[ "$count" -ne 1 ] || [ "$(grep -c '' "$dir/key.0")" -ne 1 ] || text=$(cat "$dir/key.0")
-	rm -rf "$dir"
-	case $count in
-	0) say "No andaru-ssh.pub was found at the root of another disk or stick. NTFS is not searched." ;;
-	1)
-		use_key "$text" && return 0
-		say "$from: andaru-ssh.pub must hold one public key in plain ASCII, such as ssh-ed25519 AAAA... me@laptop, and nothing else."
-		;;
-	*) say "More than one andaru-ssh.pub was found: $(spaced "$from"). Leave one." ;;
-	esac
-	return 1
-}
-choose_key() {
-	KEY_TYPE='' KEY_BLOB='' KEY_COMMENT=''
-	while :; do
-		how=$(pick "An SSH key for the administrator (optional)" none none "No key" paste "Paste a public key" file "Read andaru-ssh.pub from another USB stick or disk") || return 1
-		case $how in
-		none) return 0 ;;
-		paste)
-			text=$(ui --inputbox "Public key, such as ssh-ed25519 AAAA... me@laptop" 12 76 "") || continue
-			use_key "$text" && return 0
-			say "That is not one public key of a supported type (RSA keys need 2048 bits or more)."
-			;;
-		file) key_from_media && return 0 ;;
-		esac
-	done
+management_address() {
+	M_ADDR=$(ask "Management IPv4 address and prefix length. The rest of the network is set up in the web interface." 192.168.1.1/24 ip4_local "That is not a usable IPv4 host address with its prefix length.")
 }
 summary() {
 	echo "Disk: $DISK (everything on it will be erased)"
-	echo "Management: $M_NIC ($M_MAC), IPv4 $M4_MODE${M4_ADDR:+ $M4_ADDR}, IPv6 $M6_MODE${M6_ADDR:+ $M6_ADDR}${M6_SUBNET:+ subnet $M6_SUBNET}${M6_RA:+, RA $M6_RA}"
-	[ -z "$DHCP_START" ] || echo "  DHCP pool $DHCP_START to $DHCP_END"
-	if [ "$SERVE_DNS" = true ]; then
-		echo "  DNS answered on this network"
-	elif [ "$M4_MODE" = static ]; then
-		echo "  DNS not answered"
-	fi
-	if [ -n "$W_NIC" ]; then
-		echo "WAN: $W_NIC ($W_MAC), IPv4 $W4_MODE${W4_ADDR:+ $W4_ADDR}${W4_GW:+ via $W4_GW}${W_PPP_USER:+ as $W_PPP_USER}, IPv6 $W6_MODE${W6_ADDR:+ $W6_ADDR}${W6_GW:+ via $W6_GW}${W6_REQUEST:+, prefix /$W6_REQUEST}"
-		[ -z "$W_DNS" ] || echo "  DNS servers: $W_DNS"
-	else
-		echo "WAN: none yet"
-	fi
-	echo "SSH key: ${KEY_TYPE:-none}${KEY_COMMENT:+ $KEY_COMMENT}"
+	echo "Management: $M_NIC ($M_MAC), $M_ADDR"
 }
 review() {
 	text="$(summary)
 
 Install?"
-	# A 22-row box shows 16 lines of 72 columns, wrapped at spaces. Scroll only past that: --scrolltext gives the text the focus, so
-	# Enter no longer means Yes.
-	if [ "$(printf '%s\n' "$text" | fold -s -w 72 | wc -l)" -le 16 ]; then
-		ui --yesno "$text" 22 76 >/dev/null || return 1
-	else
-		ui --scrolltext --yesno "$text" 22 76 >/dev/null || return 1
-	fi
+	ui --yesno "$text" 12 76 >/dev/null || return 1
 	[ -z "$DISK_FROM_CMDLINE" ] || return 0
 	typed=$(ui --inputbox "Type $DISK_NAME to erase $DISK and install Andaru" 10 76 "") || return 1
 	[ "$typed" = "$DISK_NAME" ] || { say "That was not $DISK_NAME; nothing was written."; return 1; }
@@ -684,7 +285,7 @@ Install?"
 # questions asks everything. It returns 1 to start over and 2 to stop.
 questions() {
 	reset_answers
-	choose_disk && choose_ports && wan_addressing && management_addressing && choose_key && review
+	choose_disk && choose_ports && management_address && review
 }
 
 # --- The write ----------------------------------------------------------------------------------------------------
@@ -714,7 +315,7 @@ write_install() {
 		{ echo "andaru-install: $DISK is no longer the disk chosen ($DISK_LINE)" >&2; return 1; }
 	seq=$(disk_seq "$DISK_NAME") && [ "$seq" = "$DISK_SEQ" ] ||
 		{ echo "andaru-install: $DISK was replaced since it was chosen" >&2; return 1; }
-	# A stick plugged in since the disk screen, for the key, may carry one too.
+	# A disk plugged in since the disk screen may carry one too.
 	stray=$(boot_labels "$block" "$DISK_NAME")
 	[ -z "$stray" ] || { echo "andaru-install: remove the disk with $(spaced "$stray"): a filesystem labelled boot would stop the first boot" >&2; return 1; }
 	serial=$(serial_console)
@@ -772,7 +373,7 @@ session() {
 	clear
 	if write_install; then
 		# Power off with the medium still in: the live system runs from it, so a shutdown after it is removed crashes.
-		printf '\nAndaru is installed on %s.\nPress Enter to power off. Then remove the install medium and any key stick, and\npower on.\n' "$DISK"
+		printf '\nAndaru is installed on %s.\nPress Enter to power off. Then remove the install medium, and power\non.\n' "$DISK"
 		# End of input is not Enter. A failed power-off must not restart into "Press Enter to install": exit 1 stops it.
 		if read -r _ && ! systemctl poweroff; then
 			printf 'The power-off failed: hold the power button to turn the box off.\n'

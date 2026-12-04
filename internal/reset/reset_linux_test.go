@@ -217,19 +217,6 @@ func (b *box) oldState() {
 	}
 }
 
-// storeRecovery keeps the whole fixture, WAN included, as the post-reset network.
-func (b *box) storeRecovery() {
-	d, secrets := network(b.t)
-	body, _ := json.Marshal(map[string]any{"declaration": d, "secrets": secrets})
-	store, err := kept.OpenIn(b.keptRoot, b.env.StateDir)
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	if err = store.Put(context.Background(), "recovery", body, true); err != nil {
-		b.t.Fatal(err)
-	}
-}
-
 func write(t *testing.T, path, body string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -240,13 +227,9 @@ func write(t *testing.T, path, body string) {
 	}
 }
 
-func (b *box) plan(password string) Operation {
+func (b *box) plan() Operation {
 	b.t.Helper()
-	verifier, err := identity.HashResetPassword(context.Background(), []byte(password))
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	op, err := Plan(context.Background(), b.env, verifier, false, false)
+	op, err := Plan(context.Background(), b.env, false, false)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -297,8 +280,8 @@ func (b *box) ran(prefix string) bool {
 	return slices.ContainsFunc(b.commands, func(c string) bool { return strings.HasPrefix(c, prefix) })
 }
 
-// wantDone checks what every finished reset leaves.
-func (b *box) wantDone(wan bool) {
+// wantDone checks what every finished reset leaves: the last LAN, with no WAN.
+func (b *box) wantDone() {
 	t := b.t
 	t.Helper()
 	if _, err := os.Stat(journalPath(b.env.Dir)); !errors.Is(err, os.ErrNotExist) {
@@ -326,26 +309,22 @@ func (b *box) wantDone(wan bool) {
 	if data, err := os.ReadFile(filepath.Join(generation.Dir(b.env.StateDir), "baseline", "manifest.json")); err != nil || string(data) != "{\"reset\":true}\n" {
 		t.Fatalf("baseline manifest = %q, %v", data, err)
 	}
-	head := b.head()
-	_, hasWAN := head["nat"]
-	segments := len(head["segments"].([]any))
-	if wan != (segments == 2) {
-		t.Fatalf("saved head has %d segments (nat %v), want WAN %v", segments, hasWAN, wan)
+	if segments := len(b.head()["segments"].([]any)); segments != 1 {
+		t.Fatalf("saved head has %d segments, want the management one", segments)
 	}
 	if b.ran("systemctl reboot") || !b.ran("systemctl start andaru-engine.service") {
 		t.Fatalf("units = %q", b.commands)
 	}
 }
 
-func TestResetOnRecovery(t *testing.T) {
+func TestResetOnLastLAN(t *testing.T) {
 	b := newBox(t)
-	b.storeRecovery()
 	b.onStop = func() {
 		if !kept.LiveTreeUsable(b.env.StateDir) {
 			t.Error("the tree was wiped before Andaru stopped")
 		}
 	}
-	b.plan("")
+	b.plan()
 	op, err := Resume(context.Background(), b.env)
 	if err != nil || op.Phase != Up {
 		t.Fatalf("phase %s: %v", op.Phase, err)
@@ -353,7 +332,7 @@ func TestResetOnRecovery(t *testing.T) {
 	if len(b.applied) != 1 {
 		t.Fatalf("applied %v", b.applied)
 	}
-	b.wantDone(true)
+	b.wantDone()
 	ids, _ := identity.Open(context.Background(), b.env.StateDir)
 	defer ids.Close()
 	page, _ := ids.ListAccounts(context.Background(), "", 10)
@@ -362,32 +341,10 @@ func TestResetOnRecovery(t *testing.T) {
 	}
 }
 
-func TestRecoveryFailsToLAN(t *testing.T) {
-	b := newBox(t)
-	b.storeRecovery()
-	b.up = func(n int) bool { return n == 2 }
-	b.plan("")
-	op, err := Resume(context.Background(), b.env)
-	if err != nil || op.Phase != Up || len(b.applied) != 2 {
-		t.Fatalf("phase %s, applied %v: %v", op.Phase, b.applied, err)
-	}
-	b.wantDone(false)
-}
-
-func TestNoRecovery(t *testing.T) {
-	b := newBox(t)
-	b.plan("")
-	op, err := Resume(context.Background(), b.env)
-	if err != nil || op.Phase != Up || len(b.applied) != 1 {
-		t.Fatalf("phase %s, applied %v: %v", op.Phase, b.applied, err)
-	}
-	b.wantDone(false)
-}
-
 // A reset run from a shell, with its usual umask, still writes the stores' files 0600.
 func TestResetUnderShellUmask(t *testing.T) {
 	b := newBox(t)
-	b.plan("")
+	b.plan()
 	defer syscall.Umask(syscall.Umask(0o022))
 	if op, err := Resume(context.Background(), b.env); err != nil || op.Phase != Up {
 		t.Fatalf("phase %s: %v", op.Phase, err)
@@ -409,7 +366,7 @@ func TestResetEmptiesSyncTree(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	b.plan("")
+	b.plan()
 	if op, err := Resume(context.Background(), b.env); err != nil || op.Phase != Up {
 		t.Fatalf("phase %s: %v", op.Phase, err)
 	}
@@ -427,9 +384,8 @@ func TestResetEmptiesSyncTree(t *testing.T) {
 
 func TestConsoleRequired(t *testing.T) {
 	b := newBox(t)
-	b.storeRecovery()
 	b.up = func(int) bool { return false }
-	b.plan("")
+	b.plan()
 	op, err := Resume(context.Background(), b.env)
 	if op.Phase != ConsoleRequired || err == nil || !strings.Contains(err.Error(), "CONSOLE_REQUIRED") {
 		t.Fatalf("phase %s: %v", op.Phase, err)
@@ -452,28 +408,19 @@ func TestConsoleRequired(t *testing.T) {
 func TestNeverAppliedAppliesNothing(t *testing.T) {
 	b := newBox(t)
 	write(t, filepath.Join(generation.Dir(b.env.StateDir), "pointers.json"), `{"confirmed":null,"lastKnownGood":null,"pending":null,"live":null,"takeover":false}`)
-	b.storeRecovery()
-	b.plan("")
+	b.plan()
 	op, err := Resume(context.Background(), b.env)
 	if err != nil || op.Phase != Up || len(b.applied) != 0 {
 		t.Fatalf("phase %s, applied %v: %v", op.Phase, b.applied, err)
 	}
 }
 
-func TestEnteredPasswordAndReboot(t *testing.T) {
+func TestReboot(t *testing.T) {
 	b := newBox(t)
-	verifier, err := identity.HashResetPassword(context.Background(), []byte("unique-reset-password-41"))
-	if err != nil {
+	if _, err := Plan(context.Background(), b.env, true, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = Plan(context.Background(), b.env, verifier, true, true); err != nil {
-		t.Fatal(err)
-	}
-	journal, _ := os.ReadFile(journalPath(b.env.Dir))
-	if strings.Contains(string(journal), "unique-reset-password-41") {
-		t.Fatal("the journal holds the password")
-	}
-	if _, err = Resume(context.Background(), b.env); err != nil {
+	if _, err := Resume(context.Background(), b.env); err != nil {
 		t.Fatal(err)
 	}
 	if !b.ran("systemctl reboot") {
@@ -493,7 +440,7 @@ func TestPlanRefuses(t *testing.T) {
 		"queued realize job": func(b *box) {
 			b.queued = "42 andaru-realize-activate-2.service start waiting\n"
 		},
-		"existing journal": func(b *box) { b.plan("") },
+		"existing journal": func(b *box) { b.plan() },
 	}
 	for _, state := range []string{"activating", "awaiting_confirmation", "rolling_back"} {
 		cases[state] = func(b *box) {
@@ -505,8 +452,7 @@ func TestPlanRefuses(t *testing.T) {
 			b := newBox(t)
 			breakIt(b)
 			before, _ := os.ReadFile(journalPath(b.env.Dir))
-			verifier, _ := identity.HashResetPassword(context.Background(), nil)
-			if _, err := Plan(context.Background(), b.env, verifier, false, false); err == nil {
+			if _, err := Plan(context.Background(), b.env, false, false); err == nil {
 				t.Fatal("planned")
 			}
 			after, _ := os.ReadFile(journalPath(b.env.Dir))
@@ -531,7 +477,7 @@ func TestStopDrainsRealizer(t *testing.T) {
 			}
 		}
 	}
-	b.plan("")
+	b.plan()
 	if _, err := Resume(context.Background(), b.env); err != nil {
 		t.Fatal(err)
 	}
@@ -545,7 +491,7 @@ func TestStopDrainsRealizer(t *testing.T) {
 
 func TestResumeRechecksAtPlanned(t *testing.T) {
 	b := newBox(t)
-	b.plan("")
+	b.plan()
 	write(t, filepath.Join(generation.Dir(b.env.StateDir), "pointers.json"), `{"confirmed":null,"lastKnownGood":null,"pending":1,"live":null,"takeover":true}`)
 	if _, err := Resume(context.Background(), b.env); err == nil {
 		t.Fatal("resumed over a pending apply")
@@ -563,14 +509,14 @@ func TestResumeRechecksAtPlanned(t *testing.T) {
 
 func TestAbortOnlyAtPlanned(t *testing.T) {
 	b := newBox(t)
-	b.plan("")
+	b.plan()
 	if err := Abort(b.env); err != nil {
 		t.Fatal(err)
 	}
 	if active, _, _ := Active(b.env.Dir); active {
 		t.Fatal("journal left after abort")
 	}
-	op := b.plan("")
+	op := b.plan()
 	op.Phase = Stopped
 	if err := writeJournal(b.env.Dir, op); err != nil {
 		t.Fatal(err)
@@ -592,7 +538,7 @@ func TestMarkerRequired(t *testing.T) {
 	for name, breakIt := range cases {
 		t.Run(name, func(t *testing.T) {
 			b := newBox(t)
-			b.plan("")
+			b.plan()
 			breakIt(b)
 			if _, err := Resume(context.Background(), b.env); err == nil {
 				t.Fatal("resumed on the wrong tree")
@@ -617,8 +563,7 @@ func TestMarkerOrder(t *testing.T) {
 		}
 		return nil
 	}
-	verifier, _ := identity.HashResetPassword(context.Background(), nil)
-	if _, err := Plan(context.Background(), b.env, verifier, false, false); err == nil {
+	if _, err := Plan(context.Background(), b.env, false, false); err == nil {
 		t.Fatal("no crash")
 	}
 	if active, _, _ := Active(b.env.Dir); active {
@@ -630,7 +575,7 @@ func TestMarkerOrder(t *testing.T) {
 		}
 		return nil
 	}
-	b.plan("")
+	b.plan()
 	if err := Abort(b.env); err == nil {
 		t.Fatal("no crash")
 	}
@@ -638,7 +583,7 @@ func TestMarkerOrder(t *testing.T) {
 		t.Fatal("journal left behind its marker")
 	}
 	b.env.failAt = nil
-	op := b.plan("")
+	op := b.plan()
 	if err := checkMarker(b.env.StateDir, op.ID); err != nil {
 		t.Fatalf("the next plan did not replace the stale marker: %v", err)
 	}
@@ -646,16 +591,12 @@ func TestMarkerOrder(t *testing.T) {
 
 // TestResumeAtEveryStep crashes once at each step, then resumes, and expects call 8's outcome.
 func TestResumeAtEveryStep(t *testing.T) {
-	steps := map[string]bool{ // step: whether the outcome is still the recovery copy
-		string(Stopped): true, string(TornDown): true, "wipe:entry": true, string(Wiped): true, "fresh:audit": true,
-		string(Fresh): true, string(ApplyingRecovery): true, "apply:recovery": false, string(Up): true,
-		"finish:drop": true,
-	}
-	for step, recovery := range steps {
+	steps := []string{string(Stopped), string(TornDown), "wipe:entry", string(Wiped), "fresh:audit", string(Fresh),
+		string(ApplyingLastLAN), string(Up), "finish:drop"}
+	for _, step := range steps {
 		t.Run(step, func(t *testing.T) {
 			b := newBox(t)
-			b.storeRecovery()
-			b.plan("")
+			b.plan()
 			crashed := false
 			b.env.failAt = func(s string) error {
 				if s == step && !crashed {
@@ -670,14 +611,14 @@ func TestResumeAtEveryStep(t *testing.T) {
 			if _, err := Resume(context.Background(), b.env); err != nil {
 				t.Fatalf("resume: %v", err)
 			}
-			b.wantDone(recovery)
+			b.wantDone()
 		})
 	}
 }
 
 func TestWipeKeepsMountPoint(t *testing.T) {
 	b := newBox(t)
-	op := b.plan("")
+	op := b.plan()
 	// The ACME orders' runtime state goes with the rest: registered accounts and errors of a box being reset.
 	if err := os.MkdirAll(filepath.Join(b.env.StateDir, "acme"), 0o700); err != nil || os.WriteFile(filepath.Join(b.env.StateDir, "acme", "state.json"), []byte(`{}`), 0o600) != nil {
 		t.Fatal("seed the ACME state")
@@ -704,26 +645,24 @@ func TestWipeKeepsMountPoint(t *testing.T) {
 
 func itoa(n int) string { data, _ := json.Marshal(n); return string(data) }
 
-// A recovery apply whose confirm never happens is rolled back, so the last LAN can be applied after it.
-func TestUnconfirmedRecoveryRollsBack(t *testing.T) {
+// A last-LAN apply whose confirm never happens is rolled back before the console is required.
+func TestUnconfirmedLastLANRollsBack(t *testing.T) {
 	b := newBox(t)
-	b.storeRecovery()
 	b.pending = func(n int) bool { return n == 1 }
-	b.plan("")
+	b.plan()
 	op, err := Resume(context.Background(), b.env)
-	if err != nil || op.Phase != Up || len(b.applied) != 2 {
+	if op.Phase != ConsoleRequired || err == nil || len(b.applied) != 1 {
 		t.Fatalf("phase %s, applied %v: %v", op.Phase, b.applied, err)
 	}
 	p, _, _ := generation.List(generation.Dir(b.env.StateDir))
 	if p.Pending != nil {
-		t.Fatalf("the unconfirmed recovery is still pending: %+v", p)
+		t.Fatalf("the unconfirmed last LAN is still pending: %+v", p)
 	}
-	b.wantDone(false)
 }
 
 func TestAbortRefusedWhileRunning(t *testing.T) {
 	b := newBox(t)
-	b.plan("")
+	b.plan()
 	fence, err := lockFile(filepath.Join(b.env.Dir, "lock"))
 	if err != nil {
 		t.Fatal(err)
@@ -740,7 +679,7 @@ func TestAbortRefusedWhileRunning(t *testing.T) {
 func TestOnlyActiveUnitsStart(t *testing.T) {
 	b := newBox(t)
 	b.inactive = []string{"andaru-web.service"}
-	b.plan("")
+	b.plan()
 	if _, err := Resume(context.Background(), b.env); err != nil {
 		t.Fatal(err)
 	}
@@ -751,7 +690,7 @@ func TestOnlyActiveUnitsStart(t *testing.T) {
 
 func TestAbortRefusedOnceStopping(t *testing.T) {
 	b := newBox(t)
-	b.plan("")
+	b.plan()
 	b.fail = "systemctl stop andaru-leases.path"
 	if _, err := Resume(context.Background(), b.env); err == nil {
 		t.Fatal("no failure")
@@ -764,7 +703,7 @@ func TestAbortRefusedOnceStopping(t *testing.T) {
 // The units that ran are sampled once: a retry after a stop failed restarts them, not what was left running.
 func TestUnitSampleSurvivesRetry(t *testing.T) {
 	b := newBox(t)
-	b.plan("")
+	b.plan()
 	b.fail = "systemctl stop andaru-leases.path"
 	if _, err := Resume(context.Background(), b.env); err == nil {
 		t.Fatal("no failure")
@@ -780,7 +719,7 @@ func TestUnitSampleSurvivesRetry(t *testing.T) {
 
 func TestApplyPendingWhileStoppingDropsReset(t *testing.T) {
 	b := newBox(t)
-	b.plan("")
+	b.plan()
 	b.onStop = func() {
 		write(b.t, filepath.Join(generation.Dir(b.env.StateDir), "pointers.json"), `{"confirmed":null,"lastKnownGood":null,"pending":1,"live":null,"takeover":true}`)
 	}
@@ -797,19 +736,18 @@ func TestApplyPendingWhileStoppingDropsReset(t *testing.T) {
 
 func TestLostConfirmAnswerStillUp(t *testing.T) {
 	b := newBox(t)
-	b.storeRecovery()
 	b.applyErr = func(n int) bool { return n == 1 }
-	b.plan("")
+	b.plan()
 	op, err := Resume(context.Background(), b.env)
 	if err != nil || op.Phase != Up || len(b.applied) != 1 {
 		t.Fatalf("phase %s, applied %v: %v", op.Phase, b.applied, err)
 	}
-	b.wantDone(true)
+	b.wantDone()
 }
 
 func TestResumeNeedsDenyAll(t *testing.T) {
 	b := newBox(t)
-	b.plan("")
+	b.plan()
 	b.env.failAt = func(s string) error {
 		if s == "fresh:audit" {
 			return errors.New("crash")
@@ -834,7 +772,7 @@ func TestResumeNeedsDenyAll(t *testing.T) {
 
 func TestPendingWhileStoppingKeepsJournalUntilUnitsRun(t *testing.T) {
 	b := newBox(t)
-	b.plan("")
+	b.plan()
 	b.onStop = func() {
 		write(b.t, filepath.Join(generation.Dir(b.env.StateDir), "pointers.json"), `{"confirmed":null,"lastKnownGood":null,"pending":1,"live":null,"takeover":true}`)
 		b.fail = "systemctl start andaru-web.service"
@@ -861,7 +799,7 @@ func TestPendingWhileStoppingKeepsJournalUntilUnitsRun(t *testing.T) {
 // Ownership that cannot be read gives the reset up before teardown, so it never fences the host for good.
 func TestUnreadableOwnershipReleases(t *testing.T) {
 	b := newBox(t)
-	b.plan("")
+	b.plan()
 	write(t, filepath.Join(generation.Dir(b.env.StateDir), "baseline", "manifest.json"), "{")
 	if _, err := Resume(context.Background(), b.env); err == nil {
 		t.Fatal("went on without ownership")

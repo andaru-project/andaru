@@ -104,17 +104,7 @@ func ctlOperation(args []string, stderr io.Writer) (ctlRequest, error) {
 			req.path = "/api/v1/openapi.json"
 			req.kind = "openapi"
 			return req, nil
-		case "setup-code":
-			req.path = "/api/v1/setup/code"
-			req.kind = "setup-code"
-			return req, nil
 		}
-	}
-	if len(args) == 2 && args[0] == "setup-code" && args[1] == "--rotate" {
-		req.method = "POST"
-		req.path = "/api/v1/setup/code"
-		req.kind = "setup-code"
-		return req, nil
 	}
 	if len(args) == 3 && args[0] == "ddns" && args[1] == "update" {
 		if !objectIDPattern.MatchString(args[2]) || !strings.HasPrefix(args[2], "ddn_") {
@@ -421,8 +411,6 @@ func runCtl(ctx context.Context, socket string, args []string, stdin io.Reader, 
 		return runBackup(ctx, socket, args[1:], stdin, stdout, stderr)
 	case "factory-reset":
 		return runFactoryReset(ctx, socket, args[1:], stdout, stderr)
-	case "kept":
-		return storeRecovery(ctx, socket, defaultStateDir, args[1:], stdout, stderr, nil)
 	case "users", "tokens", "audit":
 		return runIdentity(ctx, socket, args, stdout, stderr)
 	}
@@ -559,9 +547,6 @@ func validEnvelope(kind string, body []byte) bool {
 	case "leases":
 		var v4, v6 []json.RawMessage
 		return json.Unmarshal(document["v4"], &v4) == nil && v4 != nil && json.Unmarshal(document["v6"], &v6) == nil && v6 != nil
-	case "setup-code":
-		var required bool
-		return json.Unmarshal(document["setupRequired"], &required) == nil
 	case "openapi":
 		var version string
 		var paths map[string]json.RawMessage

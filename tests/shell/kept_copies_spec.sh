@@ -1,6 +1,6 @@
 #shellcheck shell=sh
-# ProtectSystem=strict leaves only the unit's state directories writable: the engine records last-lan/ and stores
-# recovery/ there, so the kept tree must be one of them.
+# ProtectSystem=strict leaves only the unit's state directories writable: the engine records last-lan/ there, so
+# the kept tree must be one of them.
 Describe 'the engine may write the kept copies'
   unit="${SHELLSPEC_PROJECT_ROOT:-$PWD}/packaging/systemd/andaru-engine.service"
   It 'lists andaru-kept among its state directories'

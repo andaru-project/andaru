@@ -24,7 +24,7 @@ const baseSnapshot: Snapshot = {
     segments: [
       { id: 'seg_lan', name: 'LAN', link: 'lnk_lan', zone: 'zon_lan', addressing: { ipv4: { mode: 'static', addresses: ['192.168.1.1/24'] }, ipv6: { mode: 'none' } } },
       { id: 'seg_dmz', name: 'DMZ', link: 'lnk_dmz', zone: 'zon_dmz', addressing: { ipv4: { mode: 'dhcp' }, ipv6: { mode: 'none' } } },
-      { id: 'seg_off', name: 'Mgmt VLAN', link: 'lnk_vlan_off', zone: 'zon_lan', addressing: { ipv4: { mode: 'none' }, ipv6: { mode: 'none' } } },
+      { id: 'seg_off', name: 'Mgmt VLAN', link: 'lnk_vlan_off', zone: 'zon_lan', addressing: { ipv4: { mode: 'static', addresses: ['10.0.20.1/24'] }, ipv6: { mode: 'none' } } },
     ],
     zones: [
       { id: 'zon_lan', name: 'LAN', color: 'green' },
@@ -42,7 +42,7 @@ const baseSnapshot: Snapshot = {
 };
 
 describe('ManagementPanel', () => {
-  it('shows configured management segment and allowed SSH sources, warns on move/DHCP/disabled parent/SSH restriction, and saves PUT with If-Match', async () => {
+  it('shows configured management segment and allowed SSH sources, offers only static IPv4 segments, warns on move/disabled parent/SSH restriction, and saves PUT with If-Match', async () => {
     const user = userEvent.setup();
     const onSaved = vi.fn();
     let savedBody: unknown;
@@ -79,22 +79,19 @@ describe('ManagementPanel', () => {
     expect(await screen.findByRole('dialog', { name: 'Edit management access' })).toBeInTheDocument();
     expect(screen.getByText('Verify SSH access before applying')).toBeInTheDocument();
 
-    // Selecting a VLAN with a disabled parent link shows disabled + unaddressed warnings.
+    // Management is reached at a static IPv4 address: the DHCP DMZ is not offered.
     await user.click(screen.getByLabelText(/^Management segment/, { selector: 'input' }));
+    expect(screen.queryByRole('option', { name: /DMZ/ })).not.toBeInTheDocument();
+
+    // Moving management to a VLAN with a disabled parent link shows move and disabled warnings.
     await user.click(await screen.findByRole('option', { name: /Mgmt VLAN/ }));
     expect(await screen.findByText('Selected link is disabled')).toBeInTheDocument();
-    expect(screen.getByText('Unaddressed management segment')).toBeInTheDocument();
-
-    // Moving management to DHCP DMZ shows move and dynamic-address warnings.
-    await user.click(screen.getByLabelText(/^Management segment/, { selector: 'input' }));
-    await user.click(await screen.findByRole('option', { name: /DMZ/ }));
-    expect(await screen.findByText('Moving management segment')).toBeInTheDocument();
-    expect(screen.getByText('Dynamic management address')).toBeInTheDocument();
+    expect(screen.getByText('Moving management segment')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Save management access' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(ifMatch).toBe('"management.3"');
-    expect(savedBody).toEqual({ segment: 'seg_dmz', allowedSources: ['adr_admin'] });
+    expect(savedBody).toEqual({ segment: 'seg_off', allowedSources: ['adr_admin'] });
   });
 
   it('requires explicit segment selection when unset, hides Configure for read-only or empty segments, and omits empty allowedSources', async () => {
@@ -240,7 +237,7 @@ describe('ManagementPanel', () => {
     await screen.findByRole('dialog', { name: 'Edit management access' });
     const segmentSelect = screen.getByLabelText(/^Management segment/, { selector: 'input' });
     await user.click(segmentSelect);
-    await user.click(await screen.findByRole('option', { name: /DMZ/ }));
+    await user.click(await screen.findByRole('option', { name: /Mgmt VLAN/ }));
     expect(await screen.findByText('Moving management segment')).toBeInTheDocument();
 
     // Transient poll failure clears parent snapshot; drawer and unsaved edits must stay mounted.

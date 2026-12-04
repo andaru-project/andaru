@@ -383,29 +383,6 @@ func TestWireGuardSameRealization(t *testing.T) {
 	}
 }
 
-func TestKeptRecoveryKeepsWireGuard(t *testing.T) {
-	d := wgFixture(t, wgIface(map[string]any{"privateKeyRef": map[string]any{"secret": "WG0_KEY", "isSet": true, "version": "3"}, "publicKey": wgPublic(t, wgKey(1)),
-		"peers": []any{wgPeer(map[string]any{"presharedKeyRef": map[string]any{"secret": "WG0_PSK", "isSet": true, "version": "3"}})}}))
-	d["routes"] = []any{routeTo(map[string]any{"target": map[string]any{"kind": "wireguard", "id": wgA}, "gateway": nil})}
-	raw, err := json.Marshal(map[string]any{"declaration": d, "secrets": map[string]string{"WAN_PASSWORD": "TEST_ONLY_SECRET", "WG0_KEY": wgKey(1)}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	docs, err := KeptDeclaration(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = ValidateBackupDocuments(docs); err != nil {
-		t.Fatalf("%v: %s", err, docs.Configuration)
-	}
-	if !strings.Contains(string(docs.Configuration), `"privateKeyRef":{"secret":"WG0_KEY"}`) || !strings.Contains(string(docs.Configuration), `"presharedKeyRef":{"secret":"WG0_PSK","unresolved":true}`) {
-		t.Fatalf("references: %s", docs.Configuration)
-	}
-	if !strings.Contains(string(docs.ConfigurationSecrets), `"WG0_KEY":{"kind":"wireguard"`) {
-		t.Fatalf("kinds: %s", docs.ConfigurationSecrets)
-	}
-}
-
 func TestWireGuardReviewRegressions(t *testing.T) {
 	// Disabled peer with duplicate masked allowedIps must be rejected so canonicalizeWireGuard cannot create uniqueItems violations.
 	dupDisabled := wgFixture(t, wgIface(map[string]any{

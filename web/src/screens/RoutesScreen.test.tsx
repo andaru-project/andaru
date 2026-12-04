@@ -16,7 +16,7 @@ const adminSession: Session = {
   capabilities: ['configuration.read', 'configuration.write'],
   csrfToken: 'csrf',
   expiresAt: '2026-11-29T00:00:00Z',
-  idleTimeoutSeconds: 900,
+  idleTimeoutSeconds: 900, passwordChangeRequired: false,
 };
 
 const readOnlySession: Session = {

@@ -93,7 +93,7 @@ func TestOrderIsGuardedByListVersion(t *testing.T) {
 
 func TestSingletonVersions(t *testing.T) {
 	s := seededState(t)
-	seg := s.Config.Segments[0].ID
+	seg := s.Config.Segments[1].ID
 	set := `{"operations":[{"op":"replace","collection":"management","expectedVersion":"0","value":{"segment":"` + seg + `"}}]}`
 	mustRun(t, &s, set)
 	if s.Config.Management == nil || s.Config.Management.Segment != seg || s.Versions[objectKey{"management", "management"}].Version != s.Version {
@@ -119,7 +119,7 @@ func TestSingletonVersions(t *testing.T) {
 
 func TestReferencedObjectsCannotBeDeleted(t *testing.T) {
 	s := seededState(t)
-	zone, seg := s.Config.Zones[0].ID, s.Config.Segments[0].ID
+	zone, seg := s.Config.Zones[0].ID, s.Config.Segments[1].ID
 	p := mustRun(t, &s, `{"operations":[
 		{"op":"create","collection":"aliases.addresses","localId":"nas","value":{"name":"nas","kind":"host","address":"192.0.2.10"}},
 		{"op":"create","collection":"aliases.ports","localId":"dns","value":{"name":"dns","protocol":"udp","ports":["53"]}},
@@ -164,7 +164,7 @@ func TestFilterFaultsRebaseToTheWritingOperation(t *testing.T) {
 // management sources.
 func TestDynamicAliases(t *testing.T) {
 	s := seededState(t)
-	seg := s.Config.Segments[0].ID
+	seg := s.Config.Segments[1].ID
 	p := mustRun(t, &s, `{"operations":[
 		{"op":"create","collection":"aliases.addresses","localId":"cf","value":{"name":"cloudflare","kind":"url","url":"https://www.cloudflare.com/ips-v4","refreshSeconds":3600}},
 		{"op":"create","collection":"aliases.addresses","localId":"vpn","value":{"name":"vpn","kind":"hostnames","names":["vpn.example.com","VPN2.example.com"],"refreshSeconds":300}},

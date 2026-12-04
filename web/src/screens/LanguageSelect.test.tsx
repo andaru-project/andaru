@@ -26,7 +26,7 @@ async function pickDeutsch() {
 describe('LanguageSelect', () => {
   it('keeps the login screen pick in this browser only', async () => {
     const fetchMock = fetchRoutes({});
-    render(<LoginScreen setupRequired={false} onLogin={vi.fn()} />);
+    render(<LoginScreen onLogin={vi.fn()} />);
     await pickDeutsch();
     expect(chooseLocale).toHaveBeenCalledWith('de');
     expect(fetchMock).not.toHaveBeenCalled();

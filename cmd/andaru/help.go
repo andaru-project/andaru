@@ -233,9 +233,6 @@ Commands:
 `},
 	{"openapi", "Print the engine API's OpenAPI description",
 		"usage: andaru ctl openapi\n", ""},
-	{"setup-code", "Show or rotate the one-time WebUI first-boot setup code",
-		"usage: andaru ctl setup-code [--rotate]\n",
-		"\nPrints the one-time setup code while no administrator account exists,\nand the SHA-256 fingerprint of the certificate the web interface\nserves, to check the one a browser shows on first connection.\n"},
 	{"config", "Read and change the saved configuration",
 		`usage: andaru ctl config show
        andaru ctl config list|create COLLECTION
@@ -346,15 +343,8 @@ passphrase twice and encrypts the file; reading it asks for it again.
 Example:
   sudo andaru ctl backup restore --input andaru.zip --stores configuration
 `},
-	{"kept", "Keep the saved network for after a factory reset",
-		"usage: andaru ctl kept store-recovery\n", `
-Commands:
-  store-recovery  Keep the saved head's network as the network a factory
-                  reset brings the box back on
-`},
 	{"users", "Manage user accounts",
-		`usage: andaru ctl users bootstrap-admin --login LOGIN [--display-name NAME]
-       andaru ctl users list [--cursor CURSOR] [--limit N]
+		`usage: andaru ctl users list [--cursor CURSOR] [--limit N]
        andaru ctl users get ID
        andaru ctl users create --login LOGIN --kind KIND --revision N
                                [--display-name NAME] [--roles ID,...]
@@ -365,8 +355,6 @@ Commands:
        andaru ctl users disable|delete|password-reset ID --revision N
 `, `
 Commands:
-  bootstrap-admin  Create the first administrator; asks for the password
-                   twice, then for BOOTSTRAP
   list             List accounts
   get              Show one account
   create           Create an account
@@ -427,8 +415,8 @@ This command requires root.
 		"usage: andaru ctl factory-reset run|abort|status\n", `
 Commands:
   run     Delete every account, setting, saved version, generation and audit
-          record, and bring the box back on the stored recovery network,
-          else on the last LAN an administrator used; interactive
+          record, and bring the box back on the last LAN an administrator
+          used, with the account admin, password admin; interactive
   status  Show whether a factory reset is in progress
   abort   Cancel a factory reset that has not begun stopping Andaru
 
@@ -447,7 +435,7 @@ func findCtlCommand(name string) (ctlCommand, bool) {
 
 func ctlHelp(w io.Writer) {
 	fmt.Fprint(w, `Read and change Andaru's configuration through the running engine. Success
-is JSON on stdout, except for kept and factory-reset, which print text;
+is JSON on stdout, except for factory-reset, which prints text;
 diagnostics go to stderr.
 
 `+ctlUsage+`

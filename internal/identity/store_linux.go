@@ -359,21 +359,23 @@ func (s *store) BootstrapAdmin(ctx context.Context, login, displayName string, p
 	if err != nil {
 		return Account{}, 0, err
 	}
-	return s.bootstrap(ctx, login, displayName, encoded)
+	return s.bootstrap(ctx, login, displayName, encoded, false)
 }
 
-// ResetAdminLogin is the sole account a factory reset creates.
-const ResetAdminLogin = "admin"
+// AdminLogin is the first administrator's login, on a new or factory reset box.
+const AdminLogin = "admin"
 
-// BootstrapResetAdmin creates the factory-reset administrator from a verifier made by HashResetPassword.
-func (s *store) BootstrapResetAdmin(ctx context.Context, verifier []byte) (Account, int64, error) {
-	if len(verifier) == 0 {
-		return Account{}, 0, ErrInvalid
+// BootstrapInitialAdmin creates the first administrator, admin, with the default password, admin, which it must change
+// before it can do anything else.
+func (s *store) BootstrapInitialAdmin(ctx context.Context) (Account, int64, error) {
+	verifier, err := hashPassword(ctx, []byte(AdminLogin))
+	if err != nil {
+		return Account{}, 0, err
 	}
-	return s.bootstrap(ctx, ResetAdminLogin, "", verifier)
+	return s.bootstrap(ctx, AdminLogin, "", verifier, true)
 }
 
-func (s *store) bootstrap(ctx context.Context, login, displayName string, encoded []byte) (Account, int64, error) {
+func (s *store) bootstrap(ctx context.Context, login, displayName string, encoded []byte, changeRequired bool) (Account, int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Account{}, 0, err
@@ -398,7 +400,7 @@ func (s *store) bootstrap(ctx context.Context, login, displayName string, encode
 	if err = insertAccountRoles(ctx, tx, account.ID, account.RoleIDs); err != nil {
 		return Account{}, 0, err
 	}
-	if err = insertCredential(ctx, tx, account.ID, encoded, now); err != nil {
+	if err = insertCredential(ctx, tx, account.ID, encoded, now, changeRequired); err != nil {
 		return Account{}, 0, err
 	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO metadata(key,value) VALUES(?,0)", "password_epoch:"+account.ID); err != nil {
@@ -569,7 +571,7 @@ func (s *store) SetPassword(ctx context.Context, id string, expectedRevision int
 		return 0, ErrConflict
 	}
 	now := time.Now().Unix()
-	if err = insertCredential(ctx, tx, id, encoded, now); err != nil {
+	if err = insertCredential(ctx, tx, id, encoded, now, false); err != nil {
 		return 0, err
 	}
 	if _, err = tx.ExecContext(ctx, "UPDATE accounts SET updated_at=? WHERE id=?", now, id); err != nil {
@@ -974,14 +976,15 @@ func (s *store) changed() {
 	}
 }
 
-func insertCredential(ctx context.Context, tx *sql.Tx, id string, encoded []byte, now int64) error {
+// insertCredential sets an account's password; changeRequired marks it as one to change before anything else.
+func insertCredential(ctx context.Context, tx *sql.Tx, id string, encoded []byte, now int64, changeRequired bool) error {
 	p, err := parsePasswordHash(encoded)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO password_credentials(account_id,salt,hash,algorithm_version,memory_kib,time_cost,parallelism,updated_at)
-		VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET salt=excluded.salt,hash=excluded.hash,algorithm_version=excluded.algorithm_version,memory_kib=excluded.memory_kib,time_cost=excluded.time_cost,parallelism=excluded.parallelism,updated_at=excluded.updated_at`,
-		id, p.salt, p.hash, argonVersion, p.memory, p.time, p.threads, now)
+	_, err = tx.ExecContext(ctx, `INSERT INTO password_credentials(account_id,salt,hash,algorithm_version,memory_kib,time_cost,parallelism,updated_at,change_required)
+		VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET salt=excluded.salt,hash=excluded.hash,algorithm_version=excluded.algorithm_version,memory_kib=excluded.memory_kib,time_cost=excluded.time_cost,parallelism=excluded.parallelism,updated_at=excluded.updated_at,change_required=excluded.change_required`,
+		id, p.salt, p.hash, argonVersion, p.memory, p.time, p.threads, now, boolInteger(changeRequired))
 	return err
 }
 

@@ -34,7 +34,7 @@ func policyFixture(t *testing.T) map[string]any {
 	t.Helper()
 	d := fixtureMap(t)
 	zone := item(d["zones"].([]any), 0)["id"].(string)
-	seg := item(segmentsOf(d), 0)["id"].(string)
+	seg := item(segmentsOf(d), 1)["id"].(string) // lan: management needs a static IPv4
 	d["aliases"] = map[string]any{
 		"addresses": []any{
 			// Saved out of ID order: the store sorts objects, never rules.
@@ -166,18 +166,16 @@ func TestPolicyValidation(t *testing.T) {
 			d["management"].(map[string]any)["recoverySegments"] = []any{"seg_00000009-0000-4000-8000-000000000009"}
 		}, "/management/recoverySegments/0"},
 		"recovery twice": {func(d map[string]any) {
-			lan := item(segmentsOf(d), 1)["id"]
-			d["management"].(map[string]any)["recoverySegments"] = []any{lan, lan}
+			dmz := withDMZ(d)
+			d["management"].(map[string]any)["recoverySegments"] = []any{dmz, dmz}
 		}, "/management/recoverySegments/1"},
 		"recovery on the management segment": {func(d map[string]any) {
 			d["management"].(map[string]any)["recoverySegments"] = []any{d["management"].(map[string]any)["segment"]}
 		}, "/management/recoverySegments/0"},
 		"recovery on an uplink": {func(d map[string]any) {
-			d["management"].(map[string]any)["segment"] = item(segmentsOf(d), 1)["id"]
 			d["management"].(map[string]any)["recoverySegments"] = []any{item(segmentsOf(d), 0)["id"]}
 		}, "/management/recoverySegments/0"},
 		"recovery on a PPPoE link without an address": {func(d map[string]any) {
-			d["management"].(map[string]any)["segment"] = item(segmentsOf(d), 1)["id"]
 			d["management"].(map[string]any)["recoverySegments"] = []any{item(segmentsOf(d), 0)["id"]}
 			item(segmentsOf(d), 0)["addressing"] = map[string]any{"ipv4": map[string]any{"mode": "none"}, "ipv6": map[string]any{"mode": "none"}}
 		}, "/management/recoverySegments/0"},
@@ -310,7 +308,7 @@ func TestRuleToTheFirewall(t *testing.T) {
 // and checked with the same family and format rules as aliases.
 func TestInlineAddressAndPortLiterals(t *testing.T) {
 	d := policyFixture(t)
-	seg := item(segmentsOf(d), 0)["id"]
+	seg := item(segmentsOf(d), 1)["id"]
 	d["management"] = map[string]any{
 		"segment":        seg,
 		"allowedSources": []any{"10.0.0.1", "10.0.0.0/24", "10.0.1.1-10.0.1.10", "2001:0db8::0001", adrHost},
@@ -416,13 +414,23 @@ func TestInlineAddressAndPortLiterals(t *testing.T) {
 
 func TestRecoverySegmentsKeepTheirOrder(t *testing.T) {
 	d := policyFixture(t)
-	lan := item(segmentsOf(d), 1)["id"].(string)
-	d["management"].(map[string]any)["recoverySegments"] = []any{lan}
+	dmz := withDMZ(d)
+	d["management"].(map[string]any)["recoverySegments"] = []any{dmz}
 	got, err := decodeMap(t, d)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(got.Management.RecoverySegments, []string{lan}) {
+	if !slices.Equal(got.Management.RecoverySegments, []string{dmz}) {
 		t.Fatalf("recovery segments = %v", got.Management.RecoverySegments)
 	}
+}
+
+// withDMZ adds a static LAN segment on the fixture's untagged uplink port, besides management, and returns its ID.
+func withDMZ(d map[string]any) string {
+	id := "seg_00000000-0000-4000-8000-000000000009"
+	d["segments"] = append(segmentsOf(d), map[string]any{
+		"id": id, "name": "dmz", "link": item(linksOf(d), 0)["id"], "zone": item(d["zones"].([]any), 1)["id"],
+		"addressing": map[string]any{"ipv4": map[string]any{"mode": "static", "addresses": []any{"198.51.100.1/24"}}, "ipv6": map[string]any{"mode": "none"}},
+	})
+	return id
 }

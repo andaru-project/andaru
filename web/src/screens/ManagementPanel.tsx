@@ -84,7 +84,8 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
 
   const zonesById = new Map(snapshot.value.zones.map((z) => [z.id, z.name]));
   const linksById = new Map(snapshot.value.links.map((l) => [l.id, l]));
-  const segmentOptions = snapshot.value.segments.map((seg) => ({
+  // Management is reached at a static IPv4 address: only segments with one are offered.
+  const segmentOptions = snapshot.value.segments.filter((seg) => seg.addressing.ipv4.mode === 'static' && (seg.addressing.ipv4.addresses?.length ?? 0) > 0).map((seg) => ({
     value: seg.id,
     label: segmentSummaryLabel(seg, zonesById, linksById),
   }));
@@ -112,23 +113,6 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
   const selectedSegment = snapshot.value.segments.find((s) => s.id === segmentId);
   const movingSegment = Boolean(initial?.value.segment && segmentId && initial.value.segment !== segmentId);
   const disabledSegment = Boolean(selectedSegment && !isLinkChainEnabled(selectedSegment.link, linksById));
-  const dynamicAddressSegment = Boolean(
-    selectedSegment && (
-      selectedSegment.addressing.ipv4.mode === 'dhcp'
-      || selectedSegment.addressing.ipv4.mode === 'ppp'
-      || (
-        selectedSegment.addressing.ipv4.mode === 'none'
-        && (
-          selectedSegment.addressing.ipv6.mode === 'slaac'
-          || selectedSegment.addressing.ipv6.mode === 'dhcp6'
-          || selectedSegment.addressing.ipv6.mode === 'delegated'
-        )
-      )
-    ),
-  );
-  const unaddressedSegment = Boolean(
-    selectedSegment && selectedSegment.addressing.ipv4.mode === 'none' && selectedSegment.addressing.ipv6.mode === 'none',
-  );
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -217,16 +201,6 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
               {disabledSegment && (
                 <Alert color="orange" role="status" title={t('management.linkDisabled.title')}>
                   {t('management.linkDisabled.text')}
-                </Alert>
-              )}
-              {dynamicAddressSegment && (
-                <Alert color="yellow" role="status" title={t('management.dynamic.title')}>
-                  {t('management.dynamic.text')}
-                </Alert>
-              )}
-              {unaddressedSegment && (
-                <Alert color="orange" role="status" title={t('management.unaddressed.title')}>
-                  {t('management.unaddressed.text')}
                 </Alert>
               )}
               <AliasMultiSelect
