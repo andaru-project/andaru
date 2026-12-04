@@ -146,15 +146,31 @@ func TestSyslogLifecycle(t *testing.T) {
 		}
 		return m
 	}
-	step(forward("a", ""))
+	state := func(names ...string) {
+		t.Helper()
+		if err := os.MkdirAll(b.r.Root+syslogState, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range names {
+			if err := os.WriteFile(b.r.Root+syslogState+n, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// A position and queues from an earlier forwarding: only the current destination's queue stays.
+	state("imjournal.state", "forward-aa.qi", "forward-aa.00000001", "forward-bb.qi")
+	step(forward(`action(queue.filename="forward-aa")`, ""))
 	if b.net.ran("systemctl restart --no-block "+syslogUnit) != 1 {
 		t.Fatalf("not started: %q", b.net.argv)
 	}
-	step(forward("a", ""))
+	if !b.exists(syslogState[1:]+"imjournal.state") || !b.exists(syslogState[1:]+"forward-aa.qi") || !b.exists(syslogState[1:]+"forward-aa.00000001") || b.exists(syslogState[1:]+"forward-bb.qi") {
+		t.Fatal("queues not kept for the current destination only")
+	}
+	step(forward(`action(queue.filename="forward-aa")`, ""))
 	if slices.ContainsFunc(b.net.argv, func(a string) bool { return strings.Contains(a, syslogUnit) && !strings.Contains(a, "is-active") }) {
 		t.Fatalf("unchanged configuration touched rsyslog: %q", b.net.argv)
 	}
-	step(forward("a", "CA"))
+	step(forward(`action(queue.filename="forward-aa")`, "CA"))
 	if b.net.ran("systemctl restart --no-block "+syslogUnit) != 1 {
 		t.Fatalf("a new CA: %q", b.net.argv)
 	}
@@ -169,5 +185,33 @@ func TestSyslogLifecycle(t *testing.T) {
 	step(one)
 	if b.net.ran("systemctl stop "+syslogUnit) != 1 || b.exists(syslogConf[1:]) || b.exists(syslogCA[1:]) {
 		t.Fatalf("not stopped: %q", b.net.argv)
+	}
+	// Stopped, it forgets its position and its queues.
+	if b.exists(syslogState[1:]+"imjournal.state") || b.exists(syslogState[1:]+"forward-aa.qi") {
+		t.Fatal("state kept after forwarding stopped")
+	}
+}
+
+// cert-sync rewrites a forwarding's renewed CA and restarts rsyslog; one forwarding without a CA file is left alone.
+func TestSyslogCASync(t *testing.T) {
+	b := newBench(t)
+	if err := b.r.syncSyslogCA(t.Context(), "NEW CA\n"); err != nil || b.exists(syslogCA[1:]) || b.net.ran("systemctl try-restart --no-block "+syslogUnit) != 0 {
+		t.Fatalf("a forwarding without a CA: %v %q", err, b.net.argv)
+	}
+	if err := os.MkdirAll(b.r.Root+"/run/andaru-syslog", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(b.r.Root+syslogCA, []byte("OLD CA\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.r.syncSyslogCA(t.Context(), "NEW CA\n"); err != nil || b.net.ran("systemctl try-restart --no-block "+syslogUnit) != 1 {
+		t.Fatalf("not restarted: %v %q", err, b.net.argv)
+	}
+	if got, _ := os.ReadFile(b.r.Root + syslogCA); string(got) != "NEW CA\n" {
+		t.Fatalf("CA %q", got)
+	}
+	b.net.argv = nil
+	if err := b.r.syncSyslogCA(t.Context(), "NEW CA\n"); err != nil || b.net.ran("systemctl try-restart --no-block "+syslogUnit) != 0 {
+		t.Fatalf("an unchanged CA restarted it: %v %q", err, b.net.argv)
 	}
 }

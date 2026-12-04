@@ -1,9 +1,10 @@
 package render
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/msg"
@@ -17,14 +18,24 @@ const (
 	systemTrustStore = "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"
 )
 
+// syslogUnit selects a unit's entries as journalctl --unit does: its own, and systemd's and systemd-coredump's about it.
+func syslogUnit(units ...string) string {
+	var out []string
+	for _, u := range units {
+		out = append(out, fmt.Sprintf(`$!_SYSTEMD_UNIT == %[1]q or ($!_PID == "1" and $!UNIT == %[1]q)`+
+			` or ($!_UID == "0" and ($!OBJECT_SYSTEMD_UNIT == %[1]q or $!COREDUMP_UNIT == %[1]q))`, u))
+	}
+	return strings.Join(out, "\n  or ")
+}
+
 // syslogSources select a log source's journal entries as the Logs screen's sources do (logSources in
-// internal/engine/logs_api.go), in rsyslog's script over imjournal's fields.
-var syslogSources = map[string]string{
-	"firewall": `($!_TRANSPORT == "kernel" and $msg startswith "andaru ")`,
-	"dhcp":     `$!_SYSTEMD_UNIT == "kea-dhcp4.service" or $!_SYSTEMD_UNIT == "kea-dhcp6.service"`,
-	"dns":      `$!_SYSTEMD_UNIT == "unbound.service"`,
-	"andaru": `$!SYSLOG_IDENTIFIER == "andaru" or $!SYSLOG_IDENTIFIER == "andaru-engine" or $!SYSLOG_IDENTIFIER == "andaru-web"` +
-		` or $!SYSLOG_IDENTIFIER == "andaru-outbound" or $!SYSLOG_IDENTIFIER == "andaru-metrics" or $!SYSLOG_IDENTIFIER == "andaru-update-check"`,
+// internal/engine/logs_api.go), in rsyslog's script over imjournal's fields, in the screen's order.
+var syslogSources = []struct{ name, match string }{
+	{"firewall", `($!_TRANSPORT == "kernel" and $msg startswith "andaru ")`},
+	{"dhcp", syslogUnit("kea-dhcp4.service", "kea-dhcp6.service")},
+	{"dns", syslogUnit("unbound.service")},
+	{"andaru", `$!SYSLOG_IDENTIFIER == "andaru" or $!SYSLOG_IDENTIFIER == "andaru-engine" or $!SYSLOG_IDENTIFIER == "andaru-web"` +
+		` or $!SYSLOG_IDENTIFIER == "andaru-outbound" or $!SYSLOG_IDENTIFIER == "andaru-metrics" or $!SYSLOG_IDENTIFIER == "andaru-update-check"`},
 }
 
 // syslogDefaultPorts are the syslog ports of each transport: RFC 5426 and 6587 for UDP and TCP, RFC 5425 for TLS.
@@ -32,7 +43,8 @@ var syslogDefaultPorts = map[string]int{"udp": 514, "tcp": 514, "tls": 6514}
 
 // syslog renders rsyslog's configuration for an enabled forwarding: imjournal reads the journal from where it stopped,
 // and omfwd sends the sources' entries in RFC 5424. A server that is down holds them in a queue that spills to disk,
-// retried until it answers. rsyslog writes no local log and listens nowhere.
+// retried until it answers; each destination has its own queue, so entries never go to a server they were not queued
+// for. rsyslog writes no local log and listens nowhere.
 func (r *renderer) syslog() {
 	if r.d.Logs == nil || r.d.Logs.Forwarding == nil || !r.d.Logs.Forwarding.Enabled {
 		return
@@ -43,18 +55,18 @@ func (r *renderer) syslog() {
 		port = syslogDefaultPorts[f.Transport]
 	}
 	var match []string
-	for _, s := range []string{"firewall", "dhcp", "dns", "andaru"} {
-		if slices.Contains(f.Sources, s) {
-			match = append(match, syslogSources[s])
+	for _, s := range syslogSources {
+		if slices.Contains(f.Sources, s.name) {
+			match = append(match, s.match)
 		}
 	}
 	// The host is a name or an address (config's validation), so it needs no quoting.
-	action := []string{`type="omfwd"`, fmt.Sprintf("target=%q", f.Host), `port="` + strconv.Itoa(port) + `"`, `template="RSYSLOG_SyslogProtocol23Format"`}
+	action := []string{`type="omfwd"`, fmt.Sprintf("target=%q", f.Host), fmt.Sprintf(`port="%d"`, port), `template="RSYSLOG_SyslogProtocol23Format"`}
 	sources := []string{"/logs"}
 	if f.Transport == "udp" {
 		action = append(action, `protocol="udp"`)
 	} else {
-		// RFC 6587's octet counting, which RFC 5425 requires over TLS, keeps a message's line breaks.
+		// RFC 6587's octet counting, which RFC 5425 requires over TLS.
 		action = append(action, `protocol="tcp"`, `tcp_framing="octet-counted"`)
 	}
 	if f.Transport == "tls" {
@@ -71,12 +83,14 @@ func (r *renderer) syslog() {
 		action = append(action, `streamDriver="ossl"`, `streamDriverMode="1"`, `streamDriverAuthMode="x509/name"`,
 			fmt.Sprintf("streamDriverPermittedPeers=%q", f.Host), fmt.Sprintf("streamDriver.CAFile=%q", ca))
 	}
-	action = append(action, `queue.type="LinkedList"`, `queue.filename="forward"`, `queue.maxDiskSpace="256m"`,
-		`queue.saveOnShutdown="on"`, `action.resumeRetryCount="-1"`, `action.resumeInterval="10"`)
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s %s %d", f.Transport, f.Host, port)))
+	action = append(action, `queue.type="LinkedList"`, fmt.Sprintf(`queue.filename="forward-%s"`, hex.EncodeToString(sum[:4])),
+		`queue.maxDiskSpace="256m"`, `queue.saveOnShutdown="on"`, `action.resumeRetryCount="-1"`, `action.resumeInterval="10"`)
 	conf := "# Rendered by Andaru from the log settings. rsyslog.service runs on this file while it exists.\n" +
 		"global(workDirectory=\"/var/lib/rsyslog\")\n" +
-		// Enabled for the first time, it starts at the journal's end rather than sending everything the journal holds.
-		"module(load=\"imjournal\" StateFile=\"imjournal.state\" IgnorePreviousMessages=\"on\")\n" +
+		// Without a position (the first time, or after forwarding was disabled) it starts at the journal's end rather
+		// than sending everything the journal holds; no rate limit drops an entry before the sources select it.
+		"module(load=\"imjournal\" StateFile=\"imjournal.state\" IgnorePreviousMessages=\"on\" Ratelimit.Interval=\"0\")\n" +
 		"if " + strings.Join(match, "\n  or ") + " then {\n" +
 		"  action(" + strings.Join(action, "\n    ") + ")\n}\n"
 	r.file(SyslogConf, "0644", conf, sources)

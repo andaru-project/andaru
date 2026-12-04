@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/netip"
 	"slices"
 
 	"github.com/andaru-project/andaru/internal/msg"
@@ -12,6 +13,7 @@ const (
 	logsForwardingHostInvalid msg.Key = "config.logs.forwardingHostInvalid"
 	logsForwardingSourceTwice msg.Key = "config.logs.forwardingSourceTwice"
 	logsForwardingCaNotTLS    msg.Key = "config.logs.forwardingCaNotTls"
+	logsForwardingTLSAddress  msg.Key = "config.logs.forwardingTlsAddress"
 )
 
 // logSettings is how long the journal keeps logs, and where it forwards them. Without a retention the image's default
@@ -42,8 +44,13 @@ func validateLogs(d *declaration) []FieldError {
 	f := d.Logs.Forwarding
 	var out []FieldError
 	bad := func(path string, e *msg.Error) { out = append(out, fieldError(path, e)) }
-	if !validHost(f.Host) {
+	a, e := netip.ParseAddr(f.Host)
+	switch {
+	case !validHost(f.Host) || e == nil && !validUnicast(a):
 		bad("/logs/forwarding/host", msg.New(logsForwardingHostInvalid))
+	case e == nil && f.Transport == "tls":
+		// rsyslog checks a certificate's DNS names and common name, never its IP addresses.
+		bad("/logs/forwarding/host", msg.New(logsForwardingTLSAddress))
 	}
 	for j, s := range f.Sources {
 		if slices.Contains(f.Sources[:j], s) {

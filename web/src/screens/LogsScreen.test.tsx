@@ -62,10 +62,10 @@ it('saves the retention as a change to apply, keeping the forwarding', async () 
   expect(onSaved).toHaveBeenCalled();
 });
 
-it('forwards logs over TLS with a CA chosen from the certificates', async () => {
+it('forwards logs over TLS with a CA chosen from the certificates, keeping the retention', async () => {
   const bodies: unknown[] = [];
   fetchRoutes({
-    '/api/v1/config/logs': jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'Not found.' } }),
+    '/api/v1/config/logs': { value: { retentionDays: 14 }, version: '1' },
     '/api/v1/config/pki/cas': { state: 'saved', savedVersion: '1', items: [{ value: { id: 'ca_1', name: 'Logging CA', subject: 'CN=Logging CA' }, version: '1' }] },
     'PUT /api/v1/config/logs': (init) => {
       const body = JSON.parse(String(init?.body));
@@ -92,10 +92,11 @@ it('forwards logs over TLS with a CA chosen from the certificates', async () => 
   expect(within(panel).getByRole('textbox', { name: 'Port' })).toHaveAttribute('placeholder', '6514');
   await userEvent.click(within(panel).getByLabelText('Certificate authority', { selector: 'input' }));
   await userEvent.click(await screen.findByRole('option', { name: 'Logging CA (CN=Logging CA)' }));
+  await userEvent.type(within(panel).getByRole('textbox', { name: 'Port' }), '7514');
 
   await userEvent.click(save);
-  expect(await screen.findByText('Saved. Apply the changes to start forwarding with these settings.')).toBeInTheDocument();
-  expect(bodies).toEqual([{ forwarding: { enabled: true, host: 'logs.example.com', transport: 'tls', sources: ['firewall', 'dns', 'andaru'], caId: 'ca_1' } }]);
+  expect(await screen.findByText('Saved. Apply the changes to use these forwarding settings.')).toBeInTheDocument();
+  expect(bodies).toEqual([{ retentionDays: 14, forwarding: { enabled: true, host: 'logs.example.com', port: 7514, transport: 'tls', sources: ['firewall', 'dns', 'andaru'], caId: 'ca_1' } }]);
   expect(save).toBeDisabled();
 });
 
@@ -115,4 +116,39 @@ it('shows a refused server beside its field and asks for a source', async () => 
   await userEvent.type(within(panel).getByRole('textbox', { name: /Server/ }), ':514');
   await userEvent.click(within(panel).getByRole('button', { name: 'Save' }));
   expect(await within(panel).findByText('Expected a host name or an IP address, with no scheme, port or path.')).toBeInTheDocument();
+});
+
+it('keeps what is typed in one panel when the other saves, and drops the CA off TLS', async () => {
+  const bodies: Array<{ retentionDays?: number; forwarding?: unknown }> = [];
+  const forwarding = { enabled: true, host: 'logs.example.com', transport: 'tls', sources: ['dns'], caId: 'ca_1' };
+  fetchRoutes({
+    '/api/v1/config/logs': { value: { retentionDays: 30, forwarding }, version: '2' },
+    'PUT /api/v1/config/logs': (init) => {
+      const body = JSON.parse(String(init?.body));
+      bodies.push(body);
+      return jsonResponse(200, { value: body, version: String(2 + bodies.length) });
+    },
+  });
+  render(<MemoryRouter><LogsScreen api={new ApiClient()} session={session(['configuration.read', 'configuration.write'])} onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+
+  const panel = await screen.findByRole('region', { name: 'Remote forwarding' });
+  const host = within(panel).getByRole('textbox', { name: /Server/ });
+  await waitFor(() => expect(host).toHaveValue('logs.example.com'));
+  await userEvent.clear(host);
+  await userEvent.type(host, 'new.example.com');
+
+  const days = screen.getByRole('textbox', { name: /Keep logs for/ });
+  await userEvent.clear(days);
+  await userEvent.type(days, '7');
+  await userEvent.click(region('Retention').getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText('Saved. Apply the changes to use the new retention.')).toBeInTheDocument();
+  expect(bodies[0]).toEqual({ retentionDays: 7, forwarding });
+  expect(host).toHaveValue('new.example.com');
+
+  await userEvent.click(within(panel).getByLabelText('Transport', { selector: 'input' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'TCP' }));
+  await userEvent.click(within(panel).getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText('Saved. Apply the changes to use these forwarding settings.')).toBeInTheDocument();
+  expect(bodies[1]).toEqual({ retentionDays: 7, forwarding: { enabled: true, host: 'new.example.com', transport: 'tcp', sources: ['dns'] } });
+  expect(days).toHaveValue('7');
 });

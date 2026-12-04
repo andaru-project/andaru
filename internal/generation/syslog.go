@@ -1,6 +1,15 @@
 package generation
 
-import "context"
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
 
 const (
 	// rsyslog's configuration, which forwards the journal to a syslog server, and the CA that checks it over TLS; its
@@ -8,10 +17,72 @@ const (
 	syslogConf = "/run/andaru-syslog/rsyslog.conf"
 	syslogCA   = "/run/andaru-syslog/ca.crt"
 	syslogUnit = "rsyslog.service"
+	// syslogState holds imjournal's position in the journal and each destination's queue (forward-<digest>.*).
+	syslogState = "/var/lib/rsyslog/"
 )
 
+var syslogQueue = regexp.MustCompile(`queue\.filename="(forward-[0-9a-f]+)"`)
+
 // syslog runs rsyslog on the generation's configuration as metrics runs its units: restarted when a file changed or it
-// is not active, stopped when forwarding is off.
+// is not active, stopped when forwarding is off. Stopped, it forgets its journal position, so forwarding enabled again
+// starts at the journal's end rather than sending what was logged while it was off; the queues of destinations it no
+// longer sends to go, so their entries never reach another server (one the restart writes as it stops goes at the
+// next apply).
 func (r Realizer) syslog(ctx context.Context, from, to []placed) error {
-	return r.runOn(ctx, syslogUnit, from, to, syslogConf, syslogCA)
+	err := r.runOn(ctx, syslogUnit, from, to, syslogConf, syslogCA)
+	_, want := find(to, syslogConf)
+	_, had := find(from, syslogConf)
+	if err != nil || !want && !had {
+		return err
+	}
+	keep := ""
+	if want {
+		conf, err := os.ReadFile(r.Root + syslogConf)
+		if err != nil {
+			return err
+		}
+		if m := syslogQueue.FindSubmatch(conf); m != nil {
+			keep = string(m[1]) + "."
+		}
+	}
+	entries, err := os.ReadDir(r.Root + syslogState)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	var errs []error
+	for _, e := range entries {
+		n := e.Name()
+		if !want && n == "imjournal.state" || strings.HasPrefix(n, "forward-") && (keep == "" || !strings.HasPrefix(n, keep)) {
+			if err := os.Remove(filepath.Join(r.Root+syslogState, n)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				errs = append(errs, err)
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// syncSyslogCA rewrites a TLS forwarding's CA when it changed and restarts rsyslog, which reads it only as it starts.
+// A live generation that forwards without a chosen CA has no file to rewrite.
+func (r Realizer) syncSyslogCA(ctx context.Context, ca string) error {
+	if ca == "" {
+		return nil
+	}
+	if _, err := os.Lstat(r.Root + syslogCA); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if sameRegularFile(r.Root+syslogCA, []byte(ca), 0o644) {
+		return nil
+	}
+	if err := writeAtomic(r.Root+syslogCA, []byte(ca), 0o644); err != nil {
+		return fmt.Errorf("place the log forwarding's CA: %w", err)
+	}
+	// try-restart leaves a stopped rsyslog stopped: it reads the file when it next starts.
+	if _, err := r.Run(ctx, "/usr/bin/systemctl", "try-restart", "--no-block", syslogUnit); err != nil {
+		return fmt.Errorf("restart %s: %w", syslogUnit, err)
+	}
+	return nil
 }

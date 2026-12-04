@@ -15,6 +15,7 @@ type Period = keyof typeof periods;
 
 // syslog priorities: 0 to 3 are errors, 4 a warning, 5 to 7 notices, information and debugging.
 const priorityColor = (priority: number) => (priority <= 3 ? 'red' : priority === 4 ? 'yellow' : 'gray');
+const sourceLabel = (source: LogSource) => ({ firewall: t('logs.source.firewall'), dhcp: t('logs.source.dhcp'), dns: t('logs.source.dns'), andaru: t('logs.source.andaru') })[source];
 const priorityLabel = (priority: number) => (priority <= 3 ? t('logs.priority.error') : priority === 4 ? t('logs.priority.warning') : priority === 7 ? t('logs.priority.debug') : t('logs.priority.info'));
 
 interface LogsScreenProps { api: ApiClient; session: Session; onSaved(): void; onSessionLost(): void }
@@ -76,11 +77,10 @@ function LogViewer({ api, onSessionLost }: { api: ApiClient; onSessionLost(): vo
   useEffect(() => { void load(); }, [load]);
 
   const periodLabels: Record<Period, string> = { hour: t('logs.period.hour'), day: t('logs.period.day'), week: t('logs.period.week'), all: t('logs.period.all') };
-  const sourceLabels: Record<LogSource, string> = { firewall: t('logs.source.firewall'), dhcp: t('logs.source.dhcp'), dns: t('logs.source.dns'), andaru: t('logs.source.andaru') };
   return (
     <Stack>
       <Group align="flex-end" wrap="wrap">
-        <Select label={t('logs.source.label')} allowDeselect={false} value={source} data={sources.map((value) => ({ value, label: sourceLabels[value] }))} onChange={(value) => value && setSource(value as LogSource)} />
+        <Select label={t('logs.source.label')} allowDeselect={false} value={source} data={sources.map((value) => ({ value, label: sourceLabel(value) }))} onChange={(value) => value && setSource(value as LogSource)} />
         <Select label={t('logs.period.label')} allowDeselect={false} value={period} data={(Object.keys(periods) as Period[]).map((value) => ({ value, label: periodLabels[value] }))} onChange={(value) => value && setPeriod(value as Period)} />
         <Button variant="default" loading={loading && entries.length > 0} onClick={() => void load()}>{t('common.refresh')}</Button>
       </Group>
@@ -145,10 +145,10 @@ function RetentionSettings({ api, canWrite, saved, failure: readFailure, onSaved
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
   const [notice, setNotice] = useState('');
-  // A newly read or saved value replaces what is typed.
-  const [shown, setShown] = useState(saved);
-  if (shown !== saved) {
-    setShown(saved);
+  // A newly read or saved retention replaces what is typed; the forwarding panel's save leaves it.
+  const [shown, setShown] = useState(current);
+  if (shown !== current) {
+    setShown(current);
     setDays(current);
   }
 
@@ -218,14 +218,16 @@ function forwardingErrors(error: unknown) {
 
 function ForwardingSettings({ api, canWrite, saved, onSaved, onSessionLost }: PanelProps) {
   const [draft, setDraft] = useState(() => forwardingDraft(saved?.value.forwarding));
-  const [cas, setCAs] = useState<Array<SavedObject<PKICA>>>([]);
+  const [cas, setCAs] = useState<Array<SavedObject<PKICA>> | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
   const [notice, setNotice] = useState('');
   const [errors, setErrors] = useState(new Map<string, string>());
-  const [shown, setShown] = useState(saved);
-  if (shown !== saved) {
-    setShown(saved);
+  // A newly read or saved forwarding replaces what is typed; the retention panel's save leaves it.
+  const savedPayload = JSON.stringify(forwardingPayload(forwardingDraft(saved?.value.forwarding)));
+  const [shown, setShown] = useState(savedPayload);
+  if (shown !== savedPayload) {
+    setShown(savedPayload);
     setDraft(forwardingDraft(saved?.value.forwarding));
   }
 
@@ -242,16 +244,16 @@ function ForwardingSettings({ api, canWrite, saved, onSaved, onSessionLost }: Pa
   const portValid = portText === '' || (/^\d+$/.test(portText) && Number(portText) >= 1 && Number(portText) <= 65535);
   const valid = draft.host.trim() !== '' && draft.sources.length > 0 && portValid;
   const payload = forwardingPayload(draft);
-  const changed = JSON.stringify(payload) !== JSON.stringify(saved?.value.forwarding ? forwardingPayload(forwardingDraft(saved.value.forwarding)) : forwardingPayload(forwardingDraft(undefined)));
-  const caOptions = cas.map((c) => ({ value: c.value.id, label: c.value.subject ? `${c.value.name} (${c.value.subject})` : c.value.name }));
-  if (draft.caId && !caOptions.some((o) => o.value === draft.caId)) caOptions.push({ value: draft.caId, label: t('logs.forwarding.caMissing', { id: draft.caId }) });
+  const changed = JSON.stringify(payload) !== savedPayload;
+  const caOptions = (cas ?? []).map((c) => ({ value: c.value.id, label: c.value.subject ? `${c.value.name} (${c.value.subject})` : c.value.name }));
+  // Only a CA list that was read can say a CA is missing from it.
+  if (draft.caId && !caOptions.some((o) => o.value === draft.caId)) caOptions.push({ value: draft.caId, label: cas ? t('logs.forwarding.caMissing', { id: draft.caId }) : draft.caId });
   const transportLabels: Record<LogTransport, string> = { udp: t('logs.forwarding.transport.udp'), tcp: t('logs.forwarding.transport.tcp'), tls: t('logs.forwarding.transport.tls') };
-  const sourceLabels: Record<LogSource, string> = { firewall: t('logs.source.firewall'), dhcp: t('logs.source.dhcp'), dns: t('logs.source.dns'), andaru: t('logs.source.andaru') };
   const disabled = !canWrite || busy;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!canWrite || busy || !valid || saved === undefined) return;
+    if (!canWrite || busy || !valid) return;
     setBusy(true);
     setFailure('');
     setNotice('');
@@ -280,7 +282,7 @@ function ForwardingSettings({ api, canWrite, saved, onSaved, onSessionLost }: Pa
           </div>
           <Switch label={t('logs.forwarding.enable')} checked={draft.enabled} disabled={disabled} onChange={(e) => patch({ enabled: e.currentTarget.checked })} />
           <Group align="flex-start" wrap="wrap">
-            <TextInput label={t('logs.forwarding.host')} description={t('logs.forwarding.hostHelp')} required={draft.enabled} disabled={disabled} value={draft.host}
+            <TextInput label={t('logs.forwarding.host')} description={t('logs.forwarding.hostHelp')} required disabled={disabled} value={draft.host}
               error={errors.get('host')} onChange={(e) => patch({ host: e.currentTarget.value })} />
             <Select label={t('logs.forwarding.transport.label')} allowDeselect={false} disabled={disabled} value={draft.transport}
               data={transports.map((value) => ({ value, label: transportLabels[value] }))} error={errors.get('transport')}
@@ -292,7 +294,7 @@ function ForwardingSettings({ api, canWrite, saved, onSaved, onSessionLost }: Pa
           <Checkbox.Group label={t('logs.forwarding.sources')} value={draft.sources} error={errors.get('sources') ?? (draft.sources.length === 0 ? t('logs.forwarding.sourcesRequired') : undefined)}
             onChange={(value) => patch({ sources: value as LogSource[] })}>
             <Group mt="xs">
-              {sources.map((s) => <Checkbox key={s} value={s} label={sourceLabels[s]} disabled={disabled} />)}
+              {sources.map((s) => <Checkbox key={s} value={s} label={sourceLabel(s)} disabled={disabled} />)}
             </Group>
           </Checkbox.Group>
           {draft.transport === 'tls' ? (

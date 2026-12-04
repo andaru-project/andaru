@@ -1,6 +1,6 @@
 # Rendered by Andaru from the log settings. rsyslog.service runs on this file while it exists.
 global(workDirectory="/var/lib/rsyslog")
-module(load="imjournal" StateFile="imjournal.state" IgnorePreviousMessages="on")
+module(load="imjournal" StateFile="imjournal.state" IgnorePreviousMessages="on" Ratelimit.Interval="0")
 if ($!_TRANSPORT == "kernel" and $msg startswith "andaru ") then {
   action(type="omfwd"
     target="logs.example.com"
@@ -14,7 +14,7 @@ if ($!_TRANSPORT == "kernel" and $msg startswith "andaru ") then {
     streamDriverPermittedPeers="logs.example.com"
     streamDriver.CAFile="/run/andaru-syslog/ca.crt"
     queue.type="LinkedList"
-    queue.filename="forward"
+    queue.filename="forward-57ec78e1"
     queue.maxDiskSpace="256m"
     queue.saveOnShutdown="on"
     action.resumeRetryCount="-1"

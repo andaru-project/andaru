@@ -38,7 +38,7 @@ func TestLogForwarding(t *testing.T) {
 	for name, f := range map[string]map[string]any{
 		"udp by name":     {},
 		"tcp by address":  {"host": "192.0.2.10", "transport": "tcp", "port": 1514},
-		"tls by IPv6":     {"host": "2001:db8::1", "transport": "tls"},
+		"udp by IPv6":     {"host": "2001:db8::1"},
 		"tls with its CA": {"transport": "tls", "caId": ipsCA},
 		"disabled":        {"enabled": false},
 	} {
@@ -58,6 +58,9 @@ func TestLogForwarding(t *testing.T) {
 		"quoted host":     {map[string]any{"host": `a" b`}, p + "/host"},
 		"numeric name":    {map[string]any{"host": "10.1"}, p + "/host"},
 		"zoned address":   {map[string]any{"host": "fe80::1%eth0"}, p + "/host"},
+		"unspecified":     {map[string]any{"host": "0.0.0.0"}, p + "/host"},
+		"multicast":       {map[string]any{"host": "ff02::1"}, p + "/host"},
+		"TLS to address":  {map[string]any{"host": "192.0.2.10", "transport": "tls"}, p + "/host"},
 		"port 0":          {map[string]any{"port": 0}, p + "/port"},
 		"transport":       {map[string]any{"transport": "relp"}, p + "/transport"},
 		"no source":       {map[string]any{"sources": []any{}}, p + "/sources"},

@@ -266,6 +266,12 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 			openvpnFile("ca.crt", render.OpenVPNPEM(m.CertPEM))
 			continue
 		}
+		if consumer.Kind == "syslog-ca" {
+			if slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { return f.Path == render.SyslogCA }) {
+				payload.SyslogCA = strings.TrimRight(m.CertPEM, "\n") + "\n"
+			}
+			continue
+		}
 		if consumer.Kind == "ipsec-ca" {
 			ca := "x509ca/" + consumer.CertificateID + ".pem"
 			if !slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { return f.Path == render.IPsecDir+ca }) {

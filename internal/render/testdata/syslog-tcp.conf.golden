@@ -1,7 +1,7 @@
 # Rendered by Andaru from the log settings. rsyslog.service runs on this file while it exists.
 global(workDirectory="/var/lib/rsyslog")
-module(load="imjournal" StateFile="imjournal.state" IgnorePreviousMessages="on")
-if $!_SYSTEMD_UNIT == "unbound.service" then {
+module(load="imjournal" StateFile="imjournal.state" IgnorePreviousMessages="on" Ratelimit.Interval="0")
+if $!_SYSTEMD_UNIT == "unbound.service" or ($!_PID == "1" and $!UNIT == "unbound.service") or ($!_UID == "0" and ($!OBJECT_SYSTEMD_UNIT == "unbound.service" or $!COREDUMP_UNIT == "unbound.service")) then {
   action(type="omfwd"
     target="192.0.2.10"
     port="1514"
@@ -9,7 +9,7 @@ if $!_SYSTEMD_UNIT == "unbound.service" then {
     protocol="tcp"
     tcp_framing="octet-counted"
     queue.type="LinkedList"
-    queue.filename="forward"
+    queue.filename="forward-af01768f"
     queue.maxDiskSpace="256m"
     queue.saveOnShutdown="on"
     action.resumeRetryCount="-1"
