@@ -107,8 +107,9 @@ func (c ruleCounters) view(live liveTable) ruleCounters {
 }
 
 // liveCounters sums the counters of table inet andaru's rules by their comment, the rule's ID, and its named counters
-// by theirs: attempts_* count a refusal's attempts, and make the rule one that refuses; connections_* count the
-// traffic of an allow rule's connections. Rules without a counter are not a rule's. No table counts nothing.
+// by theirs: attempts_* count a refusal's attempts, connections_* the traffic of an allow rule's connections. A rule
+// whose lines go to a block_* chain refuses, with or without a slot for named counters. Rules without a counter are
+// not a rule's. No table counts nothing.
 func liveCounters(ctx context.Context, root string, run func(ctx context.Context, name string, args ...string) ([]byte, error)) (liveTable, error) {
 	// -t leaves out the sets' elements, which URL and host-name aliases make large.
 	out, err := run(ctx, "/usr/sbin/nft", "-t", "-j", "list", "table", "inet", "andaru")
@@ -147,7 +148,7 @@ func liveCounters(ctx context.Context, root string, run func(ctx context.Context
 			id, n := c.Comment, live.Counts[c.Comment]
 			switch {
 			case strings.HasPrefix(c.Name, "attempts_"):
-				live.Counts[id], live.Blocked[id] = n.plus(RuleCount{Attempts: c.Packets}), true
+				live.Counts[id] = n.plus(RuleCount{Attempts: c.Packets})
 			case strings.HasPrefix(c.Name, "connections_"):
 				live.Counts[id] = n.plus(RuleCount{ConnectionPackets: c.Packets, ConnectionBytes: c.Bytes})
 			}
@@ -156,10 +157,19 @@ func liveCounters(ctx context.Context, root string, run func(ctx context.Context
 			continue
 		}
 		for _, raw := range item.Rule.Expr {
-			// An expression that is not an object is not a counter.
-			var e struct{ Counter *RuleCount }
-			if json.Unmarshal(raw, &e) == nil && e.Counter != nil {
+			// An expression that is not an object is neither a counter nor a verdict.
+			var e struct {
+				Counter *RuleCount
+				Goto    *struct{ Target string }
+			}
+			if json.Unmarshal(raw, &e) != nil {
+				continue
+			}
+			if e.Counter != nil {
 				live.Counts[item.Rule.Comment] = live.Counts[item.Rule.Comment].plus(*e.Counter)
+			}
+			if e.Goto != nil && strings.HasPrefix(e.Goto.Target, "block_") {
+				live.Blocked[item.Rule.Comment] = true
 			}
 		}
 	}

@@ -41,6 +41,7 @@ it('shows each widget its own data, and a widget that fails does not blank the o
   expect(await within(screen.getByRole('region', { name: 'IPv6 prefixes' })).findByRole('alert')).toHaveTextContent('The delegated prefixes are unavailable.');
   // A link beside a widget's title leads to the page with the full view.
   expect(screen.getByRole('link', { name: 'Interfaces: Manage' })).toHaveAttribute('href', '/network/interfaces');
+  expect(screen.getByRole('link', { name: 'Firewall: Rules' })).toHaveAttribute('href', '/firewall/rules');
 });
 
 it('shows what the firewall blocked and allowed in total', async () => {
@@ -54,7 +55,8 @@ it('shows what the firewall blocked and allowed in total', async () => {
   const firewall = screen.getByRole('region', { name: 'Firewall' });
   expect(await within(firewall).findByRole('row', { name: /Blocked/ })).toHaveTextContent('Blocked4212,3452.0 KiB');
   expect(within(firewall).getByRole('row', { name: /Allowed by rules/ })).toHaveTextContent('Allowed by rules—1002.0 KiB');
-  expect(screen.getByRole('link', { name: 'Firewall: Rules' })).toHaveAttribute('href', '/firewall/rules');
+  // The rules are a page of the configuration, which this account may not read.
+  expect(screen.queryByRole('link', { name: 'Firewall: Rules' })).not.toBeInTheDocument();
 });
 
 it('says so when the account can see no widget', async () => {

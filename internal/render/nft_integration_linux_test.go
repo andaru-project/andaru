@@ -129,7 +129,8 @@ func TestFilterInNamespace(t *testing.T) {
 	if !l.pings(l.lan, "10.2.0.1") {
 		t.Error("the LAN cannot ping the firewall, which a starter rule allows")
 	}
-	if l.pings(l.wan, "10.1.0.1") {
+	// Three echo requests of one ping: one attempt.
+	if _, err := l.run(l.wan, "ping", "-c3", "-i0.2", "-W1", "10.1.0.1"); err == nil {
 		t.Error("unsolicited WAN ping reached the firewall")
 	}
 	l.listen(l.fw, 22)
@@ -152,7 +153,8 @@ func TestFilterInNamespace(t *testing.T) {
 	if strings.TrimSpace(string(seen)) != "10.1.0.1" {
 		t.Errorf("the WAN saw %q, want the masqueraded 10.1.0.1", seen)
 	}
-	if l.connects(l.lan, "10.1.0.2", 8080) {
+	// Linux sends a SYN again after a second: waiting past it makes the attempt one of two SYNs at least.
+	if _, err := l.run(l.lan, "python3", "-c", `import socket; socket.create_connection(("10.1.0.2", 8080), timeout=2.5).close()`); err == nil {
 		t.Error("a drop placed above the LAN's accept did not win")
 	}
 	l.listen(l.lan, 81)
@@ -167,6 +169,9 @@ func TestFilterInNamespace(t *testing.T) {
 	// dropped counts too (the WAN's ping and SSH to the firewall, its connection to the LAN), and an allowed
 	// connection's traffic after its first packet counts to the rule that allowed it.
 	counters := l.namedCounters()
+	if got := counters["rule rul_00000009-0000-4000-8000-000000000009"]; got < 2 {
+		t.Errorf("the drop saw %d SYNs, want 2 or more", got)
+	}
 	if got := counters["attempts rul_00000009-0000-4000-8000-000000000009"]; got != 1 {
 		t.Errorf("the drop counted %d attempts, want 1", got)
 	}
@@ -182,12 +187,13 @@ func TestFilterInNamespace(t *testing.T) {
 	}
 }
 
-// namedCounters is the packets of each named counter of the firewall's table, by its kind and comment.
+// namedCounters is the packets of each named counter of the firewall's table, by its kind and comment, and of each
+// rule's own counters, by "rule" and its comment.
 func (l *lab) namedCounters() map[string]uint64 {
 	l.t.Helper()
-	out, err := l.run(l.fw, "nft", "-j", "list", "counters", "table", "inet", "andaru")
+	out, err := l.run(l.fw, "nft", "-t", "-j", "list", "table", "inet", "andaru")
 	if err != nil {
-		l.t.Fatalf("list counters: %v %s", err, out)
+		l.t.Fatalf("list table: %v %s", err, out)
 	}
 	var listing struct {
 		Nftables []struct {
@@ -195,6 +201,10 @@ func (l *lab) namedCounters() map[string]uint64 {
 				Name, Comment string
 				Packets       uint64
 			} `json:"counter"`
+			Rule *struct {
+				Comment string
+				Expr    []json.RawMessage
+			} `json:"rule"`
 		} `json:"nftables"`
 	}
 	if err := json.Unmarshal([]byte(out), &listing); err != nil {
@@ -204,6 +214,14 @@ func (l *lab) namedCounters() map[string]uint64 {
 	for _, item := range listing.Nftables {
 		if c := item.Counter; c != nil {
 			counters[strings.Split(c.Name, "_")[0]+" "+c.Comment] += c.Packets
+		}
+		if r := item.Rule; r != nil && r.Comment != "" {
+			for _, raw := range r.Expr {
+				var e struct{ Counter *struct{ Packets uint64 } }
+				if json.Unmarshal(raw, &e) == nil && e.Counter != nil {
+					counters["rule "+r.Comment] += e.Counter.Packets
+				}
+			}
 		}
 	}
 	return counters

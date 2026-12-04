@@ -43,9 +43,10 @@ func (k *kernelTable) run(_ context.Context, name string, args ...string) ([]byt
 			items = append(items, fmt.Sprintf(`{"rule":{"family":"inet","table":"andaru","chain":"forward","handle":2,"comment":%q,"expr":[{"match":{"op":"==","left":{"meta":{"key":"iif"}},"right":"lo"}},{"counter":{"packets":%d,"bytes":%d}},{"log":{"prefix":"andaru"}},%s]}}`, id, n.Packets-1, n.Bytes-10, verdict),
 				fmt.Sprintf(`{"rule":{"family":"inet","table":"andaru","chain":"forward","handle":3,"comment":%q,"expr":[{"counter":{"packets":1,"bytes":10}},%s]}}`, id, verdict))
 			slot++
-			if k.blocked[id] {
+			// A rule past the renderer's slot limit has no named counter; one that counted no attempts stands for it.
+			if k.blocked[id] && n.Attempts > 0 {
 				items = append(items, fmt.Sprintf(`{"counter":{"family":"inet","name":"attempts_%d","table":"andaru","handle":9,"comment":%q,"packets":%d,"bytes":%d}}`, slot, id, n.Attempts, n.Attempts*60))
-			} else {
+			} else if !k.blocked[id] {
 				items = append(items, fmt.Sprintf(`{"counter":{"family":"inet","name":"connections_%d","table":"andaru","handle":9,"comment":%q,"packets":%d,"bytes":%d}}`, slot, id, n.ConnectionPackets, n.ConnectionBytes))
 			}
 		}
@@ -169,10 +170,12 @@ func TestCountersByKind(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, bootID), []byte("boot-1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	k := &kernelTable{blocked: map[string]bool{"rul_b": true, "policy:input": true}}
+	// rul_c refuses, but has no slot: what it refuses is blocked all the same.
+	k := &kernelTable{blocked: map[string]bool{"rul_b": true, "rul_c": true, "policy:input": true}}
 	k.load(map[string]RuleCount{
 		"rul_a":        {Packets: 2, Bytes: 100, ConnectionPackets: 10, ConnectionBytes: 1000},
 		"rul_b":        {Packets: 4, Bytes: 240, Attempts: 1},
+		"rul_c":        {Packets: 2, Bytes: 20},
 		"policy:input": {Packets: 3, Bytes: 180, Attempts: 2},
 	})
 	r := Realizer{StateDir: state, Root: root, Run: k.run}
@@ -184,10 +187,11 @@ func TestCountersByKind(t *testing.T) {
 		Rules: map[string]RuleCount{
 			"rul_a": {Packets: 2, Bytes: 100, ConnectionPackets: 10, ConnectionBytes: 1000},
 			"rul_b": {Packets: 4, Bytes: 240, Attempts: 1},
+			"rul_c": {Packets: 2, Bytes: 20},
 		},
 		Policies: map[string]RuleCount{"input": {Packets: 3, Bytes: 180, Attempts: 2}},
 		Totals: Totals{
-			Blocked: RuleCount{Packets: 7, Bytes: 420, Attempts: 3},
+			Blocked: RuleCount{Packets: 9, Bytes: 440, Attempts: 3},
 			Allowed: RuleCount{Packets: 2, Bytes: 100, ConnectionPackets: 10, ConnectionBytes: 1000},
 		},
 	}
