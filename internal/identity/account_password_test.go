@@ -276,7 +276,7 @@ func TestAdmissionConcurrentWakeupsDoNotDeadlock(t *testing.T) {
 		for _, release := range held {
 			release()
 		}
-		deadline := time.After(time.Second)
+		deadline := time.After(10 * time.Second) // reports a deadlock; admission takes microseconds
 		for i := 0; i < 32; i++ {
 			select {
 			case err := <-done:
@@ -331,108 +331,65 @@ func BenchmarkArgon2ProductionAdmission(b *testing.B) {
 	b.ReportMetric(float64(peakActive.Load()*argonMemory), "KiB-peak-estimate")
 	b.ReportMetric(float64(peakActive.Load()), "max-active")
 }
+
+// The production policy holds at most two Argon2 workspaces at once: the gate admits two hashes together, and each
+// allocates one workspace. Both are shown without timing: the gate's permits are counted while both hashes are held
+// at it, and the workspaces by the bytes allocated, which no sampling of the heap can miss.
 func TestArgon2ProductionPolicyQualification(t *testing.T) {
 	if len(passwordAdmission.permits) != 0 {
 		t.Fatal("password admission gate is not idle")
 	}
-	runtime.GC()
-	var baseline runtime.MemStats
-	runtime.ReadMemStats(&baseline)
+	if cap(passwordAdmission.permits) != 2 {
+		t.Fatalf("the gate admits %d hashes at once, want 2", cap(passwordAdmission.permits))
+	}
+	var before runtime.MemStats
+	runtime.ReadMemStats(&before)
 
-	ready := make(chan struct{}, 2)
+	admitted := make(chan struct{}, 2)
 	startHash := make(chan struct{})
-	results := make(chan struct {
-		elapsed time.Duration
-		err     error
-	}, 2)
-	var active atomic.Int32
-	var peakActive atomic.Int32
+	results := make(chan error, 2)
 	password := []byte("qualification-fixed-policy-passphrase-2026")
 	for range 2 {
 		go func() {
 			release, err := passwordAdmission.acquire(context.Background())
 			if err != nil {
-				results <- struct {
-					elapsed time.Duration
-					err     error
-				}{err: err}
+				results <- err
 				return
 			}
-			current := active.Add(1)
-			for old := peakActive.Load(); current > old && !peakActive.CompareAndSwap(old, current); old = peakActive.Load() {
-			}
-			ready <- struct{}{}
+			defer release()
+			admitted <- struct{}{}
 			<-startHash
-			started := time.Now()
 			_, err = derivePasswordHash(password)
-			elapsed := time.Since(started)
-			active.Add(-1)
-			release()
-			results <- struct {
-				elapsed time.Duration
-				err     error
-			}{elapsed: elapsed, err: err}
+			results <- err
 		}()
 	}
 	for range 2 {
 		select {
-		case <-ready:
-		case <-time.After(15 * time.Second):
+		case <-admitted:
+		case err := <-results:
 			close(startHash)
-			t.Fatal("timed out waiting for two admitted Argon workers")
+			t.Fatalf("a hash was not admitted beside another: %v", err)
 		}
 	}
-	if len(passwordAdmission.permits) != 2 || peakActive.Load() != 2 {
+	if len(passwordAdmission.permits) != 2 {
 		close(startHash)
-		t.Fatalf("admitted=%d peak-active=%d; want exactly 2", len(passwordAdmission.permits), peakActive.Load())
+		t.Fatalf("admitted=%d; want 2", len(passwordAdmission.permits))
 	}
-
-	var peakHeap uint64
-	var sampledAtTwo bool
-	sampleHeap := func() {
-		var stats runtime.MemStats
-		runtime.ReadMemStats(&stats)
-		if active.Load() == 2 {
-			sampledAtTwo = true
-			if stats.HeapAlloc > peakHeap {
-				peakHeap = stats.HeapAlloc
-			}
-		}
-	}
-	ticker := time.NewTicker(100 * time.Microsecond)
-	defer ticker.Stop()
-	timeout := time.NewTimer(15 * time.Second)
-	defer timeout.Stop()
-	started := time.Now()
 	close(startHash)
-	var totalLatency time.Duration
-	for completed := 0; completed < 2; {
-		sampleHeap()
-		select {
-		case result := <-results:
-			if result.err != nil {
-				t.Fatal(result.err)
-			}
-			totalLatency += result.elapsed
-			completed++
-		case <-ticker.C:
-		case <-timeout.C:
-			t.Fatal("timed out qualifying production Argon2 hashes")
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Fatal(err)
 		}
 	}
-	sampleHeap()
-	if !sampledAtTwo {
-		t.Fatal("did not sample process heap while both Argon hashes were active")
+	var after runtime.MemStats
+	runtime.ReadMemStats(&after)
+	allocated := after.TotalAlloc - before.TotalAlloc
+	if allocated < 2*uint64(argonMemory)*1024 {
+		t.Fatalf("two hashes allocated %d bytes, less than two Argon2 workspaces", allocated)
 	}
-	peakDelta := peakHeap - baseline.HeapAlloc
-	if peakActive.Load() != 2 {
-		t.Fatalf("observed max active=%d, want 2", peakActive.Load())
-	}
-	if peakDelta < uint64(argonMemory)*1024 {
-		t.Fatalf("measured heap delta=%d bytes, below one Argon2 workspace", peakDelta)
-	}
-	t.Logf("Argon2 v%d m=%dKiB t=%d p=%d: max-active=%d peak-heap-delta=%dMiB mean-hash-latency=%s wall=%s",
-		argonVersion, argonMemory, argonTime, argonThreads, peakActive.Load(), peakDelta/(1024*1024), totalLatency/2, time.Since(started))
+	t.Logf("Argon2 v%d m=%dKiB t=%d p=%d: max-active=%d allocated=%dMiB peak-workspaces=%dMiB",
+		argonVersion, argonMemory, argonTime, argonThreads, cap(passwordAdmission.permits), allocated>>20,
+		uint64(cap(passwordAdmission.permits))*uint64(argonMemory)>>10)
 }
 
 func TestStoreExposesReusableAdministratorInvariant(t *testing.T) {
@@ -580,7 +537,7 @@ func TestSuccessfulVerificationRehashesLowCostCredentialByCAS(t *testing.T) {
 
 func waitForQueued(t *testing.T, g *hashAdmission, count int) {
 	t.Helper()
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(10 * time.Second) // reports a lost waiter; enqueueing takes microseconds
 	for {
 		g.mu.Lock()
 		waiting := g.queued

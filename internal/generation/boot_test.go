@@ -105,8 +105,10 @@ func TestRollbackAfterConfirmDoesNothing(t *testing.T) {
 
 func TestRollbackQueuedBehindConfirm(t *testing.T) {
 	b := newBench(t)
+	b.r.LockWait = time.Hour // the test lets go of the lock; this only bounds a hang
 	id := b.first()
-	held, err := os.OpenFile(filepath.Join(b.dir, "lock"), os.O_RDWR, 0o600)
+	lock := filepath.Join(b.dir, "lock")
+	held, err := os.OpenFile(lock, os.O_RDWR, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +117,11 @@ func TestRollbackQueuedBehindConfirm(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() { done <- b.timerFires(id) }()
-	time.Sleep(150 * time.Millisecond) // the timer is now waiting on the lock
+	// The timer opens the lock file before it tries the lock, so once it has opened it, it takes the lock only
+	// after the confirmation below.
+	for opened(t, lock) < 2 {
+		time.Sleep(time.Millisecond)
+	}
 	if err := writeJSON(filepath.Join(b.dir, "pointers.json"), Pointers{Confirmed: &id, Live: &id}); err != nil {
 		t.Fatal(err)
 	}
@@ -317,4 +323,20 @@ func TestBootFallbackAdvancesAuthorizationWithoutIdentityDatabase(t *testing.T) 
 		t.Fatalf("boot fallback authorization state = %+v", state)
 	}
 	b.wantPointers(second, 1, 0, 1)
+}
+
+// opened counts this process's open files at path.
+func opened(t *testing.T, path string) int {
+	t.Helper()
+	fds, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, fd := range fds {
+		if target, err := os.Readlink(filepath.Join("/proc/self/fd", fd.Name())); err == nil && target == path {
+			n++
+		}
+	}
+	return n
 }
