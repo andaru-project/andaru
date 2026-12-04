@@ -374,7 +374,9 @@ it('offers no gateway on the management segment, and asks to clear one it has', 
   routes({ extra: { ...lanObjects, 'POST /api/v1/config/changes': sent } });
   const view = render(<InterfacesScreen api={new ApiClient()} session={writer} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
   await user.click(await screen.findByRole('button', { name: 'Edit LAN port' }));
-  expect(within(await screen.findByRole('dialog')).queryByLabelText(/^IPv4 gateway/)).not.toBeInTheDocument();
+  const first = await screen.findByRole('dialog');
+  expect(within(first).queryByLabelText(/^IPv4 gateway/)).not.toBeInTheDocument();
+  expect(within(first).getByText('The management segment has a static IPv4 address and no IPv4 gateway.')).toBeInTheDocument();
   view.unmount();
 
   const lan = lanObjects['/api/v1/config/segments/seg_lan'];
@@ -385,11 +387,15 @@ it('offers no gateway on the management segment, and asks to clear one it has', 
   const gateway = within(panel).getByLabelText(/^IPv4 gateway/);
   await user.click(within(panel).getByRole('button', { name: 'Save interface' }));
 
-  expect(within(panel).getByText('The management segment cannot have a gateway. Remove it.')).toBeInTheDocument();
+  expect(within(panel).getByText('The management segment cannot have an IPv4 gateway. Clear this field.')).toBeInTheDocument();
   expect(gateway).toHaveFocus();
   expect(sent).not.toHaveBeenCalled();
+  // The field stays while it is cleared, so focus does not fall out of the form.
   await user.clear(gateway);
-  expect(within(panel).queryByLabelText(/^IPv4 gateway/)).not.toBeInTheDocument();
+  expect(gateway).toHaveFocus();
+  await user.click(within(panel).getByRole('button', { name: 'Save interface' }));
+  await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+  expect(JSON.stringify(JSON.parse(String(sent.mock.calls[0][0]?.body)))).not.toContain('gateway');
 });
 
 it('reads which segment is the management one when the panel opens, not when the page loaded', async () => {

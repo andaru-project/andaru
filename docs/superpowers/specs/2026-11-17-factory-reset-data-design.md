@@ -44,7 +44,7 @@ These are the author's calls. The owner accepted the playback that contained the
 - A bundled plugin's program files ship in the Andaru `.deb` under `/usr`. Reset does not uninstall them. Their settings live under `/var/lib/andaru` and are wiped, so the plugin comes back unconfigured.
 - An installable plugin, including a downloaded newer version or a copy kept for a plugin rollback, lives under `/var/lib/andaru`. Reset deletes the plugin and that upgrade copy together.
 - This design does not build add-ons, a partition migrator, or a reset command.
-- An uplink is never written into `last-lan/` and never listens after reset. The management segment is never an uplink: the configuration gives it a static IPv4 address and refuses a gateway on it (#423, #427). A reset with no `last-lan/` requires the console.
+- An uplink is never written into `last-lan/` and never listens after reset. The management segment is never an IPv4 uplink: the configuration gives it a static IPv4 address and refuses an IPv4 gateway on it (#423, #427). A reset with no `last-lan/` requires the console.
 - The sole post-reset Andaru account is named `admin`. Reset deletes every previous account and copies no verifier.
 - The `admin` password is `admin`, marked as requiring a change: until it is changed, the account can do nothing but change it, from the web interface or the API (#423).
 
