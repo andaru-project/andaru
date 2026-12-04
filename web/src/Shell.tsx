@@ -5,6 +5,7 @@ import { ApiClient, reportError } from './api';
 import { t } from './i18n';
 import { AppFrame } from './AppFrame';
 import { loadChangeState, pendingNotice } from './changes';
+import { holdsOnlyManagement } from './setup';
 import { highestSeverity, severityColor, useBrowserNotificationsActive } from './notifications';
 import { NotificationToaster } from './NotificationToaster';
 import { PendingNotice } from './PendingNotice';
@@ -295,6 +296,14 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
   const hostname = system.data?.info.hostname;
 
   const pending = changes.data ? pendingNotice(changes.data) : null;
+  // The setup assistant reads the ports and the configuration, saves and applies it.
+  const canSetUp = ['status.read', 'configuration.read', 'configuration.write', 'configuration.apply'].every((c) => capabilities.has(c));
+  // The assistant is offered while the saved configuration holds the management network at most: read again at
+  // each saved version.
+  const loadSetupConfig = useCallback(() => (canSetUp && head !== undefined ? api.config() : Promise.resolve(undefined)), [api, canSetUp, head]);
+  const setupConfig = useResource(loadSetupConfig, onSessionLost);
+  useVisiblePoll(setupConfig.refresh, retryMilliseconds, setupConfig.error !== '');
+  const offerSetup = canSetUp && !setupConfig.loading && setupConfig.data !== undefined && holdsOnlyManagement(setupConfig.data.value);
   const badge = pending ? pendingBadges[pending.kind] : undefined;
   const changesBadge = badge ? <Badge size="xs" color={badge.color} variant={badge.variant}>{badge.label}</Badge> : undefined;
   const updNotice = updateNotice(update.data);
@@ -402,7 +411,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
             </Alert>
           );
         })()}
-        {capabilities.has('configuration.apply') && changes.data?.head === '0' && pathname !== '/setup' && (
+        {offerSetup && pending?.kind !== 'awaiting' && pending?.kind !== 'activating' && pathname !== '/setup' && (
           <Alert color="blue" role="status" title={t('shell.setup.title')}>
             {t('shell.setup.text')} <Anchor component={Link} to="/setup">{t('shell.setup.link')}</Anchor>
           </Alert>
@@ -410,7 +419,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
         {!onChangesPage && <PendingNotice api={api} session={session} state={changes.data} onChanged={() => void reloadChanges()} onSessionLost={onSessionLost} />}
         <Routes>
           <Route path="/" element={<DashboardScreen api={api} session={session} system={system} notifications={notifications} update={update.data} onSessionLost={onSessionLost} />} />
-          {capabilities.has('configuration.apply') && (
+          {canSetUp && (
             <Route
               path="/setup"
               element={

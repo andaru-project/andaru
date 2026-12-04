@@ -1,6 +1,6 @@
 import { t } from './i18n';
 import { nextPppoeSecretName } from './interfaceEdit';
-import { firewallZone, type ConfigBatchOperation } from './types';
+import { firewallZone, type ConfigBatchOperation, type Snapshot } from './types';
 
 export interface SetupNetworkDraft {
   mgmtMac: string;
@@ -32,10 +32,57 @@ export interface SetupSingletonVersions {
   existingSecrets?: string[];
 }
 
-/** Suggest a default .100-.199 DHCP range when the management IPv4 address is a /24. */
+/** The saved management segment and its zone, which the assistant builds on instead of creating its own. */
+export interface SetupManagement {
+  segment: string;
+  zone: string;
+}
+
+// The parts of a saved configuration the install seed and a factory reset write; every other part is empty there.
+const managementParts = new Set(['schemaVersion', 'links', 'segments', 'zones', 'management', 'aliases']);
+
+function empty(value: unknown): boolean {
+  return value == null || (Array.isArray(value) ? value.length === 0 : typeof value === 'object' && Object.values(value).every(empty));
+}
+
+/**
+ * Whether a saved configuration holds nothing beyond the management network, as the install seed and a factory reset
+ * leave it: the management segment, its link with the links under it, its zone, the address aliases its allowed
+ * sources name, and the management object. Then the setup assistant is offered, and builds on that network.
+ */
+export function holdsOnlyManagement(value: Snapshot['value']): boolean {
+  const segments = value.segments ?? [];
+  const segment = segments.find((s) => s.id === value.management?.segment);
+  const reach = <T extends { id: string }>(items: T[], next: (item: T) => Array<string | undefined>, from: Array<string | undefined>) => {
+    const found = new Set<string>();
+    const pending = [...from];
+    while (pending.length > 0) {
+      const id = pending.pop();
+      const item = items.find((i) => i.id === id);
+      if (item && !found.has(item.id)) {
+        found.add(item.id);
+        pending.push(...next(item));
+      }
+    }
+    return found;
+  };
+  const links = reach(value.links ?? [], (l) => [l.parent, ...(l.members ?? [])], [segment?.link]);
+  const addresses = value.aliases?.addresses ?? [];
+  const sources = reach(addresses, (a) => a.members ?? [], value.management?.allowedSources ?? []);
+  return (
+    Object.entries(value).every(([part, held]) => managementParts.has(part) || empty(held)) &&
+    segments.every((s) => s === segment) &&
+    (value.links ?? []).every((l) => links.has(l.id)) &&
+    (value.zones ?? []).every((z) => z.id === segment?.zone) &&
+    addresses.every((a) => sources.has(a.id)) &&
+    empty(value.aliases?.ports)
+  );
+}
+
+/** Suggest a default .100-.199 DHCP range when the management IPv4 address is a /24 outside it. */
 export function defaultDhcpRange(cidr: string): { start: string; end: string } | null {
   const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/24$/.exec(cidr.trim());
-  if (!match) return null;
+  if (!match || (Number(match[4]) >= 100 && Number(match[4]) <= 199)) return null;
   const [, a, b, c] = match;
   return { start: `${a}.${b}.${c}.100`, end: `${a}.${b}.${c}.199` };
 }
@@ -44,12 +91,18 @@ function parseDnsServers(raw: string): string[] {
   return raw.split(/[\s,]+/).filter(Boolean);
 }
 
-/** Build the atomic /api/v1/config/changes batch for the setup assistant's network choices. */
+/**
+ * Build the atomic /api/v1/config/changes batch for the setup assistant's network choices. With a saved management
+ * segment, the batch builds on it and its zone and leaves them as they are.
+ */
 export function buildSetupOperations(
   draft: SetupNetworkDraft,
   versions: SetupSingletonVersions = {},
+  management?: SetupManagement,
 ): ConfigBatchOperation[] {
-  const ops: ConfigBatchOperation[] = [
+  const lanZone = management?.zone ?? '@lan_zone';
+  const mgmtSeg = management?.segment ?? '@mgmt_seg';
+  const ops: ConfigBatchOperation[] = management ? [] : [
     { op: 'create', collection: 'zones', localId: 'lan_zone', value: { name: 'LAN' } },
     {
       op: 'create',
@@ -139,7 +192,7 @@ export function buildSetupOperations(
 
   const mgmtIpv4: Record<string, unknown> = { mode: 'static', addresses: [draft.mgmtIpv4Address.trim()] };
 
-  ops.push(
+  if (!management) ops.push(
     {
       op: 'create',
       collection: 'segments',
@@ -160,7 +213,7 @@ export function buildSetupOperations(
       collection: 'dhcp',
       value: {
         name: t('setup.default.managementDhcp'),
-        segment: '@mgmt_seg',
+        segment: mgmtSeg,
         ranges: [{ first: draft.dhcpStart.trim(), last: draft.dhcpEnd.trim() }],
       },
     });
@@ -172,8 +225,8 @@ export function buildSetupOperations(
       collection: 'dns',
       expectedVersion: versions.dns ?? '0',
       value: useForward
-        ? { mode: 'forward', upstreams: dnsList.map((address) => ({ address, protocol: 'do53' })), segments: ['@mgmt_seg'] }
-        : { mode: 'recursive', segments: ['@mgmt_seg'] },
+        ? { mode: 'forward', upstreams: dnsList.map((address) => ({ address, protocol: 'do53' })), segments: [mgmtSeg] }
+        : { mode: 'recursive', segments: [mgmtSeg] },
     });
   }
   if (hasWan) {
@@ -202,7 +255,7 @@ export function buildSetupOperations(
         name: t('setup.default.ruleWebUi'),
         enabled: true,
         action: 'accept',
-        from: { zones: ['@lan_zone'], addresses: [] },
+        from: { zones: [lanZone], addresses: [] },
         to: { zones: [firewallZone], addresses: [] },
         ports: ['@port_https'],
         log: false,
@@ -230,7 +283,7 @@ export function buildSetupOperations(
           name: t('setup.default.ruleDns'),
           enabled: true,
           action: 'accept',
-          from: { zones: ['@lan_zone'], addresses: [] },
+          from: { zones: [lanZone], addresses: [] },
           to: { zones: [firewallZone], addresses: [] },
           ports: ['@port_dns_udp', '@port_dns_tcp'],
           log: false,
@@ -246,7 +299,7 @@ export function buildSetupOperations(
         name: t('setup.default.ruleLanToWan'),
         enabled: true,
         action: 'accept',
-        from: { zones: ['@lan_zone'], addresses: [] },
+        from: { zones: [lanZone], addresses: [] },
         to: { zones: ['@wan_zone'], addresses: [] },
         ports: [],
         log: false,
