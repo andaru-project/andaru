@@ -69,7 +69,7 @@ func (r Realizer) web(ctx context.Context, from, to []placed) error {
 	if differs(from, to, engineWebConf) {
 		// try-restart: an engine that is not running reads the file when it starts.
 		if _, err := r.Run(ctx, "/usr/bin/systemctl", "try-restart", "--no-block", engineUnit); err != nil {
-			errs = append(errs, fmt.Errorf("restart %s: %w", engineUnit, err))
+			errs = append(errs, fmt.Errorf("try-restart %s: %w", engineUnit, err))
 		}
 	}
 	return errors.Join(errs...)
@@ -92,9 +92,9 @@ func (r Realizer) FollowWeb(ctx context.Context) error {
 
 // followWeb holds the lock. It writes the listeners and origins of the static addresses web.conf names and of those the
 // interface holds now, renews the certificate to name them, and restarts the engine and andaru-web when they changed.
-// While the interface holds none (its carrier lost for a moment, or its card gone), the file it last wrote for the same
-// interface and static addresses stays: removing it would restart both, ending every browser session, and the address
-// usually comes back.
+// The file stays while it was written for the same interface and static addresses and lists every address held now:
+// a carrier lost for a moment, or a card gone, takes addresses that usually come back, one family before the other,
+// and each rewrite restarts both, ending every browser session.
 func (r Realizer) followWeb(ctx context.Context) error {
 	conf, err := os.ReadFile(r.Root + webConf)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -127,14 +127,12 @@ func (r Realizer) followWeb(ctx context.Context) error {
 			held = append(held, addr)
 		}
 		slices.SortFunc(held, netip.Addr.Compare) // the order ip lists them in is not a change
-		if len(held) == 0 {
-			have, _ := os.ReadFile(r.Root + WebDynamicEnv)
-			if webConfValue(have, "ANDARU_WEB_INTERFACE") == iface && !slices.ContainsFunc(addrs, func(a netip.Addr) bool {
-				return !slices.Contains(webListenAddresses(have), a)
-			}) {
-				return nil
-			}
-		} else {
+		have, _ := os.ReadFile(r.Root + WebDynamicEnv)
+		if listed := webListenAddresses(have); webConfValue(have, "ANDARU_WEB_INTERFACE") == iface && len(listed) > len(addrs) &&
+			slices.Equal(listed[:len(addrs)], addrs) && !slices.ContainsFunc(held, func(a netip.Addr) bool { return !slices.Contains(listed, a) }) {
+			return nil
+		}
+		if len(held) > 0 {
 			addrs = append(addrs, held...)
 			want = webDynamicEnv(iface, addrs)
 			if renewed, err = r.webCertificate(addrs); err != nil {
@@ -163,7 +161,7 @@ func (r Realizer) followWeb(ctx context.Context) error {
 	// try-restart: an engine that is not running reads the file when it starts. andaru-web is started: with no static
 	// address it did not run before (its ExecCondition), and with no web.conf its ConditionPathExists keeps it off.
 	if _, err := r.Run(ctx, "/usr/bin/systemctl", "try-restart", "--no-block", engineUnit); err != nil {
-		errs = append(errs, fmt.Errorf("restart %s: %w", engineUnit, err))
+		errs = append(errs, fmt.Errorf("try-restart %s: %w", engineUnit, err))
 	}
 	if _, err := r.Run(ctx, "/usr/bin/systemctl", "restart", "--no-block", webUnit); err != nil {
 		errs = append(errs, fmt.Errorf("restart %s: %w", webUnit, err))

@@ -176,12 +176,30 @@ func TestWebFollowsTheManagementAddress(t *testing.T) {
 		t.Fatalf("carrier lost: %v %q %q", err, env(), b.net.argv)
 	}
 
+	// The addresses come back one family before the other: still nothing restarts.
+	b.net.address["eth0"] = []string{"10.0.1.20/20"}
+	if err := b.r.SyncPrefixes(t.Context()); err != nil || !strings.Contains(env(), "2001:db8::9") || b.net.ran("systemctl") != 0 {
+		t.Fatalf("partly back: %v %q %q", err, env(), b.net.argv)
+	}
+
 	b.net.devices["eth1"] = true
 	delete(b.net.devices, "eth0")
 	if err := b.r.FollowWeb(t.Context()); err != nil || !strings.Contains(env(), "10.0.1.20") || b.net.ran("systemctl") != 0 {
 		t.Fatalf("card gone: %v %q %q", err, env(), b.net.argv)
 	}
 	b.net.devices["eth0"] = true
+
+	// A generation that adds a static address while the interface holds none: the old file goes, and with it its
+	// listeners, as web.conf's own take over.
+	b.net.address["eth0"] = nil
+	withStatic := map[string]string{"50-andaru-eth0.network": uplinkDHCP,
+		webConf:       "ANDARU_WEB_ARGS=--listen 192.0.2.7:8443 --origin https://192.0.2.7:8443\nANDARU_WEB_INTERFACE=eth0\n",
+		engineWebConf: "ANDARU_ENGINE_WEB_ARGS=--web-origin https://192.0.2.7:8443\n"}
+	b.net.noLease = true
+	if id = b.gen(withStatic); b.r.Activate(t.Context(), id) != nil || b.r.Confirm(t.Context(), id) != nil || env() != "" {
+		t.Fatalf("new static address: %q", env())
+	}
+	b.net.noLease = false
 
 	static := map[string]string{"50-andaru-eth0.network": uplinkStatic,
 		webConf:       "ANDARU_WEB_ARGS=--listen 192.0.2.1:8443 --origin https://192.0.2.1:8443\n",
