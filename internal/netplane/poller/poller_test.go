@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/netplane/driver"
@@ -35,6 +36,10 @@ func (m *mockDriver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver
 }
 
 func TestSchedulerConcurrentIsolationAndShutdown(t *testing.T) {
+	synctest.Test(t, testSchedulerConcurrentIsolationAndShutdown)
+}
+
+func testSchedulerConcurrentIsolationAndShutdown(t *testing.T) {
 	ctx := context.Background()
 	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
@@ -104,15 +109,14 @@ func TestSchedulerConcurrentIsolationAndShutdown(t *testing.T) {
 		}
 	}
 
-	stopStart := time.Now()
+	// Shutdown waits out no poll interval nor backoff: synctest.Wait does not move the bubble's clock, so a shutdown
+	// waiting on a timer would leave done open.
 	cancel()
+	synctest.Wait()
 	select {
 	case <-done:
-	case <-time.After(100 * time.Millisecond):
-		t.Fatal("scheduler did not shut down within 100ms")
-	}
-	if elapsed := time.Since(stopStart); elapsed > 100*time.Millisecond {
-		t.Fatalf("shutdown took %v, want <= 100ms", elapsed)
+	default:
+		t.Fatal("scheduler did not shut down without waiting on a timer")
 	}
 
 	// Verify failure isolation: good target succeeded while bad target recorded errors.

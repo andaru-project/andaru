@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -161,8 +162,10 @@ func hideMeta(t *testing.T, h *harness) func() {
 }
 
 // A consumer whose read of the log fails reads again after readRetry, without another event to wake it.
-func TestConsumerRetriesAFailedRead(t *testing.T) {
-	h := newHarness(t, Options{})
+func TestConsumerRetriesAFailedRead(t *testing.T) { synctest.Test(t, testConsumerRetriesAFailedRead) }
+
+func testConsumerRetriesAFailedRead(t *testing.T) {
+	h := newMemHarness(t, Options{})
 	got := make(chan string, 4)
 	if _, err := h.bus.Consume("notify", "config/#", func(m Message) error { got <- string(m.Payload); return nil }); err != nil {
 		t.Fatal(err)
@@ -178,7 +181,11 @@ func TestConsumerRetriesAFailedRead(t *testing.T) {
 
 // The same over the socket.
 func TestClientConsumerRetriesAFailedRead(t *testing.T) {
-	h := newHarness(t, Options{})
+	synctest.Test(t, testClientConsumerRetriesAFailedRead)
+}
+
+func testClientConsumerRetriesAFailedRead(t *testing.T) {
+	h := newMemHarness(t, Options{})
 	c := h.dial("web")
 	if err := c.Consume(ctx(t), "notify", "config/#"); err != nil {
 		t.Fatal(err)

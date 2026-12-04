@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/addonscript"
@@ -36,7 +37,9 @@ func seedBundleGeneration(t *testing.T, stateDir string, id int, bundle string) 
 }
 
 // The live generation's event handlers get the events of the topics the administrator granted, through realize.
-func TestAddonEventHandlers(t *testing.T) {
+func TestAddonEventHandlers(t *testing.T) { synctest.Test(t, testAddonEventHandlers) }
+
+func testAddonEventHandlers(t *testing.T) {
 	stateDir := t.TempDir()
 	events, err := bus.Open(bus.Options{Path: filepath.Join(stateDir, "bus.db")})
 	if err != nil {
@@ -86,10 +89,11 @@ func TestAddonEventHandlers(t *testing.T) {
 	if err := events.Publish("certificate/renewed", []byte(`{}`), false); err != nil {
 		t.Fatal(err)
 	}
+	synctest.Wait()
 	select {
 	case ev := <-handled:
 		t.Fatalf("a handler ran after its generation: %+v", ev)
-	case <-time.After(200 * time.Millisecond):
+	default:
 	}
 	if len(s.eventStops) != 0 {
 		t.Fatal("handlers left subscribed")
@@ -128,7 +132,9 @@ func TestScriptCache(t *testing.T) {
 
 // A new live generation's handler waits for the replaced one's event in flight: one add-on's events never run side by
 // side.
-func TestAddonEventHandlersInOrder(t *testing.T) {
+func TestAddonEventHandlersInOrder(t *testing.T) { synctest.Test(t, testAddonEventHandlersInOrder) }
+
+func testAddonEventHandlersInOrder(t *testing.T) {
 	stateDir := t.TempDir()
 	events, err := bus.Open(bus.Options{Path: filepath.Join(stateDir, "bus.db")})
 	if err != nil {
@@ -154,10 +160,11 @@ func TestAddonEventHandlersInOrder(t *testing.T) {
 	seedBundleGeneration(t, stateDir, 2, bundle)
 	s.sync(t.Context())
 	_ = events.Publish("certificate/renewed", []byte(`{"n":2}`), false)
+	synctest.Wait() // the new handler waits for the old one
 	select {
 	case ev := <-started:
 		t.Fatalf("the new handler ran beside the old one: %s", ev)
-	case <-time.After(300 * time.Millisecond):
+	default:
 	}
 	release <- struct{}{}
 	select {
@@ -169,4 +176,7 @@ func TestAddonEventHandlersInOrder(t *testing.T) {
 		t.Fatal("the new handler never ran")
 	}
 	close(release)
+	for _, stop := range s.eventStops { // the bubble ends once the worker does
+		stop()
+	}
 }

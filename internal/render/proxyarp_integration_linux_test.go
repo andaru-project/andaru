@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 // TestProxyARPInNamespace is the design's probe with the rendered files: the WAN neighbour reaches the inside hosts
@@ -93,8 +92,7 @@ func TestProxyARPInNamespace(t *testing.T) {
 	for _, host := range []string{"10.2.0.2", "10.3.0.5"} {
 		l.must(l.wan, "ip", "route", "add", host+"/32", "dev", "w0")
 		l.pings(l.wan, host)
-		time.Sleep(200 * time.Millisecond)
-		if out, _ := l.run(l.wan, "ip", "neigh", "show", host, "dev", "w0"); strings.Contains(out, "lladdr") {
+		if unanswered, out := l.unanswered(l.wan, "w0", host); !unanswered {
 			t.Errorf("the WAN answered ARP for %s: %s", host, out)
 		}
 	}

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -217,22 +218,26 @@ func TestFailedReloadIsRetried(t *testing.T) {
 // A sync waits for a generation change in progress, so it never publishes names that change just removed.
 func TestLeaseSyncWaitsForGenerationChanges(t *testing.T) {
 	b := newBench(t)
-	b.kea(lease{"192.168.40.130", "laptop-1", 0, 1, 7200, 100})
+	b.kea(lease{"192.168.40.130", "laptop-1", 0, 1, 7200, 100}) // outside the bubble: a socket's waits are not durable
+	b.r.LeaseSettle = 0                                         // so the sync's first wait is for the lock, which synctest.Wait then finds it in
 	unlock, err := b.r.lock()
 	if err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan error, 1)
-	go func() { done <- b.r.SyncLeases(t.Context()) }()
-	select {
-	case <-done:
-		t.Fatal("the sync ran during a generation change")
-	case <-time.After(300 * time.Millisecond):
-	}
-	unlock()
-	if err := <-done; err != nil || !strings.Contains(b.leaseNames(), "laptop-1") {
-		t.Fatalf("sync after the change: %v %q", err, b.leaseNames())
-	}
+	synctest.Test(t, func(t *testing.T) {
+		done := make(chan error, 1)
+		go func() { done <- b.r.SyncLeases(t.Context()) }()
+		synctest.Wait() // the sync waits for the lock
+		select {
+		case <-done:
+			t.Fatal("the sync ran during a generation change")
+		default:
+		}
+		unlock()
+		if err := <-done; err != nil || !strings.Contains(b.leaseNames(), "laptop-1") {
+			t.Fatalf("sync after the change: %v %q", err, b.leaseNames())
+		}
+	})
 }
 
 // A stopped Unbound reads the file when it starts; the sync writes it and asks nothing of Unbound.

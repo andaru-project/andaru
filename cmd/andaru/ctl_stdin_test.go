@@ -3,29 +3,31 @@ package main
 import (
 	"bytes"
 	"context"
-	"os"
+	"io"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
 func TestCtlBlockedStdinHonorsCancellation(t *testing.T) {
-	reader, writer, e := os.Pipe()
-	if e != nil {
-		t.Fatal(e)
-	}
-	defer reader.Close()
-	defer writer.Close() // never written: the read blocks until cancellation
+	synctest.Test(t, testCtlBlockedStdinHonorsCancellation)
+}
+
+func testCtlBlockedStdinHonorsCancellation(t *testing.T) {
+	reader, writer := io.Pipe()
+	defer writer.Close() // never written before: the read blocks until cancellation
 	ctx, cancel := context.WithCancel(context.Background())
 	code := make(chan int, 1)
 	var out, diag bytes.Buffer
 	go func() {
 		code <- run(ctx, []string{"ctl", "--socket", filepath.Join(t.TempDir(), "missing.sock"), "config", "create", "zones"}, reader, &out, &diag)
 	}()
+	synctest.Wait() // the command waits for stdin
 	select {
 	case <-code:
 		t.Fatal("command returned before cancellation")
-	case <-time.After(100 * time.Millisecond):
+	default:
 	}
 	cancel()
 	select {

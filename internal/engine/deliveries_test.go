@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/acme"
@@ -55,14 +56,18 @@ func jobBus(t *testing.T) (*bus.Bus, chan sentJob) {
 	return events, jobs
 }
 
+// jobs runs in a synctest bubble: once every goroutine of the bubble waits, a minute of its clock on, every job
+// published is in ch.
 func jobs(t *testing.T, ch chan sentJob) []sentJob {
 	t.Helper()
+	time.Sleep(time.Minute)
 	var got []sentJob
 	for {
+		synctest.Wait() // again after each take: a handler may have waited for room in ch
 		select {
 		case j := <-ch:
 			got = append(got, j)
-		case <-time.After(200 * time.Millisecond):
+		default:
 			return got
 		}
 	}
@@ -105,7 +110,9 @@ func someChannels(context.Context) ([]config.NotificationChannel, error) {
 
 // A raise makes one job for each enabled channel that can send and whose filter passes it, with an ID the same event
 // makes again.
-func TestDeliverNotifications(t *testing.T) {
+func TestDeliverNotifications(t *testing.T) { synctest.Test(t, testDeliverNotifications) }
+
+func testDeliverNotifications(t *testing.T) {
 	events, ch := jobBus(t)
 	deliver := deliverNotifications(events, someChannels, nil, "", slog.New(slog.DiscardHandler))
 	r := notify.Raise{Key: "apply/3", Severity: notify.Warning, Subject: plainMsg("Apply 3 failed"), Detail: plainMsg("why"), Link: "/applies/3"}
@@ -148,7 +155,9 @@ func TestDeliverNotifications(t *testing.T) {
 }
 
 // A channel's own failure is sent to every other channel but not to it.
-func TestChannelFailureNotSentToIt(t *testing.T) {
+func TestChannelFailureNotSentToIt(t *testing.T) { synctest.Test(t, testChannelFailureNotSentToIt) }
+
+func testChannelFailureNotSentToIt(t *testing.T) {
 	events, ch := jobBus(t)
 	deliver := deliverNotifications(events, someChannels, nil, "", slog.New(slog.DiscardHandler))
 	r := notify.Raise{Key: "channel/ntf_ops", Severity: notify.Warning, Subject: plainMsg("Channel ops is failing")}
@@ -173,7 +182,9 @@ func TestDeliverRetriesUnreadChannels(t *testing.T) {
 }
 
 // Raises reach the channels through the layer, and a clear does not.
-func TestLayerDeliversToChannels(t *testing.T) {
+func TestLayerDeliversToChannels(t *testing.T) { synctest.Test(t, testLayerDeliversToChannels) }
+
+func testLayerDeliversToChannels(t *testing.T) {
 	events, ch := jobBus(t)
 	layer, err := notify.Open(filepath.Join(t.TempDir(), "notifications.db"), events, slog.New(slog.DiscardHandler),
 		deliverNotifications(events, someChannels, nil, "", slog.New(slog.DiscardHandler)), nil, nil)
@@ -192,7 +203,9 @@ func TestLayerDeliversToChannels(t *testing.T) {
 	}
 }
 
-func TestTestChannel(t *testing.T) {
+func TestTestChannel(t *testing.T) { synctest.Test(t, testTestChannel) }
+
+func testTestChannel(t *testing.T) {
 	events, ch := jobBus(t)
 	// A secrets file that cannot be written holds up no test, as it holds up no delivery.
 	unwritable := &secretsFile{path: filepath.Join(t.TempDir(), "missing", "secrets.json"), read: func(context.Context) (config.Outbound, error) {
@@ -250,6 +263,10 @@ func TestTestChannel(t *testing.T) {
 
 // A job one channel cannot be given keeps no other channel from its job.
 func TestOneChannelFailureKeepsTheOthers(t *testing.T) {
+	synctest.Test(t, testOneChannelFailureKeepsTheOthers)
+}
+
+func testOneChannelFailureKeepsTheOthers(t *testing.T) {
 	events, ch := jobBus(t)
 	broken := plainChannel
 	broken.ID = "ntf_#" // no topic can hold it
@@ -271,7 +288,9 @@ func TestOneChannelFailureKeepsTheOthers(t *testing.T) {
 }
 
 // Each kind of channel's job carries its own target, and no other.
-func TestPublishJobTargetsEachKind(t *testing.T) {
+func TestPublishJobTargetsEachKind(t *testing.T) { synctest.Test(t, testPublishJobTargetsEachKind) }
+
+func testPublishJobTargetsEachKind(t *testing.T) {
 	events, ch := jobBus(t)
 	for _, row := range []struct {
 		c    config.NotificationChannel
@@ -307,7 +326,9 @@ func TestPublishJobTargetsEachKind(t *testing.T) {
 }
 
 // A job carries the management origin, so a channel can send the notification's link as a full URL.
-func TestJobCarriesTheOrigin(t *testing.T) {
+func TestJobCarriesTheOrigin(t *testing.T) { synctest.Test(t, testJobCarriesTheOrigin) }
+
+func testJobCarriesTheOrigin(t *testing.T) {
 	events, ch := jobBus(t)
 	list := func(context.Context) ([]config.NotificationChannel, error) {
 		return []config.NotificationChannel{opsChannel}, nil
@@ -377,7 +398,9 @@ func TestJobsNameSecretsNotValues(t *testing.T) {
 }
 
 // The destination the engine saves a channel's secrets with is the one its jobs carry, as andaru-outbound decodes them.
-func TestSavedDestinationIsTheJobs(t *testing.T) {
+func TestSavedDestinationIsTheJobs(t *testing.T) { synctest.Test(t, testSavedDestinationIsTheJobs) }
+
+func testSavedDestinationIsTheJobs(t *testing.T) {
 	events, ch := jobBus(t)
 	email := config.NotificationChannel{ID: "ntf_mail", Name: "mail", Enabled: true, Kind: delivery.Email, Host: "smtp.example",
 		Port: 465, Security: "tls", Username: "u", From: "a@example.com", To: []string{"ops@example.com"}, Secrets: map[string]string{"/email/password": "E_PASS"}}
