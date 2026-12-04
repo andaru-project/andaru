@@ -90,6 +90,7 @@ it('sets up forwarding over TLS with a CA chosen from the certificates, keeping 
   expect(within(panel).queryByRole('textbox', { name: /Server/ })).not.toBeInTheDocument();
   await userEvent.click(within(panel).getByRole('button', { name: 'Set up forwarding' }));
   expect(within(panel).getByText('Setting up')).toBeInTheDocument();
+  expect(within(panel).getByRole('textbox', { name: /Server/ })).toHaveFocus();
   // UDP, the default, sends in cleartext.
   expect(within(panel).getByText('Logs travel in cleartext')).toBeInTheDocument();
   const port = within(panel).getByRole('textbox', { name: 'Port' });
@@ -214,8 +215,15 @@ it('turns a saved forwarding off keeping its settings, and says when another ses
 
   const panel = await screen.findByRole('region', { name: /Remote forwarding/ });
   await within(panel).findByRole('textbox', { name: /Server/ });
+  // A setting refused while forwarding is off unfolds the settings, focused.
+  await userEvent.clear(within(panel).getByRole('textbox', { name: /Server/ }));
   await userEvent.click(within(panel).getByRole('switch', { name: 'Forward logs to a syslog server' }));
   expect(within(panel).queryByRole('textbox', { name: /Server/ })).not.toBeInTheDocument();
+  await userEvent.click(within(panel).getByRole('button', { name: 'Save' }));
+  const host = within(panel).getByRole('textbox', { name: /Server/ });
+  expect(host).toHaveFocus();
+  expect(within(panel).getByText("Enter the server's host name or IP address.")).toBeInTheDocument();
+  await userEvent.type(host, 'logs.example.com');
   await userEvent.click(within(panel).getByRole('button', { name: 'Save' }));
   expect(await within(panel).findByText('Changed elsewhere')).toBeInTheDocument();
   refuse = false;

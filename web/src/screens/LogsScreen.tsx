@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Button, Checkbox, Collapse, Group, Loader, NumberInput, Paper, ScrollArea, Select, Stack, Switch, Table, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Checkbox, Group, Loader, NumberInput, Paper, ScrollArea, Select, Stack, Switch, Table, Text, TextInput, Title } from '@mantine/core';
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
@@ -213,7 +213,7 @@ function RetentionSettings({ api, canWrite, saved, reading, onReload, onSaved, o
           {saved === undefined ? (reading && <Loader size="sm" aria-label={t('logs.retention.loading')} />) : (
             <Group align="flex-end" wrap="wrap">
               <NumberInput label={t('logs.retention.label')} description={t('logs.retention.help')} min={1} max={90} allowDecimal={false} clampBehavior="strict"
-                disabled={!canWrite || busy} value={days} onChange={(value) => { setDays(value); setNotice(''); }} error={valid ? undefined : t('logs.retention.range')} />
+                disabled={!canWrite || busy} value={days} onChange={(value) => { setDays(value); setNotice(''); setFailure(''); }} error={valid ? undefined : t('logs.retention.range')} />
               {canWrite && <Button type="submit" loading={busy} disabled={!valid || days === current}>{t('common.save')}</Button>}
             </Group>
           )}
@@ -253,7 +253,7 @@ function forwardingPayload(d: ForwardingDraft): LogForwarding {
 }
 
 // An IP address, which a TLS server's certificate cannot be checked against; the engine judges the rest.
-const isAddress = (host: string) => host.includes(':') || parseIp(host) !== null;
+const isAddress = (host: string) => parseIp(host) !== null;
 
 // checkForwarding catches what the browser can before the engine judges the rest.
 function checkForwarding(d: ForwardingDraft): Map<string, string> {
@@ -286,8 +286,13 @@ function ForwardingSettings({ api, canWrite, saved, reading, onReload, onSaved, 
   const [errors, setErrors] = useState(new Map<string, string>());
   const formRef = useRef<HTMLFormElement>(null);
   const failureRef = useRef<HTMLDivElement>(null);
+  const hostRef = useRef<HTMLInputElement>(null);
   const [errorFocusTick, setErrorFocusTick] = useState(0);
+  // Settings refused while forwarding is off unfold until it is switched or reset.
+  const [unfolded, setUnfolded] = useState(false);
   useEffect(() => { if (failure) failureRef.current?.scrollIntoView?.({ block: 'nearest' }); }, [failure]);
+  // Set up replaces its button with the form: focus goes to the form's first field.
+  useEffect(() => { if (configuring) hostRef.current?.focus(); }, [configuring]);
   useEffect(() => {
     if (errorFocusTick === 0) return;
     const form = formRef.current;
@@ -352,12 +357,14 @@ function ForwardingSettings({ api, canWrite, saved, reading, onReload, onSaved, 
       return cleared;
     });
     setNotice('');
+    if ('enabled' in change) setUnfolded(false);
   };
 
   function reset() {
     setDraft(forwardingDraft(saved?.value.forwarding));
     setConfiguring(false);
     setErrors(new Map());
+    setUnfolded(false);
     setFailure('');
     setNotice('');
   }
@@ -370,6 +377,7 @@ function ForwardingSettings({ api, canWrite, saved, reading, onReload, onSaved, 
     const found = checkForwarding(draft);
     setErrors(found);
     if (found.size > 0) {
+      setUnfolded(true);
       setErrorFocusTick((n) => n + 1);
       return;
     }
@@ -386,7 +394,10 @@ function ForwardingSettings({ api, canWrite, saved, reading, onReload, onSaved, 
       }
       const fields = forwardingErrors(error);
       setErrors(fields);
-      if (fields.size > 0) setErrorFocusTick((n) => n + 1);
+      if (fields.size > 0) {
+        setUnfolded(true);
+        setErrorFocusTick((n) => n + 1);
+      }
       setFailure(saveFailure(error, fields, t('logs.forwarding.what')));
     } finally {
       setBusy(false);
@@ -416,10 +427,11 @@ function ForwardingSettings({ api, canWrite, saved, reading, onReload, onSaved, 
           ) : (
             <>
               {savedForwarding && <Switch label={t('logs.forwarding.enable')} checked={draft.enabled} disabled={disabled} onChange={(e) => patch({ enabled: e.currentTarget.checked })} />}
-              <Collapse expanded={draft.enabled}>
+              {/* Off, the settings stay folded away unless one of them was refused. */}
+              {(draft.enabled || unfolded) && (
                 <Stack gap="sm">
                   <TextInput label={t('logs.forwarding.host')} description={draft.transport === 'tls' ? t('logs.forwarding.hostHelpTls') : t('logs.forwarding.hostHelp')}
-                    classNames={mono} autoComplete="off" required disabled={disabled} value={draft.host} error={errors.get('host')}
+                    ref={hostRef} classNames={mono} autoComplete="off" required disabled={disabled} value={draft.host} error={errors.get('host')}
                     onChange={(e) => patch({ host: e.currentTarget.value })} />
                   <Group align="flex-start" wrap="wrap">
                     <Select label={t('logs.forwarding.transport.label')} allowDeselect={false} disabled={disabled} value={draft.transport}
@@ -449,7 +461,7 @@ function ForwardingSettings({ api, canWrite, saved, reading, onReload, onSaved, 
                     <Alert color="yellow" role="status" title={t('logs.forwarding.cleartextTitle')}>{t('logs.forwarding.cleartextBody')}</Alert>
                   )}
                 </Stack>
-              </Collapse>
+              )}
               {canWrite && (
                 <Group gap="xs">
                   <Button type="submit" loading={busy} disabled={!changed && !configuring}>{t('common.save')}</Button>
