@@ -332,9 +332,9 @@ func BenchmarkArgon2ProductionAdmission(b *testing.B) {
 	b.ReportMetric(float64(peakActive.Load()), "max-active")
 }
 
-// The production policy holds at most two Argon2 workspaces at once: the gate admits two hashes together, and each
-// allocates one workspace. Both are shown without timing: the gate's permits are counted while both hashes are held
-// at it, and the workspaces by the bytes allocated, which no sampling of the heap can miss.
+// The production policy holds at most two Argon2 workspaces at once: the gate admits two hashes together and no more,
+// and each hash allocates one workspace. Both are shown without timing: the gate's capacity is read and both hashes
+// are held at it together, and the workspaces are shown by the bytes allocated, which no sampling of the heap misses.
 func TestArgon2ProductionPolicyQualification(t *testing.T) {
 	if len(passwordAdmission.permits) != 0 {
 		t.Fatal("password admission gate is not idle")
@@ -371,10 +371,6 @@ func TestArgon2ProductionPolicyQualification(t *testing.T) {
 			t.Fatalf("a hash was not admitted beside another: %v", err)
 		}
 	}
-	if len(passwordAdmission.permits) != 2 {
-		close(startHash)
-		t.Fatalf("admitted=%d; want 2", len(passwordAdmission.permits))
-	}
 	close(startHash)
 	for range 2 {
 		if err := <-results; err != nil {
@@ -383,13 +379,12 @@ func TestArgon2ProductionPolicyQualification(t *testing.T) {
 	}
 	var after runtime.MemStats
 	runtime.ReadMemStats(&after)
-	allocated := after.TotalAlloc - before.TotalAlloc
-	if allocated < 2*uint64(argonMemory)*1024 {
-		t.Fatalf("two hashes allocated %d bytes, less than two Argon2 workspaces", allocated)
+	allocated, workspace := after.TotalAlloc-before.TotalAlloc, uint64(argonMemory)*1024
+	// Little else allocates meanwhile: the test runs alone, and a third workspace's worth means a hash took two.
+	if allocated < 2*workspace || allocated >= 3*workspace {
+		t.Fatalf("two hashes allocated %d bytes, want two Argon2 workspaces of %d", allocated, workspace)
 	}
-	t.Logf("Argon2 v%d m=%dKiB t=%d p=%d: max-active=%d allocated=%dMiB peak-workspaces=%dMiB",
-		argonVersion, argonMemory, argonTime, argonThreads, cap(passwordAdmission.permits), allocated>>20,
-		uint64(cap(passwordAdmission.permits))*uint64(argonMemory)>>10)
+	t.Logf("Argon2 v%d m=%dKiB t=%d p=%d: two hashes allocated %dMiB", argonVersion, argonMemory, argonTime, argonThreads, allocated>>20)
 }
 
 func TestStoreExposesReusableAdministratorInvariant(t *testing.T) {

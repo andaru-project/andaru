@@ -1067,7 +1067,7 @@ it.each([
   await user.click(await screen.findByRole('button', { name: 'Review update' }));
   await user.click(screen.getAllByRole('button', { name: 'Install update' })[0]);
   const dialog = await screen.findByRole('dialog', { name: 'Update Sample Add-on' });
-  await polled(2_000, () => expect(reads).toBeGreaterThan(1));
+  await polled(2_000, 2, () => expect(reads).toBeGreaterThan(1));
   expect(await screen.findByText(/The update changed while you confirmed it/)).toBeInTheDocument();
   await vi.waitFor(() => expect(dialog).not.toBeInTheDocument());
   expect(calls).toEqual([]);

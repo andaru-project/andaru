@@ -1161,7 +1161,6 @@ it('shows RA mode in the table, and configures router advertisements on a delega
       },
     ],
   });
-
 });
 
 it('configures router advertisements on a static segment, validating lifetimes, PREF64 and IPv6-only RDNSS', async () => {

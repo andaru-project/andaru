@@ -492,7 +492,7 @@ it('asks again every 15 seconds whether decisions wait, while it cannot tell', a
   const previews = () => fetchMock.mock.calls.filter(([url]) => url === '/api/v1/config/upgrade/preview').length;
   const before = previews();
   down = false;
-  await polled(15_000, () => expect(previews()).toBe(before + 1));
+  await polled(15_000, 2, () => expect(previews()).toBe(before + 1));
   expect(await screen.findByRole('link', { name: 'Answer the questions' })).toBeInTheDocument();
 });
 

@@ -190,7 +190,7 @@ describe('SyncPanel', () => {
     await user.type(await screen.findByLabelText(/^Allowed signers/), 'node:gw1 ssh-ed25519 AAAAKEY lost node{enter}{enter}admin:ops ssh-ed25519 AAAAOPS');
     await user.click(screen.getByRole('button', { name: 'Fetch' }));
     expect(calls).toContainEqual(['fetch', { allowedSigners: ['node:gw1 ssh-ed25519 AAAAKEY lost node', 'admin:ops ssh-ed25519 AAAAOPS'] }]);
-    expect(await polled(2_000, () => screen.getByText(/Head fedcba987654, signed by node:gw1/))).toBeInTheDocument();
+    expect(await polled(2_000, 2, () => screen.getByText(/Head fedcba987654, signed by node:gw1/))).toBeInTheDocument();
 
     const identity = new File([new Uint8Array([0x61, 0x67, 0x65, 0xff])], 'andaru-sync-identity.age');
     await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, identity);
@@ -317,7 +317,7 @@ describe('SyncPanel', () => {
     const fetchMock = fetchRoutes({ '/api/v1/sync': () => jsonResponse(200, st) });
     renderPanel();
     expect(await screen.findByRole('button', { name: 'Probe again' })).toBeEnabled();
-    await polled(2_000, () => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await polled(2_000, 1, () => expect(fetchMock).toHaveBeenCalledTimes(2));
     await answered();
 
     st = pinned({ probe: { id: '1', pending: true, at: '2026-12-03T09:58:00Z' } });
@@ -335,7 +335,7 @@ describe('SyncPanel', () => {
     const fetchMock = fetchRoutes({ '/api/v1/sync': pinned({ enabled: true }) });
     renderPanel();
     expect(await screen.findByRole('button', { name: 'Disable settings sync' })).toBeInTheDocument();
-    await polled(15_000, () => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await polled(15_000, 1, () => expect(fetchMock).toHaveBeenCalledTimes(2));
   });
 
   it('clears the password when enabling fails', async () => {

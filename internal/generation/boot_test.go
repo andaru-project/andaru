@@ -120,7 +120,11 @@ func TestRollbackQueuedBehindConfirm(t *testing.T) {
 	// The timer opens the lock file before it tries the lock, so once it has opened it, it takes the lock only
 	// after the confirmation below.
 	for opened(t, lock) < 2 {
-		time.Sleep(time.Millisecond)
+		select {
+		case err := <-done:
+			t.Fatalf("the timer ended without opening the lock file: %v", err)
+		case <-time.After(time.Millisecond):
+		}
 	}
 	if err := writeJSON(filepath.Join(b.dir, "pointers.json"), Pointers{Confirmed: &id, Live: &id}); err != nil {
 		t.Fatal(err)
