@@ -179,7 +179,7 @@ type streamBench struct {
 	server  *httptest.Server
 	client  *http.Client
 	backend *http.Server
-	serving sync.WaitGroup // the engine's handlers
+	serving sync.WaitGroup // the engine's and andaru-web's handlers
 }
 
 func newStreamBench(t *testing.T, h2 bool, streams context.Context, engine http.HandlerFunc, configure func(*http.Server)) *streamBench {
@@ -202,8 +202,13 @@ func newStreamBench(t *testing.T, h2 bool, streams context.Context, engine http.
 	if err != nil {
 		t.Fatal(err)
 	}
+	// close waits for these too: a proxy handler left running reads the settings a test restores after it.
 	front := newMemListener()
-	b.server = &httptest.Server{Listener: front, Config: &http.Server{Handler: handler}, EnableHTTP2: h2}
+	b.server = &httptest.Server{Listener: front, Config: &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b.serving.Add(1)
+		defer b.serving.Done()
+		handler.ServeHTTP(w, r)
+	})}, EnableHTTP2: h2}
 	if configure != nil {
 		configure(b.server.Config)
 	}
@@ -213,7 +218,7 @@ func newStreamBench(t *testing.T, h2 bool, streams context.Context, engine http.
 	return b
 }
 
-// close ends every connection, and waits for the engine's handlers: a bubble ends only once its goroutines do.
+// close ends every connection, and waits for every handler: a bubble ends only once its goroutines do.
 func (b *streamBench) close() {
 	b.server.Close()
 	b.client.CloseIdleConnections()
