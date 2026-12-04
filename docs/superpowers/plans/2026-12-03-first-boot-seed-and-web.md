@@ -70,7 +70,7 @@ those documents leave open, or what the code as it stands makes them say differe
 
 ## Not in this change
 
-- Offering a rolled-back seed again on the console, the console's own confirmation, `andaru console` and its password
-  gate (spec calls 8 and 11).
+- Offering a rolled-back seed again on the console, `andaru console` and its password gate (spec calls 8 and 11). The
+  console never confirms: since [#421](https://github.com/andaru-project/andaru/issues/421), the web service follows a dynamic management address too.
 - SSH keys owned by Andaru accounts (spec call 10).
 - Host-name origins.
