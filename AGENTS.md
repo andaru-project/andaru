@@ -60,3 +60,22 @@ Every text a person reads is translatable ([design](docs/superpowers/specs/2026-
   `internal/secretcheck` (run by `go test`) refuses revealing a secret, converting its value and building one from a
   plain string anywhere but the call sites on its allowlist, and keeping a value in an unexported struct field or as a
   map key; adding a site there is a reviewed change.
+
+## Tests
+
+- **Tests are deterministic.** No test depends on the real clock (`Date.now()`, `new Date()`, `time.Now()`), the host's
+  time zone, random values or how fast the machine runs. Use a fixed instant and named zones (vitest
+  `vi.setSystemTime`, an injected clock, Go's `testing/synctest`); DST cases use fixed instants too.
+- **Never assert on time.** How long a computer takes is not a property of the code: a loaded runner is slower, a fast
+  one is faster, and a test that asserts on elapsed time, or waits a while and assumes that was enough, fails or passes
+  by luck. A test waits for the event it depends on (a message, a promise, a closed channel, a rendered state, a hook
+  the code under test calls), never for a duration. A timeout exists only to fail a wait that never ends: make it
+  generous (seconds, not milliseconds) and never let it decide the result.
+- **Prove absence by an event, not by a time window.** "Wait 200 ms and see that nothing arrived" passes on a slow
+  machine whatever the code does. To show a queue, channel, bus or handler did not receive or do something, first
+  reach a point where it would have: `synctest.Wait()` once every goroutine is blocked (letting the bubble's fake clock
+  pass any retry or backoff first), a marker sent behind the thing under test and processed in order, or a hook the
+  code calls at the step in question. Then check, without blocking, that nothing arrived.
+- **Fake timers are moved after the timer exists.** Advance a fake clock only once the code has armed the timer or
+  interval it is waiting on (await the render or promise that arms it, or use the async timer helpers that flush
+  pending work), so a test cannot skip a timer that was not yet set.
