@@ -8,16 +8,11 @@ import { firewallZone, type Applies, type Apply } from './types';
 export interface ChangeState {
   applies: Applies;
   head: string;
-  // Nothing is saved yet but what the installer or a factory reset saved (the management network, as version 1),
-  // so the setup assistant is offered.
-  setup?: boolean;
 }
 
 export async function loadChangeState(api: ApiClient): Promise<ChangeState> {
   const [applies, history] = await Promise.all([api.listApplies(), api.versions(1)]);
-  const head = history.items[0];
-  const seeded = head?.id === '1' && head.actor === 'system.root';
-  return { applies, head: head?.id ?? '0', setup: !head || head.id === '0' || seeded };
+  return { applies, head: history.items[0]?.id ?? '0' };
 }
 
 // newer compares two saved versions: decimal strings without leading zeros.

@@ -1,6 +1,6 @@
 import { t } from './i18n';
 import { nextPppoeSecretName } from './interfaceEdit';
-import { firewallZone, type ConfigBatchOperation } from './types';
+import { firewallZone, type ConfigBatchOperation, type Snapshot } from './types';
 
 export interface SetupNetworkDraft {
   mgmtMac: string;
@@ -39,6 +39,41 @@ export interface SetupSingletonVersions {
 export interface SetupManagement {
   segment: string;
   zone: string;
+}
+
+/**
+ * Whether a saved configuration holds nothing beyond the management network, as the install seed and a factory reset
+ * leave it: the management segment, its link with the links under it, its zone, the address aliases its allowed
+ * sources name, and the management object. Then the setup assistant is offered, and builds on that network.
+ */
+export function holdsOnlyManagement(value: Snapshot['value']): boolean {
+  const segment = value.segments.find((s) => s.id === value.management?.segment);
+  const reach = <T extends { id: string }>(items: T[], next: (item: T) => Array<string | undefined>, from: Array<string | undefined>) => {
+    const found = new Set<string>();
+    const pending = [...from];
+    while (pending.length > 0) {
+      const id = pending.pop();
+      const item = items.find((i) => i.id === id);
+      if (item && !found.has(item.id)) {
+        found.add(item.id);
+        pending.push(...next(item));
+      }
+    }
+    return found;
+  };
+  const links = reach(value.links, (l) => [l.parent, ...(l.members ?? [])], [segment?.link]);
+  const addresses = value.aliases?.addresses ?? [];
+  const sources = reach(addresses, (a) => a.members ?? [], value.management?.allowedSources ?? []);
+  const { vpn, nat } = value;
+  return (
+    value.segments.every((s) => s === segment) &&
+    value.links.every((l) => links.has(l.id)) &&
+    value.zones.every((z) => z.id === segment?.zone) &&
+    addresses.every((a) => sources.has(a.id)) &&
+    ![value.aliases?.ports, value.rules, value.dhcp, value.dhcp6, value.routes, value.virtualAddresses, vpn?.wireguard, vpn?.ipsec, vpn?.openvpn, nat?.portForwards, nat?.oneToOne].some((list) => list?.length) &&
+    !value.dns &&
+    !nat?.outbound
+  );
 }
 
 /** Suggest a default .100-.199 DHCP range when the management IPv4 address is a /24 outside it. */

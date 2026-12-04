@@ -84,7 +84,6 @@ describe('SetupWizardScreen', () => {
     render(<SetupWizardScreen api={new ApiClient('csrf-tok')} session={admin} onComplete={vi.fn()} />);
 
     await screen.findByLabelText(/Appliance hostname/i);
-    expect(screen.queryByText('Existing configuration detected')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Next: Management LAN/i }));
     // The management port and address are shown, not offered for change.
     expect(await screen.findByText('10.0.5.1/24')).toBeInTheDocument();
@@ -132,7 +131,9 @@ describe('SetupWizardScreen', () => {
           ],
           segments: [{ id: 's1', name: 'Management LAN', link: 'v1', zone: 'z1', addressing: { ipv4: { mode: 'static', addresses: ['10.0.5.1/24'] }, ipv6: { mode: 'none' } } }],
           zones: [{ id: 'z1', name: 'LAN' }],
-          management: { segment: 's1' },
+          // The reset keeps the address aliases management admits, a group's members too.
+          aliases: { addresses: [{ id: 'a1', name: 'Admins', kind: 'group', members: ['a2'] }, { id: 'a2', name: 'Laptop', kind: 'host', address: '10.0.5.10' }], ports: [] },
+          management: { segment: 's1', allowedSources: ['a1'] },
           roles: [],
         },
       },
@@ -149,6 +150,29 @@ describe('SetupWizardScreen', () => {
     expect(await screen.findByRole('option', { name: /^enp3s0/ })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /^enp1s0/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /^enp2s0/ })).not.toBeInTheDocument();
+  });
+
+  it('stops on a box whose configuration holds more than the management network', async () => {
+    fetchRoutes({
+      '/api/v1/status/system': { version: '0.5.0-a.5', hostname: 'localhost', time: '2026-11-24T17:00:00Z', bootedAt: null },
+      '/api/v1/status/links': { items: sampleLinks },
+      '/api/v1/config': {
+        savedVersion: '3',
+        value: {
+          links: [{ id: 'l1', name: 'lan0', kind: 'ethernet', permanentMac: '52:54:00:aa:bb:01', mtu: 1500, enabled: true }],
+          segments: [{ id: 's1', name: 'Management LAN', link: 'l1', zone: 'z1', addressing: { ipv4: { mode: 'static', addresses: ['10.0.5.1/24'] }, ipv6: { mode: 'none' } } }],
+          zones: [{ id: 'z1', name: 'LAN' }],
+          management: { segment: 's1' },
+          rules: [{ id: 'r1', name: 'Allow WebUI on LAN', enabled: true, action: 'accept', from: { zones: ['z1'], addresses: [] }, to: { zones: ['firewall'], addresses: [] }, ports: [], log: false }],
+          roles: [],
+        },
+      },
+    });
+    const admin = session(['status.read', 'configuration.read', 'configuration.write', 'configuration.apply']);
+    render(<SetupWizardScreen api={new ApiClient('csrf-tok')} session={admin} onComplete={vi.fn()} />);
+
+    expect(await screen.findByText('This appliance is already set up')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Next: Management LAN/i })).not.toBeInTheDocument();
   });
 
   it('asks for a DHCP pool when the saved management address is not a /24, and stops on a failed configuration read', async () => {

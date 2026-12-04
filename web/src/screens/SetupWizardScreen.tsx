@@ -23,6 +23,7 @@ import {
   buildSetupOperations,
   defaultDhcpRange,
   effectiveMgmtIpv6Mode,
+  holdsOnlyManagement,
   type SetupManagement,
   type SetupNetworkDraft,
   type SetupSingletonVersions,
@@ -77,7 +78,8 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
   const [previewAt] = useState(() => Date.now());
   const [savedVersion, setSavedVersion] = useState<string | undefined>(undefined);
   const [singletonVersions, setSingletonVersions] = useState<SetupSingletonVersions>({});
-  const [hasExistingConfig, setHasExistingConfig] = useState(false);
+  // The configuration holds more than the management network: the appliance is set up already.
+  const [configured, setConfigured] = useState(false);
   // The saved management segment (from the installer or a factory reset), which the assistant keeps as it is.
   const [management, setManagement] = useState<SetupManagement>();
   // Ports the saved links hold, which the WAN cannot take.
@@ -118,7 +120,6 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
   const [hostnameWarning, setHostnameWarning] = useState('');
   const [pendingApply, setPendingApply] = useState<Apply | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
-  const [completed, setCompleted] = useState(false);
 
   const updateDraft = useCallback((patch: Partial<SetupNetworkDraft>) => {
     setDraft((cur) => ({ ...cur, ...patch }));
@@ -156,7 +157,7 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
       const mgmtSegment = saved.segments.find((s) => s.id === saved.management?.segment);
       const ports = saved.links.flatMap((l) => (l.permanentMac ? [l.permanentMac.toLowerCase()] : []));
       setSavedVersion(snap.savedVersion);
-      setHasExistingConfig(saved.segments.some((s) => s !== mgmtSegment) || (!mgmtSegment && saved.links.length > 0) || Boolean(saved.dhcp?.length || saved.rules?.length));
+      setConfigured(!holdsOnlyManagement(saved));
       setManagement(mgmtSegment && { segment: mgmtSegment.id, zone: mgmtSegment.zone });
       setSavedPorts(mgmtSegment ? ports : []);
       setDraft((cur) => {
@@ -243,7 +244,6 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
         setPendingApply(latest);
       } else if (latest.state === 'confirmed') {
         setPendingApply(null);
-        setCompleted(true);
         onComplete?.();
       } else {
         setPendingApply(null);
@@ -280,7 +280,6 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
       const applied = await api.apply(versionToApply, applyConfirmSeconds);
       if (applied.state !== 'activating' && applied.state !== 'awaiting_confirmation') {
         if (applied.state === 'confirmed') {
-          setCompleted(true);
           onComplete?.();
           return;
         }
@@ -313,7 +312,6 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
       await api.finishApply(pendingApply.id, action);
       setPendingApply(null);
       if (action === 'confirmation') {
-        setCompleted(true);
         onComplete?.();
       }
     } catch (error) {
@@ -335,9 +333,9 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
         )}
       </Group>
 
-      {hasExistingConfig && !pendingApply && !completed && (
-        <Alert color="yellow" role="status" title={t('setup.existing.title')}>
-          {t('setup.existing.body')}
+      {configured && (
+        <Alert color="blue" role="status" title={t('setup.configured.title')}>
+          {t('setup.configured.body')}
         </Alert>
       )}
 
@@ -352,7 +350,7 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
 
       {loadingHost ? (
         <Loader aria-label={t('setup.load.loading')} />
-      ) : !loadError && (
+      ) : !loadError && !configured && (
         <Paper withBorder p="lg">
           <Stepper active={step} onStepClick={(next) => { if (!applyBusy && !committedVersion && !pendingApply && next < step) setStep(next); }}>
             <Stepper.Step label={t('setup.step.system')} description={t('setup.step.system.description')}>
