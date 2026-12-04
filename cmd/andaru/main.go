@@ -8,7 +8,6 @@ import (
 	"github.com/andaru-project/andaru/internal/engine"
 	"github.com/andaru-project/andaru/internal/redact"
 	"io"
-	"log/slog"
 	"os"
 	"os/signal"
 	"os/user"
@@ -24,7 +23,7 @@ const responseLimit = 8 * 1024 * 1024
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code := run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
+	code := run(ctx, os.Args[1:], os.Stdin, os.Stdout, redact.Stderr())
 	stop()
 	os.Exit(code)
 }
@@ -118,7 +117,6 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			fmt.Fprintln(stderr, "a factory reset is in progress; the engine starts when it has the fresh state")
 			return 0
 		}
-		slog.SetDefault(scrubbedLogger(stderr))
 		var err error
 		if !webConfigured {
 			err = engine.Serve(ctx, *socket, stateDir)
@@ -132,18 +130,12 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			})
 		}
 		if err != nil {
-			fmt.Fprintln(stderr, redact.Text(err.Error(), redact.Known()))
+			fmt.Fprintln(stderr, err)
 			return 1
 		}
 		return 0
 	}
 	return runCtl(ctx, *socket, flags.Args(), stdin, stdout, stderr)
-}
-
-// scrubbedLogger is the engine's and andaru-outbound's logger: its logs, in the journal, are scrubbed of the secrets
-// the process knows and of what a log attribute's name says is one.
-func scrubbedLogger(w io.Writer) *slog.Logger {
-	return slog.New(redact.Handler(slog.NewTextHandler(w, nil)))
 }
 
 type repeatedFlags []string

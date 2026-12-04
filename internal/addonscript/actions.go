@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/andaru-project/andaru/internal/addon"
+	"github.com/andaru-project/andaru/internal/redact"
 )
 
 const (
@@ -182,8 +183,10 @@ func logAddon(slug, message string) error {
 	return err
 }
 
-// logEntry is message's journal entry, cut on a character boundary to fit one datagram.
+// logEntry is message's journal entry, scrubbed of the secrets the process knows (redact.Known) and cut on a character
+// boundary to fit one datagram.
 func logEntry(slug, message string) []byte {
+	message = redact.Text(message, redact.Known())
 	if len(message) > maxLogMessage {
 		cut := maxLogMessage
 		for cut > maxLogMessage-utf8.UTFMax && !utf8.RuneStart(message[cut]) {

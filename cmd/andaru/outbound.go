@@ -13,7 +13,6 @@ import (
 
 	"github.com/andaru-project/andaru/internal/engine"
 	"github.com/andaru-project/andaru/internal/outbound"
-	"github.com/andaru-project/andaru/internal/redact"
 )
 
 // outboundCache is andaru-outbound's cache directory, its unit's CacheDirectory=.
@@ -35,10 +34,9 @@ func outboundCommand(ctx context.Context, args []string, stdout, stderr io.Write
 	if flags.NArg() > 0 || !filepath.IsAbs(*socket) || !filepath.IsAbs(*cacheDir) {
 		return usageError(stderr, outboundUsage, "andaru outbound")
 	}
-	s := outbound.Service{Socket: *socket, CacheDir: *cacheDir, Log: scrubbedLogger(stderr)}
-	slog.SetDefault(s.Log) // what a package it uses logs is scrubbed too
+	s := outbound.Service{Socket: *socket, CacheDir: *cacheDir, Log: slog.Default()}
 	if err := s.Run(ctx); err != nil {
-		fmt.Fprintln(stderr, "andaru outbound:", redact.Text(err.Error(), redact.Known()))
+		fmt.Fprintln(stderr, "andaru outbound:", err)
 		return 1
 	}
 	return 0

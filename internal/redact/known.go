@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"slices"
+	"sync"
 	"sync/atomic"
 
 	"github.com/andaru-project/andaru/internal/secret"
@@ -18,6 +20,29 @@ type learnt struct{ text, data []string }
 // Learn makes values the secrets this process's outputs scrub, in place of those it knew.
 func Learn(values []secret.SecretValue) {
 	known.Store(&learnt{Forms(values), DataForms(values)})
+}
+
+// added are the values Add learnt, which it learns again with each new one.
+var (
+	adding sync.Mutex
+	added  []secret.SecretValue
+)
+
+// Add makes values secrets this process's outputs scrub too, beside those Add learnt before: a helper learns each
+// secret as it reads one, and a library or a tool it runs on one may print it in an error. A process that knows all
+// of its secrets at once, and learns them anew after each change, uses Learn instead.
+func Add(values ...secret.SecretValue) {
+	adding.Lock()
+	defer adding.Unlock()
+	n := len(added)
+	for _, v := range values {
+		if !slices.Contains(added, v) {
+			added = append(added, v)
+		}
+	}
+	if len(added) > n {
+		Learn(added)
+	}
 }
 
 // Known are the forms of the secrets this process knows (Learn), for text such as its logs: none before it learns

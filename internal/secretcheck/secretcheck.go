@@ -71,6 +71,7 @@ var allowed = map[string][]string{
 	opBuild: {
 		"internal/engine.syncCoordinator.remote", // the deploy key, read from the sync state directory
 		"internal/gitsync.Key.UnmarshalJSON",     // the deploy key, out of a settings repository job
+		"internal/generation.learn",              // the keys and passwords the realize helpers place, for their logs to scrub
 	},
 	opKeep: {},
 }

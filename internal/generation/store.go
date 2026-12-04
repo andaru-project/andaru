@@ -22,6 +22,8 @@ import (
 	"github.com/andaru-project/andaru/internal/addonscript"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/redact"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 const (
@@ -184,6 +186,21 @@ func modeFor(path string) string {
 		return "0600"
 	default:
 		return "0644"
+	}
+}
+
+// wholeSecret reports whether a generation file is a secret as a whole: a private key, a pre-shared key, OpenVPN's
+// password file or an add-on's secret.
+func wholeSecret(path string) bool {
+	return wireguardKey.MatchString(path) || isAddonSecret(path) || ipsecKey(path) || openvpnSecret(path) || path == metricsKey ||
+		addonCert.MatchString(path) && strings.HasSuffix(path, ".key")
+}
+
+// learn adds secrets a helper read (keys, passwords, tokens it places) to those its logs are scrubbed of
+// (redact.Add): a tool it runs on one may print it in an error.
+func learn(values ...string) {
+	for _, v := range values {
+		redact.Add(secret.SecretValue(v))
 	}
 }
 

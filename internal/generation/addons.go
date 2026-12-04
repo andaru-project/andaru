@@ -847,6 +847,7 @@ func (r Realizer) SyncAddonBusTokens(_ context.Context, tokens map[string]string
 		if tok == "" || len(tok) > 256 || strings.ContainsAny(tok, "\x00\r\n") {
 			return fmt.Errorf("invalid bus token for add-on %q", slug)
 		}
+		learn(tok)
 	}
 	if r.StateDir != "" {
 		if _, err := os.Stat(r.dir()); err == nil {

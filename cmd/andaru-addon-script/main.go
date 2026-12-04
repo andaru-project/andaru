@@ -10,11 +10,13 @@ import (
 
 	"github.com/andaru-project/andaru/internal/addonscript"
 	"github.com/andaru-project/andaru/internal/addonscript/interp"
+	"github.com/andaru-project/andaru/internal/redact"
 )
 
 func main() {
-	if err := run(os.Stdin, os.Stdout, os.Stderr); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+	stderr := redact.Stderr()
+	if err := run(os.Stdin, os.Stdout, stderr); err != nil {
+		fmt.Fprintln(stderr, err)
 		os.Exit(1)
 	}
 }

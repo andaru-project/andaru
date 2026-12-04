@@ -27,7 +27,7 @@ func Run(ctx context.Context, config Config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	log.Info("andaru-metrics: listening", "port", config.Port, "tls", config.TLS, "auth", config.Auth.Method, "nodeExporter", config.NodeExporter)
+	log.Info("andaru-metrics: listening", "port", config.Port, "tls", config.TLS, "access", config.Auth.Method, "nodeExporter", config.NodeExporter)
 	return serve(ctx, listener, config, Handler(config, NodeExporter, NewEngineClient(EngineSocket), log))
 }
 
