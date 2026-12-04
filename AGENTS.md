@@ -51,7 +51,8 @@ Every text a person reads is translatable ([design](docs/superpowers/specs/2026-
   default loggers scrub; a test in `internal/redact` refuses a program that does not, and code that writes to
   `os.Stderr`, builds a logger or writes to the journal around it. Besides the engine, two learn values
   (`redact.Add`): andaru-outbound every value of 6 bytes or more it has read from its secrets file since it started,
-  and the `andaru realize` helpers the add-ons' secrets, which an add-on's script may log back. Name a log attribute
+  and the `andaru realize` helpers the add-ons' secrets, which an add-on's script may log back (its log lines are
+  scrubbed before they reach the journal). Name a log attribute
   for what it is, never `key` or `auth` for a non-secret. Events and error bodies are data, scrubbed in their strings
   only and of `redact.DataForms`: not the host of a URL that says more than its host, no base64 group under 6 bytes,
   and not a value's start before a cut, which a publisher reading its event back could learn a secret from a
