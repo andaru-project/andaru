@@ -255,15 +255,26 @@ func countRows(t *testing.T, b *Bus, table string) int {
 
 // A queue behind the cap's cut keeps its cursor, so it learns of its gap.
 func TestQueueBehindTheCutHasItsGap(t *testing.T) {
+	stopped := make(chan string, 16)
+	readerStopped = func(consumer string) {
+		select {
+		case stopped <- consumer:
+		default: // never hold up the bus
+		}
+	}
+	t.Cleanup(func() { readerStopped = nil }) // after the bus closes, which waits for its readers
 	b, _, addonSock := openTokenBus(t)
 	c := queueClient(t, b, addonSock, false)
 	if err := c.Listen(ctx(t), renewed); err != nil {
 		t.Fatal(err)
 	}
 	c.Close()
-	// A reader still attached would read past the event below, which the queue does not take, before the cut.
-	for start := time.Now(); attached(b, queueName("addon.sample")); time.Sleep(time.Millisecond) {
-		if time.Since(start) > 5*time.Second {
+	// A reader still running would read past the event below, which the queue does not take, before the cut. It is
+	// released as its connection closes, before its last pass ends, so wait for the reader itself.
+	for name := ""; name != queueName("addon.sample"); {
+		select {
+		case name = <-stopped:
+		case <-time.After(10 * time.Second):
 			t.Fatal("the queue's reader outlived its connection")
 		}
 	}
@@ -283,13 +294,6 @@ func TestQueueBehindTheCutHasItsGap(t *testing.T) {
 	if d := receive(t, c.Messages()); !d.Gap {
 		t.Fatalf("got %+v, want a gap", d)
 	}
-}
-
-// attached says whether a reader has the consumer name.
-func attached(b *Bus, name string) bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.attached[name] != nil
 }
 
 // An event a reading queue does not take, pruned before it read it, does not hold back what follows it.
