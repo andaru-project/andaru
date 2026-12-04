@@ -1,0 +1,242 @@
+#!/bin/sh
+# The release gate for first boot (#413). It installs the x86_64 ISO in QEMU as an operator would, answering the real
+# installer on the serial console, boots the installed disk, and checks from a client on the management LAN:
+#   - the console shows the web interface's URL and certificate fingerprint before the login prompt;
+#   - the web interface answers there on 8443 with that certificate;
+#   - admin/admin signs in and must change its password before anything else;
+#   - the install settings are the first configuration, and confirming them works;
+#   - after a reboot, the configuration and the web interface come back, with the new password.
+#   gate.sh ISO   (as root; needs qemu-system-x86_64 with KVM, OVMF, curl, openssl and jq)
+# It runs in a network namespace of its own: the box's management port is a tap device there, and the namespace is
+# the LAN client. The box has no other network.
+# shellcheck disable=SC2016 # $id in the jq filters is jq's
+set -eu
+
+MGMT=192.168.1.1 # the installer's default management address, /24
+CLIENT=192.168.1.2/24
+DISK=vda # the only disk the installer is offered
+OVMF_CODE=${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE_4M.fd}
+OVMF_VARS=${OVMF_VARS:-/usr/share/OVMF/OVMF_VARS_4M.fd}
+
+fail() {
+	echo "gate.sh: $*" >&2
+	exit 1
+}
+log() {
+	echo "gate.sh: $*"
+}
+
+# plain: the console's output without terminal control sequences and carriage returns.
+plain() {
+	LC_ALL=C sed 's/\x1b\[[0-9;?]*[A-Za-z@]//g; s/\x1b[()][0-9A-Za-z]//g; s/\x1b[78=>]//g; s/\r//g'
+}
+# console_url, console_fingerprint and console_change read console output and print the last web URL, certificate
+# fingerprint and change the install settings run as that it shows.
+console_url() {
+	plain | sed -n 's/.*Web interface: \(https:\/\/[^ ]*\).*/\1/p' | tail -n 1
+}
+console_fingerprint() {
+	plain | sed -n "s/.*SHA-256 fingerprint: \\([0-9A-F][0-9A-F]\\(:[0-9A-F][0-9A-F]\\)\\{31\\}\\).*/\\1/p" | tail -n 1
+}
+console_change() {
+	plain | sed -n 's/.*The install settings run as change \([^ ]*\)\. .*/\1/p' | tail -n 1
+}
+
+${__SOURCED__:+return}
+
+iso=${1:?iso}
+[ -f "$iso" ] || fail "no ISO at $iso"
+[ "$(id -u)" -eq 0 ] || fail "must run as root"
+if [ -z "${GATE_NETNS:-}" ]; then
+	GATE_NETNS=1 exec unshare --net -- sh "$0" "$@"
+fi
+
+work=$(mktemp -d)
+# The console log is what a failure is read from.
+console=${GATE_LOG:-$work/console.log}
+qemu='' readers=''
+jar=$work/jar csrf='' # the web session: its cookie and CSRF token
+cleanup() {
+	# shellcheck disable=SC2086 # process IDs
+	kill $qemu $readers 2>/dev/null || :
+	wait 2>/dev/null || :
+	rm -rf "$work"
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM
+: >"$console"
+mark=0
+
+ip link set lo up
+ip tuntap add lan mode tap
+ip addr add "$CLIENT" dev lan
+ip link set lan up
+qemu-img create -q -f qcow2 "$work/disk.qcow2" 20G
+cp "$OVMF_VARS" "$work/vars.fd"
+
+# boot QEMU-ARGS...: starts the VM; its serial console is appended to the console log and takes input from keys.
+boot() {
+	rm -f "$work/ser.in" "$work/ser.out" "$work/mon.in" "$work/mon.out"
+	mkfifo "$work/ser.in" "$work/ser.out" "$work/mon.in" "$work/mon.out"
+	qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 2 -m 4096 -display none -no-user-config -nodefaults \
+		-drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" -drive "if=pflash,format=raw,file=$work/vars.fd" \
+		-drive "if=virtio,format=qcow2,file=$work/disk.qcow2" "$@" \
+		-netdev tap,id=lan,ifname=lan,script=no,downscript=no -device virtio-net-pci,netdev=lan,mac=52:54:00:41:4e:01 \
+		-chardev "pipe,id=ser,path=$work/ser" -serial chardev:ser \
+		-chardev "pipe,id=mon,path=$work/mon" -mon chardev=mon &
+	qemu=$!
+	# Each blocks opening its pipe until QEMU does; cleanup kills them if QEMU never does.
+	cat "$work/ser.out" >>"$console" &
+	readers="$readers $!"
+	cat "$work/mon.out" >/dev/null &
+	readers="$readers $!"
+}
+# keys PIPE KEYS: writes KEYS (printf format: \r is Enter) to the VM's serial console (ser) or monitor (mon). Opened
+# read-write, so it never waits for a QEMU that has gone.
+keys() {
+	# shellcheck disable=SC2059 # KEYS is a format
+	printf "$2" 1<>"$work/$1.in"
+}
+# halted SECONDS: waits for the VM to power off.
+halted() {
+	end=$(($(date +%s) + $1))
+	while kill -0 "$qemu" 2>/dev/null; do
+		[ "$(date +%s)" -lt "$end" ] || fail "the VM did not power off within $1 s"
+		sleep 2
+	done
+	wait "$qemu" || fail "QEMU failed"
+	# shellcheck disable=SC2086 # process IDs
+	wait $readers || : # the console's last bytes, before the next boot's mark
+	qemu='' readers=''
+	mark=$(wc -c <"$console")
+}
+# since: the console's output since the last answer.
+since() {
+	tail -c +"$((mark + 1))" "$console"
+}
+# expect PATTERN SECONDS: waits until the console, since the last answer, shows text matching the extended regular
+# expression PATTERN.
+expect() {
+	end=$(($(date +%s) + $2))
+	until since | plain | grep -Eq "$1"; do
+		kill -0 "$qemu" 2>/dev/null || fail "the VM stopped before the console showed: $1"
+		[ "$(date +%s)" -lt "$end" ] || fail "the console did not show within $2 s: $1"
+		sleep 2
+	done
+}
+# answer PATTERN KEYS [SECONDS]: waits for PATTERN (300 s by default), then types KEYS on the serial console.
+answer() {
+	expect "$1" "${3:-300}"
+	sleep 1 # the screen is drawn in more than one write
+	mark=$(wc -c <"$console")
+	keys ser "$2"
+}
+
+# api METHOD PATH [BODY]: calls the web API as the web interface does, with the session in the cookie jar $jar. The
+# reply's body is in $work/body; its status is printed, 000 when nothing answered.
+api() {
+	printf '%s' "${3:-}" >"$work/request"
+	set -- -X "$1" "$url$2"
+	[ ! -s "$work/request" ] || set -- "$@" -H 'Content-Type: application/json' --data-binary "@$work/request"
+	: >"$work/body"
+	curl -sS --max-time 60 --cacert "$work/served.pem" -b "$jar" -c "$jar" -o "$work/body" -w '%{http_code}' \
+		-H "Origin: $url" -H "X-Andaru-CSRF: $csrf" -H "Idempotency-Key: $(cat /proc/sys/kernel/random/uuid)" "$@" || :
+}
+# check WHAT STATUS FILTER METHOD PATH [BODY]: the API answers STATUS, with a body the jq FILTER holds for, or the gate
+# fails, saying WHAT it expected.
+check() {
+	what=$1 want=$2 filter=$3
+	shift 3
+	got=$(api "$@")
+	if [ "$got" = "$want" ] && jq -e --arg id "${change:-}" "$filter" "$work/body" >/dev/null; then
+		return 0
+	fi
+	fail "$what: $1 $2 answers $got: $(cat "$work/body")"
+}
+# session PASSWORD: asks for a new session as admin, and prints the status. It runs in a subshell, so it leaves the
+# CSRF token to sign_in.
+session() {
+	rm -f "$jar"
+	csrf=''
+	api POST /api/v1/session "$(jq -nc --arg p "$1" '{login: "admin", password: $p}')"
+}
+# sign_in PASSWORD: a new session as admin; sets csrf, account, and required: whether a password change is required.
+sign_in() {
+	csrf=''
+	end=$(($(date +%s) + 300))
+	# The engine may still be starting.
+	until [ "$(session "$1")" = 200 ]; do
+		[ "$(date +%s)" -lt "$end" ] || fail "admin cannot sign in: $(cat "$work/body")"
+		sleep 5
+	done
+	csrf=$(jq -er .csrfToken "$work/body")
+	account=$(jq -er .account.id "$work/body")
+	required=$(jq -r .passwordChangeRequired "$work/body")
+}
+# web: waits for the console's URL and fingerprint, then checks that the web interface answers there with that
+# certificate. Sets url and fingerprint.
+web() {
+	expect 'SHA-256 fingerprint: [0-9A-F]{2}(:[0-9A-F]{2}){31}' 1800
+	url=$(since | console_url)
+	fingerprint=$(since | console_fingerprint)
+	[ "$url" = "https://$MGMT:8443" ] || fail "the console shows the web interface at '$url', not https://$MGMT:8443"
+	log "console: $url, $fingerprint"
+	end=$(($(date +%s) + 300))
+	until timeout 30 openssl s_client -connect "$MGMT:8443" </dev/null 2>/dev/null | openssl x509 -out "$work/served.pem" 2>/dev/null; do
+		[ "$(date +%s)" -lt "$end" ] || fail "nothing answers on $MGMT:8443"
+		sleep 5
+	done
+	served=$(openssl x509 -in "$work/served.pem" -noout -fingerprint -sha256 | sed 's/.*=//')
+	[ "$served" = "$fingerprint" ] || fail "$MGMT:8443 serves a certificate with fingerprint $served, not the console's"
+	# The certificate also names the address, so curl verifies it against itself from here on.
+	[ "$(api GET /)" = 200 ] || fail "the web interface answers / with $(cat "$work/body")"
+}
+
+log "installing from $iso"
+boot -cdrom "$iso"
+answer 'Press Enter to install' '\r'
+answer 'will be erased' '\r'
+answer 'manage Andaru from' '\r'
+answer 'Management IPv4 address' '\r'
+answer 'Install\?' '\r'
+answer "Type $DISK to erase" "$DISK\\r"
+expect 'Press Enter to power off|The install failed' 1200
+! since | plain | grep -q 'The install failed' || fail "the install failed"
+answer 'Press Enter to power off' '\r'
+halted 300
+
+log "first boot"
+boot
+web
+# The change is shown once it awaits confirmation, which can be just after the web interface.
+expect 'The install settings run as change [^ ]+\. ' 300
+change=$(since | console_change)
+sign_in admin
+[ "$required" = true ] || fail "admin/admin signs in with no password change required"
+check "nothing but the password change before it" 403 '.error.code == "PASSWORD_CHANGE_REQUIRED"' GET /api/v1/applies
+check "admin reads its account" 200 '.revision' GET "/api/v1/users/$account"
+revision=$(jq -er .revision "$work/body")
+password=$(openssl rand -hex 16)
+status=$(api PUT "/api/v1/users/$account/password" \
+	"$(jq -nc --arg p "$password" --argjson r "$revision" '{currentPassword: "admin", newPassword: $p, expectedRevision: $r}')")
+case $status in 2??) ;; *) fail "the password change answers $status: $(cat "$work/body")" ;; esac
+[ "$(session admin)" = 401 ] || fail "admin/admin is not refused after the password change: $(cat "$work/body")"
+sign_in "$password"
+[ "$required" = false ] || fail "the new password still requires a change"
+check "the install settings as the only change, pending" 200 '[.items[] | {id, state}] == [{id: $id, state: "awaiting_confirmation"}]' GET /api/v1/applies
+check "the confirmation" 200 '.state == "confirmed"' POST "/api/v1/applies/$change/confirmation"
+check "the install settings confirmed" 200 '.pointers.confirmed == $id' GET /api/v1/applies
+log "change $change confirmed"
+first=$fingerprint
+
+log "reboot"
+# The ACPI power button: a clean shutdown, as an operator's.
+keys mon 'system_powerdown\n'
+halted 300
+boot
+web
+[ "$fingerprint" = "$first" ] || fail "after the reboot the certificate is $fingerprint, not $first"
+sign_in "$password"
+[ "$required" = false ] || fail "after the reboot, the new password requires a change"
+check "the install settings confirmed and live after the reboot" 200 '.pointers.confirmed == $id and .pointers.live == $id' GET /api/v1/applies
+log "passed"

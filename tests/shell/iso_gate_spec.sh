@@ -1,0 +1,89 @@
+#shellcheck shell=sh
+# The release's install gate: when it runs (image/iso/gate/changed.sh) and what it reads from the console
+# (image/iso/gate/gate.sh). The install itself needs QEMU with KVM; the release runs it.
+
+Describe 'image/iso/gate/changed.sh'
+  root="${SHELLSPEC_PROJECT_ROOT:-$PWD}"
+
+  setup() {
+    repo=$(mktemp -d)
+    git_fixture init -q "$repo"
+    mkdir -p "$repo/image" "$repo/docs"
+    commit docs/a v1
+    git_fixture -C "$repo" tag v0.1.0
+  }
+  cleanup() { rm -rf "$repo"; }
+  # commit FILE TEXT: commits FILE with TEXT.
+  commit() {
+    echo "$2" >"$repo/$1"
+    git_fixture -C "$repo" add -A
+    git_fixture -C "$repo" -c user.name=t -c user.email=t@example.com commit -qm "$2"
+  }
+  changed() { cd "$repo" && sh "$root/image/iso/gate/changed.sh" "$@"; }
+  BeforeEach 'setup'
+  AfterEach 'cleanup'
+
+  It 'runs the gate with no published release'
+    When call changed ''
+    The output should equal true
+  End
+  It 'runs the gate when the first-boot path changed since the last published release'
+    commit image/a v2
+    commit docs/a v3
+    When call changed v0.1.0
+    The output should equal true
+  End
+  It 'skips the gate when only other paths changed'
+    commit docs/a v2
+    When call changed v0.1.0
+    The output should equal false
+  End
+  It 'runs the gate when git cannot tell'
+    When call changed v9.9.9
+    The output should equal true
+  End
+End
+
+Describe 'image/iso/gate/gate.sh'
+  root="${SHELLSPEC_PROJECT_ROOT:-$PWD}"
+  Include "$root/image/iso/gate/gate.sh"
+  fp=AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89
+  # line KEY ARGS: the engine's console text for KEY, from the catalog it reads, with jq's ARGS filled in.
+  line() {
+    key=$1
+    shift
+    jq -r "$@" --arg k "engine.api.console.$key" '.[$k] | gsub("\\{(?<n>[a-z]+)\\}"; $ARGS.named[.n])' "$root/web/src/locales/en.json"
+  }
+
+  setup() {
+    console=$(mktemp)
+    # agetty's redraws, as the serial console carries them: control sequences and carriage returns. An earlier draw
+    # comes first, so the last one is what counts.
+    printf '\033[H\033[2J%s\r\n%s\r\n' "$(line web --arg urls https://192.168.9.9:8443)" "$(line fingerprint --arg fingerprint "${fp%??}00")" >"$console"
+    printf '\033[H\033[2J\033[1m%s\033[0m\r\n%s\r\n' "$(line web --arg urls https://192.168.1.1:8443)" "$(line fingerprint --arg fingerprint "$fp")" >>"$console"
+    printf '%s\r\n\r\nandaru login: ' "$(line seedPending --arg id 1 --arg deadline '10:22 UTC')" >>"$console"
+  }
+  cleanup() { rm -f "$console"; }
+  # from READER: READER fed the console.
+  from() { "$1" <"$console"; }
+  BeforeEach 'setup'
+  AfterEach 'cleanup'
+
+  It 'reads the last URL the console shows'
+    When call from console_url
+    The output should equal https://192.168.1.1:8443
+  End
+  It 'reads the last fingerprint the console shows'
+    When call from console_fingerprint
+    The output should equal "$fp"
+  End
+  It 'reads the change the install settings run as'
+    When call from console_change
+    The output should equal 1
+  End
+  It 'reads no fingerprint from a truncated one'
+    line fingerprint --arg fingerprint AB:CD >"$console"
+    When call from console_fingerprint
+    The output should equal ''
+  End
+End

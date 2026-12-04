@@ -5,13 +5,13 @@
 #   - the image as an OCI archive at /andaru.oci;
 #   - the live Ignition config (render.sh), which runs the installer.
 # Nothing runs code of the target architecture, so both ISOs build on an amd64 host.
-#   build.sh REPO VERSION DIGEST ARCH AMD64_DIGEST OUT   (ENGINE=docker to use docker instead of podman)
-# DIGEST is ARCH's image manifest in REPO, ARCH x86_64 or aarch64; REPO:VERSION must list it, since the installed box
-# tracks that tag. coreos-installer runs from REPO@AMD64_DIGEST, the release's own amd64 image, so its Fedora keys are
+#   build.sh REPO VERSION DIGEST ARCH AMD64_DIGEST INDEX OUT   (ENGINE=docker to use docker instead of podman)
+# DIGEST is ARCH's image manifest in REPO, ARCH x86_64 or aarch64; REPO@INDEX, the image index the release tags as
+# VERSION once the install gate passes, must list it, since the installed box tracks that tag. coreos-installer runs from REPO@AMD64_DIGEST, the release's own amd64 image, so its Fedora keys are
 # as new as the release. Needs skopeo, xorriso and jq.
 set -eu
 
-repo=${1:?repo} version=${2:?version} digest=${3:?digest} arch=${4:?arch} amd64=${5:?amd64 digest} out=${6:?out}
+repo=${1:?repo} version=${2:?version} digest=${3:?digest} arch=${4:?arch} amd64=${5:?amd64 digest} index=${6:?index} out=${7:?out}
 engine=${ENGINE:-podman}
 dir=$(dirname "$0")
 max=2147483648 # GitHub refuses a release asset of 2 GiB or more
@@ -26,7 +26,7 @@ one() {
 '*) return 1 ;; esac
 	printf '%s\n' "$1" | grep -Eqx "$2"
 }
-for d in "$digest" "$amd64"; do
+for d in "$digest" "$amd64" "$index"; do
 	one "$d" 'sha256:[0-9a-f]{64}' || fail "bad digest $d"
 done
 case $arch in x86_64) console=ttyS0 goarch=amd64 ;; aarch64) console=ttyAMA0 goarch=arm64 ;; *) fail "bad arch $arch" ;; esac
@@ -41,16 +41,16 @@ trap 'exit 1' INT TERM
 sh "$dir/render.sh" "$repo" "$version" "$console" "$work/live.ign"
 [ -s "$work/live.ign" ] || fail "render.sh wrote no config"
 
-# Both digests must be their architecture's image and listed by the tag the installed box will track: coreos-installer
-# runs from the release's own amd64 image.
-listed=$(skopeo inspect --raw "docker://$repo:$version") || fail "cannot read $repo:$version"
+# Both digests must be their architecture's image and listed by the index the installed box's tag will name:
+# coreos-installer runs from the release's own amd64 image.
+listed=$(skopeo inspect --raw "docker://$repo@$index") || fail "cannot read $repo@$index"
 for pair in "$digest $goarch" "$amd64 amd64"; do
 	# shellcheck disable=SC2086 # a digest and an architecture, split on the space
 	set -- $pair
 	config=$(skopeo inspect --config "docker://$repo@$1") || fail "cannot read $repo@$1"
 	[ "$(printf '%s' "$config" | jq -r .architecture)" = "$2" ] || fail "$1 is not the $2 image"
 	printf '%s' "$listed" | jq -e --arg d "$1" '[.manifests[]?.digest] | index($d)' >/dev/null ||
-		fail "$repo:$version does not list $1"
+		fail "$repo@$index does not list $1"
 done
 
 # The base's build and stream, from the image's os-release, parsed rather than sourced: it is not ours to run.

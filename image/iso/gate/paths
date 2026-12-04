@@ -1,0 +1,13 @@
+# The first-boot path (#413): a numbered release runs the install gate (gate.sh) when anything here changed since the
+# last published release, or when its Fedora CoreOS base did. One git pathspec per line, from the repository root.
+# The Go code and the web interface are listed whole: every binary on the box and the page it serves are built from
+# them. Not covered: the packages the image installs from Fedora's repositories at build time, outside the base.
+image/
+packaging/
+scripts/ci/rechunk.sh
+go.mod
+go.sum
+cmd/
+internal/
+web/
+.github/workflows/release.yml
