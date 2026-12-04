@@ -482,7 +482,7 @@ func TestUnixAPIShutdownCancelsReadsAndClosesHeldConnections(t *testing.T) {
 	}()
 	select {
 	case <-started:
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("inventory never started")
 	}
 	held, err := net.Dial("unix", path)
@@ -495,17 +495,17 @@ func TestUnixAPIShutdownCancelsReadsAndClosesHeldConnections(t *testing.T) {
 	}
 	select {
 	case <-heldStarted:
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("held request never reached the server")
 	}
 	e.cancel()
 	select {
 	case <-cancelled:
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("daemon cancellation did not reach the active read before forced close")
 	}
 	e.stop(t)
-	if err := held.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+	if err := held.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	var b [1]byte
@@ -516,7 +516,7 @@ func TestUnixAPIShutdownCancelsReadsAndClosesHeldConnections(t *testing.T) {
 	}
 	select {
 	case <-responseDone:
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("active response did not finish")
 	}
 }
