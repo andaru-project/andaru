@@ -55,6 +55,7 @@ work=$(mktemp -d)
 # The console log is what a failure is read from.
 console=${GATE_LOG:-$work/console.log}
 qemu='' readers=''
+jar=$work/jar csrf='' # the web session: its cookie and CSRF token
 cleanup() {
 	# shellcheck disable=SC2086 # process IDs
 	kill $qemu $readers 2>/dev/null || :
@@ -150,14 +151,16 @@ check() {
 	fi
 	fail "$what: $1 $2 answers $got: $(cat "$work/body")"
 }
-# session PASSWORD: asks for a new session as admin, and prints the status.
+# session PASSWORD: asks for a new session as admin, and prints the status. It runs in a subshell, so it leaves the
+# CSRF token to sign_in.
 session() {
-	jar=$work/jar csrf=''
 	rm -f "$jar"
+	csrf=''
 	api POST /api/v1/session "$(jq -nc --arg p "$1" '{login: "admin", password: $p}')"
 }
 # sign_in PASSWORD: a new session as admin; sets csrf, account, and required: whether a password change is required.
 sign_in() {
+	csrf=''
 	end=$(($(date +%s) + 300))
 	# The engine may still be starting.
 	until [ "$(session "$1")" = 200 ]; do
@@ -184,7 +187,6 @@ web() {
 	served=$(openssl x509 -in "$work/served.pem" -noout -fingerprint -sha256 | sed 's/.*=//')
 	[ "$served" = "$fingerprint" ] || fail "$MGMT:8443 serves a certificate with fingerprint $served, not the console's"
 	# The certificate also names the address, so curl verifies it against itself from here on.
-	jar=$work/jar.none csrf=''
 	[ "$(api GET /)" = 200 ] || fail "the web interface answers / with $(cat "$work/body")"
 }
 
