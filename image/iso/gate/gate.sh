@@ -137,7 +137,7 @@ check() {
 }
 # sign_in PASSWORD: a new session as admin; sets csrf, account, and required: whether a password change is required.
 sign_in() {
-	jar=$work/jar.$1 csrf=''
+	jar=$work/jar csrf=''
 	rm -f "$jar"
 	end=$(($(date +%s) + 300))
 	# The engine may still be starting.
@@ -147,7 +147,7 @@ sign_in() {
 	done
 	csrf=$(jq -er .csrfToken "$work/body")
 	account=$(jq -er .account.id "$work/body")
-	required=$(jq -er .passwordChangeRequired "$work/body")
+	required=$(jq -r .passwordChangeRequired "$work/body")
 }
 # web: waits for the console's URL and fingerprint, then checks that the web interface answers there with that
 # certificate. Sets url and fingerprint.
