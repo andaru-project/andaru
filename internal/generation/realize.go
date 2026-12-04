@@ -184,6 +184,7 @@ func (r Realizer) files(g Generation) ([]placed, error) {
 		if err != nil {
 			return nil, err
 		}
+		learn(placedSecrets(f.Path, data)...)
 		mode, uid, gid := fs.FileMode(0o644), -1, -1
 		switch f.Mode {
 		case "0600":

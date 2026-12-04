@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log"
 	"log/slog"
 	"maps"
 	"net/url"
@@ -164,5 +166,39 @@ func TestHandler(t *testing.T) {
 		`level=INFO msg=x early=hunter2!x` + "\n" + `level=INFO msg="in a group" w.a=***` + "\n"
 	if out.String() != want {
 		t.Errorf("logged\n%s\nwant\n%s", out.String(), want)
+	}
+}
+
+// Standard error is scrubbed of the secrets the process knows, and the default loggers write to it through Handler.
+func TestStderr(t *testing.T) {
+	defer func(l *slog.Logger, w io.Writer, flags int) { // SetDefault also sends the log package's output to it
+		slog.SetDefault(l)
+		log.SetOutput(w)
+		log.SetFlags(flags)
+	}(slog.Default(), log.Writer(), log.Flags())
+	defer Learn(nil)
+	Stderr()
+	if _, ok := slog.Default().Handler().(handler); !ok {
+		t.Fatalf("default handler %T", slog.Default().Handler())
+	}
+	Learn([]secret.SecretValue{"hunter2!x"})
+	var out strings.Builder
+	if n, err := Writer(&out).Write([]byte("failed: hunter2!x\n")); n != 18 || err != nil || out.String() != "failed: ***\n" {
+		t.Fatalf("wrote %d %v %q", n, err, out.String())
+	}
+}
+
+// Add learns values beside those known before, once each; Learn replaces them all.
+func TestAdd(t *testing.T) {
+	defer Learn(nil)
+	Add("hunter2!x")
+	Add("s3cr3t-T0ken")
+	Add("hunter2!x")
+	if got := Text("hunter2!x s3cr3t-T0ken", Known()); got != "*** ***" || len(added) != 2 {
+		t.Fatalf("scrubbed %q, added %d", got, len(added))
+	}
+	Learn([]secret.SecretValue{"other-value"})
+	if Add("third-value"); Text("hunter2!x third-value other-value", Known()) != "hunter2!x *** ***" {
+		t.Fatal("Learn kept what Add learnt, or Add forgot what Learn learnt")
 	}
 }

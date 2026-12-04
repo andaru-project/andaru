@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -52,7 +53,7 @@ func newRealizer(stateDir, busSocket string) (realizeVerbs, error) {
 	if busSocket != "" {
 		activating = func(id int) {
 			if err := tellApply(context.Background(), busSocket, id); err != nil {
-				fmt.Fprintln(os.Stderr, "event bus not told of the activation:", err)
+				slog.Warn("event bus not told of the activation", "error", err)
 			}
 		}
 	}

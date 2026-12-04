@@ -45,9 +45,16 @@ Every text a person reads is translatable ([design](docs/superpowers/specs/2026-
   more from every bus event (`Bus.Publish`), every API error body (`writeJSON`) and its logs (`redact.Handler`, the
   default logger), which also hide an attribute, or a key of a map keyed by text that an attribute holds (and of the
   maps that are its values, not of maps in a slice, pointer or struct), whose name says it holds a secret
-  (`redact.Secret`: `password`, `token`, `key` and the like, as a whole part of the name). andaru-outbound's logs are
-  scrubbed the same way, of every value of 6 bytes or more it has read from its secrets file since it started. Name a
-  log attribute for what it is, never `key` for a non-secret. Events and error bodies are data, scrubbed in their
+  (`redact.Secret`: `password`, `token`, `key` and the like, as a whole part of the name). Every Andaru program on the
+  box scrubs what it writes to the journal the same way, before it gets there: the engine, andaru-web, andaru-outbound,
+  andaru-metrics, andaru-addon-script, `andaru ctl` and the `andaru realize` helpers (applies, rollbacks, upgrades,
+  update checks), and the add-ons' scripts' log lines. Each `main` starts with `redact.Stderr`, which scrubs standard
+  error and makes the default loggers scrub; a test in `internal/redact` refuses a program that does not, and code
+  that writes to `os.Stderr`, builds a logger or writes to the journal around it. Each learns the values it holds:
+  andaru-outbound every value of 6 bytes or more it has read from its secrets file since it started, the realize
+  helpers the keys, passwords and tokens they place (`redact.Add`); the others hold none their logs could carry
+  (andaru-web's and andaru-metrics' TLS keys go only to `crypto/tls`). Name a log attribute for what
+  it is, never `key` or `auth` for a non-secret. Events and error bodies are data, scrubbed in their
   strings only and of `redact.DataForms`: not the host of a URL that says more than its host, no base64 group under 6
   bytes, and not a value's start before a cut, which a publisher reading its event back could learn a secret from a
   character at a time. It is the backstop, as `Scrub` is: a value is known only once learnt (a save's new value just

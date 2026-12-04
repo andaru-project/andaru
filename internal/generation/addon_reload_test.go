@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/addonscript"
+	"github.com/andaru-project/andaru/internal/redact"
 )
 
 const (
@@ -426,6 +427,8 @@ func TestHandleAddonEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	rr.apply(t, id, 0, false)
+	defer redact.Learn(nil)
+	redact.Learn(nil) // what the apply learnt: the event's helper is a process of its own
 	var got []addonscript.Request
 	rr.Script = func(_ context.Context, slug string, req addonscript.Request) (addonscript.Answer, error) {
 		got = append(got, req)
@@ -440,6 +443,9 @@ func TestHandleAddonEvent(t *testing.T) {
 	if len(got) != 1 || got[0].Job != addonscript.JobEvent || got[0].Topic != "config/head" || string(got[0].Context) != `{"site":"a"}` ||
 		string(got[0].Event) != `{"v":1}` || !slices.Equal(logged, []string{"proxy handled"}) {
 		t.Fatalf("requests %+v, logged %v", got, logged)
+	}
+	if redact.Text("s3cret", redact.Known()) != redact.Redacted {
+		t.Fatal("the add-on's secret was not learnt before its script ran")
 	}
 	// A filter the bundle has no handler for, a stopped add-on and a hold run nothing.
 	for _, tc := range []struct {

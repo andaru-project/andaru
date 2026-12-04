@@ -1197,10 +1197,7 @@ func TestUnreadableSecretsQuoteNothing(t *testing.T) {
 }
 
 // forget drops what the service learnt, which the bus, in this process too, would scrub from later tests' events.
-func forget() {
-	learnt = nil
-	scrub.Learn(nil)
-}
+func forget() { scrub.Learn(nil) }
 
 // Reading the secrets file teaches the logs every value in it, another channel's too, even for a job it refuses; and
 // a value the file replaced stays learnt, as a job may still hold it.

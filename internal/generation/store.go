@@ -6,6 +6,7 @@ package generation
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,8 @@ import (
 	"github.com/andaru-project/andaru/internal/addonscript"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/redact"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 const (
@@ -185,6 +188,65 @@ func modeFor(path string) string {
 	default:
 		return "0644"
 	}
+}
+
+// placedSecrets are the secrets a generation file holds: a PEM file's private keys (a bundle's too, not its
+// certificates), the whole of another key, pre-shared key or add-on secret, the password of OpenVPN's auth.txt and
+// of pppd's options, and swanctl.conf's secrets.
+func placedSecrets(path string, data []byte) []string {
+	text := string(data)
+	if keys := privateKeys(text); keys != nil && (addonCert.MatchString(path) || ipsecKey(path) || path == metricsKey || openvpnSecret(path)) {
+		return keys
+	}
+	switch {
+	case wireguardKey.MatchString(path) || isAddonSecret(path) || ipsecKey(path) || path == metricsKey ||
+		(addonCert.MatchString(path) || openvpnFile.MatchString(path)) && strings.HasSuffix(path, ".key"):
+		return []string{text}
+	case openvpnSecret(path): // auth.txt: the user name, then the password
+		_, password, _ := strings.Cut(text, "\n")
+		return []string{password}
+	}
+	var out []string
+	for line := range strings.Lines(text) {
+		line = strings.TrimSpace(line)
+		if v, ok := strings.CutPrefix(line, `password "`); ok && pppOptions.MatchString(path) {
+			out = append(out, strings.NewReplacer(`\\`, `\`, `\"`, `"`).Replace(strings.TrimSuffix(v, `"`)))
+		} else if v, ok := strings.CutPrefix(line, "secret = 0s"); ok && path == ipsecConf {
+			if b, err := base64.StdEncoding.DecodeString(v); err == nil {
+				out = append(out, string(b))
+			}
+		}
+	}
+	return out
+}
+
+// privateKeys are the bodies of the PEM private keys in text, as their lines appear in it, without the armour and
+// the certificates beside them, which a log may quote and are no secret.
+func privateKeys(text string) []string {
+	var keys, body []string
+	in := false
+	for line := range strings.Lines(text) {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "-----BEGIN ") && strings.HasSuffix(line, "PRIVATE KEY-----"):
+			in, body = true, nil
+		case in && strings.HasPrefix(line, "-----END "):
+			in, keys = false, append(keys, strings.Join(body, "\n"))
+		case in:
+			body = append(body, line)
+		}
+	}
+	return keys
+}
+
+// learn adds secrets a helper read (keys, passwords, tokens it places) to those its logs are scrubbed of
+// (redact.Add): a tool it runs on one may print it in an error.
+func learn(values ...string) {
+	learnt := make([]secret.SecretValue, len(values))
+	for i, v := range values {
+		learnt[i] = secret.SecretValue(v)
+	}
+	redact.Add(learnt...)
 }
 
 // storedName is where a generation keeps one file: keyed by its whole path, so two files that share a basename in

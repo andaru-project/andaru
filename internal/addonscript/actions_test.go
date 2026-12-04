@@ -13,6 +13,9 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/andaru-project/andaru/internal/redact"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // serve answers each connection on dir/sockets/name.sock with reply(request).
@@ -149,5 +152,14 @@ func TestLogEntryCut(t *testing.T) {
 	entry := string(logEntry("proxy", strings.Repeat("é", maxLogMessage)))
 	if !strings.Contains(entry, "OBJECT_SYSTEMD_UNIT=andaru-addon-proxy.service\n") || len(entry) > maxLogMessage+200 || !utf8.ValidString(entry[:strings.Index(entry, "…")]) {
 		t.Fatalf("entry of %d bytes", len(entry))
+	}
+}
+
+// A script's log line is scrubbed of the secrets the process knows before it reaches the journal.
+func TestLogEntryScrubbed(t *testing.T) {
+	defer redact.Learn(nil)
+	redact.Learn([]secret.SecretValue{"hunter2!x"})
+	if entry := string(logEntry("proxy", "login with hunter2!x")); !strings.Contains(entry, "MESSAGE=login with ***\n") {
+		t.Fatalf("entry %q", entry)
 	}
 }

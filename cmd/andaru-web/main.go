@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/andaru-project/andaru/internal/redact"
 	andaruweb "github.com/andaru-project/andaru/internal/web"
 )
 
@@ -56,8 +57,9 @@ func (f *repeatedFlags) Set(value string) error {
 }
 
 func main() {
+	stderr := redact.Stderr()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	code := run(ctx, os.Args[1:], os.Stdout, stderr)
 	stop()
 	os.Exit(code)
 }

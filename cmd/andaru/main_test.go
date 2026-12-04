@@ -6,11 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/andaru-project/andaru/internal/config"
-	"github.com/andaru-project/andaru/internal/redact"
-	"github.com/andaru-project/andaru/internal/secret"
 	"io"
-	"log"
-	"log/slog"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -697,35 +693,5 @@ func TestCtlDDNS(t *testing.T) {
 	}
 	if code := run(context.Background(), []string{"ctl", "--socket", path, "ddns", "update", "zon_00000000-0000-4000-8000-000000000001"}, strings.NewReader(""), &out, &diag); code != 2 {
 		t.Fatalf("another object's ID: exit %d", code)
-	}
-}
-
-// The engine's and andaru-outbound's logs hold no secret it knows, nor what an attribute's name says is one.
-func TestScrubbedLoggerScrubs(t *testing.T) {
-	defer redact.Learn(nil)
-	redact.Learn([]secret.SecretValue{"hunter2!x"})
-	var out bytes.Buffer
-	scrubbedLogger(&out).Warn("login hunter2!x refused", "password", "plain-pw", "user", "bob")
-	if s := out.String(); strings.Contains(s, "hunter2") || strings.Contains(s, "plain-pw") || !strings.Contains(s, "user=bob") {
-		t.Fatalf("logged %s", s)
-	}
-}
-
-// andaru-outbound's fatal error and the logs of what it runs are scrubbed of the values it knows.
-func TestOutboundOutputIsScrubbed(t *testing.T) {
-	defer func(l *slog.Logger, w io.Writer, flags int) { // SetDefault also sends the log package's output to it
-		slog.SetDefault(l)
-		log.SetOutput(w)
-		log.SetFlags(flags)
-	}(slog.Default(), log.Writer(), log.Flags())
-	defer redact.Learn(nil)
-	redact.Learn([]secret.SecretValue{"hunter2!x"})
-	var stderr bytes.Buffer
-	if code := outboundCommand(context.Background(), []string{"-cache-dir", "/tmp/hunter2!x"}, io.Discard, &stderr); code != 1 {
-		t.Fatalf("exit %d: %s", code, stderr.String())
-	}
-	slog.Warn("from a package", "detail", "hunter2!x", "token", "t")
-	if s := stderr.String(); strings.Contains(s, "hunter2") || strings.Contains(s, "token=t") || !strings.Contains(s, "from a package") {
-		t.Fatalf("stderr %s", s)
 	}
 }

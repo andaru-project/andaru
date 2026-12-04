@@ -4,11 +4,35 @@ import (
 	"context"
 	"encoding"
 	"fmt"
+	"io"
 	"log/slog"
+	"os"
 	"reflect"
 	"strings"
 	"unicode"
 )
+
+// Stderr is the process's standard error, scrubbed (Writer), and makes the default loggers, slog's and the log
+// package's, write to it through Handler. Every Andaru program's main starts with it, which a test checks: what a
+// program writes to standard error reaches the journal, and from there a remote syslog server.
+func Stderr() io.Writer {
+	w := Writer(os.Stderr)
+	slog.SetDefault(slog.New(Handler(slog.NewTextHandler(w, nil))))
+	return w
+}
+
+// Writer is w with each write scrubbed of the secrets this process knows (Known), as Text scrubs text. Each write is
+// scrubbed on its own: fmt's and slog's write a line at a time.
+func Writer(w io.Writer) io.Writer { return writer{w} }
+
+type writer struct{ w io.Writer }
+
+func (w writer) Write(p []byte) (int, error) {
+	if _, err := io.WriteString(w.w, Text(string(p), Known())); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
 
 // Handler is h with each record scrubbed before h writes it: its message and attributes' texts, of the secrets this
 // process knows (Known); and the value of an attribute, or of a key in a map an attribute holds (masked), whose name

@@ -30,7 +30,7 @@ func metricsCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	}
 	config, err := metrics.LoadConfig(*dir)
 	if err == nil {
-		err = metrics.Run(ctx, config, slog.New(slog.NewTextHandler(stderr, nil)))
+		err = metrics.Run(ctx, config, slog.Default())
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "andaru metrics:", err)

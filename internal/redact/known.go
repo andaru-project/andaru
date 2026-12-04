@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"slices"
+	"sync"
 	"sync/atomic"
 
 	"github.com/andaru-project/andaru/internal/secret"
@@ -15,9 +17,36 @@ var known atomic.Pointer[learnt]
 
 type learnt struct{ text, data []string }
 
-// Learn makes values the secrets this process's outputs scrub, in place of those it knew.
+// learning guards base, the values Learn learnt, and added, those Add learnt since.
+var (
+	learning sync.Mutex
+	base     []secret.SecretValue
+	added    []secret.SecretValue
+)
+
+// Learn makes values the secrets this process's outputs scrub, in place of those it knew, Add's too.
 func Learn(values []secret.SecretValue) {
+	learning.Lock()
+	defer learning.Unlock()
+	base, added = values, nil
 	known.Store(&learnt{Forms(values), DataForms(values)})
+}
+
+// Add makes values secrets this process's outputs scrub too, beside those it knew: a helper learns each secret as it
+// reads one, and a library or a tool it runs on one may print it in an error.
+func Add(values ...secret.SecretValue) {
+	learning.Lock()
+	defer learning.Unlock()
+	n := len(added)
+	for _, v := range values {
+		if !slices.Contains(added, v) && !slices.Contains(base, v) {
+			added = append(added, v)
+		}
+	}
+	if len(added) > n {
+		all := slices.Concat(base, added)
+		known.Store(&learnt{Forms(all), DataForms(all)})
+	}
 }
 
 // Known are the forms of the secrets this process knows (Learn), for text such as its logs: none before it learns
