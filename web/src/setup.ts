@@ -38,10 +38,10 @@ export interface SetupManagement {
   zone: string;
 }
 
-/** Suggest a default .100-.199 DHCP range when the management IPv4 address is a /24. */
+/** Suggest a default .100-.199 DHCP range when the management IPv4 address is a /24 outside it. */
 export function defaultDhcpRange(cidr: string): { start: string; end: string } | null {
   const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/24$/.exec(cidr.trim());
-  if (!match) return null;
+  if (!match || (Number(match[4]) >= 100 && Number(match[4]) <= 199)) return null;
   const [, a, b, c] = match;
   return { start: `${a}.${b}.${c}.100`, end: `${a}.${b}.${c}.199` };
 }

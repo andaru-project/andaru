@@ -295,6 +295,8 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
   const hostname = system.data?.info.hostname;
 
   const pending = changes.data ? pendingNotice(changes.data) : null;
+  // The setup assistant reads the configuration, saves and applies it.
+  const canSetUp = ['configuration.read', 'configuration.write', 'configuration.apply'].every((c) => capabilities.has(c));
   const badge = pending ? pendingBadges[pending.kind] : undefined;
   const changesBadge = badge ? <Badge size="xs" color={badge.color} variant={badge.variant}>{badge.label}</Badge> : undefined;
   const updNotice = updateNotice(update.data);
@@ -402,7 +404,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
             </Alert>
           );
         })()}
-        {capabilities.has('configuration.apply') && changes.data?.setup && pending?.kind !== 'awaiting' && pending?.kind !== 'activating' && pathname !== '/setup' && (
+        {canSetUp && changes.data?.setup && pending?.kind !== 'awaiting' && pending?.kind !== 'activating' && pathname !== '/setup' && (
           <Alert color="blue" role="status" title={t('shell.setup.title')}>
             {t('shell.setup.text')} <Anchor component={Link} to="/setup">{t('shell.setup.link')}</Anchor>
           </Alert>
@@ -410,7 +412,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
         {!onChangesPage && <PendingNotice api={api} session={session} state={changes.data} onChanged={() => void reloadChanges()} onSessionLost={onSessionLost} />}
         <Routes>
           <Route path="/" element={<DashboardScreen api={api} session={session} system={system} notifications={notifications} update={update.data} onSessionLost={onSessionLost} />} />
-          {capabilities.has('configuration.apply') && (
+          {canSetUp && (
             <Route
               path="/setup"
               element={
