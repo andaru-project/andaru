@@ -32,7 +32,7 @@ const (
 	policyHostNamesRequired             msg.Key = "config.policy.hostNamesRequired"
 	policyIcmpTypeUnknown               msg.Key = "config.policy.icmpTypeUnknown"
 	policyLeftOutRequired               msg.Key = "config.policy.leftOutRequired"
-	policyManagementGateway             msg.Key = "config.policy.managementGateway"
+	policyManagementIPv4Only            msg.Key = "config.policy.managementIPv4Only"
 	policyManagementRuleInvalid         msg.Key = "config.policy.managementRuleInvalid"
 	policyManagementStaticIPv4          msg.Key = "config.policy.managementStaticIPv4"
 	policyMembersOnlyGroups             msg.Key = "config.policy.membersOnlyGroups"
@@ -385,9 +385,9 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 			bad("/management/segment", msg.New(policySegmentMissing))
 		} else if a := d.Segments[i].Addressing.IPv4; a.Mode != "static" || len(a.Addresses) == 0 {
 			bad("/management/segment", msg.New(policyManagementStaticIPv4))
-		} else if a.Gateway != "" {
-			// A gateway makes it an uplink, which a factory reset does not keep.
-			bad("/management/segment", msg.New(policyManagementGateway))
+		} else if a.Gateway != "" || d.Segments[i].Addressing.IPv6.Mode != "none" {
+			// A gateway or any IPv6 makes it more than a static IPv4 address, which a factory reset does not keep.
+			bad("/management/segment", msg.New(policyManagementIPv4Only))
 		}
 		for j, ref := range m.AllowedSources {
 			if a := addresses[ref]; a != nil {

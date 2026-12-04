@@ -159,15 +159,16 @@ func (b *box) apply(_ context.Context, saved string) (bool, error) {
 //go:embed testdata/network.json
 var networkFixture []byte
 
-// network is the fixture declaration with its LAN as the management segment.
+// network is the fixture declaration with its LAN as the management segment, which takes no IPv6.
 func network(t *testing.T) map[string]any {
 	t.Helper()
 	var d map[string]any
 	if err := json.Unmarshal(networkFixture, &d); err != nil {
 		t.Fatal(err)
 	}
-	lan := d["segments"].([]any)[1].(map[string]any)["id"]
-	d["management"] = map[string]any{"segment": lan}
+	lan := d["segments"].([]any)[1].(map[string]any)
+	lan["addressing"].(map[string]any)["ipv6"] = map[string]any{"mode": "none"}
+	d["management"] = map[string]any{"segment": lan["id"]}
 	return d
 }
 

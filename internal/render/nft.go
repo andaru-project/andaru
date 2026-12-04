@@ -509,7 +509,7 @@ func (r *renderer) cards(id string) []string {
 func staticAddress(s segment) string {
 	for _, a := range [][]string{s.Addressing.IPv4.Addresses, s.Addressing.IPv6.Addresses} {
 		for _, cidr := range a {
-			// An IPv6 link-local address cannot be bound without its zone (webAddresses).
+			// An IPv6 link-local address cannot be bound without its zone, nor named by a browser.
 			if p, err := netip.ParsePrefix(cidr); err == nil && !(p.Addr().Is6() && p.Addr().IsLinkLocalUnicast()) {
 				return p.Addr().String()
 			}

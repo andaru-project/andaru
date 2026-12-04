@@ -84,8 +84,8 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
 
   const zonesById = new Map(snapshot.value.zones.map((z) => [z.id, z.name]));
   const linksById = new Map(snapshot.value.links.map((l) => [l.id, l]));
-  // Management is reached at a static IPv4 address without a gateway: only segments with one are offered.
-  const segmentOptions = snapshot.value.segments.filter((seg) => seg.addressing.ipv4.mode === 'static' && (seg.addressing.ipv4.addresses?.length ?? 0) > 0 && !seg.addressing.ipv4.gateway).map((seg) => ({
+  // Management is reached at a static IPv4 address and nothing else: no gateway and no IPv6.
+  const segmentOptions = snapshot.value.segments.filter((seg) => seg.addressing.ipv4.mode === 'static' && (seg.addressing.ipv4.addresses?.length ?? 0) > 0 && !seg.addressing.ipv4.gateway && seg.addressing.ipv6.mode === 'none').map((seg) => ({
     value: seg.id,
     label: segmentSummaryLabel(seg, zonesById, linksById),
   }));

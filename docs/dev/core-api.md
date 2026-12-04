@@ -351,7 +351,6 @@ fresh tree: the record that Andaru ran the host's network, empty configuration, 
 before anything else, and a `recovery.completed` audit event with reason
 `factory_reset_backup_written` or `factory_reset_backup_skipped`. The engine then
 applies and confirms `/var/lib/andaru-kept/last-lan/`, the management LAN's settings.
-Its delegated IPv6 becomes none: the uplink it came from is not kept.
 
 When it is missing or does not come up, the box stays console-required behind deny-all: log in at the console
 and use the root CLI. Old accounts never come back, `first/` is never read, and

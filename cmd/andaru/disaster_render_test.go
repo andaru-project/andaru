@@ -13,7 +13,7 @@ import (
 	"github.com/andaru-project/andaru/internal/host"
 )
 
-// disasterKept is render's filter-two-zones fixture: a kept LAN with a management segment.
+// disasterKept is render's filter-two-zones fixture, its management segment without IPv6: a kept LAN.
 //
 //go:embed testdata/disaster-kept.json
 var disasterKept []byte

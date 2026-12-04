@@ -398,6 +398,27 @@ it('offers no gateway on the management segment, and asks to clear one it has', 
   expect(JSON.stringify(JSON.parse(String(sent.mock.calls[0][0]?.body)))).not.toContain('gateway');
 });
 
+it('offers no IPv6 on the management segment, and asks to remove IPv6 it has', async () => {
+  const user = userEvent.setup();
+  const sent = vi.fn<(init: RequestInit | undefined) => Response>(() => jsonResponse(200, { savedVersion: '8' }));
+  const lan = lanObjects['/api/v1/config/segments/seg_lan'];
+  routes({ extra: { ...lanObjects, '/api/v1/config/segments/seg_lan': { ...lan, value: { ...lan.value, addressing: { ...lan.value.addressing, ipv6: { mode: 'slaac' } } } }, 'POST /api/v1/config/changes': sent } });
+  render(<InterfacesScreen api={new ApiClient()} session={writer} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+  await user.click(await screen.findByRole('button', { name: 'Edit LAN port' }));
+  const panel = await screen.findByRole('dialog');
+  const method = within(panel).getByLabelText(/^IPv6 method/);
+  expect(within(panel).getByText('The management segment has no IPv6.')).toBeInTheDocument();
+  expect(within(method).getAllByRole('option').filter((option) => !(option as HTMLOptionElement).disabled).map((option) => option.textContent)).toEqual(['None']);
+  await user.click(within(panel).getByRole('button', { name: 'Save interface' }));
+
+  expect(within(panel).getByText('The management segment takes no IPv6. Choose None.')).toBeInTheDocument();
+  expect(sent).not.toHaveBeenCalled();
+  await user.selectOptions(method, 'none');
+  await user.click(within(panel).getByRole('button', { name: 'Save interface' }));
+  await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+  expect(String(sent.mock.calls[0][0]?.body)).toContain('"ipv6":{"mode":"none"}');
+});
+
 it('reads which segment is the management one when the panel opens, not when the page loaded', async () => {
   const user = userEvent.setup();
   let reads = 0;
@@ -1083,7 +1104,6 @@ it('configures IPv6 router advertisements on static and delegated segments, vali
         links: [lanLink, wanLink, iotLink],
         segments: [lanSeg, wanSeg, iotSeg],
         zones: [{ id: 'zon_lan', name: 'LAN' }, { id: 'zon_wan', name: 'WAN' }],
-        management: { segment: 'seg_lan' },
       },
     },
     extra: {

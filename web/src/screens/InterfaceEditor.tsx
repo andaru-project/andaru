@@ -191,11 +191,13 @@ export function InterfaceEditor({ api, link, segment, live, newKind, snapshot, o
   const modes4 = draft.ipv4Mode && !allowedModes4.some((mode) => mode.value === draft.ipv4Mode)
     ? [{ value: draft.ipv4Mode, label: t('interfaces.editor.mode.unsupported', { mode: modeLabel(ipv4Modes, draft.ipv4Mode) }), disabled: true }, ...allowedModes4]
     : allowedModes4;
-  const allowedModes6 = draft.kind === 'pppoe'
+  const allowedModes6 = managed
+    ? ipv6Modes.filter((mode) => mode.value === 'none')
+    : draft.kind === 'pppoe'
     ? ipv6Modes.filter((mode) => mode.value === 'none' || mode.value === 'slaac' || mode.value === 'dhcp6')
     : ipv6Modes;
   const modes6 = draft.ipv6Mode && !allowedModes6.some((mode) => mode.value === draft.ipv6Mode)
-    ? [{ value: draft.ipv6Mode, label: t('interfaces.editor.mode.unsupportedPppoe', { mode: modeLabel(ipv6Modes, draft.ipv6Mode) }), disabled: true }, ...allowedModes6]
+    ? [{ value: draft.ipv6Mode, label: managed ? t('interfaces.editor.mode.unsupported', { mode: modeLabel(ipv6Modes, draft.ipv6Mode) }) : t('interfaces.editor.mode.unsupportedPppoe', { mode: modeLabel(ipv6Modes, draft.ipv6Mode) }), disabled: true }, ...allowedModes6]
     : allowedModes6;
   const parentOptions = draft.kind === 'vlan' || draft.kind === 'pppoe' ? vlanParentOptions(snapshot, link?.value.id, draft.parent) : [];
   const memberOptions = draft.kind === 'bridge' || draft.kind === 'bond' ? memberLinkOptions(snapshot, draft.kind, link?.value.id, draft.members) : [];
@@ -264,7 +266,7 @@ export function InterfaceEditor({ api, link, segment, live, newKind, snapshot, o
     else if (draft.ipv4Mode === 'static' && !draft.ipv4Addresses.trim()) found.set('ipv4Addresses', t('interfaces.editor.error.ipv4Addresses'));
     if (managed && draft.ipv4Mode === 'static' && draft.ipv4Gateway.trim()) found.set('ipv4Gateway', t('interfaces.editor.error.ipv4GatewayManagement'));
     if (!draft.ipv6Mode) found.set('ipv6', t('interfaces.editor.error.ipv6'));
-    else if (!allowedModes6.some((mode) => mode.value === draft.ipv6Mode)) found.set('ipv6', t('interfaces.editor.error.ipv6Pppoe'));
+    else if (!allowedModes6.some((mode) => mode.value === draft.ipv6Mode)) found.set('ipv6', managed ? t('interfaces.editor.error.ipv6Management') : t('interfaces.editor.error.ipv6Pppoe'));
     else if (draft.ipv6Mode === 'static' && !draft.ipv6Addresses.trim()) found.set('ipv6Addresses', t('interfaces.editor.error.ipv6Addresses'));
     else if (draft.ipv6Mode === 'dhcp6' && draft.ipv6PrefixLength.trim() && !/^([1-9]|[1-5][0-9]|6[0-4])$/.test(draft.ipv6PrefixLength.trim())) found.set('ipv6PrefixLength', t('interfaces.editor.error.ipv6PrefixLength'));
     else if (draft.ipv6Mode === 'delegated') {
@@ -496,7 +498,7 @@ export function InterfaceEditor({ api, link, segment, live, newKind, snapshot, o
                   </Fieldset>
                   <Fieldset legend="IPv6">
                     <Stack gap="xs">
-                      <NativeSelect label={t('interfaces.editor.ipv6Method')} data={draft.ipv6Mode ? modes6 : [placeholderOption, ...modes6]} value={draft.ipv6Mode} error={errors.get('ipv6')} onChange={(event) => set({ ipv6Mode: event.currentTarget.value })} />
+                      <NativeSelect label={t('interfaces.editor.ipv6Method')} description={managed ? t('interfaces.editor.ipv6Managed') : undefined} data={draft.ipv6Mode ? modes6 : [placeholderOption, ...modes6]} value={draft.ipv6Mode} error={errors.get('ipv6')} onChange={(event) => set({ ipv6Mode: event.currentTarget.value })} />
                       {draft.ipv6Mode === 'static' && (
                         <>
                           <TextInput classNames={mono} label={t('interfaces.editor.ipv6Addresses')} description={t('interfaces.editor.addresses.description')} required placeholder={examples.ipv6Address} value={draft.ipv6Addresses} error={errors.get('ipv6Addresses')} onChange={(event) => set({ ipv6Addresses: event.currentTarget.value })} />

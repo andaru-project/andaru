@@ -212,6 +212,7 @@ func TestLegacyAdvertisementSurvivesHistory(t *testing.T) {
 		t.Fatalf("legacy version does not round-trip:\n%s", stored)
 	}
 	s := seededState(t)
+	s.Config.Segments[1].Addressing.IPv6 = again.Segments[1].Addressing.IPv6 // the fixture's legacy advertisement
 	// An unrelated write leaves the segment's stored form alone.
 	mustRun(t, &s, `{"operations":[{"op":"replace","collection":"zones","id":"`+s.Config.Zones[0].ID+`","expectedVersion":"7","value":{"name":"outside"}}]}`)
 	if s.Config.Segments[1].Addressing.IPv6.RA.Mode != "" {

@@ -1501,6 +1501,7 @@ export interface CatalogArgs {
   "interfaces.editor.error.ipv6": Record<never, never>;
   "interfaces.editor.error.ipv6Addresses": Record<never, never>;
   "interfaces.editor.error.ipv6From": Record<never, never>;
+  "interfaces.editor.error.ipv6Management": Record<never, never>;
   "interfaces.editor.error.ipv6Pppoe": Record<never, never>;
   "interfaces.editor.error.ipv6PrefixLength": Record<never, never>;
   "interfaces.editor.error.ipv6SubnetId": Record<never, never>;
@@ -1539,6 +1540,7 @@ export interface CatalogArgs {
   "interfaces.editor.ipv4Method": Record<never, never>;
   "interfaces.editor.ipv6Addresses": Record<never, never>;
   "interfaces.editor.ipv6Gateway": Record<never, never>;
+  "interfaces.editor.ipv6Managed": Record<never, never>;
   "interfaces.editor.ipv6Method": Record<never, never>;
   "interfaces.editor.lacpRate": Record<never, never>;
   "interfaces.editor.lacpRate.description": Record<never, never>;

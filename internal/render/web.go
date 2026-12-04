@@ -2,7 +2,6 @@ package render
 
 import (
 	"net/netip"
-	"slices"
 	"strings"
 )
 
@@ -17,11 +16,8 @@ const (
 	webTLSKey         = "/etc/andaru/tls/web.key"
 )
 
-// webAddresses are the management segment's static addresses, where the web interface listens; none when the box
-// has no filter, or its management segment takes its addresses from DHCP or SLAAC. An IPv6 link-local address is left
-// out: it cannot be bound without its interface's zone, and a browser cannot name it as an origin.
-// shortcut: a dynamically addressed management segment gets no web interface; give it one once andaru-web can
-// follow its addresses.
+// webAddresses are the management segment's static IPv4 addresses, where the web interface listens; none when the
+// box has no filter. The configuration gives management a static IPv4 address and nothing else.
 func (r *renderer) webAddresses() []netip.Addr {
 	if !r.d.filtered() {
 		return nil
@@ -31,8 +27,8 @@ func (r *renderer) webAddresses() []netip.Addr {
 		if s.ID != r.d.Management.Segment || !r.usable[s.Link] {
 			continue
 		}
-		for _, raw := range slices.Concat(s.Addressing.IPv4.Addresses, s.Addressing.IPv6.Addresses) {
-			if p, err := netip.ParsePrefix(raw); err == nil && !(p.Addr().Is6() && p.Addr().IsLinkLocalUnicast()) {
+		for _, raw := range s.Addressing.IPv4.Addresses {
+			if p, err := netip.ParsePrefix(raw); err == nil {
 				out = append(out, p.Addr())
 			}
 		}
