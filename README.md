@@ -5,6 +5,10 @@
 # andaru
 Andaru — a Free Software firewall platform, shipped as its own Fedora CoreOS–based image
 
+## Using Andaru
+
+- [Settings sync: back up the settings to a Git repository, and restore from it](docs/settings-sync.md)
+
 ## Development
 
 The root-local engine API and CLI expose observed interfaces and durable,
