@@ -46,7 +46,7 @@ func validateLogs(d *declaration) []FieldError {
 	bad := func(path string, e *msg.Error) { out = append(out, fieldError(path, e)) }
 	a, e := netip.ParseAddr(f.Host)
 	switch {
-	case !validHost(f.Host) || e == nil && !validUnicast(a):
+	case !validHost(f.Host) || e == nil && (!validUnicast(a) || a.IsLinkLocalUnicast()):
 		bad("/logs/forwarding/host", msg.New(logsForwardingHostInvalid))
 	case e == nil && f.Transport == "tls":
 		// rsyslog checks a certificate's DNS names and common name, never its IP addresses.

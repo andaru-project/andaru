@@ -171,8 +171,15 @@ func TestSyslogLifecycle(t *testing.T) {
 		t.Fatalf("unchanged configuration touched rsyslog: %q", b.net.argv)
 	}
 	step(forward(`action(queue.filename="forward-aa")`, "CA"))
-	if b.net.ran("systemctl restart --no-block "+syslogUnit) != 1 {
+	if b.net.ran("systemctl restart --no-block "+syslogUnit) != 1 || b.net.ran("systemctl stop "+syslogUnit) != 0 {
 		t.Fatalf("a new CA: %q", b.net.argv)
+	}
+	// A new destination: the old rsyslog stops, writing its queue, before that queue goes.
+	state("forward-aa.qi")
+	step(forward(`action(queue.filename="forward-cc")`, "CA"))
+	stop, restart := slices.Index(b.net.argv, "systemctl stop "+syslogUnit), slices.Index(b.net.argv, "systemctl restart --no-block "+syslogUnit)
+	if stop < 0 || restart < stop || b.net.ran("systemctl restart --no-block "+syslogUnit) != 1 || b.exists(syslogState[1:]+"forward-aa.qi") {
+		t.Fatalf("a new destination: %q", b.net.argv)
 	}
 	b.reboot()
 	b.net.argv = nil
@@ -213,5 +220,16 @@ func TestSyslogCASync(t *testing.T) {
 	b.net.argv = nil
 	if err := b.r.syncSyslogCA(t.Context(), "NEW CA\n"); err != nil || b.net.ran("systemctl try-restart --no-block "+syslogUnit) != 0 {
 		t.Fatalf("an unchanged CA restarted it: %v %q", err, b.net.argv)
+	}
+}
+
+// The queue name generation keeps is the one render writes.
+func TestSyslogQueueOfRender(t *testing.T) {
+	conf, err := os.ReadFile("../render/testdata/syslog-tls-ca.conf.golden")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := syslogQueue.FindSubmatch(conf); m == nil {
+		t.Fatalf("no queue name in %s", conf)
 	}
 }

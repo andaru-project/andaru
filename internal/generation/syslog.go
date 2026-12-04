@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -26,15 +27,32 @@ var syslogQueue = regexp.MustCompile(`queue\.filename="(forward-[0-9a-f]+)"`)
 // syslog runs rsyslog on the generation's configuration as metrics runs its units: restarted when a file changed or it
 // is not active, stopped when forwarding is off. Stopped, it forgets its journal position, so forwarding enabled again
 // starts at the journal's end rather than sending what was logged while it was off; the queues of destinations it no
-// longer sends to go, so their entries never reach another server (one the restart writes as it stops goes at the
-// next apply).
+// longer sends to go, so their entries never reach another server. A changed configuration stops rsyslog before it
+// starts again, so the old one has written its queue before the queue goes. Leftovers are only stale files: failing to
+// remove them fails nothing.
 func (r Realizer) syslog(ctx context.Context, from, to []placed) error {
-	err := r.runOn(ctx, syslogUnit, from, to, syslogConf, syslogCA)
-	_, want := find(to, syslogConf)
-	_, had := find(from, syslogConf)
-	if err != nil || !want && !had {
+	next, want := find(to, syslogConf)
+	prev, had := find(from, syslogConf)
+	if !want && !had {
+		return nil
+	}
+	if want && had && placedDigest(prev) != placedDigest(next) {
+		if _, err := r.Run(ctx, "/usr/bin/systemctl", "stop", syslogUnit); err != nil {
+			return fmt.Errorf("stop %s: %w", syslogUnit, err)
+		}
+	}
+	if err := r.runOn(ctx, syslogUnit, from, to, syslogConf, syslogCA); err != nil {
 		return err
 	}
+	if err := r.clearSyslogState(want); err != nil {
+		slog.Warn("remove rsyslog's stale state", "error", err)
+	}
+	return nil
+}
+
+// clearSyslogState removes the queues of destinations rsyslog no longer sends to and, when it no longer runs, its
+// journal position.
+func (r Realizer) clearSyslogState(want bool) error {
 	keep := ""
 	if want {
 		conf, err := os.ReadFile(r.Root + syslogConf)

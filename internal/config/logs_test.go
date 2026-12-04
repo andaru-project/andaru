@@ -60,6 +60,7 @@ func TestLogForwarding(t *testing.T) {
 		"zoned address":   {map[string]any{"host": "fe80::1%eth0"}, p + "/host"},
 		"unspecified":     {map[string]any{"host": "0.0.0.0"}, p + "/host"},
 		"multicast":       {map[string]any{"host": "ff02::1"}, p + "/host"},
+		"link-local":      {map[string]any{"host": "fe80::1"}, p + "/host"},
 		"TLS to address":  {map[string]any{"host": "192.0.2.10", "transport": "tls"}, p + "/host"},
 		"port 0":          {map[string]any{"port": 0}, p + "/port"},
 		"transport":       {map[string]any{"transport": "relp"}, p + "/transport"},
