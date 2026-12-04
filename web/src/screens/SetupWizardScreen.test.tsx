@@ -223,6 +223,8 @@ describe('SetupWizardScreen', () => {
   it('builds singleton expectedVersion="0", forward DNS upstreams for static WAN, and effectiveMgmtIpv6Mode', () => {
     expect(defaultDhcpRange('10.20.30.1/24')).toEqual({ start: '10.20.30.100', end: '10.20.30.199' });
     expect(defaultDhcpRange('10.20.30.1/16')).toBeNull();
+    // The pool would hold the appliance's own address.
+    expect(defaultDhcpRange('10.20.30.150/24')).toBeNull();
 
     const base: SetupNetworkDraft = {
       mgmtMac: '52:54:00:AA:BB:01',

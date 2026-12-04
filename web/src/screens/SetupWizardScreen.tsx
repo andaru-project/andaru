@@ -80,7 +80,7 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
   const [hasExistingConfig, setHasExistingConfig] = useState(false);
   // The saved management segment (from the installer or a factory reset), which the assistant keeps as it is.
   const [management, setManagement] = useState<SetupManagement>();
-  // Ports the saved management network holds, which the WAN cannot take.
+  // Ports the saved links hold, which the WAN cannot take.
   const [savedPorts, setSavedPorts] = useState<string[]>([]);
 
   // Once config save commits, step navigation is locked so retries reuse committedVersion
@@ -150,15 +150,13 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
         management: mgmtVer,
         dns: dnsVer,
         natOutbound: natVer,
-        existingSecrets: existingSecretsOf(snap ?? undefined),
+        existingSecrets: existingSecretsOf(snap),
       });
-      const saved = snap?.value;
-      const mgmtSegment = saved?.segments.find((s) => s.id === saved.management?.segment);
-      const ports = (saved?.links ?? []).flatMap((l) => (l.permanentMac ? [l.permanentMac.toLowerCase()] : []));
-      if (snap) {
-        setSavedVersion(snap.savedVersion);
-        setHasExistingConfig(snap.value.segments.some((s) => s !== mgmtSegment) || (!mgmtSegment && snap.value.links.length > 0) || Boolean(snap.value.dhcp?.length || snap.value.rules?.length));
-      }
+      const saved = snap.value;
+      const mgmtSegment = saved.segments.find((s) => s.id === saved.management?.segment);
+      const ports = saved.links.flatMap((l) => (l.permanentMac ? [l.permanentMac.toLowerCase()] : []));
+      setSavedVersion(snap.savedVersion);
+      setHasExistingConfig(saved.segments.some((s) => s !== mgmtSegment) || (!mgmtSegment && saved.links.length > 0) || Boolean(saved.dhcp?.length || saved.rules?.length));
       setManagement(mgmtSegment && { segment: mgmtSegment.id, zone: mgmtSegment.zone });
       setSavedPorts(mgmtSegment ? ports : []);
       setDraft((cur) => {
@@ -168,7 +166,7 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
           const range = defaultDhcpRange(address);
           const free = physical.filter((l) => !ports.includes((l.linkAddress ?? '').toLowerCase()));
           const wan = free.find((l) => l.operState.toUpperCase() === 'UP') ?? free[0];
-          const link = saved?.links.find((l) => l.id === mgmtSegment.link);
+          const link = saved.links.find((l) => l.id === mgmtSegment.link);
           return {
             ...cur,
             mgmtMac: link?.permanentMac ?? '',
@@ -354,7 +352,7 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
 
       {loadingHost ? (
         <Loader aria-label={t('setup.load.loading')} />
-      ) : (
+      ) : !loadError && (
         <Paper withBorder p="lg">
           <Stepper active={step} onStepClick={(next) => { if (!applyBusy && !committedVersion && !pendingApply && next < step) setStep(next); }}>
             <Stepper.Step label={t('setup.step.system')} description={t('setup.step.system.description')}>
