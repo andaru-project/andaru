@@ -1,6 +1,8 @@
 package generation
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"slices"
 	"strings"
@@ -226,6 +228,9 @@ func TestSyslogCASync(t *testing.T) {
 // The queue name generation keeps is the one render writes.
 func TestSyslogQueueOfRender(t *testing.T) {
 	conf, err := os.ReadFile("../render/testdata/syslog-tls-ca.conf.golden")
+	if errors.Is(err, fs.ErrNotExist) {
+		t.Skip("no source tree:", err) // root integration runs carry no source tree
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
