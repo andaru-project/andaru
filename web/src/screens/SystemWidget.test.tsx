@@ -1,7 +1,7 @@
 import { fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { act, render, screen, waitFor } from '../test/render';
@@ -22,6 +22,8 @@ const hardware: SystemInfo = {
 
 const value = (label: string) => screen.getByRole('rowheader', { name: label }).nextElementSibling?.textContent;
 
+// The clock is fixed: the uptime shown counts on from when the facts were loaded.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-21T12:00:00Z') }); });
 afterEach(() => vi.useRealTimers());
 
 it('shows what the box is, a line for each fact it reports', () => {

@@ -1059,8 +1059,8 @@ it('handles resolved PPPoE editing, stale unsupported IPv6 modes, and PPPoE clie
   });
 });
 
-it('configures IPv6 router advertisements on static and delegated segments, validates RA inputs, and shows RA mode in the table', async () => {
-  const user = userEvent.setup();
+// The router advertisement tests share their segments: a static LAN, a DHCPv6 WAN, and an IoT segment delegated from it.
+function showRouterAdvertisements() {
   const wanPort = 'lnk_77777777-7777-4777-8777-777777777777';
   const iotPort = 'lnk_88888888-8888-4888-8888-888888888888';
   const lanLink = ethernet(lanPort, 'LAN', '52:54:00:aa:bb:01');
@@ -1118,7 +1118,12 @@ it('configures IPv6 router advertisements on static and delegated segments, vali
     },
   });
   render(<InterfacesScreen api={new ApiClient()} session={writer} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+  return { sent, lanSeg, iotSeg };
+}
 
+it('shows RA mode in the table, and configures router advertisements on a delegated segment but not a DHCPv6 one', async () => {
+  const user = userEvent.setup();
+  const { sent, iotSeg } = showRouterAdvertisements();
   expect(await screen.findByText('IPv6 · Static · RA unmanaged')).toBeInTheDocument();
   expect(screen.getByText('IPv6 · Delegated · RA stateless')).toBeInTheDocument();
 
@@ -1157,9 +1162,13 @@ it('configures IPv6 router advertisements on static and delegated segments, vali
     ],
   });
 
-  // Static IPv6 segment exposes RA controls and validates lifetimes, PREF64, and IPv6-only RDNSS.
-  await user.click(screen.getByRole('button', { name: 'Edit LAN' }));
-  panel = await screen.findByRole('dialog');
+});
+
+it('configures router advertisements on a static segment, validating lifetimes, PREF64 and IPv6-only RDNSS', async () => {
+  const user = userEvent.setup();
+  const { sent, lanSeg } = showRouterAdvertisements();
+  await user.click(await screen.findByRole('button', { name: 'Edit LAN' }));
+  const panel = await screen.findByRole('dialog');
   await user.selectOptions(within(panel).getByLabelText(/^Router advertisements/), 'assisted');
   await user.selectOptions(within(panel).getByLabelText(/^Router priority/), 'high');
   await user.type(within(panel).getByLabelText(/^Router lifetime/), '2');
@@ -1187,8 +1196,8 @@ it('configures IPv6 router advertisements on static and delegated segments, vali
   await user.type(within(panel).getByLabelText(/^RA search domains/), 'home.arpa');
   await user.click(within(panel).getByRole('button', { name: 'Save interface' }));
 
-  await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
-  expect(JSON.parse(String(sent.mock.calls[1][0]?.body))).toEqual({
+  await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+  expect(JSON.parse(String(sent.mock.calls[0][0]?.body))).toEqual({
     operations: [
       {
         op: 'replace',
@@ -1217,7 +1226,7 @@ it('configures IPv6 router advertisements on static and delegated segments, vali
       },
     ],
   });
-});
+}, 30_000); // heavy, not racing: about 70 keystrokes through two saves take 6 s alone and near 15 s on a loaded runner
 
 it('shows live offloads on Ethernet and saves the ones changed', async () => {
   const user = userEvent.setup();
