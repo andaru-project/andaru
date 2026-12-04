@@ -176,11 +176,13 @@ func TestWebFollowsTheManagementAddress(t *testing.T) {
 		t.Fatalf("carrier lost: %v %q %q", err, env(), b.net.argv)
 	}
 
-	// The addresses come back one family before the other: still nothing restarts.
+	// An address held lists exactly what is held: one lost for good is no longer trusted as an origin.
 	b.net.address["eth0"] = []string{"10.0.1.20/20"}
-	if err := b.r.SyncPrefixes(t.Context()); err != nil || !strings.Contains(env(), "2001:db8::9") || b.net.ran("systemctl") != 0 {
-		t.Fatalf("partly back: %v %q %q", err, env(), b.net.argv)
+	if err := b.r.SyncPrefixes(t.Context()); err != nil || strings.Contains(env(), "2001:db8::9") || !restarts() {
+		t.Fatalf("IPv6 lost: %v %q %q", err, env(), b.net.argv)
 	}
+	b.net.address["eth0"] = nil
+	b.net.argv = nil
 
 	b.net.devices["eth1"] = true
 	delete(b.net.devices, "eth0")
@@ -198,6 +200,18 @@ func TestWebFollowsTheManagementAddress(t *testing.T) {
 	b.net.noLease = true
 	if id = b.gen(withStatic); b.r.Activate(t.Context(), id) != nil || b.r.Confirm(t.Context(), id) != nil || env() != "" {
 		t.Fatalf("new static address: %q", env())
+	}
+	// And web.conf drops it while the carrier is lost: the old file, which listed it, goes too.
+	b.net.address["eth0"] = []string{"10.0.1.21/20"}
+	if err := b.r.SyncPrefixes(t.Context()); err != nil || !strings.Contains(env(), "--listen 192.0.2.7:8443 --listen 10.0.1.21:8443") {
+		t.Fatalf("lease beside a static address: %v %q", err, env())
+	}
+	b.net.address["eth0"] = nil
+	if err := os.WriteFile(b.r.Root+webConf, []byte(dynamic[webConf]), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.r.FollowWeb(t.Context()); err != nil || env() != "" {
+		t.Fatalf("static address dropped: %v %q", err, env())
 	}
 	b.net.noLease = false
 

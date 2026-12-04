@@ -63,7 +63,7 @@ func (r Realizer) web(ctx context.Context, from, to []placed) error {
 	// A new certificate under an unchanged web.conf: runOn left andaru-web serving the old one.
 	if renewed && !differs(from, to, webConf) {
 		if _, err := r.Run(ctx, "/usr/bin/systemctl", "try-restart", webUnit); err != nil {
-			errs = append(errs, fmt.Errorf("restart %s: %w", webUnit, err))
+			errs = append(errs, fmt.Errorf("try-restart %s: %w", webUnit, err))
 		}
 	}
 	if differs(from, to, engineWebConf) {
@@ -92,9 +92,10 @@ func (r Realizer) FollowWeb(ctx context.Context) error {
 
 // followWeb holds the lock. It writes the listeners and origins of the static addresses web.conf names and of those the
 // interface holds now, renews the certificate to name them, and restarts the engine and andaru-web when they changed.
-// The file stays while it was written for the same interface and static addresses and lists every address held now:
-// a carrier lost for a moment, or a card gone, takes addresses that usually come back, one family before the other,
-// and each rewrite restarts both, ending every browser session.
+// While the interface holds no address (its carrier lost for a moment, or its card gone), the file written for the
+// same interface and static arguments stays: removing it would restart both, ending every browser session, and the
+// address usually comes back. Otherwise it lists exactly what is held, so an address lost for good stops being trusted
+// as an origin.
 func (r Realizer) followWeb(ctx context.Context) error {
 	conf, err := os.ReadFile(r.Root + webConf)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -127,14 +128,15 @@ func (r Realizer) followWeb(ctx context.Context) error {
 			held = append(held, addr)
 		}
 		slices.SortFunc(held, netip.Addr.Compare) // the order ip lists them in is not a change
-		have, _ := os.ReadFile(r.Root + WebDynamicEnv)
-		if listed := webListenAddresses(have); webConfValue(have, "ANDARU_WEB_INTERFACE") == iface && len(listed) > len(addrs) &&
-			slices.Equal(listed[:len(addrs)], addrs) && !slices.ContainsFunc(held, func(a netip.Addr) bool { return !slices.Contains(listed, a) }) {
-			return nil
-		}
-		if len(held) > 0 {
+		static := webConfValue(conf, "ANDARU_WEB_ARGS")
+		if len(held) == 0 {
+			have, _ := os.ReadFile(r.Root + WebDynamicEnv)
+			if webConfValue(have, "ANDARU_WEB_INTERFACE") == iface && webConfValue(have, "ANDARU_WEB_STATIC") == static {
+				return nil
+			}
+		} else {
 			addrs = append(addrs, held...)
-			want = webDynamicEnv(iface, addrs)
+			want = webDynamicEnv(iface, static, addrs)
 			if renewed, err = r.webCertificate(addrs); err != nil {
 				return fmt.Errorf("the web interface's certificate: %w", err)
 			}
@@ -145,7 +147,7 @@ func (r Realizer) followWeb(ctx context.Context) error {
 	case errors.Is(err, fs.ErrNotExist) && want == nil, err == nil && bytes.Equal(have, want):
 		if renewed { // a renewal cut short before its restart: andaru-web still serves the old certificate
 			if _, err := r.Run(ctx, "/usr/bin/systemctl", "try-restart", "--no-block", webUnit); err != nil {
-				return fmt.Errorf("restart %s: %w", webUnit, err)
+				return fmt.Errorf("try-restart %s: %w", webUnit, err)
 			}
 		}
 		return nil
@@ -169,8 +171,8 @@ func (r Realizer) followWeb(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// webDynamicEnv is WebDynamicEnv's content for addrs on iface.
-func webDynamicEnv(iface string, addrs []netip.Addr) []byte {
+// webDynamicEnv is WebDynamicEnv's content for addrs on iface, recording web.conf's own arguments (static).
+func webDynamicEnv(iface, static string, addrs []netip.Addr) []byte {
 	var listen, origins, engine []string
 	for _, a := range addrs {
 		hostPort := netip.AddrPortFrom(a, 8443).String()
@@ -179,6 +181,7 @@ func webDynamicEnv(iface string, addrs []netip.Addr) []byte {
 		engine = append(engine, "--web-origin https://"+hostPort)
 	}
 	return []byte("# Andaru: the management segment's addresses as it holds them now.\nANDARU_WEB_INTERFACE=" + iface + "\n" +
+		"ANDARU_WEB_STATIC=" + static + "\n" +
 		"ANDARU_WEB_ARGS=" + strings.Join(append(listen, origins...), " ") + "\n" +
 		"ANDARU_ENGINE_WEB_ARGS=--web-socket /run/andaru-web/engine.sock " + strings.Join(engine, " ") + "\n")
 }

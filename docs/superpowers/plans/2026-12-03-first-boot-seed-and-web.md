@@ -35,7 +35,9 @@ those documents leave open, or what the code as it stands makes them say differe
      arguments as before, and a lost lease's origin revokes the browser sessions at the engine's restart. Until the
      interface holds an address, a segment with no static one leaves andaru-web skipped (its `ExecCondition` on
      empty arguments) and the engine without a web socket. Temporary, tentative, deprecated and IPv6 link-local
-     addresses are left out. A card that is gone keeps the file, for management recovery.
+     addresses are left out. While the interface holds no address (a carrier lost for a moment, or a card gone), the
+     file for the same interface and static addresses stays, so a short outage does not end every browser session;
+     otherwise it lists exactly what is held.
 2. **Realize runs the web service.** On activation and rollback it generates the certificate when it is missing or does
    not name every listen address (ECDSA P-256, ten years, the addresses and the host name; the key `0400` for
    andaru-web, the certificate `0644`), restarts andaru-web when its files change and stops it when they go, as it does
