@@ -85,7 +85,8 @@ it('sets up forwarding over TLS with a CA chosen from the certificates, keeping 
   page();
 
   const panel = await screen.findByRole('region', { name: /Remote forwarding/ });
-  expect(within(panel).getByText('Off')).toBeInTheDocument();
+  // The panel shows while the settings load; its state badge comes with them.
+  expect(await within(panel).findByText('Off')).toBeInTheDocument();
   // Nothing saved: no fields until it is set up.
   expect(within(panel).queryByRole('textbox', { name: /Server/ })).not.toBeInTheDocument();
   await userEvent.click(within(panel).getByRole('button', { name: 'Set up forwarding' }));
@@ -261,8 +262,8 @@ it('says the CAs could not be read, rather than that there are none', async () =
 
   const panel = await screen.findByRole('region', { name: /Remote forwarding/ });
   expect(await within(panel).findByText('The certificate authorities could not be read; the system trust store is still available.')).toBeInTheDocument();
-  // A stored CA is named by its id, not called missing.
-  expect(within(panel).getByLabelText('Certificate authority', { selector: 'input' })).toHaveValue('ca_1');
+  // A stored CA is named by its id, not called missing; the CAs and the settings load apart.
+  expect(await within(panel).findByLabelText('Certificate authority', { selector: 'input' })).toHaveValue('ca_1');
 });
 
 it('reads the settings again after a failed read', async () => {
