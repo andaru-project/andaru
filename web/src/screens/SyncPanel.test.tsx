@@ -4,6 +4,7 @@ import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session, syncStatus } from '../test/fixtures';
 import { act, render, screen } from '../test/render';
+import { fakePolls } from '../test/timers';
 import type { SyncStatus } from '../types';
 import { SyncPanel } from './SyncPanel';
 
@@ -144,6 +145,7 @@ describe('SyncPanel', () => {
 
   it('restores the node from a repository that already holds commits', async () => {
     const user = userEvent.setup();
+    const { polled } = fakePolls();
     const head = 'fedcba9876543210fedcba9876543210fedcba98';
     const occupied = {
       repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw1', hostKey, hostKeyFingerprint: fingerprint,
@@ -188,7 +190,7 @@ describe('SyncPanel', () => {
     await user.type(await screen.findByLabelText(/^Allowed signers/), 'node:gw1 ssh-ed25519 AAAAKEY lost node{enter}{enter}admin:ops ssh-ed25519 AAAAOPS');
     await user.click(screen.getByRole('button', { name: 'Fetch' }));
     expect(calls).toContainEqual(['fetch', { allowedSigners: ['node:gw1 ssh-ed25519 AAAAKEY lost node', 'admin:ops ssh-ed25519 AAAAOPS'] }]);
-    expect(await screen.findByText(/Head fedcba987654, signed by node:gw1/, undefined, { timeout: 5_000 })).toBeInTheDocument();
+    expect(await polled(2_000, () => screen.getByText(/Head fedcba987654, signed by node:gw1/))).toBeInTheDocument();
 
     const identity = new File([new Uint8Array([0x61, 0x67, 0x65, 0xff])], 'andaru-sync-identity.age');
     await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, identity);
@@ -310,16 +312,15 @@ describe('SyncPanel', () => {
 
   it('leaves Probe again usable while a probe is pending, and keeps polling one however old', async () => {
     const answered = () => act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    let st = pinned({ probe: { id: '1', pending: true, at: new Date().toISOString() } });
+    const { polled } = fakePolls(['Date'], new Date('2026-12-03T10:00:00Z'));
+    let st = pinned({ probe: { id: '1', pending: true, at: '2026-12-03T10:00:00Z' } });
     const fetchMock = fetchRoutes({ '/api/v1/sync': () => jsonResponse(200, st) });
     renderPanel();
     expect(await screen.findByRole('button', { name: 'Probe again' })).toBeEnabled();
-    act(() => { vi.advanceTimersByTime(2_000); });
+    await polled(2_000, () => expect(fetchMock).toHaveBeenCalledTimes(2));
     await answered();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
 
-    st = pinned({ probe: { id: '1', pending: true, at: new Date(Date.now() - 120_000).toISOString() } });
+    st = pinned({ probe: { id: '1', pending: true, at: '2026-12-03T09:58:00Z' } });
     act(() => { vi.advanceTimersByTime(2_000); });
     await answered();
     expect(fetchMock).toHaveBeenCalledTimes(3);
@@ -330,14 +331,11 @@ describe('SyncPanel', () => {
   });
 
   it('polls the status while sync is enabled', async () => {
-    const answered = () => act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { polled } = fakePolls();
     const fetchMock = fetchRoutes({ '/api/v1/sync': pinned({ enabled: true }) });
     renderPanel();
     expect(await screen.findByRole('button', { name: 'Disable settings sync' })).toBeInTheDocument();
-    act(() => { vi.advanceTimersByTime(15_000); });
-    await answered();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await polled(15_000, () => expect(fetchMock).toHaveBeenCalledTimes(2));
   });
 
   it('clears the password when enabling fails', async () => {

@@ -5,6 +5,7 @@ import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { act, render, screen, within } from '../test/render';
+import { fakePolls } from '../test/timers';
 import type { AddonDetailResponse } from '../types';
 import { AddonDetailScreen } from './AddonDetailScreen';
 
@@ -1019,6 +1020,7 @@ it.each([
   ['the update goes away', false],
 ])('saves no update other than the one confirmed when %s', async (_what, newer) => {
   const user = userEvent.setup();
+  const { polled } = fakePolls();
   const detail = makeDetail();
   detail.manifest.properties = [{ name: 'uiHost', type: 'string', title: 'WebUI Hostname' }];
   detail.saved = { id: 'org.andaru.sample', enabled: true, settings: { uiHost: 'sample.lan' } };
@@ -1065,11 +1067,11 @@ it.each([
   await user.click(await screen.findByRole('button', { name: 'Review update' }));
   await user.click(screen.getAllByRole('button', { name: 'Install update' })[0]);
   const dialog = await screen.findByRole('dialog', { name: 'Update Sample Add-on' });
-  await vi.waitFor(() => expect(reads).toBeGreaterThan(1), { timeout: 5000 });
+  await polled(2_000, () => expect(reads).toBeGreaterThan(1));
   expect(await screen.findByText(/The update changed while you confirmed it/)).toBeInTheDocument();
   await vi.waitFor(() => expect(dialog).not.toBeInTheDocument());
   expect(calls).toEqual([]);
-}, 10000);
+});
 
 const portsSegments = {
   items: [
@@ -1169,7 +1171,7 @@ it('places the manifest ports, adds ports of the administrator, and shows refusa
     { name: 'dns', protocol: 'udp', port: 53, listen: ['seg-lan'] },
     { name: 'web', protocol: 'tcp', port: 443, listen: ['203.0.113.5', 'vip-1'] },
   ]);
-});
+}, 30_000); // heavy, not racing: two port lists and three option lists through two saves take 6 s alone
 
 it('asks for a name and a port before saving a port of the administrator', async () => {
   const detail = portsDetail();

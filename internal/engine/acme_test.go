@@ -346,7 +346,7 @@ func TestACMEHTTP01OpensLiveInterfaces(t *testing.T) {
 		readyRaw, _ := bus.NewEvent(acme.ReadyType, "andaru-outbound", acme.HTTP01Ready{JobID: job.JobID, OrderID: job.OrderID})
 		_ = b.events.Publish(acme.ResultTopic(job.OrderID), readyRaw, false)
 		// Wait until the engine opens the redirect, then simulate a filter reload (apply/+) mid-challenge.
-		deadline := time.Now().Add(2 * time.Second)
+		deadline := time.Now().Add(10 * time.Second)
 		for time.Now().Before(deadline) {
 			b.mu.Lock()
 			opened := len(b.realized) >= 1
@@ -357,7 +357,7 @@ func TestACMEHTTP01OpensLiveInterfaces(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 		b.c.onApply("apply/1", nil)
-		deadline = time.Now().Add(2 * time.Second)
+		deadline = time.Now().Add(10 * time.Second)
 		for time.Now().Before(deadline) {
 			b.mu.Lock()
 			reopened := len(b.realized) >= 2

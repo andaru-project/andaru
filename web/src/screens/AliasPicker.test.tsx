@@ -65,6 +65,7 @@ function SingleHarness({ api, initial = null }: { api: ApiClient; initial?: stri
   );
 }
 
+// Typing with no delay sends a text's keys in one task: the search debounce, a timer, cannot fire between them.
 describe('AliasPicker', () => {
   it('debounces rapid typing, renders backend similarity order with bold highlight segments, and preserves selected labels', async () => {
     const onConnection = vi.fn();
@@ -143,7 +144,7 @@ describe('AliasPicker', () => {
       }),
     });
 
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const api = new ApiClient('csrf', onConnection);
     render(<MultiHarness api={api} family="ipv4" excludeGroups exclude="adr_self" />);
 
@@ -192,7 +193,7 @@ describe('AliasPicker', () => {
   });
 
   it('supports single-select alias autocomplete, cancels in-flight search on external value change, and handles 401 and errors', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSessionLost = vi.fn();
     let mode: 'ok' | 'hold' | 'unauth' | 'fail' = 'ok';
     let heldSignal: AbortSignal | undefined;
@@ -264,7 +265,7 @@ describe('AliasPicker', () => {
   });
 
   it('accepts literal addresses and ports directly by click, Enter, or blur without creating aliases', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const postCalls: string[] = [];
 
     fetchRoutes({
@@ -383,7 +384,7 @@ describe('AliasPicker', () => {
   });
 
   it('prevents Enter on an invalid literal from submitting an enclosing form and does not re-add after Clear + blur', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn((e: React.FormEvent) => e.preventDefault());
     fetchRoutes({
       '/api/v1/config/aliases/search': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [] }),
@@ -431,7 +432,7 @@ describe('AliasPicker', () => {
   });
 
   it('still accepts literal addresses when the alias search endpoint fails', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     fetchRoutes({
       '/api/v1/config/aliases/search': () => jsonResponse(500, { error: { code: 'INTERNAL', message: 'Boom.' } }),
     });
@@ -445,7 +446,7 @@ describe('AliasPicker', () => {
   });
 
   it('hides dynamic url and hostnames aliases from remote search when excludeDynamic is set and reports resolved items', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onResolved = vi.fn();
     fetchRoutes({
       '/api/v1/config/aliases/search': () => jsonResponse(200, {

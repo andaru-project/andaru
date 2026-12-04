@@ -1,6 +1,6 @@
 import { fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
@@ -11,8 +11,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const futureDate = new Date(Date.now() + 90 * 86_400_000).toISOString();
-const soonDate = new Date(Date.now() + 10 * 86_400_000).toISOString();
+// Certificates expire in 90 and in 10 days from a fixed clock.
+const now = new Date('2026-12-01T12:00:00Z');
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now }); });
+const futureDate = '2027-03-01T12:00:00.000Z';
+const soonDate = '2026-12-11T12:00:00.000Z';
 
 const sampleCA = {
   state: 'saved',
