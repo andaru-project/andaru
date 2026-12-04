@@ -59,10 +59,17 @@ func (s *Service) handleDDNS(ctx context.Context, c *bus.Client, slots chan stru
 	}
 	select {
 	case slots <- struct{}{}:
-		defer func() { <-slots }()
-	case <-ctx.Done():
-		return nil
+	default:
+		if s.ddnsWaits != nil {
+			s.ddnsWaits()
+		}
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+			return nil
+		}
 	}
+	defer func() { <-slots }()
 	jobCtx, cancel := context.WithDeadline(ctx, job.Expires)
 	defer cancel()
 	n := s.DDNS

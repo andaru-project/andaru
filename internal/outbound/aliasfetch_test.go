@@ -308,12 +308,14 @@ func (b *aliasBench) next(wait time.Duration) (string, aliasfeed.Result) {
 	return "", aliasfeed.Result{}
 }
 
-func (b *aliasBench) none(wait time.Duration) {
+// none checks that no result came beyond those read: none is published by now, or still on its way to the bench.
+func (b *aliasBench) none() {
 	b.t.Helper()
+	b.bus.Settle()
 	select {
 	case m := <-b.results:
 		b.t.Fatalf("an unexpected result: %s", m.Payload)
-	case <-time.After(wait):
+	default:
 	}
 }
 
@@ -346,7 +348,8 @@ func TestAliasRequests(t *testing.T) {
 			close(release)
 		}
 	})
-	b.run(&Service{Lookup: fakeLookup(map[string][]string{"vpn.example": {"198.51.100.9"}}), Log: slog.New(slog.DiscardHandler)})
+	svc := &Service{Lookup: fakeLookup(map[string][]string{"vpn.example": {"198.51.100.9"}}), Log: slog.New(slog.DiscardHandler)}
+	b.run(svc)
 
 	b.send(aliasfeed.Request{ID: "r1", Alias: "a1", Hash: "h1", Kind: "url", URL: srv.URL + "/list"})
 	topic, r := b.next(10 * time.Second)
@@ -368,7 +371,12 @@ func TestAliasRequests(t *testing.T) {
 	for i := range 3 {
 		b.send(aliasfeed.Request{ID: fmt.Sprint("s", i), Alias: "a3", Hash: "h3", Kind: "url", URL: srv.URL + "/slow"})
 	}
-	time.Sleep(200 * time.Millisecond) // the bus hands all three over before a slot frees
+	eventually(t, "the requests for a3 did not wait as one", func() bool {
+		svc.feeds.mu.Lock()
+		defer svc.feeds.mu.Unlock()
+		f := svc.feeds.inFlight["a3\x00h3"]
+		return f != nil && len(f.seqs) == 3
+	})
 	close(release)
 	var a3 []string
 	for range maxFetches + 1 {
@@ -379,12 +387,14 @@ func TestAliasRequests(t *testing.T) {
 	if !slices.Equal(a3, []string{"s2"}) || fetches.Load() != maxFetches+1 {
 		t.Fatalf("a3 answered %q after %d fetches", a3, fetches.Load())
 	}
-	b.none(200 * time.Millisecond)
+	b.caughtUp()
+	b.none()
 
 	// Every request was acked, the ones a fetch joined too: a new session gets none of them again.
 	b.stop()
 	b.run(&Service{Log: slog.New(slog.DiscardHandler)})
-	b.none(300 * time.Millisecond)
+	b.caughtUp()
+	b.none()
 }
 
 // A request that arrives once the fetch of its source has started gets a fetch of its own, not the older data.
@@ -432,10 +442,12 @@ func TestRefusedAliasResultIsSentAsAFailure(t *testing.T) {
 		t.Fatal("the session ended, or a/b was not skipped")
 	}
 	// All three were acked: a new session gets none of them again.
-	b.none(200 * time.Millisecond) // the acks go out after the results
+	b.caughtUp() // before the stop: an ack still on its way is lost, and its request comes again
+	b.none()
 	b.stop()
 	b.run(&Service{Lookup: fakeLookup(nil), Log: slog.New(slog.DiscardHandler)})
-	b.none(300 * time.Millisecond)
+	b.caughtUp()
+	b.none()
 }
 
 // A session that ends during a fetch publishes nothing; the next one fetches again.
@@ -453,7 +465,7 @@ func TestAliasSessionEndsDuringFetch(t *testing.T) {
 	b.send(aliasfeed.Request{ID: "r", Alias: "a", Hash: "h", Kind: "url", URL: srv.URL})
 	eventually(t, "no fetch", func() bool { return fetches.Load() == 1 })
 	b.stop()
-	b.none(200 * time.Millisecond)
+	b.none()
 	b.run(&Service{Log: slog.New(slog.DiscardHandler)})
 	if _, r := b.next(10 * time.Second); r.Request != "r" || !r.OK {
 		t.Fatalf("%+v", r)
@@ -487,12 +499,24 @@ func TestAliasGapAcked(t *testing.T) {
 	b.open(true)
 	b.subscribe()
 	var first, second logBuf
-	b.run(&Service{Log: first.logger()})
-	eventually(t, "no gap", func() bool { return first.count("alias requests may have been missed") == 1 })
-	time.Sleep(100 * time.Millisecond) // the ack reaches the bus
+	lookup := fakeLookup(map[string][]string{"vpn.example": {"198.51.100.9"}})
+	ask := func(id string) {
+		t.Helper()
+		b.send(aliasfeed.Request{ID: id, Alias: "a", Hash: "h", Kind: "hostnames", Names: []string{"vpn.example"}})
+		if _, r := b.next(10 * time.Second); r.Request != id {
+			t.Fatalf("%+v", r)
+		}
+	}
+	b.run(&Service{Lookup: lookup, Log: first.logger()})
+	// The bus delivers a request after the gap once it has stored the gap as done.
+	ask("r1")
+	if first.count("alias requests may have been missed") != 1 {
+		t.Fatal("no gap")
+	}
+	b.caughtUp()
 	b.stop()
-	b.run(&Service{Log: second.logger()})
-	time.Sleep(300 * time.Millisecond)
+	b.run(&Service{Lookup: lookup, Log: second.logger()})
+	ask("r2") // a gap still pending would come first
 	if second.count("alias requests may have been missed") != 0 {
 		t.Fatal("the gap came again")
 	}

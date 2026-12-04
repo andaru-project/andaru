@@ -248,6 +248,16 @@ func (b *bench) waitQueued(n int) {
 	b.t.Fatalf("%d jobs queued, want %d", b.queued(), n)
 }
 
+// caughtUp waits until andaru-outbound has acked every delivery job and alias request on the bus: each one is
+// handled, and what handling it published is on the bus.
+func (b *bench) caughtUp() {
+	b.t.Helper()
+	eventually(b.t, "andaru-outbound did not ack everything", func() bool {
+		behind, err := b.bus.Behind(-time.Second) // every event, however recent
+		return err == nil && len(behind) == 0
+	})
+}
+
 // hook is a webhook receiver that answers each request with the next status in its list, then 204.
 type hook struct {
 	mu       sync.Mutex
@@ -508,7 +518,7 @@ func TestFailingChannelRaisesItsNotification(t *testing.T) {
 		b.waitQueued(1)
 		b.waitQueued(0)
 	}
-	time.Sleep(20 * time.Millisecond)
+	b.bus.Settle() // a job is given up, and raises what it raises, before it leaves the queue
 	b.noRaise("channel/ch")
 	b.publish(job("e3:ch", "ch", deadURL))
 	r := b.wantRaised(notify.RaisedType, "channel/ch")
@@ -552,7 +562,7 @@ func TestUnusableJobIsGivenUpAtOnce(t *testing.T) {
 	b.publish(job("e1:bad", "bad", "ftp://example.invalid/")) // its own channel: a channel has one URL
 	b.publish(job("e2:ch", "ch", url))
 	b.waitSent("e2:ch")
-	time.Sleep(20 * time.Millisecond)
+	b.caughtUp() // e1 too
 	if got := h.sent(); !slices.Equal(got, []string{"subject e2:ch"}) || b.queued() != 0 {
 		t.Fatalf("sent %q, %d queued", got, b.queued())
 	}
@@ -638,10 +648,15 @@ func TestCopyInFlightIsNotSentTwice(t *testing.T) {
 		<-release
 	}))
 	defer srv.Close()
-	b.run(&Service{})
+	handled := make(chan struct{}, 2)
+	b.run(&Service{handled: func() { handled <- struct{}{} }})
 	b.publish(job("e1:ch", "ch", srv.URL))
 	b.publish(job("e1:ch", "ch", srv.URL))
-	time.Sleep(100 * time.Millisecond)
+	select {
+	case <-handled: // the copy, while the other is held at the webhook
+	case <-time.After(10 * time.Second):
+		t.Fatal("neither copy was handled")
+	}
 	close(release)
 	b.waitSent("e1:ch")
 	if n := calls.Load(); n != 1 {
@@ -730,7 +745,7 @@ func TestQueuedJobIsNotSentAgainFromTheBus(t *testing.T) {
 	b.publish(job("e1:ch", "ch", srv.URL))
 	b.waitQueued(1)
 	b.publish(job("e1:ch", "ch", srv.URL))
-	time.Sleep(100 * time.Millisecond)
+	b.caughtUp()
 	if n := calls.Load(); n != 1 {
 		t.Fatalf("tried %d times", n)
 	}
@@ -809,7 +824,8 @@ func TestRestartedFailureKeepsTheChannelWarning(t *testing.T) {
 	b.run(&Service{})
 	b.publish(job("e1:ch", "ch", dead.URL)) // a 404 is given up at once
 	b.publish(job("e2:ch", "ch", dead.URL))
-	time.Sleep(100 * time.Millisecond)
+	b.caughtUp()
+	b.bus.Settle()
 	for {
 		select {
 		case r := <-b.raised:
@@ -918,17 +934,20 @@ func TestDDNSJobs(t *testing.T) {
 		t.Fatalf("requests %q", got)
 	}
 	mu.Unlock()
-	none := func() {
-		select {
-		case m := <-results:
-			t.Fatalf("an unexpected result: %s", m.Payload)
-		case <-time.After(300 * time.Millisecond):
-		}
-	}
-	none()
+	// The expired job published nothing: stopped, the service has handled every job it read.
 	b.stop()
+	b.bus.Settle()
+	select {
+	case m := <-results:
+		t.Fatalf("an unexpected result: %s", m.Payload)
+	default:
+	}
 	b.run(&Service{Log: slog.New(slog.DiscardHandler)})
-	none()
+	select {
+	case m := <-results:
+		t.Fatalf("an unexpected result: %s", m.Payload)
+	case <-time.After(300 * time.Millisecond):
+	}
 }
 
 // At most maxUpdates jobs run at once.
@@ -956,7 +975,9 @@ func TestDDNSJobsRunFourAtOnce(t *testing.T) {
 	var once sync.Once
 	free := func() { once.Do(func() { close(release) }) }
 	t.Cleanup(free) // before srv.Close, which waits for the handlers
-	b.run(&Service{Log: slog.New(slog.DiscardHandler), DDNS: &ddns.Net{HTTP: func(string, string, bool) *http.Client { return srv.Client() }}})
+	waits := make(chan struct{}, maxUpdates+2)
+	b.run(&Service{Log: slog.New(slog.DiscardHandler), DDNS: &ddns.Net{HTTP: func(string, string, bool) *http.Client { return srv.Client() }},
+		ddnsWaits: func() { waits <- struct{}{} }})
 	settings, _ := json.Marshal(ddns.CustomSettings{URL: srv.URL + "/u?ip={ip}"})
 	for i := range maxUpdates + 2 {
 		entry := fmt.Sprintf("ddn_%d", i)
@@ -966,15 +987,18 @@ func TestDDNSJobsRunFourAtOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+	eventually(t, "the slots did not fill", func() bool {
 		mu.Lock()
-		n := running
-		mu.Unlock()
-		if n == maxUpdates || time.Now().After(deadline) {
-			break
+		defer mu.Unlock()
+		return running == maxUpdates
+	})
+	for range 2 { // the fifth and the sixth wait for a slot
+		select {
+		case <-waits:
+		case <-time.After(10 * time.Second):
+			t.Fatal("a job did not wait for a slot")
 		}
 	}
-	time.Sleep(100 * time.Millisecond) // a fifth would have started by now
 	free()
 	for range maxUpdates + 2 {
 		select {
