@@ -11,7 +11,7 @@ import { setTimeZone } from './timezone';
 import { fetchRoutes, jsonResponse } from './test/fetch';
 import { apply, plain, pointers, session } from './test/fixtures';
 import { act, render, screen, waitFor, within } from './test/render';
-import { polled } from './test/timers';
+import { fakePolls } from './test/timers';
 import userEvent from '@testing-library/user-event';
 
 const reader = session(['configuration.read']);
@@ -480,7 +480,7 @@ it('says when it cannot tell whether decisions wait', async () => {
 });
 
 it('asks again every 15 seconds whether decisions wait, while it cannot tell', async () => {
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const { polled } = fakePolls();
   let down = true;
   const fetchMock = fetchRoutes({
     '/api/v1/applies': unapplied,
@@ -492,7 +492,7 @@ it('asks again every 15 seconds whether decisions wait, while it cannot tell', a
   const previews = () => fetchMock.mock.calls.filter(([url]) => url === '/api/v1/config/upgrade/preview').length;
   const before = previews();
   down = false;
-  await polled(15_000, 2, () => expect(previews()).toBe(before + 1));
+  await polled(15_000, () => expect(previews()).toBe(before + 1));
   expect(await screen.findByRole('link', { name: 'Answer the questions' })).toBeInTheDocument();
 });
 

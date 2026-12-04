@@ -5,7 +5,7 @@ import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { act, render, screen, within } from '../test/render';
-import { polled } from '../test/timers';
+import { fakePolls } from '../test/timers';
 import type { AddonDetailResponse } from '../types';
 import { AddonDetailScreen } from './AddonDetailScreen';
 
@@ -1020,7 +1020,7 @@ it.each([
   ['the update goes away', false],
 ])('saves no update other than the one confirmed when %s', async (_what, newer) => {
   const user = userEvent.setup();
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const { polled } = fakePolls();
   const detail = makeDetail();
   detail.manifest.properties = [{ name: 'uiHost', type: 'string', title: 'WebUI Hostname' }];
   detail.saved = { id: 'org.andaru.sample', enabled: true, settings: { uiHost: 'sample.lan' } };
@@ -1067,7 +1067,7 @@ it.each([
   await user.click(await screen.findByRole('button', { name: 'Review update' }));
   await user.click(screen.getAllByRole('button', { name: 'Install update' })[0]);
   const dialog = await screen.findByRole('dialog', { name: 'Update Sample Add-on' });
-  await polled(2_000, 2, () => expect(reads).toBeGreaterThan(1));
+  await polled(2_000, () => expect(reads).toBeGreaterThan(1));
   expect(await screen.findByText(/The update changed while you confirmed it/)).toBeInTheDocument();
   await vi.waitFor(() => expect(dialog).not.toBeInTheDocument());
   expect(calls).toEqual([]);

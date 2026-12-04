@@ -5,7 +5,7 @@ import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render, screen, within } from '../test/render';
-import { polled } from '../test/timers';
+import { fakePolls } from '../test/timers';
 import type { EngineMessage } from '../i18n';
 import type { AddonDetailResponse, AddonListResponse } from '../types';
 import { AddonsScreen } from './AddonsScreen';
@@ -400,7 +400,7 @@ it('shows catalog icons and fetches release notes only when asked', async () => 
 });
 
 it('shows the catalog serial, starts a check and polls until it ends', async () => {
-  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: new Date('2026-12-03T10:00:00Z') });
+  const { polled } = fakePolls(['Date'], new Date('2026-12-03T10:00:00Z'));
   const checkedAt = '2026-12-03T09:55:00Z';
   let status = { serial: 1764417600, checkedAt, error: null as EngineMessage | null, running: false };
   let refreshes = 0;
@@ -433,7 +433,7 @@ it('shows the catalog serial, starts a check and polls until it ends', async () 
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   // Refresh downloads the catalog.
   await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-  expect(await polled(2_000, 3, () => screen.getByText('The signature of catalog.json does not verify.'))).toBeInTheDocument();
+  expect(await polled(2_000, () => screen.getByText('The signature of catalog.json does not verify.'))).toBeInTheDocument();
   expect(refreshes).toBe(1);
   // Refresh reads the list at once, and the check's new checkedAt reads it again, with any new add-ons and updates.
   await vi.waitFor(() => expect(lists).toBe(3));
