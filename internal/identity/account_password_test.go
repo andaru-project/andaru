@@ -356,10 +356,10 @@ func TestArgon2ProductionPolicyQualification(t *testing.T) {
 				results <- err
 				return
 			}
-			defer release()
 			admitted <- struct{}{}
 			<-startHash
 			_, err = derivePasswordHash(password)
+			release() // before reporting, so the gate is idle once both results are in
 			results <- err
 		}()
 	}
