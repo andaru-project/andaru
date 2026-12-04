@@ -938,6 +938,13 @@ func TestDDNSJobs(t *testing.T) {
 		t.Fatalf("requests %q", got)
 	}
 	mu.Unlock()
+	// Restarted, the service runs only jobs published since: the jobs before are not delivered again.
+	b.stop()
+	b.run(&Service{Log: slog.New(slog.DiscardHandler), DDNS: &ddns.Net{HTTP: func(string, string, bool) *http.Client { return srv.Client() }}})
+	send("ddn_a", ddns.Job{ID: "j5", Expires: later, IPv4: &ddns.Target{Address: "8.8.8.8", Due: true}})
+	if topic, r = next(); r.Request != "j5" {
+		t.Fatalf("%s: %+v", topic, r)
+	}
 	// The expired job published nothing: stopped, the service has handled every job it read.
 	b.stop()
 	b.bus.Settle()

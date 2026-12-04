@@ -705,7 +705,10 @@ func (h *harness) ackHandled(c *Client, name string, seq int64) {
 		if err := c.Ack(name, seq); err != nil {
 			h.t.Fatal(err)
 		}
-		_ = c.Publish(ctx(h.t), "not/granted", []byte("{}"), false) // refused once the connection has read the ack before it
+		// Refused once the connection has read the ack before it.
+		if err := c.Publish(ctx(h.t), "not/granted", []byte("{}"), false); !errors.As(err, new(*RefusedError)) {
+			h.t.Fatalf("the barrier publish: %v", err)
+		}
 		h.eventually(func() bool { return len(r.signal) == 0 })
 	}
 }

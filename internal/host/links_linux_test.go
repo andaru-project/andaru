@@ -214,7 +214,7 @@ func TestReadCommandBoundsAndCancellation(t *testing.T) {
 	})
 	t.Run("cancellation kills and reaps child", func(t *testing.T) {
 		pidFile := filepath.Join(t.TempDir(), "pid")
-		backstop, stop := context.WithTimeout(context.Background(), time.Minute) // fails a readCommand that ignores ctx
+		backstop, stop := context.WithTimeout(context.Background(), time.Minute) // ends the wait for a child that never writes its pid
 		defer stop()
 		ctx, cancel := context.WithCancel(backstop)
 		defer cancel()
