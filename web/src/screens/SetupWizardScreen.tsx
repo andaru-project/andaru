@@ -22,7 +22,6 @@ import { existingSecretsOf, isPort, validatePppoePassword, validatePppoeUsername
 import {
   buildSetupOperations,
   defaultDhcpRange,
-  effectiveMgmtIpv6Mode,
   type SetupNetworkDraft,
   type SetupSingletonVersions,
 } from '../setup';
@@ -46,7 +45,7 @@ const DHCP = 'DHCP';
 const PPPOE = 'PPPoE';
 const DHCPV6 = 'DHCPv6';
 const SLAAC = 'SLAAC';
-const examples = { hostname: 'andaru-gw', mgmtIpv6: 'fd00:1::1/64', pppoeUser: 'user@isp.example', wanIpv6: '2001:db8::2/64', wanIpv6Gateway: '2001:db8::1' };
+const examples = { hostname: 'andaru-gw', pppoeUser: 'user@isp.example', wanIpv6: '2001:db8::2/64', wanIpv6Gateway: '2001:db8::1' };
 const hostnamePattern = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
 interface SetupWizardScreenProps {
@@ -86,9 +85,6 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
     mgmtMac: '',
     mgmtName: 'lan0',
     mgmtIpv4Address: '192.168.1.1/24',
-    mgmtIpv6Mode: 'none',
-    mgmtIpv6Address: '',
-    mgmtIpv6RaMode: 'unmanaged',
     serveDhcp: true,
     dhcpStart: '192.168.1.100',
     dhcpEnd: '192.168.1.199',
@@ -180,14 +176,11 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
     { value: '', label: t('setup.wan.interface.none') },
     ...links.filter((l) => (l.linkAddress ?? '') !== draft.mgmtMac).map((l) => ({ value: l.linkAddress ?? '', label: linkOptionLabel(l) })),
   ];
-  const wanSupportsDelegation = Boolean(draft.wanMac) && draft.wanIpv6Mode === 'dhcp6';
-  const resolvedMgmtIpv6 = effectiveMgmtIpv6Mode(draft);
 
   const canAdvanceMgmt =
     Boolean(draft.mgmtMac) &&
     draft.mgmtIpv4Address.trim().includes('/') &&
-    (!draft.serveDhcp || (Boolean(draft.dhcpStart.trim()) && Boolean(draft.dhcpEnd.trim()))) &&
-    (draft.mgmtIpv6Mode !== 'static' || draft.mgmtIpv6Address.trim().includes('/'));
+    (!draft.serveDhcp || (Boolean(draft.dhcpStart.trim()) && Boolean(draft.dhcpEnd.trim())));
 
   const pppoeUsername = draft.wanPppoeUsername.trim();
   const pppoeVlanRaw = draft.wanPppoeVlanId.trim();
@@ -406,28 +399,6 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
                   onChange={(e) => updateDraft({ serveDns: e.currentTarget.checked })}
                 />
 
-                <div>
-                  <Text size="sm" fw={500} mb={4}>{t('setup.management.ipv6')}</Text>
-                  <SegmentedControl
-                    value={draft.mgmtIpv6Mode}
-                    data={[
-                      { value: 'none', label: t('setup.mode.none') },
-                      { value: 'static', label: t('setup.mode.static') },
-                      { value: 'delegated', label: t('setup.management.ipv6.delegated'), disabled: !wanSupportsDelegation },
-                    ]}
-                    onChange={(v) => updateDraft({ mgmtIpv6Mode: v as SetupNetworkDraft['mgmtIpv6Mode'] })}
-                  />
-                </div>
-
-                {draft.mgmtIpv6Mode === 'static' && (
-                  <TextInput
-                    label={t('setup.management.ipv6.address')}
-                    placeholder={examples.mgmtIpv6}
-                    value={draft.mgmtIpv6Address}
-                    onChange={(e) => updateDraft({ mgmtIpv6Address: e.currentTarget.value })}
-                  />
-                )}
-
                 <Group justify="space-between">
                   <Button variant="default" onClick={() => setStep(0)}>{t('setup.back')}</Button>
                   <Button disabled={!canAdvanceMgmt} onClick={() => setStep(2)}>{t('setup.next.wan')}</Button>
@@ -596,7 +567,6 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
                       <Row label={t('setup.review.management')}>
                         {draft.mgmtName} (<Text span ff="monospace" inherit>{draft.mgmtMac}</Text>) ·{' '}
                         {draft.mgmtIpv4Address}
-                        {resolvedMgmtIpv6 !== 'none' ? ` · ${(resolvedMgmtIpv6 === 'static' ? t('setup.review.ipv6', { value: draft.mgmtIpv6Address }) : t('setup.review.ipv6Delegated'))}` : ''}
                       </Row>
                       <Row label={t('setup.review.services')}>
                         {`${draft.serveDhcp ? t('setup.review.dhcp', { start: draft.dhcpStart, end: draft.dhcpEnd }) : t('setup.review.noDhcp')} · ${draft.serveDns ? t('setup.review.dns') : t('setup.review.noDns')}`}

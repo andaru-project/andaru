@@ -3469,9 +3469,6 @@ export interface CatalogArgs {
   "setup.management.dhcpStart": Record<never, never>;
   "setup.management.interface": Record<never, never>;
   "setup.management.ipv4.address": Record<never, never>;
-  "setup.management.ipv6": Record<never, never>;
-  "setup.management.ipv6.address": Record<never, never>;
-  "setup.management.ipv6.delegated": Record<never, never>;
   "setup.management.noLinks": Record<never, never>;
   "setup.management.serveDhcp": Record<never, never>;
   "setup.management.serveDns": Record<never, never>;
@@ -3493,7 +3490,6 @@ export interface CatalogArgs {
   "setup.review.hostname": Record<never, never>;
   "setup.review.ipv4": { value: string | number };
   "setup.review.ipv6": { value: string | number };
-  "setup.review.ipv6Delegated": Record<never, never>;
   "setup.review.management": Record<never, never>;
   "setup.review.nat": Record<never, never>;
   "setup.review.noDhcp": Record<never, never>;

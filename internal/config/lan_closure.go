@@ -8,7 +8,7 @@ import (
 )
 
 // managementLAN copies the management segment, its zone, and its link ancestry.
-// The validator gives management a static IPv4 address without a gateway, so it is never an uplink.
+// The validator gives management a static IPv4 address only, no gateway and no IPv6, so it is never an uplink.
 func managementLAN(d declaration) ([]byte, error) {
 	if d.Management == nil || d.Management.Segment == "" {
 		return nil, errors.New("NO_MANAGEMENT")
@@ -144,7 +144,7 @@ func KeptDeclaration(body []byte) (RestoreDocuments, error) {
 			Links: nonNil(doc.Links), Segments: nonNil(doc.Segments), Zones: nonNil(doc.Zones),
 			Aliases: aliasSet{Addresses: nonNil(doc.Addresses), Ports: []portAlias{}},
 		}
-		// A copy without its management segment is refused; validation below refuses a gateway on it.
+		// A copy without its management segment is refused; validation below refuses anything but a static IPv4 address on it.
 		if _, err := managementLAN(d); err != nil {
 			return RestoreDocuments{}, err
 		}

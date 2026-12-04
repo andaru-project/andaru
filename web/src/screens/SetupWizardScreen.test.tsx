@@ -1,7 +1,7 @@
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
-import { buildSetupOperations, defaultDhcpRange, effectiveMgmtIpv6Mode, type SetupNetworkDraft } from '../setup';
+import { buildSetupOperations, defaultDhcpRange, type SetupNetworkDraft } from '../setup';
 import { fetchRoutes } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render, screen } from '../test/render';
@@ -100,7 +100,7 @@ describe('SetupWizardScreen', () => {
     expect(await screen.findByText(/hostname could not be updated/i)).toBeInTheDocument();
   });
 
-  it('builds singleton expectedVersion="0", forward DNS upstreams for static WAN, and effectiveMgmtIpv6Mode', () => {
+  it('builds singleton expectedVersion="0", forward DNS upstreams for static WAN, and a management segment without IPv6', () => {
     expect(defaultDhcpRange('10.20.30.1/24')).toEqual({ start: '10.20.30.100', end: '10.20.30.199' });
     expect(defaultDhcpRange('10.20.30.1/16')).toBeNull();
 
@@ -108,9 +108,6 @@ describe('SetupWizardScreen', () => {
       mgmtMac: '52:54:00:AA:BB:01',
       mgmtName: 'enp1s0',
       mgmtIpv4Address: '192.168.1.1/24',
-      mgmtIpv6Mode: 'delegated',
-      mgmtIpv6Address: '',
-      mgmtIpv6RaMode: 'unmanaged',
       serveDhcp: true,
       dhcpStart: '192.168.1.100',
       dhcpEnd: '192.168.1.199',
@@ -129,7 +126,6 @@ describe('SetupWizardScreen', () => {
       wanDhcp6PrefixLen: '56',
       wanDnsServers: '1.1.1.1, 9.9.9.9',
     };
-    expect(effectiveMgmtIpv6Mode(base)).toBe('none');
 
     const ops = buildSetupOperations(base);
     const mgmtOp = ops.find((o) => o.collection === 'management');
@@ -138,6 +134,7 @@ describe('SetupWizardScreen', () => {
     const wanSeg = ops.find((o) => o.localId === 'wan_seg');
 
     expect(mgmtOp?.expectedVersion).toBe('0');
+    expect((ops.find((o) => o.localId === 'mgmt_seg')?.value?.addressing as Record<string, unknown>).ipv6).toEqual({ mode: 'none' });
     expect(natOp?.expectedVersion).toBe('0');
     expect(dnsOp?.expectedVersion).toBe('0');
     expect(dnsOp?.value).toEqual({
@@ -155,9 +152,6 @@ describe('SetupWizardScreen', () => {
       mgmtMac: '52:54:00:AA:BB:01',
       mgmtName: 'enp1s0',
       mgmtIpv4Address: '192.168.1.1/24',
-      mgmtIpv6Mode: 'delegated',
-      mgmtIpv6Address: '',
-      mgmtIpv6RaMode: 'unmanaged',
       serveDhcp: true,
       dhcpStart: '192.168.1.100',
       dhcpEnd: '192.168.1.199',
@@ -198,9 +192,8 @@ describe('SetupWizardScreen', () => {
       zone: '@wan_zone',
       addressing: { ipv4: { mode: 'ppp' }, ipv6: { mode: 'dhcp6', requestPrefixLength: 56 } },
     });
-    expect((taggedOps.find((o) => o.localId === 'mgmt_seg')?.value?.addressing as Record<string, unknown>).ipv6).toEqual({
-      mode: 'delegated', from: '@wan_seg', subnetId: '0', ra: { mode: 'unmanaged' },
-    });
+    // The WAN's delegated prefix is not put on management, which takes a static IPv4 address only.
+    expect((taggedOps.find((o) => o.localId === 'mgmt_seg')?.value?.addressing as Record<string, unknown>).ipv6).toEqual({ mode: 'none' });
 
     // Untagged PPPoE omits wan_vlan, attaches directly to @wan_port, and ignores stale static IPv6 / wanDnsServers.
     const untaggedOps = buildSetupOperations({ ...basePppoe, wanPppoeVlanId: '', wanIpv6Mode: 'static', wanDnsServers: '1.1.1.1' });
