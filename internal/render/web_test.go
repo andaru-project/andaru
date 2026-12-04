@@ -33,14 +33,29 @@ func TestWebListensOnTheManagementAddresses(t *testing.T) {
 	}
 }
 
-// A management segment with no static address has nowhere to listen: no web interface, and SSH's port alone.
-func TestWebNeedsAStaticManagementAddress(t *testing.T) {
+// A dynamically addressed management segment names its interface for realize to follow, and opens the web port; with
+// no static address the engine gets no web socket until realize finds one.
+func TestWebFollowsADynamicManagementSegment(t *testing.T) {
 	r := render(t, change(t, fixture(t, "filter-two-zones"), lanAddressing(map[string]any{"mode": "dhcp"}, map[string]any{"mode": "none"})))
-	if strings.Contains(golden(r), "/run/andaru-web/") {
-		t.Fatalf("web files without an address:\n%s", golden(r))
+	if conf := metricsFile(t, r, WebConf); !strings.Contains(conf.Content, "\nANDARU_WEB_ARGS=\nANDARU_WEB_INTERFACE=ens19\n") {
+		t.Fatalf("web.conf %s", conf.Content)
 	}
-	if f, _ := nftFile(t, r); !strings.Contains(f.Content, `iifname "ens19" tcp dport 22 accept`) || strings.Contains(f.Content, "8443") {
+	if engine := metricsFile(t, r, EngineWebConf); !strings.HasSuffix(engine.Content, "\nANDARU_ENGINE_WEB_ARGS=\n") {
+		t.Fatalf("engine-web.conf %s", engine.Content)
+	}
+	if f, _ := nftFile(t, r); !strings.Contains(f.Content, `iifname "ens19" tcp dport { 22, 8443 } accept`) {
 		t.Fatalf("filter:\n%s", f.Content)
+	}
+	// DHCPv6 alone is followed as well.
+	r = render(t, change(t, fixture(t, "filter-two-zones"), lanAddressing(map[string]any{"mode": "none"}, map[string]any{"mode": "dhcp6"})))
+	if conf := metricsFile(t, r, WebConf); !strings.Contains(conf.Content, "ANDARU_WEB_INTERFACE=ens19\n") {
+		t.Fatalf("web.conf %s", conf.Content)
+	}
+	// A static IPv4 address beside SLAAC: listened on from the start, and the interface followed for the rest.
+	r = render(t, change(t, fixture(t, "filter-two-zones"), lanAddressing(
+		map[string]any{"mode": "static", "addresses": []any{"192.0.2.1/24"}}, map[string]any{"mode": "slaac"})))
+	if conf := metricsFile(t, r, WebConf); !strings.Contains(conf.Content, "ANDARU_WEB_ARGS=--listen 192.0.2.1:8443 --origin https://192.0.2.1:8443\nANDARU_WEB_INTERFACE=ens19\n") {
+		t.Fatalf("web.conf %s", conf.Content)
 	}
 }
 

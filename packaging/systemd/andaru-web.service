@@ -12,8 +12,14 @@ Type=exec
 User=andaru-web
 Group=andaru-web
 EnvironmentFile=/run/andaru-web/web.conf
+# Written while the management segment holds an address from DHCP, SLAAC, DHCPv6 or a delegated prefix: every
+# listener and origin, which replace those of web.conf.
+EnvironmentFile=-/run/andaru-web/dynamic.env
 # Written while the management path is lost: its listener and origin replace those of web.conf.
 EnvironmentFile=-/run/andaru-web/recovery.env
+# A dynamically addressed management segment with no address yet leaves nowhere to listen: the unit is skipped, not
+# failed, and andaru realize starts it once it writes dynamic.env.
+ExecCondition=/usr/bin/test -n ${ANDARU_WEB_ARGS}
 ExecStart=/usr/bin/andaru-web $ANDARU_WEB_ARGS --tls-cert ${ANDARU_WEB_TLS_CERT} --tls-key ${ANDARU_WEB_TLS_KEY} --tls-cert-override /run/andaru-web/tls.crt --tls-key-override /run/andaru-web/tls.key --backend-socket /run/andaru-web/engine.sock --assets-dir /usr/share/andaru/web
 ExecReload=/bin/kill -HUP $MAINPID
 UMask=0077
