@@ -79,7 +79,7 @@ rewrite it without your knowing:
   - On GitHub, add two rulesets for `main`, since a bypass covers every rule in its ruleset. One restricts updates,
     with **Deploy keys** on its bypass list. The other blocks force pushes and deletion, with no deploy keys on its
     bypass list. Rulesets on private repositories need a paid plan. To repair the repository (see "When a push
-    fails"), put an administrator on both bypass lists, or turn the second ruleset off while repairing.
+    fails"), put an administrator on both bypass lists, or turn both rulesets off while repairing.
   - GitHub's **Require signed commits** rule does not work here. GitHub verifies a signature against the keys of
     its user accounts, not against Andaru's signers, so it marks every node commit "Unverified" and refuses the push.
 - **On a server you run, accept signed commits only.** A `pre-receive` hook can check each pushed commit against the
