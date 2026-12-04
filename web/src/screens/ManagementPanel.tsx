@@ -187,7 +187,7 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
                 searchable
                 allowDeselect={false}
                 data={segmentOptions}
-                nothingFoundMessage={t('management.segment.noneStatic')}
+                nothingFoundMessage={segmentOptions.length === 0 ? t('management.segment.noneStatic') : undefined}
                 value={segmentId || null}
                 error={errors.get('segment')}
                 onChange={(value) => {

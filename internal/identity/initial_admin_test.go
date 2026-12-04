@@ -21,6 +21,9 @@ func TestInitialAdminDefaultRequiresChange(t *testing.T) {
 	if err != nil || !login.PasswordChangeRequired {
 		t.Fatalf("default sign-in: change required=%v err=%v", login.PasswordChangeRequired, err)
 	}
+	if valid, err := s.VerifyPassword(ctx, admin.ID, make([]byte, 513)); valid || err != nil {
+		t.Fatalf("an oversize current password: valid=%v err=%v", valid, err)
+	}
 	selector, secret := splitCredential(t, login.SessionCookie)
 	principal, err := s.AuthenticateSession(ctx, selector, secret, 0, false)
 	if err != nil || !principal.PasswordChangeRequired {

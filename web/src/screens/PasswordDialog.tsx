@@ -1,11 +1,12 @@
 import { Alert, Button, Group, Modal, PasswordInput, Stack, Text } from '@mantine/core';
 import { useState, type FormEvent } from 'react';
-import { apiErrorMessage } from '../api';
+import type { ApiClient } from '../api';
 import { t } from '../i18n';
-import { newPasswordError } from '../password';
+import { newPasswordError, passwordChangeFailed } from '../password';
 import type { User } from '../types';
 
 interface PasswordDialogProps {
+  api: ApiClient;
   user: User;
   selfAccountId: string;
   onClose(): void;
@@ -13,7 +14,7 @@ interface PasswordDialogProps {
   onSave(currentPassword: string, newPassword: string): Promise<void>;
 }
 
-export function PasswordDialog({ user, selfAccountId, onClose, onSessionLost, onSave }: PasswordDialogProps) {
+export function PasswordDialog({ api, user, selfAccountId, onClose, onSessionLost, onSave }: PasswordDialogProps) {
   const consoleOnly = user.roleIds.includes('administrator') && user.id !== selfAccountId;
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -37,8 +38,7 @@ export function PasswordDialog({ user, selfAccountId, onClose, onSessionLost, on
       setConfirmation('');
       onClose();
     } catch (requestError) {
-      if (requestError instanceof Error && 'status' in requestError && requestError.status === 401) onSessionLost();
-      else setError(apiErrorMessage(requestError));
+      await passwordChangeFailed(api, requestError, setError, onSessionLost);
     } finally {
       setCurrentPassword('');
       setNewPassword('');

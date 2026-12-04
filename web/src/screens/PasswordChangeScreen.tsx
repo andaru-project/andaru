@@ -1,8 +1,8 @@
 import { Button, PasswordInput, Text } from '@mantine/core';
 import { useState, type FormEvent } from 'react';
-import { ApiClient, ApiError, apiErrorMessage } from '../api';
+import type { ApiClient } from '../api';
 import { t } from '../i18n';
-import { newPasswordError } from '../password';
+import { newPasswordError, passwordChangeFailed } from '../password';
 import type { Session } from '../types';
 import { SignInCard } from './SignInCard';
 
@@ -36,15 +36,7 @@ export function PasswordChangeScreen({ api, session, onChanged, onLogout, onSess
       await api.changePassword(user.id, { currentPassword, newPassword, expectedRevision: user.revision });
       onChanged();
     } catch (requestError) {
-      // A wrong current password answers 401 as a lost session does; the session's own state tells them apart.
-      if (requestError instanceof ApiError && requestError.status === 401) {
-        try {
-          await api.currentSession();
-          setError(apiErrorMessage(requestError));
-        } catch {
-          onSessionLost();
-        }
-      } else setError(apiErrorMessage(requestError));
+      await passwordChangeFailed(api, requestError, setError, onSessionLost);
     } finally {
       setCurrentPassword('');
       setNewPassword('');

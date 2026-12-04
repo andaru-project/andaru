@@ -701,6 +701,9 @@ func (s *store) DisableAccount(ctx context.Context, id string, expectedRevision 
 }
 
 func (s *store) VerifyPassword(ctx context.Context, id string, candidate []byte) (bool, error) {
+	if len(candidate) > 512 {
+		return false, nil // longer than any password the policy stores: wrong, not a policy refusal of a new one
+	}
 	return s.verifyPasswordForAccount(ctx, id, nil, candidate)
 }
 

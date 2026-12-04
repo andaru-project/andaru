@@ -100,7 +100,7 @@ export function UsersScreen({ api, session, onSessionLost }: UsersScreenProps) {
       )}
       {nextCursor && <Button variant="default" onClick={() => void loadMore()}>{t('users.loadMore')}</Button>}
       {editing && <UserDialog key={editing === 'new' ? 'new' : editing.id} user={editing === 'new' ? undefined : editing} revision={editing === 'new' ? revision : editing.revision} roles={roles} onClose={() => setEditing(null)} onSessionLost={onSessionLost} onSave={saveUser} />}
-      {passwordUser && <PasswordDialog user={passwordUser} selfAccountId={session.account.id} onClose={() => setPasswordUser(null)} onSessionLost={onSessionLost} onSave={async (currentPassword, newPassword) => { await api.changePassword(passwordUser.id, { currentPassword, newPassword, expectedRevision: passwordUser.revision }); await load(); }} />}
+      {passwordUser && <PasswordDialog api={api} user={passwordUser} selfAccountId={session.account.id} onClose={() => setPasswordUser(null)} onSessionLost={onSessionLost} onSave={async (currentPassword, newPassword) => { await api.changePassword(passwordUser.id, { currentPassword, newPassword, expectedRevision: passwordUser.revision }); await load(); }} />}
       <Modal opened={Boolean(deleting)} onClose={() => setDeleting(null)} title={t('users.delete.title')} centered>
         <Stack><Text>{t('users.delete.before')}<strong>{deleting?.login}</strong>{t('users.delete.after')}</Text><Group justify="flex-end"><Button variant="default" onClick={() => setDeleting(null)}>{t('common.cancel')}</Button><Button color="red" onClick={() => void deleteUser()}>{t('users.delete.title')}</Button></Group></Stack>
       </Modal>

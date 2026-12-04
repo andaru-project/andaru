@@ -1971,7 +1971,7 @@
   "engine.api.identity.passwordAuthFailed": "Password authentication failed.",
   "engine.api.identity.passwordChangeInvalid": "Invalid password change request.",
   "engine.api.identity.passwordNeedsUsersManage": "Changing another account password requires users.manage.",
-  "engine.api.identity.passwordPolicy": "The new password does not meet the password policy: 8–128 characters, not containing the account's login or display name, and not a blocked common password.",
+  "engine.api.identity.passwordPolicy": "The new password does not meet the password policy: 8–128 Unicode characters, at most 512 UTF-8 bytes, no NUL, not containing the account's login or display name, and not a blocked common password.",
   "engine.api.identity.queryInvalid": "Invalid query parameters.",
   "engine.api.identity.queryNotSupported": "Query parameters are not supported for this operation.",
   "engine.api.identity.queryParameterInvalid": "Unknown, empty, or repeated query parameter.",
