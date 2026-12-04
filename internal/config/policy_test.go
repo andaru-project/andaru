@@ -34,7 +34,9 @@ func policyFixture(t *testing.T) map[string]any {
 	t.Helper()
 	d := fixtureMap(t)
 	zone := item(d["zones"].([]any), 0)["id"].(string)
-	seg := item(segmentsOf(d), 1)["id"].(string) // lan: management needs a static IPv4
+	lan := item(segmentsOf(d), 1) // management takes a static IPv4 address only
+	lan["addressing"].(map[string]any)["ipv6"] = map[string]any{"mode": "none"}
+	seg := lan["id"].(string)
 	d["aliases"] = map[string]any{
 		"addresses": []any{
 			// Saved out of ID order: the store sorts objects, never rules.
@@ -164,6 +166,17 @@ func TestPolicyValidation(t *testing.T) {
 		}, "/management/segment"},
 		"management without an IPv4 address": {func(d map[string]any) {
 			item(segmentsOf(d), 1)["addressing"].(map[string]any)["ipv4"] = map[string]any{"mode": "none"}
+		}, "/management/segment"},
+		"management with a gateway": {func(d map[string]any) {
+			item(segmentsOf(d), 1)["addressing"].(map[string]any)["ipv4"].(map[string]any)["gateway"] = "192.0.2.254"
+		}, "/management/segment"},
+		"management with static IPv6": {func(d map[string]any) {
+			v6(d, 1)["mode"], v6(d, 1)["addresses"] = "static", []any{"fd00:1::1/64"}
+		}, "/management/segment"},
+		"management with SLAAC": {func(d map[string]any) { v6(d, 1)["mode"] = "slaac" }, "/management/segment"},
+		"management with a DHCPv6 client": {func(d map[string]any) { v6(d, 1)["mode"] = "dhcp6" }, "/management/segment"},
+		"management with a delegated prefix": {func(d map[string]any) {
+			item(segmentsOf(d), 1)["addressing"].(map[string]any)["ipv6"] = map[string]any{"mode": "delegated", "from": item(segmentsOf(d), 0)["id"], "subnetId": "abba"}
 		}, "/management/segment"},
 		"management source a zone": {func(d map[string]any) {
 			d["management"].(map[string]any)["allowedSources"] = []any{item(d["zones"].([]any), 0)["id"]}

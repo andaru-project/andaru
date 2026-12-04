@@ -1520,11 +1520,13 @@ export interface CatalogArgs {
   "interfaces.editor.error.helloTime": Record<never, never>;
   "interfaces.editor.error.ipv4": Record<never, never>;
   "interfaces.editor.error.ipv4Addresses": Record<never, never>;
+  "interfaces.editor.error.ipv4GatewayManagement": Record<never, never>;
   "interfaces.editor.error.ipv4Management": Record<never, never>;
   "interfaces.editor.error.ipv4Pppoe": Record<never, never>;
   "interfaces.editor.error.ipv6": Record<never, never>;
   "interfaces.editor.error.ipv6Addresses": Record<never, never>;
   "interfaces.editor.error.ipv6From": Record<never, never>;
+  "interfaces.editor.error.ipv6Management": Record<never, never>;
   "interfaces.editor.error.ipv6Pppoe": Record<never, never>;
   "interfaces.editor.error.ipv6PrefixLength": Record<never, never>;
   "interfaces.editor.error.ipv6SubnetId": Record<never, never>;
@@ -1559,9 +1561,11 @@ export interface CatalogArgs {
   "interfaces.editor.helloTime.description": Record<never, never>;
   "interfaces.editor.ipv4Addresses": Record<never, never>;
   "interfaces.editor.ipv4Gateway": Record<never, never>;
+  "interfaces.editor.ipv4Managed": Record<never, never>;
   "interfaces.editor.ipv4Method": Record<never, never>;
   "interfaces.editor.ipv6Addresses": Record<never, never>;
   "interfaces.editor.ipv6Gateway": Record<never, never>;
+  "interfaces.editor.ipv6Managed": Record<never, never>;
   "interfaces.editor.ipv6Method": Record<never, never>;
   "interfaces.editor.lacpRate": Record<never, never>;
   "interfaces.editor.lacpRate.description": Record<never, never>;
@@ -3490,9 +3494,7 @@ export interface CatalogArgs {
   "setup.management.dhcpStart": Record<never, never>;
   "setup.management.interface": Record<never, never>;
   "setup.management.ipv4.address": Record<never, never>;
-  "setup.management.ipv6": Record<never, never>;
-  "setup.management.ipv6.address": Record<never, never>;
-  "setup.management.ipv6.delegated": Record<never, never>;
+  "setup.management.ipv4.description": Record<never, never>;
   "setup.management.noLinks": Record<never, never>;
   "setup.management.serveDhcp": Record<never, never>;
   "setup.management.serveDns": Record<never, never>;
@@ -3514,7 +3516,6 @@ export interface CatalogArgs {
   "setup.review.hostname": Record<never, never>;
   "setup.review.ipv4": { value: string | number };
   "setup.review.ipv6": { value: string | number };
-  "setup.review.ipv6Delegated": Record<never, never>;
   "setup.review.management": Record<never, never>;
   "setup.review.nat": Record<never, never>;
   "setup.review.noDhcp": Record<never, never>;

@@ -77,7 +77,7 @@ func (r Realizer) Confirm(ctx context.Context, id int) (result error) {
 }
 
 // copyKeptFirst copies the closure written beside this generation. A missing
-// file is an uplink or a generation from before this copy existed.
+// file is a generation without management or from before this copy existed.
 func (r Realizer) copyKeptFirst(ctx context.Context, id int) {
 	raw, err := os.ReadFile(filepath.Join(r.dir(), strconv.Itoa(id), "lan-closure.json"))
 	if err != nil {

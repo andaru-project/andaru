@@ -47,14 +47,7 @@
           ]
         },
         "ipv6": {
-          "mode": "delegated",
-          "from": "seg_00000001-0000-4000-8000-000000000001",
-          "subnetId": "beef",
-          "ra": {
-            "enabled": true,
-            "managed": false,
-            "otherInfo": true
-          }
+          "mode": "none"
         }
       }
     }

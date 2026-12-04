@@ -8,8 +8,7 @@ import (
 )
 
 // managementLAN copies the management segment, its zone, and its link ancestry.
-// An uplink, a static IPv4 with a gateway, is refused: the validator already
-// gives management a static IPv4, so no DHCPv4 or PPPoE management exists.
+// The validator gives management a static IPv4 address only, no gateway and no IPv6, so it is never an uplink.
 func managementLAN(d declaration) ([]byte, error) {
 	if d.Management == nil || d.Management.Segment == "" {
 		return nil, errors.New("NO_MANAGEMENT")
@@ -27,9 +26,6 @@ func managementLAN(d declaration) ([]byte, error) {
 	links := map[string]link{}
 	for _, l := range d.Links {
 		links[l.ID] = l
-	}
-	if seg.Addressing.IPv4.Gateway != "" {
-		return nil, errors.New("UPLINK_MANAGEMENT")
 	}
 	var ancestry []link
 	seen := map[string]bool{}
@@ -88,7 +84,7 @@ func managementLAN(d declaration) ([]byte, error) {
 		Segments      []segment  `json:"segments"`
 		Zones         []zone     `json:"zones"`
 		Addresses     []address  `json:"addresses"`
-	}{"lan-closure", 1, kept, ancestry, []segment{keptSegment(*seg)}, zones, addresses})
+	}{"lan-closure", 1, kept, ancestry, []segment{*seg}, zones, addresses})
 }
 
 // LANClosure is the management closure for one saved declaration. The engine
@@ -140,12 +136,6 @@ func KeptDeclaration(body []byte) (RestoreDocuments, error) {
 	var declarationBody []byte
 	switch doc.Kind {
 	case "lan-closure":
-		for i := range doc.Segments {
-			// A delegated prefix comes from an uplink, which a LAN copy never holds.
-			if doc.Segments[i].Addressing.IPv6.Mode == "delegated" {
-				doc.Segments[i].Addressing.IPv6 = ipv6{Mode: "none"}
-			}
-		}
 		if doc.Management != nil {
 			doc.Management.Certificate = "" // the copy holds no certificate: the web interface serves its bootstrap one
 		}
@@ -154,15 +144,9 @@ func KeptDeclaration(body []byte) (RestoreDocuments, error) {
 			Links: nonNil(doc.Links), Segments: nonNil(doc.Segments), Zones: nonNil(doc.Zones),
 			Aliases: aliasSet{Addresses: nonNil(doc.Addresses), Ports: []portAlias{}},
 		}
-		// The recorder refused an uplink; a copy edited afterwards is refused here the same way.
+		// A copy without its management segment is refused; validation below refuses anything but a static IPv4 address on it.
 		if _, err := managementLAN(d); err != nil {
 			return RestoreDocuments{}, err
-		}
-		for _, seg := range d.Segments {
-			// Without an address of its own, nobody could reach the management segment it restores.
-			if a := seg.Addressing; len(a.IPv4.Addresses) == 0 && len(a.IPv6.Addresses) == 0 {
-				return RestoreDocuments{}, errors.New("NO_ADDRESS: the kept management segment has no address of its own")
-			}
 		}
 		var err error
 		if declarationBody, err = json.Marshal(d); err != nil {
@@ -187,16 +171,4 @@ func nonNil[T any](s []T) []T {
 		return []T{}
 	}
 	return s
-}
-
-// keptSegment is the management segment as a kept copy carries it. The copy keeps no DHCPv6 server, so an
-// advertisement that sends clients to one becomes plain SLAAC: a reset apply refuses the original.
-func keptSegment(seg segment) segment {
-	// An incomplete legacy form is left for validation to refuse: mode() reads all three of its fields.
-	if ra := seg.Addressing.IPv6.RA; ra != nil && (ra.Mode != "" || ra.Enabled != nil && ra.Managed != nil && ra.OtherInfo != nil) && slices.Contains([]string{"managed", "assisted", "stateless"}, ra.mode()) {
-		kept := *ra
-		kept.Mode, kept.Enabled, kept.Managed, kept.OtherInfo = "unmanaged", nil, nil, nil
-		seg.Addressing.IPv6.RA = &kept
-	}
-	return seg
 }

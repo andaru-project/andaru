@@ -1,10 +1,10 @@
 ### /run/andaru-web/engine-web.conf 0644 secret=false sources=/management,/segments
 # Rendered by Andaru from the management segment. andaru-engine.service reads it when it starts.
-ANDARU_ENGINE_WEB_ARGS=--web-socket /run/andaru-web/engine.sock --web-origin https://192.0.2.1:8443 --web-origin https://[fd00:2::1]:8443
+ANDARU_ENGINE_WEB_ARGS=--web-socket /run/andaru-web/engine.sock --web-origin https://192.0.2.1:8443
 
 ### /run/andaru-web/web.conf 0644 secret=false sources=/management,/segments
 # Rendered by Andaru from the management segment. andaru-web.service runs on this file.
-ANDARU_WEB_ARGS=--listen 192.0.2.1:8443 --listen [fd00:2::1]:8443 --origin https://192.0.2.1:8443 --origin https://[fd00:2::1]:8443
+ANDARU_WEB_ARGS=--listen 192.0.2.1:8443 --origin https://192.0.2.1:8443
 ANDARU_WEB_TLS_CERT=/etc/andaru/tls/web.crt
 ANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key
 

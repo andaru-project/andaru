@@ -130,7 +130,7 @@ var catchAll = placed{path: catchAllPath, mode: 0o644, uid: -1,
 	data: []byte("[Match]\nName=en*\n\n[Link]\nActivationPolicy=down\nRequiredForOnline=no\n\n[Network]\nLinkLocalAddressing=no\nDHCP=no\nIPv6AcceptRA=no\n")}
 
 // setUp reports a box that was set up: a kept copy exists, a generation was confirmed, or a factory reset wrote the
-// tree. Kept copies alone are not enough: they are best-effort and never kept for uplink management. Only absence
+// tree. Kept copies alone are not enough: they are best-effort. Only absence
 // proves a box never set up; any other error counts as set up, so the factory network's DHCP never reaches WAN.
 func (r Realizer) setUp() bool {
 	root := cmp.Or(r.KeptRoot, filepath.Join(r.Root, kept.Root))

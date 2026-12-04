@@ -12,20 +12,20 @@ func lanAddressing(ipv4, ipv6 map[string]any) func(d map[string]any) {
 	}
 }
 
-// The web interface listens on each static management address, with an origin for each, and the filter opens its
+// The web interface listens on each static IPv4 management address, with an origin for each, and the filter opens its
 // port there with SSH's.
 func TestWebListensOnTheManagementAddresses(t *testing.T) {
 	r := render(t, change(t, fixture(t, "filter-two-zones"), lanAddressing(
 		map[string]any{"mode": "static", "addresses": []any{"192.0.2.1/24"}},
-		map[string]any{"mode": "static", "addresses": []any{"fd00::1/64"}, "ra": map[string]any{"mode": "router"}})))
+		map[string]any{"mode": "none"})))
 	conf := metricsFile(t, r, WebConf)
-	want := "ANDARU_WEB_ARGS=--listen 192.0.2.1:8443 --listen [fd00::1]:8443 --origin https://192.0.2.1:8443 --origin https://[fd00::1]:8443\n" +
+	want := "ANDARU_WEB_ARGS=--listen 192.0.2.1:8443 --origin https://192.0.2.1:8443\n" +
 		"ANDARU_WEB_TLS_CERT=/etc/andaru/tls/web.crt\nANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key\n"
 	if !strings.HasSuffix(conf.Content, want) || conf.Mode != "0644" {
 		t.Fatalf("web.conf %+v", conf)
 	}
 	engine := metricsFile(t, r, EngineWebConf)
-	if !strings.HasSuffix(engine.Content, "ANDARU_ENGINE_WEB_ARGS=--web-socket /run/andaru-web/engine.sock --web-origin https://192.0.2.1:8443 --web-origin https://[fd00::1]:8443\n") {
+	if !strings.HasSuffix(engine.Content, "ANDARU_ENGINE_WEB_ARGS=--web-socket /run/andaru-web/engine.sock --web-origin https://192.0.2.1:8443\n") {
 		t.Fatalf("engine-web.conf %s", engine.Content)
 	}
 	if f, _ := nftFile(t, r); !strings.Contains(f.Content, `iifname "ens19" tcp dport { 22, 8443 } accept`) {
@@ -41,16 +41,5 @@ func TestWebNeedsAStaticManagementAddress(t *testing.T) {
 	}
 	if f, _ := nftFile(t, r); !strings.Contains(f.Content, `iifname "ens19" tcp dport 22 accept`) || strings.Contains(f.Content, "8443") {
 		t.Fatalf("filter:\n%s", f.Content)
-	}
-}
-
-// An IPv6 link-local management address cannot be bound without its zone, nor named by a browser: the web interface
-// leaves it out and listens on the others, an IPv4 link-local one included.
-func TestWebSkipsLinkLocal(t *testing.T) {
-	r := render(t, change(t, fixture(t, "filter-two-zones"), lanAddressing(
-		map[string]any{"mode": "static", "addresses": []any{"169.254.10.1/16"}},
-		map[string]any{"mode": "static", "addresses": []any{"fe80::1/64"}, "ra": map[string]any{"mode": "router"}})))
-	if conf := metricsFile(t, r, WebConf); strings.Contains(conf.Content, "fe80") || !strings.Contains(conf.Content, "--listen 169.254.10.1:8443 --origin") {
-		t.Fatalf("web.conf %s", conf.Content)
 	}
 }

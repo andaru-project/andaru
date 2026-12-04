@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -40,25 +41,6 @@ func TestManagementLANClosure(t *testing.T) {
 	}
 }
 
-func TestUplinkManagementRefused(t *testing.T) {
-	base := func() declaration {
-		return declaration{
-			Management: &management{Segment: "seg"},
-			Links:      []link{{identity: identity{ID: "link"}, Kind: "ethernet", Enabled: true}},
-			Segments: []segment{{
-				identity: identity{ID: "seg"}, Link: "link",
-				Addressing: addressing{IPv4: ipv4{Mode: "static", Addresses: []string{"192.0.2.1/24"}}, IPv6: ipv6{Mode: "none"}},
-			}},
-		}
-	}
-	d := base()
-	d.Segments[0].Addressing.IPv4.Gateway = "192.0.2.254"
-	raw, err := managementLAN(d)
-	if err == nil || !strings.Contains(err.Error(), "UPLINK_MANAGEMENT") || raw != nil {
-		t.Fatalf("got %q %v", raw, err)
-	}
-}
-
 func TestNoManagementRefused(t *testing.T) {
 	raw, err := managementLAN(declaration{})
 	if err == nil || !strings.Contains(err.Error(), "NO_MANAGEMENT") || raw != nil {
@@ -66,7 +48,7 @@ func TestNoManagementRefused(t *testing.T) {
 	}
 }
 
-// keptLAN records the closure of the policy fixture with the delegated LAN as management, reached from a group.
+// keptLAN records the closure of the policy fixture with the LAN as management, reached from a group.
 func keptLAN(t *testing.T) []byte {
 	t.Helper()
 	d := policyFixture(t)
@@ -100,24 +82,28 @@ func TestKeptLANDeclaration(t *testing.T) {
 	if d.DNS != nil || len(d.DHCP) != 0 || len(d.DHCP6) != 0 || len(d.NAT.PortForwards) != 0 || len(d.Rules) != 0 {
 		t.Fatalf("services or policy came along: %s", docs.Configuration)
 	}
-	if d.Segments[0].Addressing.IPv6.Mode != "none" {
-		t.Fatalf("IPv6 delegated from the uplink came along: %+v", d.Segments[0].Addressing.IPv6)
-	}
 	if strings.Contains(string(docs.ConfigurationSecrets), "TEST_ONLY_SECRET") || strings.Contains(string(docs.Configuration), "wan") {
 		t.Fatalf("the uplink came along: %s %s", docs.Configuration, docs.ConfigurationSecrets)
 	}
 }
 
-func TestKeptLANRefusesUplink(t *testing.T) {
-	var doc map[string]any
-	if err := json.Unmarshal(keptLAN(t), &doc); err != nil {
-		t.Fatal(err)
-	}
-	seg := doc["segments"].([]any)[0].(map[string]any)
-	seg["addressing"].(map[string]any)["ipv4"].(map[string]any)["gateway"] = "192.0.2.254"
-	body, _ := json.Marshal(doc)
-	if _, err := KeptDeclaration(body); err == nil || !strings.Contains(err.Error(), "UPLINK_MANAGEMENT") {
-		t.Fatalf("uplink closure: %v", err)
+// A copy edited to give management a gateway or IPv6 is more than a static IPv4 address, which validation refuses.
+func TestKeptLANRefusesMoreThanStaticIPv4(t *testing.T) {
+	for name, edit := range map[string]func(addressing map[string]any){
+		"an IPv4 gateway": func(a map[string]any) { a["ipv4"].(map[string]any)["gateway"] = "192.0.2.254" },
+		"IPv6":            func(a map[string]any) { a["ipv6"] = map[string]any{"mode": "slaac"} },
+	} {
+		var doc map[string]any
+		if err := json.Unmarshal(keptLAN(t), &doc); err != nil {
+			t.Fatal(err)
+		}
+		edit(doc["segments"].([]any)[0].(map[string]any)["addressing"].(map[string]any))
+		body, _ := json.Marshal(doc)
+		_, err := KeptDeclaration(body)
+		var f *Fault
+		if !errors.As(err, &f) || !slices.ContainsFunc(f.Details, func(e FieldError) bool { return e.Key == string(policyManagementIPv4Only) }) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 
@@ -143,57 +129,14 @@ func TestKeptLANRefusesNoAddress(t *testing.T) {
 	if err := json.Unmarshal(keptLAN(t), &doc); err != nil {
 		t.Fatal(err)
 	}
-	// Its only address was the delegated IPv6, which a copy cannot keep.
+	// Without its static IPv4 address, nobody could reach the management segment it restores.
 	seg := doc["segments"].([]any)[0].(map[string]any)
 	seg["addressing"].(map[string]any)["ipv4"] = map[string]any{"mode": "none"}
 	body, _ := json.Marshal(doc)
-	if _, err := KeptDeclaration(body); err == nil || !strings.Contains(err.Error(), "NO_ADDRESS") {
+	_, err := KeptDeclaration(body)
+	var f *Fault
+	if !errors.As(err, &f) || !slices.ContainsFunc(f.Details, func(e FieldError) bool { return e.Key == string(policyManagementStaticIPv4) }) {
 		t.Fatalf("addressless management LAN: %v", err)
-	}
-}
-
-// A kept copy carries no DHCPv6 server, so an advertisement that points clients at one becomes SLAAC, which a reset
-// apply accepts; the saved declaration keeps its own mode.
-func TestKeptSegmentDropsDHCPv6Advertisements(t *testing.T) {
-	yes, no := true, false
-	for _, ra := range []*advertisement{
-		{Mode: "managed"}, {Mode: "assisted"}, {Mode: "stateless"},
-		{Enabled: &yes, Managed: &yes, OtherInfo: &no},
-	} {
-		d := declaration{
-			Management: &management{Segment: "seg"},
-			Links:      []link{{identity: identity{ID: "link"}, Kind: "ethernet", Enabled: true}},
-			Segments: []segment{{
-				identity: identity{ID: "seg"}, Link: "link",
-				Addressing: addressing{IPv4: ipv4{Mode: "static", Addresses: []string{"192.0.2.1/24"}}, IPv6: ipv6{Mode: "static", Addresses: []string{"2001:db8::1/64"}, RA: ra}},
-			}},
-		}
-		raw, err := managementLAN(d)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var kept struct{ Segments []segment }
-		if err := json.Unmarshal(raw, &kept); err != nil {
-			t.Fatal(err)
-		}
-		if got := kept.Segments[0].Addressing.IPv6.RA.mode(); got != "unmanaged" {
-			t.Errorf("%+v: kept mode %q", *ra, got)
-		}
-		if d.Segments[0].Addressing.IPv6.RA != ra || ra.mode() == "unmanaged" {
-			t.Errorf("%+v: the saved declaration changed", *ra)
-		}
-	}
-	unmanaged := &advertisement{Mode: "router"}
-	if got := keptSegment(segment{Addressing: addressing{IPv6: ipv6{RA: unmanaged}}}).Addressing.IPv6.RA; got != unmanaged {
-		t.Error("a mode that needs no DHCPv6 server changed")
-	}
-}
-
-// An incomplete legacy advertisement is left alone for validation to refuse, not dereferenced.
-func TestKeptSegmentLeavesIncompleteLegacyAdvertisements(t *testing.T) {
-	incomplete := &advertisement{}
-	if got := keptSegment(segment{Addressing: addressing{IPv6: ipv6{RA: incomplete}}}).Addressing.IPv6.RA; got != incomplete {
-		t.Error("an incomplete advertisement changed")
 	}
 }
 

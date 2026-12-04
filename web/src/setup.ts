@@ -6,9 +6,6 @@ export interface SetupNetworkDraft {
   mgmtMac: string;
   mgmtName: string;
   mgmtIpv4Address: string;
-  mgmtIpv6Mode: 'none' | 'static' | 'delegated';
-  mgmtIpv6Address: string;
-  mgmtIpv6RaMode: 'unmanaged' | 'router' | 'disabled';
   serveDhcp: boolean;
   dhcpStart: string;
   dhcpEnd: string;
@@ -41,13 +38,6 @@ export function defaultDhcpRange(cidr: string): { start: string; end: string } |
   if (!match) return null;
   const [, a, b, c] = match;
   return { start: `${a}.${b}.${c}.100`, end: `${a}.${b}.${c}.199` };
-}
-
-export function effectiveMgmtIpv6Mode(draft: SetupNetworkDraft): 'none' | 'static' | 'delegated' {
-  if (draft.mgmtIpv6Mode === 'delegated' && (!draft.wanMac || draft.wanIpv6Mode !== 'dhcp6')) {
-    return 'none';
-  }
-  return draft.mgmtIpv6Mode;
 }
 
 function parseDnsServers(raw: string): string[] {
@@ -148,20 +138,13 @@ export function buildSetupOperations(
   }
 
   const mgmtIpv4: Record<string, unknown> = { mode: 'static', addresses: [draft.mgmtIpv4Address.trim()] };
-  const ipv6Mode = effectiveMgmtIpv6Mode(draft);
-  const mgmtIpv6: Record<string, unknown> =
-    ipv6Mode === 'static'
-      ? { mode: 'static', addresses: [draft.mgmtIpv6Address.trim()], ra: { mode: draft.mgmtIpv6RaMode } }
-      : ipv6Mode === 'delegated'
-        ? { mode: 'delegated', from: '@wan_seg', subnetId: '0', ra: { mode: draft.mgmtIpv6RaMode } }
-        : { mode: 'none' };
 
   ops.push(
     {
       op: 'create',
       collection: 'segments',
       localId: 'mgmt_seg',
-      value: { name: t('setup.default.managementSegment'), link: '@mgmt_link', zone: '@lan_zone', addressing: { ipv4: mgmtIpv4, ipv6: mgmtIpv6 } },
+      value: { name: t('setup.default.managementSegment'), link: '@mgmt_link', zone: '@lan_zone', addressing: { ipv4: mgmtIpv4, ipv6: { mode: 'none' } } }, // management takes a static IPv4 address only
     },
     {
       op: 'replace',
