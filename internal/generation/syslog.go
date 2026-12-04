@@ -18,6 +18,8 @@ const (
 	syslogConf = "/run/andaru-syslog/rsyslog.conf"
 	syslogCA   = "/run/andaru-syslog/ca.crt"
 	syslogUnit = "rsyslog.service"
+	// syslogRestartPending says a CA was written but rsyslog not yet asked to restart on it.
+	syslogRestartPending = "/run/andaru-syslog/.restart-pending"
 	// syslogState holds imjournal's position in the journal and each destination's queue (forward-<digest>.*).
 	syslogState = "/var/lib/rsyslog/"
 )
@@ -82,7 +84,8 @@ func (r Realizer) clearSyslogState(want bool) error {
 }
 
 // syncSyslogCA rewrites a TLS forwarding's CA when it changed and restarts rsyslog, which reads it only as it starts.
-// A live generation that forwards without a chosen CA has no file to rewrite.
+// A live generation that forwards without a chosen CA has no file to rewrite. A marker written before the CA keeps the
+// restart due until it is asked for, so a failed request is retried though the file already matches.
 func (r Realizer) syncSyslogCA(ctx context.Context, ca string) error {
 	if ca == "" {
 		return nil
@@ -92,15 +95,22 @@ func (r Realizer) syncSyslogCA(ctx context.Context, ca string) error {
 	} else if err != nil {
 		return err
 	}
-	if sameRegularFile(r.Root+syslogCA, []byte(ca), 0o644) {
+	_, pendingErr := os.Lstat(r.Root + syslogRestartPending)
+	same := sameRegularFile(r.Root+syslogCA, []byte(ca), 0o644)
+	if same && pendingErr != nil {
 		return nil
 	}
-	if err := writeAtomic(r.Root+syslogCA, []byte(ca), 0o644); err != nil {
-		return fmt.Errorf("place the log forwarding's CA: %w", err)
+	if !same {
+		if err := writeAtomic(r.Root+syslogRestartPending, []byte("1\n"), 0o600); err != nil {
+			return fmt.Errorf("mark rsyslog's restart pending: %w", err)
+		}
+		if err := writeAtomic(r.Root+syslogCA, []byte(ca), 0o644); err != nil {
+			return fmt.Errorf("place the log forwarding's CA: %w", err)
+		}
 	}
 	// try-restart leaves a stopped rsyslog stopped: it reads the file when it next starts.
 	if _, err := r.Run(ctx, "/usr/bin/systemctl", "try-restart", "--no-block", syslogUnit); err != nil {
 		return fmt.Errorf("restart %s: %w", syslogUnit, err)
 	}
-	return nil
+	return os.Remove(r.Root + syslogRestartPending)
 }

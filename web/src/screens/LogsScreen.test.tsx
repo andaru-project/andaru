@@ -158,6 +158,10 @@ it('checks the form before saving and shows refusals beside their fields', async
   expect(await within(panel).findByText('Expected a host name.')).toBeInTheDocument();
   expect(within(panel).getByText('Some of the fields below were refused.')).toBeInTheDocument();
   expect(bodies).toHaveLength(1);
+  // Editing the refused field clears its error and the note above the fields.
+  await userEvent.type(host, 'x');
+  expect(within(panel).queryByText('Expected a host name.')).not.toBeInTheDocument();
+  expect(within(panel).queryByText('Some of the fields below were refused.')).not.toBeInTheDocument();
 
   // Reset brings back what is saved.
   await userEvent.click(within(panel).getByRole('button', { name: 'Reset' }));

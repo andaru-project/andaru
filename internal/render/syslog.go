@@ -18,12 +18,13 @@ const (
 	systemTrustStore = "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"
 )
 
-// syslogUnit selects a unit's entries as journalctl --unit does: its own, and systemd's and systemd-coredump's about it.
+// syslogUnit selects a unit's entries as journalctl --unit does: its own, and systemd's and systemd-coredump's about it
+// (a coredump entry by its message ID).
 func syslogUnit(units ...string) string {
 	var out []string
 	for _, u := range units {
 		out = append(out, fmt.Sprintf(`$!_SYSTEMD_UNIT == %[1]q or ($!_PID == "1" and $!UNIT == %[1]q)`+
-			` or ($!_UID == "0" and ($!OBJECT_SYSTEMD_UNIT == %[1]q or $!COREDUMP_UNIT == %[1]q))`, u))
+			` or ($!_UID == "0" and ($!OBJECT_SYSTEMD_UNIT == %[1]q or ($!COREDUMP_UNIT == %[1]q and $!MESSAGE_ID == "fc2e22bc6ee647b6b90729ab34a250b1")))`, u))
 	}
 	return strings.Join(out, "\n  or ")
 }

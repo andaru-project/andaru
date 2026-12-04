@@ -45,6 +45,7 @@ func validateLogs(d *declaration) []FieldError {
 	var out []FieldError
 	bad := func(path string, e *msg.Error) { out = append(out, fieldError(path, e)) }
 	a, e := netip.ParseAddr(f.Host)
+	a = a.Unmap() // an IPv4-mapped address is judged as the IPv4 address it carries
 	switch {
 	case !validHost(f.Host) || e == nil && (!validUnicast(a) || a.IsLinkLocalUnicast()):
 		bad("/logs/forwarding/host", msg.New(logsForwardingHostInvalid))

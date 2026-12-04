@@ -2,9 +2,9 @@
 global(workDirectory="/var/lib/rsyslog")
 module(load="imjournal" StateFile="imjournal.state" IgnorePreviousMessages="on" Ratelimit.Interval="0")
 if ($!_TRANSPORT == "kernel" and $msg startswith "andaru ")
-  or $!_SYSTEMD_UNIT == "kea-dhcp4.service" or ($!_PID == "1" and $!UNIT == "kea-dhcp4.service") or ($!_UID == "0" and ($!OBJECT_SYSTEMD_UNIT == "kea-dhcp4.service" or $!COREDUMP_UNIT == "kea-dhcp4.service"))
-  or $!_SYSTEMD_UNIT == "kea-dhcp6.service" or ($!_PID == "1" and $!UNIT == "kea-dhcp6.service") or ($!_UID == "0" and ($!OBJECT_SYSTEMD_UNIT == "kea-dhcp6.service" or $!COREDUMP_UNIT == "kea-dhcp6.service"))
-  or $!_SYSTEMD_UNIT == "unbound.service" or ($!_PID == "1" and $!UNIT == "unbound.service") or ($!_UID == "0" and ($!OBJECT_SYSTEMD_UNIT == "unbound.service" or $!COREDUMP_UNIT == "unbound.service"))
+  or $!_SYSTEMD_UNIT == "kea-dhcp4.service" or ($!_PID == "1" and $!UNIT == "kea-dhcp4.service") or ($!_UID == "0" and ($!OBJECT_SYSTEMD_UNIT == "kea-dhcp4.service" or ($!COREDUMP_UNIT == "kea-dhcp4.service" and $!MESSAGE_ID == "fc2e22bc6ee647b6b90729ab34a250b1")))
+  or $!_SYSTEMD_UNIT == "kea-dhcp6.service" or ($!_PID == "1" and $!UNIT == "kea-dhcp6.service") or ($!_UID == "0" and ($!OBJECT_SYSTEMD_UNIT == "kea-dhcp6.service" or ($!COREDUMP_UNIT == "kea-dhcp6.service" and $!MESSAGE_ID == "fc2e22bc6ee647b6b90729ab34a250b1")))
+  or $!_SYSTEMD_UNIT == "unbound.service" or ($!_PID == "1" and $!UNIT == "unbound.service") or ($!_UID == "0" and ($!OBJECT_SYSTEMD_UNIT == "unbound.service" or ($!COREDUMP_UNIT == "unbound.service" and $!MESSAGE_ID == "fc2e22bc6ee647b6b90729ab34a250b1")))
   or $!SYSLOG_IDENTIFIER == "andaru" or $!SYSLOG_IDENTIFIER == "andaru-engine" or $!SYSLOG_IDENTIFIER == "andaru-web" or $!SYSLOG_IDENTIFIER == "andaru-outbound" or $!SYSLOG_IDENTIFIER == "andaru-metrics" or $!SYSLOG_IDENTIFIER == "andaru-update-check" then {
   action(type="omfwd"
     target="logs.example.com"

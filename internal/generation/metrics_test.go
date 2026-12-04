@@ -191,12 +191,13 @@ func TestSyslogLifecycle(t *testing.T) {
 	if b.net.ran("systemctl start --no-block "+syslogUnit) != 1 {
 		t.Fatalf("not queued at boot: %q", b.net.argv)
 	}
+	state("imjournal.state", "forward-cc.qi", "forward-cc.00000001")
 	step(one)
 	if b.net.ran("systemctl stop "+syslogUnit) != 1 || b.exists(syslogConf[1:]) || b.exists(syslogCA[1:]) {
 		t.Fatalf("not stopped: %q", b.net.argv)
 	}
 	// Stopped, it forgets its position and its queues.
-	if b.exists(syslogState[1:]+"imjournal.state") || b.exists(syslogState[1:]+"forward-aa.qi") {
+	if b.exists(syslogState[1:]+"imjournal.state") || b.exists(syslogState[1:]+"forward-cc.qi") || b.exists(syslogState[1:]+"forward-cc.00000001") {
 		t.Fatal("state kept after forwarding stopped")
 	}
 }
@@ -216,11 +217,20 @@ func TestSyslogCASync(t *testing.T) {
 	if err := b.r.syncSyslogCA(t.Context(), "NEW CA\n"); err != nil || b.net.ran("systemctl try-restart --no-block "+syslogUnit) != 1 {
 		t.Fatalf("not restarted: %v %q", err, b.net.argv)
 	}
-	if got, _ := os.ReadFile(b.r.Root + syslogCA); string(got) != "NEW CA\n" {
-		t.Fatalf("CA %q", got)
+	if got, _ := os.ReadFile(b.r.Root + syslogCA); string(got) != "NEW CA\n" || b.exists(syslogRestartPending[1:]) {
+		t.Fatalf("CA %q, or the restart left pending", got)
+	}
+	// A restart that could not be asked for is asked for again, though the CA already matches.
+	b.net.fail = "systemctl try-restart"
+	if err := b.r.syncSyslogCA(t.Context(), "NEWER CA\n"); err == nil || !b.exists(syslogRestartPending[1:]) {
+		t.Fatalf("a failed restart: %v", err)
+	}
+	b.net.fail, b.net.argv = "", nil
+	if err := b.r.syncSyslogCA(t.Context(), "NEWER CA\n"); err != nil || b.net.ran("systemctl try-restart --no-block "+syslogUnit) != 1 || b.exists(syslogRestartPending[1:]) {
+		t.Fatalf("pending restart not retried: %v %q", err, b.net.argv)
 	}
 	b.net.argv = nil
-	if err := b.r.syncSyslogCA(t.Context(), "NEW CA\n"); err != nil || b.net.ran("systemctl try-restart --no-block "+syslogUnit) != 0 {
+	if err := b.r.syncSyslogCA(t.Context(), "NEWER CA\n"); err != nil || b.net.ran("systemctl try-restart --no-block "+syslogUnit) != 0 {
 		t.Fatalf("an unchanged CA restarted it: %v %q", err, b.net.argv)
 	}
 }

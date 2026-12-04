@@ -356,6 +356,7 @@ function ForwardingSettings({ api, canWrite, saved, reading, onReload, onSaved, 
       cleared.delete('');
       return cleared;
     });
+    setFailure('');
     setNotice('');
     if ('enabled' in change) setUnfolded(false);
   };

@@ -1,8 +1,8 @@
 # Rendered by Andaru from the log settings. rsyslog.service runs on this file while it exists.
 global(workDirectory="/var/lib/rsyslog")
 module(load="imjournal" StateFile="imjournal.state" IgnorePreviousMessages="on" Ratelimit.Interval="0")
-if $!_SYSTEMD_UNIT == "kea-dhcp4.service" or ($!_PID == "1" and $!UNIT == "kea-dhcp4.service") or ($!_UID == "0" and ($!OBJECT_SYSTEMD_UNIT == "kea-dhcp4.service" or $!COREDUMP_UNIT == "kea-dhcp4.service"))
-  or $!_SYSTEMD_UNIT == "kea-dhcp6.service" or ($!_PID == "1" and $!UNIT == "kea-dhcp6.service") or ($!_UID == "0" and ($!OBJECT_SYSTEMD_UNIT == "kea-dhcp6.service" or $!COREDUMP_UNIT == "kea-dhcp6.service")) then {
+if $!_SYSTEMD_UNIT == "kea-dhcp4.service" or ($!_PID == "1" and $!UNIT == "kea-dhcp4.service") or ($!_UID == "0" and ($!OBJECT_SYSTEMD_UNIT == "kea-dhcp4.service" or ($!COREDUMP_UNIT == "kea-dhcp4.service" and $!MESSAGE_ID == "fc2e22bc6ee647b6b90729ab34a250b1")))
+  or $!_SYSTEMD_UNIT == "kea-dhcp6.service" or ($!_PID == "1" and $!UNIT == "kea-dhcp6.service") or ($!_UID == "0" and ($!OBJECT_SYSTEMD_UNIT == "kea-dhcp6.service" or ($!COREDUMP_UNIT == "kea-dhcp6.service" and $!MESSAGE_ID == "fc2e22bc6ee647b6b90729ab34a250b1"))) then {
   action(type="omfwd"
     target="logs.example.com"
     port="6514"
