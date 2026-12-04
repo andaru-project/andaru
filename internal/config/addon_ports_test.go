@@ -115,6 +115,11 @@ func TestAddonPortsBesideTheWebInterface(t *testing.T) {
 		t.Fatalf("8443 beside a dynamic management address allowed:\n%s", got)
 	}
 	d.Segments[0].Addressing.IPv6 = ipv6{Mode: "static", Addresses: []string{"fd00::1/64"}}
+	d.Segments[0].Addressing.IPv4 = ipv4{Mode: "dhcp"}
+	if got := portErrors(d); !strings.Contains(got, "/addons/0/ports/0/port: Port 8443/tcp is taken by the web interface.") {
+		t.Fatalf("8443 beside a DHCP management address allowed:\n%s", got)
+	}
+	d.Segments[0].Addressing.IPv4 = ipv4{Mode: "static", Addresses: []string{"192.168.1.1/24"}}
 	d.Addons[0].Ports[1].Protocol, d.Addons[0].Ports[1].Port = "tcp", 8443
 	if got := portErrors(d); !strings.Contains(got, "/addons/0/ports/1/port: Port 8443/tcp is taken by the web interface.") {
 		t.Fatalf("errors:\n%s", got)

@@ -244,7 +244,7 @@ func TestConsoleShowsTheDynamicManagementAddress(t *testing.T) {
 	}
 	b := newSeedBench(t, "")
 	write(render.WebConf, "ANDARU_WEB_ARGS=\nANDARU_WEB_INTERFACE=lan\n")
-	if text := b.seed.consoleText(1, ""); strings.Contains(text, "https://") {
+	if text := b.seed.consoleText(1, ""); strings.Contains(text, "Web interface") {
 		t.Fatalf("console with no address %q", text)
 	}
 	write(generation.WebDynamicEnv, "ANDARU_WEB_ARGS=--listen 192.0.2.50:8443 --origin https://192.0.2.50:8443\n")

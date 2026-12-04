@@ -46,6 +46,11 @@ func TestWebFollowsADynamicManagementSegment(t *testing.T) {
 	if f, _ := nftFile(t, r); !strings.Contains(f.Content, `iifname "ens19" tcp dport { 22, 8443 } accept`) {
 		t.Fatalf("filter:\n%s", f.Content)
 	}
+	// DHCPv6 alone is followed as well.
+	r = render(t, change(t, fixture(t, "filter-two-zones"), lanAddressing(map[string]any{"mode": "none"}, map[string]any{"mode": "dhcp6"})))
+	if conf := metricsFile(t, r, WebConf); !strings.Contains(conf.Content, "ANDARU_WEB_INTERFACE=ens19\n") {
+		t.Fatalf("web.conf %s", conf.Content)
+	}
 	// A static IPv4 address beside SLAAC: listened on from the start, and the interface followed for the rest.
 	r = render(t, change(t, fixture(t, "filter-two-zones"), lanAddressing(
 		map[string]any{"mode": "static", "addresses": []any{"192.0.2.1/24"}}, map[string]any{"mode": "slaac"})))

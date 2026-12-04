@@ -155,11 +155,18 @@ func TestWebFollowsTheManagementAddress(t *testing.T) {
 		t.Fatalf("nothing new: %v %q", err, b.net.argv)
 	}
 
-	// A new lease, beside a link-local address that is no place to serve from.
-	b.net.address["eth0"] = []string{"fe80::1/64", "10.0.1.20/20"}
-	if err := b.r.SyncPrefixes(t.Context()); err != nil || !strings.Contains(env(), "--listen 10.0.1.20:8443 --origin https://10.0.1.20:8443\n") ||
-		strings.Contains(env(), "fe80") || !names("10.0.1.20") || names("10.0.1.19") || !restarts() {
+	// A new lease and a SLAAC address, listed out of order, beside addresses that are no place to serve from.
+	b.net.address["eth0"] = []string{"fe80::1/64", "2001:db8::9/64", "2001:db8::a/64 temporary", "2001:db8::b/64 tentative",
+		"2001:db8::c/64 deprecated", "2001:db8::d/64 dadfailed", "10.0.1.20/20"}
+	if err := b.r.SyncPrefixes(t.Context()); err != nil ||
+		!strings.Contains(env(), "ANDARU_WEB_ARGS=--listen 10.0.1.20:8443 --listen [2001:db8::9]:8443 --origin https://10.0.1.20:8443 --origin https://[2001:db8::9]:8443\n") ||
+		!names("10.0.1.20") || names("10.0.1.19") || !restarts() {
 		t.Fatalf("new lease: %v %q %q", err, env(), b.net.argv)
+	}
+	b.net.address["eth0"] = []string{"10.0.1.20/20", "2001:db8::9/64"}
+	b.net.argv = nil
+	if err := b.r.SyncPrefixes(t.Context()); err != nil || b.net.ran("systemctl") != 0 {
+		t.Fatalf("same addresses in another order: %v %q", err, b.net.argv)
 	}
 
 	// A carrier lost for a moment takes the lease's address: the file stays, and nothing restarts.

@@ -324,14 +324,20 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 				if f.noAddress {
 					break
 				}
-				ip, bits, _ := strings.Cut(a, "/")
+				// "address/bits" and, after spaces, the flags ip -j reports as true (temporary, deprecated, ...).
+				fields := strings.Fields(a)
+				ip, bits, _ := strings.Cut(fields[0], "/")
 				var n int
 				_ = json.Unmarshal([]byte(bits), &n)
 				family := "inet"
 				if strings.Contains(ip, ":") {
 					family = "inet6"
 				}
-				addresses = append(addresses, map[string]any{"family": family, "local": ip, "prefixlen": n, "scope": "global"})
+				entry := map[string]any{"family": family, "local": ip, "prefixlen": n, "scope": "global"}
+				for _, flag := range fields[1:] {
+					entry[flag] = true
+				}
+				addresses = append(addresses, entry)
 			}
 			link["addr_info"] = addresses
 			links = append(links, link)
