@@ -19,7 +19,8 @@ const traffic = (count: RuleCount) => ({
 // Figures are labelled numbers on one line: what was matched and, for a refusal, how many connection attempts. No
 // count is nothing matched.
 export function CounterFigures({ count = none, blocked }: { count?: RuleCount; blocked: boolean }) {
-  const shown = blocked ? count : traffic(count);
+  // A rule that changed action keeps what it counted before; its connections' traffic is traffic all the same.
+  const shown = traffic(count);
   const figure = (label: string, value: string) => <Text span size="sm" className="tabular" style={{ whiteSpace: 'nowrap' }}><Text span size="sm" c="dimmed">{label}</Text> {value}</Text>;
   return (
     <Group gap="xs" wrap="wrap">

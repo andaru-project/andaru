@@ -106,7 +106,7 @@ IPv6AcceptRA=no
 table inet andaru {}
 delete table inet andaru
 table inet andaru {
-	comment "sha256:415364856f12182f703298083d61c41727363e53aa999d4bd96854596c505260"
+	comment "sha256:0a78b93ed35a5ec25a97fe4729fe6bbacaa55922d4e96930c4255cb291ac3759"
 	set adr_00000001_0000_4000_8000_000000000001_4 { type ipv4_addr; flags interval; auto-merge; elements = { 192.0.2.10 }; }
 	set adr_00000002_0000_4000_8000_000000000002_6 { type ipv6_addr; flags interval; auto-merge; elements = { 2001:db8::/64 }; }
 	set adr_00000003_0000_4000_8000_000000000003_4 { type ipv4_addr; flags interval; auto-merge; elements = { 192.0.2.20-192.0.2.29 }; }
@@ -129,10 +129,10 @@ table inet andaru {
 	set attempted_4 { type ipv4_addr . ipv4_addr . inet_proto . inet_service . inet_service; flags dynamic, timeout; timeout 2m; size 65536; }
 	set attempted_6 { type ipv6_addr . ipv6_addr . inet_proto . inet_service . inet_service; flags dynamic, timeout; timeout 2m; size 65536; }
 	chain count_attempt {
-		ct state new ip saddr . ip daddr . meta l4proto . th sport . th dport != @attempted_4 counter name meta mark & 0x07ff0000 map @attempts
-		ct state new update @attempted_4 { ip saddr . ip daddr . meta l4proto . th sport . th dport }
-		ct state new ip6 saddr . ip6 daddr . meta l4proto . th sport . th dport != @attempted_6 counter name meta mark & 0x07ff0000 map @attempts
-		ct state new update @attempted_6 { ip6 saddr . ip6 daddr . meta l4proto . th sport . th dport }
+		ct state new ct original ip saddr . ct original ip daddr . meta l4proto . ct original proto-src . ct original proto-dst != @attempted_4 counter name meta mark & 0x07ff0000 map @attempts
+		ct state new update @attempted_4 { ct original ip saddr . ct original ip daddr . meta l4proto . ct original proto-src . ct original proto-dst }
+		ct state new ct original ip6 saddr . ct original ip6 daddr . meta l4proto . ct original proto-src . ct original proto-dst != @attempted_6 counter name meta mark & 0x07ff0000 map @attempts
+		ct state new update @attempted_6 { ct original ip6 saddr . ct original ip6 daddr . meta l4proto . ct original proto-src . ct original proto-dst }
 	}
 	chain block_drop {
 		jump count_attempt

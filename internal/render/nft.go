@@ -380,11 +380,15 @@ func (r *renderer) filterChains() {
 		body.WriteString("\t}\n")
 	}
 	// A refused connection attempt is retried with the same addresses and ports: it counts once while it is retried,
-	// and until 2 minutes after its last try. It counts before it is remembered, so a full set counts every retry
-	// rather than none.
+	// and until 2 minutes after its last try. Its key is the connection's original tuple, as conntrack keeps it:
+	// before any translation, for ICMP the echo ID and the type, not the checksum a payload read would give, and for
+	// a protocol conntrack knows no ports of (ESP, GRE) its addresses alone. It
+	// counts before it is remembered, so a full set counts every retry rather than none.
+	// shortcut: a reload empties the sets, so an attempt retried across one counts again; keep their elements
+	// should reloads ever come often enough to matter.
 	var attempt []string
 	for _, fam := range []family{4, 6} {
-		key := fmt.Sprintf("%[1]s saddr . %[1]s daddr . meta l4proto . th sport . th dport", ipKey(fam))
+		key := fmt.Sprintf("ct original %[1]s saddr . ct original %[1]s daddr . meta l4proto . ct original proto-src . ct original proto-dst", ipKey(fam))
 		attempt = append(attempt,
 			fmt.Sprintf("ct state new %s != @attempted_%d counter name meta mark & %s map @attempts", key, fam, ruleSlotMask),
 			fmt.Sprintf("ct state new update @attempted_%d { %s }", fam, key))
@@ -924,8 +928,8 @@ func setElements(e []string) string {
 // connection opened before a reload is counted to its rule after it: its ID's hash, or the next free slot after it.
 // shortcut: a rule whose hash another takes moves when that rule comes or goes, and its connections open across the
 // reload count to the slot's new owner, or to none; keep slots in state should that ever matter. Rules past ruleSlots
-// have none: they count no attempts or connection traffic, and what one refuses counts as allowed in the totals;
-// widen the mask if anyone ever has that many.
+// have none: they count no attempts or connection traffic, though what they refuse still counts as blocked; widen the
+// mask if anyone ever has that many.
 func ruleSlotsOf(rules []rule) map[string]int {
 	ids := make([]string, 0, len(rules))
 	for _, r := range rules {
