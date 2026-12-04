@@ -165,6 +165,9 @@ func TestPolicyValidation(t *testing.T) {
 		"management without an IPv4 address": {func(d map[string]any) {
 			item(segmentsOf(d), 1)["addressing"].(map[string]any)["ipv4"] = map[string]any{"mode": "none"}
 		}, "/management/segment"},
+		"management with a gateway": {func(d map[string]any) {
+			item(segmentsOf(d), 1)["addressing"].(map[string]any)["ipv4"].(map[string]any)["gateway"] = "192.0.2.254"
+		}, "/management/segment"},
 		"management source a zone": {func(d map[string]any) {
 			d["management"].(map[string]any)["allowedSources"] = []any{item(d["zones"].([]any), 0)["id"]}
 		}, "/management/allowedSources/0"},

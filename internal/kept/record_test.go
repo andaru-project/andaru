@@ -45,11 +45,11 @@ func TestRecordLiveLAN(t *testing.T) {
 	if _, err = os.Lstat(filepath.Join(root, "last-lan", "last-lan.json")); !os.IsNotExist(err) {
 		t.Fatal("non-admin wrote last-lan")
 	}
-	if err = RecordLiveLAN(ctx, root, state, actor, nil, errors.New("UPLINK_MANAGEMENT")); err != nil {
+	if err = RecordLiveLAN(ctx, root, state, actor, nil, errors.New("NO_MANAGEMENT")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = os.Lstat(filepath.Join(root, "last-lan", "last-lan.json")); !os.IsNotExist(err) {
-		t.Fatal("uplink wrote last-lan")
+		t.Fatal("no management wrote last-lan")
 	}
 }
 

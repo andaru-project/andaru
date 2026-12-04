@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -37,25 +38,6 @@ func TestManagementLANClosure(t *testing.T) {
 	}
 	if strings.Contains(body, "seg-iot") {
 		t.Fatalf("a recovery segment the closure does not hold came along: %s", body)
-	}
-}
-
-func TestUplinkManagementRefused(t *testing.T) {
-	base := func() declaration {
-		return declaration{
-			Management: &management{Segment: "seg"},
-			Links:      []link{{identity: identity{ID: "link"}, Kind: "ethernet", Enabled: true}},
-			Segments: []segment{{
-				identity: identity{ID: "seg"}, Link: "link",
-				Addressing: addressing{IPv4: ipv4{Mode: "static", Addresses: []string{"192.0.2.1/24"}}, IPv6: ipv6{Mode: "none"}},
-			}},
-		}
-	}
-	d := base()
-	d.Segments[0].Addressing.IPv4.Gateway = "192.0.2.254"
-	raw, err := managementLAN(d)
-	if err == nil || !strings.Contains(err.Error(), "UPLINK_MANAGEMENT") || raw != nil {
-		t.Fatalf("got %q %v", raw, err)
 	}
 }
 
@@ -108,6 +90,7 @@ func TestKeptLANDeclaration(t *testing.T) {
 	}
 }
 
+// A copy edited to give management a gateway is an uplink, which validation refuses.
 func TestKeptLANRefusesUplink(t *testing.T) {
 	var doc map[string]any
 	if err := json.Unmarshal(keptLAN(t), &doc); err != nil {
@@ -116,7 +99,9 @@ func TestKeptLANRefusesUplink(t *testing.T) {
 	seg := doc["segments"].([]any)[0].(map[string]any)
 	seg["addressing"].(map[string]any)["ipv4"].(map[string]any)["gateway"] = "192.0.2.254"
 	body, _ := json.Marshal(doc)
-	if _, err := KeptDeclaration(body); err == nil || !strings.Contains(err.Error(), "UPLINK_MANAGEMENT") {
+	_, err := KeptDeclaration(body)
+	var f *Fault
+	if !errors.As(err, &f) || !slices.ContainsFunc(f.Details, func(e FieldError) bool { return e.Key == string(policyManagementGateway) }) {
 		t.Fatalf("uplink closure: %v", err)
 	}
 }

@@ -8,8 +8,7 @@ import (
 )
 
 // managementLAN copies the management segment, its zone, and its link ancestry.
-// An uplink, a static IPv4 with a gateway, is refused: the validator already
-// gives management a static IPv4, so no DHCPv4 or PPPoE management exists.
+// The validator gives management a static IPv4 address without a gateway, so it is never an uplink.
 func managementLAN(d declaration) ([]byte, error) {
 	if d.Management == nil || d.Management.Segment == "" {
 		return nil, errors.New("NO_MANAGEMENT")
@@ -27,9 +26,6 @@ func managementLAN(d declaration) ([]byte, error) {
 	links := map[string]link{}
 	for _, l := range d.Links {
 		links[l.ID] = l
-	}
-	if seg.Addressing.IPv4.Gateway != "" {
-		return nil, errors.New("UPLINK_MANAGEMENT")
 	}
 	var ancestry []link
 	seen := map[string]bool{}
@@ -154,7 +150,7 @@ func KeptDeclaration(body []byte) (RestoreDocuments, error) {
 			Links: nonNil(doc.Links), Segments: nonNil(doc.Segments), Zones: nonNil(doc.Zones),
 			Aliases: aliasSet{Addresses: nonNil(doc.Addresses), Ports: []portAlias{}},
 		}
-		// The recorder refused an uplink; a copy edited afterwards is refused here the same way.
+		// A copy without its management segment is refused; validation below refuses a gateway on it.
 		if _, err := managementLAN(d); err != nil {
 			return RestoreDocuments{}, err
 		}

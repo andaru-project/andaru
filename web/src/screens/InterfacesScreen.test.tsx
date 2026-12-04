@@ -368,6 +368,30 @@ it('brings the first refused field into focus', async () => {
   expect(within(panel).getByText('A static address needs at least one address, such as 192.168.2.1/24.')).toBeInTheDocument();
 });
 
+it('offers no gateway on the management segment, and asks to clear one it has', async () => {
+  const user = userEvent.setup();
+  const sent = vi.fn<(init: RequestInit | undefined) => Response>(() => jsonResponse(200, { savedVersion: '8' }));
+  routes({ extra: { ...lanObjects, 'POST /api/v1/config/changes': sent } });
+  const view = render(<InterfacesScreen api={new ApiClient()} session={writer} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+  await user.click(await screen.findByRole('button', { name: 'Edit LAN port' }));
+  expect(within(await screen.findByRole('dialog')).queryByLabelText(/^IPv4 gateway/)).not.toBeInTheDocument();
+  view.unmount();
+
+  const lan = lanObjects['/api/v1/config/segments/seg_lan'];
+  routes({ extra: { ...lanObjects, '/api/v1/config/segments/seg_lan': { ...lan, value: { ...lan.value, addressing: { ...lan.value.addressing, ipv4: { ...lan.value.addressing.ipv4, gateway: '192.168.1.254' } } } }, 'POST /api/v1/config/changes': sent } });
+  render(<InterfacesScreen api={new ApiClient()} session={writer} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+  await user.click(await screen.findByRole('button', { name: 'Edit LAN port' }));
+  const panel = await screen.findByRole('dialog');
+  const gateway = within(panel).getByLabelText(/^IPv4 gateway/);
+  await user.click(within(panel).getByRole('button', { name: 'Save interface' }));
+
+  expect(within(panel).getByText('The management segment cannot have a gateway. Remove it.')).toBeInTheDocument();
+  expect(gateway).toHaveFocus();
+  expect(sent).not.toHaveBeenCalled();
+  await user.clear(gateway);
+  expect(within(panel).queryByLabelText(/^IPv4 gateway/)).not.toBeInTheDocument();
+});
+
 it('reads which segment is the management one when the panel opens, not when the page loaded', async () => {
   const user = userEvent.setup();
   let reads = 0;

@@ -32,6 +32,7 @@ const (
 	policyHostNamesRequired             msg.Key = "config.policy.hostNamesRequired"
 	policyIcmpTypeUnknown               msg.Key = "config.policy.icmpTypeUnknown"
 	policyLeftOutRequired               msg.Key = "config.policy.leftOutRequired"
+	policyManagementGateway             msg.Key = "config.policy.managementGateway"
 	policyManagementRuleInvalid         msg.Key = "config.policy.managementRuleInvalid"
 	policyManagementStaticIPv4          msg.Key = "config.policy.managementStaticIPv4"
 	policyMembersOnlyGroups             msg.Key = "config.policy.membersOnlyGroups"
@@ -379,11 +380,14 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 	}
 
 	if m := d.Management; m != nil {
-		// The management segment is reached at a static IPv4 address, which a factory reset keeps.
+		// The management segment is reached at a static IPv4 address and nothing else, which a factory reset keeps.
 		if i := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == m.Segment }); i < 0 {
 			bad("/management/segment", msg.New(policySegmentMissing))
 		} else if a := d.Segments[i].Addressing.IPv4; a.Mode != "static" || len(a.Addresses) == 0 {
 			bad("/management/segment", msg.New(policyManagementStaticIPv4))
+		} else if a.Gateway != "" {
+			// A gateway makes it an uplink, which a factory reset does not keep.
+			bad("/management/segment", msg.New(policyManagementGateway))
 		}
 		for j, ref := range m.AllowedSources {
 			if a := addresses[ref]; a != nil {

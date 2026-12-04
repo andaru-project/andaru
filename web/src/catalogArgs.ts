@@ -1495,6 +1495,7 @@ export interface CatalogArgs {
   "interfaces.editor.error.helloTime": Record<never, never>;
   "interfaces.editor.error.ipv4": Record<never, never>;
   "interfaces.editor.error.ipv4Addresses": Record<never, never>;
+  "interfaces.editor.error.ipv4GatewayManagement": Record<never, never>;
   "interfaces.editor.error.ipv4Management": Record<never, never>;
   "interfaces.editor.error.ipv4Pppoe": Record<never, never>;
   "interfaces.editor.error.ipv6": Record<never, never>;

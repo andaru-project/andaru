@@ -262,6 +262,7 @@ export function InterfaceEditor({ api, link, segment, live, newKind, snapshot, o
     if (!draft.ipv4Mode) found.set('ipv4', t('interfaces.editor.error.ipv4'));
     else if (!allowedModes4.some((mode) => mode.value === draft.ipv4Mode)) found.set('ipv4', managed ? t('interfaces.editor.error.ipv4Management') : draft.kind === 'pppoe' ? t('interfaces.editor.error.ipv4Pppoe') : t('interfaces.editor.error.pppOnly'));
     else if (draft.ipv4Mode === 'static' && !draft.ipv4Addresses.trim()) found.set('ipv4Addresses', t('interfaces.editor.error.ipv4Addresses'));
+    if (managed && draft.ipv4Mode === 'static' && draft.ipv4Gateway.trim()) found.set('ipv4Gateway', t('interfaces.editor.error.ipv4GatewayManagement'));
     if (!draft.ipv6Mode) found.set('ipv6', t('interfaces.editor.error.ipv6'));
     else if (!allowedModes6.some((mode) => mode.value === draft.ipv6Mode)) found.set('ipv6', t('interfaces.editor.error.ipv6Pppoe'));
     else if (draft.ipv6Mode === 'static' && !draft.ipv6Addresses.trim()) found.set('ipv6Addresses', t('interfaces.editor.error.ipv6Addresses'));
@@ -487,7 +488,8 @@ export function InterfaceEditor({ api, link, segment, live, newKind, snapshot, o
                       {draft.ipv4Mode === 'static' && (
                         <>
                           <TextInput classNames={mono} label={t('interfaces.editor.ipv4Addresses')} description={t('interfaces.editor.addresses.description')} required placeholder="192.168.2.1/24" value={draft.ipv4Addresses} error={errors.get('ipv4Addresses')} onChange={(event) => set({ ipv4Addresses: event.currentTarget.value })} />
-                          <TextInput classNames={mono} label={t('interfaces.editor.ipv4Gateway')} description={t('interfaces.editor.gateway.description')} placeholder="203.0.113.1" value={draft.ipv4Gateway} error={errors.get('ipv4Gateway')} onChange={(event) => set({ ipv4Gateway: event.currentTarget.value })} />
+                          {/* Management has no gateway: the field shows there only to clear one. */}
+                          {(!managed || draft.ipv4Gateway !== '') && <TextInput classNames={mono} label={t('interfaces.editor.ipv4Gateway')} description={t('interfaces.editor.gateway.description')} placeholder="203.0.113.1" value={draft.ipv4Gateway} error={errors.get('ipv4Gateway')} onChange={(event) => set({ ipv4Gateway: event.currentTarget.value })} />}
                         </>
                       )}
                     </Stack>

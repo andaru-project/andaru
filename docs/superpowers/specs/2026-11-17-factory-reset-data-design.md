@@ -44,7 +44,7 @@ These are the author's calls. The owner accepted the playback that contained the
 - A bundled plugin's program files ship in the Andaru `.deb` under `/usr`. Reset does not uninstall them. Their settings live under `/var/lib/andaru` and are wiped, so the plugin comes back unconfigured.
 - An installable plugin, including a downloaded newer version or a copy kept for a plugin rollback, lives under `/var/lib/andaru`. Reset deletes the plugin and that upgrade copy together.
 - This design does not build add-ons, a partition migrator, or a reset command.
-- An uplink is never written into `last-lan/` and never listens after reset. The product already treats a static IPv4 gateway, DHCPv4, or PPPoE as an uplink. That existing inference is an exclusion, not a new trusted-LAN flag. If the live management segment is an uplink, the success signal does not update `last-lan/` from it. A reset with no non-uplink `last-lan/` requires the console.
+- An uplink is never written into `last-lan/` and never listens after reset. The management segment is never an uplink: the configuration gives it a static IPv4 address and refuses a gateway on it (#423, #427). A reset with no `last-lan/` requires the console.
 - The sole post-reset Andaru account is named `admin`. Reset deletes every previous account and copies no verifier.
 - The `admin` password is `admin`, marked as requiring a change: until it is changed, the account can do nothing but change it, from the web interface or the API (#423).
 
@@ -144,7 +144,7 @@ If `/var/lib/andaru` is a mount point and the mount is absent at boot, Andaru do
 
 ## What each kept copy contains
 
-`last-lan/` is the management-path closure from the 2026-11-15 design, taken from the last successful live configuration, and only when that management segment is not an uplink:
+`last-lan/` is the management-path closure from the 2026-11-15 design, taken from the last successful live configuration:
 - the elected management segment, its allowed sources, and the link ancestry required to realize it;
 - the addressing on that closure;
 - enough firewall state to default-deny and to allow SSH from that management segment;
@@ -152,7 +152,7 @@ If `/var/lib/andaru` is a mount point and the mount is absent at boot, Andaru do
 
 It does not include an Andaru login. On this fallback the administrator uses the Debian SSH account.
 
-`first/` is that same LAN closure, taken when the first setup's LAN comes up, and only if that management segment is not an uplink. The writer refuses to replace an existing `first/`. It stores no password verifiers. Factory reset does not read it.
+`first/` is that same LAN closure, taken when the first setup's LAN comes up. The writer refuses to replace an existing `first/`. It stores no password verifiers. Factory reset does not read it.
 
 ## Boot after a wipe
 
@@ -180,7 +180,7 @@ This is not factory reset. It covers a missing or unreadable `/var/lib/andaru`, 
 
 Success is an authenticated administrator session changing a setting while that configuration is the live one. Apply confirmation alone is not success. A package upgrade is not success.
 
-Every time that signal fires, Andaru replaces `last-lan/` with the management-path closure of the configuration that was live for that change, unless that management segment is an uplink. An uplink session does not create or refresh `last-lan/`. The same exclusion applies to `first/`. A change made on the LAN fallback does not update `last-lan/` until Andaru identity is up, because the signal requires an Andaru administrator session. `first/` is written at the first setup whose LAN came up, not on later success signals.
+Every time that signal fires, Andaru replaces `last-lan/` with the management-path closure of the configuration that was live for that change. A change made on the LAN fallback does not update `last-lan/` until Andaru identity is up, because the signal requires an Andaru administrator session. `first/` is written at the first setup whose LAN came up, not on later success signals.
 
 Recording reads the live configuration. It does not take the package-upgrade repair copy, and it does not run during a reset apply that has not come up.
 

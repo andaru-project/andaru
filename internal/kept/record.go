@@ -15,7 +15,7 @@ func RecordLiveLAN(ctx context.Context, root, stateDir string, actor authz.Actor
 		return nil
 	}
 	if closureErr != nil {
-		if strings.Contains(closureErr.Error(), "UPLINK_MANAGEMENT") || strings.Contains(closureErr.Error(), "NO_MANAGEMENT") {
+		if strings.Contains(closureErr.Error(), "NO_MANAGEMENT") {
 			return nil
 		}
 		return closureErr
