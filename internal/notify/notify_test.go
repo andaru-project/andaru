@@ -87,9 +87,11 @@ func (b *bench) changed() {
 	}
 }
 
-// settled runs in a synctest bubble: once every goroutine of the bubble waits, a change told is in b.changes.
+// settled runs in a synctest bubble: once every goroutine of the bubble waits, a minute of its clock on, a change told
+// is in b.changes.
 func (b *bench) settled() {
 	b.t.Helper()
+	time.Sleep(time.Minute)
 	synctest.Wait()
 	select {
 	case <-b.changes:
@@ -470,6 +472,7 @@ func testRaisesAreDelivered(t *testing.T) {
 	if again := receiveSent(t, b.sent); again.event.ID != published.ID || again.payload != string(payload) {
 		t.Fatalf("sent again %+v", again)
 	}
+	time.Sleep(time.Minute)
 	synctest.Wait()
 	select {
 	case s := <-b.sent:

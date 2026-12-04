@@ -174,10 +174,12 @@ func receive[T any](t *testing.T, ch <-chan T) T {
 	return zero
 }
 
-// nothing checks that ch holds nothing once every goroutine of the test's synctest bubble waits: what the bus or a
-// client sends by then is in ch, or waits to be taken from it, and nothing left waiting sends more.
+// nothing checks that ch holds nothing once every goroutine of the test's synctest bubble waits, and still waits after
+// a minute of the bubble's clock, past every retry the bus makes: what the bus or a client sends by then is in ch, or
+// waits to be taken from it.
 func nothing[T any](t *testing.T, ch <-chan T) {
 	t.Helper()
+	time.Sleep(time.Minute)
 	synctest.Wait()
 	select {
 	case v := <-ch:

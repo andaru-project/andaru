@@ -56,9 +56,11 @@ func jobBus(t *testing.T) (*bus.Bus, chan sentJob) {
 	return events, jobs
 }
 
-// jobs runs in a synctest bubble: once every goroutine of the bubble waits, every job published is in ch.
+// jobs runs in a synctest bubble: once every goroutine of the bubble waits, a minute of its clock on, every job
+// published is in ch.
 func jobs(t *testing.T, ch chan sentJob) []sentJob {
 	t.Helper()
+	time.Sleep(time.Minute)
 	var got []sentJob
 	for {
 		synctest.Wait() // again after each take: a handler may have waited for room in ch
