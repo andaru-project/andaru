@@ -30,6 +30,9 @@ func TestHelpersLearnTheSecretsTheyPlace(t *testing.T) {
 		{"/run/andaru-addons/proxy/certs/web.pem", cert + key, encoded("a private key's bytes")}, // a bundle: its key only
 		// As its lines appear in the file: the body of a longer key, without the armour.
 		{"/run/andaru-addons/proxy/certs/long.key", block("PRIVATE KEY", strings.Repeat("a longer key ", 8)), strings.Join(strings.Split(block("PRIVATE KEY", strings.Repeat("a longer key ", 8)), "\n")[1:4], "\n")},
+		// Lines of another width are learnt as they are, not re-encoded.
+		{"/run/andaru-addons/proxy/certs/wide.key", "-----BEGIN PRIVATE KEY-----\n" + strings.Repeat("A", 76) + "\nBBBBCCCC\n-----END PRIVATE KEY-----\n",
+			strings.Repeat("A", 76) + "\nBBBBCCCC"},
 		{"/run/andaru-openvpn/ovpn0/auth.txt", "alice\nvpn-pass\n", "vpn-pass\n"},
 		{ppp, "user \"alice\"\npassword \"p\\\"w\\\\d\"\nnoauth\n", `p"w\d`},
 		{ipsecConf, "secrets {\n  ike-a {\n    secret = 0sc2VjcmV0LXBzaw==\n  }\n}\n", "secret-psk"},
@@ -64,11 +67,16 @@ func TestHelpersLearnTheSecretsTheyPlace(t *testing.T) {
 		OpenVPN: map[string]map[string]string{"ovpn0": {"cert.key": block("PRIVATE KEY", "an OpenVPN key")}}}); err != nil {
 		t.Fatal(err)
 	}
-	for v, want := range map[string]bool{"KEY-generation-file": true, "tok-alpha-bus": true, encoded("the web server's key"): true,
-		encoded("an add-on's key"): true, encoded("an IPsec key"): true, encoded("an OpenVPN key"): true,
-		"CERT-not-a-secret": false, encoded("a public certificate"): false, "-----BEGIN PRIVATE KEY-----": false} {
-		if known(v) != want {
-			t.Errorf("%s learnt: %v", v, !want)
+	for _, v := range []string{"KEY-generation-file", "tok-alpha-bus", encoded("the web server's key"), encoded("an add-on's key"),
+		encoded("an IPsec key"), encoded("an OpenVPN key")} {
+		if !known(v) {
+			t.Errorf("%s not learnt", v)
+		}
+	}
+	// Not a character of a certificate, nor of a key's armour, is scrubbed.
+	for _, v := range []string{"CERT-not-a-secret", cert, "-----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY-----"} {
+		if got := redact.Text(v, redact.Known()); got != v {
+			t.Errorf("scrubbed %q to %q", v, got)
 		}
 	}
 }

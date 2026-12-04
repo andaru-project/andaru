@@ -9,7 +9,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -224,21 +223,20 @@ func placedSecrets(path string, data []byte) []string {
 // privateKeys are the bodies of the PEM private keys in text, as their lines appear in it, without the armour and
 // the certificates beside them, which a log may quote and are no secret.
 func privateKeys(text string) []string {
-	var keys []string
-	for rest := []byte(text); ; {
-		var b *pem.Block
-		if b, rest = pem.Decode(rest); b == nil {
-			return keys
-		}
-		if strings.HasSuffix(b.Type, "PRIVATE KEY") {
-			body := base64.StdEncoding.EncodeToString(b.Bytes)
-			var lines []string
-			for len(body) > 64 {
-				lines, body = append(lines, body[:64]), body[64:]
-			}
-			keys = append(keys, strings.Join(append(lines, body), "\n"))
+	var keys, body []string
+	in := false
+	for line := range strings.Lines(text) {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "-----BEGIN ") && strings.HasSuffix(line, "PRIVATE KEY-----"):
+			in, body = true, nil
+		case in && strings.HasPrefix(line, "-----END "):
+			in, keys = false, append(keys, strings.Join(body, "\n"))
+		case in:
+			body = append(body, line)
 		}
 	}
+	return keys
 }
 
 // learn adds secrets a helper read (keys, passwords, tokens it places) to those its logs are scrubbed of
