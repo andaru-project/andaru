@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -16,6 +17,9 @@ var unscrubbed = map[string]string{
 	"cmd/andaru-addon-lint": "an add-on author's tool, run on their machine",
 	"cmd/netplane":          "Netplane's container, which logs to its own runtime",
 }
+
+// loggerBuilders are the functions, by package, that make a logger or a default one.
+var loggerBuilders = map[string][]string{"log/slog": {"NewTextHandler", "NewJSONHandler", "SetDefault"}, "log": {"New", "SetOutput"}}
 
 // Every Andaru program's output is scrubbed before it reaches the journal: each main starts with Stderr, which makes
 // the default loggers the scrubbing ones, and no code writes to standard error, builds a logger or writes to the
@@ -55,7 +59,7 @@ func checkFile(t *testing.T, rel string, f *ast.File) {
 	imports := map[string]string{} // local name: path
 	for _, s := range f.Imports {
 		p, _ := strconv.Unquote(s.Path.Value)
-		name := p[strings.LastIndex(p, "/")+1:]
+		name := path.Base(p)
 		if s.Name != nil {
 			name = s.Name.Name
 		}
@@ -79,10 +83,10 @@ func checkFile(t *testing.T, rel string, f *ast.File) {
 				t.Errorf("%s: writes to os.Stderr; take redact.Stderr's writer", rel)
 			}
 		case *ast.CallExpr:
-			for path, names := range map[string][]string{"log/slog": {"NewTextHandler", "NewJSONHandler", "SetDefault"}, "log": {"New", "SetOutput"}} {
+			for pkg, names := range loggerBuilders {
 				for _, name := range names {
-					if selects(n.Fun, path, name) && (len(n.Args) == 0 || !selects(n.Args[0], "io", "Discard")) {
-						t.Errorf("%s: %s.%s builds a logger redact.Stderr does not scrub", rel, path, name)
+					if selects(n.Fun, pkg, name) && (len(n.Args) == 0 || !selects(n.Args[0], "io", "Discard")) {
+						t.Errorf("%s: %s.%s builds a logger redact.Stderr does not scrub", rel, pkg, name)
 					}
 				}
 			}

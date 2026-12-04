@@ -2,6 +2,7 @@ package generation
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/redact"
@@ -12,13 +13,18 @@ import (
 func TestHelpersLearnTheSecretsTheyPlace(t *testing.T) {
 	defer redact.Learn(nil)
 	known := func(v string) bool { return redact.Text(v, redact.Known()) == redact.Redacted }
-	for path, want := range map[string]bool{
-		"/run/systemd/network/50-andaru-wg0.key": true, metricsKey: true, metricsCert: false,
-		"/run/andaru-addons/proxy/certs/web.key": true, "/run/andaru-addons/proxy/certs/web.crt": false,
-		"/run/systemd/network/50-andaru-eth0.network": false, ipsecConf: false,
+	ppp := "/run/andaru-ppp/ppp0.options"
+	for _, c := range []struct{ path, data, want string }{
+		{"/run/systemd/network/50-andaru-wg0.key", "wg-key\n", "wg-key\n"},
+		{"/run/andaru-addons/proxy/certs/web.key", "PEM", "PEM"},
+		{"/run/andaru-addons/proxy/certs/web.crt", "CERT", ""},
+		{"/run/andaru-openvpn/ovpn0/auth.txt", "alice\nvpn-pass\n", "vpn-pass\n"},
+		{ppp, "user \"alice\"\npassword \"p\\\"w\\\\d\"\nnoauth\n", `p"w\d`},
+		{ipsecConf, "secrets {\n  ike-a {\n    secret = 0sc2VjcmV0LXBzaw==\n  }\n}\n", "secret-psk"},
+		{"/run/systemd/network/50-andaru-eth0.network", "password \"x\"\n", ""},
 	} {
-		if wholeSecret(path) != want {
-			t.Errorf("wholeSecret(%s) = %v", path, !want)
+		if got := strings.Join(placedSecrets(c.path, []byte(c.data)), "|"); got != c.want {
+			t.Errorf("placedSecrets(%s) = %q, want %q", c.path, got, c.want)
 		}
 	}
 

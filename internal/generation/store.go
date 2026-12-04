@@ -6,6 +6,7 @@ package generation
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -189,11 +190,30 @@ func modeFor(path string) string {
 	}
 }
 
-// wholeSecret reports whether a generation file is a secret as a whole: a private key, a pre-shared key, OpenVPN's
-// password file or an add-on's secret.
-func wholeSecret(path string) bool {
-	return wireguardKey.MatchString(path) || isAddonSecret(path) || ipsecKey(path) || openvpnSecret(path) || path == metricsKey ||
-		addonCert.MatchString(path) && strings.HasSuffix(path, ".key")
+// placedSecrets are the secrets a generation file holds: the whole of a private or pre-shared key or an add-on's
+// secret, the password of OpenVPN's auth.txt and of pppd's options, and swanctl.conf's secrets.
+func placedSecrets(path string, data []byte) []string {
+	text := string(data)
+	switch {
+	case wireguardKey.MatchString(path) || isAddonSecret(path) || ipsecKey(path) || path == metricsKey ||
+		(addonCert.MatchString(path) || openvpnFile.MatchString(path)) && strings.HasSuffix(path, ".key"):
+		return []string{text}
+	case openvpnSecret(path): // auth.txt: the user name, then the password
+		_, password, _ := strings.Cut(text, "\n")
+		return []string{password}
+	}
+	var out []string
+	for line := range strings.Lines(text) {
+		line = strings.TrimSpace(line)
+		if v, ok := strings.CutPrefix(line, `password "`); ok && pppOptions.MatchString(path) {
+			out = append(out, strings.NewReplacer(`\\`, `\`, `\"`, `"`).Replace(strings.TrimSuffix(v, `"`)))
+		} else if v, ok := strings.CutPrefix(line, "secret = 0s"); ok && path == ipsecConf {
+			if b, err := base64.StdEncoding.DecodeString(v); err == nil {
+				out = append(out, string(b))
+			}
+		}
+	}
+	return out
 }
 
 // learn adds secrets a helper read (keys, passwords, tokens it places) to those its logs are scrubbed of

@@ -17,8 +17,11 @@ var known atomic.Pointer[learnt]
 
 type learnt struct{ text, data []string }
 
-// Learn makes values the secrets this process's outputs scrub, in place of those it knew.
+// Learn makes values the secrets this process's outputs scrub, in place of those it knew, Add's too.
 func Learn(values []secret.SecretValue) {
+	adding.Lock()
+	defer adding.Unlock()
+	added = nil
 	known.Store(&learnt{Forms(values), DataForms(values)})
 }
 
@@ -29,8 +32,7 @@ var (
 )
 
 // Add makes values secrets this process's outputs scrub too, beside those Add learnt before: a helper learns each
-// secret as it reads one, and a library or a tool it runs on one may print it in an error. A process that knows all
-// of its secrets at once, and learns them anew after each change, uses Learn instead.
+// secret as it reads one, and a library or a tool it runs on one may print it in an error.
 func Add(values ...secret.SecretValue) {
 	adding.Lock()
 	defer adding.Unlock()
@@ -41,7 +43,7 @@ func Add(values ...secret.SecretValue) {
 		}
 	}
 	if len(added) > n {
-		Learn(added)
+		known.Store(&learnt{Forms(added), DataForms(added)})
 	}
 }
 
