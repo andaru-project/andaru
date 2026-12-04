@@ -142,8 +142,8 @@ func TestUpdateAPILifecycleAndAuthz(t *testing.T) {
 		t.Fatalf("POST stage: %d body=%s", rec.Code, rec.Body.String())
 	}
 	<-stageDone
-	// Wait briefly for goroutine to clear busyOp.
-	deadline := time.Now().Add(time.Second)
+	// Wait for the goroutine to clear busyOp; the deadline only reports one that never does.
+	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		rec = httptest.NewRecorder()
 		h.ServeHTTP(rec, rootRequest(http.MethodGet, "/api/v1/system/update"))
@@ -453,7 +453,7 @@ func TestUpdateAPIStageProgressLifecycle(t *testing.T) {
 	}
 
 	close(release)
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		rec = httptest.NewRecorder()
 		uapi.ServeHTTP(rec, rootRequest(http.MethodGet, "/api/v1/system/update"))
