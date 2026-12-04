@@ -196,6 +196,7 @@ it.each([
   ['only the install seed or a factory reset saved', [{ id: '1', createdAt: '2026-12-04T09:00:00Z', actor: 'system.root', changedObjectCount: 4 }], true],
   ['the setup assistant saved on an empty box', [{ id: '1', createdAt: '2026-12-04T09:00:00Z', actor: 'admin', changedObjectCount: 12 }], false],
   ['the administrator saved after the install seed', [{ id: '2', createdAt: '2026-12-04T09:00:00Z', actor: 'admin', changedObjectCount: 12 }], false],
+  ['root saved after the install seed', [{ id: '2', createdAt: '2026-12-04T09:00:00Z', actor: 'system.root', changedObjectCount: 3 }], false],
 ])('offers the setup assistant when %s: %s', async (_, items, offered) => {
   const fetchMock = fetchRoutes({
     '/api/v1/applies': { pointers, unapplied: false, items: [] },
@@ -208,6 +209,16 @@ it.each([
     await act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
     expect(screen.queryByRole('link', { name: 'Open setup assistant' })).not.toBeInTheDocument();
   }
+});
+
+it('offers the setup assistant only once the install seed\'s apply is confirmed', async () => {
+  fetchRoutes({
+    '/api/v1/applies': { pointers: { ...pointers, live: '1', pending: '1' }, unapplied: false, items: [apply({ state: 'awaiting_confirmation', deadline: '2026-12-04T09:10:00Z' })] },
+    '/api/v1/versions?': { state: 'saved', items: [{ id: '1', createdAt: '2026-12-04T09:00:00Z', actor: 'system.root', changedObjectCount: 4 }] },
+  });
+  mount('/system/session', session(['configuration.read', 'configuration.apply']));
+  expect(await screen.findByRole('button', { name: /Confirm/ })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Open setup assistant' })).not.toBeInTheDocument();
 });
 
 it('says so when the change state cannot be read: no news must not look like nothing pending', async () => {

@@ -16,7 +16,8 @@ export interface ChangeState {
 export async function loadChangeState(api: ApiClient): Promise<ChangeState> {
   const [applies, history] = await Promise.all([api.listApplies(), api.versions(1)]);
   const head = history.items[0];
-  return { applies, head: head?.id ?? '0', setup: !head || head.id === '0' || (head.id === '1' && head.actor === 'system.root') };
+  const seeded = head?.id === '1' && head.actor === 'system.root';
+  return { applies, head: head?.id ?? '0', setup: !head || head.id === '0' || seeded };
 }
 
 // newer compares two saved versions: decimal strings without leading zeros.
