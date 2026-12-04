@@ -1,12 +1,14 @@
 package redact
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -47,7 +49,9 @@ func TestEveryProgramScrubsItsOutput(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		checkFile(t, rel, f)
+		for _, problem := range checkFile(rel, f) {
+			t.Error(problem)
+		}
 		return nil
 	})
 	if err != nil {
@@ -55,7 +59,9 @@ func TestEveryProgramScrubsItsOutput(t *testing.T) {
 	}
 }
 
-func checkFile(t *testing.T, rel string, f *ast.File) {
+// checkFile is what f, at rel, does around the scrub.
+func checkFile(rel string, f *ast.File) (problems []string) {
+	report := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 	imports := map[string]string{} // local name: path
 	for _, s := range f.Imports {
 		p, _ := strconv.Unquote(s.Path.Value)
@@ -65,7 +71,7 @@ func checkFile(t *testing.T, rel string, f *ast.File) {
 		}
 		imports[name] = p
 		if p == "log/syslog" {
-			t.Errorf("%s: imports log/syslog, whose writes Stderr does not scrub", rel)
+			report("%s: imports log/syslog, whose writes Stderr does not scrub", rel)
 		}
 	}
 	selects := func(e ast.Expr, path, sel string) bool {
@@ -80,19 +86,19 @@ func checkFile(t *testing.T, rel string, f *ast.File) {
 		switch n := n.(type) {
 		case *ast.SelectorExpr:
 			if selects(n, "os", "Stderr") {
-				t.Errorf("%s: writes to os.Stderr; take redact.Stderr's writer", rel)
+				report("%s: writes to os.Stderr; take redact.Stderr's writer", rel)
 			}
 		case *ast.CallExpr:
 			for pkg, names := range loggerBuilders {
 				for _, name := range names {
 					if selects(n.Fun, pkg, name) && (len(n.Args) == 0 || !selects(n.Args[0], "io", "Discard")) {
-						t.Errorf("%s: %s.%s builds a logger redact.Stderr does not scrub", rel, pkg, name)
+						report("%s: %s.%s builds a logger redact.Stderr does not scrub", rel, pkg, name)
 					}
 				}
 			}
 		case *ast.BasicLit:
 			if n.Kind == token.STRING && strings.Contains(n.Value, "/run/systemd/journal/") && rel != "internal/addonscript/actions.go" {
-				t.Errorf("%s: writes to the journal around redact", rel)
+				report("%s: writes to the journal around redact", rel)
 			}
 		}
 		return true
@@ -115,8 +121,32 @@ func checkFile(t *testing.T, rel string, f *ast.File) {
 				}
 			}
 			if c, ok := first.(*ast.CallExpr); !ok || !selects(c.Fun, "github.com/andaru-project/andaru/internal/redact", "Stderr") {
-				t.Errorf("%s: main does not start with redact.Stderr()", rel)
+				report("%s: main does not start with redact.Stderr()", rel)
 			}
 		}
+	}
+	return problems
+}
+
+// A main that calls Stderr late, deferred or never is refused.
+func TestGuardRefusesALateStderr(t *testing.T) {
+	for name, body := range map[string]string{
+		"deferred":       "defer redact.Stderr()\nslog.Info(\"start\")",
+		"not first":      "slog.Info(\"start\")\nredact.Stderr()",
+		"in a func lit":  "_ = func() { redact.Stderr() }\nslog.Info(\"start\")",
+		"in an argument": "slog.Info(\"start\", \"w\", redact.Stderr())",
+	} {
+		src := "package main\nimport (\n\"log/slog\"\n\"github.com/andaru-project/andaru/internal/redact\"\n)\nfunc main() {\n" + body + "\n}\n"
+		f, err := parser.ParseFile(token.NewFileSet(), "main.go", src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if problems := checkFile("cmd/x/main.go", f); !slices.Equal(problems, []string{"cmd/x/main.go: main does not start with redact.Stderr()"}) {
+			t.Errorf("%s: %q", name, problems)
+		}
+	}
+	f, _ := parser.ParseFile(token.NewFileSet(), "main.go", "package main\nimport \"github.com/andaru-project/andaru/internal/redact\"\nfunc main() {\nstderr := redact.Stderr()\n_ = stderr\n}\n", 0)
+	if problems := checkFile("cmd/x/main.go", f); len(problems) > 0 {
+		t.Errorf("a main that starts with it: %q", problems)
 	}
 }

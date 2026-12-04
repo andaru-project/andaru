@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -190,14 +191,17 @@ func modeFor(path string) string {
 	}
 }
 
-// placedSecrets are the secrets a generation file holds: the whole of a private or pre-shared key or an add-on's
-// secret, the password of OpenVPN's auth.txt and of pppd's options, and swanctl.conf's secrets.
+// placedSecrets are the secrets a generation file holds: a PEM file's private keys (a bundle's too, not its
+// certificates), the whole of another key, pre-shared key or add-on secret, the password of OpenVPN's auth.txt and
+// of pppd's options, and swanctl.conf's secrets.
 func placedSecrets(path string, data []byte) []string {
 	text := string(data)
+	if keys := privateKeys(text); keys != nil && (addonCert.MatchString(path) || ipsecKey(path) || path == metricsKey || openvpnSecret(path)) {
+		return keys
+	}
 	switch {
 	case wireguardKey.MatchString(path) || isAddonSecret(path) || ipsecKey(path) || path == metricsKey ||
-		(addonCert.MatchString(path) || openvpnFile.MatchString(path)) && strings.HasSuffix(path, ".key"),
-		addonCert.MatchString(path) && strings.Contains(text, "PRIVATE KEY"): // a bundle: the chain, then the key
+		(addonCert.MatchString(path) || openvpnFile.MatchString(path)) && strings.HasSuffix(path, ".key"):
 		return []string{text}
 	case openvpnSecret(path): // auth.txt: the user name, then the password
 		_, password, _ := strings.Cut(text, "\n")
@@ -215,6 +219,26 @@ func placedSecrets(path string, data []byte) []string {
 		}
 	}
 	return out
+}
+
+// privateKeys are the bodies of the PEM private keys in text, as their lines appear in it, without the armour and
+// the certificates beside them, which a log may quote and are no secret.
+func privateKeys(text string) []string {
+	var keys []string
+	for rest := []byte(text); ; {
+		var b *pem.Block
+		if b, rest = pem.Decode(rest); b == nil {
+			return keys
+		}
+		if strings.HasSuffix(b.Type, "PRIVATE KEY") {
+			body := base64.StdEncoding.EncodeToString(b.Bytes)
+			var lines []string
+			for len(body) > 64 {
+				lines, body = append(lines, body[:64]), body[64:]
+			}
+			keys = append(keys, strings.Join(append(lines, body), "\n"))
+		}
+	}
 }
 
 // learn adds secrets a helper read (keys, passwords, tokens it places) to those its logs are scrubbed of

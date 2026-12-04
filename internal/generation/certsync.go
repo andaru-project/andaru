@@ -125,7 +125,9 @@ func (r Realizer) SyncCertificates(ctx context.Context, s CertSync) error {
 			pems = append(pems, pair.Key)
 		}
 	}
-	learn(slices.DeleteFunc(pems, func(p string) bool { return !strings.Contains(p, "PRIVATE KEY") })...)
+	for _, p := range pems {
+		learn(privateKeys(p)...)
+	}
 	if r.StateDir != "" {
 		if _, err := os.Stat(r.dir()); err == nil {
 			unlock, err := r.lock()
