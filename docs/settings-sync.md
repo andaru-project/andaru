@@ -1,0 +1,165 @@
+# Settings sync
+
+Andaru can back up its settings to a Git repository. After each saved version, and each change to the users, the
+node commits the settings to a local repository, signs the commit with its own SSH key, and pushes it to the
+repository over SSH. Secret values are encrypted before they are committed; everything else is plain JSON, so the
+history reads as a log of every change.
+
+This version backs up one node. It never imports anything from the repository except through a restore. The settings
+live on **System › Backups**, in the **Settings repository** panel.
+
+## What the repository holds
+
+```
+shared/manifest.json
+shared/config.json
+shared/secrets.json
+shared/users.json
+shared/user-credentials.json
+nodes/<node>/manifest.json
+nodes/<node>/config.json
+nodes/<node>/secrets.json
+```
+
+Each secret value is written as `ENC[age:…]` on a line of its own, encrypted to the node's sync identity, so changing
+one secret changes one line. Each commit's message names what changed and ends with a trailer naming the saved
+version, such as `Andaru-Saved-Version: 41`. The node pushes to the `main` branch, fast-forward only.
+
+## Before you start
+
+- **An empty, private repository** reachable over SSH, whose server offers an ed25519 host key (GitHub, GitLab and
+  current OpenSSH servers do). Empty means it has no `main` branch: create it without a README. To bring an existing
+  repository's settings onto a node, restore from it instead (below).
+- **Deploy keys allowed.** The node pushes with a deploy key that needs write access. GitHub organizations can turn
+  deploy keys off (**Organization settings › Member privileges › Deploy keys**); while they are off, GitHub refuses to
+  add the key with "Deploy keys are disabled for this repository". Turn them on, or use a repository under a personal
+  account.
+- **An account** (not an API token) with the capabilities `backups.create` and `backups.exportSecrets`, and its
+  password. Generating the identity, downloading it and enabling sync each ask for the password again.
+
+## Set up
+
+1. Enter the **Repository URL**, such as `git@github.com:example/firewall-settings.git`, and the **Node name**, which
+   names this node's folder under `nodes/`. Choose **Save and probe**. The panel now shows the node's **Deploy key**
+   and **Signing key**.
+2. Add the **Deploy key** to the repository, with write access.
+3. The panel shows the SSH host key the server offered. Compare its fingerprint with the one your Git host publishes
+   (GitHub lists its fingerprints in its documentation), then choose **Confirm host key**. Every push checks the server
+   against it. The node then probes the repository with the deploy key; if the probe fails because the key was not
+   added yet, add it and choose **Probe again**.
+4. Enter your account password and choose **Generate identity**. This creates the sync identity that encrypts the
+   secret values.
+5. Enter a passphrase twice and your account password, and choose **Download identity file**. Sync cannot be enabled
+   until the identity file has been downloaded.
+6. Enter your account password and choose **Enable settings sync**. The node commits and pushes the current settings
+   at once, and every change after that.
+
+The panel then shows the last commit and the last push.
+
+## Keep these safe
+
+- **The identity file and its passphrase.** Once every node is lost, they are the only way to read the secret values in
+  the repository. Store them apart from the node, such as in a password manager. A restore installs the same identity,
+  so they stay valid after it.
+- **The signing key** (its public half, shown in the panel). A restore asks which keys may have signed the repository's
+  commits; without this key, you cannot verify the commits this node pushed. Keep a copy with the identity file, and
+  keep the copy current: a restored node has a new one.
+
+The deploy key needs no copy. A restored node generates a new one.
+
+## Protect the repository
+
+A restore checks the repository itself, against the allowed signers you enter: it restores a head commit only if an
+allowed signer signed it, it is not a merge, and it changes only what its signer may change. It warns about earlier
+commits that fail the same checks (below). The repository should still refuse anything else, so that nobody can
+rewrite it without your knowing:
+
+- **Let only the nodes push to `main`.** Give write access to no one but the deploy keys and the administrators who
+  need it, and block force pushes and branch deletion.
+  - On GitHub, add two rulesets for `main`, since a bypass covers every rule in its ruleset. One restricts updates,
+    with **Deploy keys** on its bypass list. The other blocks force pushes and deletion, with no deploy keys on its
+    bypass list. Rulesets on private repositories need a paid plan. To repair the repository (see "When a push
+    fails"), put an administrator on both bypass lists, or turn both rulesets off while repairing.
+  - GitHub's **Require signed commits** rule does not work here. GitHub verifies a signature against the keys of
+    its user accounts, not against Andaru's signers, so it marks every node commit "Unverified" and refuses the push.
+- **On a server you run, accept signed commits only.** A `pre-receive` hook can check each pushed commit against the
+  same allowed signers a restore uses. It needs Git 2.34 or later and OpenSSH's `ssh-keygen` on the server:
+
+  ```sh
+  #!/bin/sh
+  # pre-receive: refuse rewriting or deleting a branch, merges, and commits not signed by an allowed signer.
+  signers=/srv/git/allowed_signers
+  zero=0000000000000000000000000000000000000000
+  while read -r old new ref; do
+    [ "$new" = "$zero" ] && { echo "deleting $ref is not allowed"; exit 1; }
+    if [ "$old" = "$zero" ]; then range=$new; else range=$old..$new; fi
+    [ "$old" = "$zero" ] || git merge-base --is-ancestor "$old" "$new" ||
+      { echo "rewriting $ref is not allowed"; exit 1; }
+    [ -z "$(git rev-list --merges "$range")" ] || { echo "merges are not allowed"; exit 1; }
+    commits=$(git rev-list "$range") || exit 1
+    for commit in $commits; do
+      git -c gpg.ssh.allowedSignersFile="$signers" verify-commit "$commit" >/dev/null 2>&1 ||
+        { echo "commit $commit is not signed by an allowed signer"; exit 1; }
+    done
+  done
+  ```
+
+  The file holds one signer per line, such as `node:firewall-1 ssh-ed25519 AAAA…` (the node's signing key). Before
+  a restore, add the new node's signing key, or the hook refuses its pushes. The hook does not check which files a
+  signer changes; a restore does. To repair the repository, an administrator on the server moves `main` with
+  `git update-ref`, which the hook does not see.
+
+## When a push fails
+
+The reason the repository or the network gave is shown in the notification and in the panel, under **The last push
+failed**.
+
+- **The repository cannot be reached.** The node raises the notification "The settings repository cannot be reached",
+  keeps its commits, and keeps trying. Settings keep saving. Once the push gets through, it sends every waiting
+  commit, and the notification clears. A missing deploy key, or one added without write access, fails this way too:
+  check the key if the reason says the server refused the connection or the permission.
+- **The repository refused the push.** The node raises the notification "The settings repository refused a push" and
+  keeps its commits. Either the repository holds commits this node does not have, such as one pushed from a clone, or
+  a rule or hook refused the node's commit; the reason says which. Backups stop until the repository is fixed, because
+  this version does not pull.
+
+  If a rule or hook refused the push, change the rule, or add the node's signing key to the hook's allowed signers.
+  Otherwise, put `main` back on the newest commit this node pushed. In a clone, list the commits with
+  `git log --format='%H %ae %s'`: the node's commits carry its node name as the author's email. Then run
+  `git push --force origin <commit>:main`. This throws away the commits after it, so keep anything you need from them
+  first. The node does not retry a refused push on its own: its next change, or disabling and enabling sync, pushes
+  every commit it holds.
+
+## Restore from the repository
+
+A restore replaces a node's settings, secrets and users with the repository's shared settings and one node's folder,
+then enables sync on it. Use it to rebuild a lost node, such as after reinstalling it.
+
+It needs an account with the capabilities `backups.create`, `backups.restore` and `backups.exportSecrets`, the
+identity file and its passphrase, and the lost node's signing key.
+
+1. On the new node, enter the **Repository URL** and the **Node name** of the folder to restore, and choose **Save and
+   probe**. Add the new node's **Deploy key** to the repository, then confirm the host key as in setup. If the server
+   runs a `pre-receive` hook, add the new node's **Signing key** to its allowed signers now: the restore pushes at
+   once. Once the probe finds the repository not empty, the panel shows **Restore from the repository**.
+2. Enter the **Allowed signers**, one per line: `node:<name>` or `admin:<label>`, then an SSH public key. Enter at
+   least the lost node's signing key, such as `node:firewall-1 ssh-ed25519 AAAA…`, and any earlier signing keys of the
+   same node you still have.
+3. Choose **Fetch**. The node fetches the repository and verifies its head. Check the commit, signer and date it
+   shows, and continue only if you expect them.
+4. Choose the **Identity file**, enter its passphrase, and choose **Preview restore** to see what changes.
+5. Enter your account password and choose **Restore and enable sync**. The node pushes at once.
+
+The restored node signs with a new signing key. Keep a copy of it, as at setup, and give it the node's name
+(`node:<name>`) wherever you list allowed signers: in the next restore, and in a `pre-receive` hook.
+
+### "Earlier commits failed their checks"
+
+The head that is restored passed every check. The warning means that commits below it did not: they are unsigned,
+signed by a key that is not an allowed signer, merges, or change files their signer may not change. The preview lists
+the first 20, newest first, and the restore raises a notification.
+
+A commit signed by an earlier key of the same node, such as one replaced by an earlier restore, fails this way too.
+Add that key to the allowed signers if you have it. Otherwise, look at each listed commit in the repository. If you
+did not expect it, someone changed the repository without a node's key: protect the repository (above), and check
+the head's settings before you rely on them.
