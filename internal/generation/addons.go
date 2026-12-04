@@ -847,7 +847,6 @@ func (r Realizer) SyncAddonBusTokens(_ context.Context, tokens map[string]string
 		if tok == "" || len(tok) > 256 || strings.ContainsAny(tok, "\x00\r\n") {
 			return fmt.Errorf("invalid bus token for add-on %q", slug)
 		}
-		learn(tok)
 	}
 	if r.StateDir != "" {
 		if _, err := os.Stat(r.dir()); err == nil {
@@ -1217,7 +1216,7 @@ func (r Realizer) HandleAddonEvent(ctx context.Context, ev AddonEvent) error {
 	for _, f := range g.Files {
 		if isAddonSecret(f.Path) {
 			if data, err := g.content(r.dir(), f); err == nil {
-				learn(placedSecrets(f.Path, data)...)
+				learn(string(data))
 			}
 		}
 	}
