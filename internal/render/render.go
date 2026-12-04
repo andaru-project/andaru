@@ -67,6 +67,7 @@ func Network(in Input) (Result, error) {
 	r.upnp()
 	r.metrics()
 	r.journal()
+	r.syslog()
 	r.web()
 	r.openvpn()
 	r.virtualAddresses()

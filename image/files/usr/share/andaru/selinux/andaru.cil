@@ -17,3 +17,7 @@
 ; its configuration names.
 (allow openvpn_t port_type (tcp_socket (name_bind name_connect)))
 (allow openvpn_t port_type (udp_socket (name_bind)))
+; rsyslog runs as syslogd_t, which reads its configuration type. Andaru writes rsyslog's configuration and a TLS
+; forwarding's CA here. A syslog server listens on any port the log settings name, 514 being rsh_port_t for TCP.
+(filecon "/run/andaru-syslog(/.*)?" any (system_u object_r syslog_conf_t ((s0) (s0))))
+(allow syslogd_t port_type (tcp_socket (name_connect)))

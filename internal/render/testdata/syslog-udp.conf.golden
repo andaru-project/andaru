@@ -1,0 +1,19 @@
+# Rendered by Andaru from the log settings. rsyslog.service runs on this file while it exists.
+global(workDirectory="/var/lib/rsyslog")
+module(load="imjournal" StateFile="imjournal.state" IgnorePreviousMessages="on")
+if ($!_TRANSPORT == "kernel" and $msg startswith "andaru ")
+  or $!_SYSTEMD_UNIT == "kea-dhcp4.service" or $!_SYSTEMD_UNIT == "kea-dhcp6.service"
+  or $!_SYSTEMD_UNIT == "unbound.service"
+  or $!SYSLOG_IDENTIFIER == "andaru" or $!SYSLOG_IDENTIFIER == "andaru-engine" or $!SYSLOG_IDENTIFIER == "andaru-web" or $!SYSLOG_IDENTIFIER == "andaru-outbound" or $!SYSLOG_IDENTIFIER == "andaru-metrics" or $!SYSLOG_IDENTIFIER == "andaru-update-check" then {
+  action(type="omfwd"
+    target="logs.example.com"
+    port="514"
+    template="RSYSLOG_SyslogProtocol23Format"
+    protocol="udp"
+    queue.type="LinkedList"
+    queue.filename="forward"
+    queue.maxDiskSpace="256m"
+    queue.saveOnShutdown="on"
+    action.resumeRetryCount="-1"
+    action.resumeInterval="10")
+}

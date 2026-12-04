@@ -230,7 +230,7 @@ func (r Realizer) Boot(ctx context.Context) (result error) {
 			slog.Error("start miniupnpd", "error", err)
 		}
 		if err := r.bootMetrics(ctx, set); err != nil {
-			slog.Error("start the metrics listener", "error", err)
+			slog.Error("start the metrics listener and log forwarding", "error", err)
 		}
 		if err := r.journal(ctx, nil, set); err != nil {
 			slog.Error("set the log retention", "error", err)

@@ -117,3 +117,57 @@ func TestMetricsCertificateSync(t *testing.T) {
 		t.Fatalf("an unchanged certificate restarted it: %v %q", err, b.net.argv)
 	}
 }
+
+// rsyslog starts with forwarding, restarts when its configuration or CA changed, stops when forwarding goes, and is
+// queued at boot behind the generation that forwards.
+func TestSyslogLifecycle(t *testing.T) {
+	for path, mode := range map[string]string{syslogConf: "0644", syslogCA: "0644"} {
+		if !allowed(path) || modeFor(path) != mode {
+			t.Errorf("%s: allowed %v, mode %s", path, allowed(path), modeFor(path))
+		}
+	}
+	b := newBench(t)
+	b.live(one)
+	step := func(set map[string]string) {
+		t.Helper()
+		b.net.argv = nil
+		id := b.gen(set)
+		if err := b.r.Activate(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.r.Confirm(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	forward := func(conf, ca string) map[string]string {
+		m := map[string]string{"50-andaru-eth0.network": uplinkDHCP, syslogConf: conf}
+		if ca != "" {
+			m[syslogCA] = ca
+		}
+		return m
+	}
+	step(forward("a", ""))
+	if b.net.ran("systemctl restart --no-block "+syslogUnit) != 1 {
+		t.Fatalf("not started: %q", b.net.argv)
+	}
+	step(forward("a", ""))
+	if slices.ContainsFunc(b.net.argv, func(a string) bool { return strings.Contains(a, syslogUnit) && !strings.Contains(a, "is-active") }) {
+		t.Fatalf("unchanged configuration touched rsyslog: %q", b.net.argv)
+	}
+	step(forward("a", "CA"))
+	if b.net.ran("systemctl restart --no-block "+syslogUnit) != 1 {
+		t.Fatalf("a new CA: %q", b.net.argv)
+	}
+	b.reboot()
+	b.net.argv = nil
+	if err := b.r.Boot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if b.net.ran("systemctl start --no-block "+syslogUnit) != 1 {
+		t.Fatalf("not queued at boot: %q", b.net.argv)
+	}
+	step(one)
+	if b.net.ran("systemctl stop "+syslogUnit) != 1 || b.exists(syslogConf[1:]) || b.exists(syslogCA[1:]) {
+		t.Fatalf("not stopped: %q", b.net.argv)
+	}
+}

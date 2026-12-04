@@ -498,6 +498,9 @@ func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []st
 	if err := r.journal(ctx, from, to); err != nil {
 		return err
 	}
+	if err := r.syslog(ctx, from, to); err != nil {
+		return err
+	}
 	if err := r.addons(ctx, from, to); err != nil {
 		return err
 	}

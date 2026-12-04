@@ -18,3 +18,56 @@ func TestLogRetention(t *testing.T) {
 		refusedAt(t, with(days), "/logs/retentionDays")
 	}
 }
+
+// Forwarding names a server, a transport and at least one source; a CA is a TLS forwarding's, and of this
+// configuration. A disabled one keeps its syntax.
+func TestLogForwarding(t *testing.T) {
+	with := func(f map[string]any) map[string]any {
+		d := openvpnFixture(t)
+		base := map[string]any{"enabled": true, "host": "logs.example.com", "transport": "udp", "sources": []any{"firewall", "andaru"}}
+		for k, v := range f {
+			if v == nil {
+				delete(base, k)
+			} else {
+				base[k] = v
+			}
+		}
+		d["logs"] = map[string]any{"forwarding": base}
+		return d
+	}
+	for name, f := range map[string]map[string]any{
+		"udp by name":     {},
+		"tcp by address":  {"host": "192.0.2.10", "transport": "tcp", "port": 1514},
+		"tls by IPv6":     {"host": "2001:db8::1", "transport": "tls"},
+		"tls with its CA": {"transport": "tls", "caId": ipsCA},
+		"disabled":        {"enabled": false},
+	} {
+		got := accepted(t, with(f))
+		if got.Logs == nil || got.Logs.Forwarding == nil || got.Logs.RetentionDays != 0 {
+			t.Fatalf("%s: %+v", name, got.Logs)
+		}
+	}
+	const p = "/logs/forwarding"
+	for name, c := range map[string]struct {
+		f    map[string]any
+		path string
+	}{
+		"no host":         {map[string]any{"host": nil}, p},
+		"URL host":        {map[string]any{"host": "udp://logs.example.com"}, p + "/host"},
+		"host and port":   {map[string]any{"host": "logs.example.com:514"}, p + "/host"},
+		"quoted host":     {map[string]any{"host": `a" b`}, p + "/host"},
+		"numeric name":    {map[string]any{"host": "10.1"}, p + "/host"},
+		"zoned address":   {map[string]any{"host": "fe80::1%eth0"}, p + "/host"},
+		"port 0":          {map[string]any{"port": 0}, p + "/port"},
+		"transport":       {map[string]any{"transport": "relp"}, p + "/transport"},
+		"no source":       {map[string]any{"sources": []any{}}, p + "/sources"},
+		"unknown source":  {map[string]any{"sources": []any{"kernel"}}, p + "/sources/0"},
+		"source twice":    {map[string]any{"sources": []any{"dns", "dns"}}, p + "/sources/1"},
+		"CA over UDP":     {map[string]any{"caId": ipsCA}, p + "/caId"},
+		"unknown CA":      {map[string]any{"transport": "tls", "caId": "ca_00000000-0000-4000-8000-0000000000ff"}, p + "/caId"},
+		"disabled, bad":   {map[string]any{"enabled": false, "host": "a b"}, p + "/host"},
+		"unknown setting": {map[string]any{"clientCertificate": "x"}, p},
+	} {
+		t.Run(name, func(t *testing.T) { refusedAt(t, with(c.f), c.path) })
+	}
+}

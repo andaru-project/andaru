@@ -24,6 +24,8 @@ disable miniupnpd.service
 # Started by andaru realize only while a generation holds node_exporter's arguments; the listener likewise has no
 # [Install] section.
 disable prometheus-node-exporter.service
+# Started by andaru realize only while a generation forwards logs to a syslog server.
+disable rsyslog.service
 disable sshd.service
 disable zincati.service
 disable NetworkManager.service

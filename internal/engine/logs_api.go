@@ -33,7 +33,7 @@ const (
 	logsTimeout      = 10 * time.Second
 )
 
-// logSources are journalctl's matches for each source.
+// logSources are journalctl's matches for each source; internal/render/syslog.go forwards the same entries.
 var logSources = map[string][]string{
 	// nftables logs a rule's packets to the kernel log, prefixed "andaru <rule id> " (internal/render/nft.go).
 	"firewall": {"--case-sensitive=true", "--grep=^andaru ", "_TRANSPORT=kernel"},

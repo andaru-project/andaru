@@ -1,6 +1,61 @@
 package config
 
-// logSettings is how long the journal keeps logs. Without it the image's default applies, 30 days.
+import (
+	"fmt"
+	"slices"
+
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// Message keys of the log settings.
+const (
+	logsForwardingHostInvalid msg.Key = "config.logs.forwardingHostInvalid"
+	logsForwardingSourceTwice msg.Key = "config.logs.forwardingSourceTwice"
+	logsForwardingCaNotTLS    msg.Key = "config.logs.forwardingCaNotTls"
+)
+
+// logSettings is how long the journal keeps logs, and where it forwards them. Without a retention the image's default
+// applies, 30 days.
 type logSettings struct {
-	RetentionDays int `json:"retentionDays"`
+	RetentionDays int            `json:"retentionDays,omitempty"`
+	Forwarding    *logForwarding `json:"forwarding,omitempty"`
+}
+
+// logForwarding sends the journal's entries of Sources to one syslog server, in RFC 5424. Port 0 is the transport's
+// default; CAID, for TLS only, names the CA that signs the server's certificate, and without it the system trust store
+// checks it.
+type logForwarding struct {
+	Enabled   bool     `json:"enabled"`
+	Host      string   `json:"host"`
+	Port      int      `json:"port,omitempty"`
+	Transport string   `json:"transport"`
+	Sources   []string `json:"sources"`
+	CAID      string   `json:"caId,omitempty"`
+}
+
+// validateLogs checks the forwarding server and the references the schema cannot. A disabled forwarding renders
+// nothing, but it keeps its own syntax so it can be enabled as it is.
+func validateLogs(d *declaration) []FieldError {
+	if d.Logs == nil || d.Logs.Forwarding == nil {
+		return nil
+	}
+	f := d.Logs.Forwarding
+	var out []FieldError
+	bad := func(path string, e *msg.Error) { out = append(out, fieldError(path, e)) }
+	if !validHost(f.Host) {
+		bad("/logs/forwarding/host", msg.New(logsForwardingHostInvalid))
+	}
+	for j, s := range f.Sources {
+		if slices.Contains(f.Sources[:j], s) {
+			bad(fmt.Sprintf("/logs/forwarding/sources/%d", j), msg.New(logsForwardingSourceTwice))
+		}
+	}
+	switch {
+	case f.CAID == "":
+	case f.Transport != "tls":
+		bad("/logs/forwarding/caId", msg.New(logsForwardingCaNotTLS))
+	case !slices.ContainsFunc(d.PKI.CAs, func(c pkiCA) bool { return c.ID == f.CAID }):
+		bad("/logs/forwarding/caId", msg.New(fieldCaUnknown))
+	}
+	return out
 }

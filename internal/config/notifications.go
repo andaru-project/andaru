@@ -202,12 +202,18 @@ func ntfyServer(s string) bool {
 	return e == nil && webhookURL(s) && u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == ""
 }
 
+// validHost reports whether h is a host name or an IP address without a zone; a name's last label is not numeric.
+func validHost(h string) bool {
+	labels := strings.Split(h, ".")
+	_, numeric := strconv.Atoi(labels[len(labels)-1])
+	a, e := netip.ParseAddr(h)
+	return e == nil && a.Zone() == "" || searchDomain.MatchString(strings.ToLower(h)) && numeric != nil
+}
+
 // validateEmail checks an e-mail channel's server and addresses. No field may hold a control character, so none can
 // add a header or an SMTP command.
 func validateEmail(m *email, p string, bad func(string, *msg.Error)) {
-	labels := strings.Split(m.Host, ".")
-	_, numeric := strconv.Atoi(labels[len(labels)-1])
-	if a, e := netip.ParseAddr(m.Host); (e != nil || a.Zone() != "") && (!searchDomain.MatchString(strings.ToLower(m.Host)) || numeric == nil) {
+	if !validHost(m.Host) {
 		bad(p+"/host", msg.New(notificationsSmtpHostInvalid))
 	}
 	if invalidText(m.Username, true) {
