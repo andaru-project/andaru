@@ -30,7 +30,8 @@ type harness struct {
 	dir    string
 	bus    *Bus
 	socket string
-	mem    *memListener // instead of the socket, in a synctest bubble
+	inMem  bool         // clients connect through mem instead of the socket, for a synctest bubble
+	mem    *memListener // made anew at each start: the bus closes its listeners
 	opt    Options
 }
 
@@ -45,10 +46,7 @@ func openHarness(t *testing.T, o Options, mem bool) *harness {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	h := &harness{t: t, dir: dir, opt: o}
-	if mem {
-		h.mem = newMemListener()
-	}
+	h := &harness{t: t, dir: dir, opt: o, inMem: mem}
 	h.start()
 	t.Cleanup(func() { h.bus.Close() })
 	return h
@@ -57,8 +55,8 @@ func openHarness(t *testing.T, o Options, mem bool) *harness {
 func (h *harness) start() {
 	h.t.Helper()
 	var l net.Listener
-	if h.mem != nil {
-		h.mem = newMemListener() // the bus closes its listeners
+	if h.inMem {
+		h.mem = newMemListener()
 		l = h.mem
 	} else {
 		h.socket = filepath.Join(h.dir, "bus.sock")
@@ -103,7 +101,7 @@ func (h *harness) dial(user string) *Client {
 func (h *harness) dialAs(user, token string) (*Client, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if h.mem != nil {
+	if h.inMem {
 		return h.mem.dial(ctx, user, token)
 	}
 	return Dial(ctx, h.socket, user, token)
@@ -140,15 +138,18 @@ func (l *memListener) Addr() net.Addr { return &net.UnixAddr{Name: "mem", Net: "
 // dial connects a client as user with token.
 func (l *memListener) dial(ctx context.Context, user, token string) (*Client, error) {
 	client, server := net.Pipe()
+	var err error
 	select {
 	case l.conns <- server:
 		return hello(ctx, client, user, token)
 	case <-l.done:
+		err = net.ErrClosed
 	case <-ctx.Done():
+		err = ctx.Err()
 	}
 	client.Close()
 	server.Close()
-	return nil, net.ErrClosed
+	return nil, err
 }
 
 func (h *harness) publish(topic, payload string, durable bool) {

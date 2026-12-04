@@ -219,6 +219,7 @@ func TestFailedReloadIsRetried(t *testing.T) {
 func TestLeaseSyncWaitsForGenerationChanges(t *testing.T) {
 	b := newBench(t)
 	b.kea(lease{"192.168.40.130", "laptop-1", 0, 1, 7200, 100}) // outside the bubble: a socket's waits are not durable
+	b.r.LeaseSettle = 0                                         // so the sync's first wait is for the lock, which synctest.Wait then finds it in
 	unlock, err := b.r.lock()
 	if err != nil {
 		t.Fatal(err)

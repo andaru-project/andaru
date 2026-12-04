@@ -705,10 +705,10 @@ func TestSyncInvalidPushIsRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Service{Log: slog.New(slog.DiscardHandler)}
+	s := &Service{Log: slog.New(slog.DiscardHandler), Sync: &syncQueue{wake: make(chan struct{}, 1)}}
 	for _, payload := range []string{string(newer), `{"type":"sync.push.v1","data":{"id":"c","commit":7}}`} {
-		if r := s.handleSyncPush(bus.Message{Topic: gitsync.PushTopic, Payload: []byte(payload)}); r != nil {
-			t.Fatalf("answered %s: %+v", payload, r)
+		if r := s.handleSyncPush(bus.Message{Topic: gitsync.PushTopic, Payload: []byte(payload)}); r != nil || s.Sync.Push != nil {
+			t.Fatalf("answered or queued %s: %+v %+v", payload, r, s.Sync.Push)
 		}
 	}
 }

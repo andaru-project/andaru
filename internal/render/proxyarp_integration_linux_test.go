@@ -92,7 +92,7 @@ func TestProxyARPInNamespace(t *testing.T) {
 	for _, host := range []string{"10.2.0.2", "10.3.0.5"} {
 		l.must(l.wan, "ip", "route", "add", host+"/32", "dev", "w0")
 		l.pings(l.wan, host)
-		if ok, out := l.unanswered(l.wan, "w0", host); !ok {
+		if unanswered, out := l.unanswered(l.wan, "w0", host); !unanswered {
 			t.Errorf("the WAN answered ARP for %s: %s", host, out)
 		}
 	}
