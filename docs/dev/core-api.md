@@ -54,7 +54,7 @@ sudo "$BUILD_DIR/andaru" ctl links
 sudo "$BUILD_DIR/andaru" ctl openapi
 ```
 
-Create the first administrator from the root console with `andaru ctl users bootstrap-admin --login <login> [--display-name <name>]`. It asks for the password twice, then for `BOOTSTRAP` to confirm.
+The engine creates the first administrator when it starts with an empty identity store: login `admin`, password `admin`, which must be changed at the first sign-in before anything else is allowed.
 
 The default endpoint is `/run/andaru/engine.sock`. An explicitly selected endpoint is supported on both commands; flags precede the CLI operation:
 
@@ -325,21 +325,18 @@ A restore journal whose configuration must still be published but cannot be here
 ## Factory reset
 
 `andaru ctl factory-reset run` deletes every Andaru account, setting, saved version,
-generation and audit record under `/var/lib/andaru`, and brings the box back on a
-network the operator chose beforehand. It is root-only and interactive, with no
+generation and audit record under `/var/lib/andaru`, and brings the box back on the
+management LAN an administrator last used. It is root-only and interactive, with no
 flags. A WebUI control for the same reset comes with the WebUI.
 
 ```sh
-# Optional, beforehand: keep the current saved head as the post-reset network.
-sudo andaru ctl kept store-recovery
 sudo andaru ctl factory-reset run
 sudo andaru ctl factory-reset status
 # Only before andaru-factory-reset.service has begun stopping Andaru:
 sudo andaru ctl factory-reset abort
 ```
 
-`run` asks for the new `admin` password (empty means `admin`; anything else must
-meet the password policy), offers a portable backup with secrets, asks whether to
+`run` offers a portable backup with secrets, asks whether to
 reboot when done (default no), and requires the phrase `FACTORY RESET`. It then
 writes the journal in `/var/lib/andaru-reset/` and starts
 `andaru-factory-reset.service`, so the reset continues when the SSH session drops.
@@ -350,15 +347,13 @@ of `/var/lib/andaru`, keeping the directory and its marker `.andaru-reset`. It
 refuses to start when a mount sits inside the tree, and stops when the tree it
 finds lacks the marker, as after a boot without the data partition. It writes a
 fresh tree: the record that Andaru ran the host's network, empty configuration, the
-`admin` account, and a `recovery.completed` audit event with reason
+`admin` account with the password `admin`, which must be changed at the first sign-in
+before anything else, and a `recovery.completed` audit event with reason
 `factory_reset_backup_written` or `factory_reset_backup_skipped`. The engine then
-applies and confirms, in order:
+applies and confirms `/var/lib/andaru-kept/last-lan/`, the management LAN's settings.
+Its delegated IPv6 becomes none: the uplink it came from is not kept.
 
-1. `/var/lib/andaru-kept/recovery/`, when stored;
-2. `/var/lib/andaru-kept/last-lan/`, when the recovery copy is missing or does not
-   come up. Its delegated IPv6 becomes none: the uplink it came from is not kept.
-
-With neither, the box stays console-required behind deny-all: log in at the console
+When it is missing or does not come up, the box stays console-required behind deny-all: log in at the console
 and use the root CLI. Old accounts never come back, `first/` is never read, and
 `/var/lib/andaru-kept` and `/etc/andaru` are not touched.
 A box whose network Andaru never ran keeps its own network; only the state is reset,
@@ -369,10 +364,12 @@ A power loss resumes the reset at boot. From the first stop until the fresh tree
 exists, boot loads only deny-all (nothing at all on a host whose network Andaru never
 ran), and the engine and every realize job wait; a planned reset fences nothing yet.
 A copy whose apply a crash cut, or whose apply stayed unconfirmed, counts as not up:
-the reset rolls it back and moves on to the next one. A management copy left without
+the reset rolls it back and requires the console. A management copy left without
 an address of its own is refused.
 
 ### Qualification evidence (2026-11-18)
+
+This run predates #423, which removed `recovery/`; the reset now comes back on `last-lan/` only.
 
 Run on the Proxmox lab VMs `andaru-lab` (114, netplan cloud image, WAN `10.0.1.19/16`
 static with a gateway) and `andaru-ifupdown-lab` (117, ifupdown with dhcpcd, WAN by

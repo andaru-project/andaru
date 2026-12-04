@@ -33,7 +33,6 @@ func TestDisasterBootOrder(t *testing.T) {
 	keptRoot := filepath.Join(t.TempDir(), "kept")
 	writeCopy(t, keptRoot, "last-lan", "last")
 	writeCopy(t, keptRoot, "first", "first")
-	writeCopy(t, keptRoot, "recovery", "recovery")
 	r := Realizer{StateDir: state, Root: root, KeptRoot: keptRoot, Now: timeNow, Run: (&fakeNetworkd{root: root}).run}
 	if err := r.Boot(t.Context()); err != nil {
 		t.Fatal(err)
@@ -48,13 +47,13 @@ func TestDisasterBootOrder(t *testing.T) {
 	if got := marker(t, root); got != "first" {
 		t.Fatalf("selected %s", got)
 	}
+	// An emptied copy still marks the box as set up, so it does not get the factory network.
 	_ = os.RemoveAll(filepath.Join(keptRoot, "first"))
-	if err := r.Boot(t.Context()); err == nil || !strings.Contains(err.Error(), "CONSOLE_REQUIRED") {
-		t.Fatalf("both missing: %v", err)
+	if err := os.Mkdir(filepath.Join(keptRoot, "first"), 0o700); err != nil {
+		t.Fatal(err)
 	}
-	writeCopy(t, keptRoot, "recovery", "recovery")
 	if err := r.Boot(t.Context()); err == nil || !strings.Contains(err.Error(), "CONSOLE_REQUIRED") {
-		t.Fatal("recovery was selected")
+		t.Fatalf("both unreadable: %v", err)
 	}
 }
 

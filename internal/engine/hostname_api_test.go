@@ -3,82 +3,13 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/andaru-project/andaru/internal/config"
 )
-
-func TestSetupCodeStoreLifecycleAndPerSourceRateLimit(t *testing.T) {
-	dir := t.TempDir()
-	now := time.Date(2026, 11, 24, 18, 0, 0, 0, time.UTC)
-	store := &setupCodeStore{stateDir: dir, now: func() time.Time { return now }}
-
-	code, err := store.Current()
-	if err != nil {
-		t.Fatalf("Current: %v", err)
-	}
-	if len(code) != 19 || strings.Count(code, "-") != 3 {
-		t.Fatalf("unexpected formatted code %q", code)
-	}
-	info, err := os.Stat(filepath.Join(dir, "setup-code"))
-	if err != nil {
-		t.Fatalf("stat setup-code: %v", err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		t.Fatalf("setup-code mode: got %o, want 0600", info.Mode().Perm())
-	}
-
-	// Reload from disk returns the exact same code.
-	reloaded := newSetupCodeStore(dir)
-	again, err := reloaded.Current()
-	if err != nil || again != code {
-		t.Fatalf("reloaded code: got %q (%v), want %q", again, err, code)
-	}
-
-	// Case-insensitive and dash-free verification succeeds.
-	if err := store.Verify("192.0.2.10", strings.ToLower(strings.ReplaceAll(code, "-", ""))); err != nil {
-		t.Fatalf("Verify normalized valid code: %v", err)
-	}
-
-	// Five bad attempts from one source rate-limit that source only (not another source).
-	for i := range setupMaxFailedAttempts {
-		if err := store.Verify("192.0.2.99", "0000-0000-0000-0000"); !errors.Is(err, errSetupCodeInvalid) {
-			t.Fatalf("attempt %d: got %v, want errSetupCodeInvalid", i, err)
-		}
-	}
-	if err := store.Verify("192.0.2.99", code); !errors.Is(err, errSetupCodeRateLimited) {
-		t.Fatalf("expected rate limit for abusing source, got %v", err)
-	}
-	if err := store.Verify("192.0.2.10", code); err != nil {
-		t.Fatalf("real admin source must not be locked out by another source: %v", err)
-	}
-
-	// Advancing past backoff window allows the rate-limited source again.
-	now = now.Add(setupBackoffWindow + time.Second)
-	if err := store.Verify("192.0.2.99", code); err != nil {
-		t.Fatalf("Verify after backoff window: %v", err)
-	}
-
-	// Rotate replaces the code; Clear removes the file and prevents regeneration.
-	rotated, err := store.Rotate()
-	if err != nil || rotated == code {
-		t.Fatalf("Rotate: got %q (%v), want new code", rotated, err)
-	}
-	store.Clear()
-	if _, err := os.Stat(filepath.Join(dir, "setup-code")); !os.IsNotExist(err) {
-		t.Fatalf("setup-code must be removed after Clear, got err=%v", err)
-	}
-	if _, err := store.Current(); !errors.Is(err, errSetupCodeConsumed) {
-		t.Fatalf("Current after Clear must fail with errSetupCodeConsumed, got %v", err)
-	}
-}
 
 func TestValidateHostnameAndHandler(t *testing.T) {
 	got, err := ValidateHostname("  Andaru-Edge01  ")

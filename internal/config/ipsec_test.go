@@ -409,37 +409,6 @@ func TestIPsecSameRealization(t *testing.T) {
 	}
 }
 
-func TestKeptRecoveryKeepsIPsec(t *testing.T) {
-	psk := ipsecConn(map[string]any{"auth": authWith(map[string]any{"pskRef": map[string]any{"secret": "IPSEC_A", "isSet": true, "version": "3"}})})
-	warrior := warriorConn(map[string]any{"id": ipsB, "name": "road", "auth": authWith(map[string]any{"localId": "rw.example.com", "remoteType": "eap-mschapv2", "pskRef": map[string]any{"secret": "IPSEC_W", "isSet": true, "version": "3"},
-		"eapUsers": []any{map[string]any{"username": "alice", "passwordRef": map[string]any{"secret": "IPSEC_ALICE", "isSet": true, "version": "3"}}}})})
-	cert := policyConn(map[string]any{"id": "ips_00000003-0000-4000-8000-000000000003", "name": "branch", "auth": authWith(map[string]any{"localType": "cert", "remoteType": "cert", "pskRef": nil, "localCertId": ipsCrt, "caId": ipsCA})})
-	d := ipsecPKI(t, ipsecFixture(t, psk, warrior, cert))
-	d["routes"] = []any{routeTo(map[string]any{"target": map[string]any{"kind": "ipsec", "id": ipsA}, "gateway": nil}),
-		routeTo(map[string]any{"id": rteB, "name": "warrior", "target": map[string]any{"kind": "ipsec", "id": ipsB}, "gateway": nil})}
-	raw, err := json.Marshal(map[string]any{"declaration": d, "secrets": map[string]string{"WAN_PASSWORD": "TEST_ONLY_SECRET", "IPSEC_A": "psk", "IPSEC_ALICE": "pw"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	docs, err := KeptDeclaration(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = ValidateBackupDocuments(docs); err != nil {
-		t.Fatalf("%v: %s", err, docs.Configuration)
-	}
-	conf := string(docs.Configuration)
-	if !strings.Contains(conf, `"pskRef":{"secret":"IPSEC_A"}`) || !strings.Contains(conf, `"pskRef":{"secret":"IPSEC_W","unresolved":true}`) || !strings.Contains(conf, `"passwordRef":{"secret":"IPSEC_ALICE"}`) {
-		t.Fatalf("references: %s", conf)
-	}
-	if strings.Contains(conf, "branch") || strings.Contains(conf, ipsCrt) {
-		t.Fatalf("a connection naming PKI the copy lacks is kept: %s", conf)
-	}
-	if !strings.Contains(string(docs.ConfigurationSecrets), `"IPSEC_A":{"kind":"ipsec"`) || !strings.Contains(string(docs.ConfigurationSecrets), `"IPSEC_ALICE":{"kind":"ipsec"`) {
-		t.Fatalf("kinds: %s", docs.ConfigurationSecrets)
-	}
-}
-
 func TestIPsecRebasedCollisions(t *testing.T) {
 	s := seededState(t)
 	create := func(id, name, ifname string, xfrm int, next Version) {

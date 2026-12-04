@@ -7,50 +7,12 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
-	"github.com/andaru-project/andaru/internal/identity"
 )
-
-func TestWebStartupStatusAndRootBootstrapIsolation(t *testing.T) {
-	if os.Geteuid() != 0 {
-		t.Skip("identity store requires root")
-	}
-	store, err := identity.Open(context.Background(), t.TempDir()+"/state")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	handler := &webAPI{identities: store, origins: map[string]struct{}{"https://router.example": {}}, hosts: map[string]struct{}{"router.example": {}}}
-	request := func(method, path string) *http.Request {
-		r := httptest.NewRequest(method, "https://router.example"+path, nil)
-		r.Host = "router.example"
-		r.Header.Set(WebSourceHeader, "192.0.2.20")
-		return r.WithContext(context.WithValue(r.Context(), peerKey{}, peerIdentity{uid: 123, verified: true, web: true}))
-	}
-	initial := httptest.NewRecorder()
-	handler.ServeHTTP(initial, request(http.MethodGet, "/api/v1/startup-status"))
-	if initial.Code != http.StatusOK || initial.Body.String() != "{\"setupRequired\":true}\n" {
-		t.Fatalf("initial startup status=%d body=%s", initial.Code, initial.Body)
-	}
-	if _, _, err = store.BootstrapAdmin(context.Background(), "rootadmin", "Administrator", []byte("unique-admin-password-41")); err != nil {
-		t.Fatal(err)
-	}
-	ready := httptest.NewRecorder()
-	handler.ServeHTTP(ready, request(http.MethodGet, "/api/v1/startup-status"))
-	if ready.Code != http.StatusOK || ready.Body.String() != "{\"setupRequired\":false}\n" {
-		t.Fatalf("ready startup status=%d body=%s", ready.Code, ready.Body)
-	}
-	bootstrap := httptest.NewRecorder()
-	handler.ServeHTTP(bootstrap, request(http.MethodPost, "/api/v1/users/bootstrap-admin"))
-	if bootstrap.Code != http.StatusNotFound {
-		t.Fatalf("root bootstrap route reached web: status=%d body=%s", bootstrap.Code, bootstrap.Body)
-	}
-}
 
 func TestWebCredentialWireCookieAndAmbiguityContracts(t *testing.T) {
 	selector := base64.RawURLEncoding.EncodeToString(make([]byte, 16))

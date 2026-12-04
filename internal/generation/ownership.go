@@ -134,7 +134,7 @@ var catchAll = placed{path: catchAllPath, mode: 0o644, uid: -1,
 // proves a box never set up; any other error counts as set up, so the factory network's DHCP never reaches WAN.
 func (r Realizer) setUp() bool {
 	root := cmp.Or(r.KeptRoot, filepath.Join(r.Root, kept.Root))
-	for _, name := range []kept.Name{"recovery", "last-lan", "first"} {
+	for _, name := range []kept.Name{"last-lan", "first"} {
 		if _, err := os.Lstat(filepath.Join(root, string(name))); !errors.Is(err, fs.ErrNotExist) {
 			return true
 		}

@@ -453,7 +453,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
         </Routes>
       </Stack>
       {canReadNotifications && <NotificationToaster notifications={notifications.data} hostname={hostname} />}
-      {passwordUser && <PasswordDialog user={passwordUser} selfAccountId={session.account.id} onClose={() => setPasswordUser(null)} onSessionLost={onSessionLost} onSave={async (currentPassword, newPassword) => { await api.changePassword(passwordUser.id, { currentPassword, newPassword, expectedRevision: passwordUser.revision }); }} />}
+      {passwordUser && <PasswordDialog api={api} user={passwordUser} selfAccountId={session.account.id} onClose={() => setPasswordUser(null)} onSessionLost={onSessionLost} onSave={async (currentPassword, newPassword) => { await api.changePassword(passwordUser.id, { currentPassword, newPassword, expectedRevision: passwordUser.revision }); }} />}
     </AppFrame>
   );
 }

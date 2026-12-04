@@ -75,26 +75,7 @@ func TestIdentityCLIRootPTYAndActualAPIFlow(t *testing.T) {
 
 	master, _, cleanup := withBackupPTY(t)
 	defer cleanup()
-	const firstPassword = "unique-bootstrap-password-41"
-	var bootstrapOut, bootstrapErr bytes.Buffer
-	bootstrapCode := make(chan int, 1)
-	go func() {
-		bootstrapCode <- runIdentity(context.Background(), socket, []string{"users", "bootstrap-admin", "--login", "rootadmin", "--display-name", "Root Administrator"}, &bootstrapOut, &bootstrapErr)
-	}()
 	var transcript bytes.Buffer
-	awaitIdentityPromptCount(t, master, "New administrator password:", 1, &transcript)
-	_, _ = master.WriteString(firstPassword + "\n")
-	awaitIdentityPromptCount(t, master, "Repeat new administrator password:", 1, &transcript)
-	_, _ = master.WriteString(firstPassword + "\n")
-	awaitIdentityPromptCount(t, master, "Type BOOTSTRAP", 1, &transcript)
-	_, _ = master.WriteString("BOOTSTRAP\n")
-	if code := <-bootstrapCode; code != 0 || bootstrapErr.Len() != 0 || strings.Contains(transcript.String(), firstPassword) || strings.Contains(bootstrapOut.String(), firstPassword) {
-		t.Fatalf("bootstrap code=%d stdout=%q stderr=%q tty=%q", code, bootstrapOut.String(), bootstrapErr.String(), transcript.String())
-	}
-	var bootstrap struct{ Target string `json:"target"` }
-	if err = json.Unmarshal(bootstrapOut.Bytes(), &bootstrap); err != nil || bootstrap.Target == "" {
-		t.Fatalf("bootstrap response=%q err=%v", bootstrapOut.String(), err)
-	}
 
 	call := func(args ...string) []byte {
 		t.Helper()
@@ -111,9 +92,11 @@ func TestIdentityCLIRootPTYAndActualAPIFlow(t *testing.T) {
 			Revision int64  `json:"revision"`
 		} `json:"items"`
 	}
-	if err = json.Unmarshal(users, &page); err != nil || len(page.Items) != 1 || page.Items[0].ID != bootstrap.Target {
+	// The engine created the first administrator when it started.
+	if err = json.Unmarshal(users, &page); err != nil || len(page.Items) != 1 {
 		t.Fatalf("users=%s err=%v", users, err)
 	}
+	adminID := page.Items[0].ID
 	created := call("users", "create", "--login", "service01", "--kind", "service", "--roles", "read-only", "--revision", "1")
 	var operation struct{ Target string `json:"target"` }
 	if err = json.Unmarshal(created, &operation); err != nil || operation.Target == "" {
@@ -163,7 +146,7 @@ func TestIdentityCLIRootPTYAndActualAPIFlow(t *testing.T) {
 		}
 	}
 
-	adminRaw := call("users", "get", bootstrap.Target)
+	adminRaw := call("users", "get", adminID)
 	var admin struct{ Revision int64 `json:"revision"` }
 	if err = json.Unmarshal(adminRaw, &admin); err != nil || admin.Revision < 3 {
 		t.Fatalf("admin=%s err=%v", adminRaw, err)
@@ -172,7 +155,7 @@ func TestIdentityCLIRootPTYAndActualAPIFlow(t *testing.T) {
 	var resetOut, resetErr bytes.Buffer
 	resetCode := make(chan int, 1)
 	go func() {
-		resetCode <- runIdentity(context.Background(), socket, []string{"users", "password-reset", bootstrap.Target, "--revision", fmt.Sprint(admin.Revision)}, &resetOut, &resetErr)
+		resetCode <- runIdentity(context.Background(), socket, []string{"users", "password-reset", adminID, "--revision", fmt.Sprint(admin.Revision)}, &resetOut, &resetErr)
 	}()
 	awaitIdentityPromptCount(t, master, "New password:", 1, &transcript)
 	_, _ = master.WriteString(resetPassword + "\n")
@@ -183,42 +166,22 @@ func TestIdentityCLIRootPTYAndActualAPIFlow(t *testing.T) {
 	}
 }
 
-func TestIdentityCLIBootstrapPromptsFailClosed(t *testing.T) {
+func TestIdentityCLIPasswordPromptsFailClosed(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("identity integration requires root")
 	}
-	t.Run("password mismatch", func(t *testing.T) {
-		master, _, cleanup := withBackupPTY(t)
-		defer cleanup()
-		var stdout, stderr, transcript bytes.Buffer
-		done := make(chan int, 1)
-		go func() {
-			done <- runIdentity(context.Background(), "/does/not/exist", []string{"users", "bootstrap-admin", "--login", "rootadmin"}, &stdout, &stderr)
-		}()
-		awaitIdentityPromptCount(t, master, "New administrator password:", 1, &transcript)
-		_, _ = master.WriteString("unique-bootstrap-password-41\n")
-		awaitIdentityPromptCount(t, master, "Repeat new administrator password:", 1, &transcript)
-		_, _ = master.WriteString("different-bootstrap-password-42\n")
-		if code := <-done; code != 1 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "matching passwords") || strings.Contains(transcript.String(), "unique-bootstrap-password-41") {
-			t.Fatalf("mismatch code=%d stdout=%q stderr=%q tty=%q", code, stdout.String(), stderr.String(), transcript.String())
-		}
-	})
-	t.Run("typed confirmation", func(t *testing.T) {
-		master, _, cleanup := withBackupPTY(t)
-		defer cleanup()
-		var stdout, stderr, transcript bytes.Buffer
-		done := make(chan int, 1)
-		go func() {
-			done <- runIdentity(context.Background(), "/does/not/exist", []string{"users", "bootstrap-admin", "--login", "rootadmin"}, &stdout, &stderr)
-		}()
-		awaitIdentityPromptCount(t, master, "New administrator password:", 1, &transcript)
-		_, _ = master.WriteString("unique-bootstrap-password-41\n")
-		awaitIdentityPromptCount(t, master, "Repeat new administrator password:", 1, &transcript)
-		_, _ = master.WriteString("unique-bootstrap-password-41\n")
-		awaitIdentityPromptCount(t, master, "Type BOOTSTRAP", 1, &transcript)
-		_, _ = master.WriteString("NO\n")
-		if code := <-done; code != 1 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "cancelled") || strings.Contains(transcript.String(), "unique-bootstrap-password-41") {
-			t.Fatalf("confirmation code=%d stdout=%q stderr=%q tty=%q", code, stdout.String(), stderr.String(), transcript.String())
-		}
-	})
+	master, _, cleanup := withBackupPTY(t)
+	defer cleanup()
+	var stdout, stderr, transcript bytes.Buffer
+	done := make(chan int, 1)
+	go func() {
+		done <- runIdentity(context.Background(), "/does/not/exist", []string{"users", "password-reset", "12345678-1234-4234-8234-123456789abc", "--revision", "1"}, &stdout, &stderr)
+	}()
+	awaitIdentityPromptCount(t, master, "New password:", 1, &transcript)
+	_, _ = master.WriteString("unique-reset-password-41\n")
+	awaitIdentityPromptCount(t, master, "Repeat new password:", 1, &transcript)
+	_, _ = master.WriteString("different-reset-password-42\n")
+	if code := <-done; code != 1 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "matching passwords") || strings.Contains(transcript.String(), "unique-reset-password-41") {
+		t.Fatalf("mismatch code=%d stdout=%q stderr=%q tty=%q", code, stdout.String(), stderr.String(), transcript.String())
+	}
 }

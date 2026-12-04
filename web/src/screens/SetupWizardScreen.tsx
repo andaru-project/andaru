@@ -85,7 +85,6 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
   const [draft, setDraft] = useState<SetupNetworkDraft>({
     mgmtMac: '',
     mgmtName: 'lan0',
-    mgmtIpv4Mode: 'static',
     mgmtIpv4Address: '192.168.1.1/24',
     mgmtIpv6Mode: 'none',
     mgmtIpv6Address: '',
@@ -186,8 +185,8 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
 
   const canAdvanceMgmt =
     Boolean(draft.mgmtMac) &&
-    (draft.mgmtIpv4Mode === 'dhcp' || draft.mgmtIpv4Address.trim().includes('/')) &&
-    (!draft.serveDhcp || draft.mgmtIpv4Mode !== 'static' || (Boolean(draft.dhcpStart.trim()) && Boolean(draft.dhcpEnd.trim()))) &&
+    draft.mgmtIpv4Address.trim().includes('/') &&
+    (!draft.serveDhcp || (Boolean(draft.dhcpStart.trim()) && Boolean(draft.dhcpEnd.trim()))) &&
     (draft.mgmtIpv6Mode !== 'static' || draft.mgmtIpv6Address.trim().includes('/'));
 
   const pppoeUsername = draft.wanPppoeUsername.trim();
@@ -377,55 +376,35 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
                   />
                 )}
 
-                <div>
-                  <Text size="sm" fw={500} mb={4}>{t('setup.management.ipv4')}</Text>
-                  <SegmentedControl
-                    value={draft.mgmtIpv4Mode}
-                    data={[
-                      { value: 'static', label: t('setup.management.ipv4.static') },
-                      { value: 'dhcp', label: t('setup.management.ipv4.dhcp') },
-                    ]}
-                    onChange={(v) => updateDraft({ mgmtIpv4Mode: v as SetupNetworkDraft['mgmtIpv4Mode'] })}
-                  />
-                </div>
-
-                {draft.mgmtIpv4Mode === 'dhcp' ? (
-                  <Alert color="yellow" role="status" title={t('setup.management.dhcpWarning.title')}>
-                    {t('setup.management.dhcpWarning.body')}
-                  </Alert>
-                ) : (
-                  <>
-                    <TextInput
-                      label={t('setup.management.ipv4.address')}
-                      placeholder="192.168.1.1/24"
-                      value={draft.mgmtIpv4Address}
-                      onChange={(e) => {
-                        const val = e.currentTarget.value;
-                        const range = defaultDhcpRange(val);
-                        updateDraft({
-                          mgmtIpv4Address: val,
-                          ...(range ? { dhcpStart: range.start, dhcpEnd: range.end } : {}),
-                        });
-                      }}
-                    />
-                    <Switch
-                      label={t('setup.management.serveDhcp')}
-                      checked={draft.serveDhcp}
-                      onChange={(e) => updateDraft({ serveDhcp: e.currentTarget.checked })}
-                    />
-                    {draft.serveDhcp && (
-                      <div className="setup-grid">
-                        <TextInput label={t('setup.management.dhcpStart')} value={draft.dhcpStart} onChange={(e) => updateDraft({ dhcpStart: e.currentTarget.value })} />
-                        <TextInput label={t('setup.management.dhcpEnd')} value={draft.dhcpEnd} onChange={(e) => updateDraft({ dhcpEnd: e.currentTarget.value })} />
-                      </div>
-                    )}
-                    <Switch
-                      label={t('setup.management.serveDns')}
-                      checked={draft.serveDns}
-                      onChange={(e) => updateDraft({ serveDns: e.currentTarget.checked })}
-                    />
-                  </>
+                <TextInput
+                  label={t('setup.management.ipv4.address')}
+                  placeholder="192.168.1.1/24"
+                  value={draft.mgmtIpv4Address}
+                  onChange={(e) => {
+                    const val = e.currentTarget.value;
+                    const range = defaultDhcpRange(val);
+                    updateDraft({
+                      mgmtIpv4Address: val,
+                      ...(range ? { dhcpStart: range.start, dhcpEnd: range.end } : {}),
+                    });
+                  }}
+                />
+                <Switch
+                  label={t('setup.management.serveDhcp')}
+                  checked={draft.serveDhcp}
+                  onChange={(e) => updateDraft({ serveDhcp: e.currentTarget.checked })}
+                />
+                {draft.serveDhcp && (
+                  <div className="setup-grid">
+                    <TextInput label={t('setup.management.dhcpStart')} value={draft.dhcpStart} onChange={(e) => updateDraft({ dhcpStart: e.currentTarget.value })} />
+                    <TextInput label={t('setup.management.dhcpEnd')} value={draft.dhcpEnd} onChange={(e) => updateDraft({ dhcpEnd: e.currentTarget.value })} />
+                  </div>
                 )}
+                <Switch
+                  label={t('setup.management.serveDns')}
+                  checked={draft.serveDns}
+                  onChange={(e) => updateDraft({ serveDns: e.currentTarget.checked })}
+                />
 
                 <div>
                   <Text size="sm" fw={500} mb={4}>{t('setup.management.ipv6')}</Text>
@@ -616,13 +595,11 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
                       <Row label={t('setup.system.timeZone')}>{selectedZone}</Row>
                       <Row label={t('setup.review.management')}>
                         {draft.mgmtName} (<Text span ff="monospace" inherit>{draft.mgmtMac}</Text>) ·{' '}
-                        {draft.mgmtIpv4Mode === 'static' ? draft.mgmtIpv4Address : DHCP}
+                        {draft.mgmtIpv4Address}
                         {resolvedMgmtIpv6 !== 'none' ? ` · ${(resolvedMgmtIpv6 === 'static' ? t('setup.review.ipv6', { value: draft.mgmtIpv6Address }) : t('setup.review.ipv6Delegated'))}` : ''}
                       </Row>
                       <Row label={t('setup.review.services')}>
-                        {draft.mgmtIpv4Mode === 'static'
-                          ? `${draft.serveDhcp ? t('setup.review.dhcp', { start: draft.dhcpStart, end: draft.dhcpEnd }) : t('setup.review.noDhcp')} · ${draft.serveDns ? t('setup.review.dns') : t('setup.review.noDns')}`
-                          : t('setup.review.dhcpClient')}
+                        {`${draft.serveDhcp ? t('setup.review.dhcp', { start: draft.dhcpStart, end: draft.dhcpEnd }) : t('setup.review.noDhcp')} · ${draft.serveDns ? t('setup.review.dns') : t('setup.review.noDns')}`}
                       </Row>
                       <Row label={t('setup.step.wan')}>
                         {draft.wanMac ? (

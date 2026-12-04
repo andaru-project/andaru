@@ -47,7 +47,6 @@ func TestSetUpReadsKeptCopies(t *testing.T) {
 	}{
 		{"absent", func(string) error { return nil }, false},
 		{"empty", copy(""), false},
-		{"recovery", copy("recovery"), true},
 		{"last-lan", copy("last-lan"), true},
 		{"first", copy("first"), true},
 		// Neither present nor absent: fail closed. A file in its place fails even for root, whom modes do not stop.

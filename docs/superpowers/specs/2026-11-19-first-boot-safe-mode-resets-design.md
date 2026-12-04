@@ -1,12 +1,12 @@
 # First boot, safe mode and resets
 
-Status: owner decisions from 2026-11-19 below; the author calls await review. Not implemented behaviour. Contracts remain provisional until Andaru 1.0.
+Status: owner decisions from 2026-11-19 below, revised by [#423](https://github.com/andaru-project/andaru/issues/423) on 2026-12-04; the author calls await review. Not implemented behaviour. Contracts remain provisional until Andaru 1.0.
 
 ## Intent
 
 Andaru ships as its own image ([appliance image design](2026-11-18-appliance-image-design.md)). This document designs how a box gets from an install medium to a working first configuration, and how an operator gets a misbehaving box back. It covers four things:
 
-- an offline installer that asks for the first settings and carries them into the installed box;
+- an offline installer that asks for the management interface and carries it into the installed box;
 - console and SSH access, with SSH keys owned by Andaru accounts;
 - a safe-mode boot that runs no add-ons;
 - a soft reset beside the existing full factory reset.
@@ -16,11 +16,11 @@ Andaru ships as its own image ([appliance image design](2026-11-18-appliance-ima
 From the 2026-11-19 conversation:
 
 - **One ISO per release.** The release workflow builds an x86_64 and an aarch64 install ISO for each release. Each installs exactly its own release.
-- **Offline install media.** The ISO carries the release's Andaru image, so installing needs no network. This is what makes PPPoE possible at install.
-- **The installer asks for the first settings, and they carry over.** The management NIC, which may be the LAN, its settings, and the WAN are asked once at install and become the installed box's first configuration.
-- **PPPoE is a WAN choice** once Andaru can apply PPPoE links ([#77](https://github.com/andaru-project/andaru/issues/77)).
+- **Offline install media.** The ISO carries the release's Andaru image, so installing needs no network.
+- **The installer asks for the management interface only, and it carries over** (#423). The management NIC and its static IPv4 address with its prefix become the installed box's first configuration: no WAN, no other segments, no DHCP pool, no dynamic addressing, no IPv6, no administrator password and no SSH key. The rest of the setup happens in the web interface.
+- **Management has a static IPv4 address** (#423). The configuration refuses a management interface without one, wherever it comes from.
 - **Disk choice:** the installer prompts for the disk, unless a kernel argument presets it.
-- **First access is both:** the local console, and an SSH public key given at install time.
+- **First access is the local console and the web interface** (#423). The administrator is `admin` with the default password `admin`, which must be changed at the first sign-in before anything else.
 - **Console:** tty1 and the serial console log in automatically to Andaru's console. Once setup is complete, its root shell and both resets ask for an administrator's password.
 - **Andaru owns SSH keys.** The keys an administrator logs in with belong to that Andaru account, not to the operating system.
 - **Safe mode:** a boot that enables no add-ons at all, to recover from an add-on that broke the box.
@@ -29,7 +29,7 @@ From the 2026-11-19 conversation:
   - Every link stays with its own settings: physical links, VLANs, bonds, bridges and PPPoE links. On fibre the WAN is often a VLAN, and an uplink may be a bond. (This revises the first ruling that VLANs go.)
   - It keeps only the administrator performing the reset, with their password and SSH keys.
   - It keeps DHCP and DNS on the management LAN, and the audit log.
-- **Full factory reset:** the existing one ([2026-11-17 design](2026-11-17-factory-reset-data-design.md)). It wipes everything, the audit log included, and brings management back on a best-effort basis.
+- **Full factory reset:** the existing one ([2026-11-17 design](2026-11-17-factory-reset-data-design.md)). It keeps only the management interface's settings and wipes everything else, the audit log, accounts, passwords and SSH keys included. The box comes back with `admin`/`admin` and the same forced change (#423).
 - **Release rebuilds on a newer Fedora CoreOS wait for slice 5** (updates).
 
 ## Author calls
@@ -44,14 +44,14 @@ From the 2026-11-19 conversation:
 5. **The ISO is signed.** The release workflow publishes `SHA256SUMS` for both ISOs and one `cosign sign-blob` bundle over it, made with the release key. That requires the release workflow to create the GitHub release, with `contents: write` for that job.
    - A GitHub release asset is limited to 2 GiB. If an ISO exceeds that, it is published as an OCI artifact under `ghcr.io/andaru-project/andaru-iso:<version>`, and the release links to it.
 6. **The installer is a small shell program and writes `andaru setup`'s answer document.** It checks only the form of each answer. Andaru on the installed box turns the answers into a declaration with the same code `andaru setup` uses, so a refused answer reopens setup, prefilled. NICs are recorded by permanent MAC address, which the renderer already matches on.
-7. **The administrator's password is asked on the installed box, not by the installer.** A password typed into the live environment would cross into the installed system as plain text. The seed instead creates the administrator account with the installer's SSH key and no password. The account cannot log in to the web until the console's setup step sets a password.
+7. **The administrator starts with the default password** (#423). The installer asks for no password and no key, and the seed carries no account. On a box with no account, the engine creates `admin` with the password `admin`, marked as requiring a change: until it is changed, that account can only change it, in the web interface or the API, and the change clears the mark. There is no setup code.
 8. **The seed is applied automatically once, with the usual rollback timer and the usual confirmation.**
-   - **When:** only when no generation, no kept copy and no reset journal exist, and the seed has not been applied before: the seed file records the first apply, written and synced by atomic rename before the apply starts. That is never after a reset, which keeps the 2026-11-17 order (`recovery/`, then `last-lan/`).
-   - **Confirmation:** as for every apply, from a new session over the management path. The console's setup step shows the management address and the exact `andaru ctl applies confirm <id>` to run over SSH with the seed's key, or, once the web service exists, the URL to confirm from. The console does not confirm by itself, because that would prove nothing about the management path. One exception: a box with no SSH key and no web service yet has no remote way to confirm, so there the console offers to confirm after a typed acknowledgement that the management path is unproven, and the audit record says so.
+   - **When:** only when no generation, no kept copy and no reset journal exist, and the seed has not been applied before: the seed file records the first apply, written and synced by atomic rename before the apply starts. That is never after a reset, which applies `last-lan/`.
+   - **Confirmation:** as for every apply, from a new session over the management path. The console shows the management address, the web interface's URL and its certificate's fingerprint, and the change to confirm; the administrator signs in there, changes the default password and confirms. The console does not confirm by itself, because that would prove nothing about the management path.
    - **Timer:** the longest rollback timer Andaru allows, since the operator may be walking from the console to a laptop.
    - **Rollback:** if it is not confirmed, the box returns to the factory network and filter, as the appliance design's call 6 defines, and the seed stays. It is not applied again automatically. The console's setup step offers it again, prefilled, to correct and re-apply.
-   - **After confirmation:** the confirm writes `first/` as today, and the seed file is deleted in the same step, with an audit record. A seed that fails Andaru's checks applies nothing, and setup on the console shows the refusal.
-9. **DHCP management is allowed, with a warning.** Andaru treats DHCP management as an uplink (`UPLINK_MANAGEMENT`), so no `first/` or `last-lan/` is ever recorded, and a full reset then ends at the console. The installer's review screen says so, as setup does before it puts management on an uplink.
+   - **After confirmation:** the confirm writes `first/` as today, and the seed file is deleted in the same step, with an audit record. A seed that fails Andaru's checks applies nothing, and the console shows the refusal.
+9. **Management has a static IPv4 address** (#423). The installer offers nothing else, and the configuration refuses a management interface without one, wherever the configuration comes from. This replaces DHCP management with a warning: management is an uplink (`UPLINK_MANAGEMENT`) only when its static address has a gateway.
 10. **SSH: Andaru renders the authorized keys, and sshd reads only Andaru's file.**
    - **The file:** the engine writes `/var/lib/andaru/ssh/authorized_keys`, root-only, from the keys of accounts holding the administrator role, whenever accounts change. The file lives in the wipeable tree.
    - **The image** removes Fedora CoreOS's `/etc/ssh/sshd_config.d/40-ssh-key-dir.conf` (its `AuthorizedKeysCommand`), and its own drop-in sorts first, so its values win. It sets:
@@ -62,7 +62,7 @@ From the 2026-11-19 conversation:
    - **No per-login program:** no program runs per login, and the engine's root-only socket is not involved.
    - **SELinux:** a file context labels `/var/lib/andaru/ssh(/.*)?` as `ssh_home_t`. The engine restores the label each time it creates the directory, including after a full reset's wipe, because a file context applies only on relabel.
    - **When sshd runs:** Andaru enables sshd when the first key exists and disables it when none is left.
-11. **Console.** `andaru console` is a menu on tty1 and the serial console. It is open until an administrator account with a password exists, and opens on the setup step while setup is incomplete. Once an administrator has a password, the root shell and both resets ask for an administrator's password, while safe mode and status stay open. A full reset recreates `admin` with the password typed at reset, so the gate stays meaningful after it. A forgotten password is recovered with the kernel argument `andaru.recovery=1`, typed at the boot menu by someone with physical or hypervisor console access: that boot's console offers the full factory reset without the password, as the 2026-11-17 design's console reset did. Its entries are:
+11. **Console.** `andaru console` is a menu on tty1 and the serial console. It is open until an administrator account with a password exists, and opens on the setup step while setup is incomplete. Once an administrator has a password, the root shell and both resets ask for an administrator's password, while safe mode and status stay open. A full reset recreates `admin` with the default password, marked as requiring a change, so the gate stays meaningful after it once the password is changed. A forgotten password is recovered with the kernel argument `andaru.recovery=1`, typed at the boot menu by someone with physical or hypervisor console access: that boot's console offers the full factory reset without the password, as the 2026-11-17 design's console reset did. Its entries are:
     - setup;
     - status;
     - reboot into safe mode;
@@ -86,30 +86,21 @@ From the 2026-11-19 conversation:
     - **Management:** management, with its allowed sources and the address objects they name, and its DHCP, DHCPv6 and DNS service settings. The DNS service keeps only the management segment and no virtual addresses, since the objects those name go.
     - **Secrets:** exactly the secrets kept links reference, such as a PPPoE password.
     - **Everything else goes:** rules, NAT, other objects, DHCP and DNS on segments other than management's, and zones no segment belongs to.
-15. **The full reset is unchanged, except as stated here:** it removes the install staging directory, and a soft reset never stops it. It still creates the `admin` account with the password asked at reset. SSH keys now live in the wipeable tree, so it wipes them and disables sshd, and SSH comes back when an administrator adds a key from the console or the web UI. Until then, the console and the web UI on the management LAN are the way in.
+15. **The full reset keeps only the management interface's settings** (#423): it comes back on `last-lan/`, and the stored recovery copy (`recovery/`) no longer exists. It removes the install staging directory, and a soft reset never stops it. It asks for no password: it creates `admin` with the default password `admin`, marked as requiring a change, as on a new box. SSH keys now live in the wipeable tree, so it wipes them and disables sshd, and SSH comes back when an administrator adds a key from the console or the web UI. Until then, the console and the web UI on the management LAN are the way in.
 
 ## Installer
 
 1. **Start:** the ISO boots into the installer on tty1 and the serial console.
 2. **Disk:** the installer lists the disks with size, model and serial, and asks which to erase. A typed confirmation follows. `andaru.disk=/dev/…` on the kernel command line skips both. Not `coreos.inst.install_dev`, which would start Fedora CoreOS's own automatic install.
-3. **Management:**
-   - the operator picks the NIC from a list showing name, MAC address, driver and link state;
-   - then static (default `192.168.1.1/24`) or DHCP, with the warning from call 9;
-   - with a static address, the installer asks whether to serve DHCP and DNS on that LAN, and offers a default pool.
-4. **WAN** (optional): which NIC, then one of:
-   - DHCP;
-   - static, with gateway and DNS servers;
-   - PPPoE, with the user name and password from the ISP;
-   - or none yet.
-5. **SSH key** (optional): one public key, pasted or read from the boot medium.
-6. **Review:** the installer shows the answers and the warnings, and asks for confirmation. Then it:
+3. **Management:** the operator picks the NIC from a list showing name, MAC address, driver and link state, then its static IPv4 address with its prefix (default `192.168.1.1/24`). Nothing else is asked: no WAN, no DHCP pool, no dynamic addressing, no IPv6, no password and no SSH key (#423). The rest of the setup happens in the web interface.
+4. **Review:** the installer shows the answers and the warnings, and asks for confirmation. Then it:
    - writes Fedora CoreOS with the Ignition config of call 4;
    - grows the root and writes the archive and the seed into it (call 2).
-7. **First boots:**
+5. **First boots:**
    - The stock boot rebases offline and reboots.
    - Andaru boots:
-     - it applies the seed (call 8);
-     - it opens the console on setup for the administrator's password and the confirmation;
+     - it applies the seed (call 8) and creates `admin` with the default password (call 7);
+     - the console shows the management address, the web interface's URL and its certificate's fingerprint; the administrator signs in there, changes the password and confirms the seed's change;
      - once online, it verifies the booted image (call 3).
 
 ## Slices
@@ -121,7 +112,7 @@ From the 2026-11-19 conversation:
    - `andaru console` with its setup step and its password gate;
    - autologin;
    - SSH keys owned by Andaru, rendered for sshd.
-4. **PPPoE** ([#77](https://github.com/andaru-project/andaru/issues/77)): apply, lab qualification, and the installer's PPPoE choice.
+4. **PPPoE** ([#77](https://github.com/andaru-project/andaru/issues/77)): apply and lab qualification.
 5. **Safe mode:** the flag, the kernel argument, the console entry, and the add-on unit condition, which the image design's add-on slice then honours.
 6. **Soft reset:** the declaration, the journaled operation, and the console entry, then the web UI.
 
@@ -131,8 +122,8 @@ From the 2026-11-19 conversation:
   - Its call 10 (first install route) is replaced by calls 1 to 4 here. Its slice 2 becomes slices 1 and 2 here, and its slice 4 (setup) loses the console setup step, the first administrator and SSH to slice 3 here.
   - The rebase target is the release's own version, not `:stable`.
   - The scheduled rebuild moves to slice 5.
-- **[First setup design](2026-11-18-andaru-setup-design.md):** its workflow runs on the console and starts from the seed, not a takeover. Its management election and first administrator are the installer's and the console's.
-- **Factory reset designs:** a soft reset now exists beside the full reset. The full reset rolls back a soft reset's pending apply before it plans, instead of refusing, and removes `/var/andaru-install`. The full reset also wipes SSH keys and add-ons. With SSH keys wiped, its "SSH from the management LAN" way back in becomes the console and the web UI until a key is added.
+- **[First setup design](2026-11-18-andaru-setup-design.md):** its workflow starts from the seed, not a takeover. Its management election is the installer's, its first administrator is the default `admin` (call 7), and the rest of it happens in the web interface.
+- **Factory reset designs:** the full reset keeps only the management interface's settings and gives the default password (call 15). A soft reset now exists beside the full reset. The full reset rolls back a soft reset's pending apply before it plans, instead of refusing, and removes `/var/andaru-install`. The full reset also wipes SSH keys and add-ons. With SSH keys wiped, its "SSH from the management LAN" way back in becomes the console and the web UI until a key is added.
 - **`docs/dev/core-api.md`:** installing is from the ISO, and the lab route stays for development.
 
 ## Non-goals

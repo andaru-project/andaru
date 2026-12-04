@@ -4,11 +4,13 @@ Partly superseded on 2026-11-18 by [Andaru as an appliance image](2026-11-18-app
 
 Status: approved by the owner on 2026-11-17, as the playback in that conversation. This amends the approved [LAN-recoverable factory-reset design](https://github.com/andaru-project/andaru/pull/59) ([2026-11-15-factory-reset-design.md](2026-11-15-factory-reset-design.md)). Where the two documents disagree, this one wins.
 
+Amended by #423 (2026-12-04): a factory reset keeps only the management interface's settings, `last-lan/`. The stored post-reset copy `recovery/` no longer exists, and the reset asks for no password: the box comes back with `admin` / `admin`, which must be changed at the first sign-in, in the web interface, before anything else. The sections below say so.
+
 This document does not implement factory reset. It records where Andaru data lives, what a wipe deletes, and which kept copy boots afterwards. Shipping a reset command still waits for the prerequisites named in the 2026-11-15 design, except where this document changes the recovery contract those prerequisites must satisfy.
 
 ## Intent
 
-All Andaru data, including add-on settings, lives in one directory. An operator may put that directory on its own partition. Wiping it must not destroy the copy Andaru needs in order to boot. Reset clears Andaru state. The exception is network configuration, and only within the limits below: the post-reset network settings the operator stored, or, if those are missing or do not come up, the last LAN setup on which an administrator could reach the box and change a setting.
+All Andaru data, including add-on settings, lives in one directory. An operator may put that directory on its own partition. Wiping it must not destroy the copy Andaru needs in order to boot. Reset clears Andaru state. The exception is the management interface's settings, and only within the limits below: the last LAN setup on which an administrator could reach the box and change a setting.
 
 Old accounts are not part of a factory-reset boot. The first setup is kept for a different failure: disk loss, or a script that damages the live tree without going through factory reset. That copy exists so the box can still bring a LAN up. Factory reset does not apply it.
 
@@ -17,12 +19,12 @@ Old accounts are not part of a factory-reset boot. The first setup is kept for a
 From the 2026-11-17 conversation:
 
 - There is one directory for Andaru-related data, including add-ons and their settings. An operator may place it on a separate partition.
-- Wiping that directory boots the recovery configuration the operator defined.
+- Wiping that directory boots the management interface's settings, from the last successful LAN setup (#423).
 - Andaru stores the first setup and the last successful LAN configuration. The first setup is the disaster copy: disk failure, or damage that did not go through factory reset. Success for the last LAN means an administrator could reach the box and change a setting while that configuration was live. Factory reset does not boot the first setup.
-- If the operator has stored the settings they want after a reset, Andaru applies those. If they have not, or that apply is not successful, Andaru reverts the LAN side to the last successful LAN setup.
+- A reset reverts to the last successful LAN setup, and keeps nothing else: no WAN, no other segment, no stored post-reset settings (#423).
 - Plugin upgrades are add-on data. They are wiped with the rest of that directory. Bundled plugin programs are not stored there.
-- Reset clears everything except that network configuration. Old Andaru accounts are not restored.
-- The administrator password is the one the operator enters during the reset. If they enter none, the password goes back to `admin` / `admin`.
+- Reset clears everything except the management interface's settings. Old Andaru accounts, the administrator's password and the SSH keys are not restored.
+- The reset asks for no password. The administrator comes back as `admin` / `admin`, marked as requiring a change at the first sign-in, in the web interface, before anything else (#423).
 
 Earlier rulings that this conversation did not reopen remain binding. They are listed under "Still binding" below.
 
@@ -33,30 +35,29 @@ These are the author's calls. The owner accepted the playback that contained the
 - `/var/lib/andaru` is the wipeable tree and the mount point when the operator uses a separate partition. Andaru does not create or format that partition. Reset deletes the tree's contents. It does not run `mkfs`.
 - The filesystem at that path must be local. SQLite cannot live on NFS.
 - The kept copies live on the root disk, at `/var/lib/andaru-kept/`, never inside the wipeable tree. A formatted or missing data partition must still boot.
-- `recovery/` is the post-reset network settings the operator stored, plus the secrets required to realize that network. It does not hold accounts or credential verifiers. Storing it is an explicit action. A normal save does not update it.
 - `last-lan/` is only the LAN and management path from the last successful live configuration. It is not a copy of the whole configuration.
 - `first/` is the LAN closure from the first setup that came up. It is written once and never replaced. It holds no accounts and no credential verifiers. Factory reset does not apply it and does not delete it.
-- Reset applies `recovery/` when it exists. If it is missing, or that apply does not come up, Andaru applies `last-lan/` immediately. It does not wait for a person to declare the reset a failure.
+- Reset applies `last-lan/`. If it is missing, or that apply does not come up, the reset requires the console. It does not wait for a person to declare the reset a failure.
 - On the LAN fallback, WAN and add-ons stay down. Old identity stays down. The new administrator account is still created. The way back in is that account, and SSH from the management LAN using the Debian SSH account that reset does not change.
-- The success signal updates `last-lan/` only. It does not overwrite `recovery/` or `first/`.
+- The success signal updates `last-lan/` only. It does not overwrite `first/`.
 - `/var/lib/andaru-upgrades` stays on the root disk. Factory reset does not delete it, and restoring one of those copies is not how reset works. That tree remains the package-upgrade repair copy from the approved upgrade design.
 - A bundled plugin's program files ship in the Andaru `.deb` under `/usr`. Reset does not uninstall them. Their settings live under `/var/lib/andaru` and are wiped, so the plugin comes back unconfigured.
 - An installable plugin, including a downloaded newer version or a copy kept for a plugin rollback, lives under `/var/lib/andaru`. Reset deletes the plugin and that upgrade copy together.
 - This design does not build add-ons, a partition migrator, or a reset command.
 - An uplink is never written into `last-lan/` and never listens after reset. The product already treats a static IPv4 gateway, DHCPv4, or PPPoE as an uplink. That existing inference is an exclusion, not a new trusted-LAN flag. If the live management segment is an uplink, the success signal does not update `last-lan/` from it. A reset with no non-uplink `last-lan/` requires the console.
-- The sole post-reset Andaru account is named `admin`. Reset deletes every previous account. It does not copy verifiers from `recovery/`.
-- If the operator enters a password during reset, that is the `admin` password. If they enter none, the password is `admin`. There is no further forced password-change step. The entered password is not a flag, an environment variable, or a log field.
+- The sole post-reset Andaru account is named `admin`. Reset deletes every previous account and copies no verifier.
+- The `admin` password is `admin`, marked as requiring a change: until it is changed, the account can do nothing but change it, from the web interface or the API (#423).
 
 ## What this supersedes
 
 In the 2026-11-15 factory-reset design, the following no longer hold:
 
-- Recovery order is not "previous live management, then an ordered setup allowlist, then console re-election before reset may start." The order is `recovery/`, then `last-lan/`.
+- Recovery order is not "previous live management, then an ordered setup allowlist, then console re-election before reset may start." Reset applies `last-lan/`, then requires the console.
 - The automatic failure path is not a rollback to the pre-reset tree. After reset starts, the pre-reset tree is not a product fallback.
-- Waiting for an authenticated confirmation before choosing the LAN fallback no longer holds. The LAN fallback runs as soon as `recovery/` is missing or its apply does not come up.
+- Waiting for an authenticated confirmation before choosing the LAN fallback no longer holds. Reset applies `last-lan/` at once.
 - Deleting `/var/lib/andaru-upgrades` after reset commitment no longer holds.
 - The ordered recovery-LAN allowlist is not the automatic fallback. `last-lan/` is the recorded last successful LAN setup, not a list the operator maintains separately.
-- When `recovery/` exists, it is the post-reset network, not a temporary profile that exists only until `andaru setup` finishes, and not a restore of accounts. Setup remains the path only when `recovery/` was never stored and `last-lan/` cannot be realized. Reset itself creates the `admin` account. That is not a second setup workflow.
+- `last-lan/` is the post-reset network, not a temporary profile that exists only until `andaru setup` finishes, and not a restore of accounts. Reset itself creates the `admin` account. That is not a second setup workflow.
 - Factory reset does not return previous Andaru accounts. The 2026-11-15 rule "no built-in `admin`/`admin`" does not hold for this reset. The account is the one named below.
 
 ## Still binding
@@ -65,18 +66,18 @@ From issue #13, issue #14, and the 2026-11-15 design, where they do not conflict
 
 - Reset affects Andaru only. Debian, the installed core package, the keyring, unrelated packages and unrelated host configuration remain.
 - Reset is available from an administrator-only GUI and from root-local `andaru ctl factory-reset`, once those clients exist. GUI initiation still requires the administrator permission, fresh password reauthentication, a typed confirmation, a backup offer and an audit event before destructive work. Console initiation is UID 0 only, requires typed confirmation, and has no `--yes`, password flag or network bypass.
-- The no-default-credential rule does not apply to factory reset. Other lockout recovery still has no default password.
+- The no-default-credential rule does not apply to factory reset, nor to a box whose identity store holds no account: both get `admin` / `admin` with the forced change (#423). Other lockout recovery still has no default password.
 - WAN and unclassified interfaces never listen for recovery. Do not infer a LAN from an interface name, a zone name, DHCP, the absence of a default route, or "not currently WAN."
 - Default-deny protects every recovery state. Andaru does not install OpenSSH or change Debian SSH accounts or keys.
 - A management path may share an interface with a LAN and may depend on VLAN, bridge, bond or PPPoE. A physical parent alone is not a management path.
 - Portable backup is offered before reset. Portable backup files and remote objects are not deleted. They remain a different product from `/var/lib/andaru-upgrades`.
-- No reset command ships until its claims can be fulfilled end to end. Identity and audit already exist. Setup, the management-recovery substrate and the authenticated web boundary are still prerequisites for the GUI path. A root-local recording of `recovery/` may exist before the GUI does. It must not open a network endpoint.
+- No reset command ships until its claims can be fulfilled end to end. Identity and audit already exist. Setup, the management-recovery substrate and the authenticated web boundary are still prerequisites for the GUI path. Recording `last-lan/` must not open a network endpoint.
 
 ## Goals
 
 - One wipeable directory holds live Andaru data and, later, add-on settings and installable plugin files.
 - An operator can mount a local filesystem on that directory without losing the boot copies.
-- After a wipe, the box comes back on the operator's stored post-reset settings, or on the last LAN they could administer.
+- After a wipe, the box comes back on the last LAN an administrator could administer.
 - A factory reset cannot destroy the package-upgrade repair copy.
 
 ## Non-goals
@@ -90,12 +91,12 @@ From issue #13, issue #14, and the 2026-11-15 design, where they do not conflict
 
 ## Anti-goals
 
-- Putting `recovery/`, `first/` or `last-lan/` inside `/var/lib/andaru`, so formatting the data partition also destroys the boot copies.
+- Putting `first/` or `last-lan/` inside `/var/lib/andaru`, so formatting the data partition also destroys the boot copies.
 - Treating a missing mount as an empty live tree and then recording that empty tree as `last-lan/` or `first/`.
 - Restoring a wiped installable plugin from a copy outside the wipeable tree.
 - Using a package-upgrade repair set as the factory-reset boot.
 - Bringing WAN, add-ons or Andaru identity back on the LAN fallback.
-- Waiting for an operator to notice that the recovery boot failed before applying `last-lan/`.
+- Keeping anything but the management interface's settings across a reset.
 
 ## Constraints
 
@@ -109,7 +110,7 @@ From issue #13, issue #14, and the 2026-11-15 design, where they do not conflict
 
 ### 1. Three directories — selected
 
-`/var/lib/andaru` is the wipeable data disk. `/var/lib/andaru-kept/` on the root disk holds `recovery/`, `first/` and `last-lan/`. `/var/lib/andaru-upgrades/` on the root disk remains the package-upgrade repair copy and is not part of reset.
+`/var/lib/andaru` is the wipeable data disk. `/var/lib/andaru-kept/` on the root disk holds `first/` and `last-lan/`. `/var/lib/andaru-upgrades/` on the root disk remains the package-upgrade repair copy and is not part of reset.
 
 This is the only layout that still boots after the operator formats the data partition, and that does not resurrect a wiped add-on from an upgrade cache. The owner accepted it.
 
@@ -131,7 +132,6 @@ Keeping installable plugin packages next to the package-upgrade repair copy woul
   addons/                         later: installable plugin files, plugin upgrades, plugin settings
 
 /var/lib/andaru-kept/             root disk; reset never deletes this directory
-  recovery/                       explicit post-reset settings; absent until the operator stores them
   last-lan/                       last successful management-LAN closure
   first/                          first setup LAN; written once; disaster recovery only
 
@@ -143,9 +143,6 @@ Keeping installable plugin packages next to the package-upgrade repair copy woul
 If `/var/lib/andaru` is a mount point and the mount is absent at boot, Andaru does not create a replacement directory and use it as live state. It boots from the kept copies and reports the missing mount. It does not update `first/` or `last-lan/` from that boot.
 
 ## What each kept copy contains
-
-`recovery/` is the network settings the operator stored for after a reset, including the secrets required to realize that network. It is not a copy of accounts, credential verifiers, or add-on state. The operator replaces it only by an explicit "store this as the post-reset network" action. If those settings include a WAN, the recovery boot may bring that WAN up, because that is the network they stored. If the apply does not come up, Andaru does not keep that attempt. It uses `last-lan/` instead.
-
 
 `last-lan/` is the management-path closure from the 2026-11-15 design, taken from the last successful live configuration, and only when that management segment is not an uplink:
 - the elected management segment, its allowed sources, and the link ancestry required to realize it;
@@ -160,14 +157,13 @@ It does not include an Andaru login. On this fallback the administrator uses the
 ## Boot after a wipe
 
 1. Stop Andaru writers. Delete the contents of `/var/lib/andaru`. Do not delete `/var/lib/andaru-kept/` or `/var/lib/andaru-upgrades/`.
-2. If `recovery/` exists, apply that network configuration as the new live network.
-3. If `recovery/` is absent, or that apply does not come up, discard that attempt as the running network and apply `last-lan/`.
-4. If `last-lan/` is also absent or cannot be realized, stop and require the local console. Do not invent an address. Do not listen on WAN.
-5. On every path, including console-required, create one Andaru account named `admin`. Its password is the one entered during reset, or `admin` if none was entered. Do not restore any previous account.
+2. Apply `last-lan/` as the new live network.
+3. If `last-lan/` is absent or cannot be realized, or its apply does not come up, stop and require the local console. Do not invent an address. Do not listen on WAN.
+4. On every path, including console-required, create one Andaru account named `admin` with the password `admin`, marked as requiring a change at the first sign-in. Do not restore any previous account.
 
 "Does not come up" means the apply does not produce a reachable management path. It does not mean the operator later failed to log in and change a setting. The success signal is only for recording `last-lan/`. It is not the trigger that starts the fallback.
 
-A crash before either boot is up is the builder's problem to make safe. Any short-lived checkpoint used for that crash must live outside both `/var/lib/andaru` and `/var/lib/andaru-upgrades`, and must be deleted once `recovery/` or `last-lan/` is the running configuration. It must not become a way to restore the pre-reset configuration after that boot is up.
+A crash before either boot is up is the builder's problem to make safe. Any short-lived checkpoint used for that crash must live outside both `/var/lib/andaru` and `/var/lib/andaru-upgrades`, and must be deleted once `last-lan/` is the running configuration. It must not become a way to restore the pre-reset configuration after that boot is up.
 
 ## Boot when the live tree is damaged
 
@@ -176,8 +172,8 @@ This is not factory reset. It covers a missing or unreadable `/var/lib/andaru`, 
 1. Do not delete `/var/lib/andaru-kept/` or `/var/lib/andaru-upgrades/`.
 2. If `last-lan/` exists and can be realized, apply it.
 3. Otherwise apply `first/` if it can be realized.
-4. If neither can be realized, require the console. Do not invent an address. Do not listen on WAN. Do not apply `recovery/` on this path. `recovery/` is the operator's factory-reset choice, not the disaster floor.
-5. Restore LAN reachability only. Do not wipe accounts that survived, and do not create `admin` / `admin`. If the identity store is gone, the existing console password reset is the way back into Andaru. Debian SSH is unchanged.
+4. If neither can be realized, require the console. Do not invent an address. Do not listen on WAN.
+5. Restore LAN reachability only. Do not wipe accounts that survived, and do not create `admin` / `admin` while any account remains. If the identity store holds no account, the engine creates `admin` / `admin` with the forced change, as on a new box (#423). Debian SSH is unchanged.
 
 
 ## Success recording
@@ -199,9 +195,8 @@ Until add-ons exist, the only requirement is that the wipeable tree is the only 
 ## Left to the builder
 
 - The file format inside each kept directory, as long as the contents above can be applied or read without a second store.
-- The root-local command that stores `recovery/`, and later the GUI control for the same action.
 - How a crash between the wipe and a reached boot is made recoverable, within the checkpoint limits above.
-- How "the apply came up" is tested for the recovery boot and for `last-lan/`, using the existing generation and reachability checks rather than a new probe framework.
+- How "the apply came up" is tested for `last-lan/`, using the existing generation and reachability checks rather than a new probe framework.
 - The exact pause and lock order, reusing the writer exclusion the 2026-11-15 design already requires, without adopting that design's rollback-to-old-state outcome.
 - Operator documentation for mounting a local filesystem at `/var/lib/andaru` before first setup, or stopping Andaru and moving an existing tree onto that mount. No migration command.
 

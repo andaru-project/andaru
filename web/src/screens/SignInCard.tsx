@@ -9,7 +9,11 @@ interface SignInCardProps {
   description: string;
   notice?: string;
   error: string;
+  // The error's heading; a failed sign-in by default.
+  errorTitle?: string;
   busy: boolean;
+  // The submit button's label; signing in by default.
+  submitLabel?: string;
   onSubmit(event: FormEvent): void;
   // Shown in the page's top corner, outside the form.
   corner?: ReactNode;
@@ -17,7 +21,7 @@ interface SignInCardProps {
 }
 
 // The sign-in page Andaru and standalone Netplane share; each brings its own fields.
-export function SignInCard({ title, description, notice, error, busy, onSubmit, corner, children }: SignInCardProps) {
+export function SignInCard({ title, description, notice, error, errorTitle, busy, submitLabel, onSubmit, corner, children }: SignInCardProps) {
   return (
     <div className="login-page">
       {corner && <header className="login-corner">{corner}</header>}
@@ -32,9 +36,9 @@ export function SignInCard({ title, description, notice, error, busy, onSubmit, 
               </div>
             </Group>
             {notice && <Alert color="yellow" role="alert">{notice}</Alert>}
-            {error && <Alert color="red" role="alert" title={t('signIn.failed')}>{error}</Alert>}
+            {error && <Alert color="red" role="alert" title={errorTitle ?? t('signIn.failed')}>{error}</Alert>}
             {children}
-            <Button loading={busy} type="submit">{t('signIn.submit')}</Button>
+            <Button loading={busy} type="submit">{submitLabel ?? t('signIn.submit')}</Button>
           </Stack>
         </form>
       </Paper>

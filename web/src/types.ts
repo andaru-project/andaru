@@ -5,6 +5,8 @@ export interface Session {
   csrfToken: string;
   expiresAt: string;
   idleTimeoutSeconds: number;
+  // The account must change its password before anything else.
+  passwordChangeRequired: boolean;
 }
 
 export interface WebSessionItem {
@@ -1483,13 +1485,6 @@ export interface UpdateStatus {
   checkedAt?: string;
   error?: EngineMessage;
   rebootNeeded: boolean;
-}
-
-export interface SetupBootstrapRequest {
-  setupCode: string;
-  login: string;
-  displayName: string;
-  password: string;
 }
 
 export interface ConfigBatchOperation {

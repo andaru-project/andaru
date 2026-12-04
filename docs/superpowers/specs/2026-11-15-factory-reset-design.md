@@ -6,6 +6,8 @@ Status: approved by the owner on 2026-11-15. Implementation is blocked on the pr
 
 > **Amended.** [`2026-11-17-factory-reset-data-design.md`](2026-11-17-factory-reset-data-design.md) amends this design, and where the two disagree the 2026-11-17 document wins. Its "What this supersedes" section lists the rules that no longer hold here, among them the rollback to the pre-reset tree, the recovery-LAN allowlist and the deletion of `/var/lib/andaru-upgrades`. The root-local reset shipped under that design in #66. This document stays as the record of the rules the 2026-11-17 design keeps binding.
 
+> **Amended by #423.** A factory reset keeps only the management interface's settings (`last-lan/`) and asks for no password. Everything else goes, the administrator's password, every other account and the SSH keys included. The box comes back with the account `admin`, password `admin`, which must be changed at the first sign-in, in the web interface, before anything else. Where this document says that no default credential exists or that reset asks for a new administrator password, #423 wins.
+
 ## Intent
 
 Factory reset removes Andaru-owned configuration, secrets, accounts, credentials, sessions, extensions and managed state while retaining Debian, unrelated host configuration and the installed core Andaru package. It returns the appliance to the same resumable `andaru setup` workflow as first installation.
@@ -22,7 +24,7 @@ Owner decisions from [issue #13](https://github.com/andaru-project/andaru/issues
 - Reset is available from an administrator-only GUI and from root-local `andaru ctl factory-reset`.
 - GUI initiation requires the administrator permission, fresh password reauthentication, a typed confirmation, a backup offer and an audit event before destructive work.
 - Console initiation is UID-0 only and requires typed confirmation. It has no network password bypass.
-- No built-in `admin/admin` or other default credential exists. First setup records the administrator profile reset returns to, or reset accepts a different new administrator.
+- Reset returns the sole administrator `admin` with the default password `admin`, marked as requiring a change at the first sign-in, before anything else (#423). A box whose identity store holds no account gets the same; a box that has accounts never gets a default credential.
 - Recovery first tries the prior management configuration. The owner’s current clarification supersedes “every interface”: fallback access is trusted-LAN only, never WAN or an unclassified interface.
 - SSH is available only when `openssh-server` exists and setup/reset enables it. Andaru does not install, enable or change Debian SSH account credentials during reset.
 - Management may share a logical interface with LAN and may depend on VLAN/bridge/bond/PPPoE topology. A physical parent alone is not a management path.
@@ -74,7 +76,7 @@ Implement setup, web auth, user stores, audit, extension ownership and reset tog
 - **Management path:** elected management segment plus all required link ancestors, addressing, source policy, authentication listener and required runtime secrets.
 - **Recovery LAN path:** an administrator-approved trusted LAN segment eligible only when the management path cannot be realized. It is explicit setup state, not inferred from interface names, zone names, DHCP, a default route or “not obviously WAN.”
 - **Recovery profile:** purpose-bound root-only rendered network/firewall/listener state used while setup is incomplete. It is not normal saved configuration and cannot be exported as one.
-- **Reset administrator:** the sole Andaru administrator recreated for post-reset setup, chosen from the first-setup reset profile or replaced during reset. Its password is newly entered; no default password exists.
+- **Reset administrator:** the sole Andaru administrator recreated for post-reset setup, `admin`, with the default password `admin`, which must be changed at the first sign-in before anything else (#423).
 - **Reset checkpoint:** complete old Andaru state retained locally only until the recovery profile is accepted. It is not a portable backup or long-term rollback deployment.
 - **Reset receipt:** minimal durable, non-secret operation/audit record outside the state tree being swapped.
 
@@ -165,10 +167,9 @@ GUI flow:
 1. administrator permission check;
 2. fresh password reauthentication;
 3. offer/download portable backup, with explicit skip or acknowledged failure;
-4. choose and enter the post-reset administrator password;
-5. type the exact confirmation phrase `FACTORY RESET`;
-6. persist the audit intent/receipt before mutation; and
-7. reconnect with the reset administrator through a displayed LAN URL to confirm the trial.
+4. type the exact confirmation phrase `FACTORY RESET`;
+5. persist the audit intent/receipt before mutation; and
+6. reconnect with the reset administrator through a displayed LAN URL to confirm the trial.
 
 Console flow:
 
@@ -180,7 +181,7 @@ andaru ctl factory-reset confirm ID
 andaru ctl factory-reset rollback ID
 ```
 
-`run` is UID-0 over the engine socket, offers a filesystem portable backup, requires hidden reset-password entry and typed `FACTORY RESET`, and prints recovery URLs/fingerprint. There is no `--yes`, password flag/environment source or network bearer bypass. Automation of destructive reset is not in scope.
+`run` is UID-0 over the engine socket, offers a filesystem portable backup, requires typed `FACTORY RESET`, and prints recovery URLs/fingerprint. There is no `--yes`, password flag/environment source or network bearer bypass. Automation of destructive reset is not in scope.
 
 Preview binds only semantic reset inputs: configuration/configuration secrets; declared users, roles and credentials; the chosen reset administrator; setup/recovery-LAN policy; extension registry and owned-resource identities; network-ownership epoch; live/confirmed/last-known-good/pending pointers; recovery plan; and backup disposition. Volatile sessions, rate-limit counters, statistics and append-only audit-tail position are not preconditions. The operation writes its required audit intent through the external reset receipt after validating the preview; that operation-owned write does not invalidate the plan. Any bound input change requires a new preview; reset never silently re-plans.
 
@@ -392,7 +393,7 @@ A root attacker can already bypass these controls. They defend administrators fr
 
 [pfSense factory defaults](https://docs.netgate.com/pfsense/en/latest/config/factory-defaults.html) resets configuration, attempts package removal and reboots into defaults that may require console access. Andaru deliberately does not copy that behavior: Debian/core software remains, unrelated host files remain, and reset is a confirmed LAN-recoverable trial with rollback.
 
-[OPNsense installation guidance](https://docs.opnsense.org/manual/install.html) relies on known installation/live-environment access paths. Andaru has no universal appliance image or known port layout, so it cannot safely invent a fixed LAN address or default credential. Setup records explicit LAN recovery paths instead.
+[OPNsense installation guidance](https://docs.opnsense.org/manual/install.html) relies on known installation/live-environment access paths. Andaru has no universal appliance image or known port layout, so it cannot safely invent a fixed LAN address. Setup records explicit LAN recovery paths instead. The default credential `admin`/`admin` is safe only because it must be changed before it can do anything else (#423).
 
 ## Qualification
 
@@ -403,7 +404,7 @@ Before shipping reset:
 - extension registry path/ownership/link/cross-tenant hostile cases;
 - no-op preview, stale precondition, duplicate intent, cancellation and insufficient-space cases;
 - process-crash and boot reconciliation before/after each rename intent write, rename syscall, parent-directory sync and phase-completion write, plus every network activation/audit/commit/delete boundary;
-- root CLI PTY tests for hidden reset password and exact confirmation;
+- root CLI PTY tests for exact confirmation;
 - web tests for permission, reauthentication, CSRF, backup offer, session revocation and new-session confirmation;
 - package/upgrade coexistence and no maintainer-script reset, including proof that killing only the reset helper during `recovery-live` leaves the independent lock-holder alive and concurrent apt/dpkg refused or blocked until the restarted helper completes rollback or reaches durable `committed`;
 - lock-holder-loss fault injection before rename, after each rename and during `recovery-live`, proving pre-rename abort and no post-rename state-tree mutation before both dpkg locks are reacquired and dpkg/package/build/owned-file compatibility is established;

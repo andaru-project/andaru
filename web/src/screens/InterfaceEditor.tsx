@@ -182,10 +182,12 @@ export function InterfaceEditor({ api, link, segment, live, newKind, snapshot, o
   const zones = [...snapshot.value.zones.map((zone) => ({ value: zone.id, label: zone.name })), { value: newZoneOption, label: t('interfaces.editor.newZoneOption') }];
   // A delegated prefix comes from another segment's DHCPv6 client.
   const delegators = snapshot.value.segments.filter((item) => item.id !== segment?.value.id && item.addressing.ipv6.mode === 'dhcp6').map((item) => ({ value: item.id, label: item.name }));
-  // PPPoE segments negotiate IPv4 via PPP (or none) and IPv6 via SLAAC, DHCPv6, or none.
-  const allowedModes4 = draft.kind === 'pppoe'
-    ? ipv4Modes.filter((mode) => mode.value === 'ppp' || mode.value === 'none')
-    : ipv4Modes.filter((mode) => mode.value !== 'ppp');
+  // PPPoE segments negotiate IPv4 via PPP (or none) and IPv6 via SLAAC, DHCPv6, or none. Management is static IPv4.
+  const allowedModes4 = managed
+    ? ipv4Modes.filter((mode) => mode.value === 'static')
+    : draft.kind === 'pppoe'
+      ? ipv4Modes.filter((mode) => mode.value === 'ppp' || mode.value === 'none')
+      : ipv4Modes.filter((mode) => mode.value !== 'ppp');
   const modes4 = draft.ipv4Mode && !allowedModes4.some((mode) => mode.value === draft.ipv4Mode)
     ? [{ value: draft.ipv4Mode, label: t('interfaces.editor.mode.unsupported', { mode: modeLabel(ipv4Modes, draft.ipv4Mode) }), disabled: true }, ...allowedModes4]
     : allowedModes4;
@@ -258,7 +260,7 @@ export function InterfaceEditor({ api, link, segment, live, newKind, snapshot, o
     if (!draft.zone) found.set('zone', t('interfaces.editor.error.zone'));
     if (draft.zone === newZoneOption && !draft.newZone.trim()) found.set('newZone', t('interfaces.editor.error.newZone'));
     if (!draft.ipv4Mode) found.set('ipv4', t('interfaces.editor.error.ipv4'));
-    else if (!allowedModes4.some((mode) => mode.value === draft.ipv4Mode)) found.set('ipv4', draft.kind === 'pppoe' ? t('interfaces.editor.error.ipv4Pppoe') : t('interfaces.editor.error.pppOnly'));
+    else if (!allowedModes4.some((mode) => mode.value === draft.ipv4Mode)) found.set('ipv4', managed ? t('interfaces.editor.error.ipv4Management') : draft.kind === 'pppoe' ? t('interfaces.editor.error.ipv4Pppoe') : t('interfaces.editor.error.pppOnly'));
     else if (draft.ipv4Mode === 'static' && !draft.ipv4Addresses.trim()) found.set('ipv4Addresses', t('interfaces.editor.error.ipv4Addresses'));
     if (!draft.ipv6Mode) found.set('ipv6', t('interfaces.editor.error.ipv6'));
     else if (!allowedModes6.some((mode) => mode.value === draft.ipv6Mode)) found.set('ipv6', t('interfaces.editor.error.ipv6Pppoe'));

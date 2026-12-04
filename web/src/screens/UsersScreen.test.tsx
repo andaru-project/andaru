@@ -2,13 +2,13 @@ import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import type { Session } from '../types';
-import { render, screen } from '../test/render';
+import { render, screen, within } from '../test/render';
 import { fetchQueue, jsonResponse } from '../test/fetch';
 import { UsersScreen } from './UsersScreen';
 
 const baseSession: Session = {
   account: { id: '0657cce4-d4f9-4d1e-9cae-53a99855bb10', login: 'admin', displayName: 'Administrator' },
-  capabilities: ['users.read'], csrfToken: 'csrf', expiresAt: '2026-11-16T12:00:00Z', idleTimeoutSeconds: 1800,
+  capabilities: ['users.read'], csrfToken: 'csrf', expiresAt: '2026-11-16T12:00:00Z', idleTimeoutSeconds: 1800, passwordChangeRequired: false,
 };
 const userPage = { items: [{ id: baseSession.account.id, login: 'admin', displayName: 'Administrator', kind: 'human', enabled: true, roleIds: ['administrator'], revision: 4, createdAt: 1, updatedAt: 1 }] };
 const roles = { items: [{ id: 'administrator', name: 'Administrator', capabilities: ['users.read', 'users.manage'], builtIn: 'administrator' }] };
@@ -77,4 +77,23 @@ it('sends the edited user revision when updating a user', async () => {
 
   const patchCall = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.find(([, init]) => init?.method === 'PATCH');
   expect(JSON.parse(String(patchCall?.[1]?.body))).toMatchObject({ displayName: 'Other Updated', expectedRevision: 9 });
+});
+
+it('keeps the password dialog open on a wrong current password', async () => {
+  const onSessionLost = vi.fn();
+  fetchQueue(
+    jsonResponse(200, userPage), jsonResponse(200, roles),
+    jsonResponse(401, { error: { code: 'AUTHENTICATION_FAILED', message: 'The current password is wrong.', details: [] } }),
+    jsonResponse(200, { ...baseSession, csrfToken: 'csrf-2' }),
+  );
+  render(<UsersScreen api={new ApiClient('csrf')} session={{ ...baseSession, capabilities: ['users.read', 'users.manage'] }} onSessionLost={onSessionLost} />);
+
+  await userEvent.click(await screen.findByRole('button', { name: /reset password for admin/i }));
+  await userEvent.type(screen.getByLabelText(/^Your current password/, { selector: 'input' }), 'admim');
+  await userEvent.type(screen.getByLabelText(/^New password/, { selector: 'input' }), 'violet-lemur-session-key-2026');
+  await userEvent.type(screen.getByLabelText(/^Confirm new password/, { selector: 'input' }), 'violet-lemur-session-key-2026');
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reset password' }));
+
+  expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('The current password is wrong.');
+  expect(onSessionLost).not.toHaveBeenCalled();
 });

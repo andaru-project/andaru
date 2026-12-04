@@ -50,10 +50,7 @@ func (e Env) at(step string) error {
 var root = authz.Actor{Kind: authz.ActorSystem, ID: "root"}
 
 // Plan checks that a reset may start, then writes the marker and the planned journal. It stops and deletes nothing.
-func Plan(ctx context.Context, e Env, verifier []byte, backup, reboot bool) (Operation, error) {
-	if len(verifier) == 0 {
-		return Operation{}, errors.New("the reset needs the new administrator's verifier")
-	}
+func Plan(ctx context.Context, e Env, backup, reboot bool) (Operation, error) {
 	if err := privateDir(e.Dir); err != nil {
 		return Operation{}, err
 	}
@@ -74,7 +71,7 @@ func Plan(ctx context.Context, e Env, verifier []byte, backup, reboot bool) (Ope
 	if _, err := rand.Read(id); err != nil {
 		return Operation{}, err
 	}
-	op := Operation{ID: hex.EncodeToString(id), Phase: Planned, Verifier: verifier, Backup: backup, Reboot: reboot, Started: time.Now().UTC()}
+	op := Operation{ID: hex.EncodeToString(id), Phase: Planned, Backup: backup, Reboot: reboot, Started: time.Now().UTC()}
 	// The marker goes first: a crash before the journal leaves only a stale marker, which the next plan replaces.
 	if err := writeMarker(e.StateDir, op.ID); err != nil {
 		return Operation{}, err
@@ -224,29 +221,25 @@ func Resume(ctx context.Context, e Env) (Operation, error) {
 			case !op.Ownership.Live:
 				// Andaru never ran this host's networking, so there is none of its own to bring up.
 				err = advance(Up)
-			case e.readable("recovery"):
-				err = advance(ApplyingRecovery)
 			default:
 				err = advance(ApplyingLastLAN)
 			}
-		case ApplyingRecovery, ApplyingLastLAN:
-			next := map[Phase]Phase{ApplyingRecovery: ApplyingLastLAN, ApplyingLastLAN: ConsoleRequired}[op.Phase]
-			name := map[Phase]kept.Name{ApplyingRecovery: "recovery", ApplyingLastLAN: "last-lan"}[op.Phase]
+		case ApplyingLastLAN:
 			if entered == op.Phase {
-				if err = e.at("apply:" + string(name)); err != nil {
+				if err = e.at("apply:last-lan"); err != nil {
 					return op, err
 				}
 			}
 			switch {
 			case e.confirmedLive():
 				err = advance(Up)
-			case entered == op.Phase && e.applyCopy(ctx, name):
+			case entered == op.Phase && e.applyLastLAN(ctx):
 				err = advance(Up)
 			default:
 				// A copy that did not come up, or whose attempt a crash interrupted, is not tried again. An apply it
 				// left pending would refuse the next one, so it is rolled back first; until then the phase stays.
 				if err = e.rollbackPending(ctx); err == nil {
-					err = advance(next)
+					err = advance(ConsoleRequired)
 				}
 			}
 		case Up, ConsoleRequired:
@@ -277,7 +270,7 @@ func (e Env) fresh(ctx context.Context, op Operation) error {
 	if err != nil {
 		return err
 	}
-	_, _, err = ids.BootstrapResetAdmin(ctx, op.Verifier)
+	_, _, err = ids.BootstrapInitialAdmin(ctx)
 	if err = errors.Join(err, ids.Close()); err != nil {
 		return err
 	}
@@ -320,29 +313,21 @@ func (e Env) wipeSync() error {
 	return nil
 }
 
-func (e Env) kept() (*kept.Store, error) {
-	if e.KeptRoot == "" {
-		return kept.Open(e.StateDir)
-	}
-	return kept.OpenIn(e.KeptRoot, e.StateDir)
-}
-
-func (e Env) readable(name kept.Name) bool {
-	store, err := e.kept()
-	if err == nil {
-		_, err = store.Read(name)
-	}
-	return err == nil
-}
-
-// applyCopy saves a kept copy as the next saved version and has the engine apply and confirm it.
-func (e Env) applyCopy(ctx context.Context, name kept.Name) bool {
+// applyLastLAN saves the kept management settings (last-lan/) as the next saved version and has the engine apply
+// and confirm them.
+func (e Env) applyLastLAN(ctx context.Context) bool {
 	err := func() error {
-		store, err := e.kept()
+		var store *kept.Store
+		var err error
+		if e.KeptRoot == "" {
+			store, err = kept.Open(e.StateDir)
+		} else {
+			store, err = kept.OpenIn(e.KeptRoot, e.StateDir)
+		}
 		if err != nil {
 			return err
 		}
-		body, err := store.Read(name)
+		body, err := store.Read("last-lan")
 		if err != nil {
 			return err
 		}
@@ -379,7 +364,7 @@ func (e Env) applyCopy(ctx context.Context, name kept.Name) bool {
 		return err
 	}()
 	if err != nil {
-		slog.Error("factory reset: kept copy not applied", "copy", name, "error", err)
+		slog.Error("factory reset: kept copy not applied", "copy", "last-lan", "error", err)
 	}
 	// The engine may have confirmed although its answer was lost: the pointers decide.
 	return e.confirmedLive()
@@ -434,7 +419,7 @@ func (e Env) finish(ctx context.Context, op Operation) error {
 		}
 	}
 	if op.Phase == ConsoleRequired {
-		failures = append(failures, errors.New("CONSOLE_REQUIRED: neither the recovery copy nor the last LAN came up; log in at the console as admin"))
+		failures = append(failures, errors.New("CONSOLE_REQUIRED: the last LAN did not come up; log in at the console as admin"))
 	}
 	return errors.Join(failures...)
 }

@@ -65,7 +65,7 @@ func newSeedBench(t *testing.T, fixture string) *seedBench {
 
 // A fresh box saves its seed and applies it with the longest timer, once; the record replaces the seed first.
 func TestInstallSeedAppliesOnce(t *testing.T) {
-	b := newSeedBench(t, "static-management-serving.json")
+	b := newSeedBench(t, "management.json")
 	b.seed.apply(t.Context())
 	if len(b.calls) != 2 || !strings.HasPrefix(b.calls[0], `/api/v1/config/changes {"expectedSavedVersion":"0","operations":[`) ||
 		b.calls[1] != `/api/v1/applies {"confirmTimeoutSeconds":600,"savedVersion":"1"}` {
@@ -97,23 +97,23 @@ func TestInstallSeedRefused(t *testing.T) {
 	if _, err := os.Stat(b.seed.path()); err != nil {
 		t.Fatal(err)
 	}
-	if text := b.seed.consoleText(1, ""); !strings.Contains(text, "The install settings were not applied: ") {
+	if text := b.seed.consoleText(); !strings.Contains(text, "The install settings were not applied: ") {
 		t.Fatalf("console %q", text)
 	}
 }
 
 // A seed whose configuration the store refuses is not applied, and the console says why.
 func TestInstallSeedNotSaved(t *testing.T) {
-	b := newSeedBench(t, "no-wan.json")
+	b := newSeedBench(t, "management.json")
 	b.saved = http.StatusUnprocessableEntity
 	b.seed.apply(t.Context())
-	if len(b.calls) != 1 || !strings.Contains(b.seed.consoleText(1, ""), "was not saved: refused") {
-		t.Fatalf("calls %q console %q", b.calls, b.seed.consoleText(1, ""))
+	if len(b.calls) != 1 || !strings.Contains(b.seed.consoleText(), "was not saved: refused") {
+		t.Fatalf("calls %q console %q", b.calls, b.seed.consoleText())
 	}
 	if _, err := os.Stat(b.seed.record()); !os.IsNotExist(err) {
 		t.Fatalf("record kept: %v", err)
 	}
-	b = newSeedBench(t, "no-wan.json")
+	b = newSeedBench(t, "management.json")
 	b.saved = http.StatusServiceUnavailable
 	if b.seed.apply(t.Context()); len(b.calls) != 1 {
 		t.Fatalf("calls %q", b.calls)
@@ -125,8 +125,8 @@ func TestInstallSeedNotSaved(t *testing.T) {
 
 // A box that ran a configuration before, or keeps a copy of one, never takes the seed.
 func TestInstallSeedOnlyOnAFreshBox(t *testing.T) {
-	for _, kept := range []string{"recovery", "first", "last-lan"} {
-		b := newSeedBench(t, "no-wan.json")
+	for _, kept := range []string{"first", "last-lan"} {
+		b := newSeedBench(t, "management.json")
 		if err := os.Mkdir(filepath.Join(b.seed.keptRoot, kept), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -134,12 +134,12 @@ func TestInstallSeedOnlyOnAFreshBox(t *testing.T) {
 			t.Fatalf("kept %s: calls %q", kept, b.calls)
 		}
 	}
-	b := newSeedBench(t, "no-wan.json")
+	b := newSeedBench(t, "management.json")
 	seedGeneration(t, b.seed.stateDir, generation.RolledBack)
 	if b.seed.apply(t.Context()); len(b.calls) != 0 {
 		t.Fatalf("generation: calls %q", b.calls)
 	}
-	b = newSeedBench(t, "no-wan.json")
+	b = newSeedBench(t, "management.json")
 	if err := os.WriteFile(filepath.Join(b.seed.resetDir, "operation.json"), []byte(`{"phase":"planned"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -151,18 +151,18 @@ func TestInstallSeedOnlyOnAFreshBox(t *testing.T) {
 // Confirming the seed's apply deletes the record and audits the setup as complete; a pending or rolled back one keeps
 // it, and the console says how it stands.
 func TestInstallSeedFinish(t *testing.T) {
-	b := newSeedBench(t, "no-key.json")
+	b := newSeedBench(t, "management.json")
 	b.seed.apply(t.Context())
 	seedGeneration(t, b.seed.stateDir, generation.Awaiting)
 	b.seed.finish(t.Context())
 	if _, err := os.Stat(b.seed.record()); err != nil || len(b.audits.events) != 0 {
 		t.Fatalf("pending: %v %v", err, b.audits.events)
 	}
-	if text := b.seed.consoleText(0, "ABCD-EFGH"); !strings.Contains(text, "run as change 1. Confirm it") || !strings.Contains(text, "ABCD-EFGH") {
+	if text := b.seed.consoleText(); !strings.Contains(text, "run as change 1. Confirm it") {
 		t.Fatalf("console %q", text)
 	}
 	writeGenerationState(t, b.seed.stateDir, generation.RolledBack)
-	if text := b.seed.consoleText(1, ""); !strings.Contains(text, "returned to its factory network") {
+	if text := b.seed.consoleText(); !strings.Contains(text, "returned to its factory network") {
 		t.Fatalf("console %q", text)
 	}
 	writeGenerationState(t, b.seed.stateDir, generation.Confirmed)
@@ -174,7 +174,7 @@ func TestInstallSeedFinish(t *testing.T) {
 
 // A seed that rolled back goes once a later configuration is confirmed, with no setup recorded for it.
 func TestInstallSeedFinishAfterRollback(t *testing.T) {
-	b := newSeedBench(t, "no-key.json")
+	b := newSeedBench(t, "management.json")
 	b.seed.apply(t.Context())
 	seedGeneration(t, b.seed.stateDir, generation.RolledBack)
 	b.seed.finish(t.Context())

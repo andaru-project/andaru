@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/reset"
 )
 
@@ -54,8 +53,7 @@ func newResetBench(t *testing.T) *resetBench {
 
 func (b *resetBench) plan(t *testing.T, phase reset.Phase, live bool) {
 	t.Helper()
-	verifier, _ := identity.HashResetPassword(context.Background(), nil)
-	if _, err := reset.Plan(context.Background(), b.env, verifier, false, false); err != nil {
+	if _, err := reset.Plan(context.Background(), b.env, false, false); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(resetDir, "operation.json")
@@ -105,7 +103,7 @@ func TestFenceDuringReset(t *testing.T) {
 
 func TestFenceOpensOnFreshState(t *testing.T) {
 	b := newResetBench(t)
-	b.plan(t, reset.ApplyingRecovery, true)
+	b.plan(t, reset.ApplyingLastLAN, true)
 	verbs := &fakeVerbs{}
 	realizeCommand(context.Background(), []string{"boot"}, nil, &bytes.Buffer{}, func(string, string) (realizeVerbs, error) { return verbs, nil })
 	realizeCommand(context.Background(), []string{"leases"}, nil, &bytes.Buffer{}, func(string, string) (realizeVerbs, error) { return verbs, nil })
@@ -139,7 +137,7 @@ func answer(t *testing.T, args []string, lines ...[2]string) (int, string) {
 func TestResetPrompts(t *testing.T) {
 	b := newResetBench(t)
 	code, out := answer(t, []string{"run"},
-		[2]string{"New admin password", ""}, [2]string{"portable backup", ""}, [2]string{"Reboot", "n"}, [2]string{"FACTORY RESET", "FACTORY RESET"})
+		[2]string{"portable backup", ""}, [2]string{"Reboot", "n"}, [2]string{"FACTORY RESET", "FACTORY RESET"})
 	if code != 0 {
 		t.Fatalf("code %d: %s", code, out)
 	}
@@ -152,18 +150,16 @@ func TestResetPrompts(t *testing.T) {
 	data, _ := os.ReadFile(filepath.Join(resetDir, "operation.json"))
 	var op reset.Operation
 	json.Unmarshal(data, &op)
-	if op.Reboot || op.Backup || len(op.Verifier) == 0 {
+	if op.Reboot || op.Backup {
 		t.Fatalf("operation = %+v", op)
 	}
 }
 
 func TestResetCancelled(t *testing.T) {
 	cases := map[string][][2]string{
-		"wrong phrase":       {{"New admin password", ""}, {"portable backup", ""}, {"Reboot", ""}, {"FACTORY RESET", "factory reset"}},
-		"mismatch":           {{"New admin password", "unique-reset-password-41"}, {"Repeat", "unique-reset-password-42"}},
-		"weak":               {{"New admin password", "short"}, {"Repeat", "short"}},
-		"backup in the tree": {{"New admin password", ""}, {"portable backup", "/var/lib/andaru-kept/backup.zip"}},
-		"bad answer":         {{"New admin password", ""}, {"portable backup", ""}, {"Reboot", "maybe"}},
+		"wrong phrase":       {{"portable backup", ""}, {"Reboot", ""}, {"FACTORY RESET", "factory reset"}},
+		"backup in the tree": {{"portable backup", "/var/lib/andaru-kept/backup.zip"}},
+		"bad answer":         {{"portable backup", ""}, {"Reboot", "maybe"}},
 	}
 	for name, lines := range cases {
 		t.Run(name, func(t *testing.T) {

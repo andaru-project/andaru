@@ -311,25 +311,6 @@ func TestOpenVPNSameRealization(t *testing.T) {
 	}
 }
 
-func TestKeptRecoveryDropsOpenVPN(t *testing.T) {
-	d := openvpnFixture(t, ovpnServer(nil))
-	d["routes"] = []any{routeTo(map[string]any{"target": map[string]any{"kind": "openvpn", "id": ovpA}})}
-	raw, err := json.Marshal(map[string]any{"declaration": d, "secrets": map[string]string{"WAN_PASSWORD": "TEST_ONLY_SECRET"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	docs, err := KeptDeclaration(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = ValidateBackupDocuments(docs); err != nil {
-		t.Fatalf("%v: %s", err, docs.Configuration)
-	}
-	if conf := string(docs.Configuration); strings.Contains(conf, ovpA) || strings.Contains(conf, "openvpn") {
-		t.Fatalf("an instance naming PKI the copy lacks is kept: %s", conf)
-	}
-}
-
 func TestOpenVPNRebasedCollisions(t *testing.T) {
 	s := seededState(t)
 	ca := `{"op":"create","collection":"pki.cas","localId":"ca","value":` + string(pkiBody(t, "root", testCA(t), nil)) + `}`

@@ -122,7 +122,7 @@ func TestPKILifecycle(t *testing.T) {
 	s = p.State
 
 	// Bound to management, the certificate cannot be deleted; neither can its CA.
-	mgmt, _ := json.Marshal(map[string]any{"segment": s.Config.Segments[0].ID, "certificate": crtID})
+	mgmt, _ := json.Marshal(map[string]any{"segment": s.Config.Segments[1].ID, "certificate": crtID})
 	version := Version("0")
 	c, _ := ObjectChange("replace", "management", "", &version, mgmt)
 	s = mustSave(t, s, c, "10")
@@ -144,7 +144,7 @@ func TestPKILifecycle(t *testing.T) {
 
 	// Unbound, the certificate deletes with its key.
 	mv := s.Versions[listKey("management")].Version
-	mgmt, _ = json.Marshal(map[string]any{"segment": s.Config.Segments[0].ID})
+	mgmt, _ = json.Marshal(map[string]any{"segment": s.Config.Segments[1].ID})
 	c, _ = ObjectChange("replace", "management", "", &mv, mgmt)
 	s = mustSave(t, s, c, "11")
 	v := s.Versions[objectKey{"pki.certificates", crtID}].Version

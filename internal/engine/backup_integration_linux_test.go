@@ -163,7 +163,7 @@ func TestBackupAPIRoundTrip(t *testing.T) {
 	client, stateDir, _ := startBackupEngine(t)
 	created := postBackup(t, client, `{"includeSecrets":false}`)
 	archive := responseBytes(t, created)
-	if created.StatusCode != http.StatusOK || created.Header.Get("Content-Type") != "application/zip" || created.Header.Get("Andaru-Saved-Version") != "0" || created.Header.Get("Andaru-Identity-Revision") != "0" || created.Header.Get("Andaru-Captured-At") == "" {
+	if created.StatusCode != http.StatusOK || created.Header.Get("Content-Type") != "application/zip" || created.Header.Get("Andaru-Saved-Version") != "0" || created.Header.Get("Andaru-Identity-Revision") != "1" || created.Header.Get("Andaru-Captured-At") == "" {
 		t.Fatalf("create contract: %d %v %s", created.StatusCode, created.Header, archive)
 	}
 	if _, err := os.Stat(filepath.Join(stateDir, "generations", "pointers.json")); !os.IsNotExist(err) {

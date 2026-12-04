@@ -5,7 +5,6 @@ import { buildSetupOperations, defaultDhcpRange, effectiveMgmtIpv6Mode, type Set
 import { fetchRoutes } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render, screen } from '../test/render';
-import { SetupBootstrapScreen } from './SetupBootstrapScreen';
 import { SetupWizardScreen } from './SetupWizardScreen';
 
 const sampleLinks = [
@@ -15,50 +14,7 @@ const sampleLinks = [
   { name: 'enp2s0', index: 3, operState: 'up', linkType: 'ether', linkAddress: '02:00:00:00:00:99', permanentAddress: '52:54:00:aa:bb:02', mtu: 1500, addresses: [] },
 ];
 
-describe('SetupBootstrapScreen & SetupWizardScreen', () => {
-  it('validates passwords and bootstraps the initial admin with setup code', async () => {
-    const bootstrapped = session(['status.read', 'configuration.read', 'configuration.write', 'configuration.apply']);
-    const fetchMock = fetchRoutes({
-      'POST /api/v1/setup/bootstrap': () => new Response(JSON.stringify(bootstrapped), { status: 201, headers: { 'Content-Type': 'application/json' } }),
-    });
-    const onBootstrapped = vi.fn();
-    render(<SetupBootstrapScreen api={new ApiClient('')} onBootstrapped={onBootstrapped} onAlreadyConfigured={vi.fn()} />);
-
-    expect(screen.getByText(/andaru ctl setup-code/i)).toBeInTheDocument();
-
-    await userEvent.type(screen.getByRole('textbox', { name: /One-time setup code/i }), 'ABCD-EFGH-JKMN-PQRS');
-    await userEvent.type(screen.getByLabelText(/^Password/i), 'correct-horse-battery-9');
-    await userEvent.type(screen.getByLabelText(/Confirm password/i), 'wrong-password');
-    await userEvent.click(screen.getByRole('button', { name: /Create administrator and continue/i }));
-    expect(screen.getByText('Passwords do not match.')).toBeInTheDocument();
-
-    const confirm = screen.getByLabelText(/Confirm password/i);
-    await userEvent.clear(confirm);
-    await userEvent.type(confirm, 'correct-horse-battery-9');
-    await userEvent.click(screen.getByRole('button', { name: /Create administrator and continue/i }));
-
-    await vi.waitFor(() => expect(onBootstrapped).toHaveBeenCalledWith(bootstrapped));
-    const call = fetchMock.mock.calls.find(([url]) => url === '/api/v1/setup/bootstrap');
-    const sent = JSON.parse(String(call?.[1]?.body)) as Record<string, string>;
-    expect(sent.setupCode).toBe('ABCD-EFGH-JKMN-PQRS');
-    expect(sent.login).toBe('admin');
-  });
-
-  it('transitions to login when bootstrap returns 409 ALREADY_CONFIGURED', async () => {
-    fetchRoutes({
-      'POST /api/v1/setup/bootstrap': () => new Response(JSON.stringify({ error: { code: 'ALREADY_CONFIGURED', message: 'An administrator account already exists.' } }), { status: 409, headers: { 'Content-Type': 'application/json' } }),
-    });
-    const onAlreadyConfigured = vi.fn();
-    render(<SetupBootstrapScreen api={new ApiClient('')} onBootstrapped={vi.fn()} onAlreadyConfigured={onAlreadyConfigured} />);
-
-    await userEvent.type(screen.getByRole('textbox', { name: /One-time setup code/i }), 'ABCD-EFGH-JKMN-PQRS');
-    await userEvent.type(screen.getByLabelText(/^Password/i), 'correct-horse-battery-9');
-    await userEvent.type(screen.getByLabelText(/Confirm password/i), 'correct-horse-battery-9');
-    await userEvent.click(screen.getByRole('button', { name: /Create administrator and continue/i }));
-
-    await vi.waitFor(() => expect(onAlreadyConfigured).toHaveBeenCalledWith('An administrator account already exists.'));
-  });
-
+describe('SetupWizardScreen', () => {
   it('walks through system, management, WAN, review, retry-safe apply, hostname, and confirmation', async () => {
     let previewCalls = 0;
     const fetchMock = fetchRoutes({
@@ -151,7 +107,6 @@ describe('SetupBootstrapScreen & SetupWizardScreen', () => {
     const base: SetupNetworkDraft = {
       mgmtMac: '52:54:00:AA:BB:01',
       mgmtName: 'enp1s0',
-      mgmtIpv4Mode: 'static',
       mgmtIpv4Address: '192.168.1.1/24',
       mgmtIpv6Mode: 'delegated',
       mgmtIpv6Address: '',
@@ -199,7 +154,6 @@ describe('SetupBootstrapScreen & SetupWizardScreen', () => {
     const basePppoe: SetupNetworkDraft = {
       mgmtMac: '52:54:00:AA:BB:01',
       mgmtName: 'enp1s0',
-      mgmtIpv4Mode: 'static',
       mgmtIpv4Address: '192.168.1.1/24',
       mgmtIpv6Mode: 'delegated',
       mgmtIpv6Address: '',

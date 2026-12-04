@@ -86,7 +86,6 @@ import type {
   SavedObject,
   Segment,
   Session,
-  SetupBootstrapRequest,
   Snapshot,
   StaticRoute,
   SyncStatus,
@@ -329,19 +328,6 @@ export class ApiClient {
 
   revokeSession(id: string) {
     return this.request<void>(`/api/v1/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }, true);
-  }
-
-  startupStatus() {
-    return this.request<{ setupRequired: boolean }>('/api/v1/startup-status');
-  }
-
-  async bootstrapSetup(input: SetupBootstrapRequest) {
-    const session = await this.request<Session>('/api/v1/setup/bootstrap', {
-      method: 'POST',
-      body: JSON.stringify(input),
-    });
-    this.setCSRFToken(session.csrfToken);
-    return session;
   }
 
   setHostname(hostname: string) {

@@ -8,10 +8,9 @@ andaru\-ctl \- read and change the configuration through the running engine
 andaru ctl [\-\-socket PATH] COMMAND [ARGUMENTS]
 .fi
 .SH DESCRIPTION
-Read and change Andaru\(aqs configuration through the running engine. Success is JSON on stdout, except for kept and factory\-reset, which print text; diagnostics go to stderr.
+Read and change Andaru\(aqs configuration through the running engine. Success is JSON on stdout, except for factory\-reset, which prints text; diagnostics go to stderr.
 .SH COMMANDS
 .nf
-.in 0
   links          Show the host\(aqs network interfaces and their addresses
   prefixes       Show the delegated IPv6 prefixes and how they are used
   leases         Show the DHCPv4 and DHCPv6 leases
@@ -19,20 +18,17 @@ Read and change Andaru\(aqs configuration through the running engine. Success is
   offloads       Show the live offloads of the Ethernet devices
   ddns           Show the dynamic DNS entries\(aq state; update one now
   openapi        Print the engine API\(aqs OpenAPI description
-  setup\-code     Show or rotate the one\-time WebUI first\-boot setup code
   config         Read and change the saved configuration
   versions       List the saved versions and show one
   preview        Show the files a saved version would give the network
   apply          Make the saved network live behind a rollback timer
   applies        List applies; confirm or roll one back
   backup         Create, inspect and restore portable backups
-  kept           Keep the saved network for after a factory reset
   users          Manage user accounts
   tokens         Manage API tokens
   audit          List the audit log
   factory\-reset  Erase Andaru\(aqs state and start over
 .fi
-.in
 .SH OPTIONS
 .nf
   \-\-socket PATH  absolute local engine socket path
@@ -114,16 +110,6 @@ Commands:
 Print the engine API\(aqs OpenAPI description.
 
 usage: andaru ctl openapi
-.fi
-.SS andaru ctl setup\-code
-.nf
-Show or rotate the one\-time WebUI first\-boot setup code.
-
-usage: andaru ctl setup\-code [\-\-rotate]
-
-Prints the one\-time setup code while no administrator account exists,
-and the SHA\-256 fingerprint of the certificate the web interface
-serves, to check the one a browser shows on first connection.
 .fi
 .SS andaru ctl config
 .nf
@@ -265,25 +251,12 @@ Example:
   sudo andaru ctl backup restore \-\-input andaru.zip \-\-stores configuration
 .fi
 .in
-.SS andaru ctl kept
-.nf
-.in 0
-Keep the saved network for after a factory reset.
-
-usage: andaru ctl kept store\-recovery
-
-Commands:
-  store\-recovery  Keep the saved head\(aqs network as the network a factory
-                  reset brings the box back on
-.fi
-.in
 .SS andaru ctl users
 .nf
 .in 0
 Manage user accounts.
 
-usage: andaru ctl users bootstrap\-admin \-\-login LOGIN [\-\-display\-name NAME]
-       andaru ctl users list [\-\-cursor CURSOR] [\-\-limit N]
+usage: andaru ctl users list [\-\-cursor CURSOR] [\-\-limit N]
        andaru ctl users get ID
        andaru ctl users create \-\-login LOGIN \-\-kind KIND \-\-revision N
                                [\-\-display\-name NAME] [\-\-roles ID,...]
@@ -294,8 +267,6 @@ usage: andaru ctl users bootstrap\-admin \-\-login LOGIN [\-\-display\-name NAME
        andaru ctl users disable|delete|password\-reset ID \-\-revision N
 
 Commands:
-  bootstrap\-admin  Create the first administrator; asks for the password
-                   twice, then for BOOTSTRAP
   list             List accounts
   get              Show one account
   create           Create an account
@@ -371,8 +342,8 @@ usage: andaru ctl factory\-reset run|abort|status
 
 Commands:
   run     Delete every account, setting, saved version, generation and audit
-          record, and bring the box back on the stored recovery network,
-          else on the last LAN an administrator used; interactive
+          record, and bring the box back on the last LAN an administrator
+          used, with the account admin, password admin; interactive
   status  Show whether a factory reset is in progress
   abort   Cancel a factory reset that has not begun stopping Andaru
 

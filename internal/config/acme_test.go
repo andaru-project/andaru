@@ -287,21 +287,6 @@ func TestACMEUnresolvedSecretsDoNotGateApply(t *testing.T) {
 	}
 }
 
-// A kept recovery copy holds no ACME section.
-func TestKeptDeclarationDropsACME(t *testing.T) {
-	body := []byte(`{"declaration":{"schemaVersion":4,"links":[],"segments":[],"zones":[],"roles":[],"acme":{"accounts":[{"id":"aca_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f","name":"le","directoryUrl":"https://ca.example/dir","email":"a@b.c","accountKeyRef":{"secret":"acme_key","isSet":true,"updatedAt":"2026-11-28T00:00:00Z","version":"3"}}]}},"secrets":{}}`)
-	docs, err := KeptDeclaration(body)
-	if err != nil {
-		t.Fatal(faultText(err))
-	}
-	if strings.Contains(string(docs.Configuration), "acme") {
-		t.Fatalf("kept copy holds acme: %s", docs.Configuration)
-	}
-	if err = ValidateBackupDocuments(docs); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // The first issuance creates the certificate and binds the order to it; a renewal replaces it and its key in place.
 func TestACMECertificateChanges(t *testing.T) {
 	accountID, s := withAccount(t)

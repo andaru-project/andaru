@@ -75,6 +75,16 @@ func readEpoch(ctx context.Context, q accountQueryer, key string) (uint64, error
 	return uint64(value), nil
 }
 
+// passwordChangeRequired reports an account whose password must be changed before it may do anything else.
+func passwordChangeRequired(ctx context.Context, q accountQueryer, id string) (bool, error) {
+	var required int
+	err := q.QueryRowContext(ctx, "SELECT change_required FROM password_credentials WHERE account_id=?", id).Scan(&required)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return required == 1, err
+}
+
 func accountByLogin(ctx context.Context, q accountQueryer, login string) (Account, error) {
 	if login == "" {
 		return Account{}, ErrNotFound
@@ -216,6 +226,10 @@ func (s *store) createSession(ctx context.Context, accountID string, accountEpoc
 	if currentAccountEpoch != accountEpoch || currentPasswordEpoch != passwordEpoch {
 		return LoginResult{}, ErrAuthentication
 	}
+	changeRequired, err := passwordChangeRequired(ctx, tx, accountID)
+	if err != nil {
+		return LoginResult{}, err
+	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM sessions WHERE account_id=? AND
 		(expires_at<=? OR last_seen_at<=? OR account_epoch<>? OR password_epoch<>? OR auth_epoch<>?)`, accountID, now, now-sessionIdleSeconds, accountEpoch, passwordEpoch, authorizationEpoch); err != nil {
 		return LoginResult{}, err
@@ -232,10 +246,11 @@ func (s *store) createSession(ctx context.Context, accountID string, accountEpoc
 		return LoginResult{}, err
 	}
 	return LoginResult{
-		Account:       account,
-		SessionCookie: credentialPair(credentials.sessionSelector[:], credentials.sessionSecret[:]),
-		CSRFSecret:    credentialPair(credentials.csrfSelector[:], credentials.csrfSecret[:]),
-		ExpiresAt:     expires,
+		Account:                account,
+		SessionCookie:          credentialPair(credentials.sessionSelector[:], credentials.sessionSecret[:]),
+		CSRFSecret:             credentialPair(credentials.csrfSelector[:], credentials.csrfSecret[:]),
+		ExpiresAt:              expires,
+		PasswordChangeRequired: changeRequired,
 	}, nil
 }
 
@@ -308,6 +323,10 @@ func (s *store) AuthenticateSession(ctx context.Context, selector, secret string
 		}
 		return Principal{}, ErrAuthentication
 	}
+	changeRequired, err := passwordChangeRequired(ctx, tx, accountID)
+	if err != nil {
+		return Principal{}, err
+	}
 	if activity {
 		if _, err = tx.ExecContext(ctx, "UPDATE sessions SET last_seen_at=? WHERE session_selector=?", now, selectorBytes); err != nil {
 			return Principal{}, err
@@ -318,7 +337,7 @@ func (s *store) AuthenticateSession(ctx context.Context, selector, secret string
 	}
 	return Principal{
 		Account: account, Actor: authz.Actor{Kind: authz.ActorAccount, ID: accountID}, SessionSelector: selector,
-		AuthorizationEpoch: authorizationEpoch, SessionExpiresAt: time.Unix(expires, 0).UTC(),
+		AuthorizationEpoch: authorizationEpoch, SessionExpiresAt: time.Unix(expires, 0).UTC(), PasswordChangeRequired: changeRequired,
 	}, nil
 }
 

@@ -52,17 +52,4 @@ func TestAddonListReferences(t *testing.T) {
 	if want := []string{"/addons/0/settings/frontends/0/zone"}; !reflect.DeepEqual(paths, want) {
 		t.Fatalf("zone errors at %v, want %v", paths, want)
 	}
-
-	// A recovery copy holds no certificate: each reference goes, in rows too.
-	s := settings()
-	if !stripAddonCertificates(s) {
-		t.Fatal("nothing stripped")
-	}
-	want2 := map[string]any{
-		"frontends": []any{map[string]any{"name": "www", "zone": zone, "servers": []any{map[string]any{}}}},
-		"names":     []any{crtC},
-	}
-	if !reflect.DeepEqual(s, want2) {
-		t.Fatalf("stripped = %#v", s)
-	}
 }

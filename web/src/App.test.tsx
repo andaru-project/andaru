@@ -8,7 +8,7 @@ import { chooseLocale } from './i18n';
 vi.mock('./i18n', async (importOriginal) => ({ ...await importOriginal<typeof import('./i18n')>(), chooseLocale: vi.fn() }));
 
 const account = { id: '0657cce4-d4f9-4d1e-9cae-53a99855bb10', login: 'admin', displayName: 'Administrator' };
-const session = (capabilities: string[]) => ({ account, capabilities, csrfToken: 'csrf', expiresAt: '2026-11-16T12:00:00Z', idleTimeoutSeconds: 1800 });
+const session = (capabilities: string[], passwordChangeRequired = false) => ({ account, capabilities, csrfToken: 'csrf', expiresAt: '2026-11-16T12:00:00Z', idleTimeoutSeconds: 1800, passwordChangeRequired });
 
 beforeEach(() => {
   vi.mocked(chooseLocale).mockClear();
@@ -161,19 +161,42 @@ it('marks the connection lost when a request gets no response', async () => {
   expect(await screen.findByText('Connection lost', { selector: '.mantine-Badge-label' })).toBeInTheDocument();
 });
 
-it.each([['0', '/setup'], ['1', '/']])('opens the setup assistant after the first administrator only when head is %s', async (head, path) => {
-  fetchRoutes({
-    '/api/v1/session': jsonResponse(401, { error: { code: 'UNAUTHENTICATED', message: 'Sign in.', details: [] } }),
-    '/api/v1/startup-status': { setupRequired: true },
-    'POST /api/v1/setup/bootstrap': session(['configuration.apply']),
-    '/api/v1/versions': { items: [{ id: head }] },
+it('lets an account with the default password do nothing but change it, then sign in again', async () => {
+  const fetchMock = fetchRoutes({
+    '/api/v1/session': session(['users.read', 'audit.read'], true),
+    [`/api/v1/users/${account.id}`]: { ...account, kind: 'human', enabled: true, roleIds: ['administrator'], revision: 4 },
+    [`PUT /api/v1/users/${account.id}/password`]: { operationId: 'op', result: 'success', target: account.id, metadata: {} },
   });
   render(<App />);
 
-  await userEvent.type(await screen.findByRole('textbox', { name: /One-time setup code/ }), 'ABCD-EFGH-JKLM-NPQR');
-  await userEvent.type(screen.getByLabelText(/^Password/, { selector: 'input' }), 'a-long-password');
-  await userEvent.type(screen.getByLabelText(/Confirm password/, { selector: 'input' }), 'a-long-password');
-  await userEvent.click(screen.getByRole('button', { name: 'Create administrator and continue' }));
+  expect(await screen.findByRole('heading', { name: 'Change the default password' })).toBeInTheDocument();
+  expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText(/^Your current password/, { selector: 'input' }), 'admin');
+  await userEvent.type(screen.getByLabelText(/^New password/, { selector: 'input' }), 'violet-lemur-session-key-2026');
+  await userEvent.type(screen.getByLabelText(/^Confirm new password/, { selector: 'input' }), 'violet-lemur-session-key-2026');
+  await userEvent.click(screen.getByRole('button', { name: 'Change password' }));
 
-  await vi.waitFor(() => expect(window.location.pathname).toBe(path));
+  expect(await screen.findByText('Password changed. Sign in with the new password.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+  const sent = fetchMock.mock.calls.find(([url, init]) => url === `/api/v1/users/${account.id}/password` && init?.method === 'PUT');
+  expect(JSON.parse(String(sent?.[1]?.body))).toEqual({ currentPassword: 'admin', newPassword: 'violet-lemur-session-key-2026', expectedRevision: 4 });
+  expect(fetchMock.mock.calls.some(([url]) => url === '/api/v1/session/preferences')).toBe(false);
+});
+
+it('keeps the default-password screen when the current password is wrong', async () => {
+  fetchRoutes({
+    '/api/v1/session': session([], true),
+    [`/api/v1/users/${account.id}`]: { ...account, kind: 'human', enabled: true, roleIds: ['administrator'], revision: 4 },
+    [`PUT /api/v1/users/${account.id}/password`]: () => jsonResponse(401, { error: { code: 'AUTHENTICATION_FAILED', message: 'The current password is wrong.', details: [] } }),
+  });
+  render(<App />);
+
+  await userEvent.type(await screen.findByLabelText(/^Your current password/, { selector: 'input' }), 'admim');
+  await userEvent.type(screen.getByLabelText(/^New password/, { selector: 'input' }), 'violet-lemur-session-key-2026');
+  await userEvent.type(screen.getByLabelText(/^Confirm new password/, { selector: 'input' }), 'violet-lemur-session-key-2026');
+  await userEvent.click(screen.getByRole('button', { name: 'Change password' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('The password was not changed');
+  expect(screen.getByRole('heading', { name: 'Change the default password' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
 });

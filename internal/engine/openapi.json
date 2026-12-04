@@ -21,24 +21,6 @@
   ],
   "x-andaru-web-peer-uid": "Exact non-root UID configured at engine startup; accepted only on the separate web socket before HTTP parsing.",
   "paths": {
-    "/api/v1/startup-status": {
-      "get": {
-        "operationId": "getStartupStatus",
-        "summary": "Read only whether root-console identity bootstrap is still required",
-        "x-andaru-web-auth-route": true,
-        "responses": {
-          "200": {"description": "Setup-required status only", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StartupStatus"}}}},
-          "421": {"description": "Host is not a configured management host"},
-          "503": {"description": "Identity status is unavailable"}
-        }
-      },
-      "head": {
-        "operationId": "headStartupStatus",
-        "summary": "Check setup-required status without a response body",
-        "x-andaru-web-auth-route": true,
-        "responses": {"200": {"description": "Status is available"}}
-      }
-    },
     "/api/v1/session": {
       "post": {
         "operationId": "loginSession",
@@ -8194,19 +8176,6 @@
         "responses": {"201": {"description": "Committed account metadata", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OperationResult"}}}}}
       }
     },
-    "/api/v1/users/bootstrap-admin": {
-      "post": {
-        "operationId": "bootstrapAdministrator",
-        "description": "Creates the first administrator atomically. Available only to the verified root console while no account exists.",
-        "x-required-capability": "users.manage",
-        "parameters": [{"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 128}}],
-        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BootstrapAdminRequest"}}}},
-        "responses": {
-          "201": {"description": "Committed administrator metadata", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OperationResult"}}}},
-          "200": {"description": "Recorded result replay", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OperationResult"}}}}
-        }
-      }
-    },
     "/api/v1/users/{id}": {
       "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
       "get": {
@@ -9284,62 +9253,10 @@
     "/api/v1/sync/disable": {"post": {"operationId": "disableSync", "x-required-capability": "backups.create", "summary": "Stop committing; audited as sync.disabled", "description": "The local repository and its commits stay. Enabling and disabling forget the last push and clear its notifications.", "responses": {"200": {"description": "The settings repository's state", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SyncStatus"}}}}, "400": {"description": "A body was sent", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "403": {"$ref": "#/components/responses/Forbidden"}, "405": {"$ref": "#/components/responses/MethodNotAllowed"}, "503": {"description": "Sync state, audit or local repository unavailable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}}}},
     "/api/v1/status/vpn/openvpn": {"get": {"operationId": "getOpenVPNStatus", "x-required-capability": "vpn.read", "summary": "Each saved OpenVPN instance with its unit state, connection state, kernel DCO use and connected clients as its management interface reports them; holds no secret", "responses": {"400": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "405": {"$ref": "#/components/responses/MethodNotAllowed"}, "503": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "200": {"description": "Each saved instance's state and clients", "content": {"application/json": {"schema": {"type": "object", "required": ["items"], "additionalProperties": false, "properties": {"items": {"type": "array", "items": {"type": "object", "required": ["id", "name", "role", "ifname", "applied", "activeState", "clients"], "additionalProperties": false, "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "role": {"enum": ["server", "client"]}, "ifname": {"type": "string"}, "applied": {"type": "boolean", "description": "True when the live generation runs the instance"}, "activeState": {"type": "string", "description": "Its unit's systemd active state"}, "state": {"type": "string", "description": "OpenVPN's connection state, such as CONNECTED or RECONNECTING"}, "localAddress": {"type": "string"}, "remoteAddress": {"type": "string"}, "dcoEnabled": {"type": "boolean", "description": "Whether a server runs on kernel DCO, as it reports"}, "clients": {"type": "array", "items": {"type": "object", "required": ["cid", "commonName", "realAddress", "bytesReceived", "bytesSent", "connectedSince"], "additionalProperties": false, "properties": {"cid": {"type": "string"}, "commonName": {"type": "string"}, "realAddress": {"type": "string"}, "virtualAddress": {"type": "string"}, "virtualAddress6": {"type": "string"}, "bytesReceived": {"type": "integer", "minimum": 0}, "bytesSent": {"type": "integer", "minimum": 0}, "connectedSince": {"type": "integer", "description": "Unix time"}, "cipher": {"type": "string"}}}}}}}}}}}}}}, "head": {"operationId": "headGetOpenVPNStatus", "x-required-capability": "vpn.read", "responses": {"400": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "405": {"$ref": "#/components/responses/MethodNotAllowed"}, "503": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "200": {"description": "IPsec status headers"}}}},
     "/api/v1/vpn/openvpn/{id}/client-profile": {"parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}], "post": {"operationId": "exportOpenVPNClientProfile", "x-required-capability": "vpn.control", "summary": "A client .ovpn profile for a server: its CA and tls-crypt key inline, and certId's certificate, with its private key when includePrivateKey is true and the actor holds certificates.manage. text/plain, Cache-Control: no-store; audited as vpn.openvpn.profile_exported.", "responses": {"400": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "405": {"$ref": "#/components/responses/MethodNotAllowed"}, "503": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "200": {"description": "The profile", "content": {"text/plain": {"schema": {"type": "string"}}}}, "409": {"description": "OPENVPN_NOT_SERVER, CERTIFICATE_KEY_UNAVAILABLE or SERVER_NAME_UNSUPPORTED", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "422": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}}, "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["remoteHost"], "properties": {"certId": {"type": "string"}, "includePrivateKey": {"type": "boolean"}, "remoteHost": {"type": "string"}}}}}}}},
-    "/api/v1/vpn/openvpn/{id}/clients/{cid}/disconnect": {"parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "cid", "in": "path", "required": true, "schema": {"type": "string"}}], "post": {"operationId": "disconnectOpenVPNClient", "x-required-capability": "vpn.control", "summary": "Disconnect one connected client of a running server; audited as vpn.openvpn.client_disconnected", "responses": {"400": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "405": {"$ref": "#/components/responses/MethodNotAllowed"}, "503": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "200": {"description": "Done", "content": {"application/json": {"schema": {"type": "object", "required": ["ok"], "additionalProperties": false, "properties": {"ok": {"const": true}}}}}}, "409": {"description": "OPENVPN_NOT_SERVER or OPENVPN_NOT_RUNNING", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "502": {"description": "OPENVPN_CONTROL_FAILED", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}}}},
-    "/api/v1/setup/code": {
-      "get": {
-        "operationId": "getSetupCode",
-        "summary": "Read the active one-time console setup code (root local socket only)",
-        "responses": {
-          "200": { "description": "Current setup code status and the SHA-256 fingerprint of the certificate the web interface serves" },
-          "403": { "$ref": "#/components/responses/Forbidden" }
-        }
-      },
-      "head": {
-        "operationId": "headSetupCode",
-        "summary": "Check the active one-time console setup code (root local socket only)",
-        "responses": {
-          "200": { "description": "Current setup code status and the SHA-256 fingerprint of the certificate the web interface serves" },
-          "403": { "$ref": "#/components/responses/Forbidden" }
-        }
-      },
-      "post": {
-        "operationId": "rotateSetupCode",
-        "summary": "Rotate the active one-time console setup code (root local socket only)",
-        "responses": {
-          "200": { "description": "New setup code and the SHA-256 fingerprint of the certificate the web interface serves" },
-          "403": { "$ref": "#/components/responses/Forbidden" },
-          "409": { "description": "Administrator already exists" }
-        }
-      }
-    },
-    "/api/v1/setup/bootstrap": {
-      "post": {
-        "x-andaru-web-auth-route": true,
-        "operationId": "bootstrapAdminFromWebSetup",
-        "summary": "Create the initial administrator account using the one-time console setup code and sign in",
-        "responses": {
-          "201": { "description": "Administrator created and session established" },
-          "400": { "description": "Invalid request" },
-          "401": { "description": "Invalid setup code" },
-          "403": { "description": "Origin check failed" },
-          "409": { "description": "Administrator already exists" },
-          "413": { "description": "Request body too large" },
-          "415": { "description": "Unsupported media type" },
-          "422": { "description": "Validation failed" },
-          "429": { "description": "Too many failed setup code attempts" },
-          "503": { "description": "Setup or audit unavailable" }
-        }
-      }
-    }
+    "/api/v1/vpn/openvpn/{id}/clients/{cid}/disconnect": {"parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "cid", "in": "path", "required": true, "schema": {"type": "string"}}], "post": {"operationId": "disconnectOpenVPNClient", "x-required-capability": "vpn.control", "summary": "Disconnect one connected client of a running server; audited as vpn.openvpn.client_disconnected", "responses": {"400": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "405": {"$ref": "#/components/responses/MethodNotAllowed"}, "503": {"description": "Structured failure; no secret values", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "200": {"description": "Done", "content": {"application/json": {"schema": {"type": "object", "required": ["ok"], "additionalProperties": false, "properties": {"ok": {"const": true}}}}}}, "409": {"description": "OPENVPN_NOT_SERVER or OPENVPN_NOT_RUNNING", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}, "502": {"description": "OPENVPN_CONTROL_FAILED", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}}}}
   },
   "components": {
     "schemas": {
-      "StartupStatus": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["setupRequired"],
-        "properties": {"setupRequired": {"type": "boolean"}}
-      },
       "WebLoginRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -9362,13 +9279,14 @@
       "WebSession": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["account", "capabilities", "csrfToken", "expiresAt", "idleTimeoutSeconds"],
+        "required": ["account", "capabilities", "csrfToken", "expiresAt", "idleTimeoutSeconds", "passwordChangeRequired"],
         "properties": {
           "account": {"$ref": "#/components/schemas/WebAccount"},
           "capabilities": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
           "csrfToken": {"type": "string", "minLength": 87, "maxLength": 87},
           "expiresAt": {"type": "string", "format": "date-time"},
-          "idleTimeoutSeconds": {"type": "integer", "const": 1800}
+          "idleTimeoutSeconds": {"type": "integer", "const": 1800},
+          "passwordChangeRequired": {"type": "boolean", "description": "The account must change its password before anything else: until then it may only read this session, read its own account, change its password and sign out; any other request answers 403 PASSWORD_CHANGE_REQUIRED"}
         }
       },
       "WebSessionItem": {

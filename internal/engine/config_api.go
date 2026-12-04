@@ -46,12 +46,9 @@ const (
 	configIdentityAllocationFailed        msg.Key = "api.config.identityAllocationFailed"
 	configNotificationsForbidden          msg.Key = "api.config.notificationsForbidden"
 	configPkiForbidden                    msg.Key = "api.config.pkiForbidden"
-	configPostRequired                    msg.Key = "api.config.postRequired"
-	configRecoveryNetworkNotStored        msg.Key = "api.config.recoveryNetworkNotStored"
 	configRequestTooLarge                 msg.Key = "api.config.requestTooLarge"
 	configSavedResponseUnavailable        msg.Key = "api.config.savedResponseUnavailable"
 	configSavedVersionInvalid             msg.Key = "api.config.savedVersionInvalid"
-	configStateDirectoryMissing           msg.Key = "api.config.stateDirectoryMissing"
 	configStorageUnavailable              msg.Key = "api.config.storageUnavailable"
 	configUpgradePending                  msg.Key = "api.config.upgradePending"
 	configVersionRequired                 msg.Key = "api.config.versionRequired"
@@ -68,25 +65,6 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		collection, id := "", ""
 		var allowed []string
 		switch {
-		case len(parts) == 2 && parts[0] == "kept" && parts[1] == "recovery":
-			if r.Method != http.MethodPost {
-				writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(configPostRequired))
-				return
-			}
-			if _, err := os.Lstat(store.Directory()); err != nil {
-				writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(configStateDirectoryMissing))
-				return
-			}
-			if err := writeRecovery(r.Context(), store); errors.Is(err, config.ErrUpgradePending) {
-				writeConfigurationError(w, r, err)
-				return
-			} else if err != nil {
-				slog.Error("store the recovery network", "error", err)
-				writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(configRecoveryNetworkNotStored))
-				return
-			}
-			w.WriteHeader(http.StatusNoContent)
-			return
 		case len(parts) == 1 && parts[0] == "schema":
 			route = "schema"
 			allowed = []string{"GET", "HEAD"}
@@ -606,33 +584,6 @@ func recordLiveLAN(ctx context.Context, store *config.Store, actor authz.Actor) 
 	}
 	body, err := store.ManagementLAN(ctx, g.SavedVersion)
 	return kept.RecordLiveLAN(ctx, kept.Root, store.Directory(), actor, body, err)
-}
-
-// recoveryKeptRoot is the test seam. Production leaves it empty.
-var recoveryKeptRoot string
-
-func writeRecovery(ctx context.Context, store *config.Store) error {
-	input, err := store.ApplyInput(ctx, nil)
-	if err != nil {
-		return err
-	}
-	body, err := json.Marshal(struct {
-		Declaration json.RawMessage   `json:"declaration"`
-		Secrets     map[string]string `json:"secrets"`
-	}{input.Value, input.Secrets})
-	if err != nil {
-		return err
-	}
-	var keptStore *kept.Store
-	if recoveryKeptRoot != "" {
-		keptStore, err = kept.OpenIn(recoveryKeptRoot, store.Directory())
-	} else {
-		keptStore, err = kept.Open(store.Directory())
-	}
-	if err != nil {
-		return err
-	}
-	return keptStore.Put(ctx, "recovery", body, true)
 }
 
 // aliasSearchInvalid refuses an alias search query with m.

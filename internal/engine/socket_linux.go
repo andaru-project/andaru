@@ -119,6 +119,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 			result = err
 		}
 	}()
+	ensureInitialAdmin(ctx, identities, audits)
 	busSocket := filepath.Join(filepath.Dir(socketPath), "bus.sock")
 	events, closeEvents, err := openBus(stateDir, busSocket, ServicesSocket, AddonsBusSocket)
 	if err != nil {
@@ -345,8 +346,6 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		}()
 		fleetAPI = fleet
 	}
-	setupCodes := newSetupCodeStore(stateDir)
-	setupCodeAPI := newSetupCodeHandler(identities, setupCodes)
 	hostnameAPI := newHostnameHandler(nil)
 	updateAPI := newUpdateAPI(stateDir, nil)
 	var webOrigins []string
@@ -395,7 +394,6 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		auditAPI:         auditAPI,
 		fleetAPI:         fleetAPI,
 		updateAPI:        updateAPI,
-		setupCodeAPI:     setupCodeAPI,
 		hostnameAPI:      hostnameAPI,
 		notificationsAPI: notificationsHandler,
 		aliasesAPI:       aliasesAPI{feeds: feeds},
@@ -430,7 +428,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	seed.root = rootAPI
 	seed.finish(lifetime)
 	go seed.apply(lifetime)
-	go seed.showOnConsole(lifetime, identities.Revision, setupCodes.Current)
+	go seed.showOnConsole(lifetime)
 	// The metrics listener's lookups: an engine without the listener's user (run outside its image) serves none.
 	metricsDone := make(chan struct{})
 	metricsContext, stopMetrics := context.WithCancel(lifetime)
@@ -451,7 +449,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		err = serveUnix(lifetime, socketPath, rootAPI)
 	} else {
 		var webAPI http.Handler
-		webAPI, err = newWebAPIWithSetupCodes(identities, store, coordinator, rootAPI, events, setupCodes, stateDir, web.Origins)
+		webAPI, err = newWebAPI(identities, store, coordinator, rootAPI, events, stateDir, web.Origins)
 		if err != nil {
 			return err
 		}

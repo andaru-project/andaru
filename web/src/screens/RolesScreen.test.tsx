@@ -8,7 +8,7 @@ import { RolesScreen } from './RolesScreen';
 const session: Session = {
   account: { id: '0657cce4-d4f9-4d1e-9cae-53a99855bb10', login: 'admin', displayName: 'Administrator' },
   capabilities: ['users.read', 'configuration.read', 'configuration.write', 'configuration.apply'],
-  csrfToken: 'csrf', expiresAt: '2026-11-16T12:00:00Z', idleTimeoutSeconds: 1800,
+  csrfToken: 'csrf', expiresAt: '2026-11-16T12:00:00Z', idleTimeoutSeconds: 1800, passwordChangeRequired: false,
 };
 const saved = { state: 'saved', savedVersion: '8', items: [{ version: '8', value: { id: 'rol_one', name: 'Operator', description: '', capabilities: ['status.read'] } }] };
 const live = { items: [{ id: 'rol_one', name: 'Operator', description: '', capabilities: ['status.read', 'configuration.read'] }] };
