@@ -6,6 +6,7 @@ Describe 'image/iso/build.sh'
   root="${SHELLSPEC_PROJECT_ROOT:-$PWD}"
   amd64=sha256:72eff027c5d62dc482c74b7a2b76af29bc870d13b1a54263b8e8ff1eb437adb9
   arm64=sha256:099877444417b22657821920a624e5d833a4a97e9b4f482d955bc0e8b620ae4e
+  index=sha256:3e1a1d6b0b7e5c2f6e0a9a4c4b2d8f1e7c6a5b4d3c2b1a0f9e8d7c6b5a4f3e2d
 
   setup() {
     work=$(mktemp -d)
@@ -60,7 +61,7 @@ EOF
   cleanup() { rm -rf "$work"; }
   BeforeEach 'setup'
   AfterEach 'cleanup'
-  build() { sh "$root/image/iso/build.sh" ghcr.io/andaru-project/andaru 1.2.3 "${DIGEST:-$arm64}" "${ARCH:-aarch64}" "$amd64" "$work/out/a.iso"; }
+  build() { sh "$root/image/iso/build.sh" ghcr.io/andaru-project/andaru 1.2.3 "${DIGEST:-$arm64}" "${ARCH:-aarch64}" "$amd64" "$index" "$work/out/a.iso"; }
 
   It 'builds an ISO from the signed live ISO, the archive and the live config'
     When call build
@@ -70,6 +71,7 @@ EOF
     The path "$work/out/a.iso" should be file
     The contents of file "$log" should include "coreos-installer download --image-url https://builds.coreos.fedoraproject.org/prod/streams/stable/builds/44.20261023.3.1/aarch64/fedora-coreos-44.20261023.3.1-live-iso.aarch64.iso --directory /w"
     The contents of file "$log" should include "--live-karg-append console=ttyAMA0,115200n8 --live-karg-append systemd.show_status=false --live-karg-append loglevel=3"
+    The contents of file "$log" should include "skopeo inspect --raw docker://ghcr.io/andaru-project/andaru@$index"
   End
 
   It 'refuses a digest with a second line'
@@ -86,12 +88,12 @@ x"
     The error should equal 'build.sh: bad arch riscv64'
   End
   It 'refuses an output that is a directory'
-    When run sh "$root/image/iso/build.sh" ghcr.io/andaru-project/andaru 1.2.3 "$arm64" aarch64 "$amd64" "$work/out"
+    When run sh "$root/image/iso/build.sh" ghcr.io/andaru-project/andaru 1.2.3 "$arm64" aarch64 "$amd64" "$index" "$work/out"
     The status should be failure
     The error should equal "build.sh: $work/out must be a file in an existing directory"
   End
   It 'checks the repository before it downloads anything'
-    When run sh "$root/image/iso/build.sh" -x/andaru 1.2.3 "$arm64" aarch64 "$amd64" "$work/out/a.iso"
+    When run sh "$root/image/iso/build.sh" -x/andaru 1.2.3 "$arm64" aarch64 "$amd64" "$index" "$work/out/a.iso"
     The status should be failure
     The error should equal 'render.sh: bad image: -x/andaru'
     The contents of file "$log" should not include skopeo
@@ -112,13 +114,13 @@ x"
     printf '#!/bin/sh\nexit 1\n' >"$work/bin/skopeo"
     When call build
     The status should be failure
-    The error should equal 'build.sh: cannot read ghcr.io/andaru-project/andaru:1.2.3'
+    The error should equal "build.sh: cannot read ghcr.io/andaru-project/andaru@$index"
   End
-  It 'refuses a digest the tag does not list'
+  It 'refuses a digest the index does not list'
     export FAKE_LISTED=sha256:0000000000000000000000000000000000000000000000000000000000000000
     When call build
     The status should be failure
-    The error should equal "build.sh: ghcr.io/andaru-project/andaru:1.2.3 does not list $arm64"
+    The error should equal "build.sh: ghcr.io/andaru-project/andaru@$index does not list $arm64"
   End
   It "never runs the image's os-release"
     export FAKE_OSRELEASE="RELEASE_TYPE=stable\nOSTREE_VERSION=\"\$(touch $work/ran)44.20261023.3.1\"\n"
