@@ -1,9 +1,10 @@
-import { Alert, Anchor, Badge, Button, Checkbox, Group, Loader, NumberInput, Paper, ScrollArea, Select, Stack, Switch, Table, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Checkbox, Collapse, Group, Loader, NumberInput, Paper, ScrollArea, Select, Stack, Switch, Table, Text, TextInput, Title } from '@mantine/core';
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
 import { t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
+import { parseIp } from '../trafficFlow';
 import type { LogEntry, LogForwarding, LogSource, LogTransport, PKICA, SavedObject, LogSettings, Session } from '../types';
 
 // The image keeps 30 days while no setting says otherwise.
@@ -113,17 +114,30 @@ interface SettingsProps { api: ApiClient; canWrite: boolean; onSaved(): void; on
 // The retention and forwarding panels save one settings object, each its own fields, on the version either last saw.
 function LogSettingsPanels({ api, canWrite, onSaved, onSessionLost }: SettingsProps) {
   const [saved, setSaved] = useState<SavedObject<LogSettings> | null>();
-  const [failure, setFailure] = useState('');
+  const [readFailure, setReadFailure] = useState('');
+  const [reading, setReading] = useState(true);
+  const readId = useRef(0);
+  useEffect(() => () => { readId.current += 1; }, []);
 
-  useEffect(() => {
-    let live = true;
-    api.logSettings().then((result) => { if (live) setSaved(result); }, (error) => { if (live) reportError(error, onSessionLost, setFailure); });
-    return () => { live = false; };
+  const read = useCallback(() => {
+    const id = ++readId.current;
+    setReading(true);
+    setReadFailure('');
+    api.logSettings().then((result) => { if (id === readId.current) setSaved(result); },
+      (error) => { if (id === readId.current) reportError(error, onSessionLost, setReadFailure); })
+      .finally(() => { if (id === readId.current) setReading(false); });
   }, [api, onSessionLost]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- read on mount, not derived state
+  useEffect(() => { read(); }, [read]);
 
-  const panel = { api, canWrite, onSessionLost, saved, failure, onSaved: (result: SavedObject<LogSettings>) => { setSaved(result); onSaved(); } };
+  const panel = { api, canWrite, onSessionLost, saved, reading, onReload: read, onSaved: (result: SavedObject<LogSettings>) => { setSaved(result); onSaved(); } };
   return (
     <>
+      {readFailure && (
+        <Alert color="red" role="alert" title={t('logs.settings.readFailed')}>
+          <Stack gap="xs"><Text size="sm">{readFailure}</Text><Group><Button size="xs" variant="default" loading={reading} onClick={read}>{t('common.reload')}</Button></Group></Stack>
+        </Alert>
+      )}
       <RetentionSettings {...panel} />
       <ForwardingSettings {...panel} />
     </>
@@ -134,22 +148,38 @@ interface PanelProps {
   api: ApiClient;
   canWrite: boolean;
   saved: SavedObject<LogSettings> | null | undefined;
-  failure: string;
+  reading: boolean;
+  onReload(): void;
   onSaved(result: SavedObject<LogSettings>): void;
   onSessionLost(): void;
 }
 
-function RetentionSettings({ api, canWrite, saved, failure: readFailure, onSaved, onSessionLost }: PanelProps) {
+// ChangedElsewhere says another session saved the settings since this page read them, and reads them again.
+function ChangedElsewhere({ reading, onReload }: Pick<PanelProps, 'reading' | 'onReload'>) {
+  return (
+    <Alert color="yellow" role="alert" title={t('logs.settings.changedTitle')}>
+      <Stack gap="xs"><Text size="sm">{t('logs.settings.changedBody')}</Text><Group><Button size="xs" variant="default" loading={reading} onClick={onReload}>{t('common.reload')}</Button></Group></Stack>
+    </Alert>
+  );
+}
+
+function RetentionSettings({ api, canWrite, saved, reading, onReload, onSaved, onSessionLost }: PanelProps) {
   const current = saved?.value.retentionDays ?? defaultRetentionDays;
   const [days, setDays] = useState<number | string>(current);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
+  const [stale, setStale] = useState(false);
   const [notice, setNotice] = useState('');
   // A newly read or saved retention replaces what is typed; the forwarding panel's save leaves it.
   const [shown, setShown] = useState(current);
   if (shown !== current) {
     setShown(current);
     setDays(current);
+  }
+  const [shownSaved, setShownSaved] = useState(saved);
+  if (shownSaved !== saved) {
+    setShownSaved(saved);
+    setStale(false);
   }
 
   const valid = typeof days === 'number' && Number.isInteger(days) && days >= 1 && days <= 90;
@@ -166,7 +196,8 @@ function RetentionSettings({ api, canWrite, saved, failure: readFailure, onSaved
       setNotice(t('logs.retention.saved'));
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
-      setFailure(saveFailure(error, new Map(), t('logs.retention.what')));
+      if (error instanceof ApiError && error.status === 412) setStale(true);
+      else setFailure(saveFailure(error, new Map(), t('logs.retention.what')));
     } finally {
       setBusy(false);
     }
@@ -174,17 +205,18 @@ function RetentionSettings({ api, canWrite, saved, failure: readFailure, onSaved
 
   return (
     <Paper component="section" withBorder p="md" aria-labelledby="logs-retention">
-      <form onSubmit={(event) => void submit(event)}>
+      <form onSubmit={(event) => void submit(event)} noValidate>
         <Stack gap="xs">
           <Title order={3} size="h5" id="logs-retention">{t('logs.retention.title')}</Title>
-          {saved === undefined ? (!readFailure && <Loader size="sm" aria-label={t('logs.retention.loading')} />) : (
+          {failure && <Alert color="red" role="alert">{failure}</Alert>}
+          {stale && <ChangedElsewhere reading={reading} onReload={onReload} />}
+          {saved === undefined ? (reading && <Loader size="sm" aria-label={t('logs.retention.loading')} />) : (
             <Group align="flex-end" wrap="wrap">
               <NumberInput label={t('logs.retention.label')} description={t('logs.retention.help')} min={1} max={90} allowDecimal={false} clampBehavior="strict"
-                disabled={!canWrite || busy} value={days} onChange={setDays} error={valid ? undefined : t('logs.retention.range')} />
+                disabled={!canWrite || busy} value={days} onChange={(value) => { setDays(value); setNotice(''); }} error={valid ? undefined : t('logs.retention.range')} />
               {canWrite && <Button type="submit" loading={busy} disabled={!valid || days === current}>{t('common.save')}</Button>}
             </Group>
           )}
-          {(failure || readFailure) && <Alert color="red" role="alert">{failure || readFailure}</Alert>}
           {notice && <Alert role="status">{notice}</Alert>}
         </Stack>
       </form>
@@ -194,12 +226,22 @@ function RetentionSettings({ api, canWrite, saved, failure: readFailure, onSaved
 
 const transports: LogTransport[] = ['udp', 'tcp', 'tls'];
 const defaultPorts: Record<LogTransport, number> = { udp: 514, tcp: 514, tls: 6514 };
+const mono = { input: 'mono-input' };
 
 interface ForwardingDraft { enabled: boolean; host: string; port: string; transport: LogTransport; sources: LogSource[]; caId: string }
 
+// forwardingDraft reads a saved forwarding, guarding values the engine should never send.
 function forwardingDraft(f: LogForwarding | undefined): ForwardingDraft {
   if (!f) return { enabled: false, host: '', port: '', transport: 'udp', sources: [...sources], caId: '' };
-  return { enabled: f.enabled, host: f.host ?? '', port: f.port ? String(f.port) : '', transport: f.transport ?? 'udp', sources: f.sources ?? [], caId: f.caId ?? '' };
+  const listed = Array.isArray(f.sources) ? f.sources : [];
+  return {
+    enabled: f.enabled === true,
+    host: typeof f.host === 'string' ? f.host : '',
+    port: typeof f.port === 'number' && f.port > 0 ? String(f.port) : '',
+    transport: transports.includes(f.transport) ? f.transport : 'udp',
+    sources: sources.filter((s) => listed.includes(s)),
+    caId: typeof f.caId === 'string' ? f.caId : '',
+  };
 }
 
 // forwardingPayload is what a draft saves: the sources in the screen's order, and a CA over TLS only.
@@ -210,107 +252,212 @@ function forwardingPayload(d: ForwardingDraft): LogForwarding {
   return out;
 }
 
+// An IP address, which a TLS server's certificate cannot be checked against; the engine judges the rest.
+const isAddress = (host: string) => host.includes(':') || parseIp(host) !== null;
+
+// checkForwarding catches what the browser can before the engine judges the rest.
+function checkForwarding(d: ForwardingDraft): Map<string, string> {
+  const found = new Map<string, string>();
+  const host = d.host.trim();
+  if (!host) found.set('host', t('logs.forwarding.hostRequired'));
+  else if (d.transport === 'tls' && isAddress(host)) found.set('host', t('logs.forwarding.tlsAddress'));
+  const port = d.port.trim();
+  if (port && (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535)) found.set('port', t('logs.forwarding.portRange'));
+  if (d.sources.length === 0) found.set('sources', t('logs.forwarding.sourcesRequired'));
+  return found;
+}
+
 // forwardingErrors sorts a refusal by field: a singleton's own write answers paths below it (/forwarding/host), the
 // validator names it (/logs/forwarding/host).
 function forwardingErrors(error: unknown) {
   return fieldErrors(error, (path) => /^(?:\/logs)?\/forwarding\/(host|port|transport|sources|caId)/.exec(path)?.[1] ?? '');
 }
 
-function ForwardingSettings({ api, canWrite, saved, onSaved, onSessionLost }: PanelProps) {
+function ForwardingSettings({ api, canWrite, saved, reading, onReload, onSaved, onSessionLost }: PanelProps) {
+  const savedForwarding = saved?.value.forwarding ? forwardingDraft(saved.value.forwarding) : undefined;
   const [draft, setDraft] = useState(() => forwardingDraft(saved?.value.forwarding));
+  const [configuring, setConfiguring] = useState(false);
   const [cas, setCAs] = useState<Array<SavedObject<PKICA>> | null>(null);
+  const [casFailed, setCAsFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
+  const [stale, setStale] = useState(false);
   const [notice, setNotice] = useState('');
   const [errors, setErrors] = useState(new Map<string, string>());
+  const formRef = useRef<HTMLFormElement>(null);
+  const failureRef = useRef<HTMLDivElement>(null);
+  const [errorFocusTick, setErrorFocusTick] = useState(0);
+  useEffect(() => { if (failure) failureRef.current?.scrollIntoView?.({ block: 'nearest' }); }, [failure]);
+  useEffect(() => {
+    if (errorFocusTick === 0) return;
+    const form = formRef.current;
+    // A field marks itself invalid; the sources' group shows its error as an alert after it.
+    const first = form?.querySelector<HTMLElement>('[aria-invalid="true"], [role="group"] ~ [role="alert"]');
+    first?.scrollIntoView?.({ block: 'center' });
+    const field = first?.matches('[role="alert"]') ? first.parentElement?.querySelector<HTMLElement>('[role="group"] input:not(:disabled)') : first;
+    field?.focus();
+  }, [errorFocusTick]);
+
   // A newly read or saved forwarding replaces what is typed; the retention panel's save leaves it.
   const savedPayload = JSON.stringify(forwardingPayload(forwardingDraft(saved?.value.forwarding)));
   const [shown, setShown] = useState(savedPayload);
   if (shown !== savedPayload) {
     setShown(savedPayload);
     setDraft(forwardingDraft(saved?.value.forwarding));
+    setConfiguring(false);
+    setErrors(new Map());
+  }
+  const [shownSaved, setShownSaved] = useState(saved);
+  if (shownSaved !== saved) {
+    setShownSaved(saved);
+    setStale(false);
   }
 
-  // Without the CAs the picker offers the system trust store only; the save still checks a stored reference.
+  // Without the CAs the picker offers the system trust store only, and says why; the save still checks a reference.
   useEffect(() => {
     let live = true;
-    api.pkiCAs().then((list) => { if (live) setCAs(list.items); }, (error) => { if (live && error instanceof ApiError && error.status === 401) onSessionLost(); });
+    api.pkiCAs().then((list) => { if (live) setCAs(list.items); }, (error) => {
+      if (!live) return;
+      if (error instanceof ApiError && error.status === 401) onSessionLost();
+      else setCAsFailed(true);
+    });
     return () => { live = false; };
   }, [api, onSessionLost]);
 
-  if (saved === undefined) return null;
-  const patch = (p: Partial<ForwardingDraft>) => setDraft((d) => ({ ...d, ...p }));
-  const portText = draft.port.trim();
-  const portValid = portText === '' || (/^\d+$/.test(portText) && Number(portText) >= 1 && Number(portText) <= 65535);
-  const valid = draft.host.trim() !== '' && draft.sources.length > 0 && portValid;
   const payload = forwardingPayload(draft);
   const changed = JSON.stringify(payload) !== savedPayload;
-  const caOptions = (cas ?? []).map((c) => ({ value: c.value.id, label: c.value.subject ? `${c.value.name} (${c.value.subject})` : c.value.name }));
+  const showForm = Boolean(savedForwarding) || configuring;
+  const disabled = !canWrite || busy;
+  const caOptions = (cas ?? []).map((c) => {
+    const name = c.value.name || c.value.id;
+    return { value: c.value.id, label: c.value.subject ? `${name} (${c.value.subject})` : name };
+  });
   // Only a CA list that was read can say a CA is missing from it.
   if (draft.caId && !caOptions.some((o) => o.value === draft.caId)) caOptions.push({ value: draft.caId, label: cas ? t('logs.forwarding.caMissing', { id: draft.caId }) : draft.caId });
   const transportLabels: Record<LogTransport, string> = { udp: t('logs.forwarding.transport.udp'), tcp: t('logs.forwarding.transport.tcp'), tls: t('logs.forwarding.transport.tls') };
-  const disabled = !canWrite || busy;
+
+  const patch = (change: Partial<ForwardingDraft>) => {
+    setDraft((d) => {
+      const next = { ...d, ...change };
+      // A port left at the old transport's default follows the new transport's.
+      if (change.transport && change.transport !== d.transport && d.port.trim() === String(defaultPorts[d.transport])) next.port = '';
+      return next;
+    });
+    setErrors((current) => {
+      const cleared = new Map(current);
+      for (const field of Object.keys(change)) cleared.delete(field);
+      // The transport decides what the server and the CA may be.
+      if ('transport' in change) { cleared.delete('host'); cleared.delete('caId'); cleared.delete('port'); }
+      cleared.delete('');
+      return cleared;
+    });
+    setNotice('');
+  };
+
+  function reset() {
+    setDraft(forwardingDraft(saved?.value.forwarding));
+    setConfiguring(false);
+    setErrors(new Map());
+    setFailure('');
+    setNotice('');
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!canWrite || busy || !valid) return;
-    setBusy(true);
+    if (!canWrite || busy || saved === undefined) return;
     setFailure('');
     setNotice('');
-    setErrors(new Map());
+    const found = checkForwarding(draft);
+    setErrors(found);
+    if (found.size > 0) {
+      setErrorFocusTick((n) => n + 1);
+      return;
+    }
+    setBusy(true);
     try {
       const result = await api.saveLogSettings({ ...saved?.value, forwarding: payload }, saved?.version ?? '0');
       onSaved(result);
       setNotice(t('logs.forwarding.saved'));
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
+      if (error instanceof ApiError && error.status === 412) {
+        setStale(true);
+        return;
+      }
       const fields = forwardingErrors(error);
       setErrors(fields);
+      if (fields.size > 0) setErrorFocusTick((n) => n + 1);
       setFailure(saveFailure(error, fields, t('logs.forwarding.what')));
     } finally {
       setBusy(false);
     }
   }
 
+  const state = savedForwarding?.enabled ? <Badge variant="dot" color="green">{t('logs.forwarding.state.enabled')}</Badge>
+    : savedForwarding ? <Badge variant="dot" color="gray">{t('logs.forwarding.state.disabled')}</Badge>
+      : configuring ? <Badge variant="dot" color="blue">{t('logs.forwarding.state.configuring')}</Badge>
+        : <Badge variant="dot" color="gray">{t('logs.forwarding.state.off')}</Badge>;
+
   return (
     <Paper component="section" withBorder p="md" aria-labelledby="logs-forwarding">
-      <form onSubmit={(event) => void submit(event)}>
+      <form ref={formRef} onSubmit={(event) => void submit(event)} noValidate>
         <Stack gap="sm">
           <div>
-            <Title order={3} size="h5" id="logs-forwarding">{t('logs.forwarding.title')}</Title>
+            <Group gap="xs" align="center">
+              <Title order={3} size="h5" id="logs-forwarding">{t('logs.forwarding.title')}</Title>
+              {saved !== undefined && state}
+            </Group>
             <Text c="dimmed" size="sm">{t('logs.forwarding.description')}</Text>
           </div>
-          <Switch label={t('logs.forwarding.enable')} checked={draft.enabled} disabled={disabled} onChange={(e) => patch({ enabled: e.currentTarget.checked })} />
-          <Group align="flex-start" wrap="wrap">
-            <TextInput label={t('logs.forwarding.host')} description={t('logs.forwarding.hostHelp')} required disabled={disabled} value={draft.host}
-              error={errors.get('host')} onChange={(e) => patch({ host: e.currentTarget.value })} />
-            <Select label={t('logs.forwarding.transport.label')} allowDeselect={false} disabled={disabled} value={draft.transport}
-              data={transports.map((value) => ({ value, label: transportLabels[value] }))} error={errors.get('transport')}
-              onChange={(value) => value && patch({ transport: value as LogTransport })} />
-            <TextInput label={t('logs.forwarding.port')} inputMode="numeric" styles={{ wrapper: { maxWidth: '8rem' } }} disabled={disabled} value={draft.port}
-              placeholder={String(defaultPorts[draft.transport])} error={errors.get('port') ?? (portValid ? undefined : t('logs.forwarding.portRange'))}
-              onChange={(e) => patch({ port: e.currentTarget.value })} />
-          </Group>
-          <Checkbox.Group label={t('logs.forwarding.sources')} value={draft.sources} error={errors.get('sources') ?? (draft.sources.length === 0 ? t('logs.forwarding.sourcesRequired') : undefined)}
-            onChange={(value) => patch({ sources: value as LogSource[] })}>
-            <Group mt="xs">
-              {sources.map((s) => <Checkbox key={s} value={s} label={sourceLabel(s)} disabled={disabled} />)}
-            </Group>
-          </Checkbox.Group>
-          {draft.transport === 'tls' ? (
-            <Stack gap={4}>
-              <Select label={t('logs.forwarding.ca')} description={t('logs.forwarding.caHelp')} placeholder={t('logs.forwarding.systemTrust')} searchable clearable disabled={disabled}
-                nothingFoundMessage={t('logs.forwarding.noCa')} data={caOptions} value={draft.caId || null} error={errors.get('caId')}
-                onChange={(value) => patch({ caId: value ?? '' })} />
-              <Text size="xs">
-                <Anchor component={Link} to="/system/certificates" size="xs">{canWrite ? t('logs.forwarding.manageCertificates') : t('logs.forwarding.viewCertificates')}</Anchor>
-              </Text>
-            </Stack>
-          ) : draft.enabled && (
-            <Alert color="yellow" role="status" title={t('logs.forwarding.cleartextTitle')}>{t('logs.forwarding.cleartextBody')}</Alert>
+          {failure && <Alert ref={failureRef} color="red" role="alert" title={t('logs.forwarding.saveFailed')}>{failure}</Alert>}
+          {stale && <ChangedElsewhere reading={reading} onReload={onReload} />}
+          {saved === undefined ? (reading && <Loader size="sm" aria-label={t('logs.forwarding.loading')} />) : !showForm ? (
+            canWrite && <Group><Button onClick={() => { setConfiguring(true); setDraft({ ...forwardingDraft(undefined), enabled: true }); setNotice(''); }}>{t('logs.forwarding.setUp')}</Button></Group>
+          ) : (
+            <>
+              {savedForwarding && <Switch label={t('logs.forwarding.enable')} checked={draft.enabled} disabled={disabled} onChange={(e) => patch({ enabled: e.currentTarget.checked })} />}
+              <Collapse expanded={draft.enabled}>
+                <Stack gap="sm">
+                  <TextInput label={t('logs.forwarding.host')} description={draft.transport === 'tls' ? t('logs.forwarding.hostHelpTls') : t('logs.forwarding.hostHelp')}
+                    classNames={mono} autoComplete="off" required disabled={disabled} value={draft.host} error={errors.get('host')}
+                    onChange={(e) => patch({ host: e.currentTarget.value })} />
+                  <Group align="flex-start" wrap="wrap">
+                    <Select label={t('logs.forwarding.transport.label')} allowDeselect={false} disabled={disabled} value={draft.transport}
+                      data={transports.map((value) => ({ value, label: transportLabels[value] }))} error={errors.get('transport')}
+                      onChange={(value) => value && patch({ transport: value as LogTransport })} />
+                    <TextInput label={t('logs.forwarding.port')} description={t('logs.forwarding.portHelp', { port: defaultPorts[draft.transport] })} classNames={mono} inputMode="numeric"
+                      styles={{ wrapper: { maxWidth: '8rem' } }} disabled={disabled} value={draft.port} placeholder={String(defaultPorts[draft.transport])} error={errors.get('port')}
+                      onChange={(e) => patch({ port: e.currentTarget.value })} />
+                  </Group>
+                  <Checkbox.Group label={t('logs.forwarding.sources')} value={draft.sources} error={errors.get('sources')} errorProps={{ role: 'alert' }}
+                    onChange={(value) => patch({ sources: value as LogSource[] })}>
+                    <Group mt="xs">
+                      {sources.map((s) => <Checkbox key={s} value={s} label={sourceLabel(s)} disabled={disabled} />)}
+                    </Group>
+                  </Checkbox.Group>
+                  {draft.transport === 'tls' ? (
+                    <Stack gap={4}>
+                      <Select label={t('logs.forwarding.ca')} description={t('logs.forwarding.caHelp')} placeholder={t('logs.forwarding.systemTrust')} searchable clearable disabled={disabled}
+                        nothingFoundMessage={t('logs.forwarding.noCa')} data={caOptions} value={draft.caId || null} error={errors.get('caId')}
+                        onChange={(value) => patch({ caId: value ?? '' })} />
+                      {casFailed && <Text size="xs" c="dimmed" role="status">{t('logs.forwarding.casUnavailable')}</Text>}
+                      <Text size="xs">
+                        <Anchor component={Link} to="/system/certificates" size="xs">{canWrite ? t('logs.forwarding.manageCertificates') : t('logs.forwarding.viewCertificates')}</Anchor>
+                      </Text>
+                    </Stack>
+                  ) : (
+                    <Alert color="yellow" role="status" title={t('logs.forwarding.cleartextTitle')}>{t('logs.forwarding.cleartextBody')}</Alert>
+                  )}
+                </Stack>
+              </Collapse>
+              {canWrite && (
+                <Group gap="xs">
+                  <Button type="submit" loading={busy} disabled={!changed && !configuring}>{t('common.save')}</Button>
+                  {(changed || configuring) && <Button variant="default" disabled={busy} onClick={reset}>{savedForwarding ? t('common.reset') : t('common.cancel')}</Button>}
+                </Group>
+              )}
+            </>
           )}
-          {canWrite && <Group><Button type="submit" loading={busy} disabled={!valid || !changed}>{t('common.save')}</Button></Group>}
-          {failure && <Alert color="red" role="alert">{failure}</Alert>}
           {notice && <Alert role="status">{notice}</Alert>}
         </Stack>
       </form>
