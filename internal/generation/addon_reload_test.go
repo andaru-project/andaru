@@ -427,6 +427,7 @@ func TestHandleAddonEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer redact.Learn(nil)
+	redact.Learn(nil) // what an earlier test learnt
 	rr.apply(t, id, 0, false)
 	if redact.Text("s3cret", redact.Known()) != redact.Redacted {
 		t.Fatal("the apply did not learn the add-on's secret, which its reload script may log")
