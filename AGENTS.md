@@ -39,25 +39,24 @@ Every text a person reads is translatable ([design](docs/superpowers/specs/2026-
   unredacted: it does not look for values under 6 bytes, may leave two bytes at each end of a base64 encoding that
   holds one, and finds a value cut short only before a cut's ellipsis. It knows the store's current values only: a
   notification published before its secret was replaced is scrubbed against the new value, so the old one can remain.
-- **The engine's outputs are scrubbed** ([#381](https://github.com/andaru-project/andaru/issues/381)):
-  `internal/redact` holds the forms a value takes in text and the scrub, which `notify.Scrub` uses too. The engine
-  learns its secret store's values at its start and after each save (`redact.Learn`), and scrubs those of 6 bytes or
-  more from every bus event (`Bus.Publish`), every API error body (`writeJSON`) and its logs (`redact.Handler`, the
-  default logger), which also hide an attribute, or a key of a map keyed by text that an attribute holds (and of the
-  maps that are its values, not of maps in a slice, pointer or struct), whose name says it holds a secret
-  (`redact.Secret`: `password`, `token`, `key` and the like, as a whole part of the name). Every Andaru program on the
-  box scrubs what it writes to the journal the same way, before it gets there: the engine, andaru-web, andaru-outbound,
-  andaru-metrics, andaru-addon-script, `andaru ctl` and the `andaru realize` helpers (applies, rollbacks, upgrades,
-  update checks), and the add-ons' scripts' log lines. Each `main` starts with `redact.Stderr`, which scrubs standard
-  error and makes the default loggers scrub; a test in `internal/redact` refuses a program that does not, and code
-  that writes to `os.Stderr`, builds a logger or writes to the journal around it. Each learns the values it holds:
-  andaru-outbound every value of 6 bytes or more it has read from its secrets file since it started, the realize
-  helpers the keys, passwords and tokens they place (`redact.Add`); the others hold none their logs could carry
-  (andaru-web's and andaru-metrics' TLS keys go only to `crypto/tls`). Name a log attribute for what
-  it is, never `key` or `auth` for a non-secret. Events and error bodies are data, scrubbed in their
-  strings only and of `redact.DataForms`: not the host of a URL that says more than its host, no base64 group under 6
-  bytes, and not a value's start before a cut, which a publisher reading its event back could learn a secret from a
-  character at a time. It is the backstop, as `Scrub` is: a value is known only once learnt (a save's new value just
+- **Outputs are scrubbed as a backstop** ([#381](https://github.com/andaru-project/andaru/issues/381)): typed secrets
+  (below) are the rule; the scrub catches text Andaru relays but does not type, such as an error from a library, a
+  remote service or an add-on's script. `internal/redact` holds the forms a value takes in text and the scrub, which
+  `notify.Scrub` uses too. The engine learns its secret store's values at its start and after each save
+  (`redact.Learn`), and scrubs those of 6 bytes or more from every bus event (`Bus.Publish`), every API error body
+  (`writeJSON`) and its logs (`redact.Handler`, the default logger), which also hide an attribute, or a key of a map
+  keyed by text that an attribute holds (and of the maps that are its values, not of maps in a slice, pointer or
+  struct), whose name says it holds a secret (`redact.Secret`: `password`, `token`, `key` and the like, as a whole part
+  of the name). Every Andaru program's `main` starts with `redact.Stderr`, which scrubs standard error and makes the
+  default loggers scrub; a test in `internal/redact` refuses a program that does not, and code that writes to
+  `os.Stderr`, builds a logger or writes to the journal around it. Besides the engine, two learn values
+  (`redact.Add`): andaru-outbound every value of 6 bytes or more it has read from its secrets file since it started,
+  and the `andaru realize` helpers the add-ons' secrets, which an add-on's script may log back (its log lines are
+  scrubbed before they reach the journal). Name a log attribute
+  for what it is, never `key` or `auth` for a non-secret. Events and error bodies are data, scrubbed in their strings
+  only and of `redact.DataForms`: not the host of a URL that says more than its host, no base64 group under 6 bytes,
+  and not a value's start before a cut, which a publisher reading its event back could learn a secret from a
+  character at a time. As `Scrub` is, it is the backstop: a value is known only once learnt (a save's new value just
   after it), and no job may carry a store secret's value on the bus (the settings repository's deploy key is not in
   the store).
 - **Typed secrets** ([#381](https://github.com/andaru-project/andaru/issues/381)): new code carries a secret in the

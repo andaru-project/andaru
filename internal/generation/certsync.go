@@ -113,21 +113,6 @@ func (r Realizer) SyncCertificates(ctx context.Context, s CertSync) error {
 	if err := s.Validate(); err != nil {
 		return err
 	}
-	pems := slices.Collect(maps.Values(s.IPsec))
-	for _, files := range s.Addons {
-		pems = slices.AppendSeq(pems, maps.Values(files))
-	}
-	for _, files := range s.OpenVPN {
-		pems = slices.AppendSeq(pems, maps.Values(files))
-	}
-	for _, pair := range []*CertPair{s.Web, s.Metrics} {
-		if pair != nil {
-			pems = append(pems, pair.Key)
-		}
-	}
-	for _, p := range pems {
-		learn(privateKeys(p)...)
-	}
 	if r.StateDir != "" {
 		if _, err := os.Stat(r.dir()); err == nil {
 			unlock, err := r.lock()

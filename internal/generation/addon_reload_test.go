@@ -426,8 +426,12 @@ func TestHandleAddonEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rr.apply(t, id, 0, false)
 	defer redact.Learn(nil)
+	redact.Learn(nil) // what an earlier test learnt
+	rr.apply(t, id, 0, false)
+	if redact.Text("s3cret", redact.Known()) != redact.Redacted {
+		t.Fatal("the apply did not learn the add-on's secret, which its reload script may log")
+	}
 	redact.Learn(nil) // what the apply learnt: the event's helper is a process of its own
 	var got []addonscript.Request
 	rr.Script = func(_ context.Context, slug string, req addonscript.Request) (addonscript.Answer, error) {
