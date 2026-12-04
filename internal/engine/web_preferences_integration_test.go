@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
@@ -127,27 +127,24 @@ func TestWebPreferencesBelongToTheSignedInAccount(t *testing.T) {
 		t.Fatalf("the second account's save changed the first one's document: %s", response.Body)
 	}
 
-	// A read marked as a poll leaves the session's idle time running; an unmarked one resets it.
-	lastSeen := func() time.Time {
-		t.Helper()
-		var sessions []identity.Session
-		if err := handler.withLiveAuthorization(ctx, func(_ authz.Snapshot, epoch uint64) error {
-			var listErr error
-			sessions, listErr = store.ListSessions(ctx, login.Account.ID, epoch)
-			return listErr
-		}); err != nil || len(sessions) != 1 {
-			t.Fatalf("sessions %+v: %v", sessions, err)
-		}
-		return sessions[0].LastSeenAt
-	}
-	before := lastSeen()
-	time.Sleep(1100 * time.Millisecond) // the stored time has whole seconds
+	// A read marked as a poll leaves the session's idle time running; an unmarked one resets it (identity tests what
+	// each does to the session).
+	sessions := &sessionActivity{Store: store}
+	handler.identities = sessions
 	expect(call(http.MethodGet, "", header("X-Andaru-Background", "1")), http.StatusOK, layout)
-	if after := lastSeen(); !after.Equal(before) {
-		t.Fatalf("a poll moved the session's last activity from %v to %v", before, after)
-	}
 	expect(call(http.MethodGet, ""), http.StatusOK, layout)
-	if after := lastSeen(); !after.After(before) {
-		t.Fatalf("a read left the session's last activity at %v", after)
+	if !slices.Equal(sessions.activity, []bool{false, true}) {
+		t.Fatalf("a poll, then a read, authenticated as activity %v", sessions.activity)
 	}
+}
+
+// sessionActivity records whether each session check counts as the session's activity.
+type sessionActivity struct {
+	identity.Store
+	activity []bool
+}
+
+func (s *sessionActivity) AuthenticateSession(ctx context.Context, selector, secret string, epoch uint64, activity bool) (identity.Principal, error) {
+	s.activity = append(s.activity, activity)
+	return s.Store.AuthenticateSession(ctx, selector, secret, epoch, activity)
 }
