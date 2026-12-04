@@ -198,7 +198,7 @@ func (s *installSeed) consoleText(revision int64, code string) string {
 	var lines []string
 	// The addresses a dynamically addressed management segment holds replace web.conf's, as andaru-web reads them.
 	conf, err := os.ReadFile(filepath.Join(systemRoot, generation.WebDynamicEnv))
-	if errors.Is(err, fs.ErrNotExist) {
+	if err != nil {
 		conf, _ = os.ReadFile(filepath.Join(systemRoot, render.WebConf))
 	}
 	var origins []string

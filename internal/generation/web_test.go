@@ -101,7 +101,7 @@ func TestWebLifecycle(t *testing.T) {
 
 // On a dynamically addressed management segment, andaru-web and the engine follow the address the interface holds:
 // the apply writes it with the certificate naming it, a run with nothing new touches nothing, a new lease replaces
-// it, a card that is gone keeps it, and a generation with static management removes it.
+// it, a lost carrier or a card that is gone keeps it, and a generation with static management removes it.
 func TestWebFollowsTheManagementAddress(t *testing.T) {
 	saved := lookupWebUser
 	lookupWebUser = func() (int, int, error) { return os.Getuid(), os.Getgid(), nil }
@@ -135,6 +135,9 @@ func TestWebFollowsTheManagementAddress(t *testing.T) {
 			t.Fatal(err)
 		}
 		block, _ := pem.Decode(data)
+		if block == nil {
+			t.Fatal("no certificate")
+		}
 		c, err := x509.ParseCertificate(block.Bytes)
 		return err == nil && slices.ContainsFunc(c.IPAddresses, func(ip net.IP) bool { return ip.Equal(net.ParseIP(addr)) })
 	}
@@ -159,7 +162,13 @@ func TestWebFollowsTheManagementAddress(t *testing.T) {
 		t.Fatalf("new lease: %v %q %q", err, env(), b.net.argv)
 	}
 
+	// A carrier lost for a moment takes the lease's address: the file stays, and nothing restarts.
 	b.net.argv = nil
+	b.net.address["eth0"] = nil
+	if err := b.r.SyncPrefixes(t.Context()); err != nil || !strings.Contains(env(), "10.0.1.20") || b.net.ran("systemctl") != 0 {
+		t.Fatalf("carrier lost: %v %q %q", err, env(), b.net.argv)
+	}
+
 	b.net.devices["eth1"] = true
 	delete(b.net.devices, "eth0")
 	if err := b.r.FollowWeb(t.Context()); err != nil || !strings.Contains(env(), "10.0.1.20") || b.net.ran("systemctl") != 0 {

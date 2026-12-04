@@ -17,9 +17,10 @@ const (
 	webTLSKey         = "/etc/andaru/tls/web.key"
 )
 
-// webAddresses are the management segment's static addresses, where the web interface listens; none when the box
-// has no filter, or its management segment takes its addresses from DHCP or SLAAC. An IPv6 link-local address is left
-// out: it cannot be bound without its interface's zone, and a browser cannot name it as an origin.
+// webAddresses are the management segment's static addresses, where the web interface listens from the start; none
+// when the box has no filter. The addresses a dynamic family takes are realize's to add (webInterface). An IPv6
+// link-local address is left out: it cannot be bound without its interface's zone, and a browser cannot name it as an
+// origin.
 func (r *renderer) webAddresses() []netip.Addr {
 	if !r.d.filtered() {
 		return nil

@@ -78,10 +78,9 @@ func (r Realizer) web(ctx context.Context, from, to []placed) error {
 // FollowWeb keeps WebDynamicEnv in step with the addresses the management segment holds, when its generation asks
 // for that (web.conf's ANDARU_WEB_INTERFACE), and removes it otherwise. It runs on each network change and timer.
 func (r Realizer) FollowWeb(ctx context.Context) error {
-	if _, err := os.Stat(r.Root + webConf); errors.Is(err, fs.ErrNotExist) {
-		if _, err := os.Stat(r.Root + WebDynamicEnv); errors.Is(err, fs.ErrNotExist) {
-			return nil // no web interface: the timer's run takes no lock
-		}
+	conf, _ := os.ReadFile(r.Root + webConf)
+	if _, err := os.Stat(r.Root + WebDynamicEnv); webConfValue(conf, "ANDARU_WEB_INTERFACE") == "" && errors.Is(err, fs.ErrNotExist) {
+		return nil // nothing to follow: the timer's run takes no lock
 	}
 	unlock, err := r.lock()
 	if err != nil {
@@ -93,7 +92,9 @@ func (r Realizer) FollowWeb(ctx context.Context) error {
 
 // followWeb holds the lock. It writes the listeners and origins of the static addresses web.conf names and of those the
 // interface holds now, renews the certificate to name them, and restarts the engine and andaru-web when they changed.
-// A card that is gone keeps the file, so management recovery still finds the engine's web socket.
+// While the interface holds none (its carrier lost for a moment, or its card gone), the file it last wrote for the same
+// interface and static addresses stays: removing it would restart both, ending every browser session, and the address
+// usually comes back.
 func (r Realizer) followWeb(ctx context.Context) error {
 	conf, err := os.ReadFile(r.Root + webConf)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -110,14 +111,13 @@ func (r Realizer) followWeb(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		i := slices.IndexFunc(links, func(l host.LinkStatus) bool { return l.Name == iface })
-		if i < 0 {
-			return nil
-		}
 		addrs := webListenAddresses(conf)
-		static := len(addrs)
 		var held []netip.Addr
-		for _, a := range links[i].Addresses {
+		var found []host.AddressStatus
+		if i := slices.IndexFunc(links, func(l host.LinkStatus) bool { return l.Name == iface }); i >= 0 {
+			found = links[i].Addresses
+		}
+		for _, a := range found {
 			addr, err := netip.ParseAddr(a.Address)
 			// An IPv6 address that is link-local, temporary, not yet or no longer usable is no place to serve from.
 			if err != nil || addr.Is6() && (addr.IsLinkLocalUnicast() || a.Temporary || a.Tentative || a.DADFailed || a.Deprecated) ||
@@ -127,8 +127,16 @@ func (r Realizer) followWeb(ctx context.Context) error {
 			held = append(held, addr)
 		}
 		slices.SortFunc(held, netip.Addr.Compare) // the order ip lists them in is not a change
-		if addrs = append(addrs, held...); len(addrs) > static {
-			want = webDynamicEnv(addrs)
+		if len(held) == 0 {
+			have, _ := os.ReadFile(r.Root + WebDynamicEnv)
+			if webConfValue(have, "ANDARU_WEB_INTERFACE") == iface && !slices.ContainsFunc(addrs, func(a netip.Addr) bool {
+				return !slices.Contains(webListenAddresses(have), a)
+			}) {
+				return nil
+			}
+		} else {
+			addrs = append(addrs, held...)
+			want = webDynamicEnv(iface, addrs)
 			if renewed, err = r.webCertificate(addrs); err != nil {
 				return fmt.Errorf("the web interface's certificate: %w", err)
 			}
@@ -154,16 +162,17 @@ func (r Realizer) followWeb(ctx context.Context) error {
 	var errs []error
 	// try-restart: an engine that is not running reads the file when it starts. andaru-web is started: with no static
 	// address it did not run before (its ExecCondition), and with no web.conf its ConditionPathExists keeps it off.
-	for _, args := range [][]string{{"try-restart", "--no-block", engineUnit}, {"restart", "--no-block", webUnit}} {
-		if _, err := r.Run(ctx, "/usr/bin/systemctl", args...); err != nil {
-			errs = append(errs, fmt.Errorf("%s %s: %w", args[0], args[2], err))
-		}
+	if _, err := r.Run(ctx, "/usr/bin/systemctl", "try-restart", "--no-block", engineUnit); err != nil {
+		errs = append(errs, fmt.Errorf("restart %s: %w", engineUnit, err))
+	}
+	if _, err := r.Run(ctx, "/usr/bin/systemctl", "restart", "--no-block", webUnit); err != nil {
+		errs = append(errs, fmt.Errorf("restart %s: %w", webUnit, err))
 	}
 	return errors.Join(errs...)
 }
 
-// webDynamicEnv is WebDynamicEnv's content for addrs.
-func webDynamicEnv(addrs []netip.Addr) []byte {
+// webDynamicEnv is WebDynamicEnv's content for addrs on iface.
+func webDynamicEnv(iface string, addrs []netip.Addr) []byte {
 	var listen, origins, engine []string
 	for _, a := range addrs {
 		hostPort := netip.AddrPortFrom(a, 8443).String()
@@ -171,7 +180,7 @@ func webDynamicEnv(addrs []netip.Addr) []byte {
 		origins = append(origins, "--origin https://"+hostPort)
 		engine = append(engine, "--web-origin https://"+hostPort)
 	}
-	return []byte("# Andaru: the management segment's addresses as it holds them now.\n" +
+	return []byte("# Andaru: the management segment's addresses as it holds them now.\nANDARU_WEB_INTERFACE=" + iface + "\n" +
 		"ANDARU_WEB_ARGS=" + strings.Join(append(listen, origins...), " ") + "\n" +
 		"ANDARU_ENGINE_WEB_ARGS=--web-socket /run/andaru-web/engine.sock " + strings.Join(engine, " ") + "\n")
 }
