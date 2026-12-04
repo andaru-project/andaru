@@ -1,0 +1,581 @@
+package engine
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"filippo.io/age"
+	"github.com/google/uuid"
+	"golang.org/x/sys/unix"
+
+	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/backup"
+	"github.com/andaru-project/andaru/internal/bus"
+	"github.com/andaru-project/andaru/internal/config"
+	"github.com/andaru-project/andaru/internal/gitsync"
+	"github.com/andaru-project/andaru/internal/identity"
+	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/notify"
+)
+
+// Message keys of a restore from the settings repository.
+const (
+	syncRestoreCommits      msg.Key = "api.sync.restoreCommits"
+	syncFetchRequired       msg.Key = "api.sync.fetchRequired"
+	syncFetchChanged        msg.Key = "api.sync.fetchChanged"
+	syncSignersInvalid      msg.Key = "api.sync.signersInvalid"
+	syncIdentityFileInvalid msg.Key = "api.sync.identityFileInvalid"
+	syncBundleUnreadable    msg.Key = "api.sync.bundleUnreadable"
+)
+
+// syncRestoreRef is the fetched head a restore moved the local branch to, set with the branch and deleted once the
+// restore finished: a local HEAD equal to it is no commit of this node's, so the restore may start over. The fetched
+// head is read from gitsync.BundleRef, never checked out: the work tree only ever holds files the engine wrote.
+const syncRestoreRef = "refs/andaru/restore"
+
+var (
+	errSyncRestoreCommits = errors.New("the local repository holds commits")
+	errSyncFetchRequired  = errors.New("no verified fetch of the repository")
+)
+
+// syncFetchState is the last fetch this engine asked for, and its answer once it came, with the allowed signers it
+// was verified against.
+type syncFetchState struct {
+	gitsync.FetchResult
+	Pending bool      `json:"pending"`
+	At      time.Time `json:"at"`
+	signers []string
+}
+
+// syncRestore is what a restore reads from the fetched head: the four stores' documents, the head, its signer and
+// date, the identity and allowed signers sync continues with, and the settings the head was verified for.
+type syncRestore struct {
+	documents backup.Documents
+	settings  [3]string // node name, repository and host key
+	head      string
+	principal string
+	date      string
+	version   string // the head's saved-version trailer, "" without one
+	identity  *age.X25519Identity
+	signers   []string
+	history   []*msg.Error // the commits below the head that gitsync.History warns of
+}
+
+// restorable refuses a restore from the repository while sync is enabled, once the local repository holds a commit
+// of this node's, and before the repository is set up.
+func (c *syncCoordinator) restorable(ctx context.Context, st syncSettings) error {
+	head, err := c.ownHead(ctx)
+	switch {
+	case err != nil:
+		return err
+	case st.Enabled:
+		return errSyncEnabled
+	case head != "":
+		return errSyncRestoreCommits
+	case st.RepositoryURL == "" || st.NodeName == "":
+		return errSyncSettingsRequired
+	case st.HostKey == "":
+		return errSyncHostKeyRequired
+	}
+	return nil
+}
+
+// ownHead is the local repository's HEAD, "" before this node's first commit: an interrupted restore's, HEAD equal to
+// syncRestoreRef, is the fetched head.
+func (c *syncCoordinator) ownHead(ctx context.Context) (string, error) {
+	head, interrupted, err := c.restoreHead(ctx)
+	if interrupted {
+		return "", nil
+	}
+	return head, err
+}
+
+// restoreHead is the local repository's HEAD, and whether it is an interrupted restore's fetched head.
+func (c *syncCoordinator) restoreHead(ctx context.Context) (string, bool, error) {
+	head, err := c.head(ctx)
+	if err != nil || head == "" {
+		return head, false, err
+	}
+	restore, err := c.git(ctx, "", "rev-parse", "-q", "--verify", syncRestoreRef+"^{commit}")
+	if exit := (*exec.ExitError)(nil); errors.As(err, &exit) && exit.ExitCode() == 1 {
+		// git exits 1 for a missing ref and for a damaged one alike: only a missing one is no restore.
+		if present, presentErr := c.hasRef(syncRestoreRef); presentErr != nil || present {
+			return head, false, cmp.Or(presentErr, fmt.Errorf("%s does not name a commit", syncRestoreRef))
+		}
+		return head, false, nil
+	}
+	return head, err == nil && strings.TrimSpace(restore) == head, err
+}
+
+// abandonRestore drops an interrupted restore: the index first, so a failure leaves the restore interrupted rather
+// than a fresh branch over the fetched tree, then the branch and the restore's refs in one transaction, then the
+// fetch and the inbox's bundle, so the node starts fresh.
+func (c *syncCoordinator) abandonRestore(ctx context.Context) error {
+	_, err := c.git(ctx, "", "read-tree", "--empty")
+	if err == nil {
+		_, err = c.git(ctx, "start\ndelete refs/heads/main\ndelete "+syncRestoreRef+"\ndelete "+gitsync.BundleRef+"\ncommit\n", "update-ref", "--stdin")
+	}
+	if err == nil {
+		c.dropRestore(ctx)
+	}
+	return err
+}
+
+// dropRestore drops what a finished or abandoned restore leaves: the fetch, the restore's refs and the inbox's
+// bundle. The identity stays: the administrator supplied its file, so it counts as exported.
+func (c *syncCoordinator) dropRestore(ctx context.Context) {
+	c.fetch = nil
+	refs := []string{syncRestoreRef, gitsync.BundleRef}
+	if _, err := os.Stat(filepath.Join(c.repo, ".git")); errors.Is(err, os.ErrNotExist) {
+		refs = nil // no local repository yet, so no ref
+	}
+	for _, ref := range refs {
+		if _, err := c.git(ctx, "", "update-ref", "-d", ref); err != nil {
+			c.log.Warn("drop the restored head's ref", "ref", ref, "error", err)
+		}
+	}
+	if err := os.Remove(filepath.Join(c.inbox, gitsync.InboxBundle)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		c.log.Warn("remove the restore's bundle from the inbox", "error", err)
+	}
+}
+
+// askFetch asks outbound to fetch the remote's head for this node and verify it against signers.
+func (c *syncCoordinator) askFetch(ctx context.Context, signers []string) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st, err := c.load()
+	if err == nil {
+		err = c.restorable(ctx, st)
+	}
+	if err != nil {
+		return "", err
+	}
+	remote, err := c.remote(st)
+	if err != nil {
+		return "", err
+	}
+	id := uuid.NewString()
+	if err = c.ask(gitsync.FetchTopic, gitsync.FetchType, gitsync.Fetch{Remote: remote, ID: id, Node: st.NodeName, AllowedSigners: signers}); err != nil {
+		return "", err
+	}
+	c.fetch = &syncFetchState{FetchResult: gitsync.FetchResult{ID: id}, Pending: true, At: time.Now().UTC(), signers: signers}
+	return id, nil
+}
+
+// fetchResult records the answer to the last fetch.
+func (c *syncCoordinator) fetchResult(payload []byte) {
+	var r gitsync.FetchResult
+	if e := (bus.Event{Data: &r}); json.Unmarshal(payload, &e) != nil || e.Type != gitsync.FetchResultType {
+		c.log.Warn("settings repository fetch result dropped: not a result")
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.fetch != nil && c.fetch.ID == r.ID && c.fetch.Pending {
+		c.fetch = &syncFetchState{FetchResult: r, At: time.Now().UTC(), signers: c.fetch.signers}
+	}
+}
+
+// fetched is the head the last fetch verified, "" without one.
+func (c *syncCoordinator) fetched() string {
+	if c.fetch == nil || c.fetch.Pending || c.fetch.Error != nil {
+		return ""
+	}
+	return c.fetch.Head
+}
+
+// openSyncIdentity decrypts an identity file, as exportIdentity writes it, with passphrase. A wrong passphrase or a
+// work factor above the archives' is a *backup.Error.
+func openSyncIdentity(ctx context.Context, sealed []byte, passphrase string) (*age.X25519Identity, error) {
+	raw, err := backup.Decrypt(ctx, sealed, passphrase)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(raw)
+	ids, err := age.ParseIdentities(bytes.NewReader(raw))
+	if err != nil || len(ids) != 1 {
+		return nil, msg.New(syncIdentityFileInvalid)
+	}
+	id, ok := ids[0].(*age.X25519Identity)
+	if !ok {
+		return nil, msg.New(syncIdentityFileInvalid)
+	}
+	return id, nil
+}
+
+// restoreSettings are the settings a restore's head is verified for.
+func restoreSettings(st syncSettings) [3]string {
+	return [3]string{st.NodeName, st.RepositoryURL, st.HostKey}
+}
+
+// readRestore reads the fetched head for a restore: it copies outbound's bundle out of the inbox, fetches it into the
+// local repository's gitsync.BundleRef, verifies the head itself against the allowed signers, and decrypts and joins the
+// shared folder and the node's with the identity file.
+func (c *syncCoordinator) readRestore(ctx context.Context, sealed []byte, passphrase string) (*syncRestore, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st, err := c.load()
+	if err == nil {
+		err = c.restorable(ctx, st)
+	}
+	if err != nil {
+		return nil, err
+	}
+	head := c.fetched()
+	if head == "" {
+		return nil, errSyncFetchRequired
+	}
+	id, err := openSyncIdentity(ctx, sealed, passphrase)
+	if err != nil {
+		return nil, err
+	}
+	if err = c.initRepository(ctx); err != nil {
+		return nil, err
+	}
+	if err = c.fetchBundle(ctx); err != nil {
+		return nil, err
+	}
+	if got, err := c.git(ctx, "", "rev-parse", "-q", "--verify", gitsync.BundleRef+"^{commit}"); err != nil || strings.TrimSpace(got) != head {
+		return nil, msg.New(syncFetchChanged)
+	}
+	signers := filepath.Join(c.dir, "restore_allowed_signers") // c.mu held: one restore reads at a time
+	if err = os.WriteFile(signers, []byte(strings.Join(c.fetch.signers, "\n")+"\n"), 0o600); err != nil {
+		return nil, err
+	}
+	defer os.Remove(signers)
+	// The root engine trusts outbound's verification no more than the repository: it checks the head again.
+	v, err := gitsync.Verify(c.gitFunc(ctx), head, st.NodeName, signers)
+	if err != nil {
+		return nil, err
+	}
+	// restorable leaves the local branch at nothing or at an interrupted restore's head, whose settings the node took.
+	on, err := c.head(ctx)
+	if err != nil {
+		return nil, err
+	}
+	history, err := gitsync.History(c.gitFunc(ctx), on, head, signers)
+	if err != nil {
+		return nil, err
+	}
+	tree, err := c.readTree(ctx, head, v.Documents)
+	if err != nil {
+		return nil, err
+	}
+	plain, err := config.DecryptSecrets(tree, id)
+	if err != nil {
+		return nil, err
+	}
+	catalog, err := c.store.AddonCatalogAt(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	joined, err := config.JoinFromSync(plain, catalog, st.NodeName)
+	if err != nil {
+		return nil, err
+	}
+	current, err := c.identities.ExportBackup(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	users, err := identity.FromSyncDocuments(identity.RestoreDocuments{Users: plain[syncUsersPath], UserCredentials: plain[syncCredentialsPath]}, current)
+	if err != nil {
+		return nil, err
+	}
+	out := &syncRestore{settings: restoreSettings(st), head: head, principal: v.Principal, date: v.Date, identity: id, signers: c.fetch.signers, history: history,
+		documents: backup.Documents{Configuration: joined.Configuration, ConfigurationSecrets: joined.ConfigurationSecrets, Users: users.Users, UserCredentials: users.UserCredentials}}
+	if n, ok, err := c.headVersion(ctx, head); err == nil && ok {
+		out.version = strconv.FormatInt(n, 10)
+	}
+	return out, nil
+}
+
+// fetchBundle fetches outbound's bundle into gitsync.BundleRef. The inbox is outbound's to write: the bundle is opened
+// without following a link, must be a regular file within gitsync.BundleMax, and is copied into the engine's own
+// directory before git reads it, its objects checked.
+func (c *syncCoordinator) fetchBundle(ctx context.Context) error {
+	f, err := os.OpenFile(filepath.Join(c.inbox, gitsync.InboxBundle), os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return msg.Wrap(syncBundleUnreadable, err)
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	switch {
+	case err != nil:
+		return msg.Wrap(syncBundleUnreadable, err)
+	case !info.Mode().IsRegular():
+		return msg.Wrap(syncBundleUnreadable, errors.New("not a regular file"))
+	case info.Size() > gitsync.BundleMax:
+		return msg.Wrap(syncBundleUnreadable, fmt.Errorf("larger than %d bytes", gitsync.BundleMax))
+	}
+	copied, err := os.CreateTemp(c.dir, "restore-*.bundle")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(copied.Name())
+	n, err := io.Copy(copied, io.LimitReader(f, gitsync.BundleMax+1))
+	if closeErr := copied.Close(); err == nil {
+		err = closeErr
+	}
+	switch {
+	case err != nil:
+		return msg.Wrap(syncBundleUnreadable, err)
+	case n > gitsync.BundleMax:
+		return msg.Wrap(syncBundleUnreadable, fmt.Errorf("larger than %d bytes", gitsync.BundleMax))
+	}
+	_, err = c.git(ctx, "", "-c", "transfer.fsckObjects=true", "fetch", "-q", "--no-tags", "--no-write-fetch-head",
+		copied.Name(), "+"+gitsync.BundleRef+":"+gitsync.BundleRef)
+	if err != nil {
+		return msg.Wrap(syncBundleUnreadable, err)
+	}
+	return nil
+}
+
+// finishRestore continues sync from the restored stores, once the restore saved them: it keeps the identity and the
+// allowed signers, points the local branch and syncRestoreRef at the fetched head with its tree in the index only,
+// commits the restored version on top of it, signed, even when its tree is equal, so catch-up continues from this
+// node's versions, and enables sync. A failure, or a restart, before that commit leaves the branch at syncRestoreRef:
+// the restore starts over, from a newer head when a fetch brings one. Once the commit exists, the identity, the
+// export and the allowed signers are saved and the commit names the restored version: Enable recovers from a failure
+// after it, as it continues any history.
+func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st, err := c.load()
+	if err == nil {
+		err = c.restorable(ctx, st)
+	}
+	if err == nil && restoreSettings(st) != src.settings {
+		err = msg.New(syncFetchChanged) // sync would continue for another node, repository or pin than verified
+	}
+	if err != nil {
+		return err
+	}
+	// The branch first, in one transaction with syncRestoreRef: until it exists, nothing marks the identity exported,
+	// so Enable cannot start a history of its own beside the fetched one; from then on, the restore is interrupted.
+	if _, err = c.git(ctx, "start\nupdate refs/heads/main "+src.head+"\nupdate "+syncRestoreRef+" "+src.head+"\ncommit\n", "update-ref", "--stdin"); err != nil {
+		return err
+	}
+	file := fmt.Sprintf("# public key: %s\n%s\n", src.identity.Recipient(), src.identity)
+	if err = writeFileAtomic(filepath.Join(c.dir, "identity"), []byte(file), 0o600); err != nil {
+		return err
+	}
+	st.AllowedSigners, st.IdentityExported = src.signers, true
+	if err = c.save(st); err != nil {
+		return err
+	}
+	if _, err = c.git(ctx, "", "read-tree", src.head); err != nil {
+		return err
+	}
+	docs, err := c.store.Export(ctx, "", true)
+	if err != nil {
+		return err
+	}
+	if _, err = c.commitVersion(ctx, src.head, st.NodeName, src.identity, docs, true, false, true); err != nil {
+		return err
+	}
+	if st.Processed, err = strconv.ParseInt(string(docs.SavedVersion), 10, 64); err != nil {
+		return err
+	}
+	st.Enabled = true
+	c.forgetPush(&st)
+	if err = c.save(st); err != nil {
+		return err
+	}
+	c.dropRestore(ctx)
+	c.warnHistory(src.history)
+	c.nudge()
+	return nil
+}
+
+// syncHistoryShown bounds the commits a preview and the notification name; the count says how many there are.
+const syncHistoryShown = 20
+
+// warnHistory raises the notification of the restored history's commits that gitsync.History warns of, or clears it.
+func (c *syncCoordinator) warnHistory(history []*msg.Error) {
+	r := notify.Raise{Key: syncHistoryNotice}
+	if len(history) > 0 {
+		r.Severity, r.Link, r.Requires = notify.Warning, syncPage, string(authz.BackupsCreate)
+		r.Subject = msg.New(noticeSyncHistorySubject).With(map[string]any{"count": len(history)})
+		r.Detail = msg.New(noticeSyncHistoryDetail)
+		for _, m := range history[:min(len(history), syncHistoryShown)] {
+			r.Lines = append(r.Lines, notify.Clip(m))
+		}
+	}
+	topic, payload, err := notify.Event(syncSource, r)
+	if err == nil {
+		err = c.publish(topic, payload, true)
+	}
+	if err != nil {
+		c.log.Warn("settings repository notification not published", "notification", syncHistoryNotice, "error", err)
+	}
+}
+
+// syncRestoreBodyMax bounds a restore's request: up to gitsync.MaxSigners allowed signers, or the identity file.
+const syncRestoreBodyMax = 64 << 10
+
+// syncRestorePreview is POST /api/v1/sync/restore/preview's answer: an archive restore's preview, and the head it
+// would restore, with its signer and date.
+type syncRestorePreview struct {
+	restorePreviewResponse
+	Head      string `json:"head"`
+	Principal string `json:"principal"`
+	Date      string `json:"date"`
+	// History is up to syncHistoryShown of the commits below the head that gitsync.History warns of, of HistoryCount.
+	History      []*msg.Error `json:"history"`
+	HistoryCount int          `json:"historyCount"`
+}
+
+// restore serves a restore from the repository: the fetch of its head, the preview, and the restore. Each needs
+// backups.restore and backups.exportSecrets, as the restore decrypts every secret; root over the socket has both.
+// The restore takes the account's password too.
+func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestActor, action string) {
+	// The route asks for backups.restore (syncCapability).
+	if !actor.Root && (actor.Actor.Kind != authz.ActorAccount || !hasCapability(actor, authz.BackupsExportSecrets)) {
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden))
+		return
+	}
+	if action == "restore/fetch" {
+		_, in, ok := decodeIdentityBody[struct {
+			AllowedSigners []string `json:"allowedSigners"`
+		}](w, r, syncRestoreBodyMax, "allowedSigners")
+		if !ok {
+			return
+		}
+		signers, bad := gitsync.ParseSigners(in.AllowedSigners)
+		if bad > 0 {
+			writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(syncSignersInvalid).With(map[string]any{"line": bad}))
+			return
+		}
+		id, err := a.sync.askFetch(r.Context(), signers)
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		writeJSON(w, r, http.StatusAccepted, map[string]string{"id": id})
+		return
+	}
+	execute := action == "restore"
+	fields := []string{"identity", "passphrase"}
+	if execute {
+		fields = append(fields, "password", "operationId", "expectedSavedVersion", "expectedIdentityRevision", "expectedHead")
+	}
+	_, in, ok := decodeIdentityBody[struct {
+		Identity                 string `json:"identity"` // the identity file, base64
+		Passphrase               string `json:"passphrase"`
+		Password                 string `json:"password"`
+		OperationID              string `json:"operationId"`
+		ExpectedSavedVersion     string `json:"expectedSavedVersion"`
+		ExpectedIdentityRevision *int64 `json:"expectedIdentityRevision"`
+		ExpectedHead             string `json:"expectedHead"` // the head the preview showed
+	}](w, r, syncRestoreBodyMax, fields...)
+	if !ok {
+		return
+	}
+	password := []byte(in.Password)
+	defer clear(password)
+	if execute && !mayExportSecrets(actor, password) {
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden))
+		return
+	}
+	if execute && in.ExpectedHead == "" {
+		writeMessage(w, r, http.StatusPreconditionRequired, "PRECONDITION_REQUIRED", msg.New(backupRestorePreconditionRequired))
+		return
+	}
+	sealed, err := base64.StdEncoding.DecodeString(in.Identity)
+	if err != nil || len(sealed) == 0 {
+		writeMessage(w, r, http.StatusUnprocessableEntity, "SYNC_RESTORE_REFUSED", msg.New(syncIdentityFileInvalid))
+		return
+	}
+	if !a.backups.expensive.TryLock() {
+		writeMessage(w, r, http.StatusConflict, "BACKUP_BUSY", msg.New(backupBusy))
+		return
+	}
+	defer a.backups.expensive.Unlock()
+	if execute {
+		if err = a.locked(r.Context(), func() error { return verifyExportPassword(r.Context(), a.verify, actor, password) }); err != nil {
+			a.fail(w, r, err)
+			return
+		}
+	}
+	src, err := a.sync.readRestore(r.Context(), sealed, in.Passphrase)
+	if err != nil {
+		a.restoreFail(w, r, err)
+		return
+	}
+	if execute && in.ExpectedHead != src.head {
+		writeMessage(w, r, http.StatusUnprocessableEntity, "SYNC_RESTORE_REFUSED", msg.New(syncFetchChanged))
+		return
+	}
+	if !validRestoreDocuments(w, r, src.documents) {
+		return
+	}
+	if !execute {
+		manifest := backup.Manifest{SavedVersion: src.version, Scopes: []string{"configuration", "users", "configurationSecrets", "userCredentials"},
+			Payloads: map[string]backup.Payload{}, SavedButUnappliedAreas: []string{}}
+		manifest.CreatedAt, _ = time.Parse(time.RFC3339, src.date)
+		if preview, ok := a.backups.previewRestore(w, r, src.documents, manifest); ok {
+			writeJSON(w, r, http.StatusOK, syncRestorePreview{restorePreviewResponse: preview, Head: src.head, Principal: src.principal, Date: src.date,
+				History: append([]*msg.Error{}, src.history[:min(len(src.history), syncHistoryShown)]...), HistoryCount: len(src.history)})
+		}
+		return
+	}
+	// A recovery administrator is the archive restore's, from the root console: not offered here.
+	plan, err := a.backups.identities.PreviewRestore(r.Context(), identity.RestoreDocuments{Users: src.documents.Users, UserCredentials: src.documents.UserCredentials})
+	if err != nil {
+		writeIdentityError(w, r, err)
+		return
+	}
+	if plan.RequiresRootAdministrator {
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupRecoveryAdminRootOnly))
+		return
+	}
+	options := restoreOptions{OperationID: in.OperationID, ExpectedSavedVersion: in.ExpectedSavedVersion, ExpectedIdentityRevision: in.ExpectedIdentityRevision}
+	revision := ""
+	if in.ExpectedIdentityRevision != nil {
+		revision = strconv.FormatInt(*in.ExpectedIdentityRevision, 10)
+	}
+	fingerprint := sha256.Sum256([]byte("sync\x00" + src.head + "\x00" + in.ExpectedSavedVersion + "\x00" + revision))
+	result, ok := a.backups.executeRestore(w, r, src.documents, options, fingerprint[:], "sync:"+src.head)
+	if !ok {
+		return
+	}
+	if err = a.sync.finishRestore(r.Context(), src); err != nil {
+		a.restoreFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, restoreSavedResponse{State: "saved", SavedVersion: result.SavedVersion, IdentityRevision: result.IdentityRevision,
+		UnresolvedSecrets: nonNil(result.UnresolvedSecrets), Replayed: result.Replayed})
+}
+
+// restoreFail answers a restore from the repository that could not read or verify what it fetched.
+func (a *syncAPI) restoreFail(w http.ResponseWriter, r *http.Request, err error) {
+	var archive *backup.Error
+	var fault *config.Fault
+	var refusal *msg.Error
+	switch {
+	case errors.As(err, &archive):
+		writeBackupError(w, r, err)
+	case errors.As(err, &fault):
+		writeConfigurationError(w, r, err)
+	case errors.Is(err, identity.ErrInvalid):
+		writeIdentityError(w, r, err)
+	case errors.As(err, &refusal):
+		writeMessage(w, r, http.StatusUnprocessableEntity, "SYNC_RESTORE_REFUSED", refusal)
+	default:
+		a.fail(w, r, err)
+	}
+}

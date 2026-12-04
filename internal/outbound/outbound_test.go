@@ -75,8 +75,8 @@ func (b *bench) open(lost bool) {
 	}
 	b.bus, err = bus.Open(bus.Options{
 		Path: filepath.Join(b.dir, "bus.db"),
-		Grants: map[string]bus.Grants{User: {Publish: []string{"notification/delivery", "alias-result/+", "acme-result/+", "ddns-result/+", gitsync.ResultTopic, gitsync.ProbeResultTopic},
-			Subscribe: []string{delivery.Filter, aliasfeed.Filter, "acme-order/#", ddns.Filter, gitsync.PushTopic, gitsync.ProbeTopic}}},
+		Grants: map[string]bus.Grants{User: {Publish: []string{"notification/delivery", "alias-result/+", "acme-result/+", "ddns-result/+", gitsync.ResultTopic, gitsync.ProbeResultTopic, gitsync.FetchResultTopic},
+			Subscribe: []string{delivery.Filter, aliasfeed.Filter, "acme-order/#", ddns.Filter, gitsync.PushTopic, gitsync.ProbeTopic, gitsync.FetchTopic}}},
 		Authenticate: func(_, _ string) bool { return true },
 		Listeners:    map[string]net.Listener{"test": l},
 		LostHistory:  lost,

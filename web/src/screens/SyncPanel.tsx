@@ -1,13 +1,14 @@
-import { Alert, Badge, Button, CopyButton, Group, Paper, PasswordInput, Stack, Table, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Badge, Button, CopyButton, FileInput, Group, Paper, PasswordInput, Stack, Table, Text, Textarea, TextInput, Title } from '@mantine/core';
 import { useCallback, useState } from 'react';
 import { ApiClient, reportError } from '../api';
-import { maxPassphraseBytes, validateBackupPassphrase } from '../backup';
+import { backupStoreOrder, maxPassphraseBytes, restoreBlockers, validateBackupPassphrase } from '../backup';
 import { triggerDownload } from '../download';
 import { engineText, t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
-import type { Session } from '../types';
+import type { Session, SyncRestorePreview } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
 import { Loaded } from './Loaded';
+import { RestorePreviewSummary } from './RestorePreviewSummary';
 
 interface SyncPanelProps {
   api: ApiClient;
@@ -37,16 +38,27 @@ function PublicKey({ label, value, description }: { label: string; value: string
   );
 }
 
+// fileBase64 is a file's bytes in base64, as the restore takes the identity file.
+function fileBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ''));
+    reader.onerror = () => reject(reader.error ?? new Error('unreadable'));
+    reader.readAsDataURL(file);
+  });
+}
+
 // SyncPanel sets up the settings repository: the remote and its host key, the node name, the public keys to
 // register, the identity file, and enabling; and shows the last commit and push.
 export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
   const timeZone = useTimeZone();
   const canExportSecrets = session.capabilities.includes('backups.exportSecrets');
+  const canRestore = canExportSecrets && session.capabilities.includes('backups.restore');
   const load = useCallback(() => api.syncStatus(), [api]);
   const resource = useResource(load, onSessionLost);
   // A pending probe is followed closely until its answer comes, however late; Probe again stays usable meanwhile.
   const { refresh } = resource;
-  useVisiblePoll(refresh, 2_000, Boolean(resource.data?.probe?.pending));
+  useVisiblePoll(refresh, 2_000, Boolean(resource.data?.probe?.pending || resource.data?.fetch?.pending));
   // Enabled, the last commit and push change on their own.
   useVisiblePoll(refresh, 15_000, Boolean(resource.data?.enabled));
 
@@ -56,7 +68,13 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
   const [password, setPassword] = useState('');
   const [passphrase, setPassphrase] = useState('');
   const [passphraseConfirm, setPassphraseConfirm] = useState('');
-  const [busy, setBusy] = useState<null | 'save' | 'confirm' | 'probe' | 'identity' | 'export' | 'enable' | 'disable'>(null);
+  const [signers, setSigners] = useState('');
+  const [identityFile, setIdentityFile] = useState<File | null>(null);
+  const [restorePassphrase, setRestorePassphrase] = useState('');
+  // The preview, and the identity file it read, base64, which the restore takes.
+  const [preview, setPreview] = useState<{ data: SyncRestorePreview; operationId: string; identity: string } | null>(null);
+  const [restored, setRestored] = useState(false);
+  const [busy, setBusy] = useState<null | 'save' | 'confirm' | 'probe' | 'identity' | 'export' | 'enable' | 'disable' | 'fetch' | 'preview' | 'restore'>(null);
   const [error, setError] = useState('');
   const locked = busy !== null;
 
@@ -107,6 +125,43 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
     void run('enable', () => api.enableSync(password).finally(() => setPassword('')));
   }
 
+  function fetchHead() {
+    const lines = signers.split('\n').map((line) => line.trim()).filter(Boolean);
+    if (lines.length === 0) return setError(t('backups.sync.restore.signersRequired'));
+    setPreview(null);
+    void run('fetch', () => api.fetchSyncRestore(lines));
+  }
+
+  function previewRestore() {
+    if (!identityFile || !restorePassphrase) return setError(t('backups.sync.restore.identityRequired'));
+    setPreview(null);
+    void run('preview', async () => {
+      const identity = await fileBase64(identityFile);
+      const data = await api.previewSyncRestore(identity, restorePassphrase);
+      setPreview({ data, operationId: crypto.randomUUID(), identity });
+    });
+  }
+
+  function restore() {
+    if (!preview) return;
+    if (!password) return setError(t('backups.sync.passwordRequired'));
+    void run('restore', async () => {
+      await api.restoreFromSync({
+        identity: preview.identity,
+        passphrase: restorePassphrase,
+        password,
+        operationId: preview.operationId,
+        expectedSavedVersion: preview.data.expectedSavedVersion,
+        expectedIdentityRevision: preview.data.expectedIdentityRevision,
+        expectedHead: preview.data.head,
+      }).finally(() => setPassword(''));
+      setPreview(null);
+      setRestorePassphrase('');
+      setIdentityFile(null);
+      setRestored(true);
+    });
+  }
+
   return (
     <Paper withBorder p="lg">
       <Loaded resource={resource} what={t('backups.sync.title')}>
@@ -121,6 +176,9 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
           const edited = (repositoryUrl ?? status.repositoryUrl) !== status.repositoryUrl || (nodeName ?? status.nodeName) !== status.nodeName;
           const keyFor = { repositoryUrl: status.repositoryUrl, nodeName: status.nodeName, hostKey: offered };
           const passphraseErr = passphrase ? validateBackupPassphrase(passphrase) : undefined;
+          // A verified head to restore from; a preview holds only while it is the head fetched.
+          const fetched = Boolean(status.fetch && !status.fetch.pending && !status.fetch.error && status.fetch.head);
+          const shown = fetched && preview?.data.head === status.fetch?.head ? preview?.data : undefined;
           const confirmErr = passphraseConfirm && passphraseConfirm !== passphrase ? t('backups.passphrase.mismatch') : undefined;
           return (
             <Stack gap="sm">
@@ -131,6 +189,7 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
               <Text size="sm" c="dimmed">{t('backups.sync.intro')}</Text>
 
               {error && <Alert color="red" role="alert" title={t('backups.sync.failed')}>{error}</Alert>}
+              {restored && <Alert color="green" role="status" title={t('backups.sync.restore.doneTitle')}>{t('backups.sync.restore.done')}</Alert>}
 
               <Table className="facts" withRowBorders={false} verticalSpacing={2} horizontalSpacing={0} aria-label={t('backups.sync.status.label')}>
                 <Table.Tbody>
@@ -245,7 +304,101 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
                   </Button>
                 </Group>
               )}
-              {!status.enabled && canExportSecrets && status.repositoryUrl && (
+              {!status.enabled && occupied && canRestore && (
+                <Stack gap="xs">
+                  <Title order={4} size="h5">{t('backups.sync.restore.title')}</Title>
+                  <Text size="sm" c="dimmed">{t('backups.sync.restore.text', { node: status.nodeName })}</Text>
+                  <Textarea
+                    classNames={mono}
+                    label={t('backups.sync.restore.signers.label')}
+                    description={t('backups.sync.restore.signers.description')}
+                    autosize
+                    minRows={2}
+                    disabled={locked}
+                    value={signers}
+                    onChange={(event) => setSigners(event.currentTarget.value)}
+                  />
+                  <Group>
+                    <Button variant={fetched ? 'default' : 'filled'} loading={busy === 'fetch'} disabled={locked || edited} onClick={fetchHead}>
+                      {t('backups.sync.restore.fetch')}
+                    </Button>
+                  </Group>
+                  {status.fetch?.pending && <Text size="sm" c="dimmed" role="status">{t('backups.sync.restore.fetching')}</Text>}
+                  {status.fetch?.error && <Alert color="red" role="alert" title={t('backups.sync.restore.fetchFailed')}>{engineText(status.fetch.error)}</Alert>}
+                  {fetched && status.fetch?.head && (
+                    <>
+                      <Alert color="yellow" role="status" title={t('backups.sync.restore.headTitle')}>
+                        <Stack gap={4}>
+                          <Text size="sm">
+                            {t('backups.sync.restore.head', { commit: short(status.fetch.head), principal: status.fetch.principal ?? '', date: formatTimestamp(status.fetch.date ?? '', timeZone) })}
+                          </Text>
+                          <Text size="sm">{t('backups.sync.restore.headCheck')}</Text>
+                        </Stack>
+                      </Alert>
+                      <FileInput
+                        label={t('backups.sync.restore.identity.label')}
+                        description={t('backups.sync.restore.identity.description')}
+                        accept=".age,application/octet-stream"
+                        clearable
+                        clearButtonProps={{ 'aria-label': t('backups.sync.restore.identity.clear') }}
+                        disabled={locked}
+                        value={identityFile}
+                        onChange={(file) => { setIdentityFile(file); setPreview(null); }}
+                      />
+                      <PasswordInput
+                        classNames={mono}
+                        label={t('backups.sync.restore.passphrase')}
+                        autoComplete="off"
+                        disabled={locked}
+                        value={restorePassphrase}
+                        onChange={(event) => { setRestorePassphrase(event.currentTarget.value); setPreview(null); }}
+                      />
+                      <Group>
+                        <Button variant={shown ? 'default' : 'filled'} loading={busy === 'preview'} disabled={locked || edited} onClick={previewRestore}>
+                          {t('backups.sync.restore.preview')}
+                        </Button>
+                      </Group>
+                    </>
+                  )}
+                  {shown && (
+                    <>
+                      {/* What the engine verified itself: outbound's claim above is not trusted. */}
+                      <Text size="sm">
+                        {t('backups.sync.restore.verified', { commit: short(shown.head), principal: shown.principal, date: formatTimestamp(shown.date, timeZone) })}
+                      </Text>
+                      {shown.historyCount > 0 && (
+                        <Alert color="yellow" title={t('backups.sync.restore.history', { count: shown.historyCount })}>
+                          <Text size="sm">{t('backups.sync.restore.historyText')}</Text>
+                          <ul>
+                            {shown.history.map((m, i) => <li key={i}><Text size="sm">{engineText(m)}</Text></li>)}
+                          </ul>
+                        </Alert>
+                      )}
+                      <RestorePreviewSummary preview={shown} stores={backupStoreOrder} />
+                      {restoreBlockers(shown).length === 0 && (
+                        <>
+                          <Text size="sm" c="dimmed">{`${t('backups.preview.writes')} ${t('backups.signOutWarning')}`}</Text>
+                          <PasswordInput
+                            label={t('backups.sync.password.label')}
+                            description={t('backups.sync.restore.passwordDescription')}
+                            autoComplete="current-password"
+                            disabled={locked}
+                            value={password}
+                            onChange={(event) => setPassword(event.currentTarget.value)}
+                          />
+                          <Group>
+                            <Button color="red" loading={busy === 'restore'} disabled={locked || edited} onClick={restore}>
+                              {t('backups.sync.restore.restore')}
+                            </Button>
+                          </Group>
+                        </>
+                      )}
+                    </>
+                  )}
+                </Stack>
+              )}
+              {!status.enabled && occupied && !canRestore && <Text size="sm" c="dimmed">{t('backups.sync.restore.noCapability')}</Text>}
+              {!status.enabled && !occupied && canExportSecrets && status.repositoryUrl && (
                 <Stack gap="xs">
                   <Title order={4} size="h5">{t('backups.sync.identity.title')}</Title>
                   <Text size="sm" c="dimmed">{t('backups.sync.identity.text')}</Text>

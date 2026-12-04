@@ -1,0 +1,90 @@
+package gitsync
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// lsTree answers ls-tree -r -z -l with entries, each a path and its size.
+func lsTree(entries map[string]int64) func(args ...string) (string, error) {
+	return func(args ...string) (string, error) {
+		if args[0] != "ls-tree" {
+			return "", errors.New("unexpected git " + strings.Join(args, " "))
+		}
+		var out strings.Builder
+		for p, size := range entries {
+			fmt.Fprintf(&out, "100644 blob 0123456789012345678901234567890123456789 %d\t%s\x00", size, p)
+		}
+		return out.String(), nil
+	}
+}
+
+// The documents together are held to DocumentsMax, each within DocumentMax.
+func TestDocumentsTotalLimit(t *testing.T) {
+	entries := map[string]int64{"shared/manifest.json": 2, "nodes/a/manifest.json": 2}
+	for i := range DocumentsMax/DocumentMax + 1 {
+		entries[fmt.Sprintf("shared/d%d.json", i)] = DocumentMax
+	}
+	if _, err := Documents(lsTree(entries), "c", "a"); err == nil || !isKey(err, verifyDocumentsTooLarge) {
+		t.Fatalf("Documents over the total = %v, want %s", err, verifyDocumentsTooLarge)
+	}
+	delete(entries, "shared/d0.json")
+	if paths, err := Documents(lsTree(entries), "c", "a"); err != nil || len(paths) != len(entries) {
+		t.Fatalf("Documents within the total = %d paths, %v", len(paths), err)
+	}
+}
+
+func isKey(err error, key msg.Key) bool {
+	var m *msg.Error
+	return errors.As(err, &m) && m.Key == key
+}
+
+// Too many signers are refused at the line past MaxSigners, none at line 1.
+func TestParseSignersCount(t *testing.T) {
+	if _, bad := ParseSigners(nil); bad != 1 {
+		t.Errorf("no signers: line %d, want 1", bad)
+	}
+	if _, bad := ParseSigners(make([]string, MaxSigners+5)); bad != MaxSigners+1 {
+		t.Errorf("%d signers: line %d, want %d", MaxSigners+5, bad, MaxSigners+1)
+	}
+}
+
+// History warns of each commit below the head that fails a check, once, and passes the others.
+func TestHistoryWarnings(t *testing.T) {
+	rec := func(hash, state, signer, parents string, paths ...string) string {
+		out := "\x01" + hash + "\x00" + state + "\x00" + signer + "\x00" + parents + "\x00\n"
+		for _, p := range paths {
+			out += p + "\x00"
+		}
+		return out
+	}
+	h := func(c string) string { return strings.Repeat(c, 40) }
+	out := rec(h("1"), "G", "node:a", h("2"), "shared/x", "nodes/a/y") + // fine
+		rec(h("2"), "G", "node:a", h("3"), "nodes/b/x", "nodes/c/x") + // another node's folder, warned of once
+		rec(h("3"), "G", "admin:ops", h("4")+" "+h("5")) + // a merge
+		rec(h("4"), "U", "", h("5"), "shared/x") + // not an allowed signer
+		rec(h("5"), "N", "", "", "shared/x") // unsigned root
+	warnings, err := History(func(...string) (string, error) { return out, nil }, "", h("0"), "signers")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []struct {
+		key    msg.Key
+		commit string
+	}{{historyUnauthorized, h("2")[:12]}, {historyMerge, h("3")[:12]}, {historyUnknownSigner, h("4")[:12]}, {historyUnsigned, h("5")[:12]}}
+	if len(warnings) != len(want) {
+		t.Fatalf("warnings = %v", warnings)
+	}
+	for i, w := range want {
+		if warnings[i].Key != w.key || warnings[i].Params["commit"] != w.commit {
+			t.Errorf("warning %d = %v %v, want %s of %s", i, warnings[i].Key, warnings[i].Params, w.key, w.commit)
+		}
+	}
+	if p := warnings[0].Params["path"]; p != "nodes/b/x" {
+		t.Errorf("unauthorized path = %v", p)
+	}
+}

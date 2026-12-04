@@ -136,9 +136,95 @@ describe('SyncPanel', () => {
         probe: { id: '1', pending: false, hostKey, fingerprint, empty: false, at: '2026-12-03T10:00:00Z' },
       }),
     });
-    renderPanel();
-    expect(await screen.findByRole('alert')).toHaveTextContent(/already holds commits.*restore from the repository/);
-    expect(screen.getByRole('button', { name: 'Enable settings sync' })).toBeDisabled();
+    renderPanel([...allCaps, 'backups.restore']);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/already holds commits.*restore this node from the repository/);
+    expect(screen.queryByRole('button', { name: 'Enable settings sync' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Fetch' })).toBeInTheDocument();
+  });
+
+  it('restores the node from a repository that already holds commits', async () => {
+    const user = userEvent.setup();
+    const head = 'fedcba9876543210fedcba9876543210fedcba98';
+    const occupied = {
+      repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw1', hostKey, hostKeyFingerprint: fingerprint,
+      deployKey: 'ssh-ed25519 DEPLOY', signingKey: 'ssh-ed25519 SIGNING',
+      probe: { id: '1', pending: false, hostKey, fingerprint, empty: false, at: '2026-12-03T10:00:00Z' },
+    };
+    let st: SyncStatus = syncStatus(occupied);
+    let statusReads = 0;
+    const calls: Array<[string, unknown]> = [];
+    const preview = {
+      state: 'restore-preview', manifest: { savedVersion: '412' }, expectedSavedVersion: '3', expectedIdentityRevision: 2,
+      configurationChanges: { created: 4, updated: 1, deleted: 0 }, secretChanges: { created: 2, updated: 0, deleted: 0 },
+      userChanges: { created: 1, updated: 0, deleted: 1 }, credentialChanges: { created: 1, updated: 0, deleted: 1 },
+      unresolvedSecrets: [], blockingSecrets: [], missingRoleIds: [], requiresRootAdministrator: false, recoveryAdministrators: [], hardwareFindings: [],
+      // What the engine verified itself, which outbound's claim in status.fetch need not match.
+      head, principal: 'admin:ops', date: '2026-11-30T08:00:00Z',
+    };
+    fetchRoutes({
+      '/api/v1/sync': () => {
+        // The fetch's answer comes on the second read after asking: the panel polls while it is pending.
+        if (st.fetch?.pending && ++statusReads > 1) {
+          st = { ...st, fetch: { id: 'f1', pending: false, head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', at: '2026-12-03T10:01:00Z' } };
+        }
+        return jsonResponse(200, st);
+      },
+      'POST /api/v1/sync/restore/fetch': (init) => {
+        calls.push(['fetch', JSON.parse(String(init?.body))]);
+        st = { ...st, fetch: { id: 'f1', pending: true, at: '2026-12-03T10:00:30Z' } };
+        return jsonResponse(202, { id: 'f1' });
+      },
+      'POST /api/v1/sync/restore/preview': (init) => {
+        calls.push(['preview', JSON.parse(String(init?.body))]);
+        return jsonResponse(200, preview);
+      },
+      'POST /api/v1/sync/restore': (init) => {
+        calls.push(['restore', JSON.parse(String(init?.body))]);
+        st = { ...st, enabled: true, head: '0123456789abcdef0123456789abcdef01234567', savedVersion: '3', fetch: undefined, identity: true, identityExported: true };
+        return jsonResponse(200, { state: 'saved', savedVersion: '3', identityRevision: 3, unresolvedSecrets: [], replayed: false });
+      },
+    });
+    renderPanel([...allCaps, 'backups.restore']);
+    await user.type(await screen.findByLabelText(/^Allowed signers/), 'node:gw1 ssh-ed25519 AAAAKEY lost node{enter}{enter}admin:ops ssh-ed25519 AAAAOPS');
+    await user.click(screen.getByRole('button', { name: 'Fetch' }));
+    expect(calls).toContainEqual(['fetch', { allowedSigners: ['node:gw1 ssh-ed25519 AAAAKEY lost node', 'admin:ops ssh-ed25519 AAAAOPS'] }]);
+    expect(await screen.findByText(/Head fedcba987654, signed by node:gw1/, undefined, { timeout: 5_000 })).toBeInTheDocument();
+
+    const identity = new File([new Uint8Array([0x61, 0x67, 0x65, 0xff])], 'andaru-sync-identity.age');
+    await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, identity);
+    await user.type(screen.getByLabelText(/^Identity file passphrase/), 'correct horse');
+    await user.click(screen.getByRole('button', { name: 'Preview restore' }));
+    expect(await screen.findByRole('table', { name: 'Restore change summary' })).toHaveTextContent('4');
+    expect(calls).toContainEqual(['preview', { identity: 'YWdl/w==', passphrase: 'correct horse' }]);
+    expect(screen.getByText(/The engine verified head fedcba987654: signed by admin:ops on .*2026/)).toBeInTheDocument();
+
+    // An unsaved node name would restore the saved one: preview and restore wait until the draft matches again.
+    const nodeName = screen.getByLabelText(/^Node name/);
+    await user.type(nodeName, 'x');
+    expect(screen.getByRole('button', { name: 'Restore and enable sync' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Preview restore' })).toBeDisabled();
+    await user.type(nodeName, '{backspace}');
+    await user.click(screen.getByRole('button', { name: 'Restore and enable sync' }));
+    expect(screen.getByText('Enter your current account password.')).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/^Account password/), 'hunter22');
+    await user.click(screen.getByRole('button', { name: 'Restore and enable sync' }));
+    expect(await screen.findByText(/settings sync is enabled/)).toBeInTheDocument();
+    const restore = calls.find(([kind]) => kind === 'restore')?.[1] as Record<string, unknown>;
+    expect(restore).toMatchObject({ identity: 'YWdl/w==', passphrase: 'correct horse', password: 'hunter22', expectedSavedVersion: '3', expectedIdentityRevision: 2, expectedHead: head });
+    expect(typeof restore.operationId).toBe('string');
+    expect(await screen.findByRole('button', { name: 'Disable settings sync' })).toBeInTheDocument();
+  });
+
+  it('needs the restore and secret export permissions to restore from the repository', async () => {
+    fetchRoutes({
+      '/api/v1/sync': syncStatus({
+        repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw1', hostKey, hostKeyFingerprint: fingerprint,
+        probe: { id: '1', pending: false, hostKey, fingerprint, empty: false, at: '2026-12-03T10:00:00Z' },
+      }),
+    });
+    renderPanel(allCaps);
+    expect(await screen.findByText(/needs the backup restore and secret export permissions/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Fetch' })).not.toBeInTheDocument();
   });
 
   it('shows the last commit, the last push and their keyed errors', async () => {

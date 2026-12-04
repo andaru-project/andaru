@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -50,6 +51,9 @@ func TestSyncArgumentLists(t *testing.T) {
 		`-o IdentitiesOnly=yes -o 'UserKnownHostsFile=/c/sync/ssh-1/known_hosts' -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes`+
 		" -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4" {
 		t.Errorf("GIT_SSH_COMMAND = %q", got)
+	}
+	if got := probeArgs("ssh://git@x/-r.git"); !slices.Equal(got, []string{"ls-remote", "--heads", "--", "ssh://git@x/-r.git", "refs/heads/main"}) {
+		t.Errorf("probe = %q", got)
 	}
 	if got := keyscanArgs("git.example", "2222"); !slices.Equal(got, []string{"-T", "10", "-t", "ed25519", "-p", "2222", "--", "git.example"}) {
 		t.Errorf("ssh-keyscan = %q", got)
@@ -322,6 +326,28 @@ func TestSyncProbeAndPush(t *testing.T) {
 	b.noCredentials()
 }
 
+// A probe looks at main only: a remote whose commits are on another branch is empty to sync, and refs past
+// syncOutputMax elsewhere do not fail it.
+func TestSyncProbeLooksAtMainOnly(t *testing.T) {
+	b := newSyncBench(t)
+	remote := newSSHRemote(t)
+	b.start()
+	commit := b.commit("one")
+	testGit(t, b.local, "push", "-q", remote.repo, commit+":refs/heads/master", commit+":refs/heads/x/refs/heads/main")
+	var refs strings.Builder
+	for i := range syncOutputMax / 40 { // 58-byte lines in ls-remote
+		fmt.Fprintf(&refs, "create refs/tags/t%05d %s\n", i, commit)
+	}
+	update := exec.Command("git", "-C", remote.repo, "update-ref", "--stdin")
+	update.Stdin = strings.NewReader(refs.String())
+	if out, err := update.CombinedOutput(); err != nil {
+		t.Fatalf("update-ref: %v: %s", err, out)
+	}
+	if p := b.probe(remote, remote.hostKey); p.Error != nil || p.Empty == nil || !*p.Empty {
+		t.Fatalf("probe of a remote without main = %+v", p)
+	}
+}
+
 // A remote that moved on is not overwritten: the push is reported rejected, and not tried again.
 func TestSyncRejectedPushIsReported(t *testing.T) {
 	b := newSyncBench(t)
@@ -553,12 +579,19 @@ func TestSyncOddPaths(t *testing.T) {
 	}
 }
 
-// What a run prints is kept up to syncOutputMax only.
+// A run printing more than syncOutputMax fails, its output cut: a list read from it would miss its end. Its
+// diagnostics are cut silently.
 func TestSyncRunOutputIsCapped(t *testing.T) {
 	s := &Service{CacheDir: t.TempDir(), Sync: &syncQueue{dir: t.TempDir()}}
-	out, err := s.run(t.Context(), nil, "head", []string{"-c", "3000000", "/dev/zero"})
-	if err != nil || len(out) != syncOutputMax {
+	out, err := s.run(t.Context(), nil, "head", []string{"-c", strconv.Itoa(syncOutputMax + 1), "/dev/zero"})
+	if err == nil || len(out) != syncOutputMax {
 		t.Fatalf("kept %d bytes: %v", len(out), err)
+	}
+	if out, err = s.run(t.Context(), nil, "head", []string{"-c", strconv.Itoa(syncOutputMax), "/dev/zero"}); err != nil || len(out) != syncOutputMax {
+		t.Fatalf("output of exactly the cap: %d bytes, %v", len(out), err)
+	}
+	if _, err = s.run(t.Context(), nil, "sh", []string{"-c", "head -c 3000000 /dev/zero >&2"}); err != nil {
+		t.Fatalf("long diagnostics: %v", err)
 	}
 }
 

@@ -32,12 +32,16 @@ const (
 	syncProbeFailed  msg.Key = "outbound.sync.probeFailed"
 	syncNoHostKey    msg.Key = "outbound.sync.noHostKey"
 	syncPushInvalid  msg.Key = "outbound.sync.pushInvalid"
+	syncFetchFailed  msg.Key = "outbound.sync.fetchFailed"
+	syncFetchEmpty   msg.Key = "outbound.sync.fetchEmpty"
+	syncFetchInvalid msg.Key = "outbound.sync.fetchInvalid"
 )
 
 const (
 	// syncBranch is the local repository's branch, and the remote's.
 	syncBranch = "refs/heads/main"
-	// syncOutputMax bounds what is kept of a git or ssh-keyscan run's output: a remote's listing is its own.
+	// syncOutputMax bounds what is kept of a git or ssh-keyscan run's output, a remote's listing being its own; a run
+	// printing more fails.
 	syncOutputMax = 1 << 20
 	// syncGitTimeout bounds one git or ssh-keyscan run.
 	syncGitTimeout = 5 * time.Minute
@@ -80,10 +84,12 @@ func openSyncQueue(cache string, lease time.Duration, backoff func(int) time.Dur
 	if err := os.MkdirAll(q.dir, 0o700); err != nil {
 		return nil, err
 	}
-	// Credentials a crash left behind.
-	stale, _ := filepath.Glob(filepath.Join(q.dir, "ssh-*"))
-	for _, dir := range stale {
-		_ = os.RemoveAll(dir)
+	// Credentials and fetches a crash left behind.
+	for _, pattern := range []string{"ssh-*", "fetch-*"} {
+		stale, _ := filepath.Glob(filepath.Join(q.dir, pattern))
+		for _, dir := range stale {
+			_ = os.RemoveAll(dir)
+		}
 	}
 	return q, nil
 }
@@ -318,7 +324,7 @@ func (s *Service) fetchLocal(ctx context.Context, clone, commit string) error {
 }
 
 // handleSyncProbe answers a probe: the remote's ed25519 host key, and, once one is pinned, whether the repository
-// is empty. The pin, not the key just learned, guards the listing.
+// has no main branch. The pin, not the key just learned, guards the listing.
 func (s *Service) handleSyncProbe(ctx context.Context, c *bus.Client, m bus.Message) {
 	var job gitsync.Probe
 	e := bus.Event{Data: &job}
@@ -339,9 +345,13 @@ func (s *Service) handleSyncProbe(ctx context.Context, c *bus.Client, m bus.Mess
 	r.HostKey, err = s.hostKey(ctx, host, port)
 	if err == nil && job.HostKey != "" {
 		var out string
-		out, err = s.remoteGit(ctx, job.Remote, "ls-remote", job.Repository)
+		out, err = s.remoteGit(ctx, job.Remote, probeArgs(job.Repository)...)
 		if err == nil {
-			empty := strings.TrimSpace(out) == ""
+			// ls-remote matches a pattern at any slash: refs/heads/x/refs/heads/main is not main.
+			empty := !slices.ContainsFunc(strings.Split(out, "\n"), func(line string) bool {
+				_, ref, _ := strings.Cut(line, "\t")
+				return ref == syncBranch
+			})
 			r.Empty = &empty
 		}
 	}
@@ -355,6 +365,138 @@ func (s *Service) handleSyncProbe(ctx context.Context, c *bus.Client, m bus.Mess
 	if err := s.publishSync(ctx, c, gitsync.ProbeResultTopic, gitsync.ProbeResultType, r); err != nil {
 		s.Log.Warn("settings repository probe result not published", "error", err)
 	}
+}
+
+// probeArgs lists the remote's sync branch only: a remote without it is empty, to pushes and a restore's fetch
+// alike, and its other refs, however many, are not read.
+func probeArgs(repository string) []string {
+	return []string{"ls-remote", "--heads", "--", repository, syncBranch}
+}
+
+// handleSyncFetch answers a fetch for a restore: it clones the remote's main branch, verifies its head for the
+// node, and leaves a bundle of it in the inbox.
+func (s *Service) handleSyncFetch(ctx context.Context, c *bus.Client, m bus.Message) {
+	var job gitsync.Fetch
+	e := bus.Event{Data: &job}
+	err := json.Unmarshal(m.Payload, &e)
+	if err == nil && (e.Type != gitsync.FetchType || job.ID == "") {
+		err = fmt.Errorf("type %q, fetch %q", e.Type, job.ID)
+	}
+	if err != nil {
+		s.Log.Error("settings repository fetch unreadable; skipped", "error", err) // never the payload: it holds the deploy key
+		return
+	}
+	r := s.fetchSync(ctx, job)
+	if ctx.Err() != nil {
+		return
+	}
+	if r.Error != nil {
+		s.Log.Warn("settings repository fetch failed", "error", r.Error)
+	} else {
+		s.Log.Info("settings repository fetched for a restore", "head", r.Head, "principal", r.Principal)
+	}
+	if err := s.publishSync(ctx, c, gitsync.FetchResultTopic, gitsync.FetchResultType, r); err != nil {
+		s.Log.Warn("settings repository fetch result not published", "error", err)
+	}
+}
+
+// validSyncFetch checks what a fetch puts on git's and ssh's command lines and in allowed_signers.
+func validSyncFetch(job gitsync.Fetch) error {
+	if _, _, err := sshHost(job.Repository); err != nil {
+		return err
+	}
+	if job.HostKey == "" {
+		return errors.New("no pinned host key")
+	}
+	if !gitsync.ValidNode(job.Node) {
+		return fmt.Errorf("node %q", cut(job.Node, 100))
+	}
+	// Each line as ParseSigner writes it: nothing else reaches allowed_signers.
+	if parsed, bad := gitsync.ParseSigners(job.AllowedSigners); bad > 0 || !slices.Equal(parsed, job.AllowedSigners) {
+		return errors.New("allowed signers")
+	}
+	return nil
+}
+
+// fetchSync clones the remote's main branch into a scratch directory, verifies its head, and writes a bundle of its
+// history to the inbox, mode 0640 for the engine's group.
+func (s *Service) fetchSync(ctx context.Context, job gitsync.Fetch) gitsync.FetchResult {
+	r := gitsync.FetchResult{ID: job.ID}
+	if err := validSyncFetch(job); err != nil {
+		r.Error = msg.Wrap(syncFetchInvalid, err)
+		return r
+	}
+	dir, err := os.MkdirTemp(s.Sync.dir, "fetch-")
+	if err != nil {
+		r.Error = msg.Wrap(syncFetchFailed, err)
+		return r
+	}
+	defer os.RemoveAll(dir)
+	clone, signers := filepath.Join(dir, "repo.git"), filepath.Join(dir, "allowed_signers")
+	git := func(args ...string) (string, error) {
+		return s.git(ctx, nil, false, append([]string{"-C", clone}, args...)...)
+	}
+	// The branch sync pushes to, not the one the remote's HEAD names: master on a plain git init --bare.
+	branch := strings.TrimPrefix(syncBranch, "refs/heads/")
+	err = os.WriteFile(signers, []byte(strings.Join(job.AllowedSigners, "\n")+"\n"), 0o600)
+	if err == nil {
+		_, err = s.remoteGit(ctx, job.Remote, "clone", "-q", "--bare", "--single-branch", "--branch", branch, "--no-tags", "--", job.Repository, clone)
+	}
+	switch {
+	// git's message under LC_ALL=C: "fatal: Remote branch main not found", after, when the remote holds other
+	// branches, "warning: Could not find remote branch main to clone.", the line run keeps.
+	case err != nil && strings.Contains(strings.ToLower(err.Error()), "remote branch "+branch+" "):
+		r.Error = msg.New(syncFetchEmpty)
+		return r
+	case err != nil:
+		r.Error = msg.Wrap(syncFetchFailed, err)
+		return r
+	}
+	head, err := git("rev-parse", "-q", "--verify", "HEAD^{commit}")
+	if err != nil {
+		r.Error = msg.New(syncFetchEmpty)
+		return r
+	}
+	head = strings.TrimSpace(head)
+	v, err := gitsync.Verify(git, head, job.Node, signers)
+	if err == nil {
+		_, err = git("update-ref", gitsync.BundleRef, head)
+	}
+	if err == nil {
+		err = s.writeBundle(git)
+	}
+	if err != nil {
+		r.Error = msg.Keep(syncFetchFailed, err)
+		return r
+	}
+	r.Head, r.Principal, r.Date = head, v.Principal, v.Date
+	return r
+}
+
+// writeBundle writes the bundle of gitsync.BundleRef to the inbox, replacing the last one whole.
+func (s *Service) writeBundle(git func(args ...string) (string, error)) error {
+	inbox := cmp.Or(s.syncInbox, gitsync.Inbox)
+	f, err := os.CreateTemp(inbox, ".restore-*.bundle")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	f.Close()
+	defer os.Remove(tmp)
+	if _, err = git("bundle", "create", "-q", tmp, gitsync.BundleRef); err != nil {
+		return err
+	}
+	info, err := os.Stat(tmp)
+	switch {
+	case err != nil:
+		return err
+	case info.Size() > gitsync.BundleMax:
+		return fmt.Errorf("the repository's history is larger than %d bytes", gitsync.BundleMax)
+	}
+	if err = os.Chmod(tmp, 0o640); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(inbox, gitsync.InboxBundle))
 }
 
 // hostKey is the remote's ed25519 host key, an authorized_keys line. ssh-keyscan fails the same way when the remote
@@ -448,20 +590,25 @@ func (s *Service) run(ctx context.Context, env []string, name string, args []str
 		}
 		return stdout.String(), fmt.Errorf("%s: %w: %s", name, err, cut(strings.TrimSpace(why), 300))
 	}
+	if stdout.over {
+		// Fail closed: a list cut short would go unchecked past its cut.
+		return stdout.String(), fmt.Errorf("%s: output larger than %d bytes", name, syncOutputMax)
+	}
 	return stdout.String(), nil
 }
 
-// capped keeps the first max bytes written to it and drops the rest. It embeds no bytes.Buffer, whose ReadFrom
-// io.Copy would use instead of Write.
+// capped keeps the first max bytes written to it and drops the rest, noting it dropped some. It embeds no
+// bytes.Buffer, whose ReadFrom io.Copy would use instead of Write.
 type capped struct {
-	buf bytes.Buffer
-	max int
+	buf  bytes.Buffer
+	max  int
+	over bool
 }
 
 func (c *capped) Write(p []byte) (int, error) {
-	if room := c.max - c.buf.Len(); room > 0 {
-		c.buf.Write(p[:min(len(p), room)])
-	}
+	room := c.max - c.buf.Len()
+	c.buf.Write(p[:min(len(p), max(room, 0))])
+	c.over = c.over || len(p) > room
 	return len(p), nil
 }
 

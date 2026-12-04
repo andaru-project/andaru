@@ -1646,6 +1646,8 @@ export interface SyncStatus {
   commitError?: EngineMessage;
   lastPush?: { commit: string; state: 'pushed' | 'unreachable' | 'rejected'; error?: EngineMessage; at: string };
   probe?: { id: string; pending: boolean; hostKey?: string; fingerprint?: string; empty?: boolean; error?: EngineMessage; at: string };
+  // The last fetch of the repository's head for a restore, and the head it verified, with its signer and date.
+  fetch?: { id: string; pending: boolean; head?: string; principal?: string; date?: string; error?: EngineMessage; at: string };
 }
 
 export interface BackupDownload {
@@ -1717,6 +1719,15 @@ export interface RestorePreviewResponse {
   requiresRootAdministrator: boolean;
   recoveryAdministrators: RecoveryAdministrator[];
   hardwareFindings: HardwareFinding[];
+}
+
+// SyncRestorePreview is a restore from the settings repository's preview: an archive's, and the head it restores.
+export interface SyncRestorePreview extends RestorePreviewResponse {
+  head: string;
+  principal: string;
+  date: string;
+  history: EngineMessage[]; // up to 20 of historyCount commits below the head that failed their checks
+  historyCount: number;
 }
 
 export interface RestoreSavedResponse {

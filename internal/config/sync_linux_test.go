@@ -16,6 +16,7 @@ import (
 	"filippo.io/age"
 
 	"github.com/andaru-project/andaru/internal/addon"
+	"github.com/andaru-project/andaru/internal/gitsync"
 )
 
 const (
@@ -698,5 +699,12 @@ func TestSyncJoinPortOrder(t *testing.T) {
 	}
 	if err = json.Unmarshal(joined.Configuration, &d); err != nil || len(d.Addons[0].Ports) != 2 || d.Addons[0].Ports[0].Name != "web" || d.Addons[0].Ports[1].Name != "admin" {
 		t.Fatalf("ports %+v %v", d, err)
+	}
+}
+
+// A restore's fetch holds a document to the limit a join reads it with.
+func TestSyncReadLimitIsTheFetchLimit(t *testing.T) {
+	if syncReadLimit != gitsync.DocumentMax {
+		t.Fatalf("syncReadLimit %d, gitsync.DocumentMax %d", syncReadLimit, gitsync.DocumentMax)
 	}
 }

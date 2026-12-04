@@ -46,6 +46,8 @@ const (
 	syncIdentityMissing          msg.Key = "sync.identityMissing"
 	syncIdentityUnreadable       msg.Key = "sync.identityUnreadable"
 	syncTrailerMissing           msg.Key = "sync.trailerMissing"
+	noticeSyncHistoryDetail      msg.Key = "notify.sync.history.detail"
+	noticeSyncHistorySubject     msg.Key = "notify.sync.history.subject"
 	noticeSyncRejectedDetail     msg.Key = "notify.sync.rejected.detail"
 	noticeSyncRejectedSubject    msg.Key = "notify.sync.rejected.subject"
 	noticeSyncUnreachableDetail  msg.Key = "notify.sync.unreachable.detail"
@@ -55,6 +57,8 @@ const (
 const (
 	syncSource = "sync"
 	syncPage   = "/system/backups"
+
+	syncHistoryNotice = "sync/history"
 	// syncPushEvery is how often a push without its result, or a failed commit, is tried again.
 	syncPushEvery = time.Minute
 	// syncUnreachableEvery is how often a push outbound reported unreachable is asked for again: outbound keeps it in
@@ -77,6 +81,7 @@ var (
 	errSyncIdentityNotExported = errors.New("the sync identity was not exported")
 	errSyncIdentityInUse       = errors.New("the local repository holds commits encrypted to the sync identity")
 	errSyncNodeInUse           = errors.New("the local repository holds commits of the node's folder")
+	errSyncRestoreInterrupted  = errors.New("the local branch is an interrupted restore's fetched head")
 )
 
 // syncSettings are <stateDir>/sync/settings.json.
@@ -88,6 +93,8 @@ type syncSettings struct {
 	NodeName         string         `json:"nodeName,omitempty"`
 	IdentityExported bool           `json:"identityExported"`
 	LastPush         *syncPushState `json:"lastPush,omitempty"`
+	// AllowedSigners are the allowed_signers lines a restore from the repository verified its head with.
+	AllowedSigners []string `json:"allowedSigners,omitempty"`
 	// Processed is the last saved version a run wrote, committed or equal to HEAD: catch-up starts after it.
 	Processed int64 `json:"processed,omitempty"`
 }
@@ -126,6 +133,7 @@ type syncCoordinator struct {
 	mu         sync.Mutex
 	dir        string // <stateDir>/sync
 	repo       string
+	inbox      string // where outbound leaves a restore's bundle
 	store      *config.Store
 	identities syncIdentities
 	publish    func(topic string, payload []byte, durable bool) error
@@ -133,6 +141,7 @@ type syncCoordinator struct {
 	poke       chan struct{}
 	results    chan syncMessage
 	probe      *syncProbeState
+	fetch      *syncFetchState
 	// commitErr is why the last run did not commit, until one does.
 	commitErr *msg.Error
 	// asked is the head whose push was last asked for, the ask's ID, which its result echoes, and when.
@@ -144,7 +153,7 @@ type syncCoordinator struct {
 }
 
 func newSyncCoordinator(stateDir string, store *config.Store, identities syncIdentities, publish func(string, []byte, bool) error) *syncCoordinator {
-	return &syncCoordinator{dir: filepath.Join(stateDir, "sync"), repo: gitsync.LocalRepository, store: store, identities: identities,
+	return &syncCoordinator{dir: filepath.Join(stateDir, "sync"), repo: gitsync.LocalRepository, inbox: gitsync.Inbox, store: store, identities: identities,
 		publish: publish, log: slog.Default().With("component", "sync"), poke: make(chan struct{}, 1),
 		results: make(chan syncMessage, 16), told: map[string]bool{}}
 }
@@ -191,6 +200,8 @@ func (c *syncCoordinator) handle(m syncMessage) {
 		c.pushResult(m.payload)
 	case gitsync.ProbeResultTopic:
 		c.probeResult(m.payload)
+	case gitsync.FetchResultTopic:
+		c.fetchResult(m.payload)
 	}
 }
 
@@ -328,7 +339,7 @@ func (c *syncCoordinator) generateIdentity(ctx context.Context) (string, error) 
 	st, err := c.load()
 	head := ""
 	if err == nil {
-		head, err = c.head(ctx)
+		head, err = c.ownHead(ctx)
 	}
 	switch {
 	case err != nil:
@@ -380,20 +391,21 @@ func (c *syncCoordinator) exportIdentity(ctx context.Context, passphrase string)
 // configure sets the repository, its pinned host key and the node name, and creates the deploy and signing keys the
 // setup shows. Sync must be disabled. An empty hostKey keeps the pin unless the repository changes. Another
 // repository or host key forgets the last push; the node's folder cannot move once the local repository holds it.
+// Any of the three changed abandons an interrupted restore.
 func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, node string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st, err := c.load()
-	head := ""
+	head, interrupted := "", false
 	if err == nil {
-		head, err = c.head(ctx)
+		head, interrupted, err = c.restoreHead(ctx)
 	}
 	switch {
 	case err != nil:
 		return err
 	case st.Enabled:
 		return errSyncEnabled
-	case st.NodeName != "" && node != st.NodeName && head != "":
+	case st.NodeName != "" && node != st.NodeName && head != "" && !interrupted:
 		return errSyncNodeInUse
 	}
 	for _, name := range []string{"deploy", "signing"} {
@@ -404,19 +416,30 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 	if hostKey == "" && repository == st.RepositoryURL {
 		hostKey = st.HostKey
 	}
-	if repository != st.RepositoryURL || hostKey != st.HostKey {
+	moved := repository != st.RepositoryURL || hostKey != st.HostKey
+	if moved {
 		c.probe = nil // its answer is another repository's, or was learned under another pin
-	}
-	if repository != st.RepositoryURL || hostKey != st.HostKey {
 		c.forgetPush(&st)
+	}
+	if moved || node != st.NodeName {
+		c.fetch = nil // verified for another repository, pin or node
+		if interrupted {
+			if err = c.abandonRestore(ctx); err != nil {
+				return err
+			}
+		}
+		if interrupted || head == "" {
+			st.AllowedSigners = nil // a restore's, for the repository and node it verified
+		}
 	}
 	st.RepositoryURL, st.HostKey, st.NodeName = repository, hostKey, node
 	return c.save(st)
 }
 
-// setEnabled turns committing on or off. Enabling needs the settings, the pinned host key and the exported identity.
+// setEnabled turns committing on or off. Enabling needs the settings, the pinned host key and the exported identity,
+// and no interrupted restore; it drops what a restore left.
 // Either forgets the last push, which was to the repository as it was then; disabling forgets the commit error.
-func (c *syncCoordinator) setEnabled(enabled bool) error {
+func (c *syncCoordinator) setEnabled(ctx context.Context, enabled bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st, err := c.load()
@@ -437,6 +460,10 @@ func (c *syncCoordinator) setEnabled(enabled bool) error {
 		case !st.IdentityExported:
 			return errSyncIdentityNotExported
 		}
+		// commitAll would continue the fetched head's history, another node's, and push it whole.
+		if _, interrupted, err := c.restoreHead(ctx); err != nil || interrupted {
+			return cmp.Or(err, errSyncRestoreInterrupted)
+		}
 	}
 	st.Enabled = enabled
 	c.forgetPush(&st)
@@ -445,6 +472,9 @@ func (c *syncCoordinator) setEnabled(enabled bool) error {
 	}
 	if err = c.save(st); err != nil {
 		return err
+	}
+	if enabled {
+		c.dropRestore(ctx) // a restore whose commit exists but whose last save failed
 	}
 	c.nudge()
 	return nil
@@ -534,19 +564,30 @@ func (c *syncCoordinator) head(ctx context.Context) (string, error) {
 	if refErr != nil || !strings.HasPrefix(ref, "refs/heads/") {
 		return "", err
 	}
-	if _, statErr := os.Lstat(filepath.Join(git, filepath.FromSlash(ref))); !errors.Is(statErr, os.ErrNotExist) {
+	if present, presentErr := c.hasRef(ref); presentErr != nil || present {
 		return "", err
 	}
-	packed, readErr := os.ReadFile(filepath.Join(git, "packed-refs"))
-	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
-		return "", err
+	return "", nil
+}
+
+// hasRef says whether ref exists, as a loose ref or a packed one, whether or not it resolves.
+func (c *syncCoordinator) hasRef(ref string) (bool, error) {
+	git := filepath.Join(c.repo, ".git")
+	if _, err := os.Lstat(filepath.Join(git, filepath.FromSlash(ref))); !errors.Is(err, os.ErrNotExist) {
+		return err == nil, err
+	}
+	packed, err := os.ReadFile(filepath.Join(git, "packed-refs"))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
 	}
 	for line := range strings.Lines(string(packed)) {
 		if fields := strings.Fields(line); len(fields) == 2 && fields[1] == ref {
-			return "", err
+			return true, nil
 		}
 	}
-	return "", nil
+	return false, nil
 }
 
 // headVersion is the saved version head's trailer names; false before the first commit.
@@ -565,27 +606,34 @@ func (c *syncCoordinator) headVersion(ctx context.Context, head string) (int64, 
 	return n, true, nil
 }
 
-// headTree is head's shared folder and node's.
+// headTree is head's shared folder and node's, each document a regular file within its limit.
 func (c *syncCoordinator) headTree(ctx context.Context, head, node string) (config.SyncTree, error) {
-	tree := config.SyncTree{}
 	if head == "" {
-		return tree, nil
+		return config.SyncTree{}, nil
 	}
-	out, err := c.git(ctx, "", "ls-tree", "-r", "-z", "--name-only", head, "--", "shared", "nodes/"+node)
+	paths, err := gitsync.Documents(c.gitFunc(ctx), head, node)
 	if err != nil {
 		return nil, err
 	}
-	for _, p := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
-		if p == "" {
-			continue
-		}
-		blob, err := c.git(ctx, "", "cat-file", "blob", head+":"+p)
+	return c.readTree(ctx, head, paths)
+}
+
+// readTree reads the documents at paths of commit, as gitsync.Documents listed them.
+func (c *syncCoordinator) readTree(ctx context.Context, commit string, paths []string) (config.SyncTree, error) {
+	tree := config.SyncTree{}
+	for _, p := range paths {
+		blob, err := c.git(ctx, "", "cat-file", "blob", commit+":"+p)
 		if err != nil {
 			return nil, err
 		}
 		tree[p] = []byte(blob)
 	}
 	return tree, nil
+}
+
+// gitFunc is git on the local repository, as gitsync's checks take it.
+func (c *syncCoordinator) gitFunc(ctx context.Context) func(args ...string) (string, error) {
+	return func(args ...string) (string, error) { return c.git(ctx, "", args...) }
 }
 
 // initRepository creates the local repository once, readable by andaru-outbound's group despite the engine's umask.
@@ -638,11 +686,11 @@ func (c *syncCoordinator) commitAll(ctx context.Context, st *syncSettings) error
 		if err != nil {
 			return err
 		}
-		if head, err = c.commitVersion(ctx, head, st.NodeName, id, docs, false, false); err != nil {
+		if head, err = c.commitVersion(ctx, head, st.NodeName, id, docs, false, false, false); err != nil {
 			return err
 		}
 	}
-	if _, err = c.commitVersion(ctx, head, st.NodeName, id, saved, true, committed && last == savedNumber); err != nil {
+	if _, err = c.commitVersion(ctx, head, st.NodeName, id, saved, true, committed && last == savedNumber, false); err != nil {
 		return err
 	}
 	if st.Processed != savedNumber {
@@ -679,8 +727,9 @@ func (c *syncCoordinator) versionsBetween(ctx context.Context, last int64, head 
 
 // commitVersion writes docs into the work tree and commits them when they change it. The newest version takes the
 // identity store's users; an earlier one keeps HEAD's, since users have no history. usersOnly says docs' version was
-// written already, so only the users can have changed. It returns the head after it, head when it made no commit.
-func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, id *age.X25519Identity, docs config.BackupDocuments, newest, usersOnly bool) (string, error) {
+// written already, so only the users can have changed; always commits even an unchanged tree. It returns the head
+// after it, head when it made no commit.
+func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, id *age.X25519Identity, docs config.BackupDocuments, newest, usersOnly, always bool) (string, error) {
 	catalog, err := c.store.AddonCatalogAt(ctx, docs.SavedVersion)
 	if err != nil {
 		return "", err
@@ -735,7 +784,7 @@ func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, 
 		return "", err
 	}
 	status, err := c.git(ctx, "", append([]string{"status", "--porcelain", "--"}, folders...)...)
-	if err != nil || status == "" {
+	if err != nil || status == "" && !always {
 		return head, err
 	}
 	signing, err := c.key("signing")
@@ -744,7 +793,7 @@ func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, 
 	}
 	if _, err = c.git(ctx, c.message(ctx, docs.SavedVersion, usersOnly),
 		"-c", "user.name=Andaru", "-c", "user.email="+node, "-c", "gpg.format=ssh", "-c", "user.signingKey="+signing,
-		"commit", "-q", "-S", "--no-verify", "-F", "-"); err != nil {
+		"commit", "-q", "-S", "--no-verify", "--allow-empty", "-F", "-"); err != nil {
 		return "", err
 	}
 	return c.head(ctx)

@@ -72,7 +72,7 @@ func buildEngineRoutes() []routeCapability {
 		if method == http.MethodGet {
 			methods = read
 		}
-		add(authz.BackupsCreate, strings.TrimSuffix(syncAPIPath+"/"+action, "/"), methods...)
+		add(syncCapability(action), strings.TrimSuffix(syncAPIPath+"/"+action, "/"), methods...)
 	}
 	add(authz.ConfigurationRead, "/api/v1/schema", read...)
 	add(authz.ConfigurationRead, "/api/v1/config", read...)
