@@ -76,9 +76,10 @@ rewrite it without your knowing:
 
 - **Let only the nodes push to `main`.** Give write access to no one but the deploy keys and the administrators who
   need it, and block force pushes and branch deletion.
-  - On GitHub, add a ruleset for `main` that blocks force pushes and deletion and restricts updates, with **Deploy
-    keys** on its bypass list. Rulesets on private repositories need a paid plan. Put the administrators who may
-    repair the repository (see "When a push fails") on the bypass list too, or turn the ruleset off while repairing.
+  - On GitHub, add two rulesets for `main`, since a bypass covers every rule in its ruleset. One restricts updates,
+    with **Deploy keys** on its bypass list. The other blocks force pushes and deletion, with no deploy keys on its
+    bypass list. Rulesets on private repositories need a paid plan. To repair the repository (see "When a push
+    fails"), put an administrator on both bypass lists, or turn the second ruleset off while repairing.
   - GitHub's **Require signed commits** rule does not work here. GitHub verifies a signature against the keys of
     its user accounts, not against Andaru's signers, so it marks every node commit "Unverified" and refuses the push.
 - **On a server you run, accept signed commits only.** A `pre-receive` hook can check each pushed commit against the
@@ -86,12 +87,15 @@ rewrite it without your knowing:
 
   ```sh
   #!/bin/sh
-  # pre-receive: refuse any commit not signed by a key in the allowed signers file.
+  # pre-receive: refuse rewriting or deleting a branch, merges, and commits not signed by an allowed signer.
   signers=/srv/git/allowed_signers
   zero=0000000000000000000000000000000000000000
   while read -r old new ref; do
     [ "$new" = "$zero" ] && { echo "deleting $ref is not allowed"; exit 1; }
     if [ "$old" = "$zero" ]; then range=$new; else range=$old..$new; fi
+    [ "$old" = "$zero" ] || git merge-base --is-ancestor "$old" "$new" ||
+      { echo "rewriting $ref is not allowed"; exit 1; }
+    [ -z "$(git rev-list --merges "$range")" ] || { echo "merges are not allowed"; exit 1; }
     commits=$(git rev-list "$range") || exit 1
     for commit in $commits; do
       git -c gpg.ssh.allowedSignersFile="$signers" verify-commit "$commit" >/dev/null 2>&1 ||
@@ -100,8 +104,10 @@ rewrite it without your knowing:
   done
   ```
 
-  The file holds one signer per line, such as `node:firewall-1 ssh-ed25519 AAAA…` (the node's signing key). After a
-  restore, add the restored node's new signing key before it pushes, or the hook refuses its pushes.
+  The file holds one signer per line, such as `node:firewall-1 ssh-ed25519 AAAA…` (the node's signing key). Before
+  a restore, add the new node's signing key, or the hook refuses its pushes. The hook does not check which files a
+  signer changes; a restore does. To repair the repository, an administrator on the server moves `main` with
+  `git update-ref`, which the hook does not see.
 
 ## When a push fails
 
@@ -133,8 +139,9 @@ It needs an account with the capabilities `backups.create`, `backups.restore` an
 identity file and its passphrase, and the lost node's signing key.
 
 1. On the new node, enter the **Repository URL** and the **Node name** of the folder to restore, and choose **Save and
-   probe**. Add the new node's **Deploy key** to the repository, then confirm the host key as in setup. Once the probe
-   finds the repository not empty, the panel shows **Restore from the repository**.
+   probe**. Add the new node's **Deploy key** to the repository, then confirm the host key as in setup. If the server
+   runs a `pre-receive` hook, add the new node's **Signing key** to its allowed signers now: the restore pushes at
+   once. Once the probe finds the repository not empty, the panel shows **Restore from the repository**.
 2. Enter the **Allowed signers**, one per line: `node:<name>` or `admin:<label>`, then an SSH public key. Enter at
    least the lost node's signing key, such as `node:firewall-1 ssh-ed25519 AAAA…`, and any earlier signing keys of the
    same node you still have.
