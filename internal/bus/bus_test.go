@@ -705,7 +705,7 @@ func (h *harness) ackHandled(c *Client, name string, seq int64) {
 		if err := c.Ack(name, seq); err != nil {
 			h.t.Fatal(err)
 		}
-		_ = c.Subscribe(ctx(h.t), "config/#") // answered once the connection has read the ack before it
+		_ = c.Publish(ctx(h.t), "not/granted", []byte("{}"), false) // refused once the connection has read the ack before it
 		h.eventually(func() bool { return len(r.signal) == 0 })
 	}
 }

@@ -192,7 +192,6 @@ func TestClientConsumerRetriesAFailedRead(t *testing.T) {
 	}
 }
 
-// A store whose prune fails as it opens is kept, not refused, and the prune is tried again later.
 // failedPrunes signals each of the bus's log lines about a prune that failed.
 type failedPrunes chan struct{}
 
@@ -206,6 +205,7 @@ func (f failedPrunes) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// A store whose prune fails as it opens is kept, not refused, and the prune is tried again later.
 func TestPruneThatFailsAtOpenIsRetried(t *testing.T) {
 	defer func(d time.Duration) { pruneInterval = d }(pruneInterval)
 	pruneInterval = 50 * time.Millisecond
@@ -240,11 +240,7 @@ func TestPruneThatFailsAtOpenIsRetried(t *testing.T) {
 		return n
 	}
 	for range 3 { // the one at open, and retries that fail too
-		select {
-		case <-failed:
-		case <-time.After(10 * time.Second):
-			t.Fatal("the prune was not tried again")
-		}
+		receive(t, (<-chan struct{})(failed))
 	}
 	if count() != 1 {
 		t.Fatal("the prune succeeded, so this test cannot show it is retried")

@@ -840,7 +840,8 @@ func TestRestartedFailureKeepsTheChannelWarning(t *testing.T) {
 }
 
 // TestDDNSJobs runs dynamic DNS jobs through a real bus: each result comes back on its entry's result topic with its
-// job's ID and no secret, and an expired job gets none. Jobs are not durable: a new session gets none of them again.
+// job's ID and no secret, and an expired job gets none. Jobs are not durable, so a new session gets none of them
+// again: a subscription takes only what is published from then on (the bus's TestSubscribe).
 func TestDDNSJobs(t *testing.T) {
 	b := newBench(t)
 	results := make(chan bus.Message, 16)
@@ -941,12 +942,6 @@ func TestDDNSJobs(t *testing.T) {
 	case m := <-results:
 		t.Fatalf("an unexpected result: %s", m.Payload)
 	default:
-	}
-	b.run(&Service{Log: slog.New(slog.DiscardHandler)})
-	select {
-	case m := <-results:
-		t.Fatalf("an unexpected result: %s", m.Payload)
-	case <-time.After(300 * time.Millisecond):
 	}
 }
 

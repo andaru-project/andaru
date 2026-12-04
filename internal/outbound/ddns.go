@@ -59,6 +59,8 @@ func (s *Service) handleDDNS(ctx context.Context, c *bus.Client, slots chan stru
 	}
 	select {
 	case slots <- struct{}{}:
+	case <-ctx.Done():
+		return nil
 	default:
 		if s.ddnsWaits != nil {
 			s.ddnsWaits()

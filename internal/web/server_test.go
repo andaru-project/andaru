@@ -276,7 +276,8 @@ func eventStreamOutlivesTheTimeouts(t *testing.T, h2 bool) {
 // A stream ends, and lets go of the engine, when its browser stops reading and when andaru-web shuts down. Not in a
 // synctest bubble: a write that waits for the stalled browser holds the proxy's flush lock, which its first flush may
 // then wait for, and a goroutine waiting for a lock keeps the bubble's clock, and so the write's deadline, from moving.
-// The stall is immediate over a pipe, though, and the deadline the only wait.
+// Over a pipe the stall needs no socket buffers to fill (over HTTP/2, only the client's flow-control window), and the
+// write deadline is the only wait.
 func TestEventStreamEndsWhenStalledOrShutDown(t *testing.T) {
 	for _, h2 := range []bool{false, true} {
 		t.Run(map[bool]string{false: "HTTP/1.1", true: "HTTP/2"}[h2], func(t *testing.T) { eventStreamEndsWhenStalledOrShutDown(t, h2) })

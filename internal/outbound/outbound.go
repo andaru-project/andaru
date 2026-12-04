@@ -88,7 +88,7 @@ type Service struct {
 	// syncLease is how long a push is tried after the engine last asked for it; zero is 30 minutes, three of the
 	// engine's re-asks while the remote is unreachable.
 	syncLease time.Duration
-	// handled, if set, is called each time a delivery job from the bus has been handled. For tests.
+	// handled, if set, is called each time handling a delivery job from the bus returns, finished or not. For tests.
 	handled func()
 	// ddnsWaits, if set, is called each time a dynamic DNS job waits for a slot. For tests.
 	ddnsWaits func()

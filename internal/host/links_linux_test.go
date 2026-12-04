@@ -182,10 +182,15 @@ func TestReadCommandBoundsAndCancellation(t *testing.T) {
 	})
 	t.Run("oversize terminates and reaps child", func(t *testing.T) {
 		pidFile := filepath.Join(t.TempDir(), "pid")
-		// The child never ends on its own and the context never does: readCommand returns once it killed the child.
-		body, err := readCommand(context.Background(), executable, "--inventory-helper", "oversize", pidFile)
+		// The child never ends on its own: readCommand returns before the context's backstop only if it killed it.
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		body, err := readCommand(ctx, executable, "--inventory-helper", "oversize", pidFile)
 		if !errors.Is(err, errOutputLimit) || body != nil {
 			t.Fatalf("oversize not rejected at the reader: bytes=%d err=%v", len(body), err)
+		}
+		if ctx.Err() != nil {
+			t.Fatal("oversize child survived until its context deadline")
 		}
 		assertReaped(t, pidFile)
 	})
