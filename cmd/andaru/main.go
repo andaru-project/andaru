@@ -22,8 +22,9 @@ const defaultStateDir = "/var/lib/andaru"
 const responseLimit = 8 * 1024 * 1024
 
 func main() {
+	stderr := redact.Stderr()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code := run(ctx, os.Args[1:], os.Stdin, os.Stdout, redact.Stderr())
+	code := run(ctx, os.Args[1:], os.Stdin, os.Stdout, stderr)
 	stop()
 	os.Exit(code)
 }

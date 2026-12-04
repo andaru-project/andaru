@@ -102,15 +102,20 @@ func checkFile(t *testing.T, rel string, f *ast.File) {
 	}
 	for _, d := range f.Decls {
 		if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == "main" {
-			found := false
-			ast.Inspect(fn.Body, func(n ast.Node) bool {
-				if c, ok := n.(*ast.CallExpr); ok && selects(c.Fun, "github.com/andaru-project/andaru/internal/redact", "Stderr") {
-					found = true
+			// Its first statement, so nothing is written before: stderr := redact.Stderr(), or the call alone.
+			var first ast.Expr
+			if len(fn.Body.List) > 0 {
+				switch s := fn.Body.List[0].(type) {
+				case *ast.ExprStmt:
+					first = s.X
+				case *ast.AssignStmt:
+					if len(s.Rhs) == 1 {
+						first = s.Rhs[0]
+					}
 				}
-				return !found
-			})
-			if !found {
-				t.Errorf("%s: main does not call redact.Stderr", rel)
+			}
+			if c, ok := first.(*ast.CallExpr); !ok || !selects(c.Fun, "github.com/andaru-project/andaru/internal/redact", "Stderr") {
+				t.Errorf("%s: main does not start with redact.Stderr()", rel)
 			}
 		}
 	}

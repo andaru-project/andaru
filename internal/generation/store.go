@@ -196,7 +196,8 @@ func placedSecrets(path string, data []byte) []string {
 	text := string(data)
 	switch {
 	case wireguardKey.MatchString(path) || isAddonSecret(path) || ipsecKey(path) || path == metricsKey ||
-		(addonCert.MatchString(path) || openvpnFile.MatchString(path)) && strings.HasSuffix(path, ".key"):
+		(addonCert.MatchString(path) || openvpnFile.MatchString(path)) && strings.HasSuffix(path, ".key"),
+		addonCert.MatchString(path) && strings.Contains(text, "PRIVATE KEY"): // a bundle: the chain, then the key
 		return []string{text}
 	case openvpnSecret(path): // auth.txt: the user name, then the password
 		_, password, _ := strings.Cut(text, "\n")

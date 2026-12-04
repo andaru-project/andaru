@@ -19,6 +19,7 @@ func TestHelpersLearnTheSecretsTheyPlace(t *testing.T) {
 		{"/run/systemd/network/50-andaru-wg0.key", "wg-key\n", "wg-key\n"},
 		{"/run/andaru-addons/proxy/certs/web.key", "PEM", "PEM"},
 		{"/run/andaru-addons/proxy/certs/web.crt", "CERT", ""},
+		{"/run/andaru-addons/proxy/certs/web.pem", "CERT\n-----BEGIN PRIVATE KEY-----\nK\n", "CERT\n-----BEGIN PRIVATE KEY-----\nK\n"},
 		{"/run/andaru-openvpn/ovpn0/auth.txt", "alice\nvpn-pass\n", "vpn-pass\n"},
 		{ppp, "user \"alice\"\npassword \"p\\\"w\\\\d\"\nnoauth\n", `p"w\d`},
 		{ipsecConf, "secrets {\n  ike-a {\n    secret = 0sc2VjcmV0LXBzaw==\n  }\n}\n", "secret-psk"},
