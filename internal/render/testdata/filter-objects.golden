@@ -106,7 +106,7 @@ IPv6AcceptRA=no
 table inet andaru {}
 delete table inet andaru
 table inet andaru {
-	comment "sha256:7594e0811a4c87d32e8ce2308e638c252f195338bd1ac2b5d94b239b8fea20c4"
+	comment "sha256:6a1f2244c25f1f91b8f44ed95892013ef4c28f7d51a15bfb17cd09cf5990c963"
 	set adr_00000001_0000_4000_8000_000000000001_4 { type ipv4_addr; flags interval; auto-merge; elements = { 192.0.2.10 }; }
 	set adr_00000002_0000_4000_8000_000000000002_6 { type ipv6_addr; flags interval; auto-merge; elements = { 2001:db8::/64 }; }
 	set adr_00000003_0000_4000_8000_000000000003_4 { type ipv4_addr; flags interval; auto-merge; elements = { 192.0.2.20-192.0.2.29 }; }
@@ -116,8 +116,38 @@ table inet andaru {
 	set zon_00000001_0000_4000_8000_000000000001 { type ifname; elements = { "ens18" }; }
 	set zon_00000002_0000_4000_8000_000000000002 { type ifname; elements = { "ens19" }; }
 	set uplinks { type ifname; elements = { "ens18" }; }
+	counter connections_508 { comment "rul_00000001-0000-4000-8000-000000000001"; }
+	counter connections_1721 { comment "rul_00000002-0000-4000-8000-000000000002"; }
+	counter attempts_1452 { comment "rul_00000004-0000-4000-8000-000000000004"; }
+	counter connections_1959 { comment "rul_00000005-0000-4000-8000-000000000005"; }
+	counter connections_750 { comment "rul_00000003-0000-4000-8000-000000000003"; }
+	counter attempts_2047 { comment "policy:input"; }
+	counter attempts_2046 { comment "policy:forward"; }
+	map attempts { type mark : counter; elements = { 0x05ac0000 : "attempts_1452", 0x07ff0000 : "attempts_2047", 0x07fe0000 : "attempts_2046" }; }
+	map connections { type mark : counter; elements = { 0x01fc0000 : "connections_508", 0x06b90000 : "connections_1721", 0x07a70000 : "connections_1959", 0x02ee0000 : "connections_750" }; }
+	set attempted_4 { type ipv4_addr . ipv4_addr . inet_proto . inet_service . inet_service; flags dynamic, timeout; timeout 2m; size 65536; }
+	set attempted_6 { type ipv6_addr . ipv6_addr . inet_proto . inet_service . inet_service; flags dynamic, timeout; timeout 2m; size 65536; }
+	chain count_attempt {
+		ct state new ip saddr . ip daddr . meta l4proto . th sport . th dport != @attempted_4 counter name meta mark & 0x07ff0000 map @attempts
+		ct state new update @attempted_4 { ip saddr . ip daddr . meta l4proto . th sport . th dport }
+		ct state new ip6 saddr . ip6 daddr . meta l4proto . th sport . th dport != @attempted_6 counter name meta mark & 0x07ff0000 map @attempts
+		ct state new update @attempted_6 { ip6 saddr . ip6 daddr . meta l4proto . th sport . th dport }
+	}
+	chain block_drop {
+		jump count_attempt
+		drop
+	}
+	chain block_reject {
+		jump count_attempt
+		reject
+	}
+	chain block_reset {
+		jump count_attempt
+		reject with tcp reset
+	}
 	chain input {
 		type filter hook input priority filter; policy drop;
+		ct state established,related counter name ct mark & 0x07ff0000 map @connections
 		ct state established,related accept
 		ct state invalid drop
 		iif lo accept
@@ -125,18 +155,25 @@ table inet andaru {
 		ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
 		ip6 saddr fe80::/10 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept
 		iifname "ens19" tcp dport { 22, 8443 } accept
-		iifname @zon_00000002_0000_4000_8000_000000000002 icmp type { echo-request } counter accept comment "rul_00000001-0000-4000-8000-000000000001"
-		iifname @zon_00000002_0000_4000_8000_000000000002 udp dport { 53 } counter accept comment "rul_00000002-0000-4000-8000-000000000002"
-		iifname @zon_00000002_0000_4000_8000_000000000002 tcp dport { 53 } counter accept comment "rul_00000002-0000-4000-8000-000000000002"
+		iifname @zon_00000002_0000_4000_8000_000000000002 icmp type { echo-request } counter ct mark set ct mark & 0xf800ffff | 0x01fc0000 accept comment "rul_00000001-0000-4000-8000-000000000001"
+		iifname @zon_00000002_0000_4000_8000_000000000002 udp dport { 53 } counter ct mark set ct mark & 0xf800ffff | 0x06b90000 accept comment "rul_00000002-0000-4000-8000-000000000002"
+		iifname @zon_00000002_0000_4000_8000_000000000002 tcp dport { 53 } counter ct mark set ct mark & 0xf800ffff | 0x06b90000 accept comment "rul_00000002-0000-4000-8000-000000000002"
+		counter meta mark set meta mark & 0xf800ffff | 0x07ff0000 goto block_drop comment "policy:input"
 	}
 	chain forward {
 		type filter hook forward priority filter; policy drop;
+		ct state established,related counter name ct mark & 0x07ff0000 map @connections
 		ct state established,related accept
 		ct state invalid drop
-		ip saddr @adr_00000003_0000_4000_8000_000000000003_4 tcp dport { 80, 443, 8000-8080 } counter log prefix "andaru rul_00000004-0000-4000-8000-000000000004 " reject with tcp reset comment "rul_00000004-0000-4000-8000-000000000004"
-		iifname @zon_00000001_0000_4000_8000_000000000001 ip daddr @adr_00000004_0000_4000_8000_000000000004_4 tcp dport { 80, 443, 8000-8080 } counter accept comment "rul_00000005-0000-4000-8000-000000000005"
-		iifname @zon_00000001_0000_4000_8000_000000000001 ip6 daddr @adr_00000004_0000_4000_8000_000000000004_6 tcp dport { 80, 443, 8000-8080 } counter accept comment "rul_00000005-0000-4000-8000-000000000005"
-		iifname @zon_00000002_0000_4000_8000_000000000002 counter accept comment "rul_00000003-0000-4000-8000-000000000003"
+		ip saddr @adr_00000003_0000_4000_8000_000000000003_4 tcp dport { 80, 443, 8000-8080 } counter log prefix "andaru rul_00000004-0000-4000-8000-000000000004 " meta mark set meta mark & 0xf800ffff | 0x05ac0000 goto block_reset comment "rul_00000004-0000-4000-8000-000000000004"
+		iifname @zon_00000001_0000_4000_8000_000000000001 ip daddr @adr_00000004_0000_4000_8000_000000000004_4 tcp dport { 80, 443, 8000-8080 } counter ct mark set ct mark & 0xf800ffff | 0x07a70000 accept comment "rul_00000005-0000-4000-8000-000000000005"
+		iifname @zon_00000001_0000_4000_8000_000000000001 ip6 daddr @adr_00000004_0000_4000_8000_000000000004_6 tcp dport { 80, 443, 8000-8080 } counter ct mark set ct mark & 0xf800ffff | 0x07a70000 accept comment "rul_00000005-0000-4000-8000-000000000005"
+		iifname @zon_00000002_0000_4000_8000_000000000002 counter ct mark set ct mark & 0xf800ffff | 0x02ee0000 accept comment "rul_00000003-0000-4000-8000-000000000003"
+		counter meta mark set meta mark & 0xf800ffff | 0x07fe0000 goto block_drop comment "policy:forward"
+	}
+	chain output {
+		type filter hook output priority filter; policy accept;
+		ct state established,related counter name ct mark & 0x07ff0000 map @connections
 	}
 	chain postrouting {
 		type nat hook postrouting priority srcnat;

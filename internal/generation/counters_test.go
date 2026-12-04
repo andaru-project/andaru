@@ -15,6 +15,8 @@ import (
 type kernelTable struct {
 	handle, next int
 	rules        map[string]RuleCount
+	// blocked are the rules that refuse: their lines end in a goto, an allow rule's in accept.
+	blocked map[string]bool
 }
 
 // load replaces the table, as nft -f does: a new handle, and counters from zero.
@@ -31,10 +33,21 @@ func (k *kernelTable) run(_ context.Context, name string, args ...string) ([]byt
 			return nil, errors.New("Error: No such file or directory")
 		}
 		var items []string
+		slot := 0
 		for id, n := range k.rules {
+			verdict := `{"accept":null}`
+			if k.blocked[id] {
+				verdict = `{"mangle":{"key":{"meta":{"key":"mark"}},"value":5}},{"goto":{"target":"block_drop"}}`
+			}
 			// Two lines of the same rule.
-			items = append(items, fmt.Sprintf(`{"rule":{"family":"inet","table":"andaru","chain":"forward","handle":2,"comment":%q,"expr":[{"match":{"op":"==","left":{"meta":{"key":"iif"}},"right":"lo"}},{"counter":{"packets":%d,"bytes":%d}},{"log":{"prefix":"andaru"}},{"accept":null}]}}`, id, n.Packets-1, n.Bytes-10),
-				fmt.Sprintf(`{"rule":{"family":"inet","table":"andaru","chain":"forward","handle":3,"comment":%q,"expr":[{"counter":{"packets":1,"bytes":10}},{"accept":null}]}}`, id))
+			items = append(items, fmt.Sprintf(`{"rule":{"family":"inet","table":"andaru","chain":"forward","handle":2,"comment":%q,"expr":[{"match":{"op":"==","left":{"meta":{"key":"iif"}},"right":"lo"}},{"counter":{"packets":%d,"bytes":%d}},{"log":{"prefix":"andaru"}},%s]}}`, id, n.Packets-1, n.Bytes-10, verdict),
+				fmt.Sprintf(`{"rule":{"family":"inet","table":"andaru","chain":"forward","handle":3,"comment":%q,"expr":[{"counter":{"packets":1,"bytes":10}},%s]}}`, id, verdict))
+			slot++
+			if k.blocked[id] {
+				items = append(items, fmt.Sprintf(`{"counter":{"family":"inet","name":"attempts_%d","table":"andaru","handle":9,"comment":%q,"packets":%d,"bytes":%d}}`, slot, id, n.Attempts, n.Attempts*60))
+			} else {
+				items = append(items, fmt.Sprintf(`{"counter":{"family":"inet","name":"connections_%d","table":"andaru","handle":9,"comment":%q,"packets":%d,"bytes":%d}}`, slot, id, n.ConnectionPackets, n.ConnectionBytes))
+			}
 		}
 		// A rule of Andaru's own without a counter.
 		items = append(items, `{"rule":{"family":"inet","table":"andaru","chain":"postrouting","handle":4,"comment":"reflection","expr":[{"masquerade":null}]}}`)
@@ -64,26 +77,26 @@ func TestRuleCountersSurviveReplacementsAndReboots(t *testing.T) {
 	}
 	boot("boot-1")
 	k := &kernelTable{}
-	k.load(map[string]RuleCount{"rul_a": {10, 500}})
+	k.load(map[string]RuleCount{"rul_a": {Packets: 10, Bytes: 500}})
 	r := Realizer{StateDir: state, Root: root, Run: k.run}
 	want := func(step, id string, n RuleCount) {
 		t.Helper()
 		got, err := ReadRuleCounters(ctx, root, state, k.run)
-		if err != nil || got[id] != n {
-			t.Fatalf("%s: %s = %+v, %v; want %+v", step, id, got[id], err, n)
+		if err != nil || got.Rules[id] != n {
+			t.Fatalf("%s: %s = %+v, %v; want %+v", step, id, got.Rules[id], err, n)
 		}
 	}
-	want("before any fold", "rul_a", RuleCount{10, 500})
+	want("before any fold", "rul_a", RuleCount{Packets: 10, Bytes: 500})
 
 	// A rollback to no generation replaces the table with deny-all: what it counted is kept.
 	if err := r.toward(ctx, nil, func() error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	want("behind deny-all", "rul_a", RuleCount{10, 500})
+	want("behind deny-all", "rul_a", RuleCount{Packets: 10, Bytes: 500})
 	r.keepCounters(ctx)
-	k.load(map[string]RuleCount{"rul_a": {1, 10}, "rul_b": {2, 20}})
-	want("after a replacement", "rul_a", RuleCount{11, 510})
-	want("after a replacement", "rul_b", RuleCount{2, 20})
+	k.load(map[string]RuleCount{"rul_a": {Packets: 1, Bytes: 10}, "rul_b": {Packets: 2, Bytes: 20}})
+	want("after a replacement", "rul_a", RuleCount{Packets: 11, Bytes: 510})
+	want("after a replacement", "rul_b", RuleCount{Packets: 2, Bytes: 20})
 
 	// Saves, from the timer and at shutdown, count nothing twice; the table counts on between them.
 	for range 2 {
@@ -91,8 +104,8 @@ func TestRuleCountersSurviveReplacementsAndReboots(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	k.rules["rul_a"] = RuleCount{5, 50}
-	want("after saves", "rul_a", RuleCount{15, 550})
+	k.rules["rul_a"] = RuleCount{Packets: 5, Bytes: 50}
+	want("after saves", "rul_a", RuleCount{Packets: 15, Bytes: 550})
 	if err := r.SaveCounters(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -101,16 +114,16 @@ func TestRuleCountersSurviveReplacementsAndReboots(t *testing.T) {
 	// zero, even past what the last fold read.
 	boot("boot-2")
 	k.handle, k.next, k.rules = 0, 1, nil
-	want("after a reboot", "rul_a", RuleCount{15, 550})
-	k.load(map[string]RuleCount{"rul_a": {20, 600}})
-	want("after the boot's load", "rul_a", RuleCount{35, 1150})
-	want("after the boot's load", "rul_b", RuleCount{2, 20})
+	want("after a reboot", "rul_a", RuleCount{Packets: 15, Bytes: 550})
+	k.load(map[string]RuleCount{"rul_a": {Packets: 20, Bytes: 600}})
+	want("after the boot's load", "rul_a", RuleCount{Packets: 35, Bytes: 1150})
+	want("after the boot's load", "rul_b", RuleCount{Packets: 2, Bytes: 20})
 
 	// Deleting the table keeps what it counted.
 	if err := r.deleteTable(ctx); err != nil || k.handle != 0 {
 		t.Fatalf("deleteTable = %v, table %d", err, k.handle)
 	}
-	want("without a table", "rul_a", RuleCount{35, 1150})
+	want("without a table", "rul_a", RuleCount{Packets: 35, Bytes: 1150})
 }
 
 func TestKeepCountersNeverStopsTheFilter(t *testing.T) {
@@ -140,5 +153,74 @@ func TestFoldCountersKeepsTotalsItCannotRead(t *testing.T) {
 	}
 	if err := r.SaveCounters(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Block rules and the default policies count attempts, allow rules their connections' traffic; the totals keep what
+// each rule counted as what it was then, blocked or allowed, whatever it is now.
+func TestCountersByKind(t *testing.T) {
+	ctx := context.Background()
+	root, state := t.TempDir(), t.TempDir()
+	for _, dir := range []string{Dir(state), filepath.Join(root, filepath.Dir(bootID))} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, bootID), []byte("boot-1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	k := &kernelTable{blocked: map[string]bool{"rul_b": true, "policy:input": true}}
+	k.load(map[string]RuleCount{
+		"rul_a":        {Packets: 2, Bytes: 100, ConnectionPackets: 10, ConnectionBytes: 1000},
+		"rul_b":        {Packets: 4, Bytes: 240, Attempts: 1},
+		"policy:input": {Packets: 3, Bytes: 180, Attempts: 2},
+	})
+	r := Realizer{StateDir: state, Root: root, Run: k.run}
+	got, err := ReadRuleCounters(ctx, root, state, k.run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Counters{
+		Rules: map[string]RuleCount{
+			"rul_a": {Packets: 2, Bytes: 100, ConnectionPackets: 10, ConnectionBytes: 1000},
+			"rul_b": {Packets: 4, Bytes: 240, Attempts: 1},
+		},
+		Policies: map[string]RuleCount{"input": {Packets: 3, Bytes: 180, Attempts: 2}},
+		Totals: Totals{
+			Blocked: RuleCount{Packets: 7, Bytes: 420, Attempts: 3},
+			Allowed: RuleCount{Packets: 2, Bytes: 100, ConnectionPackets: 10, ConnectionBytes: 1000},
+		},
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("got %+v\nwant %+v", got, want)
+	}
+
+	// rul_b now allows: what it blocked stays blocked in the totals.
+	if err := r.SaveCounters(ctx); err != nil {
+		t.Fatal(err)
+	}
+	k.blocked["rul_b"] = false
+	k.load(map[string]RuleCount{"rul_b": {Packets: 1, Bytes: 10}})
+	got, err = ReadRuleCounters(ctx, root, state, k.run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, a := got.Totals.Blocked, got.Totals.Allowed; b != want.Totals.Blocked || a.Packets != 3 || a.Bytes != 110 {
+		t.Fatalf("totals after rul_b turned: blocked %+v, allowed %+v", b, a)
+	}
+	if n := got.Rules["rul_b"]; n != (RuleCount{Packets: 5, Bytes: 250, Attempts: 1}) {
+		t.Fatalf("rul_b = %+v", n)
+	}
+}
+
+// A kernel counter's packets and bytes are reset together: either below its fold makes all of both new.
+func TestSinceResetsPacketsAndBytesTogether(t *testing.T) {
+	fold := RuleCount{Packets: 10, Bytes: 200, Attempts: 4, ConnectionPackets: 7, ConnectionBytes: 70}
+	got := RuleCount{Packets: 5, Bytes: 300, Attempts: 6, ConnectionPackets: 9, ConnectionBytes: 90}.since(fold, true)
+	if want := (RuleCount{Packets: 5, Bytes: 300, Attempts: 2, ConnectionPackets: 2, ConnectionBytes: 20}); got != want {
+		t.Fatalf("since = %+v, want %+v", got, want)
+	}
+	if got := fold.since(fold, false); got != fold {
+		t.Fatalf("another table's counters: %+v", got)
 	}
 }

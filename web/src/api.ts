@@ -40,7 +40,7 @@ import type {
   LogEntry,
   LogSettings,
   LogSource,
-  RuleCount,
+  FirewallCounters,
   UpnpStatus,
   DdnsEntry,
   DdnsEntryWrite,
@@ -817,7 +817,7 @@ export class ApiClient {
   }
 
   ruleCounters() {
-    return this.request<{ rules: Record<string, RuleCount> }>('/api/v1/status/rule-counters');
+    return this.request<FirewallCounters>('/api/v1/status/rule-counters');
   }
 
   upnpStatus() {

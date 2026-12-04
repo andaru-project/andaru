@@ -20,7 +20,8 @@ const (
 	ruleCountersWait = 20 * time.Second
 )
 
-// ruleCountersAPI serves each firewall rule's packet and byte totals by its ID.
+// ruleCountersAPI serves the firewall's counters: each rule's by its ID, each default policy's by its chain, and
+// what they blocked and allowed in total.
 type ruleCountersAPI struct {
 	stateDir string
 	// read runs andaru realize rule-counters into file, which the engine created inside stateDir.
@@ -33,23 +34,24 @@ func (a *ruleCountersAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed))
 		return
 	}
-	rules, err := a.counters(r.Context())
+	counters, err := a.counters(r.Context())
 	if err != nil {
 		slog.ErrorContext(r.Context(), "rule counters unavailable", "error", err)
 		writeMessage(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", msg.New(ruleCountersUnavailable))
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"rules": rules})
+	writeJSON(w, r, http.StatusOK, counters)
 }
 
 // counters asks andaru realize for the totals, through a file of the engine's own in its state directory.
-func (a *ruleCountersAPI) counters(ctx context.Context) (map[string]generation.RuleCount, error) {
+func (a *ruleCountersAPI) counters(ctx context.Context) (generation.Counters, error) {
+	var counters generation.Counters
 	if a.read == nil || a.stateDir == "" {
-		return nil, errors.New("no realizer")
+		return counters, errors.New("no realizer")
 	}
 	tmp, err := os.CreateTemp(a.stateDir, "rule-counters-*.json")
 	if err != nil {
-		return nil, err
+		return counters, err
 	}
 	path := tmp.Name()
 	_ = tmp.Close()
@@ -57,12 +59,11 @@ func (a *ruleCountersAPI) counters(ctx context.Context) (map[string]generation.R
 	ctx, cancel := context.WithTimeout(ctx, ruleCountersWait)
 	defer cancel()
 	if err = a.read(ctx, path); err != nil {
-		return nil, err
+		return counters, err
 	}
 	raw, err := readFileNoFollow(path, 4<<20)
 	if err != nil {
-		return nil, err
+		return counters, err
 	}
-	rules := map[string]generation.RuleCount{}
-	return rules, json.Unmarshal(raw, &rules)
+	return counters, json.Unmarshal(raw, &counters)
 }

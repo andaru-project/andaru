@@ -121,8 +121,9 @@ Verbs:
                        into file F
   ipsec-ctl A C        Initiate or terminate (A) IPsec connection C (ips_...)
   upnp-status F        Write miniupnpd's state and its port mappings into file F
-  rule-counters F      Write each firewall rule's packet and byte totals into
-                       file F
+  rule-counters F      Write the firewall's counters into file F: packets,
+                       bytes, refused attempts and connection traffic, by rule
+                       and default policy, and their totals
   rule-counters-save   Add the loaded rules' counters to the totals kept across
                        reboots
   upnp-ctl clear       Restart miniupnpd, dropping every port mapping

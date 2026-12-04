@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"maps"
 	"net/netip"
 	"slices"
@@ -33,8 +34,26 @@ const (
 // nftPath labels the packet filter in a generation; it is loaded with nft, never written to /run.
 const nftPath = "nft:inet/andaru"
 
-// acmeMark marks the connections the HTTP-01 redirect took, so only those reach the responder's port.
-const acmeMark = "0x41434d45"
+// acmeMark is the conntrack bit on the connections the HTTP-01 redirect took, so only those reach the responder's port.
+const acmeMark = "0x40000000"
+
+// The conntrack mark of a connection an allow rule opened, and the packet mark of a packet a block rule refuses, hold
+// the rule's slot in ruleSlotMask: port forwards hold the low 16 bits, UPnP bit 27, IPsec's packet marks bits 28 and
+// 29, ACME bit 30. The slot names the rule's named counters, through the attempts and connections maps.
+const (
+	slotBits = 0x07ff0000
+	// ruleSlots is how many rules have a slot; the two above are the default policies'.
+	ruleSlots         = 2045
+	policySlotForward = 2046
+	policySlotInput   = 2047
+)
+
+// ruleSlotMask selects a slot in a mark; ruleSlotKeep keeps every other bit when a slot is set.
+var ruleSlotMask, ruleSlotKeep = fmt.Sprintf("0x%08x", slotBits), fmt.Sprintf("0x%08x", ^uint32(slotBits))
+
+// policyCounter starts the ID the counters of a chain's default policy are kept by, as a rule's are by its ID; the
+// chain's name follows it. It is generation.PolicyCounter, which reads them.
+const policyCounter = "policy:"
 
 // ipsecPolicyInMark and ipsecPolicyOutMark tag policy-based IPsec packets in filter chains so interface-based
 // uplink zone rules never bypass or shadow a policy-based tunnel's own zone.
@@ -74,6 +93,10 @@ type filter struct {
 	reflection bool
 	// policies are, by zone, the reqids of the policy-based IPsec connections in it.
 	policies map[string][]int
+	// slots are the rules' slots by ID; counters and the maps' elements are the named counters they name.
+	slots                 map[string]int
+	counters              []string
+	attempts, connections []string
 }
 
 // filterChains renders the packet filter, or reports why it cannot; without a management segment there is none.
@@ -107,7 +130,7 @@ func (r *renderer) filterChains() {
 	for _, unit := range r.in.Facts.FilterUnits {
 		r.find("error", "FOREIGN_FILTER", unit, msg.New(filterForeignFilter).With(map[string]any{"unit": unit}))
 	}
-	f := &filter{r: r, families: map[string]map[family][]string{}, services: map[string]service{}}
+	f := &filter{r: r, families: map[string]map[family][]string{}, services: map[string]service{}, slots: ruleSlotsOf(d.Rules)}
 	for _, s := range d.Aliases.Ports {
 		f.services[s.ID] = s
 	}
@@ -207,6 +230,7 @@ func (r *renderer) filterChains() {
 		}
 	}
 	input := []string{
+		connectionCount,
 		"ct state established,related accept",
 		"ct state invalid drop",
 		"iif lo accept",
@@ -264,8 +288,8 @@ func (r *renderer) filterChains() {
 	var acmeRedirect []string
 	if len(acmeLines) > 0 {
 		f.set("acme_http01_active", "ifname", "", nil, "")
-		acmeRedirect = []string{"iifname @acme_http01_active fib daddr . iif type local tcp dport 80 ct mark set " + acmeMark + " redirect to :8480"}
-		input = append(input, "iifname @acme_http01_active ct mark "+acmeMark+" tcp dport 8480 accept")
+		acmeRedirect = []string{"iifname @acme_http01_active fib daddr . iif type local tcp dport 80 ct mark set ct mark | " + acmeMark + " redirect to :8480"}
+		input = append(input, "iifname @acme_http01_active ct mark & "+acmeMark+" == "+acmeMark+" tcp dport 8480 accept")
 	}
 	prerouting, boundForward, boundInput := f.portForwards()
 	prerouting = append(acmeRedirect, prerouting...)
@@ -308,7 +332,7 @@ func (r *renderer) filterChains() {
 	// A forward's own rule comes before the rules, so no later rule can shadow it.
 	input = append(input, boundInput...)
 	// The clamp comes first: conntrack counts a SYN-ACK as established, and the accept would skip it.
-	forward := slices.Concat(f.clampMSS(), []string{"ct state established,related accept", "ct state invalid drop"})
+	forward := slices.Concat(f.clampMSS(), []string{connectionCount, "ct state established,related accept", "ct state invalid drop"})
 	if len(allPolicyReqids) > 0 {
 		reqMatch := formatReqidMatch(allPolicyReqids)
 		forward = append(forward,
@@ -328,23 +352,52 @@ func (r *renderer) filterChains() {
 		}
 	}
 
+	// What the rules leave the default policy drops: it counts as a rule does, by its own ID.
+	input = append(input, f.policyDrop("input", policySlotInput))
+	forward = append(forward, f.policyDrop("forward", policySlotForward))
+
 	var body strings.Builder
 	for _, s := range f.sets {
 		body.WriteString("\t" + s + "\n")
 	}
+	for _, c := range f.counters {
+		body.WriteString("\t" + c + "\n")
+	}
+	fmt.Fprintf(&body, "\tmap attempts { type mark : counter;%s }\n", setElements(f.attempts))
+	fmt.Fprintf(&body, "\tmap connections { type mark : counter;%s }\n", setElements(f.connections))
+	for _, fam := range []family{4, 6} {
+		fmt.Fprintf(&body, "\tset attempted_%d { type %s . %[2]s . inet_proto . inet_service . inet_service; flags dynamic, timeout; timeout 2m; size 65536; }\n",
+			fam, map[family]string{4: "ipv4_addr", 6: "ipv6_addr"}[fam])
+	}
 	chain := func(name, hook string, lines []string) {
-		fmt.Fprintf(&body, "\tchain %s {\n\t\t%s\n", name, hook)
+		fmt.Fprintf(&body, "\tchain %s {\n", name)
+		if hook != "" {
+			body.WriteString("\t\t" + hook + "\n")
+		}
 		for _, l := range lines {
 			body.WriteString("\t\t" + l + "\n")
 		}
 		body.WriteString("\t}\n")
 	}
+	// A refused connection attempt is retried with the same addresses and ports: it counts once while it is retried,
+	// and until 2 minutes after its last try. It counts before it is remembered, so a full set counts every retry
+	// rather than none.
+	var attempt []string
+	for _, fam := range []family{4, 6} {
+		key := fmt.Sprintf("%[1]s saddr . %[1]s daddr . meta l4proto . th sport . th dport", ipKey(fam))
+		attempt = append(attempt,
+			fmt.Sprintf("ct state new %s != @attempted_%d counter name meta mark & %s map @attempts", key, fam, ruleSlotMask),
+			fmt.Sprintf("ct state new update @attempted_%d { %s }", fam, key))
+	}
+	chain("count_attempt", "", attempt)
+	for _, b := range [][2]string{{"block_drop", "drop"}, {"block_reject", "reject"}, {"block_reset", "reject with tcp reset"}} {
+		chain(b[0], "", []string{"jump count_attempt", b[1]})
+	}
 	chain("input", "type filter hook input priority filter; policy drop;", input)
 	chain("forward", "type filter hook forward priority filter; policy drop;", forward)
+	// The firewall's own replies are traffic of the connections the input rules allowed.
 	output := r.addonOutput()
-	if len(output) > 0 {
-		chain("output", "type filter hook output priority filter; policy accept;", output)
-	}
+	chain("output", "type filter hook output priority filter; policy accept;", append([]string{connectionCount}, output...))
 	if len(prerouting) > 0 {
 		chain("prerouting", "type nat hook prerouting priority dstnat;", prerouting)
 	}
@@ -505,10 +558,7 @@ func (f *filter) set(name, typ, flags string, elements []string, comment string)
 	if comment != "" {
 		s += fmt.Sprintf(" comment %q;", comment)
 	}
-	if len(elements) > 0 {
-		s += " elements = { " + strings.Join(elements, ", ") + " };"
-	}
-	f.sets = append(f.sets, s+" }")
+	f.sets = append(f.sets, s+setElements(elements)+" }")
 }
 
 // addresses renders each address object as one interval set per family it holds.
@@ -810,16 +860,92 @@ func (f *filter) rule(r rule) []string {
 				if r.Log {
 					parts = append(parts, fmt.Sprintf("log prefix %q", "andaru "+r.ID+" "))
 				}
-				verdict := r.Action
-				if verdict == "reject" && s.Protocol == "tcp" {
-					verdict = "reject with tcp reset"
+				mark := slotMark(f.slots[r.ID])
+				if r.Action == "accept" {
+					// The connection's mark names the rule, whose connections counter counts the rest of its traffic.
+					parts = append(parts, "ct mark set ct mark & "+ruleSlotKeep+" | "+mark, "accept")
+				} else {
+					chain := "block_" + r.Action
+					if r.Action == "reject" && s.Protocol == "tcp" {
+						chain = "block_reset"
+					}
+					parts = append(parts, "meta mark set meta mark & "+ruleSlotKeep+" | "+mark, "goto "+chain)
 				}
-				parts = append(parts, verdict, fmt.Sprintf("comment %q", r.ID))
+				parts = append(parts, fmt.Sprintf("comment %q", r.ID))
 				lines = append(lines, strings.Join(parts, " "))
 			}
 		}
 	}
+	if slot := f.slots[r.ID]; len(lines) > 0 && slot > 0 {
+		if r.Action == "accept" {
+			f.namedCounter("connections", slot, r.ID)
+		} else {
+			f.namedCounter("attempts", slot, r.ID)
+		}
+	}
 	return lines
+}
+
+// connectionCount counts a packet of a connection to the rule that allowed it, which its conntrack mark names; a
+// connection no rule allowed has no counter in the map, and the line ends there.
+var connectionCount = "ct state established,related counter name ct mark & " + ruleSlotMask + " map @connections"
+
+// policyDrop is a chain's last line: it counts what the default policy drops, as a block rule's line counts what it
+// refuses.
+func (f *filter) policyDrop(chain string, slot int) string {
+	f.namedCounter("attempts", slot, policyCounter+chain)
+	return fmt.Sprintf("counter meta mark set meta mark & %s | %s goto block_drop comment %q", ruleSlotKeep, slotMark(slot), policyCounter+chain)
+}
+
+// namedCounter declares the counter of kind, attempts or connections, of the rule in slot, and the map element that
+// names it; its comment is the rule's ID, which its totals are kept by.
+func (f *filter) namedCounter(kind string, slot int, id string) {
+	name := fmt.Sprintf("%s_%d", kind, slot)
+	f.counters = append(f.counters, fmt.Sprintf("counter %s { comment %q; }", name, id))
+	element := fmt.Sprintf("%s : %q", slotMark(slot), name)
+	if kind == "attempts" {
+		f.attempts = append(f.attempts, element)
+	} else {
+		f.connections = append(f.connections, element)
+	}
+}
+
+func slotMark(slot int) string { return fmt.Sprintf("0x%08x", slot<<16) }
+
+// setElements declares a set's or map's elements, none for none.
+func setElements(e []string) string {
+	if len(e) == 0 {
+		return ""
+	}
+	return " elements = { " + strings.Join(e, ", ") + " };"
+}
+
+// ruleSlotsOf gives each rule a slot from 1 to ruleSlots that stays with its ID while other rules come and go, so a
+// connection opened before a reload is counted to its rule after it: its ID's hash, or the next free slot after it.
+// shortcut: a rule whose hash another takes moves when that rule comes or goes, and its connections open across the
+// reload count to the slot's new owner, or to none; keep slots in state should that ever matter. Rules past ruleSlots
+// have none: they count no attempts or connection traffic, and what one refuses counts as allowed in the totals;
+// widen the mask if anyone ever has that many.
+func ruleSlotsOf(rules []rule) map[string]int {
+	ids := make([]string, 0, len(rules))
+	for _, r := range rules {
+		ids = append(ids, r.ID)
+	}
+	slices.Sort(ids)
+	slots, taken := map[string]int{}, map[int]bool{}
+	for _, id := range slices.Compact(ids) {
+		if len(taken) == ruleSlots {
+			break
+		}
+		h := fnv.New32a()
+		h.Write([]byte(id))
+		slot := int(h.Sum32()%ruleSlots) + 1
+		for taken[slot] {
+			slot = slot%ruleSlots + 1
+		}
+		taken[slot], slots[id] = true, slot
+	}
+	return slots
 }
 
 // serviceMatch renders a service for a line of the given family; false when the service cannot match it.

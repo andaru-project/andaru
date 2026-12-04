@@ -14,6 +14,7 @@ import { usePolledResource, useResource, useVisiblePoll, type Resource } from '.
 import { Address } from './Address';
 import { Loaded } from './Loaded';
 import { EditMark, Grip } from './Marks';
+import { FirewallWidget } from './FirewallCounters';
 import { NotificationsWidget } from './NotificationsScreen';
 import { RecentActivityWidget } from './RecentActivityWidget';
 import { ResourcesWidget } from './ResourcesWidget';
@@ -173,6 +174,7 @@ export function DashboardScreen({ api, session, system, notifications, update, o
     { id: 'resources', title: t('dashboard.resources.title'), capability: 'status.read', body: <ResourcesWidget api={api} onSessionLost={onSessionLost} /> },
     { id: 'traffic', title: t('dashboard.traffic.title'), capability: 'status.read', body: <TrafficWidget api={api} zones={zones} zoneColors={zoneColors} names={names} zonesKnown={zonesKnown} choice={trafficChoice} onSessionLost={onSessionLost} /> },
     { id: 'prefixes', title: t('dashboard.prefixes.title'), capability: 'status.read', body: <PrefixesWidget api={api} zones={zones} zoneColors={zoneColors} names={names} onSessionLost={onSessionLost} /> },
+    { id: 'firewall', title: t('dashboard.firewall.title'), to: '/firewall/rules', more: t('dashboard.firewall.more'), capability: 'status.read', body: <FirewallWidget api={api} onSessionLost={onSessionLost} /> },
     { id: 'activity', title: t('dashboard.activity.title'), to: '/system/audit', more: t('dashboard.activity.more'), capability: 'audit.read', body: <RecentActivityWidget api={api} onSessionLost={onSessionLost} /> },
     { id: 'notifications', title: t('dashboard.notifications.title'), to: '/system/notifications', more: t('dashboard.notifications.more'), capability: 'notifications.read', body: <NotificationsWidget resource={notifications} /> },
   ];

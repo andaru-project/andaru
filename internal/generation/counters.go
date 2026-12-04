@@ -17,48 +17,98 @@ import (
 // shortcut: the totals of deleted rules stay in the file; prune them should rule churn ever make it large.
 const countersFile = "rule-counters.json"
 
+// PolicyCounter starts the ID the renderer keeps a chain's default policy's counters by; the chain's name follows.
+const PolicyCounter = "policy:"
+
 // bootID names this boot; with the kernel's handle, which only grows within a boot, it names a loaded table.
 const bootID = "/proc/sys/kernel/random/boot_id"
 
-// RuleCount is what a rule has matched.
+// RuleCount is what a rule, or a chain's default policy, has matched: the packets it decided on, and what came of
+// them. Only a refusal counts attempts, and only an allow rule its connections' traffic.
 type RuleCount struct {
 	Packets uint64 `json:"packets"`
 	Bytes   uint64 `json:"bytes"`
+	// Attempts are the new connections refused, each once however often it was sent again.
+	Attempts uint64 `json:"attempts,omitempty"`
+	// ConnectionPackets and ConnectionBytes are the traffic of the connections allowed, after the packet that opened
+	// each, which Packets and Bytes hold.
+	ConnectionPackets uint64 `json:"connectionPackets,omitempty"`
+	ConnectionBytes   uint64 `json:"connectionBytes,omitempty"`
 }
 
-// ruleCounters is the file: Total holds what each rule counted up to the last read of the kernel, and Folded what
-// table Table's counters said then, which Total already holds. Any other table counts from zero.
+func (n RuleCount) plus(m RuleCount) RuleCount {
+	return RuleCount{n.Packets + m.Packets, n.Bytes + m.Bytes, n.Attempts + m.Attempts, n.ConnectionPackets + m.ConnectionPackets, n.ConnectionBytes + m.ConnectionBytes}
+}
+
+// since is what n counted after fold f of the same table; another table's counters are all new. Each kernel
+// counter's packets and bytes go together: one below its fold was reset (nft reset counters), and all it holds is
+// new. One reset by hand and grown past its fold before the next read is counted short by the fold.
+func (n RuleCount) since(f RuleCount, same bool) RuleCount {
+	pair := func(p, b, fp, fb uint64) (uint64, uint64) {
+		if same && p >= fp && b >= fb {
+			return p - fp, b - fb
+		}
+		return p, b
+	}
+	var d RuleCount
+	d.Packets, d.Bytes = pair(n.Packets, n.Bytes, f.Packets, f.Bytes)
+	d.Attempts, _ = pair(n.Attempts, 0, f.Attempts, 0)
+	d.ConnectionPackets, d.ConnectionBytes = pair(n.ConnectionPackets, n.ConnectionBytes, f.ConnectionPackets, f.ConnectionBytes)
+	return d
+}
+
+// Totals are what the firewall's rules and default policies blocked and allowed, deleted rules' too.
+type Totals struct {
+	Blocked RuleCount `json:"blocked"`
+	Allowed RuleCount `json:"allowed"`
+}
+
+// Counters are the running totals: each rule's by its ID, each default policy's by its chain, and their sums.
+type Counters struct {
+	Rules    map[string]RuleCount `json:"rules"`
+	Policies map[string]RuleCount `json:"policies"`
+	Totals   Totals               `json:"totals"`
+}
+
+// ruleCounters is the file: Total holds what each rule counted up to the last read of the kernel, and Totals their
+// sums; Folded is what table Table's counters said then, which both already hold. Any other table counts from zero.
 type ruleCounters struct {
 	Total  map[string]RuleCount `json:"total"`
+	Totals Totals               `json:"totals"`
 	Table  string               `json:"table,omitempty"`
 	Folded map[string]RuleCount `json:"folded,omitempty"`
 }
 
-// liveTable is the loaded table's counters by rule ID; ID is empty without a table.
+// liveTable is the loaded table's counters by rule ID, and the IDs of the rules that refuse; ID is empty without a
+// table.
 type liveTable struct {
-	ID     string
-	Counts map[string]RuleCount
+	ID      string
+	Counts  map[string]RuleCount
+	Blocked map[string]bool
 }
 
-// view is each rule's running total: what the file holds and what the loaded table counted since.
-func (c ruleCounters) view(live liveTable) map[string]RuleCount {
-	out := make(map[string]RuleCount, len(c.Total)+len(live.Counts))
+// view is the running totals: what the file holds and what the loaded table counted since. What a rule counted is
+// blocked or allowed by what the rule does in the table that counted it.
+func (c ruleCounters) view(live liveTable) ruleCounters {
+	out := ruleCounters{Total: make(map[string]RuleCount, len(c.Total)+len(live.Counts)), Totals: c.Totals}
 	for id, n := range c.Total {
-		out[id] = n
+		out.Total[id] = n
 	}
 	for id, n := range live.Counts {
-		// A counter below its fold was reset (nft reset counters): all it holds is new. One reset by hand and grown
-		// past its fold before the next read is counted short by the fold.
-		if f := c.Folded[id]; live.ID == c.Table && n.Packets >= f.Packets && n.Bytes >= f.Bytes {
-			n = RuleCount{n.Packets - f.Packets, n.Bytes - f.Bytes}
+		n = n.since(c.Folded[id], live.ID == c.Table)
+		out.Total[id] = out.Total[id].plus(n)
+		if live.Blocked[id] {
+			out.Totals.Blocked = out.Totals.Blocked.plus(n)
+		} else {
+			out.Totals.Allowed = out.Totals.Allowed.plus(n)
 		}
-		out[id] = RuleCount{out[id].Packets + n.Packets, out[id].Bytes + n.Bytes}
 	}
 	return out
 }
 
-// liveCounters sums the counters of table inet andaru's rules by their comment, the rule's ID; rules without a
-// counter are not a rule's. No table counts nothing.
+// liveCounters sums the counters of table inet andaru's rules by their comment, the rule's ID, and its named counters
+// by theirs: attempts_* count a refusal's attempts, and make the rule one that refuses; connections_* count the
+// traffic of an allow rule's connections. Rules without a counter are not a rule's. No table counts nothing.
 func liveCounters(ctx context.Context, root string, run func(ctx context.Context, name string, args ...string) ([]byte, error)) (liveTable, error) {
 	// -t leaves out the sets' elements, which URL and host-name aliases make large.
 	out, err := run(ctx, "/usr/sbin/nft", "-t", "-j", "list", "table", "inet", "andaru")
@@ -75,6 +125,10 @@ func liveCounters(ctx context.Context, root string, run func(ctx context.Context
 				Comment string            `json:"comment"`
 				Expr    []json.RawMessage `json:"expr"`
 			} `json:"rule"`
+			Counter *struct {
+				Name, Comment  string
+				Packets, Bytes uint64
+			} `json:"counter"`
 		} `json:"nftables"`
 	}
 	if err := json.Unmarshal(out, &listing); err != nil {
@@ -84,19 +138,28 @@ func liveCounters(ctx context.Context, root string, run func(ctx context.Context
 	if err != nil {
 		return liveTable{}, err
 	}
-	live := liveTable{Counts: map[string]RuleCount{}}
+	live := liveTable{Counts: map[string]RuleCount{}, Blocked: map[string]bool{}}
 	for _, item := range listing.Nftables {
 		if item.Table != nil {
 			live.ID = strings.TrimSpace(string(boot)) + "/" + strconv.Itoa(item.Table.Handle)
+		}
+		if c := item.Counter; c != nil && c.Comment != "" {
+			id, n := c.Comment, live.Counts[c.Comment]
+			switch {
+			case strings.HasPrefix(c.Name, "attempts_"):
+				live.Counts[id], live.Blocked[id] = n.plus(RuleCount{Attempts: c.Packets}), true
+			case strings.HasPrefix(c.Name, "connections_"):
+				live.Counts[id] = n.plus(RuleCount{ConnectionPackets: c.Packets, ConnectionBytes: c.Bytes})
+			}
 		}
 		if item.Rule == nil || item.Rule.Comment == "" {
 			continue
 		}
 		for _, raw := range item.Rule.Expr {
+			// An expression that is not an object is not a counter.
 			var e struct{ Counter *RuleCount }
 			if json.Unmarshal(raw, &e) == nil && e.Counter != nil {
-				n := live.Counts[item.Rule.Comment]
-				live.Counts[item.Rule.Comment] = RuleCount{n.Packets + e.Counter.Packets, n.Bytes + e.Counter.Bytes}
+				live.Counts[item.Rule.Comment] = live.Counts[item.Rule.Comment].plus(*e.Counter)
 			}
 		}
 	}
@@ -131,7 +194,9 @@ func (r Realizer) foldCounters(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	data, err := json.Marshal(ruleCounters{Total: c.view(live), Table: live.ID, Folded: live.Counts})
+	v := c.view(live)
+	v.Table, v.Folded = live.ID, live.Counts
+	data, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
@@ -156,16 +221,25 @@ func (r Realizer) SaveCounters(ctx context.Context) error {
 	return r.foldCounters(ctx)
 }
 
-// ReadRuleCounters returns each rule's running total by its ID. It takes no lock: a replacement between its two reads
-// leaves out what the old table counted since its last fold, until the next read.
-func ReadRuleCounters(ctx context.Context, root, stateDir string, run func(ctx context.Context, name string, args ...string) ([]byte, error)) (map[string]RuleCount, error) {
+// ReadRuleCounters returns the running totals. It takes no lock: a replacement between its two reads leaves out what
+// the old table counted since its last fold, until the next read.
+func ReadRuleCounters(ctx context.Context, root, stateDir string, run func(ctx context.Context, name string, args ...string) ([]byte, error)) (Counters, error) {
 	c, err := readCounters(Dir(stateDir))
 	if err != nil {
-		return nil, err
+		return Counters{}, err
 	}
 	live, err := liveCounters(ctx, root, run)
 	if err != nil {
-		return nil, err
+		return Counters{}, err
 	}
-	return c.view(live), nil
+	v := c.view(live)
+	out := Counters{Rules: map[string]RuleCount{}, Policies: map[string]RuleCount{}, Totals: v.Totals}
+	for id, n := range v.Total {
+		if chain, ok := strings.CutPrefix(id, PolicyCounter); ok {
+			out.Policies[chain] = n
+		} else {
+			out.Rules[id] = n
+		}
+	}
+	return out, nil
 }

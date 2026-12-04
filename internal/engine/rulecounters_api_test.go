@@ -13,14 +13,14 @@ import (
 
 func TestRuleCountersAPI(t *testing.T) {
 	a := &ruleCountersAPI{stateDir: t.TempDir(), read: func(_ context.Context, file string) error {
-		return os.WriteFile(file, []byte(`{"rul_a":{"packets":3,"bytes":180}}`), 0o600)
+		return os.WriteFile(file, []byte(`{"rules":{"rul_a":{"packets":3,"bytes":180}},"policies":{"input":{"packets":2,"bytes":120,"attempts":1}},"totals":{"blocked":{"packets":2,"bytes":120,"attempts":1},"allowed":{"packets":3,"bytes":180}}}`), 0o600)
 	}}
 	call := func(method string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		a.ServeHTTP(w, withActor(httptest.NewRequest(method, ruleCountersPath, nil), authz.StatusRead))
 		return w
 	}
-	if w := call(http.MethodGet); w.Code != 200 || w.Body.String() != "{\"rules\":{\"rul_a\":{\"packets\":3,\"bytes\":180}}}\n" {
+	if w := call(http.MethodGet); w.Code != 200 || w.Body.String() != `{"rules":{"rul_a":{"packets":3,"bytes":180}},"policies":{"input":{"packets":2,"bytes":120,"attempts":1}},"totals":{"blocked":{"packets":2,"bytes":120,"attempts":1},"allowed":{"packets":3,"bytes":180}}}`+"\n" {
 		t.Fatalf("GET: %d %q", w.Code, w.Body)
 	}
 	if w := call(http.MethodPost); w.Code != 405 || w.Header().Get("Allow") != "GET, HEAD" {
