@@ -300,16 +300,10 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
   const canSetUp = ['status.read', 'configuration.read', 'configuration.write', 'configuration.apply'].every((c) => capabilities.has(c));
   // The assistant is offered while the saved configuration holds the management network at most: read again at
   // each saved version.
-  const [setupHead, setSetupHead] = useState<string>();
-  useEffect(() => {
-    if (!canSetUp || head === undefined) return;
-    let current = true;
-    api.config().then(
-      (snap) => { if (current) setSetupHead(holdsOnlyManagement(snap.value) ? head : undefined); },
-      () => { if (current) setSetupHead(undefined); },
-    );
-    return () => { current = false; };
-  }, [api, canSetUp, head]);
+  const loadSetupConfig = useCallback(() => (canSetUp && head !== undefined ? api.config() : Promise.resolve(undefined)), [api, canSetUp, head]);
+  const setupConfig = useResource(loadSetupConfig, onSessionLost);
+  useVisiblePoll(setupConfig.refresh, retryMilliseconds, setupConfig.error !== '');
+  const offerSetup = canSetUp && !setupConfig.loading && setupConfig.data !== undefined && holdsOnlyManagement(setupConfig.data.value);
   const badge = pending ? pendingBadges[pending.kind] : undefined;
   const changesBadge = badge ? <Badge size="xs" color={badge.color} variant={badge.variant}>{badge.label}</Badge> : undefined;
   const updNotice = updateNotice(update.data);
@@ -417,7 +411,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
             </Alert>
           );
         })()}
-        {canSetUp && setupHead === head && head !== undefined && pending?.kind !== 'awaiting' && pending?.kind !== 'activating' && pathname !== '/setup' && (
+        {offerSetup && pending?.kind !== 'awaiting' && pending?.kind !== 'activating' && pathname !== '/setup' && (
           <Alert color="blue" role="status" title={t('shell.setup.title')}>
             {t('shell.setup.text')} <Anchor component={Link} to="/setup">{t('shell.setup.link')}</Anchor>
           </Alert>

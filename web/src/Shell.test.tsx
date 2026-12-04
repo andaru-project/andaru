@@ -235,6 +235,23 @@ it.each([
   }
 });
 
+it('reads the configuration again after a failed read, and then offers the setup assistant', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  let fail = true;
+  fetchRoutes({
+    '/api/v1/applies': { pointers, unapplied: false, items: [] },
+    '/api/v1/versions?': { state: 'saved', items: versionOne },
+    '/api/v1/config': () => (fail ? jsonResponse(503, { error: { code: 'STORE_UNAVAILABLE', message: 'down', details: [] } }) : jsonResponse(200, { savedVersion: '1', value: seeded })),
+  });
+  mount('/system/session', setUpper);
+  await settled();
+  expect(screen.queryByRole('link', { name: 'Open setup assistant' })).not.toBeInTheDocument();
+  fail = false;
+  act(() => { vi.advanceTimersByTime(15_000); });
+  await settled();
+  expect(screen.getByRole('link', { name: 'Open setup assistant' })).toBeInTheDocument();
+});
+
 it('offers the setup assistant only to who can read the ports and the configuration, save and apply', async () => {
   const fetchMock = setupRoutes(seeded);
   mount('/system/session', session(['status.read', 'configuration.read', 'configuration.apply']));

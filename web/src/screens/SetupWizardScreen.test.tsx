@@ -1,7 +1,7 @@
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
-import { buildSetupOperations, defaultDhcpRange, effectiveMgmtIpv6Mode, type SetupNetworkDraft } from '../setup';
+import { buildSetupOperations, defaultDhcpRange, effectiveMgmtIpv6Mode, holdsOnlyManagement, type SetupNetworkDraft } from '../setup';
 import { fetchRoutes } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render, screen } from '../test/render';
@@ -15,6 +15,31 @@ const sampleLinks = [
 ];
 
 describe('SetupWizardScreen', () => {
+  it('tells a configuration that holds the management network only from one that holds more', () => {
+    const seeded = {
+      links: [
+        { id: 'p1', name: 'lan0', kind: 'ethernet' as const, permanentMac: '52:54:00:aa:bb:01', mtu: 1500, enabled: true },
+        { id: 'v1', name: 'lan0.10', kind: 'vlan' as const, parent: 'p1', vlanId: 10, mtu: 1500, enabled: true },
+      ],
+      segments: [{ id: 's1', name: 'Management LAN', link: 'v1', zone: 'z1', addressing: { ipv4: { mode: 'static', addresses: ['10.0.5.1/24'] }, ipv6: { mode: 'none' } } }],
+      zones: [{ id: 'z1', name: 'LAN' }],
+      aliases: { addresses: [{ id: 'a1', name: 'Admins', kind: 'group' as const, members: ['a2'] }, { id: 'a2', name: 'Laptop', kind: 'host' as const, address: '10.0.5.10' }], ports: [] },
+      management: { segment: 's1', allowedSources: ['a1'] },
+    };
+    expect(holdsOnlyManagement({ links: [], segments: [], zones: [] })).toBe(true);
+    expect(holdsOnlyManagement(seeded)).toBe(true);
+    expect(holdsOnlyManagement({ ...seeded, nat: {} })).toBe(true);
+    for (const more of [
+      { links: [...seeded.links, { id: 'p2', name: 'wan0', kind: 'ethernet' as const, permanentMac: '52:54:00:aa:bb:02', mtu: 1500, enabled: true }] },
+      { zones: [...seeded.zones, { id: 'z2', name: 'WAN' }] },
+      { aliases: { ...seeded.aliases, addresses: [...seeded.aliases.addresses, { id: 'a3', name: 'Other', kind: 'host' as const, address: '10.0.5.11' }] } },
+      { aliases: { ...seeded.aliases, ports: [{ id: 'o1', name: 'HTTPS' }] } },
+      { dns: { mode: 'recursive' as const, segments: ['s1'] } },
+      { nat: { outbound: { mode: 'automatic' } } },
+      { ddns: [{ id: 'd1' }] },
+    ]) expect(holdsOnlyManagement({ ...seeded, ...more } as Parameters<typeof holdsOnlyManagement>[0])).toBe(false);
+  });
+
   it('walks through system, management, WAN, review, retry-safe apply, hostname, and confirmation', async () => {
     let previewCalls = 0;
     const fetchMock = fetchRoutes({
