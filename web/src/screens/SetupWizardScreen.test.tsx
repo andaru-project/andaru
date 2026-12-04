@@ -174,6 +174,7 @@ describe('SetupWizardScreen', () => {
 
     // A failed read is no empty box: the assistant offers a retry, not a management port to pick.
     expect(await screen.findByText('The store is unavailable.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Next: Management LAN/i })).not.toBeInTheDocument();
     fail = false;
     await userEvent.click(screen.getByRole('button', { name: /Retry/i }));
     await userEvent.click(await screen.findByRole('button', { name: /Next: Management LAN/i }));
