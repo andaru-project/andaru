@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -192,6 +193,19 @@ func TestClientConsumerRetriesAFailedRead(t *testing.T) {
 }
 
 // A store whose prune fails as it opens is kept, not refused, and the prune is tried again later.
+// failedPrunes signals each of the bus's log lines about a prune that failed.
+type failedPrunes chan struct{}
+
+func (f failedPrunes) Write(p []byte) (int, error) {
+	if strings.Contains(string(p), "bus prune failed") {
+		select {
+		case f <- struct{}{}:
+		default:
+		}
+	}
+	return len(p), nil
+}
+
 func TestPruneThatFailsAtOpenIsRetried(t *testing.T) {
 	defer func(d time.Duration) { pruneInterval = d }(pruneInterval)
 	pruneInterval = 50 * time.Millisecond
@@ -212,7 +226,8 @@ func TestPruneThatFailsAtOpenIsRetried(t *testing.T) {
 		}
 	}
 	db.Close()
-	b, err := Open(Options{Path: path})
+	failed := make(failedPrunes, 3)
+	b, err := Open(Options{Path: path, Logger: slog.New(slog.NewTextHandler(failed, nil))})
 	if err != nil {
 		t.Fatalf("the store was refused: %v", err)
 	}
@@ -224,7 +239,13 @@ func TestPruneThatFailsAtOpenIsRetried(t *testing.T) {
 		}
 		return n
 	}
-	time.Sleep(4 * pruneInterval)
+	for range 3 { // the one at open, and retries that fail too
+		select {
+		case <-failed:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the prune was not tried again")
+		}
+	}
 	if count() != 1 {
 		t.Fatal("the prune succeeded, so this test cannot show it is retried")
 	}

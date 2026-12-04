@@ -261,6 +261,12 @@ func TestQueueBehindTheCutHasItsGap(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Close()
+	// A reader still attached would read past the event below, which the queue does not take, before the cut.
+	for start := time.Now(); attached(b, queueName("addon.sample")); time.Sleep(time.Millisecond) {
+		if time.Since(start) > 5*time.Second {
+			t.Fatal("the queue's reader outlived its connection")
+		}
+	}
 	if err := b.Publish("other/topic", []byte(`{}`), true); err != nil {
 		t.Fatal(err)
 	}
@@ -277,6 +283,13 @@ func TestQueueBehindTheCutHasItsGap(t *testing.T) {
 	if d := receive(t, c.Messages()); !d.Gap {
 		t.Fatalf("got %+v, want a gap", d)
 	}
+}
+
+// attached says whether a reader has the consumer name.
+func attached(b *Bus, name string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.attached[name] != nil
 }
 
 // An event a reading queue does not take, pruned before it read it, does not hold back what follows it.
