@@ -2011,6 +2011,7 @@ export interface CatalogArgs {
   "management.segment.description": Record<never, never>;
   "management.segment.disabled": Record<never, never>;
   "management.segment.label": Record<never, never>;
+  "management.segment.noneStatic": Record<never, never>;
   "management.segment.placeholder": Record<never, never>;
   "management.segment.required": Record<never, never>;
   "management.sources.description": Record<never, never>;
@@ -3231,6 +3232,7 @@ export interface CatalogArgs {
   "page.vpn.wireguard": Record<never, never>;
   "passwordChange.description": { login: string | number };
   "passwordChange.done": Record<never, never>;
+  "passwordChange.failed": Record<never, never>;
   "passwordChange.submit": Record<never, never>;
   "passwordChange.title": Record<never, never>;
   "pending.activating": { version: string | number };

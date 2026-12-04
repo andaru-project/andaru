@@ -96,6 +96,23 @@ func TestInitialAdminMustChangeItsPasswordFirst(t *testing.T) {
 	if passed != 2 {
 		t.Fatalf("%d requests reached the API, want 2", passed)
 	}
+	// A token root issued for the account is held to the same change, own account included.
+	read := []authz.Capability{authz.ConfigurationRead}
+	token, err := store.IssueToken(ctx, authz.Actor{Kind: authz.ActorSystem, ID: "root"}, read, read, identity.TokenIssue{AccountID: login.Account.ID, Name: "automation", Scope: read})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/api/v1/config/aliases/search", own} {
+		r := httptest.NewRequest(http.MethodGet, origin+path, nil)
+		r.Host = "router.example"
+		r.Header.Set(WebSourceHeader, "192.0.2.20")
+		r.Header.Set("Authorization", "Bearer "+token.Selector+"."+token.Secret)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, r.WithContext(context.WithValue(r.Context(), peerKey{}, peerIdentity{uid: 123, verified: true, web: true})))
+		if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), "PASSWORD_CHANGE_REQUIRED") || passed != 2 {
+			t.Fatalf("token GET %s: %d %s", path, response.Code, response.Body)
+		}
+	}
 	if response := call(http.MethodDelete, "/api/v1/session"); response.Code != http.StatusNoContent {
 		t.Fatalf("sign out: %d %s", response.Code, response.Body)
 	}

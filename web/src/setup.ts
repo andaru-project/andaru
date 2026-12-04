@@ -73,7 +73,6 @@ export function buildSetupOperations(
   const isPppoe = draft.wanIpv4Mode === 'pppoe';
   const effectiveWanIpv6Mode = isPppoe && draft.wanIpv6Mode === 'static' ? 'none' : draft.wanIpv6Mode;
   const wanHasStatic = draft.wanIpv4Mode === 'static' || effectiveWanIpv6Mode === 'static';
-  const servingDns = draft.serveDns;
   const dnsList = parseDnsServers(draft.wanDnsServers);
 
   if (hasWan) {
@@ -95,7 +94,7 @@ export function buildSetupOperations(
     const wanAddressing: Record<string, unknown> = { ipv4: wanIpv4, ipv6: wanIpv6 };
     // When the DNS service is enabled, Andaru requires upstream DNS servers on dns.upstreams
     // rather than on the WAN segment.
-    if (!servingDns && wanHasStatic && dnsList.length > 0) {
+    if (!draft.serveDns && wanHasStatic && dnsList.length > 0) {
       wanAddressing.dns = { servers: dnsList };
     }
     const wanBaseName = draft.wanName || 'wan0';
@@ -183,7 +182,7 @@ export function buildSetupOperations(
       },
     });
   }
-  if (servingDns) {
+  if (draft.serveDns) {
     const useForward = hasWan && wanHasStatic && dnsList.length > 0;
     ops.push({
       op: 'replace',
@@ -227,7 +226,7 @@ export function buildSetupOperations(
       },
     },
   );
-  if (servingDns) {
+  if (draft.serveDns) {
     ops.push(
       {
         op: 'create',

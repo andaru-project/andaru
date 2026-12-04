@@ -97,7 +97,7 @@ func TestRenderDisasterKeepsAllowedSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	closure, err := config.LANClosure(raw, nil)
+	closure, err := config.LANClosure(raw)
 	if err != nil {
 		t.Fatal(err)
 	}

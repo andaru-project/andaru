@@ -159,6 +159,12 @@ func TestPolicyValidation(t *testing.T) {
 		"management on nothing": {func(d map[string]any) {
 			d["management"].(map[string]any)["segment"] = "seg_00000009-0000-4000-8000-000000000009"
 		}, "/management/segment"},
+		"management on DHCP": {func(d map[string]any) {
+			item(segmentsOf(d), 1)["addressing"].(map[string]any)["ipv4"] = map[string]any{"mode": "dhcp"}
+		}, "/management/segment"},
+		"management without an IPv4 address": {func(d map[string]any) {
+			item(segmentsOf(d), 1)["addressing"].(map[string]any)["ipv4"] = map[string]any{"mode": "none"}
+		}, "/management/segment"},
 		"management source a zone": {func(d map[string]any) {
 			d["management"].(map[string]any)["allowedSources"] = []any{item(d["zones"].([]any), 0)["id"]}
 		}, "/management/allowedSources/0"},

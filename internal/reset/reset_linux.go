@@ -233,7 +233,7 @@ func Resume(ctx context.Context, e Env) (Operation, error) {
 			switch {
 			case e.confirmedLive():
 				err = advance(Up)
-			case entered == op.Phase && e.applyCopy(ctx, "last-lan"):
+			case entered == op.Phase && e.applyLastLAN(ctx):
 				err = advance(Up)
 			default:
 				// A copy that did not come up, or whose attempt a crash interrupted, is not tried again. An apply it
@@ -313,21 +313,21 @@ func (e Env) wipeSync() error {
 	return nil
 }
 
-func (e Env) kept() (*kept.Store, error) {
-	if e.KeptRoot == "" {
-		return kept.Open(e.StateDir)
-	}
-	return kept.OpenIn(e.KeptRoot, e.StateDir)
-}
-
-// applyCopy saves a kept copy as the next saved version and has the engine apply and confirm it.
-func (e Env) applyCopy(ctx context.Context, name kept.Name) bool {
+// applyLastLAN saves the kept management settings (last-lan/) as the next saved version and has the engine apply
+// and confirm them.
+func (e Env) applyLastLAN(ctx context.Context) bool {
 	err := func() error {
-		store, err := e.kept()
+		var store *kept.Store
+		var err error
+		if e.KeptRoot == "" {
+			store, err = kept.Open(e.StateDir)
+		} else {
+			store, err = kept.OpenIn(e.KeptRoot, e.StateDir)
+		}
 		if err != nil {
 			return err
 		}
-		body, err := store.Read(name)
+		body, err := store.Read("last-lan")
 		if err != nil {
 			return err
 		}
@@ -364,7 +364,7 @@ func (e Env) applyCopy(ctx context.Context, name kept.Name) bool {
 		return err
 	}()
 	if err != nil {
-		slog.Error("factory reset: kept copy not applied", "copy", name, "error", err)
+		slog.Error("factory reset: kept copy not applied", "copy", "last-lan", "error", err)
 	}
 	// The engine may have confirmed although its answer was lost: the pointers decide.
 	return e.confirmedLive()

@@ -30,15 +30,11 @@ ui() {
 say() {
 	ui --msgbox "$1" 20 76 >/dev/null || :
 }
-# pick PROMPT DEFAULT TAG DESCRIPTION...: a menu, preselecting DEFAULT when it is one of the tags.
+# pick PROMPT TAG DESCRIPTION...: a menu.
 pick() {
-	pick_prompt=$1 pick_default=$2
-	shift 2
-	if [ -n "$pick_default" ]; then
-		ui --default-item "$pick_default" --menu "$pick_prompt" 20 76 10 "$@"
-	else
-		ui --menu "$pick_prompt" 20 76 10 "$@"
-	fi
+	pick_prompt=$1
+	shift
+	ui --menu "$pick_prompt" 20 76 10 "$@"
 }
 # ask PROMPT DEFAULT CHECK REFUSAL: an input box, repeated until CHECK accepts the answer.
 ask() {
@@ -236,7 +232,7 @@ choose_disk() {
 		done <<EOF
 $list
 EOF
-		name=$(pick "The disk to install Andaru to. Everything on it will be erased." "" "$@") || return 1
+		name=$(pick "The disk to install Andaru to. Everything on it will be erased." "$@") || return 1
 		line=$(printf '%s\n' "$list" | awk -v n="$name" '$1 == n')
 	fi
 	DISK_LINE=$line
@@ -256,7 +252,7 @@ choose_ports() {
 	while IFS='' read -r item; do [ -z "$item" ] || set -- "$@" "$item"; done <<EOF
 $(nic_menu "$LIST")
 EOF
-	M_NIC=$(pick "The management port: the network you will manage Andaru from." "" "$@") || return 1
+	M_NIC=$(pick "The management port: the network you will manage Andaru from." "$@") || return 1
 	M_MAC=$(nic_mac "$LIST" "$M_NIC")
 	unique_mac "$M_NIC" "$M_MAC"
 }

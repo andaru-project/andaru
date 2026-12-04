@@ -90,7 +90,8 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
     label: segmentSummaryLabel(seg, zonesById, linksById),
   }));
   if (segmentId && !segmentOptions.some((o) => o.value === segmentId)) {
-    segmentOptions.push({ value: segmentId, label: t('management.missing', { id: segmentId }) });
+    const current = snapshot.value.segments.find((seg) => seg.id === segmentId);
+    segmentOptions.push({ value: segmentId, label: current ? segmentSummaryLabel(current, zonesById, linksById) : t('management.missing', { id: segmentId }) });
   }
   // A recovery segment is a trusted LAN: not the management segment, and not one that reaches out.
   const recoveryOptions = snapshot.value.segments
@@ -186,6 +187,7 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
                 searchable
                 allowDeselect={false}
                 data={segmentOptions}
+                nothingFoundMessage={t('management.segment.noneStatic')}
                 value={segmentId || null}
                 error={errors.get('segment')}
                 onChange={(value) => {

@@ -30,6 +30,29 @@ func TestInitialAdminDefaultRequiresChange(t *testing.T) {
 	if err != nil || len(document.Passwords) != 1 || !document.Passwords[0].ChangeRequired {
 		t.Fatalf("backup passwords=%+v err=%v", document.Passwords, err)
 	}
+	documents, err := s.ExportBackup(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	destination, _ := openTestStore(t)
+	_, destinationRevision, err := destination.BootstrapAdmin(ctx, "destinationadmin", "", []byte("destination-admin-password-2026"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := destination.PrepareRestore(ctx, destinationRevision, RestoreDocuments{Users: documents.Users, UserCredentials: documents.UserCredentials}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = prepared.Publish(ctx)
+	if closeErr := prepared.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored, err := destination.AuthenticatePassword(ctx, "admin", "admin", "192.0.2.10", 0); err != nil || !restored.PasswordChangeRequired {
+		t.Fatalf("restored sign-in: change required=%v err=%v", restored.PasswordChangeRequired, err)
+	}
 	if _, err = s.SetPassword(ctx, admin.ID, revision, []byte("violet-lemur-session-key-2026")); err != nil {
 		t.Fatal(err)
 	}

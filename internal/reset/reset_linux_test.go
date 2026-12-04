@@ -160,7 +160,7 @@ func (b *box) apply(_ context.Context, saved string) (bool, error) {
 var networkFixture []byte
 
 // network is the fixture declaration with its LAN as the management segment.
-func network(t *testing.T) (map[string]any, map[string]string) {
+func network(t *testing.T) map[string]any {
 	t.Helper()
 	var d map[string]any
 	if err := json.Unmarshal(networkFixture, &d); err != nil {
@@ -168,7 +168,7 @@ func network(t *testing.T) (map[string]any, map[string]string) {
 	}
 	lan := d["segments"].([]any)[1].(map[string]any)["id"]
 	d["management"] = map[string]any{"segment": lan}
-	return d, map[string]string{"WAN_PASSWORD": "TEST_ONLY_SECRET"}
+	return d
 }
 
 // oldState is a box that ran Andaru's network: configuration, an old administrator, a live generation, unrelated files.
@@ -198,9 +198,9 @@ func (b *box) oldState() {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(b.outside, "recovery", "state.json"), `{"untouched":true}`)
-	d, secrets := network(t)
+	d := network(t)
 	value, _ := json.Marshal(d)
-	closure, err := config.LANClosure(value, secrets)
+	closure, err := config.LANClosure(value)
 	if err != nil {
 		t.Fatal(err)
 	}

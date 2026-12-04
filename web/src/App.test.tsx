@@ -182,3 +182,21 @@ it('lets an account with the default password do nothing but change it, then sig
   expect(JSON.parse(String(sent?.[1]?.body))).toEqual({ currentPassword: 'admin', newPassword: 'violet-lemur-session-key-2026', expectedRevision: 4 });
   expect(fetchMock.mock.calls.some(([url]) => url === '/api/v1/session/preferences')).toBe(false);
 });
+
+it('keeps the default-password screen when the current password is wrong', async () => {
+  fetchRoutes({
+    '/api/v1/session': session([], true),
+    [`/api/v1/users/${account.id}`]: { ...account, kind: 'human', enabled: true, roleIds: ['administrator'], revision: 4 },
+    [`PUT /api/v1/users/${account.id}/password`]: () => jsonResponse(401, { error: { code: 'AUTHENTICATION_FAILED', message: 'The current password is wrong.', details: [] } }),
+  });
+  render(<App />);
+
+  await userEvent.type(await screen.findByLabelText(/^Your current password/, { selector: 'input' }), 'admim');
+  await userEvent.type(screen.getByLabelText(/^New password/, { selector: 'input' }), 'violet-lemur-session-key-2026');
+  await userEvent.type(screen.getByLabelText(/^Confirm new password/, { selector: 'input' }), 'violet-lemur-session-key-2026');
+  await userEvent.click(screen.getByRole('button', { name: 'Change password' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('The password was not changed');
+  expect(screen.getByRole('heading', { name: 'Change the default password' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
+});

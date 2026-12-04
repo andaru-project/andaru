@@ -2,6 +2,7 @@ import { Alert, Button, Group, Modal, PasswordInput, Stack, Text } from '@mantin
 import { useState, type FormEvent } from 'react';
 import { apiErrorMessage } from '../api';
 import { t } from '../i18n';
+import { newPasswordError } from '../password';
 import type { User } from '../types';
 
 interface PasswordDialogProps {
@@ -22,13 +23,9 @@ export function PasswordDialog({ user, selfAccountId, onClose, onSessionLost, on
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const length = Array.from(newPassword).length;
-    if (length < 8 || length > 128 || new TextEncoder().encode(newPassword).length > 512 || newPassword.includes('\0')) {
-      setError(t('users.password.invalid'));
-      return;
-    }
-    if (newPassword !== confirmation) {
-      setError(t('users.password.mismatch'));
+    const refused = newPasswordError(newPassword, confirmation);
+    if (refused) {
+      setError(refused);
       return;
     }
     setBusy(true);

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/redact"
 	"github.com/andaru-project/andaru/internal/secret"
@@ -283,5 +284,14 @@ func TestSecretLearner(t *testing.T) {
 	learn()
 	if got := string(redact.JSON([]byte(`"hunter2!x"`), redact.KnownData())); got != `"***"` {
 		t.Fatalf("scrubbed %s", got)
+	}
+}
+
+// A new password the policy refuses is the caller's to fix, not an unavailable store.
+func TestPasswordPolicyRefusalIsTheCallers(t *testing.T) {
+	w := httptest.NewRecorder()
+	writeIdentityError(w, httptest.NewRequest(http.MethodPut, "/api/v1/users/x/password", nil), identity.ErrPasswordPolicy)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"PASSWORD_POLICY"`) || !strings.Contains(w.Body.String(), `"api.identity.passwordPolicy"`) {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body)
 	}
 }

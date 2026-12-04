@@ -10,7 +10,7 @@ import (
 // managementLAN copies the management segment, its zone, and its link ancestry.
 // An uplink, a static IPv4 with a gateway, is refused: the validator already
 // gives management a static IPv4, so no DHCPv4 or PPPoE management exists.
-func managementLAN(d declaration, secrets map[string]string) ([]byte, error) {
+func managementLAN(d declaration) ([]byte, error) {
 	if d.Management == nil || d.Management.Segment == "" {
 		return nil, errors.New("NO_MANAGEMENT")
 	}
@@ -78,37 +78,27 @@ func managementLAN(d declaration, secrets map[string]string) ([]byte, error) {
 			zones = append(zones, z)
 		}
 	}
-	bound := map[string]string{}
-	for _, l := range ancestry {
-		if l.Password == nil {
-			continue
-		}
-		if value, ok := secrets[l.Password.Secret]; ok {
-			bound[l.Password.Secret] = value
-		}
-	}
 	kept := *d.Management
 	kept.RecoverySegments = nil // the closure holds the management segment only
 	return json.Marshal(struct {
-		Kind          string            `json:"kind"`
-		SchemaVersion int               `json:"schemaVersion"`
-		Management    management        `json:"management"`
-		Links         []link            `json:"links"`
-		Segments      []segment         `json:"segments"`
-		Zones         []zone            `json:"zones"`
-		Addresses     []address         `json:"addresses"`
-		Secrets       map[string]string `json:"secrets"`
-	}{"lan-closure", 1, kept, ancestry, []segment{keptSegment(*seg)}, zones, addresses, bound})
+		Kind          string     `json:"kind"`
+		SchemaVersion int        `json:"schemaVersion"`
+		Management    management `json:"management"`
+		Links         []link     `json:"links"`
+		Segments      []segment  `json:"segments"`
+		Zones         []zone     `json:"zones"`
+		Addresses     []address  `json:"addresses"`
+	}{"lan-closure", 1, kept, ancestry, []segment{keptSegment(*seg)}, zones, addresses})
 }
 
 // LANClosure is the management closure for one saved declaration. The engine
 // writes it beside a generation; disaster boot reads that file, not the store.
-func LANClosure(value []byte, secrets map[string]string) ([]byte, error) {
+func LANClosure(value []byte) ([]byte, error) {
 	var d declaration
 	if err := json.Unmarshal(value, &d); err != nil {
 		return nil, err
 	}
-	return managementLAN(d, secrets)
+	return managementLAN(d)
 }
 
 // Directory is the state directory this store opened.
@@ -125,12 +115,8 @@ func (s *Store) ManagementLAN(ctx context.Context, version string) ([]byte, erro
 	}
 	var raw []byte
 	err := s.read(ctx, id, nil, func(state savedState, _ VersionInfo) error {
-		secrets := map[string]string{}
-		for name, secret := range state.Secrets.Scopes["core"] {
-			secrets[name] = secret.Value
-		}
 		var e error
-		raw, e = managementLAN(state.Config, secrets)
+		raw, e = managementLAN(state.Config)
 		return e
 	})
 	return raw, err
@@ -141,13 +127,12 @@ func (s *Store) ManagementLAN(ctx context.Context, version string) ([]byte, erro
 // its zone and its allowed sources.
 func KeptDeclaration(body []byte) (RestoreDocuments, error) {
 	var doc struct {
-		Kind       string            `json:"kind"`
-		Secrets    map[string]string `json:"secrets"`
-		Management *management       `json:"management"`
-		Links      []link            `json:"links"`
-		Segments   []segment         `json:"segments"`
-		Zones      []zone            `json:"zones"`
-		Addresses  []address         `json:"addresses"`
+		Kind       string      `json:"kind"`
+		Management *management `json:"management"`
+		Links      []link      `json:"links"`
+		Segments   []segment   `json:"segments"`
+		Zones      []zone      `json:"zones"`
+		Addresses  []address   `json:"addresses"`
 	}
 	if err := json.Unmarshal(body, &doc); err != nil {
 		return RestoreDocuments{}, err
@@ -170,7 +155,7 @@ func KeptDeclaration(body []byte) (RestoreDocuments, error) {
 			Aliases: aliasSet{Addresses: nonNil(doc.Addresses), Ports: []portAlias{}},
 		}
 		// The recorder refused an uplink; a copy edited afterwards is refused here the same way.
-		if _, err := managementLAN(d, nil); err != nil {
+		if _, err := managementLAN(d); err != nil {
 			return RestoreDocuments{}, err
 		}
 		for _, seg := range d.Segments {
@@ -186,16 +171,13 @@ func KeptDeclaration(body []byte) (RestoreDocuments, error) {
 	default:
 		return RestoreDocuments{}, errors.New("unknown kept copy kind " + doc.Kind)
 	}
-	core := make(map[string]backupSecretEntry, len(doc.Secrets))
-	for name, value := range doc.Secrets {
-		core[name] = backupSecretEntry{Kind: "password", Value: value}
-	}
-	secrets, err := canonical(backupSecretDocument{SchemaVersion: 1, Scopes: map[string]map[string]backupSecretEntry{"core": core}})
+	// The copy holds no secret: management is static IPv4, so no PPPoE link in its ancestry holds a password.
+	secrets, err := canonical(backupSecretDocument{SchemaVersion: 1, Scopes: map[string]map[string]backupSecretEntry{"core": {}}})
 	if err != nil {
 		return RestoreDocuments{}, err
 	}
 	docs := RestoreDocuments{Configuration: declarationBody, ConfigurationSecrets: secrets}
-	// Refused before a reset stops anything.
+	// A copy that does not read as a valid declaration is refused before a reset stops anything.
 	_, err = decodeBackupDocuments(docs)
 	return docs, err
 }

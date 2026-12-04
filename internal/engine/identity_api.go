@@ -41,6 +41,7 @@ const (
 	identityOperationUnavailable       msg.Key = "api.identity.operationUnavailable"
 	identityPageSizeInvalid            msg.Key = "api.identity.pageSizeInvalid"
 	identityPasswordAuthFailed         msg.Key = "api.identity.passwordAuthFailed"
+	identityPasswordPolicy             msg.Key = "api.identity.passwordPolicy"
 	identityPasswordChangeInvalid      msg.Key = "api.identity.passwordChangeInvalid"
 	identityPasswordNeedsUsersManage   msg.Key = "api.identity.passwordNeedsUsersManage"
 	identityQueryInvalid               msg.Key = "api.identity.queryInvalid"
@@ -990,6 +991,8 @@ func writeIdentityError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, identity.ErrInvalid):
 		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(identityRequestInvalid))
+	case errors.Is(err, identity.ErrPasswordPolicy):
+		writeMessage(w, r, http.StatusBadRequest, "PASSWORD_POLICY", msg.New(identityPasswordPolicy))
 	case errors.Is(err, identity.ErrNotFound):
 		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(identityNotFound))
 	case errors.Is(err, identity.ErrConflict):

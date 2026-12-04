@@ -22,7 +22,7 @@ func TestManagementLANClosure(t *testing.T) {
 			Addressing: addressing{IPv4: ipv4{Mode: "static", Addresses: []string{"192.0.2.1/24"}}, IPv6: ipv6{Mode: "none"}},
 		}},
 	}
-	raw, err := managementLAN(d, map[string]string{"WAN_PASSWORD": "TEST_ONLY_SECRET"})
+	raw, err := managementLAN(d)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,14 +53,14 @@ func TestUplinkManagementRefused(t *testing.T) {
 	}
 	d := base()
 	d.Segments[0].Addressing.IPv4.Gateway = "192.0.2.254"
-	raw, err := managementLAN(d, nil)
+	raw, err := managementLAN(d)
 	if err == nil || !strings.Contains(err.Error(), "UPLINK_MANAGEMENT") || raw != nil {
 		t.Fatalf("got %q %v", raw, err)
 	}
 }
 
 func TestNoManagementRefused(t *testing.T) {
-	raw, err := managementLAN(declaration{}, nil)
+	raw, err := managementLAN(declaration{})
 	if err == nil || !strings.Contains(err.Error(), "NO_MANAGEMENT") || raw != nil {
 		t.Fatalf("got %q %v", raw, err)
 	}
@@ -75,7 +75,7 @@ func keptLAN(t *testing.T) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := managementLAN(decl, map[string]string{"WAN_PASSWORD": "TEST_ONLY_SECRET"})
+	raw, err := managementLAN(decl)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestKeptSegmentDropsDHCPv6Advertisements(t *testing.T) {
 				Addressing: addressing{IPv4: ipv4{Mode: "static", Addresses: []string{"192.0.2.1/24"}}, IPv6: ipv6{Mode: "static", Addresses: []string{"2001:db8::1/64"}, RA: ra}},
 			}},
 		}
-		raw, err := managementLAN(d, nil)
+		raw, err := managementLAN(d)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -207,7 +207,7 @@ func TestKeptLANPreservesLiteralAllowedSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := managementLAN(decl, nil)
+	raw, err := managementLAN(decl)
 	if err != nil {
 		t.Fatal(err)
 	}

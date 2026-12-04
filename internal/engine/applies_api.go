@@ -495,7 +495,7 @@ func (h *appliesHandler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.stored(id)
-	if closure, cerr := config.LANClosure(input.Value, input.Secrets); cerr == nil {
+	if closure, cerr := config.LANClosure(input.Value); cerr == nil {
 		path := filepath.Join(h.dir, strconv.Itoa(id), "lan-closure.json")
 		if werr := os.WriteFile(path, closure, 0o600); werr != nil {
 			slog.ErrorContext(ctx, "write the LAN closure", "error", werr)
