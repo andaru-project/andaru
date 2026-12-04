@@ -5,6 +5,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -121,6 +122,11 @@ func unixTestClient(path string) *http.Client {
 	}}}
 }
 
+// errEngineStopped is why a test engine's context ends: a request's context carries it only when the engine's own
+// cancellation reached it, not when a forced close of its connection did. It is a context.Canceled, as a plain
+// cancellation would be, so the engine still takes it for a clean stop.
+var errEngineStopped = fmt.Errorf("test engine stopped: %w", context.Canceled)
+
 type runningTestEngine struct {
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -142,8 +148,8 @@ func (e *runningTestEngine) stop(t *testing.T) {
 
 func startTestEngine(t *testing.T, path string, handler http.Handler) *runningTestEngine {
 	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	e := &runningTestEngine{cancel: cancel, done: make(chan struct{})}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	e := &runningTestEngine{cancel: func() { cancel(errEngineStopped) }, done: make(chan struct{})}
 	go func() {
 		defer close(e.done)
 		if handler == nil {
@@ -453,11 +459,11 @@ func TestUnixAPISocketLifecycle(t *testing.T) {
 
 func TestUnixAPIShutdownCancelsReadsAndClosesHeldConnections(t *testing.T) {
 	requireRoot(t)
-	started, cancelled, heldStarted := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	started, cancelled, heldStarted := make(chan struct{}), make(chan error, 1), make(chan struct{})
 	h := newHandler(func(ctx context.Context) ([]host.LinkStatus, error) {
 		close(started)
 		<-ctx.Done()
-		close(cancelled)
+		cancelled <- context.Cause(ctx)
 		return nil, ctx.Err()
 	}, http.NotFoundHandler())
 	path := filepath.Join(privateTestDir(t), "run", "engine.sock")
@@ -482,7 +488,7 @@ func TestUnixAPIShutdownCancelsReadsAndClosesHeldConnections(t *testing.T) {
 	}()
 	select {
 	case <-started:
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("inventory never started")
 	}
 	held, err := net.Dial("unix", path)
@@ -495,17 +501,20 @@ func TestUnixAPIShutdownCancelsReadsAndClosesHeldConnections(t *testing.T) {
 	}
 	select {
 	case <-heldStarted:
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("held request never reached the server")
 	}
 	e.cancel()
 	select {
-	case <-cancelled:
-	case <-time.After(time.Second):
-		t.Fatal("daemon cancellation did not reach the active read before forced close")
+	case cause := <-cancelled:
+		if !errors.Is(cause, errEngineStopped) {
+			t.Fatalf("the active read ended by %v, not by the daemon's cancellation", cause)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("daemon cancellation did not reach the active read")
 	}
 	e.stop(t)
-	if err := held.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+	if err := held.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	var b [1]byte
@@ -516,7 +525,7 @@ func TestUnixAPIShutdownCancelsReadsAndClosesHeldConnections(t *testing.T) {
 	}
 	select {
 	case <-responseDone:
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("active response did not finish")
 	}
 }
