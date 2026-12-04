@@ -3476,14 +3476,14 @@ export interface CatalogArgs {
   "setup.apply.retry": Record<never, never>;
   "setup.apply.save": Record<never, never>;
   "setup.back": Record<never, never>;
+  "setup.configured.body": Record<never, never>;
+  "setup.configured.title": Record<never, never>;
   "setup.default.managementDhcp": Record<never, never>;
   "setup.default.managementSegment": Record<never, never>;
   "setup.default.ruleDns": Record<never, never>;
   "setup.default.ruleLanToWan": Record<never, never>;
   "setup.default.ruleWebUi": Record<never, never>;
   "setup.description": Record<never, never>;
-  "setup.existing.body": Record<never, never>;
-  "setup.existing.title": Record<never, never>;
   "setup.hostname.notUpdated": { error: string | number };
   "setup.hostname.warning": Record<never, never>;
   "setup.link.noMac": Record<never, never>;

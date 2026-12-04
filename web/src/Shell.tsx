@@ -5,6 +5,7 @@ import { ApiClient, reportError } from './api';
 import { t } from './i18n';
 import { AppFrame } from './AppFrame';
 import { loadChangeState, pendingNotice } from './changes';
+import { holdsOnlyManagement } from './setup';
 import { highestSeverity, severityColor, useBrowserNotificationsActive } from './notifications';
 import { NotificationToaster } from './NotificationToaster';
 import { PendingNotice } from './PendingNotice';
@@ -297,6 +298,18 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
   const pending = changes.data ? pendingNotice(changes.data) : null;
   // The setup assistant reads the ports and the configuration, saves and applies it.
   const canSetUp = ['status.read', 'configuration.read', 'configuration.write', 'configuration.apply'].every((c) => capabilities.has(c));
+  // The assistant is offered while the saved configuration holds the management network at most: read again at
+  // each saved version.
+  const [setupHead, setSetupHead] = useState<string>();
+  useEffect(() => {
+    if (!canSetUp || head === undefined) return;
+    let current = true;
+    api.config().then(
+      (snap) => { if (current) setSetupHead(holdsOnlyManagement(snap.value) ? head : undefined); },
+      () => { if (current) setSetupHead(undefined); },
+    );
+    return () => { current = false; };
+  }, [api, canSetUp, head]);
   const badge = pending ? pendingBadges[pending.kind] : undefined;
   const changesBadge = badge ? <Badge size="xs" color={badge.color} variant={badge.variant}>{badge.label}</Badge> : undefined;
   const updNotice = updateNotice(update.data);
@@ -404,7 +417,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
             </Alert>
           );
         })()}
-        {canSetUp && changes.data?.setup && pending?.kind !== 'awaiting' && pending?.kind !== 'activating' && pathname !== '/setup' && (
+        {canSetUp && setupHead === head && head !== undefined && pending?.kind !== 'awaiting' && pending?.kind !== 'activating' && pathname !== '/setup' && (
           <Alert color="blue" role="status" title={t('shell.setup.title')}>
             {t('shell.setup.text')} <Anchor component={Link} to="/setup">{t('shell.setup.link')}</Anchor>
           </Alert>

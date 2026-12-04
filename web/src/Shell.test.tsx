@@ -191,44 +191,63 @@ it('hides the pending notice and nav badge when a newer saved version has unappl
   expect(screen.queryByText('Pending')).not.toBeInTheDocument();
 });
 
-it.each([
-  ['nothing saved', [], true],
-  ['only the install seed or a factory reset saved', [{ id: '1', createdAt: '2026-12-04T09:00:00Z', actor: 'system.root', changedObjectCount: 4 }], true],
-  ['the setup assistant saved on an empty box', [{ id: '1', createdAt: '2026-12-04T09:00:00Z', actor: 'admin', changedObjectCount: 12 }], false],
-  ['the administrator saved after the install seed', [{ id: '2', createdAt: '2026-12-04T09:00:00Z', actor: 'admin', changedObjectCount: 12 }], false],
-  ['root saved after the install seed', [{ id: '2', createdAt: '2026-12-04T09:00:00Z', actor: 'system.root', changedObjectCount: 3 }], false],
-])('offers the setup assistant when %s: %s', async (_, items, offered) => {
-  const fetchMock = fetchRoutes({
-    '/api/v1/applies': { pointers, unapplied: false, items: [] },
-    '/api/v1/versions?': { state: 'saved', items },
+const setUpper = session(['status.read', 'configuration.read', 'configuration.write', 'configuration.apply']);
+const empty = { links: [], segments: [], zones: [], roles: [] };
+// What the install seed saves, and a factory reset restores: the management network only.
+const seeded = {
+  links: [{ id: 'l1', name: 'lan0', kind: 'ethernet', permanentMac: '52:54:00:aa:bb:01', mtu: 1500, enabled: true }],
+  segments: [{ id: 's1', name: 'Management LAN', link: 'l1', zone: 'z1', addressing: { ipv4: { mode: 'static', addresses: ['192.168.1.1/24'] }, ipv6: { mode: 'none' } } }],
+  zones: [{ id: 'z1', name: 'LAN' }],
+  management: { segment: 's1' },
+  roles: [],
+};
+const versionOne = [{ id: '1', createdAt: '2026-12-04T09:00:00Z', actor: 'system.root', changedObjectCount: 4 }];
+
+function setupRoutes(value: object, applies: object = { pointers, unapplied: false, items: [] }) {
+  return fetchRoutes({
+    '/api/v1/applies': applies,
+    '/api/v1/versions?': { state: 'saved', items: versionOne },
+    '/api/v1/config': { savedVersion: '1', value },
   });
-  mount('/system/session', session(['status.read', 'configuration.read', 'configuration.write', 'configuration.apply']));
-  await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/v1/versions?'))).toBe(true));
+}
+
+const settled = () => act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
+
+it.each([
+  ['nothing is saved', empty, true],
+  ['only the management network is saved', seeded, true],
+  ['a DHCP pool is saved too', { ...seeded, dhcp: [{ id: 'd1', name: 'LAN', segment: 's1', ranges: [] }] }, false],
+  // A backup restored by root on an empty box is version 1 by system.root too: its content tells it apart.
+  ['a restored backup holds a WAN', {
+    ...seeded,
+    links: [...seeded.links, { id: 'l2', name: 'wan0', kind: 'ethernet', permanentMac: '52:54:00:aa:bb:02', mtu: 1500, enabled: true }],
+    segments: [...seeded.segments, { id: 's2', name: 'WAN', link: 'l2', zone: 'z2', addressing: { ipv4: { mode: 'dhcp' }, ipv6: { mode: 'none' } } }],
+    zones: [...seeded.zones, { id: 'z2', name: 'WAN' }],
+  }, false],
+])('offers the setup assistant when %s: %s', async (_, value, offered) => {
+  const fetchMock = setupRoutes(value);
+  mount('/system/session', setUpper);
+  await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/v1/config')).toBe(true));
   if (offered) expect(await screen.findByRole('link', { name: 'Open setup assistant' })).toHaveAttribute('href', '/setup');
   else {
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
+    await settled();
     expect(screen.queryByRole('link', { name: 'Open setup assistant' })).not.toBeInTheDocument();
   }
 });
 
 it('offers the setup assistant only to who can read the ports and the configuration, save and apply', async () => {
-  const fetchMock = fetchRoutes({
-    '/api/v1/applies': { pointers, unapplied: false, items: [] },
-    '/api/v1/versions?': { state: 'saved', items: [] },
-  });
+  const fetchMock = setupRoutes(seeded);
   mount('/system/session', session(['status.read', 'configuration.read', 'configuration.apply']));
   await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/v1/versions?'))).toBe(true));
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
+  await settled();
   expect(screen.queryByRole('link', { name: 'Open setup assistant' })).not.toBeInTheDocument();
 });
 
 it('offers the setup assistant only once the install seed\'s apply is confirmed', async () => {
-  fetchRoutes({
-    '/api/v1/applies': { pointers: { ...pointers, live: '1', pending: '1' }, unapplied: false, items: [apply({ state: 'awaiting_confirmation', deadline: '2026-12-04T09:10:00Z' })] },
-    '/api/v1/versions?': { state: 'saved', items: [{ id: '1', createdAt: '2026-12-04T09:00:00Z', actor: 'system.root', changedObjectCount: 4 }] },
-  });
-  mount('/system/session', session(['status.read', 'configuration.read', 'configuration.write', 'configuration.apply']));
+  setupRoutes(seeded, { pointers: { ...pointers, live: '1', pending: '1' }, unapplied: false, items: [apply({ state: 'awaiting_confirmation', deadline: '2026-12-04T09:10:00Z' })] });
+  mount('/system/session', setUpper);
   expect(await screen.findByRole('button', { name: /Confirm/ })).toBeInTheDocument();
+  await settled();
   expect(screen.queryByRole('link', { name: 'Open setup assistant' })).not.toBeInTheDocument();
 });
 
