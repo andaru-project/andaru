@@ -647,7 +647,10 @@ func TestCopyInFlightIsNotSentTwice(t *testing.T) {
 		calls.Add(1)
 		<-release
 	}))
-	defer srv.Close()
+	t.Cleanup(srv.Close)
+	var once sync.Once
+	free := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(free) // before srv.Close, which waits for the held request
 	handled := make(chan struct{}, 2)
 	b.run(&Service{handled: func() { handled <- struct{}{} }})
 	b.publish(job("e1:ch", "ch", srv.URL))
@@ -657,7 +660,7 @@ func TestCopyInFlightIsNotSentTwice(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("neither copy was handled")
 	}
-	close(release)
+	free()
 	b.waitSent("e1:ch")
 	if n := calls.Load(); n != 1 {
 		t.Fatalf("sent %d times", n)

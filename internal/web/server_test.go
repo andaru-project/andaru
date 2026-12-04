@@ -289,8 +289,7 @@ func eventStreamEndsWhenStalledOrShutDown(t *testing.T, h2 bool) {
 	streamWriteTimeout = 200 * time.Millisecond
 	ended := make(chan struct{}, 2)
 	chunk := "data: " + strings.Repeat("x", 32<<10) + "\n\n"
-	streams, endStreams := context.WithCancel(context.Background())
-	b := newStreamBench(t, h2, streams, func(w http.ResponseWriter, r *http.Request) {
+	engine := func(w http.ResponseWriter, r *http.Request) {
 		defer func() { ended <- struct{}{} }()
 		w.Header().Set("Content-Type", "text/event-stream")
 		for r.Context().Err() == nil {
@@ -298,12 +297,8 @@ func eventStreamEndsWhenStalledOrShutDown(t *testing.T, h2 bool) {
 				return
 			}
 			w.(http.Flusher).Flush()
-			if r.URL.Query().Has("slow") {
-				time.Sleep(50 * time.Millisecond)
-			}
 		}
-	}, nil)
-	defer b.close()
+	}
 	wait := func(what string) {
 		t.Helper()
 		select {
@@ -313,11 +308,18 @@ func eventStreamEndsWhenStalledOrShutDown(t *testing.T, h2 bool) {
 		}
 	}
 
+	b := newStreamBench(t, h2, context.Background(), engine, nil)
 	stalled := b.open(t, "/api/v1/events")
-	defer stalled.Body.Close()
 	wait("a browser that stopped reading")
+	stalled.Body.Close()
+	b.close()
 
-	reading := b.open(t, "/api/v1/events?slow")
+	// No write deadline ends this one: only the shutdown can.
+	streamWriteTimeout = time.Hour
+	streams, endStreams := context.WithCancel(context.Background())
+	b = newStreamBench(t, h2, streams, engine, nil)
+	defer b.close()
+	reading := b.open(t, "/api/v1/events")
 	defer reading.Body.Close()
 	go func() { _, _ = io.Copy(io.Discard, reading.Body) }()
 	endStreams()

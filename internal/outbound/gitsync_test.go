@@ -462,8 +462,16 @@ func TestSyncPushEndsWithItsLease(t *testing.T) {
 	b.run(s)
 	b.push(unreachable(t, newSSHRemote(t)), "a", b.commit("one"))
 	b.result()
-	// Let go, it is tried no more: the push loop runs only the push held.
-	b.idle(s)
+	// Let go, it is tried no more: the push loop runs only the push held. Its results are drained meanwhile, or a
+	// regression that kept trying would block the bench's subscription instead of failing.
+	eventually(t, "the push outlived its lease", func() bool {
+		for len(b.results) > 0 {
+			<-b.results
+		}
+		s.Sync.mu.Lock()
+		defer s.Sync.mu.Unlock()
+		return s.Sync.Push == nil
+	})
 }
 
 // The engine asking again for the push held renews its lease and keeps its backoff; another ID starts over.
