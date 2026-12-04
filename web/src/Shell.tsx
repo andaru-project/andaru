@@ -402,7 +402,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
             </Alert>
           );
         })()}
-        {capabilities.has('configuration.apply') && changes.data?.setup && pathname !== '/setup' && (
+        {capabilities.has('configuration.apply') && changes.data?.setup && pending?.kind !== 'awaiting' && pending?.kind !== 'activating' && pathname !== '/setup' && (
           <Alert color="blue" role="status" title={t('shell.setup.title')}>
             {t('shell.setup.text')} <Anchor component={Link} to="/setup">{t('shell.setup.link')}</Anchor>
           </Alert>

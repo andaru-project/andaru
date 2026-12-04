@@ -3490,6 +3490,7 @@ export interface CatalogArgs {
   "setup.load.error": Record<never, never>;
   "setup.load.loading": Record<never, never>;
   "setup.load.retry": Record<never, never>;
+  "setup.management.address": Record<never, never>;
   "setup.management.dhcpEnd": Record<never, never>;
   "setup.management.dhcpStart": Record<never, never>;
   "setup.management.interface": Record<never, never>;

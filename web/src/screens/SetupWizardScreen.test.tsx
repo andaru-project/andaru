@@ -111,6 +111,77 @@ describe('SetupWizardScreen', () => {
     for (const rule of sent.operations.filter((op) => op.collection === 'rules')) expect(rule.value?.from).toEqual({ zones: ['z1'], addresses: [] });
   });
 
+  it('keeps every port of a reset box\'s management network out of the WAN choice, and picks a port that is up', async () => {
+    const links = [
+      ...sampleLinks,
+      { name: 'enp3s0', index: 5, operState: 'down', linkType: 'ether', linkAddress: '52:54:00:aa:bb:03', permanentAddress: '52:54:00:aa:bb:03', mtu: 1500, addresses: [] },
+      { name: 'enp4s0', index: 6, operState: 'up', linkType: 'ether', linkAddress: '52:54:00:aa:bb:04', permanentAddress: '52:54:00:aa:bb:04', mtu: 1500, addresses: [] },
+    ];
+    fetchRoutes({
+      '/api/v1/status/system': { version: '0.5.0-a.5', hostname: 'localhost', time: '2026-11-24T17:00:00Z', bootedAt: null },
+      '/api/v1/status/links': { items: links },
+      // Management on a VLAN of a bond of enp1s0 and enp2s0: no management port of its own.
+      '/api/v1/config': {
+        savedVersion: '1',
+        value: {
+          links: [
+            { id: 'p1', name: 'lan0', kind: 'ethernet', permanentMac: '52:54:00:AA:BB:01', mtu: 1500, enabled: true },
+            { id: 'p2', name: 'lan1', kind: 'ethernet', permanentMac: '52:54:00:aa:bb:02', mtu: 1500, enabled: true },
+            { id: 'b1', name: 'bond0', kind: 'bond', members: ['p1', 'p2'], mtu: 1500, enabled: true },
+            { id: 'v1', name: 'bond0.10', kind: 'vlan', parent: 'b1', vlanId: 10, mtu: 1500, enabled: true },
+          ],
+          segments: [{ id: 's1', name: 'Management LAN', link: 'v1', zone: 'z1', addressing: { ipv4: { mode: 'static', addresses: ['10.0.5.1/24'] }, ipv6: { mode: 'none' } } }],
+          zones: [{ id: 'z1', name: 'LAN' }],
+          management: { segment: 's1' },
+          roles: [],
+        },
+      },
+    });
+    const admin = session(['status.read', 'configuration.read', 'configuration.write', 'configuration.apply']);
+    render(<SetupWizardScreen api={new ApiClient('csrf-tok')} session={admin} onComplete={vi.fn()} />);
+
+    await userEvent.click(await screen.findByRole('button', { name: /Next: Management LAN/i }));
+    expect(await screen.findByText('bond0.10')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Next: WAN/i }));
+    const wan = screen.getByLabelText(/^WAN interface/, { selector: 'input' });
+    expect(wan).toHaveValue('enp4s0 (52:54:00:aa:bb:04) · up');
+    await userEvent.click(wan);
+    expect(await screen.findByRole('option', { name: /^enp3s0/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /^enp1s0/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /^enp2s0/ })).not.toBeInTheDocument();
+  });
+
+  it('asks for a DHCP pool when the saved management address is not a /24, and stops on a failed configuration read', async () => {
+    let fail = true;
+    fetchRoutes({
+      '/api/v1/status/system': { version: '0.5.0-a.5', hostname: 'localhost', time: '2026-11-24T17:00:00Z', bootedAt: null },
+      '/api/v1/status/links': { items: sampleLinks },
+      '/api/v1/config': () => (fail
+        ? new Response(JSON.stringify({ error: { code: 'STORE_UNAVAILABLE', message: 'The store is unavailable.', details: [] } }), { status: 503, headers: { 'Content-Type': 'application/json' } })
+        : new Response(JSON.stringify({
+          savedVersion: '1',
+          value: {
+            links: [{ id: 'l1', name: 'lan0', kind: 'ethernet', permanentMac: '52:54:00:aa:bb:01', mtu: 1500, enabled: true }],
+            segments: [{ id: 's1', name: 'Management LAN', link: 'l1', zone: 'z1', addressing: { ipv4: { mode: 'static', addresses: ['10.0.0.1/16'] }, ipv6: { mode: 'none' } } }],
+            zones: [{ id: 'z1', name: 'LAN' }],
+            management: { segment: 's1' },
+            roles: [],
+          },
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } })),
+    });
+    const admin = session(['status.read', 'configuration.read', 'configuration.write', 'configuration.apply']);
+    render(<SetupWizardScreen api={new ApiClient('csrf-tok')} session={admin} onComplete={vi.fn()} />);
+
+    // A failed read is no empty box: the assistant offers a retry, not a management port to pick.
+    expect(await screen.findByText('The store is unavailable.')).toBeInTheDocument();
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: /Retry/i }));
+    await userEvent.click(await screen.findByRole('button', { name: /Next: Management LAN/i }));
+    expect(await screen.findByText('10.0.0.1/16')).toBeInTheDocument();
+    expect(screen.getByLabelText('DHCP pool start')).toHaveValue('');
+    expect(screen.getByRole('button', { name: /Next: WAN/i })).toBeDisabled();
+  });
+
   it('retains confirmation controls if setHostname fails and rejects terminal failed applies', async () => {
     let applyCount = 0;
     fetchRoutes({
