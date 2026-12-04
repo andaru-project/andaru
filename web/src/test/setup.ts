@@ -1,11 +1,19 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 import { FakeEventSource } from './events';
+
+// A wait ends when what it waits for happens; its bound only reports a wait that never would. The 1 s defaults
+// were shorter than a slow CI runner takes to render a long flow, and failed waits that were about to end.
+const waitBound = 10_000;
+configure({ asyncUtilTimeout: waitBound });
+const viWaitFor = vi.waitFor;
+vi.waitFor = ((callback, options) => viWaitFor(callback, typeof options === 'number' ? options : { timeout: waitBound, ...options })) as typeof vi.waitFor;
 
 afterEach(() => {
   cleanup();
   FakeEventSource.opened = [];
+  vi.useRealTimers();
 });
 vi.stubGlobal('EventSource', FakeEventSource);
 class ResizeObserverStub {

@@ -2,7 +2,7 @@ import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
-import { render, screen } from '../test/render';
+import { act, fireEvent, render, screen } from '../test/render';
 import { HistoryRetentionPanel } from './HistoryRetentionPanel';
 
 function show(canWrite = true, onSessionLost = vi.fn()) {
@@ -39,11 +39,13 @@ it('keeps 100 while unset and refuses fewer than 10', async () => {
   show();
   const input = await screen.findByLabelText('Saved versions to keep');
   expect(input).toHaveValue('100');
-  await userEvent.clear(input);
-  await userEvent.type(input, '9');
-  expect(await screen.findByText('Enter a whole number from 10 to 100000.')).toBeInTheDocument();
+  // Testing Library's waits, user-event's among them, run on setTimeout: the clock is faked once they are done.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  fireEvent.change(input, { target: { value: '9' } });
+  expect(screen.getByText('Enter a whole number from 10 to 100000.')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-  await new Promise((resolve) => setTimeout(resolve, 400));
+  // Any count the panel had asked for would be sent now.
+  act(() => { vi.runAllTimers(); });
   expect(fetchMock.mock.calls.some(([url]) => String(url).includes('retention'))).toBe(false);
 });
 

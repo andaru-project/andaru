@@ -11,6 +11,7 @@ import { setTimeZone } from './timezone';
 import { fetchRoutes, jsonResponse } from './test/fetch';
 import { apply, plain, pointers, session } from './test/fixtures';
 import { act, render, screen, waitFor, within } from './test/render';
+import { polled } from './test/timers';
 import userEvent from '@testing-library/user-event';
 
 const reader = session(['configuration.read']);
@@ -414,8 +415,7 @@ it('asks again every 15 seconds whether decisions wait, while it cannot tell', a
   const previews = () => fetchMock.mock.calls.filter(([url]) => url === '/api/v1/config/upgrade/preview').length;
   const before = previews();
   down = false;
-  act(() => { vi.advanceTimersByTime(15_000); });
-  expect(previews()).toBe(before + 1);
+  await polled(15_000, () => expect(previews()).toBe(before + 1));
   expect(await screen.findByRole('link', { name: 'Answer the questions' })).toBeInTheDocument();
 });
 
@@ -624,8 +624,8 @@ it('lets the user pick a display time zone from the account menu and updates tim
   const menu = await screen.findByRole('menu');
   expect(within(menu).getByText('admin')).toBeInTheDocument();
   expect(within(menu).getByText('Administrator')).toBeInTheDocument();
-  await user.click(await screen.findByRole('menuitem', { name: 'Time zone…' }, { timeout: 5000 }));
-  const input = await screen.findByRole('combobox', { name: 'Time zone' }, { timeout: 5000 });
+  await user.click(await screen.findByRole('menuitem', { name: 'Time zone…' }));
+  const input = await screen.findByRole('combobox', { name: 'Time zone' });
   await user.clear(input);
   await user.paste('Europe/Berlin');
   await user.keyboard('{ArrowDown}{Enter}');
