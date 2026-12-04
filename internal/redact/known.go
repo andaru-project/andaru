@@ -17,33 +17,35 @@ var known atomic.Pointer[learnt]
 
 type learnt struct{ text, data []string }
 
+// learning guards base, the values Learn learnt, and added, those Add learnt since.
+var (
+	learning sync.Mutex
+	base     []secret.SecretValue
+	added    []secret.SecretValue
+)
+
 // Learn makes values the secrets this process's outputs scrub, in place of those it knew, Add's too.
 func Learn(values []secret.SecretValue) {
-	adding.Lock()
-	defer adding.Unlock()
-	added = nil
+	learning.Lock()
+	defer learning.Unlock()
+	base, added = values, nil
 	known.Store(&learnt{Forms(values), DataForms(values)})
 }
 
-// added are the values Add learnt, which it learns again with each new one.
-var (
-	adding sync.Mutex
-	added  []secret.SecretValue
-)
-
-// Add makes values secrets this process's outputs scrub too, beside those Add learnt before: a helper learns each
-// secret as it reads one, and a library or a tool it runs on one may print it in an error.
+// Add makes values secrets this process's outputs scrub too, beside those it knew: a helper learns each secret as it
+// reads one, and a library or a tool it runs on one may print it in an error.
 func Add(values ...secret.SecretValue) {
-	adding.Lock()
-	defer adding.Unlock()
+	learning.Lock()
+	defer learning.Unlock()
 	n := len(added)
 	for _, v := range values {
-		if !slices.Contains(added, v) {
+		if !slices.Contains(added, v) && !slices.Contains(base, v) {
 			added = append(added, v)
 		}
 	}
 	if len(added) > n {
-		known.Store(&learnt{Forms(added), DataForms(added)})
+		all := slices.Concat(base, added)
+		known.Store(&learnt{Forms(all), DataForms(all)})
 	}
 }
 

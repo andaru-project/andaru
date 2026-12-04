@@ -2,6 +2,7 @@ package generation
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 
@@ -38,13 +39,20 @@ func TestHelpersLearnTheSecretsTheyPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIcert-sync-key\n-----END PRIVATE KEY-----\n"
+	saved := lookupWebUser
+	lookupWebUser = func() (int, int, error) { return os.Getuid(), os.Getgid(), nil }
+	defer func() { lookupWebUser = saved }()
 	r := b.r
 	r.Root, r.StateDir = t.TempDir(), ""
-	r.Run = func(context.Context, string, ...string) ([]byte, error) { return nil, nil }
-	if err := r.SyncCertificates(t.Context(), CertSync{KeepWeb: true, IPsec: map[string]string{"private/crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f.key": key, "x509/crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f.pem": "CERT-sync-not-a-secret"}}); err != nil {
+	if err := os.MkdirAll(r.Root+"/run/andaru-web", 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for v, want := range map[string]bool{"KEY-generation-file": true, "tok-alpha-bus": true, "MC4CAQAwBQYDK2VwBCIEIcert-sync-key": true,
+	r.Run = func(context.Context, string, ...string) ([]byte, error) { return nil, nil }
+	if err := r.SyncCertificates(t.Context(), CertSync{Web: &CertPair{Cert: "CERT-web", Key: strings.ReplaceAll(key, "cert-sync-key", "web-key")},
+		Addons: map[string]map[string]string{"proxy": {"web.key": strings.ReplaceAll(key, "cert-sync-key", "addon-key")}}, IPsec: map[string]string{"private/crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f.key": key, "x509/crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f.pem": "CERT-sync-not-a-secret"}}); err != nil {
+		t.Fatal(err)
+	}
+	for v, want := range map[string]bool{"KEY-generation-file": true, "tok-alpha-bus": true, "MC4CAQAwBQYDK2VwBCIEIcert-sync-key": true, "MC4CAQAwBQYDK2VwBCIEIweb-key": true, "MC4CAQAwBQYDK2VwBCIEIaddon-key": true,
 		"CERT-not-a-secret": false, "CERT-sync-not-a-secret": false} {
 		if known(v) != want {
 			t.Errorf("%s learnt: %v", v, !want)

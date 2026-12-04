@@ -188,16 +188,17 @@ func TestStderr(t *testing.T) {
 	}
 }
 
-// Add learns values beside those it learnt before, once each; Learn replaces them.
+// Add learns values beside those known before, once each; Learn replaces them all.
 func TestAdd(t *testing.T) {
 	defer Learn(nil)
 	Add("hunter2!x")
-	Add("s3cr3t-T0ken", "hunter2!x")
+	Add("s3cr3t-T0ken")
+	Add("hunter2!x")
 	if got := Text("hunter2!x s3cr3t-T0ken", Known()); got != "*** ***" || len(added) != 2 {
 		t.Fatalf("scrubbed %q, added %d", got, len(added))
 	}
 	Learn([]secret.SecretValue{"other-value"})
-	if Add("third-value"); Text("hunter2!x third-value", Known()) != "hunter2!x ***" {
-		t.Fatal("Learn kept what Add learnt")
+	if Add("third-value"); Text("hunter2!x third-value other-value", Known()) != "hunter2!x *** ***" {
+		t.Fatal("Learn kept what Add learnt, or Add forgot what Learn learnt")
 	}
 }

@@ -219,9 +219,11 @@ func placedSecrets(path string, data []byte) []string {
 // learn adds secrets a helper read (keys, passwords, tokens it places) to those its logs are scrubbed of
 // (redact.Add): a tool it runs on one may print it in an error.
 func learn(values ...string) {
-	for _, v := range values {
-		redact.Add(secret.SecretValue(v))
+	learnt := make([]secret.SecretValue, len(values))
+	for i, v := range values {
+		learnt[i] = secret.SecretValue(v)
 	}
+	redact.Add(learnt...)
 }
 
 // storedName is where a generation keeps one file: keyed by its whole path, so two files that share a basename in
