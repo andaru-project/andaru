@@ -2415,7 +2415,7 @@
   "engine.config.ipsec.zoneRequired": "An enabled connection needs a zone.",
   "engine.config.legacy.decisionUnknown": "No decision is called \"{decision}\".",
   "engine.config.logs.forwardingCaNotTls": "A certificate authority checks the server only over TLS.",
-  "engine.config.logs.forwardingHostInvalid": "Expected a host name or a unicast IP address, with no scheme, port or path.",
+  "engine.config.logs.forwardingHostInvalid": "Expected a host name or a unicast IP address that is not link-local, with no scheme, port or path.",
   "engine.config.logs.forwardingSourceTwice": "This source is listed twice.",
   "engine.config.logs.forwardingTlsAddress": "Over TLS, name the server by a host name its certificate carries, not by an IP address.",
   "engine.config.metrics.listenRequired": "Name at least one segment or virtual address to listen on.",
