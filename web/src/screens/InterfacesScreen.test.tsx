@@ -407,11 +407,12 @@ it('offers no IPv6 on the management segment, and asks to remove IPv6 it has', a
   await user.click(await screen.findByRole('button', { name: 'Edit LAN port' }));
   const panel = await screen.findByRole('dialog');
   const method = within(panel).getByLabelText(/^IPv6 method/);
-  expect(within(panel).getByText('The management segment has no IPv6.')).toBeInTheDocument();
+  expect(within(panel).getByText('The management segment cannot use IPv6.')).toBeInTheDocument();
   expect(within(method).getAllByRole('option').filter((option) => !(option as HTMLOptionElement).disabled).map((option) => option.textContent)).toEqual(['None']);
   await user.click(within(panel).getByRole('button', { name: 'Save interface' }));
 
-  expect(within(panel).getByText('The management segment takes no IPv6. Choose None.')).toBeInTheDocument();
+  expect(within(panel).getByText('The management segment cannot have IPv6. Choose None.')).toBeInTheDocument();
+  expect(method).toHaveFocus();
   expect(sent).not.toHaveBeenCalled();
   await user.selectOptions(method, 'none');
   await user.click(within(panel).getByRole('button', { name: 'Save interface' }));

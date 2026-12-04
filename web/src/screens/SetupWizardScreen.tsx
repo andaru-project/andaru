@@ -371,6 +371,7 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
 
                 <TextInput
                   label={t('setup.management.ipv4.address')}
+                  description={t('setup.management.ipv4.description')}
                   placeholder="192.168.1.1/24"
                   value={draft.mgmtIpv4Address}
                   onChange={(e) => {
