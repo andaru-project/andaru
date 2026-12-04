@@ -88,6 +88,10 @@ type Service struct {
 	// syncLease is how long a push is tried after the engine last asked for it; zero is 30 minutes, three of the
 	// engine's re-asks while the remote is unreachable.
 	syncLease time.Duration
+	// handled, if set, is called each time handling a delivery job from the bus returns, finished or not. For tests.
+	handled func()
+	// ddnsWaits, if set, is called each time a dynamic DNS job waits for a slot. For tests.
+	ddnsWaits func()
 
 	feeds   feeds
 	sent    *sent
@@ -321,7 +325,11 @@ func (s *Service) session(ctx context.Context) error {
 				running.Add(1)
 				go func(m bus.Message) {
 					defer running.Done()
-					if s.handle(ctx, c, m) {
+					finished := s.handle(ctx, c, m)
+					if s.handled != nil {
+						s.handled()
+					}
+					if finished {
 						select {
 						case done <- m.Seq:
 						case <-ctx.Done():

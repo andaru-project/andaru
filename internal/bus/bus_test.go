@@ -679,11 +679,37 @@ func TestStaleAckLeavesTheGap(t *testing.T) {
 		if !gap.Gap || gap.Seq == 0 {
 			t.Fatalf("got %+v, want a gap past event 1", gap)
 		}
-		if err := web.Ack("ui", gap.Seq-1); err != nil {
-			t.Fatal(err)
-		}
-		time.Sleep(100 * time.Millisecond)
+		h.ackHandled(web, "ui", gap.Seq-1)
 		web.Close()
+	}
+}
+
+// ackHandled acks seq for c's consumer name and waits until the bus has acted on the ack.
+func (h *harness) ackHandled(c *Client, name string, seq int64) {
+	h.t.Helper()
+	var r *reading
+	h.eventually(func() bool {
+		h.bus.mu.Lock()
+		defer h.bus.mu.Unlock()
+		for conn := range h.bus.conns {
+			conn.mu.Lock()
+			if x := conn.reads[name]; x != nil && !x.a.taken && !x.a.closed {
+				r = x
+			}
+			conn.mu.Unlock()
+		}
+		return r != nil
+	})
+	// The second ack wakes the delivery only once it is done with the first.
+	for range 2 {
+		if err := c.Ack(name, seq); err != nil {
+			h.t.Fatal(err)
+		}
+		// Refused once the connection has read the ack before it.
+		if err := c.Publish(ctx(h.t), "not/granted", []byte("{}"), false); !errors.As(err, new(*RefusedError)) {
+			h.t.Fatalf("the barrier publish: %v", err)
+		}
+		h.eventually(func() bool { return len(r.signal) == 0 })
 	}
 }
 

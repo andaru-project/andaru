@@ -34,7 +34,7 @@ func TestMain(m *testing.M) {
 			}
 			_, _ = io.WriteString(os.Stdout, "[]"+strings.Repeat(" ", n-2))
 			if mode == "oversize" {
-				time.Sleep(5 * time.Second)
+				time.Sleep(time.Hour) // until killed
 			}
 		case "interrupted":
 			_, _ = io.WriteString(os.Stdout, "[]")
@@ -47,7 +47,7 @@ func TestMain(m *testing.M) {
 			os.Exit(42)
 		case "hang":
 			_, _ = io.WriteString(os.Stdout, "partial")
-			time.Sleep(5 * time.Second)
+			time.Sleep(time.Hour) // until killed
 		default:
 			os.Exit(92)
 		}
@@ -172,9 +172,7 @@ func TestReadCommandBoundsAndCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Run("exact stdout boundary", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		body, err := readCommand(ctx, executable, "--inventory-helper", "boundary")
+		body, err := readCommand(context.Background(), executable, "--inventory-helper", "boundary")
 		if err != nil || len(body) != 4*1024*1024 {
 			t.Fatalf("exact boundary rejected: bytes=%d err=%v", len(body), err)
 		}
@@ -184,15 +182,15 @@ func TestReadCommandBoundsAndCancellation(t *testing.T) {
 	})
 	t.Run("oversize terminates and reaps child", func(t *testing.T) {
 		pidFile := filepath.Join(t.TempDir(), "pid")
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		// The child never ends on its own: readCommand returns before the context's backstop only if it killed it.
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		started := time.Now()
 		body, err := readCommand(ctx, executable, "--inventory-helper", "oversize", pidFile)
 		if !errors.Is(err, errOutputLimit) || body != nil {
 			t.Fatalf("oversize not rejected at the reader: bytes=%d err=%v", len(body), err)
 		}
-		if elapsed := time.Since(started); elapsed >= 2*time.Second {
-			t.Fatalf("oversize child survived until its context deadline: %v", elapsed)
+		if ctx.Err() != nil {
+			t.Fatal("oversize child survived until its context deadline")
 		}
 		assertReaped(t, pidFile)
 	})
@@ -214,12 +212,21 @@ func TestReadCommandBoundsAndCancellation(t *testing.T) {
 			t.Fatalf("missing/unbounded diagnostic: body=%q err=%v", body, err)
 		}
 	})
-	t.Run("deadline cancels and reaps child", func(t *testing.T) {
+	t.Run("cancellation kills and reaps child", func(t *testing.T) {
 		pidFile := filepath.Join(t.TempDir(), "pid")
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		backstop, stop := context.WithTimeout(context.Background(), time.Minute) // ends the wait for a child that never writes its pid
+		defer stop()
+		ctx, cancel := context.WithCancel(backstop)
 		defer cancel()
+		go func() {
+			// Cancelled once the child runs: before, readCommand would not start it at all.
+			for data, _ := os.ReadFile(pidFile); len(data) == 0 && ctx.Err() == nil; data, _ = os.ReadFile(pidFile) {
+				time.Sleep(time.Millisecond)
+			}
+			cancel()
+		}()
 		body, err := readCommand(ctx, executable, "--inventory-helper", "hang", pidFile)
-		if !errors.Is(err, context.DeadlineExceeded) || body != nil {
+		if !errors.Is(err, context.Canceled) || body != nil {
 			t.Fatalf("cancelled command became success/wrong error: %q, %v", body, err)
 		}
 		assertReaped(t, pidFile)

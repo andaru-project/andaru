@@ -255,12 +255,29 @@ func countRows(t *testing.T, b *Bus, table string) int {
 
 // A queue behind the cap's cut keeps its cursor, so it learns of its gap.
 func TestQueueBehindTheCutHasItsGap(t *testing.T) {
+	stopped := make(chan string, 16)
+	readerStopped = func(consumer string) {
+		select {
+		case stopped <- consumer:
+		default: // never hold up the bus
+		}
+	}
+	t.Cleanup(func() { readerStopped = nil }) // after the bus closes, which waits for its readers
 	b, _, addonSock := openTokenBus(t)
 	c := queueClient(t, b, addonSock, false)
 	if err := c.Listen(ctx(t), renewed); err != nil {
 		t.Fatal(err)
 	}
 	c.Close()
+	// A reader still running would read past the event below, which the queue does not take, before the cut. It is
+	// released as its connection closes, before its last pass ends, so wait for the reader itself.
+	for name := ""; name != queueName("addon.sample"); {
+		select {
+		case name = <-stopped:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the queue's reader outlived its connection")
+		}
+	}
 	if err := b.Publish("other/topic", []byte(`{}`), true); err != nil {
 		t.Fatal(err)
 	}

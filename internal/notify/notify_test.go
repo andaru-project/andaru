@@ -395,16 +395,21 @@ func TestChangeSortsFirst(t *testing.T) {
 	b := newBench(t)
 	other := full
 	other.Key = "other"
-	b.publish("disk", full)
-	b.changed()
-	time.Sleep(5 * time.Millisecond)
-	b.publish("disk", other)
-	b.changed()
-	time.Sleep(5 * time.Millisecond)
 	changed := full
 	changed.Detail = plain("92% used")
-	b.publish("disk", changed)
-	b.changed()
+	// Each a millisecond after the last: a raise is dated by its event.
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i, r := range []Raise{full, other, changed} {
+		payload, err := json.Marshal(bus.Event{ID: fmt.Sprint("e", i), Type: RaisedType, Time: start.Add(time.Duration(i) * time.Millisecond),
+			Source: "disk", Data: r})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := b.events.Publish("notification/disk", payload, true); err != nil {
+			t.Fatal(err)
+		}
+		b.changed()
+	}
 	if got := b.active(); got[0].Key != full.Key {
 		t.Fatalf("the changed one sorts after %q", got[0].Key)
 	}

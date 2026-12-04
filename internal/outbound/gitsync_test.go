@@ -225,8 +225,22 @@ func newSyncBench(t *testing.T) *syncBench {
 	return b
 }
 
-func (b *syncBench) start() {
-	b.run(&Service{syncLocal: b.local, syncBackoff: func(int) time.Duration { return 20 * time.Millisecond }})
+func (b *syncBench) start() *Service {
+	s := &Service{syncLocal: b.local, syncBackoff: func(int) time.Duration { return 20 * time.Millisecond }}
+	b.run(s)
+	return s
+}
+
+// idle waits until s holds no push: none runs, and none will, until the engine asks for another. What the last
+// attempt published is on its way to the bench by then.
+func (b *syncBench) idle(s *Service) {
+	b.t.Helper()
+	eventually(b.t, "a push is still held", func() bool {
+		s.Sync.mu.Lock()
+		defer s.Sync.mu.Unlock()
+		return s.Sync.Push == nil
+	})
+	b.bus.Settle()
 }
 
 // commit makes a commit in the local repository, as the engine does, and returns it.
@@ -411,7 +425,7 @@ func TestSyncUnreachablePushIsRetried(t *testing.T) {
 	remote := newSSHRemote(t)
 	gone := unreachable(t, remote)
 	commit := b.commit("one")
-	b.start()
+	s := b.start()
 	b.push(gone, "a", commit)
 	for range 2 {
 		if r := b.result(); r.ID != "a" || r.Commit != commit || r.State != gitsync.StateUnreachable || r.Error == nil {
@@ -431,10 +445,11 @@ func TestSyncUnreachablePushIsRetried(t *testing.T) {
 			break
 		}
 	}
+	b.idle(s)
 	select {
 	case r := <-b.results:
 		t.Fatalf("a replaced push was tried again: %+v", r)
-	case <-time.After(200 * time.Millisecond):
+	default:
 	}
 	b.noCredentials()
 }
@@ -442,23 +457,21 @@ func TestSyncUnreachablePushIsRetried(t *testing.T) {
 // A push the engine stops asking for, as when sync is disabled, is given up once its lease runs out.
 func TestSyncPushEndsWithItsLease(t *testing.T) {
 	b := newSyncBench(t)
-	b.run(&Service{syncLocal: b.local, syncBackoff: func(int) time.Duration { return 20 * time.Millisecond },
-		syncLease: 300 * time.Millisecond})
+	s := &Service{syncLocal: b.local, syncBackoff: func(int) time.Duration { return 20 * time.Millisecond },
+		syncLease: 300 * time.Millisecond}
+	b.run(s)
 	b.push(unreachable(t, newSSHRemote(t)), "a", b.commit("one"))
 	b.result()
-	time.Sleep(500 * time.Millisecond)
-	for len(b.results) > 0 {
-		<-b.results
-	}
-	time.Sleep(100 * time.Millisecond) // an attempt that was running
-	for len(b.results) > 0 {
-		<-b.results
-	}
-	select {
-	case r := <-b.results:
-		t.Fatalf("tried after its lease: %+v", r)
-	case <-time.After(300 * time.Millisecond):
-	}
+	// Let go, it is tried no more: the push loop runs only the push held. Its results are drained meanwhile, or a
+	// regression that kept trying would block the bench's subscription instead of failing.
+	eventually(t, "the push outlived its lease", func() bool {
+		for len(b.results) > 0 {
+			<-b.results
+		}
+		s.Sync.mu.Lock()
+		defer s.Sync.mu.Unlock()
+		return s.Sync.Push == nil
+	})
 }
 
 // The engine asking again for the push held renews its lease and keeps its backoff; another ID starts over.
@@ -755,11 +768,5 @@ func TestSyncWaitingPushLeavesWithItsLease(t *testing.T) {
 	b.run(s)
 	b.push(unreachable(t, newSSHRemote(t)), "a", b.commit("one"))
 	b.result()
-	time.Sleep(600 * time.Millisecond)
-	s.Sync.mu.Lock()
-	held := s.Sync.Push
-	s.Sync.mu.Unlock()
-	if held != nil {
-		t.Fatalf("still held after its lease: %+v", held.Job.ID)
-	}
+	b.idle(s) // within the hour its next attempt waits
 }

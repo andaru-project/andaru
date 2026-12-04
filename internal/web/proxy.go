@@ -19,10 +19,15 @@ const maxProxyBody = 17 << 20
 
 type sourceKey struct{}
 
+// dialBackend connects to the engine's socket; a variable only so that tests can connect in memory.
+var dialBackend = func(ctx context.Context, socket string) (net.Conn, error) {
+	return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", socket)
+}
+
 func newProxy(backendSocket string) http.Handler {
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", backendSocket)
+			return dialBackend(ctx, backendSocket)
 		},
 		DisableCompression:    true,
 		ForceAttemptHTTP2:     false,

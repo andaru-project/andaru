@@ -483,6 +483,10 @@ func (c *conn) listen(on bool, filter string) error {
 // deliver sends a consumer its gap and its events: the durable ones match takes, and with them, in order, those
 // from mem, which are not durable, need no ack and are dropped while a gap is pending. stop, if any, runs as it
 // ends. The client acks a gap with the gap frame's seq.
+// readerStopped, set by tests before the bus opens, learns that a consumer's reader has stopped for good: a detached
+// reader may still finish a pass, and move its cursor, until then.
+var readerStopped func(consumer string)
+
 func (c *conn) deliver(r *reading, name string, match func(seq int64, topic string) bool, mem <-chan Message, stop func(), cursor int64, gap bool) {
 	b, a := c.b, r.a
 	defer b.done.Done()
@@ -512,6 +516,9 @@ func (c *conn) deliver(r *reading, name string, match func(seq int64, topic stri
 		c.mu.Unlock()
 		if takenOver {
 			c.send(frame{Op: "detached", Consumer: name}) // the client may consume the name again
+		}
+		if readerStopped != nil {
+			readerStopped(a.name)
 		}
 	}()
 	sent := cursor

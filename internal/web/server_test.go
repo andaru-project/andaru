@@ -13,7 +13,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/engine"
@@ -123,11 +125,125 @@ func TestWebConfigurationRefusesDefaultsAndWildcards(t *testing.T) {
 	}
 }
 
+// memListener hands out connections in memory: in a synctest bubble, their waits and deadlines run on its clock, and a
+// connection's writes wait until its peer reads, as a socket's do once its buffers are full.
+type memListener struct {
+	conns chan net.Conn
+	done  chan struct{}
+	once  sync.Once
+}
+
+func newMemListener() *memListener {
+	return &memListener{conns: make(chan net.Conn), done: make(chan struct{})}
+}
+
+func (l *memListener) Accept() (net.Conn, error) {
+	select {
+	case c := <-l.conns:
+		return c, nil
+	case <-l.done:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *memListener) Close() error {
+	l.once.Do(func() { close(l.done) })
+	return nil
+}
+
+func (l *memListener) Addr() net.Addr { return memAddr }
+
+func (l *memListener) dial(ctx context.Context) (net.Conn, error) {
+	client, server := net.Pipe()
+	select {
+	case l.conns <- memConn{server}:
+		return memConn{client}, nil
+	case <-l.done:
+	case <-ctx.Done():
+	}
+	client.Close()
+	server.Close()
+	return nil, net.ErrClosed
+}
+
+var memAddr = &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 443}
+
+// memConn is a pipe with the addresses of a loopback connection, which the proxy takes the client's from.
+type memConn struct{ net.Conn }
+
+func (memConn) LocalAddr() net.Addr  { return memAddr }
+func (memConn) RemoteAddr() net.Addr { return memAddr }
+
+// streamBench is andaru-web over connections in memory, its engine serving engine, its server set by configure.
+type streamBench struct {
+	server  *httptest.Server
+	client  *http.Client
+	backend *http.Server
+	serving sync.WaitGroup // the engine's and andaru-web's handlers
+}
+
+func newStreamBench(t *testing.T, h2 bool, streams context.Context, engine http.HandlerFunc, configure func(*http.Server)) *streamBench {
+	backendListener := newMemListener()
+	previous := dialBackend
+	dialBackend = func(ctx context.Context, _ string) (net.Conn, error) { return backendListener.dial(ctx) }
+	t.Cleanup(func() { dialBackend = previous })
+	b := &streamBench{}
+	b.backend = &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b.serving.Add(1)
+		defer b.serving.Done()
+		engine(w, r)
+	})}
+	go func() { _ = b.backend.Serve(backendListener) }()
+	assets := t.TempDir()
+	if err := os.WriteFile(filepath.Join(assets, "index.html"), []byte("INDEX"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	handler, err := newHandler("/run/andaru-web/engine.sock", assets, map[string]struct{}{"https://router.example": {}}, map[string]struct{}{"router.example": {}}, streams)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// close waits for these too: a proxy handler left running reads the settings a test restores after it.
+	front := newMemListener()
+	b.server = &httptest.Server{Listener: front, Config: &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b.serving.Add(1)
+		defer b.serving.Done()
+		handler.ServeHTTP(w, r)
+	})}, EnableHTTP2: h2}
+	if configure != nil {
+		configure(b.server.Config)
+	}
+	b.server.StartTLS()
+	b.client = b.server.Client()
+	b.client.Transport.(*http.Transport).DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) { return front.dial(ctx) }
+	return b
+}
+
+// close ends every connection, and waits for every handler: a bubble ends only once its goroutines do.
+func (b *streamBench) close() {
+	b.server.Close()
+	b.client.CloseIdleConnections()
+	_ = b.backend.Close()
+	b.serving.Wait()
+}
+
+func (b *streamBench) open(t *testing.T, path string) *http.Response {
+	t.Helper()
+	request, _ := http.NewRequest(http.MethodGet, b.server.URL+path, nil)
+	request.Host = "router.example"
+	response, err := b.client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response
+}
+
 // An event stream outlives the server's read and write timeouts, and its own limit on each write, and each event
 // reaches the browser as it is sent.
 func TestEventStreamOutlivesTheTimeouts(t *testing.T) {
 	for _, h2 := range []bool{false, true} {
-		t.Run(map[bool]string{false: "HTTP/1.1", true: "HTTP/2"}[h2], func(t *testing.T) { eventStreamOutlivesTheTimeouts(t, h2) })
+		t.Run(map[bool]string{false: "HTTP/1.1", true: "HTTP/2"}[h2], func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) { eventStreamOutlivesTheTimeouts(t, h2) })
+		})
 	}
 }
 
@@ -136,41 +252,17 @@ func eventStreamOutlivesTheTimeouts(t *testing.T, h2 bool) {
 	// Over HTTP/2 a write deadline resets the stream when it passes, written to or not, so it must outlast the
 	// gap between writes (200 ms here, 25 s from the engine); the server's own timeouts are shorter than either.
 	streamWriteTimeout = 300 * time.Millisecond
-	backendPath := filepath.Join(t.TempDir(), "engine.sock")
-	listener, err := net.Listen("unix", backendPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	backend := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	b := newStreamBench(t, h2, context.Background(), func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		for i := range 3 {
 			_, _ = io.WriteString(w, "data: "+strconv.Itoa(i)+"\n\n")
 			w.(http.Flusher).Flush()
 			time.Sleep(200 * time.Millisecond)
 		}
-	})}
-	go func() { _ = backend.Serve(listener) }()
-	t.Cleanup(func() { _ = backend.Close() })
-	assets := t.TempDir()
-	if err = os.WriteFile(filepath.Join(assets, "index.html"), []byte("INDEX"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	handler, err := newHandler(backendPath, assets, map[string]struct{}{"https://router.example": {}}, map[string]struct{}{"router.example": {}}, context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := httptest.NewUnstartedServer(handler)
-	server.Config.ReadTimeout, server.Config.WriteTimeout = 100*time.Millisecond, 100*time.Millisecond
-	server.EnableHTTP2 = h2
-	server.StartTLS()
-	defer server.Close()
+	}, func(s *http.Server) { s.ReadTimeout, s.WriteTimeout = 100*time.Millisecond, 100*time.Millisecond })
+	defer b.close()
 	for _, path := range []string{"/api/v1/events", "/api/v1/fleet/events/stream"} {
-		request, _ := http.NewRequest(http.MethodGet, server.URL+path, nil)
-		request.Host = "router.example"
-		response, err := server.Client().Do(request)
-		if err != nil {
-			t.Fatal(err)
-		}
+		response := b.open(t, path)
 		defer response.Body.Close()
 		if want := map[bool]int{false: 1, true: 2}[h2]; response.ProtoMajor != want {
 			t.Fatalf("HTTP/%d, want HTTP/%d", response.ProtoMajor, want)
@@ -186,7 +278,11 @@ func eventStreamOutlivesTheTimeouts(t *testing.T, h2 bool) {
 	}
 }
 
-// A stream ends, and lets go of the engine, when its browser stops reading and when andaru-web shuts down.
+// A stream ends, and lets go of the engine, when its browser stops reading and when andaru-web shuts down. Not in a
+// synctest bubble: a write that waits for the stalled browser holds the proxy's flush lock, which its first flush may
+// then wait for, and a goroutine waiting for a lock keeps the bubble's clock, and so the write's deadline, from moving.
+// Over a pipe the stall needs no socket buffers to fill (over HTTP/2, only the client's flow-control window), and the
+// write deadline is the only wait.
 func TestEventStreamEndsWhenStalledOrShutDown(t *testing.T) {
 	for _, h2 := range []bool{false, true} {
 		t.Run(map[bool]string{false: "HTTP/1.1", true: "HTTP/2"}[h2], func(t *testing.T) { eventStreamEndsWhenStalledOrShutDown(t, h2) })
@@ -196,14 +292,9 @@ func TestEventStreamEndsWhenStalledOrShutDown(t *testing.T) {
 func eventStreamEndsWhenStalledOrShutDown(t *testing.T, h2 bool) {
 	defer func(previous time.Duration) { streamWriteTimeout = previous }(streamWriteTimeout)
 	streamWriteTimeout = 200 * time.Millisecond
-	backendPath := filepath.Join(t.TempDir(), "engine.sock")
-	listener, err := net.Listen("unix", backendPath)
-	if err != nil {
-		t.Fatal(err)
-	}
 	ended := make(chan struct{}, 2)
 	chunk := "data: " + strings.Repeat("x", 32<<10) + "\n\n"
-	backend := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	engine := func(w http.ResponseWriter, r *http.Request) {
 		defer func() { ended <- struct{}{} }()
 		w.Header().Set("Content-Type", "text/event-stream")
 		for r.Context().Err() == nil {
@@ -211,35 +302,7 @@ func eventStreamEndsWhenStalledOrShutDown(t *testing.T, h2 bool) {
 				return
 			}
 			w.(http.Flusher).Flush()
-			if r.URL.Query().Has("slow") {
-				time.Sleep(50 * time.Millisecond)
-			}
 		}
-	})}
-	go func() { _ = backend.Serve(listener) }()
-	t.Cleanup(func() { _ = backend.Close() })
-	assets := t.TempDir()
-	if err = os.WriteFile(filepath.Join(assets, "index.html"), []byte("INDEX"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	streams, endStreams := context.WithCancel(context.Background())
-	handler, err := newHandler(backendPath, assets, map[string]struct{}{"https://router.example": {}}, map[string]struct{}{"router.example": {}}, streams)
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := httptest.NewUnstartedServer(handler)
-	server.EnableHTTP2 = h2
-	server.StartTLS()
-	defer server.Close()
-	open := func(query string) *http.Response {
-		t.Helper()
-		request, _ := http.NewRequest(http.MethodGet, server.URL+"/api/v1/events"+query, nil)
-		request.Host = "router.example"
-		response, err := server.Client().Do(request)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return response
 	}
 	wait := func(what string) {
 		t.Helper()
@@ -250,11 +313,20 @@ func eventStreamEndsWhenStalledOrShutDown(t *testing.T, h2 bool) {
 		}
 	}
 
-	stalled := open("")
-	defer stalled.Body.Close()
-	wait("a browser that stopped reading")
+	func() { // closed before the deadline below changes, even when the wait fails
+		b := newStreamBench(t, h2, context.Background(), engine, nil)
+		defer b.close()
+		stalled := b.open(t, "/api/v1/events")
+		defer stalled.Body.Close()
+		wait("a browser that stopped reading")
+	}()
 
-	reading := open("?slow")
+	// No write deadline ends this one: only the shutdown can.
+	streamWriteTimeout = time.Hour
+	streams, endStreams := context.WithCancel(context.Background())
+	b := newStreamBench(t, h2, streams, engine, nil)
+	defer b.close()
+	reading := b.open(t, "/api/v1/events")
 	defer reading.Body.Close()
 	go func() { _, _ = io.Copy(io.Discard, reading.Body) }()
 	endStreams()
