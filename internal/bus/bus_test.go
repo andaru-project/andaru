@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/redact"
@@ -29,16 +30,25 @@ type harness struct {
 	dir    string
 	bus    *Bus
 	socket string
+	mem    *memListener // instead of the socket, in a synctest bubble
 	opt    Options
 }
 
-func newHarness(t *testing.T, o Options) *harness {
+func newHarness(t *testing.T, o Options) *harness { return openHarness(t, o, false) }
+
+// newMemHarness is newHarness with its clients connected in memory, for a test in a synctest bubble.
+func newMemHarness(t *testing.T, o Options) *harness { return openHarness(t, o, true) }
+
+func openHarness(t *testing.T, o Options, mem bool) *harness {
 	dir, err := os.MkdirTemp("", "bus") // a Unix socket path must stay short
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	h := &harness{t: t, dir: dir, opt: o}
+	if mem {
+		h.mem = newMemListener()
+	}
 	h.start()
 	t.Cleanup(func() { h.bus.Close() })
 	return h
@@ -46,11 +56,17 @@ func newHarness(t *testing.T, o Options) *harness {
 
 func (h *harness) start() {
 	h.t.Helper()
-	h.socket = filepath.Join(h.dir, "bus.sock")
-	_ = os.Remove(h.socket)
-	l, err := net.Listen("unix", h.socket)
-	if err != nil {
-		h.t.Fatal(err)
+	var l net.Listener
+	if h.mem != nil {
+		h.mem = newMemListener() // the bus closes its listeners
+		l = h.mem
+	} else {
+		h.socket = filepath.Join(h.dir, "bus.sock")
+		_ = os.Remove(h.socket)
+		var err error
+		if l, err = net.Listen("unix", h.socket); err != nil {
+			h.t.Fatal(err)
+		}
 	}
 	o := h.opt
 	o.Path = filepath.Join(h.dir, "bus.db")
@@ -59,6 +75,7 @@ func (h *harness) start() {
 	}
 	o.Authenticate = func(_, token string) bool { return token == "secret" }
 	o.Listeners = map[string]net.Listener{"test": l}
+	var err error
 	if h.bus, err = Open(o); err != nil {
 		h.t.Fatal(err)
 	}
@@ -74,14 +91,64 @@ func (h *harness) restart() {
 
 func (h *harness) dial(user string) *Client {
 	h.t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	c, err := Dial(ctx, h.socket, user, "secret")
+	c, err := h.dialAs(user, "secret")
 	if err != nil {
 		h.t.Fatalf("dial %s: %v", user, err)
 	}
 	h.t.Cleanup(func() { c.Close() })
 	return c
+}
+
+// dialAs connects as user with token, over the socket or in memory.
+func (h *harness) dialAs(user, token string) (*Client, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if h.mem != nil {
+		return h.mem.dial(ctx, user, token)
+	}
+	return Dial(ctx, h.socket, user, token)
+}
+
+// memListener hands out connections in memory: in a synctest bubble, their waits are durably blocking, as a Unix
+// socket's are not, so synctest.Wait returns once the bus and its clients are idle.
+type memListener struct {
+	conns chan net.Conn
+	done  chan struct{}
+	once  sync.Once
+}
+
+func newMemListener() *memListener {
+	return &memListener{conns: make(chan net.Conn), done: make(chan struct{})}
+}
+
+func (l *memListener) Accept() (net.Conn, error) {
+	select {
+	case c := <-l.conns:
+		return c, nil
+	case <-l.done:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *memListener) Close() error {
+	l.once.Do(func() { close(l.done) })
+	return nil
+}
+
+func (l *memListener) Addr() net.Addr { return &net.UnixAddr{Name: "mem", Net: "unix"} }
+
+// dial connects a client as user with token.
+func (l *memListener) dial(ctx context.Context, user, token string) (*Client, error) {
+	client, server := net.Pipe()
+	select {
+	case l.conns <- server:
+		return hello(ctx, client, user, token)
+	case <-l.done:
+	case <-ctx.Done():
+	}
+	client.Close()
+	server.Close()
+	return nil, net.ErrClosed
 }
 
 func (h *harness) publish(topic, payload string, durable bool) {
@@ -106,12 +173,15 @@ func receive[T any](t *testing.T, ch <-chan T) T {
 	return zero
 }
 
+// nothing checks that ch holds nothing once every goroutine of the test's synctest bubble waits: what the bus or a
+// client sends by then is in ch, or waits to be taken from it, and nothing left waiting sends more.
 func nothing[T any](t *testing.T, ch <-chan T) {
 	t.Helper()
+	synctest.Wait()
 	select {
 	case v := <-ch:
 		t.Fatalf("unexpected %+v", v)
-	case <-time.After(200 * time.Millisecond):
+	default:
 	}
 }
 
@@ -188,8 +258,10 @@ func TestPublishScrubsSecrets(t *testing.T) {
 }
 
 // A live subscription gets durable and non-durable events from now on, and nothing once it ends.
-func TestSubscribe(t *testing.T) {
-	h := newHarness(t, Options{})
+func TestSubscribe(t *testing.T) { synctest.Test(t, testSubscribe) }
+
+func testSubscribe(t *testing.T) {
+	h := newMemHarness(t, Options{})
 	got := make(chan string, 4)
 	stop, err := h.bus.Subscribe("config/#", func(topic string, payload []byte) { got <- topic + " " + string(payload) })
 	if err != nil {
@@ -212,8 +284,10 @@ func TestSubscribe(t *testing.T) {
 
 // A durable consumer gets each durable event after its cursor once handled, in order, across restarts; a new one
 // starts at the end of the log; a handler's error retries the event.
-func TestConsume(t *testing.T) {
-	h := newHarness(t, Options{})
+func TestConsume(t *testing.T) { synctest.Test(t, testConsume) }
+
+func testConsume(t *testing.T) {
+	h := newMemHarness(t, Options{})
 	h.publish("config/head", "0", true) // before the consumer exists: not its
 	got := make(chan string, 8)
 	fail := true
@@ -355,12 +429,14 @@ func rows(t *testing.T, h *harness, table string) int {
 }
 
 // A client authenticates, publishes and subscribes within its grants only.
-func TestClientGrants(t *testing.T) {
-	h := newHarness(t, Options{})
-	if _, err := Dial(ctx(t), h.socket, "web", "wrong"); err == nil {
+func TestClientGrants(t *testing.T) { synctest.Test(t, testClientGrants) }
+
+func testClientGrants(t *testing.T) {
+	h := newMemHarness(t, Options{})
+	if _, err := h.dialAs("web", "wrong"); err == nil {
 		t.Error("a wrong token was accepted")
 	}
-	if _, err := Dial(ctx(t), h.socket, "stranger", "secret"); err == nil {
+	if _, err := h.dialAs("stranger", "secret"); err == nil {
 		t.Error("a user without grants was accepted")
 	}
 	web, addon := h.dial("web"), h.dial("addon")
@@ -390,8 +466,10 @@ func TestClientGrants(t *testing.T) {
 }
 
 // A client's durable consumer gets what it has not acked again when it reconnects, and not what it acked.
-func TestClientConsume(t *testing.T) {
-	h := newHarness(t, Options{})
+func TestClientConsume(t *testing.T) { synctest.Test(t, testClientConsume) }
+
+func testClientConsume(t *testing.T) {
+	h := newMemHarness(t, Options{})
 	web := h.dial("web")
 	if err := web.Consume(ctx(t), "ui", "config/#"); err != nil {
 		t.Fatal(err)
@@ -427,7 +505,11 @@ func TestClientConsume(t *testing.T) {
 
 // A declared consumer reads what was published before its first attach; declaring it again moves nothing.
 func TestDeclaredConsumerKeepsEarlyEvents(t *testing.T) {
-	h := newHarness(t, Options{})
+	synctest.Test(t, testDeclaredConsumerKeepsEarlyEvents)
+}
+
+func testDeclaredConsumerKeepsEarlyEvents(t *testing.T) {
+	h := newMemHarness(t, Options{})
 	h.publish("config/head", `"before"`, true)
 	if err := h.bus.Declare("web", "ui", "config/#"); err != nil {
 		t.Fatal(err)
@@ -453,8 +535,10 @@ func TestDeclaredConsumerKeepsEarlyEvents(t *testing.T) {
 }
 
 // A consumer gets at most window events before it acks.
-func TestClientConsumeWindow(t *testing.T) {
-	h := newHarness(t, Options{})
+func TestClientConsumeWindow(t *testing.T) { synctest.Test(t, testClientConsumeWindow) }
+
+func testClientConsumeWindow(t *testing.T) {
+	h := newMemHarness(t, Options{})
 	web := h.dial("web")
 	if err := web.Consume(ctx(t), "ui", "config/#"); err != nil {
 		t.Fatal(err)
@@ -477,8 +561,10 @@ func TestClientConsumeWindow(t *testing.T) {
 
 // A consumer's name is read by one attachment at a time: a new one takes it over, and the old connection is told,
 // keeps working, and may take the name back.
-func TestConsumerTakeover(t *testing.T) {
-	h := newHarness(t, Options{})
+func TestConsumerTakeover(t *testing.T) { synctest.Test(t, testConsumerTakeover) }
+
+func testConsumerTakeover(t *testing.T) {
+	h := newMemHarness(t, Options{})
 	first, second := h.dial("web"), h.dial("web")
 	if err := first.Consume(ctx(t), "ui", "config/#"); err != nil {
 		t.Fatal(err)
@@ -505,8 +591,10 @@ func TestConsumerTakeover(t *testing.T) {
 
 // A gap stays pending until the consumer is done with it, across restarts: in the engine, until its handler
 // returns nil; over the socket, until the client acks it.
-func TestGapUntilDone(t *testing.T) {
-	h := newHarness(t, Options{LostHistory: true})
+func TestGapUntilDone(t *testing.T) { synctest.Test(t, testGapUntilDone) }
+
+func testGapUntilDone(t *testing.T) {
+	h := newMemHarness(t, Options{LostHistory: true})
 	got := make(chan Message, 4)
 	stop, err := h.bus.Consume("notify", "config/#", func(m Message) error { got <- m; return errors.New("not yet") })
 	if err != nil {
@@ -624,8 +712,10 @@ func TestBacklog(t *testing.T) {
 }
 
 // A new consumer starts at the end of the log, and stays there across a restart.
-func TestNewConsumerStartsAtTheEnd(t *testing.T) {
-	h := newHarness(t, Options{})
+func TestNewConsumerStartsAtTheEnd(t *testing.T) { synctest.Test(t, testNewConsumerStartsAtTheEnd) }
+
+func testNewConsumerStartsAtTheEnd(t *testing.T) {
+	h := newMemHarness(t, Options{})
 	h.publish("config/head", "1", true)
 	stop, err := h.bus.Consume("notify", "config/#", func(Message) error { return nil })
 	if err != nil {
@@ -760,8 +850,10 @@ func TestRefusalSaysWhy(t *testing.T) {
 }
 
 // A gap handled once stays handled: after a restart in the engine, after a reconnection over the socket.
-func TestHandledGapStaysHandled(t *testing.T) {
-	h := newHarness(t, Options{LostHistory: true})
+func TestHandledGapStaysHandled(t *testing.T) { synctest.Test(t, testHandledGapStaysHandled) }
+
+func testHandledGapStaysHandled(t *testing.T) {
+	h := newMemHarness(t, Options{LostHistory: true})
 	got := make(chan Message, 2)
 	stop, err := h.bus.Consume("notify", "config/#", func(m Message) error { got <- m; return nil })
 	if err != nil {
@@ -1050,6 +1142,10 @@ func TestSubscribersNeverBlock(t *testing.T) {
 
 // An ended subscription handles none of the events still in its queue, and Close waits for a handler running.
 func TestSubscriptionEndsAndCloseWaits(t *testing.T) {
+	synctest.Test(t, testSubscriptionEndsAndCloseWaits)
+}
+
+func testSubscriptionEndsAndCloseWaits(t *testing.T) {
 	b, err := Open(Options{Path: filepath.Join(t.TempDir(), "bus.db")})
 	if err != nil {
 		t.Fatal(err)
@@ -1073,10 +1169,12 @@ func TestSubscriptionEndsAndCloseWaits(t *testing.T) {
 	stop()
 	closed := make(chan struct{})
 	go func() { defer close(closed); _ = b.Close() }()
+	synctest.Wait() // Close and the handler both wait now
 	select {
 	case <-closed:
+		close(release)
 		t.Fatal("Close returned while a handler ran")
-	case <-time.After(50 * time.Millisecond):
+	default:
 	}
 	close(release)
 	<-closed

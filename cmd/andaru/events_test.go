@@ -70,9 +70,10 @@ func TestRealizeTellsTheBusOfEachApply(t *testing.T) {
 	if code, stderr := realize("--bus-socket "+filepath.Join(dir, "none.sock")+" confirm 4", &fakeVerbs{}); code != 0 || !strings.Contains(stderr, "event bus not told") {
 		t.Fatalf("without a bus: exit %d, %q", code, stderr)
 	}
+	events.Settle() // realize publishes before it returns: what it told is in got by now
 	select {
 	case g := <-got:
 		t.Fatalf("unexpected %q", g)
-	case <-time.After(100 * time.Millisecond):
+	default:
 	}
 }

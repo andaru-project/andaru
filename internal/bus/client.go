@@ -57,12 +57,17 @@ func Dial(ctx context.Context, socket, user, token string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	return hello(ctx, nc, user, token)
+}
+
+// hello says hello on nc, a connection to the bus, as user with token.
+func hello(ctx context.Context, nc net.Conn, user, token string) (*Client, error) {
 	c := &Client{nc: nc, pending: map[int64]chan error{}, messages: make(chan Delivery), done: make(chan struct{}),
 		closing: make(chan struct{})}
 	c.queued = sync.NewCond(&c.mu)
 	go c.read()
 	go c.pump()
-	if err = c.request(ctx, frame{Op: "hello", User: user, Token: token}); err != nil {
+	if err := c.request(ctx, frame{Op: "hello", User: user, Token: token}); err != nil {
 		_ = c.Close()
 		return nil, err
 	}

@@ -110,6 +110,20 @@ func (l *lab) pings(ns, addr string) bool {
 	return err == nil
 }
 
+// unanswered waits until ns has resolved addr on dev or given up on it, and reports whether it gave up: a FAILED
+// neighbour entry means every solicitation the kernel sent, until it stopped, went unanswered.
+func (l *lab) unanswered(ns, dev, addr string) (bool, string) {
+	l.t.Helper()
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		out, _ := l.run(ns, "ip", "neigh", "show", addr, "dev", dev)
+		if strings.Contains(out, "lladdr") || strings.Contains(out, "FAILED") {
+			return !strings.Contains(out, "lladdr"), out
+		}
+	}
+	l.t.Fatalf("%s neither resolved nor failed %s", ns, addr)
+	return false, ""
+}
+
 func TestFilterInNamespace(t *testing.T) {
 	l := newLab(t)
 	// Another subsystem's table must survive every load.

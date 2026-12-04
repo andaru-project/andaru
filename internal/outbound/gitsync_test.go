@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"os/exec"
@@ -371,7 +372,7 @@ func TestSyncRejectedPushIsReported(t *testing.T) {
 	testGit(t, other, "commit", "-q", "--allow-empty", "-m", "theirs")
 	testGit(t, other, "push", "-q", remote.repo, "main")
 	theirs := testGit(t, remote.repo, "rev-parse", "main")
-	b.start()
+	s := b.start()
 	b.push(remote, "a", b.commit("ours"))
 	r := b.result()
 	if r.State != gitsync.StateRejected || r.ID != "a" || r.Error == nil || r.Error.Key != syncPushRejected {
@@ -380,10 +381,11 @@ func TestSyncRejectedPushIsReported(t *testing.T) {
 	if got := testGit(t, remote.repo, "rev-parse", "main"); got != theirs {
 		t.Fatalf("remote main = %s, want %s", got, theirs)
 	}
+	b.idle(s) // a push tried again would still be held
 	select {
 	case r := <-b.results:
 		t.Fatalf("a rejected push was tried again: %+v", r)
-	case <-time.After(200 * time.Millisecond):
+	default:
 	}
 	b.noCredentials()
 }
@@ -698,15 +700,16 @@ func TestSyncInvalidPushIsRejected(t *testing.T) {
 	if r := b.result(); r.ID != "a" || r.Commit != commit || r.State != gitsync.StateRejected || r.Error == nil || r.Error.Key != syncPushInvalid {
 		t.Fatalf("result = %+v", r)
 	}
-	// Another type, or a payload that does not decode, is not answered.
-	b.ask(gitsync.PushTopic, "sync.push.v2", gitsync.Push{ID: "b", Commit: commit})
-	if err := b.bus.Publish(gitsync.PushTopic, []byte(`{"type":"sync.push.v1","data":{"id":"c","commit":7}}`), false); err != nil {
+	// Another type, or a payload that does not decode, is not answered: the service answers what handleSyncPush returns.
+	newer, err := bus.NewEvent("sync.push.v2", "engine", gitsync.Push{ID: "b", Commit: commit})
+	if err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case r := <-b.results:
-		t.Fatalf("answered: %+v", r)
-	case <-time.After(300 * time.Millisecond):
+	s := &Service{Log: slog.New(slog.DiscardHandler)}
+	for _, payload := range []string{string(newer), `{"type":"sync.push.v1","data":{"id":"c","commit":7}}`} {
+		if r := s.handleSyncPush(bus.Message{Topic: gitsync.PushTopic, Payload: []byte(payload)}); r != nil {
+			t.Fatalf("answered %s: %+v", payload, r)
+		}
 	}
 }
 

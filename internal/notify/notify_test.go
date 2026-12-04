@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/bus"
@@ -86,12 +87,14 @@ func (b *bench) changed() {
 	}
 }
 
+// settled runs in a synctest bubble: once every goroutine of the bubble waits, a change told is in b.changes.
 func (b *bench) settled() {
 	b.t.Helper()
+	synctest.Wait()
 	select {
 	case <-b.changes:
 		b.t.Fatal("a change told for nothing")
-	case <-time.After(200 * time.Millisecond):
+	default:
 	}
 }
 
@@ -116,7 +119,9 @@ func all(string) bool { return true }
 
 var full = Raise{Key: "var", Severity: Warning, Subject: plain("The disk is filling up"), Detail: plain("91% used"), Link: "/system", Requires: "status.read"}
 
-func TestRaiseUpdateClear(t *testing.T) {
+func TestRaiseUpdateClear(t *testing.T) { synctest.Test(t, testRaiseUpdateClear) }
+
+func testRaiseUpdateClear(t *testing.T) {
 	b := newBench(t)
 	b.publish("disk", full)
 	b.changed()
@@ -142,7 +147,9 @@ func TestRaiseUpdateClear(t *testing.T) {
 }
 
 // An event delivered again, after a crash between the store and the bus's cursor, changes nothing twice.
-func TestEventSeenOnce(t *testing.T) {
+func TestEventSeenOnce(t *testing.T) { synctest.Test(t, testEventSeenOnce) }
+
+func testEventSeenOnce(t *testing.T) {
 	b := newBench(t)
 	payload, err := bus.NewEvent(RaisedType, "disk", full)
 	if err != nil {
@@ -189,7 +196,9 @@ func TestDismissAndRaiseAgain(t *testing.T) {
 	}
 }
 
-func TestRefusedEventsAreSkipped(t *testing.T) {
+func TestRefusedEventsAreSkipped(t *testing.T) { synctest.Test(t, testRefusedEventsAreSkipped) }
+
+func testRefusedEventsAreSkipped(t *testing.T) {
 	b := newBench(t)
 	forged, _ := bus.NewEvent(RaisedType, "applies", full) // on another source's topic
 	if err := b.events.Publish("notification/disk", forged, true); err != nil {
@@ -231,7 +240,9 @@ func TestRefusedEventsAreSkipped(t *testing.T) {
 	}
 }
 
-func TestListSurvivesRestart(t *testing.T) {
+func TestListSurvivesRestart(t *testing.T) { synctest.Test(t, testListSurvivesRestart) }
+
+func testListSurvivesRestart(t *testing.T) {
 	b := newBench(t)
 	b.publish("disk", full)
 	b.changed()
@@ -428,7 +439,9 @@ func TestDetailIsAccepted(t *testing.T) {
 
 // Each raise that changes the list is handed on with its event as published; one that changes nothing, and a clear,
 // are not. One delivered again is handed on again, with the same ID.
-func TestRaisesAreDelivered(t *testing.T) {
+func TestRaisesAreDelivered(t *testing.T) { synctest.Test(t, testRaisesAreDelivered) }
+
+func testRaisesAreDelivered(t *testing.T) {
 	b := newBench(t)
 	payload, err := bus.NewEvent(RaisedType, "disk", full)
 	if err != nil {
@@ -457,10 +470,11 @@ func TestRaisesAreDelivered(t *testing.T) {
 	if again := receiveSent(t, b.sent); again.event.ID != published.ID || again.payload != string(payload) {
 		t.Fatalf("sent again %+v", again)
 	}
+	synctest.Wait()
 	select {
 	case s := <-b.sent:
 		t.Fatalf("sent %+v", s)
-	case <-time.After(200 * time.Millisecond):
+	default:
 	}
 }
 
@@ -539,7 +553,9 @@ func TestPlainRowsLoad(t *testing.T) {
 
 // A row from before notifications had keys, whose English the same raise renders, is rewritten keyed and not told
 // as a change, so no channel sends it again after an upgrade.
-func TestPlainRowIsNotSentAgain(t *testing.T) {
+func TestPlainRowIsNotSentAgain(t *testing.T) { synctest.Test(t, testPlainRowIsNotSentAgain) }
+
+func testPlainRowIsNotSentAgain(t *testing.T) {
 	b := newBench(t)
 	r := Raise{Key: "var", Severity: Warning, Subject: msg.New(missedSubject), Detail: plain("91% used")}
 	if _, err := b.layer.db.Exec(`INSERT INTO active (source, key, severity, subject, detail, link, requires, raised, updated)
@@ -558,7 +574,9 @@ func TestPlainRowIsNotSentAgain(t *testing.T) {
 
 // The store keeps a message's key and params, not its English: a raise that changes neither changes nothing, one
 // that changes a param is a change.
-func TestMessagesAreStoredByKey(t *testing.T) {
+func TestMessagesAreStoredByKey(t *testing.T) { synctest.Test(t, testMessagesAreStoredByKey) }
+
+func testMessagesAreStoredByKey(t *testing.T) {
 	b := newBench(t)
 	r := Raise{Key: "missed", Severity: Warning, Subject: msg.New(missedSubject), Detail: plain("one"),
 		Lines: []*msg.Error{plain("a"), msg.New(missedDetail).With(map[string]any{"reason": plain("why"), "count": 2})}}

@@ -78,8 +78,7 @@ func TestProxyNDPInNamespace(t *testing.T) {
 	if l.pings(l.wan, "2001:db8:1::99") {
 		t.Error("the router reached an unrelated address")
 	}
-	time.Sleep(time.Second)
-	if out, _ := l.run(l.wan, "ip", "-6", "neigh", "show", "2001:db8:1::99", "dev", "w0"); strings.Contains(out, "lladdr") {
+	if ok, out := l.unanswered(l.wan, "w0", "2001:db8:1::99"); !ok {
 		t.Errorf("the firewall answered neighbour discovery for an unrelated address: %s", out)
 	}
 }

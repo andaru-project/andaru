@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/generation"
@@ -58,6 +59,10 @@ func TestSystemStatusIncludesSafeMode(t *testing.T) {
 }
 
 func TestAddonsHoldReleasesWhenDecisionsClear(t *testing.T) {
+	synctest.Test(t, testAddonsHoldReleasesWhenDecisionsClear)
+}
+
+func testAddonsHoldReleasesWhenDecisionsClear(t *testing.T) {
 	root := t.TempDir()
 	heldPath := root + generation.AddonsHeldFile
 	writeUnder(t, root, generation.AddonsHeldFile, "1\n")
@@ -79,10 +84,11 @@ func TestAddonsHoldReleasesWhenDecisionsClear(t *testing.T) {
 
 	// Pending upgrade decision keeps hold in place.
 	h.nudge()
+	synctest.Wait() // the hold waits for the next nudge
 	select {
 	case <-released:
 		t.Fatal("released hold while upgrade decisions were pending")
-	case <-time.After(80 * time.Millisecond):
+	default:
 	}
 
 	// Clearing decisions and nudging (as OnSave does) releases the hold.
@@ -96,10 +102,11 @@ func TestAddonsHoldReleasesWhenDecisionsClear(t *testing.T) {
 
 	// Subsequent nudges are no-ops once the file is gone.
 	h.nudge()
+	synctest.Wait() // the hold waits for the next nudge
 	select {
 	case <-released:
 		t.Fatal("release ran again after hold file was already removed")
-	case <-time.After(80 * time.Millisecond):
+	default:
 	}
 	cancel()
 	<-done
