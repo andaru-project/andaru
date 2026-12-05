@@ -28,7 +28,15 @@ func (c *syncCoordinator) standby() bool {
 		c.log.Error("the node's role cannot be read; it acts as a standby", "error", err)
 		return true
 	}
-	return st.Role == syncRoleStandby
+	return st.role() == syncRoleStandby
+}
+
+// role is the node's role; a value this version does not know counts as a standby.
+func (st syncSettings) role() string {
+	if st.Role == "" || st.Role == syncRoleActive {
+		return syncRoleActive
+	}
+	return syncRoleStandby
 }
 
 // setRole sets this node's role, with sync enabled or not, and nudges the coordinators it gates, so a node switched to
@@ -48,6 +56,12 @@ func (c *syncCoordinator) setRole(role string) error {
 		c.roleChanged()
 	}
 	return nil
+}
+
+// followRole gates the coordinators by the node's role, and nudges them when it changes.
+func followRole(sync *syncCoordinator, dynamicDNS *ddnsCoordinator, acmeOrders *acmeCoordinator) {
+	dynamicDNS.standby, acmeOrders.standby = sync.standby, sync.standby
+	sync.roleChanged = func() { dynamicDNS.nudge(); acmeOrders.nudge() }
 }
 
 // role serves PUT /api/v1/sync/role, which takes the role and the account's password; root over the socket needs none.

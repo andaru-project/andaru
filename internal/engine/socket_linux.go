@@ -179,9 +179,14 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	// Each saved version, and each change of the users, becomes a commit of the settings repository.
 	settingsRepository := newSyncCoordinator(stateDir, store, identities, events.Publish)
 	identities.OnChange(settingsRepository.nudge)
-	dynamicDNS.standby = settingsRepository.standby
 	secrets := &secretsFile{path: delivery.SecretsFile, read: store.OutboundSecrets}
 	dynamicDNS.secrets = secrets
+	// ACME orders run through andaru-outbound, which has the network; the engine keeps each order's key.
+	acmeOrders := newACMECoordinator(store, stateDir, systemRoot, events, certs, audits, func(ctx context.Context, verb string, args ...string) error {
+		return runner.Realize(ctx, verb, 0, args...)
+	})
+	acmeOrders.secrets = secrets
+	followRole(settingsRepository, dynamicDNS, acmeOrders)
 	writeSecrets := func() {
 		if err := secrets.rewrite(ctx); err != nil {
 			slog.Error("notification deliveries and dynamic DNS updates wait for their secrets", "error", err)
@@ -369,13 +374,6 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	go func() { defer close(catalogsDone); catalogs.loop(lifetime) }()
 	defer func() { cancel(context.Canceled); <-catalogsDone }()
 	pkiHandler := &pkiAPI{store: store, coordinator: coordinator, events: events, certs: certs}
-	// ACME orders run through andaru-outbound, which has the network; the engine keeps each order's key.
-	acmeOrders := newACMECoordinator(store, stateDir, systemRoot, events, certs, audits, func(ctx context.Context, verb string, args ...string) error {
-		return runner.Realize(ctx, verb, 0, args...)
-	})
-	acmeOrders.secrets = secrets
-	acmeOrders.standby = settingsRepository.standby
-	settingsRepository.roleChanged = func() { dynamicDNS.nudge(); acmeOrders.nudge() }
 	stopACME, err := events.Subscribe(acme.ResultFilter, acmeOrders.onResult)
 	if err != nil {
 		return fmt.Errorf("follow ACME results: %w", err)

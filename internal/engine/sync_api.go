@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -107,7 +106,7 @@ func (c *syncCoordinator) status(ctx context.Context) (syncStatus, error) {
 	if err != nil {
 		commitErr = msg.Keep(syncCommitFailed, err)
 	}
-	out := syncStatus{Enabled: st.Enabled, RepositoryURL: st.RepositoryURL, HostKey: st.HostKey, NodeName: st.NodeName, Role: cmp.Or(st.Role, syncRoleActive),
+	out := syncStatus{Enabled: st.Enabled, RepositoryURL: st.RepositoryURL, HostKey: st.HostKey, NodeName: st.NodeName, Role: st.role(),
 		Identity: id != nil, IdentityExported: st.IdentityExported, DeployKey: c.publicKey("deploy"), SigningKey: c.publicKey("signing"),
 		Head: head, CommitError: commitErr, LastPush: st.LastPush, Probe: c.probe, Fetch: c.fetch}
 	if key, err := parseHostKey(st.HostKey); err == nil {

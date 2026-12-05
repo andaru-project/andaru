@@ -397,8 +397,9 @@ func (c *ddnsCoordinator) schedule(ctx context.Context) time.Duration {
 			c.state.Entries[e.ID] = st
 		}
 		switch t, ok := c.told[e.ID]; {
-		case !e.Enabled || st.Failures == 0 && !st.Held:
-			// No notice stands for it: cleared once a run, and again until the bus takes the clear.
+		case !e.Enabled || standby || st.Failures == 0 && !st.Held:
+			// No notice stands for it: cleared once a run, and again until the bus takes the clear. A standby, which
+			// sends nothing, clears what it raised while active.
 			c.tell(e, st, false, nil)
 		case ok && !t.published:
 			c.publishTold(e.ID, t) // what the bus refused last, a raise or a clear
