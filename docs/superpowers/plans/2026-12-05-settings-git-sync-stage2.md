@@ -1,7 +1,7 @@
 # Settings sync through Git, stage 2: sync
 
 **Spec:** [2026-12-02-settings-git-sync-design.md](../specs/2026-12-02-settings-git-sync-design.md), approved by the
-owner on 2026-12-02. **Stage 1:** [2026-12-02-settings-git-sync-stage1.md](2026-12-02-settings-git-sync-stage1.md),
+owner on 2026-12-02, as amended under **Decisions** below. The plan was approved on 2026-12-05. **Stage 1:** [2026-12-02-settings-git-sync-stage1.md](2026-12-02-settings-git-sync-stage1.md),
 merged and run in the lab (#434).
 
 **Goal:** two nodes share their common settings through one repository. Each node pulls, verifies every new commit,
@@ -249,7 +249,9 @@ status component and a setup component.
      6. Rotate the identity and import it on the standby.
      7. Take over: stop the active node, apply the standby's settings and switch it to active.
 
-## Decisions for the owner
+## Decisions
+
+Approved by the owner on 2026-12-05. They amend the spec.
 
 - **Rotation in more than one commit** (call 7): the spec says one commit re-encrypts every secret, which the trust
   rules forbid for other nodes' folders. The plan has each node re-encrypt its own folder.
