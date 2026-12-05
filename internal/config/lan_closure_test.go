@@ -187,3 +187,20 @@ func TestKeptCopiesDropCertificates(t *testing.T) {
 		t.Fatalf("%v: %s", err, docs.Configuration)
 	}
 }
+
+// The management segment's own DNS servers give way to the default resolver, which validation refuses beside them.
+func TestKeptLANDropsSegmentDNS(t *testing.T) {
+	var doc map[string]any
+	if err := json.Unmarshal(keptLAN(t), &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["segments"].([]any)[0].(map[string]any)["addressing"].(map[string]any)["dns"] = map[string]any{"servers": []any{"192.0.2.53"}}
+	body, _ := json.Marshal(doc)
+	docs, err := KeptDeclaration(body)
+	if err == nil {
+		err = ValidateBackupDocuments(docs)
+	}
+	if err != nil || strings.Contains(string(docs.Configuration), "192.0.2.53") {
+		t.Fatalf("%v: %s", err, docs.Configuration)
+	}
+}

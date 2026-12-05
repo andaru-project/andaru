@@ -191,6 +191,8 @@ func boxDefaults(d *declaration) error {
 	}
 	d.NAT.Outbound = outbound{Mode: "automatic"}
 	d.DNS = defaultDNS(seg.ID)
+	// The resolver answers for the firewall itself: a segment's own servers would contradict it (dnsSegmentServersMove).
+	seg.Addressing.DNS = nil
 	return nil
 }
 
