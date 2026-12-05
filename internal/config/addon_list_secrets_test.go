@@ -29,6 +29,7 @@ func shipperCatalog(t *testing.T) *addon.Catalog {
       "items": [
         { "name": "name", "type": "string", "required": true, "title": "Name" },
         { "name": "ca", "type": "certificate-reference", "format": "trust", "title": "CA" },
+        { "name": "client", "type": "certificate-reference", "title": "Client certificate" },
         { "name": "password", "type": "secret-reference", "title": "Password" }
       ] }
   ]

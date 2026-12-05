@@ -527,7 +527,8 @@ type RealizationInput struct {
 	Value        json.RawMessage
 	Secrets      map[string]string
 	AddonSecrets map[string]map[string]string
-	// CertificateKeys are the private keys of the certificates enabled add-ons name, by certificate ID. They are not
+	// CertificateKeys are the private keys of the certificates enabled add-ons name, by certificate ID, but for those
+	// only trust references name, whose keys are never placed. They are not
 	// compared by SameRealization: andaru realize cert-sync deploys a renewed certificate without an apply.
 	CertificateKeys map[string]string
 	Authorization   authz.Snapshot

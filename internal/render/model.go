@@ -312,7 +312,7 @@ type Input struct {
 	Secrets      map[string]string
 	AddonSecrets map[string]map[string]string
 	// CertificateKeys are the private keys of the certificates enabled add-ons, IPsec connections and OpenVPN instances name, by
-	// certificate ID.
+	// certificate ID: not of one an add-on only trusts.
 	CertificateKeys map[string]string
 	Catalog         *addon.Catalog
 	StateDir        string
