@@ -926,7 +926,6 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
                           <TextInput
                             label={t('openvpn.clients.commonName')}
                             aria-label={t('openvpn.overrides.commonNameRow', { row: i + 1 })}
-                            style={{ flex: 1 }}
                             value={o.commonName}
                             error={errors.get(`clientOverrides/${i}/commonName`)}
                             onChange={(e) => updateOverride(o.key, { commonName: e.currentTarget.value })}
@@ -934,7 +933,6 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
                           <TextInput
                             label={t('openvpn.clients.tunnelAddress')}
                             aria-label={t('openvpn.overrides.tunnelAddressRow', { row: i + 1 })}
-                            style={{ flex: 1 }}
                             value={o.staticIp4}
                             error={errors.get(`clientOverrides/${i}/staticIp4`)}
                             onChange={(e) => updateOverride(o.key, { staticIp4: e.currentTarget.value })}
@@ -942,7 +940,6 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
                           <TextInput
                             label={t('openvpn.overrides.networks')}
                             aria-label={t('openvpn.overrides.networksRow', { row: i + 1 })}
-                            style={{ flex: 1 }}
                             value={o.remoteSubnets}
                             error={errors.get(`clientOverrides/${i}/remoteSubnets`)}
                             onChange={(e) => updateOverride(o.key, { remoteSubnets: e.currentTarget.value })}

@@ -39,6 +39,7 @@ it('names events and who acted', async () => {
     event(3, 'login.success', 'success', 1, { kind: 'account', id: '1330a4f3-65c3-4db8-b918-692eaf938cbc' }),
     event(2, 'future.thing', 'success', 1, { kind: 'token', id: 'abcdef0123456789' }),
     event(1, '', 'success', 1, { kind: '', id: '' }),
+    event(0, 'session.logout', 'success', 1, { kind: 'account', id: '' }),
   ] } });
   render(<RecentActivityWidget api={new ApiClient()} onSessionLost={vi.fn()} />);
   expect(await screen.findByText('Setup completed')).toBeInTheDocument();
@@ -48,6 +49,8 @@ it('names events and who acted', async () => {
   expect(screen.getByText('future.thing')).toBeInTheDocument();
   expect(screen.getByText(/· API token abcdef01$/)).toBeInTheDocument();
   expect(screen.getAllByText(/—/)).toHaveLength(2);
+  // An account without an ID is still an account: no empty ID after its name.
+  expect(screen.getByText(/· Account$/)).toBeInTheDocument();
 });
 
 it('says so when the log is empty', async () => {

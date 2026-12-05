@@ -53,8 +53,9 @@ it('names events and actors, and filters by those names', async () => {
   render(<AuditScreen api={new ApiClient()} onSessionLost={vi.fn()} />);
 
   expect(await screen.findByText('Password changed')).toBeInTheDocument();
-  expect(screen.getByText('alice')).toBeInTheDocument();
-  expect(screen.getByText('System')).toBeInTheDocument();
+  // The full ID is a hover away; the system has none to show.
+  expect(screen.getByText('alice')).toHaveAttribute('title', 'acc-1');
+  expect(screen.getByText('System')).not.toHaveAttribute('title');
   await userEvent.type(screen.getByLabelText('Filter events'), 'alice');
   expect(screen.getByText('Password changed')).toBeInTheDocument();
   expect(screen.queryByText('Setup completed')).not.toBeInTheDocument();

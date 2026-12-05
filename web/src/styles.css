@@ -265,11 +265,6 @@ body {
   white-space: nowrap;
 }
 
-/* A column's header is not a row's: it keeps the table's spacing, or a narrow card cannot hold the columns. */
-.facts thead th {
-  padding-right: var(--table-horizontal-spacing, var(--mantine-spacing-xs));
-}
-
 /* The box's name and version beside the product's: the header is for one line, so they give way first. A flex
    item is as wide as its text unless told otherwise, and a host name may be 64 characters. */
 .app-brand,
@@ -421,6 +416,11 @@ path.traffic-sent {
   text-align: left;
 }
 
+/* The firewall's totals: a long row name wraps, so the figures keep their room on a phone. */
+.firewall-figures th[scope="row"] {
+  white-space: normal;
+}
+
 /* The places a delegated prefix went, under the uplink that holds it. */
 .prefix-parts {
   border-left: 2px solid var(--mantine-color-default-border);
@@ -467,6 +467,13 @@ path.traffic-sent {
   .mantine-ActionIcon-root,
   .notification-toast-close {
     min-width: 2.75rem;
+  }
+
+  /* A compact button grown to 44px takes padding to match, or it reads as a tall, narrow block. */
+  .mantine-Button-root {
+    --button-padding-x-compact-xs: var(--mantine-spacing-sm);
+    --button-padding-x-compact-sm: var(--mantine-spacing-sm);
+    --button-padding-x-compact-md: var(--mantine-spacing-sm);
   }
 
   /* A switch saves at a tap, and a list of uses opens at one: their whole row is the target. Padding, not a
@@ -704,6 +711,10 @@ path.traffic-sent {
   scroll-padding-bottom: 5rem;
 }
 
+.mantine-Drawer-header {
+  flex-shrink: 0;
+}
+
 /* A short form's Save and Cancel sit at the panel's foot, as a long one's do: each box from the panel's body down to
    them fills the height left, and they take what is left over. */
 .mantine-Drawer-body,
@@ -718,6 +729,8 @@ path.traffic-sent {
   border-top: 1px solid var(--mantine-color-default-border);
   bottom: 0;
   margin-top: auto;
+  /* Down to the panel's edge: the body's bottom padding would leave a strip under the actions. */
+  margin-bottom: calc(var(--mantine-spacing-md) * -1);
   margin-inline: calc(var(--mantine-spacing-md) * -1);
   padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
   position: sticky;
@@ -1126,6 +1139,7 @@ path.traffic-sent {
 
 /* A choice too long for its box ends in an ellipsis rather than a cut. */
 .mantine-Select-input,
+.mantine-NativeSelect-input,
 .mantine-MultiSelect-inputField,
 .mantine-Autocomplete-input {
   text-overflow: ellipsis;
@@ -1136,11 +1150,19 @@ path.traffic-sent {
 @media (max-width: 37.4375em) {
   .field-row {
     align-items: stretch;
+    border: 1px solid var(--mantine-color-default-border);
+    border-radius: var(--mantine-radius-default);
     flex-direction: column;
+    gap: var(--mantine-spacing-xs);
+    padding: var(--mantine-spacing-xs);
   }
 }
 
 @media (min-width: 37.5em) {
+  .field-row > * {
+    flex: 1;
+  }
+
   .field-row + .field-row .mantine-InputWrapper-label {
     clip-path: inset(50%);
     height: 1px;

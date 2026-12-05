@@ -428,7 +428,7 @@ describe('MetricsScreen', () => {
       { ...statsAddon, slug: 'blank', name: 'Blank metric', metrics: [{ name: '', title: 'Nameless' }] },
     ];
     const stopped = { ...statsAddon, slug: 'dns', name: '', runtime: { ...statsAddon.runtime, activeState: 'inactive' }, metrics: [{ name: 'q', title: '' }] };
-    const vector = { ...statsAddon, slug: 'vector', name: 'Vector', metrics: [{ name: '/', title: 'vector' }] };
+    const vector = { ...statsAddon, slug: 'vector', name: 'Vector ', metrics: [{ name: '/', title: ' vector' }] };
     fetchRoutes({
       '/api/v1/config': snapshot,
       '/api/v1/config/metrics': { state: 'saved', savedVersion: '8', version: '3', value: { ...stored, certificate: 'crt_1', port: 9443 } },

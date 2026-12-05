@@ -63,10 +63,10 @@ export function auditActorLabel(actor: AuditEvent['actor']): string {
     case 'system':
       return t('audit.actor.system');
     case 'account':
-      return actor.name || t('audit.actor.account', { id });
+      return actor.name || (id ? t('audit.actor.account', { id }) : t('audit.actor.accountUnknown'));
     case 'token':
-      return t('audit.actor.token', { id });
+      return id ? t('audit.actor.token', { id }) : t('audit.actor.tokenUnknown');
     default:
-      return (actor.kind || actor.id) ? `${actor.kind}:${actor.id}` : '—';
+      return [actor.kind, actor.id].filter(Boolean).join(':') || '—';
   }
 }

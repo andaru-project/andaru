@@ -576,8 +576,10 @@ export interface CatalogArgs {
   "audit.action.vpn.openvpn.profile_exported": Record<never, never>;
   "audit.action.vpn.wireguard.psk_exported": Record<never, never>;
   "audit.actor.account": { id: string | number };
+  "audit.actor.accountUnknown": Record<never, never>;
   "audit.actor.system": Record<never, never>;
   "audit.actor.token": { id: string | number };
+  "audit.actor.tokenUnknown": Record<never, never>;
   "audit.column.action": Record<never, never>;
   "audit.column.actor": Record<never, never>;
   "audit.column.details": Record<never, never>;
