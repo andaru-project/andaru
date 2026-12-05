@@ -638,6 +638,11 @@ export interface CatalogArgs {
   "backups.store.users.label": Record<never, never>;
   "backups.sync.disable": Record<never, never>;
   "backups.sync.enable": Record<never, never>;
+  "backups.sync.enable.missing": Record<never, never>;
+  "backups.sync.enable.missing.check": Record<never, never>;
+  "backups.sync.enable.missing.hostKey": Record<never, never>;
+  "backups.sync.enable.missing.identity": Record<never, never>;
+  "backups.sync.enable.missing.save": Record<never, never>;
   "backups.sync.failed": Record<never, never>;
   "backups.sync.hostKey.changedText": Record<never, never>;
   "backups.sync.hostKey.changedTitle": Record<never, never>;
@@ -660,6 +665,8 @@ export interface CatalogArgs {
   "backups.sync.keys.deployText": Record<never, never>;
   "backups.sync.keys.signing": Record<never, never>;
   "backups.sync.keys.signingText": Record<never, never>;
+  "backups.sync.keys.title": Record<never, never>;
+  "backups.sync.needsCreate": Record<never, never>;
   "backups.sync.noExportSecrets": Record<never, never>;
   "backups.sync.node.description": Record<never, never>;
   "backups.sync.node.label": Record<never, never>;
@@ -676,6 +683,8 @@ export interface CatalogArgs {
   "backups.sync.push.unreachable": Record<never, never>;
   "backups.sync.repository.description": Record<never, never>;
   "backups.sync.repository.label": Record<never, never>;
+  "backups.sync.restore.confirmText": { node: string | number };
+  "backups.sync.restore.confirmTitle": Record<never, never>;
   "backups.sync.restore.done": Record<never, never>;
   "backups.sync.restore.doneTitle": Record<never, never>;
   "backups.sync.restore.fetch": Record<never, never>;

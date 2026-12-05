@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session, syncStatus } from '../test/fixtures';
-import { act, render, screen } from '../test/render';
+import { act, render, screen, within } from '../test/render';
 import { fakePolls } from '../test/timers';
 import type { SyncStatus } from '../types';
 import { SyncPanel } from './SyncPanel';
@@ -21,8 +21,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function renderPanel(caps = allCaps) {
-  return render(<SyncPanel api={new ApiClient('csrf-tok')} session={session(caps)} onSessionLost={vi.fn()} />);
+function renderPanel(caps = allCaps, onRestored = vi.fn()) {
+  return render(<SyncPanel api={new ApiClient('csrf-tok')} session={session(caps)} onRestored={onRestored} onSessionLost={vi.fn()} />);
 }
 
 const body = (init: RequestInit | undefined) => JSON.parse(String(init?.body)) as Record<string, string>;
@@ -78,9 +78,12 @@ describe('SyncPanel', () => {
     });
 
     renderPanel();
+    // Nothing was committed or pushed before sync is set up: no status to show.
+    expect(await screen.findByLabelText(/^Repository URL/)).toBeInTheDocument();
+    expect(screen.queryByText('Last commit')).not.toBeInTheDocument();
     await user.type(await screen.findByLabelText(/^Repository URL/), 'git@example.com:settings.git');
     await user.type(screen.getByLabelText(/^Node name/), 'gw1');
-    await user.click(screen.getByRole('button', { name: 'Save and probe' }));
+    await user.click(screen.getByRole('button', { name: 'Save and check connection' }));
 
     // The probe offers the host key; nothing is pinned until it is confirmed.
     expect(await screen.findByText(fingerprint)).toBeInTheDocument();
@@ -96,15 +99,19 @@ describe('SyncPanel', () => {
     expect(screen.getByRole('button', { name: 'Copy the Signing key' })).toBeInTheDocument();
     expect(screen.getByText(/a restore from the repository asks for it/)).toBeInTheDocument();
 
-    // Enabling waits for the identity file.
-    expect(screen.getByRole('button', { name: 'Enable settings sync' })).toBeDisabled();
+    // Enabling waits for the identity file, and says so.
+    const enable = screen.getByRole('button', { name: 'Enable settings sync' });
+    expect(enable).toBeDisabled();
+    expect(enable).toHaveAccessibleDescription(/Download the identity file/);
     await user.click(screen.getByRole('button', { name: 'Generate identity' }));
+    // The error shows beside the action, and takes the focus.
     expect(screen.getByRole('alert')).toHaveTextContent('Enter your current account password.');
+    expect(screen.getByRole('alert')).toHaveFocus();
     await user.type(screen.getByLabelText(/^Account password/), 'hunter22');
     await user.click(screen.getByRole('button', { name: 'Generate identity' }));
     await user.type(await screen.findByLabelText(/^Identity file passphrase/), 'correct horse');
-    expect(screen.getByLabelText(/^Account password/)).toHaveValue('');
-    await user.type(screen.getByLabelText(/^Account password/), 'hunter22');
+    // The password is asked for once for the whole setup.
+    expect(screen.getByLabelText(/^Account password/)).toHaveValue('hunter22');
     await user.type(screen.getByLabelText(/^Confirm identity file passphrase/), 'wrong horse');
     await user.click(screen.getByRole('button', { name: 'Download identity file' }));
     expect(screen.getAllByText('Passphrases do not match.').length).toBeGreaterThan(0);
@@ -115,18 +122,24 @@ describe('SyncPanel', () => {
     expect(await screen.findByText(/The identity file was downloaded/)).toBeInTheDocument();
     expect(downloaded).toEqual(['andaru-sync-identity.age']);
     expect(calls).toContainEqual(['export', { password: 'hunter22', passphrase: 'correct horse' }]);
-    expect(screen.getByLabelText(/^Account password/)).toHaveValue('');
+    expect(screen.getByLabelText(/^Account password/)).toHaveValue('hunter22');
     expect(screen.getByLabelText(/^Identity file passphrase/)).toHaveValue('');
     expect(screen.getByLabelText(/^Confirm identity file passphrase/)).toHaveValue('');
-    await user.type(screen.getByLabelText(/^Account password/), 'hunter22');
+    expect(screen.getByRole('button', { name: 'Enable settings sync' })).not.toHaveAccessibleDescription();
 
     await user.click(screen.getByRole('button', { name: 'Enable settings sync' }));
     expect(await screen.findByRole('button', { name: 'Disable settings sync' })).toBeInTheDocument();
     expect(calls).toContainEqual(['enable', { password: 'hunter22' }]);
     expect(screen.queryByLabelText(/^Repository URL/)).not.toBeInTheDocument();
+    // Enabled, the public keys are kept out of the way until asked for.
+    const keys = screen.getByRole('button', { name: 'Public keys' });
+    expect(keys).toHaveAttribute('aria-expanded', 'false');
+    await user.click(keys);
+    expect(keys).toHaveAttribute('aria-expanded', 'true');
+    expect(within(document.getElementById('sync-keys')!).getByText('ssh-ed25519 DEPLOY')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Disable settings sync' }));
-    expect(await screen.findByRole('button', { name: 'Save and probe' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Save and check connection' })).toBeInTheDocument();
   });
 
   it('refuses a repository that already holds commits', async () => {
@@ -186,7 +199,8 @@ describe('SyncPanel', () => {
         return jsonResponse(200, { state: 'saved', savedVersion: '3', identityRevision: 3, unresolvedSecrets: [], replayed: false });
       },
     });
-    renderPanel([...allCaps, 'backups.restore']);
+    const onRestored = vi.fn();
+    renderPanel([...allCaps, 'backups.restore'], onRestored);
     await user.type(await screen.findByLabelText(/^Allowed signers/), 'node:gw1 ssh-ed25519 AAAAKEY lost node{enter}{enter}admin:ops ssh-ed25519 AAAAOPS');
     await user.click(screen.getByRole('button', { name: 'Fetch' }));
     expect(calls).toContainEqual(['fetch', { allowedSigners: ['node:gw1 ssh-ed25519 AAAAKEY lost node', 'admin:ops ssh-ed25519 AAAAOPS'] }]);
@@ -198,7 +212,7 @@ describe('SyncPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Preview restore' }));
     expect(await screen.findByRole('table', { name: 'Restore change summary' })).toHaveTextContent('4');
     expect(calls).toContainEqual(['preview', { identity: 'YWdl/w==', passphrase: 'correct horse' }]);
-    expect(screen.getByText(/The engine verified head fedcba987654: signed by admin:ops on .*2026/)).toBeInTheDocument();
+    expect(screen.getByText(/This node checked commit fedcba987654: signed by admin:ops on .*2026/)).toBeInTheDocument();
 
     // An unsaved node name would restore the saved one: preview and restore wait until the draft matches again.
     const nodeName = screen.getByLabelText(/^Node name/);
@@ -209,8 +223,17 @@ describe('SyncPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Restore and enable sync' }));
     expect(screen.getByText('Enter your current account password.')).toBeInTheDocument();
     await user.type(screen.getByLabelText(/^Account password/), 'hunter22');
+    // Restoring replaces the settings, secrets and users: it is confirmed first, and Cancel restores nothing.
     await user.click(screen.getByRole('button', { name: 'Restore and enable sync' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Restore from the repository?' });
+    expect(dialog).toHaveTextContent(/replaces this node's settings, secrets and users with those of node gw1/);
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(calls.some(([kind]) => kind === 'restore')).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Restore and enable sync' }));
+    dialog = await screen.findByRole('dialog', { name: 'Restore from the repository?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Restore and enable sync' }));
     expect(await screen.findByText(/settings sync is enabled/)).toBeInTheDocument();
+    expect(onRestored).toHaveBeenCalledTimes(1);
     const restore = calls.find(([kind]) => kind === 'restore')?.[1] as Record<string, unknown>;
     expect(restore).toMatchObject({ identity: 'YWdl/w==', passphrase: 'correct horse', password: 'hunter22', expectedSavedVersion: '3', expectedIdentityRevision: 2, expectedHead: head });
     expect(typeof restore.operationId).toBe('string');
@@ -225,7 +248,7 @@ describe('SyncPanel', () => {
       }),
     });
     renderPanel(allCaps);
-    expect(await screen.findByText(/needs the backup restore and secret export permissions/)).toBeInTheDocument();
+    expect(await screen.findByText(/also needs the backups.restore and backups.exportSecrets capabilities/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Fetch' })).not.toBeInTheDocument();
   });
 
@@ -247,10 +270,9 @@ describe('SyncPanel', () => {
     expect(screen.getByText('The settings could not be committed to the local repository: disk full')).toBeInTheDocument();
     expect(screen.getByText('The repository refused the push: non-fast-forward')).toBeInTheDocument();
     expect(screen.queryByText('English fallback')).not.toBeInTheDocument();
-    // Enabled, the public keys and the pinned host key stay on show.
-    expect(screen.getByText('ssh-ed25519 DEPLOY')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Copy the Signing key' })).toBeInTheDocument();
+    // Enabled, the pinned host key stays on show and the public keys are a click away.
     expect(screen.getByText(fingerprint)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Public keys' })).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('keeps the pinned host key on show while enabled, whatever a probe offered', async () => {
@@ -310,13 +332,13 @@ describe('SyncPanel', () => {
     expect(await screen.findByRole('button', { name: 'Enable settings sync' })).toBeDisabled();
   });
 
-  it('leaves Probe again usable while a probe is pending, and keeps polling one however old', async () => {
+  it('leaves Check connection usable while a probe is pending, and keeps polling one however old', async () => {
     const answered = () => act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
     const { polled } = fakePolls(['Date'], new Date('2026-12-03T10:00:00Z'));
     let st = pinned({ probe: { id: '1', pending: true, at: '2026-12-03T10:00:00Z' } });
     const fetchMock = fetchRoutes({ '/api/v1/sync': () => jsonResponse(200, st) });
     renderPanel();
-    expect(await screen.findByRole('button', { name: 'Probe again' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Check connection' })).toBeEnabled();
     await polled(2_000, () => expect(fetchMock).toHaveBeenCalledTimes(2));
     await answered();
 
@@ -327,7 +349,7 @@ describe('SyncPanel', () => {
     act(() => { vi.advanceTimersByTime(2_000); });
     await answered();
     expect(fetchMock).toHaveBeenCalledTimes(4);
-    expect(screen.getByRole('button', { name: 'Probe again' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Check connection' })).toBeEnabled();
   });
 
   it('polls the status while sync is enabled', async () => {

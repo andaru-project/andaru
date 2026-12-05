@@ -44,6 +44,13 @@ function renderScreen(caps: string[], onRestored = vi.fn(), onSessionLost = vi.f
 }
 
 describe('BackupScreen', () => {
+  it('tells an operator who may restore but not create backups what the settings repository needs', async () => {
+    const fetchMock = fetchRoutes({});
+    renderScreen(['backups.restore', 'backups.exportSecrets']);
+    expect(await screen.findByText(/settings repository, or restoring from it, needs the backups.create capability/)).toBeInTheDocument();
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).not.toContain('/api/v1/sync');
+  });
+
   it('downloads plain and encrypted backups (including credentials-only), validates passphrase, and clears secrets', async () => {
     const user = userEvent.setup();
     const createObjectURL = vi.fn(() => 'blob:mock');
