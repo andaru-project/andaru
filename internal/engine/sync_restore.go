@@ -37,6 +37,7 @@ const (
 	syncRestoreCommits      msg.Key = "api.sync.restoreCommits"
 	syncFetchRequired       msg.Key = "api.sync.fetchRequired"
 	syncFetchChanged        msg.Key = "api.sync.fetchChanged"
+	syncFetchReplaced       msg.Key = "api.sync.fetchReplaced"
 	syncSignersInvalid      msg.Key = "api.sync.signersInvalid"
 	syncIdentityFileInvalid msg.Key = "api.sync.identityFileInvalid"
 	syncBundleUnreadable    msg.Key = "api.sync.bundleUnreadable"
@@ -72,6 +73,7 @@ type syncRestore struct {
 	version   string // the head's saved-version trailer, "" without one
 	identity  *age.X25519Identity
 	signers   []string
+	fetch     string       // the ID of the fetch it was read from
 	history   []*msg.Error // the commits below the head that gitsync.History warns of
 }
 
@@ -299,7 +301,7 @@ func (c *syncCoordinator) readRestore(ctx context.Context, sealed []byte, passph
 	if err != nil {
 		return nil, err
 	}
-	out := &syncRestore{settings: restoreSettings(st), head: head, principal: v.Principal, date: v.Date, identity: id, signers: c.fetch.signers, history: history,
+	out := &syncRestore{settings: restoreSettings(st), head: head, principal: v.Principal, date: v.Date, identity: id, signers: c.fetch.signers, fetch: c.fetch.ID, history: history,
 		documents: backup.Documents{Configuration: joined.Configuration, ConfigurationSecrets: joined.ConfigurationSecrets, Users: users.Users, UserCredentials: users.UserCredentials}}
 	if n, ok, err := c.headVersion(ctx, head); err == nil && ok {
 		out.version = strconv.FormatInt(n, 10)
@@ -365,8 +367,10 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) e
 	if err == nil && restoreSettings(st) != src.settings {
 		err = msg.New(syncFetchChanged) // sync would continue for another node, repository or pin than verified
 	}
-	if err == nil && c.fetched() != src.head {
-		err = msg.New(syncFetchChanged) // the allowed signers changed meanwhile, dropping the fetch src was read from
+	if err == nil && (c.fetched() != src.head || c.fetch.ID != src.fetch) {
+		// A signer change dropped the fetch src was read from, or another fetch replaced it: src.signers would be saved
+		// over the newer list.
+		err = msg.New(syncFetchReplaced)
 	}
 	if err != nil {
 		return err

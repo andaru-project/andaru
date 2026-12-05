@@ -2229,6 +2229,7 @@
   "engine.api.sync.bundleUnreadable": "The fetched repository could not be read; fetch it again: {detail}",
   "engine.api.sync.enabled": "Disable settings sync before changing its settings or its identity.",
   "engine.api.sync.fetchChanged": "The fetched repository is not the head that was shown; fetch it again.",
+  "engine.api.sync.fetchReplaced": "The allowed signers changed, or the repository was fetched again, while this restore ran; this node's settings were restored but sync was not enabled. Fetch the repository again and restore.",
   "engine.api.sync.fetchRequired": "Fetch the repository's head, and wait for it to be verified, before previewing or restoring.",
   "engine.api.sync.hostKeyInvalid": "The host key must be one ssh-ed25519 public key, as the probe reported it.",
   "engine.api.sync.hostKeyRequired": "Confirm the repository's host key before enabling settings sync.",
