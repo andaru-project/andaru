@@ -31,6 +31,7 @@ jobs:
       prerelease: ${{ steps.map.outputs.prerelease }}
       base: ${{ steps.base.outputs.base }}
       gate: ${{ steps.gate.outputs.gate }}
+      previous: ${{ steps.gate.outputs.previous }}
     steps:
       - name: Check out
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -80,25 +81,21 @@ jobs:
       - name: Decide on the install gate
         id: gate
         env:
-          BASE: ${{ steps.base.outputs.base }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -eu
           # The last published release passed the gate, or changed nothing it covers; a failed tag never published.
+          # The gate job also compares the built image with that release's.
           prev=$(gh release list --exclude-drafts --limit 1 --json tagName -q '.[0].tagName // ""')
           gate=$(sh image/iso/gate/changed.sh "$prev")
-          if [ "$gate" = false ]; then
-            # A new Fedora CoreOS base changes first boot too. The image keeps its base's input hash label; a lookup
-            # that fails runs the gate.
-            label='.Labels["com.coreos.inputhash"] // ""'
-            version=$(sh scripts/ci/version.sh "$prev" | cut -d' ' -f1)
-            old=$(skopeo inspect --override-arch amd64 "docker://$IMAGE:$version" | jq -r "$label") || old=''
-            new=$(skopeo inspect --override-arch amd64 "docker://$BASE" | jq -r "$label") || new=''
-            [ -n "$old" ] && [ "$old" = "$new" ] || gate=true
-          fi
-          echo "first-boot gate: $gate (since ${prev:-no release})" >>"$GITHUB_STEP_SUMMARY"
-          echo "gate=$gate" >>"$GITHUB_OUTPUT"
+          previous=''
+          [ -z "$prev" ] || previous=$(sh scripts/ci/version.sh "$prev" | cut -d' ' -f1)
+          echo "first-boot path changed: $gate (since ${prev:-no release})" >>"$GITHUB_STEP_SUMMARY"
+          {
+            echo "gate=$gate"
+            echo "previous=$previous"
+          } >>"$GITHUB_OUTPUT"
 
   image:
     needs: version
@@ -459,39 +456,59 @@ jobs:
           retention-days: 30
 
   # Installs the x86_64 ISO in QEMU and uses the result (image/iso/gate/gate.sh), when the first-boot path
-  # (image/iso/gate/paths) or the Fedora CoreOS base changed since the last published release. Otherwise it passes
-  # without running: jobs after it need it.
+  # (image/iso/gate/paths), the Fedora CoreOS base or the image's package set changed since the last published release.
+  # Otherwise it passes without running: jobs after it need it.
   gate:
-    needs: [version, iso]
+    needs: [version, sign, iso]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
       contents: read
-    env:
-      RUN: ${{ needs.version.outputs.gate }}
     steps:
+      - name: Decide
+        id: decide
+        env:
+          GATE: ${{ needs.version.outputs.gate }}
+          PREVIOUS: ${{ needs.version.outputs.previous }}
+          INDEX: ${{ needs.sign.outputs.digest }}
+        run: |
+          set -eu
+          run=$GATE
+          if [ "$run" = false ]; then
+            # A new Fedora CoreOS base (its input hash) or a new package set (andaru.packages, from rpm -qa with epochs: the base's
+            # packages and those the Containerfile installs, versions included) changes first boot too. A lookup that
+            # fails, or an image missing either label, runs the gate.
+            labels='[.Labels["com.coreos.inputhash"], .Labels["andaru.packages"]]
+              | if all(. != null and . != "") then join(" ") else error("unlabelled") end'
+            old=$(skopeo inspect --override-arch amd64 "docker://$IMAGE:$PREVIOUS" | jq -r "$labels") || old=''
+            new=$(skopeo inspect --override-arch amd64 "docker://$IMAGE@$INDEX" | jq -r "$labels") || new=''
+            [ -n "$old" ] && [ "$old" = "$new" ] || run=true
+          fi
+          echo "install gate: $run" >>"$GITHUB_STEP_SUMMARY"
+          echo "run=$run" >>"$GITHUB_OUTPUT"
+
       - name: Check out
-        if: env.RUN == 'true'
+        if: steps.decide.outputs.run == 'true'
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
 
       - name: Collect the ISO
-        if: env.RUN == 'true'
+        if: steps.decide.outputs.run == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: iso-x86_64
           path: ${{ runner.temp }}/iso
 
       - name: Install QEMU
-        if: env.RUN == 'true'
+        if: steps.decide.outputs.run == 'true'
         run: |
           set -eu
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils ovmf
 
       - name: Install and use the ISO
-        if: env.RUN == 'true'
+        if: steps.decide.outputs.run == 'true'
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
@@ -499,7 +516,7 @@ jobs:
           sudo GATE_LOG="$RUNNER_TEMP/console.log" sh image/iso/gate/gate.sh "$RUNNER_TEMP/iso/andaru-$VERSION-x86_64.iso"
 
       - name: Keep the console log
-        if: always() && env.RUN == 'true'
+        if: always() && steps.decide.outputs.run == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gate-console
