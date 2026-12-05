@@ -190,10 +190,7 @@ func TestStderr(t *testing.T) {
 	}
 	// The journal's stream: records carry their priorities.
 	t.Setenv("JOURNAL_STREAM", deviceInode(t, os.Stderr))
-	// What a program writes to it itself is a failure: an error's priority.
-	if w, ok := Stderr().(prefixed); !ok || w.prefix != "<3>" {
-		t.Fatalf("journal writer %T %v", w, w)
-	}
+	Stderr()
 	if h, ok := slog.Default().Handler().(handler); !ok {
 		t.Fatalf("default handler %T", slog.Default().Handler())
 	} else if _, journal := h.next.(leveledHandler); !journal {
@@ -226,7 +223,7 @@ func TestLeveled(t *testing.T) {
 	defer Learn(nil)
 	Learn([]secret.SecretValue{"hunter2!x"})
 	var out strings.Builder
-	l := slog.New(Handler(leveled(Writer(&out)))).With("unit", "engine").WithGroup("g")
+	l := slog.New(Handler(leveled(&out))).With("unit", "engine").WithGroup("g")
 	l.Debug("hidden")
 	l.Info("started")
 	l.Warn("slow")
@@ -324,5 +321,37 @@ func TestHandlerQuietsCancelledWork(t *testing.T) {
 	quiet.Warn("stopped", "error", stopping)
 	if out.Len() != 0 {
 		t.Errorf("logged %q", out.String())
+	}
+}
+
+// On the journal, what a program writes to standard error itself carries an error's priority on each line, and is
+// scrubbed before the prefixes go in: a secret over several lines, each under the scrub's 6 bytes, is still found.
+func TestJournalStderrScrubsBeforePrefixing(t *testing.T) {
+	defer func(l *slog.Logger, w io.Writer, flags int, stderr *os.File) {
+		slog.SetDefault(l)
+		log.SetOutput(w)
+		log.SetFlags(flags)
+		os.Stderr = stderr
+	}(slog.Default(), log.Writer(), log.Flags(), os.Stderr)
+	defer Learn(nil)
+	journal, err := os.Create(filepath.Join(t.TempDir(), "journal"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer journal.Close()
+	os.Stderr = journal
+	t.Setenv("JOURNAL_STREAM", deviceInode(t, journal))
+	w := Stderr()
+	Learn([]secret.SecretValue{"abc\ndef"})
+	fmt.Fprintln(w, "failed: abc\ndef here")
+	slog.Warn("retrying abc\ndef", "detail", "abc\ndef")
+	got, err := os.ReadFile(journal.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(got), "\n"), "\n")
+	if len(lines) != 2 || lines[0] != "<3>failed: *** here" || !strings.HasPrefix(lines[1], "<4>time=") ||
+		!strings.HasSuffix(lines[1], `level=WARN msg="retrying ***" detail=***`) {
+		t.Fatalf("journal got %q", got)
 	}
 }

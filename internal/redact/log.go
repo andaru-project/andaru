@@ -19,12 +19,13 @@ import (
 // program writes to standard error reaches the journal, and from there a remote syslog server. When standard error
 // is the journal (journalStream), each record carries its level as the journal's priority (leveled), and what the
 // program writes to the returned writer itself, a failure it reports, an error's.
+// Text is scrubbed before a prefix goes in, which would cut a secret over several lines into pieces too short to find.
 func Stderr() io.Writer {
 	w := Writer(os.Stderr)
 	var h slog.Handler = slog.NewTextHandler(w, nil)
 	if journalStream(os.Getenv("JOURNAL_STREAM"), os.Stderr) {
-		h = leveled(w)
-		w = prefixed{w, "<3>"}
+		h = leveled(os.Stderr)
+		w = Writer(prefixed{os.Stderr, "<3>"})
 	}
 	slog.SetDefault(slog.New(Handler(h)))
 	return w
@@ -45,14 +46,14 @@ func journalStream(stream string, f *os.File) bool {
 	return ok && stream == fmt.Sprintf("%d:%d", st.Dev, st.Ino)
 }
 
-// leveled is a text handler writing each record to w behind the sd-daemon prefix of its level's syslog priority:
-// "<3>" for an error, "<4>" a warning, "<6>" information and "<7>" debugging (sd-daemon(3)). The journal reads the
-// prefix of a line on a service's standard output or error as the line's priority (SyslogLevelPrefix=, on by
-// default) and strips it; without it, every line is information.
+// leveled is a text handler writing each record, scrubbed (Writer), to w behind the sd-daemon prefix of its level's
+// syslog priority: "<3>" for an error, "<4>" a warning, "<6>" information and "<7>" debugging (sd-daemon(3)). The
+// journal reads the prefix of a line on a service's standard output or error as the line's priority
+// (SyslogLevelPrefix=, on by default) and strips it; without it, every line is information.
 func leveled(w io.Writer) slog.Handler {
 	var l leveledHandler
 	for i, p := range []string{"<7>", "<6>", "<4>", "<3>"} {
-		l[i] = slog.NewTextHandler(prefixed{w, p}, nil)
+		l[i] = slog.NewTextHandler(Writer(prefixed{w, p}), nil)
 	}
 	return l
 }
