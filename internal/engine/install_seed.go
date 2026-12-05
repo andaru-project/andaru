@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +30,7 @@ import (
 // Message keys of the first boot's console text and the install seed's apply.
 const (
 	consoleFingerprint   msg.Key = "api.console.fingerprint"
+	consoleSeedConfirmed msg.Key = "api.console.seedConfirmed"
 	consoleSeedPending   msg.Key = "api.console.seedPending"
 	consoleSeedRefused   msg.Key = "api.console.seedRefused"
 	consoleSeedReturned  msg.Key = "api.console.seedRolledBack"
@@ -45,8 +47,9 @@ const (
 	consoleIssue = "/run/issue.d/50-andaru.issue"
 )
 
-// installSeed applies the installer's seed (docs/dev/install-seed.md) once, as the first configuration, and finishes
-// it when that apply is confirmed. Renaming the seed to its record, before anything is saved, is what makes it once.
+// installSeed applies the installer's seed (docs/dev/install-seed.md) once, as the first configuration, confirms that
+// apply itself, and finishes it once the apply is confirmed. Renaming the seed to its record, before anything is
+// saved, is what makes it once.
 type installSeed struct {
 	stateDir string
 	keptRoot string
@@ -56,9 +59,16 @@ type installSeed struct {
 	audits interface {
 		Append(context.Context, audit.Event) (audit.Event, error)
 	}
-	// refused is why the seed was not applied on this start, for the console.
-	mu      sync.Mutex
-	refused *msg.Error
+	// refused is why the seed was not applied on this start, for the console; confirmed says its apply was confirmed
+	// since the engine started.
+	mu        sync.Mutex
+	refused   *msg.Error
+	confirmed bool
+	// confirming makes one confirmation at a time; lastRefusal is the last one's refusal, logged once. saved is the
+	// version the seed saved on this start, should the record not hold it.
+	confirming  sync.Mutex
+	lastRefusal string
+	saved       string
 }
 
 func (s *installSeed) path() string   { return filepath.Join(s.stateDir, "install-seed.json") }
@@ -85,6 +95,9 @@ func (s *installSeed) finish(ctx context.Context) {
 		return
 	}
 	if all[len(all)-1].State.State == generation.Confirmed {
+		s.mu.Lock()
+		s.confirmed = true
+		s.mu.Unlock()
 		if _, err = s.audits.Append(ctx, audit.Event{
 			Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "local", Action: audit.ActionSetupCompleted,
 			Result: audit.ResultSuccess, Category: audit.CategoryProtected,
@@ -112,8 +125,10 @@ func (s *installSeed) fresh() (bool, error) {
 	return !active && err == nil, err
 }
 
-// apply saves the seed and applies it with the longest rollback timer, if the box is fresh and the seed was never
-// applied. A seed that fails the checks applies nothing; why is kept for the console.
+// apply saves the seed, applies it and confirms that apply, if the box is fresh and the seed was never applied: the
+// operator chose these settings on the console, so there is no remote lockout to guard against, and a reboot before
+// anyone signs in keeps them (#465). A seed that fails the checks applies nothing; why is kept for the console. Until
+// the confirmation succeeds, the apply has the longest rollback timer, as any other.
 func (s *installSeed) apply(ctx context.Context) {
 	raw, err := os.ReadFile(s.path())
 	if errors.Is(err, fs.ErrNotExist) {
@@ -155,12 +170,55 @@ func (s *installSeed) apply(ctx context.Context) {
 		}
 		return
 	}
+	// The record now names the version the seed saved: only an apply of it is the seed's to confirm.
+	s.confirming.Lock()
+	s.saved = version
+	s.confirming.Unlock()
+	recorded, _ := json.Marshal(seedRecord{SavedVersion: version})
+	if err = errors.Join(writeFileAtomic(s.record(), recorded, 0o600), syncStateDir(s.stateDir)); err != nil {
+		slog.ErrorContext(ctx, "record the install settings' version", "error", err)
+	}
 	request, _ := json.Marshal(map[string]any{"savedVersion": version, "confirmTimeoutSeconds": seedConfirmSeconds})
 	if code, reply, _ = s.call(ctx, "/api/v1/applies", request); code != http.StatusOK {
 		s.refuse(ctx, msg.Wrap(installSeedNotActive, errors.New(reply)))
 		return
 	}
-	slog.InfoContext(ctx, "applied the install settings; confirm the apply", "timeout", seedConfirmSeconds)
+	s.confirm(ctx)
+}
+
+// seedRecord is the record's content once the seed is saved; until then the record holds the seed itself.
+type seedRecord struct {
+	SavedVersion string `json:"savedVersion"`
+}
+
+// confirm confirms the seed's apply while it awaits confirmation. It runs after the apply and on each of the console's
+// rounds, so an apply that settled late, or one an engine restart cut short, is confirmed too. It confirms only the
+// first apply, of the version the seed saved: never one an administrator made later, or of their own changes.
+func (s *installSeed) confirm(ctx context.Context) {
+	s.confirming.Lock()
+	defer s.confirming.Unlock()
+	raw, err := os.ReadFile(s.record())
+	var record seedRecord
+	if err != nil || json.Unmarshal(raw, &record) != nil {
+		return
+	}
+	if record.SavedVersion == "" {
+		record.SavedVersion = s.saved
+	}
+	g, err := s.first()
+	if err != nil || g == nil || g.State.State != generation.Awaiting || g.SavedVersion != record.SavedVersion {
+		return
+	}
+	code, reply, _ := s.call(ctx, "/api/v1/applies/"+strconv.Itoa(g.ID)+"/confirmation", nil)
+	if code == http.StatusOK {
+		slog.InfoContext(ctx, "confirmed the install settings", "generation", g.ID)
+		s.lastRefusal = ""
+		return
+	}
+	if refusal := strconv.Itoa(g.ID) + " " + strconv.Itoa(code) + " " + reply; refusal != s.lastRefusal {
+		slog.ErrorContext(ctx, "the install settings are not confirmed", "generation", g.ID, "status", code, "error", reply)
+		s.lastRefusal = refusal
+	}
 }
 
 func (s *installSeed) refuse(ctx context.Context, why *msg.Error) {
@@ -210,9 +268,11 @@ func (s *installSeed) consoleText() string {
 		}
 	}
 	s.mu.Lock()
-	refused := s.refused
+	refused, confirmed := s.refused, s.confirmed
 	s.mu.Unlock()
-	if refused != nil {
+	if confirmed {
+		lines = append(lines, msg.New(consoleSeedConfirmed).Error())
+	} else if refused != nil {
 		lines = append(lines, msg.New(consoleSeedRefused).With(map[string]any{"detail": refused.Error()}).Error())
 	} else if _, err := os.Lstat(s.record()); err == nil {
 		if g, _ := s.first(); g != nil && (g.State.State == generation.Awaiting || g.State.State == generation.Activating) && g.Deadline != nil {
@@ -227,11 +287,12 @@ func (s *installSeed) consoleText() string {
 	return strings.Join(lines, "\n") + "\n\n"
 }
 
-// showOnConsole keeps the console's text current, every few seconds, until ctx ends. agetty shows it the next time it
-// draws the login prompt, which a change asks it to do now.
+// showOnConsole confirms the seed's apply if it awaits confirmation and keeps the console's text current, every few
+// seconds, until ctx ends. agetty shows it the next time it draws the login prompt, which a change asks it to do now.
 func (s *installSeed) showOnConsole(ctx context.Context) {
 	shown := "\x00"
 	for {
+		s.confirm(ctx)
 		if text := s.consoleText(); text != shown {
 			if werr := writeConsole(text); werr != nil {
 				slog.WarnContext(ctx, "show the web interface on the console", "error", werr)
