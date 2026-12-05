@@ -95,7 +95,8 @@ type syncSettings struct {
 	NodeName         string         `json:"nodeName,omitempty"`
 	IdentityExported bool           `json:"identityExported"`
 	LastPush         *syncPushState `json:"lastPush,omitempty"`
-	// AllowedSigners are the allowed_signers lines a restore from the repository verified its head with.
+	// AllowedSigners are the allowed_signers lines (as gitsync.ParseSigner writes them) every verification takes: a
+	// restore's, or PUT /api/v1/sync/signers's, with the node's own signing key as node:<name> once sync is enabled.
 	AllowedSigners []string `json:"allowedSigners,omitempty"`
 	// Processed is the last saved version a run wrote, committed or equal to HEAD: catch-up starts after it.
 	Processed int64 `json:"processed,omitempty"`
@@ -434,16 +435,18 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 				return err
 			}
 		}
-		if interrupted || head == "" {
-			st.AllowedSigners = nil // a restore's, for the repository and node it verified
-		}
+	}
+	// The allowed signers stay; a new node name becomes the own key's principal.
+	if st.AllowedSigners, _, err = c.withOwnSigner(st.AllowedSigners, node, false); err != nil {
+		return err
 	}
 	st.RepositoryURL, st.HostKey, st.NodeName = repository, hostKey, node
 	return c.save(st)
 }
 
 // setEnabled turns committing on or off. Enabling needs the settings, the pinned host key and the exported identity,
-// and no interrupted restore; it drops what a restore left.
+// and no interrupted restore; it drops what a restore left, and adds the node's own signing key to the allowed
+// signers. Disabling keeps them.
 // Either forgets the last push, which was to the repository as it was then; disabling forgets the commit error.
 func (c *syncCoordinator) setEnabled(ctx context.Context, enabled bool) error {
 	c.mu.Lock()
@@ -469,6 +472,9 @@ func (c *syncCoordinator) setEnabled(ctx context.Context, enabled bool) error {
 		// commitAll would continue the fetched head's history, another node's, and push it whole.
 		if _, interrupted, err := c.restoreHead(ctx); err != nil || interrupted {
 			return cmp.Or(err, errSyncRestoreInterrupted)
+		}
+		if st.AllowedSigners, _, err = c.withOwnSigner(st.AllowedSigners, st.NodeName, true); err != nil {
+			return err
 		}
 	}
 	st.Enabled = enabled

@@ -1334,6 +1334,10 @@ export class ApiClient {
     return this.request<SyncStatus>('/api/v1/sync/role', { method: 'PUT', body: JSON.stringify({ role, password }) }, true);
   }
 
+  saveSyncSigners(allowedSigners: string[], password: string) {
+    return this.request<SyncStatus>('/api/v1/sync/signers', { method: 'PUT', body: JSON.stringify({ allowedSigners, password }) }, true);
+  }
+
   // The answer shows in syncStatus as fetch.
   fetchSyncRestore(allowedSigners: string[]) {
     return this.request<{ id: string }>('/api/v1/sync/restore/fetch', { method: 'POST', body: JSON.stringify({ allowedSigners }) }, true);

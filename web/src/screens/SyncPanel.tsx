@@ -9,6 +9,7 @@ import type { Session, SyncRestorePreview, SyncRole } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
 import { Loaded } from './Loaded';
 import { RestorePreviewSummary } from './RestorePreviewSummary';
+import { SyncSigners } from './SyncSigners';
 
 interface SyncPanelProps {
   api: ApiClient;
@@ -448,6 +449,10 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
                   </Collapse>
                 </div>
               ) : keys}
+              {/* A repository to restore from asks for its signers in the restore. */}
+              {status.repositoryUrl && !occupied && (
+                <SyncSigners api={api} signers={status.allowedSigners} canEdit={canExportSecrets} onSaved={() => void resource.reload()} onSessionLost={onSessionLost} />
+              )}
 
               {status.enabled && (
                 <>

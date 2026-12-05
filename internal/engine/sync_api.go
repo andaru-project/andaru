@@ -46,7 +46,7 @@ const (
 // syncActions are the API's paths under syncAPIPath, by the method each takes; each needs syncCapability's.
 var syncActions = map[string]string{"": http.MethodGet, "settings": http.MethodPut, "probe": http.MethodPost, "identity": http.MethodPost,
 	"identity/export": http.MethodPost, "enable": http.MethodPost, "disable": http.MethodPost, "role": http.MethodPut,
-	"restore/fetch": http.MethodPost, "restore/preview": http.MethodPost, "restore": http.MethodPost}
+	"signers": http.MethodPut, "restore/fetch": http.MethodPost, "restore/preview": http.MethodPost, "restore": http.MethodPost}
 
 // syncCapability is the capability an action under syncAPIPath needs: backups.restore to restore from the
 // repository, which also takes backups.exportSecrets, and backups.create for the rest.
@@ -88,6 +88,7 @@ type syncStatus struct {
 	LastPush           *syncPushState  `json:"lastPush,omitempty"`
 	Probe              *syncProbeState `json:"probe,omitempty"`
 	Fetch              *syncFetchState `json:"fetch,omitempty"`
+	AllowedSigners     []syncSigner    `json:"allowedSigners"`
 }
 
 func (c *syncCoordinator) status(ctx context.Context) (syncStatus, error) {
@@ -108,7 +109,10 @@ func (c *syncCoordinator) status(ctx context.Context) (syncStatus, error) {
 	}
 	out := syncStatus{Enabled: st.Enabled, RepositoryURL: st.RepositoryURL, HostKey: st.HostKey, NodeName: st.NodeName, Role: st.role(),
 		Identity: id != nil, IdentityExported: st.IdentityExported, DeployKey: c.publicKey("deploy"), SigningKey: c.publicKey("signing"),
-		Head: head, CommitError: commitErr, LastPush: st.LastPush, Probe: c.probe, Fetch: c.fetch}
+		Head: head, CommitError: commitErr, LastPush: st.LastPush, Probe: c.probe, Fetch: c.fetch, AllowedSigners: []syncSigner{}}
+	for _, line := range st.AllowedSigners {
+		out.AllowedSigners = append(out.AllowedSigners, signerOf(line))
+	}
 	if key, err := parseHostKey(st.HostKey); err == nil {
 		out.HostKeyFingerprint = ssh.FingerprintSHA256(key)
 	}
@@ -161,6 +165,8 @@ func (a *syncAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if requireNoBody(w, r) && a.audited(w, r, actor, audit.ActionSyncDisabled, "", func() error { return a.sync.setEnabled(r.Context(), false) }) {
 			a.writeStatus(w, r)
 		}
+	case "signers":
+		a.signers(w, r, actor)
 	case "restore/fetch", "restore/preview", "restore":
 		a.restore(w, r, actor, action)
 	default:
@@ -299,6 +305,8 @@ var syncRefusals = map[error]*msg.Error{
 	errSyncRestoreInterrupted:  msg.New(syncRestoreInterrupted),
 	errSyncRestoreCommits:      msg.New(syncRestoreCommits),
 	errSyncFetchRequired:       msg.New(syncFetchRequired),
+	errSyncOwnSignerRequired:   msg.New(syncOwnSignerRequired),
+	errSyncSignersFull:         msg.New(syncSignersFull),
 }
 
 // fail answers a refused or failed change.

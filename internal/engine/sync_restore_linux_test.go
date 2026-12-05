@@ -192,7 +192,9 @@ func TestSyncRestoreRoundTrip(t *testing.T) {
 	src := newRestoreSource(t)
 	b, api, audits := newRestoreTarget(t)
 	job := b.askFetch(t, api, src.signer())
-	if job.Node != "a" || len(job.AllowedSigners) != 1 || !strings.Contains(string(job.DeployKey.SecretValue), "OPENSSH PRIVATE KEY") {
+	// The restore verifies with the signers given and the node's own key, and keeps them.
+	signers := []string{src.signer(), b.ownSigner("a")}
+	if job.Node != "a" || !slices.Equal(job.AllowedSigners, signers) || !strings.Contains(string(job.DeployKey.SecretValue), "OPENSSH PRIVATE KEY") {
 		t.Fatalf("fetch job = %+v", job)
 	}
 	fetched := outboundFetch(t, src.bare, b.sync.inbox, job)
@@ -253,16 +255,16 @@ func TestSyncRestoreRoundTrip(t *testing.T) {
 	if diff := b.git(t, "diff", "--name-only", "HEAD~", "HEAD"); diff != "" {
 		t.Fatalf("the restore's commit changes %s", diff)
 	}
-	signers := filepath.Join(t.TempDir(), "allowed_signers")
-	if err := os.WriteFile(signers, []byte("node:a "+b.sync.publicKey("signing")+"\n"), 0o600); err != nil {
+	own := filepath.Join(t.TempDir(), "allowed_signers")
+	if err := os.WriteFile(own, []byte(b.ownSigner("a")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	b.git(t, "-c", "gpg.ssh.allowedSignersFile="+signers, "verify-commit", "HEAD")
+	b.git(t, "-c", "gpg.ssh.allowedSignersFile="+own, "verify-commit", "HEAD")
 	if out := b.git(t, "status", "--porcelain", "--", "shared", "nodes/a"); out != "" {
 		t.Errorf("the work tree differs from the head:\n%s", out)
 	}
 	st, err := b.sync.load()
-	if err != nil || !st.Enabled || !st.IdentityExported || len(st.AllowedSigners) != 1 || st.AllowedSigners[0] != src.signer() {
+	if err != nil || !st.Enabled || !st.IdentityExported || !slices.Equal(st.AllowedSigners, signers) {
 		t.Fatalf("settings after the restore = %+v, %v", st, err)
 	}
 	if _, err := os.Stat(filepath.Join(b.sync.inbox, gitsync.InboxBundle)); !os.IsNotExist(err) {

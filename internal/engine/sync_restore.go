@@ -153,13 +153,17 @@ func (c *syncCoordinator) dropRestore(ctx context.Context) {
 	}
 }
 
-// askFetch asks outbound to fetch the remote's head for this node and verify it against signers.
+// askFetch asks outbound to fetch the remote's head for this node and verify it against signers, with the node's own
+// signing key as node:<name>: the list the restore keeps.
 func (c *syncCoordinator) askFetch(ctx context.Context, signers []string) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st, err := c.load()
 	if err == nil {
 		err = c.restorable(ctx, st)
+	}
+	if err == nil {
+		signers, _, err = c.withOwnSigner(signers, st.NodeName, true)
 	}
 	if err != nil {
 		return "", err

@@ -30,7 +30,7 @@ const (
 	historyUnauthorized  msg.Key = "gitsync.history.unauthorized"
 )
 
-// MaxSigners bounds the allowed signers a restore takes.
+// MaxSigners bounds the allowed signers a node keeps.
 const MaxSigners = 64
 
 // principal is an allowed signer's principal: node:<hostname label> or admin:<label>. Neither may hold a comma or a
