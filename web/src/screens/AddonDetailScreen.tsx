@@ -872,6 +872,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                           draft={propDraft}
                           zones={loaded?.zones ?? []}
                           certificates={loaded?.certificates ?? []}
+                          canManageCertificates={capabilities.has('certificates.manage')}
                           readOnly={!canWriteConfig || saving}
                           requireRequired={enabled}
                           errors={propErrors}

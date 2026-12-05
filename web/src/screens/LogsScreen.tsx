@@ -26,7 +26,7 @@ export function LogsScreen({ api, session, onSaved, onSessionLost }: LogsScreenP
   const canReadSettings = session.capabilities.includes('configuration.read');
   const [tab, setTab] = useState<'logs' | 'settings'>('logs');
   const viewer = canRead && <LogViewer api={api} onSessionLost={onSessionLost} />;
-  const settings = canReadSettings && <LogSettingsPanels api={api} canWrite={session.capabilities.includes('configuration.write')} onSaved={onSaved} onSessionLost={onSessionLost} />;
+  const settings = canReadSettings && <LogSettingsPanels api={api} canWrite={session.capabilities.includes('configuration.write')} canManageCertificates={session.capabilities.includes('certificates.manage')} onSaved={onSaved} onSessionLost={onSessionLost} />;
   return (
     <Stack>
       <div><Title order={2}>{t('page.system.logs')}</Title><Text c="dimmed">{t('logs.description')}</Text></div>
@@ -125,7 +125,7 @@ function LogViewer({ api, onSessionLost }: { api: ApiClient; onSessionLost(): vo
 interface SettingsProps { api: ApiClient; canWrite: boolean; onSaved(): void; onSessionLost(): void }
 
 // The retention and forwarding panels save one settings object, each its own fields, on the version either last saw.
-function LogSettingsPanels({ api, canWrite, onSaved, onSessionLost }: SettingsProps) {
+function LogSettingsPanels({ api, canWrite, canManageCertificates, onSaved, onSessionLost }: SettingsProps & { canManageCertificates: boolean }) {
   const [saved, setSaved] = useState<SavedObject<LogSettings> | null>();
   const [readFailure, setReadFailure] = useState('');
   const [reading, setReading] = useState(true);
@@ -174,7 +174,7 @@ function LogSettingsPanels({ api, canWrite, onSaved, onSessionLost }: SettingsPr
         </Alert>
       )}
       <RetentionSettings {...panel} />
-      <ForwardingSettings {...panel} cas={casFailed ? null : cas} casFailed={casFailed} readingCAs={readingCAs} onRetryCAs={readCAs} />
+      <ForwardingSettings {...panel} cas={casFailed ? null : cas} casFailed={casFailed} readingCAs={readingCAs} onRetryCAs={readCAs} canManageCertificates={canManageCertificates} />
     </>
   );
 }
@@ -312,7 +312,7 @@ function forwardingErrors(error: unknown) {
   return fieldErrors(error, (path) => /^(?:\/logs)?\/forwarding\/(host|port|transport|sources|caId)/.exec(path)?.[1] ?? '');
 }
 
-function ForwardingSettings({ canWrite, saved, reading, onReload, onSaved, onSessionLost, api, cas, casFailed, readingCAs, onRetryCAs }: PanelProps & { cas: PKICA[] | null; casFailed: boolean; readingCAs: boolean; onRetryCAs: () => void }) {
+function ForwardingSettings({ canWrite, saved, reading, onReload, onSaved, onSessionLost, api, cas, casFailed, readingCAs, onRetryCAs, canManageCertificates }: PanelProps & { cas: PKICA[] | null; casFailed: boolean; readingCAs: boolean; onRetryCAs: () => void; canManageCertificates: boolean }) {
   const savedForwarding = saved?.value.forwarding ? forwardingDraft(saved.value.forwarding) : undefined;
   const [draft, setDraft] = useState(() => forwardingDraft(saved?.value.forwarding));
   const [configuring, setConfiguring] = useState(false);
@@ -471,7 +471,7 @@ function ForwardingSettings({ canWrite, saved, reading, onReload, onSaved, onSes
                   {draft.transport === 'tls' ? (
                     <Stack gap={4}>
                       <CertificateSelect label={t('logs.forwarding.ca')} description={t('logs.forwarding.caHelp')} placeholder={t('logs.forwarding.systemTrust')} clearable disabled={disabled}
-                        needsKey={false} canWrite={canWrite} certificates={cas} value={draft.caId} error={errors.get('caId')}
+                        needsKey={false} canManage={canManageCertificates} certificates={cas} value={draft.caId} error={errors.get('caId')}
                         onChange={(caId) => patch({ caId })} />
                       {casFailed && (
                         <Group gap="xs" wrap="nowrap">

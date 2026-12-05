@@ -344,7 +344,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                       description={t('metrics.http.certificateHelp')}
                       placeholder={t('metrics.http.plain')}
                       clearable
-                      canWrite={canWrite}
+                      canManage={session.capabilities.includes('certificates.manage')}
                       certificates={certificates}
                       value={active.certificate}
                       error={errors.get('certificate')}

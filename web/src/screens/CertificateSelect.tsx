@@ -19,7 +19,8 @@ interface CertificateSelectProps extends Omit<SelectProps, 'data' | 'value' | 'o
   onChange(id: string): void;
   // A CA is only trusted, so its private key does not matter; a certificate the firewall serves needs its key.
   needsKey?: boolean;
-  canWrite?: boolean;
+  // The link offers to manage the certificates to an account that may (certificates.manage), and to view them otherwise.
+  canManage: boolean;
   // A form with two pickers links once.
   manageLink?: boolean;
 }
@@ -29,7 +30,7 @@ interface CertificateSelectProps extends Omit<SelectProps, 'data' | 'value' | 'o
  * warnings for an expired choice and for one whose private key was not restored, and a link to the certificates page
  * in a new tab, so unsaved edits stay where they are.
  */
-export function CertificateSelect({ certificates, value, onChange, needsKey = true, canWrite = true, manageLink = true, ...select }: CertificateSelectProps) {
+export function CertificateSelect({ certificates, value, onChange, needsKey = true, canManage, manageLink = true, ...select }: CertificateSelectProps) {
   // The moment the expiry is judged at: when the picker opened or its choice last changed.
   const [checkedAt, setCheckedAt] = useState(() => Date.now());
   const list = certificates ?? [];
@@ -50,7 +51,7 @@ export function CertificateSelect({ certificates, value, onChange, needsKey = tr
       {expired && <Alert color="orange" role="status" title={t('certificates.select.expired.title')}>{t('certificates.select.expired.text')}</Alert>}
       {manageLink && (
         <Text size="xs">
-          <Anchor href="/system/certificates" target="_blank" rel="noopener noreferrer" size="xs">{canWrite ? t('certificates.select.manage') : t('certificates.select.view')}</Anchor>
+          <Anchor href="/system/certificates" target="_blank" rel="noopener noreferrer" size="xs">{canManage ? t('certificates.select.manage') : t('certificates.select.view')}</Anchor>
         </Text>
       )}
     </Stack>

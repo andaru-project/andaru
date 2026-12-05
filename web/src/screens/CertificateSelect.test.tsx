@@ -13,7 +13,7 @@ const select = () => screen.getByLabelText('Certificate', { selector: 'input' })
 it('warns of an expired choice and links to the certificates in a new tab', () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-12-05T10:00:00Z'));
-  render(<CertificateSelect label="Certificate" certificates={certificates} value="crt_old" onChange={vi.fn()} />);
+  render(<CertificateSelect canManage label="Certificate" certificates={certificates} value="crt_old" onChange={vi.fn()} />);
 
   expect(select()).toHaveValue('Old (CN=old)');
   expect(screen.getByText('Selected certificate is expired')).toBeInTheDocument();
@@ -27,22 +27,22 @@ it('warns of an expired choice and links to the certificates in a new tab', () =
 it('warns of an unresolved key only where the key matters', () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-12-05T10:00:00Z'));
-  const { unmount } = render(<CertificateSelect label="Certificate" certificates={certificates} value="crt_lost" onChange={vi.fn()} />);
+  const { unmount } = render(<CertificateSelect canManage label="Certificate" certificates={certificates} value="crt_lost" onChange={vi.fn()} />);
   expect(screen.getByText('Certificate private key is unresolved')).toBeInTheDocument();
   expect(screen.queryByText('Selected certificate is expired')).not.toBeInTheDocument();
   unmount();
 
-  render(<CertificateSelect label="Certificate" certificates={certificates} value="crt_lost" needsKey={false} canWrite={false} onChange={vi.fn()} />);
+  render(<CertificateSelect label="Certificate" certificates={certificates} value="crt_lost" needsKey={false} canManage={false} onChange={vi.fn()} />);
   expect(screen.queryByText('Certificate private key is unresolved')).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'View certificates' })).toBeInTheDocument();
 });
 
 it('calls a saved ID missing only when the list was read', () => {
-  const { unmount } = render(<CertificateSelect label="Certificate" certificates={certificates} value="crt_gone" manageLink={false} onChange={vi.fn()} />);
+  const { unmount } = render(<CertificateSelect canManage label="Certificate" certificates={certificates} value="crt_gone" manageLink={false} onChange={vi.fn()} />);
   expect(select()).toHaveValue('crt_gone (missing)');
   expect(screen.queryByRole('link')).not.toBeInTheDocument();
   unmount();
 
-  render(<CertificateSelect label="Certificate" certificates={null} value="crt_gone" onChange={vi.fn()} />);
+  render(<CertificateSelect canManage label="Certificate" certificates={null} value="crt_gone" onChange={vi.fn()} />);
   expect(select()).toHaveValue('crt_gone');
 });

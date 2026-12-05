@@ -232,7 +232,8 @@ describe('MetricsScreen', () => {
     expect(screen.getByRole('radio', { name: 'Basic' })).toBeChecked();
     expect(screen.getByText('Credentials travel in cleartext')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Manage virtual IPs' })).toHaveAttribute('href', '/network/virtual-ips');
-    expect(screen.getByRole('link', { name: 'Manage certificates' })).toHaveAttribute('href', '/system/certificates');
+    // Writing the configuration is not managing certificates: the link only shows them.
+    expect(screen.getByRole('link', { name: 'View certificates' })).toHaveAttribute('href', '/system/certificates');
     expect(screen.getByRole('group', { name: 'Listen on' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'lan (lan)' }));

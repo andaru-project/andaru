@@ -44,6 +44,8 @@ const generalPage = '#general';
 export interface AddonFormContext {
   zones: Zone[];
   certificates: PKICertificate[];
+  // canManageCertificates says whether a certificate field's link offers to manage the certificates or to view them.
+  canManageCertificates: boolean;
   readOnly: boolean;
   // requireRequired marks required settings as such; a disabled add-on may lack them.
   requireRequired: boolean;
@@ -60,6 +62,7 @@ interface AddonPropertyFormProps {
   draft: AddonPropertyDraft;
   zones: Zone[];
   certificates?: PKICertificate[];
+  canManageCertificates?: boolean;
   readOnly: boolean;
   // requireRequired is false for a disabled add-on, which may lack its required settings; true when left out.
   requireRequired?: boolean;
@@ -68,10 +71,11 @@ interface AddonPropertyFormProps {
   onErrors?(update: (errors: Map<string, string>) => Map<string, string>): void;
 }
 
-export function AddonPropertyForm({ properties, pages, draft, zones, certificates = [], readOnly, requireRequired = true, errors, onChange, onErrors }: AddonPropertyFormProps) {
+export function AddonPropertyForm({ properties, pages, draft, zones, certificates = [], canManageCertificates = false, readOnly, requireRequired = true, errors, onChange, onErrors }: AddonPropertyFormProps) {
   const context: AddonFormContext = {
     zones,
     certificates,
+    canManageCertificates,
     readOnly,
     requireRequired,
     errors,
@@ -134,7 +138,7 @@ interface AddonFieldsProps {
 
 // AddonFields edits one object: the settings at path '', or a row of a list at its JSON Pointer.
 export function AddonFields({ properties, pages, draft, path, context, onChange }: AddonFieldsProps) {
-  const { zones, certificates, readOnly, requireRequired, errors } = context;
+  const { zones, certificates, canManageCertificates, readOnly, requireRequired, errors } = context;
   const formRef = useRef<HTMLDivElement>(null);
   const zoneOptions = zones.map((z) => ({ value: z.id, label: z.name }));
 
@@ -389,7 +393,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
             descriptionProps={descriptionProps}
             required={prop.required && requireRequired}
             disabled={readOnly}
-            canWrite={!readOnly}
+            canManage={canManageCertificates}
             certificates={certificates}
             value={chosen ?? ''}
             clearable={!prop.required}

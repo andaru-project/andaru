@@ -487,6 +487,7 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
           api={api}
           existing={editor === 'new' ? undefined : editor}
           config={loaded}
+          canManageCertificates={canExportKeys}
           onClose={() => setEditor(undefined)}
           onSaved={(saved) => {
             setEditor(undefined);
@@ -546,13 +547,14 @@ interface OpenVPNEditorProps {
   api: ApiClient;
   existing?: SavedObject<OpenVPNInstance>;
   config: LoadedOpenVPNConfig;
+  canManageCertificates: boolean;
   onClose(): void;
   onSaved(saved: SavedObject<OpenVPNInstance>): void;
   onConflict(): void;
   onSessionLost(): void;
 }
 
-function OpenVPNEditor({ api, existing, config, onClose, onSaved, onConflict, onSessionLost }: OpenVPNEditorProps) {
+function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, onSaved, onConflict, onSessionLost }: OpenVPNEditorProps) {
   const initial = existing?.value;
   const zones = byName(config.zones);
   const cas = byName(config.cas);
@@ -810,6 +812,7 @@ function OpenVPNEditor({ api, existing, config, onClose, onSaved, onConflict, on
                 allowDeselect={false}
                 needsKey={false}
                 manageLink={false}
+                canManage={canManageCertificates}
                 certificates={cas}
                 value={caId}
                 error={errors.get('caId')}
@@ -825,6 +828,7 @@ function OpenVPNEditor({ api, existing, config, onClose, onSaved, onConflict, on
                   required={server}
                   clearable={!server}
                   allowDeselect={!server}
+                  canManage={canManageCertificates}
                   certificates={certificates}
                   value={certId}
                   error={errors.get('certId')}

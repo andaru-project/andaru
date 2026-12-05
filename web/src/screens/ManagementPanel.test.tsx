@@ -72,7 +72,7 @@ describe('ManagementPanel', () => {
 
     render(
       <MemoryRouter>
-        <ManagementPanel api={new ApiClient('csrf')} snapshot={baseSnapshot} canWrite onSaved={onSaved} onSessionLost={vi.fn()} />
+        <ManagementPanel api={new ApiClient('csrf')} snapshot={baseSnapshot} canWrite canManageCertificates onSaved={onSaved} onSessionLost={vi.fn()} />
       </MemoryRouter>,
     );
 
@@ -112,13 +112,13 @@ describe('ManagementPanel', () => {
     };
 
     const { rerender } = render(
-      <ManagementPanel api={new ApiClient('csrf')} snapshot={unsetSnapshot} canWrite={false} onSaved={onSaved} onSessionLost={vi.fn()} />,
+      <ManagementPanel api={new ApiClient('csrf')} snapshot={unsetSnapshot} canWrite={false} canManageCertificates={false} onSaved={onSaved} onSessionLost={vi.fn()} />,
     );
     expect(screen.getByText('No management segment is set')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /management access/i })).not.toBeInTheDocument();
 
     rerender(
-      <ManagementPanel api={new ApiClient('csrf')} snapshot={emptySegmentsSnapshot} canWrite onSaved={onSaved} onSessionLost={vi.fn()} />,
+      <ManagementPanel api={new ApiClient('csrf')} snapshot={emptySegmentsSnapshot} canWrite canManageCertificates onSaved={onSaved} onSessionLost={vi.fn()} />,
     );
     expect(screen.queryByRole('button', { name: /management access/i })).not.toBeInTheDocument();
 
@@ -135,7 +135,7 @@ describe('ManagementPanel', () => {
     });
 
     rerender(
-      <ManagementPanel api={new ApiClient('csrf')} snapshot={unsetSnapshot} canWrite onSaved={onSaved} onSessionLost={vi.fn()} />,
+      <ManagementPanel api={new ApiClient('csrf')} snapshot={unsetSnapshot} canWrite canManageCertificates onSaved={onSaved} onSessionLost={vi.fn()} />,
     );
     await user.click(screen.getByRole('button', { name: 'Configure management access' }));
 
@@ -194,7 +194,7 @@ describe('ManagementPanel', () => {
       },
     });
 
-    render(<ManagementPanel api={new ApiClient('csrf')} snapshot={danglingSnapshot} canWrite onSaved={vi.fn()} onRefresh={onRefresh} onSessionLost={onSessionLost} />);
+    render(<ManagementPanel api={new ApiClient('csrf')} snapshot={danglingSnapshot} canWrite canManageCertificates onSaved={vi.fn()} onRefresh={onRefresh} onSessionLost={onSessionLost} />);
     expect(screen.getByText('seg_gone (missing)')).toBeInTheDocument();
     expect(screen.getByText('adr_gone (missing)')).toBeInTheDocument();
 
@@ -235,7 +235,7 @@ describe('ManagementPanel', () => {
 
     const api = new ApiClient('csrf');
     const { rerender } = render(
-      <ManagementPanel api={api} snapshot={baseSnapshot} canWrite onSaved={vi.fn()} onSessionLost={vi.fn()} />,
+      <ManagementPanel api={api} snapshot={baseSnapshot} canWrite canManageCertificates onSaved={vi.fn()} onSessionLost={vi.fn()} />,
     );
 
     await user.click(screen.getByRole('button', { name: 'Edit management access' }));
@@ -246,7 +246,7 @@ describe('ManagementPanel', () => {
     expect(await screen.findByText('Moving management segment')).toBeInTheDocument();
 
     // Transient poll failure clears parent snapshot; drawer and unsaved edits must stay mounted.
-    rerender(<ManagementPanel api={api} snapshot={undefined} canWrite onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    rerender(<ManagementPanel api={api} snapshot={undefined} canWrite canManageCertificates onSaved={vi.fn()} onSessionLost={vi.fn()} />);
     expect(screen.getByRole('dialog', { name: 'Edit management access' })).toBeInTheDocument();
     expect(screen.getByText('Moving management segment')).toBeInTheDocument();
   });
@@ -277,7 +277,7 @@ describe('ManagementPanel', () => {
       '/api/v1/config': () => jsonResponse(200, snapWithDynamic),
     });
 
-    render(<ManagementPanel api={new ApiClient('csrf')} snapshot={snapWithDynamic} canWrite onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    render(<ManagementPanel api={new ApiClient('csrf')} snapshot={snapWithDynamic} canWrite canManageCertificates onSaved={vi.fn()} onSessionLost={vi.fn()} />);
     await user.click(screen.getByRole('button', { name: 'Edit management access' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
     const sourcesInput = within(dialog).getByLabelText(/^Allowed management sources/, { selector: 'input' });
@@ -322,7 +322,7 @@ describe('ManagementPanel', () => {
     });
 
     const onSaved = vi.fn();
-    render(<ManagementPanel api={new ApiClient('csrf')} snapshot={snapWithLiteral} canWrite onSaved={onSaved} onSessionLost={vi.fn()} />);
+    render(<ManagementPanel api={new ApiClient('csrf')} snapshot={snapWithLiteral} canWrite canManageCertificates onSaved={onSaved} onSessionLost={vi.fn()} />);
 
     // Saved literal displays as a normal badge (not "(missing)" and not red error-text).
     const litBadge = screen.getByText('10.0.0.1');
@@ -387,7 +387,7 @@ describe('ManagementPanel', () => {
     const onSaved = vi.fn();
     render(
       <MemoryRouter>
-        <ManagementPanel api={new ApiClient('csrf')} snapshot={snapWithCert} canWrite onSaved={onSaved} onSessionLost={vi.fn()} />
+        <ManagementPanel api={new ApiClient('csrf')} snapshot={snapWithCert} canWrite canManageCertificates onSaved={onSaved} onSessionLost={vi.fn()} />
       </MemoryRouter>,
     );
 
@@ -404,7 +404,7 @@ describe('ManagementPanel', () => {
 
   it('shows the SHA-256 fingerprint of the certificate the web UI serves', async () => {
     const fingerprint = 'BA:78:16:BF:8F:01:CF:EA:41:41:40:DE:5D:AE:22:23:B0:03:61:A3:96:17:7A:9C:B4:10:FF:61:F2:00:15:AD';
-    render(<ManagementPanel api={new ApiClient('csrf')} snapshot={baseSnapshot} webCertificateSha256={fingerprint} canWrite={false} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    render(<ManagementPanel api={new ApiClient('csrf')} snapshot={baseSnapshot} webCertificateSha256={fingerprint} canWrite={false} canManageCertificates={false} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
     expect(screen.getByText(fingerprint)).toBeInTheDocument();
     expect(screen.getByText("Served certificate's SHA-256 fingerprint:")).toBeInTheDocument();
   });
@@ -432,7 +432,7 @@ describe('ManagementPanel', () => {
     });
     render(
       <MemoryRouter>
-        <ManagementPanel api={new ApiClient('csrf')} snapshot={snapshot} canWrite onSaved={vi.fn()} onSessionLost={vi.fn()} />
+        <ManagementPanel api={new ApiClient('csrf')} snapshot={snapshot} canWrite canManageCertificates onSaved={vi.fn()} onSessionLost={vi.fn()} />
       </MemoryRouter>,
     );
     expect(screen.getByText('Recovery segments:')).toBeInTheDocument();
@@ -463,7 +463,7 @@ describe('ManagementPanel', () => {
     });
     render(
       <MemoryRouter>
-        <ManagementPanel api={new ApiClient('csrf')} snapshot={baseSnapshot} canWrite onSaved={vi.fn()} onSessionLost={vi.fn()} />
+        <ManagementPanel api={new ApiClient('csrf')} snapshot={baseSnapshot} canWrite canManageCertificates onSaved={vi.fn()} onSessionLost={vi.fn()} />
       </MemoryRouter>,
     );
     await user.click(screen.getByRole('button', { name: 'Edit management access' }));
@@ -482,7 +482,7 @@ describe('ManagementPanel', () => {
     });
     render(
       <MemoryRouter>
-        <ManagementPanel api={new ApiClient('csrf')} snapshot={baseSnapshot} canWrite onSaved={vi.fn()} onSessionLost={vi.fn()} />
+        <ManagementPanel api={new ApiClient('csrf')} snapshot={baseSnapshot} canWrite canManageCertificates onSaved={vi.fn()} onSessionLost={vi.fn()} />
       </MemoryRouter>,
     );
     await userEvent.click(screen.getByRole('button', { name: 'Edit management access' }));

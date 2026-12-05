@@ -232,6 +232,7 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
   const canWrite = session.capabilities.includes('configuration.write');
   const canReadStatus = session.capabilities.includes('vpn.read');
   const canControl = session.capabilities.includes('vpn.control');
+  const canManageCertificates = session.capabilities.includes('certificates.manage');
 
   const [notice, setNotice] = useState('');
   const [actionError, setActionError] = useState('');
@@ -694,6 +695,7 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
           segments={loadedSegments}
           cas={loadedCAs}
           certificates={loadedCerts}
+          canManageCertificates={canManageCertificates}
           onClose={() => setEditor(undefined)}
           onSaved={(saved) => {
             setEditor(undefined);
@@ -747,6 +749,7 @@ interface IPsecEditorProps {
   segments: Segment[];
   cas: PKICA[];
   certificates: PKICertificate[];
+  canManageCertificates: boolean;
   onClose(): void;
   onSaved(saved: SavedObject<IPsecConnection>): void;
   onConflict(): void;
@@ -761,6 +764,7 @@ function IPsecEditor({
   segments,
   cas,
   certificates,
+  canManageCertificates,
   onClose,
   onSaved,
   onConflict,
@@ -1303,6 +1307,7 @@ function IPsecEditor({
                   description={t('ipsec.form.localCertHelp')}
                   required
                   allowDeselect={false}
+                  canManage={canManageCertificates}
                   certificates={sortedCerts}
                   value={localCertId}
                   error={errors.get('auth/localCertId')}
@@ -1318,6 +1323,7 @@ function IPsecEditor({
                   allowDeselect={false}
                   needsKey={false}
                   manageLink={localType !== 'cert'}
+                  canManage={canManageCertificates}
                   certificates={sortedCAs}
                   value={caId}
                   error={errors.get('auth/caId')}

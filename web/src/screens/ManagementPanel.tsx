@@ -16,6 +16,7 @@ interface ManagementPanelProps {
   // The fingerprint of the certificate the web UI serves, when known.
   webCertificateSha256?: string;
   canWrite: boolean;
+  canManageCertificates: boolean;
   onSaved(): void;
   onRefresh?(): void;
   onSessionLost(): void;
@@ -52,6 +53,7 @@ interface ManagementEditorProps {
   api: ApiClient;
   initial: SavedObject<ManagementConfig> | null;
   snapshot: Snapshot;
+  canManageCertificates: boolean;
   onClose(): void;
   onSaved(): void;
   onRefresh?(): void;
@@ -59,7 +61,7 @@ interface ManagementEditorProps {
   onSessionLost(): void;
 }
 
-function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh, onAbandoned, onSessionLost }: ManagementEditorProps) {
+function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClose, onSaved, onRefresh, onAbandoned, onSessionLost }: ManagementEditorProps) {
   const [segmentId, setSegmentId] = useState(initial?.value.segment ?? '');
   const [allowedSources, setAllowedSources] = useState<string[]>(() => Array.from(new Set(initial?.value.allowedSources ?? [])));
   const [recoverySegments, setRecoverySegments] = useState<string[]>(() => initial?.value.recoverySegments ?? []);
@@ -237,6 +239,7 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
                 description={t('management.certificate.description')}
                 placeholder={t('management.certificate.builtIn')}
                 clearable
+                canManage={canManageCertificates}
                 certificates={snapshot.value.pki?.certificates ?? []}
                 value={certificateId}
                 error={errors.get('certificate')}
@@ -254,7 +257,7 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
   );
 }
 
-export function ManagementPanel({ api, snapshot, webCertificateSha256, canWrite, onSaved, onRefresh, onSessionLost }: ManagementPanelProps) {
+export function ManagementPanel({ api, snapshot, webCertificateSha256, canWrite, canManageCertificates, onSaved, onRefresh, onSessionLost }: ManagementPanelProps) {
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState('');
   const [editing, setEditing] = useState<{ current: SavedObject<ManagementConfig> | null; freshSnapshot: Snapshot } | null>(null);
@@ -408,6 +411,7 @@ export function ManagementPanel({ api, snapshot, webCertificateSha256, canWrite,
           api={api}
           initial={editing.current}
           snapshot={editing.freshSnapshot}
+          canManageCertificates={canManageCertificates}
           onClose={() => setEditing(null)}
           onSaved={onSaved}
           onRefresh={onRefresh}
