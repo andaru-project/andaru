@@ -64,9 +64,6 @@ export function ConfirmGrantsModal({ opened, name, systemAccess, journalAccess, 
       <Stack>
         {systemAccess && (
           <>
-            <Group>
-              <SystemAccessBadge />
-            </Group>
             <Text size="sm">{t('addons.systemAccess.updateText', { name })}</Text>
             {systemReasons.length > 0 && <SystemAccessNote reasons={systemReasons} />}
           </>

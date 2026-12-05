@@ -1039,6 +1039,8 @@ it('asks to confirm an update to a version that newly runs with system access', 
   const dialog = await screen.findByRole('dialog', { name: 'Update Sample Add-on' });
   expect(within(dialog).getByText('This version of Sample Add-on is privileged.')).toBeInTheDocument();
   expect(within(dialog).getByText('Creates the sample0 interface.')).toBeInTheDocument();
+  // The reasons say it; the add-ons list's badge would only repeat it.
+  expect(within(dialog).queryByText('Privileged')).not.toBeInTheDocument();
   expect(calls).toEqual([]);
   await user.click(within(dialog).getByRole('button', { name: 'Install update' }));
   await vi.waitFor(() => expect(calls).toEqual(['save update']));
