@@ -47,15 +47,13 @@ describe('BackupScreen', () => {
   it('tells an operator who may restore but not create backups what the settings repository needs', async () => {
     const fetchMock = fetchRoutes({});
     const { unmount } = renderScreen(['backups.restore', 'backups.exportSecrets']);
-    expect(await screen.findByText(/settings repository, or restoring from it, needs these capabilities/)).toBeInTheDocument();
-    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['backups.create']);
+    expect(await screen.findByText('Setting up the settings repository, or restoring from it, needs permission to create backups.')).toBeInTheDocument();
     expect(fetchMock.mock.calls.map(([input]) => String(input))).not.toContain('/api/v1/sync');
     unmount();
 
     // Lacking the secret export too, it names both.
     renderScreen(['backups.restore']);
-    expect(await screen.findByText(/needs these capabilities/)).toBeInTheDocument();
-    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['backups.create', 'backups.exportSecrets']);
+    expect(await screen.findByText(/needs permission to create backups and permission to export secrets\.$/)).toBeInTheDocument();
   });
 
   it('downloads plain and encrypted backups (including credentials-only), validates passphrase, and clears secrets', async () => {
@@ -128,7 +126,7 @@ describe('BackupScreen', () => {
   it('hides secret export switches when lacking backups.exportSecrets', () => {
     renderScreen(['backups.create']);
     expect(screen.queryByRole('switch', { name: /Include configuration secrets/ })).not.toBeInTheDocument();
-    expect(screen.getByText(/backups\.exportSecrets/)).toBeInTheDocument();
+    expect(screen.getByText(/does not have permission to export secrets/)).toBeInTheDocument();
   });
 
   it('inspects, previews, handles 412 and transient retry idempotency, and gates post-restore links by capability', async () => {

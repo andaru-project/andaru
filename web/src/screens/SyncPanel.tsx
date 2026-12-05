@@ -68,18 +68,6 @@ function PublicKey({ label, value, description }: { label: string; value: string
   );
 }
 
-// NeedsCapabilities says what an account lacks for a part of the panel, naming each capability as it is written.
-export function NeedsCapabilities({ text, missing }: { text: string; missing: string[] }) {
-  return (
-    <Stack gap={2}>
-      <Text size="sm" c="dimmed">{text}</Text>
-      <List size="sm" c="dimmed">
-        {missing.map((capability) => <List.Item key={capability}><Text span ff="monospace" inherit>{capability}</Text></List.Item>)}
-      </List>
-    </Stack>
-  );
-}
-
 // fileBase64 is a file's bytes in base64, as the restore takes the identity file.
 function fileBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -178,8 +166,8 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
   function exportIdentity() {
     const invalid = validateBackupPassphrase(passphrase);
     if (invalid) return refuse('passphrase', invalid);
-    // A mismatch already shows on the confirmation as it is typed.
-    if (passphrase !== passphraseConfirm) return fieldRefs.passphraseConfirm.current?.focus();
+    // A mismatch already shows on the confirmation as it is typed; an empty one is said here.
+    if (passphrase !== passphraseConfirm) return refuse('passphraseConfirm', t('backups.passphrase.mismatch'));
     if (!password) return refuse('password', t('backups.sync.passwordRequired'));
     void run('export', async () => {
       const download = await api.exportSyncIdentity(password, passphrase);
@@ -249,7 +237,7 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
 
   return (
     <Paper withBorder p="lg">
-      <Loaded resource={resource} what={t('backups.sync.title')}>
+      <Loaded resource={resource} what={t('backups.sync.what')}>
         {(status) => {
           const probe = status.probe;
           // A repository that holds commits before this node's first one belongs to another node: it is restored from.
@@ -552,7 +540,9 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
                 </Stack>
               )}
               {!status.enabled && occupied && !canRestore && (
-                <NeedsCapabilities text={t('backups.sync.restore.noCapability')} missing={['backups.restore', 'backups.exportSecrets'].filter((c) => !session.capabilities.includes(c))} />
+                <Text size="sm" c="dimmed">
+                  {t(!canExportSecrets && !session.capabilities.includes('backups.restore') ? 'backups.sync.restore.needsBoth' : canExportSecrets ? 'backups.sync.restore.needsRestore' : 'backups.sync.restore.needsExportSecrets')}
+                </Text>
               )}
               {!status.enabled && !occupied && canExportSecrets && status.repositoryUrl && (
                 <Stack gap="xs">
@@ -588,8 +578,8 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
                         disabled={locked}
                         ref={passphraseConfirmRef}
                         value={passphraseConfirm}
-                        error={confirmErr}
-                        onChange={(event) => setPassphraseConfirm(event.currentTarget.value)}
+                        error={confirmErr ?? fieldErrorOf('passphraseConfirm')}
+                        onChange={(event) => { setPassphraseConfirm(event.currentTarget.value); typed('passphraseConfirm'); }}
                       />
                       {status.identityExported && <Text size="sm" role="status">{t('backups.sync.identity.exported')}</Text>}
                       <Group>
@@ -621,7 +611,7 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
                   {errorAt('identity')}
                 </Stack>
               )}
-              {!status.enabled && !canExportSecrets && <NeedsCapabilities text={t('backups.sync.noExportSecrets')} missing={['backups.exportSecrets']} />}
+              {!status.enabled && !occupied && !canExportSecrets && <Text size="sm" c="dimmed">{t('backups.sync.noExportSecrets')}</Text>}
             </Stack>
           );
         }}

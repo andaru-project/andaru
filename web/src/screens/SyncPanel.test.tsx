@@ -113,6 +113,10 @@ describe('SyncPanel', () => {
     await user.type(await screen.findByLabelText(/^Identity file passphrase/), 'correct horse');
     // The password is asked for once for the whole setup.
     expect(screen.getByLabelText(/^Account password/)).toHaveValue('hunter22');
+    // An empty confirmation is refused on its field, and typing in it clears the refusal.
+    await user.click(screen.getByRole('button', { name: 'Download identity file' }));
+    expect(screen.getByLabelText(/^Confirm identity file passphrase/)).toHaveFocus();
+    expect(screen.getByLabelText(/^Confirm identity file passphrase/)).toHaveAccessibleDescription('Passphrases do not match.');
     await user.type(screen.getByLabelText(/^Confirm identity file passphrase/), 'wrong horse');
     await user.click(screen.getByRole('button', { name: 'Download identity file' }));
     expect(screen.getAllByText('Passphrases do not match.').length).toBeGreaterThan(0);
@@ -248,10 +252,15 @@ describe('SyncPanel', () => {
         probe: { id: '1', pending: false, hostKey, fingerprint, empty: false, at: '2026-12-03T10:00:00Z' },
       }),
     });
-    renderPanel(allCaps);
-    expect(await screen.findByText(/also needs these capabilities/)).toBeInTheDocument();
-    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['backups.restore']);
+    const { unmount } = renderPanel(allCaps);
+    expect(await screen.findByText('Restoring from the repository needs permission to restore backups.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Fetch' })).not.toBeInTheDocument();
+    unmount();
+
+    // Lacking both, it names both once: the identity's own note does not repeat the secret export.
+    renderPanel(['backups.create']);
+    expect(await screen.findByText(/needs permission to restore backups and permission to export secrets\.$/)).toBeInTheDocument();
+    expect(screen.queryByText(/Generating the sync identity/)).not.toBeInTheDocument();
   });
 
   it('shows the last commit, the last push and their keyed errors', async () => {
@@ -302,8 +311,7 @@ describe('SyncPanel', () => {
   it('leaves the identity and enabling to accounts that may export secrets', async () => {
     fetchRoutes({ '/api/v1/sync': syncStatus({ repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw1' }) });
     renderPanel(['backups.create']);
-    expect(await screen.findByText(/need this capability/)).toBeInTheDocument();
-    expect(screen.getByRole('listitem')).toHaveTextContent('backups.exportSecrets');
+    expect(await screen.findByText('Generating the sync identity and enabling settings sync need permission to export secrets.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Generate identity' })).not.toBeInTheDocument();
   });
 
