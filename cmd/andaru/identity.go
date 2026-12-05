@@ -109,6 +109,7 @@ type identityAuditEvent struct {
 	Actor struct {
 		Kind string `json:"kind"`
 		ID   string `json:"id"`
+		Name string `json:"name,omitempty"`
 	} `json:"actor"`
 	Source      string                `json:"source"`
 	Action      string                `json:"action"`
@@ -117,6 +118,7 @@ type identityAuditEvent struct {
 	OperationID string                `json:"operationId,omitempty"`
 	Category    string                `json:"category"`
 	Count       uint64                `json:"count"`
+	LatestAt    *time.Time            `json:"latestAt,omitempty"`
 	Metadata    identityAuditMetadata `json:"metadata"`
 }
 

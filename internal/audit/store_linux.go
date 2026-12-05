@@ -772,7 +772,7 @@ func coalesceFailure(ctx context.Context, tx *sql.Tx, event Event, now time.Time
 	}
 	event.ID = uint64(id)
 	event.At = time.UnixMilli(at).UTC()
-	event.LatestAt = now
+	event.LatestAt = time.UnixMilli(now.UnixMilli()).UTC()
 	event.Count = uint64(count + 1)
 	event.Metadata = metadata
 	return event, true, nil
